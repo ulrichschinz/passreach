@@ -2,6 +2,8 @@
 [workspace]
 resolver = "2"
 members = ["codec", "wasm-size"]
+# wasm-size only builds for wasm32 (see measure-wasm.sh)
+default-members = ["codec"]
 exclude = ["fuzz"]
 
 [profile.release]
