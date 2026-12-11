@@ -77,6 +77,16 @@
    "format": "cbor"
   },
   {
+   "structure": "AuthIdentityChallengeRequest",
+   "file": "api/AuthIdentityChallengeRequest.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "AuthIdentityRequest",
+   "file": "api/AuthIdentityRequest.json",
+   "format": "cbor"
+  },
+  {
    "structure": "AuthSigInput",
    "file": "session/AuthSigInput.json",
    "format": "cbor"
@@ -307,6 +317,11 @@
    "format": "cbor"
   },
   {
+   "structure": "IdentityAuthSigInput",
+   "file": "session/IdentityAuthSigInput.json",
+   "format": "cbor"
+  },
+  {
    "structure": "IdentityKeys",
    "file": "account/IdentityKeys.json",
    "format": "cbor"
@@ -499,6 +514,11 @@
   {
    "structure": "RecoverySetPayload",
    "file": "account/RecoverySetPayload.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "RecoveryUpdateRequest",
+   "file": "api/RecoveryUpdateRequest.json",
    "format": "cbor"
   },
   {

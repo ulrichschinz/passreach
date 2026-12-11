@@ -113,7 +113,9 @@ RecoverySetPayload = { 1: hash32 } ; recovery_envelope_hash
 
 RotationBeginPayload = {
   1: u32,                          ; new account epoch
-  2: [1*64 device-id],             ; remaining devices
+  2: [1*64 device-id],             ; remaining devices; every other device is revoked
+                                   ; from this entry on (ADR 0113)
+  3: { * bstr => VaultHead },      ; vault_heads: cut-off for commits of excluded devices
 }
 
 RotationEndPayload = { 1: u32 }    ; epoch that is now complete

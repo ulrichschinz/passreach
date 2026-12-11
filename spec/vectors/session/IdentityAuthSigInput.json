@@ -1,0 +1,81 @@
+{
+ "structure": "IdentityAuthSigInput",
+ "format": "cbor",
+ "schema": "closed",
+ "crypto": "none",
+ "provisional": [
+  "R-01 (ADR 0116): recovery login"
+ ],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "basic",
+   "valid": true,
+   "description": "signed by the current IK_sig to obtain an enroll token",
+   "cbor": "85006d617574682d6964656e746974795820ff11853bcad9dd872e637c3ab0a26caca9cc7033ecf11bab1bca46f29d449a0250e925e19216b213b4c2e8e88780af13795820bed8114491b936048c8fef1faae66859dfa7531517707211df19bb0f1b8272d9"
+  },
+  {
+   "id": "device-auth-type",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "struct_type of the device login (the two inputs must not be interchangeable)",
+   "cbor": "850064617574685820ff11853bcad9dd872e637c3ab0a26caca9cc7033ecf11bab1bca46f29d449a0250e925e19216b213b4c2e8e88780af13795820bed8114491b936048c8fef1faae66859dfa7531517707211df19bb0f1b8272d9"
+  },
+  {
+   "id": "short-account-id",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "account_id is 8 bytes",
+   "cbor": "85006d617574682d6964656e746974795820ff11853bcad9dd872e637c3ab0a26caca9cc7033ecf11bab1bca46f29d449a0248e925e19216b213b45820bed8114491b936048c8fef1faae66859dfa7531517707211df19bb0f1b8272d9"
+  },
+  {
+   "id": "short-nonce",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "nonce is 16 bytes",
+   "cbor": "85006d617574682d6964656e746974795820ff11853bcad9dd872e637c3ab0a26caca9cc7033ecf11bab1bca46f29d449a0250e925e19216b213b4c2e8e88780af137950bed8114491b936048c8fef1faae66859"
+  },
+  {
+   "id": "wrong-suite",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "suite_id is 1; only the draft suite 0 is valid before release 1.0",
+   "cbor": "85016d617574682d6964656e746974795820ff11853bcad9dd872e637c3ab0a26caca9cc7033ecf11bab1bca46f29d449a0250e925e19216b213b4c2e8e88780af13795820bed8114491b936048c8fef1faae66859dfa7531517707211df19bb0f1b8272d9"
+  },
+  {
+   "id": "wrong-struct-type",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "struct_type names a different structure",
+   "cbor": "85006f617574682d6964656e746974792d785820ff11853bcad9dd872e637c3ab0a26caca9cc7033ecf11bab1bca46f29d449a0250e925e19216b213b4c2e8e88780af13795820bed8114491b936048c8fef1faae66859dfa7531517707211df19bb0f1b8272d9"
+  },
+  {
+   "id": "extra-element",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "one element too many (closed schema)",
+   "cbor": "86006d617574682d6964656e746974795820ff11853bcad9dd872e637c3ab0a26caca9cc7033ecf11bab1bca46f29d449a0250e925e19216b213b4c2e8e88780af13795820bed8114491b936048c8fef1faae66859dfa7531517707211df19bb0f1b8272d900"
+  },
+  {
+   "id": "missing-last-element",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "the last element is missing",
+   "cbor": "84006d617574682d6964656e746974795820ff11853bcad9dd872e637c3ab0a26caca9cc7033ecf11bab1bca46f29d449a0250e925e19216b213b4c2e8e88780af1379"
+  },
+  {
+   "id": "foreign-tag",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "an element carries tag 1 (only tag 24 is allowed)",
+   "cbor": "86006d617574682d6964656e746974795820ff11853bcad9dd872e637c3ab0a26caca9cc7033ecf11bab1bca46f29d449a0250e925e19216b213b4c2e8e88780af13795820bed8114491b936048c8fef1faae66859dfa7531517707211df19bb0f1b8272d9c100"
+  },
+  {
+   "id": "undefined-element",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "an element is the simple value 'undefined'",
+   "cbor": "86006d617574682d6964656e746974795820ff11853bcad9dd872e637c3ab0a26caca9cc7033ecf11bab1bca46f29d449a0250e925e19216b213b4c2e8e88780af13795820bed8114491b936048c8fef1faae66859dfa7531517707211df19bb0f1b8272d9f7"
+  }
+ ]
+}

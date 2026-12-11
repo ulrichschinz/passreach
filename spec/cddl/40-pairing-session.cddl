@@ -56,6 +56,10 @@ PairingPayload = [
 ; Signed by DK_sig with label "passreach/v1/auth".
 AuthSigInput = [suite, "auth", server_id: hash32, device-id, nonce: bstr .size 32]
 
+; Signed by the current IK_sig with label "passreach/v1/auth" to obtain an
+; enroll token without k_auth (recovery login). PROVISIONAL (R-01, ADR 0116).
+IdentityAuthSigInput = [suite, "auth-identity", server_id: hash32, account-id, nonce: bstr .size 32]
+
 http-status-range = 100..599
 
 ; Signed by SRV_sig with label "passreach/v1/server-response".

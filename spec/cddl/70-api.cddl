@@ -84,6 +84,9 @@ BootstrapResponse = {
   2: PwEnvelope,
   3: KeyEnvelope,
   4: chain-seq-any,                ; seq of the chain head (for paging)
+  ; PROVISIONAL (R-01, ADR 0116): the recovery envelope, if a recovery_set entry
+  ; after the latest identity_rotate is not followed by recovery_revoke.
+  5: RecoveryEnvelope / nil,
 }
 
 ; -------------------------------------------------------------------- auth --
@@ -104,6 +107,16 @@ AuthDeviceResponse = {
 AuthEmergencyKitRequest = {
   1: account-id,
   2: key32,                        ; k_auth
+}
+
+; PROVISIONAL (R-01, ADR 0116): enrolment with the identity key, for a recovery
+; login where the password (and so k_auth) is unknown.
+AuthIdentityChallengeRequest = { 1: account-id }
+
+AuthIdentityRequest = {
+  1: account-id,
+  2: bstr .size 32,                ; nonce from /v1/auth/identity-challenge
+  3: signature,                    ; by the current IK_sig over IdentityAuthSigInput
 }
 
 AuthEmergencyKitResponse = {
@@ -147,6 +160,12 @@ EnvelopeUpdateRequest = {
   3: SignedChainEntry,             ; pw_envelope_hash entry
 }
 
+; PROVISIONAL (R-01, ADR 0116): set or replace the recovery envelope.
+RecoveryUpdateRequest = {
+  1: RecoveryEnvelope,
+  2: SignedChainEntry,             ; recovery_set entry, hash = H(field 1)
+}
+
 DeviceGrant = {
   1: device-id,                    ; remaining device
   2: SealedTo,                     ; RekeyGrant sealed to its DK_kem
@@ -186,7 +205,7 @@ CreateVaultRequest = {
 
 CommitsResponse = {
   1: [0*500 SignedCommit],         ; ascending counter, gap-free
-  2: [* Record],
+  2: [0*500 Record],                ; latest record of each item named in the ops (api.md 2.7)
   3: VaultHead,
 }
 

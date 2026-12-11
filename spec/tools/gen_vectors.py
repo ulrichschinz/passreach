@@ -265,7 +265,10 @@ def emit():
             assert vid not in seen, (s["name"], vid)
             seen.add(vid)
             data = value if isinstance(value, bytes) else enc(value)
-            vectors.append({"id": vid, "valid": False, "fails": fails, "reason": reason, "cbor": data.hex()})
+            vec = {"id": vid, "valid": False, "fails": fails.split(":")[0], "reason": reason, "cbor": data.hex()}
+            if ":" in fails:
+                vec["rule_id"] = fails.split(":", 1)[1]
+            vectors.append(vec)
         doc = {
             "structure": s["name"],
             "format": "cbor",
@@ -475,11 +478,15 @@ RECSET_PAYLOAD = {1: H(enc(REC_ENV))}
 add("RecoverySetPayload", "account", [("basic", "hash of the recovery envelope", RECSET_PAYLOAD)], [
     ("short-hash", "hash is 16 bytes", "cddl", {1: bytes(16)}),
 ], provisional="R-01: recovery code")
-ROTB_PAYLOAD = {1: 1, 2: sorted([DID, DID3])}
+HEADS = {VID: [3, R("commit-hash", 32)], AVID: [1, R("commit-hash-a", 32)]}
+ROTB_PAYLOAD = {1: 1, 2: sorted([DID, DID3]), 3: HEADS}
 add("RotationBeginPayload", "account", [("basic", "epoch 1, two remaining devices", ROTB_PAYLOAD)], [
-    ("no-devices", "list of remaining devices is empty", "cddl", {1: 1, 2: []}),
-    ("devices-unsorted", "remaining devices are not sorted", "rule", {1: 1, 2: sorted([DID, DID3], reverse=True)}),
-    ("device-twice", "a device is listed twice", "rule", {1: 1, 2: [DID, DID]}),
+    ("no-devices", "list of remaining devices is empty", "cddl", {1: 1, 2: [], 3: HEADS}),
+    ("devices-unsorted", "remaining devices are not sorted", "rule",
+     {1: 1, 2: sorted([DID, DID3], reverse=True), 3: HEADS}),
+    ("device-twice", "a device is listed twice", "rule", {1: 1, 2: [DID, DID], 3: HEADS}),
+    ("no-vault-heads", "vault_heads are missing (commits of excluded devices could not be bounded)", "cddl",
+     {1: 1, 2: [DID]}),
 ], rules=["rotation-devices-sorted-unique"])
 ROTE_PAYLOAD = {1: 1}
 add("RotationEndPayload", "account", [("basic", "epoch 1 complete", ROTE_PAYLOAD)], [
@@ -503,7 +510,7 @@ E_ADD = chain_add("ChainDeviceAdd", "device_add", cert(2, "Browser", "extension-
 E_PWH = chain_add("ChainPwEnvelopeHash", "pw_envelope_hash", PWH_PAYLOAD)
 E_SEC = chain_add("ChainSecurityState", "security_state", SEC_PAYLOAD)
 E_REVOKE = chain_add("ChainDeviceRevoke", "device_revoke", REVOKE_PAYLOAD)
-E_ROTB = chain_add("ChainRotationBegin", "rotation_begin", {1: 1, 2: [DID]})
+E_ROTB = chain_add("ChainRotationBegin", "rotation_begin", {1: 1, 2: [DID], 3: HEADS})
 E_ROT = chain_add("ChainIdentityRotate", "identity_rotate", ROT_PAYLOAD)
 E_ROTE = chain_add("ChainRotationEnd", "rotation_end", ROTE_PAYLOAD)
 E_RECSET = chain_add("ChainRecoverySet", "recovery_set", RECSET_PAYLOAD)
@@ -543,13 +550,45 @@ add("ChainEntry", "account", [(e[5].replace("_", "-"), "entry type " + e[5], e) 
 ], rules=["chain-prev-hash"], auto=("suite", "extra", "short"))
 
 
-def signed(entry, variant=""):
-    typ = entry[5]
-    n = {"genesis": 2, "identity_rotate": 3}.get(typ, 1)
-    return [T24(entry), [sig("chain/%s/%d%s" % (typ, i, variant)) for i in range(n)]]
+def mock_sig(pub, msg, label=b"passreach/v1/chain"):
+    """Placeholder signature that the validator can attribute to a key (ADR 0117). Not cryptography."""
+    data = hashlib.shake_256(b"passreach-mock-sig\x00" + H(pub) + label + b"\x00" + msg).digest(4729)
+    PLACEHOLDERS[data] = "sig"
+    return data
+
+
+IK0, IK1, IK2 = sigpub("ik"), sigpub("ik2"), sigpub("ik3")
+DEVPUB = {R("device-%d" % i): sigpub("dk%d" % i) for i in range(1, 6)}
+
+
+def sign_with(entry, pubs):
+    return [T24(entry), [mock_sig(k, enc(entry)) for k in pubs]]
+
+
+def signed(entry):
+    """Sign an entry of the sample chain CHAIN with the keys the signing rules require."""
+    typ, p, signer = entry[5], entry[6], entry[8]
+    if typ == "genesis":
+        return sign_with(entry, [p[1], p[3][2]])
+    if typ == "identity_rotate":
+        return sign_with(entry, [DEVPUB[signer], IK0, p[1]])
+    if typ == "device_add_recovery":
+        return sign_with(entry, [IK1 if entry[3] > E_ROT[3] else IK0])
+    return sign_with(entry, [DEVPUB[signer]])
+
+
+def build_chain(steps):
+    """steps: (type, payload, signer, [signing pubs]). Returns signed entries with correct hash links."""
+    out, prev = [], ZERO32
+    for seq, (typ, payload, signer, pubs) in enumerate(steps):
+        e = [0, "chain", AID, seq, prev, typ, payload, T0 + 60 * seq, signer]
+        out.append(sign_with(e, pubs))
+        prev = H(enc(e))
+    return out
 
 
 S_GENESIS, S_ADD, S_ROT, S_ADDREC, S_PWH = signed(E_GENESIS), signed(E_ADD), signed(E_ROT), signed(E_ADDREC), signed(E_PWH)
+FULL = [signed(e) for _, e in CHAIN]
 add("SignedChainEntry", "account", [
     ("genesis", "genesis: signatures by IK_sig and by DK_sig of the first device", S_GENESIS),
     ("device-add", "device_add: one signature by DK_sig of the signer", S_ADD),
@@ -572,9 +611,15 @@ add("SignedChainEntry", "account", [
      put(S_ADD, [0, "~"], Raw(enc(E_ADD).replace(enc(AID) + b"\x01", enc(AID) + b"\x18\x01", 1)))),
     ("embedded-trailing", "embedded bytes hold a second item after the entry", "encoding",
      put(S_ADD, [0, "~"], Raw(enc(E_ADD) + b"\x00"))),
-    ("embedded-genesis-prev", "embedded genesis has a non-zero prev_hash", "rule",
-     put(S_GENESIS, [0, "~"], put(E_GENESIS, [4], R("x", 32)))),
-], rules=["chain-prev-hash"], auto=("extra", "short"))
+    ("embedded-genesis-prev", "embedded genesis has a non-zero prev_hash", "rule:chain-prev-hash",
+     sign_with(put(E_GENESIS, [4], R("x", 32)), [IK0, DEVPUB[DID]])),
+    ("genesis-signer-mismatch", "genesis signer is not the device_id of the first DeviceCert", "rule:chain-genesis-signer",
+     sign_with(put(E_GENESIS, [8], DID2), [IK0, DEVPUB[DID]])),
+    ("genesis-wrong-ik-signature", "first genesis signature is by a device key instead of IK_sig", "rule:chain-signature",
+     sign_with(E_GENESIS, [DEVPUB[DID], DEVPUB[DID]])),
+    ("rotate-new-ik-not-signing", "identity_rotate: third signature is not by the new IK_sig", "rule:chain-signature",
+     sign_with(E_ROT, [DEVPUB[DID], IK0, IK0])),
+], rules=["chain-prev-hash", "chain-genesis-signer", "chain-signature"], auto=("extra", "short"))
 
 # ----------------------------------------------------------------- vault ----
 def record(item, rev, base, kind=0, padded=512, epoch=0, vault=None):
@@ -853,6 +898,14 @@ add("AuthSigInput", "session", [("basic", "signed by DK_sig to open a session", 
     ("short-nonce", "nonce is 16 bytes instead of 32", "cddl", put(AUTH_INPUT, [4], R("nonce", 16))),
     ("with-time", "a timestamp was added (no time in the signed part)", "cddl", AUTH_INPUT + [T0]),
 ])
+ID_AUTH_INPUT = [0, "auth-identity", SERVER_ID, AID, R("nonce", 32)]
+add("IdentityAuthSigInput", "session", [("basic", "signed by the current IK_sig to obtain an enroll token",
+                                         ID_AUTH_INPUT)], [
+    ("device-auth-type", "struct_type of the device login (the two inputs must not be interchangeable)", "cddl",
+     put(ID_AUTH_INPUT, [1], "auth")),
+    ("short-account-id", "account_id is 8 bytes", "cddl", put(ID_AUTH_INPUT, [3], AID[:8])),
+    ("short-nonce", "nonce is 16 bytes", "cddl", put(ID_AUTH_INPUT, [4], R("nonce", 16))),
+], provisional="R-01 (ADR 0116): recovery login")
 RESP_INPUT = [0, "server-response", "POST", "/v1/vaults/%s/commits" % VID.hex(), R("req", 32), 409, R("resp", 32),
               R("cnonce", 16)]
 add("ServerResponseSigInput", "session", [
@@ -1021,11 +1074,16 @@ add("PairingStatusResponse", "api", [
     ("hello-false", "hello is false instead of null", "cddl", {1: False, 2: None}),
     ("handover-incomplete", "hand-over lacks the sealed payload", "cddl", {1: HELLO, 2: drop(HANDOVER, [3])}),
 ], auto=("unknown",))
-BOOT = {1: [S_GENESIS, S_ADD, S_PWH], 2: PW_ENV, 3: KEY_ENV, 4: 2}
-add("BootstrapResponse", "api", [("basic", "chain page, both envelopes, head seq", BOOT)], [
+BOOT = {1: [S_GENESIS, S_ADD, S_PWH], 2: PW_ENV, 3: KEY_ENV, 4: 2, 5: None}
+add("BootstrapResponse", "api", [("basic", "chain page, both envelopes, head seq", BOOT),
+                                 ("with-recovery", "chain up to recovery_set (after the rotation), recovery envelope present",
+                                  {1: FULL[:9], 2: PW_ENV, 3: KEY_ENV1, 4: 8, 5: REC_ENV})], [
     ("empty-chain", "chain page is empty", "cddl", put(BOOT, [1], [])),
     ("no-key-envelope", "key envelope is missing", "cddl", drop(BOOT, [3])),
     ("weak-kdf", "password envelope with KDF memory below the floor", "cddl", put(BOOT, [2, 3, 1], 4096)),
+    ("old-ik-after-rotation", "chain from genesis where device_add_recovery after a rotation is signed by the old "
+     "IK_sig", "rule:chain-current-ik", put(put(BOOT, [1], FULL[:-1] + [sign_with(E_ADDREC, [IK0])]), [4], 10)),
+    ("head-below-page", "head_seq is below the last delivered entry", "rule:chain-head-hash", put(BOOT, [4], 1)),
 ], auto=("unknown",))
 add("AuthChallengeRequest", "api", [("basic", "device asks for a nonce", {1: DID})], [
     ("account-and-device", "device_id is a list", "cddl", {1: [AID, DID]}),
@@ -1054,6 +1112,14 @@ add("AuthEmergencyKitResponse", "api", [("basic", "enroll token, 5 minutes", ENR
     ("long-token", "token is 64 bytes", "cddl", put(ENROLL, [1], bytes(64))),
     ("no-expiry", "expires_in is missing", "cddl", drop(ENROLL, [2])),
 ], auto=("unknown", "type"))
+add("AuthIdentityChallengeRequest", "api", [("basic", "ask for a nonce for an identity login", {1: AID})], [
+    ("device-id-list", "account_id is a list", "cddl", {1: [AID]}),
+], provisional="R-01 (ADR 0116): recovery login")
+ID_AUTH = {1: AID, 2: R("nonce", 32), 3: sig("auth-identity")}
+add("AuthIdentityRequest", "api", [("basic", "nonce signed by the current IK_sig", ID_AUTH)], [
+    ("no-signature", "signature is missing", "cddl", drop(ID_AUTH, [3])),
+    ("k-auth-instead", "a k_auth value is sent instead of a signature", "cddl", put(ID_AUTH, [3], key("k-auth"))),
+], auto=("unknown", "drop"), provisional="R-01 (ADR 0116): recovery login")
 QUOTA = {1: 1048576, 2: 1073741824}
 add("Quota", "api", [("basic", "used and limit in bytes", QUOTA)], [
     ("negative-used", "used_bytes is negative", "cddl", {1: -1, 2: 10}),
@@ -1070,8 +1136,67 @@ add("AccountResponse", "api", [("basic", "chain head, two vaults, quota", ACCOUN
     ("vault-without-head", "a vault lacks its head", "cddl", put(ACCOUNT, [3], [drop(VINFO, [3])])),
 ], auto=("unknown", "type"))
 CHAIN_LIST = {1: [S_ADD, S_PWH], 2: [2, H(enc(E_PWH))]}
+FULL_LIST = {1: FULL, 2: [E_ADDREC[3], H(enc(E_ADDREC))]}
+G = (lambda: ("genesis", GENESIS_PAYLOAD, DID, [IK0, DEVPUB[DID]]))()
+ADD2 = ("device_add", cert(2, "Browser", "extension-firefox"), DID, [DEVPUB[DID]])
+ROTB1 = ("rotation_begin", {1: 1, 2: [DID], 3: HEADS}, DID, [DEVPUB[DID]])
+ROT1 = ("identity_rotate", {1: IK1, 2: kempub("ik2"), 3: H(enc(PW_ENV)), 4: H(enc(KEY_ENV1)), 5: 1}, DID,
+        [DEVPUB[DID], IK0, IK1])
+ROTE1 = ("rotation_end", {1: 1}, DID, [DEVPUB[DID]])
+ROTB2 = ("rotation_begin", {1: 2, 2: [DID], 3: HEADS}, DID, [DEVPUB[DID]])
+ROT2_PAYLOAD = {1: IK2, 2: kempub("ik3"), 3: H(enc(PW_ENV)), 4: H(enc(KEY_ENV1)), 5: 2}
+TWO_ROT = build_chain([G, ROTB1, ROT1, ROTE1, ROTB2, ("identity_rotate", ROT2_PAYLOAD, DID, [DEVPUB[DID], IK1, IK2])])
+
+
+def chain_list(entries):
+    last = entries[-1][0].value
+    return {1: entries, 2: [last[3], H(enc(last))]}
+
+
+SIG_LINK = [S_GENESIS, sign_with(put(E_ADD, [4], H(enc(S_GENESIS))), [DEVPUB[DID]])]
 add("ChainListResponse", "api", [("two-entries", "entries after seq 0", CHAIN_LIST),
-                                 ("up-to-date", "no new entries", {1: [], 2: [2, H(enc(E_PWH))]})], [
+                                 ("up-to-date", "no new entries", {1: [], 2: [2, H(enc(E_PWH))]}),
+                                 ("full-chain", "whole sample chain from genesis: revoke, rotation, recovery enrolment "
+                                  "signed by the new IK_sig", FULL_LIST),
+                                 ("two-rotations", "second identity_rotate: old-IK signature by the IK of the first "
+                                  "rotation", chain_list(TWO_ROT))], [
+    ("old-ik-after-rotation", "device_add_recovery after identity_rotate is signed by the genesis IK_sig instead of "
+     "the current one", "rule:chain-current-ik",
+     chain_list(FULL[:-1] + [sign_with(E_ADDREC, [IK0])])),
+    ("second-rotation-old-genesis-ik", "second identity_rotate: old-IK signature by the genesis IK instead of the "
+     "current IK", "rule:chain-current-ik",
+     chain_list(build_chain([G, ROTB1, ROT1, ROTE1, ROTB2,
+                             ("identity_rotate", ROT2_PAYLOAD, DID, [DEVPUB[DID], IK0, IK2])]))),
+    ("excluded-device-adds", "device 2 was left off rotation_begin.remaining and still signs a device_add",
+     "rule:chain-signer-valid",
+     chain_list(build_chain([G, ADD2, ROTB1, ("device_add", cert(4, "Forged", "cli"), DID2, [DEVPUB[DID2]])]))),
+    ("excluded-device-revokes", "device 2 was left off rotation_begin.remaining and signs a device_revoke",
+     "rule:chain-signer-valid",
+     chain_list(build_chain([G, ADD2, ROTB1,
+                             ("device_revoke", {1: DID, 2: {}}, DID2, [DEVPUB[DID2]])]))),
+    ("revoked-device-signs", "a revoked device signs a security_state entry", "rule:chain-signer-valid",
+     chain_list(build_chain([G, ADD2, ("device_revoke", {1: DID2, 2: {}}, DID, [DEVPUB[DID]]),
+                             ("security_state", {1: 0, 2: 0}, DID2, [DEVPUB[DID2]])]))),
+    ("revoked-id-readded", "a revoked device_id is added again", "rule:chain-device-unique",
+     chain_list(build_chain([G, ADD2, ("device_revoke", {1: DID2, 2: {}}, DID, [DEVPUB[DID]]), ADD2]))),
+    ("rotate-without-begin", "identity_rotate without rotation_begin", "rule:chain-rotation-order",
+     chain_list(build_chain([G, ROT1]))),
+    ("begin-skips-epoch", "rotation_begin announces epoch 2 while the account is at epoch 0",
+     "rule:chain-rotation-order", chain_list(build_chain([G, ("rotation_begin", {1: 2, 2: [DID], 3: HEADS}, DID,
+                                                                [DEVPUB[DID]])]))),
+    ("end-before-rotate", "rotation_end without identity_rotate", "rule:chain-rotation-order",
+     chain_list(build_chain([G, ROTB1, ROTE1]))),
+    ("recovery-during-rotation", "device_add_recovery between rotation_begin and identity_rotate (the old IK_sig "
+     "is known to the revoked device)", "rule:chain-rotation-order",
+     chain_list(build_chain([G, ROTB1, ("device_add_recovery", cert(4, "Forged", "cli"), None, [IK0])]))),
+    ("revoke-unknown-device", "device_revoke names a device that is not in the chain", "rule:chain-revoke-target",
+     chain_list(build_chain([G, ("device_revoke", {1: DID3, 2: {}}, DID, [DEVPUB[DID]])]))),
+    ("wrong-device-key", "device_add signed with another device's key", "rule:chain-signature",
+     chain_list(build_chain([G, ("device_add", cert(2, "Browser", "extension-firefox"), DID, [DEVPUB[DID2]])]))),
+    ("signature-in-hash-link", "prev_hash is computed over the signed wrapper instead of the embedded entry",
+     "rule:chain-page-linked", chain_list(SIG_LINK)),
+    ("head-hash-over-signed", "head hash covers the signed wrapper (signatures are not strongly unforgeable)",
+     "rule:chain-head-hash", put(FULL_LIST, [2, 1], H(enc(FULL[-1])))),
     ("bare-entries", "entries are not signed wrappers", "cddl", put(CHAIN_LIST, [1], [E_ADD])),
     ("no-head", "head is missing", "cddl", drop(CHAIN_LIST, [2])),
     ("entry-signature-missing", "an entry has an empty signature list", "cddl", put(CHAIN_LIST, [1, 0, 1], [])),
@@ -1091,6 +1216,15 @@ add("EnvelopeUpdateRequest", "api", [("basic", "password change", ENV_UPDATE)], 
     ("hash-mismatch", "pw_envelope_hash in the entry does not match the envelope", "rule",
      put(ENV_UPDATE, [1, 5], T0 + 1)),
 ], auto=("unknown", "type"), rules=["envelope-update-entry"])
+S_RECSET = signed(E_RECSET)
+REC_UPDATE = {1: REC_ENV, 2: S_RECSET}
+add("RecoveryUpdateRequest", "api", [("basic", "recovery envelope with its recovery_set entry", REC_UPDATE)], [
+    ("no-entry", "chain entry is missing (envelope would not be anchored)", "cddl", drop(REC_UPDATE, [2])),
+    ("wrong-entry-type", "chain entry is pw_envelope_hash, not recovery_set", "rule:recovery-update-entry",
+     put(REC_UPDATE, [2], S_PWH)),
+    ("hash-mismatch", "recovery_set hash does not match the envelope", "rule:recovery-update-entry",
+     put(REC_UPDATE, [1, 3], T0 + 1)),
+], auto=("unknown", "type"), rules=["recovery-update-entry"], provisional="R-01 (ADR 0116): recovery code")
 DGRANT = {1: DID, 2: sealed_to("rekey")}
 add("DeviceGrant", "api", [("basic", "rotation grant for a remaining device", DGRANT)], [
     ("grant-bytes", "grant is a bare byte string", "cddl", put(DGRANT, [2], bytes(200))),
@@ -1137,7 +1271,17 @@ add("CommitsResponse", "api", [("two-commits", "commits 1 and 2 with their curre
     ("counter-gap", "commits are not consecutive (1 then 1)", "rule", put(COMMITS, [1], [SC1, SC1])),
     ("record-unpadded", "a record body is not padded to a step", "rule",
      put(COMMITS, [2, 0, 9, 2], P("aead", "b", 700))),
-], auto=("unknown",), rules=["commits-consecutive", "commit-*", "record-*"])
+    ("head-hash-over-signed", "head hash covers the signed commit wrapper", "rule:commits-head-hash",
+     put(COMMITS, [3, 1], H(enc(SC2)))),
+    ("parent-hash-over-signed", "parent_hash of commit 2 covers the signed wrapper of commit 1",
+     "rule:commits-consecutive", {1: [SC1, signed_commit(put(C2, [4], H(enc(SC1))))], 2: [REC, REC2, REC_BIG],
+                                  3: [2, H(enc(put(C2, [4], H(enc(SC1)))))]}),
+    ("latest-record-missing", "the record of an item's latest op is missing", "rule:commits-records-complete",
+     put(COMMITS, [2], [REC, REC2])),
+    ("foreign-record", "a record matches no op of the delivered commits", "rule:commits-records-match",
+     put(COMMITS, [2], [REC, REC2, REC_BIG, AREC])),
+    ("too-many-records", "501 records in one response", "cddl", put(COMMITS, [2], [REC] * 501)),
+], auto=("unknown",), rules=["commits-consecutive", "commits-head-hash", "commits-records-*", "commit-*", "record-*"])
 SNAP = {1: SC2, 2: sorted([REC, REC2, REC_BIG], key=lambda r: r[3]), 3: None}
 add("SnapshotResponse", "api", [("last-page", "final page", SNAP),
                                 ("first-page", "page with cursor", {1: SC2, 2: SNAP[2][:2], 3: SNAP[2][1][3]})], [

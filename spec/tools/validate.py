@@ -115,12 +115,95 @@ def inner(signed):
     return signed[0].value
 
 
+# Placeholder signatures (ADR 0117). Until real cryptographic vectors exist,
+# chain-entry signatures in the vectors are deterministic MOCK signatures:
+#   mock_sig(pub, label, msg) = SHAKE256("passreach-mock-sig" || 0x00 || H(pub) || label || 0x00 || msg, 4729)
+# They let this script test WHO signed (signer rules, current IK_sig, rotation
+# exclusion). They are not cryptography; implementations verify real signatures.
+CHAIN_LABEL = b"passreach/v1/chain"
+
+
+def mock_sig(pub, msg, label=CHAIN_LABEL):
+    return hashlib.shake_256(b"passreach-mock-sig\x00" + H(pub) + label + b"\x00" + msg).digest(4729)
+
+
+def signed_by(se, i, pub):
+    return se[1][i] == mock_sig(pub, se[0].raw)
+
+
+def rule_genesis_entry(se):
+    e = inner(se)
+    cert = e[6][3]
+    need(e[8] == cert[1], "chain-genesis-signer: genesis signer must equal the device_id of the first DeviceCert")
+    need(signed_by(se, 0, e[6][1]), "chain-signature: first genesis signature is not by IK_sig of the payload")
+    need(signed_by(se, 1, cert[2]), "chain-signature: second genesis signature is not by DK_sig of the first device")
+
+
+def rule_chain_history(entries):
+    """Full-chain signer rules (protocol.md 5.3, 5.4): applies to pages that start at genesis."""
+    devices = {}          # device_id -> [sig_pub, active]
+    ik = None             # current IK_sig_pub
+    epoch = 0             # account epoch
+    rot = None            # open rotation: [epoch, identity_rotate seen]
+    for se in entries:
+        e = inner(se)
+        typ, p, signer = e[5], e[6], e[8]
+        if typ == "genesis":
+            rule_genesis_entry(se)
+            ik = p[1]
+            devices[p[3][1]] = [p[3][2], True]
+            continue
+        if typ == "device_add_recovery":
+            need(signed_by(se, 0, ik), "chain-current-ik: device_add_recovery is not signed by the current IK_sig "
+                 "(genesis or latest identity_rotate)")
+        else:
+            d = devices.get(signer)
+            need(d is not None and d[1], "chain-signer-valid: signer is unknown, revoked, or excluded by an earlier "
+                 "rotation_begin")
+            need(signed_by(se, 0, d[0]), "chain-signature: device signature is not by the signer's DK_sig")
+        if typ in ("device_add", "device_add_recovery"):
+            need(rot is None or rot[1], "chain-rotation-order: no device may be added between rotation_begin and "
+                 "identity_rotate")
+            need(p[1] not in devices, "chain-device-unique: device_id is already in the chain (a revoked id is never "
+                 "re-added)")
+            devices[p[1]] = [p[2], True]
+        elif typ == "device_revoke":
+            need(p[1] in devices and devices[p[1]][1], "chain-revoke-target: revoked device is unknown or already revoked")
+            devices[p[1]][1] = False
+        elif typ == "rotation_begin":
+            need(rot is None, "chain-rotation-order: rotation_begin while another rotation is open")
+            need(p[1] == epoch + 1, "chain-rotation-order: rotation_begin epoch must be the account epoch + 1")
+            need(all(x in devices and devices[x][1] for x in p[2]),
+                 "chain-rotation-order: remaining lists an unknown or revoked device")
+            need(signer in p[2], "chain-rotation-order: the signer must be one of the remaining devices")
+            for x, d in devices.items():
+                if x not in p[2]:
+                    d[1] = False      # excluded from here on (protocol.md 5.3)
+            rot = [p[1], False]
+        elif typ == "identity_rotate":
+            need(rot is not None and not rot[1] and p[5] == rot[0],
+                 "chain-rotation-order: identity_rotate needs an open rotation_begin of the same epoch")
+            need(signed_by(se, 1, ik), "chain-current-ik: old-IK signature of identity_rotate is not by the current "
+                 "IK_sig")
+            need(signed_by(se, 2, p[1]), "chain-signature: new-IK signature is not by the IK_sig_pub of the payload")
+            ik, epoch, rot[1] = p[1], p[5], True
+        elif typ == "rotation_end":
+            need(rot is not None and rot[1] and p[1] == rot[0],
+                 "chain-rotation-order: rotation_end needs identity_rotate of the same epoch")
+            rot = None
+
+
 def rule_signed_commit(sc):
     rule_commit(inner(sc))
 
 
 def rule_signed_chain(se):
     rule_chain(inner(se))
+    e = inner(se)
+    if e[5] == "genesis":
+        rule_genesis_entry(se)
+    elif e[5] == "identity_rotate":
+        need(signed_by(se, 2, e[6][1]), "chain-signature: new-IK signature is not by the IK_sig_pub of the payload")
 
 
 def records_match_ops(commit, records):
@@ -148,6 +231,17 @@ def rule_chain_page(entries):
             need(e[3] == inner(previous)[3] + 1, "chain-page-linked: seq not consecutive")
             need(e[4] == H(previous[0].raw), "chain-page-linked: prev_hash does not match the previous entry")
         previous = se
+    if entries and inner(entries[0])[3] == 0:
+        rule_chain_history(entries)
+
+
+def check_chain_head(entries, head):
+    if entries:
+        last = inner(entries[-1])
+        need(head[0] >= last[3], "chain-head-hash: head seq is below the last delivered entry")
+        if head[0] == last[3]:
+            need(head[1] == H(entries[-1][0].raw),
+                 "chain-head-hash: head hash must be H(embedded entry bytes), without signatures")
 
 
 def rule_create_account(b):
@@ -167,6 +261,14 @@ def rule_envelope_update(b):
     e = inner(b[3])
     need(e[5] == "pw_envelope_hash", "envelope-update-entry: entry must be of type pw_envelope_hash")
     need(e[6][1] == H(strict_cbor.encode(b[1])), "envelope-update-entry: hash does not match the envelope")
+
+
+def rule_recovery_update(b):
+    rule_signed_chain(b[2])
+    e = inner(b[2])
+    need(e[5] == "recovery_set", "recovery-update-entry: entry must be of type recovery_set")
+    need(e[6][1] == H(strict_cbor.encode(b[1])), "recovery-update-entry: hash does not match the envelope")
+    need(e[2] == b[1][2], "recovery-update-entry: account_id differs between entry and envelope")
 
 
 def rule_rekey(b):
@@ -190,6 +292,30 @@ def rule_commits_response(b):
         previous = sc
     for r in b[2]:
         rule_record(r)
+    if b[1]:
+        last = inner(b[1][-1])
+        need(b[3][0] >= last[3], "commits-head-hash: head counter is below the last delivered commit")
+        if b[3][0] == last[3]:
+            need(b[3][1] == H(b[1][-1][0].raw),
+                 "commits-head-hash: head hash must be H(embedded commit bytes), without the signature")
+    # records: each matches an op of the page; the latest op of every item that is
+    # not purged later in the page has its record (protocol.md 6.4, api.md 2.7)
+    ops = {}
+    latest = {}
+    for sc in b[1]:
+        c = inner(sc)
+        for o in c[9]:
+            ops[(o[0], o[1], o[2])] = True
+            latest[o[0]] = (o[1], o[2])
+        for item in c[10]:
+            latest.pop(item, None)
+    got = {}
+    for r in b[2]:
+        key = (r[3], r[4], H(strict_cbor.encode(r)))
+        need(key in ops, "commits-records-match: a record matches no op of the delivered commits")
+        got[(r[3], r[4])] = True
+    for item, (rev, _) in latest.items():
+        need((item, rev) in got, "commits-records-complete: the record of the latest op of an item is missing")
 
 
 def rule_snapshot(b):
@@ -221,8 +347,10 @@ RULES = {
     "CreateAccountRequest": rule_create_account,
     "EnvelopeUpdateRequest": rule_envelope_update,
     "RekeyRequest": rule_rekey,
-    "BootstrapResponse": lambda b: rule_chain_page(b[1]),
-    "ChainListResponse": lambda b: rule_chain_page(b[1]),
+    "RecoveryUpdateRequest": rule_recovery_update,
+    "BootstrapResponse": lambda b: (rule_chain_page(b[1]),
+                                    need(b[4] >= inner(b[1][-1])[3], "chain-head-hash: head_seq is below the last entry")),
+    "ChainListResponse": lambda b: (rule_chain_page(b[1]), check_chain_head(b[1], b[2])),
     "ChainAppendRequest": lambda b: rule_signed_chain(b[1]),
     "CommitsResponse": rule_commits_response,
     "SnapshotResponse": rule_snapshot,
@@ -561,6 +689,9 @@ def main():
                         bad += 1
                         errors.append("%s: rejected at stage %s (%s) but declared to fail at %s"
                                       % (vid, stage, msg, v.get("fails")))
+                    elif "rule_id" in v and not msg.startswith(v["rule_id"] + ":"):
+                        bad += 1
+                        errors.append("%s: rejected by another rule (%s), declared rule %s" % (vid, msg, v["rule_id"]))
                     else:
                         by_stage[stage] = by_stage.get(stage, 0) + 1
                 if opts.verbose:
