@@ -23,7 +23,7 @@ console.log('     size   seal us/op seal MiB/s   open us/op open MiB/s reject us
 for (const [len, iters] of [[512, 100000], [16 * 1024, 10000], [4 * 1024 * 1024, 40]]) {
   const s = measure(f03e_seal_loop, len, iters);
   const o = measure(f03e_open_loop, len, iters);
-  const r = measure(f03e_reject_loop, len, iters);
+  const r = measure(f03e_reject_loop, len, Math.max(iters, 20000) * 10); // amortises the one setup seal
   const mib = len / (1024 * 1024);
   const f = (x, w, d) => x.toFixed(d).padStart(w);
   console.log(`${String(len).padStart(9)} ${f(s * 1e6, 12, 3)} ${f(mib / s, 10, 1)} ${f(o * 1e6, 12, 3)} ${f(mib / o, 10, 1)} ${f(r * 1e6, 12, 3)}`);

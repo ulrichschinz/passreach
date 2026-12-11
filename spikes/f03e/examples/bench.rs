@@ -28,7 +28,7 @@ fn main() {
     ] {
         let s = measure(seal_loop, len, iters);
         let o = measure(open_loop, len, iters);
-        let r = measure(reject_loop, len, iters);
+        let r = measure(reject_loop, len, iters.max(20_000) * 10); // many iterations: amortises the one setup seal
         let mib = f64::from(len) / (1024.0 * 1024.0);
         println!(
             "{:>9} {:>12.3} {:>10.1} {:>12.3} {:>10.1} {:>14.3}",
