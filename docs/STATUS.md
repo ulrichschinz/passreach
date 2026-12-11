@@ -23,7 +23,7 @@ States: `open` · `building` · `in critique` · `done`. Dates are ISO.
 | F-02 Spec draft | building | 0 | | 2026-12-11 |
 | F-03a ML-KEM primary | building | 0 | | 2026-12-11 |
 | F-03b Composite signature | done (merged) | 2 | Coverage of the spike glue 82.99 % (C-01 must reach 90 %); C-01 requirements in ADR 0302 | 2026-12-11 |
-| F-03c seal_to | in critique | 1 | Round 1: 2 Majors (grant authentication, dependency on F-03a); fix round running | 2026-12-11 |
+| F-03c seal_to | done (merged) | 3 | HPKE variant A on an own `hpke::Kem` over libcrux; gates 1 and 3 for that `Kem` are C-01 obligations (ADR 0303) | 2026-12-11 |
 | F-03d Argon2id timings | open | | waits for F-01 (WASM + browser tooling) | |
 | F-03e AEAD key commitment | done (merged) | 2 | Minor: WASM harness cannot check `rejected_at` (covered by Rust and Python). Spec change to 08 §2 and AAD fixes pending as SCR before G0 (ADR 0305) | 2026-12-11 |
 | F-03f Deterministic CBOR | building | 0 | | 2026-12-11 |
@@ -48,7 +48,7 @@ Nothing yet.
 
 Collects every change to `08` coming from the spikes: ADR 0302 (signature-free hashes, low-S, context "passreach/v1", label prefix of `server-response`), ADR 0303 (32-byte KEM seed, grant authentication, `info` rules), ADR 0305 (AEAD HKDF info with nonce and AAD digest, AAD struct types).
 
-Cross-document amendments still to apply (from the F-03c critique round 2): ADR 0111 / `spec/protocol.md` §8.2 must require that a rotation grant's epoch is the latest `identity_rotate` in the verified chain and higher than the device's current epoch; ADR 0301 must state that no standalone ML-KEM key exists and the stored KEM key form is the 32-byte MLKEM1024-P384 seed.
+Cross-document amendments still to apply (from the F-03c critique round 2): ADR 0111 / `spec/protocol.md` §8.2 must require that a rotation grant's epoch is the latest `identity_rotate` in the verified chain and higher than the device's current epoch; ADR 0301 must state (raise in its critique) that no standalone ML-KEM key exists and the stored KEM key form is the 32-byte MLKEM1024-P384 seed.
 
 ## Orchestration note
 
