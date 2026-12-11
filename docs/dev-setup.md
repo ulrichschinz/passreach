@@ -154,9 +154,10 @@ Homebrew 7.0.20
 ## 6. Known problems
 
 - **Playwright's Firefox on macOS needs a wrapper (ADR 0008).** macOS
-  app-data protection lets only the Mozilla-signed `/Applications/Firefox.app`
-  create or use `~/Library/Application Support/Firefox`; Playwright's own
-  Firefox may then exit with `Could not find profile folder.`.
+  app-data protection blocks Playwright's own Firefox from creating
+  `~/Library/Application Support/Firefox` (only the Mozilla-signed
+  `/Applications/Firefox.app` may create it); Firefox then exits with
+  `Could not find profile folder.`.
   `tools/playwright-firefox-macos/setup.sh` (run by `just setup`,
   `just ext-browsers` and `just ext-test`) builds a symlink mirror of
   Playwright's Firefox in `target/playwright-firefox-macos/` whose

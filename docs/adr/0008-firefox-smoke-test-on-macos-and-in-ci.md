@@ -9,9 +9,11 @@ ADR 0004 left the Playwright Firefox project out of `ci` because Firefox
 exited with `Could not find profile folder.` on the reference Mac. The
 critique of F-01 found the cause: Firefox keeps its profile root in
 `~/Library/Application Support/<Profile>`, `<Profile>` defaulting to
-`Firefox`, and macOS app-data protection allows only the Mozilla-signed
-`/Applications/Firefox.app` to create or use that directory. Playwright's
-own Firefox build is not that app. Linux has no such protection.
+`Firefox`, and macOS app-data protection blocked Playwright's unsigned
+Firefox from *creating* `~/Library/Application Support/Firefox` (only the
+Mozilla-signed `/Applications/Firefox.app` may create it). Whether using an
+already existing directory is also blocked was not observed. Linux has no
+such protection.
 
 ## Decision
 - `tools/playwright-firefox-macos/setup.sh` (macOS only, a no-op elsewhere)
@@ -38,8 +40,9 @@ directories). The workaround depends on Firefox honouring `-app` and the
 `Profile` key, which are long-standing but internal; if a Playwright update
 breaks it, `just ext-test` fails visibly instead of skipping Firefox.
 On the machine where this was built, `~/Library/Application
-Support/Firefox` already existed (created earlier that day, by a process
-not identified), and Playwright's Firefox also started without the wrapper
-there, so the
-original failure could not be reproduced; the wrapper was verified to be
+Support/Firefox` already existed by the time of the fix (created earlier that
+day, by a process not identified), so nothing had to be created and
+Playwright's Firefox also started without the wrapper; the original
+failure, which occurs only when the directory must be created, could not be
+reproduced; the wrapper was verified to be
 the binary Playwright launches and the smoke test passes through it.
