@@ -1,0 +1,158 @@
+# PassReach threat model
+
+Status: **DRAFT** (F-02). English version of `docs/02-bedrohungsmodell.md`, updated to the
+binding protocol decisions of `docs/08-protokoll-praezisierung.md` and `spec/protocol.md`.
+Where this text differs from `02`, the difference is marked “(updated)” and explained.
+Licence: CC-BY-4.0.
+
+This document states **what** PassReach protects against. Every security decision in the
+protocol and every security-relevant work package refers to the IDs here (A = attacker,
+G = asset, Z = goal, N = non-goal). As an open-source project, it is maintained publicly
+and updated with every protocol change.
+
+## 1. Assets
+
+| ID | Asset | Protection need |
+|---|---|---|
+| G1 | Vault content: passwords, notes, TOTP seeds, passkey private keys, attachments | Confidentiality + integrity, **for decades** (harvest now, decrypt later) |
+| G2 | Vault metadata: item types, count, names, domains, times | Confidentiality + integrity |
+| G3 | Master password, Account Secret Key, recovery code | Confidentiality |
+| G4 | Key material: vault, item, identity and device keys | Confidentiality, authenticity |
+| G5 | Availability of the vault (also offline, also when the server fails) | High |
+| G6 | Integrity of shipped software (releases, extension updates, APKs) | High |
+| G7 | Server configuration, account list, device list | Integrity |
+
+## 2. Attackers
+
+| ID | Attacker | Capabilities | Example |
+|---|---|---|---|
+| A1 | **Malicious or compromised server** | Full control of database, API responses and timing; can deliver arbitrary data, withhold, reorder, replay old states | Break-in at the home server, stolen disk or backup, malicious operator when hosted by others |
+| A2 | **Network attacker recording today, with a quantum computer later** (HNDL) | Records all traffic and backups; can break RSA/ECC in the future | State actor, capture at the ISP or a DERP relay |
+| A3 | **Tailscale control plane / overlay operator** | Can add nodes to the tailnet, change ACLs, obtain TLS certificates under `ts.net` | Compromised Tailscale account, Headscale VPS |
+| A4 | **Malicious website** | Arbitrary JavaScript/DOM, iframes, popovers, clickjacking, phishing domains, XSS on a subdomain | Tóth clickjacking, Flashpoint iframe |
+| A5 | **Malicious app on the Android device** | Impersonates another app/browser, reads the clipboard, overlays the UI (tapjacking), uses accessibility | AutoSpill, overlay phishing |
+| A6 | **Other browser extension** | Reads the DOM, injects scripts, impersonates PassReach | SquareX “Polymorphic Extensions” |
+| A7 | **Thief of a locked device** | Physical access, memory image, offline attack on local data | Lost phone |
+| A8 | **Supply-chain attacker** | Compromises dependencies, CI, store accounts, signing keys | Cyberhaven, Shai-Hulud, Bitwarden CLI 2026.4.0 |
+| A9 | **Malicious contributor** (open source) | Submits subtly flawed code | xz-utils pattern |
+| A10 | **Family member / co-user with own account** | Legitimate access to shared vaults, tries to get more | Access to items that were not shared |
+| A11 | **Automation in the unlocked client** | AI browser agent or script operates the unlocked extension | 1Password advisory, Jan 2026 |
+
+## 3. Security goals
+
+| ID | Goal | Against |
+|---|---|---|
+| Z1 | The server learns **no** content (G1) and as little metadata (G2) as possible: only account id, device ids, vault ids, record ids, padded sizes, upload times | A1 |
+| Z2 | A malicious server **cannot unnoticed change, swap, inject, delete or roll back** content | A1 (ETH BW04–06, BW08–12) |
+| Z3 | A malicious server **cannot substitute keys**: no own public keys, no new devices, no memberships | A1, A3 (ETH BW01–03, BW08/09) |
+| Z4 | A malicious server **cannot weaken password derivation** (KDF downgrade) and gets **no offline password oracle** usable without the Account Secret Key | A1 (ETH BW07) |
+| Z5 | Everything that lives longer than a session is protected **hybrid post-quantum** (classical + PQ, not weaker than either component) | A2 |
+| Z6 | Network access to the server (tailnet) **never** replaces authentication; server authenticity is checked independently of TLS (server identity key) | A3 |
+| Z7 | Credentials are released **only** to the correct origin: browser frame origin or verified app signature; every fill requires a user action in trusted UI | A4, A5, A6, A11 |
+| Z8 | A locked device reveals nothing without password/biometrics/PIN; PIN attempts are limited, hardware-backed where the platform offers it | A7 |
+| Z9 | Releases are signed, reproducible and verifiable; no single compromised CI token can publish a release | A8, A9 |
+| Z10 | Shared vaults are separated **cryptographically** (one key per shared vault), not only by server ACL | A10 (ETH issue 10) |
+| Z11 | The vault stays readable if the server fails or disappears (local replica, export, emergency kit) | G5 |
+| Z12 | Crypto agility: algorithms are versioned and replaceable without re-encrypting all data (re-wrap) | Future cryptanalysis |
+
+## 4. Non-goals (deliberately excluded, documented)
+
+| ID | Non-goal | Reason |
+|---|---|---|
+| N1 | Protection on a fully compromised **unlocked** device (root malware, keylogger) | Not achievable by any software password manager; we only minimise time windows (auto-lock, memory hygiene) |
+| N2 | Hiding **that** someone uses PassReach, and access times, from the server | Tailscale hides it from third parties, not from one's own server |
+| N3 | Protection against coercion | Out of scope |
+| N4 | Protection of a weak master password **if** the attacker also has the Account Secret Key | Then only Argon2id strength counts |
+| N5 | Availability against denial of service by the server itself | A malicious server can always refuse; Z11 limits the damage |
+| N6 | Micro-architectural side channels in the browser (Spectre) beyond what browser isolation provides | Platform limit |
+
+## 5. Trust boundaries
+
+```
+┌──────────────── User device (trusted while unlocked) ─────────────────┐
+│  Rust core (keys, crypto, vault logic)  ◄── only place with plaintext keys
+│      ▲ handles/ids, no raw keys                                        │
+│  UI layer (Kotlin/TS)                                                  │
+│      ▲ only after user action, only matching origin                    │
+│ ─────┼────────── Boundary B1: website / foreign app (A4, A5, A6) ───── │
+└──────┼─────────────────────────────────────────────────────────────────┘
+       │ TLS 1.3 hybrid (X25519MLKEM768) + inside: end-to-end ciphertext + signatures
+ ──────┼────────── Boundary B2: network / tailnet (A2, A3) ──────────────
+       ▼
+┌──────────── Server (NOT trusted for content, A1) ───────────────────────┐
+│ stores: ciphertext, signed logs, public keys, sessions                    │
+│ may: authenticate, report conflicts, manage storage                       │
+│ may not: anything the client takes over without signature verification   │
+└──────────────────────────────────────────────────────────────────────────┘
+ ──────────── Boundary B3: build/release chain (A8, A9) ──────────────
+```
+
+## 6. Mapping: ETH attacks → PassReach countermeasure
+
+The ETH Zürich analysis of Bitwarden (`docs/01`) lists the attacks below. The last column
+names where the countermeasure is specified; the security critique of F-02 checks each row.
+
+| ETH | Attack (Bitwarden) | PassReach countermeasure | Goal | Specified in |
+|---|---|---|---|---|
+| BW01 | Organisation auto-enrolment with a server key | No escrow without explicit consent bound to a verified key; no server policies that trigger cryptography | Z3 | `03` §7, §9; protocol §5 (only chain-listed keys), §12 |
+| BW02 | Key substitution during rotation | Recipient keys only from the locally pinned, signed contact list or the verified own chain; rotation grants accepted only if the URK opens the chain-anchored key envelope (updated: ADR 0111) | Z3 | `03` §8; protocol §8.2, §12 |
+| BW03 | Key Connector redirection | Does not exist; no server-side key storage | Z3 | — |
+| BW04 | Unauthenticated metadata | All metadata inside the AEAD object; the server sees only ids, epoch, kind and padded size | Z1, Z2 | `03` §5; protocol §6.1, §3.7 |
+| BW05 | Field swapping | One AEAD object per item; the AAD binds suite, vault id, item id, revision, kind, epoch; key and body seals have distinct AAD types (updated: ADR 0103); record hash in the signed commit | Z2 | `03` §5; protocol §6.1, §6.2 |
+| BW06 | Icon leak through field swapping | No network requests from decrypted fields; no icon lookups at third parties (computed sigils) | Z1 | `03` §5, `04` §6 |
+| BW07 | KDF downgrade | KDF parameters in the authenticated password envelope + fixed client lower bound + envelope hash anchored in the signed account chain; the ASK makes the oracle worthless without a device. (updated: `08` §3.1 replaces `02`'s “highest seen value” with the chain anchor; ADR 0112) | Z4 | `03` §3; protocol §4.1, §4.2 |
+| BW08/09 | Organisation injection / overwrite | Memberships only with the signature of the inviting member over their pinned identity key; vault keys sender-authenticated (signed `VaultKeyGrant`; `seal_to` info bound to signed fields, ADR 0111) | Z3, Z10 | `03` §8; protocol §12 |
+| BW10 | Server reports old version → feature off | No server-controlled crypto flags; security level in the signed account state (`security_state`) | Z2 | `03` §10; protocol §5.2 |
+| BW11/12 | CBC downgrade, type-0 forgery | Exactly one suite per version; no legacy decryptors; suite id in every AAD and signed message | Z2, Z12 | `03` §2; protocol §1.3, §3.2 |
+| Issue 10 | Collections only by server ACL | One key per shared vault | Z10 | `03` §8; protocol §6.6, §12 |
+
+Additional protocol-level countermeasures for A1 that `02` §6 does not list separately:
+rollback, fork, omission and injection of commits are detected by the signed commit chain
+and `state_root` (protocol §6.4); chain and commit hash links exclude signatures so that
+signature malleability cannot create alternative histories (ADR 0101); server responses are
+signed against a pinned key (protocol §10.2, Z6).
+
+## 7. Residual risks (deliberately accepted, publicly documented)
+
+1. **Young PQ implementations:** no independently audited Rust implementation of
+   ML-KEM/ML-DSA (December 2026). Mitigation: hybrid construction, differential tests
+   against a second implementation, abstraction for quick replacement.
+2. **Classical component possibly weaker than assumed:**
+   - The joint ONCD/NSA/CISA statement of 2 December 2026 mentions findings of US “SI
+     (super intelligence)” companies but names no algorithm.
+   - OpenAI and Anthropic (5 December) place the weakness in the “underlying mathematics”
+     and say NIST PQC is not affected.
+   - Mozilla and rustls 0.23.48 now rank P-384 above X25519/P-256.
+   - Mitigation: P-384 instead of X25519/Ed25519 as the classical leg, PQ leg at level 5.
+3. **First contact (TOFU):** when pairing with the server and adding family members, the
+   user must compare fingerprints/QR codes. Skipping this leaves first contact open to
+   A1/A3.
+4. **Browser platform:** an extension cannot protect itself against another extension
+   with full permissions (A6) or against a compromised browser.
+5. **Android distribution:** from 2027 Google requires developer registration, without
+   which installation is harder. An availability risk, not a confidentiality risk.
+6. **Metadata towards one's own server:** number of records, padded sizes, times and
+   device ids stay visible.
+7. **Tailnet PQ protection depends on the control plane:** whether two peers negotiate
+   hybrid (ML-KEM-768) is co-controlled by Tailscale; the control plane, Tailnet Lock and
+   `ts.net` certificates are classical. Irrelevant for vault confidentiality (end to end),
+   relevant for metadata. PQ status is monitored.
+8. **New device without a second device:** an emergency-kit login has no local state
+   against which a rollback could be detected. The device trusts the server on first sync
+   and says so.
+9. **Revoked device without rotation:** a revoked device can no longer extend chain or
+   vaults, but knows the previous keys. Only rotation (default in the revocation
+   assistant) protects future data against such a device colluding with a malicious server.
+10. **Session token not bound to the TLS channel:** whoever breaks TLS with a valid
+    certificate can fetch ciphertext, but neither decrypt nor forge.
+11. **Formats before the audit:** until the external audit the draft suite 0 applies;
+    migration is guaranteed, a second copy of the data is recommended.
+12. **(updated) Composite signatures are not strongly unforgeable** (ADR 0302): signature
+    bytes are malleable. Mitigated by never hashing or identifying by signatures
+    (ADR 0101).
+13. **(updated) `seal_to` is unauthenticated and not key-committing** (ADR 0303): mitigated
+    by authenticating every grant through the chain or a signature (ADR 0111). A new use of
+    `seal_to` must name its authentication.
+14. **(updated) Self-written glue code** for the composite signature, the AEAD commitment
+    (ADR 0305) and the hybrid KEM use has no published proof for its exact composition and
+    needs external review before suite 1.
