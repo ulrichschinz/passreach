@@ -29,8 +29,13 @@ brew install --cask firefox
 rustup toolchain install stable --profile default --component llvm-tools-preview
 rustup default stable
 rustup target add wasm32-unknown-unknown
-rustup toolchain install nightly --profile minimal   # only for cargo-fuzz
 ```
+
+`just setup` additionally installs the dated nightly `nightly-2026-12-10`
+(variable `nightly_toolchain` in the `justfile`), used only by cargo-fuzz.
+
+CI installs `reuse` 6.3.0 from `tools/reuse/requirements.txt` with
+`pip install --require-hashes`; locally any `reuse` 6.3.0 will do.
 
 ### PATH note for Homebrew's rustup
 
@@ -77,14 +82,18 @@ and an `.npmrc` that sets `ignore-scripts=true` and `save-exact=true`:
 
 | Directory | Contents |
 |---|---|
-| `apps/extension` | Vite 8.4.2, Preact 11.3.0, TypeScript 6.0.3, ESLint 10.16.0, typescript-eslint 8.75.0, @playwright/test 1.66.0 |
-| `tools/web-ext` | web-ext 10.9.0, only for `just ext-dev` (see ADR 0003) |
+| `apps/extension` | Vite 8.4.2, Preact 11.3.0, TypeScript 6.0.3, ESLint 10.16.0, typescript-eslint 8.75.0, @playwright/test 1.66.0, @types/node 22.20.8 |
+| `tools/web-ext` | web-ext 10.10.0: `just ext-dev`, and Mozilla's add-on linter in `just ext-lint` (ADRs 0003, 0006, 0007) |
 
 ```sh
 cd apps/extension
 npm ci --ignore-scripts                    # always from the lockfile
 npx playwright install chromium firefox    # browsers go to ~/Library/Caches/ms-playwright
 ```
+
+`just ext-browsers` does the browser install and, on macOS, also builds the
+Firefox wrapper described in section 6. `just npm-pins` fails on any
+dependency that is not pinned to an exact version.
 
 To add or update a dependency use `npm install --ignore-scripts --save-exact
 <name>@<version>`, commit the lockfile, and give the reason in the commit.
@@ -112,7 +121,7 @@ node v26.12.1
 npm 11.20.0
 bun 1.3.14
 playwright Version 1.66.0
-web-ext 10.9.0
+web-ext 10.10.0 (updated after this list was taken)
 Mozilla Firefox 162.0
 Google Chrome 158.0.8127.108
 Docker version 29.5.2, build 79eb04c
@@ -132,7 +141,9 @@ Homebrew 7.0.20
 | `just deny` / `just audit` / `just vet` | supply-chain checks for Rust |
 | `just coverage` | line coverage, writes `coverage/lcov.info` |
 | `just wasm` | builds `pr-wasm` and its bindings into `target/wasm-pkg` |
-| `just ext-build` / `ext-lint` / `ext-typecheck` / `ext-audit` / `ext-test` | extension checks |
+| `just ext-build` / `ext-lint` / `ext-typecheck` / `ext-audit` / `ext-test` | extension checks; `ext-lint` includes `web-ext lint`, `ext-test` runs Chromium and Firefox |
+| `just webext-audit` | `npm audit` for `tools/web-ext` with the allow-list of ADR 0007 |
+| `just lint-config` / `just npm-pins` | lint policy and exact npm pins are in place (ADR 0005) |
 | `just ext-dev [firefox\|chromium]` | rebuild on change and run the extension in a browser |
 | `just reuse` | licence and copyright information for every file |
 | `just vectors`, `just soak`, `just fuzz-long` | placeholders until their work packages land; they succeed and say so |
@@ -142,14 +153,18 @@ Homebrew 7.0.20
 
 ## 6. Known problems
 
-- **Firefox does not start headless on the reference machine.** Both
-  Playwright's Firefox and the installed Firefox 162.0 exit immediately with
-  `Could not find profile folder.` when started with `-headless -profile
-  <dir>` from the agent's shell, for profile directories in three different
-  places. The cause is not found; it may be specific to the sandboxed shell
-  the build agent ran in. Therefore `just ext-test` and CI run Chromium only,
-  and `just ext-test-firefox` exists but has never passed. Try it in a normal
-  terminal first; work packages F-03g–i and T-04 need Firefox.
+- **Playwright's Firefox on macOS needs a wrapper (ADR 0008).** macOS
+  app-data protection lets only the Mozilla-signed `/Applications/Firefox.app`
+  create or use `~/Library/Application Support/Firefox`; Playwright's own
+  Firefox may then exit with `Could not find profile folder.`.
+  `tools/playwright-firefox-macos/setup.sh` (run by `just setup`,
+  `just ext-browsers` and `just ext-test`) builds a symlink mirror of
+  Playwright's Firefox in `target/playwright-firefox-macos/` whose
+  `application.ini` names the profile root `PassReachPlaywrightFirefox`, and
+  a wrapper that `playwright.config.ts` uses as the Firefox executable.
+  **The first Firefox test run creates the directory
+  `~/Library/Application Support/PassReachPlaywrightFirefox`.** It may be
+  deleted at any time. No system setting is changed. Linux needs nothing.
 - `just ext-dev` was not run end to end by the build agent because it opens a
   browser window. Its parts were run separately: `vite build --watch`, the
   `tools/web-ext` install, and `web-ext lint` on the built extension.
