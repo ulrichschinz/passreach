@@ -1,0 +1,45 @@
+[package]
+name = "f03f-fuzz"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "=0.4.13"
+f03f = { path = "../codec" }
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "own"
+path = "fuzz_targets/own.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "minicbor"
+path = "fuzz_targets/minicbor.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ciborium"
+path = "fuzz_targets/ciborium.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "differential"
+path = "fuzz_targets/differential.rs"
+test = false
+doc = false
+bench = false
