@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: MPL-2.0
+
+[package]
+name = "pr-evil-server"
+description = "Malicious PassReach server used to test that clients detect attacks."
+license = "MPL-2.0"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "pr-evil-server"
+path = "src/main.rs"
+
+[lints]
+workspace = true

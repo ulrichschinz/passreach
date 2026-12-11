@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+[package]
+name = "pr-admin"
+description = "PassReach local administration tool for the server."
+license = "AGPL-3.0-or-later"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "passreach-admin"
+path = "src/main.rs"
+
+[lints]
+workspace = true

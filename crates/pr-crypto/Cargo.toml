@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: MPL-2.0
+
+[package]
+name = "pr-crypto"
+description = "PassReach cryptographic suite: KEM, signature, AEAD and KDF traits and key types."
+license = "MPL-2.0"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

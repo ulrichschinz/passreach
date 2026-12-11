@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: MPL-2.0
+
+[package]
+name = "pr-mock-server"
+description = "In-memory mock of the PassReach server API for contract tests."
+license = "MPL-2.0"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "pr-mock-server"
+path = "src/main.rs"
+
+[lints]
+workspace = true
