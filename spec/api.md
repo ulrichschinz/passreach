@@ -1,0 +1,283 @@
+# PassReach HTTP API v1 — draft (suite 0)
+
+Status: **DRAFT** (F-02). Source: `docs/08-protokoll-praezisierung.md` §8 (binding).
+Schemas: `spec/cddl/70-api.cddl` (and the structures it references); vectors:
+`spec/vectors/api/`. Error codes: `spec/errors.md`. Licence: CC-BY-4.0.
+
+## 1. General rules
+
+### 1.1 Transport and encoding
+- HTTPS only (TLS 1.3; see `docs/03` §10). Base path `/v1`.
+- Request and response bodies are deterministic CBOR (`spec/protocol.md` §2.1),
+  `Content-Type: application/cbor`, maps with small integer keys, **closed schemas**:
+  unknown keys are rejected by both sides (`BadRequest` on the server, ServerUntrusted on
+  the client). Exceptions: blob chunks and blob downloads (`application/octet-stream`) and
+  the event stream (`text/event-stream`).
+- Ids in paths are lowercase hex of the 16-byte id. Query values are decimal integers or
+  lowercase hex.
+- A response with no data has the body `EmptyBody` = `{}` (one byte `0xa0`).
+- Errors: HTTP status + `ErrorBody {1: code (text, ≤ 64), 2: detail (text ≤ 1024) | null}`.
+
+### 1.2 Headers
+| Header | Direction | Value |
+|---|---|---|
+| `Authorization` | request | `PassReach <base64url(token)>` — session token (32 B) or `enroll_token` (32 B) |
+| `PassReach-Nonce` | request | base64url (no padding) of 16 random bytes; **required on every request** |
+| `PassReach-Server-Sig` | response | base64url (no padding) of the `SRV_sig` signature over `ServerResponseSigInput` |
+| `Retry-After` | response | seconds, with `RateLimited` and `Unavailable` |
+| `Range` / `Content-Range` | blob download | byte ranges |
+
+### 1.3 Response-signature rule (ADR 0106)
+Every response — success **and** error, including `GET /v1/server` and `GET /v1/health` —
+carries `PassReach-Server-Sig`, a signature with label `passreach/v1/server-response` over
+```
+ServerResponseSigInput = [0, "server-response", method, target, H(request body), status,
+                          H(response body), nonce]
+```
+`method` is the upper-case HTTP method, `target` the path plus `?query` exactly as sent
+(1–2048 bytes), `H` = SHA-512 truncated to 32 bytes, `H("")` for an empty body, `nonce` the
+16 bytes of `PassReach-Nonce`. Exempt: `GET /v1/blobs/{id}` (integrity via `H(blob)` in the
+item) and `GET /v1/events` (hints only; every follow-up request is signed). Snapshot pages
+are signed one by one. The client verifies with the pinned `SRV_sig_pub`; for
+`GET /v1/server` it first checks `H(srv_sig_pub) == pinned server_id`. A missing or invalid
+signature → discard the response, state `ServerIdentityMismatch`.
+
+### 1.4 Authentication kinds
+| Kind | Meaning |
+|---|---|
+| — | no authentication (rate-limited as unauthenticated) |
+| Invite | `invite_token` in the body |
+| Token | session token of a non-revoked device |
+| Enroll | `enroll_token` from the emergency-kit login (5 min, one use) |
+
+### 1.5 Limits
+| Limit | Default | `ServerLimits` key |
+|---|---|---|
+| Item plaintext | 262 144 B (256 KiB) | 1 |
+| Records per commit | 500 | 2 |
+| Commit including records | 8 388 608 B (8 MiB) | 3 |
+| Attachment file | 104 857 600 B (100 MiB) | 4 |
+| Request body | 9 437 184 B (9 MiB) | 5 |
+| Blob upload chunk | 4 194 304 B (4 MiB) | 6 |
+| Account chain entries | 10 000 | 7 |
+| Page size (chain, commits, snapshot, audit) | 500 | 8 |
+| Pairing mailbox lifetime | 600 s | — |
+| Challenge nonce lifetime | 60 s | — |
+| Session token lifetime | 900 s | — |
+| Enroll token lifetime | 300 s | — |
+
+### 1.6 Rate limits (defaults, configurable)
+| Class | Limit | Key |
+|---|---|---|
+| Unauthenticated (incl. `pairing/{id}/hello`, `GET pairing/{id}`, bootstrap) | 30/min | source |
+| `auth/*` | 10/min, then exponential lock-out up to 15 min | (device or account, source) pair |
+| Authenticated | 600/min | device |
+| `POST /v1/pairing` | 10/hour | device |
+
+**Source** = peer address. With `trusted_proxy = "tailscale-serve"` and a connection over
+the Unix socket it is taken from `X-Forwarded-For`; otherwise that header is ignored.
+Exceeding a limit → `429 RateLimited` with `Retry-After`. Keying `auth/*` by the pair keeps
+another tailnet member from locking a device out.
+
+## 2. Endpoints
+
+Notation: `{k: name (type)}`; types refer to `spec/cddl`. “→” separates request and
+response. All endpoints may also return `BadRequest`, `RateLimited`, `Unavailable`,
+`Internal`; token endpoints also `Unauthorized`, `DeviceRevoked`.
+
+### 2.1 Server
+**`GET /v1/server`** — auth: —
+→ `ServerInfoResponse {1: server_id (H(srv_sig_pub), 32 B), 2: srv_sig_pub (2689 B),
+3: version (text), 4: min_client (text), 5: capabilities ([text], ≤ 32), 6: limits
+(ServerLimits)}`. Errors: —. Signed as in §1.3 (this is the “+ signature” of `08`).
+
+**`GET /v1/health`** — auth: — → `HealthResponse {1: status ("ok" | "degraded"),
+2: role ("primary" | "standby")}`.
+
+### 2.2 Account creation
+**`POST /v1/accounts`** — auth: Invite
+`CreateAccountRequest {1: invite_token (32 B), 2: genesis_entry (SignedChainEntry, type
+genesis), 3: pw_envelope (PwEnvelope), 4: key_envelope (KeyEnvelope), 5: k_auth (32 B),
+6: account_vault_genesis (VaultGenesis), 7: personal_vault_genesis (VaultGenesis)}`
+→ `CreateAccountResponse {1: account_id}`.
+`VaultGenesis = {1: genesis commit (SignedCommit, counter 0), 2: records ([Record] ≤ 500)}`.
+Server checks: token valid and unused; genesis signatures (both); the genesis payload's
+envelope hashes match fields 3 and 4; `account_id` equal everywhere; vault genesis commits
+valid with matching records; account vault id equals the genesis payload. Stores
+`HMAC-SHA-512(pepper, k_auth)` only. `08`'s `first_device_entry` is inside the genesis
+entry; `auth_verifier` is `k_auth` (ADR 0105).
+Errors: `InviteInvalid`, `InviteUsed`, `BadSignature`, `TooLarge`.
+
+### 2.3 Pairing
+**`POST /v1/pairing`** — auth: Token (existing device)
+`PairingCreateRequest {1: pairing_id (16 B)}` → `{}`. Mailbox lives 600 s, single use.
+Errors: `RateLimited`.
+
+**`PUT /v1/pairing/{pairing_id}/hello`** — auth: — (rate-limited)
+`PairingHello {1: device_id, 2: dk_sig_pub, 3: dk_kem_pub, 4: name (1–64), 5: platform
+(1–32), 6: mac (64 B)}` → `{}`. Accepted once. Errors: `NotFound`, `Expired`, `AlreadySet`.
+
+**`GET /v1/pairing/{pairing_id}`** — auth: —
+→ `PairingStatusResponse {1: hello (PairingHello | null), 2: handover (PairingHandover |
+null)}`. Errors: `NotFound`, `Expired`. The mailbox is deleted after the handover has been
+fetched by the new device or on expiry.
+
+**`PUT /v1/pairing/{pairing_id}/payload`** — auth: Token (the device that created the
+mailbox)
+`PairingHandover {1: existing_device_id, 2: kem_ct (1665 B), 3: sealed (AeadSealed of
+PairingPayload)}` → `{}`. Errors: `Expired`, `NotFound`, `Forbidden`.
+
+### 2.4 Bootstrap (emergency kit)
+**`GET /v1/account/bootstrap?account_id=<hex>[&after=<seq>]`** — auth: — (rate-limited)
+→ `BootstrapResponse {1: chain page ([SignedChainEntry] 1–500, ascending seq, starting at
+`after + 1` or 0), 2: pw_envelope, 3: key_envelope, 4: head_seq}`. The client pages until
+it reaches `head_seq`. Errors: `NotFound`, `RateLimited`.
+
+### 2.5 Authentication
+**`POST /v1/auth/challenge`** — auth: —
+`AuthChallengeRequest {1: device_id}` → `AuthChallengeResponse {1: nonce (32 B)}`
+(60 s, single use). Errors: `UnknownDevice`, `RateLimited`.
+
+**`POST /v1/auth/device`** — auth: —
+`AuthDeviceRequest {1: device_id, 2: nonce, 3: sig (over AuthSigInput, label
+passreach/v1/auth)}` → `AuthDeviceResponse {1: token (32 B), 2: expires_in (900)}`.
+Errors: `BadSignature`, `DeviceRevoked`, `RateLimited`.
+
+**`POST /v1/auth/emergency-kit`** — auth: —
+`AuthEmergencyKitRequest {1: account_id, 2: k_auth (32 B)}` →
+`AuthEmergencyKitResponse {1: enroll_token (32 B), 2: expires_in (300)}`. The token allows
+exactly one `POST /v1/account/chain` with a `device_add_recovery` entry. Errors:
+`BadCredentials`, `RateLimited`.
+
+**`POST /v1/auth/logout`** — auth: Token. Body empty → `{}`. Deletes the session.
+
+### 2.6 Account
+**`GET /v1/account`** — auth: Token
+→ `AccountResponse {1: account_id, 2: chain_head (ChainHead [seq, H(entry content)]),
+3: vaults ([VaultInfo {1: vault_id, 2: kind ("account" | "personal" | "shared"), 3: head
+(VaultHead [counter, H(commit content)]), 4: epoch}] ≤ 1024), 4: quota (Quota {1:
+used_bytes, 2: limit_bytes})}`. Head hashes never include signatures (ADR 0101).
+
+**`GET /v1/account/chain?after=<seq>`** — auth: Token
+→ `ChainListResponse {1: entries ([SignedChainEntry] ≤ 500, ascending from after + 1),
+2: head (ChainHead)}`. Without `after`, from seq 0.
+
+**`POST /v1/account/chain`** — auth: Token or Enroll
+`ChainAppendRequest {1: entry (SignedChainEntry)}` → `ChainAppendResponse {1: seq}`.
+Also accepts re-uploaded entries that extend the head (`protocol.md` §6.9). With Enroll,
+only `device_add_recovery`. Errors: `ChainConflict`, `BadSignature`, `HeadsStale`,
+`TooLarge` (chain limit).
+
+**`PUT /v1/account/envelope`** — auth: Token (password change)
+`EnvelopeUpdateRequest {1: pw_envelope, 2: k_auth (new), 3: chain_entry (SignedChainEntry
+of type pw_envelope_hash, hash = H(field 1))}` → `{}`. Atomic. Errors: `ChainConflict`,
+`BadSignature`.
+
+**`PUT /v1/account/rekey`** — auth: Token (rotation step 2, `protocol.md` §8.1)
+`RekeyRequest {1: pw_envelope (new URK), 2: key_envelope (new IK, same epoch as the entry),
+3: k_auth, 4: identity_rotate entry (SignedChainEntry; hashes of fields 1 and 2),
+5: grants ([DeviceGrant {1: device_id, 2: SealedTo of RekeyGrant}] ≤ 64, sorted by
+device_id)}` → `{}`. Atomic. Errors: `ChainConflict`, `BadSignature`.
+
+**`GET /v1/account/grants`** — auth: Token
+→ `GrantsResponse {1: StoredGrant {1: epoch, 2: SealedTo} | null}` — the calling device's
+rotation grant, if any. **The client MUST authenticate it as in `protocol.md` §8.2**;
+the server's word is not enough (ADR 0111).
+
+**`GET /v1/devices`** — auth: Token
+→ `DevicesResponse {1: [DeviceInfo {1: device_id, 2: name, 3: platform, 4: last_seen
+(time | null), 5: revoked (bool)}] ≤ 1024}`. Informational; the chain is authoritative.
+
+### 2.7 Vaults
+**`POST /v1/vaults`** — auth: Token
+`CreateVaultRequest {1: kind ("personal" | "shared"), 2: genesis commit (SignedCommit,
+counter 0), 3: records ([Record] ≤ 500)}` → `{}`. Errors: `QuotaExceeded`, `BadSignature`,
+`TooLarge`.
+
+**`GET /v1/vaults/{vault_id}/commits?after=<counter>&limit=<n>`** — auth: Token
+→ `CommitsResponse {1: commits ([SignedCommit] ≤ min(limit, 500), ascending, gap-free from
+after + 1), 2: records ([Record] — the current records named in those commits' ops),
+3: head (VaultHead)}`. Errors: `SnapshotRequired` (410), `Forbidden`, `NotFound`.
+
+**`GET /v1/vaults/{vault_id}/snapshot?page=<item_id hex>`** — auth: Token
+→ `SnapshotResponse {1: head_commit (SignedCommit), 2: records ([Record] ≤ 500, ascending
+item_id, starting at page), 3: next (item_id | null)}`. Each page signed. If the head moves
+between pages the client starts again. Errors: `Forbidden`, `NotFound`.
+
+**`POST /v1/vaults/{vault_id}/commits`** — auth: Token
+`CommitPushRequest {1: commit (SignedCommit), 2: records ([Record] ≤ 500, exactly the ops)}`
+→ `CommitPushResponse {1: head (VaultHead)}`. Also accepts re-uploaded commits
+(`protocol.md` §6.9). Errors: `HeadMoved` (409), `BadSignature`, `Forbidden`,
+`StateRootMismatch`, `TooLarge`, `QuotaExceeded`.
+
+**`GET /v1/vaults/{vault_id}/records/{item_id}/{revision}`** — auth: Token
+→ `RecordResponse {1: record}` (base fetch). Errors: `Gone`, `Forbidden`.
+
+### 2.8 Blobs (attachments)
+**`POST /v1/blobs`** — auth: Token
+`BlobCreateRequest {1: blob_id, 2: vault_id, 3: size (584 … 104 989 256)}` →
+`BlobCreateResponse {1: chunks_stored}` (resume point). Errors: `TooLarge`,
+`QuotaExceeded`, `Forbidden`.
+
+**`PUT /v1/blobs/{blob_id}/chunks/{n}`** — auth: Token. Body: raw bytes
+(`application/octet-stream`), exactly 4 MiB except the last chunk. → `{}`.
+Errors: `TooLarge`, `NotFound`.
+
+**`POST /v1/blobs/{blob_id}/complete`** — auth: Token
+`BlobCompleteRequest {1: sha512 (64 B of the whole blob)}` → `{}`.
+Errors: `HashMismatch`, `NotFound`.
+
+**`GET /v1/blobs/{blob_id}`** — auth: Token. Supports `Range`. → raw bytes, **not signed**.
+Errors: `NotFound`, `Forbidden`.
+
+### 2.9 Events and audit
+**`GET /v1/events`** — auth: Token. Server-sent events, not signed:
+`event: vault` / `data: <hex of VaultEvent {1: vault_id, 2: counter}>`,
+`event: chain` / `data: <hex of ChainEvent {1: seq}>`, `event: ping` every 25 s.
+Events are hints; the client fetches and verifies.
+
+**`GET /v1/audit?after=<id>`** — auth: Token
+→ `AuditResponse {1: [AuditEvent {1: id (ascending), 2: device_id | null, 3: kind (text),
+4: source (text | null), 5: time}] ≤ 500}`. Kinds: `auth.device.ok`, `auth.device.fail`,
+`auth.emergency_kit.ok`, `auth.emergency_kit.fail`, `chain.append`, `envelope.update`,
+`rekey`, `pairing.create`, `session.logout`, `reanchor` (client-reported), `quota.exceeded`.
+
+### 2.10 Phase 4 (reserved, PROVISIONAL)
+`GET/POST /v1/vaults/{id}/members` (member log, `SignedMemberLogEntry`),
+`GET/POST /v1/vaults/{id}/grants` (`SignedVaultKeyGrant`),
+`GET /v1/contacts/{account_id}` (`SignedContactCard`). Bodies are defined by a spec change
+request before Phase 4.
+
+## 3. Endpoint summary
+| Method and path | Auth | Request → Response | Error codes |
+|---|---|---|---|
+| `GET /v1/server` | — | → `ServerInfoResponse` | — |
+| `GET /v1/health` | — | → `HealthResponse` | — |
+| `POST /v1/accounts` | Invite | `CreateAccountRequest` → `CreateAccountResponse` | `InviteInvalid`, `InviteUsed`, `BadSignature` |
+| `POST /v1/pairing` | Token | `PairingCreateRequest` → `{}` | `RateLimited` |
+| `PUT /v1/pairing/{id}/hello` | — | `PairingHello` → `{}` | `NotFound`, `Expired`, `AlreadySet` |
+| `GET /v1/pairing/{id}` | — | → `PairingStatusResponse` | `NotFound`, `Expired` |
+| `PUT /v1/pairing/{id}/payload` | Token | `PairingHandover` → `{}` | `Expired`, `NotFound`, `Forbidden` |
+| `GET /v1/account/bootstrap` | — | → `BootstrapResponse` | `NotFound`, `RateLimited` |
+| `POST /v1/auth/challenge` | — | `AuthChallengeRequest` → `AuthChallengeResponse` | `UnknownDevice`, `RateLimited` |
+| `POST /v1/auth/device` | — | `AuthDeviceRequest` → `AuthDeviceResponse` | `BadSignature`, `DeviceRevoked` |
+| `POST /v1/auth/emergency-kit` | — | `AuthEmergencyKitRequest` → `AuthEmergencyKitResponse` | `BadCredentials`, `RateLimited` |
+| `POST /v1/auth/logout` | Token | → `{}` | — |
+| `GET /v1/account` | Token | → `AccountResponse` | — |
+| `GET /v1/account/chain` | Token | → `ChainListResponse` | — |
+| `POST /v1/account/chain` | Token/Enroll | `ChainAppendRequest` → `ChainAppendResponse` | `ChainConflict`, `BadSignature`, `HeadsStale` |
+| `PUT /v1/account/envelope` | Token | `EnvelopeUpdateRequest` → `{}` | `ChainConflict` |
+| `PUT /v1/account/rekey` | Token | `RekeyRequest` → `{}` | `ChainConflict` |
+| `GET /v1/account/grants` | Token | → `GrantsResponse` | — |
+| `GET /v1/devices` | Token | → `DevicesResponse` | — |
+| `POST /v1/vaults` | Token | `CreateVaultRequest` → `{}` | `QuotaExceeded` |
+| `GET /v1/vaults/{id}/commits` | Token | → `CommitsResponse` | `SnapshotRequired` |
+| `GET /v1/vaults/{id}/snapshot` | Token | → `SnapshotResponse` | — |
+| `POST /v1/vaults/{id}/commits` | Token | `CommitPushRequest` → `CommitPushResponse` | `HeadMoved`, `BadSignature`, `Forbidden`, `StateRootMismatch`, `TooLarge`, `QuotaExceeded` |
+| `GET /v1/vaults/{id}/records/{item}/{rev}` | Token | → `RecordResponse` | `Gone` |
+| `POST /v1/blobs` | Token | `BlobCreateRequest` → `BlobCreateResponse` | `TooLarge` |
+| `PUT /v1/blobs/{id}/chunks/{n}` | Token | bytes → `{}` | `TooLarge` |
+| `POST /v1/blobs/{id}/complete` | Token | `BlobCompleteRequest` → `{}` | `HashMismatch` |
+| `GET /v1/blobs/{id}` | Token | → bytes (unsigned) | `NotFound` |
+| `GET /v1/events` | Token | SSE (unsigned) | — |
+| `GET /v1/audit` | Token | → `AuditResponse` | — |
