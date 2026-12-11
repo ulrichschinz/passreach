@@ -1,0 +1,13 @@
+[package]
+name = "f03c-wasm"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+f03c = { path = "..", default-features = false }
