@@ -241,8 +241,9 @@ of its own.
 5. Signers MUST use fresh randomness for ML-DSA (hedged), MUST NOT use deterministic
    ML-DSA, MUST emit low-S canonical DER, and MUST verify before releasing a signature.
 6. Signatures are variable length (≤ 4731) and are carried with an explicit length.
-7. Signature bytes MUST NOT be used as identifiers, deduplication keys or inputs to
-   any hash. Details in "Hashes of signed structures" below.
+7. Signature bytes MUST NOT be used as identifiers, as deduplication or storage keys,
+   or as input to any hash that is stored, pinned, chained or compared across copies.
+   Details in "Hashes of signed structures" below.
 8. Component keys MUST NOT be reused outside the composite; each composite key has two
    independently generated seeds.
 9. `key_id = SHA-512(2689-byte public key)[0..16]`.
@@ -257,7 +258,8 @@ of its own.
 `08` hashes signed objects in several places without saying whether the signature is
 part of the hashed bytes. It must not be. **Every hash below is `H` of the canonical
 encoding of the structure without its signature or signatures**; signatures travel
-next to the structure and are never hashed, compared or used as a key.
+next to the structure and never enter a hash that is stored, pinned, chained or
+compared, and are never used as a key.
 
 | Hash in `08` | Where | Must be defined as |
 |---|---|---|
@@ -267,6 +269,7 @@ next to the structure and are never hashed, compared or used as a key.
 | `commit_hash` in `device_revoke.vault_heads` | §3.3, §4.3 | the same `H(Commit)` |
 | ancestor / fork comparison ("anderer Hash bei gleichem Zähler") | §4.7 | compares `H(Commit)` resp. the chain-entry hash as above |
 | `chain_head{seq,hash}`, `vaults[].head{counter,hash}` | §8 | the same two hashes |
+| Server-Fingerprint | §7.1 (pairing link `f=`), §7.2, §11 (emergency kit); `03` line 202 (pinning) | `H(srv_sig_pub)`, the hash of the server's signature public key only; **never** a hash of the signed `GET /v1/server` document or of its signature |
 
 Reason: the same device signing the same commit or chain entry twice (retry after a
 lost response, re-upload after a server restore in §4.7) produces different, equally
@@ -291,8 +294,17 @@ Consequences to write down in the spec:
 Not affected, because no signature is inside the hashed bytes: `H(Record)` in
 `ops` and `state_root` (§4.1; records are not signed individually), `H(aad)` and the
 key commitment of the AEAD envelope and the password/key envelopes (§2, §3.1, §3.2),
-the body hashes inside a signed server response and `H(token)` (§7.3), blob hashes
-(§8), and `key_id` (hash of a public key).
+`H(token)` (§7.3), blob hashes (§8), and `key_id` (hash of a public key).
+
+The pairing transcript hash (§7.1 step 4, AAD of the handover package) contains no
+signatures either; `08` does not define its inputs, and F-02 must define it (without
+signature bytes).
+
+Allowed although they do cover signatures: `H(request-body)` and `H(response-body)`
+inside a signed server response (§7.3). Bodies of commit and chain uploads and of
+commit, chain and snapshot downloads contain signatures. These hashes bind one
+request/response exchange only; they are never stored, pinned, chained or compared
+across copies, so a different but valid signature cannot cause a false mismatch.
 
 ### Other issues found in `08` (outside this spike)
 
@@ -324,7 +336,10 @@ The spike code is not changed for these; they are conditions for the production 
    ≥ n (never reduce mod n, never derive one seed from the other), RNG failure is an
    error. Tests: range edge cases, independence of the two draws, failing RNG.
 4. **Coverage.** Line coverage ≥ 90 % for the signature module, as `05` §2.3 requires
-   for `pr-crypto`; the spike did not measure coverage.
+   for `pr-crypto`. Measured for the spike with `cargo llvm-cov` 0.9.4 over all tests:
+   `src/lib.rs` has 82.99 % line coverage (241 lines, 41 missed; 81.74 % with
+   `--release`), below the target. A review measurement of 79.25 % could not be
+   reproduced with the current tests; either way the target is not met.
 5. The official RFC 10073 vectors, the ACVP and Wycheproof sets, the fixed-`rnd` KAT
    with the high-S rejection vector and the `libcrux-ml-dsa` differential test move
    into `pr-crypto` and run natively and in WASM.
