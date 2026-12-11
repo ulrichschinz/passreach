@@ -62,7 +62,7 @@ and updated with every protocol change.
 | N1 | Protection on a fully compromised **unlocked** device (root malware, keylogger) | Not achievable by any software password manager; we only minimise time windows (auto-lock, memory hygiene) |
 | N2 | Hiding **that** someone uses PassReach, and access times, from the server | Tailscale hides it from third parties, not from one's own server |
 | N3 | Protection against coercion | Out of scope |
-| N4 | Protection of a weak master password **if** the attacker also has the Account Secret Key | Then only Argon2id strength counts |
+| N4 | Protection of a weak master password **if** the attacker also has the Account Secret Key | Then only Argon2id strength counts. (updated) This includes a **stolen locked device**: the ASK must be stored on the device without the URK (`protocol.md` §4.5). In the browser extension it lies in extension storage that is readable from the disk of a stolen device unless F-03g finds platform protection; the thief then attacks the master password offline against the copied envelope with Argon2id cost only |
 | N5 | Availability against denial of service by the server itself | A malicious server can always refuse; Z11 limits the damage |
 | N6 | Micro-architectural side channels in the browser (Spectre) beyond what browser isolation provides | Platform limit |
 
@@ -95,14 +95,14 @@ names where the countermeasure is specified; the security critique of F-02 check
 | ETH | Attack (Bitwarden) | PassReach countermeasure | Goal | Specified in |
 |---|---|---|---|---|
 | BW01 | Organisation auto-enrolment with a server key | No escrow without explicit consent bound to a verified key; no server policies that trigger cryptography | Z3 | `03` §7, §9; protocol §5 (only chain-listed keys), §12 |
-| BW02 | Key substitution during rotation | Recipient keys only from the locally pinned, signed contact list or the verified own chain; rotation grants accepted only if the URK opens the chain-anchored key envelope (updated: ADR 0111) | Z3 | `03` §8; protocol §8.2, §12 |
+| BW02 | Key substitution during rotation | Recipient keys only from the locally pinned, signed contact list or the verified own chain; rotation grants accepted only if the URK opens the chain-anchored key envelope and the epoch is the latest (updated: ADR 0111, 0113); devices left off `rotation_begin.remaining` lose all signing power (ADR 0113) | Z3 | `03` §8; protocol §5.3, §8.2, §12 |
 | BW03 | Key Connector redirection | Does not exist; no server-side key storage | Z3 | — |
 | BW04 | Unauthenticated metadata | All metadata inside the AEAD object; the server sees only ids, epoch, kind and padded size | Z1, Z2 | `03` §5; protocol §6.1, §3.7 |
 | BW05 | Field swapping | One AEAD object per item; the AAD binds suite, vault id, item id, revision, kind, epoch; key and body seals have distinct AAD types (updated: ADR 0103); record hash in the signed commit | Z2 | `03` §5; protocol §6.1, §6.2 |
-| BW06 | Icon leak through field swapping | No network requests from decrypted fields; no icon lookups at third parties (computed sigils) | Z1 | `03` §5, `04` §6 |
+| BW06 | Icon leak through field swapping | Normative: no network request is ever made from a decrypted field and no icon is fetched from third parties; sigils are computed locally | Z1 | `03` §5, `04` §6; protocol §2.7 |
 | BW07 | KDF downgrade | KDF parameters in the authenticated password envelope + fixed client lower bound + envelope hash anchored in the signed account chain; the ASK makes the oracle worthless without a device. (updated: `08` §3.1 replaces `02`'s “highest seen value” with the chain anchor; ADR 0112) | Z4 | `03` §3; protocol §4.1, §4.2 |
 | BW08/09 | Organisation injection / overwrite | Memberships only with the signature of the inviting member over their pinned identity key; vault keys sender-authenticated (signed `VaultKeyGrant`; `seal_to` info bound to signed fields, ADR 0111) | Z3, Z10 | `03` §8; protocol §12 |
-| BW10 | Server reports old version → feature off | No server-controlled crypto flags; security level in the signed account state (`security_state`) | Z2 | `03` §10; protocol §5.2 |
+| BW10 | Server reports old version → feature off | No server-controlled crypto flags: `version`, `min_client` and `capabilities` never change cryptographic behaviour; the security level is only the signed `security_state` in the account chain | Z2 | `03` §10; protocol §2.7, §5.2 |
 | BW11/12 | CBC downgrade, type-0 forgery | Exactly one suite per version; no legacy decryptors; suite id in every AAD and signed message | Z2, Z12 | `03` §2; protocol §1.3, §3.2 |
 | Issue 10 | Collections only by server ACL | One key per shared vault | Z10 | `03` §8; protocol §6.6, §12 |
 
@@ -139,20 +139,27 @@ signed against a pinned key (protocol §10.2, Z6).
    relevant for metadata. PQ status is monitored.
 8. **New device without a second device:** an emergency-kit login has no local state
    against which a rollback could be detected. The device trusts the server on first sync
-   and says so.
+   and says so. (updated) Because every rotation changes the ASK (ADR 0113), a current kit
+   cannot be rolled back to a chain prefix before the latest `identity_rotate`: the old
+   envelopes do not open with the new ASK. Within one ASK generation, a server can still
+   withhold newer chain entries and vault commits from such a device. An old kit must be
+   destroyed after a rotation; whoever keeps it keeps the old exposure.
 9. **Revoked device without rotation:** a revoked device can no longer extend chain or
    vaults, but knows the previous keys. Only rotation (default in the revocation
    assistant) protects future data against such a device colluding with a malicious server.
 10. **Session token not bound to the TLS channel:** whoever breaks TLS with a valid
     certificate can fetch ciphertext, but neither decrypt nor forge.
-11. **Formats before the audit:** until the external audit the draft suite 0 applies;
+11. **(updated) Recovery code lapses on rotation** (ADR 0116): after a rotation the old code
+    no longer works; a user who skips creating a new one and then forgets the password
+    loses the account (data-loss risk, shown in the UI).
+12. **Formats before the audit:** until the external audit the draft suite 0 applies;
     migration is guaranteed, a second copy of the data is recommended.
-12. **(updated) Composite signatures are not strongly unforgeable** (ADR 0302): signature
+13. **(updated) Composite signatures are not strongly unforgeable** (ADR 0302): signature
     bytes are malleable. Mitigated by never hashing or identifying by signatures
     (ADR 0101).
-13. **(updated) `seal_to` is unauthenticated and not key-committing** (ADR 0303): mitigated
+14. **(updated) `seal_to` is unauthenticated and not key-committing** (ADR 0303): mitigated
     by authenticating every grant through the chain or a signature (ADR 0111). A new use of
     `seal_to` must name its authentication.
-14. **(updated) Self-written glue code** for the composite signature, the AEAD commitment
+15. **(updated) Self-written glue code** for the composite signature, the AEAD commitment
     (ADR 0305) and the hybrid KEM use has no published proof for its exact composition and
     needs external review before suite 1.
