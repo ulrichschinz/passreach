@@ -16,8 +16,12 @@ old envelopes still open, so new data would be written under keys a revoked devi
 ## Decision
 - **Exclusion:** from the `rotation_begin` entry on, every device of the chain that is not
   in `remaining` counts as revoked. Its `DK_sig` signs nothing any more: no chain entry of
-  any type and no commit. Its commits remain valid only up to the vault heads of the
-  `rotation_begin` seq (recorded by the client like a `device_revoke`).
+  any type and no commit. `rotation_begin` therefore carries `vault_heads` like
+  `device_revoke` (server checks them, `HeadsStale`); commits of excluded devices are valid
+  only up to those heads.
+- **No enrolment during an open rotation:** between `rotation_begin` and `identity_rotate`
+  no `device_add` or `device_add_recovery` is accepted; the old `IK_sig` is known to the
+  revoked device.
 - **Current IK_sig:** the `IK_sig_pub` of the latest earlier `identity_rotate`, or of
   genesis if there is none. It signs `device_add_recovery` and the "old IK" slot of
   `identity_rotate`.
