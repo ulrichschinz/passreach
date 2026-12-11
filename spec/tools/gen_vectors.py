@@ -1,0 +1,1257 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MPL-2.0
+"""Generate the draft test vectors in spec/vectors/ (work package F-02).
+
+Deterministic: running it twice produces identical files. Signature,
+ciphertext, key and MAC bytes are PLACEHOLDERS of the correct length (no
+cryptography exists yet); hashes that only depend on encodings (record hashes,
+state roots, chain links) are real SHA-512/256-bit-truncated values.
+
+The encoder below is intentionally separate from tools/strict_cbor.py (the
+decoder used by validate.py).
+
+Usage: python3 spec/tools/gen_vectors.py
+"""
+import copy
+import hashlib
+import json
+import os
+import shutil
+import struct
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+OUT = os.path.join(os.path.dirname(HERE), "vectors")
+
+
+# --------------------------------------------------------------- encoder ----
+class Raw:
+    """Bytes inserted verbatim (used to build malformed encodings)."""
+
+    def __init__(self, data):
+        self.data = bytes(data)
+
+
+class T24:
+    """Tag 24 around the encoding of `value`."""
+
+    def __init__(self, value):
+        self.value = value
+
+
+def head(major, n):
+    if n < 24:
+        return bytes([major << 5 | n])
+    if n < 1 << 8:
+        return bytes([major << 5 | 24, n])
+    if n < 1 << 16:
+        return bytes([major << 5 | 25]) + struct.pack(">H", n)
+    if n < 1 << 32:
+        return bytes([major << 5 | 26]) + struct.pack(">I", n)
+    return bytes([major << 5 | 27]) + struct.pack(">Q", n)
+
+
+def enc(v):
+    if isinstance(v, Raw):
+        return v.data
+    if isinstance(v, T24):
+        inner = enc(v.value)
+        return b"\xd8\x18" + head(2, len(inner)) + inner
+    if v is None:
+        return b"\xf6"
+    if v is True:
+        return b"\xf5"
+    if v is False:
+        return b"\xf4"
+    if isinstance(v, int):
+        return head(0, v) if v >= 0 else head(1, -1 - v)
+    if isinstance(v, bytes):
+        return head(2, len(v)) + v
+    if isinstance(v, str):
+        b = v.encode("utf-8")
+        return head(3, len(b)) + b
+    if isinstance(v, list):
+        return head(4, len(v)) + b"".join(enc(x) for x in v)
+    if isinstance(v, dict):
+        pairs = sorted((enc(k), enc(x)) for k, x in v.items())
+        return head(5, len(pairs)) + b"".join(k + x for k, x in pairs)
+    raise TypeError(type(v))
+
+
+def H(data):
+    return hashlib.sha512(data).digest()[:32]
+
+
+PLACEHOLDERS = {}
+
+PROVISIONAL = {
+    "sig": "F-03b: composite signature and signature public key serialization (sizes are assumptions)",
+    "kem": "F-03c: seal_to variant A/B and hybrid KEM key/ciphertext serialization (sizes are assumptions)",
+    "aead": "F-03e: AEAD key-commitment construction (commit/nonce/ct layout)",
+}
+
+
+def P(cat, label, n):
+    """Placeholder for bytes that real cryptography will produce later."""
+    data = hashlib.shake_256(("placeholder/" + cat + "/" + label).encode()).digest(n)
+    PLACEHOLDERS[data] = cat
+    return data
+
+
+def R(label, n=16):
+    """Deterministic stand-in for a random identifier or an opaque hash."""
+    return hashlib.shake_256(("example/" + label).encode()).digest(n)
+
+
+def placeholder_cats(v):
+    if isinstance(v, T24):
+        return placeholder_cats(v.value)
+    if isinstance(v, bytes):
+        return {PLACEHOLDERS[v]} if v in PLACEHOLDERS else set()
+    if isinstance(v, list):
+        return set().union(*[placeholder_cats(x) for x in v]) if v else set()
+    if isinstance(v, dict):
+        return set().union(*[placeholder_cats(x) for x in v.values()]) if v else set()
+    return set()
+
+
+# ------------------------------------------------------------- mutation -----
+def _walk(v, path):
+    for p in path:
+        v = v.value if p == "~" else v[p]
+    return v
+
+
+def put(v, path, x):
+    v = copy.deepcopy(v)
+    parent = _walk(v, path[:-1])
+    if path[-1] == "~":
+        parent.value = x
+    else:
+        parent[path[-1]] = x
+    return v
+
+
+def drop(v, path):
+    v = copy.deepcopy(v)
+    del _walk(v, path[:-1])[path[-1]]
+    return v
+
+
+def app(v, path, x):
+    v = copy.deepcopy(v)
+    _walk(v, path).append(x)
+    return v
+
+
+def wrong_type(x):
+    """A value of a different CBOR major type than x."""
+    if isinstance(x, (bytes, str, list, dict, T24)) or x is None or isinstance(x, bool):
+        return 7
+    return b"\x00"
+
+
+FLOAT_1 = Raw(b"\xf9\x3c\x00")          # half-precision 1.0
+UNDEFINED = Raw(b"\xf7")
+TAG_1 = Raw(b"\xc1\x00")                # tag 1 (epoch time) around 0
+
+
+def enc_mutations(v):
+    """Encoding-level violations: (id, reason, bytes)."""
+    good = enc(v)
+    out = [("trailing-byte", "one extra byte (0x00) after the top-level item", good + b"\x00")]
+    if isinstance(v, (list, dict)) and len(v) < 24:
+        major = 4 if isinstance(v, list) else 5
+        out.append(("non-shortest-length",
+                    "top-level length uses a one-byte argument although it is below 24 (not shortest form)",
+                    bytes([major << 5 | 24, len(v)]) + good[1:]))
+        out.append(("indefinite-length", "top-level container uses indefinite length",
+                    bytes([major << 5 | 31]) + good[1:] + b"\xff"))
+    if isinstance(v, list):
+        out.append(("float-element", "an element is a floating-point number (floats are forbidden)",
+                    enc(v + [FLOAT_1])))
+        out.append(("foreign-tag", "an element carries tag 1 (only tag 24 is allowed)", enc(v + [TAG_1])))
+        out.append(("undefined-element", "an element is the simple value 'undefined'", enc(v + [UNDEFINED])))
+    if isinstance(v, dict):
+        pairs = sorted((enc(k), enc(x)) for k, x in v.items())
+        if len(pairs) >= 2:
+            rev = list(reversed(pairs))
+            out.append(("map-keys-descending", "map keys are not in ascending bytewise order",
+                        head(5, len(rev)) + b"".join(k + x for k, x in rev)))
+        if pairs:
+            dup = pairs + [pairs[-1]]
+            out.append(("duplicate-map-key", "the last map key occurs twice",
+                        head(5, len(dup)) + b"".join(k + x for k, x in dup)))
+            out.append(("text-map-key", "a map key is a text string (keys are integers or 16-byte ids)",
+                        head(5, len(pairs) + 1) + b"".join(k + x for k, x in pairs) + enc("x") + enc(0)))
+            k0, x0 = pairs[0]
+            if len(k0) == 1 and k0[0] < 24:
+                out.append(("non-shortest-map-key",
+                            "first map key is encoded with a one-byte argument (not shortest form)",
+                            head(5, len(pairs)) + b"\x18" + k0 + x0 + b"".join(k + x for k, x in pairs[1:])))
+        out.append(("float-value", "a map value is a floating-point number",
+                    enc({**v, 4000: FLOAT_1})))
+    return out
+
+
+# ------------------------------------------------------------ registry ------
+STRUCTS = []
+
+
+def add(name, group, valid, invalid, provisional=None, rules=(), auto=None, n_enc=2, open_schema=False):
+    """valid: [(id, description, value)], invalid: [(id, reason, fails, value-or-bytes)]."""
+    base = valid[0][2]
+    inv = list(invalid)
+    # automatic schema-level negatives
+    if auto is None:
+        if isinstance(base, list):
+            headed = len(base) >= 2 and base[0] == 0 and isinstance(base[1], str)
+            auto = ("suite", "type", "extra", "short") if headed else ("extra", "short", "type0")
+        elif isinstance(base, dict):
+            auto = ("drop", "type") if open_schema else ("unknown", "drop", "type")
+            if not base:
+                auto = ("unknown",)
+    for a in auto:
+        if a == "suite":
+            inv.append(("wrong-suite", "suite_id is 1; only the draft suite 0 is valid before release 1.0",
+                        "cddl", put(base, [0], 1)))
+        elif a == "type":
+            if isinstance(base, list):
+                inv.append(("wrong-struct-type", "struct_type names a different structure", "cddl",
+                            put(base, [1], base[1] + "-x")))
+            else:
+                k = min(base)
+                inv.append(("wrong-value-type", "value of key %d has the wrong CBOR type" % k, "cddl",
+                            put(base, [k], wrong_type(base[k]))))
+        elif a == "extra":
+            inv.append(("extra-element", "one element too many (closed schema)", "cddl", base + [0]))
+        elif a == "short":
+            inv.append(("missing-last-element", "the last element is missing", "cddl", base[:-1]))
+        elif a == "type0":
+            inv.append(("wrong-first-element-type", "first element has the wrong CBOR type", "cddl",
+                        put(base, [0], wrong_type(base[0]))))
+        elif a == "unknown":
+            inv.append(("unknown-key", "unknown key 250 (closed schema: unknown keys are rejected)", "cddl",
+                        {**base, 250: 0}))
+        elif a == "drop":
+            k = min(base)
+            inv.append(("missing-key", "required key %d is missing" % k, "cddl", drop(base, [k])))
+    # automatic encoding-level negatives, rotated so that every rule is exercised somewhere
+    muts = [m for m in enc_mutations(base) if m]
+    start = int.from_bytes(hashlib.sha256(name.encode()).digest()[:4], "big")
+    for i in range(min(n_enc, len(muts))):
+        mid, reason, data = muts[(start + i) % len(muts)]
+        inv.append((mid, reason, "encoding", data))
+    STRUCTS.append(dict(name=name, group=group, valid=valid, invalid=inv, provisional=provisional,
+                        rules=list(rules), open_schema=open_schema))
+
+
+def emit():
+    if os.path.isdir(OUT):
+        for entry in os.listdir(OUT):
+            p = os.path.join(OUT, entry)
+            if os.path.isdir(p):
+                shutil.rmtree(p)
+    manifest = []
+    for s in STRUCTS:
+        vectors = []
+        seen = set()
+        cats = set()
+        for vid, desc, value in s["valid"]:
+            assert vid not in seen, (s["name"], vid)
+            seen.add(vid)
+            cats |= placeholder_cats(value)
+            vectors.append({"id": vid, "valid": True, "description": desc, "cbor": enc(value).hex()})
+        for vid, reason, fails, value in s["invalid"]:
+            assert vid not in seen, (s["name"], vid)
+            seen.add(vid)
+            data = value if isinstance(value, bytes) else enc(value)
+            vectors.append({"id": vid, "valid": False, "fails": fails, "reason": reason, "cbor": data.hex()})
+        doc = {
+            "structure": s["name"],
+            "format": "cbor",
+            "schema": "open" if s["open_schema"] else "closed",
+            "crypto": "placeholder" if cats else "none",
+            "provisional": sorted(PROVISIONAL[c] for c in cats if c in PROVISIONAL)
+            + ([s["provisional"]] if s["provisional"] else []),
+            "rules": s["rules"],
+            "vectors": vectors,
+        }
+        d = os.path.join(OUT, s["group"])
+        os.makedirs(d, exist_ok=True)
+        rel = "%s/%s.json" % (s["group"], s["name"])
+        with open(os.path.join(OUT, rel), "w") as f:
+            json.dump(doc, f, indent=1)
+            f.write("\n")
+        manifest.append({"structure": s["name"], "file": rel, "format": "cbor"})
+    return manifest
+
+
+def add_text(name, group, fmt, valid, invalid, provisional=None):
+    TEXTS.append(dict(name=name, group=group, fmt=fmt, valid=valid, invalid=invalid, provisional=provisional))
+
+
+TEXTS = []
+
+
+def emit_text(manifest):
+    for s in TEXTS:
+        field = "hex" if s["fmt"] == "padded-plaintext" else "text"
+        vectors = [{"id": i, "valid": True, "description": d, field: t} for i, d, t in s["valid"]]
+        vectors += [{"id": i, "valid": False, "fails": "format", "reason": r, field: t} for i, r, t in s["invalid"]]
+        doc = {"structure": s["name"], "format": s["fmt"], "crypto": "none",
+               "provisional": [s["provisional"]] if s["provisional"] else [], "vectors": vectors}
+        d = os.path.join(OUT, s["group"])
+        os.makedirs(d, exist_ok=True)
+        rel = "%s/%s.json" % (s["group"], s["name"])
+        with open(os.path.join(OUT, rel), "w") as f:
+            json.dump(doc, f, indent=1)
+            f.write("\n")
+        manifest.append({"structure": s["name"], "file": rel, "format": s["fmt"]})
+
+
+# ====================================================================== data
+T0 = 1796947200
+ZERO32 = bytes(32)
+AID = R("account")
+DID, DID2, DID3 = R("device-1"), R("device-2"), R("device-3")
+VID, AVID = R("vault-personal"), R("vault-account")
+ITEMS = sorted(R("item-%d" % i) for i in range(6))
+BLOB = R("blob")
+
+
+def sig(label):
+    return P("sig", "sig/" + label, 4723)
+
+
+def sigpub(label):
+    return P("sig", "sigpub/" + label, 2689)
+
+
+def kempub(label):
+    return P("kem", "kempub/" + label, 1665)
+
+
+def kemct(label):
+    return P("kem", "kemct/" + label, 1665)
+
+
+def aead(label, n):
+    return [P("aead", "commit/" + label, 32), P("aead", "nonce/" + label, 24), P("aead", "ct/" + label, n)]
+
+
+def key(label):
+    return P("key", label, 32)
+
+
+def sealed_to(label, n=120):
+    return [kemct(label), P("kem", "sealed/" + label, n)]
+
+
+# ---------------------------------------------------------------- common ----
+add("AeadSealed", "common", [("basic", "sealed 32-byte key (ct = 32 + 16 bytes)", aead("x", 48))], [
+    ("short-commit", "commitment tag is 31 bytes", "cddl", put(aead("x", 48), [0], P("aead", "c31", 31))),
+    ("short-nonce", "nonce is 23 bytes (XChaCha20 needs 24)", "cddl", put(aead("x", 48), [1], P("aead", "n23", 23))),
+    ("ct-without-tag", "ciphertext is shorter than the 16-byte Poly1305 tag", "cddl",
+     put(aead("x", 48), [2], P("aead", "c15", 15))),
+])
+add("SealedTo", "common", [("basic", "KEM ciphertext plus sealed bytes", sealed_to("x"))], [
+    ("short-kem-ct", "KEM ciphertext has the wrong length", "cddl", put(sealed_to("x"), [0], P("kem", "s", 1664))),
+    ("empty-sealed", "sealed part is empty", "cddl", put(sealed_to("x"), [1], b"")),
+])
+SEAL_INFO = [0, "seal-info", "passreach/v1/seal/rekey", R("keyid"), AID, 1]
+add("SealInfo", "common", [("rekey", "info for a rotation grant to a device key", SEAL_INFO)], [
+    ("short-key-id", "recipient key id is 15 bytes", "cddl", put(SEAL_INFO, [3], R("keyid")[:15])),
+    ("epoch-too-large", "epoch does not fit u32", "cddl", put(SEAL_INFO, [5], 1 << 32)),
+])
+VH = [3, R("commit-hash", 32)]
+add("VaultHead", "common", [("basic", "counter 3", VH), ("genesis", "counter 0", [0, R("c0", 32)])], [
+    ("negative-counter", "counter is negative", "cddl", [-1, VH[1]]),
+    ("short-hash", "commit hash is 31 bytes", "cddl", [3, VH[1][:31]]),
+])
+CH = [4, R("entry-hash", 32)]
+add("ChainHead", "common", [("basic", "seq 4", CH)], [
+    ("seq-over-limit", "seq 10000 exceeds the chain limit of 10 000 entries", "cddl", [10000, CH[1]]),
+    ("long-hash", "entry hash is 33 bytes", "cddl", [4, CH[1] + b"\x00"]),
+])
+
+# --------------------------------------------------------------- account ----
+KDF = ["argon2id-v13", 131072, 3, 1]
+add("KdfParams", "account", [("default", "m = 128 MiB, t = 3, p = 1", KDF),
+                             ("floor", "m = 64 MiB (client floor)", ["argon2id-v13", 65536, 3, 1])], [
+    ("memory-below-floor", "m = 32 MiB is below the 64 MiB floor (KDF downgrade)", "cddl", put(KDF, [1], 32768)),
+    ("time-below-floor", "t = 2 is below the floor of 3", "cddl", put(KDF, [2], 2)),
+    ("parallelism", "p = 4; only p = 1 is allowed", "cddl", put(KDF, [3], 4)),
+    ("other-kdf", "PBKDF2 is not an allowed KDF", "cddl", put(KDF, [0], "pbkdf2-sha256")),
+], auto=("extra", "short"))
+PW_HEADER = [0, "pw-envelope", AID, KDF, R("salt", 32), T0, 1]
+PW_ENV = PW_HEADER + [aead("pw", 48)]
+add("PwEnvelopeHeader", "account", [("basic", "AAD of the password envelope", PW_HEADER)], [
+    ("weak-kdf", "KDF memory below the floor", "cddl", put(PW_HEADER, [3, 1], 1024)),
+    ("version-zero", "envelope_version starts at 1", "cddl", put(PW_HEADER, [6], 0)),
+])
+add("PwEnvelope", "account", [("basic", "URK sealed under K_unlock", PW_ENV)], [
+    ("weak-kdf", "KDF memory below the floor (downgrade attempt)", "cddl", put(PW_ENV, [3, 1], 1024)),
+    ("short-salt", "salt is 16 bytes instead of 32", "cddl", put(PW_ENV, [4], R("salt", 16))),
+    ("ct-size", "ciphertext is not 48 bytes (32-byte URK + tag)", "cddl", put(PW_ENV, [7, 2], P("aead", "pw49", 49))),
+])
+KEY_HEADER = [0, "key-envelope", AID, 0]
+KEY_ENV = KEY_HEADER + [aead("ke", 228)]
+IDENTITY_KEYS = [0, "identity-keys", P("key", "ik-sig-priv", 80), P("key", "ik-kem-priv", 112)]
+assert len(enc(IDENTITY_KEYS)) == 212
+add("KeyEnvelopeHeader", "account", [("basic", "AAD of the key envelope", KEY_HEADER)], [
+    ("epoch-too-large", "epoch does not fit u32", "cddl", put(KEY_HEADER, [3], 1 << 32)),
+])
+add("KeyEnvelope", "account", [("basic", "identity keys sealed under HKDF(URK, identity)", KEY_ENV)], [
+    ("ct-size", "ciphertext length does not match IdentityKeys", "cddl", put(KEY_ENV, [4, 2], P("aead", "ke", 100))),
+    ("short-account-id", "account_id is 8 bytes", "cddl", put(KEY_ENV, [2], AID[:8])),
+], provisional="F-03b/F-03c: ciphertext length follows the private-key seed sizes")
+add("IdentityKeys", "account", [("basic", "seeds of IK_sig and IK_kem", IDENTITY_KEYS)], [
+    ("short-sig-seed", "IK_sig seed has the wrong length", "cddl", put(IDENTITY_KEYS, [2], P("key", "s", 32))),
+    ("swapped", "KEM seed and signature seed are swapped", "cddl",
+     [0, "identity-keys", IDENTITY_KEYS[3], IDENTITY_KEYS[2]]),
+], provisional="F-03b/F-03c: private keys as seeds; sizes are assumptions")
+REC_HEADER_ENV = [0, "recovery-envelope", AID, T0]
+REC_ENV = REC_HEADER_ENV + [aead("rec", 48)]
+add("RecoveryEnvelopeHeader", "account", [("basic", "AAD of the recovery envelope", REC_HEADER_ENV)], [
+    ("negative-time", "created_at is negative", "cddl", put(REC_HEADER_ENV, [3], -1)),
+], provisional="R-01: recovery code")
+add("RecoveryEnvelope", "account", [("basic", "URK sealed under the recovery code", REC_ENV)], [
+    ("ct-size", "ciphertext is not 48 bytes", "cddl", put(REC_ENV, [4, 2], P("aead", "r", 47))),
+], provisional="R-01: recovery code")
+REKEY_GRANT = [0, "rekey-grant", AID, 1, key("urk-new"), key("ask-new")]
+add("RekeyGrant", "account", [("basic", "new URK and ASK for a remaining device", REKEY_GRANT)], [
+    ("short-urk", "URK is 16 bytes", "cddl", put(REKEY_GRANT, [4], key("urk-new")[:16])),
+    ("null-ask", "ASK must always be present (new or unchanged)", "cddl", put(REKEY_GRANT, [5], None)),
+])
+
+
+def cert(i, name="Laptop", platform="cli"):
+    return {1: R("device-%d" % i), 2: sigpub("dk%d" % i), 3: kempub("dk%d" % i), 4: name, 5: platform}
+
+
+CERT = cert(1)
+add("DeviceCert", "account", [("basic", "device certificate", CERT)], [
+    ("short-sig-pub", "DK_sig_pub has the wrong length", "cddl", put(CERT, [2], P("sig", "x", 2688))),
+    ("empty-name", "device name is empty", "cddl", put(CERT, [4], "")),
+    ("name-too-long", "device name is longer than 64 bytes", "cddl", put(CERT, [4], "x" * 65)),
+])
+GENESIS_PAYLOAD = {1: sigpub("ik"), 2: kempub("ik"), 3: CERT, 4: H(enc(PW_ENV)), 5: H(enc(KEY_ENV)), 6: AVID}
+add("GenesisPayload", "account", [("basic", "identity keys, first device, envelope hashes, account vault id",
+                                   GENESIS_PAYLOAD)], [
+    ("no-first-device", "first device certificate is missing", "cddl", drop(GENESIS_PAYLOAD, [3])),
+    ("short-envelope-hash", "pw_envelope_hash is 31 bytes", "cddl", put(GENESIS_PAYLOAD, [4], bytes(31))),
+])
+REVOKE_PAYLOAD = {1: DID2, 2: {VID: [3, R("commit-hash", 32)], AVID: [1, R("commit-hash-a", 32)]}}
+add("DeviceRevokePayload", "account", [("basic", "revoked device and pinned heads of both vaults", REVOKE_PAYLOAD),
+                                       ("no-vaults", "empty head map", {1: DID2, 2: {}})], [
+    ("no-heads", "vault_heads is missing (commits of the revoked device could not be bounded)", "cddl",
+     drop(REVOKE_PAYLOAD, [2])),
+    ("head-without-hash", "a head carries only the counter", "cddl", put(REVOKE_PAYLOAD, [2, VID], [3])),
+    ("short-vault-id", "a vault id key is 15 bytes", "encoding", put(REVOKE_PAYLOAD, [2], {VID[:15]: [3, bytes(32)]})),
+    ("vault-ids-unsorted", "vault id keys are not sorted bytewise", "encoding",
+     enc({1: DID2, 2: Raw(b"\xa2" + b"".join(enc(k) + enc(v) for k, v in sorted(REVOKE_PAYLOAD[2].items(), reverse=True)))})),
+])
+PWH_PAYLOAD = {1: H(enc(PW_ENV))}
+add("PwEnvelopeHashPayload", "account", [("basic", "hash of the whole password envelope", PWH_PAYLOAD)], [
+    ("long-hash", "hash is 64 bytes (untruncated SHA-512)", "cddl", {1: hashlib.sha512(enc(PW_ENV)).digest()}),
+])
+SEC_PAYLOAD = {1: 0, 2: 0}
+add("SecurityStatePayload", "account", [("basic", "min_suite 0, no flags", SEC_PAYLOAD)], [
+    ("min-suite-range", "min_suite 256 is out of range", "cddl", {1: 256, 2: 0}),
+    ("negative-flags", "flags is negative", "cddl", {1: 0, 2: -1}),
+])
+KEY_ENV1 = [0, "key-envelope", AID, 1, aead("ke1", 228)]
+ROT_PAYLOAD = {1: sigpub("ik2"), 2: kempub("ik2"), 3: H(enc(PW_ENV)), 4: H(enc(KEY_ENV1)), 5: 1}
+add("IdentityRotatePayload", "account", [("basic", "new identity keys and envelope hashes, epoch 1", ROT_PAYLOAD)], [
+    ("no-key-envelope-hash", "key_envelope_hash is missing", "cddl", drop(ROT_PAYLOAD, [4])),
+    ("short-kem-pub", "IK_kem_pub has the wrong length", "cddl", put(ROT_PAYLOAD, [2], P("kem", "x", 97))),
+])
+RECSET_PAYLOAD = {1: H(enc(REC_ENV))}
+add("RecoverySetPayload", "account", [("basic", "hash of the recovery envelope", RECSET_PAYLOAD)], [
+    ("short-hash", "hash is 16 bytes", "cddl", {1: bytes(16)}),
+], provisional="R-01: recovery code")
+ROTB_PAYLOAD = {1: 1, 2: sorted([DID, DID3])}
+add("RotationBeginPayload", "account", [("basic", "epoch 1, two remaining devices", ROTB_PAYLOAD)], [
+    ("no-devices", "list of remaining devices is empty", "cddl", {1: 1, 2: []}),
+    ("devices-unsorted", "remaining devices are not sorted", "rule", {1: 1, 2: sorted([DID, DID3], reverse=True)}),
+    ("device-twice", "a device is listed twice", "rule", {1: 1, 2: [DID, DID]}),
+], rules=["rotation-devices-sorted-unique"])
+ROTE_PAYLOAD = {1: 1}
+add("RotationEndPayload", "account", [("basic", "epoch 1 complete", ROTE_PAYLOAD)], [
+    ("epoch-too-large", "epoch does not fit u32", "cddl", {1: 1 << 32}),
+    ("two-epochs", "epoch is an array", "cddl", {1: [1, 2]}),
+])
+
+CHAIN = []      # (name, entry)
+
+
+def chain_add(structure, typ, payload, signer=DID):
+    seq = len(CHAIN)
+    prev = H(enc(CHAIN[-1][1])) if CHAIN else ZERO32
+    entry = [0, "chain", AID, seq, prev, typ, payload, T0 + 60 * seq, signer]
+    CHAIN.append((structure, entry))
+    return entry
+
+
+E_GENESIS = chain_add("ChainGenesis", "genesis", GENESIS_PAYLOAD)
+E_ADD = chain_add("ChainDeviceAdd", "device_add", cert(2, "Browser", "extension-firefox"))
+E_PWH = chain_add("ChainPwEnvelopeHash", "pw_envelope_hash", PWH_PAYLOAD)
+E_SEC = chain_add("ChainSecurityState", "security_state", SEC_PAYLOAD)
+E_REVOKE = chain_add("ChainDeviceRevoke", "device_revoke", REVOKE_PAYLOAD)
+E_ROTB = chain_add("ChainRotationBegin", "rotation_begin", {1: 1, 2: [DID]})
+E_ROT = chain_add("ChainIdentityRotate", "identity_rotate", ROT_PAYLOAD)
+E_ROTE = chain_add("ChainRotationEnd", "rotation_end", ROTE_PAYLOAD)
+E_RECSET = chain_add("ChainRecoverySet", "recovery_set", RECSET_PAYLOAD)
+E_RECREV = chain_add("ChainRecoveryRevoke", "recovery_revoke", {})
+E_ADDREC = chain_add("ChainDeviceAddRecovery", "device_add_recovery", cert(3, "Rescue", "cli"), signer=None)
+
+for structure, entry in CHAIN:
+    typ = entry[5]
+    extra = []
+    rules = ["chain-prev-hash"]
+    if typ == "genesis":
+        extra += [
+            ("seq-not-zero", "genesis must have seq 0", "cddl", put(entry, [3], 1)),
+            ("prev-hash-not-zero", "genesis prev_hash must be 32 zero bytes", "rule", put(entry, [4], R("x", 32))),
+            ("identity-signer", "genesis signer must be the first device, not null", "cddl", put(entry, [8], None)),
+        ]
+    else:
+        extra += [
+            ("seq-zero", "seq 0 is reserved for genesis", "cddl", put(entry, [3], 0)),
+            ("prev-hash-zero", "prev_hash of a non-genesis entry is all zero", "rule", put(entry, [4], ZERO32)),
+            ("payload-of-other-type", "payload belongs to a different entry type", "cddl",
+             put(entry, [6], {1: 0, 2: 0} if typ != "security_state" else {1: bytes(32)})),
+        ]
+        if typ == "device_add_recovery":
+            extra.append(("device-signer", "device_add_recovery is signed by the identity key only: signer must be null",
+                          "cddl", put(entry, [8], DID)))
+        else:
+            extra.append(("null-signer", "signer must be a device id; only device_add_recovery has signer null",
+                          "cddl", put(entry, [8], None)))
+    add(structure, "account", [("basic", "entry type %s at seq %d" % (typ, entry[3]), entry)], extra, rules=rules)
+
+add("ChainEntry", "account", [(e[5].replace("_", "-"), "entry type " + e[5], e) for _, e in CHAIN], [
+    ("unknown-type", "unknown entry type (closed schema)", "cddl", put(E_ADD, [5], "device_rename")),
+    ("genesis-at-seq-3", "genesis entry at seq 3", "cddl", put(E_GENESIS, [3], 3)),
+    ("seq-over-limit", "seq 10000 exceeds the chain limit", "cddl", put(E_ADD, [3], 10000)),
+    ("genesis-prev-hash", "genesis prev_hash is not zero", "rule", put(E_GENESIS, [4], R("x", 32))),
+], rules=["chain-prev-hash"], auto=("suite", "extra", "short"))
+
+
+def signed(entry, variant=""):
+    typ = entry[5]
+    n = {"genesis": 2, "identity_rotate": 3}.get(typ, 1)
+    return [T24(entry), [sig("chain/%s/%d%s" % (typ, i, variant)) for i in range(n)]]
+
+
+S_GENESIS, S_ADD, S_ROT, S_ADDREC, S_PWH = signed(E_GENESIS), signed(E_ADD), signed(E_ROT), signed(E_ADDREC), signed(E_PWH)
+add("SignedChainEntry", "account", [
+    ("genesis", "genesis: signatures by IK_sig and by DK_sig of the first device", S_GENESIS),
+    ("device-add", "device_add: one signature by DK_sig of the signer", S_ADD),
+    ("identity-rotate", "identity_rotate: signatures by the device, the old IK_sig and the new IK_sig", S_ROT),
+    ("device-add-recovery", "device_add_recovery: one signature by IK_sig", S_ADDREC),
+], [
+    ("genesis-one-signature", "genesis carries only one signature (IK_sig and DK_sig are both required)", "cddl",
+     put(S_GENESIS, [1], S_GENESIS[1][:1])),
+    ("rotate-two-signatures", "identity_rotate carries two signatures instead of three", "cddl",
+     put(S_ROT, [1], S_ROT[1][:2])),
+    ("device-add-two-signatures", "device_add carries two signatures", "cddl", put(S_ADD, [1], S_GENESIS[1])),
+    ("no-signature", "signature list is empty", "cddl", put(S_ADD, [1], [])),
+    ("short-signature", "signature has the wrong length", "cddl", put(S_ADD, [1], [sig("x")[:100]])),
+    ("entry-not-embedded", "entry is included as an array instead of embedded bytes (tag 24)", "cddl",
+     [E_ADD, S_ADD[1]]),
+    ("entry-untagged", "entry bytes lack tag 24", "cddl", [enc(E_ADD), S_ADD[1]]),
+    ("embedded-extra-field", "embedded entry has an extra element (closed schema)", "cddl",
+     put(S_ADD, [0, "~"], E_ADD + [0])),
+    ("embedded-not-deterministic", "embedded entry uses a non-shortest integer for seq", "encoding",
+     put(S_ADD, [0, "~"], Raw(enc(E_ADD).replace(enc(AID) + b"\x01", enc(AID) + b"\x18\x01", 1)))),
+    ("embedded-trailing", "embedded bytes hold a second item after the entry", "encoding",
+     put(S_ADD, [0, "~"], Raw(enc(E_ADD) + b"\x00"))),
+    ("embedded-genesis-prev", "embedded genesis has a non-zero prev_hash", "rule",
+     put(S_GENESIS, [0, "~"], put(E_GENESIS, [4], R("x", 32)))),
+], rules=["chain-prev-hash"], auto=("extra", "short"))
+
+# ----------------------------------------------------------------- vault ----
+def record(item, rev, base, kind=0, padded=512, epoch=0, vault=None):
+    tag = "%s/%d" % (item.hex()[:8], rev)
+    return [0, "record", vault or VID, item, rev, base, kind, epoch, aead("ik/" + tag, 48),
+            aead("body/" + tag, padded + 16)]
+
+
+REC = record(ITEMS[0], 1, None)
+REC2 = record(ITEMS[1], 3, 2, padded=1024)
+REC_TOMB = record(ITEMS[2], 4, 3, kind=1)
+REC_BIG = record(ITEMS[3], 2, 1, padded=32768)
+REC_HEADER = [0, "record", VID, ITEMS[0], 1, 0, 0]
+add("RecordHeader", "vault", [("item", "AAD of an item record", REC_HEADER),
+                              ("tombstone", "AAD of a tombstone", [0, "record", VID, ITEMS[2], 4, 1, 0])], [
+    ("revision-zero", "revision starts at 1", "cddl", put(REC_HEADER, [4], 0)),
+    ("unknown-kind", "kind 2 is not defined", "cddl", put(REC_HEADER, [5], 2)),
+    ("short-item-id", "item_id is 15 bytes", "cddl", put(REC_HEADER, [3], ITEMS[0][:15])),
+])
+add("Record", "vault", [
+    ("new-item", "first revision of an item (base_revision null), body padded to 512 bytes", REC),
+    ("update", "revision 3 based on revision 2, body padded to 1024 bytes", REC2),
+    ("tombstone", "tombstone: kind 1, empty body padded to 512 bytes", REC_TOMB),
+    ("large", "body padded to 32 KiB (multiple of 16 KiB)", REC_BIG),
+], [
+    ("revision-zero", "revision starts at 1", "cddl", put(REC, [4], 0)),
+    ("unknown-kind", "kind 2 is not defined", "cddl", put(REC, [6], 2)),
+    ("epoch-too-large", "epoch does not fit u32", "cddl", put(REC, [7], 1 << 32)),
+    ("item-key-ct-size", "wrapped item key ciphertext is not 48 bytes", "cddl",
+     put(REC, [8, 2], P("aead", "w", 64))),
+    ("body-too-small", "body ciphertext is smaller than the smallest padding step plus tag", "cddl",
+     put(REC, [9, 2], P("aead", "b", 100))),
+    ("base-not-below-revision", "base_revision equals revision", "rule", put(REC2, [5], 3)),
+    ("body-not-padded", "body length 600 + 16 is not a padding step (length would leak content size)", "rule",
+     put(REC, [9, 2], P("aead", "b", 616))),
+    ("body-odd-multiple", "body length 20000 + 16 is neither a power of two up to 16 KiB nor a multiple of 16 KiB",
+     "rule", put(REC, [9, 2], P("aead", "b", 20016))),
+    ("tombstone-with-body", "tombstone whose body is larger than the empty padded body", "rule",
+     put(REC_TOMB, [9, 2], P("aead", "b", 1040))),
+], rules=["record-base-below-revision", "record-padding-step", "record-tombstone-empty"])
+
+
+def op(rec):
+    return [rec[3], rec[4], H(enc(rec))]
+
+
+def state_root(ops):
+    return H(enc(sorted(ops)))
+
+
+def commit(counter, parent, ops, purged, state_ops, vault=None, epoch=0):
+    return [0, "commit", vault or VID, counter, parent, epoch, AID, DID, 1, sorted(ops), sorted(purged),
+            state_root(state_ops), T0 + 3600 * counter]
+
+
+C0 = commit(0, ZERO32, [], [], [])
+C1 = commit(1, H(enc(C0)), [op(REC), op(REC2), op(REC_TOMB)], [], [op(REC), op(REC2), op(REC_TOMB)])
+C2 = commit(2, H(enc(C1)), [op(REC_BIG)], [ITEMS[2]], [op(REC), op(REC2), op(REC_BIG)])
+AREC = record(ITEMS[4], 1, None, vault=AVID)
+AC0 = commit(0, ZERO32, [[AREC[3], 1, H(enc(AREC))]], [], [[AREC[3], 1, H(enc(AREC))]], vault=AVID)
+OP = op(REC)
+add("CommitOp", "vault", [("basic", "item, revision, hash of its record", OP)], [
+    ("revision-zero", "revision starts at 1", "cddl", put(OP, [1], 0)),
+    ("short-hash", "record hash is 31 bytes", "cddl", put(OP, [2], OP[2][:31])),
+])
+add("Commit", "vault", [
+    ("genesis", "founding commit: counter 0, zero parent, empty state", C0),
+    ("three-ops", "commit 1 with three changed items", C1),
+    ("purge", "commit 2 changes one item and purges a tombstone", C2),
+], [
+    ("op-without-hash", "an op lacks the record hash", "cddl", put(C1, [9, 0], C1[9][0][:2])),
+    ("too-many-ops", "501 ops exceed the limit of 500 records per commit", "cddl",
+     put(C1, [9], [[R("many-%d" % i), 1, bytes(32)] for i in range(501)])),
+    ("chain-seq-over-limit", "author_chain_seq exceeds the chain limit", "cddl", put(C1, [8], 10000)),
+    ("short-state-root", "state_root is 31 bytes", "cddl", put(C1, [11], C1[11][:31])),
+    ("ops-unsorted", "ops are not sorted by item_id", "rule", put(C1, [9], list(reversed(C1[9])))),
+    ("op-twice", "the same item appears twice in ops", "rule", put(C1, [9], sorted(C1[9] + [C1[9][0]]))),
+    ("purged-and-changed", "an item is both changed and purged in the same commit", "rule",
+     put(C1, [10], [C1[9][0][0]])),
+    ("purged-unsorted", "purged is not sorted", "rule", put(C2, [10], [ITEMS[5], ITEMS[4]])),
+    ("genesis-with-parent", "counter 0 with a non-zero parent_hash", "rule", put(C0, [4], R("x", 32))),
+    ("zero-parent", "counter 1 with an all-zero parent_hash", "rule", put(C1, [4], ZERO32)),
+], rules=["commit-ops-sorted-unique", "commit-purged-sorted-unique", "commit-purged-disjoint", "commit-parent-hash"])
+
+
+def signed_commit(c):
+    return [T24(c), sig("commit/%s/%d" % (c[2].hex()[:6], c[3]))]
+
+
+SC0, SC1, SC2, SAC0 = signed_commit(C0), signed_commit(C1), signed_commit(C2), signed_commit(AC0)
+add("SignedCommit", "vault", [("genesis", "signed founding commit", SC0), ("commit-1", "signed commit 1", SC1)], [
+    ("two-signatures", "signature is wrapped in a list", "cddl", [SC1[0], [SC1[1]]]),
+    ("short-signature", "signature has the wrong length", "cddl", [SC1[0], SC1[1][:4627]]),
+    ("commit-untagged", "commit bytes lack tag 24", "cddl", [enc(C1), SC1[1]]),
+    ("embedded-wrong-type", "embedded structure is a record, not a commit", "cddl", [T24(REC), SC1[1]]),
+    ("embedded-indefinite", "embedded commit uses an indefinite-length array", "encoding",
+     [T24(Raw(b"\x9f" + enc(C1)[1:] + b"\xff")), SC1[1]]),
+    ("embedded-ops-unsorted", "embedded commit has unsorted ops", "rule",
+     [T24(put(C1, [9], list(reversed(C1[9])))), SC1[1]]),
+], rules=["commit-ops-sorted-unique", "commit-purged-sorted-unique", "commit-purged-disjoint", "commit-parent-hash"],
+    auto=("extra", "short"))
+STATE = sorted([op(REC), op(REC2), op(REC_BIG)])
+add("StateList", "vault", [("three-items", "state after commit 2 (state_root = H of these bytes)", STATE),
+                           ("empty", "empty vault: state_root = H(0x80)", [])], [
+    ("entry-without-hash", "an entry lacks the record hash", "cddl", put(STATE, [1], STATE[1][:2])),
+    ("entry-is-map", "an entry is a map", "cddl", put(STATE, [0], {1: 0})),
+    ("revision-zero", "an entry has revision 0", "cddl", put(STATE, [0, 1], 0)),
+    ("unsorted", "entries are not sorted by item_id (state_root would differ between clients)", "rule",
+     list(reversed(STATE))),
+    ("item-twice", "an item appears twice", "rule", sorted(STATE + [STATE[0]])),
+], rules=["state-list-sorted-unique"], auto=())
+
+# ------------------------------------------------------------------ item ----
+FIELD_USER = {1: R("f1", 8), 2: "username", 3: "Username", 4: "uli", 5: False}
+FIELD_PW = {1: R("f2", 8), 2: "password", 3: "Password", 4: "correct horse battery staple", 5: True, 6: None}
+FIELD_LINK = {1: R("f3", 8), 2: "linked", 3: "Recovery mail", 4: R("f1", 8), 5: False, 6: "Recovery"}
+FIELD_FUTURE = {1: R("f4", 8), 2: "geo_point", 3: "Location", 4: [52, 13], 5: False, 40: "kept"}
+add("Field", "item", [
+    ("username", "plain field", FIELD_USER),
+    ("password", "sensitive field with explicit null section", FIELD_PW),
+    ("linked", "kind linked: value is the target field_id", FIELD_LINK),
+    ("unknown-kind-and-key", "unknown kind and unknown key 40: must be preserved", FIELD_FUTURE),
+], [
+    ("short-field-id", "field_id is 7 bytes", "cddl", put(FIELD_USER, [1], R("f1", 7))),
+    ("kind-not-text", "kind is an integer", "cddl", put(FIELD_USER, [2], 3)),
+    ("sensitive-missing", "required key 5 (sensitive) is missing", "cddl", drop(FIELD_USER, [5])),
+    ("section-wrong-type", "section is a number", "cddl", put(FIELD_PW, [6], 1)),
+], open_schema=True, auto=())
+URI = {1: "https://example.com/login", 2: "host"}
+add("Uri", "item", [("host", "explicit host mode", URI), ("default", "match mode omitted (default host)", {1: URI[1]}),
+                    ("future-mode", "unknown match mode is preserved (and never matches)", {1: URI[1], 2: "glob", 7: 1})], [
+    ("uri-missing", "uri is missing", "cddl", {2: "host"}),
+    ("uri-bytes", "uri is a byte string", "cddl", {1: b"https://example.com"}),
+    ("mode-number", "match mode is a number", "cddl", {1: URI[1], 2: 0}),
+], open_schema=True, auto=())
+PWH = {1: "old password", 2: T0 - 86400}
+add("PasswordHistoryEntry", "item", [("basic", "former value and time", PWH)], [
+    ("time-text", "time is a text string", "cddl", {1: "old", 2: "2026-12-10"}),
+    ("value-missing", "value is missing", "cddl", {2: T0}),
+    ("value-bytes", "value is a byte string", "cddl", {1: b"old", 2: T0}),
+], open_schema=True, auto=())
+ATT = {1: BLOB, 2: "scan.pdf", 3: 482113, 4: key("attachment"), 5: R("blob-hash", 32), 6: "application/pdf"}
+add("Attachment", "item", [("basic", "attachment reference", ATT)], [
+    ("short-key", "attachment key is 16 bytes", "cddl", put(ATT, [4], key("attachment")[:16])),
+    ("no-hash", "ciphertext hash is missing (blob downloads are not signed; the hash is the only integrity anchor)",
+     "cddl", drop(ATT, [5])),
+    ("negative-size", "size is negative", "cddl", put(ATT, [3], -1)),
+], open_schema=True, auto=(), provisional="C-12: attachment format")
+SIGIL = {1: "UL", 2: 4}
+add("SigilOverride", "item", [("letters", "two letters on tile colour 4", SIGIL)], [
+    ("empty-glyph", "glyph is empty", "cddl", {1: "", 2: 4}),
+    ("colour-text", "tile colour is a text string", "cddl", {1: "UL", 2: "red"}),
+    ("no-colour", "tile colour is missing", "cddl", {1: "UL"}),
+], open_schema=True, auto=())
+APPLINK = {1: "com.example.app", 2: R("cert", 32), 3: "assetlinks"}
+add("AppLink", "item", [("basic", "package bound to a signing certificate", APPLINK)], [
+    ("short-cert-hash", "certificate hash is 20 bytes (SHA-1) instead of SHA-256", "cddl", put(APPLINK, [2], R("c", 20))),
+    ("no-cert", "certificate hash is missing (package name alone can be spoofed)", "cddl", drop(APPLINK, [2])),
+    ("package-bytes", "package is a byte string", "cddl", put(APPLINK, [1], b"com.example")),
+], open_schema=True, auto=())
+PASSKEY = {1: R("cred", 32), 2: "example.com", 3: R("user", 16), 4: "uli@example.com", 5: "Uli", 6: -7,
+           7: P("key", "passkey-priv", 32), 8: T0}
+add("Passkey", "item", [("es256", "discoverable ES256 credential", PASSKEY)], [
+    ("empty-credential-id", "credential id is empty", "cddl", put(PASSKEY, [1], b"")),
+    ("alg-text", "algorithm is a text string", "cddl", put(PASSKEY, [6], "ES256")),
+    ("no-private-key", "private key is missing", "cddl", drop(PASSKEY, [7])),
+], open_schema=True, auto=(), provisional="C-11: passkey authenticator storage")
+CONFLICT = {1: 3, 2: "Name on phone", 3: DID2, 4: T0}
+CONFLICT_F = {1: R("f2", 8), 2: "other password", 3: DID2, 4: T0}
+add("Conflict", "item", [("scalar-key", "losing value of ItemBody key 3 (name)", CONFLICT),
+                         ("field", "losing value of a field, referenced by field_id", CONFLICT_F)], [
+    ("ref-text", "ref is a text string", "cddl", put(CONFLICT, [1], "name")),
+    ("ref-wrong-length", "ref is a 16-byte string (neither key nor 8-byte field_id)", "cddl", put(CONFLICT, [1], DID)),
+    ("no-device", "device_id is missing", "cddl", drop(CONFLICT, [3])),
+], open_schema=True, auto=())
+ITEM = {1: 1, 2: "login", 3: "Example", 4: [FIELD_USER, FIELD_PW], 5: [URI], 6: ["work"], 7: "note text",
+        8: True, 9: False, 10: T0 - 1000, 11: T0, 12: None, 13: False, 14: [PWH], 15: [ATT], 16: None,
+        17: [APPLINK], 18: [PASSKEY]}
+ITEM_MIN = {1: 1, 2: "note", 3: "Minimal", 10: T0, 11: T0}
+ITEM_FUTURE = {**ITEM_MIN, 2: "starship", 4: [FIELD_FUTURE], 19: {1: "from a newer client"}, 77: [1, 2, 3],
+               99: [CONFLICT, CONFLICT_F]}
+add("ItemBody", "item", [
+    ("login-full", "login with every known key", ITEM),
+    ("minimal", "only the required keys", ITEM_MIN),
+    ("unknown-keys", "unknown type, unknown keys 19 and 77, unknown field kind, conflicts: all must be preserved",
+     ITEM_FUTURE),
+], [
+    ("name-missing", "required key 3 (name) is missing", "cddl", drop(ITEM_MIN, [3])),
+    ("fields-not-array", "fields is a map", "cddl", put(ITEM_MIN, [4], {1: 1})),
+    ("known-key-wrong-type", "favorite (key 8) is a number; the open schema does not relax known keys", "cddl",
+     put(ITEM_MIN, [8], 1)),
+    ("history-too-long", "password_history has 21 entries (limit 20)", "cddl", put(ITEM_MIN, [14], [PWH] * 21)),
+    ("field-without-id", "a field lacks its field_id", "cddl", put(ITEM_MIN, [4], [drop(FIELD_USER, [1])])),
+    ("duplicate-field-id", "two fields share a field_id (merge is keyed by field_id)", "rule",
+     put(ITEM_MIN, [4], [FIELD_USER, FIELD_USER])),
+    ("text-key", "a map key is a text string", "encoding", enc(ITEM_MIN)[:0] + b"\xa6" + enc(ITEM_MIN)[1:] + enc("x") + enc(1)),
+    ("float-in-unknown-key", "an unknown key holds a float (floats are forbidden everywhere)", "encoding",
+     enc({**ITEM_MIN, 50: FLOAT_1})),
+], open_schema=True, auto=(), rules=["item-field-ids-unique"])
+VKB = {1: 1, 2: "vault-keys", 3: "Private", 10: T0, 11: T0, 20: VID, 21: "personal", 22: {0: key("vk0"), 1: key("vk1")}}
+add("VaultKeysBody", "item", [("two-epochs", "vault keys of epochs 0 and 1 during a rotation", VKB)], [
+    ("no-keys", "key map is empty", "cddl", put(VKB, [22], {})),
+    ("short-key", "a vault key is 16 bytes", "cddl", put(VKB, [22], {0: key("vk0")[:16]})),
+    ("no-vault-id", "vault_id is missing", "cddl", drop(VKB, [20])),
+    ("wrong-type", "type is not vault-keys", "cddl", put(VKB, [2], "login")),
+], open_schema=True, auto=())
+MATCHC = {1: VID, 2: ITEMS[0], 3: "login.example.org", 4: T0}
+add("MatchConfirmation", "item", [("basic", "user confirmed filling this item on a related host", MATCHC)], [
+    ("host-missing", "host is missing", "cddl", drop(MATCHC, [3])),
+    ("short-item-id", "item_id is 8 bytes", "cddl", put(MATCHC, [2], ITEMS[0][:8])),
+    ("time-negative", "time is negative", "cddl", put(MATCHC, [4], -5)),
+], open_schema=True, auto=())
+ASB = {1: 1, 2: "account-settings", 3: "Settings", 10: T0, 11: T0, 30: [["example.de", "example.com"]], 31: [MATCHC],
+       32: {1: 900}}
+add("AccountSettingsBody", "item", [("basic", "equivalent domains, one match confirmation, one setting", ASB)], [
+    ("group-of-one", "an equivalent-domain group has a single entry", "cddl", put(ASB, [30], [["example.de"]])),
+    ("confirmations-not-array", "match confirmations is a map", "cddl", put(ASB, [31], {1: MATCHC})),
+    ("wrong-type", "type is not account-settings", "cddl", put(ASB, [2], "settings")),
+], open_schema=True, auto=())
+CONTACT = {1: 1, 2: "contact", 3: "Anna", 10: T0, 11: T0, 40: R("account-anna"), 41: R("genesis-anna", 32),
+           42: sigpub("anna"), 43: kempub("anna"), 44: 2}
+add("ContactBody", "item", [("basic", "pinned contact", CONTACT)], [
+    ("no-genesis-pin", "pinned genesis hash is missing", "cddl", drop(CONTACT, [41])),
+    ("short-sig-pub", "pinned IK_sig_pub has the wrong length", "cddl", put(CONTACT, [42], b"\x00" * 64)),
+    ("wrong-type", "type is not contact", "cddl", put(CONTACT, [2], "login")),
+], open_schema=True, auto=(), provisional="Phase 4 (SH-01): contacts")
+
+# --------------------------------------------------------------- pairing ----
+PS = P("key", "pairing-secret", 20)
+PAIRING_ID = H(b"passreach/v1/pairing-id\x00" + PS)[:16]
+NEW = cert(2, "Browser", "extension-firefox")
+MAC_INPUT = [0, "pairing-mac", NEW[1], NEW[2], NEW[3], NEW[4], NEW[5]]
+MAC = P("mac", "pairing-mac", 64)
+add("PairingMacInput", "pairing", [("basic", "MAC input for the new device's hello", MAC_INPUT)], [
+    ("keys-swapped", "KEM key and signature key are swapped", "cddl", put(put(MAC_INPUT, [3], NEW[3]), [4], NEW[2])),
+    ("empty-platform", "platform is empty", "cddl", put(MAC_INPUT, [6], "")),
+])
+SAS_INPUT = [0, "sas", PS, NEW[2], NEW[3], H(enc(E_GENESIS)), AID]
+add("SasInput", "pairing", [("basic", "safety number input", SAS_INPUT)], [
+    ("short-secret", "pairing secret is 16 bytes instead of 20", "cddl", put(SAS_INPUT, [2], PS[:16])),
+    ("no-genesis-hash", "genesis hash is null", "cddl", put(SAS_INPUT, [5], None)),
+])
+KEMCT = kemct("pairing")
+TRANSCRIPT = [0, "pairing-transcript", AID, H(enc(E_GENESIS)), PAIRING_ID, NEW[1], NEW[2], NEW[3], NEW[4], NEW[5],
+              MAC, DID, KEMCT]
+add("PairingTranscript", "pairing", [("basic", "transcript bound as AAD of the hand-over", TRANSCRIPT)], [
+    ("short-mac", "mac is 32 bytes instead of 64", "cddl", put(TRANSCRIPT, [10], MAC[:32])),
+    ("no-existing-device", "existing device id is null", "cddl", put(TRANSCRIPT, [11], None)),
+])
+PAYLOAD = [0, "pairing-payload", AID, key("urk"), key("ask"), [1, H(enc(E_ADD))],
+           {VID: [2, H(enc(C2))], AVID: [0, H(enc(AC0))]}, DID]
+add("PairingPayload", "pairing", [("basic", "URK, ASK and the known heads of chain and vaults", PAYLOAD)], [
+    ("no-chain-head", "chain head is null (the new device could be rolled back)", "cddl", put(PAYLOAD, [5], None)),
+    ("heads-as-list", "vault heads is a list instead of a map keyed by vault_id", "cddl",
+     put(PAYLOAD, [6], [[VID, 2, H(enc(C2))]])),
+    ("short-ask", "ASK is 16 bytes", "cddl", put(PAYLOAD, [4], key("ask")[:16])),
+    ("vault-key-not-id", "a vault head key is 8 bytes long", "encoding", put(PAYLOAD, [6], {VID[:8]: [2, bytes(32)]})),
+])
+SERVER_ID = H(sigpub("srv"))
+AUTH_INPUT = [0, "auth", SERVER_ID, DID, R("nonce", 32)]
+add("AuthSigInput", "session", [("basic", "signed by DK_sig to open a session", AUTH_INPUT)], [
+    ("short-nonce", "nonce is 16 bytes instead of 32", "cddl", put(AUTH_INPUT, [4], R("nonce", 16))),
+    ("with-time", "a timestamp was added (no time in the signed part)", "cddl", AUTH_INPUT + [T0]),
+])
+RESP_INPUT = [0, "server-response", "POST", "/v1/vaults/%s/commits" % VID.hex(), R("req", 32), 409, R("resp", 32),
+              R("cnonce", 16)]
+add("ServerResponseSigInput", "session", [
+    ("post", "response to a commit push", RESP_INPUT),
+    ("get-query", "GET with query string", put(put(RESP_INPUT, [2], "GET"), [3], "/v1/account/chain?after=3")),
+], [
+    ("lowercase-method", "method must be upper case", "cddl", put(RESP_INPUT, [2], "post")),
+    ("status-out-of-range", "status 99 is not an HTTP status", "cddl", put(RESP_INPUT, [5], 99)),
+    ("long-nonce", "client nonce is 32 bytes instead of 16", "cddl", put(RESP_INPUT, [7], R("cnonce", 32))),
+    ("empty-target", "target is empty", "cddl", put(RESP_INPUT, [3], "")),
+])
+
+# ----------------------------------------------------------------- local ----
+PROV_LOCAL = "F-03g/F-03i: key holding and unlock paths in the extension"
+LS_HEADER = [0, "local-sealed", AID, "device-keys"]
+LS = LS_HEADER + [aead("local", 222 + 16)]
+add("LocalSealedHeader", "local", [("basic", "AAD of a local seal", LS_HEADER)], [
+    ("unknown-purpose", "purpose is not registered", "cddl", put(LS_HEADER, [3], "cache")),
+], provisional=PROV_LOCAL)
+add("LocalSealed", "local", [("device-keys", "device keys sealed under the URK", LS)], [
+    ("unknown-purpose", "purpose is not registered", "cddl", put(LS, [3], "cache")),
+    ("sealed-is-bytes", "sealed is a bare byte string", "cddl", put(LS, [4], b"\x00" * 64)),
+], provisional=PROV_LOCAL)
+DEVICE_KEYS = [0, "device-keys", DID, P("key", "dk-sig-priv", 80), P("key", "dk-kem-priv", 112)]
+add("DeviceKeys", "local", [("basic", "seeds of DK_sig and DK_kem", DEVICE_KEYS)], [
+    ("short-kem-seed", "DK_kem seed has the wrong length", "cddl", put(DEVICE_KEYS, [4], bytes(64))),
+    ("no-device-id", "device_id is null", "cddl", put(DEVICE_KEYS, [2], None)),
+], provisional=PROV_LOCAL)
+PIN_KDF = ["argon2id-v13", 65536, 3, 1]
+PIN_HEADER = [0, "pin-slot", AID, PIN_KDF, R("pin-salt", 32)]
+PIN_SLOT = PIN_HEADER + [aead("pin", 48)]
+add("PinSlotHeader", "local", [("basic", "AAD of the PIN slot", PIN_HEADER)], [
+    ("weak-kdf", "Argon2id memory below 64 MiB", "cddl", put(PIN_HEADER, [3, 1], 8192)),
+], provisional=PROV_LOCAL)
+add("PinSlot", "local", [("basic", "URK sealed under Argon2id(PIN)", PIN_SLOT)], [
+    ("weak-kdf", "Argon2id memory below 64 MiB", "cddl", put(PIN_SLOT, [3, 1], 8192)),
+    ("ct-size", "ciphertext is not 48 bytes", "cddl", put(PIN_SLOT, [5, 2], bytes(32))),
+], provisional=PROV_LOCAL)
+
+# --------------------------------------------------------------- sharing ----
+PROV_SHARE = "Phase 4 (SH-01..SH-03): sharing structures are reserved shapes"
+SVID = R("vault-shared")
+ANNA = R("account-anna")
+MEMBER_PAYLOAD = {1: ANNA, 2: "write"}
+add("MemberPayload", "sharing", [("add", "member with role write", MEMBER_PAYLOAD),
+                                 ("remove", "removal starting epoch 2", {1: ANNA, 3: 2})], [
+    ("unknown-role", "role owner is not defined", "cddl", {1: ANNA, 2: "owner"}),
+    ("short-account-id", "account_id is 8 bytes", "cddl", {1: ANNA[:8], 2: "read"}),
+], provisional=PROV_SHARE, auto=("unknown", "drop"))
+MEMBER = [0, "member", SVID, 1, R("member-prev", 32), "member_add", MEMBER_PAYLOAD, T0, AID]
+add("MemberLogEntry", "sharing", [("member-add", "admin adds a member", MEMBER)], [
+    ("unknown-type", "entry type is not defined", "cddl", put(MEMBER, [5], "member_invite")),
+    ("no-signer", "signer account is null", "cddl", put(MEMBER, [8], None)),
+], provisional=PROV_SHARE)
+add("SignedMemberLogEntry", "sharing", [("basic", "entry signed by the admin's IK_sig", [T24(MEMBER), sig("member")])], [
+    ("no-signature", "signature is null", "cddl", [T24(MEMBER), None]),
+    ("embedded-wrong-type", "embedded structure is a commit", "cddl", [T24(C0), sig("member")]),
+    ("untagged", "entry bytes lack tag 24", "cddl", [enc(MEMBER), sig("member")]),
+], provisional=PROV_SHARE, auto=("extra", "short"))
+GRANT = [0, "vault-grant", SVID, 1, ANNA, AID, sealed_to("vault-grant", 64)]
+add("VaultKeyGrant", "sharing", [("basic", "vault key for a member", GRANT)], [
+    ("no-sender", "sender account is null (grants must be sender-authenticated)", "cddl", put(GRANT, [5], None)),
+    ("sealed-flat", "kem_ct and sealed are not wrapped in SealedTo", "cddl", GRANT[:6] + GRANT[6]),
+], provisional=PROV_SHARE)
+add("SignedVaultKeyGrant", "sharing", [("basic", "grant signed by the sender's IK_sig", [T24(GRANT), sig("grant")])], [
+    ("short-signature", "signature has the wrong length", "cddl", [T24(GRANT), sig("grant")[:96]]),
+    ("embedded-wrong-type", "embedded structure is a member log entry", "cddl", [T24(MEMBER), sig("grant")]),
+    ("embedded-float", "embedded grant contains a float", "encoding", [T24(GRANT + [FLOAT_1]), sig("grant")]),
+], provisional=PROV_SHARE, auto=("extra", "short"))
+CARD = [0, "contact-card", AID, H(enc(E_GENESIS)), GENESIS_PAYLOAD[1], GENESIS_PAYLOAD[2], 3, "Uli"]
+add("ContactCard", "sharing", [("basic", "published card (for finding, not for trusting)", CARD)], [
+    ("name-too-long", "display name is longer than 64 bytes", "cddl", put(CARD, [7], "x" * 65)),
+    ("short-genesis-hash", "genesis hash is 16 bytes", "cddl", put(CARD, [3], bytes(16))),
+], provisional=PROV_SHARE)
+add("SignedContactCard", "sharing", [("basic", "card signed by the owner's IK_sig", [T24(CARD), sig("card")])], [
+    ("signature-list", "signature is wrapped in a list", "cddl", [T24(CARD), [sig("card")]]),
+    ("embedded-wrong-type", "embedded structure is a vault key grant", "cddl", [T24(GRANT), sig("card")]),
+    ("card-not-embedded", "card is included as an array", "cddl", [CARD, sig("card")]),
+], provisional=PROV_SHARE, auto=("extra", "short"))
+
+# ------------------------------------------------------------------- api ----
+add("EmptyBody", "api", [("empty", "empty map", {})], [
+    ("empty-array", "an empty array is not an empty body", "cddl", []),
+    ("null", "null is not an empty body", "cddl", None),
+    ("zero-length", "a zero-length body is not valid CBOR", "encoding", b""),
+    ("indefinite-empty-map", "indefinite-length empty map", "encoding", b"\xbf\xff"),
+], n_enc=1)
+ERR = {1: "HeadMoved", 2: None}
+add("ErrorBody", "api", [("no-detail", "code without detail", ERR),
+                         ("detail", "code with detail", {1: "TooLarge", 2: "commit exceeds 500 records"})], [
+    ("empty-code", "code is empty", "cddl", {1: "", 2: None}),
+    ("detail-missing", "detail key is missing (it must be present, possibly null)", "cddl", {1: "HeadMoved"}),
+    ("numeric-code", "code is a number", "cddl", {1: 409, 2: None}),
+], auto=("unknown",))
+LIMITS = {1: 262144, 2: 500, 3: 8388608, 4: 104857600, 5: 9437184, 6: 4194304, 7: 10000, 8: 500}
+add("ServerLimits", "api", [("defaults", "limits from protocol.md 2.4", LIMITS)], [
+    ("negative", "a limit is negative", "cddl", put(LIMITS, [3], -1)),
+    ("missing-chunk-size", "blob_chunk_bytes is missing", "cddl", drop(LIMITS, [6])),
+], auto=("unknown", "type"))
+SRV_PUB = sigpub("srv")
+SERVER_INFO = {1: SERVER_ID, 2: SRV_PUB, 3: "0.1.0", 4: "0.1.0", 5: ["attachments", "events"], 6: LIMITS}
+add("ServerInfoResponse", "api", [("basic", "server identity, versions, capabilities, limits", SERVER_INFO)], [
+    ("short-server-id", "server_id is 16 bytes", "cddl", put(SERVER_INFO, [1], SERVER_ID[:16])),
+    ("capability-number", "a capability is a number", "cddl", put(SERVER_INFO, [5], [1])),
+    ("no-limits", "limits are missing", "cddl", drop(SERVER_INFO, [6])),
+], auto=("unknown",))
+HEALTH = {1: "ok", 2: "primary"}
+add("HealthResponse", "api", [("primary", "healthy primary", HEALTH), ("standby", "standby", {1: "ok", 2: "standby"})], [
+    ("unknown-status", "status is not defined", "cddl", {1: "up", 2: "primary"}),
+    ("unknown-role", "role is not defined", "cddl", {1: "ok", 2: "leader"}),
+], auto=("unknown", "drop"))
+
+VG_ACCOUNT = {1: SAC0, 2: [AREC]}
+VG_PERSONAL = {1: SC0, 2: []}
+add("VaultGenesis", "api", [("with-record", "account vault genesis with its vault-keys item", VG_ACCOUNT),
+                            ("empty", "empty personal vault", VG_PERSONAL)], [
+    ("commit-unsigned", "commit is not wrapped with a signature", "cddl", {1: T24(AC0), 2: [AREC]}),
+    ("records-null", "records is null", "cddl", {1: SAC0, 2: None}),
+    ("not-genesis", "commit has counter 1", "rule", {1: SC1, 2: [REC, REC2, REC_TOMB]}),
+], auto=("unknown", "drop"), rules=["vault-genesis-counter-zero", "commit-*", "record-*"])
+CREATE_ACCOUNT = {1: P("key", "invite-token", 32), 2: S_GENESIS, 3: PW_ENV, 4: KEY_ENV, 5: key("k-auth"),
+                  6: VG_ACCOUNT, 7: VG_PERSONAL}
+add("CreateAccountRequest", "api", [("basic", "account creation with genesis entry, envelopes and both vaults",
+                                     CREATE_ACCOUNT)], [
+    ("no-key-envelope", "key envelope is missing", "cddl", drop(CREATE_ACCOUNT, [4])),
+    ("genesis-unsigned", "genesis entry has no signatures", "cddl", put(CREATE_ACCOUNT, [2, 1], [])),
+    ("not-a-genesis-entry", "entry is a device_add, not a genesis", "rule", put(CREATE_ACCOUNT, [2], S_ADD)),
+    ("short-invite-token", "invite token is 16 bytes", "cddl", put(CREATE_ACCOUNT, [1], bytes(16))),
+], auto=("unknown",), rules=["create-account-genesis"])
+add("CreateAccountResponse", "api", [("basic", "account id", {1: AID})], [
+    ("short-id", "account_id is 15 bytes", "cddl", {1: AID[:15]}),
+])
+add("PairingCreateRequest", "api", [("basic", "mailbox id derived from the pairing secret", {1: PAIRING_ID})], [
+    ("secret-sent", "the 20-byte pairing secret was sent instead of the 16-byte id", "cddl", {1: PS}),
+])
+HELLO = {1: NEW[1], 2: NEW[2], 3: NEW[3], 4: NEW[4], 5: NEW[5], 6: MAC}
+add("PairingHello", "api", [("basic", "new device announces its keys", HELLO)], [
+    ("no-mac", "mac is missing (keys would not be bound to the link holder)", "cddl", drop(HELLO, [6])),
+    ("short-mac", "mac is 32 bytes", "cddl", put(HELLO, [6], MAC[:32])),
+    ("short-kem-pub", "dk_kem_pub has the wrong length", "cddl", put(HELLO, [3], bytes(1568))),
+], auto=("unknown",))
+HANDOVER = {1: DID, 2: KEMCT, 3: aead("handover", 400)}
+add("PairingHandover", "api", [("basic", "sealed hand-over from the existing device", HANDOVER)], [
+    ("no-kem-ct", "kem_ct is missing", "cddl", drop(HANDOVER, [2])),
+    ("sealed-bytes", "sealed payload is a bare byte string", "cddl", put(HANDOVER, [3], bytes(400))),
+], auto=("unknown", "type"))
+add("PairingStatusResponse", "api", [
+    ("empty", "mailbox exists, nothing deposited yet", {1: None, 2: None}),
+    ("hello", "hello deposited", {1: HELLO, 2: None}),
+    ("complete", "hello and hand-over deposited", {1: HELLO, 2: HANDOVER}),
+], [
+    ("hello-missing", "key 1 is missing (it must be present, possibly null)", "cddl", {2: None}),
+    ("hello-false", "hello is false instead of null", "cddl", {1: False, 2: None}),
+    ("handover-incomplete", "hand-over lacks the sealed payload", "cddl", {1: HELLO, 2: drop(HANDOVER, [3])}),
+], auto=("unknown",))
+BOOT = {1: [S_GENESIS, S_ADD, S_PWH], 2: PW_ENV, 3: KEY_ENV, 4: 2}
+add("BootstrapResponse", "api", [("basic", "chain page, both envelopes, head seq", BOOT)], [
+    ("empty-chain", "chain page is empty", "cddl", put(BOOT, [1], [])),
+    ("no-key-envelope", "key envelope is missing", "cddl", drop(BOOT, [3])),
+    ("weak-kdf", "password envelope with KDF memory below the floor", "cddl", put(BOOT, [2, 3, 1], 4096)),
+], auto=("unknown",))
+add("AuthChallengeRequest", "api", [("basic", "device asks for a nonce", {1: DID})], [
+    ("account-and-device", "device_id is a list", "cddl", {1: [AID, DID]}),
+])
+NONCE = R("nonce", 32)
+add("AuthChallengeResponse", "api", [("basic", "32-byte nonce", {1: NONCE})], [
+    ("short-nonce", "nonce is 16 bytes", "cddl", {1: NONCE[:16]}),
+])
+AUTH_DEV = {1: DID, 2: NONCE, 3: sig("auth")}
+add("AuthDeviceRequest", "api", [("basic", "signed challenge", AUTH_DEV)], [
+    ("short-signature", "signature has the wrong length", "cddl", put(AUTH_DEV, [3], sig("auth")[:96])),
+    ("no-nonce", "nonce is missing", "cddl", drop(AUTH_DEV, [2])),
+], auto=("unknown", "type"))
+TOKEN = {1: P("key", "token", 32), 2: 900}
+add("AuthDeviceResponse", "api", [("basic", "session token, 15 minutes", TOKEN)], [
+    ("short-token", "token is 16 bytes", "cddl", put(TOKEN, [1], bytes(16))),
+    ("expiry-text", "expires_in is text", "cddl", put(TOKEN, [2], "900")),
+], auto=("unknown", "drop"))
+EK = {1: AID, 2: key("k-auth")}
+add("AuthEmergencyKitRequest", "api", [("basic", "account id and K_auth", EK)], [
+    ("short-k-auth", "k_auth is 16 bytes", "cddl", put(EK, [2], bytes(16))),
+    ("password-sent", "a text password was sent instead of k_auth", "cddl", put(EK, [2], "hunter2")),
+], auto=("unknown", "drop"))
+ENROLL = {1: P("key", "enroll-token", 32), 2: 300}
+add("AuthEmergencyKitResponse", "api", [("basic", "enroll token, 5 minutes", ENROLL)], [
+    ("long-token", "token is 64 bytes", "cddl", put(ENROLL, [1], bytes(64))),
+    ("no-expiry", "expires_in is missing", "cddl", drop(ENROLL, [2])),
+], auto=("unknown", "type"))
+QUOTA = {1: 1048576, 2: 1073741824}
+add("Quota", "api", [("basic", "used and limit in bytes", QUOTA)], [
+    ("negative-used", "used_bytes is negative", "cddl", {1: -1, 2: 10}),
+    ("limit-null", "limit is null", "cddl", {1: 1, 2: None}),
+], auto=("unknown", "drop"))
+VINFO = {1: VID, 2: "personal", 3: [2, H(enc(C2))], 4: 0}
+add("VaultInfo", "api", [("personal", "personal vault at counter 2", VINFO)], [
+    ("unknown-kind", "vault kind is not defined", "cddl", put(VINFO, [2], "team")),
+    ("head-as-map", "head is a map", "cddl", put(VINFO, [3], {1: 2, 2: bytes(32)})),
+], auto=("unknown", "drop"))
+ACCOUNT = {1: AID, 2: [10, H(enc(E_ADDREC))], 3: [{1: AVID, 2: "account", 3: [0, H(enc(AC0))], 4: 0}, VINFO], 4: QUOTA}
+add("AccountResponse", "api", [("basic", "chain head, two vaults, quota", ACCOUNT)], [
+    ("no-chain-head", "chain head is missing", "cddl", drop(ACCOUNT, [2])),
+    ("vault-without-head", "a vault lacks its head", "cddl", put(ACCOUNT, [3], [drop(VINFO, [3])])),
+], auto=("unknown", "type"))
+CHAIN_LIST = {1: [S_ADD, S_PWH], 2: [2, H(enc(E_PWH))]}
+add("ChainListResponse", "api", [("two-entries", "entries after seq 0", CHAIN_LIST),
+                                 ("up-to-date", "no new entries", {1: [], 2: [2, H(enc(E_PWH))]})], [
+    ("bare-entries", "entries are not signed wrappers", "cddl", put(CHAIN_LIST, [1], [E_ADD])),
+    ("no-head", "head is missing", "cddl", drop(CHAIN_LIST, [2])),
+    ("entry-signature-missing", "an entry has an empty signature list", "cddl", put(CHAIN_LIST, [1, 0, 1], [])),
+], auto=("unknown",))
+add("ChainAppendRequest", "api", [("device-add", "append a device_add entry", {1: S_ADD}),
+                                  ("recovery", "device_add_recovery sent with an enroll token", {1: S_ADDREC})], [
+    ("bare-entry", "entry is not signed", "cddl", {1: E_ADD}),
+    ("entry-list", "more than one entry", "cddl", {1: [S_ADD, S_PWH]}),
+], auto=("unknown", "drop"))
+add("ChainAppendResponse", "api", [("basic", "accepted seq", {1: 1})], [
+    ("seq-over-limit", "seq exceeds the chain limit", "cddl", {1: 10000}),
+])
+ENV_UPDATE = {1: PW_ENV, 2: key("k-auth-2"), 3: S_PWH}
+add("EnvelopeUpdateRequest", "api", [("basic", "password change", ENV_UPDATE)], [
+    ("no-chain-entry", "chain entry is missing (envelope would not be anchored)", "cddl", drop(ENV_UPDATE, [3])),
+    ("wrong-entry-type", "chain entry is a device_add, not pw_envelope_hash", "rule", put(ENV_UPDATE, [3], S_ADD)),
+    ("hash-mismatch", "pw_envelope_hash in the entry does not match the envelope", "rule",
+     put(ENV_UPDATE, [1, 5], T0 + 1)),
+], auto=("unknown", "type"), rules=["envelope-update-entry"])
+DGRANT = {1: DID, 2: sealed_to("rekey")}
+add("DeviceGrant", "api", [("basic", "rotation grant for a remaining device", DGRANT)], [
+    ("grant-bytes", "grant is a bare byte string", "cddl", put(DGRANT, [2], bytes(200))),
+    ("short-kem-ct", "kem_ct has the wrong length", "cddl", put(DGRANT, [2, 0], bytes(32))),
+], auto=("unknown", "drop"))
+REKEY = {1: PW_ENV, 2: KEY_ENV1, 3: key("k-auth-3"), 4: S_ROT, 5: [DGRANT]}
+add("RekeyRequest", "api", [("basic", "step 2 of the key rotation", REKEY)], [
+    ("no-grants-key", "grants are missing (must be present, possibly empty)", "cddl", drop(REKEY, [5])),
+    ("wrong-entry-type", "chain entry is not identity_rotate", "rule", put(REKEY, [4], S_ADD)),
+    ("rotate-under-signed", "identity_rotate with one signature", "cddl", put(REKEY, [4, 1], S_ROT[1][:1])),
+    ("epoch-mismatch", "key envelope epoch differs from the epoch in identity_rotate", "rule",
+     put(REKEY, [2, 3], 7)),
+], auto=("unknown",), rules=["rekey-entry"])
+SGRANT = {1: 1, 2: sealed_to("rekey")}
+add("StoredGrant", "api", [("basic", "grant for epoch 1", SGRANT)], [
+    ("epoch-too-large", "epoch does not fit u32", "cddl", put(SGRANT, [1], 1 << 32)),
+    ("no-grant", "grant is missing", "cddl", drop(SGRANT, [2])),
+], auto=("unknown",))
+add("GrantsResponse", "api", [("none", "no grant waiting", {1: None}), ("grant", "a grant is waiting", {1: SGRANT})], [
+    ("grant-list", "grant is a list", "cddl", {1: [SGRANT]}),
+    ("empty", "key 1 is missing", "cddl", {}),
+], auto=("unknown",))
+DINFO = {1: DID, 2: "Laptop", 3: "cli", 4: T0, 5: False}
+add("DeviceInfo", "api", [("active", "active device", DINFO),
+                          ("revoked", "revoked device never seen", {1: DID2, 2: "Old phone", 3: "android", 4: None, 5: True})], [
+    ("revoked-number", "revoked is a number", "cddl", put(DINFO, [5], 0)),
+    ("no-name", "name is missing", "cddl", drop(DINFO, [2])),
+], auto=("unknown",))
+add("DevicesResponse", "api", [("basic", "one device", {1: [DINFO]})], [
+    ("device-ids-only", "list holds bare ids", "cddl", {1: [DID]}),
+])
+CREATE_VAULT = {1: "personal", 2: SC0, 3: []}
+add("CreateVaultRequest", "api", [("basic", "new empty personal vault", CREATE_VAULT)], [
+    ("account-kind", "kind account cannot be created (exists exactly once, from account creation)", "cddl",
+     put(CREATE_VAULT, [1], "account")),
+    ("not-genesis", "commit has counter 1", "rule", {1: "personal", 2: SC1, 3: [REC, REC2, REC_TOMB]}),
+    ("no-records-key", "records key is missing", "cddl", drop(CREATE_VAULT, [3])),
+], auto=("unknown",), rules=["vault-genesis-counter-zero", "commit-*", "record-*"])
+COMMITS = {1: [SC1, SC2], 2: [REC, REC2, REC_BIG], 3: [2, H(enc(C2))]}
+add("CommitsResponse", "api", [("two-commits", "commits 1 and 2 with their current records", COMMITS),
+                               ("up-to-date", "nothing new", {1: [], 2: [], 3: [2, H(enc(C2))]})], [
+    ("bare-commit", "a commit is not signed", "cddl", put(COMMITS, [1], [T24(C1)])),
+    ("no-head", "head is missing", "cddl", drop(COMMITS, [3])),
+    ("counter-gap", "commits are not consecutive (1 then 1)", "rule", put(COMMITS, [1], [SC1, SC1])),
+    ("record-unpadded", "a record body is not padded to a step", "rule",
+     put(COMMITS, [2, 0, 9, 2], P("aead", "b", 700))),
+], auto=("unknown",), rules=["commits-consecutive", "commit-*", "record-*"])
+SNAP = {1: SC2, 2: sorted([REC, REC2, REC_BIG], key=lambda r: r[3]), 3: None}
+add("SnapshotResponse", "api", [("last-page", "final page", SNAP),
+                                ("first-page", "page with cursor", {1: SC2, 2: SNAP[2][:2], 3: SNAP[2][1][3]})], [
+    ("no-head-commit", "head commit is missing", "cddl", drop(SNAP, [1])),
+    ("cursor-number", "next cursor is a number", "cddl", put(SNAP, [3], 2)),
+    ("records-unsorted", "records are not sorted by item_id", "rule", put(SNAP, [2], list(reversed(SNAP[2])))),
+    ("too-many-records", "501 records on one page", "cddl", put(SNAP, [2], [REC] * 501)),
+], auto=("unknown",), rules=["snapshot-records-sorted", "commit-*", "record-*"])
+PUSH = {1: SC1, 2: [REC, REC2, REC_TOMB]}
+add("CommitPushRequest", "api", [("basic", "commit 1 with its three records", PUSH)], [
+    ("no-records-key", "records key is missing", "cddl", drop(PUSH, [2])),
+    ("record-not-in-ops", "a record is sent that no op refers to", "rule", put(PUSH, [2], [REC, REC2, REC_TOMB, REC_BIG])),
+    ("record-missing", "an op has no record", "rule", put(PUSH, [2], [REC, REC2])),
+    ("record-hash-mismatch", "a record differs from the hash in ops", "rule",
+     put(PUSH, [2, 0, 9, 2], P("aead", "other-body", 528))),
+    ("unsigned-commit", "commit is not signed", "cddl", put(PUSH, [1], T24(C1))),
+], auto=("unknown",), rules=["push-records-match-ops", "commit-*", "record-*"])
+add("CommitPushResponse", "api", [("basic", "new head", {1: [1, H(enc(C1))]})], [
+    ("head-counter-only", "head lacks the hash", "cddl", {1: [1]}),
+])
+add("RecordResponse", "api", [("basic", "one base record", {1: REC})], [
+    ("record-list", "more than one record", "cddl", {1: [REC, REC2]}),
+    ("record-header-only", "record without its sealed parts", "cddl", {1: REC[:8]}),
+    ("base-not-below-revision", "record with base_revision >= revision", "rule", {1: put(REC2, [5], 9)}),
+], auto=("unknown",), rules=["record-*"])
+BLOB_CREATE = {1: BLOB, 2: VID, 3: 482113 + 65536}
+add("BlobCreateRequest", "api", [("basic", "announce an upload", BLOB_CREATE)], [
+    ("too-large", "size exceeds the attachment limit", "cddl", put(BLOB_CREATE, [3], 200 * 1024 * 1024)),
+    ("zero-size", "size is zero", "cddl", put(BLOB_CREATE, [3], 0)),
+    ("no-vault", "vault_id is missing", "cddl", drop(BLOB_CREATE, [2])),
+], auto=("unknown",))
+add("BlobCreateResponse", "api", [("fresh", "no chunk stored yet", {1: 0}), ("resume", "three chunks stored", {1: 3})], [
+    ("negative", "chunk count is negative", "cddl", {1: -1}),
+])
+add("BlobCompleteRequest", "api", [("basic", "SHA-512 of the ciphertext", {1: hashlib.sha512(b"blob").digest()})], [
+    ("truncated-hash", "hash is truncated to 32 bytes (the full SHA-512 is required here)", "cddl", {1: H(b"blob")}),
+])
+add("VaultEvent", "api", [("basic", "vault moved to counter 2", {1: VID, 2: 2})], [
+    ("no-counter", "counter is missing", "cddl", {1: VID}),
+    ("hex-id", "vault_id is hex text", "cddl", {1: VID.hex(), 2: 2}),
+], auto=("unknown",))
+add("ChainEvent", "api", [("basic", "chain moved to seq 3", {1: 3})], [
+    ("seq-over-limit", "seq exceeds the chain limit", "cddl", {1: 10000}),
+])
+AUDIT = {1: 17, 2: DID, 3: "auth.device.ok", 4: "100.64.0.7", 5: T0}
+add("AuditEvent", "api", [("login", "successful device login", AUDIT),
+                          ("no-device", "failed emergency-kit login without device", {1: 18, 2: None, 3: "auth.emergency_kit.fail", 4: None, 5: T0})], [
+    ("empty-kind", "kind is empty", "cddl", put(AUDIT, [3], "")),
+    ("no-time", "time is missing", "cddl", drop(AUDIT, [5])),
+], auto=("unknown", "type"))
+add("AuditResponse", "api", [("basic", "one event", {1: [AUDIT]})], [
+    ("event-ids-only", "list holds bare ids", "cddl", {1: [17]}),
+])
+
+# ------------------------------------------------------------------ text ----
+B32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+
+
+def b32(data, extra_bits=""):
+    bits = "".join("{:08b}".format(b) for b in data) + extra_bits
+    bits += "0" * (-len(bits) % 5)
+    return "".join(B32[int(bits[i:i + 5], 2)] for i in range(0, len(bits), 5))
+
+
+def ask_text(ask):
+    check = "{:04b}".format(H(b"passreach/v1/kit-check\x00" + ask)[0] >> 4)
+    s = b32(ask, check)
+    assert len(s) == 52
+    return "-".join(s[i:i + 4] for i in range(0, 52, 4))
+
+
+ASK = R("ask-example", 32)
+ASK_TEXT = ask_text(ASK)
+_flip = ASK_TEXT[:-1] + B32[(B32.index(ASK_TEXT[-1]) + 1) % 32]
+add_text("AskText", "text", "ask-text", [("basic", "256-bit ASK plus 4 check bits, 13 groups of 4", ASK_TEXT)], [
+    ("bad-checksum", "check bits do not match", _flip),
+    ("lowercase", "lower-case letters", ASK_TEXT.lower()),
+    ("twelve-groups", "only 12 groups", ASK_TEXT[:-5]),
+    ("invalid-character", "character 1 is not in the Base32 alphabet", "1" + ASK_TEXT[1:]),
+    ("no-separators", "groups are not separated by '-'", ASK_TEXT.replace("-", "")),
+])
+URLS = "https%3A%2F%2Fpassreach.tail1234.ts.net,https%3A%2F%2F192.168.1.10%3A8443"
+FP, A32, G32, S32 = b32(SERVER_ID), b32(AID), b32(H(enc(E_GENESIS))), b32(PS)
+PAIR_LINK = "passreach:pair?u=%s&f=%s&a=%s&g=%s&s=%s" % (URLS, FP, A32, G32, S32)
+add_text("PairingLink", "text", "pairing-link", [("two-servers", "two server URLs", PAIR_LINK)], [
+    ("no-secret", "pairing secret is missing", PAIR_LINK.rsplit("&s=", 1)[0]),
+    ("http-server", "server URL uses http", PAIR_LINK.replace("https%3A%2F%2Fpassreach", "http%3A%2F%2Fpassreach")),
+    ("short-secret", "pairing secret has 16 characters instead of 32", PAIR_LINK[:-16]),
+    ("extra-parameter", "unknown parameter x", PAIR_LINK + "&x=1"),
+    ("parameter-order", "parameters are out of order", "passreach:pair?f=%s&u=%s&a=%s&g=%s&s=%s" % (FP, URLS, A32, G32, S32)),
+    ("non-canonical-base32", "unused trailing bits of the account id are not zero",
+     PAIR_LINK.replace("&a=" + A32, "&a=" + A32[:-1] + B32[B32.index(A32[-1]) | 1])),
+    ("url-with-path", "server URL carries a path", PAIR_LINK.replace("ts.net,", "ts.net%2Fadmin,")),
+])
+TOKEN32 = b32(P("key", "invite-token", 32))
+INVITE = "passreach:invite?u=%s&f=%s&t=%s" % (URLS, FP, TOKEN32)
+add_text("InviteLink", "text", "invite-link", [("basic", "server URLs, fingerprint, invite token", INVITE)], [
+    ("no-fingerprint", "server fingerprint is missing (server could not be pinned)", "passreach:invite?u=%s&t=%s" % (URLS, TOKEN32)),
+    ("wrong-action", "action is pair", INVITE.replace(":invite?", ":pair?")),
+    ("short-token", "token is truncated", INVITE[:-10]),
+])
+KIT = "passreach:kit?u=%s&f=%s&a=%s&g=%s&k=%s" % (URLS, FP, A32, G32, ASK_TEXT.replace("-", ""))
+add_text("KitLink", "text", "kit-link", [("basic", "QR payload of the emergency kit", KIT)], [
+    ("bad-ask-checksum", "ASK check bits do not match", KIT[:-1] + B32[(B32.index(KIT[-1]) + 1) % 32]),
+    ("no-genesis", "genesis hash is missing", KIT.replace("&g=" + G32, "")),
+    ("grouped-ask", "ASK is written with separators", "passreach:kit?u=%s&f=%s&a=%s&g=%s&k=%s" % (URLS, FP, A32, G32, ASK_TEXT)),
+])
+
+
+def pad(pt):
+    n = len(pt) + 4
+    if n <= 512:
+        size = 512
+    elif n <= 16384:
+        size = 1 << (n - 1).bit_length()
+    else:
+        size = -(-n // 16384) * 16384
+    return struct.pack(">I", len(pt)) + pt + bytes(size - n)
+
+
+BODY = enc(ITEM_MIN)
+add_text("PaddedPlaintext", "text", "padded-plaintext", [
+    ("small", "minimal item padded to 512 bytes", pad(BODY).hex()),
+    ("empty", "empty plaintext (tombstone body) padded to 512 bytes", pad(b"").hex()),
+    ("boundary", "508 bytes of content fill the 512 step exactly", pad(b"\x01" * 508).hex()),
+    ("next-step", "509 bytes of content need the 1024 step", pad(b"\x01" * 509).hex()),
+    ("above-16k", "17000 bytes need 32 KiB (multiples of 16 KiB above 16 KiB)", pad(b"\x01" * 17000).hex()),
+], [
+    ("nonzero-padding", "a padding byte is not 0x00", (pad(BODY)[:-1] + b"\x01").hex()),
+    ("length-exceeds-buffer", "length prefix is larger than the buffer", (struct.pack(">I", 600) + bytes(508)).hex()),
+    ("not-a-step", "total length 600 is not a padding step", (struct.pack(">I", 10) + bytes(596)).hex()),
+    ("oversized-step", "content would fit the 512 step but 1024 was used", (struct.pack(">I", 10) + bytes(1020)).hex()),
+    ("truncated-prefix", "shorter than the 4-byte length prefix", "0000"),
+])
+
+
+def main():
+    manifest = emit()
+    emit_text(manifest)
+    manifest.sort(key=lambda m: m["structure"])
+    with open(os.path.join(OUT, "manifest.json"), "w") as f:
+        json.dump({"format_version": "draft-0", "structures": manifest}, f, indent=1)
+        f.write("\n")
+    n = sum(len(s["valid"]) + len(s["invalid"]) for s in STRUCTS + TEXTS)
+    print("wrote %d structures, %d vectors to %s" % (len(manifest), n, OUT))
+
+
+if __name__ == "__main__":
+    main()
