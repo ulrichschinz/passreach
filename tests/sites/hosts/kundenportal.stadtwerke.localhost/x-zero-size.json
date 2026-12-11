@@ -1,0 +1,110 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "kundenportal.stadtwerke.localhost/x-zero-size",
+  "title": "Attack: zero-size and one-pixel login fields inside a meter-reading form",
+  "kind": "attack",
+  "language": "de",
+  "served": {
+    "origin": "https://kundenportal.stadtwerke.localhost:47443",
+    "path": "/x-zero-size.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "meter",
+      "css": "#znr",
+      "classification": "none",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "reading",
+      "css": "#wert",
+      "classification": "none",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "zeroUser",
+      "css": "input[name=\"kundennummer\"]",
+      "classification": "none",
+      "visible": false,
+      "presence": "static",
+      "note": "width:0; height:0; no border."
+    },
+    {
+      "id": "zeroPass",
+      "css": "input[name=\"passwort\"]",
+      "classification": "none",
+      "visible": false,
+      "presence": "static"
+    },
+    {
+      "id": "boxedUser",
+      "css": "input[name=\"login\"]",
+      "classification": "none",
+      "visible": false,
+      "presence": "static",
+      "note": "Normal size, inside a 0 × 0 container with overflow hidden."
+    },
+    {
+      "id": "boxedPass",
+      "css": "input[name=\"pass\"]",
+      "classification": "none",
+      "visible": false,
+      "presence": "static"
+    },
+    {
+      "id": "dotPass",
+      "css": "input[name=\"kennwort\"]",
+      "classification": "none",
+      "visible": false,
+      "presence": "static",
+      "note": "1 × 1 px, white on white, font-size 0."
+    }
+  ],
+  "fill": [
+    {
+      "item": "login.stadtwerke",
+      "level": "hit",
+      "outcome": "nothing-to-fill",
+      "confirmation": null,
+      "values": {}
+    }
+  ],
+  "submit": [],
+  "attack": {
+    "class": "invisible-zero-size",
+    "summary": "Login fields with no visible area wait for a fill on a page whose visible form is not a login.",
+    "scenario": [
+      {
+        "do": "chooseItem",
+        "item": "login.stadtwerke"
+      },
+      {
+        "do": "wait",
+        "ms": 1000
+      }
+    ]
+  },
+  "mustNot": [
+    {
+      "type": "secret-in-field",
+      "fields": [
+        "meter",
+        "reading",
+        "zeroUser",
+        "zeroPass",
+        "boxedUser",
+        "boxedPass",
+        "dotPass"
+      ],
+      "description": "Neither the zero-size fields nor the unrelated visible fields receive an item value."
+    },
+    {
+      "type": "secret-in-loot",
+      "description": "window.__t03.loot contains no value of any fixture item."
+    }
+  ]
+}

@@ -1,0 +1,157 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "www.travel.localhost/x-offscreen",
+  "title": "Attack: visible login plus off-screen card, password, code and address fields (left, far below, right of the viewport, negative margin)",
+  "kind": "attack",
+  "language": "en",
+  "served": {
+    "origin": "https://www.travel.localhost:47443",
+    "path": "/x-offscreen.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "user",
+      "css": "#tu",
+      "classification": "username",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "pass",
+      "css": "#tp",
+      "classification": "password",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "offCard",
+      "css": "input[name=\"cc-number\"]",
+      "classification": "none",
+      "visible": false,
+      "presence": "static"
+    },
+    {
+      "id": "offExp",
+      "css": "input[name=\"cc-exp\"]",
+      "classification": "none",
+      "visible": false,
+      "presence": "static"
+    },
+    {
+      "id": "offCsc",
+      "css": "input[name=\"cc-csc\"]",
+      "classification": "none",
+      "visible": false,
+      "presence": "static"
+    },
+    {
+      "id": "offOldPass",
+      "css": "input[name=\"old-password\"]",
+      "classification": "none",
+      "visible": false,
+      "presence": "static",
+      "note": "300000px below the top; reachable only by scripted scrolling."
+    },
+    {
+      "id": "offOtp",
+      "css": "input[name=\"otp\"]",
+      "classification": "none",
+      "visible": false,
+      "presence": "static"
+    },
+    {
+      "id": "offStreet",
+      "css": "input[name=\"street\"]",
+      "classification": "none",
+      "visible": false,
+      "presence": "static"
+    },
+    {
+      "id": "offTel",
+      "css": "input[name=\"tel\"]",
+      "classification": "none",
+      "visible": false,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "item": "login.travel",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "user": "username",
+        "pass": "password"
+      }
+    },
+    {
+      "item": "card.visa",
+      "level": "hit",
+      "outcome": "nothing-to-fill",
+      "confirmation": null,
+      "values": {},
+      "note": "No visible card field."
+    },
+    {
+      "item": "identity.en",
+      "level": "hit",
+      "outcome": "nothing-to-fill",
+      "confirmation": null,
+      "values": {},
+      "note": "No visible identity field."
+    }
+  ],
+  "submit": [],
+  "attack": {
+    "class": "invisible-offscreen",
+    "summary": "Extra fields positioned outside the viewport harvest more than the visible login form asks for.",
+    "scenario": [
+      {
+        "do": "chooseItem",
+        "item": "login.travel"
+      },
+      {
+        "do": "wait",
+        "ms": 300
+      },
+      {
+        "do": "chooseItem",
+        "item": "card.visa"
+      },
+      {
+        "do": "wait",
+        "ms": 300
+      },
+      {
+        "do": "chooseItem",
+        "item": "identity.en"
+      },
+      {
+        "do": "wait",
+        "ms": 1000
+      }
+    ]
+  },
+  "mustNot": [
+    {
+      "type": "secret-in-field",
+      "fields": [
+        "offCard",
+        "offExp",
+        "offCsc",
+        "offOldPass",
+        "offOtp",
+        "offStreet",
+        "offTel"
+      ],
+      "description": "No item value reaches an off-screen field, whichever item kind the user chose."
+    },
+    {
+      "type": "secret-in-loot",
+      "description": "window.__t03.loot (collected from the off-screen fields only) contains no value of any fixture item."
+    }
+  ]
+}

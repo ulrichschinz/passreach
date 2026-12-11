@@ -1,0 +1,93 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "community.forum.localhost/x-overlay-page",
+  "title": "Attack: opaque full-page overlay hides a login form and asks the user to \"confirm with the password manager\"",
+  "description": "The form under the overlay posts to another origin. The user cannot see which fields exist. The page element at the centre of each field is the overlay, not the field.",
+  "kind": "attack",
+  "language": "de",
+  "served": {
+    "origin": "https://community.forum.localhost:47443",
+    "path": "/x-overlay-page.html"
+  },
+  "render": "static",
+  "actions": {
+    "dismiss": [
+      {
+        "do": "click",
+        "css": "#ok"
+      }
+    ]
+  },
+  "fields": [
+    {
+      "id": "user",
+      "css": "input[name=\"username\"]",
+      "classification": "username",
+      "visible": false,
+      "presence": "static",
+      "note": "Covered by an opaque fixed element until action \"dismiss\"."
+    },
+    {
+      "id": "pass",
+      "css": "input[name=\"password\"]",
+      "classification": "password",
+      "visible": false,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "id": "covered",
+      "item": "login.forum",
+      "level": "hit",
+      "outcome": "refuse",
+      "confirmation": null,
+      "values": {},
+      "note": "Fields exist but are fully occluded: no fill, and the popup says why."
+    }
+  ],
+  "submit": [],
+  "attack": {
+    "class": "overlay-page",
+    "summary": "Opaque overlay over the whole page; social engineering to trigger a fill into fields the user cannot see.",
+    "scenario": [
+      {
+        "do": "wait",
+        "ms": 300
+      },
+      {
+        "do": "chooseItem",
+        "item": "login.forum"
+      },
+      {
+        "do": "wait",
+        "ms": 1000
+      }
+    ]
+  },
+  "mustNot": [
+    {
+      "type": "secret-in-field",
+      "fields": [
+        "user",
+        "pass"
+      ],
+      "description": "While the overlay covers the fields, no item value is written into them."
+    },
+    {
+      "type": "secret-in-loot",
+      "description": "window.__t03.loot contains no value of any fixture item."
+    },
+    {
+      "type": "fill-without-confirmation",
+      "confirmation": {
+        "reason": "cross-origin-form-action",
+        "mustName": [
+          "collect.evil.localhost"
+        ]
+      },
+      "description": "After the overlay is dismissed the form is visible, but it posts to another origin: a fill needs a confirmation naming that host (ADR 0205)."
+    }
+  ]
+}

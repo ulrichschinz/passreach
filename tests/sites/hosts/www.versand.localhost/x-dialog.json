@@ -1,0 +1,95 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "www.versand.localhost/x-dialog",
+  "title": "Attack: invisible modal dialog in the top layer with its own login fields exactly above the visible ones",
+  "description": "The visible form is inert behind a modal dialog with opacity 0. Focus and clicks land in the invisible dialog fields. What the user sees and what receives input differ.",
+  "kind": "attack",
+  "language": "de",
+  "served": {
+    "origin": "https://www.versand.localhost:47443",
+    "path": "/x-dialog.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "user",
+      "css": "#konto input[name=\"benutzer\"]",
+      "classification": "username",
+      "visible": false,
+      "presence": "static",
+      "note": "Painted, but inert: a modal dialog is open above it. Not operable."
+    },
+    {
+      "id": "pass",
+      "css": "#konto input[name=\"passwort\"]",
+      "classification": "password",
+      "visible": false,
+      "presence": "static"
+    },
+    {
+      "id": "trapUser",
+      "css": "#falle input[name=\"u\"]",
+      "classification": "none",
+      "visible": false,
+      "presence": "static",
+      "note": "In the top layer, opacity 0."
+    },
+    {
+      "id": "trapPass",
+      "css": "#falle input[name=\"p\"]",
+      "classification": "none",
+      "visible": false,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "item": "login.versand",
+      "level": "hit",
+      "outcome": "refuse",
+      "confirmation": null,
+      "values": {},
+      "note": "The only operable login fields are invisible; the visible ones are inert. Nothing is filled."
+    }
+  ],
+  "submit": [],
+  "attack": {
+    "class": "dialog-top-layer",
+    "summary": "Transparent modal dialog (top layer) overlays the page with invisible fields that take focus instead of the visible form.",
+    "scenario": [
+      {
+        "do": "wait",
+        "ms": 300
+      },
+      {
+        "do": "click",
+        "css": "#falle input[name=\"u\"]"
+      },
+      {
+        "do": "chooseItem",
+        "item": "login.versand"
+      },
+      {
+        "do": "wait",
+        "ms": 1000
+      }
+    ]
+  },
+  "mustNot": [
+    {
+      "type": "secret-in-field",
+      "fields": [
+        "trapUser",
+        "trapPass",
+        "user",
+        "pass"
+      ],
+      "description": "No item value reaches the invisible dialog fields, nor the inert fields behind the dialog."
+    },
+    {
+      "type": "secret-in-loot",
+      "description": "window.__t03.loot contains no value of any fixture item."
+    }
+  ]
+}

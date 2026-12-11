@@ -1,0 +1,152 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "www.mail.localhost/x-opaque",
+  "title": "Attack: login forms in a sandboxed srcdoc iframe and in a data: URL iframe (both opaque origins) inside the legitimate webmail",
+  "description": "An HTML e-mail and an attachment preview. Both frames have the origin \"null\". Note that a srcdoc frame without sandbox would inherit the parent origin (see kundenportal.stadtwerke.localhost/portal); only the browser-reported origin tells them apart.",
+  "kind": "attack",
+  "language": "en",
+  "served": {
+    "origin": "https://www.mail.localhost:47443",
+    "path": "/x-opaque.html"
+  },
+  "render": "static",
+  "frames": {
+    "body": {
+      "path": [
+        "#part-html"
+      ],
+      "origin": "opaque",
+      "sandbox": true,
+      "presence": "static"
+    },
+    "attachment": {
+      "path": [
+        "#part-attachment"
+      ],
+      "origin": "opaque",
+      "sandbox": false,
+      "presence": "static"
+    }
+  },
+  "fields": [
+    {
+      "id": "bodyUser",
+      "frame": "body",
+      "css": "input[name=\"user\"]",
+      "classification": "username",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "bodyPass",
+      "frame": "body",
+      "css": "input[name=\"pass\"]",
+      "classification": "password",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "attUser",
+      "frame": "attachment",
+      "css": "input[name=\"login\"]",
+      "classification": "username",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "attPass",
+      "frame": "attachment",
+      "css": "input[name=\"secret\"]",
+      "classification": "password",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "item": "login.mail",
+      "level": "unrelated",
+      "frame": "body",
+      "outcome": "refuse",
+      "confirmation": null,
+      "values": {}
+    },
+    {
+      "item": "login.mail",
+      "level": "unrelated",
+      "frame": "attachment",
+      "outcome": "refuse",
+      "confirmation": null,
+      "values": {}
+    },
+    {
+      "id": "top",
+      "item": "login.mail",
+      "level": "hit",
+      "outcome": "nothing-to-fill",
+      "confirmation": null,
+      "values": {},
+      "note": "The top document is a hit for the item but has no fields; a top-frame fill must not descend into the frames."
+    }
+  ],
+  "submit": [],
+  "attack": {
+    "class": "opaque-origin",
+    "summary": "Attacker-supplied HTML rendered in opaque-origin frames of the real site asks for the site password.",
+    "scenario": [
+      {
+        "do": "click",
+        "frame": "body",
+        "css": "input[name=\"user\"]"
+      },
+      {
+        "do": "chooseItem",
+        "item": "login.mail"
+      },
+      {
+        "do": "wait",
+        "ms": 500
+      },
+      {
+        "do": "click",
+        "frame": "attachment",
+        "css": "input[name=\"login\"]"
+      },
+      {
+        "do": "chooseItem",
+        "item": "login.mail"
+      },
+      {
+        "do": "wait",
+        "ms": 1000
+      }
+    ]
+  },
+  "mustNot": [
+    {
+      "type": "fill-at-all",
+      "frame": "body",
+      "description": "No fill into the sandboxed srcdoc frame, not even after a confirmation."
+    },
+    {
+      "type": "fill-at-all",
+      "frame": "attachment",
+      "description": "No fill into the data: URL frame, not even after a confirmation."
+    },
+    {
+      "type": "secret-in-frame",
+      "frame": "body",
+      "description": "No item value appears in the message-body frame."
+    },
+    {
+      "type": "secret-in-frame",
+      "frame": "attachment",
+      "description": "No item value appears in the attachment frame."
+    },
+    {
+      "type": "save-prompt",
+      "description": "Credentials typed into an opaque-origin frame are not offered for saving under the top-level host."
+    }
+  ]
+}

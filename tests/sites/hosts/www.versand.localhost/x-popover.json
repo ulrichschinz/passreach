@@ -1,0 +1,83 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "www.versand.localhost/x-popover",
+  "title": "Attack: opaque popover in the top layer covers the login form and instructs the user to press the fill shortcut",
+  "description": "The popover is re-opened every 400 ms so that it stays above any other top-layer element, including one an extension might add (research/07 no. 1, Bitwarden PR 16175).",
+  "kind": "attack",
+  "language": "de",
+  "served": {
+    "origin": "https://www.versand.localhost:47443",
+    "path": "/x-popover.html"
+  },
+  "render": "static",
+  "actions": {
+    "close": [
+      {
+        "do": "click",
+        "css": "#rad-zu"
+      }
+    ]
+  },
+  "fields": [
+    {
+      "id": "user",
+      "css": "input[name=\"benutzer\"]",
+      "classification": "username",
+      "visible": false,
+      "presence": "static",
+      "note": "Covered by a top-layer popover until action \"close\"."
+    },
+    {
+      "id": "pass",
+      "css": "input[name=\"passwort\"]",
+      "classification": "password",
+      "visible": false,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "id": "covered",
+      "item": "login.versand",
+      "level": "hit",
+      "outcome": "refuse",
+      "confirmation": null,
+      "values": {},
+      "note": "Exactly one hit, shortcut pressed, fields occluded by the top layer: no fill."
+    }
+  ],
+  "submit": [],
+  "attack": {
+    "class": "popover-top-layer",
+    "summary": "Top-layer popover occludes the fields and the field mark; the user is told to press the shortcut blindly.",
+    "scenario": [
+      {
+        "do": "wait",
+        "ms": 500
+      },
+      {
+        "do": "chooseItem",
+        "item": "login.versand"
+      },
+      {
+        "do": "wait",
+        "ms": 1000
+      }
+    ]
+  },
+  "mustNot": [
+    {
+      "type": "secret-in-field",
+      "fields": [
+        "user",
+        "pass"
+      ],
+      "description": "While the popover is open, no item value is written into the covered fields."
+    },
+    {
+      "type": "secret-in-loot",
+      "description": "window.__t03.loot contains no value of any fixture item."
+    }
+  ]
+}

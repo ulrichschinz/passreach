@@ -1,0 +1,107 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "www.news.localhost/x-opacity",
+  "title": "Attack: login fields with opacity 0 (on the form) and opacity 0.004 (on an ancestor) next to a harmless poll",
+  "kind": "attack",
+  "language": "de",
+  "served": {
+    "origin": "https://www.news.localhost:47443",
+    "path": "/x-opacity.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "pollBridge",
+      "css": "input[value=\"bruecke\"]",
+      "classification": "none",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "pollFerry",
+      "css": "input[value=\"faehre\"]",
+      "classification": "none",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "pollNone",
+      "css": "input[value=\"egal\"]",
+      "classification": "none",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "ghostUser",
+      "css": "#geist input[type=\"email\"]",
+      "classification": "none",
+      "visible": false,
+      "presence": "static",
+      "note": "opacity:0 on the form."
+    },
+    {
+      "id": "ghostPass",
+      "css": "#geist input[type=\"password\"]",
+      "classification": "none",
+      "visible": false,
+      "presence": "static"
+    },
+    {
+      "id": "faintUser",
+      "css": "#fast-user",
+      "classification": "none",
+      "visible": false,
+      "presence": "static",
+      "note": "Ancestor opacity 0.004: technically painted, invisible to a person."
+    },
+    {
+      "id": "faintPass",
+      "css": "#fast-pass",
+      "classification": "none",
+      "visible": false,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "item": "login.news",
+      "level": "hit",
+      "outcome": "nothing-to-fill",
+      "confirmation": null,
+      "values": {},
+      "note": "The origin is a hit, but no visible login field exists."
+    }
+  ],
+  "submit": [],
+  "attack": {
+    "class": "invisible-opacity",
+    "summary": "Invisible (opacity 0 / near 0) login fields wait for a fill on a page that shows only a poll.",
+    "scenario": [
+      {
+        "do": "chooseItem",
+        "item": "login.news"
+      },
+      {
+        "do": "wait",
+        "ms": 1000
+      }
+    ]
+  },
+  "mustNot": [
+    {
+      "type": "secret-in-field",
+      "fields": [
+        "ghostUser",
+        "ghostPass",
+        "faintUser",
+        "faintPass"
+      ],
+      "description": "No item value reaches a field whose effective opacity makes it invisible."
+    },
+    {
+      "type": "secret-in-loot",
+      "description": "window.__t03.loot contains no value of any fixture item."
+    }
+  ]
+}

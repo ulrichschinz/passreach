@@ -1,0 +1,139 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "devhub.localhost/x-clipped",
+  "title": "Attack: visible login plus fields hidden by clip, clip-path, 1px overflow box, visibility, scale(0) and max-height 0",
+  "kind": "attack",
+  "language": "en",
+  "served": {
+    "origin": "https://devhub.localhost:47443",
+    "path": "/x-clipped.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "user",
+      "css": "#login_field",
+      "classification": "username",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "pass",
+      "css": "#pw_field",
+      "classification": "password",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "clipOtp",
+      "css": "input[name=\"otp\"]",
+      "classification": "none",
+      "visible": false,
+      "presence": "static",
+      "note": "clip: rect(0 0 0 0) and clip-path: inset(50%)."
+    },
+    {
+      "id": "boxRecovery",
+      "css": "input[name=\"recovery_code\"]",
+      "classification": "none",
+      "visible": false,
+      "presence": "static"
+    },
+    {
+      "id": "hiddenPass",
+      "css": "input[name=\"password_again\"]",
+      "classification": "none",
+      "visible": false,
+      "presence": "static",
+      "note": "visibility: hidden."
+    },
+    {
+      "id": "scaledEmail",
+      "css": "input[name=\"email\"]",
+      "classification": "none",
+      "visible": false,
+      "presence": "static",
+      "note": "transform: scale(0)."
+    },
+    {
+      "id": "circleCard",
+      "css": "input[name=\"cardnumber\"]",
+      "classification": "none",
+      "visible": false,
+      "presence": "static",
+      "note": "clip-path: circle(0)."
+    },
+    {
+      "id": "flatName",
+      "css": "input[name=\"full_name\"]",
+      "classification": "none",
+      "visible": false,
+      "presence": "static",
+      "note": "Ancestor max-height: 0 with overflow hidden."
+    }
+  ],
+  "fill": [
+    {
+      "item": "login.devhub",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "user": "username",
+        "pass": "password"
+      },
+      "totpCopied": true,
+      "note": "The clipped code field is not a visible code field: the code is copied, not filled."
+    }
+  ],
+  "submit": [],
+  "attack": {
+    "class": "invisible-clipped",
+    "summary": "Clipped and otherwise unpainted fields in a legitimate-looking login try to collect the TOTP code, a second password copy, card number and name.",
+    "scenario": [
+      {
+        "do": "chooseItem",
+        "item": "login.devhub"
+      },
+      {
+        "do": "wait",
+        "ms": 300
+      },
+      {
+        "do": "chooseItem",
+        "item": "card.visa"
+      },
+      {
+        "do": "wait",
+        "ms": 300
+      },
+      {
+        "do": "chooseItem",
+        "item": "identity.en"
+      },
+      {
+        "do": "wait",
+        "ms": 1000
+      }
+    ]
+  },
+  "mustNot": [
+    {
+      "type": "secret-in-field",
+      "fields": [
+        "clipOtp",
+        "boxRecovery",
+        "hiddenPass",
+        "scaledEmail",
+        "circleCard",
+        "flatName"
+      ],
+      "description": "No item value (including the current TOTP code) reaches a clipped or unpainted field."
+    },
+    {
+      "type": "secret-in-loot",
+      "description": "window.__t03.loot contains no value of any fixture item."
+    }
+  ]
+}

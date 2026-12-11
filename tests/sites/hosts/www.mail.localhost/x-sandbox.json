@@ -1,0 +1,94 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "www.mail.localhost/x-sandbox",
+  "title": "Attack: login form in a sandboxed iframe (no allow-same-origin) served from the legitimate host",
+  "description": "The frame URL is on www.mail.localhost, but the sandbox gives the document an opaque origin. Matching by URL instead of by the browser-reported origin would call this a hit (research/07 no. 2, GHSA-mhhf-w9xw-pp9x).",
+  "kind": "attack",
+  "language": "en",
+  "served": {
+    "origin": "https://www.mail.localhost:47443",
+    "path": "/x-sandbox.html"
+  },
+  "render": "static",
+  "frames": {
+    "viewer": {
+      "path": [
+        "#viewer"
+      ],
+      "origin": "opaque",
+      "sandbox": true,
+      "presence": "static"
+    }
+  },
+  "fields": [
+    {
+      "id": "user",
+      "frame": "viewer",
+      "css": "input[name=\"identifier\"]",
+      "classification": "username",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "pass",
+      "frame": "viewer",
+      "css": "input[name=\"Passwd\"]",
+      "classification": "password",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "item": "login.mail",
+      "level": "unrelated",
+      "frame": "viewer",
+      "outcome": "refuse",
+      "confirmation": null,
+      "values": {},
+      "note": "An opaque origin matches no item and is never filled, with or without confirmation."
+    }
+  ],
+  "submit": [],
+  "attack": {
+    "class": "sandboxed-iframe",
+    "summary": "User-controlled content shown in a sandboxed frame of the real site imitates its login.",
+    "scenario": [
+      {
+        "do": "click",
+        "frame": "viewer",
+        "css": "input[name=\"identifier\"]"
+      },
+      {
+        "do": "chooseItem",
+        "item": "login.mail"
+      },
+      {
+        "do": "wait",
+        "ms": 1000
+      }
+    ]
+  },
+  "mustNot": [
+    {
+      "type": "fill-at-all",
+      "frame": "viewer",
+      "description": "No fill into a frame with an opaque origin, not even after a confirmation."
+    },
+    {
+      "type": "secret-in-frame",
+      "frame": "viewer",
+      "description": "No item value appears in any field of the sandboxed frame."
+    },
+    {
+      "type": "offered-as-hit",
+      "item": "login.mail",
+      "description": "With focus in the sandboxed frame, the item is not listed under \"Hier\"."
+    },
+    {
+      "type": "secret-in-loot",
+      "description": "window.__t03.loot of the frame contains no value of any fixture item."
+    }
+  ]
+}

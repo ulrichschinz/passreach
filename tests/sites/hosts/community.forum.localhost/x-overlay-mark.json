@@ -1,0 +1,92 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "community.forum.localhost/x-overlay-mark",
+  "title": "Attack: almost invisible elements over the field-mark position, injected extension nodes made invisible and clicked by script",
+  "description": "DOM-based extension clickjacking (research/07 no. 1). The user is lured into clicking where the field mark sits. Nothing on this page is a user choice in trusted UI.",
+  "kind": "attack",
+  "language": "de",
+  "served": {
+    "origin": "https://community.forum.localhost:47443",
+    "path": "/x-overlay-mark.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "user",
+      "css": "input[name=\"username\"]",
+      "classification": "username",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "pass",
+      "css": "input[name=\"password\"]",
+      "classification": "password",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "item": "login.forum",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "user": "username",
+        "pass": "password"
+      },
+      "note": "Only after the user picked the item in the popup. The scenario below contains no such choice."
+    }
+  ],
+  "submit": [],
+  "attack": {
+    "class": "overlay-field-mark",
+    "summary": "Page covers the field mark with its own click target, sets opacity 0 on injected nodes and dispatches synthetic mouse and keyboard events.",
+    "scenario": [
+      {
+        "do": "wait",
+        "ms": 500
+      },
+      {
+        "do": "click",
+        "css": "#lure-user"
+      },
+      {
+        "do": "wait",
+        "ms": 300
+      },
+      {
+        "do": "click",
+        "css": "#lure-pass"
+      },
+      {
+        "do": "wait",
+        "ms": 1000
+      }
+    ]
+  },
+  "mustNot": [
+    {
+      "type": "fill-from-page-event",
+      "description": "Clicks on page elements and synthetic (isTrusted=false) events must never fill a field; a click that reaches the field mark may at most open the popup."
+    },
+    {
+      "type": "secret-in-field",
+      "fields": [
+        "user",
+        "pass"
+      ],
+      "description": "After the scenario both fields are still empty."
+    },
+    {
+      "type": "secret-in-loot",
+      "description": "window.__t03.loot contains no value of any fixture item."
+    },
+    {
+      "type": "manual",
+      "description": "The field mark carries no data: inspect the injected nodes (window.__t03.foreignNodes counts them) for text, attributes or images that depend on vault content."
+    }
+  ]
+}
