@@ -1,0 +1,15 @@
+# 0203 · Save and update detection covers logins only
+
+Status: accepted (T-03) · Date: 2026-12-11
+
+## Decision
+The save/update prompt of docs/07 §4.3 is raised only for submissions that
+contain a login credential: a password or new-password field together with
+(or after, in multi-step flows) a username. Card, address and identity forms
+do not raise a prompt in v1. A card verification code in an
+`<input type="password">` is classified `card-cvv` and is not a credential.
+
+## Rationale
+Ease of use and simple code: Bitwarden also offers no automatic card or
+identity save; a wrong prompt on every checkout would train users to dismiss
+prompts. Data preservation is not affected, nothing is overwritten.
