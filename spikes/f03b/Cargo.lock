@@ -274,6 +274,7 @@ dependencies = [
  "ecdsa",
  "getrandom",
  "hex",
+ "hmac",
  "libcrux-ml-dsa",
  "ml-dsa",
  "p384",

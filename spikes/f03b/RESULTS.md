@@ -42,6 +42,19 @@ does not require low-S. It states that the composite is EUF-CMA but **not SUF-CM
 | RFC 10073 Appendix E, `id-ML-DSA-87` (pure ML-DSA, component only) | 2 signatures + keygen | pass on `ml-dsa` and `libcrux-ml-dsa` | not run |
 | NIST ACVP ML-DSA sigVer FIPS 204, ML-DSA-87 external/pure (tgId 5) | 15 (3 valid, 12 invalid) | 15/15 on `ml-dsa` and on `libcrux-ml-dsa` | not run |
 | Wycheproof `ecdsa_secp384r1_sha384_test.json`, through this crate's ECDSA component check | 504 (194 valid, 310 invalid) | 504/504 | not run |
+| Own `passreach-f03b-kat.json`: PassReach signature with fixed `rnd`, plus its high-S twin that must be rejected | 2 | 2/2 | not run |
+
+The KAT (`tests/kat.rs`, added in the correction round) is not just self-consistent:
+with the same seed and `rnd[0..32]`, `libcrux-ml-dsa` produces a byte-identical
+ML-DSA half, and an RFC 6979 §3.2/§3.6 implementation written inside the test
+(HMAC-SHA-384, `rnd[32..80]` as additional data) reproduces the ECDSA nonce, checked
+through `r = (k·G).x mod n`; `s = k⁻¹(e + r·d) mod n` is recomputed with plain
+scalar arithmetic and must equal the emitted low-S value. A second, non-Rust check,
+`tests/kat_ecdsa_xcheck.py` (pure Python, standard library only, own P-384
+arithmetic), recomputes `M'`, the RFC 6979 nonce, `r`, `s`, both DER encodings and the
+P-384 public key from the vector file and agrees. In this vector the raw `s` was
+high, so the vector also exercises the normalisation step. The ML-DSA half is
+checked against `libcrux-ml-dsa` only.
 
 The official composite vector set for this combination is small: one key, two
 signatures, one certificate. That is all the RFC provides; ACVP and Wycheproof were
@@ -77,7 +90,7 @@ shorter values occur with probability about 2^-8 per missing byte. Budget 4731.
 
 ### WASM code size
 
-Contribution = variant minus a baseline module that has only `alloc`/`dealloc`
+All numbers are **minus baseline**: variant minus a baseline module that has only `alloc`/`dealloc`
 (18.5 kB at `opt-level=3`, 12.1 kB at `opt-level="s"` + `wasm-opt -Os`).
 LTO, `codegen-units=1`, `panic=abort`.
 
@@ -158,6 +171,7 @@ kept as the oracle; it was **not** built or timed for WASM in this spike.
 export PATH="/opt/homebrew/opt/rustup/bin:$HOME/.cargo/bin:$PATH"
 cd spikes/f03b
 cargo test --release -- --nocapture          # all vectors and negative tests, native
+python3 -I tests/kat_ecdsa_xcheck.py vectors/passreach-f03b-kat.json   # independent ECDSA-half check of the KAT
 cargo clippy --workspace --release --all-targets -- -D warnings
 sh wasm-bench/run.sh 5 300                   # WASM builds, sizes, Node checks + timings, native cross-check
 CHROME=~/Library/Caches/ms-playwright/chromium_headless_shell-1259/chrome-headless-shell-mac-arm64/chrome-headless-shell \
