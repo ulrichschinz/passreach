@@ -3,7 +3,21 @@
 Status: proposed (needs external review of the glue code, `03` principle 7)
 Date: 2026-12-11
 Supersedes: the `aead_seal` / `aead_open` definition in `docs/08-protokoll-praezisierung.md` §2
-Evidence: `spikes/f03e/` (code, tests, `vectors.json`)
+Evidence: `spikes/f03e/` (code, tests, `vectors.json` with positive and negative vectors,
+checked on native, by an independent Python implementation and on WASM in Node 26)
+
+Adoption: the change to `08` §2 is **not** in force through this ADR alone. It is adopted
+through a spec change package (SCR) that updates `08` §2, §9 and the AAD corrections listed
+below, and that SCR must be accepted **before G0** (spec freeze). Until then `08` §2 as
+written remains the text of record.
+
+This decision **departs from the literal decision rule** of `05` §4 ("if doubts remain:
+AES-256-GCM-SIV"). Doubts did remain, but the rule's fallback does not remove them:
+AES-256-GCM-SIV binds the AAD through POLYVAL, which has the same linear structure as
+Poly1305 (a key holder can swap the AAD by solving a linear equation), and GCM-SIV is not
+key-committing (Len, Grubbs, Ristenpart 2021 attack it directly). It would need the same
+commitment wrapper and would still leave finding 2 open. The departure is therefore
+deliberate and is itself part of what the SCR asks the owner to approve.
 
 ## Context
 
@@ -80,8 +94,12 @@ Wire format and sizes are unchanged from `08` §2 (72 bytes overhead per sealed 
 ### Why this is enough
 
 If one `(commit, nonce, ct)` opens under (K1, A1) and (K2, A2), both sides recomputed the
-same `commit` from `(K_i, nonce, H(A_i))`. Barring a collision in SHA-512 or in
-HMAC-SHA-512 / SHA-512 truncated to 256 bits (2^128 each), K1 = K2 and A1 = A2; then
+same `commit` from `(K_i, nonce, H(A_i))`. An equal PRK with K1 ≠ K2 needs a full SHA-512
+collision (2^256). An equal truncated `commit` from different HMAC inputs needs either a
+collision of the outer SHA-512 truncated to 256 bits (2^128) or a full inner SHA-512
+collision (2^256). Equal inputs with A1 ≠ A2 need a collision of SHA-512 truncated to 256
+bits (2^128). The case split is in `spikes/f03e/ANALYSIS.md` §9. Barring these, K1 = K2
+and A1 = A2; then
 `k_enc`, nonce and `aad'` are equal and decryption is a function, so the plaintexts are
 equal. This is CMT-4 for the transmitted triple and does not depend on the inner cipher.
 Confidentiality and integrity against parties without the key are those of
@@ -126,11 +144,40 @@ PRF. `k_enc` and `commit` are PRF outputs on distinct inputs and therefore indep
    - The key envelope AAD `[account_id, epoch]` (`08` §3.2) lacks the prefix. Add it.
    - `03` §3.2 lists `commit_tag` inside the envelope header that serves as AAD. The AAD is
      the header without the sealed triple; the envelope hash in the account chain covers
-     the whole envelope.
+     the whole envelope. `canonical(header)` is not defined there either: it must name the
+     exact deterministic-CBOR array, field order included.
+   - `08` §7.1 (pairing) uses `aad = Transkript-Hash`: a raw 32-byte hash without the
+     `[suite_id, struct_type]` prefix, and the transcript itself is not defined byte by byte
+     (which messages, which order, which encoding). Define the transcript as a CBOR array
+     and use `[suite_id, "pairing", H(transcript)]` as AAD.
+   - `08` §10.1 (PIN unlock): `aead_seal(Argon2id(PIN, …), …)` leaves the AAD unspecified.
+     Define it (for example `[suite_id, "pin-unlock", account_id, device_id]`).
+   - The passkey-PRF wrap of the URK (`08` §10.1) and the encrypted `local-index` (`08` §10)
+     have no AEAD or AAD definition at all. Both must use `aead_seal` with a defined AAD and
+     a key derived under their registered labels.
+   - `seal_to` variant B (`08` §2) passes `info` both as HKDF info and as `aead_seal` AAD.
+     Moot because F-03c chose variant A, but if B is ever revived the AAD must be its own
+     structure with the prefix, not the HKDF info string.
+   - `RecordHeader` omits `base_revision`; it is pinned only via `H(Record)` in the signed
+     commit. Either add it to `RecordHeader` or state in the spec that this indirect pinning
+     is intended.
+   - `Commit` (`08` §4.1) hard-codes `1` as its first element, while `08` §1 says the draft
+     suite is `0` until the audit. Use `suite` like every other structure.
 9. Limits from the section above.
-10. Implementation duties for `pr-crypto`: zeroize `prk`, `k_enc` and HMAC state (`hkdf`
-    0.13 / `hmac` 0.13 do not do this on drop); return plaintext in a zeroizing buffer;
-    timing test in CI for `aead_open` with right and wrong keys.
+10. Implementation duties for `pr-crypto`:
+    - Zeroization. `sha2` 0.11.3 with its `zeroize` feature does wipe the SHA-512 cores
+      inside `HmacCore` and the digest block buffers on drop. Not wiped, and therefore to be
+      handled by `pr-crypto` (own HMAC/HKDF wrapper or upstream fixes): the PRK ⊕ ipad/opad
+      stack buffer in `hmac` 0.13 `new_from_slice`; the PRK `Output` in `hkdf` 0.13
+      extract; the 64-byte `output` block in `hkdf` `expand_multi_info` (it contains
+      `k_enc`); the plaintext returned by `aead_open` (return a zeroizing buffer).
+    - `aead_seal` returns `Result`; no `assert!` above 64 MiB and no `expect` (the spike
+      does both).
+    - `#![forbid(unsafe_code)]`; WASM bindings via `wasm-bindgen` in a separate crate.
+    - A fixed AAD length cap in the spec, checked before hashing, same single error.
+    - Timing test in CI for `aead_open` with right and wrong keys.
+    - Vectors from `spikes/f03e/vectors.json`, positive and negative, green on native and
+      WASM (`05` §2.3).
 
 ## If AES-256-GCM-SIV is required later (for example BSI conformity)
 
@@ -141,7 +188,7 @@ unchanged. Not implemented or measured in the spike.
 
 ## Consequences
 
-- `08` §2 changes in two lines (the `info` of both HKDF calls). No size or format change.
+- `08` §2 changes in two lines (the `info` of both HKDF calls), through the SCR before G0. No size or format change.
 - About 1 µs extra per message native, 2.4 µs in WASM (two HKDF-Expand calls); `prk` may be
   cached per key.
 - `commit` is now different for every message, so it no longer links ciphertexts of a key.
