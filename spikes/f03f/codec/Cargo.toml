@@ -1,0 +1,27 @@
+[package]
+name = "f03f"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "Spike F-03f: strict deterministic CBOR with three interchangeable tokenizer backends"
+
+[features]
+default = ["own", "minicbor", "ciborium"]
+# Hand-written tokenizer, no dependencies.
+own = []
+# minicbor low-level Decoder/Encoder as tokenizer.
+minicbor = ["dep:minicbor"]
+# ciborium-ll Decoder/Encoder as tokenizer.
+ciborium = ["dep:ciborium-ll", "dep:ciborium-io"]
+
+[dependencies]
+minicbor = { version = "=2.3.1", default-features = false, features = ["alloc"], optional = true }
+ciborium-ll = { version = "=0.2.2", default-features = false, optional = true }
+ciborium-io = { version = "=0.2.2", default-features = false, features = ["alloc"], optional = true }
+
+[dev-dependencies]
+proptest = "=1.12.0"
+# Only for the "what is strict for free" probes (derive / serde paths).
+minicbor = { version = "=2.3.1", default-features = false, features = ["alloc", "derive"] }
+ciborium = { version = "=0.2.2", default-features = false }
+serde = { version = "=1.0.230", default-features = false, features = ["derive", "alloc"] }

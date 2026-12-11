@@ -1,0 +1,18 @@
+# Spike F-03f (K-06): deterministic CBOR codec choice. Standalone workspace.
+[workspace]
+resolver = "2"
+members = ["codec", "wasm-size"]
+exclude = ["fuzz"]
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# Speed measurements (examples/bench.rs) use this profile instead of the size profile.
+[profile.bench-speed]
+inherits = "release"
+opt-level = 3
+strip = false
