@@ -79,7 +79,7 @@ jobs:
       - run: just vectors
 
   extension:
-    name: Extension (build, lint, typecheck, smoke test)
+    name: Extension (build, lint, typecheck, audit, smoke test in Chromium and Firefox)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -97,9 +97,9 @@ jobs:
       - run: just ext-lint
       - run: just ext-typecheck
       - run: just ext-audit
-      - name: Install the system libraries headless Chromium needs
+      - name: Install the system libraries headless Chromium and Firefox need
         working-directory: apps/extension
-        run: npx playwright install-deps chromium
+        run: npx playwright install-deps chromium firefox
       - run: just ext-test
 
   reuse:

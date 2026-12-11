@@ -86,8 +86,8 @@ setup:
     ensure wasm-bindgen   wasm-bindgen-cli {{ wasm_bindgen_version }} wasm-bindgen --version
 
     echo "Extension tools (project-local, from the lockfiles, no install scripts):"
-    (cd {{ ext }} && npm ci --ignore-scripts --no-audit --no-fund >/dev/null && npx playwright install chromium firefox >/dev/null)
-    echo "  ok       {{ ext }}/node_modules, Playwright Chromium and Firefox"
+    just ext-browsers >/dev/null
+    echo "  ok       {{ ext }}/node_modules, Playwright Chromium and Firefox (macOS: Firefox wrapper, ADR 0008)"
     (cd tools/web-ext && npm ci --ignore-scripts --no-audit --no-fund >/dev/null)
     echo "  ok       tools/web-ext/node_modules"
     echo "Setup complete. Next: just ci"
@@ -173,15 +173,14 @@ ext-typecheck: ext-install
 ext-audit:
     cd {{ ext }} && npm audit --audit-level=low
 
-# Playwright smoke test against the built extension (headless Chromium).
-ext-test: ext-build
-    cd {{ ext }} && npx playwright install chromium
-    cd {{ ext }} && npm test
+# Playwright's browsers, and on macOS the Firefox wrapper of ADR 0008.
+ext-browsers: ext-install
+    cd {{ ext }} && npx playwright install chromium firefox
+    tools/playwright-firefox-macos/setup.sh {{ ext }}
 
-# The same smoke test in Playwright's Firefox (not part of `ci` yet, see docs/dev-setup.md).
-ext-test-firefox: ext-build
-    cd {{ ext }} && npx playwright install firefox
-    cd {{ ext }} && npm run test:firefox
+# Playwright smoke test against the built extension, headless Chromium and Firefox.
+ext-test: ext-build ext-browsers
+    cd {{ ext }} && npm test
 
 # Rebuild on change and run the extension in a browser (firefox or chromium).
 ext-dev browser="firefox": ext-build
