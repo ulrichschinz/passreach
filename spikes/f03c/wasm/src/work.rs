@@ -22,7 +22,9 @@ fn fold(acc: u32, bytes: &[u8]) -> u32 {
 pub fn keygen(n: u32, rng: &mut impl CryptoRng) -> u32 {
     let mut acc = 0;
     for _ in 0..n {
-        let sk = RecipientPrivateKey::generate_with_rng(rng);
+        let Ok(sk) = RecipientPrivateKey::generate_with_rng(rng) else {
+            return u32::MAX;
+        };
         acc = fold(acc, &sk.public_key().to_bytes());
     }
     acc
@@ -30,9 +32,10 @@ pub fn keygen(n: u32, rng: &mut impl CryptoRng) -> u32 {
 
 /// Parse and validate a 1665-byte public key.
 pub fn pk_parse(n: u32, rng: &mut impl CryptoRng) -> u32 {
-    let bytes = RecipientPrivateKey::generate_with_rng(rng)
-        .public_key()
-        .to_bytes();
+    let Ok(sk) = RecipientPrivateKey::generate_with_rng(rng) else {
+        return u32::MAX;
+    };
+    let bytes = sk.public_key().to_bytes();
     let mut acc = 0;
     for _ in 0..n {
         let Ok(pk) = RecipientPublicKey::from_bytes(&bytes) else {
@@ -45,7 +48,10 @@ pub fn pk_parse(n: u32, rng: &mut impl CryptoRng) -> u32 {
 
 /// `seal_to` of 64 bytes to an already parsed public key.
 pub fn seal(n: u32, rng: &mut impl CryptoRng) -> u32 {
-    let pk = RecipientPrivateKey::generate_with_rng(rng).public_key();
+    let Ok(sk) = RecipientPrivateKey::generate_with_rng(rng) else {
+        return u32::MAX;
+    };
+    let pk = sk.public_key();
     let mut acc = 0;
     for _ in 0..n {
         let Ok(s) = seal_to_with_rng(&pk, INFO, &PLAINTEXT, rng) else {
@@ -58,7 +64,9 @@ pub fn seal(n: u32, rng: &mut impl CryptoRng) -> u32 {
 
 /// `open_from` with an already expanded private key.
 pub fn open(n: u32, rng: &mut impl CryptoRng) -> u32 {
-    let sk = RecipientPrivateKey::generate_with_rng(rng);
+    let Ok(sk) = RecipientPrivateKey::generate_with_rng(rng) else {
+        return u32::MAX;
+    };
     let Ok(s) = seal_to_with_rng(&sk.public_key(), INFO, &PLAINTEXT, rng) else {
         return u32::MAX;
     };
@@ -74,7 +82,10 @@ pub fn open(n: u32, rng: &mut impl CryptoRng) -> u32 {
 
 /// Hybrid KEM encapsulation alone.
 pub fn encap(n: u32, rng: &mut impl CryptoRng) -> u32 {
-    let pk = RecipientPrivateKey::generate_with_rng(rng).public_key();
+    let Ok(sk) = RecipientPrivateKey::generate_with_rng(rng) else {
+        return u32::MAX;
+    };
+    let pk = sk.public_key();
     let mut acc = 0;
     for _ in 0..n {
         let Ok((ss, _ct)) = kem_encap_with_rng(&pk, rng) else {
@@ -87,7 +98,9 @@ pub fn encap(n: u32, rng: &mut impl CryptoRng) -> u32 {
 
 /// Hybrid KEM decapsulation alone.
 pub fn decap(n: u32, rng: &mut impl CryptoRng) -> u32 {
-    let sk = RecipientPrivateKey::generate_with_rng(rng);
+    let Ok(sk) = RecipientPrivateKey::generate_with_rng(rng) else {
+        return u32::MAX;
+    };
     let Ok((_, ct)) = kem_encap_with_rng(&sk.public_key(), rng) else {
         return u32::MAX;
     };

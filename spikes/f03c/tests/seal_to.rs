@@ -17,7 +17,7 @@ fn key(n: u8) -> RecipientPrivateKey {
 
 #[test]
 fn round_trip_various_lengths() {
-    let sk = RecipientPrivateKey::generate();
+    let sk = RecipientPrivateKey::generate().unwrap();
     let pk = RecipientPublicKey::from_bytes(&sk.public_key().to_bytes()).unwrap();
     for len in [0usize, 1, 32, 64, 96, 1000, 65536] {
         let pt: Vec<u8> = (0..len).map(|i| i as u8).collect();

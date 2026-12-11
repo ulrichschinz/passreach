@@ -32,6 +32,8 @@ pub const SEED_LEN: usize = 32;
 pub const SHARED_SECRET_LEN: usize = 32;
 /// `sealed.len() - plaintext.len()`: the Poly1305 tag.
 pub const SEAL_OVERHEAD: usize = 16;
+/// Number of seeds [`RecipientPrivateKey::generate_with_rng`] tries.
+pub const GENERATE_ATTEMPTS: usize = 8;
 /// Upper bound for `info` accepted by this wrapper. The `hpke` crate panics
 /// for `info.len() + 5 >= 2^16`; we stay far below and never reach that.
 pub const MAX_INFO_LEN: usize = 4096;
@@ -115,15 +117,19 @@ impl RecipientPrivateKey {
 
     /// Generates a fresh key: `seed = random(32)`, as `GenerateKeyPair` of
     /// draft-irtf-cfrg-hybrid-kems-12 §5.2. A seed rejected by
-    /// [`from_seed`](Self::from_seed) is discarded and a new one drawn.
-    pub fn generate_with_rng(rng: &mut impl CryptoRng) -> Self {
+    /// [`from_seed`](Self::from_seed) is discarded and a new one drawn, at
+    /// most [`GENERATE_ATTEMPTS`] times; failing all of them (probability
+    /// about 2^-1500 for a working RNG) points at a broken RNG and gives
+    /// [`Error::InvalidKey`].
+    pub fn generate_with_rng(rng: &mut impl CryptoRng) -> Result<Self, Error> {
         let mut seed = Zeroizing::new([0u8; SEED_LEN]);
-        loop {
+        for _ in 0..GENERATE_ATTEMPTS {
             rng.fill_bytes(&mut seed[..]);
             if let Ok(sk) = Self::from_seed(&seed) {
-                return sk;
+                return Ok(sk);
             }
         }
+        Err(Error::InvalidKey)
     }
 
     /// Returns the seed (wiped from memory when dropped).
@@ -236,7 +242,7 @@ pub fn kem_decap(recipient: &RecipientPrivateKey, kem_ct: &[u8]) -> Result<Share
 #[cfg(feature = "getrandom")]
 impl RecipientPrivateKey {
     /// [`RecipientPrivateKey::generate_with_rng`] with the system RNG.
-    pub fn generate() -> Self {
+    pub fn generate() -> Result<Self, Error> {
         Self::generate_with_rng(&mut sys_rng())
     }
 }

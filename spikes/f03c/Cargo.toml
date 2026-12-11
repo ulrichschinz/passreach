@@ -45,6 +45,8 @@ getrandom = { version = "=0.4.4", optional = true, default-features = false, fea
 f03c = { path = ".", features = ["testing"] }
 # `subtle` only for tests/extkem.rs (external `hpke::Kem` implementation).
 subtle = { version = "=2.6.1", default-features = false }
+# libcrux backend of the own hpke::Kem in tests/extkem.rs (ADR 0301: primary ML-KEM).
+libcrux-ml-kem = { version = "=0.0.13", default-features = false, features = ["mlkem1024"] }
 # `aes` only for the draft-ietf-hpke-pq-05 A.6 vector (HKDF-SHA384, AES-256-GCM).
 hpke = { version = "=0.15.2", default-features = false, features = ["aes"] }
 hex = "=0.4.3"

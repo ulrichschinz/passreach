@@ -7,6 +7,14 @@ all-features = true
 # Every advisory is an error; unmaintained/unsound notices for any crate.
 yanked = "deny"
 unmaintained = "all"
+ignore = [
+    # proc-macro-error2 is unmaintained. It is a build-time proc-macro
+    # dependency of libcrux-ml-kem (via hax-lib-macros / libcrux-intrinsics),
+    # i.e. only on the libcrux route (ADR 0301), and not linked into the
+    # binary. Accepted for the spike; pr-crypto must carry the same
+    # exception with a review date or drop it once libcrux moves off it.
+    { id = "RUSTSEC-2026-0173", reason = "build-time proc-macro dep of libcrux-ml-kem (hax-lib-macros); not in the binary" },
+]
 
 [licenses]
 # What the dependency tree actually uses; anything else fails.

@@ -133,8 +133,8 @@ fn selfcheck() -> Option<()> {
 
 /// 4: round trip with host entropy, plus a sample of negative cases.
 fn checks(rng: &mut impl CryptoRng) -> Option<()> {
-    let sk = RecipientPrivateKey::generate_with_rng(rng);
-    let other = RecipientPrivateKey::generate_with_rng(rng);
+    let sk = RecipientPrivateKey::generate_with_rng(rng).ok()?;
+    let other = RecipientPrivateKey::generate_with_rng(rng).ok()?;
     let s = seal_to_with_rng(&sk.public_key(), b"info", b"plaintext", rng).ok()?;
     ensure(open_from(&sk, b"info", &s.kem_ct, &s.sealed).ok()? == b"plaintext")?;
     ensure(open_from(&sk, b"infp", &s.kem_ct, &s.sealed) == Err(Error::Decrypt))?;
