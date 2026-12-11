@@ -1,0 +1,6 @@
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: MPL-2.0
+
+# Input for requirements.txt; regenerate with the command in that file.
+# charset-normalizer detects file encodings without the system libmagic.
+reuse[charset-normalizer]==6.3.0

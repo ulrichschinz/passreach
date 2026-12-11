@@ -115,8 +115,12 @@ jobs:
       - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: just@1.59.0
-      - name: Install reuse
-        run: pipx install reuse==6.3.0
+      - name: Install reuse (pinned by version and hash, tools/reuse/requirements.txt)
+        run: |
+          python3 -m venv "$RUNNER_TEMP/reuse"
+          "$RUNNER_TEMP/reuse/bin/pip" install --disable-pip-version-check --no-deps \
+            --require-hashes --only-binary=:all: -r tools/reuse/requirements.txt
+          echo "$RUNNER_TEMP/reuse/bin" >> "$GITHUB_PATH"
       - run: just reuse
 
   # Single status to require in branch protection.
