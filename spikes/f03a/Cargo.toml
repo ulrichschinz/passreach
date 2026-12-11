@@ -1,0 +1,42 @@
+[package]
+name = "f03a-mlkem-spike"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.88"
+publish = false
+description = "Spike F-03a (K-01): ml-kem vs libcrux-ml-kem as primary ML-KEM-1024 implementation"
+license = "MIT OR Apache-2.0"
+
+# Standalone: not part of any root workspace.
+[workspace]
+
+[lib]
+name = "f03a"
+crate-type = ["rlib", "cdylib"]
+
+[features]
+default = ["rustcrypto", "libcrux"]
+rustcrypto = ["dep:ml-kem"]
+libcrux = ["dep:libcrux-ml-kem"]
+
+[dependencies]
+# `hazmat` only un-hides `encapsulate_deterministic` (needed for KATs); `zeroize` is what
+# production would enable.
+ml-kem = { version = "=0.3.7", default-features = false, features = ["hazmat", "zeroize"], optional = true }
+libcrux-ml-kem = { version = "=0.0.13", default-features = false, features = ["mlkem1024"], optional = true }
+
+[dev-dependencies]
+serde_json = "=1.0.157"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+debug = false
+
+# Size-optimised profile, used only for the WASM size comparison.
+[profile.wasm-size]
+inherits = "release"
+opt-level = "z"
+panic = "abort"
+strip = true
