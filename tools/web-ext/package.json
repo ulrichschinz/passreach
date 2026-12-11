@@ -1,0 +1,15 @@
+{
+  "name": "passreach-web-ext-runner",
+  "version": "0.0.0",
+  "description": "Pinned web-ext for running the built extension during development. Kept apart from apps/extension so its large dependency tree never touches the extension build.",
+  "private": true,
+  "license": "MPL-2.0",
+  "scripts": {
+    "firefox": "web-ext run --source-dir ../../apps/extension/dist",
+    "chromium": "web-ext run --source-dir ../../apps/extension/dist --target chromium",
+    "lint": "web-ext lint --source-dir ../../apps/extension/dist"
+  },
+  "devDependencies": {
+    "web-ext": "10.9.0"
+  }
+}
