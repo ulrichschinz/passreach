@@ -171,7 +171,13 @@ aead_open(key, aad, commit, nonce, ct)
   Every "fail" is the same Error::Decrypt. No plaintext is released on failure.
 ```
 
-Why this is CMT-4 for the triple `(commit, nonce, ct)`: suppose it opens under (K1, A1) and (K2, A2). Both recompute the transmitted `commit` from `(K_i, nonce, H(A_i))`. Unless there is a collision in HMAC-SHA-512 truncated to 256 bits or in SHA-512 (extract step), the PRKs and infos are equal, hence K1 = K2 and H(A1) = H(A2); unless there is a collision in SHA-512 truncated to 256 bits, A1 = A2. Then `k_enc`, nonce and `aad'` are equal and decryption is a function, so the plaintexts are equal. Every exception is a generic 2^128 collision.
+Why this is CMT-4 for the triple `(commit, nonce, ct)`: suppose it opens under (K1, A1) and (K2, A2) with (K1, A1) ≠ (K2, A2). Both sides recomputed the transmitted `commit` from `(K_i, nonce, H(A_i))`; the nonce is shared. Write HMAC(P, m) = SHA-512((P ⊕ opad) ‖ y) with the inner hash y = SHA-512((P ⊕ ipad) ‖ m); a 64-byte PRK is zero-padded to the 128-byte block, so distinct PRKs give distinct pad blocks. Three cases:
+
+1. **Equal PRK, K1 ≠ K2.** PRK_i = HMAC(0^64, K_i). The inner inputs `ipad ‖ K_i` differ. Either the inner hashes are equal (a full SHA-512 collision), or they differ, and then the outer inputs `opad ‖ y_i` differ while the full 512-bit outputs are equal (again a full SHA-512 collision). Generic cost 2^256.
+2. **Equal truncated `commit`, different HMAC inputs** (different PRK, or equal PRK and H(A1) ≠ H(A2) so that the info strings differ). If the PRKs differ, the outer inputs differ in the pad block; if the PRKs are equal, the inner inputs differ, and either the inner hashes collide (a full inner SHA-512 collision, 2^256) or the outer inputs differ in y. Whenever the outer inputs differ, equal 256-bit `commit` values are a collision of the outer SHA-512 truncated to 256 bits, 2^128. So this case needs a truncated outer collision (2^128) or a full inner collision (2^256).
+3. **Equal HMAC inputs, A1 ≠ A2.** Then H(A1) = H(A2), a collision in SHA-512 truncated to 256 bits, 2^128.
+
+Outside these collisions K1 = K2 and A1 = A2. Then `k_enc`, nonce and `aad'` are equal and decryption is a function, so the plaintexts are equal. The weakest link is a generic 2^128 truncated collision (case 2 or 3).
 
 The argument does not use any property of the inner cipher beyond "decryption is a function". Confidentiality and integrity against outsiders are those of XChaCha20-Poly1305 under a fresh pseudorandom key per message.
 
@@ -194,7 +200,13 @@ If BSI conformity is required later: keep §9 unchanged up to and including `com
 - **Early exit is visible in timing, and that is acceptable.** A commitment mismatch costs a constant ~1 µs regardless of ciphertext length; a tag mismatch additionally costs a Poly1305 pass over the ciphertext. An observer can therefore tell "commitment matched, tag did not" from "commitment did not match". What that reveals: whether the submitted `commit` equals the value for the victim's key, this nonce and this AAD. An attacker can produce that value only by copying it from a genuine message (he learns nothing new) or by computing it from a guessed key (he learns whether **one** guess is right, the same as from submitting an honestly sealed message under that guess). It never answers a question about a set of keys. Running the inner AEAD anyway to equalise timing would not remove any attack and would let unauthenticated input cause work proportional to its length.
 - **Length checks** depend only on public lengths.
 - **Primitives.** SHA-512, HMAC, ChaCha20 and Poly1305 in the RustCrypto crates are table-free software implementations. **No timing test** (dudect-style) was run in this spike; C-01 plans one in CI and it should cover `aead_open` with right and wrong keys.
-- **Memory hygiene, gaps found.** `k_enc` is zeroized on drop and the plaintext buffer is wiped on tag failure. Not solved in the spike: (a) `hkdf` 0.13 / `hmac` 0.13 do not appear to zeroize the HMAC state that holds PRK-derived pads when the `Hkdf` object is dropped (no zeroize code was found in `hmac` 0.13.0); (b) `open` returns a plain `Vec<u8>`; `pr-crypto` should return a zeroizing buffer.
+- **Memory hygiene.** Wiped: `k_enc` (`Derived` zeroizes on drop); the plaintext buffer on tag failure; the key copy inside the `XChaCha20Poly1305` object (`chacha20poly1305` `zeroize` feature). `sha2` 0.11.3 with its `zeroize` feature enables `digest/zeroize` and `block-buffer/zeroize`, so the SHA-512 cores inside `HmacCore` (the ipad and opad states derived from PRK and from the key) and the block buffers (which hold the 32-byte key during extract) are wiped on drop. **Not** wiped, checked in the crate sources:
+  1. the PRK ⊕ ipad/opad stack buffer `buf` (from `get_der_key`) in `hmac` 0.13.0 `HmacCore::new_from_slice`;
+  2. the PRK `Output` in `hkdf` 0.13.0 extract (`Hkdf::new` discards it, `Hkdf::extract` returns it as a plain array);
+  3. the 64-byte HMAC `output` block in `hkdf` `expand_multi_info`, whose first 32 bytes are `k_enc`;
+  4. the plaintext `Vec<u8>` returned by `open`.
+
+  These are `pr-crypto` requirements (§13): compute extract and expand with a local HMAC wrapper that zeroizes its key block and outputs (or upstream fixes in `hmac`/`hkdf`), and return plaintext in a zeroizing buffer. Stack copies made by the compiler cannot be ruled out from Rust; this is best effort, as everywhere in the RustCrypto stack.
 
 ## 12. Question 9: recommendation
 
@@ -211,8 +223,9 @@ Strongest remaining doubt: **there is no published, peer-reviewed proof for this
 ## 13. What was built and measured
 
 - `src/lib.rs`: the construction.
-- Tests (`cargo test`, 12 tests): round trip over 14 lengths × 3 AADs; every single-bit flip and full-byte inversion of every byte of commit, nonce, ct, aad and key → `Error::Decrypt`; truncations and extensions; wrong key rejected with the inner AEAD never entered (counter); two-key collision against plain XChaCha20-Poly1305 succeeds and fails against the construction; AAD-digest swap against the original §2 succeeds; RFC 8439 Poly1305 vector for the test-only field arithmetic; vectors file up to date.
-- `vectors.json`: 6 vectors with intermediates (`h_aad`, `prk`, `k_enc`), verified by `tools/verify_vectors.py`, an independent pure-Python implementation that first checks itself against the XChaCha20-Poly1305 example of draft-irtf-cfrg-xchacha-03 A.3.1.
+- Tests (`cargo test`, 12 tests): round trip over 14 lengths × 3 AADs; every single-bit flip and full-byte inversion of every byte of commit, nonce, ct, aad and key → `Error::Decrypt`; truncations and extensions; wrong key rejected with the inner AEAD never entered (counter); two-key collision against plain XChaCha20-Poly1305 succeeds and fails against the construction; AAD-digest swap against the original §2 succeeds, and the same swap (built against the inner key of an honest message, accepted by the inner AEAD alone) is rejected by `open` of the construction at the commitment comparison; RFC 8439 Poly1305 vector for the test-only field arithmetic; vectors file up to date, negative vectors rejected at the stated check.
+- `vectors.json`: 6 positive vectors with intermediates (`h_aad`, `prk`, `k_enc`) and 5 negative vectors (flipped commit, wrong aad, wrong key, truncated ct, flipped ct; each `expect: Decrypt` with `rejected_at: commit | tag`). Verified by `tools/verify_vectors.py`, an independent pure-Python implementation of seal and open that first checks itself against the XChaCha20-Poly1305 example of draft-irtf-cfrg-xchacha-03 A.3.1.
+- WASM vectors: `tools/wasm_vectors.mjs` runs `vectors.json` against the wasm32-unknown-unknown build in Node 26 through a minimal C ABI (`src/wasm_abi.rs`, feature `wasm-abi`): every positive vector seals to its `commit` and `ct` and opens to its plaintext; every negative vector gives Decrypt; a tampered `ct` (one bit flipped at every byte position of every positive vector) gives Decrypt; random seal/open round trips at 11 lengths. All pass (plan `05` §2.3: vectors green on native and WASM).
 - wasm32-unknown-unknown release build: 54 kB module including the benchmark exports.
 - Throughput, Apple M5, single thread, best of 5 runs, includes allocation of the output:
 
@@ -223,6 +236,14 @@ Strongest remaining doubt: **there is no published, peer-reviewed proof for this
 | 4 MiB | 4.0 ms (998 MiB/s) | 4.0 ms (1002 MiB/s) | 8.1 ms (494 MiB/s) | 7.5 ms (537 MiB/s) | 5.7 ms (702 MiB/s) | 5.8 ms (694 MiB/s) |
 
   Rejection at the commitment check: 0.9 µs native, 2.4 µs WASM (1.9 µs with simd128), independent of ciphertext length. This is also the fixed per-message cost of the derivation. WASM = Node v26.12.1. Single machine, single session: indicative numbers. The `+simd128` column only reflects compiler auto-vectorisation; `chacha20` 0.10.2 has no hand-written WASM SIMD backend.
+
+Spike-only shortcuts, to be fixed in `pr-crypto` (requirements, not optional):
+
+- `seal` asserts on plaintext above 64 MiB and uses `expect` on the inner AEAD; `pr-crypto` returns `Result` from `aead_seal` and never panics on input.
+- `#![forbid(unsafe_code)]` in `pr-crypto`. The spike has `unsafe` only in the test-harness C ABI (`src/wasm_abi.rs`); the production binding is `wasm-bindgen` in a separate crate.
+- Cap the AAD length (a fixed limit in the spec, for example 4 KiB; every AAD in `08` is a short header), checked before hashing, same single error. The spike hashes any AAD.
+- Zeroization gaps of §11 (HMAC key block, PRK output, HKDF output block, returned plaintext).
+- Nonce drawn internally from the OS CSPRNG (the spike takes it as a parameter for deterministic vectors).
 
 Not done: timing-leak measurement; browser (Chrome/Firefox) measurements; the 2^65 search itself; an AES-256-GCM-SIV variant; a machine-checked proof.
 
@@ -235,6 +256,8 @@ cargo test
 cargo clippy --all-targets --features bench -- -D warnings
 python3 -I tools/verify_vectors.py vectors.json
 F03E_WRITE_VECTORS=1 cargo test vectors            # regenerate vectors.json
+cargo build --release --target wasm32-unknown-unknown --features wasm-abi
+node tools/wasm_vectors.mjs                        # vectors on WASM (Node 26)
 cargo run --release --features bench --example bench
 cargo build --release --target wasm32-unknown-unknown --features bench
 node bench/wasm_bench.mjs
