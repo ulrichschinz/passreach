@@ -89,7 +89,7 @@ Dieses Dokument legt fest, **wogegen** PassReach schützt. Jede Sicherheitsentsc
 | BW04 | Metadaten unauthentisiert | Alle Metadaten im AEAD-Objekt; Server sieht nur IDs/Größen | Z1, Z2 | §5 |
 | BW05 | Feldvertauschung | Ein AEAD-Objekt pro Item, AAD bindet Tresor-ID, Item-ID, Revision, Suite | Z2 | §5 |
 | BW06 | Icon-Leak durch Feldvertauschung | Keine Netzwerkanfragen aus entschlüsselten Feldern; keine Icon-Abfragen bei Dritten | Z1 | §5, 04 §6 |
-| BW07 | KDF-Downgrade | KDF-Parameter im authentisierten Passwort-Umschlag + Client-Untergrenze + „höchster gesehener Wert“; Account Secret Key macht das Orakel ohne Gerät wertlos | Z4 | §3 |
+| BW07 | KDF-Downgrade | KDF-Parameter im authentisierten Passwort-Umschlag + Client-Untergrenze + Hash des Umschlags in der signierten Kontokette (ein Umschlag gilt nur, wenn er dem letzten `pw_envelope_hash`-Eintrag entspricht; ersetzt den „höchsten gesehenen Wert“, SCR-01, `08` §3.1); Account Secret Key macht das Orakel ohne Gerät wertlos | Z4 | §3 |
 | BW08/09 | Org-Injektion/-Überschreibung | Mitgliedschaften nur mit Signatur des einladenden Mitglieds über dessen gepinnten Identitätsschlüssel; Tresor-Keys senderauthentisiert | Z3, Z10 | §8 |
 | BW10 | Server meldet alte Version → Feature aus | Keine servergesteuerten Krypto-Flags; Sicherheitsstand steht im signierten Kontozustand | Z2 | §10 |
 | BW11/12 | CBC-Downgrade, Typ-0-Fälschung | Es gibt genau eine Suite pro Version; Legacy-Decryptoren existieren nicht; Suite-ID steht im AAD | Z2, Z12 | §2 |
