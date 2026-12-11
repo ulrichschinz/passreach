@@ -38,7 +38,10 @@ ServerResponseSigInput = [0, "server-response", method, target, H(request body),
 (1–2048 bytes), `H` = SHA-512 truncated to 32 bytes, `H("")` for an empty body, `nonce` the
 16 bytes of `PassReach-Nonce`. Exempt: `GET /v1/blobs/{id}` (integrity via `H(blob)` in the
 item) and `GET /v1/events` (hints only; every follow-up request is signed). Snapshot pages
-are signed one by one. The client verifies with the pinned `SRV_sig_pub`; for
+are signed one by one. Signing costs the server 2–4 ms; the unauthenticated rate limit
+(30/min per source) bounds it, and a server MAY answer unauthenticated requests above a
+global signing budget with an unsigned `503 Unavailable`, which clients treat as
+unverified and retry later. The client verifies with the pinned `SRV_sig_pub`; for
 `GET /v1/server` it first checks `H(srv_sig_pub) == pinned server_id`. A missing or invalid
 signature → discard the response, state `ServerIdentityMismatch`.
 
@@ -72,7 +75,7 @@ signature → discard the response, state `ServerIdentityMismatch`.
 | Unauthenticated (incl. `pairing/{id}/hello`, `GET pairing/{id}`, bootstrap) | 30/min | source |
 | `auth/*` | 10/min, then exponential lock-out up to 15 min | (device or account, source) pair |
 | Authenticated | 600/min | device |
-| `POST /v1/pairing` | 10/hour | device |
+| `POST /v1/pairing` | 10/hour (ADR 0115) | device |
 
 **Source** = peer address. With `trusted_proxy = "tailscale-serve"` and a connection over
 the Unix socket it is taken from `X-Forwarded-For`; otherwise that header is ignored.
@@ -90,12 +93,14 @@ response. All endpoints may also return `BadRequest`, `RateLimited`, `Unavailabl
 → `ServerInfoResponse {1: server_id (H(srv_sig_pub), 32 B), 2: srv_sig_pub (2689 B),
 3: version (text), 4: min_client (text), 5: capabilities ([text], ≤ 32), 6: limits
 (ServerLimits)}`. Errors: —. Signed as in §1.3 (this is the “+ signature” of `08`).
+`version`, `min_client` and `capabilities` never change cryptographic behaviour
+(`protocol.md` §2.7).
 
 **`GET /v1/health`** — auth: — → `HealthResponse {1: status ("ok" | "degraded"),
 2: role ("primary" | "standby")}`.
 
 ### 2.2 Account creation
-**`POST /v1/accounts`** — auth: Invite
+**`POST /v1/accounts`** — auth: Invite (rate-limited as unauthenticated)
 `CreateAccountRequest {1: invite_token (32 B), 2: genesis_entry (SignedChainEntry, type
 genesis), 3: pw_envelope (PwEnvelope), 4: key_envelope (KeyEnvelope), 5: k_auth (32 B),
 6: account_vault_genesis (VaultGenesis), 7: personal_vault_genesis (VaultGenesis)}`
@@ -130,8 +135,10 @@ PairingPayload)}` → `{}`. Errors: `Expired`, `NotFound`, `Forbidden`.
 ### 2.4 Bootstrap (emergency kit)
 **`GET /v1/account/bootstrap?account_id=<hex>[&after=<seq>]`** — auth: — (rate-limited)
 → `BootstrapResponse {1: chain page ([SignedChainEntry] 1–500, ascending seq, starting at
-`after + 1` or 0), 2: pw_envelope, 3: key_envelope, 4: head_seq}`. The client pages until
-it reaches `head_seq`. Errors: `NotFound`, `RateLimited`.
+`after + 1` or 0), 2: pw_envelope (current), 3: key_envelope (current), 4: head_seq,
+5: recovery_envelope (RecoveryEnvelope | null, PROVISIONAL R-01)}`. The client pages until
+it reaches `head_seq`. Devices also use this endpoint to fetch the new key envelope when
+authenticating a rotation grant (`protocol.md` §8.2). Errors: `NotFound`, `RateLimited`.
 
 ### 2.5 Authentication
 **`POST /v1/auth/challenge`** — auth: —
@@ -141,13 +148,28 @@ it reaches `head_seq`. Errors: `NotFound`, `RateLimited`.
 **`POST /v1/auth/device`** — auth: —
 `AuthDeviceRequest {1: device_id, 2: nonce, 3: sig (over AuthSigInput, label
 passreach/v1/auth)}` → `AuthDeviceResponse {1: token (32 B), 2: expires_in (900)}`.
-Errors: `BadSignature`, `DeviceRevoked`, `RateLimited`.
+Errors: `BadSignature`, `DeviceRevoked`, `ChallengeExpired`, `RateLimited`.
 
 **`POST /v1/auth/emergency-kit`** — auth: —
 `AuthEmergencyKitRequest {1: account_id, 2: k_auth (32 B)}` →
 `AuthEmergencyKitResponse {1: enroll_token (32 B), 2: expires_in (300)}`. The token allows
 exactly one `POST /v1/account/chain` with a `device_add_recovery` entry. Errors:
 `BadCredentials`, `RateLimited`.
+
+Unknown `account_id` → `BadCredentials` after the same work as a wrong `k_auth` (dummy
+verifier, constant-time comparison); no account oracle.
+
+**`POST /v1/auth/identity-challenge`** — auth: — (rate-limited like `auth/*`, keyed by
+(account, source)). PROVISIONAL (R-01, ADR 0116).
+`AuthIdentityChallengeRequest {1: account_id}` → `AuthChallengeResponse {1: nonce}` (60 s,
+single use). An unknown account also receives a random nonce.
+
+**`POST /v1/auth/identity`** — auth: —. PROVISIONAL (R-01, ADR 0116).
+`AuthIdentityRequest {1: account_id, 2: nonce, 3: sig}` with `sig` by the **current**
+`IK_sig` over `IdentityAuthSigInput [0, "auth-identity", server_id, account_id, nonce]`,
+label `passreach/v1/auth` → `AuthEmergencyKitResponse {1: enroll_token, 2: 300}`. Used by a
+recovery login, where `k_auth` is unknown. Errors: `BadCredentials`, `ChallengeExpired`,
+`RateLimited`.
 
 **`POST /v1/auth/logout`** — auth: Token. Body empty → `{}`. Deletes the session.
 
@@ -179,10 +201,17 @@ of type pw_envelope_hash, hash = H(field 1))}` → `{}`. Atomic. Errors: `ChainC
 5: grants ([DeviceGrant {1: device_id, 2: SealedTo of RekeyGrant}] ≤ 64, sorted by
 device_id)}` → `{}`. Atomic. Errors: `ChainConflict`, `BadSignature`.
 
+**`PUT /v1/account/recovery`** — auth: Token. PROVISIONAL (R-01, ADR 0116).
+`RecoveryUpdateRequest {1: recovery_envelope, 2: recovery_set entry (hash = H(field 1))}`
+→ `{}`. Atomic. Removing the recovery code is a `recovery_revoke` chain entry; the server
+then deletes the envelope; it also deletes it when it accepts an `identity_rotate`.
+Errors: `ChainConflict`, `BadSignature`.
+
 **`GET /v1/account/grants`** — auth: Token
 → `GrantsResponse {1: StoredGrant {1: epoch, 2: SealedTo} | null}` — the calling device's
 rotation grant, if any. **The client MUST authenticate it as in `protocol.md` §8.2**;
-the server's word is not enough (ADR 0111).
+the server's word is not enough (ADR 0111): the grant's epoch must be that of the latest
+`identity_rotate` and higher than the device's current epoch.
 
 **`GET /v1/devices`** — auth: Token
 → `DevicesResponse {1: [DeviceInfo {1: device_id, 2: name, 3: platform, 4: last_seen
@@ -196,8 +225,12 @@ counter 0), 3: records ([Record] ≤ 500)}` → `{}`. Errors: `QuotaExceeded`, `
 
 **`GET /v1/vaults/{vault_id}/commits?after=<counter>&limit=<n>`** — auth: Token
 → `CommitsResponse {1: commits ([SignedCommit] ≤ min(limit, 500), ascending, gap-free from
-after + 1), 2: records ([Record] — the current records named in those commits' ops),
-3: head (VaultHead)}`. Errors: `SnapshotRequired` (410), `Forbidden`, `NotFound`.
+after + 1), 2: records ([Record] ≤ 500), 3: head (VaultHead)}`. `records` holds exactly,
+for every item touched by the delivered commits, the record of its latest op in the page,
+unless a later commit of the page purges it; nothing else. The server ends the page early
+so that records stay ≤ 500 and the body ≤ 8 MiB (at least one commit). A missing record
+puts the client into ServerUntrusted (`RecordMissing`); `head` is `[counter, H(commit
+content)]`, and if it names the last delivered commit its hash must match. Errors: `SnapshotRequired` (410), `Forbidden`, `NotFound`.
 
 **`GET /v1/vaults/{vault_id}/snapshot?page=<item_id hex>`** — auth: Token
 → `SnapshotResponse {1: head_commit (SignedCommit), 2: records ([Record] ≤ 500, ascending
@@ -262,12 +295,15 @@ request before Phase 4.
 | `POST /v1/auth/challenge` | — | `AuthChallengeRequest` → `AuthChallengeResponse` | `UnknownDevice`, `RateLimited` |
 | `POST /v1/auth/device` | — | `AuthDeviceRequest` → `AuthDeviceResponse` | `BadSignature`, `DeviceRevoked` |
 | `POST /v1/auth/emergency-kit` | — | `AuthEmergencyKitRequest` → `AuthEmergencyKitResponse` | `BadCredentials`, `RateLimited` |
+| `POST /v1/auth/identity-challenge` | — | `AuthIdentityChallengeRequest` → `AuthChallengeResponse` | `RateLimited` |
+| `POST /v1/auth/identity` | — | `AuthIdentityRequest` → `AuthEmergencyKitResponse` | `BadCredentials`, `ChallengeExpired` |
 | `POST /v1/auth/logout` | Token | → `{}` | — |
 | `GET /v1/account` | Token | → `AccountResponse` | — |
 | `GET /v1/account/chain` | Token | → `ChainListResponse` | — |
 | `POST /v1/account/chain` | Token/Enroll | `ChainAppendRequest` → `ChainAppendResponse` | `ChainConflict`, `BadSignature`, `HeadsStale` |
 | `PUT /v1/account/envelope` | Token | `EnvelopeUpdateRequest` → `{}` | `ChainConflict` |
 | `PUT /v1/account/rekey` | Token | `RekeyRequest` → `{}` | `ChainConflict` |
+| `PUT /v1/account/recovery` | Token | `RecoveryUpdateRequest` → `{}` | `ChainConflict`, `BadSignature` |
 | `GET /v1/account/grants` | Token | → `GrantsResponse` | — |
 | `GET /v1/devices` | Token | → `DevicesResponse` | — |
 | `POST /v1/vaults` | Token | `CreateVaultRequest` → `{}` | `QuotaExceeded` |

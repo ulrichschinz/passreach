@@ -12,7 +12,8 @@ LocalSealed = [
   suite, "local-sealed",
   account-id,
   purpose: local-purpose,
-  sealed: AeadSealed,
+  ; ct up to 64 MiB + tag: a persisted local index is capped at 64 MiB of plaintext
+  sealed: [commit: hash32, nonce: nonce24, ct: bstr .size (16..67108880)],
 ]
 
 ; Plaintext for purpose "device-keys" (sealed under HKDF(URK, "passreach/v1/device-keys")).

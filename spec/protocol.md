@@ -114,6 +114,8 @@ bound cryptographically (§3.3), the full `H(pub)` is used. `server_id = H(srv_s
 | Page size (chain, commits, snapshot, audit) | ≤ 500 entries |
 | Devices per rotation | ≤ 64 |
 | Password history per item | ≤ 20 entries |
+| Records in one `CommitsResponse` | ≤ 500 (the server ends the page early) |
+| Persisted local index (plaintext, if persisted at all) | ≤ 64 MiB |
 
 The server advertises its limits in `ServerLimits` (`GET /v1/server`); clients MUST NOT
 exceed them and MUST NOT rely on larger values than the ones above.
@@ -124,8 +126,13 @@ depends on clocks, except session and invitation expiry on the server and the 18
 tombstone rule (§6.1), which uses the time inside the signed commit.
 
 ### 2.6 Struct types, signed objects and hashes
-- Each outer structure is a CBOR array `[suite, struct_type, ...]`; `struct_type` is a
-  text string unique in this spec (ADR 0100).
+- Each outer structure is a CBOR array `[suite, struct_type, ...]` (ADR 0100). A
+  `struct_type` names one kind of object. It is **not** unique per CDDL rule: an envelope
+  and its AAD header share it (`PwEnvelope`/`PwEnvelopeHeader`, `KeyEnvelope`/
+  `KeyEnvelopeHeader`, `RecoveryEnvelope`/`RecoveryEnvelopeHeader`, `LocalSealed`/
+  `LocalSealedHeader`, `PinSlot`/`PinSlotHeader`, `PrfSlot`/`PrfSlotHeader`); the header
+  is the container without its last element, so the two differ in length and are never
+  accepted in each other's place by a closed schema. All other struct types are unique.
 - A **signed object** is `[#6.24(bstr .cbor Content), signature …]`. The signature is
   computed over exactly the embedded bytes. Receivers MUST keep the embedded bytes as
   received and MUST NOT re-encode them before hashing or verifying.
@@ -135,6 +142,22 @@ tombstone rule (§6.1), which uses the time inside the signed commit.
   Genesis hash; commit `parent_hash` and `commit_hash`; the `vault_heads` of
   `device_revoke`; the ancestor comparison of §6.9; `chain_head` and `head` in the API.
 - Signature bytes MUST NOT be used as identifiers, deduplication keys or hash inputs.
+
+### 2.7 What the server never controls (BW06, BW10)
+- `version`, `min_client` and `capabilities` of `ServerInfoResponse` are informational.
+  They MUST NOT change cryptographic behaviour: not the suite, not KDF parameters, not which
+  checks run. A client may refuse to talk to a server below its own minimum; it never
+  lowers its own requirements because of a server value. The only signed security level is
+  `security_state` in the account chain.
+- No network request is ever made from a decrypted field (URLs, notes, names, custom
+  fields): no icon or favicon fetch from third parties, no link previews, no DNS lookups.
+  Sigils are computed locally (`09` §5).
+
+### 2.8 Server identity continuity
+`SRV_sig` is created once at installation. A standby node and a server restored from backup
+use the **same** `SRV_sig` (`04` §9.2; the wrapped key is part of the backup). A server with
+a new `SRV_sig` is a different server to clients (`ServerIdentityMismatch`); re-pinning
+requires a new invitation link, pairing link or kit and a user confirmation.
 
 ---
 
@@ -205,6 +228,8 @@ and ChaCha20-Poly1305 is not key-committing:
   contains **only fields that the grant's signature or authentication covers**;
 - **a `seal_to` output is never trusted on its own.** Each use names its authentication:
   the rotation grant in §8.2, the vault-key grant in §12.
+- `SealInfo` has no `device_id`: the full `H(kem_pub)` already binds the recipient key, and
+  a device id would add a field the grant's authentication does not cover.
 
 KEM public key validation (on import and before use): exactly 1665 bytes; ML-KEM part passes
 the FIPS 203 modulus check; P-384 part `0x04 ‖ X ‖ Y` on the curve. Opening returns one
@@ -296,7 +321,8 @@ only the kit and the password obtains the identity keys from it without loading 
 The ASK inside lets a device authenticate a rotation grant (§8.2, ADR 0111).
 **PROVISIONAL** (key sizes: ADR 0302/0303; ASK field: ADR 0111).
 
-### 4.4 Recovery envelope — PROVISIONAL (R-01, ADR 0111)
+### 4.4 Recovery envelope — PROVISIONAL (R-01, ADR 0111, ADR 0116)
+This section is a draft and not yet normative; R-01 finalises it.
 Optional (D-05). The recovery code is 32 random bytes, shown to the user once.
 ```
 K_recovery = HKDF(ikm = recovery_code, info = "passreach/v1/seal/recovery", L = 32)
@@ -304,12 +330,25 @@ RecoveryEnvelope = [suite, "recovery-envelope", account_id, created_at,
                     aead_seal(K_recovery, aad = enc(RecoveryEnvelopeHeader), URK)]
 ```
 `08` registers the label `seal/recovery` but does not define its use; this draft uses it
-symmetrically (no `seal_to`). A recovery envelope is valid only while its hash is in the
-latest `recovery_set` entry and no later `recovery_revoke` exists. The URK it yields MUST
-open the current key envelope before it is used. Recovery then writes a new password
-envelope (new salt) and a `pw_envelope_hash` entry signed by a device key; the device
-without a chain device key first enrols with `device_add_recovery` (§9.2). The text form
-of the recovery code is defined with R-01.
+symmetrically (no `seal_to`).
+- **Validity:** an envelope is valid only if its hash is in the latest `recovery_set`
+  entry, that entry follows the latest `identity_rotate` (or genesis), and no later
+  `recovery_revoke` exists. **A rotation invalidates the recovery code** (the URK changes
+  and devices do not keep the code). The server drops the envelope when it accepts an
+  `identity_rotate`. The rotation assistant offers a new code and warns that without one a
+  forgotten password means loss of the account.
+- **Store and fetch:** `PUT /v1/account/recovery {RecoveryEnvelope, recovery_set entry}`;
+  `GET /v1/account/bootstrap` returns it in key 5 (`spec/api.md`).
+- **Recovery login** (password forgotten; kit optional): fetch bootstrap, verify the chain
+  from the Genesis hash (from the kit or pinned server state), check the envelope as
+  above, open it with the code → URK; open the key envelope (anchored in the chain) →
+  `IK_sig`, `IK_kem`, ASK. Obtain an enroll token without `k_auth` through
+  `POST /v1/auth/identity-challenge` and `POST /v1/auth/identity`, signing
+  `IdentityAuthSigInput [suite, "auth-identity", server_id, account_id, nonce]` with the
+  **current** `IK_sig` (label `passreach/v1/auth`). Write `device_add_recovery`, log in,
+  then set a new password with a new password envelope (same URK and ASK) via
+  `PUT /v1/account/envelope`.
+- The text form of the recovery code is defined with R-01.
 
 ### 4.5 Account Secret Key
 32 random bytes created on the first device. Stored on every paired device and in the
@@ -348,7 +387,7 @@ SignedChainEntry = [#6.24(enc(ChainEntry)), [signature, …]]
 | `identity_rotate` | `{1: IK_sig_pub new, 2: IK_kem_pub new, 3: H(PwEnvelope new), 4: H(KeyEnvelope new), 5: epoch}` | Key rotation step 2 |
 | `recovery_set` | `{1: H(RecoveryEnvelope)}` | Recovery code set |
 | `recovery_revoke` | `{}` | Recovery code revoked |
-| `rotation_begin` | `{1: new epoch, 2: [remaining device_id …] (sorted, unique, 1–64)}` | Rotation started |
+| `rotation_begin` | `{1: new epoch, 2: [remaining device_id …] (sorted, unique, 1–64), 3: vault_heads}` | Rotation started; devices not in `remaining` are revoked from here on |
 | `rotation_end` | `{1: epoch}` | Rotation finished |
 
 ### 5.3 Signing rules (label `passreach/v1/chain`)
@@ -359,28 +398,53 @@ SignedChainEntry = [#6.24(enc(ChainEntry)), [signature, …]]
 | `device_add_recovery` | `IK_sig` | `null` |
 | every other type | `DK_sig` of the signer | device |
 
-The signing device MUST be in the chain (added by `genesis`, `device_add` or
-`device_add_recovery`) and not revoked at this point of the chain. A revoked device can
-therefore not extend the chain, not even with the server's help.
+Rules (ADR 0113):
+1. **Active devices.** The signing device MUST be in the chain (added by `genesis`,
+   `device_add` or `device_add_recovery`) and active at this point. A device stops being
+   active at the `device_revoke` naming it, or at the first `rotation_begin` whose
+   `remaining` does not list it. An inactive device's `DK_sig` signs nothing any more: no
+   chain entry of any type (including `device_add`, `device_revoke`, `security_state`,
+   `recovery_revoke`) and no commit.
+2. **Current IK_sig** at a position is the `IK_sig_pub` of the latest earlier
+   `identity_rotate`, or of genesis if there is none. It makes the signature of
+   `device_add_recovery` and the "old IK" signature of `identity_rotate`.
+3. **Genesis:** `signer` equals the `device_id` of the first `DeviceCert`.
+4. **Device ids** are unique in a chain; a revoked or excluded id is never added again.
+   `device_revoke` names an active device.
+5. **Rotation order.** `rotation_begin(e)` requires that no rotation is open and
+   `e = account epoch + 1`; its signer is in `remaining`; every listed device is active.
+   Then exactly one `identity_rotate` with epoch `e`, then `rotation_end(e)`. Between
+   `rotation_begin` and `identity_rotate` no `device_add` or `device_add_recovery` is
+   accepted. The **account epoch** is the epoch of the latest `identity_rotate` (0 before
+   the first); it numbers URK/IK generations. **Vault epochs** (`VK[epoch]`, `Record.epoch`,
+   `Commit.epoch`) count per vault, independently.
+
+A revoked or excluded device can therefore not extend the chain, not even with the server's
+help. The validator checks rules 1–5 on full chains (`spec/tools/validate.py`, ADR 0117).
 
 ### 5.4 Server checks
 The server accepts an entry (`POST /v1/account/chain`) only if: the schema is valid; `seq`
 is the next number; `prev_hash` matches its head; the signatures verify under the signing
-rules; for `device_revoke`, `vault_heads` equals exactly the current heads of all vaults of
-the account (else `HeadsStale`); for `device_add_recovery`, the request carries a valid
-`enroll_token`. It also accepts re-uploaded entries that extend its head (§6.9).
+rules of §5.3; for `device_revoke` and `rotation_begin`, `vault_heads` equals exactly the
+current heads of all vaults of the account (else `HeadsStale`); for
+`device_add_recovery`, the request carries a valid `enroll_token`. On `identity_rotate`
+it drops the recovery envelope (§4.4). It also accepts re-uploaded entries that extend its head (§6.9).
 
 ### 5.5 Client verification
 Clients verify the whole chain from genesis on first use, afterwards only new entries,
 and remember `(seq, hash)` of the head. Verification checks everything in §5.4 except the
 `vault_heads` currency, and additionally: the Genesis hash equals the pinned one; the
 signer's keys at that position; `security_state.min_suite` is not above the client's
-suite. A chain that does not verify, or a head older than the remembered head that is not
+suite; the chain head is not older than the head the device remembers or received in
+pairing. A chain that does not verify, or a head older than the remembered head that is not
 its ancestor, puts the account into **ServerUntrusted** (`spec/errors.md`).
 
 ### 5.6 Limit of revocation (stated honestly)
-A revoked device still knows the URK and `IK_sig`. Together with a malicious server it could
-forge `device_add_recovery` or read new data. Only key rotation (§8) closes this. The
+A revoked device still knows the URK, the ASK and `IK_sig`. Together with a malicious server
+it could forge `device_add_recovery` (until `identity_rotate` replaces `IK_sig`) or read new
+data. Only key rotation (§8) closes this: devices it adds or that it controls are left off
+`remaining` and lose all signing power at `rotation_begin` (§5.3 rule 1), and the new ASK
+locks out old envelopes (§8.1). The
 revocation assistant therefore rotates by default; “revoke only” is the exception for
 devices that were securely locked.
 
@@ -442,9 +506,15 @@ For each new commit, in order:
 2. The signature is valid; the author device is in the author's verified account chain;
    the author may write (personal vaults: same account; shared vaults: member log, §12).
 3. The locally verified chain of the author reaches at least `author_chain_seq` (else load
-   the chain first). The device is not revoked at that seq; after a revocation its commits
-   are valid only up to the `[counter, commit_hash]` recorded in `device_revoke`.
-4. Every delivered record matches its `H(Record)` in `ops`.
+   the chain first). The device is active at that seq (§5.3 rule 1). After it became
+   inactive, its commits are valid only up to the `[counter, commit_hash]` recorded for
+   this vault in the `device_revoke` or `rotation_begin` that ended it; **if that entry has
+   no head for this vault, no commit of the device is accepted in this vault** from then on.
+4. Every delivered record matches its `H(Record)` in `ops`. A `CommitsResponse` carries
+   the record of the latest op of every item touched by its commits (unless purged later
+   in the page); if one is missing the vault goes to ServerUntrusted (`RecordMissing`).
+   Records of earlier ops in the page are checked only by the `state_root` of the commit
+   that superseded them.
 5. After applying, the locally computed `state_root` matches.
 
 Failures in 1–5 put the vault into **ServerUntrusted**: take over nothing more, keep the
@@ -455,7 +525,10 @@ written back as a new revision; the chain continues.
 
 ### 6.5 New device (snapshot)
 A new device loads the head commit and all current records page by page (≤ 500 records per
-page, every page signed by the server) and checks signature and `state_root`. It does not
+page, every page signed by the server) and checks the signature, the **author checks of
+§6.4 steps 2–3 on the head commit** (author device in the verified chain, active at
+`author_chain_seq`, commit within any revoke or rotation cut-off, author allowed to write),
+and the `state_root`. It does not
 need the earlier chain. The minimum heads come from pairing (§9.1); after an
 emergency-kit login the device trusts the server on first use and says so.
 
@@ -553,17 +626,25 @@ survive.
 ## 8. Key rotation
 
 ### 8.1 Flow (resumable)
-1. Chain entry `rotation_begin` (new epoch, remaining devices).
-2. `PUT /v1/account/rekey`, atomic: new password envelope (new URK, optionally new ASK),
-   new key envelope (new identity keys, containing the current ASK), the `identity_rotate`
-   entry, and one grant per remaining device (§8.2).
+1. Chain entry `rotation_begin` (new epoch, remaining devices, current vault heads). Every
+   device not listed is revoked from here on (§5.3).
+2. `PUT /v1/account/rekey`, atomic: new password envelope (new URK and **new ASK**), new key
+   envelope (new identity keys, containing the new ASK), the `identity_rotate` entry, and
+   one grant per remaining device (§8.2).
 3. Per vault: new `VK[epoch+1]` in the account vault; all items re-encrypted with new item
    keys as their next revision, in commits of at most 500 records. Records of both epochs
    may coexist meanwhile; clients hold both epoch keys.
 4. Chain entry `rotation_end`; then old epoch keys are deleted.
 Other devices fetch their grant on next sync. If the flow stops, any unlocked device of the
-account resumes it (the state is in the chain and the account vault). A new ASK requires a
-new emergency kit; the UI demands confirmation.
+account resumes it (the state is in the chain and the account vault).
+
+**A new ASK is mandatory on every rotation** (ADR 0113), and the rotating client checks
+`ASK_new ≠ ASK_old`. Reason: a server could serve an emergency-kit device a chain prefix that
+ends before `identity_rotate`; with an unchanged ASK the old envelopes would still open and
+new data would be written under keys the revoked device knows. With a new ASK, the new kit
+opens only envelopes anchored after `identity_rotate`. The UI requires printing the new kit
+and tells the user to destroy the old one. A rotation also invalidates the recovery code
+(§4.4).
 
 ### 8.2 Rotation grant — PROVISIONAL (ADR 0303, ADR 0111)
 ```
@@ -574,9 +655,15 @@ grant      = seal_to(DK_kem_pub of the device, info = enc(SealInfo[suite, "seal-
 `DK_kem_pub` is taken from the verified chain. Because `seal_to` is unauthenticated, a
 device MUST accept a grant only if:
 1. the `identity_rotate` entry for `epoch` is in its verified chain (signed by a valid
-   `DK_sig` and by the old and new `IK_sig`);
+   `DK_sig` and by the old and new `IK_sig`), **`epoch` is the epoch of the latest
+   `identity_rotate` of that chain, and it is higher than the device's current account
+   epoch** (replay protection);
 2. `urk` opens the key envelope whose hash that entry carries; and
-3. `ask` equals the ASK inside that key envelope, and `account_id`, `epoch` match.
+3. `ask` equals the ASK inside that key envelope, and `account_id` matches.
+
+The device fetches the grant with `GET /v1/account/grants` and the new key envelope (and
+password envelope) with `GET /v1/account/bootstrap?account_id=…`; both are checked against
+the chain, so the unauthenticated bootstrap endpoint is sufficient.
 Otherwise the grant is discarded and the event is shown. (Alternative rejected: an extra
 `DK_sig` signature over each grant; the chain already authenticates the envelope.)
 
@@ -624,11 +711,19 @@ The link is a secret for 10 minutes; the UI says so and hides it after copying.
    envelope and key envelope. The device verifies the chain from the Genesis hash and the
    envelope hashes (§4.2), runs Argon2id, opens both envelopes.
 3. `POST /v1/auth/emergency-kit {account_id, k_auth}` → `enroll_token` (5 minutes),
-   allowing exactly one `POST /v1/account/chain` with `device_add_recovery` signed by
-   `IK_sig`.
+   allowing exactly one `POST /v1/account/chain` with `device_add_recovery` signed by the
+   **current** `IK_sig` (§5.3). The server compares `HMAC-SHA-512(pepper, k_auth)` with the
+   stored verifier in constant time. An unknown `account_id` gives the same
+   `BadCredentials` after the same work as a wrong `k_auth` (no account oracle).
 4. Then normal device login and snapshot. The UI says that the vault state of the server
    is taken over without comparison.
 Step 2 data is worthless without the ASK (256 bits), so it may be fetched without login.
+
+**Rollback limit:** a kit-only device has no local state, so it cannot detect a chain
+prefix that ends before a newer entry. Because every rotation changes the ASK (§8.1), a
+current kit only opens envelopes anchored after the latest `identity_rotate`; an old kit
+must be destroyed. Within one ASK generation a server can still withhold newer entries
+(residual risk 8 in `spec/threat-model.md`).
 
 ### 9.3 Text formats (ADR 0104)
 - Base32: RFC 4648 alphabet, upper case, unpadded, canonical (unused trailing bits zero).
@@ -654,7 +749,9 @@ Step 2 data is worthless without the ASK (256 bits), so it may be fetched withou
   `AuthSigInput = [suite, "auth", server_id, device_id, nonce]`; no time in the signed part.
   Response `{token (32 B), expires_in = 900}`.
 - Header `Authorization: PassReach <base64url(token)>`. The server stores only `H(token)`.
-- A revoked device gets `DeviceRevoked`; its sessions end at once.
+- A revoked or excluded device gets `DeviceRevoked`; its sessions end at once.
+- An unknown, used or expired (older than 60 s) nonce gives `ChallengeExpired`; the client
+  requests a new challenge.
 
 ### 10.2 Signed responses (signature label `passreach/v1/server-response`, ADR 0106)
 - The client sends `PassReach-Nonce: <base64url(16 random bytes)>` with every request.
@@ -668,6 +765,11 @@ Step 2 data is worthless without the ASK (256 bits), so it may be fetched withou
 - The client verifies against the pinned `SRV_sig_pub` (pinned via `server_id` from the
   invitation, pairing link or kit). On failure it discards the response:
   **ServerIdentityMismatch**.
+- **Cost:** a signature costs the server about 2–4 ms (ADR 0302 measurements). Unauthenticated
+  requests are limited to 30/min per source (§10.3), which bounds the signing load an
+  anonymous client can cause; servers SHOULD additionally cap the global rate of signed
+  unauthenticated responses and answer above it with unsigned `503` (which clients treat as
+  unverified and retry).
 - **Limit:** the session token is not bound to the TLS channel. Whoever breaks TLS with a
   valid certificate can read a token and fetch ciphertext or replay validly signed commits
   of the victim, but cannot decrypt or forge anything.
@@ -675,7 +777,7 @@ Step 2 data is worthless without the ASK (256 bits), so it may be fetched withou
 ### 10.3 Rate limits
 Defaults (configurable): unauthenticated 30/min per source; `auth/*` 10/min per
 **(device, source)** pair with exponential lock-out up to 15 min; authenticated 600/min per
-device. The source is the peer address; behind `tailscale serve` (setting
+device; `POST /v1/pairing` 10/hour per device (ADR 0115). The source is the peer address; behind `tailscale serve` (setting
 `trusted_proxy = "tailscale-serve"`, effective only on the Unix socket) it is read from
 `X-Forwarded-For`, otherwise that header is ignored.
 
@@ -692,8 +794,8 @@ device. The source is the peer address; behind `tailscale serve` (setting
   `K = HKDF(ikm = URK, info = "passreach/v1/device-keys", L = 32)`. The ASK is stored
   separately (§4.5).
 - The search index is built in memory on unlock and not persisted. Only if the 300 ms
-  target for 10 000 items is missed is it persisted as `LocalSealed` with purpose
-  `local-index` and `K = HKDF(ikm = URK, info = "passreach/v1/local-index", L = 32)`.
+  target for 10 000 items is missed is it persisted (plaintext ≤ 64 MiB; larger indexes
+  are rebuilt instead) as `LocalSealed` with purpose `local-index` and `K = HKDF(ikm = URK, info = "passreach/v1/local-index", L = 32)`.
 
 ### 11.2 PIN slot (extension)
 ```

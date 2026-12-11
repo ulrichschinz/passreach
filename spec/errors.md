@@ -32,19 +32,23 @@ Two kinds of errors exist:
 | `StateRootMismatch` | 422 | `state_root` of the commit does not match the server state | Bug or local corruption: re-sync from snapshot | commits |
 | `BadSignature` | 422 | A signature does not verify, the signer is not valid at that chain position, or the signing rules are violated | Do not retry; report | auth/device, chain, commits, vaults |
 | `InviteInvalid` | 403 | Unknown or expired invitation token | Ask the admin for a new one | `POST /v1/accounts` |
-| `BadCredentials` | 403 | `k_auth` does not match (emergency-kit login) | Re-enter password / kit; counts toward rate limit | `POST /v1/auth/emergency-kit` |
+| `BadCredentials` | 403 | `k_auth` does not match, **or the `account_id` is unknown** (same response, same work: the server computes the HMAC against a dummy verifier and compares in constant time — no account oracle); identity login: signature not by the current `IK_sig` or account unknown | Re-enter password / kit; counts toward rate limit | `POST /v1/auth/emergency-kit`, `POST /v1/auth/identity` |
+| `ChallengeExpired` | 401 | Nonce unknown, already used or older than 60 s | Request a new challenge | `POST /v1/auth/device`, `POST /v1/auth/identity` |
 | `UnknownDevice` | 403 | `device_id` not in an account chain | Device must pair again | `POST /v1/auth/challenge` |
-| `DeviceRevoked` | 403 | Device revoked in the chain | Lock, show “this device was removed” | `POST /v1/auth/device`, all token endpoints |
+| `DeviceRevoked` | 403 | Device revoked in the chain, or excluded by a `rotation_begin` that does not list it | Lock, show “this device was removed” | `POST /v1/auth/device`, all token endpoints |
 | `QuotaExceeded` | 507 | Account quota exhausted | Show quota, let the user delete data | vaults, commits, blobs |
 | `RateLimited` | 429 | Rate limit hit; `Retry-After` header in seconds | Wait `Retry-After` | all |
-| `Unavailable` | 503 | Server is standby, in maintenance or degraded | Retry with back-off; show status | all |
+| `Unavailable` | 503 | Server is standby, in maintenance or degraded, or over its global budget for signed unauthenticated responses (then possibly unsigned, `protocol.md` §10.2) | Retry with back-off; show status | all |
 | `Internal` | 500 | Unexpected server error | Retry with back-off | all |
 
 Rules:
 - Codes are ASCII, `UpperCamelCase`, at most 64 characters. A client that receives an
   unknown code treats it by HTTP status class (4xx: show, do not retry; 5xx: back off).
 - The codes named in `08` §8 are a subset of this table. `BadRequest`, `Unauthorized`,
-  `Forbidden` (generic), `Unavailable` and `Internal` are added for completeness.
+  `Forbidden` (generic), `ChallengeExpired`, `Unavailable` and `Internal` are added for
+  completeness.
+- Every comparison of a secret-derived value (`k_auth` verifier, token hash, enroll token,
+  pairing MAC) is constant-time.
 - Authentication failures do not reveal whether an account or device exists beyond what
   the endpoint needs (`UnknownDevice` only on `auth/challenge`, which is rate-limited per
   (device, source)).
@@ -58,7 +62,7 @@ Rules:
 | `Restoring` | vault | ServerBehind, but this client lacks records another device has | Wait for another device; local state usable |
 | `ServerIdentityMismatch` | server | Response signature missing or invalid, or `H(srv_sig_pub)` ≠ pinned `server_id` | Discard the response; stop syncing; show |
 | `Damaged` | item | A record of a validly signed commit does not open or is not a valid `ItemBody` | Mark item “damaged (by device X)”; previous revision stays usable; chain continues |
-| `GrantRejected` | account | A rotation grant fails the checks of §8.2 | Discard; show; keep old keys until a valid grant arrives |
+| `GrantRejected` | account | A rotation grant fails the checks of `protocol.md` §8.2 (including an epoch that is not the latest or not higher than the device's) | Discard; show; keep old keys until a valid grant arrives |
 | `KdfTooWeak` | account | Envelope KDF parameters below the client lower bound | Refuse to run Argon2id; show |
 | `EnvelopeNotAnchored` | account | Envelope hash ≠ latest chain entry | Refuse to use the envelope; treat as ServerUntrusted |
 | `Decrypt` | any | `aead_open` / `seal_to` open fails | One error value; mapped to Damaged, GrantRejected or ServerUntrusted by context |
@@ -66,4 +70,8 @@ Rules:
 Sub-codes of `ServerUntrusted`, shown to the user and in diagnostics:
 `ChainGap`, `ChainFork`, `ChainSignature`, `ChainSigner`, `GenesisMismatch`,
 `CommitGap`, `CommitFork`, `CommitSignature`, `CommitAuthor`, `CommitAfterRevoke`,
-`RecordHashMismatch`, `StateRootMismatch`, `Rollback`, `MinSuite`.
+`RecordHashMismatch`, `RecordMissing`, `StateRootMismatch`, `Rollback`, `MinSuite`,
+`ChainCurrentIk` (signed by an IK that is not current), `ChainExcludedDevice` (a device
+revoked or left off `rotation_begin.remaining` signs), `ChainDeviceReused`,
+`ChainRotationOrder`, `HeadHash` (head hash does not match the last entry/commit),
+`SnapshotAuthor` (head commit of a snapshot fails the author checks).
