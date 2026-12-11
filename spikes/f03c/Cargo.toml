@@ -24,6 +24,9 @@ default = ["getrandom"]
 # System RNG convenience functions (`*_os`). Without it every randomised
 # function takes an explicit RNG, which is what the wasm bench uses.
 getrandom = ["dep:getrandom"]
+# Browser/extension entropy (crypto.getRandomValues); also needs
+# RUSTFLAGS='--cfg getrandom_backend="wasm_js"'. Build check only in this spike.
+wasm_js = ["getrandom", "getrandom/wasm_js"]
 
 [dependencies]
 hpke = { version = "=0.15.2", default-features = false, features = ["alloc", "mlkem", "nistp", "chacha", "hkdfsha2"] }

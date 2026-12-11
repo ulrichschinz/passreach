@@ -39,7 +39,10 @@ fn concrete_hybrid_kems_04_b3_via_hpke_crate() {
         assert_eq!(ct.to_vec(), h(&v["ciphertext"]));
         assert_eq!(ss.to_vec(), h(&v["shared_secret"]));
 
-        assert_eq!(kem_decap(&sk, &ct).unwrap().to_vec(), h(&v["shared_secret"]));
+        assert_eq!(
+            kem_decap(&sk, &ct).unwrap().to_vec(),
+            h(&v["shared_secret"])
+        );
     }
 }
 
@@ -80,10 +83,20 @@ fn hpke_pq_05_a6_mlkem1024p384_hkdfsha384_aes256gcm() {
         .iter()
         .filter(|v| v["kem_id"] == 0x0051)
         .collect();
-    assert_eq!(vectors.len(), 1, "the draft has exactly one vector for KEM 0x0051");
+    assert_eq!(
+        vectors.len(),
+        1,
+        "the draft has exactly one vector for KEM 0x0051"
+    );
     let v = vectors[0];
-    assert_eq!((v["mode"].as_u64(), v["kdf_id"].as_u64(), v["aead_id"].as_u64()),
-               (Some(0), Some(2), Some(2)));
+    assert_eq!(
+        (
+            v["mode"].as_u64(),
+            v["kdf_id"].as_u64(),
+            v["aead_id"].as_u64()
+        ),
+        (Some(0), Some(2), Some(2))
+    );
     assert_eq!(Kem::KEM_ID, 0x0051);
 
     // DeriveKeyPair(ikmR) of hpke-pq §4
@@ -117,13 +130,18 @@ fn hpke_pq_05_a6_mlkem1024p384_hkdfsha384_aes256gcm() {
     for e in encryptions {
         let ct = sender.seal(&h(&e["pt"]), &h(&e["aad"])).unwrap();
         assert_eq!(ct, h(&e["ct"]));
-        assert_eq!(receiver.open(&h(&e["ct"]), &h(&e["aad"])).unwrap(), h(&e["pt"]));
+        assert_eq!(
+            receiver.open(&h(&e["ct"]), &h(&e["aad"])).unwrap(),
+            h(&e["pt"])
+        );
     }
     for x in v["exports"].as_array().unwrap() {
         let mut out = vec![0u8; x["L"].as_u64().unwrap() as usize];
         sender.export(&h(&x["exporter_context"]), &mut out).unwrap();
         assert_eq!(out, h(&x["exported_value"]));
-        receiver.export(&h(&x["exporter_context"]), &mut out).unwrap();
+        receiver
+            .export(&h(&x["exporter_context"]), &mut out)
+            .unwrap();
         assert_eq!(out, h(&x["exported_value"]));
     }
 }
@@ -136,8 +154,15 @@ fn rfc9180_p521_hkdfsha512_chacha20poly1305_receiver() {
 
     let all = load("rfc9180-p521-hkdfsha512-chacha20poly1305.json");
     let v = &all[0];
-    assert_eq!((v["mode"].as_u64(), v["kem_id"].as_u64(), v["kdf_id"].as_u64(),
-                v["aead_id"].as_u64()), (Some(0), Some(0x12), Some(3), Some(3)));
+    assert_eq!(
+        (
+            v["mode"].as_u64(),
+            v["kem_id"].as_u64(),
+            v["kdf_id"].as_u64(),
+            v["aead_id"].as_u64()
+        ),
+        (Some(0), Some(0x12), Some(3), Some(3))
+    );
 
     let sk = <Kem as hpke::Kem>::PrivateKey::from_bytes(&h(&v["skRm"])).unwrap();
     let enc = <Kem as hpke::Kem>::EncappedKey::from_bytes(&h(&v["enc"])).unwrap();
@@ -145,11 +170,16 @@ fn rfc9180_p521_hkdfsha512_chacha20poly1305_receiver() {
     let mut receiver =
         hpke::setup_receiver::<Aead, Kdf, Kem>(&OpModeR::Base, &sk, &enc, &info).unwrap();
     for e in v["encryptions"].as_array().unwrap() {
-        assert_eq!(receiver.open(&h(&e["ct"]), &h(&e["aad"])).unwrap(), h(&e["pt"]));
+        assert_eq!(
+            receiver.open(&h(&e["ct"]), &h(&e["aad"])).unwrap(),
+            h(&e["pt"])
+        );
     }
     for x in v["exports"].as_array().unwrap() {
         let mut out = vec![0u8; x["L"].as_u64().unwrap() as usize];
-        receiver.export(&h(&x["exporter_context"]), &mut out).unwrap();
+        receiver
+            .export(&h(&x["exporter_context"]), &mut out)
+            .unwrap();
         assert_eq!(out, h(&x["exported_value"]));
     }
 

@@ -76,7 +76,8 @@ fn generate() -> Value {
     let upstream = load("concrete-hybrid-kems-test-vectors.json");
     let mut inter = Vec::new();
     for v in upstream["mlkem1024_p384"].as_array().unwrap() {
-        let d = hybrid_kem::decaps::<RustCryptoMlKem>(&arr(&v["seed"]), &h(&v["ciphertext"])).unwrap();
+        let d =
+            hybrid_kem::decaps::<RustCryptoMlKem>(&arr(&v["seed"]), &h(&v["ciphertext"])).unwrap();
         assert_eq!(d.ss.to_vec(), h(&v["shared_secret"]));
         inter.push(json!({ "ss_pq": hex::encode(d.ss_pq), "ss_t": hex::encode(d.ss_t) }));
     }
@@ -96,5 +97,9 @@ fn selfcheck_vectors_are_reproducible() {
     if std::env::var_os("F03C_WRITE_VECTORS").is_some() {
         std::fs::write(&path, serde_json::to_string_pretty(&fresh).unwrap() + "\n").unwrap();
     }
-    assert_eq!(load(FILE), fresh, "committed self-check vectors differ; see module docs");
+    assert_eq!(
+        load(FILE),
+        fresh,
+        "committed self-check vectors differ; see module docs"
+    );
 }

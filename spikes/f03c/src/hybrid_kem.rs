@@ -239,8 +239,9 @@ pub fn decaps_from_component_seeds<M: MlKem1024>(
     }
     let (ct_pq, ct_t_bytes) = ct.split_at(PQ_CT_LEN);
     let ct_pq: &[u8; PQ_CT_LEN] = ct_pq.try_into().map_err(|_| KemError::InvalidCiphertext)?;
-    let ct_t_bytes: &[u8; T_ELEM_LEN] =
-        ct_t_bytes.try_into().map_err(|_| KemError::InvalidCiphertext)?;
+    let ct_t_bytes: &[u8; T_ELEM_LEN] = ct_t_bytes
+        .try_into()
+        .map_err(|_| KemError::InvalidCiphertext)?;
     let ct_t = parse_point(ct_t_bytes).ok_or(KemError::InvalidCiphertext)?;
 
     let dk_t = random_scalar(seed_t)?;

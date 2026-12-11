@@ -1,3 +1,5 @@
+# WASM harness for spike F-03c: raw `extern "C"` exports, no wasm-bindgen.
+# Entropy comes from the host through the import `env.host_random`.
 [package]
 name = "f03c-wasm"
 version = "0.0.0"
@@ -7,7 +9,19 @@ license.workspace = true
 publish.workspace = true
 
 [lib]
-crate-type = ["cdylib"]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# Known-answer tests inside the module (pulls in a JSON parser and AES-GCM
+# for the draft-ietf-hpke-pq-05 A.6 vector). Off for the size measurement.
+selftest = ["dep:serde_json", "dep:hex", "hpke/aes"]
 
 [dependencies]
 f03c = { path = "..", default-features = false }
+hpke = { version = "=0.15.2", default-features = false }
+serde_json = { version = "=1.0.157", optional = true }
+hex = { version = "=0.4.3", optional = true }
+
+[dev-dependencies]
+f03c = { path = "..", default-features = false, features = ["getrandom"] }
+getrandom = { version = "=0.4.4", default-features = false, features = ["sys_rng"] }

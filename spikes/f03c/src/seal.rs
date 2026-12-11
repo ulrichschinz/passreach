@@ -16,10 +16,7 @@
 
 use hpke::{
     Deserializable, HpkeError, Kem as KemTrait, OpModeR, OpModeS, Serializable,
-    aead::ChaCha20Poly1305,
-    kdf::HkdfSha512,
-    kem::MlKem1024P384,
-    rand_core::CryptoRng,
+    aead::ChaCha20Poly1305, kdf::HkdfSha512, kem::MlKem1024P384, rand_core::CryptoRng,
 };
 use zeroize::Zeroize;
 

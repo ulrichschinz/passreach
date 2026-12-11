@@ -3,8 +3,8 @@
 mod common;
 
 use f03c::hybrid_kem::{self, RustCryptoMlKem};
-use p384::elliptic_curve::sec1::ToSec1Point;
 use f03c::{Error, PUBLIC_KEY_LEN, RecipientPrivateKey, RecipientPublicKey, open_from, seal_to};
+use p384::elliptic_curve::sec1::ToSec1Point;
 
 /// 08 §2: "private keys as seeds (ML-KEM 64 B, P-384 48 B)". The pinned
 /// draft derives both from one 32-byte seed with SHAKE256. Both views give
@@ -31,7 +31,10 @@ fn private_key_as_seeds() {
 
         // sealed with the hpke crate, decapsulated from the component seeds
         let s = seal_to(&sk.public_key(), b"i", b"m").unwrap();
-        let a = hybrid_kem::decaps_from_component_seeds::<RustCryptoMlKem>(&seed_pq, &seed_t, &s.kem_ct).unwrap();
+        let a = hybrid_kem::decaps_from_component_seeds::<RustCryptoMlKem>(
+            &seed_pq, &seed_t, &s.kem_ct,
+        )
+        .unwrap();
         assert_eq!(a.ss, f03c::kem_decap(&sk, &s.kem_ct).unwrap());
         assert_eq!(open_from(&sk, b"i", &s.kem_ct, &s.sealed).unwrap(), b"m");
     }
@@ -58,7 +61,9 @@ fn p384_scalar_seed_out_of_range_is_rejected_by_the_oracle() {
 }
 
 fn valid_pk() -> [u8; PUBLIC_KEY_LEN] {
-    RecipientPrivateKey::from_seed(&[3u8; 32]).public_key().to_bytes()
+    RecipientPrivateKey::from_seed(&[3u8; 32])
+        .public_key()
+        .to_bytes()
 }
 
 /// Both implementations must agree on accept/reject.
