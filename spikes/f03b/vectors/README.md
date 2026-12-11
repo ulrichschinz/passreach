@@ -21,4 +21,6 @@ Notes
   for the PassReach profile of ADR 0302 with fixed seeds and fixed signing
   randomness. It contains one valid signature and its high-S twin `(r, n−s)`, which
   is valid under RFC 10073 and must be rejected by every PassReach verifier.
+  The test reads all inputs (`mldsa_seed`, `p384_seed`, `label`, `msg`, `rnd`) from
+  the file and recomputes every output; `F03B_KAT_FILE=<path>` checks another copy.
   Licence: same as the repository.

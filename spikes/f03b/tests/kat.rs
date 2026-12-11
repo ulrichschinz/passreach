@@ -14,10 +14,12 @@ use p384::elliptic_curve::PrimeField;
 use p384::elliptic_curve::point::AffineCoordinates;
 use sha2::{Digest, Sha384, Sha512};
 
-const SEED_M: [u8; 32] = [0x11; 32];
-const SEED_E: [u8; 48] = [0x22; 48];
-const KAT_LABEL: &[u8] = b"passreach/v1/commit";
-const KAT_MSG: &[u8] = b"PassReach F-03b known-answer test";
+// Inputs used only when (re)generating the vector file; the test itself reads
+// every input from the JSON file.
+const GEN_SEED_M: [u8; 32] = [0x11; 32];
+const GEN_SEED_E: [u8; 48] = [0x22; 48];
+const GEN_LABEL: &[u8] = b"passreach/v1/commit";
+const GEN_MSG: &[u8] = b"PassReach F-03b known-answer test";
 
 const N: [u8; 48] = [
     0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
@@ -133,8 +135,40 @@ fn der_int(v: &[u8; 48]) -> Vec<u8> {
     out
 }
 
-struct Kat {
+struct Inputs {
+    seed_m: [u8; 32],
+    seed_e: [u8; 48],
+    label: Vec<u8>,
+    msg: Vec<u8>,
     rnd: Vec<u8>,
+}
+
+impl Inputs {
+    fn generation_defaults() -> Self {
+        Self {
+            seed_m: GEN_SEED_M,
+            seed_e: GEN_SEED_E,
+            label: GEN_LABEL.to_vec(),
+            msg: GEN_MSG.to_vec(),
+            rnd: (0u8..80).collect(),
+        }
+    }
+
+    fn from_json(v: &serde_json::Value) -> Self {
+        let h = |k: &str| hex::decode(v[k].as_str().unwrap()).unwrap();
+        let rnd = h("rnd");
+        assert_eq!(rnd.len(), 80, "rnd must be 80 bytes");
+        Self {
+            seed_m: h("mldsa_seed").try_into().unwrap(),
+            seed_e: h("p384_seed").try_into().unwrap(),
+            label: v["label"].as_str().unwrap().as_bytes().to_vec(),
+            msg: h("msg"),
+            rnd,
+        }
+    }
+}
+
+struct Kat {
     pk: Vec<u8>,
     m_prime: Vec<u8>,
     ecdsa_k: [u8; 48],
@@ -142,22 +176,21 @@ struct Kat {
     sig_high_s: Vec<u8>,
 }
 
-fn compute() -> Kat {
-    let rnd: Vec<u8> = (0u8..80).collect();
-    let sk = SigningKey::from_seeds(&SEED_M, &SEED_E).unwrap();
+fn compute(inp: &Inputs) -> Kat {
+    let sk = SigningKey::from_seeds(&inp.seed_m, &inp.seed_e).unwrap();
     let vk = sk.verifying_key();
     let sig = sk
-        .sign(KAT_LABEL, KAT_MSG, &mut Fixed(rnd.clone()))
+        .sign(&inp.label, &inp.msg, &mut Fixed(inp.rnd.clone()))
         .unwrap();
     // fixed randomness => fixed signature
     assert_eq!(
         sig,
-        sk.sign(KAT_LABEL, KAT_MSG, &mut Fixed(rnd.clone()))
+        sk.sign(&inp.label, &inp.msg, &mut Fixed(inp.rnd.clone()))
             .unwrap()
     );
 
     // M' by hand
-    let m = [KAT_LABEL, &[0u8], KAT_MSG].concat();
+    let m = [&inp.label[..], &[0u8], &inp.msg].concat();
     let mut m_prime = [
         &PREFIX[..],
         &LABEL[..],
@@ -169,12 +202,12 @@ fn compute() -> Kat {
     assert_eq!(m_prime.len(), 142);
 
     // ML-DSA half: libcrux with the same seed and rnd[0..32] gives the same bytes.
-    let kp = libcrux_ml_dsa::ml_dsa_87::generate_key_pair(SEED_M);
+    let kp = libcrux_ml_dsa::ml_dsa_87::generate_key_pair(inp.seed_m);
     let lsig = libcrux_ml_dsa::ml_dsa_87::sign(
         &kp.signing_key,
         &m_prime,
         LABEL,
-        rnd[..32].try_into().unwrap(),
+        inp.rnd[..32].try_into().unwrap(),
     )
     .unwrap();
     assert_eq!(
@@ -185,7 +218,7 @@ fn compute() -> Kat {
 
     // ECDSA half: r = (k·G).x mod n with k from our own RFC 6979 using rnd[32..80] as k'.
     let h1: [u8; 48] = Sha384::digest(&m_prime).into();
-    let k = rfc6979_k(&SEED_E, &h1, &rnd[32..]);
+    let k = rfc6979_k(&inp.seed_e, &h1, &inp.rnd[32..]);
     let k_scalar = p384::Scalar::from_repr(k.into()).unwrap();
     let x: [u8; 48] = (p384::ProjectivePoint::GENERATOR * k_scalar)
         .to_affine()
@@ -201,10 +234,14 @@ fn compute() -> Kat {
     // s = k^-1 (e + r d) mod n, then low-S: the emitted s must be min(s, n - s).
     let sc = |b: &[u8; 48]| p384::Scalar::from_repr((*b).into()).unwrap();
     let k_inv = k_scalar.invert().unwrap();
-    let s_full = k_inv * (sc(&mod_n(&h1)) + sc(&r) * sc(&SEED_E));
+    let s_full = k_inv * (sc(&mod_n(&h1)) + sc(&r) * sc(&inp.seed_e));
     let s_full: [u8; 48] = s_full.to_repr().into();
     let (s_full_neg, _) = sub(&N, &s_full);
-    let s_low = if s_full < s_full_neg { s_full } else { s_full_neg };
+    let s_low = if s_full < s_full_neg {
+        s_full
+    } else {
+        s_full_neg
+    };
     assert_eq!(s, s_low, "ECDSA s does not match k^-1 (e + r d), low-S");
 
     // low-S as emitted; high-S twin (r, n - s)
@@ -217,7 +254,6 @@ fn compute() -> Kat {
     high.extend(si);
 
     Kat {
-        rnd,
         pk: vk.as_bytes().to_vec(),
         m_prime,
         ecdsa_k: k,
@@ -228,22 +264,25 @@ fn compute() -> Kat {
 
 #[test]
 fn passreach_kat_and_high_s_rejection_vector() {
-    let k = compute();
-    let path = concat!(
+    let default_path = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/vectors/passreach-f03b-kat.json"
     );
+    // F03B_KAT_FILE lets a corrupted copy be checked (it must fail).
+    let path = std::env::var("F03B_KAT_FILE").unwrap_or_else(|_| default_path.to_string());
     if std::env::var_os("F03B_WRITE_VECTORS").is_some() {
+        let inp = Inputs::generation_defaults();
+        let k = compute(&inp);
         let v = serde_json::json!({
             "description": "PassReach profile of RFC 10073 id-MLDSA87-ECDSA-P384-SHA512 (ADR 0302). Generated by spikes/f03b/tests/kat.rs; hex encoding.",
-            "mldsa_seed": hex::encode(SEED_M),
-            "p384_seed": hex::encode(SEED_E),
+            "mldsa_seed": hex::encode(inp.seed_m),
+            "p384_seed": hex::encode(inp.seed_e),
             "public_key": hex::encode(&k.pk),
-            "label": String::from_utf8(KAT_LABEL.to_vec()).unwrap(),
-            "msg": hex::encode(KAT_MSG),
+            "label": String::from_utf8(inp.label.clone()).unwrap(),
+            "msg": hex::encode(&inp.msg),
             "ctx": String::from_utf8(PASSREACH_CTX.to_vec()).unwrap(),
             "m_prime": hex::encode(&k.m_prime),
-            "rnd": hex::encode(&k.rnd),
+            "rnd": hex::encode(&inp.rnd),
             "ecdsa_k": hex::encode(k.ecdsa_k),
             "tests": [
                 { "name": "valid", "sig": hex::encode(&k.sig), "passreach_verify": true, "rfc10073_verify": true,
@@ -252,27 +291,31 @@ fn passreach_kat_and_high_s_rejection_vector() {
                   "comment": "same signature with s replaced by n-s: valid per RFC 10073, MUST be rejected by PassReach" },
             ],
         });
-        std::fs::write(path, serde_json::to_string_pretty(&v).unwrap() + "\n").unwrap();
+        std::fs::write(&path, serde_json::to_string_pretty(&v).unwrap() + "\n").unwrap();
     }
 
-    let v: serde_json::Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    // Every input comes from the file; the outputs are recomputed and compared.
+    let v: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(v["ctx"].as_str().unwrap().as_bytes(), PASSREACH_CTX);
+    let inp = Inputs::from_json(&v);
+    let k = compute(&inp);
     let h = |x: &serde_json::Value| hex::decode(x.as_str().unwrap()).unwrap();
-    assert_eq!(h(&v["public_key"]), k.pk);
-    assert_eq!(h(&v["m_prime"]), k.m_prime);
-    assert_eq!(h(&v["ecdsa_k"]), k.ecdsa_k);
+    assert_eq!(h(&v["public_key"]), k.pk, "public key");
+    assert_eq!(h(&v["m_prime"]), k.m_prime, "M'");
+    assert_eq!(h(&v["ecdsa_k"]), k.ecdsa_k, "ECDSA nonce k");
     assert_eq!(
         h(&v["tests"][0]["sig"]),
         k.sig,
         "signing with the vector's rnd must reproduce the vector"
     );
-    assert_eq!(h(&v["tests"][1]["sig"]), k.sig_high_s);
+    assert_eq!(h(&v["tests"][1]["sig"]), k.sig_high_s, "high-S twin");
 
     let vk = VerifyingKey::from_bytes(&h(&v["public_key"])).unwrap();
-    let m = [KAT_LABEL, &[0u8], KAT_MSG].concat();
+    let m = [&inp.label[..], &[0u8], &inp.msg].concat();
     let mut n = 0;
     for t in v["tests"].as_array().unwrap() {
         let sig = h(&t["sig"]);
-        let pr = vk.verify(v["label"].as_str().unwrap().as_bytes(), &h(&v["msg"]), &sig);
+        let pr = vk.verify(&inp.label, &inp.msg, &sig);
         assert_eq!(
             pr.is_ok(),
             t["passreach_verify"].as_bool().unwrap(),

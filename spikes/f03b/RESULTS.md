@@ -190,5 +190,7 @@ CHROME=~/Library/Caches/ms-playwright/chromium_headless_shell-1259/chrome-headle
 - No constant-time or side-channel assessment of the component crates in WASM.
 - No timing on low-end hardware, Firefox or Safari; Chromium was run headless through
   a cached binary, not through Playwright.
-- `cargo deny`, `cargo vet` and coverage were not run for the spike.
+- `cargo deny` and `cargo vet` were not run for the spike. Line coverage of
+  `src/lib.rs` with `cargo llvm-cov` 0.9.4: 82.99 % (81.74 % with `--release`), below
+  the 90 % that `pr-crypto` needs (ADR 0302, C-01 requirement 4).
 - The glue code has had no external review (the security architecture asks for one).
