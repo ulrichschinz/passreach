@@ -1,0 +1,18 @@
+[package]
+name = "f03b-wasm-bench"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.89"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+default = ["sign", "verify"]
+sign = []
+verify = []
+
+[dependencies]
+f03b-composite-sig = { path = ".." }
+rand_core = { version = "=0.10.1", default-features = false }
