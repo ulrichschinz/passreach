@@ -20,6 +20,9 @@ fuzz_version := "0.13.2"
 llvm_cov_version := "0.9.4"
 wasm_bindgen_version := "0.2.130"
 
+# Dated nightly for cargo-fuzz (`just fuzz-long`); never a floating "nightly".
+nightly_toolchain := "nightly-2026-12-10"
+
 ext := "apps/extension"
 wasm_out := "target/wasm-pkg"
 
@@ -59,8 +62,8 @@ setup:
     rustup toolchain install >/dev/null
     rustup show active-toolchain
     # cargo-fuzz needs nightly; it is used by 'just fuzz-long' only.
-    rustup toolchain install nightly --profile minimal >/dev/null
-    echo "  ok       nightly (for cargo-fuzz)"
+    rustup toolchain install {{ nightly_toolchain }} --profile minimal >/dev/null
+    printf '  ok       %-16s %s\n' "{{ nightly_toolchain }}" "$(rustup run {{ nightly_toolchain }} rustc --version)"
 
     echo "Cargo tools (pinned):"
     # ensure <binary> <crate> <version> <command printing the version>
@@ -213,7 +216,8 @@ reuse:
 soak:
     @echo "soak: nothing to run yet (the soak test arrives with work package T-02)."
 
-# Fuzz every target for hours; needs the nightly toolchain and cargo-fuzz.
+# Fuzz every target for hours; needs the dated nightly and cargo-fuzz
+# (see nightly_toolchain at the top: `cargo +nightly-YYYY-MM-DD fuzz ...`).
 fuzz-long:
     @echo "fuzz-long: nothing to run yet (no fuzz targets exist; the first arrive with pr-format)."
 
