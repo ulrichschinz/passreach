@@ -32,6 +32,11 @@
    "format": "cbor"
   },
   {
+   "structure": "AttachmentChunkAad",
+   "file": "vault/AttachmentChunkAad.json",
+   "format": "cbor"
+  },
+  {
    "structure": "AuditEvent",
    "file": "api/AuditEvent.json",
    "format": "cbor"
@@ -429,6 +434,16 @@
   {
    "structure": "PinSlotHeader",
    "file": "local/PinSlotHeader.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "PrfSlot",
+   "file": "local/PrfSlot.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "PrfSlotHeader",
+   "file": "local/PrfSlotHeader.json",
    "format": "cbor"
   },
   {

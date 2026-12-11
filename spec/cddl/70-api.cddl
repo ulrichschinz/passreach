@@ -209,10 +209,12 @@ RecordResponse = { 1: Record }
 BlobCreateRequest = {
   1: blob-id,
   2: vault-id,
-  3: uint .and blob-size-range,    ; ciphertext size in bytes (100 MiB plus framing)
+  3: uint .and blob-size-range,    ; blob size in bytes (protocol.md 6.8)
 }
 
-blob-size-range = 1..104923136
+; smallest blob: one 512-byte chunk + 72; largest: 100 MiB padded to 16 KiB
+; steps (104873984 bytes) in 1601 chunks of 72 bytes overhead each.
+blob-size-range = 584..104989256
 
 BlobCreateResponse = { 1: uint }   ; number of chunks already stored (resume point)
 

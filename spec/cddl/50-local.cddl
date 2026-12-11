@@ -3,7 +3,7 @@
 ; PROVISIONAL (F-03g, F-03i): key holding in the extension is decided by spikes.
 ; Never sent to the server. Closed schemas.
 
-local-purpose = "device-keys" / "prf-unlock" / "local-index"
+local-purpose = "device-keys" / "local-index"
 
 ; AAD = encoding of this header.
 LocalSealedHeader = [suite, "local-sealed", account-id, purpose: local-purpose]
@@ -32,4 +32,25 @@ PinSlot = [
   kdf: KdfParams,
   salt: bstr .size 32,
   sealed_urk: sealed-key,          ; key = HKDF(Argon2id(PIN, salt), "passreach/v1/pin-unlock")
+]
+
+; URK under a WebAuthn PRF output (extension unlock with a passkey, protocol.md 11.3).
+; Lives in storage.local. AAD = encoding of PrfSlotHeader.
+; key = HKDF-SHA-512(ikm = PRF output "first" for input prf_input, salt = none,
+;                    info = "passreach/v1/prf-unlock", L = 32)
+PrfSlotHeader = [
+  suite, "prf-slot",
+  account-id,
+  rp_id: tstr .size (1..253),      ; server host name (A-label form)
+  credential_id: bstr .size (16..1023),
+  prf_input: bstr .size 32,        ; random, passed as PRF eval "first"
+]
+
+PrfSlot = [
+  suite, "prf-slot",
+  account-id,
+  rp_id: tstr .size (1..253),
+  credential_id: bstr .size (16..1023),
+  prf_input: bstr .size 32,
+  sealed_urk: sealed-key,
 ]

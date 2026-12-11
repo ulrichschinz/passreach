@@ -45,3 +45,14 @@ SignedCommit = [#6.24(bstr .cbor Commit), signature]
 ; state_root = H(encoding of StateList): all items of the vault after the
 ; commit, sorted by item_id, unique (checked outside CDDL).
 StateList = [* CommitOp]
+
+; ------------------------------------------------------------- attachments --
+; PROVISIONAL (C-12): attachment stream (protocol.md 6.8). The padded file is cut
+; into 64 KiB chunks; chunk i is aead_seal(attachment_key, aad = this, chunk).
+; The blob is the concatenation of commit || nonce || ct of all chunks.
+AttachmentChunkAad = [
+  suite, "attachment-chunk",
+  blob-id,
+  index: uint .le 1600,            ; 0-based chunk number
+  final: bool,                     ; true only for the last chunk
+]

@@ -1,0 +1,87 @@
+{
+ "structure": "AttachmentChunkAad",
+ "format": "cbor",
+ "schema": "closed",
+ "crypto": "none",
+ "provisional": [
+  "C-12: attachment format"
+ ],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "first",
+   "valid": true,
+   "description": "AAD of chunk 0 of a multi-chunk attachment",
+   "cbor": "8500706174746163686d656e742d6368756e6b5011267a66a44e9c8b40e98fa8c9ee516000f4"
+  },
+  {
+   "id": "last",
+   "valid": true,
+   "description": "AAD of the final chunk 7",
+   "cbor": "8500706174746163686d656e742d6368756e6b5011267a66a44e9c8b40e98fa8c9ee516007f5"
+  },
+  {
+   "id": "final-as-int",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "final flag is the integer 1 instead of true",
+   "cbor": "8500706174746163686d656e742d6368756e6b5011267a66a44e9c8b40e98fa8c9ee51600001"
+  },
+  {
+   "id": "index-over-limit",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "chunk index 1601 exceeds the 100 MiB limit",
+   "cbor": "8500706174746163686d656e742d6368756e6b5011267a66a44e9c8b40e98fa8c9ee5160190641f4"
+  },
+  {
+   "id": "short-blob-id",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "blob_id is 8 bytes",
+   "cbor": "8500706174746163686d656e742d6368756e6b4811267a66a44e9c8b00f4"
+  },
+  {
+   "id": "wrong-suite",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "suite_id is 1; only the draft suite 0 is valid before release 1.0",
+   "cbor": "8501706174746163686d656e742d6368756e6b5011267a66a44e9c8b40e98fa8c9ee516000f4"
+  },
+  {
+   "id": "wrong-struct-type",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "struct_type names a different structure",
+   "cbor": "8500726174746163686d656e742d6368756e6b2d785011267a66a44e9c8b40e98fa8c9ee516000f4"
+  },
+  {
+   "id": "extra-element",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "one element too many (closed schema)",
+   "cbor": "8600706174746163686d656e742d6368756e6b5011267a66a44e9c8b40e98fa8c9ee516000f400"
+  },
+  {
+   "id": "missing-last-element",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "the last element is missing",
+   "cbor": "8400706174746163686d656e742d6368756e6b5011267a66a44e9c8b40e98fa8c9ee516000"
+  },
+  {
+   "id": "foreign-tag",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "an element carries tag 1 (only tag 24 is allowed)",
+   "cbor": "8600706174746163686d656e742d6368756e6b5011267a66a44e9c8b40e98fa8c9ee516000f4c100"
+  },
+  {
+   "id": "undefined-element",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "an element is the simple value 'undefined'",
+   "cbor": "8600706174746163686d656e742d6368756e6b5011267a66a44e9c8b40e98fa8c9ee516000f4f7"
+  }
+ ]
+}

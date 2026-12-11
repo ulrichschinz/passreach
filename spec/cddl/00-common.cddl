@@ -63,12 +63,17 @@ SealedTo = [
   sealed: bstr .size (16..65536),
 ]
 
-; HPKE / HKDF "info" input of seal_to (protocol.md 3.3)
+; HPKE "info" input of seal_to (protocol.md 3.3). PROVISIONAL (ADR 0303 and its
+; critique, ADR 0111): HPKE Base is unauthenticated, the KEM combiner does not
+; bind the full public key and ChaCha20-Poly1305 is not key-committing. info
+; therefore names the recipient by the full hash of its KEM public key, and is
+; built only from fields that the grant's signature or authentication covers.
+seal-label = "passreach/v1/seal/rekey" / "passreach/v1/seal/vault-key"
 SealInfo = [
   suite, "seal-info",
-  label: tstr .size (13..64),      ; full label, e.g. "passreach/v1/seal/rekey"
-  recipient_key_id: key-id,
-  scope: id16,                     ; account_id or vault_id
+  label: seal-label,
+  recipient_key_hash: hash32,      ; H(recipient kem_pub), all 1665 bytes hashed
+  scope: id16,                     ; account_id (rekey) or vault_id (vault-key)
   epoch: u32,
 ]
 

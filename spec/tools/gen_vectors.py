@@ -358,9 +358,11 @@ add("SealedTo", "common", [("basic", "KEM ciphertext plus sealed bytes", sealed_
     ("short-kem-ct", "KEM ciphertext has the wrong length", "cddl", put(sealed_to("x"), [0], P("kem", "s", 1664))),
     ("empty-sealed", "sealed part is empty", "cddl", put(sealed_to("x"), [1], b"")),
 ])
-SEAL_INFO = [0, "seal-info", "passreach/v1/seal/rekey", R("keyid"), AID, 1]
+SEAL_INFO = [0, "seal-info", "passreach/v1/seal/rekey", H(kempub("dk-2")), AID, 1]
 add("SealInfo", "common", [("rekey", "info for a rotation grant to a device key", SEAL_INFO)], [
-    ("short-key-id", "recipient key id is 15 bytes", "cddl", put(SEAL_INFO, [3], R("keyid")[:15])),
+    ("short-key-id", "recipient key is named by the 16-byte key_id instead of the full 32-byte H(pub)", "cddl",
+     put(SEAL_INFO, [3], H(kempub("dk-2"))[:16])),
+    ("unknown-label", "label is a signature label, not a seal_to label", "cddl", put(SEAL_INFO, [2], "passreach/v1/commit")),
     ("epoch-too-large", "epoch does not fit u32", "cddl", put(SEAL_INFO, [5], 1 << 32)),
 ])
 VH = [3, R("commit-hash", 32)]
@@ -395,9 +397,9 @@ add("PwEnvelope", "account", [("basic", "URK sealed under K_unlock", PW_ENV)], [
     ("ct-size", "ciphertext is not 48 bytes (32-byte URK + tag)", "cddl", put(PW_ENV, [7, 2], P("aead", "pw49", 49))),
 ])
 KEY_HEADER = [0, "key-envelope", AID, 0]
-KEY_ENV = KEY_HEADER + [aead("ke", 148)]
-IDENTITY_KEYS = [0, "identity-keys", P("key", "ik-sig-priv", 80), P("key", "ik-kem-priv", 32)]
-assert len(enc(IDENTITY_KEYS)) == 132
+KEY_ENV = KEY_HEADER + [aead("ke", 182)]
+IDENTITY_KEYS = [0, "identity-keys", P("key", "ik-sig-priv", 80), P("key", "ik-kem-priv", 32), key("ask")]
+assert len(enc(IDENTITY_KEYS)) == 166
 add("KeyEnvelopeHeader", "account", [("basic", "AAD of the key envelope", KEY_HEADER)], [
     ("epoch-too-large", "epoch does not fit u32", "cddl", put(KEY_HEADER, [3], 1 << 32)),
 ])
@@ -410,8 +412,9 @@ add("IdentityKeys", "account", [("basic", "seeds of IK_sig and IK_kem", IDENTITY
     ("split-kem-seeds", "IK_kem private key is 112 bytes (separate ML-KEM and P-384 seeds) instead of one 32-byte seed",
      "cddl", put(IDENTITY_KEYS, [3], P("key", "k112", 112))),
     ("swapped", "KEM seed and signature seed are swapped", "cddl",
-     [0, "identity-keys", IDENTITY_KEYS[3], IDENTITY_KEYS[2]]),
-], provisional="F-03b/F-03c (ADR 0302, 0303): private keys as seeds")
+     [0, "identity-keys", IDENTITY_KEYS[3], IDENTITY_KEYS[2], IDENTITY_KEYS[4]]),
+    ("no-ask", "ASK is missing (a rotation grant could not be checked against it)", "cddl", IDENTITY_KEYS[:4]),
+], provisional="F-03b/F-03c (ADR 0302, 0303): private keys as seeds; ADR 0303 critique: ASK authenticated by the key envelope")
 REC_HEADER_ENV = [0, "recovery-envelope", AID, T0]
 REC_ENV = REC_HEADER_ENV + [aead("rec", 48)]
 add("RecoveryEnvelopeHeader", "account", [("basic", "AAD of the recovery envelope", REC_HEADER_ENV)], [
@@ -462,7 +465,7 @@ add("SecurityStatePayload", "account", [("basic", "min_suite 0, no flags", SEC_P
     ("min-suite-range", "min_suite 256 is out of range", "cddl", {1: 256, 2: 0}),
     ("negative-flags", "flags is negative", "cddl", {1: 0, 2: -1}),
 ])
-KEY_ENV1 = [0, "key-envelope", AID, 1, aead("ke1", 148)]
+KEY_ENV1 = [0, "key-envelope", AID, 1, aead("ke1", 182)]
 ROT_PAYLOAD = {1: sigpub("ik2"), 2: kempub("ik2"), 3: H(enc(PW_ENV)), 4: H(enc(KEY_ENV1)), 5: 1}
 add("IdentityRotatePayload", "account", [("basic", "new identity keys and envelope hashes, epoch 1", ROT_PAYLOAD)], [
     ("no-key-envelope-hash", "key_envelope_hash is missing", "cddl", drop(ROT_PAYLOAD, [4])),
@@ -690,6 +693,13 @@ add("StateList", "vault", [("three-items", "state after commit 2 (state_root = H
      list(reversed(STATE))),
     ("item-twice", "an item appears twice", "rule", sorted(STATE + [STATE[0]])),
 ], rules=["state-list-sorted-unique"], auto=())
+ACHUNK = [0, "attachment-chunk", BLOB, 0, False]
+add("AttachmentChunkAad", "vault", [("first", "AAD of chunk 0 of a multi-chunk attachment", ACHUNK),
+                                    ("last", "AAD of the final chunk 7", put(put(ACHUNK, [3], 7), [4], True))], [
+    ("final-as-int", "final flag is the integer 1 instead of true", "cddl", put(ACHUNK, [4], 1)),
+    ("index-over-limit", "chunk index 1601 exceeds the 100 MiB limit", "cddl", put(ACHUNK, [3], 1601)),
+    ("short-blob-id", "blob_id is 8 bytes", "cddl", put(ACHUNK, [2], BLOB[:8])),
+], provisional="C-12: attachment format")
 
 # ------------------------------------------------------------------ item ----
 FIELD_USER = {1: R("f1", 8), 2: "username", 3: "Username", 4: "uli", 5: False}
@@ -880,6 +890,19 @@ add("PinSlotHeader", "local", [("basic", "AAD of the PIN slot", PIN_HEADER)], [
 add("PinSlot", "local", [("basic", "URK sealed under Argon2id(PIN)", PIN_SLOT)], [
     ("weak-kdf", "Argon2id memory below 64 MiB", "cddl", put(PIN_SLOT, [3, 1], 8192)),
     ("ct-size", "ciphertext is not 48 bytes", "cddl", put(PIN_SLOT, [5, 2], bytes(32))),
+], provisional=PROV_LOCAL)
+PRF_HEADER = [0, "prf-slot", AID, "vault.example.ts.net", R("credential", 32), R("prf-input", 32)]
+PRF_SLOT = PRF_HEADER + [aead("prf", 48)]
+add("PrfSlotHeader", "local", [("basic", "AAD of the passkey PRF slot", PRF_HEADER)], [
+    ("short-prf-input", "prf_input is 16 bytes instead of 32", "cddl", put(PRF_HEADER, [5], R("prf-input", 16))),
+    ("empty-rp-id", "rp_id is empty", "cddl", put(PRF_HEADER, [3], "")),
+    ("short-credential-id", "credential id is 8 bytes (WebAuthn requires at least 16)", "cddl",
+     put(PRF_HEADER, [4], R("credential", 8))),
+], provisional=PROV_LOCAL)
+add("PrfSlot", "local", [("basic", "URK sealed under a WebAuthn PRF output", PRF_SLOT)], [
+    ("ct-size", "ciphertext is not 48 bytes", "cddl", put(PRF_SLOT, [6, 2], bytes(32))),
+    ("pin-slot-type", "struct_type of the PIN slot", "cddl", put(PRF_SLOT, [1], "pin-slot")),
+    ("no-sealed-urk", "sealed URK is null", "cddl", put(PRF_SLOT, [6], None)),
 ], provisional=PROV_LOCAL)
 
 # --------------------------------------------------------------- sharing ----
@@ -1140,10 +1163,20 @@ add("RecordResponse", "api", [("basic", "one base record", {1: REC})], [
     ("record-header-only", "record without its sealed parts", "cddl", {1: REC[:8]}),
     ("base-not-below-revision", "record with base_revision >= revision", "rule", {1: put(REC2, [5], 9)}),
 ], auto=("unknown",), rules=["record-*"])
-BLOB_CREATE = {1: BLOB, 2: VID, 3: 482113 + 65536}
-add("BlobCreateRequest", "api", [("basic", "announce an upload", BLOB_CREATE)], [
+def blob_size(file_bytes):
+    """Blob length: pad(file) as in protocol.md 3.7, cut into 64 KiB chunks of 72 bytes overhead each."""
+    total = file_bytes + 4
+    padded = 512 if total <= 512 else (1 << (total - 1).bit_length()) if total <= 16384 else -(-total // 16384) * 16384
+    return padded + 72 * -(-padded // 65536)
+
+
+BLOB_CREATE = {1: BLOB, 2: VID, 3: blob_size(482113)}
+add("BlobCreateRequest", "api", [("basic", "announce an upload", BLOB_CREATE),
+                                   ("largest", "largest blob: a 100 MiB file", put(BLOB_CREATE, [3], blob_size(100 << 20)))], [
     ("too-large", "size exceeds the attachment limit", "cddl", put(BLOB_CREATE, [3], 200 * 1024 * 1024)),
     ("zero-size", "size is zero", "cddl", put(BLOB_CREATE, [3], 0)),
+    ("below-one-chunk", "size is below one sealed 512-byte chunk", "cddl", put(BLOB_CREATE, [3], 583)),
+    ("over-largest", "one byte more than the largest blob", "cddl", put(BLOB_CREATE, [3], blob_size(100 << 20) + 1)),
     ("no-vault", "vault_id is missing", "cddl", drop(BLOB_CREATE, [2])),
 ], auto=("unknown",))
 add("BlobCreateResponse", "api", [("fresh", "no chunk stored yet", {1: 0}), ("resume", "three chunks stored", {1: 3})], [

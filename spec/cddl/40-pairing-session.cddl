@@ -25,7 +25,8 @@ SasInput = [
   account-id,
 ]
 
-; AAD of the hand-over seal = H(encoding of this)
+; AAD of the hand-over seal = encoding of this (aead_seal hashes the AAD itself;
+; ADR 0305 requires every AAD to start with [suite, struct_type]).
 PairingTranscript = [
   suite, "pairing-transcript",
   account-id,

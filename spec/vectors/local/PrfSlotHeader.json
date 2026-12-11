@@ -1,0 +1,81 @@
+{
+ "structure": "PrfSlotHeader",
+ "format": "cbor",
+ "schema": "closed",
+ "crypto": "none",
+ "provisional": [
+  "F-03g/F-03i: key holding and unlock paths in the extension"
+ ],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "basic",
+   "valid": true,
+   "description": "AAD of the passkey PRF slot",
+   "cbor": "8600687072662d736c6f7450e925e19216b213b4c2e8e88780af1379747661756c742e6578616d706c652e74732e6e657458201806c60139cab4b495e1ff5b6f935926c0de64667c0eb85e5316cad24c5c78c658202e49f95cd72b70afdb562c4528c480691b1e0c9ab37e725257345bc531d2197c"
+  },
+  {
+   "id": "short-prf-input",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "prf_input is 16 bytes instead of 32",
+   "cbor": "8600687072662d736c6f7450e925e19216b213b4c2e8e88780af1379747661756c742e6578616d706c652e74732e6e657458201806c60139cab4b495e1ff5b6f935926c0de64667c0eb85e5316cad24c5c78c6502e49f95cd72b70afdb562c4528c48069"
+  },
+  {
+   "id": "empty-rp-id",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "rp_id is empty",
+   "cbor": "8600687072662d736c6f7450e925e19216b213b4c2e8e88780af13796058201806c60139cab4b495e1ff5b6f935926c0de64667c0eb85e5316cad24c5c78c658202e49f95cd72b70afdb562c4528c480691b1e0c9ab37e725257345bc531d2197c"
+  },
+  {
+   "id": "short-credential-id",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "credential id is 8 bytes (WebAuthn requires at least 16)",
+   "cbor": "8600687072662d736c6f7450e925e19216b213b4c2e8e88780af1379747661756c742e6578616d706c652e74732e6e6574481806c60139cab4b458202e49f95cd72b70afdb562c4528c480691b1e0c9ab37e725257345bc531d2197c"
+  },
+  {
+   "id": "wrong-suite",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "suite_id is 1; only the draft suite 0 is valid before release 1.0",
+   "cbor": "8601687072662d736c6f7450e925e19216b213b4c2e8e88780af1379747661756c742e6578616d706c652e74732e6e657458201806c60139cab4b495e1ff5b6f935926c0de64667c0eb85e5316cad24c5c78c658202e49f95cd72b70afdb562c4528c480691b1e0c9ab37e725257345bc531d2197c"
+  },
+  {
+   "id": "wrong-struct-type",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "struct_type names a different structure",
+   "cbor": "86006a7072662d736c6f742d7850e925e19216b213b4c2e8e88780af1379747661756c742e6578616d706c652e74732e6e657458201806c60139cab4b495e1ff5b6f935926c0de64667c0eb85e5316cad24c5c78c658202e49f95cd72b70afdb562c4528c480691b1e0c9ab37e725257345bc531d2197c"
+  },
+  {
+   "id": "extra-element",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "one element too many (closed schema)",
+   "cbor": "8700687072662d736c6f7450e925e19216b213b4c2e8e88780af1379747661756c742e6578616d706c652e74732e6e657458201806c60139cab4b495e1ff5b6f935926c0de64667c0eb85e5316cad24c5c78c658202e49f95cd72b70afdb562c4528c480691b1e0c9ab37e725257345bc531d2197c00"
+  },
+  {
+   "id": "missing-last-element",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "the last element is missing",
+   "cbor": "8500687072662d736c6f7450e925e19216b213b4c2e8e88780af1379747661756c742e6578616d706c652e74732e6e657458201806c60139cab4b495e1ff5b6f935926c0de64667c0eb85e5316cad24c5c78c6"
+  },
+  {
+   "id": "undefined-element",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "an element is the simple value 'undefined'",
+   "cbor": "8700687072662d736c6f7450e925e19216b213b4c2e8e88780af1379747661756c742e6578616d706c652e74732e6e657458201806c60139cab4b495e1ff5b6f935926c0de64667c0eb85e5316cad24c5c78c658202e49f95cd72b70afdb562c4528c480691b1e0c9ab37e725257345bc531d2197cf7"
+  },
+  {
+   "id": "trailing-byte",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "one extra byte (0x00) after the top-level item",
+   "cbor": "8600687072662d736c6f7450e925e19216b213b4c2e8e88780af1379747661756c742e6578616d706c652e74732e6e657458201806c60139cab4b495e1ff5b6f935926c0de64667c0eb85e5316cad24c5c78c658202e49f95cd72b70afdb562c4528c480691b1e0c9ab37e725257345bc531d2197c00"
+  }
+ ]
+}
