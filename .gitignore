@@ -6,3 +6,6 @@ dist/
 .claude/worktrees/
 /fuzz/artifacts/
 coverage/
+test-results/
+playwright-report/
+/supply-chain/.cache/

@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "PassReach (pre-alpha skeleton)",
+  "version": "0.0.0",
+  "description": "Placeholder build of the PassReach extension. It has no function yet.",
+  "action": {
+    "default_title": "PassReach",
+    "default_popup": "popup.html"
+  }
+}
