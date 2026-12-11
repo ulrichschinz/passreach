@@ -100,17 +100,21 @@ impl Drop for Derived {
 }
 
 fn derive(key: &[u8; KEY_LEN], nonce: &[u8; NONCE_LEN], aad: &[u8]) -> Derived {
-    let h_aad = h32(aad);
+    derive_from_digest(key, nonce, &h32(aad))
+}
+
+/// Derivation with `h_aad` given directly. `aad` enters the construction only through this digest.
+fn derive_from_digest(key: &[u8; KEY_LEN], nonce: &[u8; NONCE_LEN], h_aad: &[u8; 32]) -> Derived {
     // Empty salt: RFC 5869 defines it as HashLen (64) zero bytes.
     let hk = Hkdf::<Sha512>::new(None, key);
     let mut k_enc = [0u8; 32];
     let mut commit = [0u8; COMMIT_LEN];
-    hk.expand_multi_info(&[LABEL_ENC, &[0u8], nonce, &h_aad], &mut k_enc)
+    hk.expand_multi_info(&[LABEL_ENC, &[0u8], nonce, h_aad], &mut k_enc)
         .expect("32 bytes is a valid HKDF-SHA-512 output length");
-    hk.expand_multi_info(&[LABEL_COMMIT, &[0u8], nonce, &h_aad], &mut commit)
+    hk.expand_multi_info(&[LABEL_COMMIT, &[0u8], nonce, h_aad], &mut commit)
         .expect("32 bytes is a valid HKDF-SHA-512 output length");
     let mut aad_prime = [0u8; 64];
-    aad_prime[..32].copy_from_slice(&h_aad);
+    aad_prime[..32].copy_from_slice(h_aad);
     aad_prime[32..].copy_from_slice(&commit);
     Derived {
         k_enc,
@@ -162,11 +166,23 @@ pub fn open(
     nonce: &[u8],
     ct: &[u8],
 ) -> Result<Vec<u8>, Error> {
+    open_with_digest(key, &h32(aad), commit, nonce, ct)
+}
+
+/// `open` with the AAD digest given directly (the attacker's view in the tests: he can pick a
+/// digest without knowing a preimage). Not public.
+fn open_with_digest(
+    key: &[u8; KEY_LEN],
+    h_aad: &[u8; 32],
+    commit: &[u8],
+    nonce: &[u8],
+    ct: &[u8],
+) -> Result<Vec<u8>, Error> {
     if commit.len() != COMMIT_LEN || ct.len() < TAG_LEN || ct.len() - TAG_LEN > MAX_PLAINTEXT_LEN {
         return Err(Error::Decrypt);
     }
     let nonce: &[u8; NONCE_LEN] = nonce.try_into().map_err(|_| Error::Decrypt)?;
-    let d = derive(key, nonce, aad);
+    let d = derive_from_digest(key, nonce, h_aad);
 
     if !bool::from(d.commit.ct_eq(commit)) {
         return Err(Error::Decrypt);

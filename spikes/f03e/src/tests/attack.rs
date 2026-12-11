@@ -12,7 +12,7 @@
 use super::fp::{aead_mac_blocks, Fe, PolyKey};
 use super::{bytes, raw_open};
 use crate::trace::inner_calls;
-use crate::{derive, h32, open, Error, LABEL_COMMIT, LABEL_ENC};
+use crate::{derive, h32, open, open_with_digest, seal, Error, LABEL_COMMIT, LABEL_ENC};
 use chacha20::cipher::{KeyIvInit, StreamCipher};
 use chacha20::XChaCha20;
 use hkdf::Hkdf;
@@ -182,6 +182,24 @@ fn original_s2_open_with_digest(
     c == *commit && raw_open(&k_enc, nonce, &[&h_aad[..], &commit[..]].concat(), ct).is_some()
 }
 
+/// Given a 32-byte AAD digest and the one-time Poly1305 key, returns a different digest with the
+/// same Poly1305 contribution. The digest occupies MAC blocks 1 and 2, contribution
+/// r^(N-1) * (c1*r + c2): any (c1 + d, c2 - d*r) with both halves below 2^128 gives the same tag.
+fn swap_digest(h1: &[u8; 32], pk: PolyKey) -> [u8; 32] {
+    let (lo, hi) = (
+        u128::from_le_bytes(h1[..16].try_into().unwrap()),
+        u128::from_le_bytes(h1[16..].try_into().unwrap()),
+    );
+    let h2 = (1u128..200)
+        .find_map(|d| {
+            let lo2 = lo.checked_add(d)?;
+            let (hi2, top) = Fe::new(hi, 0).sub(Fe::new(d, 0).mul(pk.r)).parts();
+            (top == 0).then(|| [lo2.to_le_bytes(), hi2.to_le_bytes()].concat())
+        })
+        .expect("about one in four d works");
+    h2.try_into().unwrap()
+}
+
 #[test]
 fn original_s2_does_not_bind_the_aad_digest_against_a_key_holder() {
     let key = bytes::<32>("vault key known to a malicious member");
@@ -198,24 +216,8 @@ fn original_s2_does_not_bind_the_aad_digest_against_a_key_holder() {
         &key, &h1, &commit, &nonce, &sealed
     ));
 
-    // The digest occupies MAC blocks 1 and 2: contribution r^(N-1) * (c1*r + c2).
-    // Any (c1 + d, c2 - d*r) with both halves below 2^128 gives the same tag.
-    let (lo, hi) = (
-        u128::from_le_bytes(h1[..16].try_into().unwrap()),
-        u128::from_le_bytes(h1[16..].try_into().unwrap()),
-    );
-    let mut tries = 0;
-    let h2 = (1u128..)
-        .find_map(|d| {
-            tries += 1;
-            let lo2 = lo.checked_add(d)?;
-            let (hi2, top) = Fe::new(hi, 0).sub(Fe::new(d, 0).mul(pk.r)).parts();
-            (top == 0).then(|| [lo2.to_le_bytes(), hi2.to_le_bytes()].concat())
-        })
-        .unwrap();
-    let h2: [u8; 32] = h2.try_into().unwrap();
+    let h2 = swap_digest(&h1, pk);
     assert_ne!(h1, h2);
-    assert!(tries < 200);
     assert!(
         original_s2_open_with_digest(&key, &h2, &commit, &nonce, &sealed),
         "original §2: same (commit, nonce, ct) accepted for a second AAD digest"
@@ -223,15 +225,33 @@ fn original_s2_does_not_bind_the_aad_digest_against_a_key_holder() {
     // => in the original, AAD binding against key holders is a collision search on the
     //    130-bit function g(aad) = lo(H(aad))*r + hi(H(aad)) mod p: about 2^65 hash calls.
 
-    // Recommended construction: the digest enters the HKDF info, so a different digest means a
-    // different commit and a different k_enc. Two digests can only share a (commit, nonce, ct)
-    // through a collision in the 256-bit commit.
-    let expand = |h: &[u8; 32]| {
-        let hk = Hkdf::<Sha512>::new(None, &key);
-        let mut c = [0u8; 32];
-        hk.expand_multi_info(&[LABEL_COMMIT, &[0u8], &nonce, h], &mut c)
-            .unwrap();
-        c
-    };
-    assert_ne!(expand(&h1), expand(&h2));
+    // Recommended construction, attacker in the best position: an honest sealing under aad1,
+    // and a second digest chosen with the SAME Poly1305 trick against the inner key of that
+    // message, so that the inner AEAD alone would accept it.
+    let aad1 = b"[0,\"record\",vault,item A,rev 5,kind item,epoch 1]";
+    let s = seal(
+        &key,
+        &nonce,
+        aad1,
+        b"0123456789abcdef0123456789abcdef0123456789abcdef",
+    );
+    let d = derive(&key, &nonce, aad1);
+    let (pk, _) = poly_key_and_keystream(&d.k_enc, &nonce, 0);
+    let h1 = h32(aad1);
+    let h2 = swap_digest(&h1, pk);
+    assert_ne!(h1, h2);
+    assert!(
+        raw_open(&d.k_enc, &nonce, &[&h2[..], &s.commit[..]].concat(), &s.ct).is_some(),
+        "the inner AEAD by itself still accepts the swapped digest"
+    );
+    // Control: the digest entry point opens the honest message.
+    assert!(open_with_digest(&key, &h1, &s.commit, &s.nonce, &s.ct).is_ok());
+    // The real check: `open` of the recommended construction rejects the swapped digest, and it
+    // does so at the commitment comparison (h2 gives another commit and another k_enc).
+    let before = inner_calls();
+    assert_eq!(
+        open_with_digest(&key, &h2, &s.commit, &s.nonce, &s.ct),
+        Err(Error::Decrypt)
+    );
+    assert_eq!(inner_calls(), before, "rejected before the inner AEAD");
 }
