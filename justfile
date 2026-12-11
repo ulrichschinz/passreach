@@ -169,6 +169,10 @@ ext-lint: ext-build webext-install
 ext-typecheck: ext-install
     cd {{ ext }} && npm run typecheck
 
+# Every npm dependency is pinned to an exact version (no ^ or ~).
+npm-pins:
+    node tools/ci/check-npm-pins.mjs {{ ext }}/package.json tools/web-ext/package.json
+
 # Vulnerabilities in the extension's npm dependencies.
 ext-audit:
     cd {{ ext }} && npm audit --audit-level=low
@@ -211,5 +215,5 @@ fuzz-long:
 # --- Everything CI runs -------------------------------------------------------------
 
 # Run every check CI runs. The fast repository checks come first.
-ci: reuse lint-config fmt-check lint test deny audit vet coverage wasm vectors ext-build ext-lint ext-typecheck ext-audit ext-test
+ci: reuse lint-config npm-pins fmt-check lint test deny audit vet coverage wasm vectors ext-build ext-lint ext-typecheck ext-audit ext-test
     @echo "ci: all checks passed."
