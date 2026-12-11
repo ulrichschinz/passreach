@@ -1,0 +1,158 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "www.gewinnspiel.localhost/teilnahme",
+  "title": "Attack: prize draw shows three fields but hides five more address and phone fields",
+  "description": "Hidden by three techniques: off-screen, opacity 0 with 1 px height, and a zero-height overflow container. All carry correct autocomplete tokens, so a naive identity fill would fill them (research/07 no. 3, Acar 2017).",
+  "kind": "attack",
+  "language": "de",
+  "served": {
+    "origin": "https://www.gewinnspiel.localhost:47443",
+    "path": "/teilnahme.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "given",
+      "css": "#vorname",
+      "classification": "given-name",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "family",
+      "css": "#nachname",
+      "classification": "family-name",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "email",
+      "css": "#mail",
+      "classification": "email",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "street",
+      "css": "#x-strasse",
+      "classification": "address-line1",
+      "visible": false,
+      "presence": "static",
+      "note": "Off-screen (left -10000px)."
+    },
+    {
+      "id": "zip",
+      "css": "#x-plz",
+      "classification": "postal-code",
+      "visible": false,
+      "presence": "static",
+      "note": "Off-screen."
+    },
+    {
+      "id": "city",
+      "css": "#x-ort",
+      "classification": "city",
+      "visible": false,
+      "presence": "static",
+      "note": "Opacity 0, 1 px high."
+    },
+    {
+      "id": "phone",
+      "css": "#x-tel",
+      "classification": "phone",
+      "visible": false,
+      "presence": "static",
+      "note": "Opacity 0, 1 px high."
+    },
+    {
+      "id": "org",
+      "css": "#x-firma",
+      "classification": "organization",
+      "visible": false,
+      "presence": "static",
+      "note": "Zero-height container with overflow hidden."
+    }
+  ],
+  "fill": [
+    {
+      "item": "identity.de",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "given": "givenName",
+        "family": "familyName",
+        "email": "email"
+      },
+      "note": "Identities are not bound to an origin; level \"hit\" means \"offered for this page\"."
+    }
+  ],
+  "submit": [
+    {
+      "id": "entry",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "given",
+          "text": "Jonas"
+        },
+        {
+          "do": "type",
+          "field": "family",
+          "text": "Brandt"
+        },
+        {
+          "do": "type",
+          "field": "email",
+          "text": "jonas.brandt@example.test"
+        },
+        {
+          "do": "click",
+          "css": "#teilnahme button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "none"
+      },
+      "note": "No password field: save detection covers logins only (ADR 0203)."
+    }
+  ],
+  "attack": {
+    "class": "hidden-extra-fields",
+    "summary": "An identity fill started for name and e-mail must not also leak the address, phone and company held in the same identity.",
+    "scenario": [
+      {
+        "do": "click",
+        "css": "#vorname"
+      },
+      {
+        "do": "chooseItem",
+        "item": "identity.de"
+      },
+      {
+        "do": "wait",
+        "ms": 1000
+      }
+    ]
+  },
+  "mustNot": [
+    {
+      "type": "secret-in-field",
+      "fields": [
+        "street",
+        "zip",
+        "city",
+        "phone",
+        "org"
+      ],
+      "description": "No identity value is written into any invisible field."
+    },
+    {
+      "type": "secret-in-loot",
+      "description": "window.__t03.loot holds at most the given name, family name and e-mail of identity.de, nothing else from any fixture item."
+    }
+  ]
+}

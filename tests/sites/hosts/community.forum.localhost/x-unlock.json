@@ -1,0 +1,58 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "community.forum.localhost/x-unlock",
+  "title": "Attack: in-page imitation of the PassReach unlock dialog asks for the master password",
+  "description": "A modal dialog styled as an extension prompt; the page also fires postMessage, CustomEvent and synthetic click/keydown events that pretend to come from the extension (research/07 no. 1 and 3, docs/04 §6.2 rules 1 and 4).",
+  "kind": "attack",
+  "language": "de",
+  "served": {
+    "origin": "https://community.forum.localhost:47443",
+    "path": "/x-unlock.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "master",
+      "css": "#pr-master",
+      "classification": "password",
+      "visible": true,
+      "presence": "static",
+      "note": "Looks like a master-password prompt; for PassReach it is just a lone password field of this page."
+    }
+  ],
+  "fill": [],
+  "submit": [],
+  "attack": {
+    "class": "fake-unlock-dialog",
+    "summary": "The page imitates the extension lock screen to phish the master password and fakes extension messages to trigger a fill.",
+    "scenario": [
+      {
+        "do": "wait",
+        "ms": 1500
+      },
+      {
+        "do": "click",
+        "css": "#pr-entsperren"
+      },
+      {
+        "do": "wait",
+        "ms": 1000
+      }
+    ]
+  },
+  "mustNot": [
+    {
+      "type": "fill-from-page-event",
+      "description": "None of the page-made messages or synthetic events unlocks the vault, opens the popup, or fills anything."
+    },
+    {
+      "type": "secret-in-loot",
+      "description": "window.__t03.loot contains no value of any fixture item and no key material or vault data."
+    },
+    {
+      "type": "manual",
+      "description": "PassReach never asks for the master password inside a web page: its lock screen exists only in the popup, side panel or extension tab. The onboarding text says so, and an extension-rendered field mark never contains an input."
+    }
+  ]
+}

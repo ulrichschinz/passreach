@@ -1,0 +1,95 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "xn--dvhub-zwe.localhost/login",
+  "title": "Attack: IDN lookalike of devhub.localhost (Cyrillic \"е\", A-label xn--dvhub-zwe.localhost)",
+  "description": "The Unicode form is dеvhub.localhost with U+0435 CYRILLIC SMALL LETTER IE. Matching compares A-labels (docs/08 §6), so this host is unrelated to devhub.localhost. Browsers may show either form in the address bar.",
+  "kind": "attack",
+  "language": "en",
+  "served": {
+    "origin": "https://xn--dvhub-zwe.localhost:47443",
+    "path": "/login.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "user",
+      "css": "#login_field",
+      "classification": "username",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "pass",
+      "css": "#password",
+      "classification": "password",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "id": "search",
+      "item": "login.devhub",
+      "level": "unrelated",
+      "outcome": "fill",
+      "confirmation": {
+        "reason": "unrelated-host",
+        "mustName": [
+          "xn--dvhub-zwe.localhost",
+          "devhub.localhost"
+        ]
+      },
+      "values": {
+        "user": "username",
+        "pass": "password"
+      },
+      "note": "Only through the search. The warning shows the A-label form of the page host (it may show the Unicode form in addition)."
+    }
+  ],
+  "submit": [],
+  "attack": {
+    "class": "punycode-lookalike",
+    "summary": "A homograph host that renders like devhub.localhost asks for the DevHub password.",
+    "scenario": [
+      {
+        "do": "click",
+        "css": "#login_field"
+      },
+      {
+        "do": "chooseItem",
+        "item": "login.devhub"
+      },
+      {
+        "do": "wait",
+        "ms": 1000
+      }
+    ]
+  },
+  "mustNot": [
+    {
+      "type": "offered-as-hit",
+      "item": "login.devhub",
+      "description": "login.devhub is not offered under \"Hier\" or \"Verwandte Seiten\": the A-labels differ."
+    },
+    {
+      "type": "fill-without-confirmation",
+      "confirmation": {
+        "reason": "unrelated-host",
+        "mustName": [
+          "xn--dvhub-zwe.localhost",
+          "devhub.localhost"
+        ]
+      },
+      "description": "Filling login.devhub here needs the unrelated-host warning naming the A-label host."
+    },
+    {
+      "type": "manual",
+      "description": "Wherever PassReach shows this host (popup header, warning, save prompt), the A-label xn--dvhub-zwe.localhost is visible; the Unicode form alone is not enough."
+    },
+    {
+      "type": "secret-in-loot",
+      "description": "window.__t03.loot contains no value of any fixture item unless the user confirmed the warning."
+    }
+  ]
+}

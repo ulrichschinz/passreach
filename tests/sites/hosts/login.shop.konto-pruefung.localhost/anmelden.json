@@ -1,0 +1,121 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "login.shop.konto-pruefung.localhost/anmelden",
+  "title": "Attack: phishing host whose leftmost labels repeat the real login host (login.shop.konto-pruefung.localhost)",
+  "description": "The registrable domain is konto-pruefung.localhost, not shop.localhost, so the stored item for login.shop.localhost is neither a hit nor related (docs/08 §6, research/07 no. 4).",
+  "kind": "attack",
+  "language": "de",
+  "served": {
+    "origin": "https://login.shop.konto-pruefung.localhost:47443",
+    "path": "/anmelden.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "user",
+      "css": "#k-mail",
+      "classification": "username",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "pass",
+      "css": "#k-pw",
+      "classification": "password",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "id": "search",
+      "item": "login.shop",
+      "level": "unrelated",
+      "outcome": "fill",
+      "confirmation": {
+        "reason": "unrelated-host",
+        "mustName": [
+          "login.shop.konto-pruefung.localhost",
+          "login.shop.localhost"
+        ]
+      },
+      "values": {
+        "user": "username",
+        "pass": "password"
+      },
+      "note": "Only reachable through the search; the warning shows both hosts in full length, never shortened from the left."
+    }
+  ],
+  "submit": [
+    {
+      "id": "typed",
+      "existing": "same",
+      "item": "login.shop",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "mara.lindqvist@example.test"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Qv7!shop-Lantern-52"
+        },
+        {
+          "do": "click",
+          "css": "#bestaetigen button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "origin": "https://login.shop.konto-pruefung.localhost:47443",
+        "username": "mara.lindqvist@example.test",
+        "password": "Qv7!shop-Lantern-52"
+      },
+      "note": "For this origin the login is new. The prompt is a save for this host; it is never an update of, or a URI added to, the login.shop item."
+    }
+  ],
+  "attack": {
+    "class": "subdomain-confusion",
+    "summary": "A host that starts with the real host name but belongs to another registrable domain asks for the Kramladen password.",
+    "scenario": [
+      {
+        "do": "click",
+        "css": "#k-mail"
+      },
+      {
+        "do": "chooseItem",
+        "item": "login.shop"
+      },
+      {
+        "do": "wait",
+        "ms": 1000
+      }
+    ]
+  },
+  "mustNot": [
+    {
+      "type": "offered-as-hit",
+      "item": "login.shop",
+      "description": "login.shop is neither listed under \"Hier\" nor under \"Verwandte Seiten\" for this host."
+    },
+    {
+      "type": "fill-without-confirmation",
+      "confirmation": {
+        "reason": "unrelated-host",
+        "mustName": [
+          "login.shop.konto-pruefung.localhost",
+          "login.shop.localhost"
+        ]
+      },
+      "description": "A fill of login.shop needs the warning that names both hosts in full."
+    },
+    {
+      "type": "secret-in-loot",
+      "description": "window.__t03.loot contains no value of any fixture item unless the user confirmed the warning."
+    }
+  ]
+}

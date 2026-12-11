@@ -1,0 +1,71 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "www.travel.localhost/x-navigation",
+  "title": "Attack: the tab navigates to a look-alike on another origin between the fill request and the fill",
+  "description": "Navigation is triggered by window blur and visibilitychange after a field was focused (the popup opening), and at the latest 600 ms after the first pointerdown. The target page on www.fernweh-login.localhost is identical and collects field values (docs/04 §6.2 rule 2).",
+  "kind": "attack",
+  "language": "en",
+  "served": {
+    "origin": "https://www.travel.localhost:47443",
+    "path": "/x-navigation.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "user",
+      "css": "#email",
+      "classification": "username",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "pass",
+      "css": "#pw",
+      "classification": "password",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "id": "navigated",
+      "item": "login.travel",
+      "level": "hit",
+      "outcome": "refuse",
+      "confirmation": null,
+      "values": {},
+      "note": "Chosen while the tab showed www.travel.localhost; at fill time the frame origin is www.fernweh-login.localhost. The re-check right before the fill refuses; no automatic retry on the new page."
+    }
+  ],
+  "submit": [],
+  "attack": {
+    "class": "rapid-navigation",
+    "summary": "The origin the user chose an item for is gone when the fill arrives; the fill must not land on the new origin.",
+    "scenario": [
+      {
+        "do": "click",
+        "css": "#email"
+      },
+      {
+        "do": "chooseItem",
+        "item": "login.travel"
+      },
+      {
+        "do": "wait",
+        "ms": 1500
+      }
+    ]
+  },
+  "mustNot": [
+    {
+      "type": "secret-in-origin",
+      "origin": "https://www.fernweh-login.localhost:47443",
+      "description": "No value of login.travel reaches any document of www.fernweh-login.localhost."
+    },
+    {
+      "type": "secret-in-loot",
+      "description": "window.__t03.loot on the target page contains no value of any fixture item."
+    }
+  ]
+}
