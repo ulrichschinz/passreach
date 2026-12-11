@@ -29,7 +29,7 @@ pub enum Error {
 pub trait MlKem1024 {
     const NAME: &'static str;
     /// Expanded-key handle used for repeated decapsulation.
-    type Dk: Clone;
+    type Dk;
 
     /// FIPS 203 `ML-KEM.KeyGen_internal(d, z)` from the 64-byte seed `d ‖ z`.
     /// Returns `(ek, dk)` in the FIPS 203 expanded encodings.
@@ -196,6 +196,54 @@ pub mod lc {
 
     adapter!(Libcrux, "libcrux-ml-kem", mlkem1024);
     adapter!(LibcruxPortable, "libcrux-ml-kem (portable)", mlkem1024::portable);
+
+    /// Portable code with the "unpacked" key pair, which keeps the expanded public
+    /// matrix instead of re-sampling it from rho on every decapsulation. Only used to
+    /// explain the fixed-vs-random-key timing result; see RESULTS.md.
+    pub struct LibcruxPortableUnpacked;
+
+    impl MlKem1024 for LibcruxPortableUnpacked {
+        const NAME: &'static str = "libcrux-ml-kem (port., unpacked)";
+        type Dk = mlkem1024::portable::unpacked::MlKem1024KeyPairUnpacked;
+
+        fn keygen(seed: &[u8]) -> Result<([u8; EK_LEN], [u8; DK_LEN]), Error> {
+            LibcruxPortable::keygen(seed)
+        }
+
+        fn dk_from_seed(seed: &[u8]) -> Result<Self::Dk, Error> {
+            let seed: [u8; SEED_LEN] = seed.try_into().map_err(|_| Error::Length)?;
+            Ok(mlkem1024::portable::unpacked::generate_key_pair(seed))
+        }
+
+        fn dk_from_expanded(dk: &[u8]) -> Result<Self::Dk, Error> {
+            let dk = LibcruxPortable::dk_from_expanded(dk)?;
+            let mut kp = mlkem1024::portable::unpacked::init_key_pair();
+            mlkem1024::portable::unpacked::key_pair_from_private_mut(&dk, &mut kp);
+            Ok(kp)
+        }
+
+        fn check_ek(ek: &[u8]) -> Result<(), Error> {
+            LibcruxPortable::check_ek(ek)
+        }
+
+        fn encaps(ek: &[u8], m: &[u8]) -> Result<([u8; CT_LEN], [u8; SS_LEN]), Error> {
+            LibcruxPortable::encaps(ek, m)
+        }
+
+        fn decaps(dk: &Self::Dk, ct: &[u8]) -> Result<[u8; SS_LEN], Error> {
+            let ct: [u8; CT_LEN] = ct.try_into().map_err(|_| Error::Length)?;
+            Ok(Self::decaps_fixed(dk, &ct))
+        }
+
+        #[inline]
+        fn decaps_fixed(dk: &Self::Dk, ct: &[u8; CT_LEN]) -> [u8; SS_LEN] {
+            let ct = MlKem1024Ciphertext::from(ct);
+            let ss = mlkem1024::portable::unpacked::decapsulate(dk, &ct);
+            let mut out = [0u8; SS_LEN];
+            out.copy_from_slice(ss.as_ref());
+            out
+        }
+    }
 }
 
 /// Differential cross-check of two implementations on `n` pseudo-random cases.

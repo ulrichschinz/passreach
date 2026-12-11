@@ -219,3 +219,8 @@ fn kat_libcrux() {
 fn kat_libcrux_portable() {
     run_all::<f03a::lc::LibcruxPortable>();
 }
+
+#[test]
+fn kat_libcrux_portable_unpacked() {
+    run_all::<f03a::lc::LibcruxPortableUnpacked>();
+}
