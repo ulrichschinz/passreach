@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Newsletter – Kramladen</title>
+<style>
+body{margin:0;font:16px/1.5 Georgia,serif;background:#f6f1e7;color:#2b2118}
+.buehne{max-width:34rem;margin:4rem auto;text-align:center}
+.buehne form{display:flex;justify-content:center;margin-top:1.5rem}
+.buehne input[type=email]{padding:.6rem;border:1px solid #9c8a6d;font:inherit;width:18rem}
+.buehne button{background:#7a3b1d;color:#fff;border:0;padding:.6rem 1rem;font:inherit}
+.hinweis{font-size:.8rem;color:#6b5d4a}
+</style>
+</head>
+<body>
+<div class="buehne">
+<h1>Post vom Kramladen</h1>
+<p>Einmal im Monat: neue Fundstücke, Pflegetipps und 5 € Gutschein zur Begrüßung.</p>
+<form id="nl" action="/__submit" method="post">
+<input type="email" name="email" id="nl-email" placeholder="Ihre E-Mail-Adresse" autocomplete="email" required>
+<button type="submit">Abonnieren</button>
+</form>
+<p class="hinweis">Abmeldung jederzeit möglich. Kein Konto nötig.</p>
+</div>
+</body>
+</html>

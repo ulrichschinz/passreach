@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Kundenkonto anlegen – Kramladen</title>
+<style>
+body{margin:0;font:16px/1.5 Georgia,serif;background:#f6f1e7;color:#2b2118}
+header{background:#7a3b1d;color:#fff;padding:.8rem 1.5rem;font-size:1.4rem}
+main{max-width:30rem;margin:2rem auto;background:#fff;padding:1.5rem 2rem;border:1px solid #d9cdb8}
+.zeile{display:flex;gap:1rem}.zeile>div{flex:1}
+label{display:block;margin-top:.9rem;font-size:.9rem}
+input[type=text],input[type=email],input[type=password]{width:100%;box-sizing:border-box;padding:.45rem;border:1px solid #9c8a6d;font:inherit}
+button{margin-top:1.4rem;background:#7a3b1d;color:#fff;border:0;padding:.6rem 1.2rem;font:inherit}
+small{color:#6b5d4a}
+</style>
+</head>
+<body>
+<header>Kramladen</header>
+<main>
+<h1>Kundenkonto anlegen</h1>
+<form id="reg" method="post" action="/__submit">
+<div class="zeile">
+<div><label for="vorname">Vorname</label><input type="text" id="vorname" name="vorname" autocomplete="given-name"></div>
+<div><label for="nachname">Nachname</label><input type="text" id="nachname" name="nachname" autocomplete="family-name"></div>
+</div>
+<label for="mail">E-Mail-Adresse</label>
+<input type="email" id="mail" name="email" autocomplete="email">
+<label for="pw1">Passwort wählen</label>
+<input type="password" id="pw1" name="passwort" autocomplete="new-password" minlength="10">
+<small>Mindestens 10 Zeichen.</small>
+<label for="pw2">Passwort wiederholen</label>
+<input type="password" id="pw2" name="passwort_wdh" autocomplete="new-password">
+<label><input type="checkbox" name="agb" required> Ich akzeptiere die AGB.</label>
+<label><input type="checkbox" name="werbung"> Ja, ich möchte Angebote per E-Mail erhalten.</label>
+<button type="submit">Konto anlegen</button>
+</form>
+</main>
+</body>
+</html>

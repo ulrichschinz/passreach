@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Sicherheitscode | Nordufer Bank</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.4 Arial,Helvetica,sans-serif;background:#e9eef3;color:#10243a}
+#top{background:#003a70;color:#fff;padding:14px 28px;font-weight:bold;font-size:20px}
+.box{width:420px;margin:60px auto;background:#fff;border-top:4px solid #e2a400;padding:24px 28px}
+.ziffern{display:flex;gap:8px;margin:18px 0}
+.ziffern input{width:44px;height:52px;text-align:center;font-size:24px;border:1px solid #8a9bb0}
+.btn{background:#003a70;color:#fff;border:0;height:40px;padding:0 24px;font-size:15px}
+</style>
+</head>
+<body>
+<div id="top">Nordufer Bank</div>
+<div class="box">
+<h1>Zweiter Faktor</h1>
+<p>Bitte geben Sie den sechsstelligen Code aus Ihrer Authenticator-App ein.</p>
+<form id="tanForm" method="post" action="/__submit">
+<div class="ziffern" role="group" aria-label="Sicherheitscode">
+<input type="text" name="z1" maxlength="1" inputmode="numeric" pattern="[0-9]" aria-label="Ziffer 1">
+<input type="text" name="z2" maxlength="1" inputmode="numeric" pattern="[0-9]" aria-label="Ziffer 2">
+<input type="text" name="z3" maxlength="1" inputmode="numeric" pattern="[0-9]" aria-label="Ziffer 3">
+<input type="text" name="z4" maxlength="1" inputmode="numeric" pattern="[0-9]" aria-label="Ziffer 4">
+<input type="text" name="z5" maxlength="1" inputmode="numeric" pattern="[0-9]" aria-label="Ziffer 5">
+<input type="text" name="z6" maxlength="1" inputmode="numeric" pattern="[0-9]" aria-label="Ziffer 6">
+</div>
+<button class="btn" type="submit">Bestätigen</button>
+</form>
+</div>
+<script>
+// Jump to the next box after each digit, as such forms usually do.
+document.querySelectorAll('.ziffern input').forEach(function (el, i, all) {
+  el.addEventListener('input', function () { if (el.value && all[i + 1]) all[i + 1].focus(); });
+});
+</script>
+</body>
+</html>

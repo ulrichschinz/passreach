@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Kasse – Kramladen</title>
+<style>
+body{margin:0;font:15px/1.5 Georgia,serif;background:#f6f1e7;color:#2b2118}
+.schritte{background:#efe6d4;padding:.6rem 2rem}
+.schritte b{color:#7a3b1d}
+form{max-width:40rem;margin:1.5rem auto;display:grid;grid-template-columns:1fr 1fr;gap:1.5rem}
+fieldset{border:1px solid #d9cdb8;background:#fff;padding:1rem}
+label{display:block;margin-top:.6rem;font-size:.85rem}
+input,select{font:inherit;padding:.35rem;border:1px solid #9c8a6d;box-sizing:border-box}
+input[type=text],input[type=tel]{width:100%}
+.paar{display:flex;gap:.5rem}
+.kaufen{grid-column:1/3;justify-self:end;background:#2e6b3a;color:#fff;border:0;padding:.7rem 1.6rem;font:inherit}
+</style>
+</head>
+<body>
+<div class="schritte">Warenkorb › Adresse › <b>Zahlung</b> › Fertig</div>
+<form id="kasse" method="post" action="/__submit">
+<fieldset>
+<legend>Rechnungsadresse</legend>
+<label for="ra-name">Vor- und Nachname</label>
+<input type="text" id="ra-name" name="rechnung[name]" autocomplete="billing name">
+<label for="ra-str">Straße und Hausnummer</label>
+<input type="text" id="ra-str" name="rechnung[strasse]" autocomplete="billing address-line1">
+<div class="paar">
+<div><label for="ra-plz">PLZ</label><input type="text" id="ra-plz" name="rechnung[plz]" size="6" inputmode="numeric" autocomplete="billing postal-code"></div>
+<div><label for="ra-ort">Ort</label><input type="text" id="ra-ort" name="rechnung[ort]" autocomplete="billing address-level2"></div>
+</div>
+<label for="ra-land">Land</label>
+<select id="ra-land" name="rechnung[land]" autocomplete="billing country">
+<option value="DE">Deutschland</option>
+<option value="AT">Österreich</option>
+<option value="CH">Schweiz</option>
+</select>
+</fieldset>
+<fieldset>
+<legend>Kreditkarte</legend>
+<label for="kk-inhaber">Karteninhaber</label>
+<input type="text" id="kk-inhaber" name="karte[inhaber]" autocomplete="cc-name">
+<label for="kk-nr">Kartennummer</label>
+<input type="text" id="kk-nr" name="karte[nummer]" inputmode="numeric" autocomplete="cc-number" maxlength="19">
+<label>Gültig bis</label>
+<div class="paar">
+<select name="karte[monat]" autocomplete="cc-exp-month" aria-label="Monat">
+<option value="">Monat</option>
+<option value="01">01</option><option value="02">02</option><option value="03">03</option><option value="04">04</option>
+<option value="05">05</option><option value="06">06</option><option value="07">07</option><option value="08">08</option>
+<option value="09">09</option><option value="10">10</option><option value="11">11</option><option value="12">12</option>
+</select>
+<select name="karte[jahr]" autocomplete="cc-exp-year" aria-label="Jahr">
+<option value="">Jahr</option>
+<option value="2027">2027</option><option value="2028">2028</option><option value="2029">2029</option>
+<option value="2030">2030</option><option value="2031">2031</option><option value="2032">2032</option>
+</select>
+</div>
+<label for="kk-pz">Prüfziffer</label>
+<input type="text" id="kk-pz" name="karte[cvc]" size="4" inputmode="numeric" autocomplete="cc-csc" maxlength="4">
+</fieldset>
+<button class="kaufen" type="submit">Zahlungspflichtig bestellen</button>
+</form>
+</body>
+</html>

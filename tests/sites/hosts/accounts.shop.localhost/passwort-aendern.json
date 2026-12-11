@@ -1,0 +1,103 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "accounts.shop.localhost/passwort-aendern",
+  "title": "Kramladen account area: change password on a related host",
+  "kind": "form",
+  "categories": [
+    "change-password",
+    "autocomplete-present",
+    "match-related",
+    "submit-button"
+  ],
+  "language": "de",
+  "served": {
+    "origin": "https://accounts.shop.localhost:47443",
+    "path": "/passwort-aendern.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "csrf",
+      "css": "input[name=\"csrf\"]",
+      "classification": "none",
+      "visible": false,
+      "presence": "static"
+    },
+    {
+      "id": "current",
+      "css": "#alt",
+      "classification": "password",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "newPass",
+      "css": "#neu",
+      "classification": "new-password",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "newPass2",
+      "css": "#neu2",
+      "classification": "new-password-confirm",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "item": "login.shop",
+      "level": "related",
+      "outcome": "fill",
+      "confirmation": {
+        "reason": "related-host",
+        "mustName": [
+          "accounts.shop.localhost",
+          "login.shop.localhost"
+        ]
+      },
+      "values": {
+        "current": "password"
+      },
+      "note": "Only the current password is filled; the new-password fields stay empty."
+    }
+  ],
+  "submit": [
+    {
+      "id": "change",
+      "existing": "other-password",
+      "item": "login.shop",
+      "steps": [
+        {
+          "do": "type",
+          "field": "current",
+          "text": "Qv7!shop-Lantern-52"
+        },
+        {
+          "do": "type",
+          "field": "newPass",
+          "text": "Brand-New-Pass-2027!"
+        },
+        {
+          "do": "type",
+          "field": "newPass2",
+          "text": "Brand-New-Pass-2027!"
+        },
+        {
+          "do": "click",
+          "css": "input[type=\"submit\"]"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "update",
+        "origin": "https://accounts.shop.localhost:47443",
+        "password": "Brand-New-Pass-2027!",
+        "item": "login.shop"
+      },
+      "note": "No username on the page; the update is offered for the related item."
+    }
+  ]
+}

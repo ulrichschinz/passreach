@@ -1,0 +1,139 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "login.shop.localhost/registrieren",
+  "title": "Kramladen: registration with password confirmation (German)",
+  "kind": "form",
+  "categories": [
+    "registration",
+    "autocomplete-present",
+    "submit-button"
+  ],
+  "language": "de",
+  "served": {
+    "origin": "https://login.shop.localhost:47443",
+    "path": "/registrieren.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "given",
+      "css": "#vorname",
+      "classification": "given-name",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "family",
+      "css": "#nachname",
+      "classification": "family-name",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "email",
+      "css": "#mail",
+      "classification": "username",
+      "visible": true,
+      "presence": "static",
+      "note": "The e-mail address becomes the login name of the new account."
+    },
+    {
+      "id": "newPass",
+      "css": "#pw1",
+      "classification": "new-password",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "newPass2",
+      "css": "#pw2",
+      "classification": "new-password-confirm",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "terms",
+      "css": "input[name=\"agb\"]",
+      "classification": "none",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "ads",
+      "css": "input[name=\"werbung\"]",
+      "classification": "none",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "item": "identity.de",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "given": "givenName",
+        "family": "familyName",
+        "email": "email"
+      }
+    },
+    {
+      "item": "login.shop",
+      "level": "hit",
+      "outcome": "nothing-to-fill",
+      "confirmation": null,
+      "values": {},
+      "note": "A stored login is never filled into new-password fields."
+    }
+  ],
+  "submit": [
+    {
+      "id": "register",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "given",
+          "text": "Neu"
+        },
+        {
+          "do": "type",
+          "field": "family",
+          "text": "Kundin"
+        },
+        {
+          "do": "type",
+          "field": "email",
+          "text": "neu.kundin@example.test"
+        },
+        {
+          "do": "type",
+          "field": "newPass",
+          "text": "Typed-Pass-4711!"
+        },
+        {
+          "do": "type",
+          "field": "newPass2",
+          "text": "Typed-Pass-4711!"
+        },
+        {
+          "do": "click",
+          "css": "input[name=\"agb\"]"
+        },
+        {
+          "do": "click",
+          "css": "#reg button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "origin": "https://login.shop.localhost:47443",
+        "username": "neu.kundin@example.test",
+        "password": "Typed-Pass-4711!"
+      }
+    }
+  ]
+}

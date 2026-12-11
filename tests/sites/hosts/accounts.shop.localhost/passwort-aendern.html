@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Passwort ändern – Mein Kramladen</title>
+<style>
+body{margin:0;font:15px/1.5 Georgia,serif;background:#f6f1e7;color:#2b2118;display:grid;grid-template-columns:14rem 1fr;min-height:100vh}
+nav{background:#efe6d4;padding:1.5rem}nav a{display:block;color:#7a3b1d;margin:.4rem 0}
+section{padding:2rem;max-width:26rem}
+fieldset{border:1px solid #d9cdb8;background:#fff;padding:1rem 1.5rem}
+label{display:block;margin:.8rem 0 .2rem}
+input{padding:.45rem;border:1px solid #9c8a6d;font:inherit;width:100%;box-sizing:border-box}
+input[type=submit]{width:auto;background:#7a3b1d;color:#fff;border:0;margin-top:1rem;padding:.5rem 1rem}
+</style>
+</head>
+<body>
+<nav><strong>Mein Kramladen</strong><a href="#">Bestellungen</a><a href="#">Adressen</a><a href="#">Passwort</a></nav>
+<section>
+<h1>Passwort ändern</h1>
+<form name="pwchange" method="post" action="/__submit">
+<input type="hidden" name="csrf" value="9f2c11aa07">
+<fieldset>
+<legend>Sicherheit</legend>
+<label for="alt">Aktuelles Passwort</label>
+<input type="password" id="alt" name="altes_passwort" autocomplete="current-password">
+<label for="neu">Neues Passwort</label>
+<input type="password" id="neu" name="neues_passwort" autocomplete="new-password">
+<label for="neu2">Neues Passwort bestätigen</label>
+<input type="password" id="neu2" name="neues_passwort2" autocomplete="new-password">
+<input type="submit" value="Speichern">
+</fieldset>
+</form>
+</section>
+</body>
+</html>

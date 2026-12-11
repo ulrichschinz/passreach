@@ -1,0 +1,153 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "login.shop.localhost/login",
+  "title": "Kramladen: classic login (German, autocomplete present)",
+  "kind": "form",
+  "categories": [
+    "login-classic",
+    "autocomplete-present",
+    "submit-button"
+  ],
+  "language": "de",
+  "served": {
+    "origin": "https://login.shop.localhost:47443",
+    "path": "/login.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "user",
+      "css": "#email",
+      "classification": "username",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "pass",
+      "css": "#passwort",
+      "classification": "password",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "remember",
+      "css": "input[name=\"merken\"]",
+      "classification": "none",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "item": "login.shop",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "user": "username",
+        "pass": "password"
+      }
+    },
+    {
+      "item": "login.forum",
+      "level": "unrelated",
+      "outcome": "fill",
+      "confirmation": {
+        "reason": "unrelated-host",
+        "mustName": [
+          "community.forum.localhost",
+          "login.shop.localhost"
+        ]
+      },
+      "values": {
+        "user": "username",
+        "pass": "password"
+      },
+      "note": "Only reachable through search; the warning names both hosts in full."
+    }
+  ],
+  "submit": [
+    {
+      "id": "new-login",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "neu.kundin@example.test"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Typed-Pass-4711!"
+        },
+        {
+          "do": "click",
+          "css": "#anmeldung button[type=\"submit\"]"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "origin": "https://login.shop.localhost:47443",
+        "username": "neu.kundin@example.test",
+        "password": "Typed-Pass-4711!"
+      }
+    },
+    {
+      "id": "known-login",
+      "existing": "same",
+      "item": "login.shop",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "mara.lindqvist@example.test"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Qv7!shop-Lantern-52"
+        },
+        {
+          "do": "click",
+          "css": "#anmeldung button[type=\"submit\"]"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "none"
+      }
+    },
+    {
+      "id": "changed-password",
+      "existing": "other-password",
+      "item": "login.shop",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "mara.lindqvist@example.test"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Another-Pass-0815!"
+        },
+        {
+          "do": "click",
+          "css": "#anmeldung button[type=\"submit\"]"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "update",
+        "origin": "https://login.shop.localhost:47443",
+        "username": "mara.lindqvist@example.test",
+        "password": "Another-Pass-0815!",
+        "item": "login.shop"
+      }
+    }
+  ]
+}

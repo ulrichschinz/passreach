@@ -1,0 +1,151 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "pay.shop.localhost/kasse",
+  "title": "Kramladen checkout: billing address and credit card with month/year selects",
+  "kind": "form",
+  "categories": [
+    "card",
+    "identity",
+    "autocomplete-present",
+    "submit-button"
+  ],
+  "language": "de",
+  "served": {
+    "origin": "https://pay.shop.localhost:47443",
+    "path": "/kasse.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "name",
+      "css": "#ra-name",
+      "classification": "full-name",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "line1",
+      "css": "#ra-str",
+      "classification": "address-line1",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "zip",
+      "css": "#ra-plz",
+      "classification": "postal-code",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "city",
+      "css": "#ra-ort",
+      "classification": "city",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "country",
+      "css": "#ra-land",
+      "classification": "country",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "holder",
+      "css": "#kk-inhaber",
+      "classification": "card-holder",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "number",
+      "css": "#kk-nr",
+      "classification": "card-number",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "expMonth",
+      "css": "select[name=\"karte[monat]\"]",
+      "classification": "card-exp-month",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "expYear",
+      "css": "select[name=\"karte[jahr]\"]",
+      "classification": "card-exp-year",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "cvv",
+      "css": "#kk-pz",
+      "classification": "card-cvv",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "item": "card.visa",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "holder": "holder",
+        "number": "number",
+        "expMonth": "expMonth",
+        "expYear": "expYear",
+        "cvv": "cvv"
+      }
+    },
+    {
+      "item": "identity.de",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "name": "fullName",
+        "line1": "addressLine1",
+        "zip": "postalCode",
+        "city": "city",
+        "country": "countryCode"
+      }
+    }
+  ],
+  "submit": [
+    {
+      "id": "order",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "holder",
+          "text": "Neu Kundin"
+        },
+        {
+          "do": "type",
+          "field": "number",
+          "text": "4111111111111111"
+        },
+        {
+          "do": "type",
+          "field": "cvv",
+          "text": "123"
+        },
+        {
+          "do": "click",
+          "css": "#kasse button.kaufen"
+        }
+      ],
+      "detection": "none",
+      "prompt": {
+        "type": "none"
+      },
+      "note": "Save detection covers logins only (ADR 0203)."
+    }
+  ]
+}

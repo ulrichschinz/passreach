@@ -1,0 +1,88 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "banking.bank.localhost/pin-aendern",
+  "title": "Nordufer Bank: change PIN, table layout, three bare password fields",
+  "kind": "form",
+  "categories": [
+    "change-password",
+    "autocomplete-missing",
+    "label-nearby-text",
+    "submit-button"
+  ],
+  "language": "de",
+  "served": {
+    "origin": "https://banking.bank.localhost:47443",
+    "path": "/pin-aendern.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "current",
+      "css": "input[name=\"pinAlt\"]",
+      "classification": "password",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "newPass",
+      "css": "input[name=\"pinNeu1\"]",
+      "classification": "new-password",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "newPass2",
+      "css": "input[name=\"pinNeu2\"]",
+      "classification": "new-password-confirm",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "item": "login.bank",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "current": "password"
+      }
+    }
+  ],
+  "submit": [
+    {
+      "id": "change",
+      "existing": "other-password",
+      "item": "login.bank",
+      "steps": [
+        {
+          "do": "type",
+          "field": "current",
+          "text": "Tk3#bank-Harbor-19"
+        },
+        {
+          "do": "type",
+          "field": "newPass",
+          "text": "Brand-New-Pass-2027!"
+        },
+        {
+          "do": "type",
+          "field": "newPass2",
+          "text": "Brand-New-Pass-2027!"
+        },
+        {
+          "do": "click",
+          "css": "form[name=\"pinAendern\"] button[type=\"submit\"]"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "update",
+        "origin": "https://banking.bank.localhost:47443",
+        "password": "Brand-New-Pass-2027!",
+        "item": "login.bank"
+      }
+    }
+  ]
+}

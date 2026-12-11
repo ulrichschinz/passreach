@@ -1,0 +1,125 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "banking.bank.localhost/tan",
+  "title": "Nordufer Bank: authenticator code in six single-digit fields",
+  "kind": "form",
+  "categories": [
+    "totp-six",
+    "autocomplete-missing",
+    "submit-button"
+  ],
+  "language": "de",
+  "served": {
+    "origin": "https://banking.bank.localhost:47443",
+    "path": "/tan.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "d1",
+      "css": "input[name=\"z1\"]",
+      "classification": "totp-digit",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "d2",
+      "css": "input[name=\"z2\"]",
+      "classification": "totp-digit",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "d3",
+      "css": "input[name=\"z3\"]",
+      "classification": "totp-digit",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "d4",
+      "css": "input[name=\"z4\"]",
+      "classification": "totp-digit",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "d5",
+      "css": "input[name=\"z5\"]",
+      "classification": "totp-digit",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "d6",
+      "css": "input[name=\"z6\"]",
+      "classification": "totp-digit",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "item": "login.bank",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "d1": "totpDigit1",
+        "d2": "totpDigit2",
+        "d3": "totpDigit3",
+        "d4": "totpDigit4",
+        "d5": "totpDigit5",
+        "d6": "totpDigit6"
+      },
+      "note": "The page moves focus on every input event; all six boxes must still end up correct."
+    }
+  ],
+  "submit": [
+    {
+      "id": "code",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "d1",
+          "text": "1"
+        },
+        {
+          "do": "type",
+          "field": "d2",
+          "text": "2"
+        },
+        {
+          "do": "type",
+          "field": "d3",
+          "text": "3"
+        },
+        {
+          "do": "type",
+          "field": "d4",
+          "text": "4"
+        },
+        {
+          "do": "type",
+          "field": "d5",
+          "text": "5"
+        },
+        {
+          "do": "type",
+          "field": "d6",
+          "text": "6"
+        },
+        {
+          "do": "click",
+          "css": "#tanForm button"
+        }
+      ],
+      "detection": "none",
+      "prompt": {
+        "type": "none"
+      }
+    }
+  ]
+}

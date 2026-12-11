@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Anmeldung</title>
+<style>
+body{margin:0;padding:16px;font:14px Arial,Helvetica,sans-serif;background:#f4f7fa;color:#10243a}
+label{display:block;margin:10px 0 3px}
+input{width:100%;height:32px;border:1px solid #8a9bb0;box-sizing:border-box;padding:0 6px}
+button{margin-top:14px;background:#003a70;color:#fff;border:0;height:36px;width:100%}
+</style>
+</head>
+<body>
+<strong>Online-Banking</strong>
+<form method="post" action="/__submit">
+<label for="benutzer">Anmeldename</label>
+<input type="text" id="benutzer" name="benutzer" autocomplete="username">
+<label for="geheim">PIN</label>
+<input type="password" id="geheim" name="geheim" autocomplete="current-password">
+<button type="submit">Anmelden</button>
+</form>
+</body>
+</html>

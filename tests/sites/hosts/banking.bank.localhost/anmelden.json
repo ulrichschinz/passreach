@@ -1,0 +1,77 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "banking.bank.localhost/anmelden",
+  "title": "Nordufer Bank: login with account number and PIN, no autocomplete attributes",
+  "kind": "form",
+  "categories": [
+    "login-classic",
+    "autocomplete-missing",
+    "submit-button"
+  ],
+  "language": "de",
+  "served": {
+    "origin": "https://banking.bank.localhost:47443",
+    "path": "/anmelden.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "user",
+      "css": "input[name=\"ktonr\"]",
+      "classification": "username",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "pass",
+      "css": "input[name=\"pin\"]",
+      "classification": "password",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "item": "login.bank",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "user": "username",
+        "pass": "password"
+      },
+      "totpCopied": true,
+      "note": "No code field on this page: the current code is copied for 30 s."
+    }
+  ],
+  "submit": [
+    {
+      "id": "new-login",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "77001234"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Typed-Pass-4711!"
+        },
+        {
+          "do": "click",
+          "css": "button[name=\"loginButton\"]"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "origin": "https://banking.bank.localhost:47443",
+        "username": "77001234",
+        "password": "Typed-Pass-4711!"
+      }
+    }
+  ]
+}

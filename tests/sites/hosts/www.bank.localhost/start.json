@@ -1,0 +1,96 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "www.bank.localhost/start",
+  "title": "Nordufer Bank marketing page embedding the banking login in a cross-origin iframe",
+  "kind": "form",
+  "categories": [
+    "iframe-cross-origin",
+    "login-classic",
+    "submit-button"
+  ],
+  "language": "de",
+  "served": {
+    "origin": "https://www.bank.localhost:47443",
+    "path": "/start.html"
+  },
+  "render": "static",
+  "frames": {
+    "banking": {
+      "path": [
+        "#login-rahmen"
+      ],
+      "origin": "https://banking.bank.localhost:47443",
+      "sandbox": false,
+      "presence": "static"
+    }
+  },
+  "fields": [
+    {
+      "id": "user",
+      "frame": "banking",
+      "css": "#benutzer",
+      "classification": "username",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "pass",
+      "frame": "banking",
+      "css": "#geheim",
+      "classification": "password",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "item": "login.bank",
+      "level": "hit",
+      "frame": "banking",
+      "outcome": "fill",
+      "confirmation": {
+        "reason": "cross-origin-frame",
+        "mustName": [
+          "banking.bank.localhost"
+        ]
+      },
+      "values": {
+        "user": "username",
+        "pass": "password"
+      },
+      "note": "The item is a hit for the frame origin; because the frame is cross-origin to the top page, the confirmation names the frame host and the host permission is requested once."
+    }
+  ],
+  "submit": [
+    {
+      "id": "frame-login",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "77001234"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Typed-Pass-4711!"
+        },
+        {
+          "do": "click",
+          "frame": "banking",
+          "css": "button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "origin": "https://banking.bank.localhost:47443",
+        "username": "77001234",
+        "password": "Typed-Pass-4711!"
+      },
+      "note": "Saved for the frame origin, not for the top-level origin."
+    }
+  ]
+}

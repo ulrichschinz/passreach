@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>PIN ändern | Nordufer Bank</title>
+<style>
+body{margin:0;font:14px/1.4 Arial,Helvetica,sans-serif;background:#e9eef3;color:#10243a}
+#top{background:#003a70;color:#fff;padding:14px 28px;font-weight:bold;font-size:20px}
+#inhalt{margin:30px auto;width:620px;background:#fff;padding:20px 28px}
+table.formular td{padding:6px 10px 6px 0;vertical-align:middle}
+table.formular input{height:30px;border:1px solid #8a9bb0;padding:0 6px;width:220px}
+.btn{background:#003a70;color:#fff;border:0;height:36px;padding:0 20px}
+.grau{background:#fff;color:#003a70;border:1px solid #003a70;height:36px;padding:0 20px}
+</style>
+</head>
+<body>
+<div id="top">Nordufer Bank</div>
+<div id="inhalt">
+<h1>PIN ändern</h1>
+<form name="pinAendern" method="post" action="/__submit">
+<table class="formular">
+<tr><td>Bisherige PIN</td><td><input type="password" name="pinAlt"></td></tr>
+<tr><td>Neue PIN</td><td><input type="password" name="pinNeu1"></td></tr>
+<tr><td>Neue PIN (Wiederholung)</td><td><input type="password" name="pinNeu2"></td></tr>
+<tr><td></td><td><button class="btn" type="submit">PIN ändern</button> <button class="grau" type="reset">Abbrechen</button></td></tr>
+</table>
+</form>
+</div>
+</body>
+</html>

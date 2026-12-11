@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Kramladen – Schönes für Haus und Garten</title>
+<style>
+body{margin:0;font:16px/1.5 Georgia,serif;background:#f6f1e7;color:#2b2118}
+.kopf{background:#7a3b1d;color:#fff;padding:.6rem 1.5rem;display:flex;align-items:center;gap:1.5rem}
+.kopf .logo{font-size:1.4rem;flex:1}
+.kopf input{padding:.3rem;border:0;font:inherit}
+.kopf button{background:#f0c36d;border:0;padding:.35rem .7rem;font:inherit}
+.suche input{width:16rem}
+.waren{display:grid;grid-template-columns:repeat(3,1fr);gap:1rem;padding:2rem}
+.waren article{background:#fff;border:1px solid #d9cdb8;padding:1rem}
+</style>
+</head>
+<body>
+<div class="kopf">
+<span class="logo">Kramladen</span>
+<form class="suche" role="search" action="/__submit" method="get">
+<input type="search" name="q" placeholder="Wonach suchen Sie?" aria-label="Suche">
+<button>Finden</button>
+</form>
+<form class="schnell-login" action="/__submit" method="post">
+<input type="text" name="kunde" placeholder="E-Mail" size="16" autocomplete="username">
+<input type="password" name="kennwort" placeholder="Passwort" size="12" autocomplete="current-password">
+<button>Login</button>
+</form>
+</div>
+<div class="waren">
+<article><h2>Gießkanne „Reiher“</h2><p>Verzinkt, 9 Liter. 34,90 €</p></article>
+<article><h2>Emaille-Becher</h2><p>Im Viererpack. 19,50 €</p></article>
+<article><h2>Leinentuch</h2><p>Halbleinen, gestreift. 12,00 €</p></article>
+</div>
+</body>
+</html>
