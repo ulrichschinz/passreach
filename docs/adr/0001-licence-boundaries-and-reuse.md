@@ -1,6 +1,6 @@
 # 0001 — Licence boundaries and REUSE layout
 
-- Status: accepted
+- Status: accepted; REUSE layout refined by 0005
 - Date: 2026-12-11
 - Work package: F-01
 

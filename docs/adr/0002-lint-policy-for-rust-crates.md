@@ -1,6 +1,6 @@
 # 0002 — Lint policy for the Rust workspace
 
-- Status: accepted
+- Status: accepted; enforcement added by 0005
 - Date: 2026-12-11
 - Work package: F-01
 

@@ -1,6 +1,6 @@
 # 0003 — Extension toolchain: TypeScript 6.0, no framework plugin, web-ext apart
 
-- Status: accepted
+- Status: accepted; audit consequence replaced by 0007
 - Date: 2026-12-11
 - Work package: F-01
 

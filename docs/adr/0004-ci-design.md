@@ -1,6 +1,6 @@
 # 0004 — CI design
 
-- Status: accepted
+- Status: accepted; Firefox part superseded by 0008
 - Date: 2026-12-11
 - Work package: F-01
 
