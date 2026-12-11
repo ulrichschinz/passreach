@@ -41,23 +41,38 @@ fn bench<I: MlKem1024>() {
         seed
     };
     let line = |op: &str, (best, median): (f64, f64)| {
-        println!("speed native [{}] {op}: best {best:.1}, median {median:.1}", I::NAME);
+        println!(
+            "speed native [{}] {op}: best {best:.1}, median {median:.1}",
+            I::NAME
+        );
     };
-    let mut s = next_seed.clone();
-    line("keygen (seed -> ek, dk)", best_and_median(|| {
-        black_box(I::keygen(black_box(&s())).unwrap());
-    }));
-    let mut s = next_seed.clone();
-    line("encaps (incl. ek check)", best_and_median(|| {
-        black_box(I::encaps(black_box(&ek), &s()[..32]).unwrap());
-    }));
-    line("decaps (prepared key)", best_and_median(|| {
-        black_box(I::decaps_fixed(black_box(&dk), black_box(&ct)));
-    }));
-    line("seed -> key -> decaps", best_and_median(|| {
-        let dk = I::dk_from_seed(black_box(&next_seed())).unwrap();
-        black_box(I::decaps_fixed(&dk, black_box(&ct)));
-    }));
+    let mut s = next_seed;
+    line(
+        "keygen (seed -> ek, dk)",
+        best_and_median(|| {
+            black_box(I::keygen(black_box(&s())).unwrap());
+        }),
+    );
+    let mut s = next_seed;
+    line(
+        "encaps (incl. ek check)",
+        best_and_median(|| {
+            black_box(I::encaps(black_box(&ek), &s()[..32]).unwrap());
+        }),
+    );
+    line(
+        "decaps (prepared key)",
+        best_and_median(|| {
+            black_box(I::decaps_fixed(black_box(&dk), black_box(&ct)));
+        }),
+    );
+    line(
+        "seed -> key -> decaps",
+        best_and_median(|| {
+            let dk = I::dk_from_seed(black_box(&next_seed())).unwrap();
+            black_box(I::decaps_fixed(&dk, black_box(&ct)));
+        }),
+    );
 }
 
 fn main() {

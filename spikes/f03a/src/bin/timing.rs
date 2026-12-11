@@ -68,8 +68,11 @@ impl Test {
     ];
 }
 
+/// One pool entry: decapsulation handle and ciphertext.
+type Entry<I> = Box<(<I as MlKem1024>::Dk, [u8; CT_LEN])>;
+
 struct Pools<I: MlKem1024> {
-    classes: [Vec<Box<(I::Dk, [u8; CT_LEN])>>; 2],
+    classes: [Vec<Entry<I>>; 2],
 }
 
 fn seed(rng: &mut SplitMix64) -> [u8; SEED_LEN] {
@@ -165,7 +168,10 @@ fn subject<I: MlKem1024 + 'static>(test: Test, rng: &SplitMix64, n: usize) -> Su
     Subject {
         name: I::NAME,
         measure: Box::new(move |c, i| measure::<I>(&pools, c, i)),
-        samples: [Vec::with_capacity(n / 2 + n / 8), Vec::with_capacity(n / 2 + n / 8)],
+        samples: [
+            Vec::with_capacity(n / 2 + n / 8),
+            Vec::with_capacity(n / 2 + n / 8),
+        ],
     }
 }
 
@@ -225,28 +231,35 @@ fn report(test: Test, s: &Subject) {
         t_max.abs(),
         p_max * 100.0
     );
-    let crops: Vec<String> =
-        crops.iter().map(|(p, t)| format!("p{}:{:+.2}", p * 100.0, t)).collect();
+    let crops: Vec<String> = crops
+        .iter()
+        .map(|(p, t)| format!("p{}:{:+.2}", p * 100.0, t))
+        .collect();
     println!("             crops: {}", crops.join(" "));
 }
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let arg = |name: &str| {
-        args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned()
+        args.iter()
+            .position(|a| a == name)
+            .and_then(|i| args.get(i + 1))
+            .cloned()
     };
     let n: usize = arg("--n").map(|v| v.parse().unwrap()).unwrap_or(1_000_000);
     let seed: u64 = arg("--seed").map(|v| v.parse().unwrap()).unwrap_or(1);
     let wanted = arg("--tests").unwrap_or_else(|| "t0,t1,t2,t2z,t3".into());
-    let tests: Vec<Test> =
-        Test::ALL.into_iter().filter(|t| wanted.split(',').any(|w| w == t.id())).collect();
+    let tests: Vec<Test> = Test::ALL
+        .into_iter()
+        .filter(|t| wanted.split(',').any(|w| w == t.id()))
+        .collect();
 
     println!(
         "dudect-style timing test, ML-KEM-1024 decapsulation, {n} measurements per implementation and test, seed {seed}, pool {POOL}, clock std::time::Instant"
     );
     for test in tests {
         println!("--- {}", test.label());
-        let input_rng = SplitMix64::new(seed ^ 0xD0DE_C7);
+        let input_rng = SplitMix64::new(seed ^ 0x00D0_DEC7);
         let mut subjects = [
             subject::<f03a::rc::RustCrypto>(test, &input_rng, n),
             subject::<f03a::lc::Libcrux>(test, &input_rng, n),

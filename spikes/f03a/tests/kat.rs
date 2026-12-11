@@ -13,7 +13,7 @@ fn load(rel: &str) -> Value {
 
 fn hex(v: &Value) -> Vec<u8> {
     let s = v.as_str().expect("hex string");
-    assert!(s.len() % 2 == 0, "odd hex length");
+    assert!(s.len().is_multiple_of(2), "odd hex length");
     (0..s.len())
         .step_by(2)
         .map(|i| u8::from_str_radix(&s[i..i + 2], 16).expect("hex digit"))
@@ -119,7 +119,11 @@ fn wycheproof_decaps<I: MlKem1024>(t: &mut Tally) {
                 let ss = I::decaps(&dk, &hex(&tc["c"]))?;
                 Ok(ek[..] == hex(&tc["ek"])[..] && ss[..] == hex(&tc["K"])[..])
             })();
-            let ok = if is_valid(tc) { res == Ok(true) } else { res.is_err() };
+            let ok = if is_valid(tc) {
+                res == Ok(true)
+            } else {
+                res.is_err()
+            };
             t.record(format!("wp-decaps/{}", tc["tcId"]), ok);
         }
     }
@@ -182,9 +186,21 @@ fn run_all<I: MlKem1024>() {
         ("ACVP keyGen", acvp_keygen::<I>, 25),
         ("ACVP encapDecap", acvp_encap_decap::<I>, 55),
         ("Wycheproof mlkem_1024_test", wycheproof_decaps::<I>, 202),
-        ("Wycheproof mlkem_1024_encaps_test", wycheproof_encaps::<I>, 269),
-        ("Wycheproof mlkem_1024_keygen_seed_test", wycheproof_keygen::<I>, 100),
-        ("Wycheproof mlkem_1024_semi_expanded_decaps_test", wycheproof_expanded::<I>, 9),
+        (
+            "Wycheproof mlkem_1024_encaps_test",
+            wycheproof_encaps::<I>,
+            269,
+        ),
+        (
+            "Wycheproof mlkem_1024_keygen_seed_test",
+            wycheproof_keygen::<I>,
+            100,
+        ),
+        (
+            "Wycheproof mlkem_1024_semi_expanded_decaps_test",
+            wycheproof_expanded::<I>,
+            9,
+        ),
     ];
     let mut total = Tally::default();
     for (name, f, expected) in suites {
@@ -201,7 +217,12 @@ fn run_all<I: MlKem1024>() {
         total.pass += t.pass;
         total.fail += t.fail;
     }
-    println!("KAT [{}] TOTAL: {} passed, {} failed", I::NAME, total.pass, total.fail);
+    println!(
+        "KAT [{}] TOTAL: {} passed, {} failed",
+        I::NAME,
+        total.pass,
+        total.fail
+    );
     assert_eq!(total.fail, 0);
 }
 

@@ -195,7 +195,11 @@ pub mod lc {
     }
 
     adapter!(Libcrux, "libcrux-ml-kem", mlkem1024);
-    adapter!(LibcruxPortable, "libcrux-ml-kem (portable)", mlkem1024::portable);
+    adapter!(
+        LibcruxPortable,
+        "libcrux-ml-kem (portable)",
+        mlkem1024::portable
+    );
 
     /// Portable code with the "unpacked" key pair, which keeps the expanded public
     /// matrix instead of re-sampling it from rho on every decapsulation. Only used to

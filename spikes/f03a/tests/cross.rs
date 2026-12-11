@@ -50,7 +50,7 @@ fn seed_format_rustcrypto() {
     // ml-kem keeps the seed in the key object and can hand it back.
     let seed = [0x5Au8; 64];
     let dk = RustCrypto::dk_from_seed(&seed).unwrap();
-    assert_eq!(dk.to_seed().map(|s| <[u8; 64]>::from(s)), Some(seed));
+    assert_eq!(dk.to_seed().map(<[u8; 64]>::from), Some(seed));
 }
 
 #[test]

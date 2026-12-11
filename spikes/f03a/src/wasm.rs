@@ -7,6 +7,11 @@
 //! Implementation ids: 0 = `ml-kem`, 1 = `libcrux-ml-kem`.
 
 #![allow(clippy::missing_safety_doc)]
+// The feature-less build exists only as the size baseline; it exports stubs.
+#![cfg_attr(
+    not(any(feature = "rustcrypto", feature = "libcrux")),
+    allow(dead_code, unused_variables)
+)]
 
 use crate::{Error, MlKem1024};
 use core::ptr::addr_of_mut;
@@ -49,32 +54,50 @@ fn inputs(a: usize, b: usize) -> Option<(Vec<u8>, Vec<u8>)> {
 }
 
 fn keygen<I: MlKem1024>(seed_len: usize) -> u32 {
-    let Some((seed, _)) = inputs(seed_len, 0) else { return 1 };
+    let Some((seed, _)) = inputs(seed_len, 0) else {
+        return 1;
+    };
     status(I::keygen(&seed), |(ek, dk)| put(&[&ek, &dk]))
 }
 
 fn encaps<I: MlKem1024>(ek_len: usize, m_len: usize) -> u32 {
-    let Some((ek, m)) = inputs(ek_len, m_len) else { return 1 };
+    let Some((ek, m)) = inputs(ek_len, m_len) else {
+        return 1;
+    };
     status(I::encaps(&ek, &m), |(ct, ss)| put(&[&ct, &ss]))
 }
 
 fn decaps_seed<I: MlKem1024>(seed_len: usize, ct_len: usize) -> u32 {
-    let Some((seed, ct)) = inputs(seed_len, ct_len) else { return 1 };
-    status(I::dk_from_seed(&seed).and_then(|dk| I::decaps(&dk, &ct)), |ss| put(&[&ss]))
+    let Some((seed, ct)) = inputs(seed_len, ct_len) else {
+        return 1;
+    };
+    status(
+        I::dk_from_seed(&seed).and_then(|dk| I::decaps(&dk, &ct)),
+        |ss| put(&[&ss]),
+    )
 }
 
 fn decaps_expanded<I: MlKem1024>(dk_len: usize, ct_len: usize) -> u32 {
-    let Some((dk, ct)) = inputs(dk_len, ct_len) else { return 1 };
-    status(I::dk_from_expanded(&dk).and_then(|dk| I::decaps(&dk, &ct)), |ss| put(&[&ss]))
+    let Some((dk, ct)) = inputs(dk_len, ct_len) else {
+        return 1;
+    };
+    status(
+        I::dk_from_expanded(&dk).and_then(|dk| I::decaps(&dk, &ct)),
+        |ss| put(&[&ss]),
+    )
 }
 
 fn check_ek<I: MlKem1024>(len: usize) -> u32 {
-    let Some((ek, _)) = inputs(len, 0) else { return 1 };
+    let Some((ek, _)) = inputs(len, 0) else {
+        return 1;
+    };
     status(I::check_ek(&ek), |()| ())
 }
 
 fn check_dk<I: MlKem1024>(len: usize) -> u32 {
-    let Some((dk, _)) = inputs(len, 0) else { return 1 };
+    let Some((dk, _)) = inputs(len, 0) else {
+        return 1;
+    };
     status(I::dk_from_expanded(&dk), |_| ())
 }
 
