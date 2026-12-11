@@ -1,8 +1,9 @@
 IETF Trust Legal Provisions (TLP)
 
 This file identifies, and does not reproduce, the licence terms under which
-code components and test data from IETF documents (RFCs and Internet-Drafts)
-may be used. The terms are the IETF Trust Legal Provisions Relating to IETF
+material from IETF documents (RFCs and Internet-Drafts) may be used. Test
+vectors taken from an RFC are used unchanged under these terms; section 4
+below covers only parts marked as Code Components. The terms are the IETF Trust Legal Provisions Relating to IETF
 Documents, in particular section 4 ("Licenses for Code Components", which
 grants use under the Revised BSD License), published at:
 

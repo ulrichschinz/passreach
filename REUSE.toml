@@ -83,13 +83,13 @@ SPDX-License-Identifier = "CC-BY-4.0"
 # the README next to them (for example spikes/f03b/vectors/README.md). Whoever adds third-party data anywhere adds
 # an annotation like these (ADR 0009).
 [[annotations]]
-path = ["**/wycheproof-*.json", "**/wycheproof/**"]
+path = ["**/wycheproof-*.json", "**/wycheproof/**.json"]
 precedence = "override"
 SPDX-FileCopyrightText = "Wycheproof authors (C2SP/wycheproof)"
 SPDX-License-Identifier = "Apache-2.0"
 
 [[annotations]]
-path = ["**/acvp-*.json", "**/acvp/**"]
+path = ["**/acvp-*.json", "**/acvp/**.json"]
 precedence = "override"
 SPDX-FileCopyrightText = "National Institute of Standards and Technology (usnistgov/ACVP-Server)"
 SPDX-License-Identifier = "NIST-Software"

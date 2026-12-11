@@ -107,7 +107,10 @@ fmt-check:
 
 # Clippy on every target, warnings are errors.
 lint:
-    cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+    # -F unsafe_code on the command line cannot be undone by allow() in the
+    # source, so the forbid holds even if a crate root is edited (ADR 0002).
+    cargo clippy --workspace --exclude pr-wasm --all-targets --all-features --locked -- -D warnings -F unsafe_code
+    cargo clippy -p pr-wasm --all-targets --all-features --locked -- -D warnings
 
 # Lint policy is configuration: workspace lints, `[lints] workspace = true`
 # in every crate, `#![forbid(unsafe_code)]` in every crate root (ADR 0002).
