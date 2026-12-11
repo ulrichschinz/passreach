@@ -155,9 +155,15 @@ ext-install:
 ext-build: ext-install
     cd {{ ext }} && npm run build
 
-# ESLint, no warnings allowed.
-ext-lint: ext-install
+# Install the pinned web-ext (Mozilla's runner and add-on linter) from its lockfile.
+webext-install:
+    cd tools/web-ext && npm ci --ignore-scripts --no-audit --no-fund
+
+# ESLint (no warnings allowed), then Mozilla's add-on linter on the built
+# extension (errors and unaccepted warnings fail, see ADR 0006).
+ext-lint: ext-build webext-install
     cd {{ ext }} && npm run lint
+    cd tools/web-ext && npm run lint
 
 # TypeScript strict type check.
 ext-typecheck: ext-install
@@ -181,7 +187,7 @@ ext-test-firefox: ext-build
 ext-dev browser="firefox": ext-build
     #!/usr/bin/env bash
     set -euo pipefail
-    (cd tools/web-ext && npm ci --ignore-scripts --no-audit --no-fund >/dev/null)
+    just webext-install >/dev/null
     (cd {{ ext }} && npm run watch) &
     watcher=$!
     trap 'kill "$watcher" 2>/dev/null || true' EXIT

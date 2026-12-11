@@ -7,7 +7,7 @@
   "scripts": {
     "firefox": "web-ext run --source-dir ../../apps/extension/dist",
     "chromium": "web-ext run --source-dir ../../apps/extension/dist --target chromium",
-    "lint": "web-ext lint --source-dir ../../apps/extension/dist"
+    "lint": "node lint-extension.mjs ../../apps/extension/dist"
   },
   "devDependencies": {
     "web-ext": "10.10.0"
