@@ -28,20 +28,24 @@ u32 = uint .le 4294967295
 ; also be correct CDDL, but the pinned validator (cddl 0.10.7) wrongly accepts
 ; byte strings for a bare integer range. validate.py rejects bare ranges.
 
-; --- PROVISIONAL (F-03b): composite ML-DSA-87 + ECDSA-P-384 ------------------
-; Sizes assume ML-DSA-87 (pk 2592, sig 4627) followed by P-384 (uncompressed
-; SEC1 point 97, fixed-width r||s 96). Final serialization follows spike F-03b.
+; --- PROVISIONAL (F-03b, ADR 0302): composite signature ----------------------
+; RFC 10073 id-MLDSA87-ECDSA-P384-SHA512, application context "passreach/v1".
+; Public key: ML-DSA-87 pk (2592) || uncompressed P-384 point (97).
+; Signature: ML-DSA-87 signature (4627) || DER ECDSA-Sig-Value (strict DER,
+; low-S; 8..103 bytes for P-384), hence the length range.
 sig-pub = bstr .size 2689
 sig-priv = bstr .size 80           ; seeds: ML-DSA 32 || P-384 48
-signature = bstr .size 4723
+signature = bstr .size (4635..4730)
 
-; --- PROVISIONAL (F-03c): hybrid KEM ML-KEM-1024 + ECDH-P-384 ----------------
-; Sizes assume ML-KEM-1024 (ek 1568, ct 1568) followed by a P-384 point (97).
+; --- PROVISIONAL (F-03c, ADR 0303): HPKE KEM MLKEM1024-P384 (0x0051) ----------
+; Sizes: ML-KEM-1024 (ek 1568, ct 1568) followed by a P-384 point (97).
+; The private key is a single 32-byte seed (replaces the separate ML-KEM and
+; P-384 seeds of 08 section 2).
 kem-pub = bstr .size 1665
-kem-priv = bstr .size 112          ; seeds: ML-KEM 64 || P-384 48
-kem-ct = bstr .size 1665
+kem-priv = bstr .size 32
+kem-ct = bstr .size 1665           ; HPKE "enc"
 
-; --- PROVISIONAL (F-03e): AEAD with key commitment ---------------------------
+; --- PROVISIONAL (F-03e, ADR 0305): AEAD with key commitment -----------------
 ; aead_seal output: commitment tag, nonce, ciphertext including the 16-byte tag.
 AeadSealed = [
   commit: hash32,
@@ -51,9 +55,9 @@ AeadSealed = [
 sealed-key = [hash32, nonce24, bstr .size 48]              ; a sealed 32-byte key
 sealed-body = [hash32, nonce24, bstr .size (528..278544)]  ; a sealed padded item body
 
-; --- PROVISIONAL (F-03c): seal_to output --------------------------------------
-; Variant A: kem_ct = HPKE enc, sealed = HPKE ciphertext.
-; Variant B: kem_ct = hybrid KEM ciphertext, sealed = encoded AeadSealed.
+; --- PROVISIONAL (F-03c, ADR 0303): seal_to output ----------------------------
+; HPKE Base mode, KEM 0x0051, KDF HKDF-SHA-512, AEAD ChaCha20-Poly1305:
+; kem_ct = HPKE enc, sealed = HPKE ciphertext (plaintext + 16-byte tag).
 SealedTo = [
   kem_ct: kem-ct,
   sealed: bstr .size (16..65536),

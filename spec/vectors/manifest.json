@@ -457,8 +457,13 @@
    "format": "cbor"
   },
   {
-   "structure": "RecordHeader",
-   "file": "vault/RecordHeader.json",
+   "structure": "RecordBodyAad",
+   "file": "vault/RecordBodyAad.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "RecordKeyAad",
+   "file": "vault/RecordKeyAad.json",
    "format": "cbor"
   },
   {

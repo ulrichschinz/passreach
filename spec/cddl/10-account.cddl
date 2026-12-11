@@ -41,7 +41,7 @@ KeyEnvelope = [
   epoch: u32,
   ; aead_seal(HKDF(URK, "passreach/v1/identity"), aad = KeyEnvelopeHeader, IdentityKeys)
   ; PROVISIONAL (F-03b/c): ct length follows the private-key seed sizes.
-  sealed_identity: [hash32, nonce24, bstr .size 228],
+  sealed_identity: [hash32, nonce24, bstr .size 148],
 ]
 
 ; Plaintext of the key envelope.

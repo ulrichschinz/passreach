@@ -84,9 +84,9 @@ def H(data):
 PLACEHOLDERS = {}
 
 PROVISIONAL = {
-    "sig": "F-03b: composite signature and signature public key serialization (sizes are assumptions)",
-    "kem": "F-03c: seal_to variant A/B and hybrid KEM key/ciphertext serialization (sizes are assumptions)",
-    "aead": "F-03e: AEAD key-commitment construction (commit/nonce/ct layout)",
+    "sig": "F-03b / ADR 0302: composite signature RFC 10073 id-MLDSA87-ECDSA-P384-SHA512 (serialization, sizes)",
+    "kem": "F-03c / ADR 0303: seal_to as HPKE Base with KEM MLKEM1024-P384 0x0051 (serialization, sizes)",
+    "aead": "F-03e / ADR 0305: AEAD key-commitment construction (commit/nonce/ct layout)",
 }
 
 
@@ -320,7 +320,7 @@ BLOB = R("blob")
 
 
 def sig(label):
-    return P("sig", "sig/" + label, 4723)
+    return P("sig", "sig/" + label, 4729)   # 4627 + 102-byte DER ECDSA part
 
 
 def sigpub(label):
@@ -395,9 +395,9 @@ add("PwEnvelope", "account", [("basic", "URK sealed under K_unlock", PW_ENV)], [
     ("ct-size", "ciphertext is not 48 bytes (32-byte URK + tag)", "cddl", put(PW_ENV, [7, 2], P("aead", "pw49", 49))),
 ])
 KEY_HEADER = [0, "key-envelope", AID, 0]
-KEY_ENV = KEY_HEADER + [aead("ke", 228)]
-IDENTITY_KEYS = [0, "identity-keys", P("key", "ik-sig-priv", 80), P("key", "ik-kem-priv", 112)]
-assert len(enc(IDENTITY_KEYS)) == 212
+KEY_ENV = KEY_HEADER + [aead("ke", 148)]
+IDENTITY_KEYS = [0, "identity-keys", P("key", "ik-sig-priv", 80), P("key", "ik-kem-priv", 32)]
+assert len(enc(IDENTITY_KEYS)) == 132
 add("KeyEnvelopeHeader", "account", [("basic", "AAD of the key envelope", KEY_HEADER)], [
     ("epoch-too-large", "epoch does not fit u32", "cddl", put(KEY_HEADER, [3], 1 << 32)),
 ])
@@ -407,9 +407,11 @@ add("KeyEnvelope", "account", [("basic", "identity keys sealed under HKDF(URK, i
 ], provisional="F-03b/F-03c: ciphertext length follows the private-key seed sizes")
 add("IdentityKeys", "account", [("basic", "seeds of IK_sig and IK_kem", IDENTITY_KEYS)], [
     ("short-sig-seed", "IK_sig seed has the wrong length", "cddl", put(IDENTITY_KEYS, [2], P("key", "s", 32))),
+    ("split-kem-seeds", "IK_kem private key is 112 bytes (separate ML-KEM and P-384 seeds) instead of one 32-byte seed",
+     "cddl", put(IDENTITY_KEYS, [3], P("key", "k112", 112))),
     ("swapped", "KEM seed and signature seed are swapped", "cddl",
      [0, "identity-keys", IDENTITY_KEYS[3], IDENTITY_KEYS[2]]),
-], provisional="F-03b/F-03c: private keys as seeds; sizes are assumptions")
+], provisional="F-03b/F-03c (ADR 0302, 0303): private keys as seeds")
 REC_HEADER_ENV = [0, "recovery-envelope", AID, T0]
 REC_ENV = REC_HEADER_ENV + [aead("rec", 48)]
 add("RecoveryEnvelopeHeader", "account", [("basic", "AAD of the recovery envelope", REC_HEADER_ENV)], [
@@ -460,7 +462,7 @@ add("SecurityStatePayload", "account", [("basic", "min_suite 0, no flags", SEC_P
     ("min-suite-range", "min_suite 256 is out of range", "cddl", {1: 256, 2: 0}),
     ("negative-flags", "flags is negative", "cddl", {1: 0, 2: -1}),
 ])
-KEY_ENV1 = [0, "key-envelope", AID, 1, aead("ke1", 228)]
+KEY_ENV1 = [0, "key-envelope", AID, 1, aead("ke1", 148)]
 ROT_PAYLOAD = {1: sigpub("ik2"), 2: kempub("ik2"), 3: H(enc(PW_ENV)), 4: H(enc(KEY_ENV1)), 5: 1}
 add("IdentityRotatePayload", "account", [("basic", "new identity keys and envelope hashes, epoch 1", ROT_PAYLOAD)], [
     ("no-key-envelope-hash", "key_envelope_hash is missing", "cddl", drop(ROT_PAYLOAD, [4])),
@@ -582,13 +584,18 @@ REC = record(ITEMS[0], 1, None)
 REC2 = record(ITEMS[1], 3, 2, padded=1024)
 REC_TOMB = record(ITEMS[2], 4, 3, kind=1)
 REC_BIG = record(ITEMS[3], 2, 1, padded=32768)
-REC_HEADER = [0, "record", VID, ITEMS[0], 1, 0, 0]
-add("RecordHeader", "vault", [("item", "AAD of an item record", REC_HEADER),
-                              ("tombstone", "AAD of a tombstone", [0, "record", VID, ITEMS[2], 4, 1, 0])], [
-    ("revision-zero", "revision starts at 1", "cddl", put(REC_HEADER, [4], 0)),
-    ("unknown-kind", "kind 2 is not defined", "cddl", put(REC_HEADER, [5], 2)),
-    ("short-item-id", "item_id is 15 bytes", "cddl", put(REC_HEADER, [3], ITEMS[0][:15])),
-])
+for _name, _type in (("RecordKeyAad", "record-key"), ("RecordBodyAad", "record-body")):
+    _aad = [0, _type, VID, ITEMS[0], 1, 0, 0]
+    _other = "record-body" if _type == "record-key" else "record-key"
+    add(_name, "vault", [("item", "AAD of an item record", _aad),
+                         ("tombstone", "AAD of a tombstone", [0, _type, VID, ITEMS[2], 4, 1, 0])], [
+        ("revision-zero", "revision starts at 1", "cddl", put(_aad, [4], 0)),
+        ("unknown-kind", "kind 2 is not defined", "cddl", put(_aad, [5], 2)),
+        ("short-item-id", "item_id is 15 bytes", "cddl", put(_aad, [3], ITEMS[0][:15])),
+        ("other-seal-type", "struct type of the other seal of the record (the two AADs must not be interchangeable)",
+         "cddl", put(_aad, [1], _other)),
+        ("shared-record-type", "struct type record: both seals would share one AAD", "cddl", put(_aad, [1], "record")),
+    ], auto=("suite", "extra", "short"))
 add("Record", "vault", [
     ("new-item", "first revision of an item (base_revision null), body padded to 512 bytes", REC),
     ("update", "revision 3 based on revision 2, body padded to 1024 bytes", REC2),
@@ -662,7 +669,9 @@ def signed_commit(c):
 SC0, SC1, SC2, SAC0 = signed_commit(C0), signed_commit(C1), signed_commit(C2), signed_commit(AC0)
 add("SignedCommit", "vault", [("genesis", "signed founding commit", SC0), ("commit-1", "signed commit 1", SC1)], [
     ("two-signatures", "signature is wrapped in a list", "cddl", [SC1[0], [SC1[1]]]),
-    ("short-signature", "signature has the wrong length", "cddl", [SC1[0], SC1[1][:4627]]),
+    ("short-signature", "signature lacks the ECDSA part (ML-DSA part only)", "cddl", [SC1[0], SC1[1][:4627]]),
+    ("long-signature", "signature is longer than ML-DSA part plus the largest strict-DER ECDSA part", "cddl",
+     [SC1[0], SC1[1] + b"\x00\x00"]),
     ("commit-untagged", "commit bytes lack tag 24", "cddl", [enc(C1), SC1[1]]),
     ("embedded-wrong-type", "embedded structure is a record, not a commit", "cddl", [T24(REC), SC1[1]]),
     ("embedded-indefinite", "embedded commit uses an indefinite-length array", "encoding",
@@ -849,7 +858,7 @@ add("ServerResponseSigInput", "session", [
 # ----------------------------------------------------------------- local ----
 PROV_LOCAL = "F-03g/F-03i: key holding and unlock paths in the extension"
 LS_HEADER = [0, "local-sealed", AID, "device-keys"]
-LS = LS_HEADER + [aead("local", 222 + 16)]
+LS = LS_HEADER + [aead("local", 138 + 16)]
 add("LocalSealedHeader", "local", [("basic", "AAD of a local seal", LS_HEADER)], [
     ("unknown-purpose", "purpose is not registered", "cddl", put(LS_HEADER, [3], "cache")),
 ], provisional=PROV_LOCAL)
@@ -857,7 +866,7 @@ add("LocalSealed", "local", [("device-keys", "device keys sealed under the URK",
     ("unknown-purpose", "purpose is not registered", "cddl", put(LS, [3], "cache")),
     ("sealed-is-bytes", "sealed is a bare byte string", "cddl", put(LS, [4], b"\x00" * 64)),
 ], provisional=PROV_LOCAL)
-DEVICE_KEYS = [0, "device-keys", DID, P("key", "dk-sig-priv", 80), P("key", "dk-kem-priv", 112)]
+DEVICE_KEYS = [0, "device-keys", DID, P("key", "dk-sig-priv", 80), P("key", "dk-kem-priv", 32)]
 add("DeviceKeys", "local", [("basic", "seeds of DK_sig and DK_kem", DEVICE_KEYS)], [
     ("short-kem-seed", "DK_kem seed has the wrong length", "cddl", put(DEVICE_KEYS, [4], bytes(64))),
     ("no-device-id", "device_id is null", "cddl", put(DEVICE_KEYS, [2], None)),

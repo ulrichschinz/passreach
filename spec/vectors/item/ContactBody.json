@@ -4,8 +4,8 @@
  "schema": "open",
  "crypto": "placeholder",
  "provisional": [
-  "F-03b: composite signature and signature public key serialization (sizes are assumptions)",
-  "F-03c: seal_to variant A/B and hybrid KEM key/ciphertext serialization (sizes are assumptions)",
+  "F-03b / ADR 0302: composite signature RFC 10073 id-MLDSA87-ECDSA-P384-SHA512 (serialization, sizes)",
+  "F-03c / ADR 0303: seal_to as HPKE Base with KEM MLKEM1024-P384 0x0051 (serialization, sizes)",
   "Phase 4 (SH-01): contacts"
  ],
  "rules": [],

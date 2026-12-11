@@ -1,0 +1,92 @@
+{
+ "structure": "RecordBodyAad",
+ "format": "cbor",
+ "schema": "closed",
+ "crypto": "none",
+ "provisional": [],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "item",
+   "valid": true,
+   "description": "AAD of an item record",
+   "cbor": "87006b7265636f72642d626f6479506d8b4dc56cfb441f8323d89e55117488500fcbc3aa61385bd7b56eb3fc165cfd57010000"
+  },
+  {
+   "id": "tombstone",
+   "valid": true,
+   "description": "AAD of a tombstone",
+   "cbor": "87006b7265636f72642d626f6479506d8b4dc56cfb441f8323d89e55117488507ab0d7549862a0705ab071e3da420844040100"
+  },
+  {
+   "id": "revision-zero",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "revision starts at 1",
+   "cbor": "87006b7265636f72642d626f6479506d8b4dc56cfb441f8323d89e55117488500fcbc3aa61385bd7b56eb3fc165cfd57000000"
+  },
+  {
+   "id": "unknown-kind",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "kind 2 is not defined",
+   "cbor": "87006b7265636f72642d626f6479506d8b4dc56cfb441f8323d89e55117488500fcbc3aa61385bd7b56eb3fc165cfd57010200"
+  },
+  {
+   "id": "short-item-id",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "item_id is 15 bytes",
+   "cbor": "87006b7265636f72642d626f6479506d8b4dc56cfb441f8323d89e551174884f0fcbc3aa61385bd7b56eb3fc165cfd010000"
+  },
+  {
+   "id": "other-seal-type",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "struct type of the other seal of the record (the two AADs must not be interchangeable)",
+   "cbor": "87006a7265636f72642d6b6579506d8b4dc56cfb441f8323d89e55117488500fcbc3aa61385bd7b56eb3fc165cfd57010000"
+  },
+  {
+   "id": "shared-record-type",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "struct type record: both seals would share one AAD",
+   "cbor": "8700667265636f7264506d8b4dc56cfb441f8323d89e55117488500fcbc3aa61385bd7b56eb3fc165cfd57010000"
+  },
+  {
+   "id": "wrong-suite",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "suite_id is 1; only the draft suite 0 is valid before release 1.0",
+   "cbor": "87016b7265636f72642d626f6479506d8b4dc56cfb441f8323d89e55117488500fcbc3aa61385bd7b56eb3fc165cfd57010000"
+  },
+  {
+   "id": "extra-element",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "one element too many (closed schema)",
+   "cbor": "88006b7265636f72642d626f6479506d8b4dc56cfb441f8323d89e55117488500fcbc3aa61385bd7b56eb3fc165cfd5701000000"
+  },
+  {
+   "id": "missing-last-element",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "the last element is missing",
+   "cbor": "86006b7265636f72642d626f6479506d8b4dc56cfb441f8323d89e55117488500fcbc3aa61385bd7b56eb3fc165cfd570100"
+  },
+  {
+   "id": "indefinite-length",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "top-level container uses indefinite length",
+   "cbor": "9f006b7265636f72642d626f6479506d8b4dc56cfb441f8323d89e55117488500fcbc3aa61385bd7b56eb3fc165cfd57010000ff"
+  },
+  {
+   "id": "float-element",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "an element is a floating-point number (floats are forbidden)",
+   "cbor": "88006b7265636f72642d626f6479506d8b4dc56cfb441f8323d89e55117488500fcbc3aa61385bd7b56eb3fc165cfd57010000f93c00"
+  }
+ ]
+}

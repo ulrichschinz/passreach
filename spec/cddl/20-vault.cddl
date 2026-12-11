@@ -5,8 +5,10 @@
 revision = uint .ge 1
 record-kind = 0 / 1                ; 0 = item, 1 = tombstone
 
-; AAD for both seals of a record = encoding of this header.
-RecordHeader = [suite, "record", vault-id, item-id, revision, record-kind, epoch: u32]
+; AADs of the two seals of a record. They carry distinct struct types so that
+; a wrapped item key can never be presented as a body or vice versa (ADR 0305).
+RecordKeyAad = [suite, "record-key", vault-id, item-id, revision, record-kind, epoch: u32]
+RecordBodyAad = [suite, "record-body", vault-id, item-id, revision, record-kind, epoch: u32]
 
 Record = [
   suite, "record",
@@ -16,8 +18,8 @@ Record = [
   base_revision: revision / nil,   ; must be < revision (checked outside CDDL)
   record-kind,
   epoch: u32,
-  wrapped_item_key: sealed-key,    ; aead_seal(VK[epoch], aad = RecordHeader, item_key)
-  sealed_body: sealed-body,        ; aead_seal(item_key, aad = RecordHeader, pad(ItemBody))
+  wrapped_item_key: sealed-key,    ; aead_seal(VK[epoch], aad = RecordKeyAad, item_key)
+  sealed_body: sealed-body,        ; aead_seal(item_key, aad = RecordBodyAad, pad(ItemBody))
 ]
 
 CommitOp = [item-id, revision, record_hash: hash32]
