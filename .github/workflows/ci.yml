@@ -98,6 +98,7 @@ jobs:
       - run: just ext-lint
       - run: just ext-typecheck
       - run: just ext-audit
+      - run: just webext-audit
       - name: Install the system libraries headless Chromium and Firefox need
         working-directory: apps/extension
         run: npx playwright install-deps chromium firefox

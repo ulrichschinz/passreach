@@ -177,6 +177,11 @@ npm-pins:
 ext-audit:
     cd {{ ext }} && npm audit --audit-level=low
 
+# Vulnerabilities in tools/web-ext: high/critical always fail, lower ones
+# only when not on the reviewed allow-list (ADR 0007).
+webext-audit: webext-install
+    cd tools/web-ext && node check-audit.mjs
+
 # Playwright's browsers, and on macOS the Firefox wrapper of ADR 0008.
 ext-browsers: ext-install
     cd {{ ext }} && npx playwright install chromium firefox
@@ -215,5 +220,5 @@ fuzz-long:
 # --- Everything CI runs -------------------------------------------------------------
 
 # Run every check CI runs. The fast repository checks come first.
-ci: reuse lint-config npm-pins fmt-check lint test deny audit vet coverage wasm vectors ext-build ext-lint ext-typecheck ext-audit ext-test
+ci: reuse lint-config npm-pins fmt-check lint test deny audit vet coverage wasm vectors ext-build ext-lint ext-typecheck ext-audit webext-audit ext-test
     @echo "ci: all checks passed."
