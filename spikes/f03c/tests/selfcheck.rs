@@ -40,7 +40,7 @@ fn generate() -> Value {
         shake("randomness", i, &mut randomness);
         shake("plaintext", i, &mut pt);
 
-        let sk = RecipientPrivateKey::from_seed(&seed);
+        let sk = RecipientPrivateKey::from_seed(&seed).unwrap();
         let mut rng = FixedRng::new(&randomness);
         let s = seal_to_with_rng(&sk.public_key(), info, &pt, &mut rng).unwrap();
         assert_eq!(rng.remaining(), 0);

@@ -27,6 +27,9 @@ getrandom = ["dep:getrandom"]
 # Browser/extension entropy (crypto.getRandomValues); also needs
 # RUSTFLAGS='--cfg getrandom_backend="wasm_js"'. Build check only in this spike.
 wasm_js = ["getrandom", "getrandom/wasm_js"]
+# Test support (`testing::FixedRng`). Never enabled in production builds;
+# the integration tests turn it on through the self dev-dependency below.
+testing = []
 
 [dependencies]
 hpke = { version = "=0.15.2", default-features = false, features = ["alloc", "mlkem", "nistp", "chacha", "hkdfsha2"] }
@@ -39,6 +42,7 @@ zeroize = { version = "=1.9.2", default-features = false }
 getrandom = { version = "=0.4.4", optional = true, default-features = false, features = ["sys_rng"] }
 
 [dev-dependencies]
+f03c = { path = ".", features = ["testing"] }
 # `aes` only for the draft-ietf-hpke-pq-05 A.6 vector (HKDF-SHA384, AES-256-GCM).
 hpke = { version = "=0.15.2", default-features = false, features = ["aes"] }
 hex = "=0.4.3"

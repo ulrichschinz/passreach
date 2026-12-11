@@ -145,6 +145,25 @@ pub fn parse_point(bytes: &[u8]) -> Option<p384::PublicKey> {
     p384::PublicKey::from_sec1_bytes(bytes).ok()
 }
 
+/// Checks that `seed` expands to a valid P-384 scalar (`dk_T` in `[1, n-1]`),
+/// without running the ML-KEM key generation.
+///
+/// The `hpke` crate panics in its `random_scalar` when this fails
+/// (probability about 2^-190 for a uniformly random seed). Calling this first
+/// turns that panic into an error.
+pub fn check_seed(seed: &[u8; SEED_LEN]) -> Result<(), KemError> {
+    let (mut seed_pq, mut seed_t) = expand_seed(seed);
+    let ok = random_scalar(&seed_t).map(drop);
+    seed_pq.zeroize();
+    seed_t.zeroize();
+    ok
+}
+
+/// Checks a component seed `seed_T` alone (see [`check_seed`]).
+pub fn check_seed_t(seed_t: &[u8; T_SEED_LEN]) -> Result<(), KemError> {
+    random_scalar(seed_t).map(drop)
+}
+
 /// Encapsulation key from the two component seeds.
 pub fn ek_from_component_seeds<M: MlKem1024>(
     seed_pq: &[u8; PQ_SEED_LEN],

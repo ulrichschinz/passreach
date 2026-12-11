@@ -51,7 +51,7 @@ fn concrete_b3() -> Option<()> {
         );
         let randomness = h(&v["randomness"])?;
 
-        let sk = RecipientPrivateKey::from_seed(&seed);
+        let sk = RecipientPrivateKey::from_seed(&seed).ok()?;
         ensure(sk.public_key().to_bytes()[..] == ek[..])?;
         let pk = RecipientPublicKey::from_bytes(&ek).ok()?;
         let (ss1, ct1) = kem_encap_with_rng(&pk, &mut FixedRng::new(&randomness)).ok()?;
@@ -116,7 +116,7 @@ fn selfcheck() -> Option<()> {
     ensure(cases.len() == 5)?;
     for v in cases {
         let seed: [u8; 32] = h(&v["seed"])?.try_into().ok()?;
-        let sk = RecipientPrivateKey::from_seed(&seed);
+        let sk = RecipientPrivateKey::from_seed(&seed).ok()?;
         let (info, pt) = (h(&v["info"])?, h(&v["plaintext"])?);
         let s = seal_to_with_rng(
             &sk.public_key(),

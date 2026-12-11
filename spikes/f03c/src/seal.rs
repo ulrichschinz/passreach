@@ -18,7 +18,9 @@ use hpke::{
     Deserializable, HpkeError, Kem as KemTrait, OpModeR, OpModeS, Serializable,
     aead::ChaCha20Poly1305, kdf::HkdfSha512, kem::MlKem1024P384, rand_core::CryptoRng,
 };
-use zeroize::Zeroize;
+use zeroize::Zeroizing;
+
+use crate::hybrid_kem;
 
 /// Length of the recipient public key: ML-KEM-1024 `ek` (1568) ‖ P-384 point (97).
 pub const PUBLIC_KEY_LEN: usize = 1665;
@@ -33,6 +35,9 @@ pub const SEAL_OVERHEAD: usize = 16;
 /// Upper bound for `info` accepted by this wrapper. The `hpke` crate panics
 /// for `info.len() + 5 >= 2^16`; we stay far below and never reach that.
 pub const MAX_INFO_LEN: usize = 4096;
+
+/// The bare hybrid-KEM shared secret, zeroized on drop.
+pub type SharedSecret = Zeroizing<[u8; SHARED_SECRET_LEN]>;
 
 type Kem = MlKem1024P384;
 type Kdf = HkdfSha512;
@@ -97,31 +102,34 @@ pub struct RecipientPrivateKey(<Kem as KemTrait>::PrivateKey);
 impl RecipientPrivateKey {
     /// Expands a 32-byte seed (`DeriveKeyPair(seed)` of the hybrid KEM).
     ///
-    /// Panics with probability < 2^-192 for a uniformly random seed (P-384
-    /// rejection sampling, see the ADR); this is behaviour of the `hpke`
-    /// crate.
-    pub fn from_seed(seed: &[u8; SEED_LEN]) -> Self {
-        match <Kem as KemTrait>::PrivateKey::from_bytes(seed) {
-            Ok(sk) => Self(sk),
-            // from_bytes only fails on a length mismatch, which the type rules out.
-            Err(_) => unreachable!("32-byte seed is always accepted"),
-        }
+    /// Returns [`Error::InvalidKey`] if the P-384 part of the expanded seed is
+    /// not a valid scalar (0 or ≥ n; probability about 2^-190 for a uniformly
+    /// random seed). The `hpke` crate would panic in that case, so the seed is
+    /// checked with [`hybrid_kem::check_seed`] first.
+    pub fn from_seed(seed: &[u8; SEED_LEN]) -> Result<Self, Error> {
+        hybrid_kem::check_seed(seed).map_err(|_| Error::InvalidKey)?;
+        <Kem as KemTrait>::PrivateKey::from_bytes(seed)
+            .map(Self)
+            .map_err(|_| Error::InvalidKey)
     }
 
     /// Generates a fresh key: `seed = random(32)`, as `GenerateKeyPair` of
-    /// draft-irtf-cfrg-hybrid-kems-12 §5.2.
+    /// draft-irtf-cfrg-hybrid-kems-12 §5.2. A seed rejected by
+    /// [`from_seed`](Self::from_seed) is discarded and a new one drawn.
     pub fn generate_with_rng(rng: &mut impl CryptoRng) -> Self {
-        let mut seed = [0u8; SEED_LEN];
-        rng.fill_bytes(&mut seed);
-        let sk = Self::from_seed(&seed);
-        seed.zeroize();
-        sk
+        let mut seed = Zeroizing::new([0u8; SEED_LEN]);
+        loop {
+            rng.fill_bytes(&mut seed[..]);
+            if let Ok(sk) = Self::from_seed(&seed) {
+                return sk;
+            }
+        }
     }
 
-    /// Returns the seed.
-    pub fn to_seed(&self) -> [u8; SEED_LEN] {
-        let mut out = [0u8; SEED_LEN];
-        self.0.write_exact(&mut out);
+    /// Returns the seed (wiped from memory when dropped).
+    pub fn to_seed(&self) -> Zeroizing<[u8; SEED_LEN]> {
+        let mut out = Zeroizing::new([0u8; SEED_LEN]);
+        self.0.write_exact(&mut out[..]);
         out
     }
 
@@ -193,22 +201,24 @@ pub fn open_from(
 ///
 /// Needed by pairing (08 §7.1), which mixes the KEM shared secret with the
 /// pairing secret itself.
+///
+/// The shared secret is wiped from memory when dropped.
 pub fn kem_encap_with_rng(
     recipient: &RecipientPublicKey,
     rng: &mut impl CryptoRng,
-) -> Result<([u8; SHARED_SECRET_LEN], [u8; KEM_CT_LEN]), Error> {
+) -> Result<(SharedSecret, [u8; KEM_CT_LEN]), Error> {
     let (ss, enc) =
         Kem::encap_with_rng(&recipient.0, None, rng).map_err(|_| Error::InvalidInput)?;
     let mut kem_ct = [0u8; KEM_CT_LEN];
     enc.write_exact(&mut kem_ct);
-    Ok((ss.0.into(), kem_ct))
+    Ok((Zeroizing::new(ss.0.into()), kem_ct))
 }
 
 /// [`kem_encap_with_rng`] with the system RNG.
 #[cfg(feature = "getrandom")]
 pub fn kem_encap(
     recipient: &RecipientPublicKey,
-) -> Result<([u8; SHARED_SECRET_LEN], [u8; KEM_CT_LEN]), Error> {
+) -> Result<(SharedSecret, [u8; KEM_CT_LEN]), Error> {
     kem_encap_with_rng(recipient, &mut sys_rng())
 }
 
@@ -216,13 +226,11 @@ pub fn kem_encap(
 ///
 /// Fails only for a wrong length or an invalid P-384 point. A modified
 /// ML-KEM part yields a different, pseudorandom secret (implicit rejection).
-pub fn kem_decap(
-    recipient: &RecipientPrivateKey,
-    kem_ct: &[u8],
-) -> Result<[u8; SHARED_SECRET_LEN], Error> {
+/// The shared secret is wiped from memory when dropped.
+pub fn kem_decap(recipient: &RecipientPrivateKey, kem_ct: &[u8]) -> Result<SharedSecret, Error> {
     let enc = <Kem as KemTrait>::EncappedKey::from_bytes(kem_ct).map_err(|_| Error::Decrypt)?;
     let ss = Kem::decap(&recipient.0, None, &enc).map_err(|_| Error::Decrypt)?;
-    Ok(ss.0.into())
+    Ok(Zeroizing::new(ss.0.into()))
 }
 
 #[cfg(feature = "getrandom")]

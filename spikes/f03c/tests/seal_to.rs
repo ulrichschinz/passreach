@@ -12,7 +12,7 @@ use f03c::{
 const INFO: &[u8] = b"passreach/v1/seal/test";
 
 fn key(n: u8) -> RecipientPrivateKey {
-    RecipientPrivateKey::from_seed(&[n; 32])
+    RecipientPrivateKey::from_seed(&[n; 32]).unwrap()
 }
 
 #[test]
@@ -184,11 +184,11 @@ fn invalid_ephemeral_point_is_rejected() {
 #[test]
 fn standalone_kem_agrees_and_rejects_implicitly() {
     let seed = [9u8; 32];
-    let sk = RecipientPrivateKey::from_seed(&seed);
+    let sk = RecipientPrivateKey::from_seed(&seed).unwrap();
     let (ss, ct) = kem_encap(&sk.public_key()).unwrap();
     assert_eq!(kem_decap(&sk, &ct).unwrap(), ss);
     let oracle = hybrid_kem::decaps::<RustCryptoMlKem>(&seed, &ct).unwrap();
-    assert_eq!(oracle.ss, ss);
+    assert_eq!(oracle.ss, *ss);
 
     let mut tampered = ct;
     tampered[100] ^= 1;
@@ -198,7 +198,7 @@ fn standalone_kem_agrees_and_rejects_implicitly() {
         hybrid_kem::decaps::<RustCryptoMlKem>(&seed, &tampered)
             .unwrap()
             .ss,
-        ss2
+        *ss2
     );
 }
 
@@ -213,7 +213,7 @@ fn seal_to_matches_independent_composition() {
     };
 
     let seed = [0x42u8; 32];
-    let sk = RecipientPrivateKey::from_seed(&seed);
+    let sk = RecipientPrivateKey::from_seed(&seed).unwrap();
     let randomness = [0x17u8; 80];
     let pt = b"sixty-four bytes of key material would go here in production...";
     let s = seal_to_with_rng(&sk.public_key(), INFO, pt, &mut FixedRng::new(&randomness)).unwrap();

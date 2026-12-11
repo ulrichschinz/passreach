@@ -14,7 +14,7 @@ crate-type = ["cdylib", "rlib"]
 [features]
 # Known-answer tests inside the module (pulls in a JSON parser and AES-GCM
 # for the draft-ietf-hpke-pq-05 A.6 vector). Off for the size measurement.
-selftest = ["dep:serde_json", "dep:hex", "hpke/aes"]
+selftest = ["dep:serde_json", "dep:hex", "hpke/aes", "f03c/testing"]
 
 [dependencies]
 f03c = { path = "..", default-features = false }

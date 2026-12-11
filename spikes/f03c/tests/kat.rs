@@ -23,10 +23,10 @@ fn concrete_hybrid_kems_04_b3_via_hpke_crate() {
     for v in vectors {
         let seed: [u8; 32] = arr(&v["seed"]);
         assert_eq!(h(&v["decapsulation_key"]), seed);
-        let sk = RecipientPrivateKey::from_seed(&seed);
+        let sk = RecipientPrivateKey::from_seed(&seed).unwrap();
         let pk = sk.public_key();
         assert_eq!(pk.to_bytes().to_vec(), h(&v["encapsulation_key"]));
-        assert_eq!(sk.to_seed(), seed);
+        assert_eq!(*sk.to_seed(), seed);
 
         // the public key round-trips through validation
         let pk2 = RecipientPublicKey::from_bytes(&h(&v["encapsulation_key"])).unwrap();

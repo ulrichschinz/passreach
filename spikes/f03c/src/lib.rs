@@ -14,7 +14,8 @@
 //!   written directly from the drafts. It is the test oracle for the `hpke`
 //!   crate and exposes the intermediate values needed for cross-checks. It
 //!   would also be the KEM of fallback Variant B.
-//! * [`testing`] holds a fixed-bytes RNG for known-answer tests.
+//! * `testing` (feature `testing`, never in production builds) holds a
+//!   fixed-bytes RNG for known-answer tests.
 //!
 //! See `RESULTS.md` and `docs/adr/0303-seal-to-construction.md`.
 
@@ -23,11 +24,12 @@
 
 pub mod hybrid_kem;
 pub mod seal;
+#[cfg(feature = "testing")]
 pub mod testing;
 
 pub use seal::{
     Error, KEM_CT_LEN, PUBLIC_KEY_LEN, RecipientPrivateKey, RecipientPublicKey, SEAL_OVERHEAD,
-    SEED_LEN, SHARED_SECRET_LEN, Sealed, kem_decap, kem_encap_with_rng, open_from,
+    SEED_LEN, SHARED_SECRET_LEN, Sealed, SharedSecret, kem_decap, kem_encap_with_rng, open_from,
     seal_to_with_rng,
 };
 

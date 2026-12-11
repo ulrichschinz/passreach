@@ -16,8 +16,8 @@ fn private_key_as_seeds() {
         let (seed_pq, seed_t) = hybrid_kem::expand_seed(&seed);
         assert_eq!((seed_pq.len(), seed_t.len()), (64, 48));
 
-        let sk = RecipientPrivateKey::from_seed(&seed);
-        assert_eq!(sk.to_seed(), seed);
+        let sk = RecipientPrivateKey::from_seed(&seed).unwrap();
+        assert_eq!(*sk.to_seed(), seed);
         let ek = hybrid_kem::ek_from_component_seeds::<RustCryptoMlKem>(&seed_pq, &seed_t).unwrap();
         assert_eq!(ek, sk.public_key().to_bytes());
 
@@ -35,7 +35,7 @@ fn private_key_as_seeds() {
             &seed_pq, &seed_t, &s.kem_ct,
         )
         .unwrap();
-        assert_eq!(a.ss, f03c::kem_decap(&sk, &s.kem_ct).unwrap());
+        assert_eq!(a.ss, *f03c::kem_decap(&sk, &s.kem_ct).unwrap());
         assert_eq!(open_from(&sk, b"i", &s.kem_ct, &s.sealed).unwrap(), b"m");
     }
 }
@@ -55,13 +55,46 @@ fn p384_scalar_seed_out_of_range_is_rejected_by_the_oracle() {
     ));
     let arr: [u8; 48] = n.clone().try_into().unwrap();
     assert!(hybrid_kem::ek_from_component_seeds::<RustCryptoMlKem>(&seed_pq, &arr).is_err());
+    assert!(hybrid_kem::check_seed_t(&arr).is_err());
     n[47] -= 1;
     let arr: [u8; 48] = n.try_into().unwrap();
     assert!(hybrid_kem::ek_from_component_seeds::<RustCryptoMlKem>(&seed_pq, &arr).is_ok());
+    assert!(hybrid_kem::check_seed_t(&arr).is_ok());
+    for bad in [[0u8; 48], [0xffu8; 48]] {
+        assert_eq!(
+            hybrid_kem::check_seed_t(&bad),
+            Err(hybrid_kem::KemError::RejectionSampling)
+        );
+    }
+}
+
+/// `RecipientPrivateKey::from_seed` runs `hybrid_kem::check_seed` before
+/// handing the seed to `hpke`, whose `random_scalar` would panic on a bad
+/// `seed_T`. No 32-byte seed with a bad `seed_T` is known (probability about
+/// 2^-190), so the error path is tested at the `seed_T` level above; here we
+/// check that the pre-check accepts exactly what `hpke` accepts on ordinary
+/// seeds and that it is wired into `from_seed`.
+#[test]
+fn from_seed_prechecks_the_p384_scalar() {
+    for n in 0..64u8 {
+        let seed = [n; 32];
+        assert!(hybrid_kem::check_seed(&seed).is_ok());
+        let sk = RecipientPrivateKey::from_seed(&seed).unwrap();
+        let (_, seed_t) = hybrid_kem::expand_seed(&seed);
+        assert_eq!(
+            &sk.public_key().to_bytes()[1568..],
+            p384::SecretKey::from_slice(&seed_t)
+                .unwrap()
+                .public_key()
+                .to_sec1_point(false)
+                .as_bytes()
+        );
+    }
 }
 
 fn valid_pk() -> [u8; PUBLIC_KEY_LEN] {
     RecipientPrivateKey::from_seed(&[3u8; 32])
+        .unwrap()
         .public_key()
         .to_bytes()
 }

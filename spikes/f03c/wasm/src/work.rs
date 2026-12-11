@@ -80,7 +80,7 @@ pub fn encap(n: u32, rng: &mut impl CryptoRng) -> u32 {
         let Ok((ss, _ct)) = kem_encap_with_rng(&pk, rng) else {
             return u32::MAX;
         };
-        acc = fold(acc, &ss);
+        acc = fold(acc, &ss[..]);
     }
     acc
 }
@@ -96,7 +96,7 @@ pub fn decap(n: u32, rng: &mut impl CryptoRng) -> u32 {
         let Ok(ss) = kem_decap(&sk, &ct) else {
             return u32::MAX;
         };
-        acc = fold(acc, &ss);
+        acc = fold(acc, &ss[..]);
     }
     acc
 }
