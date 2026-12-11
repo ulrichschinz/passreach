@@ -1,0 +1,205 @@
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: MPL-2.0
+
+# PassReach task runner. `just --list` shows every recipe; `just ci` runs
+# exactly what CI runs. Tool versions are pinned here and in
+# rust-toolchain.toml; docs/dev-setup.md explains the one-time installation.
+
+set shell := ["bash", "-euo", "pipefail", "-c"]
+
+# Homebrew's rustup and cargo-installed tools are not on PATH by default on
+# macOS; adding the directories is harmless where they do not exist.
+export PATH := "/opt/homebrew/opt/rustup/bin:" + home_directory() + "/.cargo/bin:" + env("PATH")
+
+# Pinned versions of the cargo-installed tools (`just setup` installs these).
+nextest_version := "0.9.152"
+deny_version := "0.22.3"
+audit_version := "0.23.0"
+vet_version := "0.10.4"
+fuzz_version := "0.13.2"
+llvm_cov_version := "0.9.4"
+wasm_bindgen_version := "0.2.130"
+
+ext := "apps/extension"
+wasm_out := "target/wasm-pkg"
+
+# List all recipes.
+default:
+    @just --list --unsorted
+
+# --- Setup -------------------------------------------------------------------
+
+# Verify the toolchain and install missing pinned tools (idempotent).
+setup:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    missing=0
+    need() {
+        if command -v "$1" >/dev/null 2>&1; then
+            printf '  ok       %-16s %s\n' "$1" "$(command -v "$1")"
+        else
+            printf '  MISSING  %-16s %s\n' "$1" "$2"
+            missing=1
+        fi
+    }
+    echo "System tools (install them yourself, see docs/dev-setup.md):"
+    need rustup   "brew install rustup  (or https://rustup.rs)"
+    need cargo    "comes with rustup"
+    need node     "Node.js >= 22.12"
+    need npm      "comes with Node.js"
+    need reuse    "brew install reuse  (or pipx install reuse)"
+    need wasm-opt "brew install binaryen"
+    need age      "brew install age"
+    if [ "$missing" -ne 0 ]; then
+        echo "Install the missing system tools, then run 'just setup' again." >&2
+        exit 1
+    fi
+
+    echo "Rust toolchain (rust-toolchain.toml):"
+    rustup toolchain install >/dev/null
+    rustup show active-toolchain
+    # cargo-fuzz needs nightly; it is used by 'just fuzz-long' only.
+    rustup toolchain install nightly --profile minimal >/dev/null
+    echo "  ok       nightly (for cargo-fuzz)"
+
+    echo "Cargo tools (pinned):"
+    # ensure <binary> <crate> <version> <command printing the version>
+    ensure() {
+        local bin="$1" crate="$2" want="$3"; shift 3
+        local have=""
+        if command -v "$bin" >/dev/null 2>&1; then
+            have="$("$@" 2>/dev/null | head -n 1 | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1 || true)"
+        fi
+        if [ "$have" = "$want" ]; then
+            printf '  ok       %-16s %s\n' "$crate" "$have"
+        else
+            printf '  install  %-16s %s (found: %s)\n' "$crate" "$want" "${have:-none}"
+            cargo +stable install --locked "$crate" --version "$want"
+        fi
+    }
+    ensure cargo-nextest  cargo-nextest    {{ nextest_version }}      cargo nextest --version
+    ensure cargo-deny     cargo-deny       {{ deny_version }}         cargo deny --version
+    ensure cargo-audit    cargo-audit      {{ audit_version }}        cargo audit --version
+    ensure cargo-vet      cargo-vet        {{ vet_version }}          cargo vet --version
+    ensure cargo-fuzz     cargo-fuzz       {{ fuzz_version }}         cargo fuzz --version
+    ensure cargo-llvm-cov cargo-llvm-cov   {{ llvm_cov_version }}     cargo llvm-cov --version
+    ensure wasm-bindgen   wasm-bindgen-cli {{ wasm_bindgen_version }} wasm-bindgen --version
+
+    echo "Extension tools (project-local, from the lockfiles, no install scripts):"
+    (cd {{ ext }} && npm ci --ignore-scripts --no-audit --no-fund >/dev/null && npx playwright install chromium firefox >/dev/null)
+    echo "  ok       {{ ext }}/node_modules, Playwright Chromium and Firefox"
+    (cd tools/web-ext && npm ci --ignore-scripts --no-audit --no-fund >/dev/null)
+    echo "  ok       tools/web-ext/node_modules"
+    echo "Setup complete. Next: just ci"
+
+# --- Rust ----------------------------------------------------------------------
+
+# Format all Rust code.
+fmt:
+    cargo fmt --all
+
+# Check formatting without changing files (CI).
+fmt-check:
+    cargo fmt --all --check
+
+# Clippy on every target, warnings are errors.
+lint:
+    cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+
+# Unit and integration tests (nextest) plus doc tests.
+test:
+    cargo nextest run --workspace --all-features --locked
+    cargo test --workspace --all-features --locked --doc
+
+# Licences, advisories, banned crates and sources (cargo-deny).
+deny:
+    cargo deny --locked check
+
+# Known vulnerabilities in Cargo.lock (cargo-audit).
+audit:
+    cargo audit --deny warnings
+
+# Every third-party crate needs an audit or exemption in supply-chain/.
+vet:
+    cargo vet --locked
+
+# Line coverage; writes coverage/lcov.info and prints a summary.
+coverage:
+    mkdir -p coverage
+    cargo llvm-cov nextest --workspace --all-features --locked --lcov --output-path coverage/lcov.info
+    cargo llvm-cov report --summary-only
+
+# Build pr-wasm for wasm32 and generate the JS/TS bindings into target/wasm-pkg.
+wasm:
+    cargo build --package pr-wasm --target wasm32-unknown-unknown --release --locked
+    rm -rf {{ wasm_out }}
+    wasm-bindgen --target web --out-dir {{ wasm_out }} target/wasm32-unknown-unknown/release/pr_wasm.wasm
+    @ls -l {{ wasm_out }}
+
+# Run the test vectors natively and in WASM.
+vectors:
+    @echo "vectors: nothing to run yet (runner and spec/vectors arrive with work package F-06)."
+
+# --- Extension -----------------------------------------------------------------
+
+# Install the extension's pinned dependencies from the lockfile.
+ext-install:
+    cd {{ ext }} && npm ci --ignore-scripts --no-audit --no-fund
+
+# Build the extension into apps/extension/dist.
+ext-build: ext-install
+    cd {{ ext }} && npm run build
+
+# ESLint, no warnings allowed.
+ext-lint: ext-install
+    cd {{ ext }} && npm run lint
+
+# TypeScript strict type check.
+ext-typecheck: ext-install
+    cd {{ ext }} && npm run typecheck
+
+# Vulnerabilities in the extension's npm dependencies.
+ext-audit:
+    cd {{ ext }} && npm audit --audit-level=low
+
+# Playwright smoke test against the built extension (headless Chromium).
+ext-test: ext-build
+    cd {{ ext }} && npx playwright install chromium
+    cd {{ ext }} && npm test
+
+# The same smoke test in Playwright's Firefox (not part of `ci` yet, see docs/dev-setup.md).
+ext-test-firefox: ext-build
+    cd {{ ext }} && npx playwright install firefox
+    cd {{ ext }} && npm run test:firefox
+
+# Rebuild on change and run the extension in a browser (firefox or chromium).
+ext-dev browser="firefox": ext-build
+    #!/usr/bin/env bash
+    set -euo pipefail
+    (cd tools/web-ext && npm ci --ignore-scripts --no-audit --no-fund >/dev/null)
+    (cd {{ ext }} && npm run watch) &
+    watcher=$!
+    trap 'kill "$watcher" 2>/dev/null || true' EXIT
+    (cd tools/web-ext && npm run {{ browser }})
+
+# --- Repository ------------------------------------------------------------------
+
+# Every file has licence and copyright information (REUSE).
+reuse:
+    reuse lint
+
+# --- Long runs (docs/05 §2.5) -----------------------------------------------------
+
+# 24-hour soak test with three clients (T-02).
+soak:
+    @echo "soak: nothing to run yet (the soak test arrives with work package T-02)."
+
+# Fuzz every target for hours; needs the nightly toolchain and cargo-fuzz.
+fuzz-long:
+    @echo "fuzz-long: nothing to run yet (no fuzz targets exist; the first arrive with pr-format)."
+
+# --- Everything CI runs -------------------------------------------------------------
+
+# Run every check CI runs, in the same order.
+ci: fmt-check lint test deny audit vet coverage wasm vectors ext-build ext-lint ext-typecheck ext-audit ext-test reuse
+    @echo "ci: all checks passed."
