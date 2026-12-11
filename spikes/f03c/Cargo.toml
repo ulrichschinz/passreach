@@ -43,6 +43,8 @@ getrandom = { version = "=0.4.4", optional = true, default-features = false, fea
 
 [dev-dependencies]
 f03c = { path = ".", features = ["testing"] }
+# `subtle` only for tests/extkem.rs (external `hpke::Kem` implementation).
+subtle = { version = "=2.6.1", default-features = false }
 # `aes` only for the draft-ietf-hpke-pq-05 A.6 vector (HKDF-SHA384, AES-256-GCM).
 hpke = { version = "=0.15.2", default-features = false, features = ["aes"] }
 hex = "=0.4.3"

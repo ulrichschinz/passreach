@@ -264,6 +264,7 @@ dependencies = [
  "sha2",
  "sha3",
  "shake",
+ "subtle",
  "zeroize",
 ]
 
