@@ -49,12 +49,56 @@ precedence = "closest"
 SPDX-FileCopyrightText = "PassReach contributors"
 SPDX-License-Identifier = "AGPL-3.0-or-later"
 
+# Spikes (docs/05 §4): throwaway research code that never ships (ADR 0009).
+# Covered as a whole so that a spike needs no licence work to merge; files
+# with their own SPDX header still win. Markdown there is documentation.
+[[annotations]]
+path = "spikes/**"
+precedence = "closest"
+SPDX-FileCopyrightText = "PassReach contributors"
+SPDX-License-Identifier = "MPL-2.0"
+
+[[annotations]]
+path = "spikes/**.md"
+precedence = "closest"
+SPDX-FileCopyrightText = "PassReach contributors"
+SPDX-License-Identifier = "CC-BY-4.0"
+
 # Specification and documentation (D-01), including the top-level documents.
 [[annotations]]
 path = ["docs/**", "spec/**", "README.md", "CONTRIBUTING.md", "SECURITY.md"]
 precedence = "closest"
 SPDX-FileCopyrightText = "PassReach contributors"
 SPDX-License-Identifier = "CC-BY-4.0"
+
+# This README quotes upstream copyright lines, which reuse would otherwise
+# take for the README's own.
+[[annotations]]
+path = "spikes/f03b/vectors/README.md"
+precedence = "override"
+SPDX-FileCopyrightText = "PassReach contributors"
+SPDX-License-Identifier = "CC-BY-4.0"
+
+# Third-party test vectors, committed unchanged; sources and terms are in
+# the README next to them (for example spikes/f03b/vectors/README.md). Whoever adds third-party data anywhere adds
+# an annotation like these (ADR 0009).
+[[annotations]]
+path = ["**/wycheproof-*.json", "**/wycheproof/**"]
+precedence = "override"
+SPDX-FileCopyrightText = "Wycheproof authors (C2SP/wycheproof)"
+SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = ["**/acvp-*.json", "**/acvp/**"]
+precedence = "override"
+SPDX-FileCopyrightText = "National Institute of Standards and Technology (usnistgov/ACVP-Server)"
+SPDX-License-Identifier = "NIST-Software"
+
+[[annotations]]
+path = "**/rfc10073-testvectors.json"
+precedence = "override"
+SPDX-FileCopyrightText = "2026 IETF Trust and the persons identified as the document authors of RFC 10073"
+SPDX-License-Identifier = "LicenseRef-IETF-Trust-Legal-Provisions"
 
 # Contributor Covenant 2.1, reproduced verbatim apart from the contact line.
 [[annotations]]
