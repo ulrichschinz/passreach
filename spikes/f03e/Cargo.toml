@@ -1,0 +1,38 @@
+[package]
+name = "f03e-aead-commit"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.85"
+publish = false
+description = "Spike F-03e (K-05): context-committing AEAD wrapper around XChaCha20-Poly1305"
+license = "MIT OR Apache-2.0"
+
+# Standalone: this spike must not join any outer workspace.
+[workspace]
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[features]
+# Throughput loops shared by examples/bench.rs (native) and bench/wasm_bench.mjs (C-ABI exports on wasm32).
+bench = []
+
+[[example]]
+name = "bench"
+required-features = ["bench"]
+
+[dependencies]
+chacha20poly1305 = { version = "=0.11.0", default-features = false, features = ["alloc", "zeroize"] }
+hkdf = { version = "=0.13.0", default-features = false }
+sha2 = { version = "=0.11.3", default-features = false, features = ["zeroize"] }
+subtle = { version = "=2.6.1", default-features = false }
+zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
+
+[dev-dependencies]
+# Test-only: raw XChaCha20 keystream to obtain the one-time Poly1305 key for the attack demos.
+chacha20 = { version = "=0.10.2", default-features = false, features = ["xchacha"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
