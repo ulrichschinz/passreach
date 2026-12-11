@@ -1,0 +1,36 @@
+[package]
+name = "f03c-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "=0.4.13"
+f03c = { path = "..", default-features = false }
+
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "open_raw"
+path = "fuzz_targets/open_raw.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "open_mut"
+path = "fuzz_targets/open_mut.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pk_parse"
+path = "fuzz_targets/pk_parse.rs"
+test = false
+doc = false
+bench = false
