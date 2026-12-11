@@ -1,0 +1,781 @@
+# PassReach protocol v1 — draft (suite 0)
+
+Status: **DRAFT**, work package F-02. Frozen at checkpoint G0 after the results of
+spikes F-03b, c, e and f are in. Sources: `docs/03-sicherheitsarchitektur-krypto.md` and
+`docs/08-protokoll-praezisierung.md`; where they disagree, `08` wins. Decisions taken
+while writing this draft are recorded as ADRs 0100–0112 in `docs/adr/`.
+
+Companion documents: `spec/api.md` (HTTP API), `spec/errors.md` (error codes and client
+states), `spec/labels.md` (label register), `spec/threat-model.md` (threat model),
+`spec/cddl/*.cddl` (schemas), `spec/vectors/` (test vectors).
+
+Licence: CC-BY-4.0.
+
+---
+
+## 1. Introduction
+
+### 1.1 Status of this document
+This draft is normative for implementations of suite 0 (“PR1 draft”). Sections and
+structures marked **PROVISIONAL** may still change at G0; every such mark names the spike
+or work package and the ADR it depends on. The register of provisional items is §15.
+
+### 1.2 Notation
+- MUST, MUST NOT, SHOULD, MAY as in RFC 2119 / RFC 8174.
+- `‖` is byte concatenation. `x[a..b]` is the byte range from `a` (inclusive) to `b`
+  (exclusive).
+- `enc(S)` is the deterministic CBOR encoding of structure `S` (§2.1).
+- `H(x) = SHA-512(x)[0..32]`. It is **not** SHA-512/256.
+- `HKDF(ikm, salt, info, L)` is HKDF-SHA-512 (RFC 5869). Where no salt is given it is
+  empty (64 zero bytes as HMAC key). `HKDF-Expand(prk, info, L)` is the expand step only.
+- Labels are written in full: `passreach/v1/<purpose>` (§3.1).
+- Structure names in `CamelCase` are rules in `spec/cddl/`; each has vectors.
+
+### 1.3 Suites
+| `suite` | Name | Status |
+|---|---|---|
+| 0 | PR1 draft | Valid until the external audit is complete |
+| 1 | PR1 | From release 1.0. Not valid in this draft |
+
+Every outer structure starts with `[suite, struct_type]`. A receiver MUST reject a
+structure whose suite it does not implement. Until release 1.0, only suite 0 exists. Every
+change of a draft format ships, in the same release, a migration tool that decrypts with
+the old format and re-creates the data with the new one, locally on the client (`08` §1).
+The draft decryptors are removed with 1.0.
+
+Suite 0 consists of:
+| Purpose | Construction |
+|---|---|
+| Password KDF | Argon2id v1.3, p = 1 |
+| Key derivation | HKDF-SHA-512 |
+| Symmetric AEAD | XChaCha20-Poly1305 with context commitment (§3.2, ADR 0305) |
+| Key encapsulation | HPKE Base, KEM MLKEM1024-P384 (`0x0051`), KDF HKDF-SHA-512 (`0x0003`), AEAD ChaCha20-Poly1305 (`0x0003`) (§3.3, ADR 0303) |
+| Signature | RFC 10073 `id-MLDSA87-ECDSA-P384-SHA512`, ctx `"passreach/v1"` (§3.4, ADR 0302) |
+| Hash | SHA-512 truncated to 32 bytes |
+
+### 1.4 Roles and keys
+| Key | Holder | Purpose |
+|---|---|---|
+| Master password | user | with the ASK: opens the password envelope |
+| ASK (Account Secret Key, 32 B) | every device of the account, emergency kit | second factor of the password KDF; never on the server |
+| URK (User Root Key, 32 B) | every device of the account (unlocked) | wraps account-level keys |
+| `IK_sig`, `IK_kem` (identity keys) | in the key envelope, under the URK | anchor of the account chain; sharing |
+| `DK_sig`, `DK_kem` (device keys) | one device | signs chain entries, commits and logins; receives grants |
+| `VK[epoch]` (vault key, 32 B) | members of a vault | wraps item keys |
+| item key (32 B) | — | one per record revision, seals the item body |
+| `SRV_sig` | server | signs API responses; pinned by clients |
+
+---
+
+## 2. Encoding
+
+### 2.1 Deterministic CBOR
+All structures are CBOR (RFC 8949) in the deterministic profile of RFC 8949 §4.2.1 with
+these additional rules (ADR 0100). A decoder MUST reject any input that violates them:
+1. Integers, lengths and tags use the shortest form.
+2. No indefinite-length items.
+3. No floating-point values, no `undefined`, no simple values other than `false`, `true`,
+   `null`.
+4. No tags except tag 24 (embedded CBOR, §2.6).
+5. Map keys are unsigned integers in ascending order, without duplicates. The only
+   exception are maps named in the CDDL as keyed by 16-byte ids (`vault_heads`), whose keys
+   are byte strings sorted bytewise on their encoding.
+6. No bytes after the top-level item.
+7. Text strings are valid UTF-8.
+
+The vector validator (`spec/tools/strict_cbor.py`) is the reference decoder for these
+rules.
+
+### 2.2 Closed and open schemas
+- **Outer structures** (everything that is signed, hashed, used as AAD, used as the
+  plaintext of a seal, or sent as an API body) have a **closed** schema: unknown keys,
+  extra array elements or wrong types MUST be rejected.
+- **Inner item content** (`ItemBody` and the elements it contains, account-vault item
+  bodies) has an **open** schema: unknown integer keys and unknown values of `kind`,
+  `match` etc. MUST be preserved byte for byte and written back on save. Known keys MUST
+  still have their declared type; a body with a known key of the wrong type is invalid.
+  An older client MUST NOT lose data written by a newer one.
+
+### 2.3 Identifiers
+`account_id`, `device_id`, `vault_id`, `item_id`, `blob_id`, `invite_id` are 16 random
+bytes from the OS CSPRNG, with no time component. `pairing_id` is derived (§9.1).
+`key_id = H(pub)[0..16]` names a public key in user interfaces and logs; where a key is
+bound cryptographically (§3.3), the full `H(pub)` is used. `server_id = H(srv_sig_pub)`
+(ADR 0104).
+
+### 2.4 Limits
+| Item | Limit |
+|---|---|
+| Item plaintext (before padding) | ≤ 256 KiB |
+| Commit | ≤ 500 records (ops) and ≤ 8 MiB including records |
+| Attachment (file) | ≤ 100 MiB |
+| Request body | ≤ 9 MiB (blob chunks 4 MiB) |
+| Account chain | ≤ 10 000 entries |
+| Page size (chain, commits, snapshot, audit) | ≤ 500 entries |
+| Devices per rotation | ≤ 64 |
+| Password history per item | ≤ 20 entries |
+
+The server advertises its limits in `ServerLimits` (`GET /v1/server`); clients MUST NOT
+exceed them and MUST NOT rely on larger values than the ones above.
+
+### 2.5 Time
+Time is `uint` seconds since 1970-01-01 UTC and informational only. No security decision
+depends on clocks, except session and invitation expiry on the server and the 180-day
+tombstone rule (§6.1), which uses the time inside the signed commit.
+
+### 2.6 Struct types, signed objects and hashes
+- Each outer structure is a CBOR array `[suite, struct_type, ...]`; `struct_type` is a
+  text string unique in this spec (ADR 0100).
+- A **signed object** is `[#6.24(bstr .cbor Content), signature …]`. The signature is
+  computed over exactly the embedded bytes. Receivers MUST keep the embedded bytes as
+  received and MUST NOT re-encode them before hashing or verifying.
+- **Every hash that refers to a signed object is `H(embedded content bytes)`** and never
+  covers a signature (ADR 0101, required by ADR 0302 because composite signatures are not
+  strongly unforgeable). This applies to: account-chain `prev_hash` and head hash; the
+  Genesis hash; commit `parent_hash` and `commit_hash`; the `vault_heads` of
+  `device_revoke`; the ancestor comparison of §6.9; `chain_head` and `head` in the API.
+- Signature bytes MUST NOT be used as identifiers, deduplication keys or hash inputs.
+
+---
+
+## 3. Cryptographic building blocks
+
+### 3.1 Labels and domain separation
+Every derived key, signature, MAC and labelled hash uses exactly one label from
+`spec/labels.md`: an ASCII string `passreach/v1/<purpose>` of printable characters
+`0x21…0x7E`. No label is a prefix of another. A **labelled hash** is
+`H(label ‖ 0x00 ‖ data)` (ADR 0102); where several values are hashed, `data` is the
+encoding of a closed structure.
+
+### 3.2 `aead_seal` / `aead_open` — PROVISIONAL (F-03e, ADR 0305)
+```
+aead_seal(key, aad, plaintext) -> AeadSealed = [commit (32), nonce (24), ct]
+  key    32 bytes, uniformly random or a KDF output (never a password)
+  nonce  24 bytes from the OS CSPRNG, generated inside aead_seal for every call
+  h_aad  = SHA-512(aad)[0..32]
+  prk    = HMAC-SHA-512(key = 64 zero bytes, msg = key)               # HKDF-Extract, empty salt
+  ctx    = 0x00 ‖ nonce ‖ h_aad                                       # 57 bytes
+  k_enc  = HMAC-SHA-512(prk, "passreach/v1/aead/enc"    ‖ ctx ‖ 0x01)[0..32]
+  commit = HMAC-SHA-512(prk, "passreach/v1/aead/commit" ‖ ctx ‖ 0x01)[0..32]
+  ct     = XChaCha20-Poly1305-Encrypt(k_enc, nonce, plaintext, aad' = h_aad ‖ commit)
+
+aead_open(key, aad, [commit, nonce, ct]) -> plaintext | Decrypt
+  1. len(commit) = 32, len(nonce) = 24, 16 ≤ len(ct) ≤ 64 MiB + 16, else Decrypt
+  2. recompute h_aad, prk, k_enc, commit'
+  3. constant-time compare commit' with commit, before any use of k_enc; mismatch: Decrypt
+  4. XChaCha20-Poly1305-Decrypt(k_enc, nonce, ct, h_aad ‖ commit'); tag failure: Decrypt
+```
+Equivalently, both HKDF infos are `label ‖ 0x00 ‖ nonce ‖ SHA-512(aad)[0..32]`.
+Rules:
+- One error value (`Decrypt`) for every failure; no partial plaintext.
+- No API outside tests accepts a caller-supplied nonce.
+- **AAD rules:** the AAD is always the encoding of a closed structure that begins with
+  `[suite, struct_type]`, and never contains `commit`, `nonce` or `ct` of the seal it
+  protects (ADR 0103). The AAD structures of suite 0 are: `RecordKeyAad`,
+  `RecordBodyAad`, `PwEnvelopeHeader`, `KeyEnvelopeHeader`, `RecoveryEnvelopeHeader`,
+  `PairingTranscript`, `LocalSealedHeader`, `PinSlotHeader`, `PrfSlotHeader`,
+  `AttachmentChunkAad`.
+- No other HKDF call on a key that is also used with `aead_seal` may use an `info` that
+  begins with either AEAD label.
+- Limits: ≤ 2^64 seals per key; plaintext ≤ 64 MiB.
+- Implementations zeroize `prk`, `k_enc` and HMAC state and return plaintext in a
+  zeroizing buffer.
+
+Overhead: 72 bytes (`sealed-key` for a 32-byte key is `[32, 24, 48]` bytes).
+
+### 3.3 `seal_to` — PROVISIONAL (F-03c, ADR 0303; authentication ADR 0111)
+`seal_to(recipient_kem_pub, info, plaintext) -> SealedTo = [kem_ct (1665), sealed]` is
+HPKE (RFC 9180) Base mode with KEM MLKEM1024-P384 (`0x0051`, draft-irtf-cfrg-hybrid-kems-12,
+draft-irtf-cfrg-concrete-hybrid-kems-04, draft-ietf-hpke-pq-05), KDF HKDF-SHA-512, AEAD
+ChaCha20-Poly1305, one message per encapsulation, empty AAD:
+```
+(ss, enc) = Encaps(recipient_kem_pub)
+(key, base_nonce) = KeySchedule(mode_base, ss, info, psk = "", psk_id = "")
+sealed = ChaCha20-Poly1305(key, base_nonce, aad = "", plaintext)
+kem_ct = enc
+```
+`info` is `enc(SealInfo)`:
+```
+SealInfo = [suite, "seal-info", label, recipient_key_hash = H(recipient kem_pub), scope, epoch]
+```
+with `label` ∈ {`passreach/v1/seal/rekey`, `passreach/v1/seal/vault-key`}. Because HPKE
+Base does not authenticate the sender, the KEM combiner does not bind the full public key,
+and ChaCha20-Poly1305 is not key-committing:
+- `info` names the recipient by the **full** hash of its 1665-byte KEM public key, and
+  contains **only fields that the grant's signature or authentication covers**;
+- **a `seal_to` output is never trusted on its own.** Each use names its authentication:
+  the rotation grant in §8.2, the vault-key grant in §12.
+
+KEM public key validation (on import and before use): exactly 1665 bytes; ML-KEM part passes
+the FIPS 203 modulus check; P-384 part `0x04 ‖ X ‖ Y` on the curve. Opening returns one
+error value. Detailed byte-level construction: ADR 0303.
+
+### 3.4 Signatures — PROVISIONAL (F-03b, ADR 0302)
+`sign(sig_priv, label, msg)` and `verify(sig_pub, label, msg, sig)` are RFC 10073
+`id-MLDSA87-ECDSA-P384-SHA512` (OID 1.3.6.1.5.5.7.6.49), unmodified, with:
+- message `M = label ‖ 0x00 ‖ msg`; `msg` is the embedded bytes of the signed object;
+- RFC application context `ctx = "passreach/v1"` (12 bytes);
+- `M' = "CompositeAlgorithmSignatures2025" ‖ "COMPSIG-MLDSA87-ECDSA-P384-SHA512" ‖ 0x0C ‖
+  ctx ‖ SHA-512(M)`; ML-DSA-87 (pure, hedged, context = the RFC label) over `M'`;
+  ECDSA-P-384 over `SHA-384(M')`;
+- `sig = mldsaSig (4627) ‖ DER(r, s)`.
+
+Signers MUST sign hedged (fresh randomness for ML-DSA; RFC 6979 with additional random
+input for ECDSA), MUST emit low-S canonical DER, and MUST verify each signature before
+releasing it. Verifiers MUST reject: wrong lengths; public keys that are not 2689 bytes or
+whose P-384 point is not uncompressed and on the curve; trailing bytes; non-canonical DER;
+`r` or `s` out of range; `s > (n−1)/2`; any signature where either component fails. One
+error value. Signature length is 4635 … 4730 bytes (ADR 0107). Signatures are not strongly
+unforgeable; see §2.6.
+
+### 3.5 Bare hybrid KEM (pairing)
+The pairing hand-over (§9.1) uses the MLKEM1024-P384 KEM of §3.3 directly:
+`(ss, kem_ct) = Encaps(DK_kem_pub)`, `ss = Decaps(DK_kem_priv, kem_ct)`. A tampered
+ML-KEM part yields a different `ss` rather than an error; the following `aead_open`
+detects it.
+
+### 3.6 Key formats
+| Key | Private (stored) | Public |
+|---|---|---|
+| Signature (`IK_sig`, `DK_sig`, `SRV_sig`) | 80 bytes: ML-DSA seed ξ (32) ‖ P-384 scalar (48) | 2689 bytes: ML-DSA-87 pk (2592) ‖ `0x04 ‖ X ‖ Y` (97) |
+| KEM (`IK_kem`, `DK_kem`) | **one 32-byte seed** (ADR 0303; replaces the separate seeds of `08` §2) | 1665 bytes: ML-KEM-1024 ek (1568) ‖ P-384 point (97) |
+| Symmetric | 32 bytes | — |
+
+Private keys are generated as fresh random seeds; component keys are never used outside
+their composite.
+
+### 3.7 Padding of item plaintext
+`pad(p)`: prefix `len(p)` as 4-byte big-endian, append `0x00` bytes up to the total length
+`T`:
+- `len(p) + 4 ≤ 512` → `T = 512`;
+- else, up to 16 KiB: the next power of two;
+- above 16 KiB: the next multiple of 16 KiB.
+
+`unpad` MUST check that `T` is the step for the prefix value, that the prefix does not
+exceed the buffer, and that every padding byte is `0x00`. Vectors: `text/PaddedPlaintext`.
+
+---
+
+## 4. Account keys and envelopes
+
+### 4.1 Password, ASK and derived keys
+```
+password_n = UTF-8(NFKC(password))                 # no trimming
+argon_out  = Argon2id-v1.3(password_n, salt (32 B), m_kib, t, p = 1, output 32 B)
+root_pw    = HKDF(ikm = argon_out, salt = ASK, info = "passreach/v1/pw-root" ‖ account_id, L = 64)
+K_unlock   = HKDF-Expand(root_pw, "passreach/v1/unlock", 32)
+K_auth     = HKDF-Expand(root_pw, "passreach/v1/server-auth", 32)
+```
+- **One fixed parameter set** for all accounts and devices, fixed by spike F-03d
+  (expected m = 128 MiB, t = 3, p = 1). **PROVISIONAL (F-03d).** Hard client lower bound:
+  m ≥ 64 MiB, t ≥ 3; the schema range is 64–256 MiB, t 3–16, p = 1 (`KdfParams`).
+- `K_auth` is used only for the emergency-kit login (§9.2). The server stores
+  `HMAC-SHA-512(server_pepper, K_auth)`.
+
+### 4.2 Password envelope
+`PwEnvelope = [suite, "pw-envelope", account_id, kdf, salt, created_at, envelope_version,
+sealed_urk]` with `sealed_urk = aead_seal(K_unlock, aad = enc(PwEnvelopeHeader), URK)`;
+the header is the envelope without `sealed_urk`.
+
+A client uses an envelope only if `H(enc(PwEnvelope))` equals the payload of the **latest**
+`pw_envelope_hash` entry of the verified account chain (the genesis payload counts as the
+first one), and only if `kdf` satisfies the lower bound. There is no locally remembered
+“highest value” (ADR 0112). Parameter changes, also downwards, therefore require an
+unlocked device of the account. Before an emergency-kit login the device verifies the chain
+from the Genesis hash in the kit, then the envelope hash, and only then runs Argon2id.
+
+### 4.3 Key envelope
+`KeyEnvelope = [suite, "key-envelope", account_id, epoch, sealed_identity]` with
+```
+K_identity      = HKDF(ikm = URK, info = "passreach/v1/identity", L = 32)
+sealed_identity = aead_seal(K_identity, aad = enc(KeyEnvelopeHeader), enc(IdentityKeys))
+IdentityKeys    = [suite, "identity-keys", ik_sig_priv (80), ik_kem_priv (32), ask (32)]
+```
+Its hash is in the genesis entry and in every `identity_rotate` entry. A device that has
+only the kit and the password obtains the identity keys from it without loading a vault.
+The ASK inside lets a device authenticate a rotation grant (§8.2, ADR 0111).
+**PROVISIONAL** (key sizes: ADR 0302/0303; ASK field: ADR 0111).
+
+### 4.4 Recovery envelope — PROVISIONAL (R-01, ADR 0111)
+Optional (D-05). The recovery code is 32 random bytes, shown to the user once.
+```
+K_recovery = HKDF(ikm = recovery_code, info = "passreach/v1/seal/recovery", L = 32)
+RecoveryEnvelope = [suite, "recovery-envelope", account_id, created_at,
+                    aead_seal(K_recovery, aad = enc(RecoveryEnvelopeHeader), URK)]
+```
+`08` registers the label `seal/recovery` but does not define its use; this draft uses it
+symmetrically (no `seal_to`). A recovery envelope is valid only while its hash is in the
+latest `recovery_set` entry and no later `recovery_revoke` exists. The URK it yields MUST
+open the current key envelope before it is used. Recovery then writes a new password
+envelope (new salt) and a `pw_envelope_hash` entry signed by a device key; the device
+without a chain device key first enrols with `device_add_recovery` (§9.2). The text form
+of the recovery code is defined with R-01.
+
+### 4.5 Account Secret Key
+32 random bytes created on the first device. Stored on every paired device and in the
+emergency kit; never sent to the server. On a device it cannot be sealed under the URK
+(it is needed to obtain the URK); it is kept in the platform's secure slot
+(`Platform.secure_slot_put`, OS keychain or extension storage), PROVISIONAL (F-03g). Text
+form: §9.3.
+
+---
+
+## 5. Account chain
+
+### 5.1 Entry
+```
+ChainEntry = [suite, "chain", account_id, seq, prev_hash, type, payload, time, signer]
+SignedChainEntry = [#6.24(enc(ChainEntry)), [signature, …]]
+```
+- `seq` starts at 0 and increases by 1. `prev_hash = H(embedded bytes of entry seq−1)`;
+  32 zero bytes iff `seq = 0`.
+- `signer` is the `device_id` of the signing device, or `null` where only the identity key
+  signs (`device_add_recovery`).
+- **Genesis hash** = `H(embedded bytes of the seq 0 entry)`. It is the account's anchor:
+  printed in the kit, contained in the pairing link and the SAS, pinned by contacts.
+- Head = `(seq, H(embedded bytes))` of the last entry (`ChainHead`).
+- At most 10 000 entries.
+
+### 5.2 Types and payloads
+| `type` | Payload | Meaning |
+|---|---|---|
+| `genesis` | `GenesisPayload {1: IK_sig_pub, 2: IK_kem_pub, 3: DeviceCert, 4: pw_envelope_hash, 5: key_envelope_hash, 6: account_vault_id}` | Account creation, first device |
+| `device_add` | `DeviceCert {1: device_id, 2: DK_sig_pub, 3: DK_kem_pub, 4: name, 5: platform}` | Device paired |
+| `device_add_recovery` | `DeviceCert` | Device enrolled via emergency kit |
+| `device_revoke` | `{1: device_id, 2: vault_heads {vault_id: [counter, commit_hash]}}` | Device revoked |
+| `pw_envelope_hash` | `{1: H(PwEnvelope)}` | Password or KDF change |
+| `security_state` | `{1: min_suite, 2: flags}` | Signed security level; no flags in suite 0 |
+| `identity_rotate` | `{1: IK_sig_pub new, 2: IK_kem_pub new, 3: H(PwEnvelope new), 4: H(KeyEnvelope new), 5: epoch}` | Key rotation step 2 |
+| `recovery_set` | `{1: H(RecoveryEnvelope)}` | Recovery code set |
+| `recovery_revoke` | `{}` | Recovery code revoked |
+| `rotation_begin` | `{1: new epoch, 2: [remaining device_id …] (sorted, unique, 1–64)}` | Rotation started |
+| `rotation_end` | `{1: epoch}` | Rotation finished |
+
+### 5.3 Signing rules (label `passreach/v1/chain`)
+| Type | Signatures, in this order | `signer` |
+|---|---|---|
+| `genesis` | `IK_sig`, then `DK_sig` of the first device | first device |
+| `identity_rotate` | `DK_sig` of the signer, old `IK_sig`, new `IK_sig` | device |
+| `device_add_recovery` | `IK_sig` | `null` |
+| every other type | `DK_sig` of the signer | device |
+
+The signing device MUST be in the chain (added by `genesis`, `device_add` or
+`device_add_recovery`) and not revoked at this point of the chain. A revoked device can
+therefore not extend the chain, not even with the server's help.
+
+### 5.4 Server checks
+The server accepts an entry (`POST /v1/account/chain`) only if: the schema is valid; `seq`
+is the next number; `prev_hash` matches its head; the signatures verify under the signing
+rules; for `device_revoke`, `vault_heads` equals exactly the current heads of all vaults of
+the account (else `HeadsStale`); for `device_add_recovery`, the request carries a valid
+`enroll_token`. It also accepts re-uploaded entries that extend its head (§6.9).
+
+### 5.5 Client verification
+Clients verify the whole chain from genesis on first use, afterwards only new entries,
+and remember `(seq, hash)` of the head. Verification checks everything in §5.4 except the
+`vault_heads` currency, and additionally: the Genesis hash equals the pinned one; the
+signer's keys at that position; `security_state.min_suite` is not above the client's
+suite. A chain that does not verify, or a head older than the remembered head that is not
+its ancestor, puts the account into **ServerUntrusted** (`spec/errors.md`).
+
+### 5.6 Limit of revocation (stated honestly)
+A revoked device still knows the URK and `IK_sig`. Together with a malicious server it could
+forge `device_add_recovery` or read new data. Only key rotation (§8) closes this. The
+revocation assistant therefore rotates by default; “revoke only” is the exception for
+devices that were securely locked.
+
+---
+
+## 6. Vault as a commit chain
+
+### 6.1 Record
+```
+Record = [suite, "record", vault_id, item_id, revision, base_revision | null, kind, epoch,
+          wrapped_item_key, sealed_body]
+RecordKeyAad  = [suite, "record-key",  vault_id, item_id, revision, kind, epoch]
+RecordBodyAad = [suite, "record-body", vault_id, item_id, revision, kind, epoch]
+wrapped_item_key = aead_seal(VK[epoch], aad = enc(RecordKeyAad),  item_key)
+sealed_body      = aead_seal(item_key,  aad = enc(RecordBodyAad), pad(enc(ItemBody)))
+```
+- The two seals have distinct AAD struct types (ADR 0103/0305).
+- `item_key` is fresh for every revision. `VK` wraps only keys; item keys seal only content.
+- `kind`: 0 = item, 1 = tombstone. A tombstone's body is `pad("")` (512 bytes).
+- `revision ≥ 1` increases by at least 1 with every commit that changes the item;
+  `base_revision < revision` names the revision the change was based on (`null` for a new
+  item).
+- The server sees only vault, item, revision, kind, epoch and padded size.
+- Tombstones stay in the state until a client purges them, at the earliest 180 days after
+  the commit that created them (commit time). If an offline change later meets a purged
+  item, it is re-created with the same `item_id` and the next revision (change wins).
+
+### 6.2 Commit (signature label `passreach/v1/commit`)
+```
+Commit = [suite, "commit", vault_id, counter, parent_hash, epoch,
+          author_account_id, author_device_id, author_chain_seq,
+          ops: [[item_id, revision, H(enc(Record))] …],      # sorted by item_id, unique, ≤ 500
+          purged: [item_id …],                                # sorted, unique, disjoint from ops
+          state_root, time]
+SignedCommit = [#6.24(enc(Commit)), signature by DK_sig of the author]
+state_root = H(enc(StateList)),  StateList = all [item_id, revision, H(Record)] of the vault
+             after the commit, sorted by item_id
+commit_hash = H(embedded bytes of the Commit)
+```
+- `counter = 0` is the genesis commit with `parent_hash` = 32 zero bytes; otherwise
+  `parent_hash` is the `commit_hash` of `counter − 1`.
+- `Commit` carries `suite` (0), not a literal 1 (ADR 0103).
+- `author_chain_seq` is the author's chain head seq when signing.
+- The server assigns nothing: no sequence numbers or times inside the signed part.
+
+### 6.3 Writing (client)
+1. A local change creates a new record locally and an outbox entry; it is visible at once.
+2. Sync: pull to the server head. If foreign commits touch outbox items, merge each item
+   three-way (§7) against the locally kept base revision.
+3. Build **one** commit on the head (several in sequence above 500 records) and upload
+   records and commit.
+4. The server accepts only if `parent_hash` equals its head and `counter = head + 1`
+   (compare-and-swap); otherwise `409 HeadMoved` → back to 2. At most 5 attempts with
+   jitter, then show “try again later”.
+
+### 6.4 Verifying (client, on every pull)
+For each new commit, in order:
+1. `parent_hash` and `counter` connect without gap to the local head.
+2. The signature is valid; the author device is in the author's verified account chain;
+   the author may write (personal vaults: same account; shared vaults: member log, §12).
+3. The locally verified chain of the author reaches at least `author_chain_seq` (else load
+   the chain first). The device is not revoked at that seq; after a revocation its commits
+   are valid only up to the `[counter, commit_hash]` recorded in `device_revoke`.
+4. Every delivered record matches its `H(Record)` in `ops`.
+5. After applying, the locally computed `state_root` matches.
+
+Failures in 1–5 put the vault into **ServerUntrusted**: take over nothing more, keep the
+local state usable, show the error code. **Author errors are not server errors:** if a
+record of a validly signed commit does not open or is not a valid `ItemBody`, only that item
+is marked “damaged (by device X)”; the previous revision remains usable locally and can be
+written back as a new revision; the chain continues.
+
+### 6.5 New device (snapshot)
+A new device loads the head commit and all current records page by page (≤ 500 records per
+page, every page signed by the server) and checks signature and `state_root`. It does not
+need the earlier chain. The minimum heads come from pairing (§9.1); after an
+emergency-kit login the device trusts the server on first use and says so.
+
+### 6.6 Vault kinds
+| Kind | Content | Key |
+|---|---|---|
+| Account vault (exactly one, invisible) | `VaultKeysBody`, `ContactBody`, `AccountSettingsBody` (equivalent domains, match confirmations, account-wide settings) | `VK_account = HKDF(ikm = URK, info = "passreach/v1/account-vault", L = 32)` |
+| Personal vault (one in v1) | items | random `VK`, stored in a `VaultKeysBody` item of the account vault |
+| Shared vault (Phase 4) | items | `VK_shared` per epoch, via `seal_to` to members and in each member's account vault |
+
+Device-specific settings (timeout, theme) are local only.
+
+### 6.7 Server duties and retention
+- On accept, the server checks signature, device validity, permission, CAS, record hashes,
+  `state_root` (it knows all hashes), limits and quota.
+- Records superseded by a newer record of the same item are kept 90 days (for base
+  fetches), then deleted. Commits without records are kept 400 days. A client whose known
+  head is older than what is retained gets `410 SnapshotRequired`; it loads the snapshot,
+  and its outbox changes are placed on top as new revisions (merge without base, §7).
+- The client keeps the last 10 revisions per item locally (configurable) for history and
+  restore; the server guarantees 90 days only. Password history is part of the item.
+
+### 6.8 Attachments — PROVISIONAL (C-12, ADR 0110)
+- Each attachment has its own 32-byte random key, stored in the item's `Attachment`.
+- The plaintext stream is `pad(file)` (§3.7) cut into 64 KiB chunks; chunk `i` (from 0) is
+  `aead_seal(attachment_key, aad = enc([suite, "attachment-chunk", blob_id, i, final]),
+  chunk)`, `final = true` only for the last chunk. The blob is the concatenation of
+  `commit ‖ nonce ‖ ct` of all chunks.
+- The item stores `H(blob)`; the server checks the full SHA-512 at upload completion.
+  Blob downloads are not signed by the server; `H(blob)` in the item is the integrity anchor.
+- Blob sizes: 584 … 104 989 256 bytes.
+
+### 6.9 Server behind (restore from backup, standby switch)
+Clients keep their verified commits (without old records) and chain entries for 400 days.
+- If the server head is an **ancestor** of the local head (smaller counter; the hash equals
+  the locally stored commit of that counter), the state is **ServerBehind**, not an attack.
+  The client re-uploads the missing commits with their current records and the missing
+  chain entries in original form; the server accepts them because they are validly signed
+  and connect. If the client lacks older records that another device still has, the vault
+  waits in **Restoring** until a device supplies them.
+- If the server head is **not** an ancestor (different hash at equal counter), the state is
+  ServerUntrusted.
+- **Deliberate re-anchoring** (“take over server state”) requires the master password,
+  shows how many local changes would be lost (they are first saved as an encrypted export)
+  and writes an audit event. Never automatic.
+
+---
+
+## 7. Item content and merge
+
+### 7.1 `ItemBody` (open schema)
+```
+ItemBody = { 1: schema_version, 2: type, 3: name, 4: fields[], 5: uris[], 6: tags[], 7: notes,
+             8: favorite, 9: reprompt, 10: created_at, 11: modified_at, 12: trashed_at|null,
+             13: archived, 14: password_history[≤20], 15: attachments[], 16: sigil_override|null,
+             17: app_links[], 18: passkeys[], 99: conflicts[], * unknown keys preserved }
+Field = { 1: field_id (8 random bytes), 2: kind, 3: label, 4: value, 5: sensitive, 6: section|null }
+Uri   = { 1: uri, 2: match }    match ∈ host (default) | domain | exact | prefix | regex | never
+```
+- `kind` ∈ text, secret, username, password, totp, url, email, phone, date, month_year,
+  boolean, multiline, card_number, cvv, iban, ssh_private, ssh_public, pin, linked
+  (value = target `field_id`); unknown kinds are preserved and shown as text. Unknown match
+  modes never match.
+- `field_id`s are unique within an item.
+- **Types are templates** (login, card, identity, note, SSH key, Wi-Fi, software licence,
+  bank account, ID document, API access, custom) that suggest fields; data is always
+  `fields[]`. New types need no protocol change.
+- Other elements: `PasswordHistoryEntry`, `Attachment`, `SigilOverride`, `AppLink
+  {package, cert_sha256, verified_by: assetlinks|user}`, `Passkey` (PROVISIONAL, C-11),
+  `Conflict {ref, value, device_id, time}`.
+
+### 7.2 Merge per item (base B, local L, remote R)
+| Key | Rule |
+|---|---|
+| `name`, `notes`, `type`, `favorite`, `reprompt`, `archived`, `sigil_override` | Only one side changed → take it; both equal → take it; both differ → R wins, the L value goes to `conflicts[]` |
+| `created_at` | minimum |
+| `modified_at` | maximum (never a conflict) |
+| `trashed_at` | Delete vs content change: change wins, value becomes `null`, with a notice; otherwise like a scalar without conflict entry (R wins) |
+| `fields[]` | By `field_id`: new on one side → take; deleted on one side and unchanged on the other → delete; deleted vs changed → changed stays; both changed → per sub-value like a scalar. A losing `password` value also goes to `password_history`. Order: that of R, new L fields appended |
+| `tags`, `uris`, `app_links` | Sets (key: value, `uri`, `package+cert`): union of additions; a deletion applies if the other side did not change the element |
+| `password_history` | Union by `(H(value), time)`, at most the 20 newest |
+| `attachments` | Set by attachment id; a deletion applies unless the other side added it anew |
+| `passkeys` | Set by credential id. The signature counter is always 0 and never incremented |
+| `conflicts[]` (key 99) | Union by `(ref, H(value))`; the user resolves them |
+| unknown keys | Raw CBOR values treated as scalars |
+| no base (`SnapshotRequired` or purged) | B = empty: everything counts as added on both sides, i.e. union and conflict entries |
+
+Properties that property tests must establish: convergence (equal `state_root` on all
+devices after full sync); no concurrently written value is lost (it ends up in the item,
+in `conflicts[]` or in password history); idempotence and commutativity; unknown keys
+survive.
+
+---
+
+## 8. Key rotation
+
+### 8.1 Flow (resumable)
+1. Chain entry `rotation_begin` (new epoch, remaining devices).
+2. `PUT /v1/account/rekey`, atomic: new password envelope (new URK, optionally new ASK),
+   new key envelope (new identity keys, containing the current ASK), the `identity_rotate`
+   entry, and one grant per remaining device (§8.2).
+3. Per vault: new `VK[epoch+1]` in the account vault; all items re-encrypted with new item
+   keys as their next revision, in commits of at most 500 records. Records of both epochs
+   may coexist meanwhile; clients hold both epoch keys.
+4. Chain entry `rotation_end`; then old epoch keys are deleted.
+Other devices fetch their grant on next sync. If the flow stops, any unlocked device of the
+account resumes it (the state is in the chain and the account vault). A new ASK requires a
+new emergency kit; the UI demands confirmation.
+
+### 8.2 Rotation grant — PROVISIONAL (ADR 0303, ADR 0111)
+```
+RekeyGrant = [suite, "rekey-grant", account_id, epoch, urk, ask]
+grant      = seal_to(DK_kem_pub of the device, info = enc(SealInfo[suite, "seal-info",
+             "passreach/v1/seal/rekey", H(DK_kem_pub), account_id, epoch]), enc(RekeyGrant))
+```
+`DK_kem_pub` is taken from the verified chain. Because `seal_to` is unauthenticated, a
+device MUST accept a grant only if:
+1. the `identity_rotate` entry for `epoch` is in its verified chain (signed by a valid
+   `DK_sig` and by the old and new `IK_sig`);
+2. `urk` opens the key envelope whose hash that entry carries; and
+3. `ask` equals the ASK inside that key envelope, and `account_id`, `epoch` match.
+Otherwise the grant is discarded and the event is shown. (Alternative rejected: an extra
+`DK_sig` signature over each grant; the chain already authenticates the envelope.)
+
+---
+
+## 9. Devices, pairing, emergency kit
+
+### 9.1 Pairing (the existing device starts)
+1. **Existing, unlocked device:** creates the pairing secret `ps` (20 random bytes; never
+   sent to the server) and shows the pairing link (§9.3) as text and QR. It creates the
+   mailbox `pairing_id = H("passreach/v1/pairing-id" ‖ 0x00 ‖ ps)[0..16]` with
+   `POST /v1/pairing` (10 minutes, single use) and waits.
+2. **New device:** pins server and Genesis hash from the link, creates `DK_sig`/`DK_kem`
+   and a `device_id`, and puts `PairingHello {device_id, dk_sig_pub, dk_kem_pub, name,
+   platform, mac}` into the mailbox, with
+   `mac = HMAC-SHA-512(key = HKDF(ikm = ps, info = "passreach/v1/pairing/mac", L = 64),
+   enc(PairingMacInput))`.
+3. **Existing device** checks the MAC in constant time. Both devices show the safety
+   number: 6 words from `H("passreach/v1/sas" ‖ 0x00 ‖ enc(SasInput))`,
+   `SasInput = [suite, "sas", ps, dk_sig_pub, dk_kem_pub, genesis_hash, account_id]`. The
+   user confirms on **both** devices. Word list and word extraction: PROVISIONAL (I-01).
+4. **Hand-over:**
+   ```
+   (ss, kem_ct) = Encaps(dk_kem_pub)                                  # §3.5
+   k            = HKDF(ikm = ss ‖ ps, info = "passreach/v1/seal/pairing", L = 32)
+   sealed       = aead_seal(k, aad = enc(PairingTranscript), enc(PairingPayload))
+   PairingTranscript = [suite, "pairing-transcript", account_id, genesis_hash, pairing_id,
+                        new device_id, dk_sig_pub, dk_kem_pub, name, platform, mac,
+                        existing device_id, kem_ct]
+   PairingPayload    = [suite, "pairing-payload", account_id, URK, ASK, chain_head,
+                        vault_heads {vault_id: [counter, commit_hash]}, existing device_id]
+   ```
+   uploaded as `PairingHandover {existing device_id, kem_ct, sealed}`. Only a holder of
+   `ps` **and** `DK_kem_priv` can open it; only a holder of `ps` can make a package the
+   new device accepts. The transcript is the AAD itself (ADR 0103).
+5. The existing device writes `device_add`. The new device verifies the chain from the
+   Genesis hash in the link, finds itself in it, and requires chain and vault heads at
+   least as new as in the payload.
+The link is a secret for 10 minutes; the UI says so and hides it after copying.
+
+### 9.2 Emergency-kit login (no other device)
+1. The device reads from the kit: server URLs, server fingerprint, `account_id`, Genesis
+   hash, ASK.
+2. `GET /v1/account/bootstrap` (no authentication, rate-limited) returns chain, password
+   envelope and key envelope. The device verifies the chain from the Genesis hash and the
+   envelope hashes (§4.2), runs Argon2id, opens both envelopes.
+3. `POST /v1/auth/emergency-kit {account_id, k_auth}` → `enroll_token` (5 minutes),
+   allowing exactly one `POST /v1/account/chain` with `device_add_recovery` signed by
+   `IK_sig`.
+4. Then normal device login and snapshot. The UI says that the vault state of the server
+   is taken over without comparison.
+Step 2 data is worthless without the ASK (256 bits), so it may be fetched without login.
+
+### 9.3 Text formats (ADR 0104)
+- Base32: RFC 4648 alphabet, upper case, unpadded, canonical (unused trailing bits zero).
+- Server URLs: 1–8 values `https://host[:port]`, no path, query or user info, joined with
+  `,`, canonically percent-encoded.
+- Pairing link: `passreach:pair?u=<urls>&f=<server_id>&a=<account_id>&g=<genesis_hash>&s=<ps>`.
+- Invitation link: `passreach:invite?u=<urls>&f=<server_id>&t=<invite_token (32 B)>`.
+- Kit link (QR in the kit): `passreach:kit?u=<urls>&f=<server_id>&a=<account_id>&g=<genesis_hash>&k=<ASK, 52 chars>`.
+- ASK text: 256 bits ‖ 4 check bits `H("passreach/v1/kit-check" ‖ 0x00 ‖ ASK)[0] >> 4`,
+  52 Base32 characters, printed as 13 groups of 4 separated by `-`.
+- Parameters appear exactly in the order shown.
+- Emergency kit (`08` §11): printable HTML page with server addresses, fingerprint,
+  account id, ASK (QR and text), Genesis hash, lines for the handwritten master password,
+  short instructions. Never saved automatically; the user confirms “printed/stored safely”.
+
+---
+
+## 10. Sessions
+
+### 10.1 Device login (signature label `passreach/v1/auth`)
+- `POST /v1/auth/challenge {device_id}` → `{nonce (32 B)}`, valid 60 s, single use.
+- `POST /v1/auth/device {device_id, nonce, sig}` with `sig` over
+  `AuthSigInput = [suite, "auth", server_id, device_id, nonce]`; no time in the signed part.
+  Response `{token (32 B), expires_in = 900}`.
+- Header `Authorization: PassReach <base64url(token)>`. The server stores only `H(token)`.
+- A revoked device gets `DeviceRevoked`; its sessions end at once.
+
+### 10.2 Signed responses (signature label `passreach/v1/server-response`, ADR 0106)
+- The client sends `PassReach-Nonce: <base64url(16 random bytes)>` with every request.
+- The server signs `ServerResponseSigInput = [suite, "server-response", method, target,
+  H(request body), status, H(response body), nonce]` with `SRV_sig` and returns
+  `PassReach-Server-Sig: <base64url(signature)>`. `target` is path and query exactly as
+  sent; an empty body hashes as `H("")`.
+- Signed: every response including errors and `GET /v1/server`. Not signed: blob downloads
+  (protected by AEAD and `H(blob)` in the item) and the event stream (hints only). Snapshot
+  pages are signed individually.
+- The client verifies against the pinned `SRV_sig_pub` (pinned via `server_id` from the
+  invitation, pairing link or kit). On failure it discards the response:
+  **ServerIdentityMismatch**.
+- **Limit:** the session token is not bound to the TLS channel. Whoever breaks TLS with a
+  valid certificate can read a token and fetch ciphertext or replay validly signed commits
+  of the victim, but cannot decrypt or forge anything.
+
+### 10.3 Rate limits
+Defaults (configurable): unauthenticated 30/min per source; `auth/*` 10/min per
+**(device, source)** pair with exponential lock-out up to 15 min; authenticated 600/min per
+device. The source is the peer address; behind `tailscale serve` (setting
+`trusted_proxy = "tailscale-serve"`, effective only on the Unix socket) it is read from
+`X-Forwarded-For`, otherwise that header is ignored.
+
+---
+
+## 11. Local storage and unlock — PROVISIONAL (F-03g, F-03i)
+
+### 11.1 Device keys and local index
+- Local stores are keyed by `account_id` (multi-account later without migration). Tables:
+  `meta`, `records`, `commits`, `outbox`, `bases`, `blobs`.
+- Device private keys are stored as
+  `LocalSealed [suite, "local-sealed", account_id, "device-keys", aead_seal(K, aad =
+  enc(LocalSealedHeader), enc(DeviceKeys))]` with
+  `K = HKDF(ikm = URK, info = "passreach/v1/device-keys", L = 32)`. The ASK is stored
+  separately (§4.5).
+- The search index is built in memory on unlock and not persisted. Only if the 300 ms
+  target for 10 000 items is missed is it persisted as `LocalSealed` with purpose
+  `local-index` and `K = HKDF(ikm = URK, info = "passreach/v1/local-index", L = 32)`.
+
+### 11.2 PIN slot (extension)
+```
+PinSlot = [suite, "pin-slot", account_id, kdf, salt, sealed_urk]
+K_pin   = HKDF(ikm = Argon2id(UTF-8(NFKC(PIN)), salt, kdf), info = "passreach/v1/pin-unlock", L = 32)
+sealed_urk = aead_seal(K_pin, aad = enc(PinSlotHeader), URK)     # header = slot without sealed_urk
+```
+`kdf` is Argon2id with m = 64 MiB, t ≥ 3, p = 1. PIN: at least 6 digits or one word. The
+slot lives **only** in `storage.session`; 5 failed attempts delete it. Valid until browser
+restart or update. It protects against access at the running browser, not against memory
+readout (non-goal N1).
+
+### 11.3 Passkey PRF slot (ADR 0109)
+```
+PrfSlot = [suite, "prf-slot", account_id, rp_id, credential_id, prf_input (32), sealed_urk]
+K_prf   = HKDF(ikm = PRF output for eval.first = prf_input, info = "passreach/v1/prf-unlock", L = 32)
+sealed_urk = aead_seal(K_prf, aad = enc(PrfSlotHeader), URK)
+```
+`rp_id` is the server host name. Stored in `storage.local` until the passkey is removed;
+every 14 days the master password is required additionally (local policy).
+
+### 11.4 Lock
+Automatic lock after idle (default 15 min), on system lock and at browser start.
+
+---
+
+## 12. Sharing — PROVISIONAL (Phase 4: SH-01, SH-02, SH-03)
+Shapes are reserved so that labels and struct types are stable; they are finalised by a
+spec change request before Phase 4.
+- **Contacts:** `ContactCard [suite, "contact-card", account_id, genesis_hash, ik_sig_pub,
+  ik_kem_pub, chain_seq, display_name]`, signed with the owner's `IK_sig`, label
+  `passreach/v1/contact-card`. Pinned as `ContactBody` in the account vault after a QR or
+  safety-number comparison. Identity changes (`identity_rotate`) must be confirmed.
+- **Member log:** `MemberLogEntry [suite, "member", vault_id, seq, prev_hash, type, payload,
+  time, signer_account_id]`, types `member_add`, `member_remove`, `role_change`, signed by an
+  admin member's `IK_sig`, label `passreach/v1/member-log`; hash links as in §2.6.
+- **Vault-key grant:** `VaultKeyGrant [suite, "vault-grant", vault_id, epoch, recipient,
+  sender, seal_to(recipient IK_kem_pub, info = SealInfo[…, "passreach/v1/seal/vault-key",
+  H(recipient IK_kem_pub), vault_id, epoch], VK)]`, signed by the sender's `IK_sig`, label
+  `passreach/v1/vault-grant`. Recipients accept grants only from pinned contacts whose
+  signature verifies; the signature covers every field of `info`.
+- Removing a member: new epoch, new `VK_shared`, re-encryption as in §8.
+
+---
+
+## 13. URL and app matching
+Input: the frame origin `(scheme, host, port)` from the browser, or the verified app
+identity.
+| Level | Condition | UI |
+|---|---|---|
+| Match | Item URI matches by its mode. Default `host`: same host (ignoring a leading `www.`), same scheme, same port or both default | Top under “Here”, fill at once |
+| Related | Same registrable domain per Public Suffix List including private entries, other host | Own section; filling requires a confirmation naming both hosts; “remember for this site” adds the host |
+| Unrelated | otherwise | Only via search; filling requires a warning naming both hosts in full; no quick “remember” |
+- `http://` never matches an `https` item; filling on `http` only with a warning.
+- IP addresses and `localhost`: `exact` only. Punycode: compare A-labels; show the A-label
+  form for non-ASCII hosts.
+- User-defined equivalent domains live in the account vault; no built-in list in v1.
+- Android (wave B): `app_links`.
+
+---
+
+## 14. Client states
+Vault/account states: **Ok**, **ServerUntrusted**, **ServerBehind**, **Restoring**,
+**ServerIdentityMismatch**, item state **Damaged**. Definitions and error codes:
+`spec/errors.md`.
+
+---
+
+## 15. Provisional items and open points
+| Item | Depends on | ADR |
+|---|---|---|
+| Signature format, sizes (`sig-pub`, `sig-priv`, `signature`) and every signed structure | F-03b | 0302, 0101, 0107 |
+| `seal_to`, `SealedTo`, `SealInfo`, KEM key sizes, `RekeyGrant` authentication | F-03c | 0303, 0111 |
+| `aead_seal`, `AeadSealed` and all AAD structures | F-03e | 0305, 0103 |
+| Argon2id parameter set | F-03d | — |
+| CBOR library behaviour (determinism) | F-03f | — |
+| Local storage, PIN and PRF slots | F-03g, F-03i | 0109 |
+| Recovery envelope and recovery-code text form | R-01 | 0111 |
+| Attachment format | C-12 | 0110 |
+| Passkey storage (`Passkey`) | C-11 | — |
+| Sharing structures | SH-01…03 | — |
+| SAS word list | I-01 | — |
+
+Open: the exact SAS word extraction; the export format PRX1 (label `export`, C-09);
+release manifests (label `release`, SEC-05); sigils (`09` §5).
