@@ -1,0 +1,134 @@
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: MPL-2.0
+
+# Every check step is a `just` recipe, so `just ci` reproduces this locally.
+# Actions are pinned by commit SHA; tools by exact version. No job uses secrets.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  merge_group:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  RUSTUP_MAX_RETRIES: "10"
+
+jobs:
+  rust:
+    name: Rust (fmt, clippy, tests, coverage)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        with:
+          tool: just@1.59.0,cargo-nextest@0.9.152,cargo-llvm-cov@0.9.4
+      - run: just fmt-check
+      - run: just lint
+      - run: just test
+      - run: just coverage
+
+  supply-chain:
+    name: Supply chain (deny, audit, vet)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        with:
+          tool: just@1.59.0,cargo-deny@0.22.3,cargo-audit@0.23.0,cargo-vet@0.10.4
+      - run: just deny
+      - run: just audit
+      - run: just vet
+
+  wasm:
+    name: WASM build and test vectors
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        with:
+          tool: just@1.59.0,wasm-bindgen@0.2.130
+      - run: just wasm
+      # Runs the vectors natively and in WASM once work package F-06 lands.
+      - run: just vectors
+
+  extension:
+    name: Extension (build, lint, typecheck, smoke test)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26.12.1"
+          package-manager-cache: false
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        with:
+          tool: just@1.59.0
+      - run: just ext-build
+      - run: just ext-lint
+      - run: just ext-typecheck
+      - run: just ext-audit
+      - name: Install the system libraries headless Chromium needs
+        working-directory: apps/extension
+        run: npx playwright install-deps chromium
+      - run: just ext-test
+
+  reuse:
+    name: REUSE (licence and copyright of every file)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        with:
+          tool: just@1.59.0
+      - name: Install reuse
+        run: pipx install reuse==6.3.0
+      - run: just reuse
+
+  # Single status to require in branch protection.
+  ci-ok:
+    name: CI passed
+    if: always()
+    needs: [rust, supply-chain, wasm, extension, reuse]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fail unless every job succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "job results: $RESULTS"
+          for r in $RESULTS; do
+            [ "$r" = "success" ] || exit 1
+          done
