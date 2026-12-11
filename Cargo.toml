@@ -23,6 +23,9 @@ publish = false
 
 [workspace.lints.rust]
 missing_docs = "warn"
+# Crate roots additionally say `#![forbid(unsafe_code)]` (ADR 0002); this
+# default catches any crate that forgets it. `just lint-config` checks both.
+unsafe_code = "deny"
 unsafe_op_in_unsafe_fn = "deny"
 
 [workspace.lints.clippy]
@@ -34,6 +37,8 @@ panic = "deny"
 todo = "deny"
 unimplemented = "deny"
 dbg_macro = "deny"
+# ADR 0002: every `#[allow]` / `#[expect]` must state why.
+allow_attributes_without_reason = "deny"
 
 [profile.release]
 # Reproducible, small artefacts; panics must not unwind across FFI/WASM.

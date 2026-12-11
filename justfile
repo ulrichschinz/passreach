@@ -106,6 +106,11 @@ fmt-check:
 lint:
     cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 
+# Lint policy is configuration: workspace lints, `[lints] workspace = true`
+# in every crate, `#![forbid(unsafe_code)]` in every crate root (ADR 0002).
+lint-config:
+    tools/ci/check-lint-config.sh
+
 # Unit and integration tests (nextest) plus doc tests.
 test:
     cargo nextest run --workspace --all-features --locked
@@ -200,6 +205,6 @@ fuzz-long:
 
 # --- Everything CI runs -------------------------------------------------------------
 
-# Run every check CI runs, in the same order.
-ci: fmt-check lint test deny audit vet coverage wasm vectors ext-build ext-lint ext-typecheck ext-audit ext-test reuse
+# Run every check CI runs. The fast repository checks come first.
+ci: reuse lint-config fmt-check lint test deny audit vet coverage wasm vectors ext-build ext-lint ext-typecheck ext-audit ext-test
     @echo "ci: all checks passed."
