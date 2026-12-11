@@ -1,0 +1,61 @@
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: MPL-2.0
+
+# Licensing per decision D-01 (docs/06-entscheidungen.md):
+#   server (pr-server, pr-admin)            AGPL-3.0-or-later
+#   core crates, CLI, extension, tooling    MPL-2.0
+#   specification and documentation         CC-BY-4.0
+#
+# Source files carry their own SPDX header, which always wins ("closest").
+# The annotations below cover files that cannot carry a header (JSON, lock
+# files, binary assets, test fixtures) and the prose trees.
+#
+# There is deliberately no catch-all: a new top-level directory makes
+# `reuse lint` fail until someone decides its licence here.
+# When several annotations match a file, the last one wins.
+
+version = 1
+
+[[annotations]]
+path = [
+    ".gitignore",
+    ".editorconfig",
+    "Cargo.lock",
+    "README.md",
+    "CONTRIBUTING.md",
+    "SECURITY.md",
+    ".github/**",
+    ".cargo/**",
+    "supply-chain/**",
+    "apps/**",
+    "crates/**",
+    "tools/**",
+    "tests/**",
+    "design/**",
+    "i18n/**",
+    "deploy/**",
+    "spikes/**",
+    "fuzz/**",
+]
+precedence = "closest"
+SPDX-FileCopyrightText = "PassReach contributors"
+SPDX-License-Identifier = "MPL-2.0"
+
+[[annotations]]
+path = ["crates/pr-server/**", "crates/pr-admin/**"]
+precedence = "closest"
+SPDX-FileCopyrightText = "PassReach contributors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+
+[[annotations]]
+path = ["docs/**", "spec/**"]
+precedence = "closest"
+SPDX-FileCopyrightText = "PassReach contributors"
+SPDX-License-Identifier = "CC-BY-4.0"
+
+# Contributor Covenant 2.1, reproduced verbatim apart from the contact line.
+[[annotations]]
+path = "CODE_OF_CONDUCT.md"
+precedence = "override"
+SPDX-FileCopyrightText = "Contributor Covenant authors <https://www.contributor-covenant.org>"
+SPDX-License-Identifier = "CC-BY-4.0"
