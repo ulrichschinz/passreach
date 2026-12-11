@@ -68,6 +68,7 @@ SealedTo = [
 ; bind the full public key and ChaCha20-Poly1305 is not key-committing. info
 ; therefore names the recipient by the full hash of its KEM public key, and is
 ; built only from fields that the grant's signature or authentication covers.
+; There is no device_id: the full H(kem_pub) already binds the recipient key.
 seal-label = "passreach/v1/seal/rekey" / "passreach/v1/seal/vault-key"
 SealInfo = [
   suite, "seal-info",
