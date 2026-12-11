@@ -1,0 +1,144 @@
+; SPDX-License-Identifier: CC-BY-4.0
+; PassReach protocol v1 (DRAFT, suite 0) - item bodies (plaintext inside sealed_body).
+; OPEN schemas: unknown integer keys and unknown field kinds MUST be preserved
+; byte-for-byte and written back. Known keys still have to carry the declared type.
+
+ItemBody = {
+  1: uint,                         ; schema_version (currently 1)
+  2: tstr,                         ; type: template id ("login", "card", ...)
+  3: tstr,                         ; name
+  ? 4: [* Field],                  ; fields
+  ? 5: [* Uri],                    ; uris
+  ? 6: [* tstr],                   ; tags
+  ? 7: tstr,                       ; notes
+  ? 8: bool,                       ; favorite
+  ? 9: bool,                       ; reprompt
+  10: timestamp,                   ; created_at
+  11: timestamp,                   ; modified_at
+  ? 12: timestamp / nil,           ; trashed_at
+  ? 13: bool,                      ; archived
+  ? 14: [0*20 PasswordHistoryEntry],
+  ? 15: [* Attachment],
+  ? 16: SigilOverride / nil,
+  ? 17: [* AppLink],
+  ? 18: [* Passkey],
+  ? 99: [* Conflict],
+  * uint => any,                   ; unknown keys: preserved
+}
+
+Field = {
+  1: bstr .size 8,                 ; field_id (random)
+  2: tstr,                         ; kind; unknown kinds are preserved
+  3: tstr,                         ; label
+  4: any,                          ; value (for kind "linked": the target field_id)
+  5: bool,                         ; sensitive
+  ? 6: tstr / nil,                 ; section
+  * uint => any,
+}
+
+Uri = {
+  1: tstr,                         ; uri
+  ? 2: tstr,                       ; match mode, default "host"; unknown modes never match
+  * uint => any,
+}
+
+PasswordHistoryEntry = {
+  1: tstr,                         ; former value
+  2: timestamp,                    ; when it was replaced
+  * uint => any,
+}
+
+Attachment = {
+  1: blob-id,                      ; attachment id = blob id
+  2: tstr,                         ; file name
+  3: uint,                         ; plaintext size in bytes
+  4: key32,                        ; attachment key
+  5: hash32,                       ; H(blob ciphertext)
+  ? 6: tstr,                       ; media type
+  * uint => any,
+}
+
+SigilOverride = {
+  1: tstr .size (1..16),           ; one or two letters, or a symbol name
+  2: uint,                         ; tile colour index
+  * uint => any,
+}
+
+AppLink = {
+  1: tstr,                         ; Android package name
+  2: bstr .size 32,                ; SHA-256 of the signing certificate
+  3: tstr,                         ; verified_by: "assetlinks" / "user"
+  * uint => any,
+}
+
+; PROVISIONAL (C-11): passkey storage.
+Passkey = {
+  1: bstr .size (1..1023),         ; credential id
+  2: tstr,                         ; rp id
+  3: bstr .size (0..64),           ; user handle
+  4: tstr,                         ; user name
+  ? 5: tstr,                       ; user display name
+  6: int,                          ; COSE algorithm (-7 ES256, -8 EdDSA)
+  7: bstr,                         ; private key
+  8: timestamp,                    ; created_at
+  * uint => any,
+}
+
+Conflict = {
+  1: uint / bstr .size 8,          ; ref: ItemBody key or field_id
+  2: any,                          ; losing value
+  3: device-id,                    ; device that wrote it
+  4: timestamp,
+  * uint => any,
+}
+
+; ------------------------------------------------ account vault item bodies --
+; Items of the (invisible) account vault are ItemBody-shaped maps whose type
+; selects extra keys >= 20. A client that does not know a type preserves it.
+
+VaultKeysBody = {
+  1: uint,
+  2: "vault-keys",
+  3: tstr,                         ; display name of the vault
+  10: timestamp,
+  11: timestamp,
+  20: vault-id,
+  21: tstr,                        ; "personal" / "shared"
+  22: { + uint => key32 },         ; epoch => VK[epoch]
+  * uint => any,
+}
+
+AccountSettingsBody = {
+  1: uint,
+  2: "account-settings",
+  3: tstr,
+  10: timestamp,
+  11: timestamp,
+  ? 30: [* [2*64 tstr]],           ; user-defined equivalent domain groups
+  ? 31: [* MatchConfirmation],
+  ? 32: { * uint => any },         ; account-wide settings, keys registered in protocol.md
+  * uint => any,
+}
+
+MatchConfirmation = {
+  1: vault-id,
+  2: item-id,
+  3: tstr,                         ; host (A-label form) the user confirmed for this item
+  4: timestamp,
+  * uint => any,
+}
+
+; PROVISIONAL (Phase 4, SH-01): pinned contact.
+ContactBody = {
+  1: uint,
+  2: "contact",
+  3: tstr,                         ; display name
+  10: timestamp,
+  11: timestamp,
+  40: account-id,
+  41: hash32,                      ; pinned genesis hash
+  42: sig-pub,                     ; pinned IK_sig_pub
+  43: kem-pub,                     ; pinned IK_kem_pub
+  44: chain-seq-any,               ; chain seq at which the keys were pinned
+  * uint => any,
+}

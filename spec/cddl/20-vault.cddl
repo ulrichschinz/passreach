@@ -1,0 +1,45 @@
+; SPDX-License-Identifier: CC-BY-4.0
+; PassReach protocol v1 (DRAFT, suite 0) - vault: records and commit chain.
+; Closed schemas.
+
+revision = uint .ge 1
+record-kind = 0 / 1                ; 0 = item, 1 = tombstone
+
+; AAD for both seals of a record = encoding of this header.
+RecordHeader = [suite, "record", vault-id, item-id, revision, record-kind, epoch: u32]
+
+Record = [
+  suite, "record",
+  vault-id,
+  item-id,
+  revision,
+  base_revision: revision / nil,   ; must be < revision (checked outside CDDL)
+  record-kind,
+  epoch: u32,
+  wrapped_item_key: sealed-key,    ; aead_seal(VK[epoch], aad = RecordHeader, item_key)
+  sealed_body: sealed-body,        ; aead_seal(item_key, aad = RecordHeader, pad(ItemBody))
+]
+
+CommitOp = [item-id, revision, record_hash: hash32]
+
+Commit = [
+  suite, "commit",
+  vault-id,
+  counter: uint,
+  parent_hash: hash32,             ; 32 zero bytes iff counter = 0 (checked outside CDDL)
+  epoch: u32,
+  author_account_id: account-id,
+  author_device_id: device-id,
+  author_chain_seq: chain-seq-any,
+  ops: [0*500 CommitOp],           ; sorted by item_id, unique (checked outside CDDL)
+  purged: [0*500 item-id],         ; sorted, unique, disjoint from ops (checked outside CDDL)
+  state_root: hash32,
+  time: timestamp,
+]
+
+; signature by the author's DK_sig, label "passreach/v1/commit", over the embedded bytes
+SignedCommit = [#6.24(bstr .cbor Commit), signature]
+
+; state_root = H(encoding of StateList): all items of the vault after the
+; commit, sorted by item_id, unique (checked outside CDDL).
+StateList = [* CommitOp]

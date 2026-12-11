@@ -1,0 +1,52 @@
+; SPDX-License-Identifier: CC-BY-4.0
+; PassReach protocol v1 (DRAFT, suite 0) - sharing.
+; PROVISIONAL (Phase 4: SH-01, SH-02, SH-03). Shapes are reserved so that the
+; label register and struct_type names are stable; they are finalized by a
+; spec change request before Phase 4. Closed schemas.
+
+member-role = "read" / "write" / "admin"
+
+MemberPayload = {
+  1: account-id,                   ; member concerned
+  ? 2: member-role,                ; absent for member_remove
+  ? 3: u32,                        ; vault epoch that starts with a member_remove
+}
+
+MemberLogEntry = [
+  suite, "member",
+  vault-id,
+  seq: uint,
+  prev_hash: hash32,
+  type: "member_add" / "member_remove" / "role_change",
+  MemberPayload,
+  time: timestamp,
+  signer_account_id: account-id,
+]
+
+; signature by the signer's IK_sig, label "passreach/v1/member-log"
+SignedMemberLogEntry = [#6.24(bstr .cbor MemberLogEntry), signature]
+
+VaultKeyGrant = [
+  suite, "vault-grant",
+  vault-id,
+  epoch: u32,
+  recipient_account_id: account-id,
+  sender_account_id: account-id,
+  SealedTo,                        ; seal_to(recipient IK_kem, info label "passreach/v1/seal/vault-key", VK)
+]
+
+; signature by the sender's IK_sig, label "passreach/v1/vault-grant"
+SignedVaultKeyGrant = [#6.24(bstr .cbor VaultKeyGrant), signature]
+
+ContactCard = [
+  suite, "contact-card",
+  account-id,
+  genesis_hash: hash32,
+  ik_sig_pub: sig-pub,
+  ik_kem_pub: kem-pub,
+  chain_seq: chain-seq-any,
+  display_name: tstr .size (0..64),
+]
+
+; signature by the card owner's IK_sig, label "passreach/v1/contact-card"
+SignedContactCard = [#6.24(bstr .cbor ContactCard), signature]

@@ -1,0 +1,35 @@
+; SPDX-License-Identifier: CC-BY-4.0
+; PassReach protocol v1 (DRAFT, suite 0) - local storage formats.
+; PROVISIONAL (F-03g, F-03i): key holding in the extension is decided by spikes.
+; Never sent to the server. Closed schemas.
+
+local-purpose = "device-keys" / "prf-unlock" / "local-index"
+
+; AAD = encoding of this header.
+LocalSealedHeader = [suite, "local-sealed", account-id, purpose: local-purpose]
+
+LocalSealed = [
+  suite, "local-sealed",
+  account-id,
+  purpose: local-purpose,
+  sealed: AeadSealed,
+]
+
+; Plaintext for purpose "device-keys" (sealed under HKDF(URK, "passreach/v1/device-keys")).
+DeviceKeys = [suite, "device-keys", device-id, dk_sig_priv: sig-priv, dk_kem_priv: kem-priv]
+
+PinSlotHeader = [
+  suite, "pin-slot",
+  account-id,
+  kdf: KdfParams,
+  salt: bstr .size 32,
+]
+
+; URK under Argon2id(PIN); lives in storage.session only.
+PinSlot = [
+  suite, "pin-slot",
+  account-id,
+  kdf: KdfParams,
+  salt: bstr .size 32,
+  sealed_urk: sealed-key,          ; key = HKDF(Argon2id(PIN, salt), "passreach/v1/pin-unlock")
+]

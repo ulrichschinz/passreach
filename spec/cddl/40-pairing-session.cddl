@@ -1,0 +1,69 @@
+; SPDX-License-Identifier: CC-BY-4.0
+; PassReach protocol v1 (DRAFT, suite 0) - pairing and session inputs.
+; Closed schemas. These structures are hashed, MACed, signed or sealed; they
+; are never sent as such (except inside PairingPayload's seal).
+
+pairing-secret = bstr .size 20
+
+; MAC = HMAC-SHA-512(HKDF(ps, "passreach/v1/pairing/mac"), encoding of this)
+PairingMacInput = [
+  suite, "pairing-mac",
+  device-id,                       ; new device
+  dk_sig_pub: sig-pub,
+  dk_kem_pub: kem-pub,
+  name: device-name,
+  platform: platform-name,
+]
+
+; safety number = 6 words from H("passreach/v1/sas" || 0x00 || encoding of this)
+SasInput = [
+  suite, "sas",
+  ps: pairing-secret,
+  dk_sig_pub: sig-pub,             ; both keys of the new device
+  dk_kem_pub: kem-pub,
+  genesis_hash: hash32,
+  account-id,
+]
+
+; AAD of the hand-over seal = H(encoding of this)
+PairingTranscript = [
+  suite, "pairing-transcript",
+  account-id,
+  genesis_hash: hash32,
+  pairing-id,
+  new_device_id: device-id,
+  dk_sig_pub: sig-pub,
+  dk_kem_pub: kem-pub,
+  name: device-name,
+  platform: platform-name,
+  mac: bstr .size 64,
+  existing_device_id: device-id,
+  kem_ct: kem-ct,
+]
+
+; Plaintext of the hand-over.
+PairingPayload = [
+  suite, "pairing-payload",
+  account-id,
+  urk: key32,
+  ask: key32,
+  chain_head: ChainHead,
+  vault_heads: { * bstr => VaultHead },   ; vault_id => head, at least the account vault
+  existing_device_id: device-id,
+]
+
+; Signed by DK_sig with label "passreach/v1/auth".
+AuthSigInput = [suite, "auth", server_id: hash32, device-id, nonce: bstr .size 32]
+
+http-status-range = 100..599
+
+; Signed by SRV_sig with label "passreach/v1/server-response".
+ServerResponseSigInput = [
+  suite, "server-response",
+  method: "GET" / "POST" / "PUT" / "DELETE",
+  target: tstr .size (1..2048),    ; path plus "?query" exactly as sent
+  request_body_hash: hash32,
+  status: uint .and http-status-range,
+  response_body_hash: hash32,
+  nonce: bstr .size 16,
+]

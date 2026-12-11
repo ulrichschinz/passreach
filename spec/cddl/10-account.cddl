@@ -1,0 +1,140 @@
+; SPDX-License-Identifier: CC-BY-4.0
+; PassReach protocol v1 (DRAFT, suite 0) - account: envelopes and account chain.
+; Closed schemas: unknown keys or extra elements are rejected.
+
+; ---------------------------------------------------------------- envelopes --
+KdfParams = [
+  alg: "argon2id-v13",
+  m_kib: uint .and kdf-m-range,    ; 64 MiB .. 256 MiB
+  t: uint .and kdf-t-range,
+  p: 1,
+]
+
+kdf-m-range = 65536..262144
+kdf-t-range = 3..16
+
+; AAD of the password envelope = encoding of this header.
+PwEnvelopeHeader = [
+  suite, "pw-envelope",
+  account-id,
+  kdf: KdfParams,
+  salt: bstr .size 32,
+  created_at: timestamp,
+  envelope_version: uint .ge 1,
+]
+
+PwEnvelope = [
+  suite, "pw-envelope",
+  account-id,
+  kdf: KdfParams,
+  salt: bstr .size 32,
+  created_at: timestamp,
+  envelope_version: uint .ge 1,
+  sealed_urk: sealed-key,          ; aead_seal(K_unlock, aad = PwEnvelopeHeader, URK)
+]
+
+KeyEnvelopeHeader = [suite, "key-envelope", account-id, epoch: u32]
+
+KeyEnvelope = [
+  suite, "key-envelope",
+  account-id,
+  epoch: u32,
+  ; aead_seal(HKDF(URK, "passreach/v1/identity"), aad = KeyEnvelopeHeader, IdentityKeys)
+  ; PROVISIONAL (F-03b/c): ct length follows the private-key seed sizes.
+  sealed_identity: [hash32, nonce24, bstr .size 228],
+]
+
+; Plaintext of the key envelope.
+IdentityKeys = [suite, "identity-keys", ik_sig_priv: sig-priv, ik_kem_priv: kem-priv]
+
+; PROVISIONAL (R-01): optional second envelope, URK under the recovery code.
+RecoveryEnvelopeHeader = [suite, "recovery-envelope", account-id, created_at: timestamp]
+RecoveryEnvelope = [
+  suite, "recovery-envelope",
+  account-id,
+  created_at: timestamp,
+  sealed_urk: sealed-key,          ; aead_seal(HKDF(code, "passreach/v1/seal/recovery"), aad = header, URK)
+]
+
+; Plaintext handed to a remaining device during key rotation (via seal_to).
+RekeyGrant = [suite, "rekey-grant", account-id, epoch: u32, urk: key32, ask: key32]
+
+; ------------------------------------------------------------ account chain --
+; Entry = [suite, "chain", account_id, seq, prev_hash, type, payload, time, signer]
+; signer = device_id, or null where only the identity key signs.
+
+DeviceCert = {
+  1: device-id,
+  2: sig-pub,                      ; DK_sig_pub
+  3: kem-pub,                      ; DK_kem_pub
+  4: device-name,
+  5: platform-name,
+}
+
+GenesisPayload = {
+  1: sig-pub,                      ; IK_sig_pub
+  2: kem-pub,                      ; IK_kem_pub
+  3: DeviceCert,                   ; first device
+  4: hash32,                       ; pw_envelope_hash
+  5: hash32,                       ; key_envelope_hash
+  6: vault-id,                     ; account_vault_id
+}
+
+DeviceRevokePayload = {
+  1: device-id,
+  2: { * bstr => VaultHead },      ; vault_heads: vault_id => [counter, commit_hash]
+}
+
+PwEnvelopeHashPayload = { 1: hash32 }
+
+SecurityStatePayload = {
+  1: uint .le 255,                 ; min_suite
+  2: uint,                         ; flags (bit set; no bits defined in suite 0)
+}
+
+IdentityRotatePayload = {
+  1: sig-pub,                      ; new IK_sig_pub
+  2: kem-pub,                      ; new IK_kem_pub
+  3: hash32,                       ; pw_envelope_hash (new)
+  4: hash32,                       ; key_envelope_hash (new)
+  5: u32,                          ; account epoch that starts with this entry
+}
+
+RecoverySetPayload = { 1: hash32 } ; recovery_envelope_hash
+
+RotationBeginPayload = {
+  1: u32,                          ; new account epoch
+  2: [1*64 device-id],             ; remaining devices
+}
+
+RotationEndPayload = { 1: u32 }    ; epoch that is now complete
+
+ChainGenesis = [suite, "chain", account-id, 0, hash32, "genesis", GenesisPayload, timestamp, device-id]
+ChainDeviceAdd = [suite, "chain", account-id, chain-seq, hash32, "device_add", DeviceCert, timestamp, device-id]
+ChainDeviceAddRecovery = [suite, "chain", account-id, chain-seq, hash32, "device_add_recovery", DeviceCert, timestamp, nil]
+ChainDeviceRevoke = [suite, "chain", account-id, chain-seq, hash32, "device_revoke", DeviceRevokePayload, timestamp, device-id]
+ChainPwEnvelopeHash = [suite, "chain", account-id, chain-seq, hash32, "pw_envelope_hash", PwEnvelopeHashPayload, timestamp, device-id]
+ChainSecurityState = [suite, "chain", account-id, chain-seq, hash32, "security_state", SecurityStatePayload, timestamp, device-id]
+ChainIdentityRotate = [suite, "chain", account-id, chain-seq, hash32, "identity_rotate", IdentityRotatePayload, timestamp, device-id]
+ChainRecoverySet = [suite, "chain", account-id, chain-seq, hash32, "recovery_set", RecoverySetPayload, timestamp, device-id]
+ChainRecoveryRevoke = [suite, "chain", account-id, chain-seq, hash32, "recovery_revoke", {}, timestamp, device-id]
+ChainRotationBegin = [suite, "chain", account-id, chain-seq, hash32, "rotation_begin", RotationBeginPayload, timestamp, device-id]
+ChainRotationEnd = [suite, "chain", account-id, chain-seq, hash32, "rotation_end", RotationEndPayload, timestamp, device-id]
+
+single-signed-entry = ChainDeviceAdd / ChainDeviceAddRecovery / ChainDeviceRevoke
+                    / ChainPwEnvelopeHash / ChainSecurityState / ChainRecoverySet
+                    / ChainRecoveryRevoke / ChainRotationBegin / ChainRotationEnd
+
+ChainEntry = ChainGenesis / ChainIdentityRotate / single-signed-entry
+
+; Entry bytes are embedded (tag 24) so that hash and signature cover exactly
+; the bytes that were signed. Signature count and order depend on the type:
+;   genesis:              [IK_sig, DK_sig of first device]
+;   identity_rotate:      [DK_sig of signer, old IK_sig, new IK_sig]
+;   device_add_recovery:  [IK_sig]
+;   every other type:     [DK_sig of signer]
+signed-genesis = [#6.24(bstr .cbor ChainGenesis), [signature, signature]]
+signed-identity-rotate = [#6.24(bstr .cbor ChainIdentityRotate), [signature, signature, signature]]
+signed-single = [#6.24(bstr .cbor single-signed-entry), [signature]]
+
+SignedChainEntry = signed-genesis / signed-identity-rotate / signed-single

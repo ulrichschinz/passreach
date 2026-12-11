@@ -1,0 +1,234 @@
+; SPDX-License-Identifier: CC-BY-4.0
+; PassReach protocol v1 (DRAFT, suite 0) - API v1 request and response bodies.
+; Normative text and field descriptions: spec/api.md.
+; Bodies are maps with small integer keys. Closed schemas: unknown keys are
+; rejected by server and client.
+
+EmptyBody = {}
+
+ErrorBody = {
+  1: tstr .size (1..64),           ; code (spec/errors.md)
+  2: tstr .size (0..1024) / nil,   ; detail, human readable, never secret
+}
+
+; ------------------------------------------------------------------ server --
+ServerLimits = {
+  1: uint,                         ; max_item_plaintext_bytes
+  2: uint,                         ; max_commit_records
+  3: uint,                         ; max_commit_bytes
+  4: uint,                         ; max_attachment_bytes
+  5: uint,                         ; max_request_bytes
+  6: uint,                         ; blob_chunk_bytes
+  7: uint,                         ; max_chain_entries
+  8: uint,                         ; max_page_entries (chain, commits, snapshot, audit)
+}
+
+ServerInfoResponse = {
+  1: hash32,                       ; server_id = H(srv_sig_pub)
+  2: sig-pub,                      ; srv_sig_pub
+  3: tstr .size (1..32),           ; version
+  4: tstr .size (1..32),           ; min_client
+  5: [0*32 tstr .size (1..32)],    ; capabilities
+  6: ServerLimits,
+}
+
+HealthResponse = {
+  1: "ok" / "degraded",            ; status
+  2: "primary" / "standby",        ; role
+}
+
+; ---------------------------------------------------------------- accounts --
+VaultGenesis = {
+  1: SignedCommit,                 ; genesis commit (counter 0)
+  2: [0*500 Record],
+}
+
+CreateAccountRequest = {
+  1: bstr .size 32,                ; invite_token
+  2: SignedChainEntry,             ; genesis_entry
+  3: PwEnvelope,
+  4: KeyEnvelope,
+  5: key32,                        ; k_auth (server stores only an HMAC verifier)
+  6: VaultGenesis,                 ; account_vault_genesis
+  7: VaultGenesis,                 ; personal_vault_genesis
+}
+
+CreateAccountResponse = { 1: account-id }
+
+; ----------------------------------------------------------------- pairing --
+PairingCreateRequest = { 1: pairing-id }
+
+PairingHello = {
+  1: device-id,                    ; id chosen by the new device
+  2: sig-pub,                      ; dk_sig_pub
+  3: kem-pub,                      ; dk_kem_pub
+  4: device-name,
+  5: platform-name,
+  6: bstr .size 64,                ; mac over PairingMacInput
+}
+
+PairingHandover = {
+  1: device-id,                    ; existing device (part of the transcript)
+  2: kem-ct,
+  3: AeadSealed,                   ; sealed PairingPayload
+}
+
+PairingStatusResponse = {
+  1: PairingHello / nil,
+  2: PairingHandover / nil,
+}
+
+; --------------------------------------------------------------- bootstrap --
+BootstrapResponse = {
+  1: [1*500 SignedChainEntry],     ; chain page, ascending seq
+  2: PwEnvelope,
+  3: KeyEnvelope,
+  4: chain-seq-any,                ; seq of the chain head (for paging)
+}
+
+; -------------------------------------------------------------------- auth --
+AuthChallengeRequest = { 1: device-id }
+AuthChallengeResponse = { 1: bstr .size 32 }     ; nonce
+
+AuthDeviceRequest = {
+  1: device-id,
+  2: bstr .size 32,                ; nonce
+  3: signature,                    ; over AuthSigInput
+}
+
+AuthDeviceResponse = {
+  1: bstr .size 32,                ; token
+  2: uint,                         ; expires_in seconds (900)
+}
+
+AuthEmergencyKitRequest = {
+  1: account-id,
+  2: key32,                        ; k_auth
+}
+
+AuthEmergencyKitResponse = {
+  1: bstr .size 32,                ; enroll_token
+  2: uint,                         ; expires_in seconds (300)
+}
+
+; ----------------------------------------------------------------- account --
+Quota = {
+  1: uint,                         ; used_bytes
+  2: uint,                         ; limit_bytes
+}
+
+vault-kind = "account" / "personal" / "shared"
+
+VaultInfo = {
+  1: vault-id,
+  2: vault-kind,
+  3: VaultHead,
+  4: u32,                          ; epoch of the head commit
+}
+
+AccountResponse = {
+  1: account-id,
+  2: ChainHead,
+  3: [0*1024 VaultInfo],
+  4: Quota,
+}
+
+ChainListResponse = {
+  1: [0*500 SignedChainEntry],     ; ascending seq
+  2: ChainHead,
+}
+
+ChainAppendRequest = { 1: SignedChainEntry }
+ChainAppendResponse = { 1: chain-seq-any }
+
+EnvelopeUpdateRequest = {
+  1: PwEnvelope,
+  2: key32,                        ; k_auth for the new password
+  3: SignedChainEntry,             ; pw_envelope_hash entry
+}
+
+DeviceGrant = {
+  1: device-id,                    ; remaining device
+  2: SealedTo,                     ; RekeyGrant sealed to its DK_kem
+}
+
+RekeyRequest = {
+  1: PwEnvelope,                   ; new URK
+  2: KeyEnvelope,                  ; new IK
+  3: key32,                        ; k_auth (changes when the ASK changes)
+  4: SignedChainEntry,             ; identity_rotate entry
+  5: [0*64 DeviceGrant],
+}
+
+StoredGrant = {
+  1: u32,                          ; account epoch
+  2: SealedTo,
+}
+
+GrantsResponse = { 1: StoredGrant / nil }
+
+DeviceInfo = {
+  1: device-id,
+  2: device-name,
+  3: platform-name,
+  4: timestamp / nil,              ; last_seen
+  5: bool,                         ; revoked
+}
+
+DevicesResponse = { 1: [0*1024 DeviceInfo] }
+
+; ------------------------------------------------------------------ vaults --
+CreateVaultRequest = {
+  1: "personal" / "shared",
+  2: SignedCommit,                 ; genesis commit
+  3: [0*500 Record],
+}
+
+CommitsResponse = {
+  1: [0*500 SignedCommit],         ; ascending counter, gap-free
+  2: [* Record],
+  3: VaultHead,
+}
+
+SnapshotResponse = {
+  1: SignedCommit,                 ; head commit
+  2: [0*500 Record],               ; ascending item_id
+  3: item-id / nil,                ; next page cursor
+}
+
+CommitPushRequest = {
+  1: SignedCommit,
+  2: [0*500 Record],
+}
+
+CommitPushResponse = { 1: VaultHead }
+
+RecordResponse = { 1: Record }
+
+; ------------------------------------------------------------------- blobs --
+BlobCreateRequest = {
+  1: blob-id,
+  2: vault-id,
+  3: uint .and blob-size-range,    ; ciphertext size in bytes (100 MiB plus framing)
+}
+
+blob-size-range = 1..104923136
+
+BlobCreateResponse = { 1: uint }   ; number of chunks already stored (resume point)
+
+BlobCompleteRequest = { 1: bstr .size 64 }   ; SHA-512 of the whole ciphertext
+
+; ----------------------------------------------------------- events, audit --
+; Carried as lowercase hex in the SSE "data:" line.
+VaultEvent = { 1: vault-id, 2: uint }            ; counter
+ChainEvent = { 1: chain-seq-any }
+
+AuditEvent = {
+  1: uint,                         ; id, ascending
+  2: device-id / nil,
+  3: tstr .size (1..64),           ; kind (spec/api.md)
+  4: tstr .size (0..64) / nil,     ; source address
+  5: timestamp,
+}
+
+AuditResponse = { 1: [0*500 AuditEvent] }
