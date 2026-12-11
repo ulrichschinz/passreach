@@ -75,6 +75,12 @@ only for import and tests; it carries the same two values.
 
 Input: private key, `label`, `msg`.
 
+With a fixed `rnd` the whole signature is a deterministic function of the inputs.
+`spikes/f03b/vectors/passreach-f03b-kat.json` is such a vector (it also lists `M'`
+and the ECDSA nonce `k`); the test `tests/kat.rs` recomputes the ML-DSA half with
+`libcrux-ml-dsa` and the nonce, `r` and `s` with an independent RFC 6979
+implementation, and `tests/kat_ecdsa_xcheck.py` repeats the ECDSA half in pure Python.
+
 ```
 0. label: 1…255 bytes, each in 0x21…0x7E (printable ASCII, no space); else error.
 1. M   = label ‖ 0x00 ‖ msg
@@ -84,9 +90,18 @@ Input: private key, `label`, `msg`.
 4. rnd = 80 bytes from the CSPRNG; on failure: error, nothing is signed.
 5. mldsaSig = ML-DSA-87.Sign(sk, M', ctx_mldsa = Label, rnd = rnd[0..32])
               FIPS 204 Algorithm 2, pure (not HashML-DSA), hedged       4627 bytes
-6. e   = SHA-384(M')
-   (r, s) = ECDSA-P-384 over e, nonce k from RFC 6979 (HMAC-SHA-384)
-            with rnd[32..80] as additional input k'
+6. h1  = SHA-384(M')                                              48 bytes
+   k   = RFC 6979 §3.2 with HMAC-SHA-384 (hlen = qlen = 384) and the
+         additional data k' = rnd[32..80] of §3.6:
+           x  = p384_seed (48 bytes, int2octets(d))
+           h  = bits2octets(h1) = (h1 as big-endian integer) mod n, 48 bytes
+           V  = 0x01 × 48 ; K = 0x00 × 48
+           K  = HMAC_K(V ‖ 0x00 ‖ x ‖ h ‖ k') ; V = HMAC_K(V)
+           K  = HMAC_K(V ‖ 0x01 ‖ x ‖ h ‖ k') ; V = HMAC_K(V)
+           repeat: V = HMAC_K(V); k = V as big-endian integer;
+                   if 1 ≤ k < n (and r ≠ 0, s ≠ 0 below): done
+                   else K = HMAC_K(V ‖ 0x00) ; V = HMAC_K(V)
+   r   = (k·G).x mod n ;  s = k⁻¹ · (e + r·d) mod n,  e = h1 as integer mod n
    if s > n/2: s = n − s
    ecSig = DER( SEQUENCE { INTEGER r, INTEGER s } )                  ≤ 103 bytes
 7. sig = mldsaSig ‖ ecSig
@@ -110,9 +125,18 @@ Input: public key bytes, `label`, `msg`, `sig`. Output: valid or one single erro
    - is canonical: re-encoding (r, s) yields exactly ecSig,
    - has 1 ≤ r < n and 1 ≤ s ≤ (n−1)/2,
    and ECDSA-P-384 verification over SHA-384(M') holds.
-5. valid only if 3 and 4 both hold. Both are always evaluated; the caller learns
-   only "invalid".
+5. valid only if 3 and 4 both hold. The caller learns only "invalid", never which
+   check failed.
 ```
+
+Order of evaluation in the spike, for the record (verification handles public data
+only, so this is not a side-channel requirement). The checks are not all evaluated:
+a wrong total length (step 1) exits early, before any signature verification (the
+message has been hashed by then). Otherwise the ML-DSA check runs first; if
+`sigDecode` fails, ML-DSA verification is skipped. Then the ECDSA check runs; if the
+length or DER checks of step 4 fail, it exits early and the curve arithmetic is
+skipped. An implementation may also stop after the first failed component (RFC 10073
+§3.3 allows it).
 
 ### Sizes
 
@@ -137,8 +161,10 @@ Apple M5, WASM `opt-level=3`, median / p95 in ms:
 Target "verify < 30 ms" is met with a factor of about 15–20 on this machine. The
 size-optimised build is about 35 % slower and still far inside the target.
 
-WASM code, stand-alone: sign + verify 98 kB raw / 33 kB brotli with `opt-level="s"`
-and `wasm-opt -Os` (282 kB / 59 kB at `opt-level=3`); verify only 73 kB / 26 kB.
+WASM code, **minus baseline** (module size minus an otherwise identical module that
+exports only `alloc`/`dealloc`; the baseline itself is 12–18 kB): sign + verify
+98 kB raw / 33 kB brotli with `opt-level="s"` and `wasm-opt -Os` (282 kB / 59 kB at
+`opt-level=3`); verify only 73 kB / 26 kB.
 
 Official vectors: RFC 10073 Appendix E, test case `id-MLDSA87-ECDSA-P384-SHA512` —
 `s`, `sWithContext`, the self-signed certificate, and `sk → pk` plus sign/verify all
@@ -160,11 +186,19 @@ of its own.
   `M = label ‖ 0x00 ‖ msg` and `ctx`.
 - **Label in `M`, not in `ctx`**: `08` already specifies it, it has no 255-byte
   limit problem, and `ctx` stays free as a fixed protocol tag. The `0x00` separator
-  together with the label alphabet makes `(label, msg) → M` injective.
+  together with the label alphabet makes `(label, msg) → M` injective. `label` here
+  is the full registered string of `08` §9, e.g. `passreach/v1/commit`; that it
+  repeats the version already present in `ctx` is harmless.
 - **Low-S and canonical DER**: removes the trivial ECDSA malleation `(r, n−s)` and
   alternative encodings. Cost: signatures from other RFC 10073 signers that emit
   high-S are rejected — both official vector signatures are such signatures. They are
   tested through the RFC-level entry point, which is not exposed to the protocol.
+  **Implementer note:** every PassReach signer, on every platform, must normalise
+  `s` itself. Platform ECDSA (OpenSSL, Apple CryptoKit/Security, Android Keystore and
+  other FIPS 186 signers) does not normalise and emits high-S for about half of all
+  signatures; such a signer would produce signatures that fail on every other device
+  roughly every second time. Vector `high-s` in
+  `spikes/f03b/vectors/passreach-f03b-kat.json` must be rejected by every verifier.
 - **Hedged ECDSA**: with a broken RNG the nonce still depends on key and message, so
   two different messages never share a nonce (test `constant_rng_does_not_repeat_ecdsa_nonce`).
 - **Verify after sign**: a faulty ECDSA signature can leak the private scalar; about
@@ -174,9 +208,13 @@ of its own.
 
 ## Caveats
 
-- **Not strongly unforgeable.** Two signatures by one key over one message can be
-  recombined into a third valid one (test `not_strongly_unforgeable_by_design`), and a
-  quantum attacker can re-sign the ECDSA half. Signature bytes are not unique.
+- **Not strongly unforgeable.** RFC 10073 §9.2.2: "Consequently, applications where
+  SUF-CMA security is critical SHOULD NOT use Composite ML-DSA." Two signatures by one
+  key over one message can be recombined into a third valid one (test
+  `not_strongly_unforgeable_by_design`), a quantum attacker can re-sign the ECDSA
+  half, and hedged signing gives different bytes each time anyway. Signature bytes
+  are not unique. PassReach is compatible with this only if no protocol hash covers
+  signature bytes — see "Hashes of signed structures" below.
 - The official vector set for this combination is one key and three signatures. No
   second composite implementation was run against ours.
 - `ml-dsa` is a 0.1.x crate that is weeks old in this version (0.1.3 of 2026-12-09,
@@ -203,8 +241,90 @@ of its own.
 5. Signers MUST use fresh randomness for ML-DSA (hedged), MUST NOT use deterministic
    ML-DSA, MUST emit low-S canonical DER, and MUST verify before releasing a signature.
 6. Signatures are variable length (≤ 4731) and are carried with an explicit length.
-7. Signature bytes MUST NOT be used as identifiers, deduplication keys or inputs to a
-   hash chain; refer to signed objects by the hash of the signed content.
+7. Signature bytes MUST NOT be used as identifiers, deduplication keys or inputs to
+   any hash. Details in "Hashes of signed structures" below.
 8. Component keys MUST NOT be reused outside the composite; each composite key has two
    independently generated seeds.
 9. `key_id = SHA-512(2689-byte public key)[0..16]`.
+10. Signers on every platform MUST normalise ECDSA `s` to low-S themselves (see the
+    implementer note under Reasons); the conformance vectors include a high-S
+    signature that must be rejected.
+11. The ECDSA nonce is derived as in Sign step 6 (RFC 6979 §3.2 with the 48 random
+    bytes as §3.6 additional data), so that vectors with fixed `rnd` are reproducible.
+
+### Hashes of signed structures (makes rule 7 concrete)
+
+`08` hashes signed objects in several places without saying whether the signature is
+part of the hashed bytes. It must not be. **Every hash below is `H` of the canonical
+encoding of the structure without its signature or signatures**; signatures travel
+next to the structure and are never hashed, compared or used as a key.
+
+| Hash in `08` | Where | Must be defined as |
+|---|---|---|
+| `prev_hash` of an account-chain entry; the remembered head `(seq, hash)` | §3.3 | `H([suite, "chain", account_id, seq, prev_hash, type, payload, time, signer])`, without any of its signatures (one, or several for `genesis` and `identity_rotate`) |
+| Genesis hash | §3.1, §7.1 (pairing link `g=`, SAS input), §7.2, §11 (emergency kit) | hash of the `seq = 0` entry as above, without the `IK_sig` and `DK_sig` signatures |
+| `parent_hash` of a commit | §4.1, §4.2, §4.3 | `H(Commit)` = hash of the commit array without the author's signature |
+| `commit_hash` in `device_revoke.vault_heads` | §3.3, §4.3 | the same `H(Commit)` |
+| ancestor / fork comparison ("anderer Hash bei gleichem Zähler") | §4.7 | compares `H(Commit)` resp. the chain-entry hash as above |
+| `chain_head{seq,hash}`, `vaults[].head{counter,hash}` | §8 | the same two hashes |
+
+Reason: the same device signing the same commit or chain entry twice (retry after a
+lost response, re-upload after a server restore in §4.7) produces different, equally
+valid signature bytes because signing is hedged; a mix of two such signatures is
+valid too; and an attacker who can break ECDSA can replace the ECDSA half of any
+stored signature. If a hash covered the signature, each of these would change
+`parent_hash`/`prev_hash`/the Genesis hash for unchanged content. The §4.7 rule would
+then see "another hash at the same counter" and put honest clients into "Server nicht
+vertrauenswürdig", a pinned Genesis hash could stop matching, and a malicious server
+could trigger this at will once ECDSA is breakable.
+
+Consequences to write down in the spec:
+
+- Two copies of a structure with equal content hash and different valid signatures
+  are the same object. Storage and CAS key on the content hash; the server keeps one
+  valid signature (the first it accepted).
+- The signed message of a structure is its canonical encoding, the same bytes that
+  are hashed; the signature is not an element of the signed array.
+- A signature is always verified against the structure it arrives with; a valid hash
+  never replaces signature verification.
+
+Not affected, because no signature is inside the hashed bytes: `H(Record)` in
+`ops` and `state_root` (§4.1; records are not signed individually), `H(aad)` and the
+key commitment of the AEAD envelope and the password/key envelopes (§2, §3.1, §3.2),
+the body hashes inside a signed server response and `H(token)` (§7.3), blob hashes
+(§8), and `key_id` (hash of a public key).
+
+### Other issues found in `08` (outside this spike)
+
+- §7.3 names the label of signed server responses as bare `server-response`, while
+  §1 and §9 require every label to carry the prefix (`passreach/v1/server-response`)
+  and §7.3 itself writes `passreach/v1/auth` in full two lines earlier. The spec must
+  use the full string; with the bare one, client and server could disagree on `M`.
+- §2 abbreviates the scheme as "ECDSA-P-384"; `03` adds "(SHA-512)". The spec should
+  state both hashes (rule 3).
+
+## Requirements for C-01 (`pr-crypto`), from the review of this spike
+
+The spike code is not changed for these; they are conditions for the production crate.
+
+1. **Residual copies of secrets.** The spike wipes its own buffers and enables the
+   `zeroize` features, but copies remain that it does not control: the seed arrays
+   passed by value into `from_seeds`/`ExpandedSigningKey::from_seed`, temporaries
+   inside `ml-dsa`, `ecdsa`, `rfc6979` and `crypto-bigint` during key expansion and
+   signing, moved-from stack slots, and (in WASM) linear memory that is never
+   returned to the host. C-01 must take secrets by reference in zeroizing containers,
+   wipe what it owns, and document the remaining exposure honestly instead of
+   claiming complete erasure.
+2. **No lax verification in the public API.** `verify_rfc(…, SPolicy::Any)` and
+   `hazmat_ecdsa_p384_sha384_verify` exist for the official vectors and Wycheproof.
+   In `pr-crypto` they must be `cfg(test)` or behind a non-default test-only feature;
+   the only public verification is the PassReach profile (low-S, fixed ctx).
+3. **Key generation function.** `generate(rng) -> (seeds, public key)`: two
+   independent CSPRNG draws (32 and 48 bytes), redraw the P-384 seed while it is 0 or
+   ≥ n (never reduce mod n, never derive one seed from the other), RNG failure is an
+   error. Tests: range edge cases, independence of the two draws, failing RNG.
+4. **Coverage.** Line coverage ≥ 90 % for the signature module, as `05` §2.3 requires
+   for `pr-crypto`; the spike did not measure coverage.
+5. The official RFC 10073 vectors, the ACVP and Wycheproof sets, the fixed-`rnd` KAT
+   with the high-S rejection vector and the `libcrux-ml-dsa` differential test move
+   into `pr-crypto` and run natively and in WASM.
