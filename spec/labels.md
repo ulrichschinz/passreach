@@ -17,6 +17,7 @@ Rules:
 
 "Origin" says where the label comes from: `08 §9` = original register;
 `F-02` = added by the specification draft (see `docs/adr/0108-additional-labels.md`).
+`08` §7.3 writes `server-response` without the prefix; it is registered here with it.
 
 | Label | Used as | Purpose | Defined in | Origin |
 |---|---|---|---|---|
@@ -36,7 +37,7 @@ Rules:
 | `passreach/v1/seal/pairing` | HKDF info | Hand-over key from KEM secret and pairing secret | protocol §9.1 | 08 §9 |
 | `passreach/v1/seal/rekey` | `seal_to` label (`SealInfo`) | Rotation grant to a device | protocol §8.2 | 08 §9 |
 | `passreach/v1/seal/vault-key` | `seal_to` label (`SealInfo`) | Shared vault key to a member (Phase 4) | protocol §12 | 08 §9 |
-| `passreach/v1/seal/recovery` | HKDF info | Key of the recovery envelope (from the recovery code) | protocol §4.4 | 08 §9 |
+| `passreach/v1/seal/recovery` | HKDF info | Key of the recovery envelope (from the recovery code; symmetric, not `seal_to`, ADR 0111) | protocol §4.4 | 08 §9 |
 | `passreach/v1/server-response` | signature label | Signed API responses (`ServerResponseSigInput`) | protocol §10.2 | 08 §9 |
 | `passreach/v1/sigil` | labelled hash | Computed sigils (`09` §5; not a security feature) | design system | 08 §9 |
 | `passreach/v1/home-seal` | labelled hash | Home seal (`09` §5) | design system | 08 §9 |
@@ -45,8 +46,7 @@ Rules:
 | `passreach/v1/pin-unlock` | HKDF info | PIN slot key from Argon2id(PIN) | protocol §11.2 | 08 §9 |
 | `passreach/v1/local-index` | HKDF info | Persisted local search index (only if needed) | protocol §11.1 | 08 §9 |
 | `passreach/v1/device-keys` | HKDF info | Local seal of the device private keys (from URK) | protocol §11.1 | F-02 |
-| `passreach/v1/prf-unlock` | HKDF info | Local seal of the URK under a WebAuthn PRF output | protocol §11.2 | F-02 |
-| `passreach/v1/attachment` | HKDF info | Attachment stream keys | protocol §6.8 | F-02 |
+| `passreach/v1/prf-unlock` | HKDF info | Key of the passkey PRF slot (`PrfSlot`) | protocol §11.3 | F-02 |
 | `passreach/v1/kit-check` | labelled hash | Check bits of the ASK text form | protocol §9.3 | F-02 |
 | `passreach/v1/member-log` | signature label | Member log entries (Phase 4, provisional) | protocol §12 | F-02 |
 | `passreach/v1/vault-grant` | signature label | Vault key grants (Phase 4, provisional) | protocol §12 | F-02 |
