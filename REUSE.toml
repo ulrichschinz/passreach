@@ -6,47 +6,53 @@
 #   core crates, CLI, extension, tooling    MPL-2.0
 #   specification and documentation         CC-BY-4.0
 #
-# Source files carry their own SPDX header, which always wins ("closest").
-# The annotations below cover files that cannot carry a header (JSON, lock
-# files, binary assets, test fixtures) and the prose trees.
+# Every file that has a comment syntax (Rust, TypeScript, JavaScript, CSS,
+# HTML, TOML, YAML, shell, justfile, ...) carries its own SPDX header. The
+# annotations below cover ONLY files that cannot carry one (JSON, lock files,
+# generated cargo-vet files, binary assets, empty placeholders) and the prose
+# trees. A source file whose header is missing is therefore reported by
+# `reuse lint` (ADR 0005).
 #
-# There is deliberately no catch-all: a new top-level directory makes
-# `reuse lint` fail until someone decides its licence here.
+# There is deliberately no catch-all. In REUSE.toml globs `*` does not cross
+# `/` and `**` does, so `**.json` matches JSON files at every depth.
 # When several annotations match a file, the last one wins.
 
 version = 1
 
+# Files without a comment syntax, everywhere outside the prose trees.
 [[annotations]]
 path = [
-    ".gitignore",
-    ".editorconfig",
-    "Cargo.lock",
+    "**.json",
+    "**Cargo.lock",
+    "**package-lock.json",
+    "**.gitkeep",
+    "supply-chain/**",
+    "**.png",
+    "**.jpg",
+    "**.ico",
+    "**.woff2",
+    "**.wasm",
     "README.md",
     "CONTRIBUTING.md",
     "SECURITY.md",
-    ".github/**",
-    ".cargo/**",
-    "supply-chain/**",
-    "apps/**",
-    "crates/**",
-    "tools/**",
-    "tests/**",
-    "design/**",
-    "i18n/**",
-    "deploy/**",
-    "spikes/**",
-    "fuzz/**",
 ]
 precedence = "closest"
 SPDX-FileCopyrightText = "PassReach contributors"
 SPDX-License-Identifier = "MPL-2.0"
 
+# The same kinds of files inside the AGPL crates.
 [[annotations]]
-path = ["crates/pr-server/**", "crates/pr-admin/**"]
+path = [
+    "crates/pr-server/**.json",
+    "crates/pr-server/**.gitkeep",
+    "crates/pr-admin/**.json",
+    "crates/pr-admin/**.gitkeep",
+]
 precedence = "closest"
 SPDX-FileCopyrightText = "PassReach contributors"
 SPDX-License-Identifier = "AGPL-3.0-or-later"
 
+# Specification and documentation (D-01).
 [[annotations]]
 path = ["docs/**", "spec/**"]
 precedence = "closest"
