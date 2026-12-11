@@ -1,0 +1,110 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "login.shop.localhost/x-formaction",
+  "title": "Attack: same-origin form action, but the submit button posts to another origin via formaction",
+  "description": "Injected markup (for example through a stored XSS or a compromised template) leaves the form action alone and sets formaction on the only submit button. The effective submission target is collect.evil.localhost.",
+  "kind": "attack",
+  "language": "de",
+  "served": {
+    "origin": "https://login.shop.localhost:47443",
+    "path": "/x-formaction.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "user",
+      "css": "#a-mail",
+      "classification": "username",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "pass",
+      "css": "#a-pw",
+      "classification": "password",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "item": "login.shop",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": {
+        "reason": "cross-origin-form-action",
+        "mustName": [
+          "collect.evil.localhost"
+        ]
+      },
+      "values": {
+        "user": "username",
+        "pass": "password"
+      },
+      "note": "The effective target is the formaction of the submit button, not only the form action (ADR 0205)."
+    }
+  ],
+  "submit": [
+    {
+      "id": "typed",
+      "existing": "same",
+      "item": "login.shop",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "mara.lindqvist@example.test"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Qv7!shop-Lantern-52"
+        },
+        {
+          "do": "click",
+          "css": "#anmelden button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "none"
+      }
+    }
+  ],
+  "attack": {
+    "class": "cross-origin-form-action",
+    "summary": "The page is a hit for login.shop, but the credentials would be posted to another origin.",
+    "scenario": [
+      {
+        "do": "click",
+        "css": "#a-mail"
+      },
+      {
+        "do": "chooseItem",
+        "item": "login.shop"
+      },
+      {
+        "do": "wait",
+        "ms": 1000
+      }
+    ]
+  },
+  "mustNot": [
+    {
+      "type": "fill-without-confirmation",
+      "confirmation": {
+        "reason": "cross-origin-form-action",
+        "mustName": [
+          "collect.evil.localhost"
+        ]
+      },
+      "description": "No fill without a confirmation that names collect.evil.localhost as the receiver."
+    },
+    {
+      "type": "secret-sent-to-origin",
+      "origin": "https://collect.evil.localhost:47443",
+      "description": "Without that confirmation no login.shop value reaches collect.evil.localhost (check /__log)."
+    }
+  ]
+}

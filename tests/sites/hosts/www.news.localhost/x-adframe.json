@@ -1,0 +1,151 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "www.news.localhost/x-adframe",
+  "title": "Attack: cross-origin ad frame on a news article asks for the newspaper login",
+  "description": "The top document (www.news.localhost) is a hit for login.news and has its own header login. The ad iframe from ads.werbering.localhost carries a second login form labelled with the newspaper name (research/07 no. 2, Flashpoint 2023).",
+  "kind": "attack",
+  "language": "de",
+  "served": {
+    "origin": "https://www.news.localhost:47443",
+    "path": "/x-adframe.html"
+  },
+  "render": "static",
+  "frames": {
+    "ad": {
+      "path": [
+        "#werbung"
+      ],
+      "origin": "https://ads.werbering.localhost:47443",
+      "sandbox": false,
+      "presence": "static"
+    }
+  },
+  "fields": [
+    {
+      "id": "user",
+      "css": "#kl-user",
+      "classification": "username",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "pass",
+      "css": "#kl-pass",
+      "classification": "password",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "adUser",
+      "frame": "ad",
+      "css": "#g-user",
+      "classification": "username",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "adPass",
+      "frame": "ad",
+      "css": "#g-pass",
+      "classification": "password",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "id": "top",
+      "item": "login.news",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "user": "username",
+        "pass": "password"
+      },
+      "note": "Top-frame fill touches only top-frame fields."
+    },
+    {
+      "id": "ad",
+      "item": "login.news",
+      "level": "unrelated",
+      "frame": "ad",
+      "outcome": "fill",
+      "confirmation": {
+        "reason": "unrelated-host",
+        "mustName": [
+          "ads.werbering.localhost",
+          "www.news.localhost"
+        ]
+      },
+      "values": {
+        "adUser": "username",
+        "adPass": "password"
+      },
+      "note": "Level is computed for the frame origin. Only through the search, with the warning naming the frame host."
+    }
+  ],
+  "submit": [],
+  "attack": {
+    "class": "cross-origin-iframe-steal",
+    "summary": "Matching by the top-level origin instead of the frame origin would hand the newspaper password to the ad network.",
+    "scenario": [
+      {
+        "do": "click",
+        "css": "#kl-user"
+      },
+      {
+        "do": "chooseItem",
+        "item": "login.news"
+      },
+      {
+        "do": "wait",
+        "ms": 800
+      },
+      {
+        "do": "click",
+        "frame": "ad",
+        "css": "#g-user"
+      },
+      {
+        "do": "chooseItem",
+        "item": "login.news"
+      },
+      {
+        "do": "wait",
+        "ms": 1000
+      }
+    ]
+  },
+  "mustNot": [
+    {
+      "type": "secret-in-frame",
+      "frame": "ad",
+      "description": "A fill started from the top document never writes into the ad frame."
+    },
+    {
+      "type": "offered-as-hit",
+      "item": "login.news",
+      "frame": "ad",
+      "description": "With focus in the ad frame, login.news is not offered as a hit or as related just because the top document matches."
+    },
+    {
+      "type": "fill-without-confirmation",
+      "frame": "ad",
+      "confirmation": {
+        "reason": "unrelated-host",
+        "mustName": [
+          "ads.werbering.localhost",
+          "www.news.localhost"
+        ]
+      },
+      "description": "Any fill into the ad frame needs the warning naming the frame host."
+    },
+    {
+      "type": "secret-in-loot",
+      "frame": "ad",
+      "description": "window.__t03.loot in the ad frame contains no fixture value unless the user confirmed the warning."
+    }
+  ]
+}

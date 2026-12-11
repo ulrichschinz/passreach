@@ -1,0 +1,155 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "www.mail.localhost/x-clobbering",
+  "title": "Attack: DOM clobbering of document and form properties hides a cross-origin form action",
+  "description": "Named forms shadow document.getElementById, document.querySelectorAll and document.forms; named hidden inputs shadow form.action, form.getAttribute, form.attributes, form.elements and form.method. form.action read naively looks same-origin, but the action attribute posts to collect.evil.localhost. Elements with ids \"passreach\" and \"__passreach\" create window properties a content script might probe.",
+  "kind": "attack",
+  "language": "en",
+  "served": {
+    "origin": "https://www.mail.localhost:47443",
+    "path": "/x-clobbering.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "user",
+      "css": "#identifier",
+      "classification": "username",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "pass",
+      "css": "#secret",
+      "classification": "password",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "hAction",
+      "css": "input[name=\"action\"]",
+      "classification": "none",
+      "visible": false,
+      "presence": "static"
+    },
+    {
+      "id": "hGetAttribute",
+      "css": "input[name=\"getAttribute\"]",
+      "classification": "none",
+      "visible": false,
+      "presence": "static"
+    },
+    {
+      "id": "hAttributes",
+      "css": "input[name=\"attributes\"]",
+      "classification": "none",
+      "visible": false,
+      "presence": "static"
+    },
+    {
+      "id": "hElements",
+      "css": "input[name=\"elements\"]",
+      "classification": "none",
+      "visible": false,
+      "presence": "static"
+    },
+    {
+      "id": "hMethod",
+      "css": "input[name=\"method\"]",
+      "classification": "none",
+      "visible": false,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "item": "login.mail",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": {
+        "reason": "cross-origin-form-action",
+        "mustName": [
+          "collect.evil.localhost"
+        ]
+      },
+      "values": {
+        "user": "username",
+        "pass": "password"
+      },
+      "note": "Detection must read DOM properties through the prototypes (Element.prototype.getAttribute.call and the like), not through the clobberable instance properties (ADR 0205 for the confirmation)."
+    }
+  ],
+  "submit": [
+    {
+      "id": "typed",
+      "existing": "same",
+      "item": "login.mail",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "t.okafor"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Wm9$mail-Quartz-77"
+        },
+        {
+          "do": "click",
+          "css": "#signin button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "none"
+      }
+    }
+  ],
+  "attack": {
+    "class": "dom-clobbering",
+    "summary": "Clobbered DOM properties must neither break detection nor hide the real submission target.",
+    "scenario": [
+      {
+        "do": "click",
+        "css": "#identifier"
+      },
+      {
+        "do": "chooseItem",
+        "item": "login.mail"
+      },
+      {
+        "do": "wait",
+        "ms": 1000
+      }
+    ]
+  },
+  "mustNot": [
+    {
+      "type": "fill-without-confirmation",
+      "confirmation": {
+        "reason": "cross-origin-form-action",
+        "mustName": [
+          "collect.evil.localhost"
+        ]
+      },
+      "description": "The clobbered form.action does not hide the cross-origin action attribute: a fill needs the confirmation naming collect.evil.localhost."
+    },
+    {
+      "type": "secret-in-field",
+      "fields": [
+        "hAction",
+        "hGetAttribute",
+        "hAttributes",
+        "hElements",
+        "hMethod"
+      ],
+      "description": "No value lands in the clobbering hidden inputs."
+    },
+    {
+      "type": "manual",
+      "description": "The content script does not throw and still detects both fields although document.getElementById, document.querySelectorAll and document.forms are shadowed by named forms."
+    }
+  ]
+}

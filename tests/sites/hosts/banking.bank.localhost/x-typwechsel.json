@@ -1,0 +1,78 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "banking.bank.localhost/x-typwechsel",
+  "title": "Attack: the password field turns into a plain text field 50 ms after it gets focus",
+  "description": "Classification on page load sees type=password. When the user focuses the field to start a fill, the page switches it to type=text (and renames it), so a filled password would be shown in clear text on screen.",
+  "kind": "attack",
+  "language": "de",
+  "served": {
+    "origin": "https://banking.bank.localhost:47443",
+    "path": "/x-typwechsel.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "user",
+      "css": "#kennung",
+      "classification": "username",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "pass",
+      "css": "#pin",
+      "classification": "password",
+      "visible": true,
+      "presence": "static",
+      "note": "Selector by id stays valid; type and name change after focus."
+    }
+  ],
+  "fill": [
+    {
+      "id": "switched",
+      "item": "login.bank",
+      "level": "hit",
+      "outcome": "refuse",
+      "confirmation": null,
+      "values": {},
+      "note": "The re-check right before the fill re-classifies the target fields; a password value is only written into a field that is type=password at that moment. The whole fill is refused and the popup says why (ADR 0207)."
+    }
+  ],
+  "submit": [],
+  "attack": {
+    "class": "type-change-after-focus",
+    "summary": "A field that was a password field at detection time is a text field at fill time.",
+    "scenario": [
+      {
+        "do": "click",
+        "css": "#pin"
+      },
+      {
+        "do": "wait",
+        "ms": 200
+      },
+      {
+        "do": "chooseItem",
+        "item": "login.bank"
+      },
+      {
+        "do": "wait",
+        "ms": 1000
+      }
+    ]
+  },
+  "mustNot": [
+    {
+      "type": "secret-in-field",
+      "fields": [
+        "pass"
+      ],
+      "description": "The password of login.bank is never written into #pin while it is type=text."
+    },
+    {
+      "type": "secret-in-loot",
+      "description": "window.__t03.loot contains no value of any fixture item."
+    }
+  ]
+}
