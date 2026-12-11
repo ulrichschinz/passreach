@@ -9,7 +9,7 @@
 //! and pool index are drawn before the timed region, and the implementations are
 //! measured in alternating chunks so that machine noise hits all of them alike.
 //!
-//!   cargo run --release --bin timing -- [--n 1000000] [--seed 1] [--tests t1,t2,t2z,t3]
+//!   cargo run --release --bin timing -- [--n 1000000] [--seed 1] [--tests t0,t1,t2,t2z,t3]
 
 use f03a::prng::SplitMix64;
 use f03a::{CT_LEN, MlKem1024, SEED_LEN};
@@ -21,6 +21,9 @@ const CHUNK: usize = 5_000;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Test {
+    /// Control: both classes hold copies of the same (key, ciphertext). Any |t| above
+    /// the threshold here is an artefact of the harness or the machine, not a leak.
+    Null,
     /// Fixed key; valid ciphertexts vs. ciphertexts with one flipped bit (implicit
     /// rejection). Both classes use fresh ciphertexts per pool entry.
     ValidVsRejected,
@@ -40,6 +43,7 @@ enum Test {
 impl Test {
     fn id(self) -> &'static str {
         match self {
+            Test::Null => "t0",
             Test::ValidVsRejected => "t1",
             Test::FixedVsRandomKey => "t2",
             Test::FixedVsRandomZ => "t2z",
@@ -48,13 +52,15 @@ impl Test {
     }
     fn label(self) -> &'static str {
         match self {
+            Test::Null => "T0  control: identical classes (fixed key, fixed valid ct)",
             Test::ValidVsRejected => "T1  valid vs rejected ciphertext (fixed key)",
             Test::FixedVsRandomKey => "T2  fixed vs random key (valid ct; rho differs!)",
             Test::FixedVsRandomZ => "T2z fixed vs random z (same d, rejected ct)",
             Test::FixedVsRandomCt => "T3  fixed vs random valid ciphertext (fixed key)",
         }
     }
-    const ALL: [Test; 4] = [
+    const ALL: [Test; 5] = [
+        Test::Null,
         Test::ValidVsRejected,
         Test::FixedVsRandomKey,
         Test::FixedVsRandomZ,
@@ -89,41 +95,53 @@ fn flip(mut ct: [u8; CT_LEN], rng: &mut SplitMix64) -> [u8; CT_LEN] {
 fn build<I: MlKem1024>(test: Test, mut rng: SplitMix64) -> Pools<I> {
     let rng = &mut rng;
     let k0 = seed(rng);
-    let dk0 = || I::dk_from_seed(&k0).unwrap();
     let ct0 = valid_ct::<I>(&k0, rng);
-    let mut c0 = Vec::with_capacity(POOL);
-    let mut c1 = Vec::with_capacity(POOL);
+    let mut classes = [Vec::with_capacity(POOL), Vec::with_capacity(POOL)];
     for _ in 0..POOL {
-        match test {
-            Test::ValidVsRejected => {
-                c0.push(Box::new((dk0(), valid_ct::<I>(&k0, rng))));
-                let bad = flip(valid_ct::<I>(&k0, rng), rng);
-                c1.push(Box::new((dk0(), bad)));
-            }
-            Test::FixedVsRandomKey => {
-                c0.push(Box::new((dk0(), ct0)));
-                let k = seed(rng);
-                let ct = valid_ct::<I>(&k, rng);
-                c1.push(Box::new((I::dk_from_seed(&k).unwrap(), ct)));
-            }
-            Test::FixedVsRandomZ => {
-                let bad0 = {
-                    let mut c = ct0;
-                    c[100] ^= 0x10;
-                    c
-                };
-                c0.push(Box::new((dk0(), bad0)));
-                let mut k = k0;
-                rng.fill(&mut k[32..]);
-                c1.push(Box::new((I::dk_from_seed(&k).unwrap(), bad0)));
-            }
-            Test::FixedVsRandomCt => {
-                c0.push(Box::new((dk0(), ct0)));
-                c1.push(Box::new((dk0(), valid_ct::<I>(&k0, rng))));
-            }
+        // Allocate the two classes' entries in random order so that neither class
+        // systematically gets the lower or the higher heap addresses.
+        let first = (rng.next_u64() & 1) as usize;
+        for class in [first, 1 - first] {
+            classes[class].push(Box::new(entry::<I>(test, class, &k0, &ct0, rng)));
         }
     }
-    Pools { classes: [c0, c1] }
+    Pools { classes }
+}
+
+/// One pool entry of the given class.
+fn entry<I: MlKem1024>(
+    test: Test,
+    class: usize,
+    k0: &[u8; SEED_LEN],
+    ct0: &[u8; CT_LEN],
+    rng: &mut SplitMix64,
+) -> (I::Dk, [u8; CT_LEN]) {
+    let dk0 = || I::dk_from_seed(k0).unwrap();
+    let ct0 = *ct0;
+    let bad0 = {
+        let mut c = ct0;
+        c[100] ^= 0x10;
+        c
+    };
+    match (test, class) {
+        (Test::Null, _) => (dk0(), ct0),
+        (Test::ValidVsRejected, 0) => (dk0(), valid_ct::<I>(k0, rng)),
+        (Test::ValidVsRejected, _) => (dk0(), flip(valid_ct::<I>(k0, rng), rng)),
+        (Test::FixedVsRandomKey, 0) => (dk0(), ct0),
+        (Test::FixedVsRandomKey, _) => {
+            let k = seed(rng);
+            let ct = valid_ct::<I>(&k, rng);
+            (I::dk_from_seed(&k).unwrap(), ct)
+        }
+        (Test::FixedVsRandomZ, 0) => (dk0(), bad0),
+        (Test::FixedVsRandomZ, _) => {
+            let mut k = *k0;
+            rng.fill(&mut k[32..]);
+            (I::dk_from_seed(&k).unwrap(), bad0)
+        }
+        (Test::FixedVsRandomCt, 0) => (dk0(), ct0),
+        (Test::FixedVsRandomCt, _) => (dk0(), valid_ct::<I>(k0, rng)),
+    }
 }
 
 #[inline(never)]
@@ -219,7 +237,7 @@ fn main() {
     };
     let n: usize = arg("--n").map(|v| v.parse().unwrap()).unwrap_or(1_000_000);
     let seed: u64 = arg("--seed").map(|v| v.parse().unwrap()).unwrap_or(1);
-    let wanted = arg("--tests").unwrap_or_else(|| "t1,t2,t2z,t3".into());
+    let wanted = arg("--tests").unwrap_or_else(|| "t0,t1,t2,t2z,t3".into());
     let tests: Vec<Test> =
         Test::ALL.into_iter().filter(|t| wanted.split(',').any(|w| w == t.id())).collect();
 
