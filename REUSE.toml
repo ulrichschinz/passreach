@@ -32,9 +32,6 @@ path = [
     "**.ico",
     "**.woff2",
     "**.wasm",
-    "README.md",
-    "CONTRIBUTING.md",
-    "SECURITY.md",
 ]
 precedence = "closest"
 SPDX-FileCopyrightText = "PassReach contributors"
@@ -52,9 +49,9 @@ precedence = "closest"
 SPDX-FileCopyrightText = "PassReach contributors"
 SPDX-License-Identifier = "AGPL-3.0-or-later"
 
-# Specification and documentation (D-01).
+# Specification and documentation (D-01), including the top-level documents.
 [[annotations]]
-path = ["docs/**", "spec/**"]
+path = ["docs/**", "spec/**", "README.md", "CONTRIBUTING.md", "SECURITY.md"]
 precedence = "closest"
 SPDX-FileCopyrightText = "PassReach contributors"
 SPDX-License-Identifier = "CC-BY-4.0"
