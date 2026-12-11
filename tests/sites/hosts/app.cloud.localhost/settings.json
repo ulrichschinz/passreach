@@ -1,0 +1,117 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "app.cloud.localhost/settings",
+  "title": "Stratus app settings: change password in nested open shadow roots (each input in its own component), related host",
+  "description": "Two levels of open shadow DOM. After the fetch the fields are cleared, not removed.",
+  "kind": "form",
+  "categories": [
+    "shadow-open",
+    "change-password",
+    "match-related",
+    "submit-fetch",
+    "autocomplete-present"
+  ],
+  "language": "en",
+  "served": {
+    "origin": "https://app.cloud.localhost:47443",
+    "path": "/settings.html"
+  },
+  "render": "scripted",
+  "renderNote": "Custom elements build the shadow trees when connected.",
+  "fields": [
+    {
+      "id": "current",
+      "shadow": [
+        "#sec-password",
+        "x-field[data-name=\"current\"]"
+      ],
+      "shadowMode": "open",
+      "css": "input",
+      "classification": "password",
+      "visible": true,
+      "presence": "scripted"
+    },
+    {
+      "id": "newPass",
+      "shadow": [
+        "#sec-password",
+        "x-field[data-name=\"next\"]"
+      ],
+      "shadowMode": "open",
+      "css": "input",
+      "classification": "new-password",
+      "visible": true,
+      "presence": "scripted"
+    },
+    {
+      "id": "newPass2",
+      "shadow": [
+        "#sec-password",
+        "x-field[data-name=\"repeat\"]"
+      ],
+      "shadowMode": "open",
+      "css": "input",
+      "classification": "new-password-confirm",
+      "visible": true,
+      "presence": "scripted"
+    }
+  ],
+  "fill": [
+    {
+      "item": "login.cloud",
+      "level": "related",
+      "outcome": "fill",
+      "confirmation": {
+        "reason": "related-host",
+        "mustName": [
+          "app.cloud.localhost",
+          "id.cloud.localhost"
+        ]
+      },
+      "values": {
+        "current": "password"
+      }
+    }
+  ],
+  "submit": [
+    {
+      "id": "change",
+      "existing": "other-password",
+      "item": "login.cloud",
+      "steps": [
+        {
+          "do": "type",
+          "field": "current",
+          "text": "Nc4*cloud-Cirrus-90"
+        },
+        {
+          "do": "type",
+          "field": "newPass",
+          "text": "Brand-New-Pass-2027!"
+        },
+        {
+          "do": "type",
+          "field": "newPass2",
+          "text": "Brand-New-Pass-2027!"
+        },
+        {
+          "do": "press",
+          "field": "newPass2",
+          "key": "Enter"
+        },
+        {
+          "do": "wait",
+          "ms": 300
+        }
+      ],
+      "detection": "fetch",
+      "prompt": {
+        "type": "update",
+        "origin": "https://app.cloud.localhost:47443",
+        "password": "Brand-New-Pass-2027!",
+        "item": "login.cloud"
+      }
+    }
+  ]
+}

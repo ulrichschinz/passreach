@@ -1,0 +1,119 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "moodle.uni.localhost/login",
+  "title": "Learning platform on a related host: login form next to a guest form with hidden username/password inputs",
+  "kind": "form",
+  "categories": [
+    "login-classic",
+    "match-related",
+    "autocomplete-present",
+    "submit-button"
+  ],
+  "language": "en",
+  "served": {
+    "origin": "https://moodle.uni.localhost:47443",
+    "path": "/login.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "token",
+      "css": "input[name=\"logintoken\"]",
+      "classification": "none",
+      "visible": false,
+      "presence": "static"
+    },
+    {
+      "id": "user",
+      "css": "#username",
+      "classification": "username",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "pass",
+      "css": "#password",
+      "classification": "password",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "guestUser",
+      "css": "#guestlogin input[name=\"username\"]",
+      "classification": "none",
+      "visible": false,
+      "presence": "static",
+      "note": "type=hidden with a fixed value; never written, never read for saving."
+    },
+    {
+      "id": "guestPass",
+      "css": "#guestlogin input[name=\"password\"]",
+      "classification": "none",
+      "visible": false,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "item": "login.uni",
+      "level": "related",
+      "outcome": "fill",
+      "confirmation": {
+        "reason": "related-host",
+        "mustName": [
+          "moodle.uni.localhost",
+          "sso.uni.localhost"
+        ]
+      },
+      "values": {
+        "user": "username",
+        "pass": "password"
+      }
+    }
+  ],
+  "submit": [
+    {
+      "id": "new-login",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "s7700123"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Typed-Pass-4711!"
+        },
+        {
+          "do": "click",
+          "css": "#loginbtn"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "origin": "https://moodle.uni.localhost:47443",
+        "username": "s7700123",
+        "password": "Typed-Pass-4711!"
+      }
+    },
+    {
+      "id": "guest",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "click",
+          "css": "#loginguestbtn"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "none"
+      },
+      "note": "Hidden fixed guest/guest values were not typed by the user and are not offered for saving."
+    }
+  ]
+}

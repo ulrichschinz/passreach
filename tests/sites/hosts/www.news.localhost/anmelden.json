@@ -1,0 +1,112 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "www.news.localhost/anmelden",
+  "title": "Tagesblatt reader login: e-mail as login name (autocomplete=email), no <button>, submit with Enter or a span",
+  "kind": "form",
+  "categories": [
+    "login-classic",
+    "submit-enter",
+    "autocomplete-present"
+  ],
+  "language": "de",
+  "served": {
+    "origin": "https://www.news.localhost:47443",
+    "path": "/anmelden.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "user",
+      "css": "#lm",
+      "classification": "username",
+      "visible": true,
+      "presence": "static",
+      "note": "autocomplete=email next to a current-password field: this is the login name."
+    },
+    {
+      "id": "pass",
+      "css": "#lp",
+      "classification": "password",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "stay",
+      "css": "input[name=\"leser[bleiben]\"]",
+      "classification": "none",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "item": "login.news",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "user": "username",
+        "pass": "password"
+      }
+    }
+  ],
+  "submit": [
+    {
+      "id": "enter",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "leserin@example.test"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Typed-Pass-4711!"
+        },
+        {
+          "do": "press",
+          "field": "pass",
+          "key": "Enter"
+        }
+      ],
+      "detection": "enter-key",
+      "prompt": {
+        "type": "save",
+        "origin": "https://www.news.localhost:47443",
+        "username": "leserin@example.test",
+        "password": "Typed-Pass-4711!"
+      },
+      "note": "Implicit submission: the form has no submit button at all."
+    },
+    {
+      "id": "span",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "leserin@example.test"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Typed-Pass-4711!"
+        },
+        {
+          "do": "click",
+          "css": "#pfeil"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "origin": "https://www.news.localhost:47443",
+        "username": "leserin@example.test",
+        "password": "Typed-Pass-4711!"
+      }
+    }
+  ]
+}

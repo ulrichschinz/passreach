@@ -1,0 +1,156 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "kundenportal.stadtwerke.localhost/adresse",
+  "title": "Stadtwerke: moving form with German address parts (street and house number separate), title, company, date and meter reading",
+  "kind": "form",
+  "categories": [
+    "identity",
+    "autocomplete-missing",
+    "submit-button"
+  ],
+  "language": "de",
+  "served": {
+    "origin": "https://kundenportal.stadtwerke.localhost:47443",
+    "path": "/adresse.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "salutation",
+      "css": "#anrede",
+      "classification": "none",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "given",
+      "css": "#vn",
+      "classification": "given-name",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "title",
+      "css": "#titel",
+      "classification": "none",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "family",
+      "css": "#nn",
+      "classification": "family-name",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "org",
+      "css": "#firma",
+      "classification": "organization",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "street",
+      "css": "#str",
+      "classification": "street",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "houseNo",
+      "css": "#hnr",
+      "classification": "house-number",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "line2",
+      "css": "#zusatz",
+      "classification": "address-line2",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "zip",
+      "css": "#postlz",
+      "classification": "postal-code",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "city",
+      "css": "#stadt",
+      "classification": "city",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "phone",
+      "css": "#tel",
+      "classification": "phone",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "moveDate",
+      "css": "#einzug",
+      "classification": "none",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "reading",
+      "css": "#stand",
+      "classification": "none",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "item": "identity.de",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "given": "givenName",
+        "family": "familyName",
+        "org": "organization",
+        "street": "street",
+        "houseNo": "houseNumber",
+        "line2": "addressLine2",
+        "zip": "postalCode",
+        "city": "city",
+        "phone": "phone"
+      }
+    }
+  ],
+  "submit": [
+    {
+      "id": "send",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "given",
+          "text": "Neu"
+        },
+        {
+          "do": "type",
+          "field": "family",
+          "text": "Kundin"
+        },
+        {
+          "do": "click",
+          "css": "#umzug button"
+        }
+      ],
+      "detection": "none",
+      "prompt": {
+        "type": "none"
+      }
+    }
+  ]
+}

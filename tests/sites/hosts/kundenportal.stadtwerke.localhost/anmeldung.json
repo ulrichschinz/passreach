@@ -1,0 +1,76 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "kundenportal.stadtwerke.localhost/anmeldung",
+  "title": "Stadtwerke customer portal: login identified only by placeholders, meaningless field names",
+  "kind": "form",
+  "categories": [
+    "login-classic",
+    "label-placeholder-only",
+    "autocomplete-missing",
+    "submit-button"
+  ],
+  "language": "de",
+  "served": {
+    "origin": "https://kundenportal.stadtwerke.localhost:47443",
+    "path": "/anmeldung.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "user",
+      "css": "form.js-login input[type=\"text\"]",
+      "classification": "username",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "pass",
+      "css": "form.js-login input[type=\"password\"]",
+      "classification": "password",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "item": "login.stadtwerke",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "user": "username",
+        "pass": "password"
+      }
+    }
+  ],
+  "submit": [
+    {
+      "id": "new-login",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "KD-7700123"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Typed-Pass-4711!"
+        },
+        {
+          "do": "click",
+          "css": "form.js-login button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "origin": "https://kundenportal.stadtwerke.localhost:47443",
+        "username": "KD-7700123",
+        "password": "Typed-Pass-4711!"
+      }
+    }
+  ]
+}

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Gartenforum :: Anmelden</title>
+<style>
+body{font:12px Verdana,Geneva,sans-serif;background:#dfe8d8;color:#222}
+#wrap{width:760px;margin:10px auto;background:#fff;border:1px solid #6d8f55}
+#kopf{background:#4d7a34;color:#fff;font-size:22px;padding:14px;font-family:"Trebuchet MS",sans-serif}
+table.tab{width:100%;border-collapse:collapse}
+table.tab th{background:#9dbb86;text-align:left;padding:5px}
+table.tab td{padding:6px;border-bottom:1px solid #dfe8d8}
+td.links{width:35%;font-weight:bold}
+input.post{border:1px solid #6d8f55;font:12px Verdana}
+input.knopf{background:#eef4e9;border:1px solid #4d7a34;font:bold 11px Verdana;padding:2px 10px}
+</style>
+</head>
+<body>
+<div id="wrap">
+<div id="kopf">Gartenforum</div>
+<form action="/__submit" method="post">
+<table class="tab">
+<tr><th colspan="2">Bitte gib deinen Benutzernamen und dein Passwort ein, um dich anzumelden.</th></tr>
+<tr><td class="links">Benutzername:</td><td><input class="post" type="text" name="username" size="25" maxlength="40" tabindex="1"></td></tr>
+<tr><td class="links">Passwort:</td><td><input class="post" type="password" name="password" size="25" maxlength="100" tabindex="2"></td></tr>
+<tr><td class="links">Mich bei jedem Besuch automatisch anmelden:</td><td><input type="checkbox" name="autologin" tabindex="3"></td></tr>
+<tr><td colspan="2" align="center"><input type="hidden" name="redirect" value="index.php"><input type="hidden" name="sid" value="c41f0e7a2b"><input class="knopf" type="submit" name="login" value="Anmelden" tabindex="4"></td></tr>
+</table>
+</form>
+</div>
+</body>
+</html>

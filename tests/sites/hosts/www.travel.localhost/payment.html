@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Payment – Fernweh Travel</title>
+<style>
+body{margin:0;font:15px/1.5 "Trebuchet MS",Verdana,sans-serif;background:#fef9f2;color:#2a2a35}
+.hdr{background:#ff6b35;color:#fff;padding:14px 28px;font-size:22px;font-weight:700}
+form{max-width:440px;margin:28px auto;background:#fff;border-radius:18px;padding:28px}
+label{font-weight:700;font-size:13px;display:block;margin-top:14px}
+input[type=text],input[type=tel],select{border:2px solid #2a2a35;border-radius:10px;padding:9px;font:inherit;box-sizing:border-box}
+.full{width:100%}
+.inline{display:flex;gap:10px;align-items:center}
+.types label{display:inline;font-weight:400;margin-right:12px}
+button{margin-top:20px;background:#2a2a35;color:#fff;border:0;border-radius:10px;padding:12px 20px;font:inherit;font-weight:700}
+</style>
+</head>
+<body>
+<div class="hdr">fernweh</div>
+<form id="pay" action="/__submit" method="post">
+<h1>Pay £1,284.00</h1>
+<div class="types">
+<label><input type="radio" name="card_type" value="visa" checked> Visa</label>
+<label><input type="radio" name="card_type" value="mastercard"> Mastercard</label>
+<label><input type="radio" name="card_type" value="amex"> Amex</label>
+</div>
+<label for="ccname">Name on card</label>
+<input class="full" type="text" id="ccname" name="ccname">
+<label for="ccnum">Card number</label>
+<input class="full" type="tel" id="ccnum" name="ccnum" maxlength="23">
+<label>Expires end</label>
+<div class="inline">
+<select id="ccmonth" name="ccmonth" aria-label="Expiry month">
+<option value="">MM</option>
+<option value="1">Jan</option><option value="2">Feb</option><option value="3">Mar</option><option value="4">Apr</option><option value="5">May</option><option value="6">Jun</option>
+<option value="7">Jul</option><option value="8">Aug</option><option value="9">Sep</option><option value="10">Oct</option><option value="11">Nov</option><option value="12">Dec</option>
+</select>
+<select id="ccyear" name="ccyear" aria-label="Expiry year">
+<option value="">YY</option>
+<option value="27">2027</option><option value="28">2028</option><option value="29">2029</option><option value="30">2030</option><option value="31">2031</option><option value="32">2032</option>
+</select>
+</div>
+<label for="ccsec">Security code</label>
+<input type="tel" id="ccsec" name="ccsec" size="4" maxlength="4">
+<label for="ccissue">Issue number (if shown)</label>
+<input type="text" id="ccissue" name="ccissue" size="2" maxlength="2">
+<p><button type="submit">Pay now</button></p>
+</form>
+</body>
+</html>

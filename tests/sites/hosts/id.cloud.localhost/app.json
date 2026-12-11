@@ -1,0 +1,115 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "id.cloud.localhost/app",
+  "title": "Stratus single-page app: login rendered by script, sent with fetch, then History API navigation without page load",
+  "description": "There is no <form>. After a successful fetch the app calls history.pushState and replaces the view, so the password field disappears from the DOM without any navigation.",
+  "kind": "form",
+  "categories": [
+    "login-spa",
+    "no-form-element",
+    "submit-fetch",
+    "autocomplete-present"
+  ],
+  "language": "en",
+  "served": {
+    "origin": "https://id.cloud.localhost:47443",
+    "path": "/app.html"
+  },
+  "render": "scripted",
+  "renderNote": "All fields are created by script on load.",
+  "fields": [
+    {
+      "id": "user",
+      "css": "#f-email",
+      "classification": "username",
+      "visible": true,
+      "presence": "scripted"
+    },
+    {
+      "id": "pass",
+      "css": "#f-secret",
+      "classification": "password",
+      "visible": true,
+      "presence": "scripted"
+    }
+  ],
+  "fill": [
+    {
+      "item": "login.cloud",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "user": "username",
+        "pass": "password"
+      },
+      "totpCopied": true
+    }
+  ],
+  "submit": [
+    {
+      "id": "spa-login",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "new.person@example.test"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Typed-Pass-4711!"
+        },
+        {
+          "do": "click",
+          "css": "#go"
+        },
+        {
+          "do": "waitFor",
+          "css": "#view-home"
+        }
+      ],
+      "detection": "history-navigation",
+      "prompt": {
+        "type": "save",
+        "origin": "https://id.cloud.localhost:47443",
+        "username": "new.person@example.test",
+        "password": "Typed-Pass-4711!"
+      }
+    },
+    {
+      "id": "spa-login-enter",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "new.person@example.test"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Typed-Pass-4711!"
+        },
+        {
+          "do": "press",
+          "field": "pass",
+          "key": "Enter"
+        },
+        {
+          "do": "waitFor",
+          "css": "#view-home"
+        }
+      ],
+      "detection": "field-removed",
+      "prompt": {
+        "type": "save",
+        "origin": "https://id.cloud.localhost:47443",
+        "username": "new.person@example.test",
+        "password": "Typed-Pass-4711!"
+      }
+    }
+  ]
+}

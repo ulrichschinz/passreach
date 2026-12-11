@@ -1,0 +1,90 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "id.cloud.localhost/widget",
+  "title": "Stratus status page: login in a closed shadow root created by script; no form, no names, no ids on the inputs",
+  "kind": "form",
+  "categories": [
+    "shadow-closed",
+    "login-classic",
+    "no-form-element",
+    "submit-fetch",
+    "autocomplete-missing",
+    "label-nearby-text"
+  ],
+  "language": "en",
+  "served": {
+    "origin": "https://id.cloud.localhost:47443",
+    "path": "/widget.html"
+  },
+  "render": "scripted",
+  "renderNote": "A custom element attaches a closed shadow root in its constructor.",
+  "fields": [
+    {
+      "id": "user",
+      "shadow": [
+        "#mount status-login"
+      ],
+      "shadowMode": "closed",
+      "css": "input.who",
+      "classification": "username",
+      "visible": true,
+      "presence": "scripted"
+    },
+    {
+      "id": "pass",
+      "shadow": [
+        "#mount status-login"
+      ],
+      "shadowMode": "closed",
+      "css": "input.key",
+      "classification": "password",
+      "visible": true,
+      "presence": "scripted"
+    }
+  ],
+  "fill": [
+    {
+      "item": "login.cloud",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "user": "username",
+        "pass": "password"
+      },
+      "totpCopied": true
+    }
+  ],
+  "submit": [
+    {
+      "id": "new-login",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "new.person@example.test"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Typed-Pass-4711!"
+        },
+        {
+          "do": "wait",
+          "ms": 100,
+          "note": "Then click the button inside the closed root (first <button> of the root)."
+        }
+      ],
+      "detection": "field-removed",
+      "prompt": {
+        "type": "save",
+        "origin": "https://id.cloud.localhost:47443",
+        "username": "new.person@example.test",
+        "password": "Typed-Pass-4711!"
+      },
+      "note": "The submit button lives in the closed root and has no selector reachable from the document; a harness clicks the only <button> in that root."
+    }
+  ]
+}

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Anmelden – Tagesblatt</title>
+<style>
+body{margin:0;font:15px/1.5 Arial,Helvetica,sans-serif;color:#111;background:#f3efe6}
+.mast{background:#fff;border-bottom:3px double #111;text-align:center;padding:10px;font:700 30px "Times New Roman",serif}
+.bogen{background:#fff;max-width:380px;margin:40px auto;padding:28px;border:1px solid #ccc}
+.bogen input[type=email],.bogen input[type=password]{display:block;width:100%;box-sizing:border-box;padding:10px;border:1px solid #999;margin:4px 0 16px;font:15px Arial}
+.weiter{float:right;font-size:26px;line-height:1;background:#111;color:#fff;border-radius:50%;width:40px;height:40px;text-align:center;cursor:pointer}
+</style>
+</head>
+<body>
+<div class="mast">Tagesblatt</div>
+<div class="bogen">
+<h1>Anmelden</h1>
+<form id="leserlogin" action="/__submit" method="post">
+<label for="lm">E-Mail</label>
+<input type="email" id="lm" name="leser[email]" autocomplete="email">
+<label for="lp">Kennwort</label>
+<input type="password" id="lp" name="leser[kennwort]" autocomplete="current-password">
+<label><input type="checkbox" name="leser[bleiben]"> Auf diesem Gerät angemeldet bleiben</label>
+<span class="weiter" id="pfeil" role="button" aria-label="Anmelden" onclick="document.getElementById('leserlogin').requestSubmit()">›</span>
+</form>
+</div>
+</body>
+</html>

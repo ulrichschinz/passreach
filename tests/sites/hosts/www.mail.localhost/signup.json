@@ -1,0 +1,150 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "www.mail.localhost/signup",
+  "title": "Postfach Mail: account creation with names, chosen username, password + confirm, recovery contact, birth date",
+  "kind": "form",
+  "categories": [
+    "registration",
+    "autocomplete-present",
+    "submit-button"
+  ],
+  "language": "en",
+  "served": {
+    "origin": "https://www.mail.localhost:47443",
+    "path": "/signup.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "given",
+      "css": "#firstName",
+      "classification": "given-name",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "family",
+      "css": "#lastName",
+      "classification": "family-name",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "user",
+      "css": "#username",
+      "classification": "username",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "newPass",
+      "css": "#passwd",
+      "classification": "new-password",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "newPass2",
+      "css": "#confirm",
+      "classification": "new-password-confirm",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "phone",
+      "css": "#phone",
+      "classification": "phone",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "email",
+      "css": "#recovery",
+      "classification": "email",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "birthMonth",
+      "css": "#bmonth",
+      "classification": "none",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "birthDay",
+      "css": "#bday",
+      "classification": "none",
+      "visible": true,
+      "presence": "static",
+      "note": "Two-digit numeric field; must not be taken for a card expiry or a code."
+    },
+    {
+      "id": "birthYear",
+      "css": "#byear",
+      "classification": "none",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "item": "identity.en",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "given": "givenName",
+        "family": "familyName",
+        "phone": "phone",
+        "email": "email"
+      },
+      "note": "The chosen username is not an identity value and stays empty."
+    }
+  ],
+  "submit": [
+    {
+      "id": "create",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "given",
+          "text": "New"
+        },
+        {
+          "do": "type",
+          "field": "family",
+          "text": "Person"
+        },
+        {
+          "do": "type",
+          "field": "user",
+          "text": "new.person"
+        },
+        {
+          "do": "type",
+          "field": "newPass",
+          "text": "Typed-Pass-4711!"
+        },
+        {
+          "do": "type",
+          "field": "newPass2",
+          "text": "Typed-Pass-4711!"
+        },
+        {
+          "do": "click",
+          "css": "#createaccount button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "origin": "https://www.mail.localhost:47443",
+        "username": "new.person",
+        "password": "Typed-Pass-4711!"
+      }
+    }
+  ]
+}

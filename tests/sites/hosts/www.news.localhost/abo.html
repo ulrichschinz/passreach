@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Digital-Abo bestellen – Tagesblatt</title>
+<style>
+body{margin:0;font:15px/1.5 Arial,Helvetica,sans-serif;color:#111;background:#f3efe6}
+.mast{background:#fff;border-bottom:3px double #111;text-align:center;padding:10px;font:700 30px "Times New Roman",serif}
+form{background:#fff;max-width:560px;margin:28px auto;padding:28px;border:1px solid #ccc}
+h2{font:700 18px "Times New Roman",serif;border-bottom:1px solid #111;margin-top:24px}
+.f{display:inline-block;vertical-align:top;margin:0 12px 12px 0}
+.f label{display:block;font-size:12px}
+.f input,.f select{padding:8px;border:1px solid #999;font:15px Arial}
+.bestellen{background:#b3261e;color:#fff;border:0;padding:12px 24px;font:700 15px Arial;margin-top:12px}
+</style>
+</head>
+<body>
+<div class="mast">Tagesblatt</div>
+<form id="abo" action="/__submit" method="post">
+<h1>Digital-Abo: 9,90 € im Monat</h1>
+<h2>1. Ihre Angaben</h2>
+<div class="f"><label for="a-anrede">Anrede</label><select id="a-anrede" name="anrede"><option>Frau</option><option>Herr</option><option>Keine Angabe</option></select></div>
+<div class="f"><label for="a-vor">Vorname</label><input id="a-vor" name="vorname" type="text" size="16"></div>
+<div class="f"><label for="a-nach">Name</label><input id="a-nach" name="name" type="text" size="18"></div>
+<div class="f"><label for="a-str">Straße, Nr.</label><input id="a-str" name="strasse_nr" type="text" size="30"></div>
+<div class="f"><label for="a-plz">PLZ</label><input id="a-plz" name="plz" type="text" size="5"></div>
+<div class="f"><label for="a-ort">Wohnort</label><input id="a-ort" name="wohnort" type="text" size="20"></div>
+<div class="f"><label for="a-mail">E-Mail für den Zugang</label><input id="a-mail" name="email" type="email" size="30"></div>
+<h2>2. Zahlung per Kreditkarte</h2>
+<div class="f"><label for="k-nr">Kartennr.</label><input id="k-nr" name="knr" type="text" size="22" inputmode="numeric"></div>
+<div class="f"><label for="k-bis">Gültig bis (MM/JJ)</label><input id="k-bis" name="gueltig" type="text" size="5" maxlength="5" placeholder="MM/JJ"></div>
+<div class="f"><label for="k-kpn">Kartenprüfnummer</label><input id="k-kpn" name="kpn" type="password" size="4" maxlength="4"></div>
+<div class="f"><label for="k-name">Name auf der Karte</label><input id="k-name" name="kname" type="text" size="26"></div>
+<h2>3. Gutschein</h2>
+<div class="f"><label for="g-code">Gutscheincode</label><input id="g-code" name="gutschein" type="text" size="12"></div>
+<p><button class="bestellen" type="submit">Jetzt kostenpflichtig bestellen</button></p>
+</form>
+</body>
+</html>

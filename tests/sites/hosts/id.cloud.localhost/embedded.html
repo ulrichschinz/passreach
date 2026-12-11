@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Stratus Console sign-in</title>
+<style>
+body{margin:0;font:15px/1.5 Inter,system-ui,sans-serif;background:#f8fafc;display:grid;place-items:center;min-height:100vh}
+stratus-login{display:block;width:340px}
+</style>
+</head>
+<body>
+<stratus-login id="login-widget">
+<template shadowrootmode="open">
+<style>
+:host{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:28px;font:15px/1.5 Inter,system-ui,sans-serif;color:#0f172a}
+label{display:block;font-size:13px;color:#475569;margin-bottom:14px}
+input{display:block;width:100%;box-sizing:border-box;border:1px solid #cbd5e1;border-radius:8px;padding:10px 12px;font-size:15px;margin-top:6px}
+button{width:100%;background:#0ea5e9;color:#fff;border:0;border-radius:8px;padding:10px;font-weight:600}
+</style>
+<h1>Console</h1>
+<form part="form" method="post" action="/__submit">
+<label>E-mail<input type="email" name="email" autocomplete="username"></label>
+<label>Password<input type="password" name="password" autocomplete="current-password"></label>
+<button type="submit">Sign in</button>
+</form>
+</template>
+</stratus-login>
+</body>
+</html>

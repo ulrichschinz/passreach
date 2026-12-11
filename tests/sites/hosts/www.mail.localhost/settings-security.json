@@ -1,0 +1,96 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "www.mail.localhost/settings-security",
+  "title": "Postfach account settings: change password, username in a hidden helper field",
+  "kind": "form",
+  "categories": [
+    "change-password",
+    "autocomplete-present",
+    "submit-button"
+  ],
+  "language": "en",
+  "served": {
+    "origin": "https://www.mail.localhost:47443",
+    "path": "/settings-security.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "carriedUser",
+      "css": "input[name=\"username\"]",
+      "classification": "username",
+      "visible": false,
+      "presence": "static",
+      "note": "Accessibility helper carrying the account name; read for the update prompt, never written."
+    },
+    {
+      "id": "current",
+      "css": "#cur",
+      "classification": "password",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "newPass",
+      "css": "#np",
+      "classification": "new-password",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "newPass2",
+      "css": "#np2",
+      "classification": "new-password-confirm",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "item": "login.mail",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "current": "password"
+      }
+    }
+  ],
+  "submit": [
+    {
+      "id": "change",
+      "existing": "other-password",
+      "item": "login.mail",
+      "steps": [
+        {
+          "do": "type",
+          "field": "current",
+          "text": "Wm9$mail-Quartz-77"
+        },
+        {
+          "do": "type",
+          "field": "newPass",
+          "text": "Brand-New-Pass-2027!"
+        },
+        {
+          "do": "type",
+          "field": "newPass2",
+          "text": "Brand-New-Pass-2027!"
+        },
+        {
+          "do": "click",
+          "css": "#pw-form button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "update",
+        "origin": "https://www.mail.localhost:47443",
+        "username": "t.okafor",
+        "password": "Brand-New-Pass-2027!",
+        "item": "login.mail"
+      }
+    }
+  ]
+}

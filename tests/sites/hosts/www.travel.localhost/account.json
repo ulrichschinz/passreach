@@ -1,0 +1,154 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "www.travel.localhost/account",
+  "title": "Fernweh account page: sign-in form and registration form side by side with the same field names",
+  "kind": "form",
+  "categories": [
+    "login-classic",
+    "registration",
+    "autocomplete-present",
+    "submit-button"
+  ],
+  "language": "en",
+  "served": {
+    "origin": "https://www.travel.localhost:47443",
+    "path": "/account.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "user",
+      "css": "#si-email",
+      "classification": "username",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "pass",
+      "css": "#si-pass",
+      "classification": "password",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "name",
+      "css": "#jo-name",
+      "classification": "full-name",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "joinEmail",
+      "css": "#jo-email",
+      "classification": "username",
+      "visible": true,
+      "presence": "static",
+      "note": "Login name of the account being created."
+    },
+    {
+      "id": "newPass",
+      "css": "#jo-pass",
+      "classification": "new-password",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "newPass2",
+      "css": "#jo-pass2",
+      "classification": "new-password-confirm",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "item": "login.travel",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "user": "username",
+        "pass": "password"
+      },
+      "note": "Only the sign-in form; the registration form stays empty."
+    },
+    {
+      "item": "identity.en",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "name": "fullName",
+        "joinEmail": "email"
+      },
+      "note": "Identity data belongs in the registration form; the sign-in form stays empty."
+    }
+  ],
+  "submit": [
+    {
+      "id": "signin",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "new.person@example.test"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Typed-Pass-4711!"
+        },
+        {
+          "do": "click",
+          "css": "#signin button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "origin": "https://www.travel.localhost:47443",
+        "username": "new.person@example.test",
+        "password": "Typed-Pass-4711!"
+      }
+    },
+    {
+      "id": "join",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "name",
+          "text": "Other Person"
+        },
+        {
+          "do": "type",
+          "field": "joinEmail",
+          "text": "other.person@example.test"
+        },
+        {
+          "do": "type",
+          "field": "newPass",
+          "text": "Joined-Pass-2027!"
+        },
+        {
+          "do": "type",
+          "field": "newPass2",
+          "text": "Joined-Pass-2027!"
+        },
+        {
+          "do": "click",
+          "css": "#join button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "origin": "https://www.travel.localhost:47443",
+        "username": "other.person@example.test",
+        "password": "Joined-Pass-2027!"
+      }
+    }
+  ]
+}

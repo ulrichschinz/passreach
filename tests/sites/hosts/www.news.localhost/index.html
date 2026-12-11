@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Tagesblatt – Nachrichten aus der Region</title>
+<style>
+body{margin:0;font:17px/1.6 "Times New Roman",Times,serif;color:#111;background:#fff}
+.mast{border-bottom:3px double #111;text-align:center;padding:12px}
+.mast .titel{font:700 44px/1 "Old English Text MT","Times New Roman",serif}
+.leiste{display:flex;justify-content:space-between;font:13px Arial,sans-serif;padding:6px 24px;border-bottom:1px solid #ccc}
+.leiste input{font:13px Arial;border:1px solid #999;padding:2px 4px}
+article{max-width:640px;margin:24px auto;padding:0 16px}
+.nl{background:#f3efe6;padding:16px 20px;font:14px Arial,sans-serif;margin:28px 0}
+.nl input[type=text]{padding:8px;border:1px solid #999;width:250px;font:14px Arial}
+.nl button{padding:8px 14px;background:#111;color:#fff;border:0}
+</style>
+</head>
+<body>
+<div class="leiste">
+<span>Freitag, 11. Dezember 2026</span>
+<form id="suche" action="/__submit" method="get"><input type="text" name="s" placeholder="Artikel suchen"> <input type="submit" value="Suchen"></form>
+<a href="/anmelden.html">Anmelden</a>
+</div>
+<div class="mast"><div class="titel">Tagesblatt</div></div>
+<article>
+<h1>Stadtrat beschließt neue Radbrücke über die Aue</h1>
+<p>Nach vier Jahren Planung ist der Weg frei: Mit breiter Mehrheit stimmte der Rat am Donnerstag für den Bau der Brücke am Mühlenwehr.</p>
+<div class="nl">
+<strong>Der Morgen im Postfach</strong>
+<p>Die wichtigsten Nachrichten um 6 Uhr – kostenlos, ohne Anmeldung.</p>
+<form id="morgenpost" action="/__submit" method="post">
+<input type="text" name="login" placeholder="E-Mail-Adresse" autocomplete="username">
+<button type="submit">Bestellen</button>
+</form>
+</div>
+<p>Die Kosten von 3,2 Millionen Euro trägt zu zwei Dritteln das Land.</p>
+</article>
+</body>
+</html>

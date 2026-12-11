@@ -1,0 +1,90 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "www.travel.localhost/agent-login",
+  "title": "Fernweh agency desk: three-field login (agency number, operator, passphrase), labels are sibling divs",
+  "description": "Two text fields precede the password. The one adjacent to the password (\"Operator\") is the personal login name; the agency number is an additional organisation code.",
+  "kind": "form",
+  "categories": [
+    "login-classic",
+    "label-nearby-text",
+    "autocomplete-missing",
+    "submit-button"
+  ],
+  "language": "en",
+  "served": {
+    "origin": "https://www.travel.localhost:47443",
+    "path": "/agent-login.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "agency",
+      "css": "input[name=\"a\"]",
+      "classification": "none",
+      "visible": true,
+      "presence": "static",
+      "note": "Organisation code. The vault item has no such value; the field stays empty on fill."
+    },
+    {
+      "id": "user",
+      "css": "input[name=\"b\"]",
+      "classification": "username",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "pass",
+      "css": "input[name=\"c\"]",
+      "classification": "password",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "item": "login.travel",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "user": "username",
+        "pass": "password"
+      }
+    }
+  ],
+  "submit": [
+    {
+      "id": "new-login",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "agency",
+          "text": "AG-5512"
+        },
+        {
+          "do": "type",
+          "field": "user",
+          "text": "desk7"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Typed-Pass-4711!"
+        },
+        {
+          "do": "click",
+          "css": "#desk button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "origin": "https://www.travel.localhost:47443",
+        "username": "desk7",
+        "password": "Typed-Pass-4711!"
+      }
+    }
+  ]
+}

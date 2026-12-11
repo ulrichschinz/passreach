@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Stratus – infrastructure without the weather</title>
+<style>
+body{margin:0;font:16px/1.6 Inter,system-ui,sans-serif;color:#0f172a}
+nav{display:flex;justify-content:space-between;align-items:center;padding:16px 32px;border-bottom:1px solid #e2e8f0}
+nav button{background:none;border:1px solid #0ea5e9;color:#0ea5e9;border-radius:8px;padding:6px 14px;font:inherit}
+.lead{max-width:640px;margin:80px auto;text-align:center}
+dialog{border:0;border-radius:12px;padding:28px;width:320px;box-shadow:0 20px 60px rgba(15,23,42,.35)}
+dialog::backdrop{background:rgba(15,23,42,.5)}
+dialog input{display:block;width:100%;box-sizing:border-box;border:1px solid #cbd5e1;border-radius:8px;padding:10px 12px;font-size:15px;margin:6px 0 14px}
+.x{position:absolute;top:8px;right:12px;background:none;border:0;font-size:20px}
+</style>
+</head>
+<body>
+<nav><strong>Stratus</strong><button type="button" id="open-signin">Sign in</button></nav>
+<div class="lead"><h1>Infrastructure without the weather</h1><p>Deploy in 40 regions. Pay for what you use.</p></div>
+<dialog id="signin-dialog" aria-labelledby="dlg-title">
+<button class="x" type="button" id="close-signin" aria-label="Close">×</button>
+<h2 id="dlg-title">Sign in</h2>
+<form method="post" action="/__submit" id="dlg-form">
+<label for="dlg-user">E-mail</label>
+<input id="dlg-user" name="login" type="email" autocomplete="username">
+<label for="dlg-pass">Password</label>
+<input id="dlg-pass" name="secret" type="password" autocomplete="current-password" enterkeyhint="go">
+<input type="submit" hidden>
+</form>
+<p><small>Press Enter to sign in.</small></p>
+</dialog>
+<script>
+var dlg = document.getElementById('signin-dialog');
+document.getElementById('open-signin').addEventListener('click', function () { dlg.showModal(); });
+document.getElementById('close-signin').addEventListener('click', function () { dlg.close(); });
+</script>
+</body>
+</html>

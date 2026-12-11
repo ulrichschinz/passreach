@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Account settings · Stratus</title>
+<style>
+body{margin:0;font:15px/1.5 Inter,system-ui,sans-serif;background:#f8fafc;color:#0f172a;display:flex}
+aside{width:200px;background:#0f172a;color:#cbd5e1;min-height:100vh;padding:20px}
+main{flex:1;padding:32px;max-width:560px}
+</style>
+</head>
+<body>
+<aside><strong>Stratus</strong><p>Projects</p><p>Billing</p><p>Account</p></aside>
+<main>
+<h1>Account</h1>
+<settings-section id="sec-password" heading="Password"></settings-section>
+</main>
+<script>
+customElements.define('settings-section', class extends HTMLElement {
+  connectedCallback() {
+    var root = this.attachShadow({ mode: 'open' });
+    root.innerHTML = '<style>section{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:24px}'
+      + 'x-field{display:block;margin-bottom:14px}</style><section><h2></h2><form id="pw">'
+      + '<x-field data-label="Current password" data-name="current" data-ac="current-password"></x-field>'
+      + '<x-field data-label="New password" data-name="next" data-ac="new-password"></x-field>'
+      + '<x-field data-label="Repeat new password" data-name="repeat" data-ac="new-password"></x-field>'
+      + '<button type="submit" id="save">Update password</button></form></section>';
+    root.querySelector('h2').textContent = this.getAttribute('heading');
+    root.getElementById('pw').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var body = {};
+      root.querySelectorAll('x-field').forEach(function (f) { body[f.dataset.name] = f.shadowRoot.querySelector('input').value; });
+      fetch('/__api/password', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+        .then(function () { root.querySelectorAll('x-field').forEach(function (f) { f.shadowRoot.querySelector('input').value = ''; }); });
+    });
+  }
+});
+customElements.define('x-field', class extends HTMLElement {
+  connectedCallback() {
+    var root = this.attachShadow({ mode: 'open' });
+    var label = document.createElement('label');
+    label.textContent = this.dataset.label;
+    var input = document.createElement('input');
+    input.type = 'password';
+    input.name = this.dataset.name;
+    input.autocomplete = this.dataset.ac;
+    input.style.cssText = 'display:block;margin-top:6px;padding:10px;border:1px solid #cbd5e1;border-radius:8px;width:100%;box-sizing:border-box';
+    label.appendChild(input);
+    root.appendChild(label);
+  }
+});
+</script>
+</body>
+</html>

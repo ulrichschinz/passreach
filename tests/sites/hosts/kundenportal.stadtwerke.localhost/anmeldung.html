@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kundenportal | Stadtwerke Auenbrück</title>
+<style>
+:root{--blau:#0b6fa4;--gelb:#ffd23f}
+body{margin:0;font-family:"Helvetica Neue",Helvetica,Arial,sans-serif;background:linear-gradient(160deg,#0b6fa4,#11a0c9);min-height:100vh;color:#123}
+.login-card{background:#fff;border-radius:14px;max-width:360px;margin:8vh auto 0;padding:28px 28px 20px;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+.login-card h1{font-size:20px;margin:0 0 4px}.login-card p{margin:0 0 18px;color:#567}
+.inp{width:100%;box-sizing:border-box;border:0;border-bottom:2px solid #c8d4dc;padding:12px 2px;font-size:16px;margin-bottom:14px;outline:0}
+.inp:focus{border-color:var(--blau)}
+.go{width:100%;border:0;border-radius:24px;background:var(--gelb);font-weight:700;font-size:16px;padding:12px}
+</style>
+</head>
+<body>
+<div class="login-card">
+<h1>Mein Stadtwerke-Konto</h1>
+<p>Strom, Gas, Wasser – alles an einem Ort.</p>
+<form class="js-login" action="/__submit" method="post">
+<input class="inp" type="text" name="f1" placeholder="Kundennummer oder E-Mail">
+<input class="inp" type="password" name="f2" placeholder="Passwort">
+<button class="go">Einloggen</button>
+</form>
+</div>
+</body>
+</html>

@@ -1,0 +1,76 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "www.travel.localhost/login",
+  "title": "Fernweh Travel: login that fights password managers (autocomplete=off, new-password on the user field, one-time-code on the password, random names)",
+  "kind": "form",
+  "categories": [
+    "login-classic",
+    "autocomplete-misleading",
+    "submit-button"
+  ],
+  "language": "en",
+  "served": {
+    "origin": "https://www.travel.localhost:47443",
+    "path": "/login.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "user",
+      "css": "#fld_3f9",
+      "classification": "username",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "pass",
+      "css": "#fld_77b",
+      "classification": "password",
+      "visible": true,
+      "presence": "static",
+      "note": "autocomplete=one-time-code is a lie; the label and type say password."
+    }
+  ],
+  "fill": [
+    {
+      "item": "login.travel",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "user": "username",
+        "pass": "password"
+      }
+    }
+  ],
+  "submit": [
+    {
+      "id": "new-login",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "new.person@example.test"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Typed-Pass-4711!"
+        },
+        {
+          "do": "click",
+          "css": "#frm_a81c button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "origin": "https://www.travel.localhost:47443",
+        "username": "new.person@example.test",
+        "password": "Typed-Pass-4711!"
+      }
+    }
+  ]
+}

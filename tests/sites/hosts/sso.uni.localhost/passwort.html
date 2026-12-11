@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Passwort ändern – Universität Talheim</title>
+<style>
+body{margin:0;font:16px/1.5 "Source Sans Pro","Fira Sans",sans-serif;color:#1b1b1b}
+.streifen{height:8px;background:#8c1c2f}
+.mitte{max-width:460px;margin:48px auto;padding:0 16px}
+.zeile{margin-bottom:14px}.zeile label{display:block;font-weight:600}
+.zeile input{border:1px solid #777;padding:10px;font:inherit;width:100%;box-sizing:border-box}
+.btn-uni{background:#8c1c2f;color:#fff;border:0;padding:12px 20px;font:inherit}
+.regeln{font-size:14px;background:#f4f0e8;padding:10px 14px}
+</style>
+</head>
+<body>
+<div class="streifen"></div>
+<div class="mitte">
+<h1>Passwort der Uni-Kennung ändern</h1>
+<form id="pwd" method="post" action="/__submit" autocomplete="off">
+<div class="zeile"><label for="p0">Bisheriges Passwort</label><input type="password" id="p0" name="oldpw" autocomplete="new-password"></div>
+<div class="zeile"><label for="p1">Neues Passwort</label><input type="password" id="p1" name="newpw" autocomplete="current-password"></div>
+<div class="zeile"><label for="p2">Neues Passwort wiederholen</label><input type="password" id="p2" name="newpw_repeat" autocomplete="off"></div>
+<div class="regeln">Mindestens 12 Zeichen, davon eine Ziffer und ein Sonderzeichen.</div>
+<p><button class="btn-uni" type="submit">Passwort setzen</button></p>
+</form>
+</div>
+</body>
+</html>

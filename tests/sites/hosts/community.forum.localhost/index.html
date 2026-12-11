@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Gartenforum :: Übersicht</title>
+<style>
+body{font:12px Verdana,Geneva,sans-serif;background:#dfe8d8;color:#222}
+#wrap{width:860px;margin:10px auto;background:#fff;border:1px solid #6d8f55;display:flex}
+#haupt{flex:1;padding:10px}#seite{width:210px;background:#eef4e9;padding:10px}
+#kopf{background:#4d7a34;color:#fff;font-size:22px;padding:14px;width:860px;margin:10px auto 0;box-sizing:border-box}
+.kasten{border:1px solid #9dbb86;background:#fff;margin-bottom:12px;padding:8px}
+.kasten h3{margin:0 0 6px;font-size:12px;color:#4d7a34}
+.kasten input[type=text],.kasten input[type=password]{width:170px;border:1px solid #6d8f55;font:12px Verdana;margin-bottom:4px}
+</style>
+</head>
+<body>
+<div id="kopf">Gartenforum</div>
+<div id="wrap">
+<div id="haupt">
+<h2>Aktuelle Themen</h2>
+<ul><li>Tomaten: Braunfäule schon im Juli?</li><li>Hochbeet befüllen – Erfahrungen</li><li>Welche Clematis für die Nordwand?</li></ul>
+</div>
+<div id="seite">
+<div class="kasten">
+<h3>Forum durchsuchen</h3>
+<form action="/__submit" method="get" id="suchform">
+<input type="text" name="keywords" value="" title="Suchbegriffe">
+<input type="submit" value="Los">
+</form>
+</div>
+<div class="kasten">
+<h3>Anmelden</h3>
+<form action="/__submit" method="post" id="loginbox">
+Name<br><input type="text" name="username"><br>
+Passwort<br><input type="password" name="password"><br>
+<input type="submit" value="Anmelden">
+</form>
+</div>
+<div class="kasten">
+<h3>Gartenbrief</h3>
+<form action="/__submit" method="post" id="brief">
+Deine E-Mail<br><input type="text" name="mail"><br>
+<input type="submit" value="Eintragen">
+</form>
+</div>
+</div>
+</div>
+</body>
+</html>

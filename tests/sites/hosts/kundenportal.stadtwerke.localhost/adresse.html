@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Umzug melden | Stadtwerke Auenbrück</title>
+<style>
+body{margin:0;font-family:"Helvetica Neue",Helvetica,Arial,sans-serif;background:#eef5f9;color:#123}
+.bar{background:#0b6fa4;color:#fff;padding:14px 24px;font-weight:700}
+.form-wrap{max-width:560px;margin:28px auto;background:#fff;border-radius:14px;padding:28px}
+.raster{display:grid;grid-template-columns:3fr 1fr;gap:12px}
+.raster2{display:grid;grid-template-columns:1fr 3fr;gap:12px}
+label{display:block;font-size:13px;font-weight:600;margin:12px 0 4px}
+input,select{width:100%;box-sizing:border-box;border:1px solid #c8d4dc;border-radius:6px;padding:10px;font-size:15px}
+.go{border:0;border-radius:24px;background:#ffd23f;font-weight:700;font-size:16px;padding:12px 28px;margin-top:20px}
+</style>
+</head>
+<body>
+<div class="bar">Stadtwerke Auenbrück</div>
+<div class="form-wrap">
+<h1>Umzug melden</h1>
+<h2>Neue Anschrift</h2>
+<form id="umzug" action="/__submit" method="post">
+<label for="anrede">Anrede</label>
+<select id="anrede" name="anrede"><option value="">Bitte wählen</option><option value="f">Frau</option><option value="m">Herr</option><option value="d">Divers</option></select>
+<div class="raster">
+<div><label for="vn">Vorname</label><input id="vn" name="vorname" type="text"></div>
+<div><label for="titel">Titel</label><input id="titel" name="titel" type="text"></div>
+</div>
+<label for="nn">Nachname</label><input id="nn" name="nachname" type="text">
+<label for="firma">Firma (optional)</label><input id="firma" name="firma" type="text">
+<div class="raster">
+<div><label for="str">Straße</label><input id="str" name="strasse" type="text"></div>
+<div><label for="hnr">Hausnr.</label><input id="hnr" name="hausnummer" type="text"></div>
+</div>
+<label for="zusatz">Adresszusatz</label><input id="zusatz" name="adresszusatz" type="text">
+<div class="raster2">
+<div><label for="postlz">PLZ</label><input id="postlz" name="plz" type="text" maxlength="5"></div>
+<div><label for="stadt">Ort</label><input id="stadt" name="ort" type="text"></div>
+</div>
+<label for="tel">Telefon für Rückfragen</label><input id="tel" name="telefon" type="tel">
+<label for="einzug">Einzugsdatum</label><input id="einzug" name="einzugsdatum" type="date">
+<label for="stand">Zählerstand bei Einzug (kWh)</label><input id="stand" name="zaehlerstand" type="text" inputmode="numeric">
+<button class="go" type="submit">Umzug melden</button>
+</form>
+</div>
+</body>
+</html>

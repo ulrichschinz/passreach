@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Stratus Partner sign-in</title>
+<style>
+body{margin:0;font:15px/1.5 Inter,system-ui,sans-serif;background:#0f172a;display:grid;place-items:center;min-height:100vh}
+partner-login{display:block;width:340px}
+</style>
+</head>
+<body>
+<partner-login class="js-partner">
+<template shadowrootmode="closed">
+<style>
+:host{background:#1e293b;border-radius:12px;padding:28px;font:15px/1.5 Inter,system-ui,sans-serif;color:#e2e8f0}
+input{display:block;width:100%;box-sizing:border-box;background:#0f172a;border:1px solid #334155;border-radius:8px;padding:10px 12px;font-size:15px;color:#e2e8f0;margin-bottom:14px}
+button{width:100%;background:#38bdf8;color:#0f172a;border:0;border-radius:8px;padding:10px;font-weight:600}
+</style>
+<h1>Partner portal</h1>
+<form method="post" action="/__submit">
+<input type="text" name="partner_id" placeholder="Partner ID" autocomplete="username">
+<input type="password" name="partner_key" placeholder="Password" autocomplete="current-password">
+<button type="submit">Sign in</button>
+</form>
+</template>
+</partner-login>
+</body>
+</html>

@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stratus</title>
+<style>
+html,body{height:100%}
+body{margin:0;font:15px/1.5 Inter,system-ui,sans-serif;background:#0f172a;color:#e2e8f0;display:grid;place-items:center}
+.shell{width:360px;background:#1e293b;border-radius:12px;padding:32px}
+.shell h1{font-size:20px;margin:0 0 20px}
+.tf{display:flex;flex-direction:column;gap:6px;margin-bottom:16px;font-size:13px;color:#94a3b8}
+.tf input{background:#0f172a;border:1px solid #334155;border-radius:8px;padding:10px 12px;color:#e2e8f0;font-size:15px}
+.cta{width:100%;background:#38bdf8;color:#0f172a;border:0;border-radius:8px;padding:10px;font-weight:600}
+.err{color:#fca5a5;min-height:1.5em;font-size:13px}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+(function () {
+  var root = document.getElementById('root');
+  function h(tag, attrs, kids) {
+    var el = document.createElement(tag);
+    Object.keys(attrs || {}).forEach(function (k) { if (k === 'text') el.textContent = attrs[k]; else el.setAttribute(k, attrs[k]); });
+    (kids || []).forEach(function (k) { el.appendChild(k); });
+    return el;
+  }
+  function loginView() {
+    var email = h('input', { type: 'email', id: 'f-email', 'data-testid': 'email', autocomplete: 'username' });
+    var pass = h('input', { type: 'password', id: 'f-secret', 'data-testid': 'password', autocomplete: 'current-password' });
+    var err = h('div', { class: 'err', role: 'alert' });
+    var btn = h('button', { type: 'button', class: 'cta', id: 'go', text: 'Continue' });
+    function send() {
+      btn.disabled = true;
+      fetch('/__api/session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email.value, password: pass.value }) })
+        .then(function (r) { return r.json(); })
+        .then(function (j) {
+          if (!j.ok) { err.textContent = 'Wrong e-mail or password.'; btn.disabled = false; return; }
+          history.pushState({ view: 'home' }, '', '/workspace');
+          render();
+        });
+    }
+    btn.addEventListener('click', send);
+    pass.addEventListener('keydown', function (e) { if (e.key === 'Enter') send(); });
+    return h('div', { class: 'shell', id: 'view-login' }, [
+      h('h1', { text: 'Sign in to Stratus' }),
+      h('label', { class: 'tf' }, [h('span', { text: 'Work e-mail' }), email]),
+      h('label', { class: 'tf' }, [h('span', { text: 'Password' }), pass]),
+      err, btn]);
+  }
+  function homeView() {
+    return h('div', { class: 'shell', id: 'view-home' }, [h('h1', { text: 'Your workspace' }), h('p', { text: '3 projects, 2 pending invitations.' })]);
+  }
+  function render() {
+    root.replaceChildren(location.pathname === '/workspace' ? homeView() : loginView());
+  }
+  window.addEventListener('popstate', render);
+  render();
+})();
+</script>
+</body>
+</html>

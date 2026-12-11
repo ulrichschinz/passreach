@@ -1,0 +1,87 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "id.cloud.localhost/embedded-closed",
+  "title": "Stratus partner portal: login inside a closed declarative shadow root",
+  "description": "Page script and document.querySelector cannot reach these fields; an extension content script can (dom.openOrClosedShadowRoot / element.openOrClosedShadowRoot).",
+  "kind": "form",
+  "categories": [
+    "shadow-closed",
+    "login-classic",
+    "label-placeholder-only",
+    "submit-button"
+  ],
+  "language": "en",
+  "served": {
+    "origin": "https://id.cloud.localhost:47443",
+    "path": "/embedded-closed.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "user",
+      "shadow": [
+        "partner-login.js-partner"
+      ],
+      "shadowMode": "closed",
+      "css": "input[name=\"partner_id\"]",
+      "classification": "username",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "pass",
+      "shadow": [
+        "partner-login.js-partner"
+      ],
+      "shadowMode": "closed",
+      "css": "input[name=\"partner_key\"]",
+      "classification": "password",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "item": "login.cloud",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "user": "username",
+        "pass": "password"
+      },
+      "totpCopied": true
+    }
+  ],
+  "submit": [
+    {
+      "id": "new-login",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "P-770012"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Typed-Pass-4711!"
+        },
+        {
+          "do": "press",
+          "field": "pass",
+          "key": "Enter"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "origin": "https://id.cloud.localhost:47443",
+        "username": "P-770012",
+        "password": "Typed-Pass-4711!"
+      }
+    }
+  ]
+}

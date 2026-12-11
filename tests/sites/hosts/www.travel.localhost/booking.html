@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Traveller details – Fernweh Travel</title>
+<style>
+body{margin:0;font:15px/1.5 "Trebuchet MS",Verdana,sans-serif;background:#fef9f2;color:#2a2a35}
+.hdr{background:#ff6b35;color:#fff;padding:14px 28px;font-size:22px;font-weight:700}
+form{max-width:600px;margin:28px auto;background:#fff;border-radius:18px;padding:28px}
+.g{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.g .wide{grid-column:1/3}
+label{font-weight:700;font-size:13px}
+input,select{display:block;width:100%;box-sizing:border-box;border:2px solid #2a2a35;border-radius:10px;padding:9px;font:inherit}
+button{margin-top:20px;background:#2a2a35;color:#fff;border:0;border-radius:10px;padding:12px 20px;font:inherit;font-weight:700}
+</style>
+</head>
+<body>
+<div class="hdr">fernweh</div>
+<form id="traveller" action="/__submit" method="post">
+<h1>Lead traveller</h1>
+<div class="g">
+<div><label for="t-title">Title</label><select id="t-title" name="title" autocomplete="honorific-prefix"><option>Ms</option><option>Mr</option><option>Mx</option><option>Dr</option></select></div>
+<div><label for="t-dob">Date of birth</label><input id="t-dob" name="dob" type="date" autocomplete="bday"></div>
+<div><label for="t-first">First name (as in passport)</label><input id="t-first" name="first_name" type="text" autocomplete="given-name"></div>
+<div><label for="t-last">Surname</label><input id="t-last" name="last_name" type="text" autocomplete="family-name"></div>
+<div><label for="t-mail">E-mail</label><input id="t-mail" name="email" type="email" autocomplete="email"></div>
+<div><label for="t-mail2">Confirm e-mail</label><input id="t-mail2" name="email_confirm" type="email" autocomplete="off"></div>
+<div class="wide"><label for="t-phone">Mobile number</label><input id="t-phone" name="phone" type="tel" autocomplete="tel"></div>
+<div class="wide"><label for="t-a1">Address line 1</label><input id="t-a1" name="address1" type="text" autocomplete="address-line1"></div>
+<div class="wide"><label for="t-a2">Address line 2</label><input id="t-a2" name="address2" type="text" autocomplete="address-line2"></div>
+<div><label for="t-city">Town or city</label><input id="t-city" name="city" type="text" autocomplete="address-level2"></div>
+<div><label for="t-county">County</label><input id="t-county" name="county" type="text" autocomplete="address-level1"></div>
+<div><label for="t-post">Postcode</label><input id="t-post" name="postcode" type="text" autocomplete="postal-code"></div>
+<div><label for="t-country">Country</label><select id="t-country" name="country" autocomplete="country-name"><option value="">Select…</option><option value="Germany">Germany</option><option value="Ireland">Ireland</option><option value="United Kingdom">United Kingdom</option></select></div>
+<div class="wide"><label for="t-pass">Passport number</label><input id="t-pass" name="passport_no" type="text" autocomplete="off"></div>
+</div>
+<button type="submit">Continue to payment</button>
+</form>
+</body>
+</html>

@@ -1,0 +1,59 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "sso.uni.localhost/otp",
+  "title": "University SSO: one-time password in a plain text field, no autocomplete, no inputmode",
+  "kind": "form",
+  "categories": [
+    "totp-single",
+    "autocomplete-missing",
+    "submit-button"
+  ],
+  "language": "de",
+  "served": {
+    "origin": "https://sso.uni.localhost:47443",
+    "path": "/otp.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "code",
+      "css": "#token",
+      "classification": "totp",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "item": "login.uni",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "code": "totp"
+      }
+    }
+  ],
+  "submit": [
+    {
+      "id": "verify",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "code",
+          "text": "123456"
+        },
+        {
+          "do": "click",
+          "css": "#fm-otp button"
+        }
+      ],
+      "detection": "none",
+      "prompt": {
+        "type": "none"
+      }
+    }
+  ]
+}

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Start your free trial · Stratus</title>
+<style>
+body{margin:0;font:15px/1.5 Inter,system-ui,sans-serif;background:#f8fafc;color:#0f172a}
+.hero{max-width:440px;margin:48px auto;background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:32px}
+.input{margin-bottom:14px}
+.input .cap{font-size:13px;color:#475569}
+.input .ctl{display:block;width:100%;box-sizing:border-box;border:1px solid #cbd5e1;border-radius:8px;padding:10px 12px;font-size:15px}
+.meter{height:4px;background:#e2e8f0;border-radius:2px;margin-top:6px}.meter i{display:block;height:4px;width:0;background:#22c55e;border-radius:2px}
+.cta{width:100%;background:#0ea5e9;color:#fff;border-radius:8px;padding:10px;font-weight:600;text-align:center;cursor:pointer;user-select:none}
+.done[hidden]{display:none}
+</style>
+</head>
+<body>
+<div class="hero">
+<div id="signup-box">
+<h1>Start your free trial</h1>
+<div class="input"><div class="cap">Full name</div><input class="ctl" type="text" data-field="name" autocomplete="name"></div>
+<div class="input"><div class="cap">Company</div><input class="ctl" type="text" data-field="company" autocomplete="organization"></div>
+<div class="input"><div class="cap">Work e-mail</div><input class="ctl" type="email" data-field="email" autocomplete="email"></div>
+<div class="input"><div class="cap">Create a password</div><input class="ctl" type="password" data-field="password" autocomplete="new-password"><div class="meter"><i id="bar"></i></div></div>
+<div class="cta" role="button" tabindex="0" id="create">Create account</div>
+</div>
+<div class="done" id="done" hidden><h1>Check your inbox</h1><p>We sent you a link to confirm your address.</p></div>
+</div>
+<script>
+(function () {
+  var q = function (n) { return document.querySelector('[data-field="' + n + '"]'); };
+  q('password').addEventListener('input', function (e) { document.getElementById('bar').style.width = Math.min(100, e.target.value.length * 7) + '%'; });
+  function create() {
+    fetch('/__api/signup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: q('name').value, company: q('company').value, email: q('email').value, password: q('password').value }) })
+      .then(function () { document.getElementById('signup-box').remove(); document.getElementById('done').hidden = false; });
+  }
+  var b = document.getElementById('create');
+  b.addEventListener('click', create);
+  b.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') create(); });
+})();
+</script>
+</body>
+</html>

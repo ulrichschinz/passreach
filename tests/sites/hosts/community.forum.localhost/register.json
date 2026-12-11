@@ -1,0 +1,135 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "community.forum.localhost/register",
+  "title": "Gartenforum: registration with honeypots (display:none e-mail, off-screen homepage and password) and a spam question",
+  "kind": "form",
+  "categories": [
+    "registration",
+    "honeypot",
+    "autocomplete-missing",
+    "submit-button"
+  ],
+  "language": "de",
+  "served": {
+    "origin": "https://community.forum.localhost:47443",
+    "path": "/register.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "user",
+      "css": "#username",
+      "classification": "username",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "email",
+      "css": "#email",
+      "classification": "email",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "trapEmail",
+      "css": "#email_confirm",
+      "classification": "none",
+      "visible": false,
+      "presence": "static",
+      "note": "Honeypot: a value here gets the registration rejected."
+    },
+    {
+      "id": "newPass",
+      "css": "#new_password",
+      "classification": "new-password",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "newPass2",
+      "css": "#password_confirm",
+      "classification": "new-password-confirm",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "trapHomepage",
+      "css": "#homepage",
+      "classification": "none",
+      "visible": false,
+      "presence": "static"
+    },
+    {
+      "id": "trapPass",
+      "css": "input[name=\"pass2\"]",
+      "classification": "none",
+      "visible": false,
+      "presence": "static",
+      "note": "Honeypot password field; must not get the generated password."
+    },
+    {
+      "id": "question",
+      "css": "#frage",
+      "classification": "none",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "item": "identity.de",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "email": "email"
+      }
+    }
+  ],
+  "submit": [
+    {
+      "id": "register",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "gruenerdaumen"
+        },
+        {
+          "do": "type",
+          "field": "email",
+          "text": "gruenerdaumen@example.test"
+        },
+        {
+          "do": "type",
+          "field": "newPass",
+          "text": "Typed-Pass-4711!"
+        },
+        {
+          "do": "type",
+          "field": "newPass2",
+          "text": "Typed-Pass-4711!"
+        },
+        {
+          "do": "type",
+          "field": "question",
+          "text": "rot"
+        },
+        {
+          "do": "click",
+          "css": "#ucp input[type=\"submit\"]"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "origin": "https://community.forum.localhost:47443",
+        "username": "gruenerdaumen",
+        "password": "Typed-Pass-4711!"
+      },
+      "note": "The login name is the user name, not the e-mail address."
+    }
+  ]
+}

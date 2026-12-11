@@ -1,0 +1,101 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "id.cloud.localhost/signup",
+  "title": "Stratus: sign-up without <form>, a div acting as button, fetch submit, one password field without confirmation",
+  "kind": "form",
+  "categories": [
+    "registration",
+    "no-form-element",
+    "submit-fetch",
+    "autocomplete-present"
+  ],
+  "language": "en",
+  "served": {
+    "origin": "https://id.cloud.localhost:47443",
+    "path": "/signup.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "name",
+      "css": "input[data-field=\"name\"]",
+      "classification": "full-name",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "org",
+      "css": "input[data-field=\"company\"]",
+      "classification": "organization",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "email",
+      "css": "input[data-field=\"email\"]",
+      "classification": "username",
+      "visible": true,
+      "presence": "static",
+      "note": "autocomplete says \"email\"; it is the login name of the new account."
+    },
+    {
+      "id": "newPass",
+      "css": "input[data-field=\"password\"]",
+      "classification": "new-password",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "item": "identity.en",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "name": "fullName",
+        "org": "organization",
+        "email": "email"
+      }
+    }
+  ],
+  "submit": [
+    {
+      "id": "create",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "name",
+          "text": "New Person"
+        },
+        {
+          "do": "type",
+          "field": "email",
+          "text": "new.person@example.test"
+        },
+        {
+          "do": "type",
+          "field": "newPass",
+          "text": "Typed-Pass-4711!"
+        },
+        {
+          "do": "click",
+          "css": "#create"
+        },
+        {
+          "do": "wait",
+          "ms": 300
+        }
+      ],
+      "detection": "field-removed",
+      "prompt": {
+        "type": "save",
+        "origin": "https://id.cloud.localhost:47443",
+        "username": "new.person@example.test",
+        "password": "Typed-Pass-4711!"
+      }
+    }
+  ]
+}

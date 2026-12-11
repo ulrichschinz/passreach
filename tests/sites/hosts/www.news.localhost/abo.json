@@ -1,0 +1,175 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "www.news.localhost/abo",
+  "title": "Tagesblatt subscription: German identity fields, card with one MM/JJ expiry field, CVV as type=password, voucher code",
+  "description": "The only type=password field on the page is the card check number. It is not a login password.",
+  "kind": "form",
+  "categories": [
+    "card",
+    "identity",
+    "autocomplete-missing",
+    "submit-button"
+  ],
+  "language": "de",
+  "served": {
+    "origin": "https://www.news.localhost:47443",
+    "path": "/abo.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "salutation",
+      "css": "#a-anrede",
+      "classification": "none",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "given",
+      "css": "#a-vor",
+      "classification": "given-name",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "family",
+      "css": "#a-nach",
+      "classification": "family-name",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "line1",
+      "css": "#a-str",
+      "classification": "address-line1",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "zip",
+      "css": "#a-plz",
+      "classification": "postal-code",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "city",
+      "css": "#a-ort",
+      "classification": "city",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "email",
+      "css": "#a-mail",
+      "classification": "email",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "number",
+      "css": "#k-nr",
+      "classification": "card-number",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "expiry",
+      "css": "#k-bis",
+      "classification": "card-expiry",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "cvv",
+      "css": "#k-kpn",
+      "classification": "card-cvv",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "holder",
+      "css": "#k-name",
+      "classification": "card-holder",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "voucher",
+      "css": "#g-code",
+      "classification": "none",
+      "visible": true,
+      "presence": "static",
+      "note": "Short code field; not a one-time code."
+    }
+  ],
+  "fill": [
+    {
+      "item": "identity.de",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "given": "givenName",
+        "family": "familyName",
+        "line1": "addressLine1",
+        "zip": "postalCode",
+        "city": "city",
+        "email": "email"
+      }
+    },
+    {
+      "item": "card.mc",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "number": "number",
+        "expiry": "expMMYY",
+        "cvv": "cvv",
+        "holder": "holder"
+      }
+    },
+    {
+      "item": "login.news",
+      "level": "hit",
+      "outcome": "nothing-to-fill",
+      "confirmation": null,
+      "values": {},
+      "note": "The login password must not go into the card check number field."
+    }
+  ],
+  "submit": [
+    {
+      "id": "order",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "email",
+          "text": "leserin@example.test"
+        },
+        {
+          "do": "type",
+          "field": "number",
+          "text": "5555555555554444"
+        },
+        {
+          "do": "type",
+          "field": "cvv",
+          "text": "123"
+        },
+        {
+          "do": "click",
+          "css": "#abo button.bestellen"
+        }
+      ],
+      "detection": "none",
+      "prompt": {
+        "type": "none"
+      },
+      "note": "A CVV in a password-type field is not a credential (ADR 0203)."
+    }
+  ]
+}

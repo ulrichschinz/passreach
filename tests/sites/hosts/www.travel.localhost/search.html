@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Find a trip – Fernweh Travel</title>
+<style>
+body{margin:0;font:15px/1.5 "Trebuchet MS",Verdana,sans-serif;background:#fef9f2;color:#2a2a35}
+.hdr{background:#ff6b35;color:#fff;padding:10px 28px;display:flex;align-items:center;gap:10px}
+.hdr b{font-size:22px;flex:1}
+.hdr input{border:0;border-radius:8px;padding:7px;font:inherit;width:130px}
+.hdr button{border:0;border-radius:8px;padding:7px 12px;background:#2a2a35;color:#fff;font:inherit}
+.finder{max-width:760px;margin:40px auto;background:#fff;border-radius:18px;padding:24px;display:flex;gap:10px;flex-wrap:wrap}
+.finder input{border:2px solid #2a2a35;border-radius:10px;padding:10px;font:inherit}
+.finder button{background:#ff6b35;color:#fff;border:0;border-radius:10px;padding:10px 22px;font:inherit;font-weight:700}
+</style>
+</head>
+<body>
+<div class="hdr">
+<b>fernweh</b>
+<input type="text" id="hdr-u" aria-label="E-mail" placeholder="E-mail">
+<input type="password" id="hdr-p" aria-label="Password" placeholder="Password">
+<button type="button" id="hdr-go">Sign in</button>
+</div>
+<form class="finder" role="search" action="/__submit" method="get">
+<input type="text" name="from" placeholder="From" aria-label="From">
+<input type="text" name="to" placeholder="To" aria-label="To">
+<input type="date" name="depart" aria-label="Departure date">
+<input type="number" name="guests" min="1" max="9" value="2" aria-label="Travellers">
+<input type="text" name="promo" placeholder="Promo code" aria-label="Promo code" size="10">
+<button type="submit">Search</button>
+</form>
+<script>
+document.getElementById('hdr-go').addEventListener('click', function () {
+  var body = new URLSearchParams({ u: document.getElementById('hdr-u').value, p: document.getElementById('hdr-p').value });
+  fetch('/__api/login', { method: 'POST', body: body }).then(function () { location.assign('/__done'); });
+});
+</script>
+</body>
+</html>

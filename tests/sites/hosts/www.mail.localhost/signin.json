@@ -1,0 +1,62 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "www.mail.localhost/signin",
+  "title": "Postfach Mail: two-page sign-in, step 1 (username only)",
+  "kind": "form",
+  "categories": [
+    "login-multistep",
+    "autocomplete-present",
+    "label-aria-only",
+    "submit-button"
+  ],
+  "language": "en",
+  "served": {
+    "origin": "https://www.mail.localhost:47443",
+    "path": "/signin.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "user",
+      "css": "#identifierId",
+      "classification": "username",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "item": "login.mail",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "user": "username"
+      },
+      "note": "The background remembers the chosen item for this tab for 2 minutes; see signin-password."
+    }
+  ],
+  "submit": [
+    {
+      "id": "step1",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "new.person"
+        },
+        {
+          "do": "click",
+          "css": "#identifierNext"
+        }
+      ],
+      "detection": "none",
+      "prompt": {
+        "type": "none"
+      },
+      "note": "A username alone is never offered for saving; it is kept for the password step."
+    }
+  ]
+}

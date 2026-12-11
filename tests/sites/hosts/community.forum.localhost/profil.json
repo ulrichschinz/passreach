@@ -1,0 +1,153 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "community.forum.localhost/profil",
+  "title": "Gartenforum: profile form; new password first, current password last, pre-filled e-mail",
+  "description": "The order of the password fields is the reverse of the usual one: new, confirm, then current.",
+  "kind": "form",
+  "categories": [
+    "change-password",
+    "identity",
+    "autocomplete-missing",
+    "submit-button"
+  ],
+  "language": "de",
+  "served": {
+    "origin": "https://community.forum.localhost:47443",
+    "path": "/profil.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "city",
+      "css": "#ort",
+      "classification": "city",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "website",
+      "css": "#web",
+      "classification": "none",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "signature",
+      "css": "#sig",
+      "classification": "none",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "email",
+      "css": "#mail",
+      "classification": "email",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "newPass",
+      "css": "#pneu",
+      "classification": "new-password",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "newPass2",
+      "css": "#pneu2",
+      "classification": "new-password-confirm",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "current",
+      "css": "#pakt",
+      "classification": "password",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "item": "login.forum",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "current": "password"
+      },
+      "note": "The stored password goes into the last password field, which the label marks as the current one."
+    },
+    {
+      "item": "identity.de",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "city": "city",
+        "email": "email"
+      }
+    }
+  ],
+  "submit": [
+    {
+      "id": "change",
+      "existing": "other-password",
+      "item": "login.forum",
+      "steps": [
+        {
+          "do": "type",
+          "field": "newPass",
+          "text": "Brand-New-Pass-2027!"
+        },
+        {
+          "do": "type",
+          "field": "newPass2",
+          "text": "Brand-New-Pass-2027!"
+        },
+        {
+          "do": "type",
+          "field": "current",
+          "text": "Rb5&forum-Thistle-08"
+        },
+        {
+          "do": "click",
+          "css": "#profil input[type=\"submit\"]"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "update",
+        "origin": "https://community.forum.localhost:47443",
+        "password": "Brand-New-Pass-2027!",
+        "item": "login.forum"
+      }
+    },
+    {
+      "id": "profile-only",
+      "existing": "same",
+      "item": "login.forum",
+      "steps": [
+        {
+          "do": "type",
+          "field": "city",
+          "text": "Kassel"
+        },
+        {
+          "do": "type",
+          "field": "current",
+          "text": "Rb5&forum-Thistle-08"
+        },
+        {
+          "do": "click",
+          "css": "#profil input[type=\"submit\"]"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "none"
+      }
+    }
+  ]
+}

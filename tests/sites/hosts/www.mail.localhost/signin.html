@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sign in – Postfach Mail</title>
+<style>
+body{margin:0;font:15px/1.5 "Segoe UI",Roboto,sans-serif;background:#fff;color:#202124;display:flex;min-height:100vh;align-items:center;justify-content:center}
+.card{border:1px solid #dadce0;border-radius:8px;padding:40px;width:340px}
+.brand{font-size:22px;color:#1a56c4;font-weight:600}
+.field{position:relative;margin-top:28px}
+.field input{width:100%;box-sizing:border-box;padding:14px 12px;border:1px solid #80868b;border-radius:4px;font-size:16px}
+.row{display:flex;justify-content:space-between;align-items:center;margin-top:32px}
+.primary{background:#1a56c4;color:#fff;border:0;border-radius:4px;padding:10px 22px;font-size:14px}
+a{color:#1a56c4;text-decoration:none;font-size:14px}
+</style>
+</head>
+<body>
+<div class="card">
+<div class="brand">Postfach</div>
+<h1>Sign in</h1>
+<p>to continue to Mail</p>
+<form id="identifier-form" method="get" action="/signin-password.html" novalidate>
+<div class="field">
+<input type="text" id="identifierId" name="identifier" autocomplete="username" autocapitalize="none" spellcheck="false" aria-label="Username or phone">
+</div>
+<div class="row"><a href="/signup.html">Create account</a><button class="primary" type="submit" id="identifierNext">Next</button></div>
+</form>
+</div>
+</body>
+</html>

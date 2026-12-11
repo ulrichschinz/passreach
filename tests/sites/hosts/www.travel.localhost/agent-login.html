@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Agency desk – Fernweh Travel</title>
+<style>
+body{margin:0;font:14px/1.5 "Trebuchet MS",Verdana,sans-serif;background:#2a2a35;color:#fff}
+.desk{width:440px;margin:60px auto}
+.line{display:flex;align-items:center;margin-bottom:10px}
+.line .t{width:150px;text-align:right;padding-right:12px;color:#ffd9c7}
+.line input{flex:1;border:0;border-radius:6px;padding:9px;font:inherit}
+.go{margin-left:162px;background:#ff6b35;color:#fff;border:0;border-radius:6px;padding:9px 18px;font:inherit}
+</style>
+</head>
+<body>
+<div class="desk">
+<h1>Agency desk</h1>
+<p>For registered travel agencies only.</p>
+<form id="desk" action="/__submit" method="post">
+<div class="line"><div class="t">Agency number</div><input type="text" name="a"></div>
+<div class="line"><div class="t">Operator</div><input type="text" name="b"></div>
+<div class="line"><div class="t">Passphrase</div><input type="password" name="c"></div>
+<button class="go">Open desk</button>
+</form>
+</div>
+</body>
+</html>

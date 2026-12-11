@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Stratus Status – subscriber sign-in</title>
+<style>
+body{margin:0;font:15px/1.5 Inter,system-ui,sans-serif;background:#f8fafc;color:#0f172a}
+main{max-width:520px;margin:48px auto}
+</style>
+</head>
+<body>
+<main>
+<h1>Status page</h1>
+<p>All systems operational. Sign in to manage your incident subscriptions.</p>
+<div id="mount"></div>
+</main>
+<script>
+(function () {
+  class StatusLogin extends HTMLElement {
+    constructor() {
+      super();
+      var root = this.attachShadow({ mode: 'closed' });
+      root.innerHTML = '<style>input{display:block;margin:6px 0 12px;padding:8px;border:1px solid #cbd5e1;border-radius:6px;width:240px}button{padding:8px 14px}</style>'
+        + '<div class="row"><span id="l1">Subscriber e-mail</span><input type="text" aria-labelledby="l1" class="who"></div>'
+        + '<div class="row"><span id="l2">Password</span><input type="password" aria-labelledby="l2" class="key"></div>'
+        + '<button type="button">Sign in</button><p class="msg" role="status"></p>';
+      var who = root.querySelector('.who'), key = root.querySelector('.key'), msg = root.querySelector('.msg');
+      root.querySelector('button').addEventListener('click', function () {
+        fetch('/__api/status-login', { method: 'POST', body: new URLSearchParams({ who: who.value, key: key.value }) })
+          .then(function () { root.querySelectorAll('.row,button').forEach(function (n) { n.remove(); }); msg.textContent = 'Signed in.'; });
+      });
+    }
+  }
+  customElements.define('status-login', StatusLogin);
+  document.getElementById('mount').appendChild(document.createElement('status-login'));
+})();
+</script>
+</body>
+</html>

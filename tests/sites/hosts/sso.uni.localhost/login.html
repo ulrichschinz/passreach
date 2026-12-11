@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Zentrale Anmeldung – Universität Talheim</title>
+<style>
+body{margin:0;font:16px/1.5 "Source Sans Pro","Fira Sans",sans-serif;background:#fff;color:#1b1b1b}
+.streifen{height:8px;background:#8c1c2f}
+.wappen{font:600 20px/1 serif;padding:20px 32px;border-bottom:1px solid #ddd}
+.mitte{max-width:420px;margin:48px auto;padding:0 16px}
+.ig{display:flex;border:1px solid #777;margin-bottom:12px}
+.ig .sym{width:44px;background:#eee;display:flex;align-items:center;justify-content:center;font-size:18px}
+.ig input{flex:1;border:0;padding:12px;font:inherit;min-width:0}
+.btn-uni{background:#8c1c2f;color:#fff;border:0;padding:12px 20px;font:inherit;width:100%}
+.dienst{background:#f4f0e8;padding:10px 14px;margin-bottom:20px;font-size:14px}
+</style>
+</head>
+<body>
+<div class="streifen"></div>
+<div class="wappen">Universität Talheim</div>
+<div class="mitte">
+<div class="dienst">Sie melden sich an bei: <strong>Lernplattform</strong></div>
+<form id="fm1" method="post" action="/__submit">
+<div class="ig"><span class="sym" aria-hidden="true">@</span><input type="text" name="j_username" aria-label="Uni-Kennung" autocapitalize="off"></div>
+<div class="ig"><span class="sym" aria-hidden="true">*</span><input type="password" name="j_password" aria-label="Passwort"></div>
+<input type="hidden" name="execution" value="e1s1">
+<input type="hidden" name="_eventId" value="submit">
+<button class="btn-uni" name="submitBtn" type="submit">Anmelden</button>
+</form>
+<p><a href="#">Kennung vergessen?</a> · <a href="#">Hilfe</a> · <a href="#" lang="en">English</a></p>
+</div>
+</body>
+</html>

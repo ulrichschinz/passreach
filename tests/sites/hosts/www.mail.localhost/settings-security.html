@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Security – Postfach account</title>
+<style>
+body{margin:0;font:15px/1.5 "Segoe UI",Roboto,sans-serif;color:#202124}
+.tabs{border-bottom:1px solid #dadce0;padding:0 24px}.tabs span{display:inline-block;padding:14px 12px}.tabs .on{border-bottom:3px solid #1a56c4;color:#1a56c4}
+.panel{max-width:520px;margin:32px auto;border:1px solid #dadce0;border-radius:8px;padding:24px}
+.panel input[type=password]{display:block;width:100%;box-sizing:border-box;padding:10px;margin:4px 0 16px;border:1px solid #80868b;border-radius:4px}
+.primary{background:#1a56c4;color:#fff;border:0;border-radius:4px;padding:10px 22px}
+</style>
+</head>
+<body>
+<div class="tabs"><span>Home</span><span>Personal info</span><span class="on">Security</span></div>
+<div class="panel">
+<h2>Password</h2>
+<p>Last changed 14 months ago.</p>
+<form id="pw-form" method="post" action="/__submit">
+<input type="text" name="username" value="t.okafor" autocomplete="username" hidden>
+<label for="cur">Current password</label>
+<input type="password" id="cur" name="current" autocomplete="current-password">
+<label for="np">New password</label>
+<input type="password" id="np" name="new" autocomplete="new-password">
+<label for="np2">Confirm new password</label>
+<input type="password" id="np2" name="confirm" autocomplete="new-password">
+<button class="primary" type="submit">Change password</button>
+</form>
+</div>
+</body>
+</html>

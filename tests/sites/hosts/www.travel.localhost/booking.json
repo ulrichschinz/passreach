@@ -1,0 +1,166 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "www.travel.localhost/booking",
+  "title": "Fernweh booking: English traveller details with full autocomplete tokens, confirm-e-mail, country select by name, passport number",
+  "kind": "form",
+  "categories": [
+    "identity",
+    "autocomplete-present",
+    "submit-button"
+  ],
+  "language": "en",
+  "served": {
+    "origin": "https://www.travel.localhost:47443",
+    "path": "/booking.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "title",
+      "css": "#t-title",
+      "classification": "none",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "dob",
+      "css": "#t-dob",
+      "classification": "none",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "given",
+      "css": "#t-first",
+      "classification": "given-name",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "family",
+      "css": "#t-last",
+      "classification": "family-name",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "email",
+      "css": "#t-mail",
+      "classification": "email",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "email2",
+      "css": "#t-mail2",
+      "classification": "email",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "phone",
+      "css": "#t-phone",
+      "classification": "phone",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "line1",
+      "css": "#t-a1",
+      "classification": "address-line1",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "line2",
+      "css": "#t-a2",
+      "classification": "address-line2",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "city",
+      "css": "#t-city",
+      "classification": "city",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "region",
+      "css": "#t-county",
+      "classification": "region",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "zip",
+      "css": "#t-post",
+      "classification": "postal-code",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "country",
+      "css": "#t-country",
+      "classification": "country",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "passport",
+      "css": "#t-pass",
+      "classification": "none",
+      "visible": true,
+      "presence": "static",
+      "note": "Contains the substring \"pass\" in id and name; it is not a password."
+    }
+  ],
+  "fill": [
+    {
+      "item": "identity.en",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "given": "givenName",
+        "family": "familyName",
+        "email": "email",
+        "email2": "email",
+        "phone": "phone",
+        "line1": "addressLine1",
+        "line2": "addressLine2",
+        "city": "city",
+        "region": "region",
+        "zip": "postalCode",
+        "country": "countryName"
+      }
+    }
+  ],
+  "submit": [
+    {
+      "id": "continue",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "given",
+          "text": "New"
+        },
+        {
+          "do": "type",
+          "field": "family",
+          "text": "Person"
+        },
+        {
+          "do": "click",
+          "css": "#traveller button"
+        }
+      ],
+      "detection": "none",
+      "prompt": {
+        "type": "none"
+      }
+    }
+  ]
+}

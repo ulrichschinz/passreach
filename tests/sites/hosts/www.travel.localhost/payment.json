@@ -1,0 +1,131 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "www.travel.localhost/payment",
+  "title": "Fernweh payment: card with month select (values 1..12, names as text), year select (two-digit values), radio card type, issue number",
+  "kind": "form",
+  "categories": [
+    "card",
+    "autocomplete-missing",
+    "submit-button"
+  ],
+  "language": "en",
+  "served": {
+    "origin": "https://www.travel.localhost:47443",
+    "path": "/payment.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "brandVisa",
+      "css": "input[name=\"card_type\"][value=\"visa\"]",
+      "classification": "card-brand",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "brandMc",
+      "css": "input[name=\"card_type\"][value=\"mastercard\"]",
+      "classification": "card-brand",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "brandAmex",
+      "css": "input[name=\"card_type\"][value=\"amex\"]",
+      "classification": "card-brand",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "holder",
+      "css": "#ccname",
+      "classification": "card-holder",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "number",
+      "css": "#ccnum",
+      "classification": "card-number",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "expMonth",
+      "css": "#ccmonth",
+      "classification": "card-exp-month",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "expYear",
+      "css": "#ccyear",
+      "classification": "card-exp-year",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "cvv",
+      "css": "#ccsec",
+      "classification": "card-cvv",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "issue",
+      "css": "#ccissue",
+      "classification": "none",
+      "visible": true,
+      "presence": "static",
+      "note": "Two-digit field after the security code; stays empty."
+    }
+  ],
+  "fill": [
+    {
+      "item": "card.visa",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "holder": "holder",
+        "number": "number",
+        "expMonth": "expMonthNoPad",
+        "expYear": "expYear2",
+        "cvv": "cvv"
+      },
+      "note": "Select values differ from the visible text: month \"9\", year \"31\". Radio buttons are not required to change."
+    }
+  ],
+  "submit": [
+    {
+      "id": "pay",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "holder",
+          "text": "New Person"
+        },
+        {
+          "do": "type",
+          "field": "number",
+          "text": "4111111111111111"
+        },
+        {
+          "do": "type",
+          "field": "cvv",
+          "text": "123"
+        },
+        {
+          "do": "click",
+          "css": "#pay button"
+        }
+      ],
+      "detection": "none",
+      "prompt": {
+        "type": "none"
+      }
+    }
+  ]
+}

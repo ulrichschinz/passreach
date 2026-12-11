@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Registrierung | Stadtwerke Auenbrück</title>
+<style>
+body{margin:0;font-family:"Helvetica Neue",Helvetica,Arial,sans-serif;background:#eef5f9;color:#123}
+.bar{background:#0b6fa4;color:#fff;padding:14px 24px;font-weight:700}
+.form-wrap{max-width:520px;margin:28px auto;background:#fff;border-radius:14px;padding:28px}
+.form-group{margin-bottom:16px}
+.form-group label{display:block;font-size:13px;font-weight:600;margin-bottom:4px}
+.form-control{width:100%;box-sizing:border-box;border:1px solid #c8d4dc;border-radius:6px;padding:10px;font-size:15px}
+.help{font-size:12px;color:#567}
+.go{border:0;border-radius:24px;background:#ffd23f;font-weight:700;font-size:16px;padding:12px 28px}
+</style>
+</head>
+<body>
+<div class="bar">Stadtwerke Auenbrück</div>
+<div class="form-wrap">
+<h1>Online-Konto einrichten</h1>
+<form id="registrierung" action="/__submit" method="post" autocomplete="off">
+<div class="form-group"><label for="kdnr">Kundennummer</label><input class="form-control" id="kdnr" name="kundennummer" type="text" placeholder="KD-1234567"><div class="help">Steht oben rechts auf Ihrer Rechnung.</div></div>
+<div class="form-group"><label for="znr">Zählernummer</label><input class="form-control" id="znr" name="zaehlernummer" type="text" inputmode="numeric"></div>
+<div class="form-group"><label for="plz">Postleitzahl der Verbrauchsstelle</label><input class="form-control" id="plz" name="plz" type="text" inputmode="numeric" maxlength="5"></div>
+<div class="form-group"><label for="mailadr">E-Mail-Adresse</label><input class="form-control" id="mailadr" name="email" type="email"></div>
+<div class="form-group"><label for="kennwort">Wunschpasswort</label><input class="form-control" id="kennwort" name="kennwort" type="password"></div>
+<div class="form-group"><label for="kennwort2">Passwort wiederholen</label><input class="form-control" id="kennwort2" name="kennwort2" type="password"></div>
+<button class="go" type="submit">Konto einrichten</button>
+</form>
+</div>
+</body>
+</html>

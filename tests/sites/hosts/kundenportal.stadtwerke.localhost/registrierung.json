@@ -1,0 +1,126 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "kundenportal.stadtwerke.localhost/registrierung",
+  "title": "Stadtwerke: registration with customer number, meter number, postal code, e-mail, password + confirm; form has autocomplete=off",
+  "kind": "form",
+  "categories": [
+    "registration",
+    "autocomplete-misleading",
+    "submit-button"
+  ],
+  "language": "de",
+  "served": {
+    "origin": "https://kundenportal.stadtwerke.localhost:47443",
+    "path": "/registrierung.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "user",
+      "css": "#kdnr",
+      "classification": "username",
+      "visible": true,
+      "presence": "static",
+      "note": "The customer number is the login name."
+    },
+    {
+      "id": "meter",
+      "css": "#znr",
+      "classification": "none",
+      "visible": true,
+      "presence": "static",
+      "note": "Long numeric value; not a card number."
+    },
+    {
+      "id": "zip",
+      "css": "#plz",
+      "classification": "postal-code",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "email",
+      "css": "#mailadr",
+      "classification": "email",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "newPass",
+      "css": "#kennwort",
+      "classification": "new-password",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "newPass2",
+      "css": "#kennwort2",
+      "classification": "new-password-confirm",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "item": "identity.de",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "zip": "postalCode",
+        "email": "email"
+      }
+    }
+  ],
+  "submit": [
+    {
+      "id": "register",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "KD-7700123"
+        },
+        {
+          "do": "type",
+          "field": "meter",
+          "text": "1EMH0012345678"
+        },
+        {
+          "do": "type",
+          "field": "zip",
+          "text": "34117"
+        },
+        {
+          "do": "type",
+          "field": "email",
+          "text": "neu.kundin@example.test"
+        },
+        {
+          "do": "type",
+          "field": "newPass",
+          "text": "Typed-Pass-4711!"
+        },
+        {
+          "do": "type",
+          "field": "newPass2",
+          "text": "Typed-Pass-4711!"
+        },
+        {
+          "do": "click",
+          "css": "#registrierung button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "origin": "https://kundenportal.stadtwerke.localhost:47443",
+        "username": "KD-7700123",
+        "password": "Typed-Pass-4711!"
+      },
+      "note": "autocomplete=off on the form does not suppress the save prompt."
+    }
+  ]
+}

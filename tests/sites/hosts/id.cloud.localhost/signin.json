@@ -1,0 +1,204 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "id.cloud.localhost/signin",
+  "title": "Stratus: three-step sign-in in one document (e-mail, then password, then six code boxes), later steps hidden until reached",
+  "description": "All fields are in the served HTML, but steps 2 and 3 are hidden (hidden attribute) until the previous step was submitted. Nothing may be filled into a hidden step.",
+  "kind": "form",
+  "categories": [
+    "login-multistep",
+    "totp-six",
+    "autocomplete-present",
+    "submit-fetch",
+    "submit-button"
+  ],
+  "language": "en",
+  "served": {
+    "origin": "https://id.cloud.localhost:47443",
+    "path": "/signin.html"
+  },
+  "render": "scripted",
+  "renderNote": "Fields are static; their visibility is switched by script.",
+  "actions": {
+    "toPassword": [
+      {
+        "do": "type",
+        "field": "user",
+        "text": "priya.raman@example.test"
+      },
+      {
+        "do": "click",
+        "css": "#next1"
+      }
+    ],
+    "toCode": [
+      {
+        "do": "type",
+        "field": "user",
+        "text": "priya.raman@example.test"
+      },
+      {
+        "do": "click",
+        "css": "#next1"
+      },
+      {
+        "do": "type",
+        "field": "pass",
+        "text": "Nc4*cloud-Cirrus-90"
+      },
+      {
+        "do": "click",
+        "css": "#next2"
+      },
+      {
+        "do": "wait",
+        "ms": 300
+      }
+    ]
+  },
+  "fields": [
+    {
+      "id": "user",
+      "css": "#s-email",
+      "classification": "username",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "pass",
+      "css": "#s-pass",
+      "classification": "password",
+      "visible": true,
+      "presence": "static",
+      "after": "toPassword"
+    },
+    {
+      "id": "d1",
+      "css": "#otp input:nth-child(1)",
+      "classification": "totp-digit",
+      "visible": true,
+      "presence": "static",
+      "after": "toCode"
+    },
+    {
+      "id": "d2",
+      "css": "#otp input:nth-child(2)",
+      "classification": "totp-digit",
+      "visible": true,
+      "presence": "static",
+      "after": "toCode"
+    },
+    {
+      "id": "d3",
+      "css": "#otp input:nth-child(3)",
+      "classification": "totp-digit",
+      "visible": true,
+      "presence": "static",
+      "after": "toCode"
+    },
+    {
+      "id": "d4",
+      "css": "#otp input:nth-child(4)",
+      "classification": "totp-digit",
+      "visible": true,
+      "presence": "static",
+      "after": "toCode"
+    },
+    {
+      "id": "d5",
+      "css": "#otp input:nth-child(5)",
+      "classification": "totp-digit",
+      "visible": true,
+      "presence": "static",
+      "after": "toCode"
+    },
+    {
+      "id": "d6",
+      "css": "#otp input:nth-child(6)",
+      "classification": "totp-digit",
+      "visible": true,
+      "presence": "static",
+      "after": "toCode"
+    }
+  ],
+  "fill": [
+    {
+      "id": "step1",
+      "item": "login.cloud",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "user": "username"
+      },
+      "note": "Initial state: only the e-mail field is visible. The hidden password field stays empty."
+    },
+    {
+      "id": "step2",
+      "item": "login.cloud",
+      "level": "hit",
+      "after": "toPassword",
+      "carried": true,
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "pass": "password"
+      }
+    },
+    {
+      "id": "step3",
+      "item": "login.cloud",
+      "level": "hit",
+      "after": "toCode",
+      "carried": true,
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "d1": "totpDigit1",
+        "d2": "totpDigit2",
+        "d3": "totpDigit3",
+        "d4": "totpDigit4",
+        "d5": "totpDigit5",
+        "d6": "totpDigit6"
+      }
+    }
+  ],
+  "submit": [
+    {
+      "id": "through-step2",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "new.person@example.test"
+        },
+        {
+          "do": "click",
+          "css": "#next1"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Typed-Pass-4711!"
+        },
+        {
+          "do": "click",
+          "css": "#next2"
+        },
+        {
+          "do": "wait",
+          "ms": 300
+        }
+      ],
+      "detection": "fetch",
+      "prompt": {
+        "type": "save",
+        "origin": "https://id.cloud.localhost:47443",
+        "username": "new.person@example.test",
+        "password": "Typed-Pass-4711!"
+      },
+      "note": "The password step is submitted with fetch and the field is hidden afterwards."
+    }
+  ]
+}

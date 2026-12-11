@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>2-Step Verification – Postfach Mail</title>
+<style>
+body{margin:0;font:15px/1.5 "Segoe UI",Roboto,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center;color:#202124}
+.card{border:1px solid #dadce0;border-radius:8px;padding:40px;width:340px}
+input[type=tel]{width:100%;box-sizing:border-box;padding:14px 12px;border:1px solid #80868b;border-radius:4px;font-size:18px;letter-spacing:.3em}
+.primary{background:#1a56c4;color:#fff;border:0;border-radius:4px;padding:10px 22px;margin-top:24px}
+</style>
+</head>
+<body>
+<div class="card">
+<h1>2-Step Verification</h1>
+<p>Get a verification code from your authenticator app.</p>
+<form id="totp-form" method="post" action="/__submit">
+<label for="totpPin">Enter code</label>
+<input type="tel" id="totpPin" name="totpPin" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]*" maxlength="6">
+<p><label><input type="checkbox" name="trust" checked> Don't ask again on this device</label></p>
+<button class="primary" type="submit">Verify</button>
+</form>
+</div>
+</body>
+</html>

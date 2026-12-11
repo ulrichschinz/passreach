@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Zweiter Faktor – Universität Talheim</title>
+<style>
+body{margin:0;font:16px/1.5 "Source Sans Pro","Fira Sans",sans-serif;color:#1b1b1b}
+.streifen{height:8px;background:#8c1c2f}
+.mitte{max-width:420px;margin:48px auto;padding:0 16px}
+#token{border:1px solid #777;padding:12px;font:inherit;width:10em}
+.btn-uni{background:#8c1c2f;color:#fff;border:0;padding:12px 20px;font:inherit}
+</style>
+</head>
+<body>
+<div class="streifen"></div>
+<div class="mitte">
+<h1>Zweiter Faktor</h1>
+<form id="fm-otp" method="post" action="/__submit">
+<p><label for="token">Einmalpasswort (Token)</label></p>
+<p><input type="text" id="token" name="token" size="8"> <button class="btn-uni" type="submit">Weiter</button></p>
+</form>
+<p>Öffnen Sie Ihre Authenticator-App und geben Sie die angezeigte Zahl ein.</p>
+</div>
+</body>
+</html>

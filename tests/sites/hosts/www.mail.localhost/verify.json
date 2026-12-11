@@ -1,0 +1,66 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "www.mail.localhost/verify",
+  "title": "Postfach Mail: authenticator code in one field (autocomplete one-time-code)",
+  "kind": "form",
+  "categories": [
+    "totp-single",
+    "autocomplete-present",
+    "submit-button"
+  ],
+  "language": "en",
+  "served": {
+    "origin": "https://www.mail.localhost:47443",
+    "path": "/verify.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "code",
+      "css": "#totpPin",
+      "classification": "totp",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "trust",
+      "css": "input[name=\"trust\"]",
+      "classification": "none",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "item": "login.mail",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "code": "totp"
+      }
+    }
+  ],
+  "submit": [
+    {
+      "id": "verify",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "code",
+          "text": "123456"
+        },
+        {
+          "do": "click",
+          "css": "#totp-form button"
+        }
+      ],
+      "detection": "none",
+      "prompt": {
+        "type": "none"
+      }
+    }
+  ]
+}
