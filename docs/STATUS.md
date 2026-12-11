@@ -22,7 +22,7 @@ States: `open` · `building` · `in critique` · `done`. Dates are ISO.
 | F-01 Repo and CI | in critique | 1 | Round 1: 4 Majors (SPDX headers unchecked, lints by convention, Firefox lint and CI, CI never run); fix round running | 2026-12-11 |
 | F-02 Spec draft | building | 0 | | 2026-12-11 |
 | F-03a ML-KEM primary | building | 0 | | 2026-12-11 |
-| F-03b Composite signature | in critique | 1 | Round 1: 1 Major (hashes of signed structures must exclude signatures), fixed; round 2 running | 2026-12-11 |
+| F-03b Composite signature | done (merged) | 2 | Coverage of the spike glue 82.99 % (C-01 must reach 90 %); C-01 requirements in ADR 0302 | 2026-12-11 |
 | F-03c seal_to | in critique | 1 | Round 1: 2 Majors (grant authentication, dependency on F-03a); fix round running | 2026-12-11 |
 | F-03d Argon2id timings | open | | waits for F-01 (WASM + browser tooling) | |
 | F-03e AEAD key commitment | done (merged) | 2 | Minor: WASM harness cannot check `rejected_at` (covered by Rust and Python). Spec change to 08 §2 and AAD fixes pending as SCR before G0 (ADR 0305) | 2026-12-11 |
@@ -36,7 +36,7 @@ States: `open` · `building` · `in critique` · `done`. Dates are ISO.
 | D-01 Design tokens + pattern book | open | | | |
 | D-02 pr-sigil | open | | | |
 | I-01 Languages | open | | | |
-| T-03 Test sites | building | 0 | | 2026-12-11 |
+| T-03 Test sites | in critique | 0 | | 2026-12-11 |
 
 Later packages are added when their batch starts (plan §10).
 
