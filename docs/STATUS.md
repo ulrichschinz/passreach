@@ -19,7 +19,7 @@ States: `open` · `building` · `in critique` · `done`. Dates are ISO.
 | Package | State | Critique rounds | Open findings | Date |
 |---|---|---|---|---|
 | F-00 Tools | building | – | | 2026-12-11 |
-| F-01 Repo and CI | in critique | 1 | Round 1: 4 Majors (SPDX headers unchecked, lints by convention, Firefox lint and CI, CI never run); fix round running | 2026-12-11 |
+| F-01 Repo and CI | done (merged) | 3 | Round-3 Major (third-party licence globs) fixed by the coordinator and verified with the critic's test. Open: push, first CI run, branch protection, DCO (owner); `vectors`/`soak` placeholders | 2026-12-12 |
 | F-02 Spec draft | building | 0 | | 2026-12-11 |
 | F-03a ML-KEM primary | building | 0 | | 2026-12-11 |
 | F-03b Composite signature | done (merged) | 2 | Coverage of the spike glue 82.99 % (C-01 must reach 90 %); C-01 requirements in ADR 0302 | 2026-12-11 |
@@ -56,4 +56,7 @@ All agents run on Opus 5.5. A local usage watcher (untracked, `.claude/limit-wat
 
 ## Prepared outward steps (not executed)
 
-Nothing yet.
+1. Create the GitHub remote and push `main`; watch the first CI run (Linux: Firefox deps, hash-pinned reuse).
+2. Branch protection on `main`: require status `CI passed`, linear history, no force push.
+3. Fill `TODO(owner)` in `SECURITY.md` and `CODE_OF_CONDUCT.md`; decide how DCO is enforced; add `repository` to `Cargo.toml`.
+4. Confirm the licence pointer for the RFC 10073 test vectors (`LicenseRef-IETF-Trust-Legal-Provisions`, ADR 0009).
