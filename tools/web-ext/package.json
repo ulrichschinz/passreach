@@ -10,6 +10,6 @@
     "lint": "web-ext lint --source-dir ../../apps/extension/dist"
   },
   "devDependencies": {
-    "web-ext": "10.9.0"
+    "web-ext": "10.10.0"
   }
 }
