@@ -9,12 +9,12 @@ description = "no_std cdylib used to measure the WASM size delta per backend"
 crate-type = ["cdylib"]
 
 [features]
-own = ["f03f/own"]
-minicbor = ["f03f/minicbor"]
-ciborium = ["f03f/ciborium"]
+own = ["dep:f03f", "f03f/own"]
+minicbor = ["dep:f03f", "f03f/minicbor"]
+ciborium = ["dep:f03f", "f03f/ciborium"]
 # Reference point: ciborium's serde path (decode into Value, re-encode).
 ciborium-value = ["dep:ciborium"]
 
 [dependencies]
-f03f = { path = "../codec", default-features = false }
+f03f = { path = "../codec", default-features = false, optional = true }
 ciborium = { version = "=0.2.2", default-features = false, optional = true }

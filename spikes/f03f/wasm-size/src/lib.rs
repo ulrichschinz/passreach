@@ -61,8 +61,10 @@ fn input<'a>(ptr: *const u8, len: usize) -> &'a [u8] {
 }
 
 fn fold(out: &[u8]) -> u32 {
+    // High bit is reserved for errors.
     out.iter()
         .fold(out.len() as u32, |a, b| a.rotate_left(5) ^ u32::from(*b))
+        & 0x7fff_ffff
 }
 
 #[cfg(any(feature = "own", feature = "minicbor", feature = "ciborium"))]
