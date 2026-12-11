@@ -10,9 +10,9 @@ crate-type = ["cdylib"]
 
 [features]
 default = ["sign", "verify"]
-sign = []
-verify = []
+sign = ["dep:f03b-composite-sig", "dep:rand_core"]
+verify = ["dep:f03b-composite-sig"]
 
 [dependencies]
-f03b-composite-sig = { path = ".." }
-rand_core = { version = "=0.10.1", default-features = false }
+f03b-composite-sig = { path = "..", optional = true }
+rand_core = { version = "=0.10.1", default-features = false, optional = true }
