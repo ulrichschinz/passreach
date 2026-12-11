@@ -25,21 +25,55 @@ three conditions of the `08` §2 rule hold, each checked by running code:
 3. It builds for `wasm32-unknown-unknown`; the same vectors pass inside the
    module under Node 26.
 
-`hpke`'s built-in KEM is hard-wired to the `ml-kem` crate. Which form of
-Variant A applies depends on F-03a:
+`hpke`'s built-in KEM is hard-wired to the `ml-kem` crate, so the form of
+Variant A depends on the ML-KEM decision of F-03a:
 
 | F-03a outcome (primary ML-KEM) | `seal_to` |
 |---|---|
 | `ml-kem` | Variant A as is: `hpke` with features `alloc`, `mlkem`, `nistp`, `chacha`, `hkdfsha2`. |
-| `libcrux-ml-kem` | Variant A with **our own `hpke::Kem` implementation** (KEM id `0x0051`) over the hybrid KEM of `pr-crypto`, whose ML-KEM backend is pluggable (`hybrid_kem::MlKem1024` in the spike). Drop the `mlkem` feature; `hpke` then needs `alloc`, `nistp`, `chacha`, `hkdfsha2`. Feasibility is shown by `spikes/f03c/tests/extkem.rs`: an external `Kem` over the spike's `hybrid_kem.rs` interoperates in both directions with `hpke`'s built-in `MlKem1024P384`. It relies on `#[doc(hidden)]` items of `hpke` (`Kem::decap`, `Kem::NSecret`, `kem::SharedSecret`) and its re-exported `hybrid_array`, so `hpke` stays pinned with `=0.15.2` and every upgrade is reviewed against these items. |
-| neither works (e.g. the doc-hidden items disappear and no pin is acceptable) | Variant B, with the KEM of `spikes/f03c/src/hybrid_kem.rs`. |
+| **`libcrux-ml-kem`** (applies) | Variant A with **our own `hpke::Kem` implementation** (KEM id `0x0051`) over the hybrid KEM of `pr-crypto`, ML-KEM backend `libcrux-ml-kem`. |
 
-At the time of writing (2026-12-11) ADR 0301 does not exist yet; F-03a
-was still running. Whoever accepts 0301 records here which row applies.
+**ADR 0301 (F-03a, commit 107c396) chose `libcrux-ml-kem` as primary, so
+the second row applies.** Consequences:
+
+- `pr-crypto` implements `hpke::Kem` for MLKEM1024-P384 itself (seed
+  expansion, P-384 leg, C2PRI combiner, libcrux for ML-KEM-1024). `hpke`
+  needs only `alloc`, `nistp`, `chacha`, `hkdfsha2` in production; its
+  `mlkem` feature stays enabled **only in dev/test builds**, as the oracle.
+- The own `Kem` uses `#[doc(hidden)]` items of `hpke` (`Kem::decap`,
+  `Kem::NSecret`, `kem::SharedSecret`) and its re-exported `hybrid_array`,
+  so `hpke` is pinned with `=0.15.2` and every upgrade is reviewed against
+  these items.
+- **Acceptance gates** for the own `Kem` (adopted from ADR 0301), all
+  required before `seal_to` ships on it:
+  1. the draft-ietf-hpke-pq-05 A.6 vector for KEM `0x0051`, **fully from
+     `ikm`**: the own `Kem` implements `derive_keypair`
+     (`SHAKE256 LabeledDerive(ikm, "DeriveKeyPair", "", 32)`, then the seed
+     expansion), so no `unimplemented!()` remains in the trait impl.
+     PassReach itself never calls `DeriveKeyPair` (keys are `random(32)`);
+  2. a byte-identical differential of at least 10 000 cases against
+     `hpke`'s built-in `MlKem1024P384` (key generation, encapsulation,
+     decapsulation, **including implicit rejection**);
+  3. an independent security critique of the implementation.
+- **Fallback order:** (1) own `hpke::Kem` over libcrux; (2) if a gate
+  fails, ADR 0301's option A: ship both ML-KEM implementations (libcrux
+  for the bare ML-KEM uses, `ml-kem` inside `hpke`), recorded in its own
+  ADR; (3) Variant B only if `hpke`'s doc-hidden items vanish and no exact
+  pin is acceptable.
+
+Spike evidence for the chosen row: `spikes/f03c/tests/extkem.rs` (from the
+security critique) implements `hpke::Kem` over `src/hybrid_kem.rs` with a
+libcrux backend. It interoperates with the built-in KEM in both directions,
+passes the 10 B.3 vectors, refuses to seal to an `ek` with a coefficient
+≥ q, and agrees byte for byte with the built-in KEM on 10 000 random cases
+including a tampered ML-KEM ciphertext (`DIFF_N=10000 cargo test --release
+--test extkem`: "10000 cases, 0 skipped", pass). Its `derive_keypair` is
+still `unimplemented!()`, and it does not yet run A.6; gates 1 and 3 are
+open for `pr-crypto`, gate 2 is met in the spike.
 
 Variant B was not built. Its KEM exists in the spike as an independent
 implementation (`src/hybrid_kem.rs`), used as test oracle and as the KEM of
-the external `hpke::Kem`.
+the own `hpke::Kem`.
 
 ## Pinned documents (`PR1`)
 
@@ -135,6 +169,11 @@ These are MUSTs for `spec/protocol.md`; `08` is to be changed accordingly.
    it. Keys are generated as `seed = random(32)`, not via HPKE
    `DeriveKeyPair`; a seed whose P-384 part is not a valid scalar
    (probability about 2^-190) is rejected and a new one drawn.
+   This answers ADR 0301's open question 1: `DK_kem` and `IK_kem` are
+   MLKEM1024-P384 keys whose **stored form is the 32-byte hybrid seed**.
+   `d ‖ z` (64 B) and the P-384 scalar are derived with SHAKE256 at use,
+   `d ‖ z` is passed to libcrux `generate_key_pair(d ‖ z)`, and neither is
+   ever stored. There is no standalone ML-KEM key in PassReach.
 
 2. **Sender authentication of every `seal_to` grant.** HPKE Base mode does
    not authenticate the sender: anyone who has `DK_kem_pub` (the server
@@ -146,28 +185,17 @@ These are MUSTs for `spec/protocol.md`; `08` is to be changed accordingly.
    | `seal/pairing` (`08` §7.1) | `ps`: `k = HKDF(kem_ss ‖ ps, …)`, `aead_seal` with the transcript hash as AAD; only a holder of `ps` can build an acceptable package. Uses the bare KEM, not `seal_to`. | sufficient |
    | `seal/vault-key` (phase 4, `03` §8) | Grant and member entry are signed with the inviter's `IK_sig`; the invitee accepts grants only from pinned contacts. | sufficient |
    | `seal/rekey`: rotation grant `(URK_neu, ASK_neu)` (`08` §4.8, `GET /v1/account/grants`) | **nothing defined** | **must be added** |
-   | `seal/recovery` | `08` defines the label but not its use at all | **must be specified, same rule** |
+   | `seal/recovery` | no `seal_to`: HKDF info for the recovery envelope; the URK it yields must open the current key envelope (ADR 0111) | specified by ADR 0111 |
 
-   For the rotation grant the spec MUST require, before a device adopts
-   `URK_neu`/`ASK_neu`:
-   - **URK check (preferred mechanism):** the device opens the new key
-     envelope (`08` §3.2) with `HKDF(URK_neu, "passreach/v1/identity")`,
-     where the envelope's hash is carried by a chain entry signed by a
-     non-revoked `DK_sig` (the rotation's `identity_rotate`, which also
-     carries the old and new `IK_sig`). `aead_seal` is key-committing, so
-     only the genuine `URK_neu` opens it; a malicious server cannot hand the
-     device a URK it knows.
-   - **Whole-grant check:** `ASK_neu` is not covered by the URK check. The
-     grant MUST therefore also carry a `DK_sig` signature of the rotating
-     device (the signer of `rotation_begin`) over
-     `[suite_id, "grant", account_id, epoch, recipient device_id, recipient key_id, H(kem_ct), H(sealed)]`,
-     with its own label; the recipient verifies it against the chain before
-     opening. Alternatively the signed rotation entry commits to the
-     grant hashes. The spec picks one; without either, the grant is
-     rejected.
-   - The same rule applies to `seal/recovery` once its use is specified:
-     every grant opened by a device is authenticated by a signature or a
-     key-committing check against the signed account chain.
+   Before adopting a rotation grant the device MUST check: (1) the
+   `identity_rotate` entry for the grant's `epoch` is the latest one in its
+   verified chain (signed by a non-revoked `DK_sig` and by the old and new
+   `IK_sig`), and `epoch` is higher than the device's current epoch; (2)
+   `urk` opens the key envelope whose hash that entry carries; (3) `ask`
+   equals `IdentityKeys.ask` inside that envelope, and `account_id`/`epoch`
+   match. Because the envelope is pinned by a signed hash and `aead_seal` is
+   key-committing, this authenticates the whole grant; no separate grant
+   signature is needed (ADR 0111).
 
 3. **Rules for `info`.**
    - (a) `info` MUST contain the recipient's key identifier computed from
@@ -179,14 +207,15 @@ These are MUSTs for `spec/protocol.md`; `08` is to be changed accordingly.
      (128 bit, 64-bit collision resistance); we recommend the full 32-byte
      `H(pub)` here, the 16-byte `key_id` is the minimum.
    - (b) `info` MUST be deterministic CBOR (`08` §1) with a closed schema,
-     built only from fields that the grant's signature or authentication
-     (item 2) covers: `[suite_id, purpose label, account_id, epoch,
-     recipient device_id, H(recipient_kem_pub)]`. The recipient recomputes
-     `info` from authenticated data and tries exactly that value. Reason:
-     ChaCha20-Poly1305 is not key-committing; whoever knows the KEM shared
-     secret (the sender) can build one ciphertext that opens under two
-     different `info` values. Deriving `info` only from authenticated fields
-     makes such a second interpretation unreachable.
+     built only from fields that the grant's authentication (item 2)
+     covers, and the recipient MUST recompute it from authenticated data
+     and try exactly that value. The structure is F-02's
+     `SealInfo = [suite, "seal-info", label, H(kem_pub), scope, epoch]` in
+     `spec/protocol.md` (ADR 0111); this ADR adds no fields of its own.
+     Reason: ChaCha20-Poly1305 is not key-committing; whoever knows the KEM
+     shared secret (the sender) can build one ciphertext that opens under
+     two different `info` values. Deriving `info` only from authenticated
+     fields makes such a second interpretation unreachable.
 
 4. **No key commitment in `seal_to`** (Variant B would have had one through
    `aead_seal`). Earlier drafts of this ADR justified this with "random
@@ -201,11 +230,15 @@ These are MUSTs for `spec/protocol.md`; `08` is to be changed accordingly.
    ciphertext, so no partitioning oracle exists. A future use that breaks
    (ii) or (iii) needs a committing construction.
 
-5. **Pairing (`08` §7.1)** needs the bare KEM secret. The `hpke` crate
-   exposes `Kem::encap_with_rng` / `Kem::decap` (doc-hidden); the spike wraps
-   them as `kem_encap` / `kem_decap` and they match the independent
-   implementation. A tampered ML-KEM part gives a different secret instead
-   of an error, so the following `aead_seal` is what detects it.
+5. **Pairing (`08` §7.1)** uses the hybrid KEM MLKEM1024-P384 with
+   `DK_kem` directly (`kem_encap`/`kem_decap`), without the HPKE key
+   schedule; **never ML-KEM-1024 alone** (hybrid-kems-12 §5.2: the
+   components are not used separately from the hybrid key). This answers
+   ADR 0301's open question 2. A tampered ML-KEM part gives a different
+   secret instead of an error, so the following `aead_seal` is what detects
+   it. In the spike `kem_encap`/`kem_decap` wrap `hpke`'s doc-hidden
+   `Kem::encap_with_rng`/`Kem::decap` and match the independent
+   implementation; in `pr-crypto` they are the own `Kem`.
 
 6. **Smaller output** than B: 16 instead of 72 bytes overhead in `sealed`.
 
@@ -215,13 +248,25 @@ Done in the spike and to be carried over:
 
 - `RecipientPrivateKey::from_seed` is fallible: it checks the P-384 part of
   the expanded seed (`hybrid_kem::check_seed`) before calling `hpke`, whose
-  `random_scalar` would panic. `generate` redraws.
+  `random_scalar` would panic. `generate` redraws, at most 8 times, then
+  returns an error (broken RNG).
 - Secrets leave the API only as `Zeroizing<[u8; 32]>`: KEM shared secrets
   (`kem_encap*`, `kem_decap`) and the seed (`to_seed`).
 - Test helpers (`testing::FixedRng`) only behind a feature that production
   builds never enable.
 
 Still open:
+
+- The own `Kem` validates in `PublicKey::from_bytes`: libcrux
+  `validate_public_key` (FIPS 203 modulus check) plus the P-384 point check
+  (uncompressed, on the curve). It never panics; the `expect` in the
+  spike's `sk_to_pk` (`tests/extkem.rs`) must go, e.g. by keeping the
+  derived public key inside the validated private-key type. The spike's
+  `Pk::from_bytes` does not validate (the encapsulation rejects instead);
+  that is not acceptable for `pr-crypto`.
+- `derive_keypair` is implemented (gate 1); its only failure, an invalid
+  P-384 scalar from the derived seed (about 2^-190), is the one documented
+  exception to the no-panic rule, because the trait method is infallible.
 
 - `open_from` returns the plaintext as a plain `Vec<u8>`; `pr-crypto` must
   return a zeroizing secret type.
@@ -270,6 +315,13 @@ Still open:
   `turboshake` (checked with `cargo tree`: 59 → 54 crates in the normal
   tree); `p256` and `p521` remain because `nistp` bundles all three curves.
   All of them need cargo-vet entries.
+- **libcrux route.** With `libcrux-ml-kem` 0.0.13 added, `cargo deny`
+  reports RUSTSEC-2026-0173 (`proc-macro-error2` unmaintained), pulled in at
+  build time via `libcrux-intrinsics` → `core-models` → `hax-lib` →
+  `hax-lib-macros` (a proc-macro, not linked into the binary). The spike's
+  `deny.toml` carries an `ignore` with that reason; `pr-crypto` needs the
+  same exception with a review date. With it: advisories, bans, licenses,
+  sources ok; `cargo audit` exits 0 with "1 allowed warning".
 - **Timing.** Rejecting an invalid ephemeral point is faster than an AEAD
   failure. It depends only on public data. No timing measurements were made.
 - HPKE is being revised (draft-ietf-hpke-hpke-06). It states backward

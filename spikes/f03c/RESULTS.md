@@ -14,10 +14,11 @@ of the rule in `08` §2 were checked by running code:
 | passes the draft test vectors | yes | `tests/kat.rs`, see below |
 | builds for wasm32 | yes | `wasm32-unknown-unknown`, release; KATs also run inside the module under Node 26.12.1 |
 
-The decision is **conditional on F-03a** (see the ADR): with `ml-kem` as
-primary ML-KEM, Variant A as is; with `libcrux-ml-kem`, Variant A with an
-own `hpke::Kem` over a pluggable ML-KEM backend (`tests/extkem.rs` shows it
-works); otherwise Variant B.
+The form of Variant A depends on F-03a. ADR 0301 chose `libcrux-ml-kem` as
+primary, so `seal_to` runs on **our own `hpke::Kem`** over the hybrid KEM
+with a libcrux backend; `hpke`'s `mlkem` feature stays only in dev/test as
+oracle. Fallback: ship both ML-KEM implementations (0301 option A), then
+Variant B. Gates and details in the ADR.
 
 ## Documents (state on 2026-12-11, from the IETF datatracker API)
 
@@ -87,7 +88,7 @@ path is not independent of `hpke` either: it shares `ml-kem`, `p384` and
 `chacha20poly1305` with it. ML-KEM-1024 is covered only through the `ml-kem`
 crate and is the subject of F-03a.
 
-## Other tests (`cargo test --workspace`, 22 tests, all pass)
+## Other tests (`cargo test --workspace`, 24 tests, all pass)
 
 - Round trip for 0, 1, 32, 64, 96, 1000, 65536 bytes.
 - Every byte of `kem_ct` (1665; both regions) and of `sealed` flipped with two
@@ -111,9 +112,14 @@ crate and is the subject of F-03a.
   ordinary seeds. No 32-byte seed with an invalid P-384 part is known
   (probability about 2^-190), so the error path of `from_seed` itself is not
   exercised.
-- External `hpke::Kem` (`tests/extkem.rs`, from the security critique): own
-  `Kem` impl over `hybrid_kem.rs` seals, `hpke`'s built-in KEM opens, and
-  the reverse.
+- Own `hpke::Kem` (`tests/extkem.rs`, rounds 1 and 2 of the security
+  critique) over `hybrid_kem.rs` with the `libcrux-ml-kem` 0.0.13 backend:
+  interoperates with `hpke`'s built-in KEM both ways; passes the 10 B.3
+  vectors; refuses to seal to an `ek` with a coefficient ≥ q; byte-identical
+  differential against the built-in KEM (key generation, encapsulation,
+  decapsulation of a tampered ML-KEM ciphertext = implicit rejection).
+  `DIFF_N=10000 cargo test --release --test extkem`: "differential: 10000
+  cases, 0 skipped", 3 passed. Not yet: `derive_keypair` (A.6 from `ikm`).
 
 ## Fuzzing (cargo-fuzz, libFuzzer, nightly, `-O`; 5 minutes each, run in parallel)
 
@@ -141,6 +147,11 @@ test, not a campaign.
   `turboshake` (via `mlkem`), `p256`, `p521` (via `nistp`). Dropping
   `mlkem` (external-`Kem` route) removes all but `p256` and `p521`:
   59 → 54 crates in the normal dependency tree of `f03c` (`cargo tree`).
+- With the `libcrux-ml-kem` dev-dependency, `cargo deny` flags
+  RUSTSEC-2026-0173 (`proc-macro-error2` unmaintained; build-time, via
+  `libcrux-intrinsics` → `core-models` → `hax-lib` → `hax-lib-macros`).
+  `deny.toml` ignores it with that reason; then all four checks are ok.
+  `cargo audit`: exit 0, 132 crates, "1 allowed warning".
 
 ## Sizes
 
@@ -220,6 +231,6 @@ cargo deny check && cargo audit
   extension-worker run; wasm-bindgen not used.
 - `hpke-rs` was read, not built. draft-ietf-hpke-hpke-06 was not diffed
   against RFC 9180.
-- The external `hpke::Kem` was only tested with the `ml-kem` backend; a
-  `libcrux-ml-kem` backend was not built here (F-03a).
+- The own `hpke::Kem` has no `derive_keypair` yet and does not run the
+  hpke-pq-05 A.6 vector; its public-key parsing does not validate.
 - Timings were taken on a loaded machine.
