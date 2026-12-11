@@ -5,6 +5,10 @@
 //   node tests/sites/check.mjs --no-browser  # never start a browser
 //   node tests/sites/check.mjs --dir <path>  # check another tree with the same layout (e.g. tests/sites-heldback)
 //
+// Playwright is looked up as `playwright`, `playwright-core`, or the module path in
+// T03_PLAYWRIGHT; T03_CHROMIUM may point to a browser binary to use instead of
+// Playwright's download.
+//
 // Exit code 0 only if there is no error. Scripted fields that could not be
 // checked are reported as "dynamic, unchecked" and counted, not failed.
 
@@ -24,6 +28,15 @@ const PORTS = { http: 47080, https: 47443, httpsAlt: 47444 };
 const schema = JSON.parse(fs.readFileSync(path.join(HERE, 'expectation.schema.json'), 'utf8'));
 const fixtures = JSON.parse(fs.readFileSync(path.join(HERE, 'fixtures.json'), 'utf8'));
 const ITEMS = { ...fixtures.logins, ...fixtures.cards, ...fixtures.identities };
+// A checked tree may add items in its own fixtures.json (same layout); keys must be new.
+const extraFixtures = path.join(TREE, 'fixtures.json');
+if (TREE !== HERE && fs.existsSync(extraFixtures)) {
+  const x = JSON.parse(fs.readFileSync(extraFixtures, 'utf8'));
+  for (const [k, v] of Object.entries({ ...x.logins, ...x.cards, ...x.identities })) {
+    if (k in ITEMS) throw new Error(`${extraFixtures}: item "${k}" already exists in tests/sites/fixtures.json`);
+    ITEMS[k] = v;
+  }
+}
 const COMPUTED_REFS = new Set(['totp', 'totpDigit1', 'totpDigit2', 'totpDigit3', 'totpDigit4', 'totpDigit5', 'totpDigit6']);
 
 // ---------------------------------------------------------------- JSON Schema (subset)
@@ -550,11 +563,13 @@ const INIT_SCRIPT = () => {
 
 async function browserChecks(pw) {
   const { start } = await import(pathToFileURL(path.join(HERE, 'serve.mjs')).href);
-  const server = await start({ quiet: true });
+  const server = await start({ quiet: true, extraHostDirs: TREE === HERE ? [] : [HOSTS_DIR] });
   let checked = 0;
   const unchecked = [];
-  const browser = await pw.chromium.launch();
+  let browser;
   try {
+    // T03_CHROMIUM: path to a Chromium/Chrome binary when Playwright's own download is missing.
+    browser = await pw.chromium.launch(process.env.T03_CHROMIUM ? { executablePath: process.env.T03_CHROMIUM } : {});
     const byPage = Map.groupBy(dynamic, (d) => d.exp);
     for (const [exp, entries] of byPage) {
       if (exp.served.origin.startsWith('https:') && !server.tls) {
@@ -638,7 +653,7 @@ async function browserChecks(pw) {
       }
     }
   } finally {
-    await browser.close();
+    await browser?.close();
     await server.close();
   }
   return { checked, unchecked };

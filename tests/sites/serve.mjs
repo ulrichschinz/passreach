@@ -3,6 +3,7 @@
 //
 //   node tests/sites/serve.mjs            # http + https (https needs `openssl` on PATH)
 //   node tests/sites/serve.mjs --no-tls   # http only
+//   node tests/sites/serve.mjs --dir tests/sites-heldback   # also serve the hosts/ of another tree
 //
 // The server picks the site from the Host header: `hosts/<hostname>/<path>`.
 // All names end in `.localhost`, which browsers resolve to loopback by
@@ -19,6 +20,9 @@ import { fileURLToPath } from 'node:url';
 
 export const ROOT = path.dirname(fileURLToPath(import.meta.url));
 export const HOSTS_DIR = path.join(ROOT, 'hosts');
+/** Host trees that are served; the first one that has a host directory wins. */
+const hostDirs = [HOSTS_DIR];
+const hostDir = (host) => hostDirs.map((d) => path.join(d, host)).find((d) => fs.existsSync(d));
 export const PORTS = {
   http: Number(process.env.T03_HTTP_PORT ?? 47080),
   https: Number(process.env.T03_HTTPS_PORT ?? 47443),
@@ -40,24 +44,30 @@ const MAX_LOG = 200;
 
 /** Hostnames that have a directory under hosts/. */
 export function listHosts() {
-  return fs.readdirSync(HOSTS_DIR, { withFileTypes: true })
-    .filter((d) => d.isDirectory() && HOST_RE.test(d.name))
-    .map((d) => d.name)
-    .sort();
+  const names = new Set();
+  for (const dir of hostDirs) {
+    if (!fs.existsSync(dir)) continue;
+    for (const d of fs.readdirSync(dir, { withFileTypes: true })) if (d.isDirectory() && HOST_RE.test(d.name)) names.add(d.name);
+  }
+  return [...names].sort();
 }
 
 /** All page files (relative to a host dir), excluding `_aux/` helper documents. */
 export function listPages(host) {
   const out = [];
+  const seen = new Set();
   const walk = (dir, rel) => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
       if (e.name.startsWith('_') || e.name.startsWith('.')) continue;
       const r = rel ? `${rel}/${e.name}` : e.name;
       if (e.isDirectory()) walk(path.join(dir, e.name), r);
-      else if (e.name.endsWith('.html')) out.push(r);
+      else if (e.name.endsWith('.html') && !seen.has(r)) {
+        seen.add(r);
+        out.push(r);
+      }
     }
   };
-  walk(path.join(HOSTS_DIR, host), '');
+  for (const d of hostDirs) if (fs.existsSync(path.join(d, host))) walk(path.join(d, host), '');
   return out.sort();
 }
 
@@ -65,7 +75,8 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 
 function readExpectation(host, page) {
   try {
-    return JSON.parse(fs.readFileSync(path.join(HOSTS_DIR, host, page.replace(/\.html$/, '.json')), 'utf8'));
+    const dir = hostDirs.map((d) => path.join(d, host)).find((d) => fs.existsSync(path.join(d, page)));
+    return JSON.parse(fs.readFileSync(path.join(dir, page.replace(/\.html$/, '.json')), 'utf8'));
   } catch {
     return null;
   }
@@ -170,7 +181,7 @@ async function handle(req, res, scheme) {
     return send(res, 404, TYPES['.txt'], 'not found');
   }
 
-  if (!HOST_RE.test(host) || !fs.existsSync(path.join(HOSTS_DIR, host))) {
+  if (!HOST_RE.test(host) || !hostDir(host)) {
     return send(res, 404, TYPES['.txt'], `unknown test host: ${host}`);
   }
 
@@ -191,13 +202,20 @@ async function handle(req, res, scheme) {
   if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, TYPES['.txt'], 'method not allowed');
   if (pathname === '/') return send(res, 200, TYPES['.html'], hostIndexPage(host));
 
-  const base = path.join(HOSTS_DIR, host);
-  const file = path.normalize(path.join(base, pathname));
-  if (!file.startsWith(base + path.sep) || pathname.split('/').some((s) => s.startsWith('.'))) {
-    return send(res, 403, TYPES['.txt'], 'forbidden');
+  if (pathname.split('/').some((s) => s.startsWith('.'))) return send(res, 403, TYPES['.txt'], 'forbidden');
+  let file = null;
+  for (const d of hostDirs) {
+    const base = path.join(d, host);
+    const f = path.normalize(path.join(base, pathname));
+    if (!f.startsWith(base + path.sep)) return send(res, 403, TYPES['.txt'], 'forbidden');
+    if (fs.existsSync(f) && fs.statSync(f).isFile()) {
+      file = f;
+      break;
+    }
   }
+  if (!file) return send(res, 404, TYPES['.txt'], 'not found');
   const type = TYPES[path.extname(file)];
-  if (!type || !fs.existsSync(file) || !fs.statSync(file).isFile()) return send(res, 404, TYPES['.txt'], 'not found');
+  if (!type) return send(res, 404, TYPES['.txt'], 'not found');
   return send(res, 200, type, req.method === 'HEAD' ? '' : fs.readFileSync(file));
 }
 
@@ -237,7 +255,8 @@ function listen(server, port) {
 }
 
 /** Starts the listeners. Returns { close(), tls: boolean }. */
-export async function start({ tls = true, quiet = false } = {}) {
+export async function start({ tls = true, quiet = false, extraHostDirs = [] } = {}) {
+  for (const d of extraHostDirs) if (!hostDirs.includes(path.resolve(d))) hostDirs.push(path.resolve(d));
   const servers = [];
   const log = quiet ? () => {} : (m) => console.log(m);
   const wrap = (scheme) => (req, res) => handle(req, res, scheme).catch(() => {
@@ -268,7 +287,9 @@ export async function start({ tls = true, quiet = false } = {}) {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const running = await start({ tls: !process.argv.includes('--no-tls') });
+  const argv = process.argv.slice(2);
+  const extra = argv.includes('--dir') ? [path.join(path.resolve(argv[argv.indexOf('--dir') + 1]), 'hosts')] : [];
+  const running = await start({ tls: !argv.includes('--no-tls'), extraHostDirs: extra });
   const stop = () => running.close().then(() => process.exit(0));
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
