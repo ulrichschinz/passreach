@@ -1,0 +1,53 @@
+# PassReach label register
+
+Status: **draft** (suite 0). Source: `docs/08-protokoll-praezisierung.md` §9.
+
+Every derived key, signature, MAC and labelled hash in PassReach carries exactly one
+label from this register (domain separation, `protocol.md` §3.1). A label is the ASCII
+string `passreach/v1/<purpose>`.
+
+Rules:
+
+1. A new label needs a row in the table below **before** it is used anywhere.
+2. No label may occur twice, and no label may be a prefix of another label.
+3. A label is used with exactly one primitive and one purpose (column "Used as").
+4. CI runs `python3 spec/tools/check_labels.py`. It fails if a label is duplicated,
+   malformed, a prefix of another one, or if any `passreach/v1/...` string in `spec/`
+   is not registered here.
+
+"Origin" says where the label comes from: `08 §9` = original register;
+`F-02` = added by the specification draft (see `docs/adr/0108-additional-labels.md`).
+
+| Label | Used as | Purpose | Defined in | Origin |
+|---|---|---|---|---|
+| `passreach/v1/aead/enc` | HKDF info | Encryption key inside `aead_seal` | protocol §3.2 | 08 §9 |
+| `passreach/v1/aead/commit` | HKDF info | Key-commitment tag inside `aead_seal` | protocol §3.2 | 08 §9 |
+| `passreach/v1/pw-root` | HKDF info (followed by `account_id`) | Root key from Argon2id output and ASK | protocol §4.1 | 08 §9 |
+| `passreach/v1/unlock` | HKDF-Expand info | `K_unlock`, opens the password envelope | protocol §4.1 | 08 §9 |
+| `passreach/v1/server-auth` | HKDF-Expand info | `K_auth`, emergency-kit login | protocol §4.1 | 08 §9 |
+| `passreach/v1/account-vault` | HKDF info | `VK_account` from URK | protocol §6.6 | 08 §9 |
+| `passreach/v1/chain` | signature label | Account chain entries | protocol §5.3 | 08 §9 |
+| `passreach/v1/commit` | signature label | Vault commits | protocol §6.2 | 08 §9 |
+| `passreach/v1/auth` | signature label | Session challenge (`AuthSigInput`) | protocol §10.1 | 08 §9 |
+| `passreach/v1/sas` | labelled hash | Safety number (`SasInput`) | protocol §9.1 | 08 §9 |
+| `passreach/v1/pairing-id` | labelled hash | Mailbox id from the pairing secret | protocol §9.1 | 08 §9 |
+| `passreach/v1/pairing/mac` | HKDF info | HMAC key for `PairingMacInput` | protocol §9.1 | 08 §9 |
+| `passreach/v1/identity` | HKDF info | Key of the key envelope (from URK) | protocol §4.3 | 08 §9 |
+| `passreach/v1/seal/pairing` | HKDF info | Hand-over key from KEM secret and pairing secret | protocol §9.1 | 08 §9 |
+| `passreach/v1/seal/rekey` | `seal_to` label (`SealInfo`) | Rotation grant to a device | protocol §8.2 | 08 §9 |
+| `passreach/v1/seal/vault-key` | `seal_to` label (`SealInfo`) | Shared vault key to a member (Phase 4) | protocol §12 | 08 §9 |
+| `passreach/v1/seal/recovery` | HKDF info | Key of the recovery envelope (from the recovery code) | protocol §4.4 | 08 §9 |
+| `passreach/v1/server-response` | signature label | Signed API responses (`ServerResponseSigInput`) | protocol §10.2 | 08 §9 |
+| `passreach/v1/sigil` | labelled hash | Computed sigils (`09` §5; not a security feature) | design system | 08 §9 |
+| `passreach/v1/home-seal` | labelled hash | Home seal (`09` §5) | design system | 08 §9 |
+| `passreach/v1/export` | HKDF info | Export format PRX1 (specified with C-09) | reserved | 08 §9 |
+| `passreach/v1/release` | signature label | Release manifests (specified with SEC-05) | reserved | 08 §9 |
+| `passreach/v1/pin-unlock` | HKDF info | PIN slot key from Argon2id(PIN) | protocol §11.2 | 08 §9 |
+| `passreach/v1/local-index` | HKDF info | Persisted local search index (only if needed) | protocol §11.1 | 08 §9 |
+| `passreach/v1/device-keys` | HKDF info | Local seal of the device private keys (from URK) | protocol §11.1 | F-02 |
+| `passreach/v1/prf-unlock` | HKDF info | Local seal of the URK under a WebAuthn PRF output | protocol §11.2 | F-02 |
+| `passreach/v1/attachment` | HKDF info | Attachment stream keys | protocol §6.8 | F-02 |
+| `passreach/v1/kit-check` | labelled hash | Check bits of the ASK text form | protocol §9.3 | F-02 |
+| `passreach/v1/member-log` | signature label | Member log entries (Phase 4, provisional) | protocol §12 | F-02 |
+| `passreach/v1/vault-grant` | signature label | Vault key grants (Phase 4, provisional) | protocol §12 | F-02 |
+| `passreach/v1/contact-card` | signature label | Contact cards (Phase 4, provisional) | protocol §12 | F-02 |
