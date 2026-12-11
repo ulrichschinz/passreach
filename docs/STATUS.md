@@ -48,6 +48,8 @@ Nothing yet.
 
 Collects every change to `08` coming from the spikes: ADR 0302 (signature-free hashes, low-S, context "passreach/v1", label prefix of `server-response`), ADR 0303 (32-byte KEM seed, grant authentication, `info` rules), ADR 0305 (AEAD HKDF info with nonce and AAD digest, AAD struct types).
 
+Cross-document amendments still to apply (from the F-03c critique round 2): ADR 0111 / `spec/protocol.md` §8.2 must require that a rotation grant's epoch is the latest `identity_rotate` in the verified chain and higher than the device's current epoch; ADR 0301 must state that no standalone ML-KEM key exists and the stored KEM key form is the 32-byte MLKEM1024-P384 seed.
+
 ## Orchestration note
 
 All agents run on Opus 5.5. A local usage watcher (untracked, `.claude/limit-watch/`) pauses all agents at 90 % of the 5-hour or 7-day limit and resumes them after the reset.
