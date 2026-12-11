@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Join DevHub</title>
+<style>
+body{margin:0;font:16px/1.5 -apple-system,"Segoe UI",Helvetica,Arial,sans-serif;background:#0d1117;color:#e6edf3}
+.term{max-width:560px;margin:60px auto;border:1px solid #30363d;border-radius:8px;padding:28px;font-family:ui-monospace,Menlo,monospace}
+.q{color:#7ee787;margin-top:18px}
+.prompt{display:flex;align-items:center;gap:8px}
+.prompt span{color:#f778ba}
+.prompt input{flex:1;background:transparent;border:0;border-bottom:1px solid #30363d;color:#e6edf3;font:inherit;padding:6px 0;outline:0}
+.btn{margin-top:24px;background:#238636;color:#fff;border:0;border-radius:6px;padding:8px 18px;font:14px -apple-system,sans-serif}
+</style>
+</head>
+<body>
+<div class="term">
+<div>Welcome to DevHub!<br>Let's begin the adventure</div>
+<form id="signup" action="/__submit" method="post">
+<div class="q">Enter your email*</div>
+<div class="prompt"><span>→</span><input type="email" aria-label="Email" data-target="signup.email"></div>
+<div class="q">Create a password*</div>
+<div class="prompt"><span>→</span><input type="password" aria-label="Password" data-target="signup.password"></div>
+<div class="q">Enter a username*</div>
+<div class="prompt"><span>→</span><input type="text" aria-label="Username" data-target="signup.login"></div>
+<div class="q">Would you like to receive product updates and announcements via email?</div>
+<div class="prompt"><span>→</span><input type="text" aria-label="Type &quot;y&quot; for yes or &quot;n&quot; for no" data-target="signup.optin" maxlength="1"></div>
+<button class="btn" type="submit">Continue</button>
+</form>
+</div>
+<script>
+// The inputs have no name attributes; values are copied into the request by script.
+document.getElementById('signup').addEventListener('submit', function (e) {
+  e.preventDefault();
+  var data = new URLSearchParams();
+  this.querySelectorAll('[data-target]').forEach(function (el) { data.set(el.dataset.target, el.value); });
+  fetch('/__api/signup', { method: 'POST', body: data }).then(function () { location.assign('/__done'); });
+});
+</script>
+</body>
+</html>

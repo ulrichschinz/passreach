@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Neues Kundenkonto | Versandhaus Lind</title>
+<style>
+body{margin:0;font:14px/1.5 Tahoma,Arial,sans-serif;color:#333}
+.top{background:#005f4b;color:#fff;padding:10px 24px;font-size:20px}
+form{width:560px;margin:24px auto}
+.reihe{display:flex;margin-bottom:8px;align-items:center}
+.reihe>label{width:190px}
+.reihe input[type=text],.reihe input[type=password],.reihe select{border:1px solid #999;padding:6px;font:inherit}
+.pflicht{color:#b00020}
+h2{background:#e8f1ee;padding:4px 8px;font-size:14px}
+button{background:#005f4b;color:#fff;border:0;padding:9px 16px;font:inherit}
+</style>
+</head>
+<body>
+<div class="top">Versandhaus Lind</div>
+<form id="neukunde" action="/__submit" method="post">
+<h1>Neues Kundenkonto</h1>
+<h2>Persönliche Daten</h2>
+<div class="reihe"><label for="nk_anrede">Anrede<span class="pflicht">*</span></label><select id="nk_anrede" name="kunde.anrede"><option value="">–</option><option>Frau</option><option>Herr</option></select></div>
+<div class="reihe"><label for="nk_vorname">Vorname<span class="pflicht">*</span></label><input type="text" id="nk_vorname" name="kunde.vorname" size="28"></div>
+<div class="reihe"><label for="nk_nachname">Nachname<span class="pflicht">*</span></label><input type="text" id="nk_nachname" name="kunde.nachname" size="28"></div>
+<div class="reihe"><label for="nk_geb_t">Geburtsdatum<span class="pflicht">*</span></label><input type="text" id="nk_geb_t" name="kunde.geb.tag" size="2" maxlength="2" placeholder="TT">.<input type="text" name="kunde.geb.monat" size="2" maxlength="2" placeholder="MM">.<input type="text" name="kunde.geb.jahr" size="4" maxlength="4" placeholder="JJJJ"></div>
+<h2>Anschrift</h2>
+<div class="reihe"><label for="nk_str">Straße / Hausnummer<span class="pflicht">*</span></label><input type="text" id="nk_str" name="kunde.strasse" size="22"> <input type="text" name="kunde.hausnr" size="4" aria-label="Hausnummer"></div>
+<div class="reihe"><label for="nk_plz">PLZ / Ort<span class="pflicht">*</span></label><input type="text" id="nk_plz" name="kunde.plz" size="5" maxlength="5"> <input type="text" name="kunde.ort" size="21" aria-label="Ort"></div>
+<div class="reihe"><label for="nk_tel">Telefon</label><input type="text" id="nk_tel" name="kunde.telefon" size="28"></div>
+<h2>Zugangsdaten</h2>
+<div class="reihe"><label for="nk_mail">E-Mail-Adresse<span class="pflicht">*</span></label><input type="text" id="nk_mail" name="kunde.email" size="28"></div>
+<div class="reihe"><label for="nk_pw">Passwort<span class="pflicht">*</span></label><input type="password" id="nk_pw" name="kunde.passwort" size="28"></div>
+<div class="reihe"><label for="nk_pw2">Passwort (Wiederholung)<span class="pflicht">*</span></label><input type="password" id="nk_pw2" name="kunde.passwort2" size="28"></div>
+<div class="reihe"><label></label><button type="submit">Konto anlegen</button></div>
+</form>
+</body>
+</html>

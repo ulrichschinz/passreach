@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Lieferadresse | Versandhaus Lind</title>
+<style>
+body{margin:0;font:14px/1.5 Tahoma,Arial,sans-serif;color:#333}
+.top{background:#005f4b;color:#fff;padding:10px 24px;font-size:20px}
+form{width:520px;margin:24px auto}
+.ctl{margin-bottom:10px}
+.ctl input,.ctl select{display:block;width:100%;box-sizing:border-box;border:1px solid #999;padding:7px;font:inherit}
+.ctl.klein{display:inline-block;width:30%}.ctl.gross{display:inline-block;width:68%}
+button{background:#005f4b;color:#fff;border:0;padding:9px 16px;font:inherit}
+</style>
+</head>
+<body>
+<div class="top">Versandhaus Lind</div>
+<form id="lieferung" action="/__submit" method="post">
+<h1>Wohin dürfen wir liefern?</h1>
+<div class="ctl"><input type="text" name="shipping_fullname" placeholder="Vor- und Nachname"></div>
+<div class="ctl"><input type="text" name="shipping_company" placeholder="Firma / c/o (optional)"></div>
+<div class="ctl"><input type="text" name="shipping_street1" placeholder="Straße und Hausnummer"></div>
+<div class="ctl"><input type="text" name="shipping_street2" placeholder="Adresszusatz, Etage (optional)"></div>
+<div class="ctl klein"><input type="text" name="shipping_zip" placeholder="PLZ"></div>
+<div class="ctl gross"><input type="text" name="shipping_city" placeholder="Stadt"></div>
+<div class="ctl"><select name="shipping_country" aria-label="Land"><option value="276">Deutschland</option><option value="040">Österreich</option><option value="442">Luxemburg</option></select></div>
+<div class="ctl"><input type="text" name="shipping_phone" placeholder="Mobilnummer für den Paketboten"></div>
+<div class="ctl"><input type="text" name="shipping_note" placeholder="Hinweis für die Zustellung, z. B. Abstellort"></div>
+<button type="submit">Weiter zur Zahlung</button>
+</form>
+</body>
+</html>

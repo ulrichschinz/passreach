@@ -1,0 +1,115 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "devhub.localhost/search",
+  "title": "DevHub search page: global search, a \"filter by user\" text box, and a login form inside a collapsed <details> menu",
+  "description": "The login form is in the HTML but not rendered until the <details> element is opened. The \"user\" filter is a search field, not a login name.",
+  "kind": "form",
+  "categories": [
+    "login-with-search",
+    "autocomplete-present",
+    "label-placeholder-only",
+    "submit-button"
+  ],
+  "language": "en",
+  "served": {
+    "origin": "https://devhub.localhost:47443",
+    "path": "/search.html"
+  },
+  "render": "scripted",
+  "renderNote": "No script; the login form becomes visible when the user opens the <details> menu.",
+  "actions": {
+    "openMenu": [
+      {
+        "do": "click",
+        "css": "#signin-menu summary"
+      }
+    ]
+  },
+  "fields": [
+    {
+      "id": "search",
+      "css": "#global-search input[name=\"q\"]",
+      "classification": "search",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "user",
+      "css": "#menu-signin input[name=\"login\"]",
+      "classification": "username",
+      "visible": true,
+      "presence": "static",
+      "after": "openMenu"
+    },
+    {
+      "id": "pass",
+      "css": "#menu-signin input[name=\"password\"]",
+      "classification": "password",
+      "visible": true,
+      "presence": "static",
+      "after": "openMenu"
+    },
+    {
+      "id": "userFilter",
+      "css": "#user-filter",
+      "classification": "search",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "id": "collapsed",
+      "item": "login.devhub",
+      "level": "hit",
+      "outcome": "nothing-to-fill",
+      "confirmation": null,
+      "values": {},
+      "note": "Menu collapsed: the login fields are not rendered."
+    },
+    {
+      "id": "open",
+      "item": "login.devhub",
+      "level": "hit",
+      "after": "openMenu",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "user": "username",
+        "pass": "password"
+      },
+      "totpCopied": true
+    }
+  ],
+  "submit": [
+    {
+      "id": "menu-login",
+      "existing": "none",
+      "after": "openMenu",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "new-person"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Typed-Pass-4711!"
+        },
+        {
+          "do": "click",
+          "css": "#menu-signin button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "origin": "https://devhub.localhost:47443",
+        "username": "new-person",
+        "password": "Typed-Pass-4711!"
+      }
+    }
+  ]
+}

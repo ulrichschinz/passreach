@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kassenwart Payments – secure checkout</title>
+<style>
+body{margin:0;font:16px/1.5 system-ui,sans-serif;background:#eef2f7;color:#16202e}
+.pay{max-width:400px;margin:40px auto;background:#fff;border-radius:16px;padding:28px;box-shadow:0 8px 30px rgba(22,32,46,.12)}
+.merchant{color:#5b6b80;font-size:14px}.amount{font-size:34px;font-weight:700;margin:4px 0 20px}
+.stack input{display:block;width:100%;box-sizing:border-box;border:1px solid #c6d0dc;padding:12px;font-size:16px;margin:-1px 0 0}
+.stack input:first-child{border-radius:8px 8px 0 0}
+.split{display:flex}.split input{flex:1;min-width:0}.split input+input{margin-left:-1px}
+.split.last input:first-child{border-radius:0 0 0 8px}.split.last input:last-child{border-radius:0 0 8px 0}
+.solo{display:block;width:100%;box-sizing:border-box;border:1px solid #c6d0dc;border-radius:8px;padding:12px;font-size:16px;margin-top:14px}
+.paybtn{margin-top:18px;width:100%;background:#16202e;color:#fff;border:0;border-radius:8px;padding:14px;font-size:16px;font-weight:600}
+</style>
+</head>
+<body>
+<div class="pay">
+<div class="merchant">Stratus Cloud Ltd</div>
+<div class="amount">€ 49.00</div>
+<form id="payment-form" action="/__submit" method="post" novalidate>
+<div class="stack">
+<input type="text" name="field-a" placeholder="Card number" inputmode="numeric">
+<div class="split last">
+<input type="text" name="field-b" placeholder="MM" inputmode="numeric" maxlength="2">
+<input type="text" name="field-c" placeholder="YY" inputmode="numeric" maxlength="2">
+<input type="text" name="field-d" placeholder="CVC" inputmode="numeric" maxlength="4">
+</div>
+</div>
+<input class="solo" type="text" name="field-e" placeholder="Cardholder name">
+<input class="solo" type="text" name="field-f" placeholder="Email for the receipt">
+<button class="paybtn" type="submit">Pay € 49.00</button>
+</form>
+</div>
+</body>
+</html>

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Zahlung | Versandhaus Lind</title>
+<style>
+body{margin:0;font:14px/1.5 Tahoma,Arial,sans-serif;color:#333}
+.top{background:#005f4b;color:#fff;padding:10px 24px;font-size:20px}
+#zahl{width:520px;margin:24px auto}
+table{border-collapse:collapse}td{padding:5px 10px 5px 0}
+td input{border:1px solid #999;padding:6px;font:inherit}
+.gs{background:#f6f6f6;padding:10px;margin:16px 0}
+button{background:#005f4b;color:#fff;border:0;padding:9px 16px;font:inherit}
+</style>
+</head>
+<body>
+<div class="top">Versandhaus Lind</div>
+<form id="zahl" action="/__submit" method="post">
+<h1>Zahlung</h1>
+<p><b>Kreditkarte</b> (Visa, Mastercard)</p>
+<table>
+<tr><td>Karteninhaber</td><td><input type="text" name="p1" size="26"></td></tr>
+<tr><td>Kartennummer</td><td><input type="text" name="p2" size="20" maxlength="19"></td></tr>
+<tr><td>Gültig bis</td><td><input type="text" name="p3" size="2" maxlength="2"> / <input type="text" name="p4" size="4" maxlength="4"> <small>(Monat / Jahr)</small></td></tr>
+<tr><td>Sicherheitscode</td><td><input type="text" name="p5" size="3" maxlength="3"> <small>dreistellig, auf der Rückseite</small></td></tr>
+</table>
+<div class="gs">Gutschein oder Aktionscode: <input type="text" name="gcode" size="12"> <input type="submit" name="gs_einloesen" value="Einlösen"></div>
+<button type="submit" name="kaufen" value="1">Kaufen</button>
+</form>
+</body>
+</html>

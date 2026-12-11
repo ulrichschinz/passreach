@@ -1,0 +1,126 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "www.versand.localhost/kasse-adresse",
+  "title": "Versandhaus Lind: delivery address with placeholders only, English field names, numeric country codes",
+  "kind": "form",
+  "categories": [
+    "identity",
+    "label-placeholder-only",
+    "autocomplete-missing",
+    "submit-button"
+  ],
+  "language": "de",
+  "served": {
+    "origin": "https://www.versand.localhost:47443",
+    "path": "/kasse-adresse.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "name",
+      "css": "input[name=\"shipping_fullname\"]",
+      "classification": "full-name",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "org",
+      "css": "input[name=\"shipping_company\"]",
+      "classification": "organization",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "line1",
+      "css": "input[name=\"shipping_street1\"]",
+      "classification": "address-line1",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "line2",
+      "css": "input[name=\"shipping_street2\"]",
+      "classification": "address-line2",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "zip",
+      "css": "input[name=\"shipping_zip\"]",
+      "classification": "postal-code",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "city",
+      "css": "input[name=\"shipping_city\"]",
+      "classification": "city",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "country",
+      "css": "select[name=\"shipping_country\"]",
+      "classification": "country",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "phone",
+      "css": "input[name=\"shipping_phone\"]",
+      "classification": "phone",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "note",
+      "css": "input[name=\"shipping_note\"]",
+      "classification": "none",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "item": "identity.de",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "name": "fullName",
+        "org": "organization",
+        "line1": "addressLine1",
+        "line2": "addressLine2",
+        "zip": "postalCode",
+        "city": "city",
+        "country": {
+          "literal": "276"
+        },
+        "phone": "phone"
+      },
+      "note": "The country option is chosen by its visible text \"Deutschland\"; its value is the ISO numeric code."
+    }
+  ],
+  "submit": [
+    {
+      "id": "continue",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "name",
+          "text": "Neu Kundin"
+        },
+        {
+          "do": "click",
+          "css": "#lieferung button"
+        }
+      ],
+      "detection": "none",
+      "prompt": {
+        "type": "none"
+      }
+    }
+  ]
+}

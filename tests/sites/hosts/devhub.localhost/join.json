@@ -1,0 +1,102 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "devhub.localhost/join",
+  "title": "DevHub: terminal-style sign-up, inputs identified only by aria-label, e-mail and a separate username, one password without confirmation",
+  "description": "Order: e-mail, password, username. The username comes after the password. Both e-mail and username can be used to sign in; the dedicated username is the one to save.",
+  "kind": "form",
+  "categories": [
+    "registration",
+    "label-aria-only",
+    "autocomplete-missing",
+    "submit-fetch",
+    "submit-button"
+  ],
+  "language": "en",
+  "served": {
+    "origin": "https://devhub.localhost:47443",
+    "path": "/join.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "email",
+      "css": "input[data-target=\"signup.email\"]",
+      "classification": "email",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "newPass",
+      "css": "input[data-target=\"signup.password\"]",
+      "classification": "new-password",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "user",
+      "css": "input[data-target=\"signup.login\"]",
+      "classification": "username",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "optIn",
+      "css": "input[data-target=\"signup.optin\"]",
+      "classification": "none",
+      "visible": true,
+      "presence": "static",
+      "note": "One-character text field; not a code digit."
+    }
+  ],
+  "fill": [
+    {
+      "item": "identity.en",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "email": "email"
+      }
+    }
+  ],
+  "submit": [
+    {
+      "id": "join",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "email",
+          "text": "new.person@example.test"
+        },
+        {
+          "do": "type",
+          "field": "newPass",
+          "text": "Typed-Pass-4711!"
+        },
+        {
+          "do": "type",
+          "field": "user",
+          "text": "new-person"
+        },
+        {
+          "do": "type",
+          "field": "optIn",
+          "text": "n"
+        },
+        {
+          "do": "click",
+          "css": "#signup button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "origin": "https://devhub.localhost:47443",
+        "username": "new-person",
+        "password": "Typed-Pass-4711!"
+      }
+    }
+  ]
+}

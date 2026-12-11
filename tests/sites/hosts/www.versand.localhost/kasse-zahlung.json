@@ -1,0 +1,105 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "www.versand.localhost/kasse-zahlung",
+  "title": "Versandhaus Lind payment: card fields named p1..p5, labels are neighbouring table cells, expiry in two text boxes (MM / JJJJ), voucher field",
+  "kind": "form",
+  "categories": [
+    "card",
+    "label-nearby-text",
+    "autocomplete-missing",
+    "submit-button"
+  ],
+  "language": "de",
+  "served": {
+    "origin": "https://www.versand.localhost:47443",
+    "path": "/kasse-zahlung.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "holder",
+      "css": "input[name=\"p1\"]",
+      "classification": "card-holder",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "number",
+      "css": "input[name=\"p2\"]",
+      "classification": "card-number",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "expMonth",
+      "css": "input[name=\"p3\"]",
+      "classification": "card-exp-month",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "expYear",
+      "css": "input[name=\"p4\"]",
+      "classification": "card-exp-year",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "cvv",
+      "css": "input[name=\"p5\"]",
+      "classification": "card-cvv",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "voucher",
+      "css": "input[name=\"gcode\"]",
+      "classification": "none",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "item": "card.mc",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "holder": "holder",
+        "number": "number",
+        "expMonth": "expMonth",
+        "expYear": "expYear",
+        "cvv": "cvv"
+      },
+      "note": "maxlength 4 on the year box: four-digit year."
+    }
+  ],
+  "submit": [
+    {
+      "id": "buy",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "holder",
+          "text": "Neu Kundin"
+        },
+        {
+          "do": "type",
+          "field": "number",
+          "text": "5555555555554444"
+        },
+        {
+          "do": "click",
+          "css": "button[name=\"kaufen\"]"
+        }
+      ],
+      "detection": "none",
+      "prompt": {
+        "type": "none"
+      }
+    }
+  ]
+}

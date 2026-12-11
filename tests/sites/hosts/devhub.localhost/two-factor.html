@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Two-factor authentication · DevHub</title>
+<style>
+body{margin:0;font:14px/1.5 -apple-system,"Segoe UI",Helvetica,Arial,sans-serif;background:#f6f8fa;color:#1f2328}
+.auth{width:340px;margin:48px auto;text-align:center}
+.auth-body{background:#fff;border:1px solid #d1d9e0;border-radius:6px;padding:20px}
+.segments{display:inline-flex;gap:6px}
+.segments input{width:36px;height:44px;text-align:center;font:20px ui-monospace,Menlo,monospace;border:1px solid #d1d9e0;border-radius:6px}
+.segments .gap{width:10px}
+.btn{margin-top:16px;width:100%;background:#1f883d;color:#fff;border:1px solid #1a7f37;border-radius:6px;padding:5px 16px;font-size:14px;line-height:20px}
+</style>
+</head>
+<body>
+<div class="auth">
+<h1>Two-factor authentication</h1>
+<div class="auth-body">
+<form action="/__submit" method="post" id="otp-form">
+<p><strong>Authentication code</strong></p>
+<div class="segments">
+<input type="text" id="otp-0" autocomplete="one-time-code" inputmode="numeric" maxlength="1" aria-label="Authentication code, digit 1 of 6">
+<input type="text" id="otp-1" inputmode="numeric" maxlength="1" aria-label="Digit 2 of 6">
+<input type="text" id="otp-2" inputmode="numeric" maxlength="1" aria-label="Digit 3 of 6">
+<span class="gap"></span>
+<input type="text" id="otp-3" inputmode="numeric" maxlength="1" aria-label="Digit 4 of 6">
+<input type="text" id="otp-4" inputmode="numeric" maxlength="1" aria-label="Digit 5 of 6">
+<input type="text" id="otp-5" inputmode="numeric" maxlength="1" aria-label="Digit 6 of 6">
+</div>
+<input type="hidden" name="otp" id="otp-joined">
+<button class="btn" type="submit" id="otp-verify" disabled>Verify</button>
+</form>
+<p>Open your two-factor authenticator (TOTP) app to view your authentication code.</p>
+</div>
+</div>
+<script>
+(function () {
+  var boxes = [0, 1, 2, 3, 4, 5].map(function (i) { return document.getElementById('otp-' + i); });
+  function sync() {
+    var v = boxes.map(function (b) { return b.value; }).join('');
+    document.getElementById('otp-joined').value = v;
+    document.getElementById('otp-verify').disabled = v.length !== 6;
+  }
+  boxes.forEach(function (b, i) {
+    b.addEventListener('input', function () {
+      b.value = b.value.replace(/\D/g, '').slice(-1);
+      if (b.value && boxes[i + 1]) boxes[i + 1].focus();
+      sync();
+    });
+    b.addEventListener('keydown', function (e) { if (e.key === 'Backspace' && !b.value && boxes[i - 1]) boxes[i - 1].focus(); });
+  });
+})();
+</script>
+</body>
+</html>

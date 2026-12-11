@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Mein Konto | Versandhaus Lind</title>
+<style>
+body{margin:0;font:14px/1.5 Tahoma,Arial,sans-serif;background:#fff;color:#333}
+.top{background:#005f4b;color:#fff;padding:10px 24px;font-size:20px}
+.promo{background:#ffe9a8;text-align:center;padding:4px;font-size:12px}
+.lgn{width:320px;margin:40px auto;border:1px solid #ccc;padding:20px}
+.lgn .lbl{font-size:12px;color:#666;margin-top:10px}
+.lgn .txt{width:100%;box-sizing:border-box;border:1px solid #999;padding:7px;font:inherit}
+.lgn .btn{display:block;margin-top:16px;background:#005f4b;color:#fff;text-align:center;padding:9px;cursor:pointer}
+.lgn .fehler{color:#b00020;font-size:12px;min-height:18px}
+</style>
+</head>
+<body>
+<div class="promo">Versandkostenfrei ab 49 € – nur bis Sonntag</div>
+<div class="top">Versandhaus Lind</div>
+<div class="lgn" id="lgn">
+<h1>Anmelden</h1>
+<div class="lbl">E-Mail-Adresse oder Kundennummer</div>
+<input class="txt" type="text" id="lgnUser">
+<div class="lbl">Passwort</div>
+<input class="txt" type="password" id="lgnPass">
+<div class="fehler" id="lgnErr"></div>
+<a class="btn" id="lgnBtn" href="javascript:void(0)">Jetzt anmelden</a>
+</div>
+<script>
+document.getElementById('lgnBtn').addEventListener('click', function () {
+  var u = document.getElementById('lgnUser').value, p = document.getElementById('lgnPass').value;
+  if (!u || !p) { document.getElementById('lgnErr').textContent = 'Bitte beide Felder ausfüllen.'; return; }
+  fetch('/__api/kunde/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kennung: u, passwort: p }) })
+    .then(function (r) { return r.json(); })
+    .then(function () { document.getElementById('lgn').innerHTML = '<h1>Guten Tag!</h1><p>Sie sind angemeldet.</p>'; });
+});
+</script>
+</body>
+</html>

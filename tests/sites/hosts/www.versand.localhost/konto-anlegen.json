@@ -1,0 +1,183 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "www.versand.localhost/konto-anlegen",
+  "title": "Versandhaus Lind: long German registration (salutation, name, birth date in three boxes, street + number, postal code + town, phone, e-mail, password twice)",
+  "kind": "form",
+  "categories": [
+    "registration",
+    "identity",
+    "autocomplete-missing",
+    "submit-button"
+  ],
+  "language": "de",
+  "served": {
+    "origin": "https://www.versand.localhost:47443",
+    "path": "/konto-anlegen.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "salutation",
+      "css": "#nk_anrede",
+      "classification": "none",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "given",
+      "css": "#nk_vorname",
+      "classification": "given-name",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "family",
+      "css": "#nk_nachname",
+      "classification": "family-name",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "birthDay",
+      "css": "#nk_geb_t",
+      "classification": "none",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "birthMonth",
+      "css": "input[name=\"kunde.geb.monat\"]",
+      "classification": "none",
+      "visible": true,
+      "presence": "static",
+      "note": "Placeholder MM next to a JJJJ box: a birth date, not a card expiry."
+    },
+    {
+      "id": "birthYear",
+      "css": "input[name=\"kunde.geb.jahr\"]",
+      "classification": "none",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "street",
+      "css": "#nk_str",
+      "classification": "street",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "houseNo",
+      "css": "input[name=\"kunde.hausnr\"]",
+      "classification": "house-number",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "zip",
+      "css": "#nk_plz",
+      "classification": "postal-code",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "city",
+      "css": "input[name=\"kunde.ort\"]",
+      "classification": "city",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "phone",
+      "css": "#nk_tel",
+      "classification": "phone",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "email",
+      "css": "#nk_mail",
+      "classification": "username",
+      "visible": true,
+      "presence": "static",
+      "note": "Under the heading \"Zugangsdaten\": the login name."
+    },
+    {
+      "id": "newPass",
+      "css": "#nk_pw",
+      "classification": "new-password",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "newPass2",
+      "css": "#nk_pw2",
+      "classification": "new-password-confirm",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "item": "identity.de",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "given": "givenName",
+        "family": "familyName",
+        "street": "street",
+        "houseNo": "houseNumber",
+        "zip": "postalCode",
+        "city": "city",
+        "phone": "phone",
+        "email": "email"
+      }
+    }
+  ],
+  "submit": [
+    {
+      "id": "register",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "given",
+          "text": "Neu"
+        },
+        {
+          "do": "type",
+          "field": "family",
+          "text": "Kundin"
+        },
+        {
+          "do": "type",
+          "field": "email",
+          "text": "neu.kundin@example.test"
+        },
+        {
+          "do": "type",
+          "field": "newPass",
+          "text": "Typed-Pass-4711!"
+        },
+        {
+          "do": "type",
+          "field": "newPass2",
+          "text": "Typed-Pass-4711!"
+        },
+        {
+          "do": "click",
+          "css": "#neukunde button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "origin": "https://www.versand.localhost:47443",
+        "username": "neu.kundin@example.test",
+        "password": "Typed-Pass-4711!"
+      }
+    }
+  ]
+}

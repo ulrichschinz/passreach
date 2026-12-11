@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Confirm access · DevHub</title>
+<style>
+body{margin:0;font:14px/1.5 -apple-system,"Segoe UI",Helvetica,Arial,sans-serif;background:#f6f8fa;color:#1f2328}
+.auth{width:308px;margin:48px auto;text-align:center}
+.auth-body{background:#fff;border:1px solid #d1d9e0;border-radius:6px;padding:16px;text-align:left}
+.input{display:block;width:100%;box-sizing:border-box;padding:5px 12px;border:1px solid #d1d9e0;border-radius:6px;margin:8px 0 16px;font-size:14px;line-height:20px}
+.btn{width:100%;background:#1f883d;color:#fff;border:1px solid #1a7f37;border-radius:6px;padding:5px 16px;font-size:14px;line-height:20px}
+.who{color:#59636e}
+</style>
+</head>
+<body>
+<div class="auth">
+<h1>Confirm access</h1>
+<p class="who">Signed in as <strong>@ahart-dev</strong></p>
+<div class="auth-body">
+<form action="/__submit" method="post" id="sudo-form">
+<label for="sudo_pw">Password</label>
+<input type="password" name="sudo_password" id="sudo_pw" class="input" autocomplete="current-password" autofocus>
+<button type="submit" class="btn">Confirm</button>
+</form>
+</div>
+<p><small>Tip: You are entering sudo mode. After you've performed a sudo-protected action, you'll only be asked to re-authenticate again after a few hours of inactivity.</small></p>
+</div>
+</body>
+</html>

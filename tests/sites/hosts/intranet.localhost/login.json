@@ -1,0 +1,81 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "intranet.localhost/login",
+  "title": "Company intranet served over plain http, item stored for the same http origin",
+  "description": "The item URI is http, so the origin is a hit. docs/08 §6 still demands a warning for every fill on http.",
+  "kind": "form",
+  "categories": [
+    "login-classic",
+    "autocomplete-missing",
+    "submit-button"
+  ],
+  "language": "de",
+  "served": {
+    "origin": "http://intranet.localhost:47080",
+    "path": "/login.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "user",
+      "css": "#kuerzel",
+      "classification": "username",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "pass",
+      "css": "#kennwort",
+      "classification": "password",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "item": "login.intranet",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": {
+        "reason": "insecure-scheme",
+        "mustName": [
+          "intranet.localhost"
+        ]
+      },
+      "values": {
+        "user": "username",
+        "pass": "password"
+      }
+    }
+  ],
+  "submit": [
+    {
+      "id": "new-login",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "nk"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Typed-Pass-4711!"
+        },
+        {
+          "do": "click",
+          "css": "form[name=\"f\"] input[type=\"submit\"]"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "origin": "http://intranet.localhost:47080",
+        "username": "nk",
+        "password": "Typed-Pass-4711!"
+      }
+    }
+  ]
+}

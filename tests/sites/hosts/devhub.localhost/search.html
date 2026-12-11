@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Search · DevHub</title>
+<style>
+body{margin:0;font:14px/1.5 -apple-system,"Segoe UI",Helvetica,Arial,sans-serif;color:#1f2328}
+header{background:#24292f;padding:12px 24px;display:flex;gap:16px;align-items:center}
+header .logo{color:#fff;font-weight:700}
+header input[type=search]{flex:1;background:#24292f;border:1px solid #57606a;border-radius:6px;color:#fff;padding:5px 12px}
+header details{position:relative;color:#fff}
+header details form{position:absolute;right:0;top:28px;background:#fff;color:#1f2328;border:1px solid #d1d9e0;border-radius:6px;padding:12px;width:220px}
+header details input{display:block;width:100%;box-sizing:border-box;margin-bottom:8px;padding:5px 8px;border:1px solid #d1d9e0;border-radius:6px}
+main{max-width:800px;margin:24px auto}
+.filter input{padding:5px 8px;border:1px solid #d1d9e0;border-radius:6px}
+</style>
+</head>
+<body>
+<header>
+<span class="logo">DevHub</span>
+<form action="/__submit" method="get" role="search" id="global-search"><input type="search" name="q" placeholder="Search or jump to…" aria-label="Search DevHub" autocomplete="off"></form>
+<details id="signin-menu">
+<summary>Sign in</summary>
+<form action="/__submit" method="post" id="menu-signin">
+<input type="text" name="login" placeholder="Username or email" autocomplete="username">
+<input type="password" name="password" placeholder="Password" autocomplete="current-password">
+<button type="submit">Sign in</button>
+</form>
+</details>
+</header>
+<main>
+<h1>12 repository results</h1>
+<div class="filter"><input type="text" id="user-filter" placeholder="Filter by user or organisation" aria-label="Filter by user"></div>
+<ul><li>ahart-dev/rebase-helper</li><li>finch-labs/rebase-ui</li></ul>
+</main>
+</body>
+</html>

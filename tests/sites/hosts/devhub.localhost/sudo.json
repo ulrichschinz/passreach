@@ -1,0 +1,82 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "devhub.localhost/sudo",
+  "title": "DevHub: re-authentication with a lone password field; the username appears only as text",
+  "kind": "form",
+  "categories": [
+    "login-classic",
+    "autocomplete-present",
+    "submit-button"
+  ],
+  "language": "en",
+  "served": {
+    "origin": "https://devhub.localhost:47443",
+    "path": "/sudo.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "pass",
+      "css": "#sudo_pw",
+      "classification": "password",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "item": "login.devhub",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "pass": "password"
+      }
+    }
+  ],
+  "submit": [
+    {
+      "id": "confirm-known",
+      "existing": "same",
+      "item": "login.devhub",
+      "steps": [
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Uc2^devhub-Rebase-73"
+        },
+        {
+          "do": "click",
+          "css": "#sudo-form button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "none"
+      }
+    },
+    {
+      "id": "confirm-unknown",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Typed-Pass-4711!"
+        },
+        {
+          "do": "click",
+          "css": "#sudo-form button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "origin": "https://devhub.localhost:47443",
+        "password": "Typed-Pass-4711!"
+      },
+      "note": "No username field: the prompt carries only the password; the user adds the name in the popup."
+    }
+  ]
+}

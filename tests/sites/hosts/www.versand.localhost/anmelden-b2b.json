@@ -1,0 +1,86 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "www.versand.localhost/anmelden-b2b",
+  "title": "Versandhaus Lind business portal on the same host but another port",
+  "description": "Canonical origin uses the second https port (47444). The stored item is for port 47443: same host, different port. docs/08 §6 makes this neither a hit nor \"related\" (which needs a different host), so it is expected as \"unrelated\" (ADR 0202).",
+  "kind": "form",
+  "categories": [
+    "login-classic",
+    "match-unrelated",
+    "autocomplete-present",
+    "submit-button"
+  ],
+  "language": "de",
+  "served": {
+    "origin": "https://www.versand.localhost:47444",
+    "path": "/anmelden-b2b.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "user",
+      "css": "#b2b-user",
+      "classification": "username",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "pass",
+      "css": "#b2b-pass",
+      "classification": "password",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "item": "login.versand",
+      "level": "unrelated",
+      "outcome": "fill",
+      "confirmation": {
+        "reason": "unrelated-host",
+        "mustName": [
+          "www.versand.localhost:47444",
+          "www.versand.localhost:47443"
+        ]
+      },
+      "values": {
+        "user": "username",
+        "pass": "password"
+      },
+      "note": "Because the hosts are equal, the warning must show the ports."
+    }
+  ],
+  "submit": [
+    {
+      "id": "new-login",
+      "existing": "same",
+      "item": "login.versand",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "jonas.brandt@example.test"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Lf3!versand-Paket-12"
+        },
+        {
+          "do": "click",
+          "css": "#b2b button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "origin": "https://www.versand.localhost:47444",
+        "username": "jonas.brandt@example.test",
+        "password": "Lf3!versand-Paket-12"
+      },
+      "note": "The existing item belongs to another origin (port 47443); for this origin the login is new."
+    }
+  ]
+}

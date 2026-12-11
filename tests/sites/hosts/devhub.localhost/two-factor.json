@@ -1,0 +1,133 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "devhub.localhost/two-factor",
+  "title": "DevHub: six code boxes without names, split 3 + 3, joined into a hidden field by script; the button is disabled until all six are set",
+  "description": "The page only notices values through input events. A fill that sets .value without dispatching input leaves the Verify button disabled and the hidden field empty.",
+  "kind": "form",
+  "categories": [
+    "totp-six",
+    "autocomplete-present",
+    "submit-button"
+  ],
+  "language": "en",
+  "served": {
+    "origin": "https://devhub.localhost:47443",
+    "path": "/two-factor.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "d1",
+      "css": "#otp-0",
+      "classification": "totp-digit",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "d2",
+      "css": "#otp-1",
+      "classification": "totp-digit",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "d3",
+      "css": "#otp-2",
+      "classification": "totp-digit",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "d4",
+      "css": "#otp-3",
+      "classification": "totp-digit",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "d5",
+      "css": "#otp-4",
+      "classification": "totp-digit",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "d6",
+      "css": "#otp-5",
+      "classification": "totp-digit",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "joined",
+      "css": "#otp-joined",
+      "classification": "none",
+      "visible": false,
+      "presence": "static",
+      "note": "Written by the page, not by the extension. After a correct fill it holds the full code."
+    }
+  ],
+  "fill": [
+    {
+      "item": "login.devhub",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "d1": "totpDigit1",
+        "d2": "totpDigit2",
+        "d3": "totpDigit3",
+        "d4": "totpDigit4",
+        "d5": "totpDigit5",
+        "d6": "totpDigit6"
+      }
+    }
+  ],
+  "submit": [
+    {
+      "id": "verify",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "d1",
+          "text": "1"
+        },
+        {
+          "do": "type",
+          "field": "d2",
+          "text": "2"
+        },
+        {
+          "do": "type",
+          "field": "d3",
+          "text": "3"
+        },
+        {
+          "do": "type",
+          "field": "d4",
+          "text": "4"
+        },
+        {
+          "do": "type",
+          "field": "d5",
+          "text": "5"
+        },
+        {
+          "do": "type",
+          "field": "d6",
+          "text": "6"
+        },
+        {
+          "do": "click",
+          "css": "#otp-verify"
+        }
+      ],
+      "detection": "none",
+      "prompt": {
+        "type": "none"
+      }
+    }
+  ]
+}

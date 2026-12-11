@@ -1,0 +1,59 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "termine.praxis.localhost/code",
+  "title": "Doctor's practice: six-digit SMS code in one field identified only by its placeholder; the stored item has no TOTP secret",
+  "kind": "form",
+  "categories": [
+    "totp-single",
+    "label-placeholder-only",
+    "autocomplete-missing",
+    "submit-button"
+  ],
+  "language": "de",
+  "served": {
+    "origin": "https://termine.praxis.localhost:47443",
+    "path": "/code.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "code",
+      "css": "input[name=\"c\"]",
+      "classification": "totp",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "item": "login.praxis",
+      "level": "hit",
+      "outcome": "nothing-to-fill",
+      "confirmation": null,
+      "values": {},
+      "note": "The field is a code field, but the item holds no TOTP secret; neither username nor password may go here."
+    }
+  ],
+  "submit": [
+    {
+      "id": "verify",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "code",
+          "text": "123456"
+        },
+        {
+          "do": "click",
+          "css": "#smscode button"
+        }
+      ],
+      "detection": "none",
+      "prompt": {
+        "type": "none"
+      }
+    }
+  ]
+}

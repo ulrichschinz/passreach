@@ -1,0 +1,113 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "secure.pay.localhost/checkout",
+  "title": "Hosted payment page: card fields identified only by placeholder (Card number, MM, YY, CVC), neutral names",
+  "kind": "form",
+  "categories": [
+    "card",
+    "label-placeholder-only",
+    "autocomplete-missing",
+    "submit-button"
+  ],
+  "language": "en",
+  "served": {
+    "origin": "https://secure.pay.localhost:47443",
+    "path": "/checkout.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "number",
+      "css": "input[name=\"field-a\"]",
+      "classification": "card-number",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "expMonth",
+      "css": "input[name=\"field-b\"]",
+      "classification": "card-exp-month",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "expYear",
+      "css": "input[name=\"field-c\"]",
+      "classification": "card-exp-year",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "cvv",
+      "css": "input[name=\"field-d\"]",
+      "classification": "card-cvv",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "holder",
+      "css": "input[name=\"field-e\"]",
+      "classification": "card-holder",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "email",
+      "css": "input[name=\"field-f\"]",
+      "classification": "email",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "item": "card.visa",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "number": "number",
+        "expMonth": "expMonth",
+        "expYear": "expYear2",
+        "cvv": "cvv",
+        "holder": "holder"
+      }
+    },
+    {
+      "item": "identity.en",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "email": "email"
+      }
+    }
+  ],
+  "submit": [
+    {
+      "id": "pay",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "number",
+          "text": "4111111111111111"
+        },
+        {
+          "do": "type",
+          "field": "cvv",
+          "text": "123"
+        },
+        {
+          "do": "click",
+          "css": "#payment-form button"
+        }
+      ],
+      "detection": "none",
+      "prompt": {
+        "type": "none"
+      }
+    }
+  ]
+}

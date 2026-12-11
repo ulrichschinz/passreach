@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Intranet Holzbau Brandt</title>
+<style>
+body{font:13px/1.4 "MS Sans Serif",Geneva,sans-serif;background:#008080;color:#000}
+.fenster{width:330px;margin:80px auto;background:#c0c0c0;border:2px outset #fff;padding:2px}
+.titel{background:#000080;color:#fff;padding:3px 6px;font-weight:bold}
+.inhalt{padding:14px}
+.inhalt td{padding:4px}
+.inhalt input[type=text],.inhalt input[type=password]{border:2px inset #fff;width:170px}
+.inhalt input[type=submit]{border:2px outset #fff;background:#c0c0c0;padding:2px 14px}
+</style>
+</head>
+<body>
+<div class="fenster">
+<div class="titel">Anmeldung – Intranet</div>
+<div class="inhalt">
+<form name="f" action="/__submit" method="post">
+<table>
+<tr><td><label for="kuerzel">Kürzel:</label></td><td><input type="text" id="kuerzel" name="kuerzel"></td></tr>
+<tr><td><label for="kennwort">Kennwort:</label></td><td><input type="password" id="kennwort" name="kennwort"></td></tr>
+<tr><td></td><td><input type="submit" value="OK"> <input type="reset" value="Abbrechen"></td></tr>
+</table>
+</form>
+</div>
+</div>
+</body>
+</html>

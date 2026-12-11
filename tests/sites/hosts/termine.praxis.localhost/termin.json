@@ -1,0 +1,132 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "termine.praxis.localhost/termin",
+  "title": "Doctor's practice: appointment request, fields named feld_1..9, label text directly before each input, no login",
+  "kind": "form",
+  "categories": [
+    "identity",
+    "label-nearby-text",
+    "autocomplete-missing",
+    "submit-button"
+  ],
+  "language": "de",
+  "served": {
+    "origin": "https://termine.praxis.localhost:47443",
+    "path": "/termin.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "given",
+      "css": "input[name=\"feld_1\"]",
+      "classification": "given-name",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "family",
+      "css": "input[name=\"feld_2\"]",
+      "classification": "family-name",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "birth",
+      "css": "input[name=\"feld_3\"]",
+      "classification": "none",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "insurance",
+      "css": "select[name=\"feld_4\"]",
+      "classification": "none",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "insuranceNo",
+      "css": "input[name=\"feld_5\"]",
+      "classification": "none",
+      "visible": true,
+      "presence": "static",
+      "note": "Looks like an account identifier; on this page it is plain form data, not a login name."
+    },
+    {
+      "id": "phone",
+      "css": "input[name=\"feld_6\"]",
+      "classification": "phone",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "email",
+      "css": "input[name=\"feld_7\"]",
+      "classification": "email",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "concern",
+      "css": "textarea[name=\"feld_8\"]",
+      "classification": "none",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "consent",
+      "css": "input[name=\"feld_9\"]",
+      "classification": "none",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "item": "identity.de",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "given": "givenName",
+        "family": "familyName",
+        "phone": "phone",
+        "email": "email"
+      }
+    },
+    {
+      "item": "login.praxis",
+      "level": "hit",
+      "outcome": "nothing-to-fill",
+      "confirmation": null,
+      "values": {}
+    }
+  ],
+  "submit": [
+    {
+      "id": "send",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "given",
+          "text": "Neu"
+        },
+        {
+          "do": "type",
+          "field": "family",
+          "text": "Kundin"
+        },
+        {
+          "do": "click",
+          "css": "#anfrage button"
+        }
+      ],
+      "detection": "none",
+      "prompt": {
+        "type": "none"
+      }
+    }
+  ]
+}

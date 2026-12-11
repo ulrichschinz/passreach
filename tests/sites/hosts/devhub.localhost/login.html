@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sign in to DevHub</title>
+<style>
+body{margin:0;font:14px/1.5 -apple-system,"Segoe UI",Helvetica,Arial,sans-serif;background:#f6f8fa;color:#1f2328}
+.auth{width:308px;margin:48px auto}
+.auth h1{font-size:24px;font-weight:300;text-align:center}
+.auth-body{background:#fff;border:1px solid #d1d9e0;border-radius:6px;padding:16px}
+.auth-body label{display:block;margin-bottom:8px}
+.auth-body .input{display:block;width:100%;box-sizing:border-box;padding:5px 12px;border:1px solid #d1d9e0;border-radius:6px;margin-bottom:16px;font-size:14px;line-height:20px}
+.auth-body .btn{width:100%;background:#1f883d;color:#fff;border:1px solid #1a7f37;border-radius:6px;padding:5px 16px;font-size:14px;line-height:20px}
+.pos-rel{position:relative}.fgt{position:absolute;top:0;right:0;font-size:12px}
+.callout{border:1px solid #d1d9e0;border-radius:6px;padding:16px;text-align:center;margin-top:16px}
+</style>
+</head>
+<body>
+<div class="auth">
+<h1>Sign in to DevHub</h1>
+<div class="auth-body">
+<form action="/__submit" accept-charset="UTF-8" method="post" id="session-form">
+<input type="hidden" name="authenticity_token" value="q0Lm8Xw2c1aF5tZ7">
+<label for="login_field">Username or email address</label>
+<input type="text" name="login" id="login_field" class="input" autocapitalize="off" autocorrect="off" autocomplete="username" autofocus>
+<div class="pos-rel">
+<label for="pw_field">Password</label>
+<input type="password" name="password" id="pw_field" class="input" autocomplete="current-password">
+<a class="fgt" href="#">Forgot password?</a>
+</div>
+<input type="hidden" name="return_to" value="/">
+<input type="hidden" name="timestamp" value="1796947200">
+<input type="text" name="required_field_81c2" hidden>
+<input type="submit" name="commit" value="Sign in" class="btn">
+</form>
+</div>
+<p class="callout">New to DevHub? <a href="/join.html">Create an account</a></p>
+</div>
+</body>
+</html>

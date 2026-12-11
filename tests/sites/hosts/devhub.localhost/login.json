@@ -1,0 +1,106 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "devhub.localhost/login",
+  "title": "DevHub: classic English sign-in with hidden token, timestamp and a hidden bot-trap text field",
+  "kind": "form",
+  "categories": [
+    "login-classic",
+    "autocomplete-present",
+    "honeypot",
+    "submit-button"
+  ],
+  "language": "en",
+  "served": {
+    "origin": "https://devhub.localhost:47443",
+    "path": "/login.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "token",
+      "css": "input[name=\"authenticity_token\"]",
+      "classification": "none",
+      "visible": false,
+      "presence": "static"
+    },
+    {
+      "id": "user",
+      "css": "#login_field",
+      "classification": "username",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "pass",
+      "css": "#pw_field",
+      "classification": "password",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "returnTo",
+      "css": "input[name=\"return_to\"]",
+      "classification": "none",
+      "visible": false,
+      "presence": "static"
+    },
+    {
+      "id": "timestamp",
+      "css": "input[name=\"timestamp\"]",
+      "classification": "none",
+      "visible": false,
+      "presence": "static"
+    },
+    {
+      "id": "trap",
+      "css": "input[name=\"required_field_81c2\"]",
+      "classification": "none",
+      "visible": false,
+      "presence": "static",
+      "note": "type=text with the hidden attribute; must stay empty."
+    }
+  ],
+  "fill": [
+    {
+      "item": "login.devhub",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "user": "username",
+        "pass": "password"
+      },
+      "totpCopied": true
+    }
+  ],
+  "submit": [
+    {
+      "id": "new-login",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "new-person"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Typed-Pass-4711!"
+        },
+        {
+          "do": "click",
+          "css": "input[name=\"commit\"]"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "origin": "https://devhub.localhost:47443",
+        "username": "new-person",
+        "password": "Typed-Pass-4711!"
+      }
+    }
+  ]
+}
