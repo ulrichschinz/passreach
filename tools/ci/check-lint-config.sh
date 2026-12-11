@@ -5,9 +5,12 @@
 # Enforces the lint policy of ADR 0002 as configuration instead of convention:
 #   1. the workspace denies `unsafe_code` and `clippy::allow_attributes_without_reason`;
 #   2. every workspace crate inherits the workspace lints (`[lints] workspace = true`);
-#   3. every lib and bin crate root says `#![forbid(unsafe_code)]`, except
-#      pr-wasm, which says `#![deny(unsafe_code)]` (documented exception).
-# Needs cargo and jq. Run from the repository root (`just lint-config`).
+#   3. every lib and bin crate root says `#![forbid(unsafe_code)]` outside
+#      comments, except pr-wasm, which says `#![deny(unsafe_code)]`
+#      (documented exception);
+#   4. no Rust file of a crate other than pr-wasm lowers the lint with
+#      allow/expect/warn(... unsafe_code ...), also not inside cfg_attr.
+# Needs cargo, jq and perl. Run from the repository root (`just lint-config`).
 
 set -euo pipefail
 
@@ -34,6 +37,12 @@ section() {
     ' "$1"
 }
 
+# Prints a Rust file without // and /* */ comments (string literals are not
+# special-cased; a false positive there only makes the check stricter).
+strip_comments() {
+    perl -0777 -pe 's{/\*.*?\*/}{}gs; s{//[^\n]*}{}g' "$1"
+}
+
 root_manifest=Cargo.toml
 ws_rust="$(section "$root_manifest" workspace.lints.rust)"
 ws_clippy="$(section "$root_manifest" workspace.lints.clippy)"
@@ -57,13 +66,24 @@ while IFS=$'\t' read -r name manifest; do
         else
             want='#![forbid(unsafe_code)]'
         fi
-        if ! grep -Fxq "$want" "$root"; then
-            err "$root: crate root of $name must contain the line $want"
+        # Strip comments first, so a commented-out attribute does not count.
+        if ! strip_comments "$root" | grep -Fxq "$want"; then
+            err "$root: crate root of $name must contain the line $want (outside comments)"
         fi
     done < <(jq -r --arg n "$name" '
         .packages[] | select(.name == $n) | .targets[]
         | select(any(.kind[]; . == "lib" or . == "bin" or . == "cdylib" or . == "rlib" or . == "proc-macro"))
         | .src_path' <<<"$metadata" | sort -u)
+    if ! uses_deny "$name"; then
+        while IFS= read -r -d '' rs; do
+            if strip_comments "$rs" | perl -0777 -ne \
+                'exit 1 if /\b(?:allow|expect|warn)\s*\([^)]*\bunsafe_code\b/s'; then
+                :
+            else
+                err "$rs: $name must not allow, expect or warn unsafe_code (ADR 0002)"
+            fi
+        done < <(find "$(dirname "$manifest")" -name target -prune -o -name '*.rs' -type f -print0)
+    fi
 done < <(jq -r '.packages[] | [.name, .manifest_path] | @tsv' <<<"$metadata")
 
 if [[ "$count" -eq 0 ]]; then
@@ -72,4 +92,4 @@ fi
 if [[ "$fail" -ne 0 ]]; then
     exit 1
 fi
-echo "lint-config: $count crates inherit the workspace lints and forbid unsafe code (pr-wasm: deny)."
+echo "lint-config: $count crates inherit the workspace lints and forbid unsafe code without exceptions (pr-wasm: deny)."
