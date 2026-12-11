@@ -182,7 +182,7 @@ These are MUSTs for `spec/protocol.md`; `08` is to be changed accordingly.
 
    | Use (label, `08` §9) | Authenticated by | Status |
    |---|---|---|
-   | `seal/pairing` (`08` §7.1) | `ps`: `k = HKDF(kem_ss ‖ ps, …)`, `aead_seal` with the transcript hash as AAD; only a holder of `ps` can build an acceptable package. Uses the bare KEM, not `seal_to`. | sufficient |
+   | `seal/pairing` (`08` §7.1) | `ps`: `k = HKDF(kem_ss ‖ ps, …)`, `aead_seal` with the transcript hash as AAD; only a holder of `ps` can build an acceptable package. Uses the hybrid KEM directly (item 5), not `seal_to`. | sufficient |
    | `seal/vault-key` (phase 4, `03` §8) | Grant and member entry are signed with the inviter's `IK_sig`; the invitee accepts grants only from pinned contacts. | sufficient |
    | `seal/rekey`: rotation grant `(URK_neu, ASK_neu)` (`08` §4.8, `GET /v1/account/grants`) | **nothing defined** | **must be added** |
    | `seal/recovery` | no `seal_to`: HKDF info for the recovery envelope; the URK it yields must open the current key envelope (ADR 0111) | specified by ADR 0111 |
