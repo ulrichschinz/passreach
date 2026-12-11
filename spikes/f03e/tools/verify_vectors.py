@@ -2,6 +2,9 @@
 """Independent check of vectors.json: pure-Python XChaCha20-Poly1305 (RFC 8439 +
 draft-irtf-cfrg-xchacha) and HKDF-SHA-512 from hashlib/hmac. Shares no code with the Rust crate.
 
+Checks every positive vector (all intermediates, ct, and that open returns the plaintext) and
+every negative vector (open must fail, at the stated check: "commit" or "tag").
+
 Usage: python3 tools/verify_vectors.py [vectors.json]
 """
 import hashlib, hmac, json, struct, sys
@@ -72,6 +75,32 @@ def seal(key, nonce, aad, pt):
     commit = hkdf_expand32(prk, b'passreach/v1/aead/commit' + ctx)
     return h_aad, prk, k_enc, commit, xchacha20poly1305_seal(k_enc, nonce, pt, h_aad + commit)
 
+class Decrypt(Exception):
+    def __init__(self, stage): self.stage = stage
+
+def xchacha20poly1305_open(key, nonce24, ct_tag, aad):
+    if len(ct_tag) < 16: raise Decrypt('tag')
+    ct, tag = ct_tag[:-16], ct_tag[-16:]
+    sub = hchacha20(key, nonce24[:16])
+    n12 = b'\x00' * 4 + nonce24[16:]
+    otk = chacha20_block(sub, 0, n12)[:32]
+    mac = aad + pad16(aad) + ct + pad16(ct) + struct.pack('<QQ', len(aad), len(ct))
+    if not hmac.compare_digest(poly1305(otk, mac), tag): raise Decrypt('tag')
+    return chacha20_xor(sub, 1, n12, ct)
+
+def open_(key, aad, commit, nonce, ct):
+    """aead_open of ANALYSIS.md section 9; raises Decrypt(stage) on failure."""
+    if len(key) != 32: raise ValueError('key must be 32 bytes')
+    if len(commit) != 32 or len(nonce) != 24 or len(ct) < 16 or len(ct) - 16 > 64 << 20:
+        raise Decrypt('length')
+    h_aad = hashlib.sha512(aad).digest()[:32]
+    prk = hkdf_extract(b'', key)
+    ctx = b'\x00' + nonce + h_aad
+    k_enc = hkdf_expand32(prk, b'passreach/v1/aead/enc' + ctx)
+    commit2 = hkdf_expand32(prk, b'passreach/v1/aead/commit' + ctx)
+    if not hmac.compare_digest(commit2, commit): raise Decrypt('commit')
+    return xchacha20poly1305_open(k_enc, nonce, ct, h_aad + commit2)
+
 def self_test():
     # draft-irtf-cfrg-xchacha-03 A.3.1 (XChaCha20-Poly1305 AEAD example)
     pt = (b"Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, "
@@ -93,8 +122,25 @@ def main():
         for name, val in [('h_aad', h_aad), ('prk', prk), ('k_enc', k_enc), ('commit', commit), ('ct', ct)]:
             if val.hex() != v[name]:
                 sys.exit(f"MISMATCH in {v['name']!r}: {name}")
+        if open_(g('key'), g('aad'), g('commit'), g('nonce'), g('ct')) != g('plaintext'):
+            sys.exit(f"OPEN MISMATCH in {v['name']!r}")
         print('ok  ', v['name'])
-    print(f"{len(doc['vectors'])} vectors verified by the independent implementation")
+    negs = doc.get('negative', [])
+    for v in negs:
+        g = lambda k: bytes.fromhex(v[k])
+        if v['expect'] != 'Decrypt':
+            sys.exit(f"unknown expectation in {v['name']!r}")
+        try:
+            open_(g('key'), g('aad'), g('commit'), g('nonce'), g('ct'))
+            sys.exit(f"NEGATIVE VECTOR OPENED: {v['name']!r}")
+        except Decrypt as e:
+            if e.stage != v['rejected_at']:
+                sys.exit(f"WRONG STAGE in {v['name']!r}: {e.stage} != {v['rejected_at']}")
+        print('ok  ', v['name'], f"(Decrypt at {v['rejected_at']})")
+    if len(negs) < 4:
+        sys.exit('expected at least 4 negative vectors')
+    print(f"{len(doc['vectors'])} positive and {len(negs)} negative vectors verified "
+          "by the independent implementation")
 
 if __name__ == '__main__':
     main()

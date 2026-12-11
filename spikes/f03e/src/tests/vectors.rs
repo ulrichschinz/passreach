@@ -1,9 +1,15 @@
 //! Known-answer vectors. `vectors.json` is the committed copy for later reuse by `pr-crypto`.
 //! Regenerate with `F03E_WRITE_VECTORS=1 cargo test vectors`; `tools/verify_vectors.py` checks
-//! the file with an independent pure-Python implementation.
+//! the file with an independent pure-Python implementation, `tools/wasm_vectors.mjs` checks it
+//! against the wasm32 build.
+//!
+//! `negative` entries are complete `open` inputs derived from one positive vector by a single
+//! change; each must give `Error::Decrypt`. `rejected_at` says which check fails first
+//! (`commit`: the commitment comparison, `tag`: the inner Poly1305 tag).
 
 use super::{bytes, hex};
-use crate::{h32, open, seal, LABEL_COMMIT, LABEL_ENC};
+use crate::trace::inner_calls;
+use crate::{h32, open, seal, Error, Sealed, LABEL_COMMIT, LABEL_ENC};
 use hkdf::Hkdf;
 use sha2::Sha512;
 
@@ -77,6 +83,48 @@ fn cases() -> Vec<Case> {
     ]
 }
 
+/// Base case for the negative vectors: the wrapped item key under a `RecordHeader` AAD.
+const NEGATIVE_BASE: usize = 2;
+
+struct Negative {
+    name: &'static str,
+    key: [u8; 32],
+    aad: Vec<u8>,
+    commit: Vec<u8>,
+    nonce: Vec<u8>,
+    ct: Vec<u8>,
+    rejected_at: &'static str,
+}
+
+fn negatives(c: &Case, s: &Sealed) -> Vec<Negative> {
+    let base = |name, rejected_at| Negative {
+        name,
+        key: c.key,
+        aad: c.aad.clone(),
+        commit: s.commit.to_vec(),
+        nonce: s.nonce.to_vec(),
+        ct: s.ct.clone(),
+        rejected_at,
+    };
+    let mut flipped_commit = base("flipped commit: bit 0 of commit[0]", "commit");
+    flipped_commit.commit[0] ^= 0x01;
+    let mut wrong_aad = base("wrong aad: last byte (epoch 1 -> 0)", "commit");
+    *wrong_aad.aad.last_mut().unwrap() ^= 0x01;
+    let mut wrong_key = base("wrong key: bit 0 of key[0]", "commit");
+    wrong_key.key[0] ^= 0x01;
+    let mut truncated_ct = base("truncated ct: last byte of the tag removed", "tag");
+    truncated_ct.ct.pop();
+    let mut flipped_ct = base("flipped ct: bit 0 of ct[0]", "tag");
+    flipped_ct.ct[0] ^= 0x01;
+    vec![
+        flipped_commit,
+        wrong_aad,
+        wrong_key,
+        truncated_ct,
+        flipped_ct,
+    ]
+}
+
 fn render() -> String {
     let mut out = String::from("{\n");
     out += "  \"construction\": \"passreach aead v1 draft (spike F-03e): h_aad = SHA-512(aad)[0..32]; prk = HKDF-Extract-SHA-512(salt = empty, ikm = key); ctx = 0x00 || nonce || h_aad; k_enc = HKDF-Expand(prk, 'passreach/v1/aead/enc' || ctx, 32); commit = HKDF-Expand(prk, 'passreach/v1/aead/commit' || ctx, 32); ct = XChaCha20-Poly1305(k_enc, nonce, plaintext, aad = h_aad || commit), tag appended\",\n";
@@ -121,6 +169,44 @@ fn render() -> String {
             );
         }
         out += if i + 1 < cases.len() {
+            "    },\n"
+        } else {
+            "    }\n"
+        };
+    }
+    out += "  ],\n  \"negative\": [\n";
+    let c = &cases[NEGATIVE_BASE];
+    let s = seal(&c.key, &c.nonce, &c.aad, &c.plaintext);
+    let negs = negatives(c, &s);
+    for (i, n) in negs.iter().enumerate() {
+        let before = inner_calls();
+        assert_eq!(
+            open(&n.key, &n.aad, &n.commit, &n.nonce, &n.ct),
+            Err(Error::Decrypt),
+            "{}",
+            n.name
+        );
+        let entered = inner_calls() - before;
+        assert_eq!(entered, u64::from(n.rejected_at == "tag"), "{}", n.name);
+        let fields = [
+            ("name", n.name.to_string()),
+            ("base", c.name.to_string()),
+            ("key", hex(&n.key)),
+            ("aad", hex(&n.aad)),
+            ("commit", hex(&n.commit)),
+            ("nonce", hex(&n.nonce)),
+            ("ct", hex(&n.ct)),
+            ("expect", "Decrypt".to_string()),
+            ("rejected_at", n.rejected_at.to_string()),
+        ];
+        out += "    {\n";
+        for (j, (k, v)) in fields.iter().enumerate() {
+            out += &format!(
+                "      \"{k}\": \"{v}\"{}\n",
+                if j + 1 < fields.len() { "," } else { "" }
+            );
+        }
+        out += if i + 1 < negs.len() {
             "    },\n"
         } else {
             "    }\n"
