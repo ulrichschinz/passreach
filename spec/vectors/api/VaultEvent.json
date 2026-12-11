@@ -1,0 +1,51 @@
+{
+ "structure": "VaultEvent",
+ "format": "cbor",
+ "schema": "closed",
+ "crypto": "none",
+ "provisional": [],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "basic",
+   "valid": true,
+   "description": "vault moved to counter 2",
+   "cbor": "a201506d8b4dc56cfb441f8323d89e551174880202"
+  },
+  {
+   "id": "no-counter",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "counter is missing",
+   "cbor": "a101506d8b4dc56cfb441f8323d89e55117488"
+  },
+  {
+   "id": "hex-id",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "vault_id is hex text",
+   "cbor": "a201782036643862346463353663666234343166383332336438396535353131373438380202"
+  },
+  {
+   "id": "unknown-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "unknown key 250 (closed schema: unknown keys are rejected)",
+   "cbor": "a301506d8b4dc56cfb441f8323d89e55117488020218fa00"
+  },
+  {
+   "id": "non-shortest-length",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "top-level length uses a one-byte argument although it is below 24 (not shortest form)",
+   "cbor": "b80201506d8b4dc56cfb441f8323d89e551174880202"
+  },
+  {
+   "id": "indefinite-length",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "top-level container uses indefinite length",
+   "cbor": "bf01506d8b4dc56cfb441f8323d89e551174880202ff"
+  }
+ ]
+}

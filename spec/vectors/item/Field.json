@@ -1,0 +1,76 @@
+{
+ "structure": "Field",
+ "format": "cbor",
+ "schema": "open",
+ "crypto": "none",
+ "provisional": [],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "username",
+   "valid": true,
+   "description": "plain field",
+   "cbor": "a5014889afe38292a1933a0268757365726e616d650368557365726e616d650463756c6905f4"
+  },
+  {
+   "id": "password",
+   "valid": true,
+   "description": "sensitive field with explicit null section",
+   "cbor": "a60148e376d8a703c74590026870617373776f7264036850617373776f726404781c636f727265637420686f727365206261747465727920737461706c6505f506f6"
+  },
+  {
+   "id": "linked",
+   "valid": true,
+   "description": "kind linked: value is the target field_id",
+   "cbor": "a601489922b8ccf33528e202666c696e6b6564036d5265636f76657279206d61696c044889afe38292a1933a05f406685265636f76657279"
+  },
+  {
+   "id": "unknown-kind-and-key",
+   "valid": true,
+   "description": "unknown kind and unknown key 40: must be preserved",
+   "cbor": "a6014838d5de92bd42e175026967656f5f706f696e7403684c6f636174696f6e048218340d05f41828646b657074"
+  },
+  {
+   "id": "short-field-id",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "field_id is 7 bytes",
+   "cbor": "a5014789afe38292a1930268757365726e616d650368557365726e616d650463756c6905f4"
+  },
+  {
+   "id": "kind-not-text",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "kind is an integer",
+   "cbor": "a5014889afe38292a1933a02030368557365726e616d650463756c6905f4"
+  },
+  {
+   "id": "sensitive-missing",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "required key 5 (sensitive) is missing",
+   "cbor": "a4014889afe38292a1933a0268757365726e616d650368557365726e616d650463756c69"
+  },
+  {
+   "id": "section-wrong-type",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "section is a number",
+   "cbor": "a60148e376d8a703c74590026870617373776f7264036850617373776f726404781c636f727265637420686f727365206261747465727920737461706c6505f50601"
+  },
+  {
+   "id": "float-value",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "a map value is a floating-point number",
+   "cbor": "a6014889afe38292a1933a0268757365726e616d650368557365726e616d650463756c6905f4190fa0f93c00"
+  },
+  {
+   "id": "trailing-byte",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "one extra byte (0x00) after the top-level item",
+   "cbor": "a5014889afe38292a1933a0268757365726e616d650368557365726e616d650463756c6905f400"
+  }
+ ]
+}

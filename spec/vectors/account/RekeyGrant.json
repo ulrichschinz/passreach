@@ -1,0 +1,72 @@
+{
+ "structure": "RekeyGrant",
+ "format": "cbor",
+ "schema": "closed",
+ "crypto": "placeholder",
+ "provisional": [],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "basic",
+   "valid": true,
+   "description": "new URK and ASK for a remaining device",
+   "cbor": "86006b72656b65792d6772616e7450e925e19216b213b4c2e8e88780af13790158207a5b385e45df2502113ec5a1f919c2e986e9ffd8c9e9a36c263578be07db91165820858f29e5f05bf27313c3aa98324f64a605f982ea2953bdd962c9624954464aa8"
+  },
+  {
+   "id": "short-urk",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "URK is 16 bytes",
+   "cbor": "86006b72656b65792d6772616e7450e925e19216b213b4c2e8e88780af137901507a5b385e45df2502113ec5a1f919c2e95820858f29e5f05bf27313c3aa98324f64a605f982ea2953bdd962c9624954464aa8"
+  },
+  {
+   "id": "null-ask",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "ASK must always be present (new or unchanged)",
+   "cbor": "86006b72656b65792d6772616e7450e925e19216b213b4c2e8e88780af13790158207a5b385e45df2502113ec5a1f919c2e986e9ffd8c9e9a36c263578be07db9116f6"
+  },
+  {
+   "id": "wrong-suite",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "suite_id is 1; only the draft suite 0 is valid before release 1.0",
+   "cbor": "86016b72656b65792d6772616e7450e925e19216b213b4c2e8e88780af13790158207a5b385e45df2502113ec5a1f919c2e986e9ffd8c9e9a36c263578be07db91165820858f29e5f05bf27313c3aa98324f64a605f982ea2953bdd962c9624954464aa8"
+  },
+  {
+   "id": "wrong-struct-type",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "struct_type names a different structure",
+   "cbor": "86006d72656b65792d6772616e742d7850e925e19216b213b4c2e8e88780af13790158207a5b385e45df2502113ec5a1f919c2e986e9ffd8c9e9a36c263578be07db91165820858f29e5f05bf27313c3aa98324f64a605f982ea2953bdd962c9624954464aa8"
+  },
+  {
+   "id": "extra-element",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "one element too many (closed schema)",
+   "cbor": "87006b72656b65792d6772616e7450e925e19216b213b4c2e8e88780af13790158207a5b385e45df2502113ec5a1f919c2e986e9ffd8c9e9a36c263578be07db91165820858f29e5f05bf27313c3aa98324f64a605f982ea2953bdd962c9624954464aa800"
+  },
+  {
+   "id": "missing-last-element",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "the last element is missing",
+   "cbor": "85006b72656b65792d6772616e7450e925e19216b213b4c2e8e88780af13790158207a5b385e45df2502113ec5a1f919c2e986e9ffd8c9e9a36c263578be07db9116"
+  },
+  {
+   "id": "float-element",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "an element is a floating-point number (floats are forbidden)",
+   "cbor": "87006b72656b65792d6772616e7450e925e19216b213b4c2e8e88780af13790158207a5b385e45df2502113ec5a1f919c2e986e9ffd8c9e9a36c263578be07db91165820858f29e5f05bf27313c3aa98324f64a605f982ea2953bdd962c9624954464aa8f93c00"
+  },
+  {
+   "id": "foreign-tag",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "an element carries tag 1 (only tag 24 is allowed)",
+   "cbor": "87006b72656b65792d6772616e7450e925e19216b213b4c2e8e88780af13790158207a5b385e45df2502113ec5a1f919c2e986e9ffd8c9e9a36c263578be07db91165820858f29e5f05bf27313c3aa98324f64a605f982ea2953bdd962c9624954464aa8c100"
+  }
+ ]
+}

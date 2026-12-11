@@ -1,0 +1,65 @@
+{
+ "structure": "KeyEnvelopeHeader",
+ "format": "cbor",
+ "schema": "closed",
+ "crypto": "none",
+ "provisional": [],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "basic",
+   "valid": true,
+   "description": "AAD of the key envelope",
+   "cbor": "84006c6b65792d656e76656c6f706550e925e19216b213b4c2e8e88780af137900"
+  },
+  {
+   "id": "epoch-too-large",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "epoch does not fit u32",
+   "cbor": "84006c6b65792d656e76656c6f706550e925e19216b213b4c2e8e88780af13791b0000000100000000"
+  },
+  {
+   "id": "wrong-suite",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "suite_id is 1; only the draft suite 0 is valid before release 1.0",
+   "cbor": "84016c6b65792d656e76656c6f706550e925e19216b213b4c2e8e88780af137900"
+  },
+  {
+   "id": "wrong-struct-type",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "struct_type names a different structure",
+   "cbor": "84006e6b65792d656e76656c6f70652d7850e925e19216b213b4c2e8e88780af137900"
+  },
+  {
+   "id": "extra-element",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "one element too many (closed schema)",
+   "cbor": "85006c6b65792d656e76656c6f706550e925e19216b213b4c2e8e88780af13790000"
+  },
+  {
+   "id": "missing-last-element",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "the last element is missing",
+   "cbor": "83006c6b65792d656e76656c6f706550e925e19216b213b4c2e8e88780af1379"
+  },
+  {
+   "id": "trailing-byte",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "one extra byte (0x00) after the top-level item",
+   "cbor": "84006c6b65792d656e76656c6f706550e925e19216b213b4c2e8e88780af13790000"
+  },
+  {
+   "id": "non-shortest-length",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "top-level length uses a one-byte argument although it is below 24 (not shortest form)",
+   "cbor": "9804006c6b65792d656e76656c6f706550e925e19216b213b4c2e8e88780af137900"
+  }
+ ]
+}

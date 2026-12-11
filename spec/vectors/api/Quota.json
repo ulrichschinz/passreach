@@ -1,0 +1,58 @@
+{
+ "structure": "Quota",
+ "format": "cbor",
+ "schema": "closed",
+ "crypto": "none",
+ "provisional": [],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "basic",
+   "valid": true,
+   "description": "used and limit in bytes",
+   "cbor": "a2011a00100000021a40000000"
+  },
+  {
+   "id": "negative-used",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "used_bytes is negative",
+   "cbor": "a20120020a"
+  },
+  {
+   "id": "limit-null",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "limit is null",
+   "cbor": "a2010102f6"
+  },
+  {
+   "id": "unknown-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "unknown key 250 (closed schema: unknown keys are rejected)",
+   "cbor": "a3011a00100000021a4000000018fa00"
+  },
+  {
+   "id": "missing-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "required key 1 is missing",
+   "cbor": "a1021a40000000"
+  },
+  {
+   "id": "non-shortest-map-key",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "first map key is encoded with a one-byte argument (not shortest form)",
+   "cbor": "a218011a00100000021a40000000"
+  },
+  {
+   "id": "float-value",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "a map value is a floating-point number",
+   "cbor": "a3011a00100000021a40000000190fa0f93c00"
+  }
+ ]
+}

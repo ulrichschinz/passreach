@@ -1,0 +1,64 @@
+{
+ "structure": "AuditEvent",
+ "format": "cbor",
+ "schema": "closed",
+ "crypto": "none",
+ "provisional": [],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "login",
+   "valid": true,
+   "description": "successful device login",
+   "cbor": "a5011102508961b64870db0048bc2a1106ad308889036e617574682e6465766963652e6f6b046a3130302e36342e302e37051a6b1b3d00"
+  },
+  {
+   "id": "no-device",
+   "valid": true,
+   "description": "failed emergency-kit login without device",
+   "cbor": "a5011202f60377617574682e656d657267656e63795f6b69742e6661696c04f6051a6b1b3d00"
+  },
+  {
+   "id": "empty-kind",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "kind is empty",
+   "cbor": "a5011102508961b64870db0048bc2a1106ad3088890360046a3130302e36342e302e37051a6b1b3d00"
+  },
+  {
+   "id": "no-time",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "time is missing",
+   "cbor": "a4011102508961b64870db0048bc2a1106ad308889036e617574682e6465766963652e6f6b046a3130302e36342e302e37"
+  },
+  {
+   "id": "unknown-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "unknown key 250 (closed schema: unknown keys are rejected)",
+   "cbor": "a6011102508961b64870db0048bc2a1106ad308889036e617574682e6465766963652e6f6b046a3130302e36342e302e37051a6b1b3d0018fa00"
+  },
+  {
+   "id": "wrong-value-type",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "value of key 1 has the wrong CBOR type",
+   "cbor": "a501410002508961b64870db0048bc2a1106ad308889036e617574682e6465766963652e6f6b046a3130302e36342e302e37051a6b1b3d00"
+  },
+  {
+   "id": "trailing-byte",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "one extra byte (0x00) after the top-level item",
+   "cbor": "a5011102508961b64870db0048bc2a1106ad308889036e617574682e6465766963652e6f6b046a3130302e36342e302e37051a6b1b3d0000"
+  },
+  {
+   "id": "non-shortest-length",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "top-level length uses a one-byte argument although it is below 24 (not shortest form)",
+   "cbor": "b805011102508961b64870db0048bc2a1106ad308889036e617574682e6465766963652e6f6b046a3130302e36342e302e37051a6b1b3d00"
+  }
+ ]
+}

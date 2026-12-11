@@ -1,0 +1,74 @@
+{
+ "structure": "MemberLogEntry",
+ "format": "cbor",
+ "schema": "closed",
+ "crypto": "none",
+ "provisional": [
+  "Phase 4 (SH-01..SH-03): sharing structures are reserved shapes"
+ ],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "member-add",
+   "valid": true,
+   "description": "admin adds a member",
+   "cbor": "8900666d656d62657250c95b899bdb0699cc5f505ecd657d1ffd0158209fbce63b167efee064d6069647249af1d2cff04a333fbf14be1d896be58d41226a6d656d6265725f616464a201507925fde58f16eef72f5633696c08c8c3026577726974651a6b1b3d0050e925e19216b213b4c2e8e88780af1379"
+  },
+  {
+   "id": "unknown-type",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "entry type is not defined",
+   "cbor": "8900666d656d62657250c95b899bdb0699cc5f505ecd657d1ffd0158209fbce63b167efee064d6069647249af1d2cff04a333fbf14be1d896be58d41226d6d656d6265725f696e76697465a201507925fde58f16eef72f5633696c08c8c3026577726974651a6b1b3d0050e925e19216b213b4c2e8e88780af1379"
+  },
+  {
+   "id": "no-signer",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "signer account is null",
+   "cbor": "8900666d656d62657250c95b899bdb0699cc5f505ecd657d1ffd0158209fbce63b167efee064d6069647249af1d2cff04a333fbf14be1d896be58d41226a6d656d6265725f616464a201507925fde58f16eef72f5633696c08c8c3026577726974651a6b1b3d00f6"
+  },
+  {
+   "id": "wrong-suite",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "suite_id is 1; only the draft suite 0 is valid before release 1.0",
+   "cbor": "8901666d656d62657250c95b899bdb0699cc5f505ecd657d1ffd0158209fbce63b167efee064d6069647249af1d2cff04a333fbf14be1d896be58d41226a6d656d6265725f616464a201507925fde58f16eef72f5633696c08c8c3026577726974651a6b1b3d0050e925e19216b213b4c2e8e88780af1379"
+  },
+  {
+   "id": "wrong-struct-type",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "struct_type names a different structure",
+   "cbor": "8900686d656d6265722d7850c95b899bdb0699cc5f505ecd657d1ffd0158209fbce63b167efee064d6069647249af1d2cff04a333fbf14be1d896be58d41226a6d656d6265725f616464a201507925fde58f16eef72f5633696c08c8c3026577726974651a6b1b3d0050e925e19216b213b4c2e8e88780af1379"
+  },
+  {
+   "id": "extra-element",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "one element too many (closed schema)",
+   "cbor": "8a00666d656d62657250c95b899bdb0699cc5f505ecd657d1ffd0158209fbce63b167efee064d6069647249af1d2cff04a333fbf14be1d896be58d41226a6d656d6265725f616464a201507925fde58f16eef72f5633696c08c8c3026577726974651a6b1b3d0050e925e19216b213b4c2e8e88780af137900"
+  },
+  {
+   "id": "missing-last-element",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "the last element is missing",
+   "cbor": "8800666d656d62657250c95b899bdb0699cc5f505ecd657d1ffd0158209fbce63b167efee064d6069647249af1d2cff04a333fbf14be1d896be58d41226a6d656d6265725f616464a201507925fde58f16eef72f5633696c08c8c3026577726974651a6b1b3d00"
+  },
+  {
+   "id": "indefinite-length",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "top-level container uses indefinite length",
+   "cbor": "9f00666d656d62657250c95b899bdb0699cc5f505ecd657d1ffd0158209fbce63b167efee064d6069647249af1d2cff04a333fbf14be1d896be58d41226a6d656d6265725f616464a201507925fde58f16eef72f5633696c08c8c3026577726974651a6b1b3d0050e925e19216b213b4c2e8e88780af1379ff"
+  },
+  {
+   "id": "float-element",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "an element is a floating-point number (floats are forbidden)",
+   "cbor": "8a00666d656d62657250c95b899bdb0699cc5f505ecd657d1ffd0158209fbce63b167efee064d6069647249af1d2cff04a333fbf14be1d896be58d41226a6d656d6265725f616464a201507925fde58f16eef72f5633696c08c8c3026577726974651a6b1b3d0050e925e19216b213b4c2e8e88780af1379f93c00"
+  }
+ ]
+}

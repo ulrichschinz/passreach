@@ -1,0 +1,64 @@
+{
+ "structure": "BlobCreateResponse",
+ "format": "cbor",
+ "schema": "closed",
+ "crypto": "none",
+ "provisional": [],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "fresh",
+   "valid": true,
+   "description": "no chunk stored yet",
+   "cbor": "a10100"
+  },
+  {
+   "id": "resume",
+   "valid": true,
+   "description": "three chunks stored",
+   "cbor": "a10103"
+  },
+  {
+   "id": "negative",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "chunk count is negative",
+   "cbor": "a10120"
+  },
+  {
+   "id": "unknown-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "unknown key 250 (closed schema: unknown keys are rejected)",
+   "cbor": "a2010018fa00"
+  },
+  {
+   "id": "missing-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "required key 1 is missing",
+   "cbor": "a0"
+  },
+  {
+   "id": "wrong-value-type",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "value of key 1 has the wrong CBOR type",
+   "cbor": "a1014100"
+  },
+  {
+   "id": "non-shortest-length",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "top-level length uses a one-byte argument although it is below 24 (not shortest form)",
+   "cbor": "b8010100"
+  },
+  {
+   "id": "indefinite-length",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "top-level container uses indefinite length",
+   "cbor": "bf0100ff"
+  }
+ ]
+}

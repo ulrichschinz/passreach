@@ -1,0 +1,58 @@
+{
+ "structure": "AuthDeviceResponse",
+ "format": "cbor",
+ "schema": "closed",
+ "crypto": "placeholder",
+ "provisional": [],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "basic",
+   "valid": true,
+   "description": "session token, 15 minutes",
+   "cbor": "a201582005d05f3bf958c31a5c3c455372410866197e812e14b5befb5db9be3f1eefc0b602190384"
+  },
+  {
+   "id": "short-token",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "token is 16 bytes",
+   "cbor": "a201500000000000000000000000000000000002190384"
+  },
+  {
+   "id": "expiry-text",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "expires_in is text",
+   "cbor": "a201582005d05f3bf958c31a5c3c455372410866197e812e14b5befb5db9be3f1eefc0b60263393030"
+  },
+  {
+   "id": "unknown-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "unknown key 250 (closed schema: unknown keys are rejected)",
+   "cbor": "a301582005d05f3bf958c31a5c3c455372410866197e812e14b5befb5db9be3f1eefc0b60219038418fa00"
+  },
+  {
+   "id": "missing-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "required key 1 is missing",
+   "cbor": "a102190384"
+  },
+  {
+   "id": "trailing-byte",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "one extra byte (0x00) after the top-level item",
+   "cbor": "a201582005d05f3bf958c31a5c3c455372410866197e812e14b5befb5db9be3f1eefc0b60219038400"
+  },
+  {
+   "id": "non-shortest-length",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "top-level length uses a one-byte argument although it is below 24 (not shortest form)",
+   "cbor": "b80201582005d05f3bf958c31a5c3c455372410866197e812e14b5befb5db9be3f1eefc0b602190384"
+  }
+ ]
+}

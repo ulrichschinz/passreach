@@ -1,0 +1,51 @@
+{
+ "structure": "MatchConfirmation",
+ "format": "cbor",
+ "schema": "open",
+ "crypto": "none",
+ "provisional": [],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "basic",
+   "valid": true,
+   "description": "user confirmed filling this item on a related host",
+   "cbor": "a401506d8b4dc56cfb441f8323d89e5511748802500fcbc3aa61385bd7b56eb3fc165cfd5703716c6f67696e2e6578616d706c652e6f7267041a6b1b3d00"
+  },
+  {
+   "id": "host-missing",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "host is missing",
+   "cbor": "a301506d8b4dc56cfb441f8323d89e5511748802500fcbc3aa61385bd7b56eb3fc165cfd57041a6b1b3d00"
+  },
+  {
+   "id": "short-item-id",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "item_id is 8 bytes",
+   "cbor": "a401506d8b4dc56cfb441f8323d89e5511748802480fcbc3aa61385bd703716c6f67696e2e6578616d706c652e6f7267041a6b1b3d00"
+  },
+  {
+   "id": "time-negative",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "time is negative",
+   "cbor": "a401506d8b4dc56cfb441f8323d89e5511748802500fcbc3aa61385bd7b56eb3fc165cfd5703716c6f67696e2e6578616d706c652e6f72670424"
+  },
+  {
+   "id": "float-value",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "a map value is a floating-point number",
+   "cbor": "a501506d8b4dc56cfb441f8323d89e5511748802500fcbc3aa61385bd7b56eb3fc165cfd5703716c6f67696e2e6578616d706c652e6f7267041a6b1b3d00190fa0f93c00"
+  },
+  {
+   "id": "trailing-byte",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "one extra byte (0x00) after the top-level item",
+   "cbor": "a401506d8b4dc56cfb441f8323d89e5511748802500fcbc3aa61385bd7b56eb3fc165cfd5703716c6f67696e2e6578616d706c652e6f7267041a6b1b3d0000"
+  }
+ ]
+}

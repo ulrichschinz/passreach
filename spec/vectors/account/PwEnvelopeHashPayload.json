@@ -1,0 +1,58 @@
+{
+ "structure": "PwEnvelopeHashPayload",
+ "format": "cbor",
+ "schema": "closed",
+ "crypto": "none",
+ "provisional": [],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "basic",
+   "valid": true,
+   "description": "hash of the whole password envelope",
+   "cbor": "a10158203368f4c79dbe9421216eb1d30ea5c9e6e340759c068dad59b52a3bf325f4a8c3"
+  },
+  {
+   "id": "long-hash",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "hash is 64 bytes (untruncated SHA-512)",
+   "cbor": "a10158403368f4c79dbe9421216eb1d30ea5c9e6e340759c068dad59b52a3bf325f4a8c3e6ca410478ceb60e85cd88b7f7a55fe77e72c9f05d04068334f100ea82026c66"
+  },
+  {
+   "id": "unknown-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "unknown key 250 (closed schema: unknown keys are rejected)",
+   "cbor": "a20158203368f4c79dbe9421216eb1d30ea5c9e6e340759c068dad59b52a3bf325f4a8c318fa00"
+  },
+  {
+   "id": "missing-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "required key 1 is missing",
+   "cbor": "a0"
+  },
+  {
+   "id": "wrong-value-type",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "value of key 1 has the wrong CBOR type",
+   "cbor": "a10107"
+  },
+  {
+   "id": "non-shortest-map-key",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "first map key is encoded with a one-byte argument (not shortest form)",
+   "cbor": "a1180158203368f4c79dbe9421216eb1d30ea5c9e6e340759c068dad59b52a3bf325f4a8c3"
+  },
+  {
+   "id": "float-value",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "a map value is a floating-point number",
+   "cbor": "a20158203368f4c79dbe9421216eb1d30ea5c9e6e340759c068dad59b52a3bf325f4a8c3190fa0f93c00"
+  }
+ ]
+}

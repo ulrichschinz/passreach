@@ -1,0 +1,73 @@
+{
+ "structure": "StateList",
+ "format": "cbor",
+ "schema": "closed",
+ "crypto": "none",
+ "provisional": [],
+ "rules": [
+  "state-list-sorted-unique"
+ ],
+ "vectors": [
+  {
+   "id": "three-items",
+   "valid": true,
+   "description": "state after commit 2 (state_root = H of these bytes)",
+   "cbor": "8383500fcbc3aa61385bd7b56eb3fc165cfd57015820f7b7de7a25d9f9a0d2d7ce05833c4b4452cb45e43ec6387078b0bdd80b89d7db83503784cb7cfad43e90d7a63e9fe6cb412303582042c121ae60c0990987f05be594d822705a188f950c56608836f4eda9aec376c683508297fa3959966e567dc4316b7af3039202582052892ace3e97a6c3c228a70aa556354a0a74606af1f846b62830e1940bd37320"
+  },
+  {
+   "id": "empty",
+   "valid": true,
+   "description": "empty vault: state_root = H(0x80)",
+   "cbor": "80"
+  },
+  {
+   "id": "entry-without-hash",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "an entry lacks the record hash",
+   "cbor": "8383500fcbc3aa61385bd7b56eb3fc165cfd57015820f7b7de7a25d9f9a0d2d7ce05833c4b4452cb45e43ec6387078b0bdd80b89d7db82503784cb7cfad43e90d7a63e9fe6cb41230383508297fa3959966e567dc4316b7af3039202582052892ace3e97a6c3c228a70aa556354a0a74606af1f846b62830e1940bd37320"
+  },
+  {
+   "id": "entry-is-map",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "an entry is a map",
+   "cbor": "83a1010083503784cb7cfad43e90d7a63e9fe6cb412303582042c121ae60c0990987f05be594d822705a188f950c56608836f4eda9aec376c683508297fa3959966e567dc4316b7af3039202582052892ace3e97a6c3c228a70aa556354a0a74606af1f846b62830e1940bd37320"
+  },
+  {
+   "id": "revision-zero",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "an entry has revision 0",
+   "cbor": "8383500fcbc3aa61385bd7b56eb3fc165cfd57005820f7b7de7a25d9f9a0d2d7ce05833c4b4452cb45e43ec6387078b0bdd80b89d7db83503784cb7cfad43e90d7a63e9fe6cb412303582042c121ae60c0990987f05be594d822705a188f950c56608836f4eda9aec376c683508297fa3959966e567dc4316b7af3039202582052892ace3e97a6c3c228a70aa556354a0a74606af1f846b62830e1940bd37320"
+  },
+  {
+   "id": "unsorted",
+   "valid": false,
+   "fails": "rule",
+   "reason": "entries are not sorted by item_id (state_root would differ between clients)",
+   "cbor": "8383508297fa3959966e567dc4316b7af3039202582052892ace3e97a6c3c228a70aa556354a0a74606af1f846b62830e1940bd3732083503784cb7cfad43e90d7a63e9fe6cb412303582042c121ae60c0990987f05be594d822705a188f950c56608836f4eda9aec376c683500fcbc3aa61385bd7b56eb3fc165cfd57015820f7b7de7a25d9f9a0d2d7ce05833c4b4452cb45e43ec6387078b0bdd80b89d7db"
+  },
+  {
+   "id": "item-twice",
+   "valid": false,
+   "fails": "rule",
+   "reason": "an item appears twice",
+   "cbor": "8483500fcbc3aa61385bd7b56eb3fc165cfd57015820f7b7de7a25d9f9a0d2d7ce05833c4b4452cb45e43ec6387078b0bdd80b89d7db83500fcbc3aa61385bd7b56eb3fc165cfd57015820f7b7de7a25d9f9a0d2d7ce05833c4b4452cb45e43ec6387078b0bdd80b89d7db83503784cb7cfad43e90d7a63e9fe6cb412303582042c121ae60c0990987f05be594d822705a188f950c56608836f4eda9aec376c683508297fa3959966e567dc4316b7af3039202582052892ace3e97a6c3c228a70aa556354a0a74606af1f846b62830e1940bd37320"
+  },
+  {
+   "id": "trailing-byte",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "one extra byte (0x00) after the top-level item",
+   "cbor": "8383500fcbc3aa61385bd7b56eb3fc165cfd57015820f7b7de7a25d9f9a0d2d7ce05833c4b4452cb45e43ec6387078b0bdd80b89d7db83503784cb7cfad43e90d7a63e9fe6cb412303582042c121ae60c0990987f05be594d822705a188f950c56608836f4eda9aec376c683508297fa3959966e567dc4316b7af3039202582052892ace3e97a6c3c228a70aa556354a0a74606af1f846b62830e1940bd3732000"
+  },
+  {
+   "id": "non-shortest-length",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "top-level length uses a one-byte argument although it is below 24 (not shortest form)",
+   "cbor": "980383500fcbc3aa61385bd7b56eb3fc165cfd57015820f7b7de7a25d9f9a0d2d7ce05833c4b4452cb45e43ec6387078b0bdd80b89d7db83503784cb7cfad43e90d7a63e9fe6cb412303582042c121ae60c0990987f05be594d822705a188f950c56608836f4eda9aec376c683508297fa3959966e567dc4316b7af3039202582052892ace3e97a6c3c228a70aa556354a0a74606af1f846b62830e1940bd37320"
+  }
+ ]
+}

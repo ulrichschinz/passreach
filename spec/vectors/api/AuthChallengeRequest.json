@@ -1,0 +1,58 @@
+{
+ "structure": "AuthChallengeRequest",
+ "format": "cbor",
+ "schema": "closed",
+ "crypto": "none",
+ "provisional": [],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "basic",
+   "valid": true,
+   "description": "device asks for a nonce",
+   "cbor": "a101508961b64870db0048bc2a1106ad308889"
+  },
+  {
+   "id": "account-and-device",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "device_id is a list",
+   "cbor": "a1018250e925e19216b213b4c2e8e88780af1379508961b64870db0048bc2a1106ad308889"
+  },
+  {
+   "id": "unknown-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "unknown key 250 (closed schema: unknown keys are rejected)",
+   "cbor": "a201508961b64870db0048bc2a1106ad30888918fa00"
+  },
+  {
+   "id": "missing-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "required key 1 is missing",
+   "cbor": "a0"
+  },
+  {
+   "id": "wrong-value-type",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "value of key 1 has the wrong CBOR type",
+   "cbor": "a10107"
+  },
+  {
+   "id": "trailing-byte",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "one extra byte (0x00) after the top-level item",
+   "cbor": "a101508961b64870db0048bc2a1106ad30888900"
+  },
+  {
+   "id": "non-shortest-length",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "top-level length uses a one-byte argument although it is below 24 (not shortest form)",
+   "cbor": "b80101508961b64870db0048bc2a1106ad308889"
+  }
+ ]
+}

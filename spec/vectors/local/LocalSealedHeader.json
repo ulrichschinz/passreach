@@ -1,0 +1,67 @@
+{
+ "structure": "LocalSealedHeader",
+ "format": "cbor",
+ "schema": "closed",
+ "crypto": "none",
+ "provisional": [
+  "F-03g/F-03i: key holding and unlock paths in the extension"
+ ],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "basic",
+   "valid": true,
+   "description": "AAD of a local seal",
+   "cbor": "84006c6c6f63616c2d7365616c656450e925e19216b213b4c2e8e88780af13796b6465766963652d6b657973"
+  },
+  {
+   "id": "unknown-purpose",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "purpose is not registered",
+   "cbor": "84006c6c6f63616c2d7365616c656450e925e19216b213b4c2e8e88780af1379656361636865"
+  },
+  {
+   "id": "wrong-suite",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "suite_id is 1; only the draft suite 0 is valid before release 1.0",
+   "cbor": "84016c6c6f63616c2d7365616c656450e925e19216b213b4c2e8e88780af13796b6465766963652d6b657973"
+  },
+  {
+   "id": "wrong-struct-type",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "struct_type names a different structure",
+   "cbor": "84006e6c6f63616c2d7365616c65642d7850e925e19216b213b4c2e8e88780af13796b6465766963652d6b657973"
+  },
+  {
+   "id": "extra-element",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "one element too many (closed schema)",
+   "cbor": "85006c6c6f63616c2d7365616c656450e925e19216b213b4c2e8e88780af13796b6465766963652d6b65797300"
+  },
+  {
+   "id": "missing-last-element",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "the last element is missing",
+   "cbor": "83006c6c6f63616c2d7365616c656450e925e19216b213b4c2e8e88780af1379"
+  },
+  {
+   "id": "undefined-element",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "an element is the simple value 'undefined'",
+   "cbor": "85006c6c6f63616c2d7365616c656450e925e19216b213b4c2e8e88780af13796b6465766963652d6b657973f7"
+  },
+  {
+   "id": "trailing-byte",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "one extra byte (0x00) after the top-level item",
+   "cbor": "84006c6c6f63616c2d7365616c656450e925e19216b213b4c2e8e88780af13796b6465766963652d6b65797300"
+  }
+ ]
+}

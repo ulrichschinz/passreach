@@ -1,0 +1,58 @@
+{
+ "structure": "AuditResponse",
+ "format": "cbor",
+ "schema": "closed",
+ "crypto": "none",
+ "provisional": [],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "basic",
+   "valid": true,
+   "description": "one event",
+   "cbor": "a10181a5011102508961b64870db0048bc2a1106ad308889036e617574682e6465766963652e6f6b046a3130302e36342e302e37051a6b1b3d00"
+  },
+  {
+   "id": "event-ids-only",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "list holds bare ids",
+   "cbor": "a1018111"
+  },
+  {
+   "id": "unknown-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "unknown key 250 (closed schema: unknown keys are rejected)",
+   "cbor": "a20181a5011102508961b64870db0048bc2a1106ad308889036e617574682e6465766963652e6f6b046a3130302e36342e302e37051a6b1b3d0018fa00"
+  },
+  {
+   "id": "missing-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "required key 1 is missing",
+   "cbor": "a0"
+  },
+  {
+   "id": "wrong-value-type",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "value of key 1 has the wrong CBOR type",
+   "cbor": "a10107"
+  },
+  {
+   "id": "indefinite-length",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "top-level container uses indefinite length",
+   "cbor": "bf0181a5011102508961b64870db0048bc2a1106ad308889036e617574682e6465766963652e6f6b046a3130302e36342e302e37051a6b1b3d00ff"
+  },
+  {
+   "id": "duplicate-map-key",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "the last map key occurs twice",
+   "cbor": "a20181a5011102508961b64870db0048bc2a1106ad308889036e617574682e6465766963652e6f6b046a3130302e36342e302e37051a6b1b3d000181a5011102508961b64870db0048bc2a1106ad308889036e617574682e6465766963652e6f6b046a3130302e36342e302e37051a6b1b3d00"
+  }
+ ]
+}

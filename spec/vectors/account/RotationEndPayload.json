@@ -1,0 +1,65 @@
+{
+ "structure": "RotationEndPayload",
+ "format": "cbor",
+ "schema": "closed",
+ "crypto": "none",
+ "provisional": [],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "basic",
+   "valid": true,
+   "description": "epoch 1 complete",
+   "cbor": "a10101"
+  },
+  {
+   "id": "epoch-too-large",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "epoch does not fit u32",
+   "cbor": "a1011b0000000100000000"
+  },
+  {
+   "id": "two-epochs",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "epoch is an array",
+   "cbor": "a101820102"
+  },
+  {
+   "id": "unknown-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "unknown key 250 (closed schema: unknown keys are rejected)",
+   "cbor": "a2010118fa00"
+  },
+  {
+   "id": "missing-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "required key 1 is missing",
+   "cbor": "a0"
+  },
+  {
+   "id": "wrong-value-type",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "value of key 1 has the wrong CBOR type",
+   "cbor": "a1014100"
+  },
+  {
+   "id": "non-shortest-map-key",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "first map key is encoded with a one-byte argument (not shortest form)",
+   "cbor": "a1180101"
+  },
+  {
+   "id": "float-value",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "a map value is a floating-point number",
+   "cbor": "a20101190fa0f93c00"
+  }
+ ]
+}

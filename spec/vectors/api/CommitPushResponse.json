@@ -1,0 +1,58 @@
+{
+ "structure": "CommitPushResponse",
+ "format": "cbor",
+ "schema": "closed",
+ "crypto": "none",
+ "provisional": [],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "basic",
+   "valid": true,
+   "description": "new head",
+   "cbor": "a10182015820f445383433a05c172a24c2f4c1082251f872a0bf1f19b5afc84e069283ef1c69"
+  },
+  {
+   "id": "head-counter-only",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "head lacks the hash",
+   "cbor": "a1018101"
+  },
+  {
+   "id": "unknown-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "unknown key 250 (closed schema: unknown keys are rejected)",
+   "cbor": "a20182015820f445383433a05c172a24c2f4c1082251f872a0bf1f19b5afc84e069283ef1c6918fa00"
+  },
+  {
+   "id": "missing-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "required key 1 is missing",
+   "cbor": "a0"
+  },
+  {
+   "id": "wrong-value-type",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "value of key 1 has the wrong CBOR type",
+   "cbor": "a10107"
+  },
+  {
+   "id": "duplicate-map-key",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "the last map key occurs twice",
+   "cbor": "a20182015820f445383433a05c172a24c2f4c1082251f872a0bf1f19b5afc84e069283ef1c690182015820f445383433a05c172a24c2f4c1082251f872a0bf1f19b5afc84e069283ef1c69"
+  },
+  {
+   "id": "text-map-key",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "a map key is a text string (keys are integers or 16-byte ids)",
+   "cbor": "a20182015820f445383433a05c172a24c2f4c1082251f872a0bf1f19b5afc84e069283ef1c69617800"
+  }
+ ]
+}

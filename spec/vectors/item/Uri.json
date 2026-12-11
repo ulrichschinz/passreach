@@ -1,0 +1,63 @@
+{
+ "structure": "Uri",
+ "format": "cbor",
+ "schema": "open",
+ "crypto": "none",
+ "provisional": [],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "host",
+   "valid": true,
+   "description": "explicit host mode",
+   "cbor": "a201781968747470733a2f2f6578616d706c652e636f6d2f6c6f67696e0264686f7374"
+  },
+  {
+   "id": "default",
+   "valid": true,
+   "description": "match mode omitted (default host)",
+   "cbor": "a101781968747470733a2f2f6578616d706c652e636f6d2f6c6f67696e"
+  },
+  {
+   "id": "future-mode",
+   "valid": true,
+   "description": "unknown match mode is preserved (and never matches)",
+   "cbor": "a301781968747470733a2f2f6578616d706c652e636f6d2f6c6f67696e0264676c6f620701"
+  },
+  {
+   "id": "uri-missing",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "uri is missing",
+   "cbor": "a10264686f7374"
+  },
+  {
+   "id": "uri-bytes",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "uri is a byte string",
+   "cbor": "a1015368747470733a2f2f6578616d706c652e636f6d"
+  },
+  {
+   "id": "mode-number",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "match mode is a number",
+   "cbor": "a201781968747470733a2f2f6578616d706c652e636f6d2f6c6f67696e0200"
+  },
+  {
+   "id": "float-value",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "a map value is a floating-point number",
+   "cbor": "a301781968747470733a2f2f6578616d706c652e636f6d2f6c6f67696e0264686f7374190fa0f93c00"
+  },
+  {
+   "id": "trailing-byte",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "one extra byte (0x00) after the top-level item",
+   "cbor": "a201781968747470733a2f2f6578616d706c652e636f6d2f6c6f67696e0264686f737400"
+  }
+ ]
+}

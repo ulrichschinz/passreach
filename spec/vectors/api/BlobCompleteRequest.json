@@ -1,0 +1,58 @@
+{
+ "structure": "BlobCompleteRequest",
+ "format": "cbor",
+ "schema": "closed",
+ "crypto": "none",
+ "provisional": [],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "basic",
+   "valid": true,
+   "description": "SHA-512 of the ciphertext",
+   "cbor": "a101584078dfec637347c509fe8d78d55efbd28fa1666f146e3a964b7eda2551e6f36bf29b57266584fa47306ba7332e246e9d4406c5a72a9e609e2eca6e36a6ff505f36"
+  },
+  {
+   "id": "truncated-hash",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "hash is truncated to 32 bytes (the full SHA-512 is required here)",
+   "cbor": "a101582078dfec637347c509fe8d78d55efbd28fa1666f146e3a964b7eda2551e6f36bf2"
+  },
+  {
+   "id": "unknown-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "unknown key 250 (closed schema: unknown keys are rejected)",
+   "cbor": "a201584078dfec637347c509fe8d78d55efbd28fa1666f146e3a964b7eda2551e6f36bf29b57266584fa47306ba7332e246e9d4406c5a72a9e609e2eca6e36a6ff505f3618fa00"
+  },
+  {
+   "id": "missing-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "required key 1 is missing",
+   "cbor": "a0"
+  },
+  {
+   "id": "wrong-value-type",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "value of key 1 has the wrong CBOR type",
+   "cbor": "a10107"
+  },
+  {
+   "id": "non-shortest-length",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "top-level length uses a one-byte argument although it is below 24 (not shortest form)",
+   "cbor": "b80101584078dfec637347c509fe8d78d55efbd28fa1666f146e3a964b7eda2551e6f36bf29b57266584fa47306ba7332e246e9d4406c5a72a9e609e2eca6e36a6ff505f36"
+  },
+  {
+   "id": "indefinite-length",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "top-level container uses indefinite length",
+   "cbor": "bf01584078dfec637347c509fe8d78d55efbd28fa1666f146e3a964b7eda2551e6f36bf29b57266584fa47306ba7332e246e9d4406c5a72a9e609e2eca6e36a6ff505f36ff"
+  }
+ ]
+}

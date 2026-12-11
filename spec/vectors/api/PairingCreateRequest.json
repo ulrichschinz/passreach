@@ -1,0 +1,58 @@
+{
+ "structure": "PairingCreateRequest",
+ "format": "cbor",
+ "schema": "closed",
+ "crypto": "none",
+ "provisional": [],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "basic",
+   "valid": true,
+   "description": "mailbox id derived from the pairing secret",
+   "cbor": "a1015026d7130794404172dc43464599c4533b"
+  },
+  {
+   "id": "secret-sent",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "the 20-byte pairing secret was sent instead of the 16-byte id",
+   "cbor": "a10154803a5558cb04bea411ad70a0cfe4f5dd1b83f8c7"
+  },
+  {
+   "id": "unknown-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "unknown key 250 (closed schema: unknown keys are rejected)",
+   "cbor": "a2015026d7130794404172dc43464599c4533b18fa00"
+  },
+  {
+   "id": "missing-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "required key 1 is missing",
+   "cbor": "a0"
+  },
+  {
+   "id": "wrong-value-type",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "value of key 1 has the wrong CBOR type",
+   "cbor": "a10107"
+  },
+  {
+   "id": "non-shortest-length",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "top-level length uses a one-byte argument although it is below 24 (not shortest form)",
+   "cbor": "b801015026d7130794404172dc43464599c4533b"
+  },
+  {
+   "id": "indefinite-length",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "top-level container uses indefinite length",
+   "cbor": "bf015026d7130794404172dc43464599c4533bff"
+  }
+ ]
+}

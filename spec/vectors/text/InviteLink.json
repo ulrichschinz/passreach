@@ -1,0 +1,35 @@
+{
+ "structure": "InviteLink",
+ "format": "invite-link",
+ "crypto": "none",
+ "provisional": [],
+ "vectors": [
+  {
+   "id": "basic",
+   "valid": true,
+   "description": "server URLs, fingerprint, invite token",
+   "text": "passreach:invite?u=https%3A%2F%2Fpassreach.tail1234.ts.net,https%3A%2F%2F192.168.1.10%3A8443&f=74IYKO6K3HOYOLTDPQ5LBITMVSU4Y4BT5TYRXKY3ZJDPFHKETIBA&t=MACSMAUYBYVXFIYHARXBF2COTEC6PXAF47XXYSBD37EU5NQ63KMA"
+  },
+  {
+   "id": "no-fingerprint",
+   "valid": false,
+   "fails": "format",
+   "reason": "server fingerprint is missing (server could not be pinned)",
+   "text": "passreach:invite?u=https%3A%2F%2Fpassreach.tail1234.ts.net,https%3A%2F%2F192.168.1.10%3A8443&t=MACSMAUYBYVXFIYHARXBF2COTEC6PXAF47XXYSBD37EU5NQ63KMA"
+  },
+  {
+   "id": "wrong-action",
+   "valid": false,
+   "fails": "format",
+   "reason": "action is pair",
+   "text": "passreach:pair?u=https%3A%2F%2Fpassreach.tail1234.ts.net,https%3A%2F%2F192.168.1.10%3A8443&f=74IYKO6K3HOYOLTDPQ5LBITMVSU4Y4BT5TYRXKY3ZJDPFHKETIBA&t=MACSMAUYBYVXFIYHARXBF2COTEC6PXAF47XXYSBD37EU5NQ63KMA"
+  },
+  {
+   "id": "short-token",
+   "valid": false,
+   "fails": "format",
+   "reason": "token is truncated",
+   "text": "passreach:invite?u=https%3A%2F%2Fpassreach.tail1234.ts.net,https%3A%2F%2F192.168.1.10%3A8443&f=74IYKO6K3HOYOLTDPQ5LBITMVSU4Y4BT5TYRXKY3ZJDPFHKETIBA&t=MACSMAUYBYVXFIYHARXBF2COTEC6PXAF47XXYSBD37"
+  }
+ ]
+}

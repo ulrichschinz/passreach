@@ -1,0 +1,620 @@
+{
+ "format_version": "draft-0",
+ "structures": [
+  {
+   "structure": "AccountResponse",
+   "file": "api/AccountResponse.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "AccountSettingsBody",
+   "file": "item/AccountSettingsBody.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "AeadSealed",
+   "file": "common/AeadSealed.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "AppLink",
+   "file": "item/AppLink.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "AskText",
+   "file": "text/AskText.json",
+   "format": "ask-text"
+  },
+  {
+   "structure": "Attachment",
+   "file": "item/Attachment.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "AuditEvent",
+   "file": "api/AuditEvent.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "AuditResponse",
+   "file": "api/AuditResponse.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "AuthChallengeRequest",
+   "file": "api/AuthChallengeRequest.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "AuthChallengeResponse",
+   "file": "api/AuthChallengeResponse.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "AuthDeviceRequest",
+   "file": "api/AuthDeviceRequest.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "AuthDeviceResponse",
+   "file": "api/AuthDeviceResponse.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "AuthEmergencyKitRequest",
+   "file": "api/AuthEmergencyKitRequest.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "AuthEmergencyKitResponse",
+   "file": "api/AuthEmergencyKitResponse.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "AuthSigInput",
+   "file": "session/AuthSigInput.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "BlobCompleteRequest",
+   "file": "api/BlobCompleteRequest.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "BlobCreateRequest",
+   "file": "api/BlobCreateRequest.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "BlobCreateResponse",
+   "file": "api/BlobCreateResponse.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "BootstrapResponse",
+   "file": "api/BootstrapResponse.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "ChainAppendRequest",
+   "file": "api/ChainAppendRequest.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "ChainAppendResponse",
+   "file": "api/ChainAppendResponse.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "ChainDeviceAdd",
+   "file": "account/ChainDeviceAdd.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "ChainDeviceAddRecovery",
+   "file": "account/ChainDeviceAddRecovery.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "ChainDeviceRevoke",
+   "file": "account/ChainDeviceRevoke.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "ChainEntry",
+   "file": "account/ChainEntry.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "ChainEvent",
+   "file": "api/ChainEvent.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "ChainGenesis",
+   "file": "account/ChainGenesis.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "ChainHead",
+   "file": "common/ChainHead.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "ChainIdentityRotate",
+   "file": "account/ChainIdentityRotate.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "ChainListResponse",
+   "file": "api/ChainListResponse.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "ChainPwEnvelopeHash",
+   "file": "account/ChainPwEnvelopeHash.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "ChainRecoveryRevoke",
+   "file": "account/ChainRecoveryRevoke.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "ChainRecoverySet",
+   "file": "account/ChainRecoverySet.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "ChainRotationBegin",
+   "file": "account/ChainRotationBegin.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "ChainRotationEnd",
+   "file": "account/ChainRotationEnd.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "ChainSecurityState",
+   "file": "account/ChainSecurityState.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "Commit",
+   "file": "vault/Commit.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "CommitOp",
+   "file": "vault/CommitOp.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "CommitPushRequest",
+   "file": "api/CommitPushRequest.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "CommitPushResponse",
+   "file": "api/CommitPushResponse.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "CommitsResponse",
+   "file": "api/CommitsResponse.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "Conflict",
+   "file": "item/Conflict.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "ContactBody",
+   "file": "item/ContactBody.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "ContactCard",
+   "file": "sharing/ContactCard.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "CreateAccountRequest",
+   "file": "api/CreateAccountRequest.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "CreateAccountResponse",
+   "file": "api/CreateAccountResponse.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "CreateVaultRequest",
+   "file": "api/CreateVaultRequest.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "DeviceCert",
+   "file": "account/DeviceCert.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "DeviceGrant",
+   "file": "api/DeviceGrant.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "DeviceInfo",
+   "file": "api/DeviceInfo.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "DeviceKeys",
+   "file": "local/DeviceKeys.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "DeviceRevokePayload",
+   "file": "account/DeviceRevokePayload.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "DevicesResponse",
+   "file": "api/DevicesResponse.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "EmptyBody",
+   "file": "api/EmptyBody.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "EnvelopeUpdateRequest",
+   "file": "api/EnvelopeUpdateRequest.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "ErrorBody",
+   "file": "api/ErrorBody.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "Field",
+   "file": "item/Field.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "GenesisPayload",
+   "file": "account/GenesisPayload.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "GrantsResponse",
+   "file": "api/GrantsResponse.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "HealthResponse",
+   "file": "api/HealthResponse.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "IdentityKeys",
+   "file": "account/IdentityKeys.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "IdentityRotatePayload",
+   "file": "account/IdentityRotatePayload.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "InviteLink",
+   "file": "text/InviteLink.json",
+   "format": "invite-link"
+  },
+  {
+   "structure": "ItemBody",
+   "file": "item/ItemBody.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "KdfParams",
+   "file": "account/KdfParams.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "KeyEnvelope",
+   "file": "account/KeyEnvelope.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "KeyEnvelopeHeader",
+   "file": "account/KeyEnvelopeHeader.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "KitLink",
+   "file": "text/KitLink.json",
+   "format": "kit-link"
+  },
+  {
+   "structure": "LocalSealed",
+   "file": "local/LocalSealed.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "LocalSealedHeader",
+   "file": "local/LocalSealedHeader.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "MatchConfirmation",
+   "file": "item/MatchConfirmation.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "MemberLogEntry",
+   "file": "sharing/MemberLogEntry.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "MemberPayload",
+   "file": "sharing/MemberPayload.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "PaddedPlaintext",
+   "file": "text/PaddedPlaintext.json",
+   "format": "padded-plaintext"
+  },
+  {
+   "structure": "PairingCreateRequest",
+   "file": "api/PairingCreateRequest.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "PairingHandover",
+   "file": "api/PairingHandover.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "PairingHello",
+   "file": "api/PairingHello.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "PairingLink",
+   "file": "text/PairingLink.json",
+   "format": "pairing-link"
+  },
+  {
+   "structure": "PairingMacInput",
+   "file": "pairing/PairingMacInput.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "PairingPayload",
+   "file": "pairing/PairingPayload.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "PairingStatusResponse",
+   "file": "api/PairingStatusResponse.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "PairingTranscript",
+   "file": "pairing/PairingTranscript.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "Passkey",
+   "file": "item/Passkey.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "PasswordHistoryEntry",
+   "file": "item/PasswordHistoryEntry.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "PinSlot",
+   "file": "local/PinSlot.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "PinSlotHeader",
+   "file": "local/PinSlotHeader.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "PwEnvelope",
+   "file": "account/PwEnvelope.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "PwEnvelopeHashPayload",
+   "file": "account/PwEnvelopeHashPayload.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "PwEnvelopeHeader",
+   "file": "account/PwEnvelopeHeader.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "Quota",
+   "file": "api/Quota.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "Record",
+   "file": "vault/Record.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "RecordHeader",
+   "file": "vault/RecordHeader.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "RecordResponse",
+   "file": "api/RecordResponse.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "RecoveryEnvelope",
+   "file": "account/RecoveryEnvelope.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "RecoveryEnvelopeHeader",
+   "file": "account/RecoveryEnvelopeHeader.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "RecoverySetPayload",
+   "file": "account/RecoverySetPayload.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "RekeyGrant",
+   "file": "account/RekeyGrant.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "RekeyRequest",
+   "file": "api/RekeyRequest.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "RotationBeginPayload",
+   "file": "account/RotationBeginPayload.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "RotationEndPayload",
+   "file": "account/RotationEndPayload.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "SasInput",
+   "file": "pairing/SasInput.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "SealInfo",
+   "file": "common/SealInfo.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "SealedTo",
+   "file": "common/SealedTo.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "SecurityStatePayload",
+   "file": "account/SecurityStatePayload.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "ServerInfoResponse",
+   "file": "api/ServerInfoResponse.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "ServerLimits",
+   "file": "api/ServerLimits.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "ServerResponseSigInput",
+   "file": "session/ServerResponseSigInput.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "SigilOverride",
+   "file": "item/SigilOverride.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "SignedChainEntry",
+   "file": "account/SignedChainEntry.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "SignedCommit",
+   "file": "vault/SignedCommit.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "SignedContactCard",
+   "file": "sharing/SignedContactCard.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "SignedMemberLogEntry",
+   "file": "sharing/SignedMemberLogEntry.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "SignedVaultKeyGrant",
+   "file": "sharing/SignedVaultKeyGrant.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "SnapshotResponse",
+   "file": "api/SnapshotResponse.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "StateList",
+   "file": "vault/StateList.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "StoredGrant",
+   "file": "api/StoredGrant.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "Uri",
+   "file": "item/Uri.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "VaultEvent",
+   "file": "api/VaultEvent.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "VaultGenesis",
+   "file": "api/VaultGenesis.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "VaultHead",
+   "file": "common/VaultHead.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "VaultInfo",
+   "file": "api/VaultInfo.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "VaultKeyGrant",
+   "file": "sharing/VaultKeyGrant.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "VaultKeysBody",
+   "file": "item/VaultKeysBody.json",
+   "format": "cbor"
+  }
+ ]
+}

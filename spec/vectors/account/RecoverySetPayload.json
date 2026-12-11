@@ -1,0 +1,60 @@
+{
+ "structure": "RecoverySetPayload",
+ "format": "cbor",
+ "schema": "closed",
+ "crypto": "none",
+ "provisional": [
+  "R-01: recovery code"
+ ],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "basic",
+   "valid": true,
+   "description": "hash of the recovery envelope",
+   "cbor": "a1015820539d138c7192a23d2eb291ad11182ed7bd1f7f0f5dbba35a923a4ec0ae0d4a6a"
+  },
+  {
+   "id": "short-hash",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "hash is 16 bytes",
+   "cbor": "a1015000000000000000000000000000000000"
+  },
+  {
+   "id": "unknown-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "unknown key 250 (closed schema: unknown keys are rejected)",
+   "cbor": "a2015820539d138c7192a23d2eb291ad11182ed7bd1f7f0f5dbba35a923a4ec0ae0d4a6a18fa00"
+  },
+  {
+   "id": "missing-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "required key 1 is missing",
+   "cbor": "a0"
+  },
+  {
+   "id": "wrong-value-type",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "value of key 1 has the wrong CBOR type",
+   "cbor": "a10107"
+  },
+  {
+   "id": "non-shortest-map-key",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "first map key is encoded with a one-byte argument (not shortest form)",
+   "cbor": "a118015820539d138c7192a23d2eb291ad11182ed7bd1f7f0f5dbba35a923a4ec0ae0d4a6a"
+  },
+  {
+   "id": "float-value",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "a map value is a floating-point number",
+   "cbor": "a2015820539d138c7192a23d2eb291ad11182ed7bd1f7f0f5dbba35a923a4ec0ae0d4a6a190fa0f93c00"
+  }
+ ]
+}

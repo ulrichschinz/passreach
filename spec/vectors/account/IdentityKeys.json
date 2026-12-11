@@ -1,0 +1,74 @@
+{
+ "structure": "IdentityKeys",
+ "format": "cbor",
+ "schema": "closed",
+ "crypto": "placeholder",
+ "provisional": [
+  "F-03b/F-03c: private keys as seeds; sizes are assumptions"
+ ],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "basic",
+   "valid": true,
+   "description": "seeds of IK_sig and IK_kem",
+   "cbor": "84006d6964656e746974792d6b6579735850beed6b6ce88d6fe5b9ee9430a5998a61871b2ec6a6b948c472db405c6971820cab65976ad340cb15776ddd9140d957764b8b5961dee6400f9d12d8b479f634901590e8759748bfd642cefeb58e47188d58707ca3bba42f57a1be99b260fcf83f92fa8e9f12b44627252f6cc380df86ad31c6d7867d25952c638aaffee3ddb12cd37ad5594d9aeb5440029762333d94a83752f26f9010bc6c41b1ba5ddb20b1a0fa58dbcf28f6d376ee5b1da7d7f79e0bf35428caa2eded9c3458f0d8038679dcf820"
+  },
+  {
+   "id": "short-sig-seed",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "IK_sig seed has the wrong length",
+   "cbor": "84006d6964656e746974792d6b65797358207a03b47ee1132d80f06a5eee8615b29df68d4325690fa4bc3c31ad32cf08904558707ca3bba42f57a1be99b260fcf83f92fa8e9f12b44627252f6cc380df86ad31c6d7867d25952c638aaffee3ddb12cd37ad5594d9aeb5440029762333d94a83752f26f9010bc6c41b1ba5ddb20b1a0fa58dbcf28f6d376ee5b1da7d7f79e0bf35428caa2eded9c3458f0d8038679dcf820"
+  },
+  {
+   "id": "swapped",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "KEM seed and signature seed are swapped",
+   "cbor": "84006d6964656e746974792d6b65797358707ca3bba42f57a1be99b260fcf83f92fa8e9f12b44627252f6cc380df86ad31c6d7867d25952c638aaffee3ddb12cd37ad5594d9aeb5440029762333d94a83752f26f9010bc6c41b1ba5ddb20b1a0fa58dbcf28f6d376ee5b1da7d7f79e0bf35428caa2eded9c3458f0d8038679dcf8205850beed6b6ce88d6fe5b9ee9430a5998a61871b2ec6a6b948c472db405c6971820cab65976ad340cb15776ddd9140d957764b8b5961dee6400f9d12d8b479f634901590e8759748bfd642cefeb58e47188d"
+  },
+  {
+   "id": "wrong-suite",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "suite_id is 1; only the draft suite 0 is valid before release 1.0",
+   "cbor": "84016d6964656e746974792d6b6579735850beed6b6ce88d6fe5b9ee9430a5998a61871b2ec6a6b948c472db405c6971820cab65976ad340cb15776ddd9140d957764b8b5961dee6400f9d12d8b479f634901590e8759748bfd642cefeb58e47188d58707ca3bba42f57a1be99b260fcf83f92fa8e9f12b44627252f6cc380df86ad31c6d7867d25952c638aaffee3ddb12cd37ad5594d9aeb5440029762333d94a83752f26f9010bc6c41b1ba5ddb20b1a0fa58dbcf28f6d376ee5b1da7d7f79e0bf35428caa2eded9c3458f0d8038679dcf820"
+  },
+  {
+   "id": "wrong-struct-type",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "struct_type names a different structure",
+   "cbor": "84006f6964656e746974792d6b6579732d785850beed6b6ce88d6fe5b9ee9430a5998a61871b2ec6a6b948c472db405c6971820cab65976ad340cb15776ddd9140d957764b8b5961dee6400f9d12d8b479f634901590e8759748bfd642cefeb58e47188d58707ca3bba42f57a1be99b260fcf83f92fa8e9f12b44627252f6cc380df86ad31c6d7867d25952c638aaffee3ddb12cd37ad5594d9aeb5440029762333d94a83752f26f9010bc6c41b1ba5ddb20b1a0fa58dbcf28f6d376ee5b1da7d7f79e0bf35428caa2eded9c3458f0d8038679dcf820"
+  },
+  {
+   "id": "extra-element",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "one element too many (closed schema)",
+   "cbor": "85006d6964656e746974792d6b6579735850beed6b6ce88d6fe5b9ee9430a5998a61871b2ec6a6b948c472db405c6971820cab65976ad340cb15776ddd9140d957764b8b5961dee6400f9d12d8b479f634901590e8759748bfd642cefeb58e47188d58707ca3bba42f57a1be99b260fcf83f92fa8e9f12b44627252f6cc380df86ad31c6d7867d25952c638aaffee3ddb12cd37ad5594d9aeb5440029762333d94a83752f26f9010bc6c41b1ba5ddb20b1a0fa58dbcf28f6d376ee5b1da7d7f79e0bf35428caa2eded9c3458f0d8038679dcf82000"
+  },
+  {
+   "id": "missing-last-element",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "the last element is missing",
+   "cbor": "83006d6964656e746974792d6b6579735850beed6b6ce88d6fe5b9ee9430a5998a61871b2ec6a6b948c472db405c6971820cab65976ad340cb15776ddd9140d957764b8b5961dee6400f9d12d8b479f634901590e8759748bfd642cefeb58e47188d"
+  },
+  {
+   "id": "foreign-tag",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "an element carries tag 1 (only tag 24 is allowed)",
+   "cbor": "85006d6964656e746974792d6b6579735850beed6b6ce88d6fe5b9ee9430a5998a61871b2ec6a6b948c472db405c6971820cab65976ad340cb15776ddd9140d957764b8b5961dee6400f9d12d8b479f634901590e8759748bfd642cefeb58e47188d58707ca3bba42f57a1be99b260fcf83f92fa8e9f12b44627252f6cc380df86ad31c6d7867d25952c638aaffee3ddb12cd37ad5594d9aeb5440029762333d94a83752f26f9010bc6c41b1ba5ddb20b1a0fa58dbcf28f6d376ee5b1da7d7f79e0bf35428caa2eded9c3458f0d8038679dcf820c100"
+  },
+  {
+   "id": "undefined-element",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "an element is the simple value 'undefined'",
+   "cbor": "85006d6964656e746974792d6b6579735850beed6b6ce88d6fe5b9ee9430a5998a61871b2ec6a6b948c472db405c6971820cab65976ad340cb15776ddd9140d957764b8b5961dee6400f9d12d8b479f634901590e8759748bfd642cefeb58e47188d58707ca3bba42f57a1be99b260fcf83f92fa8e9f12b44627252f6cc380df86ad31c6d7867d25952c638aaffee3ddb12cd37ad5594d9aeb5440029762333d94a83752f26f9010bc6c41b1ba5ddb20b1a0fa58dbcf28f6d376ee5b1da7d7f79e0bf35428caa2eded9c3458f0d8038679dcf820f7"
+  }
+ ]
+}

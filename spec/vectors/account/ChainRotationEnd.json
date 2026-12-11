@@ -1,0 +1,88 @@
+{
+ "structure": "ChainRotationEnd",
+ "format": "cbor",
+ "schema": "closed",
+ "crypto": "none",
+ "provisional": [],
+ "rules": [
+  "chain-prev-hash"
+ ],
+ "vectors": [
+  {
+   "id": "basic",
+   "valid": true,
+   "description": "entry type rotation_end at seq 7",
+   "cbor": "890065636861696e50e925e19216b213b4c2e8e88780af13790758209b729369500a2dd5fce18b27b5c84770c6786b7ad3d0229a62e5c4d93744d3b36c726f746174696f6e5f656e64a101011a6b1b3ea4508961b64870db0048bc2a1106ad308889"
+  },
+  {
+   "id": "seq-zero",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "seq 0 is reserved for genesis",
+   "cbor": "890065636861696e50e925e19216b213b4c2e8e88780af13790058209b729369500a2dd5fce18b27b5c84770c6786b7ad3d0229a62e5c4d93744d3b36c726f746174696f6e5f656e64a101011a6b1b3ea4508961b64870db0048bc2a1106ad308889"
+  },
+  {
+   "id": "prev-hash-zero",
+   "valid": false,
+   "fails": "rule",
+   "reason": "prev_hash of a non-genesis entry is all zero",
+   "cbor": "890065636861696e50e925e19216b213b4c2e8e88780af137907582000000000000000000000000000000000000000000000000000000000000000006c726f746174696f6e5f656e64a101011a6b1b3ea4508961b64870db0048bc2a1106ad308889"
+  },
+  {
+   "id": "payload-of-other-type",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "payload belongs to a different entry type",
+   "cbor": "890065636861696e50e925e19216b213b4c2e8e88780af13790758209b729369500a2dd5fce18b27b5c84770c6786b7ad3d0229a62e5c4d93744d3b36c726f746174696f6e5f656e64a2010002001a6b1b3ea4508961b64870db0048bc2a1106ad308889"
+  },
+  {
+   "id": "null-signer",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "signer must be a device id; only device_add_recovery has signer null",
+   "cbor": "890065636861696e50e925e19216b213b4c2e8e88780af13790758209b729369500a2dd5fce18b27b5c84770c6786b7ad3d0229a62e5c4d93744d3b36c726f746174696f6e5f656e64a101011a6b1b3ea4f6"
+  },
+  {
+   "id": "wrong-suite",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "suite_id is 1; only the draft suite 0 is valid before release 1.0",
+   "cbor": "890165636861696e50e925e19216b213b4c2e8e88780af13790758209b729369500a2dd5fce18b27b5c84770c6786b7ad3d0229a62e5c4d93744d3b36c726f746174696f6e5f656e64a101011a6b1b3ea4508961b64870db0048bc2a1106ad308889"
+  },
+  {
+   "id": "wrong-struct-type",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "struct_type names a different structure",
+   "cbor": "890067636861696e2d7850e925e19216b213b4c2e8e88780af13790758209b729369500a2dd5fce18b27b5c84770c6786b7ad3d0229a62e5c4d93744d3b36c726f746174696f6e5f656e64a101011a6b1b3ea4508961b64870db0048bc2a1106ad308889"
+  },
+  {
+   "id": "extra-element",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "one element too many (closed schema)",
+   "cbor": "8a0065636861696e50e925e19216b213b4c2e8e88780af13790758209b729369500a2dd5fce18b27b5c84770c6786b7ad3d0229a62e5c4d93744d3b36c726f746174696f6e5f656e64a101011a6b1b3ea4508961b64870db0048bc2a1106ad30888900"
+  },
+  {
+   "id": "missing-last-element",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "the last element is missing",
+   "cbor": "880065636861696e50e925e19216b213b4c2e8e88780af13790758209b729369500a2dd5fce18b27b5c84770c6786b7ad3d0229a62e5c4d93744d3b36c726f746174696f6e5f656e64a101011a6b1b3ea4"
+  },
+  {
+   "id": "foreign-tag",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "an element carries tag 1 (only tag 24 is allowed)",
+   "cbor": "8a0065636861696e50e925e19216b213b4c2e8e88780af13790758209b729369500a2dd5fce18b27b5c84770c6786b7ad3d0229a62e5c4d93744d3b36c726f746174696f6e5f656e64a101011a6b1b3ea4508961b64870db0048bc2a1106ad308889c100"
+  },
+  {
+   "id": "undefined-element",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "an element is the simple value 'undefined'",
+   "cbor": "8a0065636861696e50e925e19216b213b4c2e8e88780af13790758209b729369500a2dd5fce18b27b5c84770c6786b7ad3d0229a62e5c4d93744d3b36c726f746174696f6e5f656e64a101011a6b1b3ea4508961b64870db0048bc2a1106ad308889f7"
+  }
+ ]
+}

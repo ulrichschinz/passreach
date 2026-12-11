@@ -1,0 +1,58 @@
+{
+ "structure": "EmptyBody",
+ "format": "cbor",
+ "schema": "closed",
+ "crypto": "none",
+ "provisional": [],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "empty",
+   "valid": true,
+   "description": "empty map",
+   "cbor": "a0"
+  },
+  {
+   "id": "empty-array",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "an empty array is not an empty body",
+   "cbor": "80"
+  },
+  {
+   "id": "null",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "null is not an empty body",
+   "cbor": "f6"
+  },
+  {
+   "id": "zero-length",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "a zero-length body is not valid CBOR",
+   "cbor": ""
+  },
+  {
+   "id": "indefinite-empty-map",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "indefinite-length empty map",
+   "cbor": "bfff"
+  },
+  {
+   "id": "unknown-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "unknown key 250 (closed schema: unknown keys are rejected)",
+   "cbor": "a118fa00"
+  },
+  {
+   "id": "indefinite-length",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "top-level container uses indefinite length",
+   "cbor": "bfff"
+  }
+ ]
+}

@@ -1,0 +1,57 @@
+{
+ "structure": "DeviceInfo",
+ "format": "cbor",
+ "schema": "closed",
+ "crypto": "none",
+ "provisional": [],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "active",
+   "valid": true,
+   "description": "active device",
+   "cbor": "a501508961b64870db0048bc2a1106ad30888902664c6170746f700363636c69041a6b1b3d0005f4"
+  },
+  {
+   "id": "revoked",
+   "valid": true,
+   "description": "revoked device never seen",
+   "cbor": "a50150f39325c7978adfd3b21583fbe6006a4602694f6c642070686f6e650367616e64726f696404f605f5"
+  },
+  {
+   "id": "revoked-number",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "revoked is a number",
+   "cbor": "a501508961b64870db0048bc2a1106ad30888902664c6170746f700363636c69041a6b1b3d000500"
+  },
+  {
+   "id": "no-name",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "name is missing",
+   "cbor": "a401508961b64870db0048bc2a1106ad3088890363636c69041a6b1b3d0005f4"
+  },
+  {
+   "id": "unknown-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "unknown key 250 (closed schema: unknown keys are rejected)",
+   "cbor": "a601508961b64870db0048bc2a1106ad30888902664c6170746f700363636c69041a6b1b3d0005f418fa00"
+  },
+  {
+   "id": "map-keys-descending",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "map keys are not in ascending bytewise order",
+   "cbor": "a505f4041a6b1b3d000363636c6902664c6170746f7001508961b64870db0048bc2a1106ad308889"
+  },
+  {
+   "id": "duplicate-map-key",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "the last map key occurs twice",
+   "cbor": "a601508961b64870db0048bc2a1106ad30888902664c6170746f700363636c69041a6b1b3d0005f405f4"
+  }
+ ]
+}

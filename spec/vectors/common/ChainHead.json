@@ -1,0 +1,65 @@
+{
+ "structure": "ChainHead",
+ "format": "cbor",
+ "schema": "closed",
+ "crypto": "none",
+ "provisional": [],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "basic",
+   "valid": true,
+   "description": "seq 4",
+   "cbor": "82045820e193370ec97dc9ff82ce75bb32202ac5c7fd650fff24f03d933bcf61e6a593d6"
+  },
+  {
+   "id": "seq-over-limit",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "seq 10000 exceeds the chain limit of 10 000 entries",
+   "cbor": "821927105820e193370ec97dc9ff82ce75bb32202ac5c7fd650fff24f03d933bcf61e6a593d6"
+  },
+  {
+   "id": "long-hash",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "entry hash is 33 bytes",
+   "cbor": "82045821e193370ec97dc9ff82ce75bb32202ac5c7fd650fff24f03d933bcf61e6a593d600"
+  },
+  {
+   "id": "extra-element",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "one element too many (closed schema)",
+   "cbor": "83045820e193370ec97dc9ff82ce75bb32202ac5c7fd650fff24f03d933bcf61e6a593d600"
+  },
+  {
+   "id": "missing-last-element",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "the last element is missing",
+   "cbor": "8104"
+  },
+  {
+   "id": "wrong-first-element-type",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "first element has the wrong CBOR type",
+   "cbor": "8241005820e193370ec97dc9ff82ce75bb32202ac5c7fd650fff24f03d933bcf61e6a593d6"
+  },
+  {
+   "id": "float-element",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "an element is a floating-point number (floats are forbidden)",
+   "cbor": "83045820e193370ec97dc9ff82ce75bb32202ac5c7fd650fff24f03d933bcf61e6a593d6f93c00"
+  },
+  {
+   "id": "foreign-tag",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "an element carries tag 1 (only tag 24 is allowed)",
+   "cbor": "83045820e193370ec97dc9ff82ce75bb32202ac5c7fd650fff24f03d933bcf61e6a593d6c100"
+  }
+ ]
+}

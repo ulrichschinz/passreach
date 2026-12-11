@@ -1,0 +1,64 @@
+{
+ "structure": "ErrorBody",
+ "format": "cbor",
+ "schema": "closed",
+ "crypto": "none",
+ "provisional": [],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "no-detail",
+   "valid": true,
+   "description": "code without detail",
+   "cbor": "a20169486561644d6f76656402f6"
+  },
+  {
+   "id": "detail",
+   "valid": true,
+   "description": "code with detail",
+   "cbor": "a20168546f6f4c6172676502781a636f6d6d6974206578636565647320353030207265636f726473"
+  },
+  {
+   "id": "empty-code",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "code is empty",
+   "cbor": "a2016002f6"
+  },
+  {
+   "id": "detail-missing",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "detail key is missing (it must be present, possibly null)",
+   "cbor": "a10169486561644d6f766564"
+  },
+  {
+   "id": "numeric-code",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "code is a number",
+   "cbor": "a20119019902f6"
+  },
+  {
+   "id": "unknown-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "unknown key 250 (closed schema: unknown keys are rejected)",
+   "cbor": "a30169486561644d6f76656402f618fa00"
+  },
+  {
+   "id": "trailing-byte",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "one extra byte (0x00) after the top-level item",
+   "cbor": "a20169486561644d6f76656402f600"
+  },
+  {
+   "id": "non-shortest-length",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "top-level length uses a one-byte argument although it is below 24 (not shortest form)",
+   "cbor": "b8020169486561644d6f76656402f6"
+  }
+ ]
+}

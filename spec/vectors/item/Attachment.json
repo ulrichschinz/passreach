@@ -1,0 +1,53 @@
+{
+ "structure": "Attachment",
+ "format": "cbor",
+ "schema": "open",
+ "crypto": "placeholder",
+ "provisional": [
+  "C-12: attachment format"
+ ],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "basic",
+   "valid": true,
+   "description": "attachment reference",
+   "cbor": "a6015011267a66a44e9c8b40e98fa8c9ee516002687363616e2e706466031a00075b41045820e3187e35c38b38cf239e48016c193974adc3d54bf7b5c16e2269b7c99255b4f90558204251433445b6660b91d70984dc474aa2ccfad0e40ca28c881ae84b5ed6b4284d066f6170706c69636174696f6e2f706466"
+  },
+  {
+   "id": "short-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "attachment key is 16 bytes",
+   "cbor": "a6015011267a66a44e9c8b40e98fa8c9ee516002687363616e2e706466031a00075b410450e3187e35c38b38cf239e48016c1939740558204251433445b6660b91d70984dc474aa2ccfad0e40ca28c881ae84b5ed6b4284d066f6170706c69636174696f6e2f706466"
+  },
+  {
+   "id": "no-hash",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "ciphertext hash is missing (blob downloads are not signed; the hash is the only integrity anchor)",
+   "cbor": "a5015011267a66a44e9c8b40e98fa8c9ee516002687363616e2e706466031a00075b41045820e3187e35c38b38cf239e48016c193974adc3d54bf7b5c16e2269b7c99255b4f9066f6170706c69636174696f6e2f706466"
+  },
+  {
+   "id": "negative-size",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "size is negative",
+   "cbor": "a6015011267a66a44e9c8b40e98fa8c9ee516002687363616e2e7064660320045820e3187e35c38b38cf239e48016c193974adc3d54bf7b5c16e2269b7c99255b4f90558204251433445b6660b91d70984dc474aa2ccfad0e40ca28c881ae84b5ed6b4284d066f6170706c69636174696f6e2f706466"
+  },
+  {
+   "id": "non-shortest-map-key",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "first map key is encoded with a one-byte argument (not shortest form)",
+   "cbor": "a618015011267a66a44e9c8b40e98fa8c9ee516002687363616e2e706466031a00075b41045820e3187e35c38b38cf239e48016c193974adc3d54bf7b5c16e2269b7c99255b4f90558204251433445b6660b91d70984dc474aa2ccfad0e40ca28c881ae84b5ed6b4284d066f6170706c69636174696f6e2f706466"
+  },
+  {
+   "id": "float-value",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "a map value is a floating-point number",
+   "cbor": "a7015011267a66a44e9c8b40e98fa8c9ee516002687363616e2e706466031a00075b41045820e3187e35c38b38cf239e48016c193974adc3d54bf7b5c16e2269b7c99255b4f90558204251433445b6660b91d70984dc474aa2ccfad0e40ca28c881ae84b5ed6b4284d066f6170706c69636174696f6e2f706466190fa0f93c00"
+  }
+ ]
+}

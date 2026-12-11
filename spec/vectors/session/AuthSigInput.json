@@ -1,0 +1,72 @@
+{
+ "structure": "AuthSigInput",
+ "format": "cbor",
+ "schema": "closed",
+ "crypto": "none",
+ "provisional": [],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "basic",
+   "valid": true,
+   "description": "signed by DK_sig to open a session",
+   "cbor": "850064617574685820ff11853bcad9dd872e637c3ab0a26caca9cc7033ecf11bab1bca46f29d449a02508961b64870db0048bc2a1106ad3088895820bed8114491b936048c8fef1faae66859dfa7531517707211df19bb0f1b8272d9"
+  },
+  {
+   "id": "short-nonce",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "nonce is 16 bytes instead of 32",
+   "cbor": "850064617574685820ff11853bcad9dd872e637c3ab0a26caca9cc7033ecf11bab1bca46f29d449a02508961b64870db0048bc2a1106ad30888950bed8114491b936048c8fef1faae66859"
+  },
+  {
+   "id": "with-time",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "a timestamp was added (no time in the signed part)",
+   "cbor": "860064617574685820ff11853bcad9dd872e637c3ab0a26caca9cc7033ecf11bab1bca46f29d449a02508961b64870db0048bc2a1106ad3088895820bed8114491b936048c8fef1faae66859dfa7531517707211df19bb0f1b8272d91a6b1b3d00"
+  },
+  {
+   "id": "wrong-suite",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "suite_id is 1; only the draft suite 0 is valid before release 1.0",
+   "cbor": "850164617574685820ff11853bcad9dd872e637c3ab0a26caca9cc7033ecf11bab1bca46f29d449a02508961b64870db0048bc2a1106ad3088895820bed8114491b936048c8fef1faae66859dfa7531517707211df19bb0f1b8272d9"
+  },
+  {
+   "id": "wrong-struct-type",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "struct_type names a different structure",
+   "cbor": "850066617574682d785820ff11853bcad9dd872e637c3ab0a26caca9cc7033ecf11bab1bca46f29d449a02508961b64870db0048bc2a1106ad3088895820bed8114491b936048c8fef1faae66859dfa7531517707211df19bb0f1b8272d9"
+  },
+  {
+   "id": "extra-element",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "one element too many (closed schema)",
+   "cbor": "860064617574685820ff11853bcad9dd872e637c3ab0a26caca9cc7033ecf11bab1bca46f29d449a02508961b64870db0048bc2a1106ad3088895820bed8114491b936048c8fef1faae66859dfa7531517707211df19bb0f1b8272d900"
+  },
+  {
+   "id": "missing-last-element",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "the last element is missing",
+   "cbor": "840064617574685820ff11853bcad9dd872e637c3ab0a26caca9cc7033ecf11bab1bca46f29d449a02508961b64870db0048bc2a1106ad308889"
+  },
+  {
+   "id": "undefined-element",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "an element is the simple value 'undefined'",
+   "cbor": "860064617574685820ff11853bcad9dd872e637c3ab0a26caca9cc7033ecf11bab1bca46f29d449a02508961b64870db0048bc2a1106ad3088895820bed8114491b936048c8fef1faae66859dfa7531517707211df19bb0f1b8272d9f7"
+  },
+  {
+   "id": "trailing-byte",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "one extra byte (0x00) after the top-level item",
+   "cbor": "850064617574685820ff11853bcad9dd872e637c3ab0a26caca9cc7033ecf11bab1bca46f29d449a02508961b64870db0048bc2a1106ad3088895820bed8114491b936048c8fef1faae66859dfa7531517707211df19bb0f1b8272d900"
+  }
+ ]
+}

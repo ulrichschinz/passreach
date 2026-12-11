@@ -1,0 +1,74 @@
+{
+ "structure": "AeadSealed",
+ "format": "cbor",
+ "schema": "closed",
+ "crypto": "placeholder",
+ "provisional": [
+  "F-03e: AEAD key-commitment construction (commit/nonce/ct layout)"
+ ],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "basic",
+   "valid": true,
+   "description": "sealed 32-byte key (ct = 32 + 16 bytes)",
+   "cbor": "83582058d36068687087bcbca4bd107f4aea03524d2e0b016f27ff12cc335e0c3e224258188743829ff629eec062cf11388d6f9728a92c45a9debe3193583087768e5b784d5d0336f8ae364daca29fe1d917726a371517f2882c2470f9f2a7235a83515fcdd0876577f9101107aca7"
+  },
+  {
+   "id": "short-commit",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "commitment tag is 31 bytes",
+   "cbor": "83581fd856124449c6b14eca4638941055e042055d8abab18cfb4856f2e1125efbe858188743829ff629eec062cf11388d6f9728a92c45a9debe3193583087768e5b784d5d0336f8ae364daca29fe1d917726a371517f2882c2470f9f2a7235a83515fcdd0876577f9101107aca7"
+  },
+  {
+   "id": "short-nonce",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "nonce is 23 bytes (XChaCha20 needs 24)",
+   "cbor": "83582058d36068687087bcbca4bd107f4aea03524d2e0b016f27ff12cc335e0c3e22425768e71da53442785e0c95b25742f9c781ff1f4c164dbba7583087768e5b784d5d0336f8ae364daca29fe1d917726a371517f2882c2470f9f2a7235a83515fcdd0876577f9101107aca7"
+  },
+  {
+   "id": "ct-without-tag",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "ciphertext is shorter than the 16-byte Poly1305 tag",
+   "cbor": "83582058d36068687087bcbca4bd107f4aea03524d2e0b016f27ff12cc335e0c3e224258188743829ff629eec062cf11388d6f9728a92c45a9debe31934f241ba4b81f8e6da122333bc0445e12"
+  },
+  {
+   "id": "extra-element",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "one element too many (closed schema)",
+   "cbor": "84582058d36068687087bcbca4bd107f4aea03524d2e0b016f27ff12cc335e0c3e224258188743829ff629eec062cf11388d6f9728a92c45a9debe3193583087768e5b784d5d0336f8ae364daca29fe1d917726a371517f2882c2470f9f2a7235a83515fcdd0876577f9101107aca700"
+  },
+  {
+   "id": "missing-last-element",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "the last element is missing",
+   "cbor": "82582058d36068687087bcbca4bd107f4aea03524d2e0b016f27ff12cc335e0c3e224258188743829ff629eec062cf11388d6f9728a92c45a9debe3193"
+  },
+  {
+   "id": "wrong-first-element-type",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "first element has the wrong CBOR type",
+   "cbor": "830758188743829ff629eec062cf11388d6f9728a92c45a9debe3193583087768e5b784d5d0336f8ae364daca29fe1d917726a371517f2882c2470f9f2a7235a83515fcdd0876577f9101107aca7"
+  },
+  {
+   "id": "foreign-tag",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "an element carries tag 1 (only tag 24 is allowed)",
+   "cbor": "84582058d36068687087bcbca4bd107f4aea03524d2e0b016f27ff12cc335e0c3e224258188743829ff629eec062cf11388d6f9728a92c45a9debe3193583087768e5b784d5d0336f8ae364daca29fe1d917726a371517f2882c2470f9f2a7235a83515fcdd0876577f9101107aca7c100"
+  },
+  {
+   "id": "undefined-element",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "an element is the simple value 'undefined'",
+   "cbor": "84582058d36068687087bcbca4bd107f4aea03524d2e0b016f27ff12cc335e0c3e224258188743829ff629eec062cf11388d6f9728a92c45a9debe3193583087768e5b784d5d0336f8ae364daca29fe1d917726a371517f2882c2470f9f2a7235a83515fcdd0876577f9101107aca7f7"
+  }
+ ]
+}

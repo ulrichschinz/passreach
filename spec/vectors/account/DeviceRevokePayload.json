@@ -1,0 +1,85 @@
+{
+ "structure": "DeviceRevokePayload",
+ "format": "cbor",
+ "schema": "closed",
+ "crypto": "none",
+ "provisional": [],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "basic",
+   "valid": true,
+   "description": "revoked device and pinned heads of both vaults",
+   "cbor": "a20150f39325c7978adfd3b21583fbe6006a4602a25062fef24580cdf0f002661c9e13ee02aa820158203c213374c542d77905cfb18d8472da9a1fdc44cf9ef1cb8e6f067603d6c1a494506d8b4dc56cfb441f8323d89e551174888203582069e04f038d9697415938c53f10415c752c055cb4fb0ed3413ea9671f0540960e"
+  },
+  {
+   "id": "no-vaults",
+   "valid": true,
+   "description": "empty head map",
+   "cbor": "a20150f39325c7978adfd3b21583fbe6006a4602a0"
+  },
+  {
+   "id": "no-heads",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "vault_heads is missing (commits of the revoked device could not be bounded)",
+   "cbor": "a10150f39325c7978adfd3b21583fbe6006a46"
+  },
+  {
+   "id": "head-without-hash",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "a head carries only the counter",
+   "cbor": "a20150f39325c7978adfd3b21583fbe6006a4602a25062fef24580cdf0f002661c9e13ee02aa820158203c213374c542d77905cfb18d8472da9a1fdc44cf9ef1cb8e6f067603d6c1a494506d8b4dc56cfb441f8323d89e551174888103"
+  },
+  {
+   "id": "short-vault-id",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "a vault id key is 15 bytes",
+   "cbor": "a20150f39325c7978adfd3b21583fbe6006a4602a14f6d8b4dc56cfb441f8323d89e551174820358200000000000000000000000000000000000000000000000000000000000000000"
+  },
+  {
+   "id": "vault-ids-unsorted",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "vault id keys are not sorted bytewise",
+   "cbor": "a20150f39325c7978adfd3b21583fbe6006a4602a2506d8b4dc56cfb441f8323d89e551174888203582069e04f038d9697415938c53f10415c752c055cb4fb0ed3413ea9671f0540960e5062fef24580cdf0f002661c9e13ee02aa820158203c213374c542d77905cfb18d8472da9a1fdc44cf9ef1cb8e6f067603d6c1a494"
+  },
+  {
+   "id": "unknown-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "unknown key 250 (closed schema: unknown keys are rejected)",
+   "cbor": "a30150f39325c7978adfd3b21583fbe6006a4602a25062fef24580cdf0f002661c9e13ee02aa820158203c213374c542d77905cfb18d8472da9a1fdc44cf9ef1cb8e6f067603d6c1a494506d8b4dc56cfb441f8323d89e551174888203582069e04f038d9697415938c53f10415c752c055cb4fb0ed3413ea9671f0540960e18fa00"
+  },
+  {
+   "id": "missing-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "required key 1 is missing",
+   "cbor": "a102a25062fef24580cdf0f002661c9e13ee02aa820158203c213374c542d77905cfb18d8472da9a1fdc44cf9ef1cb8e6f067603d6c1a494506d8b4dc56cfb441f8323d89e551174888203582069e04f038d9697415938c53f10415c752c055cb4fb0ed3413ea9671f0540960e"
+  },
+  {
+   "id": "wrong-value-type",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "value of key 1 has the wrong CBOR type",
+   "cbor": "a2010702a25062fef24580cdf0f002661c9e13ee02aa820158203c213374c542d77905cfb18d8472da9a1fdc44cf9ef1cb8e6f067603d6c1a494506d8b4dc56cfb441f8323d89e551174888203582069e04f038d9697415938c53f10415c752c055cb4fb0ed3413ea9671f0540960e"
+  },
+  {
+   "id": "duplicate-map-key",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "the last map key occurs twice",
+   "cbor": "a30150f39325c7978adfd3b21583fbe6006a4602a25062fef24580cdf0f002661c9e13ee02aa820158203c213374c542d77905cfb18d8472da9a1fdc44cf9ef1cb8e6f067603d6c1a494506d8b4dc56cfb441f8323d89e551174888203582069e04f038d9697415938c53f10415c752c055cb4fb0ed3413ea9671f0540960e02a25062fef24580cdf0f002661c9e13ee02aa820158203c213374c542d77905cfb18d8472da9a1fdc44cf9ef1cb8e6f067603d6c1a494506d8b4dc56cfb441f8323d89e551174888203582069e04f038d9697415938c53f10415c752c055cb4fb0ed3413ea9671f0540960e"
+  },
+  {
+   "id": "text-map-key",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "a map key is a text string (keys are integers or 16-byte ids)",
+   "cbor": "a30150f39325c7978adfd3b21583fbe6006a4602a25062fef24580cdf0f002661c9e13ee02aa820158203c213374c542d77905cfb18d8472da9a1fdc44cf9ef1cb8e6f067603d6c1a494506d8b4dc56cfb441f8323d89e551174888203582069e04f038d9697415938c53f10415c752c055cb4fb0ed3413ea9671f0540960e617800"
+  }
+ ]
+}

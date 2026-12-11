@@ -1,0 +1,58 @@
+{
+ "structure": "ServerLimits",
+ "format": "cbor",
+ "schema": "closed",
+ "crypto": "none",
+ "provisional": [],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "defaults",
+   "valid": true,
+   "description": "limits from protocol.md 2.4",
+   "cbor": "a8011a00040000021901f4031a00800000041a06400000051a00900000061a0040000007192710081901f4"
+  },
+  {
+   "id": "negative",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "a limit is negative",
+   "cbor": "a8011a00040000021901f40320041a06400000051a00900000061a0040000007192710081901f4"
+  },
+  {
+   "id": "missing-chunk-size",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "blob_chunk_bytes is missing",
+   "cbor": "a7011a00040000021901f4031a00800000041a06400000051a0090000007192710081901f4"
+  },
+  {
+   "id": "unknown-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "unknown key 250 (closed schema: unknown keys are rejected)",
+   "cbor": "a9011a00040000021901f4031a00800000041a06400000051a00900000061a0040000007192710081901f418fa00"
+  },
+  {
+   "id": "wrong-value-type",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "value of key 1 has the wrong CBOR type",
+   "cbor": "a8014100021901f4031a00800000041a06400000051a00900000061a0040000007192710081901f4"
+  },
+  {
+   "id": "non-shortest-length",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "top-level length uses a one-byte argument although it is below 24 (not shortest form)",
+   "cbor": "b808011a00040000021901f4031a00800000041a06400000051a00900000061a0040000007192710081901f4"
+  },
+  {
+   "id": "indefinite-length",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "top-level container uses indefinite length",
+   "cbor": "bf011a00040000021901f4031a00800000041a06400000051a00900000061a0040000007192710081901f4ff"
+  }
+ ]
+}

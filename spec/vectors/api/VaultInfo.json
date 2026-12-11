@@ -1,0 +1,58 @@
+{
+ "structure": "VaultInfo",
+ "format": "cbor",
+ "schema": "closed",
+ "crypto": "none",
+ "provisional": [],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "personal",
+   "valid": true,
+   "description": "personal vault at counter 2",
+   "cbor": "a401506d8b4dc56cfb441f8323d89e551174880268706572736f6e616c0382025820b6d7ce3bb0473a10ca9a64045c03da36bfca8c1624f8b1e0db3f7bc6163ebc740400"
+  },
+  {
+   "id": "unknown-kind",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "vault kind is not defined",
+   "cbor": "a401506d8b4dc56cfb441f8323d89e5511748802647465616d0382025820b6d7ce3bb0473a10ca9a64045c03da36bfca8c1624f8b1e0db3f7bc6163ebc740400"
+  },
+  {
+   "id": "head-as-map",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "head is a map",
+   "cbor": "a401506d8b4dc56cfb441f8323d89e551174880268706572736f6e616c03a2010202582000000000000000000000000000000000000000000000000000000000000000000400"
+  },
+  {
+   "id": "unknown-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "unknown key 250 (closed schema: unknown keys are rejected)",
+   "cbor": "a501506d8b4dc56cfb441f8323d89e551174880268706572736f6e616c0382025820b6d7ce3bb0473a10ca9a64045c03da36bfca8c1624f8b1e0db3f7bc6163ebc74040018fa00"
+  },
+  {
+   "id": "missing-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "required key 1 is missing",
+   "cbor": "a30268706572736f6e616c0382025820b6d7ce3bb0473a10ca9a64045c03da36bfca8c1624f8b1e0db3f7bc6163ebc740400"
+  },
+  {
+   "id": "non-shortest-length",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "top-level length uses a one-byte argument although it is below 24 (not shortest form)",
+   "cbor": "b80401506d8b4dc56cfb441f8323d89e551174880268706572736f6e616c0382025820b6d7ce3bb0473a10ca9a64045c03da36bfca8c1624f8b1e0db3f7bc6163ebc740400"
+  },
+  {
+   "id": "indefinite-length",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "top-level container uses indefinite length",
+   "cbor": "bf01506d8b4dc56cfb441f8323d89e551174880268706572736f6e616c0382025820b6d7ce3bb0473a10ca9a64045c03da36bfca8c1624f8b1e0db3f7bc6163ebc740400ff"
+  }
+ ]
+}

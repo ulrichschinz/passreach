@@ -1,0 +1,78 @@
+{
+ "structure": "KdfParams",
+ "format": "cbor",
+ "schema": "closed",
+ "crypto": "none",
+ "provisional": [],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "default",
+   "valid": true,
+   "description": "m = 128 MiB, t = 3, p = 1",
+   "cbor": "846c6172676f6e3269642d7631331a000200000301"
+  },
+  {
+   "id": "floor",
+   "valid": true,
+   "description": "m = 64 MiB (client floor)",
+   "cbor": "846c6172676f6e3269642d7631331a000100000301"
+  },
+  {
+   "id": "memory-below-floor",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "m = 32 MiB is below the 64 MiB floor (KDF downgrade)",
+   "cbor": "846c6172676f6e3269642d7631331980000301"
+  },
+  {
+   "id": "time-below-floor",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "t = 2 is below the floor of 3",
+   "cbor": "846c6172676f6e3269642d7631331a000200000201"
+  },
+  {
+   "id": "parallelism",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "p = 4; only p = 1 is allowed",
+   "cbor": "846c6172676f6e3269642d7631331a000200000304"
+  },
+  {
+   "id": "other-kdf",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "PBKDF2 is not an allowed KDF",
+   "cbor": "846d70626b6466322d7368613235361a000200000301"
+  },
+  {
+   "id": "extra-element",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "one element too many (closed schema)",
+   "cbor": "856c6172676f6e3269642d7631331a00020000030100"
+  },
+  {
+   "id": "missing-last-element",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "the last element is missing",
+   "cbor": "836c6172676f6e3269642d7631331a0002000003"
+  },
+  {
+   "id": "undefined-element",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "an element is the simple value 'undefined'",
+   "cbor": "856c6172676f6e3269642d7631331a000200000301f7"
+  },
+  {
+   "id": "trailing-byte",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "one extra byte (0x00) after the top-level item",
+   "cbor": "846c6172676f6e3269642d7631331a00020000030100"
+  }
+ ]
+}

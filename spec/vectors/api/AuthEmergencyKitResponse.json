@@ -1,0 +1,58 @@
+{
+ "structure": "AuthEmergencyKitResponse",
+ "format": "cbor",
+ "schema": "closed",
+ "crypto": "placeholder",
+ "provisional": [],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "basic",
+   "valid": true,
+   "description": "enroll token, 5 minutes",
+   "cbor": "a2015820b446f286a1c0cf04bf833a4b391895684e48796b82f5d8164e7cc06c121bc2540219012c"
+  },
+  {
+   "id": "long-token",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "token is 64 bytes",
+   "cbor": "a2015840000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000219012c"
+  },
+  {
+   "id": "no-expiry",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "expires_in is missing",
+   "cbor": "a1015820b446f286a1c0cf04bf833a4b391895684e48796b82f5d8164e7cc06c121bc254"
+  },
+  {
+   "id": "unknown-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "unknown key 250 (closed schema: unknown keys are rejected)",
+   "cbor": "a3015820b446f286a1c0cf04bf833a4b391895684e48796b82f5d8164e7cc06c121bc2540219012c18fa00"
+  },
+  {
+   "id": "wrong-value-type",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "value of key 1 has the wrong CBOR type",
+   "cbor": "a201070219012c"
+  },
+  {
+   "id": "duplicate-map-key",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "the last map key occurs twice",
+   "cbor": "a3015820b446f286a1c0cf04bf833a4b391895684e48796b82f5d8164e7cc06c121bc2540219012c0219012c"
+  },
+  {
+   "id": "text-map-key",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "a map key is a text string (keys are integers or 16-byte ids)",
+   "cbor": "a3015820b446f286a1c0cf04bf833a4b391895684e48796b82f5d8164e7cc06c121bc2540219012c617800"
+  }
+ ]
+}

@@ -1,0 +1,66 @@
+{
+ "structure": "MemberPayload",
+ "format": "cbor",
+ "schema": "closed",
+ "crypto": "none",
+ "provisional": [
+  "Phase 4 (SH-01..SH-03): sharing structures are reserved shapes"
+ ],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "add",
+   "valid": true,
+   "description": "member with role write",
+   "cbor": "a201507925fde58f16eef72f5633696c08c8c302657772697465"
+  },
+  {
+   "id": "remove",
+   "valid": true,
+   "description": "removal starting epoch 2",
+   "cbor": "a201507925fde58f16eef72f5633696c08c8c30302"
+  },
+  {
+   "id": "unknown-role",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "role owner is not defined",
+   "cbor": "a201507925fde58f16eef72f5633696c08c8c302656f776e6572"
+  },
+  {
+   "id": "short-account-id",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "account_id is 8 bytes",
+   "cbor": "a201487925fde58f16eef7026472656164"
+  },
+  {
+   "id": "unknown-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "unknown key 250 (closed schema: unknown keys are rejected)",
+   "cbor": "a301507925fde58f16eef72f5633696c08c8c30265777269746518fa00"
+  },
+  {
+   "id": "missing-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "required key 1 is missing",
+   "cbor": "a102657772697465"
+  },
+  {
+   "id": "trailing-byte",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "one extra byte (0x00) after the top-level item",
+   "cbor": "a201507925fde58f16eef72f5633696c08c8c30265777269746500"
+  },
+  {
+   "id": "non-shortest-length",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "top-level length uses a one-byte argument although it is below 24 (not shortest form)",
+   "cbor": "b80201507925fde58f16eef72f5633696c08c8c302657772697465"
+  }
+ ]
+}

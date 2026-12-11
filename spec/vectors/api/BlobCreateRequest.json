@@ -1,0 +1,58 @@
+{
+ "structure": "BlobCreateRequest",
+ "format": "cbor",
+ "schema": "closed",
+ "crypto": "none",
+ "provisional": [],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "basic",
+   "valid": true,
+   "description": "announce an upload",
+   "cbor": "a3015011267a66a44e9c8b40e98fa8c9ee516002506d8b4dc56cfb441f8323d89e55117488031a00085b41"
+  },
+  {
+   "id": "too-large",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "size exceeds the attachment limit",
+   "cbor": "a3015011267a66a44e9c8b40e98fa8c9ee516002506d8b4dc56cfb441f8323d89e55117488031a0c800000"
+  },
+  {
+   "id": "zero-size",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "size is zero",
+   "cbor": "a3015011267a66a44e9c8b40e98fa8c9ee516002506d8b4dc56cfb441f8323d89e551174880300"
+  },
+  {
+   "id": "no-vault",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "vault_id is missing",
+   "cbor": "a2015011267a66a44e9c8b40e98fa8c9ee5160031a00085b41"
+  },
+  {
+   "id": "unknown-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "unknown key 250 (closed schema: unknown keys are rejected)",
+   "cbor": "a4015011267a66a44e9c8b40e98fa8c9ee516002506d8b4dc56cfb441f8323d89e55117488031a00085b4118fa00"
+  },
+  {
+   "id": "trailing-byte",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "one extra byte (0x00) after the top-level item",
+   "cbor": "a3015011267a66a44e9c8b40e98fa8c9ee516002506d8b4dc56cfb441f8323d89e55117488031a00085b4100"
+  },
+  {
+   "id": "non-shortest-length",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "top-level length uses a one-byte argument although it is below 24 (not shortest form)",
+   "cbor": "b803015011267a66a44e9c8b40e98fa8c9ee516002506d8b4dc56cfb441f8323d89e55117488031a00085b41"
+  }
+ ]
+}

@@ -1,0 +1,58 @@
+{
+ "structure": "AuthEmergencyKitRequest",
+ "format": "cbor",
+ "schema": "closed",
+ "crypto": "placeholder",
+ "provisional": [],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "basic",
+   "valid": true,
+   "description": "account id and K_auth",
+   "cbor": "a20150e925e19216b213b4c2e8e88780af13790258206ea66c779b8d7b5f354bd699bd57d15aaddc9efcd41883729f3cc8d8e26aee67"
+  },
+  {
+   "id": "short-k-auth",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "k_auth is 16 bytes",
+   "cbor": "a20150e925e19216b213b4c2e8e88780af1379025000000000000000000000000000000000"
+  },
+  {
+   "id": "password-sent",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "a text password was sent instead of k_auth",
+   "cbor": "a20150e925e19216b213b4c2e8e88780af1379026768756e74657232"
+  },
+  {
+   "id": "unknown-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "unknown key 250 (closed schema: unknown keys are rejected)",
+   "cbor": "a30150e925e19216b213b4c2e8e88780af13790258206ea66c779b8d7b5f354bd699bd57d15aaddc9efcd41883729f3cc8d8e26aee6718fa00"
+  },
+  {
+   "id": "missing-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "required key 1 is missing",
+   "cbor": "a10258206ea66c779b8d7b5f354bd699bd57d15aaddc9efcd41883729f3cc8d8e26aee67"
+  },
+  {
+   "id": "indefinite-length",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "top-level container uses indefinite length",
+   "cbor": "bf0150e925e19216b213b4c2e8e88780af13790258206ea66c779b8d7b5f354bd699bd57d15aaddc9efcd41883729f3cc8d8e26aee67ff"
+  },
+  {
+   "id": "map-keys-descending",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "map keys are not in ascending bytewise order",
+   "cbor": "a20258206ea66c779b8d7b5f354bd699bd57d15aaddc9efcd41883729f3cc8d8e26aee670150e925e19216b213b4c2e8e88780af1379"
+  }
+ ]
+}

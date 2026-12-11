@@ -1,0 +1,64 @@
+{
+ "structure": "HealthResponse",
+ "format": "cbor",
+ "schema": "closed",
+ "crypto": "none",
+ "provisional": [],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "primary",
+   "valid": true,
+   "description": "healthy primary",
+   "cbor": "a201626f6b02677072696d617279"
+  },
+  {
+   "id": "standby",
+   "valid": true,
+   "description": "standby",
+   "cbor": "a201626f6b02677374616e646279"
+  },
+  {
+   "id": "unknown-status",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "status is not defined",
+   "cbor": "a20162757002677072696d617279"
+  },
+  {
+   "id": "unknown-role",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "role is not defined",
+   "cbor": "a201626f6b02666c6561646572"
+  },
+  {
+   "id": "unknown-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "unknown key 250 (closed schema: unknown keys are rejected)",
+   "cbor": "a301626f6b02677072696d61727918fa00"
+  },
+  {
+   "id": "missing-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "required key 1 is missing",
+   "cbor": "a102677072696d617279"
+  },
+  {
+   "id": "float-value",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "a map value is a floating-point number",
+   "cbor": "a301626f6b02677072696d617279190fa0f93c00"
+  },
+  {
+   "id": "trailing-byte",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "one extra byte (0x00) after the top-level item",
+   "cbor": "a201626f6b02677072696d61727900"
+  }
+ ]
+}

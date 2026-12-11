@@ -1,0 +1,49 @@
+{
+ "structure": "AskText",
+ "format": "ask-text",
+ "crypto": "none",
+ "provisional": [],
+ "vectors": [
+  {
+   "id": "basic",
+   "valid": true,
+   "description": "256-bit ASK plus 4 check bits, 13 groups of 4",
+   "text": "F2KZ-4TJU-E4D5-TTBS-XVVI-VHPX-2X3Y-UMVN-HVLE-LU6O-DKYY-FAXL-PNLA"
+  },
+  {
+   "id": "bad-checksum",
+   "valid": false,
+   "fails": "format",
+   "reason": "check bits do not match",
+   "text": "F2KZ-4TJU-E4D5-TTBS-XVVI-VHPX-2X3Y-UMVN-HVLE-LU6O-DKYY-FAXL-PNLB"
+  },
+  {
+   "id": "lowercase",
+   "valid": false,
+   "fails": "format",
+   "reason": "lower-case letters",
+   "text": "f2kz-4tju-e4d5-ttbs-xvvi-vhpx-2x3y-umvn-hvle-lu6o-dkyy-faxl-pnla"
+  },
+  {
+   "id": "twelve-groups",
+   "valid": false,
+   "fails": "format",
+   "reason": "only 12 groups",
+   "text": "F2KZ-4TJU-E4D5-TTBS-XVVI-VHPX-2X3Y-UMVN-HVLE-LU6O-DKYY-FAXL"
+  },
+  {
+   "id": "invalid-character",
+   "valid": false,
+   "fails": "format",
+   "reason": "character 1 is not in the Base32 alphabet",
+   "text": "12KZ-4TJU-E4D5-TTBS-XVVI-VHPX-2X3Y-UMVN-HVLE-LU6O-DKYY-FAXL-PNLA"
+  },
+  {
+   "id": "no-separators",
+   "valid": false,
+   "fails": "format",
+   "reason": "groups are not separated by '-'",
+   "text": "F2KZ4TJUE4D5TTBSXVVIVHPX2X3YUMVNHVLELU6ODKYYFAXLPNLA"
+  }
+ ]
+}

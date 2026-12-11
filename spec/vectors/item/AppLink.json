@@ -1,0 +1,51 @@
+{
+ "structure": "AppLink",
+ "format": "cbor",
+ "schema": "open",
+ "crypto": "none",
+ "provisional": [],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "basic",
+   "valid": true,
+   "description": "package bound to a signing certificate",
+   "cbor": "a3016f636f6d2e6578616d706c652e61707002582099acc61ab6f5d2fe61608196b2b9a86a365eb2812f33a0451f53749eb73a46f3036a61737365746c696e6b73"
+  },
+  {
+   "id": "short-cert-hash",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "certificate hash is 20 bytes (SHA-1) instead of SHA-256",
+   "cbor": "a3016f636f6d2e6578616d706c652e6170700254ed78e54f4e9792d3041c7f99d0ae510d56a9ceb4036a61737365746c696e6b73"
+  },
+  {
+   "id": "no-cert",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "certificate hash is missing (package name alone can be spoofed)",
+   "cbor": "a2016f636f6d2e6578616d706c652e617070036a61737365746c696e6b73"
+  },
+  {
+   "id": "package-bytes",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "package is a byte string",
+   "cbor": "a3014b636f6d2e6578616d706c6502582099acc61ab6f5d2fe61608196b2b9a86a365eb2812f33a0451f53749eb73a46f3036a61737365746c696e6b73"
+  },
+  {
+   "id": "text-map-key",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "a map key is a text string (keys are integers or 16-byte ids)",
+   "cbor": "a4016f636f6d2e6578616d706c652e61707002582099acc61ab6f5d2fe61608196b2b9a86a365eb2812f33a0451f53749eb73a46f3036a61737365746c696e6b73617800"
+  },
+  {
+   "id": "non-shortest-map-key",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "first map key is encoded with a one-byte argument (not shortest form)",
+   "cbor": "a318016f636f6d2e6578616d706c652e61707002582099acc61ab6f5d2fe61608196b2b9a86a365eb2812f33a0451f53749eb73a46f3036a61737365746c696e6b73"
+  }
+ ]
+}

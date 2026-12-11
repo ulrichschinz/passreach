@@ -1,0 +1,65 @@
+{
+ "structure": "SecurityStatePayload",
+ "format": "cbor",
+ "schema": "closed",
+ "crypto": "none",
+ "provisional": [],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "basic",
+   "valid": true,
+   "description": "min_suite 0, no flags",
+   "cbor": "a201000200"
+  },
+  {
+   "id": "min-suite-range",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "min_suite 256 is out of range",
+   "cbor": "a2011901000200"
+  },
+  {
+   "id": "negative-flags",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "flags is negative",
+   "cbor": "a201000220"
+  },
+  {
+   "id": "unknown-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "unknown key 250 (closed schema: unknown keys are rejected)",
+   "cbor": "a30100020018fa00"
+  },
+  {
+   "id": "missing-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "required key 1 is missing",
+   "cbor": "a10200"
+  },
+  {
+   "id": "wrong-value-type",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "value of key 1 has the wrong CBOR type",
+   "cbor": "a20141000200"
+  },
+  {
+   "id": "non-shortest-map-key",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "first map key is encoded with a one-byte argument (not shortest form)",
+   "cbor": "a21801000200"
+  },
+  {
+   "id": "float-value",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "a map value is a floating-point number",
+   "cbor": "a301000200190fa0f93c00"
+  }
+ ]
+}

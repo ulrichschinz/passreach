@@ -1,0 +1,58 @@
+{
+ "structure": "AuthChallengeResponse",
+ "format": "cbor",
+ "schema": "closed",
+ "crypto": "none",
+ "provisional": [],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "basic",
+   "valid": true,
+   "description": "32-byte nonce",
+   "cbor": "a1015820bed8114491b936048c8fef1faae66859dfa7531517707211df19bb0f1b8272d9"
+  },
+  {
+   "id": "short-nonce",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "nonce is 16 bytes",
+   "cbor": "a10150bed8114491b936048c8fef1faae66859"
+  },
+  {
+   "id": "unknown-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "unknown key 250 (closed schema: unknown keys are rejected)",
+   "cbor": "a2015820bed8114491b936048c8fef1faae66859dfa7531517707211df19bb0f1b8272d918fa00"
+  },
+  {
+   "id": "missing-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "required key 1 is missing",
+   "cbor": "a0"
+  },
+  {
+   "id": "wrong-value-type",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "value of key 1 has the wrong CBOR type",
+   "cbor": "a10107"
+  },
+  {
+   "id": "trailing-byte",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "one extra byte (0x00) after the top-level item",
+   "cbor": "a1015820bed8114491b936048c8fef1faae66859dfa7531517707211df19bb0f1b8272d900"
+  },
+  {
+   "id": "non-shortest-length",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "top-level length uses a one-byte argument although it is below 24 (not shortest form)",
+   "cbor": "b801015820bed8114491b936048c8fef1faae66859dfa7531517707211df19bb0f1b8272d9"
+  }
+ ]
+}
