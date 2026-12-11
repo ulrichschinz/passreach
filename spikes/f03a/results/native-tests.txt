@@ -1,0 +1,38 @@
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test cross_check_10000 ... cross-check ml-kem vs libcrux-ml-kem: 10000 cases, 0 mismatches
+test cross_check_10000_portable ... cross-check ml-kem vs libcrux-ml-kem (portable): 10000 cases, 0 mismatches
+test seed_format_libcrux ... ok
+test seed_format_rustcrypto ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.60s
+test kat_libcrux ... KAT [libcrux-ml-kem] ACVP keyGen: 25 passed, 0 failed []
+KAT [libcrux-ml-kem] ACVP encapDecap: 55 passed, 0 failed []
+KAT [libcrux-ml-kem] Wycheproof mlkem_1024_test: 202 passed, 0 failed []
+KAT [libcrux-ml-kem] Wycheproof mlkem_1024_encaps_test: 269 passed, 0 failed []
+KAT [libcrux-ml-kem] Wycheproof mlkem_1024_keygen_seed_test: 100 passed, 0 failed []
+KAT [libcrux-ml-kem] Wycheproof mlkem_1024_semi_expanded_decaps_test: 9 passed, 0 failed []
+KAT [libcrux-ml-kem] TOTAL: 660 passed, 0 failed
+test kat_libcrux_portable ... KAT [libcrux-ml-kem (portable)] ACVP keyGen: 25 passed, 0 failed []
+KAT [libcrux-ml-kem (portable)] ACVP encapDecap: 55 passed, 0 failed []
+KAT [libcrux-ml-kem (portable)] Wycheproof mlkem_1024_test: 202 passed, 0 failed []
+KAT [libcrux-ml-kem (portable)] Wycheproof mlkem_1024_encaps_test: 269 passed, 0 failed []
+KAT [libcrux-ml-kem (portable)] Wycheproof mlkem_1024_keygen_seed_test: 100 passed, 0 failed []
+KAT [libcrux-ml-kem (portable)] Wycheproof mlkem_1024_semi_expanded_decaps_test: 9 passed, 0 failed []
+KAT [libcrux-ml-kem (portable)] TOTAL: 660 passed, 0 failed
+test kat_libcrux_portable_unpacked ... KAT [libcrux-ml-kem (port., unpacked)] ACVP keyGen: 25 passed, 0 failed []
+KAT [libcrux-ml-kem (port., unpacked)] ACVP encapDecap: 55 passed, 0 failed []
+KAT [libcrux-ml-kem (port., unpacked)] Wycheproof mlkem_1024_test: 202 passed, 0 failed []
+KAT [libcrux-ml-kem (port., unpacked)] Wycheproof mlkem_1024_encaps_test: 269 passed, 0 failed []
+KAT [libcrux-ml-kem (port., unpacked)] Wycheproof mlkem_1024_keygen_seed_test: 100 passed, 0 failed []
+KAT [libcrux-ml-kem (port., unpacked)] Wycheproof mlkem_1024_semi_expanded_decaps_test: 9 passed, 0 failed []
+KAT [libcrux-ml-kem (port., unpacked)] TOTAL: 660 passed, 0 failed
+test kat_rustcrypto ... KAT [ml-kem] ACVP keyGen: 25 passed, 0 failed []
+KAT [ml-kem] ACVP encapDecap: 55 passed, 0 failed []
+KAT [ml-kem] Wycheproof mlkem_1024_test: 202 passed, 0 failed []
+KAT [ml-kem] Wycheproof mlkem_1024_encaps_test: 269 passed, 0 failed []
+KAT [ml-kem] Wycheproof mlkem_1024_keygen_seed_test: 100 passed, 0 failed []
+KAT [ml-kem] Wycheproof mlkem_1024_semi_expanded_decaps_test: 9 passed, 0 failed []
+KAT [ml-kem] TOTAL: 660 passed, 0 failed
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
