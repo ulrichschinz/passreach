@@ -16,6 +16,8 @@ crate-type = ["rlib", "cdylib"]
 [features]
 # Throughput loops shared by examples/bench.rs (native) and bench/wasm_bench.mjs (C-ABI exports on wasm32).
 bench = []
+# C-ABI seal/open exports on wasm32 for the vector harness (tools/wasm_vectors.mjs).
+wasm-abi = []
 
 [[example]]
 name = "bench"

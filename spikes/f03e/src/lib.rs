@@ -228,6 +228,9 @@ pub(crate) mod trace {
 #[cfg(test)]
 mod tests;
 
+#[cfg(all(feature = "wasm-abi", target_arch = "wasm32"))]
+mod wasm_abi;
+
 #[cfg(feature = "bench")]
 #[doc(hidden)]
 pub mod bench;
