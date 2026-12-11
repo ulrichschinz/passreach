@@ -8,6 +8,9 @@ Recomputes with the Python standard library only (hashlib, hmac, integers):
   * C2PRICombiner = SHA3-256(ss_PQ || ss_T || ct_T || ek_T || "MLKEM1024-P384")
   * RFC 9180 KeySchedule (mode_base) with HKDF-SHA-512
   * ChaCha20-Poly1305 (RFC 8439), sealing and comparing
+  * the RFC 9180 key schedule, nonces, encryptions and exports of the
+    official DHKEM(P-521)/HKDF-SHA512/ChaCha20Poly1305 vector (from its
+    shared_secret; P-521 itself is not recomputed)
 
 The one thing Python cannot do here is ML-KEM-1024; `ss_PQ` is taken from the
 vector file (computed in Rust by the `ml-kem` crate).
@@ -98,7 +101,9 @@ def expand(prk, info, length):
     return out[:length]
 
 
-def key_schedule(kem_id, kdf_id, aead_id, shared_secret, info):
+def key_schedule_full(kem_id, kdf_id, aead_id, shared_secret, info):
+    """RFC 9180 KeySchedule, mode_base. Returns all intermediate values and an
+    exporter function `export(exporter_context, L)` (RFC 9180 section 5.3)."""
     suite = b"HPKE" + struct.pack(">HHH", kem_id, kdf_id, aead_id)
 
     def lex(salt, label, ikm):
@@ -109,7 +114,20 @@ def key_schedule(kem_id, kdf_id, aead_id, shared_secret, info):
 
     ctx = b"\x00" + lex(b"", b"psk_id_hash", b"") + lex(b"", b"info_hash", info)
     secret = lex(shared_secret, b"secret", b"")
-    return lexp(secret, b"key", ctx, 32), lexp(secret, b"base_nonce", ctx, 12)
+    exporter_secret = lexp(secret, b"exp", ctx, 64)
+    return {
+        "key_schedule_context": ctx,
+        "secret": secret,
+        "key": lexp(secret, b"key", ctx, 32),
+        "base_nonce": lexp(secret, b"base_nonce", ctx, 12),
+        "exporter_secret": exporter_secret,
+        "export": lambda exp_ctx, length: lexp(exporter_secret, b"sec", exp_ctx, length),
+    }
+
+
+def key_schedule(kem_id, kdf_id, aead_id, shared_secret, info):
+    ks = key_schedule_full(kem_id, kdf_id, aead_id, shared_secret, info)
+    return ks["key"], ks["base_nonce"]
 
 
 # --- ChaCha20-Poly1305 (RFC 8439) ------------------------------------------
@@ -231,6 +249,27 @@ def main(vec_dir):
         assert len(sealed) == len(hx(v["plaintext"])) + 16
     print(f"seal_to self-check vectors: {len(self_vec['seal_to'])} ok "
           "(P-384 leg, combiner, HPKE key schedule, ChaCha20-Poly1305)")
+
+    # 3. RFC 9180 A.6.1 vector (DHKEM(P-521), HKDF-SHA512, ChaCha20Poly1305):
+    #    the official check of the KDF/AEAD half of our suite. Starts from the
+    #    vector's shared_secret; the P-521 DHKEM itself is not recomputed.
+    rfc = json.load(open(vec_dir + "/rfc9180-p521-hkdfsha512-chacha20poly1305.json"))
+    assert len(rfc) == 1
+    v = rfc[0]
+    assert (v["mode"], v["kem_id"], v["kdf_id"], v["aead_id"]) == (0, 0x12, 3, 3)
+    ks = key_schedule_full(v["kem_id"], v["kdf_id"], v["aead_id"],
+                           hx(v["shared_secret"]), hx(v["info"]))
+    for field in ("key_schedule_context", "secret", "key", "base_nonce", "exporter_secret"):
+        assert ks[field] == hx(v[field]), field
+    for seq, e in enumerate(v["encryptions"]):
+        nonce = (int.from_bytes(ks["base_nonce"], "big") ^ seq).to_bytes(12, "big")
+        assert nonce == hx(e["nonce"])
+        assert aead_seal(ks["key"], nonce, hx(e["aad"]), hx(e["pt"])) == hx(e["ct"])
+    for x in v["exports"]:
+        assert ks["export"](hx(x["exporter_context"]), x["L"]) == hx(x["exported_value"])
+    print(f"RFC 9180 P-521/HKDF-SHA512/ChaCha20Poly1305 vector: ok "
+          f"(key schedule incl. context, secret, exporter_secret; "
+          f"{len(v['encryptions'])} encryptions; {len(v['exports'])} exports)")
 
 
 if __name__ == "__main__":
