@@ -19,13 +19,13 @@ States: `open` · `building` · `in critique` · `done`. Dates are ISO.
 | Package | State | Critique rounds | Open findings | Date |
 |---|---|---|---|---|
 | F-00 Tools | building | – | | 2026-12-11 |
-| F-01 Repo and CI | building | 0 | | 2026-12-11 |
+| F-01 Repo and CI | in critique | 1 | Round 1: 4 Majors (SPDX headers unchecked, lints by convention, Firefox lint and CI, CI never run); fix round running | 2026-12-11 |
 | F-02 Spec draft | building | 0 | | 2026-12-11 |
 | F-03a ML-KEM primary | building | 0 | | 2026-12-11 |
-| F-03b Composite signature | building | 0 | | 2026-12-11 |
-| F-03c seal_to | building | 0 | | 2026-12-11 |
+| F-03b Composite signature | in critique | 1 | Round 1: 1 Major (hashes of signed structures must exclude signatures), fixed; round 2 running | 2026-12-11 |
+| F-03c seal_to | in critique | 1 | Round 1: 2 Majors (grant authentication, dependency on F-03a); fix round running | 2026-12-11 |
 | F-03d Argon2id timings | open | | waits for F-01 (WASM + browser tooling) | |
-| F-03e AEAD key commitment | building | 0 | | 2026-12-11 |
+| F-03e AEAD key commitment | done (merged) | 2 | Minor: WASM harness cannot check `rejected_at` (covered by Rust and Python). Spec change to 08 §2 and AAD fixes pending as SCR before G0 (ADR 0305) | 2026-12-11 |
 | F-03f Deterministic CBOR | building | 0 | | 2026-12-11 |
 | F-03g Extension key holding | open | | waits for F-01 | |
 | F-03h Field mark → popup | open | | waits for F-01 | |
@@ -43,6 +43,14 @@ Later packages are added when their batch starts (plan §10).
 ## Needs the home server / owner
 
 Nothing yet.
+
+## Spec change package (SCR) to prepare before G0
+
+Collects every change to `08` coming from the spikes: ADR 0302 (signature-free hashes, low-S, context "passreach/v1", label prefix of `server-response`), ADR 0303 (32-byte KEM seed, grant authentication, `info` rules), ADR 0305 (AEAD HKDF info with nonce and AAD digest, AAD struct types).
+
+## Orchestration note
+
+All agents run on Opus 5.5. A local usage watcher (untracked, `.claude/limit-watch/`) pauses all agents at 90 % of the 5-hour or 7-day limit and resumes them after the reset.
 
 ## Prepared outward steps (not executed)
 
