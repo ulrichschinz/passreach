@@ -60,15 +60,15 @@
    "id": "foreign-tag",
    "valid": false,
    "fails": "encoding",
-   "reason": "an element carries tag 1 (only tag 24 is allowed)",
-   "cbor": "84582058d36068687087bcbca4bd107f4aea03524d2e0b016f27ff12cc335e0c3e224258188743829ff629eec062cf11388d6f9728a92c45a9debe3193583087768e5b784d5d0336f8ae364daca29fe1d917726a371517f2882c2470f9f2a7235a83515fcdd0876577f9101107aca7c100"
+   "reason": "the last element is replaced by tag 1 (only tag 24 is allowed)",
+   "cbor": "83582058d36068687087bcbca4bd107f4aea03524d2e0b016f27ff12cc335e0c3e224258188743829ff629eec062cf11388d6f9728a92c45a9debe3193c100"
   },
   {
    "id": "undefined-element",
    "valid": false,
    "fails": "encoding",
-   "reason": "an element is the simple value 'undefined'",
-   "cbor": "84582058d36068687087bcbca4bd107f4aea03524d2e0b016f27ff12cc335e0c3e224258188743829ff629eec062cf11388d6f9728a92c45a9debe3193583087768e5b784d5d0336f8ae364daca29fe1d917726a371517f2882c2470f9f2a7235a83515fcdd0876577f9101107aca7f7"
+   "reason": "the last element is replaced by the simple value 'undefined'",
+   "cbor": "83582058d36068687087bcbca4bd107f4aea03524d2e0b016f27ff12cc335e0c3e224258188743829ff629eec062cf11388d6f9728a92c45a9debe3193f7"
   }
  ]
 }

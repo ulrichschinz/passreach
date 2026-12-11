@@ -51,15 +51,15 @@
    "id": "float-element",
    "valid": false,
    "fails": "encoding",
-   "reason": "an element is a floating-point number (floats are forbidden)",
-   "cbor": "83045820e193370ec97dc9ff82ce75bb32202ac5c7fd650fff24f03d933bcf61e6a593d6f93c00"
+   "reason": "the last element is replaced by a floating-point number (floats are forbidden)",
+   "cbor": "8204f93c00"
   },
   {
    "id": "foreign-tag",
    "valid": false,
    "fails": "encoding",
-   "reason": "an element carries tag 1 (only tag 24 is allowed)",
-   "cbor": "83045820e193370ec97dc9ff82ce75bb32202ac5c7fd650fff24f03d933bcf61e6a593d6c100"
+   "reason": "the last element is replaced by tag 1 (only tag 24 is allowed)",
+   "cbor": "8204c100"
   }
  ]
 }

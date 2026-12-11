@@ -58,8 +58,8 @@
    "id": "undefined-element",
    "valid": false,
    "fails": "encoding",
-   "reason": "an element is the simple value 'undefined'",
-   "cbor": "860064617574685820ff11853bcad9dd872e637c3ab0a26caca9cc7033ecf11bab1bca46f29d449a02508961b64870db0048bc2a1106ad3088895820bed8114491b936048c8fef1faae66859dfa7531517707211df19bb0f1b8272d9f7"
+   "reason": "the last element is replaced by the simple value 'undefined'",
+   "cbor": "850064617574685820ff11853bcad9dd872e637c3ab0a26caca9cc7033ecf11bab1bca46f29d449a02508961b64870db0048bc2a1106ad308889f7"
   },
   {
    "id": "trailing-byte",

@@ -73,15 +73,15 @@
    "id": "foreign-tag",
    "valid": false,
    "fails": "encoding",
-   "reason": "an element carries tag 1 (only tag 24 is allowed)",
-   "cbor": "8600706174746163686d656e742d6368756e6b5011267a66a44e9c8b40e98fa8c9ee516000f4c100"
+   "reason": "the last element is replaced by tag 1 (only tag 24 is allowed)",
+   "cbor": "8500706174746163686d656e742d6368756e6b5011267a66a44e9c8b40e98fa8c9ee516000c100"
   },
   {
    "id": "undefined-element",
    "valid": false,
    "fails": "encoding",
-   "reason": "an element is the simple value 'undefined'",
-   "cbor": "8600706174746163686d656e742d6368756e6b5011267a66a44e9c8b40e98fa8c9ee516000f4f7"
+   "reason": "the last element is replaced by the simple value 'undefined'",
+   "cbor": "8500706174746163686d656e742d6368756e6b5011267a66a44e9c8b40e98fa8c9ee516000f7"
   }
  ]
 }

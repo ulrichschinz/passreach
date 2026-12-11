@@ -166,11 +166,14 @@ def enc_mutations(v):
                     bytes([major << 5 | 24, len(v)]) + good[1:]))
         out.append(("indefinite-length", "top-level container uses indefinite length",
                     bytes([major << 5 | 31]) + good[1:] + b"\xff"))
-    if isinstance(v, list):
-        out.append(("float-element", "an element is a floating-point number (floats are forbidden)",
-                    enc(v + [FLOAT_1])))
-        out.append(("foreign-tag", "an element carries tag 1 (only tag 24 is allowed)", enc(v + [TAG_1])))
-        out.append(("undefined-element", "an element is the simple value 'undefined'", enc(v + [UNDEFINED])))
+    if isinstance(v, list) and v:
+        # replace the last element (arity unchanged), so that only the encoding rule is violated
+        out.append(("float-element", "the last element is replaced by a floating-point number (floats are forbidden)",
+                    enc(v[:-1] + [FLOAT_1])))
+        out.append(("foreign-tag", "the last element is replaced by tag 1 (only tag 24 is allowed)",
+                    enc(v[:-1] + [TAG_1])))
+        out.append(("undefined-element", "the last element is replaced by the simple value 'undefined'",
+                    enc(v[:-1] + [UNDEFINED])))
     if isinstance(v, dict):
         pairs = sorted((enc(k), enc(x)) for k, x in v.items())
         if len(pairs) >= 2:
@@ -188,8 +191,9 @@ def enc_mutations(v):
                 out.append(("non-shortest-map-key",
                             "first map key is encoded with a one-byte argument (not shortest form)",
                             head(5, len(pairs)) + b"\x18" + k0 + x0 + b"".join(k + x for k, x in pairs[1:])))
-        out.append(("float-value", "a map value is a floating-point number",
-                    enc({**v, 4000: FLOAT_1})))
+        if v:
+            out.append(("float-value", "the value of the highest key is replaced by a floating-point number",
+                        enc({**v, max(v): FLOAT_1})))
     return out
 
 
@@ -815,8 +819,33 @@ ITEM = {1: 1, 2: "login", 3: "Example", 4: [FIELD_USER, FIELD_PW], 5: [URI], 6: 
 ITEM_MIN = {1: 1, 2: "note", 3: "Minimal", 10: T0, 11: T0}
 ITEM_FUTURE = {**ITEM_MIN, 2: "starship", 4: [FIELD_FUTURE], 19: {1: "from a newer client"}, 77: [1, 2, 3],
                99: [CONFLICT, CONFLICT_F]}
+def nest_arrays(n):
+    """n nested arrays, innermost empty."""
+    v = []
+    for _ in range(n - 1):
+        v = [v]
+    return v
+
+
+def nest_tags(n):
+    """n nested tag-24 items around the integer 0."""
+    v = 0
+    for _ in range(n):
+        v = T24(v)
+    return v
+
+
+# Depth convention (protocol.md 2.1 rule 8): top-level item depth 1, container elements +1,
+# tag 24 counts one level. The ItemBody map is depth 1, the value of key 60 depth 2.
+DEEP_ARRAYS_OK = {**ITEM_MIN, 60: nest_arrays(31)}        # innermost array at depth 32
+DEEP_ARRAYS_BAD = {**ITEM_MIN, 60: nest_arrays(32)}       # innermost array at depth 33
+DEEP_TAGS_OK = {**ITEM_MIN, 60: nest_tags(30)}            # tags at depths 2..31, the 0 at depth 32
+DEEP_TAGS_BAD = {**ITEM_MIN, 60: nest_tags(31)}           # the 0 at depth 33
 add("ItemBody", "item", [
     ("login-full", "login with every known key", ITEM),
+    ("depth-32-arrays", "unknown key holds nested arrays reaching depth 32 exactly (the limit)", DEEP_ARRAYS_OK),
+    ("depth-32-tags", "unknown key holds nested tag-24 items whose innermost item is at depth 32 (the limit)",
+     DEEP_TAGS_OK),
     ("minimal", "only the required keys", ITEM_MIN),
     ("unknown-keys", "unknown type, unknown keys 19 and 77, unknown field kind, conflicts: all must be preserved",
      ITEM_FUTURE),
@@ -832,6 +861,9 @@ add("ItemBody", "item", [
     ("text-key", "a map key is a text string", "encoding", enc(ITEM_MIN)[:0] + b"\xa6" + enc(ITEM_MIN)[1:] + enc("x") + enc(1)),
     ("float-in-unknown-key", "an unknown key holds a float (floats are forbidden everywhere)", "encoding",
      enc({**ITEM_MIN, 50: FLOAT_1})),
+    ("depth-33-arrays", "nested arrays reach depth 33 (one over the limit)", "encoding", DEEP_ARRAYS_BAD),
+    ("depth-33-tags", "nested tag-24 items put the innermost item at depth 33 (one over the limit)", "encoding",
+     DEEP_TAGS_BAD),
 ], open_schema=True, auto=(), rules=["item-field-ids-unique"])
 VKB = {1: 1, 2: "vault-keys", 3: "Private", 10: T0, 11: T0, 20: VID, 21: "personal", 22: {0: key("vk0"), 1: key("vk1")}}
 add("VaultKeysBody", "item", [("two-epochs", "vault keys of epochs 0 and 1 during a rotation", VKB)], [

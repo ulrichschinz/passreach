@@ -85,8 +85,8 @@
    "id": "float-element",
    "valid": false,
    "fails": "encoding",
-   "reason": "an element is a floating-point number (floats are forbidden)",
-   "cbor": "88006b7265636f72642d626f6479506d8b4dc56cfb441f8323d89e55117488500fcbc3aa61385bd7b56eb3fc165cfd57010000f93c00"
+   "reason": "the last element is replaced by a floating-point number (floats are forbidden)",
+   "cbor": "87006b7265636f72642d626f6479506d8b4dc56cfb441f8323d89e55117488500fcbc3aa61385bd7b56eb3fc165cfd570100f93c00"
   }
  ]
 }

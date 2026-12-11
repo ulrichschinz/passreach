@@ -64,8 +64,8 @@
    "id": "undefined-element",
    "valid": false,
    "fails": "encoding",
-   "reason": "an element is the simple value 'undefined'",
-   "cbor": "856c6172676f6e3269642d7631331a000200000301f7"
+   "reason": "the last element is replaced by the simple value 'undefined'",
+   "cbor": "846c6172676f6e3269642d7631331a0002000003f7"
   },
   {
    "id": "trailing-byte",

@@ -13,7 +13,11 @@ Profile (RFC 8949 section 4.2.1 plus PassReach restrictions):
     they are sorted bytewise by their encoding and unique
   * text strings are valid UTF-8
   * exactly one top-level item, no trailing bytes
-  * nesting depth (including embedded CBOR) at most MAX_DEPTH
+  * nesting depth at most MAX_DEPTH (spec/protocol.md 2.1 rule 8): the top-level
+    item has depth 1; every element of an array and every key and value of a map
+    has the depth of its container + 1; tag 24 and the byte string it encloses
+    have the depth of the tag, and the item embedded in that byte string has
+    depth + 1 (tag 24 counts as exactly one level). An item at depth 33 is rejected.
 
 Standard library only.
 """
@@ -45,7 +49,7 @@ def decode(data):
     """Decode exactly one item; raise EncodingError on any profile violation."""
     if not isinstance(data, (bytes, bytearray)):
         raise TypeError("bytes expected")
-    value, pos = _item(bytes(data), 0, 0)
+    value, pos = _item(bytes(data), 0, 1)
     if pos != len(data):
         raise EncodingError("trailing bytes after the top-level item (%d extra)" % (len(data) - pos))
     return value
@@ -157,9 +161,9 @@ def _item(data, pos, depth):
         raise EncodingError("tag %d not allowed (only tag 24) at offset %d" % (arg, start))
     if pos >= len(data) or data[pos] >> 5 != 2:
         raise EncodingError("tag 24 must enclose a byte string at offset %d" % start)
-    raw, pos = _item(data, pos, depth + 1)
+    raw, pos = _item(data, pos, depth)
     try:
-        inner, inner_end = _item(raw, 0, depth + 2)
+        inner, inner_end = _item(raw, 0, depth + 1)
     except EncodingError as exc:
         raise EncodingError("embedded CBOR (tag 24 at offset %d): %s" % (start, exc))
     if inner_end != len(raw):

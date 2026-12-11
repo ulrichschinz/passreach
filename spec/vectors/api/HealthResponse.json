@@ -50,8 +50,8 @@
    "id": "float-value",
    "valid": false,
    "fails": "encoding",
-   "reason": "a map value is a floating-point number",
-   "cbor": "a301626f6b02677072696d617279190fa0f93c00"
+   "reason": "the value of the highest key is replaced by a floating-point number",
+   "cbor": "a201626f6b02f93c00"
   },
   {
    "id": "trailing-byte",

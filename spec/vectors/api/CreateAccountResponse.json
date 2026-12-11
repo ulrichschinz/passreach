@@ -51,8 +51,8 @@
    "id": "float-value",
    "valid": false,
    "fails": "encoding",
-   "reason": "a map value is a floating-point number",
-   "cbor": "a20150e925e19216b213b4c2e8e88780af1379190fa0f93c00"
+   "reason": "the value of the highest key is replaced by a floating-point number",
+   "cbor": "a101f93c00"
   }
  ]
 }

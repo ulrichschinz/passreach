@@ -82,6 +82,12 @@ these additional rules (ADR 0100). A decoder MUST reject any input that violates
    are byte strings sorted bytewise on their encoding.
 6. No bytes after the top-level item.
 7. Text strings are valid UTF-8.
+8. **Nesting depth ≤ 32.** The top-level item has depth 1. Every element of an array and
+   every key and every value of a map has the depth of its container plus 1. A tag-24 item
+   and the byte string it encloses have the depth of the tag; the item embedded in that byte
+   string has that depth plus 1, so tag 24 counts as exactly one level. Any item at depth 33
+   or more is rejected. Scalars count: a 0 inside 32 nested arrays is at depth 33. Vectors:
+   `ItemBody/depth-32-*` (valid) and `ItemBody/depth-33-*` (invalid).
 
 The vector validator (`spec/tools/strict_cbor.py`) is the reference decoder for these
 rules.
