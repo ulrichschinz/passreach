@@ -34,6 +34,8 @@ mod rekey_restore;
 #[cfg(test)]
 mod server;
 #[cfg(test)]
+mod spec_errors;
+#[cfg(test)]
 mod vaults;
 #[cfg(test)]
 mod vectors;

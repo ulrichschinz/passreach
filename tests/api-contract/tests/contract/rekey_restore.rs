@@ -16,7 +16,11 @@ use crate::sample::{Sample, vb};
 
 /// A rotation of `acc` keeping `remaining` (sorted), signed by the first
 /// device. Returns the request and the two entries.
-fn rekey_request(acc: &Account, remaining: &[[u8; 16]], k_auth: [u8; 32]) -> (Value, Value, Value) {
+pub fn rekey_request(
+    acc: &Account,
+    remaining: &[[u8; 16]],
+    k_auth: [u8; 32],
+) -> (Value, Value, Value) {
     let me = acc.device;
     let mut model = acc.clone();
     let begin = model.entry(
