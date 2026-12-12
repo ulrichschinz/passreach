@@ -169,7 +169,7 @@ The nine affected cases and what each expects under B (all with `opening: badge`
 | `login.shop.test/login` / `known-login` | `already-saved`, item `login.shop` |
 | `news.test/anmelden` / `same` | `already-saved`, item `login.news` (a Match through `www.` stripping) |
 | `banking.bank.test/maskiert` / `typed` | `already-saved`, item `login.bank` |
-| `community.forum.test/profil` / `profile-only` | a login submission without username (only the current password is filled); `already-saved`, item `login.forum` |
+| `community.forum.test/profil` / `profile-only` | a login submission without username (only the current password is typed, `do: type`); `already-saved`, item `login.forum` |
 | `www.mail.test/x-clobbering` / `typed` | `already-saved`, item `login.mail` |
 | `devhub.test/sudo` / `confirm-known` | a login submission without username; `already-saved`, item `login.devhub` |
 
