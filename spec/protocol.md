@@ -454,6 +454,16 @@ rules of §5.3; for `device_revoke` and `rotation_begin`, `vault_heads` equals e
 current heads of all vaults of the account (else `HeadsStale`); for
 `device_add_recovery`, the request carries a valid `enroll_token`. On `identity_rotate`
 it drops the recovery envelope (§4.4). It also accepts re-uploaded entries that extend its head (§6.9).
+**Endpoints and error mapping (SCR-03).** `POST /v1/account/chain` takes only
+`device_add`, `device_add_recovery`, `device_revoke`, `security_state`, `recovery_revoke`
+and `rotation_end`; `genesis`, `pw_envelope_hash`, `recovery_set`, `rotation_begin` and
+`identity_rotate` travel with their envelopes on their own endpoints, and a restore
+re-upload of any type uses `POST /v1/account/restore`. The server checks in this order:
+request rules (`BadRequest`, `spec/api.md` §1.7); the entry, or the first entry of a
+multi-entry request, links to its head (`ChainConflict` — the only retryable failure);
+the chain limit (`TooLarge`); signatures and rules 1–5 of §5.3 (`BadSignature`);
+`vault_heads` currency (`HeadsStale`). Links between entries of the same request are
+request rules, not `ChainConflict`.
 
 ### 5.5 Client verification
 Clients verify the whole chain from genesis on first use, afterwards only new entries,
@@ -559,8 +569,11 @@ For each new commit, in order:
    Records of earlier ops in the page are checked only by the `state_root` of the commit
    that superseded them.
 5. After applying, the locally computed `state_root` matches.
+6. Every op of an item that is in the state before the commit has a higher `revision` than
+   that item's current one (SCR-03; sub-code `CommitRevision`). A new item, or one
+   re-created after a purge, may start at any revision ≥ 1.
 
-Failures in 1–5 put the vault into **ServerUntrusted**: take over nothing more, keep the
+Failures in 1–6 put the vault into **ServerUntrusted**: take over nothing more, keep the
 local state usable, show the error code. **Author errors are not server errors:** if a
 record of a validly signed commit does not open or is not a valid `ItemBody`, only that item
 is marked “damaged (by device X)”; the previous revision remains usable locally and can be
@@ -586,9 +599,21 @@ Device-specific settings (timeout, theme) are local only.
 
 ### 6.7 Server duties and retention
 - On accept, the server checks signature, device validity, permission, CAS, record hashes,
-  `state_root` (it knows all hashes), limits and quota.
-- Records superseded by a newer record of the same item are kept 90 days (for base
-  fetches), then deleted. Commits without records are kept 400 days. A client whose known
+  `state_root` (it knows all hashes), limits and quota. **Precisely (SCR-03):** the author
+  checks of §6.4 steps 2–3 against its own chain — `author_account_id` is the vault's
+  account, the author device is in the chain, `author_chain_seq` is at most the server's
+  chain head seq, the device is active at `author_chain_seq`, and a device inactive since
+  then writes only up to the cut-off of the entry that ended it (`BadSignature`); the
+  author need not be the uploading device (re-uploads, §6.9); and step 6 (an op of an item
+  in the current state raises its revision, else `BadRequest`). KDF floors of envelopes
+  are part of the closed schema (`KdfParams`), so the server rejects envelopes below them
+  (`BadRequest`); the client checks the same floors itself and never relies on the server
+  (§4.2, `KdfTooWeak`).
+- Records superseded by a newer record of the same item, or purged, are kept at least 90
+  days after the server accepted the superseding or purging commit (for base fetches),
+  then deleted; current records are never deleted. A base fetch of a record the server
+  does not hold — deleted or never stored — is `Gone`, and the client merges without base
+  (SCR-03). Commits without records are kept 400 days. A client whose known
   head is older than what is retained gets `410 SnapshotRequired`; it loads the snapshot,
   and its outbox changes are placed on top as new revisions (merge without base, §7).
 - The client keeps the last 10 revisions per item locally (configurable) for history and
@@ -610,7 +635,8 @@ Clients keep their verified commits (without old records) and chain entries for 
   the locally stored commit of that counter), the state is **ServerBehind**, not an attack.
   The client re-uploads the missing commits with their current records and the missing
   chain entries in original form; the server accepts them because they are validly signed
-  and connect. If the client lacks older records that another device still has, the vault
+  and connect. It uploads the chain entries **first** (the server checks commit authors
+  against its chain, §6.7) and then the commits. If the client lacks older records that another device still has, the vault
   waits in **Restoring** until a device supplies them.
 - **Chain and envelopes (ADR 0120).** Clients also keep the **current** password envelope,
   key envelope and recovery envelope locally (ciphertext, anchored by their chain hashes).
@@ -631,7 +657,11 @@ Clients keep their verified commits (without old records) and chain entries for 
   logs in normally, and only then sets the verifiers the restored server lacks with
   `PUT /v1/account/verifiers` (session token): a fresh `k_auth` after asking for the
   master password, and `recovery_auth` only if the user re-enters the recovery code.
-  Until then kit login (old verifier) and identity login stay closed. Without this step, kit and recovery login stay broken after a restore
+  Until then kit login (old verifier) and identity login stay closed: on accepting an
+  upload with a `pw_envelope_hash` or `identity_rotate` the server deletes the `k_auth`
+  verifier, and with a `recovery_set`, `recovery_revoke` or `identity_rotate` the
+  `recovery_auth` verifier (SCR-03, `spec/api.md` §2.6). A restore for an account the
+  server does not hold is `NotFound`: a restore never creates an account. Without this step, kit and recovery login stay broken after a restore
   that predates a rotation or a password change.
 - If the server head is **not** an ancestor (different hash at equal counter), the state is
   ServerUntrusted.
@@ -851,13 +881,19 @@ must be destroyed. Within one ASK generation a server can still withhold newer e
   requests a new challenge.
 
 ### 10.2 Signed responses (signature label `passreach/v1/server-response`, ADR 0106)
-- The client sends `PassReach-Nonce: <base64url(16 random bytes)>` with every request.
+- The client sends `PassReach-Nonce: <base64url(16 random bytes)>` with every request,
+  fresh from the CSPRNG and never all zero. A missing or invalid nonce (also the zero one)
+  gets `400 BadRequest`, signed with 16 zero bytes in place of the nonce; such a response
+  never verifies for a client (SCR-03, `spec/api.md` §1.7). Requests that no conforming
+  client sends and that `ServerResponseSigInput` cannot describe (method other than
+  `GET`/`POST`/`PUT`/`DELETE`, target over 2048 bytes, body over the 9 MiB ceiling) get an
+  unsigned status and the connection is closed.
 - The server signs `ServerResponseSigInput = [suite, "server-response", method, target,
   H(request body), status, H(response body), nonce]` with `SRV_sig` and returns
   `PassReach-Server-Sig: <base64url(signature)>`. `target` is path and query exactly as
   sent; an empty body hashes as `H("")`.
 - Signed: every response including errors and `GET /v1/server`. Not signed: blob downloads
-  (protected by AEAD and `H(blob)` in the item) and the event stream (hints only). Snapshot
+  (`200`/`206` only; their errors are signed; protected by AEAD and `H(blob)` in the item) and the event stream (hints only). Snapshot
   pages are signed individually.
 - The client verifies against the pinned `SRV_sig_pub` (pinned via `server_id` from the
   invitation, pairing link or kit). On failure it discards the response:

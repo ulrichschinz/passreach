@@ -1,6 +1,6 @@
 # PassReach error codes and client states — draft (suite 0)
 
-Status: **DRAFT** (F-02). Licence: CC-BY-4.0.
+Status: **DRAFT** (F-02; edge cases settled by SCR-03). Licence: CC-BY-4.0.
 
 Two kinds of errors exist:
 1. **API errors** — returned by the server as HTTP status plus
@@ -15,22 +15,23 @@ Two kinds of errors exist:
 
 | Code | HTTP | Meaning | Client action | Endpoints |
 |---|---|---|---|---|
-| `BadRequest` | 400 | Body is not valid deterministic CBOR or violates the closed schema | Bug: report, do not retry | all with a body |
-| `Unauthorized` | 401 | Missing, unknown or expired session token | Log in again (`auth/challenge`) | all with token auth |
-| `Forbidden` | 403 | Authenticated, but not allowed (other account's vault, read-only member, wrong device for pairing payload) | Show; do not retry | vaults, pairing, blobs |
-| `NotFound` | 404 | Unknown id (account, pairing mailbox, blob) | Show | pairing, bootstrap, blobs |
-| `HeadMoved` | 409 | Commit CAS failed: `parent_hash`/`counter` are not on the head | Pull, merge, rebuild commit; at most 5 attempts with jitter | `POST /v1/vaults/{id}/commits` |
-| `ChainConflict` | 409 | Chain entry `seq`/`prev_hash` not on the chain head | Load chain, rebuild entry, retry | chain, envelope, rekey |
+| `BadRequest` | 400 | Body is not valid deterministic CBOR or violates the closed schema; missing or invalid `PassReach-Nonce`; wrong or missing `Content-Type`; unknown, repeated or non-canonical query parameter; method not defined for the path; malformed path id or `Range`; a **request rule** (checkable on the request alone: entry type the endpoint takes, hashes, epochs and links between parts of one request, grant set, restore envelopes, entries of one account); state cases a correct client cannot reach (pairing hand-over before hello, blob chunk gap or wrong length, blob complete with chunks missing, non-increasing revision, `limit=0`) — `spec/api.md` §1.7 | Bug: report, do not retry | all |
+| `Unauthorized` | 401 | Missing, unknown or expired session token, or a token of the wrong kind (an `enroll_token` on any endpoint but `POST /v1/account/chain`) | Log in again (`auth/challenge`); after `POST /v1/auth/logout`: treat as success | all with token auth |
+| `Forbidden` | 403 | Authenticated, but not allowed (other account's vault, read-only member, wrong device for pairing payload; on `POST /v1/account/chain`: `device_add_recovery` with a session token, or any other entry type with an `enroll_token`) | Show; do not retry | vaults, pairing, blobs, chain |
+| `NotFound` | 404 | Unknown id (account, vault, pairing mailbox, blob; a blob that is not complete yet), or a path that names no endpoint. `POST /v1/account/restore` for an account the server does not hold | Show | pairing, bootstrap, restore, vaults, blobs, any unknown path |
+| `HeadMoved` | 409 | Commit CAS failed: `parent_hash`/`counter` are not on the head; also a `POST /v1/vaults` for an existing vault that is not a byte-identical repeat | Pull (look for the own commit first, `api.md` §1.9), merge, rebuild commit; at most 5 attempts with jitter | `POST /v1/vaults/{id}/commits`, `POST /v1/vaults` |
+| `ChainConflict` | 409 | The entry (for restore and rekey: the first entry) does not extend the server's chain head: `seq ≠ head seq + 1` or `prev_hash ≠ head hash`. Also a rekey replay that is not byte-identical. Nothing else: links **inside** one request are request rules (`BadRequest`), and whether a signer may sign at that position is `BadSignature` | Load chain (look for the own entry first, `api.md` §1.9), rebuild entry, retry | chain, envelope, recovery, rekey, restore |
 | `HeadsStale` | 409 | `device_revoke.vault_heads` differ from the current vault heads | Refresh heads, rebuild entry, retry | `POST /v1/account/chain` |
-| `AlreadySet` | 409 | Pairing hello already stored | Abort pairing, start again | `PUT /v1/pairing/{id}/hello` |
+| `AlreadySet` | 409 | The object exists and the request is not a byte-identical repeat: pairing mailbox id held by another device, another hello or hand-over already stored, a chunk for a completed blob | Pairing: abort, start again; blob: the upload is complete, call `complete` | pairing, blob chunks |
 | `InviteUsed` | 409 | Invitation already consumed | Ask the admin for a new one | `POST /v1/accounts` |
 | `Expired` | 410 | Pairing mailbox expired (10 min) | Start pairing again | pairing |
-| `SnapshotRequired` | 410 | The requested `after` counter is older than retained commits | Load the snapshot, re-apply outbox (merge without base) | `GET /v1/vaults/{id}/commits` |
-| `Gone` | 410 | Requested base record no longer retained (90 days) | Merge without base | `GET /v1/vaults/{id}/records/...` |
-| `TooLarge` | 413 | A limit of `ServerLimits` was exceeded | Split (commits) or refuse (attachments) | commits, blobs, any body > 9 MiB |
+| `SnapshotRequired` | 410 | The server no longer holds commit `after + 1`, or a record the page must carry (retention, `protocol.md` §6.7); never for `after` at or beyond the head | Load the snapshot, re-apply outbox (merge without base) | `GET /v1/vaults/{id}/commits` |
+| `Gone` | 410 | Requested base record no longer retained (at least 90 days after it was superseded or purged) or never stored | Merge without base | `GET /v1/vaults/{id}/records/...` |
+| `TooLarge` | 413 | A limit of `ServerLimits` was exceeded: body above the configured limit (up to the protocol ceiling; above it the server only closes, `api.md` §1.7), records per commit, commit bytes, sealed body, blob size, chunk length, chain length, restore entries — also where the schema bounds the same value | Split (commits, restore) or refuse (attachments) | commits, vaults, accounts, blobs, chain, restore, any body |
 | `HashMismatch` | 422 | Blob SHA-512 does not match the uploaded bytes | Upload again | `POST /v1/blobs/{id}/complete` |
+| `RangeNotSatisfiable` | 416 | The single `Range` starts at or beyond the blob size; `Content-Range: bytes */<size>` | Fetch without `Range`; a blob shorter than the item says is damaged | `GET /v1/blobs/{id}` |
 | `StateRootMismatch` | 422 | `state_root` of the commit does not match the server state | Bug or local corruption: re-sync from snapshot | commits |
-| `BadSignature` | 422 | A signature does not verify, the signer is not valid at that chain position, or the signing rules are violated | Do not retry; report | auth/device, chain, commits, vaults |
+| `BadSignature` | 422 | A signature does not verify, the signer is not valid at that chain position, or the signing rules (`protocol.md` §5.3) are violated: inactive, unknown, revoked or excluded signer, IK not current, device id reused, revoke of an inactive device, rotation order or epoch, genesis signer, a `rotation_begin` listing an inactive device or not its signer; for commits the author checks (`protocol.md` §6.7). Checked only after the entry links to the head | Do not retry; report | auth/device, chain, envelope, recovery, rekey, restore, commits, vaults |
 | `InviteInvalid` | 403 | Unknown or expired invitation token | Ask the admin for a new one | `POST /v1/accounts` |
 | `BadCredentials` | 403 | `k_auth` does not match, **or the `account_id` is unknown** (same response, same work: the server computes the HMAC against a dummy verifier and compares in constant time — no account oracle); identity login: no valid recovery envelope, `recovery_auth` verifier mismatch, signature not by the current `IK_sig`, or account unknown (one response for all) | Re-enter password / kit; counts toward rate limit | `POST /v1/auth/emergency-kit`, `POST /v1/auth/identity` |
 | `ChallengeExpired` | 401 | Nonce unknown, already used or older than 60 s | Request a new challenge | `POST /v1/auth/device`, `POST /v1/auth/identity` |
@@ -46,7 +47,12 @@ Rules:
   unknown code treats it by HTTP status class (4xx: show, do not retry; 5xx: back off).
 - The codes named in `08` §8 are a subset of this table. `BadRequest`, `Unauthorized`,
   `Forbidden` (generic), `ChallengeExpired`, `Unavailable` and `Internal` are added for
-  completeness.
+  completeness; `RangeNotSatisfiable` by SCR-03.
+- **Several violations:** the order of checks in `spec/api.md` §1.7 decides which code a
+  request gets; within the chain endpoints `ChainConflict` (link to the head) comes before
+  `BadSignature` (signing rules) and that before `HeadsStale`.
+- Every error response is signed, also on `GET /v1/blobs/{id}` (`spec/api.md` §1.3); a
+  request without a valid nonce gets its `400` signed over the zero nonce (§1.7).
 - Every comparison of a secret-derived value (`k_auth` verifier, token hash, enroll token,
   pairing MAC) is constant-time.
 - Authentication failures do not reveal whether an account or device exists beyond what
@@ -71,6 +77,7 @@ Sub-codes of `ServerUntrusted`, shown to the user and in diagnostics:
 `ChainGap`, `ChainFork`, `ChainSignature`, `ChainSigner`, `GenesisMismatch`,
 `CommitGap`, `CommitFork`, `CommitSignature`, `CommitAuthor`, `CommitAfterRevoke`,
 `RecordHashMismatch`, `RecordMissing`, `StateRootMismatch`, `Rollback`, `MinSuite`,
+`CommitRevision` (an op does not raise the item's revision, SCR-03),
 `ChainCurrentIk` (signed by an IK that is not current), `ChainExcludedDevice` (a device
 revoked or left off `rotation_begin.remaining` signs), `ChainDeviceReused`,
 `ChainRotationOrder`, `HeadHash` (head hash does not match the last entry/commit),
