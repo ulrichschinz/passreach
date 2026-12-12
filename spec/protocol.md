@@ -973,10 +973,11 @@ must be destroyed. Within one ASK generation a server can still withhold newer e
 - **Cost:** a signature costs the server about 2–4 ms (ADR 0302 measurements). The rate
   limits (§10.3) do not bound this load, because every `429` is signed as well; only a
   global signing budget does (SCR-03 fix round 3). Servers SHOULD cap the rate of signed
-  responses to requests without a valid credential (unauthenticated endpoints, and Token
-  or Enroll requests whose token fails) and above it answer unauthenticated endpoints with
-  an unsigned `503` and close the connection of a request whose token fails, without an
-  answer (`spec/api.md` §1.3). While the cap is reached every login gets `503`
+  responses. The budget covers every response signed before a token has authenticated:
+  every request to an unauthenticated endpoint, and every request to a Token or Enroll
+  endpoint answered at `spec/api.md` §1.7 steps 2–4. Above it the server answers
+  unauthenticated endpoints with an unsigned `503` and closes the connection of every
+  other such request without an answer (`spec/api.md` §1.3; SCR-03 round 4). While the cap is reached every login gets `503`
   (residual risk, `spec/threat-model.md` §7, G5).
 - **Unsigned 503 rule:** a client accepts an unsigned response **only** if its status is
   `503` **and** the request went to an unauthenticated endpoint (no `Authorization`
