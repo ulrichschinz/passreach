@@ -27,6 +27,7 @@ path = [
     "**package-lock.json",
     "**.gitkeep",
     "supply-chain/**",
+    "crates/pr-crypto/fuzz/supply-chain/**",
     "**.png",
     "**.jpg",
     "**.ico",

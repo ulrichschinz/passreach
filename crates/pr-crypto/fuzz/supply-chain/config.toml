@@ -1,0 +1,614 @@
+
+# cargo-vet config file
+
+[cargo-vet]
+version = "0.10"
+
+[imports.google]
+url = "https://raw.githubusercontent.com/google/supply-chain/main/audits.toml"
+
+[imports.mozilla]
+url = "https://raw.githubusercontent.com/mozilla/supply-chain/main/audits.toml"
+
+[policy.pr-crypto-fuzz]
+criteria = "safe-to-run"
+
+[[exemptions.aead]]
+version = "0.6.1"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.aho-corasick]]
+version = "1.1.5"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.arbitrary]]
+version = "1.5.0"
+criteria = "safe-to-run"
+notes = "Fuzz-only (safe-to-run, never shipped): not in the main lockfile; part of the cargo-fuzz tooling or its dependencies."
+
+[[exemptions.argon2]]
+version = "0.6.0"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.autocfg]]
+version = "1.5.1"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.base16ct]]
+version = "1.0.0"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.base64ct]]
+version = "1.8.3"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.bindgen]]
+version = "0.73.2"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.bitflags]]
+version = "2.13.2"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.blake2]]
+version = "0.11.0"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.block-buffer]]
+version = "0.12.2"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.bumpalo]]
+version = "3.20.4"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.cc]]
+version = "1.14.0"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.cfg-if]]
+version = "1.0.5"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.chacha20]]
+version = "0.10.2"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.chacha20poly1305]]
+version = "0.11.0"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.cipher]]
+version = "0.5.2"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.clang-sys]]
+version = "1.9.1"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.cmov]]
+version = "0.5.4"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.const-oid]]
+version = "0.10.3"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.core-models]]
+version = "0.0.7"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.cpubits]]
+version = "0.1.1"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.cpufeatures]]
+version = "0.3.2"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.crabgrind]]
+version = "0.4.0"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.crypto-bigint]]
+version = "0.7.12"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.crypto-common]]
+version = "0.2.2"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.ctutils]]
+version = "0.4.9"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.der]]
+version = "0.8.3"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.digest]]
+version = "0.11.3"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.ecdsa]]
+version = "0.17.1"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.elliptic-curve]]
+version = "0.14.3"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.ff]]
+version = "0.14.0"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.fiat-crypto]]
+version = "0.3.0"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.find-msvc-tools]]
+version = "0.1.18"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.getrandom]]
+version = "0.4.4"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.glob]]
+version = "0.3.4"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.group]]
+version = "0.14.0"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.hax-lib]]
+version = "0.3.7"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.hax-lib]]
+version = "0.4.2"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.hax-lib-macros]]
+version = "0.3.7"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.hax-lib-macros]]
+version = "0.4.2"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.hax-lib-macros-types]]
+version = "0.3.7"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.hax-lib-macros-types]]
+version = "0.4.2"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.hkdf]]
+version = "0.13.0"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.hmac]]
+version = "0.13.0"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.hpke]]
+version = "0.15.2"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.hybrid-array]]
+version = "0.4.16"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.inout]]
+version = "0.2.6"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.itoa]]
+version = "1.0.19"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.jobserver]]
+version = "0.1.35"
+criteria = "safe-to-run"
+notes = "Fuzz-only (safe-to-run, never shipped): not in the main lockfile; part of the cargo-fuzz tooling or its dependencies."
+
+[[exemptions.js-sys]]
+version = "0.3.107"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.keccak]]
+version = "0.2.3"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.libc]]
+version = "0.2.191"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.libcrux-intrinsics]]
+version = "0.0.11"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.libcrux-ml-kem]]
+version = "0.0.13"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.libcrux-platform]]
+version = "0.0.5"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.libcrux-secrets]]
+version = "0.0.9"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.libcrux-sha3]]
+version = "0.0.13"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.libcrux-traits]]
+version = "0.0.11"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.libfuzzer-sys]]
+version = "0.4.13"
+criteria = "safe-to-run"
+notes = "Fuzz-only (safe-to-run, never shipped): not in the main lockfile; part of the cargo-fuzz tooling or its dependencies."
+
+[[exemptions.libloading]]
+version = "0.8.9"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.log]]
+version = "0.4.35"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.memchr]]
+version = "2.8.4"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.minimal-lexical]]
+version = "0.2.1"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.ml-dsa]]
+version = "0.1.3"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.module-lattice]]
+version = "0.2.6"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.num-bigint]]
+version = "0.4.8"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.num-integer]]
+version = "0.1.47"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.p256]]
+version = "0.14.0"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.p384]]
+version = "0.14.0"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.p521]]
+version = "0.14.1"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.password-hash]]
+version = "0.6.1"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.pastey]]
+version = "0.2.3"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.phc]]
+version = "0.6.1"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.pin-project-lite]]
+version = "0.2.19"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.pkcs8]]
+version = "0.11.0"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.pkg-config]]
+version = "0.3.34"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.poly1305]]
+version = "0.9.1"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.prettyplease]]
+version = "0.3.0"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.primefield]]
+version = "0.14.0"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.primeorder]]
+version = "0.14.0"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.proc-macro2]]
+version = "1.0.107"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.r-efi]]
+version = "7.2.0"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.rand]]
+version = "0.10.5"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.rand_core]]
+version = "0.10.1"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.regex]]
+version = "1.13.2"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.regex-automata]]
+version = "0.4.19"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.regex-syntax]]
+version = "0.8.12"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.rfc6979]]
+version = "0.6.0"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.rustc-hash]]
+version = "2.1.4"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.rustversion]]
+version = "1.0.23"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.sec1]]
+version = "0.8.1"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.serde]]
+version = "1.0.230"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.serde_core]]
+version = "1.0.230"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.serde_derive]]
+version = "1.0.230"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.serde_json]]
+version = "1.0.157"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.serdect]]
+version = "0.4.3"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.sha2]]
+version = "0.11.3"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.sha3]]
+version = "0.12.0"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.shake]]
+version = "0.1.0"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.signature]]
+version = "3.0.0"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.slab]]
+version = "0.4.12"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.spki]]
+version = "0.8.1"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.sponge-cursor]]
+version = "0.1.0"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.subtle]]
+version = "2.6.1"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.syn]]
+version = "2.0.119"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.syn]]
+version = "3.0.10"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.typenum]]
+version = "1.20.1"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.unicode-ident]]
+version = "1.0.27"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.universal-hash]]
+version = "0.6.1"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.uuid]]
+version = "1.29.3"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.wasm-bindgen]]
+version = "0.2.130"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.wasm-bindgen-macro]]
+version = "0.2.130"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.wasm-bindgen-macro-support]]
+version = "0.2.130"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.wasm-bindgen-shared]]
+version = "0.2.130"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.windows-link]]
+version = "0.2.1"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.wnaf]]
+version = "0.14.1"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.zeroize]]
+version = "1.9.2"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.zeroize_derive]]
+version = "1.5.0"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."
+
+[[exemptions.zmij]]
+version = "1.0.23"
+criteria = "safe-to-run"
+notes = "Same version as in the main lockfile, vetted there (supply-chain/); here at safe-to-run, fuzz-only."

@@ -133,9 +133,11 @@ deny:
 audit:
     cargo audit --deny warnings
 
-# Every third-party crate needs an audit or exemption in supply-chain/.
+# Every third-party crate needs an audit or exemption in supply-chain/; the
+# pr-crypto fuzz workspace (own lockfile) in its own store at safe-to-run.
 vet:
     cargo vet --locked
+    cargo vet --locked --manifest-path crates/pr-crypto/fuzz/Cargo.toml
 
 # Line coverage; writes coverage/lcov.info and prints a summary.
 coverage:

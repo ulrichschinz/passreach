@@ -320,12 +320,12 @@ notes = "Hex decoding of test vectors (tests and the vector harness only)."
 [[exemptions.hkdf]]
 version = "0.13.0"
 criteria = "safe-to-deploy"
-notes = "Test oracle only for pr-crypto's own zeroizing HKDF (ADR 0305)."
+notes = "Production: HKDF inside hpke's key schedule and elliptic-curve (seal_to, RFC 6979); pr-crypto's own HKDF does not use it, its tests use it as oracle (ADR 0305). safe-to-deploy is required."
 
 [[exemptions.hmac]]
 version = "0.13.0"
 criteria = "safe-to-deploy"
-notes = "Test oracle only for pr-crypto's own zeroizing HMAC-SHA-512 (ADR 0305)."
+notes = "Production: HMAC under hkdf (hpke, elliptic-curve) and rfc6979; pr-crypto's own HMAC does not use it, its tests use it as oracle (ADR 0305). safe-to-deploy is required."
 
 [[exemptions.hpke]]
 version = "0.15.2"
@@ -438,7 +438,7 @@ notes = "Primary ML-DSA-87 of the composite signature (ADR 0302), pinned =0.1.3 
 [[exemptions.ml-kem]]
 version = "0.3.7"
 criteria = "safe-to-deploy"
-notes = "Test oracle for ML-KEM-1024 and, through hpke's built-in KEM, for seal_to (ADR 0301, 0303). Dev builds only."
+notes = "Test oracle for ML-KEM-1024 and, through hpke's built-in KEM, for seal_to (ADR 0301, 0303). Dev builds only, but cargo-vet resolves hpke (a production dependency) with all features, so its optional ml-kem needs safe-to-deploy."
 
 [[exemptions.module-lattice]]
 version = "0.2.6"
@@ -632,7 +632,7 @@ criteria = "safe-to-deploy"
 [[exemptions.serde_json]]
 version = "1.0.157"
 criteria = "safe-to-deploy"
-notes = "Vector parsing in tests and in the pr-crypto vector harness only."
+notes = "Vector parsing in tests and in the pr-crypto vector harness only. safe-to-run was tried (C-01 fix round 1) and cargo-vet still requires safe-to-deploy, also with a dependency-criteria entry for pr-crypto-kat."
 
 [[exemptions.serde_spanned]]
 version = "1.1.3"
