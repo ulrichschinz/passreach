@@ -25,6 +25,9 @@
 //! - **One error per opening path.** [`aead_open`], [`open_from`] and
 //!   [`kem_decap`] fail only with [`Error::Decrypt`]; [`verify`] fails only
 //!   with [`Error::BadSignature`]. Nothing about *why* leaves the crate.
+//! - **Registered AADs only.** [`aead_seal`] refuses an AAD that does not
+//!   start with `[suite, struct_type]` of one of [`AAD_STRUCT_TYPES`]
+//!   (ADR 0543).
 //! - **No caller-chosen randomness.** Nonces, signing randomness and
 //!   encapsulation randomness are drawn inside the crate from the OS CSPRNG.
 //!   Deterministic entry points exist only behind the test-only feature
@@ -47,8 +50,9 @@
 //!   `crypto-bigint`, `libcrux-ml-kem`, `hpke`'s key schedule in `hkdf`/`hmac`);
 //! - stack slots the compiler moved values out of;
 //! - in WASM, linear memory, which is never returned to the host. For
-//!   Argon2id the host must therefore run the KDF in a separate, discarded
-//!   instance (see [`argon2id`] and ADR 0304).
+//!   Argon2id browsers therefore use the separate module
+//!   `crates/pr-crypto/kdf-wasm`, one discarded and wiped instance per
+//!   derivation (see [`argon2id`], ADR 0304 and ADR 0544).
 //!
 //! # Platforms
 //!

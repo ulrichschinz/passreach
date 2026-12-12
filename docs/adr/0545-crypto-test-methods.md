@@ -24,7 +24,12 @@ are slow in debug builds and noisy on shared machines.
   because generic curve and lattice code is monomorphised into the
   unoptimised test crate.
 - **Timing (dudect style):** classes differ only in secrets (ADR 0301: no
-  fixed-vs-random key on libcrux's packed API). Welch's t on raw times and
+  fixed-vs-random key on libcrux's packed API). "Fixed" inputs come from a
+  pool of copies with the same size and layout as the "random" pool: in a
+  first run a single fixed key against a 1024-key pool crossed at
+  t_p99 ≈ −27 and replicated, an effect of the memory access pattern, which
+  disappeared with equal pools (also for a low-entropy key of 0x08 bytes).
+  Welch's t on raw times and
   on times cropped at the 99th percentile; |t| > 4.5 is a crossing; a
   crossing is re-measured with another seed and only a replicated crossing
   fails, because F-03a saw isolated crossings on every implementation and

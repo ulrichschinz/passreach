@@ -17,6 +17,11 @@
 //! packed API (it re-samples the public matrix from `rho` on every
 //! decapsulation, which is public and would always cross).
 //!
+//! "Fixed vs random" classes read their input from pools of the same size
+//! and layout (the fixed class from a pool of copies), so that the two
+//! classes differ only in the values, not in the memory access pattern; a
+//! single fixed buffer against a pool crosses on cache effects alone.
+//!
 //! The tests are `#[ignore]`: they need an optimised build and a quiet,
 //! single-threaded run. `just crypto-timing` runs them with
 //! `--release --test-threads=1`; `PR_CRYPTO_TIMING_N` sets the measurements
@@ -153,15 +158,40 @@ fn aead_wrong_key_fixed_vs_random() {
     let key = SymmetricKey::from_bytes(&[7; 32]);
     let s = hazmat::aead_seal_with_nonce(&key, &[1; 24], b"aad", &[0; 64]).unwrap();
     let mut p = Prng::new(5);
-    let fixed = SymmetricKey::from_bytes(&[8; 32]);
+    let one: [u8; 32] = p.arr();
+    let fixed: Vec<SymmetricKey> = (0..1024).map(|_| SymmetricKey::from_bytes(&one)).collect();
     let random: Vec<SymmetricKey> = (0..1024)
         .map(|_| SymmetricKey::from_bytes(&p.arr()))
         .collect();
     check("aead_open, wrong key fixed vs random", &mut |c, i| {
         let k = if c == 0 {
-            &fixed
+            &fixed[i % 1024]
         } else {
-            &random[i % random.len()]
+            &random[i % 1024]
+        };
+        black_box(aead_open(k, b"aad", &s.commit, &s.nonce, &s.ct)).ok();
+    });
+}
+
+/// As above with a low-entropy wrong key (every byte 0x08): hardware that
+/// shortcuts on special operand values would show here.
+#[test]
+#[ignore = "timing: run with `just crypto-timing`"]
+fn aead_wrong_key_constant_bytes_vs_random() {
+    let key = SymmetricKey::from_bytes(&[7; 32]);
+    let s = hazmat::aead_seal_with_nonce(&key, &[1; 24], b"aad", &[0; 64]).unwrap();
+    let mut p = Prng::new(6);
+    let fixed: Vec<SymmetricKey> = (0..1024)
+        .map(|_| SymmetricKey::from_bytes(&[8; 32]))
+        .collect();
+    let random: Vec<SymmetricKey> = (0..1024)
+        .map(|_| SymmetricKey::from_bytes(&p.arr()))
+        .collect();
+    check("aead_open, wrong key 0x08.. vs random", &mut |c, i| {
+        let k = if c == 0 {
+            &fixed[i % 1024]
+        } else {
+            &random[i % 1024]
         };
         black_box(aead_open(k, b"aad", &s.commit, &s.nonce, &s.ct)).ok();
     });
@@ -226,8 +256,13 @@ fn kem_decap_valid_vs_rejected() {
 #[ignore = "timing: run with `just crypto-timing`"]
 fn kem_decap_fixed_vs_random_ciphertext() {
     let (sk, valid, _) = kem_fixture();
+    let fixed = vec![valid[0]; valid.len()];
     check("kem_decap, fixed vs random ciphertext", &mut |c, i| {
-        let ct = if c == 0 { &valid[0] } else { &valid[i % 256] };
+        let ct = if c == 0 {
+            &fixed[i % 256]
+        } else {
+            &valid[i % 256]
+        };
         black_box(pr_crypto::kem_decap(&sk, ct)).ok();
     });
 }
@@ -240,8 +275,13 @@ fn mlkem_encaps_fixed_vs_random_m() {
     let (ek, _) = hazmat::mlkem_keygen(&[9; 64]);
     let mut p = Prng::new(13);
     let ms: Vec<[u8; 32]> = (0..1024).map(|_| p.arr()).collect();
+    let fixed = vec![ms[0]; ms.len()];
     check("ML-KEM encaps, fixed vs random m", &mut |c, i| {
-        let m = if c == 0 { &ms[0] } else { &ms[i % ms.len()] };
+        let m = if c == 0 {
+            &fixed[i % 1024]
+        } else {
+            &ms[i % 1024]
+        };
         black_box(hazmat::mlkem_encaps(&ek, m)).ok();
     });
 }
