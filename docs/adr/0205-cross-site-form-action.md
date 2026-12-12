@@ -11,7 +11,12 @@ form's `action` attribute, resolved against the document URL. If the
 target's **registrable domain** (PSL, as in docs/08 §6) differs from the
 frame's, the fill needs a confirmation that names the target host
 (`cross-origin-form-action`). Same-site targets (`www.shop.test` →
-`accounts.shop.test`) fill without a confirmation. Attribute values are read
+`accounts.shop.test`) fill without a confirmation, **unless** the target uses
+plain `http` while the page uses `https`: then the fill needs the
+`insecure-scheme` warning naming the target origin (docs/08 §6 "Füllen auf
+http nur mit Warnung" applies to where the password goes, not only to the
+page). A cross-site http target needs the cross-site confirmation, which must
+also say that the connection is not encrypted. Attribute values are read
 through the prototypes (`Element.prototype.getAttribute.call`), never through
 clobberable instance properties such as `form.action`. Targets only known at
 runtime (`fetch`, script-set action) are out of scope.

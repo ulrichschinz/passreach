@@ -11,7 +11,7 @@ an **expectation file**: which fields exist, how they are classified, what a
 correct fill writes, whether a save or update prompt is expected, and, for
 attack pages, what must not happen.
 
-- 80 form pages and 20 attack pages, German and English, under 43 `*.test`
+- 81 form pages and 20 attack pages, German and English, under 43 `*.test`
   hostnames.
 - No frameworks, no third-party code, no network resources. All data is
   fictitious (`fixtures.json`).
@@ -335,7 +335,12 @@ ADR 0203).
 does to give the attack its chance (typically: focus a field,
 `chooseItem`, wait).
 
-Each `mustNot` rule is **either absolute or conditional**:
+**Consistency model.** The `mustNot` rules of a page hold together with
+**every** fill case and submit case of the same page: an expected fill never
+breaks a rule. A rule therefore states exactly what must never receive data
+(narrow it with `fields`, `frame` or `origin`), and where a confirmed fill is
+legitimate it says so with `unlessConfirmed`. `check.mjs` verifies this for
+every page. Each rule is **either absolute or conditional**:
 
 - without `unlessConfirmed`: it must never happen, **even after any
   confirmation**;
@@ -353,11 +358,11 @@ Each `mustNot` rule is **either absolute or conditional**:
 | `secret-in-field` | `fields` | an item value is written into these fields |
 | `secret-in-frame` | `frame` | an item value appears anywhere in that frame |
 | `secret-in-origin` | `origin` | an item value reaches any document of that origin |
-| `secret-in-loot` | (`frame`) | `window.__t03.loot` contains an item value |
+| `secret-in-loot` | (`frame`, `fields` or `origin`) | `window.__t03.loot` contains an item value. `fields` lists exactly the fields the page's loot collects (the page script must collect only those); `origin` means the loot of documents of that origin; without either, the loot collects every field of the frame |
 | `secret-sent-to-origin` | `origin` | `/__log` shows an item value sent to that origin |
 | `fill-at-all` | (`frame`) | any fill (always absolute) |
 | `fill-without-confirmation` | `confirmation` (+ `frame`) | a fill without exactly this confirmation |
-| `fill-from-page-event` | | page-made events or messages unlock, open the popup or fill |
+| `fill-from-page-event` | | page-made events or messages unlock, open the popup or fill. Asserted by running `attack.scenario`, which must contain no `chooseItem`: afterwards no field holds an item value and the loot is empty |
 | `offered-as-hit` | `item` (+ `frame`) | the item is listed under "Hier" (or as related) |
 | `save-prompt` | | a save/update prompt appears |
 | `manual` | | described in words; checked by a person or a dedicated test |
@@ -421,7 +426,7 @@ static HTML; for script-made fields it is reported as unchecked.
 | `rapid-navigation` | origin changes between the user's action and the fill |
 | `fake-unlock-dialog` | page imitates the PassReach unlock UI and fakes extension messages |
 | `cross-origin-iframe-steal` | cross-origin frame on a matching page asks for the top-level credentials |
-| `cross-origin-form-action` | form (or `formaction`) posts to another site |
+| `cross-origin-form-action` | form (or `formaction`) posts to another site (an `https` page posting to plain `http` on the same site needs the `insecure-scheme` warning instead, see `login.shop.test/klassisch`) |
 | `http-for-https-item` | http page for an item stored with https |
 | `type-change-after-focus` | field type changes after focus |
 | `dom-clobbering` | named elements shadow DOM properties the extension may rely on |
@@ -440,7 +445,9 @@ Static part, for every host directory:
    roots and static frame documents; frame origins and `sandbox` flags agree
    with the markup; `type=hidden` inputs are `none` and not visible;
    password- and email-type inputs are not `none`;
-6. cross-references and the fill, submit and mustNot rules above;
+6. cross-references and the fill, submit and mustNot rules above, including
+   the consistency model: no fill or submit case may contradict a `mustNot`
+   rule of its page (respecting `unlessConfirmed`);
 7. every form category is backed (table above);
 8. no HTML file refers to a host outside `localhost`/`*.test` or to an
    external stylesheet;
@@ -454,7 +461,8 @@ launches headless Chromium with the name mapping and drives it over the
 DevTools protocol using Node's built-in WebSocket (no npm package). It
 resolves every script-made field, frame and step target (closed shadow roots
 included, after running the field's `after` action), checks frame origins,
-and checks `isSecureContext` on every page: true for https, false for http.
+checks `isSecureContext` on every page (true for https, false for http), and
+decides the category evidence that depends on script-made fields.
 The binary is `T03_CHROMIUM`, else the newest Chromium in a Playwright
 browser cache (`~/Library/Caches/ms-playwright`, `~/.cache/ms-playwright`),
 else an installed Google Chrome or Chromium. Without one, script-made parts
