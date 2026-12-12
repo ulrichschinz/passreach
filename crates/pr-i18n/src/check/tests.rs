@@ -9,7 +9,7 @@ use super::*;
 
 const TERMS: &str = r#"
 [[term]]
-de = ["Tresor", "Tresors"]
+de = ["Tresor", "Tresors", "Tresore"]
 en = ["vault", "vaults"]
 
 [[term]]
@@ -297,4 +297,96 @@ fn the_repository_files_pass_every_rule() {
 #[test]
 fn unreadable_directories_are_errors() {
     assert!(check_dir(Path::new("/nonexistent/i18n")).is_err());
+}
+
+// --- Rules added after the first critique ---------------------------------
+
+#[test]
+fn planted_value_in_one_language_only_fails() {
+    let de = format!("{DE}x = Text\n    .label = Etikett\n");
+    let en = format!("{EN}x =\n    .label = Label\n");
+    let f = run(&de, &en);
+    assert_eq!(rules(&f), vec![Rule::Missing], "{f:?}");
+    assert!(
+        f[0].message
+            .contains("`x` has a value in de but none in en")
+    );
+}
+
+#[test]
+fn planted_attribute_sets_that_differ_fail_both_ways() {
+    let de = format!("{DE}x = T\n    .a = A\n");
+    let en = format!("{EN}x = T\n    .b = B\n");
+    let f = run(&de, &en);
+    assert_eq!(rules(&f), vec![Rule::Missing, Rule::Missing], "{f:?}");
+    assert!(
+        f.iter()
+            .any(|x| x.message.contains("`x.a` is missing in en"))
+    );
+    assert!(
+        f.iter()
+            .any(|x| x.message.contains("`x.b` is missing in de"))
+    );
+}
+
+#[test]
+fn every_exclamation_look_alike_fails() {
+    for c in ['!', '¡', 'ǃ', '‼', '⁈', '⁉', '❕', '❗', '﹗', '︕', '！'] {
+        let f = run(&DE.replace("zu.", &format!("zu{c}")), EN);
+        assert_eq!(rules(&f), vec![Rule::Exclamation], "{c}: {f:?}");
+    }
+}
+
+#[test]
+fn planted_invisible_and_decomposed_characters_fail() {
+    // Soft hyphen inside "Sie" would hide the Sie-form; NFD "a" + U+0308.
+    for planted in ["S\u{00AD}ie", "Tre\u{200B}sor", "Ta\u{0308}t", "a\u{202E}b"] {
+        let f = run(&DE.replace("ist zu.", &format!("ist zu. {planted}")), EN);
+        assert_eq!(rules(&f), vec![Rule::Characters], "{planted:?}: {f:?}");
+    }
+    // No-break spaces are typography, not a fault.
+    assert_eq!(run(&DE.replace("ist zu.", "ist\u{00A0}zu."), EN), vec![]);
+}
+
+#[test]
+fn planted_reference_cycle_fails() {
+    let de = format!("{DE}a = {{ b }}\nb = {{ a }}\n");
+    let en = format!("{EN}a = {{ b }}\nb = {{ a }}\n");
+    let f = run(&de, &en);
+    assert_eq!(rules(&f), vec![Rule::Reference; 4], "{f:?}");
+    assert!(f[0].message.contains("reference cycle"));
+    let self_ref = run(&format!("{DE}s = {{ s }}\n"), &format!("{EN}s = x\n"));
+    assert_eq!(rules(&self_ref), vec![Rule::Reference]);
+}
+
+#[test]
+fn planted_term_mismatch_in_one_variant_fails() {
+    let de = format!("{DE}n = {{ $n ->\n    [one] Ein Tresor\n   *[other] {{ $n }} Tresore\n}}\n");
+    let en = format!("{EN}n = {{ $n ->\n    [one] One vault\n   *[other] {{ $n }} safes\n}}\n");
+    let f = run(&de, &en);
+    assert_eq!(rules(&f), vec![Rule::TermPair], "{f:?}");
+    // Different variant keys: compared over all variants together.
+    let en = format!("{EN}n = {{ $n ->\n    [two] Two vaults\n   *[other] {{ $n }} vaults\n}}\n");
+    assert_eq!(run(&de, &en), vec![]);
+}
+
+#[test]
+fn planted_term_moved_to_another_attribute_fails() {
+    let de = format!("{DE}x = Tresor\n    .label = Etikett\n");
+    let en = format!("{EN}x = Label\n    .label = vault\n");
+    let f = run(&de, &en);
+    assert_eq!(rules(&f), vec![Rule::TermPair, Rule::TermPair], "{f:?}");
+}
+
+#[test]
+fn forbidden_lists_honour_except() {
+    let terms = format!(
+        "{TERMS}\n[[forbidden]]\nlang = \"de\"\ncase = \"sensitive\"\nreason = \"brand\"\nwords = [\"PassReach\"]\nexcept = [\"-brand\"]\n"
+    );
+    let terms = Terms::parse(&terms).unwrap();
+    let clean = check(&[src("de", "a.ftl", DE), src("en", "a.ftl", EN)], &terms);
+    assert_eq!(clean, vec![]);
+    let de = DE.replace("Dein Heimsiegel", "Dein Heimsiegel in PassReach");
+    let f = check(&[src("de", "a.ftl", &de), src("en", "a.ftl", EN)], &terms);
+    assert_eq!(rules(&f), vec![Rule::Forbidden], "{f:?}");
 }

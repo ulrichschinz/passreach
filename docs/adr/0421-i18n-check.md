@@ -21,14 +21,25 @@ parser (variables hide in selectors and plural variants) and a TOML parser.
 - `just i18n` runs the binary on `i18n/`; it is part of `just ci` (first
   group, with the other repository checks) and of the Rust CI job.
 - Rules: syntax errors; files present in one language only; duplicate ids;
-  messages, terms or attributes missing in one language; variables used in
-  one language but not the other (reported both ways: unused there,
-  undefined here); references to undefined messages or terms; `!` and its
-  look-alikes (`¡ ！ ‼ ❗`) in any message text, comments excepted;
-  forbidden words per language, whole-word, case-sensitive or not per list;
-  and fixed-term pairs: if a message uses a fixed term in one language, the
-  other language must use its equivalent. Longer forms are matched first
-  and mask what they cover, so "home seal" does not count as "seal".
+  messages, terms, values or attributes present in one language only;
+  variables used in one language but not the other (reported both ways:
+  unused there, undefined here); references to undefined messages or terms
+  and reference cycles; `!` and every character whose Unicode name contains
+  EXCLAMATION, plus the look-alike `ǃ` (U+01C3), comments excepted;
+  invisible, control and combining characters (soft hyphen, zero-width and
+  bidi controls, combining marks); forbidden words per language, whole-word,
+  case-sensitive or not per list, with `except` for ids such as the term
+  `-brand-name` (the literal product name is forbidden elsewhere); and
+  fixed-term pairs: if a message uses a fixed term in one language, the
+  other language must use its equivalent. Terms are compared per value,
+  per attribute and per variant when both languages have the same variant
+  keys, otherwise over all variants. Longer forms are matched first and
+  mask what they cover, so "home seal" does not count as "seal".
+- Text is not NFC-normalised; combining marks are rejected instead. That
+  needs no Unicode tables and has the same effect for these files: a
+  decomposed „ä“ can neither hide a term nor slip past a forbidden word.
+  Without a Unicode category table in `std`, the exclamation look-alikes are
+  an explicit list of 20 characters.
 - Every rule has a test with a planted fault in `src/check/tests.rs`; a
   further test runs the check on the real files, so `just test` catches a
   regression even without `just i18n`.
@@ -42,5 +53,5 @@ there (the term pairs then need a column for it).
 ## Addendum: coverage
 Following ADR 0002, `pr-i18n` gets its line-coverage threshold now: 85 %,
 checked by `tools/ci/check-coverage.sh` at the end of `just coverage`
-(88.85 % at the time of writing; the check binary's `main` is not covered
+(about 89 % at the time of writing; the check binary's `main` is not covered
 by unit tests, its logic in `check` is).
