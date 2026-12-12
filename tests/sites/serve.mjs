@@ -7,6 +7,10 @@
 //   node tests/sites/serve.mjs --no-tls   # http only
 //   node tests/sites/serve.mjs --dir tests/sites-heldback   # also serve the hosts/ of another tree
 //   node tests/sites/serve.mjs --print-hosts   # print the browser mapping (Chromium flag, Firefox pref) and exit
+//   node tests/sites/serve.mjs --wait 60       # if a port is busy, wait up to 60 s for it
+//
+// Ports are fixed (47080 http, 47443 and 47444 https): the expectation files carry these
+// origins. If one is taken the server says which and exits with code 2, leaving nothing bound.
 //
 // The server picks the site from the Host header: `hosts/<hostname>/<path>`.
 // All test names end in `.test` (RFC 6761). They are mapped to loopback by the
@@ -28,11 +32,8 @@ export const HOSTS_DIR = path.join(ROOT, 'hosts');
 /** Host trees that are served; the first one that has a host directory wins. */
 const hostDirs = [HOSTS_DIR];
 const hostDir = (host) => hostDirs.map((d) => path.join(d, host)).find((d) => fs.existsSync(d));
-export const PORTS = {
-  http: Number(process.env.T03_HTTP_PORT ?? 47080),
-  https: Number(process.env.T03_HTTPS_PORT ?? 47443),
-  httpsAlt: Number(process.env.T03_HTTPS_ALT_PORT ?? 47444),
-};
+// Fixed: the origins with these ports are part of the expectation data (ADR 0200, 0202).
+export const PORTS = Object.freeze({ http: 47080, https: 47443, httpsAlt: 47444 });
 const INDEX_HOSTS = new Set(['localhost', 'index.test', '127.0.0.1', '[::1]']);
 const HOST_RE = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/;
 const TYPES = {
@@ -265,44 +266,101 @@ function tlsMaterial() {
   return { key: fs.readFileSync(files.key), cert: fs.readFileSync(files.cert) };
 }
 
-function listen(server, port) {
-  return Promise.all(['127.0.0.1', '::1'].map((addr) => new Promise((resolve, reject) => {
-    const s = server();
-    s.once('error', (e) => (addr === '::1' ? resolve(null) : reject(e)));
-    s.listen(port, addr, () => resolve(s));
-  }))).then((list) => list.filter(Boolean));
+/** Thrown when a port of the scheme is taken; `port` names it. */
+export class PortBusyError extends Error {
+  constructor(port, cause) {
+    super(`port ${port} is already in use (another T-03 server or another session?)`);
+    this.name = 'PortBusyError';
+    this.port = port;
+    this.cause = cause;
+  }
 }
 
-/** Starts the listeners. Returns { close(), tls: boolean }. */
-export async function start({ tls = true, quiet = false, extraHostDirs = [] } = {}) {
+const closeAll = (list) => Promise.all(list.map((s) => new Promise((r) => {
+  s.closeAllConnections?.();
+  s.close(() => r());
+})));
+
+function bind(factory, port, addr) {
+  return new Promise((resolve, reject) => {
+    const s = factory();
+    s.once('error', reject);
+    s.listen(port, addr, () => {
+      s.removeListener('error', reject);
+      resolve(s);
+    });
+  });
+}
+
+/**
+ * Binds 127.0.0.1 (required) and ::1 (when the system has IPv6 loopback). On any
+ * failure every server this call has bound is closed before the error is passed on,
+ * so a half-bound port never keeps the process alive.
+ */
+async function listen(factory, port) {
+  const v4 = await bind(factory, port, '127.0.0.1').catch((e) => {
+    throw e.code === 'EADDRINUSE' ? new PortBusyError(port, e) : e;
+  });
+  try {
+    return [v4, await bind(factory, port, '::1')];
+  } catch (e) {
+    if (e.code === 'EADDRNOTAVAIL' || e.code === 'EAFNOSUPPORT') return [v4];
+    await closeAll([v4]);
+    throw e.code === 'EADDRINUSE' ? new PortBusyError(port, e) : e;
+  }
+}
+
+/** Resolves once none of the ports is taken, or rejects with PortBusyError after `waitMs`. */
+async function listenAll(specs, waitMs, warn) {
+  const deadline = Date.now() + waitMs;
+  let told = false;
+  for (;;) {
+    const bound = [];
+    try {
+      for (const [factory, port] of specs) bound.push(...await listen(factory, port));
+      return bound;
+    } catch (e) {
+      await closeAll(bound);
+      if (!(e instanceof PortBusyError) || Date.now() >= deadline) throw e;
+      if (!told) warn(`T-03: ${e.message}; waiting up to ${Math.ceil((deadline - Date.now()) / 1000)} s for it to become free.`);
+      told = true;
+      await new Promise((r) => setTimeout(r, 500));
+    }
+  }
+}
+
+/**
+ * Starts the listeners. Returns { close(), tls: boolean }. Rejects with PortBusyError if a
+ * port stays taken for `waitMs`; nothing is left listening then. Warnings go to stderr
+ * even when `quiet` is set.
+ */
+export async function start({ tls = true, quiet = false, extraHostDirs = [], waitMs = 0 } = {}) {
   for (const d of extraHostDirs) if (!hostDirs.includes(path.resolve(d))) hostDirs.push(path.resolve(d));
-  const servers = [];
   const log = quiet ? () => {} : (m) => console.log(m);
+  const warn = (m) => console.error(m);
   const wrap = (scheme) => (req, res) => handle(req, res, scheme).catch(() => {
     if (!res.headersSent) send(res, 500, TYPES['.txt'], 'error');
   });
-  servers.push(...await listen(() => http.createServer(wrap('http')), PORTS.http));
+  const specs = [[() => http.createServer(wrap('http')), PORTS.http]];
   let tlsOn = false;
   if (tls) {
     try {
       const material = tlsMaterial();
-      servers.push(...await listen(() => https.createServer(material, wrap('https')), PORTS.https));
-      servers.push(...await listen(() => https.createServer(material, wrap('https')), PORTS.httpsAlt));
+      specs.push([() => https.createServer(material, wrap('https')), PORTS.https]);
+      specs.push([() => https.createServer(material, wrap('https')), PORTS.httpsAlt]);
       tlsOn = true;
     } catch (e) {
-      log(`WARNING: https disabled (${e.code === 'ENOENT' ? '`openssl` not found' : e.message}). Pages with an https origin are not reachable.`);
+      warn(`WARNING: https disabled (${e.code === 'ENOENT' ? '`openssl` not found' : e.message}). Pages with an https origin are not reachable.`);
     }
   }
+  const servers = await listenAll(specs, waitMs, warn);
   log(`T-03 test sites: index at http://localhost:${PORTS.http}/`);
   log(`  browser mapping: ${CHROMIUM_FLAG}  (Firefox: node tests/sites/serve.mjs --print-hosts)`);
   log(`  http  :${PORTS.http}${tlsOn ? `   https :${PORTS.https}   https (second port) :${PORTS.httpsAlt}` : ''}`);
   log(`  ${listHosts().length} hostnames, loopback only. Stop with Ctrl+C.`);
   return {
     tls: tlsOn,
-    close: () => Promise.all(servers.map((s) => new Promise((r) => {
-      s.closeAllConnections?.();
-      s.close(() => r());
-    }))),
+    close: () => closeAll(servers),
   };
 }
 
@@ -323,7 +381,18 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     console.log(`Firefox (user.js of the test profile):\n  user_pref("network.dns.localDomains", "${firefoxLocalDomains()}");`);
     process.exit(0);
   }
-  const running = await start({ tls: !argv.includes('--no-tls'), extraHostDirs: extra });
+  const waitMs = argv.includes('--wait') ? Number(argv[argv.indexOf('--wait') + 1] ?? 0) * 1000 : 0;
+  let running;
+  try {
+    running = await start({ tls: !argv.includes('--no-tls'), extraHostDirs: extra, waitMs });
+  } catch (e) {
+    if (!(e instanceof PortBusyError)) throw e;
+    console.error(`T-03: cannot start: ${e.message}.`);
+    console.error(`  The ports ${PORTS.http}, ${PORTS.https} and ${PORTS.httpsAlt} are fixed (they are part of the expected origins).`);
+    console.error(`  Find the holder with: lsof -nP -iTCP:${e.port} -sTCP:LISTEN`);
+    console.error('  Stop it, or retry with --wait <seconds>.');
+    process.exit(2);
+  }
   const stop = () => running.close().then(() => process.exit(0));
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
