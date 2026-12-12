@@ -117,6 +117,7 @@ AuthIdentityRequest = {
   1: account-id,
   2: bstr .size 32,                ; nonce from /v1/auth/identity-challenge
   3: signature,                    ; by the current IK_sig over IdentityAuthSigInput
+  4: key32,                        ; recovery_auth = HKDF(recovery code, "passreach/v1/recovery-auth")
 }
 
 AuthEmergencyKitResponse = {
@@ -164,6 +165,7 @@ EnvelopeUpdateRequest = {
 RecoveryUpdateRequest = {
   1: RecoveryEnvelope,
   2: SignedChainEntry,             ; recovery_set entry, hash = H(field 1)
+  3: key32,                        ; recovery_auth; the server stores only HMAC(pepper, recovery_auth)
 }
 
 DeviceGrant = {
@@ -171,12 +173,15 @@ DeviceGrant = {
   2: SealedTo,                     ; RekeyGrant sealed to its DK_kem
 }
 
+; Rotation start, atomic (ADR 0118): the server appends rotation_begin and
+; identity_rotate together, as consecutive entries, or nothing.
 RekeyRequest = {
-  1: PwEnvelope,                   ; new URK
-  2: KeyEnvelope,                  ; new IK
-  3: key32,                        ; k_auth (changes when the ASK changes)
-  4: SignedChainEntry,             ; identity_rotate entry
-  5: [0*64 DeviceGrant],
+  1: SignedChainEntry,             ; rotation_begin entry
+  2: SignedChainEntry,             ; identity_rotate entry, directly after it
+  3: PwEnvelope,                   ; new URK, new ASK
+  4: KeyEnvelope,                  ; new IK
+  5: key32,                        ; k_auth (new, because the ASK is new)
+  6: [0*63 DeviceGrant],           ; one per remaining device except the signer, sorted
 }
 
 StoredGrant = {

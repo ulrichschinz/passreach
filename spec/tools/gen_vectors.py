@@ -1147,10 +1147,13 @@ add("AuthEmergencyKitResponse", "api", [("basic", "enroll token, 5 minutes", ENR
 add("AuthIdentityChallengeRequest", "api", [("basic", "ask for a nonce for an identity login", {1: AID})], [
     ("device-id-list", "account_id is a list", "cddl", {1: [AID]}),
 ], provisional="R-01 (ADR 0116): recovery login")
-ID_AUTH = {1: AID, 2: R("nonce", 32), 3: sig("auth-identity")}
+RECOVERY_AUTH = P("key", "recovery-auth", 32)
+ID_AUTH = {1: AID, 2: R("nonce", 32), 3: sig("auth-identity"), 4: RECOVERY_AUTH}
 add("AuthIdentityRequest", "api", [("basic", "nonce signed by the current IK_sig", ID_AUTH)], [
     ("no-signature", "signature is missing", "cddl", drop(ID_AUTH, [3])),
     ("k-auth-instead", "a k_auth value is sent instead of a signature", "cddl", put(ID_AUTH, [3], key("k-auth"))),
+    ("no-recovery-auth", "recovery_auth is missing: an IK_sig signature alone must not enrol a device (a revoked "
+     "device holds the current IK_sig)", "cddl", drop(ID_AUTH, [4])),
 ], auto=("unknown", "drop"), provisional="R-01 (ADR 0116): recovery login")
 QUOTA = {1: 1048576, 2: 1073741824}
 add("Quota", "api", [("basic", "used and limit in bytes", QUOTA)], [
@@ -1191,7 +1194,12 @@ add("ChainListResponse", "api", [("two-entries", "entries after seq 0", CHAIN_LI
                                  ("full-chain", "whole sample chain from genesis: revoke, rotation, recovery enrolment "
                                   "signed by the new IK_sig", FULL_LIST),
                                  ("two-rotations", "second identity_rotate: old-IK signature by the IK of the first "
-                                  "rotation", chain_list(TWO_ROT))], [
+                                  "rotation", chain_list(TWO_ROT)),
+                                 ("revoke-by-rotation", "rotation after a revocation: rotation_begin itself revokes "
+                                  "device 2 (no separate device_revoke); a device is added during re-encryption",
+                                  chain_list(build_chain([G, ADD2, ROTB1, ROT1,
+                                                          ("device_add", cert(4, "New phone", "android"), DID,
+                                                           [DEVPUB[DID]]), ROTE1])))], [
     ("old-ik-after-rotation", "device_add_recovery after identity_rotate is signed by the genesis IK_sig instead of "
      "the current one", "rule:chain-current-ik",
      chain_list(FULL[:-1] + [sign_with(E_ADDREC, [IK0])])),
@@ -1213,13 +1221,18 @@ add("ChainListResponse", "api", [("two-entries", "entries after seq 0", CHAIN_LI
      chain_list(build_chain([G, ADD2, ("device_revoke", {1: DID2, 2: {}}, DID, [DEVPUB[DID]]), ADD2]))),
     ("rotate-without-begin", "identity_rotate without rotation_begin", "rule:chain-rotation-order",
      chain_list(build_chain([G, ROT1]))),
+    ("begin-is-head", "the chain head is a rotation_begin without its identity_rotate (rekey is atomic)",
+     "rule:chain-rotation-order", chain_list(build_chain([G, ROTB1]))),
+    ("entry-between-begin-and-rotate", "a security_state entry between rotation_begin and identity_rotate",
+     "rule:chain-rotation-order",
+     chain_list(build_chain([G, ROTB1, ("security_state", {1: 0, 2: 0}, DID, [DEVPUB[DID]]), ROT1]))),
     ("begin-skips-epoch", "rotation_begin announces epoch 2 while the account is at epoch 0",
      "rule:chain-rotation-order", chain_list(build_chain([G, ("rotation_begin", {1: 2, 2: [DID], 3: HEADS}, DID,
                                                                 [DEVPUB[DID]])]))),
     ("end-before-rotate", "rotation_end without identity_rotate", "rule:chain-rotation-order",
      chain_list(build_chain([G, ROTB1, ROTE1]))),
-    ("recovery-during-rotation", "device_add_recovery between rotation_begin and identity_rotate (the old IK_sig "
-     "is known to the revoked device)", "rule:chain-rotation-order",
+    ("recovery-during-rotation", "device_add_recovery between rotation_begin and identity_rotate (rekey is one "
+     "atomic step)", "rule:chain-rotation-order",
      chain_list(build_chain([G, ROTB1, ("device_add_recovery", cert(4, "Forged", "cli"), None, [IK0])]))),
     ("revoke-unknown-device", "device_revoke names a device that is not in the chain", "rule:chain-revoke-target",
      chain_list(build_chain([G, ("device_revoke", {1: DID3, 2: {}}, DID, [DEVPUB[DID]])]))),
@@ -1249,9 +1262,11 @@ add("EnvelopeUpdateRequest", "api", [("basic", "password change", ENV_UPDATE)], 
      put(ENV_UPDATE, [1, 5], T0 + 1)),
 ], auto=("unknown", "type"), rules=["envelope-update-entry"])
 S_RECSET = signed(E_RECSET)
-REC_UPDATE = {1: REC_ENV, 2: S_RECSET}
+REC_UPDATE = {1: REC_ENV, 2: S_RECSET, 3: RECOVERY_AUTH}
 add("RecoveryUpdateRequest", "api", [("basic", "recovery envelope with its recovery_set entry", REC_UPDATE)], [
     ("no-entry", "chain entry is missing (envelope would not be anchored)", "cddl", drop(REC_UPDATE, [2])),
+    ("no-recovery-auth", "recovery_auth is missing (the identity login could not be gated)", "cddl",
+     drop(REC_UPDATE, [3])),
     ("wrong-entry-type", "chain entry is pw_envelope_hash, not recovery_set", "rule:recovery-update-entry",
      put(REC_UPDATE, [2], S_PWH)),
     ("hash-mismatch", "recovery_set hash does not match the envelope", "rule:recovery-update-entry",
@@ -1262,14 +1277,28 @@ add("DeviceGrant", "api", [("basic", "rotation grant for a remaining device", DG
     ("grant-bytes", "grant is a bare byte string", "cddl", put(DGRANT, [2], bytes(200))),
     ("short-kem-ct", "kem_ct has the wrong length", "cddl", put(DGRANT, [2, 0], bytes(32))),
 ], auto=("unknown", "drop"))
-REKEY = {1: PW_ENV, 2: KEY_ENV1, 3: key("k-auth-3"), 4: S_ROT, 5: [DGRANT]}
-add("RekeyRequest", "api", [("basic", "step 2 of the key rotation", REKEY)], [
-    ("no-grants-key", "grants are missing (must be present, possibly empty)", "cddl", drop(REKEY, [5])),
-    ("wrong-entry-type", "chain entry is not identity_rotate", "rule", put(REKEY, [4], S_ADD)),
-    ("rotate-under-signed", "identity_rotate with one signature", "cddl", put(REKEY, [4, 1], S_ROT[1][:1])),
-    ("epoch-mismatch", "key envelope epoch differs from the epoch in identity_rotate", "rule",
-     put(REKEY, [2, 3], 7)),
-], auto=("unknown",), rules=["rekey-entry"])
+ROTB_BOTH = ("rotation_begin", {1: 1, 2: sorted([DID, DID2]), 3: HEADS}, DID, [DEVPUB[DID]])
+RK_CHAIN = build_chain([G, ADD2, ROTB_BOTH, ROT1])
+RK_GRANT = {1: DID2, 2: sealed_to("rekey")}
+REKEY = {1: RK_CHAIN[2], 2: RK_CHAIN[3], 3: PW_ENV, 4: KEY_ENV1, 5: key("k-auth-3"), 6: [RK_GRANT]}
+add("RekeyRequest", "api", [
+    ("basic", "rotation_begin and identity_rotate in one atomic request, grant for the other remaining device", REKEY),
+    ("only-signer-remains", "the signer is the only remaining device: no grants",
+     {**REKEY, 1: FULL[5], 2: FULL[6], 6: []}),
+], [
+    ("no-grants-key", "grants are missing (must be present, possibly empty)", "cddl", drop(REKEY, [6])),
+    ("no-rotation-begin", "rotation_begin is missing (rekey must carry both entries)", "cddl", drop(REKEY, [1])),
+    ("entries-swapped", "first entry is identity_rotate, second rotation_begin", "rule:rekey-entry",
+     {**REKEY, 1: RK_CHAIN[3], 2: RK_CHAIN[2]}),
+    ("not-adjacent", "identity_rotate does not directly follow rotation_begin", "rule:rekey-atomic",
+     {**REKEY, 1: FULL[5], 2: RK_CHAIN[3]}),
+    ("rotate-under-signed", "identity_rotate with one signature", "cddl", put(REKEY, [2, 1], RK_CHAIN[3][1][:1])),
+    ("epoch-mismatch", "key envelope epoch differs from the epoch in identity_rotate", "rule:rekey-entry",
+     put(REKEY, [4, 3], 7)),
+    ("grant-missing", "no grant for the other remaining device", "rule:rekey-grants", put(REKEY, [6], [])),
+    ("grant-for-excluded", "a grant for a device that is not in remaining", "rule:rekey-grants",
+     put(REKEY, [6], [{1: DID3, 2: sealed_to("rekey")}])),
+], auto=("unknown",), rules=["rekey-entry", "rekey-atomic", "rekey-grants"])
 SGRANT = {1: 1, 2: sealed_to("rekey")}
 add("StoredGrant", "api", [("basic", "grant for epoch 1", SGRANT)], [
     ("epoch-too-large", "epoch does not fit u32", "cddl", put(SGRANT, [1], 1 << 32)),

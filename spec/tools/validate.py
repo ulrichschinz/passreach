@@ -139,7 +139,7 @@ def rule_genesis_entry(se):
     need(signed_by(se, 1, cert[2]), "chain-signature: second genesis signature is not by DK_sig of the first device")
 
 
-def rule_chain_history(entries):
+def rule_chain_history(entries, head_seq=None):
     """Full-chain signer rules (protocol.md 5.3, 5.4): applies to pages that start at genesis."""
     devices = {}          # device_id -> [sig_pub, active]
     ik = None             # current IK_sig_pub
@@ -161,9 +161,10 @@ def rule_chain_history(entries):
             need(d is not None and d[1], "chain-signer-valid: signer is unknown, revoked, or excluded by an earlier "
                  "rotation_begin")
             need(signed_by(se, 0, d[0]), "chain-signature: device signature is not by the signer's DK_sig")
+        if rot is not None and not rot[1]:
+            need(typ == "identity_rotate", "chain-rotation-order: rotation_begin must be directly followed by "
+                 "identity_rotate (one atomic rekey step)")
         if typ in ("device_add", "device_add_recovery"):
-            need(rot is None or rot[1], "chain-rotation-order: no device may be added between rotation_begin and "
-                 "identity_rotate")
             need(p[1] not in devices, "chain-device-unique: device_id is already in the chain (a revoked id is never "
                  "re-added)")
             devices[p[1]] = [p[2], True]
@@ -191,6 +192,9 @@ def rule_chain_history(entries):
             need(rot is not None and rot[1] and p[1] == rot[0],
                  "chain-rotation-order: rotation_end needs identity_rotate of the same epoch")
             rot = None
+    if rot is not None and not rot[1] and head_seq is not None:
+        need(head_seq != inner(entries[-1])[3], "chain-rotation-order: the chain head is a rotation_begin without "
+             "its identity_rotate")
 
 
 def rule_signed_commit(sc):
@@ -222,7 +226,7 @@ def rule_genesis_bundle(signed_commit, records):
     records_match_ops(inner(signed_commit), records)
 
 
-def rule_chain_page(entries):
+def rule_chain_page(entries, head_seq=None):
     previous = None
     for se in entries:
         rule_signed_chain(se)
@@ -232,7 +236,7 @@ def rule_chain_page(entries):
             need(e[4] == H(previous[0].raw), "chain-page-linked: prev_hash does not match the previous entry")
         previous = se
     if entries and inner(entries[0])[3] == 0:
-        rule_chain_history(entries)
+        rule_chain_history(entries, head_seq)
 
 
 def check_chain_head(entries, head):
@@ -272,13 +276,22 @@ def rule_recovery_update(b):
 
 
 def rule_rekey(b):
-    rule_signed_chain(b[4])
-    e = inner(b[4])
-    need(e[5] == "identity_rotate", "rekey-entry: entry must be of type identity_rotate")
-    need(e[6][3] == H(strict_cbor.encode(b[1])), "rekey-entry: pw_envelope_hash mismatch")
-    need(e[6][4] == H(strict_cbor.encode(b[2])), "rekey-entry: key_envelope_hash mismatch")
-    need(e[6][5] == b[2][3], "rekey-entry: key envelope epoch differs from identity_rotate")
-    sorted_unique([g[1] for g in b[5]], "rekey-entry: grants by device_id")
+    rule_signed_chain(b[1])
+    rule_signed_chain(b[2])
+    rb, e = inner(b[1]), inner(b[2])
+    need(rb[5] == "rotation_begin", "rekey-entry: first entry must be of type rotation_begin")
+    need(e[5] == "identity_rotate", "rekey-entry: second entry must be of type identity_rotate")
+    need(e[3] == rb[3] + 1 and e[4] == H(b[1][0].raw),
+         "rekey-atomic: identity_rotate must directly follow rotation_begin (seq + 1, prev_hash)")
+    need(e[6][5] == rb[6][1], "rekey-atomic: identity_rotate epoch differs from rotation_begin")
+    need(e[8] == rb[8], "rekey-atomic: both entries must have the same signer")
+    need(e[6][3] == H(strict_cbor.encode(b[3])), "rekey-entry: pw_envelope_hash mismatch")
+    need(e[6][4] == H(strict_cbor.encode(b[4])), "rekey-entry: key_envelope_hash mismatch")
+    need(e[6][5] == b[4][3], "rekey-entry: key envelope epoch differs from identity_rotate")
+    grants = [g[1] for g in b[6]]
+    sorted_unique(grants, "rekey-grants: grants by device_id")
+    need(set(grants) == set(rb[6][2]) - {rb[8]},
+         "rekey-grants: one grant per remaining device except the signer, and no other")
 
 
 def rule_commits_response(b):
@@ -348,9 +361,9 @@ RULES = {
     "EnvelopeUpdateRequest": rule_envelope_update,
     "RekeyRequest": rule_rekey,
     "RecoveryUpdateRequest": rule_recovery_update,
-    "BootstrapResponse": lambda b: (rule_chain_page(b[1]),
+    "BootstrapResponse": lambda b: (rule_chain_page(b[1], b[4]),
                                     need(b[4] >= inner(b[1][-1])[3], "chain-head-hash: head_seq is below the last entry")),
-    "ChainListResponse": lambda b: (rule_chain_page(b[1]), check_chain_head(b[1], b[2])),
+    "ChainListResponse": lambda b: (rule_chain_page(b[1], b[2][0]), check_chain_head(b[1], b[2])),
     "ChainAppendRequest": lambda b: rule_signed_chain(b[1]),
     "CommitsResponse": rule_commits_response,
     "SnapshotResponse": rule_snapshot,
