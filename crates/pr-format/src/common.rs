@@ -4,9 +4,9 @@
 //! Common types of `spec/cddl/00-common.cddl`.
 
 use crate::cbor::{Reader, Writer};
-use crate::codec::{Codec, Schema, Secret, UintIn};
+use crate::codec::{Codec, Schema, Secret, UintIn, repeated, string_max, sum};
 use crate::error::DecodeError;
-use crate::limits::{KEM_PUB, MAX_CHAIN_SEQ, SIG_PRIV, SIG_PUB};
+use crate::limits::{KEM_PUB, MAX_CHAIN_SEQ, MAX_ID_MAP_ENTRIES, SIG_PRIV, SIG_PUB};
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 
@@ -49,6 +49,7 @@ pub struct Sealed<const MIN: usize, const MAX: usize> {
 }
 
 impl<const MIN: usize, const MAX: usize> Schema for Sealed<MIN, MAX> {
+    const MAX: usize = sum(&[1, string_max(32), string_max(24), string_max(MAX)]);
     fn read(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
         r.array_exact(3)?;
         Ok(Self {
@@ -136,6 +137,10 @@ closed_array! {
 pub struct VaultHeads(pub BTreeMap<Id16, VaultHead>);
 
 impl Schema for VaultHeads {
+    const MAX: usize = repeated(
+        MAX_ID_MAP_ENTRIES as usize,
+        string_max(16).saturating_add(<VaultHead as Schema>::MAX),
+    );
     fn read(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
         let n = r.map()?;
         let mut m = BTreeMap::new();

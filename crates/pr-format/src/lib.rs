@@ -64,6 +64,6 @@ pub use error::{DecodeError, EncodeError, Rule, Stage};
 pub use item::*;
 pub use local::*;
 pub use pairing::*;
-pub use registry::{Roundtrip, STRUCTURES, describe, roundtrip};
+pub use registry::{Roundtrip, STRUCTURES, describe, max_bytes, roundtrip};
 pub use sharing::*;
 pub use vault::*;

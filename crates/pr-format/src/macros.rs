@@ -17,6 +17,16 @@ macro_rules! codec_of {
     };
 }
 
+/// Largest encoding of the header `[suite 0, struct_type]`, or 0.
+macro_rules! header_max {
+    () => {
+        0usize
+    };
+    ($stype:literal) => {
+        1usize + $crate::codec::string_max($stype.len())
+    };
+}
+
 /// Number of header elements: 2 (`suite`, `struct_type`) or 0.
 macro_rules! header_len {
     () => {
@@ -44,6 +54,12 @@ macro_rules! closed_array {
         }
 
         impl $crate::codec::Schema for $name {
+            const MAX: usize = $crate::codec::sum(&[
+                $crate::codec::head_len((header_len!($($stype)?) + [$(stringify!($field)),*].len()) as u64),
+                header_max!($($stype)?),
+                $( <codec_of!($fty $(, $fc)?) as $crate::codec::Codec>::MAX, )*
+            ]);
+
             fn read(
                 r: &mut $crate::cbor::Reader<'_>,
             ) -> Result<Self, $crate::error::DecodeError> {
@@ -139,6 +155,12 @@ macro_rules! closed_map {
         }
 
         impl $crate::codec::Schema for $name {
+            /// Every key present, each value at its largest.
+            const MAX: usize = $crate::codec::sum(&[
+                $crate::codec::head_len([$($key),*].len() as u64),
+                $( $crate::codec::head_len($key), <codec_of!($fty $(, $fc)?) as $crate::codec::Codec>::MAX, )*
+            ]);
+
             fn read(
                 r: &mut $crate::cbor::Reader<'_>,
             ) -> Result<Self, $crate::error::DecodeError> {
@@ -184,6 +206,9 @@ macro_rules! open_map {
         }
 
         impl $crate::codec::Schema for $name {
+            /// Unknown entries are not bounded by the CDDL.
+            const MAX: usize = $crate::codec::UNBOUNDED;
+
             fn read(
                 r: &mut $crate::cbor::Reader<'_>,
             ) -> Result<Self, $crate::error::DecodeError> {
@@ -261,6 +286,8 @@ macro_rules! text_enum {
         }
 
         impl $crate::codec::Schema for $name {
+            const MAX: usize = $crate::codec::largest(&[$( $crate::codec::string_max($text.len()) ),*]);
+
             fn read(
                 r: &mut $crate::cbor::Reader<'_>,
             ) -> Result<Self, $crate::error::DecodeError> {
@@ -274,18 +301,19 @@ macro_rules! text_enum {
 }
 
 /// Implements [`crate::Wire`] for every listed structure and builds the
-/// name registry (`crate::registry`).
+/// name registry (`crate::registry`). `MAX_BYTES` is the largest encoding
+/// the CDDL allows (`Schema::MAX`), capped by the given ceiling (ADR 0522).
 macro_rules! wire {
     ( $( $name:ident => $max:expr ),* $(,)? ) => {
         $(
             impl $crate::codec::Wire for $name {
                 const NAME: &'static str = stringify!($name);
-                const MAX_BYTES: usize = $max;
+                const MAX_BYTES: usize = $crate::codec::min(<$name as $crate::codec::Schema>::MAX, $max);
                 fn decode(bytes: &[u8]) -> Result<Self, $crate::error::DecodeError> {
-                    $crate::codec::decode_top(bytes, $max)
+                    $crate::codec::decode_top(bytes, Self::MAX_BYTES, $max)
                 }
                 fn encode(&self) -> Result<alloc::vec::Vec<u8>, $crate::error::EncodeError> {
-                    $crate::codec::encode_top(self, $max)
+                    $crate::codec::encode_top(self, Self::MAX_BYTES, $max)
                 }
             }
         )*
@@ -300,6 +328,15 @@ macro_rules! wire {
         pub fn roundtrip(name: &str, bytes: &[u8]) -> Option<Roundtrip> {
             match name {
                 $( stringify!($name) => Some(run::<$name>(bytes)), )*
+                _ => None,
+            }
+        }
+
+        /// `Wire::MAX_BYTES` of the structure called `name`.
+        #[must_use]
+        pub fn max_bytes(name: &str) -> Option<usize> {
+            match name {
+                $( stringify!($name) => Some(<$name as $crate::codec::Wire>::MAX_BYTES), )*
                 _ => None,
             }
         }

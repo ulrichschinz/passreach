@@ -34,6 +34,7 @@ use alloc::vec::Vec;
 pub struct EmptyBody;
 
 impl Schema for EmptyBody {
+    const MAX: usize = 1;
     fn read(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
         if r.map()? == 0 {
             Ok(Self)

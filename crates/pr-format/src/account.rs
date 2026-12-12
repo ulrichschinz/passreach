@@ -6,7 +6,9 @@
 
 use crate::api::EmptyBody;
 use crate::cbor::{Reader, Writer};
-use crate::codec::{Embedded, List, Schema, Signature, TextLen, U32, UintIn};
+use crate::codec::{
+    Embedded, List, Schema, Signature, TextLen, U32, UintIn, head_len, largest, string_max, sum,
+};
 use crate::common::{
     Hash32, Id16, KemPriv, KemPub, Key32, SealedIdentity, SealedKey, SigPriv, SigPub, VaultHeads,
 };
@@ -29,6 +31,14 @@ pub struct KdfParams {
 const KDF_ALG: &str = "argon2id-v13";
 
 impl Schema for KdfParams {
+    /// `["argon2id-v13", m_kib ≤ 262 144, t ≤ 16, 1]`.
+    const MAX: usize = sum(&[
+        1,
+        string_max(KDF_ALG.len()),
+        head_len(262_144),
+        head_len(16),
+        1,
+    ]);
     fn read(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
         r.array_exact(4)?;
         if r.text()? != KDF_ALG {
@@ -314,6 +324,20 @@ pub enum ChainPayload {
 }
 
 impl ChainPayload {
+    /// Largest encoded payload of any entry type.
+    const MAX: usize = largest(&[
+        <GenesisPayload as Schema>::MAX,
+        <DeviceCert as Schema>::MAX,
+        <DeviceRevokePayload as Schema>::MAX,
+        <PwEnvelopeHashPayload as Schema>::MAX,
+        <SecurityStatePayload as Schema>::MAX,
+        <IdentityRotatePayload as Schema>::MAX,
+        <RecoverySetPayload as Schema>::MAX,
+        <EmptyBody as Schema>::MAX,
+        <RotationBeginPayload as Schema>::MAX,
+        <RotationEndPayload as Schema>::MAX,
+    ]);
+
     /// The entry type as encoded.
     #[must_use]
     pub const fn type_name(&self) -> &'static str {
@@ -404,6 +428,19 @@ pub struct ChainEntry {
 }
 
 impl Schema for ChainEntry {
+    /// `[0, "chain", id, seq ≤ 9999, hash, type, payload, time, signer / nil]`.
+    const MAX: usize = sum(&[
+        1,
+        1,
+        string_max(5),
+        string_max(16),
+        head_len(MAX_CHAIN_SEQ),
+        string_max(32),
+        string_max("device_add_recovery".len()),
+        ChainPayload::MAX,
+        9,
+        string_max(16),
+    ]);
     fn read(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
         r.array_exact(9)?;
         r.header("chain")?;
@@ -492,6 +529,7 @@ macro_rules! chain_variant {
             }
 
             impl Schema for $name {
+                const MAX: usize = <ChainEntry as Schema>::MAX;
                 fn read(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
                     Self::new(ChainEntry::read(r)?).ok_or(DecodeError::InvalidValue)
                 }
@@ -556,6 +594,13 @@ impl SignedChainEntry {
 }
 
 impl Schema for SignedChainEntry {
+    /// The entry and at most three signatures (`identity_rotate`).
+    const MAX: usize = sum(&[
+        1,
+        <Embedded<ChainEntry> as Schema>::MAX,
+        1,
+        3 * <Signature as Schema>::MAX,
+    ]);
     fn read(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
         r.array_exact(2)?;
         let content: Embedded<ChainEntry> = Schema::read(r)?;

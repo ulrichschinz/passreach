@@ -79,6 +79,7 @@ pub enum FieldKind {
 }
 
 impl Schema for FieldKind {
+    const MAX: usize = crate::codec::UNBOUNDED;
     fn read(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
         let s = r.text()?;
         Ok(KnownKind::from_name(s).map_or_else(|| Self::Unknown(String::from(s)), Self::Known))
@@ -115,6 +116,7 @@ impl fmt::Debug for FieldValue {
 }
 
 impl Schema for FieldValue {
+    const MAX: usize = crate::codec::UNBOUNDED;
     fn read(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
         Ok(match r.peek()? {
             Token::Text(s) => {
@@ -203,6 +205,7 @@ pub enum UriMatch {
 }
 
 impl Schema for UriMatch {
+    const MAX: usize = crate::codec::UNBOUNDED;
     fn read(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
         let s = r.text()?;
         Ok(MatchMode::from_name(s).map_or_else(|| Self::Unknown(String::from(s)), Self::Known))
@@ -308,6 +311,7 @@ pub enum ConflictRef {
 }
 
 impl Schema for ConflictRef {
+    const MAX: usize = 9;
     fn read(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
         match r.next()? {
             Token::Uint(k) => Ok(Self::Key(k)),

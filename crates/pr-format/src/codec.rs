@@ -26,7 +26,10 @@ use core::marker::PhantomData;
 pub trait Wire: Sized {
     /// The CDDL rule name, as in `spec/cddl/` and `spec/vectors/`.
     const NAME: &'static str;
-    /// Upper bound of the encoded size (`protocol.md` §2.4, ADR 0522).
+    /// Largest valid encoding in bytes: the largest the CDDL allows, capped
+    /// by the limit of `protocol.md` §2.4 or the response ceiling (ADR 0522).
+    /// Larger input is rejected with [`DecodeError::TooLarge`]; input above
+    /// about twice this size is rejected before the profile pass.
     const MAX_BYTES: usize;
 
     /// Strict decode of exactly one item.
@@ -44,8 +47,81 @@ pub trait Wire: Sized {
     fn encode(&self) -> Result<Vec<u8>, EncodeError>;
 }
 
+// ------------------------------------------------------------ size bounds --
+
+/// The bound of a value whose encoding the CDDL does not limit (a plain
+/// `tstr`, `bstr`, `any`, an unbounded array or an open map).
+pub(crate) const UNBOUNDED: usize = usize::MAX;
+
+/// Length of a CBOR head with argument `n`.
+pub(crate) const fn head_len(n: u64) -> usize {
+    if n < 24 {
+        1
+    } else if n <= 0xff {
+        2
+    } else if n <= 0xffff {
+        3
+    } else if n <= 0xffff_ffff {
+        5
+    } else {
+        9
+    }
+}
+
+/// `usize` as a CBOR argument (lossless on every supported target).
+#[allow(clippy::cast_possible_truncation, reason = "usize is at most 64 bits")]
+pub(crate) const fn arg(n: usize) -> u64 {
+    n as u64
+}
+
+/// Largest encoding of a byte or text string of at most `n` bytes.
+pub(crate) const fn string_max(n: usize) -> usize {
+    if n == UNBOUNDED {
+        UNBOUNDED
+    } else {
+        head_len(arg(n)).saturating_add(n)
+    }
+}
+
+/// Saturating sum: one unbounded part makes the whole unbounded.
+pub(crate) const fn sum(parts: &[usize]) -> usize {
+    let mut total = 0usize;
+    let mut i = 0;
+    while i < parts.len() {
+        total = total.saturating_add(parts[i]);
+        i += 1;
+    }
+    total
+}
+
+/// The largest of `parts`.
+pub(crate) const fn largest(parts: &[usize]) -> usize {
+    let mut m = 0usize;
+    let mut i = 0;
+    while i < parts.len() {
+        if parts[i] > m {
+            m = parts[i];
+        }
+        i += 1;
+    }
+    m
+}
+
+/// `count` elements of at most `each` bytes after a head.
+pub(crate) const fn repeated(count: usize, each: usize) -> usize {
+    head_len(arg(count)).saturating_add(count.saturating_mul(each))
+}
+
+/// The smaller of two bounds.
+pub(crate) const fn min(a: usize, b: usize) -> usize {
+    if a < b { a } else { b }
+}
+
 /// A structure or leaf type that reads and writes itself.
 pub(crate) trait Schema: Sized {
+    /// Largest encoding the CDDL allows, in bytes, or [`UNBOUNDED`].
+    const MAX: usize;
+
     /// Read one value; the input has already passed the profile walker.
     fn read(r: &mut Reader<'_>) -> Result<Self, DecodeError>;
     /// Write the canonical encoding. Never fails: whatever is written is
@@ -58,6 +134,8 @@ pub(crate) trait Schema: Sized {
 pub(crate) trait Codec {
     /// The Rust type read and written.
     type Value;
+    /// Largest encoding the CDDL allows, in bytes, or [`UNBOUNDED`].
+    const MAX: usize;
     /// Read one value.
     fn read_value(r: &mut Reader<'_>) -> Result<Self::Value, DecodeError>;
     /// Write one value.
@@ -66,6 +144,7 @@ pub(crate) trait Codec {
 
 impl<T: Schema> Codec for T {
     type Value = T;
+    const MAX: usize = T::MAX;
     fn read_value(r: &mut Reader<'_>) -> Result<T, DecodeError> {
         T::read(r)
     }
@@ -74,24 +153,47 @@ impl<T: Schema> Codec for T {
     }
 }
 
-/// Top-level decode: size limit, profile, schema, no trailing bytes.
-pub(crate) fn decode_top<T: Schema>(bytes: &[u8], max: usize) -> Result<T, DecodeError> {
-    if bytes.len() > max {
+/// The size guard checked before the profile pass: twice the largest
+/// canonical encoding plus 64 bytes, at most `ceiling`. It bounds the work
+/// of the profile walk by the structure's own size, while a non-canonical
+/// encoding of a valid value (a few bytes longer) still fails at the
+/// encoding stage, as `spec/tools/validate.py` orders the stages (ADR 0522).
+pub(crate) const fn guard(max: usize, ceiling: usize) -> usize {
+    min(max.saturating_mul(2).saturating_add(64), ceiling)
+}
+
+/// Top-level decode: size guard, profile, schema, no trailing bytes, exact
+/// size bound.
+pub(crate) fn decode_top<T: Schema>(
+    bytes: &[u8],
+    max: usize,
+    ceiling: usize,
+) -> Result<T, DecodeError> {
+    if bytes.len() > guard(max, ceiling) {
         return Err(DecodeError::TooLarge);
     }
     validate(bytes)?;
     let mut r = Reader::new(bytes);
     let v = T::read(&mut r)?;
     r.end()?;
+    // A value the schema accepts is within its CDDL bound; this catches the
+    // caps (spec limits, ceilings) of structures the CDDL does not bound.
+    if bytes.len() > max {
+        return Err(DecodeError::TooLarge);
+    }
     Ok(v)
 }
 
 /// Top-level encode with the self-check of ADR 0520.
-pub(crate) fn encode_top<T: Schema + PartialEq>(v: &T, max: usize) -> Result<Vec<u8>, EncodeError> {
+pub(crate) fn encode_top<T: Schema + PartialEq>(
+    v: &T,
+    max: usize,
+    ceiling: usize,
+) -> Result<Vec<u8>, EncodeError> {
     let mut w = Writer::new();
     v.write(&mut w);
     let out = w.finish();
-    let back: T = decode_top(&out, max)?;
+    let back: T = decode_top(&out, max, ceiling)?;
     if back == *v {
         Ok(out)
     } else {
@@ -113,6 +215,7 @@ fn in_range(n: u64, min: usize, max: usize) -> bool {
 // ------------------------------------------------------------ leaf types --
 
 impl Schema for u64 {
+    const MAX: usize = 9;
     fn read(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
         r.uint()
     }
@@ -122,6 +225,7 @@ impl Schema for u64 {
 }
 
 impl Schema for bool {
+    const MAX: usize = 1;
     fn read(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
         match r.next()? {
             Token::Bool(b) => Ok(b),
@@ -135,6 +239,7 @@ impl Schema for bool {
 
 /// CDDL `int`: the full CBOR integer range −2^64 … 2^64 − 1.
 impl Schema for i128 {
+    const MAX: usize = 9;
     fn read(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
         match r.next()? {
             Token::Uint(v) => Ok(i128::from(v)),
@@ -148,6 +253,7 @@ impl Schema for i128 {
 }
 
 impl Schema for String {
+    const MAX: usize = UNBOUNDED;
     fn read(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
         r.text().map(String::from)
     }
@@ -158,6 +264,7 @@ impl Schema for String {
 
 /// `bstr .size N`.
 impl<const N: usize> Schema for [u8; N] {
+    const MAX: usize = string_max(N);
     fn read(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
         <[u8; N]>::try_from(r.bytes()?).map_err(|_| DecodeError::WrongLength)
     }
@@ -168,6 +275,7 @@ impl<const N: usize> Schema for [u8; N] {
 
 /// `T / nil`.
 impl<T: Schema> Schema for Option<T> {
+    const MAX: usize = largest(&[1, T::MAX]);
     fn read(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
         if r.null()? {
             Ok(None)
@@ -185,6 +293,7 @@ impl<T: Schema> Schema for Option<T> {
 
 /// `[* T]` without a bound.
 impl<T: Schema> Schema for Vec<T> {
+    const MAX: usize = UNBOUNDED;
     fn read(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
         let n = r.array()?;
         let mut v = Vec::with_capacity(cap(n));
@@ -208,6 +317,7 @@ pub(crate) struct U32;
 
 impl Codec for U32 {
     type Value = u32;
+    const MAX: usize = 5;
     fn read_value(r: &mut Reader<'_>) -> Result<u32, DecodeError> {
         u32::try_from(r.uint()?).map_err(|_| DecodeError::IntRange)
     }
@@ -221,6 +331,7 @@ pub(crate) struct UintIn<const MIN: u64, const MAX: u64>;
 
 impl<const MIN: u64, const MAX: u64> Codec for UintIn<MIN, MAX> {
     type Value = u64;
+    const MAX: usize = head_len(MAX);
     fn read_value(r: &mut Reader<'_>) -> Result<u64, DecodeError> {
         let v = r.uint()?;
         if (MIN..=MAX).contains(&v) {
@@ -239,6 +350,7 @@ pub(crate) struct TextLen<const MIN: usize, const MAX: usize>;
 
 impl<const MIN: usize, const MAX: usize> Codec for TextLen<MIN, MAX> {
     type Value = String;
+    const MAX: usize = string_max(MAX);
     fn read_value(r: &mut Reader<'_>) -> Result<String, DecodeError> {
         let s = r.text()?;
         if (MIN..=MAX).contains(&s.len()) {
@@ -257,6 +369,7 @@ pub(crate) struct Bytes<const MIN: usize, const MAX: usize>;
 
 impl<const MIN: usize, const MAX: usize> Codec for Bytes<MIN, MAX> {
     type Value = Vec<u8>;
+    const MAX: usize = string_max(MAX);
     fn read_value(r: &mut Reader<'_>) -> Result<Vec<u8>, DecodeError> {
         let b = r.bytes()?;
         if (MIN..=MAX).contains(&b.len()) {
@@ -275,6 +388,7 @@ pub(crate) struct List<C, const MIN: usize, const MAX: usize>(PhantomData<C>);
 
 impl<C: Codec, const MIN: usize, const MAX: usize> Codec for List<C, MIN, MAX> {
     type Value = Vec<C::Value>;
+    const MAX: usize = repeated(MAX, C::MAX);
     fn read_value(r: &mut Reader<'_>) -> Result<Self::Value, DecodeError> {
         let n = r.array()?;
         if !in_range(n, MIN, MAX) {
@@ -299,6 +413,7 @@ pub(crate) struct Nullable<C>(PhantomData<C>);
 
 impl<C: Codec> Codec for Nullable<C> {
     type Value = Option<C::Value>;
+    const MAX: usize = largest(&[1, C::MAX]);
     fn read_value(r: &mut Reader<'_>) -> Result<Self::Value, DecodeError> {
         if r.null()? {
             Ok(None)
@@ -319,6 +434,7 @@ pub(crate) struct UintMap<C, const MIN: usize, const MAX: usize>(PhantomData<C>)
 
 impl<C: Codec, const MIN: usize, const MAX: usize> Codec for UintMap<C, MIN, MAX> {
     type Value = BTreeMap<u64, C::Value>;
+    const MAX: usize = repeated(MAX, 9usize.saturating_add(C::MAX));
     fn read_value(r: &mut Reader<'_>) -> Result<Self::Value, DecodeError> {
         let n = r.map()?;
         if !in_range(n, MIN, MAX) {
@@ -392,6 +508,7 @@ impl fmt::Debug for RawCbor {
 }
 
 impl Schema for RawCbor {
+    const MAX: usize = UNBOUNDED;
     fn read(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
         Ok(Self(r.raw()?.to_vec()))
     }
@@ -476,6 +593,7 @@ impl<const N: usize> Drop for Secret<N> {
 }
 
 impl<const N: usize> Schema for Secret<N> {
+    const MAX: usize = string_max(N);
     fn read(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
         <[u8; N] as Schema>::read(r).map(Self)
     }
@@ -559,6 +677,7 @@ impl Drop for SecretBytes {
 }
 
 impl Schema for SecretBytes {
+    const MAX: usize = UNBOUNDED;
     fn read(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
         r.bytes().map(Self::from_slice)
     }
@@ -572,6 +691,7 @@ pub(crate) struct SecretBytesIn<const MIN: usize, const MAX: usize>;
 
 impl<const MIN: usize, const MAX: usize> Codec for SecretBytesIn<MIN, MAX> {
     type Value = SecretBytes;
+    const MAX: usize = string_max(MAX);
     fn read_value(r: &mut Reader<'_>) -> Result<SecretBytes, DecodeError> {
         let b = r.bytes()?;
         if (MIN..=MAX).contains(&b.len()) {
@@ -661,6 +781,7 @@ impl Drop for SecretString {
 }
 
 impl Schema for SecretString {
+    const MAX: usize = UNBOUNDED;
     fn read(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
         r.text().map(Self::from)
     }
@@ -686,6 +807,7 @@ impl fmt::Debug for Signature {
 }
 
 impl Schema for Signature {
+    const MAX: usize = string_max(MAX_SIGNATURE);
     fn read(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
         Bytes::<MIN_SIGNATURE, MAX_SIGNATURE>::read_value(r).map(Self)
     }
@@ -771,6 +893,8 @@ impl<T> Embedded<T> {
 }
 
 impl<T: Schema> Schema for Embedded<T> {
+    /// Tag 24 (two bytes) and the byte string.
+    const MAX: usize = 2usize.saturating_add(string_max(T::MAX));
     fn read(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
         let raw = r.embedded()?;
         let mut sub = Reader::new(raw);
@@ -812,6 +936,7 @@ impl<T> Signed<T> {
 }
 
 impl<T: Schema> Schema for Signed<T> {
+    const MAX: usize = sum(&[1, <Embedded<T> as Schema>::MAX, <Signature as Schema>::MAX]);
     fn read(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
         r.array_exact(2)?;
         Ok(Self {

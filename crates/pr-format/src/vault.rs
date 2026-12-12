@@ -22,6 +22,7 @@ pub enum RecordKind {
 }
 
 impl Schema for RecordKind {
+    const MAX: usize = 1;
     fn read(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
         match r.uint()? {
             0 => Ok(Self::Item),
@@ -188,6 +189,8 @@ pub type SignedCommit = Signed<Commit>;
 pub struct StateList(pub Vec<CommitOp>);
 
 impl Schema for StateList {
+    /// No item count limit per vault in the spec (ADR 0522).
+    const MAX: usize = crate::codec::UNBOUNDED;
     fn read(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
         let ops = Vec::<CommitOp>::read(r)?;
         if strictly_ascending(ops.iter().map(|o| o.item_id)) {

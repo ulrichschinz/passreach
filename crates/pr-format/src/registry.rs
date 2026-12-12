@@ -186,11 +186,11 @@ wire! {
 /// but it is decoded on its own (`DeviceRevokePayload`, `PairingPayload`).
 impl Wire for VaultHeads {
     const NAME: &'static str = "vault-heads";
-    const MAX_BYTES: usize = MSG;
+    const MAX_BYTES: usize = crate::codec::min(<Self as crate::codec::Schema>::MAX, MSG);
     fn decode(bytes: &[u8]) -> Result<Self, DecodeError> {
-        crate::codec::decode_top(bytes, MSG)
+        crate::codec::decode_top(bytes, Self::MAX_BYTES, MSG)
     }
     fn encode(&self) -> Result<Vec<u8>, EncodeError> {
-        crate::codec::encode_top(self, MSG)
+        crate::codec::encode_top(self, Self::MAX_BYTES, MSG)
     }
 }
