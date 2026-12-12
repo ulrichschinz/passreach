@@ -2,6 +2,8 @@
 
 Dieses Dokument schließt alle Stellen, die in `03` und `04` noch offen oder mehrdeutig waren. **Bei Widerspruch gilt dieses Dokument.** Es ist die Vorlage für `spec/protocol.md` und `spec/api.md` (Arbeitspaket F-02); dort kommen nur noch CDDL und Testvektoren hinzu.
 
+> **Änderungen durch SCR-03** (2026-12-12, `docs/scr/SCR-03-api-edge-cases.md`, ADR 0123): API-Randfälle (Reihenfolge der Prüfungen, Nonce, Größengrenzen, exklusive Cursor `after`, Wiederholungen, Fehlerzuordnung) in `spec/api.md` §1.7–§1.9; in §8 heißt der Snapshot-Parameter `after`.
+
 > **Änderungen durch SCR-01** (2026-12-12, `docs/scr/SCR-01-spike-and-spec-results.md`): Ergebnisse der Vorab-Tests F-03b/c/e und des Spezifikationsentwurfs F-02 sind eingearbeitet. Kurz: Hashes auf signierte Objekte ohne Signatur; gelabelte Hashes mit `0x00`; AEAD-Info bindet Nonce und AAD (ADR 0305); Signatur nach RFC 10073 mit ctx `"passreach/v1"` (ADR 0302); `seal_to` = HPKE Base, KEM-Schlüssel als ein 32-Byte-Seed, jeder Grant authentisiert (ADR 0303, 0111); jedes AAD beginnt mit `[suite, struct_type]`, getrennte AADs für Item-Schlüssel und Body; `Commit` trägt `suite`; ASK im Schlüssel-Umschlag; Rotation mit Pflicht-ASK-Wechsel und Ausschluss nicht gelisteter Geräte (ADR 0113); Pairing-Eingaben als CBOR-Strukturen mit `device_id`; Recovery-Ablauf als Entwurf (ADR 0116), Identitäts-Login nur mit Recovery-Code; `rotation_begin` und `identity_rotate` atomar in einem Schritt (ADR 0118); Tiefe ≤ 32; unsignierte 503 nur bei unauthentifizierten Endpunkten. Maßgeblich im Detail ist `spec/`.
 
 Änderung gegenüber dem ersten Entwurf: Das Tresor-Log aus Einzel-Records mit je eigener Signatur ist durch eine **lineare Commit-Kette** ersetzt (§4). Gründe:
