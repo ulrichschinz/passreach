@@ -1106,7 +1106,8 @@ identity.
      an in-page hint exists only if and as SCR-04 allows one, and then it is constant in
      text and size, appears exactly when the badge is set, and its content never depends on
      vault content. Badge and hint are the same whatever was submitted, whatever the vault
-     holds, and whether or not the vault is locked.
+     holds, and whether or not the vault is locked (one exception: 2 (b) before the first
+     unlock after a browser start).
   2. **Exceptions (no badge).**
      (a) **Filled values:** the submitted password is unchanged from the password
      PassReach filled for an item X into this frame within the same login flow (the fill
