@@ -651,7 +651,7 @@ async function handle(msg) {
   api.storage.session.set({ last_activity: lastActivity });
   switch (msg.op) {
     case "ping":
-      return { instance: INSTANCE, bootAt: BOOT_AT, uptimeMs: Date.now() - BOOT_AT, hasOffscreen: HAS_OFFSCREEN };
+      return { instance: INSTANCE, bootAt: BOOT_AT, uptimeMs: Date.now() - BOOT_AT, hasOffscreen: HAS_OFFSCREEN, harden: hardenReport };
     case "unlock":
       return unlockWith(rand(32), msg.variant, msg.idleLockS ?? 0);
     case "idleLock":
