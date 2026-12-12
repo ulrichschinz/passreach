@@ -37,7 +37,11 @@ Order of priorities: security, data preservation, ease of use, simple code.
   menus have one); a `scrim` token darkens the backdrop.
 - **Pattern book** (`patterns.html`) is part of the extension build: it is
   static, has no permissions and no data, and is the page the design
-  critique opens. E-00 may drop it from release packages.
+  critique opens. E-00 may drop it from release packages. With two entry
+  points Preact moves into a shared chunk; `vite.config.ts` names it
+  `preact`, and the accepted `innerHTML` warning of ADR 0006 in
+  `tools/web-ext/lint-extension.mjs` now matches `popup-*.js` or
+  `preact-*.js`, still with at most one occurrence.
 - **Theme attribute** is applied before the first paint, otherwise the
   colour transitions visibly run from the system theme into the chosen one.
 

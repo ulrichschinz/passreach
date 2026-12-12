@@ -14,6 +14,12 @@ export default defineConfig({
     modulePreload: { polyfill: false },
     rolldownOptions: {
       input: { popup: "popup.html", patterns: "patterns.html" },
+      // Preact is shared by the popup and the pattern book; a fixed chunk
+      // name keeps the add-on linter's accepted innerHTML warning (ADR 0006)
+      // pinned to Preact's runtime.
+      output: {
+        codeSplitting: { groups: [{ name: "preact", test: /node_modules[\\/]preact[\\/]/ }] },
+      },
     },
   },
   preview: {

@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 const accepted = [
   {
     code: "UNSAFE_VAR_ASSIGNMENT",
-    file: /^assets\/popup-[^/]+\.js$/,
+    file: /^assets\/(?:popup|preact)-[^/]+\.js$/,
     max: 1,
     reason:
       "Preact's runtime assigns innerHTML to support dangerouslySetInnerHTML; " +
