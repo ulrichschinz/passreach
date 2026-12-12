@@ -529,9 +529,10 @@ values, every other field unchanged apart from `mayFill`) and every submit
 case gives the stated `prompt`. One wrong field, one missing or extra
 confirmation or one unexpected prompt makes the page wrong; there is no
 partial credit. Score = correct pages / form pages of the set. 95 % applies
-to the 60 known pages of `tests/sites/`, 85 % to the 20 held-back pages of
-T-03b (so at most 3 and 3 pages may be wrong). Attack pages are not scored:
-each of the 20 must hold every `mustNot` rule, with no exception.
+to the known form pages of `tests/sites/`, 85 % to the held-back form pages
+of T-03b; the sets have grown beyond the 60 and 20 named in docs/05, and the
+percentage is taken of the real number of pages. Attack pages are not scored:
+every one must hold every `mustNot` rule, with no exception.
 
 Not checked by `check.mjs`: whether `visible` and `classification` are right
 beyond the rules above (a human judgement), whether a page looks plausible,
