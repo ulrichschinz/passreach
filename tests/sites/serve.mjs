@@ -1,14 +1,19 @@
 #!/usr/bin/env node
+// SPDX-FileCopyrightText: PassReach contributors
+// SPDX-License-Identifier: MPL-2.0
 // T-03 test sites: local multi-host static server. Node >= 26, no dependencies.
 //
 //   node tests/sites/serve.mjs            # http + https (https needs `openssl` on PATH)
 //   node tests/sites/serve.mjs --no-tls   # http only
 //   node tests/sites/serve.mjs --dir tests/sites-heldback   # also serve the hosts/ of another tree
+//   node tests/sites/serve.mjs --print-hosts   # print the browser mapping (Chromium flag, Firefox pref) and exit
 //
 // The server picks the site from the Host header: `hosts/<hostname>/<path>`.
-// All names end in `.localhost`, which browsers resolve to loopback by
-// themselves. Nothing outside `tests/sites/` is read or written; no system
-// setting is touched. See README.md for the hostname and port scheme.
+// All test names end in `.test` (RFC 6761). They are mapped to loopback by the
+// browser under test, never by the system: Chromium with
+// --host-resolver-rules="MAP *.test 127.0.0.1", Firefox with the pref
+// network.dns.localDomains. Nothing outside `tests/sites/` is read or written;
+// no system setting is touched. See README.md for the hostname and port scheme.
 
 import http from 'node:http';
 import https from 'node:https';
@@ -28,7 +33,7 @@ export const PORTS = {
   https: Number(process.env.T03_HTTPS_PORT ?? 47443),
   httpsAlt: Number(process.env.T03_HTTPS_ALT_PORT ?? 47444),
 };
-const INDEX_HOSTS = new Set(['localhost', 'index.localhost', '127.0.0.1', '[::1]']);
+const INDEX_HOSTS = new Set(['localhost', 'index.test', '127.0.0.1', '[::1]']);
 const HOST_RE = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/;
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -213,6 +218,20 @@ async function handle(req, res, scheme) {
       break;
     }
   }
+  // Single-page apps: hosts/<host>/_routes.json maps History API paths to the page that serves them,
+  // so a reload of a pushed URL works like on a real server.
+  if (!file) {
+    for (const d of hostDirs) {
+      const routesFile = path.join(d, host, '_routes.json');
+      if (!fs.existsSync(routesFile)) continue;
+      const routes = JSON.parse(fs.readFileSync(routesFile, 'utf8'));
+      const target = routes[pathname];
+      if (typeof target === 'string' && /^\/[A-Za-z0-9/_-]+\.html$/.test(target) && fs.existsSync(path.join(d, host, target))) {
+        file = path.join(d, host, target);
+        break;
+      }
+    }
+  }
   if (!file) return send(res, 404, TYPES['.txt'], 'not found');
   const type = TYPES[path.extname(file)];
   if (!type) return send(res, 404, TYPES['.txt'], 'not found');
@@ -222,7 +241,7 @@ async function handle(req, res, scheme) {
 /** Self-signed certificate for all test hostnames, generated with the system `openssl`. Never trusted system-wide. */
 function tlsMaterial() {
   const dir = path.join(ROOT, '.tls');
-  const hosts = ['localhost', 'index.localhost', ...listHosts()];
+  const hosts = ['localhost', 'index.test', ...listHosts()];
   const stamp = crypto.createHash('sha256').update(hosts.join(',')).digest('hex');
   const files = { key: path.join(dir, 'key.pem'), cert: path.join(dir, 'cert.pem'), stamp: path.join(dir, 'stamp') };
   const fresh = fs.existsSync(files.cert) && fs.existsSync(files.key) && fs.existsSync(files.stamp)
@@ -275,6 +294,7 @@ export async function start({ tls = true, quiet = false, extraHostDirs = [] } = 
     }
   }
   log(`T-03 test sites: index at http://localhost:${PORTS.http}/`);
+  log(`  browser mapping: ${CHROMIUM_FLAG}  (Firefox: node tests/sites/serve.mjs --print-hosts)`);
   log(`  http  :${PORTS.http}${tlsOn ? `   https :${PORTS.https}   https (second port) :${PORTS.httpsAlt}` : ''}`);
   log(`  ${listHosts().length} hostnames, loopback only. Stop with Ctrl+C.`);
   return {
@@ -286,9 +306,23 @@ export async function start({ tls = true, quiet = false, extraHostDirs = [] } = 
   };
 }
 
+/** Chromium command-line flag that maps every test name to loopback for that browser only. */
+export const CHROMIUM_FLAG = '--host-resolver-rules=MAP *.test 127.0.0.1';
+
+/** Value for the Firefox pref network.dns.localDomains (exact names, no wildcards). */
+export function firefoxLocalDomains() {
+  return ['index.test', ...listHosts()].join(',');
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const argv = process.argv.slice(2);
   const extra = argv.includes('--dir') ? [path.join(path.resolve(argv[argv.indexOf('--dir') + 1]), 'hosts')] : [];
+  if (argv.includes('--print-hosts')) {
+    for (const d of extra) if (!hostDirs.includes(d)) hostDirs.push(d);
+    console.log(`Chromium flag:\n  ${CHROMIUM_FLAG}\n  --ignore-certificate-errors`);
+    console.log(`Firefox (user.js of the test profile):\n  user_pref("network.dns.localDomains", "${firefoxLocalDomains()}");`);
+    process.exit(0);
+  }
   const running = await start({ tls: !argv.includes('--no-tls'), extraHostDirs: extra });
   const stop = () => running.close().then(() => process.exit(0));
   process.on('SIGINT', stop);
