@@ -6,16 +6,27 @@
 <meta charset="utf-8">
 <title>PassReach F-03h</title>
 <style>
-body { font: 13px/1.4 system-ui, sans-serif; margin: 12px; min-width: 300px; color: #1d1d1f; }
+body { font: 13px/1.4 system-ui, sans-serif; margin: 12px; width: 340px; color: #1d1d1f; }
 h1 { font-size: 15px; margin: 0 0 8px; }
-dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; margin: 0; }
+#q { box-sizing: border-box; width: 100%; font: inherit; padding: 6px 8px; margin: 0 0 8px; }
+#list { list-style: none; margin: 0 0 8px; padding: 0; }
+#list li { display: flex; align-items: center; justify-content: space-between; height: 32px; padding: 0 8px; border-left: 3px solid transparent; cursor: default; }
+#list li.sel { border-left-color: #8a6d1f; background: #f6f1e8; }
+#list li button { font: inherit; visibility: hidden; }
+#list li.sel button { visibility: visible; }
+#msg { min-height: 1.4em; margin: 0 0 8px; color: #8a6d1f; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; margin: 0; font-size: 11px; }
 dt { color: #6b6f76; }
 dd { margin: 0; word-break: break-all; }
 </style>
 </head>
 <body>
 <h1>PassReach F-03h (test only)</h1>
+<input id="q" placeholder="Suchen" autocomplete="off" autofocus>
+<ul id="list"></ul>
+<p id="msg"></p>
 <dl id="info"><dt>status</dt><dd>loading</dd></dl>
+<script src="run.js"></script>
 <script src="popup.js"></script>
 </body>
 </html>
