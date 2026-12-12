@@ -4,13 +4,15 @@
 
 # Line coverage threshold for one crate, from an lcov file (ADR 0002: the
 # first package that adds real code to a crate adds its threshold).
-# Usage: tools/ci/check-coverage.sh <lcov.info> <crate dir> <min percent>
+# Usage: tools/ci/check-coverage.sh <lcov.info> <crate dir> <min percent> [<excluded dir>]
+# With an excluded directory (e.g. a crate's test fake), the lines below it
+# do not count, so the rest of the crate is measured on its own.
 
 set -euo pipefail
 export LC_ALL=C
-lcov="$1" dir="$2" min="$3"
-awk -v dir="/$dir/" -v min="$min" -v name="$dir" '
-    /^SF:/ { inside = index($0, dir) > 0 }
+lcov="$1" dir="$2" min="$3" exclude="${4:-}"
+awk -v dir="/$dir/" -v ex="${exclude:+/$exclude/}" -v min="$min" -v name="$dir${exclude:+ without $exclude}" '
+    /^SF:/ { inside = index($0, dir) > 0 && (ex == "" || index($0, ex) == 0) }
     inside && /^LF:/ { found += substr($0, 4) }
     inside && /^LH:/ { hit += substr($0, 4) }
     END {

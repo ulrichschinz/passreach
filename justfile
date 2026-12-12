@@ -178,6 +178,7 @@ coverage:
     tools/ci/check-coverage.sh coverage/lcov.info crates/pr-crypto/src 90
     tools/ci/check-coverage.sh coverage/lcov.info crates/pr-format 90
     tools/ci/check-coverage.sh coverage/lcov.info crates/pr-client 90
+    tools/ci/check-coverage.sh coverage/lcov.info crates/pr-client 90 crates/pr-client/src/fake
 
 # Build pr-wasm for wasm32 (release, without the fake) and generate the
 # JS/TS bindings into target/wasm-pkg; then check that no fake ships.
@@ -195,7 +196,7 @@ wasm-fake:
     rm -rf {{ wasm_fake_out }}
     wasm-bindgen --target web --out-dir {{ wasm_fake_out }} target/wasm32-unknown-unknown/release/pr_wasm.wasm
     # The no-fake check must recognise the fake, or it proves nothing.
-    ! tools/ci/check-no-fake.sh {{ wasm_fake_out }} >/dev/null 2>&1
+    tools/ci/check-no-fake.sh --expect-fake {{ wasm_fake_out }}
 
 # Node smoke test of the WASM bindings against the fake (ADR 0575).
 wasm-smoke: wasm-fake

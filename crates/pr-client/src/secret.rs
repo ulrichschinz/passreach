@@ -186,3 +186,44 @@ mod tests {
         assert!(SecretBytes::new(Vec::new()).is_empty());
     }
 }
+
+#[cfg(all(test, feature = "wasm"))]
+mod wasm_tests {
+    use serde::Deserialize;
+    use serde::de::value::{BytesDeserializer, Error, SeqDeserializer, U32Deserializer};
+    use serde::de::{Deserializer, IntoDeserializer, Visitor};
+
+    use super::*;
+
+    /// Hands an owned buffer to the visitor, as `serde-wasm-bindgen` does
+    /// for a `Uint8Array`.
+    struct ByteBuf(Vec<u8>);
+
+    impl<'de> Deserializer<'de> for ByteBuf {
+        type Error = Error;
+
+        fn deserialize_any<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
+            visitor.visit_byte_buf(self.0)
+        }
+
+        serde::forward_to_deserialize_any! {
+            bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char str string
+            bytes byte_buf option unit unit_struct newtype_struct seq tuple
+            tuple_struct map struct enum identifier ignored_any
+        }
+    }
+
+    #[test]
+    fn bytes_deserialize_from_every_form() {
+        let from_buf = SecretBytes::deserialize(ByteBuf(vec![1, 2, 3])).unwrap();
+        assert_eq!(from_buf.expose(), &[1, 2, 3]);
+        let from_slice =
+            SecretBytes::deserialize(BytesDeserializer::<Error>::new(&[4, 5])).unwrap();
+        assert_eq!(from_slice.expose(), &[4, 5]);
+        let seq: SeqDeserializer<_, Error> = SeqDeserializer::new([6u8, 7, 8].into_iter());
+        assert_eq!(SecretBytes::deserialize(seq).unwrap().expose(), &[6, 7, 8]);
+        let err = SecretBytes::deserialize::<U32Deserializer<Error>>(7u32.into_deserializer())
+            .unwrap_err();
+        assert!(err.to_string().contains("a Uint8Array"), "{err}");
+    }
+}
