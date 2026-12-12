@@ -195,8 +195,9 @@ pub trait Vault: MaybeSend + MaybeSync {
     fn list(&self, filter: ListFilter) -> ApiFuture<'_, Vec<ItemSummary>>;
 
     /// Full-text search over all non-sensitive fields of items outside the
-    /// trash: several terms (all must match), `#tag` terms, tolerance of
-    /// one typo in terms of four or more characters. Best matches first.
+    /// trash: several terms (all must match), `#tag` terms (with sub-tags)
+    /// and prefixes; one typo is tolerated in longer terms (at the latest
+    /// from five characters, C-13). Name matches rank first (ADR 0574).
     fn search(&self, query: &str) -> ApiFuture<'_, Vec<ItemSummary>>;
 
     /// One item; sensitive values are handles.
