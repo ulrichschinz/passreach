@@ -78,6 +78,15 @@ const payload = await c.autofillFillPayload({ ...request, confirmations: tokens 
 assert.equal(typeof payload.password, "string");
 await assert.rejects(c.autofillFillPayload({ ...request, confirmations: tokens }), (e) => e.errorCode === "ConfirmationRequired");
 
+// The fill mode comes from trusted UI; payment data asks its own warning.
+const card = (await c.vaultList({ view: "cards", sort: "name" })).find((i) => !i.reprompt);
+const cardRequest = { itemId: card.id, target: target("https://pay.test"), mode: "card", fields: ["card_number"], confirmations: [] };
+await assert.rejects(c.autofillFillPayload(cardRequest), (e) => {
+  assert.deepEqual(e.error.confirmations.map((x) => x.kind), ["unrelated", "paymentData"]);
+  return true;
+});
+await assert.rejects(c.autofillFillPayload({ ...cardRequest, mode: "login" }), (e) => e.errorCode === "InvalidInput");
+
 // Hostile origins from JavaScript are refused before any check.
 for (const frame of [{ scheme: "data", host: "x" }, { scheme: "", host: "" }, { scheme: "https", host: "a b" }]) {
   await assert.rejects(
@@ -129,6 +138,33 @@ c.fakeSimulateNewDevice(offer.id);
 const pairing = await c.devicesPairingStatus(offer.id);
 assert.equal(pairing.peer.safetyNumber.split(" ").length, 6);
 assert.equal((await c.devicesConfirmPairing(offer.id, true)).name, pairing.peer.name);
+
+// Pairing with a second fake: the new device names itself; a late "no"
+// reaches the existing device as an event.
+const fresh = WasmClient.fake("noAccount", 11);
+const offer2 = await c.devicesStartPairing();
+await assert.rejects(fresh.pairAsNewDevice(offer2.link, { name: "", platform: "android" }), (e) => e.errorCode === "InvalidInput");
+const session = await fresh.pairAsNewDevice(offer2.link, { name: "Kitchen tablet", platform: "android" });
+const peer = (await c.devicesPairingStatus(offer2.id)).peer;
+assert.equal(peer.name, "Kitchen tablet");
+assert.equal(peer.platform, "android");
+const pairingEvents = c.events();
+const joined = await c.devicesConfirmPairing(offer2.id, true);
+await assert.rejects(fresh.confirmPairing(session.id, false), (e) => e.errorCode === "PairingMismatch");
+let rejected;
+for (let e = pairingEvents.tryNext(); e && !rejected; e = pairingEvents.tryNext()) if (e.kind === "pairingRejected") rejected = e;
+assert.ok(rejected, "pairingRejected event");
+assert.equal(rejected.deviceId, joined.id);
+assert.ok(!(await c.devicesList()).some((d) => d.id === joined.id));
+
+// Account setup and recovery take this device's name and platform.
+const setup = WasmClient.fake("noAccount", 12);
+const invite = await setup.inspectInvite("passreach:invite?u=https%3A%2F%2Fvault.home.test&f=" + "A".repeat(52) + "&t=" + "B".repeat(52));
+assert.deepEqual(invite.serverUrls, ["https://vault.home.test"]);
+await assert.rejects(setup.inspectInvite("https://vault.home.test/invite"), (e) => e.errorCode === "InviteInvalid");
+const rescue = WasmClient.fake("noAccount", 13);
+await rescue.loginWithRecoveryCode({ kit: "FAKE-KIT2-ABCD-EFGH-IJKL-MNOP-QRST-UVWX-YZ23-4567-ABCD-EFGH-IJKQ", device: { name: "Borrowed", platform: "chromium" } }, "FAKE1-RECOV-ERYCO-DEAAA-BBBBB-CCCCC", "a brand new master password");
+assert.ok((await rescue.devicesList()).some((d) => d.thisDevice && d.name === "Borrowed" && d.platform === "chromium"));
 
 c.fakeSetTrust({ kind: "serverUntrusted", reason: "rollback" });
 await assert.rejects(c.syncNow(), (e) => e.error.kind === "serverUntrusted" && e.userMessage.id === "conn-rollback-body");

@@ -18,15 +18,17 @@ if [ "${1:-}" = "--expect-fake" ]; then
     shift
 fi
 dir="$1"
-# Strings that only the fake contains: its master password, emergency kit,
-# links, sample names and the generated `WasmClient.fake` binding.
+# Strings that only the fake contains and that survive into its WASM
+# build: its master password, emergency kit, simulated pairing link,
+# export stand-in, sample device name and the generated `WasmClient.fake`
+# binding. (Strings the optimiser folds into code, such as the invitation
+# tokens, or drops, such as the neutral sample JSON, are no markers; the
+# --expect-fake control catches such a list going stale.)
 markers=(
     "correct horse battery staple"
     "FAKE-KIT2"
-    "FAKEINVITEVALID"
     "FAKEPAIRINGSECRET"
     "PRX1-FAKE"
-    "passreach-sample-vault"
     "Firefox on this computer"
     "wasmclient_fake"
     "fakePassword"
@@ -38,7 +40,7 @@ done
 status=0
 if [ "$expect" -eq 1 ]; then
     for m in "${markers[@]}"; do
-        if ! cat "${files[@]}" | grep -aqF -- "$m"; then
+        if ! grep -aqF -- "$m" "${files[@]}"; then
             echo "check-no-fake: marker '$m' not found in the fake build $dir" >&2
             status=1
         fi
