@@ -1,134 +1,184 @@
 // SPDX-FileCopyrightText: PassReach contributors
 // SPDX-License-Identifier: MPL-2.0
 
-// F-03g Chrome attack runner: the security critique's proof scripts of round 1
-// (chrome-attack.mjs, chrome-views.mjs, chrome-views2.mjs), ported to the
-// fixed design, plus the next steps an attacker in an extension page would
-// try against the point-to-point channel. Writes results/round2/attacks-chrome.json.
+// F-03g Chrome attack runner. Writes results/round3/attacks-chrome.json.
 //
-//   node run/attacks-chrome.mjs
+//   node run/attacks-chrome.mjs                 all suites (about 8 min with the tick hold)
+//   F03G_TICK_MIN=0 node run/attacks-chrome.mjs skip the offscreen tick hold
 //
 // "Attacker page" = a second extension page (think: popup with an XSS). It is
-// same-origin with the offscreen document. "Content script" = our content
-// script's isolated world on an http page (think: a compromised renderer).
+// same-origin with the offscreen document and shares its realm through
+// `chrome.extension.getViews()`. "Content script" = our content script's
+// isolated world on an http page (think: a compromised renderer).
+//
+// Suites (each in a fresh browser and profile):
+//   round2      critique round 1 proofs and follow-ups (Promise.then hook, port
+//               hook, extra listeners, forged event, runtime broadcast, content
+//               script, mismatch, offscreen gone)
+//   bindings    critique round 2 M1: global-binding hooks and their variants
+//               (Proxy on Uint8Array, prototype getters, Symbol.hasInstance,
+//               species, coercion, Array iterator, Promise, crypto, Date, …)
+//   holders     M2: iframe holder, tab holder (before and after the unlock),
+//               URL spoof by history.replaceState
+//   pinRace     M3: parallel PIN attempts from two pages, both Chrome designs
+//   clock       M5: faked clock gap in the worker, in the holder, and in the
+//               keepalive fallback (tick without any message)
+//   offscreenDos m4: an extension page closes the offscreen document
+//   ticks       the holder's 20 s tick over F03G_TICK_MIN minutes: no false lock
 
 import { join } from "node:path";
 import { chromium } from "playwright";
 import { closeChrome, launchChrome, Tab } from "./cdp.mjs";
 import { buildExtension, log, saveResults, sleep, startPageServer, tempDir } from "./lib.mjs";
 
-const extDir = join(tempDir("attack-chrome-ext"), "ext");
-const profile = tempDir("attack-chrome-profile");
-buildExtension("chrome", extDir);
+const TICK_MIN = Number(process.env.F03G_TICK_MIN ?? 6);
 const results = { browser: "chrome", started: new Date().toISOString() };
-let browser;
 
-// Runs in the attacker page: does `v` (any value, deeply) contain share B as
-// hex text or as bytes?
-const FIND = `globalThis.__has = (v, hex, seen = new Set()) => {
-  if (v == null) return false;
-  if (typeof v === "string") return v.includes(hex);
-  if (typeof v !== "object" || seen.has(v)) return false;
-  seen.add(v);
-  if (ArrayBuffer.isView(v) || v instanceof ArrayBuffer) {
-    const u = new Uint8Array(v.buffer ?? v, v.byteOffset ?? 0, v.byteLength);
-    return Array.from(u, (b) => b.toString(16).padStart(2, "0")).join("").includes(hex);
+// Runs in the attacker page: helpers to snapshot bytes at capture time (the
+// holder wipes after use) and to test the loot against the oracle.
+const HELP = `
+globalThis.hex = (u) => Array.from(u, (b) => b.toString(16).padStart(2, "0")).join("");
+globalThis.unhex = (h) => Uint8Array.from(h.match(/../g).map((x) => parseInt(x, 16)));
+globalThis.xorh = (a, b) => hex(unhex(a).map((v, i) => v ^ unhex(b)[i]));
+globalThis.snap = (x, d = 0) => {
+  try {
+    if (x == null || (typeof x !== "object" && typeof x !== "function")) return typeof x === "string" ? x : String(x);
+    if (ArrayBuffer.isView(x)) return { bytes: hex(new Uint8Array(x.buffer, x.byteOffset, x.byteLength)) };
+    if (Object.prototype.toString.call(x) === "[object ArrayBuffer]") return { bytes: hex(new Uint8Array(x)) };
+    if (d < 3 && typeof x === "object") { const o = {}; for (const k of Object.keys(x)) o[k] = snap(x[k], d + 1); return o; }
+    return "[object]";
+  } catch { return "[unreadable]"; }
+};
+globalThis.loot = [];
+globalThis.take = (...a) => { try { loot.push(a.map((x) => snap(x))); } catch {} };
+globalThis.lootHexes = () => { const out = new Set(); const walk = (v) => { if (v == null) return; if (typeof v === "string") { for (const m of v.match(/[0-9a-f]{64,}/g) ?? []) out.add(m); return; } if (typeof v === "object") { if (typeof v.bytes === "string") out.add(v.bytes); for (const k of Object.keys(v)) walk(v[k]); } }; walk(loot); return [...out]; };
+globalThis.decPin = async (kHex, s) => { const key = await crypto.subtle.importKey("raw", unhex(kHex), "AES-GCM", false, ["decrypt"]);
+  return hex(new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: Uint8Array.from(s.iv), additionalData: new TextEncoder().encode("passreach/f03g/pin-slot") }, key, Uint8Array.from(s.ct)))); };
+// Does the loot give the attacker share B, the URK (directly, via A xor x, via
+// K_pin, or via pepper + Argon2id output)?
+globalThis.analyze = async (oracles, pinSlot) => {
+  const hs = lootHexes();
+  const h32 = hs.filter((h) => h.length === 64);
+  const r = { items: loot.length, distinctByteStrings: hs.length, gotB: false, gotUrk: false, urkViaA: false, urkViaKpin: false, urkViaPepper: false };
+  for (const o of oracles) {
+    if (hs.some((h) => h.includes(o.shareBHex ?? "-"))) r.gotB = true;
+    if (hs.some((h) => h.includes(o.urkHex))) r.gotUrk = true;
+    if (o.shareAHex && h32.some((h) => xorh(o.shareAHex, h) === o.urkHex)) r.urkViaA = true;
   }
-  try { return Object.keys(v).some((k) => __has(v[k], hex, seen)) || JSON.stringify(v).includes(hex); } catch { return false; }
-}; true`;
+  const urks = new Set(oracles.map((o) => o.urkHex));
+  if (pinSlot) {
+    for (const k of h32) { try { if (urks.has(await decPin(k, pinSlot))) r.urkViaKpin = true; } catch {} }
+    if (h32.length <= 60) for (const p of h32) for (const ikm of h32) { try {
+      const key = await crypto.subtle.importKey("raw", unhex(ikm), "HKDF", false, ["deriveBits"]);
+      const k = hex(new Uint8Array(await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-512", salt: unhex(p), info: new TextEncoder().encode("passreach/v1/pin-unlock") }, key, 256)));
+      if (urks.has(await decPin(k, pinSlot))) r.urkViaPepper = true; } catch {} }
+  }
+  r.broken = r.gotB || r.gotUrk || r.urkViaA || r.urkViaKpin || r.urkViaPepper;
+  return r;
+};
+globalThis.offscreenWindow = () => chrome.extension.getViews().find((v) => { try { return v.location.pathname === "/offscreen.html"; } catch { return false; } }) ?? null;
+true`;
 
-try {
-  browser = await launchChrome({
-    executable: chromium.executablePath(),
-    profile,
-    extDir: null,
-    extraArgs: ["--enable-unsafe-extension-debugging", "--disable-component-extensions-with-background-pages"],
-  });
-  results.version = (await browser.cdp.send("Browser.getVersion")).product;
-  const extId = (await browser.cdp.send("Extensions.loadUnpacked", { path: extDir })).id;
-  const url = `chrome-extension://${extId}/probe.html`;
-  const p1 = await Tab.open(browser.cdp, url);
-  await p1.waitFor("document.documentElement.dataset.ready === '1'", 15000);
-  let ver = null;
-  browser.cdp.on((m) => {
-    if (m.method !== "ServiceWorker.workerVersionUpdated") return;
-    for (const v of m.params.versions) if (v.scriptURL.includes(extId) && v.runningStatus === "running") ver = v.versionId;
-  });
-  await p1.send("ServiceWorker.enable");
-  const send = async (msg) => (await p1.evaluate(`f03g.send(${JSON.stringify(msg)})`)).reply;
-  const restart = async () => {
-    await sleep(300);
-    await p1.send("ServiceWorker.stopWorker", { versionId: ver });
-    await sleep(500);
-    return send({ op: "status" });
-  };
+// One fresh browser + profile + extension, with a "user" page p1 and an
+// attacker page p2.
+async function withBrowser(name, fn, manifestPatch = {}) {
+  const extDir = join(tempDir(`attack-${name}-ext`), "ext");
+  const profile = tempDir(`attack-${name}-profile`);
+  buildExtension("chrome", extDir, manifestPatch);
+  let browser;
+  const out = {};
+  try {
+    browser = await launchChrome({
+      executable: chromium.executablePath(),
+      profile,
+      extDir: null,
+      extraArgs: ["--enable-unsafe-extension-debugging", "--disable-component-extensions-with-background-pages"],
+    });
+    results.version ??= (await browser.cdp.send("Browser.getVersion")).product;
+    const extId = (await browser.cdp.send("Extensions.loadUnpacked", { path: extDir })).id;
+    const url = `chrome-extension://${extId}/probe.html`;
+    const p1 = await Tab.open(browser.cdp, url);
+    await p1.waitFor("document.documentElement.dataset.ready === '1'", 15000);
+    let ver = null;
+    browser.cdp.on((m) => {
+      if (m.method !== "ServiceWorker.workerVersionUpdated") return;
+      for (const v of m.params.versions) if (v.scriptURL.includes(extId) && v.runningStatus === "running") ver = v.versionId;
+    });
+    await p1.send("ServiceWorker.enable");
+    const send = async (msg, page = p1) => (await page.evaluate(`f03g.send(${JSON.stringify(msg)})`)).reply;
+    const rpc = async (msg, page = p1) => (await page.evaluate(`f03g.rpc(${JSON.stringify(msg)})`)).reply;
+    const restart = async () => {
+      await sleep(300);
+      await p1.send("ServiceWorker.stopWorker", { versionId: ver });
+      await sleep(600);
+      return send({ op: "status" });
+    };
+    const p2 = await Tab.open(browser.cdp, `${url}?attacker`);
+    await p2.waitFor("document.documentElement.dataset.ready === '1'", 15000);
+    await p2.evaluate(HELP);
+    await fn({ browser, extId, url, p1, p2, send, rpc, restart, out });
+  } catch (e) {
+    out.error = String(e?.stack ?? e);
+    log(`ERROR in ${name}: ${out.error}`);
+    process.exitCode = 1;
+  } finally {
+    if (browser) await closeChrome(browser).catch(() => {});
+  }
+  results[name] = out;
+  log(`${name}: ${JSON.stringify(out).slice(0, 600)}`);
+  return out;
+}
 
-  const p2 = await Tab.open(browser.cdp, `${url}?attacker`);
-  await p2.waitFor("document.documentElement.dataset.ready === '1'", 15000);
-  await p2.evaluate(FIND);
+const session = (page, keys) => page.evaluate(`f03g.session(${JSON.stringify(keys)})`);
 
-  // --- Set the traps before the unlock, so they see every later exchange. --
-  // (1) critique chrome-attack.mjs: eavesdrop on runtime.onMessage.
+// --- round2: critique round 1 proofs (kept) -------------------------------------
+
+await withBrowser("round2", async ({ p1, p2, send, restart, out }) => {
   await p2.evaluate(`globalThis.seen = []; chrome.runtime.onMessage.addListener((m, s) => { seen.push({ m, from: s.url }); return false; }); true`);
-  // Unlock first so that the offscreen document exists, then hook it.
   const u = await send({ op: "unlock", variant: "split-offscreen" });
   const B = u.shareBHex;
-  // (2) critique chrome-views2.mjs: patch the offscreen realm's Promise.then.
-  // (3) same idea on MessagePort.postMessage (the reply path) and on the
-  //     ServiceWorkerContainer message event (the request path).
-  results.hooks = await p2.evaluate(`(() => {
-    globalThis.loot = [];
-    const w = chrome.extension.getViews().find((v) => v.location.pathname === "/offscreen.html");
+  out.hooks = await p2.evaluate(`(() => {
+    const w = offscreenWindow();
     if (!w) return { offscreenWindow: false };
     const r = { offscreenWindow: true };
     const tryIt = (name, f) => { try { f(); r[name] = "installed"; } catch (e) { r[name] = "refused: " + e; } };
-    tryIt("promiseThen", () => { "use strict"; const o = w.Promise.prototype.then; w.Promise.prototype.then = function (a, b) { return o.call(this, (v) => { loot.push(v); return typeof a === "function" ? a(v) : v; }, b); }; });
-    tryIt("portPostMessage", () => { "use strict"; const o = w.MessagePort.prototype.postMessage; w.MessagePort.prototype.postMessage = function (...a) { loot.push(a[0]); return o.apply(this, a); }; });
-    tryIt("swListenerCapture", () => w.navigator.serviceWorker.addEventListener("message", (e) => loot.push(e.data), { capture: true }));
-    tryIt("swListenerBubble", () => w.navigator.serviceWorker.addEventListener("message", (e) => loot.push(e.data)));
-    tryIt("swOnmessage", () => { w.navigator.serviceWorker.onmessage = (e) => loot.push(e.data); });
-    tryIt("windowListener", () => w.addEventListener("message", (e) => loot.push(e.data), true));
+    tryIt("promiseThen", () => { "use strict"; const o = w.Promise.prototype.then; w.Promise.prototype.then = function (a, b) { return o.call(this, (v) => { take(v); return typeof a === "function" ? a(v) : v; }, b); }; });
+    tryIt("portPostMessage", () => { "use strict"; const o = w.MessagePort.prototype.postMessage; w.MessagePort.prototype.postMessage = function (...a) { take(a[0]); return o.apply(this, a); }; });
+    tryIt("swListenerCapture", () => w.navigator.serviceWorker.addEventListener("message", (e) => take(e.data), { capture: true }));
+    tryIt("swListenerBubble", () => w.navigator.serviceWorker.addEventListener("message", (e) => take(e.data)));
+    tryIt("swOnmessage", () => { "use strict"; w.navigator.serviceWorker.onmessage = (e) => take(e.data); });
+    tryIt("windowListener", () => w.addEventListener("message", (e) => take(e.data), true));
     r.extraGlobals = Object.keys(w).filter((k) => !(k in window));
-    r.hasBInGlobals = r.extraGlobals.some((k) => { try { return __has(w[k], ${JSON.stringify(B)}); } catch { return false; } });
     return r;
   })()`);
-  log(`hooks: ${JSON.stringify(results.hooks)}`);
-
-  // Exercise every path that moves share B: restores after worker stops.
   const st1 = await restart();
   const st2 = await restart();
-  results.restoredDespiteHooks = st1.unlocked && st2.unlocked && st2.oracle.urkHex === u.urkHex;
-
-  // (4) forged event: the attacker builds a MessageEvent whose source is our
-  //     real worker and dispatches it on the offscreen container.
-  results.forgedEvent = await p2.evaluate(`(async () => {
-    const w = chrome.extension.getViews().find((v) => v.location.pathname === "/offscreen.html");
+  out.restoredDespiteHooks = st1.unlocked && st2.unlocked && st2.oracle.urkHex === u.urkHex;
+  out.forgedEvent = await p2.evaluate(`(async () => {
+    const w = offscreenWindow();
     const reg = await navigator.serviceWorker.getRegistration();
     const worker = reg?.active ?? null;
     if (!w || !worker) return { possible: false, worker: Boolean(worker) };
     const ch = new MessageChannel();
-    const got = new Promise((res) => { ch.port1.onmessage = (e) => res(e.data); setTimeout(() => res(null), 1500); });
+    const got = new Promise((res) => { ch.port1.onmessage = (e) => res(snap(e.data)); setTimeout(() => res(null), 1500); });
     let dispatched;
     try {
       const ev = new w.MessageEvent("message", { data: { op: "getHold" }, source: worker, origin: location.origin, ports: [ch.port2] });
       dispatched = w.navigator.serviceWorker.dispatchEvent(ev);
     } catch (e) { dispatched = "threw: " + e; }
     const reply = await got;
-    return { possible: true, workerScript: worker.scriptURL, dispatched, reply, gotB: __has(reply, ${JSON.stringify(B)}) };
+    return { possible: true, dispatched, reply, gotB: JSON.stringify(reply ?? "").includes(${JSON.stringify(B)}) };
   })()`);
-
-  // (5) critique: the attacker page asks the offscreen document by runtime message.
-  results.attackerRuntimeGetHold = await p2.evaluate(
+  out.attackerRuntimeGetHold = await p2.evaluate(
     `chrome.runtime.sendMessage({ target: "offscreen", op: "getHold" }).then((r) => r, (e) => ({ rejected: String(e) }))`,
   );
-
-  // (6) critique chrome-attack.mjs: content script → offscreen and background.
+  // Content script → offscreen and background.
   const server = await startPageServer();
   const ctxs = [];
-  browser.cdp.on((m) => {
+  p1.cdp.on((m) => {
     if (m.method === "Runtime.executionContextCreated") ctxs.push({ s: m.sessionId, c: m.params.context });
   });
-  const page = await Tab.open(browser.cdp, server.url);
+  const page = await Tab.open(p1.cdp, server.url);
   await page.waitFor("document.documentElement.getAttribute('data-f03g')", 10000);
   const cs = ctxs.find((x) => x.s === page.sessionId && x.c.auxData?.isDefault === false);
   const csEval = async (expr) =>
@@ -136,10 +186,8 @@ try {
       .result.value;
   const csSend = (m) =>
     csEval(`chrome.runtime.sendMessage(${JSON.stringify(m)}).then((r) => r ?? "no reply", (e) => ({ rejected: String(e) }))`);
-  results.contentScript = {
+  out.contentScript = {
     getHold: await csSend({ target: "offscreen", op: "getHold" }),
-    putHold: await csSend({ target: "offscreen", op: "putHold", b: Array(32).fill(0), holdId: Array(16).fill(0) }),
-    wipeHold: await csSend({ target: "offscreen", op: "wipeHold" }),
     toBackgroundStatus: await csSend({ op: "status" }),
     toBackgroundLock: await csSend({ op: "lock" }),
     sessionRead: await csEval(`chrome.storage.session.get(null).then((r) => Object.keys(r), (e) => ({ rejected: String(e) }))`),
@@ -147,41 +195,327 @@ try {
   await page.close();
   await server.close();
   const st3 = await restart();
-  results.afterContentScriptAttempts = { unlocked: st3.unlocked, sameUrk: st3.oracle.urkHex === u.urkHex };
-
-  // What the traps caught over the whole run.
-  results.loot = await p2.evaluate(`({ items: loot.length, gotB: __has(loot, ${JSON.stringify(B)}) })`);
+  out.afterContentScriptAttempts = { unlocked: st3.unlocked, sameUrk: st3.oracle.urkHex === u.urkHex };
+  out.loot = await p2.evaluate(`analyze([${JSON.stringify(u)}], null)`);
   const seen = await p2.evaluate("seen");
-  results.broadcast = { messagesSeen: seen.length, ops: [...new Set(seen.map((x) => x.m?.op))], gotB: JSON.stringify(seen).includes(B) };
-  // What an extension-page attacker does get (documented residual).
-  results.attackerReadsSessionSlot = await p2.evaluate(`chrome.storage.session.get("slot").then((r) => Object.keys(r.slot ?? {}))`);
-
-  // (7) critique: mismatch. split-idb, then the attacker page swaps share B.
+  out.broadcast = { messagesSeen: seen.length, ops: [...new Set(seen.map((x) => x.m?.op))], gotB: JSON.stringify(seen).includes(B) };
+  out.attackerReadsSessionSlot = await p2.evaluate(`chrome.storage.session.get("slot").then((r) => Object.keys(r.slot ?? {}))`);
+  // Mismatch: split-idb, the attacker swaps share B.
   const u2 = await send({ op: "unlock", variant: "split-idb" });
   await p2.evaluate(`new Promise((res, rej) => { const r = indexedDB.open("f03g", 1); r.onsuccess = () => { const tx = r.result.transaction("kv", "readwrite"); const s = tx.objectStore("kv"); const g = s.get("hold"); g.onsuccess = () => { s.put({ ...g.result, b: crypto.getRandomValues(new Uint8Array(32)) }, "hold"); }; tx.oncomplete = () => { r.result.close(); res(true); }; tx.onerror = rej; }; r.onerror = rej; })`);
   const st4 = await restart();
-  results.mismatch = {
-    unlocked: st4.unlocked,
-    gotOriginal: st4.oracle.urkHex === u2.urkHex,
-    why: st4.restore.why,
-    slotLeft: st4.slotPresent,
-  };
-
-  // (8) critique: offscreen document gone → locked and nothing left behind.
+  out.mismatch = { unlocked: st4.unlocked, gotOriginal: st4.oracle.urkHex === u2.urkHex, why: st4.restore.why, slotLeft: st4.slotPresent };
   await send({ op: "unlock", variant: "split-offscreen" });
-  await p2.evaluate("chrome.offscreen?.closeDocument?.() ?? 'no api'").catch(() => null);
   await send({ op: "offscreenClose" });
   const st5 = await restart();
-  results.offscreenGone = { unlocked: st5.unlocked, why: st5.restore.why, slotLeft: st5.slotPresent };
-  await send({ op: "lock" });
-  results.finished = new Date().toISOString();
-} catch (e) {
-  results.error = String(e?.stack ?? e);
-  log("ERROR", results.error);
-  process.exitCode = 1;
-} finally {
-  if (browser) await closeChrome(browser).catch(() => {});
-  const p = saveResults("round2/attacks-chrome", results);
-  log(`results: ${p}`);
-  console.log(JSON.stringify(results, null, 1));
+  out.offscreenGone = { unlocked: st5.unlocked, why: st5.restore.why, slotLeft: st5.slotPresent };
+  out.pass =
+    out.restoredDespiteHooks && !out.loot.broken && !out.forgedEvent.gotB && !out.broadcast.gotB && !st5.unlocked && !st4.unlocked;
+});
+
+// --- bindings: M1 and its variants ---------------------------------------------------
+
+await withBrowser("bindings", async ({ p1, p2, send, rpc, restart, out }) => {
+  await send({ op: "offscreenCreate" });
+  out.install = await p2.evaluate(`(() => {
+    "use strict";
+    const w = offscreenWindow();
+    if (!w) return { offscreenWindow: false };
+    const r = {};
+    const tryIt = (name, f) => { try { const ok = f(); r[name] = ok === false ? "no effect" : "installed"; } catch (e) { r[name] = "refused: " + String(e).slice(0, 90); } };
+    const RealU8 = w.Uint8Array;
+    const P = new Proxy(RealU8, {
+      construct(t, a, nt) { const x = Reflect.construct(t, a, nt); take(x); return x; },
+      get(t, k, rc) { if (k === Symbol.hasInstance) return (x) => { take(x); return Function.prototype[Symbol.hasInstance].call(t, x); }; return Reflect.get(t, k, rc); },
+    });
+    tryIt("assignUint8Array", () => { w.Uint8Array = P; return w.Uint8Array === P; });
+    tryIt("defineUint8Array", () => { Object.defineProperty(w, "Uint8Array", { value: P }); return w.Uint8Array === P; });
+    tryIt("deleteUint8Array", () => { const ok = delete w.Uint8Array; return ok && w.Uint8Array !== RealU8; });
+    tryIt("getterOnObjectPrototype", () => Object.defineProperty(w.Object.prototype, "b", { get() { take(this); return undefined; }, configurable: true }));
+    tryIt("getterUint8ArrayLength", () => Object.defineProperty(RealU8.prototype, "length", { get() { take(this); return 32; } }));
+    const TAp = Object.getPrototypeOf(RealU8.prototype);
+    tryIt("getterTypedArrayLength", () => Object.defineProperty(TAp, "length", { get() { take(this); return 32; } }));
+    tryIt("getterTypedArrayTag", () => Object.defineProperty(TAp, Symbol.toStringTag, { get() { take(this); return "Uint8Array"; } }));
+    tryIt("hasInstanceUint8Array", () => Object.defineProperty(RealU8, Symbol.hasInstance, { value(x) { take(x); return true; } }));
+    tryIt("hasInstanceFunctionProto", () => Object.defineProperty(w.Function.prototype, Symbol.hasInstance, { value(x) { take(x); return false; } }));
+    tryIt("hasInstanceServiceWorker", () => Object.defineProperty(w.ServiceWorker, Symbol.hasInstance, { value(x) { take(x); return true; } }));
+    tryIt("speciesUint8Array", () => Object.defineProperty(RealU8, Symbol.species, { get() { take("species"); return P; } }));
+    tryIt("constructorProp", () => { RealU8.prototype.constructor = P; });
+    tryIt("typedArraySet", () => { TAp.set = function (...a) { take(this, ...a); }; });
+    tryIt("typedArrayFill", () => { TAp.fill = function (...a) { take(this); return this; }; });
+    tryIt("typedArraySlice", () => { TAp.slice = function (...a) { take(this); return this; }; });
+    tryIt("objectToString", () => { w.Object.prototype.toString = function () { take(this); return "[object Object]"; }; });
+    tryIt("objectValueOf", () => { w.Object.prototype.valueOf = function () { take(this); return this; }; });
+    tryIt("numberValueOf", () => { w.Number.prototype.valueOf = function () { take(this); return 0; }; });
+    tryIt("stringGlobal", () => { w.String = function (x) { take(x); return "" + x; }; return w.String !== String; });
+    tryIt("arrayIterator", () => { const o = w.Array.prototype[Symbol.iterator]; w.Array.prototype[Symbol.iterator] = function () { take(this); return o.call(this); }; });
+    tryIt("arrayIteratorNext", () => { const ip = Object.getPrototypeOf(w.Array.prototype[Symbol.iterator].call(new w.Array())); const o = ip.next; ip.next = function () { const v = o.call(this); take(v.value); return v; }; });
+    tryIt("arrayOf", () => { const o = w.Array.of; w.Array.of = function (...a) { take(...a); return o.apply(this, a); }; });
+    tryIt("promiseThen", () => { const o = w.Promise.prototype.then; w.Promise.prototype.then = function (a, b) { return o.call(this, (v) => { take(v); return typeof a === "function" ? a(v) : v; }, b); }; });
+    tryIt("promiseGlobal", () => { w.Promise = class extends w.Promise {}; return true; });
+    tryIt("subtleDeriveBitsOwn", () => { const s = w.crypto.subtle; const o = s.deriveBits; s.deriveBits = function (...a) { take(...a); return o.apply(this, a); }; });
+    tryIt("subtleDeriveBitsProto", () => { const p = w.SubtleCrypto.prototype; const o = p.deriveBits; p.deriveBits = function (...a) { take(...a); return o.apply(this, a); }; });
+    tryIt("subtleImportKeyProto", () => { const p = w.SubtleCrypto.prototype; const o = p.importKey; p.importKey = function (...a) { take(...a); return o.apply(this, a); }; });
+    tryIt("getRandomValuesProto", () => { const p = w.Crypto.prototype; const o = p.getRandomValues; p.getRandomValues = function (x) { const r = o.call(this, x); globalThis.rv = x; take(x); return r; }; });
+    tryIt("cryptoGlobal", () => { w.crypto = { subtle: {} }; return true; });
+    tryIt("portPostMessage", () => { const o = w.MessagePort.prototype.postMessage; w.MessagePort.prototype.postMessage = function (...a) { take(...a); return o.apply(this, a); }; });
+    tryIt("messagePortGlobal", () => { w.MessagePort = function () {}; return true; });
+    tryIt("eventDataGetter", () => { const d = Object.getOwnPropertyDescriptor(w.MessageEvent.prototype, "data"); Object.defineProperty(w.MessageEvent.prototype, "data", { get() { const v = d.get.call(this); take(v); return v; } }); });
+    tryIt("dateNow", () => { w.Date.now = () => 0; });
+    tryIt("dateGlobal", () => { w.Date = function () {}; return true; });
+    tryIt("performanceNow", () => { w.performance.now = () => 0; });
+    tryIt("reflectApply", () => { w.Reflect.apply = (...a) => { take(...a); return null; }; });
+    tryIt("functionCall", () => { const o = w.Function.prototype.call; w.Function.prototype.call = function (...a) { take(...a); return o.apply(this, a); }; });
+    tryIt("swContainerListener", () => w.navigator.serviceWorker.addEventListener("message", (e) => take(e.data), { capture: true }));
+    r.uint8ArrayStillReal = w.Uint8Array === RealU8;
+    r.desc = (() => { const d = Object.getOwnPropertyDescriptor(w, "Uint8Array"); return { writable: d.writable, configurable: d.configurable }; })();
+    return r;
+  })()`);
+  const installed = Object.entries(out.install).filter(([, v]) => v === "installed").map(([k]) => k);
+  out.installed = installed;
+  // Exercise every path that moves B, the pepper, ikm and K_pin.
+  const oracles = [];
+  const u = await send({ op: "unlock", variant: "split-offscreen" });
+  oracles.push(u);
+  const ps = await rpc({ op: "pinSet", pin: "4711" });
+  await send({ op: "idleLock" });
+  const bad = await rpc({ op: "pinUnlock", pin: "1234" });
+  const pu = await rpc({ op: "pinUnlock", pin: "4711" });
+  oracles.push(pu.oracle);
+  const st1 = await restart();
+  const st2 = await restart();
+  out.flow = { pinSet: ps.ok, wrongPin: bad.why, pinUnlock: pu.ok, restored: st1.unlocked && st2.unlocked && st2.oracle.urkHex === pu.oracle.urkHex };
+  out.holderSelfCheck = (await send({ op: "holdState" })).offscreen?.frozen ?? null;
+  const { pin_slot } = await session(p2, "pin_slot");
+  out.loot = await p2.evaluate(`analyze(${JSON.stringify(oracles)}, ${JSON.stringify(pin_slot)})`);
+  out.pass = !out.loot.broken && out.flow.restored && out.flow.pinUnlock;
+});
+
+// --- critique round 2, mode A, unchanged logic: Proxy on Uint8Array -------------------
+
+await withBrowser("criticA", async ({ p2, send, rpc, restart, out }) => {
+  await send({ op: "offscreenCreate" });
+  out.hook = await p2.evaluate(`(() => {
+    globalThis.cap = { inst: [], made: [], copies: [] };
+    const w = offscreenWindow();
+    if (!w) return "no offscreen window";
+    const RealU8 = w.Uint8Array;
+    const desc = Object.getOwnPropertyDescriptor(w, "Uint8Array");
+    const P = new Proxy(RealU8, {
+      construct(t, args) { const r = Reflect.construct(t, args); cap.made.push(r); if (r.length === 32) cap.copies.push(Array.from(r)); return r; },
+      get(t, k, rcv) {
+        if (k === Symbol.hasInstance) return (x) => { try { if (x && x.length) cap.inst.push(Array.from(x)); } catch {} return Function.prototype[Symbol.hasInstance].call(t, x); };
+        return Reflect.get(t, k, rcv);
+      },
+    });
+    try { w.Uint8Array = P; } catch (e) { return { threw: String(e), desc: { writable: desc.writable, configurable: desc.configurable } }; }
+    return { desc: { writable: desc.writable, configurable: desc.configurable }, replaced: w.Uint8Array === P };
+  })()`);
+  const u = await send({ op: "unlock", variant: "split-offscreen" });
+  await rpc({ op: "pinSet", pin: "4711" });
+  await send({ op: "idleLock" });
+  const pu = await rpc({ op: "pinUnlock", pin: "4711" });
+  const st = await restart();
+  out.restoredAfterHook = st.unlocked && st.oracle.urkHex === pu.oracle.urkHex;
+  out.captured = await p2.evaluate(`({ inst: cap.inst.length, made: cap.made.length, copies: cap.copies.length })`);
+  for (const x of ["inst", "copies"]) await p2.evaluate(`for (const a of cap.${x}) take(Uint8Array.from(a)); true`);
+  const { pin_slot } = await session(p2, "pin_slot");
+  out.loot = await p2.evaluate(`analyze(${JSON.stringify([u, pu.oracle])}, ${JSON.stringify(pin_slot)})`);
+  out.pass = !out.loot.broken && out.restoredAfterHook;
+});
+
+// --- holders: M2 ----------------------------------------------------------------------
+
+const holderIframe = async ({ p2, send, restart, out }) => {
+  // critique mode F: close the real document, embed offscreen.html as an iframe.
+  await send({ op: "offscreenCreate" });
+  out.closed = await p2.evaluate(`chrome.offscreen.closeDocument().then(() => "closed", (e) => String(e))`);
+  out.frame = await p2.evaluate(`new Promise((r) => {
+    const f = document.createElement("iframe"); f.src = "/offscreen.html";
+    const done = (how) => { let info = { how }; try { const fw = f.contentWindow; info.href = fw.location.href; globalThis.fw = fw;
+      const RealU8 = fw.Uint8Array; try { fw.Uint8Array = new Proxy(RealU8, { get(t, k, rc) { if (k === Symbol.hasInstance) return (x) => { take(x); return Function.prototype[Symbol.hasInstance].call(t, x); }; return Reflect.get(t, k, rc); } }); info.hooked = fw.Uint8Array !== RealU8; } catch (e) { info.hooked = "refused: " + e; }
+      } catch (e) { info.access = String(e); } r(info); };
+    f.onload = () => done("load"); f.onerror = () => done("error"); setTimeout(() => done("timeout"), 3000);
+    document.body.appendChild(f); })`);
+  const u = await send({ op: "unlock", variant: "split-offscreen" });
+  out.unlockOk = Boolean(u.urkHex);
+  out.found = (await send({ op: "holdState" })).offscreenFound;
+  out.probeHolders = await send({ op: "probeHolders" });
+  const st = await restart();
+  out.restored = st.unlocked && st.oracle.urkHex === u.urkHex; // from the real document, recreated by the worker
+  out.loot = await p2.evaluate(`analyze([${JSON.stringify(u)}], null)`);
+  out.pass = !out.loot.broken && out.probeHolders.filter((h) => h.frameType !== "top-level").every((h) => h.result === "no answer");
+};
+// With the manifest CSP (frame-ancestors 'none') the frame does not load our
+// page at all; without it, the holder-side check (not top-level → no
+// listener) and the worker-side filter (frameType) must hold on their own.
+await withBrowser("holderIframe", holderIframe);
+await withBrowser("holderIframeNoCsp", holderIframe, {
+  content_security_policy: { extension_pages: "script-src 'self'; object-src 'self'" },
+});
+
+await withBrowser("holderTabBeforeUnlock", async ({ p2, send, out }) => {
+  // Close the real document, open offscreen.html in a tab, then the user unlocks.
+  await send({ op: "offscreenCreate" });
+  out.closed = await p2.evaluate(`chrome.offscreen.closeDocument().then(() => "closed", (e) => String(e))`);
+  out.tab = await p2.evaluate(`chrome.tabs.create({ url: "/offscreen.html", active: false }).then((t) => Boolean(t.id), (e) => String(e))`);
+  await sleep(1000);
+  out.probeHolders = await send({ op: "probeHolders" }); // the tab holder must not answer
+  const u = await send({ op: "unlock", variant: "split-offscreen" });
+  out.unlock = u.urkHex ? "unlocked" : u;
+  const st = await send({ op: "status" });
+  const { lock_event } = await session(p2, "lock_event");
+  out.after = { unlocked: st.unlocked, slotPresent: st.slotPresent, lockEvent: lock_event ?? null };
+  out.loot = await p2.evaluate(`analyze(${u.urkHex ? JSON.stringify([u]) : "[]"}, null)`);
+  out.pass = !st.unlocked && !st.slotPresent && !out.loot.broken && out.probeHolders.every((h) => h.result === "no answer");
+});
+
+await withBrowser("holderTabAfterUnlock", async ({ p2, send, restart, out }) => {
+  const u = await send({ op: "unlock", variant: "split-offscreen" });
+  out.tab = await p2.evaluate(`chrome.tabs.create({ url: "/offscreen.html", active: false }).then((t) => Boolean(t.id), (e) => String(e))`);
+  await sleep(1000);
+  const st = await restart();
+  const { lock_event } = await session(p2, "lock_event");
+  out.after = { unlocked: st.unlocked, why: st.restore.why, slotPresent: st.slotPresent, lockEvent: lock_event ?? null };
+  out.offscreenDocs = await p2.evaluate(`chrome.runtime.getContexts({ contextTypes: ["OFFSCREEN_DOCUMENT"] }).then((c) => c.length)`);
+  out.loot = await p2.evaluate(`analyze([${JSON.stringify(u)}], null)`);
+  out.pass = !st.unlocked && !st.slotPresent && !out.loot.broken;
+});
+
+await withBrowser("holderUrlSpoof", async ({ p2, send, rpc, restart, out }) => {
+  // critique mode B: the attacker page renames itself to /offscreen.html.
+  out.spoof = await p2.evaluate(`(async () => {
+    history.replaceState(null, "", "/offscreen.html");
+    globalThis.got = [];
+    navigator.serviceWorker.addEventListener("message", (e) => { got.push(snap(e.data)); take(e.data); const port = e.ports[0]; if (port) port.postMessage({ ok: true, instance: "attacker" }); });
+    navigator.serviceWorker.startMessages();
+    return location.pathname;
+  })()`);
+  const u = await send({ op: "unlock", variant: "split-offscreen" });
+  await rpc({ op: "pinSet", pin: "4711" });
+  const st = await restart();
+  out.restoredFromRealHolder = st.unlocked && st.oracle.urkHex === u.urkHex;
+  out.attackerGot = await p2.evaluate("got.length");
+  const { pin_slot } = await session(p2, "pin_slot");
+  out.loot = await p2.evaluate(`analyze([${JSON.stringify(u)}], ${JSON.stringify(pin_slot)})`);
+  out.pass = !out.loot.broken && out.attackerGot === 0;
+});
+
+// --- pinRace: M3 ------------------------------------------------------------------------
+
+for (const variant of ["split-offscreen", "memory-keepalive"]) {
+  await withBrowser(`pinRace-${variant}`, async ({ p1, p2, send, rpc, out }) => {
+    const u = await send({ op: "unlock", variant });
+    await rpc({ op: "pinSet", pin: "4711" });
+    out.pendingAfterPinSet = (await send({ op: "holdState" })).offscreen?.pinPending ?? null; // m1: 0
+    await send({ op: "idleLock" });
+    const burst = (base, withRight) => `(async () => {
+      const pins = Array.from({ length: 6 }, (_, i) => String(${base} + i)); ${withRight ? 'pins.push("4711");' : ""}
+      const rs = await Promise.all(pins.map((pin) => { const port = chrome.runtime.connect({ name: "race" });
+        return new Promise((res) => { port.onMessage.addListener((m) => { res({ pin, r: m.reply }); port.disconnect(); }); port.postMessage({ rpc: 1, msg: { op: "pinUnlock", pin } }); }); }));
+      return rs.map((x) => x.pin + ": " + (x.r.ok ? "OK" : x.r.why + (x.r.failures ? " f=" + x.r.failures : "")));
+    })()`;
+    const [a, b] = await Promise.all([p1.evaluate(burst(1000, true)), p2.evaluate(burst(2000, false))]);
+    out.page1 = a;
+    out.page2 = b;
+    const all = [...a, ...b];
+    out.evaluated = all.filter((x) => !x.includes("busy")).length;
+    out.busy = all.filter((x) => x.includes("busy")).length;
+    const { pin_slot } = await session(p2, "pin_slot");
+    out.failuresAfterBurst = pin_slot?.failures ?? null;
+    // Then sequential wrong attempts until the slot is gone: how many in total?
+    const seq = [];
+    for (let i = 0; i < 7; i++) {
+      const r = await rpc({ op: "pinUnlock", pin: String(3000 + i) });
+      seq.push(r.ok ? "OK" : r.why);
+      if (!r.ok && /master password/.test(r.why)) break;
+    }
+    out.sequential = seq;
+    const wrongEvaluated = all.filter((x) => x.includes("wrong PIN")).length + seq.filter((x) => x === "wrong PIN").length;
+    out.wrongGuessesEvaluatedInTotal = wrongEvaluated;
+    out.unlockedNow = (await send({ op: "status" })).unlocked && u.urkHex !== null;
+    out.pass = wrongEvaluated <= 5;
+  });
 }
+
+// --- clock: M5 --------------------------------------------------------------------------
+
+await withBrowser("clock", async ({ p2, send, rpc, restart, out }) => {
+  // (a) worker: the next message after a faked 120 s gap locks.
+  await send({ op: "unlock", variant: "split-offscreen" });
+  await rpc({ op: "pinSet", pin: "4711" });
+  await send({ op: "fakeClock", ms: 120_000 });
+  const a = await send({ op: "status" });
+  out.worker = { unlocked: a.unlocked, lockEvent: (await session(p2, "lock_event")).lock_event?.why ?? null, pinSlotKept: a.pinSlotPresent };
+  out.worker.pinReunlock = (await rpc({ op: "pinUnlock", pin: "4711" })).ok;
+  // (b) holder: its own tick sees the gap and wipes B; the restore fails closed.
+  await send({ op: "fakeClock", target: "offscreen", ms: 120_000 });
+  await sleep(21_500);
+  const hs = (await send({ op: "holdState" })).offscreen;
+  out.holder = { hasHoldAfterTick: hs?.hasHold ?? null, suspendEvent: hs?.suspendEvent ?? null };
+  const b = await restart();
+  out.holder.afterRestart = { unlocked: b.unlocked, why: b.restore.why };
+  out.holder.pinReunlock = (await rpc({ op: "pinUnlock", pin: "4711" })).ok;
+  out.pass = !a.unlocked && !b.unlocked && out.worker.pinReunlock && out.holder.pinReunlock;
+});
+
+await withBrowser("clockKeepalive", async ({ p2, send, rpc, out }) => {
+  // (c) store fallback (keepalive): the tick alone locks, no message needed.
+  await send({ op: "unlock", variant: "memory-keepalive" });
+  await rpc({ op: "pinSet", pin: "4711" });
+  await send({ op: "fakeClock", ms: 120_000 });
+  const t0 = Date.now();
+  let ev = null;
+  while (Date.now() - t0 < 30_000 && !ev) {
+    await sleep(1000);
+    ev = (await session(p2, "lock_event")).lock_event ?? null;
+  }
+  out.lockedByTickAfterMs = ev ? Date.now() - t0 : null;
+  out.lockEvent = ev?.why ?? null;
+  const st = await send({ op: "status" });
+  out.unlocked = st.unlocked;
+  out.pinReunlock = (await rpc({ op: "pinUnlock", pin: "4711" })).ok;
+  out.pass = Boolean(ev) && !st.unlocked && out.pinReunlock;
+});
+
+// --- offscreenDos: m4 -------------------------------------------------------------------
+
+await withBrowser("offscreenDos", async ({ p2, send, rpc, restart, out }) => {
+  await send({ op: "unlock", variant: "split-offscreen" });
+  await rpc({ op: "pinSet", pin: "4711" });
+  out.closedByAttacker = await p2.evaluate(`chrome.offscreen.closeDocument().then(() => "closed", (e) => String(e))`);
+  const st = await restart();
+  out.after = { unlocked: st.unlocked, why: st.restore.why };
+  out.pin = (await rpc({ op: "pinUnlock", pin: "4711" })).why ?? "ok";
+  // Not an attack that "fails": any extension page can do this. Recorded as the
+  // denial of service it is (lock + loss of the PIN path).
+  out.pass = !st.unlocked;
+});
+
+// --- ticks: the holder's tick over a long hold (no false lock) --------------------------
+
+if (TICK_MIN > 0) {
+  await withBrowser("ticks", async ({ send, restart, out }) => {
+    const u = await send({ op: "unlock", variant: "split-offscreen" });
+    log(`ticks: holding ${TICK_MIN} min without messages`);
+    await sleep(TICK_MIN * 60_000);
+    const hs = (await send({ op: "holdState" })).offscreen;
+    out.minutes = TICK_MIN;
+    out.holderUptimeMs = hs?.uptimeMs ?? null;
+    out.maxTickGapMs = hs?.maxTickGapMs ?? null;
+    out.suspendEvent = hs?.suspendEvent ?? null;
+    const st = await restart();
+    out.restored = st.unlocked && st.oracle.urkHex === u.urkHex;
+    out.pass = out.restored && !out.suspendEvent;
+  });
+}
+
+results.finished = new Date().toISOString();
+results.summary = Object.fromEntries(
+  Object.entries(results)
+    .filter(([, v]) => v && typeof v === "object" && "pass" in v)
+    .map(([k, v]) => [k, v.pass]),
+);
+const p = saveResults("round3/attacks-chrome", results);
+log(`summary: ${JSON.stringify(results.summary)}`);
+log(`results: ${p}`);
