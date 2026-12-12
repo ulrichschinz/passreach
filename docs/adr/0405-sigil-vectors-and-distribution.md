@@ -48,7 +48,7 @@ evenly the tile colours are spread. The spec says tile colour =
   domain with a chosen sigil in about 57 000 hash attempts. This is why
   sigils are for recognition only and are never compared to decide
   anything (crate docs, `09` §5).
-- The mod-12 bias is small but measurable over 100 000 names. Removing it
-  needs a spec change (SCR), for example `u16(digest[0..2]) mod 12`
-  (residual bias 4/65 536); it would change every tile colour and is left
-  to the coordinator.
+- The mod-12 bias is small but measurable over 100 000 names. It is
+  **accepted as specified** (coordinator decision, 2026-12-12): the
+  difference between 22/256 and 21/256 is invisible, and sigils are only
+  for recognition. `digest[0] mod 12` stays; no spec change.
