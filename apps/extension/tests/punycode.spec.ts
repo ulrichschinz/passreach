@@ -131,6 +131,107 @@ test.describe("a readable form that would lie is never shown", () => {
   });
 });
 
+/**
+ * Critique round 4, M1: readable forms that UTS 46 forbids (so a browser
+ * maps or refuses them), among them exact visual twins of ASCII names.
+ * Every case of the critic's corpus that was shown readable before.
+ */
+const UTS46_FORBIDDEN: readonly (readonly [string, string])[] = [
+  ["micro\u017foft", "long s U+017F (NFKC maps it to s)"],
+  ["pro\ufb01le", "ligature fi U+FB01"],
+  ["\u01c9ubljana", "lj U+01C9"],
+  ["\u0133sselmeer", "ij U+0133"],
+  ["\uff47\uff4f\uff4f\uff47\uff4c\uff45", "fullwidth google"],
+  ["paypa\uff4c", "paypal with one fullwidth l"],
+  ["\u00aapple", "feminine ordinal U+00AA"],
+  ["g\u00bagle", "masculine ordinal U+00BA"],
+  ["\u02b0ttp", "modifier letter h U+02B0"],
+  ["\u03f2\u03bf\u03f2\u03b1", "Greek lunate sigma U+03F2"],
+  ["paypa\u3163", "Hangul compatibility jamo U+3163 as l"],
+  ["paypa\u1175", "conjoining Hangul jamo U+1175 as l"],
+  ["g\u3147\u3147gle", "Hangul compatibility jamo U+3147 as o"],
+  ["pay\u3161pal", "Hangul compatibility jamo U+3161 as a dash"],
+  ["paypal\u3164", "Hangul filler U+3164 (draws nothing): looks like paypal"],
+  ["paypal\u115f", "Hangul choseong filler U+115F"],
+  ["paypal\u1160", "Hangul jungseong filler U+1160"],
+  ["paypal\uffa0", "halfwidth Hangul filler U+FFA0"],
+  ["paypal\u034f", "combining grapheme joiner U+034F: looks like paypal"],
+  ["pay\u034fpal", "combining grapheme joiner inside"],
+  ["paypal\ufe0f", "variation selector 16: looks like paypal"],
+  ["paypal\ufe00", "variation selector 1"],
+  ["paypal\u{e0100}", "variation selector 17"],
+  ["paypal\u20ea", "leftward arrow overlay U+20EA"],
+  ["paypal\u20eb", "long double solidus overlay U+20EB"],
+  ["paypal\u0345", "ypogegrammeni U+0345 (case fold maps it to iota)"],
+  [`paypal${"\u0300".repeat(20)}`, "twenty stacked graves"],
+  ["paypal\u0300\u0300", "the same mark twice"],
+  ["paypal\u0300\u0301\u0302", "three marks on one letter"],
+  ["\u0660\u0661", "Arabic-Indic digits only (Bidi rule 1)"],
+  ["\u0661\u0662\u0663", "Arabic-Indic digits only, three"],
+  ["\u1e9b", "long s with dot above U+1E9B"],
+  ["\u0587", "Armenian ligature ech yiwn U+0587"],
+  ["\u0e33", "Thai sara am U+0E33 (NFKC decomposes it)"],
+  ["123\u05e9\u05dc\u05d5\u05dd", "digits before Hebrew (Bidi rule 1)"],
+  ["\u05e9\u05dc\u05d5\u05ddabc", "Hebrew with Latin (Bidi rule 2)"],
+  ["\u05e9\u05dc\u05d5\u05dd1\u0661", "European and Arabic digits together (Bidi rule 4)"],
+];
+
+test.describe("M1: what UTS 46 forbids is never shown readable", () => {
+  for (const [raw, why] of UTS46_FORBIDDEN) {
+    test(why, () => {
+      const host = `xn--${encodeLabel(raw)}.attacker.example`;
+      expect(unreadableReason(raw), raw).toBeDefined();
+      const d = displayHost(host);
+      expect(d.kind, JSON.stringify(d)).toBe("alabel");
+      expect(d.aLabel).toBe(host);
+      expect(hostForText(host)).toBe(host);
+    });
+  }
+
+  test("a label in mixed case carries case annotations and is not shown readable", () => {
+    expect(displayHost(`xn--${encodeLabel("M\u00fcnchen")}.attacker.example`).kind).toBe("alabel");
+    expect(displayHost("Xn--MnChEn-3Ya.De").kind).toBe("alabel");
+    // All upper or all lower case is the same label.
+    expect(displayHost("XN--MNCHEN-3YA.DE").kind).toBe("idn");
+  });
+
+  test("a host with a right-to-left label keeps the Bidi rule in every label", () => {
+    const hebrew = `xn--${encodeLabel("\u05e9\u05dc\u05d5\u05dd")}`;
+    expect(displayHost(`${hebrew}.com`).kind).toBe("idn");
+    expect(displayHost(`login.${hebrew}.com`).kind).toBe("idn");
+    // An ASCII label that starts with a digit breaks rule 1 in a Bidi domain name.
+    expect(displayHost(`1login.${hebrew}.com`).kind).toBe("alabel");
+  });
+
+  test("honest labels stay readable: deviations, final sigma, two marks, right-to-left with digits", () => {
+    for (const raw of [
+      "fa\u00df",
+      "stra\u00dfe",
+      "\u03b5\u03bb\u03bb\u03ac\u03c2",
+      "caf\u00e9",
+      "\u05e9\u05dc\u05d5\u05dd123",
+      "\u05e9-\u05dc",
+      "\u0645\u062b\u0627\u0644",
+      "\u0915\u094d\u0937",
+      "\u1ec7a",
+    ]) {
+      expect(unreadableReason(raw), raw).toBeUndefined();
+      expect(displayHost(`xn--${encodeLabel(raw)}.example`).kind, raw).toBe("idn");
+    }
+  });
+
+  test("every new check names its reason", () => {
+    expect(unreadableReason("paypal\u034f")).toBe("default ignorable U+034F");
+    expect(unreadableReason("micro\u017foft")).toBe("not NFKC lower case");
+    expect(unreadableReason("paypal\u0345")).toBe("changed by the NFKC case fold U+0345");
+    expect(unreadableReason("paypa\u1175")).toBe("conjoining Hangul jamo U+1175");
+    expect(unreadableReason("paypal\u0300\u0300")).toBe("repeated mark U+0300");
+    expect(unreadableReason("paypal\u0300\u0301\u0302")).toBe("more than two marks on one character");
+    expect(unreadableReason("paypal\u20eb")).toBe("overlay mark");
+    expect(unreadableReason("123\u05e9")).toBe("bidi: must start with a letter");
+  });
+});
+
 test("real IDN hosts are shown readable, with their A-label", () => {
   for (const [host, readable] of [
     ["xn--bcher-kva.example", "bücher.example"],
