@@ -11,7 +11,9 @@
 //! - above 16 KiB, the next multiple of 16 KiB.
 
 use alloc::vec::Vec;
-use subtle::{Choice, ConstantTimeEq};
+use subtle::{Choice, ConditionallySelectable, ConstantTimeEq, ConstantTimeLess};
+
+use zeroize::Zeroizing;
 
 use crate::{Error, SecretBytes};
 
@@ -62,8 +64,12 @@ pub fn pad(plaintext: &[u8]) -> Result<SecretBytes, Error> {
 /// buffer length is exactly the step for the prefix value, and that every
 /// padding byte is `0x00`; returns the content.
 ///
-/// The padding bytes are checked in constant time (the content length is
-/// public through the step anyway).
+/// Only the padded length `T` (the step) is public. Within one step the
+/// exact content length is not: the padding check and the copy therefore
+/// run over all `T − 4` bytes after the prefix, with a constant-time mask
+/// for "content or padding", so `unpad`'s own time depends on `T` only, not
+/// on the content length or the padding values. (What the caller does with
+/// the content afterwards, e.g. decoding it, is outside this promise.)
 ///
 /// # Errors
 /// [`Error::InvalidInput`] for every violation.
@@ -75,19 +81,25 @@ pub fn unpad(padded: &[u8]) -> Result<SecretBytes, Error> {
     if len > rest.len() || padded_len(len) != Some(padded.len()) {
         return Err(Error::InvalidInput);
     }
-    let (content, padding) = rest.split_at(len);
+    // One pass over the whole rest: byte i is content if i < len. Content
+    // bytes are copied, padding bytes must be zero and are copied as zero.
+    // Zeroizing: wiped on every return path, spare capacity included.
+    let mut out = Zeroizing::new(Vec::new());
+    out.try_reserve_exact(rest.len())
+        .map_err(|_| Error::OutOfMemory)?;
+    let len64 = len as u64;
     let mut nonzero = Choice::from(0);
-    for b in padding {
-        nonzero |= !b.ct_eq(&0);
+    for (i, b) in rest.iter().enumerate() {
+        let is_content = (i as u64).ct_lt(&len64);
+        nonzero |= !is_content & !b.ct_eq(&0);
+        out.push(u8::conditional_select(&0, b, is_content));
     }
     if bool::from(nonzero) {
         return Err(Error::InvalidInput);
     }
-    let mut out = Vec::new();
-    out.try_reserve_exact(content.len())
-        .map_err(|_| Error::OutOfMemory)?;
-    out.extend_from_slice(content);
-    Ok(SecretBytes::new(out))
+    // Only zeros are cut off.
+    out.truncate(len);
+    Ok(SecretBytes::from_zeroizing(out))
 }
 
 #[cfg(test)]
