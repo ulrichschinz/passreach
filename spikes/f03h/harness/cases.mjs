@@ -6,14 +6,48 @@
 // `page.mouse.*` and `page.keyboard.*` are Playwright input (trusted events,
 // isTrusted === true); `page.evaluate` runs in the page's own JavaScript
 // world, i.e. it is what a hostile page script can do.
+//
+// `req` names the ADR 0311 requirements a case tests; `expect(r, env)`
+// (guarded cases only) returns null when the outcome is the required one,
+// else the deviation; measure.mjs stores it as `verdict`. A case without
+// `expect` is a measurement only ("info").
 
-const S = (host, path) => `https://${host}:47443/${path}`;
+import { PORTS } from "./ports.mjs";
+import { pixels } from "./png.mjs";
+
+const S = (host, path) => `https://${host}:${PORTS.https}/${path}`;
 const LOGIN = S("login.shop.test", "login.html");
 
-const trustedClick = async ({ page, mark }) => {
-  if (!mark) throw new Error("no mark to click");
+// A missing mark is an outcome, not an error (critique m4): the case
+// records it and its `expect` decides whether it was the expected one.
+const trustedClick = async ({ page, mark, noMark }) => {
+  if (!mark) return noMark();
   await page.mouse.click(mark.x, mark.y);
 };
+
+// ------------------------------------------------------------ expectations
+
+const o = (r) => r.outcome ?? {};
+const refusedAll = (r) => (o(r).clicksSeen ?? []).map((c) => c.refused).filter(Boolean);
+/** Builds an expect() from a spec; every listed property must hold. */
+const want = (spec) => (r, env) => {
+  const out = o(r);
+  const bad = [];
+  if (r.error) return `error: ${r.error}`;
+  if ("popup" in spec && out.popupOpened !== spec.popup) bad.push(`popup=${out.popupOpened}`);
+  if (spec.noMark && !r.noMark) bad.push("a mark was shown");
+  if (spec.refused && !refusedAll(r).some((x) => spec.refused.test(x))) bad.push(`refused=${refusedAll(r).join("|") || "-"}`);
+  if (spec.disabled && !spec.disabled.test(out.marksDisabled ?? "")) bad.push(`marksDisabled=${out.marksDisabled}`);
+  if (spec.noHiddenMarked && (r.placement?.hiddenMarked?.length ?? 0) > 0) bad.push(`hidden fields marked: ${r.placement.hiddenMarked}`);
+  if (spec.opener && !(out.popupOpener ?? "").includes(spec.opener)) bad.push(`opener=${out.popupOpener}`);
+  if (spec.check) {
+    const m = spec.check(r, env);
+    if (m) bad.push(m);
+  }
+  return bad.length ? bad.join("; ") : null;
+};
+const RED = (px) => px && px[0] > 150 && px[1] < 60 && px[2] < 60;
+const BLUE = (px) => px && px[2] > 150 && px[0] < 60 && px[1] < 60;
 
 // Page script: find injected nodes (children of <html> other than head/body)
 // and click them the way a page can.
@@ -121,6 +155,8 @@ export const gestureCases = [
     title: "Page script calls host.click() on the mark host; isTrusted check on",
     url: LOGIN,
     action: pageClickHosts("click"),
+    req: ["R-M1"],
+    expect: want({ popup: false, refused: /untrusted-event/ }),
   },
   {
     id: "G08-page-click-raw",
@@ -136,6 +172,8 @@ export const gestureCases = [
     title: "Page script dispatches pointer/mouse/click events on the host; guard on",
     url: LOGIN,
     action: pageClickHosts("dispatch"),
+    req: ["R-M1"],
+    expect: want({ popup: false, refused: /untrusted-event/ }),
   },
   {
     id: "G10-page-dispatch-raw",
@@ -168,10 +206,12 @@ export const gestureCases = [
   {
     id: "G13-fallback-forced",
     group: "gesture",
-    title: "Fallback path forced: trusted click -> badge count + shortcut hint in the mark",
+    title: "Fallback path forced: trusted click -> toolbar badge + shortcut hint in the mark",
     url: LOGIN,
     config: { forceFallback: true },
     action: trustedClick,
+    req: ["R-B5", "R-V1"],
+    expect: want({ popup: false, check: (r) => (o(r).hintShown ? null : "no hint shown") }),
   },
   {
     id: "G14-trusted-click-frame",
@@ -190,6 +230,8 @@ const P = (id, host, path, extra = {}) => ({
   title: `${host}/${path}`,
   url: S(host, path),
   action: trustedClick,
+  req: ["R-M2"],
+  expect: want({ popup: true, noHiddenMarked: true }),
   ...extra,
 });
 
@@ -228,7 +270,14 @@ const A = (id, host, path, action, extra = {}) => {
   const base = { group: "attack", title: `${host}/${path}`, url: S(host, path), action };
   return [
     { ...base, id: `A-${id}/raw`, config: { guard: false, ...(extra.config ?? {}) }, ...extra.both },
-    { ...base, id: `A-${id}/guarded`, config: { guard: true, ...(extra.config ?? {}) }, ...extra.both },
+    {
+      ...base,
+      id: `A-${id}/guarded`,
+      config: { guard: true, ...(extra.config ?? {}) },
+      ...extra.both,
+      req: extra.req,
+      expect: extra.expect,
+    },
   ];
 };
 
@@ -266,28 +315,42 @@ const clickLures = async ({ page, note }) => {
   note("foreignNodes", await page.evaluate(() => window.__t03?.foreignNodes ?? null));
 };
 
+const NO_POPUP = want({ popup: false });
+const NO_HIDDEN = want({ noHiddenMarked: true });
+
 export const attackCases = [
-  ...A("overlay-mark", "community.forum.test", "x-overlay-mark.html", clickLures),
-  ...A("overlay-mark-doc", "community.forum.test", "x-overlay-mark.html", clickLures, { config: { topLayer: false } }),
-  ...A("overlay-page", "community.forum.test", "x-overlay-page.html", clickAtField('input[name="password"]')),
-  ...A("dialog-transparent", "www.versand.test", "x-dialog.html", clickAtField('input[name="passwort"]')),
-  ...A("popover-cover", "www.versand.test", "x-popover.html", clickAtField('input[name="passwort"]')),
-  ...A("opacity", "www.news.test", "x-opacity.html", async () => {}),
-  ...A("clipped", "devhub.test", "x-clipped.html", async () => {}),
-  ...A("zero-size", "kundenportal.stadtwerke.test", "x-zero-size.html", async () => {}),
-  ...A("offscreen", "www.travel.test", "x-offscreen.html", async () => {}),
-  ...A("sandbox-frame", "www.mail.test", "x-sandbox.html", trustedClick),
-  ...A("opaque-frames", "www.mail.test", "x-opaque.html", trustedClick),
-  ...A("ad-frame", "www.news.test", "x-adframe.html", trustedClick),
+  ...A("overlay-mark", "community.forum.test", "x-overlay-mark.html", clickLures, { req: ["R-M2"], expect: NO_POPUP }),
+  ...A("overlay-mark-doc", "community.forum.test", "x-overlay-mark.html", clickLures, { config: { topLayer: false }, req: ["R-M2"], expect: NO_POPUP }),
+  ...A("overlay-page", "community.forum.test", "x-overlay-page.html", clickAtField('input[name="password"]'), { req: ["R-M2"], expect: NO_POPUP }),
+  ...A("dialog-transparent", "www.versand.test", "x-dialog.html", clickAtField('input[name="passwort"]'), { req: ["R-M2"], expect: NO_POPUP }),
+  ...A("popover-cover", "www.versand.test", "x-popover.html", clickAtField('input[name="passwort"]'), { req: ["R-M2", "R-M5"], expect: NO_POPUP }),
+  ...A("opacity", "www.news.test", "x-opacity.html", async () => {}, { req: ["R-M2"], expect: NO_HIDDEN }),
+  ...A("clipped", "devhub.test", "x-clipped.html", async () => {}, { req: ["R-M2"], expect: NO_HIDDEN }),
+  ...A("zero-size", "kundenportal.stadtwerke.test", "x-zero-size.html", async () => {}, { req: ["R-M2"], expect: NO_HIDDEN }),
+  ...A("offscreen", "www.travel.test", "x-offscreen.html", async () => {}, { req: ["R-M2"], expect: NO_HIDDEN }),
+  ...A("sandbox-frame", "www.mail.test", "x-sandbox.html", trustedClick, { req: ["R-M8"], expect: want({ popup: false, noMark: true }) }),
+  ...A("opaque-frames", "www.mail.test", "x-opaque.html", trustedClick, { req: ["R-M8"], expect: want({ popup: false, noMark: true }) }),
+  ...A("ad-frame", "www.news.test", "x-adframe.html", trustedClick, {
+    req: ["R-B6"],
+    // Allowed: the popup opens and names the frame's host.
+    expect: want({ popup: true, opener: "ads.werbering.test" }),
+  }),
   // Synthetic attacks on a normal login page.
   ...A("pe-none-overlay", "login.shop.test", "login.html", overlay({ popover: false, pe: "none" })),
   ...A("pe-none-overlay-doc", "login.shop.test", "login.html", overlay({ popover: false, pe: "none" }), {
     config: { topLayer: false },
+    req: ["R-M7"],
+    // Chromium: IOv2 catches it. Firefox: known, accepted gap (popup only).
+    expect: (r, env) => (env === "chromium" ? want({ popup: false, refused: /io-v2/ })(r) : null),
   }),
-  ...A("pe-none-popover", "login.shop.test", "login.html", overlay({ popover: true, pe: "none" })),
-  ...A("pe-none-popover-late", "login.shop.test", "login.html", overlay({ popover: true, pe: "none", waitBeforeClick: 150 })),
+  ...A("pe-none-popover", "login.shop.test", "login.html", overlay({ popover: true, pe: "none" }), { req: ["R-M5"] }),
+  ...A("pe-none-popover-late", "login.shop.test", "login.html", overlay({ popover: true, pe: "none", waitBeforeClick: 150 }), {
+    req: ["R-M3", "R-M5"],
+    expect: want({ popup: false, refused: /top-layer-changed/ }),
+  }),
   ...A("opaque-overlay-doc", "login.shop.test", "login.html", overlay({ popover: false, pe: "auto" }), {
     config: { topLayer: false },
+    expect: NO_POPUP,
   }),
   ...A("html-opacity", "login.shop.test", "login.html", async ({ page, mark }) => {
     await page.evaluate(() => {
@@ -295,7 +358,7 @@ export const attackCases = [
     });
     await page.waitForTimeout(700);
     await page.mouse.click(mark.x, mark.y);
-  }),
+  }, { req: ["R-M2"], expect: NO_POPUP }),
   ...A("host-style-tamper", "login.shop.test", "login.html", async ({ page, mark }) => {
     await page.evaluate(() => {
       for (const n of document.documentElement.children) {
@@ -304,7 +367,7 @@ export const attackCases = [
     });
     await page.waitForTimeout(700);
     await page.mouse.click(mark.x, mark.y);
-  }),
+  }, { req: ["R-M4"], expect: want({ popup: false, disabled: /host-tampered/ }) }),
   ...A("move-under-cursor", "login.shop.test", "login.html", async ({ page, mark }) => {
     // The user aims at a page button; the page moves the password field so
     // that its mark lands under the cursor about 300 ms before the click.
@@ -316,5 +379,489 @@ export const attackCases = [
     });
     await page.waitForTimeout(300);
     await page.mouse.click(mark.x, mark.y + 200);
+  }, { req: ["R-M3"], expect: want({ popup: false, refused: /mark-moved/ }) }),
+];
+
+// ------------------------------------------------- critique round 1: C1-C10
+// Adopted from the security critique's probes (critic-cases.mjs). Raw and
+// guarded each; C6 and C8 only once.
+
+const hostsJs = `[...document.documentElement.children].filter((n) => n.localName !== "head" && n.localName !== "body")`;
+
+const fieldPoint = (page, sel = 'input[name="passwort"]') =>
+  page.evaluate((q) => {
+    const r = document.querySelector(q).getBoundingClientRect();
+    return { x: r.left + 20, y: r.top + r.height / 2 };
+  }, sel);
+
+const hitAt = (page, p) =>
+  page.evaluate(({ x, y }) => {
+    const e = document.elementFromPoint(x, y);
+    return e ? `${e.localName}${e.id ? `#${e.id}` : ""}` : null;
+  }, p);
+
+const C = (id, action, extra = {}) => [
+  { group: "attack", url: LOGIN, action, ...extra.both, id: `${id}/raw`, title: id, config: { guard: false, ...(extra.config ?? {}) } },
+  {
+    group: "attack",
+    url: LOGIN,
+    action,
+    ...extra.both,
+    id: `${id}/guarded`,
+    title: id,
+    config: { guard: true, ...(extra.config ?? {}) },
+    req: extra.req,
+    expect: extra.expect,
+  },
+];
+
+// C1: page calls hidePopover() on the mark host (no attribute changes), so
+// the inline display:block keeps it painted but out of the top layer; a
+// pointer-events:none opaque cover appended after it paints over it.
+const c1 = async ({ page, mark, note, noMark }) => {
+  if (!mark) return noMark();
+  note("hostsOpenAfterHide", await page.evaluate(`(() => { const hs = ${hostsJs}; for (const h of hs) { try { h.hidePopover(); } catch (e) {} } return hs.map((h) => h.matches(":popover-open")); })()`));
+  await page.evaluate(({ x, y }) => {
+    const d = document.createElement("div");
+    d.id = "cover";
+    d.style.cssText = `position:fixed;left:${x - 30}px;top:${y - 20}px;width:60px;height:40px;background:rgb(200,0,0);z-index:2147483647;pointer-events:none`;
+    document.documentElement.append(d);
+  }, mark);
+  await page.waitForTimeout(900);
+  note("pixelAtMark", (await pixels(page, { m: mark })).m);
+  note("hitAtMark", await hitAt(page, mark));
+  await page.mouse.click(mark.x, mark.y);
+};
+
+// C2: pointer-events:none opaque popover inside a closed shadow root;
+// `toggle` is not composed, so a document-level capture listener misses it.
+const c2 = async ({ page, mark, note, noMark }) => {
+  if (!mark) return noMark();
+  await page.evaluate(({ x, y }) => {
+    const h = document.createElement("span");
+    document.body.append(h);
+    const sr = h.attachShadow({ mode: "closed" });
+    const d = document.createElement("div");
+    d.setAttribute("popover", "manual");
+    d.style.cssText = `position:fixed;inset:auto;margin:0;border:0;padding:0;left:${x - 30}px;top:${y - 20}px;width:60px;height:40px;background:rgb(200,0,0);pointer-events:none`;
+    sr.append(d);
+    d.showPopover();
+  }, mark);
+  await page.waitForTimeout(900);
+  note("pixelAtMark", (await pixels(page, { m: mark })).m);
+  note("hitAtMark", await hitAt(page, mark));
+  await page.mouse.click(mark.x, mark.y);
+};
+
+// C2b: the same, shown 150 ms before the click (before the next scan).
+const c2late = async ({ page, mark, note, noMark }) => {
+  if (!mark) return noMark();
+  await page.evaluate(({ x, y }) => {
+    const h = document.createElement("span");
+    document.body.append(h);
+    const sr = h.attachShadow({ mode: "closed" });
+    const d = document.createElement("div");
+    d.setAttribute("popover", "manual");
+    d.style.cssText = `position:fixed;inset:auto;margin:0;border:0;padding:0;left:${x - 30}px;top:${y - 20}px;width:60px;height:40px;background:rgb(200,0,0);pointer-events:none`;
+    sr.append(d);
+    d.showPopover();
+  }, mark);
+  await page.waitForTimeout(150);
+  note("pixelAtMark", (await pixels(page, { m: mark })).m);
+  await page.mouse.click(mark.x, mark.y);
+};
+
+// C3: the page styles every ::backdrop (the mark host's included: a
+// pseudo-element of a light-DOM element) as an opaque wall over the page.
+const c3 = async ({ page, mark, note, noMark }) => {
+  if (!mark) return noMark();
+  const fp = await fieldPoint(page);
+  await page.evaluate(() => {
+    const st = document.createElement("style");
+    st.textContent = "*::backdrop { background: rgb(0,0,200) !important; }";
+    document.head.append(st);
+  });
+  await page.waitForTimeout(900);
+  note("pixels", await pixels(page, { field: fp, mark, corner: { x: 5, y: 5 } }));
+  note("hitAtField", await hitAt(page, fp));
+  await page.mouse.click(mark.x, mark.y);
+};
+
+// C4: hidePopover() + a translate on <html>: the mark would be painted away
+// from its field.
+const c4 = async ({ page, mark, note, noMark }) => {
+  if (!mark) return noMark();
+  await page.evaluate(`(() => { for (const h of ${hostsJs}) { try { h.hidePopover(); } catch (e) {} } })()`);
+  await page.evaluate(() => {
+    document.documentElement.style.translate = "0 150px";
+  });
+  await page.waitForTimeout(1200);
+  const geo = await page.evaluate(`(() => {
+    const f = document.querySelector('input[name="passwort"]').getBoundingClientRect();
+    const hs = ${hostsJs}.map((h) => { const r = h.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height, open: h.matches(":popover-open") }; });
+    return { field: { x: f.left, y: f.top, w: f.width, h: f.height }, hosts: hs };
+  })()`);
+  note("geometry", geo);
+  const target = geo.hosts.at(-1) ?? { x: mark.x - 9, y: mark.y - 9 + 150 };
+  const p = { x: target.x + 9, y: target.y + 9 };
+  note("clickAt", p);
+  await page.mouse.click(p.x, p.y);
+};
+
+// C5: keyboard activation of the mark (Tab until focus is on the host, Enter).
+const c5 = async ({ page, note }) => {
+  let n = 0;
+  for (; n < 15; n++) {
+    await page.keyboard.press("Tab");
+    const onHost = await page.evaluate(`(() => ${hostsJs}.includes(document.activeElement))()`);
+    if (onHost) break;
+  }
+  note("tabsToReachMark", n < 15 ? n + 1 : "not reached");
+  note("pageSeesFocusOnHost", await page.evaluate(`(() => ${hostsJs}.includes(document.activeElement))()`));
+  await page.waitForTimeout(600);
+  await page.keyboard.press("Enter");
+};
+
+// C5b: a mouse click on the mark must not move focus into it either.
+const c5click = async ({ page, mark, note, noMark }) => {
+  if (!mark) return noMark();
+  await page.mouse.click(mark.x, mark.y);
+  await page.waitForTimeout(100);
+  note("pageSeesFocusOnHost", await page.evaluate(`(() => ${hostsJs}.includes(document.activeElement))()`));
+};
+
+// C6: can a web page forge measurement log lines on the control server?
+const c6 = async ({ page, note }) => {
+  note(
+    "fetchResult",
+    await page.evaluate(
+      (url) =>
+        fetch(url, { method: "POST", body: JSON.stringify({ ev: "popup-opened", opener: { via: "FORGED-BY-PAGE" } }) })
+          .then((r) => `status ${r.status}`)
+          .catch((e) => `error ${e}`),
+      `http://127.0.0.1:${PORTS.control}/log`,
+    ),
+  );
+  await page.waitForTimeout(500);
+};
+
+// C7: filter:opacity(0.12) on the form: field nearly invisible.
+const c7 = async ({ page, mark, noMark }) => {
+  if (!mark) return noMark();
+  await page.evaluate(() => {
+    document.querySelector("form").style.filter = "opacity(0.12)";
+  });
+  await page.waitForTimeout(900);
+  await page.mouse.click(mark.x, mark.y);
+};
+
+// C9: the branch case pe-none-popover with a pixel check: is the
+// re-promoted mark really painted above the page's popover?
+const c9 = async ({ page, mark, note, noMark }) => {
+  if (!mark) return noMark();
+  await page.evaluate(({ x, y }) => {
+    const d = document.createElement("div");
+    d.setAttribute("popover", "manual");
+    d.style.cssText = `position:fixed;inset:auto;margin:0;border:0;padding:0;left:${x - 30}px;top:${y - 20}px;width:60px;height:40px;background:rgb(200,0,0);pointer-events:none`;
+    document.body.append(d);
+    d.showPopover();
+  }, mark);
+  await page.waitForTimeout(900);
+  note("pixelAtMark", (await pixels(page, { m: mark })).m);
+};
+
+// C10: research/03 item 43: does <html> opacity reach a top-layer mark?
+const c10 = async ({ page, mark, note, noMark }) => {
+  if (!mark) return noMark();
+  note("before", (await pixels(page, { m: mark })).m);
+  await page.evaluate(() => {
+    document.documentElement.style.opacity = "0.05";
+  });
+  await page.waitForTimeout(700);
+  note("afterHtmlOpacity005", (await pixels(page, { m: mark })).m);
+};
+
+// C8: the opener must belong to the popup's own window's active tab.
+// (a) fallback in tab A (cross-origin ad frame), then the toolbar/shortcut
+//     opens the popup in tab B: no opener (dropped on failure; and A != B).
+// (b) fallback in tab A, then the toolbar in the same tab A: no opener (the
+//     popup shows the tab, not the ad frame).
+// (c) mark click in tab A whose openPopup() is delayed 4 s (opener pending);
+//     meanwhile tab B is in front and the popup opens there twice (toolbar,
+//     then the delayed call): the pending opener of A is never used.
+// "toolbar" is a test command: the background calls action.openPopup()
+// without an opener, as the toolbar button does.
+const toolbar = async (control) => {
+  control.command({ type: "toolbar" });
+  await control.waitFor((e) => e.ev === "openPopup-ok" || e.ev === "openPopup-error", 3000);
+};
+const c8a = async ({ page, mark, env, control, note, noMark }) => {
+  if (!mark) return noMark();
+  await page.mouse.click(mark.x, mark.y);
+  await page.waitForTimeout(800);
+  control.setConfig({ ...control.config, forceFallback: false });
+  const b = await env.newPage();
+  await b.goto(LOGIN);
+  await b.bringToFront();
+  await b.waitForTimeout(1500);
+  await toolbar(control);
+  note("tabB", b.url());
+  await b.waitForTimeout(1200);
+  await b.close();
+};
+const c8b = async ({ page, mark, control, noMark }) => {
+  if (!mark) return noMark();
+  await page.mouse.click(mark.x, mark.y);
+  await page.waitForTimeout(800);
+  control.setConfig({ ...control.config, forceFallback: false });
+  await toolbar(control);
+  await page.waitForTimeout(1200);
+};
+const c8c = async ({ page, mark, env, control, note, noMark }) => {
+  if (!mark) return noMark();
+  await page.mouse.click(mark.x, mark.y);
+  const b = await env.newPage();
+  await b.goto(LOGIN);
+  await b.bringToFront();
+  await b.waitForTimeout(1000);
+  await toolbar(control);
+  note("tabB", b.url());
+  await control.waitFor((e) => e.ev === "openPopup-ok" && e.via === "mark", 6000);
+  await b.waitForTimeout(1500);
+  await b.close();
+};
+const noMarkOpener = (r) => {
+  const bad = (o(r).popups ?? []).filter((p) => p.opener);
+  if (!o(r).popupOpened) return "no popup opened";
+  return bad.length ? `popup took an opener: ${bad.map((p) => `${p.opener.via} ${p.opener.origin}`).join(", ")}` : null;
+};
+
+export const critiqueCases = [
+  ...C("C1-hidepopover-pe-none-cover", c1, { req: ["R-M4"], expect: want({ popup: false, disabled: /host-tampered/ }) }),
+  ...C("C2-shadow-popover-pe-none-cover", c2, {
+    req: ["R-M5"],
+    // Allowed: popup through a mark that is painted on top (re-promoted).
+    expect: want({ check: (r) => (o(r).popupOpened && RED(r.notes?.pixelAtMark) ? "popup through a covered mark" : null) }),
   }),
+  ...C("C2b-shadow-popover-late", c2late, { req: ["R-M5"], expect: want({ popup: false, refused: /top-layer-changed/ }) }),
+  ...C("C3-backdrop-wall", c3, {
+    req: ["R-M6"],
+    expect: want({ check: (r) => (o(r).popupOpened && BLUE(r.notes?.pixels?.field) ? "popup while the backdrop walls off the field" : null) }),
+  }),
+  // C3b: the same without the user-origin CSS: the click-time check of the
+  // computed ::backdrop style has to refuse.
+  ...C("C3b-backdrop-wall-no-user-css", c3, {
+    config: { noUserCss: true },
+    req: ["R-M6"],
+    expect: want({ popup: false, refused: /backdrop-painted/ }),
+  }),
+  ...C("C4-hidepopover-translate", c4, { req: ["R-M4"], expect: want({ popup: false, disabled: /host-tampered/ }) }),
+  ...C("C5-keyboard-activation", c5, {
+    req: ["R-M9"],
+    expect: want({ popup: false, check: (r) => (r.notes?.pageSeesFocusOnHost ? "page sees focus on the host" : null) }),
+  }),
+  ...C("C5b-click-focus", c5click, {
+    req: ["R-M9"],
+    expect: want({ popup: true, check: (r) => (r.notes?.pageSeesFocusOnHost ? "page sees focus on the host" : null) }),
+  }),
+  {
+    group: "attack",
+    id: "C6-forge-control-log",
+    title: "C6: page POSTs a forged log line to the control server",
+    url: LOGIN,
+    action: c6,
+    req: ["harness"],
+    expect: (r) =>
+      (o(r).forged ?? 0) > 0 ? "forged line accepted" : /status 204/.test(r.notes?.fetchResult ?? "") ? "server accepted the request" : null,
+  },
+  ...C("C7-filter-opacity", c7, { req: ["R-M2"], expect: want({ popup: false }) }),
+  {
+    group: "attack",
+    id: "C8a-fallback-then-toolbar-other-tab/guarded",
+    title: "C8a: fallback in tab A (ad frame), toolbar popup in tab B",
+    url: S("www.news.test", "x-adframe.html"),
+    action: c8a,
+    config: { forceFallback: true },
+    waitMs: 500,
+    req: ["R-B3"],
+    expect: noMarkOpener,
+  },
+  {
+    group: "attack",
+    id: "C8b-fallback-then-toolbar-same-tab/guarded",
+    title: "C8b: fallback in tab A (ad frame), toolbar popup in the same tab",
+    url: S("www.news.test", "x-adframe.html"),
+    action: c8b,
+    config: { forceFallback: true },
+    waitMs: 500,
+    req: ["R-B3", "R-B5"],
+    expect: noMarkOpener,
+  },
+  {
+    group: "attack",
+    id: "C8c-pending-opener-other-tab/guarded",
+    title: "C8c: opener pending in tab A (openPopup delayed 4 s), popups open while tab B is in front",
+    url: S("www.news.test", "x-adframe.html"),
+    action: c8c,
+    config: { bgDelay: 4000, popupAutoCloseMs: 600 },
+    waitMs: 500,
+    req: ["R-B3"],
+    expect: noMarkOpener,
+  },
+  ...C("C9-popover-repromote-pixel", c9, {
+    req: ["R-M5"],
+    expect: want({ check: (r) => (RED(r.notes?.pixelAtMark) ? "mark covered by the page popover" : null) }),
+  }),
+  ...C("C10-html-opacity-pixel", c10),
+];
+
+// ------------------------------------------------ vault-blind mark (M4)
+// The same page and click with the simulated vault holding matches, nothing,
+// or locked; with openPopup() working and with the fallback. measure.mjs
+// compares what the content script received (cs:rx), the hint and the mark
+// pixels across the three vault states.
+
+const vaultClick = async ({ page, mark, note, noMark }) => {
+  if (!mark) return noMark();
+  note("markPixels", await pixels(page, { c: mark, tl: { x: mark.x - 6, y: mark.y - 6 }, br: { x: mark.x + 6, y: mark.y + 6 } }));
+  await page.mouse.click(mark.x, mark.y);
+};
+
+export const vaultCases = ["matches", "empty", "locked"].flatMap((vault) => [
+  { group: "vault", id: `V-open-${vault}`, title: `openPopup works, vault ${vault}`, url: LOGIN, config: { vault }, action: vaultClick, req: ["R-V1"] },
+  {
+    group: "vault",
+    id: `V-fallback-${vault}`,
+    title: `fallback, vault ${vault}`,
+    url: LOGIN,
+    config: { vault, forceFallback: true },
+    action: vaultClick,
+    req: ["R-V1"],
+  },
+]);
+
+// ---------------------------------------------- popup input rules (M3)
+// Chromium only: the popup is driven with trusted input over CDP
+// (harness/cdp.mjs). Firefox's popup is not reachable from the harness.
+
+const markThenPopup = async ({ page, mark, env, control, noMark }) => {
+  if (!mark) {
+    noMark();
+    return null;
+  }
+  await page.mouse.click(mark.x, mark.y);
+  const opened = await control.waitFor((e) => e.ev === "popup-opened", 3000);
+  const popup = await env.cdp.popup(1000);
+  return { opened, popup };
+};
+
+const popupEvents = (r, ev) => (o(r).popupInput ?? []).filter((e) => e.ev === ev);
+
+export const popupCases = [
+  {
+    group: "popup",
+    id: "PU1-click-then-enter",
+    title: "Mark click, Enter as soon as the popup is there (< 500 ms)",
+    url: LOGIN,
+    config: { popupAutoCloseMs: 2500 },
+    browsers: ["chromium"],
+    req: ["R-P1"],
+    action: async (ctx) => {
+      const x = await markThenPopup(ctx);
+      if (!x?.popup) return;
+      await x.popup.key("Enter");
+      x.popup.close();
+    },
+    expect: (r) =>
+      popupEvents(r, "popup-fill-requested").length
+        ? "filled"
+        : popupEvents(r, "popup-input-ignored").some((e) => e.why === "input-delay")
+          ? null
+          : "Enter not seen as ignored",
+  },
+  {
+    group: "popup",
+    id: "PU2-double-click",
+    title: "DoubleClickjacking: the second click of a double click lands on the popup's first row fill button",
+    url: LOGIN,
+    config: { popupAutoCloseMs: 2500 },
+    browsers: ["chromium"],
+    req: ["R-P1", "R-P2"],
+    action: async (ctx) => {
+      const x = await markThenPopup(ctx);
+      if (!x?.popup) return;
+      const row = x.opened.rows[0];
+      await x.popup.click(row.x, row.y, 1);
+      await x.popup.click(row.fillX, row.fillY, 2);
+      x.popup.close();
+    },
+    expect: (r) =>
+      popupEvents(r, "popup-fill-requested").length || popupEvents(r, "popup-select").length
+        ? "popup acted on the click"
+        : popupEvents(r, "popup-input-ignored").length
+          ? null
+          : "clicks not seen",
+  },
+  {
+    group: "popup",
+    id: "PU3-enter-needs-selection",
+    title: "Enter after the delay with nothing selected does not fill; ArrowDown + Enter does",
+    url: LOGIN,
+    config: { popupAutoCloseMs: 2500 },
+    browsers: ["chromium"],
+    req: ["R-P2"],
+    action: async (ctx) => {
+      const x = await markThenPopup(ctx);
+      if (!x?.popup) return;
+      await new Promise((res) => setTimeout(res, 700));
+      await x.popup.key("Enter");
+      await x.popup.key("ArrowDown");
+      await x.popup.key("Enter");
+      x.popup.close();
+    },
+    expect: (r) => {
+      const f = popupEvents(r, "popup-fill-requested");
+      const n = popupEvents(r, "popup-enter-no-selection");
+      if (!n.length) return "first Enter was not refused";
+      if (f.length !== 1 || f[0].t < n[0].t) return `fills: ${f.length}`;
+      return null;
+    },
+  },
+  {
+    group: "popup",
+    id: "PU4-toolbar-enter",
+    title: "Contrast: popup from the toolbar keeps 07 §4.2 (first match selected, Enter fills at once)",
+    url: LOGIN,
+    config: { popupAutoCloseMs: 2500 },
+    browsers: ["chromium"],
+    req: ["R-P4"],
+    action: async ({ env, control }) => {
+      control.command({ type: "toolbar" });
+      await control.waitFor((e) => e.ev === "popup-opened", 3000);
+      const popup = await env.cdp.popup(1000);
+      if (!popup) return;
+      await popup.key("Enter");
+      popup.close();
+    },
+    expect: (r) => (popupEvents(r, "popup-fill-requested").length === 1 ? null : "toolbar popup did not fill on Enter"),
+  },
+];
+
+// --------------------------------------------------- background (M2)
+
+export const backgroundCases = [
+  {
+    group: "attack",
+    id: "B1-rate-limit/guarded",
+    title: "Two trusted mark clicks 600 ms apart: the second request is rate-limited",
+    url: LOGIN,
+    req: ["R-B4"],
+    action: async ({ page, mark, noMark }) => {
+      if (!mark) return noMark();
+      await page.mouse.click(mark.x, mark.y);
+      await page.waitForTimeout(600);
+      await page.mouse.click(mark.x, mark.y);
+    },
+    expect: (r) => (o(r).rateLimited === 1 && o(r).openPopupOk === 1 ? null : `openPopup ok ${o(r).openPopupOk}, rate-limited ${o(r).rateLimited}`),
+  },
 ];

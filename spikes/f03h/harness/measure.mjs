@@ -1,30 +1,34 @@
 // SPDX-FileCopyrightText: PassReach contributors
 // SPDX-License-Identifier: MPL-2.0
 
-// F-03h measurement run. Starts the T-03 test sites and the control server,
-// then for each browser environment loads the test extension and runs the
-// gesture, placement and attack cases. Writes results/<env>.json and
-// results/summary.md. Every browser and server it starts is stopped again.
+// F-03h measurement run. Builds the test extension with a fresh per-run
+// token, starts the T-03 test sites and the control server, then for each
+// browser environment loads the extension and runs the cases. Writes
+// <out>/<env>.json (default out: results/fix1; the first round's results
+// stay in results/). Every browser and server it starts is stopped again.
 //
-// Usage: node harness/measure.mjs [--env chromium,firefox,firefox-gesture]
-//                                 [--only <prefix>[,<prefix>...]] [--headed]
+// Usage: [F03H_PORT_OFFSET=1700] node harness/measure.mjs
+//          [--env chromium,firefox,firefox-gesture] [--out <dir>]
+//          [--only <prefix>[,<prefix>...]] [--headed]
 
+import { PORTS } from "./ports.mjs";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { build } from "../build.mjs";
 import { startSitesWhenFree } from "./sites.mjs";
 import { launchChromium, launchFirefox } from "./browsers.mjs";
 import { startControl } from "./control.mjs";
-import { attackCases, gestureCases, placementCases } from "./cases.mjs";
+import { attackCases, backgroundCases, critiqueCases, gestureCases, placementCases, popupCases, vaultCases } from "./cases.mjs";
 
 const here = import.meta.dirname;
 const sitesHosts = resolve(here, "../../../tests/sites/hosts");
-const resultsDir = resolve(here, "../results");
 
 const argv = process.argv.slice(2);
 const arg = (name, dflt) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : dflt);
 const headed = argv.includes("--headed");
 const only = arg("--only", "");
 const envNames = arg("--env", "chromium,firefox,firefox-gesture").split(",");
+const resultsDir = resolve(here, "..", arg("--out", "results/fix1"));
 
 export const DEFAULT_CONFIG = {
   guard: true,
@@ -34,11 +38,23 @@ export const DEFAULT_CONFIG = {
   bgDelay: 0,
   forceFallback: false,
   popupAutoCloseMs: 800,
+  vault: "matches",
+};
+
+const ALL = ["gesture", "placement", "attack", "critique", "background", "vault", "popup"];
+const GROUPS = {
+  gesture: gestureCases,
+  placement: placementCases,
+  attack: attackCases,
+  critique: critiqueCases,
+  background: backgroundCases,
+  vault: vaultCases,
+  popup: popupCases,
 };
 
 const ENVS = {
-  chromium: { launch: () => launchChromium({ headless: !headed }), groups: ["gesture", "placement", "attack"] },
-  firefox: { launch: () => launchFirefox({ headless: !headed }), groups: ["gesture", "placement", "attack"] },
+  chromium: { launch: () => launchChromium({ headless: !headed }), groups: ALL },
+  firefox: { launch: () => launchFirefox({ headless: !headed }), groups: ALL },
   // Firefox with the user-gesture requirement of action.openPopup() switched
   // on (the behaviour before extensions.openPopupWithoutUserGesture.enabled
   // defaulted to true).
@@ -160,12 +176,28 @@ function placementSummary(events, fields) {
   return res;
 }
 
-function outcome(events) {
+function outcome(events, control) {
   const first = (ev) => events.find((e) => e.ev === ev) ?? null;
   const open = events.find((e) => e.ev === "openPopup-ok" || e.ev === "openPopup-error");
   const popup = first("popup-opened");
   const fb = first("fallback");
+  const popups = events.filter((e) => e.ev === "popup-opened" && e.opener?.via !== "FORGED-BY-PAGE");
   return {
+    popups: popups.map((p) => ({ opener: p.opener ? { via: p.opener.via, origin: p.opener.origin, tabId: p.opener.tabId, frameId: p.opener.frameId } : null, check: p.openerCheck, markOpened: p.markOpened, preselected: p.preselected, inputDelayMs: p.inputDelayMs, vault: p.vault })),
+    openerDrops: events.filter((e) => e.ev === "opener-dropped").map((e) => e.why),
+    windowChecks: events.filter((e) => e.ev === "window-check").map((e) => e.focused),
+    openPopupOk: events.filter((e) => e.ev === "openPopup-ok").length,
+    rateLimited: events.filter((e) => e.ev === "rate-limited").length,
+    insertCss: events.filter((e) => e.ev === "insertCSS-ok").length + "/" + events.filter((e) => e.ev.startsWith("insertCSS")).length,
+    popupInput: events
+      .filter((e) => ["popup-input-ignored", "popup-enter-no-selection", "popup-select", "popup-fill-requested"].includes(e.ev))
+      .map((e) => ({ ev: e.ev, why: e.why, type: e.type, key: e.key, via: e.via, dt: e.dt, t: e.t })),
+    csRx: events.filter((e) => e.ev === "cs:rx").map((e) => ({ kind: e.kind, msg: e.msg, frameId: e.frameId })),
+    markClickMs: events.filter((e) => e.ev === "cs:mark-click-response").map((e) => e.ms),
+    forged: events.filter((e) => e.opener?.via === "FORGED-BY-PAGE").length,
+    controlRejected: control.rejected.length,
+    tamperWhat: events.filter((e) => e.ev === "cs:tamper").map((e) => e.what),
+    topLayerChanges: events.filter((e) => e.ev === "cs:top-layer-change").map((e) => `${e.how}${e.inShadow ? ":shadow" : ""}`),
     clicksSeen: events.filter((e) => e.ev === "cs:click-forwarded" || e.ev === "cs:click-refused").map((e) => ({
       trusted: e.trusted,
       userActivation: e.userActivation,
@@ -192,7 +224,7 @@ async function runCase(env, control, c) {
   control.clear();
   const page = await env.newPage();
   const t0 = Date.now();
-  const result = { id: c.id, group: c.group, title: c.title, url: c.url, config: c.config ?? {} };
+  const result = { id: c.id, group: c.group, title: c.title, url: c.url, config: c.config ?? {}, req: c.req ?? [] };
   try {
     await page.goto(c.url, { waitUntil: "load", timeout: 15000 });
     await page.bringToFront();
@@ -214,12 +246,19 @@ async function runCase(env, control, c) {
       note: (k, v) => {
         result.notes = { ...(result.notes ?? {}), [k]: v };
       },
+      noMark: () => {
+        result.noMark = true;
+      },
     };
     if (ctx.mark) result.target = `${ctx.mark.kind}:${ctx.mark.name ?? ctx.mark.id} in ${ctx.mark.origin} frame ${ctx.mark.frameId}`;
     control.clear();
     if (c.action) await c.action(ctx);
     await page.waitForTimeout(c.waitMs ?? 1800);
-    result.outcome = outcome(control.events);
+    result.outcome = outcome(control.events, control);
+    // Include the "hello" reply, which arrives before the action.
+    result.outcome.csRx = [...before, ...control.events]
+      .filter((e) => e.ev === "cs:rx")
+      .map((e) => ({ kind: e.kind, msg: e.msg, frameId: e.frameId }));
     result.placementAfter = placementSummary([...before, ...control.events], null);
   } catch (e) {
     result.error = String(e?.message ?? e).split("\n")[0];
@@ -227,37 +266,77 @@ async function runCase(env, control, c) {
     result.ms = Date.now() - t0;
     await page.close().catch(() => {});
   }
+  if (c.expect) {
+    let v;
+    try {
+      v = c.expect(result, env.name);
+    } catch (e) {
+      v = `expect threw: ${e.message}`;
+    }
+    result.verdict = v ? `FAIL: ${v}` : "pass";
+  } else {
+    result.verdict = "info";
+  }
   return result;
+}
+
+/**
+ * M4 check: what the content script received, the hint it showed and the
+ * mark's pixels must be identical whatever the vault holds (per mode).
+ */
+function vaultBlindCheck(results) {
+  const out = {};
+  for (const mode of ["open", "fallback"]) {
+    const rs = ["matches", "empty", "locked"].map((v) => results.find((r) => r.id === `V-${mode}-${v}`)).filter(Boolean);
+    if (rs.length !== 3) continue;
+    const sig = (r) => JSON.stringify({ rx: r.outcome?.csRx?.map((x) => ({ kind: x.kind, msg: x.msg })), hint: r.outcome?.hintShown, px: r.notes?.markPixels, rect: r.placement?.marks });
+    const sigs = rs.map(sig);
+    out[mode] = {
+      identical: sigs.every((x) => x === sigs[0]),
+      csRx: rs[0].outcome?.csRx?.map((x) => x.msg),
+      replyMs: Object.fromEntries(rs.map((r) => [r.config.vault, r.outcome?.markClickMs])),
+      popupVault: Object.fromEntries(rs.map((r) => [r.config.vault, r.outcome?.popups?.[0]?.vault ?? null])),
+      badge: Object.fromEntries(rs.map((r) => [r.config.vault, r.outcome?.fallback?.badge ?? null])),
+    };
+  }
+  return out;
 }
 
 async function main() {
   mkdirSync(resultsDir, { recursive: true });
+  // A fresh token for every run (critique m3); the extension carries it.
+  const { token } = build({ controlPort: PORTS.control, quiet: true });
+  console.log(`ports: https ${PORTS.https}, control ${PORTS.control}; results -> ${resultsDir}`);
   const sites = await startSitesWhenFree();
-  const control = await startControl();
+  const control = await startControl({ token });
   const all = {};
   try {
     for (const name of envNames) {
       const spec = ENVS[name];
       if (!spec) throw new Error(`unknown env ${name}`);
-      const cases = [
-        ...(spec.groups.includes("gesture") ? gestureCases : []),
-        ...(spec.groups.includes("placement") ? placementCases : []),
-        ...(spec.groups.includes("attack") ? attackCases : []),
-      ].filter((c) => !only || only.split(",").some((p) => c.id.startsWith(p)));
+      const cases = spec.groups
+        .flatMap((g) => GROUPS[g])
+        .filter((c) => !only || only.split(",").some((p) => c.id.startsWith(p)));
       let env;
       try {
         env = await spec.launch();
         console.log(`== ${name} ${env.version} (${cases.length} cases${headed ? ", headed" : ", headless"})`);
         const results = [];
         for (const c of cases) {
+          if (c.browsers && !c.browsers.includes(env.name)) continue;
           const r = await runCase(env, control, c);
           results.push(r);
           const o = r.outcome;
           console.log(
-            `  ${r.id.padEnd(34)} ${r.error ? `ERROR ${r.error}` : `popup=${o.popupOpened} openPopup=${o.openPopup ?? "-"} refused=${o.clicksSeen.map((x) => x.refused).filter(Boolean).join("|") || "-"} marks=${r.placement.marksShown}`}`,
+            `  ${r.id.padEnd(44)} ${r.error ? `ERROR ${r.error}` : `popup=${o.popupOpened} openPopup=${o.openPopup ?? "-"} refused=${o.clicksSeen.map((x) => x.refused).filter(Boolean).join("|") || "-"} marks=${r.placement.marksShown}${r.noMark ? " (no mark)" : ""}${o.marksDisabled ? ` disabled=${o.marksDisabled}` : ""}`} -> ${r.verdict}`,
           );
         }
-        all[name] = { env: name, browser: env.name, version: env.version, headless: !headed, date: new Date().toISOString(), results };
+        all[name] = { env: name, browser: env.name, version: env.version, headless: !headed, date: new Date().toISOString(), ports: PORTS, results };
+        const vb = vaultBlindCheck(results);
+        if (Object.keys(vb).length) {
+          all[name].checks = { vaultBlind: vb };
+          console.log(`  vault-blind: ${Object.entries(vb).map(([k, v]) => `${k}=${v.identical}`).join(" ")}`);
+        }
         const file = join(resultsDir, `${name}${headed ? "-headed" : ""}.json`);
         if (only && existsSync(file)) {
           // Partial run: replace the re-run cases in the existing file.
@@ -265,6 +344,8 @@ async function main() {
           const fresh = new Map(results.map((r) => [r.id, { ...r, rerun: all[name].date }]));
           old.results = old.results.map((r) => fresh.get(r.id) ?? r);
           for (const r of fresh.values()) if (!old.results.some((x) => x.id === r.id)) old.results.push(r);
+          const vbAll = vaultBlindCheck(old.results);
+          if (Object.keys(vbAll).length) old.checks = { ...(old.checks ?? {}), vaultBlind: vbAll };
           writeFileSync(file, `${JSON.stringify(old, null, 2)}\n`);
         } else {
           writeFileSync(file, `${JSON.stringify(all[name], null, 2)}\n`);

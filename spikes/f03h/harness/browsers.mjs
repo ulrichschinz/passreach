@@ -8,12 +8,14 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium, firefox } from "playwright-core";
+import { PORTS } from "./ports.mjs";
 import { CHROMIUM_FLAG, firefoxLocalDomains } from "../../../tests/sites/serve.mjs";
+import { Cdp } from "./cdp.mjs";
 import { installTemporaryAddon } from "./firefox-rdp.mjs";
 
 const repo = resolve(import.meta.dirname, "../../..");
 const dist = resolve(import.meta.dirname, "../dist");
-const RDP_PORT = 47991;
+const RDP_PORT = PORTS.rdp;
 
 export async function launchChromium({ headless = true } = {}) {
   const ext = join(dist, "chromium");
@@ -23,7 +25,7 @@ export async function launchChromium({ headless = true } = {}) {
     headless,
     ignoreHTTPSErrors: true,
     viewport: { width: 1100, height: 800 },
-    args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, CHROMIUM_FLAG],
+    args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, CHROMIUM_FLAG, `--remote-debugging-port=${PORTS.cdp}`],
   });
   let [worker] = context.serviceWorkers();
   if (!worker) worker = await context.waitForEvent("serviceworker", { timeout: 15000 });
@@ -33,6 +35,8 @@ export async function launchChromium({ headless = true } = {}) {
     version,
     context,
     worker,
+    // Trusted input into the extension popup (not a Playwright page).
+    cdp: new Cdp(PORTS.cdp),
     newPage: () => context.newPage(),
     close: async () => {
       await context.close();
