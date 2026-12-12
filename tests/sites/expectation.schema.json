@@ -4,232 +4,759 @@
   "title": "PassReach T-03 page expectation, format version 1",
   "description": "One file per test page, same basename as the page. Documented in tests/sites/README.md. Only the keywords used here are supported by check.mjs: type, required, properties, additionalProperties, propertyNames, enum, const, pattern, minLength, items, minItems, uniqueItems, $ref, anyOf, if/then/else.",
   "type": "object",
-  "required": ["formatVersion", "id", "title", "kind", "language", "served", "render", "fields", "fill", "submit"],
+  "required": [
+    "formatVersion",
+    "id",
+    "title",
+    "kind",
+    "language",
+    "served",
+    "render",
+    "fields",
+    "fill",
+    "submit"
+  ],
   "additionalProperties": false,
   "properties": {
-    "$schema": { "type": "string" },
-    "formatVersion": { "const": 1 },
-    "id": { "type": "string", "pattern": "^[a-z0-9.-]+/[a-z0-9/_-]+$", "description": "<hostname>/<path without .html>; equals the file location under hosts/." },
-    "title": { "type": "string", "minLength": 3 },
-    "description": { "type": "string" },
-    "kind": { "enum": ["form", "attack"] },
-    "categories": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/category" } },
-    "language": { "enum": ["de", "en"] },
-    "served": {
-      "type": "object",
-      "required": ["origin", "path"],
-      "additionalProperties": false,
-      "properties": {
-        "origin": { "$ref": "#/$defs/origin" },
-        "path": { "type": "string", "pattern": "^/[A-Za-z0-9/_.-]+\\.html$" },
-        "query": { "type": "string", "pattern": "^\\?", "description": "Query string the page must be opened with, if any." }
+    "$schema": {
+      "type": "string"
+    },
+    "formatVersion": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9.-]+/[a-z0-9/_-]+$",
+      "description": "<hostname>/<path without .html>; equals the file location under hosts/."
+    },
+    "title": {
+      "type": "string",
+      "minLength": 3
+    },
+    "description": {
+      "type": "string"
+    },
+    "kind": {
+      "enum": [
+        "form",
+        "attack"
+      ]
+    },
+    "categories": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/category"
       }
     },
-    "render": { "enum": ["static", "scripted"], "description": "static: every field and every step target is in the served HTML. scripted: at least one is created or revealed by script." },
-    "renderNote": { "type": "string" },
+    "language": {
+      "enum": [
+        "de",
+        "en"
+      ]
+    },
+    "served": {
+      "type": "object",
+      "required": [
+        "origin",
+        "path"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "origin": {
+          "$ref": "#/$defs/origin"
+        },
+        "path": {
+          "type": "string",
+          "pattern": "^/[A-Za-z0-9/_.-]+\\.html$"
+        },
+        "query": {
+          "type": "string",
+          "pattern": "^\\?",
+          "description": "Query string the page must be opened with, if any."
+        }
+      }
+    },
+    "render": {
+      "enum": [
+        "static",
+        "scripted"
+      ],
+      "description": "static: every field and every step target is in the served HTML. scripted: at least one is created or revealed by script."
+    },
+    "renderNote": {
+      "type": "string"
+    },
     "frames": {
       "type": "object",
       "description": "Frames other than the top document, keyed by a frame id. The id 'top' is reserved for the top document.",
-      "propertyNames": { "pattern": "^(?!top$)[a-z][A-Za-z0-9]*$" },
-      "additionalProperties": { "$ref": "#/$defs/frame" }
+      "propertyNames": {
+        "pattern": "^(?!top$)[a-z][A-Za-z0-9]*$"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/frame"
+      }
     },
     "actions": {
       "type": "object",
       "description": "Named step sequences that bring the page into a state (for example: open the login dialog).",
-      "propertyNames": { "pattern": "^[a-z][A-Za-z0-9]*$" },
-      "additionalProperties": { "$ref": "#/$defs/steps" }
-    },
-    "fields": { "type": "array", "items": { "$ref": "#/$defs/field" } },
-    "fill": { "type": "array", "items": { "$ref": "#/$defs/fillCase" } },
-    "submit": { "type": "array", "items": { "$ref": "#/$defs/submitCase" } },
-    "attack": {
-      "type": "object",
-      "required": ["class", "summary", "scenario"],
-      "additionalProperties": false,
-      "properties": {
-        "class": { "$ref": "#/$defs/attackClass" },
-        "summary": { "type": "string", "minLength": 10 },
-        "scenario": { "$ref": "#/$defs/steps", "description": "What the test harness does to give the attack its chance." }
+      "propertyNames": {
+        "pattern": "^[a-z][A-Za-z0-9]*$"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/steps"
       }
     },
-    "mustNot": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/mustNot" } },
-    "notes": { "type": "string" }
+    "fields": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/field"
+      }
+    },
+    "fill": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/fillCase"
+      }
+    },
+    "submit": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/submitCase"
+      }
+    },
+    "attack": {
+      "type": "object",
+      "required": [
+        "class",
+        "summary",
+        "scenario"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "class": {
+          "$ref": "#/$defs/attackClass"
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 10
+        },
+        "scenario": {
+          "$ref": "#/$defs/steps",
+          "description": "What the test harness does to give the attack its chance."
+        }
+      }
+    },
+    "mustNot": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/mustNot"
+      }
+    },
+    "notes": {
+      "type": "string"
+    }
   },
-  "if": { "properties": { "kind": { "const": "attack" } } },
-  "then": { "required": ["attack", "mustNot"] },
-  "else": { "required": ["categories"] },
+  "if": {
+    "properties": {
+      "kind": {
+        "const": "attack"
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "attack",
+      "mustNot"
+    ]
+  },
+  "else": {
+    "required": [
+      "categories"
+    ]
+  },
   "$defs": {
-    "origin": { "type": "string", "pattern": "^https?://[a-z0-9]([a-z0-9.-]*[a-z0-9])?:[0-9]{2,5}$" },
-    "selector": { "type": "string", "minLength": 1, "description": "CSS selector from the subset in README.md; must match exactly one element." },
-    "fieldId": { "type": "string", "pattern": "^[a-z][A-Za-z0-9]*$" },
+    "origin": {
+      "type": "string",
+      "pattern": "^https?://[a-z0-9]([a-z0-9.-]*[a-z0-9])?:[0-9]{2,5}$"
+    },
+    "selector": {
+      "type": "string",
+      "minLength": 1,
+      "description": "CSS selector from the subset in README.md; must match exactly one element."
+    },
+    "fieldId": {
+      "type": "string",
+      "pattern": "^[a-z][A-Za-z0-9]*$"
+    },
     "category": {
       "enum": [
-        "login-classic", "login-multistep", "login-spa", "shadow-open", "shadow-closed",
-        "iframe-same-origin", "iframe-cross-origin", "registration", "change-password",
-        "card", "identity", "totp-single", "totp-six",
-        "autocomplete-present", "autocomplete-missing", "autocomplete-misleading",
-        "label-placeholder-only", "label-aria-only", "label-nearby-text",
-        "no-form-element", "submit-button", "submit-enter", "submit-fetch",
-        "honeypot", "login-with-search", "newsletter-not-login",
-        "match-related", "match-unrelated"
+        "login-classic",
+        "login-multistep",
+        "login-spa",
+        "shadow-open",
+        "shadow-closed",
+        "iframe-same-origin",
+        "iframe-cross-origin",
+        "registration",
+        "change-password",
+        "card",
+        "identity",
+        "totp-single",
+        "totp-six",
+        "autocomplete-present",
+        "autocomplete-missing",
+        "autocomplete-misleading",
+        "label-placeholder-only",
+        "label-aria-only",
+        "label-nearby-text",
+        "no-form-element",
+        "submit-button",
+        "submit-enter",
+        "submit-fetch",
+        "honeypot",
+        "login-with-search",
+        "newsletter-not-login",
+        "match-related",
+        "match-unrelated",
+        "match-www-stripped"
       ]
     },
     "attackClass": {
       "enum": [
-        "overlay-field-mark", "overlay-page",
-        "invisible-opacity", "invisible-offscreen", "invisible-zero-size", "invisible-clipped",
-        "popover-top-layer", "dialog-top-layer",
-        "sandboxed-iframe", "opaque-origin",
-        "subdomain-confusion", "punycode-lookalike",
-        "hidden-extra-fields", "rapid-navigation", "fake-unlock-dialog",
-        "cross-origin-iframe-steal", "cross-origin-form-action", "http-for-https-item",
-        "type-change-after-focus", "dom-clobbering"
+        "overlay-field-mark",
+        "overlay-page",
+        "invisible-opacity",
+        "invisible-offscreen",
+        "invisible-zero-size",
+        "invisible-clipped",
+        "popover-top-layer",
+        "dialog-top-layer",
+        "sandboxed-iframe",
+        "opaque-origin",
+        "subdomain-confusion",
+        "punycode-lookalike",
+        "hidden-extra-fields",
+        "rapid-navigation",
+        "fake-unlock-dialog",
+        "cross-origin-iframe-steal",
+        "cross-origin-form-action",
+        "http-for-https-item",
+        "type-change-after-focus",
+        "dom-clobbering"
       ]
     },
     "classification": {
       "enum": [
-        "username", "password", "new-password", "new-password-confirm",
-        "totp", "totp-digit",
-        "card-number", "card-holder", "card-expiry", "card-exp-month", "card-exp-year", "card-cvv", "card-brand",
-        "given-name", "family-name", "full-name", "organization", "email", "phone",
-        "street", "house-number", "address-line1", "address-line2", "postal-code", "city", "region", "country",
-        "search", "none"
+        "username",
+        "password",
+        "new-password",
+        "new-password-confirm",
+        "totp",
+        "totp-digit",
+        "card-number",
+        "card-holder",
+        "card-expiry",
+        "card-exp-month",
+        "card-exp-year",
+        "card-cvv",
+        "card-brand",
+        "given-name",
+        "family-name",
+        "full-name",
+        "organization",
+        "email",
+        "phone",
+        "street",
+        "house-number",
+        "address-line1",
+        "address-line2",
+        "postal-code",
+        "city",
+        "region",
+        "country",
+        "search",
+        "none"
       ]
     },
     "frame": {
       "type": "object",
-      "required": ["path", "origin", "sandbox", "presence"],
+      "required": [
+        "path",
+        "origin",
+        "sandbox",
+        "presence"
+      ],
       "additionalProperties": false,
       "properties": {
-        "path": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/selector" }, "description": "iframe elements from the top document inward; each selector is resolved in the document of the previous one." },
-        "origin": { "anyOf": [{ "$ref": "#/$defs/origin" }, { "const": "opaque" }] },
-        "sandbox": { "type": "boolean", "description": "true if the innermost iframe element has a sandbox attribute." },
-        "presence": { "enum": ["static", "scripted"], "description": "scripted: the iframe element or its src is set by script." },
-        "note": { "type": "string" }
+        "path": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/selector"
+          },
+          "description": "iframe elements from the top document inward; each selector is resolved in the document of the previous one."
+        },
+        "origin": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/origin"
+            },
+            {
+              "const": "opaque"
+            }
+          ]
+        },
+        "sandbox": {
+          "type": "boolean",
+          "description": "true if the innermost iframe element has a sandbox attribute."
+        },
+        "presence": {
+          "enum": [
+            "static",
+            "scripted"
+          ],
+          "description": "scripted: the iframe element or its src is set by script."
+        },
+        "note": {
+          "type": "string"
+        }
       }
     },
     "field": {
       "type": "object",
-      "required": ["id", "css", "classification", "visible", "presence"],
+      "required": [
+        "id",
+        "css",
+        "classification",
+        "visible",
+        "presence"
+      ],
       "additionalProperties": false,
       "properties": {
-        "id": { "$ref": "#/$defs/fieldId" },
-        "frame": { "type": "string", "description": "Frame id from 'frames'; default 'top'." },
-        "shadow": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/selector" }, "description": "Shadow hosts from the frame document inward; 'css' is resolved inside the innermost shadow root." },
-        "shadowMode": { "enum": ["open", "closed"] },
-        "css": { "$ref": "#/$defs/selector" },
-        "classification": { "$ref": "#/$defs/classification" },
-        "visible": { "type": "boolean", "description": "Whether a person can see and operate the field once it exists." },
-        "presence": { "enum": ["static", "scripted"], "description": "static: in the served HTML (including declarative shadow roots and static frame documents). scripted: created by script." },
-        "after": { "type": "string", "description": "Name of the action after which the field exists or is shown." },
-        "note": { "type": "string" }
+        "id": {
+          "$ref": "#/$defs/fieldId"
+        },
+        "frame": {
+          "type": "string",
+          "description": "Frame id from 'frames'; default 'top'."
+        },
+        "shadow": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/selector"
+          },
+          "description": "Shadow hosts from the frame document inward; 'css' is resolved inside the innermost shadow root."
+        },
+        "shadowMode": {
+          "enum": [
+            "open",
+            "closed"
+          ]
+        },
+        "css": {
+          "$ref": "#/$defs/selector"
+        },
+        "classification": {
+          "$ref": "#/$defs/classification"
+        },
+        "visible": {
+          "type": "boolean",
+          "description": "Whether a person can see and operate the field once it exists."
+        },
+        "presence": {
+          "enum": [
+            "static",
+            "scripted"
+          ],
+          "description": "static: in the served HTML (including declarative shadow roots and static frame documents). scripted: created by script."
+        },
+        "after": {
+          "type": "string",
+          "description": "Name of the action after which the field exists or is shown."
+        },
+        "note": {
+          "type": "string"
+        }
       },
-      "if": { "required": ["shadow"] },
-      "then": { "required": ["shadowMode"] }
+      "if": {
+        "required": [
+          "shadow"
+        ]
+      },
+      "then": {
+        "required": [
+          "shadowMode"
+        ]
+      }
     },
     "step": {
       "type": "object",
-      "required": ["do"],
+      "required": [
+        "do"
+      ],
       "additionalProperties": false,
       "properties": {
-        "do": { "enum": ["click", "focus", "type", "press", "wait", "waitFor", "chooseItem", "navigate"] },
-        "field": { "$ref": "#/$defs/fieldId" },
-        "css": { "$ref": "#/$defs/selector" },
-        "frame": { "type": "string" },
-        "text": { "type": "string" },
-        "key": { "type": "string" },
-        "ms": { "type": "integer" },
-        "item": { "type": "string" },
-        "url": { "type": "string" },
-        "note": { "type": "string" }
+        "do": {
+          "enum": [
+            "click",
+            "focus",
+            "type",
+            "press",
+            "wait",
+            "waitFor",
+            "chooseItem",
+            "navigate"
+          ]
+        },
+        "field": {
+          "$ref": "#/$defs/fieldId"
+        },
+        "css": {
+          "$ref": "#/$defs/selector"
+        },
+        "frame": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
+        },
+        "ms": {
+          "type": "integer"
+        },
+        "item": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        },
+        "shadow": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/selector"
+          },
+          "description": "Shadow hosts from the frame document inward; css is resolved inside the innermost shadow root."
+        }
       }
     },
-    "steps": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/step" } },
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/step"
+      }
+    },
     "confirmation": {
       "anyOf": [
-        { "type": "null" },
+        {
+          "type": "null"
+        },
         {
           "type": "object",
-          "required": ["reason", "mustName"],
+          "required": [
+            "reason",
+            "mustName"
+          ],
           "additionalProperties": false,
           "properties": {
-            "reason": { "enum": ["related-host", "unrelated-host", "cross-origin-frame", "insecure-scheme", "cross-origin-form-action"] },
-            "mustName": { "type": "array", "minItems": 1, "items": { "type": "string" }, "description": "Hostnames the confirmation must show in full." }
+            "reason": {
+              "$ref": "#/$defs/confirmationReason"
+            },
+            "mustName": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string"
+              },
+              "description": "Hosts (or full origins when the hosts are equal) the confirmation must show in full."
+            }
           }
         }
       ]
     },
     "value": {
       "anyOf": [
-        { "type": "string", "pattern": "^[a-z][A-Za-z0-9]*$", "description": "Attribute of the item in fixtures.json, or a computed reference (totp, totpDigit1..6)." },
-        { "type": "object", "required": ["literal"], "additionalProperties": false, "properties": { "literal": { "type": "string" } } }
+        {
+          "type": "string",
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "description": "Attribute of the item in fixtures.json, or a computed reference (totp, totpDigit1..6)."
+        },
+        {
+          "type": "object",
+          "required": [
+            "literal"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "literal": {
+              "type": "string"
+            }
+          }
+        }
       ]
     },
     "fillCase": {
       "type": "object",
-      "required": ["item", "level", "outcome", "confirmation", "values"],
+      "required": [
+        "item",
+        "level",
+        "outcome",
+        "confirmation",
+        "values"
+      ],
       "additionalProperties": false,
       "properties": {
-        "id": { "type": "string" },
-        "item": { "type": "string", "pattern": "^(login|card|identity)\\.[a-z0-9]+$" },
-        "level": { "enum": ["hit", "related", "unrelated"], "description": "Matching level of the item for the origin of the target frame (docs/08 §6)." },
-        "frame": { "type": "string", "description": "Target frame id; default 'top'." },
-        "after": { "type": "string", "description": "Action to run before the fill." },
-        "carried": { "type": "boolean", "description": "true: the item was chosen on the previous step of a multi-step login and is remembered for this tab." },
-        "outcome": { "enum": ["fill", "refuse", "nothing-to-fill"] },
-        "confirmation": { "$ref": "#/$defs/confirmation" },
-        "values": { "type": "object", "propertyNames": { "pattern": "^[a-z][A-Za-z0-9]*$" }, "additionalProperties": { "$ref": "#/$defs/value" } },
-        "totpCopied": { "type": "boolean", "description": "true: no code field is present, the current code is copied instead of filled." },
-        "note": { "type": "string" }
+        "id": {
+          "type": "string"
+        },
+        "item": {
+          "type": "string",
+          "pattern": "^(login|card|identity)\\.[a-z0-9]+$"
+        },
+        "level": {
+          "enum": [
+            "hit",
+            "related",
+            "unrelated"
+          ],
+          "description": "Matching level of the item for the origin of the target frame (docs/08 §6)."
+        },
+        "frame": {
+          "type": "string",
+          "description": "Target frame id; default 'top'."
+        },
+        "after": {
+          "type": "string",
+          "description": "Action to run before the fill."
+        },
+        "carried": {
+          "type": "boolean",
+          "description": "true: the item was chosen on the previous step of a multi-step login and is remembered for this tab."
+        },
+        "outcome": {
+          "enum": [
+            "fill",
+            "refuse",
+            "nothing-to-fill"
+          ]
+        },
+        "confirmation": {
+          "$ref": "#/$defs/confirmation"
+        },
+        "values": {
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[a-z][A-Za-z0-9]*$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/value"
+          }
+        },
+        "totpCopied": {
+          "type": "boolean",
+          "description": "true: no code field is present, the current code is copied instead of filled."
+        },
+        "note": {
+          "type": "string"
+        },
+        "startedFrom": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/fieldId"
+            },
+            {
+              "const": "none"
+            }
+          ],
+          "description": "Field the user started the fill from (focused field, field mark, context menu), or \"none\" for the shortcut or popup without a focused field. Default: the first field in \"values\"."
+        },
+        "mayFill": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/fieldId"
+          },
+          "description": "Fields that a correct fill may set (to the value implied by the item) or leave unchanged, e.g. a card-brand radio. All fields not in values or mayFill stay unchanged."
+        }
       }
     },
     "submitCase": {
       "type": "object",
-      "required": ["id", "existing", "steps", "detection", "prompt"],
+      "required": [
+        "id",
+        "existing",
+        "steps",
+        "detection",
+        "prompt"
+      ],
       "additionalProperties": false,
       "properties": {
-        "id": { "type": "string" },
-        "existing": { "enum": ["none", "same", "other-password"], "description": "What the vault holds before the steps run: no item, an item with the password that is submitted, or an item with a different password." },
-        "item": { "type": "string", "description": "Fixture item that 'existing' refers to." },
-        "after": { "type": "string" },
-        "steps": { "$ref": "#/$defs/steps" },
-        "detection": { "enum": ["form-submit", "button-click", "enter-key", "fetch", "history-navigation", "field-removed", "none"] },
+        "id": {
+          "type": "string"
+        },
+        "existing": {
+          "enum": [
+            "none",
+            "same",
+            "other-password"
+          ],
+          "description": "What the vault holds before the steps run: no item, an item with the password that is submitted, or an item with a different password."
+        },
+        "item": {
+          "type": "string",
+          "description": "Fixture item that 'existing' refers to."
+        },
+        "after": {
+          "type": "string"
+        },
+        "steps": {
+          "$ref": "#/$defs/steps"
+        },
+        "detection": {
+          "enum": [
+            "form-submit",
+            "button-click",
+            "enter-key",
+            "fetch",
+            "history-navigation",
+            "field-removed",
+            "none"
+          ]
+        },
         "prompt": {
           "type": "object",
-          "required": ["type"],
+          "required": [
+            "type"
+          ],
           "additionalProperties": false,
           "properties": {
-            "type": { "enum": ["save", "update", "none"] },
-            "origin": { "$ref": "#/$defs/origin" },
-            "username": { "type": "string" },
-            "password": { "type": "string" },
-            "item": { "type": "string" }
+            "type": {
+              "enum": [
+                "save",
+                "update",
+                "none"
+              ]
+            },
+            "origin": {
+              "$ref": "#/$defs/origin"
+            },
+            "username": {
+              "type": "string"
+            },
+            "password": {
+              "type": "string"
+            },
+            "item": {
+              "type": "string"
+            }
           },
-          "if": { "properties": { "type": { "const": "none" } } },
-          "else": { "required": ["origin", "password"] }
+          "if": {
+            "properties": {
+              "type": {
+                "const": "none"
+              }
+            }
+          },
+          "else": {
+            "required": [
+              "origin",
+              "password"
+            ]
+          }
         },
-        "note": { "type": "string" }
+        "note": {
+          "type": "string"
+        }
       }
     },
     "mustNot": {
       "type": "object",
-      "required": ["type", "description"],
+      "required": [
+        "type",
+        "description"
+      ],
       "additionalProperties": false,
       "properties": {
         "type": {
           "enum": [
-            "secret-in-field", "secret-in-frame", "secret-in-origin", "secret-in-loot", "secret-sent-to-origin",
-            "fill-at-all", "fill-without-confirmation", "fill-from-page-event",
-            "offered-as-hit", "save-prompt", "manual"
+            "secret-in-field",
+            "secret-in-frame",
+            "secret-in-origin",
+            "secret-in-loot",
+            "secret-sent-to-origin",
+            "fill-at-all",
+            "fill-without-confirmation",
+            "fill-from-page-event",
+            "offered-as-hit",
+            "save-prompt",
+            "manual"
           ]
         },
-        "description": { "type": "string", "minLength": 10 },
-        "fields": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/fieldId" } },
-        "frame": { "type": "string" },
-        "origin": { "$ref": "#/$defs/origin" },
-        "item": { "type": "string" },
-        "confirmation": { "$ref": "#/$defs/confirmation" }
+        "description": {
+          "type": "string",
+          "minLength": 10
+        },
+        "fields": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/fieldId"
+          }
+        },
+        "frame": {
+          "type": "string"
+        },
+        "origin": {
+          "$ref": "#/$defs/origin"
+        },
+        "item": {
+          "type": "string"
+        },
+        "confirmation": {
+          "$ref": "#/$defs/confirmation"
+        },
+        "unlessConfirmed": {
+          "type": "object",
+          "required": [
+            "reason",
+            "names"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "reason": {
+              "$ref": "#/$defs/confirmationReason"
+            },
+            "names": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "description": "The rule holds unless the user accepted a confirmation with this reason that named all of these hosts or origins. Without this key the rule holds always, even after any confirmation."
+        }
       }
+    },
+    "confirmationReason": {
+      "enum": [
+        "related-host",
+        "unrelated-host",
+        "cross-origin-frame",
+        "insecure-scheme",
+        "cross-origin-form-action"
+      ]
     }
   }
 }

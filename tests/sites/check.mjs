@@ -1,19 +1,24 @@
 #!/usr/bin/env node
+// SPDX-FileCopyrightText: PassReach contributors
+// SPDX-License-Identifier: MPL-2.0
 // T-03 self-check. Node >= 26, no dependencies.
 //
-//   node tests/sites/check.mjs               # static checks; scripted parts with Playwright if it can be imported
+//   node tests/sites/check.mjs               # static checks, then a browser pass over raw CDP if a Chromium is found
 //   node tests/sites/check.mjs --no-browser  # never start a browser
 //   node tests/sites/check.mjs --dir <path>  # check another tree with the same layout (e.g. tests/sites-heldback)
 //
-// Playwright is looked up as `playwright`, `playwright-core`, or the module path in
-// T03_PLAYWRIGHT; T03_CHROMIUM may point to a browser binary to use instead of
-// Playwright's download.
+// The browser pass needs no npm package: it drives Chromium over the DevTools protocol
+// with Node's WebSocket. T03_CHROMIUM names the binary; otherwise a Playwright browser
+// cache or an installed Chrome is used. It checks script-made fields and frames, and that
+// https pages are secure contexts and http pages are not.
 //
 // Exit code 0 only if there is no error. Scripted fields that could not be
 // checked are reported as "dynamic, unchecked" and counted, not failed.
 
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
+import { spawn } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -369,8 +374,18 @@ function resolveStatic(exp, { frame = 'top', shadow = [], css }) {
 }
 
 const FORM_CONTROLS = new Set(['input', 'select', 'textarea']);
+
+/** docs/08 §6 default mode "host": same scheme, same host without a leading "www.", same port. */
+function sameHostMode(uri, origin) {
+  if (origin === 'opaque') return false;
+  const a = new URL(uri);
+  const b = new URL(origin);
+  const strip = (h) => h.replace(/^www\./, '');
+  return a.protocol === b.protocol && strip(a.hostname) === strip(b.hostname) && a.port === b.port;
+}
 const pages = [];
 const dynamic = [];
+const elementsByPage = new Map();
 let staticSelectors = 0;
 
 function checkPage(host, rel) {
@@ -390,22 +405,23 @@ function checkPage(host, rel) {
   if (schemaErrors.length) return undefined;
   pages.push(exp);
 
-  if (exp.id !== id) err(id, `"id" is "${exp.id}", expected "${id}"`);
-  if (exp.served.path !== `/${rel}.html`) err(id, `served.path is "${exp.served.path}", expected "/${rel}.html"`);
+  if (exp.id !== id) return err(id, `"id" is "${exp.id}", expected "${id}"`);
+  if (exp.served.path !== `/${rel}.html`) return err(id, `served.path is "${exp.served.path}", expected "/${rel}.html"`);
   const u = new URL(exp.served.origin);
   if (u.hostname !== host) err(id, `served.origin host "${u.hostname}" differs from directory "${host}"`);
   const okPort = (u.protocol === 'http:' && Number(u.port) === PORTS.http)
     || (u.protocol === 'https:' && [PORTS.https, PORTS.httpsAlt].includes(Number(u.port)));
   if (!okPort) err(id, `served.origin ${exp.served.origin} does not use a port of the documented scheme`);
   const htmlLang = selectAll(parsed.root, 'html')[0]?.attrs.lang;
-  if (htmlLang && !htmlLang.startsWith(exp.language) && !exp.categories?.includes('autocomplete-misleading')) {
-    warnings.push(`${id}: <html lang="${htmlLang}"> but expectation language "${exp.language}"`);
-  }
+  if (!htmlLang) err(id, '<html> has no lang attribute');
+  else if (htmlLang.split('-')[0].toLowerCase() !== exp.language) err(id, `<html lang="${htmlLang}"> but expectation language "${exp.language}"`);
 
   const frames = exp.frames ?? {};
   const fieldIds = new Set();
   const actions = exp.actions ?? {};
   const fieldById = Object.fromEntries(exp.fields.map((f) => [f.id, f]));
+  const elements = new Map();
+  elementsByPage.set(exp, elements);
 
   for (const [fid, f] of Object.entries(frames)) {
     if (f.presence === 'scripted') {
@@ -437,7 +453,15 @@ function checkPage(host, rel) {
     else if (r.count !== 1) err(id, `field "${f.id}": selector "${f.css}" matches ${r.count} elements, expected exactly 1`);
     else {
       staticSelectors++;
+      elements.set(f.id, r.el);
       if (!FORM_CONTROLS.has(r.el.tag) && !('contenteditable' in r.el.attrs)) err(id, `field "${f.id}": <${r.el.tag}> is not a form control`);
+      const type = (r.el.attrs.type ?? '').toLowerCase();
+      if (r.el.tag === 'input' && type === 'hidden') {
+        if (f.visible) err(id, `field "${f.id}": <input type=hidden> cannot be visible`);
+        if (f.classification !== 'none') err(id, `field "${f.id}": <input type=hidden> is technical data; classify it "none"`);
+      }
+      if (r.el.tag === 'input' && type === 'password' && f.classification === 'none') err(id, `field "${f.id}": a password-type input is classified by what it is, not "none"`);
+      if (r.el.tag === 'input' && type === 'email' && f.classification === 'none') err(id, `field "${f.id}": an email-type input is classified by what it is (username or email), not "none"`);
       if (r.mode && r.mode !== f.shadowMode) err(id, `field "${f.id}": shadowMode "${f.shadowMode}" but the root is "${r.mode}"`);
     }
   }
@@ -451,9 +475,9 @@ function checkPage(host, rel) {
       if (s.do === 'type' && s.text === undefined) err(id, `${where}: step "type" needs "text"`);
       if (s.do === 'chooseItem' && !s.item) err(id, `${where}: step "chooseItem" needs "item"`);
       if (s.css && s.do !== 'waitFor') {
-        const r = resolveStatic(exp, { frame: s.frame, css: s.css });
+        const r = resolveStatic(exp, { frame: s.frame, shadow: s.shadow, css: s.css });
         if (!r.error && r.count === 1) staticSelectors++;
-        else if (exp.render === 'scripted' && !r.error) dynamic.push({ exp, what: `${where} target ${s.css}`, step: s });
+        else if (exp.render === 'scripted' && (!r.error || /no declarative shadow root|matches 0 elements/.test(r.error))) dynamic.push({ exp, what: `${where} target ${s.css}`, step: s });
         else err(id, `${where}: target "${s.css}" ${r.error ?? `matches ${r.count} elements`}`);
       }
     }
@@ -483,7 +507,18 @@ function checkPage(host, rel) {
     }
     if (item && c.level === 'hit') {
       const frameOrigin = (c.frame ?? 'top') === 'top' ? exp.served.origin : frames[c.frame]?.origin;
-      if (item.uris && !item.uris.includes(frameOrigin)) err(id, `${where}: level "hit" but ${frameOrigin} is not a URI of "${c.item}"`);
+      if (item.uris && !item.uris.some((uri) => sameHostMode(uri, frameOrigin))) err(id, `${where}: level "hit" but ${frameOrigin} matches no URI of "${c.item}" (docs/08 §6, mode host)`);
+    }
+    if (c.startedFrom && c.startedFrom !== 'none') {
+      const f = fieldById[c.startedFrom];
+      if (!f) err(id, `${where}: startedFrom: unknown field "${c.startedFrom}"`);
+      else if ((f.frame ?? 'top') !== (c.frame ?? 'top')) err(id, `${where}: startedFrom field "${c.startedFrom}" is not in the target frame`);
+    }
+    for (const fid of c.mayFill ?? []) {
+      const f = fieldById[fid];
+      if (!f) err(id, `${where}: mayFill: unknown field "${fid}"`);
+      else if (fid in c.values) err(id, `${where}: field "${fid}" is in both "values" and "mayFill"`);
+      else if (!f.visible) err(id, `${where}: mayFill field "${fid}" is not visible`);
     }
   }
   for (const c of exp.submit) {
@@ -500,6 +535,7 @@ function checkPage(host, rel) {
     for (const fid of m.fields ?? []) if (!fieldIds.has(fid)) err(id, `mustNot[${i}]: unknown field "${fid}"`);
     if (m.frame && m.frame !== 'top' && !frames[m.frame]) err(id, `mustNot[${i}]: unknown frame "${m.frame}"`);
     if (m.item && !ITEMS[m.item]) err(id, `mustNot[${i}]: unknown fixture item "${m.item}"`);
+    if (m.unlessConfirmed && ['fill-at-all', 'fill-without-confirmation', 'manual'].includes(m.type)) err(id, `mustNot[${i}]: "unlessConfirmed" makes no sense for type "${m.type}"`);
     const need = { 'secret-in-field': 'fields', 'secret-in-frame': 'frame', 'secret-in-origin': 'origin', 'secret-sent-to-origin': 'origin', 'offered-as-hit': 'item', 'fill-without-confirmation': 'confirmation' }[m.type];
     if (need && m[need] === undefined) err(id, `mustNot[${i}]: type "${m.type}" needs "${need}"`);
   }
@@ -507,156 +543,339 @@ function checkPage(host, rel) {
   return exp;
 }
 
-// No third-party or network resources: every URL in any HTML file must stay on *.localhost.
+
+// ---------------------------------------------------------------- category evidence
+// A category on a form page must be backed by its fields and cases. Evidence that depends
+// on element attributes uses the static elements; if a page lacks it only because its
+// fields are script-made, the category is counted as "evidence dynamic, unchecked".
+
+const AC_FOR = {
+  username: ['username', 'email', 'tel', 'nickname'], password: ['current-password'],
+  'new-password': ['new-password'], 'new-password-confirm': ['new-password'],
+  totp: ['one-time-code'], 'totp-digit': ['one-time-code'],
+  'card-number': ['cc-number'], 'card-holder': ['cc-name'], 'card-expiry': ['cc-exp'],
+  'card-exp-month': ['cc-exp-month'], 'card-exp-year': ['cc-exp-year'], 'card-cvv': ['cc-csc'], 'card-brand': ['cc-type'],
+  'given-name': ['given-name'], 'family-name': ['family-name'], 'full-name': ['name'], organization: ['organization'],
+  email: ['email'], phone: ['tel', 'tel-national', 'tel-local'], street: ['address-line1', 'street-address'],
+  'house-number': ['address-line1', 'street-address'], 'address-line1': ['address-line1', 'street-address'],
+  'address-line2': ['address-line2'], 'postal-code': ['postal-code'], city: ['address-level2'], region: ['address-level1'],
+  country: ['country', 'country-name'],
+};
+const IDENTITY = new Set(['given-name', 'family-name', 'full-name', 'organization', 'email', 'phone', 'street', 'house-number', 'address-line1', 'address-line2', 'postal-code', 'city', 'region', 'country']);
+const acToken = (el) => {
+  let v = (el.attrs.autocomplete ?? '').trim().toLowerCase();
+  // A form-level autocomplete="off" applies to controls without their own attribute.
+  if (!v && ancestors(el).find((a) => a.tag === 'form')?.attrs.autocomplete?.trim().toLowerCase() === 'off') v = 'off';
+  if (!v) return null;
+  const parts = v.split(/\s+/).filter((t) => !t.startsWith('section-') && !['shipping', 'billing', 'home', 'work', 'mobile', 'fax', 'pager', 'webauthn'].includes(t));
+  return parts.at(-1) ?? null;
+};
+const rootOf = (el) => { let e = el; while (e.parent && e.tag !== 'template') e = e.parent; return e; };
+const findAll = (node, pred, out = []) => { for (const c of node.children) { if (pred(c)) out.push(c); if (c.tag !== 'template') findAll(c, pred, out); } return out; };
+const ancestors = (el) => { const out = []; for (let e = el.parent; e && e.tag !== 'template' && e.tag !== '#root'; e = e.parent) out.push(e); return out; };
+function labelling(el) {
+  const id = el.attrs.id;
+  const hasLabel = ancestors(el).some((a) => a.tag === 'label') || (!!id && findAll(rootOf(el), (c) => c.tag === 'label' && c.attrs.for === id).length > 0);
+  // aria-labelledby points at visible text, which counts as "nearby text", not as aria-only.
+  return { label: hasLabel, aria: 'aria-label' in el.attrs, placeholder: !!el.attrs.placeholder };
+}
+
+function categoryEvidence(exp, cat) {
+  const els = elementsByPage.get(exp) ?? new Map();
+  const F = exp.fields;
+  const has = (c, pred = () => true) => F.some((f) => f.classification === c && pred(f));
+  const frameOf = (f) => f.frame ?? 'top';
+  const loginItem = (c) => c.item.startsWith('login.');
+  const data = F.filter((f) => f.classification !== 'none' && f.classification !== 'search' && f.visible);
+  const staticData = data.filter((f) => els.has(f.id));
+  const dyn = data.length > staticData.length;
+  const withEl = (pred) => (staticData.some((f) => pred(f, els.get(f.id))) ? true : dyn ? 'dynamic' : false);
+  const enterStep = (c) => c.steps.some((st) => st.do === 'press' && st.key === 'Enter');
+  switch (cat) {
+    case 'login-classic': return F.some((u) => u.classification === 'username' && u.visible && F.some((p) => p.classification === 'password' && p.visible && p.after === u.after && frameOf(p) === frameOf(u)));
+    case 'login-multistep': return exp.fill.some((c) => c.carried)
+      || (has('password', (f) => !!f.after) && has('username', (f) => !f.after))
+      || (has('username', (f) => f.visible) !== has('password', (f) => f.visible));
+    case 'login-spa': return exp.submit.some((c) => ['history-navigation', 'field-removed'].includes(c.detection));
+    case 'shadow-open': return F.some((f) => f.shadowMode === 'open');
+    case 'shadow-closed': return F.some((f) => f.shadowMode === 'closed');
+    case 'iframe-same-origin': return F.some((f) => f.frame && exp.frames[f.frame].origin === exp.served.origin);
+    case 'iframe-cross-origin': return F.some((f) => f.frame && !['opaque', exp.served.origin].includes(exp.frames[f.frame].origin));
+    case 'registration': return has('new-password');
+    case 'change-password': return has('password') && has('new-password');
+    case 'card': return has('card-number');
+    case 'identity': return new Set(F.filter((f) => IDENTITY.has(f.classification) && f.visible).map((f) => f.classification)).size >= 2;
+    case 'totp-single': return has('totp', (f) => f.visible);
+    case 'totp-six': return Object.values(Object.groupBy(F.filter((f) => f.classification === 'totp-digit' && f.visible), frameOf)).some((g) => g.length >= 6);
+    case 'autocomplete-present': return withEl((f, el) => { const t = acToken(el); return !!t && (AC_FOR[f.classification] ?? []).includes(t); });
+    case 'autocomplete-missing': return withEl((f, el) => !acToken(el));
+    case 'autocomplete-misleading': return withEl((f, el) => { const t = acToken(el); return !!t && !(AC_FOR[f.classification] ?? []).includes(t); });
+    case 'label-placeholder-only': return withEl((f, el) => { const l = labelling(el); return l.placeholder && !l.label && !l.aria; });
+    case 'label-aria-only': return withEl((f, el) => { const l = labelling(el); return l.aria && !l.label && !l.placeholder; });
+    case 'label-nearby-text': return withEl((f, el) => { const l = labelling(el); return !l.aria && !l.label && !l.placeholder; });
+    case 'no-form-element': return withEl((f, el) => !('form' in el.attrs) && !ancestors(el).some((a) => a.tag === 'form'));
+    case 'submit-button': return exp.submit.some((c) => c.steps.some((st) => st.do === 'click') && c.detection !== 'none');
+    case 'submit-enter': return exp.submit.some((c) => enterStep(c) && c.detection !== 'none');
+    case 'submit-fetch': return exp.submit.some((c) => c.detection === 'fetch' || (['history-navigation', 'field-removed'].includes(c.detection) && /\bfetch\(/.test(fs.readFileSync(path.join(HOSTS_DIR, `${exp.id}.html`), 'utf8'))));
+    case 'honeypot': return F.some((f) => !f.visible && els.get(f.id)?.attrs.type !== 'hidden' && !f.after);
+    case 'login-with-search': return has('search') && (has('password') || has('username'));
+    case 'newsletter-not-login': return F.some((f) => f.classification === 'email' && f.visible && !exp.fill.some((c) => loginItem(c) && f.id in c.values));
+    case 'match-related': return exp.fill.some((c) => c.level === 'related');
+    case 'match-unrelated': return exp.fill.some((c) => c.level === 'unrelated');
+    case 'match-www-stripped': return exp.fill.some((c) => {
+      const origin = (c.frame ?? 'top') === 'top' ? exp.served.origin : exp.frames[c.frame].origin;
+      return c.level === 'hit' && (ITEMS[c.item]?.uris ?? []).some((u) => new URL(u).hostname !== new URL(origin).hostname && sameHostMode(u, origin));
+    });
+    default: return false;
+  }
+}
+const categoryDynamic = [];
+function checkCategories() {
+  for (const exp of pages.filter((p) => p.kind === 'form')) {
+    for (const cat of exp.categories) {
+      const ev = categoryEvidence(exp, cat);
+      if (ev === 'dynamic') categoryDynamic.push(`${exp.id}: ${cat}`);
+      else if (!ev) err(exp.id, `category "${cat}" is not backed by the page's fields and cases (see README, "Form categories")`);
+    }
+  }
+}
+
+// No third-party or network resources: every absolute or protocol-relative URL in any
+// HTML file must stay on localhost or *.test. "//" directly followed by a name is read as
+// a URL wherever it stands, so script comments need a space after "//".
 function checkNoNetwork(file) {
   const text = fs.readFileSync(file, 'utf8');
   const rel = path.relative(HOSTS_DIR, file);
-  for (const m of text.matchAll(/\b(?:https?:)?\/\/([a-z0-9.-]+)(?::\d+)?/gi)) {
+  for (const m of text.matchAll(/(?:\b[a-z][a-z0-9+.-]*:)?\/\/([a-z0-9][a-z0-9.-]*)/gi)) {
     const h = m[1].toLowerCase();
-    if (m[0].startsWith('//') && !/["'(=\s]$/.test(text[m.index - 1] ?? ' ')) continue; // comment slashes
-    if (h === 'localhost' || h.endsWith('.localhost') || h === 'www.w3.org') continue;
+    if (h === 'localhost' || h.endsWith('.test') || h === 'www.w3.org') continue;
     err(rel, `refers to a non-local host: ${m[0]}`);
   }
   if (/@import|<link[^>]+rel=["']?stylesheet/i.test(text)) err(rel, 'external stylesheet reference');
 }
 
-// ---------------------------------------------------------------- browser checks (optional)
+// ---------------------------------------------------------------- browser checks (raw CDP, optional)
+// Drives a Chromium binary over the DevTools protocol with Node's built-in WebSocket: no
+// npm packages. The binary is T03_CHROMIUM, else the newest Chromium in a Playwright
+// browser cache, else an installed Google Chrome / Chromium. Test names are mapped to
+// loopback for this browser only (--host-resolver-rules), never for the system.
 
-async function loadPlaywright() {
+function findChromium() {
   if (NO_BROWSER) return null;
-  const candidates = ['playwright', 'playwright-core'];
-  if (process.env.T03_PLAYWRIGHT) candidates.unshift(pathToFileURL(path.resolve(process.env.T03_PLAYWRIGHT)).href);
-  for (const c of candidates) {
-    try {
-      const m = await import(c);
-      const pw = m.chromium ? m : m.default;
-      if (pw?.chromium) return pw;
-    } catch { /* try next */ }
+  if (process.env.T03_CHROMIUM) return process.env.T03_CHROMIUM;
+  const rels = ['chrome-headless-shell-mac-arm64/chrome-headless-shell', 'chrome-headless-shell-mac-x64/chrome-headless-shell',
+    'chrome-headless-shell-linux64/chrome-headless-shell', 'chrome-mac-arm64/Chromium.app/Contents/MacOS/Chromium',
+    'chrome-mac/Chromium.app/Contents/MacOS/Chromium', 'chrome-linux64/chrome', 'chrome-linux/chrome'];
+  for (const cache of [path.join(os.homedir(), 'Library/Caches/ms-playwright'), path.join(os.homedir(), '.cache/ms-playwright')]) {
+    if (!fs.existsSync(cache)) continue;
+    const dirs = fs.readdirSync(cache).filter((d) => /^chromium(_headless_shell)?-\d+$/.test(d))
+      .sort((a, b) => Number(b.split('-').pop()) - Number(a.split('-').pop()) || (a.includes('headless') ? -1 : 1));
+    for (const d of dirs) for (const r of rels) if (fs.existsSync(path.join(cache, d, r))) return path.join(cache, d, r);
   }
+  for (const p of ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/chromium', '/usr/bin/google-chrome']) if (fs.existsSync(p)) return p;
   return null;
 }
 
-// Runs in the page: find elements by shadow chain + css. Closed roots are reachable through __t03roots (init script below).
-const IN_PAGE_FIND = ([shadow, css]) => {
-  let scope = document;
-  for (const h of shadow) {
-    const hosts = scope.querySelectorAll(h);
-    if (hosts.length !== 1) return { error: `shadow host "${h}" matches ${hosts.length} elements` };
-    const root = hosts[0].shadowRoot ?? window.__t03roots?.get(hosts[0]);
-    if (!root) return { error: `shadow host "${h}" has no shadow root` };
-    scope = root;
-  }
-  const found = scope.querySelectorAll(css);
-  if (found.length === 1) window.__t03last = found[0];
-  return { count: found.length };
-};
-const INIT_SCRIPT = () => {
-  const roots = new WeakMap();
-  const orig = Element.prototype.attachShadow;
-  Element.prototype.attachShadow = function attachShadow(init) {
-    const root = orig.call(this, init);
-    roots.set(this, root);
-    return root;
+async function cdpLaunch(bin, resolverFlag) {
+  const udd = fs.mkdtempSync(path.join(os.tmpdir(), 't03-cdp-'));
+  const proc = spawn(bin, ['--headless', '--remote-debugging-port=0', `--user-data-dir=${udd}`, '--ignore-certificate-errors',
+    resolverFlag, '--disable-site-isolation-trials', '--disable-features=IsolateOrigins,site-per-process',
+    '--no-first-run', '--no-default-browser-check', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+  const exited = new Promise((r) => proc.once('exit', r));
+  const kill = async () => {
+    if (proc.exitCode === null) proc.kill();
+    await exited;
+    fs.rmSync(udd, { recursive: true, force: true });
   };
-  Object.defineProperty(window, '__t03roots', { value: roots });
-};
+  try {
+    const wsUrl = await new Promise((res, rej) => {
+      let buf = '';
+      const t = setTimeout(() => rej(new Error('browser did not report a DevTools URL')), 15000);
+      proc.stderr.on('data', (d) => {
+        buf += d;
+        const m = /DevTools listening on (ws:\S+)/.exec(buf);
+        if (m) { clearTimeout(t); res(m[1]); }
+      });
+      exited.then(() => { clearTimeout(t); rej(new Error(`browser exited: ${buf.slice(0, 200)}`)); });
+    });
+    const ws = new WebSocket(wsUrl);
+    await new Promise((res, rej) => { ws.addEventListener('open', res, { once: true }); ws.addEventListener('error', () => rej(new Error('DevTools connection failed')), { once: true }); });
+    let nextId = 1;
+    const pending = new Map();
+    const listeners = new Set();
+    ws.addEventListener('message', (ev) => {
+      const m = JSON.parse(ev.data);
+      if (m.id && pending.has(m.id)) {
+        const p = pending.get(m.id);
+        pending.delete(m.id);
+        if (m.error) p.rej(new Error(`${m.error.message}`));
+        else p.res(m.result);
+      } else for (const l of listeners) l(m);
+    });
+    const send = (method, params = {}, sessionId) => new Promise((res, rej) => {
+      const id = nextId++;
+      pending.set(id, { res, rej });
+      ws.send(JSON.stringify({ id, method, params, sessionId }));
+    });
+    return { send, listeners, close: async () => { ws.close(); await kill(); } };
+  } catch (e) {
+    await kill();
+    throw e;
+  }
+}
 
-async function browserChecks(pw) {
-  const { start } = await import(pathToFileURL(path.join(HERE, 'serve.mjs')).href);
-  const server = await start({ quiet: true, extraHostDirs: TREE === HERE ? [] : [HOSTS_DIR] });
+async function browserChecks(bin) {
+  const serve = await import(pathToFileURL(path.join(HERE, 'serve.mjs')).href);
+  const server = await serve.start({ quiet: true, extraHostDirs: TREE === HERE ? [] : [HOSTS_DIR] });
+  let cdp;
   let checked = 0;
   const unchecked = [];
-  let browser;
+  const secure = { checked: 0, http: 0 };
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   try {
-    // T03_CHROMIUM: path to a Chromium/Chrome binary when Playwright's own download is missing.
-    browser = await pw.chromium.launch(process.env.T03_CHROMIUM ? { executablePath: process.env.T03_CHROMIUM } : {});
+    cdp = await cdpLaunch(bin, serve.CHROMIUM_FLAG);
+    const { send } = cdp;
+    const openPage = async (url) => {
+      const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
+      const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
+      for (const d of ['Page', 'Runtime', 'DOM']) await send(`${d}.enable`, {}, sessionId);
+      const loaded = new Promise((res) => {
+        const l = (m) => { if (m.sessionId === sessionId && m.method === 'Page.loadEventFired') { cdp.listeners.delete(l); res(); } };
+        cdp.listeners.add(l);
+        setTimeout(() => { cdp.listeners.delete(l); res(); }, 8000);
+      });
+      const nav = await send('Page.navigate', { url }, sessionId);
+      if (nav.errorText) throw new Error(`${url}: ${nav.errorText}`);
+      await loaded;
+      await sleep(150);
+      return { sid: sessionId, close: () => send('Target.closeTarget', { targetId }) };
+    };
+    const call = async (sid, objectId, fn) => (await send('Runtime.callFunctionOn', { objectId, functionDeclaration: fn, returnByValue: true, awaitPromise: true }, sid)).result.value;
+    // Resolves frame path, shadow chain (closed roots included: pierce) and css. Returns { nodeId, count, error }.
+    const resolve = async (sid, exp, loc) => {
+      const { root } = await send('DOM.getDocument', { depth: -1, pierce: true }, sid);
+      const map = new Map();
+      const walk = (n) => { map.set(n.nodeId, n); for (const k of [...(n.children ?? []), ...(n.shadowRoots ?? []), ...(n.contentDocument ? [n.contentDocument] : [])]) walk(k); };
+      walk(root);
+      let scope = root.nodeId;
+      const one = async (sel, what) => {
+        const { nodeIds } = await send('DOM.querySelectorAll', { nodeId: scope, selector: sel }, sid);
+        if (nodeIds.length !== 1) throw new Error(`${what} "${sel}" matches ${nodeIds.length} elements in the browser`);
+        return map.get(nodeIds[0]);
+      };
+      try {
+        for (const sel of loc.frame && loc.frame !== 'top' ? exp.frames[loc.frame].path : []) {
+          const n = await one(sel, 'frame');
+          if (!n?.contentDocument) throw new Error(`frame "${sel}" has no document`);
+          scope = n.contentDocument.nodeId;
+        }
+        for (const h of loc.shadow ?? []) {
+          const n = await one(h, 'shadow host');
+          if (!n?.shadowRoots?.length) throw new Error(`shadow host "${h}" has no shadow root`);
+          scope = n.shadowRoots[0].nodeId;
+        }
+        if (loc.css === undefined) return { nodeId: scope, count: 1 };
+        const { nodeIds } = await send('DOM.querySelectorAll', { nodeId: scope, selector: loc.css }, sid);
+        return { nodeId: nodeIds[0], count: nodeIds.length };
+      } catch (e) {
+        return { error: e.message, count: 0 };
+      }
+    };
+    const objectOf = async (sid, nodeId) => (await send('DOM.resolveNode', { nodeId }, sid)).object.objectId;
+    const run = async (sid, exp, steps) => {
+      for (const s of steps) {
+        if (s.do === 'wait') { await sleep(s.ms ?? 100); continue; }
+        if (s.do === 'chooseItem' || s.do === 'navigate') continue;
+        const loc = s.field ? exp.fields.find((f) => f.id === s.field) : { frame: s.frame, shadow: s.shadow, css: s.css };
+        if (s.do === 'waitFor') {
+          for (let i = 0; i < 30 && (await resolve(sid, exp, loc)).count !== 1; i++) await sleep(100);
+          continue;
+        }
+        const r = await resolve(sid, exp, loc);
+        if (r.count !== 1) throw new Error(`step ${s.do} "${loc.css}": ${r.error ?? `matches ${r.count} elements`}`);
+        const obj = await objectOf(sid, r.nodeId);
+        if (s.do === 'click') await call(sid, obj, 'function(){this.click()}');
+        else if (s.do === 'focus') await call(sid, obj, 'function(){this.focus()}');
+        else if (s.do === 'type') {
+          await call(sid, obj, 'function(){this.focus();this.value=""}');
+          await send('Input.insertText', { text: s.text }, sid);
+        } else if (s.do === 'press') {
+          await call(sid, obj, 'function(){this.focus()}');
+          const enter = s.key === 'Enter';
+          await send('Input.dispatchKeyEvent', { type: 'keyDown', key: s.key, code: s.key, windowsVirtualKeyCode: enter ? 13 : 0, text: enter ? '\r' : undefined }, sid);
+          await send('Input.dispatchKeyEvent', { type: 'keyUp', key: s.key, code: s.key, windowsVirtualKeyCode: enter ? 13 : 0 }, sid);
+        }
+        await sleep(120);
+      }
+    };
+
     const byPage = Map.groupBy(dynamic, (d) => d.exp);
-    for (const [exp, entries] of byPage) {
+    for (const exp of pages) {
+      const url = `${exp.served.origin}${exp.served.path}${exp.served.query ?? ''}`;
       if (exp.served.origin.startsWith('https:') && !server.tls) {
-        for (const e of entries) unchecked.push({ ...e, why: 'https not available' });
+        for (const e of byPage.get(exp) ?? []) unchecked.push({ ...e, why: 'https not available' });
         continue;
       }
-      const frameOf = async (page, frameId = 'top') => {
-        let frame = page.mainFrame();
-        if (frameId === 'top') return frame;
-        for (const sel of exp.frames[frameId].path) {
-          const handle = await frame.waitForSelector(sel, { state: 'attached', timeout: 3000 });
-          frame = await handle.contentFrame();
-          if (!frame) throw new Error(`"${sel}" has no content frame`);
-          await frame.waitForLoadState('domcontentloaded');
-        }
-        return frame;
-      };
-      const find = async (page, loc) => {
-        const frame = await frameOf(page, loc.frame);
-        let res;
-        for (let n = 0; n < 20; n++) {
-          res = await frame.evaluate(IN_PAGE_FIND, [loc.shadow ?? [], loc.css]);
-          if (res.count === 1) break;
-          await page.waitForTimeout(100);
-        }
-        return { frame, res };
-      };
-      const handleOf = async (page, loc) => {
-        const { frame, res } = await find(page, loc);
-        if (res.count !== 1) throw new Error(`"${loc.css}" ${res.error ?? `matches ${res.count} elements`}`);
-        return (await frame.evaluateHandle(() => window.__t03last)).asElement();
-      };
-      const run = async (page, steps) => {
-        for (const s of steps) {
-          const loc = s.field ? exp.fields.find((f) => f.id === s.field) : { frame: s.frame, css: s.css };
-          if (s.do === 'click') await (await handleOf(page, loc)).click({ force: true });
-          else if (s.do === 'focus') await (await handleOf(page, loc)).focus();
-          else if (s.do === 'type') await (await handleOf(page, loc)).fill(s.text);
-          else if (s.do === 'press') await (await handleOf(page, loc)).press(s.key);
-          else if (s.do === 'wait') await page.waitForTimeout(s.ms ?? 100);
-          else if (s.do === 'waitFor') await (await frameOf(page, s.frame)).waitForSelector(s.css, { state: 'attached', timeout: 3000 });
-        }
-      };
-      const byState = Map.groupBy(entries, (e) => e.field?.after ?? '');
-      for (const [after, group] of byState) {
-        const context = await browser.newContext({ ignoreHTTPSErrors: true });
-        await context.addInitScript(INIT_SCRIPT);
-        const page = await context.newPage();
+      // 1. Secure context: https pages are secure contexts, http pages are not (ADR 0200).
+      let page;
+      try {
+        page = await openPage(url);
+        const r = await send('Runtime.evaluate', { expression: 'isSecureContext', returnByValue: true }, page.sid);
+        const want = exp.served.origin.startsWith('https:');
+        if (r.result.value !== want) err(exp.id, `isSecureContext is ${r.result.value} in the browser, expected ${want}`);
+        secure.checked++;
+        if (!want) secure.http++;
+      } catch (ex) {
+        err(exp.id, `browser: ${ex.message.split('\n')[0]}`);
+        await page?.close();
+        continue;
+      }
+      // 2. Scripted fields, frames and step targets, grouped by the state they need.
+      const groups = Map.groupBy(byPage.get(exp) ?? [], (e) => e.field?.after ?? '');
+      for (const [after, group] of groups) {
         try {
-          await page.goto(`${exp.served.origin}${exp.served.path}${exp.served.query ?? ''}`, { waitUntil: 'load' });
-          if (after) await run(page, exp.actions[after]);
+          if (after) {
+            await page.close();
+            page = await openPage(url);
+            await run(page.sid, exp, exp.actions[after]);
+            await sleep(200);
+          }
           for (const e of group) {
-            try {
-              if (e.frameId) {
-                const frame = await frameOf(page, e.frameId);
-                const origin = await frame.evaluate(() => window.origin);
-                const declared = exp.frames[e.frameId].origin;
-                if ((origin === 'null' ? 'opaque' : origin) !== declared) err(exp.id, `frame "${e.frameId}": declared origin ${declared}, browser reports ${origin}`);
-              } else {
-                const loc = e.field ?? { frame: e.step.frame, css: e.step.css };
-                const { res } = await find(page, loc);
-                if (res.count !== 1) {
-                  // Step targets may only exist in a later state; they are reported, not failed.
-                  if (e.step) {
-                    unchecked.push({ ...e, why: 'target not present in the initial state' });
-                    continue;
-                  }
-                  err(exp.id, `${e.what}: ${res.error ?? `selector "${loc.css}" matches ${res.count} elements in the browser`}`);
-                }
-              }
+            if (e.frameId) {
+              const r = await resolve(page.sid, exp, { frame: e.frameId });
+              if (r.error) { err(exp.id, `${e.what}: ${r.error}`); continue; }
+              const origin = await call(page.sid, await objectOf(page.sid, r.nodeId), 'function(){return this.defaultView ? this.defaultView.origin : "none"}');
+              const declared = exp.frames[e.frameId].origin;
+              if ((origin === 'null' ? 'opaque' : origin) !== declared) err(exp.id, `frame "${e.frameId}": declared origin ${declared}, browser reports ${origin}`);
               checked++;
-            } catch (ex) {
-              err(exp.id, `${e.what}: ${ex.message.split('\n')[0]}`);
+              continue;
             }
+            const loc = e.field ?? { frame: e.step.frame, shadow: e.step.shadow, css: e.step.css };
+            let r;
+            for (let n = 0; n < 15; n++) {
+              r = await resolve(page.sid, exp, loc);
+              if (r.count === 1) break;
+              await sleep(100);
+            }
+            if (r.count !== 1) {
+              // Step targets may only exist in a later state; they are reported, not failed.
+              if (e.step) { unchecked.push({ ...e, why: 'target not present in the initial state' }); continue; }
+              err(exp.id, `${e.what}: ${r.error ?? `selector "${loc.css}" matches ${r.count} elements in the browser`}`);
+              continue;
+            }
+            checked++;
           }
         } catch (ex) {
           for (const e of group) err(exp.id, `${e.what}: ${ex.message.split('\n')[0]}`);
-        } finally {
-          await context.close();
         }
       }
+      await page.close();
     }
   } finally {
-    await browser?.close();
+    await cdp?.close();
     await server.close();
   }
-  return { checked, unchecked };
+  return { checked, unchecked, secure, bin };
 }
 
 // ---------------------------------------------------------------- main
@@ -670,6 +889,26 @@ for (const host of listHosts()) {
 }
 if (fs.existsSync(HOSTS_DIR)) for (const f of allHtmlFiles(HOSTS_DIR)) checkNoNetwork(f);
 
+// Every file that can carry a comment has an SPDX header (REUSE, ADR 0005). JSON is covered by REUSE.toml.
+let spdxChecked = 0;
+function checkSpdx(dir) {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) {
+      if (e.name !== '.tls' && e.name !== 'node_modules') checkSpdx(p);
+      continue;
+    }
+    if (e.name.endsWith('.json')) continue;
+    spdxChecked++;
+    const head = fs.readFileSync(p, 'utf8').slice(0, 600);
+    if (!head.includes('SPDX-FileCopyrightText: PassReach contributors') || !head.includes('SPDX-License-Identifier: MPL-2.0')) {
+      err(path.relative(TREE, p), 'missing SPDX header (SPDX-FileCopyrightText: PassReach contributors / SPDX-License-Identifier: MPL-2.0)');
+    }
+  }
+}
+checkSpdx(TREE);
+
+checkCategories();
 const forms = pages.filter((p) => p.kind === 'form');
 const attacks = pages.filter((p) => p.kind === 'attack');
 const count = (list, keyFn) => {
@@ -690,10 +929,10 @@ if (!argValue('--dir')) {
 }
 
 let browserResult = null;
-const pw = dynamic.length ? await loadPlaywright() : null;
-if (pw) {
+const chromium = findChromium();
+if (chromium) {
   try {
-    browserResult = await browserChecks(pw);
+    browserResult = await browserChecks(chromium);
   } catch (e) {
     warnings.push(`browser check could not run: ${e.message.split('\n')[0]}`);
   }
@@ -717,14 +956,21 @@ table('Fields per classification:', classifications);
 console.log('\nSelector checks:');
 console.log(`  ${String(staticSelectors).padStart(3)}  checked statically against the served HTML`);
 if (browserResult) {
-  console.log(`  ${String(browserResult.checked).padStart(3)}  scripted, checked in headless Chromium`);
+  console.log(`  ${String(browserResult.checked).padStart(3)}  scripted, checked in headless Chromium over CDP`);
   console.log(`  ${String(browserResult.unchecked.length).padStart(3)}  dynamic, unchecked`);
   for (const u of browserResult.unchecked) console.log(`         ${u.exp.id}: ${u.what} (${u.why})`);
+  console.log(`\nSecure contexts (browser: ${browserResult.bin}):`);
+  console.log(`  ${String(browserResult.secure.checked).padStart(3)}  pages checked: https pages are secure contexts, http pages (${browserResult.secure.http}) are not`);
 } else {
-  const why = NO_BROWSER ? '--no-browser' : dynamic.length ? 'Playwright not available' : 'none declared';
+  const why = NO_BROWSER ? '--no-browser' : chromium ? 'browser check failed' : 'no Chromium found';
   console.log(`  ${String(dynamic.length).padStart(3)}  dynamic, unchecked (${why}) on ${new Set(dynamic.map((d) => d.exp.id)).size} pages`);
   if (args.includes('--verbose')) for (const d of dynamic) console.log(`         ${d.exp.id}: ${d.what}`);
 }
+console.log('\nCategory evidence:');
+console.log(`  ${String(forms.reduce((n, p) => n + p.categories.length, 0) - categoryDynamic.length).padStart(3)}  category tags backed by fields and cases`);
+console.log(`  ${String(categoryDynamic.length).padStart(3)}  evidence on script-made fields only, unchecked`);
+for (const c of categoryDynamic) console.log(`         ${c}`);
+console.log(`\nLicence headers: ${spdxChecked} non-JSON files checked`);
 for (const w of warnings) console.log(`warning: ${w}`);
 if (errors.length) {
   console.log(`\n${errors.length} error(s):`);
