@@ -1,0 +1,80 @@
+{
+  "script": "critique round 1: /private/tmp/f03g-critic/mine/chrome-attack.mjs, run unchanged except: imports pointed at this spike's run/ and node_modules, oracle names mapped (shareA/shareB -> shareAHex/shareBHex, getShare/putShare/wipe -> getHold/putHold/wipeHold, status.urkHex -> status.oracle.urkHex, IndexedDB key shareB -> hold, share A compared as stored byte array)",
+  "ranAgainst": "ext/ at commit 3df87e8",
+  "output": {
+    "broadcast": {
+      "shareB": "8a458639e8955d100256fa2827531cd7742bc19c98a7523bb211d9f6029ea8db",
+      "eavesdropperSaw": [
+        {
+          "m": {
+            "op": "unlock",
+            "variant": "split-offscreen"
+          },
+          "from": "chrome-extension://alcgkiiapckcoeaghpodkgnmlbkhdbem/probe.html"
+        }
+      ],
+      "sawShareB": false
+    },
+    "p2AsksOffscreen": {
+      "error": "Error: unknown op getHold\n    at handle (chrome-extension://alcgkiiapckcoeaghpodkgnmlbkhdbem/background.js:559:13)"
+    },
+    "p2GetViews": [
+      "chrome-extension://alcgkiiapckcoeaghpodkgnmlbkhdbem/probe.html",
+      "chrome-extension://alcgkiiapckcoeaghpodkgnmlbkhdbem/probe.html?eavesdropper",
+      "chrome-extension://alcgkiiapckcoeaghpodkgnmlbkhdbem/offscreen.html"
+    ],
+    "p2OffscreenApi": "object",
+    "p2Contexts": [
+      "BACKGROUND undefined",
+      "TAB chrome-extension://alcgkiiapckcoeaghpodkgnmlbkhdbem/probe.html",
+      "TAB chrome-extension://alcgkiiapckcoeaghpodkgnmlbkhdbem/probe.html?eavesdropper",
+      "OFFSCREEN_DOCUMENT chrome-extension://alcgkiiapckcoeaghpodkgnmlbkhdbem/offscreen.html"
+    ],
+    "contentScript": {
+      "context": "PassReach F-03g probe",
+      "toOffscreenGetShare": {
+        "error": "sender not allowed"
+      },
+      "toOffscreenPutShare": {
+        "error": "sender not allowed"
+      },
+      "toBackgroundStatus": {
+        "error": "sender not allowed"
+      },
+      "toOffscreenWipe": {
+        "error": "sender not allowed"
+      }
+    },
+    "afterCsAttemptsRestart": {
+      "unlocked": true,
+      "sameUrk": true
+    },
+    "diskWhileUnlocked": {
+      "files": 171,
+      "hits": {
+        "shareAhex": [],
+        "shareBhex": [],
+        "shareAraw": [],
+        "shareBraw": [],
+        "urkHex": [],
+        "urkRaw": []
+      }
+    },
+    "mismatch": {
+      "unlocked": false,
+      "sameUrk": false,
+      "restore": {
+        "state": "locked",
+        "variant": "split-idb",
+        "why": "hold id mismatch",
+        "restoreMs": 2.9000000953674316,
+        "sinceScriptStartMs": 3.100000023841858
+      }
+    },
+    "offscreenGone": {
+      "unlocked": false,
+      "why": "share B unavailable: no-offscreen",
+      "slotLeftInSession": false
+    }
+  }
+}

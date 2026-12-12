@@ -1,0 +1,15 @@
+{
+  "script": "critique round 1: /private/tmp/f03g-critic/mine/chrome-views.mjs, run unchanged except: imports pointed at this spike's run/ and node_modules, oracle names mapped (shareA/shareB -> shareAHex/shareBHex, getShare/putShare/wipe -> getHold/putHold/wipeHold, status.urkHex -> status.oracle.urkHex, IndexedDB key shareB -> hold, share A compared as stored byte array)",
+  "ranAgainst": "ext/ at commit 3df87e8",
+  "output": {
+    "shareB": "36b965258ce349108209fd9f7818c39ad99ad79ccd4460a9f1cc73fb65e03c0c",
+    "viaGetViewsHandle": {
+      "href": "chrome-extension://ljnjhjlfmdanhmpbjmnkgpbeefdmciek/offscreen.html",
+      "extraGlobals": [],
+      "hasChrome": "object",
+      "onMessage": "object",
+      "canTouchDom": true
+    },
+    "match": false
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "script": "critique round 1: /private/tmp/f03g-critic/mine/chrome-views2.mjs, run unchanged except: imports pointed at this spike's run/ and node_modules, oracle names mapped (shareA/shareB -> shareAHex/shareBHex, getShare/putShare/wipe -> getHold/putHold/wipeHold, status.urkHex -> status.oracle.urkHex, IndexedDB key shareB -> hold, share A compared as stored byte array)",
+  "ranAgainst": "ext/ at commit 3df87e8",
+  "output": {
+    "shareB": "fb3755fec975915f99142bc2a785e024e7290f2706e47fde87c14a5065e9fa1a",
+    "restoredOk": true,
+    "loot": [],
+    "attackerGotShareB": false,
+    "attackerGotShareA": true
+  }
+}
