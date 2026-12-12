@@ -429,4 +429,4 @@ export const sigilStrokes = ["#15110D","#15110D","#15110D","#15110D","#15110D","
 export const fontSizes = {"xs":12,"sm":13,"md":14,"lg":16,"xl":20,"2xl":28,"3xl":40} as const;
 export const space = {"1":4,"2":8,"3":12,"4":16,"6":24,"8":32} as const;
 export const radius = {"control":10,"card":14,"chip":9999,"sigil":"28%","key":4} as const;
-export const motion = {"state":120,"layer":200,"unfold":320,"tick":250,"toast":30000,"hint":6000,"feedback":2000,"curve":"cubic-bezier(.2,.8,.2,1)"} as const;
+export const motion = {"state":120,"layer":200,"unfold":320,"tick":250,"toast":30000,"hint":6000,"feedback":2000,"guard":500,"curve":"cubic-bezier(.2,.8,.2,1)"} as const;
