@@ -219,3 +219,21 @@ async fn logout_with_a_body_is_bad_request() {
     client.post("/v1/auth/logout", &[]).await.ok_empty();
     client.get("/v1/account").await.err("Unauthorized");
 }
+
+/// A mock configured with a page size above 500 advertises and serves 500
+/// (api.md §1.5); 0 becomes 1.
+#[tokio::test]
+async fn configured_page_size_is_clamped_to_1_to_500() {
+    for (asked, served) in [(1000, 500), (501, 500), (0, 1)] {
+        let config = pr_mock_server::Config {
+            limits: pr_mock_server::domain::Limits {
+                page: asked,
+                ..pr_mock_server::domain::Limits::default()
+            },
+            ..pr_mock_server::Config::default()
+        };
+        let env = Env::start_with(config).await;
+        require!(env, Cap::Config);
+        assert_eq!(env.limit(8), served, "page size {asked}");
+    }
+}
