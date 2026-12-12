@@ -631,6 +631,7 @@
             "fetch",
             "history-navigation",
             "field-removed",
+            "auto-send",
             "none"
           ]
         },

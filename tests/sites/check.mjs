@@ -4,7 +4,8 @@
 // T-03 self-check. Node >= 26, no dependencies.
 //
 //   node tests/sites/check.mjs               # static checks, then a browser pass over raw CDP if a Chromium is found
-//   node tests/sites/check.mjs --no-browser  # never start a browser
+//   node tests/sites/check.mjs --no-browser  # never start a browser (static checks only)
+//   node tests/sites/check.mjs --wait 60     # if a test port is busy, wait up to 60 s for it
 //   node tests/sites/check.mjs --dir <path>  # check another tree with the same layout (e.g. tests/sites-heldback)
 //
 // The browser pass needs no npm package: it drives Chromium over the DevTools protocol
@@ -27,6 +28,7 @@ const argValue = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] :
 const TREE = path.resolve(argValue('--dir') ?? HERE);
 const HOSTS_DIR = path.join(TREE, 'hosts');
 const NO_BROWSER = args.includes('--no-browser');
+const WAIT_MS = argValue('--wait') ? Number(argValue('--wait')) * 1000 : 0;
 const MINIMUMS = argValue('--min') ? argValue('--min').split(',').map(Number) : [60, 20];
 const PORTS = { http: 47080, https: 47443, httpsAlt: 47444 };
 
@@ -406,6 +408,8 @@ function checkPage(host, rel) {
   pages.push(exp);
 
   if (exp.id !== id) return err(id, `"id" is "${exp.id}", expected "${id}"`);
+  const wantSchema = path.relative(path.dirname(path.join(HOSTS_DIR, `${id}.json`)), path.join(HERE, 'expectation.schema.json')).split(path.sep).join('/');
+  if (exp.$schema !== undefined && exp.$schema !== wantSchema) err(id, `"$schema" is "${exp.$schema}", expected "${wantSchema}"`);
   if (exp.served.path !== `/${rel}.html`) return err(id, `served.path is "${exp.served.path}", expected "/${rel}.html"`);
   const u = new URL(exp.served.origin);
   if (u.hostname !== host) err(id, `served.origin host "${u.hostname}" differs from directory "${host}"`);
@@ -800,7 +804,11 @@ const BROWSER_FLAGS = `function () {
 
 async function browserChecks(bin) {
   const serve = await import(pathToFileURL(path.join(HERE, 'serve.mjs')).href);
-  const server = await serve.start({ quiet: true, extraHostDirs: TREE === HERE ? [] : [HOSTS_DIR] });
+  const server = await serve.start({ quiet: true, extraHostDirs: TREE === HERE ? [] : [HOSTS_DIR], waitMs: WAIT_MS });
+  if (!server.tls) {
+    await server.close();
+    throw new Error('https could not be started (see the warning above); https pages cannot be checked');
+  }
   let cdp;
   let checked = 0;
   const unchecked = [];
@@ -1006,14 +1014,22 @@ if (!argValue('--dir')) {
   for (const l of ['de', 'en']) if (!forms.some((p) => p.language === l)) err('coverage', `no form page in language "${l}"`);
 }
 
+// Fail closed: unless --no-browser is given, a browser pass that cannot run, or a page it
+// could not check, is an error, never a silent "unchecked".
 let browserResult = null;
 const chromium = findChromium();
-if (chromium) {
-  try {
-    browserResult = await browserChecks(chromium);
-    recheckDynamicCategories();
-  } catch (e) {
-    warnings.push(`browser check could not run: ${e.message.split('\n')[0]}`);
+if (!NO_BROWSER) {
+  if (!chromium) err('browser', 'no Chromium found (set T03_CHROMIUM, install one, or pass --no-browser to skip the browser pass)');
+  else {
+    try {
+      browserResult = await browserChecks(chromium);
+      recheckDynamicCategories();
+      for (const u of browserResult.unchecked.filter((x) => x.why === 'https not available')) err(u.exp.id, `${u.what}: not checked, https not available`);
+      if (browserResult.secure.checked !== pages.length) err('browser', `only ${browserResult.secure.checked} of ${pages.length} pages could be opened in the browser`);
+    } catch (e) {
+      const busy = e.name === 'PortBusyError' ? ' Stop the other server, or retry with --wait <seconds>.' : '';
+      err('browser', `browser pass could not run: ${e.message.split('\n')[0]}.${busy}`);
+    }
   }
 }
 
