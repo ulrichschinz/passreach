@@ -1,0 +1,68 @@
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: MPL-2.0
+
+### Einrichtung (docs/09 §6.5, docs/07 §4.1). Fünf Schritte, je eine Hauptaktion.
+
+## Rahmen
+
+setup-title = Einrichtung
+# $step, $total (Zahlen)
+setup-progress = Schritt { $step } von { $total }
+setup-next = Weiter
+setup-back = Zurück
+setup-step-server = Server verbinden
+setup-step-password = Master-Passwort
+setup-step-kit = Notfallkit
+setup-step-home-seal = Heimsiegel
+setup-step-quick = Schnell entsperren und Import
+
+## Schritt 1: Server verbinden
+
+setup-server-intro = Füge den Einladungslink ein, den du von passreach-admin bekommen hast.
+setup-server-link-label = Einladungslink
+setup-server-connect = Verbinden
+setup-server-link-unusable = Mit diesem Link kann { -brand-name } nichts anfangen. Kopiere ihn noch einmal vollständig.
+setup-server-link-expired = Diese Einladung gilt nicht mehr. Eine Einladung hält sieben Tage. Lass dir eine neue geben.
+setup-server-fingerprint-intro = Das ist der Fingerabdruck deines Servers. Vergleiche die vier Wortgruppen mit der Ausgabe von passreach-admin.
+setup-server-fingerprint-match = Stimmt überein
+setup-server-fingerprint-mismatch = Stimmt nicht überein
+setup-server-mismatch-help = Dann verbinde dich nicht. Prüfe den Link und sprich mit der Person, die den Server betreibt.
+
+## Schritt 2: Master-Passwort
+
+setup-password-intro = Mit dem Master-Passwort entsperrst du deinen Tresor. Niemand kann es zurücksetzen, auch der Server nicht.
+setup-password-label = Master-Passwort
+setup-password-repeat = Master-Passwort wiederholen
+setup-password-different = Die beiden Eingaben sind nicht gleich.
+# $min (Zahl) – Mindestlänge.
+setup-password-too-short = Das Master-Passwort braucht mindestens { $min } Zeichen.
+
+## Schritt 3: Notfallkit
+
+setup-kit-intro = Das Notfallkit ist dein Weg zurück, wenn alle Geräte weg sind. Bewahre es auf Papier oder als Datei an einem sicheren Ort auf.
+setup-kit-print = Notfallkit drucken
+setup-kit-save = Notfallkit als Datei speichern
+setup-kit-confirm = Ich habe das Notfallkit sicher aufbewahrt.
+setup-kit-confirm-first = Bestätige zuerst, dass du das Notfallkit aufbewahrt hast.
+
+## Schritt 4: Heimsiegel
+
+setup-home-seal-intro = Das ist dein Heimsiegel. Es erscheint bei jedem Entsperren auf diesem Gerät.
+setup-home-seal-note = Es macht das Entsperren vertraut, schützt aber nicht. Gib dein Master-Passwort nur in { -brand-name } ein, nie auf einer Webseite.
+
+## Schritt 5: Schnell entsperren und Import
+
+setup-quick-intro = Du kannst dieses Gerät schneller entsperren. Das ist freiwillig.
+setup-quick-pin = PIN einrichten
+setup-quick-passkey = Passkey einrichten
+setup-later = Später
+setup-import-offer = Hast du Passwörter in einem anderen Programm? Du kannst sie jetzt übernehmen.
+setup-import = Importieren
+setup-done = Fertig. Dein Tresor ist bereit.
+setup-done-action = Tresor öffnen
+
+## Weiteres Gerät hinzufügen (docs/07 §4.1, Punkt 3)
+
+pair-title = Gerät hinzufügen
+pair-safety-number-intro = Vergleiche die Sicherheitsnummer auf beiden Geräten. Die Ziffern müssen genau gleich sein.
+pair-mismatch-help = Dann brich hier ab. Jemand könnte versuchen, sich als dein Gerät auszugeben.

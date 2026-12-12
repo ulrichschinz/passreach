@@ -209,6 +209,11 @@ ext-dev browser="firefox": ext-build
 
 # --- Repository ------------------------------------------------------------------
 
+# User texts in i18n/: same keys and variables in de and en, no exclamation
+# marks, terms from i18n/terms.toml (ADR 0421).
+i18n:
+    cargo run --quiet --locked --package pr-i18n --features check --bin pr-i18n-check -- i18n
+
 # Every file has licence and copyright information (REUSE).
 reuse:
     reuse lint
@@ -227,5 +232,5 @@ fuzz-long:
 # --- Everything CI runs -------------------------------------------------------------
 
 # Run every check CI runs. The fast repository checks come first.
-ci: reuse lint-config npm-pins fmt-check lint test deny audit vet coverage wasm vectors ext-build ext-lint ext-typecheck ext-audit webext-audit ext-test
+ci: reuse lint-config npm-pins i18n fmt-check lint test deny audit vet coverage wasm vectors ext-build ext-lint ext-typecheck ext-audit webext-audit ext-test
     @echo "ci: all checks passed."

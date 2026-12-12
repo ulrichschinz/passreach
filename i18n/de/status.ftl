@@ -1,0 +1,31 @@
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: MPL-2.0
+
+### Statusfaden und Diagnose (docs/09 §6.6, docs/07 §4.5).
+
+## Statusfaden: Punkt und Wort links am unteren Rand.
+
+status-connected = verbunden
+# $count (Zahl) – Änderungen, die der Server noch nicht hat.
+status-pending = { $count } ausstehend
+status-offline = offline — Änderungen werden nachgereicht
+status-untrusted = Server-Antworten werden abgelehnt
+status-untrusted-action = Was tun?
+status-locked = gesperrt
+status-open-diagnosis = Verbindung prüfen
+
+## Diagnose: die Schritte, die ein Browser beobachten kann.
+
+diag-title = Verbindung prüfen
+diag-step-reachable = Server erreichbar
+diag-step-secure = Sichere Verbindung
+diag-step-identity = Server-Identität
+diag-step-login = Anmeldung
+diag-step-vault = Stand des Tresors
+diag-ok = In Ordnung.
+diag-skipped = Nicht geprüft, weil ein Schritt davor fehlt.
+diag-vault-current = Dein Tresor ist auf dem neuesten Stand.
+diag-vault-behind = Der Server hat einen älteren Stand als dieses Gerät. Auf diesem Gerät geht nichts verloren, und es reicht die fehlenden Änderungen nach.
+diag-login-expired = Die Anmeldung ist abgelaufen. Entsperre deinen Tresor, dann meldet sich dieses Gerät neu an.
+diag-login-revoked = Dieses Gerät wurde widerrufen. Füge es auf einem anderen Gerät neu hinzu, wenn du es weiter nutzen willst.
+diag-more = Eine ausführliche Diagnose zeigt der Befehl passreach doctor im Terminal.

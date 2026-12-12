@@ -1,0 +1,68 @@
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: MPL-2.0
+
+### Setup (docs/09 §6.5, docs/07 §4.1). Five steps, one main action each.
+
+## Frame
+
+setup-title = Setup
+# $step, $total (numbers)
+setup-progress = Step { $step } of { $total }
+setup-next = Continue
+setup-back = Back
+setup-step-server = Connect server
+setup-step-password = Master password
+setup-step-kit = Emergency kit
+setup-step-home-seal = Home seal
+setup-step-quick = Quick unlock and import
+
+## Step 1: connect server
+
+setup-server-intro = Paste the invitation link you got from passreach-admin.
+setup-server-link-label = Invitation link
+setup-server-connect = Connect
+setup-server-link-unusable = { -brand-name } cannot use this link. Copy it again in full.
+setup-server-link-expired = This invitation has expired. An invitation lasts seven days. Ask for a new one.
+setup-server-fingerprint-intro = This is your server’s fingerprint. Compare the four word groups with the output of passreach-admin.
+setup-server-fingerprint-match = They match
+setup-server-fingerprint-mismatch = They don’t match
+setup-server-mismatch-help = Then do not connect. Check the link and talk to the person who runs the server.
+
+## Step 2: master password
+
+setup-password-intro = You unlock your vault with your master password. Nobody can reset it, not even the server.
+setup-password-label = Master password
+setup-password-repeat = Repeat master password
+setup-password-different = The two passwords are not the same.
+# $min (number) – minimum length.
+setup-password-too-short = Your master password needs at least { $min } characters.
+
+## Step 3: emergency kit
+
+setup-kit-intro = The emergency kit is your way back if all your devices are gone. Keep it on paper or as a file in a safe place.
+setup-kit-print = Print emergency kit
+setup-kit-save = Save emergency kit as a file
+setup-kit-confirm = I have stored the emergency kit safely.
+setup-kit-confirm-first = First confirm that you have stored the emergency kit.
+
+## Step 4: home seal
+
+setup-home-seal-intro = This is your home seal. It appears every time you unlock on this device.
+setup-home-seal-note = It makes unlocking familiar, but it does not protect you. Enter your master password only in { -brand-name }, never on a web page.
+
+## Step 5: quick unlock and import
+
+setup-quick-intro = You can unlock this device faster. This is optional.
+setup-quick-pin = Set up PIN
+setup-quick-passkey = Set up passkey
+setup-later = Later
+setup-import-offer = Do you have passwords in another program? You can bring them over now.
+setup-import = Import
+setup-done = Done. Your vault is ready.
+setup-done-action = Open vault
+
+## Add another device (docs/07 §4.1, item 3)
+
+pair-title = Add device
+pair-safety-number-intro = Compare the safety number on both devices. The digits must be exactly the same.
+pair-mismatch-help = Then stop here. Someone may be trying to pose as your device.

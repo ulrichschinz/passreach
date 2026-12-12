@@ -26,6 +26,11 @@ sha2 = { version = "=0.11.3", default-features = false }
 # Unicode general category and emoji property for the letters of a
 # sigil override (pr-sigil, ADR 0404); no_std, no dependencies.
 unicode-properties = { version = "=0.1.5", default-features = false, features = ["general-category", "emoji"] }
+# User texts (pr-i18n, ADR 0420). fluent-syntax and toml serve the check only.
+fluent-bundle = "=0.16.0"
+fluent-syntax = "=0.12.0"
+unic-langid = "=0.9.6"
+toml = { version = "=1.2.3", default-features = false, features = ["std", "parse", "serde"] }
 
 [workspace.lints.rust]
 missing_docs = "warn"

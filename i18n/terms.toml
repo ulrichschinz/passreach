@@ -1,0 +1,162 @@
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: MPL-2.0
+
+# Term list for the i18n check (`just i18n`, ADR 0421). It enforces the
+# wording rules of docs/09 §6.7 on every message in i18n/{de,en}/*.ftl.
+#
+# Matching works on the text of a message (all variants and attributes,
+# without placeables), on whole words: the characters before and after a
+# match must not be letters or digits. Longer forms are matched first and
+# blank out what they cover, so "home seal" does not also count as "seal".
+#
+# [[term]]       A fixed term and its English equivalent. If one language of a
+#                message uses any form of the term, the other language of the
+#                same message must use one of its forms too. Case-insensitive.
+# [[forbidden]]  Words that must not appear in one language. `case` is
+#                "sensitive" or "insensitive" (default).
+
+# --- Fixed terms (docs/09 §6.7) ---------------------------------------------
+
+[[term]]
+de = ["Tresor", "Tresors", "Tresore", "Tresoren"]
+en = ["vault", "vaults"]
+
+[[term]]
+de = ["Eintrag", "Eintrags", "Eintrages", "Einträge", "Einträgen"]
+en = ["item", "items"]
+
+[[term]]
+de = ["Siegel", "Siegels", "Siegeln"]
+en = ["seal", "seals"]
+
+[[term]]
+de = ["Heimsiegel", "Heimsiegels"]
+en = ["home seal", "home seals"]
+
+[[term]]
+# Code means the TOTP code only.
+de = ["Code", "Codes"]
+en = ["code", "codes"]
+
+[[term]]
+de = ["Notfallkit", "Notfallkits"]
+en = ["emergency kit", "emergency kits"]
+
+[[term]]
+de = ["Gerät", "Geräts", "Gerätes", "Geräte", "Geräten"]
+en = ["device", "devices"]
+
+[[term]]
+de = ["Sicherheitsnummer", "Sicherheitsnummern"]
+en = ["safety number", "safety numbers"]
+
+# --- Further fixed terms (ADR 0422) -----------------------------------------
+
+[[term]]
+de = ["Master-Passwort", "Master-Passworts", "Master-Passwörter"]
+en = ["master password", "master passwords"]
+
+[[term]]
+# The server's fingerprint shown during setup (four word groups).
+de = ["Fingerabdruck", "Fingerabdrucks"]
+en = ["fingerprint", "fingerprints"]
+
+# --- Forbidden in German ------------------------------------------------------
+
+[[forbidden]]
+lang = "de"
+case = "sensitive"
+reason = "Du-Form statt Sie-Form (docs/09 §6.7)"
+words = ["Sie", "Ihnen", "Ihr", "Ihre", "Ihrem", "Ihren", "Ihrer", "Ihres"]
+
+[[forbidden]]
+lang = "de"
+reason = "Der feste Begriff ist „Tresor“"
+words = ["Vault", "Safe", "Passwort-Safe", "Passwortsafe", "Passworttresor", "Passwort-Tresor"]
+
+[[forbidden]]
+lang = "de"
+reason = "Der feste Begriff ist „Eintrag“"
+words = ["Item", "Items", "Datensatz", "Datensätze", "Objekt", "Objekte"]
+
+[[forbidden]]
+lang = "de"
+reason = "Der feste Begriff ist „Code“"
+words = ["TOTP", "OTP", "Einmalpasswort", "Einmalkennwort", "2FA-Code", "Authenticator-Code", "Bestätigungscode"]
+
+[[forbidden]]
+lang = "de"
+reason = "Der feste Begriff ist „Notfallkit“"
+words = ["Notfall-Kit", "Emergency Kit", "Wiederherstellungskit", "Rettungskit", "Notfallblatt"]
+
+[[forbidden]]
+lang = "de"
+reason = "Der feste Begriff ist „Gerät“"
+words = ["Device", "Devices", "Endgerät", "Endgeräte"]
+
+[[forbidden]]
+lang = "de"
+reason = "Der feste Begriff ist „Sicherheitsnummer“"
+words = ["Sicherheitscode", "Safety Number", "Prüfnummer"]
+
+[[forbidden]]
+lang = "de"
+reason = "Der feste Begriff ist „Heimsiegel“ bzw. „Siegel“"
+words = ["Heimatsiegel", "Home-Siegel", "Favicon", "Favicons"]
+
+[[forbidden]]
+lang = "de"
+reason = "Veraltete Schreibweise; der feste Begriff ist „Master-Passwort“"
+words = ["Masterpasswort", "Master Passwort", "Hauptpasswort", "Masterkennwort"]
+
+[[forbidden]]
+lang = "de"
+reason = "Der feste Begriff ist „Fingerabdruck“"
+words = ["Fingerprint"]
+
+[[forbidden]]
+lang = "de"
+reason = "Kein Schuldton und keine Floskeln (docs/09 §6.7)"
+words = ["Ups", "Hoppla", "Leider", "leider", "fehlerhaft eingegeben"]
+
+# --- Forbidden in English -----------------------------------------------------
+
+[[forbidden]]
+lang = "en"
+reason = "The fixed term is \"item\""
+words = ["entry", "entries", "record", "records"]
+
+[[forbidden]]
+lang = "en"
+reason = "The fixed term is \"vault\""
+words = ["password safe", "locker"]
+
+[[forbidden]]
+lang = "en"
+reason = "The fixed term is \"code\""
+words = ["TOTP", "OTP", "one-time password", "2FA code", "authenticator code", "verification code"]
+
+[[forbidden]]
+lang = "en"
+reason = "The fixed term is \"emergency kit\""
+words = ["recovery kit", "emergency sheet", "rescue kit"]
+
+[[forbidden]]
+lang = "en"
+reason = "The fixed term is \"safety number\""
+words = ["security number", "security code"]
+
+[[forbidden]]
+lang = "en"
+reason = "The fixed terms are \"seal\" and \"home seal\""
+words = ["sigil", "home sigil", "favicon", "favicons"]
+
+[[forbidden]]
+lang = "en"
+reason = "The fixed term is \"master password\""
+words = ["masterpassword", "master-password", "main password"]
+
+[[forbidden]]
+lang = "en"
+reason = "No blame, no filler (docs/09 §6.7)"
+words = ["oops", "whoops", "unfortunately", "you must"]
