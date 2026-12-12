@@ -24,7 +24,7 @@ States: `open` · `building` · `in critique` · `done`. Dates are ISO.
 | F-03a ML-KEM primary | done (merged) | 2 | libcrux-ml-kem primary, portable-only on native (NEON gate in `spikes/f03a/ci/`); ml-kem oracle. Open: x86_64/Android builds, KeyGen timing, T1 follow-up before any fallback A (ADR 0301) | 2026-12-12 |
 | F-03b Composite signature | done (merged) | 2 | Coverage of the spike glue 82.99 % (C-01 must reach 90 %); C-01 requirements in ADR 0302 | 2026-12-11 |
 | F-03c seal_to | done (merged) | 3 | HPKE variant A on an own `hpke::Kem` over libcrux; gates 1 and 3 for that `Kem` are C-01 obligations (ADR 0303) | 2026-12-11 |
-| F-03d Argon2id timings | open | | waits for F-01 (WASM + browser tooling) | |
+| F-03d Argon2id timings | done (merged) | 2 | m = 256 MiB, t = 3, p = 1 (≤ 0.48 s p95 on the slowest target). KDF in a separate discarded WASM instance with stack clearing (security requirement for C-01/E-01); Android gate before Wave B (ADR 0304) | 2026-12-12 |
 | F-03e AEAD key commitment | done (merged) | 2 | Minor: WASM harness cannot check `rejected_at` (covered by Rust and Python). Spec change to 08 §2 and AAD fixes pending as SCR before G0 (ADR 0305) | 2026-12-11 |
 | F-03f Deterministic CBOR | done (merged) | 2 | Own strict codec (no deps, no_std); 0 disagreements with 1181 spec vectors and 200 000 mutated inputs vs the reference decoder. C-02 must run the 1-hour fuzz (incl. `structured`) and the vectors on wasm32 | 2026-12-12 |
 | F-03g Extension key holding | open | | waits for F-01 | |
