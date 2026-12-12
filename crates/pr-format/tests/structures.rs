@@ -722,7 +722,7 @@ fn size_limits() {
     rejects::<ItemBody>(&big, DecodeError::TooLarge);
     assert_eq!(ItemBody::MAX_BYTES, limits::MAX_ITEM_BODY_BYTES);
     let mut body = ItemBody::new("login".into(), "n".into(), 0, 0);
-    body.notes = Some("x".repeat(256 * 1024));
+    body.notes = Some("x".repeat(256 * 1024).into());
     assert_eq!(
         body.encode(),
         Err(EncodeError::Invalid(DecodeError::TooLarge))

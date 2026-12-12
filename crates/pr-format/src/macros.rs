@@ -303,5 +303,16 @@ macro_rules! wire {
                 _ => None,
             }
         }
+
+        /// Decode `bytes` as the structure called `name` and render the value
+        /// with `Debug`, as a log line would show it. Secret values appear as
+        /// their length only (ADR 0523). `None` if `name` is not a structure.
+        #[must_use]
+        pub fn describe(name: &str, bytes: &[u8]) -> Option<Result<alloc::string::String, $crate::error::DecodeError>> {
+            match name {
+                $( stringify!($name) => Some($name::decode(bytes).map(|v| alloc::format!("{v:?}"))), )*
+                _ => None,
+            }
+        }
     };
 }

@@ -50,7 +50,7 @@ fn roundtrips<B: Backend>() {
 
     let bytes = map(&body_pairs());
     let body = Codec::<B>::decode_item_body(&bytes).unwrap();
-    assert_eq!(body.name, "Beispiel");
+    assert_eq!(body.name.expose(), "Beispiel");
     assert_eq!(body.trashed_at, Some(None));
     let f = &body.fields.as_ref().unwrap()[0];
     assert_eq!(f.kind, FieldKind::Known(KnownKind::Password));
@@ -1385,7 +1385,7 @@ fn encoder_guards<B: Backend>() {
     let field = |kind, value| Field {
         field_id: [0; 8],
         kind,
-        label: String::new(),
+        label: String::new().into(),
         value,
         sensitive: false,
         section: None,

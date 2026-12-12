@@ -135,7 +135,7 @@ macro_rules! for_backends {
 
 /// The spike's `ItemBody::default()`: required keys only, zero values.
 pub fn default_body() -> ItemBody {
-    let mut b = ItemBody::new(String::new(), String::new(), 0, 0);
+    let mut b = ItemBody::new(String::new(), String::new().into(), 0, 0);
     b.schema_version = 0;
     b
 }

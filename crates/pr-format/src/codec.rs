@@ -4,7 +4,8 @@
 //! The schema layer's building blocks: the [`Wire`] trait, the crate-private
 //! `Schema`/`Codec` traits that every structure implements, the codecs for
 //! CDDL leaf types and the public value types [`RawCbor`], [`Secret`],
-//! [`Embedded`], [`Signed`] and [`Signature`].
+//! [`SecretBytes`], [`SecretString`], [`Embedded`], [`Signed`] and
+//! [`Signature`].
 
 use crate::cbor::{Reader, Token, Writer, validate};
 use crate::error::{DecodeError, EncodeError};
@@ -251,11 +252,8 @@ impl<const MIN: usize, const MAX: usize> Codec for TextLen<MIN, MAX> {
     }
 }
 
-/// `bstr .size (MIN..MAX)` (inclusive); `Bytes<0, { usize::MAX }>` is a plain `bstr`.
+/// `bstr .size (MIN..MAX)` (inclusive).
 pub(crate) struct Bytes<const MIN: usize, const MAX: usize>;
-
-/// A plain `bstr`.
-pub(crate) type AnyBytes = Bytes<0, { usize::MAX }>;
 
 impl<const MIN: usize, const MAX: usize> Codec for Bytes<MIN, MAX> {
     type Value = Vec<u8>;
@@ -349,8 +347,9 @@ impl<C: Codec, const MIN: usize, const MAX: usize> Codec for UintMap<C, MIN, MAX
 /// value of an unknown entry of an open map, or of an `any` slot.
 ///
 /// Holding one proves the bytes were checked against the profile. Writing it
-/// back reproduces them exactly. Its `Debug` output shows only the length,
-/// because unknown values may hold secrets.
+/// back reproduces them exactly. Its `Debug` output shows only the length
+/// and its bytes are wiped on drop, because unknown values may hold secrets;
+/// its equality and ordering are not constant-time.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RawCbor(Vec<u8>);
 
@@ -377,6 +376,15 @@ impl RawCbor {
     }
 }
 
+/// Unknown entries and `any` slots may hold secrets (a losing password in a
+/// merge conflict), so the bytes are overwritten on drop like a
+/// [`SecretBytes`], best effort (ADR 0523).
+impl Drop for RawCbor {
+    fn drop(&mut self) {
+        wipe_vec(&mut self.0);
+    }
+}
+
 impl fmt::Debug for RawCbor {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "RawCbor({} bytes)", self.0.len())
@@ -395,21 +403,39 @@ impl Schema for RawCbor {
 /// Unknown entries of an open map: integer key → preserved value.
 pub type Unknown = BTreeMap<u64, RawCbor>;
 
-// -------------------------------------------------------------- Secret --
+// ------------------------------------------------------------- secrets --
 
-/// A fixed-size secret (key, seed, token): `Debug` prints no bytes, equality
-/// does not stop at the first difference, and the bytes are overwritten on
-/// drop.
+/// Overwrites the whole allocation of `v` (length and spare capacity) with
+/// zeros and empties it. Safe code only: after `clear` every byte of the
+/// allocation is spare capacity, which `spare_capacity_mut` exposes.
+fn wipe_vec(v: &mut Vec<u8>) {
+    v.clear();
+    for b in v.spare_capacity_mut() {
+        b.write(0);
+    }
+    core::hint::black_box(v);
+}
+
+/// Constant-time comparison of two equally long byte slices: no branch on
+/// the content, no early exit.
+fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    let diff = a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y));
+    core::hint::black_box(diff) == 0
+}
+
+/// A fixed-size secret (key, seed, token).
 ///
-/// The overwrite is best effort: `pr-format` has no `unsafe` and no
-/// `zeroize` dependency (ADR 0306), so it cannot promise that no copy
-/// remains. Long-lived keys belong in `pr-crypto`'s zeroizing types
-/// (ADR 0523).
-#[derive(Clone)]
+/// - `Debug` prints the size only; there is no `Display`.
+/// - Equality compares every byte without stopping at the first difference.
+/// - The bytes are overwritten with zeros on drop, best effort (ADR 0523).
+/// - The bytes are private: [`Secret::expose`] lends them, nothing moves
+///   them out unwiped.
+/// - `Clone` is implemented by hand (structures holding secrets are `Clone`);
+///   each copy wipes itself on drop like the original.
 pub struct Secret<const N: usize>([u8; N]);
 
 impl<const N: usize> Secret<N> {
-    /// Wrap secret bytes.
+    /// Wrap secret bytes. The array passed in is a copy the caller still owns.
     #[must_use]
     pub const fn new(bytes: [u8; N]) -> Self {
         Self(bytes)
@@ -422,14 +448,15 @@ impl<const N: usize> Secret<N> {
     }
 }
 
+impl<const N: usize> Clone for Secret<N> {
+    fn clone(&self) -> Self {
+        Self(self.0)
+    }
+}
+
 impl<const N: usize> PartialEq for Secret<N> {
     fn eq(&self, other: &Self) -> bool {
-        let diff = self
-            .0
-            .iter()
-            .zip(other.0.iter())
-            .fold(0u8, |acc, (a, b)| acc | (a ^ b));
-        core::hint::black_box(diff) == 0
+        ct_eq(&self.0, &other.0)
     }
 }
 
@@ -454,6 +481,191 @@ impl<const N: usize> Schema for Secret<N> {
     }
     fn write(&self, w: &mut Writer) {
         w.bytes(&self.0);
+    }
+}
+
+/// A variable-length secret byte string (passkey private key, the exact
+/// bytes of a pending rekey request that carry `k_auth`, credential ids).
+///
+/// Same guarantees as [`Secret`]: `Debug` prints the length only, equality
+/// compares the length and then every byte without an early exit, the
+/// whole allocation (including spare capacity) is overwritten on drop, best
+/// effort (ADR 0523), and the bytes cannot be moved out.
+pub struct SecretBytes(Vec<u8>);
+
+impl SecretBytes {
+    /// Take ownership of secret bytes. Copies the caller made before (and
+    /// earlier allocations of this `Vec`) are not wiped.
+    #[must_use]
+    pub const fn new(bytes: Vec<u8>) -> Self {
+        Self(bytes)
+    }
+
+    /// Copy secret bytes into a new allocation of exactly their length.
+    #[must_use]
+    pub fn from_slice(bytes: &[u8]) -> Self {
+        Self(bytes.to_vec())
+    }
+
+    /// The secret bytes.
+    #[must_use]
+    pub fn expose(&self) -> &[u8] {
+        &self.0
+    }
+
+    /// Length in bytes (not secret).
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    /// No bytes.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl From<Vec<u8>> for SecretBytes {
+    fn from(bytes: Vec<u8>) -> Self {
+        Self(bytes)
+    }
+}
+
+impl Clone for SecretBytes {
+    fn clone(&self) -> Self {
+        Self::from_slice(&self.0)
+    }
+}
+
+impl PartialEq for SecretBytes {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.len() == other.0.len() && ct_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for SecretBytes {}
+
+impl fmt::Debug for SecretBytes {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "SecretBytes({} bytes)", self.0.len())
+    }
+}
+
+impl Drop for SecretBytes {
+    fn drop(&mut self) {
+        wipe_vec(&mut self.0);
+    }
+}
+
+impl Schema for SecretBytes {
+    fn read(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
+        r.bytes().map(Self::from_slice)
+    }
+    fn write(&self, w: &mut Writer) {
+        w.bytes(&self.0);
+    }
+}
+
+/// `bstr .size (MIN..MAX)` (inclusive) held as [`SecretBytes`].
+pub(crate) struct SecretBytesIn<const MIN: usize, const MAX: usize>;
+
+impl<const MIN: usize, const MAX: usize> Codec for SecretBytesIn<MIN, MAX> {
+    type Value = SecretBytes;
+    fn read_value(r: &mut Reader<'_>) -> Result<SecretBytes, DecodeError> {
+        let b = r.bytes()?;
+        if (MIN..=MAX).contains(&b.len()) {
+            Ok(SecretBytes::from_slice(b))
+        } else {
+            Err(DecodeError::WrongLength)
+        }
+    }
+    fn write_value(v: &SecretBytes, w: &mut Writer) {
+        w.bytes(&v.0);
+    }
+}
+
+/// Secret or sensitive text a user entered: passwords and other field
+/// values, notes, password history, field labels, item and vault names,
+/// URIs, tags, file names, passkey account names.
+///
+/// Same guarantees as [`SecretBytes`]: `Debug` prints the length only (no
+/// `Display`), equality has no early exit inside equally long values, the
+/// whole allocation is overwritten on drop (best effort, ADR 0523), and the
+/// text cannot be moved out.
+pub struct SecretString(String);
+
+impl SecretString {
+    /// Take ownership of the text. Earlier copies are not wiped.
+    #[must_use]
+    pub const fn new(text: String) -> Self {
+        Self(text)
+    }
+
+    /// The text.
+    #[must_use]
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+
+    /// Length in bytes (not secret).
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    /// Empty text.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl From<&str> for SecretString {
+    fn from(s: &str) -> Self {
+        Self(String::from(s))
+    }
+}
+
+impl From<String> for SecretString {
+    fn from(s: String) -> Self {
+        Self(s)
+    }
+}
+
+impl Clone for SecretString {
+    fn clone(&self) -> Self {
+        Self::from(self.0.as_str())
+    }
+}
+
+impl PartialEq for SecretString {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.len() == other.0.len() && ct_eq(self.0.as_bytes(), other.0.as_bytes())
+    }
+}
+
+impl Eq for SecretString {}
+
+impl fmt::Debug for SecretString {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "SecretString({} bytes)", self.0.len())
+    }
+}
+
+impl Drop for SecretString {
+    fn drop(&mut self) {
+        // `into_bytes` keeps the allocation, so this wipes the text's memory.
+        wipe_vec(&mut core::mem::take(&mut self.0).into_bytes());
+    }
+}
+
+impl Schema for SecretString {
+    fn read(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
+        r.text().map(Self::from)
+    }
+    fn write(&self, w: &mut Writer) {
+        w.text(&self.0);
     }
 }
 
@@ -491,10 +703,21 @@ impl Schema for Signature {
 /// decoding or by [`Embedded::new`], which encodes once. Hashes and
 /// signatures are computed over [`Embedded::hash_input`], never over a
 /// re-encoding (`protocol.md` §2.6).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Embedded<T> {
     raw: Vec<u8>,
     value: T,
+}
+
+/// Prints the decoded value (whose own `Debug` redacts secrets) and only
+/// the length of the embedded bytes.
+impl<T: fmt::Debug> fmt::Debug for Embedded<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Embedded")
+            .field("raw", &format_args!("{} bytes", self.raw.len()))
+            .field("value", &self.value)
+            .finish()
+    }
 }
 
 impl<T: Wire> Embedded<T> {

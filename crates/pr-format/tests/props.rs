@@ -359,7 +359,7 @@ fn kind() -> impl Strategy<Value = FieldKind> {
 
 fn field_value() -> impl Strategy<Value = FieldValue> {
     prop_oneof![
-        text().prop_map(FieldValue::Text),
+        text().prop_map(|t| FieldValue::Text(t.into())),
         any::<bool>().prop_map(FieldValue::Bool),
         value()
             .prop_filter("has typed form", |v| !matches!(v, V::T(_) | V::Bool(_)))
@@ -381,10 +381,10 @@ fn field() -> impl Strategy<Value = Field> {
             |(field_id, kind, label, value, sensitive, section, unknown)| Field {
                 field_id,
                 kind,
-                label,
+                label: label.into(),
                 value,
                 sensitive,
-                section,
+                section: section.map(|s| s.map(Into::into)),
                 unknown,
             },
         )
@@ -398,7 +398,7 @@ fn uri() -> impl Strategy<Value = Uri> {
             .prop_map(UriMatch::Unknown),
     ];
     (text(), opt(m), unknown(&[1, 2])).prop_map(|(uri, match_mode, unknown)| Uri {
-        uri,
+        uri: uri.into(),
         match_mode,
         unknown,
     })
@@ -407,7 +407,7 @@ fn uri() -> impl Strategy<Value = Uri> {
 fn history() -> impl Strategy<Value = PasswordHistoryEntry> {
     (text(), any::<u64>(), unknown(&[1, 2])).prop_map(|(value, replaced_at, unknown)| {
         PasswordHistoryEntry {
-            value,
+            value: value.into(),
             replaced_at,
             unknown,
         }
@@ -427,7 +427,7 @@ fn attachment() -> impl Strategy<Value = Attachment> {
         .prop_map(
             |(blob_id, file_name, size, key, blob_hash, media_type, unknown)| Attachment {
                 blob_id,
-                file_name,
+                file_name: file_name.into(),
                 size,
                 key,
                 blob_hash,
@@ -466,13 +466,13 @@ fn passkey() -> impl Strategy<Value = Passkey> {
                 created_at,
                 unknown,
             )| Passkey {
-                credential_id,
-                rp_id,
-                user_handle,
-                user_name,
-                display_name,
+                credential_id: credential_id.into(),
+                rp_id: rp_id.into(),
+                user_handle: user_handle.into(),
+                user_name: user_name.into(),
+                display_name: display_name.map(Into::into),
                 alg,
-                private_key: SecretBytes(key),
+                private_key: SecretBytes::new(key),
                 created_at,
                 unknown,
             },
@@ -539,7 +539,7 @@ fn item_body() -> impl Strategy<Value = ItemBody> {
         opt(vec(
             (text(), any::<[u8; 32]>(), text(), unknown(&[1, 2, 3])).prop_map(
                 |(package, cert_sha256, verified_by, unknown)| AppLink {
-                    package,
+                    package: package.into(),
                     cert_sha256,
                     verified_by,
                     unknown,
@@ -567,11 +567,11 @@ fn item_body() -> impl Strategy<Value = ItemBody> {
         )| ItemBody {
             schema_version,
             item_type,
-            name,
+            name: name.into(),
             fields,
             uris,
-            tags,
-            notes,
+            tags: tags.map(|t| t.into_iter().map(Into::into).collect()),
+            notes: notes.map(Into::into),
             favorite,
             reprompt,
             created_at,
@@ -613,7 +613,7 @@ fn vault_keys_body() -> impl Strategy<Value = VaultKeysBody> {
             )| VaultKeysBody {
                 schema_version,
                 item_type: VaultKeysType::VaultKeys,
-                name,
+                name: name.into(),
                 created_at,
                 modified_at,
                 vault_id,
@@ -634,7 +634,7 @@ fn account_settings_body() -> impl Strategy<Value = AccountSettingsBody> {
                 |(vault_id, item_id, host, time, unknown)| MatchConfirmation {
                     vault_id,
                     item_id,
-                    host,
+                    host: host.into(),
                     time,
                     unknown,
                 },
@@ -649,10 +649,14 @@ fn account_settings_body() -> impl Strategy<Value = AccountSettingsBody> {
                 AccountSettingsBody {
                     schema_version,
                     item_type: AccountSettingsType::AccountSettings,
-                    name,
+                    name: name.into(),
                     created_at: 1,
                     modified_at: 2,
-                    domain_groups,
+                    domain_groups: domain_groups.map(|g| {
+                        g.into_iter()
+                            .map(|d| d.into_iter().map(Into::into).collect())
+                            .collect()
+                    }),
                     match_confirmations,
                     settings,
                     unknown,
@@ -1115,7 +1119,7 @@ proptest! {
         body.unknown.insert(k, r.clone());
         let bytes = body.encode().unwrap();
         let mut back = ItemBody::decode(&bytes).unwrap();
-        back.name = name;
+        back.name = name.into();
         back.favorite = Some(true);
         let again = ItemBody::decode(&back.encode().unwrap()).unwrap();
         prop_assert_eq!(again.unknown.get(&k).map(RawCbor::as_bytes), Some(r.as_bytes()));

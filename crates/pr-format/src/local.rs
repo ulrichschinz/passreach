@@ -5,7 +5,7 @@
 //! PROVISIONAL). Never sent to the server.
 
 use crate::account::KdfParams;
-use crate::codec::{Bytes, TextLen, U32};
+use crate::codec::{Bytes, SecretBytes, SecretBytesIn, TextLen, U32};
 use crate::common::{Hash32, Id16, KemPriv, Key32, SealedKey, SealedLocal, SigPriv};
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -127,8 +127,9 @@ closed_array! {
         pub ik_sig_priv_new: SigPriv,
         /// New `IK_kem` private seed.
         pub ik_kem_priv_new: KemPriv,
-        /// Exact bytes of the `PUT /v1/account/rekey` body, 1 … 9 MiB.
-        pub request: Vec<u8> as Bytes<1, 9_437_184>,
+        /// Exact bytes of the `PUT /v1/account/rekey` body, 1 … 9 MiB. They
+        /// carry the new `k_auth` in clear, so they are a [`SecretBytes`].
+        pub request: SecretBytes as SecretBytesIn<1, 9_437_184>,
         /// Creation time.
         pub created_at: u64,
     }

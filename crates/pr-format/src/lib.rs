@@ -56,12 +56,14 @@ mod vault;
 pub use account::*;
 pub use api::*;
 pub use cbor::validate;
-pub use codec::{Embedded, RawCbor, Secret, Signature, Signed, Unknown, Wire};
+pub use codec::{
+    Embedded, RawCbor, Secret, SecretBytes, SecretString, Signature, Signed, Unknown, Wire,
+};
 pub use common::*;
 pub use error::{DecodeError, EncodeError, Rule, Stage};
 pub use item::*;
 pub use local::*;
 pub use pairing::*;
-pub use registry::{Roundtrip, STRUCTURES, roundtrip};
+pub use registry::{Roundtrip, STRUCTURES, describe, roundtrip};
 pub use sharing::*;
 pub use vault::*;

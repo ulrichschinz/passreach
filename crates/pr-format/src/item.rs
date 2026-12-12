@@ -5,9 +5,17 @@
 //! §7.1). All of them are **open** schemas: unknown integer keys and unknown
 //! `kind`/`match` values are kept byte for byte and written back, while known
 //! keys must have their declared type.
+//!
+//! Everything a user typed is held as [`SecretString`] or [`SecretBytes`]
+//! (values, notes, history, labels, names, URIs, tags, file names, passkey
+//! account data): `Debug` prints lengths only and the memory is wiped on
+//! drop, best effort (ADR 0523). Ids, hashes, times, flags, kinds and the
+//! template id are not secret.
 
 use crate::cbor::{Reader, Token, Writer};
-use crate::codec::{AnyBytes, Bytes, List, RawCbor, Schema, TextLen, UintMap};
+use crate::codec::{
+    List, RawCbor, Schema, SecretBytes, SecretBytesIn, SecretString, TextLen, UintMap,
+};
 use crate::common::{ChainSeqAny, Hash32, Id16, KemPub, Key32, SigPub};
 use crate::error::{DecodeError, Rule};
 use crate::limits::MAX_PASSWORD_HISTORY;
@@ -84,11 +92,11 @@ impl Schema for FieldKind {
 }
 
 /// `Field.value` (`any`): text and bool are typed, everything else is kept.
-/// `Debug` does not print the value.
+/// `Debug` prints neither the text nor the boolean.
 #[derive(Clone, PartialEq, Eq)]
 pub enum FieldValue {
     /// A text value.
-    Text(String),
+    Text(SecretString),
     /// A boolean value.
     Bool(bool),
     /// Any other item (for example the `field_id` of a `linked` field). Must
@@ -111,7 +119,7 @@ impl Schema for FieldValue {
         Ok(match r.peek()? {
             Token::Text(s) => {
                 r.next()?;
-                Self::Text(String::from(s))
+                Self::Text(SecretString::from(s))
             }
             Token::Bool(b) => {
                 r.next()?;
@@ -122,7 +130,7 @@ impl Schema for FieldValue {
     }
     fn write(&self, w: &mut Writer) {
         match self {
-            Self::Text(s) => w.text(s),
+            Self::Text(s) => w.text(s.expose()),
             Self::Bool(b) => w.bool(*b),
             Self::Other(raw) => raw.write(w),
         }
@@ -137,13 +145,13 @@ open_map! {
         /// Kind; unknown kinds are preserved.
         req 2 => pub kind: FieldKind,
         /// Label.
-        req 3 => pub label: String,
+        req 3 => pub label: SecretString,
         /// Value.
         req 4 => pub value: FieldValue,
         /// Hidden by default.
         req 5 => pub sensitive: bool,
         /// Section: absent, `null` or a name (three distinct states).
-        opt 6 => pub section: Option<String>,
+        opt 6 => pub section: Option<SecretString>,
     }
 }
 
@@ -212,7 +220,7 @@ open_map! {
     /// apart (`protocol.md` §7.1: no re-canonicalisation).
     pub struct Uri {
         /// The URI.
-        req 1 => pub uri: String,
+        req 1 => pub uri: SecretString,
         /// Match mode; absent means `host`.
         opt 2 => pub match_mode: UriMatch,
     }
@@ -222,7 +230,7 @@ open_map! {
     /// A former password value.
     pub struct PasswordHistoryEntry {
         /// The former value.
-        req 1 => pub value: String,
+        req 1 => pub value: SecretString,
         /// When it was replaced.
         req 2 => pub replaced_at: u64,
     }
@@ -234,7 +242,7 @@ open_map! {
         /// Attachment id = blob id.
         req 1 => pub blob_id: Id16,
         /// File name.
-        req 2 => pub file_name: String,
+        req 2 => pub file_name: SecretString,
         /// Plaintext size in bytes.
         req 3 => pub size: u64,
         /// Attachment key.
@@ -260,7 +268,7 @@ open_map! {
     /// An Android app bound to the item.
     pub struct AppLink {
         /// Package name.
-        req 1 => pub package: String,
+        req 1 => pub package: SecretString,
         /// SHA-256 of the signing certificate.
         req 2 => pub cert_sha256: [u8; 32],
         /// `"assetlinks"` or `"user"`.
@@ -268,46 +276,19 @@ open_map! {
     }
 }
 
-/// A variable-length secret (passkey private key): `Debug` prints no bytes,
-/// and the bytes are overwritten on drop (best effort, ADR 0523).
-#[derive(Clone, PartialEq, Eq)]
-pub struct SecretBytes(pub Vec<u8>);
-
-impl fmt::Debug for SecretBytes {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "SecretBytes({} bytes)", self.0.len())
-    }
-}
-
-impl Drop for SecretBytes {
-    fn drop(&mut self) {
-        self.0.fill(0);
-        core::hint::black_box(&mut self.0);
-    }
-}
-
-impl Schema for SecretBytes {
-    fn read(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
-        <AnyBytes as crate::codec::Codec>::read_value(r).map(Self)
-    }
-    fn write(&self, w: &mut Writer) {
-        w.bytes(&self.0);
-    }
-}
-
 open_map! {
     /// A stored passkey (PROVISIONAL, C-11).
     pub struct Passkey {
         /// Credential id, 1 … 1023 bytes.
-        req 1 => pub credential_id: Vec<u8> as Bytes<1, 1023>,
+        req 1 => pub credential_id: SecretBytes as SecretBytesIn<1, 1023>,
         /// Relying party id.
-        req 2 => pub rp_id: String,
+        req 2 => pub rp_id: SecretString,
         /// User handle, 0 … 64 bytes.
-        req 3 => pub user_handle: Vec<u8> as Bytes<0, 64>,
+        req 3 => pub user_handle: SecretBytes as SecretBytesIn<0, 64>,
         /// User name.
-        req 4 => pub user_name: String,
+        req 4 => pub user_name: SecretString,
         /// User display name.
-        opt 5 => pub display_name: String,
+        opt 5 => pub display_name: SecretString,
         /// COSE algorithm (−7 ES256, −8 EdDSA).
         req 6 => pub alg: i128,
         /// Private key.
@@ -367,15 +348,15 @@ open_map! {
         /// Template id (`"login"`, `"card"`, …).
         req 2 => pub item_type: String,
         /// Name.
-        req 3 => pub name: String,
+        req 3 => pub name: SecretString,
         /// Fields, `field_id`s unique.
         opt 4 => pub fields: Vec<Field>,
         /// URIs.
         opt 5 => pub uris: Vec<Uri>,
         /// Tags.
-        opt 6 => pub tags: Vec<String>,
+        opt 6 => pub tags: Vec<SecretString>,
         /// Notes.
-        opt 7 => pub notes: String,
+        opt 7 => pub notes: SecretString,
         /// Favourite.
         opt 8 => pub favorite: bool,
         /// Ask for the master password before showing.
@@ -407,7 +388,7 @@ open_map! {
 impl ItemBody {
     /// A body with only the required keys.
     #[must_use]
-    pub fn new(item_type: String, name: String, created_at: u64, modified_at: u64) -> Self {
+    pub fn new(item_type: String, name: SecretString, created_at: u64, modified_at: u64) -> Self {
         Self {
             schema_version: 1,
             item_type,
@@ -463,7 +444,7 @@ open_map! {
         /// Always `"vault-keys"`.
         req 2 => pub item_type: VaultKeysType,
         /// Display name of the vault.
-        req 3 => pub name: String,
+        req 3 => pub name: SecretString,
         /// Creation time.
         req 10 => pub created_at: u64,
         /// Modification time.
@@ -493,13 +474,13 @@ open_map! {
         /// Always `"account-settings"`.
         req 2 => pub item_type: AccountSettingsType,
         /// Name.
-        req 3 => pub name: String,
+        req 3 => pub name: SecretString,
         /// Creation time.
         req 10 => pub created_at: u64,
         /// Modification time.
         req 11 => pub modified_at: u64,
         /// User-defined equivalent domain groups (2 … 64 domains each).
-        opt 30 => pub domain_groups: Vec<Vec<String>> as List<List<String, 2, 64>, 0, { usize::MAX }>,
+        opt 30 => pub domain_groups: Vec<Vec<SecretString>> as List<List<SecretString, 2, 64>, 0, { usize::MAX }>,
         /// Hosts the user confirmed for items.
         opt 31 => pub match_confirmations: Vec<MatchConfirmation>,
         /// Account-wide settings by registered key.
@@ -515,7 +496,7 @@ open_map! {
         /// Item.
         req 2 => pub item_id: Id16,
         /// Host in A-label form.
-        req 3 => pub host: String,
+        req 3 => pub host: SecretString,
         /// When.
         req 4 => pub time: u64,
     }
@@ -537,7 +518,7 @@ open_map! {
         /// Always `"contact"`.
         req 2 => pub item_type: ContactType,
         /// Display name.
-        req 3 => pub name: String,
+        req 3 => pub name: SecretString,
         /// Creation time.
         req 10 => pub created_at: u64,
         /// Modification time.
