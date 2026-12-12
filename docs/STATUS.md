@@ -36,7 +36,7 @@ States: `open` · `building` · `in critique` · `done`. Dates are ISO.
 | D-01 Design tokens + pattern book | open | | | |
 | D-02 pr-sigil | open | | | |
 | I-01 Languages | open | | | |
-| T-03 Test sites | in critique | 0 | | 2026-12-11 |
+| T-03 Test sites | done (merged) | 3 | 81 form + 20 attack pages on `.test` hosts; SCR-02 (fill rules) to apply before E-05. Open: `trigger` key for fill cases, loot-script check (both for T-04); Firefox pass not in `check.mjs`; T-03b held-back pages still to write | 2026-12-12 |
 
 Later packages are added when their batch starts (plan §10).
 
@@ -49,6 +49,10 @@ Nothing yet.
 Collects every change to `08` coming from the spikes: ADR 0302 (signature-free hashes, low-S, context "passreach/v1", label prefix of `server-response`), ADR 0303 (32-byte KEM seed, grant authentication, `info` rules), ADR 0305 (AEAD HKDF info with nonce and AAD digest, AAD struct types).
 
 Cross-document amendments still to apply (from the F-03c critique round 2): ADR 0111 / `spec/protocol.md` §8.2 must require that a rotation grant's epoch is the latest `identity_rotate` in the verified chain and higher than the device's current epoch; ADR 0301 now states the 32-byte hybrid seed (done).
+
+## Spec change package SCR-02
+
+`docs/scr/SCR-02-matching-and-fill-rules.md` (ADRs 0202–0207): matching and fill rules for C-08, E-05, E-06. Apply to `04`/`07`/`08` before E-05 starts.
 
 ## Orchestration note
 
