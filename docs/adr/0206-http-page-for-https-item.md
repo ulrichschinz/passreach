@@ -1,15 +1,19 @@
-# 0206 · http page on the host of an https item
+# 0206 — http page on the host of an https item is "Kein Bezug"
 
-Status: accepted (T-03) · Date: 2026-12-11
+- Status: proposed product rule, collected in SCR-02 (corrected in the T-03 fix round)
+- Date: 2026-12-12
+- Work package: T-03 (affects C-08, E-05, E-06)
 
 ## Decision
-An `http://` page on the same host as an `https://` item is listed under
-"Verwandte Seiten" (level related), never as a hit (docs/08 §6). Filling
-needs a confirmation that says the connection is not encrypted
-(`insecure-scheme`) and names the host. When the submitted credentials equal
-the stored ones, no save prompt is shown (no http URI is added to the item).
+docs/08 §6 says `http://` never counts as a hit for an `https` item. An http
+page on the same host is therefore **unrelated** ("Kein Bezug"), consistent
+with ADR 0202 (same host, other port): it appears only through the search,
+not under "Verwandte Seiten", and offers no "merken". Filling needs the
+warning confirmation (`insecure-scheme`) that names both origins with their
+scheme and says the connection is not encrypted. When the submitted
+credentials equal the stored ones, no save prompt is shown.
 
 ## Rationale
-Security: never silently send a password over plain http, and never make an
-http URI part of the item by a quick click. Ease of use: the user can still
-fill knowingly, e.g. on an intranet that has no TLS.
+Security: never send a password over plain http without a warning, and never
+make an http URI part of the item by a quick click. The first version listed
+the page as "related", which contradicted docs/08 §6 and ADR 0202.

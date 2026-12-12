@@ -1,6 +1,8 @@
-# 0202 · Same host on another port is "unrelated", not "related"
+# 0202 — Same host on another port is "unrelated", not "related"
 
-Status: accepted (T-03) · Date: 2026-12-11
+- Status: proposed product rule, collected in SCR-02
+- Date: 2026-12-11
+- Work package: T-03
 
 ## Context
 docs/08 §6 defines "hit" as same host, same scheme and same port (or both

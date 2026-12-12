@@ -1,6 +1,8 @@
-# 0203 · Save and update detection covers logins only
+# 0203 — Save and update detection covers logins only
 
-Status: accepted (T-03) · Date: 2026-12-11
+- Status: proposed product rule, collected in SCR-02
+- Date: 2026-12-11
+- Work package: T-03
 
 ## Decision
 The save/update prompt of docs/07 §4.3 is raised only for submissions that

@@ -1,36 +1,37 @@
-# 0200 · T-03 test sites: hostnames, ports and registrable domains
+# 0200 — T-03 test sites: `.test` hostnames, ports and browser-only name mapping
 
-Status: accepted (T-03) · Date: 2026-12-11
+- Status: accepted (revised in the T-03 fix round)
+- Date: 2026-12-12
+- Work package: T-03
 
 ## Context
-T-03 needs many origins on one machine, several registrable domains, an http
-origin and same-host-other-port cases, without `/etc/hosts` changes or other
-system settings.
+T-03 needs many origins on one machine, several registrable domains, plain
+http pages that are really insecure, and same-host-other-port cases, without
+`/etc/hosts` changes or other system settings. The first version used
+`*.localhost`. Those names are "potentially trustworthy": an http page on
+`*.localhost` is a secure context, so the http attack page was not
+realistic, and the PSL reading needed a reinterpretation of docs/08 §6
+("IP addresses and `localhost`: only `exact`").
 
 ## Decision
-- Every test host is a name below `.localhost`. Chrome and Firefox resolve
-  `*.localhost` to loopback by themselves (RFC 6761), so nothing on the system
-  changes. The server picks the site from the `Host` header:
-  `tests/sites/hosts/<hostname>/<path>`.
+- Every test host is a name below `.test` (RFC 6761 reserved TLD), e.g.
+  `login.shop.test`, `evil.test`. The index stays on `localhost:47080`.
+- The names are mapped to loopback **by the browser under test only**:
+  Chromium with `--host-resolver-rules="MAP *.test 127.0.0.1"`, Firefox with
+  the pref `network.dns.localDomains` (exact names; `serve.mjs --print-hosts`
+  prints the value). No system resolver, no hosts file.
 - One server process, three ports: `47080` http, `47443` https, `47444` https
-  (second port). The https certificate is self-signed, generated with the
-  system `openssl` into `tests/sites/.tls/` (git-ignored), and never trusted
-  system-wide; browsers in tests run with certificate errors ignored.
-- **Registrable domain.** `localhost` is not in the Public Suffix List, so the
-  PSL default rule `*` applies: `localhost` acts as the public suffix and the
-  registrable domain is the last two labels (`login.shop.localhost` →
-  `shop.localhost`). New registrable domains are therefore made by a new
-  second-level label (`evil.localhost`, `werbering.localhost`), not by a new
-  port. The rule "IP addresses and `localhost`: only `exact`" in docs/08 §6 is
-  read as applying to the bare name `localhost` and to IP literals, not to
-  `*.localhost` names. `pr-match` must keep this behaviour (or offer it in a
-  test mode), otherwise the `related` expectations of T-03 cannot hold.
-- The second https port exists for the "same host, different port" case
-  (ADR 0202), where a second origin is needed that the PSL cannot separate.
-- Punycode hosts are stored as A-labels (`xn--…`) in directory names.
+  (second origin for the same host, ADR 0202). The certificate is self-signed
+  for all host directories (regenerated when the host list changes), kept in
+  `tests/sites/.tls/`, never trusted system-wide.
+- `test` is not in the Public Suffix List, so the default rule applies: the
+  registrable domain is the last two labels. New registrable domains are new
+  second-level names (`evil.test`, `nordufer.test`), not new ports. docs/08
+  §6 applies unchanged; no special reading for `localhost` is needed.
+- The self-check verifies in Chromium that every https page is a secure
+  context and every http page is not.
 
 ## Consequences
-Pages work in any current Chromium or Firefox without setup. Ports are fixed
-because expectation files carry absolute origins; they can be overridden with
-`T03_HTTP_PORT`, `T03_HTTPS_PORT`, `T03_HTTPS_ALT_PORT`, but then the
-expectation origins no longer match.
+Plain `curl` or a browser without the flag cannot resolve the names; the
+README gives the exact launch flags. Ports are fixed because expectation
+files carry absolute origins.
