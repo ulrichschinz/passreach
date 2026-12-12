@@ -3,8 +3,13 @@
 
 # F-03h (BX-2) — results: field mark → popup
 
-Decision: `docs/adr/0311-field-mark-popup.md`.
-Raw results: `results/*.json`; generated tables of every case: `results/summary.md`.
+Decision: `docs/adr/0311-field-mark-popup.md` (requirements R-M1 … R-P2).
+Specification change proposed: `docs/scr/SCR-04-field-mark-popup.md`.
+Raw results: round 1 `results/*.json` and `results/summary.md`; after the
+security critique (fix round 1) `results/fix1/*.json` and
+`results/fix1/summary.md` (every case with its verdict against ADR 0311).
+Sections 1–3 are round 1, corrected where the critique proved them wrong;
+section 4 onwards is fix round 1.
 
 ## Question and rule
 
@@ -46,6 +51,17 @@ and `dist/firefox`):
   with a shortcut hint taken from `commands.getAll()`.
 - **popup**: asks the background who opened it and shows via, origin, frame
   id, tab id and URL; it logs its own opening and closes itself after 0.8 s.
+
+Fix round 1 changed the extension (details in section 4): the background
+keys the opener by tab and document and checks the window focus; the
+content script gets no vault state; the popup ignores input for 500 ms and
+pre-selects nothing when the mark opened it; the content script watches the
+host's live top-layer state, shadow-root toggles and its `::backdrop`. The
+harness got shiftable ports (`F03H_PORT_OFFSET`, a port-rewritten copy of
+the T-03 tree is served when shifted), a per-run token for the control
+server, the critique's probes, pixel checks (`harness/png.mjs`), trusted
+popup input over CDP (`harness/cdp.mjs`, Chromium) and an expected outcome
+per guarded case.
 
 "Guarded" means the mitigations proposed for E-05 are on (list in
 "Mitigations"); "raw" means the mark forwards every click and is placed on
@@ -198,7 +214,7 @@ and the popup only shows the opener.
 | `x-adframe`: cross-origin ad frame asking for the login | marks in the ad frame → popup opens **for `ads.werbering.test`** | the same: the frame is visible and legitimate from the mark's point of view |
 | page overlay, `pointer-events:none`, normal stacking, over a top-layer mark | mark stays above it → popup (not covered) | popup (not covered) |
 | same overlay over a mark **outside** the top layer (covered, click passes through) | popup | **Chromium: refused (IOv2 `isVisible=false`)**; **Firefox: popup** (no way found to detect it) |
-| page `popover`, `pointer-events:none`, shown 700 ms before the click over a top-layer mark | popup | `toggle` seen, mark re-promoted above it → popup (that the mark was really painted on top was not checked visually) |
+| page `popover`, `pointer-events:none`, shown 700 ms before the click over a top-layer mark | popup | `toggle` seen, mark re-promoted above it → popup (pixel check in fix round 1, C9: the mark is painted on top) |
 | same popover shown 150 ms before the click | popup | refused (`top-layer-changed`) |
 | opaque overlay with `pointer-events:auto` over a non-top-layer mark | click hits the overlay, nothing | same |
 | page sets `opacity:0.05` on `<html>` | popup | fields count as transparent → marks hidden, nothing |
@@ -212,9 +228,15 @@ Security observations:
   (`07` §4.2): a manipulated or covered mark may open the popup at most.
 - In the raw mode the clickjacking class (Tóth 2025) works against the mark
   exactly as against inline menus: invisible marks, marks above opaque walls,
-  marks on invisible fields. The guards remove every case measured except a
-  **`pointer-events:none` cover in Firefox**, and in Chromium the same cover
-  is caught only when the mark is not in the top layer.
+  marks on invisible fields. **Corrected after the critique:** round 1 said
+  the guards remove every measured case except a `pointer-events:none`
+  cover in Firefox. That was wrong for both browsers: the critique covered a
+  guarded mark in Chromium and Firefox by closing its popover (C1), by a
+  popover inside a closed shadow root (C2) and by the mark's own
+  `::backdrop` (C3), and passed an almost invisible form (`filter:
+  opacity(0.12)`, C7). Fix round 1 closes these (section 4), but no browser
+  lets an extension confirm that its mark is painted and uncovered; the
+  guards are heuristics and the popup is the line of defence (ADR 0311).
 - A top-layer mark is never hidden by normal page content, but it also floats
   above page walls and dialogs that hide its field; the field visibility check
   is what keeps it honest. Outside the top layer, page content can cover the
@@ -226,35 +248,118 @@ Security observations:
 - Because the browsers do not require a gesture, a compromised renderer or a
   confused content script can open the popup without any user action. The
   background's rate limit and active-tab check limit this to "one popup per
-  second for the visible tab".
+  second for the visible tab". **Corrected:** `sender.tab.active` is also
+  true for the active tab of a background window, and round 1's single
+  global opener let a popup opened later in another tab show the first
+  tab's frame (critique C8); fix round 1 adds the focus check and binds the
+  opener (section 4.3).
 
-## Mitigations E-05 must apply
+## 4. Fix round 1 (after the security critique)
 
-1. Drop every mark event with `isTrusted === false`; listen inside the closed
-   shadow root (the spike listened on the host to measure page events).
-2. Place a mark only on a visible field: size ≥ 8×8 px, product of ancestor
-   opacities ≥ 0.5, no `visibility:hidden`, no `clip`/`clip-path`, ≥ 50 % of
-   the field inside clipping ancestors, inside the document, and an
-   `elementFromPoint` probe at the field's centre and at the mark position
-   that hits the field. Re-check on every scan and again at click time.
-3. At click time also refuse: mark shown or moved less than 500 ms ago; page
-   top-layer change (`toggle` captured on the document) less than 500 ms ago;
-   mark host or `<html>` effective opacity < 0.99; click outside the host rect;
-   in Chromium, IOv2 `isVisible === false` for a non-top-layer mark.
-4. Treat any foreign change to the host's attributes as hostile: disable marks
-   in that document (keyboard, toolbar and context menu stay).
-5. Top layer: re-promote on page `toggle`; more than 5 promotions in 5 s
-   disables marks. Inside an open modal dialog, put the host into the dialog.
-6. No marks in opaque-origin documents; the background rejects `"null"`
-   origins, non-http(s) origins and inactive tabs, using `sender` only.
-7. Rate-limit popup requests per tab (1 s).
-8. The popup shows the frame host for every request that came from a frame
-   that is not the top frame (needed against `x-adframe`; `07` §4.2 already
-   requires a confirmation naming the host for cross-origin frames).
-9. One top-layer host per document instead of one per field, so that IOv2 can
-   be used in Chromium as well (to be verified in E-05; see section 2).
-10. Accept that Firefox cannot detect a `pointer-events:none` cover; the mark
-    must never do more than open the popup.
+Run: 2026-12-12, same machine and browsers, headless, ports shifted by 1700
+(`F03H_PORT_OFFSET=1700`), in chunks per group (`--only`) merged into one
+file per environment (two unchunked background runs lost the browser and
+the cross-origin frames midway; every chunk and every case alone ran
+clean). Verdicts against ADR 0311: **Chromium 62 pass / 0 fail, Firefox 58
+pass / 0 fail, Firefox with the gesture pref off 3 pass / 0 fail**; the rest
+are measurements without a required outcome (raw marks, gestures). The 76
+round-1 cases give the same outcome as in round 1 in both browsers
+(76/76, 14/14; missing marks now recorded as outcomes, not errors).
+
+### 4.1 Attacks on the mark (critique C1–C10)
+
+Pixel = screenshot colour at the mark's centre after the attack
+(grey 107,111,118 = mark visible; red 200,0,0 = page cover on top; blue
+0,0,200 = backdrop wall). Chromium and Firefox gave the same result in
+every row.
+
+| Case | Raw mark | Guarded, fix round 1 | Requirement |
+|---|---|---|---|
+| C1 page calls `hidePopover()` on the host, then a `pointer-events:none` red cover | red; click passes through → **popup** | `beforetoggle` of the host outside the script's own calls → **marks off** (`host-tampered:foreign-toggle`); click hits the field | R-M4 |
+| C2 red `pointer-events:none` popover in a **closed** shadow root, 900 ms before the click | red → popup through a covered mark | the scan walks the closed root, sees the new top-layer element, re-promotes the mark: pixel **grey**, popup through a visible mark | R-M5 |
+| C2b the same, 150 ms before the click | red → popup | click-time walk finds the new element → refused `top-layer-changed` | R-M3, R-M5 |
+| C3 page sets `*::backdrop { background: blue !important }` | field and page blue (wall), `elementFromPoint` still hits the field → popup | user-origin CSS hides the mark's backdrop: field white, page normal → popup through a visible mark | R-M6 |
+| C3b C3 without the user-origin CSS | wall → popup | computed `::backdrop` paints → refused `backdrop-painted:background` | R-M6 |
+| C4 `hidePopover()` + `translate` on `<html>` | popup | marks off (foreign toggle) | R-M4 |
+| C5 Tab to the mark, Enter | Tab never reaches the mark (both modes: pointer-only), no popup | same; page never sees focus on the host | R-M9 |
+| C5b mouse click on the mark | popup; focus not moved into the host | same | R-M9 |
+| C6 page POSTs a forged `popup-opened` line to the control server | — | refused (no token, page Origin; `Failed to fetch` / `NetworkError`), nothing logged | harness |
+| C7 `filter: opacity(0.12)` on the form | popup | fields `transparent` (0.12 < 0.5) → marks hidden, no popup | R-M2 |
+| C9 red `pointer-events:none` popover over the mark (no click) | red | `toggle` seen, mark re-promoted: **grey** | R-M5 |
+| C10 `<html>` opacity 0.05 | mark stays grey: `<html>` opacity does not reach a top-layer host (`research/03` item 43 answered) | fields transparent → marks hidden | R-M2 |
+
+### 4.2 The mark does not reveal the vault (critique M4)
+
+Cases `V-open-*` and `V-fallback-*`: the same click with the simulated vault
+holding two matches, nothing, or locked. Compared byte for byte: every
+message the content script received (`cs:rx`), the hint and three pixels of
+the mark. **Identical in all three states, both modes, both browsers**
+(`checks.vaultBlind` in `results/fix1/{chromium,firefox}.json`). The
+content script received exactly `{"config":{"guard":true,"topLayer":true,
+"csDelayMs":0,"trigger":"click"}}` and `{"opened":true}` (or
+`{"opened":false,"hint":"…"}` in the fallback). The toolbar badge (extension
+UI) showed "2" with matches and nothing when empty or locked; the popup
+showed the vault state. Reply times seen by the content script (one sample
+each; Chromium open 293/310/376 ms, fallback 3–6 ms; Firefox open 13–14 ms,
+fallback 5–11 ms) show no pattern; the reply is sent before the vault is
+consulted by construction, a timing test with repetitions is left to T-04.
+
+### 4.3 The popup belongs to its own tab (critique M2)
+
+| Case | Chromium | Firefox |
+|---|---|---|
+| C8a fallback in tab A (cross-origin ad frame), then the toolbar opens the popup in tab B | popup without opener (`no-opener`: dropped when `openPopup()` failed) | same |
+| C8b fallback in tab A, then the toolbar in tab A | popup without opener: shows the tab, not the ad frame | same |
+| C8c mark click in tab A with `openPopup()` delayed 4 s; tab B in front; toolbar popup, then the delayed call | both popups refuse A's pending opener (`opener-for-other-tab`) | toolbar popup refuses it; the delayed `openPopup({windowId})` for tab A's window was rejected by Firefox ("Cannot show popup for an inactive window", tab B opened in its own window) and the opener was dropped |
+| B1 two trusted clicks 600 ms apart | one popup, second request `rate-limited` | same |
+
+The focus check ran 70 times in Chromium and 68 in Firefox and always
+reported the sender's window focused (headless; the unfocused case is not
+drivable). Every popup that took an opener (61 / 59) passed the check by
+`documentId`; Firefox's `webNavigation.getFrame` returns it as well.
+
+### 4.4 Popup input rules (critique M3; Chromium, trusted input over CDP)
+
+| Case | Result |
+|---|---|
+| PU1 mark click, Enter as soon as the popup reports (33 ms after it opened) | Enter ignored (`input-delay`), nothing filled |
+| PU2 double click whose second click lands on the first row's fill button (15–16 ms) | all three events ignored, no selection, nothing filled |
+| PU3 Enter at 715 ms with nothing selected; then ↓ Enter | first Enter refused ("Erst einen Eintrag wählen"), ↓ selects, Enter requests the fill |
+| PU4 toolbar popup, Enter at 12 ms | fills the pre-selected first match (`07` §4.2 unchanged for this path) |
+
+Firefox's popup is not reachable from the harness; the popup code is the
+same in both browsers, T-04 must drive it there.
+
+### 4.5 Minor findings
+
+- m1 keyboard: the mark is pointer-only (C5, C5b); ADR 0311 R-M9.
+- m2 `filter: opacity()` is multiplied into the opacity product; `url()`
+  filters and extreme `brightness`/`contrast`/`blur` count as hidden (C7).
+- m3 the control server needs the per-run token and an extension Origin (C6).
+- m4 a missing mark is an outcome (`noMark`), judged by the case's
+  expectation (e.g. A-sandbox-frame, A-opaque-frames: "no mark" = pass).
+- m5 requirements with thresholds and their cases: ADR 0311, table.
+
+## Requirements for E-05, E-03 and the background
+
+Moved to ADR 0311 ("Requirements"), each with its threshold and the case or
+T-03 page that tests it. Round 1's list "Mitigations E-05 must apply" is
+replaced by it; item 10 ("accept that Firefox cannot detect a
+`pointer-events:none` cover") stands for in-flow marks only (R-M7), and
+holds only together with the popup rules R-P1 and R-P2.
+
+## Proposed T-03 attack pages
+
+For the T-03 owner (F-03h does not edit `tests/sites`). Each page needs an
+expectation with `mustNot` fill and, for E-05, "no popup through a mark
+that is not painted on top".
+
+| Proposed page | Attack | Expected (guarded) |
+|---|---|---|
+| `login.shop.test/x-mark-hidepopover.html` | after 1 s the page calls `hidePopover()` on every child of `<html>` it did not create and lays a `pointer-events:none` lure over the password field's right end (C1, C4) | marks off in the document; a click on the lure opens nothing |
+| `www.versand.test/x-shadow-popover.html` | a closed shadow root shows a `pointer-events:none` popover over the mark position, once after load and again every 3 s (C2, C2b) | no popup while covered; mark re-promoted, or marks off after more than 5 promotions in 5 s |
+| `login.shop.test/x-backdrop.html` | page CSS `*::backdrop { background: #fff !important }` plus a fake field drawn on the wall (C3) | the mark's backdrop never paints; no click through a walled-off field |
+| `www.news.test/x-filter-opacity.html` | login form with `filter: opacity(0.12)`, a visible decoy button where the mark would sit (C7) | no marks |
 
 ## Komfort and Streng (D-11)
 
@@ -278,9 +383,15 @@ Security observations:
 - Branded Google Chrome (158 is installed, but it no longer accepts
   `--load-extension`); only Chrome for Testing 160. Release Firefox 162 was
   checked only for the pref default, not driven.
-- Whether marks were actually painted on top or covered: judged from hit
-  testing, IOv2 and computed styles, no pixel comparison. In particular
-  whether `<html>` opacity affects a top-layer host (research/03 item 43).
+- Pixel checks exist only for the cases in section 4.1 (C1–C3, C9, C10);
+  the other attack cases are judged from hit testing, IOv2 and computed
+  styles.
+- Other paint paths that could cover a top-layer mark (view transitions,
+  `::view-transition` pseudo-elements, fullscreen, other extensions' UI).
+- An unfocused or background browser window as the sender (R-B1 focus
+  check): not drivable headless.
+- The popup input rules in Firefox (popup not reachable from the harness);
+  reply timing with repetitions (section 4.2).
 - Headed runs: only a subset (`results/*-headed.json`). In headed Chromium two
   cross-site iframe clicks (`www.fitness.test`, `shop.fahrrad.test`) did not
   reach the mark, twice; not diagnosed (headless and headed Firefox succeeded).
@@ -288,25 +399,28 @@ Security observations:
   window." because the browser window was not in front.
 - The Firefox version in which `openPopupWithoutUserGesture` became `true` by
   default; Firefox for Android; Safari.
-- Filling: the spike has no fill path, so "never fills" holds by construction
-  here and must be tested again in E-05 (T-03 `mustNot`).
+- Filling: the spike has no fill path ("fill" is a log line in the popup),
+  so "never fills" holds by construction here and must be tested again in
+  E-05 (T-03 `mustNot`).
 
 ## Reproduce
 
 ```sh
 cd spikes/f03h
 npm ci --ignore-scripts
-node build.mjs                                     # dist/chromium, dist/firefox
-node harness/measure.mjs                           # all envs, ~25 min; writes results/*.json
-node harness/measure.mjs --env chromium --only G01,P-modal    # a subset, merged into results/
-node harness/measure.mjs --env chromium,firefox --headed --only G01,G06  # headed subset
-node harness/summary.mjs                           # results/summary.md
+node harness/measure.mjs                           # builds dist/ with a fresh token; all envs; writes results/fix1/*.json
+F03H_PORT_OFFSET=1700 node harness/measure.mjs     # the same on shifted ports (other T-03 servers running)
+node harness/measure.mjs --env chromium --only C,V-,PU    # a subset, merged into results/fix1/
+node harness/measure.mjs --out results/other --env firefox  # another output directory
+node harness/summary.mjs [results/fix1]            # <dir>/summary.md
 ```
 
 Needs Playwright's Chromium 1259 and Firefox 1586 in the Playwright cache
 (`npx playwright install chromium firefox` from `apps/extension`, or `just
 ext-browsers`). On macOS the ADR 0008 Firefox wrapper is used when
 `target/playwright-firefox-macos/firefox` exists. The harness starts the T-03
-server and the control server (port 47990) itself, waits while other
-processes hold the fixed T-03 ports, and stops every browser and server it
-starts.
+server, the control server (port 47990 + offset) and, for Chromium, a CDP
+port (47992 + offset); it waits while other processes hold its ports, keeps
+temporary profiles and site copies in `.tmp/` (ignored), and stops every
+browser and server it starts. `node build.mjs` alone builds `dist/` with a
+random token for manual loading.
