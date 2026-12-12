@@ -56,7 +56,9 @@ ServerResponseSigInput = [0, "server-response", method, target, H(request body),
 `method` is the upper-case HTTP method, `target` the path plus `?query` exactly as sent
 (1–2048 bytes), `H` = SHA-512 truncated to 32 bytes, `H("")` for an empty body, `nonce` the
 16 bytes of `PassReach-Nonce`. Exempt: `GET /v1/blobs/{id}` (integrity via `H(blob)` in the
-item) and `GET /v1/events` (hints only; every follow-up request is signed). Snapshot pages
+item) and the `200` event stream of `GET /v1/events` (hints only; every follow-up request
+is signed). Every other status of `GET /v1/events` is a CBOR `ErrorBody`, signed like any
+response (SCR-03 fix round 1). Snapshot pages
 are signed one by one. Signing costs the server 2–4 ms; the unauthenticated rate limit
 (30/min per source) bounds it, and a server MAY answer unauthenticated requests above a
 global signing budget with an unsigned `503 Unavailable`. **Unsigned 503 rule:** a client
@@ -135,7 +137,13 @@ answer.
 
 **Order.** When a request violates several rules, the first failing step decides:
 1. Server state and the per-source limit: `503 Unavailable` (standby, maintenance, signing
-   budget; unsigned only as in §1.3), then `429 RateLimited` for the per-source limit.
+   budget; unsigned only as in §1.3), then `429 RateLimited` for the per-source limit
+   (30/min, §1.6). That limit covers every request to an endpoint without Token or Enroll
+   authentication (also `auth/*` and `POST /v1/account/restore`, which have their
+   per-(device or account, source) limit in addition) and every request to a path that
+   names no endpoint. Requests to Token and Enroll endpoints are limited per device after
+   authentication (step 4); one that fails authentication counts toward the per-source
+   limit, and while the source is over it such requests get `429` here instead of `401`.
 2. Nonce → `400 BadRequest`.
 3. Path, method, query and `Content-Type` (§1.1) → `404 NotFound` / `400 BadRequest`; body
    above the configured limit → `413 TooLarge`.
@@ -150,7 +158,8 @@ answer.
    an endpoint takes, hashes, epochs, seqs and links between parts of the same request, the
    grant set, the envelopes of a restore upload (the `rule` stage of `spec/vectors`) →
    `400 BadRequest`. A correct client never violates them; they are not retried.
-7. Authorization: entry type not allowed for the token kind, another account's vault, wrong
+7. Authorization: entry type not allowed for the token kind, a chain entry of another
+   account, another account's vault, a blob of a vault the device may not use (§2.8), wrong
    device for a pairing payload → `403 Forbidden`; well-formed but unknown id →
    `404 NotFound` (exceptions where an endpoint says so).
 8. Checks against server state, in the order the endpoint's section gives (chain entries:
@@ -160,15 +169,20 @@ Endpoints rate-limited per (device or account, source) — `auth/*` and
 `POST /v1/account/restore` — check that limit as soon as the key is decoded and before any
 check that reveals whether an account, device, nonce or entry exists.
 
-**Bounds that give `413 TooLarge`, not `400`.** The vectors mark these `cddl`, because the
-schema check finds them; the HTTP answer is `TooLarge` (the client splits or refuses):
-request body (key 5); records or ops per commit, also in `VaultGenesis` and
-`CreateVaultRequest` (key 2); a commit with its records (key 3); a `sealed_body` above the
-protocol maximum derived from key 1 (`protocol.md` §2.4); the blob size of
-`BlobCreateRequest` above the configured attachment limit or the protocol maximum
-104 989 256 (key 4); a chunk longer than key 6; an append that would make the chain longer
-than key 7; more entries in a `RestoreUploadRequest` than key 8. Every other schema
-violation, including a size or count below its minimum, is `400 BadRequest`.
+**Bounds that give `413 TooLarge`, not `400`.** In the body step (step 5) — the vectors
+mark these `cddl`, because the schema check finds them; the HTTP answer is `TooLarge` (the
+client splits or refuses): request body (key 5; above the configured value already in
+step 3); records or ops per commit, also in `VaultGenesis` and `CreateVaultRequest`
+(key 2); a commit with its records (key 3); a `sealed_body` whose ciphertext exceeds the
+**protocol maximum** of 278 544 bytes (`protocol.md` §2.4) — the configured key 1 bounds
+the item plaintext, which the server cannot see; clients enforce it before sealing and the
+server checks only the protocol maximum; a `BlobCreateRequest` size **above** the blob size
+of a file of the configured attachment limit (key 4) or above the protocol maximum
+104 989 256 (§2.8); a chunk longer than key 6; more entries in a `RestoreUploadRequest`
+than key 8. In the state step (step 8, after the link to the head, `protocol.md` §5.4) and
+not a schema bound: an append that would make the chain longer than key 7 (`TooLarge`,
+no vector stage). Every other schema violation, **including a size or count below its
+minimum** (for example a blob size below 584), is `400 BadRequest`.
 
 ### 1.8 Paging and cursors (SCR-03, ADR 0105)
 | Endpoint | Cursor | A page holds | Listing ends when |
@@ -189,6 +203,14 @@ violation, including a size or count below its minimum, is `400 BadRequest`.
   `after` the client sent, or the same position with another hash than the client holds,
   the client runs the ancestor check of `protocol.md` §6.9 (ServerBehind, or
   ServerUntrusted for a fork); it never reads such a page as "nothing new".
+- **An empty page below the head (SCR-03 fix round 1).** A chain, bootstrap or commits page
+  that holds no entries or commits although its head (`head`, `head_seq`) is **above** the
+  `after` the client sent (or that is empty without `after`; for bootstrap that case is
+  `GenesisMismatch`, §2.4) withholds what the
+  server claims to hold: the client goes to ServerUntrusted (`ChainGap` for chain and
+  bootstrap, `CommitGap` for commits) and never reads the page as "up to date". An empty
+  page is up to date only when its head equals the client's position (same seq or counter
+  and the hash the client holds); a lower head is the previous rule.
 - Servers fill every page up to key 8 except the last; only commit pages may end early.
   Clients stop by the "ends when" column, never by a shorter page (except audit).
 - Snapshot: `next` is the item id of the **last record delivered** when more records
@@ -205,17 +227,36 @@ Any request may be repeated after a lost response. The result of a repeat:
   is then deleted, §2.3; a repeat gets `NotFound`, and a new device that lost that response
   starts pairing again); `POST /v1/pairing` by the same device for an unexpired mailbox;
   `PUT /v1/pairing/{id}/hello` and `PUT /v1/pairing/{id}/payload` with an identical body;
-  `PUT /v1/account/rekey` (ADR 0121, 0122); `PUT /v1/account/verifiers`; `POST /v1/vaults`;
+  `PUT /v1/account/rekey` (ADR 0121, 0122); `PUT /v1/account/verifiers`;
+  `POST /v1/accounts` (below); `POST /v1/vaults`;
   `POST /v1/blobs` (returns the resume point); `PUT /v1/blobs/{id}/chunks/{n}` before
   completion; `POST /v1/blobs/{id}/complete` with the same hash. A **different** body for
   an object that already exists gets the endpoint's conflict code (`AlreadySet`,
   `ChainConflict`, `HeadMoved`).
 - **Appends are not replayed:** a repeated `POST /v1/account/chain`,
   `PUT /v1/account/envelope`, `PUT /v1/account/recovery` or `POST /v1/account/restore`
-  gets `409 ChainConflict`, a repeated `POST /v1/vaults/{id}/commits` gets
+  gets `409 ChainConflict` (an Enroll append: `401`, see below), a repeated
+  `POST /v1/vaults/{id}/commits` gets
   `409 HeadMoved`. The client then reloads the chain or pulls, and first looks for its own
   entry or commit at the position it used (same hash of the embedded content) before it
   rebuilds anything.
+- **Lost response to an Enroll append (SCR-03 fix round 1).** The enroll token is spent
+  together with the append, so a repeat of a `device_add_recovery` append that the server
+  did apply gets `401 Unauthorized` (step 4, before the link check), not `ChainConflict`.
+  After a lost response, a `401` on the repeat (or an expired enroll token) is therefore
+  not a failure: the client reads `GET /v1/account/bootstrap?account_id=<id>&after=<seq − 1>`
+  (`seq` of its own entry), verifies the page against the chain it verified at the kit
+  login (§1.8, `protocol.md` §5.5), and if the entry at `seq` is byte-identical to its own,
+  the device is enrolled: it authenticates with the new device key (`POST /v1/auth/challenge`,
+  `POST /v1/auth/device`). Only if another entry is at `seq`, or `head_seq < seq`, was the
+  append not applied: the client then logs in with the kit again
+  (`POST /v1/auth/emergency-kit`), rebuilds the entry on the new head with the same device
+  keys and appends it. It never creates a second device for one enrolment.
+- **`POST /v1/accounts` (SCR-03 fix round 1).** The server keeps `H(request body)` with the
+  consumed invitation. A byte-identical repeat (compared by that hash in constant time) →
+  `200` with the same `CreateAccountResponse`, nothing changes; any other request with a
+  consumed invitation → `InviteUsed`. A client that lost the response repeats the request
+  with the same bytes.
 - Single-use values are spent: a repeated `POST /v1/auth/device` or `POST /v1/auth/identity`
   gets `ChallengeExpired` (new challenge); a repeated `POST /v1/auth/logout` gets
   `401 Unauthorized`, which the client treats as success.
@@ -252,6 +293,10 @@ this account with `author_chain_seq = 0` (`protocol.md` §6.2, SCR-03); account 
 equals the genesis payload. Stores
 `HMAC-SHA-512(pepper, k_auth)` only. `08`'s `first_device_entry` is inside the genesis
 entry; `auth_verifier` is `k_auth` (ADR 0105).
+**Retry (SCR-03 fix round 1):** a byte-identical repeat with the invitation this request
+consumed → `200` with the same `account_id` (the server keeps `H(request body)` with the
+consumed invitation and compares in constant time); any other request with a consumed
+invitation → `InviteUsed` (§1.9).
 Errors: `InviteInvalid`, `InviteUsed`, `BadSignature`, `TooLarge`.
 
 ### 2.3 Pairing
@@ -354,9 +399,13 @@ travel with other data have their own endpoint and are `400 BadRequest` here: `g
 (`POST /v1/accounts`), `pw_envelope_hash` (`PUT /v1/account/envelope`), `recovery_set`
 (`PUT /v1/account/recovery`), `rotation_begin` and `identity_rotate`
 (`PUT /v1/account/rekey`). **Token kinds:** `device_add_recovery` only with an Enroll token,
-every other type only with a session token; the other combination → `403 Forbidden`. The
-enroll token is spent when its entry is appended, not by a failed attempt (it still
-expires after 300 s). An entry that extends the head is accepted whoever uploads it; the
+every other type only with a session token; the other combination → `403 Forbidden`. An
+entry whose `account_id` is not the account of the token (session token: the device's
+account; enroll token: the account of the kit login) → `403 Forbidden` (§1.7 step 7). The
+enroll token is spent **atomically with the append** — in the same transaction, so that it
+is spent if and only if its entry is appended — and not by a failed attempt (it still
+expires after 300 s). A lost response to an Enroll append is resolved through bootstrap,
+not by a repeat (§1.9). An entry that extends the head is accepted whoever uploads it; the
 re-upload after a server restore (`protocol.md` §6.9) uses `POST /v1/account/restore`.
 Server checks after the request rules, in this order (`protocol.md` §5.4): link to the head
 (`ChainConflict`); chain length (`TooLarge`); signatures and signing rules
@@ -493,12 +542,18 @@ Errors: `Gone`, `Forbidden`, `NotFound`.
 `BlobCreateRequest {1: blob_id, 2: vault_id, 3: size (584 … 104 989 256)}` →
 `BlobCreateResponse {1: chunks_stored}` (resume point). A blob of `size` bytes has
 `count = ⌈size / c⌉` chunks, where `c` is the chunk size `ServerLimits` key 6 (4 MiB);
-chunk `n < count − 1` is exactly `c` bytes, the last one `size − (count − 1) · c`. **(SCR-03)** A size outside 584 …
-104 989 256 or above the configured attachment limit → `TooLarge` (§1.7; the vectors mark
-it `cddl`). A repeat for an existing `blob_id` with the same vault and size returns the
+chunk `n < count − 1` is exactly `c` bytes, the last one `size − (count − 1) · c`. **(SCR-03)** A size **above** the blob size of a file of the configured attachment limit
+(key 4; `protocol.md` §6.8) or above 104 989 256 → `413 TooLarge`; a size **below** 584 →
+`400 BadRequest` (§1.7; the vectors mark both `cddl`). A repeat for an existing `blob_id` with the same vault and size returns the
 resume point (`count` for a completed blob); with another vault or size → `BadRequest`.
 Quota is reserved for `size` here. Errors: `TooLarge`, `QuotaExceeded`, `Forbidden`,
 `BadRequest`.
+
+**Authorization (SCR-03 fix round 1).** Chunk upload, `complete` and download are allowed
+only for a device of the account that owns the blob's vault (the vault named in
+`BlobCreateRequest`; Phase 4: for upload and `complete`, a device of a member allowed to
+write in that vault, for download one allowed to read it); any other authenticated
+device → `403 Forbidden` (§1.7 step 7). An unknown `blob_id` → `404 NotFound`.
 
 **`PUT /v1/blobs/{blob_id}/chunks/{n}`** — auth: Token. Body: raw bytes
 (`application/octet-stream`), exactly 4 MiB except the last chunk. → `{}`.
@@ -507,28 +562,32 @@ Quota is reserved for `size` here. Errors: `TooLarge`, `QuotaExceeded`, `Forbidd
 `n = chunks_stored` appends; `n > chunks_stored` (a gap) or `n ≥ count` (beyond the
 announced size) → `BadRequest`. A body longer than key 6 → `TooLarge`; any other length
 than the one chunk `n` must have → `BadRequest`. A chunk for a completed blob →
-`AlreadySet`; for an unknown blob (never created, or deleted) → `NotFound`.
-Errors: `TooLarge`, `NotFound`, `BadRequest`, `AlreadySet`.
+`AlreadySet`; for an unknown blob (never created, or deleted) → `NotFound`; for a blob of
+a vault the device may not write → `Forbidden`.
+Errors: `TooLarge`, `NotFound`, `Forbidden`, `BadRequest`, `AlreadySet`.
 
 **`POST /v1/blobs/{blob_id}/complete`** — auth: Token
 `BlobCompleteRequest {1: sha512 (64 B of the whole blob)}` → `{}`. **(SCR-03)** Fewer than
 `count` chunks stored → `BadRequest` (the client resumes from `POST /v1/blobs`). SHA-512
 mismatch → `HashMismatch`, and the server discards all chunks (`chunks_stored` = 0). A
 completed blob is immutable: a repeat with the same hash → `200 {}`, with another hash →
-`HashMismatch` (the blob stays). Errors: `HashMismatch`, `NotFound`, `BadRequest`.
+`HashMismatch` (the blob stays). A blob of a vault the device may not write →
+`Forbidden`. Errors: `HashMismatch`, `NotFound`, `Forbidden`, `BadRequest`.
 
 **`GET /v1/blobs/{blob_id}`** — auth: Token. Supports `Range`. → raw bytes, **not signed**.
 **(SCR-03)** `200` (whole blob) and `206` (with `Content-Range`) are the only unsigned
 answers; every error is an `ErrorBody`, signed (§1.3). `Range` takes one range
 `bytes=a-b` or `bytes=a-`; another syntax or several ranges → `400 BadRequest`; a range
 that starts at or beyond the blob size → `416 RangeNotSatisfiable` with
-`Content-Range: bytes */<size>`. A blob that is not complete → `NotFound`. A client that
+`Content-Range: bytes */<size>`; that header is not signed, so clients ignore it and
+never learn the size from it. A blob that is not complete → `NotFound`. A client that
 receives a blob shorter than `H(blob)` in the item implies, or a `416` for a range inside
 the size it knows, treats the attachment as damaged. Errors: `NotFound`, `Forbidden`,
 `BadRequest`, `RangeNotSatisfiable`.
 
 ### 2.9 Events and audit
-**`GET /v1/events`** — auth: Token. Server-sent events, not signed:
+**`GET /v1/events`** — auth: Token. Server-sent events; the `200` stream is not signed,
+every error is a signed `ErrorBody` (§1.3):
 `event: vault` / `data: <hex of VaultEvent {1: vault_id, 2: counter}>`,
 `event: chain` / `data: <hex of ChainEvent {1: seq}>`, `event: ping` every 25 s.
 Events are hints; the client fetches and verifies.
@@ -555,7 +614,7 @@ request before Phase 4.
 |---|---|---|---|
 | `GET /v1/server` | — | → `ServerInfoResponse` | — |
 | `GET /v1/health` | — | → `HealthResponse` | — |
-| `POST /v1/accounts` | Invite | `CreateAccountRequest` → `CreateAccountResponse` | `InviteInvalid`, `InviteUsed`, `BadSignature` |
+| `POST /v1/accounts` | Invite | `CreateAccountRequest` → `CreateAccountResponse` (identical repeat: same response) | `InviteInvalid`, `InviteUsed`, `BadSignature` |
 | `POST /v1/pairing` | Token | `PairingCreateRequest` → `{}` | `RateLimited`, `AlreadySet` |
 | `PUT /v1/pairing/{id}/hello` | — | `PairingHello` → `{}` | `NotFound`, `Expired`, `AlreadySet` |
 | `GET /v1/pairing/{id}` | — | → `PairingStatusResponse` | `NotFound`, `Expired` |
@@ -583,8 +642,8 @@ request before Phase 4.
 | `POST /v1/vaults/{id}/commits` | Token | `CommitPushRequest` → `CommitPushResponse` | `HeadMoved`, `BadSignature`, `Forbidden`, `StateRootMismatch`, `TooLarge`, `QuotaExceeded` |
 | `GET /v1/vaults/{id}/records/{item}/{rev}` | Token | → `RecordResponse` | `Gone`, `NotFound` |
 | `POST /v1/blobs` | Token | `BlobCreateRequest` → `BlobCreateResponse` | `TooLarge`, `QuotaExceeded` |
-| `PUT /v1/blobs/{id}/chunks/{n}` | Token | bytes → `{}` | `TooLarge`, `AlreadySet`, `NotFound` |
-| `POST /v1/blobs/{id}/complete` | Token | `BlobCompleteRequest` → `{}` | `HashMismatch` |
+| `PUT /v1/blobs/{id}/chunks/{n}` | Token | bytes → `{}` | `TooLarge`, `AlreadySet`, `NotFound`, `Forbidden` |
+| `POST /v1/blobs/{id}/complete` | Token | `BlobCompleteRequest` → `{}` | `HashMismatch`, `Forbidden` |
 | `GET /v1/blobs/{id}` | Token | → bytes (`200`/`206` unsigned) | `NotFound`, `RangeNotSatisfiable` |
-| `GET /v1/events` | Token | SSE (unsigned) | — |
+| `GET /v1/events` | Token | SSE (`200` unsigned; errors signed) | — |
 | `GET /v1/audit` | Token | → `AuditResponse` | — |

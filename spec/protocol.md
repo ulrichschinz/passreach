@@ -452,7 +452,10 @@ The server accepts an entry (`POST /v1/account/chain`) only if: the schema is va
 is the next number; `prev_hash` matches its head; the signatures verify under the signing
 rules of §5.3; for `device_revoke` and `rotation_begin`, `vault_heads` equals exactly the
 current heads of all vaults of the account (else `HeadsStale`); for
-`device_add_recovery`, the request carries a valid `enroll_token`. On `identity_rotate`
+`device_add_recovery`, the request carries a valid `enroll_token`, which is spent
+atomically with the append (spent if and only if the entry is appended); the entry's
+`account_id` is the account of the token (else `403 Forbidden`, an authorization check
+before the link check, `spec/api.md` §1.7 step 7). On `identity_rotate`
 it drops the recovery envelope (§4.4). It also accepts re-uploaded entries that extend its head (§6.9).
 **Endpoints and error mapping (SCR-03).** `POST /v1/account/chain` takes only
 `device_add`, `device_add_recovery`, `device_revoke`, `security_state`, `recovery_revoke`
@@ -461,7 +464,7 @@ and `rotation_end`; `genesis`, `pw_envelope_hash`, `recovery_set`, `rotation_beg
 re-upload of any type uses `POST /v1/account/restore`. The server checks in this order:
 request rules (`BadRequest`, `spec/api.md` §1.7); the entry, or the first entry of a
 multi-entry request, links to its head (`ChainConflict`, retryable after reloading);
-the chain limit (`TooLarge`); signatures and rules 1–5 of §5.3 (`BadSignature`);
+the chain limit (`TooLarge`, a state check, not a schema bound); signatures and rules 1–5 of §5.3 (`BadSignature`);
 `vault_heads` currency (`HeadsStale`, retryable after refreshing the heads). Links between entries of the same request are
 request rules, not `ChainConflict`.
 
@@ -570,8 +573,10 @@ For each new commit, in order:
    that superseded them.
 5. After applying, the locally computed `state_root` matches.
 6. Every op of an item that is in the state before the commit has a higher `revision` than
-   that item's current one (SCR-03; sub-code `CommitRevision`). A new item, or one
-   re-created after a purge, may start at any revision ≥ 1.
+   that item's current one (SCR-03; sub-code `CommitRevision`). A new item starts at any
+   revision ≥ 1. An item re-created after a purge (§6.1) must have a revision above every
+   revision the client knows for that item, including the purged ones, so that no
+   `(item_id, revision)` pair is used twice (also `CommitRevision`).
 
 Failures in 1–6 put the vault into **ServerUntrusted**: take over nothing more, keep the
 local state usable, show the error code. **Author errors are not server errors:** if a
@@ -605,7 +610,9 @@ Device-specific settings (timeout, theme) are local only.
   chain head seq, the device is active at `author_chain_seq`, and a device inactive since
   then writes only up to the cut-off of the entry that ended it (`BadSignature`); the
   author need not be the uploading device (re-uploads, §6.9); and step 6 (an op of an item
-  in the current state raises its revision, else `BadRequest`). KDF floors of envelopes
+  in the current state raises its revision, and an item re-created after a purge has a
+  revision above every revision of that item the server still holds or has seen in a
+  retained commit, else `BadRequest`). KDF floors of envelopes
   are part of the closed schema (`KdfParams`), so the server rejects envelopes below them
   (`BadRequest`); the client checks the same floors itself and never relies on the server
   (§4.2, `KdfTooWeak`).
@@ -616,6 +623,12 @@ Device-specific settings (timeout, theme) are local only.
   (SCR-03). Commits without records are kept 400 days. A client whose known
   head is older than what is retained gets `410 SnapshotRequired`; it loads the snapshot,
   and its outbox changes are placed on top as new revisions (merge without base, §7).
+- **Offline longer than 90 days (SCR-03 fix round 1).** A client whose last successful pull
+  of a vault is more than 90 days old must load that vault's snapshot (with the checks of
+  §6.5; its head counter must not be below the client's known head, else §6.9) instead of
+  paging commits: records the commit pages would carry may be deleted
+  (`SnapshotRequired`), commits only after 400 days. Its outbox goes on top as above; its
+  locally kept revisions serve as merge base.
 - The client keeps the last 10 revisions per item locally (configurable) for history and
   restore; the server guarantees 90 days only. Password history is part of the item.
 
@@ -893,7 +906,9 @@ must be destroyed. Within one ASK generation a server can still withhold newer e
   `PassReach-Server-Sig: <base64url(signature)>`. `target` is path and query exactly as
   sent; an empty body hashes as `H("")`.
 - Signed: every response including errors and `GET /v1/server`. Not signed: blob downloads
-  (`200`/`206` only; their errors are signed; protected by AEAD and `H(blob)` in the item) and the event stream (hints only). Snapshot
+  (`200`/`206` only; their errors are signed; protected by AEAD and `H(blob)` in the item) and the `200` event stream of
+  `GET /v1/events` (hints only); every error of `GET /v1/events` is a signed `ErrorBody`
+  (SCR-03 fix round 1). Snapshot
   pages are signed individually.
 - The client verifies against the pinned `SRV_sig_pub` (pinned via `server_id` from the
   invitation, pairing link or kit). On failure it discards the response:
