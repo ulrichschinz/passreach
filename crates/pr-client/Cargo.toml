@@ -11,15 +11,29 @@ rust-version.workspace = true
 publish.workspace = true
 
 [features]
+# The deterministic `FakeClient` with its sample vault (ADR 0576). UI work
+# uses it until the real client exists; release builds leave it out.
+fake = []
 # serde and generated TypeScript declarations for the WASM boundary
 # (pr-wasm, ADR 0575). Native clients never need it.
 wasm = ["dep:serde", "dep:tsify", "dep:wasm-bindgen"]
 
 [dependencies]
+pr-sigil = { path = "../pr-sigil" }
 zeroize.workspace = true
 serde = { workspace = true, optional = true }
 tsify = { workspace = true, optional = true }
 wasm-bindgen = { workspace = true, optional = true }
+
+[dev-dependencies]
+pr-i18n = { path = "../pr-i18n" }
+
+# The contract suite (docs/05 §4, F-04): written against `&dyn Client`, run
+# against the fake here and against the real client later (ADR 0579).
+[[test]]
+name = "contract"
+path = "tests/contract/main.rs"
+required-features = ["fake"]
 
 [lints]
 workspace = true

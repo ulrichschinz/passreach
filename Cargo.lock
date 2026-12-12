@@ -1302,6 +1302,8 @@ version = "0.0.0"
 name = "pr-client"
 version = "0.0.0"
 dependencies = [
+ "pr-i18n",
+ "pr-sigil",
  "serde",
  "tsify",
  "wasm-bindgen",

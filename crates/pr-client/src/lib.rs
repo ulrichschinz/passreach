@@ -70,6 +70,9 @@ mod status;
 
 pub mod platform;
 
+#[cfg(feature = "fake")]
+pub mod fake;
+
 pub use api::{
     Account, Autofill, Client, Conflicts, Devices, Diagnostics, EventStream, Generator, Health,
     Onboarding, Passkeys, PendingSaves, SettingsApi, Sharing, SyncApi, Templates, Totp, Transfer,

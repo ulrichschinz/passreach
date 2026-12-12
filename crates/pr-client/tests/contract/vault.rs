@@ -1,0 +1,536 @@
+// SPDX-FileCopyrightText: PassReach contributors
+// SPDX-License-Identifier: MPL-2.0
+
+//! Items: views, secrets, writes, merge, trash, history, attachments,
+//! search, conflicts.
+
+use std::collections::BTreeSet;
+
+use pr_client::{
+    AccessProof, Client, ClientError, FieldDraft, FieldInput, FieldKind, FieldValue, ItemDraft,
+    ItemView, ListFilter, ListView, NotFoundKind, Resolution, SecretBytes, SecretHandle,
+    SecretString, SecretTarget, SortOrder, UriView,
+};
+
+use crate::{block_on, fixture, item, unlocked};
+
+fn list(c: &dyn Client, view: ListView) -> Vec<pr_client::ItemSummary> {
+    block_on(c.vault().list(ListFilter {
+        view,
+        ..ListFilter::default()
+    }))
+    .unwrap()
+}
+
+fn draft_of(v: &ItemView) -> ItemDraft {
+    ItemDraft {
+        template: v.summary.template.clone(),
+        name: v.summary.name.clone(),
+        fields: v
+            .fields
+            .iter()
+            .map(|f| FieldDraft {
+                field_id: Some(f.field_id.clone()),
+                kind: f.kind.clone(),
+                label: f.label.clone(),
+                section: f.section.clone(),
+                sensitive: f.sensitive,
+                value: match &f.value {
+                    FieldValue::Plain { value } => {
+                        FieldInput::Set(SecretString::from(value.as_str()))
+                    }
+                    _ => FieldInput::Keep,
+                },
+            })
+            .collect(),
+        uris: v.uris.clone(),
+        tags: v.summary.tags.clone(),
+        notes: v.notes.clone(),
+        favorite: v.summary.favorite,
+        reprompt: v.summary.reprompt,
+    }
+}
+
+fn password_handle(v: &ItemView) -> SecretHandle {
+    v.fields
+        .iter()
+        .find(|f| f.kind == FieldKind::Password)
+        .and_then(|f| match &f.value {
+            FieldValue::Hidden { handle } => Some(handle.clone()),
+            _ => None,
+        })
+        .unwrap()
+}
+
+#[test]
+fn views_partition_the_vault() {
+    let c = unlocked();
+    let all = list(&*c, ListView::All);
+    let archive = list(&*c, ListView::Archive);
+    let trash = list(&*c, ListView::Trash);
+    assert!(!all.is_empty() && !archive.is_empty() && !trash.is_empty());
+    let ids: BTreeSet<_> = all
+        .iter()
+        .chain(&archive)
+        .chain(&trash)
+        .map(|i| i.id.clone())
+        .collect();
+    assert_eq!(
+        ids.len(),
+        all.len() + archive.len() + trash.len(),
+        "views do not overlap"
+    );
+    assert!(all.iter().all(|i| !i.archived && i.trashed_at.is_none()));
+    assert!(trash.iter().all(|i| i.trashed_at.is_some()));
+    assert!(list(&*c, ListView::Favorites).iter().all(|i| i.favorite));
+    assert!(list(&*c, ListView::Codes).iter().all(|i| i.has_totp));
+    assert!(list(&*c, ListView::Passkeys).iter().all(|i| i.has_passkey));
+    assert!(
+        list(&*c, ListView::Cards)
+            .iter()
+            .all(|i| i.template == "card")
+    );
+    assert!(
+        list(&*c, ListView::Notes)
+            .iter()
+            .all(|i| i.template == "note")
+    );
+    // Sorting by name is case-insensitive.
+    let names: Vec<String> = all.iter().map(|i| i.name.to_lowercase()).collect();
+    let mut sorted = names.clone();
+    sorted.sort();
+    assert_eq!(names, sorted);
+    let by_use = block_on(c.vault().list(ListFilter {
+        sort: SortOrder::LastUsed,
+        ..ListFilter::default()
+    }))
+    .unwrap();
+    assert!(
+        by_use
+            .windows(2)
+            .all(|w| w[0].last_used_at >= w[1].last_used_at)
+    );
+    let by_mod = block_on(c.vault().list(ListFilter {
+        sort: SortOrder::Modified,
+        ..ListFilter::default()
+    }))
+    .unwrap();
+    assert!(
+        by_mod
+            .windows(2)
+            .all(|w| w[0].modified_at >= w[1].modified_at)
+    );
+}
+
+#[test]
+fn tag_filter_includes_sub_tags() {
+    let c = unlocked();
+    let tags = block_on(c.vault().tags()).unwrap();
+    assert!(tags.iter().any(|t| t.tag == "work/dev"));
+    let work = block_on(c.vault().list(ListFilter {
+        tag: Some("work".into()),
+        ..ListFilter::default()
+    }))
+    .unwrap();
+    assert!(
+        work.iter()
+            .any(|i| i.tags.iter().any(|t| t.starts_with("work/")))
+    );
+    assert!(
+        work.iter()
+            .all(|i| i.tags.iter().any(|t| t == "work" || t.starts_with("work/")))
+    );
+    let cards = block_on(c.vault().list(ListFilter {
+        template: Some("card".into()),
+        ..ListFilter::default()
+    }))
+    .unwrap();
+    assert!(!cards.is_empty() && cards.iter().all(|i| i.template == "card"));
+}
+
+#[test]
+fn sensitive_values_are_only_handles() {
+    let c = unlocked();
+    for summary in list(&*c, ListView::All) {
+        let v = block_on(c.vault().get(summary.id.clone())).unwrap();
+        for f in &v.fields {
+            if f.sensitive {
+                assert!(
+                    matches!(
+                        f.value,
+                        FieldValue::Hidden { .. } | FieldValue::Linked { .. }
+                    ),
+                    "{} {}",
+                    v.summary.name,
+                    f.label
+                );
+            }
+        }
+        for c in &v.conflicts {
+            if v.fields.iter().any(|f| {
+                f.sensitive
+                    && pr_client::ConflictRef::Field {
+                        field_id: f.field_id.clone(),
+                    } == c.target
+            }) {
+                assert!(matches!(c.other, FieldValue::Hidden { .. }));
+            }
+        }
+    }
+}
+
+#[test]
+fn reveal_and_reprompt() {
+    let c = unlocked();
+    let mail = block_on(c.vault().get(item(&*c, "Mail").id)).unwrap();
+    let pw = block_on(c.vault().reveal(password_handle(&mail))).unwrap();
+    assert!(!pw.is_empty());
+    let bank = block_on(c.vault().get(item(&*c, "Bank").id)).unwrap();
+    assert!(bank.summary.reprompt);
+    assert_eq!(
+        block_on(c.vault().reveal(password_handle(&bank))).unwrap_err(),
+        ClientError::RepromptRequired
+    );
+    let wrong = block_on(
+        c.account()
+            .confirm_access(AccessProof::Password(SecretString::from("nope"))),
+    )
+    .unwrap_err();
+    assert!(matches!(wrong, ClientError::WrongPassword { .. }));
+    block_on(
+        c.account()
+            .confirm_access(AccessProof::Password(SecretString::from(
+                fixture().password(),
+            ))),
+    )
+    .unwrap();
+    assert!(block_on(c.vault().reveal(password_handle(&bank))).is_ok());
+    // Locking closes the window.
+    block_on(c.lock()).unwrap();
+    block_on(c.unlock_with_password(SecretString::from(fixture().password()))).unwrap();
+    assert_eq!(
+        block_on(c.vault().reveal(password_handle(&bank))).unwrap_err(),
+        ClientError::RepromptRequired
+    );
+    // Unknown targets.
+    let bogus = SecretHandle {
+        item_id: mail.summary.id.clone(),
+        target: SecretTarget::PasswordHistory { index: 999 },
+    };
+    assert!(matches!(
+        block_on(c.vault().reveal(bogus)).unwrap_err(),
+        ClientError::NotFound { .. }
+    ));
+}
+
+#[test]
+fn create_validates_and_update_keeps_secrets() {
+    let c = unlocked();
+    let empty = ItemDraft {
+        template: "login".into(),
+        ..ItemDraft::default()
+    };
+    assert!(matches!(
+        block_on(c.vault().create(empty)).unwrap_err(),
+        ClientError::InvalidInput { .. }
+    ));
+    let bad_template = ItemDraft {
+        template: "spaceship".into(),
+        name: "x".into(),
+        ..ItemDraft::default()
+    };
+    assert!(matches!(
+        block_on(c.vault().create(bad_template)).unwrap_err(),
+        ClientError::InvalidInput { .. }
+    ));
+    let draft = ItemDraft {
+        template: "login".into(),
+        name: "Contract".into(),
+        fields: vec![
+            FieldDraft::new(FieldKind::Username, "Username", "me@mail.test"),
+            FieldDraft::new(FieldKind::Password, "Password", "first-secret-123"),
+        ],
+        uris: vec![UriView {
+            uri: "https://contract.test".into(),
+            match_mode: Default::default(),
+        }],
+        tags: vec!["work".into()],
+        ..ItemDraft::default()
+    };
+    let v = block_on(c.vault().create(draft)).unwrap();
+    assert_eq!(v.summary.subtitle.as_deref(), Some("me@mail.test"));
+    assert_eq!(v.summary.host.as_deref(), Some("contract.test"));
+    // Edit the name only; the password stays without being revealed.
+    let mut d = draft_of(&v);
+    d.name = "Contract 2".into();
+    let v2 = block_on(c.vault().update(v.summary.id.clone(), v.revision, d)).unwrap();
+    assert!(v2.revision > v.revision);
+    assert_eq!(
+        block_on(c.vault().reveal(password_handle(&v2)))
+            .unwrap()
+            .expose(),
+        "first-secret-123"
+    );
+    assert!(v2.password_history.is_empty());
+    // Replacing the password moves the old one to the history.
+    let mut d = draft_of(&v2);
+    if let Some(f) = d.fields.iter_mut().find(|f| f.kind == FieldKind::Password) {
+        f.value = FieldInput::Set(SecretString::from("second-secret-456"));
+    }
+    let v3 = block_on(c.vault().update(v.summary.id.clone(), v2.revision, d)).unwrap();
+    assert_eq!(v3.password_history.len(), 1);
+    assert_eq!(
+        block_on(c.vault().reveal(v3.password_history[0].handle.clone()))
+            .unwrap()
+            .expose(),
+        "first-secret-123"
+    );
+    // A revision from the future is refused.
+    assert!(
+        block_on(
+            c.vault()
+                .update(v.summary.id.clone(), v3.revision + 1, draft_of(&v3))
+        )
+        .is_err()
+    );
+    // Keep for a field that does not exist.
+    let mut d = draft_of(&v3);
+    d.fields.push(FieldDraft {
+        field_id: Some(pr_client::FieldId::from_bytes([9; 8])),
+        value: FieldInput::Keep,
+        ..FieldDraft::new(FieldKind::Text, "x", "")
+    });
+    assert_eq!(
+        block_on(c.vault().update(v.summary.id, v3.revision, d)).unwrap_err(),
+        ClientError::not_found(NotFoundKind::Field)
+    );
+}
+
+#[test]
+fn edit_on_an_old_revision_merges_instead_of_losing_data() {
+    let c = unlocked();
+    let draft = ItemDraft {
+        template: "note".into(),
+        name: "Merge".into(),
+        notes: "base".into(),
+        ..ItemDraft::default()
+    };
+    let base = block_on(c.vault().create(draft)).unwrap();
+    // Device A (this UI tab) renames; an older form then changes the notes
+    // and, conflicting, the name.
+    let mut a = draft_of(&base);
+    a.name = "Merge A".into();
+    let after_a = block_on(c.vault().update(base.summary.id.clone(), base.revision, a)).unwrap();
+    let mut b = draft_of(&base);
+    b.name = "Merge B".into();
+    b.notes = "changed by B".into();
+    let merged = block_on(c.vault().update(base.summary.id.clone(), base.revision, b)).unwrap();
+    assert!(merged.revision > after_a.revision);
+    assert_eq!(
+        merged.notes, "changed by B",
+        "non-conflicting change is taken"
+    );
+    assert_eq!(merged.summary.name, "Merge A", "the stored side wins");
+    assert!(merged.summary.has_conflict);
+    let conflict = merged.conflicts.iter().find(|c| c.label == "name").unwrap();
+    assert_eq!(
+        conflict.other,
+        FieldValue::Plain {
+            value: "Merge B".into()
+        },
+        "the losing value is kept"
+    );
+    // Resolving with the other value.
+    let resolved = block_on(c.conflicts().resolve(
+        base.summary.id.clone(),
+        conflict.id.clone(),
+        Resolution::UseOther,
+    ))
+    .unwrap();
+    assert_eq!(resolved.summary.name, "Merge B");
+    assert!(resolved.conflicts.iter().all(|c| c.id != conflict.id));
+}
+
+#[test]
+fn sample_conflict_resolves() {
+    let c = unlocked();
+    let list = block_on(c.conflicts().list()).unwrap();
+    let entry = list.iter().find(|e| e.item.name == "Mail").unwrap();
+    assert!(entry.conflicts.len() >= 2);
+    let id = entry.item.id.clone();
+    for conflict in &entry.conflicts {
+        block_on(
+            c.conflicts()
+                .resolve(id.clone(), conflict.id.clone(), Resolution::KeepCurrent),
+        )
+        .unwrap();
+    }
+    assert!(
+        !block_on(c.vault().get(id.clone()))
+            .unwrap()
+            .summary
+            .has_conflict
+    );
+    assert!(
+        block_on(
+            c.conflicts()
+                .resolve(id, entry.conflicts[0].id.clone(), Resolution::KeepCurrent)
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn trash_restore_and_delete() {
+    let c = unlocked();
+    let id = item(&*c, "Shop").id;
+    assert!(matches!(
+        block_on(c.vault().restore(id.clone())).unwrap_err(),
+        ClientError::InvalidState { .. }
+    ));
+    assert!(matches!(
+        block_on(c.vault().delete_forever(id.clone())).unwrap_err(),
+        ClientError::InvalidState { .. }
+    ));
+    block_on(c.vault().trash(id.clone())).unwrap();
+    assert!(list(&*c, ListView::Trash).iter().any(|i| i.id == id));
+    assert!(!list(&*c, ListView::All).iter().any(|i| i.id == id));
+    assert!(
+        block_on(c.vault().search("Shop"))
+            .unwrap()
+            .iter()
+            .all(|i| i.id != id),
+        "trash is not searched"
+    );
+    block_on(c.vault().restore(id.clone())).unwrap();
+    assert!(list(&*c, ListView::All).iter().any(|i| i.id == id));
+    block_on(c.vault().trash(id.clone())).unwrap();
+    block_on(c.vault().delete_forever(id.clone())).unwrap();
+    assert_eq!(
+        block_on(c.vault().get(id)).unwrap_err(),
+        ClientError::not_found(NotFoundKind::Item)
+    );
+    let n = block_on(c.vault().empty_trash()).unwrap();
+    assert!(n > 0);
+    assert!(list(&*c, ListView::Trash).is_empty());
+    assert_eq!(block_on(c.vault().empty_trash()).unwrap(), 0);
+}
+
+#[test]
+fn archive_favorite_duplicate() {
+    let c = unlocked();
+    let id = item(&*c, "DevHub").id;
+    block_on(c.vault().set_archived(id.clone(), true)).unwrap();
+    assert!(list(&*c, ListView::Archive).iter().any(|i| i.id == id));
+    block_on(c.vault().set_archived(id.clone(), false)).unwrap();
+    block_on(c.vault().set_favorite(id.clone(), true)).unwrap();
+    assert!(list(&*c, ListView::Favorites).iter().any(|i| i.id == id));
+    let copy = block_on(c.vault().duplicate(id.clone())).unwrap();
+    assert_ne!(copy.summary.id, id);
+    assert!(copy.summary.name.contains("DevHub"));
+    assert!(copy.passkeys.is_empty());
+    let orig = block_on(c.vault().get(id)).unwrap();
+    assert_eq!(
+        block_on(c.vault().reveal(password_handle(&copy)))
+            .unwrap()
+            .expose(),
+        block_on(c.vault().reveal(password_handle(&orig)))
+            .unwrap()
+            .expose()
+    );
+}
+
+#[test]
+fn history_lists_revisions_and_restores() {
+    let c = unlocked();
+    let draft = ItemDraft {
+        template: "note".into(),
+        name: "Hist 1".into(),
+        ..ItemDraft::default()
+    };
+    let v1 = block_on(c.vault().create(draft)).unwrap();
+    let mut d = draft_of(&v1);
+    d.name = "Hist 2".into();
+    let v2 = block_on(c.vault().update(v1.summary.id.clone(), v1.revision, d)).unwrap();
+    let h = block_on(c.vault().history(v1.summary.id.clone())).unwrap();
+    assert_eq!(h.len(), 2);
+    assert!(h[0].current && h[0].revision == v2.revision);
+    assert!(h[0].changes.contains(&"name".to_owned()));
+    let v3 = block_on(
+        c.vault()
+            .restore_revision(v1.summary.id.clone(), v1.revision),
+    )
+    .unwrap();
+    assert_eq!(v3.summary.name, "Hist 1");
+    assert!(v3.revision > v2.revision);
+    assert_eq!(
+        block_on(c.vault().restore_revision(v1.summary.id, 999)).unwrap_err(),
+        ClientError::not_found(NotFoundKind::Revision)
+    );
+}
+
+#[test]
+fn attachments_round_trip() {
+    let c = unlocked();
+    let id = item(&*c, "News").id;
+    let empty_name = block_on(c.vault().add_attachment(
+        id.clone(),
+        " ",
+        SecretBytes::from(vec![1]),
+    ));
+    assert!(empty_name.is_err());
+    let a = block_on(c.vault().add_attachment(
+        id.clone(),
+        "notes.txt",
+        SecretBytes::from(b"hello".to_vec()),
+    ))
+    .unwrap();
+    assert_eq!(a.size, 5);
+    assert_eq!(
+        block_on(c.vault().attachment(id.clone(), a.id.clone()))
+            .unwrap()
+            .expose(),
+        b"hello"
+    );
+    assert!(
+        block_on(c.vault().get(id.clone()))
+            .unwrap()
+            .attachments
+            .iter()
+            .any(|x| x.id == a.id)
+    );
+    block_on(c.vault().remove_attachment(id.clone(), a.id.clone())).unwrap();
+    assert_eq!(
+        block_on(c.vault().attachment(id, a.id)).unwrap_err(),
+        ClientError::not_found(NotFoundKind::Attachment)
+    );
+}
+
+#[test]
+fn search_terms_tags_typos_and_no_secrets() {
+    let c = unlocked();
+    let hits = block_on(c.vault().search("mail")).unwrap();
+    assert_eq!(
+        hits.first().map(|i| i.name.as_str()),
+        Some("Mail"),
+        "name matches rank first"
+    );
+    let typo = block_on(c.vault().search("devhbu")).unwrap();
+    assert!(
+        typo.iter().any(|i| i.name == "DevHub"),
+        "one transposition tolerated"
+    );
+    let tagged = block_on(c.vault().search("#finance")).unwrap();
+    assert!(
+        !tagged.is_empty()
+            && tagged
+                .iter()
+                .all(|i| i.tags.iter().any(|t| t.starts_with("finance")))
+    );
+    assert!(block_on(c.vault().search("zzzzqqqq")).unwrap().is_empty());
+    // A revealed password is not searchable.
+    let mail = block_on(c.vault().get(item(&*c, "Mail").id)).unwrap();
+    let pw = block_on(c.vault().reveal(password_handle(&mail))).unwrap();
+    let hits = block_on(c.vault().search(pw.expose())).unwrap();
+    assert!(hits.iter().all(|i| i.id != mail.summary.id));
+}
