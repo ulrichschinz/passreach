@@ -1,10 +1,526 @@
 // SPDX-FileCopyrightText: PassReach contributors
 // SPDX-License-Identifier: MPL-2.0
 
-//! PassReach wasm-bindgen bindings for the browser extension.
+//! PassReach wasm-bindgen bindings for the browser extension (ADR 0575).
 //!
-//! Skeleton only. This crate is the one place in the core where generated
-//! binding code may need `unsafe`; it is therefore `deny` (overridable per
-//! item with a justification) instead of `forbid`.
+//! [`WasmClient`] wraps a `pr_client::Client` for JavaScript. Every method
+//! of the client API becomes a method named after its namespace
+//! (`vault().list` → `vaultList`) that returns a Promise of plain objects.
+//! The TypeScript declarations of those objects are generated from the Rust
+//! types (tsify) and land in `pr_wasm.d.ts`. A failed call rejects with the
+//! serialized `ClientError`, extended by `code` and the I-01 `message`
+//! (`{ id, args }`) the UI shows.
+//!
+//! Until the real client exists (C-07), the only constructor is
+//! [`WasmClient::fake`], which also exposes the fake's switches.
+//!
+//! This crate is the one place in the core where generated binding code may
+//! need `unsafe`; it is therefore `deny` (overridable per item with a
+//! justification) instead of `forbid`.
 
 #![deny(unsafe_code)]
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use js_sys::{Promise, Reflect};
+use pr_client::{
+    AccessProof, Client, ClientError, EventStream, ExportRequest, FillRequest, ItemDraft, ItemId,
+    ListFilter, Origin, PassphraseOptions, PasswordOptions, PlatformKeyAssertion, Resolution,
+    SecretBytes, SecretHandle, SecretString, Settings, SigilKind, UsernameOptions,
+};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use wasm_bindgen::prelude::*;
+use wasm_bindgen_futures::future_to_promise;
+
+#[cfg(feature = "fake")]
+use pr_client::fake::FakeClient;
+
+/// Serializes a value as a plain JS object (`undefined` for `None`, as
+/// the generated declarations say).
+fn to_js<T: Serialize + ?Sized>(value: &T) -> Result<JsValue, JsValue> {
+    value
+        .serialize(&serde_wasm_bindgen::Serializer::new())
+        .map_err(|e| internal(&e.to_string()))
+}
+
+/// Reads an argument; a mismatch is an `InvalidInput` error.
+fn from_js<T: DeserializeOwned>(value: JsValue, argument: &str) -> Result<T, JsValue> {
+    serde_wasm_bindgen::from_value(value).map_err(|_| {
+        error_to_js(&ClientError::invalid(
+            argument,
+            pr_client::InvalidReason::Malformed,
+        ))
+    })
+}
+
+fn internal(detail: &str) -> JsValue {
+    error_to_js(&ClientError::Internal {
+        detail: detail.to_owned(),
+    })
+}
+
+/// The rejection value: the serialized error plus `code` and `message`.
+fn error_to_js(error: &ClientError) -> JsValue {
+    let value = error
+        .serialize(&serde_wasm_bindgen::Serializer::new())
+        .unwrap_or_else(|_| js_sys::Object::new().into());
+    let message = error
+        .message()
+        .and_then(|m| to_js(&m).ok())
+        .unwrap_or(JsValue::UNDEFINED);
+    // Setting properties on a fresh plain object cannot fail.
+    let _ = Reflect::set(&value, &"code".into(), &error.code().into());
+    let _ = Reflect::set(&value, &"message".into(), &message);
+    value
+}
+
+/// The PassReach client for JavaScript.
+#[wasm_bindgen]
+pub struct WasmClient {
+    inner: Rc<dyn Client>,
+    #[cfg(feature = "fake")]
+    fake: Rc<FakeClient>,
+}
+
+#[cfg(feature = "fake")]
+#[wasm_bindgen]
+impl WasmClient {
+    /// A fake client (ADR 0576). `scenario` is `"noAccount"`, `"locked"`
+    /// (default) or `"unlocked"`; `seed` selects the sample vault (default:
+    /// the standard one).
+    #[wasm_bindgen(js_name = fake)]
+    pub fn fake(
+        #[wasm_bindgen(
+            unchecked_param_type = "\"noAccount\" | \"locked\" | \"unlocked\" | undefined"
+        )]
+        scenario: Option<String>,
+        seed: Option<u32>,
+    ) -> Result<WasmClient, JsValue> {
+        let seed = seed.map_or(FakeClient::DEFAULT_SEED, u64::from);
+        let fake = Rc::new(match scenario.as_deref() {
+            None | Some("locked") => FakeClient::new(seed),
+            Some("unlocked") => FakeClient::unlocked(seed),
+            Some("noAccount") => FakeClient::without_account(seed),
+            Some(_) => {
+                return Err(error_to_js(&ClientError::invalid(
+                    "scenario",
+                    pr_client::InvalidReason::NotAllowed,
+                )));
+            }
+        });
+        let inner: Rc<dyn Client> = fake.clone();
+        Ok(WasmClient { inner, fake })
+    }
+
+    /// The sample account's master password.
+    #[wasm_bindgen(js_name = fakePassword)]
+    pub fn fake_password() -> String {
+        FakeClient::PASSWORD.to_owned()
+    }
+
+    /// Fake switch: the trust state (`TrustState`).
+    #[wasm_bindgen(js_name = fakeSetTrust)]
+    pub fn fake_set_trust(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "TrustState")] trust: JsValue,
+    ) -> Result<(), JsValue> {
+        self.fake.set_trust(from_js(trust, "trust")?);
+        Ok(())
+    }
+
+    /// Fake switch: the connection (`Connection`).
+    #[wasm_bindgen(js_name = fakeSetConnection)]
+    pub fn fake_set_connection(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "Connection")] connection: JsValue,
+    ) -> Result<(), JsValue> {
+        self.fake.set_connection(from_js(connection, "connection")?);
+        Ok(())
+    }
+
+    /// Fake switch: lock as the system or idle timer would (`LockReason`).
+    #[wasm_bindgen(js_name = fakeLockFor)]
+    pub fn fake_lock_for(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "LockReason")] reason: JsValue,
+    ) -> Result<(), JsValue> {
+        self.fake.lock_for(from_js(reason, "reason")?);
+        Ok(())
+    }
+
+    /// Fake switch: move the clock forward by `secs` seconds.
+    #[wasm_bindgen(js_name = fakeAdvance)]
+    pub fn fake_advance(&self, secs: u32) {
+        self.fake.advance(u64::from(secs));
+    }
+
+    /// Fake switch: the next call fails with this `ClientError`.
+    #[wasm_bindgen(js_name = fakeFailNext)]
+    pub fn fake_fail_next(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "ClientError")] error: JsValue,
+    ) -> Result<(), JsValue> {
+        self.fake.fail_next(from_js(error, "error")?);
+        Ok(())
+    }
+}
+
+#[wasm_bindgen]
+impl WasmClient {
+    /// `client.status()`.
+    #[wasm_bindgen(unchecked_return_type = "Status")]
+    pub fn status(&self) -> Result<JsValue, JsValue> {
+        to_js(&self.inner.status())
+    }
+
+    /// `client.events()`: a new subscription.
+    pub fn events(&self) -> WasmEvents {
+        WasmEvents {
+            stream: Rc::new(RefCell::new(Some(self.inner.events()))),
+        }
+    }
+
+    /// `client.sigil(kind, key, size)` as SVG text.
+    pub fn sigil(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "SigilKind")] kind: JsValue,
+        key: &str,
+        size: u32,
+    ) -> Result<String, JsValue> {
+        let kind: SigilKind = from_js(kind, "kind")?;
+        self.inner
+            .sigil(kind, key, size)
+            .map_err(|e| error_to_js(&e))
+    }
+
+    /// `client.home_seal(size, dark)` as SVG text.
+    #[wasm_bindgen(js_name = homeSeal)]
+    pub fn home_seal(&self, size: u32, dark: bool) -> Result<String, JsValue> {
+        self.inner
+            .home_seal(size, dark)
+            .map_err(|e| error_to_js(&e))
+    }
+}
+
+/// A subscription to client events.
+#[wasm_bindgen]
+pub struct WasmEvents {
+    stream: Rc<RefCell<Option<Box<dyn EventStream>>>>,
+}
+
+#[wasm_bindgen]
+impl WasmEvents {
+    /// The next event; waits until one arrives, `undefined` when the
+    /// client is gone. One `next()` at a time per subscription.
+    #[wasm_bindgen(unchecked_return_type = "Promise<ClientEvent | undefined>")]
+    pub fn next(&self) -> Promise {
+        let cell = Rc::clone(&self.stream);
+        future_to_promise(async move {
+            let taken = cell.try_borrow_mut().ok().and_then(|mut s| s.take());
+            let Some(mut stream) = taken else {
+                return Err(error_to_js(&ClientError::InvalidState {
+                    reason: "next() is already waiting".into(),
+                }));
+            };
+            let event = stream.next().await;
+            if let Ok(mut slot) = cell.try_borrow_mut() {
+                *slot = Some(stream);
+            }
+            to_js(&event)
+        })
+    }
+
+    /// The next event if one is queued, else `undefined`.
+    #[wasm_bindgen(js_name = tryNext, unchecked_return_type = "ClientEvent | undefined")]
+    pub fn try_next(&self) -> Result<JsValue, JsValue> {
+        let event = self
+            .stream
+            .try_borrow_mut()
+            .ok()
+            .and_then(|mut s| s.as_mut().and_then(|s| s.try_next()));
+        to_js(&event)
+    }
+}
+
+/// Defines one asynchronous API method: arguments arrive as JS values with
+/// the given TypeScript types and are deserialized; the result is a Promise
+/// of the serialized value.
+macro_rules! api {
+    ($(
+        $(#[doc = $doc:literal])+
+        $js:literal fn $name:ident($($arg:ident: $ty:ty = $ts:literal),*) -> $ret:literal
+            |$c:ident| $call:expr;
+    )*) => {$(
+        #[wasm_bindgen]
+        impl WasmClient {
+            $(#[doc = $doc])+
+            #[wasm_bindgen(js_name = $js, unchecked_return_type = $ret)]
+            pub fn $name(&self, $(#[wasm_bindgen(unchecked_param_type = $ts)] $arg: JsValue),*) -> Promise {
+                let rc = Rc::clone(&self.inner);
+                future_to_promise(async move {
+                    $(let $arg: $ty = from_js($arg, stringify!($arg))?;)*
+                    let $c: &dyn Client = &*rc;
+                    let out = $call.await.map_err(|e| error_to_js(&e))?;
+                    to_js(&out)
+                })
+            }
+        }
+    )*};
+}
+
+api! {
+    /// `client.unlock_with_password(password)`.
+    "unlockWithPassword" fn unlock_with_password(password: SecretString = "string") -> "Promise<Status>"
+        |c| c.unlock_with_password(password);
+    /// `client.unlock_with_pin(pin)`.
+    "unlockWithPin" fn unlock_with_pin(pin: SecretString = "string") -> "Promise<Status>"
+        |c| c.unlock_with_pin(pin);
+    /// `client.unlock_with_platform_key(assertion)`.
+    "unlockWithPlatformKey" fn unlock_with_platform_key(assertion: PlatformKeyAssertion = "PlatformKeyAssertion") -> "Promise<Status>"
+        |c| c.unlock_with_platform_key(assertion);
+    /// `client.lock()`.
+    "lock" fn lock() -> "Promise<Status>"
+        |c| c.lock();
+
+    /// `onboarding().inspect_invite(link)`.
+    "inspectInvite" fn inspect_invite(link: String = "string") -> "Promise<InviteInfo>"
+        |c| c.onboarding().inspect_invite(&link);
+    /// `onboarding().create_account(link, password)`.
+    "createAccount" fn create_account(link: String = "string", password: SecretString = "string") -> "Promise<EmergencyKit>"
+        |c| c.onboarding().create_account(&link, password);
+    /// `onboarding().confirm_kit_stored()`.
+    "confirmKitStored" fn confirm_kit_stored() -> "Promise<void>"
+        |c| c.onboarding().confirm_kit_stored();
+    /// `onboarding().pair_as_new_device(code)`.
+    "pairAsNewDevice" fn pair_as_new_device(code: SecretString = "string") -> "Promise<PairingSession>"
+        |c| c.onboarding().pair_as_new_device(code);
+    /// `onboarding().confirm_pairing(id, matches)`.
+    "confirmPairing" fn confirm_pairing(id: pr_client::PairingId = "string", matches: bool = "boolean") -> "Promise<Status>"
+        |c| c.onboarding().confirm_pairing(id, matches);
+    /// `onboarding().login_with_emergency_kit(kit, password)`.
+    "loginWithEmergencyKit" fn login_with_emergency_kit(kit: SecretString = "string", password: SecretString = "string") -> "Promise<Status>"
+        |c| c.onboarding().login_with_emergency_kit(kit, password);
+
+    /// `account().unlock_methods()`.
+    "unlockMethods" fn unlock_methods() -> "Promise<UnlockMethods>"
+        |c| c.account().unlock_methods();
+    /// `account().set_pin(pin)`.
+    "setPin" fn set_pin(pin: SecretString = "string") -> "Promise<UnlockMethods>"
+        |c| c.account().set_pin(pin);
+    /// `account().remove_pin()`.
+    "removePin" fn remove_pin() -> "Promise<UnlockMethods>"
+        |c| c.account().remove_pin();
+    /// `account().register_platform_key(assertion)`.
+    "registerPlatformKey" fn register_platform_key(assertion: PlatformKeyAssertion = "PlatformKeyAssertion") -> "Promise<UnlockMethods>"
+        |c| c.account().register_platform_key(assertion);
+    /// `account().remove_platform_key()`.
+    "removePlatformKey" fn remove_platform_key() -> "Promise<UnlockMethods>"
+        |c| c.account().remove_platform_key();
+    /// `account().confirm_access(proof)`.
+    "confirmAccess" fn confirm_access(proof: AccessProof = "AccessProof") -> "Promise<void>"
+        |c| c.account().confirm_access(proof);
+    /// `account().change_password(old, new)`.
+    "changePassword" fn change_password(old: SecretString = "string", new: SecretString = "string") -> "Promise<void>"
+        |c| c.account().change_password(old, new);
+    /// `account().create_recovery_code(proof)`.
+    "createRecoveryCode" fn create_recovery_code(proof: AccessProof = "AccessProof") -> "Promise<string>"
+        |c| c.account().create_recovery_code(proof);
+    /// `account().rotate_keys(proof)`.
+    "rotateKeys" fn rotate_keys(proof: AccessProof = "AccessProof") -> "Promise<RotationProgress>"
+        |c| c.account().rotate_keys(proof);
+    /// `account().security_log()`.
+    "securityLog" fn security_log() -> "Promise<SecurityEvent[]>"
+        |c| c.account().security_log();
+
+    /// `vault().list(filter)`.
+    "vaultList" fn vault_list(filter: ListFilter = "ListFilter") -> "Promise<ItemSummary[]>"
+        |c| c.vault().list(filter);
+    /// `vault().search(query)`.
+    "vaultSearch" fn vault_search(query: String = "string") -> "Promise<ItemSummary[]>"
+        |c| c.vault().search(&query);
+    /// `vault().get(id)`.
+    "vaultGet" fn vault_get(id: ItemId = "string") -> "Promise<ItemView>"
+        |c| c.vault().get(id);
+    /// `vault().reveal(handle)`.
+    "vaultReveal" fn vault_reveal(handle: SecretHandle = "SecretHandle") -> "Promise<string>"
+        |c| c.vault().reveal(handle);
+    /// `vault().create(draft)`.
+    "vaultCreate" fn vault_create(draft: ItemDraft = "ItemDraft") -> "Promise<ItemView>"
+        |c| c.vault().create(draft);
+    /// `vault().update(id, baseRevision, draft)`.
+    "vaultUpdate" fn vault_update(id: ItemId = "string", base_revision: u64 = "number", draft: ItemDraft = "ItemDraft") -> "Promise<ItemView>"
+        |c| c.vault().update(id, base_revision, draft);
+    /// `vault().trash(id)`.
+    "vaultTrash" fn vault_trash(id: ItemId = "string") -> "Promise<void>"
+        |c| c.vault().trash(id);
+    /// `vault().restore(id)`.
+    "vaultRestore" fn vault_restore(id: ItemId = "string") -> "Promise<void>"
+        |c| c.vault().restore(id);
+    /// `vault().delete_forever(id)`.
+    "vaultDeleteForever" fn vault_delete_forever(id: ItemId = "string") -> "Promise<void>"
+        |c| c.vault().delete_forever(id);
+    /// `vault().empty_trash()`.
+    "vaultEmptyTrash" fn vault_empty_trash() -> "Promise<number>"
+        |c| c.vault().empty_trash();
+    /// `vault().set_archived(id, archived)`.
+    "vaultSetArchived" fn vault_set_archived(id: ItemId = "string", archived: bool = "boolean") -> "Promise<void>"
+        |c| c.vault().set_archived(id, archived);
+    /// `vault().set_favorite(id, favorite)`.
+    "vaultSetFavorite" fn vault_set_favorite(id: ItemId = "string", favorite: bool = "boolean") -> "Promise<void>"
+        |c| c.vault().set_favorite(id, favorite);
+    /// `vault().duplicate(id)`.
+    "vaultDuplicate" fn vault_duplicate(id: ItemId = "string") -> "Promise<ItemView>"
+        |c| c.vault().duplicate(id);
+    /// `vault().tags()`.
+    "vaultTags" fn vault_tags() -> "Promise<TagCount[]>"
+        |c| c.vault().tags();
+    /// `vault().history(id)`.
+    "vaultHistory" fn vault_history(id: ItemId = "string") -> "Promise<Revision[]>"
+        |c| c.vault().history(id);
+    /// `vault().restore_revision(id, revision)`.
+    "vaultRestoreRevision" fn vault_restore_revision(id: ItemId = "string", revision: u64 = "number") -> "Promise<ItemView>"
+        |c| c.vault().restore_revision(id, revision);
+    /// `vault().add_attachment(id, name, content)`.
+    "vaultAddAttachment" fn vault_add_attachment(id: ItemId = "string", name: String = "string", content: SecretBytes = "Uint8Array | number[]") -> "Promise<AttachmentView>"
+        |c| c.vault().add_attachment(id, &name, content);
+    /// `vault().attachment(id, attachment)`.
+    "vaultAttachment" fn vault_attachment(id: ItemId = "string", attachment: pr_client::AttachmentId = "string") -> "Promise<number[]>"
+        |c| c.vault().attachment(id, attachment);
+    /// `vault().remove_attachment(id, attachment)`.
+    "vaultRemoveAttachment" fn vault_remove_attachment(id: ItemId = "string", attachment: pr_client::AttachmentId = "string") -> "Promise<void>"
+        |c| c.vault().remove_attachment(id, attachment);
+
+    /// `autofill().classify(origin, item)`.
+    "autofillClassify" fn autofill_classify(origin: Origin = "Origin", item: ItemId = "string") -> "Promise<Classification>"
+        |c| c.autofill().classify(origin, item);
+    /// `autofill().candidates(origin)`.
+    "autofillCandidates" fn autofill_candidates(origin: Origin = "Origin") -> "Promise<Candidates>"
+        |c| c.autofill().candidates(origin);
+    /// `autofill().fill_payload(request)`.
+    "autofillFillPayload" fn autofill_fill_payload(request: FillRequest = "FillRequest") -> "Promise<FillPayload>"
+        |c| c.autofill().fill_payload(request);
+    /// `autofill().remember_site(origin, item)`.
+    "autofillRememberSite" fn autofill_remember_site(origin: Origin = "Origin", item: ItemId = "string") -> "Promise<ItemView>"
+        |c| c.autofill().remember_site(origin, item);
+
+    /// `pending_save().offer(login)`.
+    "pendingSaveOffer" fn pending_save_offer(login: pr_client::CapturedLogin = "CapturedLogin") -> "Promise<PendingSave | undefined>"
+        |c| c.pending_save().offer(login);
+    /// `pending_save().list()`.
+    "pendingSaveList" fn pending_save_list() -> "Promise<PendingSave[]>"
+        |c| c.pending_save().list();
+    /// `pending_save().accept(id)`.
+    "pendingSaveAccept" fn pending_save_accept(id: pr_client::PendingSaveId = "string") -> "Promise<ItemView>"
+        |c| c.pending_save().accept(id);
+    /// `pending_save().dismiss(id)`.
+    "pendingSaveDismiss" fn pending_save_dismiss(id: pr_client::PendingSaveId = "string") -> "Promise<void>"
+        |c| c.pending_save().dismiss(id);
+    /// `pending_save().never_for_site(id)`.
+    "pendingSaveNeverForSite" fn pending_save_never_for_site(id: pr_client::PendingSaveId = "string") -> "Promise<void>"
+        |c| c.pending_save().never_for_site(id);
+
+    /// `passkeys().list(rpId)`.
+    "passkeysList" fn passkeys_list(rp_id: String = "string") -> "Promise<PasskeyCandidate[]>"
+        |c| c.passkeys().list(&rp_id);
+    /// `passkeys().create(request, origin)`.
+    "passkeysCreate" fn passkeys_create(request: pr_client::PasskeyCreateRequest = "PasskeyCreateRequest", origin: Origin = "Origin") -> "Promise<PasskeyCreated>"
+        |c| c.passkeys().create(request, origin);
+    /// `passkeys().get(request, origin)`.
+    "passkeysGet" fn passkeys_get(request: pr_client::PasskeyGetRequest = "PasskeyGetRequest", origin: Origin = "Origin") -> "Promise<PasskeyAssertion>"
+        |c| c.passkeys().get(request, origin);
+
+    /// `totp().code(id)`.
+    "totpCode" fn totp_code(id: ItemId = "string") -> "Promise<TotpCode>"
+        |c| c.totp().code(id);
+    /// `totp().parse_setup(uri)`.
+    "totpParseSetup" fn totp_parse_setup(uri: SecretString = "string") -> "Promise<TotpSetup>"
+        |c| c.totp().parse_setup(uri);
+
+    /// `sync().now()`.
+    "syncNow" fn sync_now() -> "Promise<SyncReport>"
+        |c| c.sync().now();
+    /// `sync().state()`.
+    "syncState" fn sync_state() -> "Promise<SyncState>"
+        |c| c.sync().state();
+    /// `sync().reanchor_preview()`.
+    "syncReanchorPreview" fn sync_reanchor_preview() -> "Promise<ReanchorPreview>"
+        |c| c.sync().reanchor_preview();
+    /// `sync().reanchor(password)`.
+    "syncReanchor" fn sync_reanchor(password: SecretString = "string") -> "Promise<Status>"
+        |c| c.sync().reanchor(password);
+
+    /// `devices().list()`.
+    "devicesList" fn devices_list() -> "Promise<Device[]>"
+        |c| c.devices().list();
+    /// `devices().start_pairing()`.
+    "devicesStartPairing" fn devices_start_pairing() -> "Promise<PairingOffer>"
+        |c| c.devices().start_pairing();
+    /// `devices().revoke(id, wasUnlocked)`.
+    "devicesRevoke" fn devices_revoke(id: pr_client::DeviceId = "string", was_unlocked: pr_client::WasUnlocked = "WasUnlocked") -> "Promise<RevokeOutcome>"
+        |c| c.devices().revoke(id, was_unlocked);
+    /// `devices().rename_this_device(name)`.
+    "devicesRenameThisDevice" fn devices_rename_this_device(name: String = "string") -> "Promise<void>"
+        |c| c.devices().rename_this_device(&name);
+
+    /// `sharing().vaults()`.
+    "sharingVaults" fn sharing_vaults() -> "Promise<VaultInfo[]>"
+        |c| c.sharing().vaults();
+    /// `sharing().contacts()`.
+    "sharingContacts" fn sharing_contacts() -> "Promise<Contact[]>"
+        |c| c.sharing().contacts();
+
+    /// `transfer().export(request)`.
+    "transferExport" fn transfer_export(request: ExportRequest = "ExportRequest") -> "Promise<ExportFile>"
+        |c| c.transfer().export(request);
+    /// `transfer().detect(content)`.
+    "transferDetect" fn transfer_detect(content: SecretBytes = "Uint8Array | number[]") -> "Promise<FormatGuess[]>"
+        |c| c.transfer().detect(content);
+    /// `transfer().import(content, format)`.
+    "transferImport" fn transfer_import(content: SecretBytes = "Uint8Array | number[]", format: Option<pr_client::ImportFormat> = "ImportFormat | undefined") -> "Promise<ImportReport>"
+        |c| c.transfer().import(content, format);
+
+    /// `generator().password(options)`.
+    "generatorPassword" fn generator_password(options: PasswordOptions = "PasswordOptions") -> "Promise<string>"
+        |c| c.generator().password(options);
+    /// `generator().passphrase(options)`.
+    "generatorPassphrase" fn generator_passphrase(options: PassphraseOptions = "PassphraseOptions") -> "Promise<string>"
+        |c| c.generator().passphrase(options);
+    /// `generator().username(options)`.
+    "generatorUsername" fn generator_username(options: UsernameOptions = "UsernameOptions") -> "Promise<string>"
+        |c| c.generator().username(options);
+    /// `generator().history()`.
+    "generatorHistory" fn generator_history() -> "Promise<GeneratedValue[]>"
+        |c| c.generator().history();
+
+    /// `diagnostics().check_server(url)`.
+    "diagnosticsCheckServer" fn diagnostics_check_server(url: String = "string") -> "Promise<DiagResult[]>"
+        |c| c.diagnostics().check_server(&url);
+    /// `health().report()`.
+    "healthReport" fn health_report() -> "Promise<HealthReport>"
+        |c| c.health().report();
+    /// `conflicts().list()`.
+    "conflictsList" fn conflicts_list() -> "Promise<ItemConflicts[]>"
+        |c| c.conflicts().list();
+    /// `conflicts().resolve(item, conflict, resolution)`.
+    "conflictsResolve" fn conflicts_resolve(item: ItemId = "string", conflict: pr_client::ConflictId = "string", resolution: Resolution = "Resolution") -> "Promise<ItemView>"
+        |c| c.conflicts().resolve(item, conflict, resolution);
+    /// `templates().list()`.
+    "templatesList" fn templates_list() -> "Promise<Template[]>"
+        |c| c.templates().list();
+    /// `settings().get()`.
+    "settingsGet" fn settings_get() -> "Promise<Settings>"
+        |c| c.settings().get();
+    /// `settings().set(settings)`.
+    "settingsSet" fn settings_set(settings: Settings = "Settings") -> "Promise<Settings>"
+        |c| c.settings().set(settings);
+}
+
+/// Parses `scheme://host[:port]` into an `Origin` (for the content script
+/// and the example page).
+#[wasm_bindgen(js_name = parseOrigin, unchecked_return_type = "Origin")]
+pub fn parse_origin(text: &str) -> Result<JsValue, JsValue> {
+    let origin = Origin::parse(text).map_err(|e| error_to_js(&e))?;
+    to_js(&origin)
+}

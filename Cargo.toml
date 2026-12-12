@@ -90,6 +90,9 @@ hex = { version = "=0.4.3", default-features = false, features = ["alloc"] }
 # give plain JS objects with generated TypeScript declarations; only
 # pr-client's `wasm` feature and pr-wasm enable them.
 wasm-bindgen = { version = "=0.2.130", default-features = false, features = ["std"] }
+wasm-bindgen-futures = { version = "=0.4.80", default-features = false, features = ["std"] }
+js-sys = { version = "=0.3.107", default-features = false, features = ["std"] }
+serde-wasm-bindgen = "=0.6.5"
 serde = { version = "=1.0.230", default-features = false, features = ["std", "derive"] }
 tsify = { version = "=0.5.8", default-features = false, features = ["js"] }
 

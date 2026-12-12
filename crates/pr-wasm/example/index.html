@@ -1,0 +1,31 @@
+<!doctype html>
+<!--
+SPDX-FileCopyrightText: PassReach contributors
+SPDX-License-Identifier: MPL-2.0
+-->
+<!--
+  Example page for the F-04 acceptance: loads the WASM bindings and lists
+  the fake vault. Build with `just wasm`, then serve the repository root,
+  e.g. `python3 -m http.server 8000`, and open
+  http://localhost:8000/crates/pr-wasm/example/
+  The page is a developer check, not product UI (that is E-00, after 09).
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src data:; style-src 'self' 'unsafe-inline'" />
+    <title>PassReach pr-wasm example: fake vault</title>
+    <style>
+      body { font: 14px/1.4 system-ui, sans-serif; margin: 2rem; }
+      li { display: flex; gap: .6rem; align-items: center; padding: .15rem 0; }
+      li img { width: 24px; height: 24px; }
+      .sub { color: #666; }
+    </style>
+  </head>
+  <body>
+    <h1>Fake vault</h1>
+    <p id="status">Loading…</p>
+    <ol id="items"></ol>
+    <script type="module" src="./example.mjs"></script>
+  </body>
+</html>

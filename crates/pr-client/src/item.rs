@@ -18,7 +18,8 @@ use crate::{AttachmentId, ConflictId, DeviceId, FieldId, ItemId, SecretString};
 #[cfg_attr(
     feature = "wasm",
     derive(serde::Serialize, serde::Deserialize, tsify::Tsify),
-    serde(from = "String", into = "String")
+    serde(from = "String", into = "String"),
+    tsify(type = "string")
 )]
 pub enum FieldKind {
     /// Protocol kind `text`.
