@@ -172,6 +172,12 @@
     return withField && overlaps(box, m.field.getBoundingClientRect(), 2);
   }
 
+  /** Is el a flat-tree ancestor of the mark's field or host (the login's own dialog or popover)? */
+  function holdsMark(el, m) {
+    for (const start of [m.field, m.host]) for (let n = parentFlat(start); n; n = parentFlat(n)) if (n === el) return true;
+    return false;
+  }
+
   // ---------------------------------------------------------- field detection
 
   function kindOf(input, all) {
@@ -669,7 +675,9 @@
     const unseen = [...top].filter((el) => !knownTopLayer.has(el));
     // Any open page top-layer element over the mark, seen before or not
     // (round 2 m1): the mark may no longer be the last one shown.
-    const over = [...top].some((el) => coversMark(el, m, false));
+    // The login's own container (a modal dialog or popover holding the
+    // field) is not a cover: the scans keep the mark above it.
+    const over = [...top].some((el) => !holdsMark(el, m) && coversMark(el, m, false));
     if (unseen.length || over) {
       watchTopLayer(top);
       return over ? "top-layer-over-mark" : "top-layer-changed";
