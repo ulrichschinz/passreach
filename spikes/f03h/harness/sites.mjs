@@ -5,12 +5,50 @@
 // from ports.mjs (shiftable with F03H_PORT_OFFSET). Other worktrees on the
 // same machine may be using them, so this waits until all of them (and the
 // control port) are free.
+//
+// Some T-03 pages name the default ports in URLs (e.g. the cross-origin
+// login frame of www.bank.test is https://banking.bank.test:47443/...). With
+// shifted ports the harness serves a temporary copy of tests/sites in which
+// :47080/:47443/:47444 are replaced by the shifted ports; tests/sites itself
+// is never changed.
 
+import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import net from "node:net";
+import { tmpdir } from "node:os";
+import { extname, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { PORTS as P } from "./ports.mjs";
-import { start } from "../../../tests/sites/serve.mjs";
 
+const ORIGINAL = resolve(import.meta.dirname, "../../../tests/sites");
 const PORTS = [P.http, P.https, P.httpsAlt, P.control];
+const TEXT = new Set([".html", ".js", ".mjs", ".css", ".json", ".svg", ".txt"]);
+
+function shiftedCopy() {
+  if (P.http === 47080 && P.https === 47443 && P.httpsAlt === 47444) return null;
+  const dir = mkdtempSync(join(tmpdir(), "f03h-sites-"));
+  cpSync(ORIGINAL, dir, { recursive: true, filter: (src) => !src.includes("node_modules") });
+  const walk = (d) => {
+    for (const name of readdirSync(d)) {
+      const f = join(d, name);
+      if (statSync(f).isDirectory()) walk(f);
+      else if (TEXT.has(extname(f))) {
+        const s = readFileSync(f, "utf8");
+        const t = s
+          .replace(/:47443\b/g, `:${P.https}`)
+          .replace(/:47444\b/g, `:${P.httpsAlt}`)
+          .replace(/:47080\b/g, `:${P.http}`);
+        if (t !== s) writeFileSync(f, t);
+      }
+    }
+  };
+  walk(join(dir, "hosts"));
+  return dir;
+}
+
+const copy = shiftedCopy();
+/** Root of the served T-03 tree (the original, or the port-shifted copy). */
+export const SITES_ROOT = copy ?? ORIGINAL;
+const { start } = await import(pathToFileURL(join(SITES_ROOT, "serve.mjs")).href);
 
 const portFree = (port) =>
   new Promise((resolve) => {
@@ -26,7 +64,15 @@ export async function startSitesWhenFree({ maxWaitMs = 10 * 60 * 1000 } = {}) {
     if (free.every(Boolean)) {
       try {
         const sites = await start({ quiet: true });
-        if (sites.tls) return sites;
+        if (sites.tls) {
+          return {
+            ...sites,
+            close: async () => {
+              await sites.close();
+              if (copy) rmSync(copy, { recursive: true, force: true });
+            },
+          };
+        }
         await sites.close();
       } catch {
         // lost the race for a port; try again

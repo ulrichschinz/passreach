@@ -15,13 +15,13 @@ import { PORTS } from "./ports.mjs";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { build } from "../build.mjs";
-import { startSitesWhenFree } from "./sites.mjs";
+import { SITES_ROOT, startSitesWhenFree } from "./sites.mjs";
 import { launchChromium, launchFirefox } from "./browsers.mjs";
 import { startControl } from "./control.mjs";
 import { attackCases, backgroundCases, critiqueCases, gestureCases, placementCases, popupCases, vaultCases } from "./cases.mjs";
 
 const here = import.meta.dirname;
-const sitesHosts = resolve(here, "../../../tests/sites/hosts");
+const sitesHosts = join(SITES_ROOT, "hosts");
 
 const argv = process.argv.slice(2);
 const arg = (name, dflt) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : dflt);
