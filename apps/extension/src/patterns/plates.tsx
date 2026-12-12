@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: MPL-2.0
 
 // The plates ("Tafeln") of the pattern book: every building block of
-// docs/09 §6 in every state. Each plate shows at most one filled brass
-// surface, like a real view (checked by tests/patterns.spec.ts).
+// docs/09 §6 in every state. Each view shows at most one filled brass
+// surface (checked by tests/patterns.spec.ts).
 
 import type { ComponentChildren } from "preact";
-import { useId, useState } from "preact/hooks";
-import { iconNames } from "../../../../design/icons/icons";
+import { useId, useRef, useState } from "preact/hooks";
 import { contrastPairs, sigilTiles, themes, type ThemeName } from "../../../../design/dist/tokens";
+import { iconNames } from "../../../../design/icons/icons";
 import {
   Button,
   Chip,
@@ -16,6 +16,7 @@ import {
   DialogPanel,
   EntryRow,
   Field,
+  HomeSeal,
   Icon,
   InputField,
   KeyHint,
@@ -23,15 +24,17 @@ import {
   MotionContext,
   ReachLine,
   Sigil,
+  Slip,
   StatusThread,
-  Toast,
   TotpCode,
-  useT,
+  useText,
+  type Notice,
 } from "../ui";
-import { brandSigil, demoCodes, demoPassword, sigils } from "./fixtures";
+import { captions as c } from "./captions";
+import { brandSigil, demoCodes, demoPassword, homeSeals, sigils } from "./fixtures";
 import { PopupSpecimen } from "./PopupSpecimen";
 
-function Plate({ n, title, note, children }: { n: number; title: string; note?: string; children: ComponentChildren }) {
+function Plate({ n, plate, children }: { n: number; plate: readonly [string, string]; children: ComponentChildren }) {
   const id = useId();
   return (
     <section class="pb-plate" aria-labelledby={id}>
@@ -40,65 +43,79 @@ function Plate({ n, title, note, children }: { n: number; title: string; note?: 
           {String(n).padStart(2, "0")}
         </span>
         <h2 class="pb-plate__title pr-display" id={id}>
-          {title}
+          {plate[0]}
         </h2>
-        {note === undefined ? null : <p class="pb-plate__note">{note}</p>}
+        <p class="pb-plate__note">{plate[1]}</p>
       </header>
       <div class="pb-plate__body">{children}</div>
     </section>
   );
 }
 
-function Spec({ caption, children, wide = false }: { caption: string; children: ComponentChildren; wide?: boolean }) {
+function Spec({ caption, children }: { caption: string; children: ComponentChildren }) {
   return (
-    <figure class={`pb-spec${wide ? " pb-spec--wide" : ""}`}>
+    <figure class="pb-spec">
       <div class="pb-spec__stage">{children}</div>
       <figcaption class="pb-spec__caption">{caption}</figcaption>
     </figure>
   );
 }
 
-function useCopyToast(): [string | null, () => void] {
-  const t = useT();
-  const [msg, setMsg] = useState<string | null>(null);
-  return [
-    msg,
-    () => {
-      setMsg(t("copied-toast"));
-      window.setTimeout(() => {
-        setMsg(null);
-      }, 3000);
-    },
-  ];
-}
-
 const noop = () => undefined;
+const emptySeal = { strokeWidth: 6, strokes: [], marks: [] };
 
 export function Plates({ theme }: { theme: ThemeName }) {
-  const t = useT();
-  const [toast, copied] = useCopyToast();
+  const t = useText();
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const noticeId = useRef(0);
+  const copied = () => {
+    noticeId.current += 1;
+    setNotice({ text: t("popup-copied"), kind: "copied", id: noticeId.current });
+  };
   const [modal, setModal] = useState(false);
-  const [pw, setPw] = useState("falsches-passwort");
   const [deviceName, setDeviceName] = useState("");
   const [liveCode, setLiveCode] = useState(0);
+  const [sealDrawn, setSealDrawn] = useState(true);
 
   const colours = themes[theme];
   const ratio = (fg: string, bg: string) => contrastPairs[theme].find((p) => p.fg === fg && p.bg === bg)?.ratio;
+  const seal = homeSeals[0] ?? emptySeal;
 
   return (
     <>
-      <Plate n={1} title="Popup" note="Alle Bausteine zusammen, 380 × 560. Pfeiltasten, Enter, Alt+P und Esc funktionieren.">
-        <div class="pb-row">
-          <Spec caption="verbunden, Auswahl auf dem ersten Treffer">
+      <Plate n={1} plate={c.plates.popup}>
+        <div class="pb-row pb-row--popups">
+          <Spec caption={c.states.connected}>
             <PopupSpecimen />
           </Spec>
-          <Spec caption="leerer Zustand: nichts für diese Seite">
-            <PopupSpecimen empty state={{ kind: "pending", count: 3 }} />
+          <Spec caption={c.states.locked}>
+            <PopupSpecimen mode="locked" />
+          </Spec>
+          <Spec caption={c.states.empty}>
+            <PopupSpecimen mode="empty" state={{ kind: "pending", count: 3 }} />
+          </Spec>
+          <Spec caption={c.states.noResults}>
+            <PopupSpecimen initialValue="zzzz" />
+          </Spec>
+          <Spec caption={c.states.unrelated}>
+            <PopupSpecimen initialValue="pay" />
+          </Spec>
+          <Spec caption={c.states.save}>
+            <PopupSpecimen mode="save" />
+          </Spec>
+          <Spec caption={c.states.update}>
+            <PopupSpecimen mode="update" />
+          </Spec>
+          <Spec caption={c.states.offline}>
+            <PopupSpecimen state={{ kind: "offline" }} />
+          </Spec>
+          <Spec caption={c.states.untrusted}>
+            <PopupSpecimen state={{ kind: "untrusted" }} />
           </Spec>
         </div>
       </Plate>
 
-      <Plate n={2} title="Farben" note="Tokens des Themas mit gemessenem Kontrast auf bg.canvas.">
+      <Plate n={2} plate={c.plates.colours}>
         <div class="pb-swatches">
           {Object.entries(colours).map(([name, value]) => {
             const r = ratio(name, "bg.canvas");
@@ -112,13 +129,18 @@ export function Plates({ theme }: { theme: ThemeName }) {
             );
           })}
         </div>
+        <div class="pb-tiles" role="group" aria-label={c.states.tiles}>
+          {sigilTiles.map((_, i) => (
+            <span key={i} class="pb-tile" style={{ background: `var(--pr-sigil-tile-${String(i)})` }} />
+          ))}
+        </div>
       </Plate>
 
-      <Plate n={3} title="Schrift und Siegelkacheln">
+      <Plate n={3} plate={c.plates.type}>
         <div class="pb-type">
-          <p class="pb-type__display pr-display">Guten Abend.</p>
+          <p class="pb-type__display pr-display">{t("lock-greeting-evening")}</p>
           <p class="pb-type__ui">Atkinson Hyperlegible Next — Il1 O0 rn m. Ruhe vor Dichte.</p>
-          <p class="pb-type__mono pr-mono">Atkinson Mono — Il1| O0o 5S 2Z 8B</p>
+          <p class="pb-type__mono pr-mono">Atkinson Mono — Il1| O0o 5S 2Z 8B paypa1.com</p>
           <div class="pb-scale">
             {(["3xl", "2xl", "xl", "lg", "md", "sm", "xs"] as const).map((s) => (
               <span key={s} style={{ fontSize: `var(--pr-font-size-${s})` }}>
@@ -127,10 +149,21 @@ export function Plates({ theme }: { theme: ThemeName }) {
             ))}
           </div>
         </div>
-        <div class="pb-tiles">
-          {sigilTiles.map((_, i) => (
-            <Sigil key={i} source={{ kind: "placeholder", tile: i }} size="row" />
-          ))}
+        <div class="pb-row pb-row--center">
+          <Sigil source={sigils.example20} size="list" label="example.com, 20" />
+          <Sigil source={sigils.example} size="row" label="example.com, 32" />
+          <Sigil source={sigils.example} size="detail" label="example.com, 56" />
+          <Sigil source={sigils.example} size="hero" label="example.com, 96" />
+          <Sigil source={sigils.github} size="detail" label="github.com" />
+          <Sigil source={sigils.bbc} size="detail" label="bbc.co.uk" />
+          <Sigil source={sigils.app} size="detail" label="App com.example.app" />
+          <Sigil source={sigils.item} size="detail" label="Eintrag ohne Adresse" />
+          <Sigil source={sigils.override} size="detail" label={c.states.override} />
+          <Sigil source={{ kind: "empty" }} size="detail" label={c.states.placeholder} />
+          <span class="pb-brand">
+            <Sigil source={brandSigil} size="detail" />
+            <span class="pb-brand__word pr-display">passreach</span>
+          </span>
         </div>
         <div class="pb-icons">
           {iconNames.map((n) => (
@@ -142,73 +175,83 @@ export function Plates({ theme }: { theme: ThemeName }) {
         </div>
       </Plate>
 
-      <Plate n={4} title="Reichweite" note="Eine Zeile für Suche, #Tag und > Befehl. Leer: drei stille Chips.">
-        <div class="pb-stack">
-          <Spec caption="leer, mit Chips">
+      <Plate n={4} plate={c.plates.seal}>
+        <div class="pb-row pb-row--center">
+          {homeSeals.map((s, i) => (
+            <HomeSeal key={i} shape={s} size="hero" drawn={sealDrawn} label={c.states.seal(i)} />
+          ))}
+        </div>
+        <div class="pb-row">
+          <Button
+            variant="ruled"
+            icon={sealDrawn ? "lock-simple" : "arrows-out-simple"}
+            onClick={() => {
+              setSealDrawn(!sealDrawn);
+            }}
+          >
+            {sealDrawn ? c.states.fold : c.states.unfold}
+          </Button>
+        </div>
+      </Plate>
+
+      <Plate n={5} plate={c.plates.reach}>
+        <div class="pb-stack pb-stack--narrow">
+          <Spec caption={c.states.reachEmpty}>
             <ReachLine value="" onInput={noop} listId="none" expanded={false} onChip={noop} />
           </Spec>
-          <Spec caption="Suche">
+          <Spec caption={c.states.search}>
             <ReachLine value="exam" onInput={noop} listId="none" expanded={false} />
           </Spec>
-          <Spec caption="#Tag">
+          <Spec caption={c.states.tag}>
             <ReachLine value="#arbeit" onInput={noop} listId="none" expanded={false} />
           </Spec>
-          <Spec caption="> Befehl">
+          <Spec caption={c.states.command}>
             <ReachLine value="> generieren" onInput={noop} listId="none" expanded={false} />
           </Spec>
         </div>
       </Plate>
 
-      <Plate n={5} title="Eintragszeile">
-        <div class="pb-list" role="listbox" aria-label="Eintragszeilen">
-          <EntryRow id={`${theme}-e1`} leading={<Sigil source={sigils.mail} size="row" />} title="Post am Markt" detail="anna.berg@post.example" />
+      <Plate n={6} plate={c.plates.entry}>
+        <div class="pb-list" role="listbox" aria-label={c.states.rows}>
+          <EntryRow id={`${theme}-e1`} leading={<Sigil source={sigils.wikipedia} size="row" />} title="Wikipedia" detail={c.states.rest} />
           <EntryRow
             id={`${theme}-e2`}
             leading={<Sigil source={sigils.example} size="row" />}
             title="Example — Privat"
-            detail="ausgewählt"
+            detail={c.states.selected}
             selected
-            hint={<KeyHint keys={["enter"]} label={t("action-fill")} />}
+            hint={<KeyHint keys={["enter"]} label={t("popup-hint-fill")} />}
           />
           <EntryRow
             id={`${theme}-e3`}
-            leading={<Sigil source={sigils.shop} size="row" />}
-            title="Example Shop"
-            related={{ page: "login.example.com", entry: "shop.example.com" }}
+            leading={<Sigil source={sigils.example} size="row" />}
+            title={`Example Shop — ${c.states.related}`}
+            relation={{ kind: "related", page: "login.example.com", saved: "shop.example.com" }}
           />
-          <EntryRow id={`${theme}-e4`} leading={<Sigil source={sigils.forge} size="list" />} title="Kompakt, Siegel 20" detail="Liste im Tresor" />
+          <EntryRow
+            id={`${theme}-e4`}
+            leading={<Sigil source={sigils.paypal} size="row" />}
+            title={`PayPal — ${c.states.lookalike}`}
+            relation={{ kind: "unrelated", page: "www.paypa1.com", saved: "www.paypal.com" }}
+          />
+          <EntryRow id={`${theme}-e5`} leading={<Sigil source={sigils.sparkasse20} size="list" />} title="Sparkasse" detail={c.states.compact} />
         </div>
         <p class="pb-sentence">
           <Icon name="warning" size="sm" />
-          <span>{t("site-mismatch")}</span>
+          <span>{t("popup-wrong-site")}</span>
         </p>
       </Plate>
 
-      <Plate n={6} title="Siegel" note="Platzhalter bis pr-sigil (D-02) fertig ist; die Komponente nimmt dessen SVG.">
-        <div class="pb-row pb-row--center">
-          <Sigil source={sigils.example} size="list" label="Siegel 20" />
-          <Sigil source={sigils.example} size="row" label="Siegel 32" />
-          <Sigil source={sigils.example} size="detail" label="Siegel 56" />
-          <Sigil source={sigils.example} size="hero" label="Siegel 96" />
-          <Sigil source={{ kind: "placeholder", tile: 5 }} size="detail" label="Platzhalter" />
-          <Sigil source={{ kind: "placeholder", tile: 10, letters: "Ab" }} size="detail" label="eigenes Zeichen Ab" />
-          <span class="pb-brand">
-            <Sigil source={brandSigil} size="detail" />
-            <span class="pb-brand__word pr-display">passreach</span>
-          </span>
-        </div>
-      </Plate>
-
-      <Plate n={7} title="Chip">
+      <Plate n={7} plate={c.plates.chip}>
         <div class="pb-row">
           <Chip variant="quiet" icon="plus">
-            {t("chip-new")}
+            {t("popup-chip-new")}
           </Chip>
-          <Chip variant="quiet" icon="dice-five">
-            {t("chip-generator")}
+          <Chip variant="quiet" icon="asterisk">
+            {t("popup-chip-generator")}
           </Chip>
           <Chip variant="quiet" icon="clock-countdown">
-            {t("chip-codes")}
+            {t("popup-chip-codes")}
           </Chip>
         </div>
         <div class="pb-row">
@@ -221,31 +264,31 @@ export function Plates({ theme }: { theme: ThemeName }) {
             arbeit
           </Chip>
           <span class="pb-force-focus-wrap">
-            <Chip pressed={false}>Fokus</Chip>
+            <Chip pressed={false}>{c.states.focus}</Chip>
           </span>
         </div>
       </Plate>
 
-      <Plate n={8} title="Schaltfläche" note="Höchstens eine gefüllte Messingfläche pro Ansicht.">
-        <div class="pb-row">
+      <Plate n={8} plate={c.plates.button}>
+        <div class="pb-row pb-row--center">
           <Button variant="filled" icon="lock-simple">
-            {t("unlock")}
+            {t("lock-unlock")}
           </Button>
-          <Button variant="outlined">{t("save-not-now")}</Button>
-          <Button variant="quiet">{t("save-never")}</Button>
+          <Button variant="ruled">{t("popup-not-now")}</Button>
+          <Button variant="quiet">{t("popup-never-for-site")}</Button>
           <span class="pb-force-focus-wrap">
-            <Button variant="outlined">Fokus</Button>
+            <Button variant="ruled">{c.states.focus}</Button>
           </span>
         </div>
-        <div class="pb-row">
-          <Button variant="outlined" tone="danger">
-            {t("revoke-confirm")}
+        <div class="pb-row pb-row--center">
+          <Button variant="ruled" tone="danger">
+            {t("device-revoke-confirm")}
           </Button>
           <Button variant="quiet" tone="danger">
-            {t("revoke-confirm")}
+            {t("device-revoke-confirm")}
           </Button>
-          <Button variant="outlined" disabled>
-            inaktiv
+          <Button variant="ruled" disabled>
+            {c.states.disabled}
           </Button>
           <Button variant="quiet" icon="copy" iconOnly>
             {t("field-copy")}
@@ -256,39 +299,39 @@ export function Plates({ theme }: { theme: ThemeName }) {
         </div>
       </Plate>
 
-      <Plate n={9} title="Feld" note="Geheimnisse sind verdeckt, bis man sie will. Kopieren gibt sichtbare Rückmeldung.">
-        <div class="pb-stack">
-          <Field label={t("username")} value="anna.berg@example.com" onCopy={copied} />
-          <Field label={`${t("password")} — verdeckt`} value={demoPassword} secret onCopy={copied} actionsVisible />
-          <Field label={`${t("password")} — gezeigt`} value={demoPassword} secret onCopy={copied} actionsVisible initiallyRevealed />
-          <Field label={`${t("password")} — Großanzeige`} value={demoPassword} secret onCopy={copied} actionsVisible initiallyLarge />
-          <Toast message={toast} inline />
+      <Plate n={9} plate={c.plates.field}>
+        <div class="pb-stack pb-stack--narrow">
+          <Field label={t("field-username")} value="anna.berg@example.com" onCopy={copied} />
+          <Field label={`${t("field-password")} — ${c.states.hidden}`} value={demoPassword} secret onCopy={copied} actionsVisible />
+          <Field label={`${t("field-password")} — ${c.states.shown}`} value={demoPassword} secret onCopy={copied} actionsVisible initiallyRevealed />
+          <Field label={`${t("field-password")} — ${c.states.large}`} value={demoPassword} secret onCopy={copied} actionsVisible initiallyLarge />
+          <Slip notice={notice} inline />
         </div>
       </Plate>
 
-      <Plate n={10} title="Docht" note="Restzeit als Messinglinie; letzte 5 s in Zinnober mit Zahl; ohne Bewegung als Zahl.">
+      <Plate n={10} plate={c.plates.docht}>
         <div class="pb-stack">
-          <Spec caption="läuft (echte Uhr); Klick auf den Knopf blättert um">
+          <Spec caption={c.states.live}>
             <div class="pb-row pb-row--center">
               <TotpCode code={demoCodes[liveCode % demoCodes.length] ?? "000000"} onCopy={copied} />
               <Button
-                variant="outlined"
+                variant="ruled"
                 icon="arrows-clockwise"
                 onClick={() => {
                   setLiveCode(liveCode + 1);
                 }}
               >
-                Neuer Code
+                {c.states.newCode}
               </Button>
             </div>
           </Spec>
-          <Spec caption="noch 21 s">
+          <Spec caption={c.states.left21}>
             <TotpCode code="482913" remaining={21} />
           </Spec>
-          <Spec caption="letzte 5 Sekunden">
+          <Spec caption={c.states.last5}>
             <TotpCode code="482913" remaining={3} />
           </Spec>
-          <Spec caption="reduzierte Bewegung">
+          <Spec caption={c.states.reducedMotion}>
             <MotionContext.Provider value="reduce">
               <div data-motion="reduce">
                 <TotpCode code="482913" remaining={21} />
@@ -298,44 +341,44 @@ export function Plates({ theme }: { theme: ThemeName }) {
         </div>
       </Plate>
 
-      <Plate n={11} title="Statusfaden">
+      <Plate n={11} plate={c.plates.thread}>
         <div class="pb-stack pb-stack--threads">
-          <StatusThread state={{ kind: "connected" }}>
-            <KeyHint keys={["alt", "P"]} label={t("hint-password")} />
-          </StatusThread>
+          <StatusThread state={{ kind: "connected" }} hints={[{ keys: ["alt", "P"], label: t("popup-hint-password") }]} />
           <StatusThread state={{ kind: "pending", count: 3 }} />
           <StatusThread state={{ kind: "offline" }} />
+          <StatusThread state={{ kind: "locked" }} />
           <StatusThread state={{ kind: "untrusted" }} />
         </div>
       </Plate>
 
-      <Plate n={12} title="Dialog">
+      <Plate n={12} plate={c.plates.dialog}>
         <div class="pr-dialog pb-dialog-inline">
           <DialogPanel
-            title={t("revoke-title")}
+            title={t("device-revoke-title")}
             titleId={`${theme}-revoke`}
+            seal={<HomeSeal shape={seal} size="detail" drawn label={t("lock-home-seal-label")} />}
             actions={
               <>
-                <Button variant="quiet">{t("cancel")}</Button>
-                <Button variant="outlined" tone="danger" disabled={deviceName !== "Laptop Küche"}>
-                  {t("revoke-confirm")}
+                <Button variant="quiet">{t("common-cancel")}</Button>
+                <Button variant="ruled" tone="danger" disabled={deviceName !== "Laptop Küche"}>
+                  {t("device-revoke-confirm")}
                 </Button>
               </>
             }
           >
-            <p>{t("revoke-body")}</p>
-            <InputField label={`${t("revoke-name")}: Laptop Küche`} value={deviceName} onInput={setDeviceName} />
+            <p>{t("device-revoke-body")}</p>
+            <InputField label={t("device-revoke-name", { name: "Laptop Küche" })} value={deviceName} onInput={setDeviceName} />
           </DialogPanel>
         </div>
         <div class="pb-row">
           <Button
-            variant="outlined"
+            variant="ruled"
             icon="lock-simple"
             onClick={() => {
               setModal(true);
             }}
           >
-            Modalen Dialog öffnen
+            {c.states.openModal}
           </Button>
         </div>
         <Dialog
@@ -343,8 +386,8 @@ export function Plates({ theme }: { theme: ThemeName }) {
           onClose={() => {
             setModal(false);
           }}
-          title={t("vault-locked")}
-          seal={<Sigil source={{ kind: "placeholder", tile: 1 }} size="detail" label="Heimsiegel (Platzhalter)" />}
+          title={t("lock-title")}
+          seal={<HomeSeal shape={seal} size="detail" drawn unfoldOnMount label={t("lock-home-seal-label")} />}
           actions={
             <Button
               variant="filled"
@@ -352,60 +395,46 @@ export function Plates({ theme }: { theme: ThemeName }) {
                 setModal(false);
               }}
             >
-              {t("unlock")}
+              {t("lock-unlock")}
             </Button>
           }
         >
-          <InputField label={t("master-password")} value="" onInput={noop} type="password" autoFocus />
+          <InputField label={t("lock-password-label")} value="" onInput={noop} type="password" autoFocus />
         </Dialog>
       </Plate>
 
-      <Plate n={13} title="Toast und Tastenhinweis">
-        <Toast message={t("copied-toast")} inline />
+      <Plate n={13} plate={c.plates.slip}>
+        <div class="pb-stack pb-stack--narrow">
+          <Slip notice={{ text: t("popup-copied"), kind: "copied", id: 0 }} inline />
+          <Slip notice={{ text: t("popup-select-first"), kind: "hint", id: 0 }} inline />
+        </div>
         <div class="pb-row">
-          <KeyHint keys={["enter"]} label={t("action-fill")} />
-          <KeyHint keys={["shift", "enter"]} label={t("action-quick-view")} />
-          <KeyHint keys={["alt", "P"]} label={t("hint-password")} />
-          <KeyHint keys={["alt", "U"]} label={t("hint-username")} />
-          <KeyHint keys={["alt", "C"]} label={t("hint-code")} />
-          <KeyHint keys={["alt", "G"]} label={t("hint-large")} />
-          <KeyHint keys={["esc"]} label={t("action-back")} />
-          <KeyHint keys={["mod", "S"]} label={t("save")} />
+          <KeyHint keys={["enter"]} label={t("popup-hint-fill")} />
+          <KeyHint keys={["shift", "enter"]} label={t("popup-hint-quick-view")} />
+          <KeyHint keys={["alt", "P"]} label={t("popup-hint-password")} />
+          <KeyHint keys={["alt", "U"]} label={t("popup-hint-username")} />
+          <KeyHint keys={["alt", "C"]} label={t("popup-hint-code")} />
+          <KeyHint keys={["alt", "G"]} label={t("popup-hint-large")} />
+          <KeyHint keys={["esc"]} label={t("popup-hint-back")} />
+        </div>
+        <div class="pb-row">
+          <Spec caption={c.states.mac}>
+            <KeyHint keys={["mod", "S"]} label={t("popup-save")} platform="mac" />
+          </Spec>
+          <Spec caption={c.states.other}>
+            <KeyHint keys={["mod", "S"]} label={t("popup-save")} platform="other" />
+          </Spec>
         </div>
       </Plate>
 
-      <Plate n={14} title="Sperren und Fehler" note="Falsche Eingabe: kein Schütteln, ein ruhiger Satz und der Zähler.">
-        <div class="pb-lock">
-          <Sigil source={{ kind: "placeholder", tile: 1 }} size="hero" label="Heimsiegel (Platzhalter)" />
-          <p class="pb-lock__greeting pr-display">{t("greeting-evening")}</p>
-          <p class="pb-lock__state">{t("vault-locked")}</p>
-          <div class="pb-lock__form">
-            <InputField
-              label={t("master-password")}
-              value={pw}
-              onInput={setPw}
-              type="password"
-              error={t("wrong-password")}
-              note={t("attempts", { count: 2 })}
-            />
-            <Button variant="filled">{t("unlock")}</Button>
-            <div class="pb-lock__alt">
-              <Button variant="quiet">{t("unlock-pin")}</Button>
-              <span aria-hidden="true">·</span>
-              <Button variant="quiet">{t("unlock-passkey")}</Button>
-            </div>
-          </div>
-        </div>
-      </Plate>
-
-      <Plate n={15} title="Schwebendes Menü" note="Die einzige Stelle mit Schatten.">
+      <Plate n={14} plate={c.plates.menu}>
         <div class="pb-menu-stage">
           <Menu
             initiallyOpen
             items={[
-              { id: "lock", label: t("menu-lock"), icon: "lock-simple" },
-              { id: "settings", label: t("menu-settings"), icon: "gear-six" },
-              { id: "vault", label: t("menu-open-vault"), icon: "vault" },
+              { id: "lock", label: t("popup-menu-lock"), icon: "lock-simple" },
+              { id: "settings", label: t("popup-menu-settings"), icon: "gear-six" },
+              { id: "vault", label: t("popup-menu-open-vault"), icon: "vault" },
             ]}
           />
         </div>

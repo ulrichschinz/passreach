@@ -2,7 +2,8 @@
  * SPDX-FileCopyrightText: PassReach contributors
  * SPDX-License-Identifier: MPL-2.0
  *
- * Layout of the pattern book only; tokens only, like the components.
+ * Layout of the pattern book and of its popup composition; tokens only,
+ * like the components.
  */
 
 .pb {
@@ -59,7 +60,7 @@
 }
 
 .pb-sheets--2 {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 32rem), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--pr-size-plate-min)), 1fr));
 }
 
 .pb-sheet {
@@ -124,17 +125,25 @@
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
-  gap: var(--pr-space-3);
+  gap: var(--pr-space-3) var(--pr-space-4);
 }
 
 .pb-row--center {
   align-items: center;
 }
 
+.pb-row--popups {
+  gap: var(--pr-space-6);
+}
+
 .pb-stack {
   display: grid;
   gap: var(--pr-space-4);
   min-inline-size: 0;
+}
+
+.pb-stack--narrow {
+  max-inline-size: var(--pr-size-plate-min);
 }
 
 .pb-spec {
@@ -149,6 +158,7 @@
 }
 
 .pb-spec__caption {
+  max-inline-size: var(--pr-size-popup-width);
   color: var(--pr-text-muted);
   font-family: var(--pr-font-mono);
   font-size: var(--pr-font-size-xs);
@@ -160,51 +170,73 @@
   outline-offset: var(--pr-focus-offset);
 }
 
-/* --- Popup ensemble ------------------------------------------------------------ */
+/* --- Popup composition at its real size ----------------------------------------- */
 
 .pb-popup {
   position: relative;
   display: flex;
+  flex: none;
   flex-direction: column;
-  inline-size: min(100%, var(--pr-size-popup-width));
+  inline-size: var(--pr-size-popup-width);
   block-size: var(--pr-size-popup-height);
-  overflow: hidden;
   border: var(--pr-line-hair) solid var(--pr-line-soft);
   border-radius: var(--pr-radius-card);
   background: var(--pr-bg-surface);
+}
+
+/* Head, line and list scroll together; only the line sticks. */
+.pb-popup__scroll {
+  flex: 1;
+  min-block-size: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-block-end: var(--pr-space-4);
+  scroll-padding-block-start: 5em;
+  border-radius: var(--pr-radius-card) var(--pr-radius-card) 0 0;
 }
 
 .pb-popup__head {
   display: flex;
   align-items: center;
   gap: var(--pr-space-3);
-  padding: var(--pr-space-3) var(--pr-space-2) var(--pr-space-2) var(--pr-space-4);
+  padding: var(--pr-space-3) var(--pr-space-2) var(--pr-space-1) var(--pr-space-4);
 }
 
 .pb-popup__host {
   flex: 1;
   min-inline-size: 0;
-  font-family: var(--pr-font-mono);
-  font-size: var(--pr-font-size-sm);
-  overflow-wrap: break-word;
 }
 
 .pb-popup__reach {
-  padding: var(--pr-space-2) var(--pr-space-4) var(--pr-space-1);
+  position: sticky;
+  z-index: 2;
+  inset-block-start: 0;
+  padding: var(--pr-space-2) var(--pr-space-4);
+  background: var(--pr-bg-surface);
 }
 
-.pb-popup__scroll {
-  flex: 1;
-  min-block-size: 0;
-  overflow-y: auto;
-  padding-block-end: var(--pr-space-2);
+.pb-popup__list--arriving {
+  animation: pb-arrive var(--pr-motion-layer) var(--pr-motion-curve) var(--pr-motion-unfold) both;
+}
+
+@keyframes pb-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(var(--pr-space-2));
+  }
+}
+
+.pb-unfold {
+  display: grid;
+  justify-items: center;
+  padding-block: var(--pr-space-3);
 }
 
 .pb-empty {
   display: grid;
   justify-items: center;
   gap: var(--pr-space-3);
-  padding: var(--pr-space-8) var(--pr-space-6);
+  padding: var(--pr-space-6) var(--pr-space-6) var(--pr-space-2);
   color: var(--pr-text-secondary);
   text-align: center;
 }
@@ -213,15 +245,112 @@
   margin: 0;
 }
 
-.pb-empty__seal {
-  opacity: 0.4;
+.pb-empty--search .pr-icon {
+  color: var(--pr-text-muted);
+}
+
+/* Save and update prompt (docs/09 §6.2): a card in place of "Hier". */
+.pb-prompt {
+  display: grid;
+  gap: var(--pr-space-1);
+  margin: var(--pr-space-2) var(--pr-space-4) var(--pr-space-3);
+  padding: var(--pr-space-3) var(--pr-space-4) var(--pr-space-4);
+  border: var(--pr-line-hair) solid var(--pr-line-soft);
+  border-radius: var(--pr-radius-card);
+  background: var(--pr-bg-canvas);
+}
+
+.pb-prompt__head {
+  display: flex;
+  align-items: center;
+  gap: var(--pr-space-3);
+}
+
+.pb-prompt__title {
+  margin: 0;
+  font-size: var(--pr-font-size-lg);
+  font-weight: var(--pr-font-weight-bold);
+  line-height: var(--pr-line-height-heading);
+}
+
+.pb-prompt__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--pr-space-2) var(--pr-space-4);
+  margin-block-start: var(--pr-space-3);
+}
+
+/* Quick view and large display inside the popup. */
+.pb-detail {
+  display: grid;
+  gap: var(--pr-space-3);
+  padding: var(--pr-space-3) var(--pr-space-4);
+}
+
+.pb-detail__head {
+  display: flex;
+  align-items: center;
+  gap: var(--pr-space-3);
+}
+
+.pb-detail__title {
+  margin: 0;
+  font-size: var(--pr-font-size-xl);
+  line-height: var(--pr-line-height-heading);
+}
+
+/* Lock screen (docs/09 §6.1). */
+.pb-popup__scroll--lock {
+  display: flex;
+  flex-direction: column;
+}
+
+.pb-popup__scroll--lock > .pb-lock {
+  margin-block: auto;
+}
+
+.pb-lock {
+  display: grid;
+  justify-items: center;
+  gap: var(--pr-space-3);
+  padding: var(--pr-space-6) var(--pr-space-6) var(--pr-space-2);
+  text-align: center;
+}
+
+.pb-lock__greeting {
+  margin: var(--pr-space-2) 0 0;
+  font-size: var(--pr-font-size-2xl);
+}
+
+.pb-lock__title {
+  margin: 0;
+  color: var(--pr-text-secondary);
+  font-size: var(--pr-font-size-md);
+  font-weight: var(--pr-font-weight-regular);
+}
+
+.pb-lock__form {
+  display: grid;
+  gap: var(--pr-space-3);
+  inline-size: 100%;
+  text-align: start;
+}
+
+.pb-lock__alt {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--pr-space-1);
+  color: var(--pr-text-muted);
 }
 
 /* --- Plate contents ---------------------------------------------------------- */
 
 .pb-swatches {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 14em), 1fr));
   gap: var(--pr-space-3);
 }
 
@@ -241,6 +370,7 @@
 }
 
 .pb-swatch__name {
+  overflow-wrap: anywhere;
   font-size: var(--pr-font-size-sm);
   font-weight: var(--pr-font-weight-medium);
 }
@@ -250,6 +380,18 @@
   color: var(--pr-text-muted);
   font-family: var(--pr-font-mono);
   font-size: var(--pr-font-size-xs);
+}
+
+.pb-tiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pr-space-2);
+}
+
+.pb-tile {
+  inline-size: var(--pr-sigil-size-row);
+  block-size: var(--pr-sigil-size-row);
+  border-radius: var(--pr-sigil-radius);
 }
 
 .pb-type {
@@ -270,8 +412,8 @@
 }
 
 .pb-type__mono {
-  font-size: var(--pr-font-size-lg);
   color: var(--pr-text-secondary);
+  font-size: var(--pr-font-size-lg);
 }
 
 .pb-scale {
@@ -282,15 +424,9 @@
   color: var(--pr-text-secondary);
 }
 
-.pb-tiles {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--pr-space-2);
-}
-
 .pb-icons {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 14em), 1fr));
   gap: var(--pr-space-2);
 }
 
@@ -305,6 +441,7 @@
 }
 
 .pb-list {
+  max-inline-size: var(--pr-size-plate-min);
   overflow: hidden;
   border: var(--pr-line-hair) solid var(--pr-line-soft);
   border-radius: var(--pr-radius-card);
@@ -339,42 +476,6 @@
 .pb-dialog-inline {
   display: block;
   position: static;
-}
-
-.pb-lock {
-  display: grid;
-  justify-items: center;
-  gap: var(--pr-space-3);
-  padding: var(--pr-space-8) var(--pr-space-6);
-  border: var(--pr-line-hair) solid var(--pr-line-soft);
-  border-radius: var(--pr-radius-card);
-  background: var(--pr-bg-surface);
-  text-align: center;
-}
-
-.pb-lock__greeting {
-  margin: var(--pr-space-2) 0 0;
-  font-size: var(--pr-font-size-2xl);
-}
-
-.pb-lock__state {
-  margin: 0;
-  color: var(--pr-text-secondary);
-}
-
-.pb-lock__form {
-  display: grid;
-  gap: var(--pr-space-3);
-  inline-size: min(100%, var(--pr-size-dialog-width));
-  text-align: start;
-}
-
-.pb-lock__alt {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--pr-space-1);
-  color: var(--pr-text-muted);
 }
 
 .pb-menu-stage {
