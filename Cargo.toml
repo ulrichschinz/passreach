@@ -20,6 +20,9 @@ publish = false
 # inherited by the crates with `name.workspace = true`. A crate never names a
 # version itself. New entries need a cargo-vet record in supply-chain/.
 [workspace.dependencies]
+# SHA-512 for pr-sigil (09 §5) and SHA-256 for its vector hashes; no default
+# features keeps it no_std without alloc.
+sha2 = { version = "=0.11.3", default-features = false }
 
 [workspace.lints.rust]
 missing_docs = "warn"
