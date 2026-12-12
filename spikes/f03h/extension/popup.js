@@ -1,22 +1,34 @@
 // SPDX-FileCopyrightText: PassReach contributors
 // SPDX-License-Identifier: MPL-2.0
 
-// F-03h spike popup. TEST ONLY. Shows which tab, frame and origin asked for
-// the popup (as validated by the background: active tab of this popup's own
-// window, same document, fresh, one-shot) and the simulated vault, and
+// F-03h spike popup. TEST ONLY. Shows which tab, frame and origin it serves
+// (as validated by the background) and the simulated vault, and
 // demonstrates the input rules for a popup opened by the field mark
-// (ADR 0311 R-P1, R-P2; docs/scr/SCR-04):
+// (ADR 0311 R-P1 to R-P4; docs/scr/SCR-04):
 //
-//   R-P1  All input (keys, pointer, clicks) is ignored for inputDelayMs
-//         (500 ms) after the popup opened, so a click or key press aimed at
-//         the page (double click, click-then-Enter) cannot act in the popup.
-//   R-P2  Nothing is pre-selected: Enter fills only after an explicit
-//         selection (arrow keys or a click on a row); a click on a row only
-//         selects it, the row's "Füllen" button fills.
+//   lock  The background tells the popup whether a mark click asked for a
+//         popup in this window (per-window mark record). If so the popup is
+//         LOCKED, whatever the frame validation says:
+//   R-P1  all input (keys, pointer, clicks) is ignored for inputDelayMs
+//         (500 ms) counted from the first paint that shows the popup's
+//         content (not from script start);
+//   R-P2  nothing is pre-selected. An explicit selection is an arrow key or
+//         a click on a row after the lock; typing in the search line never
+//         selects. Every row action (Enter fill, Shift+Enter quick view,
+//         Alt+P/U/C/G) needs an explicit selection; every main action
+//         ("Login anlegen", "Speichern"/"Aktualisieren") needs its own click
+//         after the lock (Enter never triggers it);
+//   R-P3  if the frame targeting did not validate ("page-changed") or the
+//         active tab is not the tab of the mark click ("other-tab"), the
+//         popup lists nothing: it says so and offers only the search; an
+//         entry the user picks explicitly from the search is filled into
+//         the active tab's top frame only.
 //
-// A popup opened from the toolbar or the shortcut keeps the `07` §4.2
-// behaviour (first match selected, Enter fills). Nothing is really filled:
-// "fill" is a log line.
+// A popup without a mark record (toolbar, shortcut, context menu) keeps the
+// `07` §4.2 behaviour (first match selected, Enter fills). With the
+// keyboard path (minor 6) it serves the frame holding the focused login
+// field; a cross-origin frame needs a confirmation naming its host.
+// Nothing is really filled: "fill" is a log line.
 
 "use strict";
 
@@ -24,12 +36,38 @@ const api = globalThis.browser ?? globalThis.chrome;
 const RUN = globalThis.F03H_RUN;
 const T0 = performance.now();
 
+// TEST HOOK (critique round 2, M1): simulates vault-dependent synchronous
+// work before the popup is shown, e.g. an unlock screen that loads more
+// code. config.popupBusy = {locked: 300} busy-waits 300 ms when the
+// simulated vault is locked. It exists to show that the content script's
+// reply no longer carries the popup's load time; it is the pattern ADR 0311
+// R-V2 forbids for the real popup.
+try {
+  const x = new XMLHttpRequest();
+  x.open("GET", `${RUN.control}/config?t=${encodeURIComponent(RUN.token)}`, false);
+  x.send();
+  const cfg = JSON.parse(x.responseText);
+  const busy = cfg.popupBusy?.[cfg.vault ?? "matches"] ?? 0;
+  const s = performance.now();
+  while (performance.now() - s < busy) {
+    // busy-wait
+  }
+} catch {
+  // no control server
+}
+
 let ready = false;
-let markOpened = false;
+let locked = false;
+let mode = "toolbar";
 let armedAt = Number.POSITIVE_INFINITY;
+let vaultItems = [];
 let items = [];
 let selected = -1;
 let browserName = null;
+let crossOrigin = false;
+let confirmed = false;
+let saveCard = null;
+let target = null;
 
 function log(ev, data = {}) {
   return fetch(`${RUN.control}/log?t=${encodeURIComponent(RUN.token)}`, {
@@ -38,30 +76,44 @@ function log(ev, data = {}) {
   }).catch(() => {});
 }
 
+const $ = (id) => document.getElementById(id);
+const msg = (t) => {
+  $("msg").textContent = t;
+};
+
 // ------------------------------------------------------------ input gate
 
 function gate(ev) {
-  const dt = performance.now() - T0;
+  const now = performance.now();
   let why = null;
   if (!ev.isTrusted) why = "untrusted";
   else if (!ready) why = "not-ready";
-  else if (markOpened && performance.now() < armedAt) why = "input-delay";
+  else if (locked && now < armedAt) why = "input-delay";
   if (!why) return;
   ev.preventDefault();
   ev.stopImmediatePropagation();
   // One line per key/click, not per pointer sub-event.
   if (ev.type === "keydown" || ev.type === "click" || ev.type === "dblclick") {
-    log("popup-input-ignored", { why, type: ev.type, key: ev.key ?? null, dt: Math.round(dt) });
+    log("popup-input-ignored", { why, type: ev.type, key: ev.key ?? null, sinceArmMs: Number.isFinite(armedAt) ? Math.round(now - armedAt) : null });
   }
 }
-for (const t of ["keydown", "keypress", "keyup", "beforeinput", "pointerdown", "mousedown", "pointerup", "mouseup", "click", "dblclick", "auxclick", "contextmenu"]) {
+for (const t of ["keydown", "keypress", "keyup", "beforeinput", "input", "pointerdown", "mousedown", "pointerup", "mouseup", "click", "dblclick", "auxclick", "contextmenu"]) {
   window.addEventListener(t, gate, true);
 }
 
 // ------------------------------------------------------------------- list
 
+/** What the "Hier" list shows: nothing in a locked popup without a validated target unless the user searched. */
+function visibleItems() {
+  const q = $("q").value.trim().toLowerCase();
+  const base = mode === "page-changed" || mode === "other-tab" ? (q ? vaultItems : []) : vaultItems;
+  return q ? base.filter((it) => it.name.toLowerCase().includes(q)) : base;
+}
+
 function render() {
-  const ul = document.getElementById("list");
+  items = visibleItems();
+  if (selected >= items.length) selected = -1;
+  const ul = $("list");
   ul.replaceChildren();
   items.forEach((it, i) => {
     const li = document.createElement("li");
@@ -74,45 +126,90 @@ function render() {
     fill.textContent = "↵ Füllen";
     fill.addEventListener("click", (ev) => {
       ev.stopPropagation();
-      if (i === selected) requestFill("button");
+      if (i === selected) rowAction("fill", "button");
     });
     li.append(name, fill);
     li.addEventListener("click", () => select(i, "click"));
     ul.append(li);
   });
+  const empty = !vaultItems.length && !saveCard;
+  $("create").hidden = !empty;
+  $("card").hidden = !saveCard;
+  if (saveCard) $("save").textContent = saveCard === "update" ? "Aktualisieren" : "Speichern";
 }
 
 function select(i, via) {
   selected = i;
-  document.getElementById("msg").textContent = "";
   render();
   log("popup-select", { index: i, via });
 }
 
-function requestFill(via) {
+/** Row actions need a selected row; in a locked popup that selection was necessarily made after the lock. */
+function rowAction(action, via) {
   if (selected < 0) {
-    document.getElementById("msg").textContent = "Erst einen Eintrag wählen (↓ oder Klick).";
-    log("popup-enter-no-selection", { via });
+    msg("Erst einen Eintrag wählen (↓ oder Klick).");
+    log(action === "fill" ? "popup-enter-no-selection" : "popup-action-refused", { action, via, why: "no-selection" });
     return;
   }
-  log("popup-fill-requested", { item: items[selected].name, via, markOpened });
+  if (action === "fill" && crossOrigin && !confirmed) {
+    $("confirm").hidden = false;
+    msg(`Ausfüllen in eingebettetem Rahmen von ${new URL(target.origin).host}?`);
+    log("popup-confirm-required", { frameOrigin: target.origin, via });
+    return;
+  }
+  const where = target ? { origin: target.origin, frameId: target.frameId } : { origin: "active tab top frame", frameId: 0 };
+  if (action === "fill") log("popup-fill-requested", { item: items[selected].name, via, locked, mode, target: where });
+  else log("popup-action", { action, item: items[selected].name, via, locked, mode });
 }
 
-document.getElementById("q").addEventListener("keydown", (ev) => {
-  if (ev.key === "ArrowDown" && items.length) {
+/** Main actions: in a locked popup only their own click (after the lock) triggers them. */
+function mainAction(action, via) {
+  if (locked && via !== "click") {
+    log("popup-action-refused", { action, via, why: "main-action-needs-own-click" });
+    return;
+  }
+  log("popup-action", { action, via, locked, mode });
+}
+
+$("q").addEventListener("input", () => {
+  // Typing filters; it never selects in a locked popup.
+  selected = locked ? -1 : visibleItems().length ? 0 : -1;
+  render();
+  log("popup-search", { q: $("q").value, rows: items.length, selected });
+});
+
+$("q").addEventListener("keydown", (ev) => {
+  const k = ev.key;
+  if (k === "ArrowDown" && items.length) {
     ev.preventDefault();
     select(Math.min(selected + 1, items.length - 1), "arrow");
-  } else if (ev.key === "ArrowUp" && items.length) {
+  } else if (k === "ArrowUp" && items.length) {
     ev.preventDefault();
     select(Math.max(selected - 1, 0), "arrow");
-  } else if (ev.key === "Enter") {
+  } else if (k === "Enter") {
     ev.preventDefault();
-    requestFill("enter");
+    if (ev.shiftKey) rowAction("quickview", "shift+enter");
+    else if (selected < 0 && !locked && saveCard) mainAction("save", "enter");
+    else if (selected < 0 && !locked && !vaultItems.length) mainAction("create-login", "enter");
+    else if (selected < 0 && locked && (saveCard || !vaultItems.length)) mainAction(saveCard ? "save" : "create-login", "enter");
+    else rowAction("fill", "enter");
+  } else if (ev.altKey && ["KeyP", "KeyU", "KeyC", "KeyG"].includes(ev.code)) {
+    ev.preventDefault();
+    rowAction({ KeyP: "copy-password", KeyU: "copy-username", KeyC: "copy-code", KeyG: "large-view" }[ev.code], `alt+${ev.code.slice(3).toLowerCase()}`);
   }
 });
 
+$("create").addEventListener("click", () => mainAction("create-login", "click"));
+$("save").addEventListener("click", () => mainAction("save", "click"));
+$("confirm").addEventListener("click", () => {
+  confirmed = true;
+  $("confirm").hidden = true;
+  log("popup-confirmed", { frameOrigin: target?.origin });
+  rowAction("fill", "confirm");
+});
+
 function info(rows) {
-  const dl = document.getElementById("info");
+  const dl = $("info");
   dl.replaceChildren();
   for (const [k, v] of rows) {
     const dt = document.createElement("dt");
@@ -123,6 +220,9 @@ function info(rows) {
   }
 }
 
+/** Resolves after the next frame has been painted (rAF runs before paint; the task after it runs after). */
+const afterPaint = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+
 // ------------------------------------------------------------------ start
 
 (async () => {
@@ -130,23 +230,40 @@ function info(rows) {
   const resp = await api.runtime.sendMessage({ type: "popup-hello", windowId: win.id });
   browserName = resp?.browser ?? null;
   const o = resp?.opener ?? null;
-  markOpened = Boolean(o && o.via !== "context-menu");
+  // Fail closed: no answer means locked.
+  locked = resp ? Boolean(resp.lock) : true;
+  mode = resp?.mode ?? "error";
+  target = o ? { origin: o.origin, frameId: o.frameId } : null;
+  crossOrigin = Boolean(resp?.crossOrigin);
+  saveCard = resp?.popup?.saveCard ?? null;
   const vault = resp?.vault ?? { locked: true, items: [] };
-  items = vault.locked ? [] : vault.items;
-  selected = markOpened ? -1 : items.length ? 0 : -1;
-  armedAt = T0 + (markOpened ? Number(resp?.popup?.inputDelayMs ?? 500) : 0);
-  if (vault.locked) document.getElementById("msg").textContent = "Gesperrt.";
-  else if (!items.length) document.getElementById("msg").textContent = "Für diese Seite ist nichts gespeichert.";
+  vaultItems = vault.locked ? [] : vault.items;
+  if (vault.locked) msg("Gesperrt.");
+  else if (mode === "page-changed") msg("Die Seite hat sich seit dem Klick geändert. Eintrag über die Suche wählen.");
+  else if (mode === "other-tab") msg("Ein anderer Tab ist jetzt vorn. Eintrag über die Suche wählen.");
+  else if (!vaultItems.length && !saveCard) msg("Für diese Seite ist nichts gespeichert.");
+  render();
+  selected = locked ? -1 : items.length ? 0 : -1;
   render();
   info([
+    ["mode", mode],
     ["opened via", o ? o.via : `toolbar or shortcut (${resp?.openerCheck})`],
     ["origin", o?.origin],
     ["frame id", o?.frameId],
     ["tab id", o?.tabId],
     ["url", o?.url],
   ]);
+  // R-P1: the lock counts from the paint that shows the content.
+  await afterPaint();
+  const shownAt = performance.now();
+  const fcp = performance.getEntriesByName("first-contentful-paint")[0]?.startTime ?? null;
+  armedAt = locked ? Math.max(shownAt, fcp ?? 0) + Number(resp?.popup?.inputDelayMs ?? 500) : shownAt;
   ready = true;
   // Rows' positions in the popup's viewport, for the harness's click tests.
+  const box = (el) => {
+    const r = el.getBoundingClientRect();
+    return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+  };
   const rows = [...document.querySelectorAll("#list li")].map((li) => {
     const r = li.getBoundingClientRect();
     const b = li.querySelector("button").getBoundingClientRect();
@@ -155,13 +272,21 @@ function info(rows) {
   await log("popup-opened", {
     opener: o,
     openerCheck: resp?.openerCheck ?? null,
+    documentCheck: resp?.documentCheck ?? null,
+    mode,
     windowId: win.id,
-    vault: vault.locked ? "locked" : items.length ? "matches" : "empty",
-    markOpened,
+    vault: vault.locked ? "locked" : vaultItems.length ? "matches" : "empty",
+    markOpened: locked,
     preselected: selected,
-    inputDelayMs: Math.round(armedAt - T0),
-    readyDt: Math.round(performance.now() - T0),
+    presented: items.length,
+    crossOrigin,
+    inputDelayMs: Number.isFinite(armedAt) ? Math.round(armedAt - shownAt) : null,
+    shownDt: Math.round(shownAt - T0),
+    fcpDt: fcp === null ? null : Math.round(fcp - T0),
+    armedDt: Math.round(armedAt - T0),
     rows,
+    create: $("create").hidden ? null : box($("create")),
+    save: $("card").hidden ? null : box($("save")),
     size: [innerWidth, innerHeight],
     visibility: document.visibilityState,
   });
