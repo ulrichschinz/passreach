@@ -1,0 +1,17 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: PassReach contributors -->
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<meta charset="utf-8">
+<title>F-03d worker bench</title>
+<script type="module">
+  window.runInWorker = (params) => new Promise((resolve) => {
+    const w = new Worker('worker.mjs', { type: 'module' });
+    w.onerror = (e) => resolve({ error: 'worker error: ' + (e.message || 'unknown') });
+    w.onmessage = (ev) => {
+      if (ev.data.log) console.log(ev.data.log);
+      if (ev.data.done) { w.terminate(); resolve(ev.data.done); }
+    };
+    w.postMessage(params);
+  });
+  window.ready = true;
+</script>
