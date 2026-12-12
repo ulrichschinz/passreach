@@ -921,11 +921,14 @@ must be destroyed. Within one ASK generation a server can still withhold newer e
 - The client verifies against the pinned `SRV_sig_pub` (pinned via `server_id` from the
   invitation, pairing link or kit). On failure it discards the response:
   **ServerIdentityMismatch**.
-- **Cost:** a signature costs the server about 2–4 ms (ADR 0302 measurements). Unauthenticated
-  requests are rate-limited (§10.3: 30/min per source; `auth/*` and restore per (device or
-  account, source) pair), which bounds the signing load an anonymous client can cause;
-  servers SHOULD additionally cap the global rate of signed
-  unauthenticated responses and answer above it with an unsigned `503`.
+- **Cost:** a signature costs the server about 2–4 ms (ADR 0302 measurements). The rate
+  limits (§10.3) do not bound this load, because every `429` is signed as well; only a
+  global signing budget does (SCR-03 fix round 3). Servers SHOULD cap the rate of signed
+  responses to requests without a valid credential (unauthenticated endpoints, and Token
+  or Enroll requests whose token fails) and above it answer unauthenticated endpoints with
+  an unsigned `503` and close the connection of a request whose token fails, without an
+  answer (`spec/api.md` §1.3). While the cap is reached every login gets `503`
+  (residual risk, `spec/threat-model.md` §7, G5).
 - **Unsigned 503 rule:** a client accepts an unsigned response **only** if its status is
   `503` **and** the request went to an unauthenticated endpoint (no `Authorization`
   header). It acts on nothing in it — not the body, not `Retry-After` beyond its own
@@ -939,12 +942,17 @@ must be destroyed. Within one ASK generation a server can still withhold newer e
 Defaults (configurable): unauthenticated 30/min per source, except the unauthenticated
 `auth/*` endpoints and `POST /v1/account/restore`, which are limited **only** per
 **(device or account, source)** pair, 10/min with exponential lock-out up to 15 min, so
-that nobody sharing a source (subnet router, same host, reverse proxy) can lock a device
-out; authenticated 600/min per device; `POST /v1/pairing` 10/hour per device (ADR 0115).
-A request whose token fails authentication counts toward a separate per-source failure
-bucket (30/min); while a source is over it, only such requests get `429` instead of `401`;
-a request with a valid token is never refused by a per-source limit (SCR-03 fix round 2,
-`spec/api.md` §1.6). The source is the peer address; behind `tailscale serve` (setting
+that sharing a source (subnet router, same host, reverse proxy) alone does not let anyone
+lock a device out — whoever shares it and knows the `device_id` or `account_id` (the chain
+is readable through bootstrap) can (residual risk, `spec/threat-model.md` §7); the
+limiter state is bounded and eviction never resets a lock-out; authenticated 600/min per
+device; `POST /v1/pairing` 10/hour per device (ADR 0115). A request whose token fails
+authentication counts toward a separate per-source failure bucket (30/min); while a
+source is over it, only such requests get `429` instead of `401`; a request with a valid
+token is never refused by a per-source limit. A client that gets `429` on a Token
+endpoint while it is below its own per-device limit discards its session token and
+authenticates again (`auth/challenge`, `auth/device`; limited only per pair) before it
+retries (SCR-03 fix rounds 2 and 3, `spec/api.md` §1.6). The source is the peer address; behind `tailscale serve` (setting
 `trusted_proxy = "tailscale-serve"`, effective only on the Unix socket) it is read from
 `X-Forwarded-For`, otherwise that header is ignored.
 

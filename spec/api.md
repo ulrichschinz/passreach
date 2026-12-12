@@ -59,10 +59,16 @@ ServerResponseSigInput = [0, "server-response", method, target, H(request body),
 item) and the `200` event stream of `GET /v1/events` (hints only; every follow-up request
 is signed). Every other status of `GET /v1/events` is a CBOR `ErrorBody`, signed like any
 response (SCR-03 fix round 1). Snapshot pages
-are signed one by one. Signing costs the server 2–4 ms; the unauthenticated rate limits
-(30/min per source; `auth/*` and restore per (device or account, source) pair, §1.6) bound
-it, and a server MAY answer unauthenticated requests above a
-global signing budget with an unsigned `503 Unavailable`. **Unsigned 503 rule:** a client
+are signed one by one. Signing costs the server 2–4 ms. The rate limits (§1.6) do **not**
+bound that load, because every `429` is signed as well; only a **global signing budget**
+does (SCR-03 fix round 3). A server SHOULD cap the rate of signed responses to requests
+without a valid credential — every request to an unauthenticated endpoint and every
+Token or Enroll request whose token fails authentication — and above that cap answer
+unauthenticated endpoints with an unsigned `503 Unavailable` and close the connection of
+a request whose token fails, without an answer. Requests whose token authenticates are
+not counted and not affected. While the cap is reached, every unauthenticated request,
+also every login (`auth/*`), gets `503`: a residual risk to availability
+(`threat-model.md` §7, G5). **Unsigned 503 rule:** a client
 accepts an unsigned response only if it is a `503` to a request without `Authorization`
 (an unauthenticated endpoint); it acts on nothing in it (body and `Retry-After` ignored
 beyond its own back-off) and only retries later. Every other unsigned response is
@@ -111,13 +117,26 @@ the Unix socket it is taken from `X-Forwarded-For`; otherwise that header is ign
 Exceeding a limit → `429 RateLimited` with `Retry-After`. Every request counts toward its
 limits, whatever its response.
 
-**Nobody sharing a source can lock out another device (SCR-03 fix round 2).** Many devices
-can share one source (a subnet router, one host, a reverse proxy). Therefore:
+**Sharing a source alone does not let anyone lock a device out (SCR-03 fix rounds 2
+and 3).** Many devices can share one source (a subnet router, one host, a reverse proxy).
+Therefore:
 - `auth/*` and `POST /v1/account/restore` are limited **only** per (device or account,
   source) pair (the key is the `device_id` or `account_id` of the body), never per source:
-  another tailnet member behind the same address cannot lock a device out, and a device
-  cannot be locked out of its own login by failures of another device. The global signing
-  budget (§1.3) bounds the load of many pairs from one source.
+  another tailnet member behind the same address cannot lock a device out **without
+  knowing its `device_id` or the `account_id`**, and a device cannot be locked out of its
+  own login by failures of another device. Whoever shares the source and knows the key can
+  keep that pair over its limit and so lock that device's login (with the `account_id`:
+  the account's kit and identity login and restore) out for up to 15 minutes at a time, as
+  long as they keep sending; device ids are in the account chain, which bootstrap serves
+  to anyone who knows the `account_id` (§2.4). Residual risk, `threat-model.md` §7 (G5).
+  Only the global signing budget (§1.3) bounds the load of many pairs from one source.
+- **Limiter state.** The server bounds the number of pair entries (configurable) and sizes
+  the table so that the global signing budget cannot fill it with locked-out entries
+  within the 15-minute maximum lock-out. It evicts, oldest first, only entries that carry
+  no lock-out: no running lock-out and a lock-out level back at zero (the level returns to
+  zero after 15 minutes without a request over the pair's limit). An entry is never
+  evicted before that, so eviction never resets a lock-out. If every entry still carries a
+  lock-out, a request for a new pair gets `429`.
 - Requests to Token and Enroll endpoints are limited per device after authentication. A
   request whose token **fails authentication** (it would get `401` in §1.7 step 4: missing,
   unknown, spent or expired token, or a token of the wrong kind) counts toward the source's
@@ -126,6 +145,15 @@ can share one source (a subnet router, one host, a reverse proxy). Therefore:
   by any per-source limit. Clients authenticate again when their session token has expired
   by `expires_in` instead of sending it, so an honest client meets the failure bucket only
   with a token the server dropped early.
+- **Dropped token behind a busy source (SCR-03 fix round 3).** If someone at the same
+  source keeps the failure bucket full, a device whose token the server dropped early gets
+  `429`, never `401`. Therefore a client that gets `429` on a Token endpoint while it is
+  below its own per-device limit (it counts its own requests: fewer than 600 in the last
+  minute, and for `POST /v1/pairing` fewer than 10 in the last hour) discards its session
+  token and authenticates again (`POST /v1/auth/challenge`, `POST /v1/auth/device`; these
+  are limited only per pair, so the failure bucket does not reach them) before it retries.
+  It does the same after three transport failures in a row on Token endpoints (above the
+  signing budget the server closes the connection of a failing token, §1.3).
 
 ### 1.7 Request handling and order of checks (SCR-03)
 **Requests a conforming client never sends.** A request whose method is not `GET`, `POST`,
@@ -166,7 +194,8 @@ answer.
 4. Authentication on Token and Enroll endpoints: a missing, unknown or expired token, or a
    token of the wrong kind (an `enroll_token` anywhere but `POST /v1/account/chain`) →
    `401 Unauthorized` — or `429 RateLimited` while the source is over its failure bucket
-   (§1.6); every such failure counts toward that bucket. A revoked or excluded device →
+   (§1.6), or no answer (connection closed) above the global signing budget (§1.3); every
+   such failure counts toward that bucket. A revoked or excluded device →
    `403 DeviceRevoked`. Then the per-device limits (600/min; `POST /v1/pairing` 10/hour) →
    `429`. A request whose token authenticates is never refused by a per-source limit.
    Clients send `Authorization` only to Token and Enroll endpoints; elsewhere the server

@@ -116,8 +116,10 @@ signed against a pinned key (protocol §10.2, Z6).
 - **Lock-out by a tailnet member (A3, G5):** login (`auth/*`) and restore are rate-limited
   **only** per (device or account, source) pair, never per source, so another member
   behind the same address (subnet router, same host, reverse proxy) cannot lock a device
-  out; failed token authentications fill a separate per-source bucket that refuses only
-  requests whose token fails, never a request with a valid token (`api.md` §1.6,
+  out without knowing its `device_id` or the `account_id` (residual risk 16 below);
+  failed token authentications fill a separate per-source bucket that refuses only
+  requests whose token fails, never a request with a valid token, and a client whose
+  token was dropped early authenticates again on such a `429` (`api.md` §1.6,
   protocol §10.3).
 - **Save prompt as a password oracle (A4, also a network attacker who controls a plain-`http` page; Z7)**
   (updated, SCR-03 fix round 3, option B): a save or update prompt never opens
@@ -194,3 +196,18 @@ signed against a pinned key (protocol §10.2, Z6).
 15. **(updated) Self-written glue code** for the composite signature, the AEAD commitment
     (ADR 0305) and the hybrid KEM use has no published proof for its exact composition and
     needs external review before suite 1.
+16. **(updated, SCR-03 fix round 3) Login lock-out by someone who shares the source and
+    knows an id (A3, G5):** the per-pair limits of `auth/*` and restore are keyed by the
+    `device_id` or `account_id` of the body. Whoever sends from the same source (subnet
+    router, same host, reverse proxy) and knows that id can keep the pair over its limit
+    and lock that device's login, or with the `account_id` the account's kit and identity
+    login and restore, out for up to 15 minutes at a time while they keep sending. Device
+    ids are in the account chain, which bootstrap serves to anyone who knows the
+    `account_id`. Devices with a valid session token keep working. Mitigation: the
+    attacker needs network access to the server from that source and the id.
+17. **(updated, SCR-03 fix round 3) Signing budget exhausted (G5):** every response is
+    signed, also every `429`, so only a global signing budget bounds the server's signing
+    load (`api.md` §1.3). Anyone who can reach the server can exhaust it; while it is, every
+    unauthenticated request — also every login — gets `503`, and a device whose session
+    token expires cannot log in again until the load stops. Vault content and integrity
+    are unaffected; the local replica stays usable (Z11).

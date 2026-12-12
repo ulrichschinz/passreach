@@ -38,8 +38,8 @@ Two kinds of errors exist:
 | `UnknownDevice` | 403 | `device_id` not in an account chain | Device must pair again | `POST /v1/auth/challenge` |
 | `DeviceRevoked` | 403 | Device revoked in the chain, or excluded by a `rotation_begin` that does not list it | Lock, show “this device was removed” | `POST /v1/auth/device`, all token endpoints |
 | `QuotaExceeded` | 507 | Account quota exhausted | Show quota, let the user delete data | vaults, commits, blobs |
-| `RateLimited` | 429 | Rate limit hit; `Retry-After` header in seconds | Wait `Retry-After` | all |
-| `Unavailable` | 503 | Server is standby, in maintenance or degraded, or over its global budget for signed unauthenticated responses. Unsigned only in that last case and only for unauthenticated endpoints; the client then acts on nothing in it but retries (`protocol.md` §10.2) | Retry with back-off; show status | all |
+| `RateLimited` | 429 | Rate limit hit; `Retry-After` header in seconds | Wait `Retry-After`. On a Token endpoint while the client is below its own per-device limit: discard the session token and authenticate again (`auth/challenge`, `auth/device`) before retrying (the source's failure bucket, `api.md` §1.6) | all |
+| `Unavailable` | 503 | Server is standby, in maintenance or degraded, or over its global budget for signed responses to requests without a valid credential (`api.md` §1.3). Unsigned only in that last case and only for unauthenticated endpoints (a request whose token fails gets no answer then); the client then acts on nothing in it but retries (`protocol.md` §10.2) | Retry with back-off; show status | all |
 | `Internal` | 500 | Unexpected server error | Retry with back-off | all |
 
 Rules:
