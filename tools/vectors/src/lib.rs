@@ -69,7 +69,8 @@ pub struct Case {
 /// A set of vectors and the code that checks them.
 ///
 /// Implementations must be deterministic: the same files give the same
-/// result on every target.
+/// result on every target. No randomness, no clock, no std `HashMap` (use
+/// `BTreeMap`): the WASM host stops at such calls (README, ADR 0010).
 pub trait Suite: Sync {
     /// Unique name, `<crate or area>/<topic>`, e.g. `pr-sigil/sigils`.
     fn name(&self) -> &'static str;
