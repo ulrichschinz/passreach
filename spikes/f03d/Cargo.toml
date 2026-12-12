@@ -1,0 +1,34 @@
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: MPL-2.0
+
+# Spike F-03d (K-04): Argon2id timings. Standalone project, not part of the
+# main workspace. All direct dependencies are pinned exactly.
+[workspace]
+resolver = "3"
+
+[package]
+name = "f03d-argon2"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT OR Apache-2.0"
+publish = false
+description = "PassReach spike F-03d: Argon2id (t = 3, p = 1) timings, native and WASM"
+
+[lib]
+# cdylib: the WASM module for Node and the browsers (raw extern "C" exports,
+# no wasm-bindgen); rlib: tests and the native benchmark.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# Primary candidate (RustCrypto), as named in docs/03 §2.
+argon2 = { version = "=0.6.0", default-features = false, features = ["alloc", "zeroize"] }
+# Alternative for wasm32: sru-systems/rust-argon2, without its thread pool.
+argon2_alt = { package = "rust-argon2", version = "=3.0.0", default-features = false }
+zeroize = { version = "=1.9.2", default-features = false }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
