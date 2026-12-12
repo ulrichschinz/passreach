@@ -264,28 +264,41 @@ Any request may be repeated after a lost response. The result of a repeat:
   `ChainConflict`, `HeadMoved`).
 - **Appends are not replayed:** a repeated `POST /v1/account/chain`,
   `PUT /v1/account/envelope`, `PUT /v1/account/recovery` or `POST /v1/account/restore`
-  gets `409 ChainConflict` (an Enroll append: `401`, see below), a repeated
+  gets `409 ChainConflict` (an Enroll append: `401` or `ChainConflict`, see below), a repeated
   `POST /v1/vaults/{id}/commits` gets
   `409 HeadMoved`. The client then reloads the chain or pulls, and first looks for its own
   entry or commit at the position it used (same hash of the embedded content) before it
   rebuilds anything.
-- **Lost response to an Enroll append (SCR-03 fix round 1).** The enroll token is spent
-  together with the append, so a repeat of a `device_add_recovery` append that the server
-  did apply gets `401 Unauthorized` (step 4, before the link check), not `ChainConflict`.
-  After a lost response, a `401` on the repeat (or an expired enroll token) is therefore
-  not a failure: the client reads `GET /v1/account/bootstrap?account_id=<id>&after=<seq − 1>`
-  (`seq` of its own entry), verifies the page against the chain it verified at the kit
-  login (§1.8, `protocol.md` §5.5), and if the entry at `seq` is byte-identical to its own,
-  the device is enrolled: it authenticates with the new device key (`POST /v1/auth/challenge`,
-  `POST /v1/auth/device`). Only if another entry is at `seq`, or `head_seq < seq`, was the
-  append not applied: the client then logs in with the kit again
-  (`POST /v1/auth/emergency-kit`), rebuilds the entry on the new head with the same device
-  keys and appends it. It never creates a second device for one enrolment.
-- **`POST /v1/accounts` (SCR-03 fix round 1).** The server keeps `H(request body)` with the
-  consumed invitation. A byte-identical repeat (compared by that hash in constant time) →
-  `200` with the same `CreateAccountResponse`, nothing changes; any other request with a
-  consumed invitation → `InviteUsed`. A client that lost the response repeats the request
-  with the same bytes.
+- **Lost response to an Enroll append (SCR-03 fix rounds 1 and 2).** The enroll token is
+  spent together with the append, so a repeat of a `device_add_recovery` append that the
+  server did apply gets `401 Unauthorized` (step 4, before the link check), not
+  `ChainConflict`. A repeat that races the first request (both pass step 4 before either is
+  applied) gets `409 ChainConflict` once the first is appended. After a lost response, a
+  `401` or a `ChainConflict` on an Enroll append (or an expired enroll token) is therefore
+  not yet a failure: the client first looks for its **own entry**, which is **any** entry it
+  sent during this enrolment (every rebuilt entry carries the same device keys). It reads
+  `GET /v1/account/bootstrap?account_id=<id>&after=<s − 1>`, where `s` is the lowest `seq`
+  among those entries, pages up to `head_seq` (§1.8), verifies the pages against the chain
+  it verified at the kit login (`protocol.md` §5.5), and compares entries by
+  `H(embedded content)`, never byte for byte (signatures are malleable, ADR 0101).
+  - An own entry is in the chain: the device is enrolled; it authenticates with the new
+    device key (`POST /v1/auth/challenge`, `POST /v1/auth/device`).
+  - No own entry, and `head_seq ≥ t − 1`, where `t` is the `seq` of the latest entry it
+    sent (another entry at `t`, or `head_seq = t − 1`: nothing at `t`): the append was not
+    applied, and the token is unspent (it is spent only by an append). The client rebuilds
+    the entry on the new head with the same device keys and appends it — with the same
+    enroll token while it is unexpired, otherwise after logging in with the kit again
+    (`POST /v1/auth/emergency-kit`).
+  - `head_seq < t − 1`: the head is below the position the client built on; this is the
+    head-below rule of §1.8 (ancestor check of `protocol.md` §6.9), not a failed append.
+  It never creates a second device for one enrolment.
+- **`POST /v1/accounts` (SCR-03 fix rounds 1 and 2).** The server keeps `H(request body)`
+  with the consumed invitation, for as long as it keeps the consumed invitation and at
+  least until the invitation's expiry. While it keeps the hash, a byte-identical repeat
+  (compared by that hash in constant time) → `200` with the same `CreateAccountResponse`,
+  nothing changes, **also after the invitation's expiry** (the repeat check comes before the
+  expiry check); any other request with a consumed invitation → `InviteUsed`. A client that
+  lost the response repeats the request with the same bytes.
 - Single-use values are spent: a repeated `POST /v1/auth/device` or `POST /v1/auth/identity`
   gets `ChallengeExpired` (new challenge); a repeated `POST /v1/auth/logout` gets
   `401 Unauthorized`, which the client treats as success.
@@ -315,17 +328,21 @@ genesis), 3: pw_envelope (PwEnvelope), 4: key_envelope (KeyEnvelope), 5: k_auth 
 6: account_vault_genesis (VaultGenesis), 7: personal_vault_genesis (VaultGenesis)}`
 → `CreateAccountResponse {1: account_id}`.
 `VaultGenesis = {1: genesis commit (SignedCommit, counter 0), 2: records ([Record] ≤ 500)}`.
-Server checks: token valid and unused; genesis signatures (both); the genesis payload's
+Server checks: first, a consumed invitation whose kept request hash equals `H(request
+body)` → the repeat rule below; then token valid (known, unexpired) and unused; genesis
+signatures (both); the genesis payload's
 envelope hashes match fields 3 and 4; `account_id` equal everywhere; vault genesis commits
 valid with matching records, each authored by the first device of the genesis entry for
 this account with `author_chain_seq = 0` (`protocol.md` §6.2, SCR-03); account vault id
-equals the genesis payload. Stores
-`HMAC-SHA-512(pepper, k_auth)` only. `08`'s `first_device_entry` is inside the genesis
+equals the genesis payload. Of `k_auth` it stores only the verifier
+`HMAC-SHA-512(pepper, k_auth)`; with the consumed invitation it also keeps `H(request
+body)` for repeats (§1.9), never the body itself. `08`'s `first_device_entry` is inside the genesis
 entry; `auth_verifier` is `k_auth` (ADR 0105).
-**Retry (SCR-03 fix round 1):** a byte-identical repeat with the invitation this request
-consumed → `200` with the same `account_id` (the server keeps `H(request body)` with the
-consumed invitation and compares in constant time); any other request with a consumed
-invitation → `InviteUsed` (§1.9).
+**Retry (SCR-03 fix rounds 1 and 2):** a byte-identical repeat with the invitation this
+request consumed → `200` with the same `account_id`, also after the invitation's expiry
+(the server keeps `H(request body)` as long as the consumed invitation, at least until its
+expiry, and compares in constant time); any other request with a consumed invitation →
+`InviteUsed` (§1.9).
 Errors: `InviteInvalid`, `InviteUsed`, `BadSignature`, `TooLarge`.
 
 ### 2.3 Pairing
@@ -673,6 +690,6 @@ request before Phase 4.
 | `POST /v1/blobs` | Token | `BlobCreateRequest` → `BlobCreateResponse` | `TooLarge`, `QuotaExceeded` |
 | `PUT /v1/blobs/{id}/chunks/{n}` | Token | bytes → `{}` | `TooLarge`, `AlreadySet`, `NotFound`, `Forbidden` |
 | `POST /v1/blobs/{id}/complete` | Token | `BlobCompleteRequest` → `{}` | `HashMismatch`, `Forbidden` |
-| `GET /v1/blobs/{id}` | Token | → bytes (`200`/`206` unsigned) | `NotFound`, `RangeNotSatisfiable` |
+| `GET /v1/blobs/{id}` | Token | → bytes (`200`/`206` unsigned) | `NotFound`, `Forbidden`, `RangeNotSatisfiable` |
 | `GET /v1/events` | Token | SSE (`200` unsigned; errors signed) | — |
 | `GET /v1/audit` | Token | → `AuditResponse` | — |
