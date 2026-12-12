@@ -288,6 +288,29 @@ async fn quota_is_enforced() {
 }
 
 #[tokio::test]
+async fn create_vault_over_the_record_limit_is_too_large() {
+    let env = Env::start().await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs);
+    let (acc, client) = Account::create(&env).await;
+    let mut ids = Ids::new();
+    let vid = ids.id();
+    let n = env.limit(2) as usize + 1;
+    let recs: Vec<Value> = (0..n)
+        .map(|_| record(&vid, &ids.id(), 1, None, 0, 1))
+        .collect();
+    let v = VaultModel::genesis(vid, acc.id, acc.device, recs.clone());
+    let req = Value::map([
+        (1, Value::text("personal")),
+        (2, v.commits[0].clone()),
+        (3, Value::Array(recs)),
+    ]);
+    client
+        .post("/v1/vaults", &encode(&req))
+        .await
+        .err("TooLarge");
+}
+
+#[tokio::test]
 async fn create_vault() {
     let env = Env::start().await;
     require!(env, Cap::Control, Cap::PlaceholderSigs);

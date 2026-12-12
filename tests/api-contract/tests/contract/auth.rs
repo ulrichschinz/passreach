@@ -369,13 +369,15 @@ async fn logout_ends_the_session() {
 async fn auth_endpoints_answer_rate_limited_with_retry_after() {
     let env = Env::start().await;
     require!(env, Cap::Control);
-    env.fault("error?code=RateLimited&count=3&path=/v1/auth/&retry_after=7")
+    env.fault("error?code=RateLimited&count=5&path=/v1/auth/&retry_after=7")
         .await;
     let c = env.client();
     for path in [
         "/v1/auth/challenge",
+        "/v1/auth/device",
         "/v1/auth/emergency-kit",
         "/v1/auth/identity-challenge",
+        "/v1/auth/identity",
     ] {
         let r = c.post(path, &[0xa0]).await;
         r.err("RateLimited");
@@ -384,7 +386,7 @@ async fn auth_endpoints_answer_rate_limited_with_retry_after() {
             Some("7")
         );
     }
-    // Only three: the next one is handled normally.
+    // Only five: the next one is handled normally.
     c.post("/v1/auth/challenge", &vb("AuthChallengeRequest", "basic"))
         .await
         .err("UnknownDevice");

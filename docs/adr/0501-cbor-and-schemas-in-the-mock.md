@@ -11,7 +11,7 @@ API bodies are deterministic CBOR with closed schemas (`protocol.md` §2.1, §2.
 rejects, and the contract tests must check every response body.
 
 ## Decision
-- The mock crate carries a minimal codec (`cbor.rs`, ~350 lines, no
+- The mock crate carries a minimal codec (`cbor.rs`, about 450 lines with tests, no
   dependency): a `Value` tree, a decoder that enforces all eight rules of
   §2.1 (shortest form, no indefinite lengths, no floats or other simple values,
   only tag 24 with a recursively checked embedded item, ascending uint or
