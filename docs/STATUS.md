@@ -35,7 +35,7 @@ States: `open` · `building` · `in critique` · `done`. Dates are ISO.
 | F-06 Vector harness | open | | | |
 | D-01 Design tokens + pattern book | open | | | |
 | D-02 pr-sigil | done (merged) | 1 | 99.3 % coverage; vectors native+WASM (WASM not yet in CI, F-06). Tile-colour bias accepted as specified (ADR 0405) | 2026-12-12 |
-| I-01 Languages | open | | | |
+| I-01 Languages | done (merged) | 2 | 150 messages de/en, one source for Rust and TS (golden file), wording check incl. Du-form, terms, Duden ellipsis. D-01 must adopt its message IDs | 2026-12-12 |
 | T-03 Test sites | done (merged) | 3 | 81 form + 20 attack pages on `.test` hosts; SCR-02 (fill rules) to apply before E-05. Open: `trigger` key for fill cases, loot-script check (both for T-04); Firefox pass not in `check.mjs`; T-03b held-back pages still to write | 2026-12-12 |
 
 Later packages are added when their batch starts (plan §10).
