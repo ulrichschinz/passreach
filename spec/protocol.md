@@ -460,9 +460,9 @@ and `rotation_end`; `genesis`, `pw_envelope_hash`, `recovery_set`, `rotation_beg
 `identity_rotate` travel with their envelopes on their own endpoints, and a restore
 re-upload of any type uses `POST /v1/account/restore`. The server checks in this order:
 request rules (`BadRequest`, `spec/api.md` §1.7); the entry, or the first entry of a
-multi-entry request, links to its head (`ChainConflict` — the only retryable failure);
+multi-entry request, links to its head (`ChainConflict`, retryable after reloading);
 the chain limit (`TooLarge`); signatures and rules 1–5 of §5.3 (`BadSignature`);
-`vault_heads` currency (`HeadsStale`). Links between entries of the same request are
+`vault_heads` currency (`HeadsStale`, retryable after refreshing the heads). Links between entries of the same request are
 request rules, not `ChainConflict`.
 
 ### 5.5 Client verification
@@ -601,7 +601,7 @@ Device-specific settings (timeout, theme) are local only.
 - On accept, the server checks signature, device validity, permission, CAS, record hashes,
   `state_root` (it knows all hashes), limits and quota. **Precisely (SCR-03):** the author
   checks of §6.4 steps 2–3 against its own chain — `author_account_id` is the vault's
-  account, the author device is in the chain, `author_chain_seq` is at most the server's
+  account (personal vaults; shared vaults: member log, §12), the author device is in the chain, `author_chain_seq` is at most the server's
   chain head seq, the device is active at `author_chain_seq`, and a device inactive since
   then writes only up to the cut-off of the entry that ended it (`BadSignature`); the
   author need not be the uploading device (re-uploads, §6.9); and step 6 (an op of an item
