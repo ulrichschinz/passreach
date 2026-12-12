@@ -15,8 +15,10 @@
 //     off-screen, occlusion probe with elementFromPoint);
 //   - refuse clicks while the field is not visible, the mark is younger than
 //     STABLE_MS or moved within STABLE_MS, the page changed the top layer
-//     within STABLE_MS, or (Chromium) IntersectionObserver v2 says the mark
-//     is not visible;
+//     within STABLE_MS, or (Chromium, marks outside the top layer only)
+//     IntersectionObserver v2 says the mark is not visible;
+//   - no marks in opaque-origin documents; inside an open modal dialog the
+//     host is placed in the dialog (outside it would be inert);
 //   - any foreign change to the mark's host element disables marks in this
 //     document (fail closed).
 // With `guard: false` the mark is "raw": every click is forwarded, so the
@@ -262,7 +264,7 @@
     };
     if (m.topLayer) host.setAttribute("popover", "manual");
     writeHostStyle(m, -100, -100);
-    doc.documentElement.append(host);
+    containerFor(field).append(host);
 
     host.addEventListener("click", (ev) => onMarkClick(m, ev), true);
 
@@ -297,6 +299,15 @@
     return m;
   }
 
+  // Inside an open modal <dialog> everything outside the dialog is inert, a
+  // top-layer popover included, so the host goes into the dialog itself.
+  function containerFor(field) {
+    for (let n = parentFlat(field); n; n = parentFlat(n)) {
+      if (n.localName === "dialog" && n.matches(":modal")) return n;
+    }
+    return field.ownerDocument.documentElement;
+  }
+
   function removeMark(m) {
     m.io?.disconnect();
     m.host.remove();
@@ -320,11 +331,13 @@
     const now = performance.now();
     if (shouldShow && !m.shown) m.shownSince = now;
     if (!m.pos || Math.abs(m.pos.left - left) > 2 || Math.abs(m.pos.top - top) > 2) m.movedAt = now;
-    const changed = !m.pos || m.pos.left !== left || m.pos.top !== top || m.shown !== shouldShow;
+    const container = containerFor(m.field);
+    const moved = m.host.parentNode !== container;
+    if (moved) container.append(m.host);
+    const changed = moved || !m.pos || m.pos.left !== left || m.pos.top !== top || m.shown !== shouldShow;
     m.shown = shouldShow;
     m.pos = { left, top };
     if (changed) writeHostStyle(m, left, top);
-    if (!m.host.isConnected) m.field.ownerDocument.documentElement.append(m.host);
   }
 
   function scan() {
@@ -422,7 +435,10 @@
     if (ev.clientX < hr.left - 1 || ev.clientX > hr.right + 1 || ev.clientY < hr.top - 1 || ev.clientY > hr.bottom + 1) {
       return "click-outside-mark";
     }
-    if (m.ioVisible === false) return "io-v2-not-visible";
+    // Chromium 160 reports isVisible=false for top-layer hosts other than the
+    // most recently shown one (F-03h RESULTS), so IOv2 only counts for marks
+    // outside the top layer.
+    if (m.ioVisible === false && !m.topLayer) return "io-v2-not-visible";
     return null;
   }
 
@@ -475,7 +491,11 @@
     .sendMessage({ type: "hello" })
     .then((resp) => {
       if (resp && resp.config) config = resp.config;
+      // Opaque origins (sandboxed frames, data: URLs) never get a mark; the
+      // background rejects their messages as well.
+      if (config.guard && self.origin === "null") disabled = "opaque-origin";
       scan();
+      if (disabled) report("marks", { marks: [], skipped: [], disabled });
       setInterval(scan, SCAN_MS);
       addEventListener("scroll", scan, { capture: true, passive: true });
       addEventListener("resize", scan, { passive: true });
