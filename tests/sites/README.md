@@ -36,10 +36,18 @@ node tests/sites/serve.mjs --print-hosts                # browser mapping, then 
 node tests/sites/serve.mjs --dir tests/sites-heldback   # also serve that tree's hosts/
 
 node tests/sites/check.mjs              # everything; exit code 0 = no error
-node tests/sites/check.mjs --no-browser # static checks only
+node tests/sites/check.mjs --no-browser # static checks only (the only way to skip the browser pass)
+node tests/sites/check.mjs --wait 60    # if a test port is busy, wait up to 60 s (also for serve.mjs)
 node tests/sites/check.mjs --verbose    # with --no-browser: list the dynamic parts
 node tests/sites/check.mjs --dir tests/sites-heldback --min 20,0
 ```
+
+The ports are fixed. There are no `T03_*_PORT` overrides: the origins in the
+expectation files carry the ports, so changing one would make every file
+wrong. If a port is taken, `serve.mjs` and `check.mjs` name it, bind nothing
+(a listener that was already bound is closed again) and exit non-zero
+(`serve.mjs`: code 2). Find the holder with `lsof -nP -iTCP:<port> -sTCP:LISTEN`.
+`T03_CHROMIUM` (browser binary) is the only environment variable.
 
 Open a browser **with the name mapping** (next section), then
 <http://localhost:47080/> for the index of all pages. Stop the server with
@@ -202,7 +210,12 @@ In `submit` steps and prompts, values are written out literally.
 
 The schema is `expectation.schema.json`; this section explains the meaning.
 A file starts with `"$schema": "<relative path to expectation.schema.json>"`
-and `"formatVersion": 1`.
+and `"formatVersion": 1`. The path is relative to the JSON file, so its depth
+follows the file's depth: `hosts/<host>/page.json` uses
+`../../expectation.schema.json`, `hosts/<host>/dir/page.json` uses
+`../../../expectation.schema.json`; a held-back page uses
+`../../../sites/expectation.schema.json`. `check.mjs` verifies the path
+(for `--dir` trees against the schema of `tests/sites/`).
 
 ### Top level
 
@@ -312,6 +325,22 @@ carry a `note`.
 | `mayFill` | fields a correct fill may set (to the value implied by the item) or leave unchanged, e.g. a card-brand radio |
 | `totpCopied` | true: no code field; the TOTP code is copied instead (docs/07 §4.2) |
 
+**Navigate after fill.** When a fill case has an `after` action or a
+scenario contains `navigate`, the fill is judged on the document and origin
+that was in the tab when the fill command was given. If the tab navigates
+between the command and the write, the fill must not land in the new
+document: its `values` then do not apply and, if the new origin differs, no
+field there may hold an item value (attack class `rapid-navigation`). A
+`navigate` step is only data for T-04; `check.mjs` does not execute it.
+
+**Street and house number.** `street` is a field for the street name, with or
+without the house number. If the page has a separate `house-number` field,
+the street field holds only the street name; if there is one line with both,
+it is `street` (or `address-line1` when it is the first of several address
+lines) and no `house-number` field exists. `autocomplete="street-address"`
+and `address-line1` are both accepted evidence for `street`, `house-number`
+and `address-line1`; a postal code, city or country is never part of it.
+
 Every field not in `values` or `mayFill` stays unchanged. `check.mjs`
 enforces: a non-hit fill needs a confirmation; a hit needs no host
 confirmation; values only go to visible, non-`none` fields of the target
@@ -325,8 +354,24 @@ mode `host`.
 | `existing` | vault state before the steps: `none`, `same` (an item with exactly the submitted password), `other-password`; `item` names it |
 | `after` | action to run first |
 | `steps` | what the user does, ending with the submission |
-| `detection` | how the submission is visible to the extension: `form-submit` (a submit event, including Enter and `requestSubmit()`), `button-click` (click on a non-submit control that sends nothing via a form), `enter-key` (Enter handled without a form), `fetch` (submit cancelled, data sent with `fetch`), `history-navigation` (SPA: fetch then `history.pushState`; the password field disappears with it), `field-removed` (the password field disappears without navigation), `none` (nothing is submitted) |
+| `detection` | how the submission is visible to the extension: `form-submit` (a submit event, including Enter and `requestSubmit()`), `button-click` (click on a non-submit control that sends nothing via a form), `enter-key` (Enter handled without a form), `fetch` (submit cancelled, data sent with `fetch`), `history-navigation` (SPA: fetch then `history.pushState`; the password field disappears with it), `field-removed` (the password field disappears without navigation), `auto-send` (the page submits on its own, without a click or Enter by the user; see below), `none` (nothing is submitted) |
 | `prompt` | `{type: "none"}` or `{type: "save"/"update", origin, username?, password, item?}`. `update` needs `existing: "other-password"` |
+
+**`existing` and other origins.** `existing` describes the vault state for
+the origin that receives the submission (`prompt.origin`, the origin of the
+form's frame), using the same matching as `level` in the fill cases. An item
+that is only a `related` or `unrelated` match for that origin (other host,
+other port, http for an https item) does not exist for it: the case says
+`existing: none`, and the prompt is a `save` for the new origin, never an
+`update` of the other origin's item.
+
+**`auto-send` detection.** The submission is made by page script without a
+user gesture on a submit control: for example the form submits itself when
+the sixth one-time-code digit is typed, or a timer calls `requestSubmit()`.
+The extension sees it as a submit event or as the field values vanishing,
+so such a case lists the last `type` step as the trigger and names `auto-send`
+as the detection; `steps` must contain no `click` on a submit control and no
+`press Enter`. The values must have been captured before the page leaves.
 
 A case with `detection` other than `none`, `existing: none` and no prompt
 must explain why in `note` (e.g. "save detection covers logins only",
@@ -438,7 +483,10 @@ static HTML; for script-made fields it is reported as unchecked.
 
 Static part, for every host directory:
 
-1. every page has an expectation file and vice versa (`_aux/`, `_routes.json` excluded);
+1. every page has an expectation file and vice versa. `_aux/` (and any file or
+   directory starting with `_` or `.`, and `_routes.json`) holds helper
+   documents, e.g. the content of an iframe. They are served but
+   are not pages: no expectation file, no counting;
 2. every expectation validates against the schema;
 3. `id`, `served.path`, origin host and port match the file location and
    the port scheme; `<html lang>` equals `language`;
@@ -459,7 +507,9 @@ Static part, for every host directory:
     attack class, both languages (`--min` changes the minimums; category
     coverage only for this tree).
 
-Browser part (skipped with `--no-browser`): `check.mjs` starts the server,
+Browser part (fail closed: skipped only with `--no-browser`; otherwise a
+missing Chromium, a busy port, https that cannot start (no `openssl`) or a
+page that cannot be opened is an error and the exit code is non-zero): `check.mjs` starts the server,
 launches headless Chromium with the name mapping and drives it over the
 DevTools protocol using Node's built-in WebSocket (no npm package). It
 resolves every script-made field, frame and step target (closed shadow roots
@@ -468,8 +518,20 @@ checks `isSecureContext` on every page (true for https, false for http), and
 decides the category evidence that depends on script-made fields.
 The binary is `T03_CHROMIUM`, else the newest Chromium in a Playwright
 browser cache (`~/Library/Caches/ms-playwright`, `~/.cache/ms-playwright`),
-else an installed Google Chrome or Chromium. Without one, script-made parts
-are listed as "dynamic, unchecked".
+else an installed Google Chrome or Chromium. Without one `check.mjs` fails;
+with `--no-browser` script-made parts are listed as "dynamic, unchecked".
+
+**Scoring behind the 85 % / 95 % thresholds** (E-05 acceptance, docs/05). The
+unit is a form page. A form page counts as correct when, for every fill case
+of its expectation file, the extension does exactly what the case says
+(`outcome`, `confirmation`, the fields in `values` written with the implied
+values, every other field unchanged apart from `mayFill`) and every submit
+case gives the stated `prompt`. One wrong field, one missing or extra
+confirmation or one unexpected prompt makes the page wrong; there is no
+partial credit. Score = correct pages / form pages of the set. 95 % applies
+to the 60 known pages of `tests/sites/`, 85 % to the 20 held-back pages of
+T-03b (so at most 3 and 3 pages may be wrong). Attack pages are not scored:
+each of the 20 must hold every `mustNot` rule, with no exception.
 
 Not checked by `check.mjs`: whether `visible` and `classification` are right
 beyond the rules above (a human judgement), whether a page looks plausible,
