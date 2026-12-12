@@ -143,6 +143,7 @@ Homebrew 7.0.20
 | `just wasm` | builds `pr-wasm` and its bindings into `target/wasm-pkg` |
 | `just ext-build` / `ext-lint` / `ext-typecheck` / `ext-audit` / `ext-test` | extension checks; `ext-lint` includes `web-ext lint`, `ext-test` runs Chromium and Firefox |
 | `just webext-audit` | `npm audit` for `tools/web-ext` with the allow-list of ADR 0007 |
+| `just i18n` | user texts in `i18n/`: same keys and variables in de and en, no exclamation marks, term list (ADR 0421) |
 | `just lint-config` / `just npm-pins` | lint policy and exact npm pins are in place (ADR 0005) |
 | `just ext-dev [firefox\|chromium]` | rebuild on change and run the extension in a browser |
 | `just reuse` | licence and copyright information for every file |

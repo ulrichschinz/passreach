@@ -18,6 +18,7 @@
     "test:firefox": "playwright test --project firefox"
   },
   "dependencies": {
+    "@fluent/bundle": "0.19.1",
     "preact": "11.3.0"
   },
   "devDependencies": {

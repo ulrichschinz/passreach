@@ -22,7 +22,7 @@
 //! );
 //! ```
 //!
-//! Placeables are wrapped in Unicode isolation marks (U+2068 … U+2069), as
+//! Variables are wrapped in Unicode isolation marks (U+2068 … U+2069), as
 //! in the TypeScript loader, so that a host name or item name carrying
 //! bidirectional control characters cannot reorder the sentence around it
 //! (ADR 0420).
