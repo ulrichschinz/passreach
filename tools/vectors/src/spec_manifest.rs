@@ -15,6 +15,8 @@
 //! vector, not its meaning: the manifest lists each JSON file exactly once,
 //! names and formats agree, each vector has exactly one well-formed payload
 //! of the right kind, and invalid vectors say at which stage they fail.
+//! It also compares the number of structures and of valid and invalid
+//! vectors with [`PINNED`], so losing vectors fails the run.
 
 use crate::json::Value;
 use crate::{Case, Source, Suite, hex, quote, read_json};
@@ -26,6 +28,26 @@ use alloc::vec::Vec;
 pub const DIR: &str = "spec/vectors/";
 /// The manifest inside [`DIR`].
 pub const MANIFEST: &str = "spec/vectors/manifest.json";
+
+/// Size of `spec/vectors/`: structures (manifest entries), valid vectors and
+/// invalid vectors.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Counts {
+    /// Entries of the manifest (one structure file each).
+    pub structures: usize,
+    /// Vectors with `"valid": true`.
+    pub valid: usize,
+    /// Vectors with `"valid": false`.
+    pub invalid: usize,
+}
+
+/// The pinned inventory of `spec/vectors/`: the `spec/inventory` suite fails
+/// unless the files hold exactly this many structures and valid and invalid
+/// vectors. This line is the one place to change, in the same commit that
+/// changes the spec vectors on purpose; the failure message names the new
+/// numbers. (The pending F-02 update makes it 134 / 204 / 1025.)
+#[rustfmt::skip] // keep it one line
+pub const PINNED: Counts = Counts { structures: 134, valid: 199, invalid: 1014 };
 
 /// Stages at which an invalid vector may fail (`fails`), as used by F-02.
 pub const STAGES: &[&str] = &["cddl", "encoding", "rule", "format"];
@@ -44,10 +66,19 @@ pub fn payload_key(format: &str) -> &'static str {
 ///
 /// # Errors
 /// A message for an unreadable file, a malformed manifest or file, a file
-/// listed twice, a JSON file below [`DIR`] that the manifest does not list,
-/// a file whose `structure` or `format` differs from the manifest, or a
-/// vector without a string `id`.
+/// listed twice, any file below [`DIR`] other than the manifest that the
+/// manifest does not list (whatever its extension), a file whose
+/// `structure` or `format` differs from the manifest, or a vector without a
+/// string `id`.
 pub fn load(source: &dyn Source) -> Result<Vec<Case>, String> {
+    load_counted(source).map(|(_, cases)| cases)
+}
+
+/// [`load`], also returning the number of manifest entries.
+///
+/// # Errors
+/// As [`load`].
+pub fn load_counted(source: &dyn Source) -> Result<(usize, Vec<Case>), String> {
     let manifest = read_json(source, MANIFEST)?;
     if manifest
         .get("format_version")
@@ -108,11 +139,11 @@ pub fn load(source: &dyn Source) -> Result<Vec<Case>, String> {
         }
     }
     for path in source.list(DIR)? {
-        if path.ends_with(".json") && path != MANIFEST && !listed.contains(&path) {
+        if path != MANIFEST && !listed.contains(&path) {
             return Err(format!("{path}: not listed in {MANIFEST}"));
         }
     }
-    Ok(cases)
+    Ok((entries.len(), cases))
 }
 
 /// Shape check of every structure vector (see the module documentation).
@@ -128,13 +159,36 @@ impl Suite for Inventory {
     }
 
     fn min_cases(&self) -> usize {
-        // F-02 acceptance: 134 structures, each with at least one valid and
-        // three invalid vectors.
-        134 * 4
+        PINNED.valid + PINNED.invalid
     }
 
     fn load(&self, source: &dyn Source) -> Result<Vec<Case>, String> {
-        load(source)
+        let (structures, cases) = load_counted(source)?;
+        let count = |want: bool| {
+            cases
+                .iter()
+                .filter(|c| c.data.get("valid").and_then(Value::as_bool) == Some(want))
+                .count()
+        };
+        let found = Counts {
+            structures,
+            valid: count(true),
+            invalid: count(false),
+        };
+        if found != PINNED {
+            let show = |c: Counts| {
+                format!(
+                    "{} structures, {} valid, {} invalid vectors",
+                    c.structures, c.valid, c.invalid
+                )
+            };
+            return Err(format!(
+                "{DIR} holds {}, expected {} (spec_manifest::PINNED; change it only together with the spec vectors)",
+                show(found),
+                show(PINNED)
+            ));
+        }
+        Ok(cases)
     }
 
     fn check(&self, case: &Case) -> Result<(), String> {
@@ -239,9 +293,14 @@ mod tests {
         assert_eq!(cases[0].data.get("structure").unwrap().as_str(), Some("S"));
         assert_eq!(cases[0].data.get("format").unwrap().as_str(), Some("cbor"));
         assert!(Inventory.check(&cases[0]).is_ok());
-        // Too few cases for the real suite.
+        // Not the pinned inventory.
         let r = run_suite(&Inventory, &src);
-        assert!(r.error.unwrap().contains("requires at least 536"));
+        let e = r.error.unwrap();
+        let want = format!(
+            "spec/vectors/ holds 1 structures, 1 valid, 0 invalid vectors, expected {} structures, {} valid, {} invalid vectors (spec_manifest::PINNED",
+            PINNED.structures, PINNED.valid, PINNED.invalid
+        );
+        assert!(e.starts_with(&want), "{e}");
     }
 
     #[test]
@@ -317,7 +376,7 @@ mod tests {
     #[test]
     fn manifest_rules() {
         let ok_file = file(r#"{"id": "a", "valid": true, "cbor": "80"}"#);
-        let cases: [(&[(&str, &str)], &str); 8] = [
+        let cases: [(&[(&str, &str)], &str); 10] = [
             (&[(MANIFEST, "{}")], "\"format_version\" is missing"),
             (
                 &[(MANIFEST, r#"{"format_version": "d"}"#)],
@@ -374,6 +433,22 @@ mod tests {
                     ("spec/vectors/x/T.json", "{}"),
                 ],
                 "spec/vectors/x/T.json: not listed",
+            ),
+            (
+                &[
+                    (MANIFEST, MANIFEST_ONE),
+                    ("spec/vectors/x/S.json", &ok_file),
+                    ("spec/vectors/x/notes.txt", "x"),
+                ],
+                "spec/vectors/x/notes.txt: not listed",
+            ),
+            (
+                &[
+                    (MANIFEST, MANIFEST_ONE),
+                    ("spec/vectors/x/S.json", &ok_file),
+                    ("spec/vectors/x/T.JSON", "{}"),
+                ],
+                "spec/vectors/x/T.JSON: not listed",
             ),
         ];
         for (files, want) in cases {
