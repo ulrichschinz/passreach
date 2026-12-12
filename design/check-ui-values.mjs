@@ -8,12 +8,15 @@
 //   - absolute lengths px / rem / pt (any letter case),
 //   - durations in ms or s,
 //   - in scripts, a number literal as a timer delay (setTimeout/setInterval,
-//     also with the delay on its own closing line) or as a `*_MS` constant,
+//     also with the delay on its own closing line), a number literal
+//     assigned to a millisecond name (`*_MS`, `…Ms`, `ms`), and a timer whose
+//     delay is a variable of the same file that holds a number literal,
 // in .ts/.tsx/.js/.mjs/.css/.html files below the given directories,
 // comments excluded. The tokens themselves (design/dist), dependencies,
 // build output and the Playwright tests (which assert computed values)
 // are never scanned. There is no allow-comment: a value that is needed
-// belongs in design/tokens.json (ADR 0444).
+// belongs in design/tokens.json (ADR 0444). The one exception is listed in
+// EXCEPTIONS below, by file and name, with its reason.
 //
 // Usage: node design/check-ui-values.mjs <dir>...
 //        node design/check-ui-values.mjs --self-test
@@ -57,8 +60,34 @@ const SCRIPT_NAMED = { name: "named colour", re: new RegExp(`["'\`](?:${NAMED_AL
 // delay belongs in motion.* (design/dist/tokens.ts).
 const SCRIPT_DELAY = [
   { name: "raw timer delay", re: /(?:set(?:Timeout|Interval)\([^;]*?,|^\s*\}\s*,)\s*\d+(?:\.\d+)?\s*\)/g },
-  { name: "raw duration constant", re: /\b\w*_MS\s*=\s*\d+/g },
+  { name: "raw duration constant", re: /\b(?:\w*_MS|\w*[a-z0-9]Ms|ms)\s*[:=]\s*\d+/g },
 ];
+
+/**
+ * Named numbers that are not design values, by file (relative to the
+ * scanned directory) and name. Keep this list short and give the reason.
+ */
+const EXCEPTIONS = [
+  {
+    file: "src/patterns/fixtures.ts",
+    name: "demoUnlockMs",
+    why: "demo data standing in for the Argon2id check of the pattern book's lock screen (07 §3), not a design value",
+  },
+];
+
+/** Names in this file that hold a number literal: `const pause = 300`. */
+function numberNames(text) {
+  return new Set(Array.from(text.matchAll(/\b(?:const|let|var)\s+(\w+)\s*(?::\s*number\s*)?=\s*\d+(?:\.\d+)?\s*[;,\n]/g), (m) => m[1]));
+}
+
+/** A timer whose delay is one of `names`. */
+function timerWithName(line, names) {
+  const out = [];
+  for (const m of line.matchAll(/(?:set(?:Timeout|Interval)\([^;]*?,|^\s*\}\s*,)\s*(\w+)\s*\)/g)) {
+    if (names.has(m[1])) out.push(m[0]);
+  }
+  return out;
+}
 
 const EXTENSIONS = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".css", ".html"]);
 const SKIP = new Set(["node_modules", "dist", "test-results", "playwright-report", "tests"]);
@@ -86,14 +115,22 @@ export function scan(dirs) {
   for (const dir of dirs) {
     for (const file of walk(dir)) {
       const ext = extname(file);
-      const rules = ext === ".css" || ext === ".html" ? [...COMMON, CSS_NAMED] : [...COMMON, SCRIPT_NAMED, ...SCRIPT_DELAY];
-      const lines = stripComments(readFileSync(file, "utf8"), ext).split("\n");
-      lines.forEach((line, i) => {
+      const script = ext !== ".css" && ext !== ".html";
+      const rules = script ? [...COMMON, SCRIPT_NAMED, ...SCRIPT_DELAY] : [...COMMON, CSS_NAMED];
+      const text = stripComments(readFileSync(file, "utf8"), ext);
+      const names = script ? numberNames(text) : new Set();
+      const excepted = EXCEPTIONS.filter((e) => relative(dir, file) === e.file).map((e) => e.name);
+      const report = (i, name, found) => {
+        findings.push(`${relative(process.cwd(), file)}:${String(i + 1)}: ${name} "${found.trim()}"; use a token from design/tokens.json`);
+      };
+      text.split("\n").forEach((line, i) => {
         for (const rule of rules) {
           for (const m of line.matchAll(rule.re)) {
-            findings.push(`${relative(process.cwd(), file)}:${String(i + 1)}: ${rule.name} "${m[0].trim()}"; use a token from design/tokens.json`);
+            if (rule.name === "raw duration constant" && excepted.some((n) => m[0].startsWith(n))) continue;
+            report(i, rule.name, m[0]);
           }
         }
+        for (const found of timerWithName(line, names)) report(i, "timer delay from a raw number", found);
       });
     }
   }
@@ -124,7 +161,11 @@ function selfTest() {
         "window.setTimeout(done, 250);",
         "  }, 2000);",
         "const TICK_MS = 250;",
+        "const holdMs = 250;",
+        "export const timing = { ms: 120 };",
       ],
+      // A delay held in a variable of the same file.
+      "src/e.ts": ["let pause = 300; window.setTimeout(go, pause);"],
       // A page outside src, like patterns.html.
       "page.html": ['<div style="color: red"></div>'],
     };
@@ -139,6 +180,7 @@ function selfTest() {
         '// a 20px comment is fine',
         'export const tag = "#arbeit"; export const id = "#pr-i-copy"; export const n = 20;',
         "window.setTimeout(done, motion.layer); const t = setInterval(f, motion.tick);",
+        "const rows = 3; const elapsedMs = Date.now() - start; window.setTimeout(done, elapsedMs);",
         "  }, motion.feedback);",
         'export const word = "Tan und Gold sind keine Farben hier"; export const url = "https://x.example/a";',
       ],
@@ -159,7 +201,8 @@ function selfTest() {
     }
     console.log(
       `design-lint self-test: ${String(found.length)} planted faults found ` +
-        "(hex, px, PX, rem, pt, ms, s, rgba, named colour in CSS, script and HTML, raw timer delays), clean fixtures pass.",
+        "(hex, px, PX, rem, pt, ms, s, rgba, named colour in CSS, script and HTML, raw timer delays, " +
+        "_MS/…Ms/ms constants, a timer fed by a number variable), clean fixtures pass.",
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });
