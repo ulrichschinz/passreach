@@ -4,9 +4,12 @@
 // Hostnames are security statements (docs/09 §5: the written hostname, not
 // the sigil, carries them). They are set in the mono face so look-alike
 // characters stay apart (l/1, rn/m, 0/O; ADR 0447), never break inside a
-// label, and break only before a dot.
+// label, and break only before a dot. Hosts with non-ASCII characters
+// show the readable form and, on a line of its own, the A-label form the
+// comparison runs on (docs/08 §6).
 
 import { Fragment } from "preact";
+import { toUnicodeHost } from "./punycode";
 
 function Labels({ text, cls }: { text: string; cls: string }) {
   if (text === "") return null;
@@ -35,12 +38,24 @@ interface HostNameProps {
   registrable: string;
 }
 
+/** The A-label form under a readable IDN host; nothing for ASCII hosts. */
+function ALabel({ host, shown }: { host: string; shown: string }) {
+  if (shown === host) return null;
+  return (
+    <span class="pr-hostname__alabel">
+      <Labels text={host} cls="pr-hostname__label" />
+    </span>
+  );
+}
+
 /** A hostname: muted subdomain, strong registrable domain. */
-export function HostName({ host, registrable }: HostNameProps) {
+export function HostName({ host: aLabel, registrable: aRegistrable }: HostNameProps) {
+  const host = toUnicodeHost(aLabel);
+  const registrable = toUnicodeHost(aRegistrable);
   const sub = host.endsWith(`.${registrable}`) ? host.slice(0, host.length - registrable.length - 1) : "";
   const reg = sub === "" ? host : registrable;
   return (
-    <span class="pr-hostname">
+    <span class={`pr-hostname${host === aLabel ? "" : " pr-hostname--idn"}`}>
       {sub === "" ? null : (
         <span class="pr-hostname__sub">
           <Labels text={sub} cls="pr-hostname__label" />
@@ -55,6 +70,7 @@ export function HostName({ host, registrable }: HostNameProps) {
       <span class="pr-hostname__reg">
         <Labels text={reg} cls="pr-hostname__label" />
       </span>
+      <ALabel host={aLabel} shown={host} />
     </span>
   );
 }
@@ -68,14 +84,49 @@ export function diffHost(a: string, b: string): [string, string, string] {
   return [a.slice(0, p), a.slice(p, a.length - s), a.slice(a.length - s)];
 }
 
-/** A hostname with the part that differs from `other` marked. */
-export function HostCompared({ host, other }: { host: string; other: string }) {
-  const [head, diff, tail] = diffHost(host, other);
+/**
+ * A hostname in full with the part that differs from `other` marked; an
+ * IDN host adds its A-label form below. The mark follows the labels, so
+ * the name can still break before any dot, also inside the marked part.
+ */
+export function HostCompared({ host: aLabel, other }: { host: string; other: string }) {
+  const host = toUnicodeHost(aLabel);
+  const [head, diff] = diffHost(host, toUnicodeHost(other));
+  const from = head.length;
+  const to = from + diff.length;
+  let at = 0;
   return (
-    <span class="pr-hostname pr-hostname--compared">
-      <Labels text={head} cls="pr-hostname__label" />
-      {diff === "" ? null : <mark class="pr-hostname__diff">{diff}</mark>}
-      <span class="pr-hostname__label">{tail}</span>
+    <span class={`pr-hostname pr-hostname--compared${host === aLabel ? "" : " pr-hostname--idn"}`}>
+      {host.split(".").map((label, i) => {
+        const start = at;
+        const text = i > 0 ? `.${label}` : label;
+        at += text.length;
+        // Runs of marked and unmarked characters inside this label.
+        const runs: { text: string; marked: boolean }[] = [];
+        Array.from(text).forEach((ch, k) => {
+          const marked = start + k >= from && start + k < to;
+          const last = runs.at(-1);
+          if (last !== undefined && last.marked === marked) last.text += ch;
+          else runs.push({ text: ch, marked });
+        });
+        return (
+          <Fragment key={i}>
+            {i > 0 ? <wbr /> : null}
+            <span class="pr-hostname__label">
+              {runs.map((r, k) =>
+                r.marked ? (
+                  <mark key={k} class="pr-hostname__diff">
+                    {r.text}
+                  </mark>
+                ) : (
+                  r.text
+                ),
+              )}
+            </span>
+          </Fragment>
+        );
+      })}
+      <ALabel host={aLabel} shown={host} />
     </span>
   );
 }
