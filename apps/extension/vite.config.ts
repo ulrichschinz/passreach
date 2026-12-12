@@ -13,7 +13,7 @@ export default defineConfig({
     sourcemap: false,
     modulePreload: { polyfill: false },
     rolldownOptions: {
-      input: { popup: "popup.html" },
+      input: { popup: "popup.html", patterns: "patterns.html" },
     },
   },
   preview: {
