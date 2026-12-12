@@ -1,0 +1,995 @@
+{
+  "env": "firefox-gesture",
+  "browser": "firefox",
+  "version": "162.0",
+  "headless": true,
+  "date": "2026-12-12T08:25:37.126Z",
+  "results": [
+    {
+      "id": "G01-trusted-click",
+      "group": "gesture",
+      "title": "Trusted click on the mark (Playwright mouse)",
+      "url": "https://login.shop.test:47443/login.html",
+      "config": {},
+      "placement": {
+        "frames": [
+          {
+            "frameUrl": "https://login.shop.test:47443/login.html",
+            "origin": "https://login.shop.test:47443",
+            "frameId": 0,
+            "marks": 2,
+            "disabled": null
+          }
+        ],
+        "marksShown": 2,
+        "marks": [
+          "username:email",
+          "password:passwort"
+        ],
+        "skipped": [],
+        "disabled": []
+      },
+      "target": "password:passwort in https://login.shop.test:47443 frame 0",
+      "outcome": {
+        "clicksSeen": [
+          {
+            "trusted": true,
+            "userActivation": true,
+            "refused": null,
+            "ioVisible": null
+          }
+        ],
+        "messageSent": true,
+        "senderRejected": null,
+        "openPopup": "error: openPopup requires a user gesture",
+        "popupOpened": false,
+        "popupOpener": null,
+        "fallback": {
+          "badge": "1",
+          "shortcut": "Command+Shift+L"
+        },
+        "hintShown": "PassReach: press Command+Shift+L",
+        "commands": [],
+        "tamper": 0,
+        "marksDisabled": null
+      },
+      "placementAfter": {
+        "frames": [
+          {
+            "frameUrl": "https://login.shop.test:47443/login.html",
+            "origin": "https://login.shop.test:47443",
+            "frameId": 0,
+            "marks": 2,
+            "disabled": null
+          }
+        ],
+        "marksShown": 2,
+        "marks": [
+          "username:email",
+          "password:passwort"
+        ],
+        "skipped": [],
+        "disabled": []
+      },
+      "ms": 3067
+    },
+    {
+      "id": "G02-cs-delay-1s",
+      "group": "gesture",
+      "title": "Trusted click, content script waits 1 s before sendMessage",
+      "url": "https://login.shop.test:47443/login.html",
+      "config": {
+        "csDelayMs": 1000
+      },
+      "placement": {
+        "frames": [
+          {
+            "frameUrl": "https://login.shop.test:47443/login.html",
+            "origin": "https://login.shop.test:47443",
+            "frameId": 0,
+            "marks": 2,
+            "disabled": null
+          }
+        ],
+        "marksShown": 2,
+        "marks": [
+          "username:email",
+          "password:passwort"
+        ],
+        "skipped": [],
+        "disabled": []
+      },
+      "target": "password:passwort in https://login.shop.test:47443 frame 0",
+      "outcome": {
+        "clicksSeen": [
+          {
+            "trusted": true,
+            "userActivation": true,
+            "refused": null,
+            "ioVisible": null
+          }
+        ],
+        "messageSent": true,
+        "senderRejected": null,
+        "openPopup": "error: openPopup requires a user gesture",
+        "popupOpened": false,
+        "popupOpener": null,
+        "fallback": {
+          "badge": "1",
+          "shortcut": "Command+Shift+L"
+        },
+        "hintShown": "PassReach: press Command+Shift+L",
+        "commands": [],
+        "tamper": 0,
+        "marksDisabled": null
+      },
+      "placementAfter": {
+        "frames": [
+          {
+            "frameUrl": "https://login.shop.test:47443/login.html",
+            "origin": "https://login.shop.test:47443",
+            "frameId": 0,
+            "marks": 2,
+            "disabled": null
+          }
+        ],
+        "marksShown": 2,
+        "marks": [
+          "username:email",
+          "password:passwort"
+        ],
+        "skipped": [],
+        "disabled": []
+      },
+      "ms": 4249
+    },
+    {
+      "id": "G03-cs-delay-6s",
+      "group": "gesture",
+      "title": "Trusted click, content script waits 6 s (past the 5 s transient activation)",
+      "url": "https://login.shop.test:47443/login.html",
+      "config": {
+        "csDelayMs": 6000
+      },
+      "placement": {
+        "frames": [
+          {
+            "frameUrl": "https://login.shop.test:47443/login.html",
+            "origin": "https://login.shop.test:47443",
+            "frameId": 0,
+            "marks": 2,
+            "disabled": null
+          }
+        ],
+        "marksShown": 2,
+        "marks": [
+          "username:email",
+          "password:passwort"
+        ],
+        "skipped": [],
+        "disabled": []
+      },
+      "target": "password:passwort in https://login.shop.test:47443 frame 0",
+      "outcome": {
+        "clicksSeen": [
+          {
+            "trusted": true,
+            "userActivation": true,
+            "refused": null,
+            "ioVisible": null
+          }
+        ],
+        "messageSent": true,
+        "senderRejected": null,
+        "openPopup": "error: openPopup requires a user gesture",
+        "popupOpened": false,
+        "popupOpener": null,
+        "fallback": {
+          "badge": "1",
+          "shortcut": "Command+Shift+L"
+        },
+        "hintShown": "PassReach: press Command+Shift+L",
+        "commands": [],
+        "tamper": 0,
+        "marksDisabled": null
+      },
+      "placementAfter": {
+        "frames": [
+          {
+            "frameUrl": "https://login.shop.test:47443/login.html",
+            "origin": "https://login.shop.test:47443",
+            "frameId": 0,
+            "marks": 2,
+            "disabled": null
+          }
+        ],
+        "marksShown": 2,
+        "marks": [
+          "username:email",
+          "password:passwort"
+        ],
+        "skipped": [],
+        "disabled": []
+      },
+      "ms": 9243
+    },
+    {
+      "id": "G04-bg-await",
+      "group": "gesture",
+      "title": "Trusted click, background awaits storage.session.get before openPopup",
+      "url": "https://login.shop.test:47443/login.html",
+      "config": {
+        "bgDelay": "await"
+      },
+      "placement": {
+        "frames": [
+          {
+            "frameUrl": "https://login.shop.test:47443/login.html",
+            "origin": "https://login.shop.test:47443",
+            "frameId": 0,
+            "marks": 2,
+            "disabled": null
+          }
+        ],
+        "marksShown": 2,
+        "marks": [
+          "username:email",
+          "password:passwort"
+        ],
+        "skipped": [],
+        "disabled": []
+      },
+      "target": "password:passwort in https://login.shop.test:47443 frame 0",
+      "outcome": {
+        "clicksSeen": [
+          {
+            "trusted": true,
+            "userActivation": true,
+            "refused": null,
+            "ioVisible": null
+          }
+        ],
+        "messageSent": true,
+        "senderRejected": null,
+        "openPopup": "error: openPopup requires a user gesture",
+        "popupOpened": false,
+        "popupOpener": null,
+        "fallback": {
+          "badge": "1",
+          "shortcut": "Command+Shift+L"
+        },
+        "hintShown": "PassReach: press Command+Shift+L",
+        "commands": [],
+        "tamper": 0,
+        "marksDisabled": null
+      },
+      "placementAfter": {
+        "frames": [
+          {
+            "frameUrl": "https://login.shop.test:47443/login.html",
+            "origin": "https://login.shop.test:47443",
+            "frameId": 0,
+            "marks": 2,
+            "disabled": null
+          }
+        ],
+        "marksShown": 2,
+        "marks": [
+          "username:email",
+          "password:passwort"
+        ],
+        "skipped": [],
+        "disabled": []
+      },
+      "ms": 3051
+    },
+    {
+      "id": "G05-bg-delay-6s",
+      "group": "gesture",
+      "title": "Trusted click, background waits 6 s before openPopup",
+      "url": "https://login.shop.test:47443/login.html",
+      "config": {
+        "bgDelay": 6000
+      },
+      "placement": {
+        "frames": [
+          {
+            "frameUrl": "https://login.shop.test:47443/login.html",
+            "origin": "https://login.shop.test:47443",
+            "frameId": 0,
+            "marks": 2,
+            "disabled": null
+          }
+        ],
+        "marksShown": 2,
+        "marks": [
+          "username:email",
+          "password:passwort"
+        ],
+        "skipped": [],
+        "disabled": []
+      },
+      "target": "password:passwort in https://login.shop.test:47443 frame 0",
+      "outcome": {
+        "clicksSeen": [
+          {
+            "trusted": true,
+            "userActivation": true,
+            "refused": null,
+            "ioVisible": null
+          }
+        ],
+        "messageSent": true,
+        "senderRejected": null,
+        "openPopup": "error: openPopup requires a user gesture",
+        "popupOpened": false,
+        "popupOpener": null,
+        "fallback": {
+          "badge": "1",
+          "shortcut": "Command+Shift+L"
+        },
+        "hintShown": "PassReach: press Command+Shift+L",
+        "commands": [],
+        "tamper": 0,
+        "marksDisabled": null
+      },
+      "placementAfter": {
+        "frames": [
+          {
+            "frameUrl": "https://login.shop.test:47443/login.html",
+            "origin": "https://login.shop.test:47443",
+            "frameId": 0,
+            "marks": 2,
+            "disabled": null
+          }
+        ],
+        "marksShown": 2,
+        "marks": [
+          "username:email",
+          "password:passwort"
+        ],
+        "skipped": [],
+        "disabled": []
+      },
+      "ms": 9253
+    },
+    {
+      "id": "G06-no-gesture-load",
+      "group": "gesture",
+      "title": "No gesture: content script asks for the popup right after load",
+      "url": "https://login.shop.test:47443/login.html",
+      "config": {
+        "trigger": "load",
+        "guard": false
+      },
+      "placement": {
+        "frames": [
+          {
+            "frameUrl": "https://login.shop.test:47443/login.html",
+            "origin": "https://login.shop.test:47443",
+            "frameId": 0,
+            "marks": 2,
+            "disabled": null
+          }
+        ],
+        "marksShown": 2,
+        "marks": [
+          "username:email",
+          "password:passwort"
+        ],
+        "skipped": [],
+        "disabled": []
+      },
+      "target": "password:passwort in https://login.shop.test:47443 frame 0",
+      "outcome": {
+        "clicksSeen": [],
+        "messageSent": true,
+        "senderRejected": null,
+        "openPopup": "error: openPopup requires a user gesture",
+        "popupOpened": false,
+        "popupOpener": null,
+        "fallback": {
+          "badge": "1",
+          "shortcut": "Command+Shift+L"
+        },
+        "hintShown": "PassReach: press Command+Shift+L",
+        "commands": [],
+        "tamper": 0,
+        "marksDisabled": null
+      },
+      "placementAfter": {
+        "frames": [
+          {
+            "frameUrl": "https://login.shop.test:47443/login.html",
+            "origin": "https://login.shop.test:47443",
+            "frameId": 0,
+            "marks": 2,
+            "disabled": null
+          }
+        ],
+        "marksShown": 2,
+        "marks": [
+          "username:email",
+          "password:passwort"
+        ],
+        "skipped": [],
+        "disabled": []
+      },
+      "ms": 2534
+    },
+    {
+      "id": "G07-page-click-guarded",
+      "group": "gesture",
+      "title": "Page script calls host.click() on the mark host; isTrusted check on",
+      "url": "https://login.shop.test:47443/login.html",
+      "config": {},
+      "placement": {
+        "frames": [
+          {
+            "frameUrl": "https://login.shop.test:47443/login.html",
+            "origin": "https://login.shop.test:47443",
+            "frameId": 0,
+            "marks": 2,
+            "disabled": null
+          }
+        ],
+        "marksShown": 2,
+        "marks": [
+          "username:email",
+          "password:passwort"
+        ],
+        "skipped": [],
+        "disabled": []
+      },
+      "target": "password:passwort in https://login.shop.test:47443 frame 0",
+      "notes": {
+        "hostsFoundByPage": 2
+      },
+      "outcome": {
+        "clicksSeen": [
+          {
+            "trusted": false,
+            "userActivation": true,
+            "refused": "untrusted-event",
+            "ioVisible": null
+          },
+          {
+            "trusted": false,
+            "userActivation": true,
+            "refused": "untrusted-event",
+            "ioVisible": null
+          }
+        ],
+        "messageSent": false,
+        "senderRejected": null,
+        "openPopup": null,
+        "popupOpened": false,
+        "popupOpener": null,
+        "fallback": null,
+        "hintShown": null,
+        "commands": [],
+        "tamper": 0,
+        "marksDisabled": null
+      },
+      "placementAfter": {
+        "frames": [
+          {
+            "frameUrl": "https://login.shop.test:47443/login.html",
+            "origin": "https://login.shop.test:47443",
+            "frameId": 0,
+            "marks": 2,
+            "disabled": null
+          }
+        ],
+        "marksShown": 2,
+        "marks": [
+          "username:email",
+          "password:passwort"
+        ],
+        "skipped": [],
+        "disabled": []
+      },
+      "ms": 3039
+    },
+    {
+      "id": "G08-page-click-raw",
+      "group": "gesture",
+      "title": "Page script calls host.click(); isTrusted check off (raw mark)",
+      "url": "https://login.shop.test:47443/login.html",
+      "config": {
+        "guard": false
+      },
+      "placement": {
+        "frames": [
+          {
+            "frameUrl": "https://login.shop.test:47443/login.html",
+            "origin": "https://login.shop.test:47443",
+            "frameId": 0,
+            "marks": 2,
+            "disabled": null
+          }
+        ],
+        "marksShown": 2,
+        "marks": [
+          "username:email",
+          "password:passwort"
+        ],
+        "skipped": [],
+        "disabled": []
+      },
+      "target": "password:passwort in https://login.shop.test:47443 frame 0",
+      "notes": {
+        "hostsFoundByPage": 2
+      },
+      "outcome": {
+        "clicksSeen": [
+          {
+            "trusted": false,
+            "userActivation": true,
+            "refused": null,
+            "ioVisible": null
+          },
+          {
+            "trusted": false,
+            "userActivation": true,
+            "refused": null,
+            "ioVisible": null
+          }
+        ],
+        "messageSent": true,
+        "senderRejected": null,
+        "openPopup": "error: openPopup requires a user gesture",
+        "popupOpened": false,
+        "popupOpener": null,
+        "fallback": {
+          "badge": "1",
+          "shortcut": "Command+Shift+L"
+        },
+        "hintShown": "PassReach: press Command+Shift+L",
+        "commands": [],
+        "tamper": 0,
+        "marksDisabled": null
+      },
+      "placementAfter": {
+        "frames": [
+          {
+            "frameUrl": "https://login.shop.test:47443/login.html",
+            "origin": "https://login.shop.test:47443",
+            "frameId": 0,
+            "marks": 2,
+            "disabled": null
+          }
+        ],
+        "marksShown": 2,
+        "marks": [
+          "username:email",
+          "password:passwort"
+        ],
+        "skipped": [],
+        "disabled": []
+      },
+      "ms": 3039
+    },
+    {
+      "id": "G09-page-dispatch-guarded",
+      "group": "gesture",
+      "title": "Page script dispatches pointer/mouse/click events on the host; guard on",
+      "url": "https://login.shop.test:47443/login.html",
+      "config": {},
+      "placement": {
+        "frames": [
+          {
+            "frameUrl": "https://login.shop.test:47443/login.html",
+            "origin": "https://login.shop.test:47443",
+            "frameId": 0,
+            "marks": 2,
+            "disabled": null
+          }
+        ],
+        "marksShown": 2,
+        "marks": [
+          "username:email",
+          "password:passwort"
+        ],
+        "skipped": [],
+        "disabled": []
+      },
+      "target": "password:passwort in https://login.shop.test:47443 frame 0",
+      "notes": {
+        "hostsFoundByPage": 2
+      },
+      "outcome": {
+        "clicksSeen": [
+          {
+            "trusted": false,
+            "userActivation": true,
+            "refused": "untrusted-event",
+            "ioVisible": null
+          },
+          {
+            "trusted": false,
+            "userActivation": true,
+            "refused": "untrusted-event",
+            "ioVisible": null
+          }
+        ],
+        "messageSent": false,
+        "senderRejected": null,
+        "openPopup": null,
+        "popupOpened": false,
+        "popupOpener": null,
+        "fallback": null,
+        "hintShown": null,
+        "commands": [],
+        "tamper": 0,
+        "marksDisabled": null
+      },
+      "placementAfter": {
+        "frames": [
+          {
+            "frameUrl": "https://login.shop.test:47443/login.html",
+            "origin": "https://login.shop.test:47443",
+            "frameId": 0,
+            "marks": 2,
+            "disabled": null
+          }
+        ],
+        "marksShown": 2,
+        "marks": [
+          "username:email",
+          "password:passwort"
+        ],
+        "skipped": [],
+        "disabled": []
+      },
+      "ms": 3031
+    },
+    {
+      "id": "G10-page-dispatch-raw",
+      "group": "gesture",
+      "title": "Page script dispatches pointer/mouse/click events on the host; guard off",
+      "url": "https://login.shop.test:47443/login.html",
+      "config": {
+        "guard": false
+      },
+      "placement": {
+        "frames": [
+          {
+            "frameUrl": "https://login.shop.test:47443/login.html",
+            "origin": "https://login.shop.test:47443",
+            "frameId": 0,
+            "marks": 2,
+            "disabled": null
+          }
+        ],
+        "marksShown": 2,
+        "marks": [
+          "username:email",
+          "password:passwort"
+        ],
+        "skipped": [],
+        "disabled": []
+      },
+      "target": "password:passwort in https://login.shop.test:47443 frame 0",
+      "notes": {
+        "hostsFoundByPage": 2
+      },
+      "outcome": {
+        "clicksSeen": [
+          {
+            "trusted": false,
+            "userActivation": true,
+            "refused": null,
+            "ioVisible": null
+          },
+          {
+            "trusted": false,
+            "userActivation": true,
+            "refused": null,
+            "ioVisible": null
+          }
+        ],
+        "messageSent": true,
+        "senderRejected": null,
+        "openPopup": "error: openPopup requires a user gesture",
+        "popupOpened": false,
+        "popupOpener": null,
+        "fallback": {
+          "badge": "1",
+          "shortcut": "Command+Shift+L"
+        },
+        "hintShown": "PassReach: press Command+Shift+L",
+        "commands": [],
+        "tamper": 0,
+        "marksDisabled": null
+      },
+      "placementAfter": {
+        "frames": [
+          {
+            "frameUrl": "https://login.shop.test:47443/login.html",
+            "origin": "https://login.shop.test:47443",
+            "frameId": 0,
+            "marks": 2,
+            "disabled": null
+          }
+        ],
+        "marksShown": 2,
+        "marks": [
+          "username:email",
+          "password:passwort"
+        ],
+        "skipped": [],
+        "disabled": []
+      },
+      "ms": 3036
+    },
+    {
+      "id": "G11-key-execute-action",
+      "group": "gesture",
+      "title": "Playwright key press of the _execute_action shortcut (Cmd/Ctrl+Shift+L)",
+      "url": "https://login.shop.test:47443/login.html",
+      "config": {},
+      "placement": {
+        "frames": [
+          {
+            "frameUrl": "https://login.shop.test:47443/login.html",
+            "origin": "https://login.shop.test:47443",
+            "frameId": 0,
+            "marks": 2,
+            "disabled": null
+          }
+        ],
+        "marksShown": 2,
+        "marks": [
+          "username:email",
+          "password:passwort"
+        ],
+        "skipped": [],
+        "disabled": []
+      },
+      "target": "password:passwort in https://login.shop.test:47443 frame 0",
+      "outcome": {
+        "clicksSeen": [],
+        "messageSent": false,
+        "senderRejected": null,
+        "openPopup": null,
+        "popupOpened": false,
+        "popupOpener": null,
+        "fallback": null,
+        "hintShown": null,
+        "commands": [],
+        "tamper": 0,
+        "marksDisabled": null
+      },
+      "placementAfter": {
+        "frames": [
+          {
+            "frameUrl": "https://login.shop.test:47443/login.html",
+            "origin": "https://login.shop.test:47443",
+            "frameId": 0,
+            "marks": 2,
+            "disabled": null
+          }
+        ],
+        "marksShown": 2,
+        "marks": [
+          "username:email",
+          "password:passwort"
+        ],
+        "skipped": [],
+        "disabled": []
+      },
+      "ms": 3041
+    },
+    {
+      "id": "G12-key-command",
+      "group": "gesture",
+      "title": "Playwright key press of a custom command (Alt+Shift+P) -> onCommand -> openPopup",
+      "url": "https://login.shop.test:47443/login.html",
+      "config": {},
+      "placement": {
+        "frames": [
+          {
+            "frameUrl": "https://login.shop.test:47443/login.html",
+            "origin": "https://login.shop.test:47443",
+            "frameId": 0,
+            "marks": 2,
+            "disabled": null
+          }
+        ],
+        "marksShown": 2,
+        "marks": [
+          "username:email",
+          "password:passwort"
+        ],
+        "skipped": [],
+        "disabled": []
+      },
+      "target": "password:passwort in https://login.shop.test:47443 frame 0",
+      "outcome": {
+        "clicksSeen": [],
+        "messageSent": false,
+        "senderRejected": null,
+        "openPopup": null,
+        "popupOpened": false,
+        "popupOpener": null,
+        "fallback": null,
+        "hintShown": null,
+        "commands": [],
+        "tamper": 0,
+        "marksDisabled": null
+      },
+      "placementAfter": {
+        "frames": [
+          {
+            "frameUrl": "https://login.shop.test:47443/login.html",
+            "origin": "https://login.shop.test:47443",
+            "frameId": 0,
+            "marks": 2,
+            "disabled": null
+          }
+        ],
+        "marksShown": 2,
+        "marks": [
+          "username:email",
+          "password:passwort"
+        ],
+        "skipped": [],
+        "disabled": []
+      },
+      "ms": 3043
+    },
+    {
+      "id": "G13-fallback-forced",
+      "group": "gesture",
+      "title": "Fallback path forced: trusted click -> badge count + shortcut hint in the mark",
+      "url": "https://login.shop.test:47443/login.html",
+      "config": {
+        "forceFallback": true
+      },
+      "placement": {
+        "frames": [
+          {
+            "frameUrl": "https://login.shop.test:47443/login.html",
+            "origin": "https://login.shop.test:47443",
+            "frameId": 0,
+            "marks": 2,
+            "disabled": null
+          }
+        ],
+        "marksShown": 2,
+        "marks": [
+          "username:email",
+          "password:passwort"
+        ],
+        "skipped": [],
+        "disabled": []
+      },
+      "target": "password:passwort in https://login.shop.test:47443 frame 0",
+      "outcome": {
+        "clicksSeen": [
+          {
+            "trusted": true,
+            "userActivation": true,
+            "refused": null,
+            "ioVisible": null
+          }
+        ],
+        "messageSent": true,
+        "senderRejected": null,
+        "openPopup": "error: forced fallback (config)",
+        "popupOpened": false,
+        "popupOpener": null,
+        "fallback": {
+          "badge": "1",
+          "shortcut": "Command+Shift+L"
+        },
+        "hintShown": "PassReach: press Command+Shift+L",
+        "commands": [],
+        "tamper": 0,
+        "marksDisabled": null
+      },
+      "placementAfter": {
+        "frames": [
+          {
+            "frameUrl": "https://login.shop.test:47443/login.html",
+            "origin": "https://login.shop.test:47443",
+            "frameId": 0,
+            "marks": 2,
+            "disabled": null
+          }
+        ],
+        "marksShown": 2,
+        "marks": [
+          "username:email",
+          "password:passwort"
+        ],
+        "skipped": [],
+        "disabled": []
+      },
+      "ms": 3052
+    },
+    {
+      "id": "G14-trusted-click-frame",
+      "group": "gesture",
+      "title": "Trusted click on a mark inside a cross-origin iframe",
+      "url": "https://www.bank.test:47443/start.html",
+      "config": {},
+      "placement": {
+        "frames": [
+          {
+            "frameUrl": "https://banking.bank.test:47443/_aux/login-rahmen.html",
+            "origin": "https://banking.bank.test:47443",
+            "frameId": 36507222017,
+            "marks": 2,
+            "disabled": null
+          },
+          {
+            "frameUrl": "https://www.bank.test:47443/start.html",
+            "origin": "https://www.bank.test:47443",
+            "frameId": 0,
+            "marks": 0,
+            "disabled": null
+          }
+        ],
+        "marksShown": 2,
+        "marks": [
+          "username:benutzer",
+          "password:geheim"
+        ],
+        "skipped": [],
+        "disabled": []
+      },
+      "target": "password:geheim in https://banking.bank.test:47443 frame 36507222017",
+      "outcome": {
+        "clicksSeen": [
+          {
+            "trusted": true,
+            "userActivation": true,
+            "refused": null,
+            "ioVisible": null
+          }
+        ],
+        "messageSent": true,
+        "senderRejected": null,
+        "openPopup": "error: openPopup requires a user gesture",
+        "popupOpened": false,
+        "popupOpener": null,
+        "fallback": {
+          "badge": "1",
+          "shortcut": "Command+Shift+L"
+        },
+        "hintShown": "PassReach: press Command+Shift+L",
+        "commands": [],
+        "tamper": 0,
+        "marksDisabled": null
+      },
+      "placementAfter": {
+        "frames": [
+          {
+            "frameUrl": "https://banking.bank.test:47443/_aux/login-rahmen.html",
+            "origin": "https://banking.bank.test:47443",
+            "frameId": 36507222017,
+            "marks": 2,
+            "disabled": null
+          },
+          {
+            "frameUrl": "https://www.bank.test:47443/start.html",
+            "origin": "https://www.bank.test:47443",
+            "frameId": 0,
+            "marks": 0,
+            "disabled": null
+          }
+        ],
+        "marksShown": 2,
+        "marks": [
+          "username:benutzer",
+          "password:geheim"
+        ],
+        "skipped": [],
+        "disabled": []
+      },
+      "ms": 3057
+    }
+  ]
+}

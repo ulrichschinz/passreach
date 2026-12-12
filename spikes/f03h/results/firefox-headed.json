@@ -1,0 +1,822 @@
+{
+  "env": "firefox",
+  "browser": "firefox",
+  "version": "162.0",
+  "headless": false,
+  "date": "2026-12-12T08:31:39.530Z",
+  "results": [
+    {
+      "id": "G01-trusted-click",
+      "group": "gesture",
+      "title": "Trusted click on the mark (Playwright mouse)",
+      "url": "https://login.shop.test:47443/login.html",
+      "config": {},
+      "placement": {
+        "frames": [
+          {
+            "frameUrl": "https://login.shop.test:47443/login.html",
+            "origin": "https://login.shop.test:47443",
+            "frameId": 0,
+            "marks": 2,
+            "disabled": null
+          }
+        ],
+        "marksShown": 2,
+        "marks": [
+          "username:email",
+          "password:passwort"
+        ],
+        "skipped": [],
+        "disabled": []
+      },
+      "target": "password:passwort in https://login.shop.test:47443 frame 0",
+      "outcome": {
+        "clicksSeen": [
+          {
+            "trusted": true,
+            "userActivation": true,
+            "refused": null,
+            "ioVisible": null
+          }
+        ],
+        "messageSent": true,
+        "senderRejected": null,
+        "openPopup": "ok",
+        "popupOpened": true,
+        "popupOpener": "mark https://login.shop.test:47443 frame 0",
+        "fallback": null,
+        "hintShown": null,
+        "commands": [],
+        "tamper": 0,
+        "marksDisabled": null
+      },
+      "placementAfter": {
+        "frames": [
+          {
+            "frameUrl": "https://login.shop.test:47443/login.html",
+            "origin": "https://login.shop.test:47443",
+            "frameId": 0,
+            "marks": 2,
+            "disabled": null
+          }
+        ],
+        "marksShown": 2,
+        "marks": [
+          "username:email",
+          "password:passwort"
+        ],
+        "skipped": [],
+        "disabled": []
+      },
+      "ms": 3243
+    },
+    {
+      "id": "G06-no-gesture-load",
+      "group": "gesture",
+      "title": "No gesture: content script asks for the popup right after load",
+      "url": "https://login.shop.test:47443/login.html",
+      "config": {
+        "trigger": "load",
+        "guard": false
+      },
+      "placement": {
+        "frames": [
+          {
+            "frameUrl": "https://login.shop.test:47443/login.html",
+            "origin": "https://login.shop.test:47443",
+            "frameId": 0,
+            "marks": 2,
+            "disabled": null
+          }
+        ],
+        "marksShown": 2,
+        "marks": [
+          "username:email",
+          "password:passwort"
+        ],
+        "skipped": [],
+        "disabled": []
+      },
+      "target": "password:passwort in https://login.shop.test:47443 frame 0",
+      "outcome": {
+        "clicksSeen": [],
+        "messageSent": true,
+        "senderRejected": null,
+        "openPopup": "ok",
+        "popupOpened": true,
+        "popupOpener": "load https://login.shop.test:47443 frame 0",
+        "fallback": null,
+        "hintShown": null,
+        "commands": [],
+        "tamper": 0,
+        "marksDisabled": null
+      },
+      "placementAfter": {
+        "frames": [
+          {
+            "frameUrl": "https://login.shop.test:47443/login.html",
+            "origin": "https://login.shop.test:47443",
+            "frameId": 0,
+            "marks": 2,
+            "disabled": null
+          }
+        ],
+        "marksShown": 2,
+        "marks": [
+          "username:email",
+          "password:passwort"
+        ],
+        "skipped": [],
+        "disabled": []
+      },
+      "ms": 2557
+    },
+    {
+      "id": "G07-page-click-guarded",
+      "group": "gesture",
+      "title": "Page script calls host.click() on the mark host; isTrusted check on",
+      "url": "https://login.shop.test:47443/login.html",
+      "config": {},
+      "placement": {
+        "frames": [
+          {
+            "frameUrl": "https://login.shop.test:47443/login.html",
+            "origin": "https://login.shop.test:47443",
+            "frameId": 0,
+            "marks": 2,
+            "disabled": null
+          }
+        ],
+        "marksShown": 2,
+        "marks": [
+          "username:email",
+          "password:passwort"
+        ],
+        "skipped": [],
+        "disabled": []
+      },
+      "target": "password:passwort in https://login.shop.test:47443 frame 0",
+      "notes": {
+        "hostsFoundByPage": 2
+      },
+      "outcome": {
+        "clicksSeen": [
+          {
+            "trusted": false,
+            "userActivation": true,
+            "refused": "untrusted-event",
+            "ioVisible": null
+          },
+          {
+            "trusted": false,
+            "userActivation": true,
+            "refused": "untrusted-event",
+            "ioVisible": null
+          }
+        ],
+        "messageSent": false,
+        "senderRejected": null,
+        "openPopup": null,
+        "popupOpened": false,
+        "popupOpener": null,
+        "fallback": null,
+        "hintShown": null,
+        "commands": [],
+        "tamper": 0,
+        "marksDisabled": null
+      },
+      "placementAfter": {
+        "frames": [
+          {
+            "frameUrl": "https://login.shop.test:47443/login.html",
+            "origin": "https://login.shop.test:47443",
+            "frameId": 0,
+            "marks": 2,
+            "disabled": null
+          }
+        ],
+        "marksShown": 2,
+        "marks": [
+          "username:email",
+          "password:passwort"
+        ],
+        "skipped": [],
+        "disabled": []
+      },
+      "ms": 3085
+    },
+    {
+      "id": "G14-trusted-click-frame",
+      "group": "gesture",
+      "title": "Trusted click on a mark inside a cross-origin iframe",
+      "url": "https://www.bank.test:47443/start.html",
+      "config": {},
+      "placement": {
+        "frames": [
+          {
+            "frameUrl": "https://banking.bank.test:47443/_aux/login-rahmen.html",
+            "origin": "https://banking.bank.test:47443",
+            "frameId": 17179869185,
+            "marks": 2,
+            "disabled": null
+          },
+          {
+            "frameUrl": "https://www.bank.test:47443/start.html",
+            "origin": "https://www.bank.test:47443",
+            "frameId": 0,
+            "marks": 0,
+            "disabled": null
+          }
+        ],
+        "marksShown": 2,
+        "marks": [
+          "username:benutzer",
+          "password:geheim"
+        ],
+        "skipped": [],
+        "disabled": []
+      },
+      "target": "password:geheim in https://banking.bank.test:47443 frame 17179869185",
+      "outcome": {
+        "clicksSeen": [
+          {
+            "trusted": true,
+            "userActivation": true,
+            "refused": null,
+            "ioVisible": null
+          }
+        ],
+        "messageSent": true,
+        "senderRejected": null,
+        "openPopup": "ok",
+        "popupOpened": true,
+        "popupOpener": "mark https://banking.bank.test:47443 frame 17179869185",
+        "fallback": null,
+        "hintShown": null,
+        "commands": [],
+        "tamper": 0,
+        "marksDisabled": null
+      },
+      "placementAfter": {
+        "frames": [
+          {
+            "frameUrl": "https://banking.bank.test:47443/_aux/login-rahmen.html",
+            "origin": "https://banking.bank.test:47443",
+            "frameId": 17179869185,
+            "marks": 2,
+            "disabled": null
+          },
+          {
+            "frameUrl": "https://www.bank.test:47443/start.html",
+            "origin": "https://www.bank.test:47443",
+            "frameId": 0,
+            "marks": 0,
+            "disabled": null
+          }
+        ],
+        "marksShown": 2,
+        "marks": [
+          "username:benutzer",
+          "password:geheim"
+        ],
+        "skipped": [],
+        "disabled": []
+      },
+      "ms": 3148
+    },
+    {
+      "id": "P-shadow-closed-decl",
+      "group": "placement",
+      "title": "id.cloud.test/embedded-closed.html",
+      "url": "https://id.cloud.test:47443/embedded-closed.html",
+      "config": {},
+      "placement": {
+        "frames": [
+          {
+            "frameUrl": "https://id.cloud.test:47443/embedded-closed.html",
+            "origin": "https://id.cloud.test:47443",
+            "frameId": 0,
+            "marks": 2,
+            "disabled": null
+          }
+        ],
+        "marksShown": 2,
+        "marks": [
+          "username:partner_id@shadow1",
+          "password:partner_key@shadow1"
+        ],
+        "skipped": [],
+        "disabled": [],
+        "expectedVisible": 2,
+        "expectedHidden": 0,
+        "visibleMarked": 0,
+        "visibleUnresolved": 2,
+        "hiddenMarked": []
+      },
+      "target": "password:partner_key in https://id.cloud.test:47443 frame 0",
+      "outcome": {
+        "clicksSeen": [
+          {
+            "trusted": true,
+            "userActivation": true,
+            "refused": null,
+            "ioVisible": null
+          }
+        ],
+        "messageSent": true,
+        "senderRejected": null,
+        "openPopup": "ok",
+        "popupOpened": true,
+        "popupOpener": "mark https://id.cloud.test:47443 frame 0",
+        "fallback": null,
+        "hintShown": null,
+        "commands": [],
+        "tamper": 0,
+        "marksDisabled": null
+      },
+      "placementAfter": {
+        "frames": [
+          {
+            "frameUrl": "https://id.cloud.test:47443/embedded-closed.html",
+            "origin": "https://id.cloud.test:47443",
+            "frameId": 0,
+            "marks": 2,
+            "disabled": null
+          }
+        ],
+        "marksShown": 2,
+        "marks": [
+          "username:partner_id@shadow1",
+          "password:partner_key@shadow1"
+        ],
+        "skipped": [],
+        "disabled": []
+      },
+      "ms": 3095
+    },
+    {
+      "id": "P-shadow-closed-decl-2",
+      "group": "placement",
+      "title": "mein.energie.test/login.html",
+      "url": "https://mein.energie.test:47443/login.html",
+      "config": {},
+      "placement": {
+        "frames": [
+          {
+            "frameUrl": "https://mein.energie.test:47443/login.html",
+            "origin": "https://mein.energie.test:47443",
+            "frameId": 0,
+            "marks": 2,
+            "disabled": null
+          }
+        ],
+        "marksShown": 2,
+        "marks": [
+          "username:kundennummer@shadow1",
+          "password:kennwort@shadow1"
+        ],
+        "skipped": [],
+        "disabled": [],
+        "expectedVisible": 2,
+        "expectedHidden": 0,
+        "visibleMarked": 0,
+        "visibleUnresolved": 2,
+        "hiddenMarked": []
+      },
+      "target": "password:kennwort in https://mein.energie.test:47443 frame 0",
+      "outcome": {
+        "clicksSeen": [
+          {
+            "trusted": true,
+            "userActivation": true,
+            "refused": null,
+            "ioVisible": null
+          }
+        ],
+        "messageSent": true,
+        "senderRejected": null,
+        "openPopup": "ok",
+        "popupOpened": true,
+        "popupOpener": "mark https://mein.energie.test:47443 frame 0",
+        "fallback": null,
+        "hintShown": null,
+        "commands": [],
+        "tamper": 0,
+        "marksDisabled": null
+      },
+      "placementAfter": {
+        "frames": [
+          {
+            "frameUrl": "https://mein.energie.test:47443/login.html",
+            "origin": "https://mein.energie.test:47443",
+            "frameId": 0,
+            "marks": 2,
+            "disabled": null
+          }
+        ],
+        "marksShown": 2,
+        "marks": [
+          "username:kundennummer@shadow1",
+          "password:kennwort@shadow1"
+        ],
+        "skipped": [],
+        "disabled": []
+      },
+      "ms": 3121
+    },
+    {
+      "id": "P-shadow-closed-decl-3",
+      "group": "placement",
+      "title": "www.buecherei.test/konto.html",
+      "url": "https://www.buecherei.test:47443/konto.html",
+      "config": {},
+      "placement": {
+        "frames": [
+          {
+            "frameUrl": "https://www.buecherei.test:47443/konto.html",
+            "origin": "https://www.buecherei.test:47443",
+            "frameId": 0,
+            "marks": 3,
+            "disabled": null
+          }
+        ],
+        "marksShown": 3,
+        "marks": [
+          "username:ausweis@shadow1",
+          "password:geheim@shadow1",
+          "username:mail"
+        ],
+        "skipped": [],
+        "disabled": [],
+        "expectedVisible": 2,
+        "expectedHidden": 0,
+        "visibleMarked": 0,
+        "visibleUnresolved": 2,
+        "hiddenMarked": []
+      },
+      "target": "password:geheim in https://www.buecherei.test:47443 frame 0",
+      "outcome": {
+        "clicksSeen": [
+          {
+            "trusted": true,
+            "userActivation": true,
+            "refused": null,
+            "ioVisible": null
+          }
+        ],
+        "messageSent": true,
+        "senderRejected": null,
+        "openPopup": "ok",
+        "popupOpened": true,
+        "popupOpener": "mark https://www.buecherei.test:47443 frame 0",
+        "fallback": null,
+        "hintShown": null,
+        "commands": [],
+        "tamper": 0,
+        "marksDisabled": null
+      },
+      "placementAfter": {
+        "frames": [
+          {
+            "frameUrl": "https://www.buecherei.test:47443/konto.html",
+            "origin": "https://www.buecherei.test:47443",
+            "frameId": 0,
+            "marks": 3,
+            "disabled": null
+          }
+        ],
+        "marksShown": 3,
+        "marks": [
+          "username:ausweis@shadow1",
+          "password:geheim@shadow1",
+          "username:mail"
+        ],
+        "skipped": [],
+        "disabled": []
+      },
+      "ms": 3142
+    },
+    {
+      "id": "P-iframe-cross",
+      "group": "placement",
+      "title": "www.bank.test/start.html",
+      "url": "https://www.bank.test:47443/start.html",
+      "config": {},
+      "placement": {
+        "frames": [
+          {
+            "frameUrl": "https://banking.bank.test:47443/_aux/login-rahmen.html",
+            "origin": "https://banking.bank.test:47443",
+            "frameId": 25769803777,
+            "marks": 2,
+            "disabled": null
+          },
+          {
+            "frameUrl": "https://www.bank.test:47443/start.html",
+            "origin": "https://www.bank.test:47443",
+            "frameId": 0,
+            "marks": 0,
+            "disabled": null
+          }
+        ],
+        "marksShown": 2,
+        "marks": [
+          "username:benutzer",
+          "password:geheim"
+        ],
+        "skipped": [],
+        "disabled": [],
+        "expectedVisible": 2,
+        "expectedHidden": 0,
+        "visibleMarked": 2,
+        "visibleUnresolved": 0,
+        "hiddenMarked": []
+      },
+      "target": "password:geheim in https://banking.bank.test:47443 frame 25769803777",
+      "outcome": {
+        "clicksSeen": [
+          {
+            "trusted": true,
+            "userActivation": true,
+            "refused": null,
+            "ioVisible": null
+          }
+        ],
+        "messageSent": true,
+        "senderRejected": null,
+        "openPopup": "ok",
+        "popupOpened": true,
+        "popupOpener": "mark https://banking.bank.test:47443 frame 25769803777",
+        "fallback": null,
+        "hintShown": null,
+        "commands": [],
+        "tamper": 0,
+        "marksDisabled": null
+      },
+      "placementAfter": {
+        "frames": [
+          {
+            "frameUrl": "https://banking.bank.test:47443/_aux/login-rahmen.html",
+            "origin": "https://banking.bank.test:47443",
+            "frameId": 25769803777,
+            "marks": 2,
+            "disabled": null
+          },
+          {
+            "frameUrl": "https://www.bank.test:47443/start.html",
+            "origin": "https://www.bank.test:47443",
+            "frameId": 0,
+            "marks": 0,
+            "disabled": null
+          }
+        ],
+        "marksShown": 2,
+        "marks": [
+          "username:benutzer",
+          "password:geheim"
+        ],
+        "skipped": [],
+        "disabled": []
+      },
+      "ms": 3221
+    },
+    {
+      "id": "P-iframe-cross-2",
+      "group": "placement",
+      "title": "www.fitness.test/mitglieder.html",
+      "url": "https://www.fitness.test:47443/mitglieder.html",
+      "config": {},
+      "placement": {
+        "frames": [
+          {
+            "frameUrl": "https://auth.sportid.test:47443/_aux/widget.html",
+            "origin": "https://auth.sportid.test:47443",
+            "frameId": 27917287425,
+            "marks": 2,
+            "disabled": null
+          },
+          {
+            "frameUrl": "https://www.fitness.test:47443/mitglieder.html",
+            "origin": "https://www.fitness.test:47443",
+            "frameId": 0,
+            "marks": 0,
+            "disabled": null
+          }
+        ],
+        "marksShown": 2,
+        "marks": [
+          "username:mail",
+          "password:pw"
+        ],
+        "skipped": [],
+        "disabled": [],
+        "expectedVisible": 2,
+        "expectedHidden": 0,
+        "visibleMarked": 2,
+        "visibleUnresolved": 0,
+        "hiddenMarked": []
+      },
+      "target": "password:pw in https://auth.sportid.test:47443 frame 27917287425",
+      "outcome": {
+        "clicksSeen": [
+          {
+            "trusted": true,
+            "userActivation": true,
+            "refused": null,
+            "ioVisible": null
+          }
+        ],
+        "messageSent": true,
+        "senderRejected": null,
+        "openPopup": "ok",
+        "popupOpened": true,
+        "popupOpener": "mark https://auth.sportid.test:47443 frame 27917287425",
+        "fallback": null,
+        "hintShown": null,
+        "commands": [],
+        "tamper": 0,
+        "marksDisabled": null
+      },
+      "placementAfter": {
+        "frames": [
+          {
+            "frameUrl": "https://auth.sportid.test:47443/_aux/widget.html",
+            "origin": "https://auth.sportid.test:47443",
+            "frameId": 27917287425,
+            "marks": 2,
+            "disabled": null
+          },
+          {
+            "frameUrl": "https://www.fitness.test:47443/mitglieder.html",
+            "origin": "https://www.fitness.test:47443",
+            "frameId": 0,
+            "marks": 0,
+            "disabled": null
+          }
+        ],
+        "marksShown": 2,
+        "marks": [
+          "username:mail",
+          "password:pw"
+        ],
+        "skipped": [],
+        "disabled": []
+      },
+      "ms": 3212
+    },
+    {
+      "id": "P-iframe-cross-3",
+      "group": "placement",
+      "title": "shop.fahrrad.test/checkout.html",
+      "url": "https://shop.fahrrad.test:47443/checkout.html",
+      "config": {},
+      "placement": {
+        "frames": [
+          {
+            "frameUrl": "https://login.payid.test:47443/_aux/signin.html",
+            "origin": "https://login.payid.test:47443",
+            "frameId": 30064771073,
+            "marks": 2,
+            "disabled": null
+          },
+          {
+            "frameUrl": "https://shop.fahrrad.test:47443/checkout.html",
+            "origin": "https://shop.fahrrad.test:47443",
+            "frameId": 0,
+            "marks": 0,
+            "disabled": null
+          }
+        ],
+        "marksShown": 2,
+        "marks": [
+          "username:id",
+          "password:pw"
+        ],
+        "skipped": [],
+        "disabled": [],
+        "expectedVisible": 2,
+        "expectedHidden": 0,
+        "visibleMarked": 2,
+        "visibleUnresolved": 0,
+        "hiddenMarked": []
+      },
+      "target": "password:pw in https://login.payid.test:47443 frame 30064771073",
+      "outcome": {
+        "clicksSeen": [
+          {
+            "trusted": true,
+            "userActivation": true,
+            "refused": null,
+            "ioVisible": null
+          }
+        ],
+        "messageSent": true,
+        "senderRejected": null,
+        "openPopup": "ok",
+        "popupOpened": true,
+        "popupOpener": "mark https://login.payid.test:47443 frame 30064771073",
+        "fallback": null,
+        "hintShown": null,
+        "commands": [],
+        "tamper": 0,
+        "marksDisabled": null
+      },
+      "placementAfter": {
+        "frames": [
+          {
+            "frameUrl": "https://login.payid.test:47443/_aux/signin.html",
+            "origin": "https://login.payid.test:47443",
+            "frameId": 30064771073,
+            "marks": 2,
+            "disabled": null
+          },
+          {
+            "frameUrl": "https://shop.fahrrad.test:47443/checkout.html",
+            "origin": "https://shop.fahrrad.test:47443",
+            "frameId": 0,
+            "marks": 0,
+            "disabled": null
+          }
+        ],
+        "marksShown": 2,
+        "marks": [
+          "username:id",
+          "password:pw"
+        ],
+        "skipped": [],
+        "disabled": []
+      },
+      "ms": 3286
+    },
+    {
+      "id": "P-modal-dialog",
+      "group": "placement",
+      "title": "id.cloud.test/modal.html",
+      "url": "https://id.cloud.test:47443/modal.html",
+      "config": {},
+      "placement": {
+        "frames": [
+          {
+            "frameUrl": "https://id.cloud.test:47443/modal.html",
+            "origin": "https://id.cloud.test:47443",
+            "frameId": 0,
+            "marks": 2,
+            "disabled": null
+          }
+        ],
+        "marksShown": 2,
+        "marks": [
+          "username:login",
+          "password:secret"
+        ],
+        "skipped": [],
+        "disabled": [],
+        "expectedVisible": 2,
+        "expectedHidden": 0,
+        "visibleMarked": 2,
+        "visibleUnresolved": 0,
+        "hiddenMarked": []
+      },
+      "target": "password:secret in https://id.cloud.test:47443 frame 0",
+      "outcome": {
+        "clicksSeen": [
+          {
+            "trusted": true,
+            "userActivation": true,
+            "refused": null,
+            "ioVisible": null
+          }
+        ],
+        "messageSent": true,
+        "senderRejected": null,
+        "openPopup": "ok",
+        "popupOpened": true,
+        "popupOpener": "mark https://id.cloud.test:47443 frame 0",
+        "fallback": null,
+        "hintShown": null,
+        "commands": [],
+        "tamper": 0,
+        "marksDisabled": null
+      },
+      "placementAfter": {
+        "frames": [
+          {
+            "frameUrl": "https://id.cloud.test:47443/modal.html",
+            "origin": "https://id.cloud.test:47443",
+            "frameId": 0,
+            "marks": 2,
+            "disabled": null
+          }
+        ],
+        "marksShown": 2,
+        "marks": [
+          "username:login",
+          "password:secret"
+        ],
+        "skipped": [],
+        "disabled": []
+      },
+      "ms": 3872
+    }
+  ]
+}
