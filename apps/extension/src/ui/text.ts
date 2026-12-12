@@ -115,6 +115,7 @@ export const PENDING_IDS = [
   "popup-keys",
   "popup-mode-command",
   "popup-mode-tag",
+  "popup-never-confirmed",
   "popup-no-code",
   "popup-saved",
   "popup-select-first",

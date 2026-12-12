@@ -224,6 +224,16 @@
   justify-self: end;
 }
 
+/* The hint is a click target of its own (no focus: the keys use the line). */
+.pr-entry__hint--action {
+  cursor: pointer;
+}
+
+.pr-entry__hint--action:hover .pr-keyhint__label {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
 @container pr-list (max-inline-size: 24em) {
   .pr-entry,
   .pr-entry--related,
@@ -274,15 +284,38 @@
 
 /* --- Hostname (mono, ADR 0447) ---------------------------------------------- */
 
+/* Isolated and left to right: a right-to-left label or the text around the
+   host cannot reorder its labels (N1 of critique round 3). */
 .pr-hostname {
+  unicode-bidi: isolate;
+  direction: ltr;
   font-family: var(--pr-font-mono);
   font-size: var(--pr-font-size-sm);
   overflow-wrap: normal;
   word-break: normal;
 }
 
+/*
+ * A label is one unit: the line breaks before its dot first. Only a label
+ * too long for a line of its own breaks inside (anywhere, never clipped,
+ * never scrolling sideways); its continuation lines hang one step in
+ * and carry a brass bar at the start, which a label on one line does not
+ * show (the bar covers the second line on).
+ */
 .pr-hostname__label {
-  white-space: nowrap;
+  display: inline-block;
+  max-inline-size: 100%;
+  padding-inline-start: var(--pr-space-2);
+  text-indent: calc(-1 * var(--pr-space-2));
+  unicode-bidi: isolate;
+  overflow-wrap: anywhere;
+  word-break: normal;
+  background-image: linear-gradient(var(--pr-brass), var(--pr-brass));
+  background-repeat: no-repeat;
+  /* Anchored at the bottom and a little shorter than "all but the first
+     line", so a one-line label rounds to no bar at all. */
+  background-position: 0 100%;
+  background-size: var(--pr-line-thread) calc(100% - 1.1lh);
 }
 
 .pr-hostname__sub {
@@ -611,38 +644,44 @@
   cursor: progress;
 }
 
-/* Busy: a thin band runs along the bottom edge (the Docht's material). */
+/* Busy: a thin band runs along the bottom edge (the Docht's material). The
+   band is a background moving inside an edge-wide strip, not a box moved
+   with a transform: nothing ever sticks out of the button, so its
+   scrollWidth stays its width (critique round 3, m1). */
 .pr-button--busy::after {
   content: "";
   position: absolute;
-  inset-inline-start: 0;
+  inset-inline: 0;
   inset-block-end: 0;
-  inline-size: 40%;
   block-size: var(--pr-line-thread);
-  background: currentColor;
+  background-image: linear-gradient(currentColor, currentColor);
+  background-repeat: no-repeat;
+  background-size: 40% 100%;
+  background-position: -67% 0;
   animation: pr-busy calc(4 * var(--pr-motion-unfold)) linear infinite;
 }
 
+/* With a 40 % band, -67 % puts it just left of the strip, 167 % just right. */
 @keyframes pr-busy {
   from {
-    transform: translateX(-100%);
+    background-position: -67% 0;
   }
 
   to {
-    transform: translateX(250%);
+    background-position: 167% 0;
   }
 }
 
 /* Without motion the band stands still across the whole edge. */
 @media (prefers-reduced-motion: reduce) {
   .pr-button--busy::after {
-    inline-size: 100%;
+    background-size: 100% 100%;
     animation: none;
   }
 }
 
 [data-motion="reduce"] .pr-button--busy::after {
-  inline-size: 100%;
+  background-size: 100% 100%;
   animation: none;
 }
 

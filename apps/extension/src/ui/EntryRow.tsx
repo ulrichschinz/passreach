@@ -33,6 +33,11 @@ interface EntryRowProps {
   /** Part of the brass thread from the page sigil to real matches. */
   linked?: "middle" | "end";
   onPointerSelect?: () => void;
+  /**
+   * A click on the row or on its hint: the row's action (fill a Treffer,
+   * open the confirmation for any other entry, run a command). The row
+   * takes no focus, so the Reichweite line keeps it.
+   */
   onActivate?: () => void;
 }
 
@@ -50,6 +55,10 @@ export function EntryRow({ id, leading, title, detail, selected = false, hint, r
       aria-selected={selected ? "true" : "false"}
       class={classes.join(" ")}
       onPointerMove={onPointerSelect}
+      onMouseDown={(e) => {
+        // Keep the focus in the Reichweite line.
+        if (onActivate !== undefined) e.preventDefault();
+      }}
       onClick={onActivate}
     >
       <span class="pr-entry__leading">{leading}</span>
@@ -74,7 +83,19 @@ export function EntryRow({ id, leading, title, detail, selected = false, hint, r
           </span>
         )}
       </span>
-      {selected && hint !== undefined ? <span class="pr-entry__hint">{hint}</span> : null}
+      {selected && hint !== undefined ? (
+        // A click target without focus: the keys reach the action through
+        // the Reichweite line, the pointer here or anywhere on the row.
+        <span
+          class={`pr-entry__hint${onActivate === undefined ? "" : " pr-entry__hint--action"}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            onActivate?.();
+          }}
+        >
+          {hint}
+        </span>
+      ) : null}
     </div>
   );
 }
