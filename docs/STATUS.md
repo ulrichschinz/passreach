@@ -28,8 +28,8 @@ States: `open` · `building` · `in critique` · `done`. Dates are ISO.
 | F-03e AEAD key commitment | done (merged) | 2 | Minor: WASM harness cannot check `rejected_at` (covered by Rust and Python). Spec change to 08 §2 and AAD fixes pending as SCR before G0 (ADR 0305) | 2026-12-11 |
 | F-03f Deterministic CBOR | done (merged) | 2 | Own strict codec (no deps, no_std); 0 disagreements with 1181 spec vectors and 200 000 mutated inputs vs the reference decoder. C-02 must run the 1-hour fuzz (incl. `structured`) and the vectors on wasm32 | 2026-12-12 |
 | F-03g Extension key holding | fixing | 1 | Firefox redesign (memory-only + keepalive), Chrome fixes | 2026-12-12 |
-| F-03h Field mark → popup | fixing | 1 | Round 1: 4 majors (guards bypassable in both browsers, popup can show the wrong origin, no requirements for the popup, mark may reveal vault state). Fix round writes SCR-03 (mark-opened popup: input delay, no pre-armed Enter; mark independent of vault state) | 2026-12-12 |
-| F-03i Passkey PRF unlock | in critique | 0 | built, ADR 0312 (proposed): keep PRF unlock behind 12 requirements and a manual test with real authenticators; branch spike/f03i-passkey-prf | 2026-12-12 |
+| F-03h Field mark → popup | in critique | 1 | Fix round 1 done: guards hardened and stated as heuristics, opener bound to tab and document, mark-opened popup input-locked for 500 ms with nothing selected, mark independent of vault state and pointer-only; proposal SCR-04. Security critique round 2 running | 2026-12-12 |
+| F-03i Passkey PRF unlock | fixing | 1 | Round 1: 7 majors (more origins can ask for the PRF output than stated, slot reachable by backups and content scripts, lifecycle and hand-off requirements missing, create-time output without user verification, manual gate not executable). Proposal SCR-05. Owner decision pending: synced passkeys and hybrid transport vs goal Z5 | 2026-12-12 |
 | F-04 Client contract + fake | fixing | 1 | Round 1: 1 blocker (fill payload sent every field of an item, incl. SSH key, CVV, PIN), 12 majors (confirmations skippable by construction, unvalidated origins from JS, missing pairing half, API gaps for C-07/C-09, fake can ship by accident, suite bound to the fake). Gates were green, coverage 91.61 % | 2026-12-12 |
 | F-05 Server contract + mock | fixing | 1 | Round 1: 5 majors (skipped tests count as passed against a real server, mock reachable beyond loopback, untested CAS parent hash and error cases, Content-Type not enforced). 17 spec questions go to the spec clarification job (branch f02b-spec-clarifications) | 2026-12-12 |
 | F-06 Vector harness | in critique | 0 | built: 1247 cases identical native, Node, Chromium, Firefox (wasm32-wasip1), negative control, ADR 0010; branch f06-vector-harness | 2026-12-12 |
@@ -46,7 +46,8 @@ Later packages are added when their batch starts (plan §10).
 
 ## Needs the home server / owner
 
-Nothing yet.
+- **F-03i, decision:** PRF unlock with synced passkeys or over hybrid transport is protected only by classical cryptography on the provider's side (deviation from goal Z5). Default until decided: device-bound passkeys only, no hybrid transport. Alternative: allow synced passkeys with a notice.
+- **F-03i, manual test:** before PRF unlock is enabled, the checklist in `spikes/f03i/RESULTS.md` must be run with real authenticators (after the fix round).
 
 ## Spec change package SCR-01 (applied)
 
