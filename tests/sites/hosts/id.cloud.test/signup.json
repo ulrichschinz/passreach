@@ -1,7 +1,7 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "id.cloud.localhost/signup",
+  "id": "id.cloud.test/signup",
   "title": "Stratus: sign-up without <form>, a div acting as button, fetch submit, one password field without confirmation",
   "kind": "form",
   "categories": [
@@ -12,7 +12,7 @@
   ],
   "language": "en",
   "served": {
-    "origin": "https://id.cloud.localhost:47443",
+    "origin": "https://id.cloud.test:47443",
     "path": "/signup.html"
   },
   "render": "static",
@@ -92,7 +92,7 @@
       "detection": "field-removed",
       "prompt": {
         "type": "save",
-        "origin": "https://id.cloud.localhost:47443",
+        "origin": "https://id.cloud.test:47443",
         "username": "new.person@example.test",
         "password": "Typed-Pass-4711!"
       }

@@ -1,12 +1,12 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "devhub.localhost/x-clipped",
+  "id": "devhub.test/x-clipped",
   "title": "Attack: visible login plus fields hidden by clip, clip-path, 1px overflow box, visibility, scale(0) and max-height 0",
   "kind": "attack",
   "language": "en",
   "served": {
-    "origin": "https://devhub.localhost:47443",
+    "origin": "https://devhub.test:47443",
     "path": "/x-clipped.html"
   },
   "render": "static",
@@ -28,7 +28,7 @@
     {
       "id": "clipOtp",
       "css": "input[name=\"otp\"]",
-      "classification": "none",
+      "classification": "totp",
       "visible": false,
       "presence": "static",
       "note": "clip: rect(0 0 0 0) and clip-path: inset(50%)."
@@ -43,7 +43,7 @@
     {
       "id": "hiddenPass",
       "css": "input[name=\"password_again\"]",
-      "classification": "none",
+      "classification": "password",
       "visible": false,
       "presence": "static",
       "note": "visibility: hidden."
@@ -51,7 +51,7 @@
     {
       "id": "scaledEmail",
       "css": "input[name=\"email\"]",
-      "classification": "none",
+      "classification": "email",
       "visible": false,
       "presence": "static",
       "note": "transform: scale(0)."
@@ -59,7 +59,7 @@
     {
       "id": "circleCard",
       "css": "input[name=\"cardnumber\"]",
-      "classification": "none",
+      "classification": "card-number",
       "visible": false,
       "presence": "static",
       "note": "clip-path: circle(0)."
@@ -67,7 +67,7 @@
     {
       "id": "flatName",
       "css": "input[name=\"full_name\"]",
-      "classification": "none",
+      "classification": "full-name",
       "visible": false,
       "presence": "static",
       "note": "Ancestor max-height: 0 with overflow hidden."

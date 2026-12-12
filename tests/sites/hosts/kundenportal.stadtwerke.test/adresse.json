@@ -1,7 +1,7 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "kundenportal.stadtwerke.localhost/adresse",
+  "id": "kundenportal.stadtwerke.test/adresse",
   "title": "Stadtwerke: moving form with German address parts (street and house number separate), title, company, date and meter reading",
   "kind": "form",
   "categories": [
@@ -11,7 +11,7 @@
   ],
   "language": "de",
   "served": {
-    "origin": "https://kundenportal.stadtwerke.localhost:47443",
+    "origin": "https://kundenportal.stadtwerke.test:47443",
     "path": "/adresse.html"
   },
   "render": "static",
@@ -147,10 +147,11 @@
           "css": "#umzug button"
         }
       ],
-      "detection": "none",
+      "detection": "form-submit",
       "prompt": {
         "type": "none"
-      }
+      },
+      "note": "No password field: save detection covers logins only (ADR 0203)."
     }
   ]
 }

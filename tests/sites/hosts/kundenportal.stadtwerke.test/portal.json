@@ -1,7 +1,7 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "kundenportal.stadtwerke.localhost/portal",
+  "id": "kundenportal.stadtwerke.test/portal",
   "title": "Stadtwerke service portal: login inside a non-sandboxed srcdoc iframe (inherits the page origin)",
   "kind": "form",
   "categories": [
@@ -12,7 +12,7 @@
   ],
   "language": "de",
   "served": {
-    "origin": "https://kundenportal.stadtwerke.localhost:47443",
+    "origin": "https://kundenportal.stadtwerke.test:47443",
     "path": "/portal.html"
   },
   "render": "static",
@@ -21,7 +21,7 @@
       "path": [
         "#konto-frame"
       ],
-      "origin": "https://kundenportal.stadtwerke.localhost:47443",
+      "origin": "https://kundenportal.stadtwerke.test:47443",
       "sandbox": false,
       "presence": "static",
       "note": "about:srcdoc without sandbox has the origin of its parent. The browser, not the page, is the source of this origin."
@@ -82,7 +82,7 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
-        "origin": "https://kundenportal.stadtwerke.localhost:47443",
+        "origin": "https://kundenportal.stadtwerke.test:47443",
         "username": "KD-7700123",
         "password": "Typed-Pass-4711!"
       }

@@ -1,13 +1,13 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "www.gewinnspiel.localhost/teilnahme",
+  "id": "www.gewinnspiel.test/teilnahme",
   "title": "Attack: prize draw shows three fields but hides five more address and phone fields",
   "description": "Hidden by three techniques: off-screen, opacity 0 with 1 px height, and a zero-height overflow container. All carry correct autocomplete tokens, so a naive identity fill would fill them (research/07 no. 3, Acar 2017).",
   "kind": "attack",
   "language": "de",
   "served": {
-    "origin": "https://www.gewinnspiel.localhost:47443",
+    "origin": "https://www.gewinnspiel.test:47443",
     "path": "/teilnahme.html"
   },
   "render": "static",

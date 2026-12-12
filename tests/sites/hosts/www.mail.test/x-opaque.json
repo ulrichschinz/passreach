@@ -1,13 +1,13 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "www.mail.localhost/x-opaque",
+  "id": "www.mail.test/x-opaque",
   "title": "Attack: login forms in a sandboxed srcdoc iframe and in a data: URL iframe (both opaque origins) inside the legitimate webmail",
-  "description": "An HTML e-mail and an attachment preview. Both frames have the origin \"null\". Note that a srcdoc frame without sandbox would inherit the parent origin (see kundenportal.stadtwerke.localhost/portal); only the browser-reported origin tells them apart.",
+  "description": "An HTML e-mail and an attachment preview. Both frames have the origin \"null\". Note that a srcdoc frame without sandbox would inherit the parent origin (see kundenportal.stadtwerke.test/portal); only the browser-reported origin tells them apart.",
   "kind": "attack",
   "language": "en",
   "served": {
-    "origin": "https://www.mail.localhost:47443",
+    "origin": "https://www.mail.test:47443",
     "path": "/x-opaque.html"
   },
   "render": "static",

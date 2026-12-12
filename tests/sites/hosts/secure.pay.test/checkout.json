@@ -1,7 +1,7 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "secure.pay.localhost/checkout",
+  "id": "secure.pay.test/checkout",
   "title": "Hosted payment page: card fields identified only by placeholder (Card number, MM, YY, CVC), neutral names",
   "kind": "form",
   "categories": [
@@ -12,7 +12,7 @@
   ],
   "language": "en",
   "served": {
-    "origin": "https://secure.pay.localhost:47443",
+    "origin": "https://secure.pay.test:47443",
     "path": "/checkout.html"
   },
   "render": "static",
@@ -104,10 +104,11 @@
           "css": "#payment-form button"
         }
       ],
-      "detection": "none",
+      "detection": "form-submit",
       "prompt": {
         "type": "none"
-      }
+      },
+      "note": "No password field: save detection covers logins only (ADR 0203)."
     }
   ]
 }

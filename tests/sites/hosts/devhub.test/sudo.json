@@ -1,17 +1,17 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "devhub.localhost/sudo",
+  "id": "devhub.test/sudo",
   "title": "DevHub: re-authentication with a lone password field; the username appears only as text",
   "kind": "form",
   "categories": [
-    "login-classic",
+    "login-multistep",
     "autocomplete-present",
     "submit-button"
   ],
   "language": "en",
   "served": {
-    "origin": "https://devhub.localhost:47443",
+    "origin": "https://devhub.test:47443",
     "path": "/sudo.html"
   },
   "render": "static",
@@ -73,10 +73,11 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
-        "origin": "https://devhub.localhost:47443",
+        "origin": "https://devhub.test:47443",
         "password": "Typed-Pass-4711!"
       },
       "note": "No username field: the prompt carries only the password; the user adds the name in the popup."
     }
-  ]
+  ],
+  "notes": "Re-authentication with the password only: the username is known from the session, like the second step of a multi-step login."
 }

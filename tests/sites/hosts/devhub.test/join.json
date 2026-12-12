@@ -1,7 +1,7 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "devhub.localhost/join",
+  "id": "devhub.test/join",
   "title": "DevHub: terminal-style sign-up, inputs identified only by aria-label, e-mail and a separate username, one password without confirmation",
   "description": "Order: e-mail, password, username. The username comes after the password. Both e-mail and username can be used to sign in; the dedicated username is the one to save.",
   "kind": "form",
@@ -14,7 +14,7 @@
   ],
   "language": "en",
   "served": {
-    "origin": "https://devhub.localhost:47443",
+    "origin": "https://devhub.test:47443",
     "path": "/join.html"
   },
   "render": "static",
@@ -90,13 +90,14 @@
           "css": "#signup button"
         }
       ],
-      "detection": "form-submit",
+      "detection": "fetch",
       "prompt": {
         "type": "save",
-        "origin": "https://devhub.localhost:47443",
+        "origin": "https://devhub.test:47443",
         "username": "new-person",
         "password": "Typed-Pass-4711!"
-      }
+      },
+      "note": "The submit handler cancels the form submission and sends the data with fetch."
     }
   ]
 }

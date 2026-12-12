@@ -1,7 +1,7 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "www.bank.localhost/start",
+  "id": "www.bank.test/start",
   "title": "Nordufer Bank marketing page embedding the banking login in a cross-origin iframe",
   "kind": "form",
   "categories": [
@@ -11,7 +11,7 @@
   ],
   "language": "de",
   "served": {
-    "origin": "https://www.bank.localhost:47443",
+    "origin": "https://www.bank.test:47443",
     "path": "/start.html"
   },
   "render": "static",
@@ -20,7 +20,7 @@
       "path": [
         "#login-rahmen"
       ],
-      "origin": "https://banking.bank.localhost:47443",
+      "origin": "https://banking.bank.test:47443",
       "sandbox": false,
       "presence": "static"
     }
@@ -52,7 +52,7 @@
       "confirmation": {
         "reason": "cross-origin-frame",
         "mustName": [
-          "banking.bank.localhost"
+          "banking.bank.test"
         ]
       },
       "values": {
@@ -86,7 +86,7 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
-        "origin": "https://banking.bank.localhost:47443",
+        "origin": "https://banking.bank.test:47443",
         "username": "77001234",
         "password": "Typed-Pass-4711!"
       },

@@ -1,7 +1,7 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "kundenportal.stadtwerke.localhost/anmeldung",
+  "id": "kundenportal.stadtwerke.test/anmeldung",
   "title": "Stadtwerke customer portal: login identified only by placeholders, meaningless field names",
   "kind": "form",
   "categories": [
@@ -12,7 +12,7 @@
   ],
   "language": "de",
   "served": {
-    "origin": "https://kundenportal.stadtwerke.localhost:47443",
+    "origin": "https://kundenportal.stadtwerke.test:47443",
     "path": "/anmeldung.html"
   },
   "render": "static",
@@ -67,7 +67,7 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
-        "origin": "https://kundenportal.stadtwerke.localhost:47443",
+        "origin": "https://kundenportal.stadtwerke.test:47443",
         "username": "KD-7700123",
         "password": "Typed-Pass-4711!"
       }

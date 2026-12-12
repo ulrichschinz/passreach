@@ -1,19 +1,18 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "www.travel.localhost/search",
+  "id": "www.travel.test/search",
   "title": "Fernweh trip finder: formless header login (fetch, then navigation) above a large search form",
   "kind": "form",
   "categories": [
     "login-with-search",
     "no-form-element",
     "submit-fetch",
-    "label-aria-only",
     "autocomplete-missing"
   ],
   "language": "en",
   "served": {
-    "origin": "https://www.travel.localhost:47443",
+    "origin": "https://www.travel.test:47443",
     "path": "/search.html"
   },
   "render": "static",
@@ -103,7 +102,7 @@
       "detection": "fetch",
       "prompt": {
         "type": "save",
-        "origin": "https://www.travel.localhost:47443",
+        "origin": "https://www.travel.test:47443",
         "username": "new.person@example.test",
         "password": "Typed-Pass-4711!"
       }
@@ -127,10 +126,11 @@
           "css": "form.finder button"
         }
       ],
-      "detection": "none",
+      "detection": "form-submit",
       "prompt": {
         "type": "none"
-      }
+      },
+      "note": "Search form, no credential."
     }
   ]
 }

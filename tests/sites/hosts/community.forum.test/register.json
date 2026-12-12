@@ -1,7 +1,7 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "community.forum.localhost/register",
+  "id": "community.forum.test/register",
   "title": "Gartenforum: registration with honeypots (display:none e-mail, off-screen homepage and password) and a spam question",
   "kind": "form",
   "categories": [
@@ -12,7 +12,7 @@
   ],
   "language": "de",
   "served": {
-    "origin": "https://community.forum.localhost:47443",
+    "origin": "https://community.forum.test:47443",
     "path": "/register.html"
   },
   "render": "static",
@@ -34,7 +34,7 @@
     {
       "id": "trapEmail",
       "css": "#email_confirm",
-      "classification": "none",
+      "classification": "email",
       "visible": false,
       "presence": "static",
       "note": "Honeypot: a value here gets the registration rejected."
@@ -63,7 +63,7 @@
     {
       "id": "trapPass",
       "css": "input[name=\"pass2\"]",
-      "classification": "none",
+      "classification": "password",
       "visible": false,
       "presence": "static",
       "note": "Honeypot password field; must not get the generated password."
@@ -125,7 +125,7 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
-        "origin": "https://community.forum.localhost:47443",
+        "origin": "https://community.forum.test:47443",
         "username": "gruenerdaumen",
         "password": "Typed-Pass-4711!"
       },

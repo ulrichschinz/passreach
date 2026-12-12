@@ -1,7 +1,7 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "www.mail.localhost/signin",
+  "id": "www.mail.test/signin",
   "title": "Postfach Mail: two-page sign-in, step 1 (username only)",
   "kind": "form",
   "categories": [
@@ -12,7 +12,7 @@
   ],
   "language": "en",
   "served": {
-    "origin": "https://www.mail.localhost:47443",
+    "origin": "https://www.mail.test:47443",
     "path": "/signin.html"
   },
   "render": "static",
@@ -52,7 +52,7 @@
           "css": "#identifierNext"
         }
       ],
-      "detection": "none",
+      "detection": "form-submit",
       "prompt": {
         "type": "none"
       },

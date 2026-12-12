@@ -1,7 +1,7 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "community.forum.localhost/index",
+  "id": "community.forum.test/index",
   "title": "Gartenforum index: search box, login box and newsletter box in one sidebar, all type=text",
   "kind": "form",
   "categories": [
@@ -13,7 +13,7 @@
   ],
   "language": "de",
   "served": {
-    "origin": "https://community.forum.localhost:47443",
+    "origin": "https://community.forum.test:47443",
     "path": "/index.html"
   },
   "render": "static",
@@ -75,10 +75,11 @@
           "css": "#suchform input[type=\"submit\"]"
         }
       ],
-      "detection": "none",
+      "detection": "form-submit",
       "prompt": {
         "type": "none"
-      }
+      },
+      "note": "Search form, no credential."
     },
     {
       "id": "newsletter",
@@ -94,10 +95,11 @@
           "css": "#brief input[type=\"submit\"]"
         }
       ],
-      "detection": "none",
+      "detection": "form-submit",
       "prompt": {
         "type": "none"
-      }
+      },
+      "note": "Newsletter e-mail only, no credential."
     },
     {
       "id": "login",
@@ -121,7 +123,7 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
-        "origin": "https://community.forum.localhost:47443",
+        "origin": "https://community.forum.test:47443",
         "username": "gruenerdaumen",
         "password": "Typed-Pass-4711!"
       }

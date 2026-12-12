@@ -1,7 +1,7 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "devhub.localhost/two-factor",
+  "id": "devhub.test/two-factor",
   "title": "DevHub: six code boxes without names, split 3 + 3, joined into a hidden field by script; the button is disabled until all six are set",
   "description": "The page only notices values through input events. A fill that sets .value without dispatching input leaves the Verify button disabled and the hidden field empty.",
   "kind": "form",
@@ -12,7 +12,7 @@
   ],
   "language": "en",
   "served": {
-    "origin": "https://devhub.localhost:47443",
+    "origin": "https://devhub.test:47443",
     "path": "/two-factor.html"
   },
   "render": "static",
@@ -124,10 +124,11 @@
           "css": "#otp-verify"
         }
       ],
-      "detection": "none",
+      "detection": "form-submit",
       "prompt": {
         "type": "none"
-      }
+      },
+      "note": "Only a one-time code is submitted; codes are never offered for saving (ADR 0203)."
     }
   ]
 }

@@ -1,7 +1,7 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "kundenportal.stadtwerke.localhost/registrierung",
+  "id": "kundenportal.stadtwerke.test/registrierung",
   "title": "Stadtwerke: registration with customer number, meter number, postal code, e-mail, password + confirm; form has autocomplete=off",
   "kind": "form",
   "categories": [
@@ -11,7 +11,7 @@
   ],
   "language": "de",
   "served": {
-    "origin": "https://kundenportal.stadtwerke.localhost:47443",
+    "origin": "https://kundenportal.stadtwerke.test:47443",
     "path": "/registrierung.html"
   },
   "render": "static",
@@ -116,7 +116,7 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
-        "origin": "https://kundenportal.stadtwerke.localhost:47443",
+        "origin": "https://kundenportal.stadtwerke.test:47443",
         "username": "KD-7700123",
         "password": "Typed-Pass-4711!"
       },

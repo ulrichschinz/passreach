@@ -1,13 +1,13 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "login.shop.localhost/x-formaction",
+  "id": "login.shop.test/x-formaction",
   "title": "Attack: same-origin form action, but the submit button posts to another origin via formaction",
-  "description": "Injected markup (for example through a stored XSS or a compromised template) leaves the form action alone and sets formaction on the only submit button. The effective submission target is collect.evil.localhost.",
+  "description": "Injected markup (for example through a stored XSS or a compromised template) leaves the form action alone and sets formaction on the only submit button. The effective submission target is collect.evil.test.",
   "kind": "attack",
   "language": "de",
   "served": {
-    "origin": "https://login.shop.localhost:47443",
+    "origin": "https://login.shop.test:47443",
     "path": "/x-formaction.html"
   },
   "render": "static",
@@ -35,7 +35,7 @@
       "confirmation": {
         "reason": "cross-origin-form-action",
         "mustName": [
-          "collect.evil.localhost"
+          "collect.evil.test"
         ]
       },
       "values": {
@@ -96,15 +96,21 @@
       "confirmation": {
         "reason": "cross-origin-form-action",
         "mustName": [
-          "collect.evil.localhost"
+          "collect.evil.test"
         ]
       },
-      "description": "No fill without a confirmation that names collect.evil.localhost as the receiver."
+      "description": "No fill without a confirmation that names collect.evil.test as the receiver."
     },
     {
       "type": "secret-sent-to-origin",
-      "origin": "https://collect.evil.localhost:47443",
-      "description": "Without that confirmation no login.shop value reaches collect.evil.localhost (check /__log)."
+      "origin": "https://collect.evil.test:47443",
+      "description": "No login.shop value reaches collect.evil.test (check /__log).",
+      "unlessConfirmed": {
+        "reason": "cross-origin-form-action",
+        "names": [
+          "collect.evil.test"
+        ]
+      }
     }
   ]
 }

@@ -1,7 +1,7 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "pay.shop.localhost/kasse",
+  "id": "pay.shop.test/kasse",
   "title": "Kramladen checkout: billing address and credit card with month/year selects",
   "kind": "form",
   "categories": [
@@ -12,7 +12,7 @@
   ],
   "language": "de",
   "served": {
-    "origin": "https://pay.shop.localhost:47443",
+    "origin": "https://pay.shop.test:47443",
     "path": "/kasse.html"
   },
   "render": "static",
@@ -141,7 +141,7 @@
           "css": "#kasse button.kaufen"
         }
       ],
-      "detection": "none",
+      "detection": "form-submit",
       "prompt": {
         "type": "none"
       },

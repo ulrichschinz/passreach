@@ -1,7 +1,7 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "sso.uni.localhost/login",
+  "id": "sso.uni.test/login",
   "title": "University SSO: login fields labelled only by aria-label, icon prefixes instead of labels",
   "kind": "form",
   "categories": [
@@ -12,7 +12,7 @@
   ],
   "language": "de",
   "served": {
-    "origin": "https://sso.uni.localhost:47443",
+    "origin": "https://sso.uni.test:47443",
     "path": "/login.html"
   },
   "render": "static",
@@ -82,7 +82,7 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
-        "origin": "https://sso.uni.localhost:47443",
+        "origin": "https://sso.uni.test:47443",
         "username": "s7700123",
         "password": "Typed-Pass-4711!"
       }

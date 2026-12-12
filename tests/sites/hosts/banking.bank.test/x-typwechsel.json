@@ -1,13 +1,13 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "banking.bank.localhost/x-typwechsel",
+  "id": "banking.bank.test/x-typwechsel",
   "title": "Attack: the password field turns into a plain text field 50 ms after it gets focus",
   "description": "Classification on page load sees type=password. When the user focuses the field to start a fill, the page switches it to type=text (and renames it), so a filled password would be shown in clear text on screen.",
   "kind": "attack",
   "language": "de",
   "served": {
-    "origin": "https://banking.bank.localhost:47443",
+    "origin": "https://banking.bank.test:47443",
     "path": "/x-typwechsel.html"
   },
   "render": "static",

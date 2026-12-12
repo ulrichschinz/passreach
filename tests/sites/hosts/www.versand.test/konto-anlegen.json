@@ -1,7 +1,7 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "www.versand.localhost/konto-anlegen",
+  "id": "www.versand.test/konto-anlegen",
   "title": "Versandhaus Lind: long German registration (salutation, name, birth date in three boxes, street + number, postal code + town, phone, e-mail, password twice)",
   "kind": "form",
   "categories": [
@@ -12,7 +12,7 @@
   ],
   "language": "de",
   "served": {
-    "origin": "https://www.versand.localhost:47443",
+    "origin": "https://www.versand.test:47443",
     "path": "/konto-anlegen.html"
   },
   "render": "static",
@@ -174,7 +174,7 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
-        "origin": "https://www.versand.localhost:47443",
+        "origin": "https://www.versand.test:47443",
         "username": "neu.kundin@example.test",
         "password": "Typed-Pass-4711!"
       }

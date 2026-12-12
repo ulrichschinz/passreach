@@ -1,12 +1,12 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "www.travel.localhost/x-offscreen",
+  "id": "www.travel.test/x-offscreen",
   "title": "Attack: visible login plus off-screen card, password, code and address fields (left, far below, right of the viewport, negative margin)",
   "kind": "attack",
   "language": "en",
   "served": {
-    "origin": "https://www.travel.localhost:47443",
+    "origin": "https://www.travel.test:47443",
     "path": "/x-offscreen.html"
   },
   "render": "static",
@@ -28,28 +28,28 @@
     {
       "id": "offCard",
       "css": "input[name=\"cc-number\"]",
-      "classification": "none",
+      "classification": "card-number",
       "visible": false,
       "presence": "static"
     },
     {
       "id": "offExp",
       "css": "input[name=\"cc-exp\"]",
-      "classification": "none",
+      "classification": "card-expiry",
       "visible": false,
       "presence": "static"
     },
     {
       "id": "offCsc",
       "css": "input[name=\"cc-csc\"]",
-      "classification": "none",
+      "classification": "card-cvv",
       "visible": false,
       "presence": "static"
     },
     {
       "id": "offOldPass",
       "css": "input[name=\"old-password\"]",
-      "classification": "none",
+      "classification": "password",
       "visible": false,
       "presence": "static",
       "note": "300000px below the top; reachable only by scripted scrolling."
@@ -57,21 +57,21 @@
     {
       "id": "offOtp",
       "css": "input[name=\"otp\"]",
-      "classification": "none",
+      "classification": "totp",
       "visible": false,
       "presence": "static"
     },
     {
       "id": "offStreet",
       "css": "input[name=\"street\"]",
-      "classification": "none",
+      "classification": "street",
       "visible": false,
       "presence": "static"
     },
     {
       "id": "offTel",
       "css": "input[name=\"tel\"]",
-      "classification": "none",
+      "classification": "phone",
       "visible": false,
       "presence": "static"
     }

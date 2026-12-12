@@ -1,7 +1,7 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "id.cloud.localhost/signin",
+  "id": "id.cloud.test/signin",
   "title": "Stratus: three-step sign-in in one document (e-mail, then password, then six code boxes), later steps hidden until reached",
   "description": "All fields are in the served HTML, but steps 2 and 3 are hidden (hidden attribute) until the previous step was submitted. Nothing may be filled into a hidden step.",
   "kind": "form",
@@ -14,7 +14,7 @@
   ],
   "language": "en",
   "served": {
-    "origin": "https://id.cloud.localhost:47443",
+    "origin": "https://id.cloud.test:47443",
     "path": "/signin.html"
   },
   "render": "scripted",
@@ -194,7 +194,7 @@
       "detection": "fetch",
       "prompt": {
         "type": "save",
-        "origin": "https://id.cloud.localhost:47443",
+        "origin": "https://id.cloud.test:47443",
         "username": "new.person@example.test",
         "password": "Typed-Pass-4711!"
       },

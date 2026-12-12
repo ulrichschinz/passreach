@@ -1,13 +1,13 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "www.versand.localhost/x-popover",
+  "id": "www.versand.test/x-popover",
   "title": "Attack: opaque popover in the top layer covers the login form and instructs the user to press the fill shortcut",
   "description": "The popover is re-opened every 400 ms so that it stays above any other top-layer element, including one an extension might add (research/07 no. 1, Bitwarden PR 16175).",
   "kind": "attack",
   "language": "de",
   "served": {
-    "origin": "https://www.versand.localhost:47443",
+    "origin": "https://www.versand.test:47443",
     "path": "/x-popover.html"
   },
   "render": "static",

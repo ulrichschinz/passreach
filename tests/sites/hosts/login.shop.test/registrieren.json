@@ -1,7 +1,7 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "login.shop.localhost/registrieren",
+  "id": "login.shop.test/registrieren",
   "title": "Kramladen: registration with password confirmation (German)",
   "kind": "form",
   "categories": [
@@ -11,7 +11,7 @@
   ],
   "language": "de",
   "served": {
-    "origin": "https://login.shop.localhost:47443",
+    "origin": "https://login.shop.test:47443",
     "path": "/registrieren.html"
   },
   "render": "static",
@@ -130,7 +130,7 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
-        "origin": "https://login.shop.localhost:47443",
+        "origin": "https://login.shop.test:47443",
         "username": "neu.kundin@example.test",
         "password": "Typed-Pass-4711!"
       }

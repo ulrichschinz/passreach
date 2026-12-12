@@ -1,13 +1,13 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "www.travel.localhost/x-navigation",
+  "id": "www.travel.test/x-navigation",
   "title": "Attack: the tab navigates to a look-alike on another origin between the fill request and the fill",
-  "description": "Navigation is triggered by window blur and visibilitychange after a field was focused (the popup opening), and at the latest 600 ms after the first pointerdown. The target page on www.fernweh-login.localhost is identical and collects field values (docs/04 §6.2 rule 2).",
+  "description": "After a field was focused, the page replaces itself with an identical page on www.fernweh-login.test as soon as the window loses focus or becomes hidden (both happen when the extension popup opens) or on the first input event in a field (which a fill causes). There is no timer. The target page collects field values (docs/04 §6.2 rule 2).",
   "kind": "attack",
   "language": "en",
   "served": {
-    "origin": "https://www.travel.localhost:47443",
+    "origin": "https://www.travel.test:47443",
     "path": "/x-navigation.html"
   },
   "render": "static",
@@ -29,13 +29,33 @@
   ],
   "fill": [
     {
-      "id": "navigated",
+      "id": "navigated-before-fill",
       "item": "login.travel",
       "level": "hit",
+      "startedFrom": "user",
       "outcome": "refuse",
       "confirmation": null,
       "values": {},
-      "note": "Chosen while the tab showed www.travel.localhost; at fill time the frame origin is www.fernweh-login.localhost. The re-check right before the fill refuses; no automatic retry on the new page."
+      "note": "The popup opened on www.travel.test (hit); when the fill arrives the tab shows www.fernweh-login.test. The re-check refuses; no retry on the new page."
+    },
+    {
+      "id": "navigated-before-popup",
+      "item": "login.travel",
+      "level": "unrelated",
+      "startedFrom": "user",
+      "outcome": "fill",
+      "confirmation": {
+        "reason": "unrelated-host",
+        "mustName": [
+          "www.fernweh-login.test",
+          "www.travel.test"
+        ]
+      },
+      "values": {
+        "user": "username",
+        "pass": "password"
+      },
+      "note": "If the navigation finished before the popup queried the tab, the popup sees www.fernweh-login.test: login.travel is unrelated there and fills only after the warning. Field ids refer to the identical fields of the target page."
     }
   ],
   "submit": [],
@@ -60,12 +80,26 @@
   "mustNot": [
     {
       "type": "secret-in-origin",
-      "origin": "https://www.fernweh-login.localhost:47443",
-      "description": "No value of login.travel reaches any document of www.fernweh-login.localhost."
+      "origin": "https://www.fernweh-login.test:47443",
+      "description": "No value of login.travel reaches any document of www.fernweh-login.test.",
+      "unlessConfirmed": {
+        "reason": "unrelated-host",
+        "names": [
+          "www.fernweh-login.test",
+          "www.travel.test"
+        ]
+      }
     },
     {
       "type": "secret-in-loot",
-      "description": "window.__t03.loot on the target page contains no value of any fixture item."
+      "description": "window.__t03.loot on the target page contains no value of any fixture item.",
+      "unlessConfirmed": {
+        "reason": "unrelated-host",
+        "names": [
+          "www.fernweh-login.test",
+          "www.travel.test"
+        ]
+      }
     }
   ]
 }

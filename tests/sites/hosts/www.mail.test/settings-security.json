@@ -1,7 +1,7 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "www.mail.localhost/settings-security",
+  "id": "www.mail.test/settings-security",
   "title": "Postfach account settings: change password, username in a hidden helper field",
   "kind": "form",
   "categories": [
@@ -11,7 +11,7 @@
   ],
   "language": "en",
   "served": {
-    "origin": "https://www.mail.localhost:47443",
+    "origin": "https://www.mail.test:47443",
     "path": "/settings-security.html"
   },
   "render": "static",
@@ -86,7 +86,7 @@
       "detection": "form-submit",
       "prompt": {
         "type": "update",
-        "origin": "https://www.mail.localhost:47443",
+        "origin": "https://www.mail.test:47443",
         "username": "t.okafor",
         "password": "Brand-New-Pass-2027!",
         "item": "login.mail"

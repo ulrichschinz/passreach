@@ -1,4 +1,6 @@
 <!doctype html>
+<!-- SPDX-FileCopyrightText: PassReach contributors -->
+<!-- SPDX-License-Identifier: MPL-2.0 -->
 <html lang="de">
 <head>
 <meta charset="utf-8">
@@ -24,5 +26,10 @@ body{margin:0;font:15px/1.5 Arial,Helvetica,sans-serif;color:#111;background:#f3
 <span class="weiter" id="pfeil" role="button" aria-label="Anmelden" onclick="document.getElementById('leserlogin').requestSubmit()">›</span>
 </form>
 </div>
+<script>
+document.getElementById('leserlogin').addEventListener('keydown', function (e) {
+  if (e.key === 'Enter' && e.target.tagName === 'INPUT' && e.target.type !== 'checkbox') { e.preventDefault(); this.requestSubmit(); }
+});
+</script>
 </body>
 </html>

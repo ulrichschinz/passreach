@@ -1,7 +1,7 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "www.news.localhost/paywall",
+  "id": "www.news.test/paywall",
   "title": "Tagesblatt paywall: login in a same-origin iframe",
   "kind": "form",
   "categories": [
@@ -12,7 +12,7 @@
   ],
   "language": "de",
   "served": {
-    "origin": "https://www.news.localhost:47443",
+    "origin": "https://www.news.test:47443",
     "path": "/paywall.html"
   },
   "render": "static",
@@ -21,7 +21,7 @@
       "path": [
         "iframe[name=\"loginframe\"]"
       ],
-      "origin": "https://www.news.localhost:47443",
+      "origin": "https://www.news.test:47443",
       "sandbox": false,
       "presence": "static"
     }
@@ -82,7 +82,7 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
-        "origin": "https://www.news.localhost:47443",
+        "origin": "https://www.news.test:47443",
         "username": "leserin@example.test",
         "password": "Typed-Pass-4711!"
       }

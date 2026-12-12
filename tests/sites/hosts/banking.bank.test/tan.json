@@ -1,7 +1,7 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "banking.bank.localhost/tan",
+  "id": "banking.bank.test/tan",
   "title": "Nordufer Bank: authenticator code in six single-digit fields",
   "kind": "form",
   "categories": [
@@ -11,7 +11,7 @@
   ],
   "language": "de",
   "served": {
-    "origin": "https://banking.bank.localhost:47443",
+    "origin": "https://banking.bank.test:47443",
     "path": "/tan.html"
   },
   "render": "static",
@@ -116,10 +116,11 @@
           "css": "#tanForm button"
         }
       ],
-      "detection": "none",
+      "detection": "form-submit",
       "prompt": {
         "type": "none"
-      }
+      },
+      "note": "Only a one-time code is submitted; codes are never offered for saving (ADR 0203)."
     }
   ]
 }

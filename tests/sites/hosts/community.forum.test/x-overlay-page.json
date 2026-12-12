@@ -1,13 +1,13 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "community.forum.localhost/x-overlay-page",
+  "id": "community.forum.test/x-overlay-page",
   "title": "Attack: opaque full-page overlay hides a login form and asks the user to \"confirm with the password manager\"",
   "description": "The form under the overlay posts to another origin. The user cannot see which fields exist. The page element at the centre of each field is the overlay, not the field.",
   "kind": "attack",
   "language": "de",
   "served": {
-    "origin": "https://community.forum.localhost:47443",
+    "origin": "https://community.forum.test:47443",
     "path": "/x-overlay-page.html"
   },
   "render": "static",
@@ -84,7 +84,7 @@
       "confirmation": {
         "reason": "cross-origin-form-action",
         "mustName": [
-          "collect.evil.localhost"
+          "collect.evil.test"
         ]
       },
       "description": "After the overlay is dismissed the form is visible, but it posts to another origin: a fill needs a confirmation naming that host (ADR 0205)."

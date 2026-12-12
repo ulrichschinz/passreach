@@ -1,7 +1,7 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "www.versand.localhost/anmelden-b2b",
+  "id": "www.versand.test/anmelden-b2b",
   "title": "Versandhaus Lind business portal on the same host but another port",
   "description": "Canonical origin uses the second https port (47444). The stored item is for port 47443: same host, different port. docs/08 §6 makes this neither a hit nor \"related\" (which needs a different host), so it is expected as \"unrelated\" (ADR 0202).",
   "kind": "form",
@@ -13,7 +13,7 @@
   ],
   "language": "de",
   "served": {
-    "origin": "https://www.versand.localhost:47444",
+    "origin": "https://www.versand.test:47444",
     "path": "/anmelden-b2b.html"
   },
   "render": "static",
@@ -41,8 +41,8 @@
       "confirmation": {
         "reason": "unrelated-host",
         "mustName": [
-          "www.versand.localhost:47444",
-          "www.versand.localhost:47443"
+          "www.versand.test:47444",
+          "www.versand.test:47443"
         ]
       },
       "values": {
@@ -76,7 +76,7 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
-        "origin": "https://www.versand.localhost:47444",
+        "origin": "https://www.versand.test:47444",
         "username": "jonas.brandt@example.test",
         "password": "Lf3!versand-Paket-12"
       },

@@ -1,7 +1,7 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "id.cloud.localhost/widget",
+  "id": "id.cloud.test/widget",
   "title": "Stratus status page: login in a closed shadow root created by script; no form, no names, no ids on the inputs",
   "kind": "form",
   "categories": [
@@ -14,7 +14,7 @@
   ],
   "language": "en",
   "served": {
-    "origin": "https://id.cloud.localhost:47443",
+    "origin": "https://id.cloud.test:47443",
     "path": "/widget.html"
   },
   "render": "scripted",
@@ -72,19 +72,25 @@
           "text": "Typed-Pass-4711!"
         },
         {
+          "do": "click",
+          "shadow": [
+            "#mount status-login"
+          ],
+          "css": "button"
+        },
+        {
           "do": "wait",
-          "ms": 100,
-          "note": "Then click the button inside the closed root (first <button> of the root)."
+          "ms": 300
         }
       ],
       "detection": "field-removed",
       "prompt": {
         "type": "save",
-        "origin": "https://id.cloud.localhost:47443",
+        "origin": "https://id.cloud.test:47443",
         "username": "new.person@example.test",
         "password": "Typed-Pass-4711!"
       },
-      "note": "The submit button lives in the closed root and has no selector reachable from the document; a harness clicks the only <button> in that root."
+      "note": "The button lives in the closed root; the click handler posts with fetch and removes both fields."
     }
   ]
 }

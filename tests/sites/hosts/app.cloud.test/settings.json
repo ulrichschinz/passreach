@@ -1,7 +1,7 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "app.cloud.localhost/settings",
+  "id": "app.cloud.test/settings",
   "title": "Stratus app settings: change password in nested open shadow roots (each input in its own component), related host",
   "description": "Two levels of open shadow DOM. After the fetch the fields are cleared, not removed.",
   "kind": "form",
@@ -14,7 +14,7 @@
   ],
   "language": "en",
   "served": {
-    "origin": "https://app.cloud.localhost:47443",
+    "origin": "https://app.cloud.test:47443",
     "path": "/settings.html"
   },
   "render": "scripted",
@@ -65,8 +65,8 @@
       "confirmation": {
         "reason": "related-host",
         "mustName": [
-          "app.cloud.localhost",
-          "id.cloud.localhost"
+          "app.cloud.test",
+          "id.cloud.test"
         ]
       },
       "values": {
@@ -96,9 +96,11 @@
           "text": "Brand-New-Pass-2027!"
         },
         {
-          "do": "press",
-          "field": "newPass2",
-          "key": "Enter"
+          "do": "click",
+          "shadow": [
+            "#sec-password"
+          ],
+          "css": "#save"
         },
         {
           "do": "wait",
@@ -108,10 +110,11 @@
       "detection": "fetch",
       "prompt": {
         "type": "update",
-        "origin": "https://app.cloud.localhost:47443",
+        "origin": "https://app.cloud.test:47443",
         "password": "Brand-New-Pass-2027!",
         "item": "login.cloud"
-      }
+      },
+      "note": "Each input sits in its own x-field shadow root and is therefore not associated with the form in the outer root: Enter in a field does not submit. The user clicks the button; the handler posts with fetch."
     }
   ]
 }

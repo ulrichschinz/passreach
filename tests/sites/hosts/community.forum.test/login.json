@@ -1,7 +1,7 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "community.forum.localhost/login",
+  "id": "community.forum.test/login",
   "title": "Gartenforum: old bulletin-board login in a table, labels are plain cell text",
   "kind": "form",
   "categories": [
@@ -12,7 +12,7 @@
   ],
   "language": "de",
   "served": {
-    "origin": "https://community.forum.localhost:47443",
+    "origin": "https://community.forum.test:47443",
     "path": "/login.html"
   },
   "render": "static",
@@ -88,7 +88,7 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
-        "origin": "https://community.forum.localhost:47443",
+        "origin": "https://community.forum.test:47443",
         "username": "gruenerdaumen",
         "password": "Typed-Pass-4711!"
       }

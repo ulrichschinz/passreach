@@ -1,7 +1,7 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "id.cloud.localhost/embedded-closed",
+  "id": "id.cloud.test/embedded-closed",
   "title": "Stratus partner portal: login inside a closed declarative shadow root",
   "description": "Page script and document.querySelector cannot reach these fields; an extension content script can (dom.openOrClosedShadowRoot / element.openOrClosedShadowRoot).",
   "kind": "form",
@@ -9,11 +9,11 @@
     "shadow-closed",
     "login-classic",
     "label-placeholder-only",
-    "submit-button"
+    "submit-enter"
   ],
   "language": "en",
   "served": {
-    "origin": "https://id.cloud.localhost:47443",
+    "origin": "https://id.cloud.test:47443",
     "path": "/embedded-closed.html"
   },
   "render": "static",
@@ -78,7 +78,7 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
-        "origin": "https://id.cloud.localhost:47443",
+        "origin": "https://id.cloud.test:47443",
         "username": "P-770012",
         "password": "Typed-Pass-4711!"
       }

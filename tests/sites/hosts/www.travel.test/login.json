@@ -1,7 +1,7 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "www.travel.localhost/login",
+  "id": "www.travel.test/login",
   "title": "Fernweh Travel: login that fights password managers (autocomplete=off, new-password on the user field, one-time-code on the password, random names)",
   "kind": "form",
   "categories": [
@@ -11,7 +11,7 @@
   ],
   "language": "en",
   "served": {
-    "origin": "https://www.travel.localhost:47443",
+    "origin": "https://www.travel.test:47443",
     "path": "/login.html"
   },
   "render": "static",
@@ -67,7 +67,7 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
-        "origin": "https://www.travel.localhost:47443",
+        "origin": "https://www.travel.test:47443",
         "username": "new.person@example.test",
         "password": "Typed-Pass-4711!"
       }

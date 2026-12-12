@@ -1,7 +1,7 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "community.forum.localhost/profil",
+  "id": "community.forum.test/profil",
   "title": "Gartenforum: profile form; new password first, current password last, pre-filled e-mail",
   "description": "The order of the password fields is the reverse of the usual one: new, confirm, then current.",
   "kind": "form",
@@ -13,7 +13,7 @@
   ],
   "language": "de",
   "served": {
-    "origin": "https://community.forum.localhost:47443",
+    "origin": "https://community.forum.test:47443",
     "path": "/profil.html"
   },
   "render": "static",
@@ -119,7 +119,7 @@
       "detection": "form-submit",
       "prompt": {
         "type": "update",
-        "origin": "https://community.forum.localhost:47443",
+        "origin": "https://community.forum.test:47443",
         "password": "Brand-New-Pass-2027!",
         "item": "login.forum"
       }

@@ -1,7 +1,7 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "www.mail.localhost/verify",
+  "id": "www.mail.test/verify",
   "title": "Postfach Mail: authenticator code in one field (autocomplete one-time-code)",
   "kind": "form",
   "categories": [
@@ -11,7 +11,7 @@
   ],
   "language": "en",
   "served": {
-    "origin": "https://www.mail.localhost:47443",
+    "origin": "https://www.mail.test:47443",
     "path": "/verify.html"
   },
   "render": "static",
@@ -57,10 +57,11 @@
           "css": "#totp-form button"
         }
       ],
-      "detection": "none",
+      "detection": "form-submit",
       "prompt": {
         "type": "none"
-      }
+      },
+      "note": "Only a one-time code is submitted; codes are never offered for saving (ADR 0203)."
     }
   ]
 }

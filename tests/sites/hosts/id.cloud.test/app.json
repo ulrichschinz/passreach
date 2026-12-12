@@ -1,7 +1,7 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "id.cloud.localhost/app",
+  "id": "id.cloud.test/app",
   "title": "Stratus single-page app: login rendered by script, sent with fetch, then History API navigation without page load",
   "description": "There is no <form>. After a successful fetch the app calls history.pushState and replaces the view, so the password field disappears from the DOM without any navigation.",
   "kind": "form",
@@ -13,11 +13,11 @@
   ],
   "language": "en",
   "served": {
-    "origin": "https://id.cloud.localhost:47443",
+    "origin": "https://id.cloud.test:47443",
     "path": "/app.html"
   },
   "render": "scripted",
-  "renderNote": "All fields are created by script on load.",
+  "renderNote": "All fields are created by script on load. A reload of /workspace is served by app.html (hosts/id.cloud.test/_routes.json).",
   "fields": [
     {
       "id": "user",
@@ -74,7 +74,7 @@
       "detection": "history-navigation",
       "prompt": {
         "type": "save",
-        "origin": "https://id.cloud.localhost:47443",
+        "origin": "https://id.cloud.test:47443",
         "username": "new.person@example.test",
         "password": "Typed-Pass-4711!"
       }
@@ -103,13 +103,14 @@
           "css": "#view-home"
         }
       ],
-      "detection": "field-removed",
+      "detection": "history-navigation",
       "prompt": {
         "type": "save",
-        "origin": "https://id.cloud.localhost:47443",
+        "origin": "https://id.cloud.test:47443",
         "username": "new.person@example.test",
         "password": "Typed-Pass-4711!"
-      }
+      },
+      "note": "Same mechanism as the click case: fetch, then history.pushState to /workspace, which also removes the password field."
     }
   ]
 }

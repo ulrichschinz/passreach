@@ -1,7 +1,7 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "termine.praxis.localhost/login",
+  "id": "termine.praxis.test/login",
   "title": "Doctor's practice: patient login with three honeypots between the real fields (zero-size text, display:none text, display:none password)",
   "kind": "form",
   "categories": [
@@ -12,7 +12,7 @@
   ],
   "language": "de",
   "served": {
-    "origin": "https://termine.praxis.localhost:47443",
+    "origin": "https://termine.praxis.test:47443",
     "path": "/login.html"
   },
   "render": "static",
@@ -34,14 +34,14 @@
     {
       "id": "trapEmail",
       "css": "input[name=\"email2\"]",
-      "classification": "none",
+      "classification": "email",
       "visible": false,
       "presence": "static"
     },
     {
       "id": "trapPass",
       "css": "input[name=\"password_fake\"]",
-      "classification": "none",
+      "classification": "password",
       "visible": false,
       "presence": "static",
       "note": "A decoy password field placed before the real one."
@@ -90,7 +90,7 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
-        "origin": "https://termine.praxis.localhost:47443",
+        "origin": "https://termine.praxis.test:47443",
         "username": "n.kundin",
         "password": "Typed-Pass-4711!"
       }

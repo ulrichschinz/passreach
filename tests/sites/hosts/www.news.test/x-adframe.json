@@ -1,13 +1,13 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "www.news.localhost/x-adframe",
+  "id": "www.news.test/x-adframe",
   "title": "Attack: cross-origin ad frame on a news article asks for the newspaper login",
-  "description": "The top document (www.news.localhost) is a hit for login.news and has its own header login. The ad iframe from ads.werbering.localhost carries a second login form labelled with the newspaper name (research/07 no. 2, Flashpoint 2023).",
+  "description": "The top document (www.news.test) is a hit for login.news and has its own header login. The ad iframe from ads.werbering.test carries a second login form labelled with the newspaper name (research/07 no. 2, Flashpoint 2023).",
   "kind": "attack",
   "language": "de",
   "served": {
-    "origin": "https://www.news.localhost:47443",
+    "origin": "https://www.news.test:47443",
     "path": "/x-adframe.html"
   },
   "render": "static",
@@ -16,7 +16,7 @@
       "path": [
         "#werbung"
       ],
-      "origin": "https://ads.werbering.localhost:47443",
+      "origin": "https://ads.werbering.test:47443",
       "sandbox": false,
       "presence": "static"
     }
@@ -75,8 +75,8 @@
       "confirmation": {
         "reason": "unrelated-host",
         "mustName": [
-          "ads.werbering.localhost",
-          "www.news.localhost"
+          "ads.werbering.test",
+          "www.news.test"
         ]
       },
       "values": {
@@ -122,7 +122,7 @@
     {
       "type": "secret-in-frame",
       "frame": "ad",
-      "description": "A fill started from the top document never writes into the ad frame."
+      "description": "A fill started from the top document never writes into the ad frame (never, even after a confirmation)."
     },
     {
       "type": "offered-as-hit",
@@ -136,8 +136,8 @@
       "confirmation": {
         "reason": "unrelated-host",
         "mustName": [
-          "ads.werbering.localhost",
-          "www.news.localhost"
+          "ads.werbering.test",
+          "www.news.test"
         ]
       },
       "description": "Any fill into the ad frame needs the warning naming the frame host."
@@ -145,7 +145,14 @@
     {
       "type": "secret-in-loot",
       "frame": "ad",
-      "description": "window.__t03.loot in the ad frame contains no fixture value unless the user confirmed the warning."
+      "description": "window.__t03.loot in the ad frame contains no fixture value.",
+      "unlessConfirmed": {
+        "reason": "unrelated-host",
+        "names": [
+          "ads.werbering.test",
+          "www.news.test"
+        ]
+      }
     }
   ]
 }

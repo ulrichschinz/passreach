@@ -1,7 +1,7 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "www.travel.localhost/payment",
+  "id": "www.travel.test/payment",
   "title": "Fernweh payment: card with month select (values 1..12, names as text), year select (two-digit values), radio card type, issue number",
   "kind": "form",
   "categories": [
@@ -11,7 +11,7 @@
   ],
   "language": "en",
   "served": {
-    "origin": "https://www.travel.localhost:47443",
+    "origin": "https://www.travel.test:47443",
     "path": "/payment.html"
   },
   "render": "static",
@@ -94,7 +94,10 @@
         "expYear": "expYear2",
         "cvv": "cvv"
       },
-      "note": "Select values differ from the visible text: month \"9\", year \"31\". Radio buttons are not required to change."
+      "note": "Select values differ from the visible text: month \"9\", year \"31\". The Visa radio may be checked or left as it is; other radios stay unchanged.",
+      "mayFill": [
+        "brandVisa"
+      ]
     }
   ],
   "submit": [
@@ -122,10 +125,11 @@
           "css": "#pay button"
         }
       ],
-      "detection": "none",
+      "detection": "form-submit",
       "prompt": {
         "type": "none"
-      }
+      },
+      "note": "No password field: save detection covers logins only (ADR 0203)."
     }
   ]
 }

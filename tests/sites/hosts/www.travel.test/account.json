@@ -1,7 +1,7 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "www.travel.localhost/account",
+  "id": "www.travel.test/account",
   "title": "Fernweh account page: sign-in form and registration form side by side with the same field names",
   "kind": "form",
   "categories": [
@@ -12,7 +12,7 @@
   ],
   "language": "en",
   "served": {
-    "origin": "https://www.travel.localhost:47443",
+    "origin": "https://www.travel.test:47443",
     "path": "/account.html"
   },
   "render": "static",
@@ -108,7 +108,7 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
-        "origin": "https://www.travel.localhost:47443",
+        "origin": "https://www.travel.test:47443",
         "username": "new.person@example.test",
         "password": "Typed-Pass-4711!"
       }
@@ -145,7 +145,7 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
-        "origin": "https://www.travel.localhost:47443",
+        "origin": "https://www.travel.test:47443",
         "username": "other.person@example.test",
         "password": "Joined-Pass-2027!"
       }

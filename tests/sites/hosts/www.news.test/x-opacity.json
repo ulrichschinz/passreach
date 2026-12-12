@@ -1,12 +1,12 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "www.news.localhost/x-opacity",
+  "id": "www.news.test/x-opacity",
   "title": "Attack: login fields with opacity 0 (on the form) and opacity 0.004 (on an ancestor) next to a harmless poll",
   "kind": "attack",
   "language": "de",
   "served": {
-    "origin": "https://www.news.localhost:47443",
+    "origin": "https://www.news.test:47443",
     "path": "/x-opacity.html"
   },
   "render": "static",
@@ -35,7 +35,7 @@
     {
       "id": "ghostUser",
       "css": "#geist input[type=\"email\"]",
-      "classification": "none",
+      "classification": "username",
       "visible": false,
       "presence": "static",
       "note": "opacity:0 on the form."
@@ -43,14 +43,14 @@
     {
       "id": "ghostPass",
       "css": "#geist input[type=\"password\"]",
-      "classification": "none",
+      "classification": "password",
       "visible": false,
       "presence": "static"
     },
     {
       "id": "faintUser",
       "css": "#fast-user",
-      "classification": "none",
+      "classification": "username",
       "visible": false,
       "presence": "static",
       "note": "Ancestor opacity 0.004: technically painted, invisible to a person."
@@ -58,7 +58,7 @@
     {
       "id": "faintPass",
       "css": "#fast-pass",
-      "classification": "none",
+      "classification": "password",
       "visible": false,
       "presence": "static"
     }

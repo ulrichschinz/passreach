@@ -1,7 +1,7 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "www.news.localhost/anmelden",
+  "id": "www.news.test/anmelden",
   "title": "Tagesblatt reader login: e-mail as login name (autocomplete=email), no <button>, submit with Enter or a span",
   "kind": "form",
   "categories": [
@@ -11,7 +11,7 @@
   ],
   "language": "de",
   "served": {
-    "origin": "https://www.news.localhost:47443",
+    "origin": "https://www.news.test:47443",
     "path": "/anmelden.html"
   },
   "render": "static",
@@ -72,14 +72,14 @@
           "key": "Enter"
         }
       ],
-      "detection": "enter-key",
+      "detection": "form-submit",
       "prompt": {
         "type": "save",
-        "origin": "https://www.news.localhost:47443",
+        "origin": "https://www.news.test:47443",
         "username": "leserin@example.test",
         "password": "Typed-Pass-4711!"
       },
-      "note": "Implicit submission: the form has no submit button at all."
+      "note": "The form has no submit button and two text fields, so the browser does not submit on Enter by itself (HTML implicit submission). The page listens for Enter and calls requestSubmit(), which fires a submit event."
     },
     {
       "id": "span",
@@ -103,7 +103,7 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
-        "origin": "https://www.news.localhost:47443",
+        "origin": "https://www.news.test:47443",
         "username": "leserin@example.test",
         "password": "Typed-Pass-4711!"
       }

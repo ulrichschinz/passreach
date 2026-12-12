@@ -1,7 +1,7 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "id.cloud.localhost/modal",
+  "id": "id.cloud.test/modal",
   "title": "Stratus landing page: login in a modal <dialog> that is closed on load; submit only with Enter",
   "description": "The fields are in the HTML but inside a closed dialog (not rendered) until \"Sign in\" is clicked. There is no visible submit button.",
   "kind": "form",
@@ -12,7 +12,7 @@
   ],
   "language": "en",
   "served": {
-    "origin": "https://id.cloud.localhost:47443",
+    "origin": "https://id.cloud.test:47443",
     "path": "/modal.html"
   },
   "render": "scripted",
@@ -92,7 +92,7 @@
       "detection": "enter-key",
       "prompt": {
         "type": "save",
-        "origin": "https://id.cloud.localhost:47443",
+        "origin": "https://id.cloud.test:47443",
         "username": "new.person@example.test",
         "password": "Typed-Pass-4711!"
       }

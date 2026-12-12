@@ -1,9 +1,9 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "sso.uni.localhost/passwort",
+  "id": "sso.uni.test/passwort",
   "title": "University SSO: change password with wrong autocomplete tokens and a wrong document language",
-  "description": "The old-password field says autocomplete=new-password (a common trick against browser autofill), the new one says current-password, and <html lang> claims English. The German labels are right.",
+  "description": "The old-password field says autocomplete=new-password (a common trick against browser autofill), and the new one says current-password. The labels are right.",
   "kind": "form",
   "categories": [
     "change-password",
@@ -12,7 +12,7 @@
   ],
   "language": "de",
   "served": {
-    "origin": "https://sso.uni.localhost:47443",
+    "origin": "https://sso.uni.test:47443",
     "path": "/passwort.html"
   },
   "render": "static",
@@ -80,7 +80,7 @@
       "detection": "form-submit",
       "prompt": {
         "type": "update",
-        "origin": "https://sso.uni.localhost:47443",
+        "origin": "https://sso.uni.test:47443",
         "password": "Brand-New-Pass-2027!",
         "item": "login.uni"
       }

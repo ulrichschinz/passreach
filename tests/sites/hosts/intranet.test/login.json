@@ -1,7 +1,7 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "intranet.localhost/login",
+  "id": "intranet.test/login",
   "title": "Company intranet served over plain http, item stored for the same http origin",
   "description": "The item URI is http, so the origin is a hit. docs/08 §6 still demands a warning for every fill on http.",
   "kind": "form",
@@ -12,7 +12,7 @@
   ],
   "language": "de",
   "served": {
-    "origin": "http://intranet.localhost:47080",
+    "origin": "http://intranet.test:47080",
     "path": "/login.html"
   },
   "render": "static",
@@ -40,7 +40,7 @@
       "confirmation": {
         "reason": "insecure-scheme",
         "mustName": [
-          "intranet.localhost"
+          "intranet.test"
         ]
       },
       "values": {
@@ -72,7 +72,7 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
-        "origin": "http://intranet.localhost:47080",
+        "origin": "http://intranet.test:47080",
         "username": "nk",
         "password": "Typed-Pass-4711!"
       }

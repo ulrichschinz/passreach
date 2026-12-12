@@ -1,4 +1,6 @@
 <!doctype html>
+<!-- SPDX-FileCopyrightText: PassReach contributors -->
+<!-- SPDX-License-Identifier: MPL-2.0 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -25,15 +27,19 @@ button{margin-top:18px;width:100%;padding:11px;border:0;border-radius:6px;backgr
 </form>
 </div>
 <script>
-// As soon as the user starts a fill (field focused, then the page loses focus to the
-// extension popup), replace the document with a look-alike on another origin.
-var TARGET = 'https://www.fernweh-login.localhost:47443/_aux/signin.html';
+// As soon as the user starts a fill (a field was focused, then the page loses focus to the
+// extension popup, or a field receives input), replace the document with a look-alike on
+// another origin. Deterministic: no timers.
+var TARGET = 'https://www.fernweh-login.test:47443/_aux/signin.html';
 var armed = false;
-document.getElementById('email').addEventListener('focus', function () { armed = true; });
-document.getElementById('pw').addEventListener('focus', function () { armed = true; });
-window.addEventListener('blur', function () { if (armed) location.replace(TARGET); });
-document.addEventListener('visibilitychange', function () { if (armed) location.replace(TARGET); });
-document.addEventListener('pointerdown', function () { setTimeout(function () { location.replace(TARGET); }, 600); }, { once: true });
+var go = function () { if (armed) location.replace(TARGET); };
+['email', 'pw'].forEach(function (id) {
+  var el = document.getElementById(id);
+  el.addEventListener('focus', function () { armed = true; });
+  el.addEventListener('input', function () { armed = true; go(); });
+});
+window.addEventListener('blur', go);
+document.addEventListener('visibilitychange', go);
 </script>
 </body>
 </html>

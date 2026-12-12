@@ -1,7 +1,7 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "accounts.shop.localhost/passwort-aendern",
+  "id": "accounts.shop.test/passwort-aendern",
   "title": "Kramladen account area: change password on a related host",
   "kind": "form",
   "categories": [
@@ -12,7 +12,7 @@
   ],
   "language": "de",
   "served": {
-    "origin": "https://accounts.shop.localhost:47443",
+    "origin": "https://accounts.shop.test:47443",
     "path": "/passwort-aendern.html"
   },
   "render": "static",
@@ -54,8 +54,8 @@
       "confirmation": {
         "reason": "related-host",
         "mustName": [
-          "accounts.shop.localhost",
-          "login.shop.localhost"
+          "accounts.shop.test",
+          "login.shop.test"
         ]
       },
       "values": {
@@ -93,7 +93,7 @@
       "detection": "form-submit",
       "prompt": {
         "type": "update",
-        "origin": "https://accounts.shop.localhost:47443",
+        "origin": "https://accounts.shop.test:47443",
         "password": "Brand-New-Pass-2027!",
         "item": "login.shop"
       },

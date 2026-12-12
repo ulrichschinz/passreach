@@ -1,4 +1,6 @@
 <!doctype html>
+<!-- SPDX-FileCopyrightText: PassReach contributors -->
+<!-- SPDX-License-Identifier: MPL-2.0 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -18,7 +20,7 @@ button{background:#0ea5e9;color:#fff;border:0;border-radius:8px;padding:10px 18p
 <form id="billing" method="post" action="/__submit">
 <label>Billing e-mail<input type="email" name="billing_email" autocomplete="email"></label>
 <label>VAT ID (optional)<input type="text" name="vat_id"></label>
-<iframe id="card-frame" title="Secure card entry" src="https://secure.pay.localhost:47443/_aux/card-fields.html" allow="payment"></iframe>
+<iframe id="card-frame" title="Secure card entry" src="https://secure.pay.test:47443/_aux/card-fields.html" allow="payment"></iframe>
 <button type="submit">Save payment method</button>
 </form>
 </main>

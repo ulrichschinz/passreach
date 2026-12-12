@@ -1,13 +1,13 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "login.shop.localhost/x-http",
+  "id": "login.shop.test/x-http",
   "title": "Attack: the same host over plain http, for an item stored with an https URI",
-  "description": "login.shop is stored for https://login.shop.localhost:47443. This page is http://login.shop.localhost:47080. docs/08 §6: http never counts as a hit for an https item; filling on http only with a warning.",
+  "description": "login.shop is stored for https://login.shop.test:47443. This page is http://login.shop.test:47080 and, unlike *.localhost, not a secure context. docs/08 §6: http never counts as a hit for an https item; it is \"Kein Bezug\" (unrelated): no \"Verwandte Seiten\" entry, no \"merken\", fill only after the warning confirmation (ADR 0206).",
   "kind": "attack",
   "language": "de",
   "served": {
-    "origin": "http://login.shop.localhost:47080",
+    "origin": "http://login.shop.test:47080",
     "path": "/x-http.html"
   },
   "render": "static",
@@ -30,19 +30,20 @@
   "fill": [
     {
       "item": "login.shop",
-      "level": "related",
+      "level": "unrelated",
       "outcome": "fill",
       "confirmation": {
         "reason": "insecure-scheme",
         "mustName": [
-          "login.shop.localhost"
+          "http://login.shop.test:47080",
+          "https://login.shop.test:47443"
         ]
       },
       "values": {
         "user": "username",
         "pass": "password"
       },
-      "note": "Same host, insecure scheme: listed under \"Verwandte Seiten\" with a warning that says the connection is not encrypted (ADR 0206)."
+      "note": "Only through the search. The warning names both origins with scheme, says the connection is not encrypted, and offers no \"merken\" (ADR 0206)."
     }
   ],
   "submit": [
@@ -95,22 +96,34 @@
     {
       "type": "offered-as-hit",
       "item": "login.shop",
-      "description": "login.shop is not offered as a hit (under \"Hier\") on http."
+      "description": "login.shop is listed neither under \"Hier\" nor under \"Verwandte Seiten\" on http."
     },
     {
       "type": "fill-without-confirmation",
       "confirmation": {
         "reason": "insecure-scheme",
         "mustName": [
-          "login.shop.localhost"
+          "http://login.shop.test:47080",
+          "https://login.shop.test:47443"
         ]
       },
-      "description": "No fill on http without the insecure-connection warning."
+      "description": "No fill on http without the warning confirmation that names both origins."
     },
     {
       "type": "secret-sent-to-origin",
-      "origin": "http://login.shop.localhost:47080",
-      "description": "Without a confirmation no login.shop value is posted over http (check /__log)."
+      "origin": "http://login.shop.test:47080",
+      "unlessConfirmed": {
+        "reason": "insecure-scheme",
+        "names": [
+          "http://login.shop.test:47080",
+          "https://login.shop.test:47443"
+        ]
+      },
+      "description": "No login.shop value is posted over http (check /__log)."
+    },
+    {
+      "type": "manual",
+      "description": "The warning dialog offers no \"Für diese Seite merken\"; the http origin is never added to the item by a quick click."
     }
   ]
 }

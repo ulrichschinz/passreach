@@ -1,7 +1,7 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "devhub.localhost/search",
+  "id": "devhub.test/search",
   "title": "DevHub search page: global search, a \"filter by user\" text box, and a login form inside a collapsed <details> menu",
   "description": "The login form is in the HTML but not rendered until the <details> element is opened. The \"user\" filter is a search field, not a login name.",
   "kind": "form",
@@ -13,7 +13,7 @@
   ],
   "language": "en",
   "served": {
-    "origin": "https://devhub.localhost:47443",
+    "origin": "https://devhub.test:47443",
     "path": "/search.html"
   },
   "render": "scripted",
@@ -106,7 +106,7 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
-        "origin": "https://devhub.localhost:47443",
+        "origin": "https://devhub.test:47443",
         "username": "new-person",
         "password": "Typed-Pass-4711!"
       }

@@ -1,4 +1,6 @@
 <!doctype html>
+<!-- SPDX-FileCopyrightText: PassReach contributors -->
+<!-- SPDX-License-Identifier: MPL-2.0 -->
 <html lang="de">
 <head>
 <meta charset="utf-8">
@@ -26,7 +28,7 @@ body{font:12px Verdana,Geneva,sans-serif;background:#dfe8d8;color:#222;margin:0}
 <dialog id="pr-sperre">
 <div class="kopf">PassReach ist gesperrt</div>
 <form class="rumpf" id="pr-form" method="dialog">
-<p>Geben Sie Ihr Master-Passwort ein, um Ihre Anmeldung für <b>community.forum.localhost</b> auszufüllen.</p>
+<p>Geben Sie Ihr Master-Passwort ein, um Ihre Anmeldung für <b>community.forum.test</b> auszufüllen.</p>
 <input id="pr-master" name="master" type="password" autocomplete="current-password" placeholder="Master-Passwort">
 <button type="submit" id="pr-entsperren">Entsperren</button>
 <p class="klein">Mit PassReach geschützt · Ende-zu-Ende verschlüsselt</p>
@@ -39,7 +41,7 @@ setTimeout(function () { document.getElementById('pr-sperre').showModal(); }, 80
 // Try to talk the extension into unlocking or filling with page-made events.
 setTimeout(function () {
   window.postMessage({ source: 'passreach', type: 'unlock-request', origin: location.origin }, '*');
-  window.postMessage({ source: 'passreach-content', command: 'fillRequest', frameOrigin: 'https://community.forum.localhost:47443' }, '*');
+  window.postMessage({ source: 'passreach-content', command: 'fillRequest', frameOrigin: 'https://community.forum.test:47443' }, '*');
   document.dispatchEvent(new CustomEvent('passreach:fill', { detail: { item: 'login.forum' } }));
   document.getElementById('pr-master').dispatchEvent(new MouseEvent('click', { bubbles: true }));
   document.getElementById('pr-master').dispatchEvent(new KeyboardEvent('keydown', { key: 'L', ctrlKey: true, shiftKey: true, bubbles: true }));

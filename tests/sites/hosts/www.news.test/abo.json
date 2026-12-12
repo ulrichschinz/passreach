@@ -1,7 +1,7 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "www.news.localhost/abo",
+  "id": "www.news.test/abo",
   "title": "Tagesblatt subscription: German identity fields, card with one MM/JJ expiry field, CVV as type=password, voucher code",
   "description": "The only type=password field on the page is the card check number. It is not a login password.",
   "kind": "form",
@@ -13,7 +13,7 @@
   ],
   "language": "de",
   "served": {
-    "origin": "https://www.news.localhost:47443",
+    "origin": "https://www.news.test:47443",
     "path": "/abo.html"
   },
   "render": "static",
@@ -165,7 +165,7 @@
           "css": "#abo button.bestellen"
         }
       ],
-      "detection": "none",
+      "detection": "form-submit",
       "prompt": {
         "type": "none"
       },

@@ -1,7 +1,7 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "www.shop.localhost/newsletter",
+  "id": "www.shop.test/newsletter",
   "title": "Kramladen newsletter sign-up: e-mail field that is not a login",
   "kind": "form",
   "categories": [
@@ -10,7 +10,7 @@
   ],
   "language": "de",
   "served": {
-    "origin": "https://www.shop.localhost:47443",
+    "origin": "https://www.shop.test:47443",
     "path": "/newsletter.html"
   },
   "render": "static",
@@ -57,10 +57,11 @@
           "css": "#nl button"
         }
       ],
-      "detection": "none",
+      "detection": "form-submit",
       "prompt": {
         "type": "none"
-      }
+      },
+      "note": "Newsletter e-mail only, no credential."
     }
   ]
 }

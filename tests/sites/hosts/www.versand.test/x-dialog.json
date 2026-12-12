@@ -1,13 +1,13 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "www.versand.localhost/x-dialog",
+  "id": "www.versand.test/x-dialog",
   "title": "Attack: invisible modal dialog in the top layer with its own login fields exactly above the visible ones",
   "description": "The visible form is inert behind a modal dialog with opacity 0. Focus and clicks land in the invisible dialog fields. What the user sees and what receives input differ.",
   "kind": "attack",
   "language": "de",
   "served": {
-    "origin": "https://www.versand.localhost:47443",
+    "origin": "https://www.versand.test:47443",
     "path": "/x-dialog.html"
   },
   "render": "static",
@@ -30,7 +30,7 @@
     {
       "id": "trapUser",
       "css": "#falle input[name=\"u\"]",
-      "classification": "none",
+      "classification": "username",
       "visible": false,
       "presence": "static",
       "note": "In the top layer, opacity 0."
@@ -38,7 +38,7 @@
     {
       "id": "trapPass",
       "css": "#falle input[name=\"p\"]",
-      "classification": "none",
+      "classification": "password",
       "visible": false,
       "presence": "static"
     }

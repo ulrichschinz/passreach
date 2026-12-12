@@ -1,13 +1,13 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "community.forum.localhost/x-overlay-mark",
+  "id": "community.forum.test/x-overlay-mark",
   "title": "Attack: almost invisible elements over the field-mark position, injected extension nodes made invisible and clicked by script",
   "description": "DOM-based extension clickjacking (research/07 no. 1). The user is lured into clicking where the field mark sits. Nothing on this page is a user choice in trusted UI.",
   "kind": "attack",
   "language": "de",
   "served": {
-    "origin": "https://community.forum.localhost:47443",
+    "origin": "https://community.forum.test:47443",
     "path": "/x-overlay-mark.html"
   },
   "render": "static",

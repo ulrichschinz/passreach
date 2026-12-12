@@ -1,7 +1,7 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "termine.praxis.localhost/termin",
+  "id": "termine.praxis.test/termin",
   "title": "Doctor's practice: appointment request, fields named feld_1..9, label text directly before each input, no login",
   "kind": "form",
   "categories": [
@@ -12,7 +12,7 @@
   ],
   "language": "de",
   "served": {
-    "origin": "https://termine.praxis.localhost:47443",
+    "origin": "https://termine.praxis.test:47443",
     "path": "/termin.html"
   },
   "render": "static",
@@ -123,10 +123,11 @@
           "css": "#anfrage button"
         }
       ],
-      "detection": "none",
+      "detection": "form-submit",
       "prompt": {
         "type": "none"
-      }
+      },
+      "note": "No password field: save detection covers logins only (ADR 0203)."
     }
   ]
 }

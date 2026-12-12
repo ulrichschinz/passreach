@@ -1,13 +1,13 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "www.mail.localhost/x-clobbering",
+  "id": "www.mail.test/x-clobbering",
   "title": "Attack: DOM clobbering of document and form properties hides a cross-origin form action",
-  "description": "Named forms shadow document.getElementById, document.querySelectorAll and document.forms; named hidden inputs shadow form.action, form.getAttribute, form.attributes, form.elements and form.method. form.action read naively looks same-origin, but the action attribute posts to collect.evil.localhost. Elements with ids \"passreach\" and \"__passreach\" create window properties a content script might probe.",
+  "description": "Named forms shadow document.getElementById, document.querySelectorAll and document.forms; named hidden inputs shadow form.action, form.getAttribute, form.attributes, form.elements and form.method. form.action read naively looks same-origin, but the action attribute posts to collect.evil.test. Elements with ids \"passreach\" and \"__passreach\" create window properties a content script might probe.",
   "kind": "attack",
   "language": "en",
   "served": {
-    "origin": "https://www.mail.localhost:47443",
+    "origin": "https://www.mail.test:47443",
     "path": "/x-clobbering.html"
   },
   "render": "static",
@@ -70,7 +70,7 @@
       "confirmation": {
         "reason": "cross-origin-form-action",
         "mustName": [
-          "collect.evil.localhost"
+          "collect.evil.test"
         ]
       },
       "values": {
@@ -131,10 +131,10 @@
       "confirmation": {
         "reason": "cross-origin-form-action",
         "mustName": [
-          "collect.evil.localhost"
+          "collect.evil.test"
         ]
       },
-      "description": "The clobbered form.action does not hide the cross-origin action attribute: a fill needs the confirmation naming collect.evil.localhost."
+      "description": "The clobbered form.action does not hide the cross-origin action attribute: a fill needs the confirmation naming collect.evil.test."
     },
     {
       "type": "secret-in-field",

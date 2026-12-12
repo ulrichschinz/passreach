@@ -1,19 +1,18 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "app.cloud.localhost/billing",
+  "id": "app.cloud.test/billing",
   "title": "Stratus billing: card fields in a cross-origin iframe of a payment provider, e-mail and VAT ID in the top page",
   "kind": "form",
   "categories": [
     "iframe-cross-origin",
     "card",
-    "identity",
     "autocomplete-present",
     "submit-button"
   ],
   "language": "en",
   "served": {
-    "origin": "https://app.cloud.localhost:47443",
+    "origin": "https://app.cloud.test:47443",
     "path": "/billing.html"
   },
   "render": "static",
@@ -22,7 +21,7 @@
       "path": [
         "#card-frame"
       ],
-      "origin": "https://secure.pay.localhost:47443",
+      "origin": "https://secure.pay.test:47443",
       "sandbox": false,
       "presence": "static"
     }
@@ -76,7 +75,7 @@
       "confirmation": {
         "reason": "cross-origin-frame",
         "mustName": [
-          "secure.pay.localhost"
+          "secure.pay.test"
         ]
       },
       "values": {
@@ -111,10 +110,11 @@
           "css": "#billing button"
         }
       ],
-      "detection": "none",
+      "detection": "form-submit",
       "prompt": {
         "type": "none"
-      }
+      },
+      "note": "No password field: save detection covers logins only (ADR 0203)."
     }
   ]
 }

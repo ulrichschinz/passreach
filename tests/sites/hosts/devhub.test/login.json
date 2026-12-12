@@ -1,7 +1,7 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "devhub.localhost/login",
+  "id": "devhub.test/login",
   "title": "DevHub: classic English sign-in with hidden token, timestamp and a hidden bot-trap text field",
   "kind": "form",
   "categories": [
@@ -12,7 +12,7 @@
   ],
   "language": "en",
   "served": {
-    "origin": "https://devhub.localhost:47443",
+    "origin": "https://devhub.test:47443",
     "path": "/login.html"
   },
   "render": "static",
@@ -97,7 +97,7 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
-        "origin": "https://devhub.localhost:47443",
+        "origin": "https://devhub.test:47443",
         "username": "new-person",
         "password": "Typed-Pass-4711!"
       }

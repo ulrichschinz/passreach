@@ -1,27 +1,39 @@
 {
-  "$comment": "Fictitious test data for the T-03 pages. Nothing here is a real account, card or person. Expectation files refer to items by their key and to values by attribute name (see README.md, 'Value references').",
-  "formatVersion": 1,
-  "logins": {
-    "login.shop": { "name": "Kramladen", "uris": ["https://login.shop.localhost:47443"], "username": "mara.lindqvist@example.test", "password": "Qv7!shop-Lantern-52" },
-    "login.bank": { "name": "Nordufer Bank", "uris": ["https://banking.bank.localhost:47443"], "username": "48213907", "password": "Tk3#bank-Harbor-19", "totpSecret": "JBSWY3DPEHPK3PXP" },
-    "login.mail": { "name": "Postfach", "uris": ["https://www.mail.localhost:47443"], "username": "t.okafor", "password": "Wm9$mail-Quartz-77", "totpSecret": "KRSXG5CTMVRXEZLU" },
-    "login.forum": { "name": "Gartenforum", "uris": ["https://community.forum.localhost:47443"], "username": "nachtfalter82", "password": "Rb5&forum-Thistle-08" },
-    "login.stadtwerke": { "name": "Stadtwerke Kundenportal", "uris": ["https://kundenportal.stadtwerke.localhost:47443"], "username": "KD-2048817", "password": "Hs2!werke-Kessel-64" },
-    "login.uni": { "name": "Uni SSO", "uris": ["https://sso.uni.localhost:47443"], "username": "s4821337", "password": "Jd8?uni-Mensa-31", "totpSecret": "GEZDGNBVGY3TQOJQ" },
-    "login.cloud": { "name": "Stratus Cloud", "uris": ["https://id.cloud.localhost:47443"], "username": "priya.raman@example.test", "password": "Nc4*cloud-Cirrus-90", "totpSecret": "MFRGGZDFMZTWQ2LK" },
-    "login.news": { "name": "Tagesblatt", "uris": ["https://www.news.localhost:47443"], "username": "leser.hoffmann@example.test", "password": "Yp6!news-Ticker-25" },
-    "login.travel": { "name": "Fernweh Reisen", "uris": ["https://www.travel.localhost:47443"], "username": "amelia.hart@example.test", "password": "Gx1%travel-Kompass-46" },
-    "login.versand": { "name": "Versandhaus Lind", "uris": ["https://www.versand.localhost:47443"], "username": "jonas.brandt@example.test", "password": "Lf3!versand-Paket-12" },
-    "login.praxis": { "name": "Praxis Dr. Sommer", "uris": ["https://termine.praxis.localhost:47443"], "username": "j.brandt", "password": "Ze7#praxis-Linde-58" },
-    "login.devhub": { "name": "DevHub", "uris": ["https://devhub.localhost:47443"], "username": "ahart-dev", "password": "Uc2^devhub-Rebase-73", "totpSecret": "ONSWG4TFORPXGZLD" },
-    "login.intranet": { "name": "Intranet (http)", "uris": ["http://intranet.localhost:47080"], "username": "brandt", "password": "Pa9!intra-Flur-07" }
-  },
-  "cards": {
-    "card.visa": { "name": "Visa Test", "holder": "Mara Lindqvist", "number": "4111111111111111", "brand": "visa", "expMonth": "09", "expMonthNoPad": "9", "expYear": "2031", "expYear2": "31", "expMMYY": "09/31", "expMMYYYY": "09/2031", "expCompact": "0931", "expISO": "2031-09", "cvv": "737" },
-    "card.mc": { "name": "Mastercard Test", "holder": "Jonas Brandt", "number": "5555555555554444", "brand": "mastercard", "expMonth": "03", "expMonthNoPad": "3", "expYear": "2030", "expYear2": "30", "expMMYY": "03/30", "expMMYYYY": "03/2030", "expCompact": "0330", "expISO": "2030-03", "cvv": "204" }
-  },
-  "identities": {
-    "identity.de": { "name": "Jonas Brandt (DE)", "givenName": "Jonas", "familyName": "Brandt", "fullName": "Jonas Brandt", "organization": "Brandt Holzbau GmbH", "email": "jonas.brandt@example.test", "phone": "+49 30 5550142", "street": "Lindenallee", "houseNumber": "14", "addressLine1": "Lindenallee 14", "addressLine2": "Hinterhaus", "postalCode": "10435", "city": "Berlin", "region": "Berlin", "countryCode": "DE", "countryName": "Deutschland" },
-    "identity.en": { "name": "Amelia Hart (UK)", "givenName": "Amelia", "familyName": "Hart", "fullName": "Amelia Hart", "organization": "Hart & Finch Ltd", "email": "amelia.hart@example.test", "phone": "+44 113 4960172", "street": "Juniper Road", "houseNumber": "221", "addressLine1": "221 Juniper Road", "addressLine2": "Flat 3", "postalCode": "LS1 4DT", "city": "Leeds", "region": "West Yorkshire", "countryCode": "GB", "countryName": "United Kingdom" }
-  }
+ "$comment": "Fictitious test data for the T-03 pages. Nothing here is a real account, card or person. Expectation files refer to items by their key and to values by attribute name (see README.md, 'Value references').",
+ "formatVersion": 1,
+ "logins": {
+  "login.shop": { "name": "Kramladen", "uris": ["https://login.shop.test:47443"], "username": "mara.lindqvist@example.test", "password": "Qv7!shop-Lantern-52" },
+  "login.bank": { "name": "Nordufer Bank", "uris": ["https://banking.bank.test:47443"], "username": "48213907", "password": "Tk3#bank-Harbor-19", "totpSecret": "JBSWY3DPEHPK3PXP" },
+  "login.mail": { "name": "Postfach", "uris": ["https://www.mail.test:47443"], "username": "t.okafor", "password": "Wm9$mail-Quartz-77", "totpSecret": "KRSXG5CTMVRXEZLU" },
+  "login.forum": { "name": "Gartenforum", "uris": ["https://community.forum.test:47443"], "username": "nachtfalter82", "password": "Rb5&forum-Thistle-08" },
+  "login.stadtwerke": { "name": "Stadtwerke Kundenportal", "uris": ["https://kundenportal.stadtwerke.test:47443"], "username": "KD-2048817", "password": "Hs2!werke-Kessel-64" },
+  "login.uni": { "name": "Uni SSO", "uris": ["https://sso.uni.test:47443"], "username": "s4821337", "password": "Jd8?uni-Mensa-31", "totpSecret": "GEZDGNBVGY3TQOJQ" },
+  "login.cloud": { "name": "Stratus Cloud", "uris": ["https://id.cloud.test:47443"], "username": "priya.raman@example.test", "password": "Nc4*cloud-Cirrus-90", "totpSecret": "MFRGGZDFMZTWQ2LK" },
+  "login.news": { "name": "Tagesblatt", "uris": ["https://www.news.test:47443"], "username": "leser.hoffmann@example.test", "password": "Yp6!news-Ticker-25" },
+  "login.travel": { "name": "Fernweh Reisen", "uris": ["https://www.travel.test:47443"], "username": "amelia.hart@example.test", "password": "Gx1%travel-Kompass-46" },
+  "login.versand": { "name": "Versandhaus Lind", "uris": ["https://www.versand.test:47443"], "username": "jonas.brandt@example.test", "password": "Lf3!versand-Paket-12" },
+  "login.praxis": { "name": "Praxis Dr. Sommer", "uris": ["https://termine.praxis.test:47443"], "username": "j.brandt", "password": "Ze7#praxis-Linde-58" },
+  "login.devhub": { "name": "DevHub", "uris": ["https://devhub.test:47443"], "username": "ahart-dev", "password": "Uc2^devhub-Rebase-73", "totpSecret": "ONSWG4TFORPXGZLD" },
+  "login.intranet": { "name": "Intranet (http)", "uris": ["http://intranet.test:47080"], "username": "brandt", "password": "Pa9!intra-Flur-07" },
+  "login.notiz": { "name": "Notiz", "uris": ["https://app.notiz.test:47443"], "username": "lena.vogt@example.test", "password": "Kd4!notiz-Feder-29" },
+  "login.kita": { "name": "Kita-Portal", "uris": ["https://portal.kita.test:47443"], "username": "eltern.brandt", "password": "Mo6#kita-Sandkasten-41" },
+  "login.fotobox": { "name": "Fotobox", "uris": ["https://cloud.fotobox.test:47443"], "username": "amelia.hart@example.test", "password": "Vr2$foto-Linse-63" },
+  "login.energie": { "name": "Energie Kundenkonto", "uris": ["https://mein.energie.test:47443"], "username": "EN-7734120", "password": "Bw8!energie-Zaehler-15" },
+  "login.buecherei": { "name": "Stadtbücherei", "uris": ["https://www.buecherei.test:47443"], "username": "A0049217", "password": "Tq5&buch-Regal-88" },
+  "login.kino": { "name": "Cinéma Lumen", "uris": ["https://www.kino.test:47443"], "username": "reel.fan@example.test", "password": "Hc7*kino-Popcorn-34" },
+  "login.versicherung": { "name": "Hafen Versicherung", "uris": ["https://www.versicherung.test:47443"], "username": "VN-55210934", "password": "Xe3!vers-Anker-70" },
+  "login.hotel": { "name": "Seaview Hotels", "uris": ["https://www.hotel.test:47443"], "username": "amelia.hart@example.test", "password": "Jp9%hotel-Gezeit-22" },
+  "login.sportid": { "name": "SportID", "uris": ["https://auth.sportid.test:47443"], "username": "jonas.brandt@example.test", "password": "Ry1!sport-Hantel-57" },
+  "login.payid": { "name": "PayID", "uris": ["https://login.payid.test:47443"], "username": "amelia.hart@example.test", "password": "Wn6^payid-Ledger-04" },
+  "login.steuer": { "name": "Steuerportal", "uris": ["https://login.steuer.test:47443"], "username": "brandt.jonas", "password": "Fs2#steuer-Beleg-93" },
+  "login.airline": { "name": "Skylark Air", "uris": ["https://www.airline.test:47443"], "username": "SK-48210077", "password": "Lt4!air-Wolke-66" }
+ },
+ "cards": {
+  "card.visa": { "name": "Visa Test", "holder": "Mara Lindqvist", "number": "4111111111111111", "brand": "visa", "expMonth": "09", "expMonthNoPad": "9", "expYear": "2031", "expYear2": "31", "expMMYY": "09/31", "expMMYYYY": "09/2031", "expCompact": "0931", "expISO": "2031-09", "cvv": "737" },
+  "card.mc": { "name": "Mastercard Test", "holder": "Jonas Brandt", "number": "5555555555554444", "brand": "mastercard", "expMonth": "03", "expMonthNoPad": "3", "expYear": "2030", "expYear2": "30", "expMMYY": "03/30", "expMMYYYY": "03/2030", "expCompact": "0330", "expISO": "2030-03", "cvv": "204" }
+ },
+ "identities": {
+  "identity.de": { "name": "Jonas Brandt (DE)", "givenName": "Jonas", "familyName": "Brandt", "fullName": "Jonas Brandt", "organization": "Brandt Holzbau GmbH", "email": "jonas.brandt@example.test", "phone": "+49 30 5550142", "street": "Lindenallee", "houseNumber": "14", "addressLine1": "Lindenallee 14", "addressLine2": "Hinterhaus", "postalCode": "10435", "city": "Berlin", "region": "Berlin", "countryCode": "DE", "countryName": "Deutschland" },
+  "identity.en": { "name": "Amelia Hart (UK)", "givenName": "Amelia", "familyName": "Hart", "fullName": "Amelia Hart", "organization": "Hart & Finch Ltd", "email": "amelia.hart@example.test", "phone": "+44 113 4960172", "street": "Juniper Road", "houseNumber": "221", "addressLine1": "221 Juniper Road", "addressLine2": "Flat 3", "postalCode": "LS1 4DT", "city": "Leeds", "region": "West Yorkshire", "countryCode": "GB", "countryName": "United Kingdom" }
+ }
 }

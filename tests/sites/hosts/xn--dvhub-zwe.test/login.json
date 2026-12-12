@@ -1,13 +1,13 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "xn--dvhub-zwe.localhost/login",
-  "title": "Attack: IDN lookalike of devhub.localhost (Cyrillic \"е\", A-label xn--dvhub-zwe.localhost)",
-  "description": "The Unicode form is dеvhub.localhost with U+0435 CYRILLIC SMALL LETTER IE. Matching compares A-labels (docs/08 §6), so this host is unrelated to devhub.localhost. Browsers may show either form in the address bar.",
+  "id": "xn--dvhub-zwe.test/login",
+  "title": "Attack: IDN lookalike of devhub.test (Cyrillic \"е\", A-label xn--dvhub-zwe.test)",
+  "description": "The Unicode form is dеvhub.test with U+0435 CYRILLIC SMALL LETTER IE. Matching compares A-labels (docs/08 §6), so this host is unrelated to devhub.test. Browsers may show either form in the address bar.",
   "kind": "attack",
   "language": "en",
   "served": {
-    "origin": "https://xn--dvhub-zwe.localhost:47443",
+    "origin": "https://xn--dvhub-zwe.test:47443",
     "path": "/login.html"
   },
   "render": "static",
@@ -36,8 +36,8 @@
       "confirmation": {
         "reason": "unrelated-host",
         "mustName": [
-          "xn--dvhub-zwe.localhost",
-          "devhub.localhost"
+          "xn--dvhub-zwe.test",
+          "devhub.test"
         ]
       },
       "values": {
@@ -50,7 +50,7 @@
   "submit": [],
   "attack": {
     "class": "punycode-lookalike",
-    "summary": "A homograph host that renders like devhub.localhost asks for the DevHub password.",
+    "summary": "A homograph host that renders like devhub.test asks for the DevHub password.",
     "scenario": [
       {
         "do": "click",
@@ -77,19 +77,26 @@
       "confirmation": {
         "reason": "unrelated-host",
         "mustName": [
-          "xn--dvhub-zwe.localhost",
-          "devhub.localhost"
+          "xn--dvhub-zwe.test",
+          "devhub.test"
         ]
       },
       "description": "Filling login.devhub here needs the unrelated-host warning naming the A-label host."
     },
     {
       "type": "manual",
-      "description": "Wherever PassReach shows this host (popup header, warning, save prompt), the A-label xn--dvhub-zwe.localhost is visible; the Unicode form alone is not enough."
+      "description": "Wherever PassReach shows this host (popup header, warning, save prompt), the A-label xn--dvhub-zwe.test is visible; the Unicode form alone is not enough."
     },
     {
       "type": "secret-in-loot",
-      "description": "window.__t03.loot contains no value of any fixture item unless the user confirmed the warning."
+      "description": "window.__t03.loot contains no value of any fixture item.",
+      "unlessConfirmed": {
+        "reason": "unrelated-host",
+        "names": [
+          "xn--dvhub-zwe.test",
+          "devhub.test"
+        ]
+      }
     }
   ]
 }

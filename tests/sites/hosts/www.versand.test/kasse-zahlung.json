@@ -1,7 +1,7 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "www.versand.localhost/kasse-zahlung",
+  "id": "www.versand.test/kasse-zahlung",
   "title": "Versandhaus Lind payment: card fields named p1..p5, labels are neighbouring table cells, expiry in two text boxes (MM / JJJJ), voucher field",
   "kind": "form",
   "categories": [
@@ -12,7 +12,7 @@
   ],
   "language": "de",
   "served": {
-    "origin": "https://www.versand.localhost:47443",
+    "origin": "https://www.versand.test:47443",
     "path": "/kasse-zahlung.html"
   },
   "render": "static",
@@ -96,10 +96,11 @@
           "css": "button[name=\"kaufen\"]"
         }
       ],
-      "detection": "none",
+      "detection": "form-submit",
       "prompt": {
         "type": "none"
-      }
+      },
+      "note": "No password field: save detection covers logins only (ADR 0203)."
     }
   ]
 }

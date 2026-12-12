@@ -1,7 +1,7 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "banking.bank.localhost/anmelden",
+  "id": "banking.bank.test/anmelden",
   "title": "Nordufer Bank: login with account number and PIN, no autocomplete attributes",
   "kind": "form",
   "categories": [
@@ -11,7 +11,7 @@
   ],
   "language": "de",
   "served": {
-    "origin": "https://banking.bank.localhost:47443",
+    "origin": "https://banking.bank.test:47443",
     "path": "/anmelden.html"
   },
   "render": "static",
@@ -68,7 +68,7 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
-        "origin": "https://banking.bank.localhost:47443",
+        "origin": "https://banking.bank.test:47443",
         "username": "77001234",
         "password": "Typed-Pass-4711!"
       }

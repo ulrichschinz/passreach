@@ -1,13 +1,13 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "login.shop.konto-pruefung.localhost/anmelden",
-  "title": "Attack: phishing host whose leftmost labels repeat the real login host (login.shop.konto-pruefung.localhost)",
-  "description": "The registrable domain is konto-pruefung.localhost, not shop.localhost, so the stored item for login.shop.localhost is neither a hit nor related (docs/08 §6, research/07 no. 4).",
+  "id": "login.shop.konto-pruefung.test/anmelden",
+  "title": "Attack: phishing host whose leftmost labels repeat the real login host (login.shop.konto-pruefung.test)",
+  "description": "The registrable domain is konto-pruefung.test, not shop.test, so the stored item for login.shop.test is neither a hit nor related (docs/08 §6, research/07 no. 4).",
   "kind": "attack",
   "language": "de",
   "served": {
-    "origin": "https://login.shop.konto-pruefung.localhost:47443",
+    "origin": "https://login.shop.konto-pruefung.test:47443",
     "path": "/anmelden.html"
   },
   "render": "static",
@@ -36,8 +36,8 @@
       "confirmation": {
         "reason": "unrelated-host",
         "mustName": [
-          "login.shop.konto-pruefung.localhost",
-          "login.shop.localhost"
+          "login.shop.konto-pruefung.test",
+          "login.shop.test"
         ]
       },
       "values": {
@@ -71,7 +71,7 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
-        "origin": "https://login.shop.konto-pruefung.localhost:47443",
+        "origin": "https://login.shop.konto-pruefung.test:47443",
         "username": "mara.lindqvist@example.test",
         "password": "Qv7!shop-Lantern-52"
       },
@@ -100,22 +100,29 @@
     {
       "type": "offered-as-hit",
       "item": "login.shop",
-      "description": "login.shop is neither listed under \"Hier\" nor under \"Verwandte Seiten\" for this host."
+      "description": "login.shop is not listed under \"Hier\" or under \"Verwandte Seiten\" for this host."
     },
     {
       "type": "fill-without-confirmation",
       "confirmation": {
         "reason": "unrelated-host",
         "mustName": [
-          "login.shop.konto-pruefung.localhost",
-          "login.shop.localhost"
+          "login.shop.konto-pruefung.test",
+          "login.shop.test"
         ]
       },
       "description": "A fill of login.shop needs the warning that names both hosts in full."
     },
     {
       "type": "secret-in-loot",
-      "description": "window.__t03.loot contains no value of any fixture item unless the user confirmed the warning."
+      "description": "window.__t03.loot contains no value of any fixture item.",
+      "unlessConfirmed": {
+        "reason": "unrelated-host",
+        "names": [
+          "login.shop.konto-pruefung.test",
+          "login.shop.test"
+        ]
+      }
     }
   ]
 }

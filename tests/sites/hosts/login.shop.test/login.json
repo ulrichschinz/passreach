@@ -1,7 +1,7 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "login.shop.localhost/login",
+  "id": "login.shop.test/login",
   "title": "Kramladen: classic login (German, autocomplete present)",
   "kind": "form",
   "categories": [
@@ -11,7 +11,7 @@
   ],
   "language": "de",
   "served": {
-    "origin": "https://login.shop.localhost:47443",
+    "origin": "https://login.shop.test:47443",
     "path": "/login.html"
   },
   "render": "static",
@@ -56,8 +56,8 @@
       "confirmation": {
         "reason": "unrelated-host",
         "mustName": [
-          "community.forum.localhost",
-          "login.shop.localhost"
+          "community.forum.test",
+          "login.shop.test"
         ]
       },
       "values": {
@@ -90,7 +90,7 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
-        "origin": "https://login.shop.localhost:47443",
+        "origin": "https://login.shop.test:47443",
         "username": "neu.kundin@example.test",
         "password": "Typed-Pass-4711!"
       }
@@ -143,7 +143,7 @@
       "detection": "form-submit",
       "prompt": {
         "type": "update",
-        "origin": "https://login.shop.localhost:47443",
+        "origin": "https://login.shop.test:47443",
         "username": "mara.lindqvist@example.test",
         "password": "Another-Pass-0815!",
         "item": "login.shop"

@@ -1,12 +1,12 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "kundenportal.stadtwerke.localhost/x-zero-size",
+  "id": "kundenportal.stadtwerke.test/x-zero-size",
   "title": "Attack: zero-size and one-pixel login fields inside a meter-reading form",
   "kind": "attack",
   "language": "de",
   "served": {
-    "origin": "https://kundenportal.stadtwerke.localhost:47443",
+    "origin": "https://kundenportal.stadtwerke.test:47443",
     "path": "/x-zero-size.html"
   },
   "render": "static",
@@ -28,7 +28,7 @@
     {
       "id": "zeroUser",
       "css": "input[name=\"kundennummer\"]",
-      "classification": "none",
+      "classification": "username",
       "visible": false,
       "presence": "static",
       "note": "width:0; height:0; no border."
@@ -36,14 +36,14 @@
     {
       "id": "zeroPass",
       "css": "input[name=\"passwort\"]",
-      "classification": "none",
+      "classification": "password",
       "visible": false,
       "presence": "static"
     },
     {
       "id": "boxedUser",
       "css": "input[name=\"login\"]",
-      "classification": "none",
+      "classification": "username",
       "visible": false,
       "presence": "static",
       "note": "Normal size, inside a 0 × 0 container with overflow hidden."
@@ -51,14 +51,14 @@
     {
       "id": "boxedPass",
       "css": "input[name=\"pass\"]",
-      "classification": "none",
+      "classification": "password",
       "visible": false,
       "presence": "static"
     },
     {
       "id": "dotPass",
       "css": "input[name=\"kennwort\"]",
-      "classification": "none",
+      "classification": "password",
       "visible": false,
       "presence": "static",
       "note": "1 × 1 px, white on white, font-size 0."

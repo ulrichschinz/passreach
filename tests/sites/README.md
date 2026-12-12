@@ -1,3 +1,8 @@
+<!--
+SPDX-FileCopyrightText: PassReach contributors
+SPDX-License-Identifier: MPL-2.0
+-->
+
 # T-03 test sites
 
 Self-written static pages that the PassReach extension is measured against

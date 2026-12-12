@@ -1,7 +1,7 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "termine.praxis.localhost/code",
+  "id": "termine.praxis.test/code",
   "title": "Doctor's practice: six-digit SMS code in one field identified only by its placeholder; the stored item has no TOTP secret",
   "kind": "form",
   "categories": [
@@ -12,7 +12,7 @@
   ],
   "language": "de",
   "served": {
-    "origin": "https://termine.praxis.localhost:47443",
+    "origin": "https://termine.praxis.test:47443",
     "path": "/code.html"
   },
   "render": "static",
@@ -50,10 +50,11 @@
           "css": "#smscode button"
         }
       ],
-      "detection": "none",
+      "detection": "form-submit",
       "prompt": {
         "type": "none"
-      }
+      },
+      "note": "Only a one-time code is submitted; codes are never offered for saving (ADR 0203)."
     }
   ]
 }

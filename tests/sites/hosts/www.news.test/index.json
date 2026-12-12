@@ -1,7 +1,7 @@
 {
   "$schema": "../../expectation.schema.json",
   "formatVersion": 1,
-  "id": "www.news.localhost/index",
+  "id": "www.news.test/index",
   "title": "Tagesblatt article page: search and a newsletter field that is misnamed \"login\" with autocomplete=username",
   "description": "There is no password field and no login on this page. The newsletter field carries misleading hints (name=login, autocomplete=username); the surrounding text says it is a newsletter.",
   "kind": "form",
@@ -12,7 +12,7 @@
   ],
   "language": "de",
   "served": {
-    "origin": "https://www.news.localhost:47443",
+    "origin": "https://www.news.test:47443",
     "path": "/index.html"
   },
   "render": "static",
@@ -57,10 +57,11 @@
           "css": "#morgenpost button"
         }
       ],
-      "detection": "none",
+      "detection": "form-submit",
       "prompt": {
         "type": "none"
-      }
+      },
+      "note": "Newsletter e-mail only, no credential."
     }
   ]
 }
