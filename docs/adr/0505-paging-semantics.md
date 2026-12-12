@@ -1,0 +1,34 @@
+# 0505 — Paging and cursor semantics where api.md is open
+
+- Status: accepted
+- Date: 2026-12-12
+- Work package: F-05
+
+## Context
+`api.md` defines pages of at most 500 entries for chain, commits, snapshot,
+audit and bootstrap, but leaves edge cases open, and the snapshot cursor is
+ambiguous: "records … starting at `page`" while the vector
+`SnapshotResponse/first-page` sets `next` to the item id of the **last record
+delivered**.
+
+## Decision
+- **Snapshot:** `page` is an **exclusive** cursor: a page holds the records with
+  `item_id > page`, ascending; `next` is the last delivered item id if more
+  records follow, else `null`. This matches the vector; an inclusive reading
+  would repeat one record per page.
+- **Commits:** without `after`, from counter 0 (like the chain without `after`);
+  `limit` is capped at the page size; `limit=0` is `BadRequest`; `after` at or
+  beyond the head gives an empty page with the server head (the client sees a
+  lower head: ServerBehind); a page ends early before 500 records or 8 MiB, but
+  holds at least one commit; `SnapshotRequired` if `after + 1` is below the
+  first retained counter.
+- **Chain:** `after` beyond the head gives an empty page.
+- **Bootstrap:** `after` at or beyond `head_seq` is `BadRequest`, because the
+  response must hold 1–500 entries.
+- **Audit:** `after` is an event id, exclusive; without it, from the first.
+- The page size is `ServerLimits` key 8; the mock can lower it
+  (`--page-size`, `Config.limits.page`) so that boundaries are cheap to test.
+
+## Consequences
+The contract tests page through chain, bootstrap, commits, snapshot and audit
+relying on these rules. All five open points are in the F-05 report for F-02.
