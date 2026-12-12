@@ -139,6 +139,7 @@ coverage:
     mkdir -p coverage
     cargo llvm-cov nextest --workspace --all-features --locked --lcov --output-path coverage/lcov.info
     cargo llvm-cov report --summary-only
+    tools/ci/check-coverage.sh coverage/lcov.info crates/pr-i18n 85
 
 # Build pr-wasm for wasm32 and generate the JS/TS bindings into target/wasm-pkg.
 wasm:

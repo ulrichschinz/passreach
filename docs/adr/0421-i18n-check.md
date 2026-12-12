@@ -38,3 +38,9 @@ The term-pair rule is strict: a translation that paraphrases a fixed term
 away fails and must be rephrased. The check knows the languages from
 `pr_i18n::Locale`, so a third language is checked as soon as it is added
 there (the term pairs then need a column for it).
+
+## Addendum: coverage
+Following ADR 0002, `pr-i18n` gets its line-coverage threshold now: 85 %,
+checked by `tools/ci/check-coverage.sh` at the end of `just coverage`
+(88.85 % at the time of writing; the check binary's `main` is not covered
+by unit tests, its logic in `check` is).
