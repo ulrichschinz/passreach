@@ -132,7 +132,7 @@ refuse values that would not decode to themselves.
 | `commit-ops-sorted-unique`, `commit-purged-sorted-unique`, `commit-purged-disjoint` | one `Commit` | **C-02** |
 | `commit-parent-hash`: zero `parent_hash` iff `counter = 0` | one `Commit` | **C-02** |
 | `item-field-ids-unique` | one `ItemBody` | **C-02** |
-| `unpad` checks (prefix ≤ buffer, step matches prefix, zero padding) | plaintext after decryption | C-03 (crypto/format boundary; vectors `text/PaddedPlaintext`) |
+| `unpad` checks (prefix ≤ buffer, step matches prefix, zero padding) | plaintext after decryption | C-01 (`pr-crypto`, which defines padding in 08 §2; C-04 calls it when it seals and opens item bodies; vectors `text/PaddedPlaintext`) |
 | revision rises by ≥ 1 over the previous record; `counter` = parent's + 1; `parent_hash` = hash of the current head; `state_root` matches the vault after the commit; 180-day purge; epoch is current | vault state | **C-04** |
 
 The spike implements every C-02 rule above (error `Rule`) on decode and on encode; all spec `rule`
