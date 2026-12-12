@@ -80,7 +80,7 @@ PairingStatusResponse = {
 
 ; --------------------------------------------------------------- bootstrap --
 BootstrapResponse = {
-  1: [1*500 SignedChainEntry],     ; chain page, ascending seq
+  1: [0*500 SignedChainEntry],     ; chain page, ascending seq; empty only if after >= head_seq (SCR-03)
   2: PwEnvelope,
   3: KeyEnvelope,
   4: chain-seq-any,                ; seq of the chain head (for paging)
@@ -159,7 +159,7 @@ ChainAppendRequest = { 1: SignedChainEntry }
 ; that the latest of those entries name. A rotation pair is never split. Sent
 ; WITHOUT a session token: the signed entries authenticate themselves.
 RestoreUploadRequest = {
-  1: [1*500 SignedChainEntry],     ; consecutive, linking to the server head
+  1: [1*500 SignedChainEntry],     ; consecutive, linking to the server head; above key 8: TooLarge
   ? 2: PwEnvelope,                 ; the one named by the latest uploaded pw hash
   ? 3: KeyEnvelope,                ; the one named by an uploaded identity_rotate
   ? 4: RecoveryEnvelope,           ; the one named by an uploaded recovery_set
@@ -236,7 +236,7 @@ CommitsResponse = {
 SnapshotResponse = {
   1: SignedCommit,                 ; head commit
   2: [0*500 Record],               ; ascending item_id
-  3: item-id / nil,                ; next page cursor
+  3: item-id / nil,                ; next cursor: item_id of the last record delivered, or nil (exclusive, SCR-03)
 }
 
 CommitPushRequest = {

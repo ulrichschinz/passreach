@@ -233,6 +233,7 @@ def rule_chain_page(entries, head_seq=None):
         rule_signed_chain(se)
         e = inner(se)
         if previous is not None:
+            need(e[2] == inner(previous)[2], "chain-page-linked: entries of different accounts")
             need(e[3] == inner(previous)[3] + 1, "chain-page-linked: seq not consecutive")
             need(e[4] == H(previous[0].raw), "chain-page-linked: prev_hash does not match the previous entry")
         previous = se
@@ -394,6 +395,32 @@ def rule_snapshot(b):
     for r in b[2]:
         rule_record(r)
     sorted_unique([r[3] for r in b[2]], "snapshot-records-sorted")
+    if b[3] is not None:
+        need(len(b[2]) > 0, "snapshot-cursor: next is set on a page without records")
+        need(b[3] == b[2][-1][3], "snapshot-cursor: next must be the item_id of the last record delivered "
+                                  "(exclusive cursor)")
+
+
+# Entry types POST /v1/account/chain takes; the others have their own endpoint (api.md 2.6, SCR-03).
+CHAIN_APPEND_TYPES = ("device_add", "device_add_recovery", "device_revoke", "security_state", "recovery_revoke",
+                      "rotation_end")
+
+
+def rule_chain_append(b):
+    rule_signed_chain(b[1])
+    need(inner(b[1])[5] in CHAIN_APPEND_TYPES,
+         "chain-append-type: this entry type has its own endpoint and is not taken by POST /v1/account/chain")
+
+
+def rule_audit(b):
+    ids = [ev[1] for ev in b[1]]
+    need(all(x < y for x, y in zip(ids, ids[1:])), "audit-ascending: event ids must be unique and ascending")
+
+
+def rule_response_sig_input(v):
+    if v[7] == bytes(16):
+        need(v[5] in (400, 429, 503), "response-zero-nonce: only 400, 429 and 503 answer a request without a "
+                                      "valid nonce (api.md 1.7)")
 
 
 def rule_push(b):
@@ -422,9 +449,12 @@ RULES = {
     "RestoreUploadRequest": rule_restore_upload,
     "VerifierUpdateRequest": rule_verifier_update,
     "BootstrapResponse": lambda b: (rule_chain_page(b[1], b[4]),
-                                    need(b[4] >= inner(b[1][-1])[3], "chain-head-hash: head_seq is below the last entry")),
+                                    need(not b[1] or b[4] >= inner(b[1][-1])[3],
+                                         "chain-head-hash: head_seq is below the last entry")),
     "ChainListResponse": lambda b: (rule_chain_page(b[1], b[2][0]), check_chain_head(b[1], b[2])),
-    "ChainAppendRequest": lambda b: rule_signed_chain(b[1]),
+    "ChainAppendRequest": rule_chain_append,
+    "AuditResponse": rule_audit,
+    "ServerResponseSigInput": rule_response_sig_input,
     "CommitsResponse": rule_commits_response,
     "SnapshotResponse": rule_snapshot,
     "CommitPushRequest": rule_push,

@@ -946,15 +946,21 @@ add("IdentityAuthSigInput", "session", [("basic", "signed by the current IK_sig 
 ], provisional="R-01 (ADR 0116): recovery login")
 RESP_INPUT = [0, "server-response", "POST", "/v1/vaults/%s/commits" % VID.hex(), R("req", 32), 409, R("resp", 32),
               R("cnonce", 16)]
+BAD_NONCE_INPUT = [0, "server-response", "GET", "/v1/account", H(b""), 400,
+                   H(enc({1: "BadRequest", 2: "PassReach-Nonce missing or invalid"})), bytes(16)]
 add("ServerResponseSigInput", "session", [
     ("post", "response to a commit push", RESP_INPUT),
     ("get-query", "GET with query string", put(put(RESP_INPUT, [2], "GET"), [3], "/v1/account/chain?after=3")),
+    ("bad-nonce", "400 BadRequest to a GET whose PassReach-Nonce was missing or invalid: signed over 16 zero bytes "
+     "in place of the nonce (api.md 1.7)", BAD_NONCE_INPUT),
 ], [
     ("lowercase-method", "method must be upper case", "cddl", put(RESP_INPUT, [2], "post")),
     ("status-out-of-range", "status 99 is not an HTTP status", "cddl", put(RESP_INPUT, [5], 99)),
     ("long-nonce", "client nonce is 32 bytes instead of 16", "cddl", put(RESP_INPUT, [7], R("cnonce", 32))),
     ("empty-target", "target is empty", "cddl", put(RESP_INPUT, [3], "")),
-])
+    ("zero-nonce-success", "a 200 signed over the zero nonce (only 400, 429 and 503 can answer a request without a "
+     "valid nonce)", "rule:response-zero-nonce", put(BAD_NONCE_INPUT, [5], 200)),
+], rules=["response-zero-nonce"])
 
 # ----------------------------------------------------------------- local ----
 PROV_LOCAL = "F-03g/F-03i: key holding and unlock paths in the extension"
@@ -1130,8 +1136,10 @@ add("PairingStatusResponse", "api", [
 BOOT = {1: [S_GENESIS, S_ADD, S_PWH], 2: PW_ENV, 3: KEY_ENV, 4: 2, 5: None}
 add("BootstrapResponse", "api", [("basic", "chain page, both envelopes, head seq", BOOT),
                                  ("with-recovery", "chain up to recovery_set (after the rotation), recovery envelope present",
-                                  {1: FULL[:9], 2: PW_ENV, 3: KEY_ENV1, 4: 8, 5: REC_ENV})], [
-    ("empty-chain", "chain page is empty", "cddl", put(BOOT, [1], [])),
+                                  {1: FULL[:9], 2: PW_ENV, 3: KEY_ENV1, 4: 8, 5: REC_ENV}),
+                                 ("up-to-date", "after = head_seq: empty chain page with the current envelopes and "
+                                  "head_seq (api.md 1.8, SCR-03)", put(BOOT, [1], []))], [
+    ("chain-not-a-list", "chain page is a single entry, not a list", "cddl", put(BOOT, [1], S_GENESIS)),
     ("no-key-envelope", "key envelope is missing", "cddl", drop(BOOT, [3])),
     ("weak-kdf", "password envelope with KDF memory below the floor", "cddl", put(BOOT, [2, 3, 1], 4096)),
     ("old-ik-after-rotation", "chain from genesis where device_add_recovery after a rotation is signed by the old "
@@ -1275,7 +1283,12 @@ add("ChainAppendRequest", "api", [("device-add", "append a device_add entry", {1
                                   ("recovery", "device_add_recovery sent with an enroll token", {1: S_ADDREC})], [
     ("bare-entry", "entry is not signed", "cddl", {1: E_ADD}),
     ("entry-list", "more than one entry", "cddl", {1: [S_ADD, S_PWH]}),
-], auto=("unknown", "drop"))
+    ("pw-envelope-hash", "pw_envelope_hash travels with its envelope (PUT /v1/account/envelope)",
+     "rule:chain-append-type", {1: S_PWH}),
+    ("identity-rotate", "identity_rotate is appended only by PUT /v1/account/rekey", "rule:chain-append-type",
+     {1: S_ROT}),
+    ("genesis", "genesis is appended only by POST /v1/accounts", "rule:chain-append-type", {1: S_GENESIS}),
+], auto=("unknown", "drop"), rules=["chain-append-type"])
 add("ChainAppendResponse", "api", [("basic", "accepted seq", {1: 1})], [
     ("seq-over-limit", "seq exceeds the chain limit", "cddl", {1: 10000}),
 ])
@@ -1317,6 +1330,8 @@ add("RestoreUploadRequest", "api", [
      "could set it; it goes in VerifierUpdateRequest with a token)", "cddl", {**RESTORE, 5: key("k-auth-restore")}),
     ("entries-not-consecutive", "uploaded entries have a gap", "rule:chain-page-linked",
      {1: [FULL[2], FULL[4]], 2: PW_ENV}),
+    ("two-accounts", "the second entry links to the first but belongs to another account", "rule:chain-page-linked",
+     {1: [FULL[3], sign_with(put(E_REVOKE, [2], R("other-account")), [DEVPUB[DID]])]}),
     ("empty", "no entries", "cddl", {1: []}),
 ], auto=("unknown",), rules=["restore-upload", "restore-envelope", "chain-page-linked"])
 add("VerifierUpdateRequest", "api", [
@@ -1400,12 +1415,18 @@ add("CommitsResponse", "api", [("two-commits", "commits 1 and 2 with their curre
 ], auto=("unknown",), rules=["commits-consecutive", "commits-head-hash", "commits-records-*", "commit-*", "record-*"])
 SNAP = {1: SC2, 2: sorted([REC, REC2, REC_BIG], key=lambda r: r[3]), 3: None}
 add("SnapshotResponse", "api", [("last-page", "final page", SNAP),
-                                ("first-page", "page with cursor", {1: SC2, 2: SNAP[2][:2], 3: SNAP[2][1][3]})], [
+                                ("first-page", "page with cursor: next is the item id of the last record delivered "
+                                 "(exclusive cursor, api.md 1.8)", {1: SC2, 2: SNAP[2][:2], 3: SNAP[2][1][3]}),
+                                ("empty-vault", "vault without records: one empty page", {1: SC0, 2: [], 3: None})], [
     ("no-head-commit", "head commit is missing", "cddl", drop(SNAP, [1])),
+    ("cursor-inclusive", "next names the first record not delivered (inclusive reading) instead of the last one "
+     "delivered", "rule:snapshot-cursor", {1: SC2, 2: SNAP[2][:2], 3: SNAP[2][2][3]}),
+    ("cursor-without-records", "next is set on a page without records", "rule:snapshot-cursor",
+     {1: SC2, 2: [], 3: SNAP[2][0][3]}),
     ("cursor-number", "next cursor is a number", "cddl", put(SNAP, [3], 2)),
     ("records-unsorted", "records are not sorted by item_id", "rule", put(SNAP, [2], list(reversed(SNAP[2])))),
     ("too-many-records", "501 records on one page", "cddl", put(SNAP, [2], [REC] * 501)),
-], auto=("unknown",), rules=["snapshot-records-sorted", "commit-*", "record-*"])
+], auto=("unknown",), rules=["snapshot-records-sorted", "snapshot-cursor", "commit-*", "record-*"])
 PUSH = {1: SC1, 2: [REC, REC2, REC_TOMB]}
 add("CommitPushRequest", "api", [("basic", "commit 1 with its three records", PUSH)], [
     ("no-records-key", "records key is missing", "cddl", drop(PUSH, [2])),
@@ -1458,9 +1479,14 @@ add("AuditEvent", "api", [("login", "successful device login", AUDIT),
     ("empty-kind", "kind is empty", "cddl", put(AUDIT, [3], "")),
     ("no-time", "time is missing", "cddl", drop(AUDIT, [5])),
 ], auto=("unknown", "type"))
-add("AuditResponse", "api", [("basic", "one event", {1: [AUDIT]})], [
+AUDIT2 = {1: 20, 2: None, 3: "auth.emergency_kit.fail", 4: "100.64.0.9", 5: T0 + 60}
+add("AuditResponse", "api", [("basic", "one event", {1: [AUDIT]}),
+                             ("two-events", "ascending ids with a gap (retention)", {1: [AUDIT, AUDIT2]}),
+                             ("end", "empty page: end of the listing", {1: []})], [
     ("event-ids-only", "list holds bare ids", "cddl", {1: [17]}),
-])
+    ("ids-descending", "event ids are not ascending", "rule:audit-ascending", {1: [AUDIT2, AUDIT]}),
+    ("id-twice", "the same event id twice", "rule:audit-ascending", {1: [AUDIT, AUDIT]}),
+], rules=["audit-ascending"])
 
 # ------------------------------------------------------------------ text ----
 B32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"

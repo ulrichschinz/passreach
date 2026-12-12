@@ -4,7 +4,9 @@
  "schema": "closed",
  "crypto": "none",
  "provisional": [],
- "rules": [],
+ "rules": [
+  "audit-ascending"
+ ],
  "vectors": [
   {
    "id": "basic",
@@ -13,11 +15,39 @@
    "cbor": "a10181a5011102508961b64870db0048bc2a1106ad308889036e617574682e6465766963652e6f6b046a3130302e36342e302e37051a6b1b3d00"
   },
   {
+   "id": "two-events",
+   "valid": true,
+   "description": "ascending ids with a gap (retention)",
+   "cbor": "a10182a5011102508961b64870db0048bc2a1106ad308889036e617574682e6465766963652e6f6b046a3130302e36342e302e37051a6b1b3d00a5011402f60377617574682e656d657267656e63795f6b69742e6661696c046a3130302e36342e302e39051a6b1b3d3c"
+  },
+  {
+   "id": "end",
+   "valid": true,
+   "description": "empty page: end of the listing",
+   "cbor": "a10180"
+  },
+  {
    "id": "event-ids-only",
    "valid": false,
    "fails": "cddl",
    "reason": "list holds bare ids",
    "cbor": "a1018111"
+  },
+  {
+   "id": "ids-descending",
+   "valid": false,
+   "fails": "rule",
+   "reason": "event ids are not ascending",
+   "cbor": "a10182a5011402f60377617574682e656d657267656e63795f6b69742e6661696c046a3130302e36342e302e39051a6b1b3d3ca5011102508961b64870db0048bc2a1106ad308889036e617574682e6465766963652e6f6b046a3130302e36342e302e37051a6b1b3d00",
+   "rule_id": "audit-ascending"
+  },
+  {
+   "id": "id-twice",
+   "valid": false,
+   "fails": "rule",
+   "reason": "the same event id twice",
+   "cbor": "a10182a5011102508961b64870db0048bc2a1106ad308889036e617574682e6465766963652e6f6b046a3130302e36342e302e37051a6b1b3d00a5011102508961b64870db0048bc2a1106ad308889036e617574682e6465766963652e6f6b046a3130302e36342e302e37051a6b1b3d00",
+   "rule_id": "audit-ascending"
   },
   {
    "id": "unknown-key",
