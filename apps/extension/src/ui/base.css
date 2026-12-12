@@ -4,7 +4,7 @@
  *
  * Fonts, page defaults, focus and motion rules (docs/09 §3–§4). Every
  * colour, length and duration comes from design/dist/tokens.css; the check
- * `just design-lint` rejects hex colours and px values here.
+ * `just design-lint` rejects raw values here.
  */
 
 @font-face {
@@ -37,19 +37,23 @@
   box-sizing: border-box;
 }
 
+/* Type is set on body only. The root keeps the user's font size, so rem
+   (and the tokens' font sizes) follow the browser setting; a theme
+   attribute on <html> must not shrink it (critique M1). */
 body {
   margin: 0;
-}
-
-body,
-[data-theme] {
-  background: var(--pr-bg-canvas);
-  color: var(--pr-text-primary);
   font-family: var(--pr-font-ui);
   font-size: var(--pr-font-size-md);
   line-height: var(--pr-line-height-text);
   font-kerning: normal;
   -webkit-font-smoothing: antialiased;
+}
+
+/* Colours follow the nearest theme; every themed subtree paints itself. */
+body,
+[data-theme] {
+  background: var(--pr-bg-canvas);
+  color: var(--pr-text-primary);
 }
 
 /* Focus is always visible, for keyboard and mouse alike (docs/09 §4). */

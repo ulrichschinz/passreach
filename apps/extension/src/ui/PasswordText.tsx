@@ -3,9 +3,10 @@
 
 // Password rendering (docs/09 §3): letters text.primary, digits brass
 // (brass.ink in Papier), symbols patina. The large display puts every
-// character in its own cell with its position, in groups of four.
+// character in its own cell with its position, in groups of four; screen
+// readers hear "Zeichen 3: 7" per cell.
 
-import { useT } from "./strings";
+import { useText } from "./text";
 
 export type CharKind = "letter" | "digit" | "symbol" | "space";
 
@@ -22,13 +23,13 @@ export function chars(value: string): string[] {
 }
 
 export function PasswordText({ value }: { value: string }) {
-  const t = useT();
+  const t = useText();
   return (
     <span class="pr-pw">
       {chars(value).map((c, i) => {
         const kind = charKind(c);
         return kind === "space" ? (
-          <span key={i} class="pr-pw__c pr-pw__c--space" role="img" aria-label={t("char-space")} />
+          <span key={i} class="pr-pw__c pr-pw__c--space" role="img" aria-label={t("field-char-space")} />
         ) : (
           <span key={i} class={`pr-pw__c pr-pw__c--${kind}`}>
             {c}
@@ -40,12 +41,12 @@ export function PasswordText({ value }: { value: string }) {
 }
 
 export function LargeDisplay({ value }: { value: string }) {
-  const t = useT();
+  const t = useText();
   const all = chars(value);
   const groups: string[][] = [];
   for (let i = 0; i < all.length; i += 4) groups.push(all.slice(i, i + 4));
   return (
-    <div class="pr-large" role="group" aria-label={t("large-display-label", { length: all.length })}>
+    <div class="pr-large" role="group" aria-label={t("field-large-label", { length: all.length })}>
       {groups.map((g, gi) => (
         <span key={gi} class="pr-large__group">
           {g.map((c, ci) => {
@@ -53,13 +54,8 @@ export function LargeDisplay({ value }: { value: string }) {
             const kind = charKind(c);
             return (
               <span key={ci} class={`pr-large__cell pr-pw__c--${kind}`}>
-                <span
-                  class="pr-large__char"
-                  role={kind === "space" ? "img" : undefined}
-                  aria-label={kind === "space" ? t("char-space") : undefined}
-                >
-                  {kind === "space" ? "" : c}
-                </span>
+                <span class="pr-visually-hidden">{`${t("field-large-position", { position: pos })} `}</span>
+                <span class="pr-large__char">{kind === "space" ? <span class="pr-visually-hidden">{t("field-char-space")}</span> : c}</span>
                 <span class="pr-large__pos" aria-hidden="true">
                   {pos}
                 </span>

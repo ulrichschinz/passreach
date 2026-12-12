@@ -2,14 +2,14 @@
 // SPDX-License-Identifier: MPL-2.0
 
 // "Docht" (wick, docs/09 §4): the remaining time of a TOTP code as a 2 px
-// brass line under the code that shrinks evenly and turns vermilion in the
+// brass band under the code that shrinks evenly and turns vermilion in the
 // last 5 seconds; on a new code the characters flip one by one. Under
-// reduced motion there is no line and no flip; the time is a number.
+// reduced motion there is no band and no flip; the time is a number.
 
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button } from "./Button";
 import { useReducedMotion } from "./motion";
-import { useT } from "./strings";
+import { useText } from "./text";
 
 interface TotpCodeProps {
   code: string;
@@ -24,6 +24,8 @@ interface TotpCodeProps {
 }
 
 const WARN_SECONDS = 5;
+/** Clock step; the band's linear transition uses the same value (motion.tick). */
+const TICK_MS = 250;
 
 function useClockRemaining(period: number, frozen: number | undefined): number {
   const [now, setNow] = useState(() => Date.now());
@@ -31,7 +33,7 @@ function useClockRemaining(period: number, frozen: number | undefined): number {
     if (frozen !== undefined) return;
     const timer = window.setInterval(() => {
       setNow(Date.now());
-    }, 250);
+    }, TICK_MS);
     return () => {
       window.clearInterval(timer);
     };
@@ -41,7 +43,7 @@ function useClockRemaining(period: number, frozen: number | undefined): number {
 }
 
 export function TotpCode({ code, period = 30, remaining, onCopy }: TotpCodeProps) {
-  const t = useT();
+  const t = useText();
   const reduced = useReducedMotion();
   const left = useClockRemaining(period, remaining);
   const seconds = Math.max(0, Math.ceil(left));

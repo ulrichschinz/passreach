@@ -4,12 +4,13 @@
 import type { ButtonHTMLAttributes, ComponentChildren } from "preact";
 import { Icon, type IconName } from "./Icon";
 
-type Variant = "filled" | "outlined" | "quiet";
+type Variant = "filled" | "ruled" | "quiet";
 
 interface ButtonProps extends Omit<ButtonHTMLAttributes, "icon" | "class"> {
   /**
-   * filled: the one brass surface of a view (its main action; docs/09 §2.2
-   * allows at most one). outlined: secondary. quiet: text only.
+   * filled: the one brass surface of a view, its main action (docs/09 §2.2
+   * allows at most one). ruled: a secondary action set like letterpress,
+   * text on a line.control rule. quiet: text only.
    */
   variant: Variant;
   /** danger: vermilion, for destructive actions (revoke, delete). */

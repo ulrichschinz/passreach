@@ -4,7 +4,7 @@
 import type { Ref, TargetedKeyboardEvent } from "preact";
 import { Chip } from "./Chip";
 import { Icon, type IconName } from "./Icon";
-import { useT } from "./strings";
+import { useText } from "./text";
 
 export type ReachMode = "search" | "tag" | "command";
 
@@ -40,11 +40,12 @@ interface ReachLineProps {
 /**
  * The "Reichweite" line: the single input the popup and the vault are built
  * around. It keeps focus; list keys are handled by the owner via onKeyDown.
+ * The discovery chips show only while the line is empty, and not at large
+ * text sizes, where they would push the list out of the popup.
  */
 export function ReachLine({ value, onInput, onKeyDown, listId, activeId, expanded = true, onChip, inputRef, autoFocus }: ReachLineProps) {
-  const t = useT();
+  const t = useText();
   const mode = reachMode(value);
-  const modeLabel = t(mode === "search" ? "reach-mode-search" : mode === "tag" ? "reach-mode-tag" : "reach-mode-command");
   return (
     <div class="pr-reach" data-mode={mode}>
       <div class="pr-reach__line">
@@ -56,12 +57,12 @@ export function ReachLine({ value, onInput, onKeyDown, listId, activeId, expande
           class="pr-reach__input"
           type="text"
           role="combobox"
-          aria-label={t("reach-label")}
+          aria-label={t("popup-search-label")}
           aria-autocomplete="list"
           aria-controls={listId}
           aria-expanded={expanded ? "true" : "false"}
           aria-activedescendant={activeId}
-          placeholder={t("reach-placeholder")}
+          placeholder={t("popup-search-placeholder")}
           autoComplete="off"
           spellcheck={false}
           autoFocus={autoFocus}
@@ -71,22 +72,18 @@ export function ReachLine({ value, onInput, onKeyDown, listId, activeId, expande
           }}
           onKeyDown={onKeyDown}
         />
-        {mode === "search" ? null : (
-          <span class="pr-reach__mode" aria-live="polite">
-            {modeLabel}
-          </span>
-        )}
+        {mode === "search" ? null : <span class="pr-reach__mode">{t(mode === "tag" ? "popup-mode-tag" : "popup-mode-command")}</span>}
       </div>
       {value === "" && onChip !== undefined ? (
         <div class="pr-reach__chips">
           <Chip variant="quiet" icon="plus" onClick={() => { onChip("new"); }}>
-            {t("chip-new")}
+            {t("popup-chip-new")}
           </Chip>
-          <Chip variant="quiet" icon="dice-five" onClick={() => { onChip("generator"); }}>
-            {t("chip-generator")}
+          <Chip variant="quiet" icon="asterisk" onClick={() => { onChip("generator"); }}>
+            {t("popup-chip-generator")}
           </Chip>
           <Chip variant="quiet" icon="clock-countdown" onClick={() => { onChip("codes"); }}>
-            {t("chip-codes")}
+            {t("popup-chip-codes")}
           </Chip>
         </div>
       ) : null}

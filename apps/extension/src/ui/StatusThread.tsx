@@ -1,15 +1,23 @@
 // SPDX-FileCopyrightText: PassReach contributors
 // SPDX-License-Identifier: MPL-2.0
 
-import type { ComponentChildren } from "preact";
+import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { Icon } from "./Icon";
-import { useT } from "./strings";
+import { KeyHint, type Key } from "./KeyHint";
+import { useText } from "./text";
+import { Slip, type Notice } from "./Toast";
 
 export type SyncState =
   | { kind: "connected" }
   | { kind: "pending"; count: number }
   | { kind: "offline" }
-  | { kind: "untrusted" };
+  | { kind: "untrusted" }
+  | { kind: "locked" };
+
+export interface Hint {
+  keys: readonly Key[];
+  label: string;
+}
 
 interface StatusThreadProps {
   state: SyncState;
@@ -17,17 +25,92 @@ interface StatusThreadProps {
   onOpen?: () => void;
   /** "Was tun?" in the untrusted banner. */
   onHelp?: () => void;
-  /** Contextual key hints on the right. */
-  children?: ComponentChildren;
+  /** Contextual key hints, folded behind one "?" key. */
+  hints?: readonly Hint[];
+  /** A slip rising out of the thread (copy confirmation or quiet hint). */
+  notice?: Notice | null;
+  /**
+   * Show the untrusted banner inside the thread. A view with little height
+   * (the popup) puts <UntrustedBanner> at the top of its scrolling content
+   * instead, so the banner never takes the list's room.
+   */
+  banner?: boolean;
+}
+
+/** The banner of the untrusted state (docs/09 §6.6). */
+export function UntrustedBanner({ onHelp }: { onHelp?: (() => void) | undefined }) {
+  const t = useText();
+  return (
+    <div class="pr-thread__banner" role="alert">
+      <Icon name="warning-octagon" />
+      <span class="pr-thread__banner-text">
+        <strong>{t("status-untrusted")}</strong>
+        <span>{t("conn-identity-title")}</span>
+      </span>
+      <button type="button" class="pr-thread__help" onClick={onHelp}>
+        {t("status-untrusted-action")}
+      </button>
+    </div>
+  );
+}
+
+function KeysButton({ hints }: { hints: readonly Hint[] }) {
+  const t = useText();
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const outside = (e: PointerEvent) => {
+      if (root.current !== null && !root.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", outside);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+    };
+  }, [open]);
+  return (
+    <div
+      class="pr-thread__keys"
+      ref={root}
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && open) {
+          e.stopPropagation();
+          setOpen(false);
+        }
+      }}
+    >
+      <button
+        type="button"
+        class="pr-thread__keys-button"
+        aria-expanded={open ? "true" : "false"}
+        aria-controls={id}
+        title={t("popup-keys")}
+        onClick={() => {
+          setOpen(!open);
+        }}
+      >
+        <kbd class="pr-key" aria-hidden="true">
+          ?
+        </kbd>
+        <span class="pr-visually-hidden">{t("popup-keys")}</span>
+      </button>
+      <div id={id} class="pr-thread__keys-list" hidden={!open}>
+        {hints.map((h) => (
+          <KeyHint key={h.label} keys={h.keys} label={h.label} />
+        ))}
+      </div>
+    </div>
+  );
 }
 
 /**
  * The 2 px thread at the bottom of every view, with dot and word on the
- * left (docs/09 §6.6). The word always carries the state; colour and line
- * style repeat it.
+ * left (docs/09 §6.6). The word always carries the state; colour, dot
+ * shape and line style repeat it.
  */
-export function StatusThread({ state, onOpen, onHelp, children }: StatusThreadProps) {
-  const t = useT();
+export function StatusThread({ state, onOpen, onHelp, hints, notice = null, banner = true }: StatusThreadProps) {
+  const t = useText();
   const word =
     state.kind === "connected"
       ? t("status-connected")
@@ -35,27 +118,19 @@ export function StatusThread({ state, onOpen, onHelp, children }: StatusThreadPr
         ? t("status-pending", { count: state.count })
         : state.kind === "offline"
           ? t("status-offline")
-          : t("status-untrusted-short");
+          : state.kind === "locked"
+            ? t("status-locked")
+            : t("status-untrusted-short");
   return (
     <footer class={`pr-thread pr-thread--${state.kind}`}>
-      {state.kind === "untrusted" ? (
-        <div class="pr-thread__banner" role="alert">
-          <Icon name="warning-octagon" />
-          <span class="pr-thread__banner-text">
-            <strong>{t("status-untrusted")}</strong>
-            <span>{t("server-not-yours")}</span>
-          </span>
-          <button type="button" class="pr-thread__help" onClick={onHelp}>
-            {t("status-what-to-do")}
-          </button>
-        </div>
-      ) : null}
+      <Slip notice={notice} />
+      {state.kind === "untrusted" && banner ? <UntrustedBanner onHelp={onHelp} /> : null}
       <div class="pr-thread__bar">
         <button type="button" class="pr-thread__state" onClick={onOpen} title={t("status-open-diagnosis")}>
           <span class="pr-thread__dot" aria-hidden="true" />
           <span>{word}</span>
         </button>
-        {children === undefined ? null : <span class="pr-thread__hints">{children}</span>}
+        {hints === undefined || hints.length === 0 ? null : <KeysButton hints={hints} />}
       </div>
     </footer>
   );

@@ -4,12 +4,15 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useRef } from "preact/hooks";
 import { Button } from "./Button";
-import { useT } from "./strings";
+import { useText } from "./text";
 
 interface PanelProps {
   title: string;
   titleId: string;
-  /** Slot for the Heimsiegel (docs/09 §5) in dialogs that ask for a secret. */
+  /**
+   * The Heimsiegel (docs/09 §5). Every dialog that asks for the master
+   * password, a PIN or a confirmation shows it.
+   */
   seal?: ComponentChildren;
   children: ComponentChildren;
   /** Buttons, main action last. */
@@ -19,7 +22,7 @@ interface PanelProps {
 
 /** The visual dialog body; also shown inline in the pattern book. */
 export function DialogPanel({ title, titleId, seal, children, actions, onClose }: PanelProps) {
-  const t = useT();
+  const t = useText();
   return (
     <div class="pr-dialog__panel">
       <div class="pr-dialog__head">

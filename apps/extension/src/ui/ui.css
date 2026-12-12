@@ -3,7 +3,13 @@
  * SPDX-License-Identifier: MPL-2.0
  *
  * Styles of the building blocks of docs/09 §6, in the order of that list.
- * Only token variables; no hex colours, no px (`just design-lint`).
+ * Only token variables; no raw colours, lengths or durations
+ * (`just design-lint`).
+ *
+ * The "Messingband" (ADR 0443): wherever brass marks a state as a line
+ * (selected row, Docht, pressed chip, tick at the thread), it is a band of
+ * bright brass with a 1 px brass.ink edge. In Nacht both are the same
+ * brass; in Papier the ink edge gives the 3:1 boundary bright brass lacks.
  */
 
 /* --- Icon ------------------------------------------------------------------ */
@@ -23,9 +29,10 @@
 /* --- Reichweite ------------------------------------------------------------- */
 
 .pr-reach {
+  container: pr-reach / inline-size;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--pr-space-3);
+  gap: var(--pr-space-2);
 }
 
 .pr-reach__line {
@@ -37,18 +44,17 @@
   background: var(--pr-bg-raised);
   border: var(--pr-line-hair) solid var(--pr-line-control);
   border-radius: var(--pr-radius-control);
-  transition: border-color var(--pr-motion-state) var(--pr-motion-curve);
 }
 
+/* One ring, no second brass border inside it (ADR 0443). */
 .pr-reach__line:focus-within {
-  border-color: var(--pr-brass-line);
   outline: var(--pr-focus-width) solid var(--pr-focus-color);
   outline-offset: var(--pr-focus-offset);
 }
 
 .pr-reach__glyph {
   display: inline-grid;
-  color: var(--pr-brass-line);
+  color: var(--pr-brass-ink);
 }
 
 .pr-reach__input {
@@ -79,31 +85,52 @@
 
 .pr-reach__mode {
   flex: none;
-  padding-inline: var(--pr-space-2);
-  border: var(--pr-line-hair) solid var(--pr-brass-line);
-  border-radius: var(--pr-radius-chip);
   color: var(--pr-brass-ink);
+  font-family: var(--pr-font-mono);
   font-size: var(--pr-font-size-xs);
-  font-weight: var(--pr-font-weight-medium);
+  font-variant-caps: all-small-caps;
+  letter-spacing: 0.08em;
+  border-block-end: var(--pr-line-hair) solid var(--pr-brass-ink);
 }
 
 .pr-reach__chips {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--pr-space-2);
+  gap: var(--pr-space-1) var(--pr-space-4);
+}
+
+/* At large text the chips would push the list out of a 560 px popup. */
+@container pr-reach (max-inline-size: 22em) {
+  .pr-reach__chips {
+    display: none;
+  }
 }
 
 /* --- Entry row ----------------------------------------------------------------- */
 
 .pr-entry-section__title {
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--pr-space-2);
   padding: var(--pr-space-3) var(--pr-space-4) var(--pr-space-1);
   color: var(--pr-text-muted);
-  font-size: var(--pr-font-size-xs);
+  font-size: var(--pr-font-size-sm);
   font-weight: var(--pr-font-weight-medium);
-  letter-spacing: 0.04em;
+  font-variant-caps: all-small-caps;
+  letter-spacing: 0.12em;
+}
+
+/* Brass tick at the thread: a short band in the left gutter. */
+.pr-entry-section__title > span::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: var(--pr-space-2);
+  inset-block-start: calc(50% + var(--pr-space-1));
+  inline-size: var(--pr-space-1);
+  block-size: var(--pr-line-thread);
+  background: var(--pr-brass);
+  box-shadow: 0 var(--pr-line-hair) 0 0 var(--pr-brass-ink);
 }
 
 .pr-entry-section__title::after {
@@ -116,8 +143,9 @@
 .pr-entry {
   position: relative;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--pr-space-3);
+  gap: var(--pr-space-1) var(--pr-space-3);
   min-block-size: calc(var(--pr-sigil-size-row) + 2 * var(--pr-space-2));
   padding: var(--pr-space-2) var(--pr-space-4);
   cursor: pointer;
@@ -132,14 +160,15 @@
   background: var(--pr-bg-raised);
 }
 
-/* Selected row: 3 px brass bar on the left (docs/09 §4). */
+/* Selected row: a 3 px brass band with its ink edge (docs/09 §4, ADR 0443). */
 .pr-entry--selected::after {
   content: "";
   position: absolute;
   inset-block: 0;
   inset-inline-start: 0;
   inline-size: var(--pr-line-selected);
-  background: var(--pr-brass-line);
+  background: var(--pr-brass);
+  box-shadow: var(--pr-line-hair) 0 0 0 var(--pr-brass-ink);
 }
 
 .pr-entry__leading {
@@ -153,13 +182,13 @@
 
 .pr-entry__text {
   display: grid;
-  flex: 1;
+  flex: 1 1 10em;
   min-inline-size: 0;
 }
 
 .pr-entry__title {
   font-weight: var(--pr-font-weight-medium);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .pr-entry__detail {
@@ -168,20 +197,27 @@
   overflow-wrap: anywhere;
 }
 
+/* The hint moves under the text when the row gets narrow (large text). */
 .pr-entry__hint {
   flex: none;
+  margin-inline-start: auto;
 }
 
 .pr-entry__hosts {
   display: grid;
-  grid-template-columns: auto auto 1fr;
-  align-items: baseline;
+  grid-template-columns: auto minmax(0, 1fr);
   column-gap: var(--pr-space-2);
   margin-block-start: var(--pr-space-1);
 }
 
+/* Label and hostname side by side; the hostname moves under its label when
+   the row is narrow (large text) instead of being cut. */
 .pr-entry__hostrow {
-  display: contents;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--pr-space-2);
+  min-inline-size: 0;
 }
 
 .pr-entry__warning {
@@ -192,19 +228,38 @@
 }
 
 .pr-entry__hostlabel {
+  min-inline-size: 8em;
   color: var(--pr-text-muted);
   font-size: var(--pr-font-size-xs);
 }
 
-.pr-host {
+/* --- Hostname (mono, ADR 0447) ---------------------------------------------- */
+
+.pr-hostname {
   font-family: var(--pr-font-mono);
   font-size: var(--pr-font-size-sm);
-  color: var(--pr-text-secondary);
-  overflow-wrap: anywhere;
+  overflow-wrap: normal;
+  word-break: normal;
 }
 
-/* The differing part of two hostnames: colour plus underline plus weight. */
-.pr-host__diff {
+.pr-hostname__label {
+  white-space: nowrap;
+}
+
+.pr-hostname__sub {
+  color: var(--pr-text-muted);
+}
+
+.pr-hostname__reg {
+  color: var(--pr-text-primary);
+}
+
+.pr-hostname--compared {
+  color: var(--pr-text-secondary);
+}
+
+/* The differing part of two hostnames: colour, weight and underline. */
+.pr-hostname__diff {
   background: none;
   color: var(--pr-vermilion);
   font-weight: var(--pr-font-weight-bold);
@@ -213,8 +268,8 @@
   text-underline-offset: 0.2em;
 }
 
-/* Brass thread from the page sigil to the entries that really match it
-   (docs/09 §5): a 1 px line in the left gutter with a tick into each sigil. */
+/* --- Brass thread from the page sigil to real matches (docs/09 §5) ----------- */
+
 .pr-chain {
   position: relative;
 }
@@ -225,7 +280,7 @@
   inset-block: 0;
   inset-inline-start: var(--pr-space-2);
   inline-size: var(--pr-line-hair);
-  background: var(--pr-brass-line);
+  background: var(--pr-brass-ink);
 }
 
 .pr-chain--start::before {
@@ -236,15 +291,15 @@
   inset-block-end: 50%;
 }
 
-.pr-chain:not(.pr-chain--plain) .pr-sigil-anchor::before,
-.pr-chain:not(.pr-chain--plain) > .pr-entry__leading::before {
+.pr-chain .pr-sigil-anchor::before,
+.pr-chain > .pr-entry__leading::before {
   content: "";
   position: absolute;
   inset-block-start: 50%;
   inset-inline-end: 100%;
   inline-size: var(--pr-space-2);
   block-size: var(--pr-line-hair);
-  background: var(--pr-brass-line);
+  background: var(--pr-brass-ink);
 }
 
 .pr-sigil-anchor {
@@ -252,7 +307,7 @@
   display: inline-grid;
 }
 
-/* --- Sigil ----------------------------------------------------------------------- */
+/* --- Sigil and Heimsiegel ---------------------------------------------------------- */
 
 .pr-sigil {
   --pr-sigil-s: var(--pr-sigil-size-row);
@@ -281,41 +336,85 @@
   --pr-sigil-s: var(--pr-sigil-size-hero);
 }
 
-.pr-sigil--placeholder {
-  position: relative;
-  background: var(--pr-sigil-tile);
-  color: var(--pr-sigil-stroke);
-}
-
-.pr-sigil--placeholder > svg {
-  position: absolute;
-  inset: 0;
+.pr-sigil > svg {
   inline-size: 100%;
   block-size: 100%;
-  fill: currentColor;
-  opacity: 0.5;
 }
 
-.pr-sigil__letters {
-  position: relative;
-  font-weight: var(--pr-font-weight-bold);
-  font-size: calc(var(--pr-sigil-s) * 0.42);
-  line-height: 1;
-  letter-spacing: -0.02em;
+/* No sigil yet: an engraved empty grid, no colour. */
+.pr-sigil--empty {
+  background: var(--pr-bg-raised);
+  box-shadow: inset 0 0 0 var(--pr-line-hair) var(--pr-line-soft);
 }
 
-.pr-sigil--placeholder[data-tile="0"] { --pr-sigil-tile: var(--pr-sigil-tile-0); --pr-sigil-stroke: var(--pr-sigil-stroke-0); }
-.pr-sigil--placeholder[data-tile="1"] { --pr-sigil-tile: var(--pr-sigil-tile-1); --pr-sigil-stroke: var(--pr-sigil-stroke-1); }
-.pr-sigil--placeholder[data-tile="2"] { --pr-sigil-tile: var(--pr-sigil-tile-2); --pr-sigil-stroke: var(--pr-sigil-stroke-2); }
-.pr-sigil--placeholder[data-tile="3"] { --pr-sigil-tile: var(--pr-sigil-tile-3); --pr-sigil-stroke: var(--pr-sigil-stroke-3); }
-.pr-sigil--placeholder[data-tile="4"] { --pr-sigil-tile: var(--pr-sigil-tile-4); --pr-sigil-stroke: var(--pr-sigil-stroke-4); }
-.pr-sigil--placeholder[data-tile="5"] { --pr-sigil-tile: var(--pr-sigil-tile-5); --pr-sigil-stroke: var(--pr-sigil-stroke-5); }
-.pr-sigil--placeholder[data-tile="6"] { --pr-sigil-tile: var(--pr-sigil-tile-6); --pr-sigil-stroke: var(--pr-sigil-stroke-6); }
-.pr-sigil--placeholder[data-tile="7"] { --pr-sigil-tile: var(--pr-sigil-tile-7); --pr-sigil-stroke: var(--pr-sigil-stroke-7); }
-.pr-sigil--placeholder[data-tile="8"] { --pr-sigil-tile: var(--pr-sigil-tile-8); --pr-sigil-stroke: var(--pr-sigil-stroke-8); }
-.pr-sigil--placeholder[data-tile="9"] { --pr-sigil-tile: var(--pr-sigil-tile-9); --pr-sigil-stroke: var(--pr-sigil-stroke-9); }
-.pr-sigil--placeholder[data-tile="10"] { --pr-sigil-tile: var(--pr-sigil-tile-10); --pr-sigil-stroke: var(--pr-sigil-stroke-10); }
-.pr-sigil--placeholder[data-tile="11"] { --pr-sigil-tile: var(--pr-sigil-tile-11); --pr-sigil-stroke: var(--pr-sigil-stroke-11); }
+.pr-sigil--empty line {
+  stroke: var(--pr-line-control);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.pr-seal {
+  box-shadow: inset 0 0 0 var(--pr-line-hair) var(--pr-line-soft);
+}
+
+.pr-seal__tile {
+  fill: var(--pr-bg-surface);
+}
+
+.pr-seal__glow-in {
+  stop-color: var(--pr-brass);
+  stop-opacity: 0.28;
+}
+
+.pr-seal__glow-out {
+  stop-color: var(--pr-brass);
+  stop-opacity: 0;
+}
+
+/* Entfalten: every stroke draws itself in; the last one ends at 320 ms. */
+.pr-seal__stroke {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1 2;
+  stroke-dashoffset: 1;
+  transition: stroke-dashoffset calc(var(--pr-motion-unfold) / 2) var(--pr-motion-curve)
+    calc(var(--pr-seal-i) * var(--pr-motion-unfold) / 2);
+}
+
+.pr-seal__stroke--brass {
+  stroke: var(--pr-brass-ink);
+}
+
+.pr-seal__stroke--patina {
+  stroke: var(--pr-patina);
+}
+
+.pr-seal__mark {
+  opacity: 0;
+  transition: opacity var(--pr-motion-state) var(--pr-motion-curve) calc(var(--pr-motion-unfold) - var(--pr-motion-state));
+}
+
+.pr-seal__mark--brass {
+  fill: var(--pr-brass-ink);
+}
+
+.pr-seal__mark--patina {
+  fill: var(--pr-patina);
+}
+
+.pr-seal__mark--ring {
+  fill: var(--pr-bg-surface);
+  stroke: var(--pr-patina);
+}
+
+.pr-seal[data-drawn="true"] .pr-seal__stroke {
+  stroke-dashoffset: 0;
+}
+
+.pr-seal[data-drawn="true"] .pr-seal__mark {
+  opacity: 1;
+}
 
 /* --- Chip ------------------------------------------------------------------------ */
 
@@ -330,28 +429,48 @@
   background: transparent;
   color: var(--pr-text-secondary);
   font: inherit;
-  font-size: var(--pr-font-size-sm);
+  font-size: var(--pr-font-size-md);
   cursor: pointer;
   transition:
-    background-color var(--pr-motion-state) var(--pr-motion-curve),
     color var(--pr-motion-state) var(--pr-motion-curve),
-    border-color var(--pr-motion-state) var(--pr-motion-curve);
+    box-shadow var(--pr-motion-state) var(--pr-motion-curve);
+}
+
+.pr-chip__label {
+  font-variant-caps: all-small-caps;
+  letter-spacing: 0.06em;
 }
 
 .pr-chip:hover {
-  background: var(--pr-bg-raised);
   color: var(--pr-text-primary);
 }
 
-/* Quiet chips are suggestions: a dashed edge, like a pencilled line. */
-.pr-chip--quiet {
-  border-style: dashed;
+/* Pressed: a brass band along the bottom with its ink edge, plus the check. */
+.pr-chip[aria-pressed="true"] {
+  color: var(--pr-text-primary);
+  box-shadow:
+    inset 0 calc(-1 * var(--pr-line-thread)) 0 var(--pr-brass),
+    inset 0 calc(-1 * (var(--pr-line-thread) + var(--pr-line-hair))) 0 var(--pr-brass-ink);
 }
 
-.pr-chip[aria-pressed="true"] {
-  border-color: var(--pr-brass-line);
-  background: var(--pr-bg-raised);
+.pr-chip[aria-pressed="true"] .pr-icon {
   color: var(--pr-brass-ink);
+}
+
+/* Discovery chips are quiet suggestions: glyph and small caps, no frame. */
+.pr-chip--quiet {
+  padding-inline: 0;
+  border-color: transparent;
+}
+
+.pr-chip--quiet .pr-icon {
+  color: var(--pr-brass-ink);
+}
+
+.pr-chip--quiet:hover .pr-chip__label {
+  text-decoration: underline;
+  text-decoration-color: var(--pr-line-control);
+  text-underline-offset: 0.25em;
 }
 
 .pr-chip__count {
@@ -397,7 +516,7 @@
 /* The one brass surface of a view. */
 .pr-button--filled {
   background: var(--pr-brass);
-  border-color: var(--pr-brass-line);
+  border-color: var(--pr-brass-ink);
   color: var(--pr-brass-on);
 }
 
@@ -405,13 +524,17 @@
   box-shadow: inset 0 0 0 var(--pr-line-hair) var(--pr-brass-on);
 }
 
-.pr-button--outlined {
+/* Letterpress: a secondary action is text on a rule, not a box. */
+.pr-button--ruled {
+  padding-inline: var(--pr-space-1);
+  border-width: 0 0 var(--pr-line-hair);
   border-color: var(--pr-line-control);
+  border-radius: 0;
 }
 
-.pr-button--outlined:hover:not(:disabled),
-.pr-button--quiet:hover:not(:disabled) {
-  background: var(--pr-bg-raised);
+.pr-button--ruled:hover:not(:disabled) {
+  box-shadow: inset 0 calc(-1 * var(--pr-line-hair)) 0 currentColor;
+  border-color: currentColor;
 }
 
 .pr-button--quiet {
@@ -419,6 +542,7 @@
 }
 
 .pr-button--quiet:hover:not(:disabled) {
+  background: var(--pr-bg-raised);
   color: var(--pr-text-primary);
 }
 
@@ -426,7 +550,7 @@
   color: var(--pr-vermilion);
 }
 
-.pr-button--danger.pr-button--outlined {
+.pr-button--danger.pr-button--ruled {
   border-color: var(--pr-vermilion);
 }
 
@@ -530,13 +654,8 @@
 }
 
 .pr-input__box:focus-within {
-  border-color: var(--pr-brass-line);
   outline: var(--pr-focus-width) solid var(--pr-focus-color);
   outline-offset: var(--pr-focus-offset);
-}
-
-.pr-input__box .pr-button:focus {
-  outline-offset: 0;
 }
 
 .pr-input__control {
@@ -666,7 +785,7 @@
 }
 
 .pr-totp__char--gap {
-  margin-inline-start: 0.4em;
+  margin-inline-start: var(--pr-space-3);
 }
 
 .pr-totp__char--flip {
@@ -698,18 +817,21 @@
   block-size: var(--pr-line-thread);
 }
 
+/* The Docht is a Messingband: brass with an ink edge below. */
 .pr-totp__flame {
   display: block;
   block-size: 100%;
-  background: var(--pr-brass-line);
+  background: var(--pr-brass);
+  box-shadow: 0 var(--pr-line-hair) 0 0 var(--pr-brass-ink);
   transform-origin: left center;
   transition:
-    transform 250ms linear,
+    transform var(--pr-motion-tick) linear,
     background-color var(--pr-motion-state) var(--pr-motion-curve);
 }
 
 .pr-totp--warn .pr-totp__flame {
   background: var(--pr-vermilion);
+  box-shadow: none;
 }
 
 .pr-totp__seconds {
@@ -727,14 +849,16 @@
 
 .pr-thread {
   --pr-thread-color: var(--pr-patina);
+  position: relative;
   display: grid;
 }
 
 .pr-thread--pending {
-  --pr-thread-color: var(--pr-brass-line);
+  --pr-thread-color: var(--pr-brass-ink);
 }
 
-.pr-thread--offline {
+.pr-thread--offline,
+.pr-thread--locked {
   --pr-thread-color: var(--pr-text-muted);
 }
 
@@ -760,8 +884,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--pr-space-2);
-  margin-inline-start: calc(-1 * var(--pr-space-1));
-  padding: var(--pr-space-1);
+  padding: var(--pr-space-1) 0;
   border: 0;
   border-radius: var(--pr-radius-key);
   background: none;
@@ -772,8 +895,9 @@
   cursor: pointer;
 }
 
-.pr-thread__state:hover {
-  background: var(--pr-bg-raised);
+.pr-thread__state:hover span:last-child {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
 }
 
 .pr-thread__dot {
@@ -791,15 +915,44 @@
   border: var(--pr-line-thread) solid var(--pr-thread-color);
 }
 
-.pr-thread__hints {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--pr-space-1) var(--pr-space-3);
+.pr-thread__keys {
+  position: relative;
+}
+
+.pr-thread__keys-button {
+  display: inline-grid;
+  place-items: center;
+  min-inline-size: var(--pr-size-icon);
+  min-block-size: var(--pr-size-icon);
+  padding: 0 var(--pr-space-1);
+  border: 0;
+  border-radius: var(--pr-radius-key);
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+
+.pr-thread__keys-list {
+  position: absolute;
+  z-index: 5;
+  inset-block-end: calc(100% + var(--pr-space-2));
+  inset-inline-end: 0;
+  display: grid;
+  gap: var(--pr-space-2);
+  padding: var(--pr-space-3);
+  border: var(--pr-line-hair) solid var(--pr-line-soft);
+  border-radius: var(--pr-radius-control);
+  background: var(--pr-bg-surface);
+  box-shadow: var(--pr-shadow-float);
+}
+
+.pr-thread__keys-list[hidden] {
+  display: none;
 }
 
 .pr-thread__banner {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   gap: var(--pr-space-2);
   padding: var(--pr-space-3) var(--pr-space-4);
@@ -813,7 +966,7 @@
 
 .pr-thread__banner-text {
   display: grid;
-  flex: 1;
+  flex: 1 1 12em;
   font-size: var(--pr-font-size-sm);
 }
 
@@ -824,6 +977,7 @@
 
 .pr-thread__help {
   flex: none;
+  margin-inline-start: auto;
   padding: 0;
   border: 0;
   background: none;
@@ -834,6 +988,97 @@
   text-decoration: underline;
   text-underline-offset: 0.2em;
   cursor: pointer;
+}
+
+/* --- Zettel (toast) ---------------------------------------------------------------- */
+
+.pr-slip-region {
+  position: absolute;
+  inset-inline: var(--pr-space-4);
+  inset-block-end: 100%;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.pr-slip-region--inline {
+  position: static;
+  justify-content: flex-start;
+}
+
+.pr-slip {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--pr-space-2);
+  padding: var(--pr-space-2) var(--pr-space-3) var(--pr-space-3);
+  border: var(--pr-line-hair) solid var(--pr-line-control);
+  border-block-end: 0;
+  border-radius: var(--pr-radius-control) var(--pr-radius-control) 0 0;
+  background: var(--pr-bg-raised);
+  color: var(--pr-text-primary);
+  font-size: var(--pr-font-size-sm);
+  overflow: hidden;
+  animation: pr-slip-up var(--pr-motion-layer) var(--pr-motion-curve);
+}
+
+.pr-slip-region--inline .pr-slip {
+  border-block-end: var(--pr-line-thread) solid var(--pr-line-soft);
+}
+
+.pr-slip__mark {
+  display: inline-grid;
+  color: var(--pr-patina);
+}
+
+.pr-slip--hint .pr-slip__mark {
+  color: var(--pr-dusk);
+}
+
+/* The slip's own Docht: 30 seconds until the clipboard is cleared. */
+.pr-slip__wick {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 0;
+  block-size: var(--pr-line-thread);
+  background: var(--pr-brass);
+  box-shadow: 0 calc(-1 * var(--pr-line-hair)) 0 0 var(--pr-brass-ink);
+  transform-origin: left center;
+  animation: pr-wick-down var(--pr-motion-toast) linear forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pr-slip__wick {
+    display: none;
+  }
+}
+
+[data-motion="reduce"] .pr-slip__wick {
+  display: none;
+}
+
+@keyframes pr-slip-up {
+  from {
+    opacity: 0;
+    transform: translateY(100%);
+  }
+}
+
+@keyframes pr-wick-down {
+  from {
+    transform: scaleX(1);
+  }
+
+  to {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes pr-rise {
+  from {
+    opacity: 0;
+    transform: translateY(var(--pr-space-2));
+  }
 }
 
 /* --- Dialog ---------------------------------------------------------------------- */
@@ -864,7 +1109,7 @@
 
 .pr-dialog__head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: var(--pr-space-3);
 }
 
@@ -878,7 +1123,6 @@
   font-size: var(--pr-font-size-xl);
   font-weight: var(--pr-font-weight-bold);
   line-height: var(--pr-line-height-heading);
-  align-self: center;
 }
 
 .pr-dialog__body {
@@ -894,90 +1138,43 @@
 .pr-dialog__actions {
   display: flex;
   flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--pr-space-2);
-}
-
-/* --- Toast ----------------------------------------------------------------------- */
-
-.pr-toast-region {
-  position: absolute;
-  inset-inline: var(--pr-space-4);
-  inset-block-end: calc(var(--pr-space-8) + var(--pr-space-6));
-  display: flex;
-  justify-content: center;
-  pointer-events: none;
-}
-
-.pr-toast-region--inline {
-  position: static;
-  justify-content: flex-start;
-}
-
-.pr-toast {
-  display: flex;
   align-items: center;
-  gap: var(--pr-space-2);
-  padding: var(--pr-space-2) var(--pr-space-3);
-  border: var(--pr-line-hair) solid var(--pr-line-control);
-  border-radius: var(--pr-radius-control);
-  background: var(--pr-bg-raised);
-  color: var(--pr-text-primary);
-  font-size: var(--pr-font-size-sm);
-  animation: pr-rise var(--pr-motion-layer) var(--pr-motion-curve);
+  justify-content: flex-end;
+  gap: var(--pr-space-2) var(--pr-space-4);
 }
 
-.pr-toast__mark {
-  display: inline-grid;
-  color: var(--pr-patina);
-}
-
-@keyframes pr-rise {
-  from {
-    opacity: 0;
-    transform: translateY(var(--pr-space-2));
-  }
-}
-
-/* --- Key hint -------------------------------------------------------------------- */
+/* --- Key hint: brass key tags ------------------------------------------------------ */
 
 .pr-keyhint {
   display: inline-flex;
-  align-items: center;
+  align-items: baseline;
   gap: var(--pr-space-2);
   color: var(--pr-text-secondary);
   font-size: var(--pr-font-size-xs);
   white-space: nowrap;
 }
 
-.pr-keyhint__keys,
-.pr-keyhint__key {
+.pr-keyhint__keys {
   display: inline-flex;
-  align-items: center;
+  align-items: baseline;
   gap: var(--pr-space-1);
 }
 
-.pr-keyhint__plus {
-  color: var(--pr-text-muted);
-}
-
 .pr-key {
-  display: inline-grid;
-  place-items: center;
-  min-inline-size: calc(var(--pr-space-4) + var(--pr-space-1));
-  padding: 0 var(--pr-space-1);
-  border: var(--pr-line-hair) solid var(--pr-line-control);
-  border-block-end-width: var(--pr-line-thread);
-  border-radius: var(--pr-radius-key);
-  background: var(--pr-bg-surface);
-  color: var(--pr-text-primary);
+  display: inline-block;
+  color: var(--pr-brass-ink);
   font-family: var(--pr-font-mono);
   font-size: var(--pr-font-size-xs);
+  font-style: normal;
+  font-variant-caps: all-small-caps;
+  letter-spacing: 0.08em;
   line-height: var(--pr-line-height-text);
+  border-block-end: var(--pr-line-hair) solid var(--pr-brass-ink);
 }
 
-.pr-key--icon {
-  padding-block: var(--pr-line-hair);
+.pr-key--glyph {
+  display: inline-grid;
+  align-self: center;
 }
 
 /* --- Floating menu (the only shadow) ---------------------------------------------- */
@@ -992,8 +1189,9 @@
   inset-block-start: calc(100% + var(--pr-space-1));
   inset-inline-end: 0;
   display: grid;
+  gap: var(--pr-space-1);
   min-inline-size: calc(6 * var(--pr-space-8));
-  padding: var(--pr-space-1);
+  padding: var(--pr-space-2);
   border: var(--pr-line-hair) solid var(--pr-line-soft);
   border-radius: var(--pr-radius-control);
   background: var(--pr-bg-surface);
@@ -1017,10 +1215,6 @@
 .pr-menu__item:hover,
 .pr-menu__item:focus {
   background: var(--pr-bg-raised);
-}
-
-.pr-menu__item:focus {
-  outline-offset: calc(-1 * var(--pr-focus-width));
 }
 
 .pr-menu__item .pr-icon {

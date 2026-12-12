@@ -5,7 +5,7 @@ import { useEffect, useId, useState } from "preact/hooks";
 import { Button } from "./Button";
 import { Icon } from "./Icon";
 import { LargeDisplay, PasswordText } from "./PasswordText";
-import { useT } from "./strings";
+import { useText } from "./text";
 
 /** A secret is masked with a fixed number of dots, so the mask leaks no length. */
 export const MASK = "••••••••••••";
@@ -28,12 +28,14 @@ interface FieldProps {
 
 /**
  * A field of an entry as a quiet row: small label, large value, actions
- * Kopieren · Zeigen · Großanzeige on hover or focus (docs/09 §6.3).
+ * Kopieren · Zeigen · Großanzeige on hover or focus (docs/09 §6.3). The
+ * large display shows the secret, so opening it reveals the field and
+ * hiding the field closes it: the eye button always tells the truth.
  */
 export function Field({ label, value, secret = false, mono = secret, onCopy, actionsVisible = false, initiallyRevealed = false, initiallyLarge = false }: FieldProps) {
-  const t = useT();
+  const t = useText();
   const labelId = useId();
-  const [revealed, setRevealed] = useState(initiallyRevealed);
+  const [revealed, setRevealed] = useState(initiallyRevealed || initiallyLarge);
   const [large, setLarge] = useState(initiallyLarge);
   const [copied, setCopied] = useState(false);
   useEffect(() => {
@@ -90,6 +92,7 @@ export function Field({ label, value, secret = false, mono = secret, onCopy, act
             iconOnly
             aria-pressed={revealed ? "true" : "false"}
             onClick={() => {
+              if (revealed) setLarge(false);
               setRevealed(!revealed);
             }}
           >
@@ -103,6 +106,7 @@ export function Field({ label, value, secret = false, mono = secret, onCopy, act
             iconOnly
             aria-pressed={large ? "true" : "false"}
             onClick={() => {
+              if (!large) setRevealed(true);
               setLarge(!large);
             }}
           >
@@ -131,11 +135,12 @@ interface InputFieldProps {
   autoFocus?: boolean;
   /** Font for the typed value: mono for secrets and codes. */
   mono?: boolean;
+  onEnter?: () => void;
 }
 
 /** An editable field; password fields get a show/hide toggle. */
-export function InputField({ label, value, onInput, type = "text", error, note, autoFocus, mono = type === "password" }: InputFieldProps) {
-  const t = useT();
+export function InputField({ label, value, onInput, type = "text", error, note, autoFocus, mono = type === "password", onEnter }: InputFieldProps) {
+  const t = useText();
   const id = useId();
   const [shown, setShown] = useState(false);
   const described = [error === undefined ? null : `${id}-err`, note === undefined ? null : `${id}-note`].filter((x) => x !== null).join(" ");
@@ -157,6 +162,12 @@ export function InputField({ label, value, onInput, type = "text", error, note, 
           aria-describedby={described === "" ? undefined : described}
           onInput={(e) => {
             onInput(e.currentTarget.value);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && onEnter !== undefined) {
+              e.preventDefault();
+              onEnter();
+            }
           }}
         />
         {type === "password" ? (

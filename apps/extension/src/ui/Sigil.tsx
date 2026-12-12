@@ -1,14 +1,13 @@
 // SPDX-FileCopyrightText: PassReach contributors
 // SPDX-License-Identifier: MPL-2.0
 
-// Sigil slot. The real sigils come from pr-sigil (work package D-02) as a
-// finished SVG string; until then, or for entries without one, a
-// placeholder tile with the empty 3×3 grid (and optional letters, the
-// user's sigil_override of docs/09 §5) stands in (ADR 0445).
+// Sigil slot. Sigils come from pr-sigil (work package D-02) as a finished
+// SVG string (`Sigil::to_svg`, `SigilOverride::to_svg`). Where none exists
+// yet (an entry still loading, a page without a registrable domain) an
+// engraved empty grid stands in: no colour, no dots, nothing that could be
+// read as a sigil (ADR 0445).
 
-export type SigilSource =
-  | { kind: "svg"; svg: string }
-  | { kind: "placeholder"; tile: number; letters?: string };
+export type SigilSource = { kind: "svg"; svg: string } | { kind: "empty" };
 
 /** docs/09 §5: 20 (compact list), 32 (popup row), 56 (detail), 96 (lock screen). */
 export type SigilSize = "list" | "row" | "detail" | "hero";
@@ -20,7 +19,7 @@ interface SigilProps {
   label?: string;
 }
 
-const GRID = [22, 50, 78];
+const LINES = [22, 50, 78];
 
 export function Sigil({ source, size, label }: SigilProps) {
   if (source.kind === "svg") {
@@ -28,21 +27,21 @@ export function Sigil({ source, size, label }: SigilProps) {
     const src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(source.svg)}`;
     return <img class={`pr-sigil pr-sigil--${size}`} src={src} alt={label ?? ""} />;
   }
-  const tile = ((source.tile % 12) + 12) % 12;
   return (
     <span
-      class={`pr-sigil pr-sigil--${size} pr-sigil--placeholder`}
-      data-tile={String(tile)}
+      class={`pr-sigil pr-sigil--${size} pr-sigil--empty`}
       role={label === undefined ? undefined : "img"}
       aria-label={label}
       aria-hidden={label === undefined ? "true" : undefined}
     >
       <svg viewBox="0 0 100 100" aria-hidden="true" focusable="false">
-        {source.letters === undefined
-          ? GRID.flatMap((y) => GRID.map((x) => <circle key={`${String(x)}-${String(y)}`} cx={x} cy={y} r={4.5} />))
-          : null}
+        {LINES.map((p) => (
+          <g key={p}>
+            <line x1={p} y1={14} x2={p} y2={86} />
+            <line x1={14} y1={p} x2={86} y2={p} />
+          </g>
+        ))}
       </svg>
-      {source.letters === undefined ? null : <span class="pr-sigil__letters">{source.letters.slice(0, 2)}</span>}
     </span>
   );
 }
