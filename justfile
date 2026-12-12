@@ -207,7 +207,9 @@ ext-browsers: ext-install
     cd {{ ext }} && npx playwright install chromium firefox
     tools/playwright-firefox-macos/setup.sh {{ ext }}
 
-# Playwright smoke test against the built extension, headless Chromium and Firefox.
+# Playwright tests against the built extension, headless Chromium and Firefox:
+# smoke test and pattern book (axe in both themes, keyboard, 200 % text);
+# writes the pattern-book screenshots to target/pattern-book/.
 ext-test: ext-build ext-browsers
     cd {{ ext }} && npm test
 
@@ -230,6 +232,11 @@ design:
 # Fail if design/dist is stale or a contrast pair in design/tokens.json is below WCAG AA.
 design-check:
     node design/build.mjs --check
+
+# No hex colours or px values in components outside the tokens (docs/09 §11 point 5); the self-test plants faults first.
+design-lint:
+    node design/check-ui-values.mjs --self-test
+    node design/check-ui-values.mjs {{ ext }}/src
 
 # Rebuild the WOFF2 font subsets (downloads, checks SHA-256, pinned fonttools in a venv below target/).
 fonts:
@@ -264,5 +271,5 @@ fuzz-long:
 # --- Everything CI runs -------------------------------------------------------------
 
 # Run every check CI runs. The fast repository checks come first.
-ci: reuse lint-config npm-pins i18n design-check fmt-check lint test deny audit vet coverage wasm vectors ext-build ext-lint ext-typecheck ext-audit webext-audit ext-test
+ci: reuse lint-config npm-pins i18n design-check design-lint fmt-check lint test deny audit vet coverage wasm vectors ext-build ext-lint ext-typecheck ext-audit webext-audit ext-test
     @echo "ci: all checks passed."

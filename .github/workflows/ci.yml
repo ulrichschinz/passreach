@@ -88,7 +88,7 @@ jobs:
       - run: just vectors
 
   extension:
-    name: Extension (build, lint, typecheck, audit, smoke test in Chromium and Firefox)
+    name: Extension (design tokens, build, lint, typecheck, audit, Playwright and axe in Chromium and Firefox)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -103,6 +103,8 @@ jobs:
         with:
           tool: just@1.59.0
       - run: just npm-pins
+      - run: just design-check
+      - run: just design-lint
       - run: just ext-build
       - run: just ext-lint
       - run: just ext-typecheck
