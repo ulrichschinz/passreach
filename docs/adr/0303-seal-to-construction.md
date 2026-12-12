@@ -56,9 +56,9 @@ the second row applies.** Consequences:
      decapsulation, **including implicit rejection**);
   3. an independent security critique of the implementation.
 - **Fallback order:** (1) own `hpke::Kem` over libcrux; (2) if a gate
-  fails, ADR 0301's option A: ship both ML-KEM implementations (libcrux
-  for the bare ML-KEM uses, `ml-kem` inside `hpke`), recorded in its own
-  ADR; (3) Variant B only if `hpke`'s doc-hidden items vanish and no exact
+  fails, ADR 0301's option A: all ML-KEM runs on `ml-kem` inside `hpke`
+  and libcrux is unused in production (there is no bare ML-KEM use, see
+  item 5), recorded in its own ADR; (3) Variant B only if `hpke`'s doc-hidden items vanish and no exact
   pin is acceptable.
 
 Spike evidence for the chosen row: `spikes/f03c/tests/extkem.rs` (from the
