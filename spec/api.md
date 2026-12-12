@@ -247,7 +247,9 @@ genesis), 3: pw_envelope (PwEnvelope), 4: key_envelope (KeyEnvelope), 5: k_auth 
 `VaultGenesis = {1: genesis commit (SignedCommit, counter 0), 2: records ([Record] ≤ 500)}`.
 Server checks: token valid and unused; genesis signatures (both); the genesis payload's
 envelope hashes match fields 3 and 4; `account_id` equal everywhere; vault genesis commits
-valid with matching records; account vault id equals the genesis payload. Stores
+valid with matching records, each authored by the first device of the genesis entry for
+this account with `author_chain_seq = 0` (`protocol.md` §6.2, SCR-03); account vault id
+equals the genesis payload. Stores
 `HMAC-SHA-512(pepper, k_auth)` only. `08`'s `first_device_entry` is inside the genesis
 entry; `auth_verifier` is `k_auth` (ADR 0105).
 Errors: `InviteInvalid`, `InviteUsed`, `BadSignature`, `TooLarge`.
@@ -380,8 +382,10 @@ than key 8 entries → `413 TooLarge`. `vault_heads` are historic here and not c
 (no `HeadsStale`). **Verifiers after a restore (ADR 0122):** when the server accepts an
 upload that contains a `pw_envelope_hash` or `identity_rotate` entry it deletes the
 `k_auth` verifier, and when it contains a `recovery_set`, `recovery_revoke` or
-`identity_rotate` entry it deletes the `recovery_auth` verifier (for the last two also the
-recovery envelope, `protocol.md` §4.4). Until `PUT /v1/account/verifiers` sets a new one,
+`identity_rotate` entry it deletes the `recovery_auth` verifier, and the stored recovery
+envelope becomes the one field 4 carries — none if field 4 is absent, because then the
+latest of those entries is a `recovery_revoke` or `identity_rotate` (`protocol.md` §4.4).
+An upload without these entry types leaves envelope and verifier unchanged. Until `PUT /v1/account/verifiers` sets a new one,
 the matching login answers `BadCredentials`. Rotation grants are not restored (SCR-01 B1).
 Errors: `ChainConflict`, `BadSignature`, `NotFound`, `BadRequest`, `TooLarge`,
 `RateLimited`.
@@ -466,12 +470,13 @@ again. Errors: `Forbidden`, `NotFound`.
 → `CommitPushResponse {1: head (VaultHead)}`. Also accepts re-uploaded commits
 (`protocol.md` §6.9); the author need not be the uploading device. **Server checks, in this
 order (SCR-03):** request rules (records match the ops, shape of the commit) →
-`BadRequest`; vault of another account → `Forbidden`; compare-and-swap on the head →
+`BadRequest`; vault of another account → `Forbidden`, unknown vault → `NotFound`;
+compare-and-swap on the head →
 `HeadMoved`; author checks of `protocol.md` §6.7 (signature, author account, author device
 active at `author_chain_seq` ≤ the server's chain head seq, revoke and rotation cut-offs)
 → `BadSignature`; revisions (§6.7) → `BadRequest`; `state_root` → `StateRootMismatch`;
 quota → `QuotaExceeded`. Errors: `HeadMoved` (409), `BadSignature`, `Forbidden`,
-`StateRootMismatch`, `TooLarge`, `QuotaExceeded`, `BadRequest`.
+`StateRootMismatch`, `TooLarge`, `QuotaExceeded`, `BadRequest`, `NotFound`.
 
 **`GET /v1/vaults/{vault_id}/records/{item_id}/{revision}`** — auth: Token
 → `RecordResponse {1: record}` (base fetch). The server returns a record while it is current
@@ -487,8 +492,8 @@ Errors: `Gone`, `Forbidden`, `NotFound`.
 **`POST /v1/blobs`** — auth: Token
 `BlobCreateRequest {1: blob_id, 2: vault_id, 3: size (584 … 104 989 256)}` →
 `BlobCreateResponse {1: chunks_stored}` (resume point). A blob of `size` bytes has
-`count = ⌈size / 4 MiB⌉` chunks (chunk size = key 6); chunk `n < count − 1` is exactly
-4 MiB, the last one `size − (count − 1) · 4 MiB`. **(SCR-03)** A size outside 584 …
+`count = ⌈size / c⌉` chunks, where `c` is the chunk size `ServerLimits` key 6 (4 MiB);
+chunk `n < count − 1` is exactly `c` bytes, the last one `size − (count − 1) · c`. **(SCR-03)** A size outside 584 …
 104 989 256 or above the configured attachment limit → `TooLarge` (§1.7; the vectors mark
 it `cddl`). A repeat for an existing `blob_id` with the same vault and size returns the
 resume point (`count` for a completed blob); with another vault or size → `BadRequest`.
