@@ -879,7 +879,9 @@ Vault/account states: **Ok**, **ServerUntrusted**, **ServerBehind**, **Restoring
 | Argon2id parameter set | F-03d | — |
 | CBOR library behaviour (determinism) | F-03f | — |
 | Local storage, PIN and PRF slots | F-03g, F-03i | 0109 |
-| Recovery envelope and recovery-code text form | R-01 | 0111 |
+| Recovery envelope, recovery login (identity enrolment), recovery endpoints, recovery-code text form | R-01 | 0111, 0116 |
+| Rotation rules that depend on grants (`RekeyGrant`, mandatory new ASK) | F-03c | 0111, 0113 |
+| Chain-signature placeholders in the vectors | F-03b real vectors | 0117 |
 | Attachment format | C-12 | 0110 |
 | Passkey storage (`Passkey`) | C-11 | — |
 | Sharing structures | SH-01…03 | — |

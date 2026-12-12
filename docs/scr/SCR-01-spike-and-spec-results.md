@@ -25,12 +25,14 @@ that no document contradicts the spec.
 
 ## Adjusted vectors
 All in `spec/vectors/` (generator `spec/tools/gen_vectors.py`, check `spec/tools/validate.py`):
-131 structures, 188 valid and 976 invalid examples at the time of writing. New or changed:
+131 structures, 190 valid and 978 invalid examples at the time of writing. New or changed:
 `ChainListResponse` and `BootstrapResponse` full-chain vectors with attributable
 placeholder signatures (ADR 0117), `SignedChainEntry` genesis-signer and key vectors,
 `CommitsResponse` head and record-completeness vectors, `RotationBeginPayload`,
 `IdentityKeys`, `KeyEnvelope`, `SealInfo`, `PrfSlot*`, `AttachmentChunkAad`,
-`BlobCreateRequest`, recovery-flow structures.
+`BlobCreateRequest`, recovery-flow structures, CBOR depth boundary vectors
+(`ItemBody/depth-32-*`, `depth-33-*`; convention in `spec/protocol.md` §2.1 rule 8), and
+encoding-rule vectors that replace an element instead of adding one.
 
 ## Deviations from `08`, each with its decision
 | # | `08` says | Now | ADR |
