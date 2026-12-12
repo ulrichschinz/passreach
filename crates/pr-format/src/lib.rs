@@ -20,7 +20,7 @@
 //! - **Errors.** [`DecodeError`] (with its [`Stage`] and the spec [`Rule`])
 //!   and [`EncodeError`]; no variant carries input data.
 //!
-//! Decisions: ADR 0306 (codec) and ADRs 0520–0525.
+//! Decisions: ADR 0306 (codec) and ADRs 0520–0528.
 //!
 //! ```
 //! use pr_format::{ItemBody, Wire};
