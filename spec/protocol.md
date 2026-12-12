@@ -986,7 +986,18 @@ identity.
 | Match | Item URI matches by its mode. Default `host`: same host (ignoring a leading `www.`), same scheme, same port or both default | Top under “Here”, fill at once |
 | Related | Same registrable domain per Public Suffix List including private entries, other host | Own section; filling requires a confirmation naming both hosts; “remember for this site” adds the host |
 | Unrelated | otherwise | Only via search; filling requires a warning naming both hosts in full; no quick “remember” |
-- `http://` never matches an `https` item; filling on `http` only with a warning.
+- Same host on another port is **Unrelated**, not Related; because the hosts are equal, the
+  warning shows `host:port` on both sides. A save there is a new login, never an update
+  (SCR-02, ADR 0202).
+- `http://` never matches an `https` item; filling on `http` only with a warning. An
+  `http://` page on the host of an `https` item is **Unrelated**: search only, no Related
+  entry, no "remember"; filling only after the `insecure-scheme` warning naming both
+  origins with scheme. Submitting the unchanged stored credentials there raises no save
+  prompt (SCR-02, ADR 0206). The warning also applies when only the form's submission
+  target is plain `http` (`docs/04` §6.2 rule 3a, ADR 0205).
+- Submitting stored credentials on a lookalike or other Unrelated host gives a **save**
+  prompt for that origin, never an **update** of the real item (SCR-02); the only exception
+  is the previous rule (same host over `http`, unchanged credentials: no prompt).
 - IP addresses and `localhost`: `exact` only. Punycode: compare A-labels; show the A-label
   form for non-ASCII hosts.
 - User-defined equivalent domains live in the account vault; no built-in list in v1.
