@@ -98,7 +98,7 @@ Commit  = [suite, "commit", vault_id, counter:u64, parent_hash, epoch:u32,      
 ```
 - `counter = 0` ist der Gründungs-Commit (`parent_hash` = 32 Nullbytes).
 - `revision` eines Items steigt mit jedem Commit, der es ändert, um mindestens 1; `base_revision` nennt die Revision, auf der die Änderung beruht.
-- Tombstone: Record mit `kind = 1` und leerem Body. Er bleibt im Zustand, bis ein Client ihn per `purged` entfernt: frühestens 180 Tage nach dem Commit, der ihn erzeugt hat (Zeit des Commits). Trifft später eine Offline-Änderung auf ein bereinigtes Item, wird es als neues Item mit gleicher `item_id` und nächster Revision wieder angelegt (Ändern gewinnt).
+- Tombstone: Record mit `kind = 1` und leerem Body. Er bleibt im Zustand, bis ein Client ihn per `purged` entfernt: frühestens 180 Tage nach dem Commit, der ihn erzeugt hat (Zeit des Commits). Trifft später eine Offline-Änderung auf ein bereinigtes Item (die Änderung hat eine Basis-Revision, das Item steht aber nicht mehr im Zustand), legt der Client es als **neues Item mit neuer, zufälliger `item_id`** und seinem lokalen Inhalt wieder an (Ändern gewinnt; `base_revision` = null). Eine bereinigte `item_id` wird nie wieder beschrieben; ein Paar `(item_id, revision)` bezeichnet nie zwei Records (SCR-03, Korrekturrunde 2).
 
 ### 4.2 Schreiben (Client)
 1. Lokale Änderung → neuer Record lokal + Eintrag in der Outbox. Sofort sichtbar.
@@ -123,7 +123,7 @@ Fehler in 1–5 → der Tresor geht in den Zustand **„Server nicht vertrauensw
 ### 4.4 Server-Pflichten
 - Prüft bei Annahme: Signatur, Gerät gültig, Berechtigung, CAS, Record-Hashes, `state_root` (er kennt alle Hashes), Limits, Kontingent.
 - Vergibt nichts selbst: keine Sequenznummern, keine Zeitstempel im signierten Teil.
-- **Aufräumen:** Records, die von einem neueren Record desselben Items abgelöst sind, hält der Server 90 Tage vor (für Clients, die eine Basis nachladen müssen), danach löscht er sie. Commits (ohne Records) bleiben 400 Tage. Ein Client, dessen bekannter Kopf älter ist als das Aufbewahrte, bekommt `410 SnapshotRequired` und lädt den Snapshot; seine Outbox-Änderungen werden als neue Revisionen auf den aktuellen Stand gesetzt (Merge ohne Basis: feldweise „beide behalten“).
+- **Aufräumen:** Records, die von einem neueren Record desselben Items abgelöst sind, hält der Server 90 Tage vor (für Clients, die eine Basis nachladen müssen), danach löscht er sie. Commits (ohne Records) bleiben 400 Tage. Ein Client, dessen bekannter Kopf älter ist als das Aufbewahrte, bekommt `410 SnapshotRequired` und lädt den Snapshot. Er blättert Commits wie immer, auch nach mehr als 90 Tagen offline, und lädt den Snapshot **nur** nach `SnapshotRequired` (SCR-03, Korrekturrunde 2). Der Kopf-Commit des Snapshots muss einen Zähler **über** dem bekannten Kopf `[k, h]` des Clients haben oder den Zähler `k` mit dem Hash `h`; ein kleinerer Zähler → Vorfahr-Prüfung (§4.7: „Server im Rückstand“ oder „nicht vertrauenswürdig“); Zähler `k` mit anderem Hash → „Server nicht vertrauenswürdig“ (`CommitFork`). Die Outbox-Änderungen werden je Item in den Snapshot-Stand gemergt: **drei-Wege gegen die lokal aufbewahrte Basis-Revision**, wenn der Client sie noch hat (§4.5), **sonst ohne Basis** (feldweise „beide behalten“); trifft eine Änderung ein bereinigtes Item, gilt §4.1 (neue `item_id`).
 
 ### 4.5 Item-Historie
 Der Client behält lokal die letzten 10 Revisionen je Item (konfigurierbar) für „Verlauf“ und „Wiederherstellen“. Der Server garantiert nur 90 Tage. Die Passwort-Historie liegt unabhängig davon im Item selbst.
@@ -182,7 +182,7 @@ Uri  = { 1: uri, 2: match ∈ host(Standard) | domain | exact | prefix | regex |
 | `passkeys` | Menge nach Credential-ID. Der Signaturzähler ist immer 0 und wird nie hochgezählt (zulässig nach WebAuthn für synchronisierte Passkeys) |
 | `conflicts[]` (Schlüssel 99) | Einträge `{ref: Schlüssel oder field_id, value, device_id, time}`; Vereinigung nach `(ref, H(value))`; der Nutzer löst sie auf |
 | unbekannte Schlüssel | als rohe CBOR-Werte wie Skalare behandelt |
-| ohne Basis (`410 SnapshotRequired` oder bereinigt) | B = leer: alles gilt als beidseitig hinzugefügt, also Vereinigung und Konflikteinträge |
+| ohne Basis (Basis-Revision weder lokal aufbewahrt noch vom Server lieferbar: `Gone`) | B = leer: alles gilt als beidseitig hinzugefügt, also Vereinigung und Konflikteinträge |
 
 - Ein Item mit `conflicts[]` zeigt in der Oberfläche einen Marker; „Konflikt prüfen“ zeigt beide Werte und löst auf.
 - Eigenschaften, die Property-Tests beweisen müssen:

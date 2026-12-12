@@ -4,7 +4,7 @@ Ziel: Am Ende steht ein Produkt, das im Alltag **mindestens so gut wie Bitwarden
 
 Reihenfolge der Umsetzung: **Welle A** = Kern, Server, Admin-Werkzeug, CLI, Browser-Extension, Betrieb. **Welle B** = Android-App. Geteilte Tresore und Release 1.0 folgen danach (siehe `05`).
 
-> **Änderungen durch SCR-02** (2026-12-12, `docs/scr/SCR-02-matching-and-fill-rules.md`): §4.2 Standard-Füllziel und zerstörende Formulare (ADR 0204); §4.3 Erkennung nur für Logins (ADR 0203) und kein Aktualisieren über fremde Hosts; durch SCR-03 (Korrekturrunde 1) ergänzt: Aktualisieren nur bei Treffer, kein automatisches Popup bei wiederverwendetem gespeichertem Passwort; §4.5 Snapshot nach mehr als 90 Tagen offline. Zuordnungsstufen: `08` §6 (ADR 0202, 0206); Füllregeln: `04` §6.2 (ADR 0205, 0207).
+> **Änderungen durch SCR-02** (2026-12-12, `docs/scr/SCR-02-matching-and-fill-rules.md`): §4.2 Standard-Füllziel und zerstörende Formulare (ADR 0204); §4.3 Erkennung nur für Logins (ADR 0203) und kein Aktualisieren über fremde Hosts; durch SCR-03 (Korrekturrunde 1) ergänzt: Aktualisieren nur bei Treffer, kein automatisches Popup bei wiederverwendetem gespeichertem Passwort; §4.5 Snapshot nur nach `SnapshotRequired`, mit Kopf-Prüfung und Merge-Basis (Korrekturrunde 2). Zuordnungsstufen: `08` §6 (ADR 0202, 0206); Füllregeln: `04` §6.2 (ADR 0205, 0207).
 
 **Folge für den Alltag:** Bis Welle B fertig ist, gibt es PassReach nicht auf dem Handy. In der Alltagsphase von Welle A bleibt Bitwarden dort in Benutzung; der Export aus PassReach nach Bitwarden (CSV/JSON) gehört deshalb zum Umfang von Welle A.
 
@@ -145,7 +145,7 @@ Im Popup und in jedem Passwortfeld des Editors. Arten: Passwort (Länge, Zeichen
 
 ### 4.5 Konflikte und Offline
 Statusanzeige jederzeit sichtbar: verbunden · ausstehend (n) · offline · Server nicht vertrauenswürdig. Konflikte erscheinen als Marker am Item; ein Dialog zeigt beide Werte nebeneinander.
-Ein Gerät, das einen Tresor länger als 90 Tage nicht abgeglichen hat, lädt ihn als Snapshot neu (der Server hält ersetzte Records nur 90 Tage, Commits 400 Tage; `spec/protocol.md` §6.7); seine offenen Änderungen kommen als neue Revisionen obenauf, Grundlage für das Zusammenführen sind die lokal gehaltenen Revisionen (SCR-03).
+Ein Gerät, das lange offline war, holt Commits wie immer; nur wenn der Server `SnapshotRequired` meldet (er hält ersetzte Records nur 90 Tage, Commits 400 Tage), lädt es den Tresor als Snapshot neu. Dessen Kopf muss über dem bekannten Kopf des Geräts liegen oder ihm gleichen (gleicher Zähler, gleicher Hash), sonst „Server im Rückstand“ bzw. „nicht vertrauenswürdig“. Offene Änderungen werden drei-Wege gegen die lokal gehaltene Basis-Revision zusammengeführt, ohne sie ohne Basis; ein inzwischen endgültig gelöschtes Item kommt als neues Item mit neuer ID zurück (`spec/protocol.md` §6.1, §6.7; SCR-03).
 
 ### 4.6 Gerät verloren
 Geräteliste → „Widerrufen“ → Assistent fragt „War das Gerät entsperrt oder ist das unklar?“ → falls ja: Schlüsselrotation mit Fortschrittsanzeige und einer Liste der Passwörter, die geändert werden sollten (sortiert nach Wichtigkeit).

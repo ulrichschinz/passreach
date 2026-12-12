@@ -558,7 +558,9 @@ cursor is exclusive: without `after` the first page; `next` is the item id of th
 record delivered when more follow, else `null`, and the following page is requested with
 `after = next` (§1.8). (SCR-03 renamed the parameter from `page` and settled the exclusive
 reading the vectors already used.) If the head moves between pages the client starts
-again. Errors: `Forbidden`, `NotFound`.
+again. A client with a known head loads the snapshot only after `SnapshotRequired` and
+checks the head commit against its known head (`protocol.md` §6.7: counter above it, or
+equal with the same hash). Errors: `Forbidden`, `NotFound`.
 
 **`POST /v1/vaults/{vault_id}/commits`** — auth: Token
 `CommitPushRequest {1: commit (SignedCommit), 2: records ([Record] ≤ 500, exactly the ops)}`

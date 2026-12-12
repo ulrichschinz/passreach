@@ -522,8 +522,12 @@ sealed_body      = aead_seal(item_key,  aad = enc(RecordBodyAad), pad(enc(ItemBo
   item).
 - The server sees only vault, item, revision, kind, epoch and padded size.
 - Tombstones stay in the state until a client purges them, at the earliest 180 days after
-  the commit that created them (commit time). If an offline change later meets a purged
-  item, it is re-created with the same `item_id` and the next revision (change wins).
+  the commit that created them (commit time). **Re-creation (SCR-03 fix round 2):** if an
+  offline change later meets a purged item (the change has a base revision, but the item is
+  no longer in the state), the client re-creates the item as a **new item under a fresh
+  random `item_id`** with its local content (change wins over the deletion; `revision ≥ 1`,
+  `base_revision` null). A purged `item_id` is never written again, so an
+  `(item_id, revision)` pair never names two records.
 
 ### 6.2 Commit (signature label `passreach/v1/commit`)
 ```
@@ -573,10 +577,9 @@ For each new commit, in order:
    that superseded them.
 5. After applying, the locally computed `state_root` matches.
 6. Every op of an item that is in the state before the commit has a higher `revision` than
-   that item's current one (SCR-03; sub-code `CommitRevision`). A new item starts at any
-   revision ≥ 1. An item re-created after a purge (§6.1) must have a revision above every
-   revision the client knows for that item, including the purged ones, so that no
-   `(item_id, revision)` pair is used twice (also `CommitRevision`).
+   that item's current one (SCR-03; sub-code `CommitRevision`). An item that is not in the
+   state before the commit starts at any revision ≥ 1 (a re-created item has a new
+   `item_id`, §6.1).
 
 Failures in 1–6 put the vault into **ServerUntrusted**: take over nothing more, keep the
 local state usable, show the error code. **Author errors are not server errors:** if a
@@ -610,9 +613,7 @@ Device-specific settings (timeout, theme) are local only.
   chain head seq, the device is active at `author_chain_seq`, and a device inactive since
   then writes only up to the cut-off of the entry that ended it (`BadSignature`); the
   author need not be the uploading device (re-uploads, §6.9); and step 6 (an op of an item
-  in the current state raises its revision, and an item re-created after a purge has a
-  revision above every revision of that item the server still holds or has seen in a
-  retained commit, else `BadRequest`). KDF floors of envelopes
+  in the current state raises its revision, else `BadRequest`). KDF floors of envelopes
   are part of the closed schema (`KdfParams`), so the server rejects envelopes below them
   (`BadRequest`); the client checks the same floors itself and never relies on the server
   (§4.2, `KdfTooWeak`).
@@ -621,14 +622,21 @@ Device-specific settings (timeout, theme) are local only.
   then deleted; current records are never deleted. A base fetch of a record the server
   does not hold — deleted or never stored — is `Gone`, and the client merges without base
   (SCR-03). Commits without records are kept 400 days. A client whose known
-  head is older than what is retained gets `410 SnapshotRequired`; it loads the snapshot,
-  and its outbox changes are placed on top as new revisions (merge without base, §7).
-- **Offline longer than 90 days (SCR-03 fix round 1).** A client whose last successful pull
-  of a vault is more than 90 days old must load that vault's snapshot (with the checks of
-  §6.5; its head counter must not be below the client's known head, else §6.9) instead of
-  paging commits: records the commit pages would carry may be deleted
-  (`SnapshotRequired`), commits only after 400 days. Its outbox goes on top as above; its
-  locally kept revisions serve as merge base.
+  head is older than what is retained gets `410 SnapshotRequired` and loads the snapshot as
+  in the next rule.
+- **Snapshot after `SnapshotRequired` (SCR-03 fix round 2).** A client pages commits as usual
+  however long it was offline (also after more than 90 days) and loads a vault's snapshot
+  **only** when the server answers `SnapshotRequired`. It checks the snapshot as in §6.5 and
+  its head commit against the client's known head `[k, h]`: the head counter must be
+  **above `k`**, or equal to `k` with the hash `h`. A counter below `k` → the ancestor check
+  of §6.9 (ServerBehind if the hash equals the commit the client holds at that counter,
+  else ServerUntrusted); counter `k` with another hash → ServerUntrusted (`CommitFork`).
+  (Whether a head above `k` descends from `[k, h]` cannot be checked without the missing
+  commits; that is the first-use trust of §6.5.) The outbox is then merged item by item
+  (§7.2) into the snapshot state: **three-way against the locally kept base revision** if
+  the client still has it (it keeps the last 10 revisions per item, below), **else without
+  base**; an outbox change to an item that is no longer in the state is a re-creation
+  (§6.1).
 - The client keeps the last 10 revisions per item locally (configurable) for history and
   restore; the server guarantees 90 days only. Password history is part of the item.
 
@@ -733,7 +741,7 @@ Uri   = { 1: uri, 2: match }    match ∈ host (default) | domain | exact | pref
 | `passkeys` | Set by credential id. The signature counter is always 0 and never incremented |
 | `conflicts[]` (key 99) | Union by `(ref, H(value))`; the user resolves them |
 | unknown keys | Raw CBOR values treated as scalars |
-| no base (`SnapshotRequired` or purged) | B = empty: everything counts as added on both sides, i.e. union and conflict entries |
+| no base (the base revision is neither kept locally nor returned by the server: `Gone`) | B = empty: everything counts as added on both sides, i.e. union and conflict entries |
 
 Properties that property tests must establish: convergence (equal `state_root` on all
 devices after full sync); no concurrently written value is lost (it ends up in the item,
