@@ -36,7 +36,11 @@ pub const CODES: &[(&str, u16)] = &[
 
 /// HTTP status of an error code; unknown codes map to 500.
 pub fn status_of(code: &str) -> u16 {
-    CODES.iter().find(|(c, _)| *c == code).map(|(_, s)| *s).unwrap_or(500)
+    CODES
+        .iter()
+        .find(|(c, _)| *c == code)
+        .map(|(_, s)| *s)
+        .unwrap_or(500)
 }
 
 /// An API error: code plus optional English detail (never secret).
@@ -53,12 +57,20 @@ pub struct ApiError {
 impl ApiError {
     /// Error with a detail text.
     pub fn new(code: &'static str, detail: impl Into<String>) -> ApiError {
-        ApiError { code, detail: Some(detail.into()), retry_after: None }
+        ApiError {
+            code,
+            detail: Some(detail.into()),
+            retry_after: None,
+        }
     }
 
     /// Error without detail.
     pub fn bare(code: &'static str) -> ApiError {
-        ApiError { code, detail: None, retry_after: None }
+        ApiError {
+            code,
+            detail: None,
+            retry_after: None,
+        }
     }
 
     /// `BadRequest` with a detail.

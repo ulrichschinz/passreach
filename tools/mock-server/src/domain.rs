@@ -12,7 +12,9 @@ use std::collections::{BTreeMap, HashMap};
 
 use crate::cbor::{Value, encode};
 use crate::error::{ApiError, ApiResult};
-use crate::parse::{Commit, Entry, Hash, Id, Record, array, elem, field, fixed, is_zero_sig, state_root, text, uint};
+use crate::parse::{
+    Commit, Entry, Hash, Id, Record, array, elem, field, fixed, is_zero_sig, state_root, text, uint,
+};
 use crate::util::{Rng, ct_eq, h, hmac_sha512, sha512};
 
 /// Server limits (`ServerLimits`, api.md §1.5).
@@ -117,7 +119,10 @@ pub struct Done {
 }
 
 fn done(body: Value) -> ApiResult<Done> {
-    Ok(Done { body, events: Vec::new() })
+    Ok(Done {
+        body,
+        events: Vec::new(),
+    })
 }
 
 fn empty() -> Value {
@@ -194,7 +199,10 @@ impl Account {
     }
 
     fn device_mut(&mut self, id: &Id) -> Option<&mut Device> {
-        self.devices.iter_mut().find(|(d, _)| d == id).map(|(_, d)| d)
+        self.devices
+            .iter_mut()
+            .find(|(d, _)| d == id)
+            .map(|(_, d)| d)
     }
 
     fn is_active(&self, id: &Id) -> bool {
@@ -238,7 +246,9 @@ impl Vault {
     }
 
     fn head_pair(&self) -> (u64, Hash) {
-        self.head().map(|c| (c.counter, c.hash)).unwrap_or((0, [0; 32]))
+        self.head()
+            .map(|c| (c.counter, c.hash))
+            .unwrap_or((0, [0; 32]))
     }
 
     fn commit(&self, counter: u64) -> Option<&StoredCommit> {
@@ -361,7 +371,13 @@ impl Domain {
 
     fn record_audit(&mut self, account: Id, device: Option<Id>, kind: &'static str, ctx: &Ctx) {
         self.audit_seq += 1;
-        let ev = AuditEvent { id: self.audit_seq, device, kind, source: ctx.source.clone(), time: ctx.now };
+        let ev = AuditEvent {
+            id: self.audit_seq,
+            device,
+            kind,
+            source: ctx.source.clone(),
+            time: ctx.now,
+        };
         self.audit.entry(account).or_default().push(ev);
     }
 
@@ -376,7 +392,10 @@ impl Domain {
 
     /// Sets the quota of an account.
     pub fn set_quota(&mut self, account: &Id, limit: u64) -> ApiResult<()> {
-        let acc = self.accounts.get_mut(account).ok_or_else(|| ApiError::bare("NotFound"))?;
+        let acc = self
+            .accounts
+            .get_mut(account)
+            .ok_or_else(|| ApiError::bare("NotFound"))?;
         acc.quota_limit = limit;
         Ok(())
     }
@@ -384,7 +403,10 @@ impl Domain {
     /// Simulates retention: drops commits below `before` and every record no
     /// retained commit or the current state still needs (protocol.md §6.7).
     pub fn prune(&mut self, vault: &Id, before: u64) -> ApiResult<()> {
-        let v = self.vaults.get_mut(vault).ok_or_else(|| ApiError::bare("NotFound"))?;
+        let v = self
+            .vaults
+            .get_mut(vault)
+            .ok_or_else(|| ApiError::bare("NotFound"))?;
         let (head, _) = v.head_pair();
         let before = before.min(head);
         if before <= v.base {
@@ -411,7 +433,12 @@ impl Domain {
     // ---------------------------------------------------------------- auth --
 
     /// Resolves an `Authorization` header. `allow_enroll` admits enroll tokens.
-    pub fn authenticate(&mut self, header: Option<&str>, allow_enroll: bool, ctx: &Ctx) -> ApiResult<Caller> {
+    pub fn authenticate(
+        &mut self,
+        header: Option<&str>,
+        allow_enroll: bool,
+        ctx: &Ctx,
+    ) -> ApiResult<Caller> {
         let unauthorized = || ApiError::new("Unauthorized", "missing, unknown or expired token");
         let header = header.ok_or_else(unauthorized)?;
         let b64 = header.strip_prefix("PassReach ").ok_or_else(unauthorized)?;
@@ -432,14 +459,20 @@ impl Domain {
                 return Err(ApiError::new("DeviceRevoked", "this device was removed"));
             }
             dev.last_seen = Some(ctx.now);
-            return Ok(Caller::Device { account: s.account, device: s.device });
+            return Ok(Caller::Device {
+                account: s.account,
+                device: s.device,
+            });
         }
         if allow_enroll && let Some(e) = self.enrolls.get(&th) {
             if e.expires <= ctx.now {
                 self.enrolls.remove(&th);
                 return Err(unauthorized());
             }
-            return Ok(Caller::Enroll { account: e.account, token_hash: th });
+            return Ok(Caller::Enroll {
+                account: e.account,
+                token_hash: th,
+            });
         }
         Err(unauthorized())
     }
@@ -447,7 +480,10 @@ impl Domain {
     fn device_caller(&mut self, header: Option<&str>, ctx: &Ctx) -> ApiResult<(Id, Id)> {
         match self.authenticate(header, false, ctx)? {
             Caller::Device { account, device } => Ok((account, device)),
-            Caller::Enroll { .. } => Err(ApiError::new("Unauthorized", "enroll tokens only append a recovery device")),
+            Caller::Enroll { .. } => Err(ApiError::new(
+                "Unauthorized",
+                "enroll tokens only append a recovery device",
+            )),
         }
     }
 
@@ -458,7 +494,13 @@ impl Domain {
             return Err(ApiError::bare("UnknownDevice"));
         }
         let nonce: [u8; 32] = self.rng.array();
-        self.challenges.insert(nonce, Challenge { subject: device, expires: ctx.now + CHALLENGE_SECS });
+        self.challenges.insert(
+            nonce,
+            Challenge {
+                subject: device,
+                expires: ctx.now + CHALLENGE_SECS,
+            },
+        );
         done(Value::map([(1, Value::bytes(&nonce))]))
     }
 
@@ -477,7 +519,10 @@ impl Domain {
             return Err(ApiError::bare("ChallengeExpired"));
         }
         let account = account.ok_or_else(|| ApiError::bare("ChallengeExpired"))?;
-        let active = self.accounts.get(&account).is_some_and(|a| a.is_active(&device));
+        let active = self
+            .accounts
+            .get(&account)
+            .is_some_and(|a| a.is_active(&device));
         if !active {
             self.record_audit(account, Some(device), "auth.device.fail", ctx);
             return Err(ApiError::new("DeviceRevoked", "this device was removed"));
@@ -487,14 +532,30 @@ impl Domain {
             return Err(ApiError::bare("BadSignature"));
         }
         let token: [u8; 32] = self.rng.array();
-        self.sessions.insert(h(&token), Session { account, device, expires: ctx.now + SESSION_SECS });
+        self.sessions.insert(
+            h(&token),
+            Session {
+                account,
+                device,
+                expires: ctx.now + SESSION_SECS,
+            },
+        );
         self.record_audit(account, Some(device), "auth.device.ok", ctx);
-        done(Value::map([(1, Value::bytes(&token)), (2, Value::Uint(SESSION_SECS))]))
+        done(Value::map([
+            (1, Value::bytes(&token)),
+            (2, Value::Uint(SESSION_SECS)),
+        ]))
     }
 
     fn issue_enroll(&mut self, account: Id, ctx: &Ctx) -> Value {
         let token: [u8; 32] = self.rng.array();
-        self.enrolls.insert(h(&token), Enroll { account, expires: ctx.now + ENROLL_SECS });
+        self.enrolls.insert(
+            h(&token),
+            Enroll {
+                account,
+                expires: ctx.now + ENROLL_SECS,
+            },
+        );
         Value::map([(1, Value::bytes(&token)), (2, Value::Uint(ENROLL_SECS))])
     }
 
@@ -520,7 +581,13 @@ impl Domain {
     pub fn auth_identity_challenge(&mut self, req: &Value, ctx: &Ctx) -> ApiResult<Done> {
         let account: Id = fixed(field(req, 1)?)?;
         let nonce: [u8; 32] = self.rng.array();
-        self.identity_challenges.insert(nonce, Challenge { subject: account, expires: ctx.now + CHALLENGE_SECS });
+        self.identity_challenges.insert(
+            nonce,
+            Challenge {
+                subject: account,
+                expires: ctx.now + CHALLENGE_SECS,
+            },
+        );
         done(Value::map([(1, Value::bytes(&nonce))]))
     }
 
@@ -536,8 +603,16 @@ impl Domain {
         }
         let computed = self.verifier(&recovery_auth);
         let acc = self.accounts.get(&account);
-        let stored = acc.and_then(|a| if a.recovery_env.is_some() { a.recovery_verifier } else { None });
-        let ok = ct_eq(&computed, &stored.unwrap_or(DUMMY_VERIFIER)) && stored.is_some() && !is_zero_sig(sig);
+        let stored = acc.and_then(|a| {
+            if a.recovery_env.is_some() {
+                a.recovery_verifier
+            } else {
+                None
+            }
+        });
+        let ok = ct_eq(&computed, &stored.unwrap_or(DUMMY_VERIFIER))
+            && stored.is_some()
+            && !is_zero_sig(sig);
         if !ok {
             return Err(ApiError::bare("BadCredentials"));
         }
@@ -547,7 +622,9 @@ impl Domain {
     /// `POST /v1/auth/logout`.
     pub fn logout(&mut self, header: Option<&str>, ctx: &Ctx) -> ApiResult<Done> {
         let (account, device) = self.device_caller(header, ctx)?;
-        let b64 = header.and_then(|h| h.strip_prefix("PassReach ")).unwrap_or_default();
+        let b64 = header
+            .and_then(|h| h.strip_prefix("PassReach "))
+            .unwrap_or_default();
         if let Some(token) = crate::util::unb64url(b64) {
             self.sessions.remove(&h(&token));
         }
@@ -557,14 +634,22 @@ impl Domain {
 
     // ------------------------------------------------------------- account --
 
-    fn check_vault_genesis(&self, vg_commit: &Value, records: &Value, account: &Id) -> ApiResult<(Commit, Vec<Record>)> {
+    fn check_vault_genesis(
+        &self,
+        vg_commit: &Value,
+        records: &Value,
+        account: &Id,
+    ) -> ApiResult<(Commit, Vec<Record>)> {
         let c = Commit::parse(vg_commit)?;
         c.check_shape()?;
         if c.counter != 0 {
             return Err(ApiError::bad("vault genesis commit must have counter 0"));
         }
         if c.author_account != *account {
-            return Err(ApiError::new("Forbidden", "commit author belongs to another account"));
+            return Err(ApiError::new(
+                "Forbidden",
+                "commit author belongs to another account",
+            ));
         }
         if is_zero_sig(&c.sig) {
             return Err(ApiError::bare("BadSignature"));
@@ -605,7 +690,9 @@ impl Domain {
         }
         let g = Entry::parse(field(req, 2)?)?;
         if g.typ != "genesis" || g.seq != 0 || g.prev != [0; 32] {
-            return Err(ApiError::bad("genesis_entry is not a genesis entry with seq 0 and zero prev_hash"));
+            return Err(ApiError::bad(
+                "genesis_entry is not a genesis entry with seq 0 and zero prev_hash",
+            ));
         }
         let pw_env = field(req, 3)?.clone();
         let key_env = field(req, 4)?.clone();
@@ -614,18 +701,28 @@ impl Domain {
         let cert = field(&g.payload, 3)?;
         let first_device: Id = fixed(field(cert, 1)?)?;
         if g.has_zero_sig() || g.signer != Some(first_device) {
-            return Err(ApiError::new("BadSignature", "genesis signer must be the first device"));
+            return Err(ApiError::new(
+                "BadSignature",
+                "genesis signer must be the first device",
+            ));
         }
         if fixed::<32>(field(&g.payload, 4)?)? != h(&encode(&pw_env))
             || fixed::<32>(field(&g.payload, 5)?)? != h(&encode(&key_env))
         {
-            return Err(ApiError::bad("envelope hashes do not match the genesis payload"));
+            return Err(ApiError::bad(
+                "envelope hashes do not match the genesis payload",
+            ));
         }
-        if fixed::<16>(elem(&pw_env, 2)?)? != account || fixed::<16>(elem(&key_env, 2)?)? != account {
-            return Err(ApiError::bad("envelope account_id differs from the genesis entry"));
+        if fixed::<16>(elem(&pw_env, 2)?)? != account || fixed::<16>(elem(&key_env, 2)?)? != account
+        {
+            return Err(ApiError::bad(
+                "envelope account_id differs from the genesis entry",
+            ));
         }
         if uint(elem(&key_env, 3)?)? != 0 {
-            return Err(ApiError::bad("key envelope of a new account must have epoch 0"));
+            return Err(ApiError::bad(
+                "key envelope of a new account must have epoch 0",
+            ));
         }
         if self.accounts.contains_key(&account) || self.device_index.contains_key(&first_device) {
             return Err(ApiError::bad("account or device id exists"));
@@ -638,10 +735,15 @@ impl Domain {
             return Err(ApiError::bad("account and personal vault must differ"));
         }
         if fixed::<16>(field(&g.payload, 6)?)? != ac.vault {
-            return Err(ApiError::bad("account vault id differs from the genesis payload"));
+            return Err(ApiError::bad(
+                "account vault id differs from the genesis payload",
+            ));
         }
         if ac.author_device != first_device || pc.author_device != first_device {
-            return Err(ApiError::new("BadSignature", "vault genesis commits must be by the first device"));
+            return Err(ApiError::new(
+                "BadSignature",
+                "vault genesis commits must be by the first device",
+            ));
         }
         let device = Device {
             name: text(field(cert, 4)?)?.to_owned(),
@@ -666,8 +768,10 @@ impl Domain {
             quota_limit: self.settings.quota_bytes,
             pairing_creates: HashMap::new(),
         };
-        self.vaults.insert(ac.vault, Self::new_vault(account, "account", &ac, arecs));
-        self.vaults.insert(pc.vault, Self::new_vault(account, "personal", &pc, precs));
+        self.vaults
+            .insert(ac.vault, Self::new_vault(account, "account", &ac, arecs));
+        self.vaults
+            .insert(pc.vault, Self::new_vault(account, "personal", &pc, precs));
         self.accounts.insert(account, acc);
         self.device_index.insert(first_device, account);
         self.invites.insert(invite, true);
@@ -676,7 +780,10 @@ impl Domain {
 
     /// `GET /v1/account/bootstrap`.
     pub fn bootstrap(&self, account: &Id, after: Option<u64>) -> ApiResult<Done> {
-        let acc = self.accounts.get(account).ok_or_else(|| ApiError::bare("NotFound"))?;
+        let acc = self
+            .accounts
+            .get(account)
+            .ok_or_else(|| ApiError::bare("NotFound"))?;
         let (head, _) = acc.head();
         let start = after.map_or(0, |a| a.saturating_add(1));
         if start > head {
@@ -693,37 +800,71 @@ impl Domain {
     }
 
     /// `GET /v1/account`.
-    pub fn account(&mut self, header: Option<&str>, stale: &HashMap<Id, u64>, ctx: &Ctx) -> ApiResult<Done> {
+    pub fn account(
+        &mut self,
+        header: Option<&str>,
+        stale: &HashMap<Id, u64>,
+        ctx: &Ctx,
+    ) -> ApiResult<Done> {
         let (account, _) = self.device_caller(header, ctx)?;
-        let acc = self.accounts.get(&account).ok_or_else(|| ApiError::bare("Internal"))?;
+        let acc = self
+            .accounts
+            .get(&account)
+            .ok_or_else(|| ApiError::bare("Internal"))?;
         let (seq, hash) = acc.head();
         let mut vaults = Vec::new();
         let mut used = 0u64;
         for vid in &acc.vaults {
-            let Some(v) = self.vaults.get(vid) else { continue };
+            let Some(v) = self.vaults.get(vid) else {
+                continue;
+            };
             used += v.used_bytes();
-            let shown = stale.get(vid).and_then(|c| v.commit(*c)).or_else(|| v.head());
-            let (counter, chash, epoch) = shown.map(|c| (c.counter, c.hash, c.epoch)).unwrap_or((0, [0; 32], 0));
+            let shown = stale
+                .get(vid)
+                .and_then(|c| v.commit(*c))
+                .or_else(|| v.head());
+            let (counter, chash, epoch) = shown
+                .map(|c| (c.counter, c.hash, c.epoch))
+                .unwrap_or((0, [0; 32], 0));
             vaults.push(Value::map([
                 (1, Value::bytes(vid)),
                 (2, Value::text(&v.kind)),
-                (3, Value::Array(vec![Value::Uint(counter), Value::bytes(&chash)])),
+                (
+                    3,
+                    Value::Array(vec![Value::Uint(counter), Value::bytes(&chash)]),
+                ),
                 (4, Value::Uint(epoch)),
             ]));
         }
-        used += self.blobs.values().filter(|b| b.account == account).map(|b| b.size).sum::<u64>();
+        used += self
+            .blobs
+            .values()
+            .filter(|b| b.account == account)
+            .map(|b| b.size)
+            .sum::<u64>();
         done(Value::map([
             (1, Value::bytes(&account)),
             (2, Value::Array(vec![Value::Uint(seq), Value::bytes(&hash)])),
             (3, Value::Array(vaults)),
-            (4, Value::map([(1, Value::Uint(used)), (2, Value::Uint(acc.quota_limit))])),
+            (
+                4,
+                Value::map([(1, Value::Uint(used)), (2, Value::Uint(acc.quota_limit))]),
+            ),
         ]))
     }
 
     /// `GET /v1/account/chain`.
-    pub fn chain_list(&mut self, header: Option<&str>, after: Option<u64>, ctx: &Ctx) -> ApiResult<Done> {
+    pub fn chain_list(
+        &mut self,
+        header: Option<&str>,
+        after: Option<u64>,
+        ctx: &Ctx,
+    ) -> ApiResult<Done> {
         let (account, _) = self.device_caller(header, ctx)?;
-        let acc = self.accounts.get(&account).ok_or_else(|| ApiError::bare("Internal"))?;
+        let acc = self
+            .accounts
+            .get(&account)
+            .ok_or_else(|| ApiError::bare("Internal"))?;
         let (seq, hash) = acc.head();
         let start = after.map_or(0, |a| a.saturating_add(1));
         let entries = chain_page(acc, start, self.settings.limits.page);
@@ -734,7 +875,10 @@ impl Domain {
     }
 
     fn current_heads(&self, acc: &Account) -> BTreeMap<Id, (u64, Hash)> {
-        acc.vaults.iter().filter_map(|vid| self.vaults.get(vid).map(|v| (*vid, v.head_pair()))).collect()
+        acc.vaults
+            .iter()
+            .filter_map(|vid| self.vaults.get(vid).map(|v| (*vid, v.head_pair())))
+            .collect()
     }
 
     /// Appends one entry to `acc` after checking link and signing rules.
@@ -747,20 +891,29 @@ impl Domain {
         }
         let (head, head_hash) = acc.head();
         if e.seq != head + 1 || e.prev != head_hash {
-            return Err(ApiError::new("ChainConflict", format!("entry does not extend the head at seq {head}")));
+            return Err(ApiError::new(
+                "ChainConflict",
+                format!("entry does not extend the head at seq {head}"),
+            ));
         }
         if e.has_zero_sig() {
             return Err(ApiError::bare("BadSignature"));
         }
         let rule = |m: &str| Err(ApiError::new("BadSignature", m.to_owned()));
-        let pending = acc.chain.last().filter(|l| l.typ == "rotation_begin").cloned();
+        let pending = acc
+            .chain
+            .last()
+            .filter(|l| l.typ == "rotation_begin")
+            .cloned();
         if let Some(begin) = &pending {
             let epoch = uint(field(&begin.payload, 1)?)?;
             let ok = e.typ == "identity_rotate"
                 && e.signer == begin.signer
                 && uint(field(&e.payload, 5)?)? == epoch;
             if !ok {
-                return rule("identity_rotate with the same signer and epoch must follow rotation_begin");
+                return rule(
+                    "identity_rotate with the same signer and epoch must follow rotation_begin",
+                );
             }
         }
         if let Some(signer) = &e.signer
@@ -769,7 +922,9 @@ impl Domain {
             return rule("signer is not an active device of the account");
         }
         let heads_match = |payload_heads: &Value| -> ApiResult<bool> {
-            let Value::Map(entries) = payload_heads else { return Ok(false) };
+            let Value::Map(entries) = payload_heads else {
+                return Ok(false);
+            };
             let current = self.current_heads(acc);
             if entries.len() != current.len() {
                 return Ok(false);
@@ -788,7 +943,9 @@ impl Domain {
             "genesis" => return Err(ApiError::bad("genesis is created with POST /v1/accounts")),
             "device_add" | "device_add_recovery" => {
                 let id: Id = fixed(field(&e.payload, 1)?)?;
-                if acc.device(&id).is_some() || self.device_index.get(&id).is_some_and(|a| *a != acc.id) {
+                if acc.device(&id).is_some()
+                    || self.device_index.get(&id).is_some_and(|a| *a != acc.id)
+                {
                     return rule("device id is already used");
                 }
                 acc.devices.push((
@@ -824,12 +981,16 @@ impl Domain {
                 if acc.rotation_open || epoch != acc.epoch + 1 {
                     return rule("rotation_begin needs no open rotation and the next epoch");
                 }
-                let remaining =
-                    array(field(&e.payload, 2)?)?.iter().map(fixed::<16>).collect::<ApiResult<Vec<Id>>>()?;
+                let remaining = array(field(&e.payload, 2)?)?
+                    .iter()
+                    .map(fixed::<16>)
+                    .collect::<ApiResult<Vec<Id>>>()?;
                 if !remaining.windows(2).all(|w| w[0] < w[1]) {
                     return Err(ApiError::bad("remaining devices must be sorted and unique"));
                 }
-                if !e.signer.is_some_and(|s| remaining.contains(&s)) || !remaining.iter().all(|d| acc.is_active(d)) {
+                if !e.signer.is_some_and(|s| remaining.contains(&s))
+                    || !remaining.iter().all(|d| acc.is_active(d))
+                {
                     return rule("signer must remain and every remaining device must be active");
                 }
                 if check_heads && !heads_match(field(&e.payload, 3)?)? {
@@ -871,34 +1032,58 @@ impl Domain {
     }
 
     /// `POST /v1/account/chain`.
-    pub fn chain_append(&mut self, header: Option<&str>, req: &Value, ctx: &Ctx) -> ApiResult<Done> {
+    pub fn chain_append(
+        &mut self,
+        header: Option<&str>,
+        req: &Value,
+        ctx: &Ctx,
+    ) -> ApiResult<Done> {
         let caller = self.authenticate(header, true, ctx)?;
         let e = Entry::parse(field(req, 1)?)?;
         let (account, device) = match caller {
             Caller::Device { account, device } => {
                 if e.typ == "device_add_recovery" {
-                    return Err(ApiError::new("Forbidden", "device_add_recovery needs an enroll token"));
+                    return Err(ApiError::new(
+                        "Forbidden",
+                        "device_add_recovery needs an enroll token",
+                    ));
                 }
                 (account, Some(device))
             }
             Caller::Enroll { account, .. } => {
                 if e.typ != "device_add_recovery" {
-                    return Err(ApiError::new("Forbidden", "an enroll token only appends device_add_recovery"));
+                    return Err(ApiError::new(
+                        "Forbidden",
+                        "an enroll token only appends device_add_recovery",
+                    ));
                 }
                 (account, None)
             }
         };
         if e.account != account {
-            return Err(ApiError::new("Forbidden", "entry belongs to another account"));
+            return Err(ApiError::new(
+                "Forbidden",
+                "entry belongs to another account",
+            ));
         }
         match e.typ.as_str() {
-            "device_add" | "device_add_recovery" | "device_revoke" | "security_state" | "recovery_revoke"
+            "device_add"
+            | "device_add_recovery"
+            | "device_revoke"
+            | "security_state"
+            | "recovery_revoke"
             | "rotation_end" => {}
             other => {
-                return Err(ApiError::bad(format!("{other} entries are appended by their own endpoint")));
+                return Err(ApiError::bad(format!(
+                    "{other} entries are appended by their own endpoint"
+                )));
             }
         }
-        let mut acc = self.accounts.get(&account).cloned().ok_or_else(|| ApiError::bare("Internal"))?;
+        let mut acc = self
+            .accounts
+            .get(&account)
+            .cloned()
+            .ok_or_else(|| ApiError::bare("Internal"))?;
         self.apply_entry(&mut acc, &e, true)?;
         if let Caller::Enroll { token_hash, .. } = caller {
             self.enrolls.remove(&token_hash);
@@ -906,29 +1091,48 @@ impl Domain {
         let seq = e.seq;
         self.commit_account(acc);
         self.record_audit(account, device, "chain.append", ctx);
-        Ok(Done { body: Value::map([(1, Value::Uint(seq))]), events: vec![Event::Chain { account, seq }] })
+        Ok(Done {
+            body: Value::map([(1, Value::Uint(seq))]),
+            events: vec![Event::Chain { account, seq }],
+        })
     }
 
     /// `POST /v1/account/restore` (protocol.md §6.9, ADR 0120, 0122).
     pub fn restore(&mut self, req: &Value, ctx: &Ctx) -> ApiResult<Done> {
-        let entries =
-            array(field(req, 1)?)?.iter().map(Entry::parse).collect::<ApiResult<Vec<Entry>>>()?;
+        let entries = array(field(req, 1)?)?
+            .iter()
+            .map(Entry::parse)
+            .collect::<ApiResult<Vec<Entry>>>()?;
         let first = entries.first().ok_or_else(|| ApiError::bad("no entries"))?;
         let account = first.account;
         if entries.iter().any(|e| e.account != account) {
             return Err(ApiError::bad("entries of more than one account"));
         }
         for (i, e) in entries.iter().enumerate() {
-            let next_is_rotate = entries.get(i + 1).is_some_and(|n| n.typ == "identity_rotate");
-            let prev_is_begin = i > 0 && entries.get(i - 1).is_some_and(|p| p.typ == "rotation_begin");
-            if (e.typ == "rotation_begin" && !next_is_rotate) || (e.typ == "identity_rotate" && !prev_is_begin) {
+            let next_is_rotate = entries
+                .get(i + 1)
+                .is_some_and(|n| n.typ == "identity_rotate");
+            let prev_is_begin = i > 0
+                && entries
+                    .get(i - 1)
+                    .is_some_and(|p| p.typ == "rotation_begin");
+            if (e.typ == "rotation_begin" && !next_is_rotate)
+                || (e.typ == "identity_rotate" && !prev_is_begin)
+            {
                 return Err(ApiError::bad("a rotation pair must not be split"));
             }
         }
-        let mut acc = self.accounts.get(&account).cloned().ok_or_else(|| ApiError::bare("NotFound"))?;
+        let mut acc = self
+            .accounts
+            .get(&account)
+            .cloned()
+            .ok_or_else(|| ApiError::bare("NotFound"))?;
         for e in &entries {
             if matches!(e.typ.as_str(), "genesis") {
-                return Err(ApiError::new("ChainConflict", "genesis cannot be re-uploaded"));
+                return Err(ApiError::new(
+                    "ChainConflict",
+                    "genesis cannot be re-uploaded",
+                ));
             }
             self.apply_entry(&mut acc, e, false)?;
         }
@@ -952,11 +1156,17 @@ impl Domain {
         let check_env = |named: Option<Hash>, key: u64| -> ApiResult<Option<Value>> {
             match (named, req.get(key)) {
                 (None, None) => Ok(None),
-                (Some(_), None) => Err(ApiError::bad(format!("envelope {key} is named by an entry but missing"))),
-                (None, Some(_)) => Err(ApiError::bad(format!("envelope {key} is named by no uploaded entry"))),
+                (Some(_), None) => Err(ApiError::bad(format!(
+                    "envelope {key} is named by an entry but missing"
+                ))),
+                (None, Some(_)) => Err(ApiError::bad(format!(
+                    "envelope {key} is named by no uploaded entry"
+                ))),
                 (Some(hash), Some(env)) => {
                     if h(&encode(env)) != hash {
-                        return Err(ApiError::bad(format!("envelope {key} is not the one the entry names")));
+                        return Err(ApiError::bad(format!(
+                            "envelope {key} is not the one the entry names"
+                        )));
                     }
                     if fixed::<16>(elem(env, 2)?)? != account {
                         return Err(ApiError::bad("envelope of another account"));
@@ -981,11 +1191,20 @@ impl Domain {
             acc.recovery_env = Some(rec);
             acc.recovery_verifier = None;
         }
-        let events = entries.iter().map(|e| Event::Chain { account, seq: e.seq }).collect();
+        let events = entries
+            .iter()
+            .map(|e| Event::Chain {
+                account,
+                seq: e.seq,
+            })
+            .collect();
         let (head, _) = acc.head();
         self.commit_account(acc);
         self.record_audit(account, None, "chain.append", ctx);
-        Ok(Done { body: Value::map([(1, Value::Uint(head))]), events })
+        Ok(Done {
+            body: Value::map([(1, Value::Uint(head))]),
+            events,
+        })
     }
 
     /// `PUT /v1/account/verifiers` (ADR 0122).
@@ -998,7 +1217,10 @@ impl Domain {
         }
         let kv = k_auth.map(|k| self.verifier(&k));
         let rv = rec_auth.map(|r| self.verifier(&r));
-        let acc = self.accounts.get_mut(&account).ok_or_else(|| ApiError::bare("Internal"))?;
+        let acc = self
+            .accounts
+            .get_mut(&account)
+            .ok_or_else(|| ApiError::bare("Internal"))?;
         if rv.is_some() && acc.recovery_env.is_none() {
             return Err(ApiError::new("Forbidden", "no valid recovery envelope"));
         }
@@ -1018,19 +1240,31 @@ impl Domain {
         let k_auth: [u8; 32] = fixed(field(req, 2)?)?;
         let e = Entry::parse(field(req, 3)?)?;
         if e.typ != "pw_envelope_hash" || fixed::<32>(field(&e.payload, 1)?)? != h(&encode(&env)) {
-            return Err(ApiError::bad("chain_entry must be pw_envelope_hash naming the envelope"));
+            return Err(ApiError::bad(
+                "chain_entry must be pw_envelope_hash naming the envelope",
+            ));
         }
         if e.account != account || fixed::<16>(elem(&env, 2)?)? != account {
-            return Err(ApiError::new("Forbidden", "envelope or entry of another account"));
+            return Err(ApiError::new(
+                "Forbidden",
+                "envelope or entry of another account",
+            ));
         }
-        let mut acc = self.accounts.get(&account).cloned().ok_or_else(|| ApiError::bare("Internal"))?;
+        let mut acc = self
+            .accounts
+            .get(&account)
+            .cloned()
+            .ok_or_else(|| ApiError::bare("Internal"))?;
         self.apply_entry(&mut acc, &e, true)?;
         acc.pw_env = env;
         acc.k_auth_verifier = Some(self.verifier(&k_auth));
         let seq = e.seq;
         self.commit_account(acc);
         self.record_audit(account, Some(device), "envelope.update", ctx);
-        Ok(Done { body: empty(), events: vec![Event::Chain { account, seq }] })
+        Ok(Done {
+            body: empty(),
+            events: vec![Event::Chain { account, seq }],
+        })
     }
 
     /// `PUT /v1/account/recovery`.
@@ -1040,26 +1274,49 @@ impl Domain {
         let e = Entry::parse(field(req, 2)?)?;
         let rec_auth: [u8; 32] = fixed(field(req, 3)?)?;
         if e.typ != "recovery_set" || fixed::<32>(field(&e.payload, 1)?)? != h(&encode(&env)) {
-            return Err(ApiError::bad("entry must be recovery_set naming the envelope"));
+            return Err(ApiError::bad(
+                "entry must be recovery_set naming the envelope",
+            ));
         }
         if e.account != account || fixed::<16>(elem(&env, 2)?)? != account {
-            return Err(ApiError::new("Forbidden", "envelope or entry of another account"));
+            return Err(ApiError::new(
+                "Forbidden",
+                "envelope or entry of another account",
+            ));
         }
-        let mut acc = self.accounts.get(&account).cloned().ok_or_else(|| ApiError::bare("Internal"))?;
+        let mut acc = self
+            .accounts
+            .get(&account)
+            .cloned()
+            .ok_or_else(|| ApiError::bare("Internal"))?;
         self.apply_entry(&mut acc, &e, true)?;
         acc.recovery_env = Some(env);
         acc.recovery_verifier = Some(self.verifier(&rec_auth));
         let seq = e.seq;
         self.commit_account(acc);
         self.record_audit(account, Some(device), "chain.append", ctx);
-        Ok(Done { body: empty(), events: vec![Event::Chain { account, seq }] })
+        Ok(Done {
+            body: empty(),
+            events: vec![Event::Chain { account, seq }],
+        })
     }
 
     /// `PUT /v1/account/rekey` (ADR 0118, 0121, 0122). `raw` is the request
     /// body as received, for the byte-for-byte replay rule.
-    pub fn rekey(&mut self, header: Option<&str>, req: &Value, raw: &[u8], ctx: &Ctx) -> ApiResult<Done> {
+    pub fn rekey(
+        &mut self,
+        header: Option<&str>,
+        req: &Value,
+        raw: &[u8],
+        ctx: &Ctx,
+    ) -> ApiResult<Done> {
         let (account, device) = self.device_caller(header, ctx)?;
-        if self.accounts.get(&account).and_then(|a| a.last_rekey.as_deref()) == Some(raw) {
+        if self
+            .accounts
+            .get(&account)
+            .and_then(|a| a.last_rekey.as_deref())
+            == Some(raw)
+        {
             return done(empty());
         }
         let begin = Entry::parse(field(req, 1)?)?;
@@ -1068,32 +1325,50 @@ impl Domain {
         let key_env = field(req, 4)?.clone();
         let k_auth: [u8; 32] = fixed(field(req, 5)?)?;
         if begin.typ != "rotation_begin" || rotate.typ != "identity_rotate" {
-            return Err(ApiError::bad("entries must be rotation_begin and identity_rotate"));
+            return Err(ApiError::bad(
+                "entries must be rotation_begin and identity_rotate",
+            ));
         }
         if begin.account != account || rotate.account != account {
             return Err(ApiError::new("Forbidden", "entries of another account"));
         }
         if rotate.seq != begin.seq + 1 || rotate.prev != begin.hash {
-            return Err(ApiError::bad("identity_rotate must directly follow rotation_begin"));
+            return Err(ApiError::bad(
+                "identity_rotate must directly follow rotation_begin",
+            ));
         }
         let epoch = uint(field(&begin.payload, 1)?)?;
         if uint(field(&rotate.payload, 5)?)? != epoch || uint(elem(&key_env, 3)?)? != epoch {
-            return Err(ApiError::bad("epochs of rotation_begin, identity_rotate and key envelope differ"));
+            return Err(ApiError::bad(
+                "epochs of rotation_begin, identity_rotate and key envelope differ",
+            ));
         }
         if fixed::<32>(field(&rotate.payload, 3)?)? != h(&encode(&pw_env))
             || fixed::<32>(field(&rotate.payload, 4)?)? != h(&encode(&key_env))
         {
-            return Err(ApiError::bad("envelope hashes do not match identity_rotate"));
+            return Err(ApiError::bad(
+                "envelope hashes do not match identity_rotate",
+            ));
         }
-        if fixed::<16>(elem(&pw_env, 2)?)? != account || fixed::<16>(elem(&key_env, 2)?)? != account {
+        if fixed::<16>(elem(&pw_env, 2)?)? != account || fixed::<16>(elem(&key_env, 2)?)? != account
+        {
             return Err(ApiError::bad("envelope of another account"));
         }
-        let mut acc = self.accounts.get(&account).cloned().ok_or_else(|| ApiError::bare("Internal"))?;
+        let mut acc = self
+            .accounts
+            .get(&account)
+            .cloned()
+            .ok_or_else(|| ApiError::bare("Internal"))?;
         self.apply_entry(&mut acc, &begin, true)?;
         self.apply_entry(&mut acc, &rotate, true)?;
-        let remaining =
-            array(field(&begin.payload, 2)?)?.iter().map(fixed::<16>).collect::<ApiResult<Vec<Id>>>()?;
-        let expected: Vec<Id> = remaining.into_iter().filter(|d| Some(*d) != begin.signer).collect();
+        let remaining = array(field(&begin.payload, 2)?)?
+            .iter()
+            .map(fixed::<16>)
+            .collect::<ApiResult<Vec<Id>>>()?;
+        let expected: Vec<Id> = remaining
+            .into_iter()
+            .filter(|d| Some(*d) != begin.signer)
+            .collect();
         let grants = array(field(req, 6)?)?;
         let mut got = Vec::new();
         for g in grants {
@@ -1101,7 +1376,9 @@ impl Domain {
         }
         let ids: Vec<Id> = got.iter().map(|(d, _)| *d).collect();
         if ids != expected {
-            return Err(ApiError::bad("exactly one grant per remaining device except the signer, sorted"));
+            return Err(ApiError::bad(
+                "exactly one grant per remaining device except the signer, sorted",
+            ));
         }
         acc.pw_env = pw_env;
         acc.key_env = key_env;
@@ -1115,14 +1392,26 @@ impl Domain {
         self.record_audit(account, Some(device), "rekey", ctx);
         Ok(Done {
             body: empty(),
-            events: vec![Event::Chain { account, seq: begin.seq }, Event::Chain { account, seq: rotate.seq }],
+            events: vec![
+                Event::Chain {
+                    account,
+                    seq: begin.seq,
+                },
+                Event::Chain {
+                    account,
+                    seq: rotate.seq,
+                },
+            ],
         })
     }
 
     /// `GET /v1/account/grants`.
     pub fn grants(&mut self, header: Option<&str>, ctx: &Ctx) -> ApiResult<Done> {
         let (account, device) = self.device_caller(header, ctx)?;
-        let acc = self.accounts.get(&account).ok_or_else(|| ApiError::bare("Internal"))?;
+        let acc = self
+            .accounts
+            .get(&account)
+            .ok_or_else(|| ApiError::bare("Internal"))?;
         let g = match acc.grants.get(&device) {
             Some((epoch, sealed)) => Value::map([(1, Value::Uint(*epoch)), (2, sealed.clone())]),
             None => Value::Null,
@@ -1133,7 +1422,10 @@ impl Domain {
     /// `GET /v1/devices`.
     pub fn devices(&mut self, header: Option<&str>, ctx: &Ctx) -> ApiResult<Done> {
         let (account, _) = self.device_caller(header, ctx)?;
-        let acc = self.accounts.get(&account).ok_or_else(|| ApiError::bare("Internal"))?;
+        let acc = self
+            .accounts
+            .get(&account)
+            .ok_or_else(|| ApiError::bare("Internal"))?;
         let list = acc
             .devices
             .iter()
@@ -1153,11 +1445,19 @@ impl Domain {
     // ------------------------------------------------------------- pairing --
 
     /// `POST /v1/pairing`.
-    pub fn pairing_create(&mut self, header: Option<&str>, req: &Value, ctx: &Ctx) -> ApiResult<Done> {
+    pub fn pairing_create(
+        &mut self,
+        header: Option<&str>,
+        req: &Value,
+        ctx: &Ctx,
+    ) -> ApiResult<Done> {
         let (account, device) = self.device_caller(header, ctx)?;
         let id: Id = fixed(field(req, 1)?)?;
         let limit = self.settings.pairing_per_hour;
-        let acc = self.accounts.get_mut(&account).ok_or_else(|| ApiError::bare("Internal"))?;
+        let acc = self
+            .accounts
+            .get_mut(&account)
+            .ok_or_else(|| ApiError::bare("Internal"))?;
         let times = acc.pairing_creates.entry(device).or_default();
         times.retain(|t| *t + 3600 > ctx.now);
         if times.len() >= limit {
@@ -1172,14 +1472,23 @@ impl Domain {
         times.push(ctx.now);
         self.pairings.insert(
             id,
-            Pairing { account, creator: device, expires: ctx.now + PAIRING_SECS, hello: None, handover: None },
+            Pairing {
+                account,
+                creator: device,
+                expires: ctx.now + PAIRING_SECS,
+                hello: None,
+                handover: None,
+            },
         );
         self.record_audit(account, Some(device), "pairing.create", ctx);
         done(empty())
     }
 
     fn mailbox(&mut self, id: &Id, ctx: &Ctx) -> ApiResult<&mut Pairing> {
-        let p = self.pairings.get_mut(id).ok_or_else(|| ApiError::bare("NotFound"))?;
+        let p = self
+            .pairings
+            .get_mut(id)
+            .ok_or_else(|| ApiError::bare("NotFound"))?;
         if p.expires <= ctx.now {
             return Err(ApiError::bare("Expired"));
         }
@@ -1211,11 +1520,20 @@ impl Domain {
     }
 
     /// `PUT /v1/pairing/{id}/payload`.
-    pub fn pairing_payload(&mut self, header: Option<&str>, id: &Id, req: &Value, ctx: &Ctx) -> ApiResult<Done> {
+    pub fn pairing_payload(
+        &mut self,
+        header: Option<&str>,
+        id: &Id,
+        req: &Value,
+        ctx: &Ctx,
+    ) -> ApiResult<Done> {
         let (account, device) = self.device_caller(header, ctx)?;
         let p = self.mailbox(id, ctx)?;
         if p.creator != device || p.account != account {
-            return Err(ApiError::new("Forbidden", "only the device that created the mailbox"));
+            return Err(ApiError::new(
+                "Forbidden",
+                "only the device that created the mailbox",
+            ));
         }
         if p.hello.is_none() {
             return Err(ApiError::bad("no hello in the mailbox yet"));
@@ -1230,7 +1548,10 @@ impl Domain {
     // -------------------------------------------------------------- vaults --
 
     fn owned_vault(&self, account: &Id, vault: &Id) -> ApiResult<&Vault> {
-        let v = self.vaults.get(vault).ok_or_else(|| ApiError::bare("NotFound"))?;
+        let v = self
+            .vaults
+            .get(vault)
+            .ok_or_else(|| ApiError::bare("NotFound"))?;
         if v.account != *account {
             return Err(ApiError::new("Forbidden", "vault of another account"));
         }
@@ -1238,13 +1559,33 @@ impl Domain {
     }
 
     fn used_bytes(&self, account: &Id) -> u64 {
-        let vaults: u64 = self.vaults.values().filter(|v| v.account == *account).map(Vault::used_bytes).sum();
-        let blobs: u64 = self.blobs.values().filter(|b| b.account == *account).map(|b| b.size).sum();
+        let vaults: u64 = self
+            .vaults
+            .values()
+            .filter(|v| v.account == *account)
+            .map(Vault::used_bytes)
+            .sum();
+        let blobs: u64 = self
+            .blobs
+            .values()
+            .filter(|b| b.account == *account)
+            .map(|b| b.size)
+            .sum();
         vaults + blobs
     }
 
-    fn check_quota(&mut self, account: &Id, extra: u64, device: Option<Id>, ctx: &Ctx) -> ApiResult<()> {
-        let limit = self.accounts.get(account).map(|a| a.quota_limit).unwrap_or(0);
+    fn check_quota(
+        &mut self,
+        account: &Id,
+        extra: u64,
+        device: Option<Id>,
+        ctx: &Ctx,
+    ) -> ApiResult<()> {
+        let limit = self
+            .accounts
+            .get(account)
+            .map(|a| a.quota_limit)
+            .unwrap_or(0);
         if self.used_bytes(account).saturating_add(extra) > limit {
             self.record_audit(*account, device, "quota.exceeded", ctx);
             return Err(ApiError::bare("QuotaExceeded"));
@@ -1253,34 +1594,69 @@ impl Domain {
     }
 
     /// `POST /v1/vaults`.
-    pub fn vault_create(&mut self, header: Option<&str>, req: &Value, raw_len: usize, ctx: &Ctx) -> ApiResult<Done> {
+    pub fn vault_create(
+        &mut self,
+        header: Option<&str>,
+        req: &Value,
+        raw_len: usize,
+        ctx: &Ctx,
+    ) -> ApiResult<Done> {
         let (account, device) = self.device_caller(header, ctx)?;
         let kind = text(field(req, 1)?)?.to_owned();
         if raw_len as u64 > self.settings.limits.commit_bytes {
-            return Err(ApiError::new("TooLarge", "genesis commit with records exceeds the commit limit"));
+            return Err(ApiError::new(
+                "TooLarge",
+                "genesis commit with records exceeds the commit limit",
+            ));
         }
         let c = Commit::parse(field(req, 2)?)?;
         if let Some(v) = self.vaults.get(&c.vault) {
             // An identical retry after a lost response is accepted.
-            if v.account == account && v.commits.first().is_some_and(|f| f.counter == 0 && f.hash == c.hash) {
+            if v.account == account
+                && v.commits
+                    .first()
+                    .is_some_and(|f| f.counter == 0 && f.hash == c.hash)
+            {
                 return done(empty());
             }
             return Err(ApiError::bad("vault id exists"));
         }
         let (c, recs) = self.check_vault_genesis(field(req, 2)?, field(req, 3)?, &account)?;
-        if !self.accounts.get(&account).is_some_and(|a| a.is_active(&c.author_device)) {
-            return Err(ApiError::new("BadSignature", "commit author is not an active device"));
+        if !self
+            .accounts
+            .get(&account)
+            .is_some_and(|a| a.is_active(&c.author_device))
+        {
+            return Err(ApiError::new(
+                "BadSignature",
+                "commit author is not an active device",
+            ));
         }
-        if self.accounts.get(&account).is_some_and(|a| a.vaults.len() >= 1024) {
-            return Err(ApiError::new("TooLarge", "an account has at most 1024 vaults"));
+        if self
+            .accounts
+            .get(&account)
+            .is_some_and(|a| a.vaults.len() >= 1024)
+        {
+            return Err(ApiError::new(
+                "TooLarge",
+                "an account has at most 1024 vaults",
+            ));
         }
         let size: u64 = recs.iter().map(|r| r.bytes.len() as u64).sum();
         self.check_quota(&account, size, Some(device), ctx)?;
-        self.vaults.insert(c.vault, Self::new_vault(account, &kind, &c, recs));
+        self.vaults
+            .insert(c.vault, Self::new_vault(account, &kind, &c, recs));
         if let Some(acc) = self.accounts.get_mut(&account) {
             acc.vaults.push(c.vault);
         }
-        Ok(Done { body: empty(), events: vec![Event::Vault { account, vault: c.vault, counter: 0 }] })
+        Ok(Done {
+            body: empty(),
+            events: vec![Event::Vault {
+                account,
+                vault: c.vault,
+                counter: 0,
+            }],
+        })
     }
 
     /// `GET /v1/vaults/{id}/commits`.
@@ -1307,7 +1683,10 @@ impl Domain {
         let view_head = stale.map_or(real_head, |s| s.min(real_head));
         let start = after.map_or(0, |a| a.saturating_add(1));
         if start <= view_head && start < v.base {
-            return Err(ApiError::new("SnapshotRequired", "commits after this counter are no longer retained"));
+            return Err(ApiError::new(
+                "SnapshotRequired",
+                "commits after this counter are no longer retained",
+            ));
         }
         let mut commits = Vec::new();
         let mut latest: BTreeMap<Id, Hash> = BTreeMap::new();
@@ -1322,7 +1701,11 @@ impl Domain {
             for p in &c.purged {
                 next.remove(p);
             }
-            let rec_bytes: usize = next.values().filter_map(|h| v.records.get(h)).map(|(_, n)| *n).sum();
+            let rec_bytes: usize = next
+                .values()
+                .filter_map(|h| v.records.get(h))
+                .map(|(_, n)| *n)
+                .sum();
             let total = size + c.size + rec_bytes;
             if !commits.is_empty() && (next.len() > max_records || total > max_bytes) {
                 break;
@@ -1334,20 +1717,35 @@ impl Domain {
         }
         let mut records = Vec::new();
         for hash in latest.values() {
-            let (r, _) = v.records.get(hash).ok_or_else(|| ApiError::new("Internal", "record missing"))?;
+            let (r, _) = v
+                .records
+                .get(hash)
+                .ok_or_else(|| ApiError::new("Internal", "record missing"))?;
             records.push(r.clone());
         }
-        let head = v.commit(view_head).map(|c| (c.counter, c.hash)).unwrap_or((0, [0; 32]));
+        let head = v
+            .commit(view_head)
+            .map(|c| (c.counter, c.hash))
+            .unwrap_or((0, [0; 32]));
         done(Value::map([
             (1, Value::Array(commits)),
             (2, Value::Array(records)),
-            (3, Value::Array(vec![Value::Uint(head.0), Value::bytes(&head.1)])),
+            (
+                3,
+                Value::Array(vec![Value::Uint(head.0), Value::bytes(&head.1)]),
+            ),
         ]))
     }
 
     /// `GET /v1/vaults/{id}/snapshot`. `page` is an exclusive cursor: the
     /// page holds the records with item_id greater than it (ADR 0505).
-    pub fn snapshot(&mut self, header: Option<&str>, vault: &Id, page: Option<Id>, ctx: &Ctx) -> ApiResult<Done> {
+    pub fn snapshot(
+        &mut self,
+        header: Option<&str>,
+        vault: &Id,
+        page: Option<Id>,
+        ctx: &Ctx,
+    ) -> ApiResult<Done> {
         let (account, _) = self.device_caller(header, ctx)?;
         let size = self.settings.limits.page.min(500) as usize;
         let v = self.owned_vault(&account, vault)?;
@@ -1355,13 +1753,19 @@ impl Domain {
         let mut records = Vec::new();
         let mut last = None;
         let mut more = false;
-        let iter = v.state.iter().filter(|(item, _)| page.is_none_or(|p| **item > p));
+        let iter = v
+            .state
+            .iter()
+            .filter(|(item, _)| page.is_none_or(|p| **item > p));
         for (item, (_, hash)) in iter {
             if records.len() == size {
                 more = true;
                 break;
             }
-            let (r, _) = v.records.get(hash).ok_or_else(|| ApiError::new("Internal", "record missing"))?;
+            let (r, _) = v
+                .records
+                .get(hash)
+                .ok_or_else(|| ApiError::new("Internal", "record missing"))?;
             records.push(r.clone());
             last = Some(*item);
         }
@@ -1369,7 +1773,11 @@ impl Domain {
             (true, Some(item)) => Value::bytes(&item),
             _ => Value::Null,
         };
-        done(Value::map([(1, head.signed.clone()), (2, Value::Array(records)), (3, next)]))
+        done(Value::map([
+            (1, head.signed.clone()),
+            (2, Value::Array(records)),
+            (3, next),
+        ]))
     }
 
     /// `POST /v1/vaults/{id}/commits`.
@@ -1394,41 +1802,85 @@ impl Domain {
             return Err(ApiError::new("TooLarge", "too many records in one commit"));
         }
         if raw_len as u64 > limits.commit_bytes {
-            return Err(ApiError::new("TooLarge", "commit with records exceeds the commit limit"));
+            return Err(ApiError::new(
+                "TooLarge",
+                "commit with records exceeds the commit limit",
+            ));
         }
         c.check_shape()?;
         let recs = match_records(&c, records_v)?;
         if c.author_account != account {
-            return Err(ApiError::new("Forbidden", "commit author belongs to another account"));
+            return Err(ApiError::new(
+                "Forbidden",
+                "commit author belongs to another account",
+            ));
         }
-        let author_active = self.accounts.get(&account).is_some_and(|a| a.is_active(&c.author_device));
+        let author_active = self
+            .accounts
+            .get(&account)
+            .is_some_and(|a| a.is_active(&c.author_device));
         if is_zero_sig(&c.sig) || !author_active {
-            return Err(ApiError::new("BadSignature", "commit signature or author is not valid"));
+            return Err(ApiError::new(
+                "BadSignature",
+                "commit signature or author is not valid",
+            ));
         }
-        let v = self.vaults.get(vault).ok_or_else(|| ApiError::bare("NotFound"))?;
+        let v = self
+            .vaults
+            .get(vault)
+            .ok_or_else(|| ApiError::bare("NotFound"))?;
         let (head, head_hash) = v.head_pair();
         if c.counter != head + 1 || c.parent != head_hash {
-            return Err(ApiError::new("HeadMoved", format!("head is at counter {head}")));
+            return Err(ApiError::new(
+                "HeadMoved",
+                format!("head is at counter {head}"),
+            ));
         }
         let mut state = v.state.clone();
         apply_ops(&mut state, &c);
         if state_root(&state) != c.state_root {
             return Err(ApiError::bare("StateRootMismatch"));
         }
-        let new_bytes: u64 =
-            recs.iter().filter(|r| !v.records.contains_key(&r.hash)).map(|r| r.bytes.len() as u64).sum();
+        let new_bytes: u64 = recs
+            .iter()
+            .filter(|r| !v.records.contains_key(&r.hash))
+            .map(|r| r.bytes.len() as u64)
+            .sum();
         self.check_quota(&account, new_bytes, Some(device), ctx)?;
-        let v = self.vaults.get_mut(vault).ok_or_else(|| ApiError::bare("NotFound"))?;
+        let v = self
+            .vaults
+            .get_mut(vault)
+            .ok_or_else(|| ApiError::bare("NotFound"))?;
         push_commit(v, &c, recs);
-        let body = Value::map([(1, Value::Array(vec![Value::Uint(c.counter), Value::bytes(&c.hash)]))]);
-        Ok(Done { body, events: vec![Event::Vault { account, vault: *vault, counter: c.counter }] })
+        let body = Value::map([(
+            1,
+            Value::Array(vec![Value::Uint(c.counter), Value::bytes(&c.hash)]),
+        )]);
+        Ok(Done {
+            body,
+            events: vec![Event::Vault {
+                account,
+                vault: *vault,
+                counter: c.counter,
+            }],
+        })
     }
 
     /// `GET /v1/vaults/{id}/records/{item}/{revision}`.
-    pub fn record(&mut self, header: Option<&str>, vault: &Id, item: &Id, rev: u64, ctx: &Ctx) -> ApiResult<Done> {
+    pub fn record(
+        &mut self,
+        header: Option<&str>,
+        vault: &Id,
+        item: &Id,
+        rev: u64,
+        ctx: &Ctx,
+    ) -> ApiResult<Done> {
         let (account, _) = self.device_caller(header, ctx)?;
         let v = self.owned_vault(&account, vault)?;
-        let hash = v.by_revision.get(&(*item, rev)).ok_or_else(|| ApiError::bare("Gone"))?;
+        let hash = v
+            .by_revision
+            .get(&(*item, rev))
+            .ok_or_else(|| ApiError::bare("Gone"))?;
         let (r, _) = v.records.get(hash).ok_or_else(|| ApiError::bare("Gone"))?;
         done(Value::map([(1, r.clone())]))
     }
@@ -1443,16 +1895,33 @@ impl Domain {
         let size = uint(field(req, 3)?)?;
         match self.vaults.get(&vault) {
             Some(v) if v.account == account => {}
-            _ => return Err(ApiError::new("Forbidden", "vault of another account or unknown")),
+            _ => {
+                return Err(ApiError::new(
+                    "Forbidden",
+                    "vault of another account or unknown",
+                ));
+            }
         }
         if let Some(b) = self.blobs.get(&blob) {
             if b.account != account || b.vault != vault || b.size != size {
-                return Err(ApiError::new("Forbidden", "blob id is used by another upload"));
+                return Err(ApiError::new(
+                    "Forbidden",
+                    "blob id is used by another upload",
+                ));
             }
             return done(Value::map([(1, Value::Uint(stored_prefix(b)))]));
         }
         self.check_quota(&account, size, Some(device), ctx)?;
-        self.blobs.insert(blob, Blob { account, vault, size, chunks: BTreeMap::new(), complete: false });
+        self.blobs.insert(
+            blob,
+            Blob {
+                account,
+                vault,
+                size,
+                chunks: BTreeMap::new(),
+                complete: false,
+            },
+        );
         done(Value::map([(1, Value::Uint(0))]))
     }
 
@@ -1464,7 +1933,14 @@ impl Domain {
     }
 
     /// `PUT /v1/blobs/{id}/chunks/{n}`.
-    pub fn blob_chunk(&mut self, header: Option<&str>, blob: &Id, n: u64, data: &[u8], ctx: &Ctx) -> ApiResult<Done> {
+    pub fn blob_chunk(
+        &mut self,
+        header: Option<&str>,
+        blob: &Id,
+        n: u64,
+        data: &[u8],
+        ctx: &Ctx,
+    ) -> ApiResult<Done> {
         let (account, _) = self.device_caller(header, ctx)?;
         let chunk = self.settings.limits.chunk;
         let b = self.own_blob(&account, blob)?;
@@ -1473,9 +1949,16 @@ impl Domain {
         }
         let count = b.size.div_ceil(chunk);
         if n >= count {
-            return Err(ApiError::new("TooLarge", "chunk index beyond the blob size"));
+            return Err(ApiError::new(
+                "TooLarge",
+                "chunk index beyond the blob size",
+            ));
         }
-        let expected = if n + 1 == count { b.size - chunk * (count - 1) } else { chunk };
+        let expected = if n + 1 == count {
+            b.size - chunk * (count - 1)
+        } else {
+            chunk
+        };
         let len = data.len() as u64;
         if len > expected {
             return Err(ApiError::new("TooLarge", "chunk larger than expected"));
@@ -1488,7 +1971,13 @@ impl Domain {
     }
 
     /// `POST /v1/blobs/{id}/complete`.
-    pub fn blob_complete(&mut self, header: Option<&str>, blob: &Id, req: &Value, ctx: &Ctx) -> ApiResult<Done> {
+    pub fn blob_complete(
+        &mut self,
+        header: Option<&str>,
+        blob: &Id,
+        req: &Value,
+        ctx: &Ctx,
+    ) -> ApiResult<Done> {
         let (account, _) = self.device_caller(header, ctx)?;
         let want: [u8; 64] = fixed(field(req, 1)?)?;
         let chunk = self.settings.limits.chunk;
@@ -1508,7 +1997,9 @@ impl Domain {
     pub fn blob_get(&mut self, header: Option<&str>, blob: &Id, ctx: &Ctx) -> ApiResult<Vec<u8>> {
         let (account, _) = self.device_caller(header, ctx)?;
         match self.blobs.get(blob) {
-            Some(b) if b.complete && b.account == account => Ok(b.chunks.values().flatten().copied().collect()),
+            Some(b) if b.complete && b.account == account => {
+                Ok(b.chunks.values().flatten().copied().collect())
+            }
             Some(b) if b.complete => Err(ApiError::new("Forbidden", "blob of another account")),
             _ => Err(ApiError::bare("NotFound")),
         }
@@ -1522,7 +2013,12 @@ impl Domain {
     }
 
     /// `GET /v1/audit`.
-    pub fn audit(&mut self, header: Option<&str>, after: Option<u64>, ctx: &Ctx) -> ApiResult<Done> {
+    pub fn audit(
+        &mut self,
+        header: Option<&str>,
+        after: Option<u64>,
+        ctx: &Ctx,
+    ) -> ApiResult<Done> {
         let (account, _) = self.device_caller(header, ctx)?;
         let page = self.settings.limits.page.min(500) as usize;
         let after = after.unwrap_or(0);
@@ -1538,7 +2034,12 @@ impl Domain {
                             (1, Value::Uint(e.id)),
                             (2, e.device.map_or(Value::Null, |d| Value::bytes(&d))),
                             (3, Value::text(e.kind)),
-                            (4, e.source.as_deref().map_or(Value::Null, |s| Value::Text(s.chars().take(64).collect()))),
+                            (
+                                4,
+                                e.source.as_deref().map_or(Value::Null, |s| {
+                                    Value::Text(s.chars().take(64).collect())
+                                }),
+                            ),
                             (5, Value::Uint(e.time)),
                         ])
                     })
@@ -1550,7 +2051,9 @@ impl Domain {
 
     /// Diagnostic summary for the admin endpoint.
     pub fn describe_account(&self, account: &Id) -> Option<String> {
-        self.accounts.get(account).map(|a| format!("account {} head {}", hex_id(&a.id), a.head().0))
+        self.accounts
+            .get(account)
+            .map(|a| format!("account {} head {}", hex_id(&a.id), a.head().0))
     }
 }
 
@@ -1565,19 +2068,33 @@ fn stored_prefix(b: &Blob) -> u64 {
 fn chain_page(acc: &Account, start: u64, page: u64) -> Vec<Value> {
     let start = usize::try_from(start).unwrap_or(usize::MAX);
     let page = usize::try_from(page.min(500)).unwrap_or(500);
-    acc.chain.iter().skip(start).take(page).map(|e| e.signed.clone()).collect()
+    acc.chain
+        .iter()
+        .skip(start)
+        .take(page)
+        .map(|e| e.signed.clone())
+        .collect()
 }
 
 /// Checks that `records` are exactly the records of the ops of `c`.
 fn match_records(c: &Commit, records: &Value) -> ApiResult<Vec<Record>> {
-    let recs = array(records)?.iter().map(Record::parse).collect::<ApiResult<Vec<Record>>>()?;
+    let recs = array(records)?
+        .iter()
+        .map(Record::parse)
+        .collect::<ApiResult<Vec<Record>>>()?;
     if recs.len() != c.ops.len() {
-        return Err(ApiError::bad("records must be exactly the records of the ops"));
+        return Err(ApiError::bad(
+            "records must be exactly the records of the ops",
+        ));
     }
     for (item, rev, hash) in &c.ops {
-        let ok = recs.iter().any(|r| r.hash == *hash && r.item == *item && r.revision == *rev && r.vault == c.vault);
+        let ok = recs.iter().any(|r| {
+            r.hash == *hash && r.item == *item && r.revision == *rev && r.vault == c.vault
+        });
         if !ok {
-            return Err(ApiError::bad("a record is missing or does not match its op"));
+            return Err(ApiError::bad(
+                "a record is missing or does not match its op",
+            ));
         }
     }
     Ok(recs)

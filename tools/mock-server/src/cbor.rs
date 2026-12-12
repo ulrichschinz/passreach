@@ -80,15 +80,24 @@ struct Decoder<'a> {
 
 impl<'a> Decoder<'a> {
     fn byte(&mut self) -> Result<u8, DecodeError> {
-        let b = *self.data.get(self.pos).ok_or(DecodeError("unexpected end of input"))?;
+        let b = *self
+            .data
+            .get(self.pos)
+            .ok_or(DecodeError("unexpected end of input"))?;
         self.pos += 1;
         Ok(b)
     }
 
     fn take(&mut self, n: u64) -> Result<&[u8], DecodeError> {
         let n = usize::try_from(n).map_err(|_| DecodeError("length too large"))?;
-        let end = self.pos.checked_add(n).ok_or(DecodeError("length too large"))?;
-        let s = self.data.get(self.pos..end).ok_or(DecodeError("unexpected end of input"))?;
+        let end = self
+            .pos
+            .checked_add(n)
+            .ok_or(DecodeError("length too large"))?;
+        let s = self
+            .data
+            .get(self.pos..end)
+            .ok_or(DecodeError("unexpected end of input"))?;
         self.pos = end;
         Ok(s)
     }
@@ -157,7 +166,10 @@ impl<'a> Decoder<'a> {
                 let n = self.argument(ib & 0x1f)?;
                 let bytes = self.take(n)?.to_vec();
                 let inner = decode_at_depth(&bytes, depth + 1)?;
-                Ok(Value::Embedded { bytes, inner: Box::new(inner) })
+                Ok(Value::Embedded {
+                    bytes,
+                    inner: Box::new(inner),
+                })
             }
             7 => match info {
                 20 => Ok(Value::Bool(false)),
@@ -185,14 +197,20 @@ impl<'a> Decoder<'a> {
             let is_id = match &key {
                 Value::Uint(_) => false,
                 Value::Bytes(b) if b.len() == 16 => true,
-                _ => return Err(DecodeError("map key is neither an unsigned integer nor a 16-byte id")),
+                _ => {
+                    return Err(DecodeError(
+                        "map key is neither an unsigned integer nor a 16-byte id",
+                    ));
+                }
             };
             if i == 0 {
                 id_keys = is_id;
             } else if is_id != id_keys {
                 return Err(DecodeError("map mixes integer and id keys"));
             }
-            let enc = data.get(start..end).ok_or(DecodeError("internal offset error"))?;
+            let enc = data
+                .get(start..end)
+                .ok_or(DecodeError("internal offset error"))?;
             if let Some(p) = prev_key
                 && enc <= p
             {
@@ -255,8 +273,10 @@ fn encode_into(out: &mut Vec<u8>, v: &Value) {
             }
         }
         Value::Map(entries) => {
-            let mut enc: Vec<(Vec<u8>, Vec<u8>)> =
-                entries.iter().map(|(k, v)| (encode(k), encode(v))).collect();
+            let mut enc: Vec<(Vec<u8>, Vec<u8>)> = entries
+                .iter()
+                .map(|(k, v)| (encode(k), encode(v)))
+                .collect();
             enc.sort_by(|a, b| a.0.cmp(&b.0));
             head(out, 5, enc.len() as u64);
             for (k, v) in enc {
@@ -278,12 +298,20 @@ fn encode_into(out: &mut Vec<u8>, v: &Value) {
 impl Value {
     /// Builds a map with integer keys.
     pub fn map<I: IntoIterator<Item = (u64, Value)>>(entries: I) -> Value {
-        Value::Map(entries.into_iter().map(|(k, v)| (Value::Uint(k), v)).collect())
+        Value::Map(
+            entries
+                .into_iter()
+                .map(|(k, v)| (Value::Uint(k), v))
+                .collect(),
+        )
     }
 
     /// Builds an embedded (tag 24) item from a value.
     pub fn embed(inner: Value) -> Value {
-        Value::Embedded { bytes: encode(&inner), inner: Box::new(inner) }
+        Value::Embedded {
+            bytes: encode(&inner),
+            inner: Box::new(inner),
+        }
     }
 
     /// Byte string from a slice.
@@ -331,7 +359,10 @@ impl Value {
     /// The value under integer key `k`, if this is a map that has it.
     pub fn get(&self, k: u64) -> Option<&Value> {
         match self {
-            Value::Map(entries) => entries.iter().find(|(key, _)| *key == Value::Uint(k)).map(|(_, v)| v),
+            Value::Map(entries) => entries
+                .iter()
+                .find(|(key, _)| *key == Value::Uint(k))
+                .map(|(_, v)| v),
             _ => None,
         }
     }
@@ -352,12 +383,17 @@ mod tests {
     use super::*;
 
     fn hex(s: &str) -> Vec<u8> {
-        (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
+        (0..s.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+            .collect()
     }
 
     #[test]
     fn roundtrip_small_values() {
-        for h in ["00", "17", "1818", "1903e8", "20", "40", "60", "80", "a0", "f4", "f5", "f6", "a10102"] {
+        for h in [
+            "00", "17", "1818", "1903e8", "20", "40", "60", "80", "a0", "f4", "f5", "f6", "a10102",
+        ] {
             let b = hex(h);
             assert_eq!(encode(&decode(&b).unwrap()), b, "{h}");
         }

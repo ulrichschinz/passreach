@@ -16,20 +16,32 @@ use std::process::ExitCode;
 use pr_mock_server::util::hex;
 use pr_mock_server::{Config, MockServer};
 
-const USAGE: &str = "usage: pr-mock-server [--listen ADDR] [--page-size N] [--identity-seed TEXT] [--no-admin]";
+const USAGE: &str =
+    "usage: pr-mock-server [--listen ADDR] [--page-size N] [--identity-seed TEXT] [--no-admin]";
 
 /// Parses the command line into a configuration.
 fn parse_args(args: &[String]) -> Result<Config, String> {
-    let mut config = Config { listen: SocketAddr::from(([127, 0, 0, 1], 8787)), ..Config::default() };
+    let mut config = Config {
+        listen: SocketAddr::from(([127, 0, 0, 1], 8787)),
+        ..Config::default()
+    };
     let mut it = args.iter();
     while let Some(arg) = it.next() {
-        let mut value = |name: &str| it.next().cloned().ok_or_else(|| format!("{name} needs a value"));
+        let mut value = |name: &str| {
+            it.next()
+                .cloned()
+                .ok_or_else(|| format!("{name} needs a value"))
+        };
         match arg.as_str() {
             "--listen" => {
-                config.listen = value("--listen")?.parse().map_err(|e| format!("--listen: {e}"))?;
+                config.listen = value("--listen")?
+                    .parse()
+                    .map_err(|e| format!("--listen: {e}"))?;
             }
             "--page-size" => {
-                let n: u64 = value("--page-size")?.parse().map_err(|e| format!("--page-size: {e}"))?;
+                let n: u64 = value("--page-size")?
+                    .parse()
+                    .map_err(|e| format!("--page-size: {e}"))?;
                 if n == 0 || n > 500 {
                     return Err("--page-size must be 1..500".to_owned());
                 }
@@ -53,7 +65,10 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let runtime = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+    {
         Ok(rt) => rt,
         Err(e) => {
             eprintln!("pr-mock-server: cannot start the runtime: {e}");
@@ -69,10 +84,16 @@ fn main() -> ExitCode {
                 return ExitCode::FAILURE;
             }
         };
-        println!("pr-mock-server {} (MOCK: no signature checks, fake response signer)", env!("CARGO_PKG_VERSION"));
+        println!(
+            "pr-mock-server {} (MOCK: no signature checks, fake response signer)",
+            env!("CARGO_PKG_VERSION")
+        );
         println!("base URL   {}", server.base_url());
         println!("server_id  {}", hex(&server.server_id()));
-        println!("admin      {}", if admin { "/mock/* enabled" } else { "disabled" });
+        println!(
+            "admin      {}",
+            if admin { "/mock/* enabled" } else { "disabled" }
+        );
         println!("Ctrl-C stops the server.");
         server.run_until_ctrl_c().await;
         ExitCode::SUCCESS
@@ -85,10 +106,16 @@ mod tests {
 
     #[test]
     fn parses_arguments() {
-        let args: Vec<String> = ["--listen", "127.0.0.1:9000", "--page-size", "5", "--no-admin"]
-            .iter()
-            .map(|s| (*s).to_owned())
-            .collect();
+        let args: Vec<String> = [
+            "--listen",
+            "127.0.0.1:9000",
+            "--page-size",
+            "5",
+            "--no-admin",
+        ]
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect();
         let c = parse_args(&args).unwrap();
         assert_eq!(c.listen.port(), 9000);
         assert_eq!(c.limits.page, 5);

@@ -31,7 +31,7 @@ use crate::domain::{Ctx, Domain, Done, Event, Limits, Settings};
 use crate::error::{ApiError, ApiResult, code_by_name};
 use crate::parse::Id;
 use crate::schema;
-use crate::sign::{MockSigner, response_sig_input};
+use crate::sign::{MockSigner, response_sig_input_hashed};
 use crate::util::{Rng, b64url, hex, unb64url, unhex, unix_now};
 
 /// Response header carrying the server signature.
@@ -190,14 +190,23 @@ impl MockServer {
         let shared = Arc::new(Shared {
             signer: MockSigner::from_seed(&config.identity_seed),
             domain: Mutex::new(Domain::new(settings, rng)),
-            control: Mutex::new(Control { faults: Faults::default(), clock_offset: 0, backups: Vec::new() }),
+            control: Mutex::new(Control {
+                faults: Faults::default(),
+                clock_offset: 0,
+                backups: Vec::new(),
+            }),
             subscribers: Mutex::new(Vec::new()),
             config,
         });
         let router = router(shared.clone());
         let (stop_tx, stop_rx) = oneshot::channel();
         let task = tokio::spawn(accept_loop(listener, router, shared.clone(), stop_rx));
-        Ok(MockServer { addr, shared, stop: Some(stop_tx), task: Some(task) })
+        Ok(MockServer {
+            addr,
+            shared,
+            stop: Some(stop_tx),
+            task: Some(task),
+        })
     }
 
     /// The bound address.
@@ -290,7 +299,11 @@ fn backup(app: &Shared) -> usize {
 }
 
 fn restore(app: &Shared, id: usize) -> ApiResult<()> {
-    let b = lock(&app.control).backups.get(id).cloned().ok_or_else(|| ApiError::bare("NotFound"))?;
+    let b = lock(&app.control)
+        .backups
+        .get(id)
+        .cloned()
+        .ok_or_else(|| ApiError::bare("NotFound"))?;
     lock(&app.domain).restore_from(&b);
     Ok(())
 }
@@ -306,7 +319,12 @@ impl std::fmt::Display for Dropped {
 
 impl std::error::Error for Dropped {}
 
-async fn accept_loop(listener: TcpListener, router: Router, app: App, mut stop: oneshot::Receiver<()>) {
+async fn accept_loop(
+    listener: TcpListener,
+    router: Router,
+    app: App,
+    mut stop: oneshot::Receiver<()>,
+) {
     let mut conns = tokio::task::JoinSet::new();
     loop {
         tokio::select! {
@@ -414,7 +432,10 @@ async fn method_not_allowed() -> Response {
 // -------------------------------------------------------------- middleware --
 
 fn error_response(e: &ApiError) -> Response {
-    let mut resp = cbor_response(StatusCode::from_u16(e.status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR), e.body());
+    let mut resp = cbor_response(
+        StatusCode::from_u16(e.status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+        e.body(),
+    );
     if let Some(secs) = e.retry_after
         && let Ok(v) = HeaderValue::from_str(&secs.to_string())
     {
@@ -426,7 +447,10 @@ fn error_response(e: &ApiError) -> Response {
 fn cbor_response(status: StatusCode, body: Vec<u8>) -> Response {
     let mut resp = Response::new(Body::from(body));
     *resp.status_mut() = status;
-    resp.headers_mut().insert(http::header::CONTENT_TYPE, HeaderValue::from_static("application/cbor"));
+    resp.headers_mut().insert(
+        http::header::CONTENT_TYPE,
+        HeaderValue::from_static("application/cbor"),
+    );
     resp
 }
 
@@ -438,11 +462,15 @@ fn is_unsigned_endpoint(method: &Method, path: &str) -> bool {
         return true;
     }
     // GET /v1/blobs/{id}: exactly one segment after /v1/blobs/.
-    path.strip_prefix("/v1/blobs/").is_some_and(|rest| !rest.is_empty() && !rest.contains('/'))
+    path.strip_prefix("/v1/blobs/")
+        .is_some_and(|rest| !rest.is_empty() && !rest.contains('/'))
 }
 
 fn header_str(headers: &HeaderMap, name: &str) -> Option<String> {
-    headers.get(name).and_then(|v| v.to_str().ok()).map(str::to_owned)
+    headers
+        .get(name)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned)
 }
 
 fn forced_error(app: &Shared, method: &Method, path: &str) -> Option<ForcedError> {
@@ -453,7 +481,9 @@ fn forced_error(app: &Shared, method: &Method, path: &str) -> Option<ForcedError
     let idx = c.faults.forced.iter().position(|f| {
         f.count > 0
             && f.path_prefix.as_deref().is_none_or(|p| path.starts_with(p))
-            && f.method.as_deref().is_none_or(|m| m.eq_ignore_ascii_case(method.as_str()))
+            && f.method
+                .as_deref()
+                .is_none_or(|m| m.eq_ignore_ascii_case(method.as_str()))
     })?;
     let f = c.faults.forced.get_mut(idx)?;
     f.count -= 1;
@@ -472,22 +502,45 @@ async fn pipeline(State(app): State<App>, req: Request, next: Next) -> Response 
     let (mut parts, body) = req.into_parts();
     let method = parts.method.clone();
     let path = parts.uri.path().to_owned();
-    let target = parts.uri.path_and_query().map_or_else(|| path.clone(), |pq| pq.as_str().to_owned());
-    let nonce = header_str(&parts.headers, NONCE_HEADER).and_then(|n| unb64url(&n)).filter(|n| n.len() == 16);
+    let target = parts
+        .uri
+        .path_and_query()
+        .map_or_else(|| path.clone(), |pq| pq.as_str().to_owned());
+    let nonce = header_str(&parts.headers, NONCE_HEADER)
+        .and_then(|n| unb64url(&n))
+        .filter(|n| n.len() == 16);
     let auth = header_str(&parts.headers, http::header::AUTHORIZATION.as_str());
     let limit = usize::try_from(app.config.limits.request).unwrap_or(usize::MAX);
     let unsigned_endpoint = is_unsigned_endpoint(&method, &path);
-    let sign_with = |status: StatusCode, req_body: &[u8], resp: Response, resp_body: Bytes| -> Response {
-        finish(&app, &method, &target, req_body, nonce.as_deref(), status, resp, resp_body)
-    };
-
-    let body_bytes = match axum::body::to_bytes(body, limit).await {
+    let (body_bytes, req_hash) = match read_body(body, limit).await {
         Ok(b) => b,
-        Err(_) => {
-            let e = ApiError::new("TooLarge", "request body exceeds the limit");
-            return sign_with(StatusCode::PAYLOAD_TOO_LARGE, b"", error_response(&e), Bytes::from(e.body()));
+        Err((hash, e)) => {
+            let status = StatusCode::from_u16(e.status()).unwrap_or(StatusCode::BAD_REQUEST);
+            return finish(
+                &app,
+                &method,
+                &target,
+                &hash,
+                nonce.as_deref(),
+                status,
+                error_response(&e),
+                Bytes::from(e.body()),
+            );
         }
     };
+    let sign_with =
+        |status: StatusCode, _req_body: &[u8], resp: Response, resp_body: Bytes| -> Response {
+            finish(
+                &app,
+                &method,
+                &target,
+                &req_hash,
+                nonce.as_deref(),
+                status,
+                resp,
+                resp_body,
+            )
+        };
 
     if let Some(f) = forced_error(&app, &method, &path) {
         let mut e = ApiError::new(f.code, "forced by the mock fault switch");
@@ -506,32 +559,103 @@ async fn pipeline(State(app): State<App>, req: Request, next: Next) -> Response 
     if nonce.is_none() && path.starts_with("/v1/") {
         let e = ApiError::bad("PassReach-Nonce header (16 bytes, base64url) is required");
         let status = StatusCode::BAD_REQUEST;
-        return sign_with(status, &body_bytes, error_response(&e), Bytes::from(e.body()));
+        return sign_with(
+            status,
+            &body_bytes,
+            error_response(&e),
+            Bytes::from(e.body()),
+        );
     }
 
     let source = parts.extensions.get::<Peer>().map(|p| p.0.ip().to_string());
-    parts.extensions.insert(ReqInfo { body: body_bytes.clone(), query: parts.uri.query().map(str::to_owned), auth, source });
+    parts.extensions.insert(ReqInfo {
+        body: body_bytes.clone(),
+        query: parts.uri.query().map(str::to_owned),
+        auth,
+        source,
+    });
     let resp = next.run(Request::from_parts(parts, Body::empty())).await;
 
     if path == "/v1/events" && resp.status() == StatusCode::OK {
         return resp;
     }
     let (rparts, rbody) = resp.into_parts();
-    let rbytes = axum::body::to_bytes(rbody, usize::MAX).await.unwrap_or_default();
+    let rbytes = axum::body::to_bytes(rbody, usize::MAX)
+        .await
+        .unwrap_or_default();
     let status = rparts.status;
     let resp = Response::from_parts(rparts, Body::empty());
     if unsigned_endpoint && status.is_success() {
-        return maybe_abort(&app, resp, rbytes);
+        return maybe_abort(&app, resp, rbytes, true);
     }
     sign_with(status, &body_bytes, resp, rbytes)
 }
 
-#[allow(clippy::too_many_arguments, reason = "all parts of the signature input")]
+/// Reads the request body up to `limit` bytes. A larger body is still read
+/// to its end and hashed, without keeping it, so that the `TooLarge` answer
+/// can be signed over `H(request body)` like every other response (ADR 0502).
+async fn read_body(
+    mut body: Body,
+    limit: usize,
+) -> Result<(Bytes, [u8; 32]), ([u8; 32], ApiError)> {
+    use http_body::Body as _;
+    use sha2::Digest;
+    let mut hasher = sha2::Sha512::new();
+    let mut buf: Vec<u8> = Vec::new();
+    let mut seen = 0usize;
+    let mut over = false;
+    let hash_of = |hasher: sha2::Sha512| {
+        let full = hasher.finalize();
+        let mut out = [0u8; 32];
+        out.copy_from_slice(&full[..32]);
+        out
+    };
+    loop {
+        let frame = std::future::poll_fn(|cx| Pin::new(&mut body).poll_frame(cx)).await;
+        match frame {
+            None => break,
+            Some(Err(_)) => {
+                return Err((
+                    hash_of(hasher),
+                    ApiError::bad("request body could not be read"),
+                ));
+            }
+            Some(Ok(f)) => {
+                let Ok(data) = f.into_data() else { continue };
+                hasher.update(&data);
+                seen = seen.saturating_add(data.len());
+                if seen > limit {
+                    over = true;
+                    buf = Vec::new();
+                } else {
+                    buf.extend_from_slice(&data);
+                }
+                // Stop reading absurd bodies; the connection is closed after the answer.
+                if seen > limit.saturating_mul(4) {
+                    break;
+                }
+            }
+        }
+    }
+    let hash = hash_of(hasher);
+    if over {
+        return Err((
+            hash,
+            ApiError::new("TooLarge", "request body exceeds the limit"),
+        ));
+    }
+    Ok((Bytes::from(buf), hash))
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "all parts of the signature input"
+)]
 fn finish(
     app: &Shared,
     method: &Method,
     target: &str,
-    req_body: &[u8],
+    req_hash: &[u8; 32],
     nonce: Option<&[u8]>,
     status: StatusCode,
     mut resp: Response,
@@ -540,16 +664,23 @@ fn finish(
     // Without a nonce the mock signs over 16 zero bytes; a client that sent
     // no nonce cannot check it anyway (ADR 0502).
     let nonce = nonce.unwrap_or(&[0u8; 16]);
-    let input = response_sig_input(method.as_str(), target, req_body, status.as_u16(), &resp_body, nonce);
+    let input = response_sig_input_hashed(
+        method.as_str(),
+        target,
+        req_hash,
+        status.as_u16(),
+        &resp_body,
+        nonce,
+    );
     let sig = app.signer.sign(&input);
     if let Ok(v) = HeaderValue::from_str(&b64url(&sig)) {
         resp.headers_mut().insert(SIG_HEADER, v);
     }
-    maybe_abort(app, resp, resp_body)
+    maybe_abort(app, resp, resp_body, !target.starts_with("/mock/"))
 }
 
-fn maybe_abort(app: &Shared, mut resp: Response, body: Bytes) -> Response {
-    let abort = {
+fn maybe_abort(app: &Shared, mut resp: Response, body: Bytes, allowed: bool) -> Response {
+    let abort = allowed && {
         let mut c = lock(&app.control);
         let hit = c.faults.abort_bodies > 0;
         if hit {
@@ -577,13 +708,18 @@ impl http_body::Body for AbortBody {
     type Data = Bytes;
     type Error = std::io::Error;
 
-    fn poll_frame(mut self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, Self::Error>>> {
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        _cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Bytes>, Self::Error>>> {
         match self.data.take() {
             Some(d) => {
                 let half = d.slice(..d.len() / 2);
                 Poll::Ready(Some(Ok(Frame::data(half))))
             }
-            None => Poll::Ready(Some(Err(std::io::Error::other("aborted mid-body by fault switch")))),
+            None => Poll::Ready(Some(Err(std::io::Error::other(
+                "aborted mid-body by fault switch",
+            )))),
         }
     }
 }
@@ -594,7 +730,11 @@ fn decode_req(body: &[u8], structure: &str) -> ApiResult<Value> {
     let v = decode(body).map_err(|e| ApiError::bad(e.to_string()))?;
     let ty = schema::by_name(structure).ok_or_else(|| ApiError::bare("Internal"))?;
     schema::check(&ty, &v).map_err(|e| {
-        if e.too_large { ApiError::new("TooLarge", e.to_string()) } else { ApiError::bad(e.to_string()) }
+        if e.too_large {
+            ApiError::new("TooLarge", e.to_string())
+        } else {
+            ApiError::bad(e.to_string())
+        }
     })?;
     Ok(v)
 }
@@ -608,12 +748,16 @@ fn parse_id(s: &str) -> ApiResult<Id> {
 /// Parses the query string; only `allowed` keys, each at most once.
 fn query(ri: &ReqInfo, allowed: &[&str]) -> ApiResult<HashMap<String, String>> {
     let mut out = HashMap::new();
-    let Some(q) = ri.query.as_deref() else { return Ok(out) };
+    let Some(q) = ri.query.as_deref() else {
+        return Ok(out);
+    };
     if q.is_empty() {
         return Ok(out);
     }
     for pair in q.split('&') {
-        let (k, v) = pair.split_once('=').ok_or_else(|| ApiError::bad("malformed query"))?;
+        let (k, v) = pair
+            .split_once('=')
+            .ok_or_else(|| ApiError::bad("malformed query"))?;
         if !allowed.contains(&k) {
             return Err(ApiError::bad(format!("unknown query parameter {k}")));
         }
@@ -627,8 +771,14 @@ fn query(ri: &ReqInfo, allowed: &[&str]) -> ApiResult<HashMap<String, String>> {
 fn q_uint(q: &HashMap<String, String>, k: &str) -> ApiResult<Option<u64>> {
     match q.get(k) {
         None => Ok(None),
-        Some(v) if !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()) && (v == "0" || !v.starts_with('0')) => {
-            v.parse().map(Some).map_err(|_| ApiError::bad(format!("{k} is out of range")))
+        Some(v)
+            if !v.is_empty()
+                && v.bytes().all(|b| b.is_ascii_digit())
+                && (v == "0" || !v.starts_with('0')) =>
+        {
+            v.parse()
+                .map(Some)
+                .map_err(|_| ApiError::bad(format!("{k} is out of range")))
         }
         Some(_) => Err(ApiError::bad(format!("{k} must be a decimal integer"))),
     }
@@ -650,7 +800,10 @@ fn respond(r: ApiResult<Done>, app: &Shared) -> Response {
 
 impl Shared {
     fn ctx(&self, ri: &ReqInfo) -> Ctx {
-        Ctx { now: self.now(), source: ri.source.clone() }
+        Ctx {
+            now: self.now(),
+            source: ri.source.clone(),
+        }
     }
 
     /// Runs `f` on the locked domain.
@@ -695,7 +848,15 @@ async fn server_info(State(app): State<App>, axum::Extension(ri): Ri) -> Respons
         (2, Value::bytes(app.signer.public())),
         (3, Value::text(env!("CARGO_PKG_VERSION"))),
         (4, Value::text("0.0.0")),
-        (5, Value::Array(vec![Value::text("mock"), Value::text("mock-signature"), Value::text("events"), Value::text("attachments")])),
+        (
+            5,
+            Value::Array(vec![
+                Value::text("mock"),
+                Value::text("mock-signature"),
+                Value::text("events"),
+                Value::text("attachments"),
+            ]),
+        ),
         (6, limits),
     ]);
     cbor_response(StatusCode::OK, encode(&body))
@@ -703,43 +864,72 @@ async fn server_info(State(app): State<App>, axum::Extension(ri): Ri) -> Respons
 
 async fn health(axum::Extension(ri): Ri) -> Response {
     try_resp!(query(&ri, &[]));
-    cbor_response(StatusCode::OK, encode(&Value::map([(1, Value::text("ok")), (2, Value::text("primary"))])))
+    cbor_response(
+        StatusCode::OK,
+        encode(&Value::map([
+            (1, Value::text("ok")),
+            (2, Value::text("primary")),
+        ])),
+    )
 }
 
 async fn create_account(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
-    app.run_body(&ri, "CreateAccountRequest", |d, v, c| d.create_account(v, c))
+    app.run_body(&ri, "CreateAccountRequest", |d, v, c| {
+        d.create_account(v, c)
+    })
 }
 
 async fn pairing_create(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
     let auth = ri.auth.clone();
-    app.run_body(&ri, "PairingCreateRequest", |d, v, c| d.pairing_create(auth.as_deref(), v, c))
+    app.run_body(&ri, "PairingCreateRequest", |d, v, c| {
+        d.pairing_create(auth.as_deref(), v, c)
+    })
 }
 
-async fn pairing_hello(State(app): State<App>, Path(id): Path<String>, axum::Extension(ri): Ri) -> Response {
+async fn pairing_hello(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    axum::Extension(ri): Ri,
+) -> Response {
     let id = try_resp!(parse_id(&id));
     app.run_body(&ri, "PairingHello", |d, v, c| d.pairing_hello(&id, v, c))
 }
 
-async fn pairing_get(State(app): State<App>, Path(id): Path<String>, axum::Extension(ri): Ri) -> Response {
+async fn pairing_get(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    axum::Extension(ri): Ri,
+) -> Response {
     let id = try_resp!(parse_id(&id));
     app.run(&ri, |d, c| d.pairing_get(&id, c))
 }
 
-async fn pairing_payload(State(app): State<App>, Path(id): Path<String>, axum::Extension(ri): Ri) -> Response {
+async fn pairing_payload(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    axum::Extension(ri): Ri,
+) -> Response {
     let id = try_resp!(parse_id(&id));
     let auth = ri.auth.clone();
-    app.run_body(&ri, "PairingHandover", |d, v, c| d.pairing_payload(auth.as_deref(), &id, v, c))
+    app.run_body(&ri, "PairingHandover", |d, v, c| {
+        d.pairing_payload(auth.as_deref(), &id, v, c)
+    })
 }
 
 async fn bootstrap(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
     let q = try_resp!(query(&ri, &["account_id", "after"]));
-    let account = try_resp!(q_id(&q, "account_id").and_then(|a| a.ok_or_else(|| ApiError::bad("account_id is required"))));
+    let account = try_resp!(
+        q_id(&q, "account_id")
+            .and_then(|a| a.ok_or_else(|| ApiError::bad("account_id is required")))
+    );
     let after = try_resp!(q_uint(&q, "after"));
     app.run(&ri, |d, _| d.bootstrap(&account, after))
 }
 
 async fn auth_challenge(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
-    app.run_body(&ri, "AuthChallengeRequest", |d, v, c| d.auth_challenge(v, c))
+    app.run_body(&ri, "AuthChallengeRequest", |d, v, c| {
+        d.auth_challenge(v, c)
+    })
 }
 
 async fn auth_device(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
@@ -747,11 +937,15 @@ async fn auth_device(State(app): State<App>, axum::Extension(ri): Ri) -> Respons
 }
 
 async fn auth_emergency_kit(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
-    app.run_body(&ri, "AuthEmergencyKitRequest", |d, v, c| d.auth_emergency_kit(v, c))
+    app.run_body(&ri, "AuthEmergencyKitRequest", |d, v, c| {
+        d.auth_emergency_kit(v, c)
+    })
 }
 
 async fn auth_identity_challenge(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
-    app.run_body(&ri, "AuthIdentityChallengeRequest", |d, v, c| d.auth_identity_challenge(v, c))
+    app.run_body(&ri, "AuthIdentityChallengeRequest", |d, v, c| {
+        d.auth_identity_challenge(v, c)
+    })
 }
 
 async fn auth_identity(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
@@ -789,7 +983,9 @@ async fn chain_list(State(app): State<App>, axum::Extension(ri): Ri) -> Response
 
 async fn chain_append(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
     let auth = ri.auth.clone();
-    app.run_body(&ri, "ChainAppendRequest", |d, v, c| d.chain_append(auth.as_deref(), v, c))
+    app.run_body(&ri, "ChainAppendRequest", |d, v, c| {
+        d.chain_append(auth.as_deref(), v, c)
+    })
 }
 
 async fn restore_upload(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
@@ -798,23 +994,31 @@ async fn restore_upload(State(app): State<App>, axum::Extension(ri): Ri) -> Resp
 
 async fn verifiers(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
     let auth = ri.auth.clone();
-    app.run_body(&ri, "VerifierUpdateRequest", |d, v, c| d.verifiers(auth.as_deref(), v, c))
+    app.run_body(&ri, "VerifierUpdateRequest", |d, v, c| {
+        d.verifiers(auth.as_deref(), v, c)
+    })
 }
 
 async fn envelope(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
     let auth = ri.auth.clone();
-    app.run_body(&ri, "EnvelopeUpdateRequest", |d, v, c| d.envelope(auth.as_deref(), v, c))
+    app.run_body(&ri, "EnvelopeUpdateRequest", |d, v, c| {
+        d.envelope(auth.as_deref(), v, c)
+    })
 }
 
 async fn rekey(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
     let auth = ri.auth.clone();
     let raw = ri.body.clone();
-    app.run_body(&ri, "RekeyRequest", |d, v, c| d.rekey(auth.as_deref(), v, &raw, c))
+    app.run_body(&ri, "RekeyRequest", |d, v, c| {
+        d.rekey(auth.as_deref(), v, &raw, c)
+    })
 }
 
 async fn recovery(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
     let auth = ri.auth.clone();
-    app.run_body(&ri, "RecoveryUpdateRequest", |d, v, c| d.recovery(auth.as_deref(), v, c))
+    app.run_body(&ri, "RecoveryUpdateRequest", |d, v, c| {
+        d.recovery(auth.as_deref(), v, c)
+    })
 }
 
 async fn grants(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
@@ -832,27 +1036,45 @@ async fn devices(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
 async fn vault_create(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
     let auth = ri.auth.clone();
     let len = ri.body.len();
-    app.run_body(&ri, "CreateVaultRequest", |d, v, c| d.vault_create(auth.as_deref(), v, len, c))
+    app.run_body(&ri, "CreateVaultRequest", |d, v, c| {
+        d.vault_create(auth.as_deref(), v, len, c)
+    })
 }
 
-async fn commits(State(app): State<App>, Path(id): Path<String>, axum::Extension(ri): Ri) -> Response {
+async fn commits(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    axum::Extension(ri): Ri,
+) -> Response {
     let vault = try_resp!(parse_id(&id));
     let q = try_resp!(query(&ri, &["after", "limit"]));
     let after = try_resp!(q_uint(&q, "after"));
     let limit = try_resp!(q_uint(&q, "limit"));
     let stale = lock(&app.control).faults.stale_heads.get(&vault).copied();
     let auth = ri.auth.clone();
-    app.run(&ri, |d, c| d.commits(auth.as_deref(), &vault, after, limit, stale, c))
+    app.run(&ri, |d, c| {
+        d.commits(auth.as_deref(), &vault, after, limit, stale, c)
+    })
 }
 
-async fn commit_push(State(app): State<App>, Path(id): Path<String>, axum::Extension(ri): Ri) -> Response {
+async fn commit_push(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    axum::Extension(ri): Ri,
+) -> Response {
     let vault = try_resp!(parse_id(&id));
     let auth = ri.auth.clone();
     let len = ri.body.len();
-    app.run_body(&ri, "CommitPushRequest", |d, v, c| d.commit_push(auth.as_deref(), &vault, v, len, c))
+    app.run_body(&ri, "CommitPushRequest", |d, v, c| {
+        d.commit_push(auth.as_deref(), &vault, v, len, c)
+    })
 }
 
-async fn snapshot(State(app): State<App>, Path(id): Path<String>, axum::Extension(ri): Ri) -> Response {
+async fn snapshot(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    axum::Extension(ri): Ri,
+) -> Response {
     let vault = try_resp!(parse_id(&id));
     let q = try_resp!(query(&ri, &["page"]));
     let page = try_resp!(q_id(&q, "page"));
@@ -878,12 +1100,19 @@ async fn blob_create(State(app): State<App>, axum::Extension(ri): Ri) -> Respons
     // A size above the largest blob is a limit violation (TooLarge), not a
     // schema error (ADR 0503).
     if let Ok(v) = decode(&ri.body)
-        && v.get(3).and_then(Value::as_uint).is_some_and(|s| s > 104_989_256)
+        && v.get(3)
+            .and_then(Value::as_uint)
+            .is_some_and(|s| s > 104_989_256)
     {
-        return error_response(&ApiError::new("TooLarge", "blob exceeds the attachment limit"));
+        return error_response(&ApiError::new(
+            "TooLarge",
+            "blob exceeds the attachment limit",
+        ));
     }
     let auth = ri.auth.clone();
-    app.run_body(&ri, "BlobCreateRequest", |d, v, c| d.blob_create(auth.as_deref(), v, c))
+    app.run_body(&ri, "BlobCreateRequest", |d, v, c| {
+        d.blob_create(auth.as_deref(), v, c)
+    })
 }
 
 async fn blob_chunk(
@@ -897,13 +1126,21 @@ async fn blob_chunk(
     let n = try_resp!(q_uint(&q, "n")).unwrap_or(0);
     let auth = ri.auth.clone();
     let data = ri.body.clone();
-    app.run(&ri, |d, c| d.blob_chunk(auth.as_deref(), &blob, n, &data, c))
+    app.run(&ri, |d, c| {
+        d.blob_chunk(auth.as_deref(), &blob, n, &data, c)
+    })
 }
 
-async fn blob_complete(State(app): State<App>, Path(id): Path<String>, axum::Extension(ri): Ri) -> Response {
+async fn blob_complete(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    axum::Extension(ri): Ri,
+) -> Response {
     let blob = try_resp!(parse_id(&id));
     let auth = ri.auth.clone();
-    app.run_body(&ri, "BlobCompleteRequest", |d, v, c| d.blob_complete(auth.as_deref(), &blob, v, c))
+    app.run_body(&ri, "BlobCompleteRequest", |d, v, c| {
+        d.blob_complete(auth.as_deref(), &blob, v, c)
+    })
 }
 
 /// Parses a single `bytes=` range against a length; `None` = whole body.
@@ -944,13 +1181,23 @@ async fn blob_get(
     let ctx = app.ctx(&ri);
     let data = try_resp!(lock(&app.domain).blob_get(auth.as_deref(), &blob, &ctx));
     let len = data.len() as u64;
-    let range = parse_range(header_str(&headers, http::header::RANGE.as_str()).as_deref(), len);
+    let range = parse_range(
+        header_str(&headers, http::header::RANGE.as_str()).as_deref(),
+        len,
+    );
     let (status, body, content_range) = match range {
         Ok(None) => (StatusCode::OK, data, None),
         Ok(Some((s, e))) => {
-            let (su, eu) = (usize::try_from(s).unwrap_or(0), usize::try_from(e).unwrap_or(0));
+            let (su, eu) = (
+                usize::try_from(s).unwrap_or(0),
+                usize::try_from(e).unwrap_or(0),
+            );
             let slice = data.get(su..=eu).map(<[u8]>::to_vec).unwrap_or_default();
-            (StatusCode::PARTIAL_CONTENT, slice, Some(format!("bytes {s}-{e}/{len}")))
+            (
+                StatusCode::PARTIAL_CONTENT,
+                slice,
+                Some(format!("bytes {s}-{e}/{len}")),
+            )
         }
         Err(()) => {
             let mut r = Response::new(Body::empty());
@@ -963,8 +1210,14 @@ async fn blob_get(
     };
     let mut r = Response::new(Body::from(body));
     *r.status_mut() = status;
-    r.headers_mut().insert(http::header::CONTENT_TYPE, HeaderValue::from_static("application/octet-stream"));
-    r.headers_mut().insert(http::header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+    r.headers_mut().insert(
+        http::header::CONTENT_TYPE,
+        HeaderValue::from_static("application/octet-stream"),
+    );
+    r.headers_mut().insert(
+        http::header::ACCEPT_RANGES,
+        HeaderValue::from_static("bytes"),
+    );
     if let Some(cr) = content_range
         && let Ok(v) = HeaderValue::from_str(&cr)
     {
@@ -981,10 +1234,20 @@ async fn events(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
     lock(&app.subscribers).push((account, tx));
     let period = app.config.ping_interval;
     let ping = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
-    let body = SseBody { rx, ping, hello: true };
+    let body = SseBody {
+        rx,
+        ping,
+        hello: true,
+    };
     let mut r = Response::new(Body::new(body));
-    r.headers_mut().insert(http::header::CONTENT_TYPE, HeaderValue::from_static("text/event-stream"));
-    r.headers_mut().insert(http::header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    r.headers_mut().insert(
+        http::header::CONTENT_TYPE,
+        HeaderValue::from_static("text/event-stream"),
+    );
+    r.headers_mut().insert(
+        http::header::CACHE_CONTROL,
+        HeaderValue::from_static("no-store"),
+    );
     r
 }
 
@@ -1012,18 +1275,27 @@ impl http_body::Body for SseBody {
     type Data = Bytes;
     type Error = Infallible;
 
-    fn poll_frame(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, Infallible>>> {
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Bytes>, Infallible>>> {
         if self.hello {
             self.hello = false;
-            return Poll::Ready(Some(Ok(Frame::data(Bytes::from_static(b": passreach mock event stream\n\n")))));
+            return Poll::Ready(Some(Ok(Frame::data(Bytes::from_static(
+                b": passreach mock event stream\n\n",
+            )))));
         }
         match self.rx.poll_recv(cx) {
-            Poll::Ready(Some(e)) => return Poll::Ready(Some(Ok(Frame::data(Bytes::from(sse_message(&e)))))),
+            Poll::Ready(Some(e)) => {
+                return Poll::Ready(Some(Ok(Frame::data(Bytes::from(sse_message(&e))))));
+            }
             Poll::Ready(None) => return Poll::Ready(None),
             Poll::Pending => {}
         }
         if self.ping.poll_tick(cx).is_ready() {
-            return Poll::Ready(Some(Ok(Frame::data(Bytes::from_static(b"event: ping\ndata: \n\n")))));
+            return Poll::Ready(Some(Ok(Frame::data(Bytes::from_static(
+                b"event: ping\ndata: \n\n",
+            )))));
         }
         Poll::Pending
     }
@@ -1046,7 +1318,9 @@ async fn admin_invite(State(app): State<App>, axum::Extension(ri): Ri) -> Respon
     let q = try_resp!(query(&ri, &["token"]));
     let token = match q.get("token") {
         Some(t) => Some(try_resp!(
-            unhex(t).and_then(|b| <[u8; 32]>::try_from(b).ok()).ok_or_else(|| ApiError::bad("token is 64 hex digits"))
+            unhex(t)
+                .and_then(|b| <[u8; 32]>::try_from(b).ok())
+                .ok_or_else(|| ApiError::bad("token is 64 hex digits"))
         )),
         None => None,
     };
@@ -1076,9 +1350,14 @@ async fn admin_abort(State(app): State<App>, axum::Extension(ri): Ri) -> Respons
 }
 
 async fn admin_error(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
-    let q = try_resp!(query(&ri, &["code", "count", "path", "method", "unsigned", "retry_after"]));
+    let q = try_resp!(query(
+        &ri,
+        &["code", "count", "path", "method", "unsigned", "retry_after"]
+    ));
     let code = try_resp!(
-        q.get("code").and_then(|c| code_by_name(c)).ok_or_else(|| ApiError::bad("code must be an API error code"))
+        q.get("code")
+            .and_then(|c| code_by_name(c))
+            .ok_or_else(|| ApiError::bad("code must be an API error code"))
     );
     let count = try_resp!(q_uint(&q, "count")).unwrap_or(1);
     let unsigned = try_resp!(q_uint(&q, "unsigned")).unwrap_or(0) == 1;
@@ -1097,7 +1376,9 @@ async fn admin_error(State(app): State<App>, axum::Extension(ri): Ri) -> Respons
 
 async fn admin_stale_head(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
     let q = try_resp!(query(&ri, &["vault", "counter"]));
-    let vault = try_resp!(q_id(&q, "vault").and_then(|v| v.ok_or_else(|| ApiError::bad("vault is required"))));
+    let vault = try_resp!(
+        q_id(&q, "vault").and_then(|v| v.ok_or_else(|| ApiError::bad("vault is required")))
+    );
     let counter = try_resp!(q_uint(&q, "counter"));
     let mut c = lock(&app.control);
     match counter {
@@ -1116,7 +1397,10 @@ async fn admin_clear(State(app): State<App>, axum::Extension(ri): Ri) -> Respons
 async fn admin_backup(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
     try_resp!(query(&ri, &[]));
     let id = backup(&app);
-    cbor_response(StatusCode::OK, encode(&Value::map([(1, Value::Uint(id as u64))])))
+    cbor_response(
+        StatusCode::OK,
+        encode(&Value::map([(1, Value::Uint(id as u64))])),
+    )
 }
 
 async fn admin_restore(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
@@ -1135,7 +1419,9 @@ async fn admin_clock(State(app): State<App>, axum::Extension(ri): Ri) -> Respons
 
 async fn admin_prune(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
     let q = try_resp!(query(&ri, &["vault", "before"]));
-    let vault = try_resp!(q_id(&q, "vault").and_then(|v| v.ok_or_else(|| ApiError::bad("vault is required"))));
+    let vault = try_resp!(
+        q_id(&q, "vault").and_then(|v| v.ok_or_else(|| ApiError::bad("vault is required")))
+    );
     let before = try_resp!(q_uint(&q, "before")).unwrap_or(0);
     try_resp!(lock(&app.domain).prune(&vault, before));
     ok_empty()
@@ -1143,7 +1429,9 @@ async fn admin_prune(State(app): State<App>, axum::Extension(ri): Ri) -> Respons
 
 async fn admin_quota(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
     let q = try_resp!(query(&ri, &["account", "limit"]));
-    let account = try_resp!(q_id(&q, "account").and_then(|v| v.ok_or_else(|| ApiError::bad("account is required"))));
+    let account = try_resp!(
+        q_id(&q, "account").and_then(|v| v.ok_or_else(|| ApiError::bad("account is required")))
+    );
     let limit = try_resp!(q_uint(&q, "limit")).unwrap_or(0);
     try_resp!(lock(&app.domain).set_quota(&account, limit));
     ok_empty()

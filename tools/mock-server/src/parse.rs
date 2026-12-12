@@ -15,12 +15,14 @@ pub type Hash = [u8; 32];
 
 /// Field `k` of a map.
 pub fn field(v: &Value, k: u64) -> ApiResult<&Value> {
-    v.get(k).ok_or_else(|| ApiError::bad(format!("missing key {k}")))
+    v.get(k)
+        .ok_or_else(|| ApiError::bad(format!("missing key {k}")))
 }
 
 /// Element `i` of an array.
 pub fn elem(v: &Value, i: usize) -> ApiResult<&Value> {
-    v.at(i).ok_or_else(|| ApiError::bad(format!("missing element {i}")))
+    v.at(i)
+        .ok_or_else(|| ApiError::bad(format!("missing element {i}")))
 }
 
 /// Fixed-length byte string.
@@ -32,7 +34,8 @@ pub fn fixed<const N: usize>(v: &Value) -> ApiResult<[u8; N]> {
 
 /// Unsigned integer.
 pub fn uint(v: &Value) -> ApiResult<u64> {
-    v.as_uint().ok_or_else(|| ApiError::bad("expected an unsigned integer"))
+    v.as_uint()
+        .ok_or_else(|| ApiError::bad("expected an unsigned integer"))
 }
 
 /// Text.
@@ -42,7 +45,8 @@ pub fn text(v: &Value) -> ApiResult<&str> {
 
 /// Array elements.
 pub fn array(v: &Value) -> ApiResult<&[Value]> {
-    v.as_array().ok_or_else(|| ApiError::bad("expected an array"))
+    v.as_array()
+        .ok_or_else(|| ApiError::bad("expected an array"))
 }
 
 /// `true` for an all-zero signature. The mock's one signature convention
@@ -84,7 +88,11 @@ impl Entry {
         };
         let sigs = array(elem(signed, 1)?)?
             .iter()
-            .map(|s| s.as_bytes().map(<[u8]>::to_vec).ok_or_else(|| ApiError::bad("signature is not bytes")))
+            .map(|s| {
+                s.as_bytes()
+                    .map(<[u8]>::to_vec)
+                    .ok_or_else(|| ApiError::bad("signature is not bytes"))
+            })
             .collect::<ApiResult<Vec<_>>>()?;
         let signer = match elem(inner, 8)? {
             Value::Null => None,
@@ -151,9 +159,18 @@ impl Commit {
         };
         let ops = array(elem(inner, 9)?)?
             .iter()
-            .map(|op| Ok((fixed(elem(op, 0)?)?, uint(elem(op, 1)?)?, fixed(elem(op, 2)?)?)))
+            .map(|op| {
+                Ok((
+                    fixed(elem(op, 0)?)?,
+                    uint(elem(op, 1)?)?,
+                    fixed(elem(op, 2)?)?,
+                ))
+            })
             .collect::<ApiResult<Vec<Op>>>()?;
-        let purged = array(elem(inner, 10)?)?.iter().map(fixed::<16>).collect::<ApiResult<Vec<_>>>()?;
+        let purged = array(elem(inner, 10)?)?
+            .iter()
+            .map(fixed::<16>)
+            .collect::<ApiResult<Vec<_>>>()?;
         Ok(Commit {
             signed: signed.clone(),
             size: encode(signed).len(),
@@ -167,7 +184,10 @@ impl Commit {
             ops,
             purged,
             state_root: fixed(elem(inner, 11)?)?,
-            sig: elem(signed, 1)?.as_bytes().map(<[u8]>::to_vec).unwrap_or_default(),
+            sig: elem(signed, 1)?
+                .as_bytes()
+                .map(<[u8]>::to_vec)
+                .unwrap_or_default(),
         })
     }
 
@@ -180,11 +200,17 @@ impl Commit {
         if !self.purged.windows(2).all(|w| w[0] < w[1]) {
             return Err(ApiError::bad("purged is not sorted or not unique"));
         }
-        if self.purged.iter().any(|p| self.ops.iter().any(|o| o.0 == *p)) {
+        if self
+            .purged
+            .iter()
+            .any(|p| self.ops.iter().any(|o| o.0 == *p))
+        {
             return Err(ApiError::bad("an item is both changed and purged"));
         }
         if (self.counter == 0) != (self.parent == [0u8; 32]) {
-            return Err(ApiError::bad("parent_hash must be zero exactly for counter 0"));
+            return Err(ApiError::bad(
+                "parent_hash must be zero exactly for counter 0",
+            ));
         }
         Ok(())
     }
@@ -233,7 +259,13 @@ impl Record {
 pub fn state_root<'a, I: IntoIterator<Item = (&'a Id, &'a (u64, Hash))>>(state: I) -> Hash {
     let list = state
         .into_iter()
-        .map(|(item, (rev, hash))| Value::Array(vec![Value::bytes(item), Value::Uint(*rev), Value::bytes(hash)]))
+        .map(|(item, (rev, hash))| {
+            Value::Array(vec![
+                Value::bytes(item),
+                Value::Uint(*rev),
+                Value::bytes(hash),
+            ])
+        })
         .collect();
     h(&encode(&Value::Array(list)))
 }

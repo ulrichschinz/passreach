@@ -77,7 +77,10 @@ pub fn unhex(s: &str) -> Option<Vec<u8>> {
         b'a'..=b'f' => Some(c - b'a' + 10),
         _ => None,
     };
-    s.as_bytes().chunks(2).map(|p| Some((digit(p[0])? << 4) | digit(p[1])?)).collect()
+    s.as_bytes()
+        .chunks(2)
+        .map(|p| Some((digit(p[0])? << 4) | digit(p[1])?))
+        .collect()
 }
 
 const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -86,7 +89,11 @@ const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz012
 pub fn b64url(data: &[u8]) -> String {
     let mut s = String::with_capacity(data.len().div_ceil(3) * 4);
     for chunk in data.chunks(3) {
-        let b = [chunk[0], chunk.get(1).copied().unwrap_or(0), chunk.get(2).copied().unwrap_or(0)];
+        let b = [
+            chunk[0],
+            chunk.get(1).copied().unwrap_or(0),
+            chunk.get(2).copied().unwrap_or(0),
+        ];
         let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
         let chars = chunk.len() + 1;
         for i in 0..chars {
@@ -116,7 +123,11 @@ pub fn unb64url(s: &str) -> Option<Vec<u8>> {
         out.extend_from_slice(&all[1..=produced]);
         // Non-canonical encodings leave bits set beyond the produced bytes.
         let used_bits = 8 * produced;
-        let mask = if used_bits >= 24 { 0 } else { (1u32 << (24 - used_bits)) - 1 };
+        let mask = if used_bits >= 24 {
+            0
+        } else {
+            (1u32 << (24 - used_bits)) - 1
+        };
         if n & mask != 0 {
             return None;
         }
@@ -126,7 +137,10 @@ pub fn unb64url(s: &str) -> Option<Vec<u8>> {
 
 /// Seconds since 1970-01-01 UTC of the host clock.
 pub fn unix_now() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 
 /// Random generator of the mock: SHA-512 in counter mode over a seed.
@@ -149,15 +163,24 @@ impl Rng {
             hasher.write_u64(i);
             material.extend_from_slice(&hasher.finish().to_le_bytes());
         }
-        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
         material.extend_from_slice(&nanos.to_le_bytes());
         material.extend_from_slice(&std::process::id().to_le_bytes());
-        Rng { seed: sha512(&material), counter: 0 }
+        Rng {
+            seed: sha512(&material),
+            counter: 0,
+        }
     }
 
     /// Seeded deterministically.
     pub fn from_seed(seed: &[u8]) -> Rng {
-        Rng { seed: sha512(seed), counter: 0 }
+        Rng {
+            seed: sha512(seed),
+            counter: 0,
+        }
     }
 
     /// Fills `out` with pseudo-random bytes.
@@ -210,7 +233,10 @@ mod tests {
 
     #[test]
     fn hex_roundtrip() {
-        assert_eq!(unhex(&hex(&[0, 1, 0xab, 0xff])).unwrap(), vec![0, 1, 0xab, 0xff]);
+        assert_eq!(
+            unhex(&hex(&[0, 1, 0xab, 0xff])).unwrap(),
+            vec![0, 1, 0xab, 0xff]
+        );
         assert!(unhex("AB").is_none());
     }
 }

@@ -1,0 +1,524 @@
+// SPDX-FileCopyrightText: PassReach contributors
+// SPDX-License-Identifier: MPL-2.0
+
+//! Target selection, HTTP client with response-signature checks, mock
+//! control and assertion helpers (ADR 0506).
+
+use std::time::Duration;
+
+use bytes::Bytes;
+use http::{HeaderMap, Method};
+use http_body_util::{BodyExt, Full};
+use hyper_util::client::legacy::Client as HClient;
+use hyper_util::client::legacy::connect::HttpConnector;
+use hyper_util::rt::TokioExecutor;
+use pr_mock_server::cbor::{Value, decode, encode};
+use pr_mock_server::error::status_of;
+use pr_mock_server::schema;
+use pr_mock_server::sign::{response_sig_input, verify_mock};
+use pr_mock_server::util::{Rng, b64url, h, hex, unb64url};
+use pr_mock_server::{Config, MockServer};
+
+/// What a target can do beyond the plain API.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cap {
+    /// `/mock/*` control endpoints: invites, faults, clock, backups, retention, quota.
+    Control,
+    /// Accepts placeholder signatures (every fixture and spec vector uses
+    /// them until a real signer exists; `passreachd` will not).
+    PlaceholderSigs,
+    /// Responses are signed by the mock signer and can be verified here.
+    MockSignature,
+    /// The target was started with the configuration the test asked for.
+    Config,
+}
+
+/// One target server for one test.
+pub struct Env {
+    /// Base URL without trailing slash.
+    pub base: String,
+    /// Pinned server id.
+    pub server_id: [u8; 32],
+    /// `srv_sig_pub`.
+    pub server_pub: Vec<u8>,
+    /// `ServerLimits` as advertised.
+    pub limits: Value,
+    caps: Vec<Cap>,
+    mock: Option<MockServer>,
+}
+
+/// Skips the rest of a test if the target lacks a capability.
+#[macro_export]
+macro_rules! require {
+    ($env:expr, $($cap:expr),+) => {
+        $(
+            if !$env.has($cap) {
+                eprintln!("SKIPPED: target lacks capability {:?}", $cap);
+                return;
+            }
+        )+
+    };
+}
+
+impl Env {
+    /// Starts the default target.
+    pub async fn start() -> Env {
+        Env::start_with(Config::default()).await
+    }
+
+    /// Starts an in-process mock with `config`, or connects to
+    /// `PASSREACH_CONTRACT_URL` (then the configuration is not applied and
+    /// [`Cap::Config`] is missing).
+    pub async fn start_with(config: Config) -> Env {
+        match std::env::var("PASSREACH_CONTRACT_URL") {
+            Ok(url) => Env::attach(url.trim_end_matches('/').to_owned(), None).await,
+            Err(_) => Env::with_mock(MockServer::start(config).await.expect("start mock")).await,
+        }
+    }
+
+    /// Wraps an in-process mock that the test configured itself.
+    pub async fn with_mock(mock: MockServer) -> Env {
+        Env::attach(mock.base_url(), Some(mock)).await
+    }
+
+    async fn attach(base: String, mock: Option<MockServer>) -> Env {
+        let custom = mock.is_some();
+        let probe = Client::raw(&base);
+        let r = probe
+            .send(Method::GET, "/v1/server", None, &[])
+            .await
+            .expect("GET /v1/server");
+        assert_eq!(r.status, 200, "GET /v1/server");
+        let info = decode(&r.body).expect("ServerInfoResponse is CBOR");
+        check_schema("ServerInfoResponse", &info);
+        let server_pub = info
+            .get(2)
+            .and_then(Value::as_bytes)
+            .expect("srv_sig_pub")
+            .to_vec();
+        let server_id: [u8; 32] = info
+            .get(1)
+            .and_then(Value::as_bytes)
+            .expect("server_id")
+            .try_into()
+            .expect("32");
+        assert_eq!(
+            h(&server_pub),
+            server_id,
+            "server_id must be H(srv_sig_pub)"
+        );
+        let capabilities: Vec<&str> = info
+            .get(5)
+            .and_then(Value::as_array)
+            .unwrap_or(&[])
+            .iter()
+            .filter_map(Value::as_text)
+            .collect();
+        let is_mock = capabilities.contains(&"mock");
+        let mut caps = Vec::new();
+        if is_mock {
+            caps.push(Cap::PlaceholderSigs);
+        }
+        if capabilities.contains(&"mock-signature") {
+            caps.push(Cap::MockSignature);
+        }
+        if custom {
+            caps.push(Cap::Config);
+        }
+        let mut env = Env {
+            base,
+            server_id,
+            server_pub,
+            limits: info.get(6).cloned().expect("limits"),
+            caps,
+            mock,
+        };
+        // The control endpoints exist only on a mock with admin enabled.
+        if is_mock {
+            let c = env.client();
+            if let Ok(r) = c
+                .send(Method::POST, "/mock/clock?advance=0", None, &[])
+                .await
+                && r.status == 200
+            {
+                env.caps.push(Cap::Control);
+            }
+        }
+        // The first response must verify too.
+        if env.has(Cap::MockSignature) {
+            let c = env.client();
+            c.get("/v1/server").await.ok("ServerInfoResponse");
+        }
+        env
+    }
+
+    /// `true` if the target has `cap`.
+    pub fn has(&self, cap: Cap) -> bool {
+        self.caps.contains(&cap)
+    }
+
+    /// A limit from `ServerLimits` (key 1–8).
+    pub fn limit(&self, key: u64) -> u64 {
+        self.limits
+            .get(key)
+            .and_then(Value::as_uint)
+            .expect("limit")
+    }
+
+    /// A client without token.
+    pub fn client(&self) -> Client {
+        let mut c = Client::raw(&self.base);
+        c.server_pub = Some(self.server_pub.clone());
+        c.verify = self.has(Cap::MockSignature);
+        c
+    }
+
+    /// The in-process mock, if any (Rust control API).
+    pub fn mock(&self) -> Option<&MockServer> {
+        self.mock.as_ref()
+    }
+
+    async fn control(&self, path_and_query: &str) -> Value {
+        assert!(
+            self.has(Cap::Control),
+            "control endpoint used without Cap::Control"
+        );
+        let r = self
+            .client()
+            .send(Method::POST, path_and_query, None, &[])
+            .await
+            .expect("control request");
+        assert_eq!(r.status, 200, "control {path_and_query}: {}", r.describe());
+        decode(&r.body).expect("control response")
+    }
+
+    /// Registers an invitation token through the control endpoint.
+    pub async fn invite(&self, token: Option<[u8; 32]>) -> [u8; 32] {
+        let path = match token {
+            Some(t) => format!("/mock/invites?token={}", hex(&t)),
+            None => "/mock/invites".to_owned(),
+        };
+        let v = self.control(&path).await;
+        v.get(1)
+            .and_then(Value::as_bytes)
+            .expect("token")
+            .try_into()
+            .expect("32 bytes")
+    }
+
+    /// Sets a fault switch: `fault("error?code=HeadMoved&count=1")`.
+    pub async fn fault(&self, spec: &str) {
+        self.control(&format!("/mock/faults/{spec}")).await;
+    }
+
+    /// Takes a backup of the server state.
+    pub async fn backup(&self) -> u64 {
+        self.control("/mock/backup")
+            .await
+            .get(1)
+            .and_then(Value::as_uint)
+            .expect("backup id")
+    }
+
+    /// Restores a backup: the server is behind afterwards.
+    pub async fn restore(&self, id: u64) {
+        self.control(&format!("/mock/restore?id={id}")).await;
+    }
+
+    /// Moves the server clock forward.
+    pub async fn advance_clock(&self, secs: u64) {
+        self.control(&format!("/mock/clock?advance={secs}")).await;
+    }
+
+    /// Simulates retention below `before`.
+    pub async fn prune(&self, vault: &[u8; 16], before: u64) {
+        self.control(&format!("/mock/prune?vault={}&before={before}", hex(vault)))
+            .await;
+    }
+
+    /// Sets an account quota.
+    pub async fn quota(&self, account: &[u8; 16], limit: u64) {
+        self.control(&format!(
+            "/mock/quota?account={}&limit={limit}",
+            hex(account)
+        ))
+        .await;
+    }
+}
+
+/// HTTP client of the contract tests.
+#[derive(Clone)]
+pub struct Client {
+    http: HClient<HttpConnector, Full<Bytes>>,
+    base: String,
+    /// Session or enroll token.
+    pub token: Option<Vec<u8>>,
+    server_pub: Option<Vec<u8>>,
+    verify: bool,
+}
+
+/// A response.
+#[derive(Clone, Debug)]
+pub struct Resp {
+    /// Status code.
+    pub status: u16,
+    /// Headers.
+    pub headers: HeaderMap,
+    /// Body bytes.
+    pub body: Vec<u8>,
+    /// `true` if the response carried no signature.
+    pub unsigned: bool,
+}
+
+fn nonce() -> [u8; 16] {
+    Rng::from_entropy().array()
+}
+
+/// Endpoints whose responses are not signed (api.md §1.3).
+pub fn is_exempt(method: &Method, path: &str) -> bool {
+    let p = path.split('?').next().unwrap_or(path);
+    method == Method::GET
+        && (p == "/v1/events"
+            || p.strip_prefix("/v1/blobs/")
+                .is_some_and(|r| !r.is_empty() && !r.contains('/')))
+}
+
+impl Client {
+    fn raw(base: &str) -> Client {
+        let http = HClient::builder(TokioExecutor::new()).build_http();
+        Client {
+            http,
+            base: base.to_owned(),
+            token: None,
+            server_pub: None,
+            verify: false,
+        }
+    }
+
+    /// The same client with a token.
+    pub fn with_token(&self, token: &[u8]) -> Client {
+        let mut c = self.clone();
+        c.token = Some(token.to_vec());
+        c
+    }
+
+    /// Sends a request; checks the response signature per api.md §1.3.
+    pub async fn send(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<&[u8]>,
+        headers: &[(&str, String)],
+    ) -> Result<Resp, String> {
+        // A caller-supplied nonce header replaces the generated one (tests of
+        // the nonce rule); the mock signs over 16 zero bytes if it is invalid.
+        let custom = headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case("passreach-nonce"));
+        let n: [u8; 16] = match custom {
+            Some((_, v)) => unb64url(v)
+                .and_then(|b| b.try_into().ok())
+                .unwrap_or([0; 16]),
+            None => nonce(),
+        };
+        let mut b = http::Request::builder()
+            .method(method.clone())
+            .uri(format!("{}{}", self.base, path));
+        if custom.is_none() {
+            b = b.header("passreach-nonce", b64url(&n));
+        }
+        if let Some(t) = &self.token {
+            b = b.header("authorization", format!("PassReach {}", b64url(t)));
+        }
+        if body.is_some() {
+            let ct = if path.contains("/chunks/") {
+                "application/octet-stream"
+            } else {
+                "application/cbor"
+            };
+            b = b.header("content-type", ct);
+        }
+        for (k, v) in headers {
+            b = b.header(*k, v);
+        }
+        let req_body = body.unwrap_or_default().to_vec();
+        let req = b
+            .body(Full::new(Bytes::from(req_body.clone())))
+            .map_err(|e| e.to_string())?;
+        let resp = tokio::time::timeout(Duration::from_secs(30), self.http.request(req))
+            .await
+            .map_err(|_| "timeout".to_owned())?
+            .map_err(|e| format!("transport: {e}"))?;
+        let (parts, body) = resp.into_parts();
+        let bytes = body
+            .collect()
+            .await
+            .map_err(|e| format!("body: {e}"))?
+            .to_bytes()
+            .to_vec();
+        let status = parts.status.as_u16();
+        let sig = parts
+            .headers
+            .get("passreach-server-sig")
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_owned);
+        let mut r = Resp {
+            status,
+            headers: parts.headers,
+            body: bytes,
+            unsigned: sig.is_none(),
+        };
+        if path.starts_with("/mock/") || (is_exempt(&method, path) && (200..300).contains(&status))
+        {
+            return Ok(r);
+        }
+        match sig {
+            None => {
+                // Unsigned 503 rule: only for a request without Authorization.
+                if !(status == 503 && self.token.is_none()) {
+                    return Err(format!("unsigned response {status} to {method} {path}"));
+                }
+            }
+            Some(sig) => {
+                let sig = unb64url(&sig).ok_or("signature is not base64url")?;
+                if !(4635..=4730).contains(&sig.len()) {
+                    return Err(format!("signature length {}", sig.len()));
+                }
+                if self.verify {
+                    let public = self.server_pub.as_deref().unwrap_or_default();
+                    let input =
+                        response_sig_input(method.as_str(), path, &req_body, status, &r.body, &n);
+                    if !verify_mock(public, &input, &sig) {
+                        return Err(format!("bad response signature on {method} {path}"));
+                    }
+                }
+                r.unsigned = false;
+            }
+        }
+        Ok(r)
+    }
+
+    /// GET; panics on transport or signature failure.
+    pub async fn get(&self, path: &str) -> Resp {
+        self.send(Method::GET, path, None, &[])
+            .await
+            .unwrap_or_else(|e| panic!("GET {path}: {e}"))
+    }
+
+    /// POST with a body.
+    pub async fn post(&self, path: &str, body: &[u8]) -> Resp {
+        self.send(Method::POST, path, Some(body), &[])
+            .await
+            .unwrap_or_else(|e| panic!("POST {path}: {e}"))
+    }
+
+    /// PUT with a body.
+    pub async fn put(&self, path: &str, body: &[u8]) -> Resp {
+        self.send(Method::PUT, path, Some(body), &[])
+            .await
+            .unwrap_or_else(|e| panic!("PUT {path}: {e}"))
+    }
+
+    /// POST of a CBOR value.
+    pub async fn post_v(&self, path: &str, v: &Value) -> Resp {
+        self.post(path, &encode(v)).await
+    }
+
+    /// PUT of a CBOR value.
+    pub async fn put_v(&self, path: &str, v: &Value) -> Resp {
+        self.put(path, &encode(v)).await
+    }
+
+    /// Opens the event stream; returns the response with a live body.
+    pub async fn events(&self) -> http::Response<hyper::body::Incoming> {
+        let mut b = http::Request::builder()
+            .method(Method::GET)
+            .uri(format!("{}/v1/events", self.base))
+            .header("passreach-nonce", b64url(&nonce()));
+        if let Some(t) = &self.token {
+            b = b.header("authorization", format!("PassReach {}", b64url(t)));
+        }
+        let req = b.body(Full::new(Bytes::new())).expect("request");
+        self.http.request(req).await.expect("events request")
+    }
+}
+
+/// Checks `v` against the closed schema of `structure`.
+pub fn check_schema(structure: &str, v: &Value) {
+    let ty = schema::by_name(structure).unwrap_or_else(|| panic!("no schema for {structure}"));
+    if let Err(e) = schema::check(&ty, v) {
+        panic!("{structure} does not match its schema: {e}");
+    }
+}
+
+impl Resp {
+    /// Status and body for failure messages.
+    pub fn describe(&self) -> String {
+        let body = decode(&self.body)
+            .map(|v| format!("{v:?}"))
+            .unwrap_or_else(|_| hex(&self.body));
+        let body: String = body.chars().take(300).collect();
+        format!("status {} body {body}", self.status)
+    }
+
+    /// Asserts 200 and a body of `structure`; returns the decoded body.
+    #[track_caller]
+    pub fn ok(&self, structure: &str) -> Value {
+        assert_eq!(
+            self.status,
+            200,
+            "expected 200 {structure}, got {}",
+            self.describe()
+        );
+        let v = decode(&self.body).unwrap_or_else(|e| panic!("{structure}: {e}"));
+        check_schema(structure, &v);
+        v
+    }
+
+    /// Asserts 200 with the empty body `{}`.
+    #[track_caller]
+    pub fn ok_empty(&self) {
+        assert_eq!(
+            self.status,
+            200,
+            "expected 200 {{}}, got {}",
+            self.describe()
+        );
+        assert_eq!(self.body, vec![0xa0], "EmptyBody is the single byte 0xa0");
+    }
+
+    /// Asserts an `ErrorBody` with `code` and its status.
+    #[track_caller]
+    pub fn err(&self, code: &str) {
+        let v = decode(&self.body).unwrap_or_else(|e| {
+            panic!(
+                "expected {code}, body is not CBOR ({e}): {}",
+                self.describe()
+            )
+        });
+        check_schema("ErrorBody", &v);
+        let got = v.get(1).and_then(Value::as_text).unwrap_or_default();
+        assert_eq!(got, code, "expected error {code}, got {}", self.describe());
+        assert_eq!(self.status, status_of(code), "status of {code}");
+        if code == "RateLimited" || code == "Unavailable" {
+            assert!(
+                self.headers.get("retry-after").is_some(),
+                "{code} needs Retry-After"
+            );
+        }
+    }
+}
+
+/// Runs `n` futures concurrently and returns their outputs in order.
+pub async fn join_all<F, T>(futs: Vec<F>) -> Vec<T>
+where
+    F: std::future::Future<Output = T> + Send + 'static,
+    T: Send + 'static,
+{
+    let handles: Vec<_> = futs.into_iter().map(tokio::spawn).collect();
+    let mut out = Vec::new();
+    for h in handles {
+        out.push(h.await.expect("task"));
+    }
+    out
+}

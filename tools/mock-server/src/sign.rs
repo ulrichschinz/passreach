@@ -93,12 +93,32 @@ pub fn response_sig_input(
     response_body: &[u8],
     nonce: &[u8],
 ) -> Vec<u8> {
+    response_sig_input_hashed(
+        method,
+        target,
+        &h(request_body),
+        status,
+        response_body,
+        nonce,
+    )
+}
+
+/// Like [`response_sig_input`] with `H(request body)` already computed (the
+/// server hashes bodies it refuses for size while discarding them).
+pub fn response_sig_input_hashed(
+    method: &str,
+    target: &str,
+    request_hash: &[u8; 32],
+    status: u16,
+    response_body: &[u8],
+    nonce: &[u8],
+) -> Vec<u8> {
     encode(&Value::Array(vec![
         Value::Uint(0),
         Value::text("server-response"),
         Value::text(method),
         Value::text(target),
-        Value::bytes(&h(request_body)),
+        Value::bytes(request_hash),
         Value::Uint(u64::from(status)),
         Value::bytes(&h(response_body)),
         Value::bytes(nonce),

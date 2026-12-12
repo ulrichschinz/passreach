@@ -63,12 +63,25 @@ pub struct SchemaError {
 
 impl std::fmt::Display for SchemaError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{} at {}", self.message, if self.path.is_empty() { "/" } else { &self.path })
+        write!(
+            f,
+            "{} at {}",
+            self.message,
+            if self.path.is_empty() {
+                "/"
+            } else {
+                &self.path
+            }
+        )
     }
 }
 
 fn err(path: &str, message: impl Into<String>) -> SchemaError {
-    SchemaError { too_large: false, path: path.to_owned(), message: message.into() }
+    SchemaError {
+        too_large: false,
+        path: path.to_owned(),
+        message: message.into(),
+    }
 }
 
 /// Checks `v` against `ty`.
@@ -86,7 +99,10 @@ fn check_at(ty: &Ty, v: &Value, path: &str) -> Result<(), SchemaError> {
         },
         Ty::Bytes(lo, hi) => match v {
             Value::Bytes(b) if b.len() >= *lo && b.len() <= *hi => Ok(()),
-            Value::Bytes(b) => Err(err(path, format!("byte string of length {} outside {lo}..{hi}", b.len()))),
+            Value::Bytes(b) => Err(err(
+                path,
+                format!("byte string of length {} outside {lo}..{hi}", b.len()),
+            )),
             _ => Err(err(path, "expected a byte string")),
         },
         Ty::Text(lo, hi) => match v {
@@ -118,15 +134,26 @@ fn check_at(ty: &Ty, v: &Value, path: &str) -> Result<(), SchemaError> {
             }
             Err(first.unwrap_or_else(|| err(path, "no alternative")))
         }
-        Ty::List { of, min, max, limit } => {
+        Ty::List {
+            of,
+            min,
+            max,
+            limit,
+        } => {
             let items = v.as_array().ok_or_else(|| err(path, "expected an array"))?;
             if items.len() > *max {
-                let mut e = err(path, format!("{} elements, at most {max} allowed", items.len()));
+                let mut e = err(
+                    path,
+                    format!("{} elements, at most {max} allowed", items.len()),
+                );
                 e.too_large = *limit;
                 return Err(e);
             }
             if items.len() < *min {
-                return Err(err(path, format!("{} elements, at least {min} required", items.len())));
+                return Err(err(
+                    path,
+                    format!("{} elements, at least {min} required", items.len()),
+                ));
             }
             for (i, item) in items.iter().enumerate() {
                 check_at(of, item, &format!("{path}/{i}"))?;
@@ -136,7 +163,10 @@ fn check_at(ty: &Ty, v: &Value, path: &str) -> Result<(), SchemaError> {
         Ty::Tuple(types) => {
             let items = v.as_array().ok_or_else(|| err(path, "expected an array"))?;
             if items.len() != types.len() {
-                return Err(err(path, format!("{} elements, expected {}", items.len(), types.len())));
+                return Err(err(
+                    path,
+                    format!("{} elements, expected {}", items.len(), types.len()),
+                ));
             }
             for (i, (t, item)) in types.iter().zip(items).enumerate() {
                 check_at(t, item, &format!("{path}/{i}"))?;
@@ -148,7 +178,9 @@ fn check_at(ty: &Ty, v: &Value, path: &str) -> Result<(), SchemaError> {
                 return Err(err(path, "expected a map"));
             };
             for (k, _) in entries {
-                let known = k.as_uint().is_some_and(|k| fields.iter().any(|(fk, _, _)| *fk == k));
+                let known = k
+                    .as_uint()
+                    .is_some_and(|k| fields.iter().any(|(fk, _, _)| *fk == k));
                 if !known {
                     return Err(err(path, "unknown key (closed schema)"));
                 }
@@ -156,7 +188,9 @@ fn check_at(ty: &Ty, v: &Value, path: &str) -> Result<(), SchemaError> {
             for (key, t, required) in fields {
                 match v.get(*key) {
                     Some(val) => check_at(t, val, &format!("{path}/{key}"))?,
-                    None if *required => return Err(err(path, format!("required key {key} is missing"))),
+                    None if *required => {
+                        return Err(err(path, format!("required key {key} is missing")));
+                    }
                     None => {}
                 }
             }
@@ -246,10 +280,20 @@ fn nullable(t: Ty) -> Ty {
     Ty::Or(vec![t, Ty::Null])
 }
 fn list(of: Ty, min: usize, max: usize) -> Ty {
-    Ty::List { of: Box::new(of), min, max, limit: false }
+    Ty::List {
+        of: Box::new(of),
+        min,
+        max,
+        limit: false,
+    }
 }
 fn limit_list(of: Ty, min: usize, max: usize) -> Ty {
-    Ty::List { of: Box::new(of), min, max, limit: true }
+    Ty::List {
+        of: Box::new(of),
+        min,
+        max,
+        limit: true,
+    }
 }
 fn tuple(t: Vec<Ty>) -> Ty {
     Ty::Tuple(t)
@@ -299,7 +343,12 @@ fn vault_heads() -> Ty {
 // --------------------------------------------------------------- account --
 
 fn kdf_params() -> Ty {
-    tuple(vec![lit("argon2id-v13"), Ty::Uint(65_536, 262_144), Ty::Uint(3, 16), lit_uint(1)])
+    tuple(vec![
+        lit("argon2id-v13"),
+        Ty::Uint(65_536, 262_144),
+        Ty::Uint(3, 16),
+        lit_uint(1),
+    ])
 }
 /// `PwEnvelope`.
 pub fn pw_envelope() -> Ty {
@@ -326,14 +375,36 @@ pub fn key_envelope() -> Ty {
 }
 /// `RecoveryEnvelope`.
 pub fn recovery_envelope() -> Ty {
-    tuple(vec![lit_uint(0), lit("recovery-envelope"), id16(), uint(), sealed_key()])
+    tuple(vec![
+        lit_uint(0),
+        lit("recovery-envelope"),
+        id16(),
+        uint(),
+        sealed_key(),
+    ])
 }
 fn device_cert() -> Ty {
-    map(vec![(1, id16()), (2, sig_pub()), (3, kem_pub()), (4, device_name()), (5, platform_name())])
+    map(vec![
+        (1, id16()),
+        (2, sig_pub()),
+        (3, kem_pub()),
+        (4, device_name()),
+        (5, platform_name()),
+    ])
 }
 
 fn entry(typ: &'static str, payload: Ty, seq: Ty, signer: Ty) -> Ty {
-    tuple(vec![lit_uint(0), lit("chain"), id16(), seq, hash32(), lit(typ), payload, uint(), signer])
+    tuple(vec![
+        lit_uint(0),
+        lit("chain"),
+        id16(),
+        seq,
+        hash32(),
+        lit(typ),
+        payload,
+        uint(),
+        signer,
+    ])
 }
 fn seq_pos() -> Ty {
     Ty::Uint(1, 9999)
@@ -351,21 +422,46 @@ fn chain_genesis() -> Ty {
     entry("genesis", payload, lit_uint(0), id16())
 }
 fn chain_identity_rotate() -> Ty {
-    let payload = map(vec![(1, sig_pub()), (2, kem_pub()), (3, hash32()), (4, hash32()), (5, u32t())]);
+    let payload = map(vec![
+        (1, sig_pub()),
+        (2, kem_pub()),
+        (3, hash32()),
+        (4, hash32()),
+        (5, u32t()),
+    ]);
     entry("identity_rotate", payload, seq_pos(), id16())
 }
 fn single_signed_entry() -> Ty {
     Ty::Or(vec![
         entry("device_add", device_cert(), seq_pos(), id16()),
         entry("device_add_recovery", device_cert(), seq_pos(), Ty::Null),
-        entry("device_revoke", map(vec![(1, id16()), (2, vault_heads())]), seq_pos(), id16()),
-        entry("pw_envelope_hash", map(vec![(1, hash32())]), seq_pos(), id16()),
-        entry("security_state", map(vec![(1, Ty::Uint(0, 255)), (2, uint())]), seq_pos(), id16()),
+        entry(
+            "device_revoke",
+            map(vec![(1, id16()), (2, vault_heads())]),
+            seq_pos(),
+            id16(),
+        ),
+        entry(
+            "pw_envelope_hash",
+            map(vec![(1, hash32())]),
+            seq_pos(),
+            id16(),
+        ),
+        entry(
+            "security_state",
+            map(vec![(1, Ty::Uint(0, 255)), (2, uint())]),
+            seq_pos(),
+            id16(),
+        ),
         entry("recovery_set", map(vec![(1, hash32())]), seq_pos(), id16()),
         entry("recovery_revoke", map(vec![]), seq_pos(), id16()),
         entry(
             "rotation_begin",
-            map(vec![(1, u32t()), (2, list(id16(), 1, 64)), (3, vault_heads())]),
+            map(vec![
+                (1, u32t()),
+                (2, list(id16(), 1, 64)),
+                (3, vault_heads()),
+            ]),
             seq_pos(),
             id16(),
         ),
@@ -376,9 +472,18 @@ fn single_signed_entry() -> Ty {
 /// `SignedChainEntry`.
 pub fn signed_chain_entry() -> Ty {
     Ty::Or(vec![
-        tuple(vec![Ty::Embedded(Box::new(chain_genesis())), list(signature(), 2, 2)]),
-        tuple(vec![Ty::Embedded(Box::new(chain_identity_rotate())), list(signature(), 3, 3)]),
-        tuple(vec![Ty::Embedded(Box::new(single_signed_entry())), list(signature(), 1, 1)]),
+        tuple(vec![
+            Ty::Embedded(Box::new(chain_genesis())),
+            list(signature(), 2, 2),
+        ]),
+        tuple(vec![
+            Ty::Embedded(Box::new(chain_identity_rotate())),
+            list(signature(), 3, 3),
+        ]),
+        tuple(vec![
+            Ty::Embedded(Box::new(single_signed_entry())),
+            list(signature(), 1, 1),
+        ]),
     ])
 }
 
@@ -449,13 +554,30 @@ fn stored_grant() -> Ty {
     map(vec![(1, u32t()), (2, sealed_to())])
 }
 fn vault_info() -> Ty {
-    map(vec![(1, id16()), (2, Ty::TextIn(&["account", "personal", "shared"])), (3, vault_head()), (4, u32t())])
+    map(vec![
+        (1, id16()),
+        (2, Ty::TextIn(&["account", "personal", "shared"])),
+        (3, vault_head()),
+        (4, u32t()),
+    ])
 }
 fn device_info() -> Ty {
-    map(vec![(1, id16()), (2, device_name()), (3, platform_name()), (4, nullable(uint())), (5, Ty::Bool)])
+    map(vec![
+        (1, id16()),
+        (2, device_name()),
+        (3, platform_name()),
+        (4, nullable(uint())),
+        (5, Ty::Bool),
+    ])
 }
 fn audit_event() -> Ty {
-    map(vec![(1, uint()), (2, nullable(id16())), (3, Ty::Text(1, 64)), (4, nullable(Ty::Text(0, 64))), (5, uint())])
+    map(vec![
+        (1, uint()),
+        (2, nullable(id16())),
+        (3, Ty::Text(1, 64)),
+        (4, nullable(Ty::Text(0, 64))),
+        (5, uint()),
+    ])
 }
 
 /// The schema of an API structure by its CDDL rule name.
@@ -472,7 +594,10 @@ pub fn by_name(name: &str) -> Option<Ty> {
             (5, list(Ty::Text(1, 32), 0, 32)),
             (6, server_limits()),
         ]),
-        "HealthResponse" => map(vec![(1, Ty::TextIn(&["ok", "degraded"])), (2, Ty::TextIn(&["primary", "standby"]))]),
+        "HealthResponse" => map(vec![
+            (1, Ty::TextIn(&["ok", "degraded"])),
+            (2, Ty::TextIn(&["primary", "standby"])),
+        ]),
         "VaultGenesis" => vault_genesis(),
         "CreateAccountRequest" => map(vec![
             (1, bstr(32)),
@@ -487,7 +612,10 @@ pub fn by_name(name: &str) -> Option<Ty> {
         "PairingCreateRequest" => map(vec![(1, id16())]),
         "PairingHello" => pairing_hello(),
         "PairingHandover" => pairing_handover(),
-        "PairingStatusResponse" => map(vec![(1, nullable(pairing_hello())), (2, nullable(pairing_handover()))]),
+        "PairingStatusResponse" => map(vec![
+            (1, nullable(pairing_hello())),
+            (2, nullable(pairing_handover())),
+        ]),
         "BootstrapResponse" => map(vec![
             (1, list(signed_chain_entry(), 1, 500)),
             (2, pw_envelope()),
@@ -501,7 +629,12 @@ pub fn by_name(name: &str) -> Option<Ty> {
         "AuthDeviceResponse" => map(vec![(1, bstr(32)), (2, uint())]),
         "AuthEmergencyKitRequest" => map(vec![(1, id16()), (2, key32())]),
         "AuthIdentityChallengeRequest" => map(vec![(1, id16())]),
-        "AuthIdentityRequest" => map(vec![(1, id16()), (2, bstr(32)), (3, signature()), (4, key32())]),
+        "AuthIdentityRequest" => map(vec![
+            (1, id16()),
+            (2, bstr(32)),
+            (3, signature()),
+            (4, key32()),
+        ]),
         "AuthEmergencyKitResponse" => map(vec![(1, bstr(32)), (2, uint())]),
         "Quota" => map(vec![(1, uint()), (2, uint())]),
         "VaultInfo" => vault_info(),
@@ -511,7 +644,10 @@ pub fn by_name(name: &str) -> Option<Ty> {
             (3, list(vault_info(), 0, 1024)),
             (4, map(vec![(1, uint()), (2, uint())])),
         ]),
-        "ChainListResponse" => map(vec![(1, list(signed_chain_entry(), 0, 500)), (2, chain_head())]),
+        "ChainListResponse" => map(vec![
+            (1, list(signed_chain_entry(), 0, 500)),
+            (2, chain_head()),
+        ]),
         "ChainAppendRequest" => map(vec![(1, signed_chain_entry())]),
         "RestoreUploadRequest" => map_opt(vec![
             (1, limit_list(signed_chain_entry(), 1, 500), true),
@@ -521,8 +657,16 @@ pub fn by_name(name: &str) -> Option<Ty> {
         ]),
         "VerifierUpdateRequest" => map_opt(vec![(1, key32(), false), (2, key32(), false)]),
         "ChainAppendResponse" => map(vec![(1, chain_seq_any())]),
-        "EnvelopeUpdateRequest" => map(vec![(1, pw_envelope()), (2, key32()), (3, signed_chain_entry())]),
-        "RecoveryUpdateRequest" => map(vec![(1, recovery_envelope()), (2, signed_chain_entry()), (3, key32())]),
+        "EnvelopeUpdateRequest" => map(vec![
+            (1, pw_envelope()),
+            (2, key32()),
+            (3, signed_chain_entry()),
+        ]),
+        "RecoveryUpdateRequest" => map(vec![
+            (1, recovery_envelope()),
+            (2, signed_chain_entry()),
+            (3, key32()),
+        ]),
         "DeviceGrant" => map(vec![(1, id16()), (2, sealed_to())]),
         "RekeyRequest" => map(vec![
             (1, signed_chain_entry()),
@@ -536,15 +680,29 @@ pub fn by_name(name: &str) -> Option<Ty> {
         "GrantsResponse" => map(vec![(1, nullable(stored_grant()))]),
         "DeviceInfo" => device_info(),
         "DevicesResponse" => map(vec![(1, list(device_info(), 0, 1024))]),
-        "CreateVaultRequest" => {
-            map(vec![(1, Ty::TextIn(&["personal", "shared"])), (2, signed_commit()), (3, records())])
-        }
-        "CommitsResponse" => map(vec![(1, list(signed_commit(), 0, 500)), (2, records()), (3, vault_head())]),
-        "SnapshotResponse" => map(vec![(1, signed_commit()), (2, records()), (3, nullable(id16()))]),
+        "CreateVaultRequest" => map(vec![
+            (1, Ty::TextIn(&["personal", "shared"])),
+            (2, signed_commit()),
+            (3, records()),
+        ]),
+        "CommitsResponse" => map(vec![
+            (1, list(signed_commit(), 0, 500)),
+            (2, records()),
+            (3, vault_head()),
+        ]),
+        "SnapshotResponse" => map(vec![
+            (1, signed_commit()),
+            (2, records()),
+            (3, nullable(id16())),
+        ]),
         "CommitPushRequest" => map(vec![(1, signed_commit()), (2, records())]),
         "CommitPushResponse" => map(vec![(1, vault_head())]),
         "RecordResponse" => map(vec![(1, record())]),
-        "BlobCreateRequest" => map(vec![(1, id16()), (2, id16()), (3, Ty::Uint(584, 104_989_256))]),
+        "BlobCreateRequest" => map(vec![
+            (1, id16()),
+            (2, id16()),
+            (3, Ty::Uint(584, 104_989_256)),
+        ]),
         "BlobCreateResponse" => map(vec![(1, uint())]),
         "BlobCompleteRequest" => map(vec![(1, bstr(64))]),
         "VaultEvent" => map(vec![(1, id16()), (2, uint())]),

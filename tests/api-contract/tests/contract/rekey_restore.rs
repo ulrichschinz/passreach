@@ -1,0 +1,429 @@
+// SPDX-FileCopyrightText: PassReach contributors
+// SPDX-License-Identifier: MPL-2.0
+
+//! `PUT /v1/account/rekey` (atomic, replay rule) and
+//! `POST /v1/account/restore` (server behind).
+
+use pr_mock_server::cbor::{Value, encode};
+use pr_mock_server::util::h;
+
+use crate::fixtures::{
+    Account, Ids, b, filler, hexs, key_env, login, pw_env, sealed_to, u, zero_signed,
+};
+use crate::harness::{Cap, Client, Env};
+use crate::require;
+use crate::sample::{Sample, vb};
+
+/// A rotation of `acc` keeping `remaining` (sorted), signed by the first
+/// device. Returns the request and the two entries.
+fn rekey_request(acc: &Account, remaining: &[[u8; 16]], k_auth: [u8; 32]) -> (Value, Value, Value) {
+    let me = acc.device;
+    let mut model = acc.clone();
+    let begin = model.entry(
+        "rotation_begin",
+        Value::map([
+            (1, u(acc.epoch + 1)),
+            (2, Value::Array(remaining.iter().map(|d| b(d)).collect())),
+            (3, acc.vault_heads()),
+        ]),
+        Some(&me),
+    );
+    model.chain.push(begin.clone());
+    let pw = pw_env(&acc.id, 2);
+    let key = key_env(&acc.id, acc.epoch + 1);
+    let rotate = model.entry(
+        "identity_rotate",
+        Value::map([
+            (1, b(&filler(2689, b"ik-new"))),
+            (2, b(&filler(1665, b"ik-kem-new"))),
+            (3, b(&h(&encode(&pw)))),
+            (4, b(&h(&encode(&key)))),
+            (5, u(acc.epoch + 1)),
+        ]),
+        Some(&me),
+    );
+    let grants: Vec<Value> = remaining
+        .iter()
+        .filter(|d| **d != me)
+        .map(|d| Value::map([(1, b(d)), (2, sealed_to(d))]))
+        .collect();
+    let req = Value::map([
+        (1, begin.clone()),
+        (2, rotate.clone()),
+        (3, pw),
+        (4, key),
+        (5, b(&k_auth)),
+        (6, Value::Array(grants)),
+    ]);
+    (req, begin, rotate)
+}
+
+async fn head_seq(client: &Client) -> u64 {
+    let v = client.get("/v1/account").await.ok("AccountResponse");
+    v.get(2)
+        .and_then(|h| h.at(0))
+        .and_then(Value::as_uint)
+        .unwrap()
+}
+
+#[tokio::test]
+async fn rekey_is_atomic_and_replays_identically() {
+    let env = Env::start().await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs);
+    let (mut acc, client) = Account::create(&env).await;
+    let me = acc.device;
+    let d2 = acc.add_device(&client).await;
+    let d3 = acc.add_device(&client).await;
+    let c2 = env.client().with_token(&login(&env, &d2).await);
+    let c3 = env.client().with_token(&login(&env, &d3).await);
+    let mut remaining = vec![me, d2];
+    remaining.sort();
+    let new_k = Ids::new().key();
+    let (req, begin, rotate) = rekey_request(&acc, &remaining, new_k);
+    let raw = encode(&req);
+    let before = head_seq(&client).await;
+    client.put("/v1/account/rekey", &raw).await.ok_empty();
+    assert_eq!(head_seq(&client).await, before + 2, "both entries appended");
+    // Replay of the identical bytes: 200 {} and no change.
+    client.put("/v1/account/rekey", &raw).await.ok_empty();
+    assert_eq!(head_seq(&client).await, before + 2);
+    // Any difference, even only k_auth: ChainConflict, no change.
+    let mut other = req.clone();
+    if let Value::Map(e) = &mut other {
+        e[4].1 = b(&[0x42; 32]);
+    }
+    client
+        .put_v("/v1/account/rekey", &other)
+        .await
+        .err("ChainConflict");
+    assert_eq!(head_seq(&client).await, before + 2);
+    // The excluded device is out; the remaining one has its grant.
+    c3.get("/v1/account").await.err("DeviceRevoked");
+    let g = c2.get("/v1/account/grants").await.ok("GrantsResponse");
+    let grant = g.get(1).unwrap();
+    assert_eq!(grant.get(1).and_then(Value::as_uint), Some(1));
+    assert_eq!(grant.get(2), Some(&sealed_to(&d2)));
+    let mine = client.get("/v1/account/grants").await;
+    assert_eq!(
+        mine.body,
+        vb("GrantsResponse", "none"),
+        "the signer gets no grant"
+    );
+    // Bootstrap serves the new envelopes.
+    let boot = env
+        .client()
+        .get(&format!(
+            "/v1/account/bootstrap?account_id={}",
+            hexs(&acc.id)
+        ))
+        .await
+        .ok("BootstrapResponse");
+    assert_eq!(boot.get(2), req.get(3));
+    assert_eq!(boot.get(3), req.get(4));
+    // The new k_auth opens the kit login.
+    env.client()
+        .post_v(
+            "/v1/auth/emergency-kit",
+            &Value::map([(1, b(&acc.id)), (2, b(&new_k))]),
+        )
+        .await
+        .ok("AuthEmergencyKitResponse");
+    // rotation_end closes the rotation; the replay is still answered 200 {}.
+    acc.chain.push(begin);
+    acc.chain.push(rotate);
+    acc.epoch = 1;
+    let end = acc.entry("rotation_end", Value::map([(1, u(1))]), Some(&me));
+    client
+        .post_v("/v1/account/chain", &Value::map([(1, end)]))
+        .await
+        .ok("ChainAppendResponse");
+    client.put("/v1/account/rekey", &raw).await.ok_empty();
+    let audit = client.get("/v1/audit").await.ok("AuditResponse");
+    let kinds: Vec<&str> = audit
+        .get(1)
+        .and_then(Value::as_array)
+        .unwrap()
+        .iter()
+        .filter_map(|e| e.get(3).and_then(Value::as_text))
+        .collect();
+    assert!(kinds.contains(&"rekey"));
+}
+
+#[tokio::test]
+async fn rekey_errors_change_nothing() {
+    let env = Env::start().await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs);
+    let (mut acc, client) = Account::create(&env).await;
+    let me = acc.device;
+    let d2 = acc.add_device(&client).await;
+    let d3 = acc.add_device(&client).await;
+    let mut remaining = vec![me, d2];
+    remaining.sort();
+    let before = head_seq(&client).await;
+    let k = Ids::new().key();
+    let (req, _, _) = rekey_request(&acc, &remaining, k);
+    let set = |i: usize, v: Value| {
+        let mut r = req.clone();
+        if let Value::Map(e) = &mut r {
+            e[i].1 = v;
+        }
+        r
+    };
+    // Grants: missing, for an excluded device, unsorted.
+    client
+        .put_v("/v1/account/rekey", &set(5, Value::Array(vec![])))
+        .await
+        .err("BadRequest");
+    let excluded = Value::Array(vec![Value::map([(1, b(&d3)), (2, sealed_to(&d3))])]);
+    client
+        .put_v("/v1/account/rekey", &set(5, excluded))
+        .await
+        .err("BadRequest");
+    // Key envelope of another epoch.
+    client
+        .put_v("/v1/account/rekey", &set(3, key_env(&acc.id, 7)))
+        .await
+        .err("BadRequest");
+    // Zero signatures.
+    client
+        .put_v(
+            "/v1/account/rekey",
+            &set(0, zero_signed(req.get(1).unwrap())),
+        )
+        .await
+        .err("BadSignature");
+    // A signer that is not in remaining.
+    let (bad, _, _) = rekey_request(&acc, &[d2], k);
+    client
+        .put_v("/v1/account/rekey", &bad)
+        .await
+        .err("BadSignature");
+    assert_eq!(head_seq(&client).await, before, "nothing was appended");
+    // Vault heads moved after the request was built: HeadsStale.
+    acc.personal.push_new_items(&client, 1, 9).await;
+    client
+        .put_v("/v1/account/rekey", &req)
+        .await
+        .err("HeadsStale");
+    assert_eq!(head_seq(&client).await, before);
+    // A rotation_begin alone through the chain endpoint is refused.
+    client
+        .post_v(
+            "/v1/account/chain",
+            &Value::map([(1, req.get(1).cloned().unwrap())]),
+        )
+        .await
+        .err("BadRequest");
+}
+
+#[tokio::test]
+async fn rekey_vectors() {
+    let env = Env::start().await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs);
+    let s = Sample::create(&env).await;
+    s.add_device_2().await;
+    for id in ["entries-swapped", "not-adjacent", "epoch-mismatch"] {
+        s.client
+            .put("/v1/account/rekey", &vb("RekeyRequest", id))
+            .await
+            .err("BadRequest");
+    }
+    // The vector's vault heads are not this server's: HeadsStale.
+    s.client
+        .put("/v1/account/rekey", &vb("RekeyRequest", "basic"))
+        .await
+        .err("HeadsStale");
+}
+
+#[tokio::test]
+async fn rekey_vector_only_signer_remains_at_seq_5() {
+    let env = Env::start().await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs);
+    let s = Sample::create(&env).await;
+    s.to_seq_4(&env).await;
+    s.client
+        .put(
+            "/v1/account/rekey",
+            &vb("RekeyRequest", "only-signer-remains"),
+        )
+        .await
+        .err("HeadsStale");
+}
+
+#[tokio::test]
+async fn restore_rule_vectors() {
+    let env = Env::start().await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs);
+    let s = Sample::create(&env).await;
+    s.add_device_2().await;
+    let c = env.client();
+    // Head is at seq 1: entries 2 and 4 have a gap; nothing is applied.
+    c.post(
+        "/v1/account/restore",
+        &vb("RestoreUploadRequest", "entries-not-consecutive"),
+    )
+    .await
+    .err("ChainConflict");
+    assert_eq!(head_seq(&s.client).await, 1);
+    // An upload that does not link to the head.
+    c.post(
+        "/v1/account/restore",
+        &vb("RestoreUploadRequest", "no-envelopes"),
+    )
+    .await
+    .err("ChainConflict");
+    c.post(
+        "/v1/account/restore",
+        &vb("RestoreUploadRequest", "password-change"),
+    )
+    .await
+    .ok("ChainAppendResponse");
+    // A password envelope that no entry names.
+    c.post(
+        "/v1/account/restore",
+        &vb("RestoreUploadRequest", "unnamed-envelope"),
+    )
+    .await
+    .err("BadRequest");
+    c.post(
+        "/v1/account/restore",
+        &vb("RestoreUploadRequest", "no-envelopes"),
+    )
+    .await
+    .ok("ChainAppendResponse");
+    let body = Value::map([(1, Value::Array(vec![s.full[4].clone()]))]);
+    // Zero signatures.
+    let zero = Value::map([(1, Value::Array(vec![zero_signed(&s.full[4])]))]);
+    c.post_v("/v1/account/restore", &zero)
+        .await
+        .err("BadSignature");
+    c.post_v("/v1/account/restore", &body)
+        .await
+        .ok("ChainAppendResponse");
+    for id in [
+        "pair-split",
+        "rotate-without-begin",
+        "key-envelope-mismatch",
+        "key-envelope-missing",
+    ] {
+        c.post("/v1/account/restore", &vb("RestoreUploadRequest", id))
+            .await
+            .err("BadRequest");
+    }
+    assert_eq!(head_seq(&s.client).await, 4);
+    c.post(
+        "/v1/account/restore",
+        &vb("RestoreUploadRequest", "rotation-pair"),
+    )
+    .await
+    .ok("ChainAppendResponse");
+    assert_eq!(head_seq(&s.client).await, 7);
+    // An unknown account.
+    let unknown = Account::build();
+    let e = unknown.entry(
+        "security_state",
+        Value::map([(1, u(0)), (2, u(0))]),
+        Some(&unknown.device),
+    );
+    c.post_v(
+        "/v1/account/restore",
+        &Value::map([(1, Value::Array(vec![e]))]),
+    )
+    .await
+    .err("NotFound");
+}
+
+#[tokio::test]
+async fn restore_is_rate_limited() {
+    let env = Env::start().await;
+    require!(env, Cap::Control);
+    env.fault("error?code=RateLimited&count=1&path=/v1/account/restore")
+        .await;
+    env.client()
+        .post(
+            "/v1/account/restore",
+            &vb("RestoreUploadRequest", "no-envelopes"),
+        )
+        .await
+        .err("RateLimited");
+}
+
+/// A server restored from an older backup is behind: the client re-uploads
+/// the missing chain entries with the envelopes they name, then sets the
+/// verifiers again (protocol.md §6.9, ADR 0120, 0122).
+#[tokio::test]
+async fn server_behind_chain_is_repaired_by_restore_upload() {
+    let env = Env::start().await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs);
+    let (mut acc, client) = Account::create(&env).await;
+    let backup = env.backup().await;
+    // Password change and a new device after the backup.
+    let pw = pw_env(&acc.id, 5);
+    let new_k = Ids::new().key();
+    let e = acc.entry(
+        "pw_envelope_hash",
+        Value::map([(1, b(&h(&encode(&pw))))]),
+        Some(&acc.device.clone()),
+    );
+    let req = Value::map([(1, pw.clone()), (2, b(&new_k)), (3, e.clone())]);
+    client.put_v("/v1/account/envelope", &req).await.ok_empty();
+    acc.chain.push(e);
+    let d2 = acc.add_device(&client).await;
+    assert_eq!(head_seq(&client).await, 2);
+    // Disaster: the server comes back from the backup.
+    env.restore(backup).await;
+    assert_eq!(head_seq(&client).await, 0, "server is behind");
+    // The new device is unknown to the restored server.
+    env.client()
+        .post_v("/v1/auth/challenge", &Value::map([(1, b(&d2))]))
+        .await
+        .err("UnknownDevice");
+    // Re-upload without a token; the pw envelope named by the entry is required.
+    let upload = Value::map([(1, Value::Array(acc.chain[1..].to_vec()))]);
+    env.client()
+        .post_v("/v1/account/restore", &upload)
+        .await
+        .err("BadRequest");
+    let upload = Value::map([(1, Value::Array(acc.chain[1..].to_vec())), (2, pw.clone())]);
+    let v = env
+        .client()
+        .post_v("/v1/account/restore", &upload)
+        .await
+        .ok("ChainAppendResponse");
+    assert_eq!(v.get(1).and_then(Value::as_uint), Some(2));
+    // A second identical upload no longer links to the head.
+    env.client()
+        .post_v("/v1/account/restore", &upload)
+        .await
+        .err("ChainConflict");
+    // Kit login stays closed (old and new k_auth) until the verifier is set.
+    for k in [acc.k_auth, new_k] {
+        env.client()
+            .post_v(
+                "/v1/auth/emergency-kit",
+                &Value::map([(1, b(&acc.id)), (2, b(&k))]),
+            )
+            .await
+            .err("BadCredentials");
+    }
+    let c2 = env.client().with_token(&login(&env, &d2).await);
+    c2.put_v("/v1/account/verifiers", &Value::map([(1, b(&new_k))]))
+        .await
+        .ok_empty();
+    env.client()
+        .post_v(
+            "/v1/auth/emergency-kit",
+            &Value::map([(1, b(&acc.id)), (2, b(&new_k))]),
+        )
+        .await
+        .ok("AuthEmergencyKitResponse");
+    let boot = env
+        .client()
+        .get(&format!(
+            "/v1/account/bootstrap?account_id={}",
+            hexs(&acc.id)
+        ))
+        .await
+        .ok("BootstrapResponse");
+    assert_eq!(boot.get(2), Some(&pw));
+}
