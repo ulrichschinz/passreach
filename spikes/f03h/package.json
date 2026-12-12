@@ -10,7 +10,8 @@
   },
   "scripts": {
     "build": "node build.mjs",
-    "measure": "node build.mjs && node harness/measure.mjs"
+    "measure": "node harness/measure.mjs",
+    "summary": "node harness/summary.mjs"
   },
   "devDependencies": {
     "playwright-core": "1.66.0"

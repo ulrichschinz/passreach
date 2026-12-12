@@ -3,71 +3,90 @@
 
 // Builds the F-03h test extension into dist/chromium and dist/firefox.
 // No bundler: the sources in extension/ are copied as they are and each
-// browser gets its own manifest.json.
+// browser gets its own manifest.json plus a generated run.js holding the
+// control-server port and a per-run token (harness/control.mjs refuses
+// requests without it). harness/measure.mjs calls build() with a fresh
+// token for every run; `node build.mjs` builds with a random token for
+// manual loading.
 
+import { randomBytes } from "node:crypto";
 import { cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { PORTS } from "./harness/ports.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const src = join(here, "extension");
 
-const common = {
-  manifest_version: 3,
-  name: "PassReach F-03h field-mark spike (test only)",
-  version: "0.0.1",
-  description: "Measures whether a field mark can open the action popup. Not for real use.",
-  action: { default_title: "PassReach F-03h", default_popup: "popup.html" },
-  permissions: ["storage", "contextMenus"],
-  // Only the local measurement control server. Content-script matches are
-  // limited to the T-03 test hosts.
-  host_permissions: ["http://127.0.0.1:47990/*"],
-  commands: {
-    _execute_action: {
-      suggested_key: { default: "Ctrl+Shift+L", mac: "Command+Shift+L" },
-    },
-    "open-popup": {
-      suggested_key: { default: "Alt+Shift+P", mac: "Alt+Shift+P" },
-      description: "Open the popup through commands.onCommand + action.openPopup()",
-    },
-  },
-};
-
-const contentScript = {
-  matches: ["https://*.test/*", "http://*.test/*"],
-  js: ["content.js"],
-  all_frames: true,
-  match_about_blank: true,
-  match_origin_as_fallback: true,
-  run_at: "document_idle",
-};
-
-const manifests = {
-  chromium: {
-    ...common,
-    minimum_chrome_version: "127",
-    background: { service_worker: "background.js" },
-    content_scripts: [contentScript],
-  },
-  firefox: {
-    ...common,
-    background: { scripts: ["background.js"] },
-    content_scripts: [contentScript],
-    browser_specific_settings: {
-      gecko: {
-        id: "f03h-spike@passreach",
-        strict_min_version: "128.0",
-        data_collection_permissions: { required: ["none"] },
+function manifests(controlPort) {
+  const common = {
+    manifest_version: 3,
+    name: "PassReach F-03h field-mark spike (test only)",
+    version: "0.0.2",
+    description: "Measures whether a field mark can open the action popup. Not for real use.",
+    action: { default_title: "PassReach F-03h", default_popup: "popup.html" },
+    // scripting: user-origin CSS that neutralises the mark's ::backdrop
+    // (critique C3). webNavigation: the opener is dropped when its frame
+    // navigates, and the popup checks the frame's document (critique C8).
+    permissions: ["storage", "contextMenus", "scripting", "webNavigation"],
+    // The local measurement control server, and the T-03 test hosts (the
+    // content-script matches) for scripting.insertCSS.
+    host_permissions: [`http://127.0.0.1:${controlPort}/*`, "https://*.test/*", "http://*.test/*"],
+    commands: {
+      _execute_action: {
+        suggested_key: { default: "Ctrl+Shift+L", mac: "Command+Shift+L" },
+      },
+      "open-popup": {
+        suggested_key: { default: "Alt+Shift+P", mac: "Alt+Shift+P" },
+        description: "Open the popup through commands.onCommand + action.openPopup()",
       },
     },
-  },
-};
+  };
 
-for (const [browser, manifest] of Object.entries(manifests)) {
-  const out = join(here, "dist", browser);
-  rmSync(out, { recursive: true, force: true });
-  mkdirSync(out, { recursive: true });
-  for (const f of ["background.js", "content.js", "popup.html", "popup.js"]) cpSync(join(src, f), join(out, f));
-  writeFileSync(join(out, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
-  console.log(`built ${out}`);
+  const contentScript = {
+    matches: ["https://*.test/*", "http://*.test/*"],
+    js: ["content.js"],
+    all_frames: true,
+    match_about_blank: true,
+    match_origin_as_fallback: true,
+    run_at: "document_idle",
+  };
+
+  return {
+    chromium: {
+      ...common,
+      minimum_chrome_version: "127",
+      // background.js loads run.js with importScripts().
+      background: { service_worker: "background.js" },
+      content_scripts: [contentScript],
+    },
+    firefox: {
+      ...common,
+      background: { scripts: ["run.js", "background.js"] },
+      content_scripts: [contentScript],
+      browser_specific_settings: {
+        gecko: {
+          id: "f03h-spike@passreach",
+          strict_min_version: "128.0",
+          data_collection_permissions: { required: ["none"] },
+        },
+      },
+    },
+  };
 }
+
+export function build({ controlPort = PORTS.control, token = randomBytes(24).toString("hex"), quiet = false } = {}) {
+  const run = `// Generated by build.mjs for one measurement run. TEST ONLY.\n"use strict";\nglobalThis.F03H_RUN = ${JSON.stringify({ control: `http://127.0.0.1:${controlPort}`, token })};\n`;
+  for (const [browser, manifest] of Object.entries(manifests(controlPort))) {
+    const out = join(here, "dist", browser);
+    rmSync(out, { recursive: true, force: true });
+    mkdirSync(out, { recursive: true });
+    for (const f of ["background.js", "content.js", "popup.html", "popup.js"]) cpSync(join(src, f), join(out, f));
+    writeFileSync(join(out, "run.js"), run);
+    writeFileSync(join(out, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
+    if (!quiet) console.log(`built ${out}`);
+  }
+  return { token, controlPort };
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) build();

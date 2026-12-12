@@ -1,14 +1,16 @@
 // SPDX-FileCopyrightText: PassReach contributors
 // SPDX-License-Identifier: MPL-2.0
 
-// Starts the T-03 test sites (tests/sites/serve.mjs) in-process. Their ports
-// are fixed and other worktrees on the same machine may be using them, so
-// this waits until all of them (and the control port) are free.
+// Starts the T-03 test sites (tests/sites/serve.mjs) in-process on the ports
+// from ports.mjs (shiftable with F03H_PORT_OFFSET). Other worktrees on the
+// same machine may be using them, so this waits until all of them (and the
+// control port) are free.
 
 import net from "node:net";
+import { PORTS as P } from "./ports.mjs";
 import { start } from "../../../tests/sites/serve.mjs";
 
-const PORTS = [47080, 47443, 47444, 47990];
+const PORTS = [P.http, P.https, P.httpsAlt, P.control];
 
 const portFree = (port) =>
   new Promise((resolve) => {
