@@ -77,6 +77,17 @@ tombstones, uses one new id per purged id, keeps blobs and never duplicates acco
 singletons; the server rejects reuse of purged ids. The account request hash is kept at
 least 7 days after consumption.
 
+**Round 4 (critique round 4, 2026-12-12, wording only):** the signing budget covers every
+response signed before a token has authenticated, including Token/Enroll requests
+answered at api §1.7 steps 2–4 (checked in step 1); `SnapshotUnexpected` clears by itself
+once the last pull is 89 days old, clock skew is a stated residual risk and the 90-day
+retention is a floor; T-04 timing uses a Bonferroni-corrected two-sample
+Kolmogorov–Smirnov test; a login submission needs exactly one current-password field;
+exception (a) uses a fill record up once, exception (b) hashes the serialized origin
+under the new label `passreach/v1/never-origin`; re-authentication after `429` at most
+once per episode; refused or closed requests touch no limiter entry; clients never delete
+an account-vault singleton; ADR 0203 amended. No vector changed.
+
 ## Consequences
 The mock differs from the spec in about a dozen places (list at the end of SCR-03). One
 new error code (`RangeNotSatisfiable`, 416) and one client sub-code (`CommitRevision`).

@@ -121,6 +121,26 @@ and exception (a) below is the new wording.
 | m10 | `POST /v1/accounts` request hash | Kept as long as the consumed invitation, at least until the **later of the invitation's expiry and 7 days after consumption** | — | api §1.9, §2.2; errors `InviteUsed` |
 | m11 | Snapshot livelock | At most 5 restarts in a row (with jitter) when the head moves during snapshot paging; then stop, keep the local state usable, "try again later", retry at the next sync | Unbounded restarts: a busy vault could keep a device from ever loading | protocol §6.7; api §1.8, §2.7; errors `SnapshotRequired`; `08` §4.4; `07` §4.5 |
 
+## Round 4 (critique round 4: wording only)
+MJ-1: the signing budget covers every response signed before a token has authenticated
+(unauthenticated endpoints, and Token/Enroll requests answered at api §1.7 steps 2–4),
+checked in step 1 (api §1.3, §1.6, §1.7; protocol §10.2; errors `Unavailable`; `08` §7.3).
+MJ-2: `SnapshotUnexpected` is re-checked at every sync and clears by itself after 89 days;
+clock skew and a missing last-pull time are stated; the 90-day retention is a floor
+(protocol §6.7; errors; `08` §4.4; `07` §4.5; threat model item 18; S-xx item 5; C-03/C-06
+item 4). MJ-3: T-04 timing uses a Bonferroni-corrected two-sample
+Kolmogorov–Smirnov test (α = 0.01) and the 5 ms median bound. Minors: 1 login submission
+= exactly one current-password field (protocol §13, `08` §6, `07` §4.3, SCR-02 rules 3
+and 8, E-06 item 5); 2 exception (a) names the username signal and uses a fill record up
+once; 3 exception (b) hashes `scheme://A-label-host:port` with the new label
+`passreach/v1/never-origin`, and `storage.session` stays trusted-contexts-only; 4
+re-authentication after `429` at most once per episode (api §1.6, protocol §10.3, errors
+`RateLimited`, `08` §8, C-03/C-06 item 7); 5 the unsigned `503` and closed connections
+touch no pair entry, a full table refuses new logins (threat model item 17); 6 clients
+never delete an account-vault singleton, two copies only follow a faulty author, smaller
+`item_id` is bytewise (protocol §6.1, C-03/C-06 item 5); 7 ADR 0203 amendment; 8
+`profile-only` types the current password. No vector changed.
+
 ## Save prompt: option A or B (owner decision pending between A and B; B is written into the spec)
 | | **A — auto-open** | **B — badge only (in the spec)** |
 |---|---|---|
@@ -202,6 +222,7 @@ Generator `spec/tools/gen_vectors.py`, check `spec/tools/validate.py`.
 | After fix round 1 | 134 | 204 | 1029 | 97 |
 | After fix round 2 | 134 | 204 | 1029 | 97 |
 | After fix round 3 | 134 | 204 | 1029 | 97 |
+| After round 4 | 134 | 204 | 1029 | 97 |
 
 - Changed bytes: the genesis commits `C0`/`AC0` now carry `author_chain_seq 0`, so every
   vector that embeds them or hashes over them changed (`Commit`, `SignedCommit`,
@@ -383,7 +404,9 @@ listed here so that the contract does not promise otherwise.)
    `SnapshotUnexpected`; same counter, other hash → `CommitFork`; lower → §6.9 ancestor
    check), a higher head is accepted on trust; at most 5 restarts when the head moves,
    then "try again later"; merge the outbox three-way against the locally kept base,
-   else without base (fix rounds 2 and 3).
+   else without base (fix rounds 2 and 3). Round 4: `SnapshotUnexpected` is re-checked at
+   every sync and clears by itself once that pull is at least 89 days old; no recorded
+   last-pull time counts as at least 89 days old.
 5. Re-creation: an outbox change whose item was purged is written as a new item under a
    fresh `item_id`; never write a purged `item_id` again. Fix round 3: drop an outbox
    tombstone of a purged item; all changes to one purged id go to one new id; keep the
