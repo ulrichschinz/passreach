@@ -36,8 +36,22 @@ endpoint sections. The principles behind them:
 - Vectors are fixed where they contradicted the rules (genesis commits at
   `author_chain_seq 0`), not the other way round.
 
+**Fix round 1 (critique round 1, 2026-12-12):** a value below its minimum is never
+`TooLarge` (blob size below 584 → `BadRequest`); blob chunk upload, `complete` and download
+are authorized per owning account; only the `200` event stream is unsigned; a lost response
+to an Enroll append is resolved by reading bootstrap for the own entry (the token is spent
+atomically with the append, the repeat gets `401`); `POST /v1/accounts` answers a
+byte-identical repeat with the same `account_id` (rejected: a client-side bootstrap check
+on `InviteUsed`, a special path unlike every other creating endpoint); an empty page whose
+head is above `after` is ServerUntrusted; chain entries of another account are `Forbidden`.
+For the fill rules (SCR-02 rule 7): update only on a Match, a reused stored password on a
+non-matching origin gives a badge-only save prompt naming the item (goal Z7), the `http`
+exception is bounded, and Related needs the same scheme and port.
+
 ## Consequences
 The mock differs from the spec in about a dozen places (list at the end of SCR-03). One
 new error code (`RangeNotSatisfiable`, 416) and one client sub-code (`CommitRevision`).
-The bootstrap chain page may be empty. Rejected: a `405` and a `415` code (a pure client
+The bootstrap chain page may be empty. Fix round 1 adds four invalid vectors (1029 invalid,
+rule stage 97), a per-invitation request hash on the server, and changes the T-03b
+expectation for lookalike submissions. Rejected: a `405` and a `415` code (a pure client
 bug is `BadRequest`), and an inclusive snapshot cursor.

@@ -22,7 +22,8 @@ pending cross-document amendment to ADR 0111 (grant epoch) from the F-03c critiq
 | C-02 `pr-format` | `BootstrapResponse` page may be empty; new structural rules; changed vector bytes (genesis commits) |
 | C-06 `pr-sync`, C-03 `pr-account` | Paging end conditions, ServerBehind detection on an empty page with a lower head, retry handling, restore order |
 | S-xx server | Order of checks, nonce and body handling, idempotent repeats, retention, blob rules, author and revision checks |
-| T-01 attack server | New cases: zero-nonce replay, inclusive snapshot cursor, lower head on an empty page, unsigned blob error |
+| T-01 attack server | New cases: zero-nonce replay, inclusive snapshot cursor, lower head on an empty page, unsigned blob error, withheld entries on an empty page (fix round 1) |
+| T-03b held-back test pages, E-06, C-08 | Fix round 1: amended SCR-02 rule 7 (update only on a Match, badge-only save prompt for a reused stored password), bounded `http` exception, Related needs the same scheme and port |
 
 ## Decisions
 "Mock" names what ADR 0502/0503/0505 chose; "=" means the same rule.
@@ -42,7 +43,7 @@ pending cross-document amendment to ADR 0111 (grant epoch) from the F-03c critiq
 | 11 | Restore for an unknown account; verifiers | Unknown account → `404 NotFound`; a restore never creates an account (that needs an invitation). Not an account oracle beyond bootstrap, which already answers `NotFound`, and ids are 128-bit random. Accepting an upload with `pw_envelope_hash` or `identity_rotate` deletes the `k_auth` verifier; with `recovery_set`, `recovery_revoke` or `identity_rotate` the `recovery_auth` verifier; the matching login answers `BadCredentials` until `PUT /v1/account/verifiers`. | `ChainConflict` for an unknown account: the client would reload and retry forever. Keeping the old verifier: the old password (perhaps the leaked one) would still open kit login. | = | api §2.6; protocol §6.9 |
 | 12 | Pairing repeats and order | `POST /v1/pairing` repeat by the **same** device for an unexpired mailbox → `200 {}` (lifetime not extended); the id held by another device → `AlreadySet`. Byte-identical repeat of hello or hand-over → `200 {}`; a different one once stored → `AlreadySet`. Hand-over before hello → `400 BadRequest` (a correct client cannot build it). Rate limits are checked before the mailbox lookup and every call counts. | `AlreadySet` for every repeat (mock): a lost response would force the user to restart pairing with a new link. | differs: idempotent repeats | api §2.3, §1.9 |
 | 13 | Base record never stored; retention | Never stored and no longer held are both `410 Gone`; the client merges without base. Records are kept while current and at least 90 days after the server accepted the superseding or purging commit. The client checks a returned record against the op hash it knows. | `NotFound` for "never stored": the server would have to remember every hash ever deleted to tell the two apart, and the client's safe action is the same. | = | api §2.7; protocol §6.7; errors `Gone` |
-| 14 | Blobs | Size outside 584 … 104 989 256 or above the configured limit → `413 TooLarge` (the vectors mark it `cddl`: the schema finds it, the HTTP code is `TooLarge`, as for every bound tied to `ServerLimits`). Chunks in order: `n > chunks_stored` (gap) or `n ≥ count` (beyond the size) → `400`; length > 4 MiB → `413`; any other wrong length → `400`; chunk on a completed blob → `AlreadySet`. Complete with chunks missing → `400`; mismatch → `HashMismatch` and the chunks are discarded; repeat with the same hash → `200`. Create repeat → resume point; other vault or size → `400`. `GET`: only `200`/`206` unsigned; every error is a signed `ErrorBody`; bad `Range` syntax or several ranges → `400`; a range starting at or beyond the size → **new `416 RangeNotSatisfiable`**; incomplete blob → `404`. | Index beyond size → `TooLarge` (mock): it is not a `ServerLimits` bound. Unsigned errors on blob `GET`: an attacker could fake "attachment missing". `400` for an unsatisfiable range: would make a short (damaged) blob look like a client bug. | = except index beyond size and the new `416` | api §2.8, §1.3; errors |
+| 14 | Blobs | Size **above** 104 989 256 or above the blob size of a file of the configured attachment limit → `413 TooLarge`; size **below** 584 → `400 BadRequest` (fix round 1; the vectors mark both `cddl`: the schema finds them, the HTTP code differs as for every bound). Chunk upload, `complete` and download only for devices of the account that owns the blob's vault (Phase 4: writers, for download readers) → else `403 Forbidden` (fix round 1). Chunks in order: `n > chunks_stored` (gap) or `n ≥ count` (beyond the size) → `400`; length > 4 MiB → `413`; any other wrong length → `400`; chunk on a completed blob → `AlreadySet`. Complete with chunks missing → `400`; mismatch → `HashMismatch` and the chunks are discarded; repeat with the same hash → `200`. Create repeat → resume point; other vault or size → `400`. `GET`: only `200`/`206` unsigned; every error is a signed `ErrorBody`; bad `Range` syntax or several ranges → `400`; a range starting at or beyond the size → **new `416 RangeNotSatisfiable`**; incomplete blob → `404`. | Index beyond size → `TooLarge` (mock): it is not a `ServerLimits` bound. Unsigned errors on blob `GET`: an attacker could fake "attachment missing". `400` for an unsatisfiable range: would make a short (damaged) blob look like a client bug. | = except index beyond size and the new `416` | api §2.8, §1.3; errors |
 | 15 | `POST /v1/vaults` retry; `author_chain_seq`; revisions; KDF floors | Identical repeat → `200 {}`; another request for an existing vault → `409 HeadMoved`. **Vectors fixed**: the account-creation genesis commits name `author_chain_seq 0`, the account and the first device (rule `create-account-genesis`). The server checks commit authors like the client (§6.4 steps 2–3, `author_chain_seq` ≤ its chain head, cut-offs; `BadSignature`); the author may differ from the uploader (re-uploads). **Revisions:** both check — the server (`BadRequest`) and the client (§6.4 step 6, ServerUntrusted `CommitRevision`). **KDF floors:** the server enforces them through the closed schema (`KdfParams`, `BadRequest`); the client checks them itself (`KdfTooWeak`) and never relies on the server. | Changing the rule to fit the vectors (seq 1): would let a commit name a chain position that did not exist when it was signed. Server-only or client-only revision checks: the client must not trust the server, and the server must not store garbage another client then rejects. | = for the retry; mock checked neither `author_chain_seq` nor revisions nor KDF floors | api §2.7; protocol §6.2, §6.4, §6.7; vectors `CreateAccountRequest/vault-genesis-*` |
 | 16 | Request `Content-Type` | Exactly `application/cbor` (no parameters) on every request with a body; exactly `application/octet-stream` on chunk `PUT`s; missing or other → `400 BadRequest`. Requests without a body ignore it; a body where none is taken → `400`. Clients never rely on the response `Content-Type` (unsigned). | A new `415` code: clients never send it except by bug, so `BadRequest` ("bug, do not retry") says the same with no new code. | = (agreed with the mock's fixer) | api §1.1 |
 | 17 | Unknown query parameters, method not allowed | Unknown, repeated or non-canonical parameter, or a query on an endpoint without parameters → `400`. Unknown path → `404 NotFound`. Known path, method `GET/POST/PUT/DELETE` it does not define → `400` (no `405`). Methods outside that set: unsigned `400` and close (item 2). | `405 MethodNotAllowed`: a new code for a pure client bug. Ignoring unknown parameters: the target is signed as sent; silent ignoring hides bugs. | = (plus the unsigned class) | api §1.1, §1.7 |
@@ -56,13 +57,34 @@ delivered the hand-over; chain entries are re-uploaded before commits after a re
 limits are checked before anything that reveals existence; clients send `Authorization`
 only to Token and Enroll endpoints.
 
+## Fix round 1 (critique round 1: 7 majors, 9 minors)
+| # | Finding | Rule now in the spec | Alternative and why not | Where |
+|---|---|---|---|---|
+| M1 | Blob size boundary contradicted §1.7 | Above the configured attachment limit or 104 989 256 → `TooLarge`; below 584 → `BadRequest` (a value below its minimum is never `TooLarge`) | `TooLarge` for both: the client would "split or refuse" a request that is simply malformed | api §1.7, §2.8; errors `BadRequest`, `TooLarge`; vectors `BlobCreateRequest/zero-size`, `below-one-chunk` (reasons name the code) |
+| M2 | Retry after a spent enroll token | The token is spent atomically with the append, so a repeat after a lost response gets `401`, not `ChainConflict`. A `401` there is not a failure: the client reads `GET /v1/account/bootstrap?after=<seq−1>`; if its own entry is at `seq` it authenticates with the new device (`auth/challenge`, `auth/device`); only otherwise does it log in with the kit again and rebuild with the same device keys | Server answers a repeat with the spent token as success: needs a second credential state ("spent, but replayable") and lets a captured token replay; a new kit login on every `401`: a lost response (or an attacker dropping it) would create a stray second device | api §1.9, §2.6; protocol §5.4; errors `Unauthorized` |
+| M3 | `POST /v1/accounts` retry | **Chosen:** the server keeps `H(request body)` with the consumed invitation; a byte-identical repeat → `200` with the same `account_id`; any other request → `InviteUsed` | **Rejected:** on `InviteUsed` the client checks bootstrap with the `account_id` it generated. It works without server state, but it is a special client path, spends the unauthenticated rate limit, and differs from every other creating endpoint (`POST /v1/vaults`, ADR 0123 "repeats are safe"). The stored hash costs 32 bytes per invitation and is compared in constant time (the body holds `k_auth`). Not expressible as a vector (server state) | api §1.9, §2.2, summary; errors `InviteUsed` |
+| M4 | Errors of `GET /v1/events` | The signing exemption covers only the `200` event stream; every error is a signed `ErrorBody` | Exempting the endpoint: an attacker could fake `401`/`DeviceRevoked` and lock the client out of hints | api §1.3, §2.9; protocol §10.2; errors rules |
+| M5 | Empty page read as up to date | A chain, bootstrap or commits page that is empty although its head is above `after` → ServerUntrusted (`ChainGap` / `CommitGap`); empty is up to date only when the head equals the client's position | Treat it as "nothing new": a server could withhold entries (a revoke) indefinitely. Not a vector: validity depends on the request's `after` | api §1.8; errors `ServerUntrusted` |
+| M6 | Blob chunk / complete unauthorised | Chunk upload, `complete` and download only for devices of the account that owns the blob's vault (Phase 4: writers / readers) → else `403 Forbidden` (step 7) | `404` for another account's blob: inconsistent with vaults (`Forbidden`); ids are 128-bit random, so `Forbidden` is no oracle | api §1.7 step 7, §2.8, summary; errors `Forbidden` |
+| M7 | Lookalike save prompt weakens Z7 | Update only for an item that is a Match; elsewhere at most a save. If the submitted password equals that of a stored item none of whose URIs matches this origin, the prompt is **not opened automatically** (badge only); it names the item and its host, warns that the page is not that site, saving needs an explicit choice | Auto-opened save prompt (SCR-02 as applied): one click makes the phishing origin a match for the real password. Suppressing the prompt entirely: the user could not save a legitimately reused password. Cost: a legitimately reused password on a new site also gets the badge-only prompt (it is a reuse warning, which is wanted) | SCR-02 rule 7; `08` §6; `07` §4.3; protocol §13 |
+| m1 | `http` exception unbounded | No prompt only for page `http://H` on the default port, an item URI `https://H` (default port) that would be a Match under its own mode (incl. `www.` stripping), username **and** password equal; `http://H:port` follows the other-port rule | — | SCR-02 rule 7; `08` §6; protocol §13 |
+| m2 | Rule 7 on related hosts and other passwords | An update only for a Match; on Related and Unrelated origins at most a save, also with the same username and another password | — | as M7 |
+| m3 | Ports treated unevenly | **Related needs the same scheme and the same port (or both default)**; another scheme or port is Unrelated (safer: never an easier fill across ports) | "Related regardless of port": `b.example.com:8443` would be easier to fill into than `a.example.com:8443`, the reverse of ADR 0202's reasoning | `08` §6; protocol §13; SCR-02 rule 1 |
+| m4 | `TooLarge` list mixed stages | Body-stage bounds (step 5) listed apart from the chain length (state check, step 8, no vector stage). `sealed_body`: the server checks only the protocol maximum (278 544 bytes ciphertext); the configured key 1 bounds the plaintext, which only clients can check | Configured key 1 on the server: it cannot see the plaintext size | api §1.7; protocol §5.4; errors `TooLarge` |
+| m5 | Scope of the per-source limit | Covers every request to an endpoint without Token/Enroll auth (also `auth/*` and restore, in addition to their pair limit) and to unknown paths; Token/Enroll endpoints are limited per device after authentication; a failed authentication counts toward the per-source limit (`429` instead of `401` while over it) | Per-source limit on every request: tailnet devices behind one address would share it | api §1.7 step 1 |
+| m6 | Chain append for another account | An entry whose `account_id` is not the token's account → `403 Forbidden` (step 7); the enroll token is spent atomically with the append | — | api §1.7, §2.6; protocol §5.4; errors `Forbidden` |
+| m7 | Re-created item revisions | Above every revision the client knows for that item (also purged ones); the server checks against every revision it holds or has in a retained commit (`BadRequest`) | "Any revision ≥ 1": the same `(item_id, revision)` as a retained purged record | protocol §6.4 step 6, §6.7 |
+| m8 | Offline over 90 days | A client whose last pull of a vault is over 90 days old loads the snapshot (records are kept 90 days, commits 400) | Page commits and wait for `SnapshotRequired`: works, but the rule makes the path deterministic | protocol §6.7; `07` §4.5 |
+| m9 | Vectors and lists | New invalid vectors `ChainAppendRequest/recovery-set`, `…/rotation-begin`, `ServerResponseSigInput/zero-nonce-unauthorized`, `…/zero-nonce-too-large`; clients ignore the unsigned `Content-Range` on `416`; hand-over before hello in the F-05 list | — | api §2.8; vectors; lists below |
+
 ## Adjusted vectors
 Generator `spec/tools/gen_vectors.py`, check `spec/tools/validate.py`.
 
 | | Structures | Valid | Invalid | Rule-stage invalid |
 |---|---|---|---|---|
 | Before (main, `a55c8d5`) | 134 | 199 | 1014 | 82 |
-| After | 134 | 204 | 1025 | 93 |
+| After round 0 | 134 | 204 | 1025 | 93 |
+| After fix round 1 | 134 | 204 | 1029 | 97 |
 
 - Changed bytes: the genesis commits `C0`/`AC0` now carry `author_chain_seq 0`, so every
   vector that embeds them or hashes over them changed (`Commit`, `SignedCommit`,
@@ -77,6 +99,11 @@ Generator `spec/tools/gen_vectors.py`, check `spec/tools/validate.py`.
   `AuditResponse/ids-descending`, `…/id-twice`; `ChainAppendRequest/pw-envelope-hash`,
   `…/identity-rotate`, `…/genesis`; `RestoreUploadRequest/two-accounts`;
   `BootstrapResponse/chain-not-a-list` replaces `empty-chain` (now valid).
+- Fix round 1: new invalid `ChainAppendRequest/recovery-set`, `…/rotation-begin`
+  (rule `chain-append-type`), `ServerResponseSigInput/zero-nonce-unauthorized`,
+  `…/zero-nonce-too-large` (rule `response-zero-nonce`); reasons of
+  `BlobCreateRequest/zero-size`, `below-one-chunk` (`400`) and `too-large`, `over-largest`
+  (`413`) name the HTTP code. No bytes of existing vectors changed.
 - New validator rules: `response-zero-nonce`, `snapshot-cursor`, `audit-ascending`,
   `chain-append-type`; extended: `create-account-genesis` (author and seq of the vault
   genesis commits), `chain-page-linked` (one account per page).
@@ -95,8 +122,13 @@ Generator `spec/tools/gen_vectors.py`, check `spec/tools/validate.py`.
 - `spec/cddl/70-api.cddl`: `BootstrapResponse` chain `[0*500]`; comments.
 - `docs/08-protokoll-praezisierung.md` §8: snapshot parameter `after`, pointer to api §1.7–§1.9.
 - ADR 0105 and ADR 0111: dated amendments; ADR 0123 records this SCR.
+- Fix round 1: `spec/api.md` §1.3, §1.7, §1.8, §1.9, §2.2, §2.6, §2.8, §2.9, summary;
+  `spec/errors.md` (`BadRequest`, `Unauthorized`, `Forbidden`, `InviteUsed`, `TooLarge`,
+  `ServerUntrusted`, rules); `spec/protocol.md` §5.4, §6.4, §6.7, §10.2, §13; `08` §6;
+  `07` §4.3, §4.5; SCR-02 rules 1 and 7; `spec/tools/gen_vectors.py`;
+  `tools/vectors/src/spec_manifest.rs` (pinned counts).
 
-## What F-05 / F-04 / C-02 must change
+## What F-05 / F-04 / C-02 / C-03 / T-01 / T-03b must change
 **F-05 (mock server and contract tests)**
 1. Nonce: also reject a repeated header and the all-zero nonce (`400`, zero-nonce signature).
 2. Bodies above the protocol ceiling (9 437 184 bytes): stop reading, unsigned `413`,
@@ -126,6 +158,20 @@ Generator `spec/tools/gen_vectors.py`, check `spec/tools/validate.py`.
 12. Restore: delete verifiers as in item 11 (already so); unknown account `404` (already so).
 13. Replay the regenerated vectors (genesis commit bytes changed) and add contract tests for
     every rule above that the mock can show (ADR 0506).
+14. Pairing hand-over before a hello is stored → `400 BadRequest` (not `NotFound`/`AlreadySet`).
+15. `GET /v1/events`: every error (`401`, `403`, `429`, …) is a signed `ErrorBody`; only the
+    `200` stream is unsigned.
+16. Blobs: chunk upload, `complete` and download by a device of another account → `403
+    Forbidden`; blob size below 584 → `400`, above the limit → `413`.
+17. Chain append: an entry whose `account_id` is not the token's account → `403`; spend the
+    enroll token in the same transaction as the append; a repeat with the spent token →
+    `401`.
+18. `POST /v1/accounts`: keep `H(request body)` with the consumed invitation; byte-identical
+    repeat → `200` with the same `account_id`; other request → `InviteUsed`.
+19. Per-source limit: unauthenticated endpoints (incl. `auth/*`, restore) and unknown paths;
+    failed token authentication counts toward it.
+20. Revisions: a re-created item's revision must exceed every revision the server holds or
+    has in a retained commit for it (`400`).
 
 **F-04 (client contract and fake)**
 1. Error and state types: add `RangeNotSatisfiable` (API error) and `CommitRevision`
@@ -133,10 +179,29 @@ Generator `spec/tools/gen_vectors.py`, check `spec/tools/validate.py`.
 2. Contract semantics the fake should model: a repeated `logout` that gets `401` is success;
    ServerBehind is reported when a listing returns a lower head (also on an empty page).
 3. Anything in the contract that names the snapshot cursor uses `after`.
+4. Enroll append (fix round 1): the fake spends the enroll token atomically with the append
+   and answers a repeat with `401`; the contract documents that a `401` after a lost
+   response is resolved by the bootstrap check (`api.md` §1.9), not reported as failure.
+5. `POST /v1/accounts` is idempotent for a byte-identical repeat (same `account_id`).
+6. `GET /v1/events` errors are signed `ErrorBody`s and verified like any response; blob
+   endpoints may return `Forbidden`.
 (Transport rules — fresh non-zero nonce, never verifying with the zero nonce, ignoring the
 response `Content-Type`, looking for the own entry or commit after `ChainConflict`/
 `HeadMoved`, uploading chain entries before commits in ServerBehind — are C-06/C-03 work;
 listed here so that the contract does not promise otherwise.)
+
+**C-03 (`pr-account`) and C-06 (`pr-sync`)** (fix round 1)
+1. Lost response to an Enroll append: on `401` read `GET /v1/account/bootstrap?after=<seq−1>`,
+   verify against the chain verified at kit login; own entry at `seq` → authenticate with
+   the new device (`auth/challenge`, `auth/device`); otherwise kit login again and rebuild
+   with the same device keys. Never a second device for one enrolment.
+2. `POST /v1/accounts`: after a lost response repeat the identical bytes.
+3. Empty chain, bootstrap or commits page whose head is above `after` → ServerUntrusted
+   (`ChainGap` / `CommitGap`); empty is up to date only when the head equals the own
+   position.
+4. Vault not pulled for over 90 days → load the snapshot; re-created items take a revision
+   above every revision known for them; check the same on pull (`CommitRevision`).
+5. Ignore `Content-Range` on `416` (unsigned).
 
 **C-02 (`pr-format`)**
 1. `BootstrapResponse` chain page `[0*500]` (empty allowed).
@@ -144,5 +209,29 @@ listed here so that the contract does not promise otherwise.)
    `audit-ascending`, `chain-append-type`, `response-zero-nonce`, the extended
    `create-account-genesis` and `chain-page-linked` (one account per page).
 3. If `ErrorBody` codes are an enum: add `RangeNotSatisfiable`.
-4. Run against the regenerated vectors: 204 valid, 1025 invalid; the commit-carrying vectors
-   changed bytes.
+4. Run against the regenerated vectors: 204 valid, 1029 invalid (rule stage 97); the
+   commit-carrying vectors changed bytes in round 0; fix round 1 adds four invalid vectors
+   (`ChainAppendRequest/recovery-set`, `…/rotation-begin`,
+   `ServerResponseSigInput/zero-nonce-unauthorized`, `…/zero-nonce-too-large`).
+
+**T-01 (attack server)** — cases
+1. Zero-nonce replay (a captured zero-nonce response replayed to a client).
+2. Inclusive snapshot cursor (a page repeating the record named by `after`).
+3. Lower head on an empty page (ServerBehind detection).
+4. Unsigned blob or events error (must be `ServerIdentityMismatch`).
+5. **Withheld entries (fix round 1):** an empty chain, bootstrap or commits page whose head is
+   above `after` → ServerUntrusted (`ChainGap` / `CommitGap`), not "up to date".
+6. Dropped response to an Enroll append: the client must find its entry via bootstrap and
+   must not create a second device.
+
+**T-03b (held-back test pages) and T-03 known pages** — fix round 1
+1. Lookalike pages where the real credentials are submitted: expectation is a **save** prompt
+   that is **not opened automatically** (badge only), names the stored item and its host and
+   warns that the page is unrelated; saving needs an explicit choice; never an update. The
+   held-back expectations for the lookalike case must be adjusted to this (this SCR does not
+   touch `tests/sites`; the known page `xn--dvhub-zwe.test/login` should be checked the same
+   way by T-03's owner).
+2. `http` page of an `https` item: no prompt only on the default port with username and
+   password both equal; `http://H:port` is the other-port case.
+3. Another host of the same site on another port or scheme is Unrelated (warning, no
+   "remember"), not Related.
