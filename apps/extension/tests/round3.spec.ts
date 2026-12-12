@@ -265,6 +265,22 @@ test.describe("N4: the pointer fills in two clicks", () => {
     await expect(popup.locator(".pr-slip-region")).toHaveText("");
   });
 
+  test("a press begun right after opening and released after the guard is ignored (round 4, m1)", async ({ page }) => {
+    await open(page, "theme=nacht");
+    const popup = page.locator(".pb-popup").first();
+    await popup.locator(".pr-entry", { hasText: "Example Shop" }).click();
+    const fill = popup.getByRole("button", { name: "Füllen", exact: true });
+    await fill.hover();
+    await page.mouse.down();
+    await page.waitForTimeout(motion.guard + 100);
+    await page.mouse.up();
+    await expect(popup.getByRole("dialog")).toBeVisible();
+    await expect(popup.locator(".pr-slip-region")).toHaveText("");
+    // A press that begins after the guard answers.
+    await fill.click();
+    await expectText(popup.locator(".pr-slip-region"), "Example Shop wird gefüllt.");
+  });
+
   test("the hint is a click target without focus: ↵ Prüfen opens, ↵ Füllen fills", async ({ page }) => {
     await open(page, "theme=nacht");
     const popup = await onRelated(page);

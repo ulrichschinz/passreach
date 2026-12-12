@@ -9,7 +9,9 @@
 //   - Enter and Space answer only after a keyup has been seen (when a key
 //     opened the card, that key has to come up first) and motion.guard has
 //     passed,
-//   - a click answers only after motion.guard has passed.
+//   - a click answers only if the pointer went down at least motion.guard
+//     after the card opened (a press begun at once and released late is
+//     still blind; critique round 4, m1).
 // motion.guard is a holding time, not motion: reduced motion keeps it.
 // Only answers marked data-guard (those that fill or save) are held back;
 // Escape, Tab and a safe default such as "Abbrechen" never are.
@@ -41,21 +43,31 @@ export interface AnswerGuard {
 export function useAnswerGuard(opening: unknown, openedBy: OpenedBy): AnswerGuard {
   const openedAt = useRef(performance.now());
   const keyUp = useRef(openedBy !== "key");
+  /** When the pointer last went down since the card opened, if it did. */
+  const pointerDownAt = useRef<number | undefined>(undefined);
   // A layout effect, so the watch is in place before the next key event.
   useLayoutEffect(() => {
     openedAt.current = performance.now();
     keyUp.current = openedBy !== "key";
+    pointerDownAt.current = undefined;
     const up = () => {
       keyUp.current = true;
     };
+    const down = () => {
+      pointerDownAt.current = performance.now();
+    };
     document.addEventListener("keyup", up, true);
+    document.addEventListener("pointerdown", down, true);
     return () => {
       document.removeEventListener("keyup", up, true);
+      document.removeEventListener("pointerdown", down, true);
     };
   }, [opening, openedBy]);
   const timeUp = () => performance.now() - openedAt.current >= motion.guard;
   const keyReady = (repeat = false) => !repeat && keyUp.current && timeUp();
-  const clickReady = (e: { detail: number }) => (e.detail === 0 ? keyUp.current && timeUp() : timeUp());
+  // A pointer click counts from its press, not its release.
+  const pressedLate = () => pointerDownAt.current !== undefined && pointerDownAt.current - openedAt.current >= motion.guard;
+  const clickReady = (e: { detail: number }) => (e.detail === 0 ? keyUp.current && timeUp() : pressedLate());
   return {
     keyReady,
     clickReady,
