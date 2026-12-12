@@ -86,6 +86,7 @@ Größenleiter (px): 12 · 13 · 14 (Standard im Popup) · 16 (Standard in Seite
 - **Symbole:** Phosphor Icons (MIT), Stil „regular“ in 20 px, wie geliefert; eingebettet als SVG-Sprite, nur die verwendeten.
 - **Bewegung:** 120 ms für Zustandswechsel, 200 ms für Ebenenwechsel, Kurve `cubic-bezier(.2,.8,.2,1)`. Zwei Signaturbewegungen:
   - *Entfalten:* Beim Entsperren zeichnen sich die Striche des Heimsiegels in 320 ms nach und die Liste erscheint darunter; beim Sperren falten sie sich zusammen.
+    Abweichung: Beim Sperren falten sich die Striche nicht zusammen (ADR 0445).
   - *Docht:* TOTP-Restzeit als 2 px hohe Messinglinie unter dem Code, die gleichmäßig kürzer wird und in den letzten 5 Sekunden zu `vermilion` wechselt; beim Wechsel blättert der Code zeichenweise um.
   Bei `prefers-reduced-motion` entfallen alle Bewegungen; der Docht wird zur Zahl.
 - Kein Ton.

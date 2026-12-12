@@ -1,6 +1,6 @@
 # 0447 — Component details the design spec leaves open
 
-- Status: accepted (extended in the D-01 fix rounds 1, 2 and 3)
+- Status: accepted (extended in the D-01 fix rounds 1, 2, 3 and 4)
 - Date: 2026-12-12
 - Work package: D-01
 
@@ -21,7 +21,14 @@ preservation, ease of use, simple code.
   gets the host as one plain string. Compared hostnames ("Verwandte
   Seiten", "Kein Bezug") mark the differing characters in vermilion, bold
   and underlined; the comparison and the marks always run on the A-label
-  (ASCII) form, never on a decoded form.
+  (ASCII) form, never on a decoded form. The comparison goes label by
+  label (round 4, M3): the labels both hosts share at the right and at the
+  left end are equal; a differing label is diffed by character only
+  against its partner (counted from the right), a label without a partner
+  is marked whole, so neither a dot nor a shared "xn--" marks an unchanged
+  label. Inside a label every character is a break opportunity alike
+  (`line-break: anywhere`), and a hyphen is glued to the character after
+  it, so no line ends at a hyphen that reads like hyphenation (round 4, m4).
 - **Popup at any text size (critique B1).** Only the Reichweite line is
   sticky; the head scrolls away with the list. The discovery chips show
   only on an empty line and fold away when the line is narrower than 22 em
@@ -83,7 +90,9 @@ preservation, ease of use, simple code.
   (`ui/guard.ts`): a key repeat never counts; Enter and Space count only
   after a keyup has been seen since the card opened by a key and
   `motion.guard` (500 ms, kept under reduced motion) has passed; a click
-  only after `motion.guard`. "Füllen" stays the focused default of
+  only if its pointerdown came at least `motion.guard` after the card
+  opened, so a press begun at once and released late does not answer
+  (round 4, m1). "Füllen" stays the focused default of
   Verwandt; "Abbrechen" of Kein Bezug is not held back. When the focus
   lands the card is scrolled so both hostnames are in view, also at 200 %.
 - **Pointer (round 3, N4, `07` §3 "2 Klicks").** A click on a Treffer row
@@ -118,23 +127,64 @@ preservation, ease of use, simple code.
   hyphens where the browser knows the language.
 - **IDN hosts** show the readable form and, on a muted line below, the
   A-label form the comparison runs on (`08` §6); a compared readable label
-  is marked whole when its A-label differs. **This display logic is
+  is marked whole when its own label differs. **This display logic is
   security-relevant** (round 3, N1): a readable form that lies puts a
   false hostname in front of the user. `ui/punycode.ts` is a strict
   ToUnicode for display only: RFC 3492 decoding with overflow checks, the
-  exact round trip on re-encoding, no empty or all-ASCII result, NFC and
-  lower case, only letters, digits, hyphens and non-initial combining
+  exact round trip on re-encoding, no A-label in mixed case (RFC 3492 case
+  annotations), no empty or all-ASCII result, NFC and lower case, and
+  (round 4, M1) unchanged by NFKC and lower-casing and by the NFKC case
+  fold apart from the deviations ß and ς (so no fullwidth letters,
+  ligatures, long s, ordinal indicators, compatibility jamo), no
+  `Default_Ignorable_Code_Point` (combining grapheme joiner, variation
+  selectors, Hangul fillers: `xn--paypal-8de`, `xn--paypal-n648a`,
+  `xn--paypal-ns5e` all looked like "paypal"), no conjoining Hangul jamo,
+  at most two combining marks on one base character and none twice, the
+  Bidi rule of RFC 5893 for every label of a host with a right-to-left
+  label, only letters, digits, hyphens and non-initial combining
   marks (so no Cc, Cf with bidi and zero-width characters, Zs, surrogates,
   private use, unassigned code points, dot or slash look-alikes, slash
-  overlays), one script per label or a UTS 39 "highly restrictive" mix,
+  overlays including U+20EA and U+20EB), one script per label or a UTS 39 "highly restrictive" mix,
   and no all-Cyrillic or all-Greek look-alike of Latin. On any failure only
   the A-label is shown. The production extension must take hostname
   normalisation and comparison from the Rust core (one implementation for
   all clients); the TypeScript decoder is limited to deciding what to
-  display. Unit tests: the RFC 3492 §7.1 samples and every attack of the
-  round-3 critique (`tests/punycode.spec.ts`).
+  display. Unit tests: the RFC 3492 §7.1 samples, every attack of the
+  round-3 critique and every case of the round-4 corpus that was shown
+  readable although UTS 46 forbids it (`tests/punycode.spec.ts`).
+  **Known limit:** valid look-alikes within one script or an allowed mix
+  are still shown readable, for example `gọọgle` (o with dot below),
+  `ɡoogle` (script g), `ѕкуре` (Cyrillic), `paypa丨` (Han), small capitals
+  such as `ꜱᴋʏᴘᴇ`. The always-visible A-label line and the marking of what
+  differs mitigate this; the checks below close it.
 - **Theme attribute** is applied before the first paint, otherwise the
   colour transitions visibly run from the system theme into the chosen one.
+
+## Requirements for later packages
+Recorded in round 4 so they are not lost; the pattern book does not meet
+them and does not claim to.
+- **C-08 (Rust core, hostname handling) and E-03 (real popup):**
+  - A readable form is shown only when the core's UTS 46 ToASCII of that
+    form gives back exactly the A-label (the round-4 corpus had
+    `microſoft`, `proﬁle`, `ｇｏｏｇｌｅ`, `paypal` plus U+034F, U+FE0F or
+    U+3164, `ǉubljana`, `ªpple` shown readable before this round).
+  - A UTS 39 skeleton check against the vault's own saved hosts and a list
+    of top domains; on a match only the A-label is shown (`gọọgle`,
+    `ɡoogle`, `ѕкуре`, `paypa丨` would match `google`, `skype`, `paypal`).
+  - Dangerous-pattern rules: kana ノ ソ ン and Han 一 丨 丿 next to Latin
+    (`googleノaccount`, `pay一pal`, `google丿login`, `paypa丨`); Latin small
+    capitals and IPA letters (`ᴀᴍᴀᴢᴏɴ`, `ꜱᴋʏᴘᴇ`, `ɡoogle`, `ɑpple`, `gɩthub`,
+    `paypaǀ`); digits of other scripts (`০৪`, `၀၀`, `௦௦`, `໐໐`, `០០` read as
+    08 or oo).
+  - A longer list of Cyrillic, Greek and Armenian letters that look like
+    Latin ones: the pattern book's list lacks м т к н ү ϲ ϳ and Armenian
+    (`сом`, `тор`, `һотмаіӏ`, `үаһоо`, `ϳαυα`, `հօօ`, `ոօո` pass it).
+- **E-03 (real popup):**
+  - A guarded button shows a waiting state during the guard time; today a
+    press it ignores gives no feedback (round 4, m2).
+  - While a confirmation is open at 200 % text, its title, both hostnames
+    and the focused answer all fit in view: hide the search field or
+    collapse the body text while it is open.
 
 ## Consequences
 These are refinements inside `09`; none changes a token value.
