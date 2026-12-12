@@ -1,0 +1,53 @@
+{
+ "structure": "Passkey",
+ "format": "cbor",
+ "schema": "open",
+ "crypto": "placeholder",
+ "provisional": [
+  "C-11: passkey authenticator storage"
+ ],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "es256",
+   "valid": true,
+   "description": "discoverable ES256 credential",
+   "cbor": "a8015820f9296b90cffc83d2aca13e59f87b6d9e45730b1b3e80aab09b9ccc787d0cecbd026b6578616d706c652e636f6d03500d29f7f29858ef57f35dae67f7a70835046f756c69406578616d706c652e636f6d0563556c690626075820e33582e96bfb43fb9c1d5b5b2e20c6017c8de395fb0f81533d3ed72fbe02b874081a6b1b3d00"
+  },
+  {
+   "id": "empty-credential-id",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "credential id is empty",
+   "cbor": "a80140026b6578616d706c652e636f6d03500d29f7f29858ef57f35dae67f7a70835046f756c69406578616d706c652e636f6d0563556c690626075820e33582e96bfb43fb9c1d5b5b2e20c6017c8de395fb0f81533d3ed72fbe02b874081a6b1b3d00"
+  },
+  {
+   "id": "alg-text",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "algorithm is a text string",
+   "cbor": "a8015820f9296b90cffc83d2aca13e59f87b6d9e45730b1b3e80aab09b9ccc787d0cecbd026b6578616d706c652e636f6d03500d29f7f29858ef57f35dae67f7a70835046f756c69406578616d706c652e636f6d0563556c6906654553323536075820e33582e96bfb43fb9c1d5b5b2e20c6017c8de395fb0f81533d3ed72fbe02b874081a6b1b3d00"
+  },
+  {
+   "id": "no-private-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "private key is missing",
+   "cbor": "a7015820f9296b90cffc83d2aca13e59f87b6d9e45730b1b3e80aab09b9ccc787d0cecbd026b6578616d706c652e636f6d03500d29f7f29858ef57f35dae67f7a70835046f756c69406578616d706c652e636f6d0563556c690626081a6b1b3d00"
+  },
+  {
+   "id": "non-shortest-length",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "top-level length uses a one-byte argument although it is below 24 (not shortest form)",
+   "cbor": "b808015820f9296b90cffc83d2aca13e59f87b6d9e45730b1b3e80aab09b9ccc787d0cecbd026b6578616d706c652e636f6d03500d29f7f29858ef57f35dae67f7a70835046f756c69406578616d706c652e636f6d0563556c690626075820e33582e96bfb43fb9c1d5b5b2e20c6017c8de395fb0f81533d3ed72fbe02b874081a6b1b3d00"
+  },
+  {
+   "id": "indefinite-length",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "top-level container uses indefinite length",
+   "cbor": "bf015820f9296b90cffc83d2aca13e59f87b6d9e45730b1b3e80aab09b9ccc787d0cecbd026b6578616d706c652e636f6d03500d29f7f29858ef57f35dae67f7a70835046f756c69406578616d706c652e636f6d0563556c690626075820e33582e96bfb43fb9c1d5b5b2e20c6017c8de395fb0f81533d3ed72fbe02b874081a6b1b3d00ff"
+  }
+ ]
+}

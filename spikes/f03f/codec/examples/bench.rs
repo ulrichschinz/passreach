@@ -35,7 +35,7 @@ fn run<B: Backend>() {
             vault_id: [0x11; 16],
             item_id: id(i, 0x22),
             revision: i as u64 + 1,
-            base_revision: Some(i as u64),
+            base_revision: (i > 0).then_some(i as u64),
             kind: RecordKind::Item,
             epoch: 3,
             wrapped_item_key: Sealed {
@@ -132,7 +132,9 @@ fn run<B: Backend>() {
 }
 
 fn main() {
-    println!("| backend | encode commit (500 ops) µs | decode commit µs | encode 500 records µs | decode 500 records µs | encode MiB/s | decode MiB/s | encode item body µs | decode item body µs |");
+    println!(
+        "| backend | encode commit (500 ops) µs | decode commit µs | encode 500 records µs | decode 500 records µs | encode MiB/s | decode MiB/s | encode item body µs | decode item body µs |"
+    );
     println!("|---|---|---|---|---|---|---|---|---|");
     run::<Own>();
     run::<Mini>();

@@ -1,0 +1,57 @@
+{
+ "structure": "Conflict",
+ "format": "cbor",
+ "schema": "open",
+ "crypto": "none",
+ "provisional": [],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "scalar-key",
+   "valid": true,
+   "description": "losing value of ItemBody key 3 (name)",
+   "cbor": "a40103026d4e616d65206f6e2070686f6e650350f39325c7978adfd3b21583fbe6006a46041a6b1b3d00"
+  },
+  {
+   "id": "field",
+   "valid": true,
+   "description": "losing value of a field, referenced by field_id",
+   "cbor": "a40148e376d8a703c74590026e6f746865722070617373776f72640350f39325c7978adfd3b21583fbe6006a46041a6b1b3d00"
+  },
+  {
+   "id": "ref-text",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "ref is a text string",
+   "cbor": "a401646e616d65026d4e616d65206f6e2070686f6e650350f39325c7978adfd3b21583fbe6006a46041a6b1b3d00"
+  },
+  {
+   "id": "ref-wrong-length",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "ref is a 16-byte string (neither key nor 8-byte field_id)",
+   "cbor": "a401508961b64870db0048bc2a1106ad308889026d4e616d65206f6e2070686f6e650350f39325c7978adfd3b21583fbe6006a46041a6b1b3d00"
+  },
+  {
+   "id": "no-device",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "device_id is missing",
+   "cbor": "a30103026d4e616d65206f6e2070686f6e65041a6b1b3d00"
+  },
+  {
+   "id": "map-keys-descending",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "map keys are not in ascending bytewise order",
+   "cbor": "a4041a6b1b3d000350f39325c7978adfd3b21583fbe6006a46026d4e616d65206f6e2070686f6e650103"
+  },
+  {
+   "id": "duplicate-map-key",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "the last map key occurs twice",
+   "cbor": "a50103026d4e616d65206f6e2070686f6e650350f39325c7978adfd3b21583fbe6006a46041a6b1b3d00041a6b1b3d00"
+  }
+ ]
+}

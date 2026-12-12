@@ -25,3 +25,5 @@ proptest = "=1.12.0"
 minicbor = { version = "=2.3.1", default-features = false, features = ["alloc", "derive"] }
 ciborium = { version = "=0.2.2", default-features = false }
 serde = { version = "=1.0.230", default-features = false, features = ["derive", "alloc"] }
+# Only for reading the spec test vectors (tests/spec_vectors.rs).
+serde_json = "=1.0.157"

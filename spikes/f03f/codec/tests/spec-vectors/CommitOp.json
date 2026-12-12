@@ -1,0 +1,65 @@
+{
+ "structure": "CommitOp",
+ "format": "cbor",
+ "schema": "closed",
+ "crypto": "none",
+ "provisional": [],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "basic",
+   "valid": true,
+   "description": "item, revision, hash of its record",
+   "cbor": "83500fcbc3aa61385bd7b56eb3fc165cfd57015820f7b7de7a25d9f9a0d2d7ce05833c4b4452cb45e43ec6387078b0bdd80b89d7db"
+  },
+  {
+   "id": "revision-zero",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "revision starts at 1",
+   "cbor": "83500fcbc3aa61385bd7b56eb3fc165cfd57005820f7b7de7a25d9f9a0d2d7ce05833c4b4452cb45e43ec6387078b0bdd80b89d7db"
+  },
+  {
+   "id": "short-hash",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "record hash is 31 bytes",
+   "cbor": "83500fcbc3aa61385bd7b56eb3fc165cfd5701581ff7b7de7a25d9f9a0d2d7ce05833c4b4452cb45e43ec6387078b0bdd80b89d7"
+  },
+  {
+   "id": "extra-element",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "one element too many (closed schema)",
+   "cbor": "84500fcbc3aa61385bd7b56eb3fc165cfd57015820f7b7de7a25d9f9a0d2d7ce05833c4b4452cb45e43ec6387078b0bdd80b89d7db00"
+  },
+  {
+   "id": "missing-last-element",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "the last element is missing",
+   "cbor": "82500fcbc3aa61385bd7b56eb3fc165cfd5701"
+  },
+  {
+   "id": "wrong-first-element-type",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "first element has the wrong CBOR type",
+   "cbor": "8307015820f7b7de7a25d9f9a0d2d7ce05833c4b4452cb45e43ec6387078b0bdd80b89d7db"
+  },
+  {
+   "id": "undefined-element",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "the last element is replaced by the simple value 'undefined'",
+   "cbor": "83500fcbc3aa61385bd7b56eb3fc165cfd5701f7"
+  },
+  {
+   "id": "trailing-byte",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "one extra byte (0x00) after the top-level item",
+   "cbor": "83500fcbc3aa61385bd7b56eb3fc165cfd57015820f7b7de7a25d9f9a0d2d7ce05833c4b4452cb45e43ec6387078b0bdd80b89d7db00"
+  }
+ ]
+}

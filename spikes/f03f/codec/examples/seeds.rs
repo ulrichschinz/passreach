@@ -25,17 +25,17 @@ fn main() {
         kind: RecordKind::Item,
         epoch: 3,
         wrapped_item_key: sealed(48),
-        sealed_body: sealed(64),
+        sealed_body: sealed(1040),
     };
     let tombstone = Record {
         base_revision: None,
         kind: RecordKind::Tombstone,
-        sealed_body: sealed(0),
+        sealed_body: sealed(528),
         ..record.clone()
     };
 
     let commit = Commit {
-        suite: Suite::Pr1,
+        suite: Suite::Draft,
         vault_id: [0x11; 16],
         counter: 70_000,
         parent_hash: [0x33; 32],
@@ -43,7 +43,7 @@ fn main() {
         author_account_id: [0x44; 16],
         author_device_id: [0x55; 16],
         author_chain_seq: 9,
-        ops: (0..3u8)
+        ops: (1..4u8)
             .map(|i| Op {
                 item_id: [i; 16],
                 revision: u64::from(i) + 1,
@@ -80,15 +80,17 @@ fn main() {
 
     let mut unknown: Unknown = BTreeMap::new();
     unknown.insert(raw(&[0x00]), raw(&[0x20]));
-    // 99: [{1: 3, 2: "x"}]
+    // 99: [{1: 3, 2: "x", 3: h'05'*16, 4: 7}]  (conflicts, schema-checked)
+    let mut conflict = vec![0x81, 0xa4, 0x01, 0x03, 0x02, 0x61, b'x', 0x03, 0x50];
+    conflict.extend([5u8; 16]);
+    conflict.extend([0x04, 0x07]);
+    unknown.insert(raw(&[0x18, 99]), raw(&conflict));
+    // 20: 24(h'a10102')  (embedded {1: 2})
+    unknown.insert(raw(&[0x14]), raw(&[0xd8, 0x18, 0x43, 0xa1, 0x01, 0x02]));
+    // 14: [{1: "alt", 2: 5}]  (password_history, schema-checked)
     unknown.insert(
-        raw(&[0x18, 99]),
-        raw(&[0x81, 0xa2, 0x01, 0x03, 0x02, 0x61, b'x']),
-    );
-    // h'abab': 24(h'a10102')  (embedded {1: 2})
-    unknown.insert(
-        raw(&[0x42, 0xab, 0xab]),
-        raw(&[0xd8, 0x18, 0x43, 0xa1, 0x01, 0x02]),
+        raw(&[0x0e]),
+        raw(&[0x81, 0xa2, 0x01, 0x63, b'a', b'l', b't', 0x02, 0x05]),
     );
     unknown.insert(
         raw(&[0x19, 0x01, 0x00]),
@@ -97,34 +99,36 @@ fn main() {
     let mut field_unknown: Unknown = BTreeMap::new();
     field_unknown.insert(raw(&[0x07]), raw(&[0x82, 0x01, 0xf6]));
     let body = ItemBody {
-        schema_version: Some(1),
-        item_type: Some("login".into()),
-        name: Some("Beispiel".into()),
+        schema_version: 1,
+        item_type: "login".into(),
+        name: "Beispiel".into(),
         fields: Some(vec![
             Field {
                 field_id: [0xf1; 8],
-                kind: Some(FieldKind::Known(KnownKind::Password)),
-                label: Some("Passwort".into()),
-                value: Some(FieldValue::Text("hunter2".into())),
-                sensitive: Some(true),
+                kind: FieldKind::Known(KnownKind::Password),
+                label: "Passwort".into(),
+                value: FieldValue::Text("hunter2".into()),
+                sensitive: true,
                 section: Some(None),
                 unknown: Unknown::new(),
             },
             Field {
                 field_id: [0xf2; 8],
-                kind: Some(FieldKind::Unknown(raw(&[0x63, b'b', b'i', b'o']))),
-                label: None,
-                value: Some(FieldValue::Other(raw(&[0xa1, 0x01, 0x41, 0x05]))),
-                sensitive: None,
+                kind: FieldKind::Unknown("bio".into()),
+                label: String::new(),
+                value: FieldValue::Other(raw(&[0xa1, 0x01, 0x41, 0x05])),
+                sensitive: false,
                 section: Some(Some("S".into())),
                 unknown: field_unknown,
             },
             Field {
                 field_id: [0xf3; 8],
-                kind: Some(FieldKind::Linked([0xf2; 8])),
-                label: None,
-                value: Some(FieldValue::Bool(false)),
-                sensitive: None,
+                kind: FieldKind::Known(KnownKind::Linked),
+                label: "Verweis".into(),
+                value: FieldValue::Other(raw(&[
+                    0x48, 0xf2, 0xf2, 0xf2, 0xf2, 0xf2, 0xf2, 0xf2, 0xf2,
+                ])),
+                sensitive: false,
                 section: None,
                 unknown: Unknown::new(),
             },
@@ -137,7 +141,7 @@ fn main() {
             },
             Uri {
                 uri: "x".into(),
-                match_mode: Some(UriMatch::Unknown(raw(&[0x09]))),
+                match_mode: Some(UriMatch::Unknown("subdomain".into())),
                 unknown: Unknown::new(),
             },
         ]),
@@ -145,8 +149,8 @@ fn main() {
         notes: Some("Notiz äöü".into()),
         favorite: Some(false),
         reprompt: Some(true),
-        created_at: Some(1_700_000_000),
-        modified_at: Some(1_797_000_000),
+        created_at: 1_700_000_000,
+        modified_at: 1_797_000_000,
         trashed_at: Some(None),
         archived: Some(false),
         unknown,
@@ -164,7 +168,7 @@ fn main() {
         ),
         ("body", C::encode_item_body(&body).unwrap()),
         (
-            "body-empty",
+            "body-minimal",
             C::encode_item_body(&ItemBody::default()).unwrap(),
         ),
         // a few invalid shapes so the fuzzer knows the forbidden encodings exist

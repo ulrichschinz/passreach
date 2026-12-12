@@ -1,4 +1,5 @@
-//! Data model shared by all backends (subset of 08 §3.3, §4.1, §5).
+//! Data model shared by all backends (subset of spec `protocol.md` / `spec/cddl`:
+//! `Record`, `Commit`, `AeadSealed`, `vault_heads`, `ItemBody`, `Field`, `Uri`).
 
 use alloc::collections::BTreeMap;
 use alloc::string::String;
@@ -23,16 +24,15 @@ impl RawCbor {
     }
 }
 
-/// `suite_id` (08 §1).
+/// `suite_id` (spec `protocol.md` §1.3). Only the draft suite 0 is valid before release 1.0;
+/// `Pr1 = 1` is added when the spec admits it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Suite {
     /// PR1 draft, until the external audit is done.
     Draft = 0,
-    /// PR1.
-    Pr1 = 1,
 }
 
-/// Output of `aead_seal` (08 §2), encoded as closed map `{1: commit, 2: nonce, 3: ct}`.
+/// Output of `aead_seal`, spec `AeadSealed = [commit: hash32, nonce: nonce24, ct: bstr]`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sealed {
     pub commit: [u8; 32],
@@ -47,7 +47,7 @@ pub enum RecordKind {
     Tombstone = 1,
 }
 
-/// 08 §4.1 `Record`, array of 10 elements.
+/// Spec `Record` (20-vault.cddl), array of 10 elements.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Record {
     pub suite: Suite,
@@ -69,7 +69,8 @@ pub struct Op {
     pub record_hash: Hash,
 }
 
-/// 08 §4.1 `Commit`, array of 13 elements (signature travels beside it).
+/// Spec `Commit` (20-vault.cddl), array of 13 elements. The signature lives in `SignedCommit`
+/// beside the embedded bytes (not part of the spike).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Commit {
     pub suite: Suite,
@@ -93,81 +94,104 @@ pub struct Head {
     pub commit_hash: Hash,
 }
 
-/// 08 §3.3 `vault_heads`: map keyed by 16-byte vault id, sorted bytewise.
+/// Spec `vault_heads` (`{ * bstr => VaultHead }`, keys 16-byte ids sorted bytewise).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct VaultHeads(pub BTreeMap<Id, Head>);
 
 /// Entries of an open map that this version does not know: encoded key → encoded value.
 pub type Unknown = BTreeMap<RawCbor, RawCbor>;
 
-/// 08 §5 `ItemBody` (keys 1..=13 typed; everything else, including the
-/// not-yet-typed keys 14..=18 and 99, is preserved in `unknown`).
+/// Spec `ItemBody` (30-item.cddl). Required keys 1, 2, 3, 10, 11 are plain fields;
+/// keys 4..=13 are typed. Keys 14..=18 and 99 are schema-checked on decode and encode but
+/// kept as raw entries in `unknown` (typed in C-04). Every other key is preserved there.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ItemBody {
-    pub schema_version: Option<u32>,
-    pub item_type: Option<String>,
-    pub name: Option<String>,
+    pub schema_version: u64,
+    pub item_type: String,
+    pub name: String,
     pub fields: Option<Vec<Field>>,
     pub uris: Option<Vec<Uri>>,
     pub tags: Option<Vec<String>>,
     pub notes: Option<String>,
     pub favorite: Option<bool>,
     pub reprompt: Option<bool>,
-    pub created_at: Option<u64>,
-    pub modified_at: Option<u64>,
+    pub created_at: u64,
+    pub modified_at: u64,
     /// Outer `None`: key absent. `Some(None)`: key present with `null`.
     pub trashed_at: Option<Option<u64>>,
     pub archived: Option<bool>,
     pub unknown: Unknown,
 }
 
-/// Known field kinds, encoded as unsigned integers 0..=17.
+/// Known field kinds (spec `protocol.md` §7.1), encoded as their text names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
 pub enum KnownKind {
-    Text = 0,
-    Secret = 1,
-    Username = 2,
-    Password = 3,
-    Totp = 4,
-    Url = 5,
-    Email = 6,
-    Phone = 7,
-    Date = 8,
-    MonthYear = 9,
-    Boolean = 10,
-    Multiline = 11,
-    CardNumber = 12,
-    Cvv = 13,
-    Iban = 14,
-    SshPrivate = 15,
-    SshPublic = 16,
-    Pin = 17,
+    Text,
+    Secret,
+    Username,
+    Password,
+    Totp,
+    Url,
+    Email,
+    Phone,
+    Date,
+    MonthYear,
+    Boolean,
+    Multiline,
+    CardNumber,
+    Cvv,
+    Iban,
+    SshPrivate,
+    SshPublic,
+    Pin,
+    /// `value` holds the target `field_id`.
+    Linked,
 }
 
 impl KnownKind {
-    /// Number of known kinds; `linked` uses this code inside its array.
-    pub const LINKED_CODE: u64 = 18;
+    pub const ALL: [(KnownKind, &'static str); 19] = [
+        (KnownKind::Text, "text"),
+        (KnownKind::Secret, "secret"),
+        (KnownKind::Username, "username"),
+        (KnownKind::Password, "password"),
+        (KnownKind::Totp, "totp"),
+        (KnownKind::Url, "url"),
+        (KnownKind::Email, "email"),
+        (KnownKind::Phone, "phone"),
+        (KnownKind::Date, "date"),
+        (KnownKind::MonthYear, "month_year"),
+        (KnownKind::Boolean, "boolean"),
+        (KnownKind::Multiline, "multiline"),
+        (KnownKind::CardNumber, "card_number"),
+        (KnownKind::Cvv, "cvv"),
+        (KnownKind::Iban, "iban"),
+        (KnownKind::SshPrivate, "ssh_private"),
+        (KnownKind::SshPublic, "ssh_public"),
+        (KnownKind::Pin, "pin"),
+        (KnownKind::Linked, "linked"),
+    ];
 
-    pub fn from_code(c: u64) -> Option<Self> {
-        use KnownKind::*;
-        const ALL: [KnownKind; 18] = [
-            Text, Secret, Username, Password, Totp, Url, Email, Phone, Date, MonthYear, Boolean,
-            Multiline, CardNumber, Cvv, Iban, SshPrivate, SshPublic, Pin,
-        ];
-        usize::try_from(c).ok().and_then(|i| ALL.get(i).copied())
+    pub fn from_name(s: &str) -> Option<Self> {
+        Self::ALL.iter().find(|(_, n)| *n == s).map(|(k, _)| *k)
+    }
+
+    pub fn name(self) -> &'static str {
+        Self::ALL
+            .iter()
+            .find(|(k, _)| *k == self)
+            .map_or("", |(_, n)| n)
     }
 }
 
-/// `Field.kind`: known code, `[18, field_id]` for linked, or anything else preserved.
+/// `Field.kind`: a known kind, or any other text preserved as is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FieldKind {
     Known(KnownKind),
-    Linked([u8; 8]),
-    Unknown(RawCbor),
+    /// Must not be the name of a known kind (the encoder refuses it).
+    Unknown(String),
 }
 
-/// `Field.value`: text or bool typed, anything else preserved.
+/// `Field.value` (`any`): text or bool typed, anything else preserved.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FieldValue {
     Text(String),
@@ -175,46 +199,77 @@ pub enum FieldValue {
     Other(RawCbor),
 }
 
-/// 08 §5 `Field`.
+/// Spec `Field`: keys 1..=5 required, 6 optional.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Field {
     pub field_id: [u8; 8],
-    pub kind: Option<FieldKind>,
-    pub label: Option<String>,
-    pub value: Option<FieldValue>,
-    pub sensitive: Option<bool>,
+    pub kind: FieldKind,
+    pub label: String,
+    pub value: FieldValue,
+    pub sensitive: bool,
     pub section: Option<Option<String>>,
     pub unknown: Unknown,
 }
 
-/// Known URI match modes, encoded as unsigned integers 0..=5.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-pub enum MatchMode {
-    Host = 0,
-    Domain = 1,
-    Exact = 2,
-    Prefix = 3,
-    Regex = 4,
-    Never = 5,
-}
-
-impl MatchMode {
-    pub fn from_code(c: u64) -> Option<Self> {
-        use MatchMode::*;
-        const ALL: [MatchMode; 6] = [Host, Domain, Exact, Prefix, Regex, Never];
-        usize::try_from(c).ok().and_then(|i| ALL.get(i).copied())
+impl Field {
+    /// Target of a `linked` field: the value as an 8-byte field id.
+    pub fn linked_target(&self) -> Option<[u8; 8]> {
+        match (&self.kind, &self.value) {
+            (FieldKind::Known(KnownKind::Linked), FieldValue::Other(raw)) => {
+                let b = raw.as_bytes();
+                // 0x48 = byte string of length 8
+                match b.split_first() {
+                    Some((0x48, id)) => <[u8; 8]>::try_from(id).ok(),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
     }
 }
 
-/// `Uri.match`: known code or anything else preserved.
+/// Known URI match modes, encoded as their text names (default `host`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MatchMode {
+    Host,
+    Domain,
+    Exact,
+    Prefix,
+    Regex,
+    Never,
+}
+
+impl MatchMode {
+    pub const ALL: [(MatchMode, &'static str); 6] = [
+        (MatchMode::Host, "host"),
+        (MatchMode::Domain, "domain"),
+        (MatchMode::Exact, "exact"),
+        (MatchMode::Prefix, "prefix"),
+        (MatchMode::Regex, "regex"),
+        (MatchMode::Never, "never"),
+    ];
+
+    pub fn from_name(s: &str) -> Option<Self> {
+        Self::ALL.iter().find(|(_, n)| *n == s).map(|(k, _)| *k)
+    }
+
+    pub fn name(self) -> &'static str {
+        Self::ALL
+            .iter()
+            .find(|(k, _)| *k == self)
+            .map_or("", |(_, n)| n)
+    }
+}
+
+/// `Uri.match`: a known mode or any other text preserved (unknown modes never match).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UriMatch {
     Known(MatchMode),
-    Unknown(RawCbor),
+    /// Must not be the name of a known mode (the encoder refuses it).
+    Unknown(String),
 }
 
-/// 08 §5 `Uri`.
+/// Spec `Uri`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Uri {
     pub uri: String,

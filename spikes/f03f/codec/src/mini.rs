@@ -5,7 +5,7 @@
 //! lengths, floats and reserved bytes are visible through `datatype()`.
 
 use crate::error::Error;
-use crate::token::{head_len, Backend, Token, Tokenizer, Writer};
+use crate::token::{Backend, Token, Tokenizer, Writer, head_len};
 use alloc::vec::Vec;
 use minicbor::data::Type;
 use minicbor::{Decoder, Encoder};

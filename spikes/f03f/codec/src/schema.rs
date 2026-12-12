@@ -129,13 +129,16 @@ impl<'a, B: Backend> Dec<'a, B> {
         }
     }
 
-    /// Read a map key (unsigned integer or byte string) and enforce strictly
-    /// ascending bytewise order of the encoded keys (RFC 8949 §4.2.1).
+    /// Read a map key and enforce strictly ascending bytewise order of the
+    /// encoded keys (RFC 8949 §4.2.1). Profile (spec `protocol.md` §2.1 rule 5):
+    /// a key is an unsigned integer or a 16-byte byte string; the schema decides which.
     fn key(&mut self, prev: &mut Option<&'a [u8]>) -> Result<(Token<'a>, &'a [u8]), Error> {
         let start = self.t.pos();
         let tok = self.next()?;
-        if !matches!(tok, Token::Uint(_) | Token::Bytes(_)) {
-            return Err(Error::KeyType);
+        match tok {
+            Token::Uint(_) => {}
+            Token::Bytes(b) if b.len() == 16 => {}
+            _ => return Err(Error::KeyType),
         }
         let enc = self
             .input
@@ -152,7 +155,16 @@ impl<'a, B: Backend> Dec<'a, B> {
         Ok((tok, enc))
     }
 
-    /// Validate one item of any shape at nesting `depth`. Recursion is bounded by `MAX_DEPTH`.
+    /// Key of an integer-keyed map (every map except the named id-keyed ones).
+    fn ukey(&mut self, prev: &mut Option<&'a [u8]>) -> Result<(u64, &'a [u8]), Error> {
+        match self.key(prev)? {
+            (Token::Uint(k), enc) => Ok((k, enc)),
+            _ => Err(Error::KeyType),
+        }
+    }
+
+    /// Validate one item of any shape at nesting `depth` (spec `protocol.md`
+    /// §2.1 rule 8: top level 1, tag 24 counts one level). Recursion is bounded by `MAX_DEPTH`.
     fn walk(&mut self, depth: u32) -> Result<(), Error> {
         if depth > MAX_DEPTH {
             return Err(Error::DepthExceeded);
@@ -169,17 +181,20 @@ impl<'a, B: Backend> Dec<'a, B> {
             }
             Token::Map(n) => {
                 let mut prev = None;
+                let mut id_keys = None;
                 for _ in 0..n {
-                    self.key(&mut prev)?;
+                    let is_id = matches!(self.key(&mut prev)?.0, Token::Bytes(_));
+                    // all keys unsigned integers, or all 16-byte ids; never mixed
+                    if *id_keys.get_or_insert(is_id) != is_id {
+                        return Err(Error::KeyType);
+                    }
                     self.walk(inner)?;
                 }
                 Ok(())
             }
-            // `next` lets only tag 24 through: embedded CBOR, validated like everything else.
+            // `next` lets only tag 24 through: the tag and its byte string sit at `depth`,
+            // the embedded item at `depth + 1`.
             Token::Tag(_) => {
-                if inner > MAX_DEPTH {
-                    return Err(Error::DepthExceeded);
-                }
                 let content = self.bytes()?;
                 let mut d = Dec::<B>::new(content);
                 d.walk(inner)?;
@@ -198,7 +213,6 @@ impl<'a, B: Backend> Dec<'a, B> {
     fn suite(&mut self) -> Result<Suite, Error> {
         match self.uint()? {
             0 => Ok(Suite::Draft),
-            1 => Ok(Suite::Pr1),
             _ => Err(Error::UnsupportedSuite),
         }
     }
@@ -211,23 +225,21 @@ impl<'a, B: Backend> Dec<'a, B> {
         }
     }
 
-    fn sealed(&mut self) -> Result<Sealed, Error> {
-        let n = self.map()?;
-        let (mut commit, mut nonce, mut ct) = (None, None, None);
-        let mut prev = None;
-        for _ in 0..n {
-            match self.key(&mut prev)?.0 {
-                Token::Uint(1) => commit = Some(self.fixed::<32>()?),
-                Token::Uint(2) => nonce = Some(self.fixed::<24>()?),
-                Token::Uint(3) => ct = Some(self.bytes()?.to_vec()),
-                Token::Uint(_) => return Err(Error::UnknownKey),
-                _ => return Err(Error::KeyType),
-            }
+    /// Spec `revision = uint .ge 1`.
+    fn revision(&mut self) -> Result<u64, Error> {
+        match self.uint()? {
+            0 => Err(Error::IntRange),
+            r => Ok(r),
         }
+    }
+
+    /// Spec `AeadSealed = [hash32, nonce24, bstr]`.
+    fn sealed(&mut self) -> Result<Sealed, Error> {
+        self.array_exact(3)?;
         Ok(Sealed {
-            commit: commit.ok_or(Error::MissingKey)?,
-            nonce: nonce.ok_or(Error::MissingKey)?,
-            ct: ct.ok_or(Error::MissingKey)?,
+            commit: self.fixed()?,
+            nonce: self.fixed()?,
+            ct: self.bytes()?.to_vec(),
         })
     }
 
@@ -239,8 +251,13 @@ impl<'a, B: Backend> Dec<'a, B> {
             suite,
             vault_id: self.fixed()?,
             item_id: self.fixed()?,
-            revision: self.uint()?,
-            base_revision: self.uint_or_null()?,
+            revision: self.revision()?,
+            base_revision: match self.next()? {
+                Token::Uint(0) => return Err(Error::IntRange),
+                Token::Uint(v) => Some(v),
+                Token::Null => None,
+                _ => return Err(Error::WrongType),
+            },
             kind: match self.uint()? {
                 0 => RecordKind::Item,
                 1 => RecordKind::Tombstone,
@@ -272,7 +289,7 @@ impl<'a, B: Backend> Dec<'a, B> {
             self.array_exact(3)?;
             ops.push(Op {
                 item_id: self.fixed()?,
-                revision: self.uint()?,
+                revision: self.revision()?,
                 record_hash: self.fixed()?,
             });
         }
@@ -309,7 +326,7 @@ impl<'a, B: Backend> Dec<'a, B> {
         let mut prev = None;
         for _ in 0..n {
             let id = match self.key(&mut prev)?.0 {
-                Token::Bytes(b) => Id::try_from(b).map_err(|_| Error::WrongLength)?,
+                Token::Bytes(b) => Id::try_from(b).map_err(|_| Error::KeyType)?,
                 _ => return Err(Error::KeyType),
             };
             self.array_exact(2)?;
@@ -331,17 +348,109 @@ impl<'a, B: Backend> Dec<'a, B> {
         Ok(())
     }
 
+    /// Check one item against a leaf type of the CDDL (`depth`: depth of the item).
+    fn check_ty(&mut self, ty: Ty, depth: u32) -> Result<(), Error> {
+        let ok = match ty {
+            Ty::Any => return self.walk(depth),
+            Ty::Uint => matches!(self.next()?, Token::Uint(_)),
+            Ty::Int => matches!(self.next()?, Token::Uint(_) | Token::Nint(_)),
+            Ty::Text => matches!(self.next()?, Token::Text(_)),
+            Ty::TextLen(lo, hi) => match self.next()? {
+                Token::Text(s) if (lo..=hi).contains(&s.len()) => true,
+                Token::Text(_) => return Err(Error::WrongLength),
+                _ => false,
+            },
+            Ty::Bytes(lo, hi) => match self.next()? {
+                Token::Bytes(b) if (lo..=hi).contains(&b.len()) => true,
+                Token::Bytes(_) => return Err(Error::WrongLength),
+                _ => false,
+            },
+            Ty::UintOrId8 => match self.next()? {
+                Token::Uint(_) => true,
+                Token::Bytes(b) if b.len() == 8 => true,
+                Token::Bytes(_) => return Err(Error::WrongLength),
+                _ => false,
+            },
+        };
+        if ok { Ok(()) } else { Err(Error::WrongType) }
+    }
+
+    /// Check an open integer-keyed map (`* uint => any`) at `depth` against `keys`.
+    fn check_open(&mut self, depth: u32, keys: &[KeySpec]) -> Result<(), Error> {
+        let n = self.map()?;
+        let inner = depth.saturating_add(1);
+        let mut prev = None;
+        let mut seen = 0u32; // bit i: keys[i] present
+        for _ in 0..n {
+            let (k, _) = self.ukey(&mut prev)?;
+            match keys.iter().position(|s| s.0 == k) {
+                Some(i) => {
+                    seen |= 1u32.checked_shl(i as u32).unwrap_or(0);
+                    let ty = keys.get(i).map_or(Ty::Any, |s| s.2);
+                    self.check_ty(ty, inner)?;
+                }
+                None => self.walk(inner)?,
+            }
+        }
+        for (i, s) in keys.iter().enumerate() {
+            if s.1 && seen & 1u32.checked_shl(i as u32).unwrap_or(0) == 0 {
+                return Err(Error::MissingKey);
+            }
+        }
+        Ok(())
+    }
+
+    /// Check `[* Map]` (with an optional element limit) at `depth`.
+    fn check_list(&mut self, depth: u32, max: u64, keys: &[KeySpec]) -> Result<(), Error> {
+        let n = self.array()?;
+        if n > max {
+            return Err(Error::LengthExceeded);
+        }
+        let inner = depth.saturating_add(1);
+        for _ in 0..n {
+            self.check_open(inner, keys)?;
+        }
+        Ok(())
+    }
+
+    /// ItemBody keys 14..=18 and 99: schema-checked here, kept raw (typed in C-04).
+    fn checked_raw(&mut self, key: u64) -> Result<Option<&'a [u8]>, Error> {
+        let start = self.t.pos();
+        match key {
+            14 => self.check_list(2, MAX_PASSWORD_HISTORY, HISTORY)?,
+            15 => self.check_list(2, u64::MAX, ATTACHMENT)?,
+            16 => {
+                let mut probe = Dec::<B>::new(self.input.get(start..).ok_or(Error::Truncated)?);
+                if probe.next()? == Token::Null {
+                    self.next()?;
+                } else {
+                    self.check_open(2, SIGIL)?;
+                }
+            }
+            17 => self.check_list(2, u64::MAX, APP_LINK)?,
+            18 => self.check_list(2, u64::MAX, PASSKEY)?,
+            99 => self.check_list(2, u64::MAX, CONFLICT)?,
+            _ => return Ok(None),
+        }
+        Ok(Some(
+            self.input
+                .get(start..self.t.pos())
+                .ok_or(Error::Truncated)?,
+        ))
+    }
+
     fn item_body(&mut self) -> Result<ItemBody, Error> {
         let n = self.map()?;
         let mut b = ItemBody::default();
+        let (mut sv, mut ty, mut name, mut created, mut modified) = (None, None, None, None, None);
         let mut prev = None;
         for _ in 0..n {
-            let (key, enc) = self.key(&mut prev)?;
+            let (key, enc) = self.ukey(&mut prev)?;
             match key {
-                Token::Uint(1) => b.schema_version = Some(self.u32()?),
-                Token::Uint(2) => b.item_type = Some(self.string()?),
-                Token::Uint(3) => b.name = Some(self.string()?),
-                Token::Uint(4) => {
+                1 => sv = Some(self.uint()?),
+                2 => ty = Some(self.string()?),
+                3 => name = Some(self.string()?),
+                4 => {
                     let m = self.array()?;
                     let mut v = Vec::with_capacity(cap(m));
                     for _ in 0..m {
@@ -349,7 +458,7 @@ impl<'a, B: Backend> Dec<'a, B> {
                     }
                     b.fields = Some(v);
                 }
-                Token::Uint(5) => {
+                5 => {
                     let m = self.array()?;
                     let mut v = Vec::with_capacity(cap(m));
                     for _ in 0..m {
@@ -357,7 +466,7 @@ impl<'a, B: Backend> Dec<'a, B> {
                     }
                     b.uris = Some(v);
                 }
-                Token::Uint(6) => {
+                6 => {
                     let m = self.array()?;
                     let mut v = Vec::with_capacity(cap(m));
                     for _ in 0..m {
@@ -365,45 +474,61 @@ impl<'a, B: Backend> Dec<'a, B> {
                     }
                     b.tags = Some(v);
                 }
-                Token::Uint(7) => b.notes = Some(self.string()?),
-                Token::Uint(8) => b.favorite = Some(self.bool()?),
-                Token::Uint(9) => b.reprompt = Some(self.bool()?),
-                Token::Uint(10) => b.created_at = Some(self.uint()?),
-                Token::Uint(11) => b.modified_at = Some(self.uint()?),
-                Token::Uint(12) => b.trashed_at = Some(self.uint_or_null()?),
-                Token::Uint(13) => b.archived = Some(self.bool()?),
-                _ => self.keep(&mut b.unknown, enc, 2)?,
+                7 => b.notes = Some(self.string()?),
+                8 => b.favorite = Some(self.bool()?),
+                9 => b.reprompt = Some(self.bool()?),
+                10 => created = Some(self.uint()?),
+                11 => modified = Some(self.uint()?),
+                12 => b.trashed_at = Some(self.uint_or_null()?),
+                13 => b.archived = Some(self.bool()?),
+                _ => match self.checked_raw(key)? {
+                    Some(raw) => {
+                        b.unknown
+                            .insert(RawCbor(enc.to_vec()), RawCbor(raw.to_vec()));
+                    }
+                    None => self.keep(&mut b.unknown, enc, 2)?,
+                },
             }
         }
+        b.schema_version = sv.ok_or(Error::MissingKey)?;
+        b.item_type = ty.ok_or(Error::MissingKey)?;
+        b.name = name.ok_or(Error::MissingKey)?;
+        b.created_at = created.ok_or(Error::MissingKey)?;
+        b.modified_at = modified.ok_or(Error::MissingKey)?;
+        check_item_body(&b)?;
         Ok(b)
     }
 
     fn field(&mut self) -> Result<Field, Error> {
         let n = self.map()?;
-        let mut field_id = None;
-        let (mut kind, mut label, mut value, mut sensitive, mut section) =
-            (None, None, None, None, None);
+        let (mut field_id, mut kind, mut label, mut value, mut sensitive, mut section) =
+            (None, None, None, None, None, None);
         let mut unknown = Unknown::new();
         let mut prev = None;
         for _ in 0..n {
-            let (key, enc) = self.key(&mut prev)?;
+            let (key, enc) = self.ukey(&mut prev)?;
             match key {
-                Token::Uint(1) => field_id = Some(self.fixed::<8>()?),
-                Token::Uint(2) => kind = Some(kind_from::<B>(self.raw(4)?)?),
-                Token::Uint(3) => label = Some(self.string()?),
-                Token::Uint(4) => value = Some(value_from::<B>(self.raw(4)?)?),
-                Token::Uint(5) => sensitive = Some(self.bool()?),
-                Token::Uint(6) => section = Some(self.string_or_null()?),
+                1 => field_id = Some(self.fixed::<8>()?),
+                2 => {
+                    let s = self.string()?;
+                    kind = Some(match KnownKind::from_name(&s) {
+                        Some(k) => FieldKind::Known(k),
+                        None => FieldKind::Unknown(s),
+                    });
+                }
+                3 => label = Some(self.string()?),
+                4 => value = Some(value_from::<B>(self.raw(4)?)?),
+                5 => sensitive = Some(self.bool()?),
+                6 => section = Some(self.string_or_null()?),
                 _ => self.keep(&mut unknown, enc, 4)?,
             }
         }
-        let field_id = field_id.ok_or(Error::MissingKey)?;
         Ok(Field {
-            field_id,
-            kind,
-            label,
-            value,
-            sensitive,
+            field_id: field_id.ok_or(Error::MissingKey)?,
+            kind: kind.ok_or(Error::MissingKey)?,
+            label: label.ok_or(Error::MissingKey)?,
+            value: value.ok_or(Error::MissingKey)?,
+            sensitive: sensitive.ok_or(Error::MissingKey)?,
             section,
             unknown,
         })
@@ -415,10 +540,16 @@ impl<'a, B: Backend> Dec<'a, B> {
         let mut unknown = Unknown::new();
         let mut prev = None;
         for _ in 0..n {
-            let (key, enc) = self.key(&mut prev)?;
+            let (key, enc) = self.ukey(&mut prev)?;
             match key {
-                Token::Uint(1) => uri = Some(self.string()?),
-                Token::Uint(2) => match_mode = Some(match_from::<B>(self.raw(4)?)?),
+                1 => uri = Some(self.string()?),
+                2 => {
+                    let s = self.string()?;
+                    match_mode = Some(match MatchMode::from_name(&s) {
+                        Some(m) => UriMatch::Known(m),
+                        None => UriMatch::Unknown(s),
+                    });
+                }
                 _ => self.keep(&mut unknown, enc, 4)?,
             }
         }
@@ -430,33 +561,64 @@ impl<'a, B: Backend> Dec<'a, B> {
     }
 }
 
+/// Leaf types of the CDDL used by the schema-checked (not yet typed) `ItemBody` keys.
+#[derive(Clone, Copy)]
+enum Ty {
+    Any,
+    Uint,
+    Int,
+    Text,
+    /// `tstr .size (lo..hi)` in bytes.
+    TextLen(usize, usize),
+    /// `bstr .size (lo..hi)`.
+    Bytes(usize, usize),
+    /// `uint / bstr .size 8` (Conflict.ref).
+    UintOrId8,
+}
+
+/// `(key, required, type)` of one entry of an open map.
+struct KeySpec(u64, bool, Ty);
+
+const ANY_LEN: usize = usize::MAX;
+const HISTORY: &[KeySpec] = &[KeySpec(1, true, Ty::Text), KeySpec(2, true, Ty::Uint)];
+const ATTACHMENT: &[KeySpec] = &[
+    KeySpec(1, true, Ty::Bytes(16, 16)),
+    KeySpec(2, true, Ty::Text),
+    KeySpec(3, true, Ty::Uint),
+    KeySpec(4, true, Ty::Bytes(32, 32)),
+    KeySpec(5, true, Ty::Bytes(32, 32)),
+    KeySpec(6, false, Ty::Text),
+];
+const SIGIL: &[KeySpec] = &[
+    KeySpec(1, true, Ty::TextLen(1, 16)),
+    KeySpec(2, true, Ty::Uint),
+];
+const APP_LINK: &[KeySpec] = &[
+    KeySpec(1, true, Ty::Text),
+    KeySpec(2, true, Ty::Bytes(32, 32)),
+    KeySpec(3, true, Ty::Text),
+];
+const PASSKEY: &[KeySpec] = &[
+    KeySpec(1, true, Ty::Bytes(1, 1023)),
+    KeySpec(2, true, Ty::Text),
+    KeySpec(3, true, Ty::Bytes(0, 64)),
+    KeySpec(4, true, Ty::Text),
+    KeySpec(5, false, Ty::Text),
+    KeySpec(6, true, Ty::Int),
+    KeySpec(7, true, Ty::Bytes(0, ANY_LEN)),
+    KeySpec(8, true, Ty::Uint),
+];
+const CONFLICT: &[KeySpec] = &[
+    KeySpec(1, true, Ty::UintOrId8),
+    KeySpec(2, true, Ty::Any),
+    KeySpec(3, true, Ty::Bytes(16, 16)),
+    KeySpec(4, true, Ty::Uint),
+];
+
 /// Initial capacity for a collection with a claimed element count: never more
 /// than a small constant, so a length prefix cannot drive allocation.
 fn cap(n: u64) -> usize {
     usize::try_from(n).unwrap_or(usize::MAX).min(16)
-}
-
-/// Classify an already validated item as a field kind.
-fn kind_from<B: Backend>(raw: &[u8]) -> Result<FieldKind, Error> {
-    let mut d = Dec::<B>::new(raw);
-    match d.next()? {
-        Token::Uint(c) => {
-            if let Some(k) = KnownKind::from_code(c) {
-                return Ok(FieldKind::Known(k));
-            }
-        }
-        Token::Array(2) => {
-            if let (Ok(Token::Uint(KnownKind::LINKED_CODE)), Ok(Token::Bytes(b))) =
-                (d.next(), d.next())
-            {
-                if let Ok(id) = <[u8; 8]>::try_from(b) {
-                    return Ok(FieldKind::Linked(id));
-                }
-            }
-        }
-        _ => {}
-    }
-    Ok(FieldKind::Unknown(RawCbor(raw.to_vec())))
 }
 
 /// Classify an already validated item as a field value.
@@ -468,14 +630,77 @@ fn value_from<B: Backend>(raw: &[u8]) -> Result<FieldValue, Error> {
     })
 }
 
-/// Classify an already validated item as a URI match mode.
-fn match_from<B: Backend>(raw: &[u8]) -> Result<UriMatch, Error> {
-    if let Token::Uint(c) = Dec::<B>::new(raw).next()? {
-        if let Some(m) = MatchMode::from_code(c) {
-            return Ok(UriMatch::Known(m));
+// ------------------------------------------------- rules outside the CDDL
+// Spec rules that one structure's bytes decide (C-02 owns them). Rules that need
+// vault state (revision progression, counter succession, state_root) belong to C-04.
+
+fn sorted_unique(ids: impl Iterator<Item = Id>) -> Result<(), Error> {
+    let mut prev: Option<Id> = None;
+    for id in ids {
+        if prev.is_some_and(|p| p >= id) {
+            return Err(Error::Rule);
+        }
+        prev = Some(id);
+    }
+    Ok(())
+}
+
+/// Spec `protocol.md` §3.7: 512, 1024, ... 16 KiB, then multiples of 16 KiB.
+fn is_padding_step(n: usize) -> bool {
+    ((512..=16384).contains(&n) && n.is_power_of_two()) || (n > 16384 && n.is_multiple_of(16384))
+}
+
+fn check_record(r: &Record) -> Result<(), Error> {
+    if r.revision == 0 || r.base_revision == Some(0) {
+        return Err(Error::IntRange);
+    }
+    if r.wrapped_item_key.ct.len() != SEALED_KEY_CT
+        || !(MIN_BODY_CT..=MAX_BODY_CT).contains(&r.sealed_body.ct.len())
+    {
+        return Err(Error::WrongLength);
+    }
+    // record-base-below-revision, record-padding-step, record-tombstone-empty
+    let body = r.sealed_body.ct.len().saturating_sub(16);
+    if r.base_revision.is_some_and(|b| b >= r.revision)
+        || !is_padding_step(body)
+        || (r.kind == RecordKind::Tombstone && body != 512)
+    {
+        return Err(Error::Rule);
+    }
+    Ok(())
+}
+
+fn check_commit(c: &Commit) -> Result<(), Error> {
+    if c.ops.len() as u64 > MAX_OPS || c.purged.len() as u64 > MAX_PURGED {
+        return Err(Error::LengthExceeded);
+    }
+    if c.author_chain_seq > MAX_CHAIN_SEQ || c.ops.iter().any(|o| o.revision == 0) {
+        return Err(Error::IntRange);
+    }
+    // commit-ops-sorted-unique, commit-purged-sorted-unique, commit-purged-disjoint,
+    // commit-parent-hash
+    sorted_unique(c.ops.iter().map(|o| o.item_id))?;
+    sorted_unique(c.purged.iter().copied())?;
+    if c.purged
+        .iter()
+        .any(|p| c.ops.binary_search_by(|o| o.item_id.cmp(p)).is_ok())
+        || (c.counter == 0) != (c.parent_hash == [0; 32])
+    {
+        return Err(Error::Rule);
+    }
+    Ok(())
+}
+
+/// item-field-ids-unique.
+fn check_item_body(b: &ItemBody) -> Result<(), Error> {
+    if let Some(fields) = &b.fields {
+        let mut ids: Vec<[u8; 8]> = fields.iter().map(|f| f.field_id).collect();
+        ids.sort_unstable();
+        if ids.windows(2).any(|p| matches!(p, [a, b] if a == b)) {
+            return Err(Error::Rule);
         }
     }
-    Ok(UriMatch::Unknown(RawCbor(raw.to_vec())))
+    Ok(())
 }
 
 // ---------------------------------------------------------------- encoding
@@ -494,38 +719,27 @@ impl<B: Backend> OpenMap<B> {
         }
     }
 
-    fn put(
-        &mut self,
-        key: u64,
-        f: impl FnOnce(&mut B::W) -> Result<(), Error>,
-    ) -> Result<(), Error> {
+    fn put(&mut self, key: u64, f: impl FnOnce(&mut B::W)) {
         let mut kw = B::W::new();
         kw.uint(key);
         let mut vw = B::W::new();
-        f(&mut vw)?;
+        f(&mut vw);
         self.entries.push((kw.finish(), vw.finish()));
-        Ok(())
     }
 
-    fn opt<T>(
-        &mut self,
-        key: u64,
-        v: &Option<T>,
-        f: impl FnOnce(&mut B::W, &T) -> Result<(), Error>,
-    ) -> Result<(), Error> {
-        match v {
-            Some(v) => self.put(key, |w| f(w, v)),
-            None => Ok(()),
+    fn opt<T>(&mut self, key: u64, v: &Option<T>, f: impl FnOnce(&mut B::W, &T)) {
+        if let Some(v) = v {
+            self.put(key, |w| f(w, v));
         }
     }
 
-    /// Add the unknown entries, sort, write. `known_max`: keys 1..=known_max are typed
-    /// and must not appear among the unknown entries.
-    fn finish(mut self, unknown: &Unknown, known_max: u64, w: &mut B::W) -> Result<(), Error> {
+    /// Add the unknown entries, sort, write. `typed`: keys this version writes from
+    /// typed fields; they must not appear among the unknown entries.
+    fn finish(mut self, unknown: &Unknown, typed: &[u64], w: &mut B::W) -> Result<(), Error> {
         for (k, v) in unknown {
             match Dec::<B>::new(&k.0).next()? {
-                Token::Uint(x) if (1..=known_max).contains(&x) => return Err(Error::DuplicateKey),
-                Token::Uint(_) | Token::Bytes(_) => {}
+                Token::Uint(x) if typed.contains(&x) => return Err(Error::DuplicateKey),
+                Token::Uint(_) => {}
                 _ => return Err(Error::KeyType),
             }
             self.entries.push((k.0.clone(), v.0.clone()));
@@ -548,12 +762,9 @@ impl<B: Backend> OpenMap<B> {
 }
 
 fn enc_sealed<W: Writer>(w: &mut W, s: &Sealed) {
-    w.map(3);
-    w.uint(1);
+    w.array(3);
     w.bytes(&s.commit);
-    w.uint(2);
     w.bytes(&s.nonce);
-    w.uint(3);
     w.bytes(&s.ct);
 }
 
@@ -564,7 +775,8 @@ fn enc_opt_uint<W: Writer>(w: &mut W, v: Option<u64>) {
     }
 }
 
-fn enc_record<W: Writer>(w: &mut W, r: &Record) {
+fn enc_record<W: Writer>(w: &mut W, r: &Record) -> Result<(), Error> {
+    check_record(r)?;
     w.array(10);
     w.uint(r.suite as u64);
     w.text("record");
@@ -576,12 +788,11 @@ fn enc_record<W: Writer>(w: &mut W, r: &Record) {
     w.uint(u64::from(r.epoch));
     enc_sealed(w, &r.wrapped_item_key);
     enc_sealed(w, &r.sealed_body);
+    Ok(())
 }
 
 fn enc_commit<W: Writer>(w: &mut W, c: &Commit) -> Result<(), Error> {
-    if c.ops.len() as u64 > MAX_OPS || c.purged.len() as u64 > MAX_PURGED {
-        return Err(Error::LengthExceeded);
-    }
+    check_commit(c)?;
     w.array(13);
     w.uint(c.suite as u64);
     w.text("commit");
@@ -623,119 +834,89 @@ fn enc_vault_heads<W: Writer>(w: &mut W, h: &VaultHeads) -> Result<(), Error> {
     Ok(())
 }
 
-// `&String` so the function fits `OpenMap::opt` for `Option<String>`.
-#[allow(clippy::ptr_arg)]
-fn enc_text<W: Writer>(w: &mut W, s: &String) -> Result<(), Error> {
-    w.text(s);
-    Ok(())
-}
-
-fn enc_bool<W: Writer>(w: &mut W, b: &bool) -> Result<(), Error> {
-    w.bool(*b);
-    Ok(())
-}
-
-fn enc_uint<W: Writer>(w: &mut W, v: &u64) -> Result<(), Error> {
-    w.uint(*v);
-    Ok(())
-}
-
 fn enc_item_body<B: Backend>(w: &mut B::W, b: &ItemBody) -> Result<(), Error> {
     let mut m = OpenMap::<B>::new();
-    m.opt(1, &b.schema_version, |w, v| enc_uint(w, &u64::from(*v)))?;
-    m.opt(2, &b.item_type, enc_text)?;
-    m.opt(3, &b.name, enc_text)?;
+    m.put(1, |w| w.uint(b.schema_version));
+    m.put(2, |w| w.text(&b.item_type));
+    m.put(3, |w| w.text(&b.name));
+    let mut err = Ok(());
     m.opt(4, &b.fields, |w, v| {
         w.array(v.len() as u64);
-        v.iter().try_for_each(|f| enc_field::<B>(w, f))
-    })?;
+        for f in v {
+            if let Err(e) = enc_field::<B>(w, f) {
+                err = Err(e);
+            }
+        }
+    });
+    err?;
+    let mut err = Ok(());
     m.opt(5, &b.uris, |w, v| {
         w.array(v.len() as u64);
-        v.iter().try_for_each(|u| enc_uri::<B>(w, u))
-    })?;
+        for u in v {
+            if let Err(e) = enc_uri::<B>(w, u) {
+                err = Err(e);
+            }
+        }
+    });
+    err?;
     m.opt(6, &b.tags, |w, v| {
         w.array(v.len() as u64);
-        v.iter().try_for_each(|t| enc_text(w, t))
-    })?;
-    m.opt(7, &b.notes, enc_text)?;
-    m.opt(8, &b.favorite, enc_bool)?;
-    m.opt(9, &b.reprompt, enc_bool)?;
-    m.opt(10, &b.created_at, enc_uint)?;
-    m.opt(11, &b.modified_at, enc_uint)?;
-    m.opt(12, &b.trashed_at, |w, v| {
-        enc_opt_uint(w, *v);
-        Ok(())
-    })?;
-    m.opt(13, &b.archived, enc_bool)?;
-    m.finish(&b.unknown, 13, w)
+        v.iter().for_each(|t| w.text(t));
+    });
+    m.opt(7, &b.notes, |w, v| w.text(v));
+    m.opt(8, &b.favorite, |w, v| w.bool(*v));
+    m.opt(9, &b.reprompt, |w, v| w.bool(*v));
+    m.put(10, |w| w.uint(b.created_at));
+    m.put(11, |w| w.uint(b.modified_at));
+    m.opt(12, &b.trashed_at, |w, v| enc_opt_uint(w, *v));
+    m.opt(13, &b.archived, |w, v| w.bool(*v));
+    m.finish(&b.unknown, &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13], w)
 }
 
 fn enc_field<B: Backend>(w: &mut B::W, f: &Field) -> Result<(), Error> {
     let mut m = OpenMap::<B>::new();
-    m.put(1, |w| {
-        w.bytes(&f.field_id);
-        Ok(())
-    })?;
-    m.opt(2, &f.kind, |w, k| {
-        match k {
-            FieldKind::Known(k) => w.uint(*k as u64),
-            FieldKind::Linked(id) => {
-                w.array(2);
-                w.uint(KnownKind::LINKED_CODE);
-                w.bytes(id);
-            }
-            FieldKind::Unknown(raw) => {
-                // An "unknown" slot must not hold something that has a typed form,
-                // otherwise two values would share one encoding.
-                if !matches!(kind_from::<B>(&raw.0)?, FieldKind::Unknown(_)) {
-                    return Err(Error::InvalidValue);
-                }
-                w.raw(&raw.0);
-            }
+    m.put(1, |w| w.bytes(&f.field_id));
+    let kind = match &f.kind {
+        FieldKind::Known(k) => k.name(),
+        // An "unknown" kind must not be a known name: one value, one encoding.
+        FieldKind::Unknown(s) if KnownKind::from_name(s).is_some() => {
+            return Err(Error::InvalidValue);
         }
-        Ok(())
-    })?;
-    m.opt(3, &f.label, enc_text)?;
-    m.opt(4, &f.value, |w, v| {
-        match v {
-            FieldValue::Text(s) => w.text(s),
-            FieldValue::Bool(b) => w.bool(*b),
-            FieldValue::Other(raw) => {
-                if !matches!(value_from::<B>(&raw.0)?, FieldValue::Other(_)) {
-                    return Err(Error::InvalidValue);
-                }
-                w.raw(&raw.0);
-            }
+        FieldKind::Unknown(s) => s.as_str(),
+    };
+    m.put(2, |w| w.text(kind));
+    m.put(3, |w| w.text(&f.label));
+    if let FieldValue::Other(raw) = &f.value {
+        if !matches!(value_from::<B>(&raw.0)?, FieldValue::Other(_)) {
+            return Err(Error::InvalidValue);
         }
-        Ok(())
-    })?;
-    m.opt(5, &f.sensitive, enc_bool)?;
-    m.opt(6, &f.section, |w, v| {
-        match v {
-            Some(s) => w.text(s),
-            None => w.null(),
-        }
-        Ok(())
-    })?;
-    m.finish(&f.unknown, 6, w)
+    }
+    m.put(4, |w| match &f.value {
+        FieldValue::Text(s) => w.text(s),
+        FieldValue::Bool(b) => w.bool(*b),
+        FieldValue::Other(raw) => w.raw(&raw.0),
+    });
+    m.put(5, |w| w.bool(f.sensitive));
+    m.opt(6, &f.section, |w, v| match v {
+        Some(s) => w.text(s),
+        None => w.null(),
+    });
+    m.finish(&f.unknown, &[1, 2, 3, 4, 5, 6], w)
 }
 
 fn enc_uri<B: Backend>(w: &mut B::W, u: &Uri) -> Result<(), Error> {
     let mut m = OpenMap::<B>::new();
-    m.put(1, |w| enc_text(w, &u.uri))?;
-    m.opt(2, &u.match_mode, |w, v| {
-        match v {
-            UriMatch::Known(k) => w.uint(*k as u64),
-            UriMatch::Unknown(raw) => {
-                if !matches!(match_from::<B>(&raw.0)?, UriMatch::Unknown(_)) {
-                    return Err(Error::InvalidValue);
-                }
-                w.raw(&raw.0);
-            }
+    m.put(1, |w| w.text(&u.uri));
+    let mode = match &u.match_mode {
+        None => None,
+        Some(UriMatch::Known(k)) => Some(k.name()),
+        Some(UriMatch::Unknown(s)) if MatchMode::from_name(s).is_some() => {
+            return Err(Error::InvalidValue);
         }
-        Ok(())
-    })?;
-    m.finish(&u.unknown, 2, w)
+        Some(UriMatch::Unknown(s)) => Some(s.as_str()),
+    };
+    m.opt(2, &mode, |w, v| w.text(v));
+    m.finish(&u.unknown, &[1, 2], w)
 }
 
 // ---------------------------------------------------------------- public API
@@ -749,7 +930,7 @@ fn sized(input: &[u8], max: usize) -> Result<(), Error> {
 }
 
 impl<B: Backend> Codec<B> {
-    /// Check that `input` is exactly one deterministic CBOR item (any shape).
+    /// Check that `input` is exactly one item of the deterministic profile (any shape).
     pub fn validate(input: &[u8]) -> Result<(), Error> {
         let mut d = Dec::<B>::new(input);
         d.walk(1)?;
@@ -768,12 +949,13 @@ impl<B: Backend> Codec<B> {
         let mut d = Dec::<B>::new(input);
         let r = d.record()?;
         d.end()?;
+        check_record(&r)?;
         Ok(r)
     }
 
     pub fn encode_record(r: &Record) -> Result<Vec<u8>, Error> {
         let mut w = B::W::new();
-        enc_record(&mut w, r);
+        enc_record(&mut w, r)?;
         let out = w.finish();
         sized(&out, MAX_RECORD_BYTES)?;
         Ok(out)
@@ -784,6 +966,7 @@ impl<B: Backend> Codec<B> {
         let mut d = Dec::<B>::new(input);
         let c = d.commit()?;
         d.end()?;
+        check_commit(&c)?;
         Ok(c)
     }
 
@@ -815,14 +998,17 @@ impl<B: Backend> Codec<B> {
         Ok(b)
     }
 
-    /// Encode an item body. The output is re-validated by the strict walker, so
-    /// raw values moved to a deeper position cannot smuggle in excessive nesting.
+    /// Encode an item body. The output is decoded again and must give back `b`: raw entries
+    /// moved to a deeper position, schema-checked keys 14..=18 and 99 with a wrong shape,
+    /// and duplicate field ids are refused here instead of producing undecodable bytes.
     pub fn encode_item_body(b: &ItemBody) -> Result<Vec<u8>, Error> {
         let mut w = B::W::new();
         enc_item_body::<B>(&mut w, b)?;
         let out = w.finish();
         sized(&out, MAX_ITEM_BODY_BYTES)?;
-        Self::validate(&out)?;
+        if Self::decode_item_body(&out)? != *b {
+            return Err(Error::InvalidValue);
+        }
         Ok(out)
     }
 }

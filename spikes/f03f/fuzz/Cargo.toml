@@ -43,3 +43,10 @@ path = "fuzz_targets/differential.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "structured"
+path = "fuzz_targets/structured.rs"
+test = false
+doc = false
+bench = false

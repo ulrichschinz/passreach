@@ -79,8 +79,15 @@ fn int() -> impl Strategy<Value = u64> {
     ]
 }
 
-fn key() -> impl Strategy<Value = K> {
-    prop_oneof![int().prop_map(K::U), vec(any::<u8>(), 0..20).prop_map(K::B)]
+/// Map entries: all keys unsigned integers, or all 16-byte ids (profile rule 5).
+fn entries<S: Strategy<Value = V> + Clone>(inner: S) -> impl Strategy<Value = Vec<(K, V)>> {
+    prop_oneof![
+        vec((int().prop_map(K::U), inner.clone()), 0..5),
+        vec(
+            (any::<[u8; 16]>().prop_map(|x| K::B(x.to_vec())), inner),
+            0..5
+        ),
+    ]
 }
 
 fn leaf() -> impl Strategy<Value = V> {
@@ -98,7 +105,7 @@ fn value() -> impl Strategy<Value = V> {
     leaf().prop_recursive(4, 24, 5, |inner| {
         prop_oneof![
             vec(inner.clone(), 0..5).prop_map(V::A),
-            vec((key(), inner.clone()), 0..5).prop_map(V::M),
+            entries(inner.clone()).prop_map(V::M),
             inner.prop_map(|v| V::Embedded(Box::new(v))),
         ]
     })
@@ -108,15 +115,16 @@ fn raw(v: &V) -> RawCbor {
     Codec::<Own>::raw(&enc(v)).expect("generator emits deterministic CBOR")
 }
 
-/// Unknown entries: integer keys outside `1..=known_max`, or byte-string keys.
+/// Unknown entries: integer keys outside `1..=known_max` and other than 99
+/// (open maps are `* uint => any`).
 fn unknown(known_max: u64) -> impl Strategy<Value = Unknown> {
+    let free = move |x: &u64| (*x == 0 || *x > known_max) && *x != 99;
     let k = prop_oneof![
         Just(K::U(0)),
-        (known_max + 1..known_max + 40).prop_map(K::U),
-        int()
-            .prop_filter("typed key", move |x| *x == 0 || *x > known_max)
+        (known_max + 1..known_max + 40)
+            .prop_filter("typed key", free)
             .prop_map(K::U),
-        vec(any::<u8>(), 0..20).prop_map(K::B),
+        int().prop_filter("typed key", free).prop_map(K::U),
     ];
     btree_map(
         k.prop_map(|k| Codec::<Own>::raw(&enc_k(&k)).unwrap()),
@@ -138,20 +146,13 @@ fn text() -> impl Strategy<Value = String> {
 
 fn kind() -> impl Strategy<Value = FieldKind> {
     prop_oneof![
-        (0u64..18).prop_map(|c| FieldKind::Known(KnownKind::from_code(c).unwrap())),
-        any::<[u8; 8]>().prop_map(FieldKind::Linked),
-        // shapes that have no typed form
-        prop_oneof![
-            (18u64..5000).prop_map(V::U),
-            int().prop_map(V::N),
-            text().prop_map(V::T),
-            vec((key(), leaf()), 0..3).prop_map(V::M),
-            vec(leaf(), 3..5).prop_map(V::A),
-            // looks almost like `linked`
-            any::<[u8; 7]>().prop_map(|id| V::A(vec![V::U(18), V::B(id.to_vec())])),
-            any::<[u8; 8]>().prop_map(|id| V::A(vec![V::U(19), V::B(id.to_vec())])),
-        ]
-        .prop_map(|v| FieldKind::Unknown(raw(&v))),
+        (0usize..KnownKind::ALL.len()).prop_map(|i| FieldKind::Known(KnownKind::ALL[i].0)),
+        text()
+            .prop_filter("known kind", |s| KnownKind::from_name(s).is_none())
+            .prop_map(FieldKind::Unknown),
+        // looks almost like a known kind
+        Just(FieldKind::Unknown("Password".into())),
+        Just(FieldKind::Unknown("linked ".into())),
     ]
 }
 
@@ -168,10 +169,10 @@ fn field_value() -> impl Strategy<Value = FieldValue> {
 fn field() -> impl Strategy<Value = Field> {
     (
         any::<[u8; 8]>(),
-        opt(kind()),
-        opt(text()),
-        opt(field_value()),
-        opt(any::<bool>()),
+        kind(),
+        text(),
+        field_value(),
+        any::<bool>(),
         opt(opt(text())),
         unknown(6),
     )
@@ -190,13 +191,10 @@ fn field() -> impl Strategy<Value = Field> {
 
 fn uri() -> impl Strategy<Value = Uri> {
     let m = prop_oneof![
-        (0u64..6).prop_map(|c| UriMatch::Known(MatchMode::from_code(c).unwrap())),
-        prop_oneof![
-            (6u64..5000).prop_map(V::U),
-            text().prop_map(V::T),
-            Just(V::Null)
-        ]
-        .prop_map(|v| UriMatch::Unknown(raw(&v))),
+        (0usize..MatchMode::ALL.len()).prop_map(|i| UriMatch::Known(MatchMode::ALL[i].0)),
+        text()
+            .prop_filter("known mode", |s| MatchMode::from_name(s).is_none())
+            .prop_map(UriMatch::Unknown),
     ];
     (text(), opt(m), unknown(2)).prop_map(|(uri, match_mode, unknown)| Uri {
         uri,
@@ -208,10 +206,10 @@ fn uri() -> impl Strategy<Value = Uri> {
 fn item_body() -> impl Strategy<Value = ItemBody> {
     (
         (
-            opt(any::<u32>()),
-            opt(text()),
-            opt(text()),
-            opt(vec(field(), 0..4)),
+            int(),
+            text(),
+            text(),
+            opt(vec(field(), 0..4).prop_map(unique_ids)),
             opt(vec(uri(), 0..3)),
         ),
         (
@@ -221,11 +219,11 @@ fn item_body() -> impl Strategy<Value = ItemBody> {
             opt(any::<bool>()),
         ),
         (
-            opt(int()),
-            opt(int()),
+            int(),
+            int(),
             opt(opt(int())),
             opt(any::<bool>()),
-            unknown(13),
+            unknown(18),
         ),
     )
         .prop_map(|(a, b, c)| ItemBody {
@@ -246,17 +244,36 @@ fn item_body() -> impl Strategy<Value = ItemBody> {
         })
 }
 
-fn suite() -> impl Strategy<Value = Suite> {
-    prop_oneof![Just(Suite::Draft), Just(Suite::Pr1)]
+/// Field ids must be unique within an item (spec rule item-field-ids-unique).
+fn unique_ids(mut fields: Vec<Field>) -> Vec<Field> {
+    let mut seen = std::collections::BTreeSet::new();
+    fields.retain(|f| seen.insert(f.field_id));
+    fields
 }
 
-fn sealed() -> impl Strategy<Value = Sealed> {
-    (
-        any::<[u8; 32]>(),
-        any::<[u8; 24]>(),
-        vec(any::<u8>(), 0..300),
+fn suite() -> impl Strategy<Value = Suite> {
+    Just(Suite::Draft)
+}
+
+/// `ct_len`: a fixed length (sealed key) or one of the first padding steps (sealed body).
+fn sealed(ct_len: impl Strategy<Value = usize>) -> impl Strategy<Value = Sealed> {
+    (any::<[u8; 32]>(), any::<[u8; 24]>(), ct_len, any::<u8>()).prop_map(
+        |(commit, nonce, len, x)| Sealed {
+            commit,
+            nonce,
+            ct: vec![x; len],
+        },
     )
-        .prop_map(|(commit, nonce, ct)| Sealed { commit, nonce, ct })
+}
+
+fn body_len() -> impl Strategy<Value = usize> {
+    prop_oneof![
+        Just(528usize),
+        Just(1040),
+        Just(2064),
+        Just(16400),
+        Just(32784)
+    ]
 }
 
 fn record() -> impl Strategy<Value = Record> {
@@ -265,34 +282,51 @@ fn record() -> impl Strategy<Value = Record> {
             suite(),
             any::<Id>(),
             any::<Id>(),
-            int(),
+            int().prop_map(|r| r.max(1)),
             proptest::option::of(int()),
         ),
         (
             prop_oneof![Just(RecordKind::Item), Just(RecordKind::Tombstone)],
             any::<u32>(),
-            sealed(),
-            sealed(),
+            sealed(Just(48usize)),
+            sealed(body_len()),
         ),
     )
-        .prop_map(|(a, b)| Record {
-            suite: a.0,
-            vault_id: a.1,
-            item_id: a.2,
-            revision: a.3,
-            base_revision: a.4,
-            kind: b.0,
-            epoch: b.1,
-            wrapped_item_key: b.2,
-            sealed_body: b.3,
+        .prop_map(|(a, b)| {
+            let mut sealed_body = b.3;
+            if b.0 == RecordKind::Tombstone {
+                sealed_body.ct.truncate(528);
+            }
+            Record {
+                suite: a.0,
+                vault_id: a.1,
+                item_id: a.2,
+                revision: a.3,
+                // 1 <= base < revision, or null
+                base_revision: a.4.map(|x| x % a.3).filter(|x| *x > 0),
+                kind: b.0,
+                epoch: b.1,
+                wrapped_item_key: b.2,
+                sealed_body,
+            }
         })
 }
 
 fn commit() -> impl Strategy<Value = Commit> {
-    let op = (any::<Id>(), int(), any::<Hash>()).prop_map(|(item_id, revision, record_hash)| Op {
-        item_id,
-        revision,
-        record_hash,
+    // btree_map keys: ops sorted by item_id and unique
+    let ops = btree_map(
+        any::<Id>(),
+        (int().prop_map(|r| r.max(1)), any::<Hash>()),
+        0..30,
+    )
+    .prop_map(|m| {
+        m.into_iter()
+            .map(|(item_id, (revision, record_hash))| Op {
+                item_id,
+                revision,
+                record_hash,
+            })
+            .collect::<Vec<_>>()
     });
     (
         (
@@ -303,28 +337,40 @@ fn commit() -> impl Strategy<Value = Commit> {
             any::<u32>(),
             any::<Id>(),
             any::<Id>(),
-            int(),
+            0u64..=9999,
         ),
         (
-            vec(op, 0..30),
-            vec(any::<Id>(), 0..30),
+            ops,
+            proptest::collection::btree_set(any::<Id>(), 0..30),
             any::<Hash>(),
             int(),
         ),
     )
-        .prop_map(|(a, b)| Commit {
-            suite: a.0,
-            vault_id: a.1,
-            counter: a.2,
-            parent_hash: a.3,
-            epoch: a.4,
-            author_account_id: a.5,
-            author_device_id: a.6,
-            author_chain_seq: a.7,
-            ops: b.0,
-            purged: b.1,
-            state_root: b.2,
-            time: b.3,
+        .prop_map(|(a, b)| {
+            let mut parent_hash = a.3;
+            if a.2 == 0 {
+                parent_hash = [0; 32];
+            } else if parent_hash == [0; 32] {
+                parent_hash[0] = 1;
+            }
+            let purged =
+                b.1.into_iter()
+                    .filter(|p| !b.0.iter().any(|o| o.item_id == *p))
+                    .collect();
+            Commit {
+                suite: a.0,
+                vault_id: a.1,
+                counter: a.2,
+                parent_hash,
+                epoch: a.4,
+                author_account_id: a.5,
+                author_device_id: a.6,
+                author_chain_seq: a.7,
+                ops: b.0,
+                purged,
+                state_root: b.2,
+                time: b.3,
+            }
         })
 }
 
@@ -451,9 +497,11 @@ proptest! {
 
     /// Any deterministic item survives as an unknown body entry, byte for byte.
     #[test]
-    fn arbitrary_unknown_value_survives(v in value(), k in 14u64..100_000, name in text()) {
+    fn arbitrary_unknown_value_survives(v in value(), k in 19u64..100_000, name in text()) {
+        prop_assume!(k != 99);
         let raw_value = enc(&v);
-        let bytes = common::map(&[(u(k), raw_value.clone())]);
+        let required = |name: &str| vec![(u(1), u(1)), (u(2), t("login")), (u(3), t(name)), (u(10), u(0)), (u(11), u(0))];
+        let bytes = common::map(&[required("n"), vec![(u(k), raw_value.clone())]].concat());
         for (dec, encode) in [
             (Codec::<Own>::decode_item_body as fn(&[u8]) -> _, Codec::<Own>::encode_item_body as fn(&ItemBody) -> _),
             (Codec::<Mini>::decode_item_body, Codec::<Mini>::encode_item_body),
@@ -461,9 +509,9 @@ proptest! {
         ] {
             let mut body = dec(&bytes).unwrap();
             prop_assert_eq!(encode(&body).unwrap(), bytes.clone());
-            body.name = Some(name.clone());
+            body.name = name.clone();
             let out = encode(&body).unwrap();
-            prop_assert_eq!(out, common::map(&[(u(3), t(&name)), (u(k), raw_value.clone())]));
+            prop_assert_eq!(out, common::map(&[required(&name), vec![(u(k), raw_value.clone())]].concat()));
         }
     }
 }

@@ -48,13 +48,17 @@ pub fn tag(tag: u64, inner: Vec<u8>) -> Vec<u8> {
 }
 pub const NULL: u8 = 0xf6;
 
-pub fn sealed_pairs(ct: &[u8]) -> Vec<(Vec<u8>, Vec<u8>)> {
-    vec![
-        (u(1), b(&[0xc0; 32])),
-        (u(2), b(&[0x4e; 24])),
-        (u(3), b(ct)),
-    ]
+/// Spec `AeadSealed = [commit, nonce, ct]`.
+pub fn sealed_items(ct: &[u8]) -> Vec<Vec<u8>> {
+    vec![b(&[0xc0; 32]), b(&[0x4e; 24]), b(ct)]
 }
+
+pub fn sealed(ct: &[u8]) -> Vec<u8> {
+    arr(&sealed_items(ct))
+}
+
+/// Body ciphertext of the smallest padding step (512 + 16-byte tag).
+pub const BODY_CT: usize = 528;
 
 /// The ten elements of a valid record, hand-encoded.
 pub fn record_items() -> Vec<Vec<u8>> {
@@ -67,8 +71,8 @@ pub fn record_items() -> Vec<Vec<u8>> {
         u(6),
         u(0),
         u(3),
-        map(&sealed_pairs(&[0xaa; 48])),
-        map(&sealed_pairs(&[0xbb; 512])),
+        sealed(&[0xaa; 48]),
+        sealed(&[0xbb; BODY_CT]),
     ]
 }
 
@@ -87,19 +91,26 @@ pub fn record_value() -> Record {
         kind: RecordKind::Item,
         epoch: 3,
         wrapped_item_key: sealed(vec![0xaa; 48]),
-        sealed_body: sealed(vec![0xbb; 512]),
+        sealed_body: sealed(vec![0xbb; BODY_CT]),
     }
 }
 
-pub fn op_items(i: u8) -> Vec<Vec<u8>> {
-    vec![b(&[i; 16]), u(u64::from(i) + 1), b(&[i ^ 0xff; 32])]
+/// Item id of op `i`: ascending in `i`, never equal to the purged id `[0x66; 16]`.
+pub fn op_id(i: usize) -> [u8; 16] {
+    let mut id = [0xab; 16];
+    id[..2].copy_from_slice(&(i as u16).to_be_bytes());
+    id
+}
+
+pub fn op_items(i: usize) -> Vec<Vec<u8>> {
+    vec![b(&op_id(i)), u(i as u64 + 1), b(&[i as u8 ^ 0xff; 32])]
 }
 
 /// The thirteen elements of a valid commit with `ops` operations.
 pub fn commit_items(ops: usize) -> Vec<Vec<u8>> {
-    let ops: Vec<Vec<u8>> = (0..ops).map(|i| arr(&op_items(i as u8))).collect();
+    let ops: Vec<Vec<u8>> = (0..ops).map(|i| arr(&op_items(i))).collect();
     vec![
-        u(1),
+        u(0),
         t("commit"),
         b(&[0x11; 16]),
         u(42),
@@ -117,7 +128,7 @@ pub fn commit_items(ops: usize) -> Vec<Vec<u8>> {
 
 pub fn commit_value(ops: usize) -> Commit {
     Commit {
-        suite: Suite::Pr1,
+        suite: Suite::Draft,
         vault_id: [0x11; 16],
         counter: 42,
         parent_hash: [0x33; 32],
@@ -127,8 +138,8 @@ pub fn commit_value(ops: usize) -> Commit {
         author_chain_seq: 9,
         ops: (0..ops)
             .map(|i| Op {
-                item_id: [i as u8; 16],
-                revision: (i as u8) as u64 + 1,
+                item_id: op_id(i),
+                revision: i as u64 + 1,
                 record_hash: [i as u8 ^ 0xff; 32],
             })
             .collect(),
@@ -153,7 +164,7 @@ pub fn heads_pairs() -> Vec<(Vec<u8>, Vec<u8>)> {
 pub fn field_pairs() -> Vec<(Vec<u8>, Vec<u8>)> {
     vec![
         (u(1), b(&[0xf1; 8])),
-        (u(2), u(3)),
+        (u(2), t("password")),
         (u(3), t("Passwort")),
         (u(4), t("hunter2")),
         (u(5), vec![0xf5]),
@@ -170,7 +181,10 @@ pub fn body_pairs() -> Vec<(Vec<u8>, Vec<u8>)> {
         (u(4), arr(&[map(&field_pairs())])),
         (
             u(5),
-            arr(&[map(&[(u(1), t("https://example.com")), (u(2), u(1))])]),
+            arr(&[map(&[
+                (u(1), t("https://example.com")),
+                (u(2), t("domain")),
+            ])]),
         ),
         (u(6), arr(&[t("arbeit"), t("privat")])),
         (u(7), t("Notiz äöü")),
@@ -181,6 +195,13 @@ pub fn body_pairs() -> Vec<(Vec<u8>, Vec<u8>)> {
         (u(12), vec![NULL]),
         (u(13), vec![0xf4]),
     ]
+}
+
+/// Drop element `i`.
+pub fn without<T: Clone>(v: &[T], i: usize) -> Vec<T> {
+    let mut v = v.to_vec();
+    v.remove(i);
+    v
 }
 
 /// Replace element `i`.

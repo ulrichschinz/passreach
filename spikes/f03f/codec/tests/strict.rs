@@ -10,19 +10,16 @@ fn roundtrips<B: Backend>() {
     assert_eq!(r, record_value());
     assert_eq!(Codec::<B>::encode_record(&r).unwrap(), bytes);
 
-    // base_revision = null, tombstone, suite 1
-    let items = with(
-        &with(&with(&record_items(), 5, vec![NULL]), 6, u(1)),
-        0,
-        u(1),
-    );
+    // base_revision = null, tombstone
+    let items = with(&with(&record_items(), 5, vec![NULL]), 6, u(1));
     let bytes = arr(&items);
     let r = Codec::<B>::decode_record(&bytes).unwrap();
-    assert_eq!(
-        (r.base_revision, r.kind, r.suite),
-        (None, RecordKind::Tombstone, Suite::Pr1)
-    );
+    assert_eq!((r.base_revision, r.kind), (None, RecordKind::Tombstone));
     assert_eq!(Codec::<B>::encode_record(&r).unwrap(), bytes);
+    // genesis commit: counter 0 with the zero parent hash
+    let bytes = arr(&with(&with(&commit_items(0), 3, u(0)), 4, b(&[0; 32])));
+    let c = Codec::<B>::decode_commit(&bytes).unwrap();
+    assert_eq!(Codec::<B>::encode_commit(&c).unwrap(), bytes);
 
     for ops in [0usize, 1, 23, 24, 255, 256, 500] {
         let bytes = arr(&commit_items(ops));
@@ -43,11 +40,11 @@ fn roundtrips<B: Backend>() {
 
     let bytes = map(&body_pairs());
     let body = Codec::<B>::decode_item_body(&bytes).unwrap();
-    assert_eq!(body.name.as_deref(), Some("Beispiel"));
+    assert_eq!(body.name, "Beispiel");
     assert_eq!(body.trashed_at, Some(None));
     let f = &body.fields.as_ref().unwrap()[0];
-    assert_eq!(f.kind, Some(FieldKind::Known(KnownKind::Password)));
-    assert_eq!(f.value, Some(FieldValue::Text("hunter2".into())));
+    assert_eq!(f.kind, FieldKind::Known(KnownKind::Password));
+    assert_eq!(f.value, FieldValue::Text("hunter2".into()));
     assert_eq!(f.section, Some(None));
     assert_eq!(
         body.uris.as_ref().unwrap()[0].match_mode,
@@ -55,14 +52,21 @@ fn roundtrips<B: Backend>() {
     );
     assert!(body.unknown.is_empty());
     assert_eq!(Codec::<B>::encode_item_body(&body).unwrap(), bytes);
-    // empty body
+    // only the required keys
+    let minimal = map(&[
+        (u(1), u(0)),
+        (u(2), t("")),
+        (u(3), t("")),
+        (u(10), u(0)),
+        (u(11), u(0)),
+    ]);
     assert_eq!(
-        Codec::<B>::decode_item_body(&[0xa0]).unwrap(),
+        Codec::<B>::decode_item_body(&minimal).unwrap(),
         ItemBody::default()
     );
     assert_eq!(
         Codec::<B>::encode_item_body(&ItemBody::default()).unwrap(),
-        [0xa0]
+        minimal
     );
 }
 
@@ -97,8 +101,52 @@ fn rec(i: usize, x: Vec<u8>) -> Vec<u8> {
     arr(&with(&record_items(), i, x))
 }
 
-fn rec_sealed(pairs: Vec<(Vec<u8>, Vec<u8>)>) -> Vec<u8> {
-    rec(8, map(&pairs))
+/// Body with one field built from `pairs`.
+fn body_field(pairs: Vec<(Vec<u8>, Vec<u8>)>) -> Vec<u8> {
+    map(&with(&body_pairs(), 3, (u(4), arr(&[map(&pairs)]))))
+}
+
+/// Body with an extra entry for one of the schema-checked keys 14..=18, 99.
+fn body_extra(key: u64, value: Vec<u8>) -> Vec<u8> {
+    let mut p = body_pairs();
+    p.push((u(key), value));
+    p.sort();
+    map(&p)
+}
+
+fn history() -> Vec<u8> {
+    map(&[(u(1), t("alt")), (u(2), u(1_600_000_000))])
+}
+
+fn attachment() -> Vec<(Vec<u8>, Vec<u8>)> {
+    vec![
+        (u(1), b(&[1; 16])),
+        (u(2), t("a.pdf")),
+        (u(3), u(1000)),
+        (u(4), b(&[2; 32])),
+        (u(5), b(&[3; 32])),
+    ]
+}
+
+fn passkey() -> Vec<(Vec<u8>, Vec<u8>)> {
+    vec![
+        (u(1), b(&[1; 16])),
+        (u(2), t("example.com")),
+        (u(3), b(&[2; 8])),
+        (u(4), t("user")),
+        (u(6), n(6)),
+        (u(7), b(&[3; 32])),
+        (u(8), u(1_700_000_000)),
+    ]
+}
+
+fn conflict() -> Vec<(Vec<u8>, Vec<u8>)> {
+    vec![
+        (u(1), u(3)),
+        (u(2), t("Konflikt")),
+        (u(3), b(&[4; 16])),
+        (u(4), u(1_700_000_000)),
+    ]
 }
 
 fn com(i: usize, x: Vec<u8>) -> Vec<u8> {
@@ -122,7 +170,6 @@ fn huge(major: u8) -> Vec<u8> {
 fn rejection_table() -> Vec<(&'static str, S, Vec<u8>, Error)> {
     use Error::*;
     let ri = record_items();
-    let sp = sealed_pairs(&[0xaa; 48]);
     let mut v: Vec<(&'static str, S, Vec<u8>, Error)> = vec![
         // --- framing
         ("empty input", S::Record, vec![], Truncated),
@@ -192,15 +239,18 @@ fn rejection_table() -> Vec<(&'static str, S, Vec<u8>, Error)> {
             NonShortest,
         ),
         (
-            "map head 0xb8 0x03",
+            "sealed array head 0x98 0x03",
             S::Record,
-            rec(8, [vec![0xb8, 0x03], map(&sp)[1..].to_vec()].concat()),
+            rec(
+                8,
+                [vec![0x98, 0x03], sealed_items(&[0xaa; 48]).concat()].concat(),
+            ),
             NonShortest,
         ),
         (
             "map key 0x18 0x01",
-            S::Record,
-            rec_sealed(with(&sp, 0, (vec![0x18, 0x01], b(&[0xc0; 32])))),
+            S::Body,
+            map(&with(&body_pairs(), 0, (vec![0x18, 0x01], u(1)))),
             NonShortest,
         ),
         // --- indefinite lengths
@@ -224,8 +274,8 @@ fn rejection_table() -> Vec<(&'static str, S, Vec<u8>, Error)> {
         ),
         (
             "indefinite map",
-            S::Record,
-            rec(8, [vec![0xbf], map(&sp)[1..].to_vec(), vec![0xff]].concat()),
+            S::Body,
+            [vec![0xbf], map(&body_pairs())[1..].to_vec(), vec![0xff]].concat(),
             IndefiniteLength,
         ),
         // --- floats, tags, simple values, reserved bytes
@@ -335,87 +385,87 @@ fn rejection_table() -> Vec<(&'static str, S, Vec<u8>, Error)> {
         ),
         ("kind 2", S::Record, rec(6, u(2)), InvalidValue),
         ("epoch 2^32", S::Record, rec(7, u(1 << 32)), IntRange),
-        // --- closed schema: integer-keyed map
+        // --- AeadSealed array and spec constraints (sealed-key, sealed-body, revision)
         (
-            "unknown key 4",
+            "suite 1 (draft only)",
             S::Record,
-            rec_sealed([sp.clone(), vec![(u(4), u(0))]].concat()),
-            UnknownKey,
+            rec(0, u(1)),
+            UnsupportedSuite,
+        ),
+        ("revision 0", S::Record, rec(4, u(0)), IntRange),
+        ("base_revision 0", S::Record, rec(5, u(0)), IntRange),
+        ("base_revision = revision", S::Record, rec(5, u(7)), Rule),
+        ("base_revision > revision", S::Record, rec(5, u(8)), Rule),
+        (
+            "sealed is a map",
+            S::Record,
+            rec(8, map(&[(u(1), b(&[0xc0; 32]))])),
+            WrongType,
         ),
         (
-            "unknown key 0",
+            "sealed 2 elements",
             S::Record,
-            rec_sealed([vec![(u(0), u(0))], sp.clone()].concat()),
-            UnknownKey,
+            rec(8, arr(&sealed_items(&[0xaa; 48])[..2])),
+            WrongLength,
         ),
         (
-            "keys 2,1,3",
+            "sealed 4 elements",
             S::Record,
-            rec_sealed(vec![sp[1].clone(), sp[0].clone(), sp[2].clone()]),
-            KeyOrder,
+            rec(8, arr(&[sealed_items(&[0xaa; 48]), vec![u(0)]].concat())),
+            WrongLength,
         ),
         (
-            "keys 1,3,2",
+            "sealed commit 31 bytes",
             S::Record,
-            rec_sealed(vec![sp[0].clone(), sp[2].clone(), sp[1].clone()]),
-            KeyOrder,
-        ),
-        (
-            "duplicate key 1",
-            S::Record,
-            rec_sealed(vec![
-                sp[0].clone(),
-                sp[0].clone(),
-                sp[1].clone(),
-                sp[2].clone(),
-            ]),
-            DuplicateKey,
-        ),
-        (
-            "duplicate last key",
-            S::Record,
-            rec_sealed(vec![
-                sp[0].clone(),
-                sp[1].clone(),
-                sp[2].clone(),
-                sp[2].clone(),
-            ]),
-            DuplicateKey,
-        ),
-        (
-            "missing key 3",
-            S::Record,
-            rec_sealed(sp[..2].to_vec()),
-            MissingKey,
-        ),
-        (
-            "text key",
-            S::Record,
-            rec_sealed([sp.clone(), vec![(t("x"), u(0))]].concat()),
-            KeyType,
-        ),
-        (
-            "negative key",
-            S::Record,
-            rec_sealed([sp.clone(), vec![(n(0), u(0))]].concat()),
-            KeyType,
-        ),
-        (
-            "bstr key in int-keyed map",
-            S::Record,
-            rec_sealed([sp.clone(), vec![(b(&[1]), u(0))]].concat()),
-            KeyType,
+            rec(8, arr(&with(&sealed_items(&[0xaa; 48]), 0, b(&[0xc0; 31])))),
+            WrongLength,
         ),
         (
             "nonce 23 bytes",
             S::Record,
-            rec_sealed(with(&sp, 1, (u(2), b(&[0x4e; 23])))),
+            rec(8, arr(&with(&sealed_items(&[0xaa; 48]), 1, b(&[0x4e; 23])))),
             WrongLength,
         ),
         (
-            "sealed is an array",
+            "item key ct 47 bytes",
             S::Record,
-            rec(8, arr(&[b(&[0xc0; 32]), b(&[0x4e; 24]), b(&[1])])),
+            rec(8, sealed(&[0xaa; 47])),
+            WrongLength,
+        ),
+        (
+            "item key ct 49 bytes",
+            S::Record,
+            rec(8, sealed(&[0xaa; 49])),
+            WrongLength,
+        ),
+        (
+            "body ct 527 bytes",
+            S::Record,
+            rec(9, sealed(&[0xbb; 527])),
+            WrongLength,
+        ),
+        (
+            "body ct 600 + 16 (no padding step)",
+            S::Record,
+            rec(9, sealed(&[0xbb; 616])),
+            Rule,
+        ),
+        (
+            "body ct 20000 + 16 (no padding step)",
+            S::Record,
+            rec(9, sealed(&[0xbb; 20016])),
+            Rule,
+        ),
+        (
+            "tombstone with a 1024-byte body",
+            S::Record,
+            arr(&with(&with(&ri, 6, u(1)), 9, sealed(&[0xbb; 1040]))),
+            Rule,
+        ),
+        (
+            "sealed ct as text",
+            S::Record,
+            rec(9, arr(&with(&sealed_items(&[0; 1]), 2, t("x")))),
             WrongType,
         ),
         // --- length claims
@@ -438,9 +488,9 @@ fn rejection_table() -> Vec<(&'static str, S, Vec<u8>, Error)> {
             Truncated,
         ),
         (
-            "sealed map claims 2^60",
+            "sealed array claims 2^60",
             S::Record,
-            rec(8, [huge(5), map(&sp)[1..].to_vec()].concat()),
+            rec(8, [huge(4), sealed_items(&[0xaa; 48]).concat()].concat()),
             LengthExceeded,
         ),
         (
@@ -523,6 +573,56 @@ fn rejection_table() -> Vec<(&'static str, S, Vec<u8>, Error)> {
             com(3, vec![0x18, 0x17]),
             NonShortest,
         ),
+        ("commit suite 1", S::Commit, com(0, u(1)), UnsupportedSuite),
+        (
+            "author_chain_seq 10000",
+            S::Commit,
+            com(8, u(10_000)),
+            IntRange,
+        ),
+        (
+            "op revision 0",
+            S::Commit,
+            com(9, arr(&[arr(&with(&op_items(0), 1, u(0)))])),
+            IntRange,
+        ),
+        (
+            "ops unsorted",
+            S::Commit,
+            com(9, arr(&[arr(&op_items(1)), arr(&op_items(0))])),
+            Rule,
+        ),
+        (
+            "op twice",
+            S::Commit,
+            com(9, arr(&[arr(&op_items(0)), arr(&op_items(0))])),
+            Rule,
+        ),
+        (
+            "purged unsorted",
+            S::Commit,
+            com(10, arr(&[b(&[0x67; 16]), b(&[0x66; 16])])),
+            Rule,
+        ),
+        (
+            "purged twice",
+            S::Commit,
+            com(10, arr(&[b(&[0x66; 16]), b(&[0x66; 16])])),
+            Rule,
+        ),
+        (
+            "purged and changed",
+            S::Commit,
+            com(10, arr(&[b(&op_id(1))])),
+            Rule,
+        ),
+        ("counter 0 with a parent", S::Commit, com(3, u(0)), Rule),
+        (
+            "counter 42 with zero parent",
+            S::Commit,
+            com(4, b(&[0; 32])),
+            Rule,
+        ),
         (
             "commit 12 elements",
             S::Commit,
@@ -546,7 +646,7 @@ fn rejection_table() -> Vec<(&'static str, S, Vec<u8>, Error)> {
             "heads key 15 bytes",
             S::Heads,
             map(&[(b(&[1; 15]), head_value(1))]),
-            WrongLength,
+            KeyType,
         ),
         (
             "heads integer key",
@@ -641,10 +741,200 @@ fn rejection_table() -> Vec<(&'static str, S, Vec<u8>, Error)> {
             WrongType,
         ),
         (
-            "body schema_version 2^32",
+            "body schema_version as text",
             S::Body,
-            map(&[(u(1), u(1 << 32))]),
-            IntRange,
+            map(&with(&body_pairs(), 0, (u(1), t("1")))),
+            WrongType,
+        ),
+        (
+            "body without schema_version",
+            S::Body,
+            map(&body_pairs()[1..]),
+            MissingKey,
+        ),
+        (
+            "body without type",
+            S::Body,
+            map(&without(&body_pairs(), 1)),
+            MissingKey,
+        ),
+        (
+            "body without name",
+            S::Body,
+            map(&without(&body_pairs(), 2)),
+            MissingKey,
+        ),
+        (
+            "body without created_at",
+            S::Body,
+            map(&without(&body_pairs(), 9)),
+            MissingKey,
+        ),
+        (
+            "body without modified_at",
+            S::Body,
+            map(&without(&body_pairs(), 10)),
+            MissingKey,
+        ),
+        (
+            "body 16-byte id key",
+            S::Body,
+            map(&[body_pairs(), vec![(b(&[1; 16]), u(0))]].concat()),
+            KeyType,
+        ),
+        (
+            "body 1-byte bstr key",
+            S::Body,
+            map(&[body_pairs(), vec![(b(&[1]), u(0))]].concat()),
+            KeyType,
+        ),
+        ("body negative key", S::Body, map(&[(n(0), u(0))]), KeyType),
+        (
+            "field kind as uint",
+            S::Body,
+            body_field(with(&field_pairs(), 1, (u(2), u(3)))),
+            WrongType,
+        ),
+        (
+            "field without kind",
+            S::Body,
+            body_field(without(&field_pairs(), 1)),
+            MissingKey,
+        ),
+        (
+            "field without label",
+            S::Body,
+            body_field(without(&field_pairs(), 2)),
+            MissingKey,
+        ),
+        (
+            "field without value",
+            S::Body,
+            body_field(without(&field_pairs(), 3)),
+            MissingKey,
+        ),
+        (
+            "field without sensitive",
+            S::Body,
+            body_field(without(&field_pairs(), 4)),
+            MissingKey,
+        ),
+        (
+            "field section as uint",
+            S::Body,
+            body_field(with(&field_pairs(), 5, (u(6), u(1)))),
+            WrongType,
+        ),
+        (
+            "field bstr key",
+            S::Body,
+            body_field([field_pairs(), vec![(b(&[1; 16]), u(0))]].concat()),
+            KeyType,
+        ),
+        (
+            "field ids not unique",
+            S::Body,
+            map(&with(
+                &body_pairs(),
+                3,
+                (u(4), arr(&[map(&field_pairs()), map(&field_pairs())])),
+            )),
+            Rule,
+        ),
+        (
+            "uri match as uint",
+            S::Body,
+            map(&with(
+                &body_pairs(),
+                4,
+                (u(5), arr(&[map(&[(u(1), t("x")), (u(2), u(1))])])),
+            )),
+            WrongType,
+        ),
+        (
+            "password history 21 entries",
+            S::Body,
+            body_extra(14, arr(&vec![history(); 21])),
+            LengthExceeded,
+        ),
+        (
+            "history entry without time",
+            S::Body,
+            body_extra(14, arr(&[map(&[(u(1), t("old"))])])),
+            MissingKey,
+        ),
+        (
+            "history entry time as text",
+            S::Body,
+            body_extra(14, arr(&[map(&[(u(1), t("old")), (u(2), t("now"))])])),
+            WrongType,
+        ),
+        (
+            "attachment id 15 bytes",
+            S::Body,
+            body_extra(
+                15,
+                arr(&[map(&with(&attachment(), 0, (u(1), b(&[1; 15]))))]),
+            ),
+            WrongLength,
+        ),
+        (
+            "sigil_override text 17 bytes",
+            S::Body,
+            body_extra(16, map(&[(u(1), t(&"x".repeat(17))), (u(2), u(0))])),
+            WrongLength,
+        ),
+        (
+            "sigil_override empty text",
+            S::Body,
+            body_extra(16, map(&[(u(1), t("")), (u(2), u(0))])),
+            WrongLength,
+        ),
+        (
+            "sigil_override as text",
+            S::Body,
+            body_extra(16, t("AB")),
+            WrongType,
+        ),
+        (
+            "app_link cert 31 bytes",
+            S::Body,
+            body_extra(
+                17,
+                arr(&[map(&[
+                    (u(1), t("p")),
+                    (u(2), b(&[0; 31])),
+                    (u(3), t("user")),
+                ])]),
+            ),
+            WrongLength,
+        ),
+        (
+            "passkey without rp id",
+            S::Body,
+            body_extra(18, arr(&[map(&without(&passkey(), 1))])),
+            MissingKey,
+        ),
+        (
+            "passkey credential id empty",
+            S::Body,
+            body_extra(18, arr(&[map(&with(&passkey(), 0, (u(1), b(&[]))))])),
+            WrongLength,
+        ),
+        (
+            "conflict ref 7 bytes",
+            S::Body,
+            body_extra(99, arr(&[map(&with(&conflict(), 0, (u(1), b(&[1; 7]))))])),
+            WrongLength,
+        ),
+        (
+            "conflict value float",
+            S::Body,
+            body_extra(
+                99,
+                arr(&[map(&with(&conflict(), 1, (u(2), vec![0xf9, 0, 0])))]),
+            ),
+            Float,
         ),
         (
             "field without field_id",
@@ -661,7 +951,7 @@ fn rejection_table() -> Vec<(&'static str, S, Vec<u8>, Error)> {
         (
             "uri without uri",
             S::Body,
-            map(&[(u(5), arr(&[map(&[(u(2), u(1))])]))]),
+            map(&[(u(5), arr(&[map(&[(u(2), t("host"))])]))]),
             MissingKey,
         ),
         (
@@ -709,7 +999,7 @@ fn rejection_table() -> Vec<(&'static str, S, Vec<u8>, Error)> {
         (
             "unknown nested map duplicate",
             S::Body,
-            body_unknown(map(&[(b(&[1]), u(0)), (b(&[1]), u(0))])),
+            body_unknown(map(&[(b(&[1; 16]), u(0)), (b(&[1; 16]), u(0))])),
             DuplicateKey,
         ),
         (
@@ -719,9 +1009,27 @@ fn rejection_table() -> Vec<(&'static str, S, Vec<u8>, Error)> {
             KeyType,
         ),
         (
-            "unknown nested map in RFC 7049 length-first order",
+            "unknown nested map mixes uint and id keys",
             S::Body,
-            body_unknown(map(&[(b(&[1]), u(0)), (u(256), u(0))])),
+            body_unknown(map(&[(u(1), u(0)), (b(&[1; 16]), u(0))])),
+            KeyType,
+        ),
+        (
+            "unknown nested map 1-byte bstr key",
+            S::Body,
+            body_unknown(map(&[(b(&[1]), u(0))])),
+            KeyType,
+        ),
+        (
+            "unknown nested map 17-byte bstr key",
+            S::Body,
+            body_unknown(map(&[(b(&[1; 17]), u(0))])),
+            KeyType,
+        ),
+        (
+            "unknown nested id map descending",
+            S::Body,
+            body_unknown(map(&[(b(&[2; 16]), u(0)), (b(&[1; 16]), u(0))])),
             KeyOrder,
         ),
         (
@@ -780,7 +1088,7 @@ fn rejection_table() -> Vec<(&'static str, S, Vec<u8>, Error)> {
     v.push((
         "record larger than limit",
         S::Record,
-        rec(9, map(&sealed_pairs(&vec![0; 330 * 1024]))),
+        rec(9, sealed(&vec![0; 330 * 1024])),
         TooLarge,
     ));
     v
@@ -820,13 +1128,43 @@ fn rejection_vectors() {
 fn rejection_table_bases_are_valid() {
     fn check<B: Backend>() {
         decode::<B>(S::Record, &arr(&record_items())).unwrap();
-        decode::<B>(S::Record, &rec_sealed(sealed_pairs(&[0xaa; 48]))).unwrap();
+        decode::<B>(S::Record, &rec(9, sealed(&[0xbb; 16384 + 16]))).unwrap();
+        decode::<B>(S::Record, &rec(9, sealed(&[0xbb; 32768 + 16]))).unwrap();
         decode::<B>(S::Commit, &arr(&commit_items(2))).unwrap();
         decode::<B>(S::Commit, &arr(&commit_items(500))).unwrap();
         decode::<B>(S::Heads, &map(&heads_pairs())).unwrap();
         decode::<B>(S::Body, &map(&body_pairs())).unwrap();
         decode::<B>(S::Body, &body_unknown(tag(24, b(&[0x01])))).unwrap();
-        decode::<B>(S::Body, &map(&[(u(7), t(&"x".repeat(256 * 1024 - 8)))])).unwrap();
+        for (k, v) in [
+            (14, arr(&vec![history(); 20])),
+            (15, arr(&[map(&attachment())])),
+            (16, vec![NULL]),
+            (16, map(&[(u(1), t("AB")), (u(2), u(3))])),
+            (
+                17,
+                arr(&[map(&[
+                    (u(1), t("p")),
+                    (u(2), b(&[0; 32])),
+                    (u(3), t("user")),
+                ])]),
+            ),
+            (18, arr(&[map(&passkey())])),
+            (
+                99,
+                arr(&[
+                    map(&conflict()),
+                    map(&with(&conflict(), 0, (u(1), b(&[9; 8])))),
+                ]),
+            ),
+        ] {
+            decode::<B>(S::Body, &body_extra(k, v)).unwrap();
+        }
+        // exactly 256 KiB is accepted
+        let base = map(&with(&body_pairs(), 6, (u(7), t("")))).len();
+        let notes = "x".repeat(256 * 1024 - base - 4);
+        let big = map(&with(&body_pairs(), 6, (u(7), t(&notes))));
+        assert_eq!(big.len(), 256 * 1024);
+        decode::<B>(S::Body, &big).unwrap();
     }
     for_backends!(check);
 }
@@ -871,6 +1209,28 @@ fn depth_limit() {
     for_backends!(depth);
 }
 
+fn future_field(label: &str) -> Vec<u8> {
+    map(&[
+        (u(1), b(&[0xf2; 8])),
+        (u(2), t("biometric")), // unknown kind
+        (u(3), t(label)),
+        (u(4), map(&[(u(1), b(&[1, 2, 3]))])), // value of an unknown shape
+        (u(5), vec![0xf5]),
+        (u(7), arr(&[u(1), u(2)])), // unknown field key
+        (u(1000), n(0)),            // unknown field key, 3-byte encoding
+    ])
+}
+
+fn linked_field() -> Vec<u8> {
+    map(&[
+        (u(1), b(&[0xf3; 8])),
+        (u(2), t("linked")),
+        (u(3), t("Verweis")),
+        (u(4), b(&[0xf2; 8])), // target field_id
+        (u(5), vec![0xf4]),
+    ])
+}
+
 /// Body with unknown entries of every shape, in canonical key order.
 fn future_body() -> Vec<(Vec<u8>, Vec<u8>)> {
     let nested = map(&[
@@ -879,11 +1239,10 @@ fn future_body() -> Vec<(Vec<u8>, Vec<u8>)> {
             arr(&[
                 u(1),
                 n(5),
-                map(&[(u(0), arr(&[])), (b(&[9; 16]), t("tief"))]),
+                map(&[(b(&[8; 16]), arr(&[])), (b(&[9; 16]), t("tief"))]),
             ]),
         ),
         (u(1000), b(&[0xde, 0xad])),
-        (b(&[7; 16]), vec![NULL]),
     ]);
     let embedded = tag(
         24,
@@ -892,42 +1251,33 @@ fn future_body() -> Vec<(Vec<u8>, Vec<u8>)> {
             (u(2), arr(&[u(u64::MAX)])),
         ])),
     );
-    let future_field = map(&[
-        (u(1), b(&[0xf2; 8])),
-        (u(2), t("biometric")), // unknown kind
-        (u(3), t("Finger")),
-        (u(4), map(&[(u(1), b(&[1, 2, 3]))])), // value of an unknown shape
-        (u(7), arr(&[u(1), u(2)])),            // unknown field key
-        (b(&[0xee; 4]), n(0)),                 // unknown bstr key
-    ]);
-    let linked = map(&[(u(1), b(&[0xf3; 8])), (u(2), arr(&[u(18), b(&[0xf2; 8])]))]);
     let future_uri = map(&[
         (u(1), t("https://example.org")),
-        (u(2), u(9)),
+        (u(2), t("subdomain")), // unknown match mode
         (u(3), t("neu")),
     ]);
     vec![
         (u(0), t("vor allen bekannten Schlüsseln")),
         (u(1), u(7)),
+        (u(2), t("zukunft")),
         (u(3), t("Zukunft")),
-        (u(4), arr(&[map(&field_pairs()), future_field, linked])),
-        (u(5), arr(&[future_uri])),
         (
-            u(14),
-            arr(&[map(&[(u(1), t("alt")), (u(2), u(1_600_000_000))])]),
-        ), // password_history, not typed here
+            u(4),
+            arr(&[map(&field_pairs()), future_field("Finger"), linked_field()]),
+        ),
+        (u(5), arr(&[future_uri])),
+        (u(10), u(1_600_000_000)),
+        (u(11), u(1_700_000_000)),
+        (u(14), arr(&[history()])), // password_history: schema-checked, kept raw
         (u(18), arr(&[])),
         (u(23), vec![0xf5]),
         (u(24), u(23)),
-        (u(99), arr(&[map(&[(u(1), u(3)), (u(2), t("Konflikt"))])])),
+        (u(99), arr(&[map(&conflict())])),
         (u(255), nested),
         (u(256), u(u64::MAX)),
         (u(65536), n(u64::MAX)), // -2^64
         (u(1 << 32), embedded),
         (u(u64::MAX), b(&[0; 300])),
-        (b(&[]), u(0)),
-        (b(&[0xab; 16]), t("ID-Schlüssel")),
-        (b(&[0xab; 24]), arr(&[vec![0xf4], vec![NULL]])),
     ]
 }
 
@@ -940,46 +1290,39 @@ fn preservation<B: Backend>() {
     assert_eq!(Codec::<B>::encode_item_body(&body).unwrap(), bytes);
 
     // typed view of the known part
-    assert_eq!(body.schema_version, Some(7));
-    assert_eq!(body.unknown.len(), 14);
+    assert_eq!(body.schema_version, 7);
+    assert_eq!(body.unknown.len(), 11);
     let fields = body.fields.as_ref().unwrap();
-    assert!(matches!(fields[1].kind, Some(FieldKind::Unknown(_))));
-    assert!(matches!(fields[1].value, Some(FieldValue::Other(_))));
+    assert_eq!(fields[1].kind, FieldKind::Unknown("biometric".into()));
+    assert!(matches!(fields[1].value, FieldValue::Other(_)));
     assert_eq!(fields[1].unknown.len(), 2);
-    assert_eq!(fields[2].kind, Some(FieldKind::Linked([0xf2; 8])));
+    assert_eq!(fields[2].kind, FieldKind::Known(KnownKind::Linked));
+    assert_eq!(fields[2].linked_target(), Some([0xf2; 8]));
     let uri = &body.uris.as_ref().unwrap()[0];
-    assert!(matches!(uri.match_mode, Some(UriMatch::Unknown(_))));
+    assert_eq!(uri.match_mode, Some(UriMatch::Unknown("subdomain".into())));
     assert_eq!(uri.unknown.len(), 1);
 
-    // 2. modify known keys, add and remove typed data
-    body.name = Some("Geändert".into());
+    // 2. modify known keys, add typed data
+    body.name = "Geändert".into();
     body.tags = Some(vec!["neu".into()]);
-    body.schema_version = None;
-    body.fields.as_mut().unwrap()[1].label = Some("Daumen".into());
+    body.schema_version = 8;
+    body.fields.as_mut().unwrap()[1].label = "Daumen".into();
     body.uris.as_mut().unwrap()[0].uri = "https://example.net".into();
     let out = Codec::<B>::encode_item_body(&body).unwrap();
 
     // Expected bytes, built by hand: same pairs with exactly the edits applied.
     let mut want = pairs.clone();
-    want.retain(|(k, _)| *k != u(1));
     let pos = |w: &[(Vec<u8>, Vec<u8>)], k: u64| w.iter().position(|(x, _)| *x == u(k)).unwrap();
+    let i = pos(&want, 1);
+    want[i].1 = u(8);
     let i = pos(&want, 3);
     want[i].1 = t("Geändert");
-    let future_field = map(&[
-        (u(1), b(&[0xf2; 8])),
-        (u(2), t("biometric")),
-        (u(3), t("Daumen")),
-        (u(4), map(&[(u(1), b(&[1, 2, 3]))])),
-        (u(7), arr(&[u(1), u(2)])),
-        (b(&[0xee; 4]), n(0)),
-    ]);
-    let linked = map(&[(u(1), b(&[0xf3; 8])), (u(2), arr(&[u(18), b(&[0xf2; 8])]))]);
     let i = pos(&want, 4);
-    want[i].1 = arr(&[map(&field_pairs()), future_field, linked]);
+    want[i].1 = arr(&[map(&field_pairs()), future_field("Daumen"), linked_field()]);
     let i = pos(&want, 5);
     want[i].1 = arr(&[map(&[
         (u(1), t("https://example.net")),
-        (u(2), u(9)),
+        (u(2), t("subdomain")),
         (u(3), t("neu")),
     ])]);
     want.insert(i + 1, (u(6), arr(&[t("neu")])));
@@ -997,7 +1340,7 @@ fn preservation<B: Backend>() {
             assert_eq!(found.1.as_bytes(), &v[..]);
         }
     }
-    assert_eq!(again.unknown.len(), 14);
+    assert_eq!(again.unknown.len(), 11);
 }
 
 #[test]
@@ -1014,28 +1357,40 @@ fn encoder_guards<B: Backend>() {
         Codec::<B>::encode_item_body(&body),
         Err(Error::DuplicateKey)
     );
-    // unknown key of a forbidden type
+    // unknown key of a forbidden type (open maps are `* uint => any`)
+    for key in [t("k"), b(&[1; 16]), n(0)] {
+        let mut body = ItemBody::default();
+        body.unknown.insert(raw(&key), raw(&u(1)));
+        assert_eq!(Codec::<B>::encode_item_body(&body), Err(Error::KeyType));
+    }
+    // schema-checked key with the wrong shape
     let mut body = ItemBody::default();
-    body.unknown.insert(raw(&t("k")), raw(&u(1)));
-    assert_eq!(Codec::<B>::encode_item_body(&body), Err(Error::KeyType));
+    body.unknown.insert(raw(&u(14)), raw(&t("not a list")));
+    assert_eq!(Codec::<B>::encode_item_body(&body), Err(Error::WrongType));
     // "unknown" slot holding a value that has a typed form
     let field = |kind, value| Field {
         field_id: [0; 8],
         kind,
-        label: None,
+        label: String::new(),
         value,
-        sensitive: None,
+        sensitive: false,
         section: None,
         unknown: Unknown::new(),
     };
     for f in [
-        field(Some(FieldKind::Unknown(raw(&u(3)))), None),
         field(
-            Some(FieldKind::Unknown(raw(&arr(&[u(18), b(&[0; 8])])))),
-            None,
+            FieldKind::Unknown("password".into()),
+            FieldValue::Bool(true),
         ),
-        field(None, Some(FieldValue::Other(raw(&t("x"))))),
-        field(None, Some(FieldValue::Other(raw(&[0xf5])))),
+        field(FieldKind::Unknown("linked".into()), FieldValue::Bool(true)),
+        field(
+            FieldKind::Known(KnownKind::Text),
+            FieldValue::Other(raw(&t("x"))),
+        ),
+        field(
+            FieldKind::Known(KnownKind::Text),
+            FieldValue::Other(raw(&[0xf5])),
+        ),
     ] {
         let body = ItemBody {
             fields: Some(vec![f]),
@@ -1046,9 +1401,16 @@ fn encoder_guards<B: Backend>() {
             Err(Error::InvalidValue)
         );
     }
+    // duplicate field ids
+    let f = field(FieldKind::Known(KnownKind::Text), FieldValue::Bool(true));
+    let body = ItemBody {
+        fields: Some(vec![f.clone(), f]),
+        ..ItemBody::default()
+    };
+    assert_eq!(Codec::<B>::encode_item_body(&body), Err(Error::Rule));
     let uri = Uri {
         uri: "x".into(),
-        match_mode: Some(UriMatch::Unknown(raw(&u(5)))),
+        match_mode: Some(UriMatch::Unknown("host".into())),
         unknown: Unknown::new(),
     };
     let body = ItemBody {
@@ -1059,10 +1421,22 @@ fn encoder_guards<B: Backend>() {
         Codec::<B>::encode_item_body(&body),
         Err(Error::InvalidValue)
     );
-    // limits on the way out
+    // limits and rules on the way out
     let mut c = commit_value(1);
     c.ops = vec![c.ops[0].clone(); 501];
     assert_eq!(Codec::<B>::encode_commit(&c), Err(Error::LengthExceeded));
+    let mut c = commit_value(2);
+    c.ops.swap(0, 1);
+    assert_eq!(Codec::<B>::encode_commit(&c), Err(Error::Rule));
+    let mut c = commit_value(1);
+    c.author_chain_seq = 10_000;
+    assert_eq!(Codec::<B>::encode_commit(&c), Err(Error::IntRange));
+    let mut r = record_value();
+    r.revision = 0;
+    assert_eq!(Codec::<B>::encode_record(&r), Err(Error::IntRange));
+    let mut r = record_value();
+    r.sealed_body.ct.push(0);
+    assert_eq!(Codec::<B>::encode_record(&r), Err(Error::Rule));
     // raw() refuses what the decoder refuses
     assert_eq!(Codec::<B>::raw(&[0x18, 0x01]), Err(Error::NonShortest));
     assert_eq!(Codec::<B>::raw(&[0x01, 0x01]), Err(Error::TrailingBytes));

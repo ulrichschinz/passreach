@@ -64,9 +64,9 @@ fn run<B: Backend>() {
             Error::Truncated,
         ));
         cases.push((
-            format!("sealed map {tag}"),
+            format!("sealed array {tag}"),
             0,
-            arr(&with(&ri, 8, head(5, n))),
+            arr(&with(&ri, 8, head(4, n))),
             Error::LengthExceeded,
         ));
         cases.push((
@@ -75,16 +75,7 @@ fn run<B: Backend>() {
             arr(&with(
                 &ri,
                 9,
-                [
-                    vec![0xa3],
-                    u(1),
-                    b(&[0; 32]),
-                    u(2),
-                    b(&[0; 24]),
-                    u(3),
-                    head(2, n),
-                ]
-                .concat(),
+                [vec![0x83], b(&[0; 32]), b(&[0; 24]), head(2, n)].concat(),
             )),
             Error::Truncated,
         ));
@@ -122,6 +113,18 @@ fn run<B: Backend>() {
             format!("tags array {tag}"),
             3,
             map(&[(u(6), head(4, n))]),
+            Error::LengthExceeded,
+        ));
+        cases.push((
+            format!("password_history array {tag}"),
+            3,
+            map(&[(u(14), head(4, n))]),
+            Error::LengthExceeded,
+        ));
+        cases.push((
+            format!("conflicts array {tag}"),
+            3,
+            map(&[(u(99), head(4, n))]),
             Error::LengthExceeded,
         ));
         cases.push((
@@ -201,7 +204,13 @@ fn run<B: Backend>() {
         B::NAME,
         bytes.len()
     );
-    println!("{}: {} hostile length claims rejected with <= 256 bytes allocated; valid 500-op commit ({} B) allocates {} B", B::NAME, cases.len(), bytes.len(), allocated);
+    println!(
+        "{}: {} hostile length claims rejected with <= 256 bytes allocated; valid 500-op commit ({} B) allocates {} B",
+        B::NAME,
+        cases.len(),
+        bytes.len(),
+        allocated
+    );
 }
 
 #[test]

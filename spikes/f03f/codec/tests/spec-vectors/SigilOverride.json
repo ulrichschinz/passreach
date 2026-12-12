@@ -1,0 +1,51 @@
+{
+ "structure": "SigilOverride",
+ "format": "cbor",
+ "schema": "open",
+ "crypto": "none",
+ "provisional": [],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "letters",
+   "valid": true,
+   "description": "two letters on tile colour 4",
+   "cbor": "a20162554c0204"
+  },
+  {
+   "id": "empty-glyph",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "glyph is empty",
+   "cbor": "a201600204"
+  },
+  {
+   "id": "colour-text",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "tile colour is a text string",
+   "cbor": "a20162554c0263726564"
+  },
+  {
+   "id": "no-colour",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "tile colour is missing",
+   "cbor": "a10162554c"
+  },
+  {
+   "id": "trailing-byte",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "one extra byte (0x00) after the top-level item",
+   "cbor": "a20162554c020400"
+  },
+  {
+   "id": "non-shortest-length",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "top-level length uses a one-byte argument although it is below 24 (not shortest form)",
+   "cbor": "b8020162554c0204"
+  }
+ ]
+}

@@ -1,7 +1,7 @@
 //! Backend 1: hand-written tokenizer and writer, no dependencies.
 
 use crate::error::Error;
-use crate::token::{head_len, Backend, Token, Tokenizer, Writer};
+use crate::token::{Backend, Token, Tokenizer, Writer, head_len};
 use alloc::vec::Vec;
 
 /// Marker type for `Codec<Own>`.

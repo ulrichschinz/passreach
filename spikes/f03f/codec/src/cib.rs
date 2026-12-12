@@ -6,9 +6,9 @@
 //! string bodies from the input slice itself.
 
 use crate::error::Error;
-use crate::token::{head_len, Backend, Token, Tokenizer, Writer};
+use crate::token::{Backend, Token, Tokenizer, Writer, head_len};
 use alloc::vec::Vec;
-use ciborium_ll::{simple, Decoder, Encoder, Header};
+use ciborium_ll::{Decoder, Encoder, Header, simple};
 
 /// Marker type for `Codec<Cib>`.
 pub struct Cib;
@@ -73,7 +73,7 @@ impl<'a> Tokenizer<'a> for CibTok<'a> {
                 (Token::Text(s), after.saturating_add(n))
             }
             Header::Bytes(None) | Header::Text(None) | Header::Array(None) | Header::Map(None) => {
-                return Err(Error::IndefiniteLength)
+                return Err(Error::IndefiniteLength);
             }
             Header::Float(_) => return Err(Error::Float),
             Header::Break => return Err(Error::Malformed),

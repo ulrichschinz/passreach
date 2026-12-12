@@ -1,0 +1,3 @@
+Copied from spec/vectors/ of branch worktree-agent-a37e525ad4c056a47 at commit 393efda12623b2499b220475877a4567eab83ffb
+(F-02 spec draft). Only the structures this spike types or schema-checks.
+The full set is read from $F03F_SPEC_DIR or ../../../spec when present.

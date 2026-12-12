@@ -32,8 +32,8 @@ pub enum Error {
     KeyOrder,
     /// Same map key twice (or an unknown entry that shadows a known key).
     DuplicateKey,
-    /// Map key that is neither an unsigned integer nor a byte string, or
-    /// not the key type the schema demands.
+    /// Map key that is neither an unsigned integer nor a 16-byte byte string,
+    /// a map mixing both, or not the key type the schema demands.
     KeyType,
     /// Key not in a closed schema.
     UnknownKey,
@@ -52,6 +52,9 @@ pub enum Error {
     /// Value outside an enumeration, or an "unknown" slot holding a value
     /// that has a typed representation.
     InvalidValue,
+    /// A spec rule that the CDDL cannot express but one structure's bytes
+    /// decide (sorted/unique ops and purged, base < revision, padding step, ...).
+    Rule,
 }
 
 impl core::fmt::Display for Error {
