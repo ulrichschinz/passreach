@@ -342,16 +342,29 @@ symmetrically (no `seal_to`).
   `recovery_revoke` exists. **A rotation invalidates the recovery code** (the URK changes
   and devices do not keep the code). The server drops the envelope when it accepts an
   `identity_rotate`. The rotation assistant offers a new code and warns that without one a
-  forgotten password means loss of the account.
-- **Store and fetch:** `PUT /v1/account/recovery {RecoveryEnvelope, recovery_set entry}`;
-  `GET /v1/account/bootstrap` returns it in key 5 (`spec/api.md`).
+  forgotten password means loss of the account. It also tells the user to **destroy the old
+  recovery code and the old kit**: against a malicious server that serves a chain prefix
+  ending before the rotation, the old code still opens the old envelope (and so the old
+  URK); that state is exactly what the revoked device already knows, but a holder of the
+  old code could be tricked into writing new data under it.
+- **Store and fetch:** `PUT /v1/account/recovery {RecoveryEnvelope, recovery_set entry,
+  recovery_auth}` with `recovery_auth = HKDF(ikm = recovery_code, info =
+  "passreach/v1/recovery-auth", L = 32)`; the server stores only
+  `HMAC-SHA-512(pepper, recovery_auth)`. `GET /v1/account/bootstrap` returns the envelope in
+  key 5 (`spec/api.md`).
 - **Recovery login** (password forgotten; kit optional): fetch bootstrap, verify the chain
   from the Genesis hash (from the kit or pinned server state), check the envelope as
   above, open it with the code → URK; open the key envelope (anchored in the chain) →
   `IK_sig`, `IK_kem`, ASK. Obtain an enroll token without `k_auth` through
-  `POST /v1/auth/identity-challenge` and `POST /v1/auth/identity`, signing
-  `IdentityAuthSigInput [suite, "auth-identity", server_id, account_id, nonce]` with the
-  **current** `IK_sig` (label `passreach/v1/auth`). Write `device_add_recovery`, log in,
+  `POST /v1/auth/identity-challenge` and `POST /v1/auth/identity`, sending `recovery_auth`
+  and a signature over `IdentityAuthSigInput [suite, "auth-identity", server_id,
+  account_id, nonce]` by the **current** `IK_sig` (label `passreach/v1/recovery-login`).
+- **Gate (ADR 0118):** the server issues the enroll token only if a valid recovery
+  envelope exists **and** `HMAC(pepper, recovery_auth)` equals the stored verifier
+  (constant-time comparison) **and** the signature verifies. The `IK_sig` alone is not
+  enough: every device of the current URK generation holds it, including a revoked device
+  that has not been rotated out. Without a recovery code the identity path is closed; only
+  the kit login (§9.2) and pairing (§9.1) remain. Write `device_add_recovery`, log in,
   then set a new password with a new password envelope (same URK and ASK) via
   `PUT /v1/account/envelope`.
 - The text form of the recovery code is defined with R-01.
@@ -417,11 +430,12 @@ Rules (ADR 0113):
 3. **Genesis:** `signer` equals the `device_id` of the first `DeviceCert`.
 4. **Device ids** are unique in a chain; a revoked or excluded id is never added again.
    `device_revoke` names an active device.
-5. **Rotation order.** `rotation_begin(e)` requires that no rotation is open and
+5. **Rotation order (ADR 0118).** `rotation_begin(e)` requires that no rotation is open and
    `e = account epoch + 1`; its signer is in `remaining`; every listed device is active.
-   Then exactly one `identity_rotate` with epoch `e`, then `rotation_end(e)`. Between
-   `rotation_begin` and `identity_rotate` no `device_add` or `device_add_recovery` is
-   accepted. The **account epoch** is the epoch of the latest `identity_rotate` (0 before
+   **`identity_rotate` with epoch `e` and the same signer is the very next entry**: both are
+   appended together by `PUT /v1/account/rekey`, or neither. A chain whose head is a
+   `rotation_begin` is invalid. `rotation_end(e)` follows later, after re-encryption;
+   devices may be added in between. The **account epoch** is the epoch of the latest `identity_rotate` (0 before
    the first); it numbers URK/IK generations. **Vault epochs** (`VK[epoch]`, `Record.epoch`,
    `Commit.epoch`) count per vault, independently.
 
@@ -450,9 +464,19 @@ A revoked device still knows the URK, the ASK and `IK_sig`. Together with a mali
 it could forge `device_add_recovery` (until `identity_rotate` replaces `IK_sig`) or read new
 data. Only key rotation (§8) closes this: devices it adds or that it controls are left off
 `remaining` and lose all signing power at `rotation_begin` (§5.3 rule 1), and the new ASK
-locks out old envelopes (§8.1). The
-revocation assistant therefore rotates by default; “revoke only” is the exception for
-devices that were securely locked.
+locks out old envelopes (§8.1).
+
+**When a rotation follows a revocation, `rotation_begin` is the revocation** (ADR 0118):
+the assistant writes no separate `device_revoke` first, because the window between the two
+entries would let the revoked device (which holds the URK and the current `IK_sig`) enrol a
+helper that could then be listed in `remaining`. The assistant shows every active device,
+lists in `remaining` only devices the user confirms, and leaves out by default every device
+added after the device to be removed was last trusted.
+
+**“Revoke only”** (`device_revoke` without rotation) stays possible as `08` allows, for
+devices that were securely locked. It does **not** stop a revoked device that knows the
+URK: with a malicious server it can still read new data, and with the password it ever saw
+it can log in with the kit. The UI says so before it offers “revoke only”.
 
 ---
 
@@ -632,15 +656,18 @@ survive.
 ## 8. Key rotation
 
 ### 8.1 Flow (resumable)
-1. Chain entry `rotation_begin` (new epoch, remaining devices, current vault heads). Every
-   device not listed is revoked from here on (§5.3).
-2. `PUT /v1/account/rekey`, atomic: new password envelope (new URK and **new ASK**), new key
-   envelope (new identity keys, containing the new ASK), the `identity_rotate` entry, and
-   one grant per remaining device (§8.2).
-3. Per vault: new `VK[epoch+1]` in the account vault; all items re-encrypted with new item
+1. `PUT /v1/account/rekey`, **one atomic step** (ADR 0118): the `rotation_begin` entry
+   (new epoch, remaining devices, current vault heads; every device not listed is revoked
+   from here on, §5.3), directly followed by the `identity_rotate` entry, the new password
+   envelope (new URK and **new ASK**), the new key envelope (new identity keys, containing
+   the new ASK), the new `k_auth`, and one grant per remaining device except the signer
+   (§8.2). The server appends both entries together or nothing, so no rotation can be left
+   half-open with all listed devices lost.
+2. Per vault: new `VK[epoch+1]` in the account vault; all items re-encrypted with new item
    keys as their next revision, in commits of at most 500 records. Records of both epochs
    may coexist meanwhile; clients hold both epoch keys.
-4. Chain entry `rotation_end`; then old epoch keys are deleted.
+3. Chain entry `rotation_end`; then old epoch keys are deleted. Devices may be added
+   between steps 1 and 3.
 Other devices fetch their grant on next sync. If the flow stops, any unlocked device of the
 account resumes it (the state is in the chain and the account vault).
 
@@ -774,8 +801,12 @@ must be destroyed. Within one ASK generation a server can still withhold newer e
 - **Cost:** a signature costs the server about 2–4 ms (ADR 0302 measurements). Unauthenticated
   requests are limited to 30/min per source (§10.3), which bounds the signing load an
   anonymous client can cause; servers SHOULD additionally cap the global rate of signed
-  unauthenticated responses and answer above it with unsigned `503` (which clients treat as
-  unverified and retry).
+  unauthenticated responses and answer above it with an unsigned `503`.
+- **Unsigned 503 rule:** a client accepts an unsigned response **only** if its status is
+  `503` **and** the request went to an unauthenticated endpoint (no `Authorization`
+  header). It acts on nothing in it — not the body, not `Retry-After` beyond its own
+  back-off cap — and only retries later. Any other unsigned or badly signed response is
+  `ServerIdentityMismatch`.
 - **Limit:** the session token is not bound to the TLS channel. Whoever breaks TLS with a
   valid certificate can read a token and fetch ciphertext or replay validly signed commits
   of the victim, but cannot decrypt or forge anything.
@@ -886,6 +917,17 @@ Vault/account states: **Ok**, **ServerUntrusted**, **ServerBehind**, **Restoring
 | Passkey storage (`Passkey`) | C-11 | — |
 | Sharing structures | SH-01…03 | — |
 | SAS word list | I-01 | — |
+
+### Checks the vector validator cannot make
+`spec/tools/validate.py` checks single structures, self-contained pages and full chains that
+start at genesis. It cannot check, and these packages own instead:
+| Check | Owner |
+|---|---|
+| Incremental chain pages (`after > 0`) against a locally verified prefix; head not older than the remembered head; ancestor test of §6.9 | C-03 (`pr-account`), T-01 |
+| Commit author checks (§6.4 steps 2–3): author device active at `author_chain_seq`, revoke and rotation cut-offs per vault, vault without head accepts no commits, write permission | C-04 (`pr-vault`), T-01 |
+| Snapshot head-commit author checks (§6.5) | C-04, T-01 |
+| Grant acceptance (§8.2), envelope anchoring (§4.2), recovery gate (§4.4) | C-03, S-01 (server), T-01 |
+| Real signature, AEAD and KEM verification (vectors carry placeholders, ADR 0117) | C-01 with the F-03b/c/e vectors |
 
 Open: the exact SAS word extraction; the export format PRX1 (label `export`, C-09);
 release manifests (label `release`, SEC-05); sigils (`09` §5).

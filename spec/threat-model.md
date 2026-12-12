@@ -95,7 +95,7 @@ names where the countermeasure is specified; the security critique of F-02 check
 | ETH | Attack (Bitwarden) | PassReach countermeasure | Goal | Specified in |
 |---|---|---|---|---|
 | BW01 | Organisation auto-enrolment with a server key | No escrow without explicit consent bound to a verified key; no server policies that trigger cryptography | Z3 | `03` §7, §9; protocol §5 (only chain-listed keys), §12 |
-| BW02 | Key substitution during rotation | Recipient keys only from the locally pinned, signed contact list or the verified own chain; rotation grants accepted only if the URK opens the chain-anchored key envelope and the epoch is the latest (updated: ADR 0111, 0113); devices left off `rotation_begin.remaining` lose all signing power (ADR 0113) | Z3 | `03` §8; protocol §5.3, §8.2, §12 |
+| BW02 | Key substitution during rotation | Recipient keys only from the locally pinned, signed contact list or the verified own chain. Rotation is one atomic step: `rotation_begin` (which itself revokes every unlisted device) and `identity_rotate` are appended together, so no half-open window exists (ADR 0118). Grants are accepted only if the URK opens the chain-anchored key envelope and the epoch is the latest (ADR 0111, 0113). The identity login that could enrol a helper needs the recovery code, not only the current `IK_sig` that a revoked device still holds (ADR 0118). Devices left off `remaining` lose all signing power (ADR 0113) | Z3 | `03` §8; protocol §4.4, §5.3, §5.6, §8, §12 |
 | BW03 | Key Connector redirection | Does not exist; no server-side key storage | Z3 | — |
 | BW04 | Unauthenticated metadata | All metadata inside the AEAD object; the server sees only ids, epoch, kind and padded size | Z1, Z2 | `03` §5; protocol §6.1, §3.7 |
 | BW05 | Field swapping | One AEAD object per item; the AAD binds suite, vault id, item id, revision, kind, epoch; key and body seals have distinct AAD types (updated: ADR 0103); record hash in the signed commit | Z2 | `03` §5; protocol §6.1, §6.2 |
@@ -144,14 +144,23 @@ signed against a pinned key (protocol §10.2, Z6).
    envelopes do not open with the new ASK. Within one ASK generation, a server can still
    withhold newer chain entries and vault commits from such a device. An old kit must be
    destroyed after a rotation; whoever keeps it keeps the old exposure.
-9. **Revoked device without rotation:** a revoked device can no longer extend chain or
-   vaults, but knows the previous keys. Only rotation (default in the revocation
-   assistant) protects future data against such a device colluding with a malicious server.
+9. **Revoked device without rotation (“revoke only”):** a revoked device can no longer
+   extend chain or vaults, but it knows the URK, the ASK and the current `IK_sig`. Together
+   with a malicious server it can read new data, and with a password it once saw it can log
+   in with the kit. “Revoke only” therefore does **not** stop a device that knows the URK;
+   the UI says so. Only rotation (default in the revocation assistant) protects future
+   data. In that default, `rotation_begin` itself is the revocation (ADR 0118), so the
+   revoked device gets no window to enrol a helper; the identity login additionally needs
+   the recovery code.
 10. **Session token not bound to the TLS channel:** whoever breaks TLS with a valid
     certificate can fetch ciphertext, but neither decrypt nor forge.
-11. **(updated) Recovery code lapses on rotation** (ADR 0116): after a rotation the old code
-    no longer works; a user who skips creating a new one and then forgets the password
-    loses the account (data-loss risk, shown in the UI).
+11. **(updated) Recovery code and rotation** (ADR 0116, 0118): after a rotation the honest
+    server drops the old recovery envelope, so a user who skips creating a new code and then
+    forgets the password loses the account (data-loss risk, shown in the UI). Against a
+    **malicious server** the old code still works: the server can serve a chain prefix that
+    ends before the rotation together with the old envelope, which opens to the old URK.
+    The assistant therefore tells the user to destroy the old recovery code and the old
+    kit after every rotation.
 12. **Formats before the audit:** until the external audit the draft suite 0 applies;
     migration is guaranteed, a second copy of the data is recommended.
 13. **(updated) Composite signatures are not strongly unforgeable** (ADR 0302): signature

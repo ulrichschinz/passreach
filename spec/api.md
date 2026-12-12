@@ -40,8 +40,11 @@ ServerResponseSigInput = [0, "server-response", method, target, H(request body),
 item) and `GET /v1/events` (hints only; every follow-up request is signed). Snapshot pages
 are signed one by one. Signing costs the server 2–4 ms; the unauthenticated rate limit
 (30/min per source) bounds it, and a server MAY answer unauthenticated requests above a
-global signing budget with an unsigned `503 Unavailable`, which clients treat as
-unverified and retry later. The client verifies with the pinned `SRV_sig_pub`; for
+global signing budget with an unsigned `503 Unavailable`. **Unsigned 503 rule:** a client
+accepts an unsigned response only if it is a `503` to a request without `Authorization`
+(an unauthenticated endpoint); it acts on nothing in it (body and `Retry-After` ignored
+beyond its own back-off) and only retries later. Every other unsigned response is
+`ServerIdentityMismatch`. The client verifies with the pinned `SRV_sig_pub`; for
 `GET /v1/server` it first checks `H(srv_sig_pub) == pinned server_id`. A missing or invalid
 signature → discard the response, state `ServerIdentityMismatch`.
 
@@ -165,10 +168,13 @@ verifier, constant-time comparison); no account oracle.
 single use). An unknown account also receives a random nonce.
 
 **`POST /v1/auth/identity`** — auth: —. PROVISIONAL (R-01, ADR 0116).
-`AuthIdentityRequest {1: account_id, 2: nonce, 3: sig}` with `sig` by the **current**
-`IK_sig` over `IdentityAuthSigInput [0, "auth-identity", server_id, account_id, nonce]`,
-label `passreach/v1/auth` → `AuthEmergencyKitResponse {1: enroll_token, 2: 300}`. Used by a
-recovery login, where `k_auth` is unknown. Errors: `BadCredentials`, `ChallengeExpired`,
+`AuthIdentityRequest {1: account_id, 2: nonce, 3: sig, 4: recovery_auth (32 B)}` with
+`sig` by the **current** `IK_sig` over `IdentityAuthSigInput [0, "auth-identity",
+server_id, account_id, nonce]`, label `passreach/v1/recovery-login` →
+`AuthEmergencyKitResponse {1: enroll_token, 2: 300}`. Used by a recovery login, where
+`k_auth` is unknown. **Gate (ADR 0118):** only while a valid recovery envelope exists, and
+only if `HMAC(pepper, recovery_auth)` equals the stored verifier (constant time) and the
+signature verifies; otherwise `BadCredentials`. The `IK_sig` alone never suffices. Errors: `BadCredentials`, `ChallengeExpired`,
 `RateLimited`.
 
 **`POST /v1/auth/logout`** — auth: Token. Body empty → `{}`. Deletes the session.
@@ -195,15 +201,19 @@ only `device_add_recovery`. Errors: `ChainConflict`, `BadSignature`, `HeadsStale
 of type pw_envelope_hash, hash = H(field 1))}` → `{}`. Atomic. Errors: `ChainConflict`,
 `BadSignature`.
 
-**`PUT /v1/account/rekey`** — auth: Token (rotation step 2, `protocol.md` §8.1)
-`RekeyRequest {1: pw_envelope (new URK), 2: key_envelope (new IK, same epoch as the entry),
-3: k_auth, 4: identity_rotate entry (SignedChainEntry; hashes of fields 1 and 2),
-5: grants ([DeviceGrant {1: device_id, 2: SealedTo of RekeyGrant}] ≤ 64, sorted by
-device_id)}` → `{}`. Atomic. Errors: `ChainConflict`, `BadSignature`.
+**`PUT /v1/account/rekey`** — auth: Token (rotation start, `protocol.md` §8.1, ADR 0118)
+`RekeyRequest {1: rotation_begin entry, 2: identity_rotate entry (seq + 1, same signer and
+epoch; hashes of fields 3 and 4), 3: pw_envelope (new URK, new ASK), 4: key_envelope (new
+IK, same epoch), 5: k_auth (new), 6: grants ([DeviceGrant {1: device_id, 2: SealedTo of
+RekeyGrant}] ≤ 63, sorted, exactly one per remaining device except the signer)}` → `{}`.
+**Atomic:** the server appends both entries and stores envelopes and grants together, or
+changes nothing; it checks `rotation_begin.vault_heads` (`HeadsStale`). It drops the
+recovery envelope and verifier. Errors: `ChainConflict`, `BadSignature`, `HeadsStale`.
 
 **`PUT /v1/account/recovery`** — auth: Token. PROVISIONAL (R-01, ADR 0116).
-`RecoveryUpdateRequest {1: recovery_envelope, 2: recovery_set entry (hash = H(field 1))}`
-→ `{}`. Atomic. Removing the recovery code is a `recovery_revoke` chain entry; the server
+`RecoveryUpdateRequest {1: recovery_envelope, 2: recovery_set entry (hash = H(field 1)),
+3: recovery_auth (32 B; the server stores only HMAC(pepper, recovery_auth))}` → `{}`.
+Atomic. Removing the recovery code is a `recovery_revoke` chain entry; the server
 then deletes the envelope; it also deletes it when it accepts an `identity_rotate`.
 Errors: `ChainConflict`, `BadSignature`.
 

@@ -1,6 +1,6 @@
 # 0113 — Rotation: excluded devices, current identity key, order, mandatory new ASK
 
-- Status: accepted (provisional with ADR 0303/0111)
+- Status: accepted (provisional with ADR 0303/0111); the "no enrolment during an open rotation" clause is superseded by ADR 0118
 - Date: 2026-12-11
 - Work package: F-02 (security critique, Majors 1, 2, 5, 7)
 

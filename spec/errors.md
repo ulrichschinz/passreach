@@ -32,13 +32,13 @@ Two kinds of errors exist:
 | `StateRootMismatch` | 422 | `state_root` of the commit does not match the server state | Bug or local corruption: re-sync from snapshot | commits |
 | `BadSignature` | 422 | A signature does not verify, the signer is not valid at that chain position, or the signing rules are violated | Do not retry; report | auth/device, chain, commits, vaults |
 | `InviteInvalid` | 403 | Unknown or expired invitation token | Ask the admin for a new one | `POST /v1/accounts` |
-| `BadCredentials` | 403 | `k_auth` does not match, **or the `account_id` is unknown** (same response, same work: the server computes the HMAC against a dummy verifier and compares in constant time — no account oracle); identity login: signature not by the current `IK_sig` or account unknown | Re-enter password / kit; counts toward rate limit | `POST /v1/auth/emergency-kit`, `POST /v1/auth/identity` |
+| `BadCredentials` | 403 | `k_auth` does not match, **or the `account_id` is unknown** (same response, same work: the server computes the HMAC against a dummy verifier and compares in constant time — no account oracle); identity login: no valid recovery envelope, `recovery_auth` verifier mismatch, signature not by the current `IK_sig`, or account unknown (one response for all) | Re-enter password / kit; counts toward rate limit | `POST /v1/auth/emergency-kit`, `POST /v1/auth/identity` |
 | `ChallengeExpired` | 401 | Nonce unknown, already used or older than 60 s | Request a new challenge | `POST /v1/auth/device`, `POST /v1/auth/identity` |
 | `UnknownDevice` | 403 | `device_id` not in an account chain | Device must pair again | `POST /v1/auth/challenge` |
 | `DeviceRevoked` | 403 | Device revoked in the chain, or excluded by a `rotation_begin` that does not list it | Lock, show “this device was removed” | `POST /v1/auth/device`, all token endpoints |
 | `QuotaExceeded` | 507 | Account quota exhausted | Show quota, let the user delete data | vaults, commits, blobs |
 | `RateLimited` | 429 | Rate limit hit; `Retry-After` header in seconds | Wait `Retry-After` | all |
-| `Unavailable` | 503 | Server is standby, in maintenance or degraded, or over its global budget for signed unauthenticated responses (then possibly unsigned, `protocol.md` §10.2) | Retry with back-off; show status | all |
+| `Unavailable` | 503 | Server is standby, in maintenance or degraded, or over its global budget for signed unauthenticated responses. Unsigned only in that last case and only for unauthenticated endpoints; the client then acts on nothing in it but retries (`protocol.md` §10.2) | Retry with back-off; show status | all |
 | `Internal` | 500 | Unexpected server error | Retry with back-off | all |
 
 Rules:

@@ -1,6 +1,6 @@
 # 0116 — Recovery-code flow (draft)
 
-- Status: accepted (PROVISIONAL until R-01)
+- Status: accepted (PROVISIONAL until R-01); identity login gated by the recovery code per ADR 0118
 - Date: 2026-12-11
 - Work package: F-02 (security critique, Major 4)
 
