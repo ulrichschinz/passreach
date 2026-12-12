@@ -317,7 +317,7 @@ fn timeout_action_can_require_the_password() {
 
 #[test]
 fn confirmation_tokens_expire() {
-    use pr_client::{FillRequest, FillTarget, Origin};
+    use pr_client::{FillMode, FillRequest, FillTarget, Origin};
     let c = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
     let shop = block_on(c.vault().search("Shop")).unwrap()[0].id.clone();
     let mut r = FillRequest {
@@ -328,6 +328,7 @@ fn confirmation_tokens_expire() {
             form_action: None,
             url: None,
         },
+        mode: FillMode::Login,
         fields: vec![FieldKind::Password],
         confirmations: Vec::new(),
     };
@@ -339,6 +340,26 @@ fn confirmation_tokens_expire() {
     assert_eq!(confirmations[0].expires_at, c.now() + 120);
     r.confirmations = confirmations.iter().map(|x| x.token.clone()).collect();
     c.advance(121);
+    assert!(matches!(
+        block_on(c.autofill().fill_payload(r.clone())),
+        Err(ClientError::ConfirmationRequired { .. })
+    ));
+    // The store keeps at most 64 tokens: the oldest go first.
+    let Err(ClientError::ConfirmationRequired { confirmations }) =
+        block_on(c.autofill().fill_payload(r.clone()))
+    else {
+        panic!("a related site needs a confirmation")
+    };
+    let oldest: Vec<_> = confirmations.iter().map(|x| x.token.clone()).collect();
+    for n in 0..64 {
+        let mut other = r.clone();
+        if let FillTarget::Web { top, .. } = &mut other.target {
+            *top = Some(Origin::parse(&format!("https://t{n}.test")).unwrap());
+        }
+        other.confirmations = Vec::new();
+        let _ = block_on(c.autofill().fill_payload(other));
+    }
+    r.confirmations = oldest;
     assert!(matches!(
         block_on(c.autofill().fill_payload(r)),
         Err(ClientError::ConfirmationRequired { .. })

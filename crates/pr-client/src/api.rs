@@ -313,18 +313,33 @@ pub trait Autofill: MaybeSend + MaybeSync {
 
     /// The values for one fill, only after a user action in trusted UI.
     ///
-    /// The payload holds only values of the kinds in
-    /// [`crate::FillRequest::fields`] that may be filled at all
+    /// The user's choice in trusted UI ([`crate::FillRequest::mode`])
+    /// decides what may leave the item; the content script's
+    /// [`crate::FillRequest::fields`] only narrows it. The payload holds the
+    /// values whose kind is requested, allowed by the mode
+    /// ([`crate::FillMode::allows`]) and fillable at all
     /// ([`crate::fillable`]: never `secret`, `pin`, `ssh_private`,
-    /// `multiline`); `InvalidInput` if no field kind is given.
+    /// `multiline`). Only `login`, `card` and `identity` items are filled,
+    /// each only in its own mode. Errors: `InvalidInput` (`fields`) if no
+    /// field kind is given, `InvalidInput` (`mode`) if the mode does not fit
+    /// the item's template.
     ///
     /// Fails with `ConfirmationRequired`, listing every warning at once,
     /// until the request carries a valid token for each: related site,
-    /// unrelated site, plain `http` (page, frame or form target), form in a
-    /// frame of another origin, form submitting to another site (SCR-02
-    /// rule 5). Tokens are single-use and bound to this item and target.
-    /// Items in the trash give `InvalidState`; items with `reprompt` need
-    /// [`Account::confirm_access`] first. Counts as a use of the item.
+    /// unrelated site, plain `http` (top page, frame or form target), form
+    /// in a frame of another origin, form submitting to another site
+    /// (SCR-02 rule 5), payment data on a page that is not a hit. Tokens
+    /// are single-use, expire, and are bound to this item, target (without
+    /// the page address), mode, requested kinds, warning kind and the texts
+    /// of the dialog; a new `ConfirmationRequired` for the same fill
+    /// replaces the older tokens, and lock drops them all. Items in the trash give
+    /// `InvalidState`; items with `reprompt` need [`Account::confirm_access`]
+    /// first. Counts as a use of the item.
+    ///
+    /// What only the content script can enforce (ADR 0572): a password goes
+    /// only into a field that is `type=password` at fill time (SCR-02 rule
+    /// 6), nothing goes into hidden or zero-size fields, and one payload
+    /// fills one frame.
     fn fill_payload(&self, request: crate::FillRequest) -> ApiFuture<'_, FillPayload>;
 
     /// "Remember for this site": adds the page's host as an address of the

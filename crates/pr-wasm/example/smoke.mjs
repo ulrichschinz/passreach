@@ -66,7 +66,7 @@ assert.ok(cands.hits.some((x) => x.item.name === "Mail"));
 
 // Filling: tokens, not kinds; only the requested field kinds.
 const target = (frame) => ({ kind: "web", frame: parseOrigin(frame), top: undefined, formAction: undefined, url: undefined });
-const request = { itemId: mail.id, target: target("http://www.mail.test"), fields: ["username", "password"], confirmations: [] };
+const request = { itemId: mail.id, target: target("http://www.mail.test"), mode: "login", fields: ["username", "password"], confirmations: [] };
 let tokens;
 await assert.rejects(c.autofillFillPayload(request), (e) => {
   assert.equal(e.error.kind, "confirmationRequired");

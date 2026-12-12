@@ -12,7 +12,7 @@ use pr_client::{
     SecretString, SecretTarget, SecurityEventKind, SigilKind, SigilOverride, SortOrder, UriView,
 };
 
-use crate::{Scenario, block_on, fixture, item, unlocked};
+use crate::{Scenario, block_on, draft_of, fixture, item, unlocked};
 
 fn list(c: &dyn Client, view: ListView) -> Vec<pr_client::ItemSummary> {
     block_on(c.vault().list(ListFilter {
@@ -20,36 +20,6 @@ fn list(c: &dyn Client, view: ListView) -> Vec<pr_client::ItemSummary> {
         ..ListFilter::default()
     }))
     .unwrap()
-}
-
-fn draft_of(v: &ItemView) -> ItemDraft {
-    ItemDraft {
-        template: v.summary.template.clone(),
-        name: v.summary.name.clone(),
-        fields: v
-            .fields
-            .iter()
-            .map(|f| FieldDraft {
-                field_id: Some(f.field_id.clone()),
-                kind: f.kind.clone(),
-                label: f.label.clone(),
-                section: f.section.clone(),
-                sensitive: f.sensitive,
-                value: match &f.value {
-                    FieldValue::Plain { value } => {
-                        FieldInput::Set(SecretString::from(value.as_str()))
-                    }
-                    _ => FieldInput::Keep,
-                },
-            })
-            .collect(),
-        uris: v.uris.clone(),
-        tags: v.summary.tags.clone(),
-        notes: v.notes.clone(),
-        favorite: v.summary.favorite,
-        reprompt: v.summary.reprompt,
-        sigil_override: v.sigil_override.clone(),
-    }
 }
 
 fn password_handle(v: &ItemView) -> SecretHandle {

@@ -366,6 +366,11 @@ wire! {
         /// (SCR-02 rule 5, `cross-origin-form-action`); the confirmation
         /// names the target host.
         CrossSiteFormAction,
+        /// Payment data (card number, security code, expiry, IBAN) is about
+        /// to leave the item on a page that is not a hit for it. Asked in
+        /// addition to the site warning; a token of another kind never
+        /// covers it.
+        PaymentData,
     }
 }
 
@@ -427,8 +432,16 @@ fn confirmation_message(
                 .text("frameHost", current)
                 .text("pageHost", page),
         ),
-        // No I-01 texts yet for these (pending-messages.md).
-        (ConfirmationKind::CrossSiteFormAction | ConfirmationKind::InsecureScheme, _)
+        // No I-01 texts yet for these (pending-messages.md). An unrelated
+        // site needs a stronger warning than a related one (`08` §6), so it
+        // does not borrow the related site's text.
+        (
+            ConfirmationKind::CrossSiteFormAction
+            | ConfirmationKind::InsecureScheme
+            | ConfirmationKind::Unrelated
+            | ConfirmationKind::PaymentData,
+            _,
+        )
         | (_, None) => None,
         (_, Some(saved)) => Some(
             UserMessage::new("popup-wrong-site-detail")
@@ -516,6 +529,67 @@ pub fn fillable(kind: &FieldKind, sensitive: bool) -> bool {
 }
 
 wire! {
+    /// What the user chose to fill, in trusted UI (`04` §6.2 rule 1): the
+    /// popup's or the context menu's "fill login", "fill card" or "fill
+    /// identity". Never derived from the page or the content script.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+    pub enum FillMode {
+        /// User name or e-mail, password, current TOTP code and the item's
+        /// non-sensitive `text` fields (matched by label).
+        Login,
+        /// Cardholder (`text`), card number, security code, expiry and
+        /// IBAN.
+        Card,
+        /// Names and address parts (`text`), e-mail, phone, dates.
+        Identity,
+    }
+}
+
+impl FillMode {
+    /// The only item template this mode fills (`login`, `card`,
+    /// `identity`). Items of every other template are never filled.
+    pub fn template(self) -> &'static str {
+        match self {
+            Self::Login => "login",
+            Self::Card => "card",
+            Self::Identity => "identity",
+        }
+    }
+
+    /// Whether a field of this kind may be in a payload of this mode.
+    /// Payment kinds ([`is_payment`]) only ever leave an item in
+    /// [`FillMode::Card`].
+    pub fn allows(self, kind: &FieldKind) -> bool {
+        match self {
+            Self::Login => matches!(
+                kind,
+                FieldKind::Username
+                    | FieldKind::Email
+                    | FieldKind::Password
+                    | FieldKind::Totp
+                    | FieldKind::Text
+            ),
+            Self::Card => matches!(kind, FieldKind::Text) || is_payment(kind),
+            Self::Identity => matches!(
+                kind,
+                FieldKind::Text | FieldKind::Email | FieldKind::Phone | FieldKind::Date
+            ),
+        }
+    }
+}
+
+/// Whether a field kind holds payment data: card number, security code,
+/// expiry or IBAN. They are filled only in [`FillMode::Card`] and, on a page
+/// that is not a hit for the item, only after a
+/// [`ConfirmationKind::PaymentData`] confirmation.
+pub fn is_payment(kind: &FieldKind) -> bool {
+    matches!(
+        kind,
+        FieldKind::CardNumber | FieldKind::Cvv | FieldKind::MonthYear | FieldKind::Iban
+    )
+}
+
+wire! {
     /// A fill request, made only after a user action in trusted UI
     /// (`04` §6.2 rule 1).
     #[derive(Clone, Debug, PartialEq, Eq)]
@@ -524,13 +598,18 @@ wire! {
         pub item_id: ItemId,
         /// Where the values go.
         pub target: FillTarget,
+        /// What the user chose to fill, in trusted UI. Must fit the item's
+        /// template ([`FillMode::template`]).
+        pub mode: FillMode,
         /// The kinds of the fields the content script detected in the form
         /// (it maps `autocomplete` hints: `username` → `username`,
         /// `current-password`/`new-password` → `password`, `one-time-code`
         /// → `totp`, `cc-number` → `card_number`, `cc-csc` → `cvv`,
         /// `cc-exp` → `month_year`, `tel` → `phone`, names and address
-        /// parts → `text`). The payload holds only values of these kinds,
-        /// and only of kinds that may be filled at all ([`fillable`]).
+        /// parts → `text`). The content script is the least trusted part,
+        /// so this only narrows the payload: it holds values of kinds that
+        /// are requested here **and** allowed by [`FillRequest::mode`]
+        /// **and** fillable at all ([`fillable`]).
         pub fields: Vec<FieldKind>,
         /// Tokens of the confirmations the user gave for this fill, as
         /// returned by [`ClientError::ConfirmationRequired`].
@@ -559,15 +638,20 @@ wire! {
     pub struct FillPayload {
         /// The item that was filled.
         pub item_id: ItemId,
-        /// The user name, if `username` or `email` was requested and the
-        /// item has one.
+        /// The user name (the first `username` field, else the first
+        /// `email` field), in [`FillMode::Login`] if its kind was
+        /// requested.
         pub username: Option<SecretString>,
-        /// The password, if `password` was requested and the item has one.
+        /// The password, in [`FillMode::Login`] if `password` was
+        /// requested and the item has one.
         pub password: Option<SecretString>,
-        /// The current TOTP code (never the TOTP secret), if `totp` was
-        /// requested and the item has a TOTP field.
+        /// The current TOTP code (never the TOTP secret), in
+        /// [`FillMode::Login`] if `totp` was requested and the item has a
+        /// TOTP field.
         pub totp: Option<SecretString>,
-        /// Further values (cards, identities) of the requested kinds.
+        /// Further values of the requested kinds the mode allows: the
+        /// login's non-sensitive `text` fields, the card's or the
+        /// identity's values.
         pub fields: Vec<FillValue>,
     }
 }

@@ -3,6 +3,8 @@
 
 //! `Autofill`, `PendingSaves`, `Passkeys` and `Totp` of the fake.
 
+use std::collections::BTreeSet;
+
 use crate::fake::data::{FieldData, ItemData, PasskeyData};
 use crate::fake::sample::base64url;
 use crate::fake::vault::{insert, sort, write};
@@ -11,11 +13,11 @@ use crate::platform::splitmix64;
 use crate::{
     ApiFuture, Autofill, Candidate, Candidates, CapturedLogin, Classification, ClientError,
     ClientEvent, ClientResult, Confirmation, ConfirmationKind, ConfirmationToken, FieldId,
-    FieldKind, FillPayload, FillRequest, FillTarget, FillValue, InvalidReason, ItemId, ItemSummary,
-    ItemView, MatchLevel, MatchMode, MismatchReason, NotFoundKind, Origin, PasskeyAssertion,
-    PasskeyCandidate, PasskeyCreateRequest, PasskeyCreated, PasskeyGetRequest, Passkeys,
-    PendingSave, PendingSaveId, PendingSaveKind, PendingSaves, SecretString, Site, SortOrder, Totp,
-    TotpCode, TotpSetup, UriView, UserVerification, fillable,
+    FieldKind, FillMode, FillPayload, FillRequest, FillTarget, FillValue, InvalidReason, ItemId,
+    ItemSummary, ItemView, MatchLevel, MatchMode, MismatchReason, NotFoundKind, Origin,
+    PasskeyAssertion, PasskeyCandidate, PasskeyCreateRequest, PasskeyCreated, PasskeyGetRequest,
+    Passkeys, PendingSave, PendingSaveId, PendingSaveKind, PendingSaves, SecretString, Site,
+    SortOrder, Totp, TotpCode, TotpSetup, UriView, UserVerification, fillable, is_payment,
 };
 
 /// Captured logins are dropped after this many seconds (`07` §4.3).
@@ -31,12 +33,18 @@ fn classify_item(s: &State, id: &ItemId, site: &Site) -> ClientResult<Classifica
     ))
 }
 
+/// Confirmation tokens kept at once; the oldest go first.
+const MAX_TOKENS: usize = 64;
+
 /// What a confirmation token is bound to besides its item: the target
-/// without the page address, the kind and the two texts of the dialog.
+/// without the page address, the mode, the requested kinds, the warning
+/// kind and the two texts of the dialog.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Binding {
     item: ItemId,
     target: FillTarget,
+    mode: FillMode,
+    fields: BTreeSet<String>,
     kind: ConfirmationKind,
     saved: Option<String>,
     current: String,
@@ -52,9 +60,15 @@ pub(crate) struct Issued {
 
 type Needed = (ConfirmationKind, Option<String>, String);
 
+/// The requested kinds by name, without repetitions.
+fn requested(req: &FillRequest) -> BTreeSet<String> {
+    req.fields.iter().map(|k| k.name().to_owned()).collect()
+}
+
 /// The confirmations a fill needs, in the order the UI asks for them.
 fn needed(s: &State, req: &FillRequest) -> ClientResult<Vec<Needed>> {
     let c = classify_item(s, &req.item_id, &req.target.site())?;
+    let payment = req.mode == FillMode::Card && req.fields.iter().any(is_payment);
     let mut out: Vec<Needed> = Vec::new();
     match (c.level, c.reason) {
         (MatchLevel::Hit, _) => {}
@@ -78,6 +92,14 @@ fn needed(s: &State, req: &FillRequest) -> ClientResult<Vec<Needed>> {
             ));
         }
     }
+    if payment && c.level != MatchLevel::Hit {
+        // Payment data on a page that is not a hit: its own confirmation.
+        out.push((
+            ConfirmationKind::PaymentData,
+            c.saved.clone(),
+            c.current.clone(),
+        ));
+    }
     let FillTarget::Web {
         frame,
         top,
@@ -97,6 +119,18 @@ fn needed(s: &State, req: &FillRequest) -> ClientResult<Vec<Needed>> {
             ConfirmationKind::InsecureScheme,
             c.saved.clone(),
             frame.to_url(),
+        ));
+    }
+    if let Some(top) = top
+        && !top.is_https()
+        && !insecure(&out)
+    {
+        // An https frame in a plain-http page: the page can read and change
+        // what the frame shows (`08` §6, "page, frame or form target").
+        out.push((
+            ConfirmationKind::InsecureScheme,
+            c.saved.clone(),
+            top.to_url(),
         ));
     }
     if let Some(top) = top
@@ -169,9 +203,12 @@ fn check_confirmations(s: &mut State, req: &FillRequest) -> ClientResult<()> {
         }
     });
     let target = binding_target(&req.target);
+    let fields = requested(req);
     let binding = |(kind, saved, current): &Needed| Binding {
         item: req.item_id.clone(),
         target: target.clone(),
+        mode: req.mode,
+        fields: fields.clone(),
         kind: *kind,
         saved: saved.clone(),
         current: current.clone(),
@@ -181,11 +218,18 @@ fn check_confirmations(s: &mut State, req: &FillRequest) -> ClientResult<()> {
     }
     let mut confirmations = Vec::new();
     for n in &needed {
+        // A new dialog replaces the tokens of an older one for the same
+        // fill, and the store never grows without bound.
+        let b = binding(n);
+        s.confirmations.retain(|i| i.binding != b);
+        if s.confirmations.len() >= MAX_TOKENS {
+            s.confirmations.remove(0);
+        }
         let token = ConfirmationToken::from_bytes(s.rng.bytes());
         let expires_at = now + Confirmation::TTL_SECS;
         s.confirmations.push(Issued {
             token: token.clone(),
-            binding: binding(n),
+            binding: b,
             expires_at,
         });
         confirmations.push(Confirmation::new(
@@ -291,6 +335,10 @@ impl Autofill for FakeClient {
                     reason: "item is in the trash".into(),
                 });
             }
+            if r.data.template != request.mode.template() {
+                // Only logins, cards and identities fill, each in its mode.
+                return Err(ClientError::invalid("mode", InvalidReason::NotAllowed));
+            }
             s.check_reprompt(&request.item_id)?;
             check_confirmations(s, &request)?;
             let now = s.now;
@@ -320,26 +368,33 @@ impl Autofill for FakeClient {
     }
 }
 
-/// The values of the requested, fillable kinds (`04` §6.2 rules 1 and 4).
+/// The values of the kinds that are requested, allowed by the mode and
+/// fillable (`04` §6.2 rules 1 and 4).
 fn payload(d: &ItemData, request: &FillRequest, now: u64) -> FillPayload {
-    let wants = |kind: &FieldKind| request.fields.contains(kind);
-    let ok = |f: &&FieldData| wants(&f.kind) && fillable(&f.kind, f.sensitive);
+    let wanted = requested(request);
+    let mode = request.mode;
+    let ok = |f: &&FieldData| {
+        wanted.contains(f.kind.name()) && mode.allows(&f.kind) && fillable(&f.kind, f.sensitive)
+    };
+    let login = mode == FillMode::Login;
     let username = d
         .fields
         .iter()
-        .filter(|f| matches!(f.kind, FieldKind::Username | FieldKind::Email))
+        .filter(|f| login && f.kind == FieldKind::Username)
+        .chain(
+            d.fields
+                .iter()
+                .filter(|f| login && f.kind == FieldKind::Email),
+        )
         .find(ok);
-    let password = d.password().filter(ok);
-    let totp = totp_field(d).filter(ok);
-    let used: Vec<&FieldId> = [username, password, totp]
-        .into_iter()
-        .flatten()
-        .map(|f| &f.id)
-        .collect();
+    let password = d.password().filter(|_| login).filter(ok);
+    let totp = totp_field(d).filter(|_| login).filter(ok);
     let fields = d
         .fields
         .iter()
-        .filter(|f| !used.contains(&&f.id))
+        // A login gives only its non-sensitive text fields besides the
+        // three slots; never a second e-mail, card or phone field.
+        .filter(|f| !login || f.kind == FieldKind::Text)
         .filter(ok)
         .map(|f| FillValue {
             kind: f.kind.clone(),

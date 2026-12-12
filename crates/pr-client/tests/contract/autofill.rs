@@ -4,9 +4,10 @@
 //! Matching (`08` §6, SCR-02) and filling (`04` §6.2).
 
 use pr_client::{
-    AppIdentity, Client, ClientError, Confirmation, ConfirmationKind, ConfirmationToken, FieldKind,
-    FillPayload, FillRequest, FillTarget, InvalidReason, ListFilter, ListView, MatchLevel,
-    MismatchReason, Origin, Site, fillable,
+    AppIdentity, Client, ClientError, Confirmation, ConfirmationKind, ConfirmationToken,
+    FieldDraft, FieldKind, FillMode, FillPayload, FillRequest, FillTarget, InvalidReason,
+    ItemDraft, ListFilter, ListView, MatchLevel, MatchMode, MismatchReason, Origin, SecretString,
+    Site, UriView, fillable, is_payment,
 };
 
 use crate::{block_on, item, unlocked};
@@ -36,8 +37,19 @@ fn req(c: &dyn Client, name: &str, frame: &str) -> FillRequest {
             form_action: None,
             url: None,
         },
+        mode: FillMode::Login,
         fields: LOGIN_FORM.to_vec(),
         confirmations: Vec::new(),
+    }
+}
+
+/// The mode trusted UI offers for an item of `template`, if any.
+fn mode_for(template: &str) -> Option<FillMode> {
+    match template {
+        "login" => Some(FillMode::Login),
+        "card" => Some(FillMode::Card),
+        "identity" => Some(FillMode::Identity),
+        _ => None,
     }
 }
 
@@ -327,6 +339,7 @@ fn apps_match_by_package_and_certificate() {
         &FillRequest {
             item_id: with_app.summary.id.clone(),
             target: FillTarget::App { app },
+            mode: FillMode::Login,
             fields: LOGIN_FORM.to_vec(),
             confirmations: Vec::new(),
         },
@@ -516,6 +529,8 @@ fn confirmations_name_both_sides() {
     let card = cards.iter().find(|i| !i.reprompt).unwrap();
     let mut r = req(c, "Mail", "https://pay.test");
     r.item_id = card.id.clone();
+    r.mode = FillMode::Card;
+    r.fields = vec![FieldKind::Text];
     let list = asked(fill(c, &r));
     assert_eq!(kinds(&list), [ConfirmationKind::Unrelated]);
     assert_eq!(list[0].saved, None);
@@ -591,8 +606,10 @@ fn the_payload_holds_only_requested_fillable_kinds() {
     r.fields = Vec::new();
     assert!(matches!(fill(c, &r), Err(ClientError::InvalidInput { .. })));
 
-    // Every template, asked for every kind on an unrelated page: never a
-    // secret, PIN, private key or multi-line value.
+    // Every template, asked for every kind on an unrelated page in the
+    // mode trusted UI offers for it: never a secret, PIN, private key or
+    // multi-line value, never a kind the mode does not allow; items of
+    // other templates never fill.
     let every: Vec<FieldKind> = FieldKind::KNOWN
         .iter()
         .cloned()
@@ -604,12 +621,25 @@ fn the_payload_holds_only_requested_fillable_kinds() {
         let mut r = req(c, "Mail", "https://evil.test");
         r.item_id = i.id.clone();
         r.fields = every.clone();
+        let Some(mode) = mode_for(&i.template) else {
+            for mode in [FillMode::Login, FillMode::Card, FillMode::Identity] {
+                r.mode = mode;
+                assert!(
+                    matches!(fill(c, &r), Err(ClientError::InvalidInput { .. })),
+                    "{} ({}) must never fill",
+                    i.name,
+                    i.template
+                );
+            }
+            continue;
+        };
+        r.mode = mode;
         let (_, p) = fill_confirmed(c, &r);
         let view = block_on(c.vault().get(i.id.clone())).unwrap();
         for f in &p.fields {
             assert!(
-                fillable(&f.kind, false),
-                "{}: kind {} must never be filled",
+                fillable(&f.kind, false) && mode.allows(&f.kind),
+                "{}: kind {} must never be filled in {mode:?}",
                 i.name,
                 f.kind.name()
             );
@@ -624,6 +654,9 @@ fn the_payload_holds_only_requested_fillable_kinds() {
                 f.label
             );
             seen += 1;
+        }
+        if mode != FillMode::Login {
+            assert!(p.username.is_none() && p.password.is_none() && p.totp.is_none());
         }
     }
     assert!(seen > 0);
@@ -653,6 +686,7 @@ fn cards_fill_number_and_code_but_never_the_pin() {
     let card = cards.iter().find(|i| !i.reprompt).unwrap();
     let mut r = req(c, "Mail", "https://pay.test");
     r.item_id = card.id.clone();
+    r.mode = FillMode::Card;
     r.fields = vec![
         FieldKind::CardNumber,
         FieldKind::Cvv,
@@ -701,5 +735,275 @@ fn remember_site_only_for_related() {
     assert!(
         matches!(err, ClientError::InvalidInput { .. }),
         "no quick remember for unrelated sites"
+    );
+}
+
+/// A new login on `host` with extra fields of many kinds, as a user could
+/// enter it.
+fn login_with_extras(c: &dyn Client, host: &str) -> pr_client::ItemView {
+    let f = |kind: FieldKind, label: &str, value: &str, sensitive: bool| FieldDraft {
+        sensitive,
+        ..FieldDraft::new(kind, label, value)
+    };
+    block_on(c.vault().create(ItemDraft {
+        template: "login".into(),
+        name: format!("Extras {host}"),
+        fields: vec![
+            f(FieldKind::Username, "User", "alice", false),
+            f(FieldKind::Password, "Password", "pw-1", true),
+            f(FieldKind::CardNumber, "Card", "4111111111111111", true),
+            f(FieldKind::Cvv, "CVC", "123", true),
+            f(FieldKind::Iban, "IBAN", "DE00123", true),
+            f(FieldKind::Text, "Customer number", "K-42", false),
+            f(FieldKind::Text, "Secret note", "hidden-txt", true),
+            f(FieldKind::Email, "Recovery mail", "r@x.test", false),
+            f(FieldKind::Pin, "PIN", "0000", true),
+            f(FieldKind::Secret, "API", "sk-1", true),
+            f(FieldKind::MonthYear, "Exp", "12/30", false),
+            f(FieldKind::Phone, "Phone", "+49", false),
+        ],
+        uris: vec![UriView {
+            uri: format!("https://{host}"),
+            match_mode: MatchMode::Host,
+        }],
+        tags: Vec::new(),
+        notes: String::new(),
+        favorite: false,
+        reprompt: false,
+        sigil_override: None,
+    }))
+    .unwrap()
+}
+
+/// `04` §6.2 rules 1 and 4: the content script only narrows what the
+/// user's choice in trusted UI allows.
+#[test]
+fn the_mode_from_trusted_ui_decides_what_leaves_the_item() {
+    let c = unlocked();
+    let c = &*c;
+    let item = login_with_extras(c, "acct.shop.test");
+    let id = item.summary.id.clone();
+    let mut r = req(c, "Mail", "https://acct.shop.test");
+    r.item_id = id.clone();
+    let every: Vec<FieldKind> = FieldKind::KNOWN.to_vec();
+    r.fields = every.clone();
+    let p = fill(c, &r).unwrap();
+    assert_eq!(p.username.as_ref().map(SecretString::expose), Some("alice"));
+    assert_eq!(p.password.as_ref().map(SecretString::expose), Some("pw-1"));
+    let got: Vec<(&str, &str)> = p
+        .fields
+        .iter()
+        .map(|f| (f.label.as_str(), f.value.expose()))
+        .collect();
+    assert_eq!(
+        got,
+        [("Customer number", "K-42")],
+        "a login gives only its non-sensitive text besides the three slots"
+    );
+
+    // A page that asks only for card data, or adds hidden `cc-*` inputs to
+    // its login form, gets none from a login.
+    r.fields = vec![FieldKind::CardNumber, FieldKind::Cvv, FieldKind::Iban];
+    let p = fill(c, &r).unwrap();
+    assert!(p.username.is_none() && p.password.is_none() && p.fields.is_empty());
+    r.fields = vec![
+        FieldKind::Username,
+        FieldKind::Password,
+        FieldKind::CardNumber,
+        FieldKind::Cvv,
+        FieldKind::MonthYear,
+    ];
+    let p = fill(c, &r).unwrap();
+    assert!(p.password.is_some() && p.fields.is_empty());
+
+    // The mode must fit the template.
+    for mode in [FillMode::Card, FillMode::Identity] {
+        r.mode = mode;
+        r.fields = every.clone();
+        assert!(matches!(fill(c, &r), Err(ClientError::InvalidInput { .. })));
+    }
+}
+
+#[test]
+fn payment_data_needs_its_own_confirmation() {
+    let c = unlocked();
+    let c = &*c;
+    let cards = block_on(c.vault().list(ListFilter {
+        view: ListView::Cards,
+        ..ListFilter::default()
+    }))
+    .unwrap();
+    let card = cards.iter().find(|i| !i.reprompt).unwrap();
+    let mut r = req(c, "Mail", "https://pay.test");
+    r.item_id = card.id.clone();
+    r.mode = FillMode::Card;
+    r.fields = vec![FieldKind::Text, FieldKind::CardNumber];
+    let list = asked(fill(c, &r));
+    assert_eq!(
+        kinds(&list),
+        [ConfirmationKind::Unrelated, ConfirmationKind::PaymentData]
+    );
+    // The site warning alone does not let payment data out.
+    let mut partial = r.clone();
+    partial.confirmations = vec![list[0].token.clone()];
+    asked(fill(c, &partial));
+    let (_, p) = fill_confirmed(c, &r);
+    assert!(p.fields.iter().any(|f| is_payment(&f.kind)));
+    // Without payment kinds there is no payment warning.
+    r.fields = vec![FieldKind::Text];
+    assert_eq!(kinds(&asked(fill(c, &r))), [ConfirmationKind::Unrelated]);
+}
+
+#[test]
+fn tokens_are_bound_to_mode_kinds_and_dialog_texts() {
+    let c = unlocked();
+    let c = &*c;
+    let mut shop = req(c, "Shop", "https://shop.test");
+    shop.fields = vec![FieldKind::Password];
+    let tokens = |r: &FillRequest| -> Vec<ConfirmationToken> {
+        asked(fill(c, r)).iter().map(|x| x.token.clone()).collect()
+    };
+
+    // A new dialog for the same fill replaces the older tokens.
+    let first = tokens(&shop);
+    let _second = tokens(&shop);
+    let mut stale = shop.clone();
+    stale.confirmations = first;
+    let third = asked(fill(c, &stale));
+    let mut fresh = shop.clone();
+    fresh.confirmations = third.iter().map(|x| x.token.clone()).collect();
+    fill(c, &fresh).unwrap();
+
+    // A token for [password] does not fill [password, username, totp].
+    let mut more = shop.clone();
+    more.fields = LOGIN_FORM.to_vec();
+    more.confirmations = tokens(&shop);
+    asked(fill(c, &more));
+
+    // A token stops counting once the item's address changed: the dialog
+    // named another saved site.
+    let t = tokens(&shop);
+    let v = block_on(c.vault().get(shop.item_id.clone())).unwrap();
+    let mut d = crate::draft_of(&v);
+    d.uris = vec![UriView {
+        uri: "https://pay.shop.test".into(),
+        match_mode: MatchMode::Host,
+    }];
+    block_on(c.vault().update(v.summary.id.clone(), v.revision, d)).unwrap();
+    let mut after = shop.clone();
+    after.confirmations = t;
+    let again = asked(fill(c, &after));
+    assert_eq!(again[0].saved.as_deref(), Some("pay.shop.test"));
+
+    // Lock drops every token.
+    let t = tokens(&shop);
+    block_on(c.lock()).unwrap();
+    block_on(c.unlock_with_password(SecretString::from(crate::fixture().password()))).unwrap();
+    let mut replay = shop.clone();
+    replay.confirmations = t;
+    asked(fill(c, &replay));
+}
+
+#[test]
+fn plain_http_page_frame_and_target_are_named() {
+    let c = unlocked();
+    let c = &*c;
+    // An https frame in a plain-http page.
+    let mut r = req(c, "Mail", "https://www.mail.test");
+    set_web(&mut r, Some("http://portal.test"), None);
+    let list = asked(fill(c, &r));
+    assert_eq!(
+        kinds(&list),
+        [
+            ConfirmationKind::InsecureScheme,
+            ConfirmationKind::CrossOriginFrame
+        ]
+    );
+    assert_eq!(list[0].current, "http://portal.test");
+    // A plain-http frame is named with its scheme and port.
+    let list = asked(fill(c, &req(c, "Intranet", "http://intranet.test:8080")));
+    assert_eq!(
+        kinds(&list),
+        [
+            ConfirmationKind::Unrelated,
+            ConfirmationKind::InsecureScheme
+        ]
+    );
+    assert_eq!(list[1].current, "http://intranet.test:8080");
+    // A cross-site, plain-http form target asks both warnings.
+    let mut r = req(c, "Mail", "https://www.mail.test");
+    set_web(&mut r, None, Some("http://collector.test"));
+    assert_eq!(
+        kinds(&asked(fill(c, &r))),
+        [
+            ConfirmationKind::CrossSiteFormAction,
+            ConfirmationKind::InsecureScheme
+        ]
+    );
+}
+
+#[test]
+fn a_fill_counts_as_a_use_and_carries_the_current_code() {
+    let c = unlocked();
+    let c = &*c;
+    let new = login_with_extras(c, "fresh.shop.test");
+    assert_eq!(new.summary.last_used_at, None);
+    let mut r = req(c, "Mail", "https://fresh.shop.test");
+    r.item_id = new.summary.id.clone();
+    fill(c, &r).unwrap();
+    assert!(item(c, &new.summary.name).last_used_at.is_some());
+
+    // The TOTP slot holds the current code, never the stored secret.
+    let codes = block_on(c.vault().list(ListFilter {
+        view: ListView::Codes,
+        ..ListFilter::default()
+    }))
+    .unwrap();
+    let with_code = codes
+        .iter()
+        .find(|i| !i.reprompt && i.template == "login" && i.host.is_some())
+        .unwrap();
+    let host = with_code.host.clone().unwrap();
+    let mut r = req(c, "Mail", &format!("https://{host}"));
+    r.item_id = with_code.id.clone();
+    r.fields = vec![FieldKind::Totp];
+    let before = block_on(c.totp().code(with_code.id.clone())).unwrap();
+    let (_, p) = fill_confirmed(c, &r);
+    let after = block_on(c.totp().code(with_code.id.clone())).unwrap();
+    let code = p.totp.unwrap();
+    assert!(
+        code.expose() == before.code.expose() || code.expose() == after.code.expose(),
+        "the payload's code is the item's current code"
+    );
+    assert!((6..=8).contains(&code.len()) && code.expose().bytes().all(|b| b.is_ascii_digit()));
+}
+
+#[test]
+fn ip_addresses_and_localhost_match_exactly_only() {
+    let c = unlocked();
+    let c = &*c;
+    block_on(c.vault().create(ItemDraft {
+        template: "login".into(),
+        name: "Local admin".into(),
+        fields: vec![FieldDraft::new(FieldKind::Username, "User", "admin")],
+        uris: vec![UriView {
+            uri: "https://localhost".into(),
+            match_mode: MatchMode::Host,
+        }],
+        tags: Vec::new(),
+        notes: String::new(),
+        favorite: false,
+        reprompt: false,
+        sigil_override: None,
+    }))
+    .unwrap();
+    assert_eq!(
+        level(c, "https://localhost", "Local admin").0,
+        MatchLevel::Hit
+    );
+    assert_eq!(
+        level(c, "https://www.localhost", "Local admin").0,
+        MatchLevel::Unrelated,
+        "no www stripping for localhost"
     );
 }

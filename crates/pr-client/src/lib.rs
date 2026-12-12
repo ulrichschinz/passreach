@@ -80,9 +80,9 @@ pub use api::{
     Vault,
 };
 pub use autofill::{
-    AppIdentity, Candidate, Candidates, Classification, Confirmation, ConfirmationKind,
+    AppIdentity, Candidate, Candidates, Classification, Confirmation, ConfirmationKind, FillMode,
     FillPayload, FillRequest, FillTarget, FillValue, MatchLevel, MismatchReason, Origin, Site,
-    fillable,
+    fillable, is_payment,
 };
 pub use error::{
     ArgValue, ClientError, ConnectionProblem, InvalidReason, MessageArg, NotFoundKind,

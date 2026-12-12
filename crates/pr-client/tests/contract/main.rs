@@ -34,7 +34,10 @@ use std::task::Wake;
 use std::thread::{self, Thread};
 
 use pr_client::fake::FakeClient;
-use pr_client::{Client, ItemSummary, ListFilter, ListView, SecretString};
+use pr_client::{
+    Client, FieldDraft, FieldInput, FieldValue, ItemDraft, ItemSummary, ItemView, ListFilter,
+    ListView, SecretString,
+};
 
 /// States a test needs that the sample vault data cannot express (sync
 /// states). A fixture prepares them on an unlocked client of the sample
@@ -164,4 +167,35 @@ pub fn item(c: &dyn Client, name: &str) -> ItemSummary {
         }
     }
     panic!("sample item {name:?} missing");
+}
+
+/// A draft that rewrites `v` unchanged (sensitive values are kept).
+pub fn draft_of(v: &ItemView) -> ItemDraft {
+    ItemDraft {
+        template: v.summary.template.clone(),
+        name: v.summary.name.clone(),
+        fields: v
+            .fields
+            .iter()
+            .map(|f| FieldDraft {
+                field_id: Some(f.field_id.clone()),
+                kind: f.kind.clone(),
+                label: f.label.clone(),
+                section: f.section.clone(),
+                sensitive: f.sensitive,
+                value: match &f.value {
+                    FieldValue::Plain { value } => {
+                        FieldInput::Set(SecretString::from(value.as_str()))
+                    }
+                    _ => FieldInput::Keep,
+                },
+            })
+            .collect(),
+        uris: v.uris.clone(),
+        tags: v.summary.tags.clone(),
+        notes: v.notes.clone(),
+        favorite: v.summary.favorite,
+        reprompt: v.summary.reprompt,
+        sigil_override: v.sigil_override.clone(),
+    }
 }
