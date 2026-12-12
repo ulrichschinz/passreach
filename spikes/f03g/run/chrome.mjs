@@ -84,6 +84,8 @@ async function openProbe() {
 }
 
 const send = (msg) => tab.evaluate(`f03g.send(${JSON.stringify(msg)})`);
+const rpc = (msg) => tab.evaluate(`f03g.rpc(${JSON.stringify(msg)})`);
+const holdState = async () => (await send({ op: "holdState" })).reply;
 const session = (keys = null) => tab.evaluate(`f03g.session(${JSON.stringify(keys)})`);
 const contexts = async () => (await tab.evaluate("f03g.contexts()")).types;
 
@@ -134,7 +136,9 @@ async function contentScriptAccess() {
 
 async function variants() {
   log(`variants: ${RESTARTS} forced restarts each`);
-  const names = ["plain-session", "split-offscreen", "wrap-offscreen", "wrap-idb", "split-idb", "wrap-memory", "split-memory"];
+  // memory-keepalive and split-memory are expected to lock on a forced stop:
+  // their second part lives only in the worker.
+  const names = ["plain-session", "split-offscreen", "memory-keepalive", "split-idb", "split-memory"];
   const out = {};
   // Baseline: restart cost with no slot at all.
   await send({ op: "lock" });
@@ -148,10 +152,9 @@ async function variants() {
     const u = (await send({ op: "unlock", variant: v })).reply;
     if (u.error) throw new Error(u.error);
     const stored = await session("slot");
-    const storedJson = JSON.stringify(stored);
     const r = {
-      sessionHolds: stored.slot,
-      urkInSessionInPlain: storedJson.includes(u.urkHex),
+      sessionHolds: Object.keys(stored.slot ?? {}),
+      urkInSessionInPlain: JSON.stringify(stored).includes(JSON.stringify(Array.from(Buffer.from(u.urkHex, "hex")))),
       runs: [],
     };
     for (let i = 0; i < RESTARTS; i++) {
@@ -162,7 +165,7 @@ async function variants() {
         contextsWhileStopped: before,
         e2eMs: s.ms,
         unlocked: s.reply.unlocked,
-        sameUrk: s.reply.urkHex === u.urkHex,
+        sameUrk: s.reply.oracle.urkHex === u.urkHex,
         restoreMs: s.reply.restore.restoreMs,
         sinceScriptStartMs: s.reply.restore.sinceScriptStartMs,
         why: s.reply.restore.why,
@@ -223,10 +226,10 @@ async function idle(withPort) {
     sameInstance: false,
     globalCounter: s.reply.counter,
     unlocked: s.reply.unlocked,
-    sameUrk: s.reply.urkHex === u.urkHex,
+    sameUrk: s.reply.oracle.urkHex === u.urkHex,
     restore: s.reply.restore,
   };
-  out.offscreen = (await send({ op: "offscreenPing" })).reply;
+  out.offscreen = (await holdState()).offscreen;
   results[label] = out;
   log(`  stopped after ${out.idleUntilStopMs} ms idle; alarm ${JSON.stringify(out.alarm)}`);
 }
@@ -291,7 +294,7 @@ async function memory() {
   out.withOffscreen = {
     extensionProcesses: extensionProcesses(),
     totalRssKiB: sum(processTree(profile)),
-    offscreenHeap: (await send({ op: "offscreenPing" })).reply,
+    offscreenHeap: (await holdState()).offscreen,
   };
   out.processCount = { without: out.withoutOffscreen.extensionProcesses.length, with: out.withOffscreen.extensionProcesses.length };
   results.memory = out;
@@ -306,47 +309,39 @@ async function diskCheckAndBrowserRestart() {
   const plain = (await send({ op: "unlock", variant: "plain-session" })).reply;
   await send({ op: "markers", ...m });
   // The plain-session URK is copied to a second storage.session key so that
-  // it stays there while the slot is replaced below.
-  const plainKeep = newMarker("PLAINURK");
-  await tab.evaluate(`chrome.storage.session.set({ plain_urk_copy: ${JSON.stringify(plain.urkHex)}, plain_marker: ${JSON.stringify(plainKeep)} })`);
-  // wrap-idb puts a wrapping key into IndexedDB; the next unlock (split-idb)
-  // deletes it again and stores share B there instead.
-  const wrap = (await send({ op: "unlock", variant: "wrap-idb" })).reply;
+  // it stays there while the slot is replaced below (control: storage.session
+  // content must never be found).
+  await tab.evaluate(`chrome.storage.session.set({ plain_urk_copy: ${JSON.stringify(plain.urkHex)} })`);
+  // split-idb: share B in IndexedDB, the rejected fallback (positive control
+  // for "a share on disk is found").
+  const idbU = (await send({ op: "unlock", variant: "split-idb" })).reply;
   await sleep(5000);
-  // Is the "non-extractable" CryptoKey stored in IndexedDB on disk?
-  const wrapIdb = searchTree(profile, {
-    wrapKeyRaw: Buffer.from(wrap.wrapKeyHex, "hex"),
-    wrapKeyHex: wrap.wrapKeyHex,
-    wrapUrkRaw: Buffer.from(wrap.urkHex, "hex"),
-    wrapUrkHex: wrap.urkHex,
-    wrapSlotCt: wrap.slot.ct,
-  });
-  log(`  wrap-idb unlocked: ${fmtHits(wrapIdb.hits)}`);
-  const split = (await send({ op: "unlock", variant: "split-idb" })).reply;
+  const idbHits = searchTree(profile, { idbShareBRaw: Buffer.from(idbU.shareBHex, "hex") });
+  // The chosen variant, with a PIN slot (pepper in the offscreen document).
+  const split = (await send({ op: "unlock", variant: "split-offscreen" })).reply;
+  const pin = (await rpc({ op: "pinSet", pin: "482916" })).reply;
   await sleep(5000);
   const needles = {
     sessionMarker: m.session,
     sessionPlainUrkHex: plain.urkHex,
-    sessionMarker2: plainKeep,
     localMarker: m.local,
     idbMarker: m.idb,
-    deletedWrapKeyRaw: Buffer.from(wrap.wrapKeyHex, "hex"),
-    wrapUrkRaw: Buffer.from(wrap.urkHex, "hex"),
-    wrapUrkHex: wrap.urkHex,
-    wrapSlotCt: wrap.slot.ct,
-    splitShareBRaw: Buffer.from(split.shareB, "hex"),
-    splitShareAHex: split.shareA,
-    splitUrkRaw: Buffer.from(split.urkHex, "hex"),
-    splitUrkHex: split.urkHex,
+    shareARaw: Buffer.from(split.shareAHex, "hex"),
+    shareAHex: split.shareAHex,
+    shareBRaw: Buffer.from(split.shareBHex, "hex"),
+    shareBHex: split.shareBHex,
+    urkRaw: Buffer.from(split.urkHex, "hex"),
+    urkHex: split.urkHex,
+    pinCtRaw: Buffer.from(pin.oracle.pinCtHex, "hex"),
   };
   const out = { what: "every regular file below the --user-data-dir, needles as UTF-8 and UTF-16LE (strings) or raw bytes" };
-  out.wrapIdbUnlocked = wrapIdb;
+  out.splitIdbControl = idbHits;
   out.whileRunning = searchTree(profile, needles);
   await send({ op: "lock" });
   await sleep(5000);
   out.afterLock = searchTree(profile, needles);
-  // Unlocked again before exit, so that the restart below finds an orphaned
-  // share B in IndexedDB without its storage.session half.
+  // Unlocked again before exit (split-idb), so that the restart below finds an
+  // orphaned share B in IndexedDB without its storage.session half.
   await send({ op: "unlock", variant: "split-idb" });
   const offscreenBefore = (await contexts()).includes("OFFSCREEN_DOCUMENT");
   await closeChrome(browser);
@@ -363,7 +358,7 @@ async function diskCheckAndBrowserRestart() {
     offscreenBefore,
     sessionKeysAfter: Object.keys(sess),
     localAfter: Object.keys(await tab.evaluate("f03g.local()")),
-    idbShareOrKeyStillThere: (await send({ op: "idbHasKey" })).reply.hasKey,
+    idbShareStillThere: (await holdState()).idbHold,
     status: (await send({ op: "status" })).reply.restore,
     contexts: await contexts(),
   };
@@ -393,13 +388,103 @@ async function reloadAndUpdate() {
       sessionKeysAfter: Object.keys(sess),
       installed: (await tab.evaluate("f03g.local('installed')")).installed,
       unlocked: s.reply.unlocked,
-      sameUrk: s.reply.urkHex === u.urkHex,
+      sameUrk: s.reply.oracle.urkHex === u.urkHex,
       restore: s.reply.restore,
       contexts: await contexts(),
-      idbShareOrKeyStillThere: (await send({ op: "idbHasKey" })).reply.hasKey,
+      idbShareStillThere: (await holdState()).idbHold,
     };
   }
   results.reloadAndUpdate = out;
+}
+
+// A wrong or missing half never gives a vault: tamper, restart, expect locked
+// and both halves gone (critique round 1: slot was left behind).
+async function failClosed() {
+  log("fail-closed");
+  const out = {};
+  for (const what of ["shareA", "holdB", "holdId", "closeOffscreen", "sessionCleared"]) {
+    const u = (await send({ op: "unlock", variant: "split-offscreen" })).reply;
+    if (what === "sessionCleared") await tab.evaluate("chrome.storage.session.remove('slot')");
+    else await send({ op: "tamper", what });
+    await stopWorker();
+    const s = (await send({ op: "status" })).reply;
+    const hs = await holdState();
+    out[what] = {
+      unlocked: s.unlocked,
+      gotOriginalUrk: s.oracle.urkHex === u.urkHex,
+      why: s.restore.why,
+      slotLeft: s.slotPresent,
+      offscreenStillHoldsB: hs.offscreen?.hasHold ?? false,
+    };
+    log(`  ${what}: ${JSON.stringify(out[what])}`);
+  }
+  await send({ op: "lock" });
+  results.failClosed = out;
+}
+
+// PIN slot with the pepper in the offscreen document.
+async function pinPath() {
+  log("PIN path");
+  const out = {};
+  const u = (await send({ op: "unlock", variant: "split-offscreen" })).reply;
+  out.set = (await rpc({ op: "pinSet", pin: "482916" })).reply;
+  const sess = await session("pin_slot");
+  out.pinSlotKeys = Object.keys(sess.pin_slot ?? {});
+  out.pepperNotInSession = !("pepper" in (sess.pin_slot ?? {}));
+  await send({ op: "idleLock" });
+  await stopWorker();
+  out.wrongAfterRestart = (await rpc({ op: "pinUnlock", pin: "000000" })).reply.why;
+  await stopWorker();
+  const ok = (await rpc({ op: "pinUnlock", pin: "482916" })).reply;
+  out.reunlockAfterRestart = { ok: ok.ok, sameUrk: ok.oracle?.urkHex === u.urkHex, ms: ok.ms };
+  // Five wrong PINs close the path (counter in storage.session and in the
+  // offscreen document).
+  await send({ op: "idleLock" });
+  const tries = [];
+  for (let i = 0; i < 6; i++) tries.push((await rpc({ op: "pinUnlock", pin: `00000${i}` })).reply.why);
+  out.wrongSix = tries;
+  out.afterSix = (await rpc({ op: "pinUnlock", pin: "482916" })).reply.why;
+  // Offscreen document gone: the pepper is gone, the PIN slot is useless.
+  await send({ op: "unlock", variant: "split-offscreen" });
+  await rpc({ op: "pinSet", pin: "482916" });
+  await send({ op: "idleLock" });
+  await send({ op: "offscreenClose" });
+  out.offscreenClosed = (await rpc({ op: "pinUnlock", pin: "482916" })).reply.why;
+  out.pinSlotLeft = Boolean((await session("pin_slot")).pin_slot);
+  await send({ op: "lock" });
+  results.pin = out;
+  log(`  ${JSON.stringify(out.reunlockAfterRestart)} six=${tries.at(-1)} offscreenClosed=${out.offscreenClosed}`);
+}
+
+// Store fallback: memory-keepalive in Chrome. No message for `minutes`; the
+// worker must stay up; after the idle lock it must stop about 30 s later.
+async function keepalive(minutes) {
+  log(`keepalive (memory-keepalive, ${minutes} min, no messages)`);
+  const u = (await send({ op: "unlock", variant: "memory-keepalive" })).reply;
+  const st0 = (await send({ op: "status" })).reply;
+  const tr = sw.transitions.length;
+  const t0 = Date.now();
+  await sleep(minutes * 60000);
+  const stops = sw.transitions.slice(tr).filter((x) => x.status !== "running");
+  const { ka } = await session("ka");
+  const st1 = (await send({ op: "status" })).reply;
+  const out = {
+    minutes,
+    workerTransitionsDuringHold: stops.map((x) => ({ status: x.status, atMs: x.at - t0 })),
+    heartbeat: ka ? { n: ka.n, ageMs: Date.now() - ka.at, sameInstance: ka.instance === st0.instance } : null,
+    after: { sameInstance: st1.instance === st0.instance, unlocked: st1.unlocked, sameUrk: st1.oracle.urkHex === u.urkHex },
+  };
+  await send({ op: "idleLock" });
+  const tl = Date.now();
+  const tr2 = sw.transitions.length;
+  let stoppedAt = null;
+  while (Date.now() - tl < 75000 && !stoppedAt) {
+    await sleep(250);
+    stoppedAt = sw.transitions.slice(tr2).find((x) => x.status === "stopped")?.at ?? null;
+  }
+  out.stoppedAfterIdleLockMs = stoppedAt ? stoppedAt - tl : null;
+  results.keepalive = out;
+  log(`  ${JSON.stringify(out.after)} stops=${stops.length} stoppedAfterIdleLock=${out.stoppedAfterIdleLockMs}`);
 }
 
 // --- Main -----------------------------------------------------------------------
@@ -410,12 +495,15 @@ try {
   await quota();
   await contentScriptAccess();
   await variants();
+  await failClosed();
+  await pinPath();
   await memory();
   if (!QUICK) {
     await idle(false);
     await idle(true);
     await longTasks();
     await offscreenReasons();
+    await keepalive(3);
   }
   await diskCheckAndBrowserRestart();
   await reloadAndUpdate();
@@ -427,6 +515,6 @@ try {
   process.exitCode = 1;
 } finally {
   if (browser) await closeChrome(browser).catch(() => {});
-  const p = saveResults(QUICK ? "chrome-quick" : "chrome", results);
+  const p = saveResults(QUICK ? "round2/chrome-quick" : "round2/chrome", results);
   log(`results: ${p}`);
 }

@@ -105,6 +105,8 @@ async function stop() {
 
 const ev = (expr, timeoutMs) => rdp.evaluate(probe.console, expr, timeoutMs);
 const send = (msg) => ev(`f03g.send(${JSON.stringify(msg)})`);
+const rpc = (msg) => ev(`f03g.rpc(${JSON.stringify(msg)})`);
+const holdState = async () => (await send({ op: "holdState" })).reply;
 const session = (keys = null) => ev(`f03g.session(${JSON.stringify(keys)})`);
 const contexts = async () => (await ev("f03g.contexts()")).types ?? null;
 const bgStatus = async () => (await rdp.addonDescriptor(ADDON_ID))?.backgroundScriptStatus ?? null;
@@ -133,7 +135,7 @@ async function quota() {
 
 async function contentScriptAccess() {
   log("content-script access");
-  await send({ op: "unlock", variant: "split-idb" });
+  await send({ op: "unlock", variant: "memory-keepalive" });
   const server = await startPageServer();
   const out = {};
   try {
@@ -155,7 +157,9 @@ async function contentScriptAccess() {
 
 async function variants() {
   log(`variants: ${RESTARTS} forced restarts each`);
-  const names = ["plain-session", "wrap-idb", "split-idb", "wrap-memory", "split-memory"];
+  // memory-keepalive (the Firefox choice) and split-memory are expected to
+  // lock on a forced stop: the URK / share B lives only in the event page.
+  const names = ["plain-session", "memory-keepalive", "split-idb", "split-memory"];
   const out = {};
   await send({ op: "lock" });
   const base = [];
@@ -168,14 +172,18 @@ async function variants() {
     const u = (await send({ op: "unlock", variant: v })).reply;
     if (u.error) throw new Error(u.error);
     const stored = await session("slot");
-    const r = { sessionHolds: stored.slot, urkInSessionInPlain: JSON.stringify(stored).includes(u.urkHex), runs: [] };
+    const r = {
+      sessionHolds: Object.keys(stored.slot ?? {}),
+      urkInSessionInPlain: JSON.stringify(stored).includes(JSON.stringify(Array.from(Buffer.from(u.urkHex, "hex")))),
+      runs: [],
+    };
     for (let i = 0; i < RESTARTS; i++) {
       await stopBackground();
       const s = await send({ op: "status" });
       r.runs.push({
         e2eMs: s.ms,
         unlocked: s.reply.unlocked,
-        sameUrk: s.reply.urkHex === u.urkHex,
+        sameUrk: s.reply.oracle.urkHex === u.urkHex,
         restoreMs: s.reply.restore.restoreMs,
         sinceScriptStartMs: s.reply.restore.sinceScriptStartMs,
         why: s.reply.restore.why,
@@ -234,7 +242,7 @@ async function idle(withPort) {
   out.afterRestart = {
     globalCounter: s.reply.counter,
     unlocked: s.reply.unlocked,
-    sameUrk: s.reply.urkHex === u.urkHex,
+    sameUrk: s.reply.oracle.urkHex === u.urkHex,
     restore: s.reply.restore,
   };
   results[label] = out;
@@ -274,48 +282,34 @@ async function diskCheckAndBrowserRestart() {
   const m = { session: newMarker("SESS"), local: newMarker("LOCAL"), idb: newMarker("IDB") };
   const plain = (await send({ op: "unlock", variant: "plain-session" })).reply;
   await send({ op: "markers", ...m });
-  // The plain-session URK is copied to a second storage.session key so that
-  // it stays there while the slot is replaced below.
-  const plainKeep = newMarker("PLAINURK");
-  await ev(`browser.storage.session.set({ plain_urk_copy: ${JSON.stringify(plain.urkHex)}, plain_marker: ${JSON.stringify(plainKeep)} })`);
-  // wrap-idb puts a wrapping key into IndexedDB; the next unlock (split-idb)
-  // deletes it again and stores share B there instead.
-  const wrap = (await send({ op: "unlock", variant: "wrap-idb" })).reply;
+  // Control: storage.session content must never be found on disk.
+  await ev(`browser.storage.session.set({ plain_urk_copy: ${JSON.stringify(plain.urkHex)} })`);
+  // split-idb (rejected): share B in IndexedDB, found on disk (positive control).
+  const idbU = (await send({ op: "unlock", variant: "split-idb" })).reply;
   await sleep(5000);
-  // Is the "non-extractable" CryptoKey stored in IndexedDB on disk?
-  const wrapIdb = searchTree(profile, {
-    wrapKeyRaw: Buffer.from(wrap.wrapKeyHex, "hex"),
-    wrapKeyHex: wrap.wrapKeyHex,
-    wrapUrkRaw: Buffer.from(wrap.urkHex, "hex"),
-    wrapUrkHex: wrap.urkHex,
-    wrapSlotCt: wrap.slot.ct,
-  });
-  log(`  wrap-idb unlocked: ${fmtHits(wrapIdb.hits)}`);
-  const split = (await send({ op: "unlock", variant: "split-idb" })).reply;
+  const idbControl = searchTree(profile, { idbShareBRaw: Buffer.from(idbU.shareBHex, "hex") });
+  // The chosen design: URK only in event-page memory, PIN slot in storage.session.
+  const mk = (await send({ op: "unlock", variant: "memory-keepalive" })).reply;
+  const pin = (await rpc({ op: "pinSet", pin: "482916" })).reply;
   await sleep(5000);
   const needles = {
     sessionMarker: m.session,
     sessionPlainUrkHex: plain.urkHex,
-    sessionMarker2: plainKeep,
     localMarker: m.local,
     idbMarker: m.idb,
-    deletedWrapKeyRaw: Buffer.from(wrap.wrapKeyHex, "hex"),
-    wrapUrkRaw: Buffer.from(wrap.urkHex, "hex"),
-    wrapUrkHex: wrap.urkHex,
-    wrapSlotCt: wrap.slot.ct,
-    splitShareBRaw: Buffer.from(split.shareB, "hex"),
-    splitShareAHex: split.shareA,
-    splitUrkRaw: Buffer.from(split.urkHex, "hex"),
-    splitUrkHex: split.urkHex,
+    urkRaw: Buffer.from(mk.urkHex, "hex"),
+    urkHex: mk.urkHex,
+    pinCtRaw: Buffer.from(pin.oracle.pinCtHex, "hex"),
+    deletedIdbShareBRaw: Buffer.from(idbU.shareBHex, "hex"),
   };
   const out = { what: "every regular file below the profile directory, mozLz4 files also decompressed; needles as UTF-8 and UTF-16LE (strings) or raw bytes" };
-  out.wrapIdbUnlocked = wrapIdb;
+  out.splitIdbControl = idbControl;
   out.whileRunning = searchTree(profile, needles);
   await send({ op: "lock" });
   await sleep(5000);
   out.afterLock = searchTree(profile, needles);
-  // Unlocked again before exit, so that the restart below finds an orphaned
-  // share B in IndexedDB without its storage.session half.
+  // Unlocked again before exit (split-idb), so that the restart below finds an
+  // orphaned share B in IndexedDB without its storage.session half.
   await send({ op: "unlock", variant: "split-idb" });
   await stop();
   out.afterExit = searchTree(profile, needles);
@@ -334,7 +328,7 @@ async function diskCheckAndBrowserRestart() {
     installedRecord: sess.installed ?? null,
     sessionKeysAfter: Object.keys(sess),
     localAfter: Object.keys(await ev("f03g.local()")),
-    idbShareOrKeyStillThere: (await send({ op: "idbHasKey" })).reply.hasKey,
+    idbShareStillThere: (await holdState()).idbHold,
     status: (await send({ op: "status" })).reply.restore,
   };
   await send({ op: "lock" });
@@ -363,9 +357,9 @@ async function reloadAndUpdate() {
       sessionKeysAfter: Object.keys(sess),
       installed: (await ev("f03g.local('installed')")).installed,
       unlocked: s.reply.unlocked,
-      sameUrk: s.reply.urkHex === u.urkHex,
+      sameUrk: s.reply.oracle.urkHex === u.urkHex,
       restore: s.reply.restore,
-      idbShareOrKeyStillThere: (await send({ op: "idbHasKey" })).reply.hasKey,
+      idbShareStillThere: (await holdState()).idbHold,
     };
   }
   results.reloadAndUpdate = out;
@@ -394,6 +388,137 @@ async function persistentFlag() {
   log(`  stoppedAfter=${results.persistentFlag.stoppedAfterMs} warnings=${JSON.stringify(d?.warnings)}`);
 }
 
+// Firefox 162: when does a woken event page stop? (Found while building the
+// endurance test: the waking event did not arm the idle timer.)
+async function wakeIdle() {
+  log("wake/idle timing");
+  const out = {};
+  const poll = async (ms) => {
+    const t = Date.now();
+    while (Date.now() - t < ms) {
+      if ((await bgStatus()) === "STOPPED") return Date.now() - t;
+      await sleep(250);
+    }
+    return null;
+  };
+  await send({ op: "ping" });
+  out.runningPageStopsAfterMs = await poll(45000);
+  await send({ op: "ping" }); // wakes the page
+  out.wokenPageStopsAfterMs = await poll(45000);
+  await send({ op: "ping" }); // next event to the woken page
+  out.afterNextEventStopsAfterMs = await poll(45000);
+  results.wakeIdle = out;
+  log(`  ${JSON.stringify(out)}`);
+}
+
+// The chosen design over a few minutes (the 2-hour run is endurance-firefox.mjs).
+async function keepalive(minutes) {
+  log(`keepalive (memory-keepalive, ${minutes} min, no messages)`);
+  const u = (await send({ op: "unlock", variant: "memory-keepalive" })).reply;
+  const st0 = (await send({ op: "status" })).reply;
+  const t0 = Date.now();
+  const states = [];
+  while (Date.now() - t0 < minutes * 60000) {
+    await sleep(2000);
+    const s = await bgStatus();
+    if (states.at(-1)?.s !== s) states.push({ s, atMs: Date.now() - t0 });
+  }
+  const { ka } = await session("ka");
+  const st1 = (await send({ op: "status" })).reply;
+  results.keepalive = {
+    minutes,
+    backgroundStates: states,
+    heartbeat: ka ? { n: ka.n, ageMs: Date.now() - ka.at, sameInstance: ka.instance === st0.instance } : null,
+    after: { sameInstance: st1.instance === st0.instance, unlocked: st1.unlocked, sameUrk: st1.oracle.urkHex === u.urkHex },
+  };
+  await send({ op: "idleLock" });
+  log(`  ${JSON.stringify(results.keepalive.after)} states=${JSON.stringify(states)}`);
+}
+
+// Page death means lock; the PIN slot (storage.session, no pepper) re-unlocks.
+async function pinPath() {
+  log("PIN path");
+  const out = {};
+  const u = (await send({ op: "unlock", variant: "memory-keepalive" })).reply;
+  out.set = (await rpc({ op: "pinSet", pin: "482916" })).reply;
+  out.pinSlotKeys = Object.keys((await session("pin_slot")).pin_slot ?? {});
+  await stopBackground();
+  const s = (await send({ op: "status" })).reply;
+  out.afterPageDeath = { unlocked: s.unlocked, why: s.restore.why, pinSlotPresent: s.pinSlotPresent };
+  await stopBackground();
+  out.wrongAfterRestart = (await rpc({ op: "pinUnlock", pin: "000000" })).reply.why;
+  await stopBackground();
+  const ok = (await rpc({ op: "pinUnlock", pin: "482916" })).reply;
+  const st = (await send({ op: "status" })).reply;
+  out.reunlock = { ok: ok.ok, sameUrk: ok.oracle?.urkHex === u.urkHex, keepaliveRunning: st.keepalive, ms: ok.ms };
+  await send({ op: "idleLock" });
+  const tries = [];
+  for (let i = 0; i < 6; i++) tries.push((await rpc({ op: "pinUnlock", pin: `00000${i}` })).reply.why);
+  out.wrongSix = tries;
+  out.afterSix = (await rpc({ op: "pinUnlock", pin: "482916" })).reply.why;
+  await send({ op: "lock" });
+  results.pin = out;
+  log(`  ${JSON.stringify(out.afterPageDeath)} ${JSON.stringify(out.reunlock)} six=${out.afterSix}`);
+}
+
+// Content scripts and other extension pages against the chosen design.
+async function attacks() {
+  log("attacks");
+  const out = {};
+  const u = (await send({ op: "unlock", variant: "memory-keepalive" })).reply;
+  // An extension page (XSS) can reach the event page's window: documented
+  // residual, same as asking the background for vault data.
+  out.extensionPageGetBackgroundPage = await ev(
+    `(() => { const w = browser.extension.getBackgroundPage(); return w ? { reachable: true, urkGlobal: typeof w.urk } : { reachable: false }; })()`,
+  );
+  const server = await startPageServer();
+  try {
+    const page = await ctx.newPage();
+    await page.goto(server.url);
+    await page.waitForFunction(() => document.documentElement.hasAttribute("data-f03g"), null, { timeout: 10000 });
+    out.contentScript = JSON.parse(await page.evaluate(() => document.documentElement.getAttribute("data-f03g")));
+    await page.close();
+  } catch (e) {
+    out.contentScriptError = String(e?.message ?? e).split("\n")[0];
+  } finally {
+    await server.close();
+  }
+  const st = (await send({ op: "status" })).reply;
+  out.stillUnlocked = st.unlocked && st.oracle.urkHex === u.urkHex;
+  await send({ op: "lock" });
+  results.attacks = out;
+}
+
+// Crash while unlocked (critique ff-critic.mjs "linger"): SIGKILL the browser
+// and search the profile for the URK and the PIN slot.
+async function crashWhileUnlocked() {
+  log("crash while unlocked");
+  const u = (await send({ op: "unlock", variant: "memory-keepalive" })).reply;
+  const pin = (await rpc({ op: "pinSet", pin: "482916" })).reply;
+  await sleep(3000);
+  const { execFileSync } = await import("node:child_process");
+  const pids = execFileSync("pgrep", ["-f", profile], { encoding: "utf8" }).trim().split("\n").filter(Boolean);
+  for (const pid of pids) {
+    try {
+      process.kill(Number(pid), "SIGKILL");
+    } catch {
+      // gone
+    }
+  }
+  await sleep(2000);
+  rdp = null;
+  ctx = null;
+  results.crash = {
+    killed: pids.length,
+    disk: searchTree(profile, {
+      urkRaw: Buffer.from(u.urkHex, "hex"),
+      urkHex: u.urkHex,
+      pinCtRaw: Buffer.from(pin.oracle.pinCtHex, "hex"),
+    }),
+  };
+  log(`  ${fmtHits(results.crash.disk.hits)}`);
+}
+
 // --- Main -----------------------------------------------------------------------
 
 try {
@@ -402,15 +527,20 @@ try {
   await quota();
   await contentScriptAccess();
   await variants();
+  await pinPath();
+  await attacks();
   await memory();
   if (!QUICK) {
     await idle(false);
     await idle(true);
     await longTasks();
+    await wakeIdle();
+    await keepalive(3);
   }
   await diskCheckAndBrowserRestart();
   await reloadAndUpdate();
   if (!QUICK) await persistentFlag();
+  await crashWhileUnlocked();
   results.finished = new Date().toISOString();
 } catch (e) {
   results.error = String(e?.stack ?? e);
@@ -418,6 +548,6 @@ try {
   process.exitCode = 1;
 } finally {
   await stop().catch(() => {});
-  const p = saveResults(QUICK ? "firefox-quick" : "firefox", results);
+  const p = saveResults(QUICK ? "round2/firefox-quick" : "round2/firefox", results);
   log(`results: ${p}`);
 }
