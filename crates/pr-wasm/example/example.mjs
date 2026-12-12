@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: PassReach contributors
 // SPDX-License-Identifier: MPL-2.0
 
-// Loads target/wasm-pkg (built by `just wasm`) and lists the fake vault.
+// Loads target/wasm-pkg-fake (built by `just wasm-fake`) and lists the fake
+// vault.
 // Only textContent and data: URLs are used; no HTML is parsed from values.
 
-import init, { WasmClient } from "../../../target/wasm-pkg/pr_wasm.js";
+import init, { WasmClient } from "../../../target/wasm-pkg-fake/pr_wasm.js";
 
 await init();
 const client = WasmClient.fake("locked");

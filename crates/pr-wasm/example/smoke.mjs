@@ -2,38 +2,50 @@
 // SPDX-License-Identifier: MPL-2.0
 
 // Node smoke test of the WASM bindings against the fake (F-04, ADR 0575).
-// Run after `just wasm`:  node crates/pr-wasm/example/smoke.mjs [pkg-dir]
+// Run with `just wasm-smoke` (or after `just wasm-fake`:
+// node crates/pr-wasm/example/smoke.mjs target/wasm-pkg-fake).
 // It checks that the bindings load, that values cross the boundary in the
-// shape of the generated TypeScript declarations, and that errors reject
-// with `code` and the I-01 `message`.
+// shape of the generated TypeScript declarations, that errors reject with a
+// PassReachError, that hostile input from JavaScript is refused, and that
+// large attachments cross as Uint8Array in reasonable time.
 
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import assert from "node:assert/strict";
 
-const pkg = resolve(process.argv[2] ?? "target/wasm-pkg");
+const pkg = resolve(process.argv[2] ?? "target/wasm-pkg-fake");
 const mod = await import(pathToFileURL(resolve(pkg, "pr_wasm.js")).href);
 mod.initSync({ module: await readFile(resolve(pkg, "pr_wasm_bg.wasm")) });
-const { WasmClient, parseOrigin } = mod;
+const { WasmClient, parseOrigin, isPassReachError } = mod;
 
 const c = WasmClient.fake("locked");
 assert.equal(c.status().lock, "locked");
 
-// Errors reject with the serialized ClientError plus code and message.
+// Errors reject with a PassReachError: errorCode, the error data and the
+// I-01 user message.
 await assert.rejects(c.vaultList({ view: "all", tag: undefined, template: undefined, sort: "name" }), (e) => {
-  assert.equal(e.kind, "locked");
-  assert.equal(e.code, "Locked");
-  assert.equal(e.message.id, "lock-title");
+  assert.ok(e instanceof Error && isPassReachError(e));
+  assert.equal(e.name, "PassReachError");
+  assert.equal(e.errorCode, "Locked");
+  assert.equal(e.error.kind, "locked");
+  assert.equal(e.userMessage.id, "lock-title");
+  assert.equal(typeof e.message, "string");
   return true;
 });
-await assert.rejects(c.unlockWithPassword("wrong"), (e) => e.kind === "wrongPassword" && e.attempts === 1);
+await assert.rejects(c.unlockWithPassword("wrong"), (e) => e.error.kind === "wrongPassword" && e.error.attempts === 1);
 
 const events = c.events();
 const status = await c.unlockWithPassword(WasmClient.fakePassword());
 assert.equal(status.lock, "unlocked");
 assert.ok(status.pendingWrites > 0);
 assert.equal((await events.next()).kind, "statusChanged");
+
+// A server error code is not overwritten by the binding.
+c.fakeFailNext({ kind: "server", code: "Teapot" });
+await assert.rejects(c.healthReport(), (e) => e.errorCode === "Server" && e.error.code === "Teapot");
+c.fakeFailNext({ kind: "quotaExceeded" });
+await assert.rejects(c.healthReport(), (e) => e.errorCode === "QuotaExceeded");
 
 const items = await c.vaultList({ view: "all", sort: "name" });
 assert.ok(items.length > 150, `listed ${items.length} items`);
@@ -48,12 +60,34 @@ const secret = await c.vaultReveal(pw.value.handle);
 assert.equal(typeof secret, "string");
 assert.ok(secret.length > 0);
 
-const cands = await c.autofillCandidates(parseOrigin("https://www.mail.test"));
+const web = (o) => ({ kind: "web", origin: parseOrigin(o), url: undefined });
+const cands = await c.autofillCandidates(web("https://www.mail.test"));
 assert.ok(cands.hits.some((x) => x.item.name === "Mail"));
-await assert.rejects(
-  c.autofillFillPayload({ itemId: mail.id, frame: parseOrigin("http://www.mail.test"), confirmed: [] }),
-  (e) => e.kind === "confirmationRequired" && e.confirmation === "insecureScheme",
-);
+
+// Filling: tokens, not kinds; only the requested field kinds.
+const target = (frame) => ({ kind: "web", frame: parseOrigin(frame), top: undefined, formAction: undefined, url: undefined });
+const request = { itemId: mail.id, target: target("http://www.mail.test"), fields: ["username", "password"], confirmations: [] };
+let tokens;
+await assert.rejects(c.autofillFillPayload(request), (e) => {
+  assert.equal(e.error.kind, "confirmationRequired");
+  assert.deepEqual(e.error.confirmations.map((x) => x.kind), ["insecureScheme"]);
+  tokens = e.error.confirmations.map((x) => x.token);
+  return true;
+});
+const payload = await c.autofillFillPayload({ ...request, confirmations: tokens });
+assert.equal(typeof payload.password, "string");
+await assert.rejects(c.autofillFillPayload({ ...request, confirmations: tokens }), (e) => e.errorCode === "ConfirmationRequired");
+
+// Hostile origins from JavaScript are refused before any check.
+for (const frame of [{ scheme: "data", host: "x" }, { scheme: "", host: "" }, { scheme: "https", host: "a b" }]) {
+  await assert.rejects(
+    c.autofillFillPayload({ ...request, target: { kind: "web", frame, top: undefined, formAction: undefined, url: undefined } }),
+    (e) => e.errorCode === "InvalidInput",
+  );
+}
+assert.throws(() => parseOrigin("null"), (e) => isPassReachError(e));
+const normalised = await c.autofillClassify({ kind: "web", origin: { scheme: "https", host: "www.mail.test", port: 443 } }, mail.id);
+assert.equal(normalised.level, "hit", "port 443 is the default port");
 
 const created = await c.vaultCreate({
   template: "login",
@@ -64,20 +98,41 @@ const created = await c.vaultCreate({
   notes: "",
   favorite: false,
   reprompt: false,
+  sigilOverride: { text: "JS", color: 4 },
 });
 assert.equal(created.summary.name, "From JS");
+assert.equal(created.summary.sigil.custom.text, "JS");
 
+// Attachments cross as Uint8Array, also large ones.
 const att = await c.vaultAddAttachment(created.summary.id, "a.bin", new Uint8Array([1, 2, 3]));
 assert.equal(att.size, 3);
-assert.deepEqual(Array.from(await c.vaultAttachment(created.summary.id, att.id)), [1, 2, 3]);
+const back = await c.vaultAttachment(created.summary.id, att.id);
+assert.ok(back instanceof Uint8Array);
+assert.deepEqual(Array.from(back), [1, 2, 3]);
+const big = new Uint8Array(64 * 1024 * 1024);
+big[big.length - 1] = 7;
+const t0 = performance.now();
+const bigAtt = await c.vaultAddAttachment(created.summary.id, "big.bin", big);
+const bigBack = await c.vaultAttachment(created.summary.id, bigAtt.id);
+const ms = performance.now() - t0;
+assert.equal(bigBack.length, big.length);
+assert.equal(bigBack[big.length - 1], 7);
+assert.ok(ms < 5000, `64 MiB attachment round trip took ${ms.toFixed(0)} ms`);
 
 assert.ok(c.sigil("web", "mail.test", 32).startsWith("<svg"));
 assert.ok(c.homeSeal(64, true).startsWith("<svg"));
 assert.equal((await c.templatesList()).length, 11);
 
-c.fakeSetTrust({ kind: "serverUntrusted", reason: "rollback" });
-await assert.rejects(c.syncNow(), (e) => e.kind === "serverUntrusted" && e.message.id === "conn-rollback-body");
-c.fakeFailNext({ kind: "offline" });
-await assert.rejects(c.healthReport(), (e) => e.code === "Offline");
+// Pairing as the existing device.
+const offer = await c.devicesStartPairing();
+c.fakeSimulateNewDevice(offer.id);
+const pairing = await c.devicesPairingStatus(offer.id);
+assert.equal(pairing.peer.safetyNumber.split(" ").length, 6);
+assert.equal((await c.devicesConfirmPairing(offer.id, true)).name, pairing.peer.name);
 
-console.log(`pr-wasm smoke: ok (${items.length} items listed)`);
+c.fakeSetTrust({ kind: "serverUntrusted", reason: "rollback" });
+await assert.rejects(c.syncNow(), (e) => e.error.kind === "serverUntrusted" && e.userMessage.id === "conn-rollback-body");
+c.fakeFailNext({ kind: "offline" });
+await assert.rejects(c.healthReport(), (e) => e.errorCode === "Offline");
+
+console.log(`pr-wasm smoke: ok (${items.length} items listed, 64 MiB attachment in ${ms.toFixed(0)} ms)`);

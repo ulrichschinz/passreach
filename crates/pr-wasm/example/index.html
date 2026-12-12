@@ -5,10 +5,11 @@ SPDX-License-Identifier: MPL-2.0
 -->
 <!--
   Example page for the F-04 acceptance: loads the WASM bindings and lists
-  the fake vault. Build with `just wasm`, then serve the repository root,
+  the fake vault. Build with `just wasm-fake`, then serve the repository root,
   e.g. `python3 -m http.server 8000`, and open
   http://localhost:8000/crates/pr-wasm/example/
   The page is a developer check, not product UI (that is E-00, after 09).
+  `just wasm-example` loads it in headless Chromium.
 -->
 <html lang="en">
   <head>

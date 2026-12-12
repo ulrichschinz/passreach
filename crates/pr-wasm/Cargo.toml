@@ -14,10 +14,11 @@ publish.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [features]
-# Until the real client exists (C-07) the bindings expose only the fake
-# (ADR 0576, ADR 0575); C-07 adds the real constructor and drops this
-# default.
-default = ["fake"]
+# The fake constructor and switches (ADR 0576). Never a default: release
+# builds must not contain the fake (`just wasm` builds without it and
+# `tools/ci/check-no-fake.sh` checks the artifact); the example page and
+# the smoke test build with it (`just wasm-fake`). C-07 adds the real
+# constructor.
 fake = ["pr-client/fake"]
 
 [dependencies]
