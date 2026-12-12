@@ -233,10 +233,15 @@ design:
 design-check:
     node design/build.mjs --check
 
-# No hex colours or px values in components outside the tokens (docs/09 §11 point 5); the self-test plants faults first.
+# No raw colours, lengths or durations in the extension outside the tokens (docs/09 §11 point 5); the self-test plants faults first.
 design-lint:
     node design/check-ui-values.mjs --self-test
-    node design/check-ui-values.mjs {{ ext }}/src
+    node design/check-ui-values.mjs {{ ext }}
+
+# Re-render the pattern book's demo sigils and home seals with pr-sigil (D-02).
+demo-sigils:
+    cargo run -q -p pr-sigil --example render target/sigil-preview
+    node design/demo-sigils.mjs target/sigil-preview
 
 # Rebuild the WOFF2 font subsets (downloads, checks SHA-256, pinned fonttools in a venv below target/).
 fonts:

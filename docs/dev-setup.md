@@ -147,8 +147,8 @@ Homebrew 7.0.20
 | `just lint-config` / `just npm-pins` | lint policy and exact npm pins are in place (ADR 0005) |
 | `just ext-dev [firefox\|chromium]` | rebuild on change and run the extension in a browser |
 | `just reuse` | licence and copyright information for every file |
-| `just design` / `design-check` / `design-lint` | regenerate `design/dist` from `design/tokens.json` / check it is current and contrast holds / no hex or px in components (ADRs 0440, 0444) |
-| `just fonts` / `just icons` | rebuild font subsets (pinned fonttools in a venv below `target/`) / the icon sprite; need the network, not part of `ci` |
+| `just design` / `design-check` / `design-lint` | regenerate `design/dist` from `design/tokens.json` / check it is current and contrast holds / no raw colours, lengths or durations in the extension (ADRs 0440, 0444) |
+| `just fonts` / `just icons` / `just demo-sigils` | rebuild font subsets (pinned fonttools in a venv below `target/`) / the icon sprite / the pattern book's sigils from pr-sigil; not part of `ci` |
 | `just vectors`, `just soak`, `just fuzz-long` | placeholders until their work packages land; they succeed and say so |
 
 `just deny`, `just audit` and the first `cargo` call need network access
