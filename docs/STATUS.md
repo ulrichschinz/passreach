@@ -36,11 +36,11 @@ States: `open` · `building` · `in critique` · `done`. Dates are ISO.
 | D-01 Design tokens + pattern book | in critique | 1 | fix round 1 done; design critique round 2 next; needs 35 I-01 IDs | 2026-12-12 |
 | D-02 pr-sigil | done (merged) | 1 | 99.3 % coverage; vectors native+WASM (WASM not yet in CI, F-06). Tile-colour bias accepted as specified (ADR 0405) | 2026-12-12 |
 | I-01 Languages | done (merged) | 2 | 150 messages de/en, one source for Rust and TS (golden file), wording check incl. Du-form, terms, Duden ellipsis. D-01 must adopt its message IDs | 2026-12-12 |
-| T-03 Test sites | done (merged) | 3 | 81 form + 20 attack pages on `.test` hosts; SCR-02 (fill rules) to apply before E-05. Open: `trigger` key for fill cases, loot-script check (both for T-04); Firefox pass not in `check.mjs`; T-03b held-back pages still to write | 2026-12-12 |
+| T-03 Test sites | done (merged) | 3 | 81 form + 20 attack pages on `.test` hosts; SCR-02 (fill rules) to apply before E-05. Tooling fixes merged (check fails closed, fixed ports, busy-port report, README: scoring, auto-send, `existing`). Open: `trigger` key for fill cases, loot-script check (both for T-04); Firefox pass not in `check.mjs`; a missing browser binary fails with a stack trace instead of a clean message | 2026-12-12 |
 
 | C-01 pr-crypto | building | 0 | paused at usage limit; branch c01-pr-crypto | 2026-12-12 |
 | C-02 pr-format | building | 0 | paused at usage limit; branch c02-pr-format | 2026-12-12 |
-| T-03b Held-back pages | in critique | 1 | branch t03b-heldback-pages, never merged to main | 2026-12-12 |
+| T-03b Held-back pages | done (not merged, on purpose) | 2 | 22 form + 5 attack pages on branch `t03b-heldback-pages`; it must never reach main. Round 2 passed. Open minors for T-04: reason for the Mehlwerk e-mail classification, less common hiding methods, a CI path guard against `tests/sites-heldback/` on main | 2026-12-12 |
 
 Later packages are added when their batch starts (plan §10).
 
@@ -64,7 +64,7 @@ Cross-document amendments still to apply (from the F-03c critique round 2): ADR 
 
 ## Orchestration note
 
-All agents run on Opus 5.5. A local usage watcher (untracked, `.claude/limit-watch/`) pauses all agents at 90 % of the 5-hour or 7-day limit and resumes them after the reset.
+Builders and all security and design critiques run on Opus 5.5; low-risk critiques and re-checks on Sonnet 5.5. A local usage watcher (untracked, `.claude/limit-watch/`) pauses all agents at 90 % of the 5-hour or 7-day limit and resumes them after the reset.
 
 ## Prepared outward steps (not executed)
 
