@@ -148,14 +148,22 @@ wasm:
     wasm-bindgen --target web --out-dir {{ wasm_out }} target/wasm32-unknown-unknown/release/pr_wasm.wasm
     @ls -l {{ wasm_out }}
 
-# Run every registered vector suite natively, as wasm32-wasip1 in Node and in
-# headless Chromium and Firefox, compare the reports and run the negative
-# control (ADR 0010, tools/vectors/README.md). `targets` is a comma list of
-# native, node, chromium, firefox.
+# The one entry point for test vectors (ADR 0010, tools/vectors/README.md):
+# every registered pr-vectors suite natively, as wasm32-wasip1 in Node and in
+# headless Chromium and Firefox, with identical reports and the negative
+# control; then the check that every vector file is read by something, and
+# the external harnesses of tools/vectors/external.json. `targets` is a
+# comma list of native, node, chromium, firefox (pr-vectors only).
 vectors targets="native,node,chromium,firefox": ext-browsers
     cargo build --package pr-vectors --release --locked
     cargo build --package pr-vectors --target wasm32-wasip1 --release --locked
     node tools/vectors/js/run.mjs --targets {{ targets }} --native target/release/pr-vectors --wasm target/wasm32-wasip1/release/pr-vectors.wasm
+    node tools/vectors/js/external.mjs --native target/release/pr-vectors --just "{{ just_executable() }}"
+
+# Self-test entry of tools/vectors/external.json: an external harness that
+# runs the example suite natively.
+vectors-external-selftest:
+    cargo run --quiet --package pr-vectors --release --locked -- run --suite example/sha2
 
 # --- Extension -----------------------------------------------------------------
 

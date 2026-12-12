@@ -1,0 +1,13 @@
+{
+  "format": "pr-vectors-external/1",
+  "description": "Vector harnesses outside pr-vectors that `just vectors` runs after the shared harness, and vector files no harness reads. Rules: tools/vectors/README.md, section 'External harnesses'.",
+  "harnesses": [
+    {
+      "name": "self-test",
+      "recipe": "vectors-external-selftest",
+      "covers": [],
+      "why": "Keeps the external path exercised while no crate needs it: runs the example suite natively through a separate just recipe."
+    }
+  ],
+  "ignore": []
+}
