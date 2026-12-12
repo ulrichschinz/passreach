@@ -278,6 +278,32 @@ wire! {
 }
 
 wire! {
+    /// The user's own sign for an item instead of the computed sigil
+    /// (`sigil_override`, `spec/protocol.md` §7.1 key 16, `09` §5): one or
+    /// two letters or a symbol name on a tile colour.
+    #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+    pub struct SigilOverride {
+        /// One or two letters, or the name of a symbol of the symbol set
+        /// (1–16 bytes).
+        pub text: String,
+        /// The tile colour index (`09` §2.3, 0–11).
+        pub color: u8,
+    }
+}
+
+impl SigilOverride {
+    /// Number of tile colours (`09` §2.3).
+    pub const COLORS: u8 = 12;
+
+    /// Whether the override can be stored (`spec/cddl/30-item.cddl`).
+    pub fn is_valid(&self) -> bool {
+        (1..=16).contains(&self.text.len())
+            && !self.text.chars().any(char::is_control)
+            && self.color < Self::COLORS
+    }
+}
+
+wire! {
     /// What the sigil of an item is computed from (`09` §5).
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct SigilRef {
@@ -285,6 +311,9 @@ wire! {
         pub kind: SigilKind,
         /// The key: registrable domain, package name, or item id in hex.
         pub key: String,
+        /// The user's own sign; if set, the UI shows it instead of the
+        /// computed sigil.
+        pub custom: Option<SigilOverride>,
     }
 }
 
@@ -337,9 +366,11 @@ wire! {
         pub has_conflict: bool,
         /// Has local changes the server has not accepted yet.
         pub pending: bool,
-        /// Item state `Damaged` (`spec/errors.md` §2): a record written by
-        /// this device could not be opened; the previous revision is shown
-        /// as "damaged (by device X)".
+        /// Item state `Damaged` (`spec/errors.md` §2): the latest record of
+        /// the item, from a validly signed commit, does not open or is not a
+        /// valid `ItemBody`. The value is the device that wrote the damaged
+        /// record; the UI shows "damaged (by device X)" and the previous
+        /// revision stays usable.
         pub damaged_by: Option<DeviceId>,
         /// Last modification, seconds since 1970.
         pub modified_at: u64,
@@ -451,6 +482,8 @@ wire! {
         pub passkeys: Vec<PasskeyView>,
         /// Unresolved conflicts.
         pub conflicts: Vec<ConflictView>,
+        /// The user's own sign instead of the computed sigil.
+        pub sigil_override: Option<SigilOverride>,
         /// Creation time.
         pub created_at: u64,
     }
@@ -524,6 +557,8 @@ wire! {
         pub favorite: bool,
         /// Ask for confirmation before secrets are shown or filled.
         pub reprompt: bool,
+        /// The user's own sign instead of the computed sigil.
+        pub sigil_override: Option<SigilOverride>,
     }
 }
 

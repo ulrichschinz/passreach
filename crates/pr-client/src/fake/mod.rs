@@ -29,6 +29,8 @@ mod autofill;
 mod data;
 mod events;
 mod matching;
+mod prx;
+mod relay;
 mod sample;
 mod search;
 mod templates;
@@ -45,7 +47,8 @@ use crate::{
     AccessProof, AccountId, AccountInfo, ApiFuture, Autofill, ClientError, ClientEvent,
     ClientResult, Connection, Device, DeviceId, DevicePlatform, EventStream, GeneratedValue,
     InvalidReason, ItemId, LockReason, LockState, MaybeSend, NotFoundKind, PairingId, PendingSave,
-    SecretString, SecurityEvent, SecurityEventKind, Settings, SigilKind, Status, TrustState,
+    SecretString, SecurityEvent, SecurityEventKind, Settings, SigilKind, Status, TimeoutAction,
+    TrustState,
 };
 
 /// How long "confirm again" opens reprompt items (`07` §1.1).
@@ -64,15 +67,37 @@ pub(crate) struct Captured {
     pub password: SecretString,
 }
 
+/// Which side of a pairing this fake is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PairingRole {
+    /// Started here with `start_pairing`.
+    Existing,
+    /// Joined with a link from another fake.
+    New,
+    /// Joined with [`FakeClient::PAIRING_LINK`]: a simulated existing
+    /// device that confirms at once.
+    Simulated,
+}
+
 /// A pairing started on either side.
 #[derive(Clone, Debug)]
 pub(crate) struct Pairing {
     pub id: PairingId,
     pub expires_at: u64,
+    pub role: PairingRole,
+    /// The mailbox key (pairing secret); empty for `Simulated`.
+    pub secret: String,
 }
 
-/// The whole state of the fake.
-#[derive(Debug)]
+/// A planned import (the file values stay in memory until applied).
+#[derive(Clone)]
+pub(crate) struct PlannedImport {
+    pub id: crate::ImportPlanId,
+    pub entries: Vec<(crate::fake::data::ItemData, crate::ImportEntryStatus)>,
+}
+
+/// The whole state of the fake. No `Debug`: it holds the master password
+/// and every item value.
 pub(crate) struct State {
     pub now: u64,
     pub rng: Rng,
@@ -103,6 +128,9 @@ pub(crate) struct State {
     pub home_seed: [u8; 32],
     pub fail_next: Option<ClientError>,
     pub events: Vec<ClientEvent>,
+    pub confirmations: Vec<autofill::Issued>,
+    pub import_plans: Vec<PlannedImport>,
+    pub recovery_code: Option<String>,
 }
 
 impl State {
@@ -129,9 +157,12 @@ impl State {
             pending_saves: Vec::new(),
             settings: Settings {
                 lock_timeout_secs: 900,
+                timeout_action: TimeoutAction::Lock,
                 clipboard_clear_secs: 30,
                 equivalent_domains: Vec::new(),
                 never_save_hosts: Vec::new(),
+                default_match_mode: crate::MatchMode::Host,
+                server_urls: Vec::new(),
             },
             devices: Vec::new(),
             generated: Vec::new(),
@@ -143,6 +174,9 @@ impl State {
             home_seed,
             fail_next: None,
             events: Vec::new(),
+            confirmations: Vec::new(),
+            import_plans: Vec::new(),
+            recovery_code: None,
         }
     }
 
@@ -155,12 +189,19 @@ impl State {
         self.account = Some(AccountInfo {
             account_id,
             device_id: this.clone(),
-            server_url: FakeClient::SERVER_URL.to_owned(),
+            server_urls: FakeClient::SERVER_URLS
+                .iter()
+                .map(|s| (*s).to_owned())
+                .collect(),
             server_fingerprint: FakeClient::FINGERPRINT
                 .iter()
                 .map(|s| (*s).to_owned())
                 .collect(),
         });
+        self.settings.server_urls = FakeClient::SERVER_URLS
+            .iter()
+            .map(|s| (*s).to_owned())
+            .collect();
         self.password = password.to_owned();
         self.devices = vec![Device {
             id: this,
@@ -196,6 +237,7 @@ impl State {
             ]];
             self.settings.never_save_hosts = vec!["intranet.test".to_owned()];
             self.kit_confirmed = true;
+            self.recovery_code = Some(FakeClient::RECOVERY_CODE.to_owned());
         }
         self.lock = LockState::Locked;
     }
@@ -268,6 +310,10 @@ impl State {
                 >= u64::from(self.settings.lock_timeout_secs)
         {
             self.do_lock(LockReason::Idle);
+            if self.settings.timeout_action == TimeoutAction::LockRequirePassword {
+                self.pin = None;
+                self.pin_failures = 0;
+            }
         }
     }
 
@@ -300,6 +346,8 @@ impl State {
         self.lock = LockState::Locked;
         self.reprompt_until = 0;
         self.pending_saves.clear();
+        self.confirmations.clear();
+        self.import_plans.clear();
         self.events.push(ClientEvent::Locked { reason });
     }
 
@@ -357,38 +405,64 @@ impl State {
         Ok(())
     }
 
+    /// Checks a PIN against the PIN slot (`08` §10.1): a wrong PIN counts
+    /// toward the slot, never toward the password pause; the fifth deletes
+    /// the slot.
+    pub fn check_pin(&mut self, pin: &str) -> ClientResult<()> {
+        let Some(stored) = &self.pin else {
+            return Err(ClientError::PinUnavailable);
+        };
+        if pin == stored {
+            self.pin_failures = 0;
+            return Ok(());
+        }
+        self.pin_failures += 1;
+        if self.pin_failures >= MAX_ATTEMPTS {
+            self.pin = None;
+            self.pin_failures = 0;
+            return Err(ClientError::PinUnavailable);
+        }
+        Err(ClientError::WrongPin {
+            remaining: MAX_ATTEMPTS - self.pin_failures,
+        })
+    }
+
     /// Checks a proof of presence.
     pub fn verify(&mut self, proof: &AccessProof) -> ClientResult<()> {
-        self.check_pause()?;
-        let ok = match proof {
-            AccessProof::Password(pw) => pw.expose() == self.password,
-            AccessProof::Pin(pin) => {
-                let Some(stored) = &self.pin else {
-                    return Err(ClientError::PinUnavailable);
-                };
-                pin.expose() == stored
+        match proof {
+            AccessProof::Password(pw) => {
+                self.check_pause()?;
+                if pw.expose() != self.password {
+                    return Err(self.failed_unlock());
+                }
+                self.failed_attempts = 0;
+                Ok(())
             }
+            AccessProof::Pin(pin) => self.check_pin(pin.expose()),
             AccessProof::PlatformKey(a) => {
                 let Some((id, prf)) = &self.platform_key else {
                     return Err(ClientError::PlatformKeyUnavailable);
                 };
-                a.credential_id == *id && a.prf_output.expose() == prf.as_slice()
+                if a.credential_id == *id && a.prf_output.expose() == prf.as_slice() {
+                    Ok(())
+                } else {
+                    Err(ClientError::PlatformKeyUnavailable)
+                }
             }
-        };
-        if ok {
-            self.failed_attempts = 0;
-            Ok(())
-        } else {
-            Err(self.failed_unlock())
         }
     }
 
     pub fn log(&mut self, kind: SecurityEventKind) {
+        self.log_item(kind, None);
+    }
+
+    pub fn log_item(&mut self, kind: SecurityEventKind, item_id: Option<ItemId>) {
         let device_id = self.this_device();
         self.security_log.push(SecurityEvent {
             kind,
             time: self.now,
             device_id,
+            item_id,
         });
     }
 
@@ -404,10 +478,20 @@ pub(crate) fn count(n: usize) -> u32 {
 }
 
 /// A deterministic in-memory client with a sample vault (ADR 0576).
-#[derive(Debug)]
 pub struct FakeClient {
     state: Mutex<State>,
     hub: Hub,
+}
+
+impl core::fmt::Debug for FakeClient {
+    /// Only the status: the state holds the master password and item values.
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let s = self.lock_state();
+        f.debug_struct("FakeClient")
+            .field("lock", &s.lock)
+            .field("items", &s.items.len())
+            .finish_non_exhaustive()
+    }
 }
 
 impl FakeClient {
@@ -419,8 +503,18 @@ impl FakeClient {
     pub const PIN: &'static str = "246810";
     /// The minimum length of a master password (ADR 0576).
     pub const MIN_PASSWORD_LEN: u32 = 12;
-    /// The sample server.
-    pub const SERVER_URL: &'static str = "https://vault.home.test";
+    /// The sample server's endpoints, in order (failover).
+    pub const SERVER_URLS: [&'static str; 2] = [
+        "https://vault.home.test",
+        "https://vault-standby.home.test:8443",
+    ];
+    /// The sample server's first endpoint.
+    pub const SERVER_URL: &'static str = Self::SERVER_URLS[0];
+    /// The Genesis hash of the sample account chain (hex).
+    pub const GENESIS_HASH: &'static str =
+        "fa4efa4efa4efa4efa4efa4efa4efa4efa4efa4efa4efa4efa4efa4efa4efa4e";
+    /// The sample account's recovery code.
+    pub const RECOVERY_CODE: &'static str = "FAKE1-RECOV-ERYCO-DEAAA-BBBBB-CCCCC";
     /// The sample server's fingerprint as four word groups.
     pub const FINGERPRINT: [&'static str; 4] = [
         "amber-falcon-river",
@@ -434,13 +528,17 @@ impl FakeClient {
     pub const EXPIRED_INVITE_LINK: &'static str = "https://vault.home.test/invite#fake-expired";
     /// An invitation link that was already used.
     pub const USED_INVITE_LINK: &'static str = "https://vault.home.test/invite#fake-used";
-    /// The pairing code an existing device shows (accepted by
-    /// [`crate::Onboarding::pair_as_new_device`]).
-    pub const PAIRING_CODE: &'static str = "PAIR-4711-0815";
-    /// The safety number of every fake pairing.
-    pub const SAFETY_NUMBER: &'static str = "31415 92653 58979";
+    /// A pairing link of a simulated existing device of the sample account
+    /// that confirms at once (accepted by
+    /// [`crate::Onboarding::pair_as_new_device`]). Links from
+    /// [`crate::Devices::start_pairing`] of another fake pair the two
+    /// fakes instead.
+    pub const PAIRING_LINK: &'static str = "passreach:pair?u=https%3A%2F%2Fvault.home.test&f=fa4e&a=fa4e&g=fa4e&s=FAKEPAIRINGSECRETSIMULATEDDEVICE";
+    /// The safety number of a pairing with [`FakeClient::PAIRING_LINK`].
+    pub const SAFETY_NUMBER: &'static str = "amber birch cloud dune ember fern";
     /// The Account Secret Key of the sample account (emergency kit).
-    pub const EMERGENCY_KIT: &'static str = "A1-FAKEKT-7QX2M-4PLR9-WN3DH-K8V6C";
+    pub const EMERGENCY_KIT: &'static str =
+        "FAKE-KIT2-ABCD-EFGH-IJKL-MNOP-QRST-UVWX-YZ23-4567-ABCD-EFGH-IJKQ";
 
     fn from_state(state: State) -> Self {
         Self {
@@ -482,7 +580,11 @@ impl FakeClient {
 
     /// Runs `f` on the state, then publishes the events it queued and a
     /// `StatusChanged` if the status differs afterwards.
-    fn run<T>(&self, fail: bool, f: impl FnOnce(&mut State) -> ClientResult<T>) -> ClientResult<T> {
+    pub(crate) fn run<T>(
+        &self,
+        fail: bool,
+        f: impl FnOnce(&mut State) -> ClientResult<T>,
+    ) -> ClientResult<T> {
         let (result, events) = {
             let mut s = self.lock_state();
             let before = s.status();
@@ -511,6 +613,14 @@ impl FakeClient {
     ) -> ApiFuture<'_, T> {
         let result = self.run(true, f);
         Box::pin(core::future::ready(result))
+    }
+
+    fn hub_handle(&self) -> events::HubHandle {
+        self.hub.handle()
+    }
+
+    fn lock_state_status(&self) -> Status {
+        self.lock_state().status()
     }
 
     /// The fake's clock, seconds since 1970.
@@ -555,6 +665,45 @@ impl FakeClient {
     pub fn fail_next(&self, error: ClientError) {
         self.lock_state().fail_next = Some(error);
     }
+
+    /// Plays the new device of a pairing started on this fake, so the
+    /// existing-device screens can be shown with one fake: the new device
+    /// "Phone (new)" answers at once.
+    pub fn simulate_new_device(&self, id: &PairingId) {
+        let _ = self.run(false, |s| account::simulate_hello(s, id));
+    }
+
+    /// The sample vault of `seed` as neutral JSON, the content of
+    /// `tests/contract/sample-vault.json` for [`FakeClient::DEFAULT_SEED`]
+    /// (ADR 0579): a real client's test fixture imports it.
+    pub fn sample_vault_json(seed: u64) -> String {
+        sample::neutral_json(seed)
+    }
+
+    /// Prepares the state a contract test needs (`tests/contract`
+    /// fixture hooks).
+    pub fn seed(&self, scenario: Scenario) {
+        let _ = self.run(false, |s| {
+            sample::seed(s, scenario);
+            Ok(())
+        });
+    }
+}
+
+/// States the contract suite asks a fixture to prepare (see
+/// [`FakeClient::seed`]). Each names one item of the sample vault by name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scenario {
+    /// The item `Mail` gets a conflict entry on its password.
+    Conflict,
+    /// The item `Mail` gets a local change not yet pushed.
+    PendingWrite,
+    /// The item `Notizen` is damaged (its latest record does not open).
+    Damaged,
+    /// The item `Shop` gets a weak password reused by `Bank`.
+    HealthFindings,
+    /// The item `Alt` lies in the trash since 29 days and 23 hours.
+    TrashNearlyExpired,
 }
 
 impl crate::Client for FakeClient {
@@ -588,21 +737,8 @@ impl crate::Client for FakeClient {
             if s.lock == LockState::Unlocked {
                 return Ok(s.status());
             }
-            let Some(stored) = s.pin.clone() else {
-                return Err(ClientError::PinUnavailable);
-            };
-            if pin.expose() != stored {
-                s.pin_failures += 1;
-                if s.pin_failures >= MAX_ATTEMPTS {
-                    // `08` §10.1: five wrong PINs delete the slot.
-                    s.pin = None;
-                    s.pin_failures = 0;
-                    return Err(ClientError::PinUnavailable);
-                }
-                return Err(ClientError::WrongPassword {
-                    attempts: s.pin_failures,
-                });
-            }
+            // `08` §10.1: five wrong PINs delete the slot.
+            s.check_pin(pin.expose())?;
             s.do_unlock();
             Ok(s.status())
         })

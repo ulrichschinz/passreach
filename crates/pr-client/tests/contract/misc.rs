@@ -6,11 +6,13 @@
 
 use pr_client::{
     AccessProof, ClientError, DiagOutcome, DiagStep, ExportFormat, ExportRequest, FieldKind,
-    ImportFormat, ListFilter, ListView, PassphraseOptions, PasswordOptions, PlatformKeyAssertion,
-    SecretBytes, SecretString, SigilKind, UsernameOptions, WasUnlocked,
+    ImportChoice, ImportEntryStatus, ImportFormat, ImportRequest, ListFilter, ListView, MatchMode,
+    NotFoundKind, PasskeyCreateRequest, PasskeyGetRequest, PassphraseOptions, PasswordOptions,
+    PlatformKeyAssertion, SecretBytes, SecretString, SigilKind, TimeoutAction, UserVerification,
+    UsernameOptions, WasUnlocked,
 };
 
-use crate::{block_on, fixture, unlocked};
+use crate::{Scenario, block_on, fixture, item, unlocked};
 
 fn pw() -> AccessProof {
     AccessProof::Password(SecretString::from(fixture().password()))
@@ -157,17 +159,24 @@ fn generator_respects_options() {
 }
 
 #[test]
-fn health_report_finds_the_sample_problems() {
-    let c = unlocked();
+fn health_report_finds_weak_and_reused_passwords() {
+    let c = fixture().seeded(Scenario::HealthFindings);
     let r = block_on(c.health().report()).unwrap();
-    assert!(r.checked > 0 && r.score <= 100);
-    assert!(
-        !r.weak.is_empty()
-            && !r.reused.is_empty()
-            && !r.old.is_empty()
-            && !r.no_second_factor.is_empty()
-    );
+    assert!(r.checked > 0 && r.score < 100);
+    for name in ["Shop", "News"] {
+        assert!(r.weak.iter().any(|i| i.name == name), "{name} is weak");
+    }
+    let group = r
+        .reused
+        .iter()
+        .find(|g| g.iter().any(|i| i.name == "Shop"))
+        .expect("Shop's password is reused");
+    assert!(group.iter().any(|i| i.name == "News"));
     assert!(r.reused.iter().all(|g| g.len() > 1));
+    assert!(
+        r.no_second_factor.iter().any(|i| i.name == "Mail"),
+        "a login with an address but neither TOTP nor passkey"
+    );
     assert!(r.compromised.is_none(), "breach check is opt-in");
 }
 
@@ -214,8 +223,31 @@ fn settings_are_validated() {
     s.lock_timeout_secs = 5;
     assert!(block_on(c.settings().set(s.clone())).is_err());
     s.lock_timeout_secs = 900;
-    s.equivalent_domains = vec![vec!["only-one.test".into()]];
-    assert!(block_on(c.settings().set(s)).is_err());
+    s.timeout_action = TimeoutAction::LockRequirePassword;
+    s.default_match_mode = MatchMode::Domain;
+    let saved = block_on(c.settings().set(s.clone())).unwrap();
+    assert_eq!(saved.timeout_action, TimeoutAction::LockRequirePassword);
+    assert_eq!(saved.default_match_mode, MatchMode::Domain);
+    assert!(!saved.server_urls.is_empty(), "the account's endpoints");
+    let mut bad = s.clone();
+    bad.equivalent_domains = vec![vec!["only-one.test".into()]];
+    assert!(block_on(c.settings().set(bad)).is_err());
+    for urls in [
+        Vec::new(),
+        vec!["http://vault.home.test".to_owned()],
+        vec!["https://vault.home.test/path".to_owned()],
+        vec!["https://a.test".to_owned(); 9],
+    ] {
+        let mut bad = s.clone();
+        bad.server_urls = urls;
+        assert!(block_on(c.settings().set(bad)).is_err());
+    }
+    let mut two = s;
+    two.server_urls = vec!["https://b.test:8443".into(), "https://a.test".into()];
+    assert_eq!(
+        block_on(c.settings().set(two.clone())).unwrap().server_urls,
+        two.server_urls
+    );
 }
 
 #[test]
@@ -249,7 +281,8 @@ fn devices_and_revocation() {
 
 #[test]
 fn sync_pushes_the_outbox() {
-    let c = unlocked();
+    let c = fixture().seeded(Scenario::PendingWrite);
+    assert!(item(&*c, "Mail").pending);
     let before = block_on(c.sync().state()).unwrap();
     assert!(before.pending_writes > 0 && before.server_identity_ok);
     assert_eq!(
@@ -273,6 +306,145 @@ fn sync_pushes_the_outbox() {
         block_on(c.sync().reanchor(SecretString::from("wrong"))).unwrap_err(),
         ClientError::WrongPassword { .. }
     ));
+}
+
+/// `08` §4.7: "take over server state" exports the local changes first,
+/// and that export can be read back.
+#[test]
+fn reanchor_returns_a_safety_export_that_imports_again() {
+    let c = fixture().seeded(Scenario::PendingWrite);
+    let lost = block_on(c.sync().reanchor_preview())
+        .unwrap()
+        .local_changes_lost;
+    assert!(lost > 0);
+    let password = || SecretString::from(fixture().password());
+    let out = block_on(c.sync().reanchor(password())).unwrap();
+    assert_eq!(out.status.pending_writes, 0);
+    let export = out.safety_export.expect("local changes were exported");
+    let guesses = block_on(c.transfer().detect(export.content.clone())).unwrap();
+    assert_eq!(guesses[0].format, ImportFormat::PassReachEncrypted);
+    let request = |pw: Option<&str>| ImportRequest {
+        content: export.content.clone(),
+        format: Some(ImportFormat::PassReachEncrypted),
+        password: pw.map(SecretString::from),
+    };
+    assert!(matches!(
+        block_on(c.transfer().plan_import(request(None))),
+        Err(ClientError::InvalidInput { .. })
+    ));
+    assert_eq!(
+        block_on(c.transfer().plan_import(request(Some("wrong password!")))).unwrap_err(),
+        ClientError::WrongFilePassword
+    );
+    let plan = block_on(
+        c.transfer()
+            .plan_import(request(Some(fixture().password()))),
+    )
+    .unwrap();
+    assert_eq!(plan.entries.len() as u32, lost);
+    assert!(plan.entries.iter().any(|e| e.name == "Mail"));
+}
+
+#[test]
+fn passkeys_follow_the_origin_rules_and_verify_the_user() {
+    let c = unlocked();
+    let req = |rp: &str, uv: UserVerification, proof: Option<AccessProof>| PasskeyCreateRequest {
+        rp_id: rp.into(),
+        rp_name: "Site".into(),
+        user_name: "me".into(),
+        user_handle: vec![1, 2, 3],
+        challenge: vec![9; 32],
+        item_id: None,
+        user_verification: uv,
+        proof,
+    };
+    let origin = |s: &str| pr_client::Origin::parse(s).unwrap();
+    let pref = UserVerification::Preferred;
+    assert!(
+        block_on(c.passkeys().create(
+            req("site.test", pref, None),
+            origin("http://login.site.test")
+        ))
+        .is_err(),
+        "https only"
+    );
+    assert!(
+        block_on(c.passkeys().create(
+            req("other.test", pref, None),
+            origin("https://login.site.test")
+        ))
+        .is_err()
+    );
+    assert!(
+        block_on(
+            c.passkeys()
+                .create(req("test", pref, None), origin("https://site.test"))
+        )
+        .is_err(),
+        "no public suffix"
+    );
+    // The UV flag (bit 2 of the flags byte after the 32-byte RP id hash)
+    // comes from a real check, never from the caller.
+    let uv = |data: &[u8]| data[32] & 0x04 != 0;
+    assert_eq!(
+        block_on(c.passkeys().create(
+            req("site.test", UserVerification::Required, None),
+            origin("https://login.site.test")
+        ))
+        .unwrap_err(),
+        ClientError::RepromptRequired
+    );
+    assert!(matches!(
+        block_on(c.passkeys().create(
+            req(
+                "site.test",
+                UserVerification::Required,
+                Some(AccessProof::Password(SecretString::from("wrong")))
+            ),
+            origin("https://login.site.test")
+        )),
+        Err(ClientError::WrongPassword { .. })
+    ));
+    let unverified = block_on(c.passkeys().create(
+        req("site.test", pref, None),
+        origin("https://login.site.test"),
+    ))
+    .unwrap();
+    assert!(!uv(&unverified.authenticator_data));
+    let made = block_on(c.passkeys().create(
+        req("site.test", UserVerification::Required, Some(pw())),
+        origin("https://login.site.test"),
+    ))
+    .unwrap();
+    assert!(uv(&made.authenticator_data));
+    let listed = block_on(c.passkeys().list("site.test")).unwrap();
+    assert!(listed.iter().any(|p| p.credential_id == made.credential_id));
+    let get = |uv: UserVerification| PasskeyGetRequest {
+        rp_id: "site.test".into(),
+        challenge: vec![1; 32],
+        credential_id: made.credential_id.clone(),
+        user_verification: uv,
+        proof: None,
+    };
+    let a = block_on(c.passkeys().get(get(pref), origin("https://site.test"))).unwrap();
+    assert!(!uv(&a.authenticator_data));
+    assert_eq!(
+        block_on(
+            c.passkeys()
+                .get(get(UserVerification::Required), origin("https://site.test"))
+        )
+        .unwrap_err(),
+        ClientError::RepromptRequired
+    );
+    // An open "confirm again" window verifies the user.
+    block_on(c.account().confirm_access(pw())).unwrap();
+    let a = block_on(
+        c.passkeys()
+            .get(get(UserVerification::Required), origin("https://site.test")),
+    )
+    .unwrap();
+    assert!(uv(&a.authenticator_data));
+    assert!(block_on(c.passkeys().get(get(pref), origin("https://evil.test"))).is_err());
 }
 
 #[test]
@@ -314,38 +486,135 @@ fn export_needs_presence_and_import_reports() {
         export_password: Some(SecretString::from("x")),
     };
     assert!(block_on(c.transfer().export(short)).is_err());
+    let cxf = block_on(c.transfer().export(ExportRequest {
+        format: ExportFormat::Cxf,
+        proof: pw(),
+        export_password: None,
+    }))
+    .unwrap();
+    assert!(!cxf.content.is_empty());
+}
 
-    let file = "name,url,username,password\nAlpha,https://alpha.test,a,pw-a\nbroken,line\n,https://beta.test,b,pw-b\n";
+#[test]
+fn import_is_planned_then_applied() {
+    let c = unlocked();
+    let user = item(&*c, "Mail")
+        .subtitle
+        .expect("Mail shows its user name");
+    let file = format!(
+        "name,url,username,password\nAlpha,https://alpha.test,a,pw-a\nbroken,line\n,https://beta.test,b,pw-b\nMail,https://www.mail.test,{user},pw-x\n"
+    );
+    let request = || ImportRequest {
+        content: SecretBytes::from(file.as_bytes().to_vec()),
+        format: None,
+        password: None,
+    };
     let before = block_on(c.vault().list(ListFilter::default()))
         .unwrap()
         .len();
+    let plan = block_on(c.transfer().plan_import(request())).unwrap();
+    assert_eq!(plan.format, ImportFormat::BrowserCsv);
+    let status: Vec<&ImportEntryStatus> = plan.entries.iter().map(|e| &e.status).collect();
+    assert_eq!(status.len(), 4);
+    assert_eq!(status[0], &ImportEntryStatus::New);
+    assert!(matches!(status[1], ImportEntryStatus::Unmappable { .. }));
+    assert_eq!(
+        plan.entries[2].name, "beta.test",
+        "the host names a nameless entry"
+    );
+    assert!(
+        matches!(status[3], ImportEntryStatus::Duplicate { existing } if *existing == item(&*c, "Mail").id)
+    );
+    assert_eq!(
+        block_on(c.vault().list(ListFilter::default()))
+            .unwrap()
+            .len(),
+        before,
+        "planning writes nothing"
+    );
     let report = block_on(
         c.transfer()
-            .import(SecretBytes::from(file.as_bytes().to_vec()), None),
+            .apply_import(plan.id.clone(), ImportChoice::default()),
     )
     .unwrap();
     assert_eq!(report.imported, 2);
+    assert_eq!(report.duplicates_skipped, 1);
     assert_eq!(report.skipped.len(), 1);
-    assert_eq!(report.skipped[0].position, 3);
+    assert_eq!(report.skipped[0].position, 2);
     assert_eq!(
         block_on(c.vault().list(ListFilter::default()))
             .unwrap()
             .len(),
         before + 2
     );
+    assert_eq!(
+        block_on(c.transfer().apply_import(plan.id, ImportChoice::default())).unwrap_err(),
+        ClientError::not_found(NotFoundKind::ImportPlan),
+        "a plan is used up"
+    );
+    let plan = block_on(c.transfer().plan_import(request())).unwrap();
+    block_on(c.transfer().discard_import(plan.id.clone())).unwrap();
+    assert!(block_on(c.transfer().apply_import(plan.id, ImportChoice::default())).is_err());
+    let plan = block_on(c.transfer().plan_import(request())).unwrap();
+    block_on(c.lock()).unwrap();
+    block_on(c.unlock_with_password(SecretString::from(fixture().password()))).unwrap();
     assert!(
-        block_on(
-            c.transfer()
-                .import(SecretBytes::from(b"garbage".to_vec()), None)
-        )
+        block_on(c.transfer().apply_import(plan.id, ImportChoice::default())).is_err(),
+        "locking drops plans and the file values they hold"
+    );
+    assert!(
+        block_on(c.transfer().plan_import(ImportRequest {
+            content: SecretBytes::from(b"garbage".to_vec()),
+            format: None,
+            password: None,
+        }))
         .is_err()
+    );
+    for format in [ImportFormat::BitwardenEncryptedJson, ImportFormat::Kdbx] {
+        assert!(format.needs_password());
+        assert!(matches!(
+            block_on(c.transfer().plan_import(ImportRequest {
+                content: SecretBytes::from(b"x".to_vec()),
+                format: Some(format),
+                password: None,
+            })),
+            Err(ClientError::InvalidInput { .. })
+        ));
+    }
+}
+
+#[test]
+fn an_encrypted_export_imports_again() {
+    let c = unlocked();
+    let export = block_on(c.transfer().export(ExportRequest {
+        format: ExportFormat::PassReachEncrypted,
+        proof: pw(),
+        export_password: Some(SecretString::from("an export password")),
+    }))
+    .unwrap();
+    let plan = block_on(c.transfer().plan_import(ImportRequest {
+        content: export.content,
+        format: None,
+        password: Some(SecretString::from("an export password")),
+    }))
+    .unwrap();
+    assert_eq!(plan.format, ImportFormat::PassReachEncrypted);
+    let n = block_on(c.vault().list(ListFilter::default()))
+        .unwrap()
+        .len();
+    assert!(plan.entries.len() >= n, "every item outside the trash");
+    assert!(
+        plan.entries
+            .iter()
+            .all(|e| matches!(e.status, ImportEntryStatus::Duplicate { .. })),
+        "all already in the vault"
     );
 }
 
 #[test]
 fn diagnostics_report_every_step() {
     let c = unlocked();
-    let url = c.status().account.unwrap().server_url;
+    let url = c.status().account.unwrap().server_urls[0].clone();
     let ok = block_on(c.diagnostics().check_server(&url)).unwrap();
     assert_eq!(ok.len(), 7);
     assert!(
@@ -400,7 +669,7 @@ fn quick_unlock_methods() {
     block_on(c.lock()).unwrap();
     assert!(matches!(
         block_on(c.unlock_with_pin(SecretString::from("000000"))).unwrap_err(),
-        ClientError::WrongPassword { .. }
+        ClientError::WrongPin { .. }
     ));
     assert!(
         block_on(c.unlock_with_pin(SecretString::from("135790")))
@@ -414,6 +683,8 @@ fn quick_unlock_methods() {
         last = Some(block_on(c.unlock_with_pin(SecretString::from("000000"))).unwrap_err());
     }
     assert_eq!(last, Some(ClientError::PinUnavailable));
+    let methods = block_on(c.account().unlock_methods()).unwrap();
+    assert!(!methods.pin);
     assert!(!block_on(c.account().unlock_methods()).unwrap().pin);
     assert_eq!(
         block_on(c.unlock_with_pin(SecretString::from("135790"))).unwrap_err(),
@@ -442,6 +713,28 @@ fn quick_unlock_methods() {
         block_on(c.unlock_with_platform_key(key())).unwrap_err(),
         ClientError::PlatformKeyUnavailable
     );
+}
+
+/// Wrong PINs in "confirm again" count toward the PIN slot (`08` §10.1),
+/// not toward the master-password pause.
+#[test]
+fn wrong_pins_in_confirm_access_use_up_the_pin_slot() {
+    let c = unlocked();
+    block_on(c.account().set_pin(SecretString::from("135790"))).unwrap();
+    let pin = |p: &str| AccessProof::Pin(SecretString::from(p));
+    let mut errors = Vec::new();
+    for _ in 0..5 {
+        errors.push(block_on(c.account().confirm_access(pin("000000"))).unwrap_err());
+    }
+    assert!(matches!(errors[0], ClientError::WrongPin { .. }));
+    assert!(errors.iter().all(|e| !matches!(
+        e,
+        ClientError::WrongPassword { .. } | ClientError::TooManyAttempts { .. }
+    )));
+    assert_eq!(errors.last(), Some(&ClientError::PinUnavailable));
+    assert!(!block_on(c.account().unlock_methods()).unwrap().pin);
+    // The master password was not paused by the PIN attempts.
+    block_on(c.account().confirm_access(pw())).unwrap();
 }
 
 #[test]

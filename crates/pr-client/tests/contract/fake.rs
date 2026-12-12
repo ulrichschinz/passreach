@@ -1,8 +1,10 @@
 // SPDX-FileCopyrightText: PassReach contributors
 // SPDX-License-Identifier: MPL-2.0
 
-//! The fake's own promises (ADR 0576): sample vault, determinism and the
-//! switches UI work relies on. Not part of the contract for the real client.
+//! The fake's own promises (ADR 0576): sample vault, determinism, the
+//! switches UI work relies on, and the rules the spec leaves open that the
+//! fake fixes (attempt counts, pause, minimum lengths, PIN words). FAKE
+//! ONLY: not part of the contract for the real client.
 
 use std::collections::BTreeSet;
 
@@ -142,9 +144,19 @@ fn idle_timeout_and_system_lock() {
 #[test]
 fn pause_ends_and_trash_expires() {
     let c = FakeClient::new(FakeClient::DEFAULT_SEED);
-    for _ in 0..5 {
-        let _ = block_on(c.unlock_with_password(SecretString::from("x")));
+    // Fake-only numbers (ADR 0576): four counted failures, then a 30 s pause.
+    for n in 1..5 {
+        assert_eq!(
+            block_on(c.unlock_with_password(SecretString::from("x"))).unwrap_err(),
+            ClientError::WrongPassword { attempts: n }
+        );
     }
+    assert_eq!(
+        block_on(c.unlock_with_password(SecretString::from("x"))).unwrap_err(),
+        ClientError::TooManyAttempts {
+            retry_after_secs: 30
+        }
+    );
     c.advance(31);
     block_on(c.unlock_with_password(SecretString::from(FakeClient::PASSWORD))).unwrap();
     let trash = |c: &FakeClient| {
@@ -204,71 +216,222 @@ fn pin_builder_and_pairing_expiry() {
     let s = block_on(
         fresh
             .onboarding()
-            .pair_as_new_device(SecretString::from(FakeClient::PAIRING_CODE)),
+            .pair_as_new_device(SecretString::from(FakeClient::PAIRING_LINK)),
     )
     .unwrap();
+    assert_eq!(s.safety_number, FakeClient::SAFETY_NUMBER);
     fresh.advance(600);
     assert_eq!(
         block_on(fresh.onboarding().confirm_pairing(s.id, true)).unwrap_err(),
         ClientError::PairingExpired
     );
+    // The simulated existing device confirms at once.
+    let s = block_on(
+        fresh
+            .onboarding()
+            .pair_as_new_device(SecretString::from(FakeClient::PAIRING_LINK)),
+    )
+    .unwrap();
+    assert!(
+        block_on(fresh.onboarding().confirm_pairing(s.id, true))
+            .unwrap()
+            .is_unlocked()
+    );
 }
 
 #[test]
-fn passkeys_follow_the_origin_rules() {
-    use pr_client::{PasskeyCreateRequest, PasskeyGetRequest};
+fn a_simulated_new_device_answers_a_pairing() {
     let c = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
-    let req = |rp: &str| PasskeyCreateRequest {
-        rp_id: rp.into(),
-        rp_name: "Site".into(),
-        user_name: "me".into(),
-        user_handle: vec![1, 2, 3],
-        challenge: vec![9; 32],
-        item_id: None,
-        user_verified: true,
+    let offer = block_on(c.devices().start_pairing()).unwrap();
+    c.simulate_new_device(&offer.id);
+    let peer = block_on(c.devices().pairing_status(offer.id.clone()))
+        .unwrap()
+        .peer
+        .unwrap();
+    assert_eq!(peer.name, "Phone (new)");
+    let device = block_on(c.devices().confirm_pairing(offer.id.clone(), true)).unwrap();
+    assert_eq!(device.platform, pr_client::DevicePlatform::Android);
+    let offer = block_on(c.devices().start_pairing()).unwrap();
+    c.advance(600);
+    assert_eq!(
+        block_on(c.devices().pairing_status(offer.id)).unwrap_err(),
+        ClientError::PairingExpired
+    );
+}
+
+#[test]
+fn fake_only_rules_for_passwords_and_pins() {
+    // ADR 0576: the spec leaves these open; C-07 decides its own.
+    let c = FakeClient::without_account(1);
+    assert_eq!(
+        block_on(
+            c.onboarding()
+                .create_account(FakeClient::INVITE_LINK, SecretString::from("elevenchars"))
+        )
+        .unwrap_err(),
+        ClientError::PasswordTooShort {
+            min: FakeClient::MIN_PASSWORD_LEN
+        }
+    );
+    assert_eq!(FakeClient::MIN_PASSWORD_LEN, 12);
+    let c = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    for (pin, ok) in [
+        ("abcd", true),
+        ("Wort", true),
+        ("abc", false),
+        ("ab12", false),
+        ("12345", false),
+    ] {
+        assert_eq!(
+            block_on(c.account().set_pin(SecretString::from(pin))).is_ok(),
+            ok,
+            "{pin}"
+        );
+    }
+    // Five wrong PINs; the fifth deletes the slot.
+    block_on(c.account().set_pin(SecretString::from("135790"))).unwrap();
+    block_on(c.lock()).unwrap();
+    for remaining in (1..5).rev() {
+        assert_eq!(
+            block_on(c.unlock_with_pin(SecretString::from("000000"))).unwrap_err(),
+            ClientError::WrongPin { remaining }
+        );
+    }
+    assert_eq!(
+        block_on(c.unlock_with_pin(SecretString::from("000000"))).unwrap_err(),
+        ClientError::PinUnavailable
+    );
+}
+
+#[test]
+fn timeout_action_can_require_the_password() {
+    let c = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    block_on(c.account().set_pin(SecretString::from("135790"))).unwrap();
+    let mut s = block_on(c.settings().get()).unwrap();
+    s.timeout_action = pr_client::TimeoutAction::LockRequirePassword;
+    block_on(c.settings().set(s)).unwrap();
+    c.advance(900);
+    assert_eq!(c.status().lock, LockState::Locked);
+    assert!(!block_on(c.account().unlock_methods()).unwrap().pin);
+}
+
+#[test]
+fn confirmation_tokens_expire() {
+    use pr_client::{FillRequest, FillTarget, Origin};
+    let c = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    let shop = block_on(c.vault().search("Shop")).unwrap()[0].id.clone();
+    let mut r = FillRequest {
+        item_id: shop,
+        target: FillTarget::Web {
+            frame: Origin::parse("https://shop.test").unwrap(),
+            top: None,
+            form_action: None,
+            url: None,
+        },
+        fields: vec![FieldKind::Password],
+        confirmations: Vec::new(),
     };
-    let origin = |s: &str| pr_client::Origin::parse(s).unwrap();
-    assert!(
-        block_on(
-            c.passkeys()
-                .create(req("site.test"), origin("http://login.site.test"))
-        )
-        .is_err(),
-        "https only"
+    let Err(ClientError::ConfirmationRequired { confirmations }) =
+        block_on(c.autofill().fill_payload(r.clone()))
+    else {
+        panic!("a related site needs a confirmation")
+    };
+    assert_eq!(confirmations[0].expires_at, c.now() + 120);
+    r.confirmations = confirmations.iter().map(|x| x.token.clone()).collect();
+    c.advance(121);
+    assert!(matches!(
+        block_on(c.autofill().fill_payload(r)),
+        Err(ClientError::ConfirmationRequired { .. })
+    ));
+}
+
+#[test]
+fn the_nearly_expired_trash_item_goes_after_an_hour() {
+    let c = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    c.seed(pr_client::fake::Scenario::TrashNearlyExpired);
+    let in_trash = |c: &FakeClient| {
+        block_on(c.vault().list(ListFilter {
+            view: ListView::Trash,
+            ..ListFilter::default()
+        }))
+        .unwrap()
+        .iter()
+        .any(|i| i.name == "Atlas")
+    };
+    assert!(in_trash(&c));
+    let mut s = block_on(c.settings().get()).unwrap();
+    s.lock_timeout_secs = 604_800;
+    block_on(c.settings().set(s)).unwrap();
+    c.advance(3601);
+    assert!(!in_trash(&c));
+}
+
+#[test]
+fn debug_output_holds_no_secret() {
+    let c = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    let text = format!("{c:?}");
+    assert!(!text.contains(FakeClient::PASSWORD));
+    assert!(text.len() < 200, "only a summary: {text}");
+}
+
+#[test]
+fn the_health_report_finds_old_passwords_in_the_sample() {
+    let c = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    let r = block_on(c.health().report()).unwrap();
+    assert!(!r.old.is_empty() && !r.weak.is_empty() && !r.reused.is_empty());
+}
+
+#[test]
+fn the_published_sample_vault_is_the_fakes() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/contract/sample-vault.json"
     );
+    let json = FakeClient::sample_vault_json(FakeClient::DEFAULT_SEED);
+    if std::env::var_os("PASSREACH_UPDATE_SAMPLE").is_some() {
+        std::fs::write(path, &json).unwrap();
+    }
+    let published = std::fs::read_to_string(path).unwrap();
     assert!(
-        block_on(
-            c.passkeys()
-                .create(req("other.test"), origin("https://login.site.test"))
-        )
-        .is_err()
+        published == json,
+        "tests/contract/sample-vault.json is out of date; regenerate with \
+         PASSREACH_UPDATE_SAMPLE=1 cargo test -p pr-client --features fake --test contract"
     );
-    assert!(
-        block_on(
-            c.passkeys()
-                .create(req("test"), origin("https://site.test"))
-        )
-        .is_err(),
-        "no public suffix"
-    );
-    let made = block_on(
-        c.passkeys()
-            .create(req("site.test"), origin("https://login.site.test")),
-    )
+}
+
+#[test]
+fn passkey_counters_are_zero() {
+    use pr_client::{PasskeyCreateRequest, PasskeyGetRequest, UserVerification};
+    let c = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    let origin = pr_client::Origin::parse("https://login.site.test").unwrap();
+    let made = block_on(c.passkeys().create(
+        PasskeyCreateRequest {
+            rp_id: "site.test".into(),
+            rp_name: "Site".into(),
+            user_name: "me".into(),
+            user_handle: vec![1, 2, 3],
+            challenge: vec![9; 32],
+            item_id: None,
+            user_verification: UserVerification::Discouraged,
+            proof: None,
+        },
+        origin.clone(),
+    ))
     .unwrap();
-    let listed = block_on(c.passkeys().list("site.test")).unwrap();
-    assert!(listed.iter().any(|p| p.credential_id == made.credential_id));
-    let get = PasskeyGetRequest {
-        rp_id: "site.test".into(),
-        challenge: vec![1; 32],
-        credential_id: made.credential_id.clone(),
-        user_verified: false,
-    };
-    let a = block_on(c.passkeys().get(get.clone(), origin("https://site.test"))).unwrap();
+    let a = block_on(c.passkeys().get(
+        PasskeyGetRequest {
+            rp_id: "site.test".into(),
+            challenge: vec![1; 32],
+            credential_id: made.credential_id,
+            user_verification: UserVerification::Discouraged,
+            proof: None,
+        },
+        origin,
+    ))
+    .unwrap();
     assert_eq!(
         a.authenticator_data[33..37],
         [0, 0, 0, 0],
         "signature counter is always 0"
     );
-    assert!(block_on(c.passkeys().get(get, origin("https://evil.test"))).is_err());
 }

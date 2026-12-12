@@ -22,13 +22,14 @@ use crate::{
     AccessProof, AttachmentId, AttachmentView, Candidates, CapturedLogin, Classification,
     ClientEvent, ClientResult, ConflictId, Contact, Device, DeviceId, DiagResult, EmergencyKit,
     ExportFile, ExportRequest, FillPayload, FormatGuess, GeneratedValue, HealthReport,
-    ImportFormat, ImportReport, InviteInfo, ItemConflicts, ItemDraft, ItemId, ItemSummary,
-    ItemView, ListFilter, Origin, PairingId, PairingOffer, PairingSession, PasskeyAssertion,
-    PasskeyCandidate, PasskeyCreateRequest, PasskeyCreated, PasskeyGetRequest, PassphraseOptions,
-    PasswordOptions, PendingSave, PendingSaveId, PlatformKeyAssertion, ReanchorPreview, Resolution,
-    Revision, RevokeOutcome, RotationProgress, SecretBytes, SecretHandle, SecretString,
-    SecurityEvent, Settings, SigilKind, Status, SyncReport, SyncState, TagCount, Template,
-    TotpCode, TotpSetup, UnlockMethods, UsernameOptions, VaultInfo, WasUnlocked,
+    ImportChoice, ImportPlan, ImportPlanId, ImportReport, ImportRequest, InviteInfo, ItemConflicts,
+    ItemDraft, ItemId, ItemSummary, ItemView, ListFilter, Origin, PairingId, PairingOffer,
+    PairingSession, PairingStatus, PasskeyAssertion, PasskeyCandidate, PasskeyCreateRequest,
+    PasskeyCreated, PasskeyGetRequest, PassphraseOptions, PasswordOptions, PendingSave,
+    PendingSaveId, PlatformKeyAssertion, ReanchorOutcome, ReanchorPreview, Resolution, Revision,
+    RevokeOutcome, RotationProgress, SecretBytes, SecretHandle, SecretString, SecurityEvent,
+    Settings, SigilKind, Site, Status, SyncReport, SyncState, TagCount, Template, TotpCode,
+    TotpSetup, UnlockMethods, UsernameOptions, VaultInfo, WasUnlocked,
     future::{ApiFuture, BoxFuture, MaybeSend, MaybeSync},
 };
 
@@ -49,7 +50,8 @@ pub trait Client: MaybeSend + MaybeSync {
     /// unlocked vault succeeds without effect.
     fn unlock_with_password(&self, password: SecretString) -> ApiFuture<'_, Status>;
 
-    /// Unlocks with the PIN (`08` §10.1). Five wrong PINs delete the PIN
+    /// Unlocks with the PIN (`08` §10.1). A wrong PIN gives
+    /// [`crate::ClientError::WrongPin`]; five wrong PINs delete the PIN
     /// slot; afterwards [`crate::ClientError::PinUnavailable`].
     fn unlock_with_pin(&self, pin: SecretString) -> ApiFuture<'_, Status>;
 
@@ -121,8 +123,8 @@ pub trait EventStream: MaybeSend {
 
 /// Account setup and new devices (`04` §3.1 `onboarding`, `08` §7).
 pub trait Onboarding: MaybeSend + MaybeSync {
-    /// Reads an invitation link: server URL and fingerprint, to show before
-    /// anything is sent. Errors: `InviteInvalid`, `InviteExpired`.
+    /// Reads an invitation link: server endpoints and fingerprint, to show
+    /// before anything is sent. Errors: `InviteInvalid`, `InviteExpired`.
     fn inspect_invite(&self, link: &str) -> ApiFuture<'_, InviteInfo>;
 
     /// Creates the account on the invited server and unlocks the new, empty
@@ -134,13 +136,20 @@ pub trait Onboarding: MaybeSend + MaybeSync {
     /// Confirms that the emergency kit is stored (setup step 3).
     fn confirm_kit_stored(&self) -> ApiFuture<'_, ()>;
 
-    /// Starts pairing as a new device with the link or code shown by an
-    /// existing device; returns the safety number to compare.
-    fn pair_as_new_device(&self, code: SecretString) -> ApiFuture<'_, PairingSession>;
+    /// Starts pairing as a new device with the link an existing device
+    /// shows ([`Devices::start_pairing`], `08` §7.1 step 2): pins the server
+    /// and the Genesis hash from the link and answers in the pairing
+    /// mailbox. Returns the safety number to compare. Needs state
+    /// `NoAccount`. Errors: `InvalidInput` (not a pairing link),
+    /// `PairingExpired`, connection errors.
+    fn pair_as_new_device(&self, link: SecretString) -> ApiFuture<'_, PairingSession>;
 
-    /// Confirms (or rejects) the safety number. On `true` the device joins
-    /// the account and the vault is unlocked; on `false` the pairing is
-    /// aborted with `PairingMismatch`.
+    /// Confirms (or rejects) the safety number on the new device. On
+    /// `true` the future completes once the existing device has confirmed
+    /// too and handed over the keys (`08` §7.1 steps 3–5): the device has
+    /// joined and the vault is unlocked. On `false`, or if the user rejects
+    /// on the existing device, the pairing is aborted with
+    /// `PairingMismatch`; after 10 minutes with `PairingExpired`.
     fn confirm_pairing(&self, id: PairingId, matches: bool) -> ApiFuture<'_, Status>;
 
     /// Logs in with the emergency kit and the master password when no other
@@ -149,6 +158,21 @@ pub trait Onboarding: MaybeSend + MaybeSync {
         &self,
         kit: SecretString,
         password: SecretString,
+    ) -> ApiFuture<'_, Status>;
+
+    /// Recovery login when the master password is forgotten
+    /// (`spec/protocol.md` §4.4): opens the recovery envelope with the
+    /// recovery code, enrols this device and sets `new_password` as the
+    /// master password. The account comes from `kit` (the emergency kit or
+    /// its link; needed in state `NoAccount`) or, if `kit` is `None`, from
+    /// the account pinned on this device (state `Locked`). Errors:
+    /// `BadCredentials` (wrong code, no valid recovery envelope),
+    /// `PasswordTooShort`, `InvalidInput`, `RateLimited`, connection errors.
+    fn login_with_recovery_code(
+        &self,
+        kit: Option<SecretString>,
+        code: SecretString,
+        new_password: SecretString,
     ) -> ApiFuture<'_, Status>;
 }
 
@@ -173,7 +197,10 @@ pub trait Account: MaybeSend + MaybeSync {
     fn remove_platform_key(&self) -> ApiFuture<'_, UnlockMethods>;
 
     /// "Confirm again": opens a short window (5 minutes) in which items with
-    /// `reprompt` reveal and fill. Errors: `WrongPassword`.
+    /// `reprompt` reveal and fill and passkey ceremonies count as user
+    /// verified. Errors: `WrongPassword`; for a PIN `WrongPin` (wrong PINs
+    /// count toward the PIN slot, not toward the password pause) and
+    /// `PinUnavailable`.
     fn confirm_access(&self, proof: AccessProof) -> ApiFuture<'_, ()>;
 
     /// Changes the master password.
@@ -181,6 +208,14 @@ pub trait Account: MaybeSend + MaybeSync {
 
     /// Creates a new recovery code (shown once) and invalidates the old one.
     fn create_recovery_code(&self, proof: AccessProof) -> ApiFuture<'_, SecretString>;
+
+    /// Removes the recovery code (`recovery_revoke`, `spec/protocol.md`
+    /// §4.4); afterwards a forgotten password can only be recovered with
+    /// another device or the emergency kit.
+    fn remove_recovery_code(&self, proof: AccessProof) -> ApiFuture<'_, ()>;
+
+    /// Whether a recovery code is set up.
+    fn has_recovery_code(&self) -> ApiFuture<'_, bool>;
 
     /// Starts or resumes a key rotation (`08` §4.8).
     fn rotate_keys(&self, proof: AccessProof) -> ApiFuture<'_, RotationProgress>;
@@ -203,9 +238,11 @@ pub trait Vault: MaybeSend + MaybeSync {
     /// One item; sensitive values are handles.
     fn get(&self, id: ItemId) -> ApiFuture<'_, ItemView>;
 
-    /// The value behind a handle. Explicit, audited, and the only way to
-    /// read a sensitive field. Items with `reprompt` need
-    /// [`Account::confirm_access`] first (`RepromptRequired`).
+    /// The value behind a handle. Explicit, audited (a
+    /// [`crate::SecurityEventKind::SecretRevealed`] entry in the security
+    /// log), and the only way to read a sensitive field. Items with
+    /// `reprompt` need [`Account::confirm_access`] first
+    /// (`RepromptRequired`).
     fn reveal(&self, handle: SecretHandle) -> ApiFuture<'_, SecretString>;
 
     /// Creates an item.
@@ -257,7 +294,7 @@ pub trait Vault: MaybeSend + MaybeSync {
         content: SecretBytes,
     ) -> ApiFuture<'_, AttachmentView>;
 
-    /// The content of an attachment (explicit, like `reveal`).
+    /// The content of an attachment (explicit and audited, like `reveal`).
     fn attachment(&self, id: ItemId, attachment: AttachmentId) -> ApiFuture<'_, SecretBytes>;
 
     /// Removes an attachment.
@@ -266,24 +303,34 @@ pub trait Vault: MaybeSend + MaybeSync {
 
 /// Matching and filling (`04` §3.1 `autofill`, `08` §6, SCR-02).
 pub trait Autofill: MaybeSend + MaybeSync {
-    /// How well the page `origin` fits the item: hit, related or unrelated.
-    fn classify(&self, origin: Origin, item: ItemId) -> ApiFuture<'_, Classification>;
+    /// How well the site fits the item: hit, related or unrelated.
+    /// Errors: `InvalidInput` if a page `url` does not belong to its origin.
+    fn classify(&self, site: Site, item: ItemId) -> ApiFuture<'_, Classification>;
 
-    /// Hits and related items for a page (outside archive and trash).
-    fn candidates(&self, origin: Origin) -> ApiFuture<'_, Candidates>;
+    /// Hits and related items for a site; items in the archive or the
+    /// trash are never candidates.
+    fn candidates(&self, site: Site) -> ApiFuture<'_, Candidates>;
 
-    /// The values for one fill, only after a user action. Fails with
-    /// `ConfirmationRequired` until the request carries every confirmation
-    /// the situation needs: related site, unrelated site, plain `http`
-    /// (page or form target), form in a frame of another origin, form
-    /// submitting to another site (SCR-02 rule 5). Items with `reprompt` need
+    /// The values for one fill, only after a user action in trusted UI.
+    ///
+    /// The payload holds only values of the kinds in
+    /// [`crate::FillRequest::fields`] that may be filled at all
+    /// ([`crate::fillable`]: never `secret`, `pin`, `ssh_private`,
+    /// `multiline`); `InvalidInput` if no field kind is given.
+    ///
+    /// Fails with `ConfirmationRequired`, listing every warning at once,
+    /// until the request carries a valid token for each: related site,
+    /// unrelated site, plain `http` (page, frame or form target), form in a
+    /// frame of another origin, form submitting to another site (SCR-02
+    /// rule 5). Tokens are single-use and bound to this item and target.
+    /// Items in the trash give `InvalidState`; items with `reprompt` need
     /// [`Account::confirm_access`] first. Counts as a use of the item.
     fn fill_payload(&self, request: crate::FillRequest) -> ApiFuture<'_, FillPayload>;
 
     /// "Remember for this site": adds the page's host as an address of the
-    /// item. Only for related sites; unrelated sites need a manual edit
+    /// item. Only for related web sites; unrelated sites need a manual edit
     /// (`08` §6: no quick "remember").
-    fn remember_site(&self, origin: Origin, item: ItemId) -> ApiFuture<'_, ItemView>;
+    fn remember_site(&self, site: Site, item: ItemId) -> ApiFuture<'_, ItemView>;
 }
 
 /// "Save?" and "Update password?" (`07` §4.3).
@@ -309,6 +356,12 @@ pub trait PendingSaves: MaybeSend + MaybeSync {
 
 /// The passkey authenticator in the core (`04` §6.2 rule 7). Provisional
 /// until C-11.
+///
+/// User verification is never taken from the caller: the UV flag is set
+/// only if the request carries a valid [`AccessProof`] or a "confirm
+/// again" window is open. A request with
+/// [`crate::UserVerification::Required`] fails with `RepromptRequired`
+/// otherwise; a wrong proof fails like [`Account::confirm_access`].
 pub trait Passkeys: MaybeSend + MaybeSync {
     /// Passkeys stored for a relying party.
     fn list(&self, rp_id: &str) -> ApiFuture<'_, Vec<PasskeyCandidate>>;
@@ -348,8 +401,9 @@ pub trait SyncApi: MaybeSend + MaybeSync {
     fn reanchor_preview(&self) -> ApiFuture<'_, ReanchorPreview>;
 
     /// "Take over server state": never automatic, needs the master
-    /// password; local changes are exported (encrypted) first.
-    fn reanchor(&self, password: SecretString) -> ApiFuture<'_, Status>;
+    /// password; local changes are exported first, encrypted with that
+    /// password, and returned for the user to keep.
+    fn reanchor(&self, password: SecretString) -> ApiFuture<'_, ReanchorOutcome>;
 }
 
 /// Devices (`07` §4.6).
@@ -357,8 +411,23 @@ pub trait Devices: MaybeSend + MaybeSync {
     /// The account's devices.
     fn list(&self) -> ApiFuture<'_, Vec<Device>>;
 
-    /// Starts pairing a new device from this one.
+    /// Starts pairing a new device from this one (`08` §7.1 step 1): the
+    /// offer's link goes to the new device.
     fn start_pairing(&self) -> ApiFuture<'_, PairingOffer>;
+
+    /// The state of a pairing started here: waiting, or the new device's
+    /// name, platform and the safety number to compare (`08` §7.1 step 3).
+    /// [`ClientEvent::PairingReady`] tells when the new device answered.
+    /// Errors: `NotFound`, `PairingExpired`.
+    fn pairing_status(&self, id: PairingId) -> ApiFuture<'_, PairingStatus>;
+
+    /// The user's answer on this (existing) device to "do the safety
+    /// numbers match?". On `true` the keys are handed over and the new
+    /// device is added to the account (`08` §7.1 steps 4–5); the result is
+    /// the new device. On `false` the pairing is aborted on both devices
+    /// with `PairingMismatch`. Errors: `InvalidState` before the new device
+    /// answered, `PairingExpired`, `NotFound`.
+    fn confirm_pairing(&self, id: PairingId, matches: bool) -> ApiFuture<'_, Device>;
 
     /// Revokes another device; rotates keys unless it was surely locked.
     fn revoke(&self, id: DeviceId, was_unlocked: WasUnlocked) -> ApiFuture<'_, RevokeOutcome>;
@@ -376,7 +445,7 @@ pub trait Sharing: MaybeSend + MaybeSync {
     fn contacts(&self) -> ApiFuture<'_, Vec<Contact>>;
 }
 
-/// Import and export (`07` §1.2).
+/// Import and export (`07` §1.2, C-09).
 pub trait Transfer: MaybeSend + MaybeSync {
     /// Exports the vault; needs a proof of presence.
     fn export(&self, request: ExportRequest) -> ApiFuture<'_, ExportFile>;
@@ -384,12 +453,20 @@ pub trait Transfer: MaybeSend + MaybeSync {
     /// Guesses the format of a file, best first.
     fn detect(&self, content: SecretBytes) -> ApiFuture<'_, Vec<FormatGuess>>;
 
-    /// Imports a file; `format` `None` uses the best guess.
-    fn import(
-        &self,
-        content: SecretBytes,
-        format: Option<ImportFormat>,
-    ) -> ApiFuture<'_, ImportReport>;
+    /// Reads a file and plans the import without writing anything: every
+    /// entry is new, a duplicate or not mappable. Encrypted formats need the
+    /// file's password (`InvalidInput` `password` without it,
+    /// `WrongFilePassword` if it does not open the file); formats this build
+    /// cannot read give `Unsupported`.
+    fn plan_import(&self, request: ImportRequest) -> ApiFuture<'_, ImportPlan>;
+
+    /// Writes the planned items and returns the report. The plan is used
+    /// up. Errors: `NotFound` for an unknown, applied or discarded plan.
+    fn apply_import(&self, plan: ImportPlanId, choice: ImportChoice)
+    -> ApiFuture<'_, ImportReport>;
+
+    /// Drops a plan and the file values it holds.
+    fn discard_import(&self, plan: ImportPlanId) -> ApiFuture<'_, ()>;
 }
 
 /// The generator (`07` §4.4). Generating works while locked; the history

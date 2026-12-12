@@ -4,7 +4,7 @@
 //! A small broadcast of [`ClientEvent`]s to every open subscription.
 
 use std::collections::VecDeque;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::task::{Context, Poll, Waker};
 
 use crate::{BoxFuture, ClientEvent, EventStream};
@@ -19,11 +19,43 @@ struct Queue {
 /// The sending side, owned by the fake.
 #[derive(Debug, Default)]
 pub(crate) struct Hub {
+    inner: Arc<HubInner>,
+}
+
+/// A handle that can publish to a hub while its fake lives (the pairing
+/// relay holds one for the existing device).
+#[derive(Clone, Debug)]
+pub(crate) struct HubHandle(Weak<HubInner>);
+
+impl HubHandle {
+    pub fn publish(&self, events: Vec<ClientEvent>) {
+        if let Some(inner) = self.0.upgrade() {
+            inner.publish(events);
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+struct HubInner {
     subscribers: Mutex<Vec<Arc<Mutex<Queue>>>>,
 }
 
 impl Hub {
+    pub fn handle(&self) -> HubHandle {
+        HubHandle(Arc::downgrade(&self.inner))
+    }
+
     pub fn subscribe(&self) -> Subscription {
+        self.inner.subscribe()
+    }
+
+    pub fn publish(&self, events: Vec<ClientEvent>) {
+        self.inner.publish(events);
+    }
+}
+
+impl HubInner {
+    fn subscribe(&self) -> Subscription {
         let queue = Arc::new(Mutex::new(Queue::default()));
         self.subscribers
             .lock()
@@ -32,7 +64,7 @@ impl Hub {
         Subscription { queue }
     }
 
-    pub fn publish(&self, events: Vec<ClientEvent>) {
+    fn publish(&self, events: Vec<ClientEvent>) {
         if events.is_empty() {
             return;
         }
@@ -53,7 +85,7 @@ impl Hub {
     }
 }
 
-impl Drop for Hub {
+impl Drop for HubInner {
     fn drop(&mut self) {
         let subs = self
             .subscribers

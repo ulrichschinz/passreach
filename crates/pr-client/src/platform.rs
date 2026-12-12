@@ -6,8 +6,10 @@
 //! (SQLite, `reqwest` and the OS keychain natively; IndexedDB, `fetch` and
 //! `storage.session` in the extension).
 //!
-//! [`MemoryStore`] and [`FixedPlatform`] are small in-memory versions for
-//! tests and for the fake.
+//! [`MemoryStore`] is a small in-memory store for tests. With the feature
+//! `fake` (and in this crate's tests) `FixedPlatform` adds a platform with a
+//! settable clock and deterministic "randomness"; release builds do not
+//! contain it.
 
 use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
@@ -111,11 +113,20 @@ pub enum Method {
 }
 
 /// A request to the server (`spec/api.md`).
+///
+/// The client chooses the endpoint per request: one of the account's
+/// ordered server URLs (failover, `04` §3.2), the URL of an invitation
+/// link before an account exists, or the URL under diagnosis. The
+/// transport does not pick or rewrite it; it only refuses URLs that are not
+/// `https://host[:port]`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HttpRequest {
+    /// The endpoint, `https://host[:port]` without a path
+    /// (`spec/protocol.md` §9.3).
+    pub base_url: String,
     /// The method.
     pub method: Method,
-    /// The path below the server URL, e.g. `/v1/server`.
+    /// The path below the endpoint, e.g. `/v1/server`.
     pub path: String,
     /// Header names and values.
     pub headers: Vec<(String, String)>,
@@ -174,15 +185,18 @@ pub trait ServerEventStream: MaybeSend {
 }
 
 /// HTTP to the server (`08` §10): `reqwest` + `rustls` natively, `fetch`
-/// and `EventSource` in the browser. The server URL and TLS pins are the
-/// transport's configuration.
+/// and `EventSource` in the browser. Every call names its endpoint, so the
+/// client can create an account from an invitation link, diagnose any URL
+/// and fail over between the account's endpoints; the server identity is
+/// checked by the client on every response, not by the transport.
 pub trait Transport: MaybeSend + MaybeSync {
-    /// Sends a request.
+    /// Sends a request to `request.base_url`.
     fn request(&self, request: HttpRequest) -> BoxFuture<'_, Result<HttpResponse, TransportError>>;
 
-    /// Opens the server-sent event stream at `path`.
+    /// Opens the server-sent event stream at `path` below `base_url`.
     fn events(
         &self,
+        base_url: &str,
         path: &str,
     ) -> BoxFuture<'_, Result<Box<dyn ServerEventStream>, TransportError>>;
 }
@@ -296,12 +310,15 @@ impl Store for MemoryStore {
 }
 
 /// A [`Platform`] with a settable clock and deterministic "randomness", for
-/// tests and the fake. Never use it for real keys.
+/// tests and the fake. Never use it for real keys; release builds (without
+/// the feature `fake`) do not contain it.
+#[cfg(any(test, feature = "fake"))]
 #[derive(Debug)]
 pub struct FixedPlatform {
     state: Mutex<FixedState>,
 }
 
+#[cfg(any(test, feature = "fake"))]
 #[derive(Debug)]
 struct FixedState {
     now: u64,
@@ -309,6 +326,7 @@ struct FixedState {
     slots: BTreeMap<String, Vec<u8>>,
 }
 
+#[cfg(any(test, feature = "fake"))]
 impl FixedPlatform {
     /// A platform whose clock starts at `now` and whose random bytes come
     /// from SplitMix64 seeded with `seed`.
@@ -336,6 +354,7 @@ impl FixedPlatform {
 }
 
 /// SplitMix64: the deterministic generator of the fake.
+#[cfg(any(test, feature = "fake"))]
 pub(crate) fn splitmix64(state: &mut u64) -> u64 {
     *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
     let mut z = *state;
@@ -344,6 +363,7 @@ pub(crate) fn splitmix64(state: &mut u64) -> u64 {
     z ^ (z >> 31)
 }
 
+#[cfg(any(test, feature = "fake"))]
 impl Platform for FixedPlatform {
     fn random(&self, buf: &mut [u8]) -> Result<(), PlatformError> {
         let mut s = self.state.lock().unwrap_or_else(PoisonError::into_inner);

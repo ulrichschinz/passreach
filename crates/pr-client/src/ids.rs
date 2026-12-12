@@ -128,6 +128,23 @@ hex_id!(
     16
 );
 
+hex_id!(
+    /// An import plan waiting to be applied (8 bytes).
+    ImportPlanId,
+    8
+);
+hex_id!(
+    /// A single-use fill confirmation (16 random bytes). Only the client
+    /// creates tokens, inside `ClientError::ConfirmationRequired`; each is
+    /// bound to the item, the frame, the top-level origin, the form target,
+    /// the kind and the texts the dialog showed, expires after
+    /// `Confirmation::TTL_SECS` and is used up by the next `fill_payload`
+    /// that carries it, whatever its outcome. The UI sends it only after
+    /// the user agreed in trusted UI.
+    ConfirmationToken,
+    16
+);
+
 /// Lower-case hex of `bytes`.
 pub(crate) fn to_hex(bytes: &[u8]) -> String {
     const DIGITS: &[u8; 16] = b"0123456789abcdef";

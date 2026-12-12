@@ -7,7 +7,7 @@ use crate::fake::matching;
 use crate::{
     AppLink, AttachmentId, AttachmentView, ConflictId, ConflictRef, ConflictView, DeviceId,
     FieldId, FieldKind, FieldValue, FieldView, ItemId, ItemSummary, ItemView, PasskeyView,
-    PasswordHistoryView, SecretHandle, SecretTarget, SigilKind, SigilRef, UriView,
+    PasswordHistoryView, SecretHandle, SecretTarget, SigilKind, SigilOverride, SigilRef, UriView,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -44,7 +44,8 @@ pub(crate) struct PasskeyData {
 pub(crate) struct AttachmentData {
     pub id: AttachmentId,
     pub name: String,
-    pub content: Vec<u8>,
+    /// Shared, so revisions do not copy large files.
+    pub content: std::sync::Arc<[u8]>,
 }
 
 /// The content of one revision (the fake's `ItemBody`).
@@ -68,6 +69,7 @@ pub(crate) struct ItemData {
     pub attachments: Vec<AttachmentData>,
     pub passkeys: Vec<PasskeyData>,
     pub conflicts: Vec<ConflictData>,
+    pub sigil_override: Option<SigilOverride>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -109,7 +111,7 @@ impl ItemData {
         self.uris
             .iter()
             .find_map(|u| crate::Origin::parse(&u.uri).ok())
-            .map(|o| o.host)
+            .map(|o| o.host().to_owned())
     }
 }
 
@@ -117,19 +119,23 @@ impl ItemRecord {
     pub fn summary(&self) -> ItemSummary {
         let d = &self.data;
         let host = d.first_host();
+        let custom = d.sigil_override.clone();
         let sigil = match host.as_deref().and_then(matching::registrable_domain) {
             Some(domain) => SigilRef {
                 kind: SigilKind::Web,
                 key: domain,
+                custom,
             },
             None => match d.app_links.first() {
                 Some(link) => SigilRef {
                     kind: SigilKind::App,
                     key: link.package.clone(),
+                    custom,
                 },
                 None => SigilRef {
                     kind: SigilKind::Item,
                     key: self.id.as_str().to_owned(),
+                    custom,
                 },
             },
         };
@@ -249,6 +255,7 @@ impl ItemRecord {
                 })
                 .collect(),
             conflicts,
+            sigil_override: d.sigil_override.clone(),
             created_at: d.created_at,
         }
     }

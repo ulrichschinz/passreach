@@ -10,7 +10,8 @@ use crate::{
     ApiFuture, AttachmentId, AttachmentView, ClientError, ClientResult, ConflictId, ConflictRef,
     Conflicts, DeviceId, FieldId, FieldInput, FieldKind, InvalidReason, ItemConflicts, ItemDraft,
     ItemId, ItemSummary, ItemView, ListFilter, ListView, NotFoundKind, Resolution, Revision,
-    SecretBytes, SecretHandle, SecretString, SecretTarget, SortOrder, TagCount, Vault,
+    SecretBytes, SecretHandle, SecretString, SecretTarget, SecurityEventKind, SortOrder, TagCount,
+    Vault,
 };
 
 /// `spec/protocol.md` §2.4: item plaintext before padding.
@@ -89,6 +90,15 @@ pub(crate) fn apply_draft(
     data.notes = draft.notes;
     data.favorite = draft.favorite;
     data.reprompt = draft.reprompt;
+    if let Some(o) = &draft.sigil_override
+        && !o.is_valid()
+    {
+        return Err(ClientError::invalid(
+            "sigilOverride",
+            InvalidReason::OutOfRange,
+        ));
+    }
+    data.sigil_override = draft.sigil_override;
     let mut uris = Vec::new();
     for u in draft.uris {
         if u.uri.trim().is_empty() {
@@ -231,6 +241,12 @@ pub(crate) fn merge(
     scalar!(template, |v: &String| v.clone());
     scalar!(favorite, |v: &bool| v.to_string());
     scalar!(reprompt, |v: &bool| v.to_string());
+    scalar!(sigil_override, |v: &Option<crate::SigilOverride>| v
+        .as_ref()
+        .map_or_else(String::new, |o| format!(
+            "{} ({})",
+            o.text, o.color
+        )));
 
     // Fields by id.
     let find = |list: &[FieldData], id: &FieldId| list.iter().find(|f| &f.id == id).cloned();
@@ -490,7 +506,13 @@ impl Vault for FakeClient {
         self.op(move |s| {
             s.need_unlocked()?;
             s.check_reprompt(&handle.item_id)?;
-            secret_value(s, &handle).map(SecretString::from)
+            let value = secret_value(s, &handle)?;
+            // `04` §3.1: reveal is explicit and audited.
+            s.log_item(
+                SecurityEventKind::SecretRevealed,
+                Some(handle.item_id.clone()),
+            );
+            Ok(SecretString::from(value))
         })
     }
 
@@ -760,7 +782,7 @@ impl Vault for FakeClient {
             let att = AttachmentData {
                 id: AttachmentId::from_bytes(s.rng.bytes()),
                 name,
-                content: content.expose().to_vec(),
+                content: content.expose().into(),
             };
             let view = AttachmentView {
                 id: att.id.clone(),
@@ -779,13 +801,16 @@ impl Vault for FakeClient {
         self.op(move |s| {
             s.need_unlocked()?;
             s.check_reprompt(&id)?;
-            s.item(&id)?
+            let content = s
+                .item(&id)?
                 .data
                 .attachments
                 .iter()
                 .find(|a| a.id == attachment)
-                .map(|a| SecretBytes::from(a.content.clone()))
-                .ok_or(ClientError::not_found(NotFoundKind::Attachment))
+                .map(|a| SecretBytes::from(a.content.to_vec()))
+                .ok_or(ClientError::not_found(NotFoundKind::Attachment))?;
+            s.log_item(SecurityEventKind::AttachmentOpened, Some(id));
+            Ok(content)
         })
     }
 

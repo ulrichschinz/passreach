@@ -4,212 +4,9 @@
 //! Argument and result types of the API functions other than items.
 
 use crate::{
-    AccountId, ClientError, ConfirmationKind, DeviceId, InvalidReason, ItemId, ItemSummary,
-    PairingId, PendingSaveId, SecretBytes, SecretString, Status, VaultId,
+    AccountId, ClientError, DeviceId, ImportPlanId, ItemId, ItemSummary, Origin, PairingId,
+    PendingSaveId, SecretBytes, SecretString, Status, VaultId,
 };
-
-// --- Autofill (`08` §6, SCR-02) ----------------------------------------------
-
-wire! {
-    /// A web origin as the browser reports it for a frame: scheme, host in
-    /// A-label form (lower case, no trailing dot) and port.
-    ///
-    /// The port is `None` for the scheme's default port.
-    #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-    pub struct Origin {
-        /// `https`, `http` or another scheme.
-        pub scheme: String,
-        /// The host, lower case, A-label form.
-        pub host: String,
-        /// The port, `None` for the default port of the scheme.
-        pub port: Option<u16>,
-    }
-}
-
-impl Origin {
-    /// Parses `scheme://host[:port][/…]`; anything after the authority is
-    /// ignored. The host must already be in A-label (ASCII) form.
-    ///
-    /// # Errors
-    /// [`ClientError::InvalidInput`] if the text is not such an address.
-    pub fn parse(text: &str) -> Result<Self, ClientError> {
-        let bad = || ClientError::invalid("origin", InvalidReason::Malformed);
-        let (scheme, rest) = text.split_once("://").ok_or_else(bad)?;
-        let scheme = scheme.to_ascii_lowercase();
-        if scheme.is_empty()
-            || !scheme
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'+')
-        {
-            return Err(bad());
-        }
-        let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
-        let authority = authority.rsplit('@').next().unwrap_or_default();
-        let (host, port) = if let Some(v6) = authority.strip_prefix('[') {
-            let (inner, after) = v6.split_once(']').ok_or_else(bad)?;
-            (format!("[{inner}]"), after.strip_prefix(':'))
-        } else {
-            match authority.rsplit_once(':') {
-                Some((h, p)) => (h.to_owned(), Some(p)),
-                None => (authority.to_owned(), None),
-            }
-        };
-        let host = host.trim_end_matches('.').to_ascii_lowercase();
-        if host.is_empty() || !host.is_ascii() || host.contains(char::is_whitespace) {
-            return Err(bad());
-        }
-        let port = match port {
-            None | Some("") => None,
-            Some(p) => Some(p.parse::<u16>().map_err(|_| bad())?),
-        };
-        let default = match scheme.as_str() {
-            "https" => Some(443),
-            "http" => Some(80),
-            _ => None,
-        };
-        let port = if port == default { None } else { port };
-        Ok(Self { scheme, host, port })
-    }
-
-    /// `scheme://host[:port]`.
-    pub fn to_url(&self) -> String {
-        match self.port {
-            Some(p) => format!("{}://{}:{}", self.scheme, self.host, p),
-            None => format!("{}://{}", self.scheme, self.host),
-        }
-    }
-
-    /// `host[:port]`.
-    pub fn host_port(&self) -> String {
-        match self.port {
-            Some(p) => format!("{}:{}", self.host, p),
-            None => self.host.clone(),
-        }
-    }
-}
-
-wire! {
-    /// How well a page fits an item (`08` §6).
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-    pub enum MatchLevel {
-        /// "Treffer": fill at once, under "Here".
-        Hit,
-        /// "Verwandt": same registrable domain, other host; filling needs a
-        /// confirmation naming both hosts.
-        Related,
-        /// "Kein Bezug": only via search; filling needs a warning.
-        Unrelated,
-    }
-}
-
-wire! {
-    /// Why a page is not a hit for an item.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-    pub enum MismatchReason {
-        /// Other host (and, for `Unrelated`, other registrable domain).
-        OtherHost,
-        /// Same host, other port (SCR-02 rule 1: unrelated).
-        OtherPort,
-        /// The schemes differ, e.g. an `http` page for an `https` item
-        /// (SCR-02 rule 2: unrelated).
-        InsecureScheme,
-        /// The item has no address that can match.
-        NoAddress,
-    }
-}
-
-wire! {
-    /// The result of [`crate::Autofill::classify`].
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct Classification {
-        /// The level.
-        pub level: MatchLevel,
-        /// Why it is not a hit; `None` for hits.
-        pub reason: Option<MismatchReason>,
-        /// The item address the level comes from, if any.
-        pub matched_uri: Option<String>,
-        /// What the item was saved for, in the form a dialog must show:
-        /// the host, or `host:port` if the hosts are equal, or the origin
-        /// with scheme if the schemes differ.
-        pub saved: Option<String>,
-        /// The page in the same form.
-        pub current: String,
-    }
-}
-
-wire! {
-    /// An item offered for a page.
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct Candidate {
-        /// The item.
-        pub item: ItemSummary,
-        /// Hit or related.
-        pub level: MatchLevel,
-        /// The address that matched.
-        pub matched_uri: String,
-    }
-}
-
-wire! {
-    /// The popup's sections for a page (`09` §6.2).
-    #[derive(Clone, Debug, Default, PartialEq, Eq)]
-    pub struct Candidates {
-        /// "Here": hits, most recently used first.
-        pub hits: Vec<Candidate>,
-        /// "Related sites".
-        pub related: Vec<Candidate>,
-    }
-}
-
-wire! {
-    /// A fill request, made only after a user action in trusted UI
-    /// (`04` §6.2 rule 1).
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct FillRequest {
-        /// The item to fill.
-        pub item_id: ItemId,
-        /// The origin of the frame with the form, from the browser.
-        pub frame: Origin,
-        /// The origin of the top-level page, if the form is in a frame.
-        pub top: Option<Origin>,
-        /// The origin of the form's effective submission target
-        /// (`formaction` of the default button, else `action`), if the
-        /// content script found one (SCR-02 rule 5).
-        pub form_action: Option<Origin>,
-        /// Confirmations the user has given for this fill.
-        pub confirmed: Vec<ConfirmationKind>,
-    }
-}
-
-wire! {
-    /// One value to fill.
-    #[derive(Clone, Debug)]
-    pub struct FillValue {
-        /// The field kind, for the content script's field mapping.
-        pub kind: crate::FieldKind,
-        /// The field label.
-        pub label: String,
-        /// The value.
-        pub value: SecretString,
-    }
-}
-
-wire! {
-    /// What the content script receives for one fill, and nothing else.
-    #[derive(Clone, Debug)]
-    pub struct FillPayload {
-        /// The item that was filled.
-        pub item_id: ItemId,
-        /// The user name, if the item has one.
-        pub username: Option<SecretString>,
-        /// The password, if the item has one.
-        pub password: Option<SecretString>,
-        /// The current TOTP code, if the item has a TOTP field.
-        pub totp: Option<SecretString>,
-        /// Further values (cards, identities) by field.
-        pub fields: Vec<FillValue>,
-    }
-}
 
 // --- Pending save (`07` §4.3) -------------------------------------------------
 
@@ -465,8 +262,26 @@ wire! {
 // --- Passkeys (provisional until C-11) ----------------------------------------
 
 wire! {
+    /// The relying party's wish for user verification (WebAuthn
+    /// `userVerification`). The authenticator sets the UV flag only after a
+    /// real check by the client (`04` §6.2 rule 7), never because the
+    /// caller says so.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+    pub enum UserVerification {
+        /// The ceremony fails with `RepromptRequired` unless the user is
+        /// verified.
+        Required,
+        /// Verify if possible; UV is set only if the user was verified.
+        #[default]
+        Preferred,
+        /// UV is set only if the user was verified anyway.
+        Discouraged,
+    }
+}
+
+wire! {
     /// A WebAuthn registration, already checked by the browser bridge.
-    #[derive(Clone, Debug, PartialEq, Eq)]
+    #[derive(Clone, Debug)]
     pub struct PasskeyCreateRequest {
         /// The relying party id.
         pub rp_id: String,
@@ -475,13 +290,19 @@ wire! {
         /// The user name.
         pub user_name: String,
         /// The user handle (opaque bytes).
+        #[cfg_attr(feature = "wasm", serde(with = "crate::secret::bytes"), tsify(type = "Uint8Array"))]
         pub user_handle: Vec<u8>,
         /// The challenge.
+        #[cfg_attr(feature = "wasm", serde(with = "crate::secret::bytes"), tsify(type = "Uint8Array"))]
         pub challenge: Vec<u8>,
         /// Store the passkey in this item; `None` creates a login.
         pub item_id: Option<ItemId>,
-        /// Whether the user was verified (password, PIN or PRF) just now.
-        pub user_verified: bool,
+        /// What the relying party asked for.
+        pub user_verification: UserVerification,
+        /// A proof of presence the user just gave (master password, PIN or
+        /// passkey). Without it the user counts as verified only while a
+        /// "confirm again" window is open ([`crate::Account::confirm_access`]).
+        pub proof: Option<AccessProof>,
     }
 }
 
@@ -494,24 +315,30 @@ wire! {
         /// The credential id, base64url without padding.
         pub credential_id: String,
         /// The public key, COSE encoded.
+        #[cfg_attr(feature = "wasm", serde(with = "crate::secret::bytes"), tsify(type = "Uint8Array"))]
         pub public_key: Vec<u8>,
-        /// The authenticator data.
+        /// The authenticator data (UV flag set only after a real check).
+        #[cfg_attr(feature = "wasm", serde(with = "crate::secret::bytes"), tsify(type = "Uint8Array"))]
         pub authenticator_data: Vec<u8>,
     }
 }
 
 wire! {
     /// A WebAuthn assertion request.
-    #[derive(Clone, Debug, PartialEq, Eq)]
+    #[derive(Clone, Debug)]
     pub struct PasskeyGetRequest {
         /// The relying party id.
         pub rp_id: String,
         /// The challenge.
+        #[cfg_attr(feature = "wasm", serde(with = "crate::secret::bytes"), tsify(type = "Uint8Array"))]
         pub challenge: Vec<u8>,
         /// The credential the user chose.
         pub credential_id: String,
-        /// Whether the user was verified just now.
-        pub user_verified: bool,
+        /// What the relying party asked for.
+        pub user_verification: UserVerification,
+        /// A proof of presence the user just gave; see
+        /// [`PasskeyCreateRequest::proof`].
+        pub proof: Option<AccessProof>,
     }
 }
 
@@ -522,10 +349,14 @@ wire! {
         /// The credential id.
         pub credential_id: String,
         /// The user handle.
+        #[cfg_attr(feature = "wasm", serde(with = "crate::secret::bytes"), tsify(type = "Uint8Array"))]
         pub user_handle: Vec<u8>,
-        /// The authenticator data (signature counter always 0).
+        /// The authenticator data (signature counter always 0; UV flag set
+        /// only after a real check).
+        #[cfg_attr(feature = "wasm", serde(with = "crate::secret::bytes"), tsify(type = "Uint8Array"))]
         pub authenticator_data: Vec<u8>,
         /// The signature.
+        #[cfg_attr(feature = "wasm", serde(with = "crate::secret::bytes"), tsify(type = "Uint8Array"))]
         pub signature: Vec<u8>,
     }
 }
@@ -572,6 +403,21 @@ wire! {
         pub pushed: u32,
         /// New conflicts.
         pub new_conflicts: u32,
+    }
+}
+
+wire! {
+    /// The result of "take over server state".
+    #[derive(Clone, Debug)]
+    pub struct ReanchorOutcome {
+        /// The status afterwards.
+        pub status: Status,
+        /// The encrypted export of the local changes that were dropped
+        /// (format [`ExportFormat::PassReachEncrypted`], encrypted with the
+        /// master password given to `reanchor`); `None` if there were none.
+        /// The UI offers to save it; [`crate::Transfer::plan_import`] with
+        /// [`ImportFormat::PassReachEncrypted`] reads it back.
+        pub safety_export: Option<ExportFile>,
     }
 }
 
@@ -661,13 +507,42 @@ wire! {
 }
 
 wire! {
-    /// A pairing in progress.
+    /// A pairing in progress, as the new device sees it.
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct PairingSession {
         /// The session.
         pub id: PairingId,
-        /// The safety number to compare on both devices.
+        /// The safety number to compare on both devices (six words,
+        /// `spec/protocol.md` §9.1 step 3).
         pub safety_number: String,
+    }
+}
+
+wire! {
+    /// The new device of a pairing, as the existing device sees it once
+    /// the new device has answered (`08` §7.1 step 3).
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct PairingPeer {
+        /// The name the new device gave itself.
+        pub name: String,
+        /// Its platform.
+        pub platform: DevicePlatform,
+        /// The safety number; the user compares it with the one on the new
+        /// device.
+        pub safety_number: String,
+    }
+}
+
+wire! {
+    /// A pairing started on this (existing) device.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct PairingStatus {
+        /// The session.
+        pub id: PairingId,
+        /// Expiry (10 minutes after the start).
+        pub expires_at: u64,
+        /// The new device, once it has answered; `None` while waiting.
+        pub peer: Option<PairingPeer>,
     }
 }
 
@@ -676,8 +551,8 @@ wire! {
     /// password.
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct InviteInfo {
-        /// The server's base URL.
-        pub server_url: String,
+        /// The server's endpoints in order (`spec/protocol.md` §9.3).
+        pub server_urls: Vec<String>,
         /// The server fingerprint as four word groups.
         pub fingerprint: Vec<String>,
     }
@@ -689,10 +564,18 @@ wire! {
     pub struct EmergencyKit {
         /// The account.
         pub account_id: AccountId,
-        /// The server URL.
-        pub server_url: String,
-        /// The Account Secret Key.
+        /// The server's endpoints in order.
+        pub server_urls: Vec<String>,
+        /// The server fingerprint as four word groups (`09` §6.5).
+        pub server_fingerprint: Vec<String>,
+        /// The Genesis hash of the account chain, lower-case hex.
+        pub genesis_hash: String,
+        /// The Account Secret Key (52 Base32 characters in 13 groups,
+        /// `spec/protocol.md` §9.3).
         pub secret_key: SecretString,
+        /// The kit link for the QR code (`passreach:kit?…`, contains the
+        /// secret key).
+        pub link: SecretString,
         /// When it was created.
         pub created_at: u64,
     }
@@ -769,6 +652,15 @@ wire! {
         Exported,
         /// Server state taken over.
         Reanchored,
+        /// Recovery code removed (`recovery_revoke`).
+        RecoveryCodeRemoved,
+        /// Signed in with the recovery code; a new master password was set.
+        RecoveryCodeUsed,
+        /// A sensitive value was revealed ([`crate::Vault::reveal`],
+        /// `04` §3.1 "explicit, audited").
+        SecretRevealed,
+        /// An attachment was opened ([`crate::Vault::attachment`]).
+        AttachmentOpened,
     }
 }
 
@@ -782,6 +674,8 @@ wire! {
         pub time: u64,
         /// By which device.
         pub device_id: DeviceId,
+        /// The item concerned, if any.
+        pub item_id: Option<ItemId>,
     }
 }
 
@@ -795,7 +689,9 @@ wire! {
         BitwardenJson,
         /// Bitwarden CSV (unencrypted).
         BitwardenCsv,
-        /// PassReach export encrypted with the export password.
+        /// Credential Exchange Format (unencrypted).
+        Cxf,
+        /// PassReach export (PRX1) encrypted with the export password.
         PassReachEncrypted,
     }
 }
@@ -820,6 +716,9 @@ wire! {
         LastPassCsv,
         /// Credential Exchange Format.
         Cxf,
+        /// PassReach's own encrypted export (PRX1), including the safety
+        /// export of "take over server state".
+        PassReachEncrypted,
     }
 }
 
@@ -858,6 +757,92 @@ wire! {
     }
 }
 
+impl ImportFormat {
+    /// Whether files of this format are encrypted and need
+    /// [`ImportRequest::password`].
+    pub fn needs_password(self) -> bool {
+        matches!(
+            self,
+            Self::BitwardenEncryptedJson | Self::Kdbx | Self::PassReachEncrypted
+        )
+    }
+}
+
+wire! {
+    /// A file to import.
+    #[derive(Clone, Debug)]
+    pub struct ImportRequest {
+        /// The file content.
+        pub content: SecretBytes,
+        /// The format; `None` uses the best guess of
+        /// [`crate::Transfer::detect`].
+        pub format: Option<ImportFormat>,
+        /// The file's password, for encrypted formats
+        /// ([`ImportFormat::needs_password`]).
+        pub password: Option<SecretString>,
+    }
+}
+
+wire! {
+    /// What the import would do with one entry of the file.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    #[cfg_attr(feature = "wasm", serde(tag = "kind"))]
+    pub enum ImportEntryStatus {
+        /// A new item.
+        New,
+        /// An item with the same name, user name and addresses exists.
+        Duplicate {
+            /// The existing item.
+            existing: ItemId,
+        },
+        /// The entry cannot be taken over.
+        Unmappable {
+            /// Why, for the report (English, for developers and the log).
+            reason: String,
+        },
+    }
+}
+
+wire! {
+    /// One entry of an import plan.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct ImportPlanEntry {
+        /// The entry's position in the file (1-based line or record).
+        pub position: u32,
+        /// The item name it would get.
+        pub name: String,
+        /// The template it would use.
+        pub template: String,
+        /// New, duplicate or not mappable.
+        pub status: ImportEntryStatus,
+    }
+}
+
+wire! {
+    /// The preview of an import (C-09: new, duplicate, not mappable).
+    /// Nothing is written until [`crate::Transfer::apply_import`]. The plan
+    /// holds the file's values in memory until it is applied, discarded or
+    /// the vault locks.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct ImportPlan {
+        /// The plan, for `apply_import` and `discard_import`.
+        pub id: ImportPlanId,
+        /// The format that was read.
+        pub format: ImportFormat,
+        /// Every entry of the file in file order.
+        pub entries: Vec<ImportPlanEntry>,
+    }
+}
+
+wire! {
+    /// Which entries of a plan to import.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ImportChoice {
+        /// Also import entries marked as duplicates (as new items).
+        pub include_duplicates: bool,
+    }
+}
+
 wire! {
     /// An entry the import could not take over.
     #[derive(Clone, Debug, PartialEq, Eq)]
@@ -875,6 +860,8 @@ wire! {
     pub struct ImportReport {
         /// Items created.
         pub imported: u32,
+        /// Duplicates left out.
+        pub duplicates_skipped: u32,
         /// Entries not taken over.
         pub skipped: Vec<ImportSkip>,
     }
@@ -980,6 +967,8 @@ wire! {
     pub struct Settings {
         /// Lock after this many idle seconds (device-local; default 900).
         pub lock_timeout_secs: u32,
+        /// What happens when the idle time runs out (device-local).
+        pub timeout_action: TimeoutAction,
         /// Clear the clipboard after this many seconds (device-local;
         /// default 30).
         pub clipboard_clear_secs: u32,
@@ -988,6 +977,26 @@ wire! {
         pub equivalent_domains: Vec<Vec<String>>,
         /// Hosts for which saving is never offered (account-wide).
         pub never_save_hosts: Vec<String>,
+        /// The match mode new addresses get (account-wide; default
+        /// `host`, `08` §6).
+        pub default_match_mode: crate::MatchMode,
+        /// The server's endpoints in the order they are tried (account-wide,
+        /// `04` §3.2). 1–8 values `https://host[:port]`; every endpoint must
+        /// present the pinned server identity, or it is not used.
+        pub server_urls: Vec<String>,
+    }
+}
+
+wire! {
+    /// What the idle timeout does (`07` §1.2 "Aktion bei Timeout").
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+    pub enum TimeoutAction {
+        /// Lock; PIN and passkey unlock stay available.
+        #[default]
+        Lock,
+        /// Lock and switch off PIN unlock until the next unlock with the
+        /// master password (the PIN slot is deleted).
+        LockRequirePassword,
     }
 }
 
@@ -1064,6 +1073,17 @@ wire! {
         RotationProgress {
             /// The progress.
             progress: RotationProgress,
+        },
+        /// Existing device: the new device of a pairing answered; the
+        /// safety number can be shown ([`crate::Devices::pairing_status`]).
+        PairingReady {
+            /// The pairing.
+            id: PairingId,
+        },
+        /// Both devices confirmed and the new device joined the account.
+        PairingCompleted {
+            /// The pairing.
+            id: PairingId,
         },
     }
 }

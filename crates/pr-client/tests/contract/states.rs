@@ -4,11 +4,11 @@
 //! The state machine: no account, locked, unlocked; events.
 
 use pr_client::{
-    ClientError, ClientEvent, ItemDraft, ListFilter, LockReason, LockState, SecretString,
+    ClientError, ClientEvent, ItemDraft, ListFilter, LockReason, LockState, SecretString, Status,
     TrustState,
 };
 
-use crate::{block_on, fixture, unlocked};
+use crate::{Scenario, block_on, fixture, unlocked};
 
 #[test]
 fn without_account_only_onboarding_works() {
@@ -72,16 +72,24 @@ fn locked_refuses_item_data() {
     assert!(block_on(c.generator().password(Default::default())).is_ok());
 }
 
+/// Wrong passwords are counted and lead to a pause; how many and how long
+/// is the implementation's choice (the fake's numbers are in `fake.rs`).
 #[test]
 fn wrong_password_counts_then_pauses() {
     let c = fixture().sample();
-    for n in 1..5 {
-        let err = block_on(c.unlock_with_password(SecretString::from("nope"))).unwrap_err();
-        assert_eq!(err, ClientError::WrongPassword { attempts: n });
-    }
-    let err = block_on(c.unlock_with_password(SecretString::from("nope"))).unwrap_err();
+    let mut last = 0;
+    let paused = loop {
+        match block_on(c.unlock_with_password(SecretString::from("nope"))).unwrap_err() {
+            ClientError::WrongPassword { attempts } => {
+                assert_eq!(attempts, last + 1, "attempts count up");
+                last = attempts;
+                assert!(attempts < 100, "a pause must come");
+            }
+            other => break other,
+        }
+    };
     assert!(
-        matches!(err, ClientError::TooManyAttempts { retry_after_secs } if retry_after_secs > 0)
+        matches!(paused, ClientError::TooManyAttempts { retry_after_secs } if retry_after_secs > 0)
     );
     // Even the right password waits for the pause.
     let right = SecretString::from(fixture().password());
@@ -100,11 +108,6 @@ fn unlock_and_lock_are_idempotent_and_emit_events() {
     let st = block_on(c.unlock_with_password(pw())).unwrap();
     assert!(st.is_unlocked());
     assert_eq!(block_on(c.unlock_with_password(pw())).unwrap(), st);
-    assert!(
-        st.pending_writes > 0,
-        "the sample vault has pending changes"
-    );
-    assert!(st.conflicts > 0, "the sample vault has a conflict");
     assert_eq!(st.trust, TrustState::Ok);
     match block_on(events.next()) {
         Some(ClientEvent::StatusChanged { status }) => assert!(status.is_unlocked()),
@@ -162,4 +165,20 @@ fn every_subscription_gets_every_event() {
     let na = count(&mut a);
     assert!(na >= 2);
     assert_eq!(na, count(&mut b));
+}
+
+#[test]
+fn counts_show_while_unlocked_only() {
+    for (scenario, count) in [
+        (
+            Scenario::PendingWrite,
+            (|s: &Status| s.pending_writes) as fn(&Status) -> u32,
+        ),
+        (Scenario::Conflict, |s: &Status| s.conflicts),
+    ] {
+        let c = fixture().seeded(scenario);
+        assert!(count(&c.status()) > 0, "{scenario:?}");
+        block_on(c.lock()).unwrap();
+        assert_eq!(count(&c.status()), 0, "{scenario:?}: hidden while locked");
+    }
 }

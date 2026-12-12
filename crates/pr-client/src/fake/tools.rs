@@ -8,14 +8,15 @@ use std::collections::BTreeMap;
 
 use crate::fake::data::{FieldData, ItemData, ItemRecord};
 use crate::fake::vault::insert;
-use crate::fake::{FakeClient, State, count, templates};
+use crate::fake::{FakeClient, PlannedImport, State, count, prx, templates};
 use crate::{
     ApiFuture, ClientError, ClientResult, ConnectionProblem, DiagOutcome, DiagResult, DiagStep,
     Diagnostics, ExportFile, ExportFormat, ExportRequest, FieldId, FieldKind, FormatGuess,
-    GeneratedValue, Generator, Health, HealthReport, ImportFormat, ImportReport, ImportSkip,
-    InvalidReason, ItemSummary, MatchMode, Origin, PassphraseOptions, PasswordOptions, SecretBytes,
-    SecretString, SecurityEventKind, Settings, SettingsApi, Template, Templates, Transfer, UriView,
-    UsernameOptions,
+    GeneratedValue, Generator, Health, HealthReport, ImportChoice, ImportEntryStatus, ImportFormat,
+    ImportPlan, ImportPlanEntry, ImportPlanId, ImportReport, ImportRequest, ImportSkip,
+    InvalidReason, ItemSummary, NotFoundKind, Origin, PassphraseOptions, PasswordOptions,
+    SecretBytes, SecretString, SecurityEventKind, Settings, SettingsApi, Template, Templates,
+    Transfer, UriView, UsernameOptions,
 };
 
 const UPPER: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ";
@@ -125,7 +126,7 @@ fn csv_cell(v: &str) -> String {
     }
 }
 
-fn json_str(v: &str) -> String {
+pub(crate) fn json_str(v: &str) -> String {
     let mut out = String::from("\"");
     for c in v.chars() {
         match c {
@@ -209,13 +210,31 @@ impl Transfer for FakeClient {
                         .collect();
                     ("passreach-export.json", format!("{{\"encrypted\":false,\"items\":[{}]}}", entries.join(",")).into_bytes())
                 }
+                ExportFormat::Cxf => {
+                    let entries: Vec<String> = items
+                        .iter()
+                        .map(|r| {
+                            let d = &r.data;
+                            format!(
+                                "{{\"id\":{},\"title\":{},\"username\":{},\"password\":{},\"urls\":[{}]}}",
+                                json_str(r.id.as_str()),
+                                json_str(&d.name),
+                                json_str(&d.username().map(|f| f.value.clone()).unwrap_or_default()),
+                                json_str(&value_of(d, FieldKind::Password)),
+                                d.uris.iter().map(|u| json_str(&u.uri)).collect::<Vec<_>>().join(",")
+                            )
+                        })
+                        .collect();
+                    ("passreach-export.cxf.json", format!("{{\"version\":\"fake-cxf\",\"items\":[{}]}}", entries.join(",")).into_bytes())
+                }
                 ExportFormat::PassReachEncrypted => {
                     let pw = request.export_password.as_ref().map(SecretString::expose).unwrap_or_default();
                     if pw.chars().count() < FakeClient::MIN_PASSWORD_LEN as usize {
                         return Err(ClientError::PasswordTooShort { min: FakeClient::MIN_PASSWORD_LEN });
                     }
-                    // The fake cannot encrypt; it writes no item data at all.
-                    ("passreach-export.prx", format!("PRX1 FAKE EXPORT\nitems: {}\n", items.len()).into_bytes())
+                    // Not encryption: see `fake::prx` (ADR 0577).
+                    let data: Vec<ItemData> = items.iter().map(|r| r.data.clone()).collect();
+                    ("passreach-export.prx", prx::seal(&data, pw))
                 }
             };
             s.log(SecurityEventKind::Exported);
@@ -227,108 +246,218 @@ impl Transfer for FakeClient {
         self.op(move |_| Ok(detect(content.expose())))
     }
 
-    fn import(
-        &self,
-        content: SecretBytes,
-        format: Option<ImportFormat>,
-    ) -> ApiFuture<'_, ImportReport> {
+    fn plan_import(&self, request: ImportRequest) -> ApiFuture<'_, ImportPlan> {
         self.op(move |s| {
             s.need_unlocked()?;
-            let format = match format.or_else(|| detect(content.expose()).first().map(|g| g.format))
+            let content = request.content.expose();
+            let format = match request
+                .format
+                .or_else(|| detect(content).first().map(|g| g.format))
             {
                 Some(f) => f,
                 None => return Err(ClientError::invalid("content", InvalidReason::Malformed)),
             };
-            if !matches!(
-                format,
-                ImportFormat::BrowserCsv | ImportFormat::BitwardenCsv | ImportFormat::LastPassCsv
-            ) {
-                return Err(ClientError::Unsupported {
-                    feature: format!("import {format:?} (C-09)"),
-                });
+            let password = request.password.as_ref().map(SecretString::expose);
+            if format.needs_password() && password.is_none_or(str::is_empty) {
+                return Err(ClientError::invalid("password", InvalidReason::Empty));
             }
-            let text = std::str::from_utf8(content.expose())
-                .map_err(|_| ClientError::invalid("content", InvalidReason::Malformed))?;
-            let rows = csv_rows(text);
-            let Some((header, body)) = rows.split_first() else {
-                return Err(ClientError::invalid("content", InvalidReason::Empty));
+            let parsed: Vec<Result<ItemData, String>> = match format {
+                ImportFormat::BrowserCsv
+                | ImportFormat::BitwardenCsv
+                | ImportFormat::LastPassCsv => read_csv(s, content)?,
+                ImportFormat::PassReachEncrypted => {
+                    if !prx::is_prx(content) {
+                        return Err(ClientError::invalid("content", InvalidReason::Malformed));
+                    }
+                    let rng = &mut s.rng;
+                    prx::open(content, password.unwrap_or_default(), || {
+                        FieldId::from_bytes(rng.bytes())
+                    })
+                    .ok_or(ClientError::WrongFilePassword)?
+                    .into_iter()
+                    .map(Ok)
+                    .collect()
+                }
+                other => {
+                    return Err(ClientError::Unsupported {
+                        feature: format!("import {other:?} (C-09)"),
+                    });
+                }
             };
-            let col = |names: &[&str]| header.iter().position(|h| names.contains(&h.trim()));
-            let (name, url, user, pass, notes) = (
-                col(&["name"]),
-                col(&["url", "login_uri"]),
-                col(&["username", "login_username"]),
-                col(&["password", "login_password"]),
-                col(&["notes", "extra", "note"]),
-            );
+            let mut entries = Vec::new();
+            let mut planned = Vec::new();
+            for (n, entry) in parsed.into_iter().enumerate() {
+                let position = count(n + 1);
+                let (data, status) = match entry {
+                    Ok(data) => {
+                        let status = match duplicate_of(s, &data) {
+                            Some(existing) => ImportEntryStatus::Duplicate { existing },
+                            None => ImportEntryStatus::New,
+                        };
+                        (data, status)
+                    }
+                    Err(reason) => (
+                        ItemData::default(),
+                        ImportEntryStatus::Unmappable { reason },
+                    ),
+                };
+                entries.push(ImportPlanEntry {
+                    position,
+                    name: data.name.clone(),
+                    template: data.template.clone(),
+                    status: status.clone(),
+                });
+                planned.push((data, status));
+            }
+            let id = ImportPlanId::from_bytes(s.rng.bytes());
+            s.import_plans.push(PlannedImport {
+                id: id.clone(),
+                entries: planned,
+            });
+            Ok(ImportPlan {
+                id,
+                format,
+                entries,
+            })
+        })
+    }
+
+    fn apply_import(
+        &self,
+        plan: ImportPlanId,
+        choice: ImportChoice,
+    ) -> ApiFuture<'_, ImportReport> {
+        self.op(move |s| {
+            s.need_unlocked()?;
+            let pos = s
+                .import_plans
+                .iter()
+                .position(|p| p.id == plan)
+                .ok_or(ClientError::not_found(NotFoundKind::ImportPlan))?;
+            let planned = s.import_plans.remove(pos);
             let mut report = ImportReport {
                 imported: 0,
+                duplicates_skipped: 0,
                 skipped: Vec::new(),
             };
-            for (n, row) in body.iter().enumerate() {
-                let get = |c: Option<usize>| {
-                    c.and_then(|i| row.get(i))
-                        .map(|v| v.trim().to_owned())
-                        .unwrap_or_default()
-                };
-                let position = count(n + 2);
-                if row.len() != header.len() {
-                    report.skipped.push(ImportSkip {
-                        position,
-                        reason: "wrong number of columns".into(),
-                    });
-                    continue;
-                }
-                let uri = get(url);
-                let host = Origin::parse(&uri).ok().map(|o| o.host);
-                let item_name = Some(get(name))
-                    .filter(|v| !v.is_empty())
-                    .or(host)
-                    .unwrap_or_default();
-                if item_name.is_empty() {
-                    report.skipped.push(ImportSkip {
-                        position,
-                        reason: "no name and no address".into(),
-                    });
-                    continue;
-                }
-                let mut fields = Vec::new();
-                for (kind, label, value) in [
-                    (FieldKind::Username, "Username", get(user)),
-                    (FieldKind::Password, "Password", get(pass)),
-                ] {
-                    if !value.is_empty() {
-                        fields.push(FieldData {
-                            id: FieldId::from_bytes(s.rng.bytes()),
-                            sensitive: kind.sensitive_by_default(),
-                            kind,
-                            label: label.into(),
-                            section: None,
-                            value,
-                        });
+            for (n, (data, status)) in planned.entries.into_iter().enumerate() {
+                match status {
+                    ImportEntryStatus::Unmappable { reason } => report.skipped.push(ImportSkip {
+                        position: count(n + 1),
+                        reason,
+                    }),
+                    ImportEntryStatus::Duplicate { .. } if !choice.include_duplicates => {
+                        report.duplicates_skipped += 1;
+                    }
+                    _ => {
+                        insert(s, data);
+                        report.imported += 1;
                     }
                 }
-                let data = ItemData {
-                    template: "login".into(),
-                    name: item_name,
-                    fields,
-                    uris: if uri.is_empty() {
-                        Vec::new()
-                    } else {
-                        vec![UriView {
-                            uri,
-                            match_mode: MatchMode::Host,
-                        }]
-                    },
-                    notes: get(notes),
-                    ..ItemData::default()
-                };
-                insert(s, data);
-                report.imported += 1;
             }
             Ok(report)
         })
     }
+
+    fn discard_import(&self, plan: ImportPlanId) -> ApiFuture<'_, ()> {
+        self.op(move |s| {
+            s.need_unlocked()?;
+            let before = s.import_plans.len();
+            s.import_plans.retain(|p| p.id != plan);
+            if s.import_plans.len() == before {
+                return Err(ClientError::not_found(NotFoundKind::ImportPlan));
+            }
+            Ok(())
+        })
+    }
+}
+
+/// An existing login with the same name, user name and addresses.
+fn duplicate_of(s: &State, data: &ItemData) -> Option<crate::ItemId> {
+    let user = |d: &ItemData| d.username().map(|f| f.value.clone());
+    s.items
+        .values()
+        .filter(|r| r.data.trashed_at.is_none())
+        .find(|r| {
+            r.data.name == data.name
+                && r.data.template == data.template
+                && user(&r.data) == user(data)
+                && r.data.uris == data.uris
+        })
+        .map(|r| r.id.clone())
+}
+
+/// The entries of a CSV file (browser, Bitwarden or LastPass columns);
+/// `Err` for an entry that cannot be taken over.
+fn read_csv(s: &mut State, content: &[u8]) -> ClientResult<Vec<Result<ItemData, String>>> {
+    let text = std::str::from_utf8(content)
+        .map_err(|_| ClientError::invalid("content", InvalidReason::Malformed))?;
+    let rows = csv_rows(text);
+    let Some((header, body)) = rows.split_first() else {
+        return Err(ClientError::invalid("content", InvalidReason::Empty));
+    };
+    let col = |names: &[&str]| header.iter().position(|h| names.contains(&h.trim()));
+    let (name, url, user, pass, notes) = (
+        col(&["name"]),
+        col(&["url", "login_uri"]),
+        col(&["username", "login_username"]),
+        col(&["password", "login_password"]),
+        col(&["notes", "extra", "note"]),
+    );
+    let mut out = Vec::new();
+    for row in body {
+        let get = |c: Option<usize>| {
+            c.and_then(|i| row.get(i))
+                .map(|v| v.trim().to_owned())
+                .unwrap_or_default()
+        };
+        if row.len() != header.len() {
+            out.push(Err("wrong number of columns".to_owned()));
+            continue;
+        }
+        let uri = get(url);
+        let host = Origin::parse(&uri).ok().map(|o| o.host().to_owned());
+        let item_name = Some(get(name))
+            .filter(|v| !v.is_empty())
+            .or(host)
+            .unwrap_or_default();
+        if item_name.is_empty() {
+            out.push(Err("no name and no address".to_owned()));
+            continue;
+        }
+        let mut fields = Vec::new();
+        for (kind, label, value) in [
+            (FieldKind::Username, "Username", get(user)),
+            (FieldKind::Password, "Password", get(pass)),
+        ] {
+            if !value.is_empty() {
+                fields.push(FieldData {
+                    id: FieldId::from_bytes(s.rng.bytes()),
+                    sensitive: kind.sensitive_by_default(),
+                    kind,
+                    label: label.into(),
+                    section: None,
+                    value,
+                });
+            }
+        }
+        out.push(Ok(ItemData {
+            template: "login".into(),
+            name: item_name,
+            fields,
+            uris: if uri.is_empty() {
+                Vec::new()
+            } else {
+                vec![UriView {
+                    uri,
+                    match_mode: s.settings.default_match_mode,
+                }]
+            },
+            notes: get(notes),
+            ..ItemData::default()
+        }));
+    }
+    Ok(out)
 }
 
 /// Format guesses for an import file, best first.
@@ -342,6 +471,9 @@ fn detect(bytes: &[u8]) -> Vec<FormatGuess> {
             guess(ImportFormat::OnePux, 60),
             guess(ImportFormat::Cxf, 40),
         ];
+    }
+    if prx::is_prx(bytes) {
+        return vec![guess(ImportFormat::PassReachEncrypted, 100)];
     }
     let Ok(text) = std::str::from_utf8(bytes) else {
         return Vec::new();
@@ -453,10 +585,10 @@ impl Diagnostics for FakeClient {
         let url = url.to_owned();
         self.op(move |s| {
             let origin = Origin::parse(&url)?;
-            if origin.scheme != "https" {
+            if !origin.is_https() {
                 return Err(ClientError::invalid("url", InvalidReason::NotAllowed));
             }
-            let host = origin.host.clone();
+            let host = origin.host().to_owned();
             let ok_server = FakeClient::SERVER_URL.ends_with(&host) || host.ends_with(".ok.test");
             let failure: Option<(DiagStep, ClientError)> = if ok_server {
                 None
@@ -473,7 +605,7 @@ impl Diagnostics for FakeClient {
                     ClientError::Connection {
                         problem: ConnectionProblem::Refused {
                             host: host.clone(),
-                            port: origin.port.unwrap_or(443),
+                            port: origin.port().unwrap_or(443),
                         },
                     },
                 ))
@@ -669,6 +801,14 @@ fn check_settings(s: &Settings) -> ClientResult<()> {
             "neverSaveHosts",
             InvalidReason::Malformed,
         ));
+    }
+    // `spec/protocol.md` §9.3: 1–8 values `https://host[:port]`, no path.
+    let endpoint_ok = |u: &String| {
+        Origin::parse(u).is_ok_and(|o| o.is_https() && o.to_url() == u.trim_end_matches('/'))
+    };
+    if s.server_urls.is_empty() || s.server_urls.len() > 8 || !s.server_urls.iter().all(endpoint_ok)
+    {
+        return Err(ClientError::invalid("serverUrls", InvalidReason::Malformed));
     }
     Ok(())
 }

@@ -555,7 +555,9 @@ fn decorate(b: &mut Builder) {
             r.data.attachments.push(AttachmentData {
                 id: AttachmentId::from_bytes(rng.bytes()),
                 name: format!("scan-{}.pdf", n + 1),
-                content: format!("%PDF-1.7 fake attachment {}", n + 1).into_bytes(),
+                content: format!("%PDF-1.7 fake attachment {}", n + 1)
+                    .into_bytes()
+                    .into(),
             });
         });
     }
@@ -645,6 +647,177 @@ fn decorate(b: &mut Builder) {
         let by = devices[2].clone();
         edit(id, &mut |r, _| r.damaged_by = Some(by.clone()));
     }
+}
+
+/// Applies a contract-suite scenario (`FakeClient::seed`) to the vault.
+pub(crate) fn seed(s: &mut crate::fake::State, scenario: crate::fake::Scenario) {
+    use crate::fake::Scenario;
+    let find = |s: &crate::fake::State, name: &str| {
+        s.items
+            .values()
+            .find(|r| r.data.name == name)
+            .map(|r| r.id.clone())
+    };
+    let other = device_ids(s.seed)[1].clone();
+    let now = s.now;
+    match scenario {
+        Scenario::Conflict => {
+            let Some(id) = find(s, "Mail") else { return };
+            let conflict_id = ConflictId::from_bytes(s.rng.bytes());
+            let value = s.rng.text(SYMBOLS, 16);
+            if let Some(r) = s.items.get_mut(&id)
+                && let Some(pw) = r.data.password().map(|f| (f.id.clone(), f.label.clone()))
+                && !r.data.conflicts.iter().any(|c| {
+                    c.target
+                        == ConflictRef::Field {
+                            field_id: pw.0.clone(),
+                        }
+                })
+            {
+                r.data.conflicts.push(ConflictData {
+                    id: conflict_id,
+                    target: ConflictRef::Field { field_id: pw.0 },
+                    label: pw.1,
+                    value,
+                    sensitive: true,
+                    device: other,
+                    time: now - DAY,
+                });
+            }
+        }
+        Scenario::PendingWrite => {
+            if let Some(r) = find(s, "Mail").and_then(|id| s.items.get_mut(&id)) {
+                r.pending = true;
+            }
+        }
+        Scenario::Damaged => {
+            let by = device_ids(s.seed)[2].clone();
+            if let Some(r) = find(s, "Note 1").and_then(|id| s.items.get_mut(&id)) {
+                r.damaged_by = Some(by);
+            }
+        }
+        Scenario::HealthFindings => {
+            for name in ["Shop", "News"] {
+                if let Some(r) = find(s, name).and_then(|id| s.items.get_mut(&id))
+                    && let Some(f) = r
+                        .data
+                        .fields
+                        .iter_mut()
+                        .find(|f| f.kind == FieldKind::Password)
+                {
+                    f.value = "123456".to_owned();
+                }
+            }
+        }
+        Scenario::TrashNearlyExpired => {
+            if let Some(r) = find(s, "Atlas").and_then(|id| s.items.get_mut(&id)) {
+                r.data.trashed_at = Some(now - 30 * DAY + 3600);
+            }
+        }
+    }
+}
+
+/// The sample vault as neutral JSON (`tests/contract/sample-vault.json`):
+/// what a real client imports to get the contract suite's sample account.
+/// Item states that only sync produces (conflicts, pending changes, damage)
+/// are not in it; the fixture hooks prepare them.
+pub(crate) fn neutral_json(seed: u64) -> String {
+    use crate::fake::tools::json_str as q;
+    let (items, order) = vault(seed);
+    let mut out = String::from("{\n  \"format\": \"passreach-sample-vault/1\",\n");
+    out.push_str("  \"equivalentDomains\": [[\"versand.test\", \"versand-partner.test\"]],\n");
+    out.push_str("  \"neverSaveHosts\": [\"intranet.test\"],\n  \"items\": [\n");
+    let mut first = true;
+    for id in &order {
+        let Some(r) = items.get(id) else { continue };
+        let d = &r.data;
+        if !first {
+            out.push_str(",\n");
+        }
+        first = false;
+        let index_of = |fid: &str| d.fields.iter().position(|f| f.id.as_str() == fid);
+        let fields: Vec<String> = d
+            .fields
+            .iter()
+            .map(|f| {
+                let value = if f.kind == FieldKind::Linked {
+                    format!(
+                        "\"linkedTo\": {}",
+                        index_of(&f.value).map_or_else(|| "null".to_owned(), |i| i.to_string())
+                    )
+                } else {
+                    format!("\"value\": {}", q(&f.value))
+                };
+                format!(
+                    "{{\"kind\": {}, \"label\": {}, \"sensitive\": {}, \"section\": {}, {value}}}",
+                    q(f.kind.name()),
+                    q(&f.label),
+                    f.sensitive,
+                    f.section.as_deref().map_or_else(|| "null".to_owned(), q),
+                )
+            })
+            .collect();
+        let uris: Vec<String> = d
+            .uris
+            .iter()
+            .map(|u| {
+                let mode = match u.match_mode {
+                    MatchMode::Host => "host",
+                    MatchMode::Domain => "domain",
+                    MatchMode::Exact => "exact",
+                    MatchMode::Prefix => "prefix",
+                    MatchMode::Regex => "regex",
+                    MatchMode::Never => "never",
+                };
+                format!("{{\"uri\": {}, \"match\": {}}}", q(&u.uri), q(mode))
+            })
+            .collect();
+        let apps: Vec<String> = d
+            .app_links
+            .iter()
+            .map(|a| {
+                format!(
+                    "{{\"package\": {}, \"certSha256\": {}, \"verifiedBy\": {}}}",
+                    q(&a.package),
+                    q(&a.cert_sha256),
+                    q(if a.verified_by_assetlinks {
+                        "assetlinks"
+                    } else {
+                        "user"
+                    })
+                )
+            })
+            .collect();
+        let attachments: Vec<String> = d
+            .attachments
+            .iter()
+            .map(|a| {
+                format!(
+                    "{{\"name\": {}, \"text\": {}}}",
+                    q(&a.name),
+                    q(&String::from_utf8_lossy(&a.content))
+                )
+            })
+            .collect();
+        let tags: Vec<String> = d.tags.iter().map(|t| q(t)).collect();
+        out.push_str(&format!(
+            "    {{\"template\": {}, \"name\": {}, \"notes\": {}, \"tags\": [{}], \"favorite\": {}, \"archived\": {}, \"trashed\": {}, \"reprompt\": {},\n     \"uris\": [{}],\n     \"appLinks\": [{}],\n     \"attachments\": [{}],\n     \"fields\": [\n       {}\n     ]}}",
+            q(&d.template),
+            q(&d.name),
+            q(&d.notes),
+            tags.join(", "),
+            d.favorite,
+            d.archived,
+            d.trashed_at.is_some(),
+            d.reprompt,
+            uris.join(", "),
+            apps.join(", "),
+            attachments.join(", "),
+            fields.join(",\n       "),
+        ));
+    }
+    out.push_str("\n  ]\n}\n");
+    out
 }
 
 /// Base64url without padding.

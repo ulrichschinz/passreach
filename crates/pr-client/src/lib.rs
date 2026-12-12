@@ -60,6 +60,7 @@ macro_rules! wire {
 }
 
 mod api;
+mod autofill;
 mod error;
 mod future;
 mod ids;
@@ -78,32 +79,37 @@ pub use api::{
     Onboarding, Passkeys, PendingSaves, SettingsApi, Sharing, SyncApi, Templates, Totp, Transfer,
     Vault,
 };
+pub use autofill::{
+    AppIdentity, Candidate, Candidates, Classification, Confirmation, ConfirmationKind,
+    FillPayload, FillRequest, FillTarget, FillValue, MatchLevel, MismatchReason, Origin, Site,
+    fillable,
+};
 pub use error::{
-    ArgValue, ClientError, ConfirmationKind, ConnectionProblem, InvalidReason, MessageArg,
-    NotFoundKind, UntrustedReason, UserMessage,
+    ArgValue, ClientError, ConnectionProblem, InvalidReason, MessageArg, NotFoundKind,
+    UntrustedReason, UserMessage,
 };
 pub use future::{ApiFuture, BoxFuture, ClientResult, MaybeSend, MaybeSync};
 pub use ids::{
-    AccountId, AttachmentId, ConflictId, DeviceId, FieldId, ItemId, PairingId, PendingSaveId,
-    VaultId,
+    AccountId, AttachmentId, ConfirmationToken, ConflictId, DeviceId, FieldId, ImportPlanId,
+    ItemId, PairingId, PendingSaveId, VaultId,
 };
 pub use item::{
     AppLink, AttachmentView, ConflictRef, ConflictView, FieldDraft, FieldInput, FieldKind,
     FieldValue, FieldView, ItemDraft, ItemSummary, ItemView, ListFilter, ListView, MatchMode,
-    PasskeyView, PasswordHistoryView, Revision, SecretHandle, SecretTarget, SigilKind, SigilRef,
-    SortOrder, TagCount, UriView,
+    PasskeyView, PasswordHistoryView, Revision, SecretHandle, SecretTarget, SigilKind,
+    SigilOverride, SigilRef, SortOrder, TagCount, UriView,
 };
 pub use model::{
-    AccessProof, Candidate, Candidates, CapturedLogin, Classification, ClientEvent, Contact,
-    Device, DevicePlatform, DiagOutcome, DiagResult, DiagStep, EmergencyKit, ExportFile,
-    ExportFormat, ExportRequest, FillPayload, FillRequest, FillValue, FormatGuess, GeneratedValue,
-    HealthReport, ImportFormat, ImportReport, ImportSkip, InviteInfo, ItemConflicts, LockReason,
-    MatchLevel, MismatchReason, Origin, PairingOffer, PairingSession, PasskeyAssertion,
+    AccessProof, CapturedLogin, ClientEvent, Contact, Device, DevicePlatform, DiagOutcome,
+    DiagResult, DiagStep, EmergencyKit, ExportFile, ExportFormat, ExportRequest, FormatGuess,
+    GeneratedValue, HealthReport, ImportChoice, ImportEntryStatus, ImportFormat, ImportPlan,
+    ImportPlanEntry, ImportReport, ImportRequest, ImportSkip, InviteInfo, ItemConflicts,
+    LockReason, PairingOffer, PairingPeer, PairingSession, PairingStatus, PasskeyAssertion,
     PasskeyCandidate, PasskeyCreateRequest, PasskeyCreated, PasskeyGetRequest, PassphraseOptions,
-    PasswordOptions, PendingSave, PendingSaveKind, PlatformKeyAssertion, ReanchorPreview,
-    Resolution, RevokeOutcome, RotationProgress, SecurityEvent, SecurityEventKind, Settings,
-    SyncPhase, SyncReport, SyncState, Template, TemplateField, TotpCode, TotpSetup, UnlockMethods,
-    UsernameOptions, VaultInfo, VaultKind, WasUnlocked,
+    PasswordOptions, PendingSave, PendingSaveKind, PlatformKeyAssertion, ReanchorOutcome,
+    ReanchorPreview, Resolution, RevokeOutcome, RotationProgress, SecurityEvent, SecurityEventKind,
+    Settings, SyncPhase, SyncReport, SyncState, Template, TemplateField, TimeoutAction, TotpCode,
+    TotpSetup, UnlockMethods, UserVerification, UsernameOptions, VaultInfo, VaultKind, WasUnlocked,
 };
 pub use secret::{SecretBytes, SecretString};
 pub use status::{AccountInfo, Connection, LockState, Status, TrustState};

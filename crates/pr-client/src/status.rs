@@ -51,6 +51,10 @@ wire! {
         },
         /// The server's signature key is not the pinned one.
         ServerIdentityMismatch,
+        /// A key-rotation grant failed its checks (`spec/errors.md` §2):
+        /// it was discarded and the old keys stay in use until a valid
+        /// grant arrives. Sync continues with the old keys.
+        GrantRejected,
     }
 }
 
@@ -75,8 +79,11 @@ wire! {
         pub account_id: AccountId,
         /// This device's id.
         pub device_id: DeviceId,
-        /// The server's base URL.
-        pub server_url: String,
+        /// The server's endpoints in the order they are tried
+        /// (`04` §3.2: failover; every endpoint must present the same
+        /// server identity). 1–8 values `https://host[:port]`
+        /// (`spec/protocol.md` §9.3).
+        pub server_urls: Vec<String>,
         /// The pinned server fingerprint as four word groups (`09` §6.5).
         pub server_fingerprint: Vec<String>,
     }

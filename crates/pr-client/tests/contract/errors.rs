@@ -5,8 +5,8 @@
 //! variable it uses is supplied (ADR 0573).
 
 use pr_client::{
-    ArgValue, ClientError, ConfirmationKind, ConnectionProblem, InvalidReason, NotFoundKind,
-    UntrustedReason,
+    ArgValue, ClientError, Confirmation, ConfirmationKind, ConfirmationToken, ConnectionProblem,
+    InvalidReason, NotFoundKind, UntrustedReason,
 };
 use pr_i18n::{FluentArgs, Locale, Localizer};
 
@@ -19,6 +19,15 @@ fn every_error() -> Vec<ClientError> {
         ClientError::AccountExists,
         ClientError::Locked,
         ClientError::WrongPassword { attempts: 2 },
+        ClientError::WrongPin { remaining: 3 },
+        ClientError::WrongFilePassword,
+        ClientError::BadCredentials,
+        ClientError::RateLimited {
+            retry_after_secs: 60,
+        },
+        ClientError::QuotaExceeded,
+        ClientError::UnknownDevice,
+        ClientError::GrantRejected,
         ClientError::TooManyAttempts {
             retry_after_secs: 30,
         },
@@ -58,17 +67,23 @@ fn every_error() -> Vec<ClientError> {
         ConfirmationKind::CrossOriginFrame,
         ConfirmationKind::CrossSiteFormAction,
     ] {
-        errors.push(ClientError::ConfirmationRequired {
-            confirmation,
-            saved: "a.test".into(),
-            current: "b.test".into(),
-        });
+        for saved in [Some("a.test".to_owned()), None] {
+            errors.push(ClientError::ConfirmationRequired {
+                confirmations: vec![Confirmation::new(
+                    confirmation,
+                    saved,
+                    "b.test".into(),
+                    ConfirmationToken::from_bytes([1; 16]),
+                    0,
+                )],
+            });
+        }
     }
     for reason in [
         U::ChainFork,
         U::CommitSignature,
         U::StateRootMismatch,
-        U::GrantRejected,
+        U::EnvelopeNotAnchored,
     ] {
         errors.push(ClientError::ServerUntrusted { reason });
     }
@@ -133,5 +148,34 @@ fn codes_are_unique() {
     let mut codes: Vec<&str> = every_error().iter().map(ClientError::code).collect();
     codes.sort_unstable();
     codes.dedup();
-    assert_eq!(codes.len(), 29, "one code per variant");
+    assert_eq!(codes.len(), 36, "one code per variant");
+}
+
+#[test]
+fn errors_with_their_own_client_action_are_distinct() {
+    // `spec/errors.md` §1 gives these codes their own client action, so
+    // they are variants, not `Server { code }`.
+    let distinct = [
+        (
+            ClientError::RateLimited {
+                retry_after_secs: 7,
+            },
+            "RateLimited",
+        ),
+        (ClientError::QuotaExceeded, "QuotaExceeded"),
+        (ClientError::UnknownDevice, "UnknownDevice"),
+        (ClientError::BadCredentials, "BadCredentials"),
+        (ClientError::GrantRejected, "GrantRejected"),
+        (ClientError::WrongPin { remaining: 1 }, "WrongPin"),
+    ];
+    for (err, code) in distinct {
+        assert_eq!(err.code(), code);
+    }
+    let wait = ClientError::RateLimited {
+        retry_after_secs: 7,
+    }
+    .message()
+    .unwrap();
+    assert_eq!(wait.id, "lock-wait");
+    assert_eq!(wait.args[0].value, ArgValue::Number(7));
 }

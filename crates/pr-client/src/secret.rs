@@ -69,14 +69,62 @@ impl Drop for SecretString {
 
 /// Secret bytes: attachment content, an export file or a PRF output.
 ///
-/// Same rules as [`SecretString`].
+/// Same rules as [`SecretString`]. In JavaScript it is a `Uint8Array`
+/// (copied once across the boundary, never a `number[]`).
 #[derive(Clone, Default)]
 #[cfg_attr(
     feature = "wasm",
     derive(serde::Serialize, serde::Deserialize, tsify::Tsify),
-    serde(transparent)
+    serde(transparent),
+    tsify(type = "Uint8Array")
 )]
-pub struct SecretBytes(Vec<u8>);
+pub struct SecretBytes(#[cfg_attr(feature = "wasm", serde(with = "bytes"))] Vec<u8>);
+
+/// Byte vectors as `Uint8Array` at the WASM boundary: serialized with
+/// `serialize_bytes`; deserialized from a `Uint8Array` (or, slowly, from a
+/// `number[]`).
+#[cfg(feature = "wasm")]
+pub(crate) mod bytes {
+    use core::fmt;
+
+    use serde::de::{SeqAccess, Visitor};
+    use serde::{Deserializer, Serializer};
+
+    #[allow(clippy::ptr_arg, reason = "the signature serde's `with` expects")]
+    pub fn serialize<S: Serializer>(value: &Vec<u8>, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_bytes(value)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<u8>, D::Error> {
+        deserializer.deserialize_byte_buf(BytesVisitor)
+    }
+
+    struct BytesVisitor;
+
+    impl<'de> Visitor<'de> for BytesVisitor {
+        type Value = Vec<u8>;
+
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("a Uint8Array")
+        }
+
+        fn visit_bytes<E>(self, v: &[u8]) -> Result<Vec<u8>, E> {
+            Ok(v.to_vec())
+        }
+
+        fn visit_byte_buf<E>(self, v: Vec<u8>) -> Result<Vec<u8>, E> {
+            Ok(v)
+        }
+
+        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Vec<u8>, A::Error> {
+            let mut out = Vec::with_capacity(seq.size_hint().unwrap_or(0).min(1 << 20));
+            while let Some(b) = seq.next_element::<u8>()? {
+                out.push(b);
+            }
+            Ok(out)
+        }
+    }
+}
 
 impl SecretBytes {
     /// Wraps secret bytes.

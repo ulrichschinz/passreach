@@ -10,89 +10,195 @@ use crate::fake::{Captured, FakeClient, State, matching};
 use crate::platform::splitmix64;
 use crate::{
     ApiFuture, Autofill, Candidate, Candidates, CapturedLogin, Classification, ClientError,
-    ClientEvent, ClientResult, ConfirmationKind, FieldId, FieldKind, FillPayload, FillRequest,
-    FillValue, InvalidReason, ItemId, ItemSummary, ItemView, MatchLevel, MatchMode, MismatchReason,
-    NotFoundKind, Origin, PasskeyAssertion, PasskeyCandidate, PasskeyCreateRequest, PasskeyCreated,
-    PasskeyGetRequest, Passkeys, PendingSave, PendingSaveId, PendingSaveKind, PendingSaves,
-    SecretString, SortOrder, Totp, TotpCode, TotpSetup, UriView,
+    ClientEvent, ClientResult, Confirmation, ConfirmationKind, ConfirmationToken, FieldId,
+    FieldKind, FillPayload, FillRequest, FillTarget, FillValue, InvalidReason, ItemId, ItemSummary,
+    ItemView, MatchLevel, MatchMode, MismatchReason, NotFoundKind, Origin, PasskeyAssertion,
+    PasskeyCandidate, PasskeyCreateRequest, PasskeyCreated, PasskeyGetRequest, Passkeys,
+    PendingSave, PendingSaveId, PendingSaveKind, PendingSaves, SecretString, Site, SortOrder, Totp,
+    TotpCode, TotpSetup, UriView, UserVerification, fillable,
 };
 
 /// Captured logins are dropped after this many seconds (`07` §4.3).
 const CAPTURE_TTL: u64 = 300;
 
-fn classify_item(s: &State, id: &ItemId, page: &Origin) -> ClientResult<Classification> {
+fn classify_item(s: &State, id: &ItemId, site: &Site) -> ClientResult<Classification> {
+    if let Site::Web { origin, url } = site {
+        matching::check_url(origin, url.as_deref())?;
+    }
     let r = s.item(id)?;
     Ok(matching::classify(
-        &r.data.uris,
+        &r.data,
         &s.settings.equivalent_domains,
-        page,
+        site,
     ))
 }
 
-/// The display form of an origin for dialogs: host for `https` on the
-/// default port, else the full origin.
-fn shown(o: &Origin) -> String {
-    if o.scheme == "https" && o.port.is_none() {
-        o.host.clone()
-    } else {
-        o.to_url()
-    }
+/// What a confirmation token is bound to besides its item: the target
+/// without the page address, the kind and the two texts of the dialog.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Binding {
+    item: ItemId,
+    target: FillTarget,
+    kind: ConfirmationKind,
+    saved: Option<String>,
+    current: String,
 }
 
+/// An issued, unused confirmation token.
+#[derive(Clone, Debug)]
+pub(crate) struct Issued {
+    pub token: ConfirmationToken,
+    pub binding: Binding,
+    pub expires_at: u64,
+}
+
+type Needed = (ConfirmationKind, Option<String>, String);
+
 /// The confirmations a fill needs, in the order the UI asks for them.
-fn needed(s: &State, req: &FillRequest) -> ClientResult<Vec<(ConfirmationKind, String, String)>> {
-    let c = classify_item(s, &req.item_id, &req.frame)?;
-    let saved = c.saved.clone().unwrap_or_default();
-    let mut out = Vec::new();
+fn needed(s: &State, req: &FillRequest) -> ClientResult<Vec<Needed>> {
+    let c = classify_item(s, &req.item_id, &req.target.site())?;
+    let mut out: Vec<Needed> = Vec::new();
     match (c.level, c.reason) {
         (MatchLevel::Hit, _) => {}
-        (MatchLevel::Related, _) => out.push((ConfirmationKind::Related, saved, c.current.clone())),
+        (MatchLevel::Related, _) => out.push((
+            ConfirmationKind::Related,
+            c.saved.clone(),
+            c.current.clone(),
+        )),
         (MatchLevel::Unrelated, Some(MismatchReason::InsecureScheme)) => {
-            out.push((ConfirmationKind::InsecureScheme, saved, c.current.clone()));
-        }
-        (MatchLevel::Unrelated, _) => {
-            out.push((ConfirmationKind::Unrelated, saved, c.current.clone()))
-        }
-    }
-    if req.frame.scheme == "http"
-        && !out
-            .iter()
-            .any(|(k, ..)| *k == ConfirmationKind::InsecureScheme)
-    {
-        out.push((
-            ConfirmationKind::InsecureScheme,
-            req.frame.to_url(),
-            req.frame.to_url(),
-        ));
-    }
-    if let Some(top) = &req.top
-        && *top != req.frame
-    {
-        out.push((
-            ConfirmationKind::CrossOriginFrame,
-            top.host_port(),
-            req.frame.host_port(),
-        ));
-    }
-    if let Some(target) = &req.form_action {
-        let frame_site =
-            matching::registrable_domain(&req.frame.host).unwrap_or(req.frame.host.clone());
-        let target_site = matching::registrable_domain(&target.host).unwrap_or(target.host.clone());
-        if target_site != frame_site {
-            out.push((
-                ConfirmationKind::CrossSiteFormAction,
-                shown(&req.frame),
-                shown(target),
-            ));
-        } else if req.frame.scheme == "https" && target.scheme == "http" {
             out.push((
                 ConfirmationKind::InsecureScheme,
-                req.frame.to_url(),
+                c.saved.clone(),
+                c.current.clone(),
+            ));
+        }
+        (MatchLevel::Unrelated, _) => {
+            out.push((
+                ConfirmationKind::Unrelated,
+                c.saved.clone(),
+                c.current.clone(),
+            ));
+        }
+    }
+    let FillTarget::Web {
+        frame,
+        top,
+        form_action,
+        ..
+    } = &req.target
+    else {
+        return Ok(out);
+    };
+    let insecure = |out: &Vec<Needed>| {
+        out.iter()
+            .any(|(k, ..)| *k == ConfirmationKind::InsecureScheme)
+    };
+    if !frame.is_https() && !insecure(&out) {
+        // `08` §6: filling on plain http only after a warning.
+        out.push((
+            ConfirmationKind::InsecureScheme,
+            c.saved.clone(),
+            frame.to_url(),
+        ));
+    }
+    if let Some(top) = top
+        && top != frame
+    {
+        // `04` §6.2 rule 3: a frame of another origin needs a confirmation
+        // naming the frame host.
+        out.push((
+            ConfirmationKind::CrossOriginFrame,
+            Some(top.host_port()),
+            frame.host_port(),
+        ));
+    }
+    if let Some(target) = form_action {
+        let site_of = |o: &Origin| {
+            matching::registrable_domain(o.host()).unwrap_or_else(|| o.host().to_owned())
+        };
+        if site_of(target) != site_of(frame) {
+            // SCR-02 rule 5: the form submits to another site.
+            out.push((
+                ConfirmationKind::CrossSiteFormAction,
+                Some(matching::shown(frame)),
+                matching::shown(target),
+            ));
+        }
+        if frame.is_https() && !target.is_https() && !insecure(&out) {
+            // SCR-02 rule 5: an https page posting to a plain-http target.
+            out.push((
+                ConfirmationKind::InsecureScheme,
+                Some(frame.to_url()),
                 target.to_url(),
             ));
         }
     }
     Ok(out)
+}
+
+/// The binding target of a request: the page address does not count.
+fn binding_target(target: &FillTarget) -> FillTarget {
+    match target {
+        FillTarget::Web {
+            frame,
+            top,
+            form_action,
+            ..
+        } => FillTarget::Web {
+            frame: frame.clone(),
+            top: top.clone(),
+            form_action: form_action.clone(),
+            url: None,
+        },
+        FillTarget::App { app } => FillTarget::App { app: app.clone() },
+    }
+}
+
+/// Uses up the request's tokens and fails with `ConfirmationRequired`
+/// (with fresh tokens for every warning) unless each needed confirmation
+/// has a valid token.
+fn check_confirmations(s: &mut State, req: &FillRequest) -> ClientResult<()> {
+    let needed = needed(s, req)?;
+    let now = s.now;
+    s.confirmations.retain(|i| i.expires_at > now);
+    let mut given = Vec::new();
+    s.confirmations.retain(|i| {
+        if req.confirmations.contains(&i.token) {
+            given.push(i.binding.clone());
+            false
+        } else {
+            true
+        }
+    });
+    let target = binding_target(&req.target);
+    let binding = |(kind, saved, current): &Needed| Binding {
+        item: req.item_id.clone(),
+        target: target.clone(),
+        kind: *kind,
+        saved: saved.clone(),
+        current: current.clone(),
+    };
+    if needed.iter().all(|n| given.contains(&binding(n))) {
+        return Ok(());
+    }
+    let mut confirmations = Vec::new();
+    for n in &needed {
+        let token = ConfirmationToken::from_bytes(s.rng.bytes());
+        let expires_at = now + Confirmation::TTL_SECS;
+        s.confirmations.push(Issued {
+            token: token.clone(),
+            binding: binding(n),
+            expires_at,
+        });
+        confirmations.push(Confirmation::new(
+            n.0,
+            n.1.clone(),
+            n.2.clone(),
+            token,
+            expires_at,
+        ));
+    }
+    Err(ClientError::ConfirmationRequired { confirmations })
 }
 
 /// A fake TOTP code: deterministic in secret and time step, not RFC 6238.
@@ -135,23 +241,26 @@ fn totp_field(d: &ItemData) -> Option<&FieldData> {
 }
 
 impl Autofill for FakeClient {
-    fn classify(&self, origin: Origin, item: ItemId) -> ApiFuture<'_, Classification> {
+    fn classify(&self, site: Site, item: ItemId) -> ApiFuture<'_, Classification> {
         self.op(move |s| {
             s.need_unlocked()?;
-            classify_item(s, &item, &origin)
+            classify_item(s, &item, &site)
         })
     }
 
-    fn candidates(&self, origin: Origin) -> ApiFuture<'_, Candidates> {
+    fn candidates(&self, site: Site) -> ApiFuture<'_, Candidates> {
         self.op(move |s| {
             s.need_unlocked()?;
+            if let Site::Web { origin, url } = &site {
+                matching::check_url(origin, url.as_deref())?;
+            }
             let mut hits = Vec::new();
             let mut related = Vec::new();
             for r in s.items.values() {
-                if r.data.trashed_at.is_some() || r.data.archived || r.data.uris.is_empty() {
+                if r.data.trashed_at.is_some() || r.data.archived {
                     continue;
                 }
-                let c = matching::classify(&r.data.uris, &s.settings.equivalent_domains, &origin);
+                let c = matching::classify(&r.data, &s.settings.equivalent_domains, &site);
                 let candidate = |level| Candidate {
                     item: r.summary(),
                     level,
@@ -177,64 +286,31 @@ impl Autofill for FakeClient {
     fn fill_payload(&self, request: FillRequest) -> ApiFuture<'_, FillPayload> {
         self.op(move |s| {
             s.need_unlocked()?;
+            if request.fields.is_empty() {
+                return Err(ClientError::invalid("fields", InvalidReason::Empty));
+            }
             let r = s.item(&request.item_id)?;
             if r.data.trashed_at.is_some() {
                 return Err(ClientError::InvalidState {
                     reason: "item is in the trash".into(),
                 });
             }
-            for (confirmation, saved, current) in needed(s, &request)? {
-                if !request.confirmed.contains(&confirmation) {
-                    return Err(ClientError::ConfirmationRequired {
-                        confirmation,
-                        saved,
-                        current,
-                    });
-                }
-            }
             s.check_reprompt(&request.item_id)?;
+            check_confirmations(s, &request)?;
             let now = s.now;
             let r = s.item_mut(&request.item_id)?;
             r.last_used = Some(now);
-            let d = &r.data;
-            let secret = |f: Option<&FieldData>| f.map(|f| SecretString::from(f.value.as_str()));
-            let totp = totp_field(d).map(|f| {
-                let (secret, period) = totp_params(&f.value);
-                SecretString::from(fake_totp(&secret, now, period).0)
-            });
-            let is_login_field = |f: &&FieldData| {
-                matches!(
-                    f.kind,
-                    FieldKind::Username | FieldKind::Email | FieldKind::Password | FieldKind::Totp
-                )
-            };
-            let fields = if d.template == "login" {
-                Vec::new()
-            } else {
-                d.fields
-                    .iter()
-                    .filter(|f| !is_login_field(f) && f.kind != FieldKind::Linked)
-                    .map(|f| FillValue {
-                        kind: f.kind.clone(),
-                        label: f.label.clone(),
-                        value: SecretString::from(f.value.as_str()),
-                    })
-                    .collect()
-            };
-            Ok(FillPayload {
-                item_id: request.item_id.clone(),
-                username: secret(d.username()),
-                password: secret(d.password()),
-                totp,
-                fields,
-            })
+            Ok(payload(&r.data, &request, now))
         })
     }
 
-    fn remember_site(&self, origin: Origin, item: ItemId) -> ApiFuture<'_, ItemView> {
+    fn remember_site(&self, site: Site, item: ItemId) -> ApiFuture<'_, ItemView> {
         self.op(move |s| {
             s.need_unlocked()?;
-            let c = classify_item(s, &item, &origin)?;
+            let c = classify_item(s, &item, &site)?;
+            let Site::Web { origin, .. } = &site else {
+                return Err(ClientError::invalid("site", InvalidReason::NotAllowed));
+            };
             if c.level != MatchLevel::Related {
                 return Err(ClientError::invalid("origin", InvalidReason::NotAllowed));
             }
@@ -245,6 +321,46 @@ impl Autofill for FakeClient {
             });
             write(s, &item, data)
         })
+    }
+}
+
+/// The values of the requested, fillable kinds (`04` §6.2 rules 1 and 4).
+fn payload(d: &ItemData, request: &FillRequest, now: u64) -> FillPayload {
+    let wants = |kind: &FieldKind| request.fields.contains(kind);
+    let ok = |f: &&FieldData| wants(&f.kind) && fillable(&f.kind, f.sensitive);
+    let username = d
+        .fields
+        .iter()
+        .filter(|f| matches!(f.kind, FieldKind::Username | FieldKind::Email))
+        .find(ok);
+    let password = d.password().filter(ok);
+    let totp = totp_field(d).filter(ok);
+    let used: Vec<&FieldId> = [username, password, totp]
+        .into_iter()
+        .flatten()
+        .map(|f| &f.id)
+        .collect();
+    let fields = d
+        .fields
+        .iter()
+        .filter(|f| !used.contains(&&f.id))
+        .filter(ok)
+        .map(|f| FillValue {
+            kind: f.kind.clone(),
+            label: f.label.clone(),
+            value: SecretString::from(f.value.as_str()),
+        })
+        .collect();
+    let secret = |f: Option<&FieldData>| f.map(|f| SecretString::from(f.value.as_str()));
+    FillPayload {
+        item_id: request.item_id.clone(),
+        username: secret(username),
+        password: secret(password),
+        totp: totp.map(|f| {
+            let (secret, period) = totp_params(&f.value);
+            SecretString::from(fake_totp(&secret, now, period).0)
+        }),
+        fields,
     }
 }
 
@@ -262,7 +378,11 @@ impl PendingSaves for FakeClient {
                 return Err(ClientError::invalid("password", InvalidReason::Empty));
             }
             let origin = login.origin;
-            if s.settings.never_save_hosts.contains(&origin.host) {
+            if s.settings
+                .never_save_hosts
+                .iter()
+                .any(|h| h == origin.host())
+            {
                 return Ok(None);
             }
             let username = login.username.filter(|u| !u.trim().is_empty());
@@ -272,7 +392,11 @@ impl PendingSaves for FakeClient {
                 .values()
                 .filter(|r| r.data.trashed_at.is_none() && r.data.template == "login")
             {
-                let c = matching::classify(&r.data.uris, &s.settings.equivalent_domains, &origin);
+                let c = matching::classify(
+                    &r.data,
+                    &s.settings.equivalent_domains,
+                    &Site::web(origin.clone()),
+                );
                 let insecure_twin = c.level == MatchLevel::Unrelated
                     && c.reason == Some(MismatchReason::InsecureScheme);
                 if c.level != MatchLevel::Hit && !insecure_twin {
@@ -361,8 +485,8 @@ impl PendingSaves for FakeClient {
                 }
                 PendingSaveKind::New => {
                     let origin = captured.save.origin;
-                    let name =
-                        matching::registrable_domain(&origin.host).unwrap_or(origin.host.clone());
+                    let name = matching::registrable_domain(origin.host())
+                        .unwrap_or_else(|| origin.host().to_owned());
                     let mut fields = Vec::new();
                     if let Some(u) = captured.save.username {
                         fields.push(new_field(s, FieldKind::Username, "Username", u));
@@ -404,11 +528,11 @@ impl PendingSaves for FakeClient {
                 .iter()
                 .position(|c| c.save.id == id)
                 .ok_or(ClientError::not_found(NotFoundKind::PendingSave))?;
-            let host = s.pending_saves.remove(pos).save.origin.host;
+            let host = s.pending_saves.remove(pos).save.origin.host().to_owned();
             if !s.settings.never_save_hosts.contains(&host) {
                 s.settings.never_save_hosts.push(host.clone());
             }
-            s.pending_saves.retain(|c| c.save.origin.host != host);
+            s.pending_saves.retain(|c| c.save.origin.host() != host);
             Ok(())
         })
     }
@@ -427,10 +551,10 @@ fn new_field(s: &mut State, kind: FieldKind, label: &str, value: String) -> Fiel
 
 /// `https` only; the RP id must be the host or a registrable parent of it.
 fn check_rp(rp_id: &str, origin: &Origin) -> ClientResult<()> {
-    let host = &origin.host;
+    let host = origin.host();
     let parent_ok = host == rp_id
         || (host.ends_with(&format!(".{rp_id}")) && matching::registrable_domain(rp_id).is_some());
-    if origin.scheme != "https" || !parent_ok {
+    if !origin.is_https() || !parent_ok {
         return Err(ClientError::invalid("rpId", InvalidReason::NotAllowed));
     }
     Ok(())
@@ -450,6 +574,27 @@ fn auth_data(rp_id: &str, uv: bool) -> Vec<u8> {
     out.push(0x01 | if uv { 0x04 } else { 0 });
     out.extend_from_slice(&[0, 0, 0, 0]);
     out
+}
+
+/// Whether the user is verified for a passkey ceremony (`04` §6.2 rule 7):
+/// a valid proof given now, or an open "confirm again" window. Never the
+/// caller's word.
+fn user_verified(
+    s: &mut State,
+    proof: Option<&crate::AccessProof>,
+    wish: UserVerification,
+) -> ClientResult<bool> {
+    let verified = match proof {
+        Some(p) => {
+            s.verify(p)?;
+            true
+        }
+        None => s.now < s.reprompt_until,
+    };
+    if wish == UserVerification::Required && !verified {
+        return Err(ClientError::RepromptRequired);
+    }
+    Ok(verified)
 }
 
 impl Passkeys for FakeClient {
@@ -482,6 +627,7 @@ impl Passkeys for FakeClient {
             if request.challenge.is_empty() || request.user_handle.is_empty() {
                 return Err(ClientError::invalid("challenge", InvalidReason::Empty));
             }
+            let uv = user_verified(s, request.proof.as_ref(), request.user_verification)?;
             let credential_id = base64url(&s.rng.bytes::<16>());
             let passkey = PasskeyData {
                 credential_id: credential_id.clone(),
@@ -531,7 +677,7 @@ impl Passkeys for FakeClient {
                 item_id,
                 credential_id,
                 public_key,
-                authenticator_data: auth_data(&request.rp_id, request.user_verified),
+                authenticator_data: auth_data(&request.rp_id, uv),
             })
         })
     }
@@ -555,6 +701,7 @@ impl Passkeys for FakeClient {
                 })
                 .ok_or(ClientError::not_found(NotFoundKind::Passkey))?;
             s.check_reprompt(&id)?;
+            let uv = user_verified(s, request.proof.as_ref(), request.user_verification)?;
             let now = s.now;
             s.item_mut(&id)?.last_used = Some(now);
             let mut signature = vec![0x30, 0x44];
@@ -562,7 +709,7 @@ impl Passkeys for FakeClient {
             Ok(PasskeyAssertion {
                 credential_id: p.credential_id,
                 user_handle: p.user_handle,
-                authenticator_data: auth_data(&request.rp_id, request.user_verified),
+                authenticator_data: auth_data(&request.rp_id, uv),
                 signature,
             })
         })

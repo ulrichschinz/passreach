@@ -3,23 +3,66 @@
 
 //! `Onboarding`, `Account`, `SyncApi`, `Devices` and `Sharing` of the fake.
 
-use crate::fake::{FakeClient, Pairing, REPROMPT_WINDOW, State, count};
+use crate::fake::data::ItemData;
+use crate::fake::{FakeClient, Pairing, PairingRole, REPROMPT_WINDOW, State, count, prx, relay};
 use crate::{
-    AccessProof, Account, ApiFuture, ClientError, ClientEvent, ClientResult, Contact, Device,
-    DeviceId, Devices, EmergencyKit, InvalidReason, InviteInfo, ItemSummary, NotFoundKind,
-    Onboarding, PairingId, PairingOffer, PairingSession, PlatformKeyAssertion, ReanchorPreview,
-    RevokeOutcome, RotationProgress, SecretString, SecurityEvent, SecurityEventKind, Sharing,
-    Status, SyncApi, SyncPhase, SyncReport, SyncState, TrustState, UnlockMethods, VaultId,
+    AccessProof, Account, AccountId, ApiFuture, ClientError, ClientEvent, ClientResult, Contact,
+    Device, DeviceId, DevicePlatform, Devices, EmergencyKit, ExportFile, InvalidReason, InviteInfo,
+    ItemSummary, LockState, NotFoundKind, Onboarding, PairingId, PairingOffer, PairingPeer,
+    PairingSession, PairingStatus, PlatformKeyAssertion, ReanchorOutcome, ReanchorPreview,
+    RevokeOutcome, RotationProgress, SecretBytes, SecretString, SecurityEvent, SecurityEventKind,
+    Sharing, Status, SyncApi, SyncPhase, SyncReport, SyncState, TrustState, UnlockMethods, VaultId,
     VaultInfo, VaultKind, WasUnlocked,
 };
 
 /// Pairing sessions expire after 10 minutes (`spec/protocol.md` §9.1).
 const PAIRING_TTL: u64 = 600;
 
+fn server_urls() -> Vec<String> {
+    FakeClient::SERVER_URLS
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect()
+}
+
+fn fingerprint() -> Vec<String> {
+    FakeClient::FINGERPRINT
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect()
+}
+
+/// The kit link (`spec/protocol.md` §9.3) of the sample account.
+fn kit_link(account: &AccountId) -> String {
+    format!(
+        "passreach:kit?u={}&f={}&a={}&g={}&k={}",
+        FakeClient::SERVER_URLS
+            .join(",")
+            .replace(':', "%3A")
+            .replace('/', "%2F"),
+        FakeClient::FINGERPRINT.join("-"),
+        account.as_str(),
+        FakeClient::GENESIS_HASH,
+        FakeClient::EMERGENCY_KIT.replace('-', "")
+    )
+}
+
+/// Whether `kit` is the sample account's kit: the key text (with or
+/// without dashes, any case) or the kit link.
+fn is_sample_kit(kit: &str) -> bool {
+    let key = kit
+        .trim()
+        .strip_prefix("passreach:kit?")
+        .and_then(|q| q.split('&').find_map(|p| p.strip_prefix("k=")))
+        .unwrap_or(kit.trim());
+    let norm = |t: &str| t.replace('-', "").to_ascii_uppercase();
+    norm(key) == norm(FakeClient::EMERGENCY_KIT)
+}
+
 fn check_invite(link: &str) -> ClientResult<InviteInfo> {
     match link.trim() {
         FakeClient::INVITE_LINK => Ok(InviteInfo {
-            server_url: FakeClient::SERVER_URL.to_owned(),
+            server_urls: server_urls(),
             fingerprint: FakeClient::FINGERPRINT
                 .iter()
                 .map(|s| (*s).to_owned())
@@ -40,8 +83,9 @@ fn check_password(pw: &SecretString) -> ClientResult<()> {
     Ok(())
 }
 
-/// PIN rule of `08` §10.1: at least 6 digits, or one word (here: at least
-/// four letters, no spaces).
+/// PIN rule of `08` §10.1: at least 6 digits, or one word (here, a rule
+/// the spec leaves open and the fake invents: at least four letters, no
+/// spaces; ADR 0576).
 fn check_pin(pin: &str) -> ClientResult<()> {
     let digits = pin.len() >= 6 && pin.bytes().all(|b| b.is_ascii_digit());
     let word = pin.chars().count() >= 4 && pin.chars().all(char::is_alphabetic);
@@ -64,7 +108,7 @@ fn pending_count(s: &State) -> u32 {
 }
 
 /// Fails if the server cannot be used.
-fn check_server(s: &State) -> ClientResult<()> {
+pub(crate) fn check_server(s: &State) -> ClientResult<()> {
     if s.connection == crate::Connection::Offline {
         return Err(ClientError::Offline);
     }
@@ -101,8 +145,11 @@ impl Onboarding for FakeClient {
                 .map(|a| a.account_id.clone())
                 .ok_or(ClientError::NoAccount)?;
             Ok(EmergencyKit {
+                link: SecretString::from(kit_link(&account_id)),
                 account_id,
-                server_url: FakeClient::SERVER_URL.to_owned(),
+                server_urls: server_urls(),
+                server_fingerprint: fingerprint(),
+                genesis_hash: FakeClient::GENESIS_HASH.to_owned(),
                 secret_key: SecretString::from(FakeClient::EMERGENCY_KIT),
                 created_at: s.now,
             })
@@ -117,43 +164,100 @@ impl Onboarding for FakeClient {
         })
     }
 
-    fn pair_as_new_device(&self, code: SecretString) -> ApiFuture<'_, PairingSession> {
+    fn pair_as_new_device(&self, link: SecretString) -> ApiFuture<'_, PairingSession> {
         self.op(move |s| {
             s.need_no_account()?;
-            if code.expose().trim() != FakeClient::PAIRING_CODE {
-                return Err(ClientError::invalid("code", InvalidReason::Malformed));
+            if link.expose().trim() == FakeClient::PAIRING_LINK {
+                let id = PairingId::from_bytes(s.rng.bytes());
+                s.pairing = Some(Pairing {
+                    id: id.clone(),
+                    expires_at: s.now + PAIRING_TTL,
+                    role: PairingRole::Simulated,
+                    secret: String::new(),
+                });
+                return Ok(PairingSession {
+                    id,
+                    safety_number: FakeClient::SAFETY_NUMBER.to_owned(),
+                });
             }
-            let id = PairingId::from_bytes(s.rng.bytes());
-            s.pairing = Some(Pairing {
-                id: id.clone(),
-                expires_at: s.now + PAIRING_TTL,
+            let secret = relay::secret_of(link.expose())
+                .ok_or(ClientError::invalid("link", InvalidReason::Malformed))?;
+            let device_id = DeviceId::from_bytes(s.rng.bytes());
+            let mut boxes = relay::mailboxes();
+            let mailbox = boxes
+                .get_mut(&secret)
+                .ok_or(ClientError::invalid("link", InvalidReason::NotAllowed))?;
+            if s.now >= mailbox.expires_at || !matches!(mailbox.answer, relay::Answer::Pending) {
+                return Err(ClientError::PairingExpired);
+            }
+            if mailbox.hello.is_some() {
+                // `AlreadySet`: the mailbox takes one answer only.
+                return Err(ClientError::InvalidState {
+                    reason: "pairing already answered".into(),
+                });
+            }
+            mailbox.hello = Some(relay::Hello {
+                device_id,
+                name: NEW_DEVICE_NAME.to_owned(),
+                platform: DevicePlatform::Firefox,
             });
-            Ok(PairingSession {
-                id,
-                safety_number: FakeClient::SAFETY_NUMBER.to_owned(),
-            })
+            mailbox.existing.publish(vec![ClientEvent::PairingReady {
+                id: mailbox.pairing_id.clone(),
+            }]);
+            let session = PairingSession {
+                id: mailbox.pairing_id.clone(),
+                safety_number: mailbox.safety_number.clone(),
+            };
+            s.pairing = Some(Pairing {
+                id: session.id.clone(),
+                expires_at: mailbox.expires_at,
+                role: PairingRole::New,
+                secret,
+            });
+            Ok(session)
         })
     }
 
     fn confirm_pairing(&self, id: PairingId, matches: bool) -> ApiFuture<'_, Status> {
-        self.op(move |s| {
+        let step = self.run(true, |s| {
             s.need_no_account()?;
             let pairing = match &s.pairing {
-                Some(p) if p.id == id => p.clone(),
+                Some(p) if p.id == id && p.role != PairingRole::Existing => p.clone(),
                 _ => return Err(ClientError::not_found(NotFoundKind::Pairing)),
             };
-            s.pairing = None;
             if s.now >= pairing.expires_at {
+                s.pairing = None;
                 return Err(ClientError::PairingExpired);
             }
+            if pairing.role == PairingRole::Simulated {
+                s.pairing = None;
+                if !matches {
+                    return Err(ClientError::PairingMismatch);
+                }
+                s.install_account(FakeClient::PASSWORD, true);
+                s.do_unlock();
+                s.log(SecurityEventKind::DeviceAdded);
+                s.events
+                    .push(ClientEvent::PairingCompleted { id: id.clone() });
+                return Ok(None);
+            }
             if !matches {
+                s.pairing = None;
+                if let Some(m) = relay::mailboxes().get_mut(&pairing.secret) {
+                    m.new_rejected = true;
+                }
                 return Err(ClientError::PairingMismatch);
             }
-            s.install_account(FakeClient::PASSWORD, true);
-            s.do_unlock();
-            s.log(SecurityEventKind::DeviceAdded);
-            Ok(s.status())
-        })
+            Ok(Some(pairing))
+        });
+        match step {
+            Ok(Some(pairing)) => Box::pin(PairingWait {
+                client: self,
+                pairing,
+            }),
+            Ok(None) => Box::pin(core::future::ready(Ok(self.lock_state_status()))),
+            Err(e) => Box::pin(core::future::ready(Err(e))),
+        }
     }
 
     fn login_with_emergency_kit(
@@ -164,11 +268,7 @@ impl Onboarding for FakeClient {
         self.op(move |s| {
             s.need_no_account()?;
             s.check_pause()?;
-            let kit_ok = kit
-                .expose()
-                .trim()
-                .eq_ignore_ascii_case(FakeClient::EMERGENCY_KIT);
-            if !kit_ok {
+            if !is_sample_kit(kit.expose()) {
                 return Err(ClientError::invalid("kit", InvalidReason::Malformed));
             }
             if password.expose() != FakeClient::PASSWORD {
@@ -180,6 +280,152 @@ impl Onboarding for FakeClient {
             Ok(s.status())
         })
     }
+
+    fn login_with_recovery_code(
+        &self,
+        kit: Option<SecretString>,
+        code: SecretString,
+        new_password: SecretString,
+    ) -> ApiFuture<'_, Status> {
+        self.op(move |s| {
+            let stored = match (&kit, s.lock) {
+                (Some(kit), LockState::NoAccount) => {
+                    if !is_sample_kit(kit.expose()) {
+                        return Err(ClientError::invalid("kit", InvalidReason::Malformed));
+                    }
+                    // The sample account on the fake "server".
+                    Some(FakeClient::RECOVERY_CODE.to_owned())
+                }
+                (None, LockState::NoAccount) => {
+                    return Err(ClientError::invalid("kit", InvalidReason::Empty));
+                }
+                (_, LockState::Locked) => s.recovery_code.clone(),
+                (_, LockState::Unlocked) => {
+                    return Err(ClientError::InvalidState {
+                        reason: "the vault is unlocked; change the password instead".into(),
+                    });
+                }
+            };
+            check_server(s)?;
+            if stored.as_deref() != Some(code.expose().trim()) {
+                return Err(ClientError::BadCredentials);
+            }
+            check_password(&new_password)?;
+            if s.lock == LockState::NoAccount {
+                s.install_account(new_password.expose(), true);
+            } else {
+                s.password = new_password.expose().to_owned();
+            }
+            s.do_unlock();
+            s.log(SecurityEventKind::RecoveryCodeUsed);
+            s.log(SecurityEventKind::PasswordChanged);
+            Ok(s.status())
+        })
+    }
+}
+
+/// The name a fake gives itself as a new device.
+const NEW_DEVICE_NAME: &str = "Firefox on the new computer";
+
+/// The new device waiting for the existing device's confirmation and
+/// hand-over (`08` §7.1 steps 3–4).
+struct PairingWait<'a> {
+    client: &'a FakeClient,
+    pairing: Pairing,
+}
+
+impl core::future::Future for PairingWait<'_> {
+    type Output = ClientResult<Status>;
+
+    fn poll(
+        self: core::pin::Pin<&mut Self>,
+        cx: &mut core::task::Context<'_>,
+    ) -> core::task::Poll<Self::Output> {
+        use core::task::Poll;
+        let answer = {
+            let mut boxes = relay::mailboxes();
+            let Some(m) = boxes.get_mut(&self.pairing.secret) else {
+                return Poll::Ready(Err(ClientError::PairingExpired));
+            };
+            match std::mem::replace(&mut m.answer, relay::Answer::Pending) {
+                relay::Answer::Pending => {
+                    m.waker = Some(cx.waker().clone());
+                    return Poll::Pending;
+                }
+                other => {
+                    boxes.remove(&self.pairing.secret);
+                    other
+                }
+            }
+        };
+        let id = self.pairing.id.clone();
+        let result = self.client.run(false, move |s| {
+            s.pairing = None;
+            match answer {
+                relay::Answer::Accepted(h) => {
+                    join(s, *h);
+                    s.events.push(ClientEvent::PairingCompleted { id });
+                    Ok(s.status())
+                }
+                _ => Err(ClientError::PairingMismatch),
+            }
+        });
+        Poll::Ready(result)
+    }
+}
+
+/// Installs the account an existing device handed over.
+fn join(s: &mut State, h: relay::Handover) {
+    let this = h
+        .devices
+        .iter()
+        .find(|d| d.this_device)
+        .map(|d| d.id.clone());
+    s.install_account(&h.password, false);
+    let mut account = h.account;
+    account.device_id = this.unwrap_or_else(|| DeviceId::from_bytes(s.rng.bytes()));
+    s.account = Some(account);
+    s.items = h.items;
+    s.settings = h.settings;
+    s.devices = h.devices;
+    s.recovery_code = h.recovery_code;
+    s.kit_confirmed = true;
+    s.do_unlock();
+}
+
+/// The new device's hello for a pairing started on this fake.
+pub(crate) fn simulate_hello(s: &mut State, id: &PairingId) -> ClientResult<()> {
+    let Some(p) = s
+        .pairing
+        .clone()
+        .filter(|p| &p.id == id && p.role == PairingRole::Existing)
+    else {
+        return Err(ClientError::not_found(NotFoundKind::Pairing));
+    };
+    let device_id = DeviceId::from_bytes(s.rng.bytes());
+    if let Some(m) = relay::mailboxes().get_mut(&p.secret) {
+        m.hello = Some(relay::Hello {
+            device_id,
+            name: "Phone (new)".to_owned(),
+            platform: DevicePlatform::Android,
+        });
+    }
+    s.events.push(ClientEvent::PairingReady { id: id.clone() });
+    Ok(())
+}
+
+/// The mailbox of a pairing started on this fake, checked for expiry.
+fn own_pairing(s: &mut State, id: &PairingId) -> ClientResult<Pairing> {
+    let p = match &s.pairing {
+        Some(p) if &p.id == id && p.role == PairingRole::Existing => p.clone(),
+        _ => return Err(ClientError::not_found(NotFoundKind::Pairing)),
+    };
+    if s.now >= p.expires_at {
+        s.pairing = None;
+        relay::mailboxes().remove(&p.secret);
+        return Err(ClientError::PairingExpired);
+    }
+    Ok(p)
 }
 
 impl Account for FakeClient {
@@ -257,11 +503,36 @@ impl Account for FakeClient {
         self.op(move |s| {
             s.need_unlocked()?;
             s.verify(&proof)?;
+            check_server(s)?;
             let code: Vec<String> = (0..6)
                 .map(|_| s.rng.text(b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789", 5))
                 .collect();
+            let code = code.join("-");
+            s.recovery_code = Some(code.clone());
             s.log(SecurityEventKind::RecoveryCodeCreated);
-            Ok(SecretString::from(code.join("-")))
+            Ok(SecretString::from(code))
+        })
+    }
+
+    fn remove_recovery_code(&self, proof: AccessProof) -> ApiFuture<'_, ()> {
+        self.op(move |s| {
+            s.need_unlocked()?;
+            s.verify(&proof)?;
+            check_server(s)?;
+            if s.recovery_code.take().is_none() {
+                return Err(ClientError::InvalidState {
+                    reason: "no recovery code is set up".into(),
+                });
+            }
+            s.log(SecurityEventKind::RecoveryCodeRemoved);
+            Ok(())
+        })
+    }
+
+    fn has_recovery_code(&self) -> ApiFuture<'_, bool> {
+        self.op(|s| {
+            s.need_unlocked()?;
+            Ok(s.recovery_code.is_some())
         })
     }
 
@@ -366,13 +637,23 @@ impl SyncApi for FakeClient {
         })
     }
 
-    fn reanchor(&self, password: SecretString) -> ApiFuture<'_, Status> {
+    fn reanchor(&self, password: SecretString) -> ApiFuture<'_, ReanchorOutcome> {
         self.op(move |s| {
             s.need_unlocked()?;
-            s.verify(&AccessProof::Password(password))?;
+            s.verify(&AccessProof::Password(password.clone()))?;
             if s.connection == crate::Connection::Offline {
                 return Err(ClientError::Offline);
             }
+            let changed: Vec<ItemData> = s
+                .items
+                .values()
+                .filter(|r| r.pending)
+                .map(|r| r.data.clone())
+                .collect();
+            let safety_export = (!changed.is_empty()).then(|| ExportFile {
+                file_name: "passreach-local-changes.prx".to_owned(),
+                content: SecretBytes::from(prx::seal(&changed, password.expose())),
+            });
             // The fake keeps the items; the real client replaces them with
             // the server state after an encrypted export of local changes.
             for r in s.items.values_mut() {
@@ -382,7 +663,10 @@ impl SyncApi for FakeClient {
             s.trust = TrustState::Ok;
             s.last_sync = Some(s.now);
             s.log(SecurityEventKind::Reanchored);
-            Ok(s.status())
+            Ok(ReanchorOutcome {
+                status: s.status(),
+                safety_export,
+            })
         })
     }
 }
@@ -396,20 +680,127 @@ impl Devices for FakeClient {
     }
 
     fn start_pairing(&self) -> ApiFuture<'_, PairingOffer> {
-        self.op(|s| {
+        let hub = self.hub_handle();
+        self.op(move |s| {
             s.need_unlocked()?;
             check_server(s)?;
-            let id = PairingId::from_bytes(s.rng.bytes());
+            let secret = relay::new_secret(s.rng.bytes());
+            let id = relay::pairing_id(&secret);
             let expires_at = s.now + PAIRING_TTL;
+            if let Some(old) = s.pairing.take() {
+                relay::mailboxes().remove(&old.secret);
+            }
             s.pairing = Some(Pairing {
                 id: id.clone(),
                 expires_at,
+                role: PairingRole::Existing,
+                secret: secret.clone(),
             });
+            let account = s.account.clone().ok_or(ClientError::NoAccount)?;
+            let link = format!(
+                "passreach:pair?u={}&f={}&a={}&g={}&s={secret}",
+                account
+                    .server_urls
+                    .join(",")
+                    .replace(':', "%3A")
+                    .replace('/', "%2F"),
+                account.server_fingerprint.join("-"),
+                account.account_id.as_str(),
+                FakeClient::GENESIS_HASH,
+            );
+            relay::mailboxes().insert(
+                secret.clone(),
+                relay::Mailbox {
+                    pairing_id: id.clone(),
+                    expires_at,
+                    safety_number: relay::safety_number(&secret),
+                    hello: None,
+                    new_rejected: false,
+                    answer: relay::Answer::Pending,
+                    existing: hub,
+                    waker: None,
+                },
+            );
             Ok(PairingOffer {
                 id,
-                link: SecretString::from(FakeClient::PAIRING_CODE),
+                link: SecretString::from(link),
                 expires_at,
             })
+        })
+    }
+
+    fn pairing_status(&self, id: PairingId) -> ApiFuture<'_, PairingStatus> {
+        self.op(move |s| {
+            s.need_unlocked()?;
+            let p = own_pairing(s, &id)?;
+            let boxes = relay::mailboxes();
+            let m = boxes
+                .get(&p.secret)
+                .ok_or(ClientError::not_found(NotFoundKind::Pairing))?;
+            Ok(PairingStatus {
+                id,
+                expires_at: p.expires_at,
+                peer: m.hello.as_ref().map(|h| PairingPeer {
+                    name: h.name.clone(),
+                    platform: h.platform,
+                    safety_number: m.safety_number.clone(),
+                }),
+            })
+        })
+    }
+
+    fn confirm_pairing(&self, id: PairingId, matches: bool) -> ApiFuture<'_, Device> {
+        self.op(move |s| {
+            s.need_unlocked()?;
+            let p = own_pairing(s, &id)?;
+            let mut boxes = relay::mailboxes();
+            let m = boxes
+                .get_mut(&p.secret)
+                .ok_or(ClientError::not_found(NotFoundKind::Pairing))?;
+            let Some(hello) = m.hello.clone() else {
+                return Err(ClientError::InvalidState {
+                    reason: "the new device has not answered yet".into(),
+                });
+            };
+            if !matches || m.new_rejected {
+                m.answer = relay::Answer::Rejected;
+                if let Some(w) = m.waker.take() {
+                    w.wake();
+                }
+                drop(boxes);
+                s.pairing = None;
+                return Err(ClientError::PairingMismatch);
+            }
+            let device = Device {
+                id: hello.device_id.clone(),
+                name: hello.name.clone(),
+                platform: hello.platform,
+                last_seen: Some(s.now),
+                this_device: false,
+                revoked: false,
+            };
+            s.devices.push(device.clone());
+            let mut devices = s.devices.clone();
+            for d in &mut devices {
+                d.this_device = d.id == hello.device_id;
+            }
+            let account = s.account.clone().ok_or(ClientError::NoAccount)?;
+            m.answer = relay::Answer::Accepted(Box::new(relay::Handover {
+                password: s.password.clone(),
+                account,
+                items: s.items.clone(),
+                settings: s.settings.clone(),
+                devices,
+                recovery_code: s.recovery_code.clone(),
+            }));
+            if let Some(w) = m.waker.take() {
+                w.wake();
+            }
+            drop(boxes);
+            s.pairing = None;
+            s.log(SecurityEventKind::DeviceAdded);
+            s.events.push(ClientEvent::PairingCompleted { id });
+            Ok(device)
         })
     }
 

@@ -7,12 +7,12 @@
 use std::collections::BTreeSet;
 
 use pr_client::{
-    AccessProof, Client, ClientError, FieldDraft, FieldInput, FieldKind, FieldValue, ItemDraft,
-    ItemView, ListFilter, ListView, NotFoundKind, Resolution, SecretBytes, SecretHandle,
-    SecretString, SecretTarget, SortOrder, UriView,
+    AccessProof, Client, ClientError, ConflictRef, FieldDraft, FieldInput, FieldKind, FieldValue,
+    ItemDraft, ItemView, ListFilter, ListView, NotFoundKind, Resolution, SecretBytes, SecretHandle,
+    SecretString, SecretTarget, SecurityEventKind, SigilKind, SigilOverride, SortOrder, UriView,
 };
 
-use crate::{block_on, fixture, item, unlocked};
+use crate::{Scenario, block_on, fixture, item, unlocked};
 
 fn list(c: &dyn Client, view: ListView) -> Vec<pr_client::ItemSummary> {
     block_on(c.vault().list(ListFilter {
@@ -48,6 +48,7 @@ fn draft_of(v: &ItemView) -> ItemDraft {
         notes: v.notes.clone(),
         favorite: v.summary.favorite,
         reprompt: v.summary.reprompt,
+        sigil_override: v.sigil_override.clone(),
     }
 }
 
@@ -185,6 +186,10 @@ fn reveal_and_reprompt() {
     let mail = block_on(c.vault().get(item(&*c, "Mail").id)).unwrap();
     let pw = block_on(c.vault().reveal(password_handle(&mail))).unwrap();
     assert!(!pw.is_empty());
+    // `04` §3.1: reveal is audited.
+    let log = block_on(c.account().security_log()).unwrap();
+    assert_eq!(log[0].kind, SecurityEventKind::SecretRevealed);
+    assert_eq!(log[0].item_id.as_ref(), Some(&mail.summary.id));
     let bank = block_on(c.vault().get(item(&*c, "Bank").id)).unwrap();
     assert!(bank.summary.reprompt);
     assert_eq!(
@@ -352,11 +357,20 @@ fn edit_on_an_old_revision_merges_instead_of_losing_data() {
 }
 
 #[test]
-fn sample_conflict_resolves() {
-    let c = unlocked();
+fn seeded_conflict_resolves() {
+    let c = fixture().seeded(Scenario::Conflict);
+    assert!(c.status().conflicts >= 1);
     let list = block_on(c.conflicts().list()).unwrap();
     let entry = list.iter().find(|e| e.item.name == "Mail").unwrap();
-    assert!(entry.conflicts.len() >= 2);
+    assert!(!entry.conflicts.is_empty());
+    let pw = entry
+        .conflicts
+        .iter()
+        .find(|x| matches!(x.target, ConflictRef::Field { .. }));
+    assert!(
+        matches!(pw.unwrap().other, FieldValue::Hidden { .. }),
+        "the other password is a handle"
+    );
     let id = entry.item.id.clone();
     for conflict in &entry.conflicts {
         block_on(
@@ -492,6 +506,12 @@ fn attachments_round_trip() {
             .expose(),
         b"hello"
     );
+    let log = block_on(c.account().security_log()).unwrap();
+    assert_eq!(
+        log[0].kind,
+        SecurityEventKind::AttachmentOpened,
+        "opening is audited"
+    );
     assert!(
         block_on(c.vault().get(id.clone()))
             .unwrap()
@@ -533,4 +553,77 @@ fn search_terms_tags_typos_and_no_secrets() {
     let pw = block_on(c.vault().reveal(password_handle(&mail))).unwrap();
     let hits = block_on(c.vault().search(pw.expose())).unwrap();
     assert!(hits.iter().all(|i| i.id != mail.summary.id));
+}
+
+#[test]
+fn a_damaged_item_names_the_device_that_wrote_it() {
+    let c = fixture().seeded(Scenario::Damaged);
+    let note = item(&*c, "Note 1");
+    let by = note.damaged_by.expect("Note 1 is damaged");
+    let devices = block_on(c.devices().list()).unwrap();
+    let writer = devices
+        .iter()
+        .find(|d| d.id == by)
+        .expect("a device of the account");
+    assert!(!writer.this_device);
+    assert!(
+        block_on(c.vault().get(note.id)).is_ok(),
+        "the previous revision stays usable"
+    );
+}
+
+#[test]
+fn a_nearly_expired_trash_item_is_still_restorable() {
+    let c = fixture().seeded(Scenario::TrashNearlyExpired);
+    let atlas = item(&*c, "Atlas");
+    assert!(atlas.trashed_at.is_some(), "Atlas is in the trash");
+    assert!(list(&*c, ListView::Trash).iter().any(|i| i.id == atlas.id));
+    block_on(c.vault().restore(atlas.id.clone())).unwrap();
+    assert!(list(&*c, ListView::All).iter().any(|i| i.id == atlas.id));
+}
+
+#[test]
+fn sigil_overrides_are_stored_and_checked() {
+    let c = unlocked();
+    let mut d = ItemDraft {
+        template: "note".into(),
+        name: "With own sign".into(),
+        sigil_override: Some(SigilOverride {
+            text: "PR".into(),
+            color: 3,
+        }),
+        ..ItemDraft::default()
+    };
+    let v = block_on(c.vault().create(d.clone())).unwrap();
+    assert_eq!(v.sigil_override, d.sigil_override);
+    assert_eq!(v.summary.sigil.custom, d.sigil_override);
+    assert_eq!(
+        v.summary.sigil.kind,
+        SigilKind::Item,
+        "the computed sigil stays available"
+    );
+    for bad in [
+        SigilOverride {
+            text: String::new(),
+            color: 0,
+        },
+        SigilOverride {
+            text: "x".repeat(17),
+            color: 0,
+        },
+        SigilOverride {
+            text: "A".into(),
+            color: SigilOverride::COLORS,
+        },
+    ] {
+        d.sigil_override = Some(bad);
+        assert!(matches!(
+            block_on(c.vault().create(d.clone())),
+            Err(ClientError::InvalidInput { .. })
+        ));
+    }
+    let mut keep = draft_of(&v);
+    keep.sigil_override = None;
+    let cleared = block_on(c.vault().update(v.summary.id, v.revision, keep)).unwrap();
+    assert_eq!(cleared.summary.sigil.custom, None);
 }

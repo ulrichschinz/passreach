@@ -11,6 +11,8 @@
 
 use core::fmt;
 
+use crate::Confirmation;
+
 wire! {
     /// Everything that can go wrong in an API call.
     #[derive(Clone, Debug, PartialEq, Eq)]
@@ -23,11 +25,20 @@ wire! {
         AccountExists,
         /// The vault is locked; unlock first.
         Locked,
-        /// The master password (or PIN) does not match.
+        /// The master password does not match.
         WrongPassword {
             /// Failed attempts since the last successful unlock.
             attempts: u32,
         },
+        /// The PIN does not match (`08` §10.1). After the last allowed
+        /// attempt the PIN slot is deleted and the next try gives
+        /// [`ClientError::PinUnavailable`].
+        WrongPin {
+            /// Attempts left before the PIN slot is deleted.
+            remaining: u32,
+        },
+        /// The password of an import file does not open it.
+        WrongFilePassword,
         /// Too many failed attempts; the next is accepted after a pause.
         TooManyAttempts {
             /// Seconds until the next attempt is accepted.
@@ -62,14 +73,12 @@ wire! {
             reason: String,
         },
         /// Filling needs the user's explicit confirmation first (`08` §6,
-        /// SCR-02); call again with the confirmation.
+        /// SCR-02, `04` §6.2): every warning the fill needs, in the order
+        /// the UI shows them. After the user agreed to all, call again with
+        /// their tokens in [`crate::FillRequest::confirmations`].
         ConfirmationRequired {
-            /// Which confirmation is missing.
-            confirmation: ConfirmationKind,
-            /// What the item was saved for, in the form the dialog must show.
-            saved: String,
-            /// The current page or frame, in the same form.
-            current: String,
+            /// The warnings, each with its single-use token.
+            confirmations: Vec<Confirmation>,
         },
         /// A size limit of `spec/protocol.md` §2.4 is exceeded.
         TooLarge {
@@ -104,6 +113,27 @@ wire! {
             /// What failed.
             problem: ConnectionProblem,
         },
+        /// The server rejected the emergency kit, recovery code or password
+        /// (`BadCredentials`, `spec/errors.md` §1). Counts toward the
+        /// server's rate limit.
+        BadCredentials,
+        /// The server's rate limit was hit (`RateLimited`); try again after
+        /// the given time.
+        RateLimited {
+            /// Seconds from the server's `Retry-After` header.
+            retry_after_secs: u32,
+        },
+        /// The account's storage quota is exhausted (`QuotaExceeded`): the
+        /// user must delete data (for example attachments) before more is
+        /// accepted.
+        QuotaExceeded,
+        /// The server does not know this device (`UnknownDevice`): it must be
+        /// paired again.
+        UnknownDevice,
+        /// A key-rotation grant failed its checks (`spec/errors.md` §2
+        /// `GrantRejected`). The grant is discarded; the old keys stay in use
+        /// until a valid grant arrives.
+        GrantRejected,
         /// The server answered with an API error the client does not handle
         /// itself (`spec/errors.md` §1).
         Server {
@@ -160,6 +190,8 @@ wire! {
         Pairing,
         /// A passkey.
         Passkey,
+        /// An import plan.
+        ImportPlan,
     }
 }
 
@@ -176,28 +208,6 @@ wire! {
         OutOfRange,
         /// Not allowed for this item or origin.
         NotAllowed,
-    }
-}
-
-wire! {
-    /// A confirmation that filling can require (`08` §6, SCR-02, `04` §6.2).
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-    #[non_exhaustive]
-    pub enum ConfirmationKind {
-        /// The page is a related site (same registrable domain, other host).
-        Related,
-        /// The page is not related to the item; the warning names both
-        /// hosts in full.
-        Unrelated,
-        /// The page or the item uses plain `http` (`insecure-scheme`).
-        InsecureScheme,
-        /// The form is in a frame of another origin than the page; the
-        /// confirmation names the frame host.
-        CrossOriginFrame,
-        /// The form submits to another registrable domain than the frame
-        /// (SCR-02 rule 5, `cross-origin-form-action`); the confirmation
-        /// names the target host.
-        CrossSiteFormAction,
     }
 }
 
@@ -249,10 +259,9 @@ wire! {
         HeadHash,
         /// `SnapshotAuthor`: The head commit of a snapshot fails the author checks.
         SnapshotAuthor,
-        /// An envelope's hash is not the latest chain entry.
+        /// An envelope's hash is not the latest chain entry
+        /// (`EnvelopeNotAnchored`, "treat as ServerUntrusted").
         EnvelopeNotAnchored,
-        /// A rotation grant failed its checks.
-        GrantRejected,
     }
 }
 
@@ -342,14 +351,14 @@ wire! {
 }
 
 impl UserMessage {
-    fn new(id: &str) -> Self {
+    pub(crate) fn new(id: &str) -> Self {
         Self {
             id: id.to_owned(),
             args: Vec::new(),
         }
     }
 
-    fn text(mut self, name: &str, value: &str) -> Self {
+    pub(crate) fn text(mut self, name: &str, value: &str) -> Self {
         self.args.push(MessageArg {
             name: name.to_owned(),
             value: ArgValue::Text(value.to_owned()),
@@ -357,7 +366,7 @@ impl UserMessage {
         self
     }
 
-    fn number(mut self, name: &str, value: i64) -> Self {
+    pub(crate) fn number(mut self, name: &str, value: i64) -> Self {
         self.args.push(MessageArg {
             name: name.to_owned(),
             value: ArgValue::Number(value),
@@ -380,21 +389,14 @@ impl ClientError {
                 m("lock-wait").number("seconds", i64::from(*retry_after_secs))
             }
             Self::PinUnavailable => m("lock-pin-off"),
-            Self::ConfirmationRequired {
-                confirmation: ConfirmationKind::CrossOriginFrame,
-                saved,
-                current,
-            } => m("popup-frame-confirm")
-                .text("frameHost", current)
-                .text("pageHost", saved),
-            // No I-01 text yet for a cross-site form target (ADR 0573).
-            Self::ConfirmationRequired {
-                confirmation: ConfirmationKind::CrossSiteFormAction,
-                ..
-            } => return None,
-            Self::ConfirmationRequired { saved, current, .. } => m("popup-wrong-site-detail")
-                .text("saved", saved)
-                .text("current", current),
+            Self::ConfirmationRequired { confirmations } => {
+                return confirmations.first().and_then(|c| c.message.clone());
+            }
+            Self::WrongPin { .. } => m("lock-wrong"),
+            Self::RateLimited { retry_after_secs } => {
+                m("lock-wait").number("seconds", i64::from(*retry_after_secs))
+            }
+            Self::UnknownDevice => m("diag-login-revoked"),
             Self::PasswordTooShort { min } => {
                 m("setup-password-too-short").number("min", i64::from(*min))
             }
@@ -419,6 +421,10 @@ impl ClientError {
             | Self::KdfTooWeak
             | Self::InviteUsed
             | Self::PairingExpired
+            | Self::WrongFilePassword
+            | Self::BadCredentials
+            | Self::QuotaExceeded
+            | Self::GrantRejected
             | Self::Unsupported { .. }
             | Self::Internal { .. } => return None,
         })
@@ -432,6 +438,13 @@ impl ClientError {
             Self::AccountExists => "AccountExists",
             Self::Locked => "Locked",
             Self::WrongPassword { .. } => "WrongPassword",
+            Self::WrongPin { .. } => "WrongPin",
+            Self::WrongFilePassword => "WrongFilePassword",
+            Self::BadCredentials => "BadCredentials",
+            Self::RateLimited { .. } => "RateLimited",
+            Self::QuotaExceeded => "QuotaExceeded",
+            Self::UnknownDevice => "UnknownDevice",
+            Self::GrantRejected => "GrantRejected",
             Self::TooManyAttempts { .. } => "TooManyAttempts",
             Self::PinUnavailable => "PinUnavailable",
             Self::PlatformKeyUnavailable => "PlatformKeyUnavailable",

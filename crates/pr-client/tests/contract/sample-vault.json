@@ -1,0 +1,1909 @@
+{
+  "format": "passreach-sample-vault/1",
+  "equivalentDomains": [["versand.test", "versand-partner.test"]],
+  "neverSaveHosts": ["intranet.test"],
+  "items": [
+    {"template": "login", "name": "Mail", "notes": "", "tags": [], "favorite": true, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://www.mail.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "noor@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "iDpuKGWB*TzgdJ5zKz"}
+     ]},
+    {"template": "login", "name": "Shop", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://login.shop.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "mira@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "8539XgcF!WqMV5c5VV"}
+     ]},
+    {"template": "login", "name": "Bank", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": true,
+     "uris": [{"uri": "https://banking.bank.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "robin@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "E27WE67YmrgmQY5mWS"}
+     ]},
+    {"template": "login", "name": "DevHub", "notes": "Changed offline.", "tags": ["shopping"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://devhub.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "luca@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "C4m%dr*mkhKCrj3S6H"}
+     ]},
+    {"template": "login", "name": "News", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://www.news.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "robin@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "iXpYjQN6KFNjr%$RB9"}
+     ]},
+    {"template": "login", "name": "Forum", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://community.forum.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "luca@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "voq3qo3*GGkkR_qtGF"}
+     ]},
+    {"template": "login", "name": "Intranet", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "http://intranet.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "luca@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "7qUd_*7EhK96fwnzSY"}
+     ]},
+    {"template": "login", "name": "Versand", "notes": "", "tags": ["private"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://www.versand.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "luca@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "Kaffee&Kuchen9"}
+     ]},
+    {"template": "login", "name": "Versand B2B", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://www.versand.test:8443", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "luca@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "KA*mPn5rZv3qqUvD%a"}
+     ]},
+    {"template": "login", "name": "NAS", "notes": "", "tags": ["finance"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://nas.tail1234.ts.net", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "robin@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "dFeNeJf3wo!2WhW*rM"}
+     ]},
+    {"template": "login", "name": "Blog", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://alice.github.io", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "robin@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "VZ7AehceE3oNDuVsLg"}
+     ]},
+    {"template": "login", "name": "Router", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://192.168.1.1", "match": "exact"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "sam@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "3qjZ%HTiv&F%JdUi32"}
+     ]},
+    {"template": "login", "name": "Dev server", "notes": "", "tags": ["travel"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "http://localhost:3000", "match": "exact"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "mira@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "!M6wEz_K_ca*Vp-Kye"}
+     ]},
+    {"template": "login", "name": "Cloud", "notes": "", "tags": ["games"], "favorite": true, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://cloud.example.com", "match": "domain"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "noor@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "jiUmsqT!TZ8XBLE*rc"}
+     ]},
+    {"template": "login", "name": "Bücher", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://xn--bcher-kva.example", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "luca@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "CBr3BJ9iK!Aduj9DCo"}
+     ]},
+    {"template": "login", "name": "Wiki", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://wiki.example.org/start", "match": "prefix"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "alex@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "Tr0mbone-Garden!"}
+     ]},
+    {"template": "login", "name": "Tickets", "notes": "", "tags": ["work/dev"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://tickets.example.org", "match": "regex"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "jo@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "Vsijkf-AgAAm9*x!YC"}
+     ]},
+    {"template": "login", "name": "Old portal", "notes": "", "tags": ["travel"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://portal.example.org", "match": "never"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "sam@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "!YNFTNGJbYkPWh*%oH"}
+     ]},
+    {"template": "login", "name": "Atlas", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://login.atlas.test", "match": "host"}, {"uri": "https://shop.atlas.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "jo@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "sommer2024"}
+     ]},
+    {"template": "login", "name": "Birch", "notes": "", "tags": ["finance/bank"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://accounts.birch.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "jo@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "KEkj_vudJCAxoP6Y7A"}
+     ]},
+    {"template": "login", "name": "Copper", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://copper.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "luca@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "UuAA!uY&nuZsMPUHrx"},
+       {"kind": "totp", "label": "One-time code", "sensitive": true, "section": null, "value": "otpauth://totp/Sample?secret=Y5AJFZUN5DE66G3LCSRTEHK2Z3HI5GVV&period=30&digits=6"}
+     ]},
+    {"template": "login", "name": "Delta (passkey only)", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://accounts.delta.example.co.uk", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "noor@mail.test"}
+     ]},
+    {"template": "login", "name": "Ember", "notes": "", "tags": ["work/ops"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://app.ember.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "noor@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "Tr0mbone-Garden!"}
+     ]},
+    {"template": "login", "name": "Fjord", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://fjord.example.co.uk", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "noor@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "password1"},
+       {"kind": "totp", "label": "One-time code", "sensitive": true, "section": null, "value": "otpauth://totp/Sample?secret=WQEOR2JB7X4LY7AS23UNAJF7PHX3WZH3&period=30&digits=6"}
+     ]},
+    {"template": "login", "name": "Garnet", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://accounts.garnet.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "mira@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "8UupMtGs_py$CZynuR"}
+     ]},
+    {"template": "login", "name": "Harbor", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://accounts.harbor.example", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "mira@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "y582xjQ%5bCocqUSFv"}
+     ]},
+    {"template": "login", "name": "Indigo", "notes": "", "tags": [], "favorite": true, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://app.indigo.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "noor@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "vTmz6ub4Vy&Q2hLm!D"},
+       {"kind": "totp", "label": "One-time code", "sensitive": true, "section": null, "value": "otpauth://totp/Sample?secret=HXG4MOHO4I6EGBNCF2R5RPKGZV7VGRK7&period=30&digits=6"}
+     ]},
+    {"template": "login", "name": "Juniper", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://accounts.juniper.example.co.uk", "match": "host"}, {"uri": "https://shop.juniper.example.co.uk", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "mira@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "coefzYfT2fMxv8FmSk"}
+     ]},
+    {"template": "login", "name": "Kestrel", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://app.kestrel.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "noor@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "M68Fvo*hyG7zBv2-t5"}
+     ]},
+    {"template": "login", "name": "Lumen", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://app.lumen.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "mira@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "i23aXbDDtJ6s2Mt-JV"},
+       {"kind": "totp", "label": "One-time code", "sensitive": true, "section": null, "value": "otpauth://totp/Sample?secret=XOOXE5WBXRM6PFUE3REPBTPZG56NVV2C&period=30&digits=6"}
+     ]},
+    {"template": "login", "name": "Meadow", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://meadow.test", "match": "host"}],
+     "appLinks": [{"package": "test.sample.meadow", "certSha256": "f149783f795f55faa8cfcb99e067e6c273d889d86ea2a7c234848a4680fb341f", "verifiedBy": "assetlinks"}],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "luca@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "Z2v8STh3y7XJeG*_rm"}
+     ]},
+    {"template": "login", "name": "Nimbus", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://nimbus.test", "match": "host"}],
+     "appLinks": [{"package": "test.sample.nimbus", "certSha256": "5b8fdbdaa8d022e1edcbedd30ae2ca01ab4267e8cf079dfcada5e990fe08318a", "verifiedBy": "assetlinks"}],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "robin@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "7c5AcAAiNrZ__2D4be"}
+     ]},
+    {"template": "login", "name": "Orchid", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://www.orchid.example", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "alex@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "bCEcrjnwxYNTG8PbwD"},
+       {"kind": "totp", "label": "One-time code", "sensitive": true, "section": null, "value": "otpauth://totp/Sample?secret=CCBHQKFLN3BUQ7JO26KP63JGETKULFV2&period=30&digits=6"}
+     ]},
+    {"template": "login", "name": "Pebble", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://www.pebble.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "luca@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "tk&4YfCnfy$KkwkzSL"}
+     ]},
+    {"template": "login", "name": "Quill", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://accounts.quill.example", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "jo@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "7!bSN6De$aAM7dVc9E"}
+     ]},
+    {"template": "login", "name": "Raven", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://accounts.raven.example.co.uk", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "alex@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "GCJkwG7a_eP!$e_ZQc"},
+       {"kind": "totp", "label": "One-time code", "sensitive": true, "section": null, "value": "otpauth://totp/Sample?secret=RV4C42RVSWJONAEH3H6IMNGI6LWWVLKP&period=30&digits=6"}
+     ]},
+    {"template": "login", "name": "Saffron", "notes": "", "tags": ["family"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://app.saffron.test", "match": "host"}, {"uri": "https://shop.saffron.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "kim@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "aD2KTwDP6jSj8PwCMr"}
+     ]},
+    {"template": "login", "name": "Tundra", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://accounts.tundra.example.co.uk", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "sam@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "NE_x2P__iGUuaRxP88"}
+     ]},
+    {"template": "login", "name": "Umber", "notes": "", "tags": ["games"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://accounts.umber.example", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "sam@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "snJ6dkHTTkVRQc&vy8"},
+       {"kind": "totp", "label": "One-time code", "sensitive": true, "section": null, "value": "otpauth://totp/Sample?secret=QPQBTBGXXYEVFKX3PWU6SHTXO6JXNPY2&period=30&digits=6"}
+     ]},
+    {"template": "login", "name": "Vessel", "notes": "", "tags": ["finance/bank"], "favorite": true, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://login.vessel.example.co.uk", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "sam@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "zvt8UhFePWwmPc9soJ"}
+     ]},
+    {"template": "login", "name": "Willow", "notes": "", "tags": ["shopping"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://accounts.willow.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "robin@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "rSq7LQwwV4dzsCMhcp"}
+     ]},
+    {"template": "login", "name": "Xenon", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://app.xenon.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "sam@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "WcUU5nysm$%MVZbxpD"},
+       {"kind": "totp", "label": "One-time code", "sensitive": true, "section": null, "value": "otpauth://totp/Sample?secret=Y3WC7JOIOFU7WCS4DDKZATM3TFN4NAMS&period=30&digits=6"}
+     ]},
+    {"template": "login", "name": "Yarrow", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://app.yarrow.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "noor@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "P_dD_gXyPkENaG3bsh"}
+     ]},
+    {"template": "login", "name": "Zephyr", "notes": "", "tags": ["work"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://zephyr.example", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "sam@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "vKBwFra96jgg&GKEcg"}
+     ]},
+    {"template": "login", "name": "Atlas 2", "notes": "", "tags": ["shopping"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://accounts.atlas1.example.co.uk", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "sam@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "&UfCVp9WU9yhvpAqwU"},
+       {"kind": "totp", "label": "One-time code", "sensitive": true, "section": null, "value": "otpauth://totp/Sample?secret=L5QK3RGXC633T3XNBLT4UDPNNKQ4D5EG&period=30&digits=6"}
+     ]},
+    {"template": "login", "name": "Birch 2", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://login.birch1.example", "match": "host"}, {"uri": "https://shop.birch.example", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "noor@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "m-H8Q!U-msrqgF_nP_"}
+     ]},
+    {"template": "login", "name": "Copper 2", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://copper1.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "sam@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "qGV%ZUx!YQ%Dk8JDbu"}
+     ]},
+    {"template": "login", "name": "Delta 2", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://login.delta1.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "noor@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "RV*dw9-zxUh56nh5ji"},
+       {"kind": "totp", "label": "One-time code", "sensitive": true, "section": null, "value": "otpauth://totp/Sample?secret=3I7FL4SLL7RJEYNZG3ISIZWAAZFM4JDC&period=30&digits=6"}
+     ]},
+    {"template": "login", "name": "Ember 2", "notes": "", "tags": ["work/dev"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://ember1.example.co.uk", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "mira@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "xs*ZnCCQ4A_aKiGDgJ"}
+     ]},
+    {"template": "login", "name": "Fjord 2", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://login.fjord1.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "luca@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "XEiXXpKck3P6k_Zep$"}
+     ]},
+    {"template": "login", "name": "Garnet 2", "notes": "Changed offline.", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://login.garnet1.example", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "jo@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "Z&NPP-kvJfkFcKyKaG"},
+       {"kind": "totp", "label": "One-time code", "sensitive": true, "section": null, "value": "otpauth://totp/Sample?secret=IPDWA3XIFWHSZ3HNZ2SOEN3427NEPJT2&period=30&digits=6"}
+     ]},
+    {"template": "login", "name": "Harbor 2", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://accounts.harbor1.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "luca@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "pwpfgngGEqmojvb6*j"}
+     ]},
+    {"template": "login", "name": "Indigo 2", "notes": "", "tags": [], "favorite": true, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://www.indigo1.example", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "kim@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "VS_z$gCNuEZg*qx94e"}
+     ]},
+    {"template": "login", "name": "Juniper 2", "notes": "", "tags": ["games"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://www.juniper1.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "kim@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "GNyDN%-AWwCrXH6hC9"},
+       {"kind": "totp", "label": "One-time code", "sensitive": true, "section": null, "value": "otpauth://totp/Sample?secret=PY76CUA3IMEOUVVMJJ454PKTQO4EDYGW&period=30&digits=6"}
+     ]},
+    {"template": "login", "name": "Kestrel 2", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://app.kestrel1.example.co.uk", "match": "host"}, {"uri": "https://shop.kestrel.example.co.uk", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "noor@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "pfRR7uMGB-NXKDiQoC"}
+     ]},
+    {"template": "login", "name": "Lumen 2", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://www.lumen1.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "noor@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "_D_LW3QMoSY-wGWMku"}
+     ]},
+    {"template": "login", "name": "Meadow 2", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://app.meadow1.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "kim@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "5wmR-AKsKA_AieoC5z"},
+       {"kind": "totp", "label": "One-time code", "sensitive": true, "section": null, "value": "otpauth://totp/Sample?secret=4AXV65E7VULWZY7C5LL7LGCHICNVPGF3&period=30&digits=6"}
+     ]},
+    {"template": "login", "name": "Nimbus 2", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://www.nimbus1.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "noor@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "Uz43mGph&eBp2zeZFc"}
+     ]},
+    {"template": "login", "name": "Orchid 2", "notes": "", "tags": ["finance"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://app.orchid1.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "noor@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "__u_3eownomqz_oDp*"}
+     ]},
+    {"template": "login", "name": "Pebble 2", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://accounts.pebble1.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "sam@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "XynRSt-A%hmpd87rRU"},
+       {"kind": "totp", "label": "One-time code", "sensitive": true, "section": null, "value": "otpauth://totp/Sample?secret=TTHL4FEX4TKMGQEIOWTIRODXQ54EDJQM&period=30&digits=6"}
+     ]},
+    {"template": "login", "name": "Quill 2", "notes": "", "tags": ["work/dev"], "favorite": false, "archived": true, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://login.quill1.example", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "noor@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "kmR3evdWsR-&zttgb%"}
+     ]},
+    {"template": "login", "name": "Raven 2", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://www.raven1.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "robin@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "27zPMZwqUWYo_6*odY"}
+     ]},
+    {"template": "login", "name": "Saffron 2", "notes": "", "tags": ["shopping"], "favorite": false, "archived": false, "trashed": true, "reprompt": false,
+     "uris": [{"uri": "https://www.saffron1.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "sam@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "RLhfpPDbrMSG!ngZUX"},
+       {"kind": "totp", "label": "One-time code", "sensitive": true, "section": null, "value": "otpauth://totp/Sample?secret=IXU2YTONH6YVDPJNB6BHYW3NNCETURLU&period=30&digits=6"}
+     ]},
+    {"template": "login", "name": "Tundra 2", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://accounts.tundra1.example.co.uk", "match": "host"}, {"uri": "https://shop.tundra.example.co.uk", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "mira@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "VmyrPt8p9R89XvoGN8"}
+     ]},
+    {"template": "login", "name": "Umber 2", "notes": "", "tags": ["family"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://login.umber1.example", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "mira@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "Kaffee&Kuchen9"}
+     ]},
+    {"template": "login", "name": "Vessel 2", "notes": "", "tags": [], "favorite": true, "archived": true, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://www.vessel1.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "mira@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "koWUV6bE6EJQbtTSPQ"},
+       {"kind": "totp", "label": "One-time code", "sensitive": true, "section": null, "value": "otpauth://totp/Sample?secret=LLBE2XH2GBZIKJJQRDRKNQ5CZCTEQDUG&period=30&digits=6"}
+     ]},
+    {"template": "login", "name": "Willow 2", "notes": "", "tags": ["shopping"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://app.willow1.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "alex@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "&uAEELfdP8Vuro_LDj"}
+     ]},
+    {"template": "login", "name": "Xenon 2", "notes": "", "tags": ["work"], "favorite": false, "archived": false, "trashed": true, "reprompt": false,
+     "uris": [{"uri": "https://app.xenon1.example", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "luca@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "tD7FPEuDKrGzL*xGbv"}
+     ]},
+    {"template": "login", "name": "Yarrow 2", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://www.yarrow1.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "noor@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "*ay-Y-jkC2s*q9C8bL"},
+       {"kind": "totp", "label": "One-time code", "sensitive": true, "section": null, "value": "otpauth://totp/Sample?secret=F3VT3TSMTJTXYLYSQ7YQXTTKYF6W3T2F&period=30&digits=6"}
+     ]},
+    {"template": "login", "name": "Zephyr 2", "notes": "", "tags": ["finance"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://www.zephyr1.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "jo@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "&t&F4&47EG&6U4R3no"}
+     ]},
+    {"template": "login", "name": "Atlas 3", "notes": "", "tags": [], "favorite": false, "archived": true, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://accounts.atlas2.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "luca@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "qo$n7zwnWyXg-JEsAD"}
+     ]},
+    {"template": "login", "name": "Birch 3", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://birch2.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "luca@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "%mpWAZmq2t%MXwWWgr"},
+       {"kind": "totp", "label": "One-time code", "sensitive": true, "section": null, "value": "otpauth://totp/Sample?secret=QITVMBLL7BMN7NYI37MK52RCXF2JUTPX&period=30&digits=6"}
+     ]},
+    {"template": "login", "name": "Copper 3", "notes": "", "tags": ["finance/bank"], "favorite": false, "archived": false, "trashed": true, "reprompt": false,
+     "uris": [{"uri": "https://login.copper2.example", "match": "host"}, {"uri": "https://shop.copper.example", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "luca@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "WXkXwChwCQXFFD*mLe"}
+     ]},
+    {"template": "login", "name": "Delta 3", "notes": "", "tags": ["work/dev"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://www.delta2.example.co.uk", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "kim@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "6ekFExKycas4LP5B9m"}
+     ]},
+    {"template": "login", "name": "Ember 3", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://login.ember2.example.co.uk", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "kim@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "vgRpQ$Z*4FDXUGgadP"},
+       {"kind": "totp", "label": "One-time code", "sensitive": true, "section": null, "value": "otpauth://totp/Sample?secret=AHS6WCHSVAF2XQXHRI2COUSZ5NE5COM6&period=30&digits=6"}
+     ]},
+    {"template": "login", "name": "Fjord 3", "notes": "", "tags": [], "favorite": false, "archived": true, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://fjord2.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "luca@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "TBWBDs$zK8GA!_S4JL"}
+     ]},
+    {"template": "login", "name": "Garnet 3", "notes": "", "tags": ["family"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://login.garnet2.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "alex@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "FrmsdB6iFGwWuq7drm"}
+     ]},
+    {"template": "login", "name": "Harbor 3", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": true, "reprompt": false,
+     "uris": [{"uri": "https://accounts.harbor2.example", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "luca@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "TjFYWUWNU2!L!H33P2"},
+       {"kind": "totp", "label": "One-time code", "sensitive": true, "section": null, "value": "otpauth://totp/Sample?secret=GDJM2UKQ4G5XDFZHFT4F4FSXPME5CW42&period=30&digits=6"}
+     ]},
+    {"template": "login", "name": "Indigo 3", "notes": "", "tags": [], "favorite": true, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://accounts.indigo2.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "robin@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "s_ej_2f2UHpMyi2kw_"}
+     ]},
+    {"template": "login", "name": "Juniper 3", "notes": "", "tags": ["finance/bank"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://login.juniper2.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "sam@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "Mbn8isEj%d79zSzG!t"}
+     ]},
+    {"template": "login", "name": "Kestrel 3", "notes": "", "tags": ["travel"], "favorite": false, "archived": true, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://accounts.kestrel2.example.co.uk", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "mira@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "CA-uGHpv9nPH!7moSn"},
+       {"kind": "totp", "label": "One-time code", "sensitive": true, "section": null, "value": "otpauth://totp/Sample?secret=XKQXDJYERCDW3JIERTZLKEPJOO4T6G22&period=30&digits=6"}
+     ]},
+    {"template": "login", "name": "Lumen 3", "notes": "", "tags": ["games"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://app.lumen2.example.co.uk", "match": "host"}, {"uri": "https://shop.lumen.example.co.uk", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "kim@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "4iethtuE&nf$fM&$A6"}
+     ]},
+    {"template": "login", "name": "Meadow 3", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": true, "reprompt": false,
+     "uris": [{"uri": "https://login.meadow2.example.co.uk", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "alex@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "*n_R*JUdV*jBnzToHm"}
+     ]},
+    {"template": "login", "name": "Nimbus 3", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://nimbus2.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "noor@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "Kaffee&Kuchen9"},
+       {"kind": "totp", "label": "One-time code", "sensitive": true, "section": null, "value": "otpauth://totp/Sample?secret=LU5TYGSNGWZGB6IYXYJXVDLZGTY34CET&period=30&digits=6"}
+     ]},
+    {"template": "login", "name": "Orchid 3", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://app.orchid2.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "mira@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "Tr0mbone-Garden!"}
+     ]},
+    {"template": "login", "name": "Pebble 3", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://accounts.pebble2.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "robin@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "z48bgpk3qw9rvYnMKr"}
+     ]},
+    {"template": "login", "name": "Quill 3", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://accounts.quill2.example", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "jo@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "Y$FQsPHNxm7%mCaLtr"},
+       {"kind": "totp", "label": "One-time code", "sensitive": true, "section": null, "value": "otpauth://totp/Sample?secret=Q3C6DZCJ7LSV4S5RY2AZVICEKO2CYP3W&period=30&digits=6"}
+     ]},
+    {"template": "login", "name": "Raven 3", "notes": "", "tags": ["work"], "favorite": false, "archived": false, "trashed": true, "reprompt": false,
+     "uris": [{"uri": "https://login.raven2.example.co.uk", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "kim@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "6dSYSz-Jb-SphN8Xhf"}
+     ]},
+    {"template": "login", "name": "Saffron 3", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://accounts.saffron2.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "robin@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "fJU6GK!C-_GH8tZLB$"}
+     ]},
+    {"template": "login", "name": "Tundra 3", "notes": "", "tags": ["work"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://login.tundra2.example.co.uk", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "alex@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "U!z!t-$P%%STniV7Ra"},
+       {"kind": "totp", "label": "One-time code", "sensitive": true, "section": null, "value": "otpauth://totp/Sample?secret=TUZ4FKNBKLEQ57U3DBSRRKLBVEP27FHZ&period=30&digits=6"}
+     ]},
+    {"template": "login", "name": "Umber 3", "notes": "", "tags": ["private"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://login.umber2.example", "match": "host"}, {"uri": "https://shop.umber.example", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "mira@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "FdqVXcRLCzT8ZQ7SqU"}
+     ]},
+    {"template": "login", "name": "Vessel 3", "notes": "", "tags": ["work/dev"], "favorite": true, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://vessel2.example.co.uk", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "kim@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "9RL6XMqjzSrDHfVxFG"}
+     ]},
+    {"template": "login", "name": "Willow 3", "notes": "", "tags": ["finance/bank"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://app.willow2.example", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "luca@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "BSgCT-mDD$y3c8Hzoa"},
+       {"kind": "totp", "label": "One-time code", "sensitive": true, "section": null, "value": "otpauth://totp/Sample?secret=IRPFE47QUDUEU26PI3UPJNTC3ULYWXYF&period=30&digits=6"}
+     ]},
+    {"template": "login", "name": "Xenon 3", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://www.xenon2.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "jo@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "ob&GM5uU23X!uxGx&4"}
+     ]},
+    {"template": "login", "name": "Yarrow 3", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://www.yarrow2.example.co.uk", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "alex@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "pXRkb$xRtUhS4R$Md6"}
+     ]},
+    {"template": "login", "name": "Zephyr 3", "notes": "", "tags": ["finance"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://zephyr2.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "jo@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "gcgXyJR4nVRHA4tBY4"}
+     ]},
+    {"template": "login", "name": "Atlas 4", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://atlas3.example", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "noor@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "PiY_&FhyWymr&!QVSV"}
+     ]},
+    {"template": "login", "name": "Birch 4", "notes": "Changed offline.", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://www.birch3.example", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "luca@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "exrrsCxhGJXj-LST9o"}
+     ]},
+    {"template": "login", "name": "Copper 4", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://accounts.copper3.example", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "jo@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "BNtB2Q%kj*cx6omh9v"}
+     ]},
+    {"template": "login", "name": "Delta 4", "notes": "", "tags": ["private"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://www.delta3.example.co.uk", "match": "host"}, {"uri": "https://shop.delta.example.co.uk", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "alex@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "W3Y8b-BubFHpX*WpzU"}
+     ]},
+    {"template": "login", "name": "Ember 4", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://login.ember3.example", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "noor@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "Jaxxy6EVcGTXp_dzoE"}
+     ]},
+    {"template": "login", "name": "Fjord 4", "notes": "", "tags": ["travel"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://fjord3.example", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "mira@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "U&j23zWmv6tXnRuEWs"}
+     ]},
+    {"template": "login", "name": "Garnet 4", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://accounts.garnet3.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "alex@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "123456"}
+     ]},
+    {"template": "login", "name": "Harbor 4", "notes": "", "tags": ["work/ops"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://login.harbor3.example.co.uk", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "luca@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "wAHZsLRSrqDM8pswQ5"}
+     ]},
+    {"template": "login", "name": "Indigo 4", "notes": "", "tags": [], "favorite": true, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://app.indigo3.example", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "sam@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "7D5iKkVuHeEU_QsX&V"}
+     ]},
+    {"template": "login", "name": "Juniper 4", "notes": "", "tags": ["games"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://app.juniper3.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "luca@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "UHu78MYWFZ!_Vz-$h&"}
+     ]},
+    {"template": "login", "name": "Kestrel 4", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://accounts.kestrel3.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "sam@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "blue-river-42"}
+     ]},
+    {"template": "login", "name": "Lumen 4", "notes": "", "tags": ["family"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://lumen3.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "noor@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "WkPS6$mzqfh_8j2f-a"}
+     ]},
+    {"template": "login", "name": "Meadow 4", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://www.meadow3.example.co.uk", "match": "host"}, {"uri": "https://shop.meadow.example.co.uk", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "robin@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "vni89QQs!wtgNe!yLJ"}
+     ]},
+    {"template": "login", "name": "Nimbus 4", "notes": "", "tags": ["games"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://app.nimbus3.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "jo@mail.test"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "2m4Hw_-qLhYQ7cv-hs"}
+     ]},
+    {"template": "card", "name": "Card 1", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": true,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "Cardholder", "sensitive": false, "section": null, "value": "mira Example"},
+       {"kind": "card_number", "label": "Number", "sensitive": true, "section": null, "value": "4821770141594083"},
+       {"kind": "month_year", "label": "Expiry", "sensitive": false, "section": null, "value": "2027-01"},
+       {"kind": "cvv", "label": "Security code", "sensitive": true, "section": null, "value": "987"},
+       {"kind": "pin", "label": "PIN", "sensitive": true, "section": null, "value": "5897"}
+     ]},
+    {"template": "card", "name": "Card 2", "notes": "", "tags": ["finance"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "Cardholder", "sensitive": false, "section": null, "value": "kim Example"},
+       {"kind": "card_number", "label": "Number", "sensitive": true, "section": null, "value": "4852200812820804"},
+       {"kind": "month_year", "label": "Expiry", "sensitive": false, "section": null, "value": "2028-02"},
+       {"kind": "cvv", "label": "Security code", "sensitive": true, "section": null, "value": "575"},
+       {"kind": "pin", "label": "PIN", "sensitive": true, "section": null, "value": "0093"}
+     ]},
+    {"template": "card", "name": "Card 3", "notes": "", "tags": ["travel"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [{"name": "scan-1.pdf", "text": "%PDF-1.7 fake attachment 1"}],
+     "fields": [
+       {"kind": "text", "label": "Cardholder", "sensitive": false, "section": null, "value": "noor Example"},
+       {"kind": "card_number", "label": "Number", "sensitive": true, "section": null, "value": "4826052096575959"},
+       {"kind": "month_year", "label": "Expiry", "sensitive": false, "section": null, "value": "2029-03"},
+       {"kind": "cvv", "label": "Security code", "sensitive": true, "section": null, "value": "444"},
+       {"kind": "pin", "label": "PIN", "sensitive": true, "section": null, "value": "5871"}
+     ]},
+    {"template": "card", "name": "Card 4", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "Cardholder", "sensitive": false, "section": null, "value": "mira Example"},
+       {"kind": "card_number", "label": "Number", "sensitive": true, "section": null, "value": "4572765163879243"},
+       {"kind": "month_year", "label": "Expiry", "sensitive": false, "section": null, "value": "2030-04"},
+       {"kind": "cvv", "label": "Security code", "sensitive": true, "section": null, "value": "890"},
+       {"kind": "pin", "label": "PIN", "sensitive": true, "section": null, "value": "4001"}
+     ]},
+    {"template": "card", "name": "Card 5", "notes": "", "tags": ["finance"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "Cardholder", "sensitive": false, "section": null, "value": "luca Example"},
+       {"kind": "card_number", "label": "Number", "sensitive": true, "section": null, "value": "4862439060290523"},
+       {"kind": "month_year", "label": "Expiry", "sensitive": false, "section": null, "value": "2027-05"},
+       {"kind": "cvv", "label": "Security code", "sensitive": true, "section": null, "value": "325"},
+       {"kind": "pin", "label": "PIN", "sensitive": true, "section": null, "value": "1372"}
+     ]},
+    {"template": "card", "name": "Card 6", "notes": "", "tags": ["work/ops"], "favorite": false, "archived": true, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "Cardholder", "sensitive": false, "section": null, "value": "jo Example"},
+       {"kind": "card_number", "label": "Number", "sensitive": true, "section": null, "value": "4977810449300271"},
+       {"kind": "month_year", "label": "Expiry", "sensitive": false, "section": null, "value": "2028-06"},
+       {"kind": "cvv", "label": "Security code", "sensitive": true, "section": null, "value": "628"},
+       {"kind": "pin", "label": "PIN", "sensitive": true, "section": null, "value": "7225"}
+     ]},
+    {"template": "card", "name": "Card 7", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "Cardholder", "sensitive": false, "section": null, "value": "alex Example"},
+       {"kind": "card_number", "label": "Number", "sensitive": true, "section": null, "value": "4626069161716925"},
+       {"kind": "month_year", "label": "Expiry", "sensitive": false, "section": null, "value": "2029-07"},
+       {"kind": "cvv", "label": "Security code", "sensitive": true, "section": null, "value": "310"},
+       {"kind": "pin", "label": "PIN", "sensitive": true, "section": null, "value": "6022"}
+     ]},
+    {"template": "card", "name": "Card 8", "notes": "", "tags": [], "favorite": true, "archived": false, "trashed": true, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "Cardholder", "sensitive": false, "section": null, "value": "sam Example"},
+       {"kind": "card_number", "label": "Number", "sensitive": true, "section": null, "value": "4559242007280889"},
+       {"kind": "month_year", "label": "Expiry", "sensitive": false, "section": null, "value": "2030-08"},
+       {"kind": "cvv", "label": "Security code", "sensitive": true, "section": null, "value": "644"},
+       {"kind": "pin", "label": "PIN", "sensitive": true, "section": null, "value": "1331"}
+     ]},
+    {"template": "card", "name": "Card 9", "notes": "", "tags": ["work/dev"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "Cardholder", "sensitive": false, "section": null, "value": "kim Example"},
+       {"kind": "card_number", "label": "Number", "sensitive": true, "section": null, "value": "4437425619264323"},
+       {"kind": "month_year", "label": "Expiry", "sensitive": false, "section": null, "value": "2027-09"},
+       {"kind": "cvv", "label": "Security code", "sensitive": true, "section": null, "value": "266"},
+       {"kind": "pin", "label": "PIN", "sensitive": true, "section": null, "value": "4947"}
+     ]},
+    {"template": "card", "name": "Card 10", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "Cardholder", "sensitive": false, "section": null, "value": "jo Example"},
+       {"kind": "card_number", "label": "Number", "sensitive": true, "section": null, "value": "4940509031800182"},
+       {"kind": "month_year", "label": "Expiry", "sensitive": false, "section": null, "value": "2028-10"},
+       {"kind": "cvv", "label": "Security code", "sensitive": true, "section": null, "value": "547"},
+       {"kind": "pin", "label": "PIN", "sensitive": true, "section": null, "value": "0359"}
+     ]},
+    {"template": "card", "name": "Card 11", "notes": "", "tags": ["work/ops"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "Cardholder", "sensitive": false, "section": null, "value": "mira Example"},
+       {"kind": "card_number", "label": "Number", "sensitive": true, "section": null, "value": "4789335904959725"},
+       {"kind": "month_year", "label": "Expiry", "sensitive": false, "section": null, "value": "2029-11"},
+       {"kind": "cvv", "label": "Security code", "sensitive": true, "section": null, "value": "985"},
+       {"kind": "pin", "label": "PIN", "sensitive": true, "section": null, "value": "5571"}
+     ]},
+    {"template": "card", "name": "Card 12", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "Cardholder", "sensitive": false, "section": null, "value": "sam Example"},
+       {"kind": "card_number", "label": "Number", "sensitive": true, "section": null, "value": "4092109181276600"},
+       {"kind": "month_year", "label": "Expiry", "sensitive": false, "section": null, "value": "2030-12"},
+       {"kind": "cvv", "label": "Security code", "sensitive": true, "section": null, "value": "687"},
+       {"kind": "pin", "label": "PIN", "sensitive": true, "section": null, "value": "4055"}
+     ]},
+    {"template": "identity", "name": "Identity 1", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "Full name", "sensitive": false, "section": null, "value": "robin Example"},
+       {"kind": "email", "label": "Email", "sensitive": false, "section": null, "value": "robin@mail.test"},
+       {"kind": "phone", "label": "Phone", "sensitive": false, "section": null, "value": "+49 30 1424110"},
+       {"kind": "date", "label": "Date of birth", "sensitive": false, "section": null, "value": "1960-01-10"},
+       {"kind": "multiline", "label": "Address", "sensitive": false, "section": null, "value": "Musterweg 1\n10115 Berlin"}
+     ]},
+    {"template": "identity", "name": "Identity 2", "notes": "", "tags": ["finance"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "Full name", "sensitive": false, "section": null, "value": "kim Example"},
+       {"kind": "email", "label": "Email", "sensitive": false, "section": null, "value": "kim@mail.test"},
+       {"kind": "phone", "label": "Phone", "sensitive": false, "section": null, "value": "+49 30 6023800"},
+       {"kind": "date", "label": "Date of birth", "sensitive": false, "section": null, "value": "1961-02-11"},
+       {"kind": "multiline", "label": "Address", "sensitive": false, "section": null, "value": "Musterweg 2\n10115 Berlin"}
+     ]},
+    {"template": "identity", "name": "Identity 3", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "Full name", "sensitive": false, "section": null, "value": "noor Example"},
+       {"kind": "email", "label": "Email", "sensitive": false, "section": null, "value": "noor@mail.test"},
+       {"kind": "phone", "label": "Phone", "sensitive": false, "section": null, "value": "+49 30 4173725"},
+       {"kind": "date", "label": "Date of birth", "sensitive": false, "section": null, "value": "1962-03-12"},
+       {"kind": "multiline", "label": "Address", "sensitive": false, "section": null, "value": "Musterweg 3\n10115 Berlin"}
+     ]},
+    {"template": "identity", "name": "Identity 4", "notes": "", "tags": ["work/ops"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "Full name", "sensitive": false, "section": null, "value": "mira Example"},
+       {"kind": "email", "label": "Email", "sensitive": false, "section": null, "value": "mira@mail.test"},
+       {"kind": "phone", "label": "Phone", "sensitive": false, "section": null, "value": "+49 30 3733271"},
+       {"kind": "date", "label": "Date of birth", "sensitive": false, "section": null, "value": "1963-04-13"},
+       {"kind": "multiline", "label": "Address", "sensitive": false, "section": null, "value": "Musterweg 4\n10115 Berlin"}
+     ]},
+    {"template": "identity", "name": "Identity 5", "notes": "", "tags": ["private"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "Full name", "sensitive": false, "section": null, "value": "robin Example"},
+       {"kind": "email", "label": "Email", "sensitive": false, "section": null, "value": "robin@mail.test"},
+       {"kind": "phone", "label": "Phone", "sensitive": false, "section": null, "value": "+49 30 8425142"},
+       {"kind": "date", "label": "Date of birth", "sensitive": false, "section": null, "value": "1964-05-14"},
+       {"kind": "multiline", "label": "Address", "sensitive": false, "section": null, "value": "Musterweg 5\n10115 Berlin"}
+     ]},
+    {"template": "identity", "name": "Identity 6", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": true,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "Full name", "sensitive": false, "section": null, "value": "jo Example"},
+       {"kind": "email", "label": "Email", "sensitive": false, "section": null, "value": "jo@mail.test"},
+       {"kind": "phone", "label": "Phone", "sensitive": false, "section": null, "value": "+49 30 2311051"},
+       {"kind": "date", "label": "Date of birth", "sensitive": false, "section": null, "value": "1965-06-15"},
+       {"kind": "multiline", "label": "Address", "sensitive": false, "section": null, "value": "Musterweg 6\n10115 Berlin"}
+     ]},
+    {"template": "identity", "name": "Identity 7", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "Full name", "sensitive": false, "section": null, "value": "kim Example"},
+       {"kind": "email", "label": "Email", "sensitive": false, "section": null, "value": "kim@mail.test"},
+       {"kind": "phone", "label": "Phone", "sensitive": false, "section": null, "value": "+49 30 4631051"},
+       {"kind": "date", "label": "Date of birth", "sensitive": false, "section": null, "value": "1966-07-16"},
+       {"kind": "multiline", "label": "Address", "sensitive": false, "section": null, "value": "Musterweg 7\n10115 Berlin"}
+     ]},
+    {"template": "identity", "name": "Identity 8", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "Full name", "sensitive": false, "section": null, "value": "luca Example"},
+       {"kind": "email", "label": "Email", "sensitive": false, "section": null, "value": "luca@mail.test"},
+       {"kind": "phone", "label": "Phone", "sensitive": false, "section": null, "value": "+49 30 1521149"},
+       {"kind": "date", "label": "Date of birth", "sensitive": false, "section": null, "value": "1967-08-17"},
+       {"kind": "multiline", "label": "Address", "sensitive": false, "section": null, "value": "Musterweg 8\n10115 Berlin"}
+     ]},
+    {"template": "note", "name": "Note 1", "notes": "", "tags": [], "favorite": true, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "multiline", "label": "Note", "sensitive": false, "section": null, "value": "Sample note 1 with some text."}
+     ]},
+    {"template": "note", "name": "Note 2", "notes": "", "tags": ["work/dev"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "multiline", "label": "Note", "sensitive": false, "section": null, "value": "Sample note 2 with some text."}
+     ]},
+    {"template": "note", "name": "Note 3", "notes": "", "tags": ["travel"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "multiline", "label": "Note", "sensitive": false, "section": null, "value": "Sample note 3 with some text."}
+     ]},
+    {"template": "note", "name": "Note 4", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "multiline", "label": "Note", "sensitive": false, "section": null, "value": "Sample note 4 with some text."}
+     ]},
+    {"template": "note", "name": "Note 5", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "multiline", "label": "Note", "sensitive": false, "section": null, "value": "Sample note 5 with some text."}
+     ]},
+    {"template": "note", "name": "Note 6", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "multiline", "label": "Note", "sensitive": false, "section": null, "value": "Sample note 6 with some text."}
+     ]},
+    {"template": "note", "name": "Note 7", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": true, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "multiline", "label": "Note", "sensitive": false, "section": null, "value": "Sample note 7 with some text."}
+     ]},
+    {"template": "note", "name": "Note 8", "notes": "", "tags": ["finance/bank"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "multiline", "label": "Note", "sensitive": false, "section": null, "value": "Sample note 8 with some text."}
+     ]},
+    {"template": "note", "name": "Note 9", "notes": "", "tags": ["travel"], "favorite": false, "archived": true, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "multiline", "label": "Note", "sensitive": false, "section": null, "value": "Sample note 9 with some text."}
+     ]},
+    {"template": "note", "name": "Note 10", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "multiline", "label": "Note", "sensitive": false, "section": null, "value": "Sample note 10 with some text."}
+     ]},
+    {"template": "note", "name": "Note 11", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "multiline", "label": "Note", "sensitive": false, "section": null, "value": "Sample note 11 with some text."}
+     ]},
+    {"template": "note", "name": "Note 12", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [{"name": "scan-2.pdf", "text": "%PDF-1.7 fake attachment 2"}],
+     "fields": [
+       {"kind": "multiline", "label": "Note", "sensitive": false, "section": null, "value": "Sample note 12 with some text."}
+     ]},
+    {"template": "note", "name": "Note 13", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "multiline", "label": "Note", "sensitive": false, "section": null, "value": "Sample note 13 with some text."}
+     ]},
+    {"template": "note", "name": "Note 14", "notes": "", "tags": [], "favorite": true, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "multiline", "label": "Note", "sensitive": false, "section": null, "value": "Sample note 14 with some text."}
+     ]},
+    {"template": "note", "name": "Note 15", "notes": "Changed offline.", "tags": ["travel"], "favorite": false, "archived": false, "trashed": false, "reprompt": true,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "multiline", "label": "Note", "sensitive": false, "section": null, "value": "Sample note 15 with some text."}
+     ]},
+    {"template": "ssh_key", "name": "SSH key 1", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "ssh_private", "label": "Private key", "sensitive": true, "section": null, "value": "-----BEGIN OPENSSH PRIVATE KEY-----\nFAKEYaHQpnfpwtWZ35pxHiBgEkHehd78GMEsLPanUKZG6bn\n-----END OPENSSH PRIVATE KEY-----"},
+       {"kind": "ssh_public", "label": "Public key", "sensitive": false, "section": null, "value": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5YaHQpnfpwtWZ35pxHiBgEkHehd78GMEsLPanUKZG6bn host0"},
+       {"kind": "text", "label": "Comment", "sensitive": false, "section": null, "value": "server 1"}
+     ]},
+    {"template": "ssh_key", "name": "SSH key 2", "notes": "", "tags": ["shopping"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "ssh_private", "label": "Private key", "sensitive": true, "section": null, "value": "-----BEGIN OPENSSH PRIVATE KEY-----\nFAKE5pyThEjCB4eE8eVF9LvCREfkDSjYFEiEVgboQp5vYap\n-----END OPENSSH PRIVATE KEY-----"},
+       {"kind": "ssh_public", "label": "Public key", "sensitive": false, "section": null, "value": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE55pyThEjCB4eE8eVF9LvCREfkDSjYFEiEVgboQp5vYap host1"},
+       {"kind": "text", "label": "Comment", "sensitive": false, "section": null, "value": "server 2"}
+     ]},
+    {"template": "ssh_key", "name": "SSH key 3", "notes": "", "tags": ["family"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "ssh_private", "label": "Private key", "sensitive": true, "section": null, "value": "-----BEGIN OPENSSH PRIVATE KEY-----\nFAKE9hsVFrZy8SSAJL5QAyCguikSt2w9B5uYi7FusVeKF43\n-----END OPENSSH PRIVATE KEY-----"},
+       {"kind": "ssh_public", "label": "Public key", "sensitive": false, "section": null, "value": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE59hsVFrZy8SSAJL5QAyCguikSt2w9B5uYi7FusVeKF43 host2"},
+       {"kind": "text", "label": "Comment", "sensitive": false, "section": null, "value": "server 3"}
+     ]},
+    {"template": "ssh_key", "name": "SSH key 4", "notes": "", "tags": ["shopping"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "ssh_private", "label": "Private key", "sensitive": true, "section": null, "value": "-----BEGIN OPENSSH PRIVATE KEY-----\nFAKEKLwNwadsYzkZBHKQ8g6ShbZvCVtxLgJfCWucXM9Zmcm\n-----END OPENSSH PRIVATE KEY-----"},
+       {"kind": "ssh_public", "label": "Public key", "sensitive": false, "section": null, "value": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5KLwNwadsYzkZBHKQ8g6ShbZvCVtxLgJfCWucXM9Zmcm host3"},
+       {"kind": "text", "label": "Comment", "sensitive": false, "section": null, "value": "server 4"}
+     ]},
+    {"template": "ssh_key", "name": "SSH key 5", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "ssh_private", "label": "Private key", "sensitive": true, "section": null, "value": "-----BEGIN OPENSSH PRIVATE KEY-----\nFAKEiMTfY3naoXCo7XpQLS5FdcyaewGX7M3Bx8JBgf6f53K\n-----END OPENSSH PRIVATE KEY-----"},
+       {"kind": "ssh_public", "label": "Public key", "sensitive": false, "section": null, "value": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5iMTfY3naoXCo7XpQLS5FdcyaewGX7M3Bx8JBgf6f53K host4"},
+       {"kind": "text", "label": "Comment", "sensitive": false, "section": null, "value": "server 5"}
+     ]},
+    {"template": "ssh_key", "name": "SSH key 6", "notes": "", "tags": ["finance/bank"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "ssh_private", "label": "Private key", "sensitive": true, "section": null, "value": "-----BEGIN OPENSSH PRIVATE KEY-----\nFAKEiVHeC2yg6QVRJynRK5UHJgq288XhfFJohMq4PcopwYi\n-----END OPENSSH PRIVATE KEY-----"},
+       {"kind": "ssh_public", "label": "Public key", "sensitive": false, "section": null, "value": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5iVHeC2yg6QVRJynRK5UHJgq288XhfFJohMq4PcopwYi host5"},
+       {"kind": "text", "label": "Comment", "sensitive": false, "section": null, "value": "server 6"}
+     ]},
+    {"template": "wifi", "name": "Wi-Fi 1", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "Network name", "sensitive": false, "section": null, "value": "Home-1"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "xsbTLzkN7*8YKE_7k_"},
+       {"kind": "text", "label": "Security", "sensitive": false, "section": null, "value": "WPA3"}
+     ]},
+    {"template": "wifi", "name": "Wi-Fi 2", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "Network name", "sensitive": false, "section": null, "value": "Home-2"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "ry$Qz5X!2vUbSCF*va"},
+       {"kind": "text", "label": "Security", "sensitive": false, "section": null, "value": "WPA3"}
+     ]},
+    {"template": "wifi", "name": "Wi-Fi 3", "notes": "", "tags": ["private"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "Network name", "sensitive": false, "section": null, "value": "Home-3"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "blue-river-42"},
+       {"kind": "text", "label": "Security", "sensitive": false, "section": null, "value": "WPA3"}
+     ]},
+    {"template": "wifi", "name": "Wi-Fi 4", "notes": "", "tags": ["finance/bank"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "Network name", "sensitive": false, "section": null, "value": "Home-4"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "RgJvitVfyVB_pjqaV*"},
+       {"kind": "text", "label": "Security", "sensitive": false, "section": null, "value": "WPA3"}
+     ]},
+    {"template": "wifi", "name": "Wi-Fi 5", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": true, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "Network name", "sensitive": false, "section": null, "value": "Home-5"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "Faqj36xGgQdtKLKQA$"},
+       {"kind": "text", "label": "Security", "sensitive": false, "section": null, "value": "WPA3"}
+     ]},
+    {"template": "wifi", "name": "Wi-Fi 6", "notes": "", "tags": [], "favorite": true, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "Network name", "sensitive": false, "section": null, "value": "Home-6"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "dKCmAg*NKP9eYdbHAM"},
+       {"kind": "text", "label": "Security", "sensitive": false, "section": null, "value": "WPA3"}
+     ]},
+    {"template": "wifi", "name": "Wi-Fi 7", "notes": "", "tags": ["work/ops"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "Network name", "sensitive": false, "section": null, "value": "Home-7"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "&UZ&JQ2qi5aCjL64fJ"},
+       {"kind": "text", "label": "Security", "sensitive": false, "section": null, "value": "WPA3"}
+     ]},
+    {"template": "wifi", "name": "Wi-Fi 8", "notes": "", "tags": ["private"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "Network name", "sensitive": false, "section": null, "value": "Home-8"},
+       {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "Tr0mbone-Garden!"},
+       {"kind": "text", "label": "Security", "sensitive": false, "section": null, "value": "WPA3"}
+     ]},
+    {"template": "license", "name": "Licence 1", "notes": "", "tags": ["work"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "Product", "sensitive": false, "section": null, "value": "Product 1"},
+       {"kind": "secret", "label": "Licence key", "sensitive": true, "section": null, "value": "V5UVO3R42XJ67OL2WUPN"},
+       {"kind": "email", "label": "Registered to", "sensitive": false, "section": null, "value": "kim@mail.test"},
+       {"kind": "date", "label": "Purchased", "sensitive": false, "section": null, "value": "2025-01-15"}
+     ]},
+    {"template": "license", "name": "Licence 2", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "Product", "sensitive": false, "section": null, "value": "Product 2"},
+       {"kind": "secret", "label": "Licence key", "sensitive": true, "section": null, "value": "OZQJTK6T5LD3GKO46AZZ"},
+       {"kind": "email", "label": "Registered to", "sensitive": false, "section": null, "value": "kim@mail.test"},
+       {"kind": "date", "label": "Purchased", "sensitive": false, "section": null, "value": "2025-02-15"}
+     ]},
+    {"template": "license", "name": "Licence 3", "notes": "", "tags": [], "favorite": false, "archived": true, "trashed": false, "reprompt": true,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "Product", "sensitive": false, "section": null, "value": "Product 3"},
+       {"kind": "secret", "label": "Licence key", "sensitive": true, "section": null, "value": "EUIEBRDUOXRWPRLFMMTC"},
+       {"kind": "email", "label": "Registered to", "sensitive": false, "section": null, "value": "kim@mail.test"},
+       {"kind": "date", "label": "Purchased", "sensitive": false, "section": null, "value": "2025-03-15"}
+     ]},
+    {"template": "license", "name": "Licence 4", "notes": "", "tags": ["finance/bank"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "Product", "sensitive": false, "section": null, "value": "Product 4"},
+       {"kind": "secret", "label": "Licence key", "sensitive": true, "section": null, "value": "O6U7DBRMH2MOHEQVA2NO"},
+       {"kind": "email", "label": "Registered to", "sensitive": false, "section": null, "value": "kim@mail.test"},
+       {"kind": "date", "label": "Purchased", "sensitive": false, "section": null, "value": "2025-04-15"}
+     ]},
+    {"template": "license", "name": "Licence 5", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "Product", "sensitive": false, "section": null, "value": "Product 5"},
+       {"kind": "secret", "label": "Licence key", "sensitive": true, "section": null, "value": "W4VXIMSWC2K5TCKBONQR"},
+       {"kind": "email", "label": "Registered to", "sensitive": false, "section": null, "value": "kim@mail.test"},
+       {"kind": "date", "label": "Purchased", "sensitive": false, "section": null, "value": "2025-05-15"}
+     ]},
+    {"template": "license", "name": "Licence 6", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "Product", "sensitive": false, "section": null, "value": "Product 6"},
+       {"kind": "secret", "label": "Licence key", "sensitive": true, "section": null, "value": "LLFE4CBF3YK3YPVN4LXW"},
+       {"kind": "email", "label": "Registered to", "sensitive": false, "section": null, "value": "kim@mail.test"},
+       {"kind": "date", "label": "Purchased", "sensitive": false, "section": null, "value": "2025-06-15"}
+     ]},
+    {"template": "license", "name": "Licence 7", "notes": "", "tags": ["games"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "Product", "sensitive": false, "section": null, "value": "Product 7"},
+       {"kind": "secret", "label": "Licence key", "sensitive": true, "section": null, "value": "QTDDL3C4PMA6W5K5MNJX"},
+       {"kind": "email", "label": "Registered to", "sensitive": false, "section": null, "value": "kim@mail.test"},
+       {"kind": "date", "label": "Purchased", "sensitive": false, "section": null, "value": "2025-07-15"}
+     ]},
+    {"template": "license", "name": "Licence 8", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "Product", "sensitive": false, "section": null, "value": "Product 8"},
+       {"kind": "secret", "label": "Licence key", "sensitive": true, "section": null, "value": "V64UTOZFLWBYMLVA27AY"},
+       {"kind": "email", "label": "Registered to", "sensitive": false, "section": null, "value": "kim@mail.test"},
+       {"kind": "date", "label": "Purchased", "sensitive": false, "section": null, "value": "2025-08-15"}
+     ]},
+    {"template": "bank_account", "name": "Bank account 1", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "Bank", "sensitive": false, "section": null, "value": "Sample Bank 1"},
+       {"kind": "iban", "label": "IBAN", "sensitive": true, "section": null, "value": "DE89217425390389325594"},
+       {"kind": "text", "label": "BIC", "sensitive": false, "section": null, "value": "TESTDEFFXXX"},
+       {"kind": "pin", "label": "PIN", "sensitive": true, "section": null, "value": "02655"}
+     ]},
+    {"template": "bank_account", "name": "Bank account 2", "notes": "", "tags": ["shopping"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "Bank", "sensitive": false, "section": null, "value": "Sample Bank 2"},
+       {"kind": "iban", "label": "IBAN", "sensitive": true, "section": null, "value": "DE89127725282972662975"},
+       {"kind": "text", "label": "BIC", "sensitive": false, "section": null, "value": "TESTDEFFXXX"},
+       {"kind": "pin", "label": "PIN", "sensitive": true, "section": null, "value": "41390"}
+     ]},
+    {"template": "bank_account", "name": "Bank account 3", "notes": "", "tags": [], "favorite": true, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "Bank", "sensitive": false, "section": null, "value": "Sample Bank 3"},
+       {"kind": "iban", "label": "IBAN", "sensitive": true, "section": null, "value": "DE89038726339538901213"},
+       {"kind": "text", "label": "BIC", "sensitive": false, "section": null, "value": "TESTDEFFXXX"},
+       {"kind": "pin", "label": "PIN", "sensitive": true, "section": null, "value": "68775"}
+     ]},
+    {"template": "bank_account", "name": "Bank account 4", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [{"name": "scan-3.pdf", "text": "%PDF-1.7 fake attachment 3"}],
+     "fields": [
+       {"kind": "text", "label": "Bank", "sensitive": false, "section": null, "value": "Sample Bank 4"},
+       {"kind": "iban", "label": "IBAN", "sensitive": true, "section": null, "value": "DE89252780523019674379"},
+       {"kind": "text", "label": "BIC", "sensitive": false, "section": null, "value": "TESTDEFFXXX"},
+       {"kind": "pin", "label": "PIN", "sensitive": true, "section": null, "value": "40889"}
+     ]},
+    {"template": "bank_account", "name": "Bank account 5", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "Bank", "sensitive": false, "section": null, "value": "Sample Bank 5"},
+       {"kind": "iban", "label": "IBAN", "sensitive": true, "section": null, "value": "DE89441651253164431794"},
+       {"kind": "text", "label": "BIC", "sensitive": false, "section": null, "value": "TESTDEFFXXX"},
+       {"kind": "pin", "label": "PIN", "sensitive": true, "section": null, "value": "48828"}
+     ]},
+    {"template": "bank_account", "name": "Bank account 6", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "Bank", "sensitive": false, "section": null, "value": "Sample Bank 6"},
+       {"kind": "iban", "label": "IBAN", "sensitive": true, "section": null, "value": "DE89554046184878658868"},
+       {"kind": "text", "label": "BIC", "sensitive": false, "section": null, "value": "TESTDEFFXXX"},
+       {"kind": "pin", "label": "PIN", "sensitive": true, "section": null, "value": "25027"}
+     ]},
+    {"template": "bank_account", "name": "Bank account 7", "notes": "", "tags": ["work/ops"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "Bank", "sensitive": false, "section": null, "value": "Sample Bank 7"},
+       {"kind": "iban", "label": "IBAN", "sensitive": true, "section": null, "value": "DE89689273554923428260"},
+       {"kind": "text", "label": "BIC", "sensitive": false, "section": null, "value": "TESTDEFFXXX"},
+       {"kind": "pin", "label": "PIN", "sensitive": true, "section": null, "value": "95386"}
+     ]},
+    {"template": "bank_account", "name": "Bank account 8", "notes": "", "tags": ["finance"], "favorite": false, "archived": false, "trashed": true, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "Bank", "sensitive": false, "section": null, "value": "Sample Bank 8"},
+       {"kind": "iban", "label": "IBAN", "sensitive": true, "section": null, "value": "DE89620953695743247160"},
+       {"kind": "text", "label": "BIC", "sensitive": false, "section": null, "value": "TESTDEFFXXX"},
+       {"kind": "pin", "label": "PIN", "sensitive": true, "section": null, "value": "32094"}
+     ]},
+    {"template": "id_document", "name": "ID document 1", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "Document number", "sensitive": false, "section": null, "value": "VAD6JPPCO"},
+       {"kind": "date", "label": "Valid until", "sensitive": false, "section": null, "value": "2030-06-30"},
+       {"kind": "text", "label": "Issuing country", "sensitive": false, "section": null, "value": "DE"}
+     ]},
+    {"template": "id_document", "name": "ID document 2", "notes": "", "tags": ["shopping"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "Document number", "sensitive": false, "section": null, "value": "IK5NERIN3"},
+       {"kind": "date", "label": "Valid until", "sensitive": false, "section": null, "value": "2031-06-30"},
+       {"kind": "text", "label": "Issuing country", "sensitive": false, "section": null, "value": "DE"}
+     ]},
+    {"template": "id_document", "name": "ID document 3", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "Document number", "sensitive": false, "section": null, "value": "LYVQ7DXS3"},
+       {"kind": "date", "label": "Valid until", "sensitive": false, "section": null, "value": "2032-06-30"},
+       {"kind": "text", "label": "Issuing country", "sensitive": false, "section": null, "value": "DE"}
+     ]},
+    {"template": "id_document", "name": "ID document 4", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "Document number", "sensitive": false, "section": null, "value": "QGEMHPQA6"},
+       {"kind": "date", "label": "Valid until", "sensitive": false, "section": null, "value": "2033-06-30"},
+       {"kind": "text", "label": "Issuing country", "sensitive": false, "section": null, "value": "DE"}
+     ]},
+    {"template": "id_document", "name": "ID document 5", "notes": "", "tags": ["shopping"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "Document number", "sensitive": false, "section": null, "value": "PZVXNGYIW"},
+       {"kind": "date", "label": "Valid until", "sensitive": false, "section": null, "value": "2034-06-30"},
+       {"kind": "text", "label": "Issuing country", "sensitive": false, "section": null, "value": "DE"}
+     ]},
+    {"template": "id_document", "name": "ID document 6", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "Document number", "sensitive": false, "section": null, "value": "XJKQ7SH4X"},
+       {"kind": "date", "label": "Valid until", "sensitive": false, "section": null, "value": "2035-06-30"},
+       {"kind": "text", "label": "Issuing country", "sensitive": false, "section": null, "value": "DE"}
+     ]},
+    {"template": "api_access", "name": "API 1", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://api.service0.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "url", "label": "Endpoint", "sensitive": false, "section": null, "value": "https://api.service0.test/v1"},
+       {"kind": "username", "label": "Key id", "sensitive": false, "section": null, "value": "LyVTcG2y87DQ"},
+       {"kind": "secret", "label": "Secret", "sensitive": true, "section": null, "value": "u*9ZF3vRFz9XBkufZC9Fv_ptr%sNwFJ5"}
+     ]},
+    {"template": "api_access", "name": "API 2", "notes": "", "tags": ["work/ops"], "favorite": true, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://api.service1.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "url", "label": "Endpoint", "sensitive": false, "section": null, "value": "https://api.service1.test/v1"},
+       {"kind": "username", "label": "Key id", "sensitive": false, "section": null, "value": "EHBGrmo5uVXo"},
+       {"kind": "secret", "label": "Secret", "sensitive": true, "section": null, "value": "rtBz8gM7qn9jFmNpkh99__uCQC!SBC4w"}
+     ]},
+    {"template": "api_access", "name": "API 3", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://api.service2.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "url", "label": "Endpoint", "sensitive": false, "section": null, "value": "https://api.service2.test/v1"},
+       {"kind": "username", "label": "Key id", "sensitive": false, "section": null, "value": "2EFqG9bi3oPU"},
+       {"kind": "secret", "label": "Secret", "sensitive": true, "section": null, "value": "7XR%dFviWwPQ-chD%2B8qfSi4v72Jif2"}
+     ]},
+    {"template": "api_access", "name": "API 4", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://api.service3.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "url", "label": "Endpoint", "sensitive": false, "section": null, "value": "https://api.service3.test/v1"},
+       {"kind": "username", "label": "Key id", "sensitive": false, "section": null, "value": "vs5cihwdMprs"},
+       {"kind": "secret", "label": "Secret", "sensitive": true, "section": null, "value": "Q%KY_pC%V%mJZ*LrLkyVminJPfvq-*GY"}
+     ]},
+    {"template": "api_access", "name": "API 5", "notes": "", "tags": ["shopping"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://api.service4.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "url", "label": "Endpoint", "sensitive": false, "section": null, "value": "https://api.service4.test/v1"},
+       {"kind": "username", "label": "Key id", "sensitive": false, "section": null, "value": "DdovJiNqipvV"},
+       {"kind": "secret", "label": "Secret", "sensitive": true, "section": null, "value": "$icjg%4%r%Y*cA&_ZrsYjzCmQsJtpnyj"}
+     ]},
+    {"template": "api_access", "name": "API 6", "notes": "", "tags": ["work/ops"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://api.service5.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "url", "label": "Endpoint", "sensitive": false, "section": null, "value": "https://api.service5.test/v1"},
+       {"kind": "username", "label": "Key id", "sensitive": false, "section": null, "value": "CxiFstUxE9zr"},
+       {"kind": "secret", "label": "Secret", "sensitive": true, "section": null, "value": "R5G%$HC8MLBDFg&pWCDhzY-fXoVVmLW-"}
+     ]},
+    {"template": "api_access", "name": "API 7", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://api.service6.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "url", "label": "Endpoint", "sensitive": false, "section": null, "value": "https://api.service6.test/v1"},
+       {"kind": "username", "label": "Key id", "sensitive": false, "section": null, "value": "qmSNvc6Kb9A9"},
+       {"kind": "secret", "label": "Secret", "sensitive": true, "section": null, "value": "_imR%wmtXJciboS!XeueParfHe4k4zsP"}
+     ]},
+    {"template": "api_access", "name": "API 8", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://api.service7.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "url", "label": "Endpoint", "sensitive": false, "section": null, "value": "https://api.service7.test/v1"},
+       {"kind": "username", "label": "Key id", "sensitive": false, "section": null, "value": "LNTcJB8Fftwu"},
+       {"kind": "secret", "label": "Secret", "sensitive": true, "section": null, "value": "gGiFywgyoedXLpdoMRXEVJCX237pqzhu"}
+     ]},
+    {"template": "api_access", "name": "API 9", "notes": "", "tags": ["family"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://api.service8.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "url", "label": "Endpoint", "sensitive": false, "section": null, "value": "https://api.service8.test/v1"},
+       {"kind": "username", "label": "Key id", "sensitive": false, "section": null, "value": "DWeDHp5WLzTd"},
+       {"kind": "secret", "label": "Secret", "sensitive": true, "section": null, "value": "7s6dtW5p*hCeVvwemBtQuqEJoXe%FvaR"}
+     ]},
+    {"template": "api_access", "name": "API 10", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [{"uri": "https://api.service9.test", "match": "host"}],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "url", "label": "Endpoint", "sensitive": false, "section": null, "value": "https://api.service9.test/v1"},
+       {"kind": "username", "label": "Key id", "sensitive": false, "section": null, "value": "R4FnYusbcVBT"},
+       {"kind": "secret", "label": "Secret", "sensitive": true, "section": null, "value": "-oQC8NSr_By*EFSVbcRzZUrHUobWbe!c"}
+     ]},
+    {"template": "custom", "name": "Custom 1", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "text field", "sensitive": false, "section": "Details", "value": "jTPXL4Cpvoxr"},
+       {"kind": "secret", "label": "secret field", "sensitive": true, "section": "Secrets", "value": "SN4LDpUWS6fD"},
+       {"kind": "username", "label": "username field", "sensitive": false, "section": "Details", "value": "8CGbW7dZfV84"},
+       {"kind": "password", "label": "password field", "sensitive": true, "section": "Secrets", "value": "fmT28XPPccc5"},
+       {"kind": "totp", "label": "totp field", "sensitive": true, "section": "Secrets", "value": "EM32MLUMS7HKTBMGHVXWSKNWOVARUOSR"},
+       {"kind": "url", "label": "url field", "sensitive": false, "section": "Details", "value": "https://custom.test"},
+       {"kind": "email", "label": "email field", "sensitive": false, "section": "Details", "value": "noor@mail.test"},
+       {"kind": "phone", "label": "phone field", "sensitive": false, "section": "Details", "value": "rAw2KvoNhYXZ"},
+       {"kind": "date", "label": "date field", "sensitive": false, "section": "Details", "value": "2026-01-31"},
+       {"kind": "month_year", "label": "month_year field", "sensitive": false, "section": "Details", "value": "2027-08"},
+       {"kind": "boolean", "label": "boolean field", "sensitive": false, "section": "Details", "value": "true"},
+       {"kind": "multiline", "label": "multiline field", "sensitive": false, "section": "Details", "value": "EuhkUQR7WWLT"},
+       {"kind": "card_number", "label": "card_number field", "sensitive": true, "section": "Secrets", "value": "DbwZCpCxedgX"},
+       {"kind": "cvv", "label": "cvv field", "sensitive": true, "section": "Secrets", "value": "k7hDLG5YdSzt"},
+       {"kind": "iban", "label": "iban field", "sensitive": true, "section": "Secrets", "value": "hJKFymzRmG9x"},
+       {"kind": "ssh_private", "label": "ssh_private field", "sensitive": true, "section": "Secrets", "value": "spJffx7CTVwe"},
+       {"kind": "ssh_public", "label": "ssh_public field", "sensitive": false, "section": "Details", "value": "YufxzJk6BqC6"},
+       {"kind": "pin", "label": "pin field", "sensitive": true, "section": "Secrets", "value": "ACjtf5svZ3XA"},
+       {"kind": "linked", "label": "Same as text", "sensitive": false, "section": null, "linkedTo": 0},
+       {"kind": "linked", "label": "Broken link", "sensitive": false, "section": null, "linkedTo": null},
+       {"kind": "recovery_codes", "label": "Recovery codes", "sensitive": true, "section": null, "value": "CAYCBZqq5XfzVBU3Pw2PzpWZ"}
+     ]},
+    {"template": "custom", "name": "Custom 2", "notes": "", "tags": ["travel"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "text field", "sensitive": false, "section": "Details", "value": "kFjrs4v3tj9Z"},
+       {"kind": "secret", "label": "secret field", "sensitive": true, "section": "Secrets", "value": "CchgjiP3ZLrM"},
+       {"kind": "username", "label": "username field", "sensitive": false, "section": "Details", "value": "5fTtdFaeEZJT"},
+       {"kind": "password", "label": "password field", "sensitive": true, "section": "Secrets", "value": "cy5HJ7iggz5r"},
+       {"kind": "totp", "label": "totp field", "sensitive": true, "section": "Secrets", "value": "LGYPIIFCOZV67C2VMJ5BXL5YAXYYGEWS"},
+       {"kind": "url", "label": "url field", "sensitive": false, "section": "Details", "value": "https://custom.test"},
+       {"kind": "email", "label": "email field", "sensitive": false, "section": "Details", "value": "noor@mail.test"},
+       {"kind": "phone", "label": "phone field", "sensitive": false, "section": "Details", "value": "JZ2F4aEAxjzP"},
+       {"kind": "date", "label": "date field", "sensitive": false, "section": "Details", "value": "2026-01-31"},
+       {"kind": "month_year", "label": "month_year field", "sensitive": false, "section": "Details", "value": "2027-08"},
+       {"kind": "boolean", "label": "boolean field", "sensitive": false, "section": "Details", "value": "false"},
+       {"kind": "multiline", "label": "multiline field", "sensitive": false, "section": "Details", "value": "B78GeryYFvtg"},
+       {"kind": "card_number", "label": "card_number field", "sensitive": true, "section": "Secrets", "value": "oKhXRxzf3Cdc"},
+       {"kind": "cvv", "label": "cvv field", "sensitive": true, "section": "Secrets", "value": "BD4bZaBfPD44"},
+       {"kind": "iban", "label": "iban field", "sensitive": true, "section": "Secrets", "value": "j82hwkBJJaVQ"},
+       {"kind": "ssh_private", "label": "ssh_private field", "sensitive": true, "section": "Secrets", "value": "WCEKEYw84pM4"},
+       {"kind": "ssh_public", "label": "ssh_public field", "sensitive": false, "section": "Details", "value": "kJbpJv8M4bVs"},
+       {"kind": "pin", "label": "pin field", "sensitive": true, "section": "Secrets", "value": "5jkScScQ8Evi"},
+       {"kind": "linked", "label": "Same as text", "sensitive": false, "section": null, "linkedTo": 0},
+       {"kind": "linked", "label": "Broken link", "sensitive": false, "section": null, "linkedTo": null},
+       {"kind": "recovery_codes", "label": "Recovery codes", "sensitive": true, "section": null, "value": "zpZsQz9rNSQWtEDuM8Fpt4BK"}
+     ]},
+    {"template": "custom", "name": "Custom 3", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "text field", "sensitive": false, "section": "Details", "value": "yoDULqPyWDXt"},
+       {"kind": "secret", "label": "secret field", "sensitive": true, "section": "Secrets", "value": "eLEocCMiGFLy"},
+       {"kind": "username", "label": "username field", "sensitive": false, "section": "Details", "value": "C7YghtmchgGx"},
+       {"kind": "password", "label": "password field", "sensitive": true, "section": "Secrets", "value": "NntPopbtycKM"},
+       {"kind": "totp", "label": "totp field", "sensitive": true, "section": "Secrets", "value": "GQVH5D2SIUQDDR7TKKEB3ZFPLNB3AJZE"},
+       {"kind": "url", "label": "url field", "sensitive": false, "section": "Details", "value": "https://custom.test"},
+       {"kind": "email", "label": "email field", "sensitive": false, "section": "Details", "value": "noor@mail.test"},
+       {"kind": "phone", "label": "phone field", "sensitive": false, "section": "Details", "value": "8CNfQJx8NF8L"},
+       {"kind": "date", "label": "date field", "sensitive": false, "section": "Details", "value": "2026-01-31"},
+       {"kind": "month_year", "label": "month_year field", "sensitive": false, "section": "Details", "value": "2027-08"},
+       {"kind": "boolean", "label": "boolean field", "sensitive": false, "section": "Details", "value": "true"},
+       {"kind": "multiline", "label": "multiline field", "sensitive": false, "section": "Details", "value": "yoygkvc2av6B"},
+       {"kind": "card_number", "label": "card_number field", "sensitive": true, "section": "Secrets", "value": "vAqnMxfsSdD2"},
+       {"kind": "cvv", "label": "cvv field", "sensitive": true, "section": "Secrets", "value": "dEHMhEaPHGiC"},
+       {"kind": "iban", "label": "iban field", "sensitive": true, "section": "Secrets", "value": "uaaYQrGafYvG"},
+       {"kind": "ssh_private", "label": "ssh_private field", "sensitive": true, "section": "Secrets", "value": "VrarUyShnFjD"},
+       {"kind": "ssh_public", "label": "ssh_public field", "sensitive": false, "section": "Details", "value": "dwqKLx9h43CH"},
+       {"kind": "pin", "label": "pin field", "sensitive": true, "section": "Secrets", "value": "MDkaWdjepLVv"},
+       {"kind": "linked", "label": "Same as text", "sensitive": false, "section": null, "linkedTo": 0},
+       {"kind": "linked", "label": "Broken link", "sensitive": false, "section": null, "linkedTo": null},
+       {"kind": "recovery_codes", "label": "Recovery codes", "sensitive": true, "section": null, "value": "CEjDdFCN6tm7e9yvyUUCMhzK"}
+     ]},
+    {"template": "custom", "name": "Custom 4", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "text field", "sensitive": false, "section": "Details", "value": "oPUdFU9VsPU7"},
+       {"kind": "secret", "label": "secret field", "sensitive": true, "section": "Secrets", "value": "Qi5k58CdfnE5"},
+       {"kind": "username", "label": "username field", "sensitive": false, "section": "Details", "value": "J8usnCxiqe9B"},
+       {"kind": "password", "label": "password field", "sensitive": true, "section": "Secrets", "value": "3VGPmcimmKCu"},
+       {"kind": "totp", "label": "totp field", "sensitive": true, "section": "Secrets", "value": "AYDE66HRT7TIA4HXHYHPQKOKZP4E3ZXH"},
+       {"kind": "url", "label": "url field", "sensitive": false, "section": "Details", "value": "https://custom.test"},
+       {"kind": "email", "label": "email field", "sensitive": false, "section": "Details", "value": "noor@mail.test"},
+       {"kind": "phone", "label": "phone field", "sensitive": false, "section": "Details", "value": "oDH4poYUPrAh"},
+       {"kind": "date", "label": "date field", "sensitive": false, "section": "Details", "value": "2026-01-31"},
+       {"kind": "month_year", "label": "month_year field", "sensitive": false, "section": "Details", "value": "2027-08"},
+       {"kind": "boolean", "label": "boolean field", "sensitive": false, "section": "Details", "value": "false"},
+       {"kind": "multiline", "label": "multiline field", "sensitive": false, "section": "Details", "value": "eKpWwE7N6SiX"},
+       {"kind": "card_number", "label": "card_number field", "sensitive": true, "section": "Secrets", "value": "VRNXtAt9h3mF"},
+       {"kind": "cvv", "label": "cvv field", "sensitive": true, "section": "Secrets", "value": "ttnnTxqtshTB"},
+       {"kind": "iban", "label": "iban field", "sensitive": true, "section": "Secrets", "value": "Gjd4o6MRgbW9"},
+       {"kind": "ssh_private", "label": "ssh_private field", "sensitive": true, "section": "Secrets", "value": "kXoMyKFoSUT5"},
+       {"kind": "ssh_public", "label": "ssh_public field", "sensitive": false, "section": "Details", "value": "EUHh8BanEYYD"},
+       {"kind": "pin", "label": "pin field", "sensitive": true, "section": "Secrets", "value": "3tTnXC5DhzA7"},
+       {"kind": "linked", "label": "Same as text", "sensitive": false, "section": null, "linkedTo": 0},
+       {"kind": "linked", "label": "Broken link", "sensitive": false, "section": null, "linkedTo": null},
+       {"kind": "recovery_codes", "label": "Recovery codes", "sensitive": true, "section": null, "value": "Gg9NoM3tmurRvEFtox2x8S6e"}
+     ]},
+    {"template": "custom", "name": "Custom 5", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "text field", "sensitive": false, "section": "Details", "value": "8w8MEqnpQTEy"},
+       {"kind": "secret", "label": "secret field", "sensitive": true, "section": "Secrets", "value": "2wavWwUc9Bx8"},
+       {"kind": "username", "label": "username field", "sensitive": false, "section": "Details", "value": "ig6jQoMBJqwU"},
+       {"kind": "password", "label": "password field", "sensitive": true, "section": "Secrets", "value": "kbfcFr7kdNch"},
+       {"kind": "totp", "label": "totp field", "sensitive": true, "section": "Secrets", "value": "IDLV6AGE3RODV6PTVM47OQPYIESI5UFX"},
+       {"kind": "url", "label": "url field", "sensitive": false, "section": "Details", "value": "https://custom.test"},
+       {"kind": "email", "label": "email field", "sensitive": false, "section": "Details", "value": "noor@mail.test"},
+       {"kind": "phone", "label": "phone field", "sensitive": false, "section": "Details", "value": "Vtmeusde2ZBQ"},
+       {"kind": "date", "label": "date field", "sensitive": false, "section": "Details", "value": "2026-01-31"},
+       {"kind": "month_year", "label": "month_year field", "sensitive": false, "section": "Details", "value": "2027-08"},
+       {"kind": "boolean", "label": "boolean field", "sensitive": false, "section": "Details", "value": "true"},
+       {"kind": "multiline", "label": "multiline field", "sensitive": false, "section": "Details", "value": "MAbNJjieuFat"},
+       {"kind": "card_number", "label": "card_number field", "sensitive": true, "section": "Secrets", "value": "T4thbcfFrG5T"},
+       {"kind": "cvv", "label": "cvv field", "sensitive": true, "section": "Secrets", "value": "Tgf3LcexeVMH"},
+       {"kind": "iban", "label": "iban field", "sensitive": true, "section": "Secrets", "value": "3ZhQZSQSseZC"},
+       {"kind": "ssh_private", "label": "ssh_private field", "sensitive": true, "section": "Secrets", "value": "HsowMUyAZApD"},
+       {"kind": "ssh_public", "label": "ssh_public field", "sensitive": false, "section": "Details", "value": "WRKykqLbUMaU"},
+       {"kind": "pin", "label": "pin field", "sensitive": true, "section": "Secrets", "value": "WkpL5my7kRbu"},
+       {"kind": "linked", "label": "Same as text", "sensitive": false, "section": null, "linkedTo": 0},
+       {"kind": "linked", "label": "Broken link", "sensitive": false, "section": null, "linkedTo": null},
+       {"kind": "recovery_codes", "label": "Recovery codes", "sensitive": true, "section": null, "value": "68SsfoRdaz64HawG2twm73ph"}
+     ]},
+    {"template": "custom", "name": "Custom 6", "notes": "", "tags": ["work/ops"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "text field", "sensitive": false, "section": "Details", "value": "TMPWCaamQiwR"},
+       {"kind": "secret", "label": "secret field", "sensitive": true, "section": "Secrets", "value": "wJUDNTcLHRFk"},
+       {"kind": "username", "label": "username field", "sensitive": false, "section": "Details", "value": "p3sCErfjzaij"},
+       {"kind": "password", "label": "password field", "sensitive": true, "section": "Secrets", "value": "TiDnBWi7fhaX"},
+       {"kind": "totp", "label": "totp field", "sensitive": true, "section": "Secrets", "value": "ELNYWPHWH6YJGRGVA2VST2Z2UBYZHKTM"},
+       {"kind": "url", "label": "url field", "sensitive": false, "section": "Details", "value": "https://custom.test"},
+       {"kind": "email", "label": "email field", "sensitive": false, "section": "Details", "value": "noor@mail.test"},
+       {"kind": "phone", "label": "phone field", "sensitive": false, "section": "Details", "value": "8fwm6NANYCdB"},
+       {"kind": "date", "label": "date field", "sensitive": false, "section": "Details", "value": "2026-01-31"},
+       {"kind": "month_year", "label": "month_year field", "sensitive": false, "section": "Details", "value": "2027-08"},
+       {"kind": "boolean", "label": "boolean field", "sensitive": false, "section": "Details", "value": "false"},
+       {"kind": "multiline", "label": "multiline field", "sensitive": false, "section": "Details", "value": "2cYmzdqzLsjZ"},
+       {"kind": "card_number", "label": "card_number field", "sensitive": true, "section": "Secrets", "value": "ZpSreFpJ7KZT"},
+       {"kind": "cvv", "label": "cvv field", "sensitive": true, "section": "Secrets", "value": "rRKkkAc8wewM"},
+       {"kind": "iban", "label": "iban field", "sensitive": true, "section": "Secrets", "value": "6St2bzzLpi6k"},
+       {"kind": "ssh_private", "label": "ssh_private field", "sensitive": true, "section": "Secrets", "value": "3UJPH7Ezz8sd"},
+       {"kind": "ssh_public", "label": "ssh_public field", "sensitive": false, "section": "Details", "value": "wPEMPjS9T4oS"},
+       {"kind": "pin", "label": "pin field", "sensitive": true, "section": "Secrets", "value": "ao6qJr87MGJk"},
+       {"kind": "linked", "label": "Same as text", "sensitive": false, "section": null, "linkedTo": 0},
+       {"kind": "linked", "label": "Broken link", "sensitive": false, "section": null, "linkedTo": null},
+       {"kind": "recovery_codes", "label": "Recovery codes", "sensitive": true, "section": null, "value": "55be4C8SrYS2feSvZUY35Tdj"}
+     ]},
+    {"template": "custom", "name": "Custom 7", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "text field", "sensitive": false, "section": "Details", "value": "rYXELuBzkL9m"},
+       {"kind": "secret", "label": "secret field", "sensitive": true, "section": "Secrets", "value": "VdzDPHyfdENd"},
+       {"kind": "username", "label": "username field", "sensitive": false, "section": "Details", "value": "h8AENaSXZSz7"},
+       {"kind": "password", "label": "password field", "sensitive": true, "section": "Secrets", "value": "dU2eig3w6BRe"},
+       {"kind": "totp", "label": "totp field", "sensitive": true, "section": "Secrets", "value": "DHUV6RQ4AGUHCEARVR6UARNI3NTXRTOI"},
+       {"kind": "url", "label": "url field", "sensitive": false, "section": "Details", "value": "https://custom.test"},
+       {"kind": "email", "label": "email field", "sensitive": false, "section": "Details", "value": "noor@mail.test"},
+       {"kind": "phone", "label": "phone field", "sensitive": false, "section": "Details", "value": "SGksN2nCmL3m"},
+       {"kind": "date", "label": "date field", "sensitive": false, "section": "Details", "value": "2026-01-31"},
+       {"kind": "month_year", "label": "month_year field", "sensitive": false, "section": "Details", "value": "2027-08"},
+       {"kind": "boolean", "label": "boolean field", "sensitive": false, "section": "Details", "value": "true"},
+       {"kind": "multiline", "label": "multiline field", "sensitive": false, "section": "Details", "value": "N47fW3ioPSFt"},
+       {"kind": "card_number", "label": "card_number field", "sensitive": true, "section": "Secrets", "value": "fFjZ4ccsu2EE"},
+       {"kind": "cvv", "label": "cvv field", "sensitive": true, "section": "Secrets", "value": "fU88X8j4srqs"},
+       {"kind": "iban", "label": "iban field", "sensitive": true, "section": "Secrets", "value": "BgyJLQBmdRLA"},
+       {"kind": "ssh_private", "label": "ssh_private field", "sensitive": true, "section": "Secrets", "value": "6bBT4bYATnpG"},
+       {"kind": "ssh_public", "label": "ssh_public field", "sensitive": false, "section": "Details", "value": "DRkKf6KkzSUj"},
+       {"kind": "pin", "label": "pin field", "sensitive": true, "section": "Secrets", "value": "E2zsvG4m3w2d"},
+       {"kind": "linked", "label": "Same as text", "sensitive": false, "section": null, "linkedTo": 0},
+       {"kind": "linked", "label": "Broken link", "sensitive": false, "section": null, "linkedTo": null},
+       {"kind": "recovery_codes", "label": "Recovery codes", "sensitive": true, "section": null, "value": "ynVeUoPsWPbdnpRFCTrxbxyg"}
+     ]},
+    {"template": "custom", "name": "Custom 8", "notes": "", "tags": ["travel"], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "text field", "sensitive": false, "section": "Details", "value": "zYBsaAFfe4dn"},
+       {"kind": "secret", "label": "secret field", "sensitive": true, "section": "Secrets", "value": "dqCnZpMQThrM"},
+       {"kind": "username", "label": "username field", "sensitive": false, "section": "Details", "value": "VyqLZaaBPM3j"},
+       {"kind": "password", "label": "password field", "sensitive": true, "section": "Secrets", "value": "iCcbgLEq5sYm"},
+       {"kind": "totp", "label": "totp field", "sensitive": true, "section": "Secrets", "value": "2LM2LDLXN5VY4EAWICI67ZDQRQQYAITW"},
+       {"kind": "url", "label": "url field", "sensitive": false, "section": "Details", "value": "https://custom.test"},
+       {"kind": "email", "label": "email field", "sensitive": false, "section": "Details", "value": "noor@mail.test"},
+       {"kind": "phone", "label": "phone field", "sensitive": false, "section": "Details", "value": "8JqXLnTjvXDz"},
+       {"kind": "date", "label": "date field", "sensitive": false, "section": "Details", "value": "2026-01-31"},
+       {"kind": "month_year", "label": "month_year field", "sensitive": false, "section": "Details", "value": "2027-08"},
+       {"kind": "boolean", "label": "boolean field", "sensitive": false, "section": "Details", "value": "false"},
+       {"kind": "multiline", "label": "multiline field", "sensitive": false, "section": "Details", "value": "rZScQtx4yf8N"},
+       {"kind": "card_number", "label": "card_number field", "sensitive": true, "section": "Secrets", "value": "T7FuY4trnte5"},
+       {"kind": "cvv", "label": "cvv field", "sensitive": true, "section": "Secrets", "value": "Y552scjdiyNh"},
+       {"kind": "iban", "label": "iban field", "sensitive": true, "section": "Secrets", "value": "ZcW8ppwhcTvR"},
+       {"kind": "ssh_private", "label": "ssh_private field", "sensitive": true, "section": "Secrets", "value": "CVn5Hcn5o7WQ"},
+       {"kind": "ssh_public", "label": "ssh_public field", "sensitive": false, "section": "Details", "value": "uVPCgEAKRpnZ"},
+       {"kind": "pin", "label": "pin field", "sensitive": true, "section": "Secrets", "value": "XcmgEpYQGa7d"},
+       {"kind": "linked", "label": "Same as text", "sensitive": false, "section": null, "linkedTo": 0},
+       {"kind": "linked", "label": "Broken link", "sensitive": false, "section": null, "linkedTo": null},
+       {"kind": "recovery_codes", "label": "Recovery codes", "sensitive": true, "section": null, "value": "rARMHaQtRdNo43483Db8UUPt"}
+     ]},
+    {"template": "custom", "name": "Custom 9", "notes": "", "tags": [], "favorite": false, "archived": false, "trashed": false, "reprompt": false,
+     "uris": [],
+     "appLinks": [],
+     "attachments": [],
+     "fields": [
+       {"kind": "text", "label": "text field", "sensitive": false, "section": "Details", "value": "Uqxwia97Nf9k"},
+       {"kind": "secret", "label": "secret field", "sensitive": true, "section": "Secrets", "value": "dQepX5NRrqB9"},
+       {"kind": "username", "label": "username field", "sensitive": false, "section": "Details", "value": "2usK3oCYJMvr"},
+       {"kind": "password", "label": "password field", "sensitive": true, "section": "Secrets", "value": "MnbBBvZRdjL5"},
+       {"kind": "totp", "label": "totp field", "sensitive": true, "section": "Secrets", "value": "CYFBL2NDVEQIUOTGOXP5OS3ZYLJH7P7R"},
+       {"kind": "url", "label": "url field", "sensitive": false, "section": "Details", "value": "https://custom.test"},
+       {"kind": "email", "label": "email field", "sensitive": false, "section": "Details", "value": "noor@mail.test"},
+       {"kind": "phone", "label": "phone field", "sensitive": false, "section": "Details", "value": "hScHsN3LjZDm"},
+       {"kind": "date", "label": "date field", "sensitive": false, "section": "Details", "value": "2026-01-31"},
+       {"kind": "month_year", "label": "month_year field", "sensitive": false, "section": "Details", "value": "2027-08"},
+       {"kind": "boolean", "label": "boolean field", "sensitive": false, "section": "Details", "value": "true"},
+       {"kind": "multiline", "label": "multiline field", "sensitive": false, "section": "Details", "value": "68jpXVGWonx9"},
+       {"kind": "card_number", "label": "card_number field", "sensitive": true, "section": "Secrets", "value": "r5K2CDd2HPha"},
+       {"kind": "cvv", "label": "cvv field", "sensitive": true, "section": "Secrets", "value": "n8kwHvUGivyS"},
+       {"kind": "iban", "label": "iban field", "sensitive": true, "section": "Secrets", "value": "EzfrnfxWvT5s"},
+       {"kind": "ssh_private", "label": "ssh_private field", "sensitive": true, "section": "Secrets", "value": "anHgjbr9nttZ"},
+       {"kind": "ssh_public", "label": "ssh_public field", "sensitive": false, "section": "Details", "value": "Qu6sm9NceaGD"},
+       {"kind": "pin", "label": "pin field", "sensitive": true, "section": "Secrets", "value": "oaCym2m7LVyC"},
+       {"kind": "linked", "label": "Same as text", "sensitive": false, "section": null, "linkedTo": 0},
+       {"kind": "linked", "label": "Broken link", "sensitive": false, "section": null, "linkedTo": null},
+       {"kind": "recovery_codes", "label": "Recovery codes", "sensitive": true, "section": null, "value": "rgwCFQJfWJs46U4EsH5i87SV"}
+     ]}
+  ]
+}

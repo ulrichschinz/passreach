@@ -82,6 +82,19 @@ fn known_credentials_are_not_offered_changed_ones_update() {
         http_twin.is_none(),
         "SCR-02 rule 2: same credentials on the http twin"
     );
+    let http_changed = block_on(c.pending_save().offer(capture(
+        "http://www.mail.test",
+        Some(&user),
+        "an-http-password-1",
+    )))
+    .unwrap()
+    .unwrap();
+    assert_eq!(
+        http_changed.kind,
+        PendingSaveKind::New,
+        "SCR-02 rules 1-2: the http twin is unrelated, so never an update of the https item"
+    );
+    block_on(c.pending_save().dismiss(http_changed.id)).unwrap();
     let changed = block_on(c.pending_save().offer(capture(
         "https://www.mail.test",
         Some(&user),
