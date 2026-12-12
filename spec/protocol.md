@@ -1025,60 +1025,91 @@ identity.
 - `http://` never matches an `https` item; filling on `http` only with a warning. An
   `http://` page on the host of an `https` item is **Unrelated**: search only, no Related
   entry, no "remember"; filling only after the `insecure-scheme` warning naming both
-  origins with scheme. A submission there gives the same prompt behaviour **whatever was
-  submitted**: a badge-only save prompt for the `http` origin (as on every plain-`http`
-  page, rule "no stored-password oracle" below), never an update of the `https` item, and an
-  `http` URI is never added by a quick click (SCR-02 rule 2, ADR 0206, amended by SCR-03 fix
-  round 2). The warning also applies when only the form's submission target is plain
-  `http` (`docs/04` §6.2 rule 3a, ADR 0205).
-- **Update only on a Match** (SCR-02 rule 7, amended by SCR-03 fix rounds 1 and 2; goal Z7).
-  An **update** prompt is offered only for an item that is a Match for the submitting
-  origin. On every Related or Unrelated origin (lookalike, other host of the site, other
-  port or scheme) a submission gives at most a **save** prompt for that origin, never an
-  update of another item — also when the username equals a stored item's and the password
-  differs.
-- **No stored-password oracle** (rule `prompt-no-oracle`, SCR-02 rule 8, SCR-03 fix round 2;
-  goal Z7). A page can observe whether the popup opens (blur, `document.hasFocus()`, timing)
-  and can submit forms by script; a network attacker controls every plain-`http` page. The
-  save and update prompts therefore must not reveal anything about stored passwords:
-  1. **Uniform opening.** Whether a prompt is raised and how it opens never depends on a
-     comparison with stored passwords. A submission detected as a login (`docs/07` §4.3)
-     raises a prompt that opens automatically where the browser allows, in every case,
-     except: (a) the submitted username and password are exactly the values PassReach
-     filled into this form for an item (a fill the user started; the page already holds
-     them; this checks the fill record, not stored passwords) → no prompt; (b) the origin is on the account's "never for this site" list → no
-     prompt; (c) the page is served over plain `http` → **badge only** (not opened
-     automatically) on every `http` page, whatever was submitted and whatever the vault
-     holds, so that a network attacker on `http://H` learns nothing, not even whether an
-     `https` item for `H` exists.
-  2. **Comparisons only after trusted input.** The extension compares a submitted password
-     with stored passwords only if the password field received trusted user input
-     (keyboard, paste or drop events with `isTrusted`) since the page loaded or since
-     PassReach last filled it. A submission made by script without such input is never
-     compared.
-  3. **Results stay in the trusted UI.** A comparison runs only after the opening of the
-     prompt has been decided, and its result changes only what the prompt shows inside the
-     extension's own UI. No page-observable behaviour — whether or when the popup opens,
-     focus, timing, DOM, network requests — depends on it.
-  4. **Reuse.** If the submitted password equals the password of a stored item none of whose
-     URIs is a Match for this origin, the prompt shows a warning, names that item and its
-     host, says that this page is not that site and may be a copy, and has **no default
-     action**: saving needs an explicit choice (no quick save; `Enter` does not save).
-  5. **Already saved.** If the submitted username and password equal those of a Match item,
-     the prompt says the login is already saved and offers no save or update. Without a
-     comparison (rule 2) the prompt offers an update of a Match item with the same username,
-     else a save.
-  6. **Locked vault.** While the vault is locked no matching and no comparison is possible.
-     A submission raises the same prompt in the same way (automatically where the browser
-     allows, badge only on `http`; exceptions (a) and (b) need the unlocked vault and do not
-     apply), asking the user to unlock; the values are held for at most 5 minutes. After
-     unlocking, matching and (with trusted input) the comparison run inside the prompt and
-     change only its content. This behaviour is the same whatever the vault holds.
-  7. **Tests.** E-06 and T-03/T-03b/T-04 test this rule: on a given page, script-submitted
-     candidates — the stored password of another item, the stored password of a Match item,
-     a random password — and the same values typed with trusted input must be
-     indistinguishable to the page (same opening, focus, timing, DOM and network
-     behaviour); only the content of the trusted prompt may differ.
+  origins with scheme. A submission there is treated like one on any other page (rule "no
+  stored-password oracle" below): the badge only, whatever was submitted; in the popup a
+  save for the `http` origin (with the reuse warning when the password equals the `https`
+  item's), never an update of the `https` item, and an `http` URI is never added by a
+  quick click (SCR-02 rule 2, ADR 0206, amended by SCR-03 fix rounds 2 and 3). The warning
+  also applies when only the form's submission target is plain `http` (`docs/04` §6.2
+  rule 3a, ADR 0205).
+- **Update only on a Match** (SCR-02 rule 7, amended by SCR-03 fix rounds 1–3; goal Z7).
+  An **update** is offered only for an item that is a Match for the submitting origin. On
+  every Related or Unrelated origin (lookalike, other host of the site, other port or
+  scheme) a submission gives at most a **save** for that origin, never an update of
+  another item — also when the username equals a stored item's and the password differs.
+- **No stored-password oracle** (rule `prompt-no-oracle`, SCR-02 rule 8; rewritten by SCR-03
+  fix round 3 as option B, "badge only"; the owner's choice between options A and B is
+  pending, SCR-03; goal Z7). A page can observe focus (blur, `document.hasFocus()`),
+  timing, its DOM and its own network traffic, and can fill and submit forms by script; a
+  network attacker controls every plain-`http` page. The save and update prompts therefore
+  reveal nothing about stored passwords:
+  1. **Never opens by itself.** A save or update prompt never opens automatically, in any
+     browser, on any page. After a login submission (item 5) that no exception of item 2
+     covers, the extension only sets its toolbar badge. The rule needs no in-page element;
+     an in-page hint exists only if and as SCR-04 allows one, and then it is constant in
+     text and size, appears exactly when the badge is set, and its content never depends on
+     vault content. Badge and hint are the same whatever was submitted, whatever the vault
+     holds, and whether or not the vault is locked.
+  2. **Exceptions (no badge).**
+     (a) **Filled values:** the submitted password is unchanged from the password
+     PassReach filled for an item X into this frame within the same login flow (the fill
+     was in this step or in the previous step of a multi-step login, `docs/07` §4.2), and
+     the username — submitted in this step or carried from the previous step — was filled
+     by PassReach for X or equals X's username; a submission without any username (item 5)
+     needs only the password condition. This checks the fill record and usernames, never
+     stored passwords. The fill record (tab, frame, origin, X, and digests of the filled
+     password and of X's username under a random key that never leaves memory) lives only
+     in the background's memory, ends with the login flow and at most 5 minutes after the
+     fill, and applies also when the vault has locked since the fill.
+     (b) **"Never for this site":** the origin is on the account's "never for this site"
+     list. The check always uses a locked-readable copy of that list, the hashed origins
+     (`H` of the serialized origin), kept in `storage.session` (memory only, never on
+     disk, so a stolen locked device does not reveal the list, Z8) and written at every
+     unlock and every change of the list; so the exception applies the same way while the
+     vault is locked. After a browser start and before the first unlock the copy does not
+     exist yet: then a "never" origin gets the badge like any other origin (no oracle for
+     stored passwords; with an in-page hint such an origin could tell that the vault has
+     not been unlocked since the browser started — accepted).
+  3. **No side effects of comparisons.** Nothing a page can observe — badge, in-page hint,
+     focus, timing, DOM, network — and nothing else the extension does — storage writes,
+     sync, audit events, last-used or health counters — depends on a comparison of a
+     submitted password with stored passwords. Such a comparison runs only when the user
+     opens the popup (toolbar button, shortcut, or a click on an in-page hint, if any); its
+     result is only shown there, and nothing is written until the user chooses an action.
+  4. **What the popup shows** for a pending submission (the captured values are held in
+     memory for at most 5 minutes, then the badge is cleared). "The submitted password" is
+     the new password in a change-password form, else the password.
+     - **Locked vault:** the popup asks to unlock first, then shows what applies below.
+     - **Already saved:** the submitted username and password equal those of an item that
+       is a Match for this origin (without a username: the password equals a Match item's)
+       → it says the login is already saved and offers no save or update.
+     - **Update:** only for an item that is a Match for this origin, identified by the
+       submitted username or, in a change-password form, by the submitted current password,
+       when the submitted password differs from the stored one; never for a Related or
+       Unrelated item.
+     - **Save:** otherwise, for this origin.
+     - **Reuse warning:** if the submitted password equals the password of a stored item
+       none of whose URIs is a Match for this origin, the popup names that item and its
+       host and says that this page is not that site and may be a copy, before anything
+       can be written; the save or update offer then has **no default action** (`Enter`
+       does not save; it needs an explicit choice).
+  5. **Login submission** (`docs/07` §4.3, SCR-02 rule 3): a submission that carries a
+     password or new-password value together with a username (from this step or the
+     previous one); and also, with or without a username, a submission of a form with
+     exactly one password field that is not a new-password field, carrying a value there —
+     a re-authentication ("sudo") form that asks only for the current password, a profile
+     form that asks for the current password, or a change-password form (then with
+     new-password values). Without a username the popup identifies items by the password
+     only: the submitted password equal to a Match item's → "already saved"; equal to an
+     item that is no Match → reuse warning; an update only in a change-password form, for
+     the Match item whose password equals the submitted current password; otherwise a save
+     whose username the user fills in.
+  6. **Tests.** E-06, T-03/T-03b and T-04 test this rule: on a given page, candidates set
+     and submitted by script (the stored password of another item, the stored password of
+     a Match item, a random password) and the same values typed with trusted input give the
+     same badge, the same in-page hint (if any) and the same focus, timing, DOM, network
+     and storage behaviour; only the popup's content, after the user opens it, may differ
+     (observables and tolerance: SCR-03, T-04).
 - IP addresses and `localhost`: `exact` only. Punycode: compare A-labels; show the A-label
   form for non-ASCII hosts.
 - User-defined equivalent domains live in the account vault; no built-in list in v1.

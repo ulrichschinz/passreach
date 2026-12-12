@@ -119,11 +119,16 @@ signed against a pinned key (protocol §10.2, Z6).
   out; failed token authentications fill a separate per-source bucket that refuses only
   requests whose token fails, never a request with a valid token (`api.md` §1.6,
   protocol §10.3).
-- **Save prompt as a password oracle (A4, also a network attacker who controls a plain-`http` page; Z7):**
-  whether and how the save prompt opens never depends on a comparison with stored
-  passwords, comparisons run only after trusted user input in the password field, and no
-  page-observable behaviour depends on their result (rule "no stored-password oracle",
-  protocol §13).
+- **Save prompt as a password oracle (A4, also a network attacker who controls a plain-`http` page; Z7)**
+  (updated, SCR-03 fix round 3, option B): a save or update prompt never opens
+  automatically; after a login submission the extension only sets its toolbar badge, the
+  same whatever was submitted, whatever the vault holds and whether it is locked (no badge
+  only for the values PassReach filled in the same login flow, checked against an
+  in-memory fill record, and for "never for this site" origins). Stored passwords are
+  compared only when the user opens the popup, and nothing page-observable — and no
+  storage write, sync, audit event or counter — depends on the result (rule "no
+  stored-password oracle", protocol §13). The reuse warning (the password of another
+  site's item submitted here) names that item and has no default action (Z7).
 
 ## 7. Residual risks (deliberately accepted, publicly documented)
 

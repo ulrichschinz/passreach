@@ -143,7 +143,12 @@ Mittig das Heimsiegel (96 px) mit Entfalten-Bewegung; darüber in Fraunces eine 
 - Die Reichweite-Zeile versteht: freien Text (Suche), `#tag`, `>` Befehle (`> generieren`, `> sperren`, `> neu login`, `> sync`, `> gerät hinzufügen`), `+` als Kürzel für „neu“. Unter der Zeile stehen bei leerer Eingabe drei stille Chips für Entdeckbarkeit: „Neu“ · „Generator“ · „Codes“.
 - Die Suchzeile behält immer den Fokus; alle Listenbefehle sind Tastenkombinationen, die beim Tippen nicht stören: Pfeiltasten bewegen die Auswahl · `Enter` füllt · `Umschalt+Enter` öffnet die Schnellansicht · `Alt+P` Passwort kopieren · `Alt+U` Benutzername · `Alt+C` Code · `Alt+G` Großanzeige · `Esc` zurück. Dieselben Kürzel gelten im Tresor.
 - Ohne Treffer: „Für diese Seite ist nichts gespeichert.“ mit Hauptaktion „Login anlegen“ (füllt Adresse und, falls im Formular, Benutzername vor).
-- Speichern-Abfrage (4.3 in `07`): ersetzt den Bereich „Hier“ durch eine Karte: Siegel, Benutzername, verdecktes Passwort, Hauptaktion „Speichern“ (Messing), still „Nicht jetzt“ · „Nie für diese Seite“.
+- Speichern-Abfrage (`07` §4.3, Regel in `08` §6, SCR-03 Korrekturrunde 3): Sie öffnet sich **nie von selbst**; nach einem Login-Absenden zeigt nur das Symbol-Badge, dass etwas offen ist. Öffnet der Nutzer das Popup, ersetzt eine Karte den Bereich „Hier“; welche, entscheidet erst jetzt der Vergleich mit gespeicherten Passwörtern:
+  - **Speichern:** Siegel, Benutzername (leer und eintragbar, wenn das Formular keinen hatte), verdecktes Passwort, Hauptaktion „Speichern“ (Messing), still „Nicht jetzt“ · „Nie für diese Seite“.
+  - **Aktualisieren:** nur für einen Eintrag, der für diese Seite ein Treffer ist: Siegel und Name des Eintrags, Benutzername, verdecktes neues Passwort, Hauptaktion „Aktualisieren“ (Messing), still „Nicht jetzt“ · „Nie für diese Seite“.
+  - **Wiederverwendung:** steht über der Speichern- oder Aktualisieren-Karte, wenn das Passwort dem eines Eintrags gleicht, der für diese Seite kein Treffer ist: Warnung in `vermilion`, die den Eintrag und seinen Host nennt und sagt, dass diese Seite nicht diese Site ist und eine Kopie sein kann. Die Karte hat dann **keine Standard-Aktion**: keine Messing-Hauptaktion, `Enter` speichert nicht, „Speichern“ bzw. „Aktualisieren“ ist umrandet und verlangt eine ausdrückliche Wahl.
+  - **Schon gespeichert:** stille Karte „Diese Anmeldung ist schon gespeichert.“ mit Siegel und Name des Treffer-Eintrags; kein Speichern, kein Aktualisieren, nur „Schließen“.
+  - **Erst entsperren:** bei gesperrtem Tresor zuerst der Sperrbildschirm (6.1) mit dem Satz „Entsperre, um die Anmeldung zu speichern.“; danach die Karte, die zutrifft.
 
 ### 6.3 Seitenleiste und Vollbild-Tab („Tresor“)
 Zwei Spalten ab 720 px, sonst eine.
@@ -156,7 +161,7 @@ Zwei Spalten ab 720 px, sonst eine.
 
 ### 6.4 Feldmarke und Hinweise in der Seite
 - Feldmarke: 18 px, das Logo-Siegel einfarbig in `line.control`, bei Treffern in Messing; rechts im Eingabefeld; in geschlossenem Shadow-DOM. Sie enthält und zeigt **keine** Daten.
-- Hinweis „Speichern?“ in der Seite: kleine Kapsel unten rechts mit Logo und dem Text „In PassReach speichern?“; keine Daten, Klick öffnet das Popup; verschwindet nach 12 s.
+- Hinweis „Speichern?“ in der Seite: ob es ihn gibt und wie er aussieht, regelt SCR-04 (Feldmarke und Elemente in der Seite). Die Speichern-Regel (`08` §6) braucht ihn nicht. Gibt es ihn, ist er in Text und Größe immer gleich, erscheint genau dann, wenn das Symbol-Badge gesetzt wird, enthält keine Daten und hängt nie vom Tresorinhalt ab; ein Klick öffnet nur das Popup.
 
 ### 6.5 Einrichtung
 Ganzseitiger Ablauf im Tab, fünf ruhige Schritte mit Fortschritt als Gitterpunkten (die sich nach und nach zum Logo verbinden): Server verbinden (Fingerprint als vier Wortgruppen und als Siegel) → Master-Passwort → Notfallkit → Heimsiegel → Schnell entsperren und Import. Jeder Schritt hat genau eine Hauptaktion.

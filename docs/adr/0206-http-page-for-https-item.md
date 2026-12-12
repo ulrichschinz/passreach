@@ -27,3 +27,12 @@ submission on the `http` page gives the same prompt behaviour whatever was submi
 badge-only save prompt for the `http` origin (as on every plain-`http` page), never an
 update of the `https` item, and no http URI by a quick click. The full rule is "no
 stored-password oracle" (SCR-02 rule 8; `docs/08` §6; `spec/protocol.md` §13).
+
+## Amendment 2026-12-12 (SCR-03 fix round 3)
+The prompt rule is now option B, "badge only" (owner's choice between options A and B
+pending, SCR-03): no save or update prompt opens automatically on any page, so the `http`
+page needs no rule of its own. A submission there gives only the toolbar badge, whatever
+was submitted; when the user opens the popup it offers a save for the `http` origin —
+with the reuse warning naming the `https` item and its host, and no default action, when
+the password equals that item's — never an update of the `https` item, and no http URI by
+a quick click. Rule `prompt-no-oracle`: SCR-02 rule 8; `docs/08` §6; `spec/protocol.md` §13.

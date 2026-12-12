@@ -188,3 +188,11 @@ them and does not claim to.
 
 ## Consequences
 These are refinements inside `09`; none changes a token value.
+
+## Amendment 2026-12-12 (SCR-03 fix round 3, rule `prompt-no-oracle`)
+The save prompt never opens by itself; the user opens the popup after the toolbar badge
+(`docs/08` §6, `09` §6.2). "Enter saves" holds only for the plain save and update cards.
+On a card with the reuse warning (the password equals that of an entry that is no Match
+for this page) nothing is the default: there is no brass action, Enter does not save,
+and saving or updating needs an explicit choice. The "already saved" card has no save
+action at all.
