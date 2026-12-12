@@ -1164,7 +1164,8 @@ identity.
   5. **Login submission** (`docs/07` §4.3, SCR-02 rule 3): a submission that carries a
      password or new-password value together with a username (from this step or the
      previous one); and also, with or without a username, a submission of a form with
-     exactly one password field that is not a new-password field, carrying a value there —
+     exactly one field classified as current password (any number of new-password fields;
+     never a field classified `card-cvv` or a one-time code), carrying a value there —
      a re-authentication ("sudo") form that asks only for the current password, a profile
      form that asks for the current password, or a change-password form (then with
      new-password values). Without a username the popup identifies items by the password

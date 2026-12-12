@@ -460,8 +460,9 @@ listed here so that the contract does not promise otherwise.)
    change-password form by the current password); else save; reuse warning (names item
    and host) before anything is written, with no default action. Captured values held
    ≤ 5 min, then the badge is cleared.
-5. Login submission also for a form with exactly one password field that is not a
-   new-password field, without a username (sudo, profile, change-password form).
+5. Login submission also for a form with exactly one field classified as current password
+   (any number of new-password fields; never a field classified `card-cvv` or a one-time
+   code), without a username (sudo, profile, change-password form; round 4).
 6. Tests as T-04 below.
 
 **E-03 (popup)** (fix round 3)
