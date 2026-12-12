@@ -53,6 +53,7 @@ test.describe("M1: Verwandt and Kein Bezug never fill on one key", () => {
     await page.keyboard.press("Enter");
     const confirm = popup.locator(".pb-confirm");
     await expect(confirm.getByRole("heading", { name: "Auf einer verwandten Seite füllen?" })).toBeVisible();
+    await expect(confirm.getByRole("img", { name: "Dein Heimsiegel" })).toBeVisible();
     await expect(confirm.locator("mark")).toHaveText(["login", "shop"]);
     await expect(confirm).toContainText("login.example.com");
     await expect(confirm).toContainText("shop.example.com");

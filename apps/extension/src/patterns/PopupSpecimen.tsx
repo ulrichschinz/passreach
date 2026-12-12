@@ -509,7 +509,9 @@ export function PopupSpecimen({ mode = "list", initialValue = "", state = { kind
         }}
       >
         <div class="pb-confirm__head">
-          <Sigil source={e.sigil} size="row" />
+          {/* A confirmation shows the Heimsiegel (ADR 0447), not the entry's
+              sigil: for another site the hostnames speak, not the sigils. */}
+          <HomeSeal shape={homeSeals[0] ?? { strokeWidth: 6, strokes: [], marks: [] }} size="row" drawn label={t("lock-home-seal-label")} />
           <h2 class="pb-confirm__title" id={`${listId}-confirm`}>
             <span class="pb-confirm__mark">
               <Icon name="warning" size="sm" />

@@ -1,6 +1,6 @@
 # 0447 — Component details the design spec leaves open
 
-- Status: accepted (extended in the D-01 fix round)
+- Status: accepted (extended in the D-01 fix rounds 1 and 2)
 - Date: 2026-12-12
 - Work package: D-01
 
@@ -37,7 +37,7 @@ preservation, ease of use, simple code.
   clipboard is cleared (`motion.toast`); quiet hints have no Docht. Under
   reduced motion the Docht is hidden (the text says 30 seconds).
 - **Docht:** in the last 5 seconds the band turns vermilion and the
-  remaining seconds appear beside it; under reduced motion only the number.
+  remaining seconds appear right before what is left of it; under reduced motion only the number.
 - **Letterpress controls.** One filled brass button per view; secondary
   buttons are text on a `line.control` rule, not boxes. Chips have a solid
   hairline and small-caps labels; pressed is a brass band at the bottom
@@ -61,6 +61,38 @@ preservation, ease of use, simple code.
   packages. With two entry points Preact moves into a shared chunk;
   `vite.config.ts` names it `preact`, and the accepted `innerHTML` warning
   of ADR 0006 now matches `popup-*.js` or `preact-*.js`, still at most once.
+- **Fill confirmation (`08` §6, critique round 2).** Verwandt and Kein
+  Bezug never fill on one key. Their rows show both hostnames and the hint
+  "↵ Prüfen"; every "Zuletzt benutzt" entry that does not match the page
+  is shown as Kein Bezug, as in search. Enter opens a card in the popup
+  (the popup is already the trusted surface, so no modal on top) with the
+  Heimsiegel, both hostnames in full and the differing part marked.
+  Verwandt: "Füllen" (focused, the one brass surface) and "Füllen und für
+  diese Seite merken". Kein Bezug: a warning with "Trotzdem füllen" as a
+  ruled danger action and "Abbrechen" focused, so Enter is the safe answer;
+  no "Merken". Copying from such an entry says whose entry it is.
+- **Focus moves (`09` §6.2, `07` §4.2).** Locking focuses the password
+  field, unlocking the Reichweite line, a confirmation its default answer;
+  closing it returns to the line.
+- **Save prompt** replaces "Hier" and the discovery chips. While the line
+  is empty Enter saves and Esc answers "Nicht jetzt"; the arrows hand the
+  keys to the list. The brass action spans the card, "Nicht jetzt" ·
+  "Nie für diese Seite" share the line below, like "PIN" · "Passkey".
+- **Lock screen:** the greeting stands above the seal (`09` §6.1). An empty
+  field is not an attempt. While the password is checked the field is
+  read-only and the button busy ("Wird entsperrt …"). Unlocking redraws
+  the strokes of the same 96 px seal in place, then the lock layer clears
+  over the list, which is already laid out: one seal, no jump.
+- **Slip lifetime.** A notice carries the time it leaves (copy: when the
+  clipboard clears, `motion.toast`; hint: `motion.hint`); then the slip
+  sinks back. The Docht is derived from that time, so it never restarts.
+  The slip sits in the flow above the thread: the view shrinks and scrolls
+  instead of being covered.
+- **Entry rows** are a grid; a selected row's hint never reflows the
+  hostnames of Verwandt and Kein Bezug. Titles break anywhere, with
+  hyphens where the browser knows the language.
+- **IDN hosts** show the readable form and, on a muted line below, the
+  A-label form the comparison runs on (`08` §6).
 - **Theme attribute** is applied before the first paint, otherwise the
   colour transitions visibly run from the system theme into the chosen one.
 
