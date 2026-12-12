@@ -524,6 +524,9 @@ async function crashWhileUnlocked() {
 try {
   await start();
   results.contextsAtStart = await contexts();
+  // Screen-lock signal: Firefox's idle API has no "locked" state on any
+  // platform we can test; record what it offers.
+  results.idleApi = (await send({ op: "idleApi" })).reply;
   await quota();
   await contentScriptAccess();
   await variants();
