@@ -11,6 +11,7 @@ members = [
     "tools/evil-server",
     "tools/vectors",
     "tools/test-dit",
+    "tests/api-contract",
 ]
 # Spikes (docs/05 §4, F-03a–i) are throwaway experiments with their own
 # dependencies; they must not influence the workspace lockfile.
@@ -82,6 +83,20 @@ hkdf = { version = "=0.13.0", default-features = false }
 hmac = { version = "=0.13.0", default-features = false }
 hex = { version = "=0.4.3", default-features = false, features = ["alloc"] }
 wasm-bindgen = { version = "=0.2.130", default-features = false, features = ["std"] }
+
+# HTTP stack of the mock server and the contract-test client (F-05, ADR 0507).
+# axum without its default features: no JSON, forms or query parsing; bodies
+# are CBOR and decoded by the mock itself. hyper and hyper-util are named
+# directly because the mock runs its own accept loop (fault switches that drop
+# connections) and the contract tests use hyper's client instead of reqwest.
+axum = { version = "=0.8.9", default-features = false }
+bytes = "=1.12.2"
+http = "=1.6.0"
+http-body = "=1.1.0"
+http-body-util = "=0.1.5"
+hyper = { version = "=1.13.1", default-features = false }
+hyper-util = { version = "=0.1.22", default-features = false }
+tokio = { version = "=1.54.2", default-features = false }
 
 [workspace.lints.rust]
 missing_docs = "warn"
