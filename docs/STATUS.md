@@ -30,7 +30,7 @@ States: `open` · `building` · `in critique` · `done`. Dates are ISO.
 | F-03g Extension key holding | fixing | 1 | Firefox redesign (memory-only + keepalive), Chrome fixes | 2026-12-12 |
 | F-03h Field mark → popup | fixing | 1 | Round 1: 4 majors (guards bypassable in both browsers, popup can show the wrong origin, no requirements for the popup, mark may reveal vault state). Fix round writes SCR-03 (mark-opened popup: input delay, no pre-armed Enter; mark independent of vault state) | 2026-12-12 |
 | F-03i Passkey PRF unlock | building | 0 | branch spike/f03i-passkey-prf | 2026-12-12 |
-| F-04 Client contract + fake | building | 0 | branch f04-client-contract | 2026-12-12 |
+| F-04 Client contract + fake | fixing | 1 | Round 1: 1 blocker (fill payload sent every field of an item, incl. SSH key, CVV, PIN), 12 majors (confirmations skippable by construction, unvalidated origins from JS, missing pairing half, API gaps for C-07/C-09, fake can ship by accident, suite bound to the fake). Gates were green, coverage 91.61 % | 2026-12-12 |
 | F-05 Server contract + mock | fixing | 1 | Round 1: 5 majors (skipped tests count as passed against a real server, mock reachable beyond loopback, untested CAS parent hash and error cases, Content-Type not enforced). 17 spec questions go to the spec clarification job (branch f02b-spec-clarifications) | 2026-12-12 |
 | F-06 Vector harness | building | 0 | branch f06-vector-harness | 2026-12-12 |
 | D-01 Design tokens + pattern book | fixing | 2 | Round 2: 4 majors (fill of related/unrelated entries without confirmation, focus lost after lock/unlock, long words overflow, save prompt does not replace "Hier"). Pending message IDs move into I-01 at merge | 2026-12-12 |
