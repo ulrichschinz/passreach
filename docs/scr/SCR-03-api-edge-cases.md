@@ -389,7 +389,9 @@ listed here so that the contract does not promise otherwise.)
    tombstone of a purged item; all changes to one purged id go to one new id; keep the
    attachments' `blob_id`s; merge changes to purged account-vault singletons
    (`AccountSettingsBody`, `VaultKeysBody` per vault, `ContactBody` per account) into the
-   existing item, and merge two concurrent copies into the smaller `item_id`. On pull,
+   existing item, and merge two concurrent copies into the smaller `item_id` (round 4:
+   bytewise unsigned comparison; clients never delete a singleton, so both cases only
+   follow a faulty author). On pull,
    check only that ops of items in the state raise the revision (`CommitRevision`).
 6. Ignore `Content-Range` on `416` (unsigned).
 7. Authenticate again when a session token has expired by `expires_in` instead of sending

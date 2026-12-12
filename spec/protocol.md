@@ -535,12 +535,14 @@ sealed_body      = aead_seal(item_key,  aad = enc(RecordBodyAad), pad(enc(ItemBo
     (§6.8: a purge never deletes a blob).
   - **Singletons of the account vault** never get a second copy: the
     `AccountSettingsBody` (one per account vault), a `VaultKeysBody` (one per `vault_id`,
-    key 20) and a `ContactBody` (one per `account_id`, key 40). An outbox change to such
+    key 20) and a `ContactBody` (one per `account_id`, key 40). Clients never delete a
+    singleton (except the second copy below), so a purged singleton and two copies of one
+    only follow a faulty author (SCR-03 round 4). An outbox change to such
     an item that was purged is merged (§7.2; three-way if the base is kept, else without
     base) into the item of the same kind and key in the state; only if the state holds
-    none is it re-created under a new id. If the state still holds two (two devices
-    re-created one concurrently), clients merge them into the one with the smaller
-    `item_id` and delete the other.
+    none is it re-created under a new id. If the state still holds two, clients merge them
+    into the one with the smaller `item_id` (bytewise unsigned comparison) and delete the
+    other.
   - The server rejects with `BadRequest` a commit with an op whose `item_id` a commit it
     still holds has purged, or whose `(item_id, revision)` names a record it still holds
     (current, superseded or purged) with another hash (§6.7). It checks only what it still
