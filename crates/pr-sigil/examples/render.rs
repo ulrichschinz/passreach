@@ -22,7 +22,9 @@ fn main() -> std::io::Result<()> {
         .map_or_else(|| PathBuf::from("target/sigil-preview"), PathBuf::from);
     std::fs::create_dir_all(&out)?;
     for (i, v) in common::inputs().iter().enumerate() {
-        let s = Sigil::new(v.kind, &v.key);
+        let Ok(s) = Sigil::new(v.kind, &v.key) else {
+            continue;
+        };
         let label = if v.kind == pr_sigil::Kind::Item {
             common::hex(&v.key)
         } else {
@@ -34,6 +36,8 @@ fn main() -> std::io::Result<()> {
             common::hex(label.as_bytes()).get(..16).unwrap_or("")
         );
         std::fs::write(out.join(&name), s.to_svg(256))?;
+        std::fs::create_dir_all(out.join("20px"))?;
+        std::fs::write(out.join("20px").join(&name), s.to_svg(20))?;
         let b = s.to_braille();
         let [a, c] = b.to_ansi_truecolor();
         println!("{a}  {i:02} {} {}", v.kind.name(), label);

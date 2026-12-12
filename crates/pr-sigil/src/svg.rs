@@ -8,6 +8,7 @@
 use crate::grammar::{Mark, Point, Stroke};
 use crate::palette::Rgb;
 use alloc::string::String;
+use alloc::vec::Vec;
 use core::fmt::Write;
 
 /// Side of the view box; percentages of the tile are plain numbers.
@@ -125,6 +126,21 @@ pub(crate) fn marks(out: &mut String, layout: &Layout, ink: Rgb, hole: &str, mar
             }
         }
     }
+}
+
+/// Below this pixel size line-end dots are left out, so that dense
+/// pictures stay legible (ADR 0402). Rings are always drawn.
+pub(crate) const MIN_DOT_SIZE: u32 = 32;
+
+/// The marks to draw at `size` pixels.
+pub(crate) fn visible_marks(marks: Vec<Mark>, size: u32) -> Vec<Mark> {
+    if size >= MIN_DOT_SIZE {
+        return marks;
+    }
+    marks
+        .into_iter()
+        .filter(|m| !matches!(m, Mark::Dot(_)))
+        .collect()
 }
 
 /// Closing tag.

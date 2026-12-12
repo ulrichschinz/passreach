@@ -111,7 +111,8 @@ impl Diagonal {
 pub enum DotStyle {
     /// Value 0: no dots.
     None,
-    /// Value 1: a filled dot on every grid point where a stroke ends.
+    /// Value 1: a filled dot on every free line end, i.e. every grid point
+    /// where exactly one stroke ends (ADR 0400).
     LineEnds,
     /// Value 2: a ring around the centre point.
     CenterRing,
@@ -315,17 +316,26 @@ impl Pattern {
             DotStyle::None => Vec::new(),
             DotStyle::CenterRing => alloc::vec![Mark::Ring(self.center())],
             DotStyle::LineEnds => {
-                let mut points: Vec<Point> = self
-                    .strokes()
-                    .iter()
-                    .flat_map(|s| {
-                        let (a, b) = s.endpoints();
-                        [a, b]
-                    })
-                    .collect();
-                points.sort_by_key(|p| (p.y, p.x));
-                points.dedup();
-                points.into_iter().map(Mark::Dot).collect()
+                // Degree of every grid point (at most 5×5 = 25 points).
+                let n = usize::from(self.n);
+                let mut degree = [0u8; 25];
+                for s in self.strokes() {
+                    let (a, b) = s.endpoints();
+                    for p in [a, b] {
+                        if let Some(d) = degree.get_mut(usize::from(p.y) * n + usize::from(p.x)) {
+                            *d = d.saturating_add(1);
+                        }
+                    }
+                }
+                let mut out = Vec::new();
+                for y in 0..self.n {
+                    for x in 0..self.n {
+                        if degree.get(usize::from(y) * n + usize::from(x)) == Some(&1) {
+                            out.push(Mark::Dot(pt(x, y)));
+                        }
+                    }
+                }
+                out
             }
         }
     }
@@ -455,7 +465,16 @@ mod tests {
                 to: pt(1, 0)
             }
         );
-        assert_eq!(p.marks().len(), 9);
+        // Every point has degree ≥ 2 when all edges are set: no free ends.
+        assert!(p.marks().is_empty());
+        let one = Pattern {
+            edges: 0b000_0001,
+            ..p
+        };
+        assert_eq!(
+            one.marks(),
+            alloc::vec![Mark::Dot(pt(0, 0)), Mark::Dot(pt(2, 0))]
+        );
     }
 
     #[test]

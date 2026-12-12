@@ -32,11 +32,12 @@
 //! ```
 //! use pr_sigil::Sigil;
 //!
-//! let sigil = Sigil::for_website("example.com");
+//! let sigil = Sigil::for_website("example.com")?;
 //! let svg = sigil.to_svg(32);
 //! assert!(svg.starts_with("<svg"));
 //! let block = sigil.to_braille();
 //! assert_eq!(block.rows[0].chars().count(), 4);
+//! # Ok::<(), pr_sigil::KeyError>(())
 //! ```
 
 #![no_std]
@@ -58,5 +59,7 @@ pub use home_seal::HomeSeal;
 pub use overrides::{
     Glyph, NoSymbols, OverrideError, SigilOverride, Symbol, SymbolSet, validate_letters,
 };
-pub use palette::{INK, INK_LIGHT, Rgb, SealColors, TILE_COLORS, Theme, TileColor};
-pub use sigil::{Kind, Sigil};
+pub use palette::{
+    INK, INK_LIGHT, Rgb, SealColors, TILE_ANSI_16, TILE_ANSI_256, TILE_COLORS, Theme, TileColor,
+};
+pub use sigil::{KeyError, Kind, Sigil};

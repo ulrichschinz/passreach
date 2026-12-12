@@ -23,7 +23,10 @@ fn render() -> String {
     j.push_str("{\n  \"description\": \"pr-sigil fixed vectors: docs/09-design-system.md section 5, ADRs 0400-0405. key_hex is the exact key; svg_sha256 is SHA-256 of the UTF-8 SVG returned for size.\",\n  \"sigils\": [\n");
     let all = inputs();
     for (i, v) in all.iter().enumerate() {
-        let (s, rehashes) = Sigil::derive(v.kind, &v.key);
+        // A key that fails is left out; `vector_set_covers_the_grammar` fails then.
+        let Ok((s, rehashes)) = Sigil::derive(v.kind, &v.key) else {
+            continue;
+        };
         let d = s.diagonals();
         let b = s.to_braille();
         let svg = s.to_svg(v.size);
@@ -80,7 +83,7 @@ fn fixed_vectors() {
 fn vector_set_covers_the_grammar() {
     let sigils: Vec<(Sigil, u8)> = inputs()
         .iter()
-        .map(|v| Sigil::derive(v.kind, &v.key))
+        .map(|v| Sigil::derive(v.kind, &v.key).unwrap())
         .collect();
     let rehashes: Vec<u8> = sigils.iter().map(|s| s.1).collect();
     assert!(rehashes.contains(&1) && rehashes.contains(&2) && rehashes.iter().any(|&r| r >= 3));

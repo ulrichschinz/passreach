@@ -14,14 +14,18 @@ evenly the tile colours are spread. The spec says tile colour =
 - **Vectors** (`crates/pr-sigil/vectors/sigil-vectors.json`): 20 sigils
   chosen to cover the grammar: plain domains, an IDN in A-label form, a
   lookalike pair (`paypal.com` / `paypa1.com`), a Cyrillic lookalike, a
-  multi-label suffix, an IP address, the empty key, a 63-character label,
+  multi-label suffix, an IP address, a very short domain, a 63-character label,
   keys rehashed once, twice and three or more times, the same key at two
   sizes and under two kinds, an app, an `item_id`, and the brand. Every
   dot style, every cell value and the light-stroke tile occur. Each entry
   records the abstract sigil, its Braille rows and the SHA-256 of the SVG.
   Four home seal vectors (night and paper hashes) cover all dot styles.
   The test regenerates the file and compares byte for byte;
-  `PR_SIGIL_BLESS=1` rewrites it.
+  `PR_SIGIL_BLESS=1` rewrites it. The vectors were regenerated once after
+  review, when dot style 1 changed to free line ends only and the 20 px
+  rule was added (ADRs 0400, 0402); the abstract bits did not change. The
+  empty-key vector was replaced by `x.io`, because empty keys are now
+  rejected.
 - **Names** for the distribution test are generated, not downloaded:
   SplitMix64 with a fixed seed, labels of 3–15 characters from `a-z0-9`
   with inner hyphens, under 20 public suffixes, de-duplicated.

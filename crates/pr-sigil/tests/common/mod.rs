@@ -47,7 +47,7 @@ pub fn inputs() -> Vec<Input> {
         ),
         web("192.168.0.1", 32, "IP address as given by the caller"),
         web("xn--80ak6aa92e.com", 32, "Cyrillic lookalike of apple.com"),
-        web("", 32, "empty key"),
+        web("x.io", 32, "very short domain"),
         web(&long, 32, "63-character label"),
         web("rehash7.example", 32, "rehashed once"),
         web("rehash18.example", 32, "rehashed twice"),

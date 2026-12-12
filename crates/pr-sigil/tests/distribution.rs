@@ -77,7 +77,7 @@ fn distribution_over_100k_domains() {
     let mut groups: HashMap<Sigil, u64> = HashMap::new();
     let mut rehashed = 0u64;
     for name in &names {
-        let (s, r) = Sigil::derive(Kind::Web, name.as_bytes());
+        let (s, r) = Sigil::derive(Kind::Web, name.as_bytes()).unwrap();
         tiles[usize::from(s.tile().index())] += 1;
         *groups.entry(s).or_default() += 1;
         rehashed += u64::from(r > 0);

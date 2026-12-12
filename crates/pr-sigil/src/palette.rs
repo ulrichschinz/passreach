@@ -51,6 +51,16 @@ pub const TILE_COLORS: [Rgb; 12] = [
     Rgb::from_hex(0x8A_7F_6E),
 ];
 
+/// Nearest xterm 256-colour index (colours 16–255) of each tile colour,
+/// by Euclidean distance in sRGB (ADR 0402).
+pub const TILE_ANSI_256: [u8; 12] = [173, 179, 107, 72, 68, 62, 134, 169, 131, 65, 67, 101];
+
+/// 16-colour SGR foreground code of each tile colour. Only the eight normal
+/// colours and grey/bright blue/bright red/bright magenta are used, never
+/// bright yellow, green, cyan or white, so most stay readable on light
+/// terminals; yellow (33, tile 1) is the weak one (ADR 0402).
+pub const TILE_ANSI_16: [u8; 12] = [91, 33, 32, 36, 34, 94, 35, 95, 31, 32, 34, 90];
+
 /// Stroke colour on every tile except `#4C7A9E` (ink).
 pub const INK: Rgb = Rgb::from_hex(0x15_11_0D);
 
@@ -94,6 +104,18 @@ impl TileColor {
     #[must_use]
     pub const fn rgb(self) -> Rgb {
         TILE_COLORS[self.0 as usize]
+    }
+
+    /// Nearest xterm 256-colour index ([`TILE_ANSI_256`]).
+    #[must_use]
+    pub const fn ansi256(self) -> u8 {
+        TILE_ANSI_256[self.0 as usize]
+    }
+
+    /// 16-colour SGR foreground code ([`TILE_ANSI_16`]).
+    #[must_use]
+    pub const fn ansi16(self) -> u8 {
+        TILE_ANSI_16[self.0 as usize]
     }
 
     /// The stroke colour on this tile (`09` §2.3).
@@ -172,6 +194,40 @@ mod tests {
         }
         assert_eq!(TileColor::new(12), None);
         assert_eq!(TileColor::from_byte(255).index(), 255 % 12);
+    }
+
+    fn xterm(i: u8) -> (i32, i32, i32) {
+        const LV: [i32; 6] = [0, 95, 135, 175, 215, 255];
+        if i >= 232 {
+            let v = 8 + 10 * (i32::from(i) - 232);
+            (v, v, v)
+        } else {
+            let k = usize::from(i - 16);
+            (LV[k / 36], LV[k / 6 % 6], LV[k % 6])
+        }
+    }
+
+    #[test]
+    fn ansi_256_is_nearest() {
+        for t in TILE_COLORS.iter().enumerate() {
+            let (i, c) = t;
+            let d = |j: u8| {
+                let (r, g, b) = xterm(j);
+                (r - i32::from(c.r)).pow(2)
+                    + (g - i32::from(c.g)).pow(2)
+                    + (b - i32::from(c.b)).pow(2)
+            };
+            let best = (16..=255u8).min_by_key(|&j| d(j)).unwrap();
+            assert_eq!(TileColor::new(i as u8).unwrap().ansi256(), best, "tile {i}");
+        }
+    }
+
+    #[test]
+    fn ansi_16_avoids_bright_light_colours() {
+        for i in 0..12 {
+            let code = TileColor::new(i).unwrap().ansi16();
+            assert!((31..=36).contains(&code) || [90, 91, 94, 95].contains(&code));
+        }
     }
 
     #[test]

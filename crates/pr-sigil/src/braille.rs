@@ -9,7 +9,7 @@
 //! sigil from the text after and below it (ADR 0402).
 
 use crate::grammar::{DotStyle, Point, Stroke};
-use crate::palette::Rgb;
+use crate::palette::{Rgb, TileColor};
 use crate::sigil::Sigil;
 use alloc::format;
 use alloc::string::String;
@@ -32,6 +32,8 @@ pub struct BrailleSigil {
     pub rows: [String; 2],
     /// Foreground colour: the tile colour.
     pub color: Rgb,
+    /// The tile, for the 256- and 16-colour fallbacks.
+    pub tile: TileColor,
 }
 
 impl BrailleSigil {
@@ -44,6 +46,27 @@ impl BrailleSigil {
         self.rows
             .clone()
             .map(|row| format!("\u{1b}[38;2;{r};{g};{b}m{row}\u{1b}[39m"))
+    }
+}
+
+impl BrailleSigil {
+    /// Both lines with the nearest xterm 256-colour foreground.
+    #[must_use]
+    pub fn to_ansi_256(&self) -> [String; 2] {
+        let c = self.tile.ansi256();
+        self.rows
+            .clone()
+            .map(|row| format!("\u{1b}[38;5;{c}m{row}\u{1b}[39m"))
+    }
+
+    /// Both lines with a 16-colour foreground (readable on light and dark
+    /// terminals where possible, ADR 0402).
+    #[must_use]
+    pub fn to_ansi_16(&self) -> [String; 2] {
+        let c = self.tile.ansi16();
+        self.rows
+            .clone()
+            .map(|row| format!("\u{1b}[{c}m{row}\u{1b}[39m"))
     }
 }
 
@@ -118,6 +141,7 @@ impl Sigil {
         BrailleSigil {
             rows,
             color: self.tile().rgb(),
+            tile: self.tile(),
         }
     }
 }
@@ -125,12 +149,11 @@ impl Sigil {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sigil::Kind;
 
     #[test]
     fn four_by_two_characters() {
         for i in 0u8..50 {
-            let b = Sigil::new(Kind::Item, &[i; 16]).to_braille();
+            let b = Sigil::for_item(&[i; 16]).to_braille();
             for row in &b.rows {
                 assert_eq!(row.chars().count(), 4);
                 assert!(row.chars().all(|c| ('\u{2800}'..='\u{28FF}').contains(&c)));
@@ -138,6 +161,8 @@ mod tests {
             let ansi = b.to_ansi_truecolor();
             assert!(ansi[0].starts_with("\u{1b}[38;2;"));
             assert!(ansi[1].ends_with("\u{1b}[39m"));
+            assert!(b.to_ansi_256()[0].starts_with("\u{1b}[38;5;"));
+            assert!(b.to_ansi_16()[1].ends_with("\u{1b}[39m"));
         }
     }
 

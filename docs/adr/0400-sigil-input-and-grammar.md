@@ -14,11 +14,18 @@ All clients must draw identical pictures, so each point needs one answer.
 
 ## Decision
 - **Input.** `digest = SHA-512("passreach/v1/sigil" ‖ 0x00 ‖ kind ‖ 0x00 ‖ key)`.
-  `kind` is the ASCII name `web`, `app`, `item` or `brand`. `key` is used
-  exactly as given; for `web` the caller passes the registrable domain in
-  A-label form, lower case, without trailing dot (`pr-match` computes it).
-  For `item` the key is the 16 raw bytes of the `item_id`, not hex. The
-  key is the last field, so it needs no length prefix.
+  `kind` is the ASCII name `web`, `app`, `item` or `brand`. `key` is not
+  normalised, but it must be canonical, and a key that is not is rejected
+  with `KeyError` rather than hashed:
+  - `web`: the registrable domain in A-label form (`pr-match` computes it):
+    non-empty, ASCII only, no upper-case letters, no trailing dot;
+  - `item`: exactly the 16 raw bytes of the `item_id`, not hex;
+  - `app` and `brand`: non-empty, otherwise as given (package names are
+    case-sensitive).
+
+  Rejecting instead of normalising means two spellings of one domain can
+  never silently get two sigils. The key is the last field, so it needs no
+  length prefix.
 - **Grid.** An odd `n`×`n` grid (`n = 3` for sigils, `5` for the home seal),
   points `(x, y)` with `y` downwards, mirror axis the middle column
   `m = n / 2`.
@@ -38,8 +45,13 @@ All clients must draw identical pictures, so each point needs one answer.
   bytes), then one byte whose value mod 3 is the dot style. For 3×3 this is
   exactly `09` §5: `digest[1]`, `digest[2]`, `digest[3]`. For 5×5: edges
   22 bits from bytes 1–3, cells 16 bits from bytes 4–5, dots byte 6.
-- **Dot style 1** puts a filled dot on every grid point where any stroke
-  (edge, diagonal or arc) ends. Dot style 2 is a ring round the centre.
+- **Dot style 1** puts a filled dot on every *free line end*: every grid
+  point where exactly one stroke (edge, diagonal or arc, mirror images
+  counted separately) ends. Junctions get no dot. This is the natural
+  reading of "Punkte an Linienenden"; an earlier draft dotted every stroke
+  end, which made dense sigils and home seals look busy. A sigil whose
+  strokes have no free end shows no dots even with style 1. Dot style 2 is
+  a ring round the centre.
 - **Rehash rule** counts the *independent* edge bits (popcount < 3). After a
   rehash every feature, the tile colour included, comes from the new digest
   (ADR 0401).
@@ -50,5 +62,5 @@ All clients must draw identical pictures, so each point needs one answer.
 ## Consequences
 The vectors in `crates/pr-sigil/vectors/` pin every point above; other
 implementations (for example a TypeScript fallback) must reproduce them.
-Mixed-case or Unicode domains give different sigils from their canonical
-form; that is the caller's job, and `pr-match` owns it.
+Callers must canonicalise before asking for a sigil; `pr-match` owns
+that for domains.

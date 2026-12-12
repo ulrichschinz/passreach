@@ -21,6 +21,10 @@ how a 3×3 picture maps onto the 8×8 dots of a 4×2 Braille block.
   `#4C7A9E` `#FFF9EE` (`09` §2.3). No `<title>` or ARIA attributes: the
   host name is always shown next to the sigil, so the UI marks the sigil
   as decorative.
+- **Small sizes.** Below 32 px (`09` §5 uses 20 px in compact lists)
+  line-end dots are left out of the SVG, so that dense sigils stay legible;
+  the centre ring is kept. The abstract description still lists the dots.
+  The same applies to the home seal.
 - `to_svg_with_colors` draws the same sigil in other colours (the logo on
   a brass tile with ink strokes, `09` §5).
 - **Braille.** Grid points on dot columns and rows 0, 3, 6 of the 8×8
@@ -29,10 +33,27 @@ how a 3×3 picture maps onto the 8×8 dots of a 4×2 Braille block.
   the five dots `(0,3) (1,3) (2,2) (3,1) (3,0)` relative to its centre,
   turned into the right quadrant. The centre ring is the eight dots round
   an empty centre. Line-end dots are not drawn (the raster is too coarse).
-  The block carries the tile colour; a 24-bit ANSI helper is offered, and
-  `NO_COLOR`, plain output and colour fallbacks stay with the CLI (`09` §7).
+  The block carries the tile colour.
+- **Terminal colours** (`09` §7: true colour, falling back to 256 and 16
+  colours). One shared mapping, `TILE_ANSI_256` and `TILE_ANSI_16`, with
+  helpers for 24-bit, 256- and 16-colour output:
+  - 256: the nearest xterm colour in 16–255 by Euclidean sRGB distance:
+    173, 179, 107, 72, 68, 62, 134, 169, 131, 65, 67, 101 (a test checks it).
+  - 16: SGR 91, 33, 32, 36, 34, 94, 35, 95, 31, 32, 34, 90. Only the eight
+    normal colours plus grey, bright red, bright blue and bright magenta are
+    used, never bright yellow, green, cyan or white, so most entries stay
+    readable on light terminals; yellow (33, tile 1) is the weak one.
+    Twelve colours on 16 cannot all stay distinct (tiles 2/9 and 4/10
+    share).
+  - Contrast of the tile colours as text on white: tiles 0–3 (`#E07A5F`
+    2.95, `#D9A441` 2.25, `#8FB339` 2.42, `#3FA796` 2.93) are below 3:1;
+    the others are between 3.5 and 4.6. On black all are at least 4.5:1.
+    On light terminals the Braille block of tiles 0–3 is therefore faint;
+    it is decoration next to the host name, which carries the meaning.
+  - Whether colour is used at all (`NO_COLOR`, `--plain`, pipes) is the
+    CLI's decision.
 
 ## Consequences
-Integer geometry keeps the vectors free of float formatting differences
+The 20 px rule changes only pictures with dot style 1. Integer geometry keeps the vectors free of float formatting differences
 between platforms. Two sigils differing only in dot style 0 versus 1 look
 the same in Braille; the terminal shows the host name beside it anyway.

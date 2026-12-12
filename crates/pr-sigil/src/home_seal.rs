@@ -83,7 +83,7 @@ impl HomeSeal {
         let (edges, curves): (Vec<Stroke>, Vec<Stroke>) = strokes
             .into_iter()
             .partition(|s| matches!(s, Stroke::Edge { .. }));
-        let marks = self.marks();
+        let marks = svg::visible_marks(self.marks(), size);
         let (dots, rings): (Vec<Mark>, Vec<Mark>) =
             marks.into_iter().partition(|m| matches!(m, Mark::Dot(_)));
 

@@ -26,6 +26,8 @@ light theme, where `brass` `#F2B03D` on `#FFFDF8` has a contrast below
   ring in patina. Night: surface `#1B1815`, brass `#F2B03D`, patina
   `#5FD4B3`. Paper: surface `#FFFDF8`, brass as `brass.ink` `#8A5000`,
   patina `#0A6B57` (graphics need at least 3:1, `09` §2.3).
+- Dot style 1 uses the free-line-end rule of ADR 0400, and line-end dots
+  are left out below 32 px (ADR 0402).
 - Behind the strokes a radial gradient of `#F2B03D` from 28 % opacity in the
   centre to 0 at the edge, clipped to the rounded tile. Its element id is
   `pr-home-seal-glow`; one home seal per document is assumed.
