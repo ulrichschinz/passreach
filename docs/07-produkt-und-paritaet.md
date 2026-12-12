@@ -4,6 +4,8 @@ Ziel: Am Ende steht ein Produkt, das im Alltag **mindestens so gut wie Bitwarden
 
 Reihenfolge der Umsetzung: **Welle A** = Kern, Server, Admin-Werkzeug, CLI, Browser-Extension, Betrieb. **Welle B** = Android-App. Geteilte Tresore und Release 1.0 folgen danach (siehe `05`).
 
+> **Änderungen durch SCR-02** (2026-12-12, `docs/scr/SCR-02-matching-and-fill-rules.md`): §4.2 Standard-Füllziel und zerstörende Formulare (ADR 0204); §4.3 Erkennung nur für Logins (ADR 0203) und kein Aktualisieren über fremde Hosts. Zuordnungsstufen: `08` §6 (ADR 0202, 0206); Füllregeln: `04` §6.2 (ADR 0205, 0207).
+
 **Folge für den Alltag:** Bis Welle B fertig ist, gibt es PassReach nicht auf dem Handy. In der Alltagsphase von Welle A bleibt Bitwarden dort in Benutzung; der Export aus PassReach nach Bitwarden (CSV/JSON) gehört deshalb zum Umfang von Welle A.
 
 ---
@@ -120,6 +122,7 @@ Barrierefreiheit: WCAG 2.2 AA; vollständige Tastaturbedienung; Screenreader-Bes
 
 ### 4.2 Ausfüllen
 - **Tastenkürzel** (Standard `⌘⇧L` / `Ctrl+Shift+L`): Bei genau einem Treffer füllen; bei mehreren Popup mit Auswahl; erneut drücken wechselt zum nächsten Treffer.
+- **Füllziel ohne fokussiertes Feld** (Tastenkürzel oder Popup, SCR-02, ADR 0204): das erste sichtbare Formular in Dokumentreihenfolge mit einem Feld für das aktuelle Passwort, sonst das erste sichtbare login-artige Formular. Formulare, die eine zerstörende Aktion bestätigen (Konto löschen oder schließen, Widerrufen), werden nur gefüllt, wenn der Nutzer das Füllen aus einem ihrer Felder gestartet hat.
 - **Feldmarke** (nur im Modus Komfort): Das Content-Script setzt in erkannte Login-Felder ein kleines Zeichen (reines Bild, keine Daten). Klick → Nachricht an den Hintergrund → Popup öffnet sich mit den Treffern für genau diesen Frame-Origin. Wird die Marke von der Seite manipuliert oder überdeckt, öffnet sich höchstens das Popup. Ob sich das Popup aus einer solchen Nachricht öffnen lässt (in Firefox vermutlich nicht ohne direkte Nutzergeste), klärt der Vorab-Test BX-2. Rückfall: Die Marke blendet beim Klick den Tastenkürzel-Hinweis ein und setzt die Trefferzahl am Symbol.
 - **Popup:** Abschnitt „Hier“ (Treffer), „Verwandte Seiten“, darunter Suche über alles. `Enter` füllt · `Umschalt+Enter` öffnet die Schnellansicht · `Alt+P` Passwort kopieren · `Alt+U` Benutzername · `Alt+C` Code · `Alt+G` Großanzeige · `Esc` zurück. Die Suchzeile behält dabei den Fokus.
 - **Kontextmenü:** Rechtsklick in ein Feld → „PassReach: Eintrag wählen“ öffnet das Popup; ein Untermenü mit Daten gibt es nicht.
@@ -129,6 +132,8 @@ Barrierefreiheit: WCAG 2.2 AA; vollständige Tastaturbedienung; Screenreader-Bes
 
 ### 4.3 Speichern und Aktualisieren
 - Erkennung: Formular-Absenden, Klick auf Absende-Schaltfläche, Navigation nach Passwortfeld-Eingabe (auch SPA über History-API und `fetch`-nahe Heuristik: Passwortfeld verschwindet).
+- **Nur Logins** (SCR-02, ADR 0203): Eine Abfrage entsteht nur, wenn ein Passwort- oder Neues-Passwort-Feld zusammen mit einem Benutzernamen abgeschickt wird (der Benutzername darf aus dem vorigen Schritt stammen). Karten-, Adress- und Identitätsformulare lösen in v1 keine Abfrage aus; eine Kartenprüfnummer in einem Passwortfeld ist keine Zugangsangabe; Einmalcodes werden nie zum Speichern angeboten.
+- **Kein Aktualisieren über fremde Hosts** (SCR-02): Werden gespeicherte Zugangsdaten auf einem ähnlich aussehenden (Lookalike) oder sonst „Kein Bezug“-Host abgeschickt (`08` §6, auch gleicher Host mit anderem Port), ergibt das eine Speichern-Abfrage für diesen Origin, nie eine Aktualisierung des echten Items. Ausnahme: Auf der `http`-Seite des Hosts eines `https`-Items erscheint bei unveränderten Zugangsdaten gar keine Abfrage (ADR 0206).
 - Der Hintergrund hält die erfassten Werte höchstens 5 Minuten im Speicher.
 - Anzeige: Symbol-Badge und, wenn möglich, automatisch geöffnetes Popup mit „Speichern?“ bzw. „Passwort für *Name* aktualisieren?“. Zusätzlich ein unaufdringlicher Hinweis in der Seite ohne Daten, dessen Klick nur das Popup öffnet.
 - „Nie für diese Seite“ wird im Kontotresor gespeichert.

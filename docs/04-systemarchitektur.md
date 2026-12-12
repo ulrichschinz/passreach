@@ -1,6 +1,8 @@
 # 04 — Systemarchitektur: Welche Software entsteht
 
 > **Hinweis:** Protokoll, API und Datenformate sind in `08-protokoll-praezisierung.md` verbindlich festgelegt (Vorrang bei Widerspruch). Produktumfang und Abläufe stehen in `07`, die Gestaltung in `09`.
+>
+> **Änderungen durch SCR-02** (2026-12-12, `docs/scr/SCR-02-matching-and-fill-rules.md`): §6.2 Regel 2 (Passwort nur in Felder, die beim Füllen `type=password` sind, ADR 0207) und neue Regel 3a (Ziel des Formulars, ADR 0205).
 
 Vom Groben ins Detail: §1 nennt alle Produkte, §2 die gemeinsame Technik, §3–§8 beschreiben jede Komponente, §9 den Betrieb mit Tailscale.
 
@@ -214,8 +216,10 @@ manifest.json  (Chromium: MV3 service_worker; Firefox: MV3 background.scripts, g
 
 ### 6.2 Sicherheitsregeln (aus research/03 und /07)
 1. **Ausfüllen nur nach Nutzeraktion in vertrauenswürdiger UI:** Popup, Seitenleiste, Tastenkürzel, Kontextmenü. Statt eines Inline-Menüs gibt es die **Feldmarke**: ein Zeichen im Eingabefeld ohne Daten, dessen Klick nur das Popup öffnet (`07` §4.2, `09` §6.4). Geheimnisse erscheinen nie im Seiten-DOM, bevor der Nutzer im Popup gewählt hat.
-2. Der Background entscheidet pro **Frame** anhand des vom Browser gelieferten `sender.origin`/`frameId`. Unmittelbar vor dem Füllen wird erneut geprüft: Tab im Vordergrund, Origin unverändert.
+2. Der Background entscheidet pro **Frame** anhand des vom Browser gelieferten `sender.origin`/`frameId`. Unmittelbar vor dem Füllen wird erneut geprüft: Tab im Vordergrund, Origin unverändert, und jedes Zielfeld wird neu klassifiziert. Ein Passwort (auch ein neues Passwort) wird nur in ein Feld geschrieben, das **in diesem Moment** `type=password` ist (TOTP-Codes sind nicht betroffen); sonst wird das ganze Füllen abgelehnt, das Popup nennt den Grund und bietet Kopieren an. Das gilt auch, wenn der Nutzer selbst „Passwort anzeigen“ eingeschaltet hat oder die Seite ein `type=text`-Feld per CSS maskiert (SCR-02, ADR 0207).
 3. Kein Ausfüllen in opake/sandboxed Origins und kein automatisches Füllen beim Laden. Fremd-Origin-iframes nur mit expliziter Bestätigung, die den Host nennt.
+
+   **3a. Ziel des Formulars** (SCR-02, ADR 0205): Vor einem Login-Füllen bestimmt das Content-Script das tatsächliche Absendeziel — `formaction` der Standard-Absendeschaltfläche, sonst das `action`-Attribut des Formulars, aufgelöst gegen die Dokument-URL. Attribute werden über die Prototypen gelesen (`Element.prototype.getAttribute.call`), nie über überschreibbare Eigenschaften wie `form.action`. Hat das Ziel einen anderen **registrierbaren Domainnamen** als der Frame (PSL, `08` §6), verlangt das Füllen eine Bestätigung, die den Ziel-Host nennt (`cross-origin-form-action`); ist das Ziel zusätzlich `http`, sagt sie auch, dass die Verbindung nicht verschlüsselt ist. Ziele derselben Site (`www.shop.test` → `accounts.shop.test`) füllen ohne Bestätigung, außer das Ziel ist `http` auf einer `https`-Seite: dann die Warnung `insecure-scheme` mit dem Ziel-Origin (`08` §6 „Füllen auf `http` nur mit Warnung“ gilt für das Ziel des Passworts, nicht nur für die Seite). Erst zur Laufzeit bekannte Ziele (`fetch`, per Skript gesetzte `action`) sind nicht erfasst.
 4. Nachrichten werden über den Browser-Sender authentisiert, nie über Payload-Felder. Content-Scripts erhalten nur das konkrete Füll-Payload.
 5. Host-Permissions: `activeTab` + `scripting` reichen für das Füllen im Hauptframe und in gleich-originären Frames. **`activeTab` erreicht keine fremd-originären iframes** (verifiziert); für eingebettete Login-Frames wird die Host-Berechtigung der Frame-Domain gezielt nachgefragt. „Überall“-Rechte gibt es nur optional für die Speichern-Erkennung (D-11). Den Server-Origin fragt die Extension als feste optionale Berechtigung an; diese dient auch als RP-ID für PRF-Entsperren.
 6. `storage.session` nur für Trusted Contexts, kein `web_accessible_resources`-Fingerprinting (`use_dynamic_url`).
