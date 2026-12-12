@@ -22,7 +22,7 @@ for t in "${targets[@]}"; do
     set -- $t
     mkdir -p "corpus/$1" "seeds/$1" "artifacts/$1"
     (cargo "+$nightly" fuzz run -O "$1" "corpus/$1" "seeds/$1" -- \
-        -max_total_time="$secs" -max_len="$2" -malloc_limit_mb=64 -print_final_stats=1 \
+        -max_total_time="$secs" -max_len="$2" -malloc_limit_mb=64 -print_final_stats=1 -dict=cbor.dict -use_value_profile=1 \
         > "logs/$1.log" 2>&1; echo "$1 exit $?" >> logs/exit.txt) &
 done
 wait

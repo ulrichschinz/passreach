@@ -7,6 +7,43 @@ SPDX-License-Identifier: MPL-2.0
 
 Long runs of `just fuzz-long` (ADR 0525, ADR 0306 criterion 3, `05` §2.5). Newest first.
 
+## 2026-12-12 — planted-bug check after critique round 1
+
+`plant-check.sh` weakens the shortest-form check of `src/cbor.rs` and runs every target on a
+scratch copy of its committed corpus with the spec seeds, `cbor.dict` and `-use_value_profile=1`
+(the committed corpora are not changed; `cbor.rs` is restored on exit). Code: this branch after
+the critique-round-1 fixes (tight size bounds, new rule checks, secret types). Same machine and
+toolchain as below.
+
+| Target | `w4`: 4-byte width only, 300 s (s to find) | `all`: every width, 60 s (s to find) |
+|---|---:|---:|
+| account | 3 | 0 |
+| api | 3 | 1 |
+| common | 30 | 1 |
+| differential | 2 | 1 |
+| item | 3 | 1 |
+| session | 15 | 1 |
+| structured | 1 | 1 |
+| vault | 3 | 1 |
+
+- `all` is found from the seeds: the spec's encoding vectors contain non-shortest heads of the
+  1- and 2-byte widths. `w4` is the real test: no seed has a 4-byte non-shortest head, so the
+  fuzzer builds one. In critique round 1 `common`, `item` and `api` missed a planted
+  non-shortest acceptance within 90 s; with the dictionary (heads in every width, head prefixes
+  that widen a small integer in one insertion) and value profiling every target finds `w4`
+  within the five minutes of `just fuzz-short`. `session` is the slowest and varies: 15 s and
+  65 s in two 300 s runs, not found in two 90 s runs (its structures are mostly fixed-size, so
+  few positions take a widened head within their size bound).
+- `wide` (8-byte width) is masked for most fixed-size structures by the size bounds of
+  ADR 0522: a widened head adds 8 bytes and the input exceeds `MAX_BYTES`, so `session` cannot
+  find it there; the other targets find it within 50 s.
+- `structured` now also runs its canonical encodings through all 129 decoders and requires every
+  decoder to reject the single-defect encoding; reading the `REPORT` variable once instead of on
+  every input raised its rate from 531 to about 2 400 exec/s.
+- The committed corpora now hold a valid instance of every structure of each target's family
+  (`make-seeds.py --corpus`, checked by `tests/fuzz_corpus.rs`); 202 (target, structure) pairs
+  were missing before.
+
 ## 2026-12-12 — C-02 acceptance run, one hour per target
 
 - Code: `crates/pr-format/src` as of commit `a3290bc` (unchanged since), on top of `main` `1da4e74`.

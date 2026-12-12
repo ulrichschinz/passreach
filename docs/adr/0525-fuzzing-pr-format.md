@@ -21,14 +21,26 @@ asks for a fuzzer per structure (134 structures).
   decoder never accepts what the profile rejects. Plus `differential`
   (profile verdict against a minicbor-based validator, ADR 0306) and
   `structured` (the F-03f reviewer's generator with its own encoder and
-  single-defect injection: the independent oracle).
+  single-defect injection: the independent oracle). `structured` also
+  passes its canonical encoding through the round-trip oracle of all 129
+  decoders and requires every decoder to reject the one with a defect.
 - `-max_len` per target follows the largest realistic structure of the
   family (8–64 KiB; 4 KiB for `structured`). The 500-op and size limits
   above that are covered by unit tests and spec vectors.
 - Seeds are generated from the spec vectors (`make-seeds.py`, not
   committed). The corpora are minimised with `cargo fuzz cmin` after a long
   run and committed under `fuzz/corpus/`; binary files get their licence
-  from `REUSE.toml`.
+  from `REUSE.toml`. After `cmin`, `make-seeds.py --corpus` adds the valid
+  spec vectors back (`spec-<hash>`), so every target's committed corpus
+  holds a valid instance of each structure of its family;
+  `tests/fuzz_corpus.rs` fails otherwise.
+- Every run uses `fuzz/cbor.dict` (CBOR heads in every width, indefinite
+  lengths, floats, simple values, tags, the spec's struct types) and
+  `-use_value_profile=1`. `fuzz/plant-check.sh` weakens the shortest-form
+  check and requires every target to find it; results in `RESULTS.md`.
+- The fuzz workspace's lockfile is vetted in its own cargo-vet store
+  (`fuzz/supply-chain/`, safe-to-run); `just vet` checks it. CI uploads
+  `artifacts/` and `logs/` of a failed run (ADR 0527).
 - `just fuzz-long [seconds]` runs all eight targets in parallel (default
   one hour) and fails on any finding; `just fuzz-short` (five minutes per
   target) runs in CI. Results of each long run go to `fuzz/RESULTS.md`.

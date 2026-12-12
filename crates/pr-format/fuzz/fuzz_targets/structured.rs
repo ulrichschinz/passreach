@@ -8,9 +8,21 @@
 //! verdicts: canonical => accepted iff within depth (spec `protocol.md` §2.1 rule 8);
 //! defect => rejected; as an ItemBody unknown value => preserved byte-identically across
 //! modify. Map keys follow profile rule 5: all unsigned integers or all 16-byte ids.
+//!
+//! Every structure decoder sees both encodings too: the canonical one goes through the
+//! round-trip oracle of all 129 decoders (`pr_format_fuzz::check`), and the one with a
+//! defect must be rejected by every decoder, so a decoder that skips part of the profile
+//! is caught on any shape, not only as an `ItemBody` value.
 use libfuzzer_sys::arbitrary::{Result as AResult, Unstructured};
 use libfuzzer_sys::fuzz_target;
-use pr_format::{ItemBody, Wire, validate};
+use pr_format::{ItemBody, Roundtrip, STRUCTURES, Wire, roundtrip, validate};
+use std::sync::OnceLock;
+
+/// `REPORT` set: print what each input did (read once, not per execution).
+fn report() -> bool {
+    static REPORT: OnceLock<bool> = OnceLock::new();
+    *REPORT.get_or_init(|| std::env::var_os("REPORT").is_some())
+}
 
 #[derive(Debug, Clone)]
 enum V {
@@ -328,6 +340,7 @@ fn run(u: &mut Unstructured) -> AResult<()> {
         "canonical value verdict {r:?} depth {}",
         depth(&v, 1)
     );
+    pr_format_fuzz::check(STRUCTURES, &good);
 
     // As unknown ItemBody value under key 20, after the required keys 1, 2, 3, 10, 11
     let mut body = BODY_PREFIX.to_vec();
@@ -382,7 +395,7 @@ fn run(u: &mut Unstructured) -> AResult<()> {
     };
     let mut bad = Vec::new();
     enc(&v, &mut c, &mut bad);
-    if std::env::var_os("REPORT").is_some() {
+    if report() {
         eprintln!(
             "REPORT applied={} defect={:?} within={}",
             c.applied, defect, within
@@ -402,6 +415,12 @@ fn run(u: &mut Unstructured) -> AResult<()> {
             ItemBody::decode(&body).is_err(),
             "defect {defect:?} accepted in body"
         );
+        for name in STRUCTURES {
+            assert!(
+                matches!(roundtrip(name, &bad), Some(Roundtrip::Rejected(_))),
+                "defect {defect:?} accepted by {name}"
+            );
+        }
     } else {
         assert_eq!(bad, good);
     }
