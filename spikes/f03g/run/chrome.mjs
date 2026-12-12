@@ -115,7 +115,7 @@ async function quota() {
 
 async function contentScriptAccess() {
   log("content-script access");
-  await send({ op: "unlock", variant: "wrap-offscreen" });
+  await send({ op: "unlock", variant: "split-offscreen" });
   const server = await startPageServer();
   const out = {};
   try {
@@ -134,7 +134,7 @@ async function contentScriptAccess() {
 
 async function variants() {
   log(`variants: ${RESTARTS} forced restarts each`);
-  const names = ["plain-session", "split-offscreen", "wrap-offscreen", "wrap-idb", "wrap-memory", "split-memory"];
+  const names = ["plain-session", "split-offscreen", "wrap-offscreen", "wrap-idb", "split-idb", "wrap-memory", "split-memory"];
   const out = {};
   // Baseline: restart cost with no slot at all.
   await send({ op: "lock" });
@@ -186,7 +186,7 @@ async function variants() {
 async function idle(withPort) {
   const label = withPort ? "idleWithOpenPort" : "idle";
   log(label);
-  const u = (await send({ op: "unlock", variant: "wrap-offscreen" })).reply;
+  const u = (await send({ op: "unlock", variant: "split-offscreen" })).reply;
   await send({ op: "bump" });
   await send({ op: "alarm", name: `wake-${label}`, delayInMinutes: 0.75 });
   if (withPort) {
@@ -258,7 +258,7 @@ async function offscreenReasons() {
   log("offscreen reasons");
   const out = {};
   await send({ op: "lock" });
-  for (const reason of ["AUDIO_PLAYBACK", "WORKERS"]) {
+  for (const reason of ["AUDIO_PLAYBACK", "WORKERS", "CLIPBOARD"]) {
     await send({ op: "offscreenClose" });
     await send({ op: "offscreenCreate", reason });
     const t0 = Date.now();
@@ -286,7 +286,7 @@ async function memory() {
   await send({ op: "offscreenClose" });
   await sleep(2000);
   out.withoutOffscreen = { extensionProcesses: extensionProcesses(), totalRssKiB: sum(processTree(profile)) };
-  await send({ op: "unlock", variant: "wrap-offscreen" });
+  await send({ op: "unlock", variant: "split-offscreen" });
   await sleep(2000);
   out.withOffscreen = {
     extensionProcesses: extensionProcesses(),
@@ -305,32 +305,53 @@ async function diskCheckAndBrowserRestart() {
   const m = { session: newMarker("SESS"), local: newMarker("LOCAL"), idb: newMarker("IDB") };
   const plain = (await send({ op: "unlock", variant: "plain-session" })).reply;
   await send({ op: "markers", ...m });
-  // The plain-session URK stays in storage.session; then a wrap-idb unlock
-  // puts its wrapping key into IndexedDB (and replaces the slot).
-  const plainUrk = plain.urkHex;
+  // The plain-session URK is copied to a second storage.session key so that
+  // it stays there while the slot is replaced below.
   const plainKeep = newMarker("PLAINURK");
-  await tab.evaluate(`chrome.storage.session.set({ plain_urk_copy: ${JSON.stringify(plainUrk)}, plain_marker: ${JSON.stringify(plainKeep)} })`);
-  const idb = (await send({ op: "unlock", variant: "wrap-idb" })).reply;
+  await tab.evaluate(`chrome.storage.session.set({ plain_urk_copy: ${JSON.stringify(plain.urkHex)}, plain_marker: ${JSON.stringify(plainKeep)} })`);
+  // wrap-idb puts a wrapping key into IndexedDB; the next unlock (split-idb)
+  // deletes it again and stores share B there instead.
+  const wrap = (await send({ op: "unlock", variant: "wrap-idb" })).reply;
+  await sleep(5000);
+  // Is the "non-extractable" CryptoKey stored in IndexedDB on disk?
+  const wrapIdb = searchTree(profile, {
+    wrapKeyRaw: Buffer.from(wrap.wrapKeyHex, "hex"),
+    wrapKeyHex: wrap.wrapKeyHex,
+    wrapUrkRaw: Buffer.from(wrap.urkHex, "hex"),
+    wrapUrkHex: wrap.urkHex,
+    wrapSlotCt: wrap.slot.ct,
+  });
+  log(`  wrap-idb unlocked: ${fmtHits(wrapIdb.hits)}`);
+  const split = (await send({ op: "unlock", variant: "split-idb" })).reply;
   await sleep(5000);
   const needles = {
     sessionMarker: m.session,
-    sessionPlainUrkHex: plainUrk,
+    sessionPlainUrkHex: plain.urkHex,
     sessionMarker2: plainKeep,
     localMarker: m.local,
     idbMarker: m.idb,
-    wrapIdbKeyRaw: Buffer.from(idb.wrapKeyHex, "hex"),
-    wrapIdbKeyHex: idb.wrapKeyHex,
-    wrapIdbUrkRaw: Buffer.from(idb.urkHex, "hex"),
-    wrapIdbUrkHex: idb.urkHex,
-    wrapIdbSlotCt: idb.slot.ct,
+    deletedWrapKeyRaw: Buffer.from(wrap.wrapKeyHex, "hex"),
+    wrapUrkRaw: Buffer.from(wrap.urkHex, "hex"),
+    wrapUrkHex: wrap.urkHex,
+    wrapSlotCt: wrap.slot.ct,
+    splitShareBRaw: Buffer.from(split.shareB, "hex"),
+    splitShareAHex: split.shareA,
+    splitUrkRaw: Buffer.from(split.urkHex, "hex"),
+    splitUrkHex: split.urkHex,
   };
   const out = { what: "every regular file below the --user-data-dir, needles as UTF-8 and UTF-16LE (strings) or raw bytes" };
+  out.wrapIdbUnlocked = wrapIdb;
   out.whileRunning = searchTree(profile, needles);
+  await send({ op: "lock" });
+  await sleep(5000);
+  out.afterLock = searchTree(profile, needles);
+  // Unlocked again before exit, so that the restart below finds an orphaned
+  // share B in IndexedDB without its storage.session half.
+  await send({ op: "unlock", variant: "split-idb" });
   const offscreenBefore = (await contexts()).includes("OFFSCREEN_DOCUMENT");
   await closeChrome(browser);
   out.afterExit = searchTree(profile, needles);
-  log(`  running: ${fmtHits(out.whileRunning.hits)}`);
-  log(`  exited:  ${fmtHits(out.afterExit.hits)}`);
+  for (const k of ["whileRunning", "afterLock", "afterExit"]) log(`  ${k}: ${fmtHits(out[k].hits)}`);
   results.disk = out;
 
   log("browser restart");
@@ -342,7 +363,7 @@ async function diskCheckAndBrowserRestart() {
     offscreenBefore,
     sessionKeysAfter: Object.keys(sess),
     localAfter: Object.keys(await tab.evaluate("f03g.local()")),
-    idbWrapKeyStillThere: (await send({ op: "idbHasKey" })).reply.hasKey,
+    idbShareOrKeyStillThere: (await send({ op: "idbHasKey" })).reply.hasKey,
     status: (await send({ op: "status" })).reply.restore,
     contexts: await contexts(),
   };
@@ -360,7 +381,7 @@ async function reloadAndUpdate() {
     ["update", "1.0.1"],
   ]) {
     log(label);
-    const u = (await send({ op: "unlock", variant: "wrap-offscreen" })).reply;
+    const u = (await send({ op: "unlock", variant: "split-offscreen" })).reply;
     await tab.evaluate("chrome.storage.session.set({ survivor: 'x' })");
     if (version) buildExtension("chrome", extDir, { version });
     await browser.cdp.send("Extensions.loadUnpacked", { path: extDir });
@@ -375,7 +396,7 @@ async function reloadAndUpdate() {
       sameUrk: s.reply.urkHex === u.urkHex,
       restore: s.reply.restore,
       contexts: await contexts(),
-      idbWrapKeyStillThere: (await send({ op: "idbHasKey" })).reply.hasKey,
+      idbShareOrKeyStillThere: (await send({ op: "idbHasKey" })).reply.hasKey,
     };
   }
   results.reloadAndUpdate = out;

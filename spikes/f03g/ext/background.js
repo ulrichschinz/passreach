@@ -61,13 +61,13 @@ async function offscreenContexts() {
   if (!HAS_OFFSCREEN) return [];
   return api.runtime.getContexts({ contextTypes: ["OFFSCREEN_DOCUMENT"] });
 }
-async function ensureOffscreen(reason = "WORKERS") {
+async function ensureOffscreen(reason = "CLIPBOARD") {
   if ((await offscreenContexts()).length > 0) return false;
   await api.offscreen.createDocument({
     url: "offscreen.html",
     reasons: [reason],
     justification:
-      "Holds the second half of the vault key so that a service-worker restart does not lock the vault (PassReach F-03g spike).",
+      "Clears the clipboard after a timeout and holds the second half of the vault key so that a service-worker restart does not lock the vault (PassReach F-03g spike).",
   });
   return true;
 }
@@ -83,6 +83,7 @@ async function toOffscreen(msg) {
 //   plain-session    control: URK in storage.session as is (Bitwarden today)
 //   split-offscreen  (a) Chrome: share A in storage.session, B in offscreen
 //   split-memory     (a) Firefox: share A in storage.session, B here only
+//   split-idb        (a') share A in storage.session, B (raw bytes) in IndexedDB
 //   wrap-offscreen   (b) AES-GCM key (non-extractable) in offscreen, blob in session
 //   wrap-idb         (b') AES-GCM key (non-extractable) in IndexedDB, blob in session
 //   wrap-memory      (c) AES-GCM key (non-extractable) here only, blob in session
@@ -128,6 +129,15 @@ async function unlock(variant) {
       out.shareB = hex(memPart);
       break;
     }
+    case "split-idb": {
+      const a = rand(32);
+      const b = xor(k, a);
+      await idbPut("shareB", b);
+      slot = { variant, a: hex(a) };
+      out.shareA = hex(a);
+      out.shareB = hex(b);
+      break;
+    }
     case "wrap-offscreen": {
       await ensureOffscreen();
       const r = await toOffscreen({ op: "wrap", urk: hex(k) });
@@ -167,6 +177,7 @@ async function lock() {
   await api.storage.session.remove("slot");
   if ((await offscreenContexts()).length > 0) await toOffscreen({ op: "wipe" });
   await idbDel("wrapKey");
+  await idbDel("shareB");
 }
 
 let restoreInfo = { state: "pending" };
@@ -185,6 +196,12 @@ async function restore() {
           const r = await toOffscreen({ op: "getShare" });
           if (r?.share) k = xor(unhex(slot.a), unhex(r.share));
           else why = `share B unavailable: ${JSON.stringify(r)}`;
+          break;
+        }
+        case "split-idb": {
+          const b = await idbGet("shareB");
+          if (b) k = xor(unhex(slot.a), b);
+          else why = "no share B in IndexedDB";
           break;
         }
         case "split-memory":
@@ -341,7 +358,9 @@ async function handle(msg) {
     case "offscreenPing":
       return toOffscreen({ op: "ping" });
     case "idbHasKey":
-      return { hasKey: (await idbGet("wrapKey")) !== undefined };
+      return {
+        hasKey: (await idbGet("wrapKey")) !== undefined || (await idbGet("shareB")) !== undefined,
+      };
     case "reload":
       setTimeout(() => api.runtime.reload(), 50);
       return { ok: true };

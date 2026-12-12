@@ -78,6 +78,15 @@ export function searchTree(dir, needles) {
         } catch {
           continue;
         }
+        // Firefox keeps session-restore and similar files as mozLz4; search
+        // their decompressed content too.
+        if (buf.subarray(0, 8).toString("latin1") === "mozLz40\0") {
+          try {
+            buf = Buffer.concat([buf, lz4Block(buf.subarray(12), buf.readUInt32LE(8))]);
+          } catch {
+            // keep the raw bytes
+          }
+        }
         files += 1;
         bytes += buf.length;
         for (const { name, forms } of pats) {
@@ -88,6 +97,30 @@ export function searchTree(dir, needles) {
   };
   walk(dir);
   return { hits, files, bytes };
+}
+
+// LZ4 block decompression (enough for mozLz4 files).
+function lz4Block(src, size) {
+  const out = Buffer.alloc(size);
+  let i = 0;
+  let o = 0;
+  while (i < src.length) {
+    const token = src[i++];
+    let lit = token >> 4;
+    if (lit === 15) for (let b = 255; b === 255; lit += b) b = src[i++];
+    src.copy(out, o, i, i + lit);
+    i += lit;
+    o += lit;
+    if (i >= src.length) break;
+    const off = src[i] | (src[i + 1] << 8);
+    i += 2;
+    let len = token & 15;
+    if (len === 15) for (let b = 255; b === 255; len += b) b = src[i++];
+    len += 4;
+    for (let k = 0; k < len; k++) out[o + k] = out[o - off + k];
+    o += len;
+  }
+  return out.subarray(0, o);
 }
 
 // Process tree below the process whose command line contains `needle`
