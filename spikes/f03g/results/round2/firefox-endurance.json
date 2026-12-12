@@ -1,0 +1,790 @@
+{
+  "browser": "firefox",
+  "test": "endurance memory-keepalive",
+  "minutes": 120,
+  "started": "2026-12-12T11:35:45.998Z",
+  "version": "162.0",
+  "unlock": {
+    "instance": "4607c199-167c-4736-9e9c-852eaa180a5b",
+    "pinSet": true,
+    "pepperHolder": "none"
+  },
+  "hold": {
+    "durationMs": 7204574,
+    "rdpPolls": 1439,
+    "backgroundStates": [
+      {
+        "s": "RUNNING",
+        "atMs": 5005
+      }
+    ],
+    "stoppedEver": false,
+    "heartbeatSamples": 120,
+    "heartbeatInstances": [
+      "4607c199-167c-4736-9e9c-852eaa180a5b"
+    ],
+    "heartbeatMaxAgeMs": 19979,
+    "lastHeartbeatN": 360,
+    "heartbeats": [
+      {
+        "atMs": 60108,
+        "n": 3,
+        "ageMs": 234,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 120183,
+        "n": 6,
+        "ageMs": 308,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 180259,
+        "n": 9,
+        "ageMs": 380,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 240318,
+        "n": 12,
+        "ageMs": 439,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 300411,
+        "n": 15,
+        "ageMs": 532,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 360500,
+        "n": 18,
+        "ageMs": 615,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 420585,
+        "n": 21,
+        "ageMs": 700,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 480685,
+        "n": 24,
+        "ageMs": 799,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 540792,
+        "n": 27,
+        "ageMs": 901,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 600865,
+        "n": 30,
+        "ageMs": 974,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 660939,
+        "n": 33,
+        "ageMs": 1046,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 721023,
+        "n": 36,
+        "ageMs": 1126,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 781083,
+        "n": 39,
+        "ageMs": 1180,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 841193,
+        "n": 42,
+        "ageMs": 1286,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 901295,
+        "n": 45,
+        "ageMs": 1383,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 961444,
+        "n": 48,
+        "ageMs": 1524,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 1021554,
+        "n": 51,
+        "ageMs": 1631,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 1081682,
+        "n": 54,
+        "ageMs": 1703,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 1141815,
+        "n": 57,
+        "ageMs": 1844,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 1201877,
+        "n": 60,
+        "ageMs": 1905,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 1261966,
+        "n": 63,
+        "ageMs": 1991,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 1322022,
+        "n": 66,
+        "ageMs": 2045,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 1382163,
+        "n": 69,
+        "ageMs": 2182,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 1442279,
+        "n": 72,
+        "ageMs": 2295,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 1502455,
+        "n": 75,
+        "ageMs": 2468,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 1562534,
+        "n": 78,
+        "ageMs": 2543,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 1622608,
+        "n": 81,
+        "ageMs": 2615,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 1682772,
+        "n": 84,
+        "ageMs": 2778,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 1742860,
+        "n": 87,
+        "ageMs": 2854,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 1802942,
+        "n": 90,
+        "ageMs": 2934,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 1863004,
+        "n": 93,
+        "ageMs": 2993,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 1923096,
+        "n": 96,
+        "ageMs": 3082,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 1983179,
+        "n": 99,
+        "ageMs": 3163,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 2043301,
+        "n": 102,
+        "ageMs": 3278,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 2103406,
+        "n": 105,
+        "ageMs": 3382,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 2163503,
+        "n": 108,
+        "ageMs": 3474,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 2223616,
+        "n": 111,
+        "ageMs": 3586,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 2283677,
+        "n": 114,
+        "ageMs": 3645,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 2343733,
+        "n": 117,
+        "ageMs": 3699,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 2403816,
+        "n": 120,
+        "ageMs": 3781,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 2463866,
+        "n": 123,
+        "ageMs": 3828,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 2523935,
+        "n": 126,
+        "ageMs": 3896,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 2584011,
+        "n": 129,
+        "ageMs": 3966,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 2644072,
+        "n": 132,
+        "ageMs": 4025,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 2704128,
+        "n": 135,
+        "ageMs": 4079,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 2764188,
+        "n": 138,
+        "ageMs": 4137,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 2824238,
+        "n": 141,
+        "ageMs": 4187,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 2884298,
+        "n": 144,
+        "ageMs": 4247,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 2944348,
+        "n": 147,
+        "ageMs": 4294,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 3004413,
+        "n": 150,
+        "ageMs": 4359,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 3064468,
+        "n": 153,
+        "ageMs": 4413,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 3124521,
+        "n": 156,
+        "ageMs": 4464,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 3184572,
+        "n": 159,
+        "ageMs": 4515,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 3244626,
+        "n": 162,
+        "ageMs": 4568,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 3304710,
+        "n": 165,
+        "ageMs": 4650,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 3364778,
+        "n": 168,
+        "ageMs": 4713,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 3424838,
+        "n": 171,
+        "ageMs": 4769,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 3484905,
+        "n": 174,
+        "ageMs": 4834,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 3544971,
+        "n": 177,
+        "ageMs": 4900,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 3600050,
+        "n": 179,
+        "ageMs": 19979,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 3660109,
+        "n": 183,
+        "ageMs": 37,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 3720162,
+        "n": 186,
+        "ageMs": 90,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 3780218,
+        "n": 189,
+        "ageMs": 146,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 3840261,
+        "n": 192,
+        "ageMs": 188,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 3900353,
+        "n": 195,
+        "ageMs": 280,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 3960450,
+        "n": 198,
+        "ageMs": 373,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 4020549,
+        "n": 201,
+        "ageMs": 472,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 4080659,
+        "n": 204,
+        "ageMs": 581,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 4140740,
+        "n": 207,
+        "ageMs": 656,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 4200807,
+        "n": 210,
+        "ageMs": 723,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 4260882,
+        "n": 213,
+        "ageMs": 798,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 4320991,
+        "n": 216,
+        "ageMs": 907,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 4381045,
+        "n": 219,
+        "ageMs": 958,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 4441105,
+        "n": 222,
+        "ageMs": 1014,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 4501169,
+        "n": 225,
+        "ageMs": 1071,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 4561260,
+        "n": 228,
+        "ageMs": 1161,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 4621319,
+        "n": 231,
+        "ageMs": 1215,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 4681377,
+        "n": 234,
+        "ageMs": 1273,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 4741434,
+        "n": 237,
+        "ageMs": 1329,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 4801492,
+        "n": 240,
+        "ageMs": 1386,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 4861548,
+        "n": 243,
+        "ageMs": 1441,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 4921620,
+        "n": 246,
+        "ageMs": 1510,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 4981731,
+        "n": 249,
+        "ageMs": 1613,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 5041813,
+        "n": 252,
+        "ageMs": 1682,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 5101890,
+        "n": 255,
+        "ageMs": 1757,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 5161962,
+        "n": 258,
+        "ageMs": 1829,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 5222036,
+        "n": 261,
+        "ageMs": 1902,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 5282115,
+        "n": 264,
+        "ageMs": 1980,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 5342196,
+        "n": 267,
+        "ageMs": 2060,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 5402272,
+        "n": 270,
+        "ageMs": 2135,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 5462349,
+        "n": 273,
+        "ageMs": 2211,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 5522423,
+        "n": 276,
+        "ageMs": 2284,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 5582502,
+        "n": 279,
+        "ageMs": 2362,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 5642577,
+        "n": 282,
+        "ageMs": 2437,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 5702653,
+        "n": 285,
+        "ageMs": 2512,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 5762720,
+        "n": 288,
+        "ageMs": 2578,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 5822797,
+        "n": 291,
+        "ageMs": 2655,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 5882870,
+        "n": 294,
+        "ageMs": 2726,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 5942941,
+        "n": 297,
+        "ageMs": 2797,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 6003015,
+        "n": 300,
+        "ageMs": 2870,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 6063093,
+        "n": 303,
+        "ageMs": 2947,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 6123166,
+        "n": 306,
+        "ageMs": 3020,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 6183238,
+        "n": 309,
+        "ageMs": 3090,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 6243322,
+        "n": 312,
+        "ageMs": 3173,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 6303399,
+        "n": 315,
+        "ageMs": 3250,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 6363469,
+        "n": 318,
+        "ageMs": 3319,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 6423545,
+        "n": 321,
+        "ageMs": 3394,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 6483617,
+        "n": 324,
+        "ageMs": 3465,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 6543695,
+        "n": 327,
+        "ageMs": 3542,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 6603766,
+        "n": 330,
+        "ageMs": 3613,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 6663840,
+        "n": 333,
+        "ageMs": 3686,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 6723911,
+        "n": 336,
+        "ageMs": 3756,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 6783989,
+        "n": 339,
+        "ageMs": 3833,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 6844064,
+        "n": 342,
+        "ageMs": 3908,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 6904142,
+        "n": 345,
+        "ageMs": 3985,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 6964214,
+        "n": 348,
+        "ageMs": 4056,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 7024286,
+        "n": 351,
+        "ageMs": 4127,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 7084357,
+        "n": 354,
+        "ageMs": 4198,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 7144434,
+        "n": 357,
+        "ageMs": 4273,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      },
+      {
+        "atMs": 7204517,
+        "n": 360,
+        "ageMs": 4356,
+        "instance": "4607c199-167c-4736-9e9c-852eaa180a5b"
+      }
+    ],
+    "after": {
+      "sameInstance": true,
+      "unlocked": true,
+      "sameUrk": true,
+      "keepalive": true
+    }
+  },
+  "diskWhileUnlocked": {
+    "hits": {
+      "urkRaw": [],
+      "urkHex": [],
+      "pinCtRaw": []
+    },
+    "files": 65,
+    "bytes": 38122584
+  },
+  "idleLock": {
+    "backgroundStoppedAfterMs": 30005,
+    "stoppedAfterFollowUpPingMs": null,
+    "slotLeft": false,
+    "pinSlotLeft": true,
+    "wrongPin": "wrong PIN",
+    "pinReunlock": {
+      "ok": true,
+      "sameUrk": true,
+      "newInstance": true,
+      "keepaliveRunning": true,
+      "ms": 3
+    }
+  },
+  "pageDeath": {
+    "unlockedAfterRestart": false,
+    "why": "in-memory part lost with the previous background instance",
+    "pinSlotSurvived": true,
+    "pinReunlock": {
+      "ok": true,
+      "sameUrk": true
+    }
+  },
+  "finished": "2026-12-12T13:36:24.283Z"
+}

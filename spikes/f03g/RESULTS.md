@@ -4,7 +4,7 @@ Date: 2026-12-12, revised after security critique round 1. Decision note:
 `docs/adr/0310-extension-key-holding.md`.
 Raw data: `results/round2/` (this revision) and `results/round1/` (first run, kept for
 comparison; its variant choices are superseded). Every number below is taken from these
-files, produced by the commands in §11.
+files, produced by the commands in §12.
 
 ## 1. Outcome
 
@@ -27,11 +27,11 @@ screen-lock signal; the idle lock replaces it (accepted, §10).
 | Round 1 | Round 2 | Why |
 |---|---|---|
 | Worker ↔ offscreen over `runtime.sendMessage` / `runtime.onMessage` | `clients.matchAll()` + `Client.postMessage` with a fresh `MessagePort`; no `runtime.onMessage` in the offscreen document | runtime messages are a broadcast: share B reached every extension page, content-script messages reached the holder |
-| Offscreen script as a module, globals reachable | classic script first in `<head>`, closure, frozen intrinsics, first capturing listener, `isTrusted` and `source.scriptURL` checks | an extension page could hook the offscreen realm via `getViews()` |
+| Offscreen holder as a deferred module with no realm hardening | classic script first in `<head>`, closure, frozen intrinsics, first capturing listener, `isTrusted` and `source.scriptURL` checks | an extension page could hook the offscreen realm via `getViews()` |
 | Mismatch / missing half: lock | lock **and** delete both halves; also at start without A (orphan B) | nothing usable may stay behind |
 | Firefox: share B in IndexedDB (on disk) | URK only in memory, kept alive by a keepalive | owner decision: nothing on disk |
 | No PIN slot in the probe | PIN slot; Chrome pepper derived inside the offscreen document | owner decision |
-| Every message raced the restore | every message waits for the restore | a failing restore could wipe a fresh unlock |
+| Only `status` waited for the restore | every message waits for the restore | a failing restore could wipe a fresh unlock |
 
 Dropped variants (data in `results/round1/`): wrap-offscreen, wrap-idb, wrap-memory.
 
@@ -75,8 +75,8 @@ Dropped variants (data in `results/round1/`): wrap-offscreen, wrap-idb, wrap-mem
 **Firefox 162: idle unload is not consistent.** The page stopped 30.0–30.2 s after its last
 event in some episodes (idle test, `persistent` test, the woken page in `wakeIdle`), 37.5 s
 in one, and in others it was still running 45–90 s after the last event (`wakeIdle`:
-running page and page after its next event not stopped within 45 s; endurance: not stopped
-within 90 s after the idle lock; a timers-only task neither finished nor was the page
+running page and page after its next event not stopped within 45 s; the 2-minute endurance check: not stopped
+within 90 s after the idle lock, while after the 2-hour run it stopped 30.0 s after it; a timers-only task neither finished nor was the page
 reported stopped). In a manual diagnosis a page woken by a message did not stop until 30 s
 after the *following* message. We did not find the rule. **Consequence: nothing may rely on
 the page unloading.** Every lock wipes the URK itself and stops the keepalive; whether the
@@ -111,7 +111,7 @@ time. Not covered: OS swap and hibernation files, crash dumps.
 | Share B (raw, hex), Chrome | – / – / – | n/a |
 | PIN slot ciphertext | – / – / – | – / – / – / – |
 | `storage.session` marker and plain URK copy | – / – / – | – / – / – / n/a |
-| split-idb share B (rejected; positive control) | found (IndexedDB) / – / – (round 1 the same) | found / found 5 s after deletion / gone after exit |
+| split-idb share B (rejected; positive control; deleted by the next unlock) | found while held / – after deletion / – | found while held / **still found** after deletion (also after lock) / gone after exit |
 
 "–" = not found in any file. Firefox SIGKILL: 5 processes killed 3 s after unlock with a PIN
 slot, then 78 files / 50 MB searched.
@@ -176,7 +176,19 @@ A forced stop is what the keepalive cannot prevent; for memory-keepalive the res
 runner polls the background state over RDP every 5 s and reads the keepalive heartbeat from
 `storage.session` every minute through the probe page (neither wakes the background).
 
-{{ENDURANCE}}
+| | Result |
+|---|---|
+| Hold phase | 7 204 574 ms (120.1 min), 1 439 RDP polls: state `RUNNING` throughout, **never stopped** |
+| Heartbeat | 120 samples, all from the same instance; 360 ticks in 120 min (one per 20 s, none missed); largest age at a sample 19 979 ms (sampled just before a tick), otherwise ≤ 4 900 ms |
+| After 2 h | same instance, still unlocked, same URK, keepalive running |
+| Disk while unlocked (65 files, 38 MB) | URK (raw, hex) and PIN ciphertext not found |
+| Idle lock | slot deleted, PIN slot kept; keepalive stopped; **page stopped 30 005 ms later** |
+| PIN after idle lock | wrong PIN refused; right PIN re-unlocks (new instance, same URK, keepalive running again) |
+| Forced termination while unlocked | locked ("in-memory part lost"), PIN slot survived, PIN re-unlocks with the same URK |
+
+The run used `ext/` as of commit 65ad670 (before the offscreen-only changes and the orphan
+cleanup at start; neither touches the Firefox keepalive path). The Chrome runs in §4–§8 ran
+on the same machine during this test.
 
 ## 10. PIN path
 
