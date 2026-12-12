@@ -46,6 +46,7 @@ Later packages are added when their batch starts (plan §10).
 
 ## Needs the home server / owner
 
+- **Save prompt (SCR-03), decision:** to keep the save prompt from revealing stored passwords to a page, either (A) it opens automatically on every detected login, including typed logins to sites already saved ("already saved"), or (B) it never opens automatically: toolbar badge only, the popup compares when the user opens it. B is written into the spec as the default (recommended by the critique and the coordinator); A is documented in SCR-03.
 - **F-03i, decision 0 (first):** keep passkey PRF unlock in Wave A at all? See the F-03i row; recommendation: drop it (PIN and master password unlock remain). Decisions 1 and 2 below only matter if it stays.
 - **F-03i, decision:** PRF unlock with synced passkeys or over hybrid transport is protected only by classical cryptography on the provider's side (deviation from goal Z5). Default until decided: device-bound passkeys only, no hybrid transport. Alternative: allow synced passkeys with a notice.
 - **F-03i, decision 2:** PRF unlock stores a sealed slot on disk, and a deleted slot stays readable in the profile files. In Firefox this contradicts the decision that nothing key-related is on disk (ADR 0310). Default until decided: PRF unlock is off in Firefox.
