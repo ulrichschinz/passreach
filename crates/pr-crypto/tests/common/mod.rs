@@ -64,14 +64,28 @@ impl Prng {
     pub fn below(&mut self, n: usize) -> usize {
         (self.next() % n as u64) as usize
     }
+    /// A vector of random length below `max`.
+    pub fn vec_upto(&mut self, max: usize) -> Vec<u8> {
+        let n = self.below(max);
+        self.vec(n)
+    }
+    /// Flips one random bit in `buf[from..]`.
+    pub fn flip(&mut self, buf: &mut [u8], from: usize) {
+        let i = from + self.below(buf.len() - from);
+        let bit = self.below(8);
+        buf[i] ^= 1 << bit;
+    }
 }
 
-/// Number of differential cases: `PR_CRYPTO_DIFF_N`, default 10 000.
+/// Number of differential cases: `PR_CRYPTO_DIFF_N`; default 10 000 in an
+/// optimised build (`just crypto-diff`, C-01's figure) and 300 in a debug
+/// build, where the generic curve and lattice code is monomorphised into the
+/// unoptimised test crate and one hybrid-KEM case takes about 0.2 s.
 pub fn diff_n() -> u64 {
     std::env::var("PR_CRYPTO_DIFF_N")
         .ok()
         .and_then(|s| s.parse().ok())
-        .unwrap_or(10_000)
+        .unwrap_or(if cfg!(debug_assertions) { 300 } else { 10_000 })
 }
 
 /// Infallible fixed-byte RNG for the oracles (panics when exhausted).
