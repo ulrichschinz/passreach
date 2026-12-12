@@ -3,13 +3,16 @@
 
 //! Every CBOR vector of `spec/vectors/manifest.json` (ADR 0306 acceptance
 //! criterion 1). Valid vectors decode and re-encode byte for byte. Invalid
-//! vectors are rejected at the stage the manifest names; for `rule` vectors
-//! whose rule belongs to another package (ADR 0521) the decoder must accept
-//! the bytes, and the vector is counted as skipped for that owner.
+//! vectors are rejected at the stage the manifest names, and rule vectors by
+//! the rule they declare.
 //!
-//! The test reads the manifest, so new vectors are covered without code
-//! changes; a new rule vector that `pr-format` accepts must be added to
-//! `FOREIGN_RULES` or `FOREIGN_VECTORS` deliberately.
+//! The only exceptions come from `tools/vectors/handed-off-rules.json`, the
+//! one list of rule parts `pr-format` leaves to `pr-account` and `pr-vault`
+//! (ADR 0521): a vector listed there under `handed_off` must be *accepted*
+//! and round-trip; one listed under `reported_as` is rejected by the other
+//! rule it also breaks. Every entry of the file must still be needed, so the
+//! list cannot grow stale. The pr-vectors suite `pr-format/structures`
+//! applies the same verdicts on native and WASM targets.
 
 #![allow(
     clippy::unwrap_used,
@@ -17,74 +20,17 @@
     reason = "test helpers: a failed expectation is a test failure"
 )]
 
-use pr_format::{Roundtrip, STRUCTURES, Stage, roundtrip, validate};
+use pr_format::{DecodeError, Roundtrip, Rule, STRUCTURES, Stage, roundtrip, validate};
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
-/// Rule ids owned by other packages (ADR 0521), with the owner.
-const FOREIGN_RULES: &[(&str, &str)] = &[
-    ("chain-current-ik", "C-03"),
-    ("chain-device-unique", "C-03"),
-    ("chain-head-hash", "C-03"),
-    ("chain-page-linked", "C-03"),
-    ("chain-revoke-target", "C-03"),
-    ("chain-rotation-order", "C-03"),
-    ("chain-signature", "C-03"),
-    ("chain-signer-valid", "C-03"),
-    ("create-account-genesis", "C-03"),
-    ("envelope-update-entry", "C-03"),
-    ("recovery-update-entry", "C-03"),
-    ("rekey-atomic", "C-03"),
-    ("rekey-entry", "C-03"),
-    ("rekey-grants", "C-03"),
-    ("restore-envelope", "C-03"),
-    ("restore-upload", "C-03"),
-    ("commits-consecutive", "C-04"),
-    ("commits-head-hash", "C-04"),
-    ("commits-records-complete", "C-04"),
-    ("commits-records-match", "C-04"),
-    ("push-records-match-ops", "C-04"),
-];
+fn repo() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
 
-/// Rule vectors without a `rule_id` whose rule is foreign: (structure,
-/// vector id, rule id).
-const FOREIGN_VECTORS: &[(&str, &str, &str)] = &[
-    (
-        "CommitPushRequest",
-        "record-hash-mismatch",
-        "push-records-match-ops",
-    ),
-    (
-        "CommitPushRequest",
-        "record-not-in-ops",
-        "push-records-match-ops",
-    ),
-    (
-        "CommitPushRequest",
-        "record-missing",
-        "push-records-match-ops",
-    ),
-    ("CommitsResponse", "counter-gap", "commits-consecutive"),
-    (
-        "CreateAccountRequest",
-        "not-a-genesis-entry",
-        "create-account-genesis",
-    ),
-    (
-        "EnvelopeUpdateRequest",
-        "wrong-entry-type",
-        "envelope-update-entry",
-    ),
-    (
-        "EnvelopeUpdateRequest",
-        "hash-mismatch",
-        "envelope-update-entry",
-    ),
-];
-
-fn spec_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../spec")
+fn read_json(rel: &str) -> Value {
+    serde_json::from_str(&std::fs::read_to_string(repo().join(rel)).unwrap()).unwrap()
 }
 
 fn hex(s: &str) -> Vec<u8> {
@@ -103,18 +49,78 @@ fn stage_of(name: &str) -> Stage {
     }
 }
 
-fn owner_of(structure: &str, id: &str, rule_id: Option<&str>) -> Option<&'static str> {
-    let rule = match rule_id {
-        Some(r) => r,
-        None => FOREIGN_VECTORS
-            .iter()
-            .find(|(s, v, _)| *s == structure && *v == id)
-            .map(|(_, _, r)| *r)?,
+/// `tools/vectors/handed-off-rules.json`.
+struct HandOff {
+    /// Vector id → (rule id, owner package) of a handed-off vector.
+    handed_off: BTreeMap<String, (String, String)>,
+    /// Vector id → (declared rule, rule pr-format reports).
+    reported_as: BTreeMap<String, (String, String)>,
+    /// Vector id → rule id, for rule vectors without `rule_id`.
+    undeclared: BTreeMap<String, String>,
+    /// Problems with the file itself.
+    errors: Vec<String>,
+}
+
+fn hand_off() -> HandOff {
+    let doc = read_json("tools/vectors/handed-off-rules.json");
+    let mut h = HandOff {
+        handed_off: BTreeMap::new(),
+        reported_as: BTreeMap::new(),
+        undeclared: BTreeMap::new(),
+        errors: Vec::new(),
     };
-    FOREIGN_RULES
+    assert_eq!(doc["format"], "pr-handed-off-rules/1");
+    let owners: BTreeSet<&str> = doc["owners"]
+        .as_array()
+        .unwrap()
         .iter()
-        .find(|(r, _)| *r == rule)
-        .map(|(_, o)| *o)
+        .map(|o| o["package"].as_str().unwrap())
+        .collect();
+    let own: BTreeSet<&str> = Rule::ALL.iter().map(|r| r.id()).collect();
+    let mut rules = BTreeSet::new();
+    for e in doc["handed_off"].as_array().unwrap() {
+        let rule = e["rule_id"].as_str().unwrap();
+        let owner = e["owner"].as_str().unwrap();
+        if !rules.insert(rule) {
+            h.errors.push(format!("{rule}: listed twice"));
+        }
+        if !owners.contains(owner) {
+            h.errors.push(format!("{rule}: unknown owner {owner}"));
+        }
+        if e["part"].as_str().is_none_or(str::is_empty) {
+            h.errors.push(format!("{rule}: no part"));
+        }
+        // A split rule names pr-format's part and is a `Rule`; a rule handed
+        // off as a whole is neither.
+        if e["pr_format_part"].is_string() != own.contains(rule) {
+            h.errors.push(format!(
+                "{rule}: pr_format_part must be given exactly when pr_format::Rule has the rule"
+            ));
+        }
+        for v in e["vectors"].as_array().unwrap() {
+            let v = v.as_str().unwrap().to_string();
+            if h.handed_off
+                .insert(v.clone(), (rule.into(), owner.into()))
+                .is_some()
+            {
+                h.errors.push(format!("{v}: listed twice"));
+            }
+        }
+    }
+    for e in doc["reported_as"].as_array().unwrap() {
+        let declared = e["declared"].as_str().unwrap().to_string();
+        let ours = e["pr_format"].as_str().unwrap().to_string();
+        if !own.contains(ours.as_str()) {
+            h.errors
+                .push(format!("reported_as: {ours} is not a pr-format rule"));
+        }
+        h.reported_as
+            .insert(e["vector"].as_str().unwrap().into(), (declared, ours));
+    }
+    for (v, r) in doc["undeclared_rule_ids"]["vectors"].as_object().unwrap() {
+        h.undeclared.insert(v.clone(), r.as_str().unwrap().into());
+    }
+    h
 }
 
 #[derive(Default)]
@@ -123,15 +129,87 @@ struct Tally {
     valid: usize,
     invalid: usize,
     by_stage: BTreeMap<&'static str, usize>,
-    skipped: BTreeMap<&'static str, usize>,
+    handed_off: BTreeMap<String, usize>,
+    reported_as: usize,
     failures: Vec<String>,
 }
 
+/// The verdict for one invalid vector: `None` if it is as required.
+fn judge_invalid(
+    h: &HandOff,
+    t: &mut Tally,
+    case: &str,
+    want: Stage,
+    rule_id: Option<String>,
+    bytes: &[u8],
+    out: Roundtrip,
+) -> Option<String> {
+    if want != Stage::Rule {
+        if rule_id.is_some() {
+            return Some(String::from(
+                "a rule_id on a vector that does not fail at the rule stage",
+            ));
+        }
+        return match out {
+            Roundtrip::Rejected(e) if e.stage() == want => {
+                *t.by_stage.entry(want.name()).or_default() += 1;
+                None
+            }
+            other => Some(format!("{other:?}, want {want:?}")),
+        };
+    }
+    let declared = match (rule_id, h.undeclared.get(case)) {
+        (Some(_), Some(_)) => {
+            return Some(String::from(
+                "declares its rule_id now: remove it from undeclared_rule_ids",
+            ));
+        }
+        (Some(r), None) => r,
+        (None, Some(r)) => r.clone(),
+        (None, None) => {
+            return Some(String::from(
+                "rule vector without rule_id: add it to undeclared_rule_ids",
+            ));
+        }
+    };
+    match (out, h.handed_off.get(case), h.reported_as.get(case)) {
+        (Roundtrip::Rejected(DecodeError::Rule(got)), None, None) if got.id() == declared => {
+            *t.by_stage.entry("rule").or_default() += 1;
+            None
+        }
+        (Roundtrip::Rejected(DecodeError::Rule(got)), None, Some((d, ours)))
+            if *d == declared && got.id() == ours =>
+        {
+            t.reported_as += 1;
+            None
+        }
+        (Roundtrip::Accepted(enc), Some((rule, owner)), None) if *rule == declared => {
+            *t.handed_off.entry(owner.clone()).or_default() += 1;
+            // Accepted bytes must still round-trip.
+            (enc != Ok(bytes.to_vec())).then(|| format!("accepted but re-encodes as {enc:?}"))
+        }
+        (Roundtrip::Accepted(_), None, _) => Some(format!(
+            "accepted; rule {declared} is not handed off for this vector (handed-off-rules.json)"
+        )),
+        (out, Some(_), _) => Some(format!(
+            "listed as handed off, but pr-format gives {out:?}: remove it from handed-off-rules.json"
+        )),
+        (out, None, _) => Some(format!("{out:?}, want rule {declared}")),
+    }
+}
+
 fn run_all() -> Tally {
-    let dir = spec_dir().join("vectors");
-    let manifest: Value =
-        serde_json::from_str(&std::fs::read_to_string(dir.join("manifest.json")).unwrap()).unwrap();
-    let mut t = Tally::default();
+    let h = hand_off();
+    let manifest = read_json("spec/vectors/manifest.json");
+    let mut t = Tally {
+        failures: h
+            .errors
+            .iter()
+            .map(|e| format!("handed-off-rules.json: {e}"))
+            .collect(),
+        ..Tally::default()
+    };
+    let mut seen = BTreeSet::new();
     for entry in manifest["structures"].as_array().unwrap() {
         if entry["format"] != "cbor" {
             continue;
@@ -142,12 +220,10 @@ fn run_all() -> Tally {
             t.failures.push(format!("{name}: not implemented"));
             continue;
         }
-        let file: Value = serde_json::from_str(
-            &std::fs::read_to_string(dir.join(entry["file"].as_str().unwrap())).unwrap(),
-        )
-        .unwrap();
+        let file = read_json(&format!("spec/vectors/{}", entry["file"].as_str().unwrap()));
         for v in file["vectors"].as_array().unwrap() {
-            let id = v["id"].as_str().unwrap();
+            let case = format!("{name}/{}", v["id"].as_str().unwrap());
+            seen.insert(case.clone());
             let bytes = hex(v["cbor"].as_str().unwrap());
             let out = roundtrip(name, &bytes).unwrap();
             let profile = validate(&bytes);
@@ -155,56 +231,40 @@ fn run_all() -> Tally {
                 t.valid += 1;
                 if profile.is_err() {
                     t.failures
-                        .push(format!("{name}/{id}: profile rejects: {profile:?}"));
+                        .push(format!("{case}: profile rejects: {profile:?}"));
                 }
                 if out != Roundtrip::Accepted(Ok(bytes.clone())) {
-                    t.failures
-                        .push(format!("{name}/{id}: valid vector: {out:?}"));
+                    t.failures.push(format!("{case}: valid vector: {out:?}"));
                 }
                 continue;
             }
             t.invalid += 1;
             let want = stage_of(v["fails"].as_str().unwrap());
-            let rule_id = v["rule_id"].as_str();
             // The profile check alone must reject exactly the encoding vectors
             // (the id-map limit is a profile rule reported at the rule stage).
             match (&profile, want) {
                 (Err(e), _) if e.stage() == want => {}
                 (Ok(()), Stage::Cddl | Stage::Rule) => {}
                 _ => t.failures.push(format!(
-                    "{name}/{id}: profile verdict {profile:?}, want {want:?}"
+                    "{case}: profile verdict {profile:?}, want {want:?}"
                 )),
             }
-            match out {
-                Roundtrip::Rejected(e) if e.stage() == want => {
-                    if let (Some(r), pr_format::DecodeError::Rule(got)) = (rule_id, e)
-                        && got.id() != r
-                    {
-                        t.failures
-                            .push(format!("{name}/{id}: rule {} instead of {r}", got.id()));
-                    }
-                    *t.by_stage.entry(want.name()).or_default() += 1;
-                }
-                Roundtrip::Rejected(e) => t.failures.push(format!(
-                    "{name}/{id}: rejected at {:?} ({e:?}), want {want:?}",
-                    e.stage()
-                )),
-                Roundtrip::Accepted(enc) => {
-                    match (want, owner_of(name, id, rule_id)) {
-                        (Stage::Rule, Some(owner)) => {
-                            *t.skipped.entry(owner).or_default() += 1;
-                            // Accepted bytes must still round-trip.
-                            if enc != Ok(bytes.clone()) {
-                                t.failures.push(format!("{name}/{id}: accepted but {enc:?}"));
-                            }
-                        }
-                        _ => t.failures.push(format!(
-                            "{name}/{id}: invalid vector accepted (fails {want:?}, rule {rule_id:?}): {}",
-                            v["reason"]
-                        )),
-                    }
-                }
+            let rule_id = v["rule_id"].as_str().map(String::from);
+            if let Some(f) = judge_invalid(&h, &mut t, &case, want, rule_id, &bytes, out) {
+                t.failures.push(format!("{case}: {f}"));
             }
+        }
+    }
+    let named = h
+        .handed_off
+        .keys()
+        .chain(h.reported_as.keys())
+        .chain(h.undeclared.keys());
+    for v in named {
+        if !seen.contains(v) {
+            t.failures.push(format!(
+                "handed-off-rules.json names {v}, which spec/vectors/ does not hold"
+            ));
         }
     }
     t
@@ -214,10 +274,10 @@ fn run_all() -> Tally {
 fn every_spec_vector() {
     let t = run_all();
     let rejected: usize = t.by_stage.values().sum();
-    let skipped: usize = t.skipped.values().sum();
+    let handed: usize = t.handed_off.values().sum();
     println!(
-        "spec vectors: {} structures, {} valid round-tripped, {} invalid: {} rejected at the declared stage {:?}, {} skipped (rule owned elsewhere) {:?}",
-        t.structures, t.valid, t.invalid, rejected, t.by_stage, skipped, t.skipped
+        "spec vectors: {} structures, {} valid round-tripped, {} invalid: {} rejected at the declared stage and rule {:?}, {} rejected by another rule they break, {} accepted and handed off {:?}",
+        t.structures, t.valid, t.invalid, rejected, t.by_stage, t.reported_as, handed, t.handed_off
     );
     for f in &t.failures {
         println!("FAIL {f}");
@@ -228,16 +288,4 @@ fn every_spec_vector() {
         STRUCTURES.len(),
         "manifest and implementation differ"
     );
-}
-
-#[test]
-fn foreign_rule_table_is_minimal() {
-    // Every rule pr-format owns is distinct from the foreign ones.
-    for r in pr_format::Rule::ALL {
-        assert!(
-            FOREIGN_RULES.iter().all(|(f, _)| *f != r.id()),
-            "{}",
-            r.id()
-        );
-    }
 }

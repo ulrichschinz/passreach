@@ -231,3 +231,81 @@ pub(crate) fn check_records_sorted(records: &[Record]) -> Result<(), DecodeError
         Err(DecodeError::Rule(Rule::SnapshotRecordsSorted))
     }
 }
+
+/// The part of `push-records-match-ops` that needs no hash: the records name
+/// exactly the items and revisions of the ops, and every record belongs to
+/// the commit's vault. That each record hashes to its op's `record_hash` is
+/// `pr-vault`'s (ADR 0521, `tools/vectors/handed-off-rules.json`).
+pub(crate) fn check_records_match_ops(
+    commit: &SignedCommit,
+    records: &[Record],
+) -> Result<(), DecodeError> {
+    let c = commit.content.value();
+    // `ops` is sorted by `item_id` and unique (`commit-ops-sorted-unique`).
+    let mut got: Vec<(Id16, u64)> = records.iter().map(|r| (r.item_id, r.revision)).collect();
+    got.sort_unstable();
+    let same = got.len() == c.ops.len()
+        && got
+            .iter()
+            .zip(&c.ops)
+            .all(|(g, o)| *g == (o.item_id, o.revision));
+    if same && records.iter().all(|r| r.vault_id == c.vault_id) {
+        Ok(())
+    } else {
+        Err(DecodeError::Rule(Rule::PushRecordsMatchOps))
+    }
+}
+
+/// The parts of `commits-consecutive`, `commits-head-hash` and
+/// `commits-records-match`, and all of `commits-records-complete`, that a
+/// page of commits decides without hashing (ADR 0521). The `parent_hash`
+/// links, the head hash and the `record_hash` comparison are `pr-vault`'s.
+pub(crate) fn check_commit_page(
+    commits: &[SignedCommit],
+    records: &[Record],
+    head: &crate::common::VaultHead,
+) -> Result<(), DecodeError> {
+    let rule = |r| Err(DecodeError::Rule(r));
+    for pair in commits.windows(2) {
+        let [a, b] = pair else { continue };
+        if Some(b.content.value().counter) != a.content.value().counter.checked_add(1) {
+            return rule(Rule::CommitsConsecutive);
+        }
+    }
+    if let Some(last) = commits.last()
+        && head.counter < last.content.value().counter
+    {
+        return rule(Rule::CommitsHeadHash);
+    }
+    // Every (item, revision) of an op, and the latest op of each item that
+    // is not purged later in the page. At most 500 × 500 ops.
+    let mut ops: Vec<(Id16, u64)> = Vec::new();
+    let mut latest: alloc::collections::BTreeMap<Id16, u64> = alloc::collections::BTreeMap::new();
+    for sc in commits {
+        let c = sc.content.value();
+        for o in &c.ops {
+            ops.push((o.item_id, o.revision));
+            latest.insert(o.item_id, o.revision);
+        }
+        for p in &c.purged {
+            latest.remove(p);
+        }
+    }
+    ops.sort_unstable();
+    let mut got: Vec<(Id16, u64)> = Vec::with_capacity(records.len());
+    for r in records {
+        let key = (r.item_id, r.revision);
+        if ops.binary_search(&key).is_err() {
+            return rule(Rule::CommitsRecordsMatch);
+        }
+        got.push(key);
+    }
+    got.sort_unstable();
+    if latest
+        .iter()
+        .any(|(item, rev)| got.binary_search(&(*item, *rev)).is_err())
+    {
+        return rule(Rule::CommitsRecordsComplete);
+    }
+    Ok(())
+}

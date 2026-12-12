@@ -582,3 +582,91 @@ impl Schema for SignedChainEntry {
         }
     }
 }
+
+// ------------------------------------------------------------ chain pages --
+
+/// The rotation epoch of `rotation_begin` and `identity_rotate` entries.
+fn rotation_epoch(p: &ChainPayload) -> Option<u32> {
+    match p {
+        ChainPayload::RotationBegin(b) => Some(b.epoch),
+        ChainPayload::IdentityRotate(r) => Some(r.epoch),
+        _ => None,
+    }
+}
+
+/// How a run of chain entries is checked by [`check_chain_page`].
+#[derive(Clone, Copy)]
+pub(crate) enum PageKind {
+    /// A page delivered by the server (`ChainListResponse`,
+    /// `BootstrapResponse`), with the head `seq` if the response names it.
+    /// An `identity_rotate` first in the page may pair with an entry of the
+    /// previous page; a `rotation_begin` last in the page is only an error
+    /// when it is the head.
+    Delivered(Option<u64>),
+    /// Entries uploaded by a restore (`RestoreUploadRequest`): both halves
+    /// of a rotation pair must be in the upload.
+    Upload,
+}
+
+/// The parts of `chain-page-linked`, `chain-rotation-order`,
+/// `chain-head-hash` and `restore-upload` that the page decides without
+/// hashing, signatures or chain state (ADR 0521). The `prev_hash` links,
+/// the signatures and the history rules (`chain-signer-valid`, …) are
+/// `pr-account`'s (`tools/vectors/handed-off-rules.json`).
+pub(crate) fn check_chain_page(
+    entries: &[SignedChainEntry],
+    kind: PageKind,
+) -> Result<(), DecodeError> {
+    let rule = |r| Err(DecodeError::Rule(r));
+    for pair in entries.windows(2) {
+        let [a, b] = pair else { continue };
+        let (a, b) = (a.entry(), b.entry());
+        if Some(b.seq) != a.seq.checked_add(1) {
+            return rule(Rule::ChainPageLinked);
+        }
+    }
+    let pair_rule = match kind {
+        PageKind::Delivered(_) => Rule::ChainRotationOrder,
+        PageKind::Upload => Rule::RestoreUpload,
+    };
+    for (i, se) in entries.iter().enumerate() {
+        let e = se.entry();
+        let next = entries.get(i + 1).map(SignedChainEntry::entry);
+        let prev = i
+            .checked_sub(1)
+            .and_then(|j| entries.get(j))
+            .map(SignedChainEntry::entry);
+        match &e.payload {
+            ChainPayload::RotationBegin(_) => match next {
+                Some(n) if matches!(n.payload, ChainPayload::IdentityRotate(_)) => {
+                    if n.signer != e.signer
+                        || rotation_epoch(&n.payload) != rotation_epoch(&e.payload)
+                    {
+                        return rule(Rule::ChainRotationOrder);
+                    }
+                }
+                Some(_) => return rule(pair_rule),
+                None => match kind {
+                    PageKind::Upload => return rule(Rule::RestoreUpload),
+                    PageKind::Delivered(Some(head)) if head == e.seq => {
+                        return rule(Rule::ChainRotationOrder);
+                    }
+                    PageKind::Delivered(_) => {}
+                },
+            },
+            ChainPayload::IdentityRotate(_) => match prev {
+                Some(p) if matches!(p.payload, ChainPayload::RotationBegin(_)) => {}
+                Some(_) => return rule(pair_rule),
+                None if matches!(kind, PageKind::Upload) => return rule(Rule::RestoreUpload),
+                None => {}
+            },
+            _ => {}
+        }
+    }
+    if let (PageKind::Delivered(Some(head)), Some(last)) = (kind, entries.last())
+        && head < last.entry().seq
+    {
+        return rule(Rule::ChainHeadHash);
+    }
+    Ok(())
+}

@@ -4,12 +4,17 @@
 //! API v1 request and response bodies (`spec/cddl/70-api.cddl`,
 //! `spec/api.md`). All are closed integer-keyed maps.
 //!
-//! Rules that relate several signed objects or envelopes to each other
-//! (hash links, entry types expected by a request, records against ops,
-//! grant sets) need hashes or chain state and belong to `pr-account`,
-//! `pr-vault` and the server (ADR 0521).
+//! The rules that relate the parts of one body to each other (entry types a
+//! request expects, seq and counter runs, records against ops, grant sets,
+//! envelope presence) are checked here as far as the body decides them
+//! without hashing, signatures or chain state (ADR 0521). Hash links,
+//! signatures and the chain history are `pr-account`'s and `pr-vault`'s:
+//! `tools/vectors/handed-off-rules.json` lists them with their vectors.
 
-use crate::account::{KeyEnvelope, PwEnvelope, RecoveryEnvelope, SignedChainEntry};
+use crate::account::{
+    ChainPayload, KeyEnvelope, PageKind, PwEnvelope, RecoveryEnvelope, SignedChainEntry,
+    check_chain_page,
+};
 use crate::cbor::{Reader, Writer};
 use crate::codec::{List, Nullable, Schema, Secret, Signature, TextLen, U32, UintIn};
 use crate::common::{
@@ -17,7 +22,10 @@ use crate::common::{
 };
 use crate::error::{DecodeError, Rule};
 use crate::limits::MAX_PAGE;
-use crate::vault::{Record, SignedCommit, check_genesis_commit, check_records_sorted};
+use crate::vault::{
+    Record, SignedCommit, check_commit_page, check_genesis_commit, check_records_match_ops,
+    check_records_sorted,
+};
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -131,7 +139,13 @@ closed_map! {
 }
 
 fn check_vault_genesis(g: &VaultGenesis) -> Result<(), DecodeError> {
-    check_genesis_commit(&g.commit)
+    check_genesis_commit(&g.commit)?;
+    check_records_match_ops(&g.commit, &g.records)
+}
+
+/// Shorthand for a rule error.
+const fn broken(r: Rule) -> Result<(), DecodeError> {
+    Err(DecodeError::Rule(r))
 }
 
 closed_map! {
@@ -152,6 +166,24 @@ closed_map! {
         /// Personal vault genesis.
         req 7 => pub personal_vault: VaultGenesis,
     }
+    check check_create_account;
+}
+
+/// `create-account-genesis` without the envelope hashes: a genesis entry
+/// whose account is the envelopes' and whose account vault is the one the
+/// account-vault genesis creates.
+fn check_create_account(b: &CreateAccountRequest) -> Result<(), DecodeError> {
+    let g = b.genesis_entry.entry();
+    let ChainPayload::Genesis(p) = &g.payload else {
+        return broken(Rule::CreateAccountGenesis);
+    };
+    if g.account_id != b.pw_envelope.account_id
+        || g.account_id != b.key_envelope.account_id
+        || b.account_vault.commit.content.value().vault_id != p.account_vault_id
+    {
+        return broken(Rule::CreateAccountGenesis);
+    }
+    Ok(())
 }
 
 closed_map! {
@@ -224,6 +256,11 @@ closed_map! {
         /// Recovery envelope, or `null` (PROVISIONAL).
         req 5 => pub recovery_envelope: Option<RecoveryEnvelope>,
     }
+    check check_bootstrap;
+}
+
+fn check_bootstrap(b: &BootstrapResponse) -> Result<(), DecodeError> {
+    check_chain_page(&b.chain, PageKind::Delivered(Some(b.head_seq)))
 }
 
 closed_map! {
@@ -364,6 +401,11 @@ closed_map! {
         /// Chain head.
         req 2 => pub head: ChainHead,
     }
+    check check_chain_list;
+}
+
+fn check_chain_list(c: &ChainListResponse) -> Result<(), DecodeError> {
+    check_chain_page(&c.entries, PageKind::Delivered(Some(c.head.seq)))
 }
 
 closed_map! {
@@ -386,6 +428,34 @@ closed_map! {
         /// Recovery envelope named by an uploaded `recovery_set`.
         opt 4 => pub recovery_envelope: RecoveryEnvelope,
     }
+    check check_restore_upload;
+}
+
+/// `restore-upload`, `chain-page-linked` (seq) and the presence part of
+/// `restore-envelope`: an envelope is uploaded exactly when the latest
+/// uploaded entry that concerns it names one.
+fn check_restore_upload(b: &RestoreUploadRequest) -> Result<(), DecodeError> {
+    check_chain_page(&b.entries, PageKind::Upload)?;
+    // Whether the latest uploaded entry names a password, key and recovery
+    // envelope.
+    let (mut pw, mut key, mut recovery) = (false, false, false);
+    for se in &b.entries {
+        match &se.entry().payload {
+            ChainPayload::Genesis(_) => (pw, key) = (true, true),
+            ChainPayload::PwEnvelopeHash(_) => pw = true,
+            ChainPayload::IdentityRotate(_) => (pw, key, recovery) = (true, true, false),
+            ChainPayload::RecoverySet(_) => recovery = true,
+            ChainPayload::RecoveryRevoke => recovery = false,
+            _ => {}
+        }
+    }
+    if pw != b.pw_envelope.is_some()
+        || key != b.key_envelope.is_some()
+        || recovery != b.recovery_envelope.is_some()
+    {
+        return broken(Rule::RestoreEnvelope);
+    }
+    Ok(())
 }
 
 closed_map! {
@@ -426,6 +496,16 @@ closed_map! {
         /// `pw_envelope_hash` entry.
         req 3 => pub entry: SignedChainEntry,
     }
+    check check_envelope_update;
+}
+
+/// `envelope-update-entry` without the hash: a `pw_envelope_hash` entry.
+fn check_envelope_update(b: &EnvelopeUpdateRequest) -> Result<(), DecodeError> {
+    if matches!(b.entry.entry().payload, ChainPayload::PwEnvelopeHash(_)) {
+        Ok(())
+    } else {
+        broken(Rule::EnvelopeUpdateEntry)
+    }
 }
 
 closed_map! {
@@ -437,6 +517,20 @@ closed_map! {
         req 2 => pub entry: SignedChainEntry,
         /// `recovery_auth`.
         req 3 => pub recovery_auth: Key32,
+    }
+    check check_recovery_update;
+}
+
+/// `recovery-update-entry` without the hash: a `recovery_set` entry of the
+/// envelope's account.
+fn check_recovery_update(b: &RecoveryUpdateRequest) -> Result<(), DecodeError> {
+    let e = b.entry.entry();
+    if matches!(e.payload, ChainPayload::RecoverySet(_))
+        && e.account_id == b.recovery_envelope.account_id
+    {
+        Ok(())
+    } else {
+        broken(Rule::RecoveryUpdateEntry)
     }
 }
 
@@ -466,6 +560,35 @@ closed_map! {
         /// One grant per remaining device except the signer, sorted, ≤ 63.
         req 6 => pub grants: Vec<DeviceGrant> as List<DeviceGrant, 0, 63>,
     }
+    check check_rekey;
+}
+
+/// `rekey-entry`, `rekey-atomic` and `rekey-grants` without the envelope
+/// hashes and the `prev_hash` link.
+fn check_rekey(b: &RekeyRequest) -> Result<(), DecodeError> {
+    let (rb, ir) = (b.rotation_begin.entry(), b.identity_rotate.entry());
+    let (ChainPayload::RotationBegin(begin), ChainPayload::IdentityRotate(rotate)) =
+        (&rb.payload, &ir.payload)
+    else {
+        return broken(Rule::RekeyEntry);
+    };
+    if Some(ir.seq) != rb.seq.checked_add(1)
+        || rotate.epoch != begin.epoch
+        || ir.signer != rb.signer
+    {
+        return broken(Rule::RekeyAtomic);
+    }
+    if b.key_envelope.epoch != rotate.epoch {
+        return broken(Rule::RekeyEntry);
+    }
+    // `remaining` is sorted and unique (`rotation-devices-sorted-unique`), so
+    // the grants must be exactly that list without the signer, in order.
+    let want = begin.remaining.iter().filter(|d| Some(**d) != rb.signer);
+    let got = b.grants.iter().map(|g| &g.device_id);
+    if want.ne(got) {
+        return broken(Rule::RekeyGrants);
+    }
+    Ok(())
 }
 
 closed_map! {
@@ -534,7 +657,8 @@ closed_map! {
 }
 
 fn check_create_vault(c: &CreateVaultRequest) -> Result<(), DecodeError> {
-    check_genesis_commit(&c.commit)
+    check_genesis_commit(&c.commit)?;
+    check_records_match_ops(&c.commit, &c.records)
 }
 
 closed_map! {
@@ -547,6 +671,11 @@ closed_map! {
         /// Vault head.
         req 3 => pub head: VaultHead,
     }
+    check check_commits;
+}
+
+fn check_commits(c: &CommitsResponse) -> Result<(), DecodeError> {
+    check_commit_page(&c.commits, &c.records, &c.head)
 }
 
 closed_map! {
@@ -574,6 +703,11 @@ closed_map! {
         /// Its records, ≤ 500.
         req 2 => pub records: Vec<Record> as List<Record, 0, MAX_PAGE>,
     }
+    check check_push;
+}
+
+fn check_push(p: &CommitPushRequest) -> Result<(), DecodeError> {
+    check_records_match_ops(&p.commit, &p.records)
 }
 
 closed_map! {

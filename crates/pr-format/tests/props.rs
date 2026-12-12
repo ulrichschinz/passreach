@@ -904,8 +904,24 @@ fn member_log_entry() -> impl Strategy<Value = SignedMemberLogEntry> {
 }
 
 fn commit_push_request() -> impl Strategy<Value = CommitPushRequest> {
-    (signed_commit(), vec(record(), 0..3))
-        .prop_map(|(commit, records)| CommitPushRequest { commit, records })
+    // Records name exactly the ops' items and revisions and the commit's
+    // vault (`push-records-match-ops`; the hash part is pr-vault's).
+    (signed_commit(), vec(record(), 12)).prop_map(|(commit, pool)| {
+        let c = commit.content.value();
+        let records = c
+            .ops
+            .iter()
+            .zip(pool)
+            .map(|(op, mut r)| {
+                r.vault_id = c.vault_id;
+                r.item_id = op.item_id;
+                r.revision = op.revision;
+                r.base_revision = r.base_revision.filter(|b| *b < op.revision);
+                r
+            })
+            .collect();
+        CommitPushRequest { commit, records }
+    })
 }
 
 fn audit_response() -> impl Strategy<Value = AuditResponse> {

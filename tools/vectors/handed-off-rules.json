@@ -1,0 +1,195 @@
+{
+  "format": "pr-handed-off-rules/1",
+  "description": "Spec rules (spec/tools/validate.py) whose check needs a hash, a signature or account-chain state, so pr-format (C-02) cannot decide them from one decoded structure (ADR 0521). pr-format enforces every other rule and every other part of a split rule; it accepts the vectors listed here, and their owner must check them. Read by crates/pr-format/tests/spec_vectors.rs, the pr-vectors suite pr-format/structures and tools/vectors/js/handed-off.mjs. Rules: tools/vectors/README.md, section 'Rules handed off by pr-format'.",
+  "owners": [
+    {"package": "C-03", "crate": "pr-account", "dir": "crates/pr-account"},
+    {"package": "C-04", "crate": "pr-vault", "dir": "crates/pr-vault"}
+  ],
+  "handed_off": [
+    {
+      "rule_id": "chain-current-ik",
+      "owner": "C-03",
+      "part": "all: device_add_recovery and the old-IK signature of identity_rotate are by the current IK_sig (signature, chain state)",
+      "pr_format_part": null,
+      "vectors": ["BootstrapResponse/old-ik-after-rotation", "ChainListResponse/old-ik-after-rotation", "ChainListResponse/second-rotation-old-genesis-ik"]
+    },
+    {
+      "rule_id": "chain-signer-valid",
+      "owner": "C-03",
+      "part": "all: the signer is a known device, not revoked and not excluded by an earlier rotation_begin (chain state). ChainListResponse/excluded-device-adds and excluded-device-revokes also break chain-rotation-order and are rejected by pr-format under that rule (see reported_as); the owner tests the excluded-device case on its own",
+      "pr_format_part": null,
+      "vectors": ["ChainListResponse/revoked-device-signs"]
+    },
+    {
+      "rule_id": "chain-device-unique",
+      "owner": "C-03",
+      "part": "all: a device_id is added at most once (chain state)",
+      "pr_format_part": null,
+      "vectors": ["ChainListResponse/revoked-id-readded"]
+    },
+    {
+      "rule_id": "chain-revoke-target",
+      "owner": "C-03",
+      "part": "all: device_revoke names a known, active device (chain state)",
+      "pr_format_part": null,
+      "vectors": ["ChainListResponse/revoke-unknown-device"]
+    },
+    {
+      "rule_id": "chain-signature",
+      "owner": "C-03",
+      "part": "all: every signature of a chain entry is by the key the entry type requires (signature)",
+      "pr_format_part": null,
+      "vectors": ["ChainListResponse/wrong-device-key", "SignedChainEntry/genesis-wrong-ik-signature", "SignedChainEntry/rotate-new-ik-not-signing"]
+    },
+    {
+      "rule_id": "chain-page-linked",
+      "owner": "C-03",
+      "part": "prev_hash of each entry is H(embedded bytes of the previous entry) (hash)",
+      "pr_format_part": "consecutive entries of a page have consecutive seq (vector RestoreUploadRequest/entries-not-consecutive)",
+      "vectors": ["ChainListResponse/signature-in-hash-link"]
+    },
+    {
+      "rule_id": "chain-head-hash",
+      "owner": "C-03",
+      "part": "when the head seq is the last delivered entry, the head hash is H(its embedded bytes) (hash)",
+      "pr_format_part": "the head seq is not below the last delivered entry (vector BootstrapResponse/head-below-page; ChainListResponse: test split_rules::chain_list_head_below_page)",
+      "vectors": ["ChainListResponse/head-hash-over-signed"]
+    },
+    {
+      "rule_id": "chain-rotation-order",
+      "owner": "C-03",
+      "part": "the history part (chain state): rotation_begin announces the account epoch + 1 while no rotation is open, its remaining devices are known and active and include the signer; an identity_rotate first in a page pairs with the rotation_begin of the previous page; rotation_end follows the identity_rotate of its epoch. Spec vectors ChainListResponse/begin-skips-epoch and end-before-rotate also break pr-format's part and are rejected by pr-format; the owner tests these cases on decoded values",
+      "pr_format_part": "inside a page rotation_begin is directly followed by identity_rotate with the same signer and epoch, identity_rotate directly follows rotation_begin, and the head is never an unpaired rotation_begin (vectors ChainListResponse/rotate-without-begin, rotate-other-signer, begin-is-head, entry-between-begin-and-rotate, recovery-during-rotation, begin-skips-epoch, end-before-rotate; test split_rules::rotation_pair_epoch)",
+      "vectors": []
+    },
+    {
+      "rule_id": "create-account-genesis",
+      "owner": "C-03",
+      "part": "pw_envelope_hash and key_envelope_hash of the genesis payload are H(enc(envelope)) (hash)",
+      "pr_format_part": "the entry is a genesis entry (vector CreateAccountRequest/not-a-genesis-entry), its account_id is the envelopes' and account_vault_id is the vault of the account-vault genesis (tests split_rules::create_account_ids)",
+      "vectors": []
+    },
+    {
+      "rule_id": "envelope-update-entry",
+      "owner": "C-03",
+      "part": "the entry's pw_envelope_hash is H(enc(PwEnvelope)) (hash)",
+      "pr_format_part": "the entry is a pw_envelope_hash entry (vector EnvelopeUpdateRequest/wrong-entry-type)",
+      "vectors": ["EnvelopeUpdateRequest/hash-mismatch"]
+    },
+    {
+      "rule_id": "recovery-update-entry",
+      "owner": "C-03",
+      "part": "the entry's recovery_envelope_hash is H(enc(RecoveryEnvelope)) (hash)",
+      "pr_format_part": "the entry is a recovery_set entry (vector RecoveryUpdateRequest/wrong-entry-type) of the envelope's account (test split_rules::recovery_update_account)",
+      "vectors": ["RecoveryUpdateRequest/hash-mismatch"]
+    },
+    {
+      "rule_id": "rekey-entry",
+      "owner": "C-03",
+      "part": "pw_envelope_hash and key_envelope_hash of identity_rotate are H(enc(envelope)) (hash)",
+      "pr_format_part": "the entries are rotation_begin then identity_rotate (vector RekeyRequest/entries-swapped) and the key envelope has the identity_rotate epoch (vector RekeyRequest/epoch-mismatch)",
+      "vectors": []
+    },
+    {
+      "rule_id": "rekey-atomic",
+      "owner": "C-03",
+      "part": "prev_hash of identity_rotate is H(embedded bytes of rotation_begin) (hash)",
+      "pr_format_part": "identity_rotate has seq + 1 (vector RekeyRequest/not-adjacent), the epoch and the signer of rotation_begin (test split_rules::rekey_epoch_and_signer)",
+      "vectors": []
+    },
+    {
+      "rule_id": "restore-envelope",
+      "owner": "C-03",
+      "part": "an uploaded envelope is H-equal to the one the latest uploaded entry names (hash)",
+      "pr_format_part": "an envelope is uploaded exactly when the latest uploaded entry names one (vectors RestoreUploadRequest/key-envelope-missing, unnamed-envelope)",
+      "vectors": ["RestoreUploadRequest/key-envelope-mismatch"]
+    },
+    {
+      "rule_id": "commits-consecutive",
+      "owner": "C-04",
+      "part": "parent_hash of each commit is H(embedded bytes of the previous commit) (hash)",
+      "pr_format_part": "consecutive commits of a page have consecutive counters (vector CommitsResponse/counter-gap)",
+      "vectors": ["CommitsResponse/parent-hash-over-signed"]
+    },
+    {
+      "rule_id": "commits-head-hash",
+      "owner": "C-04",
+      "part": "when the head counter is the last delivered commit, the head hash is H(its embedded bytes) (hash)",
+      "pr_format_part": "the head counter is not below the last delivered commit (test split_rules::commits_head_below_page)",
+      "vectors": ["CommitsResponse/head-hash-over-signed"]
+    },
+    {
+      "rule_id": "commits-records-match",
+      "owner": "C-04",
+      "part": "each record's H(enc(Record)) is the record_hash of its op (hash)",
+      "pr_format_part": "each record has the item_id and revision of an op of the page (vector CommitsResponse/foreign-record)",
+      "vectors": []
+    },
+    {
+      "rule_id": "push-records-match-ops",
+      "owner": "C-04",
+      "part": "each record's H(enc(Record)) is the record_hash of its op, in CommitPushRequest, VaultGenesis, CreateVaultRequest and CreateAccountRequest (hash)",
+      "pr_format_part": "records and ops name the same items and revisions (vectors CommitPushRequest/record-missing, record-not-in-ops) and every record is of the commit's vault (test split_rules::push_record_of_other_vault)",
+      "vectors": ["CommitPushRequest/record-hash-mismatch"]
+    }
+  ],
+  "reported_as": [
+    {
+      "vector": "ChainListResponse/excluded-device-adds",
+      "declared": "chain-signer-valid",
+      "pr_format": "chain-rotation-order",
+      "why": "the excluded device's device_add directly follows rotation_begin, so the page also lacks the identity_rotate that must follow it (spec question: make the vector break one rule)"
+    },
+    {
+      "vector": "ChainListResponse/excluded-device-revokes",
+      "declared": "chain-signer-valid",
+      "pr_format": "chain-rotation-order",
+      "why": "as excluded-device-adds, with a device_revoke"
+    }
+  ],
+  "undeclared_rule_ids": {
+    "description": "Rule vectors of spec/vectors/ without a rule_id (spec question: require one), with the rule validate.py reports for them. Remove an entry when the spec vector declares its rule_id.",
+    "vectors": {
+      "ChainDeviceAdd/prev-hash-zero": "chain-prev-hash",
+      "ChainDeviceAddRecovery/prev-hash-zero": "chain-prev-hash",
+      "ChainDeviceRevoke/prev-hash-zero": "chain-prev-hash",
+      "ChainEntry/genesis-prev-hash": "chain-prev-hash",
+      "ChainGenesis/prev-hash-not-zero": "chain-prev-hash",
+      "ChainIdentityRotate/prev-hash-zero": "chain-prev-hash",
+      "ChainPwEnvelopeHash/prev-hash-zero": "chain-prev-hash",
+      "ChainRecoveryRevoke/prev-hash-zero": "chain-prev-hash",
+      "ChainRecoverySet/prev-hash-zero": "chain-prev-hash",
+      "ChainRotationBegin/prev-hash-zero": "chain-prev-hash",
+      "ChainRotationEnd/prev-hash-zero": "chain-prev-hash",
+      "ChainSecurityState/prev-hash-zero": "chain-prev-hash",
+      "Commit/genesis-with-parent": "commit-parent-hash",
+      "Commit/op-twice": "commit-ops-sorted-unique",
+      "Commit/ops-unsorted": "commit-ops-sorted-unique",
+      "Commit/purged-and-changed": "commit-purged-disjoint",
+      "Commit/purged-unsorted": "commit-purged-sorted-unique",
+      "Commit/zero-parent": "commit-parent-hash",
+      "CommitPushRequest/record-hash-mismatch": "push-records-match-ops",
+      "CommitPushRequest/record-missing": "push-records-match-ops",
+      "CommitPushRequest/record-not-in-ops": "push-records-match-ops",
+      "CommitsResponse/counter-gap": "commits-consecutive",
+      "CommitsResponse/record-unpadded": "record-padding-step",
+      "CreateAccountRequest/not-a-genesis-entry": "create-account-genesis",
+      "CreateVaultRequest/not-genesis": "vault-genesis-counter-zero",
+      "EnvelopeUpdateRequest/hash-mismatch": "envelope-update-entry",
+      "EnvelopeUpdateRequest/wrong-entry-type": "envelope-update-entry",
+      "ItemBody/duplicate-field-id": "item-field-ids-unique",
+      "Record/base-not-below-revision": "record-base-below-revision",
+      "Record/body-not-padded": "record-padding-step",
+      "Record/body-odd-multiple": "record-padding-step",
+      "Record/tombstone-with-body": "record-tombstone-empty",
+      "RecordResponse/base-not-below-revision": "record-base-below-revision",
+      "RotationBeginPayload/device-twice": "rotation-devices-sorted-unique",
+      "RotationBeginPayload/devices-unsorted": "rotation-devices-sorted-unique",
+      "SignedCommit/embedded-ops-unsorted": "commit-ops-sorted-unique",
+      "SnapshotResponse/records-unsorted": "snapshot-records-sorted",
+      "StateList/item-twice": "state-list-sorted-unique",
+      "StateList/unsorted": "state-list-sorted-unique",
+      "VaultGenesis/not-genesis": "vault-genesis-counter-zero"
+    }
+  }
+}

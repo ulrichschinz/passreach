@@ -31,88 +31,118 @@ impl Stage {
     }
 }
 
-/// A structural rule outside the CDDL that `pr-format` enforces (ADR 0306
-/// ownership table, extended by ADR 0521). The names are the rule ids of
-/// `spec/tools/validate.py`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Rule {
-    /// `base_revision < revision`.
-    RecordBaseBelowRevision,
-    /// The body ciphertext minus the 16-byte tag is a padding step.
-    RecordPaddingStep,
-    /// A tombstone body is the empty padded plaintext (528-byte ciphertext).
-    RecordTombstoneEmpty,
-    /// `Commit.ops` sorted by `item_id`, unique.
-    CommitOpsSortedUnique,
-    /// `Commit.purged` sorted, unique.
-    CommitPurgedSortedUnique,
-    /// No item is both in `ops` and in `purged`.
-    CommitPurgedDisjoint,
-    /// `parent_hash` is 32 zero bytes if and only if `counter` is 0.
-    CommitParentHash,
-    /// `field_id`s are unique within an `ItemBody`.
-    ItemFieldIdsUnique,
-    /// `prev_hash` is 32 zero bytes if and only if `seq` is 0.
-    ChainPrevHash,
-    /// The genesis signer is the device of the first `DeviceCert`.
-    ChainGenesisSigner,
-    /// `StateList` sorted by `item_id`, unique.
-    StateListSortedUnique,
-    /// The remaining devices of `rotation_begin` are sorted and unique.
-    RotationDevicesSortedUnique,
-    /// A map keyed by 16-byte ids holds at most 1024 entries.
-    IdMapLimit,
-    /// `VerifierUpdateRequest` carries at least one key.
-    VerifierUpdate,
-    /// `SnapshotResponse` records are sorted by `item_id`, unique.
-    SnapshotRecordsSorted,
-    /// The commit of a vault genesis bundle has counter 0.
-    VaultGenesisCounterZero,
+/// Declares [`Rule`]: one line per rule, `Variant = "rule-id"`, so the enum,
+/// [`Rule::ALL`] and [`Rule::id`] cannot drift apart. A new spec rule is one
+/// line here plus its check.
+macro_rules! rules {
+    ( $( $(#[$meta:meta])* $variant:ident = $id:literal, )* ) => {
+        /// A structural rule outside the CDDL that `pr-format` enforces, in
+        /// full or in the part one decoded structure decides without hashing,
+        /// without signatures and without chain state (ADR 0521). The names
+        /// are the rule ids of `spec/tools/validate.py`; the parts of a rule
+        /// that `pr-format` leaves to `pr-account` or `pr-vault` are listed in
+        /// `tools/vectors/handed-off-rules.json`.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+        pub enum Rule {
+            $( $(#[$meta])* $variant, )*
+        }
+
+        impl Rule {
+            /// Every rule, for tests and tooling.
+            pub const ALL: &'static [Rule] = &[$(Rule::$variant),*];
+
+            /// The rule id as written in `spec/tools/validate.py` and the vectors.
+            #[must_use]
+            pub const fn id(self) -> &'static str {
+                match self {
+                    $( Self::$variant => $id, )*
+                }
+            }
+        }
+    };
 }
 
-impl Rule {
-    /// Every rule, for tests and tooling.
-    pub const ALL: [Rule; 16] = [
-        Rule::RecordBaseBelowRevision,
-        Rule::RecordPaddingStep,
-        Rule::RecordTombstoneEmpty,
-        Rule::CommitOpsSortedUnique,
-        Rule::CommitPurgedSortedUnique,
-        Rule::CommitPurgedDisjoint,
-        Rule::CommitParentHash,
-        Rule::ItemFieldIdsUnique,
-        Rule::ChainPrevHash,
-        Rule::ChainGenesisSigner,
-        Rule::StateListSortedUnique,
-        Rule::RotationDevicesSortedUnique,
-        Rule::IdMapLimit,
-        Rule::VerifierUpdate,
-        Rule::SnapshotRecordsSorted,
-        Rule::VaultGenesisCounterZero,
-    ];
-
-    /// The rule id as written in `spec/tools/validate.py` and the vectors.
-    #[must_use]
-    pub const fn id(self) -> &'static str {
-        match self {
-            Self::RecordBaseBelowRevision => "record-base-below-revision",
-            Self::RecordPaddingStep => "record-padding-step",
-            Self::RecordTombstoneEmpty => "record-tombstone-empty",
-            Self::CommitOpsSortedUnique => "commit-ops-sorted-unique",
-            Self::CommitPurgedSortedUnique => "commit-purged-sorted-unique",
-            Self::CommitPurgedDisjoint => "commit-purged-disjoint",
-            Self::CommitParentHash => "commit-parent-hash",
-            Self::ItemFieldIdsUnique => "item-field-ids-unique",
-            Self::ChainPrevHash => "chain-prev-hash",
-            Self::ChainGenesisSigner => "chain-genesis-signer",
-            Self::StateListSortedUnique => "state-list-sorted-unique",
-            Self::RotationDevicesSortedUnique => "rotation-devices-sorted-unique",
-            Self::IdMapLimit => "id-map-limit",
-            Self::VerifierUpdate => "verifier-update",
-            Self::SnapshotRecordsSorted => "snapshot-records-sorted",
-            Self::VaultGenesisCounterZero => "vault-genesis-counter-zero",
-        }
-    }
+rules! {
+    /// `base_revision < revision`.
+    RecordBaseBelowRevision = "record-base-below-revision",
+    /// The body ciphertext minus the 16-byte tag is a padding step.
+    RecordPaddingStep = "record-padding-step",
+    /// A tombstone body is the empty padded plaintext (528-byte ciphertext).
+    RecordTombstoneEmpty = "record-tombstone-empty",
+    /// `Commit.ops` sorted by `item_id`, unique.
+    CommitOpsSortedUnique = "commit-ops-sorted-unique",
+    /// `Commit.purged` sorted, unique.
+    CommitPurgedSortedUnique = "commit-purged-sorted-unique",
+    /// No item is both in `ops` and in `purged`.
+    CommitPurgedDisjoint = "commit-purged-disjoint",
+    /// `parent_hash` is 32 zero bytes if and only if `counter` is 0.
+    CommitParentHash = "commit-parent-hash",
+    /// `field_id`s are unique within an `ItemBody`.
+    ItemFieldIdsUnique = "item-field-ids-unique",
+    /// `prev_hash` is 32 zero bytes if and only if `seq` is 0.
+    ChainPrevHash = "chain-prev-hash",
+    /// The genesis signer is the device of the first `DeviceCert`.
+    ChainGenesisSigner = "chain-genesis-signer",
+    /// `StateList` sorted by `item_id`, unique.
+    StateListSortedUnique = "state-list-sorted-unique",
+    /// The remaining devices of `rotation_begin` are sorted and unique.
+    RotationDevicesSortedUnique = "rotation-devices-sorted-unique",
+    /// A map keyed by 16-byte ids holds at most 1024 entries.
+    IdMapLimit = "id-map-limit",
+    /// `VerifierUpdateRequest` carries at least one key.
+    VerifierUpdate = "verifier-update",
+    /// `SnapshotResponse` records are sorted by `item_id`, unique.
+    SnapshotRecordsSorted = "snapshot-records-sorted",
+    /// The commit of a vault genesis bundle has counter 0.
+    VaultGenesisCounterZero = "vault-genesis-counter-zero",
+    /// Part: consecutive entries of a chain page have consecutive `seq`
+    /// (the `prev_hash` link needs a hash: `pr-account`).
+    ChainPageLinked = "chain-page-linked",
+    /// Part: the head `seq` is not below the last delivered entry (the head
+    /// hash needs a hash: `pr-account`).
+    ChainHeadHash = "chain-head-hash",
+    /// Part: inside a page, `rotation_begin` is directly followed by its
+    /// `identity_rotate` with the same signer and epoch, and the head is
+    /// never an unpaired `rotation_begin` (epoch and device state:
+    /// `pr-account`).
+    ChainRotationOrder = "chain-rotation-order",
+    /// Part: the entry is a genesis entry, and its account and account-vault
+    /// ids match the envelopes and the account-vault genesis (envelope
+    /// hashes: `pr-account`).
+    CreateAccountGenesis = "create-account-genesis",
+    /// Part: the entry is a `pw_envelope_hash` entry (hash: `pr-account`).
+    EnvelopeUpdateEntry = "envelope-update-entry",
+    /// Part: the entry is a `recovery_set` entry of the envelope's account
+    /// (hash: `pr-account`).
+    RecoveryUpdateEntry = "recovery-update-entry",
+    /// Part: the entries are `rotation_begin` then `identity_rotate`, and the
+    /// key envelope has the new epoch (envelope hashes: `pr-account`).
+    RekeyEntry = "rekey-entry",
+    /// Part: `identity_rotate` has `seq + 1`, the epoch and the signer of
+    /// `rotation_begin` (the `prev_hash` link: `pr-account`).
+    RekeyAtomic = "rekey-atomic",
+    /// Grants sorted by `device_id`, one per remaining device except the
+    /// signer, and no other.
+    RekeyGrants = "rekey-grants",
+    /// `rotation_begin` and `identity_rotate` are uploaded as an adjacent pair.
+    RestoreUpload = "restore-upload",
+    /// Part: an envelope is uploaded exactly when the latest uploaded entry
+    /// names one (whether it is the named one needs a hash: `pr-account`).
+    RestoreEnvelope = "restore-envelope",
+    /// Part: consecutive commits of a page have consecutive counters (the
+    /// `parent_hash` link: `pr-vault`).
+    CommitsConsecutive = "commits-consecutive",
+    /// Part: the head counter is not below the last delivered commit (the
+    /// head hash: `pr-vault`).
+    CommitsHeadHash = "commits-head-hash",
+    /// Part: every record has the item and revision of an op of the page
+    /// (that its hash is the op's `record_hash`: `pr-vault`).
+    CommitsRecordsMatch = "commits-records-match",
+    /// The latest op of every item not purged later in the page has its record.
+    CommitsRecordsComplete = "commits-records-complete",
+    /// Part: records and ops name the same items and revisions, and every
+    /// record is of the commit's vault (`record_hash`: `pr-vault`).
+    PushRecordsMatchOps = "push-records-match-ops",
 }
 
 /// Why a byte string was rejected by a decoder.
