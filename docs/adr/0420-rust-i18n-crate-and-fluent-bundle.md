@@ -24,7 +24,7 @@ The card leaves open whether this is a crate or a module, and which library.
 - Files are embedded with `include_str!` from `i18n/<lang>/<file>.ftl`. A
   test fails if the embedded list and the directory differ.
 - Negotiation looks at the language subtag only (`de-AT`, `de_CH.UTF-8` →
-  German), skips tags that do not parse, and falls back to English. A lookup
+  German) and falls back to English (details below). A lookup
   tries the chosen locale, then English, then returns the key itself, so a
   missing text is visible but never fatal. Loading never panics: `new()`
   degrades to English or to keys if an embedded file were broken, which
@@ -34,11 +34,20 @@ The card leaves open whether this is a crate or a module, and which library.
   that a site or another person controls; an RTL override inside them must
   not reorder the surrounding sentence (display spoofing). Security ranks
   above the cosmetic cost of invisible marks in terminals.
-- The 34 new crates (fluent and its dependencies, plus `toml` for the check,
-  ADR 0421) are recorded as `cargo vet` exemptions, generated with
-  `cargo vet regenerate exemptions`. Importing audits from other
-  organisations is a project-wide policy decision and is left to the
-  coordinator.
+- Supply chain: `supply-chain/config.toml` imports the audits of Mozilla
+  and Google; they cover `fluent-bundle`, `fluent-syntax`,
+  `intl_pluralrules`, `intl-memoizer`, `unic-langid(-impl)` and `quote`.
+  The rest are exemptions (Mozilla's `fluent-langneg` audit does not reach
+  0.13.1). The `toml` stack that only the check binary uses (`toml`,
+  `toml_*`, `serde_spanned`, `winnow`, and `indexmap`/`hashbrown`/`equivalent`
+  from its optional features) is exempted as `safe-to-run`, and
+  `[policy.pr-i18n]` requires only `safe-to-run` for `toml`. `serde`,
+  `serde_core` and `serde_derive` stay `safe-to-deploy` because cargo-vet's
+  all-features graph reaches them from shipped crates too.
+- Negotiation accepts one tag, a POSIX locale, a colon list (`LANGUAGE`) or
+  an `Accept-Language` value ordered by `q`; whitespace and a trailing `-`
+  are ignored, `deu`/`ger`/`eng` are recognised. The TypeScript loader has
+  the same rules, proven by a shared table (ADR 0423).
 
 ## Consequences
 Terminal output contains U+2068/U+2069 around placeables; if a terminal
