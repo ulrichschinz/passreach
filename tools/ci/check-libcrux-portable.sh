@@ -14,6 +14,14 @@
 # or the demangler is broken and the gate would pass vacuously. On targets
 # without a libcrux SIMD backend (anything but aarch64 and x86_64) the
 # control is skipped.
+#
+# The variables are only half of it: libcrux-ml-kem, -sha3, -intrinsics
+# (and the oracle libcrux-ml-dsa) also have Cargo features `simd128` and
+# `simd256` that select the backends. A second check resolves the feature
+# graph of the whole workspace and of the fuzz workspace, on the host and
+# for wasm32, and fails if any libcrux crate has one of them on (C-01
+# critique round 1, minor 6). Its positive control: the features must exist
+# in the libcrux manifests, otherwise the pattern is stale.
 # Run from the repository root (`just simd-gate`).
 
 set -euo pipefail
@@ -55,4 +63,25 @@ if [[ "$n_portable" -ne 0 ]]; then
     echo "simd-gate: FAIL: libcrux SIMD code in the workspace build (.cargo/config.toml not applied?)" >&2
     exit 1
 fi
+
+# Cargo features.
+declared="$(cargo metadata --format-version 1 --locked | jq -r '.packages[] | select(.name | test("^libcrux-(ml-kem|sha3|intrinsics)$")) | .features | keys[]' | grep -cE '^simd(128|256)$' || true)"
+if [[ "$declared" -lt 6 ]]; then
+    echo "simd-gate: FAIL: libcrux-ml-kem/-sha3/-intrinsics no longer declare simd128/simd256 ($declared found); update the feature check" >&2
+    exit 1
+fi
+for manifest in Cargo.toml crates/pr-crypto/fuzz/Cargo.toml; do
+    for target in "" wasm32-unknown-unknown; do
+        args=(--manifest-path "$manifest" -e features --locked)
+        [[ -z "$target" ]] || args+=(--target "$target")
+        [[ "$manifest" != Cargo.toml ]] || args+=(--workspace)
+        on="$(cargo tree "${args[@]}" | grep -E 'libcrux-[a-z0-9-]+ feature "simd(128|256)"' || true)"
+        if [[ -n "$on" ]]; then
+            echo "$on" | sort -u | head -5 >&2
+            echo "simd-gate: FAIL: a libcrux SIMD Cargo feature is enabled ($manifest, target ${target:-host})" >&2
+            exit 1
+        fi
+    done
+done
+echo "simd-gate: no libcrux simd128/simd256 Cargo feature in the workspace or fuzz graphs (host, wasm32)"
 echo "simd-gate: ok, libcrux is portable-only"
