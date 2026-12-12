@@ -7,10 +7,11 @@
 // fields. A click on the mark sends {type: "mark-click"} to the background,
 // which checks the browser-supplied sender and calls action.openPopup().
 // The mark never receives or shows vault data: it gets its behaviour flags
-// on "hello" and {opened, hint} on a click, both independent of the vault
-// (no match count, no lock state). It looks the same whatever the vault
-// holds. Every message it receives is reported as "cs:rx" so the harness can
-// compare them across vault states (ADR 0311, critique M4).
+// on "hello", the constant {ack: true} on a click (sent by the background
+// before openPopup(), critique round 2 M1), and the constant hint text in a
+// separate message when openPopup() failed. It looks the same whatever the
+// vault holds. Every message it receives is reported as "cs:rx" so the
+// harness can compare them across vault states (ADR 0311 R-V1, R-V2).
 //
 // The mark is pointer-only (critique m1): the button has tabindex=-1, the
 // host is aria-hidden, mousedown is cancelled so a click never moves focus
@@ -32,10 +33,21 @@
 //     and again at click time;
 //   - no marks in opaque-origin documents; inside an open modal dialog the
 //     host is placed in the dialog (outside it would be inert);
-//   - any foreign change to the mark's host element disables marks in this
-//     document (fail closed): attribute changes, a popover toggle the
-//     content script did not start (critique C1: page calls hidePopover()),
-//     a host that left the top layer or the document.
+//   - a page top-layer element counts only when its box (with its
+//     descendants' boxes) intersects a mark or its field: then the mark is
+//     re-promoted, clicks are refused for STABLE_MS, and more than 5 such
+//     openings in 5 s switch the marks off. At every scan and at click time
+//     an open page top-layer element over the mark is a change even when no
+//     toggle was seen (critique round 2 m1: a page can swallow `toggle`);
+//   - the page closing the host's popover (a generic "close all popovers",
+//     or an attack) re-promotes the host, at most 10 times in 10 s, and
+//     clicks are refused for STABLE_MS afterwards (critique round 2 M4);
+//     foreign attribute changes and a removed host switch marks off;
+//   - Chromium, subframes: the mark is in-flow (not top layer) and a click
+//     needs IntersectionObserver v2 `isVisible === true`, re-checked 150 ms
+//     after the click, so a cover in the PARENT document is seen (critique
+//     round 2 m2). Firefox has no IOv2 (accepted gap, ADR 0311);
+//   - no click while a view transition is active (round 2 m3).
 // With `guard: false` the mark is "raw": every click is forwarded, so the
 // measurement shows what the browser itself allows.
 
@@ -47,6 +59,11 @@
   const STABLE_MS = 500;
   const MARK = 18;
   const SCAN_MS = 250;
+  const IS_SUBFRAME = window !== window.top;
+  /** Chromium subframes: in-flow mark checked by IOv2 (see header). */
+  const IO_REQUIRED = !IS_FIREFOX && IS_SUBFRAME;
+  const REPROMOTE_BUDGET = 10;
+  const REPROMOTE_WINDOW_MS = 10000;
   const LOGIN_HINT = /(user|login|e-?mail|benutzer|konto|account|kunden|mitglied|anmelde|nutzer|member)/i;
 
   /** @type {Record<string, unknown>} */
@@ -57,6 +74,7 @@
   let disabled = null; // reason string once marks are switched off in this document
   let lastTopLayerChange = 0;
   let promotions = [];
+  let hostRepromotions = [];
   let lastReport = "";
   /** Open top-layer elements of the page (light DOM and shadow roots) seen by the last scan. */
   let knownTopLayer = new Set();
@@ -123,6 +141,35 @@
     if (n.parentElement) return n.parentElement;
     const root = n.getRootNode();
     return root && root !== n && root.host ? root.host : null;
+  }
+
+  /**
+   * Box of a page top-layer element including its descendants' boxes (a
+   * popover with a 0x0 box can have an overflowing child). Large subtrees
+   * count as covering everything. Ink outside boxes (box-shadow, outline,
+   * pseudo-elements) is not measured: residual, ADR 0311.
+   */
+  function topLayerBox(el) {
+    const r = el.getBoundingClientRect();
+    let box = { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+    const all = el.querySelectorAll("*");
+    if (all.length > 300) return { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity };
+    for (const d of all) {
+      const q = d.getBoundingClientRect();
+      if (q.width === 0 && q.height === 0) continue;
+      box = { left: Math.min(box.left, q.left), top: Math.min(box.top, q.top), right: Math.max(box.right, q.right), bottom: Math.max(box.bottom, q.bottom) };
+    }
+    return box;
+  }
+
+  const overlaps = (a, b, pad = 0) =>
+    a.left < b.right + pad && a.right > b.left - pad && a.top < b.bottom + pad && a.bottom > b.top - pad;
+
+  /** Does a page top-layer element intersect a mark (or, with withField, its field)? */
+  function coversMark(el, m, withField) {
+    const box = topLayerBox(el);
+    if (m.shown && overlaps(box, m.host.getBoundingClientRect(), 2)) return true;
+    return withField && overlaps(box, m.field.getBoundingClientRect(), 2);
   }
 
   // ---------------------------------------------------------- field detection
@@ -321,6 +368,36 @@
     if (config.guard) disableAll(`host-tampered:${what}`);
   }
 
+  /**
+   * The page closed the host's popover (generic "close all popovers" code,
+   * or an attack such as critique C1/C4). Re-promote it instead of
+   * switching off, within a budget; refuse clicks for STABLE_MS afterwards.
+   */
+  function hostClosedByPage(m, how) {
+    report("host-closed-by-page", { how, guard: config.guard });
+    if (!config.guard) {
+      tamper(m, `foreign-${how}`);
+      return;
+    }
+    const now = performance.now();
+    hostRepromotions = hostRepromotions.filter((t) => now - t < REPROMOTE_WINDOW_MS);
+    // One page action closing several marks counts once.
+    if (!hostRepromotions.length || now - hostRepromotions.at(-1) > 50) hostRepromotions.push(now);
+    if (hostRepromotions.length > REPROMOTE_BUDGET) {
+      disableAll("host-closed-repeatedly");
+      return;
+    }
+    m.shownSince = now;
+    lastTopLayerChange = now;
+    // Not inside beforetoggle (the host is still closing): next task.
+    setTimeout(() => {
+      if (disabled || !m.host.isConnected || !m.shown) return;
+      if (!m.host.matches(":popover-open")) ownToggle(() => m.host.showPopover());
+      m.shownSince = performance.now();
+      report("host-repromoted", { how, open: m.host.matches(":popover-open"), budgetUsed: hostRepromotions.length });
+    }, 0);
+  }
+
   function createMark(field, kind, depth) {
     const doc = field.ownerDocument;
     const host = doc.createElement("div");
@@ -335,6 +412,9 @@
     button.tabIndex = -1;
     button.setAttribute("aria-label", "PassReach");
     button.addEventListener("mousedown", (ev) => ev.preventDefault());
+    // "Click outside closes all popovers" handlers usually listen in the
+    // bubble phase on the document: they never see a press on the mark.
+    for (const t of ["pointerdown", "mousedown", "pointerup", "mouseup"]) button.addEventListener(t, (ev) => ev.stopPropagation());
     button.append(sigil(doc));
     const hint = doc.createElement("div");
     hint.className = "hint";
@@ -346,7 +426,7 @@
       depth,
       host,
       hint,
-      topLayer: Boolean(config.topLayer) && typeof host.showPopover === "function",
+      topLayer: Boolean(config.topLayer) && typeof host.showPopover === "function" && !(config.guard && IO_REQUIRED),
       shown: false,
       shownSince: 0,
       movedAt: 0,
@@ -363,14 +443,18 @@
     containerFor(field).append(host);
     m.placed = true;
 
-    host.addEventListener("click", (ev) => onMarkClick(m, ev), true);
+    // R-M1: the click listener sits inside the closed shadow root, on the
+    // button (the page cannot add listeners there; it can only stop the
+    // event before it arrives, which is denial of service).
+    button.addEventListener("click", (ev) => onMarkClick(m, ev));
     // A popover toggle of the host that the content script did not start
-    // (critique C1: page calls host.hidePopover(); no attribute changes).
-    // beforetoggle is dispatched synchronously inside show/hidePopover().
-    // A page can swallow it with a capturing listener on window, so scan()
-    // and the click check also test the live :popover-open state.
+    // (critique C1: page calls host.hidePopover(); round 2 M4: generic
+    // "close all popovers" code does the same). beforetoggle is dispatched
+    // synchronously inside show/hidePopover(). A page can swallow it with a
+    // capturing listener on window, so scan() and the click check also test
+    // the live :popover-open state.
     host.addEventListener("beforetoggle", (ev) => {
-      if (!selfToggling) tamper(m, "foreign-toggle", { newState: ev.newState });
+      if (!selfToggling && ev.newState === "closed") hostClosedByPage(m, "toggle");
     });
 
     // MutationObserver callbacks run later than our own writes, so a change
@@ -435,8 +519,8 @@
       return;
     }
     if (m.topLayer && m.shown && !m.host.matches(":popover-open")) {
-      tamper(m, "host-left-top-layer");
-      return;
+      hostClosedByPage(m, "scan");
+      if (disabled) return;
     }
     const r = m.field.getBoundingClientRect();
     const vis = config.guard ? fieldVisibility(m.field) : r.width > 0 && r.height > 0 ? "ok" : "too-small";
@@ -516,34 +600,48 @@
   }
   document.addEventListener("toggle", onPageToggle, true);
 
-  /** Diff of the scan's top-layer set against the last one: new elements count as a change. */
+  /**
+   * Diff of the scan's top-layer set against the last one: new elements are
+   * openings. Then, independent of any event (round 2 m1: a page can
+   * swallow `toggle` and hide+show a known element in one task), every open
+   * page top-layer element over a mark re-promotes it and counts as a
+   * change (clicks refused for STABLE_MS), without spending the budget.
+   */
   function watchTopLayer(top) {
     const fresh = [...top].filter((el) => !knownTopLayer.has(el));
     knownTopLayer = top;
     for (const el of fresh) pageTopLayerOpened(el, "scan");
+    if (!config.guard || disabled) return;
+    for (const el of top) {
+      const over = [...marks.values()].filter((m) => m.topLayer && m.shown && coversMark(el, m, false));
+      if (!over.length) continue;
+      lastTopLayerChange = performance.now();
+      for (const m of over) repromote(m);
+    }
+  }
+
+  function repromote(m) {
+    ownToggle(() => {
+      m.host.hidePopover();
+      m.host.showPopover();
+    });
   }
 
   function pageTopLayerOpened(t, how) {
-    lastTopLayerChange = performance.now();
     knownTopLayer.add(t);
     if (!config.guard) return;
-    // Re-promote our marks above the page's top-layer element, with a
-    // back-off: more than 5 promotions in 5 s disables the marks.
+    // Every opening re-promotes our marks (cheap, harmless); only openings
+    // over a mark or its field count as a change and against the budget
+    // (round 2 M4: benign toasts far from the field keep the marks).
+    for (const m of marks.values()) if (m.topLayer && m.shown) repromote(m);
+    const relevant = [...marks.values()].some((m) => coversMark(t, m, true));
+    report("top-layer-change", { tag: t.localName, id: t.id || null, how, inShadow: t.getRootNode() !== document, relevant });
+    if (!relevant) return;
     const now = performance.now();
+    lastTopLayerChange = now;
     promotions = promotions.filter((p) => now - p < 5000);
     promotions.push(now);
-    if (promotions.length > 5) {
-      disableAll("top-layer-fight");
-      return;
-    }
-    for (const m of marks.values()) {
-      if (!m.topLayer || !m.shown) continue;
-      ownToggle(() => {
-        m.host.hidePopover();
-        m.host.showPopover();
-      });
-    }
-    report("top-layer-change", { tag: t.localName, id: t.id || null, how, inShadow: t.getRootNode() !== document });
+    if (promotions.length > 5) disableAll("top-layer-fight");
   }
 
   // ------------------------------------------------------------------ click
@@ -561,15 +659,20 @@
     // Live state, not the config flag (critique C1).
     const inTopLayer = m.host.matches(":popover-open");
     if (m.topLayer && !inTopLayer) {
-      tamper(m, "host-left-top-layer");
+      hostClosedByPage(m, "click");
       return "host-left-top-layer";
     }
+    if (viewTransitionActive()) return "view-transition-active";
     // A top-layer element the scans have not seen yet (shown < SCAN_MS ago,
     // e.g. inside a closed shadow root whose toggle we could not hear).
     const top = pageTopLayer();
-    if ([...top].some((el) => !knownTopLayer.has(el))) {
+    const unseen = [...top].filter((el) => !knownTopLayer.has(el));
+    // Any open page top-layer element over the mark, seen before or not
+    // (round 2 m1): the mark may no longer be the last one shown.
+    const over = [...top].some((el) => coversMark(el, m, false));
+    if (unseen.length || over) {
       watchTopLayer(top);
-      return "top-layer-changed";
+      return over ? "top-layer-over-mark" : "top-layer-changed";
     }
     if (now - lastTopLayerChange < STABLE_MS) return "top-layer-changed";
     if (effectiveOpacity(m.host) < 0.99) return "mark-transparent";
@@ -583,7 +686,18 @@
     // most recently shown one (F-03h RESULTS), so IOv2 is skipped only while
     // the host really is in the top layer.
     if (m.ioVisible === false && !inTopLayer) return "io-v2-not-visible";
+    if (IO_REQUIRED && !inTopLayer && m.ioVisible !== true) return `io-v2-not-confirmed:${m.ioVisible}`;
     return null;
+  }
+
+  /** round 2 m3: a view transition paints snapshots above the top layer. */
+  function viewTransitionActive() {
+    try {
+      if (document.documentElement.matches(":active-view-transition")) return true;
+    } catch {
+      // selector not supported
+    }
+    return Boolean(document.activeViewTransition);
   }
 
   /**
@@ -617,17 +731,32 @@
     }, 6000);
   }
 
+  let lastClicked = null;
+  let lastSendAt = 0;
+
   function send(m, trusted, via) {
     const t0 = performance.now();
+    lastClicked = m;
+    lastSendAt = t0;
     return api.runtime
       .sendMessage({ type: "mark-click", trusted, via })
       .then((resp) => {
+        // Always the constant {ack: true}: nothing to act on.
         report("rx", { kind: "mark-click", msg: resp ?? null });
-        if (resp && resp.opened === false && resp.hint) showHint(m, resp.hint);
         report("mark-click-response", { resp, ms: Math.round(performance.now() - t0) });
       })
       .catch((e) => report("mark-click-error", { error: String(e) }));
   }
+
+  // The fallback hint arrives as its own message, only when openPopup()
+  // failed (that path never loads the popup or reads the vault first).
+  api.runtime.onMessage.addListener((msg, sender) => {
+    if (sender.id !== api.runtime.id || !msg || msg.type !== "hint") return;
+    report("rx", { kind: "hint", msg });
+    report("hint-latency", { ms: Math.round(performance.now() - lastSendAt) });
+    const m = lastClicked ?? marks.values().next().value;
+    if (m && typeof msg.hint === "string") showHint(m, msg.hint);
+  });
 
   function onMarkClick(m, ev) {
     ev.preventDefault();
@@ -646,11 +775,65 @@
         return;
       }
     }
-    report("click-forwarded", info);
     const delay = Number(config.csDelayMs) || 0;
-    if (delay > 0) setTimeout(() => send(m, ev.isTrusted, "mark-delayed"), delay);
-    else send(m, ev.isTrusted, "mark");
+    const forward = () => {
+      report("click-forwarded", info);
+      if (delay > 0) setTimeout(() => send(m, ev.isTrusted, "mark-delayed"), delay);
+      else send(m, ev.isTrusted, "mark");
+    };
+    if (config.guard && IO_REQUIRED) {
+      // IOv2 reports asynchronously (delay 100 ms): a cover laid down just
+      // before the click shows up only later. Re-check after 150 ms.
+      setTimeout(() => {
+        const reason = m.ioVisible === true ? null : `io-v2-late:${m.ioVisible}`;
+        if (reason) report("click-refused", { ...info, reason });
+        else forward();
+      }, 150);
+      return;
+    }
+    forward();
   }
+
+  // ---------------------------------------------- keyboard path (minor 6)
+  // Which frame holds the focused login field: reported to the background so
+  // a shortcut- or toolbar-opened popup can serve that frame. Focus can be
+  // set by a page script too; the popup's cross-origin confirmation (07
+  // §4.2) names the host before anything is filled there.
+  function loginFieldOf(ev) {
+    const t = ev.composedPath?.()[0] ?? ev.target;
+    return t && t.localName === "input" && marks.has(t) ? t : null;
+  }
+  let focusReported = false;
+  document.addEventListener(
+    "focusin",
+    (ev) => {
+      if (!ev.isTrusted) return;
+      const f = loginFieldOf(ev);
+      if (f) {
+        focusReported = true;
+        api.runtime.sendMessage({ type: "login-focus", focused: true }).catch(() => {});
+      } else if (focusReported) {
+        focusReported = false;
+        api.runtime.sendMessage({ type: "login-focus", focused: false }).catch(() => {});
+      }
+    },
+    true,
+  );
+  document.addEventListener(
+    "focusout",
+    (ev) => {
+      if (!ev.isTrusted || !loginFieldOf(ev) || ev.relatedTarget) return;
+      // Focus left the window (popup, another frame): keep. Focus went to the
+      // body of this document: clear.
+      setTimeout(() => {
+        if (document.hasFocus() && focusReported && !loginFieldOf({ target: document.activeElement })) {
+          focusReported = false;
+          api.runtime.sendMessage({ type: "login-focus", focused: false }).catch(() => {});
+        }
+      }, 0);
+    },
+    true,
+  );
 
   // ------------------------------------------------------------------ start
 
@@ -659,6 +842,7 @@
     .then((resp) => {
       report("rx", { kind: "hello", msg: resp ?? null });
       if (resp && resp.config) config = resp.config;
+      report("frame", { isTop: !IS_SUBFRAME, ioRequired: Boolean(config.guard && IO_REQUIRED) });
       // Opaque origins (sandboxed frames, data: URLs) never get a mark; the
       // background rejects their messages as well.
       if (config.guard && self.origin === "null") disabled = "opaque-origin";
