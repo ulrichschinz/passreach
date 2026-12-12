@@ -209,8 +209,11 @@ signed against a pinned key (protocol §10.2, Z6).
     signed, also every `429`, so only a global signing budget bounds the server's signing
     load (`api.md` §1.3). Anyone who can reach the server can exhaust it; while it is, every
     unauthenticated request — also every login — gets `503`, and a device whose session
-    token expires cannot log in again until the load stops. Vault content and integrity
-    are unaffected; the local replica stays usable (Z11).
+    token expires cannot log in again until the load stops. A request answered with the
+    unsigned `503` or a closed connection creates and advances no pair entry of the
+    limiter table; while that table is full of entries that carry a lock-out, it refuses
+    new pairs (new logins) with `429` (`api.md` §1.6; SCR-03 round 4). Vault content and
+    integrity are unaffected; the local replica stays usable (Z11).
 18. **(updated, SCR-03 fix round 3) Snapshot after a long offline time (A1):** a client
     whose last pull that reached the server head of a vault is at least 89 days old
     accepts the head of a snapshot after `SnapshotRequired` on trust if its counter is

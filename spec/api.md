@@ -136,7 +136,8 @@ Therefore:
   no lock-out: no running lock-out and a lock-out level back at zero (the level returns to
   zero after 15 minutes without a request over the pair's limit). An entry is never
   evicted before that, so eviction never resets a lock-out. If every entry still carries a
-  lock-out, a request for a new pair gets `429`.
+  lock-out, a request for a new pair gets `429`. A request answered with the unsigned `503`
+  or a closed connection creates and advances no pair entry (SCR-03 round 4).
 - Requests to Token and Enroll endpoints are limited per device after authentication. A
   request whose token **fails authentication** (it would get `401` in §1.7 step 4: missing,
   unknown, spent or expired token, or a token of the wrong kind) counts toward the source's
