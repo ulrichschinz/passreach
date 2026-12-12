@@ -259,6 +259,12 @@ def rule_create_account(b):
     rule_genesis_bundle(b[6][1], b[6][2])
     rule_genesis_bundle(b[7][1], b[7][2])
     need(inner(b[6][1])[2] == g[6][6], "create-account-genesis: account vault id differs from the genesis entry")
+    for vg in (b[6], b[7]):
+        c = inner(vg[1])
+        need(c[6] == g[2] and c[7] == g[8],
+             "create-account-genesis: a vault genesis commit is not authored by the first device of this account")
+        need(c[8] == 0, "create-account-genesis: a vault genesis commit made at account creation must name "
+                        "author_chain_seq 0 (the chain is only the genesis entry)")
 
 
 def rule_envelope_update(b):

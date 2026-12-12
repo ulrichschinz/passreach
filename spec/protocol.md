@@ -527,7 +527,10 @@ commit_hash = H(embedded bytes of the Commit)
 - `counter = 0` is the genesis commit with `parent_hash` = 32 zero bytes; otherwise
   `parent_hash` is the `commit_hash` of `counter − 1`.
 - `Commit` carries `suite` (0), not a literal 1 (ADR 0103).
-- `author_chain_seq` is the author's chain head seq when signing.
+- `author_chain_seq` is the author's chain head seq when signing. The two vault genesis
+  commits of `POST /v1/accounts` are made when the chain is only the genesis entry: they
+  name `author_chain_seq = 0`, the account's `account_id` and the first device of the
+  genesis entry as author (validator rule `create-account-genesis`, SCR-03).
 - The server assigns nothing: no sequence numbers or times inside the signed part.
 
 ### 6.3 Writing (client)

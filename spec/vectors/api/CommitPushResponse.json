@@ -10,7 +10,7 @@
    "id": "basic",
    "valid": true,
    "description": "new head",
-   "cbor": "a10182015820f445383433a05c172a24c2f4c1082251f872a0bf1f19b5afc84e069283ef1c69"
+   "cbor": "a101820158207f7a9a2d37e581517cd39bbca0d90e8a0fc89a690f2e555442f0f4fb71dc1ee3"
   },
   {
    "id": "head-counter-only",
@@ -24,7 +24,7 @@
    "valid": false,
    "fails": "cddl",
    "reason": "unknown key 250 (closed schema: unknown keys are rejected)",
-   "cbor": "a20182015820f445383433a05c172a24c2f4c1082251f872a0bf1f19b5afc84e069283ef1c6918fa00"
+   "cbor": "a201820158207f7a9a2d37e581517cd39bbca0d90e8a0fc89a690f2e555442f0f4fb71dc1ee318fa00"
   },
   {
    "id": "missing-key",
@@ -45,14 +45,14 @@
    "valid": false,
    "fails": "encoding",
    "reason": "the last map key occurs twice",
-   "cbor": "a20182015820f445383433a05c172a24c2f4c1082251f872a0bf1f19b5afc84e069283ef1c690182015820f445383433a05c172a24c2f4c1082251f872a0bf1f19b5afc84e069283ef1c69"
+   "cbor": "a201820158207f7a9a2d37e581517cd39bbca0d90e8a0fc89a690f2e555442f0f4fb71dc1ee301820158207f7a9a2d37e581517cd39bbca0d90e8a0fc89a690f2e555442f0f4fb71dc1ee3"
   },
   {
    "id": "text-map-key",
    "valid": false,
    "fails": "encoding",
    "reason": "a map key is a text string (keys are integers or 16-byte ids)",
-   "cbor": "a20182015820f445383433a05c172a24c2f4c1082251f872a0bf1f19b5afc84e069283ef1c69617800"
+   "cbor": "a201820158207f7a9a2d37e581517cd39bbca0d90e8a0fc89a690f2e555442f0f4fb71dc1ee3617800"
   }
  ]
 }

@@ -681,8 +681,12 @@ def state_root(ops):
     return H(enc(sorted(ops)))
 
 
-def commit(counter, parent, ops, purged, state_ops, vault=None, epoch=0):
-    return [0, "commit", vault or VID, counter, parent, epoch, AID, DID, 1, sorted(ops), sorted(purged),
+def commit(counter, parent, ops, purged, state_ops, vault=None, epoch=0, chain_seq=None):
+    # author_chain_seq: the genesis commits are made at account creation, when the chain is
+    # only the genesis entry (seq 0); later sample commits are made at chain seq 1 (SCR-03).
+    if chain_seq is None:
+        chain_seq = 0 if counter == 0 else 1
+    return [0, "commit", vault or VID, counter, parent, epoch, AID, DID, chain_seq, sorted(ops), sorted(purged),
             state_root(state_ops), T0 + 3600 * counter]
 
 
@@ -1090,6 +1094,12 @@ add("CreateAccountRequest", "api", [("basic", "account creation with genesis ent
     ("genesis-unsigned", "genesis entry has no signatures", "cddl", put(CREATE_ACCOUNT, [2, 1], [])),
     ("not-a-genesis-entry", "entry is a device_add, not a genesis", "rule", put(CREATE_ACCOUNT, [2], S_ADD)),
     ("short-invite-token", "invite token is 16 bytes", "cddl", put(CREATE_ACCOUNT, [1], bytes(16))),
+    ("vault-genesis-chain-seq-1", "personal vault genesis commit names author_chain_seq 1, but at account creation "
+     "the chain is only the genesis entry (seq 0)", "rule:create-account-genesis",
+     put(CREATE_ACCOUNT, [7], {1: signed_commit(commit(0, ZERO32, [], [], [], chain_seq=1)), 2: []})),
+    ("vault-genesis-other-device", "account vault genesis commit is authored by a device other than the first "
+     "device of the genesis entry", "rule:create-account-genesis",
+     put(CREATE_ACCOUNT, [6], {1: signed_commit(put(AC0, [7], DID2)), 2: [AREC]})),
 ], auto=("unknown",), rules=["create-account-genesis"])
 add("CreateAccountResponse", "api", [("basic", "account id", {1: AID})], [
     ("short-id", "account_id is 15 bytes", "cddl", {1: AID[:15]}),
