@@ -25,14 +25,17 @@ that no document contradicts the spec.
 
 ## Adjusted vectors
 All in `spec/vectors/` (generator `spec/tools/gen_vectors.py`, check `spec/tools/validate.py`):
-131 structures, 190 valid and 978 invalid examples at the time of writing. New or changed:
+131 structures, 192 valid and 986 invalid examples at the time of writing. New or changed:
 `ChainListResponse` and `BootstrapResponse` full-chain vectors with attributable
 placeholder signatures (ADR 0117), `SignedChainEntry` genesis-signer and key vectors,
 `CommitsResponse` head and record-completeness vectors, `RotationBeginPayload`,
 `IdentityKeys`, `KeyEnvelope`, `SealInfo`, `PrfSlot*`, `AttachmentChunkAad`,
 `BlobCreateRequest`, recovery-flow structures, CBOR depth boundary vectors
 (`ItemBody/depth-32-*`, `depth-33-*`; convention in `spec/protocol.md` §2.1 rule 8), and
-encoding-rule vectors that replace an element instead of adding one.
+encoding-rule vectors that replace an element instead of adding one; round 2: atomic
+`RekeyRequest` (adjacency, epochs, grants), `ChainListResponse` rotation-order vectors
+(`begin-is-head`, `entry-between-begin-and-rotate`, `revoke-by-rotation`), and
+`recovery_auth` in `AuthIdentityRequest`/`RecoveryUpdateRequest`.
 
 ## Deviations from `08`, each with its decision
 | # | `08` says | Now | ADR |
@@ -47,8 +50,8 @@ encoding-rule vectors that replace an element instead of adding one.
 | 8 | Key envelope holds `{IK_sig_priv, IK_kem_priv}` (§3.2) | `IdentityKeys` also holds the ASK (grant authentication) | 0111 |
 | 9 | KEM private key as seeds ML-KEM 64 B + P-384 48 B (§2) | One 32-byte seed (MLKEM1024-P384, HPKE `Nsk`) | 0303 (branch `worktree-agent-a6845a67d220ef681`) |
 | 10 | `seal_to` variant A or B (§2) | Variant A (HPKE Base, `0x0051`/`0x0003`/`0x0003`); `info = SealInfo` with full `H(kem_pub)`, only authenticated fields; every grant authenticated | 0303, 0111 |
-| 11 | `aead_seal` with fixed HKDF infos (§2) | infos `label ‖ 0x00 ‖ nonce ‖ SHA-512(aad)[0..32]` (context commitment) | 0305 (branch `worktree-agent-a91445818b0da5598`) |
-| 12 | `sign` = composite, message `label ‖ 0x00 ‖ msg` (§2) | RFC 10073 `id-MLDSA87-ECDSA-P384-SHA512`, ctx `"passreach/v1"`, low-S strict DER, hedged | 0302 (branch `worktree-agent-aed5670ef9f0d0247`) |
+| 11 | `aead_seal` with fixed HKDF infos (§2) | infos `label ‖ 0x00 ‖ nonce ‖ SHA-512(aad)[0..32]` (context commitment) | 0305 (on `main`) |
+| 12 | `sign` = composite, message `label ‖ 0x00 ‖ msg` (§2) | RFC 10073 `id-MLDSA87-ECDSA-P384-SHA512`, ctx `"passreach/v1"`, low-S strict DER, hedged | 0302 (on `main`) |
 | 13 | Signature length not stated | 4635–4730 bytes. **Narrows ADR 0302 rule 6** (limit 4731): with low-S the DER part is at most 103 bytes | 0107 |
 | 14 | `prev_hash = H(entry)`, Genesis hash, commit hashes undefined w.r.t. signatures (§3.3, §4.1) | Every hash link is over the embedded content **without** signatures (signatures are not strongly unforgeable) | 0101, 0302 |
 | 15 | "Server-Fingerprint" undefined (§7.1) | `server_id = H(srv_sig_pub)` is the fingerprint | 0104, 0302 |
@@ -60,7 +63,19 @@ encoding-rule vectors that replace an element instead of adding one.
 | 21 | No rate limit for `POST /v1/pairing` (§8) | 10/hour per device | 0115 |
 | 22 | — | New endpoints `POST /v1/auth/identity-challenge`, `POST /v1/auth/identity`, `PUT /v1/account/recovery`; bootstrap returns the recovery envelope (all provisional) | 0116 |
 | 23 | Passkey PRF wrap "PRF output wraps the URK" (§10.1) | `PrfSlot` with `prf_input` and HKDF `prf-unlock` | 0109 |
-| 24 | Labels (§9) | Added `device-keys`, `prf-unlock`, `kit-check`, `member-log`, `vault-grant`, `contact-card` | 0108 |
+| 24 | Labels (§9) | Added `device-keys`, `prf-unlock`, `kit-check`, `member-log`, `vault-grant`, `contact-card`; round 2: `recovery-login` (requested as `auth-identity`, renamed because `auth` would be its prefix) and `recovery-auth` | 0108, 0118 |
+| 25 | `AuthSigInput = [server_id, device_id, nonce]` (§7.3) | `[suite, "auth", server_id, device_id, nonce]` | 0100 |
+| 26 | Every response signed, no exception for load (§7.3) | Unsigned `503` allowed only for unauthenticated endpoints above a signing budget; the client acts on nothing in it and only retries | 0119 |
+| 27 | Deterministic CBOR without depth limit (§1) | Depth ≤ 32, top-level 1, tag 24 one level | 0119 |
+| 28 | `GET …/commits → {commits[], records[], head}` (§8) | ≤ 500 records: exactly the latest record per touched item | 0119 |
+| 29 | Local index persisted "if needed" (§10) | ≤ 64 MiB plaintext | 0119 |
+| 30 | `POST /v1/vaults {genesis_commit, records[]}` (§8) | adds `kind` (`personal` \| `shared`) | 0119 |
+| 31 | Bootstrap returns `{chain[], …}` (§8) | Chain paged (≤ 500, `after`), `head_seq`, recovery envelope or null | 0105, 0116 |
+| 32 | Revoked device's commits valid up to the pinned head (§3.3, §4.3) | Also for devices excluded by `rotation_begin`; a vault without a head in that entry accepts no further commits of the device | 0113 |
+| 33 | Rotation steps 1 and 2 separate (§4.8) | `rotation_begin` and `identity_rotate` appended atomically by `PUT /v1/account/rekey`; a chain head `rotation_begin` is invalid; devices may be added during re-encryption | 0118 |
+| 34 | Revoke, then rotate (§3.3) | When a rotation follows a revocation, `rotation_begin` is the revocation; "revoke only" stays, stated as not stopping a URK holder | 0118 |
+| 35 | — | Identity login gated by `recovery_auth` (HMAC verifier) and a valid recovery envelope; the `IK_sig` alone never enrols | 0118 |
+| 36 | `PUT /v1/account/envelope {pw_envelope, auth_verifier, …}` (§8) | carries `k_auth`; the server stores the HMAC | 0105 |
 
 Also applied (no deviation from `08`, but from `02`/`03`/`05`): the "highest seen value"
 for KDF parameters is replaced by the chain anchor that `08` §3.1 already prescribes
@@ -73,7 +88,9 @@ their own branches and do not change `08` text here; see ADR 0303 (branch
 ## Edits made by this SCR
 - `docs/08-protokoll-praezisierung.md`: note "Änderungen durch SCR-01" at the top; §1, §2,
   §3.2, §3.3, §4.1, §4.3, §4.8, §7.1, §7.2, §7.3, §8, §9, §10.1 adjusted to the table above.
-- `docs/02-bedrohungsmodell.md` §6, row BW07: chain anchor replaces "höchster gesehener
-  Wert".
+- `docs/02-bedrohungsmodell.md`: note that `spec/threat-model.md` is the detailed English
+  version and leads where they differ; §6 rows BW07 (chain anchor replaces "höchster
+  gesehener Wert") and BW02 (atomic rotation, revocation by rotation, recovery gate);
+  residual risks 8 and 9.
 - `docs/05-implementierungsplan.md`, card C-03: no "highest seen value"; envelope anchored
   in the chain.

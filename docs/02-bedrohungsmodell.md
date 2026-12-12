@@ -1,5 +1,7 @@
 # 02 — Bedrohungsmodell
 
+> **Hinweis (SCR-01):** `spec/threat-model.md` ist die ausführliche englische Fassung dieses Dokuments, nachgeführt auf `08` und die ADRs. **Wo sie abweicht, gilt sie.**
+
 Dieses Dokument legt fest, **wogegen** PassReach schützt. Jede Sicherheitsentscheidung in `03` und jedes Arbeitspaket mit Sicherheitsbezug in `05` verweist auf die IDs hier (A = Angreifer, Z = Ziel, N = Nicht-Ziel). Als Open-Source-Projekt wird dieses Dokument öffentlich gepflegt und bei jeder Protokolländerung aktualisiert.
 
 ## 1. Schützenswerte Güter
@@ -84,7 +86,7 @@ Dieses Dokument legt fest, **wogegen** PassReach schützt. Jede Sicherheitsentsc
 | ETH | Angriff (Bitwarden) | PassReach-Gegenmaßnahme | Ziel | Abschnitt in 03 |
 |---|---|---|---|---|
 | BW01 | Org-Auto-Enrolment mit Server-Key | Kein Escrow ohne explizite, an einen verifizierten Schlüssel gebundene Zustimmung; keine Server-Policies, die Krypto auslösen | Z3 | §7, §9 |
-| BW02 | Key-Substitution bei Rotation | Empfängerschlüssel nur aus der lokal gepinnten, signierten Kontaktliste | Z3 | §8 |
+| BW02 | Key-Substitution bei Rotation | Empfängerschlüssel nur aus der lokal gepinnten, signierten Kontaktliste bzw. der geprüften eigenen Kette. Rotation ist ein atomarer Schritt (`rotation_begin` + `identity_rotate`); `rotation_begin` widerruft selbst alle nicht gelisteten Geräte, die danach nichts mehr signieren. Grants gelten nur, wenn der URK den in der Kette verankerten Schlüssel-Umschlag öffnet und die Epoche die neueste ist. Der Identitäts-Login verlangt den Recovery-Code, nicht nur den `IK_sig`, den ein widerrufenes Gerät noch hat (SCR-01, ADR 0111, 0113, 0118) | Z3 | §8 |
 | BW03 | Key-Connector-Umleitung | Existiert nicht; keine serverseitige Schlüsselablage | Z3 | — |
 | BW04 | Metadaten unauthentisiert | Alle Metadaten im AEAD-Objekt; Server sieht nur IDs/Größen | Z1, Z2 | §5 |
 | BW05 | Feldvertauschung | Ein AEAD-Objekt pro Item, AAD bindet Tresor-ID, Item-ID, Revision, Suite | Z2 | §5 |
@@ -108,7 +110,7 @@ Dieses Dokument legt fest, **wogegen** PassReach schützt. Jede Sicherheitsentsc
 5. **Android-Verteilung:** Ab 2027 verlangt Google eine Entwickler-Registrierung, ohne die die Installation erschwert ist. Das ist ein Verfügbarkeits-, kein Vertraulichkeitsrisiko.
 6. **Metadaten gegenüber dem eigenen Server:** Anzahl der Records, gepolsterte Größen, Zeitpunkte und Geräte-IDs bleiben sichtbar.
 7. **PQ-Schutz des Tailnets hängt an der Kontrollebene:** Ob zwei Peers hybrid (ML-KEM-768) verhandeln, steuert Tailscale mit; die Kontrollebene selbst, Tailnet Lock und `ts.net`-Zertifikate sind klassisch. Für die Vertraulichkeit des Tresors spielt das keine Rolle (E2E), für Metadaten schon. Der PQ-Status wird überwacht.
-8. **Neues Gerät ohne Zweitgerät:** Beim Login nur mit Notfallkit gibt es keinen lokalen Zustand, gegen den ein Rollback erkannt werden könnte. Das Gerät vertraut beim ersten Sync dem Server und zeigt das an.
-9. **Widerrufenes Gerät ohne Rotation:** Ein widerrufenes Gerät kann Kette und Tresore nicht mehr fortschreiben, kennt aber die bisherigen Schlüssel. Erst die Rotation (Standard im Widerruf-Assistenten) schützt künftige Daten auch gegen ein solches Gerät im Zusammenspiel mit einem bösartigen Server.
+8. **Neues Gerät ohne Zweitgerät:** Beim Login nur mit Notfallkit gibt es keinen lokalen Zustand, gegen den ein Rollback erkannt werden könnte. Das Gerät vertraut beim ersten Sync dem Server und zeigt das an. Weil jede Rotation den ASK wechselt (ADR 0113), öffnet ein aktuelles Kit nur Umschläge, die nach dem letzten `identity_rotate` verankert sind; innerhalb einer ASK-Generation kann der Server neuere Einträge aber zurückhalten. Altes Kit und alter Recovery-Code sind nach einer Rotation zu vernichten: Gegen einen bösartigen Server, der die Kette vor der Rotation abschneidet, funktionieren sie noch.
+9. **Widerrufenes Gerät ohne Rotation („nur widerrufen“):** Ein widerrufenes Gerät kann Kette und Tresore nicht mehr fortschreiben, kennt aber URK, ASK und den aktuellen `IK_sig`. Mit einem bösartigen Server liest es neue Daten, mit einem einmal gesehenen Passwort kommt es per Notfallkit hinein; „nur widerrufen“ hält es also **nicht** auf. Erst die Rotation (Standard im Widerruf-Assistenten) schützt künftige Daten; dabei ist `rotation_begin` selbst der Widerruf, sodass kein Fenster für das Einschreiben eines Helfers entsteht (ADR 0118).
 10. **Sitzungstoken nicht an den TLS-Kanal gebunden:** Wer TLS mit gültigem Zertifikat aufbricht, kann Chiffrat abrufen, aber weder entschlüsseln noch fälschen.
 11. **Formate vor dem Audit:** Bis zum externen Audit gilt die Entwurfs-Suite; Migration ist zugesichert, eine zweite Kopie der Daten wird empfohlen.

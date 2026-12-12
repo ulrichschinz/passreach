@@ -2,7 +2,7 @@
 
 Dieses Dokument schließt alle Stellen, die in `03` und `04` noch offen oder mehrdeutig waren. **Bei Widerspruch gilt dieses Dokument.** Es ist die Vorlage für `spec/protocol.md` und `spec/api.md` (Arbeitspaket F-02); dort kommen nur noch CDDL und Testvektoren hinzu.
 
-> **Änderungen durch SCR-01** (2026-12-12, `docs/scr/SCR-01-spike-and-spec-results.md`): Ergebnisse der Vorab-Tests F-03b/c/e und des Spezifikationsentwurfs F-02 sind eingearbeitet. Kurz: Hashes auf signierte Objekte ohne Signatur; gelabelte Hashes mit `0x00`; AEAD-Info bindet Nonce und AAD (ADR 0305); Signatur nach RFC 10073 mit ctx `"passreach/v1"` (ADR 0302); `seal_to` = HPKE Base, KEM-Schlüssel als ein 32-Byte-Seed, jeder Grant authentisiert (ADR 0303, 0111); jedes AAD beginnt mit `[suite, struct_type]`, getrennte AADs für Item-Schlüssel und Body; `Commit` trägt `suite`; ASK im Schlüssel-Umschlag; Rotation mit Pflicht-ASK-Wechsel und Ausschluss nicht gelisteter Geräte (ADR 0113); Pairing-Eingaben als CBOR-Strukturen mit `device_id`; Recovery-Ablauf als Entwurf (ADR 0116). Maßgeblich im Detail ist `spec/`.
+> **Änderungen durch SCR-01** (2026-12-12, `docs/scr/SCR-01-spike-and-spec-results.md`): Ergebnisse der Vorab-Tests F-03b/c/e und des Spezifikationsentwurfs F-02 sind eingearbeitet. Kurz: Hashes auf signierte Objekte ohne Signatur; gelabelte Hashes mit `0x00`; AEAD-Info bindet Nonce und AAD (ADR 0305); Signatur nach RFC 10073 mit ctx `"passreach/v1"` (ADR 0302); `seal_to` = HPKE Base, KEM-Schlüssel als ein 32-Byte-Seed, jeder Grant authentisiert (ADR 0303, 0111); jedes AAD beginnt mit `[suite, struct_type]`, getrennte AADs für Item-Schlüssel und Body; `Commit` trägt `suite`; ASK im Schlüssel-Umschlag; Rotation mit Pflicht-ASK-Wechsel und Ausschluss nicht gelisteter Geräte (ADR 0113); Pairing-Eingaben als CBOR-Strukturen mit `device_id`; Recovery-Ablauf als Entwurf (ADR 0116), Identitäts-Login nur mit Recovery-Code; `rotation_begin` und `identity_rotate` atomar in einem Schritt (ADR 0118); Tiefe ≤ 32; unsignierte 503 nur bei unauthentifizierten Endpunkten. Maßgeblich im Detail ist `spec/`.
 
 Änderung gegenüber dem ersten Entwurf: Das Tresor-Log aus Einzel-Records mit je eigener Signatur ist durch eine **lineare Commit-Kette** ersetzt (§4). Gründe:
 - Eine ML-DSA-87-Signatur ist rund 4,7 kB groß. Bei 10 000 Items wären das fast 50 MB Signaturen pro Gerät.
@@ -15,7 +15,7 @@ Dieses Dokument schließt alle Stellen, die in `03` und `04` noch offen oder meh
 
 | Thema | Festlegung |
 |---|---|
-| Kodierung | Deterministisches CBOR (RFC 8949 §4.2.1): kürzeste Ganzzahlform, Map-Schlüssel sind kleine Ganzzahlen in aufsteigender Reihenfolge (Ausnahme: ausdrücklich benannte Maps mit 16-Byte-IDs als Schlüssel, bytewise sortiert), keine Floats, keine unbestimmten Längen, keine Tags außer 24 (eingebettetes CBOR) |
+| Kodierung | Deterministisches CBOR (RFC 8949 §4.2.1): kürzeste Ganzzahlform, Map-Schlüssel sind kleine Ganzzahlen in aufsteigender Reihenfolge (Ausnahme: ausdrücklich benannte Maps mit 16-Byte-IDs als Schlüssel, bytewise sortiert), keine Floats, keine unbestimmten Längen, keine Tags außer 24 (eingebettetes CBOR); Schachtelungstiefe ≤ 32 (oberstes Element Tiefe 1, Container-Elemente +1, Tag 24 zählt genau eine Ebene; SCR-01) |
 | Äußere Strukturen | Alles, was signiert oder als AAD benutzt wird, hat ein **geschlossenes** Schema: unbekannte Schlüssel → Ablehnung |
 | Innere Item-Inhalte | **Offenes** Schema: unbekannte Schlüssel und unbekannte Feldtypen werden unverändert erhalten und beim Speichern wieder geschrieben. Ein älterer Client darf Daten eines neueren nie verlieren (Tests in C-04) |
 | IDs | 16 Byte Zufall (kein UUID-Zeitanteil): `account_id`, `device_id`, `vault_id`, `item_id`, `blob_id`, `invite_id`; `pairing_id` wird aus dem Pairing-Geheimnis abgeleitet (§7.1) |
@@ -68,10 +68,10 @@ Eintrag = `[suite, "chain", account_id, seq, prev_hash, type, payload, time, sig
 - `seq = 0` ist `genesis`: enthält `IK_sig_pub`, `IK_kem_pub`, das erste Gerät; signiert mit `IK_sig` **und** dem `DK_sig` des ersten Geräts.
 - **Alle weiteren Einträge signiert ein Geräteschlüssel `DK_sig`**, der in der Kette steht und an dieser Stelle nicht widerrufen ist (`signer = device_id`). Ein widerrufenes Gerät kann die Kette damit nicht fortschreiben, auch nicht mit Hilfe des Servers.
 - Ausnahmen mit `IK_sig`-Signatur: `device_add_recovery` (Notfallkit-Login eines Geräts, das noch nicht in der Kette steht; `signer = null`) und `identity_rotate` (zusätzlich zur Gerätesignatur: alter **und** neuer `IK_sig`). **Aktueller `IK_sig`** ist der aus dem letzten früheren `identity_rotate`, sonst aus Genesis; nur er signiert diese Einträge (SCR-01, ADR 0113).
-- `rotation_begin.payload = { epoch, remaining[], vault_heads }`. **Jedes Gerät, das nicht in `remaining` steht, gilt ab diesem Eintrag als widerrufen** und kann weder Ketteneinträge noch Commits signieren; seine Commits gelten nur bis zu den dort festgehaltenen Köpfen. Zwischen `rotation_begin` und `identity_rotate` werden keine Geräte hinzugefügt. `device_id`s sind eindeutig; eine widerrufene ID kommt nie wieder hinzu (ADR 0113).
+- `rotation_begin.payload = { epoch, remaining[], vault_heads }`. **Jedes Gerät, das nicht in `remaining` steht, gilt ab diesem Eintrag als widerrufen** und kann weder Ketteneinträge noch Commits signieren; seine Commits gelten nur bis zu den dort festgehaltenen Köpfen. **`rotation_begin` und `identity_rotate` werden in einem atomaren Schritt angehängt** (`PUT /v1/account/rekey`, direkt aufeinander folgend, gleicher Unterzeichner); ein Kettenkopf `rotation_begin` ist ungültig. Folgt eine Rotation auf einen Widerruf, ist `rotation_begin` selbst der Widerruf; der Assistent schreibt vorher kein `device_revoke` (ADR 0118). `device_id`s sind eindeutig; eine widerrufene ID kommt nie wieder hinzu (ADR 0113).
 - `device_revoke.payload = { device_id, vault_heads: { vault_id: [counter, commit_hash] } }`. Der Server nimmt den Eintrag nur an, wenn `vault_heads` exakt den aktuellen Köpfen entspricht (sonst Fehler `HeadsStale`; Client aktualisiert und versucht erneut). Commits des widerrufenen Geräts sind nur gültig, wenn sie in der Kette bis zu genau diesem Kopf liegen.
 - Der Server prüft Signatur, `seq`, `prev_hash` und die Signier-Regeln. Clients prüfen die ganze Kette ab Genesis beim ersten Mal, danach nur neue Einträge, und merken sich `(seq, hash)` des Kopfes.
-- **Grenze, ehrlich benannt:** Ein widerrufenes Gerät kennt weiterhin URK und `IK_sig`. Zusammen mit einem bösartigen Server könnte es `device_add_recovery` fälschen oder neue Daten lesen. Das schließt erst die Schlüsselrotation (§4.8), die `IK`, URK, ASK und Vault Keys ersetzt. Der Widerruf-Assistent rotiert deshalb standardmäßig; „nur widerrufen“ ist die Ausnahme für Geräte, die sicher gesperrt waren.
+- **Grenze, ehrlich benannt:** Ein widerrufenes Gerät kennt weiterhin URK, ASK und den aktuellen `IK_sig`, bis `identity_rotate` ihn ersetzt (**`IK_sig`-Fenster**). Zusammen mit einem bösartigen Server könnte es in diesem Fenster `device_add_recovery` fälschen oder neue Daten lesen. Das schließt erst die Schlüsselrotation (§4.8), die `IK`, URK, ASK und Vault Keys ersetzt; der Identitäts-Login (Recovery) verlangt zusätzlich den Recovery-Code, damit das Gerät über den ehrlichen Server keinen Helfer einschreiben kann (ADR 0118). Der Widerruf-Assistent rotiert deshalb standardmäßig; „nur widerrufen“ ist die Ausnahme für Geräte, die sicher gesperrt waren, und hält ein Gerät, das den URK kennt, **nicht** auf.
 
 ## 4. Tresor als Commit-Kette
 
@@ -106,7 +106,7 @@ Commit  = [suite, "commit", vault_id, counter:u64, parent_hash, epoch:u32,      
 Für jeden neuen Commit in Reihenfolge:
 1. `parent_hash` und `counter` schließen lückenlos an den lokal bekannten Kopf an.
 2. Signatur gültig; Autor-Gerät steht in der (bereits geprüften) Kontokette des Autors; Autor ist laut Mitglieder-Log schreibberechtigt (bei persönlichen Tresoren: gleiches Konto).
-3. Die lokal geprüfte Kontokette des Autors reicht mindestens bis `author_chain_seq` (sonst zuerst Kette nachladen). Das Gerät ist an dieser Stelle nicht widerrufen; nach einem Widerruf gelten seine Commits nur bis zum dort festgehaltenen `[counter, commit_hash]`.
+3. Die lokal geprüfte Kontokette des Autors reicht mindestens bis `author_chain_seq` (sonst zuerst Kette nachladen). Das Gerät ist an dieser Stelle nicht widerrufen und nicht durch `rotation_begin` ausgeschlossen; danach gelten seine Commits nur bis zum in `device_revoke` bzw. `rotation_begin` festgehaltenen `[counter, commit_hash]` dieses Tresors. **Fehlt dort ein Kopf für den Tresor, nimmt der Tresor von diesem Gerät keine Commits mehr an** (SCR-01).
 4. Jeder gelieferte Record passt zu `H(Record)` in `ops`.
 5. Nach Anwenden stimmt der lokal berechnete `state_root`.
 
@@ -141,10 +141,9 @@ Clients bewahren ihre geprüften Commits (ohne alte Records) und Ketteneinträge
 - `passreach-admin restore` und `standby promote` weisen darauf hin, dass Clients fehlende Änderungen nachreichen.
 
 ### 4.8 Schlüsselrotation (wiederaufnehmbarer Ablauf, kein Einzel-Request)
-1. Ketteneintrag `rotation_begin` (neue Epoche, Liste der verbleibenden Geräte, aktuelle Tresorköpfe). Nicht gelistete Geräte gelten ab hier als widerrufen.
-2. `PUT /v1/account/rekey` atomar: neuer Passwort-Umschlag (neuer URK, **immer neuer ASK**, SCR-01), neuer Schlüssel-Umschlag (neue `IK`, neuer ASK), `identity_rotate`, je verbleibendem Gerät ein `seal_to`-Grant mit `(URK_neu, ASK_neu)` an dessen `DK_kem`. Ein Gerät nimmt den Grant nur an, wenn `URK_neu` den in `identity_rotate` verankerten Schlüssel-Umschlag öffnet, `ASK_neu` dem ASK darin entspricht und die Epoche die des letzten `identity_rotate` und höher als die eigene ist (ADR 0111, 0113). Eine Rotation macht den Recovery-Code ungültig (ADR 0116).
-3. Je Tresor: neuer `VK[epoch+1]` im Kontotresor; alle Items werden mit neuen Item-Schlüsseln als nächste Revision neu verschlüsselt, in Commits zu höchstens 500 Records. Während des Ablaufs dürfen Records beider Epochen im Zustand stehen; Clients halten die Schlüssel beider Epochen.
-4. Ketteneintrag `rotation_end`; danach werden alte Epochenschlüssel gelöscht.
+1. `PUT /v1/account/rekey` als **ein atomarer Schritt** (ADR 0118): Ketteneintrag `rotation_begin` (neue Epoche, Liste der verbleibenden Geräte, aktuelle Tresorköpfe; nicht gelistete Geräte gelten ab hier als widerrufen), direkt danach `identity_rotate`, dazu neuer Passwort-Umschlag (neuer URK, **immer neuer ASK**, SCR-01), neuer Schlüssel-Umschlag (neue `IK`, neuer ASK), neues `k_auth`, je verbleibendem Gerät außer dem Unterzeichner ein `seal_to`-Grant mit `(URK_neu, ASK_neu)` an dessen `DK_kem`. Ein Gerät nimmt den Grant nur an, wenn `URK_neu` den in `identity_rotate` verankerten Schlüssel-Umschlag öffnet, `ASK_neu` dem ASK darin entspricht und die Epoche die des letzten `identity_rotate` und höher als die eigene ist (ADR 0111, 0113). Eine Rotation macht den Recovery-Code beim ehrlichen Server ungültig (ADR 0116); der Assistent fordert auf, alten Recovery-Code und altes Kit zu vernichten. Der Server hängt beide Einträge zusammen an oder keinen, damit keine Rotation halb offen bleibt.
+2. Je Tresor: neuer `VK[epoch+1]` im Kontotresor; alle Items werden mit neuen Item-Schlüsseln als nächste Revision neu verschlüsselt, in Commits zu höchstens 500 Records. Während des Ablaufs dürfen Records beider Epochen im Zustand stehen; Clients halten die Schlüssel beider Epochen.
+3. Ketteneintrag `rotation_end`; danach werden alte Epochenschlüssel gelöscht. Zwischen 1 und 3 dürfen Geräte hinzugefügt werden.
 Andere Geräte holen beim nächsten Sync ihren Grant und arbeiten weiter. Bricht der Ablauf ab, setzt jedes entsperrte Gerät des Kontos ihn fort (der Stand steht in der Kette und im Kontotresor). Der neue ASK erfordert ein neues Notfallkit; die Oberfläche verlangt die Bestätigung und den Hinweis, das alte Kit zu vernichten. Grund für den Pflichtwechsel: Mit gleichem ASK könnte ein Server einem Notfallkit-Gerät einen Kettenanfang vor `identity_rotate` liefern, dessen alte Umschläge sich noch öffnen ließen.
 
 ## 5. Item-Inhalt und Merge
@@ -219,10 +218,11 @@ Die Daten aus Schritt 2 sind ohne ASK wertlos (256 Bit); deshalb dürfen sie ohn
 
 ### 7.3 Sitzung
 - `POST /v1/auth/challenge {device_id}` → `{nonce 32B}` (gültig 60 s, einmalig).
-- `POST /v1/auth/device {device_id, nonce, sig}`; signiert wird `[server_id, device_id, nonce]` mit Label `passreach/v1/auth` (keine Zeit im signierten Teil). Antwort: `{token 32B, expires_in: 900}`.
+- `POST /v1/auth/device {device_id, nonce, sig}`; signiert wird `[suite, "auth", server_id, device_id, nonce]` (SCR-01) mit Label `passreach/v1/auth` (keine Zeit im signierten Teil). Antwort: `{token 32B, expires_in: 900}`.
 - Token im Header `Authorization: PassReach <base64url>`. Der Server speichert nur `H(token)`.
 - **Signierte Antworten:** Der Client sendet `PassReach-Nonce` (16 B). Der Server signiert mit Label `passreach/v1/server-response` (SCR-01): `[suite, "server-response", methode, pfad+query, H(request-body), status, H(response-body), nonce]` und sendet `PassReach-Server-Sig`. Auch Fehlerantworten und `GET /v1/server` sind signiert (ADR 0106). Der Client prüft gegen den gepinnten `SRV_sig`; bei Fehler verwirft er die Antwort (Zustand `ServerIdentityMismatch`).
 - Ausgenommen von der Antwort-Signatur: Blob-Downloads (durch AEAD und Hash im Item gesichert) und der Ereignisstrom (nur Hinweise; jede Folgeanfrage ist signiert). Snapshots kommen seitenweise, jede Seite ist signiert.
+- **Unsignierte 503:** Über einem globalen Signierbudget darf der Server unauthentifizierte Anfragen mit unsigniertem `503` beantworten. Der Client akzeptiert eine unsignierte Antwort nur, wenn sie `503` ist **und** die Anfrage ohne `Authorization` an einen unauthentifizierten Endpunkt ging; er wertet nichts daraus aus (weder Body noch `Retry-After` über die eigene Wartegrenze hinaus) und versucht es nur später erneut. Jede andere unsignierte Antwort ergibt `ServerIdentityMismatch` (SCR-01).
 - **Grenze:** Das Sitzungstoken ist nicht an den TLS-Kanal gebunden. Wer TLS mit gültigem Zertifikat aufbricht, kann ein Token mitlesen und damit Chiffrat abrufen oder gültig signierte Commits des Opfers weiterreichen, aber nichts entschlüsseln und nichts fälschen.
 
 ## 8. API v1 (vollständig)
@@ -238,22 +238,22 @@ Bodies sind CBOR (`application/cbor`). Fehler: HTTP-Status + `{code: text, detai
 | `PUT /v1/pairing/{id}/hello` | — (rate-limitiert) | `{device_id, dk_sig_pub, dk_kem_pub, name, platform, mac}` → `{}` (einmalig) | `NotFound`, `Expired`, `AlreadySet` |
 | `GET /v1/pairing/{id}` | — | → `{hello\|null, sealed_payload\|null}` | `NotFound`, `Expired` |
 | `PUT /v1/pairing/{id}/payload` | Token (Bestandsgerät) | `{existing_device_id, kem_ct, sealed_payload}` → `{}` | `Expired` |
-| `GET /v1/account/bootstrap?account_id=` | — (rate-limitiert) | → `{chain[], pw_envelope, key_envelope, head_seq, recovery_envelope\|null}` | `NotFound`, `RateLimited` |
+| `GET /v1/account/bootstrap?account_id=&after=` | — (rate-limitiert) | → `{chain[≤500], pw_envelope, key_envelope, head_seq, recovery_envelope\|null}`; Kette seitenweise, der Client blättert bis `head_seq` (SCR-01) | `NotFound`, `RateLimited` |
 | `POST /v1/auth/challenge` | — | siehe 7.3 | `UnknownDevice`, `RateLimited` |
 | `POST /v1/auth/device` | — | siehe 7.3 | `BadSignature`, `DeviceRevoked`, `ChallengeExpired` |
-| `POST /v1/auth/identity-challenge` · `POST /v1/auth/identity` | — | Recovery-Login ohne `k_auth`: Nonce, signiert mit dem aktuellen `IK_sig` → `enroll_token` (Entwurf, ADR 0116) | `BadCredentials`, `ChallengeExpired`, `RateLimited` |
+| `POST /v1/auth/identity-challenge` · `POST /v1/auth/identity` | — | Recovery-Login ohne `k_auth`: Nonce, signiert mit dem aktuellen `IK_sig` (Label `recovery-login`), **plus `recovery_auth` aus dem Recovery-Code**; nur solange ein gültiger Recovery-Umschlag existiert → `enroll_token` (Entwurf, ADR 0116, 0118) | `BadCredentials`, `ChallengeExpired`, `RateLimited` |
 | `POST /v1/auth/emergency-kit` | — | `{account_id, k_auth}` → `{enroll_token (5 min)}`; damit genau ein `POST chain` (`device_add_recovery`) erlaubt | `BadCredentials`, `RateLimited` |
 | `POST /v1/auth/logout` | Token | → `{}` | — |
 | `GET /v1/account` | Token | → `{account_id, chain_head{seq,hash}, vaults[{vault_id, kind, head{counter,hash}, epoch}], quota}` | — |
 | `GET /v1/account/chain?after=seq` | Token | → `{entries[]}` | — |
 | `POST /v1/account/chain` | Token oder `enroll_token` | `{entry}` → `{seq}`; nimmt auch nachgereichte Einträge an (§4.7) | `ChainConflict`, `BadSignature`, `HeadsStale` |
-| `PUT /v1/account/envelope` | Token | `{pw_envelope, auth_verifier, chain_entry(pw_envelope_hash)}` → `{}` (Passwort ändern) | `ChainConflict` |
-| `PUT /v1/account/rekey` | Token | Schritt 2 der Rotation (§4.8), atomar | `ChainConflict` |
-| `PUT /v1/account/recovery` | Token | `{recovery_envelope, recovery_set-Eintrag}` → `{}` (Entwurf, ADR 0116) | `ChainConflict`, `BadSignature` |
+| `PUT /v1/account/envelope` | Token | `{pw_envelope, k_auth, chain_entry(pw_envelope_hash)}` → `{}` (Passwort ändern; Server speichert nur HMAC von `k_auth`, SCR-01) | `ChainConflict` |
+| `PUT /v1/account/rekey` | Token | Rotationsbeginn (§4.8), atomar: `{rotation_begin, identity_rotate, pw_envelope, key_envelope, k_auth, grants[]}` → `{}` (ADR 0118) | `ChainConflict`, `BadSignature`, `HeadsStale` |
+| `PUT /v1/account/recovery` | Token | `{recovery_envelope, recovery_set-Eintrag, recovery_auth}` → `{}` (Entwurf, ADR 0116, 0118) | `ChainConflict`, `BadSignature` |
 | `GET /v1/account/grants` | Token | → eigener Rotations-Grant, falls vorhanden | — |
 | `GET /v1/devices` | Token | → `{devices[{device_id, name, platform, last_seen, revoked}]}` | — |
-| `POST /v1/vaults` | Token | `{genesis_commit, records[]}` → `{}` | `QuotaExceeded` |
-| `GET /v1/vaults/{id}/commits?after=counter&limit=` | Token | → `{commits[], records[], head}` | `SnapshotRequired` (410) |
+| `POST /v1/vaults` | Token | `{kind: personal\|shared, genesis_commit, records[]}` → `{}` (SCR-01) | `QuotaExceeded` |
+| `GET /v1/vaults/{id}/commits?after=counter&limit=` | Token | → `{commits[], records[≤500], head}`; `records` = je berührtem Item der Record der letzten Op der Seite (SCR-01) | `SnapshotRequired` (410) |
 | `GET /v1/vaults/{id}/snapshot?page=` | Token | → `{head_commit, records[≤500], next\|null}` | — |
 | `POST /v1/vaults/{id}/commits` | Token | `{commit, records[]}` → `{head}`; nimmt auch nachgereichte Commits an (§4.7) | `HeadMoved` (409), `BadSignature`, `Forbidden`, `StateRootMismatch`, `TooLarge`, `QuotaExceeded` |
 | `GET /v1/vaults/{id}/records/{item_id}/{revision}` | Token | → `{record}` (Basis nachladen) | `Gone` |
@@ -284,7 +284,7 @@ Jedes Label ist mit `passreach/v1/` präfixiert. Ein neues Label erfordert einen
 | `Transport` (`request(method, path, headers, body) -> response`, `events() -> Stream`) | `reqwest` + `rustls` ≥ 0.23.48 + `aws-lc-rs`, eigene Vertrauensanker/Pins möglich | `fetch` und `EventSource` des Browsers |
 | `Platform` (`random`, `now`, `secure_slot_get/put/delete`, `argon2_hint`) | OS-Keychain optional | `storage.session` / Offscreen-Anteil (Ergebnis Vorab-Test BX-1) |
 
-Der lokale Suchindex wird beim Entsperren im Speicher aufgebaut und nicht persistiert (10 000 Items in < 300 ms als Ziel; sonst verschlüsselt persistieren unter Label `local-index`).
+Der lokale Suchindex wird beim Entsperren im Speicher aufgebaut und nicht persistiert (10 000 Items in < 300 ms als Ziel; sonst verschlüsselt persistieren unter Label `local-index`, höchstens 64 MiB Klartext; SCR-01).
 
 ### 10.1 Entsperren in der Extension
 | Weg | Mechanik | Gilt bis |
