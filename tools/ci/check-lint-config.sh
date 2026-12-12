@@ -6,9 +6,9 @@
 #   1. the workspace denies `unsafe_code` and `clippy::allow_attributes_without_reason`;
 #   2. every workspace crate inherits the workspace lints (`[lints] workspace = true`);
 #   3. every lib and bin crate root says `#![forbid(unsafe_code)]` outside
-#      comments, except pr-wasm, which says `#![deny(unsafe_code)]`
-#      (documented exception);
-#   4. no Rust file of a crate other than pr-wasm lowers the lint with
+#      comments, except pr-wasm and pr-test-dit, which say
+#      `#![deny(unsafe_code)]` (documented exceptions);
+#   4. no Rust file of a crate other than these two lowers the lint with
 #      allow/expect/warn(... unsafe_code ...), also not inside cfg_attr.
 # Needs cargo, jq and perl. Run from the repository root (`just lint-config`).
 
@@ -16,9 +16,11 @@ set -euo pipefail
 
 # Crates allowed to use `deny` instead of `forbid` (works with bash 3.2).
 #   pr-wasm: generated wasm-bindgen code may need item-level allows (ADR 0002).
+#   pr-test-dit: test-only, sets ARM DIT with one msr instruction (ADR 0547);
+#     `just crypto-feature-gate` checks that no shipped crate depends on it.
 uses_deny() {
     case "$1" in
-        pr-wasm) return 0 ;;
+        pr-wasm | pr-test-dit) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -96,4 +98,4 @@ fi
 if [[ "$fail" -ne 0 ]]; then
     exit 1
 fi
-echo "lint-config: $count crates inherit the workspace lints and forbid unsafe code without exceptions (pr-wasm: deny)."
+echo "lint-config: $count crates inherit the workspace lints and forbid unsafe code without exceptions (pr-wasm, pr-test-dit: deny)."

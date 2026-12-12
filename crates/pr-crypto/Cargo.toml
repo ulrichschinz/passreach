@@ -53,5 +53,7 @@ hpke = { workspace = true, features = ["mlkem", "aes"] }
 libcrux-ml-dsa.workspace = true
 ml-kem.workspace = true
 pr-crypto = { path = ".", features = ["test-vectors"] }
+# Arm DIT on/off for the timing tests' control run (ADR 0547); test-only.
+pr-test-dit = { path = "../../tools/test-dit" }
 argon2-oracle.workspace = true
 serde_json.workspace = true

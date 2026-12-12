@@ -155,6 +155,9 @@ hybrid KEM.
      - the round-2 critique reran seed 3 twice and seeds 6–11, all with max|t| ≤ 2.92.
    - **Precondition:** any fallback-A ADR (shipping `ml-kem` under `hpke`) requires this follow-up before `ml-kem` ships. That means a quiet-machine T1 run with more seeds, pools re-allocated per chunk, a cycle counter instead of `Instant`, and Apple's DIT bit enabled.
 5. **Timing in WASM** and on x86_64 is not measured.
+6. **CPU data-independent timing (added 2026-12-12, C-01 fix round 1).** With Arm DIT off, `aead_open` with a low-entropy key (32 × 0x08) is about 1 ns of 1 050 ns faster than with random keys on an Apple M5, replicable and growing with √n; with DIT on the effect is gone (ADR 0545). Browsers and WASM engines never set DIT (or Intel's DOITM), so the browser extension runs with the CPU's operand-dependent timing; native clients could set DIT per thread (C-07 decision). Threat-model text and residual risk: SCR-07 item 7. The timing gate now has a DIT-on control (ADR 0547).
+7. **"Fixed vs random z" in C-01 (added 2026-12-12).** The spike's T2z class is now a C-01 timing test (`mlkem_decaps_fixed_vs_random_z`, production path `d ‖ z`, rejected ciphertext); no effect at n = 100 000 × 4 seeds. Key-generation timing (item 3) is still open.
+8. **CI timing is weak evidence (added 2026-12-12).** Shared CI runners find only large effects, and the x86_64 runner has no DIT-like control; the sub-nanosecond class of item 6 was found on a quiet local machine.
 
 ## Caveats
 

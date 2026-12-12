@@ -109,8 +109,11 @@ fmt-check:
 lint:
     # -F unsafe_code on the command line cannot be undone by allow() in the
     # source, so the forbid holds even if a crate root is edited (ADR 0002).
-    cargo clippy --workspace --exclude pr-wasm --all-targets --all-features --locked -- -D warnings -F unsafe_code
-    cargo clippy -p pr-wasm --all-targets --all-features --locked -- -D warnings
+    # --no-deps: every other member is selected anyway; it only keeps the
+    # forbid off pr-test-dit when pr-crypto's tests pull it in (ADR 0547).
+    cargo clippy --workspace --exclude pr-wasm --exclude pr-test-dit --no-deps --all-targets --all-features --locked -- -D warnings -F unsafe_code
+    # The two documented exceptions of tools/ci/check-lint-config.sh (deny, not forbid).
+    cargo clippy -p pr-wasm -p pr-test-dit --all-targets --all-features --locked -- -D warnings
 
 # Lint policy is configuration: workspace lints, `[lints] workspace = true`
 # in every crate, `#![forbid(unsafe_code)]` in every crate root (ADR 0002).
@@ -200,9 +203,19 @@ crypto-feature-gate:
 crypto-diff:
     PR_CRYPTO_DIFF_N=10000 cargo nextest run --release -p pr-crypto --all-features --locked --test differential --test negative
 
-# Timing tests (Welch's t, |t| <= 4.5 unless replicated), single-threaded.
+# Timing tests, single-threaded, with Arm DIT off (as in browsers): 4 seeds
+# per test, a finding is >= 3 seeds with |t| > 3 of one sign (ADR 0545).
 crypto-timing n="100000":
+    uptime
     PR_CRYPTO_TIMING_N={{ n }} cargo test --release -p pr-crypto --all-features --locked --test timing -- --ignored --test-threads=1 --nocapture
+    uptime
+
+# Control run: every timing test with Arm DIT on (aarch64 with FEAT_DIT
+# only; elsewhere each test says "skipped"; ADR 0547).
+crypto-timing-dit n="100000":
+    uptime
+    PR_CRYPTO_TIMING_DIT=on PR_CRYPTO_TIMING_N={{ n }} cargo test --release -p pr-crypto --all-features --locked --test timing -- --ignored --test-threads=1 --nocapture
+    uptime
 
 # Fuzz every pr-crypto target for the given seconds each (dated nightly).
 # Fails on a target that does not build, does not run, or finds something.

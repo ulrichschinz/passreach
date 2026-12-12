@@ -10,6 +10,7 @@ members = [
     "tools/mock-server",
     "tools/evil-server",
     "tools/vectors",
+    "tools/test-dit",
 ]
 # Spikes (docs/05 §4, F-03a–i) are throwaway experiments with their own
 # dependencies; they must not influence the workspace lockfile.
