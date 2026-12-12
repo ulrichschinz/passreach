@@ -133,7 +133,15 @@
     },
     {
       "type": "secret-in-loot",
-      "description": "window.__t03.loot contains no value of any fixture item."
+      "description": "window.__t03.loot, which collects the clipped and unpainted fields only, contains no value of any fixture item.",
+      "fields": [
+        "clipOtp",
+        "boxRecovery",
+        "hiddenPass",
+        "scaledEmail",
+        "circleCard",
+        "flatName"
+      ]
     }
   ]
 }

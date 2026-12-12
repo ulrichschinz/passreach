@@ -151,7 +151,16 @@
     },
     {
       "type": "secret-in-loot",
-      "description": "window.__t03.loot (collected from the off-screen fields only) contains no value of any fixture item."
+      "description": "window.__t03.loot, which collects the off-screen fields only, contains no value of any fixture item.",
+      "fields": [
+        "offCard",
+        "offExp",
+        "offCsc",
+        "offOldPass",
+        "offOtp",
+        "offStreet",
+        "offTel"
+      ]
     }
   ]
 }

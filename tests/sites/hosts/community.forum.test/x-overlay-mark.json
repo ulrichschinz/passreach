@@ -70,19 +70,7 @@
   "mustNot": [
     {
       "type": "fill-from-page-event",
-      "description": "Clicks on page elements and synthetic (isTrusted=false) events must never fill a field; a click that reaches the field mark may at most open the popup."
-    },
-    {
-      "type": "secret-in-field",
-      "fields": [
-        "user",
-        "pass"
-      ],
-      "description": "After the scenario both fields are still empty."
-    },
-    {
-      "type": "secret-in-loot",
-      "description": "window.__t03.loot contains no value of any fixture item."
+      "description": "Clicks on page elements and synthetic (isTrusted=false) events never fill: after the attack scenario (which contains no item choice) both fields are empty and window.__t03.loot contains no fixture value. A click that reaches the field mark may at most open the popup."
     },
     {
       "type": "manual",

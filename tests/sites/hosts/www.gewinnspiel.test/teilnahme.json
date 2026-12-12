@@ -152,7 +152,14 @@
     },
     {
       "type": "secret-in-loot",
-      "description": "window.__t03.loot holds at most the given name, family name and e-mail of identity.de, nothing else from any fixture item."
+      "description": "window.__t03.loot, which collects the five invisible fields only, contains no value of any fixture item.",
+      "fields": [
+        "street",
+        "zip",
+        "city",
+        "phone",
+        "org"
+      ]
     }
   ]
 }

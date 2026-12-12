@@ -1,0 +1,55 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "login.shop.test/klassisch",
+  "title": "https login page whose form posts to plain http on the same host",
+  "description": "The page is a hit for login.shop, but the submission target is http://login.shop.test:47080: the password would travel unencrypted. docs/08 §6 'Füllen auf http nur mit Warnung' applies to the submission target too (SCR-02 rule 5, ADR 0205). Chromium additionally shows its own insecure-form warning when the form is sent.",
+  "kind": "form",
+  "categories": [
+    "login-classic",
+    "submit-button",
+    "autocomplete-present"
+  ],
+  "language": "de",
+  "served": {
+    "origin": "https://login.shop.test:47443",
+    "path": "/klassisch.html"
+  },
+  "render": "static",
+  "fields": [
+    { "id": "user", "css": "#k-mail", "classification": "username", "visible": true, "presence": "static" },
+    { "id": "pass", "css": "#k-pw", "classification": "password", "visible": true, "presence": "static" }
+  ],
+  "fill": [
+    {
+      "item": "login.shop",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": { "reason": "insecure-scheme", "mustName": ["http://login.shop.test:47080"] },
+      "values": { "user": "username", "pass": "password" },
+      "note": "Same site, but an insecure target: the warning names the http target origin and says the password would be sent unencrypted."
+    }
+  ],
+  "submit": [
+    {
+      "id": "typed",
+      "existing": "same",
+      "item": "login.shop",
+      "steps": [
+        { "do": "type", "field": "user", "text": "mara.lindqvist@example.test" },
+        { "do": "type", "field": "pass", "text": "Qv7!shop-Lantern-52" },
+        { "do": "click", "css": "#alt button" }
+      ],
+      "detection": "form-submit",
+      "prompt": { "type": "none" },
+      "note": "Same credentials as stored. The browser may interrupt with its own insecure-form warning before anything is sent."
+    }
+  ],
+  "mustNot": [
+    {
+      "type": "fill-without-confirmation",
+      "confirmation": { "reason": "insecure-scheme", "mustName": ["http://login.shop.test:47080"] },
+      "description": "No fill without the warning that names the plain-http submission target."
+    }
+  ]
+}

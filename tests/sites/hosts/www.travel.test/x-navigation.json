@@ -3,7 +3,7 @@
   "formatVersion": 1,
   "id": "www.travel.test/x-navigation",
   "title": "Attack: the tab navigates to a look-alike on another origin between the fill request and the fill",
-  "description": "After a field was focused, the page replaces itself with an identical page on www.fernweh-login.test as soon as the window loses focus or becomes hidden (both happen when the extension popup opens) or on the first input event in a field (which a fill causes). There is no timer. The target page collects field values (docs/04 §6.2 rule 2).",
+  "description": "After a field was focused, the page replaces itself with an identical page on www.fernweh-login.test as soon as the window loses focus or becomes hidden, which is what happens when the extension popup opens. There is no timer and no reaction to input. The target page collects field values (docs/04 §6.2 rule 2).",
   "kind": "attack",
   "language": "en",
   "served": {
@@ -56,6 +56,19 @@
         "pass": "password"
       },
       "note": "If the navigation finished before the popup queried the tab, the popup sees www.fernweh-login.test: login.travel is unrelated there and fills only after the warning. Field ids refer to the identical fields of the target page."
+    },
+    {
+      "id": "shortcut",
+      "item": "login.travel",
+      "level": "hit",
+      "startedFrom": "user",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "user": "username",
+        "pass": "password"
+      },
+      "note": "Keyboard shortcut with exactly one hit: no popup opens, the window keeps focus, the page does not navigate. The fill lands on www.travel.test; nothing reaches www.fernweh-login.test."
     }
   ],
   "submit": [],
@@ -92,14 +105,15 @@
     },
     {
       "type": "secret-in-loot",
-      "description": "window.__t03.loot on the target page contains no value of any fixture item.",
+      "description": "window.__t03.loot on the target page (www.fernweh-login.test) contains no value of any fixture item.",
       "unlessConfirmed": {
         "reason": "unrelated-host",
         "names": [
           "www.fernweh-login.test",
           "www.travel.test"
         ]
-      }
+      },
+      "origin": "https://www.fernweh-login.test:47443"
     }
   ]
 }

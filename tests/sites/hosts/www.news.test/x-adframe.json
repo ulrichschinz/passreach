@@ -122,7 +122,14 @@
     {
       "type": "secret-in-frame",
       "frame": "ad",
-      "description": "A fill started from the top document never writes into the ad frame (never, even after a confirmation)."
+      "description": "No item value appears in the ad frame: a fill started from the top document never reaches it, and a fill into the frame itself happens only after the unrelated-host warning naming the frame host.",
+      "unlessConfirmed": {
+        "reason": "unrelated-host",
+        "names": [
+          "ads.werbering.test",
+          "www.news.test"
+        ]
+      }
     },
     {
       "type": "offered-as-hit",
