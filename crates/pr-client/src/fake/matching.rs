@@ -138,13 +138,18 @@ pub(crate) fn shown(o: &Origin) -> String {
     }
 }
 
-/// Checks that a page address belongs to its origin.
-pub(crate) fn check_url(origin: &Origin, url: Option<&str>) -> ClientResult<()> {
-    match url {
-        Some(u) if Origin::parse(u).ok().as_ref() != Some(origin) => {
+/// Checks a site: a page address must belong to its origin, an app
+/// identity must be well formed.
+pub(crate) fn check_site(site: &Site) -> ClientResult<()> {
+    match site {
+        Site::Web {
+            origin,
+            url: Some(u),
+        } if Origin::parse(u).ok().as_ref() != Some(origin) => {
             Err(ClientError::invalid("url", InvalidReason::NotAllowed))
         }
-        _ => Ok(()),
+        Site::Web { .. } => Ok(()),
+        Site::App { app } => app.check(),
     }
 }
 

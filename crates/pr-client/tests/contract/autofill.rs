@@ -95,6 +95,9 @@ fn origins_parse_and_normalise() {
     assert_eq!(o("http://x.test:80").port(), None, "default port");
     assert_eq!(o("http://x.test:8080").port(), Some(8080));
     assert_eq!(o("https://[::1]:8443").host(), "[::1]");
+    assert_eq!(o("https://[0:0::1]").host(), "[::1]", "canonical IPv6");
+    assert_eq!(o("https://[::FFFF:1.2.3.4]").host(), "[::ffff:1.2.3.4]");
+    assert_eq!(o("https://127.0.0.1").host(), "127.0.0.1");
     assert_eq!(o("https://x.test.").host(), "x.test");
     assert_eq!(
         Origin::new("HTTPS", "Mail.Test", Some(443)).unwrap(),
@@ -114,6 +117,18 @@ fn origins_parse_and_normalise() {
         "chrome-extension://abc",
         "null",
         "javascript://x.test",
+        // Not IPv6 addresses.
+        "https://[]",
+        "https://[:]",
+        "https://[1.2.3.4]",
+        // Numeric hosts that are not canonical IPv4 addresses: never host
+        // names, or they would bypass "IP addresses only exact" (`08` §6).
+        "https://0x7f.1",
+        "https://127.1",
+        "https://2130706433",
+        "https://1.2.3.256",
+        "https://01.2.3.4",
+        "https://www.192.168.1.1",
     ] {
         assert!(Origin::parse(bad).is_err(), "{bad}");
     }
@@ -273,6 +288,26 @@ fn apps_match_by_package_and_certificate() {
     };
     let cands = block_on(c.autofill().candidates(Site::App { app: app.clone() })).unwrap();
     assert!(cands.hits.iter().any(|x| x.item.id == with_app.summary.id));
+    // Malformed identities are refused, not matched.
+    for (package, cert) in [
+        ("", "".to_owned()),
+        ("com.x", "zz".to_owned()),
+        ("../../etc", "a".repeat(64)),
+        ("single", "a".repeat(64)),
+        ("com.example", "g".repeat(64)),
+    ] {
+        let bad = AppIdentity {
+            package: package.into(),
+            cert_sha256: cert,
+        };
+        assert!(
+            matches!(
+                block_on(c.autofill().candidates(Site::App { app: bad })),
+                Err(ClientError::InvalidInput { .. })
+            ),
+            "{package}"
+        );
+    }
     let forged = AppIdentity {
         cert_sha256: "00".repeat(32),
         ..app.clone()

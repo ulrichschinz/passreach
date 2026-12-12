@@ -22,9 +22,7 @@ use crate::{
 const CAPTURE_TTL: u64 = 300;
 
 fn classify_item(s: &State, id: &ItemId, site: &Site) -> ClientResult<Classification> {
-    if let Site::Web { origin, url } = site {
-        matching::check_url(origin, url.as_deref())?;
-    }
+    matching::check_site(site)?;
     let r = s.item(id)?;
     Ok(matching::classify(
         &r.data,
@@ -251,9 +249,7 @@ impl Autofill for FakeClient {
     fn candidates(&self, site: Site) -> ApiFuture<'_, Candidates> {
         self.op(move |s| {
             s.need_unlocked()?;
-            if let Site::Web { origin, url } = &site {
-                matching::check_url(origin, url.as_deref())?;
-            }
+            matching::check_site(&site)?;
             let mut hits = Vec::new();
             let mut related = Vec::new();
             for r in s.items.values() {

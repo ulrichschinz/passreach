@@ -53,15 +53,20 @@ impl TryFrom<OriginParts> for Origin {
     }
 }
 
-fn valid_host(host: &str) -> bool {
+/// The host in canonical form, or `None` if it is not acceptable.
+///
+/// Names are A-labels of lower-case letters, digits, `-` and `_`. A host
+/// whose last label is numeric (`127.1`, `0x7f.1`, `2130706433`) must be a
+/// dotted-quad IPv4 address in canonical form, as browsers deliver it; other
+/// numeric forms are refused, so they can never pass as host names and
+/// bypass the "IP addresses only exact" rule (`08` §6). An IPv6 address in
+/// brackets is parsed and written in canonical form (RFC 5952).
+fn canonical_host(host: &str) -> Option<String> {
     if let Some(inner) = host.strip_prefix('[').and_then(|h| h.strip_suffix(']')) {
-        return !inner.is_empty()
-            && inner.contains(':')
-            && inner
-                .bytes()
-                .all(|b| b.is_ascii_hexdigit() || b == b':' || b == b'.');
+        let addr: core::net::Ipv6Addr = inner.parse().ok()?;
+        return Some(format!("[{addr}]"));
     }
-    !host.is_empty()
+    let labels_ok = !host.is_empty()
         && host.len() <= 253
         && host.split('.').all(|label| {
             !label.is_empty()
@@ -69,7 +74,19 @@ fn valid_host(host: &str) -> bool {
                 && label
                     .bytes()
                     .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
-        })
+        });
+    if !labels_ok {
+        return None;
+    }
+    let last = host.rsplit('.').next().unwrap_or_default();
+    let numeric = last.bytes().all(|b| b.is_ascii_digit()) || last.starts_with("0x");
+    if numeric {
+        // The WHATWG URL parser reads such a host as IPv4; accept only the
+        // canonical dotted quad.
+        let addr: core::net::Ipv4Addr = host.parse().ok()?;
+        return (addr.to_string() == host).then(|| host.to_owned());
+    }
+    Some(host.to_owned())
 }
 
 impl Origin {
@@ -79,7 +96,9 @@ impl Origin {
     ///
     /// # Errors
     /// [`ClientError::InvalidInput`] (`origin`) for a scheme other than
-    /// `http`/`https`, an empty or malformed host, or port 0.
+    /// `http`/`https`, an empty or malformed host (also a numeric host that
+    /// is not a canonical IPv4 address, or a bracketed host that is not an
+    /// IPv6 address), or port 0.
     pub fn new(scheme: &str, host: &str, port: Option<u16>) -> Result<Self, ClientError> {
         let bad = |reason| ClientError::invalid("origin", reason);
         let scheme = scheme.to_ascii_lowercase();
@@ -89,9 +108,9 @@ impl Origin {
             _ => return Err(bad(InvalidReason::NotAllowed)),
         };
         let host = host.strip_suffix('.').unwrap_or(host).to_ascii_lowercase();
-        if !valid_host(&host) {
+        let Some(host) = canonical_host(&host) else {
             return Err(bad(InvalidReason::Malformed));
-        }
+        };
         let port = match port {
             Some(0) => return Err(bad(InvalidReason::OutOfRange)),
             Some(p) if p == default => None,
@@ -177,8 +196,35 @@ wire! {
     pub struct AppIdentity {
         /// The package name, e.g. `com.example.app`.
         pub package: String,
-        /// SHA-256 of the signing certificate, 64 lower-case hex digits.
+        /// SHA-256 of the signing certificate, 64 hex digits (compared
+        /// without regard to case).
         pub cert_sha256: String,
+    }
+}
+
+impl AppIdentity {
+    /// Checks the identity as every API function that takes one does: a
+    /// package name of at least two dot-separated segments, each starting
+    /// with a letter and holding only letters, digits and `_` (at most 255
+    /// characters), and a certificate digest of 64 hex digits.
+    ///
+    /// # Errors
+    /// [`ClientError::InvalidInput`] (`app`, `Malformed`) otherwise.
+    pub fn check(&self) -> Result<(), ClientError> {
+        let segment_ok = |seg: &str| {
+            seg.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
+                && seg.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        };
+        let package_ok = self.package.len() <= 255
+            && self.package.split('.').count() >= 2
+            && self.package.split('.').all(segment_ok);
+        let cert_ok =
+            self.cert_sha256.len() == 64 && self.cert_sha256.bytes().all(|b| b.is_ascii_hexdigit());
+        if package_ok && cert_ok {
+            Ok(())
+        } else {
+            Err(ClientError::invalid("app", InvalidReason::Malformed))
+        }
     }
 }
 
