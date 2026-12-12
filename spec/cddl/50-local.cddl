@@ -3,7 +3,7 @@
 ; PROVISIONAL (F-03g, F-03i): key holding in the extension is decided by spikes.
 ; Never sent to the server. Closed schemas.
 
-local-purpose = "device-keys" / "local-index"
+local-purpose = "device-keys" / "local-index" / "rekey-pending"
 
 ; AAD = encoding of this header.
 LocalSealedHeader = [suite, "local-sealed", account-id, purpose: local-purpose]
@@ -54,4 +54,19 @@ PrfSlot = [
   credential_id: bstr .size (16..1023),
   prf_input: bstr .size 32,
   sealed_urk: sealed-key,
+]
+
+; Plaintext for purpose "rekey-pending" (write-ahead record of a rotation,
+; protocol.md 8.1, ADR 0121). Sealed under HKDF(OLD URK, "passreach/v1/rekey-pending")
+; so that a device restarting after a crash can open it with the keys it has.
+RekeyPending = [
+  suite, "rekey-pending",
+  account-id,
+  epoch: u32,                      ; the new account epoch
+  urk_new: key32,
+  ask_new: key32,
+  ik_sig_priv_new: sig-priv,
+  ik_kem_priv_new: kem-priv,
+  request: bstr .size (1..9437184),  ; exact bytes of the PUT /v1/account/rekey body
+  created_at: timestamp,
 ]

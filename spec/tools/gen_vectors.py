@@ -460,6 +460,8 @@ add("DeviceRevokePayload", "account", [("basic", "revoked device and pinned head
      drop(REVOKE_PAYLOAD, [2])),
     ("head-without-hash", "a head carries only the counter", "cddl", put(REVOKE_PAYLOAD, [2, VID], [3])),
     ("short-vault-id", "a vault id key is 15 bytes", "encoding", put(REVOKE_PAYLOAD, [2], {VID[:15]: [3, bytes(32)]})),
+    ("too-many-heads", "1025 vault heads (an account has at most 1024 vaults)", "rule:id-map-limit",
+     {1: DID2, 2: {R("v-%d" % i): [0, bytes(32)] for i in range(1025)}}),
     ("vault-ids-unsorted", "vault id keys are not sorted bytewise", "encoding",
      enc({1: DID2, 2: Raw(b"\xa2" + b"".join(enc(k) + enc(v) for k, v in sorted(REVOKE_PAYLOAD[2].items(), reverse=True)))})),
 ])
@@ -976,6 +978,15 @@ add("PinSlot", "local", [("basic", "URK sealed under Argon2id(PIN)", PIN_SLOT)],
     ("weak-kdf", "Argon2id memory below 64 MiB", "cddl", put(PIN_SLOT, [3, 1], 8192)),
     ("ct-size", "ciphertext is not 48 bytes", "cddl", put(PIN_SLOT, [5, 2], bytes(32))),
 ], provisional=PROV_LOCAL)
+REKEY_PENDING = [0, "rekey-pending", AID, 1, key("urk-new"), key("ask-new"), P("key", "ik2-sig-priv", 80),
+                 P("key", "ik2-kem-priv", 32), R("rekey-request", 600), T0]
+add("RekeyPending", "local", [("basic", "write-ahead record of a rotation, sealed under the old URK", REKEY_PENDING)], [
+    ("no-request", "the request bytes are empty (an identical replay would be impossible)", "cddl",
+     put(REKEY_PENDING, [8], b"")),
+    ("split-kem-seed", "new IK_kem private key is 112 bytes instead of one 32-byte seed", "cddl",
+     put(REKEY_PENDING, [7], P("key", "k112", 112))),
+    ("no-new-ask", "new ASK is null (every rotation changes the ASK)", "cddl", put(REKEY_PENDING, [5], None)),
+], provisional=PROV_LOCAL)
 PRF_HEADER = [0, "prf-slot", AID, "vault.example.ts.net", R("credential", 32), R("prf-input", 32)]
 PRF_SLOT = PRF_HEADER + [aead("prf", 48)]
 add("PrfSlotHeader", "local", [("basic", "AAD of the passkey PRF slot", PRF_HEADER)], [
@@ -1276,31 +1287,37 @@ add("RecoveryUpdateRequest", "api", [("basic", "recovery envelope with its recov
     ("hash-mismatch", "recovery_set hash does not match the envelope", "rule:recovery-update-entry",
      put(REC_UPDATE, [1, 3], T0 + 1)),
 ], auto=("unknown", "type"), rules=["recovery-update-entry"], provisional="R-01 (ADR 0116): recovery code")
-RESTORE = {1: [FULL[5], FULL[6], FULL[7]], 2: PW_ENV, 3: KEY_ENV1, 5: key("k-auth-restore")}
+RESTORE = {1: [FULL[5], FULL[6], FULL[7]], 2: PW_ENV, 3: KEY_ENV1}
 add("RestoreUploadRequest", "api", [
-    ("rotation-pair", "rotation pair and rotation_end with the envelopes identity_rotate names and a fresh k_auth",
-     RESTORE),
-    ("password-change", "one pw_envelope_hash entry with its envelope and a fresh k_auth",
-     {1: [FULL[2]], 2: PW_ENV, 5: key("k-auth-restore")}),
-    ("recovery-set", "recovery_set with its envelope and the re-entered recovery_auth",
-     {1: [FULL[8]], 4: REC_ENV, 6: RECOVERY_AUTH}),
+    ("rotation-pair", "rotation pair and rotation_end with the envelopes identity_rotate names", RESTORE),
+    ("password-change", "one pw_envelope_hash entry with its envelope", {1: [FULL[2]], 2: PW_ENV}),
+    ("recovery-set", "recovery_set with its envelope", {1: [FULL[8]], 4: REC_ENV}),
     ("no-envelopes", "a single security_state entry needs no envelope", {1: [FULL[3]]}),
 ], [
     ("pair-split", "rotation_begin without its identity_rotate", "rule:restore-upload", {1: [FULL[5]]}),
     ("rotate-without-begin", "identity_rotate without its rotation_begin", "rule:restore-upload",
-     {1: [FULL[6], FULL[7]], 2: PW_ENV, 3: KEY_ENV1, 5: key("k-auth-restore")}),
+     {1: [FULL[6], FULL[7]], 2: PW_ENV, 3: KEY_ENV1}),
     ("key-envelope-mismatch", "key envelope is not the one identity_rotate names", "rule:restore-envelope",
      put(RESTORE, [3], KEY_ENV)),
     ("key-envelope-missing", "identity_rotate is uploaded but its key envelope is not", "rule:restore-envelope",
      drop(RESTORE, [3])),
     ("unnamed-envelope", "a password envelope that no uploaded entry names", "rule:restore-envelope",
-     {1: [FULL[3]], 2: PW_ENV, 5: key("k-auth-restore")}),
-    ("no-fresh-k-auth", "password envelope without a fresh k_auth (kit login would stay broken)",
-     "rule:restore-k-auth", drop(RESTORE, [5])),
+     {1: [FULL[3]], 2: PW_ENV}),
+    ("k-auth-unauthenticated", "k_auth inside the token-less restore upload (anyone holding the signed entries "
+     "could set it; it goes in VerifierUpdateRequest with a token)", "cddl", {**RESTORE, 5: key("k-auth-restore")}),
     ("entries-not-consecutive", "uploaded entries have a gap", "rule:chain-page-linked",
-     {1: [FULL[2], FULL[4]], 2: PW_ENV, 5: key("k-auth-restore")}),
+     {1: [FULL[2], FULL[4]], 2: PW_ENV}),
     ("empty", "no entries", "cddl", {1: []}),
-], auto=("unknown",), rules=["restore-upload", "restore-envelope", "restore-k-auth", "chain-page-linked"])
+], auto=("unknown",), rules=["restore-upload", "restore-envelope", "chain-page-linked"])
+add("VerifierUpdateRequest", "api", [
+    ("k-auth", "fresh k_auth after the password prompt", {1: key("k-auth-restore")}),
+    ("both", "k_auth and the re-entered recovery_auth", {1: key("k-auth-restore"), 2: RECOVERY_AUTH}),
+], [
+    ("empty", "neither verifier", "rule:verifier-update", {}),
+    ("short-k-auth", "k_auth is 16 bytes", "cddl", {1: key("k-auth-restore")[:16]}),
+    ("recovery-code-itself", "the raw recovery code is sent as text instead of recovery_auth", "cddl",
+     {2: "ABCD-EFGH"}),
+], auto=("unknown",), rules=["verifier-update"])
 DGRANT = {1: DID, 2: sealed_to("rekey")}
 add("DeviceGrant", "api", [("basic", "rotation grant for a remaining device", DGRANT)], [
     ("grant-bytes", "grant is a bare byte string", "cddl", put(DGRANT, [2], bytes(200))),

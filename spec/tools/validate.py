@@ -307,8 +307,24 @@ def rule_restore_upload(b):
                  "restore-envelope: an uploaded envelope is not the one the latest uploaded entry names")
         else:
             need(named[k] is None, "restore-envelope: an uploaded entry names an envelope that is not uploaded")
-    need((2 in b) == (5 in b), "restore-k-auth: a re-uploaded password envelope needs a fresh k_auth, and only then")
-    need(6 not in b or 4 in b, "restore-k-auth: recovery_auth without a recovery envelope")
+
+
+def check_id_maps(v):
+    """Maps keyed by 16-byte ids hold at most 1024 entries (protocol.md 2.4)."""
+    if isinstance(v, Tag24):
+        check_id_maps(v.value)
+    elif isinstance(v, list):
+        for x in v:
+            check_id_maps(x)
+    elif isinstance(v, dict):
+        if v and isinstance(next(iter(v)), bytes):
+            need(len(v) <= 1024, "id-map-limit: a map keyed by 16-byte ids has more than 1024 entries")
+        for x in v.values():
+            check_id_maps(x)
+
+
+def rule_verifier_update(b):
+    need(len(b) >= 1, "verifier-update: at least one of k_auth and recovery_auth must be present")
 
 
 def rule_rekey(b):
@@ -398,6 +414,7 @@ RULES = {
     "RekeyRequest": rule_rekey,
     "RecoveryUpdateRequest": rule_recovery_update,
     "RestoreUploadRequest": rule_restore_upload,
+    "VerifierUpdateRequest": rule_verifier_update,
     "BootstrapResponse": lambda b: (rule_chain_page(b[1], b[4]),
                                     need(b[4] >= inner(b[1][-1])[3], "chain-head-hash: head_seq is below the last entry")),
     "ChainListResponse": lambda b: (rule_chain_page(b[1], b[2][0]), check_chain_head(b[1], b[2])),
@@ -701,6 +718,7 @@ def main():
                         continue
                     rule = RULES.get(name)
                     try:
+                        check_id_maps(decoded[i])
                         if rule:
                             rule(decoded[i])
                         outcome[i] = (None, "")

@@ -79,6 +79,11 @@ SealInfo = [
 ]
 
 VaultHead = [counter: uint, commit_hash: hash32]
+; vault_id => head. Keys are 16-byte vault ids (enforced by the CBOR profile,
+; protocol.md 2.1 rule 5); at most 1024 entries (enforced at the rule stage,
+; validate.py "id-map-limit"). Written with a bare bstr key because the pinned
+; cddl 0.10.7 mis-validates size-constrained map keys.
+vault-heads = { * bstr => VaultHead }
 ChainHead = [seq: chain-seq-any, entry_hash: hash32]
 chain-seq-any = uint .le 9999      ; account chain is limited to 10 000 entries
 chain-seq = uint .and chain-seq-range

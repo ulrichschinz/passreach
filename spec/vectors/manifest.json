@@ -527,6 +527,11 @@
    "format": "cbor"
   },
   {
+   "structure": "RekeyPending",
+   "file": "local/RekeyPending.json",
+   "format": "cbor"
+  },
+  {
    "structure": "RekeyRequest",
    "file": "api/RekeyRequest.json",
    "format": "cbor"
@@ -659,6 +664,11 @@
   {
    "structure": "VaultKeysBody",
    "file": "item/VaultKeysBody.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "VerifierUpdateRequest",
+   "file": "api/VerifierUpdateRequest.json",
    "format": "cbor"
   }
  ]

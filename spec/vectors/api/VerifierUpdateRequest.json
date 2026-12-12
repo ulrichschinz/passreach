@@ -1,0 +1,67 @@
+{
+ "structure": "VerifierUpdateRequest",
+ "format": "cbor",
+ "schema": "closed",
+ "crypto": "placeholder",
+ "provisional": [],
+ "rules": [
+  "verifier-update"
+ ],
+ "vectors": [
+  {
+   "id": "k-auth",
+   "valid": true,
+   "description": "fresh k_auth after the password prompt",
+   "cbor": "a1015820c495de2dbe4bf4f91b06917f97d4c073172812b6b63a41db33230c8683a30c27"
+  },
+  {
+   "id": "both",
+   "valid": true,
+   "description": "k_auth and the re-entered recovery_auth",
+   "cbor": "a2015820c495de2dbe4bf4f91b06917f97d4c073172812b6b63a41db33230c8683a30c2702582032d72c00088fffeed8b51f8b7d2be1c9576b35e0eba9b999eb4700e8b804d7cf"
+  },
+  {
+   "id": "empty",
+   "valid": false,
+   "fails": "rule",
+   "reason": "neither verifier",
+   "cbor": "a0",
+   "rule_id": "verifier-update"
+  },
+  {
+   "id": "short-k-auth",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "k_auth is 16 bytes",
+   "cbor": "a10150c495de2dbe4bf4f91b06917f97d4c073"
+  },
+  {
+   "id": "recovery-code-itself",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "the raw recovery code is sent as text instead of recovery_auth",
+   "cbor": "a10269414243442d45464748"
+  },
+  {
+   "id": "unknown-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "unknown key 250 (closed schema: unknown keys are rejected)",
+   "cbor": "a2015820c495de2dbe4bf4f91b06917f97d4c073172812b6b63a41db33230c8683a30c2718fa00"
+  },
+  {
+   "id": "non-shortest-length",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "top-level length uses a one-byte argument although it is below 24 (not shortest form)",
+   "cbor": "b801015820c495de2dbe4bf4f91b06917f97d4c073172812b6b63a41db33230c8683a30c27"
+  },
+  {
+   "id": "indefinite-length",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "top-level container uses indefinite length",
+   "cbor": "bf015820c495de2dbe4bf4f91b06917f97d4c073172812b6b63a41db33230c8683a30c27ff"
+  }
+ ]
+}

@@ -91,7 +91,7 @@ GenesisPayload = {
 
 DeviceRevokePayload = {
   1: device-id,
-  2: { * bstr => VaultHead },      ; vault_heads: vault_id => [counter, commit_hash]
+  2: vault-heads,      ; vault_heads: vault_id => [counter, commit_hash]
 }
 
 PwEnvelopeHashPayload = { 1: hash32 }
@@ -115,7 +115,7 @@ RotationBeginPayload = {
   1: u32,                          ; new account epoch
   2: [1*64 device-id],             ; remaining devices; every other device is revoked
                                    ; from this entry on (ADR 0113)
-  3: { * bstr => VaultHead },      ; vault_heads: cut-off for commits of excluded devices
+  3: vault-heads,      ; vault_heads: cut-off for commits of excluded devices
 }
 
 RotationEndPayload = { 1: u32 }    ; epoch that is now complete

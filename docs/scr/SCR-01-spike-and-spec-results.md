@@ -25,7 +25,7 @@ that no document contradicts the spec.
 
 ## Adjusted vectors
 All in `spec/vectors/` (generator `spec/tools/gen_vectors.py`, check `spec/tools/validate.py`):
-132 structures, 196 valid and 998 invalid examples at the time of writing. New or changed:
+134 structures, 199 valid and 1014 invalid examples at the time of writing. New or changed:
 `ChainListResponse` and `BootstrapResponse` full-chain vectors with attributable
 placeholder signatures (ADR 0117), `SignedChainEntry` genesis-signer and key vectors,
 `CommitsResponse` head and record-completeness vectors, `RotationBeginPayload`,
@@ -79,6 +79,8 @@ encoding-rule vectors that replace an element instead of adding one; round 2: at
 | 37 | §4.7 re-uploads commits and single chain entries only | `POST /v1/account/restore`: entries with the envelopes they name, rotation pair together, fresh `k_auth` after a password prompt; clients keep current envelopes locally | 0120 |
 | 38 | Rekey is one request without crash handling (§4.8) | Write-ahead record of the new keys before sending; idempotent replay; old ASK discarded only after the new kit is printed (UI: R-02) | 0121 |
 | 39 | "Revoke only" (§3.3) | Also offers `recovery_revoke` and a new code; the next rotation leaves out devices added after that revocation unless confirmed | 0118 |
+| 40 | §4.7 restore; rekey replay | `/restore` without token (signed entries authenticate themselves; rate-limited), verifiers via `PUT /v1/account/verifiers`; re-anchoring refuses branches signed by revoked/excluded devices; replay compares the whole request; `RekeyPending` sealed under the old URK (`rekey-pending`), deleted at `rotation_end` | 0122 |
+| 41 | Encoding details not stated | Bad `linked` value preserved as broken link; `Uri` default omitted by writers; id-keyed maps allowed everywhere (profile rule); `vault_heads` keys 16 bytes, ≤ 1024; 256 KiB item limit before padding, Record ≤ 279 KiB | 0122 |
 
 Also applied (no deviation from `08`, but from `02`/`03`/`05`): the "highest seen value"
 for KDF parameters is replaced by the chain anchor that `08` §3.1 already prescribes
@@ -97,3 +99,14 @@ their own branches and do not change `08` text here; see ADR 0303 (branch
   residual risks 8 and 9.
 - `docs/05-implementierungsplan.md`, card C-03: no "highest seen value"; envelope anchored
   in the chain.
+
+## Remaining items owned by later packages
+Decided at the closing step of F-02 (plan `05` §2.2 step 4); not part of this SCR's spec text.
+
+| Item | Owner |
+|---|---|
+| B1 — rotation grants are not restored by `/restore`; a device that missed its grant before the restore needs a new grant from a device holding the new keys | C-03, S-xx |
+| B4 — server-side checks on `/restore` (signing rules per entry, head link, hash match, rate limit, atomicity) are specified but not implemented or tested | S-xx, T-01 |
+| B5 — the "server behind" prompts (re-upload, verifier prompt) may run only after the client's own ancestor check (§6.9) | C-03, R-02 |
+| F-03f ambiguities | All settled in `spec/protocol.md` (§2.1 rule 5, §2.4, §7.1) and row 41; none left open |
+| Replacement of placeholder signatures by real F-03b vectors; import of F-03c/F-03e vectors | C-01 |

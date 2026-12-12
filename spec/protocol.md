@@ -77,9 +77,12 @@ these additional rules (ADR 0100). A decoder MUST reject any input that violates
 3. No floating-point values, no `undefined`, no simple values other than `false`, `true`,
    `null`.
 4. No tags except tag 24 (embedded CBOR, §2.6).
-5. Map keys are unsigned integers in ascending order, without duplicates. The only
-   exception are maps named in the CDDL as keyed by 16-byte ids (`vault_heads`), whose keys
-   are byte strings sorted bytewise on their encoding.
+5. Map keys are unsigned integers in ascending order, without duplicates. The only other
+   allowed keys are 16-byte byte strings (ids), sorted bytewise on their encoding; a map
+   never mixes the two kinds. This is a profile rule and applies **everywhere, including
+   inside unknown values** of open schemas (the reference decoder and this text agree); the
+   schemas decide where id-keyed maps are meaningful (`vault_heads`). A map keyed by ids has
+   at most 1024 entries.
 6. No bytes after the top-level item.
 7. Text strings are valid UTF-8.
 8. **Nesting depth ≤ 32.** The top-level item has depth 1. Every element of an array and
@@ -112,7 +115,9 @@ bound cryptographically (§3.3), the full `H(pub)` is used. `server_id = H(srv_s
 ### 2.4 Limits
 | Item | Limit |
 |---|---|
-| Item plaintext (before padding) | ≤ 256 KiB |
+| Item plaintext (before padding) | ≤ 256 KiB: the limit applies to `enc(ItemBody)` before `pad()`; the padded size is then at most 272 KiB, so `sealed_body.ct` ≤ 278 544 bytes |
+| `Record` (encoded) | ≤ 279 KiB (follows from the sealed-body bound) |
+| Vault heads (`vault_heads` maps) | ≤ 1024 entries (one per vault; an account has at most 1024 vaults) |
 | Commit | ≤ 500 records (ops) and ≤ 8 MiB including records |
 | Attachment (file) | ≤ 100 MiB |
 | Request body | ≤ 9 MiB (blob chunks 4 MiB) |
@@ -609,19 +614,33 @@ Clients keep their verified commits (without old records) and chain entries for 
   If the account chain is behind, the client re-uploads the missing entries with
   `POST /v1/account/restore` (`RestoreUploadRequest`): consecutive entries in original
   form, a `rotation_begin`/`identity_rotate` pair always together, and the envelopes that
-  the latest uploaded entries name. If the upload contains a password envelope, the client
-  first asks for the master password and sends a fresh `k_auth` (the restored server has
-  the old verifier). A recovery envelope can be restored, but the identity login stays
-  closed until the user re-enters the recovery code (sending `recovery_auth`) or sets a new
-  one. The server accepts the upload only if the first entry links to its head, all
-  signing rules hold, and every envelope hash matches; otherwise `ChainConflict` or
-  `BadSignature`. Without this step, kit and recovery login stay broken after a restore
+  the latest uploaded entries name. The server accepts the upload only if the first entry
+  links to its head, all signing rules of §5.3 hold for every entry, and every envelope
+  hash matches; otherwise `ChainConflict` or `BadSignature`.
+- **Authentication of `/restore` (ADR 0122).** The device's own `device_add` may have been
+  lost with the backup, so it may be unknown to the restored server and unable to log in.
+  `POST /v1/account/restore` therefore takes **no session token**: the signed entries
+  authenticate themselves. It is rate-limited per (account, source) like `auth/*`.
+  Whoever holds the entries can only replay the account's own genuine, correctly linked
+  history, which the server would accept from an honest client anyway. The upload carries
+  **no secrets and no verifiers**. After it, the uploading device is active on the server
+  (its `device_add`/`device_add_recovery` is either already there or part of the upload),
+  logs in normally, and only then sets the verifiers the restored server lacks with
+  `PUT /v1/account/verifiers` (session token): a fresh `k_auth` after asking for the
+  master password, and `recovery_auth` only if the user re-enters the recovery code.
+  Until then kit login (old verifier) and identity login stay closed. Without this step, kit and recovery login stay broken after a restore
   that predates a rotation or a password change.
 - If the server head is **not** an ancestor (different hash at equal counter), the state is
   ServerUntrusted.
 - **Deliberate re-anchoring** (“take over server state”) requires the master password,
   shows how many local changes would be lost (they are first saved as an encrypted export)
-  and writes an audit event. Never automatic.
+  and writes an audit event. Never automatic. It **MUST refuse** a server branch that
+  contains a chain entry or a commit signed by a device that the local verified chain has
+  revoked or excluded (`device_revoke`, `rotation_begin`), and names that device in the UI
+  (ADR 0122): re-anchoring must never re-admit a removed device.
+- **Recommendation for S-xx / A-02:** `passreach-admin restore` keeps every restored
+  account read-only (no new chain entries or commits except restore re-uploads) until a
+  client of the account has reconciled (re-uploaded or confirmed its head).
 
 ---
 
@@ -636,6 +655,12 @@ ItemBody = { 1: schema_version, 2: type, 3: name, 4: fields[], 5: uris[], 6: tag
 Field = { 1: field_id (8 random bytes), 2: kind, 3: label, 4: value, 5: sensitive, 6: section|null }
 Uri   = { 1: uri, 2: match }    match ∈ host (default) | domain | exact | prefix | regex | never
 ```
+- **`linked` with a bad value:** a `linked` field whose value is not an 8-byte `field_id`
+  of the same item does not make the body invalid; it is preserved unchanged and shown as
+  a broken link (data preservation, §2.2).
+- **`Uri` default:** writers omit key 2 when the mode is `host`; readers accept an explicit
+  `"host"` and preserve it as written (no re-canonicalisation, so record hashes stay
+  stable).
 - `kind` ∈ text, secret, username, password, totp, url, email, phone, date, month_year,
   boolean, multiline, card_number, cvv, iban, ssh_private, ssh_public, pin, linked
   (value = target `field_id`); unknown kinds are preserved and shown as text. Unknown match
@@ -690,17 +715,22 @@ Other devices fetch their grant on next sync. If the flow stops, any unlocked de
 account resumes it (the state is in the chain and the account vault).
 
 **Write-ahead and idempotent retry (ADR 0121).** Before sending `PUT /v1/account/rekey` the
-client durably stores `URK_new`, `ASK_new`, the new identity keys, the exact request bytes
-and a "rekey pending" marker (sealed locally like the device keys, §11.1), keeping the old
-keys too. After a crash it loads the chain: if the `identity_rotate` with the hash of its
+client durably stores `URK_new`, `ASK_new`, the new identity keys and the exact request
+bytes as `RekeyPending` in a `LocalSealed` with purpose `rekey-pending`, sealed under
+`HKDF(ikm = OLD URK, info = "passreach/v1/rekey-pending", L = 32)` so that a device
+restarting after a crash opens it with the keys it unlocks with, and keeps the old keys
+too. After a crash it loads the chain: if the `identity_rotate` with the hash of its
 pending entry is there, the rekey was applied and it continues with step 2; otherwise it
-re-sends the identical request. The server answers an identical replay (both entries
-already in its chain with identical embedded bytes, identical envelopes) with `200 {}`
-instead of `ChainConflict`. The old ASK and the pending record are discarded only after
+re-sends the identical request. **Replay rule:** the server compares the **whole** request
+byte for byte with the applied one, including `k_auth` and the grants; identical → `200 {}`
+and no state change; any difference → `ChainConflict`, also no state change. The old ASK and the pending record are discarded only after
 the user has confirmed that the **new kit is printed**; until then the device can still
 unlock with either generation. The UI flow comes from R-02. This matters most when the
 signer is the only remaining device: without the write-ahead record a crash after the
-server applied the request would lose the only copy of the new keys.
+server applied the request would lose the only copy of the new keys. **Lifetime:** the
+record is deleted at `rotation_end` after the kit confirmation; if it still exists 7 days
+after `identity_rotate`, the client reminds the user at every unlock until the rotation is
+finished.
 
 **A new ASK is mandatory on every rotation** (ADR 0113), and the rotating client checks
 `ASK_new ≠ ASK_old`. Reason: a server could serve an emergency-kit device a chain prefix that

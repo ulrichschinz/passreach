@@ -53,3 +53,4 @@ Rules:
 | `passreach/v1/contact-card` | signature label | Contact cards (Phase 4, provisional) | protocol §12 | F-02 |
 | `passreach/v1/recovery-login` | signature label | Identity login of a recovery (`IdentityAuthSigInput`; named `recovery-login` because `auth-identity` would have the registered `auth` as a prefix, signed by the current `IK_sig`; provisional) | protocol §4.4 | F-02 (ADR 0118) |
 | `passreach/v1/recovery-auth` | HKDF info | `recovery_auth` from the recovery code; the server keeps `HMAC(pepper, recovery_auth)` to gate the identity login (provisional) | protocol §4.4 | F-02 (ADR 0118) |
+| `passreach/v1/rekey-pending` | HKDF info | Local seal (under the **old** URK) of the rekey write-ahead record (`RekeyPending`) | protocol §8.1 | F-02 (ADR 0122) |

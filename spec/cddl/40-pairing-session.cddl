@@ -49,7 +49,7 @@ PairingPayload = [
   urk: key32,
   ask: key32,
   chain_head: ChainHead,
-  vault_heads: { * bstr => VaultHead },   ; vault_id => head, at least the account vault
+  vault_heads: vault-heads,   ; vault_id => head, at least the account vault
   existing_device_id: device-id,
 ]
 
