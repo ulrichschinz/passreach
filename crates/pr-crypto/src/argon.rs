@@ -23,12 +23,22 @@
 //! against the real module, including the residue scan of `spikes/f03d`.
 //! Copies of the password in JavaScript strings and the allocator's record
 //! of the password length remain outside this control (ADR 0304 item 5).
+//!
+//! On `wasm32`, [`argon2id`] and [`argon2id_into`] exist only with the
+//! Cargo feature `wasm-kdf`, which only `pr-crypto-kdf-wasm` (and the
+//! vector harness) enables; `just crypto-feature-gate` checks that. So the
+//! long-lived core instance (`pr-wasm`) cannot run the KDF by mistake
+//! (C-01 critique round 1, major 3).
 
 use alloc::vec::Vec;
 use argon2::{Algorithm, Argon2, AssociatedData, Block, ParamsBuilder, Version};
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroize;
+#[cfg(any(not(target_arch = "wasm32"), feature = "wasm-kdf"))]
+use zeroize::Zeroizing;
 
-use crate::{Error, SymmetricKey};
+use crate::Error;
+#[cfg(any(not(target_arch = "wasm32"), feature = "wasm-kdf"))]
+use crate::SymmetricKey;
 
 /// Argon2id parameters, restricted to the range PassReach accepts.
 ///
@@ -118,6 +128,17 @@ pub(crate) enum Variant {
 }
 
 /// Argon2 v1.3 with caller-chosen everything, own block memory, wiped after use.
+#[cfg_attr(
+    all(
+        target_arch = "wasm32",
+        not(feature = "wasm-kdf"),
+        not(feature = "test-vectors")
+    ),
+    allow(
+        dead_code,
+        reason = "Argon2id is gated on wasm32 behind `wasm-kdf` (ADR 0544)"
+    )
+)]
 #[allow(
     clippy::too_many_arguments,
     reason = "mirrors the RFC 9106 input list; crate-internal"
@@ -173,6 +194,7 @@ pub(crate) fn argon2_raw(
 /// # Errors
 /// [`Error::OutOfMemory`] if the block memory cannot be allocated;
 /// [`Error::InvalidInput`] if `password` is longer than 2^32 − 1 bytes.
+#[cfg(any(not(target_arch = "wasm32"), feature = "wasm-kdf"))]
 pub fn argon2id_into(
     password: &[u8],
     salt: &[u8; 32],
@@ -202,6 +224,7 @@ pub fn argon2id_into(
 ///
 /// # Errors
 /// As [`argon2id_into`].
+#[cfg(any(not(target_arch = "wasm32"), feature = "wasm-kdf"))]
 pub fn argon2id(
     password: &[u8],
     salt: &[u8; 32],

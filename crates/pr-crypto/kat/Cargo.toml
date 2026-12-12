@@ -27,7 +27,7 @@ chacha20poly1305.workspace = true
 hex.workspace = true
 hpke = { workspace = true, features = ["aes"] }
 ml-dsa.workspace = true
-pr-crypto = { path = "..", features = ["test-vectors"] }
+pr-crypto = { path = "..", features = ["test-vectors", "wasm-kdf"] }
 serde_json.workspace = true
 sha2.workspace = true
 

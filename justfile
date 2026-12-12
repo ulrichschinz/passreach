@@ -187,7 +187,7 @@ crypto-kdf-wasm:
     cargo build -p pr-crypto-kdf-wasm --target wasm32-unknown-unknown --release --locked
     rm -rf target/pr-crypto-kdf
     wasm-bindgen --target web --out-dir target/pr-crypto-kdf target/wasm32-unknown-unknown/release/pr_crypto_kdf_wasm.wasm
-    node crates/pr-crypto/kdf-wasm/host/acceptance.mjs target/pr-crypto-kdf/pr_crypto_kdf_wasm_bg.wasm crates/pr-crypto/vectors/passreach/argon2id-kat.json
+    node --expose-gc crates/pr-crypto/kdf-wasm/host/acceptance.mjs target/pr-crypto-kdf/pr_crypto_kdf_wasm_bg.wasm crates/pr-crypto/vectors/passreach/argon2id-kat.json
 
 # --- pr-crypto gates (C-01) ----------------------------------------------------
 

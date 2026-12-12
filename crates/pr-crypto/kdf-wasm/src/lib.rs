@@ -8,6 +8,11 @@
 //! without wasm-bindgen's JavaScript glue (which keeps one instance per
 //! page) and without heap allocations for the inputs:
 //!
+//! 0. the host calls [`kdf_prepare`], which checks the parameters and
+//!    grows the linear memory to what the derivation needs (allocating and
+//!    freeing the block memory), so that no `memory.grow` happens while the
+//!    password is in memory: a grow may move the buffer, and the engine
+//!    would free the old copy without wiping it;
 //! 1. the host writes the password into [`kdf_password_ptr`] (at most
 //!    [`MAX_PASSWORD_LEN`] bytes) and the 32-byte salt into
 //!    [`kdf_salt_ptr`];
@@ -95,6 +100,38 @@ pub fn kdf_output_ptr() -> u32 {
     addr(io().output.as_ptr())
 }
 
+/// Checks the parameters and grows the linear memory for a derivation with
+/// `m_kib` KiB before any password is written: allocates the Argon2 block
+/// memory plus a margin and frees it again. The allocator keeps the freed
+/// memory (WASM memory never shrinks), so [`kdf_derive`] then runs without
+/// `memory.grow`; the host checks that. Returns a `STATUS_*` value.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
+#[must_use]
+pub fn kdf_prepare(m_kib: u32, t: u32) -> u32 {
+    if KdfParams::new(m_kib, t, KdfParams::P).is_err() {
+        return STATUS_KDF_PARAMS;
+    }
+    let Some(bytes) = usize::try_from(m_kib)
+        .ok()
+        .and_then(|k| k.checked_mul(1024))
+        .and_then(|b| b.checked_add(PREPARE_MARGIN))
+    else {
+        return STATUS_OUT_OF_MEMORY;
+    };
+    let mut v: Vec<u8> = Vec::new();
+    if v.try_reserve_exact(bytes).is_err() {
+        return STATUS_OUT_OF_MEMORY;
+    }
+    // Touch nothing: the pages are fresh zeros; dropping returns them to
+    // the allocator's free memory.
+    drop(v);
+    STATUS_OK
+}
+
+/// Extra bytes [`kdf_prepare`] reserves beyond the block memory (the
+/// allocator's bookkeeping and alignment).
+const PREPARE_MARGIN: usize = 64 * 1024;
+
 /// Runs Argon2id v1.3 (p = 1, 32-byte output) on the first `password_len`
 /// bytes of the password buffer and the salt buffer, writes the output
 /// buffer, and wipes the password buffer whatever the outcome. Returns a
@@ -175,6 +212,13 @@ mod tests {
         let too_long = kdf_password_capacity() + 1;
         assert_eq!(kdf_derive(too_long, 65_536, 3), STATUS_INVALID_INPUT);
         assert_eq!(io().output, [0; 32]);
+    }
+
+    #[test]
+    fn prepare_checks_parameters() {
+        assert_eq!(kdf_prepare(65_536, 3), STATUS_OK);
+        assert_eq!(kdf_prepare(1024, 3), STATUS_KDF_PARAMS);
+        assert_eq!(kdf_prepare(65_536, 2), STATUS_KDF_PARAMS);
     }
 
     #[test]

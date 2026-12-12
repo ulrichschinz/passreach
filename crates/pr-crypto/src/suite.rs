@@ -124,10 +124,12 @@ pub trait Signature {
 
 /// Password KDF and HKDF.
 pub trait Kdf {
-    /// See [`crate::argon2id`].
+    /// See [`crate::argon2id`]. Not on `wasm32` without the feature
+    /// `wasm-kdf` (browsers use `pr-crypto-kdf-wasm`, ADR 0544).
     ///
     /// # Errors
     /// As [`crate::argon2id`].
+    #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-kdf"))]
     fn password_kdf(
         &self,
         password: &[u8],
@@ -244,6 +246,7 @@ impl Signature for Suite0 {
 }
 
 impl Kdf for Suite0 {
+    #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-kdf"))]
     fn password_kdf(
         &self,
         password: &[u8],

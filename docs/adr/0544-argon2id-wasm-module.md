@@ -40,3 +40,29 @@ worker started by the Firefox event page (ADR 0304 placement), never the
 core instance; it still has to measure the unlock budget there. Not
 covered: password copies in JS strings and the zeroed but not yet collected
 257 MiB memory object (ADR 0304 item 5).
+
+## Amendment 2026-12-12 (C-01 fix round 1)
+- **Pre-grow before the password is written.** The module exports
+  `kdf_prepare(m_kib, t)`: it checks the parameters and allocates and frees
+  the block memory, so the linear memory has its final size before the
+  host writes the password. The host refuses (`layout`) a derivation in
+  which the memory grew after the password was written, because a
+  `memory.grow` may move the buffer and the engine frees the old copy
+  unwiped. Measured: 1.1 MiB → 68 MiB for the PIN set without the
+  pre-grow (refused), no growth with it.
+- **Host error paths.** Instantiation now happens inside the `try`, so the
+  caller's password is wiped also when it fails; the wipe in `finally`
+  runs only for an instance with an exported memory, so a module without
+  memory reports its own `layout` error instead of a `TypeError`.
+- **Acceptance test, no longer tautological.** Besides "0 bytes left after
+  the wipe" it now checks that neither password occurs in the module's
+  memory before the host's wipe (the module's own wipe), the growth check
+  and its negative control, that the host keeps no reference to the
+  instance memory (a `WeakRef` is cleared by `gc()`, `node --expose-gc`,
+  with a control that a held memory survives), and the two error paths.
+- **Only this module computes Argon2id in WASM.** On wasm32, `argon2id`,
+  `argon2id_into` and `Kdf::password_kdf` exist only with pr-crypto's
+  feature `wasm-kdf`, which only this crate (and the vector harness)
+  enables; `just crypto-feature-gate` checks it, also that `pr-wasm` does
+  not. E-01 and C-07 carry the placement, residue-scan-in-browser and
+  unlock-budget items in their plan cards.

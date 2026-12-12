@@ -21,6 +21,12 @@ default = []
 # tests only (ADR 0541). A production crate must never enable this feature;
 # `just crypto-feature-gate` checks that no production crate does.
 test-vectors = []
+# Argon2id (`argon2id`, `argon2id_into`, `Kdf::password_kdf`) on wasm32.
+# Browsers run the KDF only in the separate, discarded instance of
+# `pr-crypto-kdf-wasm` (ADR 0304, 0544), never in the long-lived core
+# instance; only that crate and the vector harness enable this feature, and
+# `just crypto-feature-gate` checks it. No effect on native targets.
+wasm-kdf = []
 
 [dependencies]
 argon2.workspace = true

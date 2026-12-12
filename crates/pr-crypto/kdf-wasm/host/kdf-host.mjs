@@ -99,50 +99,82 @@ export function checkLayout(exports) {
  * Runs one Argon2id derivation (v1.3, p = 1, 32-byte output) in a new
  * instance of `module` and destroys the instance's memory afterwards.
  *
+ * Order: instantiate, check the layout, `kdf_prepare` (checks the
+ * parameters and grows the memory to its final size), write password and
+ * salt, `kdf_derive`, check that the memory did not grow after the
+ * password was written (a grow may move the buffer, leaving an unwiped
+ * copy to the engine), copy the output, wipe the whole memory, drop the
+ * instance. The caller's password is wiped on every path, also when
+ * instantiation fails.
+ *
  * @param {WebAssembly.Module} module from compileKdfModule
  * @param {Uint8Array} password UTF-8(NFKC(password)); wiped by this function
  * @param {Uint8Array} salt 32 bytes
  * @param {{mKib: number, t: number}} params
  * @param {(memory: Uint8Array, phase: string) => void} [inspect] test hook,
  *        called with the live memory "before-wipe" and "after-wipe"
+ * @param {(exports: object) => object} [wrapExports] test hook: replaces
+ *        the exports the host calls (negative controls of the acceptance test)
  * @returns {Uint8Array} the 32-byte output; the caller wipes it after use
  */
-export function deriveOnce(module, password, salt, { mKib, t }, inspect) {
+export function deriveOnce(module, password, salt, { mKib, t }, inspect, wrapExports = (e) => e) {
     if (!(password instanceof Uint8Array) || !(salt instanceof Uint8Array) || salt.length !== 32) {
         password?.fill?.(0);
         throw new KdfError("invalid-input", "password must be a Uint8Array and salt 32 bytes");
     }
     const state = {};
-    let instance = new WebAssembly.Instance(module, imports(state));
-    state.exports = instance.exports;
-    let memory = null;
+    let instance = null;
+    let exports = null;
     try {
-        instance.exports.__wbindgen_start?.();
-        const layout = checkLayout(instance.exports);
+        instance = new WebAssembly.Instance(module, imports(state));
+        state.exports = instance.exports;
+        exports = wrapExports(instance.exports);
+        exports.__wbindgen_start?.();
+        const layout = checkLayout(exports);
+        if (typeof exports.kdf_prepare !== "function") {
+            throw new KdfError("layout", "KDF module refused: kdf_prepare is not exported");
+        }
         if (password.length > layout.capacity) {
             throw new KdfError("invalid-input", "password too long");
         }
-        memory = new Uint8Array(instance.exports.memory.buffer);
+        const prepared = exports.kdf_prepare(mKib, t);
+        if (prepared !== STATUS.OK) {
+            throw new KdfError(CODES[prepared] ?? "error", `kdf_prepare failed with status ${prepared}`);
+        }
+        const sizeAtWrite = exports.memory.buffer.byteLength;
+        let memory = new Uint8Array(exports.memory.buffer);
         memory.set(password, layout.password);
         memory.set(salt, layout.salt);
+        const len = password.length;
         password.fill(0);
-        const status = instance.exports.kdf_derive(password.length, mKib, t);
-        // The memory may have grown during the call: take a fresh view.
-        memory = new Uint8Array(instance.exports.memory.buffer);
+        memory = null;
+        const status = exports.kdf_derive(len, mKib, t);
+        if (exports.memory.buffer.byteLength !== sizeAtWrite) {
+            throw new KdfError(
+                "layout",
+                `KDF module refused: memory grew from ${sizeAtWrite} to ${exports.memory.buffer.byteLength} bytes after the password was written`,
+            );
+        }
         if (status !== STATUS.OK) {
             throw new KdfError(CODES[status] ?? "error", `kdf_derive failed with status ${status}`);
         }
-        return memory.slice(layout.output, layout.output + 32);
+        return new Uint8Array(exports.memory.buffer).slice(layout.output, layout.output + 32);
     } finally {
         password.fill(0);
-        memory = new Uint8Array(instance.exports.memory.buffer);
-        inspect?.(memory, "before-wipe");
-        // Shadow stack [0, __stack_pointer), the I/O buffers, the Argon2
-        // blocks and the heap: everything.
-        memory.fill(0);
-        inspect?.(memory, "after-wipe");
-        memory = null;
+        // Only an instance with an exported memory has anything to wipe; a
+        // failed instantiation or a module without memory must not mask
+        // the original error.
+        const mem = instance?.exports?.memory;
+        if (mem instanceof WebAssembly.Memory) {
+            const view = new Uint8Array(mem.buffer);
+            inspect?.(view, "before-wipe");
+            // Shadow stack [0, __stack_pointer), the I/O buffers, the
+            // Argon2 blocks and the heap: everything.
+            view.fill(0);
+            inspect?.(view, "after-wipe");
+        }
         state.exports = null;
+        exports = null;
         instance = null;
     }
 }

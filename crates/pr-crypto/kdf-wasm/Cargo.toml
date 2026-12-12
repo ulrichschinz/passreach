@@ -23,7 +23,7 @@ crate-type = ["cdylib", "rlib"]
 workspace = true
 
 [dependencies]
-pr-crypto = { path = ".." }
+pr-crypto = { path = "..", features = ["wasm-kdf"] }
 zeroize.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
