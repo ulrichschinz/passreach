@@ -27,8 +27,14 @@ motion now, as the strongest identity moment.
   motion all durations are 0.
 - Where: the lock screen (hero, 96 px), every confirmation dialog
   including "Gerät widerrufen" and the unlock dialog (56 px). On unlock
-  the seal draws itself in while the list arrives below; on lock it folds,
-  then the lock screen shows it again.
+  the seal draws itself in while the list arrives below. On lock the
+  strokes do **not** fold (deviation from `09` §4, decided in D-01
+  critique round 3, m3): the only Heimsiegel on screen while locking is the
+  lock screen's own, and it must stay recognisable there (`09` §5, §6.1).
+  Folding it would leave the lock screen without its seal, or need a fold
+  and a redraw that delay the password field by 640 ms. The lock layer
+  rises over the list with the seal fully drawn; the fold exists as the
+  reverse transition of `HomeSeal` (pattern book plate 4, "Falten").
 - Demo assets: `just demo-sigils` runs `cargo run -p pr-sigil --example
   render` and `design/demo-sigils.mjs`, which copies chosen sigil SVGs
   (example.com, github.com, wikipedia.org, bücher.example, sparkasse.de,

@@ -1,6 +1,6 @@
 # 0447 — Component details the design spec leaves open
 
-- Status: accepted (extended in the D-01 fix rounds 1 and 2)
+- Status: accepted (extended in the D-01 fix rounds 1, 2 and 3)
 - Date: 2026-12-12
 - Work package: D-01
 
@@ -13,9 +13,15 @@ preservation, ease of use, simple code.
 - **Hostnames in the mono face.** Hostnames carry the security statement
   (`09` §5), so they use Atkinson Hyperlegible Mono, which keeps l/1/I,
   rn/m and 0/O apart (`paypa1.com`). The subdomain is muted, the
-  registrable domain strong; a hostname breaks only before a dot, never
-  inside a label. Compared hostnames ("Verwandte Seiten", "Kein Bezug")
-  mark the differing characters in vermilion, bold and underlined.
+  registrable domain strong. A hostname is isolated and set left to right
+  (`unicode-bidi: isolate; direction: ltr`). It breaks before a dot first;
+  a label that does not fit a line of its own breaks anywhere inside, its
+  continuation lines hang one step in and carry a brass bar; it is never
+  clipped and never scrolls sideways (round 3, N2). Assistive technology
+  gets the host as one plain string. Compared hostnames ("Verwandte
+  Seiten", "Kein Bezug") mark the differing characters in vermilion, bold
+  and underlined; the comparison and the marks always run on the A-label
+  (ASCII) form, never on a decoded form.
 - **Popup at any text size (critique B1).** Only the Reichweite line is
   sticky; the head scrolls away with the list. The discovery chips show
   only on an empty line and fold away when the line is narrower than 22 em
@@ -70,7 +76,24 @@ preservation, ease of use, simple code.
   Verwandt: "Füllen" (focused, the one brass surface) and "Füllen und für
   diese Seite merken". Kein Bezug: a warning with "Trotzdem füllen" as a
   ruled danger action and "Abbrechen" focused, so Enter is the safe answer;
-  no "Merken". Copying from such an entry says whose entry it is.
+  no "Merken". Copying from such an entry says whose entry it is (readable
+  form and A-label by the decoder's rules) and keeps the clear time.
+- **No answer blind (round 3, N3).** Every confirmation and the save
+  prompt take an answer that fills or saves only through an answer guard
+  (`ui/guard.ts`): a key repeat never counts; Enter and Space count only
+  after a keyup has been seen since the card opened by a key and
+  `motion.guard` (500 ms, kept under reduced motion) has passed; a click
+  only after `motion.guard`. "Füllen" stays the focused default of
+  Verwandt; "Abbrechen" of Kein Bezug is not held back. When the focus
+  lands the card is scrolled so both hostnames are in view, also at 200 %.
+- **Pointer (round 3, N4, `07` §3 "2 Klicks").** A click on a Treffer row
+  fills, on a Verwandt or Kein Bezug row opens the confirmation (behind
+  the same guard, so a double click never fills), on a command row runs
+  it. The row's hint is a click target without focus; rows keep the focus
+  in the Reichweite line.
+- **Confirmations are announced (round 3, N5).** Kein Bezug is an
+  `alertdialog`, Verwandt a `dialog`, labelled by the title and described
+  by the body and both hostnames.
 - **Focus moves (`09` §6.2, `07` §4.2).** Locking focuses the password
   field, unlocking the Reichweite line, a confirmation its default answer;
   closing it returns to the line.
@@ -78,6 +101,7 @@ preservation, ease of use, simple code.
   is empty Enter saves and Esc answers "Nicht jetzt"; the arrows hand the
   keys to the list. The brass action spans the card, "Nicht jetzt" ·
   "Nie für diese Seite" share the line below, like "PIN" · "Passkey".
+  "Nie für diese Seite" confirms with its own slip; "Nicht jetzt" is quiet.
 - **Lock screen:** the greeting stands above the seal (`09` §6.1). An empty
   field is not an attempt. While the password is checked the field is
   read-only and the button busy ("Wird entsperrt …"). Unlocking redraws
@@ -87,12 +111,28 @@ preservation, ease of use, simple code.
   clipboard clears, `motion.toast`; hint: `motion.hint`); then the slip
   sinks back. The Docht is derived from that time, so it never restarts.
   The slip sits in the flow above the thread: the view shrinks and scrolls
-  instead of being covered.
+  instead of being covered. While locked a copy slip shows only the
+  generic text (no entry, no host) and other slips are hidden.
 - **Entry rows** are a grid; a selected row's hint never reflows the
   hostnames of Verwandt and Kein Bezug. Titles break anywhere, with
   hyphens where the browser knows the language.
 - **IDN hosts** show the readable form and, on a muted line below, the
-  A-label form the comparison runs on (`08` §6).
+  A-label form the comparison runs on (`08` §6); a compared readable label
+  is marked whole when its A-label differs. **This display logic is
+  security-relevant** (round 3, N1): a readable form that lies puts a
+  false hostname in front of the user. `ui/punycode.ts` is a strict
+  ToUnicode for display only: RFC 3492 decoding with overflow checks, the
+  exact round trip on re-encoding, no empty or all-ASCII result, NFC and
+  lower case, only letters, digits, hyphens and non-initial combining
+  marks (so no Cc, Cf with bidi and zero-width characters, Zs, surrogates,
+  private use, unassigned code points, dot or slash look-alikes, slash
+  overlays), one script per label or a UTS 39 "highly restrictive" mix,
+  and no all-Cyrillic or all-Greek look-alike of Latin. On any failure only
+  the A-label is shown. The production extension must take hostname
+  normalisation and comparison from the Rust core (one implementation for
+  all clients); the TypeScript decoder is limited to deciding what to
+  display. Unit tests: the RFC 3492 §7.1 samples and every attack of the
+  round-3 critique (`tests/punycode.spec.ts`).
 - **Theme attribute** is applied before the first paint, otherwise the
   colour transitions visibly run from the system theme into the chosen one.
 

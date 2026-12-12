@@ -24,9 +24,17 @@ for the design critique (`05` §2.2, `09` §11 points 1–5).
   computed values) for hex colours, colour functions, CSS named colours
   (in declarations and as string literals in scripts), absolute lengths
   `px`/`rem`/`pt` in any letter case, and durations in `ms`/`s`, with
-  comments ignored. There is no allow-comment; a needed value goes into
-  `tokens.json`. `just design-lint` first runs `--self-test`, which plants
-  one fault per kind (14 in all, one in an HTML file outside `src`) and
+  comments ignored; in scripts also a number literal as a timer delay, a
+  number literal assigned to a millisecond name (`*_MS`, camelCase `…Ms`,
+  `ms`), and a timer whose delay is a variable of the same file holding a
+  number literal (critique round 3, m4). There is no allow-comment; a
+  needed value goes into `tokens.json`. The one exception is listed by
+  file and name in the script with its reason: `demoUnlockMs` in
+  `src/patterns/fixtures.ts`, demo data standing in for the Argon2id check
+  of the pattern book's lock screen, not a design value. A delay imported
+  from another file is not traced. `just design-lint` first runs
+  `--self-test`, which plants one fault per kind (20 in all, one in an
+  HTML file outside `src`) and
   fails unless each is found exactly once and the clean fixtures pass. A
   plain ESLint rule was rejected because most values live in CSS.
 - **More §11 checks in the suite:** at most one `[data-brass-fill]` per view
@@ -48,7 +56,9 @@ for the design critique (`05` §2.2, `09` §11 points 1–5).
 - **Popup checks (critique B1):** the cut-off test covers the popup's
   scroll area too; a second test opens the popups at 380 × 560 and 200 %
   text and scrolls every button, hint, title and hostname into view below
-  the sticky line, and requires hostname labels never to wrap.
+  the sticky line. Since round 3 a hostname label may break inside only
+  when it does not fit a line of its own, and then must fill that line and
+  carry the continuation cue (N2).
 
 ## Consequences
 `just ci` fails on an accessibility regression or a raw value in a

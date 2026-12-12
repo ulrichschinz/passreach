@@ -25,7 +25,7 @@ live, or how the theme is chosen.
   `"papier"` on any element overrides it for that subtree, so both themes can
   be shown side by side. Each block also sets `color-scheme`.
 - Motion: all durations are variables; under `prefers-reduced-motion` or
-  below `data-motion="reduce"` they are 0 ms (except the holding times `motion.toast`, `motion.hint`, `motion.feedback`). Components that change form
+  below `data-motion="reduce"` they are 0 ms (except the holding times `motion.toast`, `motion.hint`, `motion.feedback`, `motion.guard`). Components that change form
   under reduced motion (the Docht becomes a number) read the same signal.
 - Font sizes are emitted in `rem` so the user's text-size setting applies
   (200 % requirement, `07` §3); spacing, radii and line widths stay in px.
@@ -40,10 +40,14 @@ live, or how the theme is chosen.
   (1 px hair, 2 px thread, 3 px selected band); `motion.tick` (250 ms, the
   Docht's step) and `motion.toast` (30 s, how long the copy slip and its
   Docht stay), `motion.hint` (6 s, how long a quiet hint slip stays) and
-  `motion.feedback` (2 s, how long a copy button says "Kopiert"); these
-  three are not zeroed under reduced motion, because they are time spans,
-  not movements. Timer delays in scripts come from these tokens too; the
-  design lint rejects a number literal as a timer delay or `*_MS` constant.
+  `motion.feedback` (2 s, how long a copy button says "Kopiert") and
+  `motion.guard` (500 ms, how long a confirmation or prompt ignores its
+  answer after it opens, the project's rule for input after a surface
+  opens; D-01 critique round 3, N3); these four are not zeroed under
+  reduced motion, because they are time spans, not movements. Timer delays
+  in scripts come from these tokens too; the design lint rejects a number
+  literal as a timer delay, a `*_MS`/`…Ms`/`ms` constant, and a timer fed
+  by a number variable of the same file (ADR 0444).
 - Terminal: truecolour hex/RGB, the nearest xterm-256 index (CIELAB
   distance, cube and grey ramp only, since 0–15 belong to the user's
   terminal theme) and a hand-chosen semantic ANSI-16 index per theme.
