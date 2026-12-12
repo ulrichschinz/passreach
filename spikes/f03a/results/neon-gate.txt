@@ -1,0 +1,23 @@
+$ ci/check-no-neon.sh target/nosimd/release/bench target/release/bench   # LIBCRUX_DISABLE_SIMD128=1 in the shell
+positive control target/release/bench: 8 symbols matching /neon|simd128|simd::arm64|uint64x2/
+portable-only    target/nosimd/release/bench: 0 symbols matching /neon|simd128|simd::arm64|uint64x2/
+OK: no NEON code in the portable-only build
+exit 0
+
+$ (cd ci/env-config && cargo build --release --locked --bins --manifest-path ../../Cargo.toml --target-dir ../../target/envcfg)   # [env] in .cargo/config.toml, variable not in the shell
+$ ci/check-no-neon.sh target/envcfg/release/bench target/release/bench
+positive control target/release/bench: 8 symbols matching /neon|simd128|simd::arm64|uint64x2/
+portable-only    target/envcfg/release/bench: 0 symbols matching /neon|simd128|simd::arm64|uint64x2/
+OK: no NEON code in the portable-only build
+exit 0
+
+$ ci/check-no-neon.sh target/release/bench target/release/bench   # negative test: default build must fail
+positive control target/release/bench: 8 symbols matching /neon|simd128|simd::arm64|uint64x2/
+portable-only    target/release/bench: 8 symbols matching /neon|simd128|simd::arm64|uint64x2/
+0000000100030b9c t libcrux_sha3::generic_keccak::simd128::keccak2::<72, 6>
+0000000100031390 t libcrux_sha3::generic_keccak::simd128::keccak2::<136, 31>
+000000010003d180 t libcrux_sha3::generic_keccak::simd128::keccak2::<136, 6>
+0000000100021d84 t libcrux_ml_kem::ind_cca::instantiations::neon::decapsulate::<4, 3168, 1536, 1568, 1568, 1536, 1408, 160, 11, 5, 352, 2, 128, 2, 128, 1600>
+000000010003223c t libcrux_ml_kem::ind_cca::instantiations::neon::encapsulate::<4, 1568, 1568, 1536, 1408, 160, 11, 5, 352, 2, 128, 2, 128>
+FAIL: NEON code present in portable-only build
+exit 1

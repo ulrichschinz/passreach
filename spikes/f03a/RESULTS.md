@@ -23,12 +23,20 @@ Implementations measured:
 **Portable-only native build.** `LIBCRUX_DISABLE_SIMD128=1` is read by the
 build scripts of `libcrux-ml-kem`, `libcrux-sha3` and `libcrux-intrinsics`. It
 stops them from setting `feature="simd128"`, so the NEON instantiations are
-not compiled. I checked this on the `bench` binary:
+not compiled. I checked this on the `bench` binary with `ci/check-no-neon.sh`,
+which counts *demangled* symbols (`nm -C`) matching
+`neon|simd128|simd::arm64|uint64x2`. Raw v0-mangled names contain
+`instantiations4neon`, so matching `instantiations::neon` on them always
+passes. Output: `results/neon-gate.txt`.
 
-| Build | `nm` symbols matching `neon` | matching `simd128` |
-|---|---:|---:|
-| default | 5 (e.g. `ind_cca::instantiations::neon::decapsulate`) | 4 |
-| `LIBCRUX_DISABLE_SIMD128=1` | 0 | 0 |
+| Build | Matching demangled symbols | Gate |
+|---|---:|---|
+| default (positive control) | 8 (e.g. `libcrux_ml_kem::ind_cca::instantiations::neon::decapsulate`, `libcrux_sha3::generic_keccak::simd128::keccak2`) | control OK |
+| `LIBCRUX_DISABLE_SIMD128=1` in the shell | 0 | exit 0 |
+| `[env] LIBCRUX_DISABLE_SIMD128 = "1"` in `.cargo/config.toml` (`ci/env-config/`), nothing in the shell | 0 | exit 0 |
+| default build passed as "portable-only" (negative test) | 8 | exit 1, as intended |
+
+So `[env]` in `.cargo/config.toml` does reach libcrux's build scripts.
 
 In that build, the default libcrux entry points run the portable code.
 
@@ -177,7 +185,8 @@ critique's independent measurement at n = 2·10^5 agrees: max|t| 0.79/1.49
   - No secret-dependent difference replicates across seeds for either crate.
   - Each crate shows isolated threshold crossings, and so does the null control.
   - Read at face value, the quiet runs look worse for ml-kem (T1 seed 3), which would favour libcrux and give the same decision as the tie-breaker.
-  - Open item for `pr-crypto`: investigate T1 with re-allocation per chunk, more seeds, a cycle counter, and Apple's DIT bit enabled.
+  - The round-2 critique reran seed 3 twice and seeds 6–11. All had max|t| ≤ 2.92, so the seed-3 crossing is a run artefact.
+  - Open item, and a precondition for any fallback-A ADR before `ml-kem` ships: a T1 run with more seeds, pools re-allocated per chunk, a cycle counter, and Apple's DIT bit enabled.
 - **CI guidance:** the `pr-crypto` CI timing test must not use plain fixed-vs-random-key (T2) with libcrux's packed API. That test flags the public rho re-sampling forever and would train people to ignore red runs. Use classes that keep rho fixed and vary only secrets (T1, T2z, T3), or run key-class tests on the unpacked API. Gate on `t_raw` and `t_p99`, not on the low crops of a coarse clock.
 
 ## 4. Speed
@@ -254,13 +263,13 @@ critique's numbers (49 915, 103 673 and 139 692 B) agree exactly. libcrux's
 | Verification | none | **partial**, see below |
 | Release churn | three security releases 0.3.5–0.3.7 on 2026-12-08 (timing fixes for Cortex-M3 and RV32I), after 0.3.3 on 2026-10-17 | pre-release (< 0.1), API churn, repository moved to `celabshq/libcrux` |
 
-**Scope of libcrux's verification.** The figures below come from
-`proofs/verification_status.md` at commit `764247886d3f` (the commit the
-pinned crate was packaged from), as read by the F-03a security critique. I
-did not re-read the file myself.
-- **Generic code:** `ind_cpa` has 0 of 21 functions proven panic-free and correct, and `sampling` 0 of 5.
-- **NEON backend:** 0 of 39 functions proven, across arithmetic, NTT, compress and serialize.
-- **Portable and AVX2 backends:** only field arithmetic, NTT and serialization are partly proven.
+**Scope of libcrux's verification.** Per `proofs/verification_status.md`,
+re-read by the round-2 security critique at commit `764247886d3f` (the commit
+the pinned crate was packaged from):
+- **Portable backend fully proven:** arithmetic 13/13, ntt 10/10, serialize 22/22, compress 6/6, sampling 1/1.
+- **Generic code:** `ind_cca` 27/27 panic-free and 26/27 correct, `hash_functions` 49/49, `constant_time_ops` 7/7, `polynomial` 35/35 and 34/35, `mlkem*` 134/134 and 128/134.
+- **Gaps in the generic code:** `ind_cpa` 0/21, `sampling` 0/5, `matrix` 0/5 correct, `serialize` 2/20 correct, `ntt` 4/8, `invert_ntt` 4/6.
+- **NEON backend:** 0 of 39 for arithmetic, ntt, compress and serialize; sampling 1/1.
 - **Secret independence:** this is a best-effort, type-level check behind the opt-in `check-secret-independence` feature, not an F* proof.
 - **Advisories:** RUSTSEC-2025-0133, RUSTSEC-2026-0212, RUSTSEC-2026-0074/0207 and RUSTSEC-2026-0625 all affected unverified code on aarch64. The locked versions are patched.
 
@@ -278,8 +287,10 @@ LIBCRUX_DISABLE_SIMD128=1 cargo test --release --locked --target-dir target/nosi
 # Confirm the flag: no NEON instantiations in the binary
 cargo build --release --locked --bins
 LIBCRUX_DISABLE_SIMD128=1 cargo build --release --locked --bins --target-dir target/nosimd
-nm target/release/bench | grep -ci neon          # 5
-nm target/nosimd/release/bench | grep -ci neon   # 0
+ci/check-no-neon.sh target/nosimd/release/bench target/release/bench   # control 8, portable 0
+# The same via [env] in .cargo/config.toml instead of the shell variable
+(cd ci/env-config && cargo build --release --locked --bins --manifest-path ../../Cargo.toml --target-dir ../../target/envcfg)
+ci/check-no-neon.sh target/envcfg/release/bench target/release/bench
 
 # KATs and cross-check in WASM
 cargo build --release --locked --target wasm32-unknown-unknown --lib

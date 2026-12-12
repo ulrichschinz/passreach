@@ -1,6 +1,6 @@
 # ADR 0301 — Primary ML-KEM-1024 implementation (spike F-03a, K-01)
 
-- Status: proposed. The 🔐 security critique found no blockers; this revision fixes its five majors and its minors.
+- Status: proposed. The 🔐 security critique round 1 found no blockers and five majors, all fixed. Round 2 found no blockers and no majors; its minors are fixed in this revision.
 - Date: 2026-12-11, revised 2026-12-12
 - Spike: `spikes/f03a/`. Numbers are in `spikes/f03a/RESULTS.md`, raw logs in `spikes/f03a/results/`.
 - Related: `03` (crypto table, hybrid KEM row, K-01), `08` §2 (`seal_to`, key formats), `08` §7.1 (pairing), ADR 0303 / F-03c (`seal_to` construction), `research/05-pq.md`
@@ -19,10 +19,11 @@ bare ML-KEM-1024 anywhere. Two pure-Rust candidates exist:
   - Four timing-side-channel fixes since October 2026: 0.3.3 on 2026-10-17, then three releases (0.3.5–0.3.7) on 2026-12-08.
 - **`libcrux-ml-kem` 0.0.13 (now `celabshq/libcrux`), packaged from commit `764247886d3f`.**
   - Portable code plus NEON and AVX2 paths, `no_std`, pre-release (< 0.1). No independent audit.
-  - Its verification is **partial**, per `proofs/verification_status.md` at that commit, as read by the security critique:
-    - generic `ind_cpa` 0 of 21 and `sampling` 0 of 5 functions proven panic-free and correct;
-    - NEON backend 0 of 39 (arithmetic, NTT, compress, serialize);
-    - only the portable and AVX2 field arithmetic, NTT and serialization partly proven.
+  - Its verification is **partial**. Per `proofs/verification_status.md`, re-read by the round-2 critique at commit `764247886d3f`:
+    - **Portable backend fully proven:** arithmetic 13/13, ntt 10/10, serialize 22/22, compress 6/6, sampling 1/1.
+    - **Generic code largely proven:** `ind_cca` 27/27 panic-free and 26/27 correct, `hash_functions` 49/49, `constant_time_ops` 7/7, `polynomial` 35/35 and 34/35, `mlkem*` 134/134 and 128/134.
+    - **Gaps in the generic code:** `ind_cpa` 0/21, `sampling` 0/5, `matrix` 0/5 correct, `serialize` 2/20 correct, `ntt` 4/8, `invert_ntt` 4/6.
+    - **NEON backend:** 0 of 39 for arithmetic, ntt, compress and serialize; sampling 1/1.
   - "Secret independence" is a best-effort, type-level check behind the opt-in `check-secret-independence` feature, not an F* proof.
   - RUSTSEC-2025-0133, RUSTSEC-2026-0212, RUSTSEC-2026-0074/0207 and RUSTSEC-2026-0625 hit unverified code on aarch64. The locked versions are patched.
   - Kobeissi (ePrint 2026/192) found three bugs in its ML-KEM spec/proof code.
@@ -72,7 +73,7 @@ How the rule gets there:
    - Encapsulation shows nothing for either crate.
    - libcrux's T2 result depends only on the **public** matrix seed rho: the packed API re-samples A on every decapsulation, and the unpacked API shows no difference. FIPS 203 allows this, and it is not counted against libcrux.
 3. **Tie-breakers, in order.**
-   - *Audit or verification status* decides. Neither crate is audited. libcrux's verification is partial: parts of the portable and AVX2 field arithmetic, NTT and serialization are proven, while sampling, `ind_cpa`, the whole NEON backend and secret independence are not. That is still more than `ml-kem`, which has none. Partial verification beats no verification, so the decision stands, on a narrower basis than the first version of this ADR claimed.
+   - *Audit or verification status* decides. Neither crate is audited. libcrux's verification is partial. The portable backend is fully proven, and most of the generic code is proven. Still unproven: generic `ind_cpa`, `sampling` and `matrix` (correctness), parts of the generic `serialize`, `ntt` and `invert_ntt`, the NEON backend, and secret independence. That is still more than `ml-kem`, which has none. Partial verification beats no verification, so the decision stands, on a narrower basis than the first version of this ADR claimed.
    - The remaining criteria would favour `ml-kem`. They are recorded here but not used:
      - *Maintenance:* `ml-kem` has a stable 0.3 API and fast security releases; libcrux is pre-release with API churn.
      - *`no_std`/WASM fitness:* both are `no_std` and both pass in WASM; `ml-kem` has no `unsafe` in the crate.
@@ -81,9 +82,9 @@ How the rule gets there:
 **Portable backend on native (coordinator decision, 2026-12-12).** The NEON
 backend has no proofs, and the aarch64 advisories hit unverified code. Native
 aarch64 builds therefore set `LIBCRUX_DISABLE_SIMD128=1`, which keeps them
-inside the partly verified portable scope. WASM runs portable code anyway.
+inside the fully proven portable backend. WASM runs portable code anyway.
 - The flag is read by the build scripts of `libcrux-ml-kem`, `libcrux-sha3` and `libcrux-intrinsics`.
-- With the flag, the NEON instantiations are gone from the binary: 5 → 0 `nm` symbols matching `neon`.
+- With the flag, the NEON code is gone from the binary. Demangled symbols matching the gate pattern drop from 8 to 0.
 - With the flag, all KATs and the cross-check pass.
 - Cost on the quiet M5: decapsulation 11.6 → 20.6 µs (1.8×), encapsulation 1.7× and keygen 1.5× slower than NEON. Everything stays under 50 µs, far below 1 ms. Security ranks above speed (`05` §2.4).
 
@@ -131,9 +132,12 @@ hybrid KEM.
   - Dev only: `ml-kem = "=0.3.7"` as oracle.
   - Every bump of either reruns the vectors and the differential test on native and WASM.
 - **Portable backend only.**
-  - Set `LIBCRUX_DISABLE_SIMD128 = "1"` in the workspace `.cargo/config.toml` under `[env]`. Cargo passes it to build scripts.
-  - CI fails if any native release artefact contains a symbol matching `instantiations::neon`, because a build without the variable silently re-enables NEON.
-  - x86_64 needs the same decision for AVX2 (`LIBCRUX_DISABLE_SIMD256`). AVX2 is partly verified, but it was not measured here; see open items.
+  - Set `LIBCRUX_DISABLE_SIMD128 = "1"` in the workspace `.cargo/config.toml` under `[env]`. That this reaches libcrux's build scripts is an assumption, and the gate below enforces it. It was verified once in the spike: building from `spikes/f03a/ci/env-config/` with only the config file and no shell variable gives 0 NEON symbols (`results/neon-gate.txt`).
+  - **NEON gate in CI.** The check must work on *demangled* names, with `nm -C` or `llvm-nm --demangle`, and match `neon|simd128|simd::arm64|uint64x2`. Rust v0-mangled names contain `instantiations4neon`, not `instantiations::neon`, so a check on raw names always passes.
+  - The gate needs a **positive control**: it must find such symbols in a build without the variable, otherwise it fails.
+  - Reference implementation: `spikes/f03a/ci/check-no-neon.sh <portable-only binary> <default binary>`. In the spike the control had 8 matching symbols; the env-var build and the `[env]`-config build had 0 (exit 0); the default build given as "portable-only" failed (exit 1).
+  - Without the gate, a build that forgets the variable silently re-enables NEON.
+  - x86_64 needs the same decision for AVX2 (`LIBCRUX_DISABLE_SIMD256`). The AVX2 backend's proof status is not summarised in this ADR and the backend was not measured; see open items.
 - **Check keys yourself.** libcrux's `encapsulate` does **not** check the encapsulation key. The wrapper must call `validate_public_key` on import and before every use (ADR 0303's validation section). On import of an expanded private key, if that path exists at all, it must call `validate_private_key_only`.
 - **Assert error kinds.** Wycheproof invalid cases must assert the specific error kind (wrong length vs failed key check). The spike only asserts "some error".
 - **Timing tests in CI.** Do not use plain fixed-vs-random-key with libcrux's packed API: it flags the public rho re-sampling forever and teaches people to ignore red runs. Use classes that fix rho and vary only secrets (valid vs rejected ciphertext, fixed vs random z, fixed vs random ciphertext, fixed vs random m), or the unpacked API for key classes. Gate on `t_raw` and `t_p99`, because low-percentile crops on a 41.67 ns clock are not calibrated (the null control crossed 4.5 at p50/p75).
@@ -145,7 +149,11 @@ hybrid KEM.
 1. **x86_64 build** with the AVX2 path, and the decision for `LIBCRUX_DISABLE_SIMD256`: run the KATs, the cross-check and the timing tests (03 K-01).
 2. **Android ABI builds:** `aarch64-linux-android` (portable-only via the same flag), `armv7-linux-androideabi`, `x86_64-linux-android` and `i686-linux-android`. Run the KATs and the cross-check on each (03 K-01). None was built here; the Android targets are not installed.
 3. **Timing of key generation.** This needs a harness with fixed rho and random secret, which the public seed APIs cannot express (rho = G(d)). It needs an internal or hazmat entry point.
-4. **T1 follow-up** on a quiet machine: re-allocate the pools per chunk, use more seeds and a cycle counter, and test with Apple's DIT bit enabled. Goal: confirm that the isolated T1 crossings are layout effects.
+4. **T1 follow-up (valid vs rejected ciphertext).**
+   - Current evidence that ml-kem's seed-3 crossing (t_p99 −18.2) is a run artefact:
+     - this spike's seeds 4 and 5 gave t_p99 −1.00 and +0.58;
+     - the round-2 critique reran seed 3 twice and seeds 6–11, all with max|t| ≤ 2.92.
+   - **Precondition:** any fallback-A ADR (shipping `ml-kem` under `hpke`) requires this follow-up before `ml-kem` ships. That means a quiet-machine T1 run with more seeds, pools re-allocated per chunk, a cycle counter instead of `Instant`, and Apple's DIT bit enabled.
 5. **Timing in WASM** and on x86_64 is not measured.
 
 ## Caveats
@@ -154,7 +162,7 @@ hybrid KEM.
   - Two runs were on a machine loaded by compiling agents. The smallest detectable shift there was 13–80 ns.
   - Three runs were on a quiet machine, with a smallest detectable shift of about 0.5–3 ns.
   - "No leak" here means no replicated secret-dependent difference in decapsulation (T1, T2z, T3) and encapsulation (m). It is not proof of constant time, and it says nothing about key generation, WASM or other CPUs.
-- **Verification:** the scope is taken from the critique's reading of `verification_status.md`; I did not re-read it. It covers source modules, not the binary, and not our wrapper.
+- **Verification:** the scope comes from `verification_status.md`, re-read by the round-2 critique at commit `764247886d3f`. It covers source modules, not the binary, and not our wrapper.
 - **Speeds:** irrelevant to the decision. Only the portable-only slowdown matters, and it is acceptable.
 - **`no_std`:** checked from the sources (`#![no_std]`); no bare-metal target was built.
 - **Spike code:** the adapters are spike code, not `pr-crypto`. They use `unwrap` and `static mut` in the WASM shim.

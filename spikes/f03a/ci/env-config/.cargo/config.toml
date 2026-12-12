@@ -1,0 +1,4 @@
+# Demonstrates that [env] in .cargo/config.toml reaches libcrux's build
+# scripts (ADR 0301, m5). Used by building from this directory, see RESULTS.md.
+[env]
+LIBCRUX_DISABLE_SIMD128 = "1"
