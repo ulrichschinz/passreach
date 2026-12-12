@@ -148,9 +148,14 @@ wasm:
     wasm-bindgen --target web --out-dir {{ wasm_out }} target/wasm32-unknown-unknown/release/pr_wasm.wasm
     @ls -l {{ wasm_out }}
 
-# Run the test vectors natively and in WASM.
-vectors:
-    @echo "vectors: nothing to run yet (runner and spec/vectors arrive with work package F-06)."
+# Run every registered vector suite natively, as wasm32-wasip1 in Node and in
+# headless Chromium and Firefox, compare the reports and run the negative
+# control (ADR 0010, tools/vectors/README.md). `targets` is a comma list of
+# native, node, chromium, firefox.
+vectors targets="native,node,chromium,firefox": ext-browsers
+    cargo build --package pr-vectors --release --locked
+    cargo build --package pr-vectors --target wasm32-wasip1 --release --locked
+    node tools/vectors/js/run.mjs --targets {{ targets }} --native target/release/pr-vectors --wasm target/wasm32-wasip1/release/pr-vectors.wasm
 
 # --- Extension -----------------------------------------------------------------
 

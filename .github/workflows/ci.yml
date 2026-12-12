@@ -63,20 +63,28 @@ jobs:
       - run: just vet
 
   wasm:
-    name: WASM build and test vectors
+    name: WASM build and test vectors (native, Node, Chromium, Firefox)
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install the pinned Rust toolchain (rust-toolchain.toml)
+      - name: Install the pinned Rust toolchain (rust-toolchain.toml, incl. wasm32-wasip1)
         run: rustup toolchain install
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26.12.1"
+          package-manager-cache: false
       - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: just@1.59.0,wasm-bindgen@0.2.130
       - run: just wasm
-      # Runs the vectors natively and in WASM once work package F-06 lands.
+      # The browser targets use the extension's pinned Playwright (ADR 0010).
+      - run: just ext-install
+      - name: Install the system libraries headless Chromium and Firefox need
+        working-directory: apps/extension
+        run: npx playwright install-deps chromium firefox
       - run: just vectors
 
   extension:

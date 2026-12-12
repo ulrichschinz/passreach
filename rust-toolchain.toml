@@ -5,4 +5,6 @@
 channel = "1.100.1"
 profile = "minimal"
 components = ["rustfmt", "clippy", "llvm-tools-preview"]
-targets = ["wasm32-unknown-unknown"]
+# wasm32-unknown-unknown: the extension's core (pr-wasm). wasm32-wasip1: the
+# vector runner in Node and in browsers (ADR 0010).
+targets = ["wasm32-unknown-unknown", "wasm32-wasip1"]
