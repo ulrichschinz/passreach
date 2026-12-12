@@ -156,7 +156,8 @@ Homebrew 7.0.20
 | `just design` / `design-check` / `design-lint` | regenerate `design/dist` from `design/tokens.json` / check it is current and contrast holds / no raw colours, lengths or durations in the extension (ADRs 0440, 0444) |
 | `just fonts` / `just icons` / `just demo-sigils` | rebuild font subsets (pinned fonttools in a venv below `target/`) / the icon sprite / the pattern book's sigils from pr-sigil; not part of `ci` |
 | `just vectors` | vector tests of `pr-format` and `pr-sigil` natively and as wasm32 (Node's WASI), plus the reference-decoder check (needs python3) |
-| `just soak`, `just fuzz-long` | placeholders until their work packages land; they succeed and say so |
+| `just fuzz-long [seconds]` / `just fuzz-short` | every fuzz target in parallel, one hour (default) or five minutes each; needs the dated nightly |
+| `just soak` | placeholder until T-02 lands; it succeeds and says so |
 
 `just deny`, `just audit` and the first `cargo` call need network access
 (advisory database, crates.io index, toolchain download).

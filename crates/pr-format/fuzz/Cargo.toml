@@ -1,0 +1,82 @@
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: MPL-2.0
+
+# cargo-fuzz targets for pr-format (ADR 0306 criterion 3, ADR 0525). Its own
+# workspace: libFuzzer needs the dated nightly from `just setup`, and its
+# dependencies must not enter the main lockfile.
+
+[package]
+name = "pr-format-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MPL-2.0"
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "=0.4.13"
+minicbor = { version = "=2.3.1", default-features = false, features = ["alloc"] }
+pr-format = { path = ".." }
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "common"
+path = "fuzz_targets/common.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "account"
+path = "fuzz_targets/account.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "vault"
+path = "fuzz_targets/vault.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "item"
+path = "fuzz_targets/item.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "session"
+path = "fuzz_targets/session.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "api"
+path = "fuzz_targets/api.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "structured"
+path = "fuzz_targets/structured.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "differential"
+path = "fuzz_targets/differential.rs"
+test = false
+doc = false
+bench = false

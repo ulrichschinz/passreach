@@ -146,6 +146,7 @@ coverage:
     cargo llvm-cov report --summary-only
     tools/ci/check-coverage.sh coverage/lcov.info crates/pr-i18n 85
     tools/ci/check-coverage.sh coverage/lcov.info crates/pr-crypto/src 90
+    tools/ci/check-coverage.sh coverage/lcov.info crates/pr-format 90
 
 # Build pr-wasm for wasm32 and generate the JS/TS bindings into target/wasm-pkg.
 wasm:
@@ -327,10 +328,19 @@ reuse:
 soak:
     @echo "soak: nothing to run yet (the soak test arrives with work package T-02)."
 
-# Needs the dated nightly and cargo-fuzz (nightly_toolchain at the top).
-# Fuzz every target for a long time (default one hour each).
+# Fuzz every target for a long time, one hour each by default: the pr-crypto
+# targets (crypto-fuzz), then the pr-format targets in parallel (ADR 0525).
+# Needs the dated nightly and cargo-fuzz (nightly_toolchain at the top); the
+# pr-format logs are in crates/pr-format/fuzz/logs/.
 fuzz-long seconds="3600":
     just crypto-fuzz {{ seconds }}
+    PR_FUZZ_NIGHTLY={{ nightly_toolchain }} crates/pr-format/fuzz/run-long.sh {{ seconds }}
+
+# Short fuzz run of the pr-format targets for CI (docs/05 §2.5: five minutes
+# per target). The pr-crypto targets get theirs from crypto-fuzz in the CI
+# crypto job and in `just ci`.
+fuzz-short:
+    PR_FUZZ_NIGHTLY={{ nightly_toolchain }} crates/pr-format/fuzz/run-long.sh 300
 
 # --- Everything CI runs -------------------------------------------------------------
 

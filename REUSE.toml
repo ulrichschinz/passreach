@@ -159,3 +159,10 @@ path = "apps/extension/src/patterns/sigils/*.svg"
 precedence = "closest"
 SPDX-FileCopyrightText = "PassReach contributors"
 SPDX-License-Identifier = "MPL-2.0"
+
+# Minimised fuzz corpora: binary inputs that cannot carry a header (ADR 0525).
+[[annotations]]
+path = "crates/*/fuzz/corpus/**"
+precedence = "closest"
+SPDX-FileCopyrightText = "PassReach contributors"
+SPDX-License-Identifier = "MPL-2.0"

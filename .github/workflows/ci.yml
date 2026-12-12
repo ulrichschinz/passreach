@@ -107,6 +107,21 @@ jobs:
       # docs/05 §2.5: 5 minutes per fuzz target on every merge.
       - run: just crypto-fuzz 300
 
+  fuzz:
+    name: Fuzz (5 minutes per target)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the dated nightly for cargo-fuzz (justfile nightly_toolchain)
+        run: rustup toolchain install nightly-2026-12-10 --profile minimal
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        with:
+          tool: just@1.59.0,cargo-fuzz@0.13.2
+      - run: just fuzz-short
+
   extension:
     name: Extension (design tokens, build, lint, typecheck, audit, Playwright and axe in Chromium and Firefox)
     runs-on: ubuntu-24.04
@@ -158,7 +173,7 @@ jobs:
   ci-ok:
     name: CI passed
     if: always()
-    needs: [rust, supply-chain, wasm, crypto, extension, reuse]
+    needs: [rust, supply-chain, wasm, crypto, fuzz, extension, reuse]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
