@@ -1,0 +1,530 @@
+// SPDX-FileCopyrightText: PassReach contributors
+// SPDX-License-Identifier: MPL-2.0
+
+//! Typed errors and their user texts (ADR 0573).
+//!
+//! Every error the API returns is a [`ClientError`]. [`ClientError::message`]
+//! names the message of the I-01 Fluent files (`i18n/*/*.ftl`) the UI shows
+//! for it, with its arguments. Errors that are programming mistakes, or for
+//! which I-01 has no text yet, return `None`; ADR 0573 lists the texts
+//! requested from I-01.
+
+use core::fmt;
+
+wire! {
+    /// Everything that can go wrong in an API call.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    #[cfg_attr(feature = "wasm", serde(tag = "kind"))]
+    #[non_exhaustive]
+    pub enum ClientError {
+        /// There is no account on this device yet (state `NoAccount`).
+        NoAccount,
+        /// The call needs a device without account, but one exists.
+        AccountExists,
+        /// The vault is locked; unlock first.
+        Locked,
+        /// The master password (or PIN) does not match.
+        WrongPassword {
+            /// Failed attempts since the last successful unlock.
+            attempts: u32,
+        },
+        /// Too many failed attempts; the next is accepted after a pause.
+        TooManyAttempts {
+            /// Seconds until the next attempt is accepted.
+            retry_after_secs: u32,
+        },
+        /// PIN unlock is not set up, or was switched off after five wrong PINs
+        /// or a browser restart (`08` §10.1).
+        PinUnavailable,
+        /// Unlock with a platform key (passkey PRF) is not set up or not valid
+        /// any more.
+        PlatformKeyUnavailable,
+        /// The item asks to confirm the master password, PIN or passkey
+        /// first ("Erneut bestätigen", `07` §1.1); see
+        /// [`crate::Account::confirm_access`].
+        RepromptRequired,
+        /// Something the call names does not exist.
+        NotFound {
+            /// What was not found.
+            what: NotFoundKind,
+        },
+        /// An argument is not acceptable.
+        InvalidInput {
+            /// The argument, for developers; never shown to users.
+            argument: String,
+            /// Why it was rejected.
+            reason: InvalidReason,
+        },
+        /// The call is not possible in the item's or client's current state,
+        /// for example restoring an item that is not in the trash.
+        InvalidState {
+            /// Why, for developers; never shown to users.
+            reason: String,
+        },
+        /// Filling needs the user's explicit confirmation first (`08` §6,
+        /// SCR-02); call again with the confirmation.
+        ConfirmationRequired {
+            /// Which confirmation is missing.
+            confirmation: ConfirmationKind,
+            /// What the item was saved for, in the form the dialog must show.
+            saved: String,
+            /// The current page or frame, in the same form.
+            current: String,
+        },
+        /// A size limit of `spec/protocol.md` §2.4 is exceeded.
+        TooLarge {
+            /// The limit in bytes or entries.
+            limit: u64,
+        },
+        /// The key-derivation parameters of an envelope are below the
+        /// client's lower bound; Argon2id is not run (`spec/errors.md` §2).
+        KdfTooWeak,
+        /// The master password is too short.
+        PasswordTooShort {
+            /// Minimum number of characters.
+            min: u32,
+        },
+        /// Data from the server failed verification; nothing more is taken
+        /// over, local data stays usable (`spec/errors.md` §2).
+        ServerUntrusted {
+            /// The sub-code shown in diagnostics.
+            reason: UntrustedReason,
+        },
+        /// The server's signature key is not the pinned one.
+        ServerIdentityMismatch {
+            /// The pinned fingerprint.
+            expected: String,
+            /// The fingerprint the server presented.
+            received: String,
+        },
+        /// The device is offline; local changes wait in the outbox.
+        Offline,
+        /// The server cannot be reached or the connection is not secure.
+        Connection {
+            /// What failed.
+            problem: ConnectionProblem,
+        },
+        /// The server answered with an API error the client does not handle
+        /// itself (`spec/errors.md` §1).
+        Server {
+            /// The API error code, e.g. `QuotaExceeded`.
+            code: String,
+        },
+        /// The session expired; unlocking signs in again.
+        SessionExpired,
+        /// This device was removed from the account.
+        DeviceRevoked,
+        /// The invitation link cannot be used.
+        InviteInvalid,
+        /// The invitation has expired.
+        InviteExpired,
+        /// The invitation was already used.
+        InviteUsed,
+        /// The pairing was aborted because the safety numbers differ.
+        PairingMismatch,
+        /// The pairing session expired (10 minutes).
+        PairingExpired,
+        /// The function is not available in this build or phase.
+        Unsupported {
+            /// The function, for developers.
+            feature: String,
+        },
+        /// An unexpected internal error; `detail` never contains secrets.
+        Internal {
+            /// For developers.
+            detail: String,
+        },
+    }
+}
+
+wire! {
+    /// What a [`ClientError::NotFound`] refers to.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    #[non_exhaustive]
+    pub enum NotFoundKind {
+        /// An item.
+        Item,
+        /// A field of an item.
+        Field,
+        /// An attachment.
+        Attachment,
+        /// A revision in an item's history.
+        Revision,
+        /// A conflict entry.
+        Conflict,
+        /// A pending save.
+        PendingSave,
+        /// A device.
+        Device,
+        /// A pairing session.
+        Pairing,
+        /// A passkey.
+        Passkey,
+    }
+}
+
+wire! {
+    /// Why an argument was rejected.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    #[non_exhaustive]
+    pub enum InvalidReason {
+        /// Not in the expected format.
+        Malformed,
+        /// Empty where a value is required.
+        Empty,
+        /// Out of the allowed range.
+        OutOfRange,
+        /// Not allowed for this item or origin.
+        NotAllowed,
+    }
+}
+
+wire! {
+    /// A confirmation that filling can require (`08` §6, SCR-02, `04` §6.2).
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    #[non_exhaustive]
+    pub enum ConfirmationKind {
+        /// The page is a related site (same registrable domain, other host).
+        Related,
+        /// The page is not related to the item; the warning names both
+        /// hosts in full.
+        Unrelated,
+        /// The page or the item uses plain `http` (`insecure-scheme`).
+        InsecureScheme,
+        /// The form is in a frame of another origin than the page; the
+        /// confirmation names the frame host.
+        CrossOriginFrame,
+        /// The form submits to another registrable domain than the frame
+        /// (SCR-02 rule 5, `cross-origin-form-action`); the confirmation
+        /// names the target host.
+        CrossSiteFormAction,
+    }
+}
+
+wire! {
+    /// Sub-codes of `ServerUntrusted` (`spec/errors.md` §2).
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    #[non_exhaustive]
+    #[allow(missing_docs, reason = "the names are the spec's sub-codes, documented in spec/errors.md")]
+    pub enum UntrustedReason {
+        /// `ChainGap`: A chain entry is missing between two known ones.
+        ChainGap,
+        /// `ChainFork`: Two different chain entries at the same position.
+        ChainFork,
+        /// `ChainSignature`: A chain entry signature does not verify.
+        ChainSignature,
+        /// `ChainSigner`: A chain entry is signed by a key not valid at its position.
+        ChainSigner,
+        /// `GenesisMismatch`: The chain does not start at the pinned genesis.
+        GenesisMismatch,
+        /// `CommitGap`: A commit is missing between two known ones.
+        CommitGap,
+        /// `CommitFork`: Two different commits with the same counter.
+        CommitFork,
+        /// `CommitSignature`: A commit signature does not verify.
+        CommitSignature,
+        /// `CommitAuthor`: A commit is signed by a device not allowed to write.
+        CommitAuthor,
+        /// `CommitAfterRevoke`: A commit by a device after its revocation.
+        CommitAfterRevoke,
+        /// `RecordHashMismatch`: A record does not match the hash in its commit.
+        RecordHashMismatch,
+        /// `RecordMissing`: A record named by a commit is missing.
+        RecordMissing,
+        /// `StateRootMismatch`: The state root does not match the records.
+        StateRootMismatch,
+        /// `Rollback`: The server shows an older state than one already verified.
+        Rollback,
+        /// `MinSuite`: The data uses a suite below the signed minimum.
+        MinSuite,
+        /// `ChainCurrentIk`: Signed by an identity key that is not current.
+        ChainCurrentIk,
+        /// `ChainExcludedDevice`: Signed by a revoked or excluded device.
+        ChainExcludedDevice,
+        /// `ChainDeviceReused`: A device id is reused in the chain.
+        ChainDeviceReused,
+        /// `ChainRotationOrder`: Rotation entries are out of order.
+        ChainRotationOrder,
+        /// `HeadHash`: The head hash does not match the last entry or commit.
+        HeadHash,
+        /// `SnapshotAuthor`: The head commit of a snapshot fails the author checks.
+        SnapshotAuthor,
+        /// An envelope's hash is not the latest chain entry.
+        EnvelopeNotAnchored,
+        /// A rotation grant failed its checks.
+        GrantRejected,
+    }
+}
+
+wire! {
+    /// Why the server cannot be reached safely (`07` §2 item 6).
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    #[cfg_attr(feature = "wasm", serde(tag = "kind"))]
+    #[non_exhaustive]
+    pub enum ConnectionProblem {
+        /// The host name is not known on this network.
+        Dns {
+            /// The server host.
+            host: String,
+        },
+        /// No answer within the time limit.
+        Timeout {
+            /// The server host.
+            host: String,
+        },
+        /// The host answers, but nothing listens on the port.
+        Refused {
+            /// The server host.
+            host: String,
+            /// The port.
+            port: u16,
+        },
+        /// The server is probably only reachable from the home network.
+        Vpn,
+        /// A captive portal wants a sign-in.
+        Captive,
+        /// The certificate expired.
+        TlsExpired {
+            /// The server host.
+            host: String,
+            /// Expiry date, ISO 8601.
+            date: String,
+        },
+        /// The certificate is for another name.
+        TlsName {
+            /// The server host.
+            host: String,
+        },
+        /// The certificate is not trusted.
+        TlsUntrusted {
+            /// The server host.
+            host: String,
+        },
+        /// Someone intercepts the TLS connection.
+        TlsIntercepted,
+        /// The server offers only outdated TLS.
+        TlsOutdated,
+    }
+}
+
+wire! {
+    /// A user text from the I-01 Fluent files with its arguments.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct UserMessage {
+        /// The Fluent message id, e.g. `lock-wrong`.
+        pub id: String,
+        /// The Fluent arguments by name.
+        pub args: Vec<MessageArg>,
+    }
+}
+
+wire! {
+    /// One Fluent argument.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct MessageArg {
+        /// The variable name without `$`.
+        pub name: String,
+        /// The value.
+        pub value: ArgValue,
+    }
+}
+
+wire! {
+    /// The value of a Fluent argument.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    #[cfg_attr(feature = "wasm", serde(tag = "type", content = "value"))]
+    pub enum ArgValue {
+        /// Text, e.g. a host name.
+        Text(String),
+        /// A number (plural rules apply).
+        Number(i64),
+    }
+}
+
+impl UserMessage {
+    fn new(id: &str) -> Self {
+        Self {
+            id: id.to_owned(),
+            args: Vec::new(),
+        }
+    }
+
+    fn text(mut self, name: &str, value: &str) -> Self {
+        self.args.push(MessageArg {
+            name: name.to_owned(),
+            value: ArgValue::Text(value.to_owned()),
+        });
+        self
+    }
+
+    fn number(mut self, name: &str, value: i64) -> Self {
+        self.args.push(MessageArg {
+            name: name.to_owned(),
+            value: ArgValue::Number(value),
+        });
+        self
+    }
+}
+
+impl ClientError {
+    /// The user text for this error, if I-01 has one (ADR 0573).
+    ///
+    /// `None` means the error is a programming mistake or still lacks a
+    /// text; the UI then shows its generic error text.
+    pub fn message(&self) -> Option<UserMessage> {
+        let m = UserMessage::new;
+        Some(match self {
+            Self::Locked => m("lock-title"),
+            Self::WrongPassword { .. } => m("lock-wrong"),
+            Self::TooManyAttempts { retry_after_secs } => {
+                m("lock-wait").number("seconds", i64::from(*retry_after_secs))
+            }
+            Self::PinUnavailable => m("lock-pin-off"),
+            Self::ConfirmationRequired {
+                confirmation: ConfirmationKind::CrossOriginFrame,
+                saved,
+                current,
+            } => m("popup-frame-confirm")
+                .text("frameHost", current)
+                .text("pageHost", saved),
+            // No I-01 text yet for a cross-site form target (ADR 0573).
+            Self::ConfirmationRequired {
+                confirmation: ConfirmationKind::CrossSiteFormAction,
+                ..
+            } => return None,
+            Self::ConfirmationRequired { saved, current, .. } => m("popup-wrong-site-detail")
+                .text("saved", saved)
+                .text("current", current),
+            Self::PasswordTooShort { min } => {
+                m("setup-password-too-short").number("min", i64::from(*min))
+            }
+            Self::ServerUntrusted { reason } => m(untrusted_message(*reason)),
+            Self::ServerIdentityMismatch { .. } => m("conn-identity-title"),
+            Self::Offline => m("conn-offline-title"),
+            Self::Connection { problem } => connection_message(problem),
+            Self::Server { .. } => m("conn-server-error-title"),
+            Self::SessionExpired => m("diag-login-expired"),
+            Self::DeviceRevoked => m("diag-login-revoked"),
+            Self::InviteInvalid => m("setup-server-link-unusable"),
+            Self::InviteExpired => m("setup-server-link-expired"),
+            Self::PairingMismatch => m("pair-mismatch-help"),
+            Self::NoAccount
+            | Self::AccountExists
+            | Self::PlatformKeyUnavailable
+            | Self::RepromptRequired
+            | Self::NotFound { .. }
+            | Self::InvalidInput { .. }
+            | Self::InvalidState { .. }
+            | Self::TooLarge { .. }
+            | Self::KdfTooWeak
+            | Self::InviteUsed
+            | Self::PairingExpired
+            | Self::Unsupported { .. }
+            | Self::Internal { .. } => return None,
+        })
+    }
+
+    /// A stable code for logs and the CLI's `--json` output; never
+    /// contains secrets.
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::NoAccount => "NoAccount",
+            Self::AccountExists => "AccountExists",
+            Self::Locked => "Locked",
+            Self::WrongPassword { .. } => "WrongPassword",
+            Self::TooManyAttempts { .. } => "TooManyAttempts",
+            Self::PinUnavailable => "PinUnavailable",
+            Self::PlatformKeyUnavailable => "PlatformKeyUnavailable",
+            Self::RepromptRequired => "RepromptRequired",
+            Self::NotFound { .. } => "NotFound",
+            Self::InvalidInput { .. } => "InvalidInput",
+            Self::InvalidState { .. } => "InvalidState",
+            Self::ConfirmationRequired { .. } => "ConfirmationRequired",
+            Self::TooLarge { .. } => "TooLarge",
+            Self::KdfTooWeak => "KdfTooWeak",
+            Self::PasswordTooShort { .. } => "PasswordTooShort",
+            Self::ServerUntrusted { .. } => "ServerUntrusted",
+            Self::ServerIdentityMismatch { .. } => "ServerIdentityMismatch",
+            Self::Offline => "Offline",
+            Self::Connection { .. } => "Connection",
+            Self::Server { .. } => "Server",
+            Self::SessionExpired => "SessionExpired",
+            Self::DeviceRevoked => "DeviceRevoked",
+            Self::InviteInvalid => "InviteInvalid",
+            Self::InviteExpired => "InviteExpired",
+            Self::InviteUsed => "InviteUsed",
+            Self::PairingMismatch => "PairingMismatch",
+            Self::PairingExpired => "PairingExpired",
+            Self::Unsupported { .. } => "Unsupported",
+            Self::Internal { .. } => "Internal",
+        }
+    }
+
+    /// Shorthand for [`ClientError::NotFound`].
+    pub fn not_found(what: NotFoundKind) -> Self {
+        Self::NotFound { what }
+    }
+
+    /// Shorthand for [`ClientError::InvalidInput`].
+    pub fn invalid(argument: &str, reason: InvalidReason) -> Self {
+        Self::InvalidInput {
+            argument: argument.to_owned(),
+            reason,
+        }
+    }
+}
+
+fn untrusted_message(reason: UntrustedReason) -> &'static str {
+    use UntrustedReason as R;
+    match reason {
+        R::ChainFork | R::CommitFork | R::Rollback | R::GenesisMismatch | R::HeadHash => {
+            "conn-rollback-body"
+        }
+        R::ChainSignature | R::CommitSignature | R::ChainSigner | R::CommitAuthor => {
+            "conn-signature-body"
+        }
+        _ => "status-untrusted",
+    }
+}
+
+fn connection_message(problem: &ConnectionProblem) -> UserMessage {
+    use ConnectionProblem as P;
+    let m = UserMessage::new;
+    match problem {
+        P::Dns { host } => m("conn-dns-body").text("host", host),
+        P::Timeout { host } => m("conn-timeout-body").text("host", host),
+        P::Refused { host, port } => m("conn-refused-body")
+            .text("host", host)
+            .number("port", i64::from(*port)),
+        P::Vpn => m("conn-vpn-body"),
+        P::Captive => m("conn-captive-body"),
+        P::TlsExpired { host, date } => m("conn-tls-expired-body")
+            .text("host", host)
+            .text("date", date),
+        P::TlsName { host } => m("conn-tls-name-body").text("host", host),
+        P::TlsUntrusted { host } => m("conn-tls-untrusted-body").text("host", host),
+        P::TlsIntercepted => m("conn-tls-intercepted-body"),
+        P::TlsOutdated => m("conn-tls-old-body"),
+    }
+}
+
+impl fmt::Display for ClientError {
+    /// A developer-facing description (English, no secrets). Users see the
+    /// text of [`ClientError::message`] instead.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotFound { what } => write!(f, "NotFound: {what:?}"),
+            Self::InvalidInput { argument, reason } => {
+                write!(f, "InvalidInput: {argument} ({reason:?})")
+            }
+            Self::InvalidState { reason } => write!(f, "InvalidState: {reason}"),
+            Self::ServerUntrusted { reason } => write!(f, "ServerUntrusted: {reason:?}"),
+            Self::Server { code } => write!(f, "Server: {code}"),
+            Self::Unsupported { feature } => write!(f, "Unsupported: {feature}"),
+            Self::Internal { detail } => write!(f, "Internal: {detail}"),
+            other => f.write_str(other.code()),
+        }
+    }
+}
+
+impl core::error::Error for ClientError {}

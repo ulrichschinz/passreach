@@ -119,7 +119,7 @@ notes = "RustCrypto; block buffering for sha2 via digest. Needed by pr-sigil (SH
 [[exemptions.bumpalo]]
 version = "3.20.4"
 criteria = "safe-to-deploy"
-notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3."
+notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3. Also (F-04 pr-client/pr-wasm): Arena allocator used at build time by wasm-bindgen-macro-support. WASM boundary of pr-client/pr-wasm (ADR 0575); only built with pr-client's wasm feature and in pr-wasm."
 
 [[exemptions.bytes]]
 version = "1.12.2"
@@ -291,17 +291,17 @@ notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). ru
 [[exemptions.futures-core]]
 version = "0.3.34"
 criteria = "safe-to-deploy"
-notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3. Also (F-05 pr-mock-server/pr-api-contract): Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). rust-lang futures core traits, used by axum, hyper and tower. No imported audit available yet."
+notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3. Also (F-05 pr-mock-server/pr-api-contract): Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). rust-lang futures core traits, used by axum, hyper and tower. No imported audit available yet. Also (F-04 pr-client/pr-wasm): rust-lang futures; dependency of futures-util. WASM boundary of pr-client/pr-wasm (ADR 0575); only built with pr-client's wasm feature and in pr-wasm."
 
 [[exemptions.futures-task]]
 version = "0.3.34"
 criteria = "safe-to-deploy"
-notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3. Also (F-05 pr-mock-server/pr-api-contract): Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). rust-lang futures task utilities, dependency of futures-util. No imported audit available yet."
+notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3. Also (F-05 pr-mock-server/pr-api-contract): Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). rust-lang futures task utilities, dependency of futures-util. No imported audit available yet. Also (F-04 pr-client/pr-wasm): rust-lang futures; dependency of futures-util. WASM boundary of pr-client/pr-wasm (ADR 0575); only built with pr-client's wasm feature and in pr-wasm."
 
 [[exemptions.futures-util]]
 version = "0.3.34"
 criteria = "safe-to-deploy"
-notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3. Also (F-05 pr-mock-server/pr-api-contract): Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). rust-lang futures combinators, used by axum and hyper. No imported audit available yet."
+notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3. Also (F-05 pr-mock-server/pr-api-contract): Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). rust-lang futures combinators, used by axum and hyper. No imported audit available yet. Also (F-04 pr-client/pr-wasm): rust-lang futures; pulled in by js-sys (Promise support). WASM boundary of pr-client/pr-wasm (ADR 0575); only built with pr-client's wasm feature and in pr-wasm."
 
 [[exemptions.getrandom]]
 version = "0.4.4"
@@ -434,7 +434,7 @@ notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the R
 [[exemptions.js-sys]]
 version = "0.3.107"
 criteria = "safe-to-deploy"
-notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3."
+notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3. Also (F-04 pr-client/pr-wasm): JS bindings from the wasm-bindgen project; pulled in by serde-wasm-bindgen. WASM boundary of pr-client/pr-wasm (ADR 0575); only built with pr-client's wasm feature and in pr-wasm."
 
 [[exemptions.keccak]]
 version = "0.2.3"
@@ -603,7 +603,7 @@ notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the R
 [[exemptions.pin-project-lite]]
 version = "0.2.19"
 criteria = "safe-to-deploy"
-notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3. Also (F-05 pr-mock-server/pr-api-contract): Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). Pin projection macro used by tokio, hyper and tower. No imported audit available yet."
+notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3. Also (F-05 pr-mock-server/pr-api-contract): Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). Pin projection macro used by tokio, hyper and tower. No imported audit available yet. Also (F-04 pr-client/pr-wasm): taiki-e; dependency of futures-util. WASM boundary of pr-client/pr-wasm (ADR 0575); only built with pr-client's wasm feature and in pr-wasm."
 
 [[exemptions.pkcs8]]
 version = "0.11.0"
@@ -721,7 +721,7 @@ notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the R
 [[exemptions.rustversion]]
 version = "1.0.23"
 criteria = "safe-to-deploy"
-notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3."
+notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3. Also (F-04 pr-client/pr-wasm): dtolnay; compiler-version cfg used at build time by wasm-bindgen. WASM boundary of pr-client/pr-wasm (ADR 0575); only built with pr-client's wasm feature and in pr-wasm."
 
 [[exemptions.sec1]]
 version = "0.8.1"
@@ -741,6 +741,11 @@ notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the R
 version = "1.0.230"
 criteria = "safe-to-deploy"
 
+[[exemptions.serde-wasm-bindgen]]
+version = "0.6.5"
+criteria = "safe-to-deploy"
+notes = "Converts the API types to plain JS objects (used by tsify). WASM boundary of pr-client/pr-wasm (ADR 0575); only built with pr-client's wasm feature and in pr-wasm."
+
 [[exemptions.serde_core]]
 version = "1.0.230"
 criteria = "safe-to-deploy"
@@ -748,6 +753,11 @@ criteria = "safe-to-deploy"
 [[exemptions.serde_derive]]
 version = "1.0.230"
 criteria = "safe-to-deploy"
+
+[[exemptions.serde_derive_internals]]
+version = "0.29.1"
+criteria = "safe-to-deploy"
+notes = "dtolnay; serde derive internals used by tsify-macros at build time. WASM boundary of pr-client/pr-wasm (ADR 0575); only built with pr-client's wasm feature and in pr-wasm."
 
 [[exemptions.serde_json]]
 version = "1.0.157"
@@ -796,7 +806,7 @@ notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the R
 [[exemptions.slab]]
 version = "0.4.12"
 criteria = "safe-to-deploy"
-notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3. Also (F-05 pr-mock-server/pr-api-contract): Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). Slab allocator used by tokio and futures-util. No imported audit available yet."
+notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3. Also (F-05 pr-mock-server/pr-api-contract): Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). Slab allocator used by tokio and futures-util. No imported audit available yet. Also (F-04 pr-client/pr-wasm): tokio-rs; dependency of futures-util. WASM boundary of pr-client/pr-wasm (ADR 0575); only built with pr-client's wasm feature and in pr-wasm."
 
 [[exemptions.smallvec]]
 version = "1.16.6"
@@ -825,7 +835,7 @@ notes = "Constant-time comparisons (commitment check, ADR 0305)."
 [[exemptions.syn]]
 version = "2.0.119"
 criteria = "safe-to-deploy"
-notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3."
+notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3. Also (F-04 pr-client/pr-wasm): dtolnay; second syn major version, used by tsify-macros and serde_derive_internals at build time. WASM boundary of pr-client/pr-wasm (ADR 0575); only built with pr-client's wasm feature and in pr-wasm."
 
 [[exemptions.syn]]
 version = "3.0.10"
@@ -905,6 +915,16 @@ version = "0.2.5"
 criteria = "safe-to-run"
 notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). Lock used by want (hyper client). No imported audit available yet."
 
+[[exemptions.tsify]]
+version = "0.5.8"
+criteria = "safe-to-deploy"
+notes = "Generates TypeScript declarations for the API types. WASM boundary of pr-client/pr-wasm (ADR 0575); only built with pr-client's wasm feature and in pr-wasm."
+
+[[exemptions.tsify-macros]]
+version = "0.5.8"
+criteria = "safe-to-deploy"
+notes = "Proc macro of tsify. WASM boundary of pr-client/pr-wasm (ADR 0575); only built with pr-client's wasm feature and in pr-wasm."
+
 [[exemptions.turboshake]]
 version = "0.7.1"
 criteria = "safe-to-deploy"
@@ -951,22 +971,22 @@ notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). WA
 [[exemptions.wasm-bindgen]]
 version = "0.2.130"
 criteria = "safe-to-deploy"
-notes = "WASM bindings of the pr-crypto vector harness and KDF module (wasm32 only), pinned =0.2.130 like wasm-bindgen-cli."
+notes = "WASM bindings of the pr-crypto vector harness and KDF module (wasm32 only), pinned =0.2.130 like wasm-bindgen-cli. Also (F-04 pr-client/pr-wasm): wasm-bindgen runtime; must match the pinned wasm-bindgen CLI. WASM boundary of pr-client/pr-wasm (ADR 0575); only built with pr-client's wasm feature and in pr-wasm."
 
 [[exemptions.wasm-bindgen-macro]]
 version = "0.2.130"
 criteria = "safe-to-deploy"
-notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3."
+notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3. Also (F-04 pr-client/pr-wasm): Proc macro of wasm-bindgen. WASM boundary of pr-client/pr-wasm (ADR 0575); only built with pr-client's wasm feature and in pr-wasm."
 
 [[exemptions.wasm-bindgen-macro-support]]
 version = "0.2.130"
 criteria = "safe-to-deploy"
-notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3."
+notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3. Also (F-04 pr-client/pr-wasm): Proc-macro support of wasm-bindgen. WASM boundary of pr-client/pr-wasm (ADR 0575); only built with pr-client's wasm feature and in pr-wasm."
 
 [[exemptions.wasm-bindgen-shared]]
 version = "0.2.130"
 criteria = "safe-to-deploy"
-notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3."
+notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3. Also (F-04 pr-client/pr-wasm): Shared constants of wasm-bindgen. WASM boundary of pr-client/pr-wasm (ADR 0575); only built with pr-client's wasm feature and in pr-wasm."
 
 [[exemptions.windows-link]]
 version = "0.2.1"
@@ -1004,7 +1024,7 @@ criteria = "safe-to-deploy"
 [[exemptions.zeroize]]
 version = "1.9.2"
 criteria = "safe-to-deploy"
-notes = "Wiping of secrets in pr-crypto and its dependencies (docs/05 §2.3: key types with zeroize)."
+notes = "Wiping of secrets in pr-crypto and its dependencies (docs/05 §2.3: key types with zeroize). Also (F-04 pr-client/pr-wasm): RustCrypto; wipes SecretString/SecretBytes on drop (pr-client, ADR 0572). No imported audit for this version; mozilla and others audited older versions."
 
 [[exemptions.zeroize_derive]]
 version = "1.5.0"

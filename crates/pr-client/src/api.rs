@@ -1,0 +1,449 @@
+// SPDX-FileCopyrightText: PassReach contributors
+// SPDX-License-Identifier: MPL-2.0
+
+//! The public client API as traits (`04` §3.1, extended by F-04).
+//!
+//! [`Client`] is the root; its namespaces (`client.vault()`,
+//! `client.autofill()`, …) mirror `04` §3.1. Every trait is object safe, so
+//! apps and the contract suite work with `&dyn Client` and do not care
+//! whether the fake or the real client is behind it (ADR 0570, ADR 0579).
+//!
+//! Rules that hold for every function:
+//! - Functions that read or write item data return [`ClientError::Locked`]
+//!   unless the vault is unlocked, and [`ClientError::NoAccount`] without
+//!   an account.
+//! - Sensitive values leave the client only through the functions whose
+//!   documentation says so ([`Vault::reveal`], [`Autofill::fill_payload`],
+//!   [`Totp::code`], …); everything else carries [`crate::SecretHandle`]s.
+//! - Writes are visible locally at once and wait in the outbox until a sync
+//!   pushes them ("offline first", `04` §3.2).
+
+use crate::{
+    AccessProof, AttachmentId, AttachmentView, Candidates, CapturedLogin, Classification,
+    ClientEvent, ClientResult, ConflictId, Contact, Device, DeviceId, DiagResult, EmergencyKit,
+    ExportFile, ExportRequest, FillPayload, FormatGuess, GeneratedValue, HealthReport,
+    ImportFormat, ImportReport, InviteInfo, ItemConflicts, ItemDraft, ItemId, ItemSummary,
+    ItemView, ListFilter, Origin, PairingId, PairingOffer, PairingSession, PasskeyAssertion,
+    PasskeyCandidate, PasskeyCreateRequest, PasskeyCreated, PasskeyGetRequest, PassphraseOptions,
+    PasswordOptions, PendingSave, PendingSaveId, PlatformKeyAssertion, ReanchorPreview, Resolution,
+    Revision, RevokeOutcome, RotationProgress, SecretBytes, SecretHandle, SecretString,
+    SecurityEvent, Settings, SigilKind, Status, SyncReport, SyncState, TagCount, Template,
+    TotpCode, TotpSetup, UnlockMethods, UsernameOptions, VaultInfo, WasUnlocked,
+    future::{ApiFuture, BoxFuture, MaybeSend, MaybeSync},
+};
+
+/// The root of the client API.
+pub trait Client: MaybeSend + MaybeSync {
+    /// The current status (account, lock, trust, connection). Never fails
+    /// and never blocks.
+    fn status(&self) -> Status;
+
+    /// A new subscription to [`ClientEvent`]s: state changes, sync progress
+    /// and item changes after this call.
+    fn events(&self) -> Box<dyn EventStream>;
+
+    /// Unlocks with the master password.
+    ///
+    /// Errors: [`crate::ClientError::WrongPassword`],
+    /// [`crate::ClientError::TooManyAttempts`], `NoAccount`. Unlocking an
+    /// unlocked vault succeeds without effect.
+    fn unlock_with_password(&self, password: SecretString) -> ApiFuture<'_, Status>;
+
+    /// Unlocks with the PIN (`08` §10.1). Five wrong PINs delete the PIN
+    /// slot; afterwards [`crate::ClientError::PinUnavailable`].
+    fn unlock_with_pin(&self, pin: SecretString) -> ApiFuture<'_, Status>;
+
+    /// Unlocks with a passkey PRF output (`04` §3.1
+    /// `unlock_with_platform_key`).
+    fn unlock_with_platform_key(&self, assertion: PlatformKeyAssertion) -> ApiFuture<'_, Status>;
+
+    /// Locks: drops keys, decrypted data, the reprompt window and captured
+    /// logins. Locking a locked vault succeeds without effect.
+    fn lock(&self) -> ApiFuture<'_, Status>;
+
+    /// The sigil of `key` as SVG of `size` pixels (`09` §5).
+    ///
+    /// For [`SigilKind::Web`] the key may be any host; the client computes
+    /// the registrable domain. For [`SigilKind::Item`] it is the item id in
+    /// hex. Works in every state.
+    fn sigil(&self, kind: SigilKind, key: &str, size: u32) -> ClientResult<String>;
+
+    /// The home seal of this device as SVG (`09` §5, ADR 0403); `dark`
+    /// selects the "Nacht" theme. Needs an account, not an unlocked vault
+    /// (the lock screen shows it).
+    fn home_seal(&self, size: u32, dark: bool) -> ClientResult<String>;
+
+    /// Account setup and new devices.
+    fn onboarding(&self) -> &dyn Onboarding;
+    /// Unlock methods, reprompt, password, recovery, rotation, log.
+    fn account(&self) -> &dyn Account;
+    /// Items.
+    fn vault(&self) -> &dyn Vault;
+    /// Matching and filling.
+    fn autofill(&self) -> &dyn Autofill;
+    /// "Save?" and "Update password?".
+    fn pending_save(&self) -> &dyn PendingSaves;
+    /// Passkey authenticator.
+    fn passkeys(&self) -> &dyn Passkeys;
+    /// TOTP codes.
+    fn totp(&self) -> &dyn Totp;
+    /// Synchronisation.
+    fn sync(&self) -> &dyn SyncApi;
+    /// Devices of the account.
+    fn devices(&self) -> &dyn Devices;
+    /// Shared vaults and contacts (phase 4).
+    fn sharing(&self) -> &dyn Sharing;
+    /// Import and export.
+    fn transfer(&self) -> &dyn Transfer;
+    /// Password, passphrase and user-name generator.
+    fn generator(&self) -> &dyn Generator;
+    /// Connection diagnosis.
+    fn diagnostics(&self) -> &dyn Diagnostics;
+    /// Password health.
+    fn health(&self) -> &dyn Health;
+    /// Conflicts.
+    fn conflicts(&self) -> &dyn Conflicts;
+    /// Item templates.
+    fn templates(&self) -> &dyn Templates;
+    /// Settings.
+    fn settings(&self) -> &dyn SettingsApi;
+}
+
+/// A subscription to client events.
+pub trait EventStream: MaybeSend {
+    /// The next event; waits until one arrives. `None` once the client is
+    /// gone.
+    fn next(&mut self) -> BoxFuture<'_, Option<ClientEvent>>;
+
+    /// The next event if one is already queued.
+    fn try_next(&mut self) -> Option<ClientEvent>;
+}
+
+/// Account setup and new devices (`04` §3.1 `onboarding`, `08` §7).
+pub trait Onboarding: MaybeSend + MaybeSync {
+    /// Reads an invitation link: server URL and fingerprint, to show before
+    /// anything is sent. Errors: `InviteInvalid`, `InviteExpired`.
+    fn inspect_invite(&self, link: &str) -> ApiFuture<'_, InviteInfo>;
+
+    /// Creates the account on the invited server and unlocks the new, empty
+    /// vault. Needs state `NoAccount`. Errors: `AccountExists`,
+    /// `PasswordTooShort`, `InviteInvalid`, `InviteExpired`, `InviteUsed`.
+    /// The returned kit contains the Account Secret Key.
+    fn create_account(&self, link: &str, password: SecretString) -> ApiFuture<'_, EmergencyKit>;
+
+    /// Confirms that the emergency kit is stored (setup step 3).
+    fn confirm_kit_stored(&self) -> ApiFuture<'_, ()>;
+
+    /// Starts pairing as a new device with the link or code shown by an
+    /// existing device; returns the safety number to compare.
+    fn pair_as_new_device(&self, code: SecretString) -> ApiFuture<'_, PairingSession>;
+
+    /// Confirms (or rejects) the safety number. On `true` the device joins
+    /// the account and the vault is unlocked; on `false` the pairing is
+    /// aborted with `PairingMismatch`.
+    fn confirm_pairing(&self, id: PairingId, matches: bool) -> ApiFuture<'_, Status>;
+
+    /// Logs in with the emergency kit and the master password when no other
+    /// device is available (`08` §7.2).
+    fn login_with_emergency_kit(
+        &self,
+        kit: SecretString,
+        password: SecretString,
+    ) -> ApiFuture<'_, Status>;
+}
+
+/// Unlock methods and account security (`07` §1.3).
+pub trait Account: MaybeSend + MaybeSync {
+    /// Which quick-unlock methods are set up. Works while locked.
+    fn unlock_methods(&self) -> ApiFuture<'_, UnlockMethods>;
+
+    /// Sets up PIN unlock: at least 6 digits or one word.
+    fn set_pin(&self, pin: SecretString) -> ApiFuture<'_, UnlockMethods>;
+
+    /// Removes PIN unlock.
+    fn remove_pin(&self) -> ApiFuture<'_, UnlockMethods>;
+
+    /// Sets up passkey (PRF) unlock with a credential the UI registered.
+    fn register_platform_key(
+        &self,
+        assertion: PlatformKeyAssertion,
+    ) -> ApiFuture<'_, UnlockMethods>;
+
+    /// Removes passkey unlock.
+    fn remove_platform_key(&self) -> ApiFuture<'_, UnlockMethods>;
+
+    /// "Confirm again": opens a short window (5 minutes) in which items with
+    /// `reprompt` reveal and fill. Errors: `WrongPassword`.
+    fn confirm_access(&self, proof: AccessProof) -> ApiFuture<'_, ()>;
+
+    /// Changes the master password.
+    fn change_password(&self, old: SecretString, new: SecretString) -> ApiFuture<'_, ()>;
+
+    /// Creates a new recovery code (shown once) and invalidates the old one.
+    fn create_recovery_code(&self, proof: AccessProof) -> ApiFuture<'_, SecretString>;
+
+    /// Starts or resumes a key rotation (`08` §4.8).
+    fn rotate_keys(&self, proof: AccessProof) -> ApiFuture<'_, RotationProgress>;
+
+    /// The user's security log, newest first.
+    fn security_log(&self) -> ApiFuture<'_, Vec<SecurityEvent>>;
+}
+
+/// Items (`04` §3.1 `vault`).
+pub trait Vault: MaybeSend + MaybeSync {
+    /// The items of a view, filtered and sorted. Only display fields.
+    fn list(&self, filter: ListFilter) -> ApiFuture<'_, Vec<ItemSummary>>;
+
+    /// Full-text search over all non-sensitive fields of items outside the
+    /// trash: several terms (all must match), `#tag` terms, tolerance of
+    /// one typo in terms of four or more characters. Best matches first.
+    fn search(&self, query: &str) -> ApiFuture<'_, Vec<ItemSummary>>;
+
+    /// One item; sensitive values are handles.
+    fn get(&self, id: ItemId) -> ApiFuture<'_, ItemView>;
+
+    /// The value behind a handle. Explicit, audited, and the only way to
+    /// read a sensitive field. Items with `reprompt` need
+    /// [`Account::confirm_access`] first (`RepromptRequired`).
+    fn reveal(&self, handle: SecretHandle) -> ApiFuture<'_, SecretString>;
+
+    /// Creates an item.
+    fn create(&self, draft: ItemDraft) -> ApiFuture<'_, ItemView>;
+
+    /// Replaces an item's content. `base_revision` is the revision the edit
+    /// started from; if the item changed since, the client merges per
+    /// `spec/protocol.md` §7.2 (the edit is the local side) instead of
+    /// failing, and values that lose go to the item's conflicts.
+    /// Fields with [`crate::FieldInput::Keep`] keep their stored value. A
+    /// replaced password goes to the password history.
+    fn update(&self, id: ItemId, base_revision: u64, draft: ItemDraft) -> ApiFuture<'_, ItemView>;
+
+    /// Moves an item to the trash (kept 30 days).
+    fn trash(&self, id: ItemId) -> ApiFuture<'_, ()>;
+
+    /// Restores an item from the trash.
+    fn restore(&self, id: ItemId) -> ApiFuture<'_, ()>;
+
+    /// Deletes an item from the trash for good.
+    fn delete_forever(&self, id: ItemId) -> ApiFuture<'_, ()>;
+
+    /// Empties the trash; returns the number of items deleted.
+    fn empty_trash(&self) -> ApiFuture<'_, u32>;
+
+    /// Moves an item into or out of the archive.
+    fn set_archived(&self, id: ItemId, archived: bool) -> ApiFuture<'_, ()>;
+
+    /// Marks or unmarks a favourite.
+    fn set_favorite(&self, id: ItemId, favorite: bool) -> ApiFuture<'_, ()>;
+
+    /// Copies an item ("Item klonen"); the copy is named "<name> (copy)".
+    fn duplicate(&self, id: ItemId) -> ApiFuture<'_, ItemView>;
+
+    /// All tags with their item counts.
+    fn tags(&self) -> ApiFuture<'_, Vec<TagCount>>;
+
+    /// The local revisions of an item, newest first (`08` §4.5).
+    fn history(&self, id: ItemId) -> ApiFuture<'_, Vec<Revision>>;
+
+    /// Writes an old revision's content as a new revision.
+    fn restore_revision(&self, id: ItemId, revision: u64) -> ApiFuture<'_, ItemView>;
+
+    /// Adds an attachment (at most 100 MiB).
+    fn add_attachment(
+        &self,
+        id: ItemId,
+        name: &str,
+        content: SecretBytes,
+    ) -> ApiFuture<'_, AttachmentView>;
+
+    /// The content of an attachment (explicit, like `reveal`).
+    fn attachment(&self, id: ItemId, attachment: AttachmentId) -> ApiFuture<'_, SecretBytes>;
+
+    /// Removes an attachment.
+    fn remove_attachment(&self, id: ItemId, attachment: AttachmentId) -> ApiFuture<'_, ()>;
+}
+
+/// Matching and filling (`04` §3.1 `autofill`, `08` §6, SCR-02).
+pub trait Autofill: MaybeSend + MaybeSync {
+    /// How well the page `origin` fits the item: hit, related or unrelated.
+    fn classify(&self, origin: Origin, item: ItemId) -> ApiFuture<'_, Classification>;
+
+    /// Hits and related items for a page (outside archive and trash).
+    fn candidates(&self, origin: Origin) -> ApiFuture<'_, Candidates>;
+
+    /// The values for one fill, only after a user action. Fails with
+    /// `ConfirmationRequired` until the request carries every confirmation
+    /// the situation needs: related site, unrelated site, plain `http`
+    /// (page or form target), form in a frame of another origin, form
+    /// submitting to another site (SCR-02 rule 5). Items with `reprompt` need
+    /// [`Account::confirm_access`] first. Counts as a use of the item.
+    fn fill_payload(&self, request: crate::FillRequest) -> ApiFuture<'_, FillPayload>;
+
+    /// "Remember for this site": adds the page's host as an address of the
+    /// item. Only for related sites; unrelated sites need a manual edit
+    /// (`08` §6: no quick "remember").
+    fn remember_site(&self, origin: Origin, item: ItemId) -> ApiFuture<'_, ItemView>;
+}
+
+/// "Save?" and "Update password?" (`07` §4.3).
+pub trait PendingSaves: MaybeSend + MaybeSync {
+    /// Hands a captured login to the client. Returns the question to ask,
+    /// or `None` if nothing is to be asked (same credentials already saved,
+    /// "never for this site", …). Captured values are dropped after 5
+    /// minutes and on lock.
+    fn offer(&self, login: CapturedLogin) -> ApiFuture<'_, Option<PendingSave>>;
+
+    /// The open questions, oldest first.
+    fn list(&self) -> ApiFuture<'_, Vec<PendingSave>>;
+
+    /// "Save" / "Update": writes the item and returns it.
+    fn accept(&self, id: PendingSaveId) -> ApiFuture<'_, ItemView>;
+
+    /// "Not now".
+    fn dismiss(&self, id: PendingSaveId) -> ApiFuture<'_, ()>;
+
+    /// "Never for this site": remembers the host in the account vault.
+    fn never_for_site(&self, id: PendingSaveId) -> ApiFuture<'_, ()>;
+}
+
+/// The passkey authenticator in the core (`04` §6.2 rule 7). Provisional
+/// until C-11.
+pub trait Passkeys: MaybeSend + MaybeSync {
+    /// Passkeys stored for a relying party.
+    fn list(&self, rp_id: &str) -> ApiFuture<'_, Vec<PasskeyCandidate>>;
+
+    /// Registers a passkey. `origin` comes from the browser; the `rp_id`
+    /// must be its host or a registrable parent of it, and only `https` is
+    /// accepted.
+    fn create(
+        &self,
+        request: PasskeyCreateRequest,
+        origin: Origin,
+    ) -> ApiFuture<'_, PasskeyCreated>;
+
+    /// Signs an assertion with a stored passkey; same origin rules.
+    fn get(&self, request: PasskeyGetRequest, origin: Origin) -> ApiFuture<'_, PasskeyAssertion>;
+}
+
+/// TOTP codes.
+pub trait Totp: MaybeSend + MaybeSync {
+    /// The current code of an item's TOTP field (explicit, like `reveal`).
+    fn code(&self, id: ItemId) -> ApiFuture<'_, TotpCode>;
+
+    /// Checks an `otpauth://` URI before it is stored.
+    fn parse_setup(&self, uri: SecretString) -> ApiFuture<'_, TotpSetup>;
+}
+
+/// Synchronisation (`04` §3.2).
+pub trait SyncApi: MaybeSend + MaybeSync {
+    /// Syncs now. Errors: `Offline`, `ServerUntrusted`,
+    /// `ServerIdentityMismatch`, connection problems.
+    fn now(&self) -> ApiFuture<'_, SyncReport>;
+
+    /// The sync state.
+    fn state(&self) -> ApiFuture<'_, SyncState>;
+
+    /// What "take over server state" would drop (`08` §4.7).
+    fn reanchor_preview(&self) -> ApiFuture<'_, ReanchorPreview>;
+
+    /// "Take over server state": never automatic, needs the master
+    /// password; local changes are exported (encrypted) first.
+    fn reanchor(&self, password: SecretString) -> ApiFuture<'_, Status>;
+}
+
+/// Devices (`07` §4.6).
+pub trait Devices: MaybeSend + MaybeSync {
+    /// The account's devices.
+    fn list(&self) -> ApiFuture<'_, Vec<Device>>;
+
+    /// Starts pairing a new device from this one.
+    fn start_pairing(&self) -> ApiFuture<'_, PairingOffer>;
+
+    /// Revokes another device; rotates keys unless it was surely locked.
+    fn revoke(&self, id: DeviceId, was_unlocked: WasUnlocked) -> ApiFuture<'_, RevokeOutcome>;
+
+    /// Renames this device.
+    fn rename_this_device(&self, name: &str) -> ApiFuture<'_, ()>;
+}
+
+/// Shared vaults (phase 4; only reading in this contract).
+pub trait Sharing: MaybeSend + MaybeSync {
+    /// The vaults visible to the user.
+    fn vaults(&self) -> ApiFuture<'_, Vec<VaultInfo>>;
+
+    /// Pinned contacts.
+    fn contacts(&self) -> ApiFuture<'_, Vec<Contact>>;
+}
+
+/// Import and export (`07` §1.2).
+pub trait Transfer: MaybeSend + MaybeSync {
+    /// Exports the vault; needs a proof of presence.
+    fn export(&self, request: ExportRequest) -> ApiFuture<'_, ExportFile>;
+
+    /// Guesses the format of a file, best first.
+    fn detect(&self, content: SecretBytes) -> ApiFuture<'_, Vec<FormatGuess>>;
+
+    /// Imports a file; `format` `None` uses the best guess.
+    fn import(
+        &self,
+        content: SecretBytes,
+        format: Option<ImportFormat>,
+    ) -> ApiFuture<'_, ImportReport>;
+}
+
+/// The generator (`07` §4.4). Generating works while locked; the history
+/// lives in the vault and needs it unlocked.
+pub trait Generator: MaybeSend + MaybeSync {
+    /// A random password.
+    fn password(&self, options: PasswordOptions) -> ApiFuture<'_, SecretString>;
+
+    /// A passphrase.
+    fn passphrase(&self, options: PassphraseOptions) -> ApiFuture<'_, SecretString>;
+
+    /// A user name.
+    fn username(&self, options: UsernameOptions) -> ApiFuture<'_, String>;
+
+    /// Previously generated values, newest first.
+    fn history(&self) -> ApiFuture<'_, Vec<GeneratedValue>>;
+}
+
+/// Connection diagnosis (`04` §3.1, `09` §6.6).
+pub trait Diagnostics: MaybeSend + MaybeSync {
+    /// Checks a server URL step by step.
+    fn check_server(&self, url: &str) -> ApiFuture<'_, Vec<DiagResult>>;
+}
+
+/// Password health (`07` §1.2 "Berichte").
+pub trait Health: MaybeSend + MaybeSync {
+    /// The report, computed locally.
+    fn report(&self) -> ApiFuture<'_, HealthReport>;
+}
+
+/// Conflicts (`07` §4.5, `spec/protocol.md` §7.2).
+pub trait Conflicts: MaybeSend + MaybeSync {
+    /// Items with unresolved conflicts.
+    fn list(&self) -> ApiFuture<'_, Vec<ItemConflicts>>;
+
+    /// Resolves one conflict entry.
+    fn resolve(
+        &self,
+        item: ItemId,
+        conflict: ConflictId,
+        resolution: Resolution,
+    ) -> ApiFuture<'_, ItemView>;
+}
+
+/// Item templates (`07` §5).
+pub trait Templates: MaybeSend + MaybeSync {
+    /// All templates. Works in every state.
+    fn list(&self) -> ApiFuture<'_, Vec<Template>>;
+}
+
+/// Settings.
+pub trait SettingsApi: MaybeSend + MaybeSync {
+    /// The settings.
+    fn get(&self) -> ApiFuture<'_, Settings>;
+
+    /// Replaces the settings.
+    fn set(&self, settings: Settings) -> ApiFuture<'_, Settings>;
+}

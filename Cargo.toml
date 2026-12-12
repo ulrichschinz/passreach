@@ -72,6 +72,8 @@ chacha20poly1305 = { version = "=0.11.0", default-features = false, features = [
 # Argon2id (ADR 0304); pr-crypto owns and wipes the block memory.
 argon2 = { version = "=0.6.0", default-features = false, features = ["alloc", "zeroize"] }
 subtle = { version = "=2.6.1", default-features = false }
+# zeroize is used by pr-crypto and pr-client (wiping a `SecretString` on drop,
+# ADR 0572); both crates use this one entry.
 zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
 rand_core = { version = "=0.10.1", default-features = false }
 getrandom = { version = "=0.4.4", default-features = false }
@@ -82,7 +84,14 @@ argon2-oracle = { package = "rust-argon2", version = "=3.0.0", default-features 
 hkdf = { version = "=0.13.0", default-features = false }
 hmac = { version = "=0.13.0", default-features = false }
 hex = { version = "=0.4.3", default-features = false, features = ["alloc"] }
+# The WASM boundary (ADR 0575): wasm-bindgen must match the installed
+# wasm-bindgen CLI (justfile `wasm_bindgen_version`). It is used by pr-crypto's
+# kdf-wasm and by pr-client/pr-wasm; all use this one entry. serde and tsify
+# give plain JS objects with generated TypeScript declarations; only
+# pr-client's `wasm` feature and pr-wasm enable them.
 wasm-bindgen = { version = "=0.2.130", default-features = false, features = ["std"] }
+serde = { version = "=1.0.230", default-features = false, features = ["std", "derive"] }
+tsify = { version = "=0.5.8", default-features = false, features = ["js"] }
 
 # HTTP stack of the mock server and the contract-test client (F-05, ADR 0507).
 # axum without its default features: no JSON, forms or query parsing; bodies
