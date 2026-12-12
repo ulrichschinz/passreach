@@ -39,7 +39,7 @@ States: `open` · `building` · `in critique` · `done`. Dates are ISO.
 | T-03 Test sites | done (merged) | 3 | 81 form + 20 attack pages on `.test` hosts; SCR-02 (fill rules) to apply before E-05. Tooling fixes merged (check fails closed, fixed ports, busy-port report, README: scoring, auto-send, `existing`). Open: `trigger` key for fill cases, loot-script check (both for T-04); Firefox pass not in `check.mjs`; a missing browser binary fails with a stack trace instead of a clean message | 2026-12-12 |
 
 | C-01 pr-crypto | building | 0 | branch c01-pr-crypto | 2026-12-12 |
-| C-02 pr-format | building | 0 | branch c02-pr-format | 2026-12-12 |
+| C-02 pr-format | in critique | 0 | built: 8 fuzz targets, 1 h each (329 M executions, no finding); spec vectors native and wasm32; 0 disagreements with the reference decoder; coverage 100 %; ADRs 0520-0526; 6 spec points for G0. Its wasm runner overlaps with F-06 (align at merge) | 2026-12-12 |
 | T-03b Held-back pages | done (not merged, on purpose) | 2 | 22 form + 5 attack pages on branch `t03b-heldback-pages`; it must never reach main. Round 2 passed. Open minors for T-04: reason for the Mehlwerk e-mail classification, less common hiding methods, a CI path guard against `tests/sites-heldback/` on main | 2026-12-12 |
 
 Later packages are added when their batch starts (plan §10).
