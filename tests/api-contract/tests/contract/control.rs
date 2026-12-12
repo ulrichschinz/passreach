@@ -126,3 +126,42 @@ async fn control_grants_no_cors() {
         );
     }
 }
+
+/// Control endpoints naming an unknown account or vault answer `404`.
+#[tokio::test]
+async fn control_on_unknown_ids_is_not_found() {
+    let env = Env::start().await;
+    require!(env, Cap::Control);
+    let c = env.client();
+    let unknown = "00112233445566778899aabbccddeeff";
+    for path in [
+        format!("/mock/quota?account={unknown}&limit=1"),
+        format!("/mock/prune?vault={unknown}&before=1"),
+        "/mock/restore?id=99".to_owned(),
+    ] {
+        let r = c
+            .send(Method::POST, &path, None, &control_headers())
+            .await
+            .unwrap();
+        assert_eq!(r.status, 404, "{path}: {}", r.describe());
+        assert_eq!(error_code(&r.body), "NotFound");
+    }
+}
+
+/// `clock?freeze=` takes 0 or 1 (its effect is used by `boundaries`).
+#[tokio::test]
+async fn clock_freeze_is_validated() {
+    let env = Env::start().await;
+    require!(env, Cap::Control);
+    let r = env
+        .client()
+        .send(
+            Method::POST,
+            "/mock/clock?freeze=2",
+            None,
+            &control_headers(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r.status, 400, "{}", r.describe());
+}

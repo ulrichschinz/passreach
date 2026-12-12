@@ -22,6 +22,8 @@ mod auth;
 #[cfg(test)]
 mod blobs;
 #[cfg(test)]
+mod boundaries;
+#[cfg(test)]
 mod control;
 #[cfg(test)]
 mod events;
