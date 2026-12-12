@@ -377,6 +377,13 @@ impl Domain {
         &self.settings.limits
     }
 
+    /// Replaces the limits (`/mock/config`); the page size is clamped to
+    /// 1–500 as in [`Domain::new`].
+    pub fn set_limits(&mut self, mut limits: Limits) {
+        limits.page = limits.page.clamp(1, 500);
+        self.settings.limits = limits;
+    }
+
     fn verifier(&self, secret: &[u8]) -> [u8; 64] {
         hmac_sha512(&self.pepper, secret)
     }

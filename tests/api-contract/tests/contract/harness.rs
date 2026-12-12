@@ -126,13 +126,54 @@ impl Env {
     }
 
     /// Starts an in-process mock with `config`, or connects to
-    /// `PASSREACH_CONTRACT_URL` (then the configuration is not applied and
-    /// [`Cap::Config`] is missing).
+    /// `PASSREACH_CONTRACT_URL`. On a shared mock with control endpoints the
+    /// limits and the ping interval of `config` are applied through
+    /// `/mock/config` and [`Cap::Config`] is present; any other setting, or
+    /// a server without control endpoints, leaves it missing.
     pub async fn start_with(config: Config) -> Env {
         match std::env::var("PASSREACH_CONTRACT_URL") {
-            Ok(url) => Env::attach(url.trim_end_matches('/').to_owned(), None).await,
+            Ok(url) => {
+                let mut env = Env::attach(url.trim_end_matches('/').to_owned(), None).await;
+                env.apply_remote_config(&config).await;
+                env
+            }
             Err(_) => Env::with_mock(MockServer::start(config).await.expect("start mock")).await,
         }
+    }
+
+    async fn apply_remote_config(&mut self, config: &Config) {
+        let d = Config::default();
+        let only_limits = config.quota_bytes == d.quota_bytes
+            && config.pairing_per_hour == d.pairing_per_hour
+            && config.identity_seed == d.identity_seed
+            && config.rng_seed == d.rng_seed
+            && config.admin == d.admin;
+        let custom = config.limits != d.limits || config.ping_interval != d.ping_interval;
+        if !custom || !only_limits || !self.has(Cap::Control) {
+            return;
+        }
+        let l = &config.limits;
+        let path = format!(
+            "/mock/config?item_plaintext={}&commit_records={}&commit_bytes={}&attachment={}\
+             &request={}&chunk={}&chain_entries={}&page={}&ping_ms={}",
+            l.item_plaintext,
+            l.commit_records,
+            l.commit_bytes,
+            l.attachment,
+            l.request,
+            l.chunk,
+            l.chain_entries,
+            l.page.clamp(1, 500),
+            config.ping_interval.as_millis().max(1),
+        );
+        self.control(&path).await;
+        let info = self
+            .client()
+            .get("/v1/server")
+            .await
+            .ok("ServerInfoResponse");
+        self.limits = info.get(6).cloned().expect("limits");
+        self.caps.push(Cap::Config);
     }
 
     /// Wraps an in-process mock that the test configured itself.

@@ -18,7 +18,10 @@ invitations over HTTP; the mock offers all of them.
   `just contract <url>` runs serially and a mock is reset before each test.
 - **Capabilities** are detected, not configured: `Control` (`/mock/*` answers),
   `PlaceholderSigs` and `MockSignature` (`GET /v1/server` lists `mock`,
-  `mock-signature`), `Config` (the test's own mock configuration applies).
+  `mock-signature`), `Config` (the test's own mock configuration applies: an
+  in-process mock, or a shared mock whose limits and ping interval the harness
+  sets through `/mock/config`, so that `just contract <url>` against
+  `just mock` runs every test).
   `require!` skips a test with a printed reason when a capability is missing.
 - **Skips are visible and fatal.** A skipped test is not a passed test: the
   skip panics, so the test fails, unless `PASSREACH_CONTRACT_ALLOW_SKIP` is set

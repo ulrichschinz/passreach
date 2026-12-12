@@ -123,15 +123,18 @@ struct Control {
     clock_offset: i64,
     /// Wall-clock second at which the clock was frozen (`/mock/clock?freeze=1`).
     frozen_at: Option<u64>,
+    /// Interval of `event: ping` (`Config.ping_interval`, `/mock/config`).
+    ping_interval: Duration,
     backups: Vec<Domain>,
 }
 
 impl Control {
-    fn new() -> Control {
+    fn new(ping_interval: Duration) -> Control {
         Control {
             faults: Faults::default(),
             clock_offset: 0,
             frozen_at: None,
+            ping_interval,
             backups: Vec::new(),
         }
     }
@@ -241,7 +244,7 @@ impl MockServer {
         let shared = Arc::new(Shared {
             signer: MockSigner::from_seed(&config.identity_seed),
             domain: Mutex::new(Domain::new(settings, rng)),
-            control: Mutex::new(Control::new()),
+            control: Mutex::new(Control::new(config.ping_interval)),
             subscribers: Mutex::new(Vec::new()),
             config,
         });
@@ -472,7 +475,8 @@ fn router(app: App) -> Router {
             .route("/mock/clock", post(admin_clock))
             .route("/mock/prune", post(admin_prune))
             .route("/mock/quota", post(admin_quota))
-            .route("/mock/reset", post(admin_reset));
+            .route("/mock/reset", post(admin_reset))
+            .route("/mock/config", post(admin_config));
     }
     r.fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
@@ -569,7 +573,7 @@ async fn pipeline(State(app): State<App>, req: Request, next: Next) -> Response 
         .and_then(|n| unb64url(&n))
         .filter(|n| n.len() == 16);
     let auth = header_str(&parts.headers, http::header::AUTHORIZATION.as_str());
-    let limit = usize::try_from(app.config.limits.request).unwrap_or(usize::MAX);
+    let limit = usize::try_from(lock(&app.domain).limits().request).unwrap_or(usize::MAX);
     let unsigned_endpoint = is_unsigned_endpoint(&method, &path);
     let (body_bytes, req_hash) = match read_body(body, limit).await {
         Ok(b) => b,
@@ -1406,7 +1410,7 @@ async fn events(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
     let (account, _) = try_resp!(lock(&app.domain).events_auth(ri.auth.as_deref(), &ctx));
     let (tx, rx) = mpsc::unbounded_channel();
     lock(&app.subscribers).push((account, tx));
-    let period = app.config.ping_interval;
+    let period = lock(&app.control).ping_interval;
     let ping = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
     let body = SseBody {
         rx,
@@ -1611,6 +1615,50 @@ async fn admin_prune(State(app): State<App>, axum::Extension(ri): Ri) -> Respons
     ok_empty()
 }
 
+/// Changes limits and the ping interval of a running mock, so that tests
+/// which need their own configuration also run against a shared mock
+/// (`just contract <url>`). Every parameter is optional; `reset` returns to
+/// the start configuration.
+async fn admin_config(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
+    const KEYS: [&str; 9] = [
+        "item_plaintext",
+        "commit_records",
+        "commit_bytes",
+        "attachment",
+        "request",
+        "chunk",
+        "chain_entries",
+        "page",
+        "ping_ms",
+    ];
+    let q = try_resp!(query(&ri, &KEYS));
+    let mut limits = lock(&app.domain).limits().clone();
+    let fields: [(&str, &mut u64); 8] = [
+        ("item_plaintext", &mut limits.item_plaintext),
+        ("commit_records", &mut limits.commit_records),
+        ("commit_bytes", &mut limits.commit_bytes),
+        ("attachment", &mut limits.attachment),
+        ("request", &mut limits.request),
+        ("chunk", &mut limits.chunk),
+        ("chain_entries", &mut limits.chain_entries),
+        ("page", &mut limits.page),
+    ];
+    for (key, field) in fields {
+        if let Some(v) = try_resp!(q_uint(&q, key)) {
+            if v == 0 {
+                return error_response(&ApiError::bad(format!("{key} must be at least 1")));
+            }
+            *field = v;
+        }
+    }
+    let ping = try_resp!(q_uint(&q, "ping_ms"));
+    lock(&app.domain).set_limits(limits);
+    if let Some(ms) = ping {
+        lock(&app.control).ping_interval = Duration::from_millis(ms.max(1));
+    }
+    ok_empty()
+}
+
 /// Forgets everything: state, faults, clock, backups and subscribers. Lets a
 /// shared mock (`just mock`) give every contract test a fresh server.
 async fn admin_reset(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
@@ -1630,7 +1678,7 @@ fn reset(app: &Shared) {
         None => Rng::from_entropy(),
     };
     *lock(&app.domain) = Domain::new(settings, rng);
-    *lock(&app.control) = Control::new();
+    *lock(&app.control) = Control::new(app.config.ping_interval);
     lock(&app.subscribers).clear();
 }
 

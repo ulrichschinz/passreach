@@ -30,7 +30,9 @@ should use the same switches.
   - `faults/clear`; `clock?advance=&freeze=0|1` (freeze stops the clock so
     that lifetimes can be tested to the second); `prune?vault=&before=` (retention: drops
     commits below `before` and records nothing still needs → `SnapshotRequired`,
-    `Gone`); `quota?account=&limit=`; `invites[?token=]`; `reset`.
+    `Gone`); `quota?account=&limit=`; `invites[?token=]`; `reset`;
+    `config?page=&chunk=&commit_bytes=&commit_records=&chain_entries=&…&ping_ms=`
+    (limits and ping interval of a running mock, until `reset`).
   - `backup` / `restore?id=` — a backup is a full copy of the state; restoring
     it makes the server **behind** its clients, exactly like a restore from an
     old backup (chain, envelopes, verifiers, vaults, sessions). This is the
