@@ -217,9 +217,19 @@ minimum** (for example a blob size below 584), is `400 BadRequest`.
 - **`after` at or beyond the end is not an error:** the page is empty and, where the
   response has one, carries the current head (`head`, `head_seq`). The same holds for
   `after` beyond the head. This lets a client see a server that is behind.
+- **One consistent read (SCR-03 fix round 2).** A page and the head it carries come from
+  one consistent read of the server state (one transaction): every entry or commit up to
+  the head the server reports is visible to the query that fills the page, and a snapshot
+  page holds the records of the state at the `head_commit` it carries. A server never
+  reports a head that its page query could not yet see; otherwise an honest server would
+  produce the empty or short page that the next rules treat as withholding.
+- **Bootstrap has no head hash.** `BootstrapResponse` carries only `head_seq`. Wherever the
+  rules below compare a head with the client's position by seq **and** hash, bootstrap
+  compares by seq only; the hash of the entry at `head_seq` is checked when the client
+  verifies the delivered entries against its chain (`protocol.md` §5.5).
 - **A head below the client's position.** If a listing returns a head lower than the
-  `after` the client sent, or the same position with another hash than the client holds,
-  the client runs the ancestor check of `protocol.md` §6.9 (ServerBehind, or
+  `after` the client sent, or (chain, commits) the same position with another hash than the
+  client holds, the client runs the ancestor check of `protocol.md` §6.9 (ServerBehind, or
   ServerUntrusted for a fork); it never reads such a page as "nothing new".
 - **An empty page below the head (SCR-03 fix round 1).** A chain, bootstrap or commits page
   that holds no entries or commits although its head (`head`, `head_seq`) is **above** the
@@ -228,7 +238,8 @@ minimum** (for example a blob size below 584), is `400 BadRequest`.
   server claims to hold: the client goes to ServerUntrusted (`ChainGap` for chain and
   bootstrap, `CommitGap` for commits) and never reads the page as "up to date". An empty
   page is up to date only when its head equals the client's position (same seq or counter
-  and the hash the client holds); a lower head is the previous rule.
+  and, for chain and commits, the hash the client holds; bootstrap: the same seq); a lower
+  head is the previous rule.
 - Servers fill every page up to key 8 except the last; only commit pages may end early.
   Clients stop by the "ends when" column, never by a shorter page (except audit).
 - Snapshot: `next` is the item id of the **last record delivered** when more records
