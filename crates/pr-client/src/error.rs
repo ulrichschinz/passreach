@@ -144,16 +144,21 @@ wire! {
         SessionExpired,
         /// This device was removed from the account.
         DeviceRevoked,
-        /// The invitation link cannot be used.
+        /// The invitation link cannot be used: not an invitation link, or
+        /// the server does not know the invitation or it has expired
+        /// (`spec/errors.md` `InviteInvalid`).
         InviteInvalid,
-        /// The invitation has expired.
-        InviteExpired,
         /// The invitation was already used.
         InviteUsed,
         /// The pairing was aborted because the safety numbers differ.
         PairingMismatch,
-        /// The pairing session expired (10 minutes).
+        /// The pairing session expired (10 minutes), or the existing device
+        /// locked and dropped it.
         PairingExpired,
+        /// Another device already answered this pairing link
+        /// (`AlreadySet`, `spec/errors.md` §1): abort and start again on
+        /// the existing device.
+        PairingAlreadyAnswered,
         /// The function is not available in this build or phase.
         Unsupported {
             /// The function, for developers.
@@ -408,7 +413,6 @@ impl ClientError {
             Self::SessionExpired => m("diag-login-expired"),
             Self::DeviceRevoked => m("diag-login-revoked"),
             Self::InviteInvalid => m("setup-server-link-unusable"),
-            Self::InviteExpired => m("setup-server-link-expired"),
             Self::PairingMismatch => m("pair-mismatch-help"),
             Self::NoAccount
             | Self::AccountExists
@@ -421,6 +425,7 @@ impl ClientError {
             | Self::KdfTooWeak
             | Self::InviteUsed
             | Self::PairingExpired
+            | Self::PairingAlreadyAnswered
             | Self::WrongFilePassword
             | Self::BadCredentials
             | Self::QuotaExceeded
@@ -464,10 +469,10 @@ impl ClientError {
             Self::SessionExpired => "SessionExpired",
             Self::DeviceRevoked => "DeviceRevoked",
             Self::InviteInvalid => "InviteInvalid",
-            Self::InviteExpired => "InviteExpired",
             Self::InviteUsed => "InviteUsed",
             Self::PairingMismatch => "PairingMismatch",
             Self::PairingExpired => "PairingExpired",
+            Self::PairingAlreadyAnswered => "PairingAlreadyAnswered",
             Self::Unsupported { .. } => "Unsupported",
             Self::Internal { .. } => "Internal",
         }

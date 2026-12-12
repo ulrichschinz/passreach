@@ -20,16 +20,16 @@
 
 use crate::{
     AccessProof, AttachmentId, AttachmentView, Candidates, CapturedLogin, Classification,
-    ClientEvent, ClientResult, ConflictId, Contact, Device, DeviceId, DiagResult, EmergencyKit,
-    ExportFile, ExportRequest, FillPayload, FormatGuess, GeneratedValue, HealthReport,
-    ImportChoice, ImportPlan, ImportPlanId, ImportReport, ImportRequest, InviteInfo, ItemConflicts,
-    ItemDraft, ItemId, ItemSummary, ItemView, ListFilter, Origin, PairingId, PairingOffer,
-    PairingSession, PairingStatus, PasskeyAssertion, PasskeyCandidate, PasskeyCreateRequest,
-    PasskeyCreated, PasskeyGetRequest, PassphraseOptions, PasswordOptions, PendingSave,
-    PendingSaveId, PlatformKeyAssertion, ReanchorOutcome, ReanchorPreview, Resolution, Revision,
-    RevokeOutcome, RotationProgress, SecretBytes, SecretHandle, SecretString, SecurityEvent,
-    Settings, SigilKind, Site, Status, SyncReport, SyncState, TagCount, Template, TotpCode,
-    TotpSetup, UnlockMethods, UsernameOptions, VaultInfo, WasUnlocked,
+    ClientEvent, ClientResult, ConflictId, Contact, Device, DeviceId, DeviceInfo, DiagResult,
+    EmergencyKit, ExportFile, ExportRequest, FillPayload, FormatGuess, GeneratedValue,
+    HealthReport, ImportChoice, ImportPlan, ImportPlanId, ImportReport, ImportRequest, InviteInfo,
+    ItemConflicts, ItemDraft, ItemId, ItemSummary, ItemView, ListFilter, NewDevice, Origin,
+    PairingId, PairingOffer, PairingSession, PairingStatus, PasskeyAssertion, PasskeyCandidate,
+    PasskeyCreateRequest, PasskeyCreated, PasskeyGetRequest, PassphraseOptions, PasswordOptions,
+    PendingSave, PendingSaveId, PlatformKeyAssertion, ReanchorOutcome, ReanchorPreview, Resolution,
+    Revision, RevokeOutcome, RotationProgress, SecretBytes, SecretHandle, SecretString,
+    SecurityEvent, Settings, SigilKind, Site, Status, SyncReport, SyncState, TagCount, Template,
+    TotpCode, TotpSetup, UnlockMethods, UsernameOptions, VaultInfo, WasUnlocked,
     future::{ApiFuture, BoxFuture, MaybeSend, MaybeSync},
 };
 
@@ -123,15 +123,26 @@ pub trait EventStream: MaybeSend {
 
 /// Account setup and new devices (`04` §3.1 `onboarding`, `08` §7).
 pub trait Onboarding: MaybeSend + MaybeSync {
-    /// Reads an invitation link: server endpoints and fingerprint, to show
-    /// before anything is sent. Errors: `InviteInvalid`, `InviteExpired`.
+    /// Reads an invitation link (`passreach:invite?u=…&f=…&t=…`,
+    /// `spec/protocol.md` §9.3): the server endpoints and fingerprint, to
+    /// show before anything is sent. Only parses: whether the invitation is
+    /// still valid is known only to the server, so an expired or used
+    /// invitation is reported by [`Onboarding::create_account`]. Errors:
+    /// `InviteInvalid` for a link that is not an invitation.
     fn inspect_invite(&self, link: &str) -> ApiFuture<'_, InviteInfo>;
 
-    /// Creates the account on the invited server and unlocks the new, empty
-    /// vault. Needs state `NoAccount`. Errors: `AccountExists`,
-    /// `PasswordTooShort`, `InviteInvalid`, `InviteExpired`, `InviteUsed`.
-    /// The returned kit contains the Account Secret Key.
-    fn create_account(&self, link: &str, password: SecretString) -> ApiFuture<'_, EmergencyKit>;
+    /// Creates the account on the invited server, registers this device as
+    /// `device` and unlocks the new, empty vault. Needs state `NoAccount`.
+    /// Errors: `AccountExists`, `PasswordTooShort`, `InvalidInput`
+    /// (`device`), `InviteInvalid` (malformed, unknown or expired
+    /// invitation), `InviteUsed`, connection errors. The returned kit
+    /// contains the Account Secret Key.
+    fn create_account(
+        &self,
+        link: &str,
+        password: SecretString,
+        device: DeviceInfo,
+    ) -> ApiFuture<'_, EmergencyKit>;
 
     /// Confirms that the emergency kit is stored (setup step 3).
     fn confirm_kit_stored(&self) -> ApiFuture<'_, ()>;
@@ -139,38 +150,52 @@ pub trait Onboarding: MaybeSend + MaybeSync {
     /// Starts pairing as a new device with the link an existing device
     /// shows ([`Devices::start_pairing`], `08` §7.1 step 2): pins the server
     /// and the Genesis hash from the link and answers in the pairing
-    /// mailbox. Returns the safety number to compare. Needs state
-    /// `NoAccount`. Errors: `InvalidInput` (not a pairing link),
-    /// `PairingExpired`, connection errors.
-    fn pair_as_new_device(&self, link: SecretString) -> ApiFuture<'_, PairingSession>;
+    /// mailbox with this device's name and platform (`device`, authenticated
+    /// by the hello's MAC); the existing device shows them. Returns the
+    /// safety number to compare. Needs state `NoAccount`. Errors:
+    /// `InvalidInput` (not a pairing link, or `device`), `PairingExpired`,
+    /// `PairingAlreadyAnswered` (another device answered this link first),
+    /// connection errors.
+    fn pair_as_new_device(
+        &self,
+        link: SecretString,
+        device: DeviceInfo,
+    ) -> ApiFuture<'_, PairingSession>;
 
     /// Confirms (or rejects) the safety number on the new device. On
     /// `true` the future completes once the existing device has confirmed
     /// too and handed over the keys (`08` §7.1 steps 3–5): the device has
     /// joined and the vault is unlocked. On `false`, or if the user rejects
     /// on the existing device, the pairing is aborted with
-    /// `PairingMismatch`; after 10 minutes with `PairingExpired`.
+    /// `PairingMismatch` (the existing device gets
+    /// [`ClientEvent::PairingRejected`]); after 10 minutes with
+    /// `PairingExpired`.
     fn confirm_pairing(&self, id: PairingId, matches: bool) -> ApiFuture<'_, Status>;
 
     /// Logs in with the emergency kit and the master password when no other
-    /// device is available (`08` §7.2).
+    /// device is available (`08` §7.2) and registers this device as
+    /// `device` (`device_add_recovery`).
     fn login_with_emergency_kit(
         &self,
         kit: SecretString,
         password: SecretString,
+        device: DeviceInfo,
     ) -> ApiFuture<'_, Status>;
 
     /// Recovery login when the master password is forgotten
     /// (`spec/protocol.md` §4.4): opens the recovery envelope with the
-    /// recovery code, enrols this device and sets `new_password` as the
-    /// master password. The account comes from `kit` (the emergency kit or
-    /// its link; needed in state `NoAccount`) or, if `kit` is `None`, from
-    /// the account pinned on this device (state `Locked`). Errors:
+    /// recovery code and sets `new_password` as the master password.
+    ///
+    /// On a device without account (`NoAccount`), `new_device` names the
+    /// account (the emergency kit or its link) and this device, which is
+    /// enrolled. On a locked device the account pinned here is used; pass
+    /// `None` (a kit of another account gives `InvalidInput`). Errors:
     /// `BadCredentials` (wrong code, no valid recovery envelope),
-    /// `PasswordTooShort`, `InvalidInput`, `RateLimited`, connection errors.
+    /// `PasswordTooShort`, `InvalidInput`, `InvalidState` (unlocked),
+    /// `RateLimited`, connection errors.
     fn login_with_recovery_code(
         &self,
-        kit: Option<SecretString>,
+        new_device: Option<NewDevice>,
         code: SecretString,
         new_password: SecretString,
     ) -> ApiFuture<'_, Status>;

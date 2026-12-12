@@ -16,7 +16,9 @@ use std::task::Waker;
 use crate::fake::data::ItemRecord;
 use crate::fake::events::HubHandle;
 use crate::platform::splitmix64;
-use crate::{AccountInfo, Device, DeviceId, DevicePlatform, ItemId, PairingId, Settings};
+use crate::{
+    AccountInfo, ClientEvent, Device, DeviceId, DevicePlatform, ItemId, PairingId, Settings,
+};
 
 /// What the new device puts into the mailbox (`PairingHello`).
 #[derive(Clone, Debug)]
@@ -36,6 +38,7 @@ pub(crate) struct Handover {
     pub settings: Settings,
     pub devices: Vec<Device>,
     pub recovery_code: Option<String>,
+    pub kit_key: String,
 }
 
 pub(crate) enum Answer {
@@ -124,6 +127,37 @@ pub(crate) fn safety_number(secret: &str) -> String {
         })
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// The new device rejected the safety number. If the existing device had
+/// already confirmed and added it, the existing device learns it at once
+/// ([`ClientEvent::PairingRejected`]) and drops the device at its next call
+/// (`State::reconcile_pairings`).
+pub(crate) fn reject_by_new_device(secret: &str) {
+    let mut boxes = mailboxes();
+    let Some(m) = boxes.get_mut(secret) else {
+        return;
+    };
+    m.new_rejected = true;
+    if matches!(m.answer, Answer::Accepted(_))
+        && let Some(hello) = &m.hello
+    {
+        m.answer = Answer::Rejected;
+        m.existing.publish(vec![ClientEvent::PairingRejected {
+            id: m.pairing_id.clone(),
+            device_id: hello.device_id.clone(),
+        }]);
+    }
+}
+
+/// Removes a mailbox and wakes a new device waiting on it (it then fails
+/// with `PairingExpired`).
+pub(crate) fn drop_mailbox(secret: &str) {
+    if let Some(mut m) = mailboxes().remove(secret)
+        && let Some(w) = m.waker.take()
+    {
+        w.wake();
+    }
 }
 
 /// The secret (`s=` parameter) of a pairing link.

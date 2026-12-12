@@ -468,6 +468,58 @@ wire! {
 }
 
 wire! {
+    /// How this device introduces itself to the account: the name and
+    /// platform the pairing hello authenticates (`08` §7.1 step 2) and
+    /// `device_add` records. Other devices show them in their device list.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct DeviceInfo {
+        /// The name, 1–64 characters after trimming, no control characters
+        /// (`spec/api.md` §2.3 `PairingHello`).
+        pub name: String,
+        /// The platform.
+        pub platform: DevicePlatform,
+    }
+}
+
+impl DeviceInfo {
+    /// The longest name the pairing hello carries.
+    pub const MAX_NAME_CHARS: usize = 64;
+
+    /// Checks the name as every API function that takes a `DeviceInfo`
+    /// does.
+    ///
+    /// # Errors
+    /// [`ClientError::InvalidInput`] (`device`): `Empty` for a blank name,
+    /// `OutOfRange` above 64 characters, `Malformed` with control
+    /// characters.
+    pub fn check(&self) -> Result<(), ClientError> {
+        let name = self.name.trim();
+        let bad = |reason| ClientError::invalid("device", reason);
+        if name.is_empty() {
+            Err(bad(crate::InvalidReason::Empty))
+        } else if name.chars().count() > Self::MAX_NAME_CHARS {
+            Err(bad(crate::InvalidReason::OutOfRange))
+        } else if name.chars().any(char::is_control) {
+            Err(bad(crate::InvalidReason::Malformed))
+        } else {
+            Ok(())
+        }
+    }
+}
+
+wire! {
+    /// A recovery-code login on a device without account: the account comes
+    /// from the emergency kit, the device introduces itself.
+    #[derive(Clone, Debug)]
+    pub struct NewDevice {
+        /// The emergency kit's key or its link.
+        pub kit: SecretString,
+        /// This device.
+        pub device: DeviceInfo,
+    }
+}
+
+wire! {
     /// The answer to "was the device unlocked, or is that unclear?"
     /// (`07` §4.6).
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -1084,6 +1136,15 @@ wire! {
         PairingCompleted {
             /// The pairing.
             id: PairingId,
+        },
+        /// Existing device: the new device rejected the safety number after
+        /// this device had confirmed. The device added for it is removed
+        /// again (it no longer shows in [`crate::Devices::list`]).
+        PairingRejected {
+            /// The pairing.
+            id: PairingId,
+            /// The device that had been added for it.
+            device_id: DeviceId,
         },
     }
 }

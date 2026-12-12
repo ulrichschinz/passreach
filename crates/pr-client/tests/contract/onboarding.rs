@@ -5,50 +5,81 @@
 //! login.
 
 use pr_client::{
-    AccessProof, ClientError, ClientEvent, ListFilter, LockState, SecretString, SecurityEventKind,
+    AccessProof, Client, ClientError, ClientEvent, DeviceInfo, DevicePlatform, ListFilter,
+    LockState, NewDevice, PairingSession, SecretString, SecurityEventKind,
 };
 
-use crate::{block_on, fixture, unlocked};
+use crate::{block_on, device, fixture, unlocked};
 
 #[test]
-fn invitations_are_checked_before_anything_is_sent() {
+fn invitations_are_read_before_anything_is_sent() {
     let c = fixture().fresh();
     let [valid, expired, used] = fixture().invites();
-    let info = block_on(c.onboarding().inspect_invite(valid)).unwrap();
-    assert!(!info.server_urls.is_empty());
-    assert!(info.server_urls.iter().all(|u| u.starts_with("https://")));
-    assert_eq!(info.fingerprint.len(), 4);
-    assert_eq!(
-        block_on(c.onboarding().inspect_invite(expired)).unwrap_err(),
-        ClientError::InviteExpired
-    );
-    assert_eq!(
-        block_on(c.onboarding().inspect_invite(used)).unwrap_err(),
-        ClientError::InviteUsed
-    );
-    assert_eq!(
-        block_on(c.onboarding().inspect_invite("https://x.test/nope")).unwrap_err(),
-        ClientError::InviteInvalid
-    );
+    // Reading only parses: validity is the server's to say.
+    for link in [valid, expired, used] {
+        assert!(link.starts_with("passreach:invite?u="), "{link}");
+        let info = block_on(c.onboarding().inspect_invite(link)).unwrap();
+        assert!(!info.server_urls.is_empty());
+        assert!(info.server_urls.iter().all(|u| u.starts_with("https://")));
+        assert_eq!(info.fingerprint.len(), 4);
+    }
+    let query = valid.split_once('?').unwrap().1;
+    let params: Vec<&str> = query.split('&').collect();
+    for bad in [
+        "https://x.test/nope".to_owned(),
+        "passreach:invite?u=x".to_owned(),
+        format!("passreach:invite?{}&{}&{}", params[1], params[0], params[2]),
+        format!("passreach:invite?{}&{}", params[0], params[1]),
+        valid.replace("https%3A%2F%2F", "http%3A%2F%2F"),
+        format!("{valid}A"),
+    ] {
+        assert_eq!(
+            block_on(c.onboarding().inspect_invite(&bad)).unwrap_err(),
+            ClientError::InviteInvalid,
+            "{bad}"
+        );
+    }
 }
 
 #[test]
 fn create_account_gives_kit_and_an_empty_unlocked_vault() {
     let c = fixture().fresh();
-    let [valid, ..] = fixture().invites();
-    let short = block_on(
-        c.onboarding()
-            .create_account(valid, SecretString::from("short")),
-    )
+    let [valid, expired, used] = fixture().invites();
+    let pw = || SecretString::from("a long enough master password");
+    let me = device("Work laptop");
+    let short = block_on(c.onboarding().create_account(
+        valid,
+        SecretString::from("short"),
+        me.clone(),
+    ))
     .unwrap_err();
     assert!(matches!(short, ClientError::PasswordTooShort { min } if min >= 8));
+    for bad in [
+        device(""),
+        device("   "),
+        device(&"x".repeat(65)),
+        device("tab\tname"),
+    ] {
+        assert!(
+            matches!(
+                block_on(c.onboarding().create_account(valid, pw(), bad.clone())),
+                Err(ClientError::InvalidInput { .. })
+            ),
+            "{bad:?}"
+        );
+    }
+    // Expired and used invitations come back from the server.
+    assert_eq!(
+        block_on(c.onboarding().create_account(expired, pw(), me.clone())).unwrap_err(),
+        ClientError::InviteInvalid
+    );
+    assert_eq!(
+        block_on(c.onboarding().create_account(used, pw(), me.clone())).unwrap_err(),
+        ClientError::InviteUsed
+    );
     assert_eq!(c.status().lock, LockState::NoAccount);
     let info = block_on(c.onboarding().inspect_invite(valid)).unwrap();
-    let kit = block_on(
-        c.onboarding()
-            .create_account(valid, SecretString::from("a long enough master password")),
-    )
-    .unwrap();
+    let kit = block_on(c.onboarding().create_account(valid, pw(), me.clone())).unwrap();
     // `08` §11: server addresses, fingerprint, account id, key, Genesis hash.
     assert!(!kit.secret_key.is_empty());
     assert_eq!(kit.server_urls, info.server_urls);
@@ -70,17 +101,30 @@ fn create_account_gives_kit_and_an_empty_unlocked_vault() {
             .unwrap()
             .is_empty()
     );
+    assert_this_device(&*c, &me);
     block_on(c.onboarding().confirm_kit_stored()).unwrap();
     assert_eq!(
-        block_on(
-            c.onboarding()
-                .create_account(valid, SecretString::from("another long password"))
-        )
+        block_on(c.onboarding().create_account(
+            valid,
+            SecretString::from("another long password"),
+            me
+        ))
         .unwrap_err(),
         ClientError::AccountExists
     );
     block_on(c.lock()).unwrap();
-    block_on(c.unlock_with_password(SecretString::from("a long enough master password"))).unwrap();
+    block_on(c.unlock_with_password(pw())).unwrap();
+}
+
+/// The device list holds this device exactly as it introduced itself.
+fn assert_this_device(c: &dyn Client, me: &DeviceInfo) {
+    let devices = block_on(c.devices().list()).unwrap();
+    let this: Vec<_> = devices.iter().filter(|d| d.this_device).collect();
+    assert_eq!(this.len(), 1);
+    assert_eq!(
+        (this[0].name.as_str(), this[0].platform),
+        (me.name.as_str(), me.platform)
+    );
 }
 
 /// `08` §7.1 with two devices: the existing one starts, the new one
@@ -89,11 +133,15 @@ fn create_account_gives_kit_and_an_empty_unlocked_vault() {
 fn pairing_is_confirmed_on_both_devices() {
     let existing = unlocked();
     let new = fixture().fresh();
+    let me = DeviceInfo {
+        name: "Kitchen tablet".into(),
+        platform: DevicePlatform::Android,
+    };
     let mut events = existing.events();
     assert!(
         block_on(
             new.onboarding()
-                .pair_as_new_device(SecretString::from("garbage"))
+                .pair_as_new_device(SecretString::from("garbage"), me.clone())
         )
         .is_err()
     );
@@ -109,7 +157,18 @@ fn pairing_is_confirmed_on_both_devices() {
         Err(ClientError::InvalidState { .. })
     ));
 
-    let session = block_on(new.onboarding().pair_as_new_device(offer.link.clone())).unwrap();
+    assert!(matches!(
+        block_on(
+            new.onboarding()
+                .pair_as_new_device(offer.link.clone(), device(""))
+        ),
+        Err(ClientError::InvalidInput { .. })
+    ));
+    let session = block_on(
+        new.onboarding()
+            .pair_as_new_device(offer.link.clone(), me.clone()),
+    )
+    .unwrap();
     assert_eq!(session.id, offer.id);
     assert_eq!(session.safety_number.split(' ').count(), 6, "six words");
     let mut ready = false;
@@ -126,7 +185,11 @@ fn pairing_is_confirmed_on_both_devices() {
     let status = block_on(existing.devices().pairing_status(offer.id.clone())).unwrap();
     let peer = status.peer.unwrap();
     assert_eq!(peer.safety_number, session.safety_number);
-    assert!(!peer.name.is_empty());
+    assert_eq!(
+        (peer.name.as_str(), peer.platform),
+        (me.name.as_str(), me.platform),
+        "the existing device sees the name and platform the new one gave"
+    );
 
     let added = block_on(existing.devices().confirm_pairing(offer.id.clone(), true)).unwrap();
     assert_eq!(added.name, peer.name);
@@ -139,6 +202,7 @@ fn pairing_is_confirmed_on_both_devices() {
 
     let st = block_on(new.onboarding().confirm_pairing(session.id, true)).unwrap();
     assert!(st.is_unlocked());
+    assert_this_device(&*new, &me);
     assert_eq!(st.account.as_ref().unwrap().device_id, added.id);
     assert_eq!(
         st.account.as_ref().unwrap().account_id,
@@ -154,13 +218,21 @@ fn pairing_is_confirmed_on_both_devices() {
     );
 }
 
+/// The new device's answer to a pairing link.
+fn answer(new: &dyn Client, link: &SecretString) -> Result<PairingSession, ClientError> {
+    block_on(
+        new.onboarding()
+            .pair_as_new_device(link.clone(), device("New phone")),
+    )
+}
+
 #[test]
 fn a_mismatch_on_either_device_aborts_the_pairing() {
     // Rejected on the existing device.
     let existing = unlocked();
     let new = fixture().fresh();
     let offer = block_on(existing.devices().start_pairing()).unwrap();
-    let session = block_on(new.onboarding().pair_as_new_device(offer.link.clone())).unwrap();
+    let session = answer(&*new, &offer.link).unwrap();
     assert_eq!(
         block_on(existing.devices().confirm_pairing(offer.id.clone(), false)).unwrap_err(),
         ClientError::PairingMismatch
@@ -171,10 +243,10 @@ fn a_mismatch_on_either_device_aborts_the_pairing() {
     );
     assert_eq!(new.status().lock, LockState::NoAccount);
 
-    // Rejected on the new device.
+    // Rejected on the new device first.
     let new = fixture().fresh();
     let offer = block_on(existing.devices().start_pairing()).unwrap();
-    let session = block_on(new.onboarding().pair_as_new_device(offer.link.clone())).unwrap();
+    let session = answer(&*new, &offer.link).unwrap();
     assert_eq!(
         block_on(new.onboarding().confirm_pairing(session.id.clone(), false)).unwrap_err(),
         ClientError::PairingMismatch
@@ -188,42 +260,121 @@ fn a_mismatch_on_either_device_aborts_the_pairing() {
         block_on(existing.devices().confirm_pairing(offer.id, true)).unwrap_err(),
         ClientError::PairingMismatch
     );
-    // A link answers once.
+
+    // A link answers once; a second device is told to start again.
     let offer = block_on(existing.devices().start_pairing()).unwrap();
-    block_on(
-        fixture()
-            .fresh()
-            .onboarding()
-            .pair_as_new_device(offer.link.clone()),
-    )
-    .unwrap();
-    assert!(
-        block_on(
-            fixture()
-                .fresh()
-                .onboarding()
-                .pair_as_new_device(offer.link)
-        )
-        .is_err()
+    answer(&*fixture().fresh(), &offer.link).unwrap();
+    assert_eq!(
+        answer(&*fixture().fresh(), &offer.link).unwrap_err(),
+        ClientError::PairingAlreadyAnswered
     );
+}
+
+/// The existing device confirmed first; then the new device says no.
+#[test]
+fn a_late_no_on_the_new_device_removes_the_added_device() {
+    let existing = unlocked();
+    let new = fixture().fresh();
+    let mut events = existing.events();
+    let offer = block_on(existing.devices().start_pairing()).unwrap();
+    let session = answer(&*new, &offer.link).unwrap();
+    let added = block_on(existing.devices().confirm_pairing(offer.id.clone(), true)).unwrap();
+    assert!(
+        block_on(existing.devices().list())
+            .unwrap()
+            .iter()
+            .any(|d| d.id == added.id)
+    );
+    assert_eq!(
+        block_on(new.onboarding().confirm_pairing(session.id, false)).unwrap_err(),
+        ClientError::PairingMismatch
+    );
+    assert_eq!(new.status().lock, LockState::NoAccount);
+    let rejected = std::iter::from_fn(|| events.try_next()).any(|e| {
+        e == ClientEvent::PairingRejected {
+            id: offer.id.clone(),
+            device_id: added.id.clone(),
+        }
+    });
+    assert!(rejected, "the existing device learns of the rejection");
+    assert!(
+        block_on(existing.devices().list())
+            .unwrap()
+            .iter()
+            .all(|d| d.id != added.id),
+        "and does not keep the device"
+    );
+}
+
+#[test]
+fn a_pairing_ends_with_lock_and_after_ten_minutes() {
+    let f = fixture();
+    let existing = f.sample();
+    block_on(existing.unlock_with_password(SecretString::from(f.password()))).unwrap();
+    let new = f.fresh();
+
+    // Lock of the existing device drops an open pairing.
+    let offer = block_on(existing.devices().start_pairing()).unwrap();
+    block_on(existing.lock()).unwrap();
+    block_on(existing.unlock_with_password(SecretString::from(f.password()))).unwrap();
+    assert!(block_on(existing.devices().pairing_status(offer.id)).is_err());
+    assert_eq!(
+        answer(&*new, &offer.link).unwrap_err(),
+        ClientError::PairingExpired
+    );
+
+    // Ten minutes after the start the link is dead on both sides.
+    let offer = block_on(existing.devices().start_pairing()).unwrap();
+    f.advance(601);
+    assert_eq!(
+        block_on(existing.devices().pairing_status(offer.id)).unwrap_err(),
+        ClientError::PairingExpired
+    );
+    assert_eq!(
+        answer(&*new, &offer.link).unwrap_err(),
+        ClientError::PairingExpired
+    );
+
+    // An answered pairing expires on the new device too.
+    block_on(existing.unlock_with_password(SecretString::from(f.password()))).unwrap();
+    let offer = block_on(existing.devices().start_pairing()).unwrap();
+    let session = answer(&*new, &offer.link).unwrap();
+    f.advance(601);
+    assert_eq!(
+        block_on(new.onboarding().confirm_pairing(session.id, true)).unwrap_err(),
+        ClientError::PairingExpired
+    );
+    assert_eq!(new.status().lock, LockState::NoAccount);
 }
 
 #[test]
 fn emergency_kit_login() {
     let f = fixture();
     let c = f.fresh();
+    let me = device("Spare laptop");
     let bad = block_on(c.onboarding().login_with_emergency_kit(
         SecretString::from(f.kit()),
         SecretString::from("wrong password!"),
+        me.clone(),
     ))
     .unwrap_err();
     assert!(matches!(bad, ClientError::WrongPassword { .. }));
+    assert!(matches!(
+        block_on(c.onboarding().login_with_emergency_kit(
+            SecretString::from(f.kit()),
+            SecretString::from(f.password()),
+            device(""),
+        )),
+        Err(ClientError::InvalidInput { .. })
+    ));
     let st = block_on(c.onboarding().login_with_emergency_kit(
         SecretString::from(f.kit()),
         SecretString::from(f.password()),
+        me.clone(),
     ))
     .unwrap();
     assert!(st.is_unlocked());
+    assert_this_device(&*c, &me);
 }
 
 #[test]
@@ -232,6 +383,13 @@ fn recovery_code_login_sets_a_new_password() {
     // A new device: the account comes from the kit.
     let c = f.fresh();
     let new_pw = "a brand new master password";
+    let me = device("Borrowed laptop");
+    let with_kit = |me: DeviceInfo| {
+        Some(NewDevice {
+            kit: SecretString::from(f.kit()),
+            device: me,
+        })
+    };
     assert!(matches!(
         block_on(c.onboarding().login_with_recovery_code(
             None,
@@ -240,9 +398,17 @@ fn recovery_code_login_sets_a_new_password() {
         )),
         Err(ClientError::InvalidInput { .. })
     ));
+    assert!(matches!(
+        block_on(c.onboarding().login_with_recovery_code(
+            with_kit(device(" ")),
+            SecretString::from(f.recovery_code()),
+            SecretString::from(new_pw),
+        )),
+        Err(ClientError::InvalidInput { .. })
+    ));
     assert_eq!(
         block_on(c.onboarding().login_with_recovery_code(
-            Some(SecretString::from(f.kit())),
+            with_kit(me.clone()),
             SecretString::from("WRONG-CODE"),
             SecretString::from(new_pw),
         ))
@@ -250,17 +416,38 @@ fn recovery_code_login_sets_a_new_password() {
         ClientError::BadCredentials
     );
     let st = block_on(c.onboarding().login_with_recovery_code(
-        Some(SecretString::from(f.kit())),
+        with_kit(me.clone()),
         SecretString::from(f.recovery_code()),
         SecretString::from(new_pw),
     ))
     .unwrap();
     assert!(st.is_unlocked());
+    assert_this_device(&*c, &me);
     block_on(c.lock()).unwrap();
     block_on(c.unlock_with_password(SecretString::from(new_pw))).unwrap();
 
-    // This device, locked, password forgotten.
+    // This device, locked, password forgotten. A kit of another account is
+    // refused, not ignored.
     let c = f.sample();
+    let other = f.fresh();
+    let [valid, ..] = f.invites();
+    let other_kit = block_on(other.onboarding().create_account(
+        valid,
+        SecretString::from("another account's password"),
+        device("Other"),
+    ))
+    .unwrap();
+    assert!(matches!(
+        block_on(c.onboarding().login_with_recovery_code(
+            Some(NewDevice {
+                kit: other_kit.secret_key.clone(),
+                device: me.clone(),
+            }),
+            SecretString::from(f.recovery_code()),
+            SecretString::from(new_pw),
+        )),
+        Err(ClientError::InvalidInput { .. })
+    ));
     let st = block_on(c.onboarding().login_with_recovery_code(
         None,
         SecretString::from(f.recovery_code()),

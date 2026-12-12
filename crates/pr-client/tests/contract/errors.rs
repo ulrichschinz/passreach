@@ -51,7 +51,7 @@ fn every_error() -> Vec<ClientError> {
         ClientError::SessionExpired,
         ClientError::DeviceRevoked,
         ClientError::InviteInvalid,
-        ClientError::InviteExpired,
+        ClientError::PairingAlreadyAnswered,
         ClientError::InviteUsed,
         ClientError::PairingMismatch,
         ClientError::PairingExpired,

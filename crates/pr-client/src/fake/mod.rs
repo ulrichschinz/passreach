@@ -38,17 +38,18 @@ mod tools;
 mod vault;
 
 use std::collections::BTreeMap;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::fake::data::ItemRecord;
 use crate::fake::events::Hub;
 use crate::fake::sample::Rng;
+use crate::platform::Platform;
 use crate::{
     AccessProof, AccountId, AccountInfo, ApiFuture, Autofill, ClientError, ClientEvent,
-    ClientResult, Connection, Device, DeviceId, DevicePlatform, EventStream, GeneratedValue,
-    InvalidReason, ItemId, LockReason, LockState, MaybeSend, NotFoundKind, PairingId, PendingSave,
-    SecretString, SecurityEvent, SecurityEventKind, Settings, SigilKind, Status, TimeoutAction,
-    TrustState,
+    ClientResult, Connection, Device, DeviceId, DeviceInfo, DevicePlatform, EventStream,
+    GeneratedValue, InvalidReason, ItemId, LockReason, LockState, MaybeSend, NotFoundKind,
+    PairingId, PendingSave, SecretString, SecurityEvent, SecurityEventKind, Settings, SigilKind,
+    Status, TimeoutAction, TrustState,
 };
 
 /// How long "confirm again" opens reprompt items (`07` §1.1).
@@ -87,6 +88,8 @@ pub(crate) struct Pairing {
     pub role: PairingRole,
     /// The mailbox key (pairing secret); empty for `Simulated`.
     pub secret: String,
+    /// How this device introduced itself (new-device roles).
+    pub device: Option<DeviceInfo>,
 }
 
 /// A planned import (the file values stay in memory until applied).
@@ -131,6 +134,11 @@ pub(crate) struct State {
     pub confirmations: Vec<autofill::Issued>,
     pub import_plans: Vec<PlannedImport>,
     pub recovery_code: Option<String>,
+    /// The Account Secret Key of the account on this device (kit text).
+    pub kit_key: String,
+    /// Pairings this (existing) device confirmed whose new device has not
+    /// joined yet: mailbox secret and the device added for it.
+    pub handed_over: Vec<(String, DeviceId)>,
 }
 
 impl State {
@@ -177,12 +185,14 @@ impl State {
             confirmations: Vec::new(),
             import_plans: Vec::new(),
             recovery_code: None,
+            kit_key: String::new(),
+            handed_over: Vec::new(),
         }
     }
 
-    /// Sets up an account. `sample` fills the vault with the sample items
-    /// and the account's other devices.
-    pub fn install_account(&mut self, password: &str, sample_vault: bool) {
+    /// Sets up an account with this device as `device`. `sample` fills the
+    /// vault with the sample items and the account's other devices.
+    pub fn install_account(&mut self, password: &str, sample_vault: bool, device: &DeviceInfo) {
         let ids = sample::device_ids(self.seed);
         let this = ids[0].clone();
         let account_id = AccountId::from_bytes(self.rng.bytes());
@@ -203,10 +213,11 @@ impl State {
             .map(|s| (*s).to_owned())
             .collect();
         self.password = password.to_owned();
+        self.kit_key = FakeClient::EMERGENCY_KIT.to_owned();
         self.devices = vec![Device {
             id: this,
-            name: "Firefox on this computer".to_owned(),
-            platform: DevicePlatform::Firefox,
+            name: device.name.trim().to_owned(),
+            platform: device.platform,
             last_seen: Some(self.now),
             this_device: true,
             revoked: false,
@@ -339,9 +350,36 @@ impl State {
         }
     }
 
+    /// Drops devices added for pairings whose new device rejected the
+    /// safety number afterwards, and forgets pairings whose new device
+    /// joined (its mailbox is gone).
+    pub fn reconcile_pairings(&mut self) {
+        if self.handed_over.is_empty() {
+            return;
+        }
+        let mut boxes = relay::mailboxes();
+        let mut rejected = Vec::new();
+        self.handed_over
+            .retain(|(secret, device)| match boxes.get(secret) {
+                None => false,
+                Some(m) if m.new_rejected => {
+                    rejected.push(device.clone());
+                    boxes.remove(secret);
+                    false
+                }
+                Some(_) => true,
+            });
+        drop(boxes);
+        self.devices.retain(|d| !rejected.contains(&d.id));
+    }
+
     pub fn do_lock(&mut self, reason: LockReason) {
         if self.lock != LockState::Unlocked {
             return;
+        }
+        // An open pairing does not survive the lock of the existing device.
+        if let Some(p) = self.pairing.take_if(|p| p.role == PairingRole::Existing) {
+            relay::drop_mailbox(&p.secret);
         }
         self.lock = LockState::Locked;
         self.reprompt_until = 0;
@@ -481,6 +519,7 @@ pub(crate) fn count(n: usize) -> u32 {
 pub struct FakeClient {
     state: Mutex<State>,
     hub: Hub,
+    clock: Option<Arc<dyn Platform>>,
 }
 
 impl core::fmt::Debug for FakeClient {
@@ -522,36 +561,63 @@ impl FakeClient {
         "violet-harbor-ember",
         "quiet-lantern-fjord",
     ];
-    /// A valid invitation link.
-    pub const INVITE_LINK: &'static str = "https://vault.home.test/invite#fake-valid";
-    /// An expired invitation link.
-    pub const EXPIRED_INVITE_LINK: &'static str = "https://vault.home.test/invite#fake-expired";
-    /// An invitation link that was already used.
-    pub const USED_INVITE_LINK: &'static str = "https://vault.home.test/invite#fake-used";
+    /// The sample server's id (`server_id`, the fingerprint in links,
+    /// ADR 0104), Base32.
+    pub const SERVER_ID: &'static str = "FA4EFA4EFA4EFA4EFA4EFA4EFA4EFA4EFA4EFA4EFA4EFA4EFA4A";
+    /// A valid invitation link (`spec/protocol.md` §9.3).
+    pub const INVITE_LINK: &'static str = "passreach:invite?u=https%3A%2F%2Fvault.home.test,https%3A%2F%2Fvault-standby.home.test%3A8443&f=FA4EFA4EFA4EFA4EFA4EFA4EFA4EFA4EFA4EFA4EFA4EFA4EFA4A&t=FAKEINVITEVALIDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+    /// A well-formed invitation link the server reports as expired
+    /// (`InviteInvalid` from `create_account`).
+    pub const EXPIRED_INVITE_LINK: &'static str = "passreach:invite?u=https%3A%2F%2Fvault.home.test,https%3A%2F%2Fvault-standby.home.test%3A8443&f=FA4EFA4EFA4EFA4EFA4EFA4EFA4EFA4EFA4EFA4EFA4EFA4EFA4A&t=FAKEINVITEEXPIREDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+    /// A well-formed invitation link that was already used (`InviteUsed`
+    /// from `create_account`).
+    pub const USED_INVITE_LINK: &'static str = "passreach:invite?u=https%3A%2F%2Fvault.home.test,https%3A%2F%2Fvault-standby.home.test%3A8443&f=FA4EFA4EFA4EFA4EFA4EFA4EFA4EFA4EFA4EFA4EFA4EFA4EFA4A&t=FAKEINVITEUSEDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
     /// A pairing link of a simulated existing device of the sample account
     /// that confirms at once (accepted by
     /// [`crate::Onboarding::pair_as_new_device`]). Links from
     /// [`crate::Devices::start_pairing`] of another fake pair the two
     /// fakes instead.
-    pub const PAIRING_LINK: &'static str = "passreach:pair?u=https%3A%2F%2Fvault.home.test&f=fa4e&a=fa4e&g=fa4e&s=FAKEPAIRINGSECRETSIMULATEDDEVICE";
+    pub const PAIRING_LINK: &'static str = "passreach:pair?u=https%3A%2F%2Fvault.home.test&f=FA4EFA4EFA4EFA4EFA4EFA4EFA4EFA4EFA4EFA4EFA4EFA4EFA4A&a=fa4e&g=fa4e&s=FAKEPAIRINGSECRETSIMULATEDDEVICE";
     /// The safety number of a pairing with [`FakeClient::PAIRING_LINK`].
     pub const SAFETY_NUMBER: &'static str = "amber birch cloud dune ember fern";
     /// The Account Secret Key of the sample account (emergency kit).
     pub const EMERGENCY_KIT: &'static str =
         "FAKE-KIT2-ABCD-EFGH-IJKL-MNOP-QRST-UVWX-YZ23-4567-ABCD-EFGH-IJKQ";
 
+    /// How the fake's own device introduces itself in the sample account.
+    pub fn this_device_info() -> DeviceInfo {
+        DeviceInfo {
+            name: "Firefox on this computer".to_owned(),
+            platform: DevicePlatform::Firefox,
+        }
+    }
+
     fn from_state(state: State) -> Self {
         Self {
             state: Mutex::new(state),
             hub: Hub::default(),
+            clock: None,
         }
+    }
+
+    /// The fake's clock at start: 2026-12-12T00:00:00Z.
+    pub const START: u64 = sample::START;
+
+    /// Takes the time from `platform` (builder style), as the real client
+    /// takes it from its injected [`Platform::now`]: several fakes on one
+    /// clock age together (the contract fixture's `advance`). The clock
+    /// only moves forward; [`FakeClient::advance`] still moves this fake
+    /// alone.
+    pub fn with_clock(mut self, platform: Arc<dyn Platform>) -> Self {
+        self.clock = Some(platform);
+        self
     }
 
     /// A device with the sample account, locked. Unlock with
     /// [`FakeClient::PASSWORD`].
     pub fn new(seed: u64) -> Self {
         let mut s = State::fresh(seed);
-        s.install_account(Self::PASSWORD, true);
+        s.install_account(Self::PASSWORD, true, &Self::this_device_info());
         Self::from_state(s)
     }
 
@@ -563,7 +629,7 @@ impl FakeClient {
     /// Like [`FakeClient::new`], already unlocked.
     pub fn unlocked(seed: u64) -> Self {
         let mut s = State::fresh(seed);
-        s.install_account(Self::PASSWORD, true);
+        s.install_account(Self::PASSWORD, true, &Self::this_device_info());
         s.do_unlock();
         Self::from_state(s)
     }
@@ -587,7 +653,14 @@ impl FakeClient {
     ) -> ClientResult<T> {
         let (result, events) = {
             let mut s = self.lock_state();
+            if let Some(clock) = &self.clock {
+                let now = clock.now();
+                if now > s.now {
+                    s.now = now;
+                }
+            }
             let before = s.status();
+            s.reconcile_pairings();
             let result = match s.fail_next.take().filter(|_| fail) {
                 Some(err) => Err(err),
                 None => f(&mut s),

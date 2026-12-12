@@ -14,11 +14,11 @@ dir="$1"
 markers=(
     "correct horse battery staple"
     "FAKE-KIT2"
-    "fake-valid"
+    "FAKEINVITEVALID"
     "FAKEPAIRINGSECRET"
     "PRX1-FAKE"
     "passreach-sample-vault"
-    "Firefox on the new computer"
+    "Firefox on this computer"
     "wasmclient_fake"
     "fakePassword"
 )

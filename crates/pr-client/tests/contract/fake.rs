@@ -213,11 +213,10 @@ fn pin_builder_and_pairing_expiry() {
             .is_unlocked()
     );
     let fresh = FakeClient::without_account(1);
-    let s = block_on(
-        fresh
-            .onboarding()
-            .pair_as_new_device(SecretString::from(FakeClient::PAIRING_LINK)),
-    )
+    let s = block_on(fresh.onboarding().pair_as_new_device(
+        SecretString::from(FakeClient::PAIRING_LINK),
+        FakeClient::this_device_info(),
+    ))
     .unwrap();
     assert_eq!(s.safety_number, FakeClient::SAFETY_NUMBER);
     fresh.advance(600);
@@ -226,11 +225,10 @@ fn pin_builder_and_pairing_expiry() {
         ClientError::PairingExpired
     );
     // The simulated existing device confirms at once.
-    let s = block_on(
-        fresh
-            .onboarding()
-            .pair_as_new_device(SecretString::from(FakeClient::PAIRING_LINK)),
-    )
+    let s = block_on(fresh.onboarding().pair_as_new_device(
+        SecretString::from(FakeClient::PAIRING_LINK),
+        FakeClient::this_device_info(),
+    ))
     .unwrap();
     assert!(
         block_on(fresh.onboarding().confirm_pairing(s.id, true))
@@ -264,10 +262,11 @@ fn fake_only_rules_for_passwords_and_pins() {
     // ADR 0576: the spec leaves these open; C-07 decides its own.
     let c = FakeClient::without_account(1);
     assert_eq!(
-        block_on(
-            c.onboarding()
-                .create_account(FakeClient::INVITE_LINK, SecretString::from("elevenchars"))
-        )
+        block_on(c.onboarding().create_account(
+            FakeClient::INVITE_LINK,
+            SecretString::from("elevenchars"),
+            FakeClient::this_device_info(),
+        ))
         .unwrap_err(),
         ClientError::PasswordTooShort {
             min: FakeClient::MIN_PASSWORD_LEN

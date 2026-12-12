@@ -34,9 +34,10 @@ use std::task::Wake;
 use std::thread::{self, Thread};
 
 use pr_client::fake::FakeClient;
+use pr_client::platform::FixedPlatform;
 use pr_client::{
-    Client, FieldDraft, FieldInput, FieldValue, ItemDraft, ItemSummary, ItemView, ListFilter,
-    ListView, SecretString,
+    Client, DeviceInfo, DevicePlatform, FieldDraft, FieldInput, FieldValue, ItemDraft, ItemSummary,
+    ItemView, ListFilter, ListView, SecretString,
 };
 
 /// States a test needs that the sample vault data cannot express (sync
@@ -63,7 +64,8 @@ pub enum Scenario {
 /// The sample account holds the sample vault of
 /// `tests/contract/sample-vault.json` (neutral data: C-07 imports it into a
 /// test account on the mock server). Clients made by one fixture share one
-/// server: a `fresh()` client can pair with a `sample()` client.
+/// server and one clock: a `fresh()` client can pair with a `sample()`
+/// client, and [`Fixture::advance`] ages them all.
 pub trait Fixture {
     /// A device without account.
     fn fresh(&self) -> Box<dyn Client>;
@@ -71,9 +73,14 @@ pub trait Fixture {
     fn sample(&self) -> Box<dyn Client>;
     /// A device with the sample account, unlocked, prepared for `scenario`.
     fn seeded(&self, scenario: Scenario) -> Box<dyn Client>;
+    /// Moves the clock of every client this fixture made, and of their
+    /// server, forward by `secs` (C-07: through the injected
+    /// `Platform::now` and the mock server's clock).
+    fn advance(&self, secs: u64);
     /// The sample account's master password.
     fn password(&self) -> &'static str;
-    /// A valid, an expired and a used invitation link.
+    /// Well-formed invitation links (`spec/protocol.md` §9.3) the server
+    /// treats as valid, expired and used.
     fn invites(&self) -> [&'static str; 3];
     /// The sample account's emergency-kit key.
     fn kit(&self) -> &'static str;
@@ -81,15 +88,29 @@ pub trait Fixture {
     fn recovery_code(&self) -> &'static str;
 }
 
-/// The fixture of the fake.
-pub struct FakeFixture;
+/// The fixture of the fake: every client it makes reads one clock.
+pub struct FakeFixture {
+    clock: Arc<FixedPlatform>,
+}
+
+impl FakeFixture {
+    fn new() -> Self {
+        Self {
+            clock: Arc::new(FixedPlatform::new(FakeClient::START, 1)),
+        }
+    }
+
+    fn on_clock(&self, c: FakeClient) -> Box<dyn Client> {
+        Box::new(c.with_clock(self.clock.clone()))
+    }
+}
 
 impl Fixture for FakeFixture {
     fn fresh(&self) -> Box<dyn Client> {
-        Box::new(FakeClient::without_account(FakeClient::DEFAULT_SEED))
+        self.on_clock(FakeClient::without_account(FakeClient::DEFAULT_SEED))
     }
     fn sample(&self) -> Box<dyn Client> {
-        Box::new(FakeClient::new(FakeClient::DEFAULT_SEED))
+        self.on_clock(FakeClient::new(FakeClient::DEFAULT_SEED))
     }
     fn seeded(&self, scenario: Scenario) -> Box<dyn Client> {
         use pr_client::fake::Scenario as S;
@@ -101,7 +122,10 @@ impl Fixture for FakeFixture {
             Scenario::HealthFindings => S::HealthFindings,
             Scenario::TrashNearlyExpired => S::TrashNearlyExpired,
         });
-        Box::new(c)
+        self.on_clock(c)
+    }
+    fn advance(&self, secs: u64) {
+        self.clock.advance(secs);
     }
     fn password(&self) -> &'static str {
         FakeClient::PASSWORD
@@ -121,9 +145,18 @@ impl Fixture for FakeFixture {
     }
 }
 
-/// The fixture under test.
-pub fn fixture() -> &'static dyn Fixture {
-    &FakeFixture
+/// A new fixture under test, with its own clock. Tests that move the
+/// clock make all their clients from one fixture.
+pub fn fixture() -> Box<dyn Fixture> {
+    Box::new(FakeFixture::new())
+}
+
+/// This device as a test introduces it.
+pub fn device(name: &str) -> DeviceInfo {
+    DeviceInfo {
+        name: name.to_owned(),
+        platform: DevicePlatform::Chromium,
+    }
 }
 
 /// Drives a future to completion on this thread with a real waker, so the

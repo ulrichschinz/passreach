@@ -346,24 +346,24 @@ api! {
     /// `onboarding().inspect_invite(link)`.
     "inspectInvite" fn inspect_invite(link: String = "string") -> "Promise<InviteInfo>"
         |c| c.onboarding().inspect_invite(&link);
-    /// `onboarding().create_account(link, password)`.
-    "createAccount" fn create_account(link: String = "string", password: SecretString = "string") -> "Promise<EmergencyKit>"
-        |c| c.onboarding().create_account(&link, password);
+    /// `onboarding().create_account(link, password, device)`.
+    "createAccount" fn create_account(link: String = "string", password: SecretString = "string", device: pr_client::DeviceInfo = "DeviceInfo") -> "Promise<EmergencyKit>"
+        |c| c.onboarding().create_account(&link, password, device);
     /// `onboarding().confirm_kit_stored()`.
     "confirmKitStored" fn confirm_kit_stored() -> "Promise<void>"
         |c| c.onboarding().confirm_kit_stored();
-    /// `onboarding().pair_as_new_device(link)`.
-    "pairAsNewDevice" fn pair_as_new_device(link: SecretString = "string") -> "Promise<PairingSession>"
-        |c| c.onboarding().pair_as_new_device(link);
+    /// `onboarding().pair_as_new_device(link, device)`.
+    "pairAsNewDevice" fn pair_as_new_device(link: SecretString = "string", device: pr_client::DeviceInfo = "DeviceInfo") -> "Promise<PairingSession>"
+        |c| c.onboarding().pair_as_new_device(link, device);
     /// `onboarding().confirm_pairing(id, matches)`.
     "confirmPairing" fn confirm_pairing(id: pr_client::PairingId = "string", matches: bool = "boolean") -> "Promise<Status>"
         |c| c.onboarding().confirm_pairing(id, matches);
-    /// `onboarding().login_with_emergency_kit(kit, password)`.
-    "loginWithEmergencyKit" fn login_with_emergency_kit(kit: SecretString = "string", password: SecretString = "string") -> "Promise<Status>"
-        |c| c.onboarding().login_with_emergency_kit(kit, password);
-    /// `onboarding().login_with_recovery_code(kit, code, newPassword)`.
-    "loginWithRecoveryCode" fn login_with_recovery_code(kit: Option<SecretString> = "string | undefined", code: SecretString = "string", new_password: SecretString = "string") -> "Promise<Status>"
-        |c| c.onboarding().login_with_recovery_code(kit, code, new_password);
+    /// `onboarding().login_with_emergency_kit(kit, password, device)`.
+    "loginWithEmergencyKit" fn login_with_emergency_kit(kit: SecretString = "string", password: SecretString = "string", device: pr_client::DeviceInfo = "DeviceInfo") -> "Promise<Status>"
+        |c| c.onboarding().login_with_emergency_kit(kit, password, device);
+    /// `onboarding().login_with_recovery_code(newDevice, code, newPassword)`.
+    "loginWithRecoveryCode" fn login_with_recovery_code(new_device: Option<pr_client::NewDevice> = "NewDevice | undefined", code: SecretString = "string", new_password: SecretString = "string") -> "Promise<Status>"
+        |c| c.onboarding().login_with_recovery_code(new_device, code, new_password);
 
     /// `account().unlock_methods()`.
     "unlockMethods" fn unlock_methods() -> "Promise<UnlockMethods>"
