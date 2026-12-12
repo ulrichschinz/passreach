@@ -66,6 +66,9 @@ loopback by the **browser under test only**; the system resolver,
   certificate in the profile or run with an automation option that ignores
   certificate errors. A PAC file that sends `*.test` to `127.0.0.1` also
   works.
+  Verified on 2026-12-12 with Playwright's Firefox 162 (macOS wrapper from
+  `tools/playwright-firefox-macos/`, ADR 0008): with only this pref set, all
+  101 pages load and report the expected `isSecureContext`.
 
 | Port | Scheme | Use |
 |---|---|---|
