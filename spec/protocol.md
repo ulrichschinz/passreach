@@ -1128,7 +1128,10 @@ identity.
      stored passwords. The fill record (tab, frame, origin, X, and digests of the filled
      password and of X's username under a random key that never leaves memory) lives only
      in the background's memory, ends with the login flow and at most 5 minutes after the
-     fill, and applies also when the vault has locked since the fill.
+     fill, and applies also when the vault has locked since the fill. With an in-page hint
+     this tells the page whether a submitted username equals X's (accepted: the page
+     already holds X's password). A fill record is used up by the first login submission
+     it covers (SCR-03 round 4).
      (b) **"Never for this site":** the origin is on the account's "never for this site"
      list. The check always uses a locked-readable copy of that list, the hashed origins
      (`H` of the serialized origin), kept in `storage.session` (memory only, never on
