@@ -275,7 +275,7 @@ Bodies sind CBOR (`application/cbor`). Fehler: HTTP-Status + `{code: text, detai
 | `GET /v1/audit?after=` | Token | → `{events[]}` | — |
 | Phase 4: `GET/POST /v1/vaults/{id}/members`, `GET/POST /v1/vaults/{id}/grants`, `GET /v1/contacts/{account_id}` | Token | Mitglieder-Log, Schlüssel-Grants, Visitenkarte | — |
 
-Rate-Limits (Standard, konfigurierbar): unauthentifiziert 30/min je Quelle; `auth/*` 10/min je **Paar (Gerät, Quelle)** mit exponentieller Sperre bis 15 min (so kann ein fremder Tailnet-Teilnehmer kein Gerät aussperren); authentifiziert 600/min je Gerät.
+Rate-Limits (Standard, konfigurierbar): unauthentifiziert 30/min je Quelle, ausgenommen die unauthentifizierten `auth/*`-Endpunkte und `POST /v1/account/restore`: sie sind **nur** je **Paar (Gerät bzw. Konto, Quelle)** begrenzt, 10/min mit exponentieller Sperre bis 15 min (so kann niemand, der dieselbe Quelle teilt — Subnet-Router, derselbe Rechner, Reverse-Proxy —, ein Gerät aussperren); authentifiziert 600/min je Gerät. Anfragen, deren Token die Authentisierung nicht besteht, zählen in einen eigenen Fehlschlag-Topf je Quelle (30/min); solange eine Quelle darüber liegt, bekommen nur solche Anfragen `429` statt `401`; eine Anfrage mit gültigem Token trifft nie ein Limit je Quelle (SCR-03, Korrekturrunde 2; `spec/api.md` §1.6).
 **Quelle** ist die Adresse der Gegenstelle. Hinter `tailscale serve` (Einstellung `trusted_proxy = "tailscale-serve"`, nur wirksam für Verbindungen über den Unix-Socket) wird sie aus `X-Forwarded-For` gelesen; in allen anderen Fällen wird dieser Header ignoriert.
 
 ## 9. Label-Register

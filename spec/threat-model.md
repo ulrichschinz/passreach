@@ -112,6 +112,19 @@ and `state_root` (protocol §6.4); chain and commit hash links exclude signature
 signature malleability cannot create alternative histories (ADR 0101); server responses are
 signed against a pinned key (protocol §10.2, Z6).
 
+(updated, SCR-03 fix round 2) Countermeasures for A3 and A4 that `02` does not list:
+- **Lock-out by a tailnet member (A3, G5):** login (`auth/*`) and restore are rate-limited
+  **only** per (device or account, source) pair, never per source, so another member
+  behind the same address (subnet router, same host, reverse proxy) cannot lock a device
+  out; failed token authentications fill a separate per-source bucket that refuses only
+  requests whose token fails, never a request with a valid token (`api.md` §1.6,
+  protocol §10.3).
+- **Save prompt as a password oracle (A4, also a network attacker who controls a plain-`http` page; Z7):**
+  whether and how the save prompt opens never depends on a comparison with stored
+  passwords, comparisons run only after trusted user input in the password field, and no
+  page-observable behaviour depends on their result (rule "no stored-password oracle",
+  protocol §13).
+
 ## 7. Residual risks (deliberately accepted, publicly documented)
 
 1. **Young PQ implementations:** no independently audited Rust implementation of

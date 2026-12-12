@@ -59,8 +59,9 @@ ServerResponseSigInput = [0, "server-response", method, target, H(request body),
 item) and the `200` event stream of `GET /v1/events` (hints only; every follow-up request
 is signed). Every other status of `GET /v1/events` is a CBOR `ErrorBody`, signed like any
 response (SCR-03 fix round 1). Snapshot pages
-are signed one by one. Signing costs the server 2–4 ms; the unauthenticated rate limit
-(30/min per source) bounds it, and a server MAY answer unauthenticated requests above a
+are signed one by one. Signing costs the server 2–4 ms; the unauthenticated rate limits
+(30/min per source; `auth/*` and restore per (device or account, source) pair, §1.6) bound
+it, and a server MAY answer unauthenticated requests above a
 global signing budget with an unsigned `503 Unavailable`. **Unsigned 503 rule:** a client
 accepts an unsigned response only if it is a `503` to a request without `Authorization`
 (an unauthenticated endpoint); it acts on nothing in it (body and `Retry-After` ignored
@@ -99,16 +100,30 @@ nonce, and requests that cannot be signed at all: §1.7.
 ### 1.6 Rate limits (defaults, configurable)
 | Class | Limit | Key |
 |---|---|---|
-| Unauthenticated (incl. `pairing/{id}/hello`, `GET pairing/{id}`, bootstrap) | 30/min | source |
-| `auth/*` | 10/min, then exponential lock-out up to 15 min | (device or account, source) pair |
-| Authenticated | 600/min | device |
+| Unauthenticated (incl. `POST /v1/accounts`, `pairing/{id}/hello`, `GET pairing/{id}`, bootstrap, paths that name no endpoint), except the next row | 30/min | source |
+| Unauthenticated `auth/*` (`challenge`, `device`, `emergency-kit`, `identity-challenge`, `identity`) and `POST /v1/account/restore` | 10/min, then exponential lock-out up to 15 min | **only** the (device or account, source) pair |
+| Authenticated (Token, Enroll) | 600/min | device (Enroll: the token) |
 | `POST /v1/pairing` | 10/hour (ADR 0115) | device |
+| Failed token authentication (SCR-03 fix round 2) | 30 failures/min | source; refuses only requests whose token fails authentication |
 
 **Source** = peer address. With `trusted_proxy = "tailscale-serve"` and a connection over
 the Unix socket it is taken from `X-Forwarded-For`; otherwise that header is ignored.
-Exceeding a limit → `429 RateLimited` with `Retry-After`. Keying `auth/*` by the pair keeps
-another tailnet member from locking a device out. Every request counts toward its limits,
-whatever its response.
+Exceeding a limit → `429 RateLimited` with `Retry-After`. Every request counts toward its
+limits, whatever its response.
+
+**Nobody sharing a source can lock out another device (SCR-03 fix round 2).** Many devices
+can share one source (a subnet router, one host, a reverse proxy). Therefore:
+- `auth/*` and `POST /v1/account/restore` are limited **only** per (device or account,
+  source) pair (the key is the `device_id` or `account_id` of the body), never per source:
+  another tailnet member behind the same address cannot lock a device out, and a device
+  cannot be locked out of its own login by failures of another device. The global signing
+  budget (§1.3) bounds the load of many pairs from one source.
+- Requests to Token and Enroll endpoints are limited per device after authentication. A
+  request whose token **fails authentication** (it would get `401` in §1.7 step 4: missing,
+  unknown, spent or expired token, or a token of the wrong kind) counts toward the source's
+  **failure bucket**. While the source is over it, such requests get `429` instead of
+  `401`. A request whose token authenticates is **never** affected by the failure bucket or
+  by any per-source limit.
 
 ### 1.7 Request handling and order of checks (SCR-03)
 **Requests a conforming client never sends.** A request whose method is not `GET`, `POST`,
@@ -139,19 +154,21 @@ answer.
 1. Server state and the per-source limit: `503 Unavailable` (standby, maintenance, signing
    budget; unsigned only as in §1.3), then `429 RateLimited` for the per-source limit
    (30/min, §1.6). That limit covers every request to an endpoint without Token or Enroll
-   authentication (also `auth/*` and `POST /v1/account/restore`, which have their
-   per-(device or account, source) limit in addition) and every request to a path that
-   names no endpoint. Requests to Token and Enroll endpoints are limited per device after
-   authentication (step 4); one that fails authentication counts toward the per-source
-   limit, and while the source is over it such requests get `429` here instead of `401`.
+   authentication **except** the unauthenticated `auth/*` endpoints and
+   `POST /v1/account/restore` (limited only per (device or account, source) pair, see
+   below), and every request to a path that names no endpoint. It never applies to Token
+   and Enroll endpoints (step 4).
 2. Nonce → `400 BadRequest`.
 3. Path, method, query and `Content-Type` (§1.1) → `404 NotFound` / `400 BadRequest`; body
    above the configured limit → `413 TooLarge`.
 4. Authentication on Token and Enroll endpoints: a missing, unknown or expired token, or a
    token of the wrong kind (an `enroll_token` anywhere but `POST /v1/account/chain`) →
-   `401 Unauthorized`; a revoked or excluded device → `403 DeviceRevoked`. Then the
-   per-device limits (600/min; `POST /v1/pairing` 10/hour) → `429`. Clients send
-   `Authorization` only to Token and Enroll endpoints; elsewhere the server ignores it.
+   `401 Unauthorized` — or `429 RateLimited` while the source is over its failure bucket
+   (§1.6); every such failure counts toward that bucket. A revoked or excluded device →
+   `403 DeviceRevoked`. Then the per-device limits (600/min; `POST /v1/pairing` 10/hour) →
+   `429`. A request whose token authenticates is never refused by a per-source limit.
+   Clients send `Authorization` only to Token and Enroll endpoints; elsewhere the server
+   ignores it.
 5. Body: deterministic CBOR and closed schema → `400 BadRequest`; a count or size above a
    bound tied to `ServerLimits` → `413 TooLarge` (list below).
 6. **Request rules:** everything that can be checked on the request alone — the entry types
@@ -165,9 +182,10 @@ answer.
 8. Checks against server state, in the order the endpoint's section gives (chain entries:
    `protocol.md` §5.4; commits: §2.7).
 
-Endpoints rate-limited per (device or account, source) — `auth/*` and
-`POST /v1/account/restore` — check that limit as soon as the key is decoded and before any
-check that reveals whether an account, device, nonce or entry exists.
+Endpoints rate-limited per (device or account, source) — the unauthenticated `auth/*`
+endpoints and `POST /v1/account/restore` — check that limit as soon as the key is decoded
+(after step 5) and before any check that reveals whether an account, device, nonce or entry
+exists; they have no per-source limit (§1.6).
 
 **Bounds that give `413 TooLarge`, not `400`.** In the body step (step 5) — the vectors
 mark these `cddl`, because the schema check finds them; the HTTP answer is `TooLarge` (the

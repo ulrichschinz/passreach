@@ -914,8 +914,9 @@ must be destroyed. Within one ASK generation a server can still withhold newer e
   invitation, pairing link or kit). On failure it discards the response:
   **ServerIdentityMismatch**.
 - **Cost:** a signature costs the server about 2–4 ms (ADR 0302 measurements). Unauthenticated
-  requests are limited to 30/min per source (§10.3), which bounds the signing load an
-  anonymous client can cause; servers SHOULD additionally cap the global rate of signed
+  requests are rate-limited (§10.3: 30/min per source; `auth/*` and restore per (device or
+  account, source) pair), which bounds the signing load an anonymous client can cause;
+  servers SHOULD additionally cap the global rate of signed
   unauthenticated responses and answer above it with an unsigned `503`.
 - **Unsigned 503 rule:** a client accepts an unsigned response **only** if its status is
   `503` **and** the request went to an unauthenticated endpoint (no `Authorization`
@@ -927,9 +928,15 @@ must be destroyed. Within one ASK generation a server can still withhold newer e
   of the victim, but cannot decrypt or forge anything.
 
 ### 10.3 Rate limits
-Defaults (configurable): unauthenticated 30/min per source; `auth/*` 10/min per
-**(device, source)** pair with exponential lock-out up to 15 min; authenticated 600/min per
-device; `POST /v1/pairing` 10/hour per device (ADR 0115). The source is the peer address; behind `tailscale serve` (setting
+Defaults (configurable): unauthenticated 30/min per source, except the unauthenticated
+`auth/*` endpoints and `POST /v1/account/restore`, which are limited **only** per
+**(device or account, source)** pair, 10/min with exponential lock-out up to 15 min, so
+that nobody sharing a source (subnet router, same host, reverse proxy) can lock a device
+out; authenticated 600/min per device; `POST /v1/pairing` 10/hour per device (ADR 0115).
+A request whose token fails authentication counts toward a separate per-source failure
+bucket (30/min); while a source is over it, only such requests get `429` instead of `401`;
+a request with a valid token is never refused by a per-source limit (SCR-03 fix round 2,
+`spec/api.md` §1.6). The source is the peer address; behind `tailscale serve` (setting
 `trusted_proxy = "tailscale-serve"`, effective only on the Unix socket) it is read from
 `X-Forwarded-For`, otherwise that header is ignored.
 
