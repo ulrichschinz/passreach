@@ -211,3 +211,11 @@ signed against a pinned key (protocol §10.2, Z6).
     unauthenticated request — also every login — gets `503`, and a device whose session
     token expires cannot log in again until the load stops. Vault content and integrity
     are unaffected; the local replica stays usable (Z11).
+18. **(updated, SCR-03 fix round 3) Snapshot after a long offline time (A1):** a client
+    whose last pull that reached the server head of a vault is at least 89 days old
+    accepts the head of a snapshot after `SnapshotRequired` on trust if its counter is
+    above the client's known head: without the commits in between it cannot check that
+    the head descends from its own. A server that has hidden a fork from that client for
+    so long can join it to the other branch at that point. This is not first-use trust
+    (item 8): the client had a head that the fork contradicts. Within 89 days
+    `SnapshotRequired` is treated as an attack (`SnapshotUnexpected`, protocol §6.7).

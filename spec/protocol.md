@@ -624,19 +624,37 @@ Device-specific settings (timeout, theme) are local only.
   (SCR-03). Commits without records are kept 400 days. A client whose known
   head is older than what is retained gets `410 SnapshotRequired` and loads the snapshot as
   in the next rule.
-- **Snapshot after `SnapshotRequired` (SCR-03 fix round 2).** A client pages commits as usual
-  however long it was offline (also after more than 90 days) and loads a vault's snapshot
-  **only** when the server answers `SnapshotRequired`. It checks the snapshot as in §6.5 and
-  its head commit against the client's known head `[k, h]`: the head counter must be
-  **above `k`**, or equal to `k` with the hash `h`. A counter below `k` → the ancestor check
-  of §6.9 (ServerBehind if the hash equals the commit the client holds at that counter,
-  else ServerUntrusted); counter `k` with another hash → ServerUntrusted (`CommitFork`).
-  (Whether a head above `k` descends from `[k, h]` cannot be checked without the missing
-  commits; that is the first-use trust of §6.5.) The outbox is then merged item by item
-  (§7.2) into the snapshot state: **three-way against the locally kept base revision** if
-  the client still has it (it keeps the last 10 revisions per item, below), **else without
-  base**; an outbox change to an item that is no longer in the state is a re-creation
-  (§6.1).
+- **Snapshot after `SnapshotRequired` (SCR-03 fix rounds 2 and 3).** A client pages commits
+  as usual however long it was offline (also after more than 90 days) and loads a vault's
+  snapshot **only** when the server answers `SnapshotRequired`. An honest server never
+  needs a snapshot within 90 days: it keeps commits 400 days and every superseded record
+  at least 90 days after the commit that superseded it. The client therefore records per
+  vault, by its own clock, the time of its **last pull that reached the server head** (a
+  commits page that ended at the head it carried, or an empty page at it), and with its
+  known head `[k, h]`:
+  1. If that pull is **less than 89 days** old (one day of margin for clocks),
+     `SnapshotRequired` is a violation: ServerUntrusted (`SnapshotUnexpected`); the client
+     loads no snapshot.
+  2. Otherwise it loads the snapshot and checks it as in §6.5 and its head commit against
+     `[k, h]`: the head counter must be **above `k`**. A head equal to `[k, h]` is a
+     violation (the server said it no longer holds what follows `k`, yet its head is `k`):
+     ServerUntrusted (`SnapshotUnexpected`). Counter `k` with another hash →
+     ServerUntrusted (`CommitFork`). A counter below `k` → the ancestor check of §6.9
+     (ServerBehind if the hash equals the commit the client holds at that counter, else
+     ServerUntrusted).
+  3. Whether a head above `k` descends from `[k, h]` cannot be checked without the missing
+     commits, so the client accepts it **on trust**. This is not the first-use trust of
+     §6.5 — the client has a known head that a fork would contradict — but a residual risk
+     (`spec/threat-model.md` §7): a server that has hidden a fork from this client for at
+     least 89 days can join it to the other branch here.
+  4. If the head moves while the client pages the snapshot (`spec/api.md` §1.8), it starts
+     again, **at most 5 times in a row** with jitter (as §6.3); then it stops, keeps its
+     local state usable, shows "try again later" and tries again at the next sync.
+
+  The outbox is then merged item by item (§7.2) into the snapshot state: **three-way
+  against the locally kept base revision** if the client still has it (it keeps the last
+  10 revisions per item, below), **else without base**; an outbox change to an item that
+  is no longer in the state is a re-creation (§6.1).
 - The client keeps the last 10 revisions per item locally (configurable) for history and
   restore; the server guarantees 90 days only. Password history is part of the item.
 
@@ -686,6 +704,13 @@ Clients keep their verified commits (without old records) and chain entries for 
   that predates a rotation or a password change.
 - If the server head is **not** an ancestor (different hash at equal counter), the state is
   ServerUntrusted.
+- **Gap after a snapshot (SCR-03 fix round 3).** After loading a snapshot with head `H`
+  over its known head `k` (§6.7), the client holds its own commits up to `k` and the
+  snapshot head, but not the commits `k + 1 … H − 1`. If the server later reports a head
+  whose counter `c` lies in that gap (`k < c < H`), the client cannot run the ancestor
+  check: the vault is **Restoring** — it waits until a device that holds commit `c` and
+  the commits after it re-uploads them — never ServerUntrusted on that ground alone. A
+  head at or below `k`, or at `H`, is checked as above.
 - **Deliberate re-anchoring** (“take over server state”) requires the master password,
   shows how many local changes would be lost (they are first saved as an encrypted export)
   and writes an audit event. Never automatic. It **MUST refuse** a server branch that

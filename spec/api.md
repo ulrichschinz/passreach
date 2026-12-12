@@ -276,7 +276,9 @@ minimum** (for example a blob size below 584), is `400 BadRequest`.
 - Snapshot: `next` is the item id of the **last record delivered** when more records
   follow, else `null`; a page with `next ≠ null` holds at least one record. The next page
   is requested with `after = next`. If `head_commit` differs from the first page's, the
-  head moved: the client starts again without `after` (vector rule `snapshot-cursor`).
+  head moved: the client starts again without `after` (vector rule `snapshot-cursor`), at
+  most 5 times in a row with jitter; then it stops, keeps its local state and tries again
+  at the next sync (`protocol.md` §6.7, SCR-03 fix round 3).
 - Audit: ids are unique and ascending but may have gaps (retention). `after` below the
   oldest retained id starts at the oldest retained event; it is not an error.
 
@@ -579,7 +581,9 @@ page size (key 8) is capped, never an error; without it the page size applies. `
 or beyond the head → empty page with the server's head (§1.8; ServerBehind detection).
 **`SnapshotRequired`** when the server no longer holds commit `after + 1`, or no longer
 holds a record that this page must carry (a superseded record past its retention,
-`protocol.md` §6.7); never when `after` is at or beyond the head. Errors:
+`protocol.md` §6.7); never when `after` is at or beyond the head. An honest server never
+answers `SnapshotRequired` to a client that reached its head less than 90 days ago; such
+a client treats it as ServerUntrusted (`SnapshotUnexpected`, 89 days by its own clock). Errors:
 `SnapshotRequired` (410), `Forbidden`, `NotFound`, `BadRequest`.
 
 **`GET /v1/vaults/{vault_id}/snapshot?after=<item_id hex>`** — auth: Token
@@ -589,9 +593,11 @@ cursor is exclusive: without `after` the first page; `next` is the item id of th
 record delivered when more follow, else `null`, and the following page is requested with
 `after = next` (§1.8). (SCR-03 renamed the parameter from `page` and settled the exclusive
 reading the vectors already used.) If the head moves between pages the client starts
-again. A client with a known head loads the snapshot only after `SnapshotRequired` and
-checks the head commit against its known head (`protocol.md` §6.7: counter above it, or
-equal with the same hash). Errors: `Forbidden`, `NotFound`.
+again (at most 5 times in a row, §1.8). A client with a known head loads the snapshot
+only after `SnapshotRequired`, and only if its last pull that reached the server head is
+at least 89 days old by its own clock (else `SnapshotRequired` is ServerUntrusted,
+`SnapshotUnexpected`); the head commit's counter must be above its known head
+(`protocol.md` §6.7, SCR-03 fix round 3). Errors: `Forbidden`, `NotFound`.
 
 **`POST /v1/vaults/{vault_id}/commits`** — auth: Token
 `CommitPushRequest {1: commit (SignedCommit), 2: records ([Record] ≤ 500, exactly the ops)}`

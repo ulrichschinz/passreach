@@ -25,7 +25,7 @@ Two kinds of errors exist:
 | `AlreadySet` | 409 | The object exists and the request is not a byte-identical repeat: pairing mailbox id held by another device, another hello or hand-over already stored, a chunk for a completed blob | Pairing: abort, start again; blob: the upload is complete, call `complete` | pairing, blob chunks |
 | `InviteUsed` | 409 | Invitation already consumed by another request (a byte-identical repeat of the consuming request gets `200` with the same response, also after the invitation's expiry, while the server keeps the request hash, `api.md` §2.2) | Ask the admin for a new one | `POST /v1/accounts` |
 | `Expired` | 410 | Pairing mailbox expired (10 min) | Start pairing again | pairing |
-| `SnapshotRequired` | 410 | The server no longer holds commit `after + 1`, or a record the page must carry (retention, `protocol.md` §6.7); never for `after` at or beyond the head | Load the snapshot and check its head against the known head; merge the outbox three-way against the locally kept base, else without base (`protocol.md` §6.7) | `GET /v1/vaults/{id}/commits` |
+| `SnapshotRequired` | 410 | The server no longer holds commit `after + 1`, or a record the page must carry (retention, `protocol.md` §6.7); never for `after` at or beyond the head; never needed by a client that reached the head less than 90 days ago | If the client's last pull that reached the server head is less than 89 days old by its own clock: ServerUntrusted (`SnapshotUnexpected`). Else load the snapshot; its head counter must be above the known head (equal head: `SnapshotUnexpected`; same counter, other hash: `CommitFork`; lower: ancestor check); at most 5 restarts when the head moves; merge the outbox three-way against the locally kept base, else without base (`protocol.md` §6.7) | `GET /v1/vaults/{id}/commits` |
 | `Gone` | 410 | Requested base record no longer retained (at least 90 days after it was superseded or purged) or never stored | Merge without base | `GET /v1/vaults/{id}/records/...` |
 | `TooLarge` | 413 | An upper limit was exceeded: body above the configured limit (up to the protocol ceiling; above it the server only closes, `api.md` §1.7), records per commit, commit bytes, sealed body above the protocol maximum, blob size above the blob size of a file of the attachment limit (key 4) or above 104 989 256, chunk length, restore entries — also where the schema bounds the same value; chain length (a state check after the link to the head). Never for a value below its minimum (`BadRequest`) | Split (commits, restore) or refuse (attachments) | commits, vaults, accounts, blobs, chain, restore, any body |
 | `HashMismatch` | 422 | Blob SHA-512 does not match the uploaded bytes | Upload again | `POST /v1/blobs/{id}/complete` |
@@ -65,7 +65,7 @@ Rules:
 |---|---|---|---|
 | `ServerUntrusted` | vault or account | Commit or chain verification fails (`protocol.md` §5.5, §6.4 steps 1–6); an empty chain, bootstrap or commits page whose head is above the client's `after` (`ChainGap`, `CommitGap`; `api.md` §1.8); fork (different hash at equal counter/seq); record does not match `ops`; snapshot `state_root` mismatch; `device_revoke` limits violated | Take over nothing more; local state stays usable; clear message with the sub-code below |
 | `ServerBehind` | vault or account | Server head is an ancestor of the local head (§6.9) | Re-upload missing commits/entries; normal operation continues |
-| `Restoring` | vault | ServerBehind, but this client lacks records another device has | Wait for another device; local state usable |
+| `Restoring` | vault | ServerBehind, but this client lacks records another device has; or a server head inside the gap a snapshot load left (`k < c < H`, `protocol.md` §6.9), which the client cannot check | Wait for another device; local state usable; never ServerUntrusted on that ground alone |
 | `ServerIdentityMismatch` | server | Response signature missing or invalid, or `H(srv_sig_pub)` ≠ pinned `server_id` | Discard the response; stop syncing; show |
 | `Damaged` | item | A record of a validly signed commit does not open or is not a valid `ItemBody` | Mark item “damaged (by device X)”; previous revision stays usable; chain continues |
 | `GrantRejected` | account | A rotation grant fails the checks of `protocol.md` §8.2 (including an epoch that is not the latest or not higher than the device's) | Discard; show; keep old keys until a valid grant arrives |
@@ -81,4 +81,7 @@ Sub-codes of `ServerUntrusted`, shown to the user and in diagnostics:
 `ChainCurrentIk` (signed by an IK that is not current), `ChainExcludedDevice` (a device
 revoked or left off `rotation_begin.remaining` signs), `ChainDeviceReused`,
 `ChainRotationOrder`, `HeadHash` (head hash does not match the last entry/commit),
-`SnapshotAuthor` (head commit of a snapshot fails the author checks).
+`SnapshotAuthor` (head commit of a snapshot fails the author checks),
+`SnapshotUnexpected` (`SnapshotRequired` to a client whose last pull that reached the
+server head is less than 89 days old, or a snapshot head equal to the client's known
+head; SCR-03 fix round 3).
