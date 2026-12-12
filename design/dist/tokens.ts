@@ -16,7 +16,6 @@ export const themes = {
     "brass": "#F2B03D",
     "brass.on": "#1A1206",
     "brass.ink": "#F2B03D",
-    "brass.line": "#F2B03D",
     "patina": "#5FD4B3",
     "vermilion": "#FF6B57",
     "dusk": "#9DBBFF",
@@ -34,7 +33,6 @@ export const themes = {
     "brass": "#F2B03D",
     "brass.on": "#1A1206",
     "brass.ink": "#8A5000",
-    "brass.line": "#8A5000",
     "patina": "#0A6B57",
     "vermilion": "#B42A18",
     "dusk": "#2F4FB8",
@@ -199,19 +197,19 @@ export const contrastPairs = {
       "ratio": 3.21
     },
     {
-      "fg": "brass.line",
+      "fg": "brass.ink",
       "bg": "bg.canvas",
       "kind": "graphic",
       "ratio": 9.99
     },
     {
-      "fg": "brass.line",
+      "fg": "brass.ink",
       "bg": "bg.surface",
       "kind": "graphic",
       "ratio": 9.3
     },
     {
-      "fg": "brass.line",
+      "fg": "brass.ink",
       "bg": "bg.raised",
       "kind": "graphic",
       "ratio": 8.32
@@ -387,19 +385,19 @@ export const contrastPairs = {
       "ratio": 3.02
     },
     {
-      "fg": "brass.line",
+      "fg": "brass.ink",
       "bg": "bg.canvas",
       "kind": "graphic",
       "ratio": 5.83
     },
     {
-      "fg": "brass.line",
+      "fg": "brass.ink",
       "bg": "bg.surface",
       "kind": "graphic",
       "ratio": 6.4
     },
     {
-      "fg": "brass.line",
+      "fg": "brass.ink",
       "bg": "bg.raised",
       "kind": "graphic",
       "ratio": 5.34
@@ -431,4 +429,4 @@ export const sigilStrokes = ["#15110D","#15110D","#15110D","#15110D","#15110D","
 export const fontSizes = {"xs":12,"sm":13,"md":14,"lg":16,"xl":20,"2xl":28,"3xl":40} as const;
 export const space = {"1":4,"2":8,"3":12,"4":16,"6":24,"8":32} as const;
 export const radius = {"control":10,"card":14,"chip":9999,"sigil":"28%","key":4} as const;
-export const motion = {"state":120,"layer":200,"unfold":320,"curve":"cubic-bezier(.2,.8,.2,1)"} as const;
+export const motion = {"state":120,"layer":200,"unfold":320,"tick":250,"toast":30000,"curve":"cubic-bezier(.2,.8,.2,1)"} as const;

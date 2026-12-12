@@ -177,7 +177,7 @@ tiles.forEach((t, i) => {
 const motion = plain(tokens.motion).filter(([k]) => k !== "curve");
 for (const [k, v] of motion) base.push(`  --pr-motion-${k}: ${v}ms;`);
 base.push(`  --pr-motion-curve: ${tokens.motion.curve};`);
-const reduced = motion.map(([k]) => `  --pr-motion-${k}: 0ms;`).join("\n");
+const reduced = motion.filter(([k]) => k !== "toast").map(([k]) => `  --pr-motion-${k}: 0ms;`).join("\n");
 
 // REUSE-IgnoreStart
 const header = (comment) =>

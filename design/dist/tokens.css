@@ -43,7 +43,7 @@
   --pr-shadow-float: 0 8px 24px rgba(0, 0, 0, 0.35);
   --pr-focus-width: 2px;
   --pr-focus-offset: 2px;
-  --pr-focus-color: var(--pr-brass-line);
+  --pr-focus-color: var(--pr-brass-ink);
   --pr-size-control: 40px;
   --pr-size-control-compact: 32px;
   --pr-size-icon: 20px;
@@ -53,6 +53,7 @@
   --pr-size-vault-two-column: 720px;
   --pr-size-dialog-width: 340px;
   --pr-size-large-cell: 40px;
+  --pr-size-plate-min: 512px;
   --pr-sigil-size-list: 20px;
   --pr-sigil-size-row: 32px;
   --pr-sigil-size-detail: 56px;
@@ -85,6 +86,8 @@
   --pr-motion-state: 120ms;
   --pr-motion-layer: 200ms;
   --pr-motion-unfold: 320ms;
+  --pr-motion-tick: 250ms;
+  --pr-motion-toast: 30000ms;
   --pr-motion-curve: cubic-bezier(.2,.8,.2,1);
 }
 
@@ -102,7 +105,6 @@
   --pr-brass: #F2B03D;
   --pr-brass-on: #1A1206;
   --pr-brass-ink: #F2B03D;
-  --pr-brass-line: #F2B03D;
   --pr-patina: #5FD4B3;
   --pr-vermilion: #FF6B57;
   --pr-dusk: #9DBBFF;
@@ -123,7 +125,6 @@
     --pr-brass: #F2B03D;
     --pr-brass-on: #1A1206;
     --pr-brass-ink: #8A5000;
-    --pr-brass-line: #8A5000;
     --pr-patina: #0A6B57;
     --pr-vermilion: #B42A18;
     --pr-dusk: #2F4FB8;
@@ -144,7 +145,6 @@
   --pr-brass: #F2B03D;
   --pr-brass-on: #1A1206;
   --pr-brass-ink: #8A5000;
-  --pr-brass-line: #8A5000;
   --pr-patina: #0A6B57;
   --pr-vermilion: #B42A18;
   --pr-dusk: #2F4FB8;
@@ -156,6 +156,7 @@
     --pr-motion-state: 0ms;
     --pr-motion-layer: 0ms;
     --pr-motion-unfold: 0ms;
+    --pr-motion-tick: 0ms;
   }
 }
 
@@ -163,4 +164,5 @@
   --pr-motion-state: 0ms;
   --pr-motion-layer: 0ms;
   --pr-motion-unfold: 0ms;
+  --pr-motion-tick: 0ms;
 }

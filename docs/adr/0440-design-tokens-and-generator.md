@@ -25,15 +25,22 @@ live, or how the theme is chosen.
   `"papier"` on any element overrides it for that subtree, so both themes can
   be shown side by side. Each block also sets `color-scheme`.
 - Motion: all durations are variables; under `prefers-reduced-motion` or
-  below `data-motion="reduce"` they are 0 ms. Components that change form
+  below `data-motion="reduce"` they are 0 ms (except `motion.toast`). Components that change form
   under reduced motion (the Docht becomes a number) read the same signal.
 - Font sizes are emitted in `rem` so the user's text-size setting applies
   (200 % requirement, `07` §3); spacing, radii and line widths stay in px.
+  The root element is never given a font size by the components (the
+  first version shrank all type by 12.5 % through `html[data-theme]`;
+  a test now measures root, body, button and key sizes in every theme
+  mode).
 - Additions beyond `09`, all derived, none a new hue: `brass.ink` in Nacht
-  (= brass) and `brass.line` (ADR 0443) so both themes have the same names;
-  `scrim` per theme for the dialog backdrop; `radius.key` 4 px for key caps;
-  `size.*` for control heights, icon size, popup size; `line.*` widths
-  (1 px hair, 2 px thread, 3 px selected bar).
+  (= brass) so both themes have the same names (ADR 0443); `scrim` per
+  theme for the dialog backdrop; `radius.key` 4 px; `size.*` for control
+  heights, icon size, popup size and pattern-book columns; `line.*` widths
+  (1 px hair, 2 px thread, 3 px selected band); `motion.tick` (250 ms, the
+  Docht's step) and `motion.toast` (30 s, how long the copy slip and its
+  Docht stay; the only duration not zeroed under reduced motion, because it
+  is a time span, not a movement).
 - Terminal: truecolour hex/RGB, the nearest xterm-256 index (CIELAB
   distance, cube and grey ramp only, since 0–15 belong to the user's
   terminal theme) and a hand-chosen semantic ANSI-16 index per theme.
