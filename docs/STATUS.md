@@ -20,7 +20,7 @@ States: `open` · `building` · `in critique` · `done`. Dates are ISO.
 |---|---|---|---|---|
 | F-00 Tools | building | – | | 2026-12-11 |
 | F-01 Repo and CI | done (merged) | 3 | Round-3 Major (third-party licence globs) fixed by the coordinator and verified with the critic's test. Open: push, first CI run, branch protection, DCO (owner); `vectors`/`soak` placeholders | 2026-12-12 |
-| F-02 Spec draft | done (merged) | 4 | 134 structures, 199 valid / 1014 invalid vectors; `02` §6 confirmed except BW08/09 (Phase 4). After 4 rounds the coordinator decided to merge with the round-4 restore findings specified; remaining items owned by later packages are listed in SCR-01. Not yet frozen (G0) | 2026-12-12 |
+| F-02 Spec draft | done (merged) | 4 + 4 | 134 structures, 204 valid / 1029 invalid vectors; SCR-01, SCR-02 and SCR-03 applied (SCR-03 after four critique rounds of its own). Not yet frozen (G0): a second spec job collects SCR-04/05/06 and the C-01/C-02 spec points | 2026-12-12 |
 | F-03a ML-KEM primary | done (merged) | 2 | libcrux-ml-kem primary, portable-only on native (NEON gate in `spikes/f03a/ci/`); ml-kem oracle. Open: x86_64/Android builds, KeyGen timing, T1 follow-up before any fallback A (ADR 0301) | 2026-12-12 |
 | F-03b Composite signature | done (merged) | 2 | Coverage of the spike glue 82.99 % (C-01 must reach 90 %); C-01 requirements in ADR 0302 | 2026-12-11 |
 | F-03c seal_to | done (merged) | 3 | HPKE variant A on an own `hpke::Kem` over libcrux; gates 1 and 3 for that `Kem` are C-01 obligations (ADR 0303) | 2026-12-11 |
@@ -62,13 +62,16 @@ Collects every change to `08` coming from the spikes: ADR 0302 (signature-free h
 
 Cross-document amendments still to apply (from the F-03c critique round 2): ADR 0111 / `spec/protocol.md` §8.2 must require that a rotation grant's epoch is the latest `identity_rotate` in the verified chain and higher than the device's current epoch; ADR 0301 now states the 32-byte hybrid seed (done).
 
-## Spec change package SCR-03 (critique round 3, branch f02b-spec-clarifications)
+## Spec change packages SCR-02 and SCR-03 (applied, merged 2026-12-12)
 
-`docs/scr/SCR-03-api-edge-cases.md` and ADR 0123: 17 API edge cases decided; SCR-02 applied to `04`/`07`/`08`; round-1 findings fixed (retry rules, signed event-stream errors, blob authorization, lookalike save prompt not opened automatically). Vectors: 204 valid / 1029 invalid; genesis-commit bytes changed, so F-05 and C-02 take the new set after the merge. Fix round 2 done (save prompt independent of stored passwords, rate limits per device and source, consistent reads, snapshot rule, fresh item id on re-creation); critique round 3 running. Further proposals on spike branches: SCR-04 (field mark and popup, F-03h), SCR-05 (passkey PRF unlock, F-03i), SCR-06 (extension key holding, F-03g).
+- `docs/scr/SCR-02-matching-and-fill-rules.md` (ADRs 0202-0207) is applied to `04`, `07`, `08` and mirrored in `spec/protocol.md` §13.
+- `docs/scr/SCR-03-api-edge-cases.md` with ADR 0123: 17 API edge cases plus the findings of four critique rounds (retry rules, signed event-stream errors, blob authorization, rate limits per device and source with a failure bucket and a signing budget, consistent reads, snapshot rules incl. `SnapshotUnexpected`, fresh item id on re-creation, save prompt rule `prompt-no-oracle`). After four rounds the coordinator merged with the round-4 wording fixes, each checked against the requested text. Vectors: 134 structures, 204 valid, 1029 invalid; the bytes of all vectors with genesis commits changed.
+- SCR-03 ends with change lists that are now work items: F-05 (19 items), S-xx, F-04, C-03/C-06, C-02, C-12, T-01, E-03, E-06, C-08, T-03/T-03b/T-04 (expectation format version 2; nine cases change).
+- Owner decision pending: save prompt option A or B (B is in the spec).
 
-## Spec change package SCR-02
+## Spec proposals not yet applied (on spike branches)
 
-`docs/scr/SCR-02-matching-and-fill-rules.md` (ADRs 0202–0207): matching and fill rules for C-08, E-05, E-06. Apply to `04`/`07`/`08` before E-05 starts.
+SCR-04 field mark and popup (F-03h), SCR-05 passkey PRF unlock (F-03i, on hold), SCR-06 extension key holding (F-03g). Further spec points for a second spec job before G0: from C-01 (KDF memory 256 MiB in §4.1, AAD length cap, CDDL caps of `SealedTo.sealed` and `AeadSealed.ct`, prefix rule, signature length wording, DIT finding for the threat model) and from C-02 (ADR 0528: response byte limits, id-map limit, `rule_id` on every rule vector, one rule per rule vector, cddl tool defects, writer guidance), plus F-04's two protocol questions (pairing reject message; device id on recovery login).
 
 ## Orchestration note
 
