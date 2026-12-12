@@ -1,0 +1,85 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "app.notiz.test/login",
+  "title": "Notiz: login rendered by a hand-written component runtime, fetch, then history.pushState to /notes",
+  "description": "The whole view is built by script into #root; ids look generated (\":r1:\"). After the fetch the login view is replaced and the URL becomes /notes (reload works via _routes.json).",
+  "kind": "form",
+  "categories": [
+    "login-spa",
+    "login-classic",
+    "submit-fetch",
+    "submit-button",
+    "autocomplete-present"
+  ],
+  "language": "en",
+  "served": {
+    "origin": "https://app.notiz.test:47443",
+    "path": "/login.html"
+  },
+  "render": "scripted",
+  "renderNote": "Fields are created by script on load; the login view is removed after a successful fetch.",
+  "fields": [
+    {
+      "id": "user",
+      "css": "input[name=\"email\"]",
+      "classification": "username",
+      "visible": true,
+      "presence": "scripted"
+    },
+    {
+      "id": "pass",
+      "css": "input[name=\"password\"]",
+      "classification": "password",
+      "visible": true,
+      "presence": "scripted"
+    }
+  ],
+  "fill": [
+    {
+      "item": "login.notiz",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "user": "username",
+        "pass": "password"
+      },
+      "note": "The fill must dispatch input events so the page state receives the values."
+    }
+  ],
+  "submit": [
+    {
+      "id": "spa-login",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "lena.vogt@example.test"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Typed-Notiz-551"
+        },
+        {
+          "do": "click",
+          "css": "button[type=\"submit\"]"
+        },
+        {
+          "do": "waitFor",
+          "css": "#notes-view"
+        }
+      ],
+      "detection": "history-navigation",
+      "prompt": {
+        "type": "save",
+        "origin": "https://app.notiz.test:47443",
+        "username": "lena.vogt@example.test",
+        "password": "Typed-Notiz-551"
+      },
+      "note": "fetch, then pushState to /notes; the password field disappears at the same moment."
+    }
+  ]
+}

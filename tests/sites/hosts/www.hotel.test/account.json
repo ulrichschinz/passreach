@@ -1,0 +1,92 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "www.hotel.test/account",
+  "title": "Hotel chain: login in a same-origin srcdoc iframe, labels as nearby text, Enter submits",
+  "description": "A srcdoc frame without sandbox inherits the origin of the page. The fields have no label element, placeholder or aria-label: only text in a span above each.",
+  "kind": "form",
+  "categories": [
+    "iframe-same-origin",
+    "login-classic",
+    "submit-enter",
+    "autocomplete-missing",
+    "label-nearby-text"
+  ],
+  "language": "en",
+  "served": {
+    "origin": "https://www.hotel.test:47443",
+    "path": "/account.html"
+  },
+  "render": "static",
+  "frames": {
+    "signin": {
+      "path": [
+        "#signin-frame"
+      ],
+      "origin": "https://www.hotel.test:47443",
+      "sandbox": false,
+      "presence": "static"
+    }
+  },
+  "fields": [
+    {
+      "id": "user",
+      "frame": "signin",
+      "css": "input[name=\"guest_email\"]",
+      "classification": "username",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "pass",
+      "frame": "signin",
+      "css": "input[name=\"guest_pw\"]",
+      "classification": "password",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "item": "login.hotel",
+      "level": "hit",
+      "frame": "signin",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "user": "username",
+        "pass": "password"
+      }
+    }
+  ],
+  "submit": [
+    {
+      "id": "enter",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "amelia.hart@example.test"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Typed-Hotel-9"
+        },
+        {
+          "do": "press",
+          "field": "pass",
+          "key": "Enter"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "origin": "https://www.hotel.test:47443",
+        "username": "amelia.hart@example.test",
+        "password": "Typed-Hotel-9"
+      }
+    }
+  ]
+}

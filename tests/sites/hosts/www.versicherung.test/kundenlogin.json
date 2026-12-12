@@ -1,0 +1,91 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "www.versicherung.test/kundenlogin",
+  "title": "Insurance customer area: login form in a same-origin iframe (src)",
+  "description": "The frame document comes from the same origin, so no frame confirmation is needed; the fill targets the frame because the fields are there.",
+  "kind": "form",
+  "categories": [
+    "iframe-same-origin",
+    "login-classic",
+    "submit-button",
+    "autocomplete-present"
+  ],
+  "language": "de",
+  "served": {
+    "origin": "https://www.versicherung.test:47443",
+    "path": "/kundenlogin.html"
+  },
+  "render": "static",
+  "frames": {
+    "login": {
+      "path": [
+        "#login-rahmen"
+      ],
+      "origin": "https://www.versicherung.test:47443",
+      "sandbox": false,
+      "presence": "static"
+    }
+  },
+  "fields": [
+    {
+      "id": "user",
+      "frame": "login",
+      "css": "#vn",
+      "classification": "username",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "pass",
+      "frame": "login",
+      "css": "#vn-pw",
+      "classification": "password",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "item": "login.versicherung",
+      "level": "hit",
+      "frame": "login",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "user": "username",
+        "pass": "password"
+      }
+    }
+  ],
+  "submit": [
+    {
+      "id": "login",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "VN-55210934"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Getippt-Polizze-3"
+        },
+        {
+          "do": "click",
+          "frame": "login",
+          "css": "#vn-login button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "origin": "https://www.versicherung.test:47443",
+        "username": "VN-55210934",
+        "password": "Getippt-Polizze-3"
+      }
+    }
+  ]
+}

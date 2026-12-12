@@ -1,0 +1,86 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "konto.nordufer.test/login",
+  "title": "Bank moved to a new registrable domain: the stored item is for banking.bank.test",
+  "description": "konto.nordufer.test and banking.bank.test share no registrable domain, so login.bank is \"Kein Bezug\" here (docs/08 §6), even though the page says it is the same bank.",
+  "kind": "form",
+  "categories": [
+    "login-classic",
+    "match-unrelated",
+    "submit-button",
+    "autocomplete-present"
+  ],
+  "language": "de",
+  "served": {
+    "origin": "https://konto.nordufer.test:47443",
+    "path": "/login.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "user",
+      "css": "#nb-user",
+      "classification": "username",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "pass",
+      "css": "#nb-pin",
+      "classification": "password",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "item": "login.bank",
+      "level": "unrelated",
+      "outcome": "fill",
+      "confirmation": {
+        "reason": "unrelated-host",
+        "mustName": [
+          "konto.nordufer.test",
+          "banking.bank.test"
+        ]
+      },
+      "values": {
+        "user": "username",
+        "pass": "password"
+      },
+      "note": "Only through the search, with the warning naming both hosts in full; no quick \"merken\"."
+    }
+  ],
+  "submit": [
+    {
+      "id": "login",
+      "existing": "same",
+      "item": "login.bank",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "48213907"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Tk3#bank-Harbor-19"
+        },
+        {
+          "do": "click",
+          "css": "form button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "origin": "https://konto.nordufer.test:47443",
+        "username": "48213907",
+        "password": "Tk3#bank-Harbor-19"
+      },
+      "note": "The stored item belongs to another origin; for this origin the login is new. Never an update of login.bank."
+    }
+  ]
+}

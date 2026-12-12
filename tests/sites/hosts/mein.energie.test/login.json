@@ -1,0 +1,88 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "mein.energie.test/login",
+  "title": "Energy supplier: login form in a declarative closed shadow root, placeholders only, Enter submits",
+  "description": "The closed root cannot be reached through element.shadowRoot; Enter triggers implicit submission.",
+  "kind": "form",
+  "categories": [
+    "shadow-closed",
+    "login-classic",
+    "submit-enter",
+    "autocomplete-missing",
+    "label-placeholder-only"
+  ],
+  "language": "de",
+  "served": {
+    "origin": "https://mein.energie.test:47443",
+    "path": "/login.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "user",
+      "shadow": [
+        "energie-login"
+      ],
+      "shadowMode": "closed",
+      "css": "input[name=\"kundennummer\"]",
+      "classification": "username",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "pass",
+      "shadow": [
+        "energie-login"
+      ],
+      "shadowMode": "closed",
+      "css": "input[name=\"kennwort\"]",
+      "classification": "password",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "item": "login.energie",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "user": "username",
+        "pass": "password"
+      }
+    }
+  ],
+  "submit": [
+    {
+      "id": "enter",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "EN-7734120"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Getippt-Strom-12"
+        },
+        {
+          "do": "press",
+          "field": "pass",
+          "key": "Enter"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "origin": "https://mein.energie.test:47443",
+        "username": "EN-7734120",
+        "password": "Getippt-Strom-12"
+      },
+      "note": "Implicit submission by Enter fires a submit event on the form inside the closed root."
+    }
+  ]
+}

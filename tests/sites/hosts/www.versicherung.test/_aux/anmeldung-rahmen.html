@@ -1,0 +1,24 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: PassReach contributors -->
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Anmeldung</title>
+<style>
+body{margin:0;padding:22px;font:15px/1.5 "Source Sans 3",Arial,sans-serif;color:#14283c}
+label{display:block;margin-top:10px;font-weight:600;font-size:14px}
+input{width:100%;box-sizing:border-box;padding:9px;border:1px solid #90a4b8;font:inherit}
+button{margin-top:16px;padding:9px 20px;background:#0e4c75;color:#fff;border:0;font:inherit}
+</style>
+</head>
+<body>
+<form id="vn-login" action="/__submit" method="post" target="_top">
+<label for="vn">Versicherungsnummer</label>
+<input id="vn" name="vn" type="text" autocomplete="username">
+<label for="vn-pw">Passwort</label>
+<input id="vn-pw" name="pw" type="password" autocomplete="current-password">
+<button type="submit">Anmelden</button>
+</form>
+</body>
+</html>

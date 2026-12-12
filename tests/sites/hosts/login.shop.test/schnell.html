@@ -1,0 +1,30 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: PassReach contributors -->
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Schnell anmelden – Kramladen</title>
+<style>
+body{margin:0;font:15px/1.5 Georgia,serif;background:#f6f1e7;color:#2b2419}
+header{background:#7a3e1d;color:#fff;padding:12px 28px;font-size:22px}
+main{max-width:360px;margin:40px auto;background:#fff;border:1px solid #d9cbb4;padding:24px}
+label{display:block;margin-top:10px;font-size:13px}
+input{width:100%;box-sizing:border-box;padding:8px;border:1px solid #b8a58a;font:inherit}
+button{margin-top:16px;width:100%;padding:10px;background:#7a3e1d;color:#fff;border:0;font:inherit}
+</style>
+</head>
+<body>
+<header>Kramladen</header>
+<main>
+<h1>Schnell anmelden</h1>
+<form action="https://accounts.shop.test:47443/__submit" method="post">
+<label for="s-mail">E-Mail</label>
+<input id="s-mail" name="email" type="email" autocomplete="username">
+<label for="s-pw">Passwort</label>
+<input id="s-pw" name="passwort" type="password" autocomplete="current-password">
+<button type="submit">Anmelden</button>
+</form>
+</main>
+</body>
+</html>

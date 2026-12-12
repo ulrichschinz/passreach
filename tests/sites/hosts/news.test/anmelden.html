@@ -1,0 +1,27 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: PassReach contributors -->
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Tagesblatt – Anmelden</title>
+<style>
+body{margin:0;font:17px/1.6 Georgia,"Times New Roman",serif;color:#111}
+.marke{border-bottom:3px double #111;padding:10px 32px;font:700 28px "Times New Roman",serif}
+.box{max-width:360px;margin:40px auto}
+input{width:100%;box-sizing:border-box;padding:8px;border:1px solid #888;margin-bottom:10px;font:15px Arial}
+button{padding:8px 18px;font:15px Arial}
+</style>
+</head>
+<body>
+<div class="marke">Tagesblatt</div>
+<div class="box">
+<h1>Anmelden</h1>
+<form action="/__submit" method="post">
+<input name="kennung" type="email" placeholder="E-Mail-Adresse">
+<input name="kennwort" type="password" placeholder="Passwort">
+<button type="submit">Anmelden</button>
+</form>
+</div>
+</body>
+</html>

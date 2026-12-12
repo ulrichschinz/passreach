@@ -1,0 +1,31 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: PassReach contributors -->
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Nordufer Bank – jetzt unter neuer Adresse</title>
+<style>
+body{margin:0;font:15px/1.5 Arial,Helvetica,sans-serif;background:#e9eef3;color:#13294b}
+.leiste{background:#13294b;color:#fff;padding:14px 30px;font:700 19px Arial}
+.hinweis{max-width:520px;margin:20px auto 0;background:#fff7d6;border:1px solid #e2c044;padding:10px 14px;font-size:14px}
+.kasten{max-width:380px;margin:20px auto;background:#fff;padding:26px;border-top:4px solid #00a3a1}
+label{display:block;margin-top:12px;font-size:13px;font-weight:700}
+input{width:100%;box-sizing:border-box;padding:9px;border:1px solid #8193ad;font:16px Arial}
+button{margin-top:18px;padding:10px 22px;background:#00a3a1;color:#fff;border:0;font:700 15px Arial}
+</style>
+</head>
+<body>
+<div class="leiste">Nordufer Bank</div>
+<div class="hinweis">Neue Adresse: Das Online-Banking ist von banking.bank.test zu konto.nordufer.test umgezogen.</div>
+<div class="kasten">
+<form action="/__submit" method="post">
+<label for="nb-user">Anmeldename</label>
+<input id="nb-user" name="anmeldename" type="text" autocomplete="username">
+<label for="nb-pin">PIN</label>
+<input id="nb-pin" name="pin" type="password" autocomplete="current-password">
+<button type="submit">Anmelden</button>
+</form>
+</div>
+</body>
+</html>

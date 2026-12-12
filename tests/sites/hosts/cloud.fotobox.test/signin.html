@@ -1,0 +1,53 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: PassReach contributors -->
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Fotobox · Sign in</title>
+<style>
+body{margin:0;font:15px/1.5 "Avenir Next",system-ui,sans-serif;background:#10131a;color:#eef1f6}
+.brand{padding:18px 28px;font-weight:700;letter-spacing:.08em}
+#library{max-width:720px;margin:40px auto}
+</style>
+</head>
+<body>
+<div class="brand">FOTOBOX</div>
+<fb-login>
+<template shadowrootmode="open">
+<style>
+:host{display:block;max-width:360px;margin:8vh auto;background:#1a1f2b;border-radius:14px;padding:26px}
+h2{margin:0 0 16px;font-weight:600}
+label{display:block;font-size:13px;color:#a9b2c3;margin:10px 0 4px}
+input{width:100%;box-sizing:border-box;padding:10px;background:#10131a;border:1px solid #333b4d;border-radius:8px;color:#eef1f6;font:inherit}
+p{font-size:12px;color:#7f8aa1}
+button{padding:8px 18px;border:0;border-radius:8px;background:#5b8cff;color:#fff;font:inherit}
+</style>
+<h2>Welcome back</h2>
+<form part="form" id="fb-form">
+<label for="fb-email">Email</label>
+<input id="fb-email" name="email" type="email" autocomplete="username">
+<label for="fb-password">Password</label>
+<input id="fb-password" name="password" type="password" autocomplete="current-password">
+<p>Press Enter to sign in.</p>
+<button type="submit">Sign in</button>
+</form>
+</template>
+</fb-login>
+<script>
+// Web-component style: the form lives in a declarative open shadow root; Enter submits,
+// the handler posts with fetch and routes to /library with the History API.
+(function () {
+  var host = document.querySelector('fb-login');
+  function library() { var d = document.createElement('div'); d.id = 'library'; d.innerHTML = '<h1>Library</h1><p>2,314 photos</p>'; return d; }
+  if (location.pathname === '/library') { host.replaceWith(library()); return; }
+  var root = host.shadowRoot;
+  root.getElementById('fb-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var body = JSON.stringify({ email: root.getElementById('fb-email').value, password: root.getElementById('fb-password').value });
+    fetch('/__api/login', { method: 'POST', body: body }).then(function () { history.pushState({}, '', '/library'); host.replaceWith(library()); });
+  });
+})();
+</script>
+</body>
+</html>

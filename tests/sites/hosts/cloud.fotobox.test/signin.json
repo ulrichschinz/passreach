@@ -1,0 +1,94 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "cloud.fotobox.test/signin",
+  "title": "Fotobox: web-component login in an open shadow root, Enter submits, fetch and pushState to /library",
+  "description": "Enter in a field submits the form inside the shadow root (implicit submission through its submit button). The handler cancels it, posts with fetch and replaces the component.",
+  "kind": "form",
+  "categories": [
+    "login-spa",
+    "login-classic",
+    "shadow-open",
+    "submit-enter",
+    "submit-fetch",
+    "autocomplete-present"
+  ],
+  "language": "en",
+  "served": {
+    "origin": "https://cloud.fotobox.test:47443",
+    "path": "/signin.html"
+  },
+  "render": "scripted",
+  "renderNote": "The shadow root is declarative (static); the component is removed by script after login. /library reloads via _routes.json.",
+  "fields": [
+    {
+      "id": "user",
+      "shadow": [
+        "fb-login"
+      ],
+      "shadowMode": "open",
+      "css": "#fb-email",
+      "classification": "username",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "pass",
+      "shadow": [
+        "fb-login"
+      ],
+      "shadowMode": "open",
+      "css": "#fb-password",
+      "classification": "password",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "item": "login.fotobox",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "user": "username",
+        "pass": "password"
+      }
+    }
+  ],
+  "submit": [
+    {
+      "id": "enter",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "amelia.hart@example.test"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Typed-Foto-31"
+        },
+        {
+          "do": "press",
+          "field": "pass",
+          "key": "Enter"
+        },
+        {
+          "do": "waitFor",
+          "css": "#library"
+        }
+      ],
+      "detection": "history-navigation",
+      "prompt": {
+        "type": "save",
+        "origin": "https://cloud.fotobox.test:47443",
+        "username": "amelia.hart@example.test",
+        "password": "Typed-Foto-31"
+      },
+      "note": "The submit event fires inside the shadow root and is cancelled; then fetch and pushState."
+    }
+  ]
+}

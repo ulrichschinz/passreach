@@ -1,0 +1,36 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: PassReach contributors -->
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Mein Energie-Konto</title>
+<style>
+body{margin:0;font:16px/1.5 "Helvetica Neue",Arial,sans-serif;background:#eef6ee;color:#173b26}
+header{background:#1f7a4a;color:#fff;padding:16px 30px;font-size:21px;font-weight:700}
+main{max-width:520px;margin:30px auto}
+</style>
+</head>
+<body>
+<header>Grünstrom Mitte · Mein Konto</header>
+<main>
+<p>Zählerstand melden, Abschläge ändern, Rechnungen abrufen.</p>
+<energie-login>
+<template shadowrootmode="closed">
+<style>
+form{background:#fff;border-radius:6px;padding:22px;border-left:6px solid #1f7a4a}
+input{display:block;width:100%;box-sizing:border-box;margin-bottom:12px;padding:10px;border:1px solid #9fbfa9;font:inherit}
+small{color:#5d7a66;display:block;margin-bottom:10px}
+button{padding:8px 18px;background:#1f7a4a;color:#fff;border:0;font:inherit}
+</style>
+<form method="post" action="/__submit">
+<input name="kundennummer" type="text" placeholder="Kundennummer (z. B. EN-1234567)">
+<input name="kennwort" type="password" placeholder="Kennwort">
+<small>Mit der Eingabetaste anmelden</small>
+<button type="submit">Anmelden</button>
+</form>
+</template>
+</energie-login>
+</main>
+</body>
+</html>

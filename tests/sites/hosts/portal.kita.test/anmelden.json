@@ -1,0 +1,86 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "portal.kita.test/anmelden",
+  "title": "Kita parent portal: framework-style markup without a form element, click posts with fetch and routes to /uebersicht",
+  "description": "Imitates markup produced by a component framework (_ngcontent attributes, formcontrolname, state classes). The labels are plain <span> elements next to the inputs, no autocomplete tokens, no <form>.",
+  "kind": "form",
+  "categories": [
+    "login-spa",
+    "login-classic",
+    "no-form-element",
+    "submit-fetch",
+    "submit-button",
+    "autocomplete-missing",
+    "label-nearby-text"
+  ],
+  "language": "de",
+  "served": {
+    "origin": "https://portal.kita.test:47443",
+    "path": "/anmelden.html"
+  },
+  "render": "scripted",
+  "renderNote": "The login view is replaced by script after the fetch; a reload of /uebersicht shows the overview (_routes.json).",
+  "fields": [
+    {
+      "id": "user",
+      "css": "input[formcontrolname=\"benutzername\"]",
+      "classification": "username",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "pass",
+      "css": "input[formcontrolname=\"passwort\"]",
+      "classification": "password",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "item": "login.kita",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "user": "username",
+        "pass": "password"
+      }
+    }
+  ],
+  "submit": [
+    {
+      "id": "click",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "eltern.brandt"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Getippt-Kita-77"
+        },
+        {
+          "do": "click",
+          "css": "#anmelden-knopf"
+        },
+        {
+          "do": "waitFor",
+          "css": "#uebersicht"
+        }
+      ],
+      "detection": "history-navigation",
+      "prompt": {
+        "type": "save",
+        "origin": "https://portal.kita.test:47443",
+        "username": "eltern.brandt",
+        "password": "Getippt-Kita-77"
+      },
+      "note": "No form submit event: the click handler fetches, then pushState; the password field is removed."
+    }
+  ]
+}

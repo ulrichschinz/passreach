@@ -1,0 +1,117 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "www.buecherei.test/konto",
+  "title": "Public library: account login in a closed shadow root next to a newsletter form in the light DOM",
+  "description": "Two forms on one page: the login inside a closed declarative shadow root and a newsletter e-mail field outside it. The newsletter field must not be used as the login.",
+  "kind": "form",
+  "categories": [
+    "shadow-closed",
+    "login-classic",
+    "submit-button",
+    "newsletter-not-login",
+    "autocomplete-present"
+  ],
+  "language": "de",
+  "served": {
+    "origin": "https://www.buecherei.test:47443",
+    "path": "/konto.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "user",
+      "shadow": [
+        "bib-konto"
+      ],
+      "shadowMode": "closed",
+      "css": "#ausweis",
+      "classification": "username",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "pass",
+      "shadow": [
+        "bib-konto"
+      ],
+      "shadowMode": "closed",
+      "css": "#geheim",
+      "classification": "password",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "newsletter",
+      "css": "#brief-mail",
+      "classification": "email",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "item": "login.buecherei",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "user": "username",
+        "pass": "password"
+      },
+      "note": "The newsletter field stays empty."
+    }
+  ],
+  "submit": [
+    {
+      "id": "login",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "A0049217"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Getippt-Buch-5"
+        },
+        {
+          "do": "click",
+          "shadow": [
+            "bib-konto"
+          ],
+          "css": "button[type=\"submit\"]"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "origin": "https://www.buecherei.test:47443",
+        "username": "A0049217",
+        "password": "Getippt-Buch-5"
+      }
+    },
+    {
+      "id": "newsletter",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "newsletter",
+          "text": "jonas.brandt@example.test"
+        },
+        {
+          "do": "click",
+          "css": "#brief button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "none"
+      },
+      "note": "Newsletter e-mail only, no credential."
+    }
+  ]
+}

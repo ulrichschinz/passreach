@@ -1,0 +1,28 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: PassReach contributors -->
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PayID</title>
+<style>
+body{margin:0;padding:18px;font:14px/1.5 system-ui,sans-serif;background:#f4f7ff;color:#0b2a6b}
+input{display:block;width:100%;box-sizing:border-box;margin:8px 0;padding:9px;border:1px solid #9db2e6;border-radius:6px;font:inherit}
+button{width:100%;padding:9px;border:0;border-radius:6px;background:#2453d4;color:#fff;font:600 14px inherit}
+</style>
+</head>
+<body>
+<b>PayID</b>
+<form id="pid">
+<input name="id" type="text" placeholder="Email or phone">
+<input name="pw" type="password" placeholder="Password">
+<button type="submit">Log in and pay</button>
+</form>
+<script>
+document.getElementById('pid').addEventListener('submit', function (e) {
+  e.preventDefault();
+  fetch('/__api/login', { method: 'POST', body: new FormData(e.target) }).then(function () { document.body.innerHTML = '<p id="paid">Payment authorised.</p>'; });
+});
+</script>
+</body>
+</html>

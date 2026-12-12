@@ -1,0 +1,86 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "login.steuer.test/schritt2",
+  "title": "Tax portal, multi-step login, page 2: password only, username carried in a hidden input, Enter submits",
+  "kind": "form",
+  "categories": [
+    "login-multistep",
+    "submit-enter",
+    "autocomplete-present"
+  ],
+  "language": "de",
+  "served": {
+    "origin": "https://login.steuer.test:47443",
+    "path": "/schritt2.html",
+    "query": "?kennung=brandt.jonas"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "carried",
+      "css": "#kennung-versteckt",
+      "classification": "none",
+      "visible": false,
+      "presence": "static",
+      "note": "type=hidden, set by the page from the query string. The save prompt takes the username from the remembered step-1 value."
+    },
+    {
+      "id": "pass",
+      "css": "#pw",
+      "classification": "password",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "id": "carried",
+      "item": "login.steuer",
+      "level": "hit",
+      "carried": true,
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "pass": "password"
+      },
+      "note": "Arriving from step 1 with the same item within 2 minutes: filled without choosing again."
+    },
+    {
+      "id": "direct",
+      "item": "login.steuer",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "pass": "password"
+      }
+    }
+  ],
+  "submit": [
+    {
+      "id": "step2",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Getippt-Steuer-6"
+        },
+        {
+          "do": "press",
+          "field": "pass",
+          "key": "Enter"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "origin": "https://login.steuer.test:47443",
+        "username": "brandt.jonas",
+        "password": "Getippt-Steuer-6"
+      },
+      "note": "Username from step 1 (also present in the hidden input)."
+    }
+  ]
+}

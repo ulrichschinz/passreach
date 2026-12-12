@@ -1,0 +1,99 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "shop.fahrrad.test/checkout",
+  "title": "Bike shop checkout embedding a cross-site wallet login frame that logs in with fetch",
+  "description": "The wallet frame (login.payid.test) is a hit for login.payid, cross-origin to the shop. Its form is submitted by fetch and then replaced.",
+  "kind": "form",
+  "categories": [
+    "iframe-cross-origin",
+    "login-classic",
+    "submit-fetch",
+    "submit-button",
+    "label-placeholder-only",
+    "autocomplete-missing"
+  ],
+  "language": "en",
+  "served": {
+    "origin": "https://shop.fahrrad.test:47443",
+    "path": "/checkout.html"
+  },
+  "render": "static",
+  "frames": {
+    "payid": {
+      "path": [
+        "#payid"
+      ],
+      "origin": "https://login.payid.test:47443",
+      "sandbox": false,
+      "presence": "static"
+    }
+  },
+  "fields": [
+    {
+      "id": "user",
+      "frame": "payid",
+      "css": "input[name=\"id\"]",
+      "classification": "username",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "pass",
+      "frame": "payid",
+      "css": "input[name=\"pw\"]",
+      "classification": "password",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "item": "login.payid",
+      "level": "hit",
+      "frame": "payid",
+      "outcome": "fill",
+      "confirmation": {
+        "reason": "cross-origin-frame",
+        "mustName": [
+          "login.payid.test"
+        ]
+      },
+      "values": {
+        "user": "username",
+        "pass": "password"
+      }
+    }
+  ],
+  "submit": [
+    {
+      "id": "fetch",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "amelia.hart@example.test"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Typed-Wallet-2"
+        },
+        {
+          "do": "click",
+          "frame": "payid",
+          "css": "#pid button"
+        }
+      ],
+      "detection": "fetch",
+      "prompt": {
+        "type": "save",
+        "origin": "https://login.payid.test:47443",
+        "username": "amelia.hart@example.test",
+        "password": "Typed-Wallet-2"
+      },
+      "note": "The form submit is cancelled; the frame posts with fetch and replaces its content."
+    }
+  ]
+}

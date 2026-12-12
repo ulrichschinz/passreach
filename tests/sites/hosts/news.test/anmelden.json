@@ -1,0 +1,77 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "news.test/anmelden",
+  "title": "Newspaper login on the bare domain news.test; the item is stored for www.news.test",
+  "description": "docs/08 §6, mode host: the hosts are compared without a leading \"www.\", so this is a hit.",
+  "kind": "form",
+  "categories": [
+    "login-classic",
+    "match-www-stripped",
+    "submit-button",
+    "label-placeholder-only",
+    "autocomplete-missing"
+  ],
+  "language": "de",
+  "served": {
+    "origin": "https://news.test:47443",
+    "path": "/anmelden.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "user",
+      "css": "input[name=\"kennung\"]",
+      "classification": "username",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "pass",
+      "css": "input[name=\"kennwort\"]",
+      "classification": "password",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "item": "login.news",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "user": "username",
+        "pass": "password"
+      }
+    }
+  ],
+  "submit": [
+    {
+      "id": "same",
+      "existing": "same",
+      "item": "login.news",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "leser.hoffmann@example.test"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Yp6!news-Ticker-25"
+        },
+        {
+          "do": "click",
+          "css": "form button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "none"
+      },
+      "note": "Same credentials as the stored hit: nothing to save."
+    }
+  ]
+}

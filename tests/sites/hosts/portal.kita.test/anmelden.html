@@ -1,0 +1,54 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: PassReach contributors -->
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Kita Sonnenblume – Elternportal</title>
+<style>
+body{margin:0;font:16px/1.5 "Nunito","Segoe UI",sans-serif;background:#fff8e7;color:#3b3226}
+app-root{display:block}
+.kopf[_ngcontent-ng-c412]{background:#f4a259;color:#fff;padding:14px 28px;font-weight:700;font-size:20px}
+.karte[_ngcontent-ng-c412]{max-width:380px;margin:40px auto;background:#fff;border-radius:16px;padding:26px;box-shadow:0 4px 16px rgba(0,0,0,.08)}
+.feld[_ngcontent-ng-c412]{margin-bottom:14px}
+.feld[_ngcontent-ng-c412] span{display:block;font-size:14px;color:#6b5d4a}
+.feld[_ngcontent-ng-c412] input{width:100%;box-sizing:border-box;padding:10px;border:2px solid #f1d8b8;border-radius:10px;font:inherit}
+.knopf[_ngcontent-ng-c412]{width:100%;padding:11px;border:0;border-radius:10px;background:#5b8e7d;color:#fff;font:700 16px inherit}
+</style>
+</head>
+<body>
+<app-root ng-version="17.3.4">
+<div class="kopf" _ngcontent-ng-c412="">Kita Sonnenblume · Elternportal</div>
+<app-anmeldung _nghost-ng-c412="">
+<div class="karte" _ngcontent-ng-c412="">
+<h1 _ngcontent-ng-c412="">Anmelden</h1>
+<div class="feld" _ngcontent-ng-c412=""><span _ngcontent-ng-c412="">Benutzername</span><input _ngcontent-ng-c412="" type="text" formcontrolname="benutzername" class="ng-untouched ng-pristine ng-invalid"></div>
+<div class="feld" _ngcontent-ng-c412=""><span _ngcontent-ng-c412="">Passwort</span><input _ngcontent-ng-c412="" type="password" formcontrolname="passwort" class="ng-untouched ng-pristine ng-invalid"></div>
+<button _ngcontent-ng-c412="" type="button" class="knopf" id="anmelden-knopf">Anmelden</button>
+</div>
+</app-anmeldung>
+</app-root>
+<script>
+// Imitates a framework-rendered page: no <form>, form controls bound by attribute, a click
+// handler that posts with fetch and then routes with history.pushState.
+(function () {
+  var host = document.querySelector('app-anmeldung');
+  var user = host.querySelector('[formcontrolname="benutzername"]');
+  var pass = host.querySelector('[formcontrolname="passwort"]');
+  [user, pass].forEach(function (el) {
+    el.addEventListener('input', function () { el.className = el.value ? 'ng-touched ng-dirty ng-valid' : 'ng-touched ng-dirty ng-invalid'; });
+  });
+  function uebersicht() {
+    var v = document.createElement('app-uebersicht');
+    v.innerHTML = '<div class="karte" _ngcontent-ng-c412="" id="uebersicht"><h1>Hallo!</h1><p>Keine neuen Nachrichten der Kita.</p></div>';
+    return v;
+  }
+  if (location.pathname === '/uebersicht') host.replaceWith(uebersicht());
+  document.getElementById('anmelden-knopf').addEventListener('click', function () {
+    fetch('/__api/login', { method: 'POST', body: new URLSearchParams({ benutzername: user.value, passwort: pass.value }) })
+      .then(function () { history.pushState({}, '', '/uebersicht'); host.replaceWith(uebersicht()); });
+  });
+})();
+</script>
+</body>
+</html>

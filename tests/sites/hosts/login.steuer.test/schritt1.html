@@ -1,0 +1,29 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: PassReach contributors -->
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Steuerportal – Anmeldung Schritt 1 von 2</title>
+<style>
+body{margin:0;font:16px/1.5 "Noto Sans",Arial,sans-serif;background:#eceff1;color:#263238}
+.leiste{background:#37474f;color:#fff;padding:14px 28px}
+.box{max-width:420px;margin:44px auto;background:#fff;padding:26px;border-top:5px solid #ffb300}
+label{display:block;font-weight:600}
+input{width:100%;box-sizing:border-box;padding:10px;border:1px solid #90a4ae;font:inherit;margin:6px 0 14px}
+.schritt{color:#607d8b;font-size:14px}
+</style>
+</head>
+<body>
+<div class="leiste">Steuerportal</div>
+<div class="box">
+<div class="schritt">Schritt 1 von 2</div>
+<h1>Benutzerkennung</h1>
+<form method="get" action="/schritt2.html">
+<label for="kennung">Benutzername</label>
+<input id="kennung" name="kennung" type="text" autocomplete="username">
+<button type="submit">Weiter</button>
+</form>
+</div>
+</body>
+</html>

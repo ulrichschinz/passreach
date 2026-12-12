@@ -1,0 +1,26 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: PassReach contributors -->
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>SportID</title>
+<style>
+body{margin:0;padding:20px;font:15px/1.5 Arial,sans-serif;color:#1d3557}
+.marke{font-weight:700;color:#457b9d;margin-bottom:8px}
+label{display:block;margin-top:8px;font-size:13px}
+input{width:100%;box-sizing:border-box;padding:8px;border:1px solid #a8dadc;font:inherit}
+button{margin-top:14px;width:100%;padding:9px;background:#1d3557;color:#fff;border:0;font:inherit}
+</style>
+</head>
+<body>
+<div class="marke">SportID</div>
+<form id="sid" method="post" action="/__submit">
+<label for="sid-mail">E-Mail</label>
+<input id="sid-mail" name="mail" type="email" autocomplete="username">
+<label for="sid-pw">Passwort</label>
+<input id="sid-pw" name="pw" type="password" autocomplete="current-password">
+<button type="submit">Mit SportID anmelden</button>
+</form>
+</body>
+</html>

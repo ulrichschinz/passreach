@@ -1,0 +1,92 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "www.kino.test/login",
+  "title": "Cinema: header login two open shadow roots deep, labelled only by aria-label",
+  "description": "cine-header has an open root that contains cine-account-menu, which has its own open root with the form. No visible labels, no placeholders.",
+  "kind": "form",
+  "categories": [
+    "shadow-open",
+    "login-classic",
+    "submit-button",
+    "label-aria-only",
+    "autocomplete-present"
+  ],
+  "language": "en",
+  "served": {
+    "origin": "https://www.kino.test:47443",
+    "path": "/login.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "user",
+      "shadow": [
+        "cine-header",
+        "cine-account-menu"
+      ],
+      "shadowMode": "open",
+      "css": "input[name=\"member\"]",
+      "classification": "username",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "pass",
+      "shadow": [
+        "cine-header",
+        "cine-account-menu"
+      ],
+      "shadowMode": "open",
+      "css": "input[name=\"secret\"]",
+      "classification": "password",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "item": "login.kino",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "user": "username",
+        "pass": "password"
+      }
+    }
+  ],
+  "submit": [
+    {
+      "id": "login",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "reel.fan@example.test"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Typed-Kino-8"
+        },
+        {
+          "do": "click",
+          "shadow": [
+            "cine-header",
+            "cine-account-menu"
+          ],
+          "css": "button[type=\"submit\"]"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "origin": "https://www.kino.test:47443",
+        "username": "reel.fan@example.test",
+        "password": "Typed-Kino-8"
+      }
+    }
+  ]
+}

@@ -1,0 +1,59 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: PassReach contributors -->
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Notiz</title>
+<style>
+body{margin:0;font:15px/1.5 Inter,system-ui,sans-serif;background:#fafaf7;color:#1f1f1c}
+.css-k3x9a{max-width:340px;margin:12vh auto;padding:28px;background:#fff;border:1px solid #e7e5dd;border-radius:12px}
+.css-k3x9a h1{font-size:22px;margin:0 0 18px}
+.css-p02lq{display:block;font-size:13px;font-weight:600;margin:12px 0 4px}
+.css-m81vz{width:100%;box-sizing:border-box;padding:9px 10px;border:1px solid #d6d3c8;border-radius:8px;font:inherit}
+.css-b7t1d{margin-top:18px;width:100%;padding:10px;border:0;border-radius:8px;background:#1f1f1c;color:#fff;font:600 15px inherit}
+.css-err{color:#b42318;font-size:13px;min-height:18px}
+.notes{max-width:640px;margin:40px auto}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+// Hand-written imitation of a component library: a state object, a tiny h() helper and a
+// render() that rebuilds the view. Inputs are "controlled": every keystroke goes into state.
+(function () {
+  var root = document.getElementById('root');
+  var state = { view: location.pathname === '/notes' ? 'notes' : 'login', email: '', password: '', busy: false };
+  function h(tag, props) {
+    var el = document.createElement(tag);
+    Object.keys(props || {}).forEach(function (k) {
+      if (k.slice(0, 2) === 'on') el.addEventListener(k.slice(2).toLowerCase(), props[k]);
+      else el.setAttribute(k, props[k]);
+    });
+    for (var i = 2; i < arguments.length; i++) el.append(arguments[i]);
+    return el;
+  }
+  function setState(patch) { Object.assign(state, patch); if ('view' in patch) render(); }
+  function Login() {
+    return h('form', { class: 'css-k3x9a', 'data-testid': 'login-form', onSubmit: function (e) {
+      e.preventDefault();
+      setState({ busy: true });
+      fetch('/__api/session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: state.email, password: state.password }) })
+        .then(function () { history.pushState({}, '', '/notes'); setState({ view: 'notes', password: '' }); });
+    } },
+    h('h1', {}, 'Log in to Notiz'),
+    h('label', { class: 'css-p02lq', for: ':r1:' }, 'Email'),
+    h('input', { class: 'css-m81vz', id: ':r1:', name: 'email', type: 'email', autocomplete: 'username', onInput: function (e) { setState({ email: e.target.value }); } }),
+    h('label', { class: 'css-p02lq', for: ':r2:' }, 'Password'),
+    h('input', { class: 'css-m81vz', id: ':r2:', name: 'password', type: 'password', autocomplete: 'current-password', onInput: function (e) { setState({ password: e.target.value }); } }),
+    h('div', { class: 'css-err', role: 'alert' }),
+    h('button', { class: 'css-b7t1d', type: 'submit' }, 'Continue'));
+  }
+  function Notes() { return h('div', { class: 'notes', id: 'notes-view' }, h('h1', {}, 'Your notes'), h('p', {}, 'Nothing here yet.')); }
+  function render() { root.replaceChildren(state.view === 'login' ? Login() : Notes()); }
+  window.addEventListener('popstate', function () { setState({ view: location.pathname === '/notes' ? 'notes' : 'login' }); });
+  render();
+})();
+</script>
+</body>
+</html>

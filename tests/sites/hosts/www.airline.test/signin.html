@@ -1,0 +1,41 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: PassReach contributors -->
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Skylark Air – Sign in</title>
+<style>
+body{margin:0;font:15px/1.5 "Helvetica Neue",Arial,sans-serif;background:linear-gradient(#cfe8ff,#fff);min-height:100vh;color:#0d2b45}
+.card{max-width:380px;margin:60px auto;background:#fff;border-radius:12px;padding:28px;box-shadow:0 6px 24px rgba(13,43,69,.12)}
+label{display:block;font-size:13px;margin-top:10px}
+input{width:100%;box-sizing:border-box;padding:10px;border:1px solid #9bb7cf;border-radius:6px;font:inherit}
+button{margin-top:16px;padding:10px 20px;border:0;border-radius:6px;background:#0d2b45;color:#fff;font:inherit}
+</style>
+</head>
+<body>
+<div class="card">
+<h1>Skylark Miles</h1>
+<form id="miles" action="/__submit" method="post">
+<label for="member">Membership number</label>
+<input id="member" name="member" type="text" autocomplete="username">
+<button type="button" id="continue">Continue</button>
+<div id="step-pw" hidden>
+<label for="pin">Password</label>
+<input id="pin" name="password" type="password" autocomplete="current-password">
+<p>Press Enter to sign in.</p>
+<button type="submit">Sign in</button>
+</div>
+</form>
+</div>
+<script>
+document.getElementById('continue').addEventListener('click', function () {
+  if (!document.getElementById('member').value) return;
+  document.getElementById('continue').hidden = true;
+  document.getElementById('member').readOnly = true;
+  document.getElementById('step-pw').hidden = false;
+  document.getElementById('pin').focus();
+});
+</script>
+</body>
+</html>

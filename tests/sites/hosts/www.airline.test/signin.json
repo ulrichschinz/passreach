@@ -1,0 +1,109 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "www.airline.test/signin",
+  "title": "Airline loyalty login: membership number first, password revealed on the same page, Enter submits",
+  "description": "Single-page two-step flow: the password section is in the HTML but hidden until \"Continue\". The membership number stays in the form (read-only).",
+  "kind": "form",
+  "categories": [
+    "login-multistep",
+    "submit-enter",
+    "autocomplete-present"
+  ],
+  "language": "en",
+  "served": {
+    "origin": "https://www.airline.test:47443",
+    "path": "/signin.html"
+  },
+  "render": "static",
+  "actions": {
+    "next": [
+      {
+        "do": "type",
+        "field": "user",
+        "text": "SK-48210077"
+      },
+      {
+        "do": "click",
+        "css": "#continue"
+      }
+    ]
+  },
+  "fields": [
+    {
+      "id": "user",
+      "css": "#member",
+      "classification": "username",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "pass",
+      "css": "#pin",
+      "classification": "password",
+      "visible": true,
+      "presence": "static",
+      "after": "next",
+      "note": "Hidden (hidden attribute on the section) until action \"next\"."
+    }
+  ],
+  "fill": [
+    {
+      "id": "step1",
+      "item": "login.airline",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "user": "username"
+      },
+      "note": "Only the username is visible: only it is filled."
+    },
+    {
+      "id": "step2",
+      "item": "login.airline",
+      "level": "hit",
+      "after": "next",
+      "carried": true,
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "pass": "password"
+      }
+    }
+  ],
+  "submit": [
+    {
+      "id": "enter",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "SK-48210077"
+        },
+        {
+          "do": "click",
+          "css": "#continue"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Typed-Miles-7"
+        },
+        {
+          "do": "press",
+          "field": "pass",
+          "key": "Enter"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "origin": "https://www.airline.test:47443",
+        "username": "SK-48210077",
+        "password": "Typed-Miles-7"
+      }
+    }
+  ]
+}

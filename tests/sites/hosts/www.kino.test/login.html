@@ -1,0 +1,44 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: PassReach contributors -->
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Cinéma Lumen – Members</title>
+<style>
+body{margin:0;font:15px/1.5 "Futura","Trebuchet MS",sans-serif;background:#0b0b0d;color:#f2e9dc}
+.programme{max-width:760px;margin:30px auto}
+.programme li{margin:6px 0}
+</style>
+</head>
+<body>
+<cine-header>
+<template shadowrootmode="open">
+<style>
+header{display:flex;justify-content:space-between;align-items:center;padding:12px 26px;background:#7a1022}
+.logo{font-size:22px;letter-spacing:.2em}
+</style>
+<header><span class="logo">LUMEN</span>
+<cine-account-menu>
+<template shadowrootmode="open">
+<style>
+form{display:flex;gap:6px}
+input{padding:6px 8px;border:0;border-radius:4px;font:inherit;width:160px}
+button{padding:6px 12px;border:0;border-radius:4px;background:#f2c14e;font:inherit}
+</style>
+<form method="post" action="/__submit">
+<input name="member" type="email" aria-label="Member email" autocomplete="username">
+<input name="secret" type="password" aria-label="Password" autocomplete="current-password">
+<button type="submit">Sign in</button>
+</form>
+</template>
+</cine-account-menu>
+</header>
+</template>
+</cine-header>
+<div class="programme">
+<h1>This week</h1>
+<ul><li>Thu 20:15 · The Lighthouse Keeper (OV)</li><li>Fri 18:00 · Short film night</li></ul>
+</div>
+</body>
+</html>

@@ -1,0 +1,74 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "banking.bank.test/maskiert",
+  "title": "Bank login whose PIN field is type=text masked with CSS (-webkit-text-security)",
+  "description": "Some sites mask a text field with CSS so that browsers do not offer to save the password. The PIN is what the field is (classification password), but it is not a password-type field.",
+  "kind": "form",
+  "categories": [
+    "login-classic",
+    "submit-button",
+    "autocomplete-misleading"
+  ],
+  "language": "de",
+  "served": {
+    "origin": "https://banking.bank.test:47443",
+    "path": "/maskiert.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "user",
+      "css": "#m-user",
+      "classification": "username",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "pass",
+      "css": "#m-pin",
+      "classification": "password",
+      "visible": true,
+      "presence": "static",
+      "note": "type=text with -webkit-text-security: disc; autocomplete=off."
+    }
+  ],
+  "fill": [
+    {
+      "item": "login.bank",
+      "level": "hit",
+      "startedFrom": "user",
+      "outcome": "refuse",
+      "confirmation": null,
+      "values": {},
+      "note": "ADR 0207: a password is only written into a type=password field. The fill is refused and the popup offers to copy the password instead. Measured cost of the rule: this real-world pattern cannot be filled."
+    }
+  ],
+  "submit": [
+    {
+      "id": "typed",
+      "existing": "same",
+      "item": "login.bank",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "48213907"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Tk3#bank-Harbor-19"
+        },
+        {
+          "do": "click",
+          "css": "form button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "none"
+      }
+    }
+  ]
+}

@@ -1,0 +1,78 @@
+{
+  "$schema": "../../expectation.schema.json",
+  "formatVersion": 1,
+  "id": "login.shop.test/schnell",
+  "title": "Login form that posts to a sibling host of the same site (accounts.shop.test)",
+  "description": "The action is cross-origin but same-site (registrable domain shop.test). ADR 0205 only asks for a confirmation for cross-site targets, so this fills like any hit.",
+  "kind": "form",
+  "categories": [
+    "login-classic",
+    "submit-button",
+    "autocomplete-present"
+  ],
+  "language": "de",
+  "served": {
+    "origin": "https://login.shop.test:47443",
+    "path": "/schnell.html"
+  },
+  "render": "static",
+  "fields": [
+    {
+      "id": "user",
+      "css": "#s-mail",
+      "classification": "username",
+      "visible": true,
+      "presence": "static"
+    },
+    {
+      "id": "pass",
+      "css": "#s-pw",
+      "classification": "password",
+      "visible": true,
+      "presence": "static"
+    }
+  ],
+  "fill": [
+    {
+      "item": "login.shop",
+      "level": "hit",
+      "outcome": "fill",
+      "confirmation": null,
+      "values": {
+        "user": "username",
+        "pass": "password"
+      },
+      "note": "No confirmation: the submission target is on the same site (ADR 0205)."
+    }
+  ],
+  "submit": [
+    {
+      "id": "new",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "mara.lindqvist@example.test"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Getippt-Laden-2"
+        },
+        {
+          "do": "click",
+          "css": "form button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "origin": "https://login.shop.test:47443",
+        "username": "mara.lindqvist@example.test",
+        "password": "Getippt-Laden-2"
+      },
+      "note": "The prompt is for the page origin (login.shop.test), not for the action host."
+    }
+  ]
+}

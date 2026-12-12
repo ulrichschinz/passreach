@@ -1,0 +1,50 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: PassReach contributors -->
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Stadtbücherei Wellingen – Mein Konto</title>
+<style>
+body{margin:0;font:16px/1.55 Georgia,"Times New Roman",serif;background:#f3efe6;color:#2c2a26}
+.oben{background:#2e4a62;color:#fff;padding:14px 28px}
+.spalten{display:flex;gap:30px;max-width:860px;margin:30px auto}
+.spalten>*{flex:1}
+#brief input{width:100%;box-sizing:border-box;padding:8px;border:1px solid #8a8577}
+#brief button{margin-top:8px;padding:7px 14px}
+</style>
+</head>
+<body>
+<div class="oben"><b>Stadtbücherei Wellingen</b> · Öffnungszeiten · Katalog · Mein Konto</div>
+<div class="spalten">
+<section>
+<h1>Mein Konto</h1>
+<bib-konto>
+<template shadowrootmode="closed">
+<style>
+form{background:#fff;padding:20px;border:1px solid #cfc8b8}
+label{display:block;margin-top:10px;font-size:14px}
+input{width:100%;box-sizing:border-box;padding:8px;border:1px solid #8a8577;font:inherit}
+button{margin-top:14px;padding:9px 18px;background:#2e4a62;color:#fff;border:0;font:inherit}
+</style>
+<form method="post" action="/__submit">
+<label for="ausweis">Ausweisnummer</label>
+<input id="ausweis" name="ausweis" type="text" autocomplete="username" inputmode="numeric">
+<label for="geheim">Passwort</label>
+<input id="geheim" name="geheim" type="password" autocomplete="current-password">
+<button type="submit">Anmelden</button>
+</form>
+</template>
+</bib-konto>
+</section>
+<section>
+<h2>Neuerscheinungen per E-Mail</h2>
+<form id="brief" action="/__submit" method="post">
+<label for="brief-mail">Ihre E-Mail-Adresse</label>
+<input id="brief-mail" name="mail" type="email" autocomplete="email">
+<button type="submit">Abonnieren</button>
+</form>
+</section>
+</div>
+</body>
+</html>

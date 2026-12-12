@@ -1,0 +1,31 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: PassReach contributors -->
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Nordufer Bank – Anmeldung (Tastatur-Schutz)</title>
+<style>
+body{margin:0;font:15px/1.5 Arial,Helvetica,sans-serif;background:#e9eef3;color:#13294b}
+.leiste{background:#13294b;color:#fff;padding:14px 30px;font:700 19px Arial}
+.kasten{max-width:380px;margin:50px auto;background:#fff;padding:26px;border-top:4px solid #00a3a1}
+label{display:block;margin-top:12px;font-size:13px;font-weight:700}
+input{width:100%;box-sizing:border-box;padding:9px;border:1px solid #8193ad;font:16px Arial}
+.maske{-webkit-text-security:disc;text-security:disc}
+button{margin-top:18px;padding:10px 22px;background:#00a3a1;color:#fff;border:0;font:700 15px Arial}
+</style>
+</head>
+<body>
+<div class="leiste">Nordufer Bank</div>
+<div class="kasten">
+<h1>Online-Banking</h1>
+<form action="/__submit" method="post">
+<label for="m-user">Anmeldename</label>
+<input id="m-user" name="anmeldename" type="text" autocomplete="username">
+<label for="m-pin">PIN</label>
+<input id="m-pin" name="pin" type="text" class="maske" inputmode="numeric" autocomplete="off">
+<button type="submit">Anmelden</button>
+</form>
+</div>
+</body>
+</html>
