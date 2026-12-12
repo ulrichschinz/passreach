@@ -12,9 +12,8 @@
 // :47080/:47443/:47444 are replaced by the shifted ports; tests/sites itself
 // is never changed.
 
-import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import net from "node:net";
-import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { PORTS as P } from "./ports.mjs";
@@ -25,7 +24,10 @@ const TEXT = new Set([".html", ".js", ".mjs", ".css", ".json", ".svg", ".txt"]);
 
 function shiftedCopy() {
   if (P.http === 47080 && P.https === 47443 && P.httpsAlt === 47444) return null;
-  const dir = mkdtempSync(join(tmpdir(), "f03h-sites-"));
+  // Inside the spike (gitignored), not the shared temp directory.
+  const tmp = resolve(import.meta.dirname, "../.tmp");
+  mkdirSync(tmp, { recursive: true });
+  const dir = mkdtempSync(join(tmp, "sites-"));
   cpSync(ORIGINAL, dir, { recursive: true, filter: (src) => !src.includes("node_modules") });
   const walk = (d) => {
     for (const name of readdirSync(d)) {

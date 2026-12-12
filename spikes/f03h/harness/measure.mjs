@@ -324,7 +324,14 @@ async function main() {
         const results = [];
         for (const c of cases) {
           if (c.browsers && !c.browsers.includes(env.name)) continue;
-          const r = await runCase(env, control, c);
+          let r = await runCase(env, control, c);
+          if (/has been closed/.test(r.error ?? "")) {
+            // The browser died (not a measured outcome): relaunch, run the case again.
+            console.log(`  ${c.id}: browser closed (${r.error}); relaunching`);
+            await env.close().catch(() => {});
+            env = await spec.launch();
+            r = { ...(await runCase(env, control, c)), relaunched: true };
+          }
           results.push(r);
           const o = r.outcome;
           console.log(

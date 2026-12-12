@@ -4,8 +4,7 @@
 // Starts Playwright's Chromium or Firefox with the F-03h test extension and
 // the T-03 host mapping (browser-only, ADR 0200).
 
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { chromium, firefox } from "playwright-core";
 import { PORTS } from "./ports.mjs";
@@ -19,7 +18,10 @@ const RDP_PORT = PORTS.rdp;
 
 export async function launchChromium({ headless = true } = {}) {
   const ext = join(dist, "chromium");
-  const userDataDir = mkdtempSync(join(tmpdir(), "f03h-chromium-"));
+  // Inside the spike (gitignored), not the shared temp directory.
+  const tmp = resolve(import.meta.dirname, "../.tmp");
+  mkdirSync(tmp, { recursive: true });
+  const userDataDir = mkdtempSync(join(tmp, "chromium-"));
   const context = await chromium.launchPersistentContext(userDataDir, {
     channel: "chromium",
     headless,
