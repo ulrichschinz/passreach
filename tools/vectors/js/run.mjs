@@ -16,18 +16,21 @@
 //
 // Passes only if every target reports success and every report is
 // byte-identical to the native one. Then the negative control runs on every
-// target: one expected digest of the example suite is corrupted in the
-// bundle, and each target must report exactly that case as failed and
-// nothing else, so a driver that silently ignored failures, or that did not
-// pass the files through, cannot pass.
+// target: one expected digest of the example suite is corrupted, and each
+// target must report exactly that case as failed and nothing else, so a
+// driver that silently ignored failures, or that did not pass the files
+// through, cannot pass. The bundle-fed targets get the corrupted file in the
+// bundle; native (disk) reads a copy of every input file from a temporary
+// directory in which the example file is the corrupted one.
 //
 // The browsers are Playwright's, from apps/extension (one pinned Playwright
 // for the repository, installed by `just ext-browsers`). The page is served
 // by request interception, so no port is opened.
 
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runWasi } from "./wasi.mjs";
@@ -94,6 +97,21 @@ function corruptedControl() {
   const d = c.digest_hex;
   c.digest_hex = (d[0] === "0" ? "1" : "0") + d.slice(1);
   return `${JSON.stringify(doc, null, 2)}\n`;
+}
+
+/** Runs native (disk) on a temporary copy of the input files with the
+ * corrupted example file, so the disk path has a negative control too. */
+function nativeDiskControl(bin, files, runArgs) {
+  const dir = mkdtempSync(join(tmpdir(), "pr-vectors-control-"));
+  try {
+    for (const f of files) {
+      mkdirSync(dirname(join(dir, f)), { recursive: true });
+      writeFileSync(join(dir, f), f === CONTROL_FILE ? corruptedControl() : readFileSync(join(repo, f)));
+    }
+    return native(bin, [...runArgs, "--root", dir]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 const PAGE_ORIGIN = "http://vectors.passreach.test";
@@ -198,7 +216,13 @@ async function main() {
   const rows = [];
   const p = judge("native (disk)", ref, ref.stdout, false);
   if (p) problems.push(p);
-  rows.push({ label: "native (disk)", version: `${process.platform}-${process.arch}`, ok: !p, ms: ref.ms, control: null });
+  let diskControl = null;
+  if (opts.control) {
+    const c = judge("native (disk) control", nativeDiskControl(opts.native, files, runArgs), ref.stdout, true);
+    if (c) problems.push(c);
+    diskControl = !c;
+  }
+  rows.push({ label: "native (disk)", version: `${process.platform}-${process.arch}`, ok: !p, ms: ref.ms, control: diskControl });
   let refReport = null;
   try {
     refReport = JSON.parse(ref.stdout);
@@ -250,7 +274,7 @@ async function main() {
   console.log(`pr-vectors: ${suites}; ${cases} cases`);
   for (const r of rows) {
     const control =
-      r.control === null ? "reference " : !opts.control ? "no control" : r.control ? "control ok" : "CONTROL FAIL";
+      !opts.control ? "no control" : r.control ? "control ok" : "CONTROL FAIL";
     console.log(
       `  ${r.ok ? "ok  " : "FAIL"} ${r.label.padEnd(24)} ${String(Math.round(r.ms)).padStart(6)} ms  ${control}  ${r.version}`,
     );
@@ -259,7 +283,11 @@ async function main() {
     for (const p of problems) console.error(`pr-vectors: ${p}`);
     process.exitCode = 1;
   } else {
-    console.log("pr-vectors: every target passed with identical reports");
+    const ran = rows.map((r) => r.label).join(", ");
+    const control = opts.control
+      ? "negative control failed exactly the corrupted case on each"
+      : "negative control SKIPPED (--no-control)";
+    console.log(`pr-vectors: ${ran} passed with identical reports; ${control}`);
   }
 }
 
