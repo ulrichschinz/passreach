@@ -3,12 +3,15 @@
 
 [package]
 name = "pr-vectors"
-description = "Runner for the PassReach test vectors in spec/vectors."
+description = "Runner for the PassReach test vectors, native and wasm32-wasip1 (ADR 0010)."
 license = "MPL-2.0"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
+
+[lib]
+path = "src/lib.rs"
 
 [[bin]]
 name = "pr-vectors"
@@ -16,3 +19,10 @@ path = "src/main.rs"
 
 [lints]
 workspace = true
+
+# A crate whose vectors the runner checks is a dependency here (README,
+# "Registering a suite"). No third-party crate beyond those of the crates
+# under test: the JSON parser is the runner's own (ADR 0010).
+[dependencies]
+pr-sigil = { path = "../../crates/pr-sigil" }
+sha2.workspace = true
