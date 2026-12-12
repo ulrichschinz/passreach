@@ -211,6 +211,29 @@ mod tests {
     use super::*;
     use alloc::format;
 
+    /// The stored key is the 32 drawn bytes themselves (ADR 0303: one seed,
+    /// `random(32)`, no `DeriveKeyPair`); encapsulation randomness is
+    /// `m (32) ‖ seed_E (48)` from the generator.
+    #[test]
+    fn generate_uses_the_drawn_seed_and_encap_the_drawn_randomness() {
+        use crate::rng::fail::with_scripted_rng;
+        let seed = [0x5au8; 32];
+        let sk = with_scripted_rng(seed.to_vec(), KemPrivateKey::generate).unwrap();
+        assert_eq!(*sk.to_seed(), seed);
+        let mut r = [0x33u8; 80];
+        r[32] = 0x01;
+        let (ss, ct) = with_scripted_rng(r.to_vec(), || kem_encap(sk.public_key())).unwrap();
+        let (ss2, ct2) = encap_with_randomness(sk.public_key(), &r).unwrap();
+        assert_eq!((ss.as_bytes(), ct), (ss2.as_bytes(), ct2));
+        // seed_E = n or above: the encapsulation aborts instead of reducing.
+        let mut high = r;
+        high[32..].fill(0xff);
+        assert_eq!(
+            with_scripted_rng(high.to_vec(), || kem_encap(sk.public_key())).unwrap_err(),
+            Error::Rng
+        );
+    }
+
     #[test]
     fn generate_round_trip_and_debug() {
         let sk = KemPrivateKey::generate().unwrap();

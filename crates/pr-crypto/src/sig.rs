@@ -476,6 +476,56 @@ mod tests {
         );
     }
 
+    /// ADR 0302 requirement 3: two independent draws; the P-384 draw is
+    /// repeated while it is 0 or ≥ n (never reduced), the ML-DSA seed is
+    /// drawn once and kept; a broken generator is an error.
+    #[test]
+    fn generate_redraws_the_p384_seed_and_never_reduces_it() {
+        use crate::rng::fail::with_scripted_rng;
+        use std::vec::Vec;
+        const N: [u8; 48] = [
+            0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+            0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xc7, 0x63, 0x4d, 0x81,
+            0xf4, 0x37, 0x2d, 0xdf, 0x58, 0x1a, 0x0d, 0xb2, 0x48, 0xb0, 0xa7, 0x7a, 0xec, 0xec,
+            0x19, 0x6a, 0xcc, 0xc5, 0x29, 0x73,
+        ];
+        let mut n_minus_1 = N;
+        n_minus_1[47] -= 1;
+        let mldsa = [0x11u8; 32];
+        let good = [0x22u8; 48];
+        // 0, n, 0xff…ff are rejected; n − 1 is the largest valid scalar.
+        for valid in [good, n_minus_1, {
+            let mut one = [0u8; 48];
+            one[47] = 1;
+            one
+        }] {
+            let script: Vec<u8> = [&mldsa[..], &[0u8; 48], &N, &[0xff; 48], &valid].concat();
+            let sk = with_scripted_rng(script, SigningKey::generate).unwrap();
+            let seeds = sk.to_seed_bytes();
+            assert_eq!(
+                seeds[..32],
+                mldsa,
+                "ML-DSA seed is the first draw, not redrawn"
+            );
+            assert_eq!(
+                seeds[32..],
+                valid,
+                "P-384 seed is the first valid draw, unreduced"
+            );
+        }
+        // Eight invalid draws in a row: the generator is broken.
+        let script: Vec<u8> = [&mldsa[..], &[0u8; 48 * 8]].concat();
+        assert_eq!(
+            with_scripted_rng(script, SigningKey::generate).unwrap_err(),
+            Error::Rng
+        );
+        // A generator that stops part-way is an error, too.
+        assert_eq!(
+            with_scripted_rng(mldsa.to_vec(), SigningKey::generate).unwrap_err(),
+            Error::Rng
+        );
+    }
+
     #[test]
     fn labels_are_checked() {
         assert!(label_ok(b"passreach/v1/chain"));
