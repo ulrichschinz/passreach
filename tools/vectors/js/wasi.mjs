@@ -6,14 +6,16 @@
 // The same file runs in Node and in browsers, so the Node and browser runs
 // execute the same host code. It offers exactly what the runner needs:
 // arguments, standard input from a byte array, standard output and error
-// into strings, and the exit status. There is no file system, no clock and
-// no environment: every other WASI call answers ENOSYS (or EBADF for file
-// descriptors), so a runner that tried to read files directly would fail
-// visibly instead of reading something unexpected.
+// into strings, and the exit status. There is no file system, no clock, no
+// randomness and no environment. File descriptor calls answer EBADF; every
+// other WASI call the module makes (random_get, clock_time_get, path_open,
+// ...) stops the run with an error naming the call, so a suite that needs
+// randomness, a clock or a std HashMap (whose RandomState asks random_get)
+// fails loudly instead of running on a substitute. Suites must be
+// deterministic (ADR 0010); this host never provides a random source.
 
 const ESUCCESS = 0;
 const EBADF = 8;
-const ENOSYS = 52;
 
 class Exit {
   constructor(code) {
@@ -21,12 +23,29 @@ class Exit {
   }
 }
 
+/** Calls whose absence is a rule of the harness, not a gap (ADR 0010). */
+const FORBIDDEN = {
+  random_get: "randomness (also std HashMap/HashSet: use BTreeMap/BTreeSet)",
+  clock_time_get: "a clock (std::time::Instant/SystemTime)",
+  clock_res_get: "a clock (std::time::Instant/SystemTime)",
+};
+
+/** The error that stops a run at an unsupported WASI call. */
+export function unsupported(name) {
+  const why = FORBIDDEN[name]
+    ? `the suite needs ${FORBIDDEN[name]}; vector suites must be deterministic (tools/vectors/README.md, ADR 0010)`
+    : "the pr-vectors host provides only arguments, stdin, stdout, stderr and exit";
+  return new Error(`unsupported WASI call ${name}: ${why}`);
+}
+
 /**
  * Runs a WASI command module once.
  * @param {BufferSource | WebAssembly.Module} wasm module bytes or a compiled module
  * @param {{args: string[], stdin?: Uint8Array}} options args[0] is the program name
- * @returns {Promise<{code: number | null, trap: string | null, stdout: string, stderr: string, ms: number}>}
- *   code is null if the module trapped (a Rust panic aborts with a trap).
+ * @returns {Promise<{code: number | null, trap: string | null, stdout: string, stderr: string, ms: number, memory: number}>}
+ *   code is null if the module trapped (a Rust panic aborts with a trap) or
+ *   made an unsupported WASI call (trap names the call); memory is the size
+ *   of the module's linear memory at the end, in bytes.
  */
 export async function runWasi(wasm, { args, stdin = new Uint8Array(0) }) {
   const module = wasm instanceof WebAssembly.Module ? wasm : await WebAssembly.compile(wasm);
@@ -107,7 +126,11 @@ export async function runWasi(wasm, { args, stdin = new Uint8Array(0) }) {
     if (imp.module !== "wasi_snapshot_preview1" || imp.kind !== "function") {
       throw new Error(`unexpected import ${imp.module}.${imp.name}`);
     }
-    imports.wasi_snapshot_preview1[imp.name] = wasi[imp.name] ?? (() => ENOSYS);
+    imports.wasi_snapshot_preview1[imp.name] =
+      wasi[imp.name] ??
+      (() => {
+        throw unsupported(imp.name);
+      });
   }
 
   const instance = await WebAssembly.instantiate(module, imports);
@@ -134,5 +157,5 @@ export async function runWasi(wasm, { args, stdin = new Uint8Array(0) }) {
     }
     return new TextDecoder("utf-8", { fatal: true }).decode(all);
   };
-  return { code, trap, stdout: dec(out[1]), stderr: dec(out[2]), ms };
+  return { code, trap, stdout: dec(out[1]), stderr: dec(out[2]), ms, memory: memory.buffer.byteLength };
 }
