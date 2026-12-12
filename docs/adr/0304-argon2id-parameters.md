@@ -48,15 +48,20 @@ WASM tags are byte-identical.
      `hash_password_into_with_memory` and zeroizes every block afterwards.
      `argon2` 0.6 frees its own allocation without zeroizing it.
   2. This does **not** clear the shadow stack. About 2.4 KiB of
-     password-dependent data stays there, including the `fill_blocks`
-     buffer G(H0‖…) and BLAKE2b state. That material lets an attacker
+     password-dependent data stays there. From the crate source it likely
+     includes the `fill_blocks` buffer G(H0‖…) and BLAKE2b state; the scan
+     only shows that the bytes depend on the password. That material lets an attacker
      test guesses at BLAKE2b cost, without the memory hardness.
   3. So the KDF runs in a **separate WASM instance that is discarded after
      each derivation**. Before dropping it, the host overwrites the
      instance's whole shadow stack `[0, __stack_pointer)` and the
      password and output buffers with zeros. The module is linked
-     stack-first and exports `__stack_pointer`. The host refuses to run
-     the KDF if the layout is not stack-first.
+     stack-first and exports `__stack_pointer`. The host checks the
+     layout when it creates the instance and refuses to run the KDF if it
+     is not stack-first (the spike checks it only in `release()`;
+     `pr-crypto`/E-01 must check it up front). The residue scan becomes an
+     acceptance test for `pr-crypto`/E-01, run against the real
+     wasm-bindgen module, because the spike shows it only for a raw cdylib.
   4. The spike's scan of the whole linear memory, after this clearing,
      found **0** bytes that differ between two passwords one character
      apart. Before the clearing it found 2 396.
@@ -75,8 +80,10 @@ WASM tags are byte-identical.
      default for **new** accounts drops to 128 MiB. It never drops below
      the 64 MiB floor.
   3. Existing accounts are re-parameterised from a desktop device through
-     the account chain (`08` §3.1), so an Android user never gets stuck at
-     first unlock.
+     the account chain (`08` §3.1). Trigger: once the gate has failed, the
+     next unlock on any desktop device of an existing account offers the
+     change and applies it after confirmation, before Wave B is released.
+     Every Wave A account has a non-Android device, so this is reachable.
   4. A failed allocation is reported as "out of memory", never as "wrong
      password".
 
