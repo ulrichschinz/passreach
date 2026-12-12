@@ -196,9 +196,9 @@ simd-gate:
 crypto-feature-gate:
     tools/ci/check-crypto-feature.sh
 
-# Differential tests against the oracle implementations, 10 000 cases each.
+# Differential tests (10 000 cases each) and exhaustive byte-change tests, optimised.
 crypto-diff:
-    PR_CRYPTO_DIFF_N=10000 cargo nextest run --release -p pr-crypto --all-features --locked --test differential
+    PR_CRYPTO_DIFF_N=10000 cargo nextest run --release -p pr-crypto --all-features --locked --test differential --test negative
 
 # Timing tests (Welch's t, |t| <= 4.5 unless replicated), single-threaded.
 crypto-timing n="100000":
