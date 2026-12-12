@@ -11,8 +11,20 @@
 // - the `tamper` op corrupts one half on purpose (fail-closed tests);
 // - PBKDF2 stands in for Argon2id in the PIN slot (WebCrypto has no Argon2);
 // - the idle lock is off unless the unlock message sets `idleLockS`, so that
-//   lifetime experiments are not cut short by the machine's real idle state.
+//   lifetime experiments are not cut short by the machine's real idle state
+//   (E-01 default: 15 min, `IDLE_LOCK_DEFAULT_S`);
+// - `fakeClock` shifts the wall clock to simulate a machine that slept.
+//
+// Round 3 (critique round 2): the whole script is one closure (nothing is a
+// global: in Firefox every extension page reaches this window through
+// `runtime.getBackgroundPage()`), and at the end of the first turn the realm's
+// intrinsics are frozen and its global bindings locked (`hardenRealm`), so a
+// page cannot replace `crypto.subtle.decrypt`, `Uint8Array` or a function of
+// ours to see the URK. This raises the bar; a same-origin extension page is
+// still inside the extension-page-script gap (ADR 0310).
 
+(() => {
+"use strict";
 const api = globalThis.browser ?? globalThis.chrome;
 const HAS_OFFSCREEN = typeof api.offscreen !== "undefined";
 const T_SCRIPT = performance.now();
@@ -25,10 +37,18 @@ const PIN_AAD = enc("passreach/f03g/pin-slot");
 const PIN_ITERATIONS = 100_000; // PBKDF2 stand-in for Argon2id(m = 64 MiB)
 const PIN_MAX_FAILURES = 5;
 const KEEPALIVE_MS = 20_000;
+const IDLE_LOCK_DEFAULT_S = 900; // spec: 15 min (protocol §11.4); the probe leaves it off unless asked
+// Suspend / clock-gap guard (M5): a guard tick later than GAP_MS, or a
+// divergence of wall clock (Date.now) and monotonic clock (performance.now)
+// by more than SKEW_MS, means the machine slept or the process was frozen.
+const TICK_MS = KEEPALIVE_MS;
+const GAP_FACTOR = 3;
+const GAP_MS = GAP_FACTOR * TICK_MS;
+const SKEW_MS = 10_000;
 
 let urk = null; // Uint8Array(32) while unlocked: the "WASM memory" copy
 let keepalive = null; // interval id while the keepalive runs
-globalThis.f03gCounter = 0; // a plain global, to show what a restart loses
+let counter = 0; // in-memory state, to show what a restart loses
 const openPorts = new Set();
 
 const hex = (u8) => Array.from(u8, (b) => b.toString(16).padStart(2, "0")).join("");
@@ -90,14 +110,49 @@ const idbDel = (k) => idbOp("readwrite", (s) => s.delete(k));
 // window clients and posts to it with a MessageChannel; the document answers
 // only messages whose source is this extension's service worker.
 
+//
+// Round 3 (M2): an extension page can close the real document and embed
+// offscreen.html as an iframe, or open it in a tab; both show up in
+// clients.matchAll with the exact URL. So a client is accepted only if it is
+// top-level, it is the only one with that URL, and runtime.getContexts lists
+// exactly one OFFSCREEN_DOCUMENT with that URL (whose documentId is recorded
+// with share B). Anything else: fail closed (wipe, lock, close the document).
+
 const OFFSCREEN_URL = api.runtime.getURL("offscreen.html");
 async function offscreenClient() {
-  if (!HAS_OFFSCREEN) return null;
+  if (!HAS_OFFSCREEN) return { client: null };
+  const docs = await api.runtime.getContexts({ contextTypes: ["OFFSCREEN_DOCUMENT"] });
   const all = await self.clients.matchAll({ includeUncontrolled: true, type: "window" });
-  return all.find((c) => c.url === OFFSCREEN_URL) ?? null;
+  const tops = all.filter((c) => c.url === OFFSCREEN_URL && c.frameType === "top-level");
+  const nested = all.filter((c) => c.url === OFFSCREEN_URL && c.frameType !== "top-level").length;
+  if (docs.length === 0 && tops.length === 0) return { client: null, nested };
+  if (docs.length === 1 && tops.length === 0) return { client: null, pending: true, nested };
+  if (docs.length !== 1 || tops.length !== 1 || docs[0].documentUrl !== OFFSCREEN_URL)
+    return { client: null, ambiguous: { offscreenDocs: docs.length, topLevelClients: tops.length, nested } };
+  return { client: tops[0], documentId: docs[0].documentId, nested };
+}
+let ambiguousEvents = 0;
+async function failAmbiguous(found) {
+  // More than one candidate holder: trust none. Wipe the URK and share A,
+  // close the real document (with B and the pepper), drop the PIN slot.
+  ambiguousEvents += 1;
+  wipeUrk();
+  stopKeepalive();
+  await api.storage.session.remove(["slot", "pin_slot"]);
+  await api.storage.session.set({ lock_event: { why: "ambiguous offscreen holder", found, at: Date.now(), instance: INSTANCE } });
+  try {
+    await api.offscreen.closeDocument();
+  } catch {
+    // none open
+  }
 }
 async function toOffscreen(msg, transfer = []) {
-  const client = await offscreenClient();
+  const found = await offscreenClient();
+  if (found.ambiguous) {
+    await failAmbiguous(found.ambiguous);
+    return { error: "ambiguous-offscreen" };
+  }
+  const client = found.client;
   if (!client) return { error: "no-offscreen" };
   const ch = new MessageChannel();
   const reply = new Promise((resolve) => {
@@ -107,10 +162,16 @@ async function toOffscreen(msg, transfer = []) {
     };
   });
   client.postMessage(msg, [ch.port2, ...transfer]);
-  return Promise.race([reply, new Promise((r) => setTimeout(() => r({ error: "offscreen-timeout" }), 3000))]);
+  const r = await Promise.race([reply, new Promise((res) => setTimeout(() => res({ error: "offscreen-timeout" }), 3000))]);
+  return r && typeof r === "object" ? { ...r, documentId: found.documentId } : r;
 }
 async function ensureOffscreen(reason = "CLIPBOARD") {
-  if (!(await offscreenClient())) {
+  const found = await offscreenClient();
+  if (found.ambiguous) {
+    await failAmbiguous(found.ambiguous);
+    throw new Error("ambiguous offscreen holder");
+  }
+  if (!found.client && !found.pending) {
     try {
       await api.offscreen.createDocument({
         url: "offscreen.html",
@@ -134,20 +195,69 @@ async function ensureOffscreen(reason = "CLIPBOARD") {
 
 // --- Keepalive (Firefox choice; Chrome fallback if the store rejects offscreen)
 
-function startKeepalive() {
-  stopKeepalive();
-  // An extension API call resets the idle timer of the event page / worker.
-  // The tick writes a heartbeat that the runner reads without waking the
-  // background (storage.session read from the probe page).
-  let n = 0;
-  keepalive = setInterval(() => {
-    n += 1;
-    api.storage.session.set({ ka: { instance: INSTANCE, n, at: Date.now() } });
-  }, KEEPALIVE_MS);
+// The same interval is the guard tick (M5). In Chrome's split-offscreen design
+// the worker runs a guard tick without any API call (it must not keep the
+// worker alive); the offscreen holder has its own tick.
+
+let clockOffsetMs = 0; // test only (fakeClock)
+const wallNow = () => Date.now() + clockOffsetMs;
+let lastTick = null; // { wall, mono } while a guard tick runs
+let lastActivity = Date.now(); // wall clock of the last user activity seen
+let guardTicks = 0;
+
+function gapCheck() {
+  if (!lastTick) return null;
+  const wall = wallNow();
+  const mono = performance.now();
+  const dWall = wall - lastTick.wall;
+  const dMono = mono - lastTick.mono;
+  lastTick = { wall, mono };
+  const skew = dWall - dMono;
+  if (dWall > GAP_MS || dMono > GAP_MS) return `clock gap: ${Math.round(dWall)} ms wall, ${Math.round(dMono)} ms monotonic since the last guard tick (limit ${GAP_MS})`;
+  if (Math.abs(skew) > SKEW_MS) return `clock divergence: wall − monotonic = ${Math.round(skew)} ms since the last guard tick`;
+  return null;
 }
+function idleCheck() {
+  if (!idleLockAfterS) return null;
+  const idleMs = wallNow() - lastActivity;
+  return idleMs > idleLockAfterS * 1000 ? `idle ${Math.round(idleMs / 1000)} s > ${idleLockAfterS} s since the last activity` : null;
+}
+async function guardLock(why) {
+  await api.storage.session.set({ lock_event: { why, at: Date.now(), instance: INSTANCE } });
+  await idleLock();
+}
+async function guardTick(withApi) {
+  guardTicks += 1;
+  if (!urk) return;
+  const why = gapCheck() ?? idleCheck();
+  if (why) return guardLock(why);
+  if (withApi && idleLockAfterS && api.idle?.queryState) {
+    // Poll as well: an idle event can be missed (sleep, page restarted).
+    const state = await api.idle.queryState(Math.max(15, idleLockAfterS));
+    if (state === "active") lastActivity = wallNow();
+    else return guardLock(`idle API reports ${state}`);
+  }
+}
+
+function startKeepalive(withApi) {
+  stopKeepalive();
+  lastTick = { wall: wallNow(), mono: performance.now() };
+  // withApi: an extension API call resets the idle timer of the event page /
+  // worker (keepalive). The tick writes a heartbeat to storage.session.
+  let n = 0;
+  keepalive = setInterval(async () => {
+    n += 1;
+    if (withApi) await api.storage.session.set({ ka: { instance: INSTANCE, n, at: Date.now() } });
+    await guardTick(withApi);
+  }, TICK_MS);
+  keepaliveApi = withApi;
+}
+let keepaliveApi = false;
 function stopKeepalive() {
   if (keepalive !== null) clearInterval(keepalive);
   keepalive = null;
+  keepaliveApi = false;
+  lastTick = null;
 }
 
 // --- Key-holding variants ---------------------------------------------------
@@ -175,16 +285,18 @@ async function unlockWith(k, variant, idleLockS = 0) {
     slot = { variant, urk: toStore(k) };
   } else if (variant === "memory-keepalive") {
     slot = { variant, holdId: toStore(holdId) }; // no key material: only "was unlocked"
-    startKeepalive();
+    startKeepalive(true);
   } else {
     const a = rand(32);
     const b = xor(k, a);
     oracle.shareAHex = hex(a);
     oracle.shareBHex = hex(b);
+    let documentId = null;
     if (variant === "split-offscreen") {
       await ensureOffscreen();
       const r = await toOffscreen({ op: "putHold", b, holdId: holdId.slice() }, [b.buffer]);
       if (!r?.ok) throw new Error(`offscreen putHold: ${JSON.stringify(r)}`);
+      documentId = r.documentId ?? null;
     } else if (variant === "split-idb") {
       await idbPut("hold", { b, holdId: holdId.slice() });
     } else if (variant === "split-memory") {
@@ -192,10 +304,12 @@ async function unlockWith(k, variant, idleLockS = 0) {
     } else {
       throw new Error(`unknown variant ${variant}`);
     }
-    slot = { variant, a: toStore(a), holdId: toStore(holdId), check: toStore(await holdCheck(k)) };
+    slot = { variant, a: toStore(a), holdId: toStore(holdId), check: toStore(await holdCheck(k)), documentId };
     wipe(a);
+    if (HAS_OFFSCREEN) startKeepalive(false); // guard tick only, no API call
   }
-  await api.storage.session.set({ slot, last_activity: Date.now() });
+  lastActivity = wallNow();
+  await api.storage.session.set({ slot, last_activity: lastActivity });
   urk = k;
   idleLockAfterS = idleLockS;
   if (idleLockS) api.idle?.setDetectionInterval?.(idleLockS);
@@ -204,13 +318,20 @@ async function unlockWith(k, variant, idleLockS = 0) {
 }
 let memHold = null; // split-memory: { b, holdId } only in this context
 
-async function clearHold() {
+// m3: the URK copy is zeroed, not only dropped. (storage.session copies are
+// JSON number arrays inside the browser process and cannot be zeroed from
+// here; see RESULTS.md §11.)
+function wipeUrk() {
+  if (urk) urk.fill(0);
   urk = null;
+}
+async function clearHold() {
+  wipeUrk();
   stopKeepalive();
-  if (memHold) wipe(memHold.b);
+  if (memHold) wipe(memHold.b, memHold.holdId);
   memHold = null;
   await api.storage.session.remove("slot");
-  if (await offscreenClient()) await toOffscreen({ op: "wipeHold" });
+  if ((await offscreenClient()).client) await toOffscreen({ op: "wipeHold" });
   await idbDel("hold");
 }
 
@@ -252,6 +373,11 @@ async function restore() {
           const r = await toOffscreen({ op: "getHold" });
           hold = r?.b ? r : null;
           if (!hold) why = `share B unavailable: ${r?.error ?? "empty"}`;
+          else if (slot.documentId && r.documentId !== slot.documentId) {
+            wipe(hold.b);
+            hold = null;
+            why = "offscreen document changed since the unlock";
+          }
         } else if (slot.variant === "split-idb") {
           hold = (await idbGet("hold")) ?? null;
           if (!hold) why = "no share B in IndexedDB";
@@ -267,6 +393,13 @@ async function restore() {
           }
         }
         wipe(a, hold?.b);
+        // M5: a restore after the idle threshold has passed is an idle lock.
+        const { last_activity: la = 0, idle_lock_s: ils = 0 } = await api.storage.session.get(["last_activity", "idle_lock_s"]);
+        if (k && ils && wallNow() - la > ils * 1000) {
+          wipe(k);
+          k = null;
+          why = `idle threshold passed while the worker was stopped (${Math.round((wallNow() - la) / 1000)} s)`;
+        }
         if (!k) why = await failClosed(why);
       }
     } catch (e) {
@@ -274,7 +407,11 @@ async function restore() {
     }
   }
   urk = k;
-  ({ idle_lock_s: idleLockAfterS = 0 } = await api.storage.session.get("idle_lock_s"));
+  ({ idle_lock_s: idleLockAfterS = 0, last_activity: lastActivity = Date.now() } = await api.storage.session.get([
+    "idle_lock_s",
+    "last_activity",
+  ]));
+  if (k && HAS_OFFSCREEN) startKeepalive(false);
   restoreInfo = {
     state: k ? "unlocked" : "locked",
     variant: slot?.variant ?? null,
@@ -329,6 +466,20 @@ async function pinKey(pin, s) {
   return { key };
 }
 
+// M3: one PIN operation at a time. A second one while another is in flight is
+// rejected (not queued): the failure counter is a read-modify-write in
+// storage.session, and parallel attempts all read the same count.
+let pinBusy = false;
+async function pinExclusive(fn) {
+  if (pinBusy) return { ok: false, why: "busy: another PIN attempt is in progress" };
+  pinBusy = true;
+  try {
+    return await fn();
+  } finally {
+    pinBusy = false;
+  }
+}
+
 async function pinSet(pin) {
   if (!urk) throw new Error("locked");
   const { slot } = await api.storage.session.get("slot");
@@ -344,6 +495,8 @@ async function pinSet(pin) {
   const iv = rand(12);
   const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: PIN_AAD }, key, urk));
   await api.storage.session.set({ pin_slot: { ...s, iv: toStore(iv), ct: toStore(ct) } });
+  // m1: the derivation above counted as an unconfirmed attempt in the holder.
+  if (holder === "offscreen") await toOffscreen({ op: "pinOk" });
   return { ok: true, pepperHolder: holder, oracle: { pinCtHex: hex(ct) } };
 }
 
@@ -380,16 +533,20 @@ async function pinUnlock(pin) {
 }
 async function dropPinSlot() {
   await api.storage.session.remove("pin_slot");
-  if (await offscreenClient()) await toOffscreen({ op: "wipePepper" });
+  if ((await offscreenClient()).client) await toOffscreen({ op: "wipePepper" });
 }
 
 // --- Firefox system-lock substitute -----------------------------------------
 //
 // Firefox's idle API never reports "locked" (see RESULTS.md), so while the
 // vault is unlocked the detection interval is short and "idle" locks it.
-// E-01 default: 60 s or the user's setting. The spike sets it per unlock.
+// E-01 default: the spec's 15 min (IDLE_LOCK_DEFAULT_S) or the user's setting,
+// passed to idle.setDetectionInterval; the spike sets it per unlock. The event
+// is not the only check: the guard tick polls idle.queryState and compares
+// clocks, and every message checks the time since the last activity (M5).
 let idleLockAfterS = 0;
 api.idle?.onStateChanged?.addListener((state) => {
+  if (state === "active") lastActivity = wallNow();
   if (urk && idleLockAfterS && (state === "idle" || state === "locked")) {
     api.storage.session.set({ idle_lock_event: { state, at: Date.now(), instance: INSTANCE } });
     idleLock();
@@ -483,7 +640,15 @@ async function handle(msg) {
   // Every message waits for the restore, so that a failing restore cannot
   // wipe a fresh unlock that raced it.
   await restored;
-  api.storage.session.set({ last_activity: Date.now() });
+  // M5: before the key is used, lock if the machine slept or the idle
+  // threshold passed since the last activity; only then count this message
+  // as activity.
+  if (urk) {
+    const why = gapCheck() ?? idleCheck();
+    if (why) await guardLock(why);
+  }
+  lastActivity = wallNow();
+  api.storage.session.set({ last_activity: lastActivity });
   switch (msg.op) {
     case "ping":
       return { instance: INSTANCE, bootAt: BOOT_AT, uptimeMs: Date.now() - BOOT_AT, hasOffscreen: HAS_OFFSCREEN };
@@ -507,25 +672,51 @@ async function handle(msg) {
         restore: restoreInfo,
         slotPresent: Boolean(slot),
         pinSlotPresent: Boolean(pin_slot),
-        keepalive: keepalive !== null,
-        counter: globalThis.f03gCounter,
+        keepalive: keepalive !== null && keepaliveApi,
+        guardTick: keepalive !== null,
+        guardTicks,
+        clockOffsetMs,
+        ambiguousEvents,
+        counter,
         openPorts: openPorts.size,
       };
     }
     case "holdState":
       return {
-        offscreen: (await offscreenClient()) ? await toOffscreen({ op: "ping" }) : null,
+        offscreen: (await offscreenClient()).client ? await toOffscreen({ op: "ping" }) : null,
+        offscreenFound: HAS_OFFSCREEN ? await offscreenClient().then(({ client, ...r }) => ({ ...r, client: Boolean(client) })) : null,
         idbHold: (await idbGet("hold")) !== undefined,
       };
     case "pinSet":
-      return pinSet(msg.pin);
+      return pinExclusive(() => pinSet(msg.pin));
     case "pinUnlock":
-      return pinUnlock(msg.pin);
+      return pinExclusive(() => pinUnlock(msg.pin));
+    case "probeHolders": {
+      // Test only: ping EVERY window client with the offscreen URL, bypassing
+      // the worker-side filter, to show that a holder outside the real
+      // offscreen document does not answer (holder-side check, M2).
+      const all = await self.clients.matchAll({ includeUncontrolled: true, type: "window" });
+      const out = [];
+      for (const c of all.filter((x) => x.url === OFFSCREEN_URL)) {
+        const ch = new MessageChannel();
+        const got = new Promise((res) => {
+          ch.port1.onmessage = (e) => res(e.data?.instance ? "answered" : "replied without instance");
+          setTimeout(() => res("no answer"), 1000);
+        });
+        c.postMessage({ op: "ping" }, [ch.port2]);
+        out.push({ frameType: c.frameType, result: await got });
+      }
+      return out;
+    }
+    case "fakeClock": // test only: pretend the machine slept for msg.ms
+      if (msg.target === "offscreen") return toOffscreen({ op: "fakeClock", ms: msg.ms });
+      clockOffsetMs += msg.ms;
+      return { ok: true, clockOffsetMs };
     case "tamper":
       return tamper(msg.what);
     case "bump":
-      globalThis.f03gCounter += 1;
-      return { counter: globalThis.f03gCounter, instance: INSTANCE };
+      counter += 1;
+      return { counter, instance: INSTANCE };
     case "alarm":
       await api.alarms.create(msg.name, { delayInMinutes: msg.delayInMinutes });
       return { ok: true };
@@ -547,14 +738,32 @@ async function handle(msg) {
       await ensureOffscreen(msg.reason);
       return { ok: true };
     case "offscreenClose":
-      if (await offscreenClient()) await api.offscreen.closeDocument();
+      if ((await offscreenClient()).client) await api.offscreen.closeDocument();
       return { ok: true };
-    case "idleApi":
-      return {
+    case "idleApi": {
+      const out = {
         present: Boolean(api.idle),
         state: api.idle ? await api.idle.queryState(15) : null,
         setDetectionInterval: typeof api.idle?.setDetectionInterval,
+        defaultLockS: IDLE_LOCK_DEFAULT_S,
       };
+      if (!api.idle) return out;
+      // Limits of the API: values below 15 s, and the 15 min default.
+      const probe = async (f) => {
+        try {
+          const r = await f();
+          return { ok: true, result: r ?? null };
+        } catch (e) {
+          return { ok: false, error: String(e?.message ?? e) };
+        }
+      };
+      out.queryState5 = await probe(() => api.idle.queryState(5));
+      out.queryState900 = await probe(() => api.idle.queryState(IDLE_LOCK_DEFAULT_S));
+      out.setDetectionInterval5 = await probe(() => api.idle.setDetectionInterval(5));
+      out.setDetectionInterval900 = await probe(() => api.idle.setDetectionInterval(IDLE_LOCK_DEFAULT_S));
+      api.idle.setDetectionInterval(idleLockAfterS || 60);
+      return out;
+    }
     default:
       throw new Error(`unknown op ${msg.op}`);
   }
@@ -590,3 +799,61 @@ api.runtime.onConnect.addListener((port) => {
   });
   port.onDisconnect.addListener(() => openPorts.delete(port));
 });
+
+// --- Realm hardening (round 3, M1/M6) ------------------------------------------
+//
+// Runs at the end of the first turn, before any extension page can reach this
+// realm (in Firefox through runtime.getBackgroundPage(); a service worker has
+// no window an extension page can reach). Freezes the intrinsics and locks
+// every global binding, so that a page cannot replace `crypto.subtle.decrypt`,
+// `Uint8Array`, `Promise.prototype.then`, … in here. Everything of ours lives
+// in this closure, not on the global object.
+const hardenReport = { frozen: 0, globalsLocked: 0, globalsRefused: [] };
+function hardenRealm() {
+  const seen = new Set();
+  const freeze = (o) => {
+    if (o === null || (typeof o !== "object" && typeof o !== "function") || seen.has(o)) return;
+    seen.add(o);
+    try {
+      Object.freeze(o);
+      hardenReport.frozen += 1;
+    } catch {
+      // some host objects refuse
+    }
+  };
+  const skip = new Set(["browser", "chrome", "window", "self", "globalThis", "document", "location", "top", "parent", "frames"]);
+  for (const name of Reflect.ownKeys(globalThis)) {
+    const d = Reflect.getOwnPropertyDescriptor(globalThis, name);
+    if (!d) continue;
+    const v = "value" in d ? d.value : undefined;
+    if (typeof v === "function") {
+      freeze(v.prototype);
+      freeze(v);
+    } else if (v && typeof v === "object" && typeof name === "string" && /^[A-Z]/.test(name)) {
+      freeze(v);
+    }
+    if (skip.has(name)) continue;
+    const nd = d.configurable
+      ? "value" in d
+        ? { value: d.value, writable: false, configurable: false }
+        : { configurable: false }
+      : d.writable
+        ? { writable: false }
+        : null;
+    if (!nd) continue;
+    if (Reflect.defineProperty(globalThis, name, nd)) hardenReport.globalsLocked += 1;
+    else hardenReport.globalsRefused.push(String(name));
+  }
+  freeze(Object.getPrototypeOf(Uint8Array.prototype));
+  freeze(Object.getPrototypeOf(Uint8Array));
+  freeze(Object.getPrototypeOf(async function () {}));
+  freeze(Object.getPrototypeOf([][Symbol.iterator]()));
+  freeze(Object.getPrototypeOf(Object.getPrototypeOf([][Symbol.iterator]())));
+  freeze(crypto.subtle);
+  freeze(Object.getPrototypeOf(crypto.subtle));
+  freeze(crypto);
+  freeze(Object.getPrototypeOf(crypto));
+  freeze(performance);
+}
+hardenRealm();
+})();
