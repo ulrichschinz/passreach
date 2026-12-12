@@ -54,3 +54,28 @@ for d in map(pathlib.Path, sys.argv[1:]):
     print("\nLoad (uptime) per run:\n")
     for line in up:
         print("    " + line)
+
+
+def collect(d):
+    """{(env, impl, m, mode): stats} for one round directory."""
+    out = {}
+    for f in sorted(d.glob("*.json")):
+        r = json.loads(f.read_text())
+        subs = [("", r)] if "event_page" not in r else [("/" + k, r[k] or {}) for k in ("event_page", "worker_from_event_page")]
+        for suffix, s in subs:
+            for k, v in (s.get("timings_ms") or {}).items():
+                p = k.split("/")
+                out[(f.stem + suffix, p[0], p[1], p[2] if len(p) > 2 else "warm")] = v
+    return out
+
+
+if len(sys.argv) > 2:
+    rounds = [collect(pathlib.Path(d)) for d in sys.argv[1:]]
+    keys = sorted(set().union(*rounds), key=lambda k: (k[1], k[0], int(k[2]), k[3]))
+    names = [pathlib.Path(d).name for d in sys.argv[1:]]
+    print("\n### Combined: median / p95 in ms per round\n")
+    print("| environment | implementation | m MiB | mode | " + " | ".join(names) + " |")
+    print("|---|---|---|---|" + "---|" * len(names))
+    for k in keys:
+        cells = [f"{r[k]['median']} / {r[k]['p95']}" if k in r else "-" for r in rounds]
+        print(f"| {k[0]} | {k[1]} | {k[2]} | {k[3]} | " + " | ".join(cells) + " |")

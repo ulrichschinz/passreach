@@ -1,0 +1,22 @@
+native before:  3:25  up 26 days,  9:09, 2 users, load averages: 1,31 1,52 1,51
+native after:   3:25  up 26 days,  9:10, 2 users, load averages: 1,31 1,51 1,51
+node-base before:  3:25  up 26 days,  9:10, 2 users, load averages: 1,31 1,51 1,51
+node-base after:   3:26  up 26 days,  9:10, 2 users, load averages: 1,54 1,55 1,52
+chromium-worker-base before:  3:26  up 26 days,  9:10, 2 users, load averages: 1,54 1,55 1,52
+chromium-worker-base after:   3:26  up 26 days,  9:11, 2 users, load averages: 1,42 1,52 1,51
+chromium-mv3-sw-base before:  3:26  up 26 days,  9:11, 2 users, load averages: 1,42 1,52 1,51
+chromium-mv3-sw-base after:   3:27  up 26 days,  9:11, 2 users, load averages: 1,38 1,50 1,50
+firefox-worker-base before:  3:27  up 26 days,  9:11, 2 users, load averages: 1,38 1,50 1,50
+firefox-worker-base after:   3:27  up 26 days,  9:11, 2 users, load averages: 1,96 1,63 1,55
+firefox-mv3-ext-base before:  3:27  up 26 days,  9:11, 2 users, load averages: 1,96 1,63 1,55
+firefox-mv3-ext-base after:   3:48  up 26 days,  9:33, 2 users, load averages: 2,46 1,74 1,60
+node-simd before:  3:48  up 26 days,  9:33, 2 users, load averages: 2,46 1,74 1,60
+node-simd after:   3:59  up 26 days,  9:43, 2 users, load averages: 2,92 1,94 1,67
+chromium-worker-simd before:  3:59  up 26 days,  9:43, 2 users, load averages: 2,92 1,94 1,67
+chromium-worker-simd after:   3:59  up 26 days,  9:44, 2 users, load averages: 3,15 2,13 1,75
+chromium-mv3-sw-simd before:  3:59  up 26 days,  9:44, 2 users, load averages: 3,15 2,13 1,75
+chromium-mv3-sw-simd after:   4:16  up 26 days, 10 hrs, 2 users, load averages: 2,68 2,08 1,75
+firefox-worker-simd before:  4:16  up 26 days, 10 hrs, 2 users, load averages: 2,68 2,08 1,75
+firefox-worker-simd after:   4:17  up 26 days, 10:01, 2 users, load averages: 3,12 2,29 1,83
+firefox-mv3-ext-simd before:  4:17  up 26 days, 10:01, 2 users, load averages: 3,12 2,29 1,83
+firefox-mv3-ext-simd after:   4:41  up 26 days, 10:26, 2 users, load averages: 3,73 2,51 1,93

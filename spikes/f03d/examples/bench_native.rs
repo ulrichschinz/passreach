@@ -37,7 +37,9 @@ fn main() {
     let runs: usize = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(7);
     let impls: [(&str, HashFn<'_>); 3] = [
         ("rustcrypto", &|i, o| rustcrypto::hash(i, o, false).unwrap()),
-        ("rustcrypto_wipe", &|i, o| rustcrypto::hash(i, o, true).unwrap()),
+        ("rustcrypto_wipe", &|i, o| {
+            rustcrypto::hash(i, o, true).unwrap()
+        }),
         ("rust_argon2", &|i, o| alternative::hash(i, o).unwrap()),
     ];
     let mut cells = Vec::new();

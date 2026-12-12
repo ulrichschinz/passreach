@@ -132,6 +132,8 @@ pub mod alternative {
     }
 }
 
+type HashInto<'a> = dyn Fn(&mut [u8]) -> Result<(), Failed> + 'a;
+
 /// Runs every RFC 9106 §5 vector through both implementations (and
 /// `argon2` 0.6 in both memory modes). Bit `3*i + k` is set when vector `i`
 /// passed with implementation `k` (0 = RustCrypto, 1 = RustCrypto wiped,
@@ -141,7 +143,7 @@ pub fn rfc9106_selftest() -> u32 {
     for (i, v) in rfc9106::VECTORS.iter().enumerate() {
         let inp = v.input();
         let mut out = [0u8; 32];
-        let checks: [&dyn Fn(&mut [u8]) -> Result<(), Failed>; 3] = [
+        let checks: [&HashInto<'_>; 3] = [
             &|o| rustcrypto::hash(&inp, o, false),
             &|o| rustcrypto::hash(&inp, o, true),
             &|o| alternative::hash(&inp, o),

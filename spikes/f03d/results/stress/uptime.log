@@ -1,0 +1,5 @@
+stress: 10 busy shell loops on 10 cores
+chromium-mv3-sw before:  6:20  up 26 days, 12:04, 2 users, load averages: 10,70 3,52 2,29
+chromium-mv3-sw after:  6:20  up 26 days, 12:05, 2 users, load averages: 13,65 4,49 2,65
+firefox-mv3-ext before:  6:20  up 26 days, 12:05, 2 users, load averages: 13,65 4,49 2,65
+firefox-mv3-ext after:  6:24  up 26 days, 12:08, 2 users, load averages: 33,48 16,43 8,03
