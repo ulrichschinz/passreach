@@ -98,10 +98,20 @@ async function waitStatus(want, timeoutMs) {
   throw new Error(`worker did not reach ${want} within ${timeoutMs} ms (is ${sw.status})`);
 }
 
+// A stop request sent while the worker is busy was occasionally not acted on
+// (once in a full run of round 2); it is retried, and retries are counted.
 async function stopWorker() {
   if (sw.status !== "running") await waitStatus("running", 5000);
-  await tab.send("ServiceWorker.stopWorker", { versionId: sw.versionId });
-  await waitStatus("stopped", 5000);
+  for (let attempt = 1; ; attempt++) {
+    await tab.send("ServiceWorker.stopWorker", { versionId: sw.versionId });
+    try {
+      await waitStatus("stopped", 5000);
+      return;
+    } catch (e) {
+      if (attempt >= 3) throw e;
+      results.stopRetries = (results.stopRetries ?? 0) + 1;
+    }
+  }
 }
 
 function lastEvent(status) {

@@ -1,0 +1,85 @@
+{
+  "browser": "chrome",
+  "started": "2026-12-12T12:15:33.893Z",
+  "version": "Chrome/160.0.8195.19",
+  "hooks": {
+    "offscreenWindow": true,
+    "promiseThen": "refused: TypeError: Cannot assign to read only property 'then' of object '[object Promise]'",
+    "portPostMessage": "refused: TypeError: Cannot assign to read only property 'postMessage' of object '[object MessagePort]'",
+    "swListenerCapture": "installed",
+    "swListenerBubble": "installed",
+    "swOnmessage": "installed",
+    "windowListener": "installed",
+    "extraGlobals": [],
+    "hasBInGlobals": false
+  },
+  "restoredDespiteHooks": true,
+  "forgedEvent": {
+    "possible": true,
+    "workerScript": "chrome-extension://pjmcekoljccggedpfjifmdohpgbbpmid/background.js",
+    "dispatched": true,
+    "reply": null,
+    "gotB": false
+  },
+  "attackerRuntimeGetHold": {
+    "error": "Error: unknown op getHold\n    at handle (chrome-extension://pjmcekoljccggedpfjifmdohpgbbpmid/background.js:559:13)"
+  },
+  "contentScript": {
+    "getHold": {
+      "error": "sender not allowed"
+    },
+    "putHold": {
+      "error": "sender not allowed"
+    },
+    "wipeHold": {
+      "error": "sender not allowed"
+    },
+    "toBackgroundStatus": {
+      "error": "sender not allowed"
+    },
+    "toBackgroundLock": {
+      "error": "sender not allowed"
+    },
+    "sessionRead": {
+      "rejected": "Error: Access to storage is not allowed from this context."
+    }
+  },
+  "afterContentScriptAttempts": {
+    "unlocked": true,
+    "sameUrk": true
+  },
+  "loot": {
+    "items": 0,
+    "gotB": false
+  },
+  "broadcast": {
+    "messagesSeen": 9,
+    "ops": [
+      "unlock",
+      "status",
+      "getHold",
+      "putHold",
+      "wipeHold",
+      "lock"
+    ],
+    "gotB": false
+  },
+  "attackerReadsSessionSlot": [
+    "a",
+    "check",
+    "holdId",
+    "variant"
+  ],
+  "mismatch": {
+    "unlocked": false,
+    "gotOriginal": false,
+    "why": "check value mismatch",
+    "slotLeft": false
+  },
+  "offscreenGone": {
+    "unlocked": false,
+    "why": "share B unavailable: no-offscreen",
+    "slotLeft": false
+  },
+  "finished": "2026-12-12T12:15:41.296Z"
+}
