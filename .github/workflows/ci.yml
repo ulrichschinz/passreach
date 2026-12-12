@@ -43,6 +43,7 @@ jobs:
       - run: just fmt-check
       - run: just lint
       - run: just test
+      - run: just contract-selfcheck
       - run: just coverage
 
   supply-chain:

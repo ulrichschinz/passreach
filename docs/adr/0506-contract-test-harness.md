@@ -20,6 +20,19 @@ invitations over HTTP; the mock offers all of them.
   `PlaceholderSigs` and `MockSignature` (`GET /v1/server` lists `mock`,
   `mock-signature`), `Config` (the test's own mock configuration applies).
   `require!` skips a test with a printed reason when a capability is missing.
+- **Skips are visible and fatal.** A skipped test is not a passed test: the
+  skip panics, so the test fails, unless `PASSREACH_CONTRACT_ALLOW_SKIP` is set
+  (to anything but empty or `0`). Each skip also writes a marker into
+  `PASSREACH_CONTRACT_SKIP_DIR`; `just contract [url]` (`tools/ci/contract.sh`)
+  ends every run with `contract: N of M tests skipped` and lists them. Without
+  the variable a run against a server that cannot do what the suite needs is
+  therefore red; with it the run is green but still says how much it skipped.
+  (Round 1 of the critique found `just contract <url>` against a `--no-admin`
+  mock reporting 82 passed while 67 had skipped.)
+- **Self-check:** `just contract-selfcheck` (`tools/ci/check-contract-skips.sh`,
+  part of `just ci` and the Rust CI job) starts `pr-mock-server --no-admin` and
+  asserts that `just contract <url>` against it fails with N > 0 skips, and
+  passes only with `PASSREACH_CONTRACT_ALLOW_SKIP=1`, reporting the same N.
 - **Client:** hyper's client; every response is checked: status, closed schema
   of the expected structure, `ErrorBody` and its status, `Retry-After`, and the
   signature (mock signer when `MockSignature`, otherwise presence and length
@@ -35,12 +48,15 @@ invitations over HTTP; the mock offers all of them.
   ids, many commits, current vault heads for rekey and revoke), `fixtures.rs`
   builds structures with correct sizes, hashes and links and placeholder
   signatures.
-- Against `passreachd` today every test that creates data is skipped
+- Against `passreachd` today every test that creates data would skip, so a
+  run against it is red unless skips are allowed explicitly
   (`PlaceholderSigs` missing, invitations not creatable over HTTP). When
   pr-crypto exists, the fixtures get a real signer and an invitation hook
   (environment variable or admin command) and those tests run there too.
 
 ## Consequences
 A green run against the mock says little about `passreachd` until the signer
-hook exists; the report says so. The vector-replay tests depend on the sample
+hook exists; the report says so, and a run against `passreachd` cannot look
+green by accident: it fails, or with `PASSREACH_CONTRACT_ALLOW_SKIP=1` it
+prints how many tests it skipped. The vector-replay tests depend on the sample
 chain of `gen_vectors.py` staying internally consistent.

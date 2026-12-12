@@ -48,16 +48,69 @@ pub struct Env {
 }
 
 /// Skips the rest of a test if the target lacks a capability.
+///
+/// A skip is never silent (ADR 0506): it is recorded for the summary of
+/// `just contract` and it fails the test unless
+/// `PASSREACH_CONTRACT_ALLOW_SKIP` is set, so that a run against a server
+/// that cannot do what the suite needs is not reported green.
 #[macro_export]
 macro_rules! require {
     ($env:expr, $($cap:expr),+) => {
         $(
             if !$env.has($cap) {
-                eprintln!("SKIPPED: target lacks capability {:?}", $cap);
+                $crate::harness::skip($cap);
                 return;
             }
         )+
     };
+}
+
+/// Environment variable that turns a skipped test from a failure into a pass.
+pub const ALLOW_SKIP_VAR: &str = "PASSREACH_CONTRACT_ALLOW_SKIP";
+/// Environment variable naming a directory that receives one marker file per
+/// skipped test (`just contract` counts them for its summary).
+pub const SKIP_DIR_VAR: &str = "PASSREACH_CONTRACT_SKIP_DIR";
+
+/// What a skip does, given the two environment variables.
+#[derive(Debug, PartialEq, Eq)]
+pub enum SkipAction {
+    /// Fail the test.
+    Fail,
+    /// Let the test pass (the skip is still recorded and printed).
+    Pass,
+}
+
+/// Decides how a skip ends: a failure unless skips are explicitly allowed.
+/// An empty or `0` value does not allow skips.
+pub fn skip_action(allow: Option<&str>) -> SkipAction {
+    match allow.map(str::trim) {
+        Some(v) if !v.is_empty() && v != "0" => SkipAction::Pass,
+        _ => SkipAction::Fail,
+    }
+}
+
+/// Records and reports a skip; panics unless skips are allowed.
+#[track_caller]
+pub fn skip(cap: Cap) {
+    let test = std::thread::current()
+        .name()
+        .unwrap_or("unknown-test")
+        .to_owned();
+    if let Ok(dir) = std::env::var(SKIP_DIR_VAR)
+        && !dir.is_empty()
+    {
+        let file = std::path::Path::new(&dir).join(test.replace("::", "__"));
+        // The summary is best effort; the panic below does not depend on it.
+        let _ = std::fs::write(file, format!("{test}: {cap:?}\n"));
+    }
+    eprintln!("SKIPPED: {test}: target lacks capability {cap:?}");
+    let allow = std::env::var(ALLOW_SKIP_VAR).ok();
+    if skip_action(allow.as_deref()) == SkipAction::Fail {
+        panic!(
+            "SKIPPED: {test}: target lacks capability {cap:?}; a skipped contract test \
+             fails the run unless {ALLOW_SKIP_VAR}=1 is set (ADR 0506)"
+        );
+    }
 }
 
 impl Env {
@@ -526,4 +579,13 @@ where
         out.push(h.await.expect("task"));
     }
     out
+}
+
+#[test]
+fn a_skip_fails_unless_explicitly_allowed() {
+    assert_eq!(skip_action(None), SkipAction::Fail);
+    assert_eq!(skip_action(Some("")), SkipAction::Fail);
+    assert_eq!(skip_action(Some("0")), SkipAction::Fail);
+    assert_eq!(skip_action(Some("1")), SkipAction::Pass);
+    assert_eq!(skip_action(Some("yes")), SkipAction::Pass);
 }

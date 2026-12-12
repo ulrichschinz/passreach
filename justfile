@@ -129,17 +129,18 @@ test:
 
 # Without a URL each test starts its own in-process mock; with one (e.g.
 # `just contract http://127.0.0.1:8787` against `just mock`, later passreachd)
-# the suite runs serially against that server, resets a mock before each
-# test, and skips what the server cannot do (ADR 0506).
+# the suite runs serially against that server and resets a mock before each
+# test. A test that skips for a missing capability fails the run unless
+# PASSREACH_CONTRACT_ALLOW_SKIP=1 is set; the run ends with
+# "contract: N of M tests skipped" (ADR 0506).
 # API contract tests only, against the mock or a server URL.
 contract url="":
-    #!/usr/bin/env bash
-    set -euo pipefail
-    if [ -z "{{ url }}" ]; then
-        cargo nextest run -p pr-api-contract --locked --no-fail-fast
-    else
-        PASSREACH_CONTRACT_URL="{{ url }}" cargo nextest run -p pr-api-contract --locked --no-fail-fast --test-threads 1
-    fi
+    tools/ci/contract.sh {{ url }}
+
+# Self-check of the contract harness: against a `--no-admin` mock the run
+# must fail, and pass only with PASSREACH_CONTRACT_ALLOW_SKIP=1 (ADR 0506).
+contract-selfcheck:
+    tools/ci/check-contract-skips.sh
 
 # Extra arguments go to pr-mock-server, e.g. `just mock --page-size 5`.
 # Start the in-memory mock API server (F-05) on 127.0.0.1:8787 until Ctrl-C.
@@ -377,5 +378,5 @@ fuzz-short:
 # --- Everything CI runs -------------------------------------------------------------
 
 # Run every check CI runs. The fast repository checks come first.
-ci: reuse lint-config npm-pins i18n design-check design-lint fmt-check lint test deny audit vet coverage simd-gate crypto-feature-gate crypto-diff crypto-timing crypto-fuzz wasm vectors ext-build ext-lint ext-typecheck ext-audit webext-audit ext-test
+ci: reuse lint-config npm-pins i18n design-check design-lint fmt-check lint test contract-selfcheck deny audit vet coverage simd-gate crypto-feature-gate crypto-diff crypto-timing crypto-fuzz wasm vectors ext-build ext-lint ext-typecheck ext-audit webext-audit ext-test
     @echo "ci: all checks passed."
