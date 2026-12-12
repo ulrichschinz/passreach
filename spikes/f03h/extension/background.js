@@ -340,7 +340,9 @@ async function fallback(who, reason, reqId) {
   const { hint, shortcut } = await hintText();
   const opts = { frameId: who.frameId };
   if (BROWSER === "chromium" && who.documentId) opts.documentId = who.documentId;
-  api.tabs.sendMessage(who.tabId, { type: "hint", hint }, opts).catch((e) => log("hint-send-error", { error: String(e?.message ?? e) }));
+  // The badge (vault-dependent) is set only after the hint has been
+  // delivered, so its work cannot delay the hint (Firefox T2, fix round 2).
+  await api.tabs.sendMessage(who.tabId, { type: "hint", hint }, opts).catch((e) => log("hint-send-error", { error: String(e?.message ?? e) }));
   let badge = null;
   try {
     badge = await setBadge(who.tabId);

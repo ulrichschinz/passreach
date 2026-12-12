@@ -1339,8 +1339,10 @@ const timing = (perBlock, rounds) => async ({ page, control, note }) => {
   const hint = { matches: [], empty: [], locked: [] };
   const openMs = { matches: [], empty: [], locked: [] };
   const base = { ...control.config };
+  const STATES = ["matches", "empty", "locked"];
   for (let round = 0; round < rounds; round++) {
-    for (const vault of ["matches", "empty", "locked"]) {
+    // Rotate the block order so no state is always first after a reload.
+    for (const vault of STATES.map((_, i) => STATES[(i + round) % 3])) {
       control.setConfig({ ...base, vault });
       await page.reload({ waitUntil: "load" });
       await page.evaluate(() => {
@@ -1356,7 +1358,8 @@ const timing = (perBlock, rounds) => async ({ page, control, note }) => {
         .at(-1)
         ?.marks.find((x) => x.kind === "password" && x.shown);
       if (!m) continue;
-      for (let i = 0; i < perBlock; i++) {
+      // One warm-up click per block (discarded), then perBlock samples.
+      for (let i = -1; i < perBlock; i++) {
         const n0 = control.events.filter((e) => e.ev === "cs:mark-click-response").length;
         const h0 = control.events.filter((e) => e.ev === "cs:hint-latency").length;
         await page.evaluate(() => (window.__blur.length = 0));
@@ -1364,16 +1367,17 @@ const timing = (perBlock, rounds) => async ({ page, control, note }) => {
         await control.waitFor((e) => e.ev === "cs:mark-click-response" && control.events.filter((x) => x.ev === "cs:mark-click-response").length > n0, 3000);
         await page.waitForTimeout(1050);
         const last = control.events.filter((e) => e.ev === "cs:mark-click-response").at(-1);
-        if (last && control.events.filter((e) => e.ev === "cs:mark-click-response").length > n0) samples[vault].push(last.ms);
+        const warm = i < 0;
+        if (!warm && last && control.events.filter((e) => e.ev === "cs:mark-click-response").length > n0) samples[vault].push(last.ms);
         const hl = control.events.filter((e) => e.ev === "cs:hint-latency");
-        if (hl.length > h0) hint[vault].push(hl.at(-1).ms);
+        if (!warm && hl.length > h0) hint[vault].push(hl.at(-1).ms);
         const op = control.events.filter((e) => e.ev === "openPopup-ok" && e.via === "mark").at(-1);
         if (op && !op.__seen) {
           op.__seen = true;
-          openMs[vault].push(op.ms);
+          if (!warm) openMs[vault].push(op.ms);
         }
         const b = await page.evaluate(() => window.__blur[0] ?? null);
-        if (b !== null) blur[vault].push(b);
+        if (b !== null && !warm) blur[vault].push(b);
         // Firefox: the popup can keep focus; give it back to the page.
         await page.bringToFront().catch(() => {});
       }
