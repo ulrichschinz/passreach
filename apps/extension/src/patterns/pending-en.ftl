@@ -49,7 +49,8 @@ popup-confirm-related-title = Fill on a related site?
 popup-confirm-related-body = The item belongs to another address on the same domain. Check the marked part.
 popup-confirm-unrelated-body = Fill only if you are sure both addresses belong to the same service. Otherwise your password goes to someone else's site.
 popup-filled-remembered = Filling { $name }. { $host } is now part of the item.
-popup-copied-other-site = Copied. The item belongs to { $saved }, not to this page.
+popup-copied-other-site = Copied. Cleared from the clipboard in 30 seconds. The item belongs to { $saved }, not to this page.
+popup-never-confirmed = You will not be asked to save for { $host } again.
 popup-saved = Item saved.
 popup-updated = Password updated.
 

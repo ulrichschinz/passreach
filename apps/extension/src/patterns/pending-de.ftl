@@ -57,8 +57,10 @@ popup-confirm-related-body = Der Eintrag gehört zu einer anderen Adresse dersel
 popup-confirm-unrelated-body = Füll nur, wenn du sicher bist, dass beide Adressen zum selben Dienst gehören. Sonst landet dein Passwort bei einer fremden Seite.
 # $name – Name des Eintrags; $host – Hostname der offenen Seite.
 popup-filled-remembered = { $name } wird gefüllt. { $host } gehört jetzt zum Eintrag.
-# $saved – Hostname, für den der Eintrag gespeichert ist.
-popup-copied-other-site = Kopiert. Der Eintrag gehört zu { $saved }, nicht zu dieser Seite.
+# $saved – Hostname, für den der Eintrag gespeichert ist; bei IDN lesbare Form und A-Label in Klammern.
+popup-copied-other-site = Kopiert. In 30 Sekunden wieder weg. Der Eintrag gehört zu { $saved }, nicht zu dieser Seite.
+# $host – Hostname der offenen Seite.
+popup-never-confirmed = Für { $host } wird nicht mehr nach dem Speichern gefragt.
 popup-saved = Eintrag gespeichert.
 popup-updated = Passwort aktualisiert.
 

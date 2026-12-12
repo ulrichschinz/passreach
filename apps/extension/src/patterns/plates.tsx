@@ -17,6 +17,7 @@ import {
   EntryRow,
   Field,
   HomeSeal,
+  hostForText,
   Icon,
   InputField,
   KeyHint,
@@ -121,6 +122,9 @@ export function Plates({ theme }: { theme: ThemeName }) {
           </Spec>
           <Spec caption={c.states.untrusted}>
             <PopupSpecimen state={{ kind: "untrusted" }} />
+          </Spec>
+          <Spec caption={c.states.longConfirm}>
+            <PopupSpecimen entries="long" initialConfirm="amt59" />
           </Spec>
         </div>
       </Plate>
@@ -250,6 +254,12 @@ export function Plates({ theme }: { theme: ThemeName }) {
             leading={<Sigil source={sigils.buecher} size="row" />}
             title={`Bücherstube — ${c.states.idn}`}
             relation={{ kind: "unrelated", page: "login.example.com", saved: "xn--bcher-kva.example" }}
+          />
+          <EntryRow
+            id={`${theme}-e8`}
+            leading={<Sigil source={sigils.paypal} size="row" />}
+            title={`PayPal — ${c.states.idnSpoof}`}
+            relation={{ kind: "unrelated", page: "xn--pypal-4ve.com", saved: "www.paypal.com" }}
           />
           <EntryRow
             id={`${theme}-e7`}
@@ -434,6 +444,7 @@ export function Plates({ theme }: { theme: ThemeName }) {
         <div class="pb-stack pb-stack--narrow">
           <Slip notice={{ text: t("popup-copied"), kind: "copied", id: 0 }} inline />
           <Slip notice={{ text: t("popup-select-first"), kind: "hint", id: 0 }} inline />
+          <Slip notice={{ text: t("popup-copied-other-site", { saved: hostForText("xn--bcher-kva.example") }), kind: "copied", tone: "warning", id: 0 }} inline />
         </div>
         <div class="pb-row">
           <KeyHint keys={["enter"]} label={t("popup-hint-fill")} />
