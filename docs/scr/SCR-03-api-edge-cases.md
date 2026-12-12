@@ -335,7 +335,8 @@ Generator `spec/tools/gen_vectors.py`, check `spec/tools/validate.py`.
    `(item_id, revision)` with another hash, from what it still holds (`BadRequest`); no
    state beyond retention.
 5. Retention as in `protocol.md` §6.7, so that `SnapshotRequired` is never needed by a
-   client that reached the head less than 90 days ago.
+   client that reached the head less than 90 days ago. Round 4: the 90-day retention of
+   superseded records is a floor; a configured value below it is refused at start-up.
 
 **F-04 (client contract and fake)**
 1. Error and state types: add `RangeNotSatisfiable` (API error) and the ServerUntrusted

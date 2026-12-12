@@ -640,7 +640,9 @@ Device-specific settings (timeout, theme) are local only.
   days after the server accepted the superseding or purging commit (for base fetches),
   then deleted; current records are never deleted. A base fetch of a record the server
   does not hold — deleted or never stored — is `Gone`, and the client merges without base
-  (SCR-03). Commits without records are kept 400 days. A client whose known
+  (SCR-03). The 90-day retention of superseded records is a floor; a configured value
+  below it is refused at start-up (SCR-03 round 4). Commits without records are kept 400
+  days. A client whose known
   head is older than what is retained gets `410 SnapshotRequired` and loads the snapshot as
   in the next rule.
 - **Snapshot after `SnapshotRequired` (SCR-03 fix rounds 2 and 3).** A client pages commits
@@ -653,7 +655,12 @@ Device-specific settings (timeout, theme) are local only.
   known head `[k, h]`:
   1. If that pull is **less than 89 days** old (one day of margin for clocks),
      `SnapshotRequired` is a violation: ServerUntrusted (`SnapshotUnexpected`); the client
-     loads no snapshot.
+     loads no snapshot. This sub-code is re-checked at every sync and clears by itself once
+     the last pull that reached the head is at least 89 days old; the vault then proceeds
+     with item 2. A client clock that runs behind, or ran ahead at the last pull, delays an
+     honest snapshot by the error; one that runs ahead lets a server join a fork that much
+     earlier (residual risk 18, `spec/threat-model.md` §7). A client without a recorded
+     last-pull time treats it as at least 89 days old (SCR-03 round 4).
   2. Otherwise it loads the snapshot and checks it as in §6.5 and its head commit against
      `[k, h]`: the head counter must be **above `k`**. A head equal to `[k, h]` is a
      violation (the server said it no longer holds what follows `k`, yet its head is `k`):
@@ -665,7 +672,8 @@ Device-specific settings (timeout, theme) are local only.
      commits, so the client accepts it **on trust**. This is not the first-use trust of
      §6.5 — the client has a known head that a fork would contradict — but a residual risk
      (`spec/threat-model.md` §7): a server that has hidden a fork from this client for at
-     least 89 days can join it to the other branch here.
+     least 89 days by the client's clock (earlier if that clock runs ahead, item 1) can
+     join it to the other branch here.
   4. If the head moves while the client pages the snapshot (`spec/api.md` §1.8), it starts
      again, **at most 5 times in a row** with jitter (as §6.3); then it stops, keeps its
      local state usable, shows "try again later" and tries again at the next sync.

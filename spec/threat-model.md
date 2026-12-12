@@ -218,4 +218,10 @@ signed against a pinned key (protocol §10.2, Z6).
     the head descends from its own. A server that has hidden a fork from that client for
     so long can join it to the other branch at that point. This is not first-use trust
     (item 8): the client had a head that the fork contradicts. Within 89 days
-    `SnapshotRequired` is treated as an attack (`SnapshotUnexpected`, protocol §6.7).
+    `SnapshotRequired` is treated as an attack (`SnapshotUnexpected`, protocol §6.7); the
+    error is re-checked at every sync and clears by itself once the last pull that reached
+    the head is at least 89 days old, so an honest server is not distrusted for good. The
+    89 days are measured by the client's clock: one that runs behind, or ran ahead at the
+    last pull, delays an honest snapshot by the error; one that runs ahead lets a server
+    join a fork that much earlier. A client without a recorded last-pull time treats it as
+    at least 89 days old (SCR-03 round 4).
