@@ -1,0 +1,60 @@
+{
+  "description": "Argon2id v1.3 at PassReach parameters (ADR 0304, spec/protocol.md §4.1), 32-byte salt and output. Expected values from rust-argon2 (crates/pr-crypto/tests/own_kats.rs).",
+  "encoding": "lowercase hex",
+  "vectors": [
+    {
+      "m_kib": 262144,
+      "name": "account default, ASCII password",
+      "out": "d2b4ea4c58a107b63994e9517f62ffb930f015e5469d546405107f509ae49db5",
+      "p": 1,
+      "password": "636f727265637420686f727365206261747465727920737461706c65",
+      "salt": "af43bd54ec18eb3ed2d172f9a975242cdcf4e6996d3eda2b1248957880ec200f",
+      "t": 3
+    },
+    {
+      "m_kib": 262144,
+      "name": "account default, NFKC UTF-8 password",
+      "out": "ca7ea29de6513f57b6971665712a2fa213cc02cf84d400c07d4947d72a4c753b",
+      "p": 1,
+      "password": "50c3a4737377c3b6726420e2869220e29c9320f09f9491",
+      "salt": "47ca7797903dedb6301a358fbbed07af754f9a8c252a59ee5a5d045605701aa0",
+      "t": 3
+    },
+    {
+      "m_kib": 262144,
+      "name": "account default, empty password",
+      "out": "4c7fe36f871bc69e58b560fbf6948f107671096645562aa5ed1555b68f5502f8",
+      "p": 1,
+      "password": "",
+      "salt": "ccf2c1d9bba90b83bb44009074448a0bc76f7210a2e47d4676c5021a0326ef67",
+      "t": 3
+    },
+    {
+      "m_kib": 65536,
+      "name": "PIN unlock",
+      "out": "084023788a8cb2af928a78cf61a091047ac97afd7b0c9706bc5649b52c33df58",
+      "p": 1,
+      "password": "343933383137",
+      "salt": "c98d6428d1d8c79cfcd0bef90568fc40859cfc3182496d0bf734f09521ce8894",
+      "t": 3
+    },
+    {
+      "m_kib": 65536,
+      "name": "PIN unlock, other salt",
+      "out": "66427ab107ca202e8d0c20ccb4322193cc831efd0fe949974815f94e62a689d4",
+      "p": 1,
+      "password": "343933383137",
+      "salt": "a3905f74cba1a113ee160328a59a33370bd5b3e3c28386f814a3b46fde1f1e1c",
+      "t": 3
+    },
+    {
+      "m_kib": 131072,
+      "name": "128 MiB, t = 4 (inside the schema range)",
+      "out": "eaba09328cec7e69b5915c8f1bc15e9ae9f6fc13308cf99a536165578541b841",
+      "p": 1,
+      "password": "61206c6f6e6765722070617373706872617365207769746820737061636573",
+      "salt": "67aded43eaac813c31fdb3f35545a0769169c64aa7e410f4a82c98bcca030696",
+      "t": 4
+    }
+  ]
+}

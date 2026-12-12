@@ -3,7 +3,13 @@
 
 [workspace]
 resolver = "3"
-members = ["crates/*", "tools/mock-server", "tools/evil-server", "tools/vectors"]
+members = [
+    "crates/*",
+    "crates/pr-crypto/kat",
+    "tools/mock-server",
+    "tools/evil-server",
+    "tools/vectors",
+]
 # Spikes (docs/05 §4, F-03a–i) are throwaway experiments with their own
 # dependencies; they must not influence the workspace lockfile.
 exclude = ["spikes"]
@@ -61,12 +67,13 @@ rand_core = { version = "=0.10.1", default-features = false }
 getrandom = { version = "=0.4.4", default-features = false }
 # Test oracles and vector tooling (dev-dependencies only).
 ml-kem = { version = "=0.3.7", default-features = false, features = ["hazmat", "zeroize"] }
-libcrux-ml-dsa = { version = "=0.0.13", default-features = false }
+libcrux-ml-dsa = { version = "=0.0.13", default-features = false, features = ["mldsa87"] }
 argon2-oracle = { package = "rust-argon2", version = "=3.0.0", default-features = false }
 hkdf = { version = "=0.13.0", default-features = false }
 hmac = { version = "=0.13.0", default-features = false }
 serde_json = { version = "=1.0.157", default-features = false, features = ["std"] }
 hex = { version = "=0.4.3", default-features = false, features = ["alloc"] }
+wasm-bindgen = { version = "=0.2.130", default-features = false, features = ["std"] }
 
 [workspace.lints.rust]
 missing_docs = "warn"
@@ -93,3 +100,48 @@ codegen-units = 1
 lto = true
 panic = "abort"
 strip = "symbols"
+
+# The crypto crates run optimised in dev/test builds: pr-crypto's 10 000-case
+# differential tests and the vector harness would otherwise take minutes.
+# pr-crypto itself stays unoptimised, so coverage and debug assertions are
+# unaffected (ADR 0546).
+[profile.dev.package.libcrux-ml-kem]
+opt-level = 3
+[profile.dev.package.libcrux-sha3]
+opt-level = 3
+[profile.dev.package.libcrux-ml-dsa]
+opt-level = 3
+[profile.dev.package.ml-kem]
+opt-level = 3
+[profile.dev.package.ml-dsa]
+opt-level = 3
+[profile.dev.package.module-lattice]
+opt-level = 3
+[profile.dev.package.p384]
+opt-level = 3
+[profile.dev.package.primeorder]
+opt-level = 3
+[profile.dev.package.primefield]
+opt-level = 3
+[profile.dev.package.crypto-bigint]
+opt-level = 3
+[profile.dev.package.elliptic-curve]
+opt-level = 3
+[profile.dev.package.ecdsa]
+opt-level = 3
+[profile.dev.package.sha2]
+opt-level = 3
+[profile.dev.package.sha3]
+opt-level = 3
+[profile.dev.package.keccak]
+opt-level = 3
+[profile.dev.package.chacha20]
+opt-level = 3
+[profile.dev.package.poly1305]
+opt-level = 3
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
+[profile.dev.package.rust-argon2]
+opt-level = 3

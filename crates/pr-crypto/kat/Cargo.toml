@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: MPL-2.0
+
+# Known-answer vector harness of pr-crypto (work package C-01). One runner,
+# three platforms: natively (`cargo test -p pr-crypto-kat`), in Node and in
+# browsers (wasm-bindgen module, `just vectors`). Test tooling only: it
+# enables pr-crypto's `test-vectors` feature and is never a dependency of a
+# production crate (ADR 0541).
+
+[package]
+name = "pr-crypto-kat"
+description = "Known-answer vector harness for pr-crypto, native and WASM."
+license = "MPL-2.0"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+chacha20poly1305.workspace = true
+hex.workspace = true
+hpke = { workspace = true, features = ["aes"] }
+ml-dsa.workspace = true
+pr-crypto = { path = "..", features = ["test-vectors"] }
+serde_json.workspace = true
+sha2.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen.workspace = true

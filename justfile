@@ -165,6 +165,19 @@ vectors targets="native,node,chromium,firefox": ext-browsers
 vectors-external-selftest:
     cargo run --quiet --package pr-vectors --release --locked -- run --suite example/sha2
 
+# The four reports (native, Node, headless Chromium and Firefox) must be
+# byte-identical: the C-01 acceptance criterion.
+# pr-crypto's known-answer vectors natively, in Node and in browsers.
+crypto-vectors: ext-browsers
+    cargo test -p pr-crypto-kat --locked --test native
+    cargo build -p pr-crypto-kat --target wasm32-unknown-unknown --release --locked
+    rm -rf target/pr-crypto-kat/pkg
+    wasm-bindgen --target web --out-dir target/pr-crypto-kat/pkg target/wasm32-unknown-unknown/release/pr_crypto_kat.wasm
+    node crates/pr-crypto/kat/run/node.mjs target/pr-crypto-kat/pkg target/pr-crypto-kat/node.json
+    node crates/pr-crypto/kat/run/browser.mjs target/pr-crypto-kat/pkg target/pr-crypto-kat chromium firefox
+    for r in node chromium firefox; do cmp target/pr-crypto-kat/native.json "target/pr-crypto-kat/$r.json"; done
+    @echo "crypto-vectors: native, Node, Chromium and Firefox reports are identical."
+
 # --- Extension -----------------------------------------------------------------
 
 # Install the extension's pinned dependencies from the lockfile.

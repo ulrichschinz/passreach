@@ -94,11 +94,27 @@ precedence = "override"
 SPDX-FileCopyrightText = "National Institute of Standards and Technology (usnistgov/ACVP-Server)"
 SPDX-License-Identifier = "NIST-Software"
 
+# IETF test vectors in pr-crypto (RFC 9106, RFC 9180, draft-irtf-cfrg-
+# concrete-hybrid-kems, draft-ietf-hpke-pq); sources in
+# crates/pr-crypto/vectors/README.md. The RFC 10073 file below keeps its own line.
+[[annotations]]
+path = "crates/pr-crypto/vectors/ietf/**.json"
+precedence = "override"
+SPDX-FileCopyrightText = "IETF Trust and the persons identified as the document authors"
+SPDX-License-Identifier = "LicenseRef-IETF-Trust-Legal-Provisions"
+
 [[annotations]]
 path = "**/rfc10073-testvectors.json"
 precedence = "override"
 SPDX-FileCopyrightText = "2026 IETF Trust and the persons identified as the document authors of RFC 10073"
 SPDX-License-Identifier = "LicenseRef-IETF-Trust-Legal-Provisions"
+
+# Checksums of pr-crypto's third-party vectors (no comment syntax).
+[[annotations]]
+path = "crates/pr-crypto/vectors/SHA256SUMS"
+precedence = "override"
+SPDX-FileCopyrightText = "PassReach contributors"
+SPDX-License-Identifier = "MPL-2.0"
 
 # Contributor Covenant 2.1, reproduced verbatim apart from the contact line.
 [[annotations]]

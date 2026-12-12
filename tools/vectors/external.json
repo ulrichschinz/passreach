@@ -7,6 +7,14 @@
       "recipe": "vectors-external-selftest",
       "covers": [],
       "why": "Keeps the external path exercised while no crate needs it: runs the example suite natively through a separate just recipe."
+    },
+    {
+      "name": "pr-crypto KATs",
+      "recipe": "crypto-vectors",
+      "covers": [
+        "crates/pr-crypto/vectors/"
+      ],
+      "why": "wasm32-unknown-unknown with getrandom wasm_js (ADR 0540), test-only test-vectors feature only in pr-crypto-kat (ADR 0541); wasm-bindgen harness on native, Node, Chromium, Firefox"
     }
   ],
   "ignore": []
