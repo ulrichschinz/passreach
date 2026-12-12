@@ -5,12 +5,13 @@
 # a component or the pattern book uses belong here (docs/09 §4).
 arrows-clockwise
 arrows-out-simple
+asterisk
 caret-right
 check
 clock-countdown
 cloud-slash
+command
 copy
-dice-five
 dots-three
 eye
 eye-slash

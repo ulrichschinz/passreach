@@ -134,3 +134,11 @@ path = ["design/icons/sprite.svg", "design/icons/LICENSE-phosphor.txt"]
 precedence = "override"
 SPDX-FileCopyrightText = "2023 Phosphor Icons (https://github.com/phosphor-icons/core)"
 SPDX-License-Identifier = "MIT"
+
+# Demo sigils rendered by our own pr-sigil crate for the pattern book
+# (design/demo-sigils.mjs, ADR 0445).
+[[annotations]]
+path = "apps/extension/src/patterns/sigils/*.svg"
+precedence = "closest"
+SPDX-FileCopyrightText = "PassReach contributors"
+SPDX-License-Identifier = "MPL-2.0"
