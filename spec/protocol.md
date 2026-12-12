@@ -1134,10 +1134,14 @@ identity.
      it covers (SCR-03 round 4).
      (b) **"Never for this site":** the origin is on the account's "never for this site"
      list. The check always uses a locked-readable copy of that list, the hashed origins
-     (`H` of the serialized origin), kept in `storage.session` (memory only, never on
-     disk, so a stolen locked device does not reveal the list, Z8) and written at every
-     unlock and every change of the list; so the exception applies the same way while the
-     vault is locked. After a browser start and before the first unlock the copy does not
+     (the labelled hash with `passreach/v1/never-origin`, §3.1, of the serialized origin
+     `scheme://A-label-host:port`, port always explicit), kept in `storage.session` (memory
+     only, never on disk, so a stolen locked device does not reveal the list, Z8) and
+     written at every unlock and every change of the list; so the exception applies the
+     same way while the vault is locked. The hash adds nothing against someone who can read
+     the running browser's memory; the protection is that `storage.session` never touches
+     disk. `storage.session` keeps its default trusted-contexts-only access, so content
+     scripts cannot read it (SCR-03 round 4). After a browser start and before the first unlock the copy does not
      exist yet: then a "never" origin gets the badge like any other origin (no oracle for
      stored passwords; with an in-page hint such an origin could tell that the vault has
      not been unlocked since the browser started — accepted).
