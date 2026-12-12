@@ -36,8 +36,32 @@ should use the same switches.
     server-behind and rollback switch; the random generator is not rolled back.
 - `reset` empties a shared mock so that `just contract <url>` can run every test
   against a fresh server (serially).
+- **The mock stays local.** It has no authentication worth the name and its
+  control surface rewrites state, so:
+  - `MockServer::start` refuses a non-loopback `listen` unless
+    `Config.allow_non_loopback` is set; the binary refuses `--listen` beyond
+    loopback unless `--i-know-this-is-a-mock` is given, and then prints a
+    `WARNING: this is a MOCK server listening beyond loopback …` banner on
+    stderr and stdout.
+  - Every `/mock/*` request needs a loopback `Host` (`127.0.0.1`, `localhost`
+    or `[::1]`, any port), otherwise `421` with `ErrorBody` code
+    `MisdirectedRequest`. This also defeats DNS rebinding: a page that
+    rebinds its own name to 127.0.0.1 still sends its own name as `Host`.
+  - Every `/mock/*` request needs the header `PassReach-Mock-Control: 1`,
+    otherwise `403 Forbidden`. It is not a CORS-safelisted header, so a
+    browser sends it cross-origin only after a preflight, and the mock
+    answers no preflight (`OPTIONS` is not routed) and sends no
+    `Access-Control-*` header anywhere.
+  - Contract tests: `control::control_needs_the_control_header`,
+    `control::control_needs_a_loopback_host`, `control::control_grants_no_cors`;
+    unit tests `server::tests::non_loopback_listen_is_refused_unless_allowed`,
+    `server::tests::loopback_hosts` and the binary's
+    `non_loopback_listen_needs_the_explicit_flag`.
 
 ## Consequences
 Rolling back a single vault to an arbitrary counter without a backup is not
 offered; tests take a backup at the point they want to return to. The control
-surface is HTTP without authentication: the mock must stay on loopback.
+surface is HTTP without authentication; the guards above keep it to local
+tools, but any process that can reach the loopback interface can still use
+it. The API endpoints are not restricted by `Host`, so a client under test
+may use any name for the mock.

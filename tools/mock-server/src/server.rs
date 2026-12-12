@@ -38,6 +38,10 @@ use crate::util::{Rng, b64url, hex, unb64url, unhex, unix_now};
 pub const SIG_HEADER: &str = "passreach-server-sig";
 /// Request header carrying the client nonce.
 pub const NONCE_HEADER: &str = "passreach-nonce";
+/// Request header every `/mock/*` request must carry (value `1`). It is not
+/// a CORS-safelisted header, so a browser page cannot send it without a
+/// preflight, and the mock answers no preflight (ADR 0504).
+pub const CONTROL_HEADER: &str = "passreach-mock-control";
 
 /// Configuration of a mock instance.
 #[derive(Clone, Debug)]
@@ -58,6 +62,10 @@ pub struct Config {
     pub ping_interval: Duration,
     /// Serve the `/mock/*` control endpoints.
     pub admin: bool,
+    /// Allow `listen` on an address other than loopback. Off by default: the
+    /// mock has no real authentication and an open control surface
+    /// (ADR 0504); the binary sets it only with `--i-know-this-is-a-mock`.
+    pub allow_non_loopback: bool,
 }
 
 impl Default for Config {
@@ -71,6 +79,7 @@ impl Default for Config {
             pairing_per_hour: 10,
             ping_interval: Duration::from_secs(25),
             admin: true,
+            allow_non_loopback: false,
         }
     }
 }
@@ -176,6 +185,16 @@ pub struct MockServer {
 impl MockServer {
     /// Binds and starts serving in the background of the current runtime.
     pub async fn start(config: Config) -> std::io::Result<MockServer> {
+        if !config.listen.ip().is_loopback() && !config.allow_non_loopback {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!(
+                    "refusing to listen on {}: the mock must stay on loopback \
+                     (allow_non_loopback / --i-know-this-is-a-mock)",
+                    config.listen
+                ),
+            ));
+        }
         let listener = TcpListener::bind(config.listen).await?;
         let addr = listener.local_addr()?;
         let rng = match &config.rng_seed {
@@ -548,6 +567,15 @@ async fn pipeline(State(app): State<App>, req: Request, next: Next) -> Response 
             )
         };
 
+    if app.config.admin
+        && path.starts_with("/mock/")
+        && let Err((status, e)) = control_guard(&parts.headers)
+    {
+        let mut resp = error_response(&e);
+        *resp.status_mut() = status;
+        return sign_with(status, &body_bytes, resp, Bytes::from(e.body()));
+    }
+
     if let Some(f) = forced_error(&app, &method, &path) {
         let mut e = ApiError::new(f.code, "forced by the mock fault switch");
         e.retry_after = f.retry_after.or(match f.code {
@@ -595,6 +623,54 @@ async fn pipeline(State(app): State<App>, req: Request, next: Next) -> Response 
         return maybe_abort(&app, resp, rbytes, true);
     }
     sign_with(status, &body_bytes, resp, rbytes)
+}
+
+/// `true` if a `Host` header names the loopback interface: `127.0.0.1`,
+/// `localhost` or `[::1]`, with or without a port.
+pub fn is_loopback_host(host: &str) -> bool {
+    let name = if let Some(rest) = host.strip_prefix('[') {
+        match rest.split_once(']') {
+            Some((inner, port)) if port.is_empty() || port.starts_with(':') => inner,
+            _ => return false,
+        }
+    } else {
+        match host.rsplit_once(':') {
+            Some((name, port)) if !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) => {
+                name
+            }
+            Some(_) => return false,
+            None => host,
+        }
+    };
+    name == "127.0.0.1" || name == "::1" || name.eq_ignore_ascii_case("localhost")
+}
+
+/// Guards `/mock/*` against use from anywhere but a local tool (ADR 0504):
+/// the `Host` must be loopback (otherwise `421`, which also defeats DNS
+/// rebinding) and the request must carry `PassReach-Mock-Control: 1`
+/// (otherwise `403`), a header no browser sends cross-origin without a
+/// preflight that the mock never grants.
+fn control_guard(headers: &HeaderMap) -> Result<(), (StatusCode, ApiError)> {
+    let host = header_str(headers, http::header::HOST.as_str()).unwrap_or_default();
+    if !is_loopback_host(&host) {
+        return Err((
+            StatusCode::MISDIRECTED_REQUEST,
+            ApiError::new(
+                "MisdirectedRequest",
+                "/mock/* answers only to a loopback Host (127.0.0.1, localhost, [::1])",
+            ),
+        ));
+    }
+    if header_str(headers, CONTROL_HEADER).as_deref() != Some("1") {
+        return Err((
+            StatusCode::FORBIDDEN,
+            ApiError::new(
+                "Forbidden",
+                "/mock/* needs the header PassReach-Mock-Control: 1",
+            ),
+        ));
+    }
+    Ok(())
 }
 
 /// Reads the request body up to `limit` bytes. A larger body is still read
@@ -1468,4 +1544,59 @@ async fn admin_quota(State(app): State<App>, axum::Extension(ri): Ri) -> Respons
     let limit = try_resp!(q_uint(&q, "limit")).unwrap_or(0);
     try_resp!(lock(&app.domain).set_quota(&account, limit));
     ok_empty()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Config, MockServer, is_loopback_host};
+    use std::net::SocketAddr;
+
+    #[test]
+    fn loopback_hosts() {
+        for ok in [
+            "127.0.0.1",
+            "127.0.0.1:8787",
+            "localhost",
+            "LOCALHOST:1",
+            "[::1]",
+            "[::1]:8787",
+        ] {
+            assert!(is_loopback_host(ok), "{ok}");
+        }
+        for bad in [
+            "",
+            "evil.example",
+            "evil.example:8787",
+            "127.0.0.1.evil.example",
+            "localhost.evil.example:80",
+            "10.0.0.1:8787",
+            "[::2]:8787",
+            "[::1]x",
+            "127.0.0.1:",
+            "127.0.0.1:80a",
+            "0.0.0.0:8787",
+        ] {
+            assert!(!is_loopback_host(bad), "{bad}");
+        }
+    }
+
+    #[tokio::test]
+    async fn non_loopback_listen_is_refused_unless_allowed() {
+        let config = Config {
+            listen: SocketAddr::from(([0, 0, 0, 0], 0)),
+            ..Config::default()
+        };
+        let err = MockServer::start(config.clone())
+            .await
+            .err()
+            .expect("refused");
+        assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
+        let server = MockServer::start(Config {
+            allow_non_loopback: true,
+            ..config
+        })
+        .await
+        .expect("allowed explicitly");
+        server.stop().await;
+    }
 }

@@ -15,6 +15,7 @@ use hyper_util::rt::TokioExecutor;
 use pr_mock_server::cbor::{Value, decode, encode};
 use pr_mock_server::error::status_of;
 use pr_mock_server::schema;
+use pr_mock_server::server::CONTROL_HEADER;
 use pr_mock_server::sign::{response_sig_input, verify_mock};
 use pr_mock_server::util::{Rng, b64url, h, hex, unb64url};
 use pr_mock_server::{Config, MockServer};
@@ -31,6 +32,11 @@ pub enum Cap {
     MockSignature,
     /// The target was started with the configuration the test asked for.
     Config,
+}
+
+/// The header every `/mock/*` request needs (ADR 0504).
+pub fn control_headers() -> Vec<(&'static str, String)> {
+    vec![(CONTROL_HEADER, "1".to_owned())]
 }
 
 /// One target server for one test.
@@ -190,7 +196,12 @@ impl Env {
         if is_mock {
             let c = env.client();
             if let Ok(r) = c
-                .send(Method::POST, "/mock/clock?advance=0", None, &[])
+                .send(
+                    Method::POST,
+                    "/mock/clock?advance=0",
+                    None,
+                    &control_headers(),
+                )
                 .await
                 && r.status == 200
             {
@@ -243,7 +254,7 @@ impl Env {
         );
         let r = self
             .client()
-            .send(Method::POST, path_and_query, None, &[])
+            .send(Method::POST, path_and_query, None, &control_headers())
             .await
             .expect("control request");
         assert_eq!(r.status, 200, "control {path_and_query}: {}", r.describe());

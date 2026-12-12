@@ -5,8 +5,11 @@
 //!
 //! ```text
 //! pr-mock-server [--listen ADDR] [--page-size N] [--identity-seed TEXT] [--no-admin]
+//!                [--i-know-this-is-a-mock]
 //! ```
 //! Prints the base URL and the pinned server id, then serves until Ctrl-C.
+//! A `--listen` address other than loopback is refused unless
+//! `--i-know-this-is-a-mock` is given (ADR 0504).
 
 #![forbid(unsafe_code)]
 
@@ -16,8 +19,13 @@ use std::process::ExitCode;
 use pr_mock_server::util::hex;
 use pr_mock_server::{Config, MockServer};
 
-const USAGE: &str =
-    "usage: pr-mock-server [--listen ADDR] [--page-size N] [--identity-seed TEXT] [--no-admin]";
+const USAGE: &str = "usage: pr-mock-server [--listen ADDR] [--page-size N] [--identity-seed TEXT] \
+                     [--no-admin] [--i-know-this-is-a-mock]";
+
+/// Printed when the mock listens beyond loopback.
+const EXPOSED_WARNING: &str = "WARNING: this is a MOCK server listening beyond loopback. It verifies no \
+signature, its tokens are predictable and /mock/* (unless --no-admin) lets anyone who \
+reaches it reset, roll back or rewrite its state. Never use it for real data.";
 
 /// Parses the command line into a configuration.
 fn parse_args(args: &[String]) -> Result<Config, String> {
@@ -49,9 +57,17 @@ fn parse_args(args: &[String]) -> Result<Config, String> {
             }
             "--identity-seed" => config.identity_seed = value("--identity-seed")?.into_bytes(),
             "--no-admin" => config.admin = false,
+            "--i-know-this-is-a-mock" => config.allow_non_loopback = true,
             "-h" | "--help" => return Err(USAGE.to_owned()),
             other => return Err(format!("unknown argument {other}\n{USAGE}")),
         }
+    }
+    if !config.listen.ip().is_loopback() && !config.allow_non_loopback {
+        return Err(format!(
+            "--listen {}: the mock listens on loopback only; pass --i-know-this-is-a-mock \
+             to bind it elsewhere",
+            config.listen
+        ));
     }
     Ok(config)
 }
@@ -75,6 +91,10 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let exposed = !config.listen.ip().is_loopback();
+    if exposed {
+        eprintln!("{EXPOSED_WARNING}");
+    }
     runtime.block_on(async move {
         let admin = config.admin;
         let server = match MockServer::start(config).await {
@@ -94,6 +114,9 @@ fn main() -> ExitCode {
             "admin      {}",
             if admin { "/mock/* enabled" } else { "disabled" }
         );
+        if exposed {
+            println!("{EXPOSED_WARNING}");
+        }
         println!("Ctrl-C stops the server.");
         server.run_until_ctrl_c().await;
         ExitCode::SUCCESS
@@ -122,5 +145,25 @@ mod tests {
         assert!(!c.admin);
         assert!(parse_args(&["--page-size".to_owned(), "0".to_owned()]).is_err());
         assert!(parse_args(&["--bogus".to_owned()]).is_err());
+    }
+
+    fn args(a: &[&str]) -> Vec<String> {
+        a.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    #[test]
+    fn non_loopback_listen_needs_the_explicit_flag() {
+        for addr in ["0.0.0.0:8787", "192.168.1.10:8787", "[::]:8787"] {
+            let err = parse_args(&args(&["--listen", addr])).unwrap_err();
+            assert!(err.contains("--i-know-this-is-a-mock"), "{addr}: {err}");
+            let c = parse_args(&args(&["--listen", addr, "--i-know-this-is-a-mock"])).unwrap();
+            assert!(c.allow_non_loopback);
+        }
+        for addr in ["127.0.0.1:0", "[::1]:0"] {
+            let c = parse_args(&args(&["--listen", addr])).unwrap();
+            assert!(!c.allow_non_loopback);
+        }
+        // The default is loopback.
+        assert!(parse_args(&[]).unwrap().listen.ip().is_loopback());
     }
 }
