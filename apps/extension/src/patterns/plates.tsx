@@ -26,6 +26,7 @@ import {
   Sigil,
   Slip,
   StatusThread,
+  timedNotice,
   TotpCode,
   useText,
   type Notice,
@@ -70,7 +71,7 @@ export function Plates({ theme }: { theme: ThemeName }) {
   const noticeId = useRef(0);
   const copied = () => {
     noticeId.current += 1;
-    setNotice({ text: t("popup-copied"), kind: "copied", id: noticeId.current });
+    setNotice(timedNotice(t("popup-copied"), "copied", noticeId.current));
   };
   const [modal, setModal] = useState(false);
   const [deviceName, setDeviceName] = useState("");
@@ -99,6 +100,15 @@ export function Plates({ theme }: { theme: ThemeName }) {
           </Spec>
           <Spec caption={c.states.unrelated}>
             <PopupSpecimen initialValue="pay" />
+          </Spec>
+          <Spec caption={c.states.confirmRelated}>
+            <PopupSpecimen initialConfirm="shop" />
+          </Spec>
+          <Spec caption={c.states.confirmUnrelated}>
+            <PopupSpecimen initialValue="pay" initialConfirm="paypal" />
+          </Spec>
+          <Spec caption={c.states.longStrings}>
+            <PopupSpecimen entries="long" />
           </Spec>
           <Spec caption={c.states.save}>
             <PopupSpecimen mode="save" />
@@ -235,6 +245,20 @@ export function Plates({ theme }: { theme: ThemeName }) {
             relation={{ kind: "unrelated", page: "www.paypa1.com", saved: "www.paypal.com" }}
           />
           <EntryRow id={`${theme}-e5`} leading={<Sigil source={sigils.sparkasse20} size="list" />} title="Sparkasse" detail={c.states.compact} />
+          <EntryRow
+            id={`${theme}-e6`}
+            leading={<Sigil source={sigils.buecher} size="row" />}
+            title={`Bücherstube — ${c.states.idn}`}
+            relation={{ kind: "unrelated", page: "login.example.com", saved: "xn--bcher-kva.example" }}
+          />
+          <EntryRow
+            id={`${theme}-e7`}
+            leading={<Sigil source={sigils.example} size="row" />}
+            title="Grundstücksverkehrsgenehmigungszuständigkeitsübertragungsverordnung"
+            detail={c.states.longWord}
+            selected
+            hint={<KeyHint keys={["enter"]} label={t("popup-hint-fill")} />}
+          />
         </div>
         <p class="pb-sentence">
           <Icon name="warning" size="sm" />
@@ -289,6 +313,9 @@ export function Plates({ theme }: { theme: ThemeName }) {
           </Button>
           <Button variant="ruled" disabled>
             {c.states.disabled}
+          </Button>
+          <Button variant="ruled" busy>
+            {t("lock-unlocking")}
           </Button>
           <Button variant="quiet" icon="copy" iconOnly>
             {t("field-copy")}

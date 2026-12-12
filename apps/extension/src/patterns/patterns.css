@@ -184,9 +184,18 @@
   background: var(--pr-bg-surface);
 }
 
+/* The list view and the lock screen share one cell, so the lock layer can
+   lie over the list while locking and unlocking. */
+.pb-popup__body {
+  display: grid;
+  flex: 1;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-block-size: 0;
+}
+
 /* Head, line and list scroll together; only the line sticks. */
 .pb-popup__scroll {
-  flex: 1;
+  grid-area: 1 / 1;
   min-block-size: 0;
   overflow-y: auto;
   overflow-x: hidden;
@@ -224,12 +233,6 @@
     opacity: 0;
     transform: translateY(var(--pr-space-2));
   }
-}
-
-.pb-unfold {
-  display: grid;
-  justify-items: center;
-  padding-block: var(--pr-space-3);
 }
 
 .pb-empty {
@@ -273,13 +276,106 @@
   line-height: var(--pr-line-height-heading);
 }
 
+/* Stacked on purpose: the brass main action across the card, the two
+   still answers under it, like "PIN · Passkey" on the lock screen. */
 .pb-prompt__actions {
+  display: grid;
+  gap: var(--pr-space-2);
+  margin-block-start: var(--pr-space-3);
+}
+
+.pb-prompt__quiet {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: center;
+  gap: var(--pr-space-1);
+  color: var(--pr-text-muted);
+}
+
+.pb-prompt__keys {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--pr-space-1) var(--pr-space-4);
+  margin: 0;
+}
+
+/* Fill confirmation for Verwandt and Kein Bezug (docs/08 §6). */
+.pb-confirm {
+  display: grid;
+  gap: var(--pr-space-3);
+  margin: var(--pr-space-2) var(--pr-space-4) var(--pr-space-3);
+  padding: var(--pr-space-3) var(--pr-space-4) var(--pr-space-4);
+  border: var(--pr-line-hair) solid var(--pr-line-soft);
+  border-radius: var(--pr-radius-card);
+  background: var(--pr-bg-canvas);
+}
+
+/* Kein Bezug is a warning: a vermilion rule on the card's leading edge. */
+.pb-confirm--unrelated {
+  border-inline-start: var(--pr-line-selected) solid var(--pr-vermilion);
+}
+
+.pb-confirm__head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--pr-space-3);
+}
+
+.pb-confirm__title {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: var(--pr-space-2);
+  min-inline-size: 0;
+  margin: 0;
+  font-size: var(--pr-font-size-md);
+  font-weight: var(--pr-font-weight-bold);
+  line-height: var(--pr-line-height-heading);
+  overflow-wrap: anywhere;
+}
+
+.pb-confirm__mark {
+  display: inline-grid;
+  flex: none;
+  color: var(--pr-vermilion);
+}
+
+.pb-confirm__body {
+  margin: 0;
+  color: var(--pr-text-secondary);
+  font-size: var(--pr-font-size-sm);
+}
+
+.pb-confirm__hosts {
+  display: grid;
+  gap: var(--pr-space-1);
+  margin: 0;
+}
+
+.pb-confirm__hosts dt {
+  color: var(--pr-text-muted);
+  font-size: var(--pr-font-size-xs);
+}
+
+.pb-confirm__hosts dd {
+  margin: 0 0 var(--pr-space-1);
+}
+
+.pb-confirm__hosts .pr-hostname {
+  font-size: var(--pr-font-size-md);
+}
+
+.pb-confirm__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: var(--pr-space-2) var(--pr-space-4);
-  margin-block-start: var(--pr-space-3);
+}
+
+.pb-confirm__actions > .pr-button--filled {
+  flex: 1 0 100%;
 }
 
 /* Quick view and large display inside the popup. */
@@ -303,8 +399,39 @@
 
 /* Lock screen (docs/09 §6.1). */
 .pb-popup__scroll--lock {
+  position: relative;
+  z-index: 3;
   display: flex;
   flex-direction: column;
+  background: var(--pr-bg-surface);
+}
+
+/* Locking: the lock screen rises over the list. */
+.pb-lock-layer--arriving {
+  animation: pb-layer-in var(--pr-motion-layer) var(--pr-motion-curve) both;
+}
+
+/* Unlocking: the words and the form give way, the seal redraws in place,
+   then the layer clears over the list that is already there. */
+.pb-lock-layer--leaving {
+  animation: pb-layer-out var(--pr-motion-layer) var(--pr-motion-curve) var(--pr-motion-unfold) both;
+}
+
+.pb-lock-layer--leaving :is(.pb-lock__greeting, .pb-lock__title, .pb-lock__form) {
+  animation: pb-layer-out var(--pr-motion-state) var(--pr-motion-curve) both;
+}
+
+@keyframes pb-layer-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--pr-space-2));
+  }
+}
+
+@keyframes pb-layer-out {
+  to {
+    opacity: 0;
+  }
 }
 
 .pb-popup__scroll--lock > .pb-lock {
@@ -320,7 +447,7 @@
 }
 
 .pb-lock__greeting {
-  margin: var(--pr-space-2) 0 0;
+  margin: 0 0 var(--pr-space-2);
   font-size: var(--pr-font-size-2xl);
 }
 
@@ -441,6 +568,7 @@
 }
 
 .pb-list {
+  container: pr-list / inline-size;
   max-inline-size: var(--pr-size-plate-min);
   overflow: hidden;
   border: var(--pr-line-hair) solid var(--pr-line-soft);

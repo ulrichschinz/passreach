@@ -46,5 +46,12 @@ export const brandSigil = svg(brand);
 
 export const commands = ["generieren", "sperren", "neu login", "sync", "gerät hinzufügen"] as const;
 
+/**
+ * How long the demo takes to check a master password. Demo data standing in
+ * for Argon2id (up to 1.5 s by design, 07 §3), not a design value: the busy
+ * state of the lock form has to be visible somewhere.
+ */
+export const demoUnlockMs = 1200;
+
 export const demoPassword = "vK7#q2Lm-9wR$4tz";
 export const demoCodes = ["482913", "107356", "559204", "731068"] as const;

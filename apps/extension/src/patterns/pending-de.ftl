@@ -37,6 +37,8 @@ key-esc = Esc
 key-ctrl = Strg
 key-cmd = Befehlstaste
 
+lock-empty = Gib zuerst dein Master-Passwort ein.
+
 popup-mode-tag = Tag
 popup-mode-command = Befehl
 popup-host-page = Diese Seite
@@ -46,6 +48,19 @@ popup-keys = Tastenkürzel
 popup-filled = { $name } wird gefüllt.
 popup-select-first = Wähle zuerst einen Eintrag aus.
 popup-no-code = Für diesen Eintrag gibt es keinen Code.
+popup-hint-check = Prüfen
+popup-hint-run = Ausführen
+popup-fill = Füllen
+popup-fill-remember = Füllen und für diese Seite merken
+popup-confirm-related-title = Auf einer verwandten Seite füllen?
+popup-confirm-related-body = Der Eintrag gehört zu einer anderen Adresse derselben Domain. Prüf den markierten Teil.
+popup-confirm-unrelated-body = Füll nur, wenn du sicher bist, dass beide Adressen zum selben Dienst gehören. Sonst landet dein Passwort bei einer fremden Seite.
+# $name – Name des Eintrags; $host – Hostname der offenen Seite.
+popup-filled-remembered = { $name } wird gefüllt. { $host } gehört jetzt zum Eintrag.
+# $saved – Hostname, für den der Eintrag gespeichert ist.
+popup-copied-other-site = Kopiert. Der Eintrag gehört zu { $saved }, nicht zu dieser Seite.
+popup-saved = Eintrag gespeichert.
+popup-updated = Passwort aktualisiert.
 
 status-untrusted-short = Server nicht vertrauenswürdig
 

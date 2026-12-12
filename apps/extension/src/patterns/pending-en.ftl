@@ -31,6 +31,8 @@ key-esc = Esc
 key-ctrl = Ctrl
 key-cmd = Command
 
+lock-empty = Enter your master password first.
+
 popup-mode-tag = Tag
 popup-mode-command = Command
 popup-host-page = This page
@@ -39,6 +41,17 @@ popup-keys = Keyboard shortcuts
 popup-filled = Filling { $name }.
 popup-select-first = Select an item first.
 popup-no-code = This item has no code.
+popup-hint-check = Review
+popup-hint-run = Run
+popup-fill = Fill
+popup-fill-remember = Fill and remember for this site
+popup-confirm-related-title = Fill on a related site?
+popup-confirm-related-body = The item belongs to another address on the same domain. Check the marked part.
+popup-confirm-unrelated-body = Fill only if you are sure both addresses belong to the same service. Otherwise your password goes to someone else's site.
+popup-filled-remembered = Filling { $name }. { $host } is now part of the item.
+popup-copied-other-site = Copied. The item belongs to { $saved }, not to this page.
+popup-saved = Item saved.
+popup-updated = Password updated.
 
 status-untrusted-short = Server not trusted
 
