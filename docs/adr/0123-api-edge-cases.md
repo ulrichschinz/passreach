@@ -61,11 +61,30 @@ under a new `item_id` (rejected: carrying the highest purged revision in `Snapsh
 more format and server state for a case the simple rule avoids). Enroll own entries are
 found by content hash among all entries of the enrolment.
 
+**Fix round 3 (critique round 3, 2026-12-12):** the save prompt is **badge only** (option
+B; the owner's choice between A, automatic opening, and B is pending and recorded in
+SCR-03): no prompt ever opens by itself; no badge only for values PassReach filled in the
+same login flow (in-memory fill record, also after a lock) and for "never for this site"
+origins (hashed copy in `storage.session`); stored passwords are compared only in the
+popup the user opens, without side effects; the trusted-input gate is dropped. A client
+that gets `429` on a Token endpoint below its own limit authenticates again. Only a global
+signing budget bounds signing load (every `429` is signed); the lock-out claim is qualified
+for attackers who know a `device_id` or `account_id`. `SnapshotRequired` to a client that
+reached the head less than 89 days ago is ServerUntrusted (`SnapshotUnexpected`); a client
+further behind accepts a higher snapshot head on trust (residual risk); a head inside the
+gap a snapshot left is Restoring; snapshot restarts are bounded. Re-creation drops
+tombstones, uses one new id per purged id, keeps blobs and never duplicates account-vault
+singletons; the server rejects reuse of purged ids. The account request hash is kept at
+least 7 days after consumption.
+
 ## Consequences
 The mock differs from the spec in about a dozen places (list at the end of SCR-03). One
 new error code (`RangeNotSatisfiable`, 416) and one client sub-code (`CommitRevision`).
 The bootstrap chain page may be empty. Fix round 1 adds four invalid vectors (1029 invalid,
 rule stage 97), a per-invitation request hash on the server, and changes the T-03b
 expectation for lookalike submissions. Fix round 2 changes no vector; it changes the T-03
-expectations for typed known credentials and `http` pages (a prompt, not `none`). Rejected: a `405` and a `415` code (a pure client
+expectations for typed known credentials and `http` pages (a prompt, not `none`). Fix round 3 changes no
+vector; it adds the client sub-code `SnapshotUnexpected`, changes the T-03 expectation
+format (`already-saved`, `opening: badge`, `warning: reuse`, new step kinds; nine cases
+change) and adds T-01 and T-04 cases. Rejected: a `405` and a `415` code (a pure client
 bug is `BadRequest`), and an inclusive snapshot cursor.

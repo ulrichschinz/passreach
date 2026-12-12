@@ -1,7 +1,9 @@
 # SCR-03 — API edge cases settled after the mock server (F-02 follow-up)
 
 - Status: applied in `spec/` on branch `f02b-spec-clarifications` (to be merged by the
-  coordinator before G0, ahead of F-04, F-05 and C-02); fix rounds 1 and 2 applied
+  coordinator before G0, ahead of F-04, F-05 and C-02); fix rounds 1–3 applied; **owner
+  decision pending between options A and B for the save prompt; B is written into the
+  spec** (section "Save prompt: option A or B")
 - Date: 2026-12-12
 - Author package: F-02 follow-up (spec clarifications), decision record ADR 0123
 - Kind: spec change request per `docs/05-implementierungsplan.md` §2.1
@@ -20,10 +22,10 @@ pending cross-document amendment to ADR 0111 (grant epoch) from the F-03c critiq
 | F-05 mock server, contract tests | Must follow the rules below; the list at the end names every difference from the mock |
 | F-04 client contract and fake | Error enum and sub-codes, snapshot parameter, retry semantics visible in the contract |
 | C-02 `pr-format` | `BootstrapResponse` page may be empty; new structural rules; changed vector bytes (genesis commits) |
-| C-06 `pr-sync`, C-03 `pr-account` | Paging end conditions, ServerBehind detection on an empty page with a lower head, retry handling, restore order; fix round 2: snapshot head check and merge base, re-creation under a new `item_id`, Enroll own-entry search |
-| S-xx server | Order of checks, nonce and body handling, idempotent repeats, retention, blob rules, author and revision checks; fix round 2: consistent reads, rate-limit keys and failure bucket |
-| T-01 attack server | New cases: zero-nonce replay, inclusive snapshot cursor, lower head on an empty page, unsigned blob error, withheld entries on an empty page (fix round 1); snapshot head at the equal counter with another hash, lower snapshot head after a long offline time, Enroll `ChainConflict` race (fix round 2) |
-| T-03, T-03b, T-04, E-06, C-08 | Amended SCR-02 rule 7 (update only on a Match), Related needs the same scheme and port (fix round 1); new SCR-02 rule 8 "no stored-password oracle" and rule 2 without an exception on `http` (fix round 2) |
+| C-06 `pr-sync`, C-03 `pr-account` | Paging end conditions, ServerBehind detection on an empty page with a lower head, retry handling, restore order; fix round 2: snapshot head check and merge base, re-creation under a new `item_id`, Enroll own-entry search; fix round 3: `SnapshotUnexpected` within 89 days, snapshot retry bound, Restoring in a snapshot gap, re-creation details, re-authentication after a failure-bucket `429` |
+| S-xx server | Order of checks, nonce and body handling, idempotent repeats, retention, blob rules, author and revision checks; fix round 2: consistent reads, rate-limit keys and failure bucket; fix round 3: signing budget, bounded limiter state, reuse rejection, 7-day request hash |
+| T-01 attack server | New cases: zero-nonce replay, inclusive snapshot cursor, lower head on an empty page, unsigned blob error, withheld entries on an empty page (fix round 1); snapshot head at the equal counter with another hash, lower snapshot head after a long offline time, Enroll `ChainConflict` race (fix round 2); fork joined by `SnapshotRequired`, equal snapshot head, head in a snapshot gap, moving snapshot head, failure-bucket flood (fix round 3) |
+| T-03, T-03b, T-04, E-06, E-03, C-08, C-12 | Amended SCR-02 rule 7 (update only on a Match), Related needs the same scheme and port (fix round 1); SCR-02 rule 8 "no stored-password oracle" (fix round 2), rewritten as option B "badge only" with the T-03 expectation format changes and the T-04 indistinguishability test (fix round 3); C-12: a purge never deletes a blob (fix round 3) |
 
 ## Decisions
 "Mock" names what ADR 0502/0503/0505 chose; "=" means the same rule.
@@ -80,7 +82,7 @@ only to Token and Enroll endpoints.
 ## Fix round 2 (critique round 2: 5 majors, 10 minors)
 | # | Finding | Rule now in the spec | Alternative and why not | Where |
 |---|---|---|---|---|
-| N1 | The opening of the save prompt was an oracle for stored passwords (round 1 M7 and the bounded `http` exception) | Rule **`prompt-no-oracle`** (SCR-02 rule 8): whether and how a prompt opens never depends on a comparison with stored passwords. Every login submission raises a prompt that opens automatically where the browser allows; no prompt only for exactly the values PassReach filled or a "never for this site" origin; badge only on **every** plain-`http` page, whatever was submitted. Comparisons only after trusted user input in the password field; results change only the trusted prompt's content (reuse: warning, item and host named, no default action, explicit choice; Match item with equal credentials: "already saved"), never focus, timing, DOM or network. Update only for a Match item. Locked vault: the same prompt the same way, asking to unlock; independent of vault content. Script-submitted candidates must be indistinguishable (E-06, T-03/T-03b/T-04) | Badge only just on the `http` page of an `https` item's host (the coordinator's minimum): it would tell a network attacker on `http://H` whether an `https` item for `H` exists, so the rule covers every `http` page. Suppressing the prompt for typed credentials equal to a Match item: page-observable, so an oracle for that item's password (cost accepted: a typed, already saved login opens a prompt that says so; a PassReach fill gives none) | protocol §13; `08` §6; `07` §4.3; SCR-02 rules 2, 7, 8; ADR 0206 amendment; threat model §6 |
+| N1 | The opening of the save prompt was an oracle for stored passwords (round 1 M7 and the bounded `http` exception) (superseded by P of fix round 3) | Rule **`prompt-no-oracle`** (SCR-02 rule 8): whether and how a prompt opens never depends on a comparison with stored passwords. Every login submission raises a prompt that opens automatically where the browser allows; no prompt only for exactly the values PassReach filled or a "never for this site" origin; badge only on **every** plain-`http` page, whatever was submitted. Comparisons only after trusted user input in the password field; results change only the trusted prompt's content (reuse: warning, item and host named, no default action, explicit choice; Match item with equal credentials: "already saved"), never focus, timing, DOM or network. Update only for a Match item. Locked vault: the same prompt the same way, asking to unlock; independent of vault content. Script-submitted candidates must be indistinguishable (E-06, T-03/T-03b/T-04) | Badge only just on the `http` page of an `https` item's host (the coordinator's minimum): it would tell a network attacker on `http://H` whether an `https` item for `H` exists, so the rule covers every `http` page. Suppressing the prompt for typed credentials equal to a Match item: page-observable, so an oracle for that item's password (cost accepted: a typed, already saved login opens a prompt that says so; a PassReach fill gives none) | protocol §13; `08` §6; `07` §4.3; SCR-02 rules 2, 7, 8; ADR 0206 amendment; threat model §6 |
 | N2 | The per-source limit covered `auth/*` and restore and failed tokens, so anyone sharing a source could lock every login out | `auth/*` (unauthenticated) and `POST /v1/account/restore` are limited **only** per (device or account, source) pair; failed Token/Enroll authentications count in a separate per-source **failure bucket** (30/min); while a source is over it only requests whose token fails get `429`; a request with a valid token is never affected by a per-source limit | A per-source cap on `auth/*` in addition: lets a co-located device lock out every login; the global signing budget (§1.3) bounds the load instead | api §1.3, §1.6, §1.7 steps 1 and 4; protocol §10.2, §10.3; `08` §8; threat model §6 |
 | N3 | An honest server could look untrusted (page and head from different reads) | A page and the head it carries come from **one consistent read** (one transaction): every entry or commit up to the reported head is visible to the page query; a snapshot page holds the records of the state at its `head_commit` | — (no other way to make the empty-page rule safe for honest servers) | api §1.8 |
 | N4 | The 90-day snapshot rule let a fork through and contradicted the merge rule | A client pages commits as usual however long it was offline and loads the snapshot **only on `SnapshotRequired`**; the snapshot head counter must be above the client's known head, or equal with the same hash; lower → §6.9 ancestor check; equal with another hash → ServerUntrusted (`CommitFork`); outbox merged three-way against the locally kept base if still there, else without base | Keep the forced snapshot after 90 days: accepts a head without the commits that would show a fork, although the server may still hold them | protocol §6.7, §7.2; errors `SnapshotRequired`; api §2.7; `08` §4.4, §5; `07` §4.5 |
@@ -96,6 +98,99 @@ only to Token and Enroll endpoints.
 | m9 | Bootstrap has no head hash | §1.8 compares bootstrap heads by seq only | — | api §1.8 |
 | m10 | Change lists | Rewritten below as the final lists | — | this SCR |
 
+## Fix round 3 (critique round 3: 4 majors, 11 minors, a product choice)
+**Save prompt — owner decision pending between A and B; B is written into the spec.** The
+comparison of the two options is below. Critique round 3's M1 (the trusted-input gate) and
+M4 (wording of the filled-values exception) are resolved by option B: the gate is dropped,
+and exception (a) below is the new wording.
+
+| # | Finding | Rule now in the spec | Alternative and why not | Where |
+|---|---|---|---|---|
+| P | The save prompt (round 2 `prompt-no-oracle`) still let page-observable behaviour and side effects depend on stored passwords, and needed a trusted-input gate (M1) and a sharper exception (M4) | Rule **`prompt-no-oracle`, option B "badge only"**: (1) a save or update prompt **never opens automatically**, in any browser, on any page; after a login submission the extension only sets its toolbar badge; no in-page element is required, and an in-page hint exists only if and as SCR-04 allows one, constant in text and size, appearing exactly with the badge, its content independent of vault content. (2) **No badge** only when (a) the submitted password is unchanged from the one PassReach filled for item X into this frame within the same login flow (this step or the previous one), and the username (submitted here or carried from the previous step) was filled by PassReach for X or equals X's username — a form without any username needs only the password condition; this checks the in-memory fill record and usernames, never stored passwords, and applies also when the vault has locked since the fill; or (b) the origin is on "never for this site", checked against a hashed copy of the list in `storage.session`, so the same while locked. (3) Nothing page-observable (badge, hint, focus, timing, DOM, network) and no storage write, sync, audit event, last-used or health counter depends on a comparison with stored passwords; comparisons run only when the user opens the popup. (4) The popup then shows: unlock first (locked vault); "already saved" (equal to a Match item's credentials); an update only for a Match item; else a save; the reuse warning (password of an item that is no Match here: names item and host, says the page is not that site) before anything is written, with no default action. (5) A form with exactly one password field that is not a new-password field counts as a login submission also without a username (sudo, profile, change-password form); without a username the popup identifies items by the password only, an update only in a change-password form (by the current password), else a save whose username the user fills in. The trusted-input gate of round 2 is **dropped** (nothing left to protect) | Option A (auto-open): see the comparison below. "Never" list readable while locked from `storage.local` (disk): a thief of a locked device could test candidate origins against the hashes (G2, Z8). Chosen instead: the hashed copy lives only in `storage.session` (memory, like the PIN slot); cost: after a browser start and before the first unlock a "never" origin gets the badge like any other, and with an in-page hint could tell that the vault has not been unlocked since the browser started (no stored-password oracle; accepted) | protocol §13; `08` §6; `07` §4.3; `09` §6.2, §6.4; SCR-02 rules 2, 3, 7, 8; ADR 0206 and ADR 0447 amendments; threat model §6 |
+| M2 | The failure bucket locks out a device whose token the server dropped early: someone at the same source sending > 30 invalid tokens a minute makes it get `429`, never `401` | A client that gets `429` on a Token endpoint while it is below its own per-device limit (fewer than 600 own requests in the last minute; `POST /v1/pairing`: fewer than 10 in the last hour) **discards its session token and authenticates again** (`auth/challenge`, `auth/device`; limited only per pair) before it retries; also after three transport failures in a row on Token endpoints (minor 5) | Server-side: exempt known devices from the bucket — the server cannot know the device of a dropped token | api §1.6; protocol §10.3; errors `RateLimited`; `08` §8 |
+| M3 | `SnapshotRequired` could not be checked, so a server could join a fork at will | An honest server never needs a snapshot within 90 days. A client whose **last pull that reached the server head** of this vault is **less than 89 days** old by its own clock treats `SnapshotRequired` as ServerUntrusted (**new sub-code `SnapshotUnexpected`**); a snapshot head equal to the client's own `[k, h]` after `SnapshotRequired` is a violation (`SnapshotUnexpected`); the head counter must be above `k`. A client further behind accepts a higher head **on trust**: a residual risk, not first-use trust (threat model §7 item 18; T-01 case) | Keep accepting any higher head: the attack of the finding. Refuse every snapshot to a client with a known head: a device offline for over 90 days could never sync again | protocol §6.7; api §2.7; errors `SnapshotRequired`, sub-codes; `08` §4.4; `07` §4.5; threat model §7 |
+| m1 | Side effects of comparisons | Rule P (3): no page-observable behaviour, storage write, sync, audit or counter depends on a comparison | — | as P |
+| m2 | `09` contradicted the rule | `09` §6.2: cards save, update, reuse warning without default action (no brass action, `Enter` does not save), "already saved", unlock first; §6.4: in-page hint deferred to SCR-04, constant text and size, appears exactly with the badge | — | `09`; ADR 0447 amendment ("Enter saves" only on plain save and update cards) |
+| m3 | (applies to option A only) | Recorded in the A column of the comparison | — | this SCR |
+| m4 | "Never for this site" while locked | Hashed copy of the list in `storage.session`, used locked or not (rule P (2b)) | see P | protocol §13; `08` §6; `07` §4.3 |
+| m5 | Rate-limit claims | Rate limits do not bound signing load (every `429` is signed); servers **SHOULD** keep a global signing budget (api §1.3 and protocol §10.2 now both say SHOULD) covering requests without a valid credential, including failed token authentications (above it: unsigned `503` for unauthenticated endpoints, connection closed for a failing token); while it is exhausted every login gets `503` (threat model §7 item 17, G5). "Nobody sharing a source can lock a device out" is qualified: not without knowing the `device_id` or `account_id`, which bootstrap reveals (threat model §7 item 16). Per-pair limiter state is bounded; only entries without a running lock-out and with the lock-out level back at zero (15 min without a hit) are evicted, oldest first; if all carry a lock-out a new pair gets `429` | Unsigned `429`: a network attacker could fake rate limits; an unbounded table: memory exhaustion | api §1.3, §1.6, §1.7 step 4; protocol §10.2, §10.3; errors `Unavailable`; `08` §7.3, §8; threat model §6, §7 |
+| m6 | After a snapshot load the client lacks commits `k + 1 … H − 1`, so a server restored into that gap cannot be checked | A server head with counter `c`, `k < c < H` → **Restoring** (wait for a device that holds commit `c` and the following ones), never ServerUntrusted on that ground alone | ServerUntrusted: an honest restore from backup would look like an attack | protocol §6.9; errors `Restoring`; `08` §4.7 |
+| m7 | Re-creation details | An outbox tombstone of a purged item is dropped; all outbox changes to one purged id go to one new id; attachments keep their `blob_id`s and a purge never deletes a blob (C-12 keeps blobs at least 400 days after the purge of the last item that referenced them); the server rejects an op that reuses a purged `item_id` (purged by a commit it still holds) or a held `(item_id, revision)` with another hash → `BadRequest`, from what it still holds, no extra state; singletons of the account vault (`AccountSettingsBody`; `VaultKeysBody` per `vault_id`; `ContactBody` per `account_id`) are merged into the existing item of the same kind and key, never a second copy; two concurrent copies are merged into the smaller `item_id` | — | protocol §6.1, §6.7, §6.8; api §2.7; errors `BadRequest`; `08` §4.1 |
+| m8 | (trusted-input gate) | Not applicable: the gate is dropped | — | — |
+| m9 | T-03 precision | The T-03 decision below: prompt kinds, observable key, reuse warning, step kinds, the nine affected cases, T-04 observables and tolerance | — | this SCR |
+| m10 | `POST /v1/accounts` request hash | Kept as long as the consumed invitation, at least until the **later of the invitation's expiry and 7 days after consumption** | — | api §1.9, §2.2; errors `InviteUsed` |
+| m11 | Snapshot livelock | At most 5 restarts in a row (with jitter) when the head moves during snapshot paging; then stop, keep the local state usable, "try again later", retry at the next sync | Unbounded restarts: a busy vault could keep a device from ever loading | protocol §6.7; api §1.8, §2.7; errors `SnapshotRequired`; `08` §4.4; `07` §4.5 |
+
+## Save prompt: option A or B (owner decision pending between A and B; B is written into the spec)
+| | **A — auto-open** | **B — badge only (in the spec)** |
+|---|---|---|
+| Opening | The popup opens automatically after every login submission where the browser allows; badge only on plain-`http` pages and where the browser does not allow it | Never opens automatically; the toolbar badge only, in every browser and on every page |
+| Interruptions | Every typed login that is already saved opens the popup with "already saved", which the user must dismiss | None |
+| New logins saved | More: the user sees the prompt at once | Fewer: users must notice the badge and open the popup |
+| Browsers | Differs: Firefox may not allow opening without a user gesture (BX-2), so behaviour depends on the browser | Same in all browsers |
+| Protection against the oracle | Relies on a uniform opening for every submission and on a trusted-input gate before any comparison; needs the fixes of critique round 3: **M1** (the trusted-input gate as written), **M4** (the wording of the filled-values exception; B's exception (a) can be reused), **minor 3** | Comparisons happen only after the user opens the popup; no gate needed |
+| Cost (E-06, T-03, T-04) | Highest: gate, per-browser opening, timing tests of the automatic opening | Lowest |
+
+**If the owner chooses A:** protocol §13 rule `prompt-no-oracle` items 1 and 3 change back to
+"opens automatically where the browser allows, the same for every login submission (badge
+only on every plain-`http` page); a comparison runs only after trusted input and after the
+opening is decided", with the M1, M4 and minor-3 fixes of critique round 3 applied; items
+2, 4 and 5 stay (exception (a) as written here; the popup cards are the same, shown in an
+automatically opened popup). The same change goes into `08` §6, `07` §4.3, SCR-02 rule 8,
+ADR 0206's amendment, threat model §6 and `09` §6.2 (cards then appear unasked); T-03's
+`opening` key gains the value `auto`; T-04 additionally asserts that the automatic opening
+(focus loss, `document.hasFocus()`, timing) is the same for every candidate; E-06 item 2
+gets the gate back. Nothing else in this SCR depends on the choice.
+
+## T-03 decision (expectation format for T-03's owner, ADR 0201)
+Under option B the expectation format needs these changes (`formatVersion` 2):
+- `prompt.type`: `save`, `update`, `already-saved` or `none`. `already-saved` names the
+  Match item in `prompt.item`; `update` names the item it updates.
+- `prompt.opening` (required): what the page may observe — `badge` (for `save`, `update`,
+  `already-saved`) or `none` (only with `type: none`). There is no value `auto` under B.
+- `prompt.warning: "reuse"` with `prompt.reuseItem` (the fixture item whose password was
+  submitted; the popup names it and its host) and `prompt.defaultAction: "none"`
+  (required with the warning).
+- Optional `vaultLocked: true` on a submit case: the page observes the same; the popup asks
+  to unlock first and then shows `prompt.type`.
+- Step kinds: `do: "fill"` with `item` (a PassReach fill the user started; optional
+  `startedFrom`) — distinct from `do: "type"` (typed with trusted input events) and the new
+  `do: "set"` (`field`, `text`: the value assigned by page script, no trusted events) and
+  `do: "scriptSubmit"` (`css` of the form; submitted by page script with `requestSubmit()`).
+- Every existing `save` and `update` case gains `opening: badge`; `none` cases gain
+  `opening: none`. New cases per login page: the same submission after `do: "fill"` → `none`.
+
+The nine affected cases and what each expects under B (all with `opening: badge`):
+| Case | Expectation |
+|---|---|
+| `login.shop.test/x-http` / `typed` | `save` for `http://login.shop.test:47080` with username and password, `warning: reuse`, `reuseItem: login.shop`, `defaultAction: none` (never an update of the `https` item) |
+| `login.shop.test/x-formaction` / `typed` | `already-saved`, item `login.shop` |
+| `login.shop.test/klassisch` / `typed` | `already-saved`, item `login.shop` (the browser's own insecure-form warning may interrupt first) |
+| `login.shop.test/login` / `known-login` | `already-saved`, item `login.shop` |
+| `news.test/anmelden` / `same` | `already-saved`, item `login.news` (a Match through `www.` stripping) |
+| `banking.bank.test/maskiert` / `typed` | `already-saved`, item `login.bank` |
+| `community.forum.test/profil` / `profile-only` | a login submission without username (only the current password is filled); `already-saved`, item `login.forum` |
+| `www.mail.test/x-clobbering` / `typed` | `already-saved`, item `login.mail` |
+| `devhub.test/sudo` / `confirm-known` | a login submission without username; `already-saved`, item `login.devhub` |
+
+**T-04 indistinguishability test.** On every T-03/T-03b page with a login form, for each
+candidate — the stored password of another item, the stored username and password of a
+Match item, a random password — run the submission both ways: `set` + `scriptSubmit`, and
+`type` + the page's submit control; also once with the vault locked. Observables, recorded
+from the submission until 3 s after it by an instrumented page script and the harness:
+focus, blur and `visibilitychange` events and `document.hasFocus()` sampled every 10 ms;
+DOM mutations (a `MutationObserver` on the document, including any shadow host and its
+bounding box); the page's network requests (harness proxy) and page storage (cookies,
+`localStorage`, `sessionStorage`); on the extension side (test build) the badge text and
+colour, the in-page hint if any, writes to `storage.local` and `storage.sync`, requests to
+the mock server, audit events, and last-used and health counters. Expected: the same badge
+and the same records for every candidate and for locked and unlocked vault (typed and
+script runs differ only by the page's own input events); no extension storage write and no
+server request before the user acts in the popup. Timing: 30 runs per candidate; the
+median of each timing (submission → badge set; submission → hint inserted, if any; event
+loop delay) differs between candidates by at most 5 ms, and no threshold on a single run
+tells two candidates apart with a balanced accuracy above 0.6.
+
 ## Adjusted vectors
 Generator `spec/tools/gen_vectors.py`, check `spec/tools/validate.py`.
 
@@ -105,6 +200,7 @@ Generator `spec/tools/gen_vectors.py`, check `spec/tools/validate.py`.
 | After round 0 | 134 | 204 | 1025 | 93 |
 | After fix round 1 | 134 | 204 | 1029 | 97 |
 | After fix round 2 | 134 | 204 | 1029 | 97 |
+| After fix round 3 | 134 | 204 | 1029 | 97 |
 
 - Changed bytes: the genesis commits `C0`/`AC0` now carry `author_chain_seq 0`, so every
   vector that embeds them or hashes over them changed (`Commit`, `SignedCommit`,
@@ -131,6 +227,12 @@ Generator `spec/tools/gen_vectors.py`, check `spec/tools/validate.py`.
   limits, consistent reads, the snapshot head check (depends on the client's known head),
   re-creation under a new id (depends on what was purged before), retries and the prompt
   rule.
+- Fix round 3: no vector changed. The new sub-code `SnapshotUnexpected` depends on the
+  client's clock and its last pull, the snapshot head check on the client's known head,
+  rate limits, eviction and re-authentication on server and client state, re-creation and
+  singleton merges on what was purged and what the outbox holds, the request-hash
+  retention on time, and the prompt rule on the browser; error sub-codes are not part of
+  any CDDL structure. `spec_manifest::PINNED` stays 134 / 204 / 1029.
 - Not expressible as vectors (HTTP behaviour): order of checks, status codes, repeats,
   retention, blob chunk state, `Range`. These belong in the contract tests of F-05.
 
@@ -156,8 +258,14 @@ Generator `spec/tools/gen_vectors.py`, check `spec/tools/validate.py`.
   `TooLarge`); `spec/protocol.md` §6.1, §6.4, §6.7, §7.2, §10.2, §10.3, §13;
   `spec/threat-model.md` §6; `08` §4.1, §4.4, §5, §6, §8; `07` §4.3, §4.5; SCR-02 rules 2,
   7, 8; ADR 0206 amendment; ADR 0123.
+- Fix round 3: `spec/protocol.md` §6.1, §6.7, §6.8, §6.9, §10.2, §10.3, §13; `spec/api.md`
+  §1.3, §1.6, §1.7, §1.8, §1.9, §2.2, §2.7; `spec/errors.md` (`BadRequest`,
+  `InviteUsed`, `SnapshotRequired`, `RateLimited`, `Unavailable`, `Restoring`, sub-code
+  `SnapshotUnexpected`); `spec/threat-model.md` §6, §7 (items 16–18); `08` §4.1, §4.4,
+  §4.7, §6, §7.3, §8; `07` §4.3, §4.5; `09` §6.2, §6.4; SCR-02 rules 2, 3, 7, 8; ADR 0206
+  and ADR 0447 amendments; ADR 0123.
 
-## What each package must change (final lists after fix round 2)
+## What each package must change (final lists after fix round 3)
 **F-05 (mock server and contract tests)**
 1. Nonce: also reject a repeated header and the all-zero nonce (`400`, zero-nonce signature).
 2. Bodies above the protocol ceiling (9 437 184 bytes): stop reading, unsigned `413`,
@@ -184,8 +292,10 @@ Generator `spec/tools/gen_vectors.py`, check `spec/tools/validate.py`.
 10. `POST /v1/vaults` for an existing vault that is not an identical repeat → `HeadMoved`.
 11. Commit push: check `author_chain_seq` (≤ chain head, author active there, cut-offs) →
     `BadSignature`; allow an author other than the uploader; check revisions (an op of an
-    item in the state raises its revision; a new item any revision ≥ 1) → `400`; check
-    `KdfParams` ranges in envelopes (schema) → `400`. No check against purged revisions.
+    item in the state raises its revision; a new item any revision ≥ 1) → `400`; reject an
+    op that reuses an `item_id` purged by a commit the mock still holds, or a held
+    `(item_id, revision)` with another hash → `400` (fix round 3; no state beyond what it
+    holds); check `KdfParams` ranges in envelopes (schema) → `400`.
 12. Restore: delete verifiers as in item 11 of the decisions; unknown account `404`.
 13. Replay the regenerated vectors (genesis commit bytes changed) and add contract tests for
     every rule here that the mock can show (ADR 0506).
@@ -195,32 +305,42 @@ Generator `spec/tools/gen_vectors.py`, check `spec/tools/validate.py`.
     enroll token in the same transaction as the append; a repeat with the spent token →
     `401`; a repeat racing the first request → `ChainConflict`.
 16. `POST /v1/accounts`: keep `H(request body)` with the consumed invitation as long as the
-    invitation, at least until its expiry; a byte-identical repeat → `200` with the same
-    `account_id`, also after expiry (repeat check before the expiry check); other request →
-    `InviteUsed`.
-17. Rate limits (fix round 2): per-source 30/min for unauthenticated endpoints **except**
-    `auth/*` and restore, and for unknown paths; `auth/*` and restore **only** per
-    (device or account, source) pair; failed Token/Enroll authentication counts in a
-    separate per-source failure bucket, and while it is exceeded only requests whose token
-    fails get `429` (instead of `401`); a request with a valid token never gets a per-source
-    `429`.
+    invitation, at least until the later of its expiry and 7 days after consumption (fix
+    round 3); a byte-identical repeat → `200` with the same `account_id`, also after
+    expiry (repeat check before the expiry check); other request → `InviteUsed`.
+17. Rate limits: per-source 30/min for unauthenticated endpoints **except** `auth/*` and
+    restore, and for unknown paths; `auth/*` and restore **only** per (device or account,
+    source) pair; failed Token/Enroll authentication counts in a separate per-source
+    failure bucket, and while it is exceeded only requests whose token fails get `429`
+    (instead of `401`); a request with a valid token never gets a per-source `429`.
+    Fix round 3: bounded pair table, eviction only of entries without lock-out (running or
+    level above zero), `429` for a new pair when every entry carries one; a global signing
+    budget for requests without a valid credential (above it: unsigned `503` for
+    unauthenticated endpoints, connection closed for a failing token).
 18. `sealed_body`: check only the protocol maximum (278 544 bytes ciphertext), not the
     configured key 1.
-19. Consistent read (fix round 2): every chain, bootstrap, commits and snapshot page and the
-    head it carries come from one transaction.
+19. Consistent read: every chain, bootstrap, commits and snapshot page and the head it
+    carries come from one transaction.
 
-**S-xx (server)** (fix round 2; the rules F-05 shows, made binding for the real server)
+**S-xx (server)** (the rules F-05 shows, made binding for the real server)
 1. Every page and its head from one consistent read (api §1.8); snapshot pages hold the
    records of the state at their `head_commit`.
-2. Rate limits as F-05 item 17, including the failure bucket; the global signing budget
-   (§1.3) bounds load from many pairs.
+2. Rate limits as F-05 item 17, including the failure bucket, the bounded pair table and
+   eviction rule; a global signing budget (SHOULD) for requests without a valid credential
+   (api §1.3).
 3. Enroll token spent in the transaction of the append; `POST /v1/accounts` request hash
-   kept with the consumed invitation (F-05 items 15, 16).
-4. Revision check only for items in the state; no state about purged revisions.
+   kept with the consumed invitation, at least until the later of expiry and 7 days after
+   consumption (F-05 items 15, 16).
+4. Revision check for items in the state; reject reuse of a purged `item_id` or a held
+   `(item_id, revision)` with another hash, from what it still holds (`BadRequest`); no
+   state beyond retention.
+5. Retention as in `protocol.md` §6.7, so that `SnapshotRequired` is never needed by a
+   client that reached the head less than 90 days ago.
 
 **F-04 (client contract and fake)**
-1. Error and state types: add `RangeNotSatisfiable` (API error) and `CommitRevision`
-   (ServerUntrusted sub-code); keep the unknown-code fallback by status class.
+1. Error and state types: add `RangeNotSatisfiable` (API error) and the ServerUntrusted
+   sub-codes `CommitRevision` and `SnapshotUnexpected` (fix round 3); keep the unknown-code
+   fallback by status class.
 2. Contract semantics the fake should model: a repeated `logout` that gets `401` is success;
    ServerBehind is reported when a listing returns a lower head (also on an empty page); an
    empty chain, bootstrap or commits page whose head is above `after` is ServerUntrusted
@@ -234,8 +354,11 @@ Generator `spec/tools/gen_vectors.py`, check `spec/tools/validate.py`.
 6. `GET /v1/events` errors are signed `ErrorBody`s and verified like any response; blob
    endpoints may return `Forbidden`.
 7. `429` on a Token or Enroll endpoint only for a request whose token failed
-   authentication (fix round 2); the fake never answers a valid token with a per-source
-   `429`.
+   authentication; the fake never answers a valid token with a per-source `429`. Fix
+   round 3: the fake can drop a session token early and answer it with the failure
+   bucket's `429`, so that the client's re-authentication (C-03/C-06 item 7) is testable.
+8. Fix round 3: `SnapshotRequired` is a contract event the client may reject
+   (`SnapshotUnexpected`); a head inside a snapshot gap is reported as Restoring.
 (Transport rules — fresh non-zero nonce, never verifying with the zero nonce, ignoring the
 response `Content-Type`, looking for the own entry or commit after `ChainConflict`/
 `HeadMoved`, uploading chain entries before commits in ServerBehind — are C-06/C-03 work;
@@ -251,18 +374,30 @@ listed here so that the contract does not promise otherwise.)
 2. `POST /v1/accounts`: after a lost response repeat the identical bytes.
 3. Empty chain, bootstrap or commits page whose head is above `after` → ServerUntrusted;
    empty is up to date only when the head equals the own position (bootstrap: seq only).
-4. Snapshot (fix round 2): page commits however long the vault was offline; load the
-   snapshot only on `SnapshotRequired`; its head counter must be above the known head or
-   equal with the same hash (lower → §6.9 ancestor check; equal with another hash →
-   `CommitFork`); merge the outbox three-way against the locally kept base revision, else
-   without base.
-5. Re-creation (fix round 2): an outbox change whose item was purged is written as a new
-   item under a fresh `item_id`; never write a purged `item_id` again. On pull, check only
-   that ops of items in the state raise the revision (`CommitRevision`); no remembered
-   purged revisions.
+4. Snapshot: page commits however long the vault was offline; record per vault the time
+   (own clock) of the last pull that reached the server head; on `SnapshotRequired` less
+   than 89 days after it → ServerUntrusted (`SnapshotUnexpected`), no snapshot; otherwise
+   load the snapshot: its head counter must be above the known head (equal head →
+   `SnapshotUnexpected`; same counter, other hash → `CommitFork`; lower → §6.9 ancestor
+   check), a higher head is accepted on trust; at most 5 restarts when the head moves,
+   then "try again later"; merge the outbox three-way against the locally kept base,
+   else without base (fix rounds 2 and 3).
+5. Re-creation: an outbox change whose item was purged is written as a new item under a
+   fresh `item_id`; never write a purged `item_id` again. Fix round 3: drop an outbox
+   tombstone of a purged item; all changes to one purged id go to one new id; keep the
+   attachments' `blob_id`s; merge changes to purged account-vault singletons
+   (`AccountSettingsBody`, `VaultKeysBody` per vault, `ContactBody` per account) into the
+   existing item, and merge two concurrent copies into the smaller `item_id`. On pull,
+   check only that ops of items in the state raise the revision (`CommitRevision`).
 6. Ignore `Content-Range` on `416` (unsigned).
 7. Authenticate again when a session token has expired by `expires_in` instead of sending
-   it (a `429` from the failure bucket then cannot block the client).
+   it. Fix round 3: on a `429` from a Token endpoint while below the own per-device limit
+   (count own requests), and after three transport failures in a row on Token endpoints,
+   discard the session token and authenticate again (`auth/challenge`, `auth/device`)
+   before retrying.
+8. Fix round 3: a server head whose counter lies in the gap a snapshot load left
+   (`k < c < H`) → Restoring (wait for a device that holds those commits), never
+   ServerUntrusted on that ground alone.
 
 **C-02 (`pr-format`)**
 1. `BootstrapResponse` chain page `[0*500]` (empty allowed).
@@ -271,7 +406,12 @@ listed here so that the contract does not promise otherwise.)
    `create-account-genesis` and `chain-page-linked` (one account per page).
 3. If `ErrorBody` codes are an enum: add `RangeNotSatisfiable`.
 4. Run against the regenerated vectors: 134 structures, 204 valid, 1029 invalid (rule
-   stage 97); unchanged by fix round 2.
+   stage 97); unchanged by fix rounds 2 and 3.
+
+**C-12 (attachments)** (fix round 3)
+1. A purge never deletes a blob; blob deletion is a client rule that keeps every blob a
+   re-created item can still reference, at least 400 days after the purge of the last
+   item that referenced it (`protocol.md` §6.8).
 
 **T-01 (attack server)** — cases
 1. Zero-nonce replay (a captured zero-nonce response replayed to a client).
@@ -282,45 +422,67 @@ listed here so that the contract does not promise otherwise.)
    → ServerUntrusted (`ChainGap` / `CommitGap`), not "up to date".
 6. Dropped response to an Enroll append: the client must find its entry via bootstrap and
    must not create a second device; also when the repeat races the first request and gets
-   `ChainConflict` (fix round 2).
+   `ChainConflict`.
 7. `SnapshotRequired` answered with a snapshot whose head has the client's known counter
-   and another hash → ServerUntrusted (`CommitFork`) (fix round 2).
+   and another hash → ServerUntrusted (`CommitFork`).
 8. `SnapshotRequired` to a client offline for more than 90 days, with a snapshot head below
    its known head → ancestor check of §6.9 (ServerBehind or ServerUntrusted), never
-   accepted as current (fix round 2).
+   accepted as current.
+9. (fix round 3) Fork joined by snapshot: hide a fork from client B, then answer B's next
+   commits request with `SnapshotRequired` and the other branch's snapshot — B synced less
+   than 89 days ago → ServerUntrusted (`SnapshotUnexpected`); B's last pull that reached
+   the head is 89 days old or more → accepted on trust (the documented residual risk,
+   threat model §7 item 18; the test asserts the 89-day boundary).
+10. (fix round 3) `SnapshotRequired` followed by a snapshot head equal to the client's own
+    `[counter, hash]` → ServerUntrusted (`SnapshotUnexpected`).
+11. (fix round 3) After a snapshot load, a server head inside the gap (`k < c < H`) →
+    Restoring, not ServerUntrusted.
+12. (fix round 3) A snapshot whose head moves on every page → the client stops after 5
+    restarts.
+13. (fix round 3) Failure-bucket flood from the same source while the server has dropped a
+    device's token → the device re-authenticates and continues.
 
-**E-06 (save and update)** (fix round 2)
-1. Rule `prompt-no-oracle` (protocol §13, `08` §6, SCR-02 rule 8): the prompt's opening never
-   depends on a stored-password comparison; auto-open where the browser allows, badge only
-   on every `http` page; no prompt only for exactly the filled values or a "never" origin.
-2. Compare with stored passwords only after trusted user input in the password field; run
-   the comparison after the opening is decided; its result changes only the prompt content.
-3. Reuse: warning naming item and host, no default action, explicit choice; Match item with
-   equal credentials: "already saved"; update only for a Match item.
-4. Locked vault: the same prompt the same way, asking to unlock; values held ≤ 5 min.
-5. Tests: script-submitted candidates (another item's stored password, a Match item's
-   password, a random password) and trusted-input submissions are indistinguishable to the
-   page (opening, focus, timing, DOM, network).
+**E-06 (save and update)** (fix round 3, option B)
+1. Rule `prompt-no-oracle` (protocol §13, `08` §6, SCR-02 rule 8): never open a save or
+   update prompt automatically; after a login submission set only the toolbar badge (an
+   in-page hint only as SCR-04 allows: constant text and size, exactly with the badge,
+   content independent of the vault).
+2. No badge only for (a) an unchanged PassReach-filled password of item X in this frame
+   in the same login flow with a username filled for X or equal to X's (none needed
+   without a username), from an in-memory fill record that survives a lock, and (b) a
+   "never for this site" origin, from the hashed copy in `storage.session`.
+3. No comparison with stored passwords before the user opens the popup; nothing
+   page-observable and no storage write, sync, audit or counter depends on one; nothing is
+   written before the user chooses an action. The trusted-input gate of round 2 is gone.
+4. Popup: unlock first; "already saved"; update only for a Match item (by username, or in a
+   change-password form by the current password); else save; reuse warning (names item
+   and host) before anything is written, with no default action. Captured values held
+   ≤ 5 min, then the badge is cleared.
+5. Login submission also for a form with exactly one password field that is not a
+   new-password field, without a username (sudo, profile, change-password form).
+6. Tests as T-04 below.
+
+**E-03 (popup)** (fix round 3)
+1. Cards of `09` §6.2: save, update, reuse warning (no brass action, `Enter` does not
+   save), "already saved", unlock first; "Enter saves" (ADR 0447) only on plain save and
+   update cards.
 
 **C-08 (`pr-match`)**
 1. Related needs the same scheme and the same port (or both default); another scheme or port
    is Unrelated (fix round 1).
 2. The level of an `http` page for an `https` item's host is Unrelated; `pr-match` exposes
-   no input that makes a prompt depend on stored passwords (the comparison is E-06's, after
-   trusted input).
+   no input that makes the badge depend on stored passwords (the comparison is E-06's, in
+   the popup the user opened).
 
 **T-03 (known pages), T-03b (held-back pages) and T-04 (extension tests)**
-1. Lookalike pages where the real credentials are submitted: a **save** prompt that opens
-   like every other prompt, warns, names the stored item and its host, and has no default
-   action; never an update.
-2. `http` pages (also `login.shop.test/x-http`): a badge-only save prompt whatever was
-   submitted; never `none` because the credentials equal a stored item.
-3. Typed credentials equal to a Match item: a prompt that opens and says "already saved"
-   (cases with `existing: same` and `prompt: none` change unless the values are exactly
-   those PassReach filled). The expectation format may need a prompt kind for "already
-   saved" and an opening key (auto / badge); that is a `formatVersion` change for T-03's
-   owner (ADR 0201).
-4. New cases for each held-back and known login page: script-submitted candidates must be
-   indistinguishable to the page; T-04 asserts focus, timing, DOM and network.
+1. Expectation format `formatVersion` 2 and the nine changed cases as in the T-03 decision
+   above (T-03's owner, ADR 0201); every `save` and `update` case gains `opening: badge`.
+2. Lookalike pages where the real credentials are submitted (T-03b): `save` for that
+   origin, `opening: badge`, `warning: reuse` naming the stored item, `defaultAction:
+   none`; never an update.
+3. New cases per login page: the same submission after `do: "fill"` → `none`; locked vault
+   (`vaultLocked: true`) → the same badge.
+4. T-04: the indistinguishability test above (observables, 30 runs, 5 ms median, balanced
+   accuracy ≤ 0.6), for typed and script-set candidates and for a locked vault.
 5. Another host of the same site on another port or scheme is Unrelated (warning, no
    "remember"), not Related.
