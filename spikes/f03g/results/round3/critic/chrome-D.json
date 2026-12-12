@@ -1,0 +1,45 @@
+{
+ "mode": "D",
+ "profile": "/var/folders/lq/1nnqjly53mdblywnf1zg3vtw0000gn/T/f03g-r2crit-profile-Gws9DW",
+ "version": "Chrome/160.0.8195.19",
+ "unlocked": {
+  "hits": {
+   "urk": [],
+   "urkHex": [],
+   "a": [],
+   "b": [],
+   "aHex": [],
+   "bHex": [],
+   "pinCt": [],
+   "pinCtHex": [],
+   "aJson": []
+  },
+  "files": 168,
+  "bytes": 2703998
+ },
+ "afterKill": {
+  "hits": {
+   "urk": [],
+   "urkHex": [],
+   "a": [],
+   "b": [],
+   "aHex": [],
+   "bHex": [],
+   "pinCt": [],
+   "pinCtHex": [],
+   "aJson": []
+  },
+  "files": 168,
+  "bytes": 2703998
+ },
+ "tmp": {
+  "hits": {
+   "urkHex": [],
+   "aHex": [],
+   "bHex": [],
+   "pinCtHex": []
+  },
+  "files": 56871,
+  "bytes": 11034007545
+ }
+}

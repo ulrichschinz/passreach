@@ -1,0 +1,190 @@
+{
+  "browser": "firefox",
+  "test": "endurance memory-keepalive",
+  "minutes": 20,
+  "started": "2026-12-12T17:19:59.403Z",
+  "version": "162.0",
+  "unlock": {
+    "instance": "f006724c-4908-471c-acdf-b6c43804d94b",
+    "pinSet": true,
+    "pepperHolder": "none"
+  },
+  "hold": {
+    "durationMs": 1201316,
+    "rdpPolls": 240,
+    "backgroundStates": [
+      {
+        "s": "RUNNING",
+        "atMs": 5005
+      }
+    ],
+    "stoppedEver": false,
+    "heartbeatSamples": 20,
+    "heartbeatInstances": [
+      "f006724c-4908-471c-acdf-b6c43804d94b"
+    ],
+    "heartbeatMaxAgeMs": 1398,
+    "lastHeartbeatN": 60,
+    "heartbeats": [
+      {
+        "atMs": 60067,
+        "n": 3,
+        "ageMs": 199,
+        "instance": "f006724c-4908-471c-acdf-b6c43804d94b"
+      },
+      {
+        "atMs": 120143,
+        "n": 6,
+        "ageMs": 276,
+        "instance": "f006724c-4908-471c-acdf-b6c43804d94b"
+      },
+      {
+        "atMs": 180206,
+        "n": 9,
+        "ageMs": 338,
+        "instance": "f006724c-4908-471c-acdf-b6c43804d94b"
+      },
+      {
+        "atMs": 240269,
+        "n": 12,
+        "ageMs": 399,
+        "instance": "f006724c-4908-471c-acdf-b6c43804d94b"
+      },
+      {
+        "atMs": 300322,
+        "n": 15,
+        "ageMs": 452,
+        "instance": "f006724c-4908-471c-acdf-b6c43804d94b"
+      },
+      {
+        "atMs": 360391,
+        "n": 18,
+        "ageMs": 520,
+        "instance": "f006724c-4908-471c-acdf-b6c43804d94b"
+      },
+      {
+        "atMs": 420454,
+        "n": 21,
+        "ageMs": 583,
+        "instance": "f006724c-4908-471c-acdf-b6c43804d94b"
+      },
+      {
+        "atMs": 480513,
+        "n": 24,
+        "ageMs": 640,
+        "instance": "f006724c-4908-471c-acdf-b6c43804d94b"
+      },
+      {
+        "atMs": 540578,
+        "n": 27,
+        "ageMs": 705,
+        "instance": "f006724c-4908-471c-acdf-b6c43804d94b"
+      },
+      {
+        "atMs": 600639,
+        "n": 30,
+        "ageMs": 766,
+        "instance": "f006724c-4908-471c-acdf-b6c43804d94b"
+      },
+      {
+        "atMs": 660695,
+        "n": 33,
+        "ageMs": 821,
+        "instance": "f006724c-4908-471c-acdf-b6c43804d94b"
+      },
+      {
+        "atMs": 720745,
+        "n": 36,
+        "ageMs": 870,
+        "instance": "f006724c-4908-471c-acdf-b6c43804d94b"
+      },
+      {
+        "atMs": 780857,
+        "n": 39,
+        "ageMs": 975,
+        "instance": "f006724c-4908-471c-acdf-b6c43804d94b"
+      },
+      {
+        "atMs": 840925,
+        "n": 42,
+        "ageMs": 1042,
+        "instance": "f006724c-4908-471c-acdf-b6c43804d94b"
+      },
+      {
+        "atMs": 900990,
+        "n": 45,
+        "ageMs": 1101,
+        "instance": "f006724c-4908-471c-acdf-b6c43804d94b"
+      },
+      {
+        "atMs": 961053,
+        "n": 48,
+        "ageMs": 1162,
+        "instance": "f006724c-4908-471c-acdf-b6c43804d94b"
+      },
+      {
+        "atMs": 1021114,
+        "n": 51,
+        "ageMs": 1222,
+        "instance": "f006724c-4908-471c-acdf-b6c43804d94b"
+      },
+      {
+        "atMs": 1081173,
+        "n": 54,
+        "ageMs": 1280,
+        "instance": "f006724c-4908-471c-acdf-b6c43804d94b"
+      },
+      {
+        "atMs": 1141241,
+        "n": 57,
+        "ageMs": 1346,
+        "instance": "f006724c-4908-471c-acdf-b6c43804d94b"
+      },
+      {
+        "atMs": 1201293,
+        "n": 60,
+        "ageMs": 1398,
+        "instance": "f006724c-4908-471c-acdf-b6c43804d94b"
+      }
+    ],
+    "after": {
+      "sameInstance": true,
+      "unlocked": true,
+      "sameUrk": true,
+      "keepalive": true
+    }
+  },
+  "diskWhileUnlocked": {
+    "hits": {
+      "urkRaw": [],
+      "urkHex": [],
+      "pinCtRaw": []
+    },
+    "files": 63,
+    "bytes": 38311663
+  },
+  "idleLock": {
+    "backgroundStoppedAfterMs": 60001,
+    "stoppedAfterFollowUpPingMs": null,
+    "slotLeft": false,
+    "pinSlotLeft": true,
+    "wrongPin": "wrong PIN",
+    "pinReunlock": {
+      "ok": true,
+      "sameUrk": true,
+      "newInstance": true,
+      "keepaliveRunning": true,
+      "ms": 6
+    }
+  },
+  "pageDeath": {
+    "unlockedAfterRestart": false,
+    "why": "in-memory part lost with the previous background instance",
+    "pinSlotSurvived": true,
+    "pinReunlock": {
+      "ok": true,
+      "sameUrk": true
+    }
+  },
+  "finished": "2026-12-12T17:41:03.763Z"
+}

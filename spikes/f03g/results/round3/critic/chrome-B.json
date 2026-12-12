@@ -1,0 +1,38 @@
+{
+ "mode": "B",
+ "profile": "/var/folders/lq/1nnqjly53mdblywnf1zg3vtw0000gn/T/f03g-r2crit-profile-sSlWFV",
+ "version": "Chrome/160.0.8195.19",
+ "spoof": "chrome-extension://cgmefapddbnmijpbnilhlkpjgbikhfdd/offscreen.html",
+ "contextsBefore": [
+  "BACKGROUND undefined",
+  "TAB chrome-extension://cgmefapddbnmijpbnilhlkpjgbikhfdd/probe.html",
+  "TAB chrome-extension://cgmefapddbnmijpbnilhlkpjgbikhfdd/offscreen.html"
+ ],
+ "unlockOk": true,
+ "pinSet": {
+  "ok": true,
+  "pepperHolder": "offscreen",
+  "oracle": {
+   "pinCtHex": "0994c5bf746b89014d6b9d63708a0284d9685e4b79b85d52703e75a8db0f8bfeded73b6de36619fcf820728a1ab5e8ed"
+  }
+ },
+ "contextsAfter": [
+  "BACKGROUND undefined",
+  "TAB chrome-extension://cgmefapddbnmijpbnilhlkpjgbikhfdd/probe.html",
+  "TAB chrome-extension://cgmefapddbnmijpbnilhlkpjgbikhfdd/offscreen.html",
+  "OFFSCREEN_DOCUMENT chrome-extension://cgmefapddbnmijpbnilhlkpjgbikhfdd/offscreen.html"
+ ],
+ "restoredWithAttackerHolder": true,
+ "got": [],
+ "urk": "2047ea0218032e63aa2c495a95738552bf6d64ad07d95fca26efca3d4c3eea4b",
+ "loot": {
+  "urkFromB": null,
+  "pinErr": "OperationError"
+ },
+ "urkViaShareB": false,
+ "urkViaPinSlot": false,
+ "b2": {
+  "attackerGotPutHold": false,
+  "ops": []
+ }
+}

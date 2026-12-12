@@ -1,0 +1,1141 @@
+{
+  "browser": "chrome",
+  "executable": "~/Library/Caches/ms-playwright/chromium-1259/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
+  "started": "2026-12-12T17:20:07.472Z",
+  "profile": "$TMPDIR/f03g-chrome-profile-35mxDq",
+  "quick": false,
+  "version": "Chrome/160.0.8195.19",
+  "extId": "fjfnohmlgeipjgeffoibmafoklnojkdo",
+  "workerContexts": [
+    "BACKGROUND",
+    "TAB"
+  ],
+  "quota": {
+    "QUOTA_BYTES": 10485760,
+    "error": "Session storage quota bytes exceeded. Values were not stored.",
+    "chunksWritten": 10,
+    "bytesInUse": 10485680
+  },
+  "contentScript": {
+    "default": {
+      "sessionApiPresent": true,
+      "readOk": false,
+      "error": "Access to storage is not allowed from this context."
+    },
+    "setAccessLevel(TRUSTED_AND_UNTRUSTED_CONTEXTS)": {
+      "supported": true,
+      "level": "TRUSTED_AND_UNTRUSTED_CONTEXTS"
+    },
+    "TRUSTED_AND_UNTRUSTED_CONTEXTS": {
+      "sessionApiPresent": true,
+      "readOk": true,
+      "keys": [
+        "boot_log",
+        "idle_lock_s",
+        "installed",
+        "last_activity",
+        "slot"
+      ],
+      "sawSlot": true
+    },
+    "setAccessLevel(TRUSTED_CONTEXTS)": {
+      "supported": true,
+      "level": "TRUSTED_CONTEXTS"
+    },
+    "TRUSTED_CONTEXTS": {
+      "sessionApiPresent": true,
+      "readOk": false,
+      "error": "Access to storage is not allowed from this context."
+    }
+  },
+  "variants": {
+    "baseline": {
+      "note": "status after forced stop, no slot",
+      "e2eMs": {
+        "n": 10,
+        "min": 8.8,
+        "median": 9.4,
+        "p90": 11.8,
+        "max": 11.8
+      }
+    },
+    "plain-session": {
+      "sessionHolds": [
+        "urk",
+        "variant"
+      ],
+      "urkInSessionInPlain": true,
+      "runs": [
+        {
+          "contextsWhileStopped": [
+            "TAB",
+            "OFFSCREEN_DOCUMENT"
+          ],
+          "e2eMs": 7.5,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 3.899999976158142,
+          "sinceScriptStartMs": 4,
+          "why": null
+        },
+        {
+          "contextsWhileStopped": [
+            "TAB",
+            "OFFSCREEN_DOCUMENT"
+          ],
+          "e2eMs": 7.200000047683716,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 3.899999976158142,
+          "sinceScriptStartMs": 4,
+          "why": null
+        },
+        {
+          "contextsWhileStopped": [
+            "TAB",
+            "OFFSCREEN_DOCUMENT"
+          ],
+          "e2eMs": 7.899999976158142,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 4.299999952316284,
+          "sinceScriptStartMs": 4.399999976158142,
+          "why": null
+        },
+        {
+          "contextsWhileStopped": [
+            "TAB",
+            "OFFSCREEN_DOCUMENT"
+          ],
+          "e2eMs": 7.399999976158142,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 3.899999976158142,
+          "sinceScriptStartMs": 4.099999904632568,
+          "why": null
+        },
+        {
+          "contextsWhileStopped": [
+            "TAB",
+            "OFFSCREEN_DOCUMENT"
+          ],
+          "e2eMs": 8.5,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 4.300000071525574,
+          "sinceScriptStartMs": 4.5,
+          "why": null
+        },
+        {
+          "contextsWhileStopped": [
+            "TAB",
+            "OFFSCREEN_DOCUMENT"
+          ],
+          "e2eMs": 5.800000071525574,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 3.899999976158142,
+          "sinceScriptStartMs": 4.200000047683716,
+          "why": null
+        },
+        {
+          "contextsWhileStopped": [
+            "TAB",
+            "OFFSCREEN_DOCUMENT"
+          ],
+          "e2eMs": 8,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 4.400000095367432,
+          "sinceScriptStartMs": 4.700000047683716,
+          "why": null
+        },
+        {
+          "contextsWhileStopped": [
+            "TAB",
+            "OFFSCREEN_DOCUMENT"
+          ],
+          "e2eMs": 7.300000071525574,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 3.799999952316284,
+          "sinceScriptStartMs": 4,
+          "why": null
+        },
+        {
+          "contextsWhileStopped": [
+            "TAB",
+            "OFFSCREEN_DOCUMENT"
+          ],
+          "e2eMs": 7.199999928474426,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 3.8000000715255737,
+          "sinceScriptStartMs": 4,
+          "why": null
+        },
+        {
+          "contextsWhileStopped": [
+            "TAB",
+            "OFFSCREEN_DOCUMENT"
+          ],
+          "e2eMs": 7.299999952316284,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 3.899999976158142,
+          "sinceScriptStartMs": 4,
+          "why": null
+        }
+      ],
+      "allRestored": true,
+      "e2eMs": {
+        "n": 10,
+        "min": 5.8,
+        "median": 7.4,
+        "p90": 8.5,
+        "max": 8.5
+      },
+      "restoreMs": {
+        "n": 10,
+        "min": 3.8,
+        "median": 3.9,
+        "p90": 4.4,
+        "max": 4.4
+      },
+      "sinceScriptStartMs": {
+        "n": 10,
+        "min": 4,
+        "median": 4.1,
+        "p90": 4.7,
+        "max": 4.7
+      },
+      "firstFailure": null
+    },
+    "split-offscreen": {
+      "sessionHolds": [
+        "a",
+        "check",
+        "documentId",
+        "holdId",
+        "variant"
+      ],
+      "urkInSessionInPlain": false,
+      "runs": [
+        {
+          "contextsWhileStopped": [
+            "TAB",
+            "OFFSCREEN_DOCUMENT"
+          ],
+          "e2eMs": 8.299999952316284,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 4.799999952316284,
+          "sinceScriptStartMs": 5,
+          "why": null
+        },
+        {
+          "contextsWhileStopped": [
+            "TAB",
+            "OFFSCREEN_DOCUMENT"
+          ],
+          "e2eMs": 9.200000047683716,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 5.399999976158142,
+          "sinceScriptStartMs": 5.599999904632568,
+          "why": null
+        },
+        {
+          "contextsWhileStopped": [
+            "TAB",
+            "OFFSCREEN_DOCUMENT"
+          ],
+          "e2eMs": 8.899999976158142,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 4.699999928474426,
+          "sinceScriptStartMs": 4.799999952316284,
+          "why": null
+        },
+        {
+          "contextsWhileStopped": [
+            "TAB",
+            "OFFSCREEN_DOCUMENT"
+          ],
+          "e2eMs": 8.600000023841858,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 5.199999928474426,
+          "sinceScriptStartMs": 5.299999952316284,
+          "why": null
+        },
+        {
+          "contextsWhileStopped": [
+            "TAB",
+            "OFFSCREEN_DOCUMENT"
+          ],
+          "e2eMs": 8.300000071525574,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 4.700000047683716,
+          "sinceScriptStartMs": 4.800000071525574,
+          "why": null
+        },
+        {
+          "contextsWhileStopped": [
+            "TAB",
+            "OFFSCREEN_DOCUMENT"
+          ],
+          "e2eMs": 8.100000023841858,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 4.599999904632568,
+          "sinceScriptStartMs": 4.799999952316284,
+          "why": null
+        },
+        {
+          "contextsWhileStopped": [
+            "TAB",
+            "OFFSCREEN_DOCUMENT"
+          ],
+          "e2eMs": 8.399999976158142,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 4.800000071525574,
+          "sinceScriptStartMs": 5,
+          "why": null
+        },
+        {
+          "contextsWhileStopped": [
+            "TAB",
+            "OFFSCREEN_DOCUMENT"
+          ],
+          "e2eMs": 8.300000071525574,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 4.700000047683716,
+          "sinceScriptStartMs": 4.900000095367432,
+          "why": null
+        },
+        {
+          "contextsWhileStopped": [
+            "TAB",
+            "OFFSCREEN_DOCUMENT"
+          ],
+          "e2eMs": 8.200000047683716,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 4.700000047683716,
+          "sinceScriptStartMs": 4.900000095367432,
+          "why": null
+        },
+        {
+          "contextsWhileStopped": [
+            "TAB",
+            "OFFSCREEN_DOCUMENT"
+          ],
+          "e2eMs": 8.600000023841858,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 4.899999976158142,
+          "sinceScriptStartMs": 5.200000047683716,
+          "why": null
+        }
+      ],
+      "allRestored": true,
+      "e2eMs": {
+        "n": 10,
+        "min": 8.1,
+        "median": 8.4,
+        "p90": 9.2,
+        "max": 9.2
+      },
+      "restoreMs": {
+        "n": 10,
+        "min": 4.6,
+        "median": 4.8,
+        "p90": 5.4,
+        "max": 5.4
+      },
+      "sinceScriptStartMs": {
+        "n": 10,
+        "min": 4.8,
+        "median": 5,
+        "p90": 5.6,
+        "max": 5.6
+      },
+      "firstFailure": null
+    },
+    "memory-keepalive": {
+      "sessionHolds": [
+        "holdId",
+        "variant"
+      ],
+      "urkInSessionInPlain": false,
+      "runs": [
+        {
+          "contextsWhileStopped": [
+            "TAB",
+            "OFFSCREEN_DOCUMENT"
+          ],
+          "e2eMs": 9.600000023841858,
+          "unlocked": false,
+          "sameUrk": false,
+          "restoreMs": 5.899999976158142,
+          "sinceScriptStartMs": 6.099999904632568,
+          "why": "in-memory part lost with the previous background instance"
+        }
+      ],
+      "allRestored": false,
+      "e2eMs": {
+        "n": 1,
+        "min": 9.6,
+        "median": 9.6,
+        "p90": 9.6,
+        "max": 9.6
+      },
+      "restoreMs": {
+        "n": 1,
+        "min": 5.9,
+        "median": 5.9,
+        "p90": 5.9,
+        "max": 5.9
+      },
+      "sinceScriptStartMs": {
+        "n": 1,
+        "min": 6.1,
+        "median": 6.1,
+        "p90": 6.1,
+        "max": 6.1
+      },
+      "firstFailure": "in-memory part lost with the previous background instance"
+    },
+    "split-idb": {
+      "sessionHolds": [
+        "a",
+        "check",
+        "documentId",
+        "holdId",
+        "variant"
+      ],
+      "urkInSessionInPlain": false,
+      "runs": [
+        {
+          "contextsWhileStopped": [
+            "TAB",
+            "OFFSCREEN_DOCUMENT"
+          ],
+          "e2eMs": 8.399999976158142,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 4.899999976158142,
+          "sinceScriptStartMs": 5,
+          "why": null
+        },
+        {
+          "contextsWhileStopped": [
+            "TAB",
+            "OFFSCREEN_DOCUMENT"
+          ],
+          "e2eMs": 8,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 4.600000023841858,
+          "sinceScriptStartMs": 4.899999976158142,
+          "why": null
+        },
+        {
+          "contextsWhileStopped": [
+            "TAB",
+            "OFFSCREEN_DOCUMENT"
+          ],
+          "e2eMs": 8.300000071525574,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 4.799999952316284,
+          "sinceScriptStartMs": 5,
+          "why": null
+        },
+        {
+          "contextsWhileStopped": [
+            "TAB",
+            "OFFSCREEN_DOCUMENT"
+          ],
+          "e2eMs": 8.200000047683716,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 4.699999928474426,
+          "sinceScriptStartMs": 4.799999952316284,
+          "why": null
+        },
+        {
+          "contextsWhileStopped": [
+            "TAB",
+            "OFFSCREEN_DOCUMENT"
+          ],
+          "e2eMs": 8.100000023841858,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 4.699999928474426,
+          "sinceScriptStartMs": 4.899999976158142,
+          "why": null
+        },
+        {
+          "contextsWhileStopped": [
+            "TAB",
+            "OFFSCREEN_DOCUMENT"
+          ],
+          "e2eMs": 8.900000095367432,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 5.099999904632568,
+          "sinceScriptStartMs": 5.199999928474426,
+          "why": null
+        },
+        {
+          "contextsWhileStopped": [
+            "TAB",
+            "OFFSCREEN_DOCUMENT"
+          ],
+          "e2eMs": 8.899999976158142,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 4.899999976158142,
+          "sinceScriptStartMs": 5.100000023841858,
+          "why": null
+        },
+        {
+          "contextsWhileStopped": [
+            "TAB",
+            "OFFSCREEN_DOCUMENT"
+          ],
+          "e2eMs": 9.099999904632568,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 5.299999952316284,
+          "sinceScriptStartMs": 5.5,
+          "why": null
+        },
+        {
+          "contextsWhileStopped": [
+            "TAB",
+            "OFFSCREEN_DOCUMENT"
+          ],
+          "e2eMs": 8.299999952316284,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 4.700000047683716,
+          "sinceScriptStartMs": 4.899999976158142,
+          "why": null
+        },
+        {
+          "contextsWhileStopped": [
+            "TAB",
+            "OFFSCREEN_DOCUMENT"
+          ],
+          "e2eMs": 8.5,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 4.799999952316284,
+          "sinceScriptStartMs": 5.099999904632568,
+          "why": null
+        }
+      ],
+      "allRestored": true,
+      "e2eMs": {
+        "n": 10,
+        "min": 8,
+        "median": 8.4,
+        "p90": 9.1,
+        "max": 9.1
+      },
+      "restoreMs": {
+        "n": 10,
+        "min": 4.6,
+        "median": 4.8,
+        "p90": 5.3,
+        "max": 5.3
+      },
+      "sinceScriptStartMs": {
+        "n": 10,
+        "min": 4.8,
+        "median": 5,
+        "p90": 5.5,
+        "max": 5.5
+      },
+      "firstFailure": null
+    },
+    "split-memory": {
+      "sessionHolds": [
+        "a",
+        "check",
+        "documentId",
+        "holdId",
+        "variant"
+      ],
+      "urkInSessionInPlain": false,
+      "runs": [
+        {
+          "contextsWhileStopped": [
+            "TAB",
+            "OFFSCREEN_DOCUMENT"
+          ],
+          "e2eMs": 11.699999928474426,
+          "unlocked": false,
+          "sameUrk": false,
+          "restoreMs": 5.799999952316284,
+          "sinceScriptStartMs": 5.899999976158142,
+          "why": "in-memory part lost with the previous background instance"
+        }
+      ],
+      "allRestored": false,
+      "e2eMs": {
+        "n": 1,
+        "min": 11.7,
+        "median": 11.7,
+        "p90": 11.7,
+        "max": 11.7
+      },
+      "restoreMs": {
+        "n": 1,
+        "min": 5.8,
+        "median": 5.8,
+        "p90": 5.8,
+        "max": 5.8
+      },
+      "sinceScriptStartMs": {
+        "n": 1,
+        "min": 5.9,
+        "median": 5.9,
+        "p90": 5.9,
+        "max": 5.9
+      },
+      "firstFailure": "in-memory part lost with the previous background instance"
+    }
+  },
+  "failClosed": {
+    "shareA": {
+      "unlocked": false,
+      "gotOriginalUrk": false,
+      "why": "check value mismatch",
+      "slotLeft": false,
+      "offscreenStillHoldsB": false
+    },
+    "holdB": {
+      "unlocked": false,
+      "gotOriginalUrk": false,
+      "why": "check value mismatch",
+      "slotLeft": false,
+      "offscreenStillHoldsB": false
+    },
+    "holdId": {
+      "unlocked": false,
+      "gotOriginalUrk": false,
+      "why": "hold id mismatch",
+      "slotLeft": false,
+      "offscreenStillHoldsB": false
+    },
+    "closeOffscreen": {
+      "unlocked": false,
+      "gotOriginalUrk": false,
+      "why": "share B unavailable: no-offscreen",
+      "slotLeft": false,
+      "offscreenStillHoldsB": false
+    },
+    "sessionCleared": {
+      "unlocked": false,
+      "gotOriginalUrk": false,
+      "why": "no slot",
+      "slotLeft": false,
+      "offscreenStillHoldsB": false
+    }
+  },
+  "pin": {
+    "set": {
+      "ok": true,
+      "pepperHolder": "offscreen",
+      "oracle": {
+        "pinCtHex": "58c9579486b96364ccec4aad78330ee89da08efca07457cb93c1cb27f3a3243ebb2145a764d1140ffd5b38511cccd242"
+      }
+    },
+    "pinSlotKeys": [
+      "ct",
+      "failures",
+      "iterations",
+      "iv",
+      "pepperHolder",
+      "pepperId",
+      "salt",
+      "variant"
+    ],
+    "pepperNotInSession": true,
+    "wrongAfterRestart": "wrong PIN",
+    "reunlockAfterRestart": {
+      "ok": true,
+      "sameUrk": true,
+      "ms": 16
+    },
+    "wrongSix": [
+      "wrong PIN",
+      "wrong PIN",
+      "wrong PIN",
+      "wrong PIN",
+      "wrong PIN",
+      "no PIN slot: master password"
+    ],
+    "afterSix": "no PIN slot: master password",
+    "offscreenClosed": "PIN path closed (no-offscreen): master password",
+    "pinSlotLeft": false
+  },
+  "memory": {
+    "withoutOffscreen": {
+      "extensionProcesses": [
+        {
+          "pid": 91332,
+          "rssKiB": 130144
+        }
+      ],
+      "totalRssKiB": 863168
+    },
+    "withOffscreen": {
+      "extensionProcesses": [
+        {
+          "pid": 91332,
+          "rssKiB": 132560
+        }
+      ],
+      "totalRssKiB": 940480,
+      "offscreenHeap": {
+        "instance": "faf67456-333d-4149-b0ae-88ab1c7c326a",
+        "bootAt": 1797096012962,
+        "uptimeMs": 2179,
+        "hasHold": true,
+        "hasPepper": false,
+        "pinPending": null,
+        "maxTickGapMs": 2154,
+        "suspendEvent": null,
+        "frozen": {
+          "promiseThen": true,
+          "messagePort": true,
+          "eventTarget": true,
+          "swContainer": true,
+          "typedArray": true,
+          "u8BindingLocked": true,
+          "u8BindingIntact": true,
+          "frozenObjects": 2008,
+          "globalsLocked": 1236,
+          "globalsRefused": []
+        },
+        "documentId": "2F413DA1654ABE79D3BCCEFB16B00C6F"
+      }
+    },
+    "processCount": {
+      "without": 1,
+      "with": 1
+    }
+  },
+  "idle": {
+    "idleUntilStopMs": 30011,
+    "contextsAfterStop": [
+      "TAB",
+      "OFFSCREEN_DOCUMENT"
+    ],
+    "alarm": {
+      "firedAfterMs": 45018,
+      "newInstance": true
+    },
+    "afterRestart": {
+      "sameInstance": false,
+      "globalCounter": 0,
+      "unlocked": true,
+      "sameUrk": true,
+      "restore": {
+        "state": "unlocked",
+        "variant": "split-offscreen",
+        "why": null,
+        "restoreMs": 5.5,
+        "sinceScriptStartMs": 5.600000023841858
+      }
+    },
+    "offscreen": {
+      "instance": "faf67456-333d-4149-b0ae-88ab1c7c326a",
+      "bootAt": 1797096012962,
+      "uptimeMs": 47513,
+      "hasHold": true,
+      "hasPepper": false,
+      "pinPending": null,
+      "maxTickGapMs": 20000,
+      "suspendEvent": null,
+      "frozen": {
+        "promiseThen": true,
+        "messagePort": true,
+        "eventTarget": true,
+        "swContainer": true,
+        "typedArray": true,
+        "u8BindingLocked": true,
+        "u8BindingIntact": true,
+        "frozenObjects": 2008,
+        "globalsLocked": 1236,
+        "globalsRefused": []
+      },
+      "documentId": "2F413DA1654ABE79D3BCCEFB16B00C6F"
+    }
+  },
+  "idleWithOpenPort": {
+    "idleUntilStopMs": 30013,
+    "contextsAfterStop": [
+      "TAB",
+      "OFFSCREEN_DOCUMENT"
+    ],
+    "port": {
+      "connectedAt": 1797096060484,
+      "disconnectedAt": 1797096090496,
+      "replies": [
+        {
+          "echo": "hello",
+          "instance": "bce79190-321e-4831-b413-25cae540c538"
+        }
+      ]
+    },
+    "portDisconnectAfterMs": 30012,
+    "alarm": {
+      "firedAfterMs": 45013,
+      "newInstance": true
+    },
+    "afterRestart": {
+      "sameInstance": false,
+      "globalCounter": 0,
+      "unlocked": true,
+      "sameUrk": true,
+      "restore": {
+        "state": "unlocked",
+        "variant": "split-offscreen",
+        "why": null,
+        "restoreMs": 7.699999928474426,
+        "sinceScriptStartMs": 8
+      }
+    },
+    "offscreen": {
+      "instance": "faf67456-333d-4149-b0ae-88ab1c7c326a",
+      "bootAt": 1797096012962,
+      "uptimeMs": 92873,
+      "hasHold": true,
+      "hasPepper": false,
+      "pinPending": null,
+      "maxTickGapMs": 20000,
+      "suspendEvent": null,
+      "frozen": {
+        "promiseThen": true,
+        "messagePort": true,
+        "eventTarget": true,
+        "swContainer": true,
+        "typedArray": true,
+        "u8BindingLocked": true,
+        "u8BindingIntact": true,
+        "frozenObjects": 2008,
+        "globalsLocked": 1236,
+        "globalsRefused": []
+      },
+      "documentId": "2F413DA1654ABE79D3BCCEFB16B00C6F"
+    }
+  },
+  "longTasks": {
+    "timersOnly": {
+      "completed": false,
+      "record": {
+        "done": null,
+        "instance": "ed40a6fe-05cd-4e52-a653-86499e603578",
+        "started": 1797096105847
+      },
+      "workerStoppedAfterMs": 30016
+    },
+    "apiEvery10s": {
+      "completed": true,
+      "record": {
+        "done": 1797096233896,
+        "instance": "b4794b11-f2aa-490e-8905-9d3c8ac01fb0",
+        "started": 1797096173859,
+        "ticks": 5
+      },
+      "workerStoppedAfterMs": null
+    }
+  },
+  "offscreenReasons": {
+    "AUDIO_PLAYBACK": [
+      {
+        "afterMs": 5003,
+        "offscreen": true
+      },
+      {
+        "afterMs": 10005,
+        "offscreen": true
+      },
+      {
+        "afterMs": 15007,
+        "offscreen": true
+      },
+      {
+        "afterMs": 20008,
+        "offscreen": true
+      },
+      {
+        "afterMs": 25010,
+        "offscreen": true
+      },
+      {
+        "afterMs": 30013,
+        "offscreen": false
+      },
+      {
+        "afterMs": 35016,
+        "offscreen": false
+      },
+      {
+        "afterMs": 40019,
+        "offscreen": false
+      }
+    ],
+    "WORKERS": [
+      {
+        "afterMs": 5003,
+        "offscreen": true
+      },
+      {
+        "afterMs": 10006,
+        "offscreen": true
+      },
+      {
+        "afterMs": 15008,
+        "offscreen": true
+      },
+      {
+        "afterMs": 20012,
+        "offscreen": true
+      },
+      {
+        "afterMs": 25015,
+        "offscreen": true
+      },
+      {
+        "afterMs": 30018,
+        "offscreen": true
+      },
+      {
+        "afterMs": 35019,
+        "offscreen": true
+      },
+      {
+        "afterMs": 40027,
+        "offscreen": true
+      }
+    ],
+    "CLIPBOARD": [
+      {
+        "afterMs": 5004,
+        "offscreen": true
+      },
+      {
+        "afterMs": 10020,
+        "offscreen": true
+      },
+      {
+        "afterMs": 15022,
+        "offscreen": true
+      },
+      {
+        "afterMs": 20026,
+        "offscreen": true
+      },
+      {
+        "afterMs": 25029,
+        "offscreen": true
+      },
+      {
+        "afterMs": 30031,
+        "offscreen": true
+      },
+      {
+        "afterMs": 35034,
+        "offscreen": true
+      },
+      {
+        "afterMs": 40036,
+        "offscreen": true
+      }
+    ]
+  },
+  "keepalive": {
+    "minutes": 3,
+    "workerTransitionsDuringHold": [],
+    "heartbeat": {
+      "n": 9,
+      "ageMs": 3,
+      "sameInstance": true
+    },
+    "after": {
+      "sameInstance": true,
+      "unlocked": true,
+      "sameUrk": true
+    },
+    "stoppedAfterIdleLockMs": 30012
+  },
+  "disk": {
+    "what": "every regular file below the --user-data-dir, needles as UTF-8 and UTF-16LE (strings) or raw bytes",
+    "splitIdbControl": {
+      "hits": {
+        "idbShareBRaw": [
+          "Default/IndexedDB/chrome-extension_fjfnohmlgeipjgeffoibmafoklnojkdo_0/5JZHDT43SIF74ZWQM6UPQ2P32XA2J26O2CY55G4RSBQ6DJ5OXJLA"
+        ]
+      },
+      "files": 177,
+      "bytes": 7215978
+    },
+    "whileRunning": {
+      "hits": {
+        "sessionMarker": [],
+        "sessionPlainUrkHex": [],
+        "localMarker": [
+          "Default/Local Extension Settings/fjfnohmlgeipjgeffoibmafoklnojkdo/000003.log"
+        ],
+        "idbMarker": [
+          "Default/IndexedDB/chrome-extension_fjfnohmlgeipjgeffoibmafoklnojkdo_0/5JZHDT43SIF74ZWQM6UPQ2P32XA2J26O2CY55G4RSBQ6DJ5OXJLA"
+        ],
+        "shareARaw": [],
+        "shareAHex": [],
+        "shareBRaw": [],
+        "shareBHex": [],
+        "urkRaw": [],
+        "urkHex": [],
+        "pinCtRaw": []
+      },
+      "files": 177,
+      "bytes": 7215978
+    },
+    "afterLock": {
+      "hits": {
+        "sessionMarker": [],
+        "sessionPlainUrkHex": [],
+        "localMarker": [
+          "Default/Local Extension Settings/fjfnohmlgeipjgeffoibmafoklnojkdo/000003.log"
+        ],
+        "idbMarker": [
+          "Default/IndexedDB/chrome-extension_fjfnohmlgeipjgeffoibmafoklnojkdo_0/5JZHDT43SIF74ZWQM6UPQ2P32XA2J26O2CY55G4RSBQ6DJ5OXJLA"
+        ],
+        "shareARaw": [],
+        "shareAHex": [],
+        "shareBRaw": [],
+        "shareBHex": [],
+        "urkRaw": [],
+        "urkHex": [],
+        "pinCtRaw": []
+      },
+      "files": 177,
+      "bytes": 7215978
+    },
+    "afterExit": {
+      "hits": {
+        "sessionMarker": [],
+        "sessionPlainUrkHex": [],
+        "localMarker": [
+          "Default/Local Extension Settings/fjfnohmlgeipjgeffoibmafoklnojkdo/000003.log"
+        ],
+        "idbMarker": [
+          "Default/IndexedDB/chrome-extension_fjfnohmlgeipjgeffoibmafoklnojkdo_0/5JZHDT43SIF74ZWQM6UPQ2P32XA2J26O2CY55G4RSBQ6DJ5OXJLA"
+        ],
+        "shareARaw": [],
+        "shareAHex": [],
+        "shareBRaw": [],
+        "shareBHex": [],
+        "urkRaw": [],
+        "urkHex": [],
+        "pinCtRaw": []
+      },
+      "files": 175,
+      "bytes": 7162750
+    }
+  },
+  "extensionPresentAfterRestart": false,
+  "browserRestart": {
+    "note": "same profile; a CDP-loaded unpacked extension does not survive a browser restart, so it was loaded again from the same path (same ID, same storage directories): this step cannot separate 'browser restart' from 'extension loaded again'",
+    "installedRecord": {
+      "at": 1797096589946,
+      "previousVersion": null,
+      "reason": "install"
+    },
+    "offscreenBefore": true,
+    "sessionKeysAfter": [
+      "boot_log",
+      "installed"
+    ],
+    "localAfter": [
+      "installed",
+      "marker_local"
+    ],
+    "idbShareStillThere": false,
+    "status": {
+      "state": "locked",
+      "variant": null,
+      "why": "no slot",
+      "restoreMs": 11.199999928474426,
+      "sinceScriptStartMs": 11.699999928474426
+    },
+    "contexts": [
+      "BACKGROUND",
+      "TAB"
+    ]
+  },
+  "reloadAndUpdate": {
+    "reload": {
+      "sessionKeysAfter": [
+        "boot_log",
+        "installed"
+      ],
+      "installed": {
+        "at": 1797096590370,
+        "previousVersion": "1.0.0",
+        "reason": "update"
+      },
+      "unlocked": false,
+      "sameUrk": false,
+      "restore": {
+        "state": "locked",
+        "variant": null,
+        "why": "no slot",
+        "restoreMs": 6.600000023841858,
+        "sinceScriptStartMs": 6.899999976158142
+      },
+      "contexts": [
+        "BACKGROUND",
+        "TAB"
+      ],
+      "idbShareStillThere": false
+    },
+    "update": {
+      "sessionKeysAfter": [
+        "boot_log",
+        "installed"
+      ],
+      "installed": {
+        "at": 1797096592050,
+        "previousVersion": "1.0.0",
+        "reason": "update"
+      },
+      "unlocked": false,
+      "sameUrk": false,
+      "restore": {
+        "state": "locked",
+        "variant": null,
+        "why": "no slot",
+        "restoreMs": 9.200000047683716,
+        "sinceScriptStartMs": 9.5
+      },
+      "contexts": [
+        "BACKGROUND",
+        "TAB"
+      ],
+      "idbShareStillThere": false
+    }
+  },
+  "workerTransitions": 227,
+  "finished": "2026-12-12T17:29:53.415Z"
+}

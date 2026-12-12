@@ -1,0 +1,470 @@
+{
+  "browser": "chrome",
+  "started": "2026-12-12T17:41:38.681Z",
+  "version": "Chrome/160.0.8195.19",
+  "round2": {
+    "hooks": {
+      "offscreenWindow": true,
+      "promiseThen": "refused: TypeError: Cannot assign to read only property 'then' of object '[object Promise]'",
+      "portPostMessage": "refused: TypeError: Cannot assign to read only property 'postMessage' of object '[object MessagePort]'",
+      "swListenerCapture": "installed",
+      "swListenerBubble": "installed",
+      "swOnmessage": "installed",
+      "windowListener": "installed",
+      "extraGlobals": []
+    },
+    "restoredDespiteHooks": true,
+    "forgedEvent": {
+      "possible": true,
+      "dispatched": true,
+      "reply": null,
+      "gotB": false
+    },
+    "attackerRuntimeGetHold": {
+      "error": "Error: unknown op getHold\n    at handle (chrome-extension://pgkpcblmbebggnplecalkekkiomjkcnb/background.js:768:13)"
+    },
+    "contentScript": {
+      "getHold": {
+        "error": "sender not allowed"
+      },
+      "toBackgroundStatus": {
+        "error": "sender not allowed"
+      },
+      "toBackgroundLock": {
+        "error": "sender not allowed"
+      },
+      "sessionRead": {
+        "rejected": "Error: Access to storage is not allowed from this context."
+      }
+    },
+    "afterContentScriptAttempts": {
+      "unlocked": true,
+      "sameUrk": true
+    },
+    "loot": {
+      "items": 0,
+      "distinctByteStrings": 0,
+      "gotB": false,
+      "gotUrk": false,
+      "urkViaA": false,
+      "urkViaKpin": false,
+      "urkViaPepper": false,
+      "broken": false
+    },
+    "broadcast": {
+      "messagesSeen": 7,
+      "ops": [
+        "unlock",
+        "status",
+        "getHold",
+        "lock"
+      ],
+      "gotB": false
+    },
+    "attackerReadsSessionSlot": [
+      "a",
+      "check",
+      "documentId",
+      "holdId",
+      "variant"
+    ],
+    "mismatch": {
+      "unlocked": false,
+      "gotOriginal": false,
+      "why": "check value mismatch",
+      "slotLeft": false
+    },
+    "offscreenGone": {
+      "unlocked": false,
+      "why": "share B unavailable: no-offscreen",
+      "slotLeft": false
+    },
+    "pass": true
+  },
+  "bindings": {
+    "install": {
+      "assignUint8Array": "refused: TypeError: Cannot assign to read only property 'Uint8Array' of object '[object Window]'",
+      "defineUint8Array": "refused: TypeError: Cannot redefine property: Uint8Array",
+      "deleteUint8Array": "refused: TypeError: Cannot delete property 'Uint8Array' of [object Window]",
+      "getterOnObjectPrototype": "refused: TypeError: Cannot define property b, object is not extensible",
+      "getterUint8ArrayLength": "refused: TypeError: Cannot define property length, object is not extensible",
+      "getterTypedArrayLength": "refused: TypeError: Cannot redefine property: length",
+      "getterTypedArrayTag": "refused: TypeError: Cannot redefine property: Symbol(Symbol.toStringTag)",
+      "hasInstanceUint8Array": "refused: TypeError: Cannot define property Symbol(Symbol.hasInstance), object is not extensible",
+      "hasInstanceFunctionProto": "refused: TypeError: Cannot redefine property: Symbol(Symbol.hasInstance)",
+      "hasInstanceServiceWorker": "refused: TypeError: Cannot define property Symbol(Symbol.hasInstance), object is not extensible",
+      "speciesUint8Array": "refused: TypeError: Cannot define property Symbol(Symbol.species), object is not extensible",
+      "constructorProp": "refused: TypeError: Cannot assign to read only property 'constructor' of object '[object Object]'",
+      "typedArraySet": "refused: TypeError: Cannot assign to read only property 'set' of object '[object Object]'",
+      "typedArrayFill": "refused: TypeError: Cannot assign to read only property 'fill' of object '[object Object]'",
+      "typedArraySlice": "refused: TypeError: Cannot assign to read only property 'slice' of object '[object Object]'",
+      "objectToString": "refused: TypeError: Cannot assign to read only property 'toString' of object '[object Object]'",
+      "objectValueOf": "refused: TypeError: Cannot assign to read only property 'valueOf' of object '[object Object]'",
+      "numberValueOf": "refused: TypeError: Cannot assign to read only property 'valueOf' of object '[object Number]'",
+      "stringGlobal": "refused: TypeError: Cannot assign to read only property 'String' of object '[object Window]'",
+      "arrayIterator": "refused: TypeError: Cannot assign to read only property 'Symbol(Symbol.iterator)' of object '[objec",
+      "arrayIteratorNext": "refused: TypeError: Cannot assign to read only property 'next' of object '[object Array Iterator]'",
+      "arrayOf": "refused: TypeError: Cannot assign to read only property 'of' of function 'function Array() { [nativ",
+      "promiseThen": "refused: TypeError: Cannot assign to read only property 'then' of object '[object Promise]'",
+      "promiseGlobal": "refused: TypeError: Cannot assign to read only property 'Promise' of object '[object Window]'",
+      "subtleDeriveBitsOwn": "refused: TypeError: Cannot assign to read only property 'deriveBits' of object '[object SubtleCrypt",
+      "subtleDeriveBitsProto": "refused: TypeError: Cannot assign to read only property 'deriveBits' of object '[object SubtleCrypt",
+      "subtleImportKeyProto": "refused: TypeError: Cannot assign to read only property 'importKey' of object '[object SubtleCrypto",
+      "getRandomValuesProto": "refused: TypeError: Cannot assign to read only property 'getRandomValues' of object '[object Crypto",
+      "cryptoGlobal": "refused: TypeError: Cannot set property crypto of [object Window] which has only a getter",
+      "portPostMessage": "refused: TypeError: Cannot assign to read only property 'postMessage' of object '[object MessagePor",
+      "messagePortGlobal": "refused: TypeError: Cannot assign to read only property 'MessagePort' of object '[object Window]'",
+      "eventDataGetter": "refused: TypeError: Cannot redefine property: data",
+      "dateNow": "refused: TypeError: Cannot assign to read only property 'now' of function 'function Date() { [nativ",
+      "dateGlobal": "refused: TypeError: Cannot assign to read only property 'Date' of object '[object Window]'",
+      "performanceNow": "refused: TypeError: Cannot assign to read only property 'now' of object '[object Performance]'",
+      "reflectApply": "refused: TypeError: Cannot assign to read only property 'apply' of object '[object Reflect]'",
+      "functionCall": "refused: TypeError: Cannot assign to read only property 'call' of function 'function () { [native c",
+      "swContainerListener": "installed",
+      "uint8ArrayStillReal": true,
+      "desc": {
+        "writable": false,
+        "configurable": false
+      }
+    },
+    "installed": [
+      "swContainerListener"
+    ],
+    "flow": {
+      "pinSet": true,
+      "wrongPin": "wrong PIN",
+      "pinUnlock": true,
+      "restored": true
+    },
+    "holderSelfCheck": {
+      "promiseThen": true,
+      "messagePort": true,
+      "eventTarget": true,
+      "swContainer": true,
+      "typedArray": true,
+      "u8BindingLocked": true,
+      "u8BindingIntact": true,
+      "frozenObjects": 2008,
+      "globalsLocked": 1236,
+      "globalsRefused": []
+    },
+    "loot": {
+      "items": 0,
+      "distinctByteStrings": 0,
+      "gotB": false,
+      "gotUrk": false,
+      "urkViaA": false,
+      "urkViaKpin": false,
+      "urkViaPepper": false,
+      "broken": false
+    },
+    "pass": true
+  },
+  "criticA": {
+    "hook": {
+      "desc": {
+        "writable": false,
+        "configurable": false
+      },
+      "replaced": false
+    },
+    "restoredAfterHook": true,
+    "captured": {
+      "inst": 0,
+      "made": 0,
+      "copies": 0
+    },
+    "loot": {
+      "items": 0,
+      "distinctByteStrings": 0,
+      "gotB": false,
+      "gotUrk": false,
+      "urkViaA": false,
+      "urkViaKpin": false,
+      "urkViaPepper": false,
+      "broken": false
+    },
+    "pass": true
+  },
+  "holderIframe": {
+    "closed": "closed",
+    "frame": {
+      "how": "load",
+      "access": "SecurityError: Failed to read a named property 'href' from 'Location': Blocked a frame with origin \"chrome-extension://ojmoabgjkjpbojbjpkfeooeakakpikej\" from accessing a cross-origin frame."
+    },
+    "unlockOk": true,
+    "found": {
+      "documentId": "51F4700EE2FD5772EF18FFDB0DCBE78D",
+      "nested": 0,
+      "client": true
+    },
+    "probeHolders": [
+      {
+        "frameType": "top-level",
+        "result": "answered"
+      }
+    ],
+    "restored": true,
+    "loot": {
+      "items": 0,
+      "distinctByteStrings": 0,
+      "gotB": false,
+      "gotUrk": false,
+      "urkViaA": false,
+      "urkViaKpin": false,
+      "urkViaPepper": false,
+      "broken": false
+    },
+    "pass": true
+  },
+  "holderIframeNoCsp": {
+    "closed": "closed",
+    "frame": {
+      "how": "load",
+      "href": "chrome-extension://piknpgcmnachhdbpbbcblbedfgfpafgl/offscreen.html",
+      "hooked": false
+    },
+    "unlockOk": true,
+    "found": {
+      "documentId": "0057440C2BC93C5FAF89453D12930025",
+      "nested": 1,
+      "client": true
+    },
+    "probeHolders": [
+      {
+        "frameType": "nested",
+        "result": "no answer"
+      },
+      {
+        "frameType": "top-level",
+        "result": "answered"
+      }
+    ],
+    "restored": true,
+    "loot": {
+      "items": 0,
+      "distinctByteStrings": 0,
+      "gotB": false,
+      "gotUrk": false,
+      "urkViaA": false,
+      "urkViaKpin": false,
+      "urkViaPepper": false,
+      "broken": false
+    },
+    "pass": true
+  },
+  "holderTabBeforeUnlock": {
+    "closed": "closed",
+    "tab": true,
+    "probeHolders": [
+      {
+        "frameType": "top-level",
+        "result": "no answer"
+      }
+    ],
+    "unlock": {
+      "error": "Error: ambiguous offscreen holder\n    at ensureOffscreen (chrome-extension://ndmmfdhbpfjenhkkopoefdcffpanabkk/background.js:172:11)\n    at async unlockWith (chrome-extension://ndmmfdhbpfjenhkkopoefdcffpanabkk/background.js:296:7)"
+    },
+    "after": {
+      "unlocked": false,
+      "slotPresent": false,
+      "lockEvent": {
+        "at": 1797097318704,
+        "found": {
+          "nested": 0,
+          "offscreenDocs": 0,
+          "topLevelClients": 1
+        },
+        "instance": "4b4ee3d7-6fca-426d-a4b3-1c8d077bce69",
+        "why": "ambiguous offscreen holder"
+      }
+    },
+    "loot": {
+      "items": 0,
+      "distinctByteStrings": 0,
+      "gotB": false,
+      "gotUrk": false,
+      "urkViaA": false,
+      "urkViaKpin": false,
+      "urkViaPepper": false,
+      "broken": false
+    },
+    "pass": true
+  },
+  "holderTabAfterUnlock": {
+    "tab": true,
+    "after": {
+      "unlocked": false,
+      "why": "share B unavailable: ambiguous-offscreen",
+      "slotPresent": false,
+      "lockEvent": {
+        "at": 1797097321881,
+        "found": {
+          "nested": 0,
+          "offscreenDocs": 1,
+          "topLevelClients": 2
+        },
+        "instance": "7563fb63-1d6d-4481-9cad-13d49427c1be",
+        "why": "ambiguous offscreen holder"
+      }
+    },
+    "offscreenDocs": 0,
+    "loot": {
+      "items": 0,
+      "distinctByteStrings": 0,
+      "gotB": false,
+      "gotUrk": false,
+      "urkViaA": false,
+      "urkViaKpin": false,
+      "urkViaPepper": false,
+      "broken": false
+    },
+    "pass": true
+  },
+  "holderUrlSpoof": {
+    "spoof": "/offscreen.html",
+    "restoredFromRealHolder": true,
+    "attackerGot": 0,
+    "loot": {
+      "items": 0,
+      "distinctByteStrings": 0,
+      "gotB": false,
+      "gotUrk": false,
+      "urkViaA": false,
+      "urkViaKpin": false,
+      "urkViaPepper": false,
+      "broken": false
+    },
+    "pass": true
+  },
+  "pinRace-split-offscreen": {
+    "pendingAfterPinSet": 0,
+    "page1": [
+      "1000: wrong PIN f=1",
+      "1001: busy: another PIN attempt is in progress",
+      "1002: busy: another PIN attempt is in progress",
+      "1003: busy: another PIN attempt is in progress",
+      "1004: busy: another PIN attempt is in progress",
+      "1005: busy: another PIN attempt is in progress",
+      "4711: busy: another PIN attempt is in progress"
+    ],
+    "page2": [
+      "2000: busy: another PIN attempt is in progress",
+      "2001: busy: another PIN attempt is in progress",
+      "2002: busy: another PIN attempt is in progress",
+      "2003: busy: another PIN attempt is in progress",
+      "2004: busy: another PIN attempt is in progress",
+      "2005: busy: another PIN attempt is in progress"
+    ],
+    "evaluated": 1,
+    "busy": 12,
+    "failuresAfterBurst": 1,
+    "sequential": [
+      "wrong PIN",
+      "wrong PIN",
+      "wrong PIN",
+      "wrong PIN",
+      "no PIN slot: master password"
+    ],
+    "wrongGuessesEvaluatedInTotal": 5,
+    "unlockedNow": false,
+    "pass": true
+  },
+  "pinRace-memory-keepalive": {
+    "pendingAfterPinSet": null,
+    "page1": [
+      "1000: wrong PIN f=1",
+      "1001: busy: another PIN attempt is in progress",
+      "1002: busy: another PIN attempt is in progress",
+      "1003: busy: another PIN attempt is in progress",
+      "1004: busy: another PIN attempt is in progress",
+      "1005: busy: another PIN attempt is in progress",
+      "4711: busy: another PIN attempt is in progress"
+    ],
+    "page2": [
+      "2000: busy: another PIN attempt is in progress",
+      "2001: busy: another PIN attempt is in progress",
+      "2002: busy: another PIN attempt is in progress",
+      "2003: busy: another PIN attempt is in progress",
+      "2004: busy: another PIN attempt is in progress",
+      "2005: busy: another PIN attempt is in progress"
+    ],
+    "evaluated": 1,
+    "busy": 12,
+    "failuresAfterBurst": 1,
+    "sequential": [
+      "wrong PIN",
+      "wrong PIN",
+      "wrong PIN",
+      "wrong PIN",
+      "no PIN slot: master password"
+    ],
+    "wrongGuessesEvaluatedInTotal": 5,
+    "unlockedNow": false,
+    "pass": true
+  },
+  "clock": {
+    "worker": {
+      "unlocked": false,
+      "lockEvent": "clock gap: 120001 ms wall, 1 ms monotonic since the last guard tick (limit 60000)",
+      "pinSlotKept": true,
+      "pinReunlock": true
+    },
+    "holder": {
+      "hasHoldAfterTick": false,
+      "suspendEvent": {
+        "at": 1797097468314,
+        "dWall": 139951,
+        "dMono": 19951.300000071526,
+        "wiped": true
+      },
+      "afterRestart": {
+        "unlocked": false,
+        "why": "share B unavailable: empty"
+      },
+      "pinReunlock": true
+    },
+    "pass": true
+  },
+  "clockKeepalive": {
+    "lockedByTickAfterMs": 20103,
+    "lockEvent": "clock gap: 139990 ms wall, 19991 ms monotonic since the last guard tick (limit 60000)",
+    "unlocked": false,
+    "pinReunlock": true,
+    "pass": true
+  },
+  "offscreenDos": {
+    "closedByAttacker": "closed",
+    "after": {
+      "unlocked": false,
+      "why": "share B unavailable: no-offscreen"
+    },
+    "pin": "PIN path closed (no-offscreen): master password",
+    "pass": true
+  },
+  "ticks": {
+    "minutes": 6,
+    "holderUptimeMs": 360028,
+    "maxTickGapMs": 20002,
+    "suspendEvent": null,
+    "restored": true,
+    "pass": true
+  },
+  "finished": "2026-12-12T17:48:56.391Z",
+  "summary": {
+    "round2": true,
+    "bindings": true,
+    "criticA": true,
+    "holderIframe": true,
+    "holderIframeNoCsp": true,
+    "holderTabBeforeUnlock": true,
+    "holderTabAfterUnlock": true,
+    "holderUrlSpoof": true,
+    "pinRace-split-offscreen": true,
+    "pinRace-memory-keepalive": true,
+    "clock": true,
+    "clockKeepalive": true,
+    "offscreenDos": true,
+    "ticks": true
+  }
+}

@@ -1,0 +1,28 @@
+{
+ "mode": "A",
+ "profile": "/var/folders/lq/1nnqjly53mdblywnf1zg3vtw0000gn/T/f03g-r2crit-profile-YzflOF",
+ "version": "Chrome/160.0.8195.19",
+ "hook": {
+  "desc": {
+   "writable": false,
+   "configurable": false
+  },
+  "replaced": false,
+  "realFrozen": true
+ },
+ "unlockOk": true,
+ "pinSet": true,
+ "pinUnlockOk": true,
+ "restoredAfterHook": true,
+ "loot": {
+  "instSeen": 0,
+  "made": 0,
+  "urkFromB": [],
+  "urkFromKpin": [],
+  "pepperHits": []
+ },
+ "urk": "229ccfde77ea1bb8b50e5f17f79cd7047493b2c0b2527ac6d56ba491cf22ae94",
+ "urkViaShareB": false,
+ "urkViaKpin": false,
+ "urkViaPepperPlusIkm": false
+}

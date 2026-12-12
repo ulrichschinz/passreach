@@ -1,0 +1,21 @@
+{
+ "mode": "C",
+ "profile": "/var/folders/lq/1nnqjly53mdblywnf1zg3vtw0000gn/T/f03g-r2crit-profile-itlvZR",
+ "version": "Chrome/160.0.8195.19",
+ "parallel": [
+  "1000: wrong PIN f=1",
+  "1001: busy: another PIN attempt is in progress",
+  "1002: busy: another PIN attempt is in progress",
+  "1003: busy: another PIN attempt is in progress",
+  "1004: busy: another PIN attempt is in progress",
+  "1005: busy: another PIN attempt is in progress",
+  "1006: busy: another PIN attempt is in progress",
+  "1007: busy: another PIN attempt is in progress",
+  "1008: busy: another PIN attempt is in progress",
+  "1009: busy: another PIN attempt is in progress",
+  "1010: busy: another PIN attempt is in progress",
+  "1011: busy: another PIN attempt is in progress",
+  "4711: busy: another PIN attempt is in progress"
+ ],
+ "unlockedAfter": false
+}

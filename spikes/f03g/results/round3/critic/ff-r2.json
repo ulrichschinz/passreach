@@ -1,0 +1,42 @@
+{
+ "version": "162.0",
+ "parallel": [
+  "100000: wrong PIN f=1",
+  "100001: busy: another PIN attempt is in progress",
+  "100002: busy: another PIN attempt is in progress",
+  "100003: busy: another PIN attempt is in progress",
+  "100004: busy: another PIN attempt is in progress",
+  "100005: busy: another PIN attempt is in progress",
+  "100006: busy: another PIN attempt is in progress",
+  "100007: busy: another PIN attempt is in progress",
+  "100008: busy: another PIN attempt is in progress",
+  "100009: busy: another PIN attempt is in progress",
+  "100010: busy: another PIN attempt is in progress",
+  "100011: busy: another PIN attempt is in progress",
+  "482916: busy: another PIN attempt is in progress"
+ ],
+ "attacker": {
+  "pinSlotReadable": [
+   "variant",
+   "pepperHolder",
+   "salt",
+   "iterations",
+   "failures",
+   "iv",
+   "ct"
+  ],
+  "hook": "installed on bg.crypto.subtle.decrypt",
+  "urkGlobal": "undefined"
+ },
+ "wrongWithResets": [
+  "wrong PIN",
+  "wrong PIN",
+  "wrong PIN",
+  "wrong PIN",
+  "wrong PIN",
+  "wrong PIN"
+ ],
+ "userPinUnlock": true,
+ "captured": [],
+ "urkCaptured": false
+}

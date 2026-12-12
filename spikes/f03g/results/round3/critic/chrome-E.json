@@ -1,0 +1,20 @@
+{
+ "mode": "E",
+ "profile": "/var/folders/lq/1nnqjly53mdblywnf1zg3vtw0000gn/T/f03g-r2crit-profile-Rsnp05",
+ "version": "Chrome/160.0.8195.19",
+ "clientsHash": [
+  "chrome-extension://hiomfboielfcnanoedlcfbmnnckpjpob/probe.html?attacker top-level",
+  "chrome-extension://hiomfboielfcnanoedlcfbmnnckpjpob/probe.html top-level",
+  "chrome-extension://hiomfboielfcnanoedlcfbmnnckpjpob/offscreen.html top-level"
+ ],
+ "clientsExact": [
+  "chrome-extension://hiomfboielfcnanoedlcfbmnnckpjpob/probe.html?attacker top-level",
+  "chrome-extension://hiomfboielfcnanoedlcfbmnnckpjpob/probe.html top-level",
+  "chrome-extension://hiomfboielfcnanoedlcfbmnnckpjpob/offscreen.html top-level"
+ ],
+ "clientsIframe": [
+  "chrome-extension://hiomfboielfcnanoedlcfbmnnckpjpob/probe.html?attacker top-level",
+  "chrome-extension://hiomfboielfcnanoedlcfbmnnckpjpob/probe.html top-level",
+  "chrome-extension://hiomfboielfcnanoedlcfbmnnckpjpob/offscreen.html top-level"
+ ]
+}

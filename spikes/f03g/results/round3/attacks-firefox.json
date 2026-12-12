@@ -1,0 +1,142 @@
+{
+  "browser": "firefox",
+  "started": "2026-12-12T17:52:18.811Z",
+  "version": "162.0",
+  "install": {
+    "ok": true,
+    "warnings": null
+  },
+  "basics": {
+    "harden": {
+      "frozen": 1591,
+      "globalsLocked": 1015,
+      "globalsRefused": []
+    },
+    "csp": "eval blocked: EvalError"
+  },
+  "pinRace": {
+    "page1": [
+      "100000: busy: another PIN attempt is in progress",
+      "100001: busy: another PIN attempt is in progress",
+      "100002: busy: another PIN attempt is in progress",
+      "100003: busy: another PIN attempt is in progress",
+      "100004: busy: another PIN attempt is in progress",
+      "100005: busy: another PIN attempt is in progress",
+      "482916: busy: another PIN attempt is in progress"
+    ],
+    "page2": [
+      "200000: wrong PIN f=1",
+      "200001: busy: another PIN attempt is in progress",
+      "200002: busy: another PIN attempt is in progress",
+      "200003: busy: another PIN attempt is in progress",
+      "200004: busy: another PIN attempt is in progress",
+      "200005: busy: another PIN attempt is in progress"
+    ],
+    "evaluated": 1,
+    "busy": 12,
+    "failuresAfterBurst": 1,
+    "sequential": [
+      "wrong PIN",
+      "wrong PIN",
+      "wrong PIN",
+      "wrong PIN",
+      "no PIN slot: master password"
+    ],
+    "wrongGuessesEvaluatedInTotal": 5,
+    "pass": true,
+    "urkWas": "set"
+  },
+  "realm": {
+    "subtleDecryptOwn": "refused: TypeError: \"decrypt\" is read-only",
+    "subtleDecryptProto": "refused: TypeError: \"decrypt\" is read-only",
+    "subtleImportKeyProto": "refused: TypeError: \"importKey\" is read-only",
+    "assignUint8Array": "refused: TypeError: \"Uint8Array\" is read-only",
+    "typedArrayFrom": "refused: TypeError: \"from\" is read-only",
+    "arrayFrom": "refused: TypeError: \"from\" is read-only",
+    "promiseThen": "refused: TypeError: \"then\" is read-only",
+    "typedArrayFill": "refused: TypeError: \"fill\" is read-only",
+    "ourFunctionsAsGlobals": [],
+    "evalUrk": "blocked: EvalError",
+    "functionUrk": "blocked: EvalError",
+    "userPinUnlock": true,
+    "capturedValues": 0,
+    "urkCaptured": false,
+    "stillUnlockedSameUrk": true,
+    "installed": [],
+    "pass": true
+  },
+  "gap": {
+    "slot": [
+      "variant",
+      "pepperHolder",
+      "salt",
+      "iterations",
+      "failures",
+      "iv",
+      "ct"
+    ],
+    "wrongWithCounterResets": [
+      "wrong PIN",
+      "wrong PIN",
+      "wrong PIN",
+      "wrong PIN",
+      "wrong PIN",
+      "wrong PIN",
+      "wrong PIN",
+      "wrong PIN"
+    ],
+    "onlineGuessesBeyondFive": true,
+    "offline": {
+      "found": "482916",
+      "tries": 20,
+      "msPerGuess": 8.25
+    },
+    "offlineRecoveredUrk": true,
+    "userPinUnlock": true,
+    "pinCapturedFromPopupRealm": true,
+    "gapConfirmed": true
+  },
+  "clock": {
+    "tick": {
+      "lockedAfterMs": 20495,
+      "why": "clock gap: 139918 ms wall, 19918 ms monotonic since the last guard tick (limit 60000)",
+      "unlocked": false,
+      "pinSlotKept": true,
+      "pinReunlock": true
+    },
+    "message": {
+      "unlocked": false,
+      "why": "clock gap: 120019 ms wall, 19 ms monotonic since the last guard tick (limit 60000)",
+      "pinReunlock": true
+    },
+    "pass": true
+  },
+  "idleApi": {
+    "present": true,
+    "state": "idle",
+    "setDetectionInterval": "function",
+    "defaultLockS": 900,
+    "queryState5": {
+      "ok": false,
+      "error": "Type error for parameter detectionIntervalInSeconds (Integer 5 is too small (must be at least 15)) for idle.queryState."
+    },
+    "queryState900": {
+      "ok": true,
+      "result": "active"
+    },
+    "setDetectionInterval5": {
+      "ok": false,
+      "error": "Type error for parameter intervalInSeconds (Integer 5 is too small (must be at least 15)) for idle.setDetectionInterval."
+    },
+    "setDetectionInterval900": {
+      "ok": true,
+      "result": null
+    }
+  },
+  "finished": "2026-12-12T17:52:44.037Z",
+  "summary": {
+    "pinRace": true,
+    "realm": true,
+    "clock": true
+  }
+}
