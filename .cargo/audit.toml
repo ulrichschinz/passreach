@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: MPL-2.0
+
+# cargo-audit configuration (`just audit`). Every ignored advisory names the
+# reason and a date to revisit it.
+
+[advisories]
+ignore = [
+    # proc-macro-error2 is unmaintained (informational, no vulnerability).
+    # Reached only at build time: libcrux-ml-kem/-ml-dsa -> libcrux-intrinsics
+    # -> core-models -> hax-lib -> hax-lib-macros (a proc-macro, never linked
+    # into a binary). Accepted in ADR 0303 for pr-crypto (C-01).
+    # Revisit by 2027-03-31 or with the next libcrux bump.
+    "RUSTSEC-2026-0173",
+]
