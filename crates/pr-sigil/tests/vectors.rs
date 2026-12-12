@@ -20,7 +20,7 @@ fn sha256(s: &str) -> String {
 
 fn render() -> String {
     let mut j = String::new();
-    j.push_str("{\n  \"description\": \"pr-sigil fixed vectors: docs/09-design-system.md section 5, ADRs 0400-0404. key_hex is the exact key; svg_sha256 is SHA-256 of the UTF-8 SVG returned for size.\",\n  \"sigils\": [\n");
+    j.push_str("{\n  \"description\": \"pr-sigil fixed vectors: docs/09-design-system.md section 5, ADRs 0400-0405. key_hex is the exact key; svg_sha256 is SHA-256 of the UTF-8 SVG returned for size.\",\n  \"sigils\": [\n");
     let all = inputs();
     for (i, v) in all.iter().enumerate() {
         let (s, rehashes) = Sigil::derive(v.kind, &v.key);

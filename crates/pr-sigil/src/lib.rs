@@ -26,7 +26,7 @@
 //! tile colour `digest[0] mod 12`; seven edge bits from `digest[1]`;
 //! two diagonal values from `digest[2]`; dot style `digest[3] mod 3`; rehash
 //! with an appended `0x00 ‖ counter` while fewer than three edges are set.
-//! The exact encodings are in ADRs 0400–0402 (`docs/adr/`), and the fixed
+//! The exact encodings are in ADRs 0400–0405 (`docs/adr/`), and the fixed
 //! vectors in `crates/pr-sigil/vectors/sigil-vectors.json` pin them.
 //!
 //! ```

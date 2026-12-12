@@ -1,5 +1,5 @@
 {
-  "description": "pr-sigil fixed vectors: docs/09-design-system.md section 5, ADRs 0400-0404. key_hex is the exact key; svg_sha256 is SHA-256 of the UTF-8 SVG returned for size.",
+  "description": "pr-sigil fixed vectors: docs/09-design-system.md section 5, ADRs 0400-0405. key_hex is the exact key; svg_sha256 is SHA-256 of the UTF-8 SVG returned for size.",
   "sigils": [
     {"kind": "web", "key_hex": "6578616d706c652e636f6d", "note": "plain domain", "size": 32, "rehashes": 0, "tile": 7, "edges": 121, "diagonals": [3, 0], "dot_style": 0, "braille": ["⡟⢹⠙⡇", "⠇⠸⠀⠇"], "svg_sha256": "a7595733575013b33b5de313cc26a98b6acfe60f4bbb67d3c71cd3c59a896afb"},
     {"kind": "web", "key_hex": "6769746875622e636f6d", "note": "plain domain", "size": 32, "rehashes": 1, "tile": 9, "edges": 91, "diagonals": [1, 3], "dot_style": 0, "braille": ["⣯⣋⣫⡇", "⠗⠼⠔⠇"], "svg_sha256": "d9df9d5c2038e5da7ea08233481aed8031306a803cb485a38e9f6d59c1fc0e70"},

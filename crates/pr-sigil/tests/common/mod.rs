@@ -25,7 +25,7 @@ fn web(key: &str, size: u32, note: &'static str) -> Input {
     }
 }
 
-/// The 20 sigil vectors (ADR 0404 explains the choice).
+/// The 20 sigil vectors (ADR 0405 explains the choice).
 pub fn inputs() -> Vec<Input> {
     let long = format!("{}.example", "a".repeat(63));
     vec![
