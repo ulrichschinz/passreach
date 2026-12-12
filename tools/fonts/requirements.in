@@ -1,0 +1,6 @@
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: MPL-2.0
+
+# Font subsetting for design/fonts (work package D-01, ADR 0441).
+fonttools==4.69.1
+brotli==1.2.1

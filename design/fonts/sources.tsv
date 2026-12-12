@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: MPL-2.0
+#
+# Font sources for build-fonts.sh (ADR 0441). One line per file:
+# <local name> <sha256> <url>. The URLs point at a fixed commit of the
+# Google Fonts repository, which builds each family from the upstream
+# commit named in its METADATA.pb (see README.md next to this file).
+AtkinsonHyperlegibleNext.ttf	5a455d1cfa099b601ab70751bb9673e8fe1854dc4500c80e1a220d0d75e31745	https://raw.githubusercontent.com/google/fonts/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/atkinsonhyperlegiblenext/AtkinsonHyperlegibleNext%5Bwght%5D.ttf
+AtkinsonHyperlegibleMono.ttf	5ce8b1698d1ded7dff2178c1a3ad159470085a58ea239e8b2cb88f4fb4a6f646	https://raw.githubusercontent.com/google/fonts/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/atkinsonhyperlegiblemono/AtkinsonHyperlegibleMono%5Bwght%5D.ttf
+Fraunces.ttf	177ff6c0f14e5550a3c624247cd1189611d4eb65d000b14944c63d967958abbb	https://raw.githubusercontent.com/google/fonts/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/fraunces/Fraunces%5BSOFT,WONK,opsz,wght%5D.ttf

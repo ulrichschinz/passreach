@@ -221,6 +221,24 @@ ext-dev browser="firefox": ext-build
     trap 'kill "$watcher" 2>/dev/null || true' EXIT
     (cd tools/web-ext && npm run {{ browser }})
 
+# --- Design (docs/09, work package D-01) ----------------------------------------
+
+# Generate design/dist (CSS variables, TypeScript constants, terminal colours) from design/tokens.json.
+design:
+    node design/build.mjs
+
+# Fail if design/dist is stale or a contrast pair in design/tokens.json is below WCAG AA.
+design-check:
+    node design/build.mjs --check
+
+# Rebuild the WOFF2 font subsets (downloads, checks SHA-256, pinned fonttools in a venv below target/).
+fonts:
+    design/fonts/build-fonts.sh
+
+# Rebuild the Phosphor icon sprite from design/icons/icons.txt (checks the npm integrity hash).
+icons:
+    design/icons/build-icons.sh
+
 # --- Repository ------------------------------------------------------------------
 
 # User texts in i18n/: same keys and variables in de and en, no exclamation
@@ -246,5 +264,5 @@ fuzz-long:
 # --- Everything CI runs -------------------------------------------------------------
 
 # Run every check CI runs. The fast repository checks come first.
-ci: reuse lint-config npm-pins i18n fmt-check lint test deny audit vet coverage wasm vectors ext-build ext-lint ext-typecheck ext-audit webext-audit ext-test
+ci: reuse lint-config npm-pins i18n design-check fmt-check lint test deny audit vet coverage wasm vectors ext-build ext-lint ext-typecheck ext-audit webext-audit ext-test
     @echo "ci: all checks passed."

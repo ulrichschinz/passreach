@@ -4,6 +4,7 @@
 /target/
 node_modules/
 dist/
+!/design/dist/
 *.wasm.tmp
 .DS_Store
 .claude/worktrees/

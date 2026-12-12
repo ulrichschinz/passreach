@@ -106,3 +106,31 @@ path = "CODE_OF_CONDUCT.md"
 precedence = "override"
 SPDX-FileCopyrightText = "Contributor Covenant authors <https://www.contributor-covenant.org>"
 SPDX-License-Identifier = "CC-BY-4.0"
+
+# Bundled fonts (work package D-01, ADR 0441): WOFF2 subsets and the upstream
+# OFL texts with their copyright lines. Sources are in design/fonts/README.md.
+[[annotations]]
+path = ["design/fonts/atkinson-hyperlegible-next.woff2", "design/fonts/OFL-atkinson-hyperlegible-next.txt"]
+precedence = "override"
+SPDX-FileCopyrightText = "2020-2024 The Atkinson Hyperlegible Next Project Authors (https://github.com/googlefonts/atkinson-hyperlegible-next)"
+SPDX-License-Identifier = "OFL-1.1"
+
+[[annotations]]
+path = ["design/fonts/atkinson-hyperlegible-mono.woff2", "design/fonts/OFL-atkinson-hyperlegible-mono.txt"]
+precedence = "override"
+SPDX-FileCopyrightText = "2020-2024 The Atkinson Hyperlegible Mono Project Authors (https://github.com/googlefonts/atkinson-hyperlegible-next-mono)"
+SPDX-License-Identifier = "OFL-1.1"
+
+[[annotations]]
+path = ["design/fonts/fraunces.woff2", "design/fonts/OFL-fraunces.txt"]
+precedence = "override"
+SPDX-FileCopyrightText = "2018-2020 The Fraunces Project Authors (https://github.com/undercasetype/Fraunces)"
+SPDX-License-Identifier = "OFL-1.1"
+
+# Phosphor Icons 2.1.1, style regular (ADR 0442): the generated sprite holds
+# their unchanged path data.
+[[annotations]]
+path = ["design/icons/sprite.svg", "design/icons/LICENSE-phosphor.txt"]
+precedence = "override"
+SPDX-FileCopyrightText = "2023 Phosphor Icons (https://github.com/phosphor-icons/core)"
+SPDX-License-Identifier = "MIT"
