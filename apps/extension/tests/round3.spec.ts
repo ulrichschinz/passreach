@@ -117,6 +117,31 @@ test.describe("N2: long labels break, never clip, never scroll sideways", () => 
       expect(m.lines).toBeGreaterThan(1);
       expect(m.cue).toBe(true);
       expect(m.bar).toBeGreaterThan(0);
+      // No line inside a label ends at a hyphen of its own, which would
+      // read like hyphenation (round 4, m4).
+      const hyphenEnds = await page.evaluate(() => {
+        const out: string[] = [];
+        for (const label of Array.from(document.querySelectorAll<HTMLElement>(".pr-hostname__label"))) {
+          if (label.getBoundingClientRect().width === 0) continue;
+          const chars: { ch: string; top: number }[] = [];
+          const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
+          for (let n = walker.nextNode(); n !== null; n = walker.nextNode()) {
+            const t = n.textContent ?? "";
+            for (let i = 0; i < t.length; i++) {
+              const r = document.createRange();
+              r.setStart(n, i);
+              r.setEnd(n, i + 1);
+              chars.push({ ch: t[i] ?? "", top: r.getBoundingClientRect().top });
+            }
+          }
+          chars.forEach((c, i) => {
+            const next = chars[i + 1];
+            if (c.ch === "-" && next !== undefined && next.top > c.top + 2) out.push(label.textContent);
+          });
+        }
+        return out;
+      });
+      expect(hyphenEnds).toEqual([]);
     });
   }
 

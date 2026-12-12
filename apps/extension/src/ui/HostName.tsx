@@ -35,6 +35,82 @@ export interface Run {
   marked: boolean;
 }
 
+interface Char {
+  ch: string;
+  marked: boolean;
+}
+
+/** Runs of characters of one kind of marking, merged. */
+function marked(chars: readonly Char[]): ComponentChildren[] {
+  const runs: Run[] = [];
+  for (const { ch, marked: m } of chars) {
+    const last = runs.at(-1);
+    if (last !== undefined && last.marked === m) last.text += ch;
+    else runs.push({ text: ch, marked: m });
+  }
+  return runs.map((r, k) =>
+    r.marked ? (
+      <mark key={k} class="pr-hostname__diff">
+        {r.text}
+      </mark>
+    ) : (
+      r.text
+    ),
+  );
+}
+
+/**
+ * The text of one label. A label breaks anywhere (ui.css), but never right
+ * after a hyphen of its own, which would read like hyphenation (critique
+ * round 4, m4): each run of hyphens is glued to the character after it.
+ */
+function LabelText({ runs }: { runs: readonly Run[] }) {
+  const chars = runs.flatMap((r) => Array.from(r.text, (ch) => ({ ch, marked: r.marked })));
+  // Units: a single character, or hyphens with the character after them.
+  const units: Char[][] = [];
+  for (let i = 0; i < chars.length; ) {
+    let j = i;
+    while (j < chars.length && chars[j]?.ch === "-") j++;
+    j = Math.min(chars.length, j + 1);
+    units.push(chars.slice(i, j));
+    i = j;
+  }
+  // Segments: units of one marking in a row share one mark; a glued unit
+  // across the edge of a mark stands on its own.
+  const out: ComponentChildren[] = [];
+  let segment: Char[][] = [];
+  const flush = () => {
+    if (segment.length === 0) return;
+    const m = segment[0]?.[0]?.marked ?? false;
+    const inner: ComponentChildren[] = [];
+    let plain = "";
+    for (const u of segment) {
+      if (u.length === 1) {
+        plain += u[0]?.ch ?? "";
+        continue;
+      }
+      if (plain !== "") inner.push(plain);
+      plain = "";
+      inner.push(<span class="pr-hostname__glue">{u.map((c) => c.ch).join("")}</span>);
+    }
+    if (plain !== "") inner.push(plain);
+    out.push(m ? <mark class="pr-hostname__diff">{inner}</mark> : inner);
+    segment = [];
+  };
+  for (const u of units) {
+    const uniform = u.every((c) => c.marked === u[0]?.marked);
+    if (!uniform) {
+      flush();
+      out.push(<span class="pr-hostname__glue">{marked(u)}</span>);
+      continue;
+    }
+    if (segment.length > 0 && segment[0]?.[0]?.marked !== u[0]?.marked) flush();
+    segment.push(u);
+  }
+  flush();
+  return <>{out}</>;
+}
+
 /**
  * One hostname line: labels as units that break before their dot. A label
  * given as runs carries its own leading dot (so a changed dot is marked).
@@ -46,18 +122,7 @@ function Line({ labels, muted = 0 }: { labels: readonly (string | readonly Run[]
         <Fragment key={i}>
           {i > 0 ? <wbr /> : null}
           <span class={i < muted ? "pr-hostname__label pr-hostname__sub" : "pr-hostname__label"}>
-            {i > 0 && typeof label === "string" ? "." : null}
-            {typeof label === "string"
-              ? label
-              : label.map((r, k) =>
-                  r.marked ? (
-                    <mark key={k} class="pr-hostname__diff">
-                      {r.text}
-                    </mark>
-                  ) : (
-                    r.text
-                  ),
-                )}
+            <LabelText runs={typeof label === "string" ? [{ text: i > 0 ? `.${label}` : label, marked: false }] : label} />
           </span>
         </Fragment>
       ))}
