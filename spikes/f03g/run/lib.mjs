@@ -169,8 +169,9 @@ export function stats(xs) {
 }
 
 export function saveResults(name, data) {
-  mkdirSync(join(spikeDir, "results"), { recursive: true });
+  // `name` may contain a subdirectory (round2/chrome).
   const p = join(spikeDir, "results", `${name}.json`);
+  mkdirSync(dirname(p), { recursive: true });
   // Home and temp paths are replaced so that results carry no local user name.
   const text = JSON.stringify(data, null, 2).replaceAll(homedir(), "~").replaceAll(tmpdir(), "$TMPDIR");
   writeFileSync(p, `${text}\n`);
