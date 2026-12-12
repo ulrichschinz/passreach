@@ -110,28 +110,64 @@ static DE: &[(&str, &str)] = embed!("de":
     "common.ftl", "connection.ftl", "lock.ftl", "popup.ftl", "setup.ftl", "status.ftl");
 
 /// Picks the supported locale for a list of preferred language tags, most
-/// preferred first (for example `LANG`, `navigator.languages`).
+/// preferred first.
 ///
-/// Only the language subtag counts: `de-CH` and `de-AT` get German. Tags
-/// that do not parse are skipped. Without any match the result is English.
+/// Each item may be a single tag (`de-AT`, from `navigator.languages`), a
+/// POSIX locale (`de_DE.UTF-8`, from `LANG`), a colon-separated list (the
+/// `LANGUAGE` variable, `de:en`) or an `Accept-Language` value
+/// (`fr;q=0.5, de-AT`), whose entries are ordered by their `q` weight;
+/// `q=0` excludes an entry. Only the language subtag counts, compared
+/// without case and with surrounding whitespace and a trailing `-` removed;
+/// the three-letter codes `deu`, `ger` and `eng` count as well. Without any
+/// match the result is English. The TypeScript loader implements the same
+/// rules (`apps/extension/src/i18n/core.ts`, ADR 0423).
 pub fn negotiate<S: AsRef<str>>(requested: &[S]) -> Locale {
-    for tag in requested {
-        // POSIX locales look like `de_DE.UTF-8`; keep the part before `.`/`@`.
-        let raw = tag.as_ref();
-        let raw = raw
-            .split(['.', '@'])
-            .next()
-            .unwrap_or(raw)
-            .replace('_', "-");
-        let Ok(id) = raw.parse::<LanguageIdentifier>() else {
-            continue;
-        };
-        let language = id.language.as_str();
-        if let Some(found) = Locale::ALL.into_iter().find(|l| l.tag() == language) {
-            return found;
+    let mut candidates: Vec<(f64, usize, &str)> = Vec::new();
+    for item in requested {
+        for entry in item.as_ref().split([',', ':']) {
+            let mut parts = entry.split(';');
+            let tag = parts.next().unwrap_or_default();
+            let mut q = 1.0_f64;
+            for param in parts {
+                if let Some(value) = param.trim().strip_prefix("q=") {
+                    // Plain decimals only ("0.5", "1", ".5"), as in TypeScript.
+                    let value = value.trim();
+                    let plain = !value.is_empty()
+                        && value.chars().all(|c| c.is_ascii_digit() || c == '.')
+                        && value.chars().any(|c| c.is_ascii_digit());
+                    q = if plain {
+                        value.parse().unwrap_or(-1.0)
+                    } else {
+                        -1.0
+                    };
+                }
+            }
+            if q > 0.0 && q <= 1.0 {
+                candidates.push((q, candidates.len(), tag));
+            }
         }
     }
-    Locale::FALLBACK
+    // Stable order: weight first, then position.
+    candidates.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+    candidates
+        .into_iter()
+        .find_map(|(_, _, tag)| language_of(tag))
+        .unwrap_or(Locale::FALLBACK)
+}
+
+/// The supported locale named by the language subtag of one tag, if any.
+fn language_of(tag: &str) -> Option<Locale> {
+    let tag = tag.trim().trim_end_matches(['-', '_']);
+    let language = tag.split(['-', '_', '.', '@']).next().unwrap_or_default();
+    if !(2..=3).contains(&language.len()) || !language.chars().all(|c| c.is_ascii_alphabetic()) {
+        return None;
+    }
+    let language = match language.to_ascii_lowercase().as_str() {
+        "deu" | "ger" => "de".to_owned(),
+        "eng" => "en".to_owned(),
+        other => other.to_owned(),
+    };
+    Locale::ALL.into_iter().find(|l| l.tag() == language)
 }
 
 /// An embedded Fluent file failed to load. The repository tests and the

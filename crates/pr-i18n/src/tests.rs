@@ -64,6 +64,46 @@ fn negotiation_matches_the_language_subtag_and_falls_back_to_english() {
     assert_eq!(negotiate(&["C"]), Locale::En);
 }
 
+/// The same table is checked in `apps/extension/tests/i18n.spec.ts`.
+pub(crate) const NEGOTIATION_CASES: &[(&str, &str)] = &[
+    ("", "en"),
+    (" ", "en"),
+    ("*", "en"),
+    ("de-AT", "de"),
+    ("DE", "de"),
+    ("de_AT.UTF-8", "de"),
+    ("de-AT,de;q=0.9,en;q=0.8", "de"),
+    ("en;q=0.5, de-AT", "de"),
+    ("de;q=0, en", "en"),
+    ("de;q=abc, en", "en"),
+    ("de;q=0.9", "de"),
+    ("en-US,de", "en"),
+    ("de:en", "de"),
+    ("fr:de", "de"),
+    ("x-klingon", "en"),
+    ("i-default", "en"),
+    ("zh-Hant-TW", "en"),
+    ("de-", "de"),
+    ("-de", "en"),
+    ("\u{0}", "en"),
+    ("dé", "en"),
+    ("deu", "de"),
+    ("ger", "de"),
+    ("C", "en"),
+    ("POSIX", "en"),
+    ("C.UTF-8", "en"),
+    ("de@euro", "de"),
+    (" de", "de"),
+    ("de ", "de"),
+];
+
+#[test]
+fn negotiation_table() {
+    for (tag, want) in NEGOTIATION_CASES {
+        assert_eq!(negotiate(&[*tag]).tag(), *want, "{tag:?}");
+    }
+}
+
 #[test]
 fn formats_the_fixed_example_sentences_verbatim() {
     let de = Localizer::new(Locale::De);
@@ -176,4 +216,212 @@ fn localizer_is_send_and_sync() {
         "Localizer { locale: De, .. }"
     );
     assert_eq!(Locale::De.to_string(), "de");
+}
+
+// --- Golden file shared with the TypeScript loader ----------------------------
+
+#[derive(Clone, Copy)]
+enum Arg {
+    Int(i64),
+    Float(f64),
+    Str(&'static str),
+}
+
+/// Argument sets used for every message; the TypeScript test reads them
+/// back from the golden file, so both loaders format the same input.
+fn arg_sets() -> Vec<Vec<(&'static str, Arg)>> {
+    let strings = [
+        ("host", Arg::Str("\u{202E}moc.knab<b>x</b>&amp;")),
+        ("port", Arg::Str("8443")),
+        ("date", Arg::Str("12.12.2026")),
+        (
+            "fingerprint",
+            Arg::Str("amber otter · cold river · six lamps · tin crow"),
+        ),
+        ("query", Arg::Str("<img src=x onerror=alert(1)>")),
+        ("saved", Arg::Str("bank.example")),
+        ("current", Arg::Str("bank.example.evil")),
+        ("frameHost", Arg::Str("evil.example")),
+        ("pageHost", Arg::Str("bank.example")),
+        ("name", Arg::Str("Bank")),
+    ];
+    let numbers = |n: Arg| -> Vec<(&'static str, Arg)> {
+        ["count", "seconds", "step", "total", "min"]
+            .iter()
+            .map(|k| (*k, n))
+            .collect()
+    };
+    let mut sets = vec![Vec::new()];
+    for n in [
+        Arg::Int(0),
+        Arg::Int(1),
+        Arg::Int(2),
+        Arg::Int(1234),
+        Arg::Int(65535),
+        Arg::Float(1.5),
+    ] {
+        let mut set: Vec<(&'static str, Arg)> = strings.to_vec();
+        set.extend(numbers(n));
+        sets.push(set);
+    }
+    // A number where the messages expect a string: no digit grouping either.
+    sets.push(vec![
+        ("port", Arg::Int(8443)),
+        ("count", Arg::Int(1_000_000)),
+    ]);
+    sets
+}
+
+fn json_string(s: &str) -> String {
+    let mut out = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            c if u32::from(c) < 0x20 || !c.is_ascii() => {
+                let mut buf = [0u16; 2];
+                for unit in c.encode_utf16(&mut buf) {
+                    out.push_str(&format!("\\u{unit:04x}"));
+                }
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+fn message_ids() -> Vec<String> {
+    Locale::En
+        .sources()
+        .iter()
+        .flat_map(|(_, src)| src.lines())
+        .filter_map(|l| {
+            let (id, _) = l.split_once(" =")?;
+            let ok = id.starts_with(|c: char| c.is_ascii_lowercase())
+                && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+            ok.then(|| id.to_owned())
+        })
+        .collect()
+}
+
+/// Variable names used by message `id` in any locale (from its source block).
+fn vars_of(id: &str) -> BTreeSet<String> {
+    let mut vars = BTreeSet::new();
+    for locale in Locale::ALL {
+        for (_, src) in locale.sources() {
+            let mut inside = false;
+            for line in src.lines() {
+                if line.starts_with(|c: char| c.is_ascii_lowercase() || c == '-') {
+                    inside = line.starts_with(&format!("{id} ="));
+                }
+                if inside {
+                    for part in line.split('$').skip(1) {
+                        let name: String = part
+                            .chars()
+                            .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+                            .collect();
+                        vars.insert(name);
+                    }
+                }
+            }
+        }
+    }
+    vars
+}
+
+fn golden() -> String {
+    let sets = arg_sets();
+    let mut cases = Vec::new();
+    for locale in Locale::ALL {
+        let l = Localizer::new(locale);
+        for id in message_ids() {
+            let vars = vars_of(&id);
+            let mut seen = BTreeSet::new();
+            for full in &sets {
+                let set: Vec<(&str, Arg)> = full
+                    .iter()
+                    .filter(|(k, _)| vars.contains(*k))
+                    .copied()
+                    .collect();
+                let key: Vec<&str> = set.iter().map(|(k, _)| *k).collect();
+                // Skip repeats: same names and, for empty sets, nothing new.
+                let sig = format!(
+                    "{key:?}{}",
+                    set.iter()
+                        .map(|(_, v)| match v {
+                            Arg::Int(n) => n.to_string(),
+                            Arg::Float(f) => f.to_string(),
+                            Arg::Str(s) => (*s).to_owned(),
+                        })
+                        .collect::<Vec<_>>()
+                        .join("|")
+                );
+                if !seen.insert(sig) {
+                    continue;
+                }
+                let mut args = FluentArgs::new();
+                let mut json_args = Vec::new();
+                for (k, v) in &set {
+                    match *v {
+                        Arg::Int(n) => {
+                            args.set(*k, n);
+                            json_args.push(format!("{}: {n}", json_string(k)));
+                        }
+                        Arg::Float(f) => {
+                            args.set(*k, f);
+                            json_args.push(format!("{}: {f}", json_string(k)));
+                        }
+                        Arg::Str(s) => {
+                            args.set(*k, s);
+                            json_args.push(format!("{}: {}", json_string(k), json_string(s)));
+                        }
+                    }
+                }
+                let text = l.format(&id, if set.is_empty() { None } else { Some(&args) });
+                cases.push(format!(
+                    "    {{\"locale\": \"{locale}\", \"id\": {}, \"args\": {{{}}}, \"text\": {}}}",
+                    json_string(&id),
+                    json_args.join(", "),
+                    json_string(&text)
+                ));
+            }
+        }
+    }
+    format!(
+        "{{\n  \"note\": \"Written by `PR_I18N_BLESS=1 cargo test -p pr-i18n golden`; read by apps/extension/tests/i18n.spec.ts.\",\n  \"negotiation\": [\n{}\n  ],\n  \"cases\": [\n{}\n  ]\n}}\n",
+        NEGOTIATION_CASES
+            .iter()
+            .map(|(tag, _)| format!("    [{}, \"{}\"]", json_string(tag), negotiate(&[*tag])))
+            .collect::<Vec<_>>()
+            .join(",\n"),
+        cases.join(",\n")
+    )
+}
+
+#[test]
+fn golden_file_matches_the_rust_output() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../i18n/testdata/golden.json");
+    let now = golden();
+    if std::env::var_os("PR_I18N_BLESS").is_some() {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, &now).unwrap();
+    }
+    let stored = std::fs::read_to_string(&path).unwrap_or_default();
+    assert!(
+        stored == now,
+        "{} is stale; run `PR_I18N_BLESS=1 cargo test -p pr-i18n golden` and commit it",
+        path.display()
+    );
+}
+
+#[test]
+fn numbers_have_no_digit_grouping() {
+    let mut args = FluentArgs::new();
+    args.set("count", 1234);
+    let de = Localizer::new(Locale::De);
+    assert_eq!(
+        plain(&de.format("status-pending", Some(&args))),
+        "1234 ausstehend"
+    );
 }

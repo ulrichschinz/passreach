@@ -32,6 +32,30 @@ parser.
   checks the language and that no `.ftl` file is requested. For this the
   skeleton popup now shows its placeholder note from `popup.ftl`.
 
+- Same visible output as Rust, proven by a golden file: a Rust test
+  (`golden_file_matches_the_rust_output`) formats every message in both
+  locales with fixed argument sets (strings with bidi controls and HTML,
+  numbers 0, 1, 2, 1234, 65535, 1.5, 1000000) and writes
+  `i18n/testdata/golden.json` when `PR_I18N_BLESS=1` is set, failing when
+  the file is stale. `tests/i18n.spec.ts` formats the same cases with the
+  TypeScript loader and requires identical text; the file also carries the
+  negotiation table both loaders must agree on.
+- Numbers: `@fluent/bundle` would print 8443 as „8.443“/“8,443” through
+  `Intl.NumberFormat`, fluent-rs prints „8443“. The loader wraps every
+  number argument in a `FluentNumber` subclass whose `toString` is
+  `String(value)` — no grouping, dot as decimal separator, exactly like
+  fluent-rs — while plural selection still uses `Intl.PluralRules`.
+  Messages that show a number as an identifier (`$port`) take a string.
+  If a later screen needs localised numbers, it formats them before
+  passing them, the same way in both loaders.
+- `tryFormat` reads attributes as own properties only and returns
+  `undefined` if formatting throws (an argument whose `toString` throws);
+  `negotiate` ignores anything that is not an array of strings.
+- ESLint forbids HTML sinks in `src/` (`innerHTML`, `outerHTML`,
+  `insertAdjacentHTML`, `srcdoc`, `document.write`,
+  `dangerouslySetInnerHTML`): texts and arguments reach the page only as
+  text through Preact.
+
 ## Consequences
 Known difference: `@fluent/bundle` puts isolation marks around every
 placeable, `fluent-rs` not around term and message references. Both
