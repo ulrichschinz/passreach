@@ -489,9 +489,9 @@ api! {
     "pendingSaveNeverForSite" fn pending_save_never_for_site(id: pr_client::PendingSaveId = "string") -> "Promise<void>"
         |c| c.pending_save().never_for_site(id);
 
-    /// `passkeys().list(rpId)`.
-    "passkeysList" fn passkeys_list(rp_id: String = "string") -> "Promise<PasskeyCandidate[]>"
-        |c| c.passkeys().list(&rp_id);
+    /// `passkeys().list(rpId, origin)`.
+    "passkeysList" fn passkeys_list(rp_id: String = "string", origin: Origin = "Origin") -> "Promise<PasskeyCandidate[]>"
+        |c| c.passkeys().list(&rp_id, origin);
     /// `passkeys().create(request, origin)`.
     "passkeysCreate" fn passkeys_create(request: pr_client::PasskeyCreateRequest = "PasskeyCreateRequest", origin: Origin = "Origin") -> "Promise<PasskeyCreated>"
         |c| c.passkeys().create(request, origin);

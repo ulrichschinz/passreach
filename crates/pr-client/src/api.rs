@@ -197,8 +197,8 @@ pub trait Account: MaybeSend + MaybeSync {
     fn remove_platform_key(&self) -> ApiFuture<'_, UnlockMethods>;
 
     /// "Confirm again": opens a short window (5 minutes) in which items with
-    /// `reprompt` reveal and fill and passkey ceremonies count as user
-    /// verified. Errors: `WrongPassword`; for a PIN `WrongPin` (wrong PINs
+    /// `reprompt` reveal, fill and sign passkey assertions. The window does
+    /// not make passkey ceremonies user verified ([`Passkeys`]). Errors: `WrongPassword`; for a PIN `WrongPin` (wrong PINs
     /// count toward the PIN slot, not toward the password pause) and
     /// `PinUnavailable`.
     fn confirm_access(&self, proof: AccessProof) -> ApiFuture<'_, ()>;
@@ -372,25 +372,33 @@ pub trait PendingSaves: MaybeSend + MaybeSync {
 /// The passkey authenticator in the core (`04` §6.2 rule 7). Provisional
 /// until C-11.
 ///
-/// User verification is never taken from the caller: the UV flag is set
-/// only if the request carries a valid [`AccessProof`] or a "confirm
-/// again" window is open. A request with
+/// Every function checks the origin from the browser: only `https`, and
+/// the `rp_id` must be its host or a registrable parent of it (never a
+/// public suffix); `InvalidInput` (`rpId`) otherwise.
+///
+/// User verification is never taken from the caller, and never from the
+/// "confirm again" window either: the UV flag is set only if this request
+/// carries a valid [`AccessProof`]. A request with
 /// [`crate::UserVerification::Required`] fails with `RepromptRequired`
-/// otherwise; a wrong proof fails like [`Account::confirm_access`].
+/// without one. A wrong proof fails like [`Account::confirm_access`]; a
+/// wrong master password counts toward the same pause as a wrong unlock
+/// (proofs come only from trusted UI, so this cannot be used to lock the
+/// user out from a page). Items with `reprompt` need the window or a proof
+/// in the request; items in the trash are never used.
 pub trait Passkeys: MaybeSend + MaybeSync {
-    /// Passkeys stored for a relying party.
-    fn list(&self, rp_id: &str) -> ApiFuture<'_, Vec<PasskeyCandidate>>;
+    /// Passkeys stored for a relying party, for the page at `origin`.
+    fn list(&self, rp_id: &str, origin: Origin) -> ApiFuture<'_, Vec<PasskeyCandidate>>;
 
-    /// Registers a passkey. `origin` comes from the browser; the `rp_id`
-    /// must be its host or a registrable parent of it, and only `https` is
-    /// accepted.
+    /// Registers a passkey, in a new login or in
+    /// [`crate::PasskeyCreateRequest::item_id`] (`InvalidState` for an item
+    /// in the trash).
     fn create(
         &self,
         request: PasskeyCreateRequest,
         origin: Origin,
     ) -> ApiFuture<'_, PasskeyCreated>;
 
-    /// Signs an assertion with a stored passkey; same origin rules.
+    /// Signs an assertion with a stored passkey.
     fn get(&self, request: PasskeyGetRequest, origin: Origin) -> ApiFuture<'_, PasskeyAssertion>;
 }
 

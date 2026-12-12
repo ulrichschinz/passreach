@@ -299,9 +299,9 @@ wire! {
         pub item_id: Option<ItemId>,
         /// What the relying party asked for.
         pub user_verification: UserVerification,
-        /// A proof of presence the user just gave (master password, PIN or
-        /// passkey). Without it the user counts as verified only while a
-        /// "confirm again" window is open ([`crate::Account::confirm_access`]).
+        /// A proof of presence the user just gave for this ceremony (master
+        /// password, PIN or passkey). Only this sets the UV flag; the
+        /// "confirm again" window does not ([`crate::Passkeys`]).
         pub proof: Option<AccessProof>,
     }
 }

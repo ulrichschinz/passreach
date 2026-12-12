@@ -417,34 +417,158 @@ fn passkeys_follow_the_origin_rules_and_verify_the_user() {
     ))
     .unwrap();
     assert!(uv(&made.authenticator_data));
-    let listed = block_on(c.passkeys().list("site.test")).unwrap();
+    let listed = block_on(
+        c.passkeys()
+            .list("site.test", origin("https://login.site.test")),
+    )
+    .unwrap();
     assert!(listed.iter().any(|p| p.credential_id == made.credential_id));
-    let get = |uv: UserVerification| PasskeyGetRequest {
+    // Another page cannot enumerate the user names stored for site.test.
+    for page in ["https://evil.test", "http://site.test"] {
+        assert!(matches!(
+            block_on(c.passkeys().list("site.test", origin(page))),
+            Err(ClientError::InvalidInput { .. })
+        ));
+    }
+    let get = |uv: UserVerification, proof: Option<AccessProof>| PasskeyGetRequest {
         rp_id: "site.test".into(),
         challenge: vec![1; 32],
         credential_id: made.credential_id.clone(),
         user_verification: uv,
-        proof: None,
+        proof,
     };
-    let a = block_on(c.passkeys().get(get(pref), origin("https://site.test"))).unwrap();
+    let required = UserVerification::Required;
+    let a = block_on(
+        c.passkeys()
+            .get(get(pref, None), origin("https://site.test")),
+    )
+    .unwrap();
     assert!(!uv(&a.authenticator_data));
     assert_eq!(
         block_on(
             c.passkeys()
-                .get(get(UserVerification::Required), origin("https://site.test"))
+                .get(get(required, None), origin("https://site.test"))
         )
         .unwrap_err(),
         ClientError::RepromptRequired
     );
-    // An open "confirm again" window verifies the user.
+    // The "confirm again" window is not user verification for every
+    // ceremony of the next minutes: only a proof in the request is.
     block_on(c.account().confirm_access(pw())).unwrap();
+    assert_eq!(
+        block_on(
+            c.passkeys()
+                .get(get(required, None), origin("https://site.test"))
+        )
+        .unwrap_err(),
+        ClientError::RepromptRequired
+    );
     let a = block_on(
         c.passkeys()
-            .get(get(UserVerification::Required), origin("https://site.test")),
+            .get(get(pref, None), origin("https://site.test")),
+    )
+    .unwrap();
+    assert!(!uv(&a.authenticator_data));
+    let a = block_on(
+        c.passkeys()
+            .get(get(required, Some(pw())), origin("https://site.test")),
     )
     .unwrap();
     assert!(uv(&a.authenticator_data));
-    assert!(block_on(c.passkeys().get(get(pref), origin("https://evil.test"))).is_err());
+    assert!(
+        block_on(
+            c.passkeys()
+                .get(get(pref, None), origin("https://evil.test"))
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn passkeys_respect_reprompt_and_trash() {
+    let f = fixture();
+    let c = f.sample();
+    block_on(c.unlock_with_password(SecretString::from(f.password()))).unwrap();
+    let c = &*c;
+    let bank = item(c, "Bank");
+    assert!(bank.reprompt);
+    let at = || pr_client::Origin::parse("https://banking.bank.test").unwrap();
+    let create = |proof: Option<AccessProof>| PasskeyCreateRequest {
+        rp_id: "bank.test".into(),
+        rp_name: "Bank".into(),
+        user_name: "me".into(),
+        user_handle: vec![4, 5, 6],
+        challenge: vec![9; 32],
+        item_id: Some(bank.id.clone()),
+        user_verification: UserVerification::Discouraged,
+        proof,
+    };
+    assert_eq!(
+        block_on(c.passkeys().create(create(None), at())).unwrap_err(),
+        ClientError::RepromptRequired,
+        "no new passkey in a reprompt item without confirmation"
+    );
+    let made = block_on(c.passkeys().create(create(Some(pw())), at())).unwrap();
+    let get = |proof: Option<AccessProof>| PasskeyGetRequest {
+        rp_id: "bank.test".into(),
+        challenge: vec![2; 32],
+        credential_id: made.credential_id.clone(),
+        user_verification: UserVerification::Discouraged,
+        proof,
+    };
+    assert_eq!(
+        block_on(c.passkeys().get(get(None), at())).unwrap_err(),
+        ClientError::RepromptRequired
+    );
+    block_on(c.passkeys().get(get(Some(pw())), at())).unwrap();
+    block_on(c.account().confirm_access(pw())).unwrap();
+    block_on(c.passkeys().get(get(None), at())).unwrap();
+
+    // Items in the trash are never used.
+    block_on(c.vault().trash(bank.id.clone())).unwrap();
+    assert!(matches!(
+        block_on(c.passkeys().get(get(Some(pw())), at())),
+        Err(ClientError::NotFound { .. })
+    ));
+    assert!(
+        block_on(c.passkeys().list("bank.test", at()))
+            .unwrap()
+            .iter()
+            .all(|p| p.credential_id != made.credential_id)
+    );
+    assert!(matches!(
+        block_on(c.passkeys().create(create(Some(pw())), at())),
+        Err(ClientError::InvalidState { .. })
+    ));
+}
+
+#[test]
+fn totp_codes_respect_reprompt() {
+    let c = unlocked();
+    let c = &*c;
+    let made = block_on(c.vault().create(pr_client::ItemDraft {
+        template: "login".into(),
+        name: "Guarded codes".into(),
+        fields: vec![pr_client::FieldDraft::new(
+            pr_client::FieldKind::Totp,
+            "One-time code",
+            "otpauth://totp/X?secret=JBSWY3DPEHPK3PXP",
+        )],
+        uris: Vec::new(),
+        tags: Vec::new(),
+        notes: String::new(),
+        favorite: false,
+        reprompt: true,
+        sigil_override: None,
+    }))
+    .unwrap();
+    let id = made.summary.id;
+    assert_eq!(
+        block_on(c.totp().code(id.clone())).unwrap_err(),
+        ClientError::RepromptRequired
+    );
+    block_on(c.account().confirm_access(pw())).unwrap();
+    assert!(block_on(c.totp().code(id)).is_ok());
 }
 
 #[test]

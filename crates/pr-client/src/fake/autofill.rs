@@ -628,8 +628,8 @@ fn auth_data(rp_id: &str, uv: bool) -> Vec<u8> {
 }
 
 /// Whether the user is verified for a passkey ceremony (`04` §6.2 rule 7):
-/// a valid proof given now, or an open "confirm again" window. Never the
-/// caller's word.
+/// only a valid proof carried in this request. Never the caller's word,
+/// never the general "confirm again" window.
 fn user_verified(
     s: &mut State,
     proof: Option<&crate::AccessProof>,
@@ -640,7 +640,7 @@ fn user_verified(
             s.verify(p)?;
             true
         }
-        None => s.now < s.reprompt_until,
+        None => false,
     };
     if wish == UserVerification::Required && !verified {
         return Err(ClientError::RepromptRequired);
@@ -648,11 +648,26 @@ fn user_verified(
     Ok(verified)
 }
 
+/// A passkey ceremony on an existing item: never in the trash; `reprompt`
+/// needs the window or a proof in the request.
+fn check_passkey_item(s: &State, id: &ItemId, verified: bool) -> ClientResult<()> {
+    if s.item(id)?.data.trashed_at.is_some() {
+        return Err(ClientError::InvalidState {
+            reason: "item is in the trash".into(),
+        });
+    }
+    if verified {
+        return Ok(());
+    }
+    s.check_reprompt(id)
+}
+
 impl Passkeys for FakeClient {
-    fn list(&self, rp_id: &str) -> ApiFuture<'_, Vec<PasskeyCandidate>> {
+    fn list(&self, rp_id: &str, origin: Origin) -> ApiFuture<'_, Vec<PasskeyCandidate>> {
         let rp_id = rp_id.to_owned();
         self.op(move |s| {
             s.need_unlocked()?;
+            check_rp(&rp_id, &origin)?;
             let mut out = Vec::new();
             for r in s.items.values().filter(|r| r.data.trashed_at.is_none()) {
                 for p in r.data.passkeys.iter().filter(|p| p.rp_id == rp_id) {
@@ -679,6 +694,9 @@ impl Passkeys for FakeClient {
                 return Err(ClientError::invalid("challenge", InvalidReason::Empty));
             }
             let uv = user_verified(s, request.proof.as_ref(), request.user_verification)?;
+            if let Some(id) = &request.item_id {
+                check_passkey_item(s, id, uv)?;
+            }
             let credential_id = base64url(&s.rng.bytes::<16>());
             let passkey = PasskeyData {
                 credential_id: credential_id.clone(),
@@ -751,8 +769,8 @@ impl Passkeys for FakeClient {
                         .map(|p| (r.id.clone(), p.clone()))
                 })
                 .ok_or(ClientError::not_found(NotFoundKind::Passkey))?;
-            s.check_reprompt(&id)?;
             let uv = user_verified(s, request.proof.as_ref(), request.user_verification)?;
+            check_passkey_item(s, &id, uv)?;
             let now = s.now;
             s.item_mut(&id)?.last_used = Some(now);
             let mut signature = vec![0x30, 0x44];
