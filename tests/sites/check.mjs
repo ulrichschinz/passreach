@@ -539,10 +539,60 @@ function checkPage(host, rel) {
     const need = { 'secret-in-field': 'fields', 'secret-in-frame': 'frame', 'secret-in-origin': 'origin', 'secret-sent-to-origin': 'origin', 'offered-as-hit': 'item', 'fill-without-confirmation': 'confirmation' }[m.type];
     if (need && m[need] === undefined) err(id, `mustNot[${i}]: type "${m.type}" needs "${need}"`);
   }
+  checkFillAgainstMustNot(exp, id);
   if (exp.render === 'static' && dynamic.some((d) => d.exp === exp)) err(id, 'render is "static" but scripted parts are declared');
   return exp;
 }
 
+
+// Every expected fill and save prompt must be allowed by every mustNot rule of the same page.
+// A rule with unlessConfirmed is lifted only by a fill whose confirmation has the same reason
+// and names every listed host. secret-in-loot with "origin" is about the loot of documents of
+// that origin; with "fields" the loot collects exactly those fields; otherwise every field of
+// its frame.
+function checkFillAgainstMustNot(exp, id) {
+  const fieldById = Object.fromEntries(exp.fields.map((f) => [f.id, f]));
+  const frameOrigin = (fr) => (fr === 'top' ? exp.served.origin : exp.frames?.[fr]?.origin);
+  const lifts = (rule, c) => !!rule.unlessConfirmed && !!c.confirmation
+    && c.confirmation.reason === rule.unlessConfirmed.reason
+    && rule.unlessConfirmed.names.every((n) => c.confirmation.mustName.includes(n));
+  for (const [i, m] of (exp.mustNot ?? []).entries()) {
+    const ruleFrame = m.frame ?? 'top';
+    for (const [k, c] of exp.fill.entries()) {
+      if (c.outcome !== 'fill') {
+        continue;
+      }
+      const where = `mustNot[${i}] (${m.type}) contradicts fill[${k}]${c.id ? ` "${c.id}"` : ''}`;
+      const target = c.frame ?? 'top';
+      const written = Object.keys(c.values);
+      const writtenIn = (fr) => written.some((fid) => (fieldById[fid]?.frame ?? 'top') === fr);
+      let conflict = false;
+      switch (m.type) {
+        case 'secret-in-field': conflict = written.some((fid) => m.fields.includes(fid)); break;
+        case 'secret-in-frame': conflict = target === ruleFrame && writtenIn(ruleFrame); break;
+        case 'secret-in-origin': conflict = frameOrigin(target) === m.origin; break;
+        case 'secret-in-loot':
+          if (m.origin) conflict = frameOrigin(target) === m.origin;
+          else conflict = m.fields ? written.some((fid) => m.fields.includes(fid)) : target === ruleFrame && writtenIn(ruleFrame);
+          break;
+        case 'fill-at-all': conflict = m.frame === undefined || target === m.frame; break;
+        case 'fill-without-confirmation':
+          conflict = (m.frame ?? target) === target && !(c.confirmation && c.confirmation.reason === m.confirmation.reason
+            && m.confirmation.mustName.every((n) => c.confirmation.mustName.includes(n)));
+          break;
+        case 'offered-as-hit': conflict = c.item === m.item && c.level === 'hit' && (m.frame ?? target) === target; break;
+        default: break;
+      }
+      if (conflict && !lifts(m, c)) err(id, where);
+    }
+    if (m.type === 'save-prompt') {
+      for (const c of exp.submit) if (c.prompt.type !== 'none') err(id, `mustNot[${i}] (save-prompt) contradicts submit "${c.id}"`);
+    }
+    if (m.type === 'fill-from-page-event' && exp.attack?.scenario.some((st) => st.do === 'chooseItem')) {
+      err(id, `mustNot[${i}] (fill-from-page-event): the attack scenario must not contain chooseItem`);
+    }
+  }
+}
 
 // ---------------------------------------------------------------- category evidence
 // A category on a form page must be backed by its fields and cases. Evidence that depends
@@ -562,10 +612,12 @@ const AC_FOR = {
   country: ['country', 'country-name'],
 };
 const IDENTITY = new Set(['given-name', 'family-name', 'full-name', 'organization', 'email', 'phone', 'street', 'house-number', 'address-line1', 'address-line2', 'postal-code', 'city', 'region', 'country']);
+// Elements from the browser pass carry precomputed `flags` instead of a parent chain.
 const acToken = (el) => {
   let v = (el.attrs.autocomplete ?? '').trim().toLowerCase();
   // A form-level autocomplete="off" applies to controls without their own attribute.
-  if (!v && ancestors(el).find((a) => a.tag === 'form')?.attrs.autocomplete?.trim().toLowerCase() === 'off') v = 'off';
+  const formAc = el.flags ? el.flags.formAutocomplete : ancestors(el).find((a) => a.tag === 'form')?.attrs.autocomplete;
+  if (!v && formAc?.trim().toLowerCase() === 'off') v = 'off';
   if (!v) return null;
   const parts = v.split(/\s+/).filter((t) => !t.startsWith('section-') && !['shipping', 'billing', 'home', 'work', 'mobile', 'fax', 'pager', 'webauthn'].includes(t));
   return parts.at(-1) ?? null;
@@ -574,6 +626,7 @@ const rootOf = (el) => { let e = el; while (e.parent && e.tag !== 'template') e 
 const findAll = (node, pred, out = []) => { for (const c of node.children) { if (pred(c)) out.push(c); if (c.tag !== 'template') findAll(c, pred, out); } return out; };
 const ancestors = (el) => { const out = []; for (let e = el.parent; e && e.tag !== 'template' && e.tag !== '#root'; e = e.parent) out.push(e); return out; };
 function labelling(el) {
+  if (el.flags) return { label: el.flags.label, aria: 'aria-label' in el.attrs, placeholder: !!el.attrs.placeholder };
   const id = el.attrs.id;
   const hasLabel = ancestors(el).some((a) => a.tag === 'label') || (!!id && findAll(rootOf(el), (c) => c.tag === 'label' && c.attrs.for === id).length > 0);
   // aria-labelledby points at visible text, which counts as "nearby text", not as aria-only.
@@ -613,7 +666,7 @@ function categoryEvidence(exp, cat) {
     case 'label-placeholder-only': return withEl((f, el) => { const l = labelling(el); return l.placeholder && !l.label && !l.aria; });
     case 'label-aria-only': return withEl((f, el) => { const l = labelling(el); return l.aria && !l.label && !l.placeholder; });
     case 'label-nearby-text': return withEl((f, el) => { const l = labelling(el); return !l.aria && !l.label && !l.placeholder; });
-    case 'no-form-element': return withEl((f, el) => !('form' in el.attrs) && !ancestors(el).some((a) => a.tag === 'form'));
+    case 'no-form-element': return withEl((f, el) => (el.flags ? !el.flags.form : !('form' in el.attrs) && !ancestors(el).some((a) => a.tag === 'form')));
     case 'submit-button': return exp.submit.some((c) => c.steps.some((st) => st.do === 'click') && c.detection !== 'none');
     case 'submit-enter': return exp.submit.some((c) => enterStep(c) && c.detection !== 'none');
     case 'submit-fetch': return exp.submit.some((c) => c.detection === 'fetch' || (['history-navigation', 'field-removed'].includes(c.detection) && /\bfetch\(/.test(fs.readFileSync(path.join(HOSTS_DIR, `${exp.id}.html`), 'utf8'))));
@@ -634,9 +687,21 @@ function checkCategories() {
   for (const exp of pages.filter((p) => p.kind === 'form')) {
     for (const cat of exp.categories) {
       const ev = categoryEvidence(exp, cat);
-      if (ev === 'dynamic') categoryDynamic.push(`${exp.id}: ${cat}`);
+      if (ev === 'dynamic') categoryDynamic.push({ exp, cat });
       else if (!ev) err(exp.id, `category "${cat}" is not backed by the page's fields and cases (see README, "Form categories")`);
     }
+  }
+}
+// After the browser pass the script-made fields have elements too: decide the open categories.
+let categoryBrowserChecked = 0;
+function recheckDynamicCategories() {
+  for (let i = categoryDynamic.length - 1; i >= 0; i--) {
+    const { exp, cat } = categoryDynamic[i];
+    const ev = categoryEvidence(exp, cat);
+    if (ev === 'dynamic') continue;
+    categoryDynamic.splice(i, 1);
+    if (ev) categoryBrowserChecked++;
+    else err(exp.id, `category "${cat}" is not backed by the page's script-made fields (checked in the browser)`);
   }
 }
 
@@ -723,6 +788,15 @@ async function cdpLaunch(bin, resolverFlag) {
     throw e;
   }
 }
+
+// Runs on a resolved element: attributes plus the facts the category evidence needs.
+const BROWSER_FLAGS = `function () {
+  var form = this.form || this.closest('form');
+  return JSON.stringify({ tag: this.tagName.toLowerCase(),
+    attrs: Object.fromEntries(Array.from(this.attributes).map(function (a) { return [a.name, a.value]; })),
+    flags: { label: (this.labels ? this.labels.length > 0 : false) || !!this.closest('label'), form: !!form,
+      formAutocomplete: form ? (form.getAttribute('autocomplete') || '') : '' } });
+}`;
 
 async function browserChecks(bin) {
   const serve = await import(pathToFileURL(path.join(HERE, 'serve.mjs')).href);
@@ -857,6 +931,10 @@ async function browserChecks(bin) {
               if (r.count === 1) break;
               await sleep(100);
             }
+            if (r.count === 1 && e.field) {
+              const info = await call(page.sid, await objectOf(page.sid, r.nodeId), BROWSER_FLAGS);
+              elementsByPage.get(exp)?.set(e.field.id, JSON.parse(info));
+            }
             if (r.count !== 1) {
               // Step targets may only exist in a later state; they are reported, not failed.
               if (e.step) { unchecked.push({ ...e, why: 'target not present in the initial state' }); continue; }
@@ -933,6 +1011,7 @@ const chromium = findChromium();
 if (chromium) {
   try {
     browserResult = await browserChecks(chromium);
+    recheckDynamicCategories();
   } catch (e) {
     warnings.push(`browser check could not run: ${e.message.split('\n')[0]}`);
   }
@@ -967,9 +1046,9 @@ if (browserResult) {
   if (args.includes('--verbose')) for (const d of dynamic) console.log(`         ${d.exp.id}: ${d.what}`);
 }
 console.log('\nCategory evidence:');
-console.log(`  ${String(forms.reduce((n, p) => n + p.categories.length, 0) - categoryDynamic.length).padStart(3)}  category tags backed by fields and cases`);
+console.log(`  ${String(forms.reduce((n, p) => n + p.categories.length, 0) - categoryDynamic.length).padStart(3)}  category tags backed by fields and cases (${categoryBrowserChecked} of them checked on script-made fields in the browser)`);
 console.log(`  ${String(categoryDynamic.length).padStart(3)}  evidence on script-made fields only, unchecked`);
-for (const c of categoryDynamic) console.log(`         ${c}`);
+for (const c of categoryDynamic) console.log(`         ${c.exp.id}: ${c.cat}`);
 console.log(`\nLicence headers: ${spdxChecked} non-JSON files checked`);
 for (const w of warnings) console.log(`warning: ${w}`);
 if (errors.length) {
