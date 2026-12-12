@@ -214,9 +214,10 @@ async function clearHold() {
   await idbDel("hold");
 }
 
-// Idle lock and manual lock: the vault locks, the PIN slot (and its pepper)
-// stays for a fast re-unlock. Keepalive stops (coordinator decision), so in
-// Firefox the pepper dies with the event page about 30 s later.
+// Idle lock and manual lock: the vault locks, the PIN slot (and, in Chrome,
+// the pepper in the offscreen document) stays for a fast re-unlock. The
+// keepalive stops (owner decision), so the event page / worker unloads on its
+// own; the PIN slot in storage.session survives that.
 async function idleLock() {
   await clearHold();
 }
