@@ -1,0 +1,77 @@
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: MPL-2.0
+
+# cargo-fuzz targets of pr-crypto (work package C-01; ADR 0303 asks for the
+# three targets of spikes/f03c/fuzz, the others cover every parser and
+# opening path). Not a workspace member: cargo-fuzz needs nightly and its
+# own lockfile. Run with `just crypto-fuzz <seconds>` or `just fuzz-long`.
+
+[package]
+name = "pr-crypto-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+license = "MPL-2.0"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "=0.4.13"
+pr-crypto = { path = "..", features = ["test-vectors"] }
+hpke = { version = "=0.15.2", default-features = false }
+
+[workspace]
+members = ["."]
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "pk_parse"
+path = "fuzz_targets/pk_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "open_raw"
+path = "fuzz_targets/open_raw.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "open_mut"
+path = "fuzz_targets/open_mut.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "aead_open"
+path = "fuzz_targets/aead_open.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "verify"
+path = "fuzz_targets/verify.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "unpad"
+path = "fuzz_targets/unpad.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "kem_decap"
+path = "fuzz_targets/kem_decap.rs"
+test = false
+doc = false
+bench = false

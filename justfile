@@ -140,6 +140,7 @@ coverage:
     cargo llvm-cov nextest --workspace --all-features --locked --lcov --output-path coverage/lcov.info
     cargo llvm-cov report --summary-only
     tools/ci/check-coverage.sh coverage/lcov.info crates/pr-i18n 85
+    tools/ci/check-coverage.sh coverage/lcov.info crates/pr-crypto/src 90
 
 # Build pr-wasm for wasm32 and generate the JS/TS bindings into target/wasm-pkg.
 wasm:
@@ -177,6 +178,36 @@ crypto-vectors: ext-browsers
     node crates/pr-crypto/kat/run/browser.mjs target/pr-crypto-kat/pkg target/pr-crypto-kat chromium firefox
     for r in node chromium firefox; do cmp target/pr-crypto-kat/native.json "target/pr-crypto-kat/$r.json"; done
     @echo "crypto-vectors: native, Node, Chromium and Firefox reports are identical."
+
+# --- pr-crypto gates (C-01) ----------------------------------------------------
+
+# libcrux-ml-kem is built portable-only: demangled symbols, with a positive control.
+simd-gate:
+    tools/ci/check-libcrux-portable.sh
+
+# No production crate enables pr-crypto's test-only `test-vectors` feature.
+crypto-feature-gate:
+    tools/ci/check-crypto-feature.sh
+
+# Differential tests against the oracle implementations, 10 000 cases each.
+crypto-diff:
+    PR_CRYPTO_DIFF_N=10000 cargo nextest run --release -p pr-crypto --all-features --locked --test differential
+
+# Timing tests (Welch's t, |t| <= 4.5 unless replicated), single-threaded.
+crypto-timing n="100000":
+    PR_CRYPTO_TIMING_N={{ n }} cargo test --release -p pr-crypto --all-features --locked --test timing -- --ignored --test-threads=1 --nocapture
+
+# Fuzz every pr-crypto target for the given seconds each (dated nightly).
+crypto-fuzz seconds="300":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd crates/pr-crypto/fuzz
+    for t in $(cargo +{{ nightly_toolchain }} fuzz list); do
+        echo "crypto-fuzz: $t for {{ seconds }} s"
+        cargo +{{ nightly_toolchain }} fuzz run -O "$t" -- -max_total_time={{ seconds }} -print_final_stats=1 2>&1 \
+            | grep -E '^(Done|stat::number_of_executed_units|stat::peak_rss_mb)|ERROR|panicked' || true
+        test -z "$(ls -A "artifacts/$t" 2>/dev/null)" || { echo "crypto-fuzz: $t found a crash, see artifacts/$t" >&2; exit 1; }
+    done
 
 # --- Extension -----------------------------------------------------------------
 
@@ -281,13 +312,13 @@ reuse:
 soak:
     @echo "soak: nothing to run yet (the soak test arrives with work package T-02)."
 
-# Fuzz every target for hours; needs the dated nightly and cargo-fuzz
-# (see nightly_toolchain at the top: `cargo +nightly-YYYY-MM-DD fuzz ...`).
-fuzz-long:
-    @echo "fuzz-long: nothing to run yet (no fuzz targets exist; the first arrive with pr-format)."
+# Needs the dated nightly and cargo-fuzz (nightly_toolchain at the top).
+# Fuzz every target for a long time (default one hour each).
+fuzz-long seconds="3600":
+    just crypto-fuzz {{ seconds }}
 
 # --- Everything CI runs -------------------------------------------------------------
 
 # Run every check CI runs. The fast repository checks come first.
-ci: reuse lint-config npm-pins i18n design-check design-lint fmt-check lint test deny audit vet coverage wasm vectors ext-build ext-lint ext-typecheck ext-audit webext-audit ext-test
+ci: reuse lint-config npm-pins i18n design-check design-lint fmt-check lint test deny audit vet coverage simd-gate crypto-feature-gate crypto-diff crypto-timing crypto-fuzz wasm vectors ext-build ext-lint ext-typecheck ext-audit webext-audit ext-test
     @echo "ci: all checks passed."

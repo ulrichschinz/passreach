@@ -1,0 +1,7 @@
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: MPL-2.0
+
+target/
+corpus/
+artifacts/
+coverage/
