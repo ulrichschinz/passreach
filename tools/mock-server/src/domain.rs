@@ -325,13 +325,25 @@ const ENROLL_SECS: u64 = 300;
 const CHALLENGE_SECS: u64 = 60;
 const PAIRING_SECS: u64 = 600;
 
+/// `true` once something issued with `expires = issued + lifetime` is no
+/// longer valid. A lifetime of L seconds includes its last second: valid at
+/// an age of exactly L, expired at L + 1 ("older than 60 s", errors.md
+/// `ChallengeExpired`). One rule for challenges, sessions, enroll tokens and
+/// pairing mailboxes (ADR 0503, spec question 14).
+fn expired(expires: u64, now: u64) -> bool {
+    now > expires
+}
+
 fn hex_id(id: &[u8]) -> String {
     crate::util::hex(id)
 }
 
 impl Domain {
     /// Empty state.
-    pub fn new(settings: Settings, mut rng: Rng) -> Domain {
+    pub fn new(mut settings: Settings, mut rng: Rng) -> Domain {
+        // Pages hold at most 500 entries (api.md §1.5); the advertised page
+        // size is the enforced one (ADR 0505).
+        settings.limits.page = settings.limits.page.clamp(1, 500);
         let pepper = rng.array();
         Domain {
             settings,
@@ -395,6 +407,7 @@ impl Domain {
         let acc = self
             .accounts
             .get_mut(account)
+            // Reachable through `/mock/quota` only (control endpoint).
             .ok_or_else(|| ApiError::bare("NotFound"))?;
         acc.quota_limit = limit;
         Ok(())
@@ -406,6 +419,7 @@ impl Domain {
         let v = self
             .vaults
             .get_mut(vault)
+            // Reachable through `/mock/prune` only (control endpoint).
             .ok_or_else(|| ApiError::bare("NotFound"))?;
         let (head, _) = v.head_pair();
         let before = before.min(head);
@@ -432,13 +446,9 @@ impl Domain {
 
     // ---------------------------------------------------------------- auth --
 
-    /// Resolves an `Authorization` header. `allow_enroll` admits enroll tokens.
-    pub fn authenticate(
-        &mut self,
-        header: Option<&str>,
-        allow_enroll: bool,
-        ctx: &Ctx,
-    ) -> ApiResult<Caller> {
+    /// Resolves an `Authorization` header to a session or an enroll token;
+    /// each endpoint decides which of the two it admits.
+    pub fn authenticate(&mut self, header: Option<&str>, ctx: &Ctx) -> ApiResult<Caller> {
         let unauthorized = || ApiError::new("Unauthorized", "missing, unknown or expired token");
         let header = header.ok_or_else(unauthorized)?;
         let b64 = header.strip_prefix("PassReach ").ok_or_else(unauthorized)?;
@@ -448,7 +458,7 @@ impl Domain {
         }
         let th = h(&token);
         if let Some(s) = self.sessions.get(&th).cloned() {
-            if s.expires <= ctx.now {
+            if expired(s.expires, ctx.now) {
                 self.sessions.remove(&th);
                 return Err(unauthorized());
             }
@@ -464,8 +474,8 @@ impl Domain {
                 device: s.device,
             });
         }
-        if allow_enroll && let Some(e) = self.enrolls.get(&th) {
-            if e.expires <= ctx.now {
+        if let Some(e) = self.enrolls.get(&th) {
+            if expired(e.expires, ctx.now) {
                 self.enrolls.remove(&th);
                 return Err(unauthorized());
             }
@@ -477,8 +487,11 @@ impl Domain {
         Err(unauthorized())
     }
 
+    /// A session caller. An enroll token is recognised (so that it is not
+    /// mistaken for an unknown token) and refused with `Unauthorized`: it is
+    /// not a session (api.md §1.4).
     fn device_caller(&mut self, header: Option<&str>, ctx: &Ctx) -> ApiResult<(Id, Id)> {
-        match self.authenticate(header, false, ctx)? {
+        match self.authenticate(header, ctx)? {
             Caller::Device { account, device } => Ok((account, device)),
             Caller::Enroll { .. } => Err(ApiError::new(
                 "Unauthorized",
@@ -511,13 +524,16 @@ impl Domain {
         let sig = field(req, 3)?.as_bytes().unwrap_or_default();
         let ch = self.challenges.remove(&nonce);
         let account = self.device_index.get(&device).copied();
-        let valid = ch.is_some_and(|c| c.subject == device && c.expires > ctx.now);
+        let valid = ch.is_some_and(|c| c.subject == device && !expired(c.expires, ctx.now));
         if !valid {
             if let Some(a) = account {
                 self.record_audit(a, Some(device), "auth.device.fail", ctx);
             }
             return Err(ApiError::bare("ChallengeExpired"));
         }
+        // Defensive: a challenge is only issued for a device in
+        // `device_index`, and devices are never removed from it, so a valid
+        // challenge always has an account. Not reachable through the API.
         let account = account.ok_or_else(|| ApiError::bare("ChallengeExpired"))?;
         let active = self
             .accounts
@@ -598,7 +614,7 @@ impl Domain {
         let sig = field(req, 3)?.as_bytes().unwrap_or_default();
         let recovery_auth: [u8; 32] = fixed(field(req, 4)?)?;
         let ch = self.identity_challenges.remove(&nonce);
-        if !ch.is_some_and(|c| c.subject == account && c.expires > ctx.now) {
+        if !ch.is_some_and(|c| c.subject == account && !expired(c.expires, ctx.now)) {
             return Err(ApiError::bare("ChallengeExpired"));
         }
         let computed = self.verifier(&recovery_auth);
@@ -1038,7 +1054,7 @@ impl Domain {
         req: &Value,
         ctx: &Ctx,
     ) -> ApiResult<Done> {
-        let caller = self.authenticate(header, true, ctx)?;
+        let caller = self.authenticate(header, ctx)?;
         let e = Entry::parse(field(req, 1)?)?;
         let (account, device) = match caller {
             Caller::Device { account, device } => {
@@ -1489,7 +1505,7 @@ impl Domain {
             .pairings
             .get_mut(id)
             .ok_or_else(|| ApiError::bare("NotFound"))?;
-        if p.expires <= ctx.now {
+        if expired(p.expires, ctx.now) {
             return Err(ApiError::bare("Expired"));
         }
         Ok(p)
@@ -1747,7 +1763,7 @@ impl Domain {
         ctx: &Ctx,
     ) -> ApiResult<Done> {
         let (account, _) = self.device_caller(header, ctx)?;
-        let size = self.settings.limits.page.min(500) as usize;
+        let size = usize::try_from(self.settings.limits.page).unwrap_or(500);
         let v = self.owned_vault(&account, vault)?;
         let head = v.head().ok_or_else(|| ApiError::bare("Internal"))?;
         let mut records = Vec::new();
@@ -1791,6 +1807,8 @@ impl Domain {
     ) -> ApiResult<Done> {
         let (account, device) = self.device_caller(header, ctx)?;
         let limits = self.settings.limits.clone();
+        // Unknown vault → NotFound, another account's → Forbidden, before
+        // the body is looked at.
         self.owned_vault(&account, vault)?;
         let c = Commit::parse(field(req, 1)?)?;
         let records_v = field(req, 2)?;
@@ -1825,10 +1843,7 @@ impl Domain {
                 "commit signature or author is not valid",
             ));
         }
-        let v = self
-            .vaults
-            .get(vault)
-            .ok_or_else(|| ApiError::bare("NotFound"))?;
+        let v = self.owned_vault(&account, vault)?;
         let (head, head_hash) = v.head_pair();
         if c.counter != head + 1 || c.parent != head_hash {
             return Err(ApiError::new(
@@ -1847,6 +1862,8 @@ impl Domain {
             .map(|r| r.bytes.len() as u64)
             .sum();
         self.check_quota(&account, new_bytes, Some(device), ctx)?;
+        // Defensive: the vault was found above and nothing in between removes
+        // vaults (the domain lock is held). Not reachable through the API.
         let v = self
             .vaults
             .get_mut(vault)
@@ -1881,6 +1898,9 @@ impl Domain {
             .by_revision
             .get(&(*item, rev))
             .ok_or_else(|| ApiError::bare("Gone"))?;
+        // Defensive: `prune` drops a revision from `by_revision` together
+        // with its record, so the record of a listed revision is always
+        // there. Not reachable through the API.
         let (r, _) = v.records.get(hash).ok_or_else(|| ApiError::bare("Gone"))?;
         done(Value::map([(1, r.clone())]))
     }
@@ -2020,7 +2040,7 @@ impl Domain {
         ctx: &Ctx,
     ) -> ApiResult<Done> {
         let (account, _) = self.device_caller(header, ctx)?;
-        let page = self.settings.limits.page.min(500) as usize;
+        let page = usize::try_from(self.settings.limits.page).unwrap_or(500);
         let after = after.unwrap_or(0);
         let list = self
             .audit
@@ -2067,7 +2087,7 @@ fn stored_prefix(b: &Blob) -> u64 {
 
 fn chain_page(acc: &Account, start: u64, page: u64) -> Vec<Value> {
     let start = usize::try_from(start).unwrap_or(usize::MAX);
-    let page = usize::try_from(page.min(500)).unwrap_or(500);
+    let page = usize::try_from(page).unwrap_or(500);
     acc.chain
         .iter()
         .skip(start)

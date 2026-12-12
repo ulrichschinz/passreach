@@ -299,6 +299,11 @@ impl Env {
         self.control(&format!("/mock/clock?advance={secs}")).await;
     }
 
+    /// Stops the server clock, so that lifetimes can be tested to the second.
+    pub async fn freeze_clock(&self) {
+        self.control("/mock/clock?freeze=1").await;
+    }
+
     /// Simulates retention below `before`.
     pub async fn prune(&self, vault: &[u8; 16], before: u64) {
         self.control(&format!("/mock/prune?vault={}&before={before}", hex(vault)))

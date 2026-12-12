@@ -105,10 +105,20 @@ async fn upload_resume_and_download() {
         )
         .await
         .ok_empty();
-    // Download: unsigned, whole and ranges.
+    // Download: unsigned (api.md §1.3 exemption), whole and ranges.
     let r = client.get(&path).await;
     assert_eq!(r.status, 200);
     assert_eq!(r.body, data);
+    assert!(r.unsigned, "GET /v1/blobs/{{id}} is not signed");
+    assert_eq!(
+        r.headers.get("accept-ranges").and_then(|v| v.to_str().ok()),
+        Some("bytes"),
+        "the download announces range support"
+    );
+    assert_eq!(
+        r.headers.get("content-type").and_then(|v| v.to_str().ok()),
+        Some("application/octet-stream")
+    );
     let range = |h: &str| vec![("range", h.to_owned())];
     let r = client
         .send(Method::GET, &path, None, &range("bytes=10-19"))
@@ -116,6 +126,11 @@ async fn upload_resume_and_download() {
         .unwrap();
     assert_eq!(r.status, 206);
     assert_eq!(r.body, &data[10..20]);
+    assert!(r.unsigned, "a partial download is not signed either");
+    assert_eq!(
+        r.headers.get("accept-ranges").and_then(|v| v.to_str().ok()),
+        Some("bytes")
+    );
     let total = data.len();
     assert_eq!(
         r.headers.get("content-range").and_then(|v| v.to_str().ok()),
@@ -136,11 +151,20 @@ async fn upload_resume_and_download() {
         .await
         .unwrap();
     assert_eq!(r.body, &data[total - 3..]);
-    let r = client
-        .send(Method::GET, &path, None, &range(&format!("bytes={total}-")))
-        .await
-        .unwrap();
-    assert_eq!(r.status, 416);
+    // An unsatisfiable range is an error like any other: a signed
+    // `ErrorBody` (ADR 0502, 0503).
+    for bad in [
+        format!("bytes={total}-"),
+        "bytes=5-2".to_owned(),
+        "items=0-1".to_owned(),
+    ] {
+        let r = client
+            .send(Method::GET, &path, None, &range(&bad))
+            .await
+            .unwrap();
+        r.err("BadRequest");
+        assert!(!r.unsigned, "range error is signed");
+    }
 }
 
 #[tokio::test]

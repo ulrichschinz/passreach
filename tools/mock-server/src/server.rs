@@ -121,7 +121,40 @@ pub struct Faults {
 struct Control {
     faults: Faults,
     clock_offset: i64,
+    /// Wall-clock second at which the clock was frozen (`/mock/clock?freeze=1`).
+    frozen_at: Option<u64>,
     backups: Vec<Domain>,
+}
+
+impl Control {
+    fn new() -> Control {
+        Control {
+            faults: Faults::default(),
+            clock_offset: 0,
+            frozen_at: None,
+            backups: Vec::new(),
+        }
+    }
+
+    fn now(&self) -> u64 {
+        self.frozen_at
+            .unwrap_or_else(unix_now)
+            .saturating_add_signed(self.clock_offset)
+    }
+
+    /// Freezes the clock at the current second, or lets it run on from the
+    /// frozen time without a jump.
+    fn freeze(&mut self, on: bool) {
+        match (on, self.frozen_at) {
+            (true, None) => self.frozen_at = Some(unix_now()),
+            (false, Some(at)) => {
+                let lag = i64::try_from(unix_now().saturating_sub(at)).unwrap_or(i64::MAX);
+                self.clock_offset = self.clock_offset.saturating_sub(lag);
+                self.frozen_at = None;
+            }
+            _ => {}
+        }
+    }
 }
 
 struct Shared {
@@ -140,8 +173,7 @@ type App = Arc<Shared>;
 
 impl Shared {
     fn now(&self) -> u64 {
-        let off = lock(&self.control).clock_offset;
-        unix_now().saturating_add_signed(off)
+        lock(&self.control).now()
     }
 
     fn publish(&self, events: Vec<Event>) {
@@ -209,11 +241,7 @@ impl MockServer {
         let shared = Arc::new(Shared {
             signer: MockSigner::from_seed(&config.identity_seed),
             domain: Mutex::new(Domain::new(settings, rng)),
-            control: Mutex::new(Control {
-                faults: Faults::default(),
-                clock_offset: 0,
-                backups: Vec::new(),
-            }),
+            control: Mutex::new(Control::new()),
             subscribers: Mutex::new(Vec::new()),
             config,
         });
@@ -266,6 +294,12 @@ impl MockServer {
     /// Moves the mock clock forward (or back).
     pub fn advance_clock(&self, secs: i64) {
         lock(&self.shared.control).clock_offset += secs;
+    }
+
+    /// Freezes the mock clock (`true`) so that lifetimes can be tested to
+    /// the second, or lets it run again (`false`).
+    pub fn freeze_clock(&self, on: bool) {
+        lock(&self.shared.control).freeze(on);
     }
 
     /// Simulates retention: commits below `before` are gone.
@@ -1338,13 +1372,14 @@ async fn blob_get(
                 Some(format!("bytes {s}-{e}/{len}")),
             )
         }
+        // errors.md has no code for an unsatisfiable range; like every
+        // error it is a signed `ErrorBody`, here `400 BadRequest` (ADR 0502,
+        // ADR 0503 spec question 12; the alternative is RFC 9110's 416).
         Err(()) => {
-            let mut r = Response::new(Body::empty());
-            *r.status_mut() = StatusCode::RANGE_NOT_SATISFIABLE;
-            if let Ok(v) = HeaderValue::from_str(&format!("bytes */{len}")) {
-                r.headers_mut().insert(http::header::CONTENT_RANGE, v);
-            }
-            return r;
+            return error_response(&ApiError::new(
+                "BadRequest",
+                format!("range not satisfiable for a blob of {len} bytes"),
+            ));
         }
     };
     let mut r = Response::new(Body::from(body));
@@ -1550,9 +1585,19 @@ async fn admin_restore(State(app): State<App>, axum::Extension(ri): Ri) -> Respo
 }
 
 async fn admin_clock(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
-    let q = try_resp!(query(&ri, &["advance"]));
+    let q = try_resp!(query(&ri, &["advance", "freeze"]));
     let secs = try_resp!(q_uint(&q, "advance")).unwrap_or(0);
-    lock(&app.control).clock_offset += i64::try_from(secs).unwrap_or(i64::MAX);
+    let freeze = try_resp!(q_uint(&q, "freeze"));
+    let mut c = lock(&app.control);
+    match freeze {
+        None => {}
+        Some(0) => c.freeze(false),
+        Some(1) => c.freeze(true),
+        Some(_) => return error_response(&ApiError::bad("freeze is 0 or 1")),
+    }
+    c.clock_offset = c
+        .clock_offset
+        .saturating_add(i64::try_from(secs).unwrap_or(i64::MAX));
     ok_empty()
 }
 
@@ -1585,11 +1630,7 @@ fn reset(app: &Shared) {
         None => Rng::from_entropy(),
     };
     *lock(&app.domain) = Domain::new(settings, rng);
-    *lock(&app.control) = Control {
-        faults: Faults::default(),
-        clock_offset: 0,
-        backups: Vec::new(),
-    };
+    *lock(&app.control) = Control::new();
     lock(&app.subscribers).clear();
 }
 
