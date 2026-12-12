@@ -6,8 +6,16 @@
 // Places an 18 px field mark (closed shadow root, no data) on detected login
 // fields. A click on the mark sends {type: "mark-click"} to the background,
 // which checks the browser-supplied sender and calls action.openPopup().
-// The mark never receives or shows vault data; the only things it gets back
-// are the measurement config and, in the fallback case, a shortcut hint.
+// The mark never receives or shows vault data: it gets its behaviour flags
+// on "hello" and {opened, hint} on a click, both independent of the vault
+// (no match count, no lock state). It looks the same whatever the vault
+// holds. Every message it receives is reported as "cs:rx" so the harness can
+// compare them across vault states (ADR 0311, critique M4).
+//
+// The mark is pointer-only (critique m1): the button has tabindex=-1, the
+// host is aria-hidden, mousedown is cancelled so a click never moves focus
+// into it, and a click with detail 0 (keyboard activation) is refused.
+// Keyboard and assistive-technology users open the popup with the shortcut.
 //
 // `config.guard` switches on the mitigations measured for E-05:
 //   - ignore events with isTrusted === false;
@@ -15,12 +23,19 @@
 //     off-screen, occlusion probe with elementFromPoint);
 //   - refuse clicks while the field is not visible, the mark is younger than
 //     STABLE_MS or moved within STABLE_MS, the page changed the top layer
-//     within STABLE_MS, or (Chromium, marks outside the top layer only)
-//     IntersectionObserver v2 says the mark is not visible;
+//     within STABLE_MS, the host is not (any more) in the top layer, the
+//     host's ::backdrop is painted, or (Chromium) IntersectionObserver v2
+//     says a host that is not in the top layer is not visible;
+//   - the top layer is watched by `toggle` on the document AND on every
+//     shadow root the scan walks (toggle is not composed, critique C2), and
+//     by comparing the set of open top-layer elements found by each scan
+//     and again at click time;
 //   - no marks in opaque-origin documents; inside an open modal dialog the
 //     host is placed in the dialog (outside it would be inert);
 //   - any foreign change to the mark's host element disables marks in this
-//     document (fail closed).
+//     document (fail closed): attribute changes, a popover toggle the
+//     content script did not start (critique C1: page calls hidePopover()),
+//     a host that left the top layer or the document.
 // With `guard: false` the mark is "raw": every click is forwarded, so the
 // measurement shows what the browser itself allows.
 
@@ -43,6 +58,11 @@
   let lastTopLayerChange = 0;
   let promotions = [];
   let lastReport = "";
+  /** Open top-layer elements of the page (light DOM and shadow roots) seen by the last scan. */
+  let knownTopLayer = new Set();
+  const watchedRoots = new WeakSet();
+  /** true while the content script itself calls showPopover()/hidePopover(). */
+  let selfToggling = false;
 
   const report = (what, data) => {
     try {
@@ -60,13 +80,43 @@
     return dom?.openOrClosedShadowRoot ? dom.openOrClosedShadowRoot(el) : el.shadowRoot;
   }
 
-  function collectInputs(root, out, depth) {
+  const TOP_LAYER = ":popover-open, dialog:modal, :fullscreen";
+
+  /**
+   * Walks the document and every open or closed shadow root: collects inputs
+   * and the page's open top-layer elements, and puts a capturing `toggle`
+   * listener on every shadow root (`toggle` is not composed, so the
+   * document-level listener never sees a popover inside a shadow root).
+   */
+  function collectInputs(root, out, depth, top) {
     for (const el of root.querySelectorAll("*")) {
       if (hosts.has(el)) continue;
       if (el.localName === "input") out.push({ el, depth });
+      if (top && safeMatches(el, TOP_LAYER)) top.add(el);
       const sr = shadowOf(el);
-      if (sr) collectInputs(sr, out, depth + 1);
+      if (sr) {
+        if (!watchedRoots.has(sr)) {
+          watchedRoots.add(sr);
+          sr.addEventListener("toggle", onPageToggle, true);
+        }
+        collectInputs(sr, out, depth + 1, top);
+      }
     }
+  }
+
+  function safeMatches(el, sel) {
+    try {
+      return el.matches(sel);
+    } catch {
+      return false;
+    }
+  }
+
+  /** Current set of the page's open top-layer elements (full walk). */
+  function pageTopLayer() {
+    const top = new Set();
+    collectInputs(document, [], 0, top);
+    return top;
   }
 
   function parentFlat(n) {
@@ -133,13 +183,15 @@
       const cs = getComputedStyle(n);
       if (cs.display === "none") return "display-none";
       if (n === el && cs.visibility !== "visible") return "visibility-hidden";
-      opacity *= Number.parseFloat(cs.opacity);
+      const f = filterFactor(cs.filter);
+      if (f === null) return "filter";
+      // filter: opacity() multiplies like opacity (critique m2).
+      opacity *= Number.parseFloat(cs.opacity) * f;
       if (cs.clipPath && cs.clipPath !== "none") return "clip-path";
       if (cs.clip && cs.clip !== "auto" && cs.position === "absolute") return "clip";
       if (n !== el && (cs.overflowX !== "visible" || cs.overflowY !== "visible")) {
         visible = intersect(visible, n.getBoundingClientRect());
       }
-      if (cs.filter && /opacity\(0(\.0\d*)?\)/.test(cs.filter)) return "filter";
     }
     if (opacity < 0.5) return "transparent";
     if (rectArea(visible) < 0.5 * rectArea(r)) return "clipped";
@@ -157,10 +209,34 @@
     return "ok";
   }
 
-  /** Effective opacity of an element including its flattened-tree ancestors. */
+  /**
+   * Opacity factor of a computed `filter` value: the product of its
+   * opacity() functions, or null when the filter can hide content by other
+   * means (SVG url() filters, near-zero contrast, extreme brightness, blur).
+   */
+  function filterFactor(filter) {
+    if (!filter || filter === "none") return 1;
+    if (/url\(/.test(filter)) return null;
+    let f = 1;
+    for (const [, fn, arg] of filter.matchAll(/([a-z-]+)\(([^()]*)\)/g)) {
+      const num = Number.parseFloat(arg);
+      if (Number.isNaN(num)) continue;
+      const v = arg.trim().endsWith("%") ? num / 100 : num;
+      if (fn === "opacity") f *= v;
+      else if (fn === "brightness" && (v < 0.4 || v > 2.5)) return null;
+      else if (fn === "contrast" && v < 0.4) return null;
+      else if (fn === "blur" && num > 2) return null;
+    }
+    return f;
+  }
+
+  /** Effective opacity of an element including its flattened-tree ancestors and their filters. */
   function effectiveOpacity(el) {
     let o = 1;
-    for (let n = el; n; n = parentFlat(n)) o *= Number.parseFloat(getComputedStyle(n).opacity);
+    for (let n = el; n; n = parentFlat(n)) {
+      const cs = getComputedStyle(n);
+      o *= Number.parseFloat(cs.opacity) * (filterFactor(cs.filter) ?? 0);
+    }
     return o;
   }
 
@@ -223,13 +299,26 @@
       .map((d) => `${d} !important`)
       .join(";");
     m.host.setAttribute("style", m.expectedStyle);
-    if (m.topLayer && m.shown && !m.host.matches(":popover-open")) {
-      try {
-        m.host.showPopover();
-      } catch {
-        // not connected or popover unsupported
-      }
+    if (m.topLayer && m.shown && !m.host.matches(":popover-open")) ownToggle(() => m.host.showPopover());
+  }
+
+  /** Runs our own showPopover()/hidePopover() so that the beforetoggle watch knows it is ours. */
+  function ownToggle(fn) {
+    selfToggling = true;
+    try {
+      fn();
+    } catch {
+      // not connected or popover unsupported
+    } finally {
+      selfToggling = false;
     }
+  }
+
+  function tamper(m, what, extra = {}) {
+    if (m.tampered === what) return; // raw mode: report once, not every scan
+    m.tampered = what;
+    report("tamper", { what, guard: config.guard, ...extra });
+    if (config.guard) disableAll(`host-tampered:${what}`);
   }
 
   function createMark(field, kind, depth) {
@@ -241,7 +330,11 @@
     style.textContent = SHADOW_CSS;
     const button = doc.createElement("button");
     button.type = "button";
+    // Pointer-only (critique m1): never in the tab order, never focused by a
+    // click (the page could observe focus on the host), hidden from AT.
+    button.tabIndex = -1;
     button.setAttribute("aria-label", "PassReach");
+    button.addEventListener("mousedown", (ev) => ev.preventDefault());
     button.append(sigil(doc));
     const hint = doc.createElement("div");
     hint.className = "hint";
@@ -263,10 +356,22 @@
       visibility: "new",
     };
     if (m.topLayer) host.setAttribute("popover", "manual");
+    host.setAttribute("aria-hidden", "true");
+    // Selector for the background's user-origin CSS (::backdrop never painted).
+    host.setAttribute("data-passreach-mark", "");
     writeHostStyle(m, -100, -100);
     containerFor(field).append(host);
+    m.placed = true;
 
     host.addEventListener("click", (ev) => onMarkClick(m, ev), true);
+    // A popover toggle of the host that the content script did not start
+    // (critique C1: page calls host.hidePopover(); no attribute changes).
+    // beforetoggle is dispatched synchronously inside show/hidePopover().
+    // A page can swallow it with a capturing listener on window, so scan()
+    // and the click check also test the live :popover-open state.
+    host.addEventListener("beforetoggle", (ev) => {
+      if (!selfToggling) tamper(m, "foreign-toggle", { newState: ev.newState });
+    });
 
     // MutationObserver callbacks run later than our own writes, so a change
     // counts as foreign when the attribute differs from what we last wrote.
@@ -275,11 +380,12 @@
         const value = host.getAttribute(r.attributeName);
         if (r.attributeName === "style") return value !== m.expectedStyle;
         if (r.attributeName === "popover") return value !== (m.topLayer ? "manual" : null);
+        if (r.attributeName === "aria-hidden") return value !== "true";
+        if (r.attributeName === "data-passreach-mark") return value !== "";
         return true;
       });
       if (foreign.length === 0) return;
-      report("tamper", { attributes: foreign.map((r) => r.attributeName), guard: config.guard });
-      if (config.guard) disableAll("host-tampered");
+      tamper(m, "attributes", { attributes: foreign.map((r) => r.attributeName) });
     }).observe(host, { attributes: true });
 
     if (config.guard && "IntersectionObserver" in globalThis) {
@@ -322,6 +428,16 @@
   }
 
   function placeMark(m) {
+    // The page removed the host from the document, or closed its popover:
+    // tampering (fail closed), not something to repair silently.
+    if (m.placed && !m.host.isConnected) {
+      tamper(m, "host-removed");
+      return;
+    }
+    if (m.topLayer && m.shown && !m.host.matches(":popover-open")) {
+      tamper(m, "host-left-top-layer");
+      return;
+    }
     const r = m.field.getBoundingClientRect();
     const vis = config.guard ? fieldVisibility(m.field) : r.width > 0 && r.height > 0 ? "ok" : "too-small";
     m.visibility = vis;
@@ -343,7 +459,10 @@
   function scan() {
     if (disabled) return;
     const all = [];
-    collectInputs(document, all, 0);
+    const top = new Set();
+    collectInputs(document, all, 0, top);
+    watchTopLayer(top);
+    if (disabled) return;
     const skipped = [];
     for (const { el, depth } of all) {
       if (marks.has(el)) continue;
@@ -365,6 +484,7 @@
         continue;
       }
       placeMark(m);
+      if (disabled) return;
     }
     const state = {
       marks: [...marks.values()].map((m) => ({
@@ -387,36 +507,44 @@
   // ------------------------------------------------------- top-layer watch
 
   // `toggle` (popover, and dialog in current engines) does not bubble, but a
-  // capturing listener on the document sees it for light-DOM elements.
-  document.addEventListener(
-    "toggle",
-    (ev) => {
-      const t = ev.target;
-      if (hosts.has(t) || ev.newState !== "open") return;
-      lastTopLayerChange = performance.now();
-      if (!config.guard) return;
-      // Re-promote our marks above the page's top-layer element, with a
-      // back-off: more than 5 promotions in 5 s disables the marks.
-      const now = performance.now();
-      promotions = promotions.filter((p) => now - p < 5000);
-      promotions.push(now);
-      if (promotions.length > 5) {
-        disableAll("top-layer-fight");
-        return;
-      }
-      for (const m of marks.values()) {
-        if (!m.topLayer || !m.shown) continue;
-        try {
-          m.host.hidePopover();
-          m.host.showPopover();
-        } catch {
-          // ignore
-        }
-      }
-      report("top-layer-change", { tag: t.localName, id: t.id || null });
-    },
-    true,
-  );
+  // capturing listener on the document sees it for light-DOM elements, and
+  // one on each shadow root (added by collectInputs) for elements inside it.
+  function onPageToggle(ev) {
+    const t = ev.target;
+    if (hosts.has(t) || ev.newState !== "open") return;
+    pageTopLayerOpened(t, "toggle");
+  }
+  document.addEventListener("toggle", onPageToggle, true);
+
+  /** Diff of the scan's top-layer set against the last one: new elements count as a change. */
+  function watchTopLayer(top) {
+    const fresh = [...top].filter((el) => !knownTopLayer.has(el));
+    knownTopLayer = top;
+    for (const el of fresh) pageTopLayerOpened(el, "scan");
+  }
+
+  function pageTopLayerOpened(t, how) {
+    lastTopLayerChange = performance.now();
+    knownTopLayer.add(t);
+    if (!config.guard) return;
+    // Re-promote our marks above the page's top-layer element, with a
+    // back-off: more than 5 promotions in 5 s disables the marks.
+    const now = performance.now();
+    promotions = promotions.filter((p) => now - p < 5000);
+    promotions.push(now);
+    if (promotions.length > 5) {
+      disableAll("top-layer-fight");
+      return;
+    }
+    for (const m of marks.values()) {
+      if (!m.topLayer || !m.shown) continue;
+      ownToggle(() => {
+        m.host.hidePopover();
+        m.host.showPopover();
+      });
+    }
+    report("top-layer-change", { tag: t.localName, id: t.id || null, how, inShadow: t.getRootNode() !== document });
+  }
 
   // ------------------------------------------------------------------ click
 
@@ -429,16 +557,54 @@
     if (!m.shown) return "mark-hidden";
     if (now - m.shownSince < STABLE_MS) return "mark-too-new";
     if (now - m.movedAt < STABLE_MS) return "mark-moved";
+    if (ev.detail === 0) return "keyboard-activation";
+    // Live state, not the config flag (critique C1).
+    const inTopLayer = m.host.matches(":popover-open");
+    if (m.topLayer && !inTopLayer) {
+      tamper(m, "host-left-top-layer");
+      return "host-left-top-layer";
+    }
+    // A top-layer element the scans have not seen yet (shown < SCAN_MS ago,
+    // e.g. inside a closed shadow root whose toggle we could not hear).
+    const top = pageTopLayer();
+    if ([...top].some((el) => !knownTopLayer.has(el))) {
+      watchTopLayer(top);
+      return "top-layer-changed";
+    }
     if (now - lastTopLayerChange < STABLE_MS) return "top-layer-changed";
     if (effectiveOpacity(m.host) < 0.99) return "mark-transparent";
+    const bd = backdropPainted(m.host);
+    if (bd) return `backdrop-painted:${bd}`;
     const hr = m.host.getBoundingClientRect();
     if (ev.clientX < hr.left - 1 || ev.clientX > hr.right + 1 || ev.clientY < hr.top - 1 || ev.clientY > hr.bottom + 1) {
       return "click-outside-mark";
     }
     // Chromium 160 reports isVisible=false for top-layer hosts other than the
-    // most recently shown one (F-03h RESULTS), so IOv2 only counts for marks
-    // outside the top layer.
-    if (m.ioVisible === false && !m.topLayer) return "io-v2-not-visible";
+    // most recently shown one (F-03h RESULTS), so IOv2 is skipped only while
+    // the host really is in the top layer.
+    if (m.ioVisible === false && !inTopLayer) return "io-v2-not-visible";
+    return null;
+  }
+
+  /**
+   * The host's ::backdrop is a pseudo-element of a light-DOM element, so page
+   * CSS (`*::backdrop {...}`) reaches it (critique C3). The background
+   * inserts user-origin CSS that hides it; this re-checks the computed style.
+   */
+  function backdropPainted(host) {
+    if (!host.matches(":popover-open")) return null;
+    let cs;
+    try {
+      cs = getComputedStyle(host, "::backdrop");
+    } catch {
+      return null;
+    }
+    if (cs.display === "none") return null;
+    const bg = cs.backgroundColor;
+    const transparent = bg === "transparent" || /rgba\(.*,\s*0\)$/.test(bg);
+    if (!transparent && Number.parseFloat(cs.opacity) > 0) return "background";
+    if (cs.backdropFilter && cs.backdropFilter !== "none") return "backdrop-filter";
+    if (cs.backgroundImage && cs.backgroundImage !== "none" && Number.parseFloat(cs.opacity) > 0) return "background-image";
     return null;
   }
 
@@ -456,6 +622,7 @@
     return api.runtime
       .sendMessage({ type: "mark-click", trusted, via })
       .then((resp) => {
+        report("rx", { kind: "mark-click", msg: resp ?? null });
         if (resp && resp.opened === false && resp.hint) showHint(m, resp.hint);
         report("mark-click-response", { resp, ms: Math.round(performance.now() - t0) });
       })
@@ -490,6 +657,7 @@
   api.runtime
     .sendMessage({ type: "hello" })
     .then((resp) => {
+      report("rx", { kind: "hello", msg: resp ?? null });
       if (resp && resp.config) config = resp.config;
       // Opaque origins (sandboxed frames, data: URLs) never get a mark; the
       // background rejects their messages as well.
