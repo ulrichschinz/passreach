@@ -64,10 +64,17 @@ for (const theme of themes) {
           out.push(`${el.className}: "${el.textContent.slice(0, 40)}"`);
         }
       }
-      // A hostname never breaks inside a label.
+      // A hostname breaks before a dot first: a label breaks inside only
+      // when it does not fit on a line of its own, and then it fills that
+      // line (critique round 3, N2). Its continuation lines carry the cue.
       for (const label of Array.from(document.querySelectorAll<HTMLElement>(".pr-hostname__label"))) {
-        const lines = new Set(Array.from(label.getClientRects(), (r) => Math.round(r.top)));
-        if (lines.size > 1) out.push(`hostname label wraps: ${label.textContent}`);
+        const cs = getComputedStyle(label);
+        const lines = Math.round(label.getBoundingClientRect().height / parseFloat(cs.lineHeight));
+        if (lines <= 1) continue;
+        const line = label.parentElement?.closest<HTMLElement>(".pr-hostname__alabel, .pr-hostname")?.getBoundingClientRect().width ?? 0;
+        const char = parseFloat(cs.fontSize);
+        if (label.getBoundingClientRect().width < line - 2 * char) out.push(`hostname label breaks although it would fit a line: ${label.textContent}`);
+        if (!cs.backgroundImage.includes("gradient")) out.push(`hostname label breaks without the continuation cue: ${label.textContent}`);
       }
       return out;
     });
@@ -222,7 +229,7 @@ test("every popup key does what docs/09 §6.2 says", async ({ page }) => {
   await expect(input).toHaveValue("");
   await expect(input).toBeFocused();
 
-  // "> sperren" locks: the Heimsiegel folds, the lock screen follows.
+  // "> sperren" locks: the lock screen rises with its seal drawn (ADR 0445).
   await page.keyboard.type("> sperren");
   await page.keyboard.press("Enter");
   await expect(popup.getByRole("heading", { name: "Dein Tresor ist zu." })).toBeVisible();

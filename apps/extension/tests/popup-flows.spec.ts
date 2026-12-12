@@ -65,7 +65,10 @@ test.describe("M1: Verwandt and Kein Bezug never fill on one key", () => {
     await expect(confirm).toHaveCount(0);
     await expect(input).toBeFocused();
 
+    // The answer guard (round 3, N3): the card takes Enter only after the
+    // opening key came up and motion.guard has passed.
     await page.keyboard.press("Enter");
+    await page.waitForTimeout(motion.guard);
     await page.keyboard.press("Enter");
     await expectText(slip, "Example Shop wird gefüllt.");
     await expect(input).toBeFocused();
@@ -92,6 +95,7 @@ test.describe("M1: Verwandt and Kein Bezug never fill on one key", () => {
     await expect(input).toBeFocused();
     await expect(popup.locator(".pr-slip-region")).toHaveText("");
     await page.keyboard.press("Enter");
+    await page.waitForTimeout(motion.guard);
     await popup.getByRole("button", { name: "Trotzdem füllen" }).click();
     await expectText(popup.locator(".pr-slip-region"), "Bücherstube wird gefüllt.");
   });
@@ -117,7 +121,7 @@ test.describe("M1: Verwandt and Kein Bezug never fill on one key", () => {
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("Alt+KeyP");
-    await expectText(popup.locator(".pr-slip-region"), "Kopiert. Der Eintrag gehört zu shop.example.com, nicht zu dieser Seite.");
+    await expectText(popup.locator(".pr-slip-region"), "Kopiert. In 30 Sekunden wieder weg. Der Eintrag gehört zu shop.example.com, nicht zu dieser Seite.");
     await expect(popup.locator(".pr-slip--warning")).toBeVisible();
   });
 
@@ -210,6 +214,7 @@ test.describe("M4: the save prompt takes the place of Hier", () => {
     expect(Math.abs(l.y - n.y)).toBeLessThan(2);
     expect(l.y).toBeGreaterThan(s.y + s.height - 1);
     await popup.getByRole("combobox").focus();
+    await page.waitForTimeout(motion.guard);
     await page.keyboard.press("Enter");
     await expectText(popup.locator(".pr-slip-region"), "Eintrag gespeichert.");
     await expect(popup.locator(".pb-prompt")).toHaveCount(0);
