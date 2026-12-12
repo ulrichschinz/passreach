@@ -1022,3 +1022,60 @@ fn ip_addresses_and_localhost_match_exactly_only() {
         "no www stripping for localhost"
     );
 }
+
+/// A card and an identity that also hold values of other kinds: each mode
+/// gives only its own kinds, never a password, card number or e-mail
+/// the mode does not fill.
+#[test]
+fn each_mode_gives_only_its_own_kinds() {
+    let c = unlocked();
+    let c = &*c;
+    let draft = |template: &str, name: &str| ItemDraft {
+        template: template.into(),
+        name: name.into(),
+        fields: vec![
+            FieldDraft::new(FieldKind::Text, "Name", "Alex Doe"),
+            FieldDraft::new(FieldKind::CardNumber, "Number", "4111111111111111"),
+            FieldDraft::new(FieldKind::Cvv, "Code", "123"),
+            FieldDraft::new(FieldKind::Email, "Mail", "alex@x.test"),
+            FieldDraft::new(FieldKind::Phone, "Phone", "+49 1"),
+            FieldDraft::new(FieldKind::Password, "Password", "pw"),
+            FieldDraft::new(FieldKind::Username, "User", "alex"),
+        ],
+        uris: Vec::new(),
+        tags: Vec::new(),
+        notes: String::new(),
+        favorite: false,
+        reprompt: false,
+        sigil_override: None,
+    };
+    for (template, mode, allowed) in [
+        (
+            "card",
+            FillMode::Card,
+            &[FieldKind::Text, FieldKind::CardNumber, FieldKind::Cvv][..],
+        ),
+        (
+            "identity",
+            FillMode::Identity,
+            &[FieldKind::Text, FieldKind::Email, FieldKind::Phone][..],
+        ),
+    ] {
+        let made = block_on(
+            c.vault()
+                .create(draft(template, &format!("Mixed {template}"))),
+        )
+        .unwrap();
+        let mut r = req(c, "Mail", "https://pay.test");
+        r.item_id = made.summary.id;
+        r.mode = mode;
+        r.fields = FieldKind::KNOWN.to_vec();
+        let (_, p) = fill_confirmed(c, &r);
+        assert!(p.username.is_none() && p.password.is_none() && p.totp.is_none());
+        let mut got: Vec<&str> = p.fields.iter().map(|f| f.kind.name()).collect();
+        got.sort_unstable();
+        let mut want: Vec<&str> = allowed.iter().map(FieldKind::name).collect();
+        want.sort_unstable();
+        assert_eq!(got, want, "{template}");
+    }
+}

@@ -44,12 +44,12 @@ against the fake; the same suite must later pass the real implementation".
   user name), so the passkey view and passkey tests are not vacuous for a
   client that imports it.
 - The suite kills the critic's behaviour mutants of rounds 1 and 2 and
-  the fixer's mutants of the fixes, except documented equivalents: R01,
-  R03, R04 (the binding fields they drop are always covered by another
-  binding field or warning: kind by the dialog texts, form target and
-  top by the warnings they cause), R34 (user info: the authority split
-  then rejects the `@` host anyway) and N20 (the stand-in export's check
-  line is redundant with its keystream check).
+  the fixer's mutants of the fixes of both rounds, none of them only in
+  `fake.rs` unless the rule is fake-only (token and plan caps). Two are
+  equivalent and documented: R34 (without the `@` check a user-info
+  authority still fails, because `@` is no host character) and N20
+  (without the check line, a wrong password still turns the stand-in
+  export into bytes that are not UTF-8 or not its line format, ADR 0577).
 - `just coverage` gates pr-client at 90 % twice: as a whole and without
   `src/fake`, so the fake cannot carry the real code's coverage.
 - The suite runs natively. The WASM build of the same types is checked by

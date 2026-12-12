@@ -299,7 +299,7 @@ pub trait Vault: MaybeSend + MaybeSync {
     /// Marks or unmarks a favourite.
     fn set_favorite(&self, id: ItemId, favorite: bool) -> ApiFuture<'_, ()>;
 
-    /// Copies an item ("Item klonen"); the copy is named "<name> (copy)".
+    /// Copies an item ("Item klonen"); the copy is named `"<name> (copy)"`.
     fn duplicate(&self, id: ItemId) -> ApiFuture<'_, ItemView>;
 
     /// All tags with their item counts.
