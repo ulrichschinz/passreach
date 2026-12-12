@@ -28,6 +28,7 @@ path = [
     "**.gitkeep",
     "supply-chain/**",
     "crates/pr-crypto/fuzz/supply-chain/**",
+    "crates/pr-format/fuzz/supply-chain/**",
     "**.png",
     "**.jpg",
     "**.ico",

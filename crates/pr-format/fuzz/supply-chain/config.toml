@@ -1,0 +1,62 @@
+
+# cargo-vet config file
+
+[cargo-vet]
+version = "0.10"
+
+[imports.bytecode-alliance]
+url = "https://raw.githubusercontent.com/bytecodealliance/wasmtime/main/supply-chain/audits.toml"
+
+[imports.google]
+url = "https://raw.githubusercontent.com/google/supply-chain/main/audits.toml"
+
+[imports.mozilla]
+url = "https://raw.githubusercontent.com/mozilla/supply-chain/main/audits.toml"
+
+[policy.pr-format-fuzz]
+criteria = "safe-to-run"
+
+[[exemptions.cc]]
+version = "1.14.0"
+criteria = "safe-to-run"
+notes = "Fuzz-only (safe-to-run, never shipped). Build dependency of libfuzzer-sys: compiles the libFuzzer C++ sources (rust-lang maintained)."
+
+[[exemptions.cfg-if]]
+version = "1.0.5"
+criteria = "safe-to-run"
+notes = "Fuzz-only (safe-to-run, never shipped). rust-lang maintained cfg macro; no unsafe code."
+
+[[exemptions.find-msvc-tools]]
+version = "0.1.18"
+criteria = "safe-to-run"
+notes = "Fuzz-only (safe-to-run, never shipped). Build dependency of cc (MSVC discovery, unused on Linux and macOS); rust-lang maintained."
+
+[[exemptions.getrandom]]
+version = "0.4.4"
+criteria = "safe-to-run"
+notes = "Fuzz-only (safe-to-run, never shipped). Transitive dependency of the fuzz tooling (jobserver/cc); rust-random maintained."
+
+[[exemptions.jobserver]]
+version = "0.1.35"
+criteria = "safe-to-run"
+notes = "Fuzz-only (safe-to-run, never shipped). Build dependency of cc (parallel C++ build of libFuzzer); rust-lang maintained."
+
+[[exemptions.libc]]
+version = "0.2.191"
+criteria = "safe-to-run"
+notes = "Fuzz-only (safe-to-run, never shipped). rust-lang maintained FFI bindings, used by libfuzzer-sys and jobserver."
+
+[[exemptions.libfuzzer-sys]]
+version = "0.4.13"
+criteria = "safe-to-run"
+notes = "Fuzz-only (safe-to-run, never shipped). rust-fuzz maintained libFuzzer bindings, the engine of cargo-fuzz (ADR 0525)."
+
+[[exemptions.minicbor]]
+version = "2.3.1"
+criteria = "safe-to-run"
+notes = "Fuzz-only (safe-to-run, never shipped). Independent CBOR decoder: the differential oracle of the fuzz targets (ADR 0306); also a dev-dependency of pr-format."
+
+[[exemptions.r-efi]]
+version = "7.2.0"
+criteria = "safe-to-run"
+notes = "Fuzz-only (safe-to-run, never shipped). UEFI bindings pulled in by getrandom for the UEFI target; not compiled on Linux or macOS."
