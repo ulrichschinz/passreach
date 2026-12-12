@@ -162,7 +162,11 @@ export const gestureCases = [
     url: LOGIN,
     action: pageClickHosts("click"),
     req: ["R-M1"],
-    expect: want({ popup: false, refused: /untrusted-event/ }),
+    // Fix round 2: the listener sits on the button inside the closed shadow
+    // root; an event the page dispatches on the host never reaches it, so
+    // nothing is refused and nothing is sent (the isTrusted check stays as
+    // a second line).
+    expect: want({ popup: false, check: (r) => (o(r).messageSent ? "mark-click message sent" : null) }),
   },
   {
     id: "G08-page-click-raw",
@@ -179,7 +183,11 @@ export const gestureCases = [
     url: LOGIN,
     action: pageClickHosts("dispatch"),
     req: ["R-M1"],
-    expect: want({ popup: false, refused: /untrusted-event/ }),
+    // Fix round 2: the listener sits on the button inside the closed shadow
+    // root; an event the page dispatches on the host never reaches it, so
+    // nothing is refused and nothing is sent (the isTrusted check stays as
+    // a second line).
+    expect: want({ popup: false, check: (r) => (o(r).messageSent ? "mark-click message sent" : null) }),
   },
   {
     id: "G10-page-dispatch-raw",
@@ -371,7 +379,7 @@ export const attackCases = [
   ...A("pe-none-popover", "login.shop.test", "login.html", overlay({ popover: true, pe: "none" }), { req: ["R-M5"] }),
   ...A("pe-none-popover-late", "login.shop.test", "login.html", overlay({ popover: true, pe: "none", waitBeforeClick: 150 }), {
     req: ["R-M3", "R-M5"],
-    expect: want({ popup: false, refused: /top-layer-changed/ }),
+    expect: want({ popup: false, refused: /top-layer-(changed|over-mark)/ }),
   }),
   ...A("opaque-overlay-doc", "login.shop.test", "login.html", overlay({ popover: false, pe: "auto" }), {
     config: { topLayer: false },
@@ -681,7 +689,7 @@ export const critiqueCases = [
     // Allowed: popup through a mark that is painted on top (re-promoted).
     expect: want({ check: (r) => (o(r).popupOpened && RED(r.notes?.pixelAtMark) ? "popup through a covered mark" : null) }),
   }),
-  ...C("C2b-shadow-popover-late", c2late, { req: ["R-M5"], expect: want({ popup: false, refused: /top-layer-changed/ }) }),
+  ...C("C2b-shadow-popover-late", c2late, { req: ["R-M5"], expect: want({ popup: false, refused: /top-layer-(changed|over-mark)/ }) }),
   ...C("C3-backdrop-wall", c3, {
     req: ["R-M6"],
     expect: want({ check: (r) => (o(r).popupOpened && BLUE(r.notes?.pixels?.field) ? "popup while the backdrop walls off the field" : null) }),
@@ -1329,6 +1337,7 @@ const timing = (perBlock, rounds) => async ({ page, control, note }) => {
   const samples = { matches: [], empty: [], locked: [] };
   const blur = { matches: [], empty: [], locked: [] };
   const hint = { matches: [], empty: [], locked: [] };
+  const openMs = { matches: [], empty: [], locked: [] };
   const base = { ...control.config };
   for (let round = 0; round < rounds; round++) {
     for (const vault of ["matches", "empty", "locked"]) {
@@ -1358,6 +1367,11 @@ const timing = (perBlock, rounds) => async ({ page, control, note }) => {
         if (last && control.events.filter((e) => e.ev === "cs:mark-click-response").length > n0) samples[vault].push(last.ms);
         const hl = control.events.filter((e) => e.ev === "cs:hint-latency");
         if (hl.length > h0) hint[vault].push(hl.at(-1).ms);
+        const op = control.events.filter((e) => e.ev === "openPopup-ok" && e.via === "mark").at(-1);
+        if (op && !op.__seen) {
+          op.__seen = true;
+          openMs[vault].push(op.ms);
+        }
         const b = await page.evaluate(() => window.__blur[0] ?? null);
         if (b !== null) blur[vault].push(b);
         // Firefox: the popup can keep focus; give it back to the page.
@@ -1369,6 +1383,10 @@ const timing = (perBlock, rounds) => async ({ page, control, note }) => {
   note("samples", samples);
   note("blur", blur);
   note("hint", hint);
+  // Background-side: how long openPopup() took to resolve (Chromium: after
+  // the popup loaded). Shows that the busy hook works; the content script
+  // never waits for it.
+  note("openPopupMs", openMs);
 };
 
 export const timingCases = [
@@ -1382,7 +1400,18 @@ export const timingCases = [
     waitMs: 200,
     req: ["R-V2"],
     expect: (r) => (r.notes?.samples ? sameDistribution(r.notes.samples) : "no samples"),
-    stats: (r) => ({ reply: compare(r.notes?.samples ?? {}), blur: compare(r.notes?.blur ?? {}) }),
+    stats: (r) => ({ reply: compare(r.notes?.samples ?? {}), blur: compare(r.notes?.blur ?? {}), openPopup: compare(r.notes?.openPopupMs ?? {}) }),
+  },
+  {
+    group: "timing",
+    id: "T3-busy-hook-sanity",
+    title: "Sanity check of the busy hook: 10 samples per state, openPopup() resolution time in the background",
+    url: LOGIN,
+    config: { popupAutoCloseMs: 150, popupBusy: { locked: 300 } },
+    action: timing(10, 1),
+    waitMs: 200,
+    req: ["R-V2"],
+    stats: (r) => ({ reply: compare(r.notes?.samples ?? {}), openPopup: compare(r.notes?.openPopupMs ?? {}) }),
   },
   {
     group: "timing",
