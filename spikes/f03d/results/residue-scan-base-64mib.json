@@ -1,0 +1,207 @@
+{
+ "wasm": "target/wasm/base.wasm",
+ "m_mib": 64,
+ "passwords": "one character apart, same length",
+ "results": {
+  "rustcrypto_wipe/raw": {
+   "memory_bytes": [
+    68354048,
+    68354048
+   ],
+   "whole_memory": {
+    "differing_bytes": 2396,
+    "longest_run": 693,
+    "regions": [
+     "0xfe600+202",
+     "0xfe6cb+75",
+     "0xfe717+456",
+     "0xfe8e0+693",
+     "0xfeb96+542",
+     "0xfedb5+75",
+     "0xff250+4",
+     "0xff360+4",
+     "0xff430+128",
+     "0xff540+64",
+     "0xff5c0+64",
+     "0xffa40+56"
+    ]
+   },
+   "stack_window_0xfe000_0x100000": {
+    "differing_bytes": 2363,
+    "longest_run": 693,
+    "regions": [
+     "0xfe600+202",
+     "0xfe6cb+75",
+     "0xfe717+456",
+     "0xfe8e0+693",
+     "0xfeb96+542",
+     "0xfedb5+75",
+     "0xff250+4",
+     "0xff360+4",
+     "0xff430+128",
+     "0xff540+64",
+     "0xff5c0+64",
+     "0xffa40+56"
+    ]
+   }
+  },
+  "rustcrypto_wipe/after release()": {
+   "memory_bytes": [
+    68354048,
+    68354048
+   ],
+   "whole_memory": {
+    "differing_bytes": 0,
+    "longest_run": 0,
+    "regions": []
+   },
+   "stack_window_0xfe000_0x100000": {
+    "differing_bytes": 0,
+    "longest_run": 0,
+    "regions": []
+   }
+  },
+  "rustcrypto/raw": {
+   "memory_bytes": [
+    68354048,
+    68354048
+   ],
+   "whole_memory": {
+    "differing_bytes": 66848619,
+    "longest_run": 3872,
+    "regions": [
+     "0xfe5c0+202",
+     "0xfe68b+75",
+     "0xfe6d7+456",
+     "0xfe8a0+693",
+     "0xfeb56+542",
+     "0xfed75+75",
+     "0xff210+4",
+     "0xff320+4",
+     "0xff3f0+128",
+     "0xff500+64",
+     "0xff580+64",
+     "0xffa00+56"
+    ]
+   },
+   "stack_window_0xfe000_0x100000": {
+    "differing_bytes": 2363,
+    "longest_run": 693,
+    "regions": [
+     "0xfe5c0+202",
+     "0xfe68b+75",
+     "0xfe6d7+456",
+     "0xfe8a0+693",
+     "0xfeb56+542",
+     "0xfed75+75",
+     "0xff210+4",
+     "0xff320+4",
+     "0xff3f0+128",
+     "0xff500+64",
+     "0xff580+64",
+     "0xffa00+56"
+    ]
+   }
+  },
+  "rustcrypto/after release()": {
+   "memory_bytes": [
+    68354048,
+    68354048
+   ],
+   "whole_memory": {
+    "differing_bytes": 66846223,
+    "longest_run": 3872,
+    "regions": [
+     "0x110100+96",
+     "0x110161+118",
+     "0x1101d8+283",
+     "0x1102f4+60",
+     "0x110331+756",
+     "0x110626+6",
+     "0x11062d+40",
+     "0x110656+46",
+     "0x110685+11",
+     "0x110691+167",
+     "0x110739+93",
+     "0x110797+231"
+    ]
+   },
+   "stack_window_0xfe000_0x100000": {
+    "differing_bytes": 0,
+    "longest_run": 0,
+    "regions": []
+   }
+  },
+  "rust_argon2/raw": {
+   "memory_bytes": [
+    68354048,
+    68354048
+   ],
+   "whole_memory": {
+    "differing_bytes": 66849187,
+    "longest_run": 3872,
+    "regions": [
+     "0xfe600+57",
+     "0xfe63a+333",
+     "0xfe788+654",
+     "0xfea17+132",
+     "0xfea9c+216",
+     "0xfebf0+72",
+     "0xfec40+144",
+     "0xfecd1+47",
+     "0xfed14+76",
+     "0xfedd3+9",
+     "0xfede0+8",
+     "0xfedec+60"
+    ]
+   },
+   "stack_window_0xfe000_0x100000": {
+    "differing_bytes": 2899,
+    "longest_run": 654,
+    "regions": [
+     "0xfe600+57",
+     "0xfe63a+333",
+     "0xfe788+654",
+     "0xfea17+132",
+     "0xfea9c+216",
+     "0xfebf0+72",
+     "0xfec40+144",
+     "0xfecd1+47",
+     "0xfed14+76",
+     "0xfedd3+9",
+     "0xfede0+8",
+     "0xfedec+60"
+    ]
+   }
+  },
+  "rust_argon2/after release()": {
+   "memory_bytes": [
+    68354048,
+    68354048
+   ],
+   "whole_memory": {
+    "differing_bytes": 66846255,
+    "longest_run": 3872,
+    "regions": [
+     "0x1100b8+32",
+     "0x110100+96",
+     "0x110161+118",
+     "0x1101d8+283",
+     "0x1102f4+60",
+     "0x110331+756",
+     "0x110626+6",
+     "0x11062d+40",
+     "0x110656+46",
+     "0x110685+11",
+     "0x110691+167",
+     "0x110739+93"
+    ]
+   },
+   "stack_window_0xfe000_0x100000": {
+    "differing_bytes": 0,
+    "longest_run": 0,
+    "regions": []
+   }
+  }
+ }
+}

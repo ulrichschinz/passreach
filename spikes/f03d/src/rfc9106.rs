@@ -1,5 +1,6 @@
+// SPDX-FileCopyrightText: PassReach contributors
 // SPDX-FileCopyrightText: 2021 IETF Trust and the persons identified as the document authors of RFC 9106
-// SPDX-License-Identifier: LicenseRef-IETF-Trust-Legal-Provisions
+// SPDX-License-Identifier: MPL-2.0 AND LicenseRef-IETF-Trust-Legal-Provisions
 
 //! Test vectors of RFC 9106 §5 (Argon2 version 0x13), copied from the RFC
 //! text: <https://www.rfc-editor.org/rfc/rfc9106#section-5>.

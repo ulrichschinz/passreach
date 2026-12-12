@@ -11,7 +11,7 @@ name = "f03d-argon2"
 version = "0.0.0"
 edition = "2024"
 rust-version = "1.100"
-license = "MIT OR Apache-2.0"
+license = "MPL-2.0"
 publish = false
 description = "PassReach spike F-03d: Argon2id (t = 3, p = 1) timings, native and WASM"
 

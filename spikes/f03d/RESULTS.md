@@ -23,6 +23,7 @@ the Firefox MV3 extension background (event page), with the machine otherwise no
 | 256 MiB allocation in browser workers | succeeds everywhere, 14 allocations in a row per environment and round (7 fresh instances × 2 hashes); the module's memory is then 269 680 640 bytes (257.2 MiB) |
 | 256 MiB in the real extension contexts | succeeds in an unpacked MV3 extension's **service worker** in Chromium and in an MV3 extension's **event page** in Firefox |
 | simd128 | no material gain (−5 % to +5 %), not worth a second build |
+| Password-dependent residue in WASM memory | without host clearing: 2.4 KiB on the shadow stack even with wiped blocks; with the host's `release()` (stack cleared, buffers zeroed): **0 bytes** in the whole linear memory (see "Residue") |
 
 ## Implementations
 
@@ -37,11 +38,53 @@ cover wasm32 either. `argon2-kdf` wraps the C reference and needs a C toolchain 
 The alternative is 6–30 % slower in WASM (cold median, base build) and about 20 % slower natively at 256 MiB; it gives the same
 tags. Verdict: `argon2` 0.6 stays primary, `rust-argon2` serves as an independent cross-check in tests.
 
-**Memory hygiene finding:** `argon2` 0.6's `hash_password_into` allocates its block memory internally and
-frees it **without zeroizing**, even with the `zeroize` feature (only the initial hash and the final block
-hash are wiped). The "production shape" measured as `rustcrypto_wipe` allocates the blocks itself, calls
-`hash_password_into_with_memory` and zeroizes all blocks afterwards. Cost natively at 256 MiB: 254 → 263 ms
-(+3 %). `pr-crypto` should do the same.
+## Residue: what is and is not cleared
+
+`argon2` 0.6's `hash_password_into` allocates its block memory internally and frees it **without
+zeroizing**, even with the `zeroize` feature (only the initial hash H0 and the final block hash are wiped).
+The variant `rustcrypto_wipe` ("production shape") allocates the blocks itself, calls
+`hash_password_into_with_memory` and zeroizes all blocks afterwards. Cost natively at 256 MiB: 254 → 263 ms (+3 %).
+
+That is **not enough**. The critique found, and `harness/residue-scan.mjs` confirms, about 2.4 KiB of
+password-dependent bytes left on the WASM **shadow stack** (0xfe600–0xffa40) after `rustcrypto_wipe`:
+the 1 KiB `hash` buffer of `fill_blocks` (G(H0‖…), the first blocks), address and input blocks, and BLAKE2b
+state. Material derived from H0 lets an attacker test password guesses at BLAKE2b cost, without the memory
+hardness. Rust cannot reliably wipe dead stack frames of library code.
+
+Fix in the harness (`harness/bench-core.mjs`): after each derivation the host calls `release()`:
+`clearStack(x)` overwrites the whole shadow stack `[0, __stack_pointer)` with zeros while no WASM frame
+is active, and the password and output buffers are zeroed. `build.rs` exports `__stack_pointer`,
+`__data_end` and `__heap_base`; `clearStack` refuses to run unless the module is linked stack-first
+(`__data_end ≥ __stack_pointer`, true for Rust on `wasm32-unknown-unknown`: stack 0–1 MiB). The cost is one
+1 MiB `fill`, not measurable next to the hash. Then the instance is dropped. `release()` was added after
+rounds 2 and 3; it runs after the timer stops, so those timings stand. Re-run with it: `cargo test`, clippy,
+the Node harness (vectors and tags pass) and one run each in the Chromium MV3 service worker and the
+Firefox worker (vectors and tags pass).
+
+Scan result (`results/residue-scan-base-64mib.json`; two fresh instances, passwords one character apart,
+same length, m = 64 MiB; whole linear memory compared byte by byte):
+
+| Variant | directly after `argon2_hash` | after `release()` |
+|---|---|---|
+| `rustcrypto_wipe` | 2 396 bytes differ (stack 0xfe600–0xffa40, longest run 693) | **0** |
+| `rustcrypto` (library allocates, no wipe) | 66.8 MB differ | 66.8 MB differ (the freed block memory on the heap) |
+| `rust-argon2` | 66.8 MB differ | 66.8 MB differ (same reason) |
+
+The critique's own `scan3.mjs`, unchanged, reproduces 2 368 differing bytes in the 8 KiB stack window;
+with one added line (`clearStack(x)` after `argon2_hash`) it reports 0 nonzero and 0 differing bytes,
+for the base and the simd128 build.
+
+What remains and is accepted or out of scope:
+- The output tag lives in the output buffer until the host has copied and zeroed it (`release()` does).
+- Passwords of different length leave a different allocator state (sizes of freed chunks), so the
+  password length can still be inferred from memory; the scan uses equal lengths on purpose. Not addressed
+  in the spike.
+- JS-side copies of the password (strings, `TextEncoder` output) are outside WASM memory and not covered.
+- Freed heap chunks of everything else the module allocates are zero only because the blocks were wiped;
+  only `rustcrypto_wipe` + `release()` reaches 0.
+
+Requirements that follow (ADR 0304): the KDF runs in a **separate WASM instance that is discarded after
+each derivation**, as a security requirement, and the host clears its stack and buffers before dropping it.
 
 ## Method
 
@@ -50,7 +93,9 @@ hash are wiped). The "production shape" measured as `rustcrypto_wipe` allocates 
 - WASM: one plain `cdylib` with raw `extern "C"` exports (`harness/bench-core.mjs` is the shared JS).
   For each m, 7 runs; each run creates a **fresh instance** of the compiled module (new linear memory, as
   in a freshly started extension worker) and times a first hash (**cold**, includes growing the memory by
-  up to 257 MiB) and a second hash on the same instance (**warm**). The decision uses cold.
+  up to 257 MiB) and a second hash on the same instance (**warm**). The decision uses cold. "Cold" does
+  **not** include waking the worker or event page, fetching, compiling or instantiating the module; those
+  belong to the end-to-end unlock budget below.
 - Native: 1 unmeasured warm-up, then 7 timed runs per cell.
 - Statistics: median and p95 by nearest rank; with 7 runs p95 is the maximum.
 - Firefox ends an extension event page after about 30 s, also while it computes
@@ -97,15 +142,38 @@ It does not help the slowest target. Not used.
 
 ## Decision under the rule
 
-- Slowest target: the Firefox MV3 event page (Chromium's service worker is 8–35 % faster).
+- Slowest target: Firefox. The event page had the highest p95 here; the worker started by the event page
+  and the Playwright Firefox worker are within noise of it (the critique measured the worker slower than the
+  event page). Chromium's service worker is 8–35 % faster. The decision does not depend on which Firefox
+  context is slowest.
 - m = 256 MiB: p95 0.48 s normally loaded → **1.02 s below the 1.5 s limit (factor 3.1)**; with every
   core busy p95 0.89 s (factor 1.7). The next step, 512 MiB, is outside the candidates of `05` §4 and the
   range 64–256 MiB of `03` §2 / D-23, and was not measured.
-- Safety margin: the reference laptop is a current, fast machine. Argon2 at these sizes is bound by memory
-  bandwidth and latency; a laptop three times slower would still be at about 1.2–1.4 s median at 256 MiB
-  on the slowest target. That is an estimate, not a measurement.
+- Safety margin: the reference laptop is a current, fast machine. Scaling the measured values (an
+  assumption, not a measurement): a device three times slower would take about 1.2 s median and 1.4 s p95
+  at 256 MiB on the slowest target when otherwise idle, close to the limit, and about 2.7 s at the
+  full-load p95. Such devices are not covered by the rule, which names this laptop.
 - PIN (`08` §10.1, fixed m = 64 MiB, t = 3, p = 1): 84–114 ms median, ≤ 121 ms p95 in the extension
   contexts, 282 ms p95 under full load.
+
+## End-to-end unlock budget
+
+`07` §3 targets master-password unlock < 2 s. At m = 256 MiB the KDF takes up to 0.9 s on the slowest
+target at full load (0.48 s normally). That leaves about **1.1 s** for waking the worker or event page,
+loading the core and the KDF module, checking the account chain, opening the envelope, decrypting the vault
+and showing the popup. None of these were measured here; they become acceptance items for C-07 / E-01.
+
+## Placement and memory residency (for E-01)
+
+- Firefox: the KDF runs in a **dedicated worker started by the event page**, never on the event page
+  itself. A 0.4–0.9 s synchronous WASM call there would block the event page (and with it the popup's
+  messaging), and the event page ends after about 30 s.
+- Chromium: service workers cannot start dedicated workers; the KDF runs in the service worker (or an
+  offscreen document, not measured).
+- A discarded instance still holds its 257 MiB until garbage collection or worker termination; WASM memory
+  never shrinks. The KDF therefore gets its own small module (or a second instance of the core module),
+  never the long-lived core instance. When the browser returns the memory, and how low-RAM devices behave,
+  was not tested.
 
 ## What was not measured
 
@@ -130,6 +198,7 @@ cargo test --release                                     # RFC 9106 vectors + cr
 cargo run --release --example bench_native -- 7 expected-tags.json   # native timings, writes reference tags
 sh harness/build-wasm.sh                                 # target/wasm/{base,simd}.wasm
 node harness/node.mjs target/wasm/base.wasm expected-tags.json 7 rustcrypto_wipe,rustcrypto,rust_argon2
+node harness/residue-scan.mjs target/wasm/base.wasm 64     # password-dependent residue, raw vs release()
 
 # Browsers (from the repository root, once):
 (cd apps/extension && npm ci --ignore-scripts && npx playwright install chromium firefox)
