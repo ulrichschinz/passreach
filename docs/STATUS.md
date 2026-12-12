@@ -20,7 +20,7 @@ States: `open` · `building` · `in critique` · `done`. Dates are ISO.
 |---|---|---|---|---|
 | F-00 Tools | building | – | | 2026-12-11 |
 | F-01 Repo and CI | done (merged) | 3 | Round-3 Major (third-party licence globs) fixed by the coordinator and verified with the critic's test. Open: push, first CI run, branch protection, DCO (owner); `vectors`/`soak` placeholders | 2026-12-12 |
-| F-02 Spec draft | building | 0 | | 2026-12-11 |
+| F-02 Spec draft | done (merged) | 4 | 134 structures, 199 valid / 1014 invalid vectors; `02` §6 confirmed except BW08/09 (Phase 4). After 4 rounds the coordinator decided to merge with the round-4 restore findings specified; remaining items owned by later packages are listed in SCR-01. Not yet frozen (G0) | 2026-12-12 |
 | F-03a ML-KEM primary | done (merged) | 2 | libcrux-ml-kem primary, portable-only on native (NEON gate in `spikes/f03a/ci/`); ml-kem oracle. Open: x86_64/Android builds, KeyGen timing, T1 follow-up before any fallback A (ADR 0301) | 2026-12-12 |
 | F-03b Composite signature | done (merged) | 2 | Coverage of the spike glue 82.99 % (C-01 must reach 90 %); C-01 requirements in ADR 0302 | 2026-12-11 |
 | F-03c seal_to | done (merged) | 3 | HPKE variant A on an own `hpke::Kem` over libcrux; gates 1 and 3 for that `Kem` are C-01 obligations (ADR 0303) | 2026-12-11 |
@@ -44,7 +44,11 @@ Later packages are added when their batch starts (plan §10).
 
 Nothing yet.
 
-## Spec change package (SCR) to prepare before G0
+## Spec change package SCR-01 (applied)
+
+`docs/scr/SCR-01-spike-and-spec-results.md` is applied to `08`, `02` and the C-03 card. Earlier notes below are kept for history.
+
+## Spec change package (SCR) to prepare before G0 (history)
 
 Collects every change to `08` coming from the spikes: ADR 0302 (signature-free hashes, low-S, context "passreach/v1", label prefix of `server-response`), ADR 0303 (32-byte KEM seed, grant authentication, `info` rules), ADR 0305 (AEAD HKDF info with nonce and AAD digest, AAD struct types).
 
