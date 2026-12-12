@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "description": "Spike F-03g: background lifetime and key holding. Not for distribution.",
   "background": { "scripts": ["background.js"] },
-  "permissions": ["storage", "alarms"],
+  "permissions": ["storage", "alarms", "idle"],
   "host_permissions": ["http://127.0.0.1/*"],
   "content_scripts": [{ "matches": ["http://127.0.0.1/*"], "js": ["content.js"], "run_at": "document_idle" }],
   "browser_specific_settings": { "gecko": { "id": "f03g@passreach", "data_collection_permissions": { "required": ["none"] } } }

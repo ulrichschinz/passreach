@@ -7,6 +7,9 @@
 
 const api = globalThis.browser ?? globalThis.chrome;
 let port = null;
+let rpcPort = null;
+let rpcSeq = 0;
+const rpcWait = new Map();
 
 globalThis.f03g = {
   async send(msg) {
@@ -36,6 +39,37 @@ globalThis.f03g = {
     port.onDisconnect.addListener(() => {
       globalThis.f03gPort.disconnectedAt = Date.now();
     });
+    return true;
+  },
+  // Request/reply over a runtime.Port: point to point, so a secret such as
+  // the PIN is not broadcast to other extension pages as with sendMessage.
+  async rpc(msg) {
+    if (!rpcPort) {
+      rpcPort = api.runtime.connect({ name: "rpc" });
+      rpcPort.onMessage.addListener((m) => {
+        const w = rpcWait.get(m.rpc);
+        if (w) {
+          rpcWait.delete(m.rpc);
+          w(m.reply);
+        }
+      });
+      rpcPort.onDisconnect.addListener(() => {
+        rpcPort = null;
+        for (const w of rpcWait.values()) w({ error: "port disconnected" });
+        rpcWait.clear();
+      });
+    }
+    const id = ++rpcSeq;
+    const t0 = performance.now();
+    const reply = await new Promise((resolve) => {
+      rpcWait.set(id, resolve);
+      rpcPort.postMessage({ rpc: id, msg });
+    });
+    return { reply, ms: performance.now() - t0 };
+  },
+  rpcClose() {
+    rpcPort?.disconnect();
+    rpcPort = null;
     return true;
   },
   portPost(m) {

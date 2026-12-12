@@ -6,29 +6,57 @@
 // Rust/WASM core; `urk` below stands in for the URK held in WASM memory.
 //
 // Test-only shortcuts, never to be copied into E-01:
-// - `unlock` and `status` return the fake URK (hex) so the runner can check
-//   that a restore produced the same key;
-// - the `wrap-idb` variant returns the raw bytes of its wrapping key so the
-//   runner can search the profile directory for them.
+// - replies carry an `oracle` object (URK, shares, hold id) so that the
+//   runner can check restores and search the disk for the exact bytes;
+// - the `tamper` op corrupts one half on purpose (fail-closed tests);
+// - PBKDF2 stands in for Argon2id in the PIN slot (WebCrypto has no Argon2);
+// - the idle lock is off unless the unlock message sets `idleLockS`, so that
+//   lifetime experiments are not cut short by the machine's real idle state.
 
 const api = globalThis.browser ?? globalThis.chrome;
 const HAS_OFFSCREEN = typeof api.offscreen !== "undefined";
 const T_SCRIPT = performance.now();
 const BOOT_AT = Date.now();
 const INSTANCE = crypto.randomUUID();
-const AAD = new TextEncoder().encode("passreach/f03g/session-slot");
+const enc = (s) => new TextEncoder().encode(s);
+const HOLD_CHECK_INFO = enc("passreach/v1/hold-check"); // label to be registered in the spec
+const PIN_INFO = enc("passreach/v1/pin-unlock");
+const PIN_AAD = enc("passreach/f03g/pin-slot");
+const PIN_ITERATIONS = 100_000; // PBKDF2 stand-in for Argon2id(m = 64 MiB)
+const PIN_MAX_FAILURES = 5;
+const KEEPALIVE_MS = 20_000;
 
 let urk = null; // Uint8Array(32) while unlocked: the "WASM memory" copy
-let memPart = null; // variants *-memory: the part that lives only in this context
+let keepalive = null; // interval id while the keepalive runs
 globalThis.f03gCounter = 0; // a plain global, to show what a restart loses
 const openPorts = new Set();
 
 const hex = (u8) => Array.from(u8, (b) => b.toString(16).padStart(2, "0")).join("");
-const unhex = (s) => Uint8Array.from(s.match(/../g) ?? [], (h) => parseInt(h, 16));
 const rand = (n) => crypto.getRandomValues(new Uint8Array(n));
 const xor = (a, b) => a.map((v, i) => v ^ b[i]);
+// storage.session (Chrome) stores JSON, so bytes are kept as number arrays
+// there; in memory they are Uint8Arrays that are wiped after use.
+const toStore = (u8) => Array.from(u8);
+const fromStore = (arr) => (Array.isArray(arr) ? Uint8Array.from(arr) : null);
+function ctEqual(a, b) {
+  if (!a || !b || a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a[i] ^ b[i];
+  return d === 0;
+}
+const wipe = (...xs) => xs.forEach((x) => x?.fill?.(0));
 
-// --- IndexedDB (for the wrap-idb variant and the disk check) ----------------
+async function holdCheck(k) {
+  const ikm = await crypto.subtle.importKey("raw", k, "HKDF", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits(
+    { name: "HKDF", hash: "SHA-512", salt: new Uint8Array(0), info: HOLD_CHECK_INFO },
+    ikm,
+    256,
+  );
+  return new Uint8Array(bits);
+}
+
+// --- IndexedDB (rejected fallback split-idb; disk-residual measurements) ------
 
 function idb() {
   return new Promise((resolve, reject) => {
@@ -55,132 +83,154 @@ const idbGet = (k) => idbOp("readonly", (s) => s.get(k));
 const idbPut = (k, v) => idbOp("readwrite", (s) => s.put(v, k));
 const idbDel = (k) => idbOp("readwrite", (s) => s.delete(k));
 
-// --- Offscreen document (Chrome only) ---------------------------------------
+// --- Offscreen document (Chrome only): point-to-point channel ----------------
+//
+// runtime.sendMessage is a broadcast to every extension page, so the share
+// does not travel that way. The worker finds the offscreen document among its
+// window clients and posts to it with a MessageChannel; the document answers
+// only messages whose source is this extension's service worker.
 
-async function offscreenContexts() {
-  if (!HAS_OFFSCREEN) return [];
-  return api.runtime.getContexts({ contextTypes: ["OFFSCREEN_DOCUMENT"] });
+const OFFSCREEN_URL = api.runtime.getURL("offscreen.html");
+async function offscreenClient() {
+  if (!HAS_OFFSCREEN) return null;
+  const all = await self.clients.matchAll({ includeUncontrolled: true, type: "window" });
+  return all.find((c) => c.url === OFFSCREEN_URL) ?? null;
+}
+async function toOffscreen(msg, transfer = []) {
+  const client = await offscreenClient();
+  if (!client) return { error: "no-offscreen" };
+  const ch = new MessageChannel();
+  const reply = new Promise((resolve) => {
+    ch.port1.onmessage = (e) => {
+      ch.port1.close();
+      resolve(e.data);
+    };
+  });
+  client.postMessage(msg, [ch.port2, ...transfer]);
+  return Promise.race([reply, new Promise((r) => setTimeout(() => r({ error: "offscreen-timeout" }), 3000))]);
 }
 async function ensureOffscreen(reason = "CLIPBOARD") {
-  if ((await offscreenContexts()).length > 0) return false;
-  await api.offscreen.createDocument({
-    url: "offscreen.html",
-    reasons: [reason],
-    justification:
-      "Clears the clipboard after a timeout and holds the second half of the vault key so that a service-worker restart does not lock the vault (PassReach F-03g spike).",
-  });
-  return true;
+  if (!(await offscreenClient())) {
+    try {
+      await api.offscreen.createDocument({
+        url: "offscreen.html",
+        reasons: [reason],
+        // Honest wording: since Chrome 157 the worker can write the clipboard
+        // itself, so the document's real job here is holding memory.
+        justification:
+          "Holds one half of the vault key in memory so that a service-worker restart does not lock the vault, and runs the clipboard-clear timer (PassReach F-03g spike).",
+      });
+    } catch (e) {
+      if (!String(e).includes("single offscreen")) throw e;
+    }
+  }
+  for (let i = 0; i < 50; i++) {
+    const r = await toOffscreen({ op: "ping" });
+    if (r?.instance) return r;
+    await new Promise((res) => setTimeout(res, 20));
+  }
+  throw new Error("offscreen document did not answer");
 }
-async function toOffscreen(msg) {
-  if ((await offscreenContexts()).length === 0) return { error: "no-offscreen" };
-  return api.runtime.sendMessage({ ...msg, target: "offscreen" });
+
+// --- Keepalive (Firefox choice; Chrome fallback if the store rejects offscreen)
+
+function startKeepalive() {
+  stopKeepalive();
+  // An extension API call resets the idle timer of the event page / worker.
+  // The tick writes a heartbeat that the runner reads without waking the
+  // background (storage.session read from the probe page).
+  let n = 0;
+  keepalive = setInterval(() => {
+    n += 1;
+    api.storage.session.set({ ka: { instance: INSTANCE, n, at: Date.now() } });
+  }, KEEPALIVE_MS);
+}
+function stopKeepalive() {
+  if (keepalive !== null) clearInterval(keepalive);
+  keepalive = null;
 }
 
 // --- Key-holding variants ---------------------------------------------------
 //
 // Every variant keeps `urk` in this context's memory while it is alive. They
 // differ in what survives a background restart:
-//   plain-session    control: URK in storage.session as is (Bitwarden today)
-//   split-offscreen  (a) Chrome: share A in storage.session, B in offscreen
-//   split-memory     (a) Firefox: share A in storage.session, B here only
-//   split-idb        (a') share A in storage.session, B (raw bytes) in IndexedDB
-//   wrap-offscreen   (b) AES-GCM key (non-extractable) in offscreen, blob in session
-//   wrap-idb         (b') AES-GCM key (non-extractable) in IndexedDB, blob in session
-//   wrap-memory      (c) AES-GCM key (non-extractable) here only, blob in session
+//   plain-session     control: URK in storage.session as is (violates the rule)
+//   split-offscreen   Chrome choice: A in storage.session, B in the offscreen document
+//   memory-keepalive  Firefox choice, Chrome fallback: URK only here, kept alive
+//   split-memory      A in storage.session, B only here, no keepalive (locks)
+//   split-idb         rejected fallback: A in storage.session, B in IndexedDB (disk)
+//
+// For the split variants storage.session holds { a, holdId, check } with
+// check = HKDF-SHA-512(URK, info = "passreach/v1/hold-check"); the holder keeps
+// { b, holdId }. A restore is accepted only if both hold ids and the check
+// match (constant-time compare); otherwise both halves are deleted.
 
-async function aesKey(raw, extractable = false) {
-  return crypto.subtle.importKey("raw", raw, "AES-GCM", extractable, ["encrypt", "decrypt"]);
-}
-async function seal(key, plain) {
-  const iv = rand(12);
-  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: AAD }, key, plain));
-  return { iv: hex(iv), ct: hex(ct) };
-}
-async function open(key, iv, ct) {
-  return new Uint8Array(
-    await crypto.subtle.decrypt({ name: "AES-GCM", iv: unhex(iv), additionalData: AAD }, key, unhex(ct)),
-  );
-}
-
-async function unlock(variant) {
-  await lock();
-  const k = rand(32);
-  const out = { variant };
+async function unlockWith(k, variant, idleLockS = 0) {
+  await clearHold();
+  stopKeepalive();
+  const holdId = rand(16);
+  const oracle = { variant, urkHex: hex(k), holdIdHex: hex(holdId) };
   let slot;
-  switch (variant) {
-    case "plain-session":
-      slot = { variant, urk: hex(k) };
-      break;
-    case "split-offscreen": {
-      const a = rand(32);
+  if (variant === "plain-session") {
+    slot = { variant, urk: toStore(k) };
+  } else if (variant === "memory-keepalive") {
+    slot = { variant, holdId: toStore(holdId) }; // no key material: only "was unlocked"
+    startKeepalive();
+  } else {
+    const a = rand(32);
+    const b = xor(k, a);
+    oracle.shareAHex = hex(a);
+    oracle.shareBHex = hex(b);
+    if (variant === "split-offscreen") {
       await ensureOffscreen();
-      const r = await toOffscreen({ op: "putShare", share: hex(xor(k, a)) });
-      if (!r?.ok) throw new Error(`offscreen putShare: ${JSON.stringify(r)}`);
-      slot = { variant, a: hex(a) };
-      out.shareA = hex(a);
-      out.shareB = hex(xor(k, a));
-      break;
-    }
-    case "split-memory": {
-      const a = rand(32);
-      memPart = xor(k, a);
-      slot = { variant, a: hex(a) };
-      out.shareA = hex(a);
-      out.shareB = hex(memPart);
-      break;
-    }
-    case "split-idb": {
-      const a = rand(32);
-      const b = xor(k, a);
-      await idbPut("shareB", b);
-      slot = { variant, a: hex(a) };
-      out.shareA = hex(a);
-      out.shareB = hex(b);
-      break;
-    }
-    case "wrap-offscreen": {
-      await ensureOffscreen();
-      const r = await toOffscreen({ op: "wrap", urk: hex(k) });
-      if (!r?.iv) throw new Error(`offscreen wrap: ${JSON.stringify(r)}`);
-      slot = { variant, iv: r.iv, ct: r.ct };
-      break;
-    }
-    case "wrap-idb": {
-      // A fresh key per unlock. The raw bytes exist only so that the runner
-      // can look for them on disk; E-01 would use generateKey(…, false).
-      const raw = rand(32);
-      const key = await aesKey(raw, false);
-      await idbPut("wrapKey", key);
-      slot = { variant, ...(await seal(key, k)) };
-      out.wrapKeyHex = hex(raw);
-      raw.fill(0);
-      break;
-    }
-    case "wrap-memory": {
-      memPart = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
-      slot = { variant, ...(await seal(memPart, k)) };
-      break;
-    }
-    default:
+      const r = await toOffscreen({ op: "putHold", b, holdId: holdId.slice() }, [b.buffer]);
+      if (!r?.ok) throw new Error(`offscreen putHold: ${JSON.stringify(r)}`);
+    } else if (variant === "split-idb") {
+      await idbPut("hold", { b, holdId: holdId.slice() });
+    } else if (variant === "split-memory") {
+      memHold = { b, holdId: holdId.slice() };
+    } else {
       throw new Error(`unknown variant ${variant}`);
+    }
+    slot = { variant, a: toStore(a), holdId: toStore(holdId), check: toStore(await holdCheck(k)) };
+    wipe(a);
   }
-  await api.storage.session.set({ slot });
+  await api.storage.session.set({ slot, last_activity: Date.now() });
   urk = k;
-  out.urkHex = hex(k);
-  out.slot = slot;
-  return out;
+  idleLockAfterS = idleLockS;
+  if (idleLockS) api.idle?.setDetectionInterval?.(idleLockS);
+  await api.storage.session.set({ idle_lock_s: idleLockS });
+  return oracle;
+}
+let memHold = null; // split-memory: { b, holdId } only in this context
+
+async function clearHold() {
+  urk = null;
+  stopKeepalive();
+  if (memHold) wipe(memHold.b);
+  memHold = null;
+  await api.storage.session.remove("slot");
+  if (await offscreenClient()) await toOffscreen({ op: "wipeHold" });
+  await idbDel("hold");
 }
 
-async function lock() {
-  urk = null;
-  memPart = null;
-  await api.storage.session.remove("slot");
-  if ((await offscreenContexts()).length > 0) await toOffscreen({ op: "wipe" });
-  await idbDel("wrapKey");
-  await idbDel("shareB");
+// Idle lock and manual lock: the vault locks, the PIN slot (and its pepper)
+// stays for a fast re-unlock. Keepalive stops (coordinator decision), so in
+// Firefox the pepper dies with the event page about 30 s later.
+async function idleLock() {
+  await clearHold();
+}
+// Full lock (browser start, update, "forget PIN", 5 PIN failures): also the PIN slot.
+async function fullLock() {
+  await clearHold();
+  await dropPinSlot();
 }
 
 let restoreInfo = { state: "pending" };
+async function failClosed(why) {
+  await clearHold();
+  return why;
+}
 async function restore() {
   const t0 = performance.now();
   const { slot } = await api.storage.session.get("slot");
@@ -188,44 +238,39 @@ async function restore() {
   let why = "no slot";
   if (slot) {
     try {
-      switch (slot.variant) {
-        case "plain-session":
-          k = unhex(slot.urk);
-          break;
-        case "split-offscreen": {
-          const r = await toOffscreen({ op: "getShare" });
-          if (r?.share) k = xor(unhex(slot.a), unhex(r.share));
-          else why = `share B unavailable: ${JSON.stringify(r)}`;
-          break;
+      if (slot.variant === "plain-session") {
+        k = fromStore(slot.urk);
+      } else if (slot.variant === "memory-keepalive" || slot.variant === "split-memory") {
+        why = await failClosed("in-memory part lost with the previous background instance");
+      } else {
+        let hold = null;
+        if (slot.variant === "split-offscreen") {
+          const r = await toOffscreen({ op: "getHold" });
+          hold = r?.b ? r : null;
+          if (!hold) why = `share B unavailable: ${r?.error ?? "empty"}`;
+        } else if (slot.variant === "split-idb") {
+          hold = (await idbGet("hold")) ?? null;
+          if (!hold) why = "no share B in IndexedDB";
         }
-        case "split-idb": {
-          const b = await idbGet("shareB");
-          if (b) k = xor(unhex(slot.a), b);
-          else why = "no share B in IndexedDB";
-          break;
+        const a = fromStore(slot.a);
+        if (hold && !ctEqual(fromStore(slot.holdId), hold.holdId)) why = "hold id mismatch";
+        else if (hold && a) {
+          const cand = xor(a, hold.b);
+          if (ctEqual(await holdCheck(cand), fromStore(slot.check))) k = cand;
+          else {
+            wipe(cand);
+            why = "check value mismatch";
+          }
         }
-        case "split-memory":
-        case "wrap-memory":
-          why = "in-memory part lost with the previous background instance";
-          break;
-        case "wrap-offscreen": {
-          const r = await toOffscreen({ op: "unwrap", iv: slot.iv, ct: slot.ct });
-          if (r?.urk) k = unhex(r.urk);
-          else why = `offscreen unwrap failed: ${JSON.stringify(r)}`;
-          break;
-        }
-        case "wrap-idb": {
-          const key = await idbGet("wrapKey");
-          if (key) k = await open(key, slot.iv, slot.ct);
-          else why = "no wrapping key in IndexedDB";
-          break;
-        }
+        wipe(a, hold?.b);
+        if (!k) why = await failClosed(why);
       }
     } catch (e) {
-      why = `error: ${e}`;
+      why = await failClosed(`error: ${e}`);
     }
   }
   urk = k;
+  ({ idle_lock_s: idleLockAfterS = 0 } = await api.storage.session.get("idle_lock_s"));
   restoreInfo = {
     state: k ? "unlocked" : "locked",
     variant: slot?.variant ?? null,
@@ -233,10 +278,119 @@ async function restore() {
     restoreMs: performance.now() - t0,
     sinceScriptStartMs: performance.now() - T_SCRIPT,
   };
-  // A slot that cannot be completed is useless; leave it for the runner to
-  // inspect (E-01 must delete it and the other half instead).
 }
 const restored = restore();
+
+// --- PIN slot (08 §10.1 / spec §11.2), peppered where a holder exists --------
+//
+// The PIN slot lives in storage.session: AES-GCM(K_pin, URK) with a failure
+// counter; 5 failures delete it (spec). It survives a background restart, so
+// "background died" means locked + PIN re-unlock, not master password.
+//
+//   Chrome (split-offscreen):  K_pin = HKDF-SHA-512(ikm = KDF(PIN, salt),
+//       salt = pepper, info = "passreach/v1/pin-unlock"). The 32-byte pepper
+//       exists only in the offscreen document, which does the HKDF step itself
+//       and counts unconfirmed derivations; storage.session alone (slot + PIN
+//       slot) therefore cannot be brute-forced offline.
+//   Firefox and the Chrome store fallback (memory-keepalive): no memory place
+//       outlives the background, so there is no pepper: salt = empty. This is
+//       the plain spec design (Argon2id(PIN) only); offline guessing against a
+//       storage.session dump is bounded by Argon2id alone.
+
+async function pinIkm(pin, salt) {
+  const base = await crypto.subtle.importKey("raw", enc(pin.normalize("NFKC")), "PBKDF2", false, ["deriveBits"]);
+  return new Uint8Array(
+    await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: PIN_ITERATIONS }, base, 256),
+  );
+}
+const aesKey = (raw) => crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
+
+// Returns the AES-GCM key or { error } (pepper gone or attempts exhausted).
+async function pinKey(pin, s) {
+  const ikm = await pinIkm(pin, fromStore(s.salt));
+  if (s.pepperHolder === "offscreen") {
+    const r = await toOffscreen({ op: "pinDerive", id: fromStore(s.pepperId), ikm }, [ikm.buffer]);
+    if (!r?.k) return { error: r?.error ?? "no pepper" };
+    const key = await aesKey(r.k);
+    wipe(r.k);
+    return { key };
+  }
+  const hk = await crypto.subtle.importKey("raw", ikm, "HKDF", false, ["deriveBits"]);
+  wipe(ikm);
+  const raw = new Uint8Array(
+    await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-512", salt: new Uint8Array(0), info: PIN_INFO }, hk, 256),
+  );
+  const key = await aesKey(raw);
+  wipe(raw);
+  return { key };
+}
+
+async function pinSet(pin) {
+  if (!urk) throw new Error("locked");
+  const { slot } = await api.storage.session.get("slot");
+  const holder = slot?.variant === "split-offscreen" ? "offscreen" : "none";
+  const s = { variant: slot.variant, pepperHolder: holder, salt: toStore(rand(16)), iterations: PIN_ITERATIONS, failures: 0 };
+  if (holder === "offscreen") {
+    const r = await toOffscreen({ op: "pepperNew" });
+    if (!r?.id) throw new Error(`pepperNew: ${JSON.stringify(r)}`);
+    s.pepperId = toStore(r.id);
+  }
+  const { key, error } = await pinKey(pin, s);
+  if (!key) throw new Error(`pinSet: ${error}`);
+  const iv = rand(12);
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: PIN_AAD }, key, urk));
+  await api.storage.session.set({ pin_slot: { ...s, iv: toStore(iv), ct: toStore(ct) } });
+  return { ok: true, pepperHolder: holder, oracle: { pinCtHex: hex(ct) } };
+}
+
+async function pinUnlock(pin) {
+  const t0 = performance.now();
+  const { pin_slot: s } = await api.storage.session.get("pin_slot");
+  if (!s) return { ok: false, why: "no PIN slot: master password" };
+  // Count the attempt before trying it, so that killing the background in
+  // the middle does not give a free guess.
+  const failures = (s.failures ?? 0) + 1;
+  if (failures > PIN_MAX_FAILURES) {
+    await dropPinSlot();
+    return { ok: false, why: "too many attempts: master password" };
+  }
+  await api.storage.session.set({ pin_slot: { ...s, failures } });
+  const { key, error } = await pinKey(pin, s);
+  if (!key) {
+    await dropPinSlot();
+    return { ok: false, why: `PIN path closed (${error}): master password` };
+  }
+  let k;
+  try {
+    k = new Uint8Array(
+      await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromStore(s.iv), additionalData: PIN_AAD }, key, fromStore(s.ct)),
+    );
+  } catch {
+    if (failures >= PIN_MAX_FAILURES) await dropPinSlot();
+    return { ok: false, why: "wrong PIN", failures, ms: performance.now() - t0 };
+  }
+  if (s.pepperHolder === "offscreen") await toOffscreen({ op: "pinOk" });
+  await api.storage.session.set({ pin_slot: { ...s, failures: 0 } });
+  const oracle = await unlockWith(k, s.variant, idleLockAfterS);
+  return { ok: true, oracle, ms: performance.now() - t0 };
+}
+async function dropPinSlot() {
+  await api.storage.session.remove("pin_slot");
+  if (await offscreenClient()) await toOffscreen({ op: "wipePepper" });
+}
+
+// --- Firefox system-lock substitute -----------------------------------------
+//
+// Firefox's idle API never reports "locked" (see RESULTS.md), so while the
+// vault is unlocked the detection interval is short and "idle" locks it.
+// E-01 default: 60 s or the user's setting. The spike sets it per unlock.
+let idleLockAfterS = 0;
+api.idle?.onStateChanged?.addListener((state) => {
+  if (urk && idleLockAfterS && (state === "idle" || state === "locked")) {
+    api.storage.session.set({ idle_lock_event: { state, at: Date.now(), instance: INSTANCE } });
+    idleLock();
+  }
+});
 
 // --- Observation helpers ----------------------------------------------------
 
@@ -251,9 +405,13 @@ api.runtime.onSuspend?.addListener(() => {
 });
 
 api.runtime.onInstalled.addListener((d) => {
-  api.storage.session.set({ installed: { reason: d.reason, previousVersion: d.previousVersion ?? null, at: Date.now() } });
-  api.storage.local.set({ installed: { reason: d.reason, previousVersion: d.previousVersion ?? null, at: Date.now() } });
+  const rec = { reason: d.reason, previousVersion: d.previousVersion ?? null, at: Date.now() };
+  api.storage.session.set({ installed: rec });
+  api.storage.local.set({ installed: rec });
+  // Orphan cleanup: a share B in IndexedDB without its storage.session half.
+  idbDel("hold");
 });
+api.runtime.onStartup?.addListener(() => idbDel("hold"));
 
 api.alarms.onAlarm.addListener(async (alarm) => {
   const { alarm_log = [] } = await api.storage.session.get("alarm_log");
@@ -261,24 +419,15 @@ api.alarms.onAlarm.addListener(async (alarm) => {
   await api.storage.session.set({ alarm_log });
 });
 
-api.runtime.onConnect.addListener((port) => {
-  openPorts.add(port);
-  port.onMessage.addListener((m) => port.postMessage({ echo: m, instance: INSTANCE }));
-  port.onDisconnect.addListener(() => openPorts.delete(port));
-});
-
 // A task that runs without extension API calls (timers only), or one that
-// calls the storage API every `apiEveryMs`, to see what each does to the
-// background lifetime. Start and end are written to storage.session.
+// calls the storage API every `apiEveryMs`.
 function longTask(id, ms, apiEveryMs) {
   const t0 = Date.now();
   api.storage.session.set({ [`long_${id}`]: { started: t0, instance: INSTANCE, done: null } });
   let ticks = 0;
   const tick = async () => {
     if (Date.now() - t0 >= ms) {
-      await api.storage.session.set({
-        [`long_${id}`]: { started: t0, instance: INSTANCE, done: Date.now(), ticks },
-      });
+      await api.storage.session.set({ [`long_${id}`]: { started: t0, instance: INSTANCE, done: Date.now(), ticks } });
       return;
     }
     ticks += 1;
@@ -289,9 +438,8 @@ function longTask(id, ms, apiEveryMs) {
 }
 
 async function quota() {
-  const res = { QUOTA_BYTES: api.storage.session.QUOTA_BYTES ?? null, steps: [] };
-  await api.storage.session.remove(Object.keys(await api.storage.session.get(null)).filter((k) => k.startsWith("q_")));
-  const chunk = "x".repeat(1024 * 1024 - 64); // ~1 MiB of JSON per key
+  const res = { QUOTA_BYTES: api.storage.session.QUOTA_BYTES ?? null };
+  const chunk = "x".repeat(1024 * 1024 - 64);
   let i = 0;
   for (; i < 40; i++) {
     try {
@@ -307,29 +455,70 @@ async function quota() {
   return res;
 }
 
+// Test-only: corrupt one half, to show that restore fails closed.
+async function tamper(what) {
+  const { slot } = await api.storage.session.get("slot");
+  if (what === "shareA") {
+    await api.storage.session.set({ slot: { ...slot, a: toStore(rand(32)) } });
+  } else if (what === "holdB" || what === "holdId") {
+    if (slot.variant === "split-offscreen") return toOffscreen({ op: "tamper", what });
+    const h = await idbGet("hold");
+    if (what === "holdB") h.b = rand(32);
+    else h.holdId = rand(16);
+    await idbPut("hold", h);
+  } else if (what === "closeOffscreen") {
+    await api.offscreen.closeDocument();
+  }
+  return { ok: true };
+}
+
 // --- Message router (extension pages only) ----------------------------------
 
 const ownOrigin = api.runtime.getURL("");
 async function handle(msg) {
+  // Every message waits for the restore, so that a failing restore cannot
+  // wipe a fresh unlock that raced it.
+  await restored;
+  api.storage.session.set({ last_activity: Date.now() });
   switch (msg.op) {
     case "ping":
       return { instance: INSTANCE, bootAt: BOOT_AT, uptimeMs: Date.now() - BOOT_AT, hasOffscreen: HAS_OFFSCREEN };
     case "unlock":
-      return unlock(msg.variant);
-    case "lock":
-      await lock();
+      return unlockWith(rand(32), msg.variant, msg.idleLockS ?? 0);
+    case "idleLock":
+      await idleLock();
       return { ok: true };
-    case "status":
-      await restored;
+    case "lock":
+      await fullLock();
+      return { ok: true };
+    case "status": {
+      const { slot, pin_slot } = await api.storage.session.get(["slot", "pin_slot"]);
       return {
         instance: INSTANCE,
         bootAt: BOOT_AT,
         unlocked: urk !== null,
-        urkHex: urk ? hex(urk) : null,
+        oracle: { urkHex: urk ? hex(urk) : null },
+        variant: slot?.variant ?? null,
+        idleLockS: idleLockAfterS,
         restore: restoreInfo,
+        slotPresent: Boolean(slot),
+        pinSlotPresent: Boolean(pin_slot),
+        keepalive: keepalive !== null,
         counter: globalThis.f03gCounter,
         openPorts: openPorts.size,
       };
+    }
+    case "holdState":
+      return {
+        offscreen: (await offscreenClient()) ? await toOffscreen({ op: "ping" }) : null,
+        idbHold: (await idbGet("hold")) !== undefined,
+      };
+    case "pinSet":
+      return pinSet(msg.pin);
+    case "pinUnlock":
+      return pinUnlock(msg.pin);
+    case "tamper":
+      return tamper(msg.what);
     case "bump":
       globalThis.f03gCounter += 1;
       return { counter: globalThis.f03gCounter, instance: INSTANCE };
@@ -351,32 +540,49 @@ async function handle(msg) {
       await idbPut("marker_idb", msg.idb);
       return { ok: true };
     case "offscreenCreate":
-      return { created: await ensureOffscreen(msg.reason) };
+      await ensureOffscreen(msg.reason);
+      return { ok: true };
     case "offscreenClose":
-      if ((await offscreenContexts()).length > 0) await api.offscreen.closeDocument();
+      if (await offscreenClient()) await api.offscreen.closeDocument();
       return { ok: true };
-    case "offscreenPing":
-      return toOffscreen({ op: "ping" });
-    case "idbHasKey":
+    case "idleApi":
       return {
-        hasKey: (await idbGet("wrapKey")) !== undefined || (await idbGet("shareB")) !== undefined,
+        present: Boolean(api.idle),
+        state: api.idle ? await api.idle.queryState(15) : null,
+        setDetectionInterval: typeof api.idle?.setDetectionInterval,
       };
-    case "reload":
-      setTimeout(() => api.runtime.reload(), 50);
-      return { ok: true };
     default:
       throw new Error(`unknown op ${msg.op}`);
   }
 }
 
+// One-shot messages (a broadcast to every extension page: never put a secret
+// such as the PIN into one; the runner uses the port for that).
 api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  if (msg?.target === "offscreen") return false; // for the offscreen document
-  // Only this extension's own pages (a content script's sender.url is the web
-  // page's URL). The probe page runs in a tab, so sender.tab is not checked.
   if (sender.id !== api.runtime.id || !String(sender.url ?? "").startsWith(ownOrigin)) {
     sendResponse({ error: "sender not allowed" });
     return false;
   }
   handle(msg).then(sendResponse, (e) => sendResponse({ error: String(e?.stack ?? e) }));
   return true;
+});
+
+// Port: point to point between one extension page and the background.
+api.runtime.onConnect.addListener((port) => {
+  if (port.sender?.id !== api.runtime.id || !String(port.sender?.url ?? "").startsWith(ownOrigin)) {
+    port.disconnect();
+    return;
+  }
+  openPorts.add(port);
+  port.onMessage.addListener((m) => {
+    if (m?.rpc === undefined) {
+      port.postMessage({ echo: m, instance: INSTANCE });
+      return;
+    }
+    handle(m.msg).then(
+      (reply) => port.postMessage({ rpc: m.rpc, reply }),
+      (e) => port.postMessage({ rpc: m.rpc, reply: { error: String(e?.stack ?? e) } }),
+    );
+  });
+  port.onDisconnect.addListener(() => openPorts.delete(port));
 });
