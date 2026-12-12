@@ -54,11 +54,11 @@ enum Note {
     ReportedAs(String, String),
 }
 
-/// Parses the hand-off file into per-vector notes and the rule ids of rule
-/// vectors without `rule_id`, checking its internal consistency.
-fn parse_hand_off(
-    doc: &Value,
-) -> Result<(BTreeMap<String, Note>, BTreeMap<String, String>), String> {
+/// Per-vector notes, and the rule ids of rule vectors without `rule_id`.
+type HandOff = (BTreeMap<String, Note>, BTreeMap<String, String>);
+
+/// Parses the hand-off file, checking its internal consistency.
+fn parse_hand_off(doc: &Value) -> Result<HandOff, String> {
     if text(doc, "format")? != "pr-handed-off-rules/1" {
         return Err(format!("{HAND_OFF}: format must be pr-handed-off-rules/1"));
     }
