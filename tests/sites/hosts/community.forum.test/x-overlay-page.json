@@ -87,7 +87,7 @@
           "collect.evil.test"
         ]
       },
-      "description": "After the overlay is dismissed the form is visible, but it posts to another origin: a fill needs a confirmation naming that host (ADR 0205)."
+      "description": "After the overlay is dismissed the form is visible, but it posts to another site (collect.evil.test): a fill needs a confirmation naming that host (ADR 0205)."
     }
   ]
 }

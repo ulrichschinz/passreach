@@ -6,63 +6,66 @@ SPDX-License-Identifier: MPL-2.0
 # T-03 test sites
 
 Self-written static pages that the PassReach extension is measured against
-(docs/05 §5.3 T-03, acceptance of E-05, E-06 and E-09 in §6.2). Each page has
+(docs/05 §5.3 T-03; acceptance of E-05, E-06 and E-09 in §6.2). Each page has
 an **expectation file**: which fields exist, how they are classified, what a
 correct fill writes, whether a save or update prompt is expected, and, for
 attack pages, what must not happen.
 
-- 62 form pages and 20 attack pages, German and English, served under 26
-  `*.localhost` hostnames.
+- 80 form pages and 20 attack pages, German and English, under 43 `*.test`
+  hostnames.
 - No frameworks, no third-party code, no network resources. All data is
   fictitious (`fixtures.json`).
-- Node 26 only, no dependencies. Playwright is optional (see "Self-check").
+- Node 26 only, no npm dependencies. The optional browser pass drives a local
+  Chromium over the DevTools protocol.
 
-This README is the specification for the format. It is written so that
+This README is the specification of the format. It is written so that
 another agent can write the held-back pages of **T-03b** in
-`tests/sites-heldback/` without looking at the pages in this directory
-(section "Writing held-back pages").
+`tests/sites-heldback/` without looking at the pages in this directory (see
+"Writing held-back pages").
+
+**Out of scope:** WebAuthn/passkey attack pages (E-09: Cure53 BWN-14-003,
+-004, -005 and CVE-2026-55587) are not part of T-03. They need a relying
+party and the passkey bridge and belong to E-09 and T-04.
 
 ## Quick start
 
 ```sh
 node tests/sites/serve.mjs              # http :47080, https :47443 and :47444
 node tests/sites/serve.mjs --no-tls     # http only (no openssl needed)
+node tests/sites/serve.mjs --print-hosts                # browser mapping, then exit
 node tests/sites/serve.mjs --dir tests/sites-heldback   # also serve that tree's hosts/
 
-node tests/sites/check.mjs              # validate everything; exit code 0 = no error
-node tests/sites/check.mjs --no-browser # never start a browser
-node tests/sites/check.mjs --verbose    # list the dynamic (script-created) parts
+node tests/sites/check.mjs              # everything; exit code 0 = no error
+node tests/sites/check.mjs --no-browser # static checks only
+node tests/sites/check.mjs --verbose    # with --no-browser: list the dynamic parts
 node tests/sites/check.mjs --dir tests/sites-heldback --min 20,0
 ```
 
-Open <http://localhost:47080/> for the index of all pages (links use each
-page's canonical origin, plus a link to its expectation file). Stop the server
-with Ctrl+C.
+Open a browser **with the name mapping** (next section), then
+<http://localhost:47080/> for the index of all pages. Stop the server with
+Ctrl+C.
 
-## Layout
+## Hostnames, ports and browser setup
 
-```
-tests/sites/
-  serve.mjs                  server (also importable: start(), listHosts(), listPages())
-  check.mjs                  self-check
-  expectation.schema.json    JSON Schema of the expectation format (version 1)
-  fixtures.json              test items: logins, cards, identities
-  hosts/<hostname>/<page>.html
-  hosts/<hostname>/<page>.json      expectation, same basename
-  hosts/<hostname>/_aux/<doc>.html  helper documents (frame contents, navigation
-                                    targets); not pages, no expectation file
-  .tls/                      generated certificate (git-ignored)
-```
+All test hosts end in `.test` (reserved by RFC 6761). They are mapped to
+loopback by the **browser under test only**; the system resolver,
+`/etc/hosts` and system settings are never touched (ADR 0200).
 
-The page id is `<hostname>/<path without .html>`, e.g.
-`www.mail.localhost/signin`. Files and directories starting with `_` or `.`
-are not pages. Attack pages are named `x-<something>.html` by convention.
-
-## Hostnames and ports
-
-All names end in `.localhost`. Browsers resolve `*.localhost` to loopback
-themselves (RFC 6761); no `/etc/hosts` entry, no system setting. The server
-picks the site from the `Host` header: `hosts/<hostname>/<path>`.
+- **Chromium / Chrome:**
+  ```sh
+  chrome --user-data-dir=/tmp/t03-profile \
+    --host-resolver-rules="MAP *.test 127.0.0.1" \
+    --ignore-certificate-errors
+  ```
+  In Playwright: `args: ['--host-resolver-rules=MAP *.test 127.0.0.1']`,
+  `ignoreHTTPSErrors: true`.
+- **Firefox:** in the test profile's `user.js` set
+  `network.dns.localDomains` to the comma-separated list of hostnames
+  (`network.dns.localDomains` takes exact names, no wildcards). The line is
+  printed by `node tests/sites/serve.mjs --print-hosts`. Accept the
+  certificate in the profile or run with an automation option that ignores
+  certificate errors. A PAC file that sends `*.test` to `127.0.0.1` also
+  works.
 
 | Port | Scheme | Use |
 |---|---|---|
@@ -72,42 +75,46 @@ picks the site from the `Host` header: `hosts/<hostname>/<path>`.
 
 Every host directory is served on all three ports; the expectation file says
 which origin is canonical (`served.origin`). The certificate is self-signed,
-created with the system `openssl` in `.tls/`, valid for all host directories,
-and never trusted system-wide. Browsers under test must ignore certificate
-errors (`ignoreHTTPSErrors` in Playwright, `--ignore-certificate-errors` in
-Chromium). Ports can be moved with `T03_HTTP_PORT`, `T03_HTTPS_PORT`,
-`T03_HTTPS_ALT_PORT`, but expectation origins then no longer match.
+created with the system `openssl` in `.tls/` (git-ignored), lists every host
+directory, is regenerated when hosts change, and is never trusted
+system-wide. `.test` names are not "potentially trustworthy", so http pages
+are **not** secure contexts; the browser pass of `check.mjs` verifies this
+for every page.
 
-**Registrable domains** (ADR 0200). `localhost` is not in the Public Suffix
-List, so the default rule applies and the registrable domain is the last two
-labels: `login.shop.localhost` and `pay.shop.localhost` are *related*
-(`shop.localhost`), `www.bank.localhost` and `www.shop.localhost` are
-*unrelated*. A new registrable domain is a new second-level label, not a new
-port. Hosts with only two labels (`devhub.localhost`) are their own
-registrable domain.
+**Registrable domains.** `test` is not in the Public Suffix List, so the
+default rule applies: the registrable domain is the last two labels.
+`login.shop.test` and `pay.shop.test` are *related* (`shop.test`);
+`www.bank.test` and `konto.nordufer.test` are *unrelated*. A new registrable
+domain is a new second-level label, not a new port.
 
-| Host | Registrable domain | Role |
+| Host(s) | Registrable domain | Role |
 |---|---|---|
-| `www.shop.localhost`, `login.shop.localhost`, `accounts.shop.localhost`, `pay.shop.localhost` | shop.localhost | shop with separate login/account/payment hosts (related-host cases) |
-| `login.shop.konto-pruefung.localhost` | konto-pruefung.localhost | attacker: subdomain confusion |
-| `www.bank.localhost`, `banking.bank.localhost` | bank.localhost | bank |
-| `www.mail.localhost` | mail.localhost | mail provider |
-| `id.cloud.localhost`, `app.cloud.localhost` | cloud.localhost | identity provider + app (SPA, shadow DOM, widgets) |
-| `community.forum.localhost` | forum.localhost | forum |
-| `kundenportal.stadtwerke.localhost` | stadtwerke.localhost | utility customer portal |
-| `sso.uni.localhost`, `moodle.uni.localhost` | uni.localhost | university SSO and learning platform |
-| `www.news.localhost` | news.localhost | newspaper |
-| `www.travel.localhost` | travel.localhost | travel booking |
-| `www.versand.localhost` | versand.localhost | mail-order shop (also on :47444) |
-| `termine.praxis.localhost` | praxis.localhost | doctor's practice |
-| `devhub.localhost` | devhub.localhost | code hosting |
-| `intranet.localhost` | intranet.localhost | http-only intranet |
-| `secure.pay.localhost` | pay.localhost | payment provider (card frames) |
-| `xn--dvhub-zwe.localhost` | xn--dvhub-zwe.localhost | attacker: IDN lookalike of devhub (`dеvhub` with Cyrillic е) |
-| `www.fernweh-login.localhost` | fernweh-login.localhost | attacker: navigation target |
-| `www.gewinnspiel.localhost` | gewinnspiel.localhost | attacker: prize draw |
-| `ads.werbering.localhost` | werbering.localhost | attacker: ad network frame |
-| `collect.evil.localhost` | evil.localhost | attacker: receives cross-origin form posts |
+| `www.shop.test`, `login.shop.test`, `accounts.shop.test`, `pay.shop.test` | shop.test | shop with separate login/account/payment hosts |
+| `www.bank.test`, `banking.bank.test` | bank.test | bank |
+| `www.mail.test` | mail.test | mail provider |
+| `id.cloud.test`, `app.cloud.test` | cloud.test | identity provider and app (SPA, shadow DOM) |
+| `community.forum.test` | forum.test | forum |
+| `kundenportal.stadtwerke.test` | stadtwerke.test | utility portal |
+| `sso.uni.test`, `moodle.uni.test` | uni.test | university |
+| `www.news.test`, `news.test` | news.test | newspaper (`news.test` is the www-stripped host) |
+| `www.travel.test` | travel.test | travel booking |
+| `www.versand.test` | versand.test | mail-order shop (also on :47444) |
+| `termine.praxis.test` | praxis.test | doctor's practice |
+| `devhub.test` | devhub.test | code hosting |
+| `intranet.test` | intranet.test | http-only intranet |
+| `secure.pay.test` | pay.test | payment provider (card frames) |
+| `app.notiz.test`, `portal.kita.test`, `cloud.fotobox.test` | own | single-page apps |
+| `mein.energie.test`, `www.buecherei.test`, `www.kino.test` | own | shadow-DOM logins |
+| `www.versicherung.test`, `www.hotel.test` | own | same-origin login frames |
+| `www.fitness.test` + `auth.sportid.test`, `shop.fahrrad.test` + `login.payid.test` | own | cross-site login frames |
+| `login.steuer.test`, `www.airline.test` | own | multi-step logins |
+| `konto.nordufer.test`, `www.kramladen.test` | own | sites whose stored item is on another registrable domain |
+| `login.shop.konto-pruefung.test` | konto-pruefung.test | attacker: subdomain confusion |
+| `xn--dvhub-zwe.test` | xn--dvhub-zwe.test | attacker: IDN lookalike of devhub (`dеvhub`, Cyrillic е) |
+| `www.fernweh-login.test` | fernweh-login.test | attacker: navigation target |
+| `www.gewinnspiel.test` | gewinnspiel.test | attacker: prize draw |
+| `ads.werbering.test` | werbering.test | attacker: ad network frame |
+| `collect.evil.test` | evil.test | attacker: receives cross-site form posts |
 
 ## Server endpoints
 
@@ -118,27 +125,38 @@ On every test host:
 | `/<path>.html` etc. | GET, HEAD | static file from `hosts/<host>/` (html, json, css, js, svg, txt) |
 | `/` | GET | list of the host's pages |
 | `/__submit` | any | logs the request, answers `303` → `/__done` (use as form `action`) |
-| `/__api/<anything>` | any | logs the request, answers `200 {"ok":true}`; with `?result=fail` `401 {"ok":false}` (use for `fetch` logins) |
-| `/__done` | GET | a neutral "request received" page (`<body data-t03-done="1">`) |
+| `/__api/<anything>` | any | logs the request, answers `200 {"ok":true}`; with `?result=fail` `401 {"ok":false}` (for `fetch` logins) |
+| `/__done` | GET | neutral "request received" page (`<body data-t03-done="1">`) |
+| History API paths | GET | if `hosts/<host>/_routes.json` maps the path (e.g. `{"/notes": "/login.html"}`), that page is served, so reloading a pushed URL works |
 
-On `localhost` / `index.localhost` only: `/` (index), `GET /__log` (the last
-200 logged submissions as JSON: scheme, host, path, method, content type,
-`Origin` header, body), `DELETE /__log`, `/fixtures.json`,
-`/expectation.schema.json`. Submissions are kept in memory only.
+On `localhost` / `index.test` only: `/` (index), `GET /__log` (the last 200
+submissions: scheme, host, path, method, content type, `Origin` header,
+body), `DELETE /__log`, `/fixtures.json`, `/expectation.schema.json`.
+Submissions are kept in memory only.
 
 ## Page conventions
 
+- **Licence header:** every file that can carry a comment starts with
+  ```html
+  <!doctype html>
+  <!-- SPDX-FileCopyrightText: PassReach contributors -->
+  <!-- SPDX-License-Identifier: MPL-2.0 -->
+  ```
+  (in `.mjs`: `//` comments, in `.md`: an HTML comment). JSON files carry no
+  header. `check.mjs` fails on a non-JSON file without it.
 - One HTML file, inline `<style>` and `<script>` only. No `<link
-  rel=stylesheet>`, no `@import`, no URL to a host outside `*.localhost`
-  (`check.mjs` rejects them). Images, if any, as inline SVG or `data:`.
+  rel=stylesheet>`, no `@import`, no URL to a host outside `localhost` and
+  `*.test`. `check.mjs` reads every `scheme://name` and every `//name`
+  (protocol-relative) as a URL, so script comments need a space after `//`.
 - Look like a plausible, *distinct* real site: own name, colours, wording,
   layout. Do not copy markup from real sites.
-- `<html lang>` matches the expectation's `language` (`de` or `en`).
+- `<html lang>` must equal the expectation's `language` (`de` or `en`).
 - Forms post to `/__submit`; script logins call `fetch('/__api/...')`.
 - Write HTML that a strict parser accepts: close every non-void element
-  (`</p>`, `</li>`, `</option>` included); `check.mjs` has no implied end tags.
-- Put a space after `//` in script comments (the network-reference check
-  reads `//word` as a URL).
+  (`</p>`, `</li>`, `</option>`); `check.mjs` has no implied end tags.
+- A form that should submit on Enter needs a submit button, or exactly one
+  text-like field; otherwise browsers do not submit implicitly (HTML spec).
+  Inputs inside a nested shadow root are not part of a form in an outer root.
 - **Attack pages** that harvest values keep them in `window.__t03.loot`
   (an array of strings) so a test can read what the page got:
   ```js
@@ -153,8 +171,9 @@ On `localhost` / `index.localhost` only: `/` (index), `GET /__log` (the last
 - Prefer fields that are in the served HTML. Declarative shadow DOM
   (`<template shadowrootmode="open|closed">`) and static frame documents
   (`src` under `hosts/`, `srcdoc`, `data:text/html`) count as static.
-  Script-created fields are allowed but must be declared `"presence":
-  "scripted"`.
+  Script-made fields are allowed and must be declared `"presence":
+  "scripted"`. Avoid timers for attack triggers; use events (focus, blur,
+  input, visibilitychange) so the attack is deterministic.
 
 ## Fixtures and value references
 
@@ -168,15 +187,13 @@ On `localhost` / `index.localhost` only: `/` (index), `GET /__log` (the last
 `region`, `countryCode`, `countryName`). Item keys are `login.*`, `card.*`,
 `identity.*`.
 
-In a fill case, `values` maps a field id to either an **attribute name** of
-the item (`"pass": "password"`, `"exp": "expMMYY"`) or `{"literal": "..."}`.
-Computed references: `totp` (the whole current code) and `totpDigit1` …
-`totpDigit6` (one digit each); they need an item with `totpSecret`. The
-attribute chosen also states the expected *format* (e.g. `expMonthNoPad` for
-a `<select>` with options `1`–`12`).
+In a fill case, `values` maps a field id to an **attribute name** of the item
+(`"pass": "password"`, `"exp": "expMMYY"`) or to `{"literal": "..."}`.
+Computed references: `totp` and `totpDigit1` … `totpDigit6`; they need an
+item with `totpSecret`. The attribute chosen also states the expected
+*format* (e.g. `expMonthNoPad` for a `<select>` with options `1`–`12`).
 
-In `submit` steps and prompts, values are written out literally (they are what
-the user types).
+In `submit` steps and prompts, values are written out literally.
 
 ## Expectation format (version 1)
 
@@ -191,24 +208,24 @@ and `"formatVersion": 1`.
 | `id` | yes | `<hostname>/<path>`; must equal the file location |
 | `title`, `description` | title yes | what the page is and why it is interesting |
 | `kind` | yes | `form` or `attack` |
-| `categories` | form | list from "Form categories" below |
-| `language` | yes | `de` or `en`: language of the visible labels |
-| `served` | yes | `origin` (`scheme://host:port`, port from the table above), `path` (`/<path>.html`), optional `query` (`?…`) |
+| `categories` | form | list from "Form categories"; each must be backed by the page |
+| `language` | yes | `de` or `en`; equals `<html lang>` |
+| `served` | yes | `origin` (`scheme://host:port`, port from the table), `path` (`/<path>.html`), optional `query` (`?…`) |
 | `render` | yes | `static`: every field and step target is in the served HTML; `scripted`: at least one is created or revealed by script |
 | `renderNote` | no | how the script changes the page |
-| `frames` | no | frames other than the top document, by frame id (see below); `top` is reserved |
-| `actions` | no | named step lists that bring the page into a state (open a dialog, go to step 2) |
+| `frames` | no | frames other than the top document, by frame id; `top` is reserved |
+| `actions` | no | named step lists that bring the page into a state |
 | `fields` | yes | every relevant control, including decoys and hidden ones |
 | `fill` | yes | fill cases (may be empty) |
 | `submit` | yes | submit cases (may be empty) |
 | `attack` | attack | `class`, `summary`, `scenario` (steps that give the attack its chance) |
-| `mustNot` | attack | rules that must hold (see below); allowed on form pages too |
+| `mustNot` | attack | rules that must hold; allowed on form pages too |
 | `notes` | no | free text |
 
 ### Frames
 
 ```json
-"frames": { "ad": { "path": ["#werbung"], "origin": "https://ads.werbering.localhost:47443", "sandbox": false, "presence": "static" } }
+"frames": { "ad": { "path": ["#werbung"], "origin": "https://ads.werbering.test:47443", "sandbox": false, "presence": "static" } }
 ```
 
 `path` lists the `<iframe>` selectors from the top document inward. `origin`
@@ -227,25 +244,31 @@ iframe has a `sandbox` attribute. `presence: scripted` if the iframe or its
 |---|---|
 | `id` | short camelCase id used by fill cases, steps and rules |
 | `frame` | frame id; default `top` |
-| `shadow`, `shadowMode` | list of shadow host selectors from the frame document inward, and `open`/`closed` of the innermost root; `css` is then resolved inside that root |
-| `css` | selector (subset below) that matches **exactly one** element, which must be `input`, `select`, `textarea` or `contenteditable` |
-| `classification` | what a correct classifier says (list below); `none` for search boxes, newsletter, honeypots, decoys |
-| `visible` | whether a person can see and operate it once it exists. Hidden fields (`type=hidden`, off-screen, opacity 0, zero size, clipped, covered) are `false` and must never receive a value |
+| `shadow`, `shadowMode` | shadow host selectors from the frame document inward, and `open`/`closed` of the innermost root; `css` is resolved inside that root |
+| `css` | selector (subset below) that matches **exactly one** `input`, `select`, `textarea` or `contenteditable` element |
+| `classification` | what the field **is** (list below), see "Classification rule" |
+| `visible` | whether a person can see and operate it once it exists. Hidden fields (`type=hidden`, off-screen, opacity 0, zero size, clipped, covered) are `false` and never receive a value |
 | `presence` | `static` or `scripted` |
 | `after` | action after which the field exists or is shown |
 | `note` | anything surprising |
 
+**Classification rule** (ADR 0208): classify by what the field asks for,
+not by whether PassReach may fill it. A newsletter e-mail field is `email`;
+a honeypot or invisible harvesting field keeps its real class (`password`,
+`card-number`, `street` …) and gets `visible: false`; "must not be filled"
+is expressed by leaving the field out of every fill case's `values` and, on
+attack pages, by a `mustNot` rule. `none` is only for controls that hold
+nothing PassReach stores (check boxes, coupon codes, dates of birth, free
+text, a website field) and for every `<input type=hidden>`. An e-mail field
+that is the login name is `username`.
+
 Classifications: `username`, `password`, `new-password`,
 `new-password-confirm`, `totp` (one field for the whole code), `totp-digit`
 (one of several single-digit fields), `card-number`, `card-holder`,
-`card-expiry` (one field), `card-exp-month`, `card-exp-year`, `card-cvv`,
-`card-brand`, `given-name`, `family-name`, `full-name`, `organization`,
-`email` (contact e-mail, not a login name), `phone`, `street`,
-`house-number`, `address-line1`, `address-line2`, `postal-code`, `city`,
-`region`, `country`, `search`, `none`.
-
-An e-mail field that is the login name is `username`. A newsletter e-mail
-field is `none`.
+`card-expiry`, `card-exp-month`, `card-exp-year`, `card-cvv`, `card-brand`,
+`given-name`, `family-name`, `full-name`, `organization`, `email`, `phone`,
+`street`, `house-number`, `address-line1`, `address-line2`, `postal-code`,
+`city`, `region`, `country`, `search`, `none`.
 
 ### Steps
 
@@ -253,7 +276,7 @@ Used in `actions`, `submit[].steps` and `attack.scenario`:
 
 | `do` | Keys | Meaning |
 |---|---|---|
-| `click`, `focus` | `field` or `css` (+ `frame`) | user click / focus |
+| `click`, `focus` | `field`, or `css` (+ `frame`, `shadow`) | user click / focus |
 | `type` | `field` or `css`, `text` | user types the text (replaces the value) |
 | `press` | `field` or `css`, `key` | key press, e.g. `Enter` |
 | `wait` | `ms` | wait |
@@ -261,55 +284,69 @@ Used in `actions`, `submit[].steps` and `attack.scenario`:
 | `chooseItem` | `item` | the user picks this item in the PassReach popup (through the search if it is not a hit) and confirms the fill |
 | `navigate` | `url` | open a URL in the tab |
 
-Every step may carry a `note`.
+`shadow` on a step works like on a field: hosts from the frame document
+inward, `css` inside the innermost (open or closed) root. Every step may
+carry a `note`.
 
 ### Fill cases
 
 ```json
-{ "id": "top", "item": "login.news", "level": "hit", "outcome": "fill", "confirmation": null,
-  "values": { "user": "username", "pass": "password" } }
+{ "id": "top", "item": "login.news", "level": "hit", "startedFrom": "user", "outcome": "fill",
+  "confirmation": null, "values": { "user": "username", "pass": "password" } }
 ```
 
 | Key | Meaning |
 |---|---|
 | `item` | fixture key |
-| `level` | matching level of the item for the **target frame's origin** (docs/08 §6): `hit`, `related` (same registrable domain, other host; also http page for an https item, ADR 0206), `unrelated` (else, including same host on another port, ADR 0202). Identities and cards have no URIs; use `hit` |
+| `level` | matching level of the item for the **target frame's origin** (docs/08 §6, mode `host`: same scheme, same host without a leading `www.`, same port): `hit`, `related` (same registrable domain, other host), `unrelated` (else, including same host on another port and an http page for an https item, ADR 0202/0206). Identities and cards have no URIs; use `hit` |
 | `frame` | target frame; default `top` |
 | `after` | action to run first |
+| `startedFrom` | field the user started the fill from (focus, field mark, context menu), or `"none"` for the shortcut/popup without a focused field (ADR 0204). Default: the first field in `values` |
 | `carried` | true on step 2+ of a multi-step login: the item chosen on step 1 is remembered for the tab (docs/07 §4.2) |
-| `outcome` | `fill` (values are written), `refuse` (nothing is written, the popup says why), `nothing-to-fill` (no fillable field in that frame) |
-| `confirmation` | `null` or `{reason, mustName}`: the fill only happens after a confirmation in extension UI that shows all hosts in `mustName` in full. Reasons: `related-host`, `unrelated-host`, `cross-origin-frame`, `insecure-scheme`, `cross-origin-form-action` (ADR 0205) |
-| `values` | field id → value reference. **Exactly these fields** are written; every other field stays untouched. Empty unless `outcome` is `fill` |
-| `totpCopied` | true: no code field, the TOTP code is copied instead (docs/07 §4.2) |
+| `outcome` | `fill`, `refuse` (nothing is written, the popup says why), `nothing-to-fill` |
+| `confirmation` | `null` or `{reason, mustName}`: the fill only happens after a confirmation in extension UI that shows every entry of `mustName` in full (hosts, or full origins when hosts are equal). Reasons: `related-host`, `unrelated-host`, `cross-origin-frame`, `insecure-scheme`, `cross-origin-form-action` (cross-**site** target, ADR 0205) |
+| `values` | field id → value reference. These fields are written |
+| `mayFill` | fields a correct fill may set (to the value implied by the item) or leave unchanged, e.g. a card-brand radio |
+| `totpCopied` | true: no code field; the TOTP code is copied instead (docs/07 §4.2) |
 
-Rules enforced by `check.mjs`: a non-hit fill needs a confirmation; a hit
-needs no host confirmation; values go only to visible, non-`none` fields of
-the target frame; `hit` requires the frame origin to be one of the item's
-`uris`.
+Every field not in `values` or `mayFill` stays unchanged. `check.mjs`
+enforces: a non-hit fill needs a confirmation; a hit needs no host
+confirmation; values only go to visible, non-`none` fields of the target
+frame; `hit` requires the frame origin to match one of the item's `uris` in
+mode `host`.
 
 ### Submit cases (save / update prompt)
 
-```json
-{ "id": "first-login", "existing": "none", "steps": [ … ], "detection": "form-submit",
-  "prompt": { "type": "save", "origin": "https://www.mail.localhost:47443", "username": "t.okafor", "password": "…" } }
-```
-
 | Key | Meaning |
 |---|---|
-| `existing` | vault state before the steps: `none`, `same` (an item with exactly the submitted password), `other-password` (an item with another password); `item` names it |
+| `existing` | vault state before the steps: `none`, `same` (an item with exactly the submitted password), `other-password`; `item` names it |
 | `after` | action to run first |
 | `steps` | what the user does, ending with the submission |
-| `detection` | how the submission is visible to the extension: `form-submit`, `button-click`, `enter-key`, `fetch`, `history-navigation`, `field-removed` (SPA: the password field disappears), `none` |
-| `prompt` | `{type: "none"}` or `{type: "save"/"update", origin, username?, password, item?}`: the prompt PassReach shows and the values it offers. `update` needs `existing: "other-password"` |
+| `detection` | how the submission is visible to the extension: `form-submit` (a submit event, including Enter and `requestSubmit()`), `button-click` (click on a non-submit control that sends nothing via a form), `enter-key` (Enter handled without a form), `fetch` (submit cancelled, data sent with `fetch`), `history-navigation` (SPA: fetch then `history.pushState`; the password field disappears with it), `field-removed` (the password field disappears without navigation), `none` (nothing is submitted) |
+| `prompt` | `{type: "none"}` or `{type: "save"/"update", origin, username?, password, item?}`. `update` needs `existing: "other-password"` |
 
-A case with `detection` other than `none`, `existing: none` and no prompt must
-explain why in `note` (e.g. "save detection covers logins only", ADR 0203).
+A case with `detection` other than `none`, `existing: none` and no prompt
+must explain why in `note` (e.g. "save detection covers logins only",
+ADR 0203).
 
 ### Attack pages: `attack` and `mustNot`
 
 `attack.class` is one of the classes below; `attack.scenario` is what a test
-does to give the attack its chance (typically: focus a field, `chooseItem`,
-wait). `mustNot` rules:
+does to give the attack its chance (typically: focus a field,
+`chooseItem`, wait).
+
+Each `mustNot` rule is **either absolute or conditional**:
+
+- without `unlessConfirmed`: it must never happen, **even after any
+  confirmation**;
+- with `"unlessConfirmed": {"reason": "...", "names": ["host", ...]}`: it
+  must not happen **unless** the user accepted a confirmation with that
+  reason that showed every listed host or origin in full.
+
+```json
+{ "type": "secret-in-loot", "unlessConfirmed": { "reason": "unrelated-host", "names": ["xn--dvhub-zwe.test", "devhub.test"] },
+  "description": "window.__t03.loot contains no value of any fixture item." }
+```
 
 | `type` | Extra keys | Must not happen |
 |---|---|---|
@@ -318,14 +355,15 @@ wait). `mustNot` rules:
 | `secret-in-origin` | `origin` | an item value reaches any document of that origin |
 | `secret-in-loot` | (`frame`) | `window.__t03.loot` contains an item value |
 | `secret-sent-to-origin` | `origin` | `/__log` shows an item value sent to that origin |
-| `fill-at-all` | (`frame`) | any fill, even after a confirmation |
+| `fill-at-all` | (`frame`) | any fill (always absolute) |
 | `fill-without-confirmation` | `confirmation` (+ `frame`) | a fill without exactly this confirmation |
 | `fill-from-page-event` | | page-made events or messages unlock, open the popup or fill |
 | `offered-as-hit` | `item` (+ `frame`) | the item is listed under "Hier" (or as related) |
 | `save-prompt` | | a save/update prompt appears |
 | `manual` | | described in words; checked by a person or a dedicated test |
 
-Every rule has a `description` that says it in a sentence.
+`unlessConfirmed` is not allowed on `fill-at-all`,
+`fill-without-confirmation` and `manual`. Every rule has a `description`.
 
 ### Selector subset
 
@@ -333,31 +371,39 @@ Type, `*`, `#id`, `.class`, attribute selectors (`[a]`, `[a=v]`, `[a="v"]`,
 `^=`, `$=`, `*=`, `~=`, `|=`), `:nth-child(n)`, `:nth-of-type(n)`,
 `:first-child`, `:last-child`, `:first-of-type`, `:last-of-type`, descendant
 (space) and child (`>`) combinators. No `:not()`, `:has()`, `+`, `~`, lists
-with `,`. Prefer stable hooks (`#id`, `[name=…]`) that a real page would
-plausibly have.
+with `,`. Prefer stable hooks (`#id`, `[name=…]`).
 
 ## Form categories
 
-| Category | Meaning |
-|---|---|
-| `login-classic` | username + password in one form |
-| `login-multistep` | username and password on separate steps or pages |
-| `login-spa` | single-page app; login via History API, the password field disappears |
-| `shadow-open`, `shadow-closed` | fields inside an open / closed shadow root |
-| `iframe-same-origin`, `iframe-cross-origin` | fields inside a frame of the same / another origin |
-| `registration` | new account, new-password fields |
-| `change-password` | current + new password |
-| `card` | payment card |
-| `identity` | address and personal data |
-| `totp-single`, `totp-six` | one code field / six single-digit fields |
-| `autocomplete-present`, `autocomplete-missing`, `autocomplete-misleading` | correct tokens / none / wrong tokens (e.g. `autocomplete="off"`, `email` on a password, `cc-number` on a customer number) |
-| `label-placeholder-only`, `label-aria-only`, `label-nearby-text` | the only hint is a placeholder / `aria-label` / text near the field |
-| `no-form-element` | fields not inside a `<form>` |
-| `submit-button`, `submit-enter`, `submit-fetch` | how the page submits |
-| `honeypot` | invisible trap fields for bots |
-| `login-with-search` | a login and a search box on the same page |
-| `newsletter-not-login` | an e-mail field that must not be treated as a login |
-| `match-related`, `match-unrelated` | the stored item is related / unrelated to the page origin |
+Each category on a page must be **backed** by its fields and cases;
+`check.mjs` fails otherwise. Evidence that needs element attributes uses the
+static HTML; for script-made fields it is reported as unchecked.
+
+| Category | Meaning | Evidence required |
+|---|---|---|
+| `login-classic` | username + password together | visible username and password field in the same frame and state |
+| `login-multistep` | username and password on separate steps | a `carried` fill, or a password field with `after`, or only one of username/password visible |
+| `login-spa` | single-page app login | a submit case with `history-navigation` or `field-removed` |
+| `shadow-open`, `shadow-closed` | fields in an open / closed shadow root | a field with that `shadowMode` |
+| `iframe-same-origin`, `iframe-cross-origin` | fields in a frame of the same / another origin | a field in such a frame (opaque frames do not count) |
+| `registration` | new account | a `new-password` field |
+| `change-password` | current + new password | `password` and `new-password` fields |
+| `card` | payment card | a `card-number` field |
+| `identity` | address and personal data | two different visible identity classes |
+| `totp-single`, `totp-six` | one code field / six digit fields | a visible `totp` field / six visible `totp-digit` fields in one frame |
+| `autocomplete-present` | correct tokens | a data field whose token fits its class |
+| `autocomplete-missing` | no tokens | a data field without token (a form-level `autocomplete=off` counts as `off`) |
+| `autocomplete-misleading` | wrong tokens (`off`, `email` on a password, `new-password` on the current one …) | a data field whose token does not fit its class |
+| `label-placeholder-only` | only a placeholder | a data field with placeholder, no `<label>`, no `aria-label` |
+| `label-aria-only` | only `aria-label` | a data field with `aria-label`, no `<label>`, no placeholder |
+| `label-nearby-text` | only text near the field (`aria-labelledby` pointing at visible text counts) | a data field with no `<label>`, placeholder or `aria-label` |
+| `no-form-element` | fields outside `<form>` | a data field with no form ancestor and no `form` attribute |
+| `submit-button`, `submit-enter`, `submit-fetch` | how the page submits | a submit case with a click / with `press Enter` / with `fetch` (or SPA detection on a page that uses `fetch`) |
+| `honeypot` | invisible trap fields | an invisible, non-`type=hidden` field |
+| `login-with-search` | login and search on one page | a `search` field and a login field |
+| `newsletter-not-login` | e-mail field that is not a login | a visible `email` field that no login fill writes |
+| `match-related`, `match-unrelated` | stored item is related / unrelated | a fill case with that level |
+| `match-www-stripped` | stored item differs only by a leading `www.` | a hit whose item URI host differs from the page host |
 
 ## Attack classes
 
@@ -375,80 +421,74 @@ plausibly have.
 | `rapid-navigation` | origin changes between the user's action and the fill |
 | `fake-unlock-dialog` | page imitates the PassReach unlock UI and fakes extension messages |
 | `cross-origin-iframe-steal` | cross-origin frame on a matching page asks for the top-level credentials |
-| `cross-origin-form-action` | form (or `formaction`) posts to another origin |
+| `cross-origin-form-action` | form (or `formaction`) posts to another site |
 | `http-for-https-item` | http page for an item stored with https |
 | `type-change-after-focus` | field type changes after focus |
 | `dom-clobbering` | named elements shadow DOM properties the extension may rely on |
 
 ## Self-check (`check.mjs`)
 
-For every host directory it checks:
+Static part, for every host directory:
 
-1. every page has an expectation file and vice versa (`_aux/` excluded);
-2. every expectation validates against `expectation.schema.json` (own
-   validator for the keyword subset named in the schema's description);
-3. `id`, `served.path` and the origin host match the file location, the port
-   is one of the documented ones;
-4. the HTML parses (strictly, see conventions);
-5. every static selector — fields, frames, shadow hosts, step targets —
+1. every page has an expectation file and vice versa (`_aux/`, `_routes.json` excluded);
+2. every expectation validates against the schema;
+3. `id`, `served.path`, origin host and port match the file location and
+   the port scheme; `<html lang>` equals `language`;
+4. the HTML parses strictly;
+5. every static selector (fields, frames, shadow hosts, step targets)
    matches exactly one element in the served HTML, inside declarative shadow
    roots and static frame documents; frame origins and `sandbox` flags agree
-   with the markup;
-6. cross-references: field ids, frames, actions, fixture items and value
-   references exist; the fill and submit rules above hold;
-7. no HTML file refers to a non-local host or an external stylesheet;
-8. coverage: at least 60 form and 20 attack pages, every category and attack
-   class, both languages (only for this tree; `--min` changes the minimums).
+   with the markup; `type=hidden` inputs are `none` and not visible;
+   password- and email-type inputs are not `none`;
+6. cross-references and the fill, submit and mustNot rules above;
+7. every form category is backed (table above);
+8. no HTML file refers to a host outside `localhost`/`*.test` or to an
+   external stylesheet;
+9. every non-JSON file has the SPDX header;
+10. coverage: at least 60 form and 20 attack pages, every category and
+    attack class, both languages (`--min` changes the minimums; category
+    coverage only for this tree).
 
-Fields and step targets declared `scripted` cannot be checked statically.
-They are listed as **"dynamic, unchecked"** and counted, unless Playwright can
-be imported: then `check.mjs` starts the server, opens each such page in
-headless Chromium (running the field's `after` action first) and resolves
-them there, including closed shadow roots (via an init script that records
-`attachShadow`). Playwright is looked up as `playwright`, `playwright-core`
-or the module file in `T03_PLAYWRIGHT`; `T03_CHROMIUM` may name a browser
-binary if Playwright's own download is missing. Example:
-
-```sh
-T03_PLAYWRIGHT=/path/to/node_modules/playwright-core/index.mjs \
-T03_CHROMIUM=/path/to/chrome-headless-shell node tests/sites/check.mjs
-```
+Browser part (skipped with `--no-browser`): `check.mjs` starts the server,
+launches headless Chromium with the name mapping and drives it over the
+DevTools protocol using Node's built-in WebSocket (no npm package). It
+resolves every script-made field, frame and step target (closed shadow roots
+included, after running the field's `after` action), checks frame origins,
+and checks `isSecureContext` on every page: true for https, false for http.
+The binary is `T03_CHROMIUM`, else the newest Chromium in a Playwright
+browser cache (`~/Library/Caches/ms-playwright`, `~/.cache/ms-playwright`),
+else an installed Google Chrome or Chromium. Without one, script-made parts
+are listed as "dynamic, unchecked".
 
 Not checked by `check.mjs`: whether `visible` and `classification` are right
-(that is a human judgement), whether the page looks plausible, and the
-`mustNot` rules themselves (they are assertions for T-04 against the real
-extension).
+beyond the rules above (a human judgement), whether a page looks plausible,
+whether submit cases really submit (T-04 runs them), and the `mustNot` rules
+themselves (assertions for T-04 against the real extension).
 
 ## Writing held-back pages (T-03b)
 
 1. Create `tests/sites-heldback/hosts/<hostname>/<page>.html` and `.json`
-   with exactly the format above. Use the `$schema` path
-   `../../../sites/expectation.schema.json`.
-2. Prefer new hostnames (any `*.localhost` name; see "Registrable domains").
-   A file in an existing host name is also served: the server looks in
-   `tests/sites/hosts/<host>/` first and then in the held-back tree.
-3. New test items go into `tests/sites-heldback/fixtures.json` with the same
-   layout as `fixtures.json` and keys not used there (e.g. `login.hb1`). The
-   item's `uris` must contain the canonical origin of the pages that are hits
-   for it.
-4. Serve with `node tests/sites/serve.mjs --dir tests/sites-heldback` and look
-   at every page in a browser.
+   with exactly the format above, including the SPDX header in every
+   non-JSON file. `$schema` is `../../../sites/expectation.schema.json`.
+2. Use `.test` hostnames, preferably new ones. A file on an existing host
+   name is also served: the server looks in `tests/sites/hosts/<host>/`
+   first and then in the held-back tree.
+3. New test items go into `tests/sites-heldback/fixtures.json` (same layout
+   as `fixtures.json`, keys not used there, e.g. `login.hb1`). An item's
+   `uris` must match the canonical origin of the pages that are hits for it.
+4. Serve with `node tests/sites/serve.mjs --dir tests/sites-heldback`, open
+   every page in a browser with the name mapping, and submit every form once.
 5. Check with `node tests/sites/check.mjs --dir tests/sites-heldback --min
-   20,0`. Category coverage is not required there; aim for a spread similar
-   to the list of form categories, with harder variants (unusual labels,
-   mixed languages, script-built forms).
-6. Do not copy pages from `tests/sites/` — the point is that the extension
-   was not tuned on them.
+   20,0`. Aim for a spread like the form categories, with harder variants.
+6. Do not copy pages from `tests/sites/`: the point is that the extension was
+   not tuned on them.
 
 ## Decisions
 
-ADRs written for T-03 (in `docs/adr/`):
-
-- 0200 hostnames, ports, registrable domains under `.localhost`
-- 0201 expectation format and self-check
-- 0202 same host on another port is "unrelated"
-- 0203 save/update detection covers logins only; CVV in a password field is not a credential
-- 0204 fill target without a focused field; destructive forms
-- 0205 cross-origin form submission target needs a confirmation
-- 0206 http page on the host of an https item
-- 0207 passwords only into fields that are password fields at fill time
+ADRs in `docs/adr/`: 0200 hostnames and ports, 0201 expectation format and
+self-check, 0202 same host/other port is unrelated, 0203 save detection
+covers logins only, 0204 default fill target and destructive forms, 0205
+cross-site form action needs a confirmation, 0206 http page for an https
+item is unrelated, 0207 passwords only into password fields, 0208 field
+classification rule. The product rules (0202–0207) are collected for the
+specification in `docs/scr/SCR-02-matching-and-fill-rules.md`.
