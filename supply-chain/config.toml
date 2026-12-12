@@ -13,11 +13,18 @@ url = "https://raw.githubusercontent.com/google/supply-chain/main/audits.toml"
 [imports.mozilla]
 url = "https://raw.githubusercontent.com/mozilla/supply-chain/main/audits.toml"
 
+[policy.pr-api-contract]
+criteria = "safe-to-run"
+dependency-criteria = { pr-mock-server = "safe-to-run" }
+
 [policy.pr-crypto-kat]
 criteria = "safe-to-run"
 
 [policy.pr-i18n]
 dependency-criteria = { toml = "safe-to-run" }
+
+[policy.pr-mock-server]
+criteria = "safe-to-run"
 
 [[exemptions.aead]]
 version = "0.6.1"
@@ -49,10 +56,25 @@ version = "0.7.9"
 criteria = "safe-to-run"
 notes = "Test-only transitive dependency of pr-crypto's oracles or vector harness (C-01); never in a production build."
 
+[[exemptions.atomic-waker]]
+version = "1.1.2"
+criteria = "safe-to-run"
+notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). Waker cell used by hyper's client pool. No imported audit available yet."
+
 [[exemptions.autocfg]]
 version = "1.5.1"
 criteria = "safe-to-deploy"
 notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3."
+
+[[exemptions.axum]]
+version = "0.8.9"
+criteria = "safe-to-run"
+notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). tokio-rs HTTP router of the mock server, default features off. No imported audit available yet."
+
+[[exemptions.axum-core]]
+version = "0.5.6"
+criteria = "safe-to-run"
+notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). Core traits of axum. No imported audit available yet."
 
 [[exemptions.base16ct]]
 version = "1.0.0"
@@ -98,6 +120,11 @@ notes = "RustCrypto; block buffering for sha2 via digest. Needed by pr-sigil (SH
 version = "3.20.4"
 criteria = "safe-to-deploy"
 notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3."
+
+[[exemptions.bytes]]
+version = "1.12.2"
+criteria = "safe-to-run"
+notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). tokio-rs byte buffers used by hyper, axum and http. No imported audit available yet."
 
 [[exemptions.cc]]
 version = "1.14.0"
@@ -232,6 +259,11 @@ notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the R
 version = "1.0.3"
 criteria = "safe-to-run"
 
+[[exemptions.errno]]
+version = "0.3.15"
+criteria = "safe-to-run"
+notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). errno access for signal-hook-registry (tokio signal, Ctrl-C of the mock binary). No imported audit available yet."
+
 [[exemptions.ff]]
 version = "0.14.0"
 criteria = "safe-to-deploy"
@@ -251,20 +283,25 @@ notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the R
 version = "0.13.1"
 criteria = "safe-to-deploy"
 
+[[exemptions.futures-channel]]
+version = "0.3.34"
+criteria = "safe-to-run"
+notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). rust-lang futures channels, used by hyper's client. No imported audit available yet."
+
 [[exemptions.futures-core]]
 version = "0.3.34"
 criteria = "safe-to-deploy"
-notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3."
+notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3. Also (F-05 pr-mock-server/pr-api-contract): Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). rust-lang futures core traits, used by axum, hyper and tower. No imported audit available yet."
 
 [[exemptions.futures-task]]
 version = "0.3.34"
 criteria = "safe-to-deploy"
-notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3."
+notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3. Also (F-05 pr-mock-server/pr-api-contract): Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). rust-lang futures task utilities, dependency of futures-util. No imported audit available yet."
 
 [[exemptions.futures-util]]
 version = "0.3.34"
 criteria = "safe-to-deploy"
-notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3."
+notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3. Also (F-05 pr-mock-server/pr-api-contract): Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). rust-lang futures combinators, used by axum and hyper. No imported audit available yet."
 
 [[exemptions.getrandom]]
 version = "0.4.4"
@@ -340,10 +377,45 @@ version = "0.15.2"
 criteria = "safe-to-deploy"
 notes = "RFC 9180 HPKE for seal_to (ADR 0303). Pinned =0.15.2 because pr-crypto implements hpke::Kem using doc-hidden items; every bump needs review of those items. Its built-in MLKEM1024-P384 (feature mlkem) is enabled only in dev builds as oracle."
 
+[[exemptions.http]]
+version = "1.6.0"
+criteria = "safe-to-run"
+notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). hyperium HTTP types. No imported audit available yet."
+
+[[exemptions.http-body]]
+version = "1.1.0"
+criteria = "safe-to-run"
+notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). hyperium body trait; the mock implements it for SSE and aborted bodies. No imported audit available yet."
+
+[[exemptions.http-body-util]]
+version = "0.1.5"
+criteria = "safe-to-run"
+notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). hyperium body helpers; the contract tests collect bodies with it. No imported audit available yet."
+
+[[exemptions.httparse]]
+version = "1.10.1"
+criteria = "safe-to-run"
+notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). HTTP/1 parser of hyper. No imported audit available yet."
+
+[[exemptions.httpdate]]
+version = "1.0.3"
+criteria = "safe-to-run"
+notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). HTTP date formatting of hyper. No imported audit available yet."
+
 [[exemptions.hybrid-array]]
 version = "0.4.16"
 criteria = "safe-to-deploy"
 notes = "RustCrypto; fixed-size array type used by digest and block-buffer. No imported audit available yet."
+
+[[exemptions.hyper]]
+version = "1.13.1"
+criteria = "safe-to-run"
+notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). hyperium HTTP/1 server (mock accept loop) and client (contract tests). No imported audit available yet."
+
+[[exemptions.hyper-util]]
+version = "0.1.22"
+criteria = "safe-to-run"
+notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). hyperium glue: TokioIo, TowerToHyperService, legacy client of the tests. No imported audit available yet."
 
 [[exemptions.indexmap]]
 version = "2.14.2"
@@ -357,7 +429,7 @@ notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the R
 [[exemptions.itoa]]
 version = "1.0.19"
 criteria = "safe-to-deploy"
-notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3."
+notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3. Also (F-05 pr-mock-server/pr-api-contract): Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). Integer formatting used by http. No imported audit available yet."
 
 [[exemptions.js-sys]]
 version = "0.3.107"
@@ -429,9 +501,19 @@ version = "0.4.35"
 criteria = "safe-to-deploy"
 notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3."
 
+[[exemptions.matchit]]
+version = "0.8.4"
+criteria = "safe-to-run"
+notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). Path router used by axum. No imported audit available yet."
+
 [[exemptions.memchr]]
 version = "2.8.4"
 criteria = "safe-to-deploy"
+
+[[exemptions.mime]]
+version = "0.3.18"
+criteria = "safe-to-run"
+notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). MIME types used by axum. No imported audit available yet."
 
 [[exemptions.minicbor]]
 version = "2.3.1"
@@ -442,6 +524,11 @@ notes = "Dev-only (safe-to-run): differential oracle of the pr-format tokenizer 
 version = "0.2.1"
 criteria = "safe-to-deploy"
 notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3."
+
+[[exemptions.mio]]
+version = "1.2.6"
+criteria = "safe-to-run"
+notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). tokio-rs I/O event loop under tokio. No imported audit available yet."
 
 [[exemptions.ml-dsa]]
 version = "0.1.3"
@@ -503,6 +590,11 @@ version = "0.2.3"
 criteria = "safe-to-deploy"
 notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3."
 
+[[exemptions.percent-encoding]]
+version = "2.3.2"
+criteria = "safe-to-run"
+notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). servo URL percent decoding used by axum's path extractor. No imported audit available yet."
+
 [[exemptions.phc]]
 version = "0.6.1"
 criteria = "safe-to-deploy"
@@ -511,7 +603,7 @@ notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the R
 [[exemptions.pin-project-lite]]
 version = "0.2.19"
 criteria = "safe-to-deploy"
-notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3."
+notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3. Also (F-05 pr-mock-server/pr-api-contract): Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). Pin projection macro used by tokio, hyper and tower. No imported audit available yet."
 
 [[exemptions.pkcs8]]
 version = "0.11.0"
@@ -566,6 +658,11 @@ criteria = "safe-to-deploy"
 version = "1.11.0"
 criteria = "safe-to-run"
 notes = "Dev-only (safe-to-run): property tests of pr-format (decode-encode identity, preservation; ADR 0306). Imported audits cover the delta to 1.12.0."
+
+[[exemptions.quote]]
+version = "1.0.47"
+criteria = "safe-to-run"
+notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). Build-time proc-macro support; runs only at compile time. No imported audit available yet."
 
 [[exemptions.r-efi]]
 version = "7.2.0"
@@ -691,6 +788,11 @@ version = "2.0.1"
 criteria = "safe-to-deploy"
 notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3."
 
+[[exemptions.signal-hook-registry]]
+version = "1.4.9"
+criteria = "safe-to-run"
+notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). Signal registration under tokio's signal feature (Ctrl-C of the mock binary). No imported audit available yet."
+
 [[exemptions.signature]]
 version = "3.0.0"
 criteria = "safe-to-deploy"
@@ -699,11 +801,16 @@ notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the R
 [[exemptions.slab]]
 version = "0.4.12"
 criteria = "safe-to-deploy"
-notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3."
+notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3. Also (F-05 pr-mock-server/pr-api-contract): Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). Slab allocator used by tokio and futures-util. No imported audit available yet."
 
 [[exemptions.smallvec]]
 version = "1.16.6"
 criteria = "safe-to-deploy"
+
+[[exemptions.socket2]]
+version = "0.6.7"
+criteria = "safe-to-run"
+notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). Socket configuration under tokio and hyper-util. No imported audit available yet."
 
 [[exemptions.spki]]
 version = "0.8.1"
@@ -730,6 +837,11 @@ version = "3.0.10"
 criteria = "safe-to-deploy"
 notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3."
 
+[[exemptions.sync_wrapper]]
+version = "1.0.3"
+criteria = "safe-to-run"
+notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). Sync wrapper used by axum. No imported audit available yet."
+
 [[exemptions.thiserror]]
 version = "2.0.21"
 criteria = "safe-to-deploy"
@@ -741,6 +853,16 @@ criteria = "safe-to-deploy"
 [[exemptions.tinystr]]
 version = "0.8.5"
 criteria = "safe-to-deploy"
+
+[[exemptions.tokio]]
+version = "1.54.2"
+criteria = "safe-to-run"
+notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). tokio-rs async runtime of the mock server and the contract tests. No imported audit available yet."
+
+[[exemptions.tokio-macros]]
+version = "2.7.2"
+criteria = "safe-to-run"
+notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). #[tokio::test] and #[tokio::main] macros; compile time only. No imported audit available yet."
 
 [[exemptions.toml]]
 version = "1.2.3+spec-1.1.0"
@@ -757,6 +879,36 @@ criteria = "safe-to-run"
 [[exemptions.toml_writer]]
 version = "1.2.0+spec-1.1.0"
 criteria = "safe-to-run"
+
+[[exemptions.tower]]
+version = "0.5.3"
+criteria = "safe-to-run"
+notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). tokio-rs service abstractions used by axum. No imported audit available yet."
+
+[[exemptions.tower-layer]]
+version = "0.3.3"
+criteria = "safe-to-run"
+notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). tower layer trait used by axum. No imported audit available yet."
+
+[[exemptions.tower-service]]
+version = "0.3.3"
+criteria = "safe-to-run"
+notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). tower service trait used by axum and hyper-util. No imported audit available yet."
+
+[[exemptions.tracing]]
+version = "0.1.44"
+criteria = "safe-to-run"
+notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). tokio-rs tracing facade, pulled in by axum-core and hyper-util; no subscriber is installed. No imported audit available yet."
+
+[[exemptions.tracing-core]]
+version = "0.1.37"
+criteria = "safe-to-run"
+notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). Core of tracing. No imported audit available yet."
+
+[[exemptions.try-lock]]
+version = "0.2.5"
+criteria = "safe-to-run"
+notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). Lock used by want (hyper client). No imported audit available yet."
 
 [[exemptions.turboshake]]
 version = "0.7.1"
@@ -791,6 +943,16 @@ version = "1.29.3"
 criteria = "safe-to-deploy"
 notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3."
 
+[[exemptions.want]]
+version = "0.3.2"
+criteria = "safe-to-run"
+notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). Back-pressure signal of hyper's client. No imported audit available yet."
+
+[[exemptions.wasi]]
+version = "0.11.1+wasi-snapshot-preview1"
+criteria = "safe-to-run"
+notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). WASI bindings, only built for wasm32-wasi targets (mio); not used on our hosts. No imported audit available yet."
+
 [[exemptions.wasm-bindgen]]
 version = "0.2.130"
 criteria = "safe-to-deploy"
@@ -814,7 +976,12 @@ notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the R
 [[exemptions.windows-link]]
 version = "0.2.1"
 criteria = "safe-to-deploy"
-notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3."
+notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3. Also (F-05 pr-mock-server/pr-api-contract): Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). Windows linking helper; only built on Windows. No imported audit available yet."
+
+[[exemptions.windows-sys]]
+version = "0.61.2"
+criteria = "safe-to-run"
+notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). Windows API bindings; only built on Windows. No imported audit available yet."
 
 [[exemptions.winnow]]
 version = "1.0.5"

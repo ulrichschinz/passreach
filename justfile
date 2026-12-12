@@ -120,10 +120,31 @@ lint:
 lint-config:
     tools/ci/check-lint-config.sh
 
+# The API contract tests (tests/api-contract) are part of this run, each test
+# against its own in-process mock, so `ci` and the Rust CI job cover them.
 # Unit and integration tests (nextest) plus doc tests.
 test:
     cargo nextest run --workspace --all-features --locked
     cargo test --workspace --all-features --locked --doc
+
+# Without a URL each test starts its own in-process mock; with one (e.g.
+# `just contract http://127.0.0.1:8787` against `just mock`, later passreachd)
+# the suite runs serially against that server, resets a mock before each
+# test, and skips what the server cannot do (ADR 0506).
+# API contract tests only, against the mock or a server URL.
+contract url="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [ -z "{{ url }}" ]; then
+        cargo nextest run -p pr-api-contract --locked --no-fail-fast
+    else
+        PASSREACH_CONTRACT_URL="{{ url }}" cargo nextest run -p pr-api-contract --locked --no-fail-fast --test-threads 1
+    fi
+
+# Extra arguments go to pr-mock-server, e.g. `just mock --page-size 5`.
+# Start the in-memory mock API server (F-05) on 127.0.0.1:8787 until Ctrl-C.
+mock *args:
+    cargo run --locked -p pr-mock-server -- {{ args }}
 
 # Licences, advisories, banned crates and sources (cargo-deny).
 deny:

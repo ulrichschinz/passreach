@@ -142,6 +142,11 @@ impl Env {
                 && r.status == 200
             {
                 env.caps.push(Cap::Control);
+                // A shared mock (`just mock`) is reset so that every test
+                // starts from an empty server; such suites run serially.
+                if env.mock.is_none() {
+                    env.control("/mock/reset").await;
+                }
             }
         }
         // The first response must verify too.

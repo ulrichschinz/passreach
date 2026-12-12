@@ -180,7 +180,11 @@ async fn blob_errors() {
     // Another account's vault.
     let (_other, oc) = Account::create(&env).await;
     let blob = Ids::new().id();
-    let req = Value::map([(1, b(&blob)), (2, b(&acc.personal.id)), (3, u(2000))]);
+    let req = Value::map([
+        (1, b(&blob)),
+        (2, b(&acc.personal.id)),
+        (3, u(chunk as u64 + 976)),
+    ]);
     oc.post_v("/v1/blobs", &req).await.err("Forbidden");
     client
         .post_v("/v1/blobs", &req)
@@ -204,7 +208,7 @@ async fn blob_errors() {
     oc.put(&format!("{path}/chunks/0"), &vec![0u8; chunk])
         .await
         .err("NotFound");
-    let data = blob_bytes(2000);
+    let data = blob_bytes(chunk + 976);
     client
         .put(&format!("{path}/chunks/0"), &data[..chunk])
         .await

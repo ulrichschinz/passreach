@@ -64,36 +64,35 @@ async fn commits_snapshot_and_records_match_the_vectors() {
         .get(&format!("/v1/vaults/{vid}/commits?after=2"))
         .await;
     assert_eq!(r.body, vb("CommitsResponse", "up-to-date"));
-    // Snapshot pages of 2: the vector's first page, then the rest.
-    let r = s.client.get(&format!("/v1/vaults/{vid}/snapshot")).await;
-    r.ok("SnapshotResponse");
-    if env.has(Cap::Config) {
-        assert_eq!(r.body, vb("SnapshotResponse", "first-page"));
-    }
-    let first = r.ok("SnapshotResponse");
-    let next = first.get(3).and_then(Value::as_bytes).map(hexs).unwrap();
-    let second = s
-        .client
-        .get(&format!("/v1/vaults/{vid}/snapshot?page={next}"))
-        .await
-        .ok("SnapshotResponse");
-    assert_eq!(second.get(3), Some(&Value::Null));
-    let mut records: Vec<Value> = first.get(2).and_then(Value::as_array).unwrap().to_vec();
-    records.extend(
-        second
-            .get(2)
-            .and_then(Value::as_array)
-            .unwrap()
-            .iter()
-            .cloned(),
-    );
+    // Snapshot pages of 2 (on a server with a larger page size, one page):
+    // the vector's first page, then the rest.
     let last = vv("SnapshotResponse", "last-page");
+    let mut records: Vec<Value> = Vec::new();
+    let mut page: Option<String> = None;
+    let mut head: Option<Value>;
+    loop {
+        let path = match &page {
+            Some(p) => format!("/v1/vaults/{vid}/snapshot?page={p}"),
+            None => format!("/v1/vaults/{vid}/snapshot"),
+        };
+        let r = s.client.get(&path).await;
+        let v = r.ok("SnapshotResponse");
+        if page.is_none() && env.has(Cap::Config) {
+            assert_eq!(r.body, vb("SnapshotResponse", "first-page"));
+        }
+        records.extend(v.get(2).and_then(Value::as_array).unwrap().iter().cloned());
+        head = v.get(1).cloned();
+        match v.get(3).and_then(Value::as_bytes) {
+            Some(next) => page = Some(hexs(next)),
+            None => break,
+        }
+    }
     assert_eq!(
         Some(&Value::Array(records)),
         last.get(2),
         "pages concatenate to the whole state"
     );
-    assert_eq!(second.get(1), last.get(1), "head commit");
+    assert_eq!(head.as_ref(), last.get(1), "head commit");
     // Base record fetch.
     let rec = vv("RecordResponse", "basic");
     let item = hexs(&id16(rec.get(1).and_then(|r| r.at(3)).unwrap()));

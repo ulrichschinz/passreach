@@ -259,6 +259,11 @@ impl MockServer {
         lock(&self.shared.domain).set_quota(account, limit)
     }
 
+    /// Resets the mock to an empty state (see `/mock/reset`).
+    pub fn reset(&self) {
+        reset(&self.shared);
+    }
+
     /// Stops the server and waits for the accept loop to end.
     pub async fn stop(mut self) {
         self.shutdown().await;
@@ -413,7 +418,8 @@ fn router(app: App) -> Router {
             .route("/mock/restore", post(admin_restore))
             .route("/mock/clock", post(admin_clock))
             .route("/mock/prune", post(admin_prune))
-            .route("/mock/quota", post(admin_quota));
+            .route("/mock/quota", post(admin_quota))
+            .route("/mock/reset", post(admin_reset));
     }
     r.fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
@@ -1425,6 +1431,33 @@ async fn admin_prune(State(app): State<App>, axum::Extension(ri): Ri) -> Respons
     let before = try_resp!(q_uint(&q, "before")).unwrap_or(0);
     try_resp!(lock(&app.domain).prune(&vault, before));
     ok_empty()
+}
+
+/// Forgets everything: state, faults, clock, backups and subscribers. Lets a
+/// shared mock (`just mock`) give every contract test a fresh server.
+async fn admin_reset(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
+    try_resp!(query(&ri, &[]));
+    reset(&app);
+    ok_empty()
+}
+
+fn reset(app: &Shared) {
+    let settings = Settings {
+        limits: app.config.limits.clone(),
+        quota_bytes: app.config.quota_bytes,
+        pairing_per_hour: app.config.pairing_per_hour,
+    };
+    let rng = match &app.config.rng_seed {
+        Some(s) => Rng::from_seed(s),
+        None => Rng::from_entropy(),
+    };
+    *lock(&app.domain) = Domain::new(settings, rng);
+    *lock(&app.control) = Control {
+        faults: Faults::default(),
+        clock_offset: 0,
+        backups: Vec::new(),
+    };
+    lock(&app.subscribers).clear();
 }
 
 async fn admin_quota(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
