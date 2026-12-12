@@ -28,7 +28,11 @@ delivered**.
 - **Audit:** `after` is an event id, exclusive; without it, from the first.
 - The page size is `ServerLimits` key 8; the mock can lower it
   (`--page-size`, `Config.limits.page`) so that boundaries are cheap to test.
+  A configured value is clamped to 1–500 once, so the advertised page size is
+  the one every endpoint enforces; the contract tests check pages of exactly
+  500 with 501 entries for snapshot and audit.
 
 ## Consequences
 The contract tests page through chain, bootstrap, commits, snapshot and audit
-relying on these rules. All five open points are in the F-05 report for F-02.
+relying on these rules. Each rule is a spec question in ADR 0503 (numbers
+27–33), with the alternative reading next to the chosen one.

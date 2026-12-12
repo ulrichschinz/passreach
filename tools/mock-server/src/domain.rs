@@ -329,7 +329,7 @@ const PAIRING_SECS: u64 = 600;
 /// longer valid. A lifetime of L seconds includes its last second: valid at
 /// an age of exactly L, expired at L + 1 ("older than 60 s", errors.md
 /// `ChallengeExpired`). One rule for challenges, sessions, enroll tokens and
-/// pairing mailboxes (ADR 0503, spec question 14).
+/// pairing mailboxes (ADR 0503, spec question 10).
 fn expired(expires: u64, now: u64) -> bool {
     now > expires
 }

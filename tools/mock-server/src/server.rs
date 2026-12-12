@@ -690,7 +690,7 @@ fn expected_content_type(method: &Method, path: &str) -> Option<&'static str> {
 /// Checks `Content-Type` (api.md §1.1): it must name the endpoint's media
 /// type (parameters are ignored, case-insensitive), and may be missing only
 /// when the body is empty (`POST /v1/auth/logout`). A violation is
-/// `400 BadRequest`: `errors.md` has no closer code (ADR 0503, spec question).
+/// `400 BadRequest`: `errors.md` has no closer code (ADR 0503, spec question 5).
 fn content_type_error(
     method: &Method,
     path: &str,
@@ -1374,7 +1374,7 @@ async fn blob_get(
         }
         // errors.md has no code for an unsatisfiable range; like every
         // error it is a signed `ErrorBody`, here `400 BadRequest` (ADR 0502,
-        // ADR 0503 spec question 12; the alternative is RFC 9110's 416).
+        // ADR 0503 spec question 4; the alternative is RFC 9110's 416).
         Err(()) => {
             return error_response(&ApiError::new(
                 "BadRequest",

@@ -22,8 +22,12 @@ real composite signatures.
   the point: clients verify with the pinned public key exactly as they will with
   a real one. `GET /v1/server` lists the capabilities `mock` and
   `mock-signature`.
-- Signed: every response except a successful `GET /v1/blobs/{id}` and the event
-  stream. Errors on those two endpoints are signed too (harmless, simpler).
+- Signed: every response except a successful `GET /v1/blobs/{id}` (`200` or
+  `206`) and the event stream. Every error on those two endpoints is a signed
+  `ErrorBody`, including an unsatisfiable `Range`, which is `400 BadRequest`
+  rather than an unsigned, bodiless `416` (ADR 0503, questions 3 and 4). The
+  contract tests assert both directions: downloads arrive unsigned with
+  `Accept-Ranges: bytes`, range errors arrive signed.
 - A request without a valid `PassReach-Nonce` gets `400 BadRequest`, signed over
   16 zero bytes.
 - A body above the request limit is still read to its end and hashed (not
@@ -35,4 +39,6 @@ real composite signatures.
 Clients can test signature checks end to end against the mock; the verifier
 for the mock is `pr_mock_server::sign::verify_mock`. Nothing here is
 cryptography and the labels make that visible in any capture. The two choices
-for missing nonces and oversized bodies are listed for F-02 as spec gaps.
+for missing nonces, oversized bodies, errors of the unsigned endpoints and
+unsatisfiable ranges are spec questions 1–4 in ADR 0503, each with the
+alternative reading.

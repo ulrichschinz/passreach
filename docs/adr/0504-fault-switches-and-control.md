@@ -27,7 +27,8 @@ should use the same switches.
     `GET …/commits` show the vault at an older counter (snapshots are not
     affected); without `counter` it is cleared. Pushes still CAS against the
     real head.
-  - `faults/clear`; `clock?advance=`; `prune?vault=&before=` (retention: drops
+  - `faults/clear`; `clock?advance=&freeze=0|1` (freeze stops the clock so
+    that lifetimes can be tested to the second); `prune?vault=&before=` (retention: drops
     commits below `before` and records nothing still needs → `SnapshotRequired`,
     `Gone`); `quota?account=&limit=`; `invites[?token=]`; `reset`.
   - `backup` / `restore?id=` — a backup is a full copy of the state; restoring

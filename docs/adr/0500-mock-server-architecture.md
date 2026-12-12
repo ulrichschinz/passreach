@@ -28,7 +28,8 @@ assert on, and able to misbehave on purpose (dropped connections, aborted bodies
   seed. Not a CSPRNG for production secrets; acceptable for a test double and
   avoids a `getrandom`/`rand` dependency. The server only stores `H(token)` and
   `HMAC(pepper, k_auth)` anyway, as `passreachd` will.
-- A clock offset (`/mock/clock`) replaces the wall clock for expiry tests.
+- A clock offset (`/mock/clock`) replaces the wall clock for expiry tests;
+  the clock can also be frozen so that lifetimes are exact to the second.
 
 ## Consequences
 The mock is fast (≈ 80 contract tests in about 2 s) and shares nothing with the
