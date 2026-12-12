@@ -621,7 +621,8 @@
     for (const el of top) {
       const over = [...marks.values()].filter((m) => m.topLayer && m.shown && coversMark(el, m, false));
       if (!over.length) continue;
-      lastTopLayerChange = performance.now();
+      // The login's own dialog or popover is re-promoted over, but is no change.
+      if (over.some((m) => !holdsMark(el, m))) lastTopLayerChange = performance.now();
       for (const m of over) repromote(m);
     }
   }

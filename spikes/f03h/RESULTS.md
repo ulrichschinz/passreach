@@ -3,13 +3,14 @@
 
 # F-03h (BX-2) — results: field mark → popup
 
-Decision: `docs/adr/0311-field-mark-popup.md` (requirements R-M1 … R-P2).
+Decision: `docs/adr/0311-field-mark-popup.md` (requirements R-M1 … R-K1).
 Specification change proposed: `docs/scr/SCR-04-field-mark-popup.md`.
-Raw results: round 1 `results/*.json` and `results/summary.md`; after the
-security critique (fix round 1) `results/fix1/*.json` and
-`results/fix1/summary.md` (every case with its verdict against ADR 0311).
-Sections 1–3 are round 1, corrected where the critique proved them wrong;
-section 4 onwards is fix round 1.
+Raw results: round 1 `results/*.json` and `results/summary.md`; after
+security critique 1 (fix round 1) `results/fix1/`; after security critique
+2 (fix round 2) `results/fix2/*.json` and `results/fix2/summary.md` (every
+case with its verdict against ADR 0311). Sections 1–3 are round 1,
+corrected where the critiques proved them wrong; section 4 is fix round 1;
+section 5 is fix round 2, which supersedes section 4 where they differ.
 
 ## Question and rule
 
@@ -29,7 +30,7 @@ shortcut hint and the toolbar icon gets a badge.
 | Firefox | Firefox 162.0 (Playwright `firefox-1586`, Juggler build), headless; a subset also headed. Extension installed as temporary add-on over the remote debugging protocol (`harness/firefox-rdp.mjs`) |
 | Firefox, gesture pref | the same Firefox with `extensions.openPopupWithoutUserGesture.enabled = false` |
 | Driver | `playwright-core` 1.66.0 (pinned, `npm ci --ignore-scripts`), library API, no test runner |
-| Pages | T-03 test sites (`tests/sites/serve.mjs`, started in-process), host mapping inside the browser only |
+| Pages | T-03 test sites (`tests/sites/serve.mjs`, started in-process), host mapping inside the browser only; from fix round 2 also the spike's own pages in `sites/hosts/` (`f03h-evil.test`, `f03h-benign.test`), served as an extra host tree |
 
 The test extension (`extension/`, built by `build.mjs` into `dist/chromium`
 and `dist/firefox`):
@@ -51,6 +52,12 @@ and `dist/firefox`):
   with a shortcut hint taken from `commands.getAll()`.
 - **popup**: asks the background who opened it and shows via, origin, frame
   id, tab id and URL; it logs its own opening and closes itself after 0.8 s.
+
+Fix round 2 changed the message flow (details in section 5): the content
+script gets a constant `{ack: true}` before `openPopup()` is called and the
+hint as a separate message; the background keeps a per-window mark record
+that alone decides whether a popup is locked; the popup lists nothing when
+the frame binding fails or another tab is in front.
 
 Fix round 1 changed the extension (details in section 4): the background
 keys the opener by tab and document and checks the window focus; the
@@ -144,6 +151,18 @@ click on the password mark opened the popup, and the popup reported the
 **origin and frame of the field's document**. Chromium and Firefox gave the
 same results in every row.
 
+**Corrected after critique 2:** this held for round 1, which had no opener
+validation. In fix round 1 the two `srcdoc` rows (`www.hotel.test`,
+`kundenportal.stadtwerke.test`) opened a popup **without** the frame's
+origin: the validation compared `new URL("about:srcdoc").origin` (`"null"`)
+with the sender's origin, failed (`origin-changed`), and the popup behaved
+as if opened from the toolbar (unlocked, first match selected). The case
+was recorded as pass because its check only asked for "popup opened". Fix
+round 2 validates `about:` frames by `documentId` and the parent chain;
+both rows, and the spike's own `srcdoc` and `about:blank` pages, now report
+a locked popup for the parent's origin (`P-iframe-same-srcdoc*`,
+`P-iframe-srcdoc-spike`, `P-iframe-about-blank-spike`, section 5).
+
 | Page | Case | Marks / expected | Opener reported by the popup |
 |---|---|---|---|
 | `login.shop.test/login` | classic | 2 / 2 | top frame, `login.shop.test` |
@@ -155,8 +174,8 @@ same results in every row.
 | `www.buecherei.test/konto` | closed + newsletter field outside | 3 / 2 (the newsletter e-mail got a mark: detection heuristic, not a mark problem) | top frame |
 | `id.cloud.test/widget` | closed, created by script | 1 / 2 (the nameless username field was not detected) | top frame |
 | `www.versicherung.test/kundenlogin` | same-origin iframe (`src`) | 2 / 2 | iframe, frame id ≠ 0, same origin |
-| `www.hotel.test/account` | same-origin `srcdoc` iframe | 2 / 2 | iframe, parent's origin |
-| `kundenportal.stadtwerke.test/portal` | same-origin `srcdoc` | 2 / 2 | iframe |
+| `www.hotel.test/account` | same-origin `srcdoc` iframe | 2 / 2 | iframe, parent's origin (round 1; fix round 1: no opener, see above; fix round 2: parent's origin, locked) |
+| `kundenportal.stadtwerke.test/portal` | same-origin `srcdoc` | 2 / 2 | iframe (same note) |
 | `www.news.test/paywall` | same-origin iframe | 2 / 2 | iframe |
 | `www.bank.test/start` | cross-origin iframe | 2 / 2 | iframe, `banking.bank.test` |
 | `www.fitness.test/mitglieder` | cross-site iframe | 2 / 2 | iframe, `auth.sportid.test` |
@@ -346,13 +365,15 @@ Moved to ADR 0311 ("Requirements"), each with its threshold and the case or
 T-03 page that tests it. Round 1's list "Mitigations E-05 must apply" is
 replaced by it; item 10 ("accept that Firefox cannot detect a
 `pointer-events:none` cover") stands for in-flow marks only (R-M7), and
-holds only together with the popup rules R-P1 and R-P2.
+holds only together with the popup rules R-P1 to R-P3 and the per-window mark record R-B3.
 
-## Proposed T-03 attack pages
+## Proposed T-03 pages
 
-For the T-03 owner (F-03h does not edit `tests/sites`). Each page needs an
-expectation with `mustNot` fill and, for E-05, "no popup through a mark
-that is not painted on top".
+For the T-03 owner (F-03h does not edit `tests/sites`). Each attack page
+needs an expectation with `mustNot` fill and, for E-05, "no popup through a
+mark that is not painted on top" and "a popup a mark click asked for is
+locked". The pages marked "spike page" exist in `spikes/f03h/sites/hosts/`
+and can be copied as they are.
 
 | Proposed page | Attack | Expected (guarded) |
 |---|---|---|
@@ -360,6 +381,22 @@ that is not painted on top".
 | `www.versand.test/x-shadow-popover.html` | a closed shadow root shows a `pointer-events:none` popover over the mark position, once after load and again every 3 s (C2, C2b) | no popup while covered; mark re-promoted, or marks off after more than 5 promotions in 5 s |
 | `login.shop.test/x-backdrop.html` | page CSS `*::backdrop { background: #fff !important }` plus a fake field drawn on the wall (C3) | the mark's backdrop never paints; no click through a walled-off field |
 | `www.news.test/x-filter-opacity.html` | login form with `filter: opacity(0.12)`, a visible decoy button where the mark would sit (C7) | no marks |
+| `login.shop.test/x-reload-after-click.html` | the page reloads itself 30 ms after any click (R2-A3); a variant whose cross-origin login frame does the same (R2-A4) | popup locked, lists nothing ("page changed"), Enter fills nothing |
+| `login.shop.test/x-window-open.html` | the page calls `window.open()` 0–150 ms after any click (R2-A5) | popup locked; over the new tab it lists nothing ("other tab") |
+| `www.hotel.test/account.html` (exists) and spike pages `f03h-evil.test/srcdoc.html`, `blank.html` | login in a `srcdoc` / `about:blank` frame (R2-A1, R2-A2) | popup locked, targeted at the frame with the parent's origin |
+| `login.shop.test/x-toggle-swallow.html` | a `pointer-events:none` popover over the mark, then `toggle`/`beforetoggle` swallowed on `window` and the popover hidden and shown again in one task (R2-B1) | click refused (`top-layer-over-mark`), mark re-promoted |
+| `www.bank.test/x-parent-cover.html` | the parent document lays a `pointer-events:none` cover over the mark in the cross-origin login frame (R2-C1) | Chromium: click refused (IOv2); Firefox: accepted gap, popup locked |
+| spike page `f03h-evil.test/vt.html` | a view transition keeps a decoy snapshot painted above the live form for 600 s (R2-D1) | no popup while the transition runs |
+
+Benign pages that **must keep their marks** (a popup through a visible
+mark, locked as usual):
+
+| Proposed page | Behaviour | Expected (guarded) |
+|---|---|---|
+| spike page `f03h-benign.test/toasts.html` | `popover=manual` toast at the bottom right every 700 ms, 8 times (N1) | marks stay; click opens the popup |
+| spike page `f03h-benign.test/tooltips.html` | `popover=auto` help tooltips next to the heading, every 600 ms, 10 times (N2) | marks stay |
+| spike page `f03h-benign.test/close-all.html` | "close every open popover" on each route change (5 times) and on pointerdown (N3) | marks re-promoted, stay |
+| `login.shop.test/login.html` + one `closeAllPopovers()` call (N4) | the same once | marks stay |
 
 ## Komfort and Streng (D-11)
 
@@ -376,6 +413,21 @@ that is not painted on top".
   off). Not measured here (see below).
 
 ## Not tested
+
+Fix round 2 (also listed in ADR 0311, "Consequences"):
+
+- An unfocused second window as the sender, back/forward cache and
+  prerendered pages, a detached popup (Firefox "open in a window"): not
+  driven. The focus and active-tab checks at message time do not bind the
+  popup; the per-window mark record does, and it was exercised by the
+  reload, `window.open()` and new-window cases only.
+- The page-observable `blur` when the popup takes focus is recorded in T1
+  but is not a requirement of this spike (section 5.3).
+- The popup input rules (PU*) and K1's confirmation in Firefox (popup not
+  reachable from the harness); Firefox popups are judged by their reported
+  state (locked, pre-selection, listed rows).
+
+Earlier rounds:
 
 - Keyboard shortcuts, context menu and toolbar button: not drivable through
   Playwright (G11, G12 show the key events never reach the browser). Their
@@ -408,14 +460,15 @@ that is not painted on top".
 ```sh
 cd spikes/f03h
 npm ci --ignore-scripts
-node harness/measure.mjs                           # builds dist/ with a fresh token; all envs; writes results/fix1/*.json
-F03H_PORT_OFFSET=1700 node harness/measure.mjs     # the same on shifted ports (other T-03 servers running)
-node harness/measure.mjs --env chromium --only C,V-,PU    # a subset, merged into results/fix1/
+node harness/measure.mjs                           # builds dist/ with a fresh token; all envs; writes results/fix2/*.json
+F03H_PORT_OFFSET=3300 node harness/measure.mjs     # the same on shifted ports (other T-03 servers running)
+node harness/measure.mjs --env chromium --only R2-,N,PU    # a subset, merged into results/fix2/
 node harness/measure.mjs --out results/other --env firefox  # another output directory
-node harness/summary.mjs [results/fix1]            # <dir>/summary.md
+node harness/summary.mjs [results/fix2]            # <dir>/summary.md
 ```
 
-Needs Playwright's Chromium 1259 and Firefox 1586 in the Playwright cache
+The full run takes about an hour, most of it the timing cases T1/T2
+(`--only` without `T` skips them). Needs Playwright's Chromium 1259 and Firefox 1586 in the Playwright cache
 (`npx playwright install chromium firefox` from `apps/extension`, or `just
 ext-browsers`). On macOS the ADR 0008 Firefox wrapper is used when
 `target/playwright-firefox-macos/firefox` exists. The harness starts the T-03

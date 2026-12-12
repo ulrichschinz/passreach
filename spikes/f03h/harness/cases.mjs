@@ -654,6 +654,9 @@ const c8b = async ({ page, mark, control, noMark }) => {
 const c8c = async ({ page, mark, env, control, note, noMark }) => {
   if (!mark) return noMark();
   await page.mouse.click(mark.x, mark.y);
+  // Let the click be forwarded first (Chromium subframes re-check IOv2
+  // 150 ms after the click; a tab switch before that refuses it).
+  await control.waitFor((e) => e.ev === "window-check", 1500);
   const b = await env.newPage();
   await b.goto(LOGIN);
   await b.bringToFront();
@@ -755,7 +758,7 @@ export const critiqueCases = [
     config: { bgDelay: 4000, popupAutoCloseMs: 600 },
     waitMs: 500,
     req: ["R-B3"],
-    expect: noMarkOpener,
+    expect: (r) => (!o(r).windowChecks?.length ? "the mark click was never forwarded" : noMarkOpener(r)),
   },
   ...C("C9-popover-repromote-pixel", c9, {
     req: ["R-M5"],
