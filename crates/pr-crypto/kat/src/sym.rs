@@ -5,7 +5,7 @@
 
 use chacha20poly1305::aead::{AeadInOut, KeyInit};
 use chacha20poly1305::{ChaCha20Poly1305, Nonce, Tag, XChaCha20Poly1305, XNonce};
-use pr_crypto::{Error, SymmetricKey, aead_open, hazmat, hkdf, hmac_sha512};
+use pr_crypto::{Error, SymmetricKey, aead_open, hazmat, hmac_sha512};
 use serde_json::Value;
 use sha2::Digest;
 
@@ -148,7 +148,7 @@ pub(crate) fn wp_hmac(c: &mut Ctx) {
     }
 }
 
-/// Wycheproof HKDF-SHA-512 through `pr_crypto::hkdf`.
+/// Wycheproof HKDF-SHA-512 through `pr_crypto::hazmat::hkdf_raw` (arbitrary info).
 pub(crate) fn wp_hkdf(c: &mut Ctx) {
     let file = match load("wycheproof/hkdf_sha512_test.json") {
         Ok(f) => f,
@@ -159,7 +159,7 @@ pub(crate) fn wp_hkdf(c: &mut Ctx) {
             c.case(format!("tcId {}", tc["tcId"]), |t| {
                 let size = usize::try_from(num(tc, "size")?).map_err(|_| "size")?;
                 let mut out = vec![0u8; size];
-                let r = hkdf(
+                let r = hazmat::hkdf_raw(
                     &hx(tc, "ikm")?,
                     &hx(tc, "salt")?,
                     &[&hx(tc, "info")?],

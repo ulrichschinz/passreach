@@ -28,7 +28,7 @@ use common::{FixedRng, Prng, aead_oracle, check_signature_with_oracles, diff_n, 
 use hpke::{Deserializable, Kem as _, Serializable};
 use pr_crypto::hazmat::{self, HpkeEncappedKey, HpkePrivateKey, HpkePublicKey, PrKem};
 use pr_crypto::{
-    Error, KemPrivateKey, KemPublicKey, SigningKey, SymmetricKey, aead_open, hkdf, hmac_sha512,
+    Error, KemPrivateKey, KemPublicKey, SigningKey, SymmetricKey, aead_open, hmac_sha512,
 };
 use sha2::Sha512;
 
@@ -94,7 +94,7 @@ fn hkdf_and_hmac_match_oracle() {
         let info_b = p.vec_upto(60);
         let len = 1 + p.below(if i % 50 == 0 { 255 * 64 } else { 200 });
         let mut got = vec![0u8; len];
-        hkdf(&ikm, &salt, &[&info_a, &info_b], &mut got).unwrap();
+        hazmat::hkdf_raw(&ikm, &salt, &[&info_a, &info_b], &mut got).unwrap();
         let mut want = vec![0u8; len];
         let salt_opt = if salt.is_empty() {
             None

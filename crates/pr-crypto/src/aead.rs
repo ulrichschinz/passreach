@@ -24,7 +24,7 @@ use subtle::ConstantTimeEq;
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::hash::h;
-use crate::hkdf::{extract, hkdf_expand};
+use crate::hkdf::{expand_raw, extract};
 use crate::labels::{AEAD_COMMIT, AEAD_ENC};
 use crate::{Error, SecretBytes, SymmetricKey};
 
@@ -132,18 +132,20 @@ impl Derived {
 }
 
 pub(crate) fn derive(key: &[u8; 32], nonce: &[u8; NONCE_LEN], aad: &[u8]) -> Derived {
+    #[cfg(test)]
+    tests::DERIVE_CALLS.with(|c| c.set(c.get() + 1));
     let h_aad = h(aad);
     let prk = extract(&[], key);
     let mut k_enc = Zeroizing::new([0u8; 32]);
     let mut commit = [0u8; COMMIT_LEN];
     // Both lengths are 32 and the PRK is 64 bytes, so the expansions cannot fail;
     // a failure would leave zeros, which the round-trip tests would catch.
-    let _ = hkdf_expand(
+    let _ = expand_raw(
         &prk[..],
         &[AEAD_ENC.as_bytes(), &[0], nonce, &h_aad],
         &mut k_enc[..],
     );
-    let _ = hkdf_expand(
+    let _ = expand_raw(
         &prk[..],
         &[AEAD_COMMIT.as_bytes(), &[0], nonce, &h_aad],
         &mut commit,
@@ -287,6 +289,12 @@ pub(crate) mod tests {
     std::thread_local! {
         /// How often the inner XChaCha20-Poly1305 decryption ran on this thread.
         pub(crate) static INNER_CALLS: Cell<u64> = const { Cell::new(0) };
+        /// How often `derive` (which hashes the AAD) ran on this thread.
+        pub(crate) static DERIVE_CALLS: Cell<u64> = const { Cell::new(0) };
+    }
+
+    fn derive_calls() -> u64 {
+        DERIVE_CALLS.with(Cell::get)
     }
 
     fn inner_calls() -> u64 {

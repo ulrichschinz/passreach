@@ -6,6 +6,8 @@
 
 use sha2::{Digest, Sha512};
 
+use crate::labels::HashLabel;
+
 /// Length of `H(x)`: 32 bytes.
 pub const HASH_LEN: usize = 32;
 /// Length of a `key_id`: 16 bytes.
@@ -30,12 +32,12 @@ pub(crate) fn h_parts(parts: &[&[u8]]) -> [u8; HASH_LEN] {
     out
 }
 
-/// Labelled hash `H(label ‖ 0x00 ‖ data)` (ADR 0102). `label` must be a
-/// registered label (`spec/labels.md`, constants in [`crate::labels`]) whose
-/// "Used as" column says "labelled hash".
+/// Labelled hash `H(label ‖ 0x00 ‖ data)` (ADR 0102). `label` is a
+/// registered labelled-hash label ([`HashLabel`], constants in
+/// [`crate::labels`]).
 #[must_use]
-pub fn labelled_hash(label: &str, data: &[u8]) -> [u8; HASH_LEN] {
-    h_parts(&[label.as_bytes(), &[0u8], data])
+pub fn labelled_hash(label: HashLabel, data: &[u8]) -> [u8; HASH_LEN] {
+    h_parts(&[label.as_str().as_bytes(), &[0u8], data])
 }
 
 /// `key_id = H(pub)[0..16]`: names a public key in user interfaces and logs.
@@ -74,7 +76,7 @@ mod tests {
     #[test]
     fn labelled_hash_inserts_the_separator() {
         assert_eq!(
-            labelled_hash("passreach/v1/sas", b"x"),
+            labelled_hash(crate::labels::SAS, b"x"),
             h(b"passreach/v1/sas\x00x")
         );
         assert_eq!(key_id(b"pub")[..], h(b"pub")[..16]);

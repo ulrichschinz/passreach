@@ -50,6 +50,28 @@ pub fn aead_intermediates(
     (d.h_aad, *d.prk, *d.k_enc, d.commit)
 }
 
+/// HKDF-SHA-512 with an arbitrary `info` (Wycheproof, differential tests).
+/// Production code uses [`crate::hkdf`] with a typed label.
+///
+/// # Errors
+/// As [`crate::hkdf`].
+pub fn hkdf_raw(
+    ikm: &[u8],
+    salt: &[u8],
+    info_parts: &[&[u8]],
+    out: &mut [u8],
+) -> Result<(), Error> {
+    crate::hkdf::hkdf_raw(ikm, salt, info_parts, out)
+}
+
+/// HKDF-Expand with an arbitrary `info`; see [`hkdf_raw`].
+///
+/// # Errors
+/// As [`crate::hkdf_expand`].
+pub fn hkdf_expand_raw(prk: &[u8], info_parts: &[&[u8]], out: &mut [u8]) -> Result<(), Error> {
+    crate::hkdf::expand_raw(prk, info_parts, out)
+}
+
 // --- hybrid KEM and seal_to -----------------------------------------------------
 
 /// `seal_to` with caller-chosen `info` bytes and encapsulation randomness

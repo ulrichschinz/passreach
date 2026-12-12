@@ -13,9 +13,12 @@
 
 use alloc::vec::Vec;
 
+#[cfg(any(not(target_arch = "wasm32"), feature = "wasm-kdf"))]
+use crate::KdfParams;
+use crate::labels::HkdfLabel;
 use crate::{
-    AeadSealed, Error, KEM_CT_LEN, KdfParams, KemPrivateKey, KemPublicKey, KemSharedSecret,
-    SealInfo, SealedTo, SecretBytes, SignatureLabel, SigningKey, SymmetricKey, VerifyingKey,
+    AeadSealed, Error, KEM_CT_LEN, KemPrivateKey, KemPublicKey, KemSharedSecret, SealInfo,
+    SealedTo, SecretBytes, SignatureLabel, SigningKey, SymmetricKey, VerifyingKey,
 };
 
 /// Symmetric AEAD with commitment (`aead_seal` / `aead_open`).
@@ -145,7 +148,8 @@ pub trait Kdf {
         &self,
         ikm: &[u8],
         salt: &[u8],
-        info_parts: &[&[u8]],
+        label: HkdfLabel,
+        info_rest: &[&[u8]],
         out: &mut [u8],
     ) -> Result<(), Error>;
 
@@ -153,7 +157,13 @@ pub trait Kdf {
     ///
     /// # Errors
     /// As [`crate::hkdf_expand`].
-    fn hkdf_expand(&self, prk: &[u8], info_parts: &[&[u8]], out: &mut [u8]) -> Result<(), Error>;
+    fn hkdf_expand(
+        &self,
+        prk: &[u8],
+        label: HkdfLabel,
+        info_rest: &[&[u8]],
+        out: &mut [u8],
+    ) -> Result<(), Error>;
 
     /// See [`crate::h`].
     fn hash(&self, data: &[u8]) -> [u8; 32];
@@ -260,14 +270,21 @@ impl Kdf for Suite0 {
         &self,
         ikm: &[u8],
         salt: &[u8],
-        info_parts: &[&[u8]],
+        label: HkdfLabel,
+        info_rest: &[&[u8]],
         out: &mut [u8],
     ) -> Result<(), Error> {
-        crate::hkdf(ikm, salt, info_parts, out)
+        crate::hkdf(ikm, salt, label, info_rest, out)
     }
 
-    fn hkdf_expand(&self, prk: &[u8], info_parts: &[&[u8]], out: &mut [u8]) -> Result<(), Error> {
-        crate::hkdf_expand(prk, info_parts, out)
+    fn hkdf_expand(
+        &self,
+        prk: &[u8],
+        label: HkdfLabel,
+        info_rest: &[&[u8]],
+        out: &mut [u8],
+    ) -> Result<(), Error> {
+        crate::hkdf_expand(prk, label, info_rest, out)
     }
 
     fn hash(&self, data: &[u8]) -> [u8; 32] {
@@ -331,8 +348,10 @@ mod tests {
 
         let pw = s.password_kdf(b"pin", &[4; 32], &KdfParams::PIN).unwrap();
         let mut out = [0u8; 32];
-        s.hkdf(pw.as_bytes(), b"", &[b"x"], &mut out).unwrap();
-        s.hkdf_expand(&[0; 64], &[b"y"], &mut out).unwrap();
+        s.hkdf(pw.as_bytes(), b"", crate::labels::PIN_UNLOCK, &[], &mut out)
+            .unwrap();
+        s.hkdf_expand(&[0; 64], crate::labels::UNLOCK, &[b"y"], &mut out)
+            .unwrap();
         assert_eq!(s.hash(b"abc"), crate::h(b"abc"));
     }
 
