@@ -32,6 +32,25 @@ equivalents and does not decide a few words the first screens need.
   one term (`-brand-name`) per language. Command words for the reach line,
   strength labels and the extension mode were left to their packages to
   stay within the size of this card.
+- Connection errors are read by family members, not admins. Each one says
+  what happened, what to try, and ends with the same fallback: „Sag der
+  Person Bescheid, die den Server betreibt.“ / “Tell the person who runs the
+  server.” Jargon is explained where it appears (VPN as remote access to
+  the home network, a certificate as the server's ID card) or avoided
+  (port, firewall, proxy, service). A certificate warning never suggests
+  installing anything; it says to install nothing and to ask.
+- `diag-vault-behind` (harmless: the server lacks changes this device has
+  and gets them again, nothing to do) and `conn-rollback-body` (warning:
+  the server shows a state that contradicts what this device knows) are
+  worded so that they cannot be confused.
+- "Login" means saved site credentials (`popup-save-manual` „Dieses Login
+  speichern“ / “Save this login”); „Anmeldung“ / “sign-in” means the
+  device's session with the server.
+- English avoids contractions; the ellipsis follows the word without a
+  space („Wird entsperrt…“). User texts do not name `passreach-admin`; they
+  refer to the person who runs the server. The product name is always
+  `{ -brand-name }`. "du musst" joins the forbidden German phrases.
+- `$port` is passed as a string, so no loader can group its digits.
 - `$host` in connection errors is always the server name from setup, never
   a value the server sends (stated in the file).
 

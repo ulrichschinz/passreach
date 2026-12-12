@@ -66,9 +66,9 @@ popup-save = Save
 popup-update = Update
 popup-not-now = Not now
 popup-never-for-site = Never for this site
-popup-save-manual = Save current sign-in
+popup-save-manual = Save this login
 popup-page-save-hint = Save in { -brand-name }?
 
 ## Placeholder of the pre-release build, until E-00 brings the real popup.
 
-popup-skeleton-note = Pre-release build without function. Nothing is stored or protected yet.
+popup-skeleton-note = Pre-release build without any function. Nothing is stored or protected yet.

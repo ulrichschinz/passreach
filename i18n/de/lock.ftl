@@ -16,7 +16,7 @@ lock-title = Dein Tresor ist zu.
 lock-password-label = Master-Passwort
 lock-password-placeholder = Master-Passwort eingeben
 lock-unlock = Entsperren
-lock-unlocking = Wird entsperrt …
+lock-unlocking = Wird entsperrt…
 lock-alt-pin = PIN
 lock-alt-passkey = Passkey
 lock-use-password = Mit Master-Passwort entsperren
@@ -35,7 +35,7 @@ lock-wait =
     } noch einmal.
 lock-caps-lock = Die Feststelltaste ist an.
 lock-pin-off = PIN-Entsperren ist gerade aus. Entsperre mit dem Master-Passwort.
-lock-passkey-waiting = Warte auf deinen Passkey …
+lock-passkey-waiting = Bestätige jetzt mit deinem Passkey.
 lock-passkey-cancelled = Der Passkey wurde nicht bestätigt. Du kannst es noch einmal versuchen.
 
 ## Heimsiegel

@@ -66,7 +66,7 @@ popup-save = Speichern
 popup-update = Aktualisieren
 popup-not-now = Nicht jetzt
 popup-never-for-site = Nie für diese Seite
-popup-save-manual = Aktuelle Anmeldung speichern
+popup-save-manual = Dieses Login speichern
 popup-page-save-hint = In { -brand-name } speichern?
 
 ## Platzhalter der Vorabversion, bis E-00 das echte Popup bringt.

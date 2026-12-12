@@ -18,15 +18,15 @@ setup-step-quick = Quick unlock and import
 
 ## Step 1: connect server
 
-setup-server-intro = Paste the invitation link you got from passreach-admin.
+setup-server-intro = Paste the invitation link you received.
 setup-server-link-label = Invitation link
 setup-server-connect = Connect
 setup-server-link-unusable = { -brand-name } cannot use this link. Copy it again in full.
-setup-server-link-expired = This invitation has expired. An invitation lasts seven days. Ask for a new one.
-setup-server-fingerprint-intro = This is your server’s fingerprint. Compare the four word groups with the output of passreach-admin.
+setup-server-link-expired = This invitation has expired. An invitation lasts seven days. Ask the person who runs the server for a new one.
+setup-server-fingerprint-intro = This is your server’s fingerprint. Compare the four word groups with the ones the person who runs the server gave you.
 setup-server-fingerprint-match = They match
-setup-server-fingerprint-mismatch = They don’t match
-setup-server-mismatch-help = Then do not connect. Check the link and talk to the person who runs the server.
+setup-server-fingerprint-mismatch = They do not match
+setup-server-mismatch-help = Then do not connect. Check the link and tell the person who runs the server.
 
 ## Step 2: master password
 
@@ -52,7 +52,7 @@ setup-home-seal-note = It makes unlocking familiar, but it does not protect you.
 
 ## Step 5: quick unlock and import
 
-setup-quick-intro = You can unlock this device faster. This is optional.
+setup-quick-intro = From now on you can unlock this device faster, with a PIN or a passkey. This is optional.
 setup-quick-pin = Set up PIN
 setup-quick-passkey = Set up passkey
 setup-later = Later

@@ -15,43 +15,43 @@ conn-local-data-safe = Deine Einträge auf diesem Gerät bleiben unverändert.
 conn-offline-title = Dieses Gerät ist offline.
 conn-offline-body = Du kannst weiter mit deinem Tresor arbeiten. Änderungen werden nachgereicht, sobald du wieder online bist.
 conn-vpn-title = Der Server ist von hier aus nicht erreichbar.
-conn-vpn-body = Dein Server ist wahrscheinlich nur zu Hause erreichbar. Verbinde dich mit deinem VPN und versuche es dann noch einmal.
+conn-vpn-body = Dein Server ist wahrscheinlich nur aus deinem Heimnetz erreichbar. Wenn du unterwegs bist, schalte den Fernzugang zu deinem Heimnetz ein (oft „VPN“ genannt) und versuche es dann noch einmal. Wenn du nicht weißt, wie das geht, sag der Person Bescheid, die den Server betreibt.
 conn-captive-title = Das Netz verlangt eine Anmeldung.
 conn-captive-body = Das passiert oft im Hotel oder im Zug. Melde dich im Browser beim WLAN an und versuche es dann noch einmal.
 
 ## DNS
 
 conn-dns-title = Der Servername wird nicht gefunden.
-conn-dns-body = { $host } ist in diesem Netz nicht bekannt. Prüfe die Schreibweise. Wenn der Server nur zu Hause erreichbar ist, verbinde dich zuerst mit deinem VPN.
+conn-dns-body = { $host } ist in diesem Netz nicht bekannt. Prüfe, ob die Adresse richtig geschrieben ist. Wenn du unterwegs bist, schalte zuerst den Fernzugang zu deinem Heimnetz ein (oft „VPN“ genannt). Wenn es dann nicht klappt, sag der Person Bescheid, die den Server betreibt.
 
 ## Erreichbarkeit
 
 conn-timeout-title = Der Server antwortet nicht.
-conn-timeout-body = Die Verbindung zu { $host } kam nicht zustande. Vielleicht ist der Server aus, oder eine Firewall hält die Verbindung auf.
+conn-timeout-body = Die Verbindung zu { $host } kam nicht zustande. Vielleicht ist der Server ausgeschaltet, oder das Netz, in dem du gerade bist, lässt die Verbindung nicht durch. Versuche es später noch einmal. Wenn es so bleibt, sag der Person Bescheid, die den Server betreibt.
 conn-refused-title = Der Server nimmt keine Verbindung an.
-# $port (Zahl) – der Port aus der Server-Adresse.
-conn-refused-body = Auf { $host } antwortet unter Port { $port } kein PassReach. Prüfe die Adresse und ob der Dienst läuft.
+# $port (Text, keine Zahl, damit nichts gruppiert wird) – die Nummer am Ende der Server-Adresse.
+conn-refused-body = { $host } ist erreichbar, aber { -brand-name } antwortet dort nicht. Vielleicht läuft { -brand-name } auf dem Server gerade nicht, oder die Nummer am Ende der Adresse ({ $port }) stimmt nicht. Sag der Person Bescheid, die den Server betreibt.
 conn-server-error-title = Der Server hat einen Fehler gemeldet.
-conn-server-error-body = Versuche es in ein paar Minuten noch einmal. Wenn es so bleibt, steht der Grund im Protokoll des Servers.
+conn-server-error-body = Versuche es in ein paar Minuten noch einmal. Deine Einträge auf diesem Gerät bleiben erhalten. Wenn es so bleibt, sag der Person Bescheid, die den Server betreibt.
 
 ## TLS
 
 conn-tls-title = Die Verbindung ist nicht sicher.
 # $date – Ablaufdatum des Zertifikats, schon für die Sprache formatiert.
-conn-tls-expired-body = Das Zertifikat von { $host } ist am { $date } abgelaufen. Der Server braucht ein neues Zertifikat. Bis dahin verbindet sich PassReach nicht.
-conn-tls-name-body = Das Zertifikat gehört nicht zu { $host }. Prüfe, ob die Adresse stimmt.
-conn-tls-untrusted-body = Das Zertifikat von { $host } ist von keiner Stelle unterschrieben, der dieses Gerät vertraut. Wenn dein Server ein eigenes Zertifikat nutzt, richte es zuerst auf diesem Gerät ein.
-conn-tls-intercepted-body = Ein Programm zwischen diesem Gerät und dem Server hat sich in die Verbindung geschaltet, etwa ein Firmen-Proxy oder ein Virenscanner. Über diese Verbindung sendet PassReach nichts.
-conn-tls-old-body = Der Server bietet nur veraltete Verschlüsselung an. Auf dem Server muss TLS 1.3 eingeschaltet werden.
+conn-tls-expired-body = Ein Server weist sich mit einer Art Ausweis aus, einem Zertifikat. Das Zertifikat von { $host } ist am { $date } abgelaufen. Bis es erneuert ist, verbindet sich { -brand-name } nicht. Sag der Person Bescheid, die den Server betreibt.
+conn-tls-name-body = Der Server zeigt einen Ausweis (ein Zertifikat), der nicht für { $host } ausgestellt ist. Prüfe, ob die Adresse stimmt. Wenn sie stimmt, verbinde dich nicht und sag der Person Bescheid, die den Server betreibt.
+conn-tls-untrusted-body = Der Ausweis (das Zertifikat) von { $host } stammt von keiner Stelle, der dieses Gerät vertraut. Installiere wegen dieser Meldung nichts und ändere keine Einstellungen. Sag der Person Bescheid, die den Server betreibt.
+conn-tls-intercepted-body = Ein anderes Programm oder Netz hat sich zwischen dieses Gerät und den Server geschaltet, zum Beispiel ein Virenscanner oder das Netz einer Firma. Über diese Verbindung sendet { -brand-name } nichts. Versuche es in einem anderen Netz, etwa zu Hause, oder sag der Person Bescheid, die den Server betreibt.
+conn-tls-old-body = Der Server verschlüsselt nur auf eine veraltete Art. Das muss auf dem Server geändert werden. Sag der Person Bescheid, die den Server betreibt.
 
 ## Server-Identität
 
 conn-identity-title = Der Server antwortet, aber er ist nicht deiner.
-conn-identity-body = Sein Fingerabdruck stimmt nicht mit dem überein, den du bei der Einrichtung bestätigt hast. PassReach lehnt seine Antworten ab.
+conn-identity-body = Sein Fingerabdruck stimmt nicht mit dem überein, den du bei der Einrichtung bestätigt hast. { -brand-name } lehnt seine Antworten ab.
 # $fingerprint – vier Wortgruppen.
 conn-identity-expected = Erwartet: { $fingerprint }
 # $fingerprint – vier Wortgruppen.
 conn-identity-received = Erhalten: { $fingerprint }
-conn-identity-help = Wenn du den Server neu aufgesetzt hast, füge dieses Gerät neu hinzu. Sonst ändere nichts und sprich mit der Person, die den Server betreibt.
-conn-signature-body = Eine Antwort des Servers trägt keine gültige Unterschrift. PassReach übernimmt nichts daraus.
-conn-rollback-body = Der Server zeigt einen älteren Stand, als dieses Gerät schon kennt. Das darf nicht passieren. PassReach übernimmt nichts davon.
+conn-identity-help = Wenn der Server neu aufgesetzt wurde, füge dieses Gerät neu hinzu. Sonst ändere nichts und sag der Person Bescheid, die den Server betreibt.
+conn-signature-body = Eine Antwort des Servers ist nicht echt unterschrieben. Jemand könnte sie verändert haben. { -brand-name } übernimmt nichts daraus, und deine Einträge auf diesem Gerät bleiben unverändert. Sag der Person Bescheid, die den Server betreibt.
+conn-rollback-body = Der Server zeigt einen Stand deines Tresors, der nicht zu dem passt, was dieses Gerät schon sicher kennt. Das ist ein Warnzeichen: Jemand könnte den Server verändert haben. { -brand-name } übernimmt nichts davon, und deine Einträge auf diesem Gerät bleiben unverändert. Sag der Person Bescheid, die den Server betreibt.

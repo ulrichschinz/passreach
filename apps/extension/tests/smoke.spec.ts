@@ -11,8 +11,8 @@ test("the built popup renders its heading", async ({ page }) => {
 // The texts come from i18n/*.ftl, bundled by Vite; no request may load them.
 for (const [locale, lang, text] of [
   ["de-DE", "de", "Vorabversion ohne Funktion. Noch wird nichts gespeichert oder geschützt."],
-  ["en-US", "en", "Pre-release build without function. Nothing is stored or protected yet."],
-  ["fr-FR", "en", "Pre-release build without function. Nothing is stored or protected yet."],
+  ["en-US", "en", "Pre-release build without any function. Nothing is stored or protected yet."],
+  ["fr-FR", "en", "Pre-release build without any function. Nothing is stored or protected yet."],
 ] as const) {
   test.describe(`browser language ${locale}`, () => {
     test.use({ locale });

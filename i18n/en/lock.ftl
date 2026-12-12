@@ -16,11 +16,11 @@ lock-title = Your vault is locked.
 lock-password-label = Master password
 lock-password-placeholder = Enter your master password
 lock-unlock = Unlock
-lock-unlocking = Unlocking …
+lock-unlocking = Unlocking…
 lock-alt-pin = PIN
 lock-alt-passkey = Passkey
 lock-use-password = Unlock with master password
-lock-wrong = That doesn’t match.
+lock-wrong = That does not match.
 # $count (number) – attempts since the last unlock.
 lock-attempts =
     { $count ->
@@ -35,10 +35,10 @@ lock-wait =
     }.
 lock-caps-lock = Caps Lock is on.
 lock-pin-off = PIN unlock is off for now. Unlock with your master password.
-lock-passkey-waiting = Waiting for your passkey …
+lock-passkey-waiting = Confirm with your passkey now.
 lock-passkey-cancelled = The passkey was not confirmed. You can try again.
 
 ## Home seal
 
 lock-home-seal-label = Your home seal
-lock-home-seal-hint = Your home seal exists only on this device. It helps you recognize this screen; it is not a protection.
+lock-home-seal-hint = Your home seal exists only on this device. It helps you recognize this screen, but it does not protect you.

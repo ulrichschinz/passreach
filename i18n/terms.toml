@@ -13,7 +13,8 @@
 #                message uses any form of the term, the other language of the
 #                same message must use one of its forms too. Case-insensitive.
 # [[forbidden]]  Words that must not appear in one language. `case` is
-#                "sensitive" or "insensitive" (default).
+#                "sensitive" or "insensitive" (default). `except` lists ids
+#                (for example the term -brand-name) the list does not apply to.
 
 # --- Fixed terms (docs/09 §6.7) ---------------------------------------------
 
@@ -117,7 +118,7 @@ words = ["Fingerprint"]
 [[forbidden]]
 lang = "de"
 reason = "Kein Schuldton und keine Floskeln (docs/09 §6.7)"
-words = ["Ups", "Hoppla", "Leider", "leider", "fehlerhaft eingegeben"]
+words = ["Ups", "Hoppla", "Leider", "fehlerhaft eingegeben", "du musst"]
 
 # --- Forbidden in English -----------------------------------------------------
 
@@ -160,3 +161,19 @@ words = ["masterpassword", "master-password", "main password"]
 lang = "en"
 reason = "No blame, no filler (docs/09 §6.7)"
 words = ["oops", "whoops", "unfortunately", "you must"]
+
+# --- Both languages -------------------------------------------------------------
+
+[[forbidden]]
+lang = "de"
+case = "sensitive"
+reason = "Den Produktnamen über { -brand-name } einsetzen"
+words = ["PassReach"]
+except = ["-brand-name"]
+
+[[forbidden]]
+lang = "en"
+case = "sensitive"
+reason = "Use { -brand-name } for the product name"
+words = ["PassReach"]
+except = ["-brand-name"]
