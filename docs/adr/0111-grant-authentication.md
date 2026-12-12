@@ -1,6 +1,6 @@
 # 0111 — Authenticated rotation and recovery grants; `seal_to` info
 
-- Status: accepted (provisional with ADR 0303)
+- Status: accepted (provisional with ADR 0303); amended 2026-12-12 (see the note at the end)
 - Date: 2026-12-11
 - Work package: F-02
 
@@ -30,3 +30,13 @@ does not bind the full public key, and that ChaCha20-Poly1305 is not key-committ
 A malicious server cannot plant a URK or ASK through a forged grant. Keeping ASK in the
 key envelope does not lower security: whoever has the URK can already decrypt everything.
 Key-envelope ciphertext grows by 34 bytes.
+
+## Amendment 2026-12-12 (F-03c critique round 2, applied with SCR-03)
+"`RekeyGrant.epoch` must equal the entry's epoch" is not enough: a server could re-serve an
+older, genuine grant together with the chain, and the device would roll back to an
+earlier URK generation. A device accepts a rotation grant only if its epoch is the epoch
+of the **latest** `identity_rotate` in the device's verified chain **and higher than the
+device's current account epoch** (replay protection), in addition to the checks above.
+Otherwise the grant is discarded (`GrantRejected`). `spec/protocol.md` §8.2 rule 1,
+`spec/api.md` (`GET /v1/account/grants`) and `spec/errors.md` (`GrantRejected`) state the
+same; `docs/08` §4.8 already says it. The text above is kept as written on 2026-12-11.
