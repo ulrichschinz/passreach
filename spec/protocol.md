@@ -1105,7 +1105,8 @@ identity.
      covers, the extension only sets its toolbar badge. The rule needs no in-page element;
      an in-page hint exists only if and as SCR-04 allows one, and then it is constant in
      text and size, appears exactly when the badge is set, and its content never depends on
-     vault content. Badge and hint are the same whatever was submitted, whatever the vault
+     vault content. Apart from the exceptions of item 2, badge and hint are the same whatever
+     was submitted, whatever the vault
      holds, and whether or not the vault is locked (one exception: 2 (b) before the first
      unlock after a browser start).
   2. **Exceptions (no badge).**
