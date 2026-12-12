@@ -22,28 +22,28 @@
    "id": "too-large",
    "valid": false,
    "fails": "cddl",
-   "reason": "size exceeds the attachment limit",
+   "reason": "size exceeds the attachment limit (413 TooLarge)",
    "cbor": "a3015011267a66a44e9c8b40e98fa8c9ee516002506d8b4dc56cfb441f8323d89e55117488031a0c800000"
   },
   {
    "id": "zero-size",
    "valid": false,
    "fails": "cddl",
-   "reason": "size is zero",
+   "reason": "size is zero (below the minimum 584: 400 BadRequest, not TooLarge)",
    "cbor": "a3015011267a66a44e9c8b40e98fa8c9ee516002506d8b4dc56cfb441f8323d89e551174880300"
   },
   {
    "id": "below-one-chunk",
    "valid": false,
    "fails": "cddl",
-   "reason": "size is below one sealed 512-byte chunk",
+   "reason": "size is below one sealed 512-byte chunk (below the minimum 584: 400 BadRequest, not TooLarge)",
    "cbor": "a3015011267a66a44e9c8b40e98fa8c9ee516002506d8b4dc56cfb441f8323d89e5511748803190247"
   },
   {
    "id": "over-largest",
    "valid": false,
    "fails": "cddl",
-   "reason": "one byte more than the largest blob",
+   "reason": "one byte more than the largest blob (413 TooLarge)",
    "cbor": "a3015011267a66a44e9c8b40e98fa8c9ee516002506d8b4dc56cfb441f8323d89e55117488031a06420249"
   },
   {

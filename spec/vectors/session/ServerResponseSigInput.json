@@ -63,6 +63,22 @@
    "rule_id": "response-zero-nonce"
   },
   {
+   "id": "zero-nonce-unauthorized",
+   "valid": false,
+   "fails": "rule",
+   "reason": "a 401 signed over the zero nonce (the nonce is checked before authentication)",
+   "cbor": "88006f7365727665722d726573706f6e7365634745546b2f76312f6163636f756e745820cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce1901915820d05b52cc5d801f4edd68fbed97f6c087dc390bbc7d49f323784323f4db4058a25000000000000000000000000000000000",
+   "rule_id": "response-zero-nonce"
+  },
+  {
+   "id": "zero-nonce-too-large",
+   "valid": false,
+   "fails": "rule",
+   "reason": "a 413 signed over the zero nonce (the nonce is checked before the body size; above the protocol ceiling the 413 is unsigned)",
+   "cbor": "88006f7365727665722d726573706f6e7365634745546b2f76312f6163636f756e745820cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce19019d5820d05b52cc5d801f4edd68fbed97f6c087dc390bbc7d49f323784323f4db4058a25000000000000000000000000000000000",
+   "rule_id": "response-zero-nonce"
+  },
+  {
    "id": "wrong-suite",
    "valid": false,
    "fails": "cddl",

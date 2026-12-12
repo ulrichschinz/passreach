@@ -960,6 +960,10 @@ add("ServerResponseSigInput", "session", [
     ("empty-target", "target is empty", "cddl", put(RESP_INPUT, [3], "")),
     ("zero-nonce-success", "a 200 signed over the zero nonce (only 400, 429 and 503 can answer a request without a "
      "valid nonce)", "rule:response-zero-nonce", put(BAD_NONCE_INPUT, [5], 200)),
+    ("zero-nonce-unauthorized", "a 401 signed over the zero nonce (the nonce is checked before authentication)",
+     "rule:response-zero-nonce", put(BAD_NONCE_INPUT, [5], 401)),
+    ("zero-nonce-too-large", "a 413 signed over the zero nonce (the nonce is checked before the body size; above "
+     "the protocol ceiling the 413 is unsigned)", "rule:response-zero-nonce", put(BAD_NONCE_INPUT, [5], 413)),
 ], rules=["response-zero-nonce"])
 
 # ----------------------------------------------------------------- local ----
@@ -1288,6 +1292,10 @@ add("ChainAppendRequest", "api", [("device-add", "append a device_add entry", {1
     ("identity-rotate", "identity_rotate is appended only by PUT /v1/account/rekey", "rule:chain-append-type",
      {1: S_ROT}),
     ("genesis", "genesis is appended only by POST /v1/accounts", "rule:chain-append-type", {1: S_GENESIS}),
+    ("recovery-set", "recovery_set travels with its envelope (PUT /v1/account/recovery)", "rule:chain-append-type",
+     {1: signed(E_RECSET)}),
+    ("rotation-begin", "rotation_begin is appended only together with identity_rotate by PUT /v1/account/rekey",
+     "rule:chain-append-type", {1: signed(E_ROTB)}),
 ], auto=("unknown", "drop"), rules=["chain-append-type"])
 add("ChainAppendResponse", "api", [("basic", "accepted seq", {1: 1})], [
     ("seq-over-limit", "seq exceeds the chain limit", "cddl", {1: 10000}),
@@ -1454,10 +1462,14 @@ def blob_size(file_bytes):
 BLOB_CREATE = {1: BLOB, 2: VID, 3: blob_size(482113)}
 add("BlobCreateRequest", "api", [("basic", "announce an upload", BLOB_CREATE),
                                    ("largest", "largest blob: a 100 MiB file", put(BLOB_CREATE, [3], blob_size(100 << 20)))], [
-    ("too-large", "size exceeds the attachment limit", "cddl", put(BLOB_CREATE, [3], 200 * 1024 * 1024)),
-    ("zero-size", "size is zero", "cddl", put(BLOB_CREATE, [3], 0)),
-    ("below-one-chunk", "size is below one sealed 512-byte chunk", "cddl", put(BLOB_CREATE, [3], 583)),
-    ("over-largest", "one byte more than the largest blob", "cddl", put(BLOB_CREATE, [3], blob_size(100 << 20) + 1)),
+    ("too-large", "size exceeds the attachment limit (413 TooLarge)", "cddl",
+     put(BLOB_CREATE, [3], 200 * 1024 * 1024)),
+    ("zero-size", "size is zero (below the minimum 584: 400 BadRequest, not TooLarge)", "cddl",
+     put(BLOB_CREATE, [3], 0)),
+    ("below-one-chunk", "size is below one sealed 512-byte chunk (below the minimum 584: 400 BadRequest, not "
+     "TooLarge)", "cddl", put(BLOB_CREATE, [3], 583)),
+    ("over-largest", "one byte more than the largest blob (413 TooLarge)", "cddl",
+     put(BLOB_CREATE, [3], blob_size(100 << 20) + 1)),
     ("no-vault", "vault_id is missing", "cddl", drop(BLOB_CREATE, [2])),
 ], auto=("unknown",))
 add("BlobCreateResponse", "api", [("fresh", "no chunk stored yet", {1: 0}), ("resume", "three chunks stored", {1: 3})], [

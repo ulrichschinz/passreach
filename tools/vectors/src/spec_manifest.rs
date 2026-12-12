@@ -45,9 +45,9 @@ pub struct Counts {
 /// unless the files hold exactly this many structures and valid and invalid
 /// vectors. This line is the one place to change, in the same commit that
 /// changes the spec vectors on purpose; the failure message names the new
-/// numbers. (The pending F-02 update makes it 134 / 204 / 1025.)
+/// numbers. (F-02 with SCR-03 fix round 1: 134 / 204 / 1029.)
 #[rustfmt::skip] // keep it one line
-pub const PINNED: Counts = Counts { structures: 134, valid: 199, invalid: 1014 };
+pub const PINNED: Counts = Counts { structures: 134, valid: 204, invalid: 1029 };
 
 /// Stages at which an invalid vector may fail (`fails`), as used by F-02.
 pub const STAGES: &[&str] = &["cddl", "encoding", "rule", "format"];
