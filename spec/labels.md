@@ -51,5 +51,5 @@ Rules:
 | `passreach/v1/member-log` | signature label | Member log entries (Phase 4, provisional) | protocol §12 | F-02 |
 | `passreach/v1/vault-grant` | signature label | Vault key grants (Phase 4, provisional) | protocol §12 | F-02 |
 | `passreach/v1/contact-card` | signature label | Contact cards (Phase 4, provisional) | protocol §12 | F-02 |
-| `passreach/v1/auth-identity` | signature label | Identity login of a recovery (`IdentityAuthSigInput`, signed by the current `IK_sig`; provisional) | protocol §4.4 | F-02 (ADR 0118) |
+| `passreach/v1/recovery-login` | signature label | Identity login of a recovery (`IdentityAuthSigInput`; named `recovery-login` because `auth-identity` would have the registered `auth` as a prefix, signed by the current `IK_sig`; provisional) | protocol §4.4 | F-02 (ADR 0118) |
 | `passreach/v1/recovery-auth` | HKDF info | `recovery_auth` from the recovery code; the server keeps `HMAC(pepper, recovery_auth)` to gate the identity login (provisional) | protocol §4.4 | F-02 (ADR 0118) |
