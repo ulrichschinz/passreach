@@ -53,7 +53,7 @@ work without this line; you need it for calling `cargo` directly.
 
 `rust-toolchain.toml` pins Rust **1.100.1** with `rustfmt`, `clippy`,
 `llvm-tools-preview` and the `wasm32-unknown-unknown` and `wasm32-wasip1` targets
-(the second runs the vector tests under Node's WASI, ADR 0526). rustup
+(the second runs the vector harness `pr-vectors` in Node and browsers, ADR 0010). rustup
 installs it automatically on the first `cargo` call inside the repository
 (as a toolchain named `1.100.1-…`, separate from `stable`).
 
@@ -155,7 +155,7 @@ Homebrew 7.0.20
 | `just reuse` | licence and copyright information for every file |
 | `just design` / `design-check` / `design-lint` | regenerate `design/dist` from `design/tokens.json` / check it is current and contrast holds / no raw colours, lengths or durations in the extension (ADRs 0440, 0444) |
 | `just fonts` / `just icons` / `just demo-sigils` | rebuild font subsets (pinned fonttools in a venv below `target/`) / the icon sprite / the pattern book's sigils from pr-sigil; not part of `ci` |
-| `just vectors` | vector tests of `pr-format` and `pr-sigil` natively and as wasm32 (Node's WASI), plus the reference-decoder check (needs python3) |
+| `just vectors` | every pr-vectors suite natively and as wasm32-wasip1 in Node, Chromium and Firefox, the external harnesses (including `pr-format`'s reference-decoder check, needs python3) and the hand-off check of `tools/vectors/handed-off-rules.json` (`tools/vectors/README.md`) |
 | `just fuzz-long [seconds]` / `just fuzz-short` | every fuzz target in parallel, one hour (default) or five minutes each; needs the dated nightly |
 | `just soak` | placeholder until T-02 lands; it succeeds and says so |
 

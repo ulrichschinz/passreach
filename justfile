@@ -158,19 +158,28 @@ wasm:
 # The one entry point for test vectors (ADR 0010, tools/vectors/README.md):
 # every registered pr-vectors suite natively, as wasm32-wasip1 in Node and in
 # headless Chromium and Firefox, with identical reports and the negative
-# control; then the check that every vector file is read by something, and
-# the external harnesses of tools/vectors/external.json. `targets` is a
-# comma list of native, node, chromium, firefox (pr-vectors only).
+# control; then the check that every vector file is read by something, the
+# external harnesses of tools/vectors/external.json, and the coverage of the
+# rule parts pr-format hands off (tools/vectors/handed-off-rules.json,
+# ADR 0521). `targets` is a comma list of native, node, chromium, firefox
+# (pr-vectors only).
 vectors targets="native,node,chromium,firefox": ext-browsers
     cargo build --package pr-vectors --release --locked
     cargo build --package pr-vectors --target wasm32-wasip1 --release --locked
     node tools/vectors/js/run.mjs --targets {{ targets }} --native target/release/pr-vectors --wasm target/wasm32-wasip1/release/pr-vectors.wasm
     node tools/vectors/js/external.mjs --native target/release/pr-vectors --just "{{ just_executable() }}"
+    node tools/vectors/js/handed-off.mjs
 
 # Self-test entry of tools/vectors/external.json: an external harness that
 # runs the example suite natively.
 vectors-external-selftest:
     cargo run --quiet --package pr-vectors --release --locked -- run --suite example/sha2
+
+# External entry of tools/vectors/external.json: pr-format's profile against
+# the spec's reference decoder spec/tools/strict_cbor.py (ADR 0306; native
+# only, it spawns python3).
+format-reference-decoder:
+    cargo test --locked -p pr-format --test reference_decoder
 
 # The four reports (native, Node, headless Chromium and Firefox) must be
 # byte-identical: the C-01 acceptance criterion.

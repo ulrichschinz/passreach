@@ -1,8 +1,16 @@
 # 0526 — Vector tests on wasm32 through WASI under Node
 
-- Status: accepted
+- Status: superseded by ADR 0010 (2026-12-12)
 - Date: 2026-12-12
 - Work package: C-02
+
+> Superseded. The vector tests of `pr-format` run as the pr-vectors suite
+> `pr-format/structures` on native, Node, Chromium and Firefox (ADR 0010,
+> `tools/vectors/README.md`); `pr-sigil`'s as `pr-sigil/sigils`. The
+> reference-decoder check is the external harness `format-reference-decoder`
+> of `tools/vectors/external.json`. `tools/ci/wasi-runner.mjs` and C-02's
+> own `vectors` recipe are deleted: `node:wasi` is the experimental host
+> ADR 0010 rejected.
 
 ## Context
 `05` §2.3 and ADR 0306 criterion 4 require the test vectors to pass on

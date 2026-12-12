@@ -9,16 +9,18 @@
 //! the crate owns them.
 
 mod example;
+mod format;
 mod sigil;
 
 use crate::Suite;
 use crate::spec_manifest::Inventory;
 
 pub use example::Sha2;
+pub use format::Structures;
 pub use sigil::Sigils;
 
 /// Every registered suite, in the order they run and are reported.
-pub static ALL: &[&dyn Suite] = &[&Sha2, &Sigils, &Inventory];
+pub static ALL: &[&dyn Suite] = &[&Sha2, &Sigils, &Inventory, &Structures];
 
 #[cfg(test)]
 mod tests {

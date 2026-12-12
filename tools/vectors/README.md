@@ -19,8 +19,10 @@ Why this shape, and what it does not prove: ADR 0010
 
 `just vectors` is the one entry point for all test vectors of the
 repository: after `pr-vectors` it checks that every vector file is read by
-something and runs the external harnesses (crates that keep their own
-runner, see "External harnesses").
+something, runs the external harnesses (crates that keep their own
+runner, see "External harnesses") and checks that the rule parts
+`pr-format` hands off are covered by their owners (see "Rules handed off
+by pr-format").
 
 ## Running
 
@@ -31,21 +33,26 @@ just vectors targets=native,node   # a subset
 
 `just vectors` builds the native binary and the `.wasm`, installs the
 extension's pinned Playwright and its browsers (`just ext-browsers`), runs
-`js/run.mjs` and then `js/external.mjs`. Output:
+`js/run.mjs`, `js/external.mjs` and `js/handed-off.mjs`. Output:
 
 ```text
-pr-vectors: example/sha2 (10), pr-sigil/sigils (24), spec/inventory (1213); 1247 cases
-  ok   native (disk)                45 ms  control ok  darwin-arm64
-  ok   native (bundle)              55 ms  control ok  darwin-arm64
-  ok   node wasm32-wasip1           68 ms  control ok  Node v26.12.1
-  ok   chromium wasm32-wasip1       75 ms  control ok  chromium 160.0.8195.19
-  ok   firefox wasm32-wasip1       124 ms  control ok  firefox 162.0
+pr-vectors: example/sha2 (10), pr-sigil/sigils (24), spec/inventory (1213), pr-format/structures (1181); 2428 cases
+  ok   native (disk)                55 ms  control ok  darwin-arm64
+  ok   native (bundle)              60 ms  control ok  darwin-arm64
+  ok   node wasm32-wasip1          119 ms  control ok  Node v26.12.1
+  ok   chromium wasm32-wasip1      106 ms  control ok  chromium 160.0.8195.19
+  ok   firefox wasm32-wasip1       149 ms  control ok  firefox 162.0
 pr-vectors: native (disk), native (bundle), node wasm32-wasip1, chromium wasm32-wasip1, firefox wasm32-wasip1 passed with identical reports; negative control failed exactly the corrupted case on each
 pr-vectors registration: all 137 vector files are read by a suite, an external harness or ignored
 pr-vectors external: self-test (just vectors-external-selftest)
   …
-  ok   self-test                   112 ms  just vectors-external-selftest
-pr-vectors external: self-test passed
+  ok   self-test                   106 ms  just vectors-external-selftest
+  ok   pr-format reference decoder   2252 ms  just format-reference-decoder
+pr-vectors external: self-test, pr-format reference decoder passed
+pr-vectors handed-off: rule parts pr-format leaves to their owners (tools/vectors/handed-off-rules.json)
+  pending C-03 pr-account: 14 rules, 14 vectors (crates/pr-account does not depend on pr-format yet)
+  pending C-04 pr-vault: 4 rules, 3 vectors (crates/pr-vault does not depend on pr-format yet)
+pr-vectors handed-off: passed; negative control failed each of 2 owners without a declaration and passed with complete ones
 ```
 
 The closing line names the targets that ran; with `--no-control` it says
@@ -166,13 +173,14 @@ justfile, CI) changes.
 4. **Registry.** Add the module in `src/suites/mod.rs` and one entry to
    `ALL`. The registry test checks that names are unique.
 
-Structure vectors of `spec/vectors/` (C-02 `pr-format`): implement `load` as
+Structure vectors of `spec/vectors/`: implement `load` as
 `pr_vectors::spec_manifest::load(source)`; every case then carries the
 vector's members plus `structure` and `format`, and its id is
-`<Structure>/<vector id>`. Decode `cbor` (hex) by `structure`, and compare
-with `valid` and `fails`. Vectors whose rule belongs to another package are
-skipped by returning `Ok(())` for them, with the reason in a comment and a
-list in the suite, as `crates/pr-format/tests/spec_vectors.rs` does natively.
+`<Structure>/<vector id>`. `src/suites/format.rs` (`pr-format/structures`)
+is the example: it decodes `cbor` (hex) by `structure` and compares with
+`valid`, `fails` and the declared rule; the vectors whose rule part belongs
+to another package come from `handed-off-rules.json`, which it reads as an
+input.
 
 ## Every vector file is accounted for
 
@@ -222,32 +230,48 @@ Chromium and Firefox, byte-identical reports; covers
 error paths of `crates/pr-crypto/kdf-wasm`). pr-crypto has no recipe of its
 own named `vectors`; `just vectors` runs both.
 
-**C-02 `pr-format`** (branch `c02-pr-format`: own `just vectors` running
-`spec_vectors` and `pr-sigil`'s `vectors` test as `wasm32-wasip1` under
-`node:wasi` via `tools/ci/wasi-runner.mjs`, ADR 0526) moves onto this
-harness at merge:
+**C-02 `pr-format`** runs on this harness: the suite `pr-format/structures`
+on all four targets, and the native differential against
+`spec/tools/strict_cbor.py` (needs python3, cannot run under WASI) as the
+external entry `pr-format reference decoder` (`just
+format-reference-decoder`). ADR 0526 and its `node:wasi` runner are
+superseded by ADR 0010.
 
-1. Register a suite `pr-format/structures` (`src/suites/format.rs`) whose
-   `load` is `spec_manifest::load` and whose `check` decodes `cbor` by
-   `structure` with `pr-format` and compares with `valid` and `fails`, with
-   the skip list of `crates/pr-format/tests/spec_vectors.rs`. `pr-format`
-   already builds for `wasm32-wasip1` (ADR 0526). Its `inputs` is
-   `spec/vectors/`, like `spec/inventory`.
-2. The `pr-sigil` WASM run is already covered by `pr-sigil/sigils`.
-3. The native differential against `spec/tools/strict_cbor.py` (needs
-   python3, cannot run under WASI) becomes an external entry with its own
-   recipe, e.g. `{"name": "pr-format reference decoder", "recipe":
-   "format-reference-decoder", "covers": [], "why": "native only: spawns
-   python3"}` running `cargo test --locked -p pr-format --test
-   reference_decoder`.
-4. Delete `tools/ci/wasi-runner.mjs` and C-02's `vectors` recipe; ADR 0526
-   is superseded by ADR 0010 for the runner (`node:wasi` is the
-   experimental host ADR 0010 rejected).
+## Rules handed off by pr-format
 
-If that cannot be done at merge, the interim is to rename C-02's recipe
-(e.g. `format-vectors`) and list it as an external harness; the
-registration check needs nothing more, since `spec/inventory` already
-reads every file of `spec/vectors/`.
+`handed-off-rules.json` (ADR 0521) is the one list of spec rules, or parts
+of rules, that `pr-format` cannot decide from one decoded structure because
+they need a hash, a signature or account-chain state. Per rule it names the
+owner (`owners`: package, crate, directory), the handed-off `part`,
+`pr-format`'s own part (`pr_format_part`, with the vector or test that
+covers it; `null` if the rule is handed off whole) and the spec `vectors`
+that `pr-format` accepts and the owner must reject. `reported_as` lists
+vectors that break two rules, of which `pr-format` reports the other;
+`undeclared_rule_ids` gives the rule of rule vectors without `rule_id`.
+
+- `pr-format/structures` and `crates/pr-format/tests/spec_vectors.rs` take
+  their exceptions only from this file and fail on any entry that is no
+  longer needed (a listed vector `pr-format` rejects, an id the spec does
+  not hold).
+- `js/handed-off.mjs` (step three of `just vectors`) reports an owner as
+  pending while its skeleton crate does not depend on `pr-format`. Once it
+  does, the crate must contain `handed-off-coverage.json`:
+
+  ```json
+  {"format": "pr-handed-off-coverage/1", "package": "C-03",
+   "rules": ["chain-signature", "…"], "vectors": ["SignedChainEntry/genesis-wrong-ik-signature", "…"],
+   "tests": ["tests/handed_off.rs"]}
+  ```
+
+  naming every rule id and vector id listed for that owner and at least
+  one existing test file; otherwise `just vectors` fails and names the
+  missing ids. The natural test reads `handed-off-rules.json`, filters by
+  its package and runs every listed vector, plus its own tests for the
+  handed-off parts without a vector. A negative control (a temporary copy
+  in which every owner depends on `pr-format` without a declaration) must
+  fail for every owner and name every id.
+- Moving a part into `pr-format` later: enforce it, remove its vectors
+  from the file; the tests then demand it.
 
 ## Files
 
@@ -256,10 +280,12 @@ reads every file of `spec/vectors/`.
 | `src/lib.rs` | `Suite`, `Source`, `Bundle`, `run`, the report |
 | `src/json.rs`, `src/hex.rs` | strict JSON parser, lowercase hex |
 | `src/spec_manifest.rs` | loader for `spec/vectors/` and the `spec/inventory` suite |
-| `src/suites/` | the registry and the registered suites |
+| `src/suites/` | the registry and the registered suites (`format.rs`: `pr-format/structures`) |
 | `src/main.rs` | the command line |
 | `js/wasi.mjs` | minimal WASI host for Node and browsers |
 | `js/run.mjs` | runs all targets, compares, negative control |
 | `js/external.mjs` | registration check, runs the external harnesses |
+| `js/handed-off.mjs` | owners cover the rule parts `pr-format` hands off |
+| `handed-off-rules.json` | the rule parts `pr-format` hands off (ADR 0521) |
 | `external.json` | external harnesses and ignored vector files |
 | `vectors/example-sha2.json` | the example suite |

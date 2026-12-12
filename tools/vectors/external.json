@@ -21,6 +21,12 @@
       "recipe": "crypto-kdf-wasm",
       "covers": [],
       "why": "browser Argon2id module (ADR 0304, 0544): layout, KATs, residue scan"
+    },
+    {
+      "name": "pr-format reference decoder",
+      "recipe": "format-reference-decoder",
+      "covers": [],
+      "why": "Native only: spawns python3 to run the spec's reference decoder spec/tools/strict_cbor.py against pr-format's profile on every CBOR spec vector, the differential corpus and their mutants (ADR 0306 criterion 2). The spec vectors themselves are read by pr-format/structures."
     }
   ],
   "ignore": []

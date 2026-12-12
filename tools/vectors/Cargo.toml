@@ -24,5 +24,6 @@ workspace = true
 # "Registering a suite"). No third-party crate beyond those of the crates
 # under test: the JSON parser is the runner's own (ADR 0010).
 [dependencies]
+pr-format = { path = "../../crates/pr-format" }
 pr-sigil = { path = "../../crates/pr-sigil" }
 sha2.workspace = true
