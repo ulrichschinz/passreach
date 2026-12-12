@@ -7,35 +7,49 @@ version = "0.10"
 [[exemptions.block-buffer]]
 version = "0.12.2"
 criteria = "safe-to-deploy"
+notes = "RustCrypto; block buffering for sha2 via digest. Needed by pr-sigil (SHA-512, docs/09 §5). No imported audit available yet."
 
 [[exemptions.cfg-if]]
 version = "1.0.5"
 criteria = "safe-to-deploy"
+notes = "rust-lang maintained cfg macro, used by sha2 to pick a backend. No unsafe code. No imported audit available yet."
 
 [[exemptions.cpufeatures]]
 version = "0.3.2"
 criteria = "safe-to-deploy"
+notes = "RustCrypto; runtime CPU feature detection for the sha2 SIMD backends (aarch64/x86 only). No imported audit available yet."
 
 [[exemptions.crypto-common]]
 version = "0.2.2"
 criteria = "safe-to-deploy"
+notes = "RustCrypto; shared traits of digest. Needed by sha2 for pr-sigil. No imported audit available yet."
 
 [[exemptions.digest]]
 version = "0.11.3"
 criteria = "safe-to-deploy"
+notes = "RustCrypto; hash function traits used by sha2. Needed by pr-sigil. No imported audit available yet."
 
 [[exemptions.hybrid-array]]
 version = "0.4.16"
 criteria = "safe-to-deploy"
+notes = "RustCrypto; fixed-size array type used by digest and block-buffer. No imported audit available yet."
 
 [[exemptions.libc]]
 version = "0.2.191"
 criteria = "safe-to-deploy"
+notes = "rust-lang; used by cpufeatures for feature detection on aarch64 (macOS, Linux). Not built for wasm32. No imported audit available yet."
 
 [[exemptions.sha2]]
 version = "0.11.3"
 criteria = "safe-to-deploy"
+notes = "RustCrypto SHA-2. pr-sigil uses SHA-512 for the sigil digest and SHA-256 for vector hashes (docs/09 §5, ADR 0400); default features off. No imported audit available yet."
 
 [[exemptions.typenum]]
 version = "1.20.1"
 criteria = "safe-to-deploy"
+notes = "Type-level numbers used by hybrid-array. No imported audit available yet."
+
+[[exemptions.unicode-properties]]
+version = "0.1.5"
+criteria = "safe-to-deploy"
+notes = "unicode-rs; general category and emoji property tables, no dependencies, no_std. pr-sigil uses it to validate sigil_override letters (ADR 0404). No imported audit available yet."

@@ -9,6 +9,7 @@ use crate::palette::TileColor;
 use crate::svg::{self, VIEW};
 use alloc::string::{String, ToString};
 use core::fmt::{self, Write};
+use unicode_properties::{GeneralCategory, UnicodeEmoji, UnicodeGeneralCategory};
 
 /// Font stack for letters: the UI font of `09` §3, then fallbacks.
 const FONT: &str = "'Atkinson Hyperlegible Next',system-ui,sans-serif";
@@ -20,7 +21,7 @@ const SYMBOL_MARGIN: u32 = 22;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum OverrideError {
-    /// Not one or two letters (Unicode alphabetic characters).
+    /// Not one or two letters (see [`validate_letters`]).
     InvalidLetters,
     /// The symbol set has no symbol of this name.
     UnknownSymbol,
@@ -86,15 +87,47 @@ pub struct SigilOverride<'a> {
     pub tile: TileColor,
 }
 
-/// Checks the letter rule: one or two characters, each alphabetic. Text
-/// should be NFC-normalised by the caller; a combining mark is rejected.
+/// Letters that are in a letter category but must not be used: the
+/// invisible Hangul fillers (default-ignorable) and the very wide Arabic
+/// ligatures U+FDF0–U+FDFB.
+fn is_denied_letter(c: char) -> bool {
+    matches!(
+        c,
+        '\u{115F}' | '\u{1160}' | '\u{3164}' | '\u{FFA0}' | '\u{FDF0}'..='\u{FDFB}'
+    )
+}
+
+/// One letter: general category Lu, Ll, Lt, Lm or Lo, not emoji-capable,
+/// not denied.
+fn is_letter(c: char) -> bool {
+    matches!(
+        c.general_category(),
+        GeneralCategory::UppercaseLetter
+            | GeneralCategory::LowercaseLetter
+            | GeneralCategory::TitlecaseLetter
+            | GeneralCategory::ModifierLetter
+            | GeneralCategory::OtherLetter
+    ) && !c.is_emoji_char()
+        && !is_denied_letter(c)
+}
+
+/// Checks the letter rule (ADR 0404): one or two Unicode scalar values,
+/// each a letter of general category Lu, Ll, Lt, Lm or Lo that is not
+/// emoji-capable (for example U+2139) and not an invisible filler or a
+/// very wide ligature.
+///
+/// Every letter must be a single scalar, so the caller passes NFC text;
+/// combining marks, enclosed or circled letters (So), Roman numerals (Nl),
+/// digits and symbols are rejected. Counting scalars instead of grapheme
+/// clusters is a safe bound: two letter scalars are never more than two
+/// graphemes, and no letter grapheme needs a third scalar after NFC.
 ///
 /// # Errors
 /// [`OverrideError::InvalidLetters`] otherwise.
 pub fn validate_letters(text: &str) -> Result<(), OverrideError> {
     let mut count = 0usize;
     for c in text.chars() {
-        if !c.is_alphabetic() {
+        if !is_letter(c) {
             return Err(OverrideError::InvalidLetters);
         }
         count += 1;
@@ -186,10 +219,42 @@ mod tests {
 
     #[test]
     fn letters() {
-        for ok in ["A", "Ab", "ß", "Жё", "日本"] {
+        // Lu, Ll, Lt (U+01C5), Lm (U+02B0), Lo, mathematical bold (Lu).
+        for ok in [
+            "A",
+            "Ab",
+            "ß",
+            "Жё",
+            "日本",
+            "\u{1C5}",
+            "a\u{2B0}",
+            "\u{1D400}",
+            "가",
+        ] {
             assert_eq!(validate_letters(ok), Ok(()), "{ok}");
         }
-        for bad in ["", "abc", "1", "A<", "e\u{301}", " a", "&"] {
+        for bad in [
+            "",
+            "abc",
+            "1",
+            "A<",
+            " a",
+            "&",
+            "e\u{301}",  // combining mark after a letter
+            "\u{301}",   // lone combining mark
+            "\u{3164}",  // Hangul filler (Lo, invisible)
+            "\u{FFA0}",  // halfwidth Hangul filler
+            "\u{115F}",  // Hangul choseong filler
+            "\u{FDFA}",  // very wide Arabic ligature (Lo)
+            "\u{FDF2}",  // Arabic ligature
+            "\u{2139}",  // information source: Ll, but emoji-capable
+            "\u{24B6}",  // circled A (So)
+            "\u{1F170}", // negative squared A (So, emoji)
+            "\u{216B}",  // Roman numeral twelve (Nl)
+            "\u{2160}",  // Roman numeral one (Nl)
+            "\u{1F600}", // emoji
+            "a\u{200D}", // zero-width joiner
+        ] {
             assert_eq!(
                 validate_letters(bad),
                 Err(OverrideError::InvalidLetters),

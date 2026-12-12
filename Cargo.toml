@@ -23,6 +23,9 @@ publish = false
 # SHA-512 for pr-sigil (09 §5) and SHA-256 for its vector hashes; no default
 # features keeps it no_std without alloc.
 sha2 = { version = "=0.11.3", default-features = false }
+# Unicode general category and emoji property for the letters of a
+# sigil override (pr-sigil, ADR 0404); no_std, no dependencies.
+unicode-properties = { version = "=0.1.5", default-features = false, features = ["general-category", "emoji"] }
 
 [workspace.lints.rust]
 missing_docs = "warn"
