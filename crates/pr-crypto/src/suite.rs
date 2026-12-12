@@ -296,9 +296,12 @@ mod tests {
     ) {
         assert_eq!(S::SUITE_ID, 0);
         let k = SymmetricKey::from_bytes(&[1; 32]);
-        let a = s.aead_seal(&k, b"aad", b"pt").unwrap();
+        let aad = [
+            0x82, 0x00, 0x68, b'p', b'i', b'n', b'-', b's', b'l', b'o', b't',
+        ];
+        let a = s.aead_seal(&k, &aad, b"pt").unwrap();
         assert_eq!(
-            s.aead_open(&k, b"aad", &a.commit, &a.nonce, &a.ct)
+            s.aead_open(&k, &aad, &a.commit, &a.nonce, &a.ct)
                 .unwrap()
                 .expose(),
             b"pt"

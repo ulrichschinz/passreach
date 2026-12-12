@@ -42,6 +42,53 @@ pub const MAX_PLAINTEXT_LEN: usize = 64 * 1024 * 1024;
 /// value chosen in ADR 0543). Every AAD of suite 0 is a small CBOR header.
 pub const MAX_AAD_LEN: usize = 64 * 1024;
 
+/// The `struct_type` of every AAD structure of suite 0 (`spec/protocol.md`
+/// §3.2, `spec/cddl/`): `RecordKeyAad`, `RecordBodyAad`, `PwEnvelopeHeader`,
+/// `KeyEnvelopeHeader`, `RecoveryEnvelopeHeader`, `PairingTranscript`,
+/// `LocalSealedHeader`, `PinSlotHeader`, `PrfSlotHeader`,
+/// `AttachmentChunkAad`.
+pub const AAD_STRUCT_TYPES: &[&str] = &[
+    "record-key",
+    "record-body",
+    "pw-envelope",
+    "key-envelope",
+    "recovery-envelope",
+    "pairing-transcript",
+    "local-sealed",
+    "pin-slot",
+    "prf-slot",
+    "attachment-chunk",
+];
+
+/// Whether `aad` starts like an AAD structure of this suite: a CBOR array
+/// of at least two elements, `suite` = [`crate::SUITE_ID`], then one of
+/// [`AAD_STRUCT_TYPES`] (ADR 0305 item 8, ADR 0543). Checks the prefix
+/// only; the rest is the encoder's business (`pr-format`).
+#[must_use]
+pub fn aad_has_registered_prefix(aad: &[u8]) -> bool {
+    // Array head: 0x82..=0x97 (2..=23 elements) or 0x98 n (n >= 24).
+    let rest = match aad {
+        [0x82..=0x97, rest @ ..] | [0x98, 24..=255, rest @ ..] => rest,
+        _ => return false,
+    };
+    // suite: one-byte unsigned integer below 24.
+    let Some((&suite, rest)) = rest.split_first() else {
+        return false;
+    };
+    if u64::from(suite) != crate::SUITE_ID {
+        return false;
+    }
+    // struct_type: a text string shorter than 24 bytes.
+    let Some((&head, rest)) = rest.split_first() else {
+        return false;
+    };
+    let Some(n) = head.checked_sub(0x60).filter(|n| *n < 24) else {
+        return false;
+    };
+    rest.get(..usize::from(n))
+        .is_some_and(|t| AAD_STRUCT_TYPES.iter().any(|s| s.as_bytes() == t))
+}
+
 /// Output of [`aead_seal`]: `AeadSealed = [commit, nonce, ct]` (protocol §3.2).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AeadSealed {
@@ -153,14 +200,22 @@ pub(crate) fn seal_with_nonce(
 /// The 24-byte nonce is drawn here from the OS CSPRNG, fresh for every call.
 /// `key` is uniformly random or a KDF output, never a password. `aad` is
 /// the encoding of a closed structure beginning with `[suite, struct_type]`
-/// and never contains `commit`, `nonce` or `ct` (protocol §3.2).
+/// and never contains `commit`, `nonce` or `ct` (protocol §3.2); the
+/// prefix is checked here ([`aad_has_registered_prefix`]), so an AAD that
+/// does not name one of the registered AAD structures cannot be sealed.
+/// [`aead_open`] does not repeat the check: a foreign AAD simply does not
+/// open.
 ///
 /// # Errors
-/// [`Error::InvalidInput`] if `aad` is longer than [`MAX_AAD_LEN`] or
-/// `plaintext` longer than [`MAX_PLAINTEXT_LEN`]; [`Error::Rng`];
-/// [`Error::OutOfMemory`].
+/// [`Error::InvalidInput`] if `aad` does not start with `[suite,
+/// struct_type]` of a registered AAD structure, is longer than
+/// [`MAX_AAD_LEN`], or `plaintext` is longer than [`MAX_PLAINTEXT_LEN`];
+/// [`Error::Rng`]; [`Error::OutOfMemory`].
 pub fn aead_seal(key: &SymmetricKey, aad: &[u8], plaintext: &[u8]) -> Result<AeadSealed, Error> {
-    if aad.len() > MAX_AAD_LEN || plaintext.len() > MAX_PLAINTEXT_LEN {
+    if aad.len() > MAX_AAD_LEN
+        || plaintext.len() > MAX_PLAINTEXT_LEN
+        || !aad_has_registered_prefix(aad)
+    {
         return Err(Error::InvalidInput);
     }
     let mut nonce = [0u8; NONCE_LEN];
@@ -242,22 +297,67 @@ pub(crate) mod tests {
         SymmetricKey::from_bytes(&[b; 32])
     }
 
+    /// A registered AAD prefix followed by `tail`.
+    fn aad(tail: &[u8]) -> Vec<u8> {
+        let mut a = std::vec![0x83, 0x00, 0x6a];
+        a.extend_from_slice(b"record-key");
+        a.extend_from_slice(tail);
+        a
+    }
+
+    #[test]
+    fn aad_prefix_rule() {
+        assert!(aad_has_registered_prefix(&aad(b"")));
+        for t in AAD_STRUCT_TYPES {
+            let mut a = std::vec![0x82, 0x00, 0x60 + u8::try_from(t.len()).unwrap()];
+            a.extend_from_slice(t.as_bytes());
+            assert!(aad_has_registered_prefix(&a), "{t}");
+        }
+        let mut long = std::vec![0x98, 30, 0x00, 0x68];
+        long.extend_from_slice(b"pin-slot");
+        assert!(aad_has_registered_prefix(&long));
+        for bad in [
+            &b""[..],
+            b"aad",
+            &[0x81, 0x00, 0x6a],                   // one element
+            &[0x98, 23, 0x00],                     // non-shortest array head
+            &[0x83, 0x01, 0x6a],                   // suite 1
+            &[0x83, 0x00],                         // no struct_type
+            &[0x83, 0x00, 0x6b, b'r', b'e', b'c'], // truncated text
+            &[0x83, 0x00, 0x66, b'r', b'e', b'c', b'o', b'r', b'd'], // "record"
+            &[0x83, 0x00, 0x78, 10],               // two-byte text head
+            &[0xa1, 0x00, 0x60],                   // a map
+        ] {
+            assert!(!aad_has_registered_prefix(bad), "{bad:02x?}");
+        }
+        let k = key(9);
+        assert_eq!(
+            aead_seal(&k, b"not cbor", b"x").unwrap_err(),
+            Error::InvalidInput
+        );
+        assert_eq!(aead_seal(&k, b"", b"x").unwrap_err(), Error::InvalidInput);
+        assert_eq!(
+            aead_seal(&k, &[0x82, 0x01, 0x6a], b"x").unwrap_err(),
+            Error::InvalidInput
+        );
+    }
+
     #[test]
     fn round_trip_and_sizes() {
         let k = key(1);
         for len in [0usize, 1, 15, 16, 17, 64, 1000] {
             let pt = vec![0x5a; len];
-            let s = aead_seal(&k, b"aad", &pt).unwrap();
+            let s = aead_seal(&k, &aad(b"aad"), &pt).unwrap();
             assert_eq!(s.ct.len(), len + TAG_LEN);
-            assert_eq!(s.open(&k, b"aad").unwrap().expose(), &pt[..]);
+            assert_eq!(s.open(&k, &aad(b"aad")).unwrap().expose(), &pt[..]);
         }
     }
 
     #[test]
     fn fresh_nonce_and_commit_every_call() {
         let k = key(2);
-        let a = aead_seal(&k, b"", b"x").unwrap();
-        let b = aead_seal(&k, b"", b"x").unwrap();
+        let a = aead_seal(&k, &aad(b""), b"x").unwrap();
+        let b = aead_seal(&k, &aad(b""), b"x").unwrap();
         assert_ne!(a.nonce, b.nonce);
         assert_ne!(a.commit, b.commit);
         assert_ne!(a.ct, b.ct);
@@ -265,10 +365,10 @@ pub(crate) mod tests {
 
     #[test]
     fn wrong_key_fails_before_the_inner_aead() {
-        let s = aead_seal(&key(3), b"aad", b"secret").unwrap();
+        let s = aead_seal(&key(3), &aad(b"aad"), b"secret").unwrap();
         let before = inner_calls();
-        assert_eq!(s.open(&key(4), b"aad").unwrap_err(), Error::Decrypt);
-        assert_eq!(s.open(&key(3), b"other").unwrap_err(), Error::Decrypt);
+        assert_eq!(s.open(&key(4), &aad(b"aad")).unwrap_err(), Error::Decrypt);
+        assert_eq!(s.open(&key(3), &aad(b"other")).unwrap_err(), Error::Decrypt);
         assert_eq!(
             inner_calls(),
             before,
@@ -277,24 +377,25 @@ pub(crate) mod tests {
         // A tag failure does reach the inner AEAD.
         let mut bad = s.clone();
         bad.ct[0] ^= 1;
-        assert_eq!(bad.open(&key(3), b"aad").unwrap_err(), Error::Decrypt);
+        assert_eq!(bad.open(&key(3), &aad(b"aad")).unwrap_err(), Error::Decrypt);
         assert_eq!(inner_calls(), before + 1);
     }
 
     #[test]
     fn length_checks_are_one_error() {
         let k = key(5);
-        let s = aead_seal(&k, b"", b"abc").unwrap();
+        let a = aad(b"");
+        let s = aead_seal(&k, &a, b"abc").unwrap();
         assert_eq!(
-            aead_open(&k, b"", &s.commit[..31], &s.nonce, &s.ct).unwrap_err(),
+            aead_open(&k, &a, &s.commit[..31], &s.nonce, &s.ct).unwrap_err(),
             Error::Decrypt
         );
         assert_eq!(
-            aead_open(&k, b"", &s.commit, &s.nonce[..23], &s.ct).unwrap_err(),
+            aead_open(&k, &a, &s.commit, &s.nonce[..23], &s.ct).unwrap_err(),
             Error::Decrypt
         );
         assert_eq!(
-            aead_open(&k, b"", &s.commit, &s.nonce, &s.ct[..15]).unwrap_err(),
+            aead_open(&k, &a, &s.commit, &s.nonce, &s.ct[..15]).unwrap_err(),
             Error::Decrypt
         );
         let big_aad = vec![0u8; MAX_AAD_LEN + 1];
@@ -312,10 +413,14 @@ pub(crate) mod tests {
             aead_seal(&k, &big_aad, b"").unwrap_err(),
             Error::InvalidInput
         );
-        let max_aad = vec![0u8; MAX_AAD_LEN];
+        let mut max_aad = aad(b"");
+        max_aad.resize(MAX_AAD_LEN, 0);
         assert!(aead_seal(&k, &max_aad, b"").is_ok());
         let big = vec![0u8; MAX_PLAINTEXT_LEN + 1];
-        assert_eq!(aead_seal(&k, b"", &big).unwrap_err(), Error::InvalidInput);
+        assert_eq!(
+            aead_seal(&k, &aad(b""), &big).unwrap_err(),
+            Error::InvalidInput
+        );
         assert_eq!(
             seal_with_nonce(&k, &[0; 24], b"", &big).unwrap_err(),
             Error::InvalidInput
@@ -329,33 +434,34 @@ pub(crate) mod tests {
     #[test]
     fn rng_failure_is_an_error() {
         let k = key(7);
-        let r = crate::rng::fail::with_failing_rng(|| aead_seal(&k, b"", b"x"));
+        let r = crate::rng::fail::with_failing_rng(|| aead_seal(&k, &aad(b""), b"x"));
         assert_eq!(r.unwrap_err(), Error::Rng);
     }
 
     #[test]
     fn every_byte_flip_is_decrypt() {
         let k = key(8);
-        let s = aead_seal(&k, b"header", b"0123456789abcdef!").unwrap();
+        let header = aad(b"header");
+        let s = aead_seal(&k, &header, b"0123456789abcdef!").unwrap();
         for i in 0..COMMIT_LEN {
             let mut b = s.clone();
             b.commit[i] ^= 0x80;
-            assert_eq!(b.open(&k, b"header").unwrap_err(), Error::Decrypt);
+            assert_eq!(b.open(&k, &header).unwrap_err(), Error::Decrypt);
         }
         for i in 0..NONCE_LEN {
             let mut b = s.clone();
             b.nonce[i] ^= 0x01;
-            assert_eq!(b.open(&k, b"header").unwrap_err(), Error::Decrypt);
+            assert_eq!(b.open(&k, &header).unwrap_err(), Error::Decrypt);
         }
         for i in 0..s.ct.len() {
             let mut b = s.clone();
             b.ct[i] ^= 0x40;
-            assert_eq!(b.open(&k, b"header").unwrap_err(), Error::Decrypt);
+            assert_eq!(b.open(&k, &header).unwrap_err(), Error::Decrypt);
         }
-        for i in 0..6 {
-            let mut aad = *b"header";
-            aad[i] ^= 1;
-            assert_eq!(s.open(&k, &aad).unwrap_err(), Error::Decrypt);
+        for i in 0..header.len() {
+            let mut a = header.clone();
+            a[i] ^= 1;
+            assert_eq!(s.open(&k, &a).unwrap_err(), Error::Decrypt);
         }
     }
 }

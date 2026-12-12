@@ -80,8 +80,8 @@ mod suite;
 pub mod hazmat;
 
 pub use aead::{
-    AEAD_OVERHEAD, AeadSealed, COMMIT_LEN, MAX_AAD_LEN, MAX_PLAINTEXT_LEN, NONCE_LEN, TAG_LEN,
-    aead_open, aead_seal,
+    AAD_STRUCT_TYPES, AEAD_OVERHEAD, AeadSealed, COMMIT_LEN, MAX_AAD_LEN, MAX_PLAINTEXT_LEN,
+    NONCE_LEN, TAG_LEN, aad_has_registered_prefix, aead_open, aead_seal,
 };
 pub use argon::{KdfParams, argon2id, argon2id_into};
 pub use error::Error;
