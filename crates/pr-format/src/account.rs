@@ -1,0 +1,584 @@
+// SPDX-FileCopyrightText: PassReach contributors
+// SPDX-License-Identifier: MPL-2.0
+
+//! Envelopes and the account chain (`spec/cddl/10-account.cddl`,
+//! `protocol.md` §4–§5).
+
+use crate::api::EmptyBody;
+use crate::cbor::{Reader, Writer};
+use crate::codec::{Embedded, List, Schema, Signature, TextLen, U32, UintIn};
+use crate::common::{
+    Hash32, Id16, KemPriv, KemPub, Key32, SealedIdentity, SealedKey, SigPriv, SigPub, VaultHeads,
+};
+use crate::error::{DecodeError, Rule};
+use crate::limits::MAX_CHAIN_SEQ;
+use alloc::boxed::Box;
+use alloc::string::String;
+use alloc::vec::Vec;
+
+/// Argon2id parameters: `["argon2id-v13", m_kib, t, p: 1]`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KdfParams {
+    /// Memory in KiB, 65 536 … 262 144.
+    pub m_kib: u64,
+    /// Iterations, 3 … 16.
+    pub t: u64,
+}
+
+/// The algorithm name of `KdfParams`.
+const KDF_ALG: &str = "argon2id-v13";
+
+impl Schema for KdfParams {
+    fn read(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
+        r.array_exact(4)?;
+        if r.text()? != KDF_ALG {
+            return Err(DecodeError::InvalidValue);
+        }
+        let m_kib = <UintIn<65_536, 262_144> as crate::codec::Codec>::read_value(r)?;
+        let t = <UintIn<3, 16> as crate::codec::Codec>::read_value(r)?;
+        if r.uint()? != 1 {
+            return Err(DecodeError::InvalidValue);
+        }
+        Ok(Self { m_kib, t })
+    }
+    fn write(&self, w: &mut Writer) {
+        w.array(4);
+        w.text(KDF_ALG);
+        w.uint(self.m_kib);
+        w.uint(self.t);
+        w.uint(1);
+    }
+}
+
+closed_array! {
+    /// AAD of the password envelope: `PwEnvelope` without `sealed_urk`.
+    pub struct PwEnvelopeHeader: "pw-envelope" {
+        /// Account.
+        pub account_id: Id16,
+        /// Argon2id parameters.
+        pub kdf: KdfParams,
+        /// Argon2id salt.
+        pub salt: Hash32,
+        /// Creation time (informational).
+        pub created_at: u64,
+        /// Version, ≥ 1.
+        pub envelope_version: u64 as UintIn<1, { u64::MAX }>,
+    }
+}
+
+closed_array! {
+    /// The password envelope (`protocol.md` §4.2).
+    pub struct PwEnvelope: "pw-envelope" {
+        /// Account.
+        pub account_id: Id16,
+        /// Argon2id parameters.
+        pub kdf: KdfParams,
+        /// Argon2id salt.
+        pub salt: Hash32,
+        /// Creation time (informational).
+        pub created_at: u64,
+        /// Version, ≥ 1.
+        pub envelope_version: u64 as UintIn<1, { u64::MAX }>,
+        /// `aead_seal(K_unlock, aad = PwEnvelopeHeader, URK)`.
+        pub sealed_urk: SealedKey,
+    }
+}
+
+closed_array! {
+    /// AAD of the key envelope.
+    pub struct KeyEnvelopeHeader: "key-envelope" {
+        /// Account.
+        pub account_id: Id16,
+        /// Account epoch.
+        pub epoch: u32 as U32,
+    }
+}
+
+closed_array! {
+    /// The key envelope (`protocol.md` §4.3).
+    pub struct KeyEnvelope: "key-envelope" {
+        /// Account.
+        pub account_id: Id16,
+        /// Account epoch.
+        pub epoch: u32 as U32,
+        /// Sealed `IdentityKeys`.
+        pub sealed_identity: SealedIdentity,
+    }
+}
+
+closed_array! {
+    /// Plaintext of the key envelope.
+    pub struct IdentityKeys: "identity-keys" {
+        /// `IK_sig` private seeds.
+        pub ik_sig_priv: SigPriv,
+        /// `IK_kem` private seed.
+        pub ik_kem_priv: KemPriv,
+        /// The Account Secret Key.
+        pub ask: Key32,
+    }
+}
+
+closed_array! {
+    /// AAD of the recovery envelope (PROVISIONAL, R-01).
+    pub struct RecoveryEnvelopeHeader: "recovery-envelope" {
+        /// Account.
+        pub account_id: Id16,
+        /// Creation time.
+        pub created_at: u64,
+    }
+}
+
+closed_array! {
+    /// The recovery envelope: URK under the recovery code (PROVISIONAL, R-01).
+    pub struct RecoveryEnvelope: "recovery-envelope" {
+        /// Account.
+        pub account_id: Id16,
+        /// Creation time.
+        pub created_at: u64,
+        /// The sealed URK.
+        pub sealed_urk: SealedKey,
+    }
+}
+
+closed_array! {
+    /// Plaintext of a rotation grant (sealed with `seal_to`).
+    pub struct RekeyGrant: "rekey-grant" {
+        /// Account.
+        pub account_id: Id16,
+        /// The new account epoch.
+        pub epoch: u32 as U32,
+        /// The new URK.
+        pub urk: Key32,
+        /// The new ASK.
+        pub ask: Key32,
+    }
+}
+
+// ------------------------------------------------------------- payloads --
+
+closed_map! {
+    /// A device certificate in the account chain.
+    pub struct DeviceCert {
+        /// Device id.
+        req 1 => pub device_id: Id16,
+        /// `DK_sig_pub`.
+        req 2 => pub sig_pub: SigPub,
+        /// `DK_kem_pub`.
+        req 3 => pub kem_pub: KemPub,
+        /// Device name, 1 … 64 bytes.
+        req 4 => pub name: String as TextLen<1, 64>,
+        /// Platform name, 1 … 32 bytes.
+        req 5 => pub platform: String as TextLen<1, 32>,
+    }
+}
+
+closed_map! {
+    /// Payload of the genesis entry.
+    pub struct GenesisPayload {
+        /// `IK_sig_pub`.
+        req 1 => pub ik_sig_pub: SigPub,
+        /// `IK_kem_pub`.
+        req 2 => pub ik_kem_pub: KemPub,
+        /// The first device.
+        req 3 => pub device: DeviceCert,
+        /// `pw_envelope_hash`.
+        req 4 => pub pw_envelope_hash: Hash32,
+        /// `key_envelope_hash`.
+        req 5 => pub key_envelope_hash: Hash32,
+        /// `account_vault_id`.
+        req 6 => pub account_vault_id: Id16,
+    }
+}
+
+closed_map! {
+    /// Payload of `device_revoke`.
+    pub struct DeviceRevokePayload {
+        /// The revoked device.
+        req 1 => pub device_id: Id16,
+        /// Vault heads fixed at revocation.
+        req 2 => pub vault_heads: VaultHeads,
+    }
+}
+
+closed_map! {
+    /// Payload of `pw_envelope_hash`.
+    pub struct PwEnvelopeHashPayload {
+        /// `H(enc(PwEnvelope))`.
+        req 1 => pub pw_envelope_hash: Hash32,
+    }
+}
+
+closed_map! {
+    /// Payload of `security_state`.
+    pub struct SecurityStatePayload {
+        /// Minimum suite, ≤ 255.
+        req 1 => pub min_suite: u64 as UintIn<0, 255>,
+        /// Flags (no bits defined in suite 0).
+        req 2 => pub flags: u64,
+    }
+}
+
+closed_map! {
+    /// Payload of `identity_rotate`.
+    pub struct IdentityRotatePayload {
+        /// New `IK_sig_pub`.
+        req 1 => pub ik_sig_pub: SigPub,
+        /// New `IK_kem_pub`.
+        req 2 => pub ik_kem_pub: KemPub,
+        /// New `pw_envelope_hash`.
+        req 3 => pub pw_envelope_hash: Hash32,
+        /// New `key_envelope_hash`.
+        req 4 => pub key_envelope_hash: Hash32,
+        /// Account epoch that starts with this entry.
+        req 5 => pub epoch: u32 as U32,
+    }
+}
+
+closed_map! {
+    /// Payload of `recovery_set`.
+    pub struct RecoverySetPayload {
+        /// `H(enc(RecoveryEnvelope))`.
+        req 1 => pub recovery_envelope_hash: Hash32,
+    }
+}
+
+closed_map! {
+    /// Payload of `rotation_begin`.
+    pub struct RotationBeginPayload {
+        /// New account epoch.
+        req 1 => pub epoch: u32 as U32,
+        /// Remaining devices, 1 … 64, sorted and unique.
+        req 2 => pub remaining: Vec<Id16> as List<Id16, 1, 64>,
+        /// Cut-off heads for commits of excluded devices.
+        req 3 => pub vault_heads: VaultHeads,
+    }
+    check check_rotation_begin;
+}
+
+closed_map! {
+    /// Payload of `rotation_end`.
+    pub struct RotationEndPayload {
+        /// Epoch that is now complete.
+        req 1 => pub epoch: u32 as U32,
+    }
+}
+
+/// `true` if `items` is strictly ascending (sorted and unique).
+pub(crate) fn strictly_ascending<T: Ord>(items: impl IntoIterator<Item = T>) -> bool {
+    let mut prev: Option<T> = None;
+    for x in items {
+        if prev.as_ref().is_some_and(|p| *p >= x) {
+            return false;
+        }
+        prev = Some(x);
+    }
+    true
+}
+
+/// `rotation-devices-sorted-unique`.
+fn check_rotation_begin(p: &RotationBeginPayload) -> Result<(), DecodeError> {
+    if strictly_ascending(p.remaining.iter()) {
+        Ok(())
+    } else {
+        Err(DecodeError::Rule(Rule::RotationDevicesSortedUnique))
+    }
+}
+
+// --------------------------------------------------------- chain entries --
+
+/// Type and payload of an account-chain entry (`protocol.md` §5.2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChainPayload {
+    /// `genesis`.
+    Genesis(Box<GenesisPayload>),
+    /// `device_add`.
+    DeviceAdd(Box<DeviceCert>),
+    /// `device_add_recovery` (signed by the identity key only).
+    DeviceAddRecovery(Box<DeviceCert>),
+    /// `device_revoke`.
+    DeviceRevoke(DeviceRevokePayload),
+    /// `pw_envelope_hash`.
+    PwEnvelopeHash(PwEnvelopeHashPayload),
+    /// `security_state`.
+    SecurityState(SecurityStatePayload),
+    /// `identity_rotate`.
+    IdentityRotate(Box<IdentityRotatePayload>),
+    /// `recovery_set`.
+    RecoverySet(RecoverySetPayload),
+    /// `recovery_revoke` (empty payload).
+    RecoveryRevoke,
+    /// `rotation_begin`.
+    RotationBegin(RotationBeginPayload),
+    /// `rotation_end`.
+    RotationEnd(RotationEndPayload),
+}
+
+impl ChainPayload {
+    /// The entry type as encoded.
+    #[must_use]
+    pub const fn type_name(&self) -> &'static str {
+        match self {
+            Self::Genesis(_) => "genesis",
+            Self::DeviceAdd(_) => "device_add",
+            Self::DeviceAddRecovery(_) => "device_add_recovery",
+            Self::DeviceRevoke(_) => "device_revoke",
+            Self::PwEnvelopeHash(_) => "pw_envelope_hash",
+            Self::SecurityState(_) => "security_state",
+            Self::IdentityRotate(_) => "identity_rotate",
+            Self::RecoverySet(_) => "recovery_set",
+            Self::RecoveryRevoke => "recovery_revoke",
+            Self::RotationBegin(_) => "rotation_begin",
+            Self::RotationEnd(_) => "rotation_end",
+        }
+    }
+
+    /// Number of signatures a signed entry of this type carries
+    /// (`SignedChainEntry`).
+    #[must_use]
+    pub const fn signature_count(&self) -> usize {
+        match self {
+            Self::Genesis(_) => 2,
+            Self::IdentityRotate(_) => 3,
+            _ => 1,
+        }
+    }
+
+    fn read(entry_type: &str, r: &mut Reader<'_>) -> Result<Self, DecodeError> {
+        Ok(match entry_type {
+            "genesis" => Self::Genesis(Box::new(Schema::read(r)?)),
+            "device_add" => Self::DeviceAdd(Box::new(Schema::read(r)?)),
+            "device_add_recovery" => Self::DeviceAddRecovery(Box::new(Schema::read(r)?)),
+            "device_revoke" => Self::DeviceRevoke(Schema::read(r)?),
+            "pw_envelope_hash" => Self::PwEnvelopeHash(Schema::read(r)?),
+            "security_state" => Self::SecurityState(Schema::read(r)?),
+            "identity_rotate" => Self::IdentityRotate(Box::new(Schema::read(r)?)),
+            "recovery_set" => Self::RecoverySet(Schema::read(r)?),
+            "recovery_revoke" => {
+                EmptyBody::read(r)?;
+                Self::RecoveryRevoke
+            }
+            "rotation_begin" => Self::RotationBegin(Schema::read(r)?),
+            "rotation_end" => Self::RotationEnd(Schema::read(r)?),
+            _ => return Err(DecodeError::InvalidValue),
+        })
+    }
+
+    fn write(&self, w: &mut Writer) {
+        match self {
+            Self::Genesis(p) => p.write(w),
+            Self::DeviceAdd(p) | Self::DeviceAddRecovery(p) => p.write(w),
+            Self::DeviceRevoke(p) => p.write(w),
+            Self::PwEnvelopeHash(p) => p.write(w),
+            Self::SecurityState(p) => p.write(w),
+            Self::IdentityRotate(p) => p.write(w),
+            Self::RecoverySet(p) => p.write(w),
+            Self::RecoveryRevoke => EmptyBody.write(w),
+            Self::RotationBegin(p) => p.write(w),
+            Self::RotationEnd(p) => p.write(w),
+        }
+    }
+}
+
+/// An account-chain entry (`ChainEntry`):
+/// `[suite, "chain", account_id, seq, prev_hash, type, payload, time, signer]`.
+///
+/// Decoding enforces the per-type shape of the CDDL (genesis has `seq` 0,
+/// every other type 1 … 9999; `device_add_recovery` has no signer, every
+/// other type a device id) and the rules `chain-prev-hash` and
+/// `chain-genesis-signer`. Signer validity, signatures and hash links need
+/// the chain and belong to `pr-account` (ADR 0521).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChainEntry {
+    /// Account.
+    pub account_id: Id16,
+    /// Sequence number; 0 for genesis.
+    pub seq: u64,
+    /// `H(embedded bytes of the previous entry)`; zero for genesis.
+    pub prev_hash: Hash32,
+    /// Type and payload.
+    pub payload: ChainPayload,
+    /// Time (informational).
+    pub time: u64,
+    /// Signing device; `None` only for `device_add_recovery`.
+    pub signer: Option<Id16>,
+}
+
+impl Schema for ChainEntry {
+    fn read(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
+        r.array_exact(9)?;
+        r.header("chain")?;
+        let account_id = Schema::read(r)?;
+        let seq = r.uint()?;
+        let prev_hash: Hash32 = Schema::read(r)?;
+        let entry_type = r.text()?;
+        let payload = ChainPayload::read(entry_type, r)?;
+        let time = r.uint()?;
+        let signer: Option<Id16> = Schema::read(r)?;
+        let genesis = matches!(payload, ChainPayload::Genesis(_));
+        if genesis {
+            if seq != 0 {
+                return Err(DecodeError::InvalidValue);
+            }
+        } else if !(1..=MAX_CHAIN_SEQ).contains(&seq) {
+            return Err(DecodeError::IntRange);
+        }
+        if matches!(payload, ChainPayload::DeviceAddRecovery(_)) != signer.is_none() {
+            return Err(DecodeError::WrongType);
+        }
+        let e = Self {
+            account_id,
+            seq,
+            prev_hash,
+            payload,
+            time,
+            signer,
+        };
+        check_chain_entry(&e)?;
+        Ok(e)
+    }
+
+    fn write(&self, w: &mut Writer) {
+        w.array(9);
+        w.header("chain");
+        w.bytes(&self.account_id);
+        w.uint(self.seq);
+        w.bytes(&self.prev_hash);
+        w.text(self.payload.type_name());
+        self.payload.write(w);
+        w.uint(self.time);
+        self.signer.write(w);
+    }
+}
+
+/// `chain-prev-hash` and `chain-genesis-signer`.
+fn check_chain_entry(e: &ChainEntry) -> Result<(), DecodeError> {
+    if (e.seq == 0) != (e.prev_hash == [0; 32]) {
+        return Err(DecodeError::Rule(Rule::ChainPrevHash));
+    }
+    if let ChainPayload::Genesis(g) = &e.payload
+        && e.signer != Some(g.device.device_id)
+    {
+        return Err(DecodeError::Rule(Rule::ChainGenesisSigner));
+    }
+    Ok(())
+}
+
+/// One CDDL rule per entry type: a [`ChainEntry`] whose payload has that type.
+macro_rules! chain_variant {
+    ($( $(#[$meta:meta])* $name:ident => $variant:ident ),* $(,)?) => {
+        $(
+            $(#[$meta])*
+            #[derive(Debug, Clone, PartialEq, Eq)]
+            pub struct $name(ChainEntry);
+
+            impl $name {
+                /// The entry, if its payload has this type.
+                #[must_use]
+                pub fn new(entry: ChainEntry) -> Option<Self> {
+                    matches!(entry.payload, ChainPayload::$variant { .. }).then_some(Self(entry))
+                }
+
+                /// The entry.
+                #[must_use]
+                pub const fn entry(&self) -> &ChainEntry {
+                    &self.0
+                }
+
+                /// The entry, by value.
+                #[must_use]
+                pub fn into_entry(self) -> ChainEntry {
+                    self.0
+                }
+            }
+
+            impl Schema for $name {
+                fn read(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
+                    Self::new(ChainEntry::read(r)?).ok_or(DecodeError::InvalidValue)
+                }
+                fn write(&self, w: &mut Writer) {
+                    self.0.write(w);
+                }
+            }
+        )*
+    };
+}
+
+chain_variant! {
+    /// `ChainGenesis`: the first entry.
+    ChainGenesis => Genesis,
+    /// `ChainDeviceAdd`.
+    ChainDeviceAdd => DeviceAdd,
+    /// `ChainDeviceAddRecovery`.
+    ChainDeviceAddRecovery => DeviceAddRecovery,
+    /// `ChainDeviceRevoke`.
+    ChainDeviceRevoke => DeviceRevoke,
+    /// `ChainPwEnvelopeHash`.
+    ChainPwEnvelopeHash => PwEnvelopeHash,
+    /// `ChainSecurityState`.
+    ChainSecurityState => SecurityState,
+    /// `ChainIdentityRotate`.
+    ChainIdentityRotate => IdentityRotate,
+    /// `ChainRecoverySet`.
+    ChainRecoverySet => RecoverySet,
+    /// `ChainRecoveryRevoke`.
+    ChainRecoveryRevoke => RecoveryRevoke,
+    /// `ChainRotationBegin`.
+    ChainRotationBegin => RotationBegin,
+    /// `ChainRotationEnd`.
+    ChainRotationEnd => RotationEnd,
+}
+
+/// `SignedChainEntry = [#6.24(bstr .cbor ChainEntry), [signature …]]`, with
+/// two signatures for genesis, three for `identity_rotate` and one otherwise.
+///
+/// `pr-format` does not verify the signatures (`pr-account` does).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignedChainEntry {
+    /// The entry, with its bytes as received.
+    pub content: Embedded<ChainEntry>,
+    /// The signatures, in the order of `10-account.cddl`.
+    pub signatures: Vec<Signature>,
+}
+
+impl SignedChainEntry {
+    /// The input of every hash that refers to this entry (`prev_hash`, chain
+    /// head, genesis hash): the embedded bytes, never the signatures.
+    #[must_use]
+    pub fn hash_input(&self) -> &[u8] {
+        self.content.hash_input()
+    }
+
+    /// The entry.
+    #[must_use]
+    pub const fn entry(&self) -> &ChainEntry {
+        self.content.value()
+    }
+}
+
+impl Schema for SignedChainEntry {
+    fn read(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
+        r.array_exact(2)?;
+        let content: Embedded<ChainEntry> = Schema::read(r)?;
+        let want = content.value().payload.signature_count();
+        if r.array()? != want as u64 {
+            return Err(DecodeError::WrongLength);
+        }
+        let mut signatures = Vec::with_capacity(want);
+        for _ in 0..want {
+            signatures.push(Signature::read(r)?);
+        }
+        Ok(Self {
+            content,
+            signatures,
+        })
+    }
+
+    fn write(&self, w: &mut Writer) {
+        w.array(2);
+        self.content.write(w);
+        w.array(self.signatures.len());
+        for s in &self.signatures {
+            s.write(w);
+        }
+    }
+}

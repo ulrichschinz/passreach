@@ -39,6 +39,13 @@ fluent-bundle = "=0.16.0"
 fluent-syntax = "=0.12.0"
 unic-langid = "=0.9.6"
 toml = { version = "=1.2.3", default-features = false, features = ["std", "parse", "serde"] }
+# Dev-dependencies of pr-format (ADR 0306, ADR 0524): spec-vector JSON,
+# property tests, and minicbor as the differential oracle of the tokenizer.
+# serde_json is also a pr-crypto dev-dependency (vector tooling); both crates
+# use this one entry.
+serde_json = { version = "=1.0.157", default-features = false, features = ["std"] }
+proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
+minicbor = { version = "=2.3.1", default-features = false, features = ["alloc"] }
 
 # --- pr-crypto (work package C-01; ADRs 0301-0305, 0540-0569) ----------------
 # Every bump of a crypto crate reruns the vectors and the differential tests on
@@ -73,7 +80,6 @@ libcrux-ml-dsa = { version = "=0.0.13", default-features = false, features = ["m
 argon2-oracle = { package = "rust-argon2", version = "=3.0.0", default-features = false }
 hkdf = { version = "=0.13.0", default-features = false }
 hmac = { version = "=0.13.0", default-features = false }
-serde_json = { version = "=1.0.157", default-features = false, features = ["std"] }
 hex = { version = "=0.4.3", default-features = false, features = ["alloc"] }
 wasm-bindgen = { version = "=0.2.130", default-features = false, features = ["std"] }
 
