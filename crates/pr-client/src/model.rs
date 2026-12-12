@@ -1046,8 +1046,10 @@ wire! {
         /// Lock; PIN and passkey unlock stay available.
         #[default]
         Lock,
-        /// Lock and switch off PIN unlock until the next unlock with the
-        /// master password (the PIN slot is deleted).
+        /// Lock, and switch off PIN and passkey (PRF) unlock until the next
+        /// unlock with the master password; then both work again. There
+        /// is deliberately no "log out" action that deletes local data
+        /// (ADR 0570).
         LockRequirePassword,
     }
 }

@@ -7,6 +7,7 @@
      "uris": [{"uri": "https://www.mail.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "noor@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "iDpuKGWB*TzgdJ5zKz"}
@@ -15,6 +16,7 @@
      "uris": [{"uri": "https://login.shop.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "mira@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "8539XgcF!WqMV5c5VV"}
@@ -23,6 +25,7 @@
      "uris": [{"uri": "https://banking.bank.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "robin@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "E27WE67YmrgmQY5mWS"}
@@ -31,6 +34,7 @@
      "uris": [{"uri": "https://devhub.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "luca@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "C4m%dr*mkhKCrj3S6H"}
@@ -39,6 +43,7 @@
      "uris": [{"uri": "https://www.news.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "robin@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "iXpYjQN6KFNjr%$RB9"}
@@ -47,6 +52,7 @@
      "uris": [{"uri": "https://community.forum.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "luca@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "voq3qo3*GGkkR_qtGF"}
@@ -55,6 +61,7 @@
      "uris": [{"uri": "http://intranet.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "luca@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "7qUd_*7EhK96fwnzSY"}
@@ -63,6 +70,7 @@
      "uris": [{"uri": "https://www.versand.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "luca@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "Kaffee&Kuchen9"}
@@ -71,6 +79,7 @@
      "uris": [{"uri": "https://www.versand.test:8443", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "luca@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "KA*mPn5rZv3qqUvD%a"}
@@ -79,6 +88,7 @@
      "uris": [{"uri": "https://nas.tail1234.ts.net", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "robin@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "dFeNeJf3wo!2WhW*rM"}
@@ -87,6 +97,7 @@
      "uris": [{"uri": "https://alice.github.io", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "robin@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "VZ7AehceE3oNDuVsLg"}
@@ -95,6 +106,7 @@
      "uris": [{"uri": "https://192.168.1.1", "match": "exact"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "sam@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "3qjZ%HTiv&F%JdUi32"}
@@ -103,6 +115,7 @@
      "uris": [{"uri": "http://localhost:3000", "match": "exact"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "mira@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "!M6wEz_K_ca*Vp-Kye"}
@@ -111,6 +124,7 @@
      "uris": [{"uri": "https://cloud.example.com", "match": "domain"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "noor@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "jiUmsqT!TZ8XBLE*rc"}
@@ -119,6 +133,7 @@
      "uris": [{"uri": "https://xn--bcher-kva.example", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "luca@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "CBr3BJ9iK!Aduj9DCo"}
@@ -127,6 +142,7 @@
      "uris": [{"uri": "https://wiki.example.org/start", "match": "prefix"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "alex@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "Tr0mbone-Garden!"}
@@ -135,6 +151,7 @@
      "uris": [{"uri": "https://tickets.example.org", "match": "regex"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "jo@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "Vsijkf-AgAAm9*x!YC"}
@@ -143,6 +160,7 @@
      "uris": [{"uri": "https://portal.example.org", "match": "never"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "sam@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "!YNFTNGJbYkPWh*%oH"}
@@ -151,6 +169,7 @@
      "uris": [{"uri": "https://login.atlas.test", "match": "host"}, {"uri": "https://shop.atlas.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "jo@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "sommer2024"}
@@ -159,6 +178,7 @@
      "uris": [{"uri": "https://accounts.birch.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "jo@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "KEkj_vudJCAxoP6Y7A"}
@@ -167,6 +187,7 @@
      "uris": [{"uri": "https://copper.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "luca@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "UuAA!uY&nuZsMPUHrx"},
@@ -176,6 +197,7 @@
      "uris": [{"uri": "https://accounts.delta.example.co.uk", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [{"rpId": "example.co.uk", "userName": "noor@mail.test", "credentialId": "g3-KW2673G8gE49Nx5gVxQ", "userHandle": "6hi_Q6IfPjfHaJTSiv968g"}],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "noor@mail.test"}
      ]},
@@ -183,6 +205,7 @@
      "uris": [{"uri": "https://app.ember.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "noor@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "Tr0mbone-Garden!"}
@@ -191,6 +214,7 @@
      "uris": [{"uri": "https://fjord.example.co.uk", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "noor@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "password1"},
@@ -200,6 +224,7 @@
      "uris": [{"uri": "https://accounts.garnet.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "mira@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "8UupMtGs_py$CZynuR"}
@@ -208,6 +233,7 @@
      "uris": [{"uri": "https://accounts.harbor.example", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "mira@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "y582xjQ%5bCocqUSFv"}
@@ -216,6 +242,7 @@
      "uris": [{"uri": "https://app.indigo.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "noor@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "vTmz6ub4Vy&Q2hLm!D"},
@@ -225,6 +252,7 @@
      "uris": [{"uri": "https://accounts.juniper.example.co.uk", "match": "host"}, {"uri": "https://shop.juniper.example.co.uk", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "mira@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "coefzYfT2fMxv8FmSk"}
@@ -233,6 +261,7 @@
      "uris": [{"uri": "https://app.kestrel.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [{"rpId": "kestrel.test", "userName": "noor@mail.test", "credentialId": "VcaseNLNIr29Z8NQqVvR4w", "userHandle": "0g_O1rkEsamTy-Dro90O1g"}],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "noor@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "M68Fvo*hyG7zBv2-t5"}
@@ -241,6 +270,7 @@
      "uris": [{"uri": "https://app.lumen.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "mira@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "i23aXbDDtJ6s2Mt-JV"},
@@ -250,6 +280,7 @@
      "uris": [{"uri": "https://meadow.test", "match": "host"}],
      "appLinks": [{"package": "test.sample.meadow", "certSha256": "f149783f795f55faa8cfcb99e067e6c273d889d86ea2a7c234848a4680fb341f", "verifiedBy": "assetlinks"}],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "luca@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "Z2v8STh3y7XJeG*_rm"}
@@ -258,6 +289,7 @@
      "uris": [{"uri": "https://nimbus.test", "match": "host"}],
      "appLinks": [{"package": "test.sample.nimbus", "certSha256": "5b8fdbdaa8d022e1edcbedd30ae2ca01ab4267e8cf079dfcada5e990fe08318a", "verifiedBy": "assetlinks"}],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "robin@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "7c5AcAAiNrZ__2D4be"}
@@ -266,6 +298,7 @@
      "uris": [{"uri": "https://www.orchid.example", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "alex@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "bCEcrjnwxYNTG8PbwD"},
@@ -275,6 +308,7 @@
      "uris": [{"uri": "https://www.pebble.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "luca@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "tk&4YfCnfy$KkwkzSL"}
@@ -283,6 +317,7 @@
      "uris": [{"uri": "https://accounts.quill.example", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "jo@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "7!bSN6De$aAM7dVc9E"}
@@ -291,6 +326,7 @@
      "uris": [{"uri": "https://accounts.raven.example.co.uk", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [{"rpId": "example.co.uk", "userName": "alex@mail.test", "credentialId": "DE-2fu7nxBpuDAR5wJZ6vg", "userHandle": "2WBApt_GnepnFGuFSvmuuA"}],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "alex@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "GCJkwG7a_eP!$e_ZQc"},
@@ -300,6 +336,7 @@
      "uris": [{"uri": "https://app.saffron.test", "match": "host"}, {"uri": "https://shop.saffron.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "kim@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "aD2KTwDP6jSj8PwCMr"}
@@ -308,6 +345,7 @@
      "uris": [{"uri": "https://accounts.tundra.example.co.uk", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "sam@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "NE_x2P__iGUuaRxP88"}
@@ -316,6 +354,7 @@
      "uris": [{"uri": "https://accounts.umber.example", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "sam@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "snJ6dkHTTkVRQc&vy8"},
@@ -325,6 +364,7 @@
      "uris": [{"uri": "https://login.vessel.example.co.uk", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "sam@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "zvt8UhFePWwmPc9soJ"}
@@ -333,6 +373,7 @@
      "uris": [{"uri": "https://accounts.willow.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "robin@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "rSq7LQwwV4dzsCMhcp"}
@@ -341,6 +382,7 @@
      "uris": [{"uri": "https://app.xenon.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "sam@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "WcUU5nysm$%MVZbxpD"},
@@ -350,6 +392,7 @@
      "uris": [{"uri": "https://app.yarrow.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [{"rpId": "yarrow.test", "userName": "noor@mail.test", "credentialId": "hIq8IK0OuS4vN49Bqx5V8w", "userHandle": "w3g_CpGHA3ru6xg2LxWLWw"}],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "noor@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "P_dD_gXyPkENaG3bsh"}
@@ -358,6 +401,7 @@
      "uris": [{"uri": "https://zephyr.example", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "sam@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "vKBwFra96jgg&GKEcg"}
@@ -366,6 +410,7 @@
      "uris": [{"uri": "https://accounts.atlas1.example.co.uk", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "sam@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "&UfCVp9WU9yhvpAqwU"},
@@ -375,6 +420,7 @@
      "uris": [{"uri": "https://login.birch1.example", "match": "host"}, {"uri": "https://shop.birch.example", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "noor@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "m-H8Q!U-msrqgF_nP_"}
@@ -383,6 +429,7 @@
      "uris": [{"uri": "https://copper1.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "sam@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "qGV%ZUx!YQ%Dk8JDbu"}
@@ -391,6 +438,7 @@
      "uris": [{"uri": "https://login.delta1.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "noor@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "RV*dw9-zxUh56nh5ji"},
@@ -400,6 +448,7 @@
      "uris": [{"uri": "https://ember1.example.co.uk", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "mira@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "xs*ZnCCQ4A_aKiGDgJ"}
@@ -408,6 +457,7 @@
      "uris": [{"uri": "https://login.fjord1.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [{"rpId": "fjord1.test", "userName": "luca@mail.test", "credentialId": "oF-zZuvptAFNgK7SCnlHng", "userHandle": "LpvL3pi2eQwZgj3_vaZBIA"}],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "luca@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "XEiXXpKck3P6k_Zep$"}
@@ -416,6 +466,7 @@
      "uris": [{"uri": "https://login.garnet1.example", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "jo@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "Z&NPP-kvJfkFcKyKaG"},
@@ -425,6 +476,7 @@
      "uris": [{"uri": "https://accounts.harbor1.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "luca@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "pwpfgngGEqmojvb6*j"}
@@ -433,6 +485,7 @@
      "uris": [{"uri": "https://www.indigo1.example", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "kim@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "VS_z$gCNuEZg*qx94e"}
@@ -441,6 +494,7 @@
      "uris": [{"uri": "https://www.juniper1.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "kim@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "GNyDN%-AWwCrXH6hC9"},
@@ -450,6 +504,7 @@
      "uris": [{"uri": "https://app.kestrel1.example.co.uk", "match": "host"}, {"uri": "https://shop.kestrel.example.co.uk", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "noor@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "pfRR7uMGB-NXKDiQoC"}
@@ -458,6 +513,7 @@
      "uris": [{"uri": "https://www.lumen1.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "noor@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "_D_LW3QMoSY-wGWMku"}
@@ -466,6 +522,7 @@
      "uris": [{"uri": "https://app.meadow1.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [{"rpId": "meadow1.test", "userName": "kim@mail.test", "credentialId": "a2aO6mEUJeV7uT6N8OC5Lw", "userHandle": "tg_5vUJ5Vrgu6oC2ah_d3Q"}],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "kim@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "5wmR-AKsKA_AieoC5z"},
@@ -475,6 +532,7 @@
      "uris": [{"uri": "https://www.nimbus1.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "noor@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "Uz43mGph&eBp2zeZFc"}
@@ -483,6 +541,7 @@
      "uris": [{"uri": "https://app.orchid1.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "noor@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "__u_3eownomqz_oDp*"}
@@ -491,6 +550,7 @@
      "uris": [{"uri": "https://accounts.pebble1.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "sam@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "XynRSt-A%hmpd87rRU"},
@@ -500,6 +560,7 @@
      "uris": [{"uri": "https://login.quill1.example", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "noor@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "kmR3evdWsR-&zttgb%"}
@@ -508,6 +569,7 @@
      "uris": [{"uri": "https://www.raven1.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "robin@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "27zPMZwqUWYo_6*odY"}
@@ -516,6 +578,7 @@
      "uris": [{"uri": "https://www.saffron1.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "sam@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "RLhfpPDbrMSG!ngZUX"},
@@ -525,6 +588,7 @@
      "uris": [{"uri": "https://accounts.tundra1.example.co.uk", "match": "host"}, {"uri": "https://shop.tundra.example.co.uk", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "mira@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "VmyrPt8p9R89XvoGN8"}
@@ -533,6 +597,7 @@
      "uris": [{"uri": "https://login.umber1.example", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "mira@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "Kaffee&Kuchen9"}
@@ -541,6 +606,7 @@
      "uris": [{"uri": "https://www.vessel1.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "mira@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "koWUV6bE6EJQbtTSPQ"},
@@ -550,6 +616,7 @@
      "uris": [{"uri": "https://app.willow1.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "alex@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "&uAEELfdP8Vuro_LDj"}
@@ -558,6 +625,7 @@
      "uris": [{"uri": "https://app.xenon1.example", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "luca@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "tD7FPEuDKrGzL*xGbv"}
@@ -566,6 +634,7 @@
      "uris": [{"uri": "https://www.yarrow1.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "noor@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "*ay-Y-jkC2s*q9C8bL"},
@@ -575,6 +644,7 @@
      "uris": [{"uri": "https://www.zephyr1.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "jo@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "&t&F4&47EG&6U4R3no"}
@@ -583,6 +653,7 @@
      "uris": [{"uri": "https://accounts.atlas2.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "luca@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "qo$n7zwnWyXg-JEsAD"}
@@ -591,6 +662,7 @@
      "uris": [{"uri": "https://birch2.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "luca@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "%mpWAZmq2t%MXwWWgr"},
@@ -600,6 +672,7 @@
      "uris": [{"uri": "https://login.copper2.example", "match": "host"}, {"uri": "https://shop.copper.example", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "luca@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "WXkXwChwCQXFFD*mLe"}
@@ -608,6 +681,7 @@
      "uris": [{"uri": "https://www.delta2.example.co.uk", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "kim@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "6ekFExKycas4LP5B9m"}
@@ -616,6 +690,7 @@
      "uris": [{"uri": "https://login.ember2.example.co.uk", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "kim@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "vgRpQ$Z*4FDXUGgadP"},
@@ -625,6 +700,7 @@
      "uris": [{"uri": "https://fjord2.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "luca@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "TBWBDs$zK8GA!_S4JL"}
@@ -633,6 +709,7 @@
      "uris": [{"uri": "https://login.garnet2.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "alex@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "FrmsdB6iFGwWuq7drm"}
@@ -641,6 +718,7 @@
      "uris": [{"uri": "https://accounts.harbor2.example", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "luca@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "TjFYWUWNU2!L!H33P2"},
@@ -650,6 +728,7 @@
      "uris": [{"uri": "https://accounts.indigo2.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "robin@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "s_ej_2f2UHpMyi2kw_"}
@@ -658,6 +737,7 @@
      "uris": [{"uri": "https://login.juniper2.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "sam@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "Mbn8isEj%d79zSzG!t"}
@@ -666,6 +746,7 @@
      "uris": [{"uri": "https://accounts.kestrel2.example.co.uk", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "mira@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "CA-uGHpv9nPH!7moSn"},
@@ -675,6 +756,7 @@
      "uris": [{"uri": "https://app.lumen2.example.co.uk", "match": "host"}, {"uri": "https://shop.lumen.example.co.uk", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "kim@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "4iethtuE&nf$fM&$A6"}
@@ -683,6 +765,7 @@
      "uris": [{"uri": "https://login.meadow2.example.co.uk", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "alex@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "*n_R*JUdV*jBnzToHm"}
@@ -691,6 +774,7 @@
      "uris": [{"uri": "https://nimbus2.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "noor@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "Kaffee&Kuchen9"},
@@ -700,6 +784,7 @@
      "uris": [{"uri": "https://app.orchid2.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "mira@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "Tr0mbone-Garden!"}
@@ -708,6 +793,7 @@
      "uris": [{"uri": "https://accounts.pebble2.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "robin@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "z48bgpk3qw9rvYnMKr"}
@@ -716,6 +802,7 @@
      "uris": [{"uri": "https://accounts.quill2.example", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "jo@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "Y$FQsPHNxm7%mCaLtr"},
@@ -725,6 +812,7 @@
      "uris": [{"uri": "https://login.raven2.example.co.uk", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "kim@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "6dSYSz-Jb-SphN8Xhf"}
@@ -733,6 +821,7 @@
      "uris": [{"uri": "https://accounts.saffron2.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "robin@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "fJU6GK!C-_GH8tZLB$"}
@@ -741,6 +830,7 @@
      "uris": [{"uri": "https://login.tundra2.example.co.uk", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "alex@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "U!z!t-$P%%STniV7Ra"},
@@ -750,6 +840,7 @@
      "uris": [{"uri": "https://login.umber2.example", "match": "host"}, {"uri": "https://shop.umber.example", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "mira@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "FdqVXcRLCzT8ZQ7SqU"}
@@ -758,6 +849,7 @@
      "uris": [{"uri": "https://vessel2.example.co.uk", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "kim@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "9RL6XMqjzSrDHfVxFG"}
@@ -766,6 +858,7 @@
      "uris": [{"uri": "https://app.willow2.example", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "luca@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "BSgCT-mDD$y3c8Hzoa"},
@@ -775,6 +868,7 @@
      "uris": [{"uri": "https://www.xenon2.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "jo@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "ob&GM5uU23X!uxGx&4"}
@@ -783,6 +877,7 @@
      "uris": [{"uri": "https://www.yarrow2.example.co.uk", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "alex@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "pXRkb$xRtUhS4R$Md6"}
@@ -791,6 +886,7 @@
      "uris": [{"uri": "https://zephyr2.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "jo@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "gcgXyJR4nVRHA4tBY4"}
@@ -799,6 +895,7 @@
      "uris": [{"uri": "https://atlas3.example", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "noor@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "PiY_&FhyWymr&!QVSV"}
@@ -807,6 +904,7 @@
      "uris": [{"uri": "https://www.birch3.example", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "luca@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "exrrsCxhGJXj-LST9o"}
@@ -815,6 +913,7 @@
      "uris": [{"uri": "https://accounts.copper3.example", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "jo@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "BNtB2Q%kj*cx6omh9v"}
@@ -823,6 +922,7 @@
      "uris": [{"uri": "https://www.delta3.example.co.uk", "match": "host"}, {"uri": "https://shop.delta.example.co.uk", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "alex@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "W3Y8b-BubFHpX*WpzU"}
@@ -831,6 +931,7 @@
      "uris": [{"uri": "https://login.ember3.example", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "noor@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "Jaxxy6EVcGTXp_dzoE"}
@@ -839,6 +940,7 @@
      "uris": [{"uri": "https://fjord3.example", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "mira@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "U&j23zWmv6tXnRuEWs"}
@@ -847,6 +949,7 @@
      "uris": [{"uri": "https://accounts.garnet3.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "alex@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "123456"}
@@ -855,6 +958,7 @@
      "uris": [{"uri": "https://login.harbor3.example.co.uk", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "luca@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "wAHZsLRSrqDM8pswQ5"}
@@ -863,6 +967,7 @@
      "uris": [{"uri": "https://app.indigo3.example", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "sam@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "7D5iKkVuHeEU_QsX&V"}
@@ -871,6 +976,7 @@
      "uris": [{"uri": "https://app.juniper3.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "luca@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "UHu78MYWFZ!_Vz-$h&"}
@@ -879,6 +985,7 @@
      "uris": [{"uri": "https://accounts.kestrel3.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "sam@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "blue-river-42"}
@@ -887,6 +994,7 @@
      "uris": [{"uri": "https://lumen3.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "noor@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "WkPS6$mzqfh_8j2f-a"}
@@ -895,6 +1003,7 @@
      "uris": [{"uri": "https://www.meadow3.example.co.uk", "match": "host"}, {"uri": "https://shop.meadow.example.co.uk", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "robin@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "vni89QQs!wtgNe!yLJ"}
@@ -903,6 +1012,7 @@
      "uris": [{"uri": "https://app.nimbus3.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "username", "label": "Username", "sensitive": false, "section": null, "value": "jo@mail.test"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "2m4Hw_-qLhYQ7cv-hs"}
@@ -911,6 +1021,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "Cardholder", "sensitive": false, "section": null, "value": "mira Example"},
        {"kind": "card_number", "label": "Number", "sensitive": true, "section": null, "value": "4821770141594083"},
@@ -922,6 +1033,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "Cardholder", "sensitive": false, "section": null, "value": "kim Example"},
        {"kind": "card_number", "label": "Number", "sensitive": true, "section": null, "value": "4852200812820804"},
@@ -933,6 +1045,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [{"name": "scan-1.pdf", "text": "%PDF-1.7 fake attachment 1"}],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "Cardholder", "sensitive": false, "section": null, "value": "noor Example"},
        {"kind": "card_number", "label": "Number", "sensitive": true, "section": null, "value": "4826052096575959"},
@@ -944,6 +1057,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "Cardholder", "sensitive": false, "section": null, "value": "mira Example"},
        {"kind": "card_number", "label": "Number", "sensitive": true, "section": null, "value": "4572765163879243"},
@@ -955,6 +1069,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "Cardholder", "sensitive": false, "section": null, "value": "luca Example"},
        {"kind": "card_number", "label": "Number", "sensitive": true, "section": null, "value": "4862439060290523"},
@@ -966,6 +1081,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "Cardholder", "sensitive": false, "section": null, "value": "jo Example"},
        {"kind": "card_number", "label": "Number", "sensitive": true, "section": null, "value": "4977810449300271"},
@@ -977,6 +1093,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "Cardholder", "sensitive": false, "section": null, "value": "alex Example"},
        {"kind": "card_number", "label": "Number", "sensitive": true, "section": null, "value": "4626069161716925"},
@@ -988,6 +1105,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "Cardholder", "sensitive": false, "section": null, "value": "sam Example"},
        {"kind": "card_number", "label": "Number", "sensitive": true, "section": null, "value": "4559242007280889"},
@@ -999,6 +1117,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "Cardholder", "sensitive": false, "section": null, "value": "kim Example"},
        {"kind": "card_number", "label": "Number", "sensitive": true, "section": null, "value": "4437425619264323"},
@@ -1010,6 +1129,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "Cardholder", "sensitive": false, "section": null, "value": "jo Example"},
        {"kind": "card_number", "label": "Number", "sensitive": true, "section": null, "value": "4940509031800182"},
@@ -1021,6 +1141,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "Cardholder", "sensitive": false, "section": null, "value": "mira Example"},
        {"kind": "card_number", "label": "Number", "sensitive": true, "section": null, "value": "4789335904959725"},
@@ -1032,6 +1153,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "Cardholder", "sensitive": false, "section": null, "value": "sam Example"},
        {"kind": "card_number", "label": "Number", "sensitive": true, "section": null, "value": "4092109181276600"},
@@ -1043,6 +1165,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "Full name", "sensitive": false, "section": null, "value": "robin Example"},
        {"kind": "email", "label": "Email", "sensitive": false, "section": null, "value": "robin@mail.test"},
@@ -1054,6 +1177,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "Full name", "sensitive": false, "section": null, "value": "kim Example"},
        {"kind": "email", "label": "Email", "sensitive": false, "section": null, "value": "kim@mail.test"},
@@ -1065,6 +1189,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "Full name", "sensitive": false, "section": null, "value": "noor Example"},
        {"kind": "email", "label": "Email", "sensitive": false, "section": null, "value": "noor@mail.test"},
@@ -1076,6 +1201,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "Full name", "sensitive": false, "section": null, "value": "mira Example"},
        {"kind": "email", "label": "Email", "sensitive": false, "section": null, "value": "mira@mail.test"},
@@ -1087,6 +1213,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "Full name", "sensitive": false, "section": null, "value": "robin Example"},
        {"kind": "email", "label": "Email", "sensitive": false, "section": null, "value": "robin@mail.test"},
@@ -1098,6 +1225,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "Full name", "sensitive": false, "section": null, "value": "jo Example"},
        {"kind": "email", "label": "Email", "sensitive": false, "section": null, "value": "jo@mail.test"},
@@ -1109,6 +1237,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "Full name", "sensitive": false, "section": null, "value": "kim Example"},
        {"kind": "email", "label": "Email", "sensitive": false, "section": null, "value": "kim@mail.test"},
@@ -1120,6 +1249,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "Full name", "sensitive": false, "section": null, "value": "luca Example"},
        {"kind": "email", "label": "Email", "sensitive": false, "section": null, "value": "luca@mail.test"},
@@ -1131,6 +1261,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "multiline", "label": "Note", "sensitive": false, "section": null, "value": "Sample note 1 with some text."}
      ]},
@@ -1138,6 +1269,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "multiline", "label": "Note", "sensitive": false, "section": null, "value": "Sample note 2 with some text."}
      ]},
@@ -1145,6 +1277,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "multiline", "label": "Note", "sensitive": false, "section": null, "value": "Sample note 3 with some text."}
      ]},
@@ -1152,6 +1285,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "multiline", "label": "Note", "sensitive": false, "section": null, "value": "Sample note 4 with some text."}
      ]},
@@ -1159,6 +1293,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "multiline", "label": "Note", "sensitive": false, "section": null, "value": "Sample note 5 with some text."}
      ]},
@@ -1166,6 +1301,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "multiline", "label": "Note", "sensitive": false, "section": null, "value": "Sample note 6 with some text."}
      ]},
@@ -1173,6 +1309,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "multiline", "label": "Note", "sensitive": false, "section": null, "value": "Sample note 7 with some text."}
      ]},
@@ -1180,6 +1317,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "multiline", "label": "Note", "sensitive": false, "section": null, "value": "Sample note 8 with some text."}
      ]},
@@ -1187,6 +1325,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "multiline", "label": "Note", "sensitive": false, "section": null, "value": "Sample note 9 with some text."}
      ]},
@@ -1194,6 +1333,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "multiline", "label": "Note", "sensitive": false, "section": null, "value": "Sample note 10 with some text."}
      ]},
@@ -1201,6 +1341,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "multiline", "label": "Note", "sensitive": false, "section": null, "value": "Sample note 11 with some text."}
      ]},
@@ -1208,6 +1349,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [{"name": "scan-2.pdf", "text": "%PDF-1.7 fake attachment 2"}],
+     "passkeys": [],
      "fields": [
        {"kind": "multiline", "label": "Note", "sensitive": false, "section": null, "value": "Sample note 12 with some text."}
      ]},
@@ -1215,6 +1357,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "multiline", "label": "Note", "sensitive": false, "section": null, "value": "Sample note 13 with some text."}
      ]},
@@ -1222,6 +1365,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "multiline", "label": "Note", "sensitive": false, "section": null, "value": "Sample note 14 with some text."}
      ]},
@@ -1229,6 +1373,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "multiline", "label": "Note", "sensitive": false, "section": null, "value": "Sample note 15 with some text."}
      ]},
@@ -1236,6 +1381,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "ssh_private", "label": "Private key", "sensitive": true, "section": null, "value": "-----BEGIN OPENSSH PRIVATE KEY-----\nFAKEYaHQpnfpwtWZ35pxHiBgEkHehd78GMEsLPanUKZG6bn\n-----END OPENSSH PRIVATE KEY-----"},
        {"kind": "ssh_public", "label": "Public key", "sensitive": false, "section": null, "value": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5YaHQpnfpwtWZ35pxHiBgEkHehd78GMEsLPanUKZG6bn host0"},
@@ -1245,6 +1391,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "ssh_private", "label": "Private key", "sensitive": true, "section": null, "value": "-----BEGIN OPENSSH PRIVATE KEY-----\nFAKE5pyThEjCB4eE8eVF9LvCREfkDSjYFEiEVgboQp5vYap\n-----END OPENSSH PRIVATE KEY-----"},
        {"kind": "ssh_public", "label": "Public key", "sensitive": false, "section": null, "value": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE55pyThEjCB4eE8eVF9LvCREfkDSjYFEiEVgboQp5vYap host1"},
@@ -1254,6 +1401,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "ssh_private", "label": "Private key", "sensitive": true, "section": null, "value": "-----BEGIN OPENSSH PRIVATE KEY-----\nFAKE9hsVFrZy8SSAJL5QAyCguikSt2w9B5uYi7FusVeKF43\n-----END OPENSSH PRIVATE KEY-----"},
        {"kind": "ssh_public", "label": "Public key", "sensitive": false, "section": null, "value": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE59hsVFrZy8SSAJL5QAyCguikSt2w9B5uYi7FusVeKF43 host2"},
@@ -1263,6 +1411,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "ssh_private", "label": "Private key", "sensitive": true, "section": null, "value": "-----BEGIN OPENSSH PRIVATE KEY-----\nFAKEKLwNwadsYzkZBHKQ8g6ShbZvCVtxLgJfCWucXM9Zmcm\n-----END OPENSSH PRIVATE KEY-----"},
        {"kind": "ssh_public", "label": "Public key", "sensitive": false, "section": null, "value": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5KLwNwadsYzkZBHKQ8g6ShbZvCVtxLgJfCWucXM9Zmcm host3"},
@@ -1272,6 +1421,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "ssh_private", "label": "Private key", "sensitive": true, "section": null, "value": "-----BEGIN OPENSSH PRIVATE KEY-----\nFAKEiMTfY3naoXCo7XpQLS5FdcyaewGX7M3Bx8JBgf6f53K\n-----END OPENSSH PRIVATE KEY-----"},
        {"kind": "ssh_public", "label": "Public key", "sensitive": false, "section": null, "value": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5iMTfY3naoXCo7XpQLS5FdcyaewGX7M3Bx8JBgf6f53K host4"},
@@ -1281,6 +1431,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "ssh_private", "label": "Private key", "sensitive": true, "section": null, "value": "-----BEGIN OPENSSH PRIVATE KEY-----\nFAKEiVHeC2yg6QVRJynRK5UHJgq288XhfFJohMq4PcopwYi\n-----END OPENSSH PRIVATE KEY-----"},
        {"kind": "ssh_public", "label": "Public key", "sensitive": false, "section": null, "value": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5iVHeC2yg6QVRJynRK5UHJgq288XhfFJohMq4PcopwYi host5"},
@@ -1290,6 +1441,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "Network name", "sensitive": false, "section": null, "value": "Home-1"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "xsbTLzkN7*8YKE_7k_"},
@@ -1299,6 +1451,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "Network name", "sensitive": false, "section": null, "value": "Home-2"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "ry$Qz5X!2vUbSCF*va"},
@@ -1308,6 +1461,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "Network name", "sensitive": false, "section": null, "value": "Home-3"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "blue-river-42"},
@@ -1317,6 +1471,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "Network name", "sensitive": false, "section": null, "value": "Home-4"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "RgJvitVfyVB_pjqaV*"},
@@ -1326,6 +1481,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "Network name", "sensitive": false, "section": null, "value": "Home-5"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "Faqj36xGgQdtKLKQA$"},
@@ -1335,6 +1491,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "Network name", "sensitive": false, "section": null, "value": "Home-6"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "dKCmAg*NKP9eYdbHAM"},
@@ -1344,6 +1501,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "Network name", "sensitive": false, "section": null, "value": "Home-7"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "&UZ&JQ2qi5aCjL64fJ"},
@@ -1353,6 +1511,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "Network name", "sensitive": false, "section": null, "value": "Home-8"},
        {"kind": "password", "label": "Password", "sensitive": true, "section": null, "value": "Tr0mbone-Garden!"},
@@ -1362,6 +1521,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "Product", "sensitive": false, "section": null, "value": "Product 1"},
        {"kind": "secret", "label": "Licence key", "sensitive": true, "section": null, "value": "V5UVO3R42XJ67OL2WUPN"},
@@ -1372,6 +1532,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "Product", "sensitive": false, "section": null, "value": "Product 2"},
        {"kind": "secret", "label": "Licence key", "sensitive": true, "section": null, "value": "OZQJTK6T5LD3GKO46AZZ"},
@@ -1382,6 +1543,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "Product", "sensitive": false, "section": null, "value": "Product 3"},
        {"kind": "secret", "label": "Licence key", "sensitive": true, "section": null, "value": "EUIEBRDUOXRWPRLFMMTC"},
@@ -1392,6 +1554,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "Product", "sensitive": false, "section": null, "value": "Product 4"},
        {"kind": "secret", "label": "Licence key", "sensitive": true, "section": null, "value": "O6U7DBRMH2MOHEQVA2NO"},
@@ -1402,6 +1565,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "Product", "sensitive": false, "section": null, "value": "Product 5"},
        {"kind": "secret", "label": "Licence key", "sensitive": true, "section": null, "value": "W4VXIMSWC2K5TCKBONQR"},
@@ -1412,6 +1576,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "Product", "sensitive": false, "section": null, "value": "Product 6"},
        {"kind": "secret", "label": "Licence key", "sensitive": true, "section": null, "value": "LLFE4CBF3YK3YPVN4LXW"},
@@ -1422,6 +1587,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "Product", "sensitive": false, "section": null, "value": "Product 7"},
        {"kind": "secret", "label": "Licence key", "sensitive": true, "section": null, "value": "QTDDL3C4PMA6W5K5MNJX"},
@@ -1432,6 +1598,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "Product", "sensitive": false, "section": null, "value": "Product 8"},
        {"kind": "secret", "label": "Licence key", "sensitive": true, "section": null, "value": "V64UTOZFLWBYMLVA27AY"},
@@ -1442,6 +1609,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "Bank", "sensitive": false, "section": null, "value": "Sample Bank 1"},
        {"kind": "iban", "label": "IBAN", "sensitive": true, "section": null, "value": "DE89217425390389325594"},
@@ -1452,6 +1620,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "Bank", "sensitive": false, "section": null, "value": "Sample Bank 2"},
        {"kind": "iban", "label": "IBAN", "sensitive": true, "section": null, "value": "DE89127725282972662975"},
@@ -1462,6 +1631,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "Bank", "sensitive": false, "section": null, "value": "Sample Bank 3"},
        {"kind": "iban", "label": "IBAN", "sensitive": true, "section": null, "value": "DE89038726339538901213"},
@@ -1472,6 +1642,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [{"name": "scan-3.pdf", "text": "%PDF-1.7 fake attachment 3"}],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "Bank", "sensitive": false, "section": null, "value": "Sample Bank 4"},
        {"kind": "iban", "label": "IBAN", "sensitive": true, "section": null, "value": "DE89252780523019674379"},
@@ -1482,6 +1653,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "Bank", "sensitive": false, "section": null, "value": "Sample Bank 5"},
        {"kind": "iban", "label": "IBAN", "sensitive": true, "section": null, "value": "DE89441651253164431794"},
@@ -1492,6 +1664,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "Bank", "sensitive": false, "section": null, "value": "Sample Bank 6"},
        {"kind": "iban", "label": "IBAN", "sensitive": true, "section": null, "value": "DE89554046184878658868"},
@@ -1502,6 +1675,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "Bank", "sensitive": false, "section": null, "value": "Sample Bank 7"},
        {"kind": "iban", "label": "IBAN", "sensitive": true, "section": null, "value": "DE89689273554923428260"},
@@ -1512,6 +1686,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "Bank", "sensitive": false, "section": null, "value": "Sample Bank 8"},
        {"kind": "iban", "label": "IBAN", "sensitive": true, "section": null, "value": "DE89620953695743247160"},
@@ -1522,6 +1697,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "Document number", "sensitive": false, "section": null, "value": "VAD6JPPCO"},
        {"kind": "date", "label": "Valid until", "sensitive": false, "section": null, "value": "2030-06-30"},
@@ -1531,6 +1707,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "Document number", "sensitive": false, "section": null, "value": "IK5NERIN3"},
        {"kind": "date", "label": "Valid until", "sensitive": false, "section": null, "value": "2031-06-30"},
@@ -1540,6 +1717,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "Document number", "sensitive": false, "section": null, "value": "LYVQ7DXS3"},
        {"kind": "date", "label": "Valid until", "sensitive": false, "section": null, "value": "2032-06-30"},
@@ -1549,6 +1727,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "Document number", "sensitive": false, "section": null, "value": "QGEMHPQA6"},
        {"kind": "date", "label": "Valid until", "sensitive": false, "section": null, "value": "2033-06-30"},
@@ -1558,6 +1737,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "Document number", "sensitive": false, "section": null, "value": "PZVXNGYIW"},
        {"kind": "date", "label": "Valid until", "sensitive": false, "section": null, "value": "2034-06-30"},
@@ -1567,6 +1747,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "Document number", "sensitive": false, "section": null, "value": "XJKQ7SH4X"},
        {"kind": "date", "label": "Valid until", "sensitive": false, "section": null, "value": "2035-06-30"},
@@ -1576,6 +1757,7 @@
      "uris": [{"uri": "https://api.service0.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "url", "label": "Endpoint", "sensitive": false, "section": null, "value": "https://api.service0.test/v1"},
        {"kind": "username", "label": "Key id", "sensitive": false, "section": null, "value": "LyVTcG2y87DQ"},
@@ -1585,6 +1767,7 @@
      "uris": [{"uri": "https://api.service1.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "url", "label": "Endpoint", "sensitive": false, "section": null, "value": "https://api.service1.test/v1"},
        {"kind": "username", "label": "Key id", "sensitive": false, "section": null, "value": "EHBGrmo5uVXo"},
@@ -1594,6 +1777,7 @@
      "uris": [{"uri": "https://api.service2.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "url", "label": "Endpoint", "sensitive": false, "section": null, "value": "https://api.service2.test/v1"},
        {"kind": "username", "label": "Key id", "sensitive": false, "section": null, "value": "2EFqG9bi3oPU"},
@@ -1603,6 +1787,7 @@
      "uris": [{"uri": "https://api.service3.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "url", "label": "Endpoint", "sensitive": false, "section": null, "value": "https://api.service3.test/v1"},
        {"kind": "username", "label": "Key id", "sensitive": false, "section": null, "value": "vs5cihwdMprs"},
@@ -1612,6 +1797,7 @@
      "uris": [{"uri": "https://api.service4.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "url", "label": "Endpoint", "sensitive": false, "section": null, "value": "https://api.service4.test/v1"},
        {"kind": "username", "label": "Key id", "sensitive": false, "section": null, "value": "DdovJiNqipvV"},
@@ -1621,6 +1807,7 @@
      "uris": [{"uri": "https://api.service5.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "url", "label": "Endpoint", "sensitive": false, "section": null, "value": "https://api.service5.test/v1"},
        {"kind": "username", "label": "Key id", "sensitive": false, "section": null, "value": "CxiFstUxE9zr"},
@@ -1630,6 +1817,7 @@
      "uris": [{"uri": "https://api.service6.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "url", "label": "Endpoint", "sensitive": false, "section": null, "value": "https://api.service6.test/v1"},
        {"kind": "username", "label": "Key id", "sensitive": false, "section": null, "value": "qmSNvc6Kb9A9"},
@@ -1639,6 +1827,7 @@
      "uris": [{"uri": "https://api.service7.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "url", "label": "Endpoint", "sensitive": false, "section": null, "value": "https://api.service7.test/v1"},
        {"kind": "username", "label": "Key id", "sensitive": false, "section": null, "value": "LNTcJB8Fftwu"},
@@ -1648,6 +1837,7 @@
      "uris": [{"uri": "https://api.service8.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "url", "label": "Endpoint", "sensitive": false, "section": null, "value": "https://api.service8.test/v1"},
        {"kind": "username", "label": "Key id", "sensitive": false, "section": null, "value": "DWeDHp5WLzTd"},
@@ -1657,6 +1847,7 @@
      "uris": [{"uri": "https://api.service9.test", "match": "host"}],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "url", "label": "Endpoint", "sensitive": false, "section": null, "value": "https://api.service9.test/v1"},
        {"kind": "username", "label": "Key id", "sensitive": false, "section": null, "value": "R4FnYusbcVBT"},
@@ -1666,6 +1857,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "text field", "sensitive": false, "section": "Details", "value": "jTPXL4Cpvoxr"},
        {"kind": "secret", "label": "secret field", "sensitive": true, "section": "Secrets", "value": "SN4LDpUWS6fD"},
@@ -1693,6 +1885,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "text field", "sensitive": false, "section": "Details", "value": "kFjrs4v3tj9Z"},
        {"kind": "secret", "label": "secret field", "sensitive": true, "section": "Secrets", "value": "CchgjiP3ZLrM"},
@@ -1720,6 +1913,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "text field", "sensitive": false, "section": "Details", "value": "yoDULqPyWDXt"},
        {"kind": "secret", "label": "secret field", "sensitive": true, "section": "Secrets", "value": "eLEocCMiGFLy"},
@@ -1747,6 +1941,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "text field", "sensitive": false, "section": "Details", "value": "oPUdFU9VsPU7"},
        {"kind": "secret", "label": "secret field", "sensitive": true, "section": "Secrets", "value": "Qi5k58CdfnE5"},
@@ -1774,6 +1969,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "text field", "sensitive": false, "section": "Details", "value": "8w8MEqnpQTEy"},
        {"kind": "secret", "label": "secret field", "sensitive": true, "section": "Secrets", "value": "2wavWwUc9Bx8"},
@@ -1801,6 +1997,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "text field", "sensitive": false, "section": "Details", "value": "TMPWCaamQiwR"},
        {"kind": "secret", "label": "secret field", "sensitive": true, "section": "Secrets", "value": "wJUDNTcLHRFk"},
@@ -1828,6 +2025,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "text field", "sensitive": false, "section": "Details", "value": "rYXELuBzkL9m"},
        {"kind": "secret", "label": "secret field", "sensitive": true, "section": "Secrets", "value": "VdzDPHyfdENd"},
@@ -1855,6 +2053,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "text field", "sensitive": false, "section": "Details", "value": "zYBsaAFfe4dn"},
        {"kind": "secret", "label": "secret field", "sensitive": true, "section": "Secrets", "value": "dqCnZpMQThrM"},
@@ -1882,6 +2081,7 @@
      "uris": [],
      "appLinks": [],
      "attachments": [],
+     "passkeys": [],
      "fields": [
        {"kind": "text", "label": "text field", "sensitive": false, "section": "Details", "value": "Uqxwia97Nf9k"},
        {"kind": "secret", "label": "secret field", "sensitive": true, "section": "Secrets", "value": "dQepX5NRrqB9"},

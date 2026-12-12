@@ -468,8 +468,21 @@ fn recovery_codes_can_be_replaced_and_removed() {
     let c = unlocked();
     let proof = || AccessProof::Password(SecretString::from(f.password()));
     assert!(block_on(c.account().has_recovery_code()).unwrap());
+    let wrong = || AccessProof::Password(SecretString::from("not the password"));
+    assert!(matches!(
+        block_on(c.account().create_recovery_code(wrong())),
+        Err(ClientError::WrongPassword { .. })
+    ));
     let code = block_on(c.account().create_recovery_code(proof())).unwrap();
     assert_ne!(code.expose(), f.recovery_code(), "the old code is replaced");
+    assert!(matches!(
+        block_on(c.account().remove_recovery_code(wrong())),
+        Err(ClientError::WrongPassword { .. })
+    ));
+    assert!(
+        block_on(c.account().has_recovery_code()).unwrap(),
+        "a refused proof removes nothing"
+    );
     block_on(c.account().remove_recovery_code(proof())).unwrap();
     assert!(!block_on(c.account().has_recovery_code()).unwrap());
     let log = block_on(c.account().security_log()).unwrap();

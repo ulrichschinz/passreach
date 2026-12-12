@@ -799,9 +799,22 @@ pub(crate) fn neutral_json(seed: u64) -> String {
                 )
             })
             .collect();
+        let passkeys: Vec<String> = d
+            .passkeys
+            .iter()
+            .map(|p| {
+                format!(
+                    "{{\"rpId\": {}, \"userName\": {}, \"credentialId\": {}, \"userHandle\": {}}}",
+                    q(&p.rp_id),
+                    q(&p.user_name),
+                    q(&p.credential_id),
+                    q(&base64url(&p.user_handle))
+                )
+            })
+            .collect();
         let tags: Vec<String> = d.tags.iter().map(|t| q(t)).collect();
         out.push_str(&format!(
-            "    {{\"template\": {}, \"name\": {}, \"notes\": {}, \"tags\": [{}], \"favorite\": {}, \"archived\": {}, \"trashed\": {}, \"reprompt\": {},\n     \"uris\": [{}],\n     \"appLinks\": [{}],\n     \"attachments\": [{}],\n     \"fields\": [\n       {}\n     ]}}",
+            "    {{\"template\": {}, \"name\": {}, \"notes\": {}, \"tags\": [{}], \"favorite\": {}, \"archived\": {}, \"trashed\": {}, \"reprompt\": {},\n     \"uris\": [{}],\n     \"appLinks\": [{}],\n     \"attachments\": [{}],\n     \"passkeys\": [{}],\n     \"fields\": [\n       {}\n     ]}}",
             q(&d.template),
             q(&d.name),
             q(&d.notes),
@@ -813,6 +826,7 @@ pub(crate) fn neutral_json(seed: u64) -> String {
             uris.join(", "),
             apps.join(", "),
             attachments.join(", "),
+            passkeys.join(", "),
             fields.join(",\n       "),
         ));
     }

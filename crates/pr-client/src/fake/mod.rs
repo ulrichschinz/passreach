@@ -136,6 +136,9 @@ pub(crate) struct State {
     pub recovery_code: Option<String>,
     /// The Account Secret Key of the account on this device (kit text).
     pub kit_key: String,
+    /// PIN and passkey unlock are off until the next password unlock
+    /// (`TimeoutAction::LockRequirePassword`).
+    pub quick_unlock_suspended: bool,
     /// Pairings this (existing) device confirmed whose new device has not
     /// joined yet: mailbox secret and the device added for it.
     pub handed_over: Vec<(String, DeviceId)>,
@@ -187,6 +190,7 @@ impl State {
             recovery_code: None,
             kit_key: String::new(),
             handed_over: Vec::new(),
+            quick_unlock_suspended: false,
         }
     }
 
@@ -322,8 +326,7 @@ impl State {
         {
             self.do_lock(LockReason::Idle);
             if self.settings.timeout_action == TimeoutAction::LockRequirePassword {
-                self.pin = None;
-                self.pin_failures = 0;
+                self.quick_unlock_suspended = true;
             }
         }
     }
@@ -800,6 +803,7 @@ impl crate::Client for FakeClient {
                 return Err(s.failed_unlock());
             }
             s.do_unlock();
+            s.quick_unlock_suspended = false;
             Ok(s.status())
         })
     }
@@ -809,6 +813,9 @@ impl crate::Client for FakeClient {
             s.need_account()?;
             if s.lock == LockState::Unlocked {
                 return Ok(s.status());
+            }
+            if s.quick_unlock_suspended {
+                return Err(ClientError::PinUnavailable);
             }
             // `08` §10.1: five wrong PINs delete the slot.
             s.check_pin(pin.expose())?;
@@ -826,7 +833,11 @@ impl crate::Client for FakeClient {
             if s.lock == LockState::Unlocked {
                 return Ok(s.status());
             }
-            let Some((id, prf)) = &s.platform_key else {
+            let Some((id, prf)) = s
+                .platform_key
+                .as_ref()
+                .filter(|_| !s.quick_unlock_suspended)
+            else {
                 return Err(ClientError::PlatformKeyUnavailable);
             };
             if assertion.credential_id != *id || assertion.prf_output.expose() != prf.as_slice() {

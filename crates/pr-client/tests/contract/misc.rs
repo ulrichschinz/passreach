@@ -800,13 +800,19 @@ fn quick_unlock_methods() {
             .unwrap()
             .is_unlocked()
     );
-    // Five wrong PINs delete the PIN slot.
+    // Five wrong PINs delete the PIN slot (`08` §10.1); each answer says
+    // how many tries are left.
     block_on(c.lock()).unwrap();
-    let mut last = None;
-    for _ in 0..5 {
-        last = Some(block_on(c.unlock_with_pin(SecretString::from("000000"))).unwrap_err());
+    for remaining in (1..5).rev() {
+        assert_eq!(
+            block_on(c.unlock_with_pin(SecretString::from("000000"))).unwrap_err(),
+            ClientError::WrongPin { remaining }
+        );
     }
-    assert_eq!(last, Some(ClientError::PinUnavailable));
+    assert_eq!(
+        block_on(c.unlock_with_pin(SecretString::from("000000"))).unwrap_err(),
+        ClientError::PinUnavailable
+    );
     let methods = block_on(c.account().unlock_methods()).unwrap();
     assert!(!methods.pin);
     assert!(!block_on(c.account().unlock_methods()).unwrap().pin);
@@ -826,11 +832,43 @@ fn quick_unlock_methods() {
             .platform_key
     );
     block_on(c.lock()).unwrap();
+    // The PRF output is the key: the right credential with another output
+    // neither unlocks nor proves presence.
+    let forged = || PlatformKeyAssertion {
+        credential_id: "cred-1".into(),
+        prf_output: SecretBytes::from(vec![8; 32]),
+    };
+    assert_eq!(
+        block_on(c.unlock_with_platform_key(forged())).unwrap_err(),
+        ClientError::PlatformKeyUnavailable
+    );
     assert!(
         block_on(c.unlock_with_platform_key(key()))
             .unwrap()
             .is_unlocked()
     );
+    assert!(
+        block_on(
+            c.account()
+                .confirm_access(AccessProof::PlatformKey(forged()))
+        )
+        .is_err()
+    );
+    let bank = block_on(c.vault().get(item(&*c, "Bank").id)).unwrap();
+    let handle = bank
+        .fields
+        .iter()
+        .find_map(|f| match &f.value {
+            pr_client::FieldValue::Hidden { handle } => Some(handle.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(
+        block_on(c.vault().reveal(handle)).unwrap_err(),
+        ClientError::RepromptRequired,
+        "a refused proof opens no window"
+    );
+    block_on(c.account().confirm_access(AccessProof::PlatformKey(key()))).unwrap();
     block_on(c.account().remove_platform_key()).unwrap();
     block_on(c.lock()).unwrap();
     assert_eq!(

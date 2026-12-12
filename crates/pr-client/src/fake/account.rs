@@ -168,8 +168,8 @@ fn check_pin(pin: &str) -> ClientResult<()> {
 
 fn methods(s: &State) -> UnlockMethods {
     UnlockMethods {
-        pin: s.pin.is_some(),
-        platform_key: s.platform_key.is_some(),
+        pin: s.pin.is_some() && !s.quick_unlock_suspended,
+        platform_key: s.platform_key.is_some() && !s.quick_unlock_suspended,
     }
 }
 
@@ -413,6 +413,7 @@ impl Onboarding for FakeClient {
                 _ => s.password = new_password.expose().to_owned(),
             }
             s.do_unlock();
+            s.quick_unlock_suspended = false;
             s.log(SecurityEventKind::RecoveryCodeUsed);
             s.log(SecurityEventKind::PasswordChanged);
             Ok(s.status())

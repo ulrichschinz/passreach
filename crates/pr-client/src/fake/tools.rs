@@ -19,6 +19,9 @@ use crate::{
     Transfer, UriView, UsernameOptions,
 };
 
+/// Open import plans kept at once; a new plan drops the oldest.
+const MAX_PLANS: usize = 8;
+
 const UPPER: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 const LOWER: &[u8] = b"abcdefghijklmnopqrstuvwxyz";
 const DIGITS: &[u8] = b"0123456789";
@@ -310,6 +313,10 @@ impl Transfer for FakeClient {
                 planned.push((data, status));
             }
             let id = ImportPlanId::from_bytes(s.rng.bytes());
+            if s.import_plans.len() >= MAX_PLANS {
+                // Open plans hold file values in memory: keep a few only.
+                s.import_plans.remove(0);
+            }
             s.import_plans.push(PlannedImport {
                 id: id.clone(),
                 entries: planned,

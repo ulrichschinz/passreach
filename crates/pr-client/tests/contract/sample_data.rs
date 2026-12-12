@@ -257,6 +257,20 @@ fn the_sample_account_holds_the_published_sample_vault() {
             want.get("attachments").arr().len(),
             "{name}"
         );
+        // Passkeys by relying party and user name (a real client's import
+        // creates its own credentials, so their ids may differ).
+        let want_passkeys: Vec<(&str, &str)> = want
+            .get("passkeys")
+            .arr()
+            .iter()
+            .map(|p| (p.get("rpId").str(), p.get("userName").str()))
+            .collect();
+        let got_passkeys: Vec<(&str, &str)> = got
+            .passkeys
+            .iter()
+            .map(|p| (p.rp_id.as_str(), p.user_name.as_str()))
+            .collect();
+        assert_eq!(got_passkeys, want_passkeys, "{name}");
         let fields = want.get("fields").arr();
         assert_eq!(got.fields.len(), fields.len(), "{name}");
         for (f, w) in got.fields.iter().zip(fields) {

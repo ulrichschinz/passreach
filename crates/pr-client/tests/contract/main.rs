@@ -24,6 +24,7 @@ mod onboarding;
 mod pending;
 mod sample_data;
 mod states;
+mod time;
 mod vault;
 
 use core::future::Future;

@@ -509,7 +509,9 @@ pub trait Transfer: MaybeSend + MaybeSync {
     fn plan_import(&self, request: ImportRequest) -> ApiFuture<'_, ImportPlan>;
 
     /// Writes the planned items and returns the report. The plan is used
-    /// up. Errors: `NotFound` for an unknown, applied or discarded plan.
+    /// up. Errors: `NotFound` for an unknown, applied or discarded plan,
+    /// for a plan dropped by lock, and for the oldest plans once more are
+    /// open than the client keeps (they hold file values in memory).
     fn apply_import(&self, plan: ImportPlanId, choice: ImportChoice)
     -> ApiFuture<'_, ImportReport>;
 

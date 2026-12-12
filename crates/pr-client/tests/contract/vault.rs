@@ -54,8 +54,12 @@ fn views_partition_the_vault() {
     assert!(all.iter().all(|i| !i.archived && i.trashed_at.is_none()));
     assert!(trash.iter().all(|i| i.trashed_at.is_some()));
     assert!(list(&*c, ListView::Favorites).iter().all(|i| i.favorite));
-    assert!(list(&*c, ListView::Codes).iter().all(|i| i.has_totp));
-    assert!(list(&*c, ListView::Passkeys).iter().all(|i| i.has_passkey));
+    let passkeys = list(&*c, ListView::Passkeys);
+    assert!(!passkeys.is_empty(), "the sample vault has passkey items");
+    assert!(passkeys.iter().all(|i| i.has_passkey));
+    let codes = list(&*c, ListView::Codes);
+    assert!(!codes.is_empty(), "the sample vault has TOTP items");
+    assert!(codes.iter().all(|i| i.has_totp));
     assert!(
         list(&*c, ListView::Cards)
             .iter()

@@ -179,21 +179,6 @@ fn pause_ends_and_trash_expires() {
 }
 
 #[test]
-fn pending_saves_expire_after_five_minutes() {
-    let c = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
-    let login = pr_client::CapturedLogin {
-        origin: pr_client::Origin::parse("https://new.test").unwrap(),
-        username: None,
-        password: SecretString::from("pw-12345678"),
-    };
-    block_on(c.pending_save().offer(login)).unwrap();
-    c.advance(299);
-    assert_eq!(block_on(c.pending_save().list()).unwrap().len(), 1);
-    c.advance(1);
-    assert!(block_on(c.pending_save().list()).unwrap().is_empty());
-}
-
-#[test]
 fn fail_next_injects_one_error() {
     let c = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
     c.fail_next(ClientError::Offline);
@@ -302,18 +287,7 @@ fn fake_only_rules_for_passwords_and_pins() {
     );
 }
 
-#[test]
-fn timeout_action_can_require_the_password() {
-    let c = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
-    block_on(c.account().set_pin(SecretString::from("135790"))).unwrap();
-    let mut s = block_on(c.settings().get()).unwrap();
-    s.timeout_action = pr_client::TimeoutAction::LockRequirePassword;
-    block_on(c.settings().set(s)).unwrap();
-    c.advance(900);
-    assert_eq!(c.status().lock, LockState::Locked);
-    assert!(!block_on(c.account().unlock_methods()).unwrap().pin);
-}
-
+/// The fake's 120-second token lifetime and its 64-token store.
 #[test]
 fn confirmation_tokens_expire() {
     use pr_client::{FillMode, FillRequest, FillTarget, Origin};
