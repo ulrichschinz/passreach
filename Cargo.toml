@@ -32,6 +32,42 @@ fluent-syntax = "=0.12.0"
 unic-langid = "=0.9.6"
 toml = { version = "=1.2.3", default-features = false, features = ["std", "parse", "serde"] }
 
+# --- pr-crypto (work package C-01; ADRs 0301-0305, 0540-0569) ----------------
+# Every bump of a crypto crate reruns the vectors and the differential tests on
+# native and WASM (`just vectors`, `just test`).
+#
+# ML-KEM-1024, primary (ADR 0301). Portable backend only: .cargo/config.toml
+# sets LIBCRUX_DISABLE_SIMD128/256, `just simd-gate` checks the binary.
+libcrux-ml-kem = { version = "=0.0.13", default-features = false, features = ["mlkem1024"] }
+# HPKE Base for seal_to (ADR 0303). Pinned exactly: pr-crypto implements
+# hpke::Kem itself and uses #[doc(hidden)] items. No `mlkem` here: the
+# built-in MLKEM1024-P384 is a dev-only oracle (pr-crypto dev-dependencies).
+hpke = { version = "=0.15.2", default-features = false, features = ["alloc", "nistp", "chacha", "hkdfsha2"] }
+# ML-DSA-87 half of the composite signature (ADR 0302).
+ml-dsa = { version = "=0.1.3", default-features = false, features = ["alloc", "rand_core", "zeroize"] }
+# P-384: ECDSA half of the signature, ECDH half of the hybrid KEM.
+p384 = { version = "=0.14.0", default-features = false, features = ["arithmetic", "ecdh", "ecdsa", "alloc"] }
+ecdsa = { version = "=0.17.1", default-features = false, features = ["der", "alloc"] }
+# SHA3-256 (KEM combiner) and SHAKE256 (seed expansion, LabeledDerive).
+sha3 = { version = "=0.12.0", default-features = false, features = ["zeroize"] }
+shake = { version = "=0.1.0", default-features = false, features = ["zeroize"] }
+# XChaCha20-Poly1305 inside aead_seal (ADR 0305).
+chacha20poly1305 = { version = "=0.11.0", default-features = false, features = ["zeroize"] }
+# Argon2id (ADR 0304); pr-crypto owns and wipes the block memory.
+argon2 = { version = "=0.6.0", default-features = false, features = ["alloc", "zeroize"] }
+subtle = { version = "=2.6.1", default-features = false }
+zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
+rand_core = { version = "=0.10.1", default-features = false }
+getrandom = { version = "=0.4.4", default-features = false }
+# Test oracles and vector tooling (dev-dependencies only).
+ml-kem = { version = "=0.3.7", default-features = false, features = ["hazmat", "zeroize"] }
+libcrux-ml-dsa = { version = "=0.0.13", default-features = false }
+argon2-oracle = { package = "rust-argon2", version = "=3.0.0", default-features = false }
+hkdf = { version = "=0.13.0", default-features = false }
+hmac = { version = "=0.13.0", default-features = false }
+serde_json = { version = "=1.0.157", default-features = false, features = ["std"] }
+hex = { version = "=0.4.3", default-features = false, features = ["alloc"] }
+
 [workspace.lints.rust]
 missing_docs = "warn"
 # Crate roots additionally say `#![forbid(unsafe_code)]` (ADR 0002); this

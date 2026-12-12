@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: MPL-2.0
+
+# Workspace build environment.
+#
+# libcrux (ML-KEM, ADR 0301) is built with its portable backend only: the
+# portable code is fully proven, the NEON (aarch64) backend is not, and the
+# AVX2 (x86_64) backend's proof status is not established (ADR 0542). The
+# variables are read by the build scripts of libcrux-ml-kem, libcrux-sha3 and
+# libcrux-intrinsics. `just simd-gate` checks the resulting binary, with a
+# positive control, because a build that misses this file silently brings
+# the SIMD code back.
+#
+# `[env]` does not override a variable that is already set in the shell;
+# `force = true` makes the file win, so `LIBCRUX_DISABLE_SIMD128=0 cargo ...`
+# cannot switch NEON back on by accident. The positive control of the gate
+# uses a separate target directory and `--config` to override it on purpose.
+[env]
+LIBCRUX_DISABLE_SIMD128 = { value = "1", force = true }
+LIBCRUX_DISABLE_SIMD256 = { value = "1", force = true }

@@ -12,3 +12,46 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[features]
+default = []
+# Deterministic entry points (caller-chosen nonce, signing randomness and
+# encapsulation randomness), RFC-level lax verification and raw component
+# access, for known-answer vectors, differential tests, fuzzing and timing
+# tests only (ADR 0541). A production crate must never enable this feature;
+# `just crypto-feature-gate` checks that no production crate does.
+test-vectors = []
+
+[dependencies]
+argon2.workspace = true
+chacha20poly1305.workspace = true
+ecdsa = { workspace = true, features = ["algorithm"] }
+getrandom.workspace = true
+hpke.workspace = true
+libcrux-ml-kem.workspace = true
+ml-dsa.workspace = true
+p384.workspace = true
+rand_core.workspace = true
+sha2 = { workspace = true, features = ["zeroize"] }
+sha3.workspace = true
+shake.workspace = true
+subtle.workspace = true
+zeroize.workspace = true
+
+# getrandom needs a JS backend on wasm32-unknown-unknown (crypto.getRandomValues).
+# PassReach's only wasm32 consumer is the browser (ADR 0540).
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+getrandom = { workspace = true, features = ["wasm_js"] }
+
+[dev-dependencies]
+# Oracles (ADR 0301, 0302, 0303, 0304) and vector parsing. `mlkem` turns on
+# hpke's built-in MLKEM1024-P384, `aes` the AES-256-GCM of the hpke-pq A.6 vector.
+hex.workspace = true
+hkdf.workspace = true
+hmac.workspace = true
+hpke = { workspace = true, features = ["mlkem", "aes"] }
+libcrux-ml-dsa.workspace = true
+ml-kem.workspace = true
+pr-crypto = { path = ".", features = ["test-vectors"] }
+argon2-oracle.workspace = true
+serde_json.workspace = true
