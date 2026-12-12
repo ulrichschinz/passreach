@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "PassReach F-03g probe",
+  "version": "1.0.0",
+  "description": "Spike F-03g: background lifetime and key holding. Not for distribution.",
+  "background": { "service_worker": "background.js" },
+  "permissions": ["storage", "alarms", "offscreen"],
+  "host_permissions": ["http://127.0.0.1/*"],
+  "content_scripts": [{ "matches": ["http://127.0.0.1/*"], "js": ["content.js"], "run_at": "document_idle" }]
+}
