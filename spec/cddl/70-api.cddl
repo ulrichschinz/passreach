@@ -153,6 +153,18 @@ ChainListResponse = {
 }
 
 ChainAppendRequest = { 1: SignedChainEntry }
+
+; Restore re-upload (ADR 0120): after a server restore, a client re-uploads the
+; chain entries the server lacks, in original form, together with the envelopes
+; that the latest of those entries name. A rotation pair is never split.
+RestoreUploadRequest = {
+  1: [1*500 SignedChainEntry],     ; consecutive, linking to the server head
+  ? 2: PwEnvelope,                 ; the one named by the latest uploaded pw hash
+  ? 3: KeyEnvelope,                ; the one named by an uploaded identity_rotate
+  ? 4: RecoveryEnvelope,           ; the one named by an uploaded recovery_set
+  ? 5: key32,                      ; fresh k_auth (user re-enters the password); required with 2
+  ? 6: key32,                      ; recovery_auth, only if the user re-entered the recovery code
+}
 ChainAppendResponse = { 1: chain-seq-any }
 
 EnvelopeUpdateRequest = {

@@ -180,10 +180,11 @@ def rule_chain_history(entries, head_seq=None):
             for x, d in devices.items():
                 if x not in p[2]:
                     d[1] = False      # excluded from here on (protocol.md 5.3)
-            rot = [p[1], False]
+            rot = [p[1], False, signer]
         elif typ == "identity_rotate":
             need(rot is not None and not rot[1] and p[5] == rot[0],
                  "chain-rotation-order: identity_rotate needs an open rotation_begin of the same epoch")
+            need(signer == rot[2], "chain-rotation-order: identity_rotate must have the signer of its rotation_begin")
             need(signed_by(se, 1, ik), "chain-current-ik: old-IK signature of identity_rotate is not by the current "
                  "IK_sig")
             need(signed_by(se, 2, p[1]), "chain-signature: new-IK signature is not by the IK_sig_pub of the payload")
@@ -275,6 +276,41 @@ def rule_recovery_update(b):
     need(e[2] == b[1][2], "recovery-update-entry: account_id differs between entry and envelope")
 
 
+def rule_restore_upload(b):
+    entries = b[1]
+    rule_chain_page(entries)
+    for i, se in enumerate(entries):
+        typ = inner(se)[5]
+        if typ == "rotation_begin":
+            need(i + 1 < len(entries) and inner(entries[i + 1])[5] == "identity_rotate",
+                 "restore-upload: rotation_begin is uploaded without its identity_rotate (the pair is atomic)")
+        if typ == "identity_rotate":
+            need(i > 0 and inner(entries[i - 1])[5] == "rotation_begin",
+                 "restore-upload: identity_rotate is uploaded without its rotation_begin (the pair is atomic)")
+    named = {2: None, 3: None, 4: None}     # envelope key -> hash named by the latest uploaded entry
+    for se in entries:
+        e = inner(se)
+        typ, p = e[5], e[6]
+        if typ == "genesis":
+            named[2], named[3] = p[4], p[5]
+        elif typ == "pw_envelope_hash":
+            named[2] = p[1]
+        elif typ == "identity_rotate":
+            named[2], named[3], named[4] = p[3], p[4], None
+        elif typ == "recovery_set":
+            named[4] = p[1]
+        elif typ == "recovery_revoke":
+            named[4] = None
+    for k in (2, 3, 4):
+        if k in b:
+            need(named[k] is not None and named[k] == H(strict_cbor.encode(b[k])),
+                 "restore-envelope: an uploaded envelope is not the one the latest uploaded entry names")
+        else:
+            need(named[k] is None, "restore-envelope: an uploaded entry names an envelope that is not uploaded")
+    need((2 in b) == (5 in b), "restore-k-auth: a re-uploaded password envelope needs a fresh k_auth, and only then")
+    need(6 not in b or 4 in b, "restore-k-auth: recovery_auth without a recovery envelope")
+
+
 def rule_rekey(b):
     rule_signed_chain(b[1])
     rule_signed_chain(b[2])
@@ -361,6 +397,7 @@ RULES = {
     "EnvelopeUpdateRequest": rule_envelope_update,
     "RekeyRequest": rule_rekey,
     "RecoveryUpdateRequest": rule_recovery_update,
+    "RestoreUploadRequest": rule_restore_upload,
     "BootstrapResponse": lambda b: (rule_chain_page(b[1], b[4]),
                                     need(b[4] >= inner(b[1][-1])[3], "chain-head-hash: head_seq is below the last entry")),
     "ChainListResponse": lambda b: (rule_chain_page(b[1], b[2][0]), check_chain_head(b[1], b[2])),

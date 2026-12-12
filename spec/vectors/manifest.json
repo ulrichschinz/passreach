@@ -532,6 +532,11 @@
    "format": "cbor"
   },
   {
+   "structure": "RestoreUploadRequest",
+   "file": "api/RestoreUploadRequest.json",
+   "format": "cbor"
+  },
+  {
    "structure": "RotationBeginPayload",
    "file": "account/RotationBeginPayload.json",
    "format": "cbor"

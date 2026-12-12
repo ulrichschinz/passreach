@@ -1178,6 +1178,7 @@ ROTB1 = ("rotation_begin", {1: 1, 2: [DID], 3: HEADS}, DID, [DEVPUB[DID]])
 ROT1 = ("identity_rotate", {1: IK1, 2: kempub("ik2"), 3: H(enc(PW_ENV)), 4: H(enc(KEY_ENV1)), 5: 1}, DID,
         [DEVPUB[DID], IK0, IK1])
 ROTE1 = ("rotation_end", {1: 1}, DID, [DEVPUB[DID]])
+ROTB_BOTH = ("rotation_begin", {1: 1, 2: sorted([DID, DID2]), 3: HEADS}, DID, [DEVPUB[DID]])
 ROTB2 = ("rotation_begin", {1: 2, 2: [DID], 3: HEADS}, DID, [DEVPUB[DID]])
 ROT2_PAYLOAD = {1: IK2, 2: kempub("ik3"), 3: H(enc(PW_ENV)), 4: H(enc(KEY_ENV1)), 5: 2}
 TWO_ROT = build_chain([G, ROTB1, ROT1, ROTE1, ROTB2, ("identity_rotate", ROT2_PAYLOAD, DID, [DEVPUB[DID], IK1, IK2])])
@@ -1221,6 +1222,9 @@ add("ChainListResponse", "api", [("two-entries", "entries after seq 0", CHAIN_LI
      chain_list(build_chain([G, ADD2, ("device_revoke", {1: DID2, 2: {}}, DID, [DEVPUB[DID]]), ADD2]))),
     ("rotate-without-begin", "identity_rotate without rotation_begin", "rule:chain-rotation-order",
      chain_list(build_chain([G, ROT1]))),
+    ("rotate-other-signer", "identity_rotate after rotation_begin is signed by another remaining device",
+     "rule:chain-rotation-order",
+     chain_list(build_chain([G, ADD2, ROTB_BOTH, ("identity_rotate", ROT1[1], DID2, [DEVPUB[DID2], IK0, IK1])]))),
     ("begin-is-head", "the chain head is a rotation_begin without its identity_rotate (rekey is atomic)",
      "rule:chain-rotation-order", chain_list(build_chain([G, ROTB1]))),
     ("entry-between-begin-and-rotate", "a security_state entry between rotation_begin and identity_rotate",
@@ -1272,12 +1276,36 @@ add("RecoveryUpdateRequest", "api", [("basic", "recovery envelope with its recov
     ("hash-mismatch", "recovery_set hash does not match the envelope", "rule:recovery-update-entry",
      put(REC_UPDATE, [1, 3], T0 + 1)),
 ], auto=("unknown", "type"), rules=["recovery-update-entry"], provisional="R-01 (ADR 0116): recovery code")
+RESTORE = {1: [FULL[5], FULL[6], FULL[7]], 2: PW_ENV, 3: KEY_ENV1, 5: key("k-auth-restore")}
+add("RestoreUploadRequest", "api", [
+    ("rotation-pair", "rotation pair and rotation_end with the envelopes identity_rotate names and a fresh k_auth",
+     RESTORE),
+    ("password-change", "one pw_envelope_hash entry with its envelope and a fresh k_auth",
+     {1: [FULL[2]], 2: PW_ENV, 5: key("k-auth-restore")}),
+    ("recovery-set", "recovery_set with its envelope and the re-entered recovery_auth",
+     {1: [FULL[8]], 4: REC_ENV, 6: RECOVERY_AUTH}),
+    ("no-envelopes", "a single security_state entry needs no envelope", {1: [FULL[3]]}),
+], [
+    ("pair-split", "rotation_begin without its identity_rotate", "rule:restore-upload", {1: [FULL[5]]}),
+    ("rotate-without-begin", "identity_rotate without its rotation_begin", "rule:restore-upload",
+     {1: [FULL[6], FULL[7]], 2: PW_ENV, 3: KEY_ENV1, 5: key("k-auth-restore")}),
+    ("key-envelope-mismatch", "key envelope is not the one identity_rotate names", "rule:restore-envelope",
+     put(RESTORE, [3], KEY_ENV)),
+    ("key-envelope-missing", "identity_rotate is uploaded but its key envelope is not", "rule:restore-envelope",
+     drop(RESTORE, [3])),
+    ("unnamed-envelope", "a password envelope that no uploaded entry names", "rule:restore-envelope",
+     {1: [FULL[3]], 2: PW_ENV, 5: key("k-auth-restore")}),
+    ("no-fresh-k-auth", "password envelope without a fresh k_auth (kit login would stay broken)",
+     "rule:restore-k-auth", drop(RESTORE, [5])),
+    ("entries-not-consecutive", "uploaded entries have a gap", "rule:chain-page-linked",
+     {1: [FULL[2], FULL[4]], 2: PW_ENV, 5: key("k-auth-restore")}),
+    ("empty", "no entries", "cddl", {1: []}),
+], auto=("unknown",), rules=["restore-upload", "restore-envelope", "restore-k-auth", "chain-page-linked"])
 DGRANT = {1: DID, 2: sealed_to("rekey")}
 add("DeviceGrant", "api", [("basic", "rotation grant for a remaining device", DGRANT)], [
     ("grant-bytes", "grant is a bare byte string", "cddl", put(DGRANT, [2], bytes(200))),
     ("short-kem-ct", "kem_ct has the wrong length", "cddl", put(DGRANT, [2, 0], bytes(32))),
 ], auto=("unknown", "drop"))
-ROTB_BOTH = ("rotation_begin", {1: 1, 2: sorted([DID, DID2]), 3: HEADS}, DID, [DEVPUB[DID]])
 RK_CHAIN = build_chain([G, ADD2, ROTB_BOTH, ROT1])
 RK_GRANT = {1: DID2, 2: sealed_to("rekey")}
 REKEY = {1: RK_CHAIN[2], 2: RK_CHAIN[3], 3: PW_ENV, 4: KEY_ENV1, 5: key("k-auth-3"), 6: [RK_GRANT]}
