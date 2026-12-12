@@ -24,6 +24,19 @@ up in logs, and that memory holds them no longer than needed.
 - Items with `reprompt` refuse `reveal`, `attachment`, `fill_payload` and
   `totp().code` with `RepromptRequired` until `Account::confirm_access`
   opened a 5-minute window; `lock` closes it.
+- `reveal` and `attachment` are audited: each writes a `SecretRevealed` /
+  `AttachmentOpened` entry with the item id into the security log
+  (`04` §3.1 "explicit, audited").
+- `fill_payload` hands out only the values of the field kinds the content
+  script detected in the form (`FillRequest.fields`) and only kinds that
+  may be filled at all (`pr_client::fillable`): `secret`, `pin`,
+  `ssh_private` and `multiline` never, since no rule of the specification
+  allows putting them into a page (`04` §6.2 rules 1 and 4); neither
+  `ssh_public`, `boolean`, `linked` or unknown kinds, nor `text`-like fields
+  the user marked sensitive. The TOTP slot carries the current code, never
+  the secret.
+- Passkey user verification comes from a proof given with the request or
+  an open confirm-access window, never from the caller (`04` §6.2 rule 7).
 - Search covers non-sensitive values only (ADR 0574).
 
 ## Consequences

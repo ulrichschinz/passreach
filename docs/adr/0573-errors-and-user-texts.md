@@ -21,14 +21,22 @@ messages for Rust and TypeScript.
   arguments. The contract suite checks that every returned id exists in
   both languages and that every variable is supplied.
 - Errors without an I-01 text yet return `None`; the UI shows its generic
-  error. Texts requested from I-01 (or a later UI package):
-  `NoAccount`, `AccountExists`, `PlatformKeyUnavailable`,
-  `RepromptRequired`, `NotFound`, `TooLarge`, `KdfTooWeak`, `InviteUsed`,
-  `PairingExpired`, and `ConfirmationRequired` for `CrossSiteFormAction`
-  (SCR-02 rule 5).
+  error. The texts still missing, with proposed message ids and de/en
+  wording, are kept in `crates/pr-client/pending-messages.md`; the I-01
+  catalogue is changed only by I-01.
+- API codes with their own client action in `spec/errors.md` §1 are typed
+  variants, not `Server { code }`: `RateLimited { retry_after_secs }`,
+  `QuotaExceeded`, `UnknownDevice`, `BadCredentials`. A wrong PIN is
+  `WrongPin { remaining }`, distinct from `WrongPassword`; a wrong password
+  of an import file is `WrongFilePassword`.
+- `ConfirmationRequired { confirmations }` lists every warning a fill needs
+  in one answer; each `Confirmation` carries its texts, its I-01 message
+  and a single-use token (ADR 0577).
 - `ServerUntrusted` sub-codes are the spec's list plus `EnvelopeNotAnchored`
-  and `GrantRejected`, which `spec/errors.md` §2 lists as separate states but
-  whose behaviour is "treat as untrusted" / "discard and show".
+  (behaviour "treat as ServerUntrusted"). `GrantRejected` is its own
+  `ClientError` variant and `TrustState`, because its behaviour differs:
+  the grant is discarded and the old keys stay in use until a valid grant
+  arrives, while sync continues.
 
 ## Consequences
 - New error variants are additive thanks to `#[non_exhaustive]`.

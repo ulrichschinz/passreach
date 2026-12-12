@@ -14,7 +14,10 @@ client.
 ## Decision
 - `pr_client::fake::FakeClient` implements every API trait in memory. It
   lives in `pr-client` behind the cargo feature `fake`; release builds of
-  the apps do not enable it.
+  the apps do not enable it, `pr-wasm` has no default feature, CI checks
+  the release WASM for fake markers (ADR 0575), and `FixedPlatform` (the
+  deterministic platform) exists only with `fake` or in tests. Its `Debug`
+  shows only a summary, never the master password or item values.
 - Everything is derived from a seed with SplitMix64; the same seed gives the
   same vault, ids and "random" values (`DEFAULT_SEED` for the standard
   vault). Futures are ready at once (ADR 0571).
@@ -27,13 +30,24 @@ client.
   (`www.mail.test`, `login.shop.test`, `:8443`, `http://`, IP, `ts.net`,
   `github.io`, IDN, every match mode) and an equivalent-domain pair.
 - Fixed credentials as constants: `PASSWORD`, `PIN`, `INVITE_LINK` (plus an
-  expired and a used one), `PAIRING_CODE`, `EMERGENCY_KIT`.
+  expired and a used one), `PAIRING_LINK` (a simulated existing device that
+  confirms at once), `EMERGENCY_KIT`, `RECOVERY_CODE`, `SERVER_URLS`,
+  `GENESIS_HASH`.
+- Fakes in one process share pairing mailboxes, so a fake that starts a
+  pairing and a fake without account pair with each other like two devices
+  through a server; `simulate_new_device` plays the new device for one
+  fake. `seed(Scenario)` prepares the sync states the contract fixture
+  needs, and `sample_vault_json` writes the sample vault as neutral data.
 - Switches beyond the API for UI states: `set_trust`, `set_connection`,
   `lock_for`, `advance` (clock: idle lock after the settings' timeout,
   expiry of pending saves, pairings and 30-day trash), `fail_next(error)`.
 - Rules the spec leaves open and the fake fixes (to be confirmed by C-07):
   master password at least 12 characters (`MIN_PASSWORD_LEN`); a PIN "word"
-  is at least four letters; five failed unlocks give a 30-second pause.
+  is at least four letters; five failed unlocks give a 30-second pause;
+  confirmation tokens live 120 seconds. Tests of these numbers are marked
+  fake-only and live in `tests/contract/fake.rs`.
+- Wrong PINs, also in `confirm_access`, count toward the PIN slot (five
+  delete it) and never toward the password pause.
 
 ## Consequences
 - UI packages can show every screen and every error without a server.

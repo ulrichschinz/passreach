@@ -22,6 +22,19 @@ both. `05` §6 adds that every phase-2A core extension owns exactly one file
 - Additions over `04` §3.1 required by the F-04 card: `sigil`, `home_seal`,
   `autofill().classify`, `pending_save()`, `health().report`,
   `vault().history`, `conflicts()`, `templates().list`, `events()`.
+- Additions from the F-04 critique, round 1: `Site` (web origin with an
+  optional page address, or a verified `AppIdentity`) for `classify`,
+  `candidates` and `remember_site` (`04` §3.1 `candidates(origin |
+  app_identity)`); the existing device's half of pairing
+  (`devices().pairing_status`, `devices().confirm_pairing`,
+  `PairingReady`/`PairingCompleted` events, `08` §7.1 steps 3–5);
+  recovery-code login, removal and status (`spec/protocol.md` §4.4); an
+  ordered endpoint list (`AccountInfo.server_urls`, `Settings.server_urls`,
+  `04` §3.2); `sigil_override` on items (`spec/protocol.md` §7.1 key 16);
+  import as plan, apply, discard (C-09); `reanchor` returns its safety
+  export; settings for the timeout action and the default match mode.
+- `Origin` is valid by construction: only `http`/`https`, a checked host,
+  normalised default port, also when it arrives from JavaScript.
 - The state machine has two independent axes: `LockState` (`NoAccount`,
   `Locked`, `Unlocked`) and `TrustState` (`Ok`, `ServerBehind`, `Restoring`,
   `ServerUntrusted{reason}`, `ServerIdentityMismatch`, `spec/errors.md` §2).
@@ -33,6 +46,9 @@ both. `05` §6 adds that every phase-2A core extension owns exactly one file
 - A namespace trait is the seam for the phase-2A extensions: C-07's real
   client implements, say, `Generator` in `src/features/gen.rs` by delegating
   to `pr-gen`. Adding a function to a namespace is an API change (SCR).
+  This reading of the `features/<name>.rs` seam of `05` §6 (one file per
+  namespace implementation, not a separate plug-in interface) was accepted
+  by the coordinator in the F-04 critique, round 1.
 - Item types are templates over `fields[]` (`spec/protocol.md` §7.1); the API
   has no per-type structs.
 

@@ -1,0 +1,56 @@
+<!--
+SPDX-FileCopyrightText: PassReach contributors
+SPDX-License-Identifier: MPL-2.0
+-->
+
+# User texts the client API still needs from I-01
+
+`ClientError::message()` and `Confirmation::message` return `None` for the
+cases below because the I-01 catalogue (`i18n/*/*.ftl`) has no text yet
+(ADR 0573). The UI shows its generic error until then. This list is kept up
+to date by F-04 and later client packages; the catalogue itself is changed
+only by I-01. Proposals follow the I-01 style (no exclamation marks, terms
+from `i18n/terms.toml`); I-01 may reword them.
+
+## Errors
+
+| Case | Proposed id | Variables | en | de |
+|---|---|---|---|---|
+| `NoAccount` | `err-no-account` | – | This device is not set up yet. | Dieses Gerät ist noch nicht eingerichtet. |
+| `AccountExists` | `err-account-exists` | – | This device already belongs to a vault. | Dieses Gerät gehört schon zu einem Tresor. |
+| `PlatformKeyUnavailable` | `lock-passkey-off` | – | Passkey unlock is not set up on this device. Unlock with your master password. | Entsperren mit Passkey ist auf diesem Gerät nicht eingerichtet. Entsperre mit deinem Master-Passwort. |
+| `RepromptRequired` | `item-confirm-again` | – | Confirm it is you before this item is shown or filled. | Bestätige, dass du es bist, bevor dieser Eintrag gezeigt oder gefüllt wird. |
+| `NotFound` | `err-not-found` | – | This no longer exists. It may have been deleted on another device. | Das gibt es nicht mehr. Vielleicht wurde es auf einem anderen Gerät gelöscht. |
+| `TooLarge` | `err-too-large` | `$limit` (MiB, number) | This is too large. The limit is { $limit } MiB. | Das ist zu groß. Die Grenze liegt bei { $limit } MiB. |
+| `KdfTooWeak` | `conn-kdf-weak-body` | – | The server offers protection for your password that is weaker than this device accepts. Nothing was sent. Tell the person who runs the server. | Der Server bietet für dein Passwort einen schwächeren Schutz an, als dieses Gerät annimmt. Es wurde nichts gesendet. Sag der Person Bescheid, die den Server betreibt. |
+| `InviteUsed` | `setup-server-link-used` | – | This invitation link was already used. Ask for a new one. | Dieser Einladungslink wurde schon benutzt. Bitte um einen neuen. |
+| `PairingExpired` | `pair-expired` | – | The 10 minutes for adding this device are over. Start again on the other device. | Die 10 Minuten zum Hinzufügen sind vorbei. Beginne auf dem anderen Gerät neu. |
+| `WrongPin` | `lock-pin-wrong` | `$remaining` (number) | That PIN does not match. { $remaining -> [one] One more try, then PIN unlock switches off. *[other] { $remaining } tries left. } | Diese PIN passt nicht. { $remaining -> [one] Noch ein Versuch, dann wird das Entsperren mit PIN abgeschaltet. *[other] Noch { $remaining } Versuche. } |
+| `WrongFilePassword` | `import-wrong-password` | – | This password does not open the file. | Dieses Passwort öffnet die Datei nicht. |
+| `BadCredentials` | `lock-kit-wrong` | – | The server does not accept this emergency kit, recovery code or password. Check them and try again later. | Der Server nimmt dieses Notfallkit, diesen Wiederherstellungscode oder dieses Passwort nicht an. Prüfe die Angaben und versuche es später noch einmal. |
+| `QuotaExceeded` | `conn-quota-body` | – | Your vault on the server is full. Delete attachments or items you no longer need. | Dein Tresor auf dem Server ist voll. Lösche Anhänge oder Einträge, die du nicht mehr brauchst. |
+| `GrantRejected` | `conn-grant-rejected-body` | – | New keys from another device could not be checked and were not used. This device keeps working with the previous keys. | Neue Schlüssel von einem anderen Gerät ließen sich nicht prüfen und wurden nicht übernommen. Dieses Gerät arbeitet mit den bisherigen Schlüsseln weiter. |
+
+`RateLimited` uses `lock-wait` and `UnknownDevice` uses `diag-login-revoked`
+until I-01 decides whether they need own texts. `InvalidInput`,
+`InvalidState`, `Unsupported` and `Internal` are programming errors and keep
+the generic text.
+
+## Fill confirmations
+
+| Case | Proposed id | Variables | en | de |
+|---|---|---|---|---|
+| `CrossSiteFormAction` (SCR-02 rule 5) | `popup-form-target-confirm` | `$pageHost`, `$targetHost` | The form on { $pageHost } sends what you enter to { $targetHost }. Fill it anyway? | Das Formular auf { $pageHost } sendet deine Eingaben an { $targetHost }. Trotzdem füllen? |
+| `InsecureScheme` (page, frame or form target on plain http) | `popup-insecure-confirm` | `$saved`, `$current` | { $current } is not protected by encryption. Others on the network can read what is filled in. Saved for { $saved }. Fill it anyway? | { $current } ist nicht verschlüsselt. Andere im Netz können mitlesen, was gefüllt wird. Gespeichert für { $saved }. Trotzdem füllen? |
+| `Related`/`Unrelated` for an item without address (`saved` is `None`) | `popup-no-address-detail` | `$current` | This item has no address. This page is { $current }. | Dieser Eintrag hat keine Adresse. Diese Seite ist { $current }. |
+| `InsecureScheme` for an item without address | `popup-insecure-no-address-confirm` | `$current` | { $current } is not protected by encryption. Fill it anyway? | { $current } ist nicht verschlüsselt. Trotzdem füllen? |
+
+## Pairing on the existing device
+
+| Case | Proposed id | Variables | en | de |
+|---|---|---|---|---|
+| `PairingReady` / `PairingStatus.peer` | `pair-peer-intro` | `$name` | { $name } wants to join. Compare the safety number on both devices. | { $name } möchte hinzukommen. Vergleiche die Sicherheitsnummer auf beiden Geräten. |
+
+The existing `pair-safety-number-intro` says "The digits must be exactly the
+same", but the safety number is six words (`spec/protocol.md` §9.1 step 3);
+I-01 should adjust it.

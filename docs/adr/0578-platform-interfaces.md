@@ -15,11 +15,17 @@ and the platform adapters (E-01, L-01) need them fixed early.
 - `Store`: async key-value store over the tables of `spec/protocol.md` §11.1
   with atomic multi-write `commit` (crash leaves all or nothing);
 - `Transport`: one request/response call plus a server-sent event stream;
-  failures map to `ClientError::Offline` / `Connection`;
+  every call names its endpoint (`HttpRequest.base_url`, `events(base_url,
+  path)`), so the client can create an account from an invitation link,
+  diagnose any URL and fail over between the account's ordered endpoints
+  (`04` §3.2); the server identity is checked by the client, not the
+  transport. Failures map to `ClientError::Offline` / `Connection`;
 - `Platform`: CSPRNG, informational clock, secure slots (keychain,
   `storage.session`) and an `Argon2Hint` (ADR 0304: separate instance in
   WASM).
-`MemoryStore` and `FixedPlatform` are in-memory versions for tests. The
+`MemoryStore` and `FixedPlatform` are in-memory versions for tests;
+`FixedPlatform` (deterministic "randomness") is compiled only with the
+feature `fake` or in tests. The
 constructor of the real client is C-07's; it takes these three.
 
 ## Consequences
