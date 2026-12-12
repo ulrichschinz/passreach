@@ -1,0 +1,38 @@
+<!--
+SPDX-FileCopyrightText: PassReach contributors
+SPDX-License-Identifier: MPL-2.0
+-->
+
+# pr-format fuzz results
+
+Long runs of `just fuzz-long` (ADR 0525, ADR 0306 criterion 3, `05` §2.5). Newest first.
+
+## 2026-12-12 — C-02 acceptance run, one hour per target
+
+- Code: `crates/pr-format/src` as of commit `a3290bc` (unchanged since), on top of `main` `1da4e74`.
+- Machine: Apple silicon, 10 cores, 24 GiB; all eight targets in parallel, one process each.
+- Toolchain: `nightly-2026-12-10`, cargo-fuzz 0.13.2, libFuzzer via libfuzzer-sys 0.4.13, `-O`
+  (release with debug assertions), `-malloc_limit_mb=64`, `-max_len` per target as in `run-long.sh`.
+- Start corpus: the corpus of an earlier 7-minute run plus the spec-vector seeds (`make-seeds.py`).
+- Result: **every target ran 3601 s and stopped by time; 0 crashes, 0 leaks, 0 timeouts, 0 OOMs,
+  0 artifacts.** 329 312 014 executions in total.
+
+| Target | Executions | exec/s | cov | ft | Corpus (units/size) | Peak RSS MB | Exit | Artifacts |
+|---|---:|---:|---:|---:|---|---:|---|---:|
+| account | 42992063 | 11938 | 2286 | 3565 | 433/567Kb | 412 | 0 | 0 |
+| api | 16901517 | 4693 | 5334 | 8400 | 612/4902Kb | 460 | 0 | 0 |
+| common | 40576789 | 11268 | 454 | 908 | 226/27Kb | 438 | 0 | 0 |
+| differential | 54280525 | 15073 | 2828 | 5836 | 860/946Kb | 509 | 0 | 0 |
+| item | 52804786 | 14663 | 2920 | 5101 | 576/104Kb | 481 | 0 | 0 |
+| session | 55764852 | 15485 | 2170 | 2723 | 364/221Kb | 402 | 0 | 0 |
+| structured | 1912193 | 531 | 923 | 4181 | 1101/446Kb | 1266 | 0 | 0 |
+| vault | 64079289 | 17794 | 1034 | 1622 | 345/134Kb | 579 | 0 | 0 |
+
+`cov`/`ft`: libFuzzer's edge coverage and features at the end of the run. Corpus: units and size
+before minimisation. After `cargo fuzz cmin` the committed corpora hold 3 571 files (6.4 MB):
+common 211, account 351, vault 265, item 439, session 334, api 447, differential 721,
+structured 803.
+
+`structured` is slow by design (it builds values, encodes them with its own encoder and checks
+the verdict on each defect) and uses the most memory; its coverage reached its plateau (923)
+within the first minutes.
