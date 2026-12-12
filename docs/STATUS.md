@@ -29,11 +29,11 @@ States: `open` · `building` · `in critique` · `done`. Dates are ISO.
 | F-03f Deterministic CBOR | done (merged) | 2 | Own strict codec (no deps, no_std); 0 disagreements with 1181 spec vectors and 200 000 mutated inputs vs the reference decoder. C-02 must run the 1-hour fuzz (incl. `structured`) and the vectors on wasm32 | 2026-12-12 |
 | F-03g Extension key holding | fixing | 1 | Firefox redesign (memory-only + keepalive), Chrome fixes | 2026-12-12 |
 | F-03h Field mark → popup | fixing | 1 | Round 1: 4 majors (guards bypassable in both browsers, popup can show the wrong origin, no requirements for the popup, mark may reveal vault state). Fix round writes SCR-03 (mark-opened popup: input delay, no pre-armed Enter; mark independent of vault state) | 2026-12-12 |
-| F-03i Passkey PRF unlock | building | 0 | branch spike/f03i-passkey-prf | 2026-12-12 |
+| F-03i Passkey PRF unlock | in critique | 0 | built, ADR 0312 (proposed): keep PRF unlock behind 12 requirements and a manual test with real authenticators; branch spike/f03i-passkey-prf | 2026-12-12 |
 | F-04 Client contract + fake | fixing | 1 | Round 1: 1 blocker (fill payload sent every field of an item, incl. SSH key, CVV, PIN), 12 majors (confirmations skippable by construction, unvalidated origins from JS, missing pairing half, API gaps for C-07/C-09, fake can ship by accident, suite bound to the fake). Gates were green, coverage 91.61 % | 2026-12-12 |
 | F-05 Server contract + mock | fixing | 1 | Round 1: 5 majors (skipped tests count as passed against a real server, mock reachable beyond loopback, untested CAS parent hash and error cases, Content-Type not enforced). 17 spec questions go to the spec clarification job (branch f02b-spec-clarifications) | 2026-12-12 |
-| F-06 Vector harness | building | 0 | branch f06-vector-harness | 2026-12-12 |
-| D-01 Design tokens + pattern book | fixing | 2 | Round 2: 4 majors (fill of related/unrelated entries without confirmation, focus lost after lock/unlock, long words overflow, save prompt does not replace "Hier"). Pending message IDs move into I-01 at merge | 2026-12-12 |
+| F-06 Vector harness | in critique | 0 | built: 1247 cases identical native, Node, Chromium, Firefox (wasm32-wasip1), negative control, ADR 0010; branch f06-vector-harness | 2026-12-12 |
+| D-01 Design tokens + pattern book | fixing | 3 | Round 3: round-2 majors fixed; new majors: hostname decoder shows forged readable names, hostnames clip at 200 %, held Enter fills a related entry unseen, no fill by pointer, confirmation not announced to screen readers. Pending message IDs move into I-01 at merge | 2026-12-12 |
 | D-02 pr-sigil | done (merged) | 1 | 99.3 % coverage; vectors native+WASM (WASM not yet in CI, F-06). Tile-colour bias accepted as specified (ADR 0405) | 2026-12-12 |
 | I-01 Languages | done (merged) | 2 | 150 messages de/en, one source for Rust and TS (golden file), wording check incl. Du-form, terms, Duden ellipsis. D-01 must adopt its message IDs | 2026-12-12 |
 | T-03 Test sites | done (merged) | 3 | 81 form + 20 attack pages on `.test` hosts; SCR-02 (fill rules) to apply before E-05. Tooling fixes merged (check fails closed, fixed ports, busy-port report, README: scoring, auto-send, `existing`). Open: `trigger` key for fill cases, loot-script check (both for T-04); Firefox pass not in `check.mjs`; a missing browser binary fails with a stack trace instead of a clean message | 2026-12-12 |
@@ -57,6 +57,10 @@ Nothing yet.
 Collects every change to `08` coming from the spikes: ADR 0302 (signature-free hashes, low-S, context "passreach/v1", label prefix of `server-response`), ADR 0303 (32-byte KEM seed, grant authentication, `info` rules), ADR 0305 (AEAD HKDF info with nonce and AAD digest, AAD struct types).
 
 Cross-document amendments still to apply (from the F-03c critique round 2): ADR 0111 / `spec/protocol.md` §8.2 must require that a rotation grant's epoch is the latest `identity_rotate` in the verified chain and higher than the device's current epoch; ADR 0301 now states the 32-byte hybrid seed (done).
+
+## Spec change package SCR-03 (in critique, branch f02b-spec-clarifications)
+
+`docs/scr/SCR-03-api-edge-cases.md` and ADR 0123: 17 API edge cases decided (from the F-05 mock); SCR-02 applied to `04`/`07`/`08`. Vectors regenerated (204 valid / 1025 invalid); the bytes of all vectors with genesis commits changed, so F-05 and C-02 must take the new set. SCR-04 (field mark and popup, from F-03h) is being written.
 
 ## Spec change package SCR-02
 
