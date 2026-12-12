@@ -214,8 +214,24 @@ pub(crate) fn seal_with_nonce(
 /// [`MAX_AAD_LEN`], or `plaintext` is longer than [`MAX_PLAINTEXT_LEN`];
 /// [`Error::Rng`]; [`Error::OutOfMemory`].
 pub fn aead_seal(key: &SymmetricKey, aad: &[u8], plaintext: &[u8]) -> Result<AeadSealed, Error> {
+    aead_seal_bounded(key, aad, plaintext, MAX_PLAINTEXT_LEN)
+}
+
+/// [`aead_seal`] with the plaintext bound of the structure being sealed
+/// (`max_plaintext_len`, at most [`MAX_PLAINTEXT_LEN`]; see
+/// [`crate::limits`]).
+///
+/// # Errors
+/// As [`aead_seal`]; [`Error::InvalidInput`] also if `plaintext` is longer
+/// than `max_plaintext_len`.
+pub fn aead_seal_bounded(
+    key: &SymmetricKey,
+    aad: &[u8],
+    plaintext: &[u8],
+    max_plaintext_len: usize,
+) -> Result<AeadSealed, Error> {
     if aad.len() > MAX_AAD_LEN
-        || plaintext.len() > MAX_PLAINTEXT_LEN
+        || plaintext.len() > max_plaintext_len.min(MAX_PLAINTEXT_LEN)
         || !aad_has_registered_prefix(aad)
     {
         return Err(Error::InvalidInput);
@@ -243,10 +259,29 @@ pub fn aead_open(
     nonce: &[u8],
     ct: &[u8],
 ) -> Result<SecretBytes, Error> {
+    aead_open_bounded(key, aad, commit, nonce, ct, MAX_PLAINTEXT_LEN)
+}
+
+/// [`aead_open`] with the plaintext bound of the structure being opened
+/// (`max_plaintext_len`, at most [`MAX_PLAINTEXT_LEN`]; see
+/// [`crate::limits`]): a `ct` longer than `max_plaintext_len` + 16 is
+/// refused before any key derivation or hashing. Callers that open a CDDL
+/// structure pass its bound, so the CDDL cap holds here too (SCR-07).
+///
+/// # Errors
+/// [`Error::Decrypt`] for every failure, and nothing else.
+pub fn aead_open_bounded(
+    key: &SymmetricKey,
+    aad: &[u8],
+    commit: &[u8],
+    nonce: &[u8],
+    ct: &[u8],
+    max_plaintext_len: usize,
+) -> Result<SecretBytes, Error> {
     if aad.len() > MAX_AAD_LEN
         || commit.len() != COMMIT_LEN
         || ct.len() < TAG_LEN
-        || ct.len() - TAG_LEN > MAX_PLAINTEXT_LEN
+        || ct.len() - TAG_LEN > max_plaintext_len.min(MAX_PLAINTEXT_LEN)
     {
         return Err(Error::Decrypt);
     }
@@ -346,6 +381,66 @@ pub(crate) mod tests {
         assert_eq!(aead_seal(&k, b"", b"x").unwrap_err(), Error::InvalidInput);
         assert_eq!(
             aead_seal(&k, &[0x82, 0x01, 0x6a], b"x").unwrap_err(),
+            Error::InvalidInput
+        );
+        // A complete registered struct_type with suite 1: `[1, "record-key"]`
+        // = 82 01 6a 7265636f72642d6b6579 must be refused for the suite alone.
+        let suite1 = [
+            0x82, 0x01, 0x6a, 0x72, 0x65, 0x63, 0x6f, 0x72, 0x64, 0x2d, 0x6b, 0x65, 0x79,
+        ];
+        assert!(!aad_has_registered_prefix(&suite1));
+        assert_eq!(
+            aead_seal(&k, &suite1, b"x").unwrap_err(),
+            Error::InvalidInput
+        );
+        let mut suite0 = suite1;
+        suite0[1] = 0x00;
+        assert!(aad_has_registered_prefix(&suite0));
+        assert!(aead_seal(&k, &suite0, b"x").is_ok());
+    }
+
+    #[test]
+    fn aad_cap_is_checked_before_hashing() {
+        let k = key(10);
+        let s = aead_seal(&k, &aad(b""), b"abc").unwrap();
+        let mut big = aad(b"");
+        big.resize(MAX_AAD_LEN + 1, 0);
+        let before = derive_calls();
+        assert_eq!(
+            aead_open(&k, &big, &s.commit, &s.nonce, &s.ct).unwrap_err(),
+            Error::Decrypt
+        );
+        assert_eq!(aead_seal(&k, &big, b"x").unwrap_err(), Error::InvalidInput);
+        assert_eq!(derive_calls(), before, "the AAD must not be hashed");
+        // At the cap it is hashed.
+        big.truncate(MAX_AAD_LEN);
+        assert_eq!(
+            aead_open(&k, &big, &s.commit, &s.nonce, &s.ct).unwrap_err(),
+            Error::Decrypt
+        );
+        assert_eq!(derive_calls(), before + 1);
+    }
+
+    #[test]
+    fn bounded_seal_and_open() {
+        let k = key(11);
+        let a = aad(b"");
+        let s = aead_seal_bounded(&k, &a, &[1; 32], crate::limits::SEALED_KEY).unwrap();
+        assert_eq!(s.ct.len(), 48);
+        assert_eq!(
+            aead_seal_bounded(&k, &a, &[1; 33], crate::limits::SEALED_KEY).unwrap_err(),
+            Error::InvalidInput
+        );
+        let open = |max| aead_open_bounded(&k, &a, &s.commit, &s.nonce, &s.ct, max);
+        assert_eq!(open(32).unwrap().expose(), &[1; 32]);
+        let before = derive_calls();
+        assert_eq!(open(31).unwrap_err(), Error::Decrypt);
+        assert_eq!(derive_calls(), before, "refused before any derivation");
+        // A bound above the primitive's is clamped to it.
+        assert_eq!(open(usize::MAX).unwrap().expose(), &[1; 32]);
+        let big = vec![0u8; MAX_PLAINTEXT_LEN + 1];
+        assert_eq!(
+            aead_seal_bounded(&k, &a, &big, usize::MAX).unwrap_err(),
             Error::InvalidInput
         );
     }

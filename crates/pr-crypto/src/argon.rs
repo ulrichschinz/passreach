@@ -177,6 +177,14 @@ pub(crate) fn argon2_raw(
         .map_err(|_| Error::OutOfMemory)?;
     mem.resize(blocks, Block::new());
     let r = ctx.hash_password_into_with_memory(password, salt, out, &mut mem[..]);
+    // Test hook: fail after the output was written, to check that callers
+    // wipe it on error.
+    #[cfg(test)]
+    let r = if tests::FAIL_AFTER_HASH.with(core::cell::Cell::get) {
+        Err(argon2::Error::MemoryTooLittle)
+    } else {
+        r
+    };
     for b in &mut mem {
         b.zeroize();
     }
@@ -238,6 +246,26 @@ pub fn argon2id(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use core::cell::Cell;
+
+    std::thread_local! {
+        /// Makes `argon2_raw` fail after hashing (output already written).
+        pub(crate) static FAIL_AFTER_HASH: Cell<bool> = const { Cell::new(false) };
+    }
+
+    #[test]
+    fn output_is_wiped_on_error() {
+        let salt = [3u8; 32];
+        let mut out = [0xaau8; 32];
+        FAIL_AFTER_HASH.with(|f| f.set(true));
+        let r = argon2id_into(b"pw", &salt, &KdfParams::PIN, &mut out);
+        FAIL_AFTER_HASH.with(|f| f.set(false));
+        assert!(r.is_err());
+        assert_eq!(out, [0u8; 32], "a failed derivation leaves no output bytes");
+        // Without the hook the same call writes the real output.
+        argon2id_into(b"pw", &salt, &KdfParams::PIN, &mut out).unwrap();
+        assert_ne!(out, [0u8; 32]);
+    }
 
     #[test]
     fn params_range() {

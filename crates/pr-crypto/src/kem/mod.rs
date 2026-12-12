@@ -24,7 +24,7 @@ use crate::hash::{HASH_LEN, KEY_ID_LEN, h, key_id};
 
 pub use seal::{
     MAX_SEAL_INFO_LEN, MAX_SEAL_TO_PLAINTEXT_LEN, SEAL_TO_OVERHEAD, SealInfo, SealLabel, SealedTo,
-    open_from, seal_to,
+    open_from, open_from_bounded, seal_to, seal_to_bounded,
 };
 #[cfg(feature = "test-vectors")]
 pub(crate) use seal::{open_from_raw, seal_to_raw};

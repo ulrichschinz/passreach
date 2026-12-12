@@ -74,6 +74,7 @@ mod hash;
 mod hkdf;
 mod kem;
 pub mod labels;
+pub mod limits;
 mod pad;
 mod rng;
 mod secret;
@@ -85,16 +86,20 @@ pub mod hazmat;
 
 pub use aead::{
     AAD_STRUCT_TYPES, AEAD_OVERHEAD, AeadSealed, COMMIT_LEN, MAX_AAD_LEN, MAX_PLAINTEXT_LEN,
-    NONCE_LEN, TAG_LEN, aad_has_registered_prefix, aead_open, aead_seal,
+    NONCE_LEN, TAG_LEN, aad_has_registered_prefix, aead_open, aead_open_bounded, aead_seal,
+    aead_seal_bounded,
 };
-pub use argon::{KdfParams, argon2id, argon2id_into};
+pub use argon::KdfParams;
+#[cfg(any(not(target_arch = "wasm32"), feature = "wasm-kdf"))]
+pub use argon::{argon2id, argon2id_into};
 pub use error::Error;
 pub use hash::{HASH_LEN, KEY_ID_LEN, h, key_id, labelled_hash};
 pub use hkdf::{PRK_LEN, hkdf, hkdf_expand, hmac_sha512};
 pub use kem::{
     KEM_CT_LEN, KEM_PUBLIC_KEY_LEN, KEM_SEED_LEN, KEM_SHARED_SECRET_LEN, KemPrivateKey,
     KemPublicKey, KemSharedSecret, MAX_SEAL_INFO_LEN, MAX_SEAL_TO_PLAINTEXT_LEN, SEAL_TO_OVERHEAD,
-    SealInfo, SealLabel, SealedTo, kem_decap, kem_encap, open_from, seal_to,
+    SealInfo, SealLabel, SealedTo, kem_decap, kem_encap, open_from, open_from_bounded, seal_to,
+    seal_to_bounded,
 };
 pub use pad::{MAX_PAD_INPUT_LEN, pad, padded_len, unpad};
 pub use rng::random_bytes;

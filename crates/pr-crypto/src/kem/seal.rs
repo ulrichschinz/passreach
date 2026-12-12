@@ -31,8 +31,12 @@ use crate::{Error, SUITE_ID, SecretBytes};
 /// Upper bound for `info`. `hpke` panics for `info.len() + 5 ≥ 2^16`; this
 /// wrapper stays far below. `enc(SealInfo)` is at most 92 bytes.
 pub const MAX_SEAL_INFO_LEN: usize = 4096;
-/// Largest plaintext of `seal_to` (same bound as `aead_seal`).
-pub const MAX_SEAL_TO_PLAINTEXT_LEN: usize = 64 * 1024 * 1024;
+/// Largest plaintext of `seal_to`: 65 520 bytes, so that `sealed` stays
+/// within the CDDL cap of `SealedTo` (`bstr .size (16..65536)`). Both uses
+/// of suite 0 are far smaller (`crate::limits::REKEY_GRANT`,
+/// `crate::limits::VAULT_KEY`); callers pass those to
+/// [`open_from_bounded`] (SCR-07 item 3).
+pub const MAX_SEAL_TO_PLAINTEXT_LEN: usize = 65_536 - SEAL_TO_OVERHEAD;
 /// `sealed.len() − plaintext.len()`: the Poly1305 tag.
 pub const SEAL_TO_OVERHEAD: usize = 16;
 
@@ -177,13 +181,38 @@ pub struct SealedTo {
     pub sealed: Vec<u8>,
 }
 
+#[cfg_attr(
+    not(feature = "test-vectors"),
+    allow(
+        dead_code,
+        reason = "read by the test-vectors hazmat module and the tests"
+    )
+)]
 pub(crate) fn seal_to_raw(
     recipient: &KemPublicKey,
     info: &[u8],
     plaintext: &[u8],
     randomness: &[u8; hybrid::RANDOMNESS_LEN],
 ) -> Result<SealedTo, Error> {
-    if info.len() > MAX_SEAL_INFO_LEN || plaintext.len() > MAX_SEAL_TO_PLAINTEXT_LEN {
+    seal_to_raw_bounded(
+        recipient,
+        info,
+        plaintext,
+        randomness,
+        MAX_SEAL_TO_PLAINTEXT_LEN,
+    )
+}
+
+fn seal_to_raw_bounded(
+    recipient: &KemPublicKey,
+    info: &[u8],
+    plaintext: &[u8],
+    randomness: &[u8; hybrid::RANDOMNESS_LEN],
+    max_plaintext_len: usize,
+) -> Result<SealedTo, Error> {
+    if info.len() > MAX_SEAL_INFO_LEN
+        || plaintext.len() > max_plaintext_len.min(MAX_SEAL_TO_PLAINTEXT_LEN)
+    {
         return Err(Error::InvalidInput);
     }
     let pk = HpkePublicKey(recipient.0.clone());
@@ -211,16 +240,33 @@ pub(crate) fn seal_to_raw(
     Ok(SealedTo { kem_ct, sealed })
 }
 
+#[cfg_attr(
+    not(feature = "test-vectors"),
+    allow(
+        dead_code,
+        reason = "read by the test-vectors hazmat module and the tests"
+    )
+)]
 pub(crate) fn open_from_raw(
     recipient: &KemPrivateKey,
     info: &[u8],
     kem_ct: &[u8],
     sealed: &[u8],
 ) -> Result<SecretBytes, Error> {
+    open_from_raw_bounded(recipient, info, kem_ct, sealed, MAX_SEAL_TO_PLAINTEXT_LEN)
+}
+
+fn open_from_raw_bounded(
+    recipient: &KemPrivateKey,
+    info: &[u8],
+    kem_ct: &[u8],
+    sealed: &[u8],
+    max_plaintext_len: usize,
+) -> Result<SecretBytes, Error> {
     if info.len() > MAX_SEAL_INFO_LEN
         || kem_ct.len() != KEM_CT_LEN
         || sealed.len() < SEAL_TO_OVERHEAD
-        || sealed.len() - SEAL_TO_OVERHEAD > MAX_SEAL_TO_PLAINTEXT_LEN
+        || sealed.len() - SEAL_TO_OVERHEAD > max_plaintext_len.min(MAX_SEAL_TO_PLAINTEXT_LEN)
     {
         return Err(Error::Decrypt);
     }
@@ -255,12 +301,27 @@ pub fn seal_to(
     info: &SealInfo,
     plaintext: &[u8],
 ) -> Result<SealedTo, Error> {
+    seal_to_bounded(recipient, info, plaintext, MAX_SEAL_TO_PLAINTEXT_LEN)
+}
+
+/// [`seal_to`] with the plaintext bound of the use (`max_plaintext_len`, at
+/// most [`MAX_SEAL_TO_PLAINTEXT_LEN`]; see [`crate::limits`]).
+///
+/// # Errors
+/// As [`seal_to`]; [`Error::InvalidInput`] also if `plaintext` is longer
+/// than `max_plaintext_len`.
+pub fn seal_to_bounded(
+    recipient: &KemPublicKey,
+    info: &SealInfo,
+    plaintext: &[u8],
+    max_plaintext_len: usize,
+) -> Result<SealedTo, Error> {
     if info.recipient_key_hash != recipient.key_hash() {
         return Err(Error::InvalidInput);
     }
     let mut r = Zeroizing::new([0u8; hybrid::RANDOMNESS_LEN]);
     crate::rng::fill(&mut r[..])?;
-    seal_to_raw(recipient, &info.encode(), plaintext, &r)
+    seal_to_raw_bounded(recipient, &info.encode(), plaintext, &r, max_plaintext_len)
 }
 
 /// Opens the output of [`seal_to`] with the recipient's private key and the
@@ -277,10 +338,27 @@ pub fn open_from(
     kem_ct: &[u8],
     sealed: &[u8],
 ) -> Result<SecretBytes, Error> {
+    open_from_bounded(recipient, info, kem_ct, sealed, MAX_SEAL_TO_PLAINTEXT_LEN)
+}
+
+/// [`open_from`] with the plaintext bound of the use (`max_plaintext_len`,
+/// at most [`MAX_SEAL_TO_PLAINTEXT_LEN`]; see [`crate::limits`]): a
+/// `sealed` longer than `max_plaintext_len` + 16 is refused before the
+/// decapsulation runs (SCR-07 item 3).
+///
+/// # Errors
+/// [`Error::Decrypt`] for every failure, and nothing else.
+pub fn open_from_bounded(
+    recipient: &KemPrivateKey,
+    info: &SealInfo,
+    kem_ct: &[u8],
+    sealed: &[u8],
+    max_plaintext_len: usize,
+) -> Result<SecretBytes, Error> {
     if info.recipient_key_hash != recipient.public_key().key_hash() {
         return Err(Error::Decrypt);
     }
-    open_from_raw(recipient, &info.encode(), kem_ct, sealed)
+    open_from_raw_bounded(recipient, &info.encode(), kem_ct, sealed, max_plaintext_len)
 }
 
 #[cfg(test)]
@@ -349,6 +427,43 @@ mod tests {
             Error::Decrypt
         );
         assert!(open_from_raw(&sk, &[0; MAX_SEAL_INFO_LEN + 1], &s.kem_ct, &s.sealed).is_err());
+    }
+
+    #[test]
+    fn bounded_seal_and_open() {
+        use crate::limits::{REKEY_GRANT, VAULT_KEY};
+        let sk = KemPrivateKey::from_seed(&[6; 32]).unwrap();
+        let info = info_for(sk.public_key());
+        let s = seal_to_bounded(sk.public_key(), &info, &[7; 32], VAULT_KEY).unwrap();
+        assert_eq!(s.sealed.len(), 48);
+        assert_eq!(
+            seal_to_bounded(sk.public_key(), &info, &[7; 33], VAULT_KEY).unwrap_err(),
+            Error::InvalidInput
+        );
+        assert_eq!(
+            open_from_bounded(&sk, &info, &s.kem_ct, &s.sealed, VAULT_KEY)
+                .unwrap()
+                .expose(),
+            &[7; 32]
+        );
+        assert_eq!(
+            open_from_bounded(&sk, &info, &s.kem_ct, &s.sealed, 31).unwrap_err(),
+            Error::Decrypt
+        );
+        let g = seal_to(sk.public_key(), &info, &[1; REKEY_GRANT]).unwrap();
+        assert!(open_from_bounded(&sk, &info, &g.kem_ct, &g.sealed, REKEY_GRANT).is_ok());
+        assert!(open_from_bounded(&sk, &info, &g.kem_ct, &g.sealed, REKEY_GRANT - 1).is_err());
+        // The generic cap is the CDDL cap of SealedTo.sealed (65 536).
+        assert_eq!(MAX_SEAL_TO_PLAINTEXT_LEN + SEAL_TO_OVERHEAD, 65_536);
+        let max = seal_to(sk.public_key(), &info, &vec![2; MAX_SEAL_TO_PLAINTEXT_LEN]).unwrap();
+        assert_eq!(max.sealed.len(), 65_536);
+        assert!(open_from_bounded(&sk, &info, &max.kem_ct, &max.sealed, usize::MAX).is_ok());
+        let mut over = max.sealed.clone();
+        over.push(0);
+        assert_eq!(
+            open_from(&sk, &info, &max.kem_ct, &over).unwrap_err(),
+            Error::Decrypt
+        );
     }
 
     #[test]

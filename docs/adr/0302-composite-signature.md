@@ -343,3 +343,11 @@ The spike code is not changed for these; they are conditions for the production 
 5. The official RFC 10073 vectors, the ACVP and Wycheproof sets, the fixed-`rnd` KAT
    with the high-S rejection vector and the `libcrux-ml-dsa` differential test move
    into `pr-crypto` and run natively and in WASM.
+
+## Amendment 2026-12-12 (C-01 fix round 1, SCR-07 item 6)
+PassReach's signature length is **4635 … 4730** bytes (ADR 0107: low-S DER
+is at most 103 bytes), as in `spec/protocol.md` §3.4, the CDDL `signature`
+type and `pr_crypto::SIGNATURE_MAX_LEN`. The "≤ 4731" above (Verify step 1,
+the format table, item 6) is the RFC 10073 bound without the low-S rule; in
+`pr-crypto` it applies only to the test-only RFC verifier
+(`hazmat::verify_rfc`).

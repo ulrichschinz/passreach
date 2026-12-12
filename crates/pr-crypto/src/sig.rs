@@ -547,6 +547,26 @@ mod tests {
         assert!(m_prime_rfc(&[], &[0; 256]).is_none());
     }
 
+    /// `M = label ‖ 0x00 ‖ msg` is unambiguous only because a label never
+    /// contains 0x00: a signature over (`a`, `b\0c`) has the same `M` as
+    /// (`a\0b`, `c`) and must not verify as the latter.
+    #[test]
+    fn label_message_boundary_is_not_shiftable() {
+        let sk = SigningKey::from_seed_bytes(&[6; 80]).unwrap();
+        let vk = sk.verifying_key();
+        let sig = sk.sign_bytes_label(b"a", b"b\0c", &[0; 80]).unwrap();
+        assert_eq!(vk.verify_bytes_label(b"a", b"b\0c", &sig), Ok(()));
+        assert_eq!(m_prime(b"a", b"b\0c"), m_prime(b"a\0b", b"c"));
+        assert_eq!(
+            vk.verify_bytes_label(b"a\0b", b"c", &sig),
+            Err(Error::BadSignature)
+        );
+        assert_eq!(
+            sk.sign_bytes_label(b"a\0b", b"c", &[0; 80]).unwrap_err(),
+            Error::InvalidInput
+        );
+    }
+
     #[test]
     fn key_import_rejections() {
         let sk = SigningKey::from_seed_bytes(&[5; 80]).unwrap();
