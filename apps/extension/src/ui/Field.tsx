@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import { useEffect, useId, useState } from "preact/hooks";
+import { motion } from "../../../../design/dist/tokens";
 import { Button } from "./Button";
 import { Icon } from "./Icon";
 import { LargeDisplay, PasswordText } from "./PasswordText";
@@ -42,7 +43,7 @@ export function Field({ label, value, secret = false, mono = secret, onCopy, act
     if (!copied) return;
     const timer = window.setTimeout(() => {
       setCopied(false);
-    }, 2000);
+    }, motion.feedback);
     return () => {
       window.clearTimeout(timer);
     };

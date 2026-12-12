@@ -7,6 +7,7 @@
 // reduced motion there is no band and no flip; the time is a number.
 
 import { useEffect, useRef, useState } from "preact/hooks";
+import { motion } from "../../../../design/dist/tokens";
 import { Button } from "./Button";
 import { useReducedMotion } from "./motion";
 import { useText } from "./text";
@@ -24,16 +25,15 @@ interface TotpCodeProps {
 }
 
 const WARN_SECONDS = 5;
-/** Clock step; the band's linear transition uses the same value (motion.tick). */
-const TICK_MS = 250;
 
 function useClockRemaining(period: number, frozen: number | undefined): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (frozen !== undefined) return;
+    // Clock step; the band's linear transition uses the same token.
     const timer = window.setInterval(() => {
       setNow(Date.now());
-    }, TICK_MS);
+    }, motion.tick);
     return () => {
       window.clearInterval(timer);
     };

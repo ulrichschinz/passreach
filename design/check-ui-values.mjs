@@ -7,6 +7,8 @@
 //     (in CSS declarations and as string literals in scripts),
 //   - absolute lengths px / rem / pt (any letter case),
 //   - durations in ms or s,
+//   - in scripts, a number literal as a timer delay (setTimeout/setInterval,
+//     also with the delay on its own closing line) or as a `*_MS` constant,
 // in .ts/.tsx/.js/.mjs/.css/.html files below the given directories,
 // comments excluded. The tokens themselves (design/dist), dependencies,
 // build output and the Playwright tests (which assert computed values)
@@ -51,6 +53,12 @@ const COMMON = [
 const CSS_NAMED = { name: "named colour", re: new RegExp(`:[^;{}]*?\\b(?:${NAMED_ALT})\\b(?![\\w-])`, "gi") };
 // A named colour as a whole string literal or attribute value in a script.
 const SCRIPT_NAMED = { name: "named colour", re: new RegExp(`["'\`](?:${NAMED_ALT})["'\`]`, "gi") };
+// A raw number as a timer delay or a millisecond constant in a script; the
+// delay belongs in motion.* (design/dist/tokens.ts).
+const SCRIPT_DELAY = [
+  { name: "raw timer delay", re: /(?:set(?:Timeout|Interval)\([^;]*?,|^\s*\}\s*,)\s*\d+(?:\.\d+)?\s*\)/g },
+  { name: "raw duration constant", re: /\b\w*_MS\s*=\s*\d+/g },
+];
 
 const EXTENSIONS = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".css", ".html"]);
 const SKIP = new Set(["node_modules", "dist", "test-results", "playwright-report", "tests"]);
@@ -78,7 +86,7 @@ export function scan(dirs) {
   for (const dir of dirs) {
     for (const file of walk(dir)) {
       const ext = extname(file);
-      const rules = [...COMMON, ext === ".css" || ext === ".html" ? CSS_NAMED : SCRIPT_NAMED];
+      const rules = ext === ".css" || ext === ".html" ? [...COMMON, CSS_NAMED] : [...COMMON, SCRIPT_NAMED, ...SCRIPT_DELAY];
       const lines = stripComments(readFileSync(file, "utf8"), ext).split("\n");
       lines.forEach((line, i) => {
         for (const rule of rules) {
@@ -109,7 +117,14 @@ function selfTest() {
         ".i { color: white; }",
         ".j { border: 1px solid; }",
       ],
-      "src/b.tsx": ['export const s = { width: "20px" };', 'export const c = "#fff";', 'export const f = "tomato";'],
+      "src/b.tsx": [
+        'export const s = { width: "20px" };',
+        'export const c = "#fff";',
+        'export const f = "tomato";',
+        "window.setTimeout(done, 250);",
+        "  }, 2000);",
+        "const TICK_MS = 250;",
+      ],
       // A page outside src, like patterns.html.
       "page.html": ['<div style="color: red"></div>'],
     };
@@ -123,6 +138,8 @@ function selfTest() {
       "src/d.tsx": [
         '// a 20px comment is fine',
         'export const tag = "#arbeit"; export const id = "#pr-i-copy"; export const n = 20;',
+        "window.setTimeout(done, motion.layer); const t = setInterval(f, motion.tick);",
+        "  }, motion.feedback);",
         'export const word = "Tan und Gold sind keine Farben hier"; export const url = "https://x.example/a";',
       ],
       "good.html": ["<!-- 12px in a comment --><p>Weiß und rot im Text</p>"],
@@ -142,7 +159,7 @@ function selfTest() {
     }
     console.log(
       `design-lint self-test: ${String(found.length)} planted faults found ` +
-        "(hex, px, PX, rem, pt, ms, s, rgba, named colour in CSS, script and HTML), clean fixtures pass.",
+        "(hex, px, PX, rem, pt, ms, s, rgba, named colour in CSS, script and HTML, raw timer delays), clean fixtures pass.",
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });
