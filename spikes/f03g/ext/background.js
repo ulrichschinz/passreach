@@ -236,7 +236,10 @@ async function restore() {
   const { slot } = await api.storage.session.get("slot");
   let k = null;
   let why = "no slot";
-  if (slot) {
+  if (!slot) {
+    // Orphan cleanup: a share B (offscreen or IndexedDB) without its half.
+    why = await failClosed("no slot");
+  } else {
     try {
       if (slot.variant === "plain-session") {
         k = fromStore(slot.urk);

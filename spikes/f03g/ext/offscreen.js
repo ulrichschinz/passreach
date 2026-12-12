@@ -21,6 +21,11 @@
 // script running in an extension page can ask the background for vault data
 // anyway (see RESULTS.md §7).
 
+// Classic script, loaded first in <head> and wrapped in a closure: it runs
+// during parsing (a deferred module would leave a window in which another page
+// could hook the realm first), and nothing it holds is a global.
+(() => {
+"use strict";
 const WORKER_URL = chrome.runtime.getURL("background.js");
 const ORIGIN = location.origin;
 const INSTANCE = crypto.randomUUID();
@@ -198,3 +203,4 @@ sw.addEventListener(
   { capture: true },
 );
 sw.startMessages();
+})();
