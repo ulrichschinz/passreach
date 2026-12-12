@@ -1,0 +1,39 @@
+// SPDX-FileCopyrightText: PassReach contributors
+// SPDX-License-Identifier: MPL-2.0
+
+import type { ButtonHTMLAttributes, ComponentChildren } from "preact";
+import { Icon, type IconName } from "./Icon";
+
+type Variant = "filled" | "outlined" | "quiet";
+
+interface ButtonProps extends Omit<ButtonHTMLAttributes, "icon" | "class"> {
+  /**
+   * filled: the one brass surface of a view (its main action; docs/09 §2.2
+   * allows at most one). outlined: secondary. quiet: text only.
+   */
+  variant: Variant;
+  /** danger: vermilion, for destructive actions (revoke, delete). */
+  tone?: "default" | "danger";
+  icon?: IconName;
+  /** Icon-only button: the children are the accessible name, shown as tooltip. */
+  iconOnly?: boolean;
+  children: ComponentChildren;
+}
+
+export function Button({ variant, tone = "default", icon, iconOnly = false, children, type = "button", ...rest }: ButtonProps) {
+  const classes = ["pr-button", `pr-button--${variant}`];
+  if (tone === "danger") classes.push("pr-button--danger");
+  if (iconOnly) classes.push("pr-button--icon-only");
+  return (
+    <button
+      {...rest}
+      type={type}
+      class={classes.join(" ")}
+      data-brass-fill={variant === "filled" ? "" : undefined}
+      title={iconOnly && typeof children === "string" ? children : undefined}
+    >
+      {icon === undefined ? null : <Icon name={icon} />}
+      {iconOnly ? <span class="pr-visually-hidden">{children}</span> : <span class="pr-button__label">{children}</span>}
+    </button>
+  );
+}

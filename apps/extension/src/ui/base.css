@@ -1,0 +1,97 @@
+/*
+ * SPDX-FileCopyrightText: PassReach contributors
+ * SPDX-License-Identifier: MPL-2.0
+ *
+ * Fonts, page defaults, focus and motion rules (docs/09 §3–§4). Every
+ * colour, length and duration comes from design/dist/tokens.css; the check
+ * `just design-lint` rejects hex colours and px values here.
+ */
+
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  src: url("../../../../design/fonts/atkinson-hyperlegible-next.woff2") format("woff2");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Atkinson Hyperlegible Mono";
+  src: url("../../../../design/fonts/atkinson-hyperlegible-mono.woff2") format("woff2");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Fraunces";
+  src: url("../../../../design/fonts/fraunces.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+body,
+[data-theme] {
+  background: var(--pr-bg-canvas);
+  color: var(--pr-text-primary);
+  font-family: var(--pr-font-ui);
+  font-size: var(--pr-font-size-md);
+  line-height: var(--pr-line-height-text);
+  font-kerning: normal;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Focus is always visible, for keyboard and mouse alike (docs/09 §4). */
+:focus {
+  outline: var(--pr-focus-width) solid var(--pr-focus-color);
+  outline-offset: var(--pr-focus-offset);
+}
+
+.pr-display {
+  font-family: var(--pr-font-display);
+  font-weight: var(--pr-display-weight);
+  font-optical-sizing: auto;
+  line-height: var(--pr-line-height-heading);
+  font-variation-settings: "SOFT" var(--pr-display-soft);
+}
+
+.pr-mono {
+  font-family: var(--pr-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.pr-visually-hidden {
+  position: absolute;
+  inline-size: var(--pr-line-hair);
+  block-size: var(--pr-line-hair);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+[data-motion="reduce"] *,
+[data-motion="reduce"] *::before,
+[data-motion="reduce"] *::after {
+  animation: none !important;
+  transition: none !important;
+}

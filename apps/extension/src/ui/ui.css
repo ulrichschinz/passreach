@@ -1,0 +1,1028 @@
+/*
+ * SPDX-FileCopyrightText: PassReach contributors
+ * SPDX-License-Identifier: MPL-2.0
+ *
+ * Styles of the building blocks of docs/09 §6, in the order of that list.
+ * Only token variables; no hex colours, no px (`just design-lint`).
+ */
+
+/* --- Icon ------------------------------------------------------------------ */
+
+.pr-icon {
+  inline-size: var(--pr-size-icon);
+  block-size: var(--pr-size-icon);
+  flex: none;
+  fill: currentColor;
+}
+
+.pr-icon--sm {
+  inline-size: var(--pr-size-icon-small);
+  block-size: var(--pr-size-icon-small);
+}
+
+/* --- Reichweite ------------------------------------------------------------- */
+
+.pr-reach {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--pr-space-3);
+}
+
+.pr-reach__line {
+  display: flex;
+  align-items: center;
+  gap: var(--pr-space-2);
+  min-block-size: calc(var(--pr-size-control) + var(--pr-space-1));
+  padding-inline: var(--pr-space-3);
+  background: var(--pr-bg-raised);
+  border: var(--pr-line-hair) solid var(--pr-line-control);
+  border-radius: var(--pr-radius-control);
+  transition: border-color var(--pr-motion-state) var(--pr-motion-curve);
+}
+
+.pr-reach__line:focus-within {
+  border-color: var(--pr-brass-line);
+  outline: var(--pr-focus-width) solid var(--pr-focus-color);
+  outline-offset: var(--pr-focus-offset);
+}
+
+.pr-reach__glyph {
+  display: inline-grid;
+  color: var(--pr-brass-line);
+}
+
+.pr-reach__input {
+  flex: 1;
+  inline-size: 0;
+  min-inline-size: 0;
+  padding-block: var(--pr-space-2);
+  border: 0;
+  background: transparent;
+  color: var(--pr-text-primary);
+  font: inherit;
+  font-size: var(--pr-font-size-md);
+}
+
+.pr-reach__input:focus {
+  outline: none;
+}
+
+.pr-reach__input::placeholder {
+  color: var(--pr-text-muted);
+  opacity: 1;
+}
+
+.pr-reach[data-mode="command"] .pr-reach__input,
+.pr-reach[data-mode="tag"] .pr-reach__input {
+  font-family: var(--pr-font-mono);
+}
+
+.pr-reach__mode {
+  flex: none;
+  padding-inline: var(--pr-space-2);
+  border: var(--pr-line-hair) solid var(--pr-brass-line);
+  border-radius: var(--pr-radius-chip);
+  color: var(--pr-brass-ink);
+  font-size: var(--pr-font-size-xs);
+  font-weight: var(--pr-font-weight-medium);
+}
+
+.pr-reach__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pr-space-2);
+}
+
+/* --- Entry row ----------------------------------------------------------------- */
+
+.pr-entry-section__title {
+  display: flex;
+  align-items: center;
+  gap: var(--pr-space-2);
+  padding: var(--pr-space-3) var(--pr-space-4) var(--pr-space-1);
+  color: var(--pr-text-muted);
+  font-size: var(--pr-font-size-xs);
+  font-weight: var(--pr-font-weight-medium);
+  letter-spacing: 0.04em;
+}
+
+.pr-entry-section__title::after {
+  content: "";
+  flex: 1;
+  block-size: var(--pr-line-hair);
+  background: var(--pr-line-soft);
+}
+
+.pr-entry {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--pr-space-3);
+  min-block-size: calc(var(--pr-sigil-size-row) + 2 * var(--pr-space-2));
+  padding: var(--pr-space-2) var(--pr-space-4);
+  cursor: pointer;
+  transition: background-color var(--pr-motion-state) var(--pr-motion-curve);
+}
+
+.pr-entry:hover {
+  background: var(--pr-bg-raised);
+}
+
+.pr-entry--selected {
+  background: var(--pr-bg-raised);
+}
+
+/* Selected row: 3 px brass bar on the left (docs/09 §4). */
+.pr-entry--selected::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  inline-size: var(--pr-line-selected);
+  background: var(--pr-brass-line);
+}
+
+.pr-entry__leading {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  min-inline-size: var(--pr-sigil-size-row);
+  color: var(--pr-text-secondary);
+}
+
+.pr-entry__text {
+  display: grid;
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.pr-entry__title {
+  font-weight: var(--pr-font-weight-medium);
+  overflow-wrap: anywhere;
+}
+
+.pr-entry__detail {
+  color: var(--pr-text-secondary);
+  font-size: var(--pr-font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.pr-entry__hint {
+  flex: none;
+}
+
+.pr-entry__hosts {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  align-items: baseline;
+  column-gap: var(--pr-space-2);
+  margin-block-start: var(--pr-space-1);
+}
+
+.pr-entry__hostrow {
+  display: contents;
+}
+
+.pr-entry__warning {
+  grid-row: span 2;
+  align-self: center;
+  display: inline-grid;
+  color: var(--pr-vermilion);
+}
+
+.pr-entry__hostlabel {
+  color: var(--pr-text-muted);
+  font-size: var(--pr-font-size-xs);
+}
+
+.pr-host {
+  font-family: var(--pr-font-mono);
+  font-size: var(--pr-font-size-sm);
+  color: var(--pr-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* The differing part of two hostnames: colour plus underline plus weight. */
+.pr-host__diff {
+  background: none;
+  color: var(--pr-vermilion);
+  font-weight: var(--pr-font-weight-bold);
+  text-decoration: underline;
+  text-decoration-thickness: var(--pr-line-thread);
+  text-underline-offset: 0.2em;
+}
+
+/* Brass thread from the page sigil to the entries that really match it
+   (docs/09 §5): a 1 px line in the left gutter with a tick into each sigil. */
+.pr-chain {
+  position: relative;
+}
+
+.pr-chain::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: var(--pr-space-2);
+  inline-size: var(--pr-line-hair);
+  background: var(--pr-brass-line);
+}
+
+.pr-chain--start::before {
+  inset-block-start: 50%;
+}
+
+.pr-chain--end::before {
+  inset-block-end: 50%;
+}
+
+.pr-chain:not(.pr-chain--plain) .pr-sigil-anchor::before,
+.pr-chain:not(.pr-chain--plain) > .pr-entry__leading::before {
+  content: "";
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-end: 100%;
+  inline-size: var(--pr-space-2);
+  block-size: var(--pr-line-hair);
+  background: var(--pr-brass-line);
+}
+
+.pr-sigil-anchor {
+  position: relative;
+  display: inline-grid;
+}
+
+/* --- Sigil ----------------------------------------------------------------------- */
+
+.pr-sigil {
+  --pr-sigil-s: var(--pr-sigil-size-row);
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  inline-size: var(--pr-sigil-s);
+  block-size: var(--pr-sigil-s);
+  border-radius: var(--pr-sigil-radius);
+  overflow: hidden;
+}
+
+.pr-sigil--list {
+  --pr-sigil-s: var(--pr-sigil-size-list);
+}
+
+.pr-sigil--row {
+  --pr-sigil-s: var(--pr-sigil-size-row);
+}
+
+.pr-sigil--detail {
+  --pr-sigil-s: var(--pr-sigil-size-detail);
+}
+
+.pr-sigil--hero {
+  --pr-sigil-s: var(--pr-sigil-size-hero);
+}
+
+.pr-sigil--placeholder {
+  position: relative;
+  background: var(--pr-sigil-tile);
+  color: var(--pr-sigil-stroke);
+}
+
+.pr-sigil--placeholder > svg {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  fill: currentColor;
+  opacity: 0.5;
+}
+
+.pr-sigil__letters {
+  position: relative;
+  font-weight: var(--pr-font-weight-bold);
+  font-size: calc(var(--pr-sigil-s) * 0.42);
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+
+.pr-sigil--placeholder[data-tile="0"] { --pr-sigil-tile: var(--pr-sigil-tile-0); --pr-sigil-stroke: var(--pr-sigil-stroke-0); }
+.pr-sigil--placeholder[data-tile="1"] { --pr-sigil-tile: var(--pr-sigil-tile-1); --pr-sigil-stroke: var(--pr-sigil-stroke-1); }
+.pr-sigil--placeholder[data-tile="2"] { --pr-sigil-tile: var(--pr-sigil-tile-2); --pr-sigil-stroke: var(--pr-sigil-stroke-2); }
+.pr-sigil--placeholder[data-tile="3"] { --pr-sigil-tile: var(--pr-sigil-tile-3); --pr-sigil-stroke: var(--pr-sigil-stroke-3); }
+.pr-sigil--placeholder[data-tile="4"] { --pr-sigil-tile: var(--pr-sigil-tile-4); --pr-sigil-stroke: var(--pr-sigil-stroke-4); }
+.pr-sigil--placeholder[data-tile="5"] { --pr-sigil-tile: var(--pr-sigil-tile-5); --pr-sigil-stroke: var(--pr-sigil-stroke-5); }
+.pr-sigil--placeholder[data-tile="6"] { --pr-sigil-tile: var(--pr-sigil-tile-6); --pr-sigil-stroke: var(--pr-sigil-stroke-6); }
+.pr-sigil--placeholder[data-tile="7"] { --pr-sigil-tile: var(--pr-sigil-tile-7); --pr-sigil-stroke: var(--pr-sigil-stroke-7); }
+.pr-sigil--placeholder[data-tile="8"] { --pr-sigil-tile: var(--pr-sigil-tile-8); --pr-sigil-stroke: var(--pr-sigil-stroke-8); }
+.pr-sigil--placeholder[data-tile="9"] { --pr-sigil-tile: var(--pr-sigil-tile-9); --pr-sigil-stroke: var(--pr-sigil-stroke-9); }
+.pr-sigil--placeholder[data-tile="10"] { --pr-sigil-tile: var(--pr-sigil-tile-10); --pr-sigil-stroke: var(--pr-sigil-stroke-10); }
+.pr-sigil--placeholder[data-tile="11"] { --pr-sigil-tile: var(--pr-sigil-tile-11); --pr-sigil-stroke: var(--pr-sigil-stroke-11); }
+
+/* --- Chip ------------------------------------------------------------------------ */
+
+.pr-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--pr-space-1);
+  min-block-size: calc(var(--pr-space-6) + var(--pr-space-1));
+  padding-inline: var(--pr-space-3);
+  border: var(--pr-line-hair) solid var(--pr-line-control);
+  border-radius: var(--pr-radius-chip);
+  background: transparent;
+  color: var(--pr-text-secondary);
+  font: inherit;
+  font-size: var(--pr-font-size-sm);
+  cursor: pointer;
+  transition:
+    background-color var(--pr-motion-state) var(--pr-motion-curve),
+    color var(--pr-motion-state) var(--pr-motion-curve),
+    border-color var(--pr-motion-state) var(--pr-motion-curve);
+}
+
+.pr-chip:hover {
+  background: var(--pr-bg-raised);
+  color: var(--pr-text-primary);
+}
+
+/* Quiet chips are suggestions: a dashed edge, like a pencilled line. */
+.pr-chip--quiet {
+  border-style: dashed;
+}
+
+.pr-chip[aria-pressed="true"] {
+  border-color: var(--pr-brass-line);
+  background: var(--pr-bg-raised);
+  color: var(--pr-brass-ink);
+}
+
+.pr-chip__count {
+  color: var(--pr-text-muted);
+  font-family: var(--pr-font-mono);
+  font-size: var(--pr-font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- Button ---------------------------------------------------------------------- */
+
+.pr-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--pr-space-2);
+  min-block-size: var(--pr-size-control);
+  padding-inline: var(--pr-space-4);
+  border: var(--pr-line-hair) solid transparent;
+  border-radius: var(--pr-radius-control);
+  background: transparent;
+  color: var(--pr-text-primary);
+  font: inherit;
+  font-weight: var(--pr-font-weight-medium);
+  text-align: center;
+  cursor: pointer;
+  transition:
+    background-color var(--pr-motion-state) var(--pr-motion-curve),
+    color var(--pr-motion-state) var(--pr-motion-curve),
+    border-color var(--pr-motion-state) var(--pr-motion-curve),
+    box-shadow var(--pr-motion-state) var(--pr-motion-curve);
+}
+
+.pr-button:active:not(:disabled) {
+  transform: translateY(var(--pr-line-hair));
+}
+
+.pr-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+/* The one brass surface of a view. */
+.pr-button--filled {
+  background: var(--pr-brass);
+  border-color: var(--pr-brass-line);
+  color: var(--pr-brass-on);
+}
+
+.pr-button--filled:hover:not(:disabled) {
+  box-shadow: inset 0 0 0 var(--pr-line-hair) var(--pr-brass-on);
+}
+
+.pr-button--outlined {
+  border-color: var(--pr-line-control);
+}
+
+.pr-button--outlined:hover:not(:disabled),
+.pr-button--quiet:hover:not(:disabled) {
+  background: var(--pr-bg-raised);
+}
+
+.pr-button--quiet {
+  color: var(--pr-text-secondary);
+}
+
+.pr-button--quiet:hover:not(:disabled) {
+  color: var(--pr-text-primary);
+}
+
+.pr-button--danger {
+  color: var(--pr-vermilion);
+}
+
+.pr-button--danger.pr-button--outlined {
+  border-color: var(--pr-vermilion);
+}
+
+.pr-button--danger.pr-button--quiet:hover:not(:disabled) {
+  color: var(--pr-vermilion);
+}
+
+.pr-button--icon-only {
+  inline-size: var(--pr-size-control-compact);
+  min-block-size: var(--pr-size-control-compact);
+  padding: 0;
+  flex: none;
+}
+
+/* --- Field ------------------------------------------------------------------------ */
+
+.pr-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--pr-space-2);
+  padding-block: var(--pr-space-2);
+  border-block-end: var(--pr-line-hair) solid var(--pr-line-soft);
+}
+
+.pr-field__main {
+  display: grid;
+  min-inline-size: 0;
+}
+
+.pr-field__label {
+  color: var(--pr-text-muted);
+  font-size: var(--pr-font-size-xs);
+}
+
+.pr-field__value {
+  font-size: var(--pr-font-size-lg);
+  overflow-wrap: anywhere;
+}
+
+.pr-field--mono .pr-field__value {
+  font-family: var(--pr-font-mono);
+}
+
+.pr-field__mask {
+  color: var(--pr-text-secondary);
+  letter-spacing: 0.14em;
+}
+
+.pr-field__actions {
+  display: flex;
+  gap: var(--pr-space-1);
+  opacity: 0;
+  transition: opacity var(--pr-motion-state) var(--pr-motion-curve);
+}
+
+.pr-field:hover .pr-field__actions,
+.pr-field:focus-within .pr-field__actions,
+.pr-field--actions-visible .pr-field__actions {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .pr-field__actions {
+    opacity: 1;
+  }
+}
+
+.pr-field__actions .pr-button:not(.pr-button--icon-only) {
+  min-block-size: var(--pr-size-control-compact);
+  padding-inline: var(--pr-space-2);
+  color: var(--pr-patina);
+}
+
+.pr-field__large {
+  grid-column: 1 / -1;
+  padding-block: var(--pr-space-3) var(--pr-space-1);
+}
+
+/* Editable field. */
+.pr-input {
+  display: grid;
+  gap: var(--pr-space-1);
+}
+
+.pr-input__label {
+  color: var(--pr-text-secondary);
+  font-size: var(--pr-font-size-sm);
+  font-weight: var(--pr-font-weight-medium);
+}
+
+.pr-input__box {
+  display: flex;
+  align-items: center;
+  gap: var(--pr-space-1);
+  min-block-size: var(--pr-size-control);
+  padding-inline: var(--pr-space-3) var(--pr-space-1);
+  background: var(--pr-bg-raised);
+  border: var(--pr-line-hair) solid var(--pr-line-control);
+  border-radius: var(--pr-radius-control);
+}
+
+.pr-input__box:focus-within {
+  border-color: var(--pr-brass-line);
+  outline: var(--pr-focus-width) solid var(--pr-focus-color);
+  outline-offset: var(--pr-focus-offset);
+}
+
+.pr-input__box .pr-button:focus {
+  outline-offset: 0;
+}
+
+.pr-input__control {
+  flex: 1;
+  inline-size: 0;
+  min-inline-size: 0;
+  padding-block: var(--pr-space-2);
+  border: 0;
+  background: transparent;
+  color: var(--pr-text-primary);
+  font: inherit;
+  font-size: var(--pr-font-size-lg);
+}
+
+.pr-input__control:focus {
+  outline: none;
+}
+
+.pr-input--mono .pr-input__control {
+  font-family: var(--pr-font-mono);
+}
+
+.pr-input--error .pr-input__box {
+  border-color: var(--pr-vermilion);
+  box-shadow: inset 0 0 0 var(--pr-line-hair) var(--pr-vermilion);
+}
+
+.pr-input__error {
+  display: flex;
+  align-items: center;
+  gap: var(--pr-space-1);
+  margin: 0;
+  color: var(--pr-vermilion);
+  font-size: var(--pr-font-size-sm);
+}
+
+.pr-input__note {
+  margin: 0;
+  color: var(--pr-text-muted);
+  font-size: var(--pr-font-size-xs);
+}
+
+/* --- Password rendering (docs/09 §3) ---------------------------------------------- */
+
+.pr-pw {
+  font-family: var(--pr-font-mono);
+}
+
+.pr-pw__c--letter {
+  color: var(--pr-text-primary);
+}
+
+.pr-pw__c--digit {
+  color: var(--pr-brass-ink);
+}
+
+.pr-pw__c--symbol {
+  color: var(--pr-patina);
+}
+
+.pr-pw__c--space {
+  display: inline-block;
+  inline-size: 0.6em;
+  border-block-end: var(--pr-line-hair) solid var(--pr-text-muted);
+}
+
+.pr-large {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pr-space-3) var(--pr-space-4);
+  font-family: var(--pr-font-mono);
+}
+
+.pr-large__group {
+  display: flex;
+  gap: var(--pr-space-1);
+}
+
+.pr-large__cell {
+  display: grid;
+  justify-items: center;
+  min-inline-size: var(--pr-size-large-cell);
+  padding: var(--pr-space-1) var(--pr-space-1) 0;
+  background: var(--pr-bg-raised);
+  border-block-end: var(--pr-line-thread) solid var(--pr-line-soft);
+  border-radius: var(--pr-radius-key) var(--pr-radius-key) 0 0;
+}
+
+.pr-large__char {
+  min-block-size: 1.2em;
+  font-size: var(--pr-font-size-2xl);
+  line-height: var(--pr-line-height-heading);
+}
+
+.pr-large__pos {
+  color: var(--pr-text-muted);
+  font-size: var(--pr-font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- Docht (TOTP) ------------------------------------------------------------------- */
+
+.pr-totp {
+  display: inline-grid;
+  gap: var(--pr-space-1);
+}
+
+.pr-totp__row {
+  display: flex;
+  align-items: center;
+  gap: var(--pr-space-3);
+}
+
+.pr-totp__code {
+  display: inline-flex;
+  color: var(--pr-text-primary);
+  font-family: var(--pr-font-mono);
+  font-size: var(--pr-font-size-2xl);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  line-height: var(--pr-line-height-heading);
+  perspective: 20em;
+}
+
+.pr-totp__char {
+  display: inline-block;
+}
+
+.pr-totp__char--gap {
+  margin-inline-start: 0.4em;
+}
+
+.pr-totp__char--flip {
+  animation: pr-flip var(--pr-motion-layer) var(--pr-motion-curve) both;
+  animation-delay: calc(var(--pr-flip-index) * var(--pr-motion-state) / 3);
+}
+
+@keyframes pr-flip {
+  from {
+    opacity: 0;
+    transform: rotateX(90deg);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.pr-totp__wick-row {
+  display: flex;
+  align-items: center;
+  gap: var(--pr-space-2);
+  min-block-size: 1.45em;
+}
+
+.pr-totp__wick {
+  flex: 1;
+  block-size: var(--pr-line-thread);
+}
+
+.pr-totp__flame {
+  display: block;
+  block-size: 100%;
+  background: var(--pr-brass-line);
+  transform-origin: left center;
+  transition:
+    transform 250ms linear,
+    background-color var(--pr-motion-state) var(--pr-motion-curve);
+}
+
+.pr-totp--warn .pr-totp__flame {
+  background: var(--pr-vermilion);
+}
+
+.pr-totp__seconds {
+  color: var(--pr-text-muted);
+  font-family: var(--pr-font-mono);
+  font-size: var(--pr-font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.pr-totp__seconds--warn {
+  color: var(--pr-vermilion);
+}
+
+/* --- Status thread (docs/09 §6.6) ---------------------------------------------------- */
+
+.pr-thread {
+  --pr-thread-color: var(--pr-patina);
+  display: grid;
+}
+
+.pr-thread--pending {
+  --pr-thread-color: var(--pr-brass-line);
+}
+
+.pr-thread--offline {
+  --pr-thread-color: var(--pr-text-muted);
+}
+
+.pr-thread--untrusted {
+  --pr-thread-color: var(--pr-vermilion);
+}
+
+.pr-thread__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--pr-space-1) var(--pr-space-3);
+  padding: var(--pr-space-2) var(--pr-space-4);
+  border-block-start: var(--pr-line-thread) solid var(--pr-thread-color);
+}
+
+.pr-thread--pending .pr-thread__bar {
+  border-block-start-style: dashed;
+}
+
+.pr-thread__state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--pr-space-2);
+  margin-inline-start: calc(-1 * var(--pr-space-1));
+  padding: var(--pr-space-1);
+  border: 0;
+  border-radius: var(--pr-radius-key);
+  background: none;
+  color: var(--pr-text-primary);
+  font: inherit;
+  font-size: var(--pr-font-size-sm);
+  text-align: start;
+  cursor: pointer;
+}
+
+.pr-thread__state:hover {
+  background: var(--pr-bg-raised);
+}
+
+.pr-thread__dot {
+  flex: none;
+  inline-size: var(--pr-space-2);
+  block-size: var(--pr-space-2);
+  border-radius: var(--pr-radius-chip);
+  background: var(--pr-thread-color);
+}
+
+/* Pending and offline: a ring, not a filled dot. */
+.pr-thread--pending .pr-thread__dot,
+.pr-thread--offline .pr-thread__dot {
+  background: transparent;
+  border: var(--pr-line-thread) solid var(--pr-thread-color);
+}
+
+.pr-thread__hints {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--pr-space-1) var(--pr-space-3);
+}
+
+.pr-thread__banner {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--pr-space-2);
+  padding: var(--pr-space-3) var(--pr-space-4);
+  background: var(--pr-bg-raised);
+  color: var(--pr-text-primary);
+}
+
+.pr-thread__banner > .pr-icon {
+  color: var(--pr-vermilion);
+}
+
+.pr-thread__banner-text {
+  display: grid;
+  flex: 1;
+  font-size: var(--pr-font-size-sm);
+}
+
+.pr-thread__banner-text strong {
+  color: var(--pr-vermilion);
+  font-weight: var(--pr-font-weight-bold);
+}
+
+.pr-thread__help {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--pr-dusk);
+  font: inherit;
+  font-size: var(--pr-font-size-sm);
+  font-weight: var(--pr-font-weight-medium);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+/* --- Dialog ---------------------------------------------------------------------- */
+
+.pr-dialog {
+  inline-size: min(var(--pr-size-dialog-width), calc(100% - 2 * var(--pr-space-4)));
+  max-inline-size: none;
+  padding: 0;
+  border: var(--pr-line-hair) solid var(--pr-line-soft);
+  border-radius: var(--pr-radius-card);
+  background: var(--pr-bg-surface);
+  color: var(--pr-text-primary);
+}
+
+.pr-dialog[open] {
+  animation: pr-rise var(--pr-motion-layer) var(--pr-motion-curve);
+}
+
+.pr-dialog::backdrop {
+  background: var(--pr-scrim);
+}
+
+.pr-dialog__panel {
+  display: grid;
+  gap: var(--pr-space-4);
+  padding: var(--pr-space-6);
+}
+
+.pr-dialog__head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--pr-space-3);
+}
+
+.pr-dialog__seal {
+  flex: none;
+}
+
+.pr-dialog__title {
+  flex: 1;
+  margin: 0;
+  font-size: var(--pr-font-size-xl);
+  font-weight: var(--pr-font-weight-bold);
+  line-height: var(--pr-line-height-heading);
+  align-self: center;
+}
+
+.pr-dialog__body {
+  display: grid;
+  gap: var(--pr-space-3);
+  color: var(--pr-text-secondary);
+}
+
+.pr-dialog__body p {
+  margin: 0;
+}
+
+.pr-dialog__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--pr-space-2);
+}
+
+/* --- Toast ----------------------------------------------------------------------- */
+
+.pr-toast-region {
+  position: absolute;
+  inset-inline: var(--pr-space-4);
+  inset-block-end: calc(var(--pr-space-8) + var(--pr-space-6));
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.pr-toast-region--inline {
+  position: static;
+  justify-content: flex-start;
+}
+
+.pr-toast {
+  display: flex;
+  align-items: center;
+  gap: var(--pr-space-2);
+  padding: var(--pr-space-2) var(--pr-space-3);
+  border: var(--pr-line-hair) solid var(--pr-line-control);
+  border-radius: var(--pr-radius-control);
+  background: var(--pr-bg-raised);
+  color: var(--pr-text-primary);
+  font-size: var(--pr-font-size-sm);
+  animation: pr-rise var(--pr-motion-layer) var(--pr-motion-curve);
+}
+
+.pr-toast__mark {
+  display: inline-grid;
+  color: var(--pr-patina);
+}
+
+@keyframes pr-rise {
+  from {
+    opacity: 0;
+    transform: translateY(var(--pr-space-2));
+  }
+}
+
+/* --- Key hint -------------------------------------------------------------------- */
+
+.pr-keyhint {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--pr-space-2);
+  color: var(--pr-text-secondary);
+  font-size: var(--pr-font-size-xs);
+  white-space: nowrap;
+}
+
+.pr-keyhint__keys,
+.pr-keyhint__key {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--pr-space-1);
+}
+
+.pr-keyhint__plus {
+  color: var(--pr-text-muted);
+}
+
+.pr-key {
+  display: inline-grid;
+  place-items: center;
+  min-inline-size: calc(var(--pr-space-4) + var(--pr-space-1));
+  padding: 0 var(--pr-space-1);
+  border: var(--pr-line-hair) solid var(--pr-line-control);
+  border-block-end-width: var(--pr-line-thread);
+  border-radius: var(--pr-radius-key);
+  background: var(--pr-bg-surface);
+  color: var(--pr-text-primary);
+  font-family: var(--pr-font-mono);
+  font-size: var(--pr-font-size-xs);
+  line-height: var(--pr-line-height-text);
+}
+
+.pr-key--icon {
+  padding-block: var(--pr-line-hair);
+}
+
+/* --- Floating menu (the only shadow) ---------------------------------------------- */
+
+.pr-menu {
+  position: relative;
+}
+
+.pr-menu__list {
+  position: absolute;
+  z-index: 10;
+  inset-block-start: calc(100% + var(--pr-space-1));
+  inset-inline-end: 0;
+  display: grid;
+  min-inline-size: calc(6 * var(--pr-space-8));
+  padding: var(--pr-space-1);
+  border: var(--pr-line-hair) solid var(--pr-line-soft);
+  border-radius: var(--pr-radius-control);
+  background: var(--pr-bg-surface);
+  box-shadow: var(--pr-shadow-float);
+}
+
+.pr-menu__item {
+  display: flex;
+  align-items: center;
+  gap: var(--pr-space-3);
+  padding: var(--pr-space-2) var(--pr-space-3);
+  border: 0;
+  border-radius: var(--pr-radius-key);
+  background: none;
+  color: var(--pr-text-primary);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.pr-menu__item:hover,
+.pr-menu__item:focus {
+  background: var(--pr-bg-raised);
+}
+
+.pr-menu__item:focus {
+  outline-offset: calc(-1 * var(--pr-focus-width));
+}
+
+.pr-menu__item .pr-icon {
+  color: var(--pr-text-secondary);
+}
