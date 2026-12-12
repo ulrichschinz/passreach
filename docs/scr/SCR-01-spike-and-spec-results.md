@@ -25,7 +25,7 @@ that no document contradicts the spec.
 
 ## Adjusted vectors
 All in `spec/vectors/` (generator `spec/tools/gen_vectors.py`, check `spec/tools/validate.py`):
-131 structures, 192 valid and 986 invalid examples at the time of writing. New or changed:
+132 structures, 196 valid and 998 invalid examples at the time of writing. New or changed:
 `ChainListResponse` and `BootstrapResponse` full-chain vectors with attributable
 placeholder signatures (ADR 0117), `SignedChainEntry` genesis-signer and key vectors,
 `CommitsResponse` head and record-completeness vectors, `RotationBeginPayload`,
@@ -76,6 +76,9 @@ encoding-rule vectors that replace an element instead of adding one; round 2: at
 | 34 | Revoke, then rotate (§3.3) | When a rotation follows a revocation, `rotation_begin` is the revocation; "revoke only" stays, stated as not stopping a URK holder | 0118 |
 | 35 | — | Identity login gated by `recovery_auth` (HMAC verifier) and a valid recovery envelope; the `IK_sig` alone never enrols | 0118 |
 | 36 | `PUT /v1/account/envelope {pw_envelope, auth_verifier, …}` (§8) | carries `k_auth`; the server stores the HMAC | 0105 |
+| 37 | §4.7 re-uploads commits and single chain entries only | `POST /v1/account/restore`: entries with the envelopes they name, rotation pair together, fresh `k_auth` after a password prompt; clients keep current envelopes locally | 0120 |
+| 38 | Rekey is one request without crash handling (§4.8) | Write-ahead record of the new keys before sending; idempotent replay; old ASK discarded only after the new kit is printed (UI: R-02) | 0121 |
+| 39 | "Revoke only" (§3.3) | Also offers `recovery_revoke` and a new code; the next rotation leaves out devices added after that revocation unless confirmed | 0118 |
 
 Also applied (no deviation from `08`, but from `02`/`03`/`05`): the "highest seen value"
 for KDF parameters is replaced by the chain anchor that `08` §3.1 already prescribes

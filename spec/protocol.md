@@ -471,12 +471,17 @@ the assistant writes no separate `device_revoke` first, because the window betwe
 entries would let the revoked device (which holds the URK and the current `IK_sig`) enrol a
 helper that could then be listed in `remaining`. The assistant shows every active device,
 lists in `remaining` only devices the user confirms, and leaves out by default every device
-added after the device to be removed was last trusted.
+added after the device to be removed was last trusted. **If an earlier “revoke only”
+happened** since the last rotation, every device added after that `device_revoke` is also
+left out by default unless the user confirms it: the revoked device may have enrolled it.
 
 **“Revoke only”** (`device_revoke` without rotation) stays possible as `08` allows, for
 devices that were securely locked. It does **not** stop a revoked device that knows the
 URK: with a malicious server it can still read new data, and with the password it ever saw
-it can log in with the kit. The UI says so before it offers “revoke only”.
+it can log in with the kit, and if it knows `recovery_auth` (because the user entered the
+recovery code on it) it can enrol a helper through the identity login even of an honest
+server. The UI says so before it offers “revoke only”, and offers `recovery_revoke` plus a
+new recovery code together with it.
 
 ---
 
@@ -599,6 +604,19 @@ Clients keep their verified commits (without old records) and chain entries for 
   chain entries in original form; the server accepts them because they are validly signed
   and connect. If the client lacks older records that another device still has, the vault
   waits in **Restoring** until a device supplies them.
+- **Chain and envelopes (ADR 0120).** Clients also keep the **current** password envelope,
+  key envelope and recovery envelope locally (ciphertext, anchored by their chain hashes).
+  If the account chain is behind, the client re-uploads the missing entries with
+  `POST /v1/account/restore` (`RestoreUploadRequest`): consecutive entries in original
+  form, a `rotation_begin`/`identity_rotate` pair always together, and the envelopes that
+  the latest uploaded entries name. If the upload contains a password envelope, the client
+  first asks for the master password and sends a fresh `k_auth` (the restored server has
+  the old verifier). A recovery envelope can be restored, but the identity login stays
+  closed until the user re-enters the recovery code (sending `recovery_auth`) or sets a new
+  one. The server accepts the upload only if the first entry links to its head, all
+  signing rules hold, and every envelope hash matches; otherwise `ChainConflict` or
+  `BadSignature`. Without this step, kit and recovery login stay broken after a restore
+  that predates a rotation or a password change.
 - If the server head is **not** an ancestor (different hash at equal counter), the state is
   ServerUntrusted.
 - **Deliberate re-anchoring** (“take over server state”) requires the master password,
@@ -670,6 +688,19 @@ survive.
    between steps 1 and 3.
 Other devices fetch their grant on next sync. If the flow stops, any unlocked device of the
 account resumes it (the state is in the chain and the account vault).
+
+**Write-ahead and idempotent retry (ADR 0121).** Before sending `PUT /v1/account/rekey` the
+client durably stores `URK_new`, `ASK_new`, the new identity keys, the exact request bytes
+and a "rekey pending" marker (sealed locally like the device keys, §11.1), keeping the old
+keys too. After a crash it loads the chain: if the `identity_rotate` with the hash of its
+pending entry is there, the rekey was applied and it continues with step 2; otherwise it
+re-sends the identical request. The server answers an identical replay (both entries
+already in its chain with identical embedded bytes, identical envelopes) with `200 {}`
+instead of `ChainConflict`. The old ASK and the pending record are discarded only after
+the user has confirmed that the **new kit is printed**; until then the device can still
+unlock with either generation. The UI flow comes from R-02. This matters most when the
+signer is the only remaining device: without the write-ahead record a crash after the
+server applied the request would lose the only copy of the new keys.
 
 **A new ASK is mandatory on every rotation** (ADR 0113), and the rotating client checks
 `ASK_new ≠ ASK_old`. Reason: a server could serve an emergency-kit device a chain prefix that

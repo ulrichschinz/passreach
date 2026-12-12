@@ -151,7 +151,11 @@ signed against a pinned key (protocol §10.2, Z6).
    the UI says so. Only rotation (default in the revocation assistant) protects future
    data. In that default, `rotation_begin` itself is the revocation (ADR 0118), so the
    revoked device gets no window to enrol a helper; the identity login additionally needs
-   the recovery code.
+   the recovery code. With “revoke only”, a revoked device that knows `recovery_auth` (the
+   user once entered the recovery code on it) and `IK_sig` can enrol a helper through the
+   identity login **even of an honest server**; “revoke only” therefore also offers
+   `recovery_revoke` and a new code, and the next rotation leaves out every device added
+   after that revocation unless the user confirms it.
 10. **Session token not bound to the TLS channel:** whoever breaks TLS with a valid
     certificate can fetch ciphertext, but neither decrypt nor forge.
 11. **(updated) Recovery code and rotation** (ADR 0116, 0118): after a rotation the honest

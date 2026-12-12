@@ -196,6 +196,15 @@ Also accepts re-uploaded entries that extend the head (`protocol.md` §6.9). Wit
 only `device_add_recovery`. Errors: `ChainConflict`, `BadSignature`, `HeadsStale`,
 `TooLarge` (chain limit).
 
+**`POST /v1/account/restore`** — auth: Token. Restore re-upload (`protocol.md` §6.9, ADR 0120).
+`RestoreUploadRequest {1: entries ([SignedChainEntry] 1–500, consecutive, original
+form; a rotation pair never split), 2?: pw_envelope, 3?: key_envelope, 4?: recovery_envelope
+(each exactly the one the latest uploaded entry names, and present if one is named),
+5?: k_auth (fresh, required with 2), 6?: recovery_auth (only if the user re-entered the
+code)}` → `ChainAppendResponse {1: head seq}`. Accepted only if the first entry links to the
+server head, all signing rules hold and every hash matches; atomic. Errors:
+`ChainConflict`, `BadSignature`.
+
 **`PUT /v1/account/envelope`** — auth: Token (password change)
 `EnvelopeUpdateRequest {1: pw_envelope, 2: k_auth (new), 3: chain_entry (SignedChainEntry
 of type pw_envelope_hash, hash = H(field 1))}` → `{}`. Atomic. Errors: `ChainConflict`,
@@ -208,7 +217,10 @@ IK, same epoch), 5: k_auth (new), 6: grants ([DeviceGrant {1: device_id, 2: Seal
 RekeyGrant}] ≤ 63, sorted, exactly one per remaining device except the signer)}` → `{}`.
 **Atomic:** the server appends both entries and stores envelopes and grants together, or
 changes nothing; it checks `rotation_begin.vault_heads` (`HeadsStale`). It drops the
-recovery envelope and verifier. Errors: `ChainConflict`, `BadSignature`, `HeadsStale`.
+recovery envelope and verifier. **Idempotent (ADR 0121):** an identical replay of an
+already applied request (both entries in the chain with identical embedded bytes,
+identical envelopes) returns `200 {}`; the client re-sends it after a crash from its
+write-ahead record. Errors: `ChainConflict`, `BadSignature`, `HeadsStale`.
 
 **`PUT /v1/account/recovery`** — auth: Token. PROVISIONAL (R-01, ADR 0116).
 `RecoveryUpdateRequest {1: recovery_envelope, 2: recovery_set entry (hash = H(field 1)),
@@ -314,6 +326,7 @@ request before Phase 4.
 | `PUT /v1/account/envelope` | Token | `EnvelopeUpdateRequest` → `{}` | `ChainConflict` |
 | `PUT /v1/account/rekey` | Token | `RekeyRequest` → `{}` | `ChainConflict` |
 | `PUT /v1/account/recovery` | Token | `RecoveryUpdateRequest` → `{}` | `ChainConflict`, `BadSignature` |
+| `POST /v1/account/restore` | Token | `RestoreUploadRequest` → `ChainAppendResponse` | `ChainConflict`, `BadSignature` |
 | `GET /v1/account/grants` | Token | → `GrantsResponse` | — |
 | `GET /v1/devices` | Token | → `DevicesResponse` | — |
 | `POST /v1/vaults` | Token | `CreateVaultRequest` → `{}` | `QuotaExceeded` |
