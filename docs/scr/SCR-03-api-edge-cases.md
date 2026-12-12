@@ -396,7 +396,9 @@ listed here so that the contract does not promise otherwise.)
    it. Fix round 3: on a `429` from a Token endpoint while below the own per-device limit
    (count own requests), and after three transport failures in a row on Token endpoints,
    discard the session token and authenticate again (`auth/challenge`, `auth/device`)
-   before retrying.
+   before retrying. Round 4: at most once per episode; if the request with the fresh token
+   gets `429` again, wait `Retry-After` with back-off and do not re-authenticate again
+   until a Token request has succeeded; the same back-off after transport failures.
 8. Fix round 3: a server head whose counter lies in the gap a snapshot load left
    (`k < c < H`) → Restoring (wait for a device that holds those commits), never
    ServerUntrusted on that ground alone.

@@ -1010,7 +1010,10 @@ source is over it, only such requests get `429` instead of `401`; a request with
 token is never refused by a per-source limit. A client that gets `429` on a Token
 endpoint while it is below its own per-device limit discards its session token and
 authenticates again (`auth/challenge`, `auth/device`; limited only per pair) before it
-retries (SCR-03 fix rounds 2 and 3, `spec/api.md` §1.6). The source is the peer address; behind `tailscale serve` (setting
+retries, at most once per episode: if the request with the fresh token gets `429` again,
+the client waits `Retry-After` with back-off and does not re-authenticate again until a
+Token request has succeeded; the same back-off applies after transport failures (SCR-03
+fix rounds 2 to 4, `spec/api.md` §1.6). The source is the peer address; behind `tailscale serve` (setting
 `trusted_proxy = "tailscale-serve"`, effective only on the Unix socket) it is read from
 `X-Forwarded-For`, otherwise that header is ignored.
 

@@ -154,7 +154,10 @@ Therefore:
   are limited only per pair, so the failure bucket does not reach them) before it retries.
   It does the same after three transport failures in a row on Token endpoints (above the
   signing budget the server closes the connection of a Token or Enroll request
-  answered before its token has authenticated, §1.3).
+  answered before its token has authenticated, §1.3). It re-authenticates so at most once
+  per episode: if the request with the fresh token gets `429` again, the client waits
+  `Retry-After` with back-off and does not re-authenticate again until a Token request has
+  succeeded; the same back-off applies after transport failures (SCR-03 round 4).
 
 ### 1.7 Request handling and order of checks (SCR-03)
 **Requests a conforming client never sends.** A request whose method is not `GET`, `POST`,
