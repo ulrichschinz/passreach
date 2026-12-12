@@ -1,6 +1,6 @@
 # 0203 — Save and update detection covers logins only
 
-- Status: proposed product rule, collected in SCR-02
+- Status: accepted (applied to 04/07/08 via SCR-02 on 2026-12-12; was: proposed product rule, collected in SCR-02)
 - Date: 2026-12-11
 - Work package: T-03
 

@@ -1,6 +1,6 @@
 # 0205 — Cross-site form submission target needs a confirmation
 
-- Status: proposed product rule, collected in SCR-02 (narrowed in the T-03 fix round)
+- Status: accepted (applied to 04/07/08 via SCR-02 on 2026-12-12; was: proposed product rule, collected in SCR-02) (narrowed in the T-03 fix round)
 - Date: 2026-12-12
 - Work package: T-03 (affects E-05, C-08)
 

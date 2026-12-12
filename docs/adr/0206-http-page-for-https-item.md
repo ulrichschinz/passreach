@@ -1,6 +1,6 @@
 # 0206 — http page on the host of an https item is "Kein Bezug"
 
-- Status: proposed product rule, collected in SCR-02 (corrected in the T-03 fix round)
+- Status: accepted (applied to 04/07/08 via SCR-02 on 2026-12-12; was: proposed product rule, collected in SCR-02) (corrected in the T-03 fix round)
 - Date: 2026-12-12
 - Work package: T-03 (affects C-08, E-05, E-06)
 

@@ -1,6 +1,6 @@
 # SCR-02 — Matching and fill rules made precise by T-03
 
-- Status: proposed (to be applied by the coordinator; docs/04, 07 and 08 are not edited by T-03)
+- Status: **applied** 2026-12-12 (branch `f02b-spec-clarifications`, together with SCR-03); see "Edits made by this SCR"
 - Date: 2026-12-12
 - Origin: work package T-03 (test sites), critique round 1
 - Affected packages: **C-08** (`pr-match`), **E-05** (detect and fill), **E-06** (save and update); T-04 asserts the rules against the T-03 pages
@@ -21,6 +21,7 @@ the specification should say them. Each rule has an ADR with the reasoning.
 | 4 | **Default fill target** without a focused field: the first visible form with a current-password field, else the first visible login-like form. Forms for destructive actions (delete/close account, revoke) are filled only if the fill was started from one of their fields. | 0204 | 07 §4.2, "Tastenkürzel" | E-05 |
 | 5 | **Cross-site submission target**: if the effective target (`formaction` of the default button, else the form `action`) has another registrable domain than the frame, the fill needs a confirmation naming the target host (`cross-origin-form-action`). Same-site targets fill normally, except a plain-`http` target from an `https` page, which needs the `insecure-scheme` warning naming the target origin (08 §6 "Füllen auf http nur mit Warnung"). Attributes are read via the prototypes (`Element.prototype.getAttribute.call`), never via clobberable properties. | 0205 | 04 §6.2 as a new rule after rule 3 | C-08 (registrable domain), E-05 |
 | 6 | **Password only into password fields**: the pre-fill re-check re-classifies the targets; a password is written only into a field that is `type=password` at that moment, else the whole fill is refused with a reason and a copy offer. | 0207 | 04 §6.2 rule 2 | E-05 |
+| 7 | **No update across hosts** (added from the held-back pages, T-03b): submitting stored credentials on a lookalike or unrelated host gives a `save` prompt for that origin, never an `update` of the real item. Exception: rule 2 (same host over `http`, unchanged credentials: no prompt). | 0202, 0206 | 07 §4.3, 08 §6 | E-06, C-08 |
 
 ## Measured cost of rule 6
 Two of the 80 form pages have a case the rule refuses: the "Show password"
@@ -47,3 +48,17 @@ docs/08 §6 otherwise applies as written, including the www-stripping in
 mode `host` (`news.test/anmelden` is a hit for an item stored for
 `www.news.test`) and the `localhost` rule (T-03 no longer uses
 `*.localhost`, ADR 0200).
+
+## Edits made by this SCR (applied 2026-12-12)
+- `docs/08-protokoll-praezisierung.md`: note "Änderungen durch SCR-02" at the top; §6 gets
+  rule 1 (other port is "Kein Bezug"), rule 2 (http page on the host of an https item) and
+  rule 7 (no update across hosts) as bullets below the table.
+- `docs/04-systemarchitektur.md`: note at the top; §6.2 rule 2 extended by rule 6
+  (password only into fields that are `type=password` at fill time); rule 5 added as
+  rule **3a** (submission target), so that the existing rule numbers stay valid.
+- `docs/07-produkt-und-paritaet.md`: note at the top; §4.2 gets rule 4 (fill target without
+  a focused field, destructive forms) after "Tastenkürzel"; §4.3 gets rule 3 (logins only)
+  and rule 7 after "Erkennung".
+- `spec/protocol.md` §13 mirrors rules 1, 2 and 7 (the English spec must not contradict
+  `08` §6).
+- ADRs 0202–0207 keep their text; only their status line now says accepted and applied.
