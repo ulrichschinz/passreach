@@ -205,16 +205,9 @@ crypto-timing n="100000":
     PR_CRYPTO_TIMING_N={{ n }} cargo test --release -p pr-crypto --all-features --locked --test timing -- --ignored --test-threads=1 --nocapture
 
 # Fuzz every pr-crypto target for the given seconds each (dated nightly).
+# Fails on a target that does not build, does not run, or finds something.
 crypto-fuzz seconds="300":
-    #!/usr/bin/env bash
-    set -euo pipefail
-    cd crates/pr-crypto/fuzz
-    for t in $(cargo +{{ nightly_toolchain }} fuzz list); do
-        echo "crypto-fuzz: $t for {{ seconds }} s"
-        cargo +{{ nightly_toolchain }} fuzz run -O "$t" -- -max_total_time={{ seconds }} -print_final_stats=1 2>&1 \
-            | grep -E '^(Done|stat::number_of_executed_units|stat::peak_rss_mb)|ERROR|panicked' || true
-        test -z "$(ls -A "artifacts/$t" 2>/dev/null)" || { echo "crypto-fuzz: $t found a crash, see artifacts/$t" >&2; exit 1; }
-    done
+    PR_FUZZ_NIGHTLY={{ nightly_toolchain }} crates/pr-crypto/fuzz/run.sh {{ seconds }}
 
 # --- Extension -----------------------------------------------------------------
 
