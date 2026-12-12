@@ -324,18 +324,19 @@ async function main() {
         const results = [];
         for (const c of cases) {
           if (c.browsers && !c.browsers.includes(env.name)) continue;
-          let r = await runCase(env, control, c);
+          const attempt = () => runCase(env, control, c).catch((e) => ({ id: c.id, group: c.group, error: String(e?.message ?? e).split("\n")[0], verdict: "info" }));
+          let r = await attempt();
           if (/has been closed/.test(r.error ?? "")) {
             // The browser died (not a measured outcome): relaunch, run the case again.
             console.log(`  ${c.id}: browser closed (${r.error}); relaunching`);
             await env.close().catch(() => {});
             env = await spec.launch();
-            r = { ...(await runCase(env, control, c)), relaunched: true };
+            r = { ...(await attempt()), relaunched: true };
           }
           results.push(r);
-          const o = r.outcome;
+          const o = r.outcome ?? { clicksSeen: [] };
           console.log(
-            `  ${r.id.padEnd(44)} ${r.error ? `ERROR ${r.error}` : `popup=${o.popupOpened} openPopup=${o.openPopup ?? "-"} refused=${o.clicksSeen.map((x) => x.refused).filter(Boolean).join("|") || "-"} marks=${r.placement.marksShown}${r.noMark ? " (no mark)" : ""}${o.marksDisabled ? ` disabled=${o.marksDisabled}` : ""}`} -> ${r.verdict}`,
+            `  ${r.id.padEnd(44)} ${r.error ? `ERROR ${r.error}` : `popup=${o.popupOpened} openPopup=${o.openPopup ?? "-"} refused=${o.clicksSeen.map((x) => x.refused).filter(Boolean).join("|") || "-"} marks=${r.placement?.marksShown}${r.noMark ? " (no mark)" : ""}${o.marksDisabled ? ` disabled=${o.marksDisabled}` : ""}`} -> ${r.verdict}`,
           );
         }
         all[name] = { env: name, browser: env.name, version: env.version, headless: !headed, date: new Date().toISOString(), ports: PORTS, results };

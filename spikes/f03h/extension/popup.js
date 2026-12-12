@@ -5,7 +5,7 @@
 // the popup (as validated by the background: active tab of this popup's own
 // window, same document, fresh, one-shot) and the simulated vault, and
 // demonstrates the input rules for a popup opened by the field mark
-// (ADR 0311 R-P1, R-P2; docs/scr/SCR-03):
+// (ADR 0311 R-P1, R-P2; docs/scr/SCR-04):
 //
 //   R-P1  All input (keys, pointer, clicks) is ignored for inputDelayMs
 //         (500 ms) after the popup opened, so a click or key press aimed at
