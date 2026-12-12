@@ -26,7 +26,8 @@ parser (variables hide in selectors and plural variants) and a TOML parser.
   unused there, undefined here); references to undefined messages or terms
   and reference cycles; `!` and every character whose Unicode name contains
   EXCLAMATION, plus the look-alike `ǃ` (U+01C3), comments excepted;
-  invisible, control and combining characters (soft hyphen, zero-width and
+  ellipsis spacing per language (German „Wort …“, English “word…”, no
+  "..."); invisible, control and combining characters (soft hyphen, zero-width and
   bidi controls, combining marks); forbidden words per language, whole-word,
   case-sensitive or not per list, with `except` for ids such as the term
   `-brand-name` (the literal product name is forbidden elsewhere); and

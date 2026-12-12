@@ -390,3 +390,22 @@ fn forbidden_lists_honour_except() {
     let f = check(&[src("de", "a.ftl", &de), src("en", "a.ftl", EN)], &terms);
     assert_eq!(rules(&f), vec![Rule::Forbidden], "{f:?}");
 }
+
+#[test]
+fn planted_ellipsis_spacing_fails_per_language() {
+    let de = format!("{DE}wait = Wird entsperrt…\n");
+    let en = format!("{EN}wait = Unlocking…\n");
+    let f = run(&de, &en);
+    assert_eq!(rules(&f), vec![Rule::Ellipsis], "{f:?}");
+    assert!(f[0].message.contains("Duden"));
+    let f = run(
+        &format!("{DE}wait = Wird entsperrt …\n"),
+        &format!("{EN}wait = Unlocking …\n"),
+    );
+    assert_eq!(rules(&f), vec![Rule::Ellipsis], "{f:?}");
+    assert!(f[0].file.starts_with("en/"));
+    let f = run(&format!("{DE}wait = Wird entsperrt ...\n"), &en);
+    assert_eq!(rules(&f), vec![Rule::Ellipsis], "{f:?}");
+    assert!(f[0].message.contains("three dots"));
+    assert_eq!(run(&format!("{DE}wait = Wird entsperrt …\n"), &en), vec![]);
+}

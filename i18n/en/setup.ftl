@@ -22,7 +22,7 @@ setup-server-intro = Paste the invitation link you received.
 setup-server-link-label = Invitation link
 setup-server-connect = Connect
 setup-server-link-unusable = { -brand-name } cannot use this link. Copy it again in full.
-setup-server-link-expired = This invitation has expired. An invitation lasts seven days. Ask the person who runs the server for a new one.
+setup-server-link-expired = This invitation has expired. Invitations are valid for seven days. Ask the person who runs the server for a new one.
 setup-server-fingerprint-intro = This is your server’s fingerprint. Compare the four word groups with the ones the person who runs the server gave you.
 setup-server-fingerprint-match = They match
 setup-server-fingerprint-mismatch = They do not match
@@ -33,7 +33,7 @@ setup-server-mismatch-help = Then do not connect. Check the link and tell the pe
 setup-password-intro = You unlock your vault with your master password. Nobody can reset it, not even the server.
 setup-password-label = Master password
 setup-password-repeat = Repeat master password
-setup-password-different = The two passwords are not the same.
+setup-password-different = The passwords do not match.
 # $min (number) – minimum length.
 setup-password-too-short = Your master password needs at least { $min } characters.
 
@@ -52,7 +52,7 @@ setup-home-seal-note = It makes unlocking familiar, but it does not protect you.
 
 ## Step 5: quick unlock and import
 
-setup-quick-intro = From now on you can unlock this device faster, with a PIN or a passkey. This is optional.
+setup-quick-intro = From now on you can unlock your vault faster on this device, with a PIN or a passkey. This is optional.
 setup-quick-pin = Set up PIN
 setup-quick-passkey = Set up passkey
 setup-later = Later

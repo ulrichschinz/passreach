@@ -10,7 +10,7 @@ popup-menu-lock = Lock
 popup-menu-settings = Settings
 popup-menu-open-vault = Open vault
 # $host – host name of the current page, written out.
-popup-seal-label = Seal of { $host }
+popup-seal-label = Seal for { $host }
 
 ## Reach line
 
@@ -49,10 +49,10 @@ popup-hint-back = Back
 
 popup-empty = Nothing is saved for this site.
 popup-empty-action = Create login
-popup-copied = Copied. Gone again in 30 seconds.
+popup-copied = Copied. Cleared from the clipboard in 30 seconds.
 popup-wrong-site = This site is not the one the item was saved for.
 # $saved – host name from the item; $current – host name of the open page.
-popup-wrong-site-detail = Saved for { $saved }; the open page is { $current }.
+popup-wrong-site-detail = Saved for { $saved }, but this page is { $current }.
 popup-fill-anyway = Fill anyway
 # $frameHost – host of the embedded form; $pageHost – host of the page.
 popup-frame-confirm = The form belongs to { $frameHost }, not to { $pageHost }. Do you want to fill it anyway?
@@ -71,4 +71,4 @@ popup-page-save-hint = Save in { -brand-name }?
 
 ## Placeholder of the pre-release build, until E-00 brings the real popup.
 
-popup-skeleton-note = Pre-release build without any function. Nothing is stored or protected yet.
+popup-skeleton-note = This is a pre-release build. Nothing is stored or protected yet.

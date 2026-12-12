@@ -55,7 +55,7 @@ popup-wrong-site = Diese Seite ist nicht die, für die der Eintrag gespeichert w
 popup-wrong-site-detail = Gespeichert für { $saved }, geöffnet ist { $current }.
 popup-fill-anyway = Trotzdem füllen
 # $frameHost – Host des eingebetteten Formulars; $pageHost – Host der Seite.
-popup-frame-confirm = Das Formular gehört zu { $frameHost }, nicht zu { $pageHost }. Willst du trotzdem füllen?
+popup-frame-confirm = Das Formular gehört zu { $frameHost }, nicht zu { $pageHost }. Willst du es trotzdem füllen?
 
 ## Speichern und Aktualisieren
 
@@ -71,4 +71,4 @@ popup-page-save-hint = In { -brand-name } speichern?
 
 ## Platzhalter der Vorabversion, bis E-00 das echte Popup bringt.
 
-popup-skeleton-note = Vorabversion ohne Funktion. Noch wird nichts gespeichert oder geschützt.
+popup-skeleton-note = Das ist eine Vorabversion. Noch wird nichts gespeichert oder geschützt.

@@ -46,8 +46,15 @@ equivalents and does not decide a few words the first screens need.
 - "Login" means saved site credentials (`popup-save-manual` „Dieses Login
   speichern“ / “Save this login”); „Anmeldung“ / “sign-in” means the
   device's session with the server.
-- English avoids contractions; the ellipsis follows the word without a
-  space („Wird entsperrt…“). User texts do not name `passreach-admin`; they
+- English avoids contractions and writes the ellipsis without a space
+  (“Unlocking…”). German follows Duden: a space before „…“ after a
+  complete word („Wird entsperrt …“). The check enforces both and rejects
+  three dots (rule `ellipsis`, ADR 0421).
+- Security-relevant advice errs on the side of doing nothing: after an
+  identity mismatch the user changes nothing and adds the device again only
+  if the person who runs the server confirms it was set up again; a
+  certificate issued for another name ends the connection without asking
+  the user to check spelling or to connect anyway. User texts do not name `passreach-admin`; they
   refer to the person who runs the server. The product name is always
   `{ -brand-name }`. "du musst" joins the forbidden German phrases.
 - `$port` is passed as a string, so no loader can group its digits.

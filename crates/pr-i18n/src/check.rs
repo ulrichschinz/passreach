@@ -15,6 +15,7 @@
 //! | [`Rule::Variables`] | a message uses a variable in one language but not in the other |
 //! | [`Rule::Reference`] | a message refers to a message or term that does not exist, or references form a cycle |
 //! | [`Rule::Exclamation`] | a message contains an exclamation mark or a look-alike |
+//! | [`Rule::Ellipsis`] | German puts no space before "…" after a word (Duden wants one), or English puts one |
 //! | [`Rule::Characters`] | a message contains an invisible, control or combining character (text must be precomposed, NFC) |
 //! | [`Rule::Forbidden`] | a message contains a word from a `[[forbidden]]` list |
 //! | [`Rule::TermPair`] | a fixed term appears in one language but its equivalent not in the other, compared per value, attribute and variant |
@@ -49,6 +50,8 @@ pub enum Rule {
     Exclamation,
     /// Invisible, control or combining character in a message.
     Characters,
+    /// Wrong spacing before an ellipsis for the language.
+    Ellipsis,
     /// Forbidden word from `terms.toml`.
     Forbidden,
     /// Fixed term without its equivalent in the other language.
@@ -68,6 +71,7 @@ impl fmt::Display for Rule {
             Rule::Reference => "reference",
             Rule::Exclamation => "exclamation-mark",
             Rule::Characters => "characters",
+            Rule::Ellipsis => "ellipsis",
             Rule::Forbidden => "forbidden-word",
             Rule::TermPair => "term-pair",
             Rule::TermList => "term-list",
@@ -540,6 +544,27 @@ fn suspicious_char(c: char) -> bool {
             | '\u{1DC0}'..='\u{1DFF}' | '\u{20D0}'..='\u{20FF}' | '\u{FE20}'..='\u{FE2F}')
 }
 
+/// German (Duden): "Wird entsperrt …", a space before "…" after a complete
+/// word. English: "Unlocking…", no space.
+fn ellipsis_problem(text: &str, lang: &str) -> Option<&'static str> {
+    let mut prev: Option<char> = None;
+    for c in text.chars() {
+        if c == '…' {
+            if lang == "de" && prev.is_some_and(char::is_alphanumeric) {
+                return Some("needs a space before „…“ (Duden: „Wird entsperrt …“)");
+            }
+            if lang == "en" && prev.is_some_and(|p| p == ' ' || p == '\u{00A0}') {
+                return Some("has a space before “…”; English writes “Unlocking…”");
+            }
+        }
+        prev = Some(c);
+    }
+    if text.contains("...") {
+        return Some("uses three dots; write the ellipsis character „…“");
+    }
+    None
+}
+
 /// Ids that take part in a reference cycle in one catalog.
 fn cycles(catalog: &Catalog) -> BTreeSet<String> {
     let mut in_cycle = BTreeSet::new();
@@ -700,6 +725,9 @@ pub fn check(sources: &[Source], terms: &Terms) -> Vec<Finding> {
                     Rule::Exclamation,
                     format!("`{id}` contains `{c}`; messages use no exclamation marks"),
                 ));
+            }
+            if let Some(problem) = ellipsis_problem(&info.text, lang) {
+                out.push(at(Rule::Ellipsis, format!("`{id}` {problem}")));
             }
             if let Some(c) = info.text.chars().find(|c| suspicious_char(*c)) {
                 out.push(at(

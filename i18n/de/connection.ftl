@@ -22,7 +22,7 @@ conn-captive-body = Das passiert oft im Hotel oder im Zug. Melde dich im Browser
 ## DNS
 
 conn-dns-title = Der Servername wird nicht gefunden.
-conn-dns-body = { $host } ist in diesem Netz nicht bekannt. Prüfe, ob die Adresse richtig geschrieben ist. Wenn du unterwegs bist, schalte zuerst den Fernzugang zu deinem Heimnetz ein (oft „VPN“ genannt). Wenn es dann nicht klappt, sag der Person Bescheid, die den Server betreibt.
+conn-dns-body = { $host } ist in diesem Netz nicht bekannt. Wenn du unterwegs bist, schalte zuerst den Fernzugang zu deinem Heimnetz ein (oft „VPN“ genannt). Wenn es dann nicht klappt, sag der Person Bescheid, die den Server betreibt.
 
 ## Erreichbarkeit
 
@@ -39,7 +39,7 @@ conn-server-error-body = Versuche es in ein paar Minuten noch einmal. Deine Eint
 conn-tls-title = Die Verbindung ist nicht sicher.
 # $date – Ablaufdatum des Zertifikats, schon für die Sprache formatiert.
 conn-tls-expired-body = Ein Server weist sich mit einer Art Ausweis aus, einem Zertifikat. Das Zertifikat von { $host } ist am { $date } abgelaufen. Bis es erneuert ist, verbindet sich { -brand-name } nicht. Sag der Person Bescheid, die den Server betreibt.
-conn-tls-name-body = Der Server zeigt einen Ausweis (ein Zertifikat), der nicht für { $host } ausgestellt ist. Prüfe, ob die Adresse stimmt. Wenn sie stimmt, verbinde dich nicht und sag der Person Bescheid, die den Server betreibt.
+conn-tls-name-body = Der Server zeigt einen Ausweis (ein Zertifikat), der nicht für { $host } ausgestellt ist. { -brand-name } verbindet sich deshalb nicht. Sag der Person Bescheid, die den Server betreibt.
 conn-tls-untrusted-body = Der Ausweis (das Zertifikat) von { $host } stammt von keiner Stelle, der dieses Gerät vertraut. Installiere wegen dieser Meldung nichts und ändere keine Einstellungen. Sag der Person Bescheid, die den Server betreibt.
 conn-tls-intercepted-body = Ein anderes Programm oder Netz hat sich zwischen dieses Gerät und den Server geschaltet, zum Beispiel ein Virenscanner oder das Netz einer Firma. Über diese Verbindung sendet { -brand-name } nichts. Versuche es in einem anderen Netz, etwa zu Hause, oder sag der Person Bescheid, die den Server betreibt.
 conn-tls-old-body = Der Server verschlüsselt nur auf eine veraltete Art. Das muss auf dem Server geändert werden. Sag der Person Bescheid, die den Server betreibt.
@@ -52,6 +52,6 @@ conn-identity-body = Sein Fingerabdruck stimmt nicht mit dem überein, den du be
 conn-identity-expected = Erwartet: { $fingerprint }
 # $fingerprint – vier Wortgruppen.
 conn-identity-received = Erhalten: { $fingerprint }
-conn-identity-help = Wenn der Server neu aufgesetzt wurde, füge dieses Gerät neu hinzu. Sonst ändere nichts und sag der Person Bescheid, die den Server betreibt.
+conn-identity-help = Ändere nichts und sag der Person Bescheid, die den Server betreibt. Füge dieses Gerät nur dann neu hinzu, wenn sie dir sagt, dass der Server neu aufgesetzt wurde.
 conn-signature-body = Eine Antwort des Servers ist nicht echt unterschrieben. Jemand könnte sie verändert haben. { -brand-name } übernimmt nichts daraus, und deine Einträge auf diesem Gerät bleiben unverändert. Sag der Person Bescheid, die den Server betreibt.
 conn-rollback-body = Der Server zeigt einen Stand deines Tresors, der nicht zu dem passt, was dieses Gerät schon sicher kennt. Das ist ein Warnzeichen: Jemand könnte den Server verändert haben. { -brand-name } übernimmt nichts davon, und deine Einträge auf diesem Gerät bleiben unverändert. Sag der Person Bescheid, die den Server betreibt.

@@ -10,7 +10,7 @@ status-connected = connected
 status-pending = { $count } pending
 status-offline = offline — changes will be sent later
 status-untrusted = Server responses are being rejected
-status-untrusted-action = What now?
+status-untrusted-action = What can I do?
 status-locked = locked
 status-open-diagnosis = Check connection
 
@@ -27,5 +27,5 @@ diag-skipped = Not checked, because an earlier step did not work.
 diag-vault-current = Your vault is up to date.
 diag-vault-behind = The server is missing changes that this device already has, for example after a backup was restored. This device sends them again. Nothing is lost, and there is nothing for you to do.
 diag-login-expired = Your sign-in has expired. Unlock your vault, and this device signs in again.
-diag-login-revoked = This device has been revoked. Add it again from another device if you want to keep using it.
-diag-more = A detailed diagnosis is shown by the command passreach doctor in a terminal.
+diag-login-revoked = This device no longer has access to your vault. To keep using it, add it again from another device.
+diag-more = For a detailed diagnosis, run “passreach doctor” in a terminal.

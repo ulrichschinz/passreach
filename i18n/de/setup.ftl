@@ -22,7 +22,7 @@ setup-server-intro = Füge den Einladungslink ein, den du bekommen hast.
 setup-server-link-label = Einladungslink
 setup-server-connect = Verbinden
 setup-server-link-unusable = Mit diesem Link kann { -brand-name } nichts anfangen. Kopiere ihn noch einmal vollständig.
-setup-server-link-expired = Diese Einladung gilt nicht mehr. Eine Einladung hält sieben Tage. Lass dir von der Person, die den Server betreibt, eine neue geben.
+setup-server-link-expired = Diese Einladung gilt nicht mehr. Eine Einladung gilt sieben Tage. Lass dir von der Person, die den Server betreibt, eine neue geben.
 setup-server-fingerprint-intro = Das ist der Fingerabdruck deines Servers. Vergleiche die vier Wortgruppen mit denen, die dir die Person gegeben hat, die den Server betreibt.
 setup-server-fingerprint-match = Stimmt überein
 setup-server-fingerprint-mismatch = Stimmt nicht überein
@@ -52,7 +52,7 @@ setup-home-seal-note = Es macht das Entsperren vertraut, schützt aber nicht. Gi
 
 ## Schritt 5: Schnell entsperren und Import
 
-setup-quick-intro = Du kannst dieses Gerät künftig schneller entsperren, mit einer PIN oder einem Passkey. Das ist freiwillig.
+setup-quick-intro = Du kannst deinen Tresor auf diesem Gerät künftig schneller entsperren, mit einer PIN oder einem Passkey. Das ist freiwillig.
 setup-quick-pin = PIN einrichten
 setup-quick-passkey = Passkey einrichten
 setup-later = Später
