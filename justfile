@@ -25,6 +25,7 @@ nightly_toolchain := "nightly-2026-12-10"
 
 ext := "apps/extension"
 wasm_out := "target/wasm-pkg"
+wasm_fake_out := "target/wasm-pkg-fake"
 
 # List all recipes.
 default:
@@ -176,13 +177,34 @@ coverage:
     tools/ci/check-coverage.sh coverage/lcov.info crates/pr-i18n 85
     tools/ci/check-coverage.sh coverage/lcov.info crates/pr-crypto/src 90
     tools/ci/check-coverage.sh coverage/lcov.info crates/pr-format 90
+    tools/ci/check-coverage.sh coverage/lcov.info crates/pr-client 90
 
-# Build pr-wasm for wasm32 and generate the JS/TS bindings into target/wasm-pkg.
+# Build pr-wasm for wasm32 (release, without the fake) and generate the
+# JS/TS bindings into target/wasm-pkg; then check that no fake ships.
 wasm:
     cargo build --package pr-wasm --target wasm32-unknown-unknown --release --locked
     rm -rf {{ wasm_out }}
     wasm-bindgen --target web --out-dir {{ wasm_out }} target/wasm32-unknown-unknown/release/pr_wasm.wasm
     @ls -l {{ wasm_out }}
+    tools/ci/check-no-fake.sh {{ wasm_out }}
+
+# Build pr-wasm with the fake (feature `fake`) into target/wasm-pkg-fake, for
+# the smoke test and the example page only (ADR 0576).
+wasm-fake:
+    cargo build --package pr-wasm --target wasm32-unknown-unknown --release --locked --features fake
+    rm -rf {{ wasm_fake_out }}
+    wasm-bindgen --target web --out-dir {{ wasm_fake_out }} target/wasm32-unknown-unknown/release/pr_wasm.wasm
+    # The no-fake check must recognise the fake, or it proves nothing.
+    ! tools/ci/check-no-fake.sh {{ wasm_fake_out }} >/dev/null 2>&1
+
+# Node smoke test of the WASM bindings against the fake (ADR 0575).
+wasm-smoke: wasm-fake
+    node crates/pr-wasm/example/smoke.mjs {{ wasm_fake_out }}
+
+# The example page lists the fake vault in headless Chromium (F-04 acceptance).
+wasm-example: wasm-fake ext-install
+    cd {{ ext }} && npx playwright install chromium
+    node crates/pr-wasm/example/page-check.mjs {{ ext }}
 
 # The one entry point for test vectors (ADR 0010, tools/vectors/README.md):
 # every registered pr-vectors suite natively, as wasm32-wasip1 in Node and in
@@ -383,5 +405,5 @@ fuzz-short:
 # --- Everything CI runs -------------------------------------------------------------
 
 # Run every check CI runs. The fast repository checks come first.
-ci: reuse lint-config no-heldback npm-pins i18n design-check design-lint fmt-check lint test contract-selfcheck deny audit vet coverage simd-gate crypto-feature-gate crypto-diff crypto-timing crypto-fuzz wasm vectors ext-build ext-lint ext-typecheck ext-audit webext-audit ext-test
+ci: reuse lint-config no-heldback npm-pins i18n design-check design-lint fmt-check lint test contract-selfcheck deny audit vet coverage simd-gate crypto-feature-gate crypto-diff crypto-timing crypto-fuzz wasm wasm-smoke wasm-example vectors ext-build ext-lint ext-typecheck ext-audit webext-audit ext-test
     @echo "ci: all checks passed."
