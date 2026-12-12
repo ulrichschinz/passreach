@@ -123,7 +123,9 @@ can share one source (a subnet router, one host, a reverse proxy). Therefore:
   unknown, spent or expired token, or a token of the wrong kind) counts toward the source's
   **failure bucket**. While the source is over it, such requests get `429` instead of
   `401`. A request whose token authenticates is **never** affected by the failure bucket or
-  by any per-source limit.
+  by any per-source limit. Clients authenticate again when their session token has expired
+  by `expires_in` instead of sending it, so an honest client meets the failure bucket only
+  with a token the server dropped early.
 
 ### 1.7 Request handling and order of checks (SCR-03)
 **Requests a conforming client never sends.** A request whose method is not `GET`, `POST`,

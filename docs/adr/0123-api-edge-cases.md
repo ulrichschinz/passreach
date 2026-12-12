@@ -48,10 +48,24 @@ For the fill rules (SCR-02 rule 7): update only on a Match, a reused stored pass
 non-matching origin gives a badge-only save prompt naming the item (goal Z7), the `http`
 exception is bounded, and Related needs the same scheme and port.
 
+**Fix round 2 (critique round 2, 2026-12-12):** the save prompt is no oracle for stored
+passwords — its opening never depends on a stored-password comparison, comparisons run
+only after trusted input and change only the trusted prompt's content, and every plain-`http`
+page gets a badge-only prompt (rule `prompt-no-oracle`, SCR-02 rule 8; replaces the round-1
+opening rule and the `http` exception). `auth/*` and restore are limited only per (device
+or account, source) pair; failed token authentications fill a per-source failure bucket that
+never refuses a valid token. A page and its head come from one consistent read. A client
+loads a snapshot only on `SnapshotRequired` and checks its head against the known head; the
+outbox merges against the locally kept base. A purged item touched offline is re-created
+under a new `item_id` (rejected: carrying the highest purged revision in `SnapshotResponse`,
+more format and server state for a case the simple rule avoids). Enroll own entries are
+found by content hash among all entries of the enrolment.
+
 ## Consequences
 The mock differs from the spec in about a dozen places (list at the end of SCR-03). One
 new error code (`RangeNotSatisfiable`, 416) and one client sub-code (`CommitRevision`).
 The bootstrap chain page may be empty. Fix round 1 adds four invalid vectors (1029 invalid,
 rule stage 97), a per-invitation request hash on the server, and changes the T-03b
-expectation for lookalike submissions. Rejected: a `405` and a `415` code (a pure client
+expectation for lookalike submissions. Fix round 2 changes no vector; it changes the T-03
+expectations for typed known credentials and `http` pages (a prompt, not `none`). Rejected: a `405` and a `415` code (a pure client
 bug is `BadRequest`), and an inclusive snapshot cursor.
