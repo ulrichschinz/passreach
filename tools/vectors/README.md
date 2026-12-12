@@ -127,8 +127,10 @@ Natively such a suite would pass, so the failure shows on the WASM targets.
 
 Crates with their own target requirements or test-only features keep their
 own harness and register it as external: `pr-crypto` (C-01) needs
-`wasm32-unknown-unknown` with `getrandom`'s `wasm_js` backend (ADR 0540)
-and enables its `test-vectors` feature only in `pr-crypto-kat` (ADR 0541).
+`wasm32-unknown-unknown` with `getrandom`'s `wasm_js` backend (ADR 0540),
+enables its `test-vectors` feature only in `pr-crypto-kat` (ADR 0541) and
+its `wasm-kdf` feature only in `pr-crypto-kat` and `pr-crypto-kdf-wasm`
+(ADR 0544); it is registered (see "External harnesses").
 
 ## Registering a suite
 
@@ -212,15 +214,13 @@ runs after `pr-vectors`, in order; a failing one fails `just vectors`:
 The list starts with a `self-test` entry (`just vectors-external-selftest`,
 the example suite natively), which keeps the path exercised; keep it.
 
-**C-01 `pr-crypto`** adds at merge:
-
-```json
-{"name": "pr-crypto KATs", "recipe": "crypto-vectors", "covers": ["crates/pr-crypto/vectors/"], "why": "wasm32-unknown-unknown with getrandom wasm_js (ADR 0540), test-only test-vectors feature only in pr-crypto-kat (ADR 0541); wasm-bindgen harness on native, Node, Chromium, Firefox"},
-{"name": "pr-crypto Argon2id module", "recipe": "crypto-kdf-wasm", "covers": [], "why": "browser Argon2id module (ADR 0304, 0544): layout, KATs, residue scan"}
-```
-
-and drops its own `vectors: crypto-vectors crypto-kdf-wasm` recipe; the two
-recipes stay as they are.
+**C-01 `pr-crypto`** is registered (in `external.json` above): "pr-crypto
+KATs" (`just crypto-vectors`: the `pr-crypto-kat` harness natively, in Node,
+Chromium and Firefox, byte-identical reports; covers
+`crates/pr-crypto/vectors/`) and "pr-crypto Argon2id module"
+(`just crypto-kdf-wasm`: layout check, the Argon2id KATs, residue scan and
+error paths of `crates/pr-crypto/kdf-wasm`). pr-crypto has no recipe of its
+own named `vectors`; `just vectors` runs both.
 
 **C-02 `pr-format`** (branch `c02-pr-format`: own `just vectors` running
 `spec_vectors` and `pr-sigil`'s `vectors` test as `wasm32-wasip1` under
