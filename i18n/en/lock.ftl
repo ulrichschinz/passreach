@@ -17,6 +17,7 @@ lock-password-label = Master password
 lock-password-placeholder = Enter your master password
 lock-unlock = Unlock
 lock-unlocking = Unlocking…
+lock-empty = Enter your master password first.
 lock-alt-pin = PIN
 lock-alt-passkey = Passkey
 lock-use-password = Unlock with master password

@@ -66,3 +66,11 @@ setup-done-action = Tresor öffnen
 pair-title = Gerät hinzufügen
 pair-safety-number-intro = Vergleiche die Sicherheitsnummer auf beiden Geräten. Die Ziffern müssen genau gleich sein.
 pair-mismatch-help = Dann brich hier ab. Jemand könnte versuchen, sich als dein Gerät auszugeben.
+
+## Gerät widerrufen
+
+device-revoke-title = Gerät widerrufen
+device-revoke-body = Das Gerät verliert sofort den Zugang zu deinem Tresor. Tipp seinen Namen ein, um zu bestätigen.
+# $name – Name des Geräts, wie er in der Geräteliste steht.
+device-revoke-name = Name des Geräts: { $name }
+device-revoke-confirm = Widerrufen

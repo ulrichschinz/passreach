@@ -15,7 +15,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { I01_IDS, PENDING_IDS } from "../src/ui/text";
+import { I01_IDS } from "../src/ui/text";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const shots = resolve(here, "../../../target/pattern-book");
@@ -369,19 +369,16 @@ test("no message ID shows up as raw text in either language", async ({ page }) =
   for (const lang of ["de", "en"]) {
     await open(page, `theme=both&lang=${lang}`);
     const text = await page.locator("body").innerText();
-    const raw = [...I01_IDS, ...PENDING_IDS].filter((id) => text.includes(id));
+    const raw = I01_IDS.filter((id) => text.includes(id));
     expect(raw, lang).toEqual([]);
   }
 });
 
-test("pending IDs are exactly the ones i18n/ lacks (delete them once I-01 has them)", () => {
+test("every ID the components use is in i18n/", () => {
   const ids = (text: string) => new Set(Array.from(text.matchAll(/^([a-z][a-z0-9-]*) =/gm), (m) => m[1] ?? ""));
   for (const lang of ["de", "en"]) {
     const dir = resolve(here, "../../../i18n", lang);
     const real = ids(readdirSync(dir).map((f) => readFileSync(join(dir, f), "utf8")).join("\n"));
-    const pending = ids(readFileSync(resolve(here, `../src/patterns/pending-${lang}.ftl`), "utf8"));
     expect(I01_IDS.filter((id) => !real.has(id)), `${lang}: used I-01 IDs missing in i18n/`).toEqual([]);
-    expect([...pending].filter((id) => real.has(id)), `${lang}: pending IDs that i18n/ now has`).toEqual([]);
-    expect([...pending].sort(), `${lang}: pending file matches PENDING_IDS`).toEqual([...PENDING_IDS].sort());
   }
 });

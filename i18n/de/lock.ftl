@@ -17,6 +17,7 @@ lock-password-label = Master-Passwort
 lock-password-placeholder = Master-Passwort eingeben
 lock-unlock = Entsperren
 lock-unlocking = Wird entsperrt …
+lock-empty = Gib zuerst dein Master-Passwort ein.
 lock-alt-pin = PIN
 lock-alt-passkey = Passkey
 lock-use-password = Mit Master-Passwort entsperren

@@ -66,3 +66,11 @@ setup-done-action = Open vault
 pair-title = Add device
 pair-safety-number-intro = Compare the safety number on both devices. The digits must be exactly the same.
 pair-mismatch-help = Then stop here. Someone may be trying to pose as your device.
+
+## Revoke a device
+
+device-revoke-title = Revoke device
+device-revoke-body = The device loses access to your vault at once. Type its name to confirm.
+# $name – name of the device as shown in the device list.
+device-revoke-name = Device name: { $name }
+device-revoke-confirm = Revoke

@@ -1,6 +1,7 @@
 # 0446 — Component texts through I-01's localizer
 
-- Status: accepted (revised in the D-01 fix round after I-01 merged)
+- Status: accepted (revised in the D-01 fix round after I-01 merged; the
+  pending IDs moved into `i18n/` before the D-01 merge)
 - Date: 2026-12-12
 - Work package: D-01
 
@@ -14,13 +15,15 @@ clients (`07` §3): I-01's Fluent files and its loader, which is now merged.
   `TextContext` (`src/ui/text.ts`) and call it with I-01's message IDs
   (`popup-*`, `lock-*`, `status-*`, `conn-*`). The product UI has no
   catalogue of its own. Without a provider every text shows its ID.
-- `I01_IDS` lists the IDs used that exist in `i18n/`; `PENDING_IDS` the 35
-  the components need that I-01 does not have yet. They were requested
-  from I-01. Until they land, the pattern book alone loads
-  `src/patterns/pending-{de,en}.ftl` after the real sources. A test fails
-  when an ID in use is missing from `i18n/`, when a pending ID has arrived
-  in `i18n/` (so the pending entry gets deleted), or when the pending files
-  and `PENDING_IDS` disagree; another fails if any ID shows up as raw text.
+- `I01_IDS` lists every ID the components use; all of them are in
+  `i18n/{de,en}/*.ftl`. The 48 IDs the components needed beyond I-01's
+  first catalogue (`common-cancel`, `dialog-close`, `field-*`, `key-*`,
+  `totp-*` in `common.ftl`; `device-revoke-*` in `setup.ftl`; `lock-empty`;
+  `popup-*`; `status-untrusted-short`) were first supplied to the pattern
+  book by `src/patterns/pending-{de,en}.ftl` and moved into `i18n/`, under
+  the wording check of `just i18n`, before D-01 was merged; the pending
+  files and `PENDING_IDS` are gone. A test fails when an ID in use is
+  missing from `i18n/`; another fails if any ID shows up as raw text.
 - The pattern book's own captions (plate titles, notes, state names) live
   in `src/patterns/captions.ts`, marked as not part of the product UI and
   German only.
@@ -28,7 +31,6 @@ clients (`07` §3): I-01's Fluent files and its loader, which is now merged.
   without those marks.
 
 ## Consequences
-Once I-01 adds the pending IDs, `pending-*.ftl` is deleted and nothing else
-changes. Wording follows I-01's files, so the English texts differ from the
+Components and the pattern book load only I-01's files. Wording follows I-01's files, so the English texts differ from the
 first round's (for example "Copied. Cleared from the clipboard in 30
 seconds.").

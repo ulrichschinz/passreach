@@ -10,6 +10,7 @@ status-connected = verbunden
 status-pending = { $count } ausstehend
 status-offline = offline — Änderungen werden nachgereicht
 status-untrusted = Server-Antworten werden abgelehnt
+status-untrusted-short = Server nicht vertrauenswürdig
 status-untrusted-action = Was tun?
 status-locked = gesperrt
 status-open-diagnosis = Verbindung prüfen

@@ -246,10 +246,12 @@ fn arg_sets() -> Vec<Vec<(&'static str, Arg)>> {
         ("name", Arg::Str("Bank")),
     ];
     let numbers = |n: Arg| -> Vec<(&'static str, Arg)> {
-        ["count", "seconds", "step", "total", "min"]
-            .iter()
-            .map(|k| (*k, n))
-            .collect()
+        [
+            "count", "seconds", "step", "total", "min", "length", "position",
+        ]
+        .iter()
+        .map(|k| (*k, n))
+        .collect()
     };
     let mut sets = vec![Vec::new()];
     for n in [
