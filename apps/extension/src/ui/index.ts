@@ -15,7 +15,7 @@ export { Dialog, DialogPanel } from "./Dialog";
 export { EntryRow, EntrySection, type Relation } from "./EntryRow";
 export { Field, InputField, MASK } from "./Field";
 export { HomeSeal, type HomeSealShape } from "./HomeSeal";
-export { diffHost, HostCompared, HostName } from "./HostName";
+export { compareHosts, diffHost, diffLabels, HostCompared, HostName } from "./HostName";
 export { displayHost, hostForText, toUnicodeHost, type HostDisplay } from "./punycode";
 export { useAnswerGuard, type AnswerGuard, type OpenedBy } from "./guard";
 export { Icon, type IconName } from "./Icon";

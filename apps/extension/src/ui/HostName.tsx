@@ -30,7 +30,7 @@ function Spoken({ host, children }: { host: string; children: ComponentChildren 
   );
 }
 
-interface Run {
+export interface Run {
   text: string;
   marked: boolean;
 }
@@ -117,34 +117,40 @@ export function diffHost(a: string, b: string): [string, string, string] {
 }
 
 /**
+ * Which labels of `a` differ from `b`, and how. Hosts are compared label by
+ * label: the labels both share at the right end and at the left end are
+ * equal; of the labels in between, those of `a` that pair with one of `b`
+ * (counted from the right) get a character diff inside that pair, and those
+ * without a partner are new as a whole.
+ */
+export function diffLabels(a: readonly string[], b: readonly string[]): ({ kind: "same" } | { kind: "new" } | { kind: "changed"; parts: [string, string, string] })[] {
+  let right = 0;
+  while (right < a.length && right < b.length && a[a.length - 1 - right] === b[b.length - 1 - right]) right++;
+  let left = 0;
+  while (left < a.length - right && left < b.length - right && a[left] === b[left]) left++;
+  const shift = b.length - a.length;
+  return a.map((label, i) => {
+    if (i < left || i >= a.length - right) return { kind: "same" };
+    const j = i + shift;
+    const partner = j >= left && j < b.length - right ? b[j] : undefined;
+    if (partner === undefined) return { kind: "new" };
+    if (partner === label) return { kind: "same" };
+    return { kind: "changed", parts: diffHost(label, partner) };
+  });
+}
+
+/**
  * A hostname in full with the part that differs from `other` marked. The
- * comparison runs on the A-label forms, character by character; an IDN
- * host shown readable marks every readable label whose A-label differs and
- * adds its A-label form, marked by character, below. The mark follows the
- * labels, so the name can still break before any dot, also inside the
- * marked part.
+ * comparison runs on the A-label forms, label by label (`diffLabels`), and
+ * by character only inside a label that differs: a shared "xn--" or a dot
+ * never ties two different labels together. An IDN host shown readable
+ * marks every readable label whose own text differs and adds its A-label
+ * form, marked by character, below. The mark follows the labels, so the
+ * name can still break before any dot.
  */
 export function HostCompared({ host, other }: { host: string; other: string }) {
-  const d = displayHost(host);
-  const a = d.aLabel;
-  const [head, diff] = diffHost(a, displayHost(other).aLabel);
-  const from = head.length;
-  const to = from + diff.length;
-  let at = 0;
-  const runs = a.split(".").map((label, i) => {
-    const start = at;
-    const text = i > 0 ? `.${label}` : label;
-    at += text.length;
-    const out: Run[] = [];
-    Array.from(text).forEach((ch, k) => {
-      const m = start + k >= from && start + k < to;
-      const last = out.at(-1);
-      if (last !== undefined && last.marked === m) last.text += ch;
-      else out.push({ text: ch, marked: m });
-    });
-    return out;
-  });
-  if (d.kind !== "idn") {
+  const { runs, readable } = compareHosts(host, other);
+  if (readable === undefined) {
     return (
       <span class="pr-hostname pr-hostname--compared">
         <Spoken host={host}>
@@ -153,9 +159,6 @@ export function HostCompared({ host, other }: { host: string; other: string }) {
       </span>
     );
   }
-  // Readable and A-labels correspond one to one: a readable label is marked
-  // whole when its A-label has a marked character.
-  const readable = d.readable.split(".").map((label, i) => [{ text: i > 0 ? `.${label}` : label, marked: runs[i]?.some((r) => r.marked) ?? false }]);
   return (
     <span class="pr-hostname pr-hostname--compared pr-hostname--idn">
       <Spoken host={host}>
@@ -164,4 +167,32 @@ export function HostCompared({ host, other }: { host: string; other: string }) {
       </Spoken>
     </span>
   );
+}
+
+/**
+ * What `HostCompared` shows: the A-label line as runs per label (a label
+ * after the first carries its dot), and for an IDN host shown readable the
+ * readable labels, each marked whole or not at all.
+ */
+export function compareHosts(host: string, other: string): { runs: Run[][]; readable?: Run[][] } {
+  const d = displayHost(host);
+  const labels = d.aLabel.split(".");
+  const diff = diffLabels(labels, displayHost(other).aLabel.split("."));
+  const runs = labels.map((label, i): Run[] => {
+    const dot = i > 0 ? "." : "";
+    const how = diff[i] ?? { kind: "same" };
+    if (how.kind === "same") return [{ text: `${dot}${label}`, marked: false }];
+    if (how.kind === "new") return [{ text: `${dot}${label}`, marked: true }];
+    const [head, changed, tail] = how.parts;
+    return [
+      { text: `${dot}${head}`, marked: false },
+      { text: changed, marked: true },
+      { text: tail, marked: false },
+    ].filter((r) => r.text !== "");
+  });
+  if (d.kind !== "idn") return { runs };
+  // Readable and A-labels correspond one to one: a readable label is marked
+  // whole when its own label differs.
+  const readable = d.readable.split(".").map((label, i) => [{ text: i > 0 ? `.${label}` : label, marked: (diff[i]?.kind ?? "same") !== "same" }]);
+  return { runs, readable };
 }
