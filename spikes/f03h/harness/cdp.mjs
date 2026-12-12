@@ -64,11 +64,18 @@ class CdpTarget {
     });
   }
 
-  async key(key) {
-    const codes = { Enter: { code: "Enter", keyCode: 13, text: "\r" }, ArrowDown: { code: "ArrowDown", keyCode: 40 } };
-    const c = codes[key];
-    await this.send("Input.dispatchKeyEvent", { type: c.text ? "keyDown" : "rawKeyDown", key, code: c.code, windowsVirtualKeyCode: c.keyCode, text: c.text });
-    await this.send("Input.dispatchKeyEvent", { type: "keyUp", key, code: c.code, windowsVirtualKeyCode: c.keyCode });
+  /** A key press; mods: {shift, alt}. Letters are sent by code (KeyP etc.). */
+  async key(key, mods = {}) {
+    const codes = { Enter: { code: "Enter", keyCode: 13, text: "\r" }, ArrowDown: { code: "ArrowDown", keyCode: 40 }, ArrowUp: { code: "ArrowUp", keyCode: 38 } };
+    const c = codes[key] ?? { code: `Key${key.toUpperCase()}`, keyCode: key.toUpperCase().charCodeAt(0), text: mods.alt ? undefined : key };
+    const modifiers = (mods.alt ? 1 : 0) | (mods.shift ? 8 : 0);
+    await this.send("Input.dispatchKeyEvent", { type: c.text ? "keyDown" : "rawKeyDown", key, code: c.code, windowsVirtualKeyCode: c.keyCode, text: c.text, modifiers });
+    await this.send("Input.dispatchKeyEvent", { type: "keyUp", key, code: c.code, windowsVirtualKeyCode: c.keyCode, modifiers });
+  }
+
+  /** Types text into the focused element, one key press per character. */
+  async type(text) {
+    for (const ch of text) await this.key(ch);
   }
 
   /** A click (clickCount 1) or the second half of a double click (clickCount 2). */

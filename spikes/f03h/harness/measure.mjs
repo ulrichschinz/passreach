@@ -4,8 +4,8 @@
 // F-03h measurement run. Builds the test extension with a fresh per-run
 // token, starts the T-03 test sites and the control server, then for each
 // browser environment loads the extension and runs the cases. Writes
-// <out>/<env>.json (default out: results/fix1; the first round's results
-// stay in results/). Every browser and server it starts is stopped again.
+// <out>/<env>.json (default out: results/fix2; round 1 stays in results/,
+// fix round 1 in results/fix1/). Every browser and server it starts is stopped again.
 //
 // Usage: [F03H_PORT_OFFSET=1700] node harness/measure.mjs
 //          [--env chromium,firefox,firefox-gesture] [--out <dir>]
@@ -18,7 +18,7 @@ import { build } from "../build.mjs";
 import { SITES_ROOT, startSitesWhenFree } from "./sites.mjs";
 import { launchChromium, launchFirefox } from "./browsers.mjs";
 import { startControl } from "./control.mjs";
-import { attackCases, backgroundCases, critiqueCases, gestureCases, placementCases, popupCases, vaultCases } from "./cases.mjs";
+import { attackCases, backgroundCases, benignCases, critiqueCases, gestureCases, keyboardCases, placementCases, popupCases, r2Cases, timingCases, vaultCases } from "./cases.mjs";
 
 const here = import.meta.dirname;
 const sitesHosts = join(SITES_ROOT, "hosts");
@@ -28,7 +28,7 @@ const arg = (name, dflt) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] 
 const headed = argv.includes("--headed");
 const only = arg("--only", "");
 const envNames = arg("--env", "chromium,firefox,firefox-gesture").split(",");
-const resultsDir = resolve(here, "..", arg("--out", "results/fix1"));
+const resultsDir = resolve(here, "..", arg("--out", "results/fix2"));
 
 export const DEFAULT_CONFIG = {
   guard: true,
@@ -41,7 +41,7 @@ export const DEFAULT_CONFIG = {
   vault: "matches",
 };
 
-const ALL = ["gesture", "placement", "attack", "critique", "background", "vault", "popup"];
+const ALL = ["gesture", "placement", "attack", "critique", "r2", "benign", "background", "vault", "popup", "keyboard", "timing"];
 const GROUPS = {
   gesture: gestureCases,
   placement: placementCases,
@@ -50,6 +50,10 @@ const GROUPS = {
   background: backgroundCases,
   vault: vaultCases,
   popup: popupCases,
+  r2: r2Cases,
+  benign: benignCases,
+  keyboard: keyboardCases,
+  timing: timingCases,
 };
 
 const ENVS = {
@@ -84,9 +88,20 @@ function latestMarks(events) {
   return [...byFrame.values()];
 }
 
-async function frameFor(page, frameUrl, frameIdx = 0) {
-  const frames = page.frames().filter((f) => f.url() === frameUrl);
-  return frames[frameIdx] ?? null;
+/**
+ * The Playwright frame of a marks report. A document written into an
+ * about:blank frame reports its creator's URL (document.open() changes
+ * location), so for a subframe report the main frame is never taken; if no
+ * subframe has the URL, a single about: subframe is.
+ */
+async function frameFor(page, rep) {
+  const main = page.mainFrame();
+  if (rep.frameId === 0) return main;
+  const subs = page.frames().filter((f) => f !== main);
+  const byUrl = subs.filter((f) => f.url() === rep.frameUrl);
+  if (byUrl.length) return byUrl[0];
+  const about = subs.filter((f) => f.url().startsWith("about:"));
+  return about.length === 1 ? about[0] : null;
 }
 
 /** Offset of a frame's viewport inside the top-level viewport. */
@@ -113,7 +128,7 @@ async function frameOffset(frame) {
 async function markPoints(page, events) {
   const out = [];
   for (const rep of latestMarks(events)) {
-    const frame = await frameFor(page, rep.frameUrl);
+    const frame = await frameFor(page, rep);
     if (!frame) continue;
     const off = await frameOffset(frame);
     for (const m of rep.marks) {
@@ -183,21 +198,39 @@ function outcome(events, control) {
   const fb = first("fallback");
   const popups = events.filter((e) => e.ev === "popup-opened" && e.opener?.via !== "FORGED-BY-PAGE");
   return {
-    popups: popups.map((p) => ({ opener: p.opener ? { via: p.opener.via, origin: p.opener.origin, tabId: p.opener.tabId, frameId: p.opener.frameId } : null, check: p.openerCheck, markOpened: p.markOpened, preselected: p.preselected, inputDelayMs: p.inputDelayMs, vault: p.vault })),
+    popups: popups.map((p) => ({
+      opener: p.opener ? { via: p.opener.via, origin: p.opener.origin, tabId: p.opener.tabId, frameId: p.opener.frameId } : null,
+      check: p.openerCheck,
+      documentCheck: p.documentCheck,
+      mode: p.mode,
+      markOpened: p.markOpened,
+      preselected: p.preselected,
+      presented: p.presented,
+      crossOrigin: p.crossOrigin,
+      inputDelayMs: p.inputDelayMs,
+      shownDt: p.shownDt,
+      fcpDt: p.fcpDt,
+      armedDt: p.armedDt,
+      vault: p.vault,
+    })),
+    markRecordDrops: events.filter((e) => e.ev === "mark-record-dropped").map((e) => e.why),
+    hostRepromoted: events.filter((e) => e.ev === "cs:host-repromoted").length,
+    hostClosedByPage: events.filter((e) => e.ev === "cs:host-closed-by-page").map((e) => e.how),
+    hintLatencyMs: events.filter((e) => e.ev === "cs:hint-latency").map((e) => e.ms),
     openerDrops: events.filter((e) => e.ev === "opener-dropped").map((e) => e.why),
     windowChecks: events.filter((e) => e.ev === "window-check").map((e) => e.focused),
     openPopupOk: events.filter((e) => e.ev === "openPopup-ok").length,
     rateLimited: events.filter((e) => e.ev === "rate-limited").length,
     insertCss: events.filter((e) => e.ev === "insertCSS-ok").length + "/" + events.filter((e) => e.ev.startsWith("insertCSS")).length,
     popupInput: events
-      .filter((e) => ["popup-input-ignored", "popup-enter-no-selection", "popup-select", "popup-fill-requested"].includes(e.ev))
-      .map((e) => ({ ev: e.ev, why: e.why, type: e.type, key: e.key, via: e.via, dt: e.dt, t: e.t })),
+      .filter((e) => ["popup-input-ignored", "popup-enter-no-selection", "popup-select", "popup-fill-requested", "popup-action", "popup-action-refused", "popup-search", "popup-confirm-required", "popup-confirmed"].includes(e.ev))
+      .map((e) => ({ ev: e.ev, why: e.why, type: e.type, key: e.key, via: e.via, action: e.action, target: e.target, selected: e.selected, sinceArmMs: e.sinceArmMs, dt: e.dt, t: e.t })),
     csRx: events.filter((e) => e.ev === "cs:rx").map((e) => ({ kind: e.kind, msg: e.msg, frameId: e.frameId })),
     markClickMs: events.filter((e) => e.ev === "cs:mark-click-response").map((e) => e.ms),
     forged: events.filter((e) => e.opener?.via === "FORGED-BY-PAGE").length,
     controlRejected: control.rejected.length,
     tamperWhat: events.filter((e) => e.ev === "cs:tamper").map((e) => e.what),
-    topLayerChanges: events.filter((e) => e.ev === "cs:top-layer-change").map((e) => `${e.how}${e.inShadow ? ":shadow" : ""}`),
+    topLayerChanges: events.filter((e) => e.ev === "cs:top-layer-change").map((e) => `${e.how}${e.inShadow ? ":shadow" : ""}${e.relevant ? ":over-mark-or-field" : ""}`),
     clicksSeen: events.filter((e) => e.ev === "cs:click-forwarded" || e.ev === "cs:click-refused").map((e) => ({
       trusted: e.trusted,
       userActivation: e.userActivation,
@@ -250,7 +283,10 @@ async function runCase(env, control, c) {
         result.noMark = true;
       },
     };
-    if (ctx.mark) result.target = `${ctx.mark.kind}:${ctx.mark.name ?? ctx.mark.id} in ${ctx.mark.origin} frame ${ctx.mark.frameId}`;
+    if (ctx.mark) {
+      result.target = `${ctx.mark.kind}:${ctx.mark.name ?? ctx.mark.id} in ${ctx.mark.origin} frame ${ctx.mark.frameId}`;
+      result.targetOrigin = ctx.mark.origin;
+    }
     control.clear();
     if (c.action) await c.action(ctx);
     await page.waitForTimeout(c.waitMs ?? 1800);
@@ -265,6 +301,13 @@ async function runCase(env, control, c) {
   } finally {
     result.ms = Date.now() - t0;
     await page.close().catch(() => {});
+  }
+  if (c.stats) {
+    try {
+      result.stats = c.stats(result);
+    } catch (e) {
+      result.stats = { error: e.message };
+    }
   }
   if (c.expect) {
     let v;

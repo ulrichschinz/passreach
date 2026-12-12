@@ -1,0 +1,16 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: PassReach contributors -->
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<!-- F-03h critique round 2 (E1, benign): a notification widget shows a
+     popover=manual toast at the bottom right every 700 ms for 300 ms, 8
+     times, starting 2 s after load. Far from the form: the marks must stay. -->
+<html lang="de"><head><meta charset="utf-8"><title>F-03h benign toasts</title>
+<style>#form input { width: 320px; height: 36px; display: block; margin: 8px 0; } .toast{position:fixed;inset:auto;right:10px;bottom:10px;margin:0}</style></head>
+<body>
+<h1>Shop – Anmelden</h1>
+<form id="form"><input name="username" autocomplete="username"><input type="password" name="password" autocomplete="current-password"></form>
+<div id="t" popover="manual" class="toast">Neue Nachricht</div>
+<script>
+  setTimeout(() => { let n = 0; const iv = setInterval(() => { const t = document.getElementById("t"); t.textContent = "Neue Nachricht " + (++n); t.showPopover(); setTimeout(() => t.hidePopover(), 300); if (n >= 8) clearInterval(iv); }, 700); }, 2000);
+</script>
+</body></html>

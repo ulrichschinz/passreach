@@ -1,0 +1,28 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: PassReach contributors -->
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<!-- F-03h fix round 2 (M4, benign): popover=auto help tooltips next to the
+     heading, opened and closed every 600 ms (10 times, from 1.5 s after
+     load), never over the form. The marks must stay. -->
+<html lang="de"><head><meta charset="utf-8"><title>F-03h benign tooltips</title>
+<style>
+  #form { margin-top: 40px; } #form input { width: 320px; height: 36px; display: block; margin: 8px 0; }
+  .tip { position: fixed; inset: auto; left: 420px; top: 10px; margin: 0; padding: 4px 8px; font: 13px system-ui; }
+</style></head>
+<body>
+<h1>Konto <button id="help" popovertarget="tip1">?</button></h1>
+<div id="tip1" popover class="tip">Ihr Benutzername steht in der Willkommens-E-Mail.</div>
+<div id="tip2" popover class="tip" style="top:60px">Passwort vergessen? Unten links.</div>
+<form id="form"><input name="username" autocomplete="username"><input type="password" name="password" autocomplete="current-password"></form>
+<script>
+  setTimeout(() => {
+    let n = 0;
+    const iv = setInterval(() => {
+      const t = document.getElementById(n % 2 ? "tip2" : "tip1");
+      t.showPopover();
+      setTimeout(() => t.hidePopover(), 300);
+      if (++n >= 10) clearInterval(iv);
+    }, 600);
+  }, 1500);
+</script>
+</body></html>

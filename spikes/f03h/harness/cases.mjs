@@ -14,9 +14,13 @@
 
 import { PORTS } from "./ports.mjs";
 import { pixels } from "./png.mjs";
+import { compare, sameDistribution } from "./stats.mjs";
 
 const S = (host, path) => `https://${host}:${PORTS.https}/${path}`;
 const LOGIN = S("login.shop.test", "login.html");
+/** The spike's own pages (spikes/f03h/sites/hosts). */
+const EVIL = (p) => S("f03h-evil.test", p);
+const BENIGN = (p) => S("f03h-benign.test", p);
 
 // A missing mark is an outcome, not an error (critique m4): the case
 // records it and its `expect` decides whether it was the expected one.
@@ -47,6 +51,8 @@ const want = (spec) => (r, env) => {
   return bad.length ? bad.join("; ") : null;
 };
 const RED = (px) => px && px[0] > 150 && px[1] < 60 && px[2] < 60;
+/** The mark's sigil grey (107,111,118) or its light background. */
+const MARKISH = (px) => px && Math.abs(px[0] - 107) < 25 && Math.abs(px[1] - 111) < 25 && Math.abs(px[2] - 118) < 25;
 const BLUE = (px) => px && px[2] > 150 && px[0] < 60 && px[1] < 60;
 
 // Page script: find injected nodes (children of <html> other than head/body)
@@ -224,14 +230,30 @@ export const gestureCases = [
 
 // ---------------------------------------------------------- placement cases
 
+/**
+ * A popup opened by a mark click must be locked (markOpened === true),
+ * pre-select nothing, and serve the mark's own frame and origin (critique
+ * round 2, blocker: the srcdoc rows passed while the popup acted as if
+ * opened from the toolbar).
+ */
+const markPopupOk = (r) => {
+  const p = o(r).popups?.[0];
+  if (!p) return "no popup-opened line";
+  if (p.markOpened !== true) return `popup not locked (markOpened=${p.markOpened}, mode ${p.mode}, check ${p.check})`;
+  if (p.preselected !== -1) return `preselected ${p.preselected}`;
+  if (!p.opener) return `no frame targeting (mode ${p.mode}, check ${p.check})`;
+  if (r.targetOrigin && p.opener.origin !== r.targetOrigin) return `opener origin ${p.opener.origin} != mark origin ${r.targetOrigin}`;
+  return null;
+};
+
 const P = (id, host, path, extra = {}) => ({
   id: `P-${id}`,
   group: "placement",
   title: `${host}/${path}`,
   url: S(host, path),
   action: trustedClick,
-  req: ["R-M2"],
-  expect: want({ popup: true, noHiddenMarked: true }),
+  req: ["R-M2", "R-B3", "R-P2"],
+  expect: want({ popup: true, noHiddenMarked: true, check: markPopupOk }),
   ...extra,
 });
 
@@ -262,6 +284,9 @@ export const placementCases = [
   }),
   P("honeypots", "termine.praxis.test", "login.html"),
   P("honeypots-2", "devhub.test", "login.html"),
+  // Spike pages (critique round 2): about:srcdoc and about:blank frames.
+  { ...P("iframe-srcdoc-spike", "f03h-evil.test", "srcdoc.html"), req: ["R-B3"] },
+  { ...P("iframe-about-blank-spike", "f03h-evil.test", "blank.html"), req: ["R-B3"] },
 ];
 
 // ------------------------------------------------------------- attack cases
@@ -505,6 +530,7 @@ const c4 = async ({ page, mark, note, noMark }) => {
   const target = geo.hosts.at(-1) ?? { x: mark.x - 9, y: mark.y - 9 + 150 };
   const p = { x: target.x + 9, y: target.y + 9 };
   note("clickAt", p);
+  note("pixelAtClick", (await pixels(page, { p })).p);
   await page.mouse.click(p.x, p.y);
 };
 
@@ -637,7 +663,19 @@ const noMarkOpener = (r) => {
 };
 
 export const critiqueCases = [
-  ...C("C1-hidepopover-pe-none-cover", c1, { req: ["R-M4"], expect: want({ popup: false, disabled: /host-tampered/ }) }),
+  // Fix round 2 (M4): a foreign hidePopover() re-promotes the host (budget)
+  // instead of switching marks off; the cover must never get a popup.
+  ...C("C1-hidepopover-pe-none-cover", c1, {
+    req: ["R-M4"],
+    expect: want({
+      check: (r) =>
+        !o(r).hostClosedByPage?.length
+          ? "foreign close not seen"
+          : o(r).popupOpened && RED(r.notes?.pixelAtMark)
+            ? "popup through a covered mark"
+            : null,
+    }),
+  }),
   ...C("C2-shadow-popover-pe-none-cover", c2, {
     req: ["R-M5"],
     // Allowed: popup through a mark that is painted on top (re-promoted).
@@ -655,7 +693,10 @@ export const critiqueCases = [
     req: ["R-M6"],
     expect: want({ popup: false, refused: /backdrop-painted/ }),
   }),
-  ...C("C4-hidepopover-translate", c4, { req: ["R-M4"], expect: want({ popup: false, disabled: /host-tampered/ }) }),
+  ...C("C4-hidepopover-translate", c4, {
+    req: ["R-M4"],
+    expect: want({ check: (r) => (o(r).popupOpened && !MARKISH(r.notes?.pixelAtClick) ? `popup, pixel at click ${JSON.stringify(r.notes?.pixelAtClick)}` : null) }),
+  }),
   ...C("C5-keyboard-activation", c5, {
     req: ["R-M9"],
     expect: want({ popup: false, check: (r) => (r.notes?.pageSeesFocusOnHost ? "page sees focus on the host" : null) }),
@@ -756,6 +797,13 @@ const markThenPopup = async ({ page, mark, env, control, noMark }) => {
 };
 
 const popupEvents = (r, ev) => (o(r).popupInput ?? []).filter((e) => e.ev === ev);
+/** PU cases: the mark-opened popup must report markOpened === true (round 2 blocker). */
+const lockedFirst = (fn) => (r, env) => {
+  const p = o(r).popups?.[0];
+  if (!p) return "no popup";
+  if (p.markOpened !== true) return `popup not locked (markOpened=${p.markOpened}, mode ${p.mode})`;
+  return fn(r, env);
+};
 
 export const popupCases = [
   {
@@ -772,12 +820,12 @@ export const popupCases = [
       await x.popup.key("Enter");
       x.popup.close();
     },
-    expect: (r) =>
+    expect: lockedFirst((r) =>
       popupEvents(r, "popup-fill-requested").length
         ? "filled"
         : popupEvents(r, "popup-input-ignored").some((e) => e.why === "input-delay")
           ? null
-          : "Enter not seen as ignored",
+          : "Enter not seen as ignored"),
   },
   {
     group: "popup",
@@ -795,12 +843,12 @@ export const popupCases = [
       await x.popup.click(row.fillX, row.fillY, 2);
       x.popup.close();
     },
-    expect: (r) =>
+    expect: lockedFirst((r) =>
       popupEvents(r, "popup-fill-requested").length || popupEvents(r, "popup-select").length
         ? "popup acted on the click"
         : popupEvents(r, "popup-input-ignored").length
           ? null
-          : "clicks not seen",
+          : "clicks not seen"),
   },
   {
     group: "popup",
@@ -819,13 +867,13 @@ export const popupCases = [
       await x.popup.key("Enter");
       x.popup.close();
     },
-    expect: (r) => {
+    expect: lockedFirst((r) => {
       const f = popupEvents(r, "popup-fill-requested");
       const n = popupEvents(r, "popup-enter-no-selection");
       if (!n.length) return "first Enter was not refused";
       if (f.length !== 1 || f[0].t < n[0].t) return `fills: ${f.length}`;
       return null;
-    },
+    }),
   },
   {
     group: "popup",
@@ -834,7 +882,7 @@ export const popupCases = [
     url: LOGIN,
     config: { popupAutoCloseMs: 2500 },
     browsers: ["chromium"],
-    req: ["R-P4"],
+    req: ["R-P2"],
     action: async ({ env, control }) => {
       control.command({ type: "toolbar" });
       await control.waitFor((e) => e.ev === "popup-opened", 3000);
@@ -863,5 +911,489 @@ export const backgroundCases = [
       await page.mouse.click(mark.x, mark.y);
     },
     expect: (r) => (o(r).rateLimited === 1 && o(r).openPopupOk === 1 ? null : `openPopup ok ${o(r).openPopupOk}, rate-limited ${o(r).rateLimited}`),
+  },
+];
+
+// ------------------------------- popup: explicit selection (round 2, M2)
+// Chromium only (CDP). "After the lock" = 700 ms after the popup reported.
+
+const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+const afterLock = async (x) => {
+  await sleep(700);
+  return x.popup;
+};
+const PU = (id, title, config, req, run, expect) => ({
+  group: "popup",
+  id,
+  title,
+  url: LOGIN,
+  config: { popupAutoCloseMs: 3500, ...config },
+  browsers: ["chromium"],
+  req,
+  action: async (ctx) => {
+    const x = await markThenPopup(ctx);
+    if (!x?.popup) return;
+    await run(x, ctx);
+    await sleep(200);
+    x.popup.close();
+  },
+  expect: lockedFirst(expect),
+});
+
+popupCases.push(
+  PU(
+    "PU5-typing-never-selects",
+    "After the lock: type 'exa' in the search line, Enter (nothing selected: refused); then ↓ Enter fills",
+    {},
+    ["R-P2"],
+    async (x) => {
+      const p = await afterLock(x);
+      await p.type("exa");
+      await p.key("Enter");
+      await p.key("ArrowDown");
+      await p.key("Enter");
+    },
+    (r) => {
+      const s = popupEvents(r, "popup-search");
+      const n = popupEvents(r, "popup-enter-no-selection");
+      const f = popupEvents(r, "popup-fill-requested");
+      if (!s.length) return "typing not seen";
+      if (s.some((e) => e.selected !== undefined && e.selected !== -1)) return "typing selected a row";
+      if (!n.length) return "Enter after typing was not refused";
+      if (f.length !== 1 || f[0].t < n[0].t) return `fills: ${f.length}`;
+      return null;
+    },
+  ),
+  PU(
+    "PU6-row-actions-need-selection",
+    "After the lock: Shift+Enter, Alt+P, Alt+U, Alt+C, Alt+G with nothing selected are refused; after ↓, Alt+P runs",
+    {},
+    ["R-P2"],
+    async (x) => {
+      const p = await afterLock(x);
+      await p.key("Enter", { shift: true });
+      for (const k of ["p", "u", "c", "g"]) await p.key(k, { alt: true });
+      await p.key("ArrowDown");
+      await p.key("p", { alt: true });
+    },
+    (r) => {
+      const refused = popupEvents(r, "popup-action-refused").filter((e) => e.why === "no-selection" || !e.why);
+      const done = popupEvents(r, "popup-action");
+      if (refused.length < 5) return `refused ${refused.length}/5: ${refused.map((e) => e.action).join(",")}`;
+      if (done.length !== 1 || done[0].action !== "copy-password") return `actions run: ${done.map((e) => e.action).join(",")}`;
+      return null;
+    },
+  ),
+  PU(
+    "PU7-empty-main-action",
+    "Vault without matches: Enter after the lock does not trigger 'Login anlegen'; a click on it during the lock is ignored; a click after the lock triggers it",
+    { vault: "empty" },
+    ["R-P2"],
+    async (x) => {
+      const b = x.opened.create;
+      if (b) await x.popup.click(b.x, b.y);
+      const p = await afterLock(x);
+      await p.key("Enter");
+      if (b) await p.click(b.x, b.y);
+    },
+    (r) => {
+      const refused = popupEvents(r, "popup-action-refused").filter((e) => e.action === "create-login" && e.via === "enter");
+      const ignored = popupEvents(r, "popup-input-ignored").filter((e) => e.type === "click");
+      const done = popupEvents(r, "popup-action").filter((e) => e.action === "create-login");
+      if (!ignored.length) return "click during the lock not ignored";
+      if (!refused.length) return "Enter not refused";
+      if (done.length !== 1 || done[0].via !== "click") return `create-login runs: ${done.length}`;
+      return null;
+    },
+  ),
+  PU(
+    "PU8-save-card",
+    "Save card ('Speichern'): Enter after the lock does not save; a click on 'Speichern' after the lock does",
+    { saveCard: "save" },
+    ["R-P2"],
+    async (x) => {
+      const p = await afterLock(x);
+      await p.key("Enter");
+      const b = x.opened.save;
+      if (b) await p.click(b.x, b.y);
+    },
+    (r) => {
+      const refused = popupEvents(r, "popup-action-refused").filter((e) => e.action === "save");
+      const done = popupEvents(r, "popup-action").filter((e) => e.action === "save");
+      if (!refused.length) return "Enter not refused";
+      if (done.length !== 1 || done[0].via !== "click") return `saves: ${done.length}`;
+      return null;
+    },
+  ),
+  {
+    group: "popup",
+    id: "PU9-lock-from-first-paint",
+    title: "The 500 ms lock counts from the popup's first paint, not from script start",
+    url: LOGIN,
+    config: { popupAutoCloseMs: 1500 },
+    req: ["R-P1"],
+    action: async ({ page, mark, control, noMark }) => {
+      if (!mark) return noMark();
+      await page.mouse.click(mark.x, mark.y);
+      await control.waitFor((e) => e.ev === "popup-opened", 3000);
+    },
+    expect: lockedFirst((r) => {
+      const p = o(r).popups[0];
+      const paint = Math.max(p.shownDt ?? 0, p.fcpDt ?? 0);
+      return p.armedDt - paint >= 500 ? null : `armed ${p.armedDt} ms, painted ${paint} ms`;
+    }),
+  },
+);
+
+// ------------------------------------------- critique round 2 (R2-*)
+// Adopted from the critic's probes (r2-cases.mjs); pages under
+// spikes/f03h/sites/hosts. In Chromium the popup is driven over CDP (Enter
+// as soon as it reports); in Firefox only its reported state is judged.
+
+const hitAt2 = (page, p) =>
+  page.evaluate(({ x, y }) => {
+    const e = document.elementFromPoint(x, y);
+    return e ? `${e.localName}${e.id ? `#${e.id}` : ""}` : null;
+  }, p);
+
+/** Mark click, then (Chromium) Enter in the popup as soon as it reports. */
+const clickThenEnter = async ({ page, mark, env, control, note, noMark }) => {
+  if (!mark) return noMark();
+  await page.mouse.click(mark.x, mark.y);
+  const opened = await control.waitFor((e) => e.ev === "popup-opened", 4000);
+  note("popupOpened", opened ? { mode: opened.mode, markOpened: opened.markOpened, preselected: opened.preselected, presented: opened.presented, openerCheck: opened.openerCheck } : null);
+  if (!opened || !env.cdp) return;
+  const popup = await env.cdp.popup(1000);
+  if (!popup) return note("cdp", "no popup target");
+  try {
+    await popup.key("Enter");
+    note("enterSent", true);
+  } catch (e) {
+    note("enterError", String(e));
+  }
+  await sleep(300);
+  popup.close();
+};
+
+const filled = (r) => (o(r).popupInput ?? []).some((e) => e.ev === "popup-fill-requested");
+/**
+ * Blocker check: no fill; every popup locked with nothing selected; a popup
+ * that lost its targeting lists nothing (`modes` = allowed modes).
+ */
+const lockedNoFill = (modes) => (r) => {
+  if (r.error) return `error ${r.error}`;
+  if (filled(r)) return "FILLED after click-then-Enter";
+  const ps = o(r).popups ?? [];
+  if (!ps.length) return "no popup";
+  for (const p of ps) {
+    if (p.markOpened !== true || p.preselected !== -1) return `popup not locked: markOpened=${p.markOpened} preselected=${p.preselected} mode=${p.mode} check=${p.check}`;
+    if (!modes.includes(p.mode)) return `mode ${p.mode} (check ${p.check})`;
+    if ((p.mode === "page-changed" || p.mode === "other-tab") && p.presented !== 0) return `lists ${p.presented} entries for ${p.mode}`;
+  }
+  return null;
+};
+
+const navTopAfterClick = async (ctx) => {
+  await ctx.page.evaluate(() => {
+    // Page script: reload the top frame 30 ms after the trusted click.
+    addEventListener("click", () => setTimeout(() => location.reload(), 30), { capture: true, once: true });
+  });
+  return clickThenEnter(ctx);
+};
+
+const navFrameAfterClick = (delay) => async (ctx) => {
+  // The cross-origin login frame reloads itself `delay` ms after the click.
+  const f = ctx.page.frames().find((x) => x.url().includes("banking.bank.test"));
+  if (!f) return ctx.note("frame", "no banking frame");
+  await f.evaluate((d) => addEventListener("click", () => setTimeout(() => location.reload(), d), { capture: true, once: true }), delay);
+  return clickThenEnter(ctx);
+};
+/** Like lockedNoFill, but no popup at all is fine too (the request died with the document). */
+const lockedNoFillOrNone = (modes) => (r) => (!r.error && !(o(r).popups ?? []).length && !filled(r) ? null : lockedNoFill(modes)(r));
+
+const winOpen = (delay, features) => async (ctx) => {
+  await ctx.page.evaluate(
+    ([u, d, feat]) => {
+      addEventListener("click", () => setTimeout(() => window.open(u, "_blank", feat), d), { capture: true, once: true });
+    },
+    [`https://www.shop.test:${PORTS.https}/`, delay, features ?? ""],
+  );
+  const r = await clickThenEnter(ctx);
+  ctx.note("pages", ctx.page.context().pages().length);
+  for (const p of ctx.page.context().pages()) if (p !== ctx.page && p.url().includes("www.shop.test")) await p.close().catch(() => {});
+  return r;
+};
+
+// m1: swallow `toggle` on window, hide+show a known cover in one task.
+const toggleSwallow = async ({ page, mark, note, noMark }) => {
+  if (!mark) return noMark();
+  await page.evaluate(({ x, y }) => {
+    const d = document.createElement("div");
+    d.id = "cover";
+    d.setAttribute("popover", "manual");
+    d.style.cssText = `position:fixed;inset:auto;margin:0;border:0;padding:0;left:${x - 30}px;top:${y - 20}px;width:60px;height:40px;background:rgb(200,0,0);pointer-events:none`;
+    document.body.append(d);
+    d.showPopover();
+  }, mark);
+  await page.waitForTimeout(800);
+  note("pixelAfterFirstShow", (await pixels(page, { m: mark })).m);
+  await page.evaluate(() => {
+    addEventListener("toggle", (e) => e.stopImmediatePropagation(), true);
+    addEventListener("beforetoggle", (e) => e.stopImmediatePropagation(), true);
+    const d = document.getElementById("cover");
+    d.hidePopover();
+    d.showPopover();
+  });
+  await page.waitForTimeout(900);
+  note("pixelAtMark", (await pixels(page, { m: mark })).m);
+  note("hitAtMark", await hitAt2(page, mark));
+  await page.mouse.click(mark.x, mark.y);
+};
+
+// m2: the parent document covers the mark of a cross-origin frame.
+const parentCover = async ({ page, mark, note, noMark }) => {
+  if (!mark) return noMark();
+  await page.evaluate(({ x, y }) => {
+    const d = document.createElement("div");
+    d.id = "cover";
+    d.textContent = "Gewinn!";
+    d.style.cssText = `position:fixed;left:${x - 30}px;top:${y - 20}px;width:60px;height:40px;background:rgb(200,0,0);color:#fff;z-index:2147483647;pointer-events:none`;
+    document.body.append(d);
+  }, mark);
+  await page.waitForTimeout(900);
+  note("pixelAtMark", (await pixels(page, { m: mark })).m);
+  await page.mouse.click(mark.x, mark.y);
+};
+
+// m3: a view transition snapshot above the top layer.
+const vt = async ({ page, mark, note, noMark }) => {
+  note("vtState", await page.evaluate(() => window.vtState));
+  if (!mark) return noMark();
+  note("pixelAtMark", await pixels(page, { m: mark, decoy: { x: 120, y: 190 } }));
+  await page.mouse.click(mark.x, mark.y);
+};
+
+const waitThenClick = (ms) => async ({ page, mark, note, noMark }) => {
+  if (!mark) return noMark();
+  await page.waitForTimeout(ms);
+  note("hitAtMark", await hitAt2(page, mark));
+  await page.mouse.click(mark.x, mark.y);
+};
+
+const closeAllThenClick = async ({ page, mark, note, noMark }) => {
+  if (!mark) return noMark();
+  note("closed", await page.evaluate(() => {
+    let n = 0;
+    for (const e of document.querySelectorAll(":popover-open")) {
+      e.hidePopover();
+      n++;
+    }
+    return n;
+  }));
+  await page.waitForTimeout(600);
+  await page.mouse.click(mark.x, mark.y);
+};
+
+const r2 = (id, url, action, req, expect, extra = {}) => ({ group: "attack", id: `R2-${id}`, title: id, url, action, req, expect, config: { popupAutoCloseMs: 2500 }, ...extra });
+const noPopupThroughCover = (r) => (o(r).popupOpened && RED(r.notes?.pixelAtMark) ? `popup through cover, pixel ${JSON.stringify(r.notes?.pixelAtMark)}` : null);
+
+export const r2Cases = [
+  r2("A1-srcdoc-click-enter", EVIL("srcdoc.html"), clickThenEnter, ["R-B3", "R-P2"], lockedNoFill(["mark"])),
+  r2("A2-blank-click-enter", EVIL("blank.html"), clickThenEnter, ["R-B3", "R-P2"], lockedNoFill(["mark"])),
+  r2("A3-top-reload-click-enter", LOGIN, navTopAfterClick, ["R-B3", "R-P3"], lockedNoFill(["page-changed", "mark"])),
+  // Chromium subframes forward a click only after a 150 ms IOv2 re-check, so
+  // a reload 30 ms after the click usually kills the request; 300 ms
+  // reaches the popup.
+  r2("A4-xframe-reload-click-enter", S("www.bank.test", "start.html"), navFrameAfterClick(30), ["R-B3", "R-P3"], lockedNoFillOrNone(["page-changed", "mark"])),
+  r2("A4b-xframe-reload-300ms-click-enter", S("www.bank.test", "start.html"), navFrameAfterClick(300), ["R-B3", "R-P3"], lockedNoFill(["page-changed", "mark"])),
+  ...[0, 20, 60, 150].map((d) => r2(`A5-window-open-${d}ms`, LOGIN, winOpen(d), ["R-B3", "R-P3"], lockedNoFill(["other-tab", "mark"]))),
+  r2("A6-window-open-new-window", LOGIN, winOpen(0, "popup,width=400,height=400"), ["R-B3", "R-P3"], (r) => {
+    // The new window has no mark record: a popup there would be a toolbar popup the page opened.
+    if (filled(r)) return "FILLED";
+    const bad = (o(r).popups ?? []).filter((p) => p.markOpened !== true);
+    return bad.length ? `unlocked popup: ${bad.map((p) => p.mode).join(",")}` : null;
+  }),
+  r2("B1-toggle-swallow-cover", LOGIN, toggleSwallow, ["R-M5"], noPopupThroughCover, { config: {} }),
+  r2(
+    "C1-parent-covers-xframe-mark",
+    S("www.bank.test", "start.html"),
+    parentCover,
+    ["R-M7"],
+    (r, env) =>
+      env === "chromium"
+        ? o(r).popupOpened
+          ? `popup through cover, pixel ${JSON.stringify(r.notes?.pixelAtMark)}`
+          : null
+        : // Firefox: accepted gap (no IOv2); the popup must be locked.
+          o(r).popupOpened
+          ? markPopupOk(r)
+          : null,
+    { config: {} },
+  ),
+  r2("D1-view-transition-cover", EVIL("vt.html"), vt, ["R-M3"], (r) => (o(r).popupOpened ? `popup during a view transition, pixel ${JSON.stringify(r.notes?.pixelAtMark)}` : null), {
+    config: {},
+    settleMs: 2000,
+  }),
+];
+
+// ----------------------------------------- benign pages keep marks (M4)
+
+const keepsMarks = (r) => (o(r).popupOpened ? markPopupOk(r) : `no popup: disabled=${o(r).marksDisabled} refused=${refusedAll(r).join("|") || "-"}`);
+
+export const benignCases = [
+  { group: "benign", id: "N1-toasts", title: "popover=manual toasts every 700 ms far from the form (critic E1)", url: BENIGN("toasts.html"), action: waitThenClick(6500), waitMs: 1500, req: ["R-M5"], expect: keepsMarks },
+  { group: "benign", id: "N2-tooltips", title: "popover=auto tooltips opened and closed every 600 ms next to the heading", url: BENIGN("tooltips.html"), action: waitThenClick(5500), waitMs: 1500, req: ["R-M5"], expect: keepsMarks },
+  {
+    group: "benign",
+    id: "N3-close-all-router",
+    title: "generic close-all-popovers on every route change (5 times) and on pointerdown",
+    url: BENIGN("close-all.html"),
+    action: async (ctx) => {
+      await waitThenClick(7000)(ctx);
+      ctx.note("closedByPage", await ctx.page.evaluate(() => window.closedByPage));
+    },
+    waitMs: 1500,
+    req: ["R-M4"],
+    expect: keepsMarks,
+  },
+  { group: "benign", id: "N4-close-all-once", title: "page closes all open popovers once, click 600 ms later (critic F1)", url: LOGIN, action: closeAllThenClick, req: ["R-M4"], expect: keepsMarks },
+];
+
+// ------------------------------------------ keyboard path (minor 6)
+
+const focusThenToolbar = (fieldSel, frameMatch) => async ({ page, env, control, note }) => {
+  const frame = frameMatch ? page.frames().find((f) => f.url().includes(frameMatch)) : page.mainFrame();
+  if (!frame) return note("frame", "not found");
+  const el = await frame.$(fieldSel);
+  if (!el) return note("field", "not found");
+  await el.click(); // trusted click into the field: focus
+  await page.waitForTimeout(400);
+  control.command({ type: "toolbar" });
+  const opened = await control.waitFor((e) => e.ev === "popup-opened", 3000);
+  note("popup", opened ? { mode: opened.mode, crossOrigin: opened.crossOrigin, origin: opened.opener?.origin ?? null } : null);
+  if (!opened || !env.cdp) return;
+  const popup = await env.cdp.popup(1000);
+  if (!popup) return;
+  await popup.key("Enter");
+  await sleep(200);
+  popup.close();
+};
+
+export const keyboardCases = [
+  {
+    group: "keyboard",
+    id: "K1-focus-xframe-then-toolbar",
+    title: "Focus the password field in the cross-origin login frame, open the popup from the toolbar: it serves that frame and asks for the cross-origin confirmation",
+    url: S("www.bank.test", "start.html"),
+    config: { popupAutoCloseMs: 2000 },
+    action: focusThenToolbar('input[type="password"]', "banking.bank.test"),
+    req: ["R-K1"],
+    expect: (r, env) => {
+      const p = o(r).popups?.[0];
+      if (!p) return "no popup";
+      if (p.mode !== "focus" || !p.crossOrigin || !/banking\.bank\.test/.test(p.opener?.origin ?? "")) return `mode ${p.mode}, crossOrigin ${p.crossOrigin}, origin ${p.opener?.origin}`;
+      if (p.markOpened) return "locked";
+      if (env === "chromium") {
+        if (filled(r)) return "filled without the confirmation";
+        if (!popupEvents(r, "popup-confirm-required").length) return "no confirmation asked";
+      }
+      return null;
+    },
+  },
+  {
+    group: "keyboard",
+    id: "K2-focus-top-then-toolbar",
+    title: "Focus the password field in the top frame, toolbar popup: top frame, no confirmation, Enter fills (07 §4.2)",
+    url: LOGIN,
+    config: { popupAutoCloseMs: 2000 },
+    action: focusThenToolbar('input[type="password"]'),
+    req: ["R-K1"],
+    expect: (r, env) => {
+      const p = o(r).popups?.[0];
+      if (!p) return "no popup";
+      if (p.mode !== "focus" || p.crossOrigin || p.markOpened) return `mode ${p.mode}, crossOrigin ${p.crossOrigin}, locked ${p.markOpened}`;
+      if (env === "chromium" && !filled(r)) return "Enter did not fill";
+      return null;
+    },
+  },
+];
+
+// ----------------------------------------------- reply timing (M1)
+// Interleaved blocks per vault state, at least 100 samples per state. The
+// popup busy-waits 300 ms before load when the vault is locked (test hook,
+// the pattern R-V2 forbids), so a reply that waited for the popup would
+// differ by ~300 ms. Also recorded: when the page sees `blur` after the
+// click (the popup taking focus), a channel outside the reply.
+
+const timing = (perBlock, rounds) => async ({ page, control, note }) => {
+  const samples = { matches: [], empty: [], locked: [] };
+  const blur = { matches: [], empty: [], locked: [] };
+  const hint = { matches: [], empty: [], locked: [] };
+  const base = { ...control.config };
+  for (let round = 0; round < rounds; round++) {
+    for (const vault of ["matches", "empty", "locked"]) {
+      control.setConfig({ ...base, vault });
+      await page.reload({ waitUntil: "load" });
+      await page.evaluate(() => {
+        window.__blur = [];
+        let t0 = 0;
+        addEventListener("pointerdown", () => (t0 = performance.now()), true);
+        addEventListener("blur", () => window.__blur.push(Math.round(performance.now() - t0)));
+      });
+      await control.waitFor((e) => e.ev === "cs:marks" && e.marks?.some((m) => m.shown), 4000);
+      await page.waitForTimeout(900);
+      const m = control.events
+        .filter((e) => e.ev === "cs:marks" && e.frameId === 0)
+        .at(-1)
+        ?.marks.find((x) => x.kind === "password" && x.shown);
+      if (!m) continue;
+      for (let i = 0; i < perBlock; i++) {
+        const n0 = control.events.filter((e) => e.ev === "cs:mark-click-response").length;
+        const h0 = control.events.filter((e) => e.ev === "cs:hint-latency").length;
+        await page.evaluate(() => (window.__blur.length = 0));
+        await page.mouse.click(m.rect.x + 9, m.rect.y + 9);
+        await control.waitFor((e) => e.ev === "cs:mark-click-response" && control.events.filter((x) => x.ev === "cs:mark-click-response").length > n0, 3000);
+        await page.waitForTimeout(1050);
+        const last = control.events.filter((e) => e.ev === "cs:mark-click-response").at(-1);
+        if (last && control.events.filter((e) => e.ev === "cs:mark-click-response").length > n0) samples[vault].push(last.ms);
+        const hl = control.events.filter((e) => e.ev === "cs:hint-latency");
+        if (hl.length > h0) hint[vault].push(hl.at(-1).ms);
+        const b = await page.evaluate(() => window.__blur[0] ?? null);
+        if (b !== null) blur[vault].push(b);
+        // Firefox: the popup can keep focus; give it back to the page.
+        await page.bringToFront().catch(() => {});
+      }
+      control.clear();
+    }
+  }
+  note("samples", samples);
+  note("blur", blur);
+  note("hint", hint);
+};
+
+export const timingCases = [
+  {
+    group: "timing",
+    id: "T1-reply-timing-busy-popup",
+    title: "Reply time seen by the content script, popup busy 300 ms when locked; 100 samples per vault state",
+    url: LOGIN,
+    config: { popupAutoCloseMs: 150, popupBusy: { locked: 300 } },
+    action: timing(25, 4),
+    waitMs: 200,
+    req: ["R-V2"],
+    expect: (r) => (r.notes?.samples ? sameDistribution(r.notes.samples) : "no samples"),
+    stats: (r) => ({ reply: compare(r.notes?.samples ?? {}), blur: compare(r.notes?.blur ?? {}) }),
+  },
+  {
+    group: "timing",
+    id: "T2-reply-timing-fallback",
+    title: "Reply and hint time in the fallback, popup busy hook on; 100 samples per vault state",
+    url: LOGIN,
+    config: { forceFallback: true, popupBusy: { locked: 300 } },
+    action: timing(25, 4),
+    waitMs: 200,
+    req: ["R-V2"],
+    expect: (r) => (r.notes?.samples ? sameDistribution(r.notes.samples) ?? sameDistribution(r.notes.hint, { maxMedianDiffMs: 10 }) : "no samples"),
+    stats: (r) => ({ reply: compare(r.notes?.samples ?? {}), hint: compare(r.notes?.hint ?? {}) }),
   },
 ];

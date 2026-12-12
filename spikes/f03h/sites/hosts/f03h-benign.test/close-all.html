@@ -1,0 +1,23 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: PassReach contributors -->
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<!-- F-03h critique round 2 (F1) and fix round 2 (M4, benign): generic
+     "close every open popover" code, as menu and router libraries write it.
+     It runs on every simulated route change (every 1.5 s, 5 times, from 1 s
+     after load) and on every pointerdown that bubbles to the document
+     ("click outside closes menus"). The marks must stay. -->
+<html lang="de"><head><meta charset="utf-8"><title>F-03h benign close-all</title>
+<style>#form input { width: 320px; height: 36px; display: block; margin: 8px 0; }</style></head>
+<body>
+<h1>Portal – Anmelden</h1>
+<nav><button id="menu-btn" popovertarget="menu">Menü</button><div id="menu" popover>Start · Hilfe</div></nav>
+<form id="form"><input name="username" autocomplete="username"><input type="password" name="password" autocomplete="current-password"></form>
+<script>
+  window.closedByPage = 0;
+  function closeAllPopovers() {
+    for (const el of document.querySelectorAll(":popover-open")) { el.hidePopover(); window.closedByPage++; }
+  }
+  document.addEventListener("pointerdown", (e) => { if (!e.target.closest("nav")) closeAllPopovers(); });
+  setTimeout(() => { let n = 0; const iv = setInterval(() => { history.pushState({}, "", "#r" + (++n)); closeAllPopovers(); if (n >= 5) clearInterval(iv); }, 1500); }, 1000);
+</script>
+</body></html>

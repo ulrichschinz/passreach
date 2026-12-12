@@ -1,0 +1,11 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: PassReach contributors -->
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<!-- F-03h critique round 2 (A1): login in a same-origin srcdoc frame. Honest
+     pages do this too; the popup must still be locked and target the frame
+     (effective origin = the parent's). -->
+<html lang="de"><head><meta charset="utf-8"><title>F-03h srcdoc login</title></head>
+<body>
+<h1>Anmelden</h1>
+<iframe id="f" style="width:700px;height:260px;border:0" srcdoc='<!doctype html><form><label>E-Mail <input name="username" autocomplete="username" style="width:320px;height:36px"></label><br><label>Passwort <input type="password" name="password" autocomplete="current-password" style="width:320px;height:36px"></label></form>'></iframe>
+</body></html>

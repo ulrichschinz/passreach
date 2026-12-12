@@ -11,6 +11,10 @@
 // shifted ports the harness serves a temporary copy of tests/sites in which
 // :47080/:47443/:47444 are replaced by the shifted ports; tests/sites itself
 // is never changed.
+//
+// The spike's own pages (critique round 2 probes, benign pages) live in
+// spikes/f03h/sites/hosts/<host>/ under hostnames T-03 does not use
+// (f03h-evil.test, f03h-benign.test) and are served as an extra host tree.
 
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import net from "node:net";
@@ -19,6 +23,8 @@ import { pathToFileURL } from "node:url";
 import { PORTS as P } from "./ports.mjs";
 
 const ORIGINAL = resolve(import.meta.dirname, "../../../tests/sites");
+/** The spike's own pages (relative URLs only, no port rewriting needed). */
+export const SPIKE_HOSTS = resolve(import.meta.dirname, "../sites/hosts");
 const PORTS = [P.http, P.https, P.httpsAlt, P.control];
 const TEXT = new Set([".html", ".js", ".mjs", ".css", ".json", ".svg", ".txt"]);
 
@@ -65,7 +71,7 @@ export async function startSitesWhenFree({ maxWaitMs = 10 * 60 * 1000 } = {}) {
     const free = await Promise.all(PORTS.map(portFree));
     if (free.every(Boolean)) {
       try {
-        const sites = await start({ quiet: true });
+        const sites = await start({ quiet: true, extraHostDirs: [SPIKE_HOSTS] });
         if (sites.tls) {
           return {
             ...sites,

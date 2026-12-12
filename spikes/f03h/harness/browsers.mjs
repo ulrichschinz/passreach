@@ -4,7 +4,7 @@
 // Starts Playwright's Chromium or Firefox with the F-03h test extension and
 // the T-03 host mapping (browser-only, ADR 0200).
 
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { chromium, firefox } from "playwright-core";
 import { PORTS } from "./ports.mjs";
@@ -15,6 +15,8 @@ import { installTemporaryAddon } from "./firefox-rdp.mjs";
 const repo = resolve(import.meta.dirname, "../../..");
 const dist = resolve(import.meta.dirname, "../dist");
 const RDP_PORT = PORTS.rdp;
+/** Hostnames of the spike's own pages (sites/hosts), added to Firefox's local domains. */
+const spikeHosts = () => readdirSync(resolve(import.meta.dirname, "../sites/hosts"));
 
 export async function launchChromium({ headless = true } = {}) {
   const ext = join(dist, "chromium");
@@ -59,7 +61,7 @@ export async function launchFirefox({ headless = true, prefs = {} } = {}) {
       "devtools.debugger.remote-enabled": true,
       "devtools.debugger.prompt-connection": false,
       "devtools.chrome.enabled": true,
-      "network.dns.localDomains": firefoxLocalDomains(),
+      "network.dns.localDomains": [firefoxLocalDomains(), ...spikeHosts()].join(","),
       ...prefs,
     },
   });

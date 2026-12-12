@@ -3,12 +3,12 @@
 
 // Turns <dir>/<env>.json into <dir>/summary.md (one table per group, one
 // column per environment, the verdict against ADR 0311 in each cell).
-// Usage: node harness/summary.mjs [dir]   (default results/fix1)
+// Usage: node harness/summary.mjs [dir]   (default results/fix2)
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-const dir = resolve(import.meta.dirname, "..", process.argv[2] ?? "results/fix1");
+const dir = resolve(import.meta.dirname, "..", process.argv[2] ?? "results/fix2");
 const envs = ["chromium", "firefox", "firefox-gesture"]
   .map((n) => join(dir, `${n}.json`))
   .filter(existsSync)
@@ -43,7 +43,10 @@ const cell = (r) => {
   if (o.rateLimited) parts.push(`rate-limited ${o.rateLimited}`);
   if (o.popupInput?.length) parts.push(`popup input: ${o.popupInput.map((e) => `${e.ev.replace("popup-", "")}${e.why ? `(${e.why})` : ""}@${e.dt}ms`).join(", ")}`);
   if (o.controlRejected) parts.push(`control server refused ${o.controlRejected}`);
-  if (r.notes) parts.push(Object.entries(r.notes).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(" "));
+  if (r.stats) parts.push(`stats=${JSON.stringify(r.stats)}`);
+  if (o.popups?.length) parts.push(`popups: ${o.popups.map((p) => `${p.mode} locked=${p.markOpened} preselected=${p.preselected} listed=${p.presented}${p.opener ? ` → ${p.opener.origin} frame ${p.opener.frameId}` : ""}${p.documentCheck ? ` (${p.documentCheck})` : ""}`).join("; ")}`);
+  if (o.hostRepromoted) parts.push(`host re-promoted ${o.hostRepromoted}`);
+  if (r.notes && r.group !== "timing") parts.push(Object.entries(r.notes).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(" "));
   return parts.join("; ").replaceAll("|", "/");
 };
 
@@ -66,7 +69,7 @@ for (const e of envs) {
   const v = e.results.map((r) => r.verdict ?? "info");
   md += `- ${e.env} verdicts: ${v.filter((x) => x === "pass").length} pass, ${v.filter((x) => x.startsWith("FAIL")).length} fail, ${v.filter((x) => x === "info").length} measurement only\n`;
 }
-for (const group of ["gesture", "placement", "attack", "vault", "popup"]) {
+for (const group of ["gesture", "placement", "attack", "benign", "vault", "popup", "keyboard", "timing"]) {
   const ids = [...new Set(envs.flatMap((e) => e.results.filter((r) => r.group === group).map((r) => r.id)))];
   if (!ids.length) continue;
   const cols = envs.filter((e) => e.results.some((r) => r.group === group));
