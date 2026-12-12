@@ -20,7 +20,7 @@ const LAYOUT: Layout = Layout {
     margin: 16,
     spacing: 17,
     stroke: 6,
-    dot_radius: 5,
+    dot_radius: 4,
     ring_radius: 8,
 };
 
