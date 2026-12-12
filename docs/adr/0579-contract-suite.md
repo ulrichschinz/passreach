@@ -28,13 +28,30 @@ against the fake; the same suite must later pass the real implementation".
   sample (`PASSREACH_UPDATE_SAMPLE=1` regenerates it).
 - Error texts are checked against the I-01 Fluent files in both languages
   (ids exist, all variables supplied).
+- `Fixture::advance(secs)` moves the clock of every client the fixture
+  made (C-07 backs it with an injected `Platform::now` and the mock
+  server's clock). `fixture()` returns a new fixture per call, so a test
+  that moves time makes all its clients from one fixture and other tests
+  are not affected. The clock-driven rules are contract tests
+  (`time.rs`, pairing expiry in `onboarding.rs`): token expiry, idle lock
+  dropping tokens, plans and captures, capture expiry, the timeout
+  action.
 - Tests of the fake's own switches and of numbers only the fake fixes
   (four counted wrong passwords, 30-second pause, 12-character minimum, PIN
-  words, 120-second tokens, clock-driven expiry) live in
+  words, 120-second tokens, the 64-token store) live in
   `tests/contract/fake.rs` and are not part of the contract.
-- The suite kills the critic's behaviour mutants (round 1) and mutants of
-  the round-1 fixes; the ones only the clock can reveal (capture and token
-  lifetimes) are killed by `fake.rs`.
+- The published sample vault includes the passkeys (relying party and
+  user name), so the passkey view and passkey tests are not vacuous for a
+  client that imports it.
+- The suite kills the critic's behaviour mutants of rounds 1 and 2 and
+  the fixer's mutants of the fixes, except documented equivalents: R01,
+  R03, R04 (the binding fields they drop are always covered by another
+  binding field or warning: kind by the dialog texts, form target and
+  top by the warnings they cause), R34 (user info: the authority split
+  then rejects the `@` host anyway) and N20 (the stand-in export's check
+  line is redundant with its keystream check).
+- `just coverage` gates pr-client at 90 % twice: as a whole and without
+  `src/fake`, so the fake cannot carry the real code's coverage.
 - The suite runs natively. The WASM build of the same types is checked by
   the `pr-wasm` smoke test (Node), not by running the suite in WASM.
 

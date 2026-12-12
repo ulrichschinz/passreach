@@ -843,8 +843,10 @@ fn payment_data_needs_its_own_confirmation() {
         kinds(&list),
         [ConfirmationKind::Unrelated, ConfirmationKind::PaymentData]
     );
-    // The site warning alone does not let payment data out.
+    // Neither warning's token covers the other.
     let mut partial = r.clone();
+    partial.confirmations = vec![list[1].token.clone()];
+    let list = asked(fill(c, &partial));
     partial.confirmations = vec![list[0].token.clone()];
     asked(fill(c, &partial));
     let (_, p) = fill_confirmed(c, &r);
@@ -873,6 +875,19 @@ fn tokens_are_bound_to_mode_kinds_and_dialog_texts() {
     let mut fresh = shop.clone();
     fresh.confirmations = third.iter().map(|x| x.token.clone()).collect();
     fill(c, &fresh).unwrap();
+
+    // A token is bound to the whole target, also where the target adds no
+    // warning: a top page equal to the frame, a same-site form target.
+    for (top, action) in [
+        (Some("https://shop.test"), None),
+        (None, Some("https://shop.test/login")),
+    ] {
+        let mut other = shop.clone();
+        set_web(&mut other, top, action);
+        other.confirmations = tokens(&shop);
+        let again = asked(fill(c, &other));
+        assert_eq!(kinds(&again), [ConfirmationKind::Related]);
+    }
 
     // A token for [password] does not fill [password, username, totp].
     let mut more = shop.clone();

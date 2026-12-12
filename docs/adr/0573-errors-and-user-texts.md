@@ -32,6 +32,14 @@ messages for Rust and TypeScript.
 - `ConfirmationRequired { confirmations }` lists every warning a fill needs
   in one answer; each `Confirmation` carries its texts, its I-01 message
   and a single-use token (ADR 0577).
+- Round 2: `InviteExpired` is gone (the server reports an unknown or
+  expired invitation as `InviteInvalid`, `spec/errors.md`);
+  `PairingAlreadyAnswered` is the typed `AlreadySet`, so the UI can say
+  "start again"; the confirmation for an unrelated site no longer borrows
+  the related site's text (`08` §6 asks for a stronger warning), and
+  `PaymentData` has no text yet. Both are in `pending-messages.md`, with
+  texts for `Restoring`, `GrantRejected`, a damaged item and a late
+  pairing rejection.
 - `ServerUntrusted` sub-codes are the spec's list plus `EnvelopeNotAnchored`
   (behaviour "treat as ServerUntrusted"). `GrantRejected` is its own
   `ClientError` variant and `TrustState`, because its behaviour differs:

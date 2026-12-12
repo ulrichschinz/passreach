@@ -25,12 +25,14 @@ from `i18n/terms.toml`); I-01 may reword them.
 | `KdfTooWeak` | `conn-kdf-weak-body` | – | The server offers protection for your password that is weaker than this device accepts. Nothing was sent. Tell the person who runs the server. | Der Server bietet für dein Passwort einen schwächeren Schutz an, als dieses Gerät annimmt. Es wurde nichts gesendet. Sag der Person Bescheid, die den Server betreibt. |
 | `InviteUsed` | `setup-server-link-used` | – | This invitation link was already used. Ask for a new one. | Dieser Einladungslink wurde schon benutzt. Bitte um einen neuen. |
 | `PairingExpired` | `pair-expired` | – | The 10 minutes for adding this device are over. Start again on the other device. | Die 10 Minuten zum Hinzufügen sind vorbei. Beginne auf dem anderen Gerät neu. |
+| `PairingAlreadyAnswered` (`AlreadySet`) | `pair-taken` | – | Another device already answered this link. Start again on the other device. | Ein anderes Gerät hat auf diesen Link schon geantwortet. Beginne auf dem anderen Gerät neu. |
 | `WrongPin` | `lock-pin-wrong` | `$remaining` (number) | That PIN does not match. { $remaining -> [one] One more try, then PIN unlock switches off. *[other] { $remaining } tries left. } | Diese PIN passt nicht. { $remaining -> [one] Noch ein Versuch, dann wird das Entsperren mit PIN abgeschaltet. *[other] Noch { $remaining } Versuche. } |
 | `WrongFilePassword` | `import-wrong-password` | – | This password does not open the file. | Dieses Passwort öffnet die Datei nicht. |
 | `BadCredentials` | `lock-kit-wrong` | – | The server does not accept this emergency kit, recovery code or password. Check them and try again later. | Der Server nimmt dieses Notfallkit, diesen Wiederherstellungscode oder dieses Passwort nicht an. Prüfe die Angaben und versuche es später noch einmal. |
 | `QuotaExceeded` | `conn-quota-body` | – | Your vault on the server is full. Delete attachments or items you no longer need. | Dein Tresor auf dem Server ist voll. Lösche Anhänge oder Einträge, die du nicht mehr brauchst. |
 | `GrantRejected` | `conn-grant-rejected-body` | – | New keys from another device could not be checked and were not used. This device keeps working with the previous keys. | Neue Schlüssel von einem anderen Gerät ließen sich nicht prüfen und wurden nicht übernommen. Dieses Gerät arbeitet mit den bisherigen Schlüsseln weiter. |
 
+`WrongPin` uses `lock-wrong` (no count) until `lock-pin-wrong` exists.
 `RateLimited` uses `lock-wait` and `UnknownDevice` uses `diag-login-revoked`
 until I-01 decides whether they need own texts. `InvalidInput`,
 `InvalidState`, `Unsupported` and `Internal` are programming errors and keep
@@ -42,6 +44,8 @@ the generic text.
 |---|---|---|---|---|
 | `CrossSiteFormAction` (SCR-02 rule 5) | `popup-form-target-confirm` | `$pageHost`, `$targetHost` | The form on { $pageHost } sends what you enter to { $targetHost }. Fill it anyway? | Das Formular auf { $pageHost } sendet deine Eingaben an { $targetHost }. Trotzdem füllen? |
 | `InsecureScheme` (page, frame or form target on plain http) | `popup-insecure-confirm` | `$saved`, `$current` | { $current } is not protected by encryption. Others on the network can read what is filled in. Saved for { $saved }. Fill it anyway? | { $current } ist nicht verschlüsselt. Andere im Netz können mitlesen, was gefüllt wird. Gespeichert für { $saved }. Trotzdem füllen? |
+| `Unrelated` (`08` §6: a warning, stronger than the related-site question; `Related` keeps `popup-wrong-site-detail`) | `popup-unrelated-confirm` | `$saved`, `$current` | This item was saved for { $saved }. { $current } is a different site. If a site you do not trust asks for this login, do not fill it. Fill it anyway? | Dieser Eintrag wurde für { $saved } gespeichert. { $current } ist eine andere Website. Wenn eine Website, der du nicht vertraust, nach diesen Zugangsdaten fragt, fülle sie nicht aus. Trotzdem füllen? |
+| `PaymentData` (card number, security code, expiry or IBAN on a page that is not a hit) | `popup-payment-confirm` | `$current` | Fill card details into { $current }? This card is not saved for this page. | Kartendaten in { $current } füllen? Diese Karte ist nicht für diese Seite gespeichert. |
 | `Related`/`Unrelated` for an item without address (`saved` is `None`) | `popup-no-address-detail` | `$current` | This item has no address. This page is { $current }. | Dieser Eintrag hat keine Adresse. Diese Seite ist { $current }. |
 | `InsecureScheme` for an item without address | `popup-insecure-no-address-confirm` | `$current` | { $current } is not protected by encryption. Fill it anyway? | { $current } ist nicht verschlüsselt. Trotzdem füllen? |
 
@@ -50,6 +54,15 @@ the generic text.
 | Case | Proposed id | Variables | en | de |
 |---|---|---|---|---|
 | `PairingReady` / `PairingStatus.peer` | `pair-peer-intro` | `$name` | { $name } wants to join. Compare the safety number on both devices. | { $name } möchte hinzukommen. Vergleiche die Sicherheitsnummer auf beiden Geräten. |
+| `PairingRejected` (the new device said no after this one confirmed) | `pair-rejected-late` | `$name` | { $name } did not confirm the safety number and was removed again. | { $name } hat die Sicherheitsnummer nicht bestätigt und wurde wieder entfernt. |
+
+## Status line and items
+
+| Case | Proposed id | Variables | en | de |
+|---|---|---|---|---|
+| `TrustState::Restoring` | `status-restoring` | – | The server is being restored. This device keeps working; changes are sent later. | Der Server wird wiederhergestellt. Dieses Gerät arbeitet weiter; Änderungen werden später gesendet. |
+| `TrustState::GrantRejected` | `status-grant-rejected` | – | New keys from another device were not accepted. This device keeps the previous keys. | Neue Schlüssel von einem anderen Gerät wurden nicht übernommen. Dieses Gerät behält die bisherigen Schlüssel. |
+| `ItemSummary.damaged_by` (item state `Damaged`) | `item-damaged-by` | `$device` | Damaged (by { $device }). The last readable version is shown. | Beschädigt (von { $device }). Gezeigt wird die letzte lesbare Fassung. |
 
 The existing `pair-safety-number-intro` says "The digits must be exactly the
 same", but the safety number is six words (`spec/protocol.md` §9.1 step 3);

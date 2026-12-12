@@ -28,6 +28,10 @@ and the platform adapters (E-01, L-01) need them fixed early.
 feature `fake` or in tests. The
 constructor of the real client is C-07's; it takes these three.
 
+- Every rule that depends on time (idle lock, token, capture, pairing,
+  plan and trash lifetimes, the unlock pause) reads `Platform::now`; the
+  contract suite moves that clock through its fixture (ADR 0579).
+
 ## Consequences
 - The interfaces are provisional until C-07 uses them (they are not part of
   what the UI packages depend on).

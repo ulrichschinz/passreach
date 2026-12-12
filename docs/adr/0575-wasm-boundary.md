@@ -30,6 +30,9 @@ drift.
 - The `fake` feature of `pr-wasm` is not a default. `just wasm` builds the
   release bindings without it and `tools/ci/check-no-fake.sh` fails if fake
   markers (sample credentials, the `fake` constructor) are in the artifact;
+  `just wasm-fake` runs the same script with `--expect-fake`, which passes
+  only if all three files exist and every marker is found, so a stale
+  marker list cannot make the release check pass by accident;
   `just wasm-fake` builds the fake bindings for the smoke test
   (`just wasm-smoke`, Node) and the example page (`just wasm-example`,
   Chromium).

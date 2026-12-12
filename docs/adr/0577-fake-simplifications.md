@@ -17,11 +17,20 @@ needs enough of each to make the UI honest, without duplicating them.
   never matches in the fake (no regex engine). Apps match by package and
   certificate digest.
 - **Fill confirmations** are computed per fill: the item's level (related,
-  unrelated, insecure scheme), a plain-http frame, a frame of another origin
-  than the top page, a cross-site form target and an http target from an
-  https page. All are returned at once; tokens are random, kept in memory,
-  bound to item, frame, top origin, form target, kind and both texts,
-  used up by the next fill that carries them and dropped on lock.
+  unrelated, insecure scheme), payment data off a hit, a plain-http frame
+  or top page, a frame of another origin than the top page, a cross-site
+  form target and an http target from an https page. All are returned at
+  once; tokens are random, kept in memory, bound to item, frame, top
+  origin, form target, mode, requested kinds, warning kind and both texts,
+  used up by the next fill that carries them and dropped on lock. Answers
+  confirmed by the coordinator: an `https` page for an `http` item is
+  unrelated (`OtherScheme`, no insecure warning since the page is
+  secure); a cross-site form target on plain `http` asks both
+  `CrossSiteFormAction` and `InsecureScheme`.
+- **Pairing** between two fakes runs through process-wide mailboxes. A
+  late "no" from the new device is published to the existing device as
+  `PairingRejected` at once; the existing fake drops the device at its
+  next call.
 - **Templates** are the 11 of `spec/protocol.md` §7.1, in code, with
   English default labels; the real client reads `pr-vault/templates/*.toml`.
   Localised labels are the UI's job (I-01 keys), not the core's.

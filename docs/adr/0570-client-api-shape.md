@@ -33,8 +33,47 @@ both. `05` §6 adds that every phase-2A core extension owns exactly one file
   `04` §3.2); `sigil_override` on items (`spec/protocol.md` §7.1 key 16);
   import as plan, apply, discard (C-09); `reanchor` returns its safety
   export; settings for the timeout action and the default match mode.
+- Additions from the F-04 critique, round 2: `FillRequest.mode`
+  (`FillMode`, chosen in trusted UI, ADR 0572); `DeviceInfo` (name and
+  platform of this device, which the pairing hello authenticates and
+  `device_add` records) for `create_account`, `pair_as_new_device`,
+  `login_with_emergency_kit`, and as part of `NewDevice` for
+  `login_with_recovery_code` on a device without account;
+  `Passkeys::list(rp_id, origin)`; `ClientError::PairingAlreadyAnswered`
+  (`AlreadySet`) and `ClientEvent::PairingRejected`. `inspect_invite` only
+  parses the spec's link (`passreach:invite?u=&f=&t=`); the server alone
+  knows whether an invitation is expired or used, so those come from
+  `create_account` (`InviteInvalid`, `InviteUsed`) and `InviteExpired` is
+  gone.
 - `Origin` is valid by construction: only `http`/`https`, a checked host,
-  normalised default port, also when it arrives from JavaScript.
+  normalised default port, also when it arrives from JavaScript. A host
+  whose last label is numeric must be a canonical dotted-quad IPv4 address
+  (as browsers deliver it); `127.1`, `0x7f.1` or `2130706433` are refused,
+  so they cannot pass as names and bypass "IP addresses only `exact`"
+  (`08` §6). Bracketed hosts must be IPv6 addresses and are written in
+  canonical form. `AppIdentity::check` (package name, 64 hex digits) is
+  applied by every function that takes a `Site` or `FillTarget`.
+- `TimeoutAction::LockRequirePassword` locks and switches PIN and passkey
+  (PRF) unlock off until the next unlock with the master password; then
+  both work again. A lock by the user keeps them. There is deliberately no
+  "log out" action that deletes local data: the vault on the device is the
+  user's offline copy, and deleting it on a timer conflicts with data
+  preservation (`04` §3.2). How C-07 suspends the PIN slot (`08` §10.1),
+  for example by dropping the session wrap and restoring it at the next
+  password unlock, is its choice.
+- Recovery login stays allowed on a locked device with an account (the
+  main case: password forgotten on one's own device). A kit given there
+  must be this account's kit (`InvalidInput` otherwise, never silently
+  ignored). Spec question: does such a device keep its `device_id` or get
+  a new one through `device_add_recovery` (`spec/protocol.md` §4.4)?
+- Pairing: an open pairing does not survive the lock of the existing
+  device. If the existing device confirmed first and the new device then
+  rejects the safety number, the existing device gets `PairingRejected`
+  and drops the device again. Spec question: the protocol has no message
+  for that rejection (the mailbox carries only hello and hand-over, and
+  "deleted after fetch" looks like "expired"); C-07 needs either a
+  `reject` call on the mailbox or to defer `device_add` until the new
+  device fetched the hand-over.
 - The state machine has two independent axes: `LockState` (`NoAccount`,
   `Locked`, `Unlocked`) and `TrustState` (`Ok`, `ServerBehind`, `Restoring`,
   `ServerUntrusted{reason}`, `ServerIdentityMismatch`, `spec/errors.md` §2).

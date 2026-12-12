@@ -27,16 +27,50 @@ up in logs, and that memory holds them no longer than needed.
 - `reveal` and `attachment` are audited: each writes a `SecretRevealed` /
   `AttachmentOpened` entry with the item id into the security log
   (`04` §3.1 "explicit, audited").
-- `fill_payload` hands out only the values of the field kinds the content
-  script detected in the form (`FillRequest.fields`) and only kinds that
-  may be filled at all (`pr_client::fillable`): `secret`, `pin`,
-  `ssh_private` and `multiline` never, since no rule of the specification
-  allows putting them into a page (`04` §6.2 rules 1 and 4); neither
-  `ssh_public`, `boolean`, `linked` or unknown kinds, nor `text`-like fields
-  the user marked sensitive. The TOTP slot carries the current code, never
-  the secret.
-- Passkey user verification comes from a proof given with the request or
-  an open confirm-access window, never from the caller (`04` §6.2 rule 7).
+- What a fill hands out is decided by trusted UI, not by the content
+  script (`04` §6.2 rules 1 and 4; coordinator decision, critique round
+  2). A `FillRequest` carries the `FillMode` the user chose (login, card,
+  identity); it must fit the item's template, and items of other
+  templates never fill (`InvalidInput`). The payload is the intersection
+  of the kinds the content script asks for (`fields`, which only
+  narrows), the kinds of the mode and the kinds that may be filled at all
+  (`pr_client::fillable`): `secret`, `pin`, `ssh_private` and `multiline`
+  never; neither `ssh_public`, `boolean`, `linked` or unknown kinds, nor
+  `text`-like fields the user marked sensitive. A login gives its user
+  name (or e-mail), password, current TOTP code (never the secret) and
+  its non-sensitive `text` fields by label; nothing else, so a page that
+  adds hidden `cc-*` inputs to a login form gets no card data. A card
+  gives cardholder, number, security code, expiry, IBAN; an identity its
+  names and address parts, e-mail, phone and dates.
+- Payment kinds (card number, security code, expiry, IBAN) leave an item
+  only in card mode and, on a page that is not a hit for the item, only
+  with a `PaymentData` confirmation of their own; a site warning does not
+  cover it.
+- Confirmation tokens are bound to item, target (without the page
+  address), mode, requested kinds, warning kind and both dialog texts: a
+  token from a fill of `[password]` does not fill `[password, username,
+  totp]`, and a token stops counting once the item's address changed. A
+  new dialog for the same fill replaces older tokens; lock drops them.
+- Duties only E-05 can enforce, because only the content script sees the
+  page at fill time: a password goes only into a field that is
+  `type=password` at that moment (SCR-02 rule 6, else the whole fill is
+  refused); nothing goes into hidden or zero-size fields; one payload
+  fills one frame and is dropped afterwards.
+- Passkey user verification comes only from an `AccessProof` carried in
+  the ceremony's request, never from the caller and no longer from the
+  confirm-access window: one window had set UV on any number of
+  ceremonies for any relying party for five minutes (critique round 2).
+  A single-use grant bound to `rp_id` and challenge was the alternative;
+  a proof in the request does the same with less state. The window still
+  opens `reprompt` items for passkey ceremonies, as a proof does; items
+  in the trash are never used, and `create` refuses them. `list` takes the
+  page origin and applies the same rpId rules as `create` and `get`, so
+  no page can enumerate the user names of another relying party.
+- A wrong master password given as a proof (also through a passkey
+  ceremony) counts toward the same pause as a wrong unlock. Proofs come
+  only from trusted UI, never from a page, so a page cannot use this to
+  lock the user out; counting them separately would give an attacker at
+  the UI more guesses.
 - Search covers non-sensitive values only (ADR 0574).
 
 ## Consequences

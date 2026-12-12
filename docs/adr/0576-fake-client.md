@@ -30,9 +30,15 @@ client.
   (`www.mail.test`, `login.shop.test`, `:8443`, `http://`, IP, `ts.net`,
   `github.io`, IDN, every match mode) and an equivalent-domain pair.
 - Fixed credentials as constants: `PASSWORD`, `PIN`, `INVITE_LINK` (plus an
-  expired and a used one), `PAIRING_LINK` (a simulated existing device that
-  confirms at once), `EMERGENCY_KIT`, `RECOVERY_CODE`, `SERVER_URLS`,
-  `GENESIS_HASH`.
+  expired and a used one, all in the spec's link format with the sample
+  `SERVER_ID`; the fake's "server" decides by the token), `PAIRING_LINK`
+  (a simulated existing device that confirms at once), `EMERGENCY_KIT`,
+  `RECOVERY_CODE`, `SERVER_URLS`, `SERVER_ID`, `GENESIS_HASH`. An account
+  made with `create_account` gets its own random kit key; only the sample
+  account exists on the fake "server" for kit and recovery logins.
+- `with_clock(platform)` makes a fake read its time from a `Platform`, as
+  C-07 does; the contract fixture gives all its fakes one clock and moves
+  it with `advance`.
 - Fakes in one process share pairing mailboxes, so a fake that starts a
   pairing and a fake without account pair with each other like two devices
   through a server; `simulate_new_device` plays the new device for one
@@ -44,7 +50,9 @@ client.
 - Rules the spec leaves open and the fake fixes (to be confirmed by C-07):
   master password at least 12 characters (`MIN_PASSWORD_LEN`); a PIN "word"
   is at least four letters; five failed unlocks give a 30-second pause;
-  confirmation tokens live 120 seconds. Tests of these numbers are marked
+  confirmation tokens live 120 seconds, at most 64 are kept (a new dialog
+  for the same fill replaces older ones), and at most 8 import plans stay
+  open (the oldest is dropped). Tests of these numbers are marked
   fake-only and live in `tests/contract/fake.rs`.
 - Wrong PINs, also in `confirm_access`, count toward the PIN slot (five
   delete it) and never toward the password pause.

@@ -429,3 +429,34 @@ fn passkey_counters_are_zero() {
         "signature counter is always 0"
     );
 }
+
+#[test]
+fn at_most_eight_import_plans_stay_open() {
+    use pr_client::{AccessProof, ExportFormat, ExportRequest, ImportChoice, ImportRequest};
+    let c = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    let csv = block_on(c.transfer().export(ExportRequest {
+        format: ExportFormat::BitwardenCsv,
+        proof: AccessProof::Password(SecretString::from(FakeClient::PASSWORD)),
+        export_password: None,
+    }))
+    .unwrap();
+    let plan = || {
+        block_on(c.transfer().plan_import(ImportRequest {
+            content: csv.content.clone(),
+            format: None,
+            password: None,
+        }))
+        .unwrap()
+        .id
+    };
+    let first = plan();
+    let second = plan();
+    for _ in 0..7 {
+        plan();
+    }
+    assert!(matches!(
+        block_on(c.transfer().apply_import(first, ImportChoice::default())),
+        Err(ClientError::NotFound { .. })
+    ));
+    assert!(block_on(c.transfer().discard_import(second)).is_ok());
+}
