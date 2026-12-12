@@ -9,12 +9,18 @@
 // about 30 s later, and the PIN re-unlocks it.
 //
 //   caffeinate -i node run/endurance-firefox.mjs            120 minutes
+//   F03G_ENDURANCE_MIN=20 node run/endurance-firefox.mjs    round-3 run (20 min)
 //   F03G_ENDURANCE_MIN=3 node run/endurance-firefox.mjs     short check
 //
 // The runner never messages the background during the hold phase. It polls
 // the background state over RDP (`listAddons`, does not wake the page) every
-// 5 s, and reads the keepalive heartbeat from storage.session through the
-// probe page (a storage read from a page does not involve the background).
+// 5 s, and once a minute reads the keepalive heartbeat from storage.session
+// through the probe page. Correction (critique round 2, m2): that read DOES
+// wake a stopped Firefox event page (the critic's control run without a
+// keepalive showed STOPPED at 30 s and RUNNING again at 60 s). It does not
+// affect the endurance result, which requires the SAME instance throughout
+// (`hold.after.sameInstance`, one heartbeat instance, `stoppedEver` false): a
+// woken page is a new instance without the URK.
 
 import { existsSync, realpathSync } from "node:fs";
 import { join } from "node:path";
@@ -209,6 +215,6 @@ try {
     // closed
   }
   if (ctx) await ctx.close().catch(() => {});
-  const p = saveResults(MINUTES >= 120 ? "round2/firefox-endurance" : "round2/firefox-endurance-short", results);
+  const p = saveResults(`round3/firefox-endurance-${MINUTES}min`, results);
   log(`results: ${p}`);
 }

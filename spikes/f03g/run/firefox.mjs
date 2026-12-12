@@ -551,6 +551,6 @@ try {
   process.exitCode = 1;
 } finally {
   await stop().catch(() => {});
-  const p = saveResults(QUICK ? "round2/firefox-quick" : "round2/firefox", results);
+  const p = saveResults(QUICK ? "round3/firefox-quick" : "round3/firefox", results);
   log(`results: ${p}`);
 }
