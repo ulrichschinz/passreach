@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: PassReach contributors
 // SPDX-License-Identifier: MPL-2.0
 
-import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon, type IconName } from "./Icon";
 import { useText } from "./text";
 
@@ -40,8 +40,13 @@ export function Menu({ items, initiallyOpen = false }: MenuProps) {
     const i = ((index % els.length) + els.length) % els.length;
     els[i]?.focus();
   };
-  useEffect(() => {
+  // Opening by click or key focuses the first item in the same commit, so
+  // every browser has it there before the next event (critique round 3,
+  // m7: Chromium ran a passive effect late and kept the focus on "Menü").
+  useLayoutEffect(() => {
     if (open && opened.current) focusItem(0);
+  }, [open]);
+  useEffect(() => {
     if (!open) return;
     const outside = (e: PointerEvent) => {
       if (root.current !== null && !root.current.contains(e.target as Node)) setOpen(false);
