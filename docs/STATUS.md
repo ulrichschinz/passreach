@@ -26,7 +26,7 @@ States: `open` · `building` · `in critique` · `done`. Dates are ISO.
 | F-03c seal_to | done (merged) | 3 | HPKE variant A on an own `hpke::Kem` over libcrux; gates 1 and 3 for that `Kem` are C-01 obligations (ADR 0303) | 2026-12-11 |
 | F-03d Argon2id timings | open | | waits for F-01 (WASM + browser tooling) | |
 | F-03e AEAD key commitment | done (merged) | 2 | Minor: WASM harness cannot check `rejected_at` (covered by Rust and Python). Spec change to 08 §2 and AAD fixes pending as SCR before G0 (ADR 0305) | 2026-12-11 |
-| F-03f Deterministic CBOR | building | 0 | | 2026-12-11 |
+| F-03f Deterministic CBOR | done (merged) | 2 | Own strict codec (no deps, no_std); 0 disagreements with 1181 spec vectors and 200 000 mutated inputs vs the reference decoder. C-02 must run the 1-hour fuzz (incl. `structured`) and the vectors on wasm32 | 2026-12-12 |
 | F-03g Extension key holding | open | | waits for F-01 | |
 | F-03h Field mark → popup | open | | waits for F-01 | |
 | F-03i Passkey PRF unlock | open | | waits for F-01 | |
