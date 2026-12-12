@@ -12,4 +12,4 @@ KAT wasm32 [libcrux-ml-kem] Wycheproof mlkem_1024_encaps_test: 269 passed, 0 fai
 KAT wasm32 [libcrux-ml-kem] Wycheproof mlkem_1024_keygen_seed_test: 100 passed, 0 failed []
 KAT wasm32 [libcrux-ml-kem] Wycheproof mlkem_1024_semi_expanded_decaps_test: 9 passed, 0 failed []
 KAT wasm32 [libcrux-ml-kem] TOTAL: 660 passed, 0 failed
-cross-check wasm32 ml-kem vs libcrux-ml-kem: 10000 cases, 0 mismatches (9.6 s)
+cross-check wasm32 ml-kem vs libcrux-ml-kem: 10000 cases, 0 mismatches (4.8 s)

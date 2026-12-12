@@ -1,8 +1,8 @@
-release none raw=483 gzip9=372
-release rustcrypto raw=64757 gzip9=22776
-release libcrux raw=240315 gzip9=68285
-release rustcrypto,libcrux raw=286950 gzip9=82355
-wasm-size none raw=197 gzip9=168
-wasm-size rustcrypto raw=60683 gzip9=22007
-wasm-size libcrux raw=125019 gzip9=32798
-wasm-size rustcrypto,libcrux raw=167344 gzip9=46344
+release none raw=483 gzip9=372 wasmopt_Oz=420 wasmopt_Oz_gzip9=352
+release rustcrypto raw=64757 gzip9=22775 wasmopt_Oz=49392 wasmopt_Oz_gzip9=18783
+release libcrux raw=240315 gzip9=68284 wasmopt_Oz=224594 wasmopt_Oz_gzip9=67847
+release rustcrypto,libcrux raw=286950 gzip9=82354 wasmopt_Oz=263549 wasmopt_Oz_gzip9=81010
+wasm-size none raw=197 gzip9=168 wasmopt_Oz=189 wasmopt_Oz_gzip9=176
+wasm-size rustcrypto raw=60683 gzip9=22007 wasmopt_Oz=49915 wasmopt_Oz_gzip9=21670
+wasm-size libcrux raw=125019 gzip9=32795 wasmopt_Oz=103673 wasmopt_Oz_gzip9=30760
+wasm-size rustcrypto,libcrux raw=167344 gzip9=46346 wasmopt_Oz=139692 wasmopt_Oz_gzip9=44937

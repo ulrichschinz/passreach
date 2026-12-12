@@ -1,0 +1,60 @@
+load before seed 4: { 2,15 2,33 2,16 }
+dudect-style timing test, ML-KEM-1024 decapsulation, 1000000 measurements per implementation and test, seed 4, pool 256, clock std::time::Instant
+--- T0  control: identical classes (fixed key, fixed valid ct)
+TIMING t0   | ml-kem                           | n=1000000 (499773+500227) | median 8083 ns | mean0 8184.5 mean1 8184.1 | t_raw   +0.20 | t_p99   +3.39 (d=-1.8 ns) | max|t|   4.36 @p75
+             crops: p50:+3.02 p75:+4.36 p90:+2.82 p95:+2.78 p99:+3.39 p99.9:+1.22
+TIMING t0   | libcrux-ml-kem                   | n=1000000 (499915+500085) | median 12292 ns | mean0 12358.6 mean1 12358.0 | t_raw   +0.42 | t_p99   -1.03 (d=+0.5 ns) | max|t|   2.39 @p90
+             crops: p50:-1.42 p75:-1.78 p90:-2.39 p95:-2.10 p99:-1.03 p99.9:+0.56
+TIMING t0   | libcrux-ml-kem (portable)        | n=1000000 (500189+499811) | median 21709 ns | mean0 21807.6 mean1 21810.1 | t_raw   -1.37 | t_p99   -1.94 (d=+1.5 ns) | max|t|   1.94 @p99
+             crops: p50:-1.92 p75:-1.45 p90:-1.28 p95:-1.69 p99:-1.94 p99.9:-1.78
+TIMING t0   | libcrux-ml-kem (port., unpacked) | n=1000000 (500253+499747) | median 11542 ns | mean0 11663.8 mean1 11664.3 | t_raw   -0.25 | t_p99   -1.10 (d=+0.6 ns) | max|t|   2.52 @p50
+             crops: p50:-2.52 p75:-1.41 p90:-1.46 p95:-0.98 p99:-1.10 p99.9:-1.23
+--- T1  valid vs rejected ciphertext (fixed key)
+TIMING t1   | ml-kem                           | n=1000000 (499628+500372) | median 7959 ns | mean0 8074.9 mean1 8075.0 | t_raw   -0.14 | t_p99   -1.00 (d=+0.4 ns) | max|t|  13.37 @p75
+             crops: p50:-8.09 p75:-13.37 p90:-10.26 p95:-8.68 p99:-1.00 p99.9:+0.26
+TIMING t1   | libcrux-ml-kem                   | n=1000000 (499758+500242) | median 12166 ns | mean0 12238.3 mean1 12241.0 | t_raw   -2.44 | t_p99   -4.62 (d=+1.5 ns) | max|t|   4.62 @p99
+             crops: p50:+0.21 p75:-1.34 p90:-0.29 p95:-2.52 p99:-4.62 p99.9:-2.67
+TIMING t1   | libcrux-ml-kem (portable)        | n=1000000 (501171+498829) | median 21458 ns | mean0 21575.2 mean1 21574.4 | t_raw   +0.37 | t_p99   -2.98 (d=+1.6 ns) | max|t|   3.43 @p95
+             crops: p50:-0.81 p75:-2.32 p90:-2.66 p95:-3.43 p99:-2.98 p99.9:-1.32
+TIMING t1   | libcrux-ml-kem (port., unpacked) | n=1000000 (499307+500693) | median 11375 ns | mean0 11474.7 mean1 11477.5 | t_raw   -2.46 | t_p99   -4.67 (d=+1.8 ns) | max|t|   4.67 @p99
+             crops: p50:-2.64 p75:-4.04 p90:-3.01 p95:-2.92 p99:-4.67 p99.9:-2.52
+--- T3  fixed vs random valid ciphertext (fixed key)
+TIMING t3   | ml-kem                           | n=1000000 (499022+500978) | median 7958 ns | mean0 8056.5 mean1 8054.7 | t_raw   +1.75 | t_p99   +2.07 (d=-0.9 ns) | max|t|   9.98 @p75
+             crops: p50:+8.92 p75:+9.98 p90:+8.78 p95:+7.08 p99:+2.07 p99.9:+1.74
+TIMING t3   | libcrux-ml-kem                   | n=1000000 (499759+500241) | median 12125 ns | mean0 12248.2 mean1 12248.9 | t_raw   -0.55 | t_p99   -0.14 (d=+0.1 ns) | max|t|   1.61 @p90
+             crops: p50:+0.57 p75:+1.21 p90:+1.61 p95:+0.89 p99:-0.14 p99.9:-0.45
+TIMING t3   | libcrux-ml-kem (portable)        | n=1000000 (499748+500252) | median 21417 ns | mean0 21585.7 mean1 21582.0 | t_raw   +1.13 | t_p99   +1.26 (d=-0.8 ns) | max|t|   1.88 @p99.9
+             crops: p50:-1.45 p75:+0.28 p90:+1.13 p95:+1.02 p99:+1.26 p99.9:+1.88
+TIMING t3   | libcrux-ml-kem (port., unpacked) | n=1000000 (498926+501074) | median 11375 ns | mean0 11482.7 mean1 11484.1 | t_raw   -0.87 | t_p99   -3.83 (d=+1.6 ns) | max|t|   3.83 @p99
+             crops: p50:-2.78 p75:-0.74 p90:-0.16 p95:-1.41 p99:-3.83 p99.9:-3.37
+load after: { 2,54 2,52 2,28 }
+load before seed 5: { 2,54 2,52 2,28 }
+dudect-style timing test, ML-KEM-1024 decapsulation, 1000000 measurements per implementation and test, seed 5, pool 256, clock std::time::Instant
+--- T0  control: identical classes (fixed key, fixed valid ct)
+TIMING t0   | ml-kem                           | n=1000000 (499440+500560) | median 8041 ns | mean0 8136.2 mean1 8135.8 | t_raw   +0.34 | t_p99   +2.48 (d=-1.2 ns) | max|t|   7.20 @p75
+             crops: p50:+6.26 p75:+7.20 p90:+4.53 p95:+2.92 p99:+2.48 p99.9:+0.76
+TIMING t0   | libcrux-ml-kem                   | n=1000000 (500573+499427) | median 11958 ns | mean0 12025.5 mean1 12026.7 | t_raw   -0.97 | t_p99   -3.02 (d=+1.5 ns) | max|t|   4.48 @p95
+             crops: p50:-0.09 p75:-0.60 p90:-1.69 p95:-4.48 p99:-3.02 p99.9:-2.24
+TIMING t0   | libcrux-ml-kem (portable)        | n=1000000 (500186+499814) | median 21000 ns | mean0 21126.2 mean1 21126.2 | t_raw   +0.00 | t_p99   +0.48 (d=-0.5 ns) | max|t|   1.12 @p50
+             crops: p50:+1.12 p75:+0.76 p90:+0.18 p95:+0.70 p99:+0.48 p99.9:+0.60
+TIMING t0   | libcrux-ml-kem (port., unpacked) | n=1000000 (499605+500395) | median 11500 ns | mean0 11594.1 mean1 11594.6 | t_raw   -0.39 | t_p99   +2.04 (d=-1.2 ns) | max|t|   2.51 @p95
+             crops: p50:-0.81 p75:-0.43 p90:+0.44 p95:+2.51 p99:+2.04 p99.9:+1.86
+--- T1  valid vs rejected ciphertext (fixed key)
+TIMING t1   | ml-kem                           | n=1000000 (499608+500392) | median 8083 ns | mean0 8229.0 mean1 8228.9 | t_raw   +0.09 | t_p99   +0.58 (d=-0.4 ns) | max|t|   2.18 @p75
+             crops: p50:-1.08 p75:-2.18 p90:+0.32 p95:+0.72 p99:+0.58 p99.9:+1.33
+TIMING t1   | libcrux-ml-kem                   | n=1000000 (499593+500407) | median 11959 ns | mean0 12108.3 mean1 12108.1 | t_raw   +0.14 | t_p99   +0.06 (d=-0.0 ns) | max|t|   1.91 @p50
+             crops: p50:-1.91 p75:-1.05 p90:-1.70 p95:-1.16 p99:+0.06 p99.9:-0.21
+TIMING t1   | libcrux-ml-kem (portable)        | n=1000000 (500627+499373) | median 21083 ns | mean0 21389.2 mean1 21391.0 | t_raw   -0.86 | t_p99   +0.17 (d=-0.2 ns) | max|t|   1.33 @p90
+             crops: p50:-0.41 p75:+0.41 p90:-1.33 p95:-0.23 p99:+0.17 p99.9:+0.34
+TIMING t1   | libcrux-ml-kem (port., unpacked) | n=1000000 (500414+499586) | median 11541 ns | mean0 11689.2 mean1 11690.8 | t_raw   -1.31 | t_p99   -1.34 (d=+1.1 ns) | max|t|   1.34 @p99
+             crops: p50:+0.91 p75:+0.27 p90:-1.01 p95:-1.10 p99:-1.34 p99.9:-1.08
+--- T3  fixed vs random valid ciphertext (fixed key)
+TIMING t3   | ml-kem                           | n=1000000 (500262+499738) | median 7959 ns | mean0 8106.4 mean1 8107.4 | t_raw   -0.75 | t_p99   -0.30 (d=+0.2 ns) | max|t|   7.65 @p75
+             crops: p50:+5.78 p75:+7.65 p90:+2.96 p95:+2.45 p99:-0.30 p99.9:-0.77
+TIMING t3   | libcrux-ml-kem                   | n=1000000 (500873+499127) | median 11834 ns | mean0 11976.8 mean1 11978.6 | t_raw   -1.43 | t_p99   -1.46 (d=+0.8 ns) | max|t|   2.02 @p75
+             crops: p50:+1.10 p75:+2.02 p90:+0.62 p95:-1.08 p99:-1.46 p99.9:-1.92
+TIMING t3   | libcrux-ml-kem (portable)        | n=1000000 (499931+500069) | median 20833 ns | mean0 21044.4 mean1 21036.5 | t_raw   +1.28 | t_p99   +0.57 (d=-0.6 ns) | max|t|   2.11 @p95
+             crops: p50:-0.92 p75:-0.16 p90:+1.00 p95:+2.11 p99:+0.57 p99.9:+0.64
+TIMING t3   | libcrux-ml-kem (port., unpacked) | n=1000000 (500503+499497) | median 11375 ns | mean0 11553.1 mean1 11547.9 | t_raw   +1.86 | t_p99   -0.23 (d=+0.2 ns) | max|t|   3.07 @p75
+             crops: p50:+0.30 p75:-3.07 p90:-2.26 p95:+0.30 p99:-0.23 p99.9:-0.70
+load after: { 2,99 2,71 2,39 }

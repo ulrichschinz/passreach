@@ -1,0 +1,20 @@
+load: { 2,34 1,87 1,76 }
+speed wasm32 (Node v26.12.1, arm64), 2000 iterations, best of 5, microseconds per operation
+speed wasm32 [ml-kem] keygen (seed -> ek, dk): 47.8
+speed wasm32 [ml-kem] encaps (incl. ek check): 48.4
+speed wasm32 [ml-kem] decaps (prepared key): 30.7
+speed wasm32 [ml-kem] seed -> key -> decaps: 77.4
+speed wasm32 [libcrux-ml-kem] keygen (seed -> ek, dk): 31.0
+speed wasm32 [libcrux-ml-kem] encaps (incl. ek check): 31.6
+speed wasm32 [libcrux-ml-kem] decaps (prepared key): 37.2
+speed wasm32 [libcrux-ml-kem] seed -> key -> decaps: 72.8
+load: { 2,34 1,87 1,76 }
+speed wasm32 (Node v26.12.1, arm64), 2000 iterations, best of 5, microseconds per operation
+speed wasm32 [ml-kem] keygen (seed -> ek, dk): 47.7
+speed wasm32 [ml-kem] encaps (incl. ek check): 48.5
+speed wasm32 [ml-kem] decaps (prepared key): 30.6
+speed wasm32 [ml-kem] seed -> key -> decaps: 77.0
+speed wasm32 [libcrux-ml-kem] keygen (seed -> ek, dk): 30.9
+speed wasm32 [libcrux-ml-kem] encaps (incl. ek check): 31.6
+speed wasm32 [libcrux-ml-kem] decaps (prepared key): 37.2
+speed wasm32 [libcrux-ml-kem] seed -> key -> decaps: 72.7

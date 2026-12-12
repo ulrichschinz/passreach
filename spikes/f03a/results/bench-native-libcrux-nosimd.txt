@@ -1,0 +1,36 @@
+load: { 1,83 1,71 1,72 }
+speed native (aarch64 macos), 5000 iterations x 9 rounds, microseconds per operation
+speed native [ml-kem] keygen (seed -> ek, dk): best 18.5, median 18.5
+speed native [ml-kem] encaps (incl. ek check): best 15.8, median 15.9
+speed native [ml-kem] decaps (prepared key): best 7.7, median 7.8
+speed native [ml-kem] seed -> key -> decaps: best 25.4, median 25.5
+speed native [libcrux-ml-kem] keygen (seed -> ek, dk): best 20.5, median 20.6
+speed native [libcrux-ml-kem] encaps (incl. ek check): best 18.8, median 18.9
+speed native [libcrux-ml-kem] decaps (prepared key): best 20.6, median 20.7
+speed native [libcrux-ml-kem] seed -> key -> decaps: best 45.2, median 45.4
+speed native [libcrux-ml-kem (portable)] keygen (seed -> ek, dk): best 20.7, median 20.7
+speed native [libcrux-ml-kem (portable)] encaps (incl. ek check): best 19.0, median 19.0
+speed native [libcrux-ml-kem (portable)] decaps (prepared key): best 20.7, median 20.7
+speed native [libcrux-ml-kem (portable)] seed -> key -> decaps: best 45.5, median 45.6
+speed native [libcrux-ml-kem (port., unpacked)] keygen (seed -> ek, dk): best 20.7, median 20.8
+speed native [libcrux-ml-kem (port., unpacked)] encaps (incl. ek check): best 19.0, median 19.4
+speed native [libcrux-ml-kem (port., unpacked)] decaps (prepared key): best 11.5, median 11.5
+speed native [libcrux-ml-kem (port., unpacked)] seed -> key -> decaps: best 31.7, median 32.2
+load: { 1,91 1,74 1,73 }
+speed native (aarch64 macos), 5000 iterations x 9 rounds, microseconds per operation
+speed native [ml-kem] keygen (seed -> ek, dk): best 18.8, median 18.8
+speed native [ml-kem] encaps (incl. ek check): best 16.2, median 16.2
+speed native [ml-kem] decaps (prepared key): best 7.9, median 7.9
+speed native [ml-kem] seed -> key -> decaps: best 26.0, median 26.0
+speed native [libcrux-ml-kem] keygen (seed -> ek, dk): best 20.8, median 20.8
+speed native [libcrux-ml-kem] encaps (incl. ek check): best 19.0, median 19.1
+speed native [libcrux-ml-kem] decaps (prepared key): best 20.8, median 20.9
+speed native [libcrux-ml-kem] seed -> key -> decaps: best 45.6, median 45.7
+speed native [libcrux-ml-kem (portable)] keygen (seed -> ek, dk): best 20.8, median 20.9
+speed native [libcrux-ml-kem (portable)] encaps (incl. ek check): best 19.0, median 19.1
+speed native [libcrux-ml-kem (portable)] decaps (prepared key): best 20.9, median 20.9
+speed native [libcrux-ml-kem (portable)] seed -> key -> decaps: best 45.6, median 45.7
+speed native [libcrux-ml-kem (port., unpacked)] keygen (seed -> ek, dk): best 20.8, median 20.8
+speed native [libcrux-ml-kem (port., unpacked)] encaps (incl. ek check): best 19.1, median 19.1
+speed native [libcrux-ml-kem (port., unpacked)] decaps (prepared key): best 11.3, median 11.3
+speed native [libcrux-ml-kem (port., unpacked)] seed -> key -> decaps: best 31.8, median 31.8
