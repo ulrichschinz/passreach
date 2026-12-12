@@ -15,3 +15,10 @@ do not raise a prompt in v1. A card verification code in an
 Ease of use and simple code: Bitwarden also offers no automatic card or
 identity save; a wrong prompt on every checkout would train users to dismiss
 prompts. Data preservation is not affected, nothing is overwritten.
+
+## Amendment 2026-12-12 (SCR-03 round 4)
+Logins without a username are login submissions too (SCR-03 fix round 3, worded in round
+4): a form with exactly one field classified as current password (any number of
+new-password fields; never a field classified `card-cvv` or a one-time code), as in
+re-authentication ("sudo"), profile and change-password forms. The prompt rule for them
+is `spec/protocol.md` §13, rule `prompt-no-oracle`, item 5.
