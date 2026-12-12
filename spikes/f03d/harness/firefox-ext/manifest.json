@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "PassReach F-03d Argon2id bench",
+  "version": "0.0.0",
+  "description": "Spike F-03d: times Argon2id in the Firefox extension background (event page).",
+  "browser_specific_settings": { "gecko": { "id": "f03d-bench@passreach.invalid" } },
+  "background": { "scripts": ["bg.mjs"], "type": "module" },
+  "host_permissions": ["http://127.0.0.1/*"],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  }
+}
