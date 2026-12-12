@@ -186,10 +186,11 @@ colour, the in-page hint if any, writes to `storage.local` and `storage.sync`, r
 the mock server, audit events, and last-used and health counters. Expected: the same badge
 and the same records for every candidate and for locked and unlocked vault (typed and
 script runs differ only by the page's own input events); no extension storage write and no
-server request before the user acts in the popup. Timing: 30 runs per candidate; the
-median of each timing (submission → badge set; submission → hint inserted, if any; event
-loop delay) differs between candidates by at most 5 ms, and no threshold on a single run
-tells two candidates apart with a balanced accuracy above 0.6.
+server request before the user acts in the popup. Timing: 30 runs per candidate, for each
+timing (submission → badge set; submission → hint inserted, if any; event loop delay).
+For each timing and each pair of candidates, a two-sample Kolmogorov–Smirnov test over the
+30 + 30 runs must not reject at α = 0.01 after Bonferroni correction over all comparisons
+of the suite, and the medians differ by at most 5 ms (round 4).
 
 ## Adjusted vectors
 Generator `spec/tools/gen_vectors.py`, check `spec/tools/validate.py`.
@@ -483,7 +484,8 @@ listed here so that the contract does not promise otherwise.)
    none`; never an update.
 3. New cases per login page: the same submission after `do: "fill"` → `none`; locked vault
    (`vaultLocked: true`) → the same badge.
-4. T-04: the indistinguishability test above (observables, 30 runs, 5 ms median, balanced
-   accuracy ≤ 0.6), for typed and script-set candidates and for a locked vault.
+4. T-04: the indistinguishability test above (observables, 30 runs, two-sample
+   Kolmogorov–Smirnov test at α = 0.01 with Bonferroni correction, 5 ms median), for typed
+   and script-set candidates and for a locked vault.
 5. Another host of the same site on another port or scheme is Unrelated (warning, no
    "remember"), not Related.
