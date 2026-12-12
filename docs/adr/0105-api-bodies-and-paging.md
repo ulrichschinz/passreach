@@ -1,6 +1,6 @@
 # 0105 — API bodies, paging and limits
 
-- Status: accepted
+- Status: accepted; amended 2026-12-12 by SCR-03 / ADR 0123 (see the note at the end)
 - Date: 2026-12-11
 - Work package: F-02
 
@@ -25,3 +25,12 @@ blob upload, events and audit.
 ## Consequences
 Every endpoint has a closed schema with vectors; paging limits are advertised in
 `ServerLimits`.
+
+## Amendment 2026-12-12 (SCR-03, ADR 0123)
+The bullet "Snapshot cursor: `item_id` of the next record, or null" is replaced: the
+snapshot cursor is **exclusive** like every other cursor. The query parameter is renamed
+from `page` to `after`; a page holds the records with `item_id > after`, and `next` is the
+item id of the **last record delivered** when more follow, else null (as the vector
+`SnapshotResponse/first-page` already had it). The bootstrap chain page may be empty when
+`after ≥ head_seq`. Paging rules for all listings: `spec/api.md` §1.8. The text above is
+kept as written on 2026-12-11.

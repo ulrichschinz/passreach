@@ -231,7 +231,7 @@ Die Daten aus Schritt 2 sind ohne ASK wertlos (256 Bit); deshalb dürfen sie ohn
 
 ## 8. API v1 (vollständig)
 
-Bodies sind CBOR (`application/cbor`). Fehler: HTTP-Status + `{code: text, detail: text|null}`.
+Bodies sind CBOR (`application/cbor`). Fehler: HTTP-Status + `{code: text, detail: text|null}`. Randfälle (Reihenfolge der Prüfungen, Nonce, Größengrenzen, Blättern, Wiederholungen, Fehlerzuordnung) regelt `spec/api.md` §1.7–§1.9 (SCR-03).
 
 | Methode und Pfad | Auth | Anfrage → Antwort | Fehlercodes |
 |---|---|---|---|
@@ -260,7 +260,7 @@ Bodies sind CBOR (`application/cbor`). Fehler: HTTP-Status + `{code: text, detai
 | `GET /v1/devices` | Token | → `{devices[{device_id, name, platform, last_seen, revoked}]}` | — |
 | `POST /v1/vaults` | Token | `{kind: personal\|shared, genesis_commit, records[]}` → `{}` (SCR-01) | `QuotaExceeded` |
 | `GET /v1/vaults/{id}/commits?after=counter&limit=` | Token | → `{commits[], records[≤500], head}`; `records` = je berührtem Item der Record der letzten Op der Seite (SCR-01) | `SnapshotRequired` (410) |
-| `GET /v1/vaults/{id}/snapshot?page=` | Token | → `{head_commit, records[≤500], next\|null}` | — |
+| `GET /v1/vaults/{id}/snapshot?after=` | Token | → `{head_commit, records[≤500], next\|null}`; Cursor exklusiv wie alle anderen, `next` = letzte gelieferte Item-ID (SCR-03) | — |
 | `POST /v1/vaults/{id}/commits` | Token | `{commit, records[]}` → `{head}`; nimmt auch nachgereichte Commits an (§4.7) | `HeadMoved` (409), `BadSignature`, `Forbidden`, `StateRootMismatch`, `TooLarge`, `QuotaExceeded` |
 | `GET /v1/vaults/{id}/records/{item_id}/{revision}` | Token | → `{record}` (Basis nachladen) | `Gone` |
 | `POST /v1/blobs` · `PUT /v1/blobs/{id}/chunks/{n}` · `POST /v1/blobs/{id}/complete` | Token | Upload in 4-MiB-Chunks, Abschluss mit SHA-512 | `TooLarge`, `HashMismatch` |
