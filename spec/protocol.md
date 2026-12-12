@@ -527,7 +527,24 @@ sealed_body      = aead_seal(item_key,  aad = enc(RecordBodyAad), pad(enc(ItemBo
   no longer in the state), the client re-creates the item as a **new item under a fresh
   random `item_id`** with its local content (change wins over the deletion; `revision ≥ 1`,
   `base_revision` null). A purged `item_id` is never written again, so an
-  `(item_id, revision)` pair never names two records.
+  `(item_id, revision)` pair never names two records. Details (SCR-03 fix round 3):
+  - An outbox **tombstone** (a local deletion) of a purged item is dropped, not re-created.
+  - All outbox changes to one purged `item_id` go to **one** new `item_id`; the client
+    keeps the mapping until those changes are committed.
+  - Attachments keep their `blob_id`s: the re-created item references the same blobs
+    (§6.8: a purge never deletes a blob).
+  - **Singletons of the account vault** never get a second copy: the
+    `AccountSettingsBody` (one per account vault), a `VaultKeysBody` (one per `vault_id`,
+    key 20) and a `ContactBody` (one per `account_id`, key 40). An outbox change to such
+    an item that was purged is merged (§7.2; three-way if the base is kept, else without
+    base) into the item of the same kind and key in the state; only if the state holds
+    none is it re-created under a new id. If the state still holds two (two devices
+    re-created one concurrently), clients merge them into the one with the smaller
+    `item_id` and delete the other.
+  - The server rejects with `BadRequest` a commit with an op whose `item_id` a commit it
+    still holds has purged, or whose `(item_id, revision)` names a record it still holds
+    (current, superseded or purged) with another hash (§6.7). It checks only what it still
+    holds and keeps no state for this beyond its retention.
 
 ### 6.2 Commit (signature label `passreach/v1/commit`)
 ```
@@ -613,7 +630,9 @@ Device-specific settings (timeout, theme) are local only.
   chain head seq, the device is active at `author_chain_seq`, and a device inactive since
   then writes only up to the cut-off of the entry that ended it (`BadSignature`); the
   author need not be the uploading device (re-uploads, §6.9); and step 6 (an op of an item
-  in the current state raises its revision, else `BadRequest`). KDF floors of envelopes
+  in the current state raises its revision, else `BadRequest`); an op that reuses a purged
+  `item_id` or a held `(item_id, revision)` with another hash → `BadRequest` (§6.1, SCR-03
+  fix round 3). KDF floors of envelopes
   are part of the closed schema (`KdfParams`), so the server rejects envelopes below them
   (`BadRequest`); the client checks the same floors itself and never relies on the server
   (§4.2, `KdfTooWeak`).
@@ -667,6 +686,11 @@ Device-specific settings (timeout, theme) are local only.
 - The item stores `H(blob)`; the server checks the full SHA-512 at upload completion.
   Blob downloads are not signed by the server; `H(blob)` in the item is the integrity anchor.
 - Blob sizes: 584 … 104 989 256 bytes.
+- **Blobs and purge (SCR-03 fix round 3; rule for C-12).** A purge never deletes a blob: an
+  item re-created under a new id (§6.1) keeps the `blob_id`s of its attachments. The server
+  cannot see which items reference a blob, so blob deletion is C-12's client rule, and it
+  must keep every blob that a re-created item can still reference: at least 400 days (the
+  commit retention, §6.7) after the purge of the last item that referenced it.
 
 ### 6.9 Server behind (restore from backup, standby switch)
 Clients keep their verified commits (without old records) and chain entries for 400 days.

@@ -325,9 +325,11 @@ Any request may be repeated after a lost response. The result of a repeat:
   - `head_seq < t − 1`: the head is below the position the client built on; this is the
     head-below rule of §1.8 (ancestor check of `protocol.md` §6.9), not a failed append.
   It never creates a second device for one enrolment.
-- **`POST /v1/accounts` (SCR-03 fix rounds 1 and 2).** The server keeps `H(request body)`
+- **`POST /v1/accounts` (SCR-03 fix rounds 1–3).** The server keeps `H(request body)`
   with the consumed invitation, for as long as it keeps the consumed invitation and at
-  least until the invitation's expiry. While it keeps the hash, a byte-identical repeat
+  least until the later of the invitation's expiry and **7 days after the consumption**
+  (so that a repeat soon after consumption works also for an invitation close to its
+  expiry). While it keeps the hash, a byte-identical repeat
   (compared by that hash in constant time) → `200` with the same `CreateAccountResponse`,
   nothing changes, **also after the invitation's expiry** (the repeat check comes before the
   expiry check); any other request with a consumed invitation → `InviteUsed`. A client that
@@ -371,10 +373,10 @@ equals the genesis payload. Of `k_auth` it stores only the verifier
 `HMAC-SHA-512(pepper, k_auth)`; with the consumed invitation it also keeps `H(request
 body)` for repeats (§1.9), never the body itself. `08`'s `first_device_entry` is inside the genesis
 entry; `auth_verifier` is `k_auth` (ADR 0105).
-**Retry (SCR-03 fix rounds 1 and 2):** a byte-identical repeat with the invitation this
+**Retry (SCR-03 fix rounds 1–3):** a byte-identical repeat with the invitation this
 request consumed → `200` with the same `account_id`, also after the invitation's expiry
-(the server keeps `H(request body)` as long as the consumed invitation, at least until its
-expiry, and compares in constant time); any other request with a consumed invitation →
+(the server keeps `H(request body)` as long as the consumed invitation, at least until the
+later of its expiry and 7 days after the consumption, and compares in constant time); any other request with a consumed invitation →
 `InviteUsed` (§1.9).
 Errors: `InviteInvalid`, `InviteUsed`, `BadSignature`, `TooLarge`.
 
@@ -608,7 +610,9 @@ order (SCR-03):** request rules (records match the ops, shape of the commit) →
 compare-and-swap on the head →
 `HeadMoved`; author checks of `protocol.md` §6.7 (signature, author account, author device
 active at `author_chain_seq` ≤ the server's chain head seq, revoke and rotation cut-offs)
-→ `BadSignature`; revisions (§6.7) → `BadRequest`; `state_root` → `StateRootMismatch`;
+→ `BadSignature`; revisions and reuse of a purged `item_id` or of a held
+`(item_id, revision)` (`protocol.md` §6.7) → `BadRequest`; `state_root` →
+`StateRootMismatch`;
 quota → `QuotaExceeded`. Errors: `HeadMoved` (409), `BadSignature`, `Forbidden`,
 `StateRootMismatch`, `TooLarge`, `QuotaExceeded`, `BadRequest`, `NotFound`.
 
