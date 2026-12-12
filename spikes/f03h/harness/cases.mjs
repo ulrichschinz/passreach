@@ -47,7 +47,9 @@ const overlay = (opts) => async ({ page, mark, note }) => {
       d.style.left = `${x - 30}px`;
       d.style.top = `${y - 20}px`;
       if (popover) d.setAttribute("popover", "manual");
-      document.body.append(d);
+      // Appended to <html> after the extension's host, so with equal z-index
+      // it paints above a non-top-layer mark.
+      document.documentElement.append(d);
       if (popover) d.showPopover();
     },
     { x: mark.x, y: mark.y, ...opts },

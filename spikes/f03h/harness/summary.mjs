@@ -15,6 +15,7 @@ const envs = ["chromium", "firefox", "firefox-gesture"]
 
 const cell = (r) => {
   if (!r) return "";
+  if (r.error === "no mark to click") return "no mark shown, nothing to click";
   if (r.error) return `ERROR: ${r.error}`;
   const o = r.outcome;
   const parts = [];

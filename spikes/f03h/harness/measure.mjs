@@ -7,9 +7,9 @@
 // results/summary.md. Every browser and server it starts is stopped again.
 //
 // Usage: node harness/measure.mjs [--env chromium,firefox,firefox-gesture]
-//                                 [--only <case-id-prefix>] [--headed]
+//                                 [--only <prefix>[,<prefix>...]] [--headed]
 
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { startSitesWhenFree } from "./sites.mjs";
 import { launchChromium, launchFirefox } from "./browsers.mjs";
@@ -243,7 +243,7 @@ async function main() {
         ...(spec.groups.includes("gesture") ? gestureCases : []),
         ...(spec.groups.includes("placement") ? placementCases : []),
         ...(spec.groups.includes("attack") ? attackCases : []),
-      ].filter((c) => !only || c.id.startsWith(only));
+      ].filter((c) => !only || only.split(",").some((p) => c.id.startsWith(p)));
       let env;
       try {
         env = await spec.launch();
@@ -258,7 +258,17 @@ async function main() {
           );
         }
         all[name] = { env: name, browser: env.name, version: env.version, headless: !headed, date: new Date().toISOString(), results };
-        if (!only) writeFileSync(join(resultsDir, `${name}${headed ? "-headed" : ""}.json`), `${JSON.stringify(all[name], null, 2)}\n`);
+        const file = join(resultsDir, `${name}${headed ? "-headed" : ""}.json`);
+        if (only && existsSync(file)) {
+          // Partial run: replace the re-run cases in the existing file.
+          const old = JSON.parse(readFileSync(file, "utf8"));
+          const fresh = new Map(results.map((r) => [r.id, { ...r, rerun: all[name].date }]));
+          old.results = old.results.map((r) => fresh.get(r.id) ?? r);
+          for (const r of fresh.values()) if (!old.results.some((x) => x.id === r.id)) old.results.push(r);
+          writeFileSync(file, `${JSON.stringify(old, null, 2)}\n`);
+        } else {
+          writeFileSync(file, `${JSON.stringify(all[name], null, 2)}\n`);
+        }
       } finally {
         await env?.close().catch(() => {});
       }
@@ -267,7 +277,6 @@ async function main() {
     await control.close();
     await sites.close();
   }
-  if (only) console.log(JSON.stringify(all, null, 2));
 }
 
 await main();
