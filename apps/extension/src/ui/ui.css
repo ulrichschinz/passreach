@@ -140,16 +140,33 @@
   background: var(--pr-line-soft);
 }
 
+/*
+ * The row is a grid: sigil | title | key hint, with the detail or the two
+ * hostnames on the second line. Rows of another site let their hostnames
+ * run under the hint as well, so selecting a row (which shows the hint)
+ * never reflows them (critique round 2, minor 7). In a narrow list (large
+ * text) the hint gets a line of its own at the end of the row.
+ */
 .pr-entry {
   position: relative;
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    "lead title hint"
+    "lead body hint";
   align-items: center;
-  gap: var(--pr-space-1) var(--pr-space-3);
+  column-gap: var(--pr-space-3);
   min-block-size: calc(var(--pr-sigil-size-row) + 2 * var(--pr-space-2));
   padding: var(--pr-space-2) var(--pr-space-4);
   cursor: pointer;
   transition: background-color var(--pr-motion-state) var(--pr-motion-curve);
+}
+
+.pr-entry--related,
+.pr-entry--unrelated {
+  grid-template-areas:
+    "lead title hint"
+    "lead body body";
 }
 
 .pr-entry:hover {
@@ -172,38 +189,60 @@
 }
 
 .pr-entry__leading {
+  grid-area: lead;
   position: relative;
   display: inline-grid;
   place-items: center;
-  flex: none;
   min-inline-size: var(--pr-sigil-size-row);
   color: var(--pr-text-secondary);
 }
 
 .pr-entry__text {
-  display: grid;
-  flex: 1 1 10em;
-  min-inline-size: 0;
+  display: contents;
 }
 
+/* Long German compounds break (with a hyphen where the browser knows the
+   language) instead of running out of the row or under the hint. */
 .pr-entry__title {
+  grid-area: title;
+  min-inline-size: 0;
   font-weight: var(--pr-font-weight-medium);
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
+  hyphens: auto;
 }
 
 .pr-entry__detail {
+  grid-area: body;
+  min-inline-size: 0;
   color: var(--pr-text-secondary);
   font-size: var(--pr-font-size-sm);
   overflow-wrap: anywhere;
 }
 
-/* The hint moves under the text when the row gets narrow (large text). */
 .pr-entry__hint {
-  flex: none;
-  margin-inline-start: auto;
+  grid-area: hint;
+  justify-self: end;
+}
+
+@container pr-list (max-inline-size: 24em) {
+  .pr-entry,
+  .pr-entry--related,
+  .pr-entry--unrelated {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      "lead title"
+      "lead body"
+      "lead hint";
+  }
+}
+
+.pr-entry-section {
+  container: pr-list / inline-size;
 }
 
 .pr-entry__hosts {
+  grid-area: body;
+  min-inline-size: 0;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   column-gap: var(--pr-space-2);
@@ -248,6 +287,14 @@
 
 .pr-hostname__sub {
   color: var(--pr-text-muted);
+}
+
+/* The A-label form under a readable IDN host (docs/08 §6). */
+.pr-hostname__alabel {
+  display: block;
+  color: var(--pr-text-muted);
+  font-size: var(--pr-font-size-xs);
+  font-weight: var(--pr-font-weight-regular);
 }
 
 .pr-hostname__reg {
@@ -558,6 +605,47 @@
   color: var(--pr-vermilion);
 }
 
+.pr-button--busy {
+  position: relative;
+  overflow: hidden;
+  cursor: progress;
+}
+
+/* Busy: a thin band runs along the bottom edge (the Docht's material). */
+.pr-button--busy::after {
+  content: "";
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block-end: 0;
+  inline-size: 40%;
+  block-size: var(--pr-line-thread);
+  background: currentColor;
+  animation: pr-busy calc(4 * var(--pr-motion-unfold)) linear infinite;
+}
+
+@keyframes pr-busy {
+  from {
+    transform: translateX(-100%);
+  }
+
+  to {
+    transform: translateX(250%);
+  }
+}
+
+/* Without motion the band stands still across the whole edge. */
+@media (prefers-reduced-motion: reduce) {
+  .pr-button--busy::after {
+    inline-size: 100%;
+    animation: none;
+  }
+}
+
+[data-motion="reduce"] .pr-button--busy::after {
+  inline-size: 100%;
+  animation: none;
+}
+
 .pr-button--icon-only {
   inline-size: var(--pr-size-control-compact);
   min-block-size: var(--pr-size-control-compact);
@@ -845,6 +933,12 @@
   color: var(--pr-vermilion);
 }
 
+/* The band shrinks towards its start; in the last seconds the number sits
+   right there, next to what is left of it. */
+.pr-totp__wick-row .pr-totp__seconds--warn {
+  order: -1;
+}
+
 /* --- Status thread (docs/09 §6.6) ---------------------------------------------------- */
 
 .pr-thread {
@@ -922,14 +1016,22 @@
 .pr-thread__keys-button {
   display: inline-grid;
   place-items: center;
-  min-inline-size: var(--pr-size-icon);
-  min-block-size: var(--pr-size-icon);
+  min-inline-size: max(var(--pr-size-control-compact), 2em);
+  min-block-size: max(var(--pr-size-control-compact), 2em);
   padding: 0 var(--pr-space-1);
   border: 0;
   border-radius: var(--pr-radius-key);
   background: none;
   font: inherit;
   cursor: pointer;
+}
+
+/* The "?" is a glyph, not a key label: full size, no small caps. */
+.pr-thread__keys-button .pr-key {
+  font-size: var(--pr-font-size-md);
+  font-weight: var(--pr-font-weight-bold);
+  font-variant-caps: normal;
+  letter-spacing: 0;
 }
 
 .pr-thread__keys-list {
@@ -992,17 +1094,17 @@
 
 /* --- Zettel (toast) ---------------------------------------------------------------- */
 
+/* In the flow above the thread: the view above shrinks (and scrolls)
+   instead of being covered, so the slip never hides the large display. */
 .pr-slip-region {
-  position: absolute;
-  inset-inline: var(--pr-space-4);
-  inset-block-end: 100%;
   display: flex;
+  padding-inline: var(--pr-space-4);
   justify-content: center;
   pointer-events: none;
 }
 
 .pr-slip-region--inline {
-  position: static;
+  padding-inline: 0;
   justify-content: flex-start;
 }
 
@@ -1035,6 +1137,15 @@
   color: var(--pr-dusk);
 }
 
+.pr-slip--warning .pr-slip__mark {
+  color: var(--pr-vermilion);
+}
+
+/* Time is up: the slip sinks back into the thread. */
+.pr-slip--leaving {
+  animation: pr-slip-down var(--pr-motion-layer) var(--pr-motion-curve) forwards;
+}
+
 /* The slip's own Docht: 30 seconds until the clipboard is cleared. */
 .pr-slip__wick {
   position: absolute;
@@ -1059,6 +1170,13 @@
 
 @keyframes pr-slip-up {
   from {
+    opacity: 0;
+    transform: translateY(100%);
+  }
+}
+
+@keyframes pr-slip-down {
+  to {
     opacity: 0;
     transform: translateY(100%);
   }
@@ -1181,6 +1299,17 @@
 
 .pr-menu {
   position: relative;
+}
+
+/* The "⋯" grows with the text (200 %), like the "?" in the thread. */
+.pr-menu > .pr-button--icon-only {
+  inline-size: max(var(--pr-size-control-compact), 2.25em);
+  min-block-size: max(var(--pr-size-control-compact), 2.25em);
+}
+
+.pr-menu > .pr-button--icon-only .pr-icon {
+  inline-size: max(var(--pr-size-icon), 1.5em);
+  block-size: max(var(--pr-size-icon), 1.5em);
 }
 
 .pr-menu__list {

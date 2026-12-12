@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: PassReach contributors
 // SPDX-License-Identifier: MPL-2.0
 
+import type { Ref } from "preact";
 import { useEffect, useId, useState } from "preact/hooks";
 import { motion } from "../../../../design/dist/tokens";
 import { Button } from "./Button";
@@ -137,10 +138,14 @@ interface InputFieldProps {
   /** Font for the typed value: mono for secrets and codes. */
   mono?: boolean;
   onEnter?: () => void;
+  /** The owner moves focus here (after locking, after a wrong attempt). */
+  inputRef?: Ref<HTMLInputElement> | undefined;
+  /** While work is under way: the value stays, focus stays, typing does not. */
+  readOnly?: boolean;
 }
 
 /** An editable field; password fields get a show/hide toggle. */
-export function InputField({ label, value, onInput, type = "text", error, note, autoFocus, mono = type === "password", onEnter }: InputFieldProps) {
+export function InputField({ label, value, onInput, type = "text", error, note, autoFocus, mono = type === "password", onEnter, inputRef, readOnly = false }: InputFieldProps) {
   const t = useText();
   const id = useId();
   const [shown, setShown] = useState(false);
@@ -152,8 +157,10 @@ export function InputField({ label, value, onInput, type = "text", error, note, 
       </label>
       <div class="pr-input__box">
         <input
+          {...(inputRef === undefined ? {} : { ref: inputRef })}
           id={id}
           class="pr-input__control"
+          readOnly={readOnly}
           {...(type === "password" && !shown ? { type: "password" as const } : { type: "text" as const })}
           value={value}
           autoFocus={autoFocus}

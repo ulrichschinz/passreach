@@ -26,8 +26,8 @@ interface ReachLineProps {
   value: string;
   onInput: (value: string) => void;
   onKeyDown?: (e: TargetedKeyboardEvent<HTMLInputElement>) => void;
-  /** id of the listbox the line controls (the entry list below it). */
-  listId: string;
+  /** id of the listbox the line controls (the entry list below it); none while another view shows. */
+  listId?: string | undefined;
   /** id of the selected option; focus stays in the line (combobox pattern). */
   activeId?: string | undefined;
   expanded?: boolean;
