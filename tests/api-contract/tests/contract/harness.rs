@@ -399,7 +399,12 @@ impl Client {
         if let Some(t) = &self.token {
             b = b.header("authorization", format!("PassReach {}", b64url(t)));
         }
-        if body.is_some() {
+        // A caller-supplied Content-Type replaces the default; an empty value
+        // sends none (tests of api.md §1.1).
+        let custom_ct = headers
+            .iter()
+            .any(|(k, _)| k.eq_ignore_ascii_case("content-type"));
+        if body.is_some() && !custom_ct {
             let ct = if path.contains("/chunks/") {
                 "application/octet-stream"
             } else {
@@ -408,6 +413,9 @@ impl Client {
             b = b.header("content-type", ct);
         }
         for (k, v) in headers {
+            if k.eq_ignore_ascii_case("content-type") && v.is_empty() {
+                continue;
+            }
             b = b.header(*k, v);
         }
         let req_body = body.unwrap_or_default().to_vec();

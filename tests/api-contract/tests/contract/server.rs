@@ -266,3 +266,64 @@ async fn response_signature_binds_the_nonce_and_status() {
         &sig
     ));
 }
+
+/// api.md §1.1: CBOR bodies are `application/cbor`, blob chunks
+/// `application/octet-stream`; a missing or wrong type is `BadRequest`
+/// (ADR 0503) and is checked before authentication.
+#[tokio::test]
+async fn request_content_type_is_enforced() {
+    let env = Env::start().await;
+    let c = env.client();
+    let ct = |v: &str| vec![("content-type", v.to_owned())];
+    let body = vb("AuthChallengeRequest", "basic");
+    for bad in [
+        "",
+        "application/json",
+        "application/octet-stream",
+        "text/plain",
+    ] {
+        let r = c
+            .send(Method::POST, "/v1/auth/challenge", Some(&body), &ct(bad))
+            .await
+            .unwrap();
+        r.err("BadRequest");
+    }
+    for good in ["application/cbor", "Application/CBOR; x=1"] {
+        c.send(Method::POST, "/v1/auth/challenge", Some(&body), &ct(good))
+            .await
+            .unwrap()
+            .err("UnknownDevice");
+    }
+    // PUT endpoints with CBOR bodies.
+    let envelope = vb("EnvelopeUpdateRequest", "basic");
+    c.send(
+        Method::PUT,
+        "/v1/account/envelope",
+        Some(&envelope),
+        &ct("application/octet-stream"),
+    )
+    .await
+    .unwrap()
+    .err("BadRequest");
+    c.send(Method::PUT, "/v1/account/envelope", Some(&envelope), &[])
+        .await
+        .unwrap()
+        .err("Unauthorized");
+    // Blob chunks are raw bytes.
+    let chunk = "/v1/blobs/00112233445566778899aabbccddeeff/chunks/0";
+    for bad in ["", "application/cbor"] {
+        c.send(Method::PUT, chunk, Some(&[1, 2, 3]), &ct(bad))
+            .await
+            .unwrap()
+            .err("BadRequest");
+    }
+    c.send(Method::PUT, chunk, Some(&[1, 2, 3]), &[])
+        .await
+        .unwrap()
+        .err("Unauthorized");
+    // An empty body (logout) may go without a type.
+    c.send(Method::POST, "/v1/auth/logout", Some(&[]), &ct(""))
+        .await
+        .unwrap()
+        .err("Unauthorized");
+}

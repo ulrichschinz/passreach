@@ -601,6 +601,15 @@ async fn pipeline(State(app): State<App>, req: Request, next: Next) -> Response 
         );
     }
 
+    if let Some(e) = content_type_error(&method, &path, &parts.headers, body_bytes.len()) {
+        return sign_with(
+            StatusCode::BAD_REQUEST,
+            &body_bytes,
+            error_response(&e),
+            Bytes::from(e.body()),
+        );
+    }
+
     let source = parts.extensions.get::<Peer>().map(|p| p.0.ip().to_string());
     parts.extensions.insert(ReqInfo {
         body: body_bytes.clone(),
@@ -623,6 +632,54 @@ async fn pipeline(State(app): State<App>, req: Request, next: Next) -> Response 
         return maybe_abort(&app, resp, rbytes, true);
     }
     sign_with(status, &body_bytes, resp, rbytes)
+}
+
+/// The request media type an endpoint takes (api.md §1.1): blob chunks are
+/// `application/octet-stream`, every other `POST`/`PUT` under `/v1/` is
+/// `application/cbor`; other requests carry no body type.
+fn expected_content_type(method: &Method, path: &str) -> Option<&'static str> {
+    if (method != Method::POST && method != Method::PUT) || !path.starts_with("/v1/") {
+        return None;
+    }
+    let is_chunk = method == Method::PUT
+        && path
+            .strip_prefix("/v1/blobs/")
+            .and_then(|rest| rest.split_once("/chunks/"))
+            .is_some_and(|(id, n)| !id.is_empty() && !id.contains('/') && !n.contains('/'));
+    Some(if is_chunk {
+        "application/octet-stream"
+    } else {
+        "application/cbor"
+    })
+}
+
+/// Checks `Content-Type` (api.md §1.1): it must name the endpoint's media
+/// type (parameters are ignored, case-insensitive), and may be missing only
+/// when the body is empty (`POST /v1/auth/logout`). A violation is
+/// `400 BadRequest`: `errors.md` has no closer code (ADR 0503, spec question).
+fn content_type_error(
+    method: &Method,
+    path: &str,
+    headers: &HeaderMap,
+    body_len: usize,
+) -> Option<ApiError> {
+    let expected = expected_content_type(method, path)?;
+    match header_str(headers, http::header::CONTENT_TYPE.as_str()) {
+        None if body_len == 0 => None,
+        None => Some(ApiError::bad(format!(
+            "Content-Type {expected} is required"
+        ))),
+        Some(ct) => {
+            let media = ct.split(';').next().unwrap_or_default().trim();
+            if media.eq_ignore_ascii_case(expected) {
+                None
+            } else {
+                Some(ApiError::bad(format!(
+                    "Content-Type must be {expected}, not {media}"
+                )))
+            }
+        }
+    }
 }
 
 /// `true` if a `Host` header names the loopback interface: `127.0.0.1`,
