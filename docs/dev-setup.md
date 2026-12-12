@@ -28,7 +28,7 @@ brew install rustup just binaryen age reuse
 brew install --cask firefox
 rustup toolchain install stable --profile default --component llvm-tools-preview
 rustup default stable
-rustup target add wasm32-unknown-unknown
+rustup target add wasm32-unknown-unknown wasm32-wasip1
 ```
 
 `just setup` additionally installs the dated nightly `nightly-2026-12-10`
@@ -52,7 +52,8 @@ work without this line; you need it for calling `cargo` directly.
 ### The pinned Rust toolchain
 
 `rust-toolchain.toml` pins Rust **1.100.1** with `rustfmt`, `clippy`,
-`llvm-tools-preview` and the `wasm32-unknown-unknown` target. rustup
+`llvm-tools-preview` and the `wasm32-unknown-unknown` and `wasm32-wasip1` targets
+(the second runs the vector tests under Node's WASI, ADR 0526). rustup
 installs it automatically on the first `cargo` call inside the repository
 (as a toolchain named `1.100.1-…`, separate from `stable`).
 
@@ -154,7 +155,8 @@ Homebrew 7.0.20
 | `just reuse` | licence and copyright information for every file |
 | `just design` / `design-check` / `design-lint` | regenerate `design/dist` from `design/tokens.json` / check it is current and contrast holds / no raw colours, lengths or durations in the extension (ADRs 0440, 0444) |
 | `just fonts` / `just icons` / `just demo-sigils` | rebuild font subsets (pinned fonttools in a venv below `target/`) / the icon sprite / the pattern book's sigils from pr-sigil; not part of `ci` |
-| `just vectors`, `just soak`, `just fuzz-long` | placeholders until their work packages land; they succeed and say so |
+| `just vectors` | vector tests of `pr-format` and `pr-sigil` natively and as wasm32 (Node's WASI), plus the reference-decoder check (needs python3) |
+| `just soak`, `just fuzz-long` | placeholders until their work packages land; they succeed and say so |
 
 `just deny`, `just audit` and the first `cargo` call need network access
 (advisory database, crates.io index, toolchain download).
