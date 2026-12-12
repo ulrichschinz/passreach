@@ -999,20 +999,35 @@ identity.
 | Level | Condition | UI |
 |---|---|---|
 | Match | Item URI matches by its mode. Default `host`: same host (ignoring a leading `www.`), same scheme, same port or both default | Top under “Here”, fill at once |
-| Related | Same registrable domain per Public Suffix List including private entries, other host | Own section; filling requires a confirmation naming both hosts; “remember for this site” adds the host |
+| Related | Same registrable domain per Public Suffix List including private entries, other host, **same scheme and same port (or both default)** | Own section; filling requires a confirmation naming both hosts; “remember for this site” adds the host |
 | Unrelated | otherwise | Only via search; filling requires a warning naming both hosts in full; no quick “remember” |
 - Same host on another port is **Unrelated**, not Related; because the hosts are equal, the
   warning shows `host:port` on both sides. A save there is a new login, never an update
-  (SCR-02, ADR 0202).
+  (SCR-02, ADR 0202). Likewise another host of the same registrable domain with another
+  scheme or port (item `https://a.example.com`, page `https://b.example.com:8443`) is
+  Unrelated: Related needs the same scheme and the same port, or both default (SCR-03 fix
+  round 1).
 - `http://` never matches an `https` item; filling on `http` only with a warning. An
   `http://` page on the host of an `https` item is **Unrelated**: search only, no Related
   entry, no "remember"; filling only after the `insecure-scheme` warning naming both
-  origins with scheme. Submitting the unchanged stored credentials there raises no save
-  prompt (SCR-02, ADR 0206). The warning also applies when only the form's submission
+  origins with scheme. **No prompt only in this bounded case** (SCR-02, ADR 0206, bounded by
+  SCR-03 fix round 1): the page origin is `http://H` on the default port, an item has a URI
+  for `https://H` on the default port that would be a Match for the page URL with `https`
+  and the default port under that URI's own match mode (in mode `host` including the
+  `www.` stripping), and the submitted username **and** password both equal that item's.
+  `http://H:port` with another port follows the other-port rule above. The warning also applies when only the form's submission
   target is plain `http` (`docs/04` §6.2 rule 3a, ADR 0205).
-- Submitting stored credentials on a lookalike or other Unrelated host gives a **save**
-  prompt for that origin, never an **update** of the real item (SCR-02); the only exception
-  is the previous rule (same host over `http`, unchanged credentials: no prompt).
+- **Update only on a Match; reused stored password** (SCR-02 rule 7, amended by SCR-03 fix
+  round 1; goal Z7). An **update** prompt is offered only for an item that is a Match for
+  the submitting origin. On every Related or Unrelated origin (lookalike, other host of the
+  site, other port or scheme) a submission gives at most a **save** prompt for that origin,
+  never an update of another item — also when the username equals a stored item's and the
+  password differs. If a submission would give a save prompt and the submitted password
+  equals the password of a stored item none of whose URIs is a Match for this origin, the
+  prompt is **not opened automatically** (badge only); when opened it names that item and
+  its host, warns that this page is not that site and may be a copy, and saving needs an
+  explicit choice (no default action, no quick save). The only case without any prompt is
+  the bounded `http` case of the previous rule.
 - IP addresses and `localhost`: `exact` only. Punycode: compare A-labels; show the A-label
   form for non-ASCII hosts.
 - User-defined equivalent domains live in the account vault; no built-in list in v1.

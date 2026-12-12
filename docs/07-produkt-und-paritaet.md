@@ -4,7 +4,7 @@ Ziel: Am Ende steht ein Produkt, das im Alltag **mindestens so gut wie Bitwarden
 
 Reihenfolge der Umsetzung: **Welle A** = Kern, Server, Admin-Werkzeug, CLI, Browser-Extension, Betrieb. **Welle B** = Android-App. Geteilte Tresore und Release 1.0 folgen danach (siehe `05`).
 
-> **Änderungen durch SCR-02** (2026-12-12, `docs/scr/SCR-02-matching-and-fill-rules.md`): §4.2 Standard-Füllziel und zerstörende Formulare (ADR 0204); §4.3 Erkennung nur für Logins (ADR 0203) und kein Aktualisieren über fremde Hosts. Zuordnungsstufen: `08` §6 (ADR 0202, 0206); Füllregeln: `04` §6.2 (ADR 0205, 0207).
+> **Änderungen durch SCR-02** (2026-12-12, `docs/scr/SCR-02-matching-and-fill-rules.md`): §4.2 Standard-Füllziel und zerstörende Formulare (ADR 0204); §4.3 Erkennung nur für Logins (ADR 0203) und kein Aktualisieren über fremde Hosts; durch SCR-03 (Korrekturrunde 1) ergänzt: Aktualisieren nur bei Treffer, kein automatisches Popup bei wiederverwendetem gespeichertem Passwort; §4.5 Snapshot nach mehr als 90 Tagen offline. Zuordnungsstufen: `08` §6 (ADR 0202, 0206); Füllregeln: `04` §6.2 (ADR 0205, 0207).
 
 **Folge für den Alltag:** Bis Welle B fertig ist, gibt es PassReach nicht auf dem Handy. In der Alltagsphase von Welle A bleibt Bitwarden dort in Benutzung; der Export aus PassReach nach Bitwarden (CSV/JSON) gehört deshalb zum Umfang von Welle A.
 
@@ -133,9 +133,10 @@ Barrierefreiheit: WCAG 2.2 AA; vollständige Tastaturbedienung; Screenreader-Bes
 ### 4.3 Speichern und Aktualisieren
 - Erkennung: Formular-Absenden, Klick auf Absende-Schaltfläche, Navigation nach Passwortfeld-Eingabe (auch SPA über History-API und `fetch`-nahe Heuristik: Passwortfeld verschwindet).
 - **Nur Logins** (SCR-02, ADR 0203): Eine Abfrage entsteht nur, wenn ein Passwort- oder Neues-Passwort-Feld zusammen mit einem Benutzernamen abgeschickt wird (der Benutzername darf aus dem vorigen Schritt stammen). Karten-, Adress- und Identitätsformulare lösen in v1 keine Abfrage aus; eine Kartenprüfnummer in einem Passwortfeld ist keine Zugangsangabe; Einmalcodes werden nie zum Speichern angeboten.
-- **Kein Aktualisieren über fremde Hosts** (SCR-02): Werden gespeicherte Zugangsdaten auf einem ähnlich aussehenden (Lookalike) oder sonst „Kein Bezug“-Host abgeschickt (`08` §6, auch gleicher Host mit anderem Port), ergibt das eine Speichern-Abfrage für diesen Origin, nie eine Aktualisierung des echten Items. Ausnahme: Auf der `http`-Seite des Hosts eines `https`-Items erscheint bei unveränderten Zugangsdaten gar keine Abfrage (ADR 0206).
+- **Aktualisieren nur bei Treffer** (SCR-02 Regel 7, ergänzt durch SCR-03): Eine Aktualisieren-Abfrage gibt es nur für ein Item, das für den absendenden Origin ein Treffer ist (`08` §6). Auf „Verwandt“- und „Kein Bezug“-Origins (Lookalike, anderer Host, gleicher Host mit anderem Port) ergibt ein Absenden höchstens eine Speichern-Abfrage für diesen Origin, auch bei gleichem Benutzernamen und anderem Passwort. Ausnahme ohne jede Abfrage: die `http`-Seite (Standard-Port) des Hosts eines `https`-Items, wenn Benutzername und Passwort beide mit diesem Item übereinstimmen (ADR 0206, genaue Grenze in `08` §6).
+- **Wiederverwendetes gespeichertes Passwort** (SCR-03, Ziel Z7): Ist das abgeschickte Passwort gleich dem eines gespeicherten Items, dessen URIs für diesen Origin kein Treffer sind, öffnet sich das Popup nicht automatisch (nur Badge); es nennt das Item und seinen Host, warnt, dass die Seite nicht zu ihm gehört, und Speichern verlangt eine ausdrückliche Wahl.
 - Der Hintergrund hält die erfassten Werte höchstens 5 Minuten im Speicher.
-- Anzeige: Symbol-Badge und, wenn möglich, automatisch geöffnetes Popup mit „Speichern?“ bzw. „Passwort für *Name* aktualisieren?“. Zusätzlich ein unaufdringlicher Hinweis in der Seite ohne Daten, dessen Klick nur das Popup öffnet.
+- Anzeige: Symbol-Badge und, wenn möglich (nicht bei wiederverwendetem gespeichertem Passwort, siehe oben), automatisch geöffnetes Popup mit „Speichern?“ bzw. „Passwort für *Name* aktualisieren?“. Zusätzlich ein unaufdringlicher Hinweis in der Seite ohne Daten, dessen Klick nur das Popup öffnet.
 - „Nie für diese Seite“ wird im Kontotresor gespeichert.
 - Voraussetzung ist die optionale Berechtigung „auf allen Seiten erkennen“; ohne sie bietet das Popup „Aktuelle Anmeldung speichern“ manuell an.
 
@@ -144,6 +145,7 @@ Im Popup und in jedem Passwortfeld des Editors. Arten: Passwort (Länge, Zeichen
 
 ### 4.5 Konflikte und Offline
 Statusanzeige jederzeit sichtbar: verbunden · ausstehend (n) · offline · Server nicht vertrauenswürdig. Konflikte erscheinen als Marker am Item; ein Dialog zeigt beide Werte nebeneinander.
+Ein Gerät, das einen Tresor länger als 90 Tage nicht abgeglichen hat, lädt ihn als Snapshot neu (der Server hält ersetzte Records nur 90 Tage, Commits 400 Tage; `spec/protocol.md` §6.7); seine offenen Änderungen kommen als neue Revisionen obenauf, Grundlage für das Zusammenführen sind die lokal gehaltenen Revisionen (SCR-03).
 
 ### 4.6 Gerät verloren
 Geräteliste → „Widerrufen“ → Assistent fragt „War das Gerät entsperrt oder ist das unklar?“ → falls ja: Schlüsselrotation mit Fortschrittsanzeige und einer Liste der Passwörter, die geändert werden sollten (sortiert nach Wichtigkeit).
