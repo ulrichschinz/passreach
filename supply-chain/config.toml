@@ -659,11 +659,6 @@ version = "1.11.0"
 criteria = "safe-to-run"
 notes = "Dev-only (safe-to-run): property tests of pr-format (decode-encode identity, preservation; ADR 0306). Imported audits cover the delta to 1.12.0."
 
-[[exemptions.quote]]
-version = "1.0.47"
-criteria = "safe-to-run"
-notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). Build-time proc-macro support; runs only at compile time. No imported audit available yet."
-
 [[exemptions.r-efi]]
 version = "7.2.0"
 criteria = "safe-to-deploy"

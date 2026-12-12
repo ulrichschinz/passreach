@@ -20,9 +20,17 @@ cargo-deny passing and cargo-vet records.
 - No CBOR crate (ADR 0501), no `rand`/`getrandom` (ADR 0500), no `hmac`
   (HMAC-SHA-512 is ten lines over `sha2`).
 - cargo-vet: `policy.pr-mock-server` and `policy.pr-api-contract` require only
-  `safe-to-run`, because neither ships. The 46 new third-party crates are
-  exempted at `safe-to-run`, each with a note naming what pulls it in.
-  `passreachd` will need `safe-to-deploy` audits or imports for the same
+  `safe-to-run`, because neither ships. F-05 adds 38 third-party crates to
+  `Cargo.lock` (counted as the package names in the lockfile that `main` does
+  not have, without the workspace member `pr-api-contract`), and
+  `supply-chain/config.toml` has exactly 38 exemptions at `safe-to-run` for
+  them, each with a note naming what pulls it in. The HTTP stack also uses
+  crates that were already in the tree: `memchr`, `proc-macro2`, `serde_core`,
+  `serde_derive`, `smallvec`, `syn` and `unicode-ident` keep their existing
+  `safe-to-deploy` exemptions, and `quote` is covered by an imported Google
+  audit. The figure `cargo vet` prints ("N exempted") counts every exempted
+  package of the whole workspace, not the F-05 additions, which is why it is
+  larger. `passreachd` will need `safe-to-deploy` audits or imports for the same
   crates (axum, tokio, hyper, …) when S-01 adds them.
 - cargo-deny passes unchanged (all licences on the allow list; duplicate
   versions only warn).
