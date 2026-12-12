@@ -179,6 +179,13 @@ crypto-vectors: ext-browsers
     for r in node chromium firefox; do cmp target/pr-crypto-kat/native.json "target/pr-crypto-kat/$r.json"; done
     @echo "crypto-vectors: native, Node, Chromium and Firefox reports are identical."
 
+# The Argon2id module for browsers (ADR 0304): layout check, KATs, residue scan.
+crypto-kdf-wasm:
+    cargo build -p pr-crypto-kdf-wasm --target wasm32-unknown-unknown --release --locked
+    rm -rf target/pr-crypto-kdf
+    wasm-bindgen --target web --out-dir target/pr-crypto-kdf target/wasm32-unknown-unknown/release/pr_crypto_kdf_wasm.wasm
+    node crates/pr-crypto/kdf-wasm/host/acceptance.mjs target/pr-crypto-kdf/pr_crypto_kdf_wasm_bg.wasm crates/pr-crypto/vectors/passreach/argon2id-kat.json
+
 # --- pr-crypto gates (C-01) ----------------------------------------------------
 
 # libcrux-ml-kem is built portable-only: demangled symbols, with a positive control.

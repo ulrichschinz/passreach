@@ -1,0 +1,30 @@
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: MPL-2.0
+
+# The Argon2id module for browsers (ADR 0304, ADR 0544): a small WASM module
+# that only runs `pr_crypto::argon2id_into`, linked stack-first, used for
+# exactly one derivation per instance and then wiped and discarded by the
+# host in host/kdf-host.mjs. The extension (E-01) loads this module, never
+# the long-lived core instance, for every password and PIN derivation.
+
+[package]
+name = "pr-crypto-kdf-wasm"
+description = "Argon2id in a separate, discardable WASM instance (ADR 0304)."
+license = "MPL-2.0"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+pr-crypto = { path = ".." }
+zeroize.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen.workspace = true

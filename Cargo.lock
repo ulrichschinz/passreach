@@ -1130,6 +1130,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "pr-crypto-kdf-wasm"
+version = "0.0.0"
+dependencies = [
+ "pr-crypto",
+ "wasm-bindgen",
+ "zeroize",
+]
+
+[[package]]
 name = "pr-evil-server"
 version = "0.0.0"
 

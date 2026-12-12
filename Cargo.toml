@@ -6,6 +6,7 @@ resolver = "3"
 members = [
     "crates/*",
     "crates/pr-crypto/kat",
+    "crates/pr-crypto/kdf-wasm",
     "tools/mock-server",
     "tools/evil-server",
     "tools/vectors",

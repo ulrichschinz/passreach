@@ -14,25 +14,15 @@
 //! Clearing the blocks does not clear the WASM shadow stack: about 2.4 KiB
 //! of password-dependent data (BLAKE2b state, `H0`) stays below
 //! `__stack_pointer`, and linear memory is never returned to the host. This
-//! crate therefore keeps the KDF a pure function without global state, so
-//! that it can live in its own small module, and the **host** (E-01, the
-//! extension) must:
-//!
-//! 1. run [`argon2id_into`] in a **separate WASM instance** used for exactly
-//!    one derivation and then discarded, never in the long-lived core
-//!    instance;
-//! 2. link that module **stack-first** (`-C link-arg=--stack-first`) and
-//!    export `__stack_pointer`, and **check this layout when the instance is
-//!    created**, refusing to run the KDF otherwise;
-//! 3. after the call, overwrite with zeros the whole shadow stack
-//!    `[0, __stack_pointer)`, the password buffer and the output buffer
-//!    inside the instance's memory, then drop every reference to the
-//!    instance;
-//! 4. accept that copies of the password in JavaScript strings and the
-//!    allocator's record of the password length are outside this control;
-//! 5. run the residue scan of `spikes/f03d` against the real module as an
-//!    acceptance test (two passwords one character apart must leave no
-//!    differing byte in the instance memory).
+//! crate therefore keeps the KDF a pure function without global state, and
+//! browsers run it only through `crates/pr-crypto/kdf-wasm`: a small module
+//! linked stack-first, one fresh instance per derivation, whose host
+//! (`kdf-wasm/host/kdf-host.mjs`) checks the layout before writing the
+//! password, and afterwards overwrites the whole linear memory with zeros
+//! and drops the instance. `just crypto-kdf-wasm` runs the acceptance test
+//! against the real module, including the residue scan of `spikes/f03d`.
+//! Copies of the password in JavaScript strings and the allocator's record
+//! of the password length remain outside this control (ADR 0304 item 5).
 
 use alloc::vec::Vec;
 use argon2::{Algorithm, Argon2, AssociatedData, Block, ParamsBuilder, Version};

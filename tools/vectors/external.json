@@ -15,6 +15,12 @@
         "crates/pr-crypto/vectors/"
       ],
       "why": "wasm32-unknown-unknown with getrandom wasm_js (ADR 0540), test-only test-vectors feature only in pr-crypto-kat (ADR 0541); wasm-bindgen harness on native, Node, Chromium, Firefox"
+    },
+    {
+      "name": "pr-crypto Argon2id module",
+      "recipe": "crypto-kdf-wasm",
+      "covers": [],
+      "why": "browser Argon2id module (ADR 0304, 0544): layout, KATs, residue scan"
     }
   ],
   "ignore": []
