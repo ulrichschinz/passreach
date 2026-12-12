@@ -19,7 +19,7 @@ installs system tools itself; it tells you which are missing.
 
 Needed: `rustup`, `just`, Node.js (>= 22.12) with `npm`, `reuse`, `binaryen`
 (`wasm-opt`), `age`, and for manual testing Firefox and a Chromium browser.
-Docker, `sqlite3` and Python 3 are used by later work packages.
+Docker and `sqlite3` are used by later work packages. Python 3 is needed only by `just fonts`.
 
 Commands used on the reference machine:
 
@@ -82,7 +82,7 @@ and an `.npmrc` that sets `ignore-scripts=true` and `save-exact=true`:
 
 | Directory | Contents |
 |---|---|
-| `apps/extension` | Vite 8.4.2, Preact 11.3.0, TypeScript 6.0.3, ESLint 10.16.0, typescript-eslint 8.75.0, @playwright/test 1.66.0, @types/node 22.20.8 |
+| `apps/extension` | Vite 8.4.2, Preact 11.3.0, TypeScript 6.0.3, ESLint 10.16.0, typescript-eslint 8.75.0, @playwright/test 1.66.0, @axe-core/playwright 4.14.1 (ADR 0444), @types/node 22.20.8 |
 | `tools/web-ext` | web-ext 10.10.0: `just ext-dev`, and Mozilla's add-on linter in `just ext-lint` (ADRs 0003, 0006, 0007) |
 
 ```sh
@@ -147,6 +147,8 @@ Homebrew 7.0.20
 | `just lint-config` / `just npm-pins` | lint policy and exact npm pins are in place (ADR 0005) |
 | `just ext-dev [firefox\|chromium]` | rebuild on change and run the extension in a browser |
 | `just reuse` | licence and copyright information for every file |
+| `just design` / `design-check` / `design-lint` | regenerate `design/dist` from `design/tokens.json` / check it is current and contrast holds / no hex or px in components (ADRs 0440, 0444) |
+| `just fonts` / `just icons` | rebuild font subsets (pinned fonttools in a venv below `target/`) / the icon sprite; need the network, not part of `ci` |
 | `just vectors`, `just soak`, `just fuzz-long` | placeholders until their work packages land; they succeed and say so |
 
 `just deny`, `just audit` and the first `cargo` call need network access
