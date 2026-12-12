@@ -17,3 +17,13 @@ credentials equal the stored ones, no save prompt is shown.
 Security: never send a password over plain http without a warning, and never
 make an http URI part of the item by a quick click. The first version listed
 the page as "related", which contradicted docs/08 §6 and ADR 0202.
+
+## Amendment 2026-12-12 (SCR-03 fix round 2)
+The sentence "When the submitted credentials equal the stored ones, no save prompt is
+shown" is withdrawn. It made the prompt an oracle: a network attacker who controls
+`http://H` could submit candidate passwords by script and see from the popup (blur,
+`document.hasFocus()`) whether one equals the stored password of the `https` item. Now a
+submission on the `http` page gives the same prompt behaviour whatever was submitted: a
+badge-only save prompt for the `http` origin (as on every plain-`http` page), never an
+update of the `https` item, and no http URI by a quick click. The full rule is "no
+stored-password oracle" (SCR-02 rule 8; `docs/08` §6; `spec/protocol.md` §13).

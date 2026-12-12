@@ -1025,24 +1025,60 @@ identity.
 - `http://` never matches an `https` item; filling on `http` only with a warning. An
   `http://` page on the host of an `https` item is **Unrelated**: search only, no Related
   entry, no "remember"; filling only after the `insecure-scheme` warning naming both
-  origins with scheme. **No prompt only in this bounded case** (SCR-02, ADR 0206, bounded by
-  SCR-03 fix round 1): the page origin is `http://H` on the default port, an item has a URI
-  for `https://H` on the default port that would be a Match for the page URL with `https`
-  and the default port under that URI's own match mode (in mode `host` including the
-  `www.` stripping), and the submitted username **and** password both equal that item's.
-  `http://H:port` with another port follows the other-port rule above. The warning also applies when only the form's submission
-  target is plain `http` (`docs/04` §6.2 rule 3a, ADR 0205).
-- **Update only on a Match; reused stored password** (SCR-02 rule 7, amended by SCR-03 fix
-  round 1; goal Z7). An **update** prompt is offered only for an item that is a Match for
-  the submitting origin. On every Related or Unrelated origin (lookalike, other host of the
-  site, other port or scheme) a submission gives at most a **save** prompt for that origin,
-  never an update of another item — also when the username equals a stored item's and the
-  password differs. If a submission would give a save prompt and the submitted password
-  equals the password of a stored item none of whose URIs is a Match for this origin, the
-  prompt is **not opened automatically** (badge only); when opened it names that item and
-  its host, warns that this page is not that site and may be a copy, and saving needs an
-  explicit choice (no default action, no quick save). The only case without any prompt is
-  the bounded `http` case of the previous rule.
+  origins with scheme. A submission there gives the same prompt behaviour **whatever was
+  submitted**: a badge-only save prompt for the `http` origin (as on every plain-`http`
+  page, rule "no stored-password oracle" below), never an update of the `https` item, and an
+  `http` URI is never added by a quick click (SCR-02 rule 2, ADR 0206, amended by SCR-03 fix
+  round 2). The warning also applies when only the form's submission target is plain
+  `http` (`docs/04` §6.2 rule 3a, ADR 0205).
+- **Update only on a Match** (SCR-02 rule 7, amended by SCR-03 fix rounds 1 and 2; goal Z7).
+  An **update** prompt is offered only for an item that is a Match for the submitting
+  origin. On every Related or Unrelated origin (lookalike, other host of the site, other
+  port or scheme) a submission gives at most a **save** prompt for that origin, never an
+  update of another item — also when the username equals a stored item's and the password
+  differs.
+- **No stored-password oracle** (rule `prompt-no-oracle`, SCR-02 rule 8, SCR-03 fix round 2;
+  goal Z7). A page can observe whether the popup opens (blur, `document.hasFocus()`, timing)
+  and can submit forms by script; a network attacker controls every plain-`http` page. The
+  save and update prompts therefore must not reveal anything about stored passwords:
+  1. **Uniform opening.** Whether a prompt is raised and how it opens never depends on a
+     comparison with stored passwords. A submission detected as a login (`docs/07` §4.3)
+     raises a prompt that opens automatically where the browser allows, in every case,
+     except: (a) the submitted username and password are exactly the values PassReach
+     filled into this form for an item (a fill the user started; the page already holds
+     them; this checks the fill record, not stored passwords) → no prompt; (b) the origin is on the account's "never for this site" list → no
+     prompt; (c) the page is served over plain `http` → **badge only** (not opened
+     automatically) on every `http` page, whatever was submitted and whatever the vault
+     holds, so that a network attacker on `http://H` learns nothing, not even whether an
+     `https` item for `H` exists.
+  2. **Comparisons only after trusted input.** The extension compares a submitted password
+     with stored passwords only if the password field received trusted user input
+     (keyboard, paste or drop events with `isTrusted`) since the page loaded or since
+     PassReach last filled it. A submission made by script without such input is never
+     compared.
+  3. **Results stay in the trusted UI.** A comparison runs only after the opening of the
+     prompt has been decided, and its result changes only what the prompt shows inside the
+     extension's own UI. No page-observable behaviour — whether or when the popup opens,
+     focus, timing, DOM, network requests — depends on it.
+  4. **Reuse.** If the submitted password equals the password of a stored item none of whose
+     URIs is a Match for this origin, the prompt shows a warning, names that item and its
+     host, says that this page is not that site and may be a copy, and has **no default
+     action**: saving needs an explicit choice (no quick save; `Enter` does not save).
+  5. **Already saved.** If the submitted username and password equal those of a Match item,
+     the prompt says the login is already saved and offers no save or update. Without a
+     comparison (rule 2) the prompt offers an update of a Match item with the same username,
+     else a save.
+  6. **Locked vault.** While the vault is locked no matching and no comparison is possible.
+     A submission raises the same prompt in the same way (automatically where the browser
+     allows, badge only on `http`; exceptions (a) and (b) need the unlocked vault and do not
+     apply), asking the user to unlock; the values are held for at most 5 minutes. After
+     unlocking, matching and (with trusted input) the comparison run inside the prompt and
+     change only its content. This behaviour is the same whatever the vault holds.
+  7. **Tests.** E-06 and T-03/T-03b/T-04 test this rule: on a given page, script-submitted
+     candidates — the stored password of another item, the stored password of a Match item,
+     a random password — and the same values typed with trusted input must be
+     indistinguishable to the page (same opening, focus, timing, DOM and network
+     behaviour); only the content of the trusted prompt may differ.
 - IP addresses and `localhost`: `exact` only. Punycode: compare A-labels; show the A-label
   form for non-ASCII hosts.
 - User-defined equivalent domains live in the account vault; no built-in list in v1.
