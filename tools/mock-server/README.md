@@ -36,22 +36,29 @@ curl -X POST -H 'PassReach-Mock-Control: 1' 'http://127.0.0.1:8787/mock/invites'
 curl -X POST -H 'PassReach-Mock-Control: 1' 'http://127.0.0.1:8787/mock/faults/error?code=HeadMoved&count=1'
 ```
 
-Invitations, latency, dropped connections, aborted bodies, forced errors
-(signed or the unsigned 503), stale heads, clock (`advance`, `freeze`),
-retention (`prune`), quota, backup/restore (server behind) and `reset`.
+Invitations (with `ttl`), latency, dropped connections, aborted bodies,
+forced errors (signed or the unsigned 503), stale heads, a gap between
+authentication and handling (`auth-gap`, for the enroll race), clock
+(`advance`, `freeze`), retention (`prune`, with `records=1` for the record
+retention), quota, rate limits (`rate-limits`), backup/restore (server
+behind) and `reset`.
+
+## Rate limits
+
+Off by default, because the mock also serves tests that send many requests
+from one address. `just mock --rate-limits` (or `/mock/rate-limits?on=1`)
+enforces api.md §1.6 with its defaults on the mock clock: 30/min per source
+for unauthenticated endpoints, 10/min per (device or account, source) on
+`auth/*` and restore with a growing lock-out up to 15 minutes and a bounded
+table, the failure bucket for failing tokens, 600/min per device; plus an
+optional signing budget (api.md §1.3). `POST /v1/pairing` (10 per device and
+hour) is limited in any case.
 
 ## What it does not simulate
 
 - **Signatures** are never verified; an all-zero signature is the only one
   rejected (ADR 0503).
-- **Rate limits are fault switches only**, except `POST /v1/pairing`
-  (10 per device per hour). The limits of api.md §1.6 — 30/min
-  unauthenticated, 10/min on `auth/*` with exponential lock-out up to
-  15 minutes, 600/min authenticated — are not enforced. `RateLimited` is
-  produced only on request (`/mock/faults/error?code=RateLimited`), so a
-  client can test that it honours `Retry-After`, but **lock-out behaviour
-  cannot be tested against the mock**.
 - Persistence, standby role, TLS.
 
-Where `api.md` is silent or ambiguous the mock picks one reading; ADR 0503
-lists every such choice with the alternative, for F-02.
+The mock follows `spec/api.md` as settled by SCR-03. ADR 0503 lists the
+questions the mock raised, what SCR-03 decided, and what is still open.

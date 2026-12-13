@@ -36,3 +36,17 @@ delivered**.
 The contract tests page through chain, bootstrap, commits, snapshot and audit
 relying on these rules. Each rule is a spec question in ADR 0503 (numbers
 27–33), with the alternative reading next to the chosen one.
+
+## Amendment 2026-12-13 — SCR-03
+
+SCR-03 decisions 3–7 settled these rules in api.md §1.8; differences from the
+text above:
+- The snapshot cursor is named `after` (was `page`), semantics unchanged.
+- Bootstrap with `after` at or beyond `head_seq` answers an empty page with
+  the current envelopes and `head_seq` (was `BadRequest`).
+- Commits: `SnapshotRequired` also when a record the page must carry is no
+  longer held.
+- Audit: every page but the last is full (key 8), so a shorter page ends the
+  listing; ids of one account may have gaps.
+- Every page and the head it carries come from one consistent read (the
+  mock serves each request under one lock; a contract test pins it).

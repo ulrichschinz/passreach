@@ -63,3 +63,16 @@ hook exists; the report says so, and a run against `passreachd` cannot look
 green by accident: it fails, or with `PASSREACH_CONTRACT_ALLOW_SKIP=1` it
 prints how many tests it skipped. The vector-replay tests depend on the sample
 chain of `gen_vectors.py` staying internally consistent.
+
+## Amendment 2026-12-13 — SCR-03
+
+- `Client::send_unchecked` returns a response without checking its
+  signature, for the unsigned answers of api.md §1.7 (the test asserts
+  `unsigned`); `raw_exchange` talks HTTP/1.1 over a plain TCP connection for
+  requests a normal client cannot send (a `Content-Length` above the
+  ceiling without a body).
+- Every rule-stage invalid vector of a request structure is replayed against
+  its endpoint and must be `BadRequest` (`vectors::rule_stage_request_vectors_are_bad_requests`),
+  next to the existing replay of encoding and schema vectors.
+- Rate-limit tests switch the limits on through `/mock/rate-limits` and
+  freeze the clock, so they need `Cap::Control`.

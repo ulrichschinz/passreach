@@ -188,3 +188,105 @@ item before G0. ADR 0502 and ADR 0505 refer to these numbers.
 The contract tests encode these choices; the numbered list above is the
 whole set handed to F-02. Rate-limit and lock-out behaviour stay untested
 until a test suite runs against `passreachd`.
+
+## Amendment 2026-12-13 — aligned to SCR-03
+
+SCR-03 (`docs/scr/SCR-03-api-edge-cases.md`, ADR 0123) decided the questions
+above and wrote the answers into `spec/`; the mock and the contract tests now
+follow the spec, and the F-05 list of SCR-03 (19 items) is applied. Where this
+ADR's decision text and the spec differ, the spec wins.
+
+**What changed in "Checked" and "Not checked".**
+- Now checked: `author_chain_seq` and the author checks of `protocol.md` §6.4
+  steps 2–3 against the mock's own chain (author account, device in the
+  chain, seq at most the head, active at that seq, revoke and rotation
+  cut-offs), for commits and `POST /v1/vaults`; revisions (an op of an item
+  in the state raises it; a purged `item_id` is never written again while
+  the purging commit is held). KDF floors were already part of the closed
+  schema; tests now show them.
+- Still not checked: any signature (the zero-signature convention stays).
+- **Rate limits are simulated**, but off by default: the mock also serves
+  tests of other packages that send many requests from one address. They
+  are switched on by `Config::rate_limits`, the binary's `--rate-limits` or
+  `/mock/rate-limits` (ADR 0504), run on the mock clock, and cover all of
+  api.md §1.6 and the signing budget of §1.3: per source, per pair with
+  lock-out and a bounded table, the failure bucket, per device. The
+  paragraph "Rate limits are not simulated" above is superseded; lock-out
+  behaviour can now be tested against the mock.
+- The defensive paths: the record lookup in `commits` is no longer one
+  (a missing record is `SnapshotRequired`, SCR-03 item 5); the held
+  `(item_id, revision)` clause of the revision check is new and not
+  reachable through the API (a comment says why).
+
+**Status of the 36 questions.** "Same": SCR-03 chose what the mock did.
+"Changed": the mock now does what SCR-03 chose instead.
+
+| # | Topic | SCR-03 | Mock |
+|---|---|---|---|
+| 1 | Missing or invalid nonce | decision 1 (also repeated and all-zero nonce) | same, extended |
+| 2 | Body above the request limit | decision 2 (configured limit vs protocol ceiling) | changed: unsigned 413 above the ceiling |
+| 3 | Errors of the unsigned endpoints | decision 14, fix round 1 M4 | same |
+| 4 | Unsatisfiable `Range` | decision 14: new `416 RangeNotSatisfiable` | changed |
+| 5 | Request `Content-Type` | decision 16: exactly the type, no parameters | changed (parameters no longer ignored) |
+| 6 | Method not allowed | decision 17: `400`; other methods unsigned `400` | same, extended |
+| 7 | Unknown path | decision 17: `404` | same |
+| 8 | Query strings | decision 17 (also a bare `?`, also on `POST`) | same, extended |
+| 9 | Body of logout | api.md §1.1 (decision 16): zero bytes, a body is `400` | changed (`{}` refused) |
+| 10 | Expiry boundary | **not decided** | unchanged (valid at age L) |
+| 11 | Enroll token on a Token endpoint | decision 10: `401` | same |
+| 12 | Token kind vs entry type | decision 10: `403` | same |
+| 13 | Request-level rule violations | decision 8: `400` | same |
+| 14 | Own-endpoint types on the chain | decision 10: `400` | same |
+| 15 | `genesis` in a restore upload | only implied (first entry not on the head → `ChainConflict`) | unchanged |
+| 16 | Restore of an unknown account | decision 11: `404` | same |
+| 17 | `vault_heads` on restore | api.md §2.6: not compared | same |
+| 18 | Verifiers after a restore | decision 11 | same, every case tested |
+| 19 | Pairing repeats | decision 12: idempotent | changed |
+| 20 | Hand-over before hello | decision 12: `400` | same |
+| 21 | Window of the pairing limit | **not decided** (only "every call counts") | unchanged (sliding) |
+| 22 | Identical vault creation | decision 15: `200`; any other request `HeadMoved` | same, extended |
+| 23 | The 1025th vault | **not decided** | unchanged (`TooLarge`) |
+| 24 | Commit `vault_id` other than the path | covered by the general request rule (§1.7 step 6) | same |
+| 25 | `author_chain_seq` | decision 15: checked, vectors fixed | changed (checked) |
+| 26 | Base record never stored | decision 13: `Gone` | same |
+| 27 | Snapshot cursor | decision 3: exclusive, renamed `after` | changed name |
+| 28 | Commits without `after` | decision 4 | same |
+| 29 | Commits `limit` | decision 4 | same |
+| 30 | Commits `after` at or beyond the head | decision 5 | same |
+| 31 | Chain list `after` beyond the head | decision 6 | same |
+| 32 | Bootstrap `after` at or beyond `head_seq` | decision 6: empty page | changed |
+| 33 | Audit `after` | decision 7 (also: every page but the last is full) | same, tested |
+| 34 | Blob size above the maximum | decision 14 (attachment limit key 4; below 584 `400`) | same, extended |
+| 35 | Completion with chunks missing; short chunk | decision 14: `400` | same |
+| 36 | Chunk index beyond the size | decision 14: `400` | changed |
+
+**Questions that remain (for the second spec job).** Questions 10, 15, 21
+and 23 above, and these from applying SCR-03:
+- R1 (question 10). One expiry rule for challenges, sessions, enroll tokens
+  and mailboxes: valid at an age of exactly L seconds or not. `errors.md`
+  says "older than 60 s" for challenges only.
+- R2 (question 15). Say explicitly that a `genesis` entry in a restore
+  upload is `ChainConflict` (it never extends a head), or make it a request
+  rule (`400`).
+- R3 (question 21, and every limit of §1.6). Window shape (sliding or fixed)
+  and the meaning of `Retry-After` now that "every request counts, whatever
+  its response": the mock counts refused requests and names the time at
+  which a caller that sends nothing more is below the limit.
+- R4 (question 23). The error code of the 1025th vault of an account:
+  `TooLarge` is not in the §1.7 list of `TooLarge` bounds.
+- R5. The lock-out of §1.6 is "exponential up to 15 min" without a start
+  value or base; the mock starts at 60 s and doubles, and requests during a
+  lock-out count but do not lengthen it.
+- R6. The signing budget has no unit; the mock counts per minute. Whether
+  requests answered with the unsigned `503` or a closed connection count
+  toward the budget or (for a failing token) the failure bucket: the mock
+  counts neither.
+- R7. Order on `POST /v1/accounts`: §2.2 checks the invitation first, §1.7
+  puts request rules (step 6) before state (step 8). The mock treats the
+  invitation as the request's authentication (§1.4 kind "Invite") and checks
+  it first, so rule-stage vectors need a known invitation to reach their
+  rule.
+- R8. "Exactly `application/cbor`": media types are case-insensitive in
+  RFC 9110; the mock compares exactly (case-sensitive), as the text says.
+- R9. Blob chunk checks: the order of `AlreadySet` (completed), index and
+  length errors is not stated; the mock answers `AlreadySet` first.

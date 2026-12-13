@@ -42,3 +42,21 @@ cryptography and the labels make that visible in any capture. The two choices
 for missing nonces, oversized bodies, errors of the unsigned endpoints and
 unsatisfiable ranges are spec questions 1–4 in ADR 0503, each with the
 alternative reading.
+
+## Amendment 2026-12-13 — SCR-03
+
+- A request no signature can answer — a method outside
+  `GET/POST/PUT/DELETE`, a target above 2048 bytes, a body above the protocol
+  ceiling of 9 437 184 bytes — gets an **unsigned** `400`, `414` or `413`
+  without body and with `Connection: close` (api.md §1.7). Only a body above
+  the *configured* limit but within the ceiling is still read and answered
+  with a signed `413`.
+- The nonce is invalid also when the header is repeated, padded or all
+  zero; such requests get a `400` signed over 16 zero bytes, and fault
+  switches with codes other than `429`/`503` wait for a valid nonce (only
+  `400`, `429` and `503` may carry the zero nonce).
+- An unsatisfiable `Range` is `416 RangeNotSatisfiable` (signed, with the
+  unsigned header `Content-Range: bytes */size`); another syntax or several
+  ranges are `400`.
+- The unsigned `503` also comes from the signing budget when the rate limits
+  are on (ADR 0503 amendment, ADR 0504 amendment).

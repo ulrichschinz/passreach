@@ -68,3 +68,24 @@ surface is HTTP without authentication; the guards above keep it to local
 tools, but any process that can reach the loopback interface can still use
 it. The API endpoints are not restricted by `Host`, so a client under test
 may use any name for the mock.
+
+## Amendment 2026-12-13 — SCR-03
+
+New switches and control parameters:
+- `faults/auth-gap?ms=` — delay between the authentication of a Token or
+  Enroll request (api.md §1.7 step 4) and the rest of its handling, so that
+  two requests both pass step 4 before either is applied: the race of an
+  Enroll append that ends in `ChainConflict` (api.md §1.9). `0` clears it.
+- `prune?vault=&before=&records=1` — `records=1` also drops every record that
+  is no longer current, as at the end of the 90-day record retention, without
+  dropping commits; a commits page that must carry such a record is
+  `SnapshotRequired`, a base fetch `Gone`.
+- `invites?token=&ttl=` — an invitation valid for `ttl` seconds of mock time.
+- `rate-limits?on=&source=&pair=&lockout=&device=&failures=&pairs=&budget=&xff=`
+  — switches the limits of api.md §1.6 and the signing budget of §1.3 on or
+  off, sets their values and clears the limiter state; `reset` returns to the
+  start configuration (`Config::rate_limits`, binary `--rate-limits`).
+  `xff=1` takes the source from `X-Forwarded-For`, a test aid standing in for
+  `trusted_proxy` so that one test can act from several sources. Above the
+  budget the mock closes the connection of a failing Token or Enroll request
+  without an answer.
