@@ -29,7 +29,8 @@
 // Negative control (skipped with --no-control), on temporary copies of the
 // hand-off file: every owner's crate depending on pr-format in each Cargo
 // form (plain key, `.workspace`, table header, renamed with `package`,
-// target-specific, dev-dependency) or having non-skeleton source, without a
+// target-specific as table header, inline table or dotted key,
+// build-dependency, dev-dependency) or having non-skeleton source, without a
 // declaration, must fail for every owner and name every listed id; a
 // declaration whose test file is empty must fail; complete declarations
 // must pass.
@@ -79,7 +80,9 @@ export function obligations(root) {
 /**
  * Whether a Cargo.toml text depends on pr-format, in any section and any
  * Cargo form: `pr-format = …`, `pr-format.workspace = true`, a quoted key,
- * a `[…dependencies.pr-format]` table (also under `target.…`), a renamed
+ * the key after a dot or inside an inline table (`dependencies.pr-format =
+ * …` or `dependencies = { pr-format = … }` under `[target.…]`), a
+ * `[…dependencies.pr-format]` table (also under `target.…`), a renamed
  * dependency (`x = { package = "pr-format" }`, `package = "pr-format"`
  * inside its own table) or a path to the crate. Deliberately broad: a
  * false "depends" only asks for the declaration early.
@@ -88,7 +91,7 @@ export function manifestUsesFormat(text) {
   const lines = text.split("\n").map((l) => l.replace(/#.*$/, ""));
   const body = lines.join("\n");
   return (
-    /^\s*["']?pr[-_]format["']?\s*(=|\.)/m.test(body) ||
+    /(^|[{,.])\s*["']?pr[-_]format["']?\s*(=|\.)/m.test(body) ||
     /^\s*\[[^\]]*\.\s*["']?pr[-_]format["']?\s*\]/m.test(body) ||
     /\bpackage\s*=\s*["']pr-format["']/.test(body) ||
     /\bpath\s*=\s*["'][^"']*\bpr-format\/?["']/.test(body)
@@ -194,6 +197,9 @@ function controlManifests(crate) {
     renamed: `${head}[dependencies]\npr_format = { package = "pr-format", workspace = true }\n`,
     "renamed table": `${head}[dependencies.fmt]\npackage = "pr-format"\nworkspace = true\n`,
     "target-specific": `${head}[target.'cfg(unix)'.dependencies.pr-format]\nworkspace = true\n`,
+    "target inline table": `${head}[target.'cfg(unix)']\ndependencies = { pr-format = { workspace = true } }\n`,
+    "target dotted key": `${head}[target.'cfg(unix)']\ndependencies.pr-format.workspace = true\n`,
+    "build-dependency": `${head}[build-dependencies]\npr-format = { workspace = true }\n`,
     "dev-dependency": `${head}[dev-dependencies]\n"pr-format" = { workspace = true }\n`,
   };
 }

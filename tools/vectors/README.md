@@ -52,7 +52,7 @@ pr-vectors external: self-test, pr-format reference decoder passed
 pr-vectors handed-off: rule parts pr-format leaves to their owners (tools/vectors/handed-off-rules.json)
   pending C-03 pr-account: 14 rules, 14 vectors (crates/pr-account does not depend on pr-format yet)
   pending C-04 pr-vault: 4 rules, 3 vectors (crates/pr-vault does not depend on pr-format yet)
-pr-vectors handed-off: passed; negative control failed each of 2 owners without a declaration (7 Cargo forms of the dependency, and source beyond the skeleton) or with an empty test file, and passed with complete ones
+pr-vectors handed-off: passed; negative control failed each of 2 owners without a declaration (10 Cargo forms of the dependency, and source beyond the skeleton) or with an empty test file, and passed with complete ones
 ```
 
 The closing line names the targets that ran; with `--no-control` it says
@@ -257,7 +257,8 @@ vectors that break two rules, of which `pr-format` reports the other;
   pending while its crate is the skeleton (only `src/lib.rs` with its
   "Skeleton only" line, no `tests/`) and does not depend on `pr-format` in
   any Cargo form (plain or quoted key, `.workspace`, a
-  `[…dependencies.pr-format]` table, also target-specific or dev, a renamed
+  `[…dependencies.pr-format]` table, the key inside an inline table or
+  after a dot under `[target.…]`, also build or dev, a renamed
   dependency with `package = "pr-format"`, a path to the crate). Once
   either changes, the crate must contain `handed-off-coverage.json`:
 
