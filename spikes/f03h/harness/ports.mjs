@@ -6,9 +6,10 @@
 // whole set can be shifted with F03H_PORT_OFFSET (e.g. 1700 -> 48780,
 // 49143, 49144, control 49690, Firefox RDP 49691, Chromium CDP 49692).
 //
-// This module must be evaluated before tests/sites/serve.mjs, which reads
-// T03_*_PORT when it is first imported; every harness module that imports
-// serve.mjs imports this module first.
+// T-03's serve.mjs has fixed ports since d5f18889; with an offset, sites.mjs
+// serves a copy of tests/sites whose PORTS constant (and the ports named in
+// its pages and expectations) are shifted. The T03_*_PORT variables below
+// are kept for older copies of serve.mjs that still read them.
 
 const offset = Number(process.env.F03H_PORT_OFFSET ?? 0);
 if (!Number.isInteger(offset) || offset < 0 || offset > 10000) {

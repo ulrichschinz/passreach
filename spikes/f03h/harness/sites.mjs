@@ -50,6 +50,14 @@ function shiftedCopy() {
     }
   };
   walk(join(dir, "hosts"));
+  // Since T-03 fixed its ports (serve.mjs no longer reads T03_*_PORT), the
+  // copy's server gets the shifted ports written into its PORTS constant.
+  // Fail closed: never fall back to the default ports other worktrees use.
+  const serve = join(dir, "serve.mjs");
+  const fixed = "export const PORTS = Object.freeze({ http: 47080, https: 47443, httpsAlt: 47444 });";
+  const src = readFileSync(serve, "utf8");
+  if (!src.includes(fixed)) throw new Error(`cannot shift the T-03 ports: ${serve} has no line "${fixed}"`);
+  writeFileSync(serve, src.replace(fixed, `export const PORTS = Object.freeze({ http: ${P.http}, https: ${P.https}, httpsAlt: ${P.httpsAlt} });`));
   return dir;
 }
 
