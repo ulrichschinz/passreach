@@ -52,7 +52,7 @@ pr-vectors external: self-test, pr-format reference decoder passed
 pr-vectors handed-off: rule parts pr-format leaves to their owners (tools/vectors/handed-off-rules.json)
   pending C-03 pr-account: 14 rules, 14 vectors (crates/pr-account does not depend on pr-format yet)
   pending C-04 pr-vault: 4 rules, 3 vectors (crates/pr-vault does not depend on pr-format yet)
-pr-vectors handed-off: passed; negative control failed each of 2 owners without a declaration and passed with complete ones
+pr-vectors handed-off: passed; negative control failed each of 2 owners without a declaration (7 Cargo forms of the dependency, and source beyond the skeleton) or with an empty test file, and passed with complete ones
 ```
 
 The closing line names the targets that ran; with `--no-control` it says
@@ -254,8 +254,12 @@ vectors that break two rules, of which `pr-format` reports the other;
   longer needed (a listed vector `pr-format` rejects, an id the spec does
   not hold).
 - `js/handed-off.mjs` (step three of `just vectors`) reports an owner as
-  pending while its skeleton crate does not depend on `pr-format`. Once it
-  does, the crate must contain `handed-off-coverage.json`:
+  pending while its crate is the skeleton (only `src/lib.rs` with its
+  "Skeleton only" line, no `tests/`) and does not depend on `pr-format` in
+  any Cargo form (plain or quoted key, `.workspace`, a
+  `[…dependencies.pr-format]` table, also target-specific or dev, a renamed
+  dependency with `package = "pr-format"`, a path to the crate). Once
+  either changes, the crate must contain `handed-off-coverage.json`:
 
   ```json
   {"format": "pr-handed-off-coverage/1", "package": "C-03",
@@ -264,12 +268,17 @@ vectors that break two rules, of which `pr-format` reports the other;
   ```
 
   naming every rule id and vector id listed for that owner and at least
-  one existing test file; otherwise `just vectors` fails and names the
-  missing ids. The natural test reads `handed-off-rules.json`, filters by
-  its package and runs every listed vector, plus its own tests for the
-  handed-off parts without a vector. A negative control (a temporary copy
-  in which every owner depends on `pr-format` without a declaration) must
-  fail for every owner and name every id.
+  one existing test file; the named files must hold a `#[test]` and either
+  read `handed-off-rules.json` or name every listed vector id. Otherwise
+  `just vectors` fails and names the missing ids. The natural test reads
+  `handed-off-rules.json`, filters by its package and runs every listed
+  vector, plus its own tests for the handed-off parts without a vector. A
+  negative control (temporary copies in which every owner depends on
+  `pr-format` in each Cargo form, or has source beyond the skeleton,
+  without a declaration; and one with an empty test file) must fail for
+  every owner and name every id. The check proves bookkeeping only: that
+  the owner's tests really reject each vector is for the C-03 and C-04
+  critiques to verify.
 - Moving a part into `pr-format` later: enforce it, remove its vectors
   from the file; the tests then demand it.
 
