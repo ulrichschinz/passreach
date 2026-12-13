@@ -70,3 +70,23 @@ them.
   hand-off as an acceptance criterion.
 - A new spec rule is one line in `Rule` (`src/error.rs`) plus its check;
   a new hand-off is one entry in the file.
+
+## Amendment 2026-12-13: SCR-03
+SCR-03 (ADR 0123) added four rules and extended two. All new parts are
+decided by one decoded structure, so `pr-format` enforces them and
+nothing new is handed off:
+- **Enforced in full** (now 23): `snapshot-cursor` (`next` only on a page
+  with records, equal to the last record's `item_id`), `chain-append-type`
+  (`ChainAppendRequest` carries `device_add`, `device_add_recovery`,
+  `device_revoke`, `security_state`, `recovery_revoke` or `rotation_end`),
+  `audit-ascending` (event ids strictly ascending),
+  `response-zero-nonce` (the all-zero nonce of `ServerResponseSigInput`
+  only with status 400, 429, 503).
+- **Split, `pr-format`'s part extended:** `chain-page-linked` now also
+  requires one `account_id` for all entries of a page;
+  `create-account-genesis` now also requires both vault genesis commits to
+  name the genesis account as `author_account_id`, the genesis signer as
+  `author_device_id` and `author_chain_seq` 0. The handed-off parts
+  (`prev_hash` link, envelope hashes) are unchanged.
+- Rule vectors are now 97: 78 rejected by their declared rule, 2 under
+  `reported_as`, 17 handed off (unchanged).
