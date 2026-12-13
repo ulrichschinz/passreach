@@ -544,14 +544,34 @@ async function dropPinSlot() {
 // passed to idle.setDetectionInterval; the spike sets it per unlock. The event
 // is not the only check: the guard tick polls idle.queryState and compares
 // clocks, and every message checks the time since the last activity (M5).
+//
+// Round 4 (critique round 3, MAJ-1): an idle or system-lock event is often the
+// event that wakes a stopped worker. At that moment `urk` and `idleLockAfterS`
+// are still empty, because the restore (a storage.session read and the holder
+// round trip) has not finished. The handler therefore waits for the restore
+// and decides afterwards; every message waits for the pending event handling
+// too (see `handle`), so no message can use a key that an event was about to
+// lock.
 let idleLockAfterS = 0;
-api.idle?.onStateChanged?.addListener((state) => {
-  if (state === "active") lastActivity = wallNow();
-  if (urk && idleLockAfterS && (state === "idle" || state === "locked")) {
-    api.storage.session.set({ idle_lock_event: { state, at: Date.now(), instance: INSTANCE } });
-    idleLock();
-  }
-});
+let idleEventDone = Promise.resolve();
+function onIdleState(state) {
+  idleEventDone = idleEventDone.then(async () => {
+    await restored;
+    if (state === "active") {
+      lastActivity = wallNow();
+      return;
+    }
+    if (urk && idleLockAfterS && (state === "idle" || state === "locked")) {
+      await api.storage.session.set({ idle_lock_event: { state, at: Date.now(), instance: INSTANCE } });
+      await idleLock();
+    }
+  }).catch(() => {});
+  return idleEventDone;
+}
+// Test builds (run/lib.mjs, option `idleSim`) replace the next line, so that the
+// machine's real idle state cannot interfere, and fire `onIdleState` at the
+// worker start the way Chrome dispatches the event that woke the worker.
+api.idle?.onStateChanged?.addListener(onIdleState); // @f03g-idle-registration
 
 // --- Observation helpers ----------------------------------------------------
 
@@ -640,6 +660,8 @@ async function handle(msg) {
   // Every message waits for the restore, so that a failing restore cannot
   // wipe a fresh unlock that raced it.
   await restored;
+  // MAJ-1: an idle/system-lock event that arrived first is applied first.
+  await idleEventDone;
   // M5: before the key is used, lock if the machine slept or the idle
   // threshold passed since the last activity; only then count this message
   // as activity.
@@ -707,6 +729,13 @@ async function handle(msg) {
         out.push({ frameType: c.frameType, result: await got });
       }
       return out;
+    }
+    case "simIdle": {
+      // Test only: deliver an idle-API state change while the worker runs
+      // (the waking case is covered by the `idleSim` test build).
+      const before = urk !== null;
+      await onIdleState(msg.state);
+      return { before, after: urk !== null };
     }
     case "fakeClock": // test only: pretend the machine slept for msg.ms
       if (msg.target === "offscreen") return toOffscreen({ op: "fakeClock", ms: msg.ms });
