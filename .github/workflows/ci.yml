@@ -39,6 +39,7 @@ jobs:
         with:
           tool: just@1.59.0,cargo-nextest@0.9.152,cargo-llvm-cov@0.9.4
       - run: just lint-config
+      - run: just no-heldback
       - run: just i18n
       - run: just fmt-check
       - run: just lint

@@ -120,6 +120,10 @@ lint:
 lint-config:
     tools/ci/check-lint-config.sh
 
+# The held-back T-03b pages (tests/sites-heldback/) never reach main.
+no-heldback:
+    tools/ci/check-no-heldback.sh
+
 # The API contract tests (tests/api-contract) are part of this run, each test
 # against its own in-process mock, so `ci` and the Rust CI job cover them.
 # Unit and integration tests (nextest) plus doc tests.
@@ -378,5 +382,5 @@ fuzz-short:
 # --- Everything CI runs -------------------------------------------------------------
 
 # Run every check CI runs. The fast repository checks come first.
-ci: reuse lint-config npm-pins i18n design-check design-lint fmt-check lint test contract-selfcheck deny audit vet coverage simd-gate crypto-feature-gate crypto-diff crypto-timing crypto-fuzz wasm vectors ext-build ext-lint ext-typecheck ext-audit webext-audit ext-test
+ci: reuse lint-config no-heldback npm-pins i18n design-check design-lint fmt-check lint test contract-selfcheck deny audit vet coverage simd-gate crypto-feature-gate crypto-diff crypto-timing crypto-fuzz wasm vectors ext-build ext-lint ext-typecheck ext-audit webext-audit ext-test
     @echo "ci: all checks passed."
