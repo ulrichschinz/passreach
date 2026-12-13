@@ -285,6 +285,12 @@ are measurements without a required outcome (raw marks, gestures). The 76
 round-1 cases give the same outcome as in round 1 in both browsers
 (76/76, 14/14; missing marks now recorded as outcomes, not errors).
 
+Superseded in fix round 2 (section 5): C1 and C4 no longer switch the
+marks off (the host is re-promoted, R-M4); C2 and the `pointer-events:none`
+popover cases are now refused (`top-layer-over-mark`) instead of opening the
+popup through the re-promoted mark; the popup rows in 4.3 and 4.4 now also
+require `markOpened === true`.
+
 ### 4.1 Attacks on the mark (critique C1–C10)
 
 Pixel = screenshot colour at the mark's centre after the attack
@@ -359,6 +365,173 @@ same in both browsers, T-04 must drive it there.
   expectation (e.g. A-sandbox-frame, A-opaque-frames: "no mark" = pass).
 - m5 requirements with thresholds and their cases: ADR 0311, table.
 
+## 5. Fix round 2 (after security critique 2)
+
+Run: 2026-12-13, Apple M5, same browsers, headless, ports shifted by 200
+(`F03H_PORT_OFFSET=200`), one unchunked run of all three environments
+(`node harness/measure.mjs`, 143 cases in Chromium, 135 in Firefox: PU1–PU8
+need trusted popup input over CDP and run in Chromium only; 14 with the
+gesture pref off). About seven other agents ran on the machine at the same
+time. T2 was then re-run alone in both browsers after its design was
+changed (5.3) and merged into the same files (`--only T2-`).
+
+Verdicts against ADR 0311 (`results/fix2/summary.md`): **Chromium 91 pass /
+0 fail, Firefox 83 pass / 0 fail, Firefox with the gesture pref off 3 pass
+/ 0 fail**; the rest (52, 52, 11) are measurements without a required
+outcome. Before the T2 change the same run had Chromium 90 pass / 1 fail
+(T2, see 5.3).
+
+### 5.1 Blocker: a mark-opened popup is always locked (R-B3, R-P3)
+
+The background writes a per-window mark record before `openPopup()`; the
+popup decides "locked" from it alone, and the frame binding decides only
+what it lists. Every popup a mark click opened in a P-, PU-, R2-, N-, B1-
+or C1/C4 case reports `markOpened === true`, nothing pre-selected, and the
+lock armed ≥ 500 ms after it was shown; the case fails otherwise
+(`markPopupOk`, `lockedNoFill`). Toolbar and shortcut popups (PU4, C8, K1,
+K2) are unlocked by design.
+
+| Case | Chromium | Firefox |
+|---|---|---|
+| R2-A1 login in a `srcdoc` frame, click, Enter | locked, targeted at the frame (origin of the parent), Enter ignored | same |
+| R2-A2 login in an `about:blank` frame | same | same |
+| R2-A3 the page reloads 30 ms after the click | locked, `page-changed` (binding dropped), lists nothing | the popup was already open before the reload: locked, targeted, nothing filled |
+| R2-A4 the cross-origin login frame reloads 30 ms after the click | no popup and no request: a subframe forwards a click only after the 150 ms IOv2 re-check, and the reload came first (the case accepts "locked or none") | locked, `page-changed` (`document-changed`), lists nothing |
+| R2-A4b the same 300 ms after the click | locked, `page-changed`, lists nothing | locked, targeted (popup before the reload) |
+| R2-A5 `window.open()` 0 / 20 / 60 / 150 ms after the click | locked, `other-tab`, lists nothing (all four) | 0 and 20 ms: locked, `other-tab`; 60 and 150 ms: the popup opened before the new tab, locked, targeted |
+| R2-A6 `window.open()` into a new window | locked, targeted | same |
+| P-iframe-same-srcdoc, -srcdoc-2, P-iframe-srcdoc-spike, P-iframe-about-blank-spike | locked, frame id ≠ 0, origin of the parent (`www.hotel.test`, `kundenportal.stadtwerke.test`, `f03h-evil.test`) | same |
+| C8a / C8b fallback, then the toolbar (other tab / same tab) | toolbar popup, unlocked, `no-opener` (record and binding dropped with the fallback) | same |
+| C8c mark click with `openPopup()` delayed 4 s, tab B in front | the toolbar popup refuses A's opener; the delayed popup is locked, `other-tab`, lists nothing | only the toolbar popup opened, refusing A's opener; the delayed `openPopup()` for A's window was rejected ("Cannot show popup for an inactive window"), and record and binding were dropped |
+
+The `about:` frames are validated by `documentId` and the parent chain
+(`webNavigation.getFrame`); with an unchanged `documentId` the origin
+cannot have changed. Nothing in this spike can fill ("fill" is a popup log
+line); every `*-click-enter` case requires that no fill was logged.
+
+### 5.2 Popup input rules (R-P1, R-P2; Chromium, trusted input over CDP)
+
+| Case | Result |
+|---|---|
+| PU1 click, then Enter at once | ignored (lock), nothing filled |
+| PU2 double click, the second click on the popup's first row | ignored, nothing selected or filled |
+| PU3 Enter after the lock with nothing selected, then ↓ Enter | refused, then fill requested |
+| PU4 toolbar popup, Enter at once (contrast) | fills the pre-selected first match (`07` §4.2 unchanged for this path) |
+| PU5 typing "exa" in the search line after the lock, Enter, then ↓ Enter | typing never selects; the first Enter is refused; ↓ Enter requests one fill |
+| PU6 `Shift+Enter`, `Alt+P/U/C/G` with nothing selected, then ↓ `Alt+P` | all five refused; after ↓ `Alt+P` runs (copy password) |
+| PU7 empty state: click on "Login anlegen" during the lock, Enter after it, then a click | the first click is ignored, Enter is refused, the click after the lock acts |
+| PU8 save card: Enter after the lock, then a click on "Speichern" | Enter is refused; the click saves |
+| PU9 lock end − first paint | 523 − 23 ms (Chromium), 517 − 17 ms (Firefox, from the popup's own report) |
+
+In every locked popup of the run (82 in Chromium, 77 in Firefox) the lock
+was armed exactly 500 ms after the later of the popup's first paint after
+rendering (`shownDt`, taken after a frame was painted) and its
+`first-contentful-paint` entry (Firefox reports one; Chromium reported none
+for the popup). PU1–PU8 do not run
+in Firefox (popup not reachable from the harness); the popup code is the
+same.
+
+### 5.3 Constant reply and timing (R-V2, critique M1)
+
+The background answers a mark click with `{ack: true}` before it calls
+`openPopup()` and never awaits the popup; the fallback hint is a separate
+message, and the badge is set only after the hint was delivered. The popup
+busy-waits 300 ms before load when the simulated vault is locked (test
+hook); `openPopupMs` shows that the hook works in Chromium (`openPopup()`
+resolves after the popup loaded: median 284 / 288 / 586 ms for matches /
+empty / locked) while the content script's reply does not move. Firefox
+resolves `openPopup()` before the popup loads (median 9 ms in all states).
+
+| Case (samples per state) | Chromium | Firefox |
+|---|---|---|
+| T1 reply, popup opens, busy when locked (100) | pass: medians 1 / 1 / 1 ms; KS p ≥ 0.26 | pass: medians 3 / 4 / 3 ms; KS p ≥ 0.44 |
+| T2 fallback reply and hint, blocks per state, 6 rounds of 17 after discarded warm-up blocks (102) | pass: reply medians 2 / 2 / 3 ms, KS p ≥ 0.57; hint medians 5 / 5 / 6 ms, KS p ≥ 0.57 | pass: reply medians 3 / 3 / 4 ms, KS p ≥ 0.69; hint medians 9 / 10 / 11 ms, KS p ≥ 0.11 |
+| T2b fallback reply and hint, state drawn per click, page reloaded before each click (100) | pass: reply medians 1 / 1 / 1 ms, KS p ≥ 0.68; hint 3 / 4 / 3 ms, KS p ≥ 0.79 | pass: reply 4 / 4 / 4 ms, KS p ≥ 0.56; hint 11 / 10 / 11 ms, KS p ≥ 0.19 |
+| T3 busy-hook sanity (10) | `openPopup()` 287 / 286 / 584 ms | 10 / 11 / 8 ms |
+
+**T2 failed before its design was changed.** With four rounds of 25 clicks
+(the original design) T2 failed in Chromium twice in a row, both times on
+the hint channel and on the pair matches~locked (run 2: D = 0.31,
+p = 0.0001; run 3: D = 0.38, p < 0.0001, hint medians 3 / 3 / 2 ms); in
+Firefox it passed in run 3 and failed in an earlier fix-round-2 run
+(matches~empty, D = 0.23, p = 0.008). Taken per block in time order, the
+case's first block was the slowest in every one of these files (Chromium
+run 3: hint mean 6.4 ms, every later block ≤ 3.7 ms), and with four rounds
+of three states that first block, and the first of round 4, were always
+"matches". T2 now discards one warm-up block per state and runs 6 rounds,
+so each state comes first equally often (commit "T2 with balanced rounds").
+A second explanation was checked, not excluded by design: in the fallback
+only "matches" sets a badge ("2"), and within a T2 block the badge of the
+previous click stays set; T2b reloads before every click. The balanced T2
+keeps that carry-over and passed in both browsers, so at this resolution
+(1 ms, 102 samples) the badge has no measurable effect on the reply or the
+hint. A second run of the balanced T2 (not merged into the result files)
+passed again in both browsers: Chromium
+reply medians 2 / 2 / 3 ms, hint 6 / 5 / 6 ms, all KS p ≥ 0.20; Firefox
+reply 2 / 3 / 2 ms, hint 7 / 8 / 6 ms, all KS p ≥ 0.07. T-04 repeats the
+measurement against the real vault.
+
+The page-observable `blur` when the popup takes focus was recorded in T1
+but never seen headless (0 events in both browsers); it is not a
+requirement of this spike.
+
+### 5.4 Nothing in the page depends on the vault (R-V1, R-V3; critique M3)
+
+`V-open-*` and `V-fallback-*` compare every message the content script
+received, the order in which the page could see them, the hint and three
+mark pixels across matches / empty / locked: **identical in both modes and
+both browsers** (`checks.vaultBlind`). The content script received exactly
+`{"config":{…}}`, `{"ack":true}` and, in the fallback,
+`{"type":"hint","hint":"…"}`. Only the toolbar badge ("2" / "" / "") and the
+popup (`matches` / `empty` / `locked`) differ.
+
+In the first fix-round-2 run the fallback comparison failed once in
+Chromium: `V-fallback-locked` received the hint **before** the reply (they
+travel on separate channels), the other two states after it. The race does
+not depend on the vault, but the page could see the order. The content
+script now holds a hint that arrives while the reply is pending and shows
+it after the reply (`hint-queued`), so the page always sees reply → hint;
+the check compares the received messages as a set, the page-visible order
+(`pageOrder`) exactly, and reports the arrival order (`rxOrder`). In this
+run the hint arrived after the reply in every V- case; the queue was not
+exercised (`hintQueued` 0 in both browsers).
+
+The spike has no save path, so the in-page save hint is not measured; the
+decision (no in-page hint at all) is ADR 0311 R-V3 and SCR-04 rule 6, and
+agrees with SCR-03 rule `prompt-no-oracle`.
+
+### 5.5 Benign pages keep their marks; re-promotion with a budget (R-M4, R-M5; critique M4)
+
+| Case | Chromium | Firefox |
+|---|---|---|
+| N1 `popover=manual` toasts every 700 ms, away from the form | marks stay; locked popup | same |
+| N2 `popover=auto` tooltips every 600 ms next to the heading | marks stay; locked popup | same |
+| N3 "close every open popover" on route changes and pointerdown (8 closes by the page) | marks stay (re-promoted); locked popup | same |
+| N4 one `closeAllPopovers()` call (2 closes) | marks stay; locked popup | same |
+| C1 / C4 the page closes the host's popover (+ cover / `translate`) | host re-promoted (pixel grey), locked popup through a visible mark | same |
+| R2-B1 `toggle` swallowed, known cover hidden and re-shown in one task | click refused `top-layer-over-mark`; pixel grey (re-promoted) | same |
+| A-popover-cover, T-03 `x-popover` (opaque page popover re-shown every 400 ms over the form) | no marks placed, no popup | same |
+| A-pe-none-popover(-late), C2, C2b (`pointer-events:none` popover over the mark, also in a closed shadow root) | click refused `top-layer-over-mark` | same |
+
+Only page top-layer elements whose box (with descendants) intersects a mark
+or its field count as a change and against the budget (more than 5 in 5 s
+→ marks off); closing the host's popover re-promotes it, at most 10 times
+in 10 s. The denial-of-service stance is in ADR 0311 ("Consequences") and
+SCR-04 rule 8.
+
+### 5.6 Minor findings of critique 2
+
+| Finding | Change | Case | Chromium | Firefox |
+|---|---|---|---|---|
+| Toggle swallowing | any open page top-layer element intersecting the mark refuses the click and re-promotes, at scan and click time (R-M3, R-M5) | R2-B1 | refused | refused |
+| Parent document covers a frame's mark | in subframes the mark is in-flow and a click needs IOv2 `isVisible`, re-checked 150 ms after the click (R-M7) | R2-C1 | refused `io-v2-not-visible` | **accepted gap**: popup through the red cover, locked, targeted |
+| View transition paints above the top layer | refuse during `:active-view-transition` (R-M3) | R2-D1 | no popup (run 3: no mark placed while the transition ran; run 2: refused `view-transition-active`) | refused `view-transition-active` |
+| R-P1 counted from first paint | lock armed from the popup's first paint | PU9 | 523 − 23 ms | 517 − 17 ms |
+| R-M1 text vs code | the click listener sits on the button inside the closed shadow root; R-M1 says so | G07, G09 (guarded), G08, G10 (raw) | the page's `host.click()` / `dispatchEvent` on the host never reaches the button, guarded or raw: nothing sent (round 1's raw G08/G10 popups came from a listener on the host) | same |
+| Keyboard users and frame targeting | a shortcut/toolbar popup serves the frame with the focused login field; cross-origin needs the confirmation (R-K1) | K1, K2 | K1: `focus`, cross-origin `banking.bank.test`; K2: top frame | same |
+| `webNavigation`, `scripting` | SCR-04 rule 7 | manifest | — | — |
+| What was not driven | ADR 0311 "Consequences", "Not tested" below | — | — | — |
+
 ## Requirements for E-05, E-03 and the background
 
 Moved to ADR 0311 ("Requirements"), each with its threshold and the case or
@@ -426,6 +599,10 @@ Fix round 2 (also listed in ADR 0311, "Consequences"):
 - The popup input rules (PU*) and K1's confirmation in Firefox (popup not
   reachable from the harness); Firefox popups are judged by their reported
   state (locked, pre-selection, listed rows).
+- The content script's hint queue (hint arriving before the reply, 5.4):
+  the race was seen once before the change and not again in the final run,
+  so the queued path ran in no case; it is covered by reading the code and
+  by the `pageOrder` check, which would fail if the page saw hint → reply.
 
 Earlier rounds:
 
