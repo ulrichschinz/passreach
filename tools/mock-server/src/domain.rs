@@ -1707,11 +1707,20 @@ impl Domain {
         ctx: &Ctx,
     ) -> ApiResult<Done> {
         let (account, device) = self.device_caller(header, ctx)?;
+        let existing: Id = fixed(field(req, 1)?)?;
         let p = self.mailbox(id, ctx)?;
+        // api.md §2.3: "the caller created it and `existing_device_id` is
+        // the caller (`Forbidden`)", after the mailbox and its expiry.
         if p.creator != device || p.account != account {
             return Err(ApiError::new(
                 "Forbidden",
                 "only the device that created the mailbox",
+            ));
+        }
+        if existing != device {
+            return Err(ApiError::new(
+                "Forbidden",
+                "existing_device_id must be the calling device",
             ));
         }
         if p.hello.is_none() {

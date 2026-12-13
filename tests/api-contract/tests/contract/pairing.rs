@@ -300,3 +300,55 @@ async fn pairing_creation_is_limited_to_ten_per_hour() {
         .await
         .ok_empty();
 }
+
+/// api.md §2.3: "the caller created it and `existing_device_id` is the
+/// caller (`Forbidden`)". A hand-over from the creating device that names
+/// another device (unknown, or a second device of the same account) as
+/// `existing_device_id` is refused, and this check comes before the
+/// "hello stored" check (`BadRequest`).
+#[tokio::test]
+async fn handover_naming_another_existing_device_is_forbidden() {
+    let env = Env::start().await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs);
+    let s = Sample::create(&env).await;
+    s.add_device_2().await;
+    let pid = pairing_id();
+    let payload = format!("/v1/pairing/{pid}/payload");
+    s.client
+        .post("/v1/pairing", &vb("PairingCreateRequest", "basic"))
+        .await
+        .ok_empty();
+    let with_existing = |id: &[u8]| {
+        let mut h = vv("PairingHandover", "basic");
+        if let Value::Map(m) = &mut h {
+            m[0].1 = b(id);
+        }
+        h
+    };
+    // Before any hello: Forbidden, not BadRequest.
+    s.client
+        .put_v(&payload, &with_existing(&[0x5a; 16]))
+        .await
+        .err("Forbidden");
+    env.client()
+        .put(
+            &format!("/v1/pairing/{pid}/hello"),
+            &vb("PairingHello", "basic"),
+        )
+        .await
+        .ok_empty();
+    s.client
+        .put_v(&payload, &with_existing(&[0x5a; 16]))
+        .await
+        .err("Forbidden");
+    s.client
+        .put_v(&payload, &with_existing(&s.did2))
+        .await
+        .err("Forbidden");
+    // Nothing was stored: the correct hand-over still goes through.
+    s.client
+        .put(&payload, &vb("PairingHandover", "basic"))
+        .await
+        .ok_empty();
+}
+
