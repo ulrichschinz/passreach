@@ -111,6 +111,10 @@ impl KemPrivateKey {
         let mut seed = Zeroizing::new([0u8; KEM_SEED_LEN]);
         for _ in 0..GENERATE_ATTEMPTS {
             crate::rng::fill(&mut seed[..])?;
+            #[cfg(test)]
+            if crate::fault::take_kem_seed_reject() {
+                continue;
+            }
             if let Ok(k) = Self::from_seed(&seed) {
                 return Ok(k);
             }
@@ -231,6 +235,27 @@ mod tests {
         assert_eq!(
             with_scripted_rng(high.to_vec(), || kem_encap(sk.public_key())).unwrap_err(),
             Error::Rng
+        );
+    }
+
+    /// A seed whose P-384 part is invalid is discarded and a new one drawn,
+    /// up to 8 draws; then the RNG counts as broken (C-01 critique r2, m4).
+    #[test]
+    fn generate_redraws_invalid_seeds_up_to_eight_times() {
+        use crate::fault::with_rejected_kem_seeds;
+        use crate::rng::fail::with_scripted_rng;
+        use std::vec::Vec;
+        let script: Vec<u8> = (1..=9u8).flat_map(|i| [i; 32]).collect();
+        let sk = with_rejected_kem_seeds(7, || {
+            with_scripted_rng(script.clone(), KemPrivateKey::generate)
+        })
+        .unwrap();
+        assert_eq!(*sk.to_seed(), [8; 32], "the eighth draw is the key");
+        assert_eq!(
+            with_rejected_kem_seeds(8, || with_scripted_rng(script, KemPrivateKey::generate))
+                .unwrap_err(),
+            Error::Rng,
+            "a ninth seed is never drawn"
         );
     }
 

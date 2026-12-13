@@ -69,6 +69,8 @@ extern crate std;
 mod aead;
 mod argon;
 mod error;
+#[cfg(test)]
+mod fault;
 mod fixed_rng;
 mod hash;
 mod hkdf;

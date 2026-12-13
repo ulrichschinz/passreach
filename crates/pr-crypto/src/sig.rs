@@ -362,6 +362,12 @@ impl SigningKey {
         let mut sig = Vec::with_capacity(MLDSA_SIG_LEN + ec_der.len());
         sig.extend_from_slice(&mldsa_sig.encode());
         sig.extend_from_slice(ec_der.as_bytes());
+        #[cfg(test)]
+        if crate::fault::take_corrupt_signature()
+            && let Some(b) = sig.get_mut(100)
+        {
+            *b ^= 1;
+        }
         if !self.public.check_m_prime(m_prime, &sig, max_len, true) {
             sig.zeroize();
             return Err(Error::Signing);
@@ -426,6 +432,32 @@ mod tests {
     use super::*;
     use crate::labels::{CHAIN, COMMIT};
     use alloc::format;
+
+    /// The checks before a signature is released: a signature corrupted
+    /// after signing (a fault attack) fails the self-verification, and an
+    /// ML-DSA signer that drew fewer or more than the 32 drawn bytes is
+    /// refused. Nothing is returned in either case (C-01 critique r2, m4).
+    #[test]
+    fn sign_refuses_a_faulty_signature_or_rng_use() {
+        use crate::fault::{FixedRngFault, with_corrupt_signature, with_fixed_rng_fault};
+        let sk = SigningKey::from_seed_bytes(&[5; SIGNING_SEED_LEN]).unwrap();
+        let ok = sk.sign(CHAIN, b"m").unwrap();
+        verify(sk.verifying_key(), CHAIN, b"m", &ok).unwrap();
+        assert_eq!(
+            with_corrupt_signature(|| sk.sign(CHAIN, b"m")).unwrap_err(),
+            Error::Signing
+        );
+        for f in [FixedRngFault::Short, FixedRngFault::Over] {
+            assert_eq!(
+                with_fixed_rng_fault(f, || sk.sign(CHAIN, b"m")).unwrap_err(),
+                Error::Signing,
+                "{f:?}"
+            );
+        }
+        // The switches are one-shot: signing works again.
+        let again = sk.sign(CHAIN, b"m").unwrap();
+        verify(sk.verifying_key(), CHAIN, b"m", &again).unwrap();
+    }
 
     #[test]
     fn sign_verify_and_lengths() {

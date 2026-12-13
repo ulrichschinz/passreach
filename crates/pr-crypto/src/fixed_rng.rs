@@ -76,6 +76,12 @@ impl<const N: usize> TryRng for FixedRng<N> {
                 self.overrun = true;
             }
         }
+        #[cfg(test)]
+        match crate::fault::take_fixed_rng() {
+            Some(crate::fault::FixedRngFault::Short) => self.pos = self.pos.saturating_sub(1),
+            Some(crate::fault::FixedRngFault::Over) => self.overrun = true,
+            None => {}
+        }
         Ok(())
     }
 }

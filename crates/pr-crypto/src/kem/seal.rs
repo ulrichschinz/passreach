@@ -501,6 +501,29 @@ mod tests {
         );
     }
 
+    /// `seal_to` refuses a result whose HPKE encapsulation drew fewer or
+    /// more than the 80 drawn bytes (C-01 critique round 2, m4).
+    #[test]
+    fn seal_refuses_inexact_use_of_the_drawn_randomness() {
+        use crate::fault::{FixedRngFault, with_fixed_rng_fault};
+        let sk = KemPrivateKey::from_seed(&[5; 32]).unwrap();
+        let info = info_for(sk.public_key());
+        for f in [FixedRngFault::Short, FixedRngFault::Over] {
+            assert_eq!(
+                with_fixed_rng_fault(f, || seal_to(sk.public_key(), &info, b"x")).unwrap_err(),
+                Error::Rng,
+                "{f:?}"
+            );
+        }
+        let s = seal_to(sk.public_key(), &info, b"x").unwrap();
+        assert_eq!(
+            open_from(&sk, &info, &s.kem_ct, &s.sealed)
+                .unwrap()
+                .expose(),
+            b"x"
+        );
+    }
+
     #[test]
     fn sender_limits_and_rng() {
         let sk = KemPrivateKey::from_seed(&[5; 32]).unwrap();
