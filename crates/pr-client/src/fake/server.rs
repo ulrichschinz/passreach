@@ -87,6 +87,8 @@ pub(crate) enum EnrollAnswer {
 /// A device an Enroll append added (`device_add_recovery`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Enrolled {
+    /// The account (its first kit key, normalised).
+    pub account: String,
     pub id: DeviceId,
     pub name: String,
     pub platform: DevicePlatform,
@@ -126,6 +128,9 @@ struct Inner {
     enrolled: Vec<Enrolled>,
     /// Enroll tokens spent by an append.
     spent: BTreeSet<u64>,
+    /// Devices revoked by a `device_revoke` or left out by a
+    /// `rotation_begin` in the chain.
+    revoked: BTreeSet<DeviceId>,
     /// The valid recovery code per account (keyed by the account's
     /// normalised first kit key), once a device of this server changed it:
     /// the code of the latest `recovery_set` after the latest
@@ -290,9 +295,24 @@ impl FakeServer {
         self.lock().enrolled.iter().any(|e| &e.id == device)
     }
 
-    /// The Enroll entries in the chain, in order.
-    pub(crate) fn enrolled(&self) -> Vec<Enrolled> {
-        self.lock().enrolled.clone()
+    /// The Enroll entries of `account` in the chain, in order.
+    pub(crate) fn enrolled(&self, account: &str) -> Vec<Enrolled> {
+        self.lock()
+            .enrolled
+            .iter()
+            .filter(|e| e.account == account)
+            .cloned()
+            .collect()
+    }
+
+    /// Records a revocation in the chain.
+    pub(crate) fn revoke(&self, device: &DeviceId) {
+        self.lock().revoked.insert(device.clone());
+    }
+
+    /// Whether the chain revokes `device`.
+    pub(crate) fn is_revoked(&self, device: &DeviceId) -> bool {
+        self.lock().revoked.contains(device)
     }
 
     /// The recovery code valid for `account` if a device changed it on

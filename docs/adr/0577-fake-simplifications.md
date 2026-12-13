@@ -102,6 +102,17 @@ needs enough of each to make the UI honest, without duplicating them.
   device's own unlock still uses the password it last set or received:
   the fake does not sync envelopes between devices that already hold the
   account.
+  The device list follows the chain on the server: `Devices::list` and
+  `Devices::revoke` first add the Enroll entries of the account that
+  another device appended (a kit or recovery login elsewhere) and mark
+  the devices the chain revokes; a revocation is recorded on the server.
+  Before, only the device that enrolled saw its entry (round 4, mutant
+  E01). Pairing hand-overs between two fakes still travel through the
+  mailboxes, not the server. Two mutants of round 4 stay equivalent:
+  `check_token` always accepting (re-authentication is not visible
+  through the API) and a rotation that does not forget the shown kit
+  (every rotation makes a new kit, so the old "shown" mark never matches
+  it).
 
 ## Consequences
 - The contract suite only asserts behaviour both implementations share;

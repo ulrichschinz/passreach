@@ -374,6 +374,7 @@ fn enroll(s: &mut State) {
         a.device_id = me.clone();
     }
     let device = Enrolled {
+        account: account_of(s),
         id: me.clone(),
         name,
         platform,
@@ -415,15 +416,45 @@ fn enroll(s: &mut State) {
             revoked: false,
         },
     );
-    devices.extend(s.server.enrolled().into_iter().map(|e| Device {
-        this_device: e.id == me,
-        id: e.id,
-        name: e.name,
-        platform: e.platform,
-        last_seen: Some(now),
-        revoked: false,
-    }));
+    devices.extend(
+        s.server
+            .enrolled(&account_of(s))
+            .into_iter()
+            .map(|e| Device {
+                this_device: e.id == me,
+                id: e.id,
+                name: e.name,
+                platform: e.platform,
+                last_seen: Some(now),
+                revoked: false,
+            }),
+    );
     s.devices = devices;
+}
+
+/// Brings this device's list up to the chain the server holds: Enroll
+/// entries another device of the account appended (a kit or recovery
+/// login elsewhere) are added, and devices the chain revokes are marked.
+/// A real client learns both from the account chain at its next pull.
+fn sync_devices(s: &mut State) {
+    let entries = s.server.enrolled(&account_of(s));
+    for e in entries {
+        if !s.devices.iter().any(|d| d.id == e.id) {
+            s.devices.push(Device {
+                id: e.id,
+                name: e.name,
+                platform: e.platform,
+                last_seen: Some(s.now),
+                this_device: false,
+                revoked: false,
+            });
+        }
+    }
+    for d in &mut s.devices {
+        if s.server.is_revoked(&d.id) {
+            d.revoked = true;
+        }
+    }
 }
 
 /// `PUT /v1/account/rekey` (`spec/protocol.md` §8.1): new URK and a new
@@ -1160,6 +1191,7 @@ impl Devices for FakeClient {
     fn list(&self) -> ApiFuture<'_, Vec<Device>> {
         self.op(|s| {
             s.need_unlocked()?;
+            sync_devices(s);
             Ok(s.devices.clone())
         })
     }
@@ -1298,6 +1330,7 @@ impl Devices for FakeClient {
             s.need_unlocked()?;
             s.verify_password(&proof)?;
             check_server(s)?;
+            sync_devices(s);
             let device = s
                 .devices
                 .iter_mut()
@@ -1312,6 +1345,7 @@ impl Devices for FakeClient {
                 });
             }
             device.revoked = true;
+            s.server.revoke(&id);
             s.log(SecurityEventKind::DeviceRevoked);
             let rotation_started = was_unlocked != WasUnlocked::No;
             let mut change_passwords: Vec<ItemSummary> = Vec::new();

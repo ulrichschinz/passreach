@@ -906,3 +906,48 @@ fn a_kit_login_needs_the_password_set_last_on_any_device() {
         LockState::Unlocked
     );
 }
+
+/// A device enrolled by a recovery login appears in the list of every
+/// other device of the account, once, and a revocation on one device shows
+/// on the others: the list is the account chain (`spec/protocol.md` §4.4,
+/// `device_add_recovery`). Critique round 4, m2 (mutant E01).
+#[test]
+fn a_device_enrolled_elsewhere_is_in_every_device_list() {
+    let f = fixture();
+    let recover = |name: &str| {
+        let c = f.fresh();
+        block_on(c.onboarding().login_with_recovery_code(
+            Some(NewDevice {
+                kit: SecretString::from(f.kit()),
+                device: device(name),
+            }),
+            SecretString::from(f.recovery_code()),
+            SecretString::from("a brand new master password"),
+        ))
+        .unwrap();
+        c
+    };
+    let x = recover("Phone X");
+    let x_id = x.status().account.unwrap().device_id;
+    let l = f.sample();
+    block_on(l.unlock_with_password(SecretString::from(f.password()))).unwrap();
+    let in_list = |c: &dyn Client| -> Vec<pr_client::Device> {
+        block_on(c.devices().list())
+            .unwrap()
+            .into_iter()
+            .filter(|d| d.id == x_id)
+            .collect()
+    };
+    let seen = in_list(&*l);
+    assert_eq!(seen.len(), 1, "X is in L's list, once: {seen:?}");
+    assert!(!seen[0].this_device && !seen[0].revoked);
+    assert_eq!(seen[0].name, "Phone X");
+    // Revoked on L; another device enrolled later sees it revoked.
+    let proof = AccessProof::Password(SecretString::from(f.password()));
+    // "Revoke only", so the recovery code stays valid for Y.
+    block_on(l.devices().revoke(x_id.clone(), WasUnlocked::No, proof)).unwrap();
+    let y = recover("Phone Y");
+    let seen = in_list(&*y);
+    assert_eq!(seen.len(), 1);
+    assert!(seen[0].revoked, "Y sees X revoked: {seen:?}");
+}
