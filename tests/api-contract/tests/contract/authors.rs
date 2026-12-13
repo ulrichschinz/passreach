@@ -71,6 +71,53 @@ async fn author_must_be_active_at_its_chain_seq_and_may_differ_from_the_uploader
     r.ok("CommitPushResponse");
 }
 
+/// The author account of a commit is the vault's account (protocol.md
+/// §6.7, api.md §2.7): a commit from the account's own active device that
+/// names another `author_account_id` is `BadSignature`. Named mutation
+/// found this check untested (F-05 critique round 3, M-A).
+#[tokio::test]
+async fn author_account_must_be_the_vaults_account() {
+    let env = Env::start().await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs);
+    let (mut acc, client) = Account::create(&env).await;
+    let mut ids = Ids::new();
+    let foreign = ids.id();
+    // A push to the personal vault, authored "by" another account.
+    let mut pv = acc.personal.clone();
+    pv.account = foreign;
+    let (r, _) = push_as(&client, &mut pv, acc.device, 0, 1).await;
+    r.err("BadSignature");
+    // The same commit under the right account is accepted.
+    let (r, _) = push_as(&client, &mut acc.personal, acc.device, 0, 1).await;
+    r.ok("CommitPushResponse");
+}
+
+/// The same rule on `POST /v1/vaults`: a genesis commit naming another
+/// `author_account_id` is `BadSignature` (protocol.md §6.7, api.md §2.7).
+#[tokio::test]
+async fn genesis_author_account_must_be_the_callers_account() {
+    let env = Env::start().await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs);
+    let (acc, client) = Account::create(&env).await;
+    let mut ids = Ids::new();
+    let foreign = ids.id();
+    let vid = ids.id();
+    let v = VaultModel::genesis(vid, foreign, acc.device, Vec::new());
+    let req = Value::map([
+        (1, Value::text("shared")),
+        (2, v.commits[0].clone()),
+        (3, Value::Array(vec![])),
+    ]);
+    client.post_v("/v1/vaults", &req).await.err("BadSignature");
+    let v = VaultModel::genesis(vid, acc.id, acc.device, Vec::new());
+    let req = Value::map([
+        (1, Value::text("shared")),
+        (2, v.commits[0].clone()),
+        (3, Value::Array(vec![])),
+    ]);
+    client.post_v("/v1/vaults", &req).await.ok_empty();
+}
+
 /// A device that became inactive writes only up to the cut-off its
 /// `device_revoke` recorded for the vault; a vault without a cut-off in
 /// that entry takes nothing more of it. A server restored from a backup
