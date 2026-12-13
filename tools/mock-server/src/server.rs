@@ -522,6 +522,9 @@ fn router(app: App) -> Router {
         .with_state(app)
 }
 
+// Defensive (ADR 0503): the pipeline answers unknown paths and wrong
+// methods before the router runs; these fallbacks only keep the router
+// total.
 async fn not_found() -> Response {
     error_response(&ApiError::new("NotFound", "no such endpoint"))
 }
@@ -2050,6 +2053,7 @@ async fn admin_rate_limits(State(app): State<App>, axum::Extension(ri): Ri) -> R
     };
     let count = |k: &str| -> ApiResult<Option<usize>> {
         q_uint(&q, k)?
+            // Defensive (ADR 0503): cannot fail where usize has 64 bits.
             .map(|n| usize::try_from(n).map_err(|_| ApiError::bad(format!("{k} is too large"))))
             .transpose()
     };
