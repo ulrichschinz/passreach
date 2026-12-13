@@ -246,8 +246,9 @@ closed_map! {
 closed_map! {
     /// Bootstrap of a new device.
     pub struct BootstrapResponse {
-        /// Chain page, ascending seq, 1 … 500.
-        req 1 => pub chain: Vec<SignedChainEntry> as List<SignedChainEntry, 1, MAX_PAGE>,
+        /// Chain page, ascending seq, 0 … 500 (empty when the device is
+        /// up to date, SCR-03 decision 6).
+        req 1 => pub chain: Vec<SignedChainEntry> as List<SignedChainEntry, 0, MAX_PAGE>,
         /// Password envelope.
         req 2 => pub pw_envelope: PwEnvelope,
         /// Key envelope.
