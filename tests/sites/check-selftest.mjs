@@ -42,6 +42,7 @@ const mutate = (dir, page, fn) => {
 };
 
 const PAGE = 'www.travel.test/agent-login';
+// [name, mutation, expected message, page (default PAGE)]
 const mutations = [
   ['locked-drop-flag', (e) => { for (const c of e.submit) if (c.id.endsWith('-locked')) delete c.vaultLocked; }, /vaultLocked|locked/],
   ['locked-cases-removed', (e) => { e.submit = e.submit.filter((c) => !c.id.endsWith('-locked')); }, /without a "-locked" case/],
@@ -50,6 +51,16 @@ const mutations = [
   ['after-fill-without-fill-step', (e) => { const c = e.submit.find((x) => x.id.endsWith('-after-fill')); c.steps = c.steps.filter((s) => s.do !== 'fill'); }, /needs a "fill" step|fill/],
   ['scriptSubmit-without-target', (e) => { for (const c of e.submit) for (const s of c.steps) if (s.do === 'scriptSubmit') delete s.css; }, /needs "field" or "css"/],
   ['set-without-text', (e) => { for (const c of e.submit) for (const s of c.steps) if (s.do === 'set') delete s.text; }, /needs "text"/],
+  // The SCR-03 T-03 decision itself.
+  ['already-saved-as-none', (e) => { const c = e.submit.find((x) => x.id === 'known-login'); c.prompt = { type: 'none', opening: 'none' }; }, /are "already-saved"/, 'login.shop.test/login'],
+  ['already-saved-wrong-item', (e) => { e.submit.find((x) => x.id === 'known-login').prompt.item = 'login.news'; }, /names the Match item/, 'login.shop.test/login'],
+  ['badge-opening-on-none', (e) => { e.submit.find((x) => x.id === 'known-login-after-fill').prompt.opening = 'badge'; }, /opening|const/, 'login.shop.test/login'],
+  ['opening-auto', (e) => { e.submit.find((x) => x.id === 'known-login').prompt.opening = 'auto'; }, /opening|enum/, 'login.shop.test/login'],
+  ['reuse-warning-dropped', (e) => { for (const c of e.submit) { delete c.prompt.warning; delete c.prompt.reuseItem; delete c.prompt.defaultAction; } }, /needs warning "reuse"/, 'login.shop.test/x-http'],
+  ['reuse-default-action', (e) => { for (const c of e.submit) delete c.prompt.defaultAction; }, /defaultAction/, 'login.shop.test/x-http'],
+  ['http-save-as-update', (e) => { const c = e.submit.find((x) => x.id === 'typed'); c.existing = 'other-password'; c.prompt = { type: 'update', opening: 'badge', origin: c.prompt.origin, password: c.prompt.password, item: 'login.shop' }; }, /an update needs a Match/, 'login.shop.test/x-http'],
+  ['update-on-related-host', (e) => { const c = e.submit.find((x) => x.id === 'change'); c.existing = 'other-password'; c.item = 'login.shop'; c.prompt = { ...c.prompt, type: 'update', item: 'login.shop' }; }, /an update needs a Match/, 'accounts.shop.test/passwort-aendern'],
+  ['related-on-other-port', (e) => { e.served.origin = 'https://accounts.shop.test:47444'; }, /related needs the same scheme and port/, 'accounts.shop.test/passwort-aendern'],
 ];
 
 let failed = 0;
@@ -64,10 +75,10 @@ try {
   }
 } finally { fs.rmSync(base, { recursive: true, force: true }); }
 
-for (const [name, fn, re] of mutations) {
+for (const [name, fn, re, page = PAGE] of mutations) {
   const dir = makeTree();
   try {
-    mutate(dir, PAGE, fn);
+    mutate(dir, page, fn);
     const r = runCheck(dir);
     if (r.rc === 0) { failed++; console.log(`FAIL ${name}: accepted (rc=0)`); }
     else if (!re.test(r.out)) { failed++; console.log(`FAIL ${name}: rejected, but not for the expected reason\n${r.out.slice(-800)}`); }

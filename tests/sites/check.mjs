@@ -1047,8 +1047,10 @@ async function browserChecks(bin) {
           await run(sp.sid, exp, c.steps);
           await sleep(200);
           const r = (await send('Runtime.evaluate', { expression: 'JSON.stringify({ subs: window.__subs, inputs: window.__inputs })', returnByValue: true }, sp.sid)).result.value;
-          const { subs } = JSON.parse(r);
+          const { subs, inputs } = JSON.parse(r);
           const wanted = c.steps.filter((st) => st.do === 'set').map((st) => st.text);
+          // `set` is page script: it must not raise input events (only `type` does).
+          if (!c.steps.some((st) => st.do === 'type' || st.do === 'press') && inputs !== 0) err(exp.id, `submit "${c.id}": "set" steps raised ${inputs} input event(s); a script assignment raises none`);
           if (subs.length !== 1) err(exp.id, `submit "${c.id}": expected one submit event in the browser, saw ${subs.length}`);
           else for (const t of wanted) if (!subs[0].includes(t)) err(exp.id, `submit "${c.id}": the submitted form does not carry the assigned value "${t}"`);
           checked++;
