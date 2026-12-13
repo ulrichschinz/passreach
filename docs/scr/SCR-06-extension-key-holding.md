@@ -1,8 +1,8 @@
 # SCR-06 — Key holding in the browser extension (F-03g)
 
-- Status: proposed (to be applied by the coordinator; `spec/` and `docs/08` are not edited by F-03g)
-- Date: 2026-12-12
-- Origin: spike F-03g (BX-1), security critiques rounds 1 and 2; decision note ADR 0310
+- Status: proposed (to be applied by the coordinator; `spec/`, `docs/03` and `docs/08` are not edited by F-03g)
+- Date: 2026-12-12, revised 2026-12-13 after security critique round 3
+- Origin: spike F-03g (BX-1), security critiques rounds 1 to 3; decision note ADR 0310
 - Evidence: `spikes/f03g/RESULTS.md`, `spikes/f03g/results/round3/`
 - Affected packages: **C-01** (labels), **C-07** (`pr-client`, `Platform`), **E-01** (background, locks),
   **E-08** (PIN), **E-11** (Firefox settings text), **E-12** (store justification)
@@ -28,6 +28,7 @@ holder methods. This request gives the target text. Every rule below is measured
 | 5 | docs/08 §10 | `Platform` row of the trait table; new trait methods; §10.1 PIN row | C-07 |
 | 6 | docs/05 F-03g card | "Firefox: gewrappt in `storage.session`" is wrong (applied on the spike branch) | — |
 | 7 | protocol §4.5, threat model N4 | where the ASK lives in the extension; no platform protection | C-07, E-01 |
+| 8 | docs/03 §11 | Browser-Extension row: "in Firefox gewrappt in `storage.session`" is wrong; screen-lock line qualified for Firefox | — |
 
 ### 1. protocol §11.2 PIN slot (extension)
 
@@ -45,6 +46,11 @@ sealed_urk = aead_seal(K_pin, aad = enc(PinSlotHeader), URK)
              # header = slot without failures and sealed_urk
 ```
 
+Because the header is the associated data, a rewritten `holder`, `pepper_id`, `salt` or
+`kdf` makes the right PIN fail like a wrong one, so no behaviour is chosen by a field the
+decryption did not authenticate (measured in the probe with a JSON stand-in for the header:
+five rewrites fail, the untouched slot unlocks; `attacks-chrome.json` `pinSlotHeader`).
+
 `kdf` is Argon2id with m = 64 MiB, t ≥ 3, p = 1. PIN: at least 6 digits or one word
 (see open point 2 below for Firefox). The slot lives **only** in `storage.session`
 (memory of the browser process; never found on disk). With `holder = 1` the HKDF step runs
@@ -60,7 +66,8 @@ Valid until browser restart, extension update, a full lock, or 5 failures; an id
 keeps it. It protects against access at the running browser, not against memory readout
 (non-goal N1) and not against script in an extension page. Without a pepper (Firefox, the
 Chrome fallback) a copy of the slot can be guessed offline at Argon2id cost: for a
-6-digit PIN at most 10⁶ Argon2id(64 MiB, t = 3) evaluations, about 1–2 core-days.
+6-digit PIN at most 10⁶ Argon2id(64 MiB, t = 3) evaluations, about 1.2–2.3 core-days
+(0.1–0.2 s per evaluation on one core; open point 2).
 
 ### 2. spec/labels.md
 
@@ -93,6 +100,11 @@ Replace with:
 >   which is the safe direction). The same check runs before every message that uses the
 >   key, together with "now − last activity > lock time". In Chrome the holder wipes its
 >   share on such a gap, so the next restore fails closed.
+> - **Lock events that start the background.** An idle or system-lock event is often the
+>   event that starts a stopped background (Chrome stops the worker 30 s after the last
+>   event). The background applies such an event only after its restore has finished, and
+>   serves no message before a pending event is applied, so a restore never outlives the
+>   lock it was woken for.
 > - **Firefox: no screen-lock signal.** Firefox's `idle` API never reports `locked`; between
 >   screen lock and the idle threshold the vault stays unlocked. Accepted by the owner; the
 >   Firefox settings text names it.
@@ -111,8 +123,9 @@ Replace with:
 >   `MessagePort` channel only. The worker accepts a holder only if it is the single
 >   top-level window client with the offscreen URL and `runtime.getContexts` lists exactly
 >   one `OFFSCREEN_DOCUMENT`; anything else fails closed. A restore is accepted only with
->   matching `hold_id`, offscreen document id and `check` (constant-time); otherwise A and B
->   are deleted and the vault is locked. Store fallback: the Firefox design.
+>   matching `hold_id`, offscreen document id and `check` (constant-time); a missing
+>   document id counts as a mismatch; otherwise A and B are deleted and the vault is locked.
+>   Store fallback: the Firefox design.
 > - **Firefox (event page).** The URK exists only in the event page's memory; while the
 >   vault is unlocked the background makes one extension API call every 20 s (keepalive),
 >   stopped by every lock. If the page dies anyway, the vault is locked and the PIN
@@ -124,8 +137,11 @@ Replace with:
 > - **Script in an extension page** is outside this protection: it shares the origin, can
 >   read and write `storage.session` (share A, the PIN slot and its counter), reaches the
 >   event page (Firefox) and the offscreen document (Chrome) as same-origin windows, and
->   can read the PIN as the user types it. Extension pages therefore never run
->   page-influenced script (E-01).
+>   can read the PIN as the user types it. Hardening the holder or background realm does
+>   not help: such script can make a fresh holder or background start (close the offscreen
+>   document, or wake the unloaded event page) and change its realm before any of our code
+>   runs there. Runtime messages and runtime ports reach every extension page that listens.
+>   Extension pages therefore never run page-influenced script (E-01).
 
 ### 5. docs/08 §10
 
@@ -194,6 +210,20 @@ is readable from the disk of a stolen device unless F-03g finds platform protect
 Still open (not decided by F-03g): whether the extension should wrap the ASK under
 something the thief does not have (for example a passkey PRF secret) — that is the F-03i
 question below, not a storage question.
+
+### 8. docs/03 §11, Browser-Extension row and vault timeout
+
+The last sentence of the "Gesperrt-Zustand" cell, "Plan: in Chrome URK **geteilt** in
+`storage.session` + Offscreen-Dokument (…), in Firefox gewrappt in `storage.session` mit
+kurzem Timeout", contradicts the decision (same reason as change 6). Target text:
+
+> Chrome: URK **geteilt** in `storage.session` + Offscreen-Dokument (ADR 0310; Web-Store-
+> Akzeptanz offen, Fallback wie Firefox). Firefox: URK nur im Speicher der Event-Page,
+> Keepalive solange entsperrt; Neustart der Event-Page sperrt, PIN entsperrt neu.
+
+Vault-timeout line "Bei Bildschirmsperre des Geräts wird sofort gesperrt (konfigurierbar)."
+— append: "(Firefox-Extension: Firefox meldet keine Bildschirmsperre; dort sperrt die
+Leerlaufschwelle, SCR-06 Nr. 3.)"
 
 ## Open points for the owner
 
