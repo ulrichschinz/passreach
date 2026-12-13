@@ -19,8 +19,13 @@
 //         a click on a row after the lock; typing in the search line never
 //         selects. Every row action (Enter fill, Shift+Enter quick view,
 //         Alt+P/U/C/G) needs an explicit selection; every main action
-//         ("Login anlegen", "Speichern"/"Aktualisieren") needs its own click
-//         after the lock (Enter never triggers it);
+//         ("Login anlegen", "Speichern"/"Aktualisieren") needs its own
+//         activation after the lock: a click, or Space/Enter on the focused
+//         button (Enter in the search line never triggers it). Two clicks
+//         are two choices only if they are not one double click: a click
+//         with detail > 1 never counts, and no row action runs within
+//         DOUBLE_CLICK_MS of the click that made the selection
+//         (critique round 4, N1);
 //   R-P3  if the frame targeting did not validate ("page-changed") or the
 //         active tab is not the tab of the mark click ("other-tab"), the
 //         popup lists nothing: it says so and offers only the search; an
@@ -71,6 +76,19 @@ let crossOrigin = false;
 let confirmed = false;
 let saveCard = null;
 let target = null;
+/** How and when the current selection was made (R-P2, critique round 4 N1). */
+let selectedVia = null;
+let selectedAt = 0;
+
+/**
+ * R-P2 (critique round 4, N1): the row's fill button sits where the
+ * selecting click landed, so a double click there would select and fill.
+ * In a locked popup a row action never runs within this time of the click
+ * that made the selection, and a click with detail > 1 never counts. 500 ms
+ * is the Windows default double-click time and covers the macOS default; a
+ * slower OS setting is still caught by `detail`, which follows the OS.
+ */
+const DOUBLE_CLICK_MS = 500;
 
 function log(ev, data = {}) {
   return fetch(`${RUN.control}/log?t=${encodeURIComponent(RUN.token)}`, {
@@ -95,6 +113,12 @@ const msg = (t) => {
 const pressBeganArmed = new Map();
 /** Keys (ev.code) whose keydown came while the popup was not armed; cleared on their keyup. */
 const keysHeldFromLock = new Set();
+/**
+ * n2 (critique round 4): the button a fresh Space/Enter keydown after the
+ * lock was pressed on. Its keyboard activation (a click with detail 0 and
+ * no pointer press) counts as that button's own activation.
+ */
+let keyActivation = null;
 const POINTER_REST = new Set(["pointerup", "mouseup", "click", "dblclick", "auxclick", "contextmenu"]);
 
 function gate(ev) {
@@ -108,16 +132,21 @@ function gate(ev) {
     const pid = ev.pointerId ?? "mouse";
     if (ev.type === "pointerdown") pressBeganArmed.set(pid, armed && ev.isTrusted);
     if (ev.type === "mousedown") pressBeganArmed.set("mouse", armed && ev.isTrusted);
-    if (!why && POINTER_REST.has(ev.type)) {
+    const keyboardClick = ev.type === "click" && ev.detail === 0 && keyActivation !== null && keyActivation === ev.target;
+    if (ev.type === "click") keyActivation = null;
+    if (!why && POINTER_REST.has(ev.type) && !keyboardClick) {
       // click is a PointerEvent with the press's pointerId; mouseup is not
       // (then the mousedown entry). No recorded press: fail closed.
       const began = pressBeganArmed.get(ev.pointerId ?? "mouse") ?? false;
       if (!began) why = "press-began-in-lock";
     }
+    // N1: the second (third ...) click of a multi-click is never a choice.
+    if (!why && (ev.type === "click" || ev.type === "dblclick") && ev.detail > 1) why = "multi-click";
     if (ev.type === "keydown") {
       if (!armed) keysHeldFromLock.add(ev.code);
       if (!why && ev.repeat) why = "key-repeat";
       else if (!why && keysHeldFromLock.has(ev.code)) why = "key-held-from-lock";
+      keyActivation = !why && (ev.key === " " || ev.key === "Enter") && ev.target instanceof HTMLButtonElement ? ev.target : null;
     }
     if (ev.type === "keyup" && keysHeldFromLock.has(ev.code)) {
       keysHeldFromLock.delete(ev.code);
@@ -161,7 +190,7 @@ function render() {
     fill.textContent = "↵ Füllen";
     fill.addEventListener("click", (ev) => {
       ev.stopPropagation();
-      if (i === selected) rowAction("fill", "button");
+      if (i === selected) rowAction("fill", ev.detail === 0 ? "button-keyboard" : "button");
     });
     li.append(name, fill);
     li.addEventListener("click", () => select(i, "click"));
@@ -175,6 +204,8 @@ function render() {
 
 function select(i, via) {
   selected = i;
+  selectedVia = via;
+  selectedAt = performance.now();
   render();
   log("popup-select", { index: i, via });
 }
@@ -184,6 +215,13 @@ function rowAction(action, via) {
   if (selected < 0) {
     msg("Erst einen Eintrag wählen (↓ oder Klick).");
     log(action === "fill" ? "popup-enter-no-selection" : "popup-action-refused", { action, via, why: "no-selection" });
+    return;
+  }
+  // N1: a row action right after a pointer selection is the second half of
+  // a double click (or a lured "click, click"), not a second choice.
+  const sinceSelect = performance.now() - selectedAt;
+  if (locked && selectedVia === "click" && sinceSelect < DOUBLE_CLICK_MS) {
+    log("popup-action-refused", { action, via, why: "too-soon-after-pointer-selection", sinceSelectMs: Math.round(sinceSelect) });
     return;
   }
   if (action === "fill" && crossOrigin && !confirmed) {
@@ -197,9 +235,13 @@ function rowAction(action, via) {
   else log("popup-action", { action, item: items[selected].name, via, locked, mode });
 }
 
-/** Main actions: in a locked popup only their own click (after the lock) triggers them. */
+/**
+ * Main actions: in a locked popup only their own activation after the lock
+ * triggers them: a click, or Space/Enter on the focused button (n2). The gate
+ * has already refused presses and keys that began in the lock.
+ */
 function mainAction(action, via) {
-  if (locked && via !== "click") {
+  if (locked && via !== "click" && via !== "keyboard") {
     log("popup-action-refused", { action, via, why: "main-action-needs-own-click" });
     return;
   }
@@ -209,6 +251,7 @@ function mainAction(action, via) {
 $("q").addEventListener("input", () => {
   // Typing filters; it never selects in a locked popup.
   selected = locked ? -1 : visibleItems().length ? 0 : -1;
+  selectedVia = locked ? null : "search";
   render();
   log("popup-search", { q: $("q").value, rows: items.length, selected });
 });
@@ -234,8 +277,9 @@ $("q").addEventListener("keydown", (ev) => {
   }
 });
 
-$("create").addEventListener("click", () => mainAction("create-login", "click"));
-$("save").addEventListener("click", () => mainAction("save", "click"));
+const activation = (ev) => (ev.detail === 0 ? "keyboard" : "click");
+$("create").addEventListener("click", (ev) => mainAction("create-login", activation(ev)));
+$("save").addEventListener("click", (ev) => mainAction("save", activation(ev)));
 $("confirm").addEventListener("click", () => {
   confirmed = true;
   $("confirm").hidden = true;
