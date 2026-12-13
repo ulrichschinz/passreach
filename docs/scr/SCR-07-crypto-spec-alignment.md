@@ -155,14 +155,22 @@ ADR 0301 addition.
   fixed key no effect was found. The code has no secret-dependent branch or memory
   access there; the effect is the CPU's operand-dependent timing of arithmetic
   instructions, which DIT switches off.
+- **Not reproduced on an Apple M4** (critique round 2, under load from other jobs, about
+  1 650 ns per call): DIT off t_p99 = +0.23 +0.28 −1.05 +1.51 (mean difference +0.60 ns)
+  and, in an earlier run, +1.21 +0.96 +0.86 +0.13 (+1.18 ns); DIT on −1.35 +0.09 +0.58
+  −0.29. The effect is therefore CPU-model dependent (or hidden by load noise on the M4);
+  the M5 numbers are the builder's and were not confirmed on other hardware. The proposed
+  text below says so; the test's 4 ns bound holds on both.
 - **Proposed text for `spec/threat-model.md` §7** (new residual risk):
-  "**CPU timing of secret operands.** Arm cores (Armv8.4+) and Intel/AMD cores guarantee
-  data-independent instruction timing only with a mode bit set (Arm DIT, Intel DOITM).
+  "**CPU timing of secret operands.** Arm cores (Armv8.4+) and recent Intel cores guarantee
+  data-independent instruction timing only with a mode bit set (Arm DIT, Intel DOITM);
+  other x86 cores give no such guarantee that web content could switch on.
   No browser and no WASM engine sets it, and native processes do not by default. PassReach's
   code has no secret-dependent branches or memory accesses in its cryptography (timing
   tests, ADR 0545), but cannot rule out sub-nanosecond operand-dependent instruction
   timing in the browser: measured on an Apple M5, about 1 ns of 1 050 ns for low-entropy
-  keys in `aead_open`. Exploiting it needs an attacker who times the victim's own
+  keys in `aead_open`; the effect depends on the CPU model and was not seen on an Apple M4
+  under load. Exploiting it needs an attacker who times the victim's own
   operations on the same core with sub-nanosecond resolution and many repetitions on a
   key the attacker cannot choose; browsers coarsen timers for web content. Accepted for
   v1."
