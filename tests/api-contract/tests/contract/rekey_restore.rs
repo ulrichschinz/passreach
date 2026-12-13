@@ -701,6 +701,36 @@ async fn rekey_envelope_and_account_rules_are_bad_requests() {
     client.put_v("/v1/account/rekey", &good).await.ok_empty();
 }
 
+/// `remaining` of `rotation_begin` is sorted and unique (protocol.md §5.4,
+/// a request rule): an unsorted or repeated list is `400` even when the
+/// grants follow the same order.
+#[tokio::test]
+async fn rekey_with_unsorted_or_repeated_remaining_is_a_bad_request() {
+    let env = Env::start().await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs);
+    let (mut acc, client) = Account::create(&env).await;
+    let me = acc.device;
+    let d2 = acc.add_device(&client).await;
+    let d3 = acc.add_device(&client).await;
+    let before = head_seq(&client).await;
+    let k = Ids::new().key();
+    let mut sorted = vec![me, d2, d3];
+    sorted.sort();
+    let mut unsorted = sorted.clone();
+    unsorted.reverse();
+    let other = if d2 == me { d3 } else { d2 };
+    let mut repeated = vec![me, other, other];
+    repeated.sort();
+    for remaining in [unsorted, repeated] {
+        let (r, _, _) = rekey_request(&acc, &remaining, k);
+        client
+            .put_v("/v1/account/rekey", &r)
+            .await
+            .err("BadRequest");
+    }
+    assert_eq!(head_seq(&client).await, before, "nothing was appended");
+}
+
 /// Restore request rule (api.md §2.6): an envelope named by an uploaded
 /// entry must be of the entries' account, else `400`, and nothing is
 /// applied.
