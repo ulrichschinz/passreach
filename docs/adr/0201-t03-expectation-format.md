@@ -110,15 +110,21 @@ change-password pages on a Related host (`accounts.shop.test/passwort-aendern`,
 - **The submitted values are the last ones.** `prompt.password` is the
   value a password field holds when the case submits: a `type` replaces the
   field's value, so a password typed and then overwritten (or replaced by a
-  PassReach `fill`) is not submitted. A `prompt.username` must be what a
-  username field holds at the submission when the case types or sets one;
-  pages that carry the username from an earlier step (hidden or read-only
-  field, never written by the steps) are not constrained.
+  PassReach `fill`) is not submitted. When the case types or sets a
+  username field, the prompt has a `prompt.username` and it is what that
+  field holds at the submission (a later `fill` replaces it with the item's
+  username). A username field written only by a `fill` constrains a given
+  `prompt.username` but does not require one: the checker has no model of
+  forms, and on devhub.test/settings-password the fill writes the
+  delete-account form's username while the submitted change-password form
+  has none. Pages that carry the username from an earlier step (hidden or
+  read-only field, never written by the steps) are not constrained.
 - **Another password on a Match origin is an update.** `existing:
   other-password` needs `item` to be a Match (hit) for `prompt.origin`;
   otherwise the item does not exist for that origin and the case says
   `existing: none`. With a Match item and the item's username (or no
   `prompt.username`), the prompt is an `update` of that item, not a `save`
   (spec/protocol.md §13 item 4). A different username on the same origin is
-  a new login and stays a `save`.
+  a new login and stays a `save`; `check.mjs` refuses an `update` whose
+  `prompt.username` differs from the item's username (critique round 3).
 - A `-locked` case also mirrors its typed case's `item` and `after`.
