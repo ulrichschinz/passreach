@@ -7,6 +7,35 @@ SPDX-License-Identifier: MPL-2.0
 
 Long runs of `just fuzz-long` (ADR 0525, ADR 0306 criterion 3, `05` §2.5). Newest first.
 
+## 2026-12-13 — C-02 acceptance run on the final source, one hour per target
+
+- Code: `crates/pr-format/src`, the fuzz harness (`fuzz/src`, `fuzz_targets`, session mutator)
+  and both manifests as of commit `abeff3f5` (SCR-03 rules, fix rounds 1 and 2, sigil letters as
+  `SecretString`), on top of `main` `4467e7b2`. Later commits of this branch change tests,
+  docs and `plant-check.sh` only (`git diff abeff3f5 -- crates/pr-format/src
+  crates/pr-format/fuzz/src crates/pr-format/fuzz/fuzz_targets` is empty at the time of writing).
+  This run replaces the one of 2026-12-12 below as the acceptance run (`05`, C-02: "1 h Fuzzing
+  ohne Fund").
+- Command: `just fuzz-long` (3600 s per target, all eight in parallel, `run-long.sh` flags).
+  Machine: Apple silicon, 10 cores, shared with about seven other agents (load average about 25).
+- Start corpus: the committed corpora plus the spec-vector seeds. The corpus units the run added
+  (28 115 files) were not committed; the committed corpora are unchanged.
+- Result: **every target ran 3601 s and stopped by time; exit 0, 0 crashes, 0 leaks, 0 timeouts,
+  0 OOMs, 0 artifacts.** 471 102 460 executions in total. Start 10:58:00Z, end 11:58:02Z.
+
+| Target | Executions | exec/s | cov | ft | Corpus (units/size) | Peak RSS MB | Exit | Artifacts |
+|---|---:|---:|---:|---:|---|---:|---|---:|
+| account | 58163108 | 16151 | 2326 | 12825 | 4369/3098Kb | 578 | 0 | 0 |
+| api | 38851851 | 10789 | 5748 | 20488 | 4143/11112Kb | 471 | 0 | 0 |
+| common | 102973244 | 28595 | 467 | 4148 | 1537/196Kb | 465 | 0 | 0 |
+| differential | 58058268 | 16122 | 3106 | 16288 | 4515/3888Kb | 544 | 0 | 0 |
+| item | 62971133 | 17487 | 3438 | 17485 | 4924/652Kb | 470 | 0 | 0 |
+| session | 65701727 | 18245 | 2282 | 10847 | 3791/3768Kb | 482 | 0 | 0 |
+| structured | 2346387 | 651 | 6247 | 21877 | 3793/1074Kb | 1001 | 0 | 0 |
+| vault | 82036742 | 22781 | 1051 | 8565 | 3325/1351Kb | 493 | 0 | 0 |
+
+(Table from `report.sh`. Corpus sizes are before minimisation.)
+
 ## 2026-12-13 — `session` with the head-width mutator (after SCR-03)
 
 Code: this branch rebased onto `main` with the SCR-03 rules. Toolchain `nightly-2026-12-10`,
@@ -68,7 +97,9 @@ toolchain as below.
 
 ## 2026-12-12 — C-02 acceptance run, one hour per target
 
-- Code: `crates/pr-format/src` as of commit `a3290bc` (unchanged since), on top of `main` `1da4e74`.
+- Code: `crates/pr-format/src` as of commit `a3290bc`, on top of `main` `1da4e74`. Superseded:
+  fix round 1 and SCR-03 changed the source and the harness afterwards (13 files in `src`), so
+  this run is not the acceptance run for the merged code; see the run of 2026-12-13 above.
 - Machine: Apple silicon, 10 cores, 24 GiB; all eight targets in parallel, one process each.
 - Toolchain: `nightly-2026-12-10`, cargo-fuzz 0.13.2, libFuzzer via libfuzzer-sys 0.4.13, `-O`
   (release with debug assertions), `-malloc_limit_mb=64`, `-max_len` per target as in `run-long.sh`.
