@@ -19,11 +19,12 @@ function knownOrigin(origin) {
  * sender.origin, see validateFrame in background.js) differs from the top
  * frame's origin needs the confirmation naming its host. An unknown origin
  * on either side counts as cross-origin (fail closed), also when both are
- * unknown in the same way ("null" and "null").
+ * unknown in the same way ("null" and "null"). An unknown top origin needs
+ * no term of its own: a known target origin never equals it.
  */
 function crossOriginTarget(target, topOrigin) {
   if (!target || target.frameId === 0) return false;
-  if (!knownOrigin(target.origin) || !knownOrigin(topOrigin)) return true;
+  if (!knownOrigin(target.origin)) return true;
   return target.origin !== topOrigin;
 }
 
