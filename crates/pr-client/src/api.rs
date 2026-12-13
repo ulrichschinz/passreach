@@ -61,6 +61,12 @@ pub trait Client: MaybeSend + MaybeSync {
 
     /// Locks: drops keys, decrypted data, the reprompt window and captured
     /// logins. Locking a locked vault succeeds without effect.
+    ///
+    /// The contract has no logout: the device stays in the account, and
+    /// what happens to its session on the server is the client's own
+    /// business. Lock never fails because of the server; if the client
+    /// ends the session (`POST /v1/auth/logout`), a repeat that gets `401`
+    /// counts as success (`spec/api.md` §1.9).
     fn lock(&self) -> ApiFuture<'_, Status>;
 
     /// The sigil of `key` as SVG of `size` pixels (`09` §5).
@@ -341,6 +347,16 @@ pub trait Vault: MaybeSend + MaybeSync {
     ) -> ApiFuture<'_, AttachmentView>;
 
     /// The content of an attachment (explicit and audited, like `reveal`).
+    ///
+    /// Errors: `NotFound` (`Attachment`) for an unknown attachment, and for
+    /// a blob the server does not hold complete yet (`404`: the uploading
+    /// device has not finished; try again later); `AttachmentDamaged` for
+    /// content that does not open, among it a blob shorter than its item
+    /// says (`spec/api.md` §2.8); `Server` (`Forbidden`) if the server
+    /// refuses the blob to this device; `RepromptRequired`, `Offline` and
+    /// connection errors for content not held on this device.
+    /// `RangeNotSatisfiable` never shows: the client fetches again without
+    /// `Range`.
     fn attachment(&self, id: ItemId, attachment: AttachmentId) -> ApiFuture<'_, SecretBytes>;
 
     /// Removes an attachment.

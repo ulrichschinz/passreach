@@ -149,6 +149,10 @@ wire! {
         },
         /// The session expired; unlocking signs in again.
         SessionExpired,
+        /// An attachment's content does not open: shorter than its item
+        /// says, or it fails its check (`spec/api.md` §2.8). The device
+        /// that uploaded it or the server damaged it; nothing is returned.
+        AttachmentDamaged,
         /// This device was removed from the account.
         DeviceRevoked,
         /// The invitation link cannot be used: not an invitation link, or
@@ -447,6 +451,7 @@ impl ClientError {
             | Self::BadCredentials
             | Self::QuotaExceeded
             | Self::GrantRejected
+            | Self::AttachmentDamaged
             | Self::Unsupported { .. }
             | Self::Internal { .. } => return None,
         })
@@ -484,6 +489,7 @@ impl ClientError {
             Self::Connection { .. } => "Connection",
             Self::Server { .. } => "Server",
             Self::SessionExpired => "SessionExpired",
+            Self::AttachmentDamaged => "AttachmentDamaged",
             Self::DeviceRevoked => "DeviceRevoked",
             Self::InviteInvalid => "InviteInvalid",
             Self::InviteUsed => "InviteUsed",

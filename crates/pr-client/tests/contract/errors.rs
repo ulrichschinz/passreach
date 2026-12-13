@@ -28,6 +28,7 @@ fn every_error() -> Vec<ClientError> {
         ClientError::QuotaExceeded,
         ClientError::UnknownDevice,
         ClientError::GrantRejected,
+        ClientError::AttachmentDamaged,
         ClientError::TooManyAttempts {
             retry_after_secs: 30,
         },
@@ -152,7 +153,7 @@ fn codes_are_unique() {
     let mut codes: Vec<&str> = every_error().iter().map(ClientError::code).collect();
     codes.sort_unstable();
     codes.dedup();
-    assert_eq!(codes.len(), 36, "one code per variant");
+    assert_eq!(codes.len(), 37, "one code per variant");
 }
 
 #[test]
