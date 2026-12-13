@@ -385,6 +385,21 @@ function sameHostMode(uri, origin) {
   const strip = (h) => h.replace(/^www\./, '');
   return a.protocol === b.protocol && strip(a.hostname) === strip(b.hostname) && a.port === b.port;
 }
+/**
+ * Level of a stored URI for a page origin (docs/08 §6, SCR-02, SCR-03 round 1): `hit` (mode host),
+ * `related` only with the same scheme and the same port, same registrable domain (the last two
+ * labels; every test host is under ".test"), other host; everything else `unrelated`.
+ */
+function levelFor(uri, origin) {
+  if (origin === 'opaque') return 'unrelated';
+  if (sameHostMode(uri, origin)) return 'hit';
+  const a = new URL(uri);
+  const b = new URL(origin);
+  const reg = (h) => h.split('.').slice(-2).join('.');
+  return a.protocol === b.protocol && a.port === b.port && reg(a.hostname) === reg(b.hostname) ? 'related' : 'unrelated';
+}
+const LEVEL_RANK = { unrelated: 0, related: 1, hit: 2 };
+const bestLevel = (item, origin) => (item.uris ?? []).map((u) => levelFor(u, origin)).sort((x, y) => LEVEL_RANK[y] - LEVEL_RANK[x])[0];
 const pages = [];
 const dynamic = [];
 const elementsByPage = new Map();
@@ -475,8 +490,16 @@ function checkPage(host, rel) {
       if (s.field && !fieldIds.has(s.field)) err(id, `${where}: unknown field "${s.field}"`);
       if (s.frame && s.frame !== 'top' && !frames[s.frame]) err(id, `${where}: unknown frame "${s.frame}"`);
       if (s.item && !ITEMS[s.item]) err(id, `${where}: unknown fixture item "${s.item}"`);
-      if (['click', 'focus', 'type', 'press'].includes(s.do) && !s.field && !s.css) err(id, `${where}: step "${s.do}" needs "field" or "css"`);
-      if (s.do === 'type' && s.text === undefined) err(id, `${where}: step "type" needs "text"`);
+      if (['click', 'focus', 'type', 'set', 'press', 'scriptSubmit'].includes(s.do) && !s.field && !s.css) err(id, `${where}: step "${s.do}" needs "field" or "css"`);
+      if ((s.do === 'type' || s.do === 'set') && s.text === undefined) err(id, `${where}: step "${s.do}" needs "text"`);
+      if (s.do === 'fill') {
+        if (!s.item) err(id, `${where}: step "fill" needs "item"`);
+        else if (!s.item.startsWith('login.')) err(id, `${where}: step "fill" is only used for logins (got "${s.item}")`);
+        else if (!exp.fill.some((f) => f.item === s.item && f.outcome === 'fill' && (f.frame ?? 'top') === (s.frame ?? 'top'))) {
+          err(id, `${where}: step "fill" for "${s.item}" but no fill case with outcome "fill" for that item${s.frame ? ` in frame "${s.frame}"` : ''}`);
+        }
+        if (s.startedFrom !== undefined && s.startedFrom !== 'none' && !fieldIds.has(s.startedFrom)) err(id, `${where}: step "fill": unknown startedFrom field "${s.startedFrom}"`);
+      }
       if (s.do === 'chooseItem' && !s.item) err(id, `${where}: step "chooseItem" needs "item"`);
       if (s.css && s.do !== 'waitFor') {
         const r = resolveStatic(exp, { frame: s.frame, shadow: s.shadow, css: s.css });
@@ -513,6 +536,11 @@ function checkPage(host, rel) {
       const frameOrigin = (c.frame ?? 'top') === 'top' ? exp.served.origin : frames[c.frame]?.origin;
       if (item.uris && !item.uris.some((uri) => sameHostMode(uri, frameOrigin))) err(id, `${where}: level "hit" but ${frameOrigin} matches no URI of "${c.item}" (docs/08 §6, mode host)`);
     }
+    if (item?.uris) {
+      const frameOrigin = c.origin ?? ((c.frame ?? 'top') === 'top' ? exp.served.origin : frames[c.frame]?.origin);
+      const want = bestLevel(item, frameOrigin);
+      if (frameOrigin && c.level !== want) err(id, `${where}: level "${c.level}" but "${c.item}" is "${want}" for ${frameOrigin} (related needs the same scheme and port)`);
+    }
     if (c.startedFrom && c.startedFrom !== 'none') {
       const f = fieldById[c.startedFrom];
       if (!f) err(id, `${where}: startedFrom: unknown field "${c.startedFrom}"`);
@@ -530,8 +558,33 @@ function checkPage(host, rel) {
     if (c.after && !actions[c.after]) err(id, `submit "${c.id}": unknown action "${c.after}"`);
     if (c.item && !ITEMS[c.item]) err(id, `submit "${c.id}": unknown fixture item "${c.item}"`);
     if (c.existing !== 'none' && !c.item) err(id, `submit "${c.id}": "existing" is "${c.existing}" but no "item" is named`);
-    if (c.prompt.type === 'update' && c.existing !== 'other-password') err(id, `submit "${c.id}": an update prompt needs existing "other-password"`);
-    if (c.prompt.type === 'none' && c.detection !== 'none' && c.existing === 'none' && !c.note) {
+    const p = c.prompt;
+    const filled = c.steps.some((st) => st.do === 'fill');
+    if (p.type === 'update' && c.existing !== 'other-password') err(id, `submit "${c.id}": an update prompt needs existing "other-password"`);
+    if (p.type === 'update' && p.item !== c.item) err(id, `submit "${c.id}": an update prompt names the item it updates (prompt.item = "${c.item}")`);
+    if (p.type === 'already-saved') {
+      if (c.existing !== 'same') err(id, `submit "${c.id}": "already-saved" needs existing "same"`);
+      if (p.item !== c.item) err(id, `submit "${c.id}": "already-saved" names the Match item (prompt.item = "${c.item}")`);
+      const it = ITEMS[c.item];
+      if (it?.uris && bestLevel(it, p.origin) !== 'hit') err(id, `submit "${c.id}": "already-saved" needs a Match: ${p.origin} is not a hit for "${c.item}"`);
+    }
+    if (p.type === 'none' && c.existing === 'same' && !filled) err(id, `submit "${c.id}": typed credentials equal to a stored item are "already-saved" (or a "save" with a reuse warning), not "none" (SCR-03 T-03 decision); "none" after a PassReach fill needs a "fill" step`);
+    if (p.type === 'none' && filled && c.existing !== 'same') err(id, `submit "${c.id}": after a PassReach fill the item is stored: existing must be "same"`);
+    if (p.type === 'none' && filled && !c.steps.some((st) => st.do === 'fill' && st.item === c.item)) err(id, `submit "${c.id}": the "fill" step must name the item "${c.item}"`);
+    if (filled && c.vaultLocked) err(id, `submit "${c.id}": a PassReach fill needs an unlocked vault; no "vaultLocked" with a "fill" step`);
+    if (p.type === 'none' && c.vaultLocked) err(id, `submit "${c.id}": "vaultLocked" is only for cases that raise a prompt`);
+    if (p.type === 'save' && c.existing === 'same') {
+      if (p.warning !== 'reuse' || p.reuseItem !== c.item) err(id, `submit "${c.id}": the submitted password is stored for "${c.item}" on another origin: "save" needs warning "reuse" with reuseItem "${c.item}"`);
+    }
+    if (p.warning === 'reuse') {
+      if (!p.reuseItem || !ITEMS[p.reuseItem]) err(id, `submit "${c.id}": warning "reuse" needs reuseItem naming a fixture item`);
+      if (p.defaultAction !== 'none') err(id, `submit "${c.id}": warning "reuse" needs defaultAction "none"`);
+      if (p.type === 'none') err(id, `submit "${c.id}": a "reuse" warning needs a prompt`);
+    } else if (p.reuseItem !== undefined || p.defaultAction !== undefined) {
+      err(id, `submit "${c.id}": reuseItem and defaultAction belong to warning "reuse"`);
+    }
+    if ((p.type === 'none') !== (p.opening === 'none')) err(id, `submit "${c.id}": opening "${p.opening}" does not fit prompt type "${p.type}" (none only with type none)`);
+    if (p.type === 'none' && c.detection !== 'none' && c.existing === 'none' && !c.note) {
       err(id, `submit "${c.id}": no prompt although a submit is detected and nothing is stored; explain in "note"`);
     }
   }
@@ -867,7 +920,7 @@ async function browserChecks(bin) {
     const run = async (sid, exp, steps) => {
       for (const s of steps) {
         if (s.do === 'wait') { await sleep(s.ms ?? 100); continue; }
-        if (s.do === 'chooseItem' || s.do === 'navigate') continue;
+        if (s.do === 'chooseItem' || s.do === 'navigate' || s.do === 'fill') continue;
         const loc = s.field ? exp.fields.find((f) => f.id === s.field) : { frame: s.frame, shadow: s.shadow, css: s.css };
         if (s.do === 'waitFor') {
           for (let i = 0; i < 30 && (await resolve(sid, exp, loc)).count !== 1; i++) await sleep(100);
@@ -881,6 +934,11 @@ async function browserChecks(bin) {
         else if (s.do === 'type') {
           await call(sid, obj, 'function(){this.focus();this.value=""}');
           await send('Input.insertText', { text: s.text }, sid);
+        } else if (s.do === 'set') {
+          // Assigned by page script: no focus, no trusted input events (SCR-03).
+          await send('Runtime.callFunctionOn', { objectId: obj, functionDeclaration: 'function(t){this.value=t}', arguments: [{ value: s.text }], returnByValue: true }, sid);
+        } else if (s.do === 'scriptSubmit') {
+          await call(sid, obj, 'function(){this.requestSubmit()}');
         } else if (s.do === 'press') {
           await call(sid, obj, 'function(){this.focus()}');
           const enter = s.key === 'Enter';

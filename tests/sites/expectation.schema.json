@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://passreach.invalid/tests/sites/expectation.schema.json",
-  "title": "PassReach T-03 page expectation, format version 1",
+  "title": "PassReach T-03 page expectation, format version 2",
   "description": "One file per test page, same basename as the page. Documented in tests/sites/README.md. Only the keywords used here are supported by check.mjs: type, required, properties, additionalProperties, propertyNames, enum, const, pattern, minLength, items, minItems, uniqueItems, $ref, anyOf, if/then/else.",
   "type": "object",
   "required": [
@@ -22,7 +22,7 @@
       "type": "string"
     },
     "formatVersion": {
-      "const": 1
+      "const": 2
     },
     "id": {
       "type": "string",
@@ -405,6 +405,9 @@
             "click",
             "focus",
             "type",
+            "set",
+            "fill",
+            "scriptSubmit",
             "press",
             "wait",
             "waitFor",
@@ -431,7 +434,19 @@
           "type": "integer"
         },
         "item": {
-          "type": "string"
+          "type": "string",
+          "description": "chooseItem and fill: the fixture item."
+        },
+        "startedFrom": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/fieldId"
+            },
+            {
+              "const": "none"
+            }
+          ],
+          "description": "fill only: the field the user started the PassReach fill from, or \"none\" (same meaning as in fill cases)."
         },
         "url": {
           "type": "string"
@@ -531,6 +546,10 @@
           ],
           "description": "Matching level of the item for the origin of the target frame (docs/08 §6)."
         },
+        "origin": {
+          "$ref": "#/$defs/origin",
+          "description": "Origin the fill is checked against, only when it differs from the origin of the target frame (the tab navigated before the popup asked)."
+        },
         "frame": {
           "type": "string",
           "description": "Target frame id; default 'top'."
@@ -620,6 +639,10 @@
         "after": {
           "type": "string"
         },
+        "vaultLocked": {
+          "const": true,
+          "description": "The vault is locked when the steps run: the page observes the same as with an unlocked vault; the popup asks to unlock first and then shows prompt.type."
+        },
         "steps": {
           "$ref": "#/$defs/steps"
         },
@@ -638,7 +661,8 @@
         "prompt": {
           "type": "object",
           "required": [
-            "type"
+            "type",
+            "opening"
           ],
           "additionalProperties": false,
           "properties": {
@@ -646,8 +670,17 @@
               "enum": [
                 "save",
                 "update",
+                "already-saved",
                 "none"
-              ]
+              ],
+              "description": "already-saved: typed credentials equal to a Match item (names it in item); update: names the item it updates in item."
+            },
+            "opening": {
+              "enum": [
+                "badge",
+                "none"
+              ],
+              "description": "What the page may observe: badge (save, update, already-saved) or none (only with type none). There is no value auto under option B (SCR-03)."
             },
             "origin": {
               "$ref": "#/$defs/origin"
@@ -660,6 +693,17 @@
             },
             "item": {
               "type": "string"
+            },
+            "warning": {
+              "const": "reuse",
+              "description": "The submitted password is stored for another item (reuseItem); the popup names the item and its host."
+            },
+            "reuseItem": {
+              "type": "string"
+            },
+            "defaultAction": {
+              "const": "none",
+              "description": "Required with warning: no default action; the user chooses explicitly."
             }
           },
           "if": {
@@ -669,11 +713,23 @@
               }
             }
           },
+          "then": {
+            "properties": {
+              "opening": {
+                "const": "none"
+              }
+            }
+          },
           "else": {
             "required": [
               "origin",
               "password"
-            ]
+            ],
+            "properties": {
+              "opening": {
+                "const": "badge"
+              }
+            }
           }
         },
         "note": {

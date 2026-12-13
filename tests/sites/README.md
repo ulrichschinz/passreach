@@ -206,11 +206,13 @@ item with `totpSecret`. The attribute chosen also states the expected
 
 In `submit` steps and prompts, values are written out literally.
 
-## Expectation format (version 1)
+## Expectation format (version 2)
 
 The schema is `expectation.schema.json`; this section explains the meaning.
 A file starts with `"$schema": "<relative path to expectation.schema.json>"`
-and `"formatVersion": 1`. The path is relative to the JSON file, so its depth
+and `"formatVersion": 2`. (Version 2 is the format of SCR-03, "T-03
+decision": prompt kinds, `opening`, the reuse warning and the `fill`, `set`
+and `scriptSubmit` steps. `fixtures.json` has its own, unchanged layout.) The path is relative to the JSON file, so its depth
 follows the file's depth: `hosts/<host>/page.json` uses
 `../../expectation.schema.json`, `hosts/<host>/dir/page.json` uses
 `../../../expectation.schema.json`; a held-back page uses
@@ -293,7 +295,10 @@ Used in `actions`, `submit[].steps` and `attack.scenario`:
 | `do` | Keys | Meaning |
 |---|---|---|
 | `click`, `focus` | `field`, or `css` (+ `frame`, `shadow`) | user click / focus |
-| `type` | `field` or `css`, `text` | user types the text (replaces the value) |
+| `type` | `field` or `css`, `text` | user types the text with trusted input events (replaces the value) |
+| `fill` | `item` (+ `frame`, optional `startedFrom`) | a PassReach fill that the user started: the item's username and password land in the fields. Distinct from `type`. Needs a fill case with outcome `fill` for that item in that frame |
+| `set` | `field` or `css`, `text` | the value is assigned by page script: no trusted input events, no focus |
+| `scriptSubmit` | `css` of the form | the form is submitted by page script with `requestSubmit()` |
 | `press` | `field` or `css`, `key` | key press, e.g. `Enter` |
 | `wait` | `ms` | wait |
 | `waitFor` | `css` (+ `frame`) | wait until the element exists |
@@ -314,8 +319,9 @@ carry a `note`.
 | Key | Meaning |
 |---|---|
 | `item` | fixture key |
-| `level` | matching level of the item for the **target frame's origin** (docs/08 §6, mode `host`: same scheme, same host without a leading `www.`, same port): `hit`, `related` (same registrable domain, other host), `unrelated` (else, including same host on another port and an http page for an https item, ADR 0202/0206). Identities and cards have no URIs; use `hit` |
+| `level` | matching level of the item for the **target frame's origin** (docs/08 §6, mode `host`: same scheme, same host without a leading `www.`, same port): `hit`, `related` (same registrable domain, other host), `unrelated` (else, including same host on another port and an http page for an https item, ADR 0202/0206). **`related` needs the same scheme and the same port** (SCR-02/SCR-03 round 1), so another host of the same site on another scheme or port is `unrelated`; `check.mjs` computes the level from the item's `uris` and compares Identities and cards have no URIs; use `hit` |
 | `frame` | target frame; default `top` |
+| `origin` | only when the fill is judged against another origin than the frame's, e.g. after the tab navigated before the popup asked (`x-navigation`); the level is computed for it |
 | `after` | action to run first |
 | `startedFrom` | field the user started the fill from (focus, field mark, context menu), or `"none"` for the shortcut/popup without a focused field (ADR 0204). Default: the first field in `values` |
 | `carried` | true on step 2+ of a multi-step login: the item chosen on step 1 is remembered for the tab (docs/07 §4.2) |
@@ -353,9 +359,33 @@ mode `host`.
 |---|---|
 | `existing` | vault state before the steps: `none`, `same` (an item with exactly the submitted password), `other-password`; `item` names it |
 | `after` | action to run first |
+| `vaultLocked` | optional, only `true`: the vault is locked when the steps run. The page observes the same as with an unlocked vault (same `opening`); the popup asks to unlock first and then shows `prompt.type`. Only for cases that raise a prompt, not with a `fill` step |
 | `steps` | what the user does, ending with the submission |
 | `detection` | how the submission is visible to the extension: `form-submit` (a submit event, including Enter and `requestSubmit()`), `button-click` (click on a non-submit control that sends nothing via a form), `enter-key` (Enter handled without a form), `fetch` (submit cancelled, data sent with `fetch`), `history-navigation` (SPA: fetch then `history.pushState`; the password field disappears with it), `field-removed` (the password field disappears without navigation), `auto-send` (the page submits on its own, without a click or Enter by the user; see below), `none` (nothing is submitted) |
-| `prompt` | `{type: "none"}` or `{type: "save"/"update", origin, username?, password, item?}`. `update` needs `existing: "other-password"` |
+| `prompt` | see below |
+
+**Prompt (option B, SCR-03).** The save prompt never opens by itself; the page
+can only observe a badge, and what the badge shows never depends on a
+comparison with stored passwords.
+
+| Key | Meaning |
+|---|---|
+| `type` | `save`, `update`, `already-saved` or `none`. `already-saved`: typed credentials equal to a Match item (a hit for `origin`); `item` names it; needs `existing: same`. `update`: `item` names the item it updates; needs `existing: other-password`. `none`: nothing is raised |
+| `opening` | required. What the page may observe: `badge` (`save`, `update`, `already-saved`) or `none` (only with `type: none`). There is no value `auto` under option B |
+| `origin`, `password` | required unless `type` is `none`; `username` optional |
+| `warning` | `"reuse"`: the submitted password is stored for another item. Needs `reuseItem` (the fixture item whose password was submitted; the popup names it and its host) and `defaultAction: "none"` (no default action; the user chooses). A `save` with `existing: same` always carries it: the item is not a Match for that origin (other host, port or scheme), so it is a `save` for the new origin, never an `update` of the other item |
+
+`none` with `existing: same` is only valid after a PassReach `fill` step; typed
+credentials equal to a stored item are `already-saved` (or `save` with the
+reuse warning on a non-Match origin).
+
+**Cases that every login page carries.** The case where credentials are typed
+(`type`), the same submission after a `fill` step (`<id>-after-fill`:
+`existing: same`, `prompt: none`, `opening: none`, because PassReach filled
+the values), and one `<id>-locked` case with `vaultLocked: true` and the same
+prompt as the typed case. Login pages whose fill cases are not hits in the
+top frame or need two steps (multi-step logins, related-level fills) carry
+only the typed and locked cases.
 
 **`existing` and other origins.** `existing` describes the vault state for
 the origin that receives the submission (`prompt.origin`, the origin of the
@@ -498,7 +528,12 @@ Static part, for every host directory:
    password- and email-type inputs are not `none`;
 6. cross-references and the fill, submit and mustNot rules above, including
    the consistency model: no fill or submit case may contradict a `mustNot`
-   rule of its page (respecting `unlessConfirmed`);
+   rule of its page (respecting `unlessConfirmed`); the fill `level` equals
+   the level computed from the item's `uris` (`related` needs the same scheme
+   and port); the prompt rules of the table above (`opening`, `already-saved`
+   names a Match item, a `save` with `existing: same` carries the reuse
+   warning, `none` with `existing: same` needs a `fill` step, `fill` steps
+   need a matching fill case);
 7. every form category is backed (table above);
 8. no HTML file refers to a host outside `localhost`/`*.test` or to an
    external stylesheet;
