@@ -8,7 +8,7 @@ use pr_mock_server::cbor::{Value, encode};
 use pr_mock_server::util::h;
 
 use crate::fixtures::{
-    Account, Ids, b, filler, hexs, key_env, login, pw_env, sealed_to, u, zero_signed,
+    Account, Ids, b, filler, hexs, key_env, login, pw_env, rec_env, sealed_to, u, zero_signed,
 };
 use crate::harness::{Cap, Client, Env};
 use crate::require;
@@ -261,13 +261,14 @@ async fn restore_rule_vectors() {
     let s = Sample::create(&env).await;
     s.add_device_2().await;
     let c = env.client();
-    // Head is at seq 1: entries 2 and 4 have a gap; nothing is applied.
+    // Entries 2 and 4 do not link to each other: a request rule, 400
+    // (api.md §2.6, SCR-03); nothing is applied.
     c.post(
         "/v1/account/restore",
         &vb("RestoreUploadRequest", "entries-not-consecutive"),
     )
     .await
-    .err("ChainConflict");
+    .err("BadRequest");
     assert_eq!(head_seq(&s.client).await, 1);
     // An upload that does not link to the head.
     c.post(
@@ -430,4 +431,213 @@ async fn server_behind_chain_is_repaired_by_restore_upload() {
         .await
         .ok("BootstrapResponse");
     assert_eq!(boot.get(2), Some(&pw));
+}
+
+/// Login helpers for the verifier tests: emergency kit and identity login.
+async fn kit_login(env: &Env, acc: &Account) -> u16 {
+    let req = Value::map([(1, b(&acc.id)), (2, b(&acc.k_auth))]);
+    env.client()
+        .post_v("/v1/auth/emergency-kit", &req)
+        .await
+        .status
+}
+
+async fn identity_login(env: &Env, acc: &Account, recovery_auth: [u8; 32]) -> u16 {
+    let c = env.client();
+    let n = c
+        .post_v(
+            "/v1/auth/identity-challenge",
+            &Value::map([(1, b(&acc.id))]),
+        )
+        .await
+        .ok("AuthChallengeResponse")
+        .get(1)
+        .cloned()
+        .unwrap();
+    let req = Value::map([
+        (1, b(&acc.id)),
+        (2, n),
+        (3, b(&crate::fixtures::sig(b"ik"))),
+        (4, b(&recovery_auth)),
+    ]);
+    c.post_v("/v1/auth/identity", &req).await.status
+}
+
+/// Verifiers after a restore upload (api.md §2.6, ADR 0122, SCR-03 item 12):
+/// `pw_envelope_hash` deletes the k_auth verifier; `recovery_set` and
+/// `recovery_revoke` delete the recovery_auth verifier and set the stored
+/// recovery envelope to field 4 (none if absent); other uploads change
+/// neither. The matching login answers `BadCredentials` until
+/// `PUT /v1/account/verifiers`.
+#[tokio::test]
+async fn restore_deletes_exactly_the_matching_verifiers() {
+    let env = Env::start().await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs);
+    let (mut acc, client) = Account::create(&env).await;
+    let me = acc.device;
+    let ra = [5u8; 32];
+    let restore = async |body: Value| {
+        env.client()
+            .post_v("/v1/account/restore", &body)
+            .await
+            .ok("ChainAppendResponse");
+    };
+    // A recovery code through the normal endpoint: both logins work.
+    let rec1 = rec_env(&acc.id, 1);
+    let e = acc.entry(
+        "recovery_set",
+        Value::map([(1, b(&h(&encode(&rec1))))]),
+        Some(&me),
+    );
+    client
+        .put_v(
+            "/v1/account/recovery",
+            &Value::map([(1, rec1), (2, e.clone()), (3, b(&ra))]),
+        )
+        .await
+        .ok_empty();
+    acc.chain.push(e);
+    assert_eq!(kit_login(&env, &acc).await, 200);
+    assert_eq!(identity_login(&env, &acc, ra).await, 200);
+    // An upload without those types (security_state) changes neither.
+    let e = acc.entry(
+        "security_state",
+        Value::map([(1, u(0)), (2, u(0))]),
+        Some(&me),
+    );
+    restore(Value::map([(1, Value::Array(vec![e.clone()]))])).await;
+    acc.chain.push(e);
+    assert_eq!(kit_login(&env, &acc).await, 200);
+    assert_eq!(identity_login(&env, &acc, ra).await, 200);
+    // recovery_set with field 4: the recovery verifier goes, kit stays.
+    let rec2 = rec_env(&acc.id, 2);
+    let e = acc.entry(
+        "recovery_set",
+        Value::map([(1, b(&h(&encode(&rec2))))]),
+        Some(&me),
+    );
+    restore(Value::map([
+        (1, Value::Array(vec![e.clone()])),
+        (4, rec2.clone()),
+    ]))
+    .await;
+    acc.chain.push(e);
+    assert_eq!(identity_login(&env, &acc, ra).await, 403);
+    assert_eq!(kit_login(&env, &acc).await, 200);
+    let aid = hexs(&acc.id);
+    let boot = env
+        .client()
+        .get(&format!("/v1/account/bootstrap?account_id={aid}"))
+        .await
+        .ok("BootstrapResponse");
+    assert_eq!(boot.get(5), Some(&rec2), "the stored envelope is field 4");
+    client
+        .put_v("/v1/account/verifiers", &Value::map([(2, b(&ra))]))
+        .await
+        .ok_empty();
+    assert_eq!(identity_login(&env, &acc, ra).await, 200);
+    // pw_envelope_hash: the k_auth verifier goes, the recovery one stays.
+    let pw = pw_env(&acc.id, 7);
+    let e = acc.entry(
+        "pw_envelope_hash",
+        Value::map([(1, b(&h(&encode(&pw))))]),
+        Some(&me),
+    );
+    restore(Value::map([(1, Value::Array(vec![e.clone()])), (2, pw)])).await;
+    acc.chain.push(e);
+    assert_eq!(kit_login(&env, &acc).await, 403);
+    assert_eq!(identity_login(&env, &acc, ra).await, 200);
+    // recovery_revoke: the envelope and the recovery verifier go.
+    let e = acc.entry("recovery_revoke", Value::map([]), Some(&me));
+    restore(Value::map([(1, Value::Array(vec![e.clone()]))])).await;
+    acc.chain.push(e);
+    assert_eq!(identity_login(&env, &acc, ra).await, 403);
+    let boot = env
+        .client()
+        .get(&format!("/v1/account/bootstrap?account_id={aid}"))
+        .await
+        .ok("BootstrapResponse");
+    assert_eq!(boot.get(5), Some(&Value::Null));
+    // A new recovery verifier needs a valid recovery envelope.
+    client
+        .put_v("/v1/account/verifiers", &Value::map([(2, b(&ra))]))
+        .await
+        .err("Forbidden");
+}
+
+/// Order of the restore checks (api.md §1.7, §2.6): more entries than the
+/// page size is `TooLarge`; request rules (`BadRequest`) come before the
+/// unknown account (`NotFound`), which comes before the link.
+#[tokio::test]
+async fn restore_checks_run_in_the_specified_order() {
+    let config = pr_mock_server::Config {
+        limits: pr_mock_server::domain::Limits {
+            page: 2,
+            ..pr_mock_server::domain::Limits::default()
+        },
+        ..pr_mock_server::Config::default()
+    };
+    let env = Env::start_with(config).await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs, Cap::Config);
+    let (acc, _client) = Account::create(&env).await;
+    let me = acc.device;
+    let mut model = acc.clone();
+    let mut entries = Vec::new();
+    for i in 0..3 {
+        let e = model.entry(
+            "security_state",
+            Value::map([(1, u(0)), (2, u(i))]),
+            Some(&me),
+        );
+        model.chain.push(e.clone());
+        entries.push(e);
+    }
+    let c = env.client();
+    c.post_v(
+        "/v1/account/restore",
+        &Value::map([(1, Value::Array(entries.clone()))]),
+    )
+    .await
+    .err("TooLarge");
+    // An unknown account: an envelope no entry names is still BadRequest,
+    // a well-formed upload NotFound.
+    let ghost = Account::build();
+    let e = ghost.entry(
+        "security_state",
+        Value::map([(1, u(0)), (2, u(0))]),
+        Some(&ghost.device),
+    );
+    c.post_v(
+        "/v1/account/restore",
+        &Value::map([
+            (1, Value::Array(vec![e.clone()])),
+            (2, ghost.pw_env.clone()),
+        ]),
+    )
+    .await
+    .err("BadRequest");
+    c.post_v(
+        "/v1/account/restore",
+        &Value::map([(1, Value::Array(vec![e]))]),
+    )
+    .await
+    .err("NotFound");
+    // Entries 1 and 3 do not link to each other: BadRequest, not the
+    // ChainConflict of a stale first entry.
+    c.post_v(
+        "/v1/account/restore",
+        &Value::map([(
+            1,
+            Value::Array(vec![entries[0].clone(), entries[2].clone()]),
+        )]),
+    )
+    .await
+    .err("BadRequest");
+    // Within the page size and linked: applied.
+    c.post_v(
+        "/v1/account/restore",
+        &Value::map([(1, Value::Array(entries[..2].to_vec()))]),
+    )
+    .await
+    .ok("ChainAppendResponse");
 }

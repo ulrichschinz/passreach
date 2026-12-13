@@ -1207,16 +1207,35 @@ impl Domain {
         })
     }
 
-    /// `POST /v1/account/restore` (protocol.md §6.9, ADR 0120, 0122).
+    /// `POST /v1/account/restore` (protocol.md §6.9, ADR 0120, 0122), in
+    /// the order of api.md §1.7 and §2.6: more entries than the page size
+    /// (`TooLarge`); request rules — one account, entries linked to each
+    /// other, no split rotation pair, exactly the envelopes the latest
+    /// entries name (`BadRequest`); unknown account (`NotFound`); link to the
+    /// head (`ChainConflict`); signing rules (`BadSignature`).
     pub fn restore(&mut self, req: &Value, ctx: &Ctx) -> ApiResult<Done> {
-        let entries = array(field(req, 1)?)?
+        let list = array(field(req, 1)?)?;
+        if list.len() as u64 > self.settings.limits.page {
+            return Err(ApiError::new(
+                "TooLarge",
+                "more entries than the page size (ServerLimits key 8)",
+            ));
+        }
+        let entries = list
             .iter()
             .map(Entry::parse)
             .collect::<ApiResult<Vec<Entry>>>()?;
         let first = entries.first().ok_or_else(|| ApiError::bad("no entries"))?;
         let account = first.account;
+        // Request rules.
         if entries.iter().any(|e| e.account != account) {
             return Err(ApiError::bad("entries of more than one account"));
+        }
+        if entries
+            .windows(2)
+            .any(|w| w[1].seq != w[0].seq + 1 || w[1].prev != w[0].hash)
+        {
+            return Err(ApiError::bad("the entries do not link to each other"));
         }
         for (i, e) in entries.iter().enumerate() {
             let next_is_rotate = entries
@@ -1232,34 +1251,33 @@ impl Domain {
                 return Err(ApiError::bad("a rotation pair must not be split"));
             }
         }
-        let mut acc = self
-            .accounts
-            .get(&account)
-            .cloned()
-            .ok_or_else(|| ApiError::bare("NotFound"))?;
-        for e in &entries {
-            if matches!(e.typ.as_str(), "genesis") {
-                return Err(ApiError::new(
-                    "ChainConflict",
-                    "genesis cannot be re-uploaded",
-                ));
-            }
-            self.apply_entry(&mut acc, e, false)?;
-        }
         // Envelopes named by the latest uploaded entries (ADR 0120).
         let mut pw_named = None;
         let mut key_named = None;
         let mut rec_named = None;
+        let mut drops_k_auth = false;
+        let mut drops_recovery = false;
         for e in &entries {
             match e.typ.as_str() {
-                "pw_envelope_hash" => pw_named = Some(fixed::<32>(field(&e.payload, 1)?)?),
+                "pw_envelope_hash" => {
+                    pw_named = Some(fixed::<32>(field(&e.payload, 1)?)?);
+                    drops_k_auth = true;
+                }
                 "identity_rotate" => {
                     pw_named = Some(fixed::<32>(field(&e.payload, 3)?)?);
                     key_named = Some(fixed::<32>(field(&e.payload, 4)?)?);
                     rec_named = None;
+                    drops_k_auth = true;
+                    drops_recovery = true;
                 }
-                "recovery_set" => rec_named = Some(fixed::<32>(field(&e.payload, 1)?)?),
-                "recovery_revoke" => rec_named = None,
+                "recovery_set" => {
+                    rec_named = Some(fixed::<32>(field(&e.payload, 1)?)?);
+                    drops_recovery = true;
+                }
+                "recovery_revoke" => {
+                    rec_named = None;
+                    drops_recovery = true;
+                }
                 _ => {}
             }
         }
@@ -1288,18 +1306,40 @@ impl Domain {
         let pw = check_env(pw_named, 2)?;
         let key = check_env(key_named, 3)?;
         let rec = check_env(rec_named, 4)?;
+        // A restore never creates an account.
+        let mut acc = self
+            .accounts
+            .get(&account)
+            .cloned()
+            .ok_or_else(|| ApiError::bare("NotFound"))?;
+        for e in &entries {
+            if matches!(e.typ.as_str(), "genesis") {
+                return Err(ApiError::new(
+                    "ChainConflict",
+                    "genesis cannot be re-uploaded",
+                ));
+            }
+            self.apply_entry(&mut acc, e, false)?;
+        }
         if let Some(pw) = pw {
             acc.pw_env = pw;
-            // The stored verifier belongs to an older password: kit login
-            // stays closed until PUT /v1/account/verifiers (ADR 0122).
-            acc.k_auth_verifier = None;
         }
         if let Some(key) = key {
             acc.key_env = key;
         }
-        if let Some(rec) = rec {
-            acc.recovery_env = Some(rec);
+        // Verifiers after a restore (api.md §2.6, ADR 0122): an upload with
+        // `pw_envelope_hash` or `identity_rotate` deletes the k_auth
+        // verifier; with `recovery_set`, `recovery_revoke` or
+        // `identity_rotate` the recovery_auth verifier, and the stored
+        // recovery envelope becomes the one of field 4 (none if absent).
+        // Until `PUT /v1/account/verifiers` the matching login answers
+        // BadCredentials. Other uploads leave both unchanged.
+        if drops_k_auth {
+            acc.k_auth_verifier = None;
+        }
+        if drops_recovery {
             acc.recovery_verifier = None;
+            acc.recovery_env = rec;
         }
         let events = entries
             .iter()
