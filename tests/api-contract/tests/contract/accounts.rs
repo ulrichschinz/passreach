@@ -26,8 +26,12 @@ async fn create_account_from_the_vector() {
     assert_eq!(head.at(0).and_then(Value::as_uint), Some(0));
 }
 
+/// The invitation is single use, but a byte-identical repeat (a lost
+/// response) answers the same `account_id` again and changes nothing; any
+/// other request with the consumed invitation is `InviteUsed` (api.md
+/// §1.9, §2.2, SCR-03).
 #[tokio::test]
-async fn invite_is_single_use() {
+async fn invite_is_single_use_and_an_identical_repeat_is_answered_again() {
     let env = Env::start().await;
     require!(env, Cap::Control, Cap::PlaceholderSigs);
     Sample::create(&env).await;
@@ -35,7 +39,45 @@ async fn invite_is_single_use() {
         .client()
         .post("/v1/accounts", &vb("CreateAccountRequest", "basic"))
         .await;
-    r.err("InviteUsed");
+    r.ok("CreateAccountResponse");
+    assert_eq!(r.body, vb("CreateAccountResponse", "basic"));
+    let mut other = vv("CreateAccountRequest", "basic");
+    if let Value::Map(e) = &mut other {
+        e[4].1 = b(&[0x42; 32]);
+    }
+    env.client()
+        .post_v("/v1/accounts", &other)
+        .await
+        .err("InviteUsed");
+}
+
+/// An invitation that expired unused is `InviteInvalid`; once consumed, an
+/// identical repeat works also after the expiry (the repeat check comes
+/// before the expiry check, api.md §2.2).
+#[tokio::test]
+async fn invitation_expiry_and_repeats_after_it() {
+    let env = Env::start().await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs);
+    env.freeze_clock().await;
+    let acc = Account::build();
+    let token = [0x31; 32];
+    env.invite_ttl(token, 60).await;
+    let req = acc.create_request(&token);
+    env.advance_clock(60).await;
+    let r = env.client().post_v("/v1/accounts", &req).await;
+    r.ok("CreateAccountResponse");
+    env.advance_clock(30 * 86_400).await;
+    let again = env.client().post_v("/v1/accounts", &req).await;
+    again.ok("CreateAccountResponse");
+    assert_eq!(again.body, r.body);
+    // Unused and expired (61 s after issue): InviteInvalid.
+    let late = [0x32; 32];
+    env.invite_ttl(late, 60).await;
+    env.advance_clock(61).await;
+    env.client()
+        .post_v("/v1/accounts", &Account::build().create_request(&late))
+        .await
+        .err("InviteInvalid");
 }
 
 #[tokio::test]

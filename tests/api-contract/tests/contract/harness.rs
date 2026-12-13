@@ -316,6 +316,12 @@ impl Env {
             .expect("32 bytes")
     }
 
+    /// Registers an invitation token valid for `ttl` seconds of mock time.
+    pub async fn invite_ttl(&self, token: [u8; 32], ttl: u64) {
+        self.control(&format!("/mock/invites?token={}&ttl={ttl}", hex(&token)))
+            .await;
+    }
+
     /// Sets a fault switch: `fault("error?code=HeadMoved&count=1")`.
     pub async fn fault(&self, spec: &str) {
         self.control(&format!("/mock/faults/{spec}")).await;

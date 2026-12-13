@@ -238,6 +238,9 @@ struct Vault {
     state: BTreeMap<Id, (u64, Hash)>,
     records: HashMap<Hash, (Value, usize)>,
     by_revision: HashMap<(Id, u64), Hash>,
+    /// `H(request body)` of the `POST /v1/vaults` that created it (none for
+    /// the two vaults of `POST /v1/accounts`), for identical repeats.
+    create_hash: Option<Hash>,
 }
 
 impl Vault {
@@ -281,6 +284,16 @@ struct Challenge {
 }
 
 #[derive(Clone, Debug)]
+struct Invite {
+    /// Last valid second, if the invitation expires.
+    expires: Option<u64>,
+    /// Once consumed: `H(request body)` and the account it created. Kept as
+    /// long as the invitation (the mock never drops it), which is at least
+    /// the later of its expiry and 7 days after consumption (api.md §1.9).
+    consumed: Option<(Hash, Id)>,
+}
+
+#[derive(Clone, Debug)]
 struct Pairing {
     account: Id,
     creator: Id,
@@ -308,7 +321,7 @@ pub struct Domain {
     accounts: HashMap<Id, Account>,
     device_index: HashMap<Id, Id>,
     vaults: HashMap<Id, Vault>,
-    invites: HashMap<[u8; 32], bool>,
+    invites: HashMap<[u8; 32], Invite>,
     sessions: HashMap<Hash, Session>,
     enrolls: HashMap<Hash, Enroll>,
     challenges: HashMap<[u8; 32], Challenge>,
@@ -402,10 +415,17 @@ impl Domain {
 
     // ------------------------------------------------------------- control --
 
-    /// Registers an invitation token (the admin tool's job in production).
-    pub fn add_invite(&mut self, token: Option<[u8; 32]>) -> [u8; 32] {
+    /// Registers an invitation token (the admin tool's job in production),
+    /// valid until `expires` (mock clock) if given.
+    pub fn add_invite(&mut self, token: Option<[u8; 32]>, expires: Option<u64>) -> [u8; 32] {
         let token = token.unwrap_or_else(|| self.rng.array());
-        self.invites.insert(token, false);
+        self.invites.insert(
+            token,
+            Invite {
+                expires,
+                consumed: None,
+            },
+        );
         token
     }
 
@@ -722,18 +742,31 @@ impl Domain {
             state: BTreeMap::new(),
             records: HashMap::new(),
             by_revision: HashMap::new(),
+            create_hash: None,
         };
         push_commit(&mut v, c, recs);
         v
     }
 
-    /// `POST /v1/accounts`.
-    pub fn create_account(&mut self, req: &Value, _ctx: &Ctx) -> ApiResult<Done> {
+    /// `POST /v1/accounts`. `raw` is the request body as received: a
+    /// byte-identical repeat with the consumed invitation answers the same
+    /// `account_id` again, also after the invitation's expiry (the repeat
+    /// check comes first); any other request with it is `InviteUsed`
+    /// (api.md §1.9, §2.2, SCR-03).
+    pub fn create_account(&mut self, req: &Value, raw: &[u8], ctx: &Ctx) -> ApiResult<Done> {
         let invite: [u8; 32] = fixed(field(req, 1)?)?;
-        match self.invites.get(&invite) {
-            None => return Err(ApiError::bare("InviteInvalid")),
-            Some(true) => return Err(ApiError::bare("InviteUsed")),
-            Some(false) => {}
+        let inv = self
+            .invites
+            .get(&invite)
+            .ok_or_else(|| ApiError::bare("InviteInvalid"))?;
+        if let Some((hash, account)) = inv.consumed {
+            if ct_eq(&h(raw), &hash) {
+                return done(Value::map([(1, Value::bytes(&account))]));
+            }
+            return Err(ApiError::bare("InviteUsed"));
+        }
+        if inv.expires.is_some_and(|e| expired(e, ctx.now)) {
+            return Err(ApiError::new("InviteInvalid", "the invitation expired"));
         }
         let g = Entry::parse(field(req, 2)?)?;
         if g.typ != "genesis" || g.seq != 0 || g.prev != [0; 32] {
@@ -821,7 +854,9 @@ impl Domain {
             .insert(pc.vault, Self::new_vault(account, "personal", &pc, precs));
         self.accounts.insert(account, acc);
         self.device_index.insert(first_device, account);
-        self.invites.insert(invite, true);
+        if let Some(inv) = self.invites.get_mut(&invite) {
+            inv.consumed = Some((h(raw), account));
+        }
         done(Value::map([(1, Value::bytes(&account))]))
     }
 
@@ -1694,12 +1729,12 @@ impl Domain {
         &mut self,
         header: Option<&str>,
         req: &Value,
-        raw_len: usize,
+        raw: &[u8],
         ctx: &Ctx,
     ) -> ApiResult<Done> {
         let (account, device) = self.device_caller(header, ctx)?;
         let kind = text(field(req, 1)?)?.to_owned();
-        if raw_len as u64 > self.settings.limits.commit_bytes {
+        if raw.len() as u64 > self.settings.limits.commit_bytes {
             return Err(ApiError::new(
                 "TooLarge",
                 "genesis commit with records exceeds the commit limit",
@@ -1707,15 +1742,13 @@ impl Domain {
         }
         let c = Commit::parse(field(req, 2)?)?;
         if let Some(v) = self.vaults.get(&c.vault) {
-            // An identical retry after a lost response is accepted.
-            if v.account == account
-                && v.commits
-                    .first()
-                    .is_some_and(|f| f.counter == 0 && f.hash == c.hash)
-            {
+            // A byte-identical repeat by the same account: `200 {}`; any
+            // other request for an existing id: counter 0 is not on its
+            // head, `HeadMoved` (api.md §2.7, SCR-03).
+            if v.account == account && v.create_hash == Some(h(raw)) {
                 return done(empty());
             }
-            return Err(ApiError::bad("vault id exists"));
+            return Err(ApiError::new("HeadMoved", "the vault exists"));
         }
         let (c, recs) = self.check_vault_genesis(field(req, 2)?, field(req, 3)?, &account)?;
         if !self
@@ -1740,8 +1773,9 @@ impl Domain {
         }
         let size: u64 = recs.iter().map(|r| r.bytes.len() as u64).sum();
         self.check_quota(&account, size, Some(device), ctx)?;
-        self.vaults
-            .insert(c.vault, Self::new_vault(account, &kind, &c, recs));
+        let mut vault = Self::new_vault(account, &kind, &c, recs);
+        vault.create_hash = Some(h(raw));
+        self.vaults.insert(c.vault, vault);
         if let Some(acc) = self.accounts.get_mut(&account) {
             acc.vaults.push(c.vault);
         }

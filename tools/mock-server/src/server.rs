@@ -284,7 +284,7 @@ impl MockServer {
 
     /// Registers an invitation token; a random one if `None`.
     pub fn add_invite(&self, token: Option<[u8; 32]>) -> [u8; 32] {
-        lock(&self.shared.domain).add_invite(token)
+        lock(&self.shared.domain).add_invite(token, None)
     }
 
     /// Changes the fault switches.
@@ -1132,8 +1132,9 @@ async fn health(axum::Extension(ri): Ri) -> Response {
 }
 
 async fn create_account(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
+    let raw = ri.body.clone();
     app.run_body(&ri, "CreateAccountRequest", |d, v, c| {
-        d.create_account(v, c)
+        d.create_account(v, &raw, c)
     })
 }
 
@@ -1285,9 +1286,9 @@ async fn devices(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
 
 async fn vault_create(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
     let auth = ri.auth.clone();
-    let len = ri.body.len();
+    let raw = ri.body.clone();
     app.run_body(&ri, "CreateVaultRequest", |d, v, c| {
-        d.vault_create(auth.as_deref(), v, len, c)
+        d.vault_create(auth.as_deref(), v, &raw, c)
     })
 }
 
@@ -1609,7 +1610,10 @@ fn ok_empty() -> Response {
 }
 
 async fn admin_invite(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
-    let q = try_resp!(query(&ri, &["token"]));
+    let q = try_resp!(query(&ri, &["token", "ttl"]));
+    // `ttl`: seconds of validity on the mock clock (none: no expiry).
+    let ttl = try_resp!(q_uint(&q, "ttl"));
+    let expires = ttl.map(|t| app.now().saturating_add(t));
     let token = match q.get("token") {
         Some(t) => Some(try_resp!(
             unhex(t)
@@ -1618,7 +1622,7 @@ async fn admin_invite(State(app): State<App>, axum::Extension(ri): Ri) -> Respon
         )),
         None => None,
     };
-    let t = lock(&app.domain).add_invite(token);
+    let t = lock(&app.domain).add_invite(token, expires);
     cbor_response(StatusCode::OK, encode(&Value::map([(1, Value::bytes(&t))])))
 }
 

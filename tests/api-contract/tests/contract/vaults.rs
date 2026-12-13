@@ -325,6 +325,25 @@ async fn create_vault() {
     client.post_v("/v1/vaults", &req).await.ok_empty();
     // A retry of the identical request is accepted.
     client.post_v("/v1/vaults", &req).await.ok_empty();
+    // Any other request for an existing vault id: HeadMoved (SCR-03), also
+    // the same genesis commit under another kind, and the vaults of
+    // account creation, which have no POST /v1/vaults to repeat.
+    let mut kind = req.clone();
+    if let Value::Map(e) = &mut kind {
+        e[0].1 = Value::text("personal");
+    }
+    client.post_v("/v1/vaults", &kind).await.err("HeadMoved");
+    let personal = Value::map([
+        (1, Value::text("personal")),
+        (2, acc.personal.commits[0].clone()),
+        (3, Value::Array(vec![])),
+    ]);
+    client
+        .post_v("/v1/vaults", &personal)
+        .await
+        .err("HeadMoved");
+    let (_other, oc) = Account::create(&env).await;
+    oc.post_v("/v1/vaults", &req).await.err("HeadMoved");
     let account = client.get("/v1/account").await.ok("AccountResponse");
     let vaults = account.get(3).and_then(Value::as_array).unwrap();
     assert_eq!(vaults.len(), 3);
