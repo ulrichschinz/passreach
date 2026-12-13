@@ -1,6 +1,6 @@
 # 0201 — T-03 expectation files: format and self-check
 
-- Status: accepted (extended in the T-03 fix round; format version 2 added, see Amendment)
+- Status: accepted (extended in the T-03 fix round; format version 2 added, see the amendments)
 - Date: 2026-12-12
 - Work package: T-03
 
@@ -43,3 +43,48 @@ page, not only on the nine named cases. Fixtures keep their own layout
 an `update` whose origin is not a hit for its item is an error, so the
 change-password pages on a Related host (`accounts.shop.test/passwort-aendern`,
 `app.cloud.test/settings`) expect a plain `save` for their own origin.
+
+## Amendment: prompts need a typed password; locked and after-fill cases on every page (T-03 fix round after critique round 1)
+- **A prompt needs a typed password.** A `save`, `update` or `already-saved`
+  case must type or `set` `prompt.password` into a field classified
+  `password`, `new-password` or `new-password-confirm` (in its steps or its
+  `after` action). A submission of only a one-time code or a card value is
+  no login submission (ADR 0203 and its amendment; spec/protocol.md §13
+  `prompt-no-oracle` item 5) and expects `none`, also on a 2FA step after a
+  login whose item is stored. `check.mjs` also checks `existing` against the
+  fixture item (`same`: the item stores exactly `prompt.password`;
+  `other-password`: another one) and that an `already-saved` username is the
+  item's.
+- **"The submitted password" in a change-password form is the new password**
+  (spec/protocol.md §13 `prompt-no-oracle` item 4). Typing a related item's
+  current password into a change-password form therefore gives a plain
+  `save` for the page's own origin, without the reuse warning
+  (`accounts.shop.test/passwort-aendern`, `app.cloud.test/settings`); the
+  reuse warning applies when the new password equals another item's.
+- **Locked and after-fill cases on every page with a prompt.** SCR-03
+  (adjusted vectors T-03/T-03b, item 3) asks for them "per login page"; ADR
+  0203's amendment counts re-authentication, profile and change-password
+  forms as login submissions. The first format-2 version enforced them only
+  for `login-classic` pages and exempted multi-step logins. Now every page on
+  which a typed case raises a prompt (registration, change-password, profile,
+  multi-step, lookalike included) carries a `-locked` case, and an
+  `-after-fill` case wherever a fill case fills a `login.*` item as a hit.
+  Pages whose fills are only related or unrelated carry no `-after-fill`
+  case: such a fill needs a confirmation and is not "the same submission".
+- **After-fill in a change-password form is not `none`.** SCR-03 writes
+  "the same submission after `do: "fill"` → none". In a change-password form
+  PassReach fills only the current password and the user still types the new
+  one, which is the submitted password; spec/protocol.md §13 item 2 (a)
+  suppresses the badge only when the submitted password is unchanged from
+  the filled one. Such an `-after-fill` case therefore expects the prompt of
+  its typed case (`update`, or `save`). Where no password is typed after the
+  fill (login, multi-step login, re-authentication, the profile form's
+  current-password-only case) it expects `none`, as SCR-03 says. This
+  follows the spec and does not depart from SCR-03's intent (no prompt only
+  for filled values); it is recorded here so T-04 and E-06 read it the same
+  way.
+- `-after-fill` and `-scripted` cases are compared with their typed case
+  (same `after`, detection and steps, with `fill` replacing the typing of the
+  filled fields; same values set by script and the same prompt), and
+  `vaultLocked` appears exactly on `-locked` cases, so every locked case is
+  compared with its typed case.
