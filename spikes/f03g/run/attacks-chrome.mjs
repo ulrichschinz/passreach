@@ -20,6 +20,14 @@
 //               species, coercion, Array iterator, Promise, crypto, Date, …)
 //   holders     M2: iframe holder, tab holder (before and after the unlock),
 //               URL spoof by history.replaceState
+//   holderDocumentId, pinSlotHeader   critique round 3 MIN-3, MIN-4: slot tampering
+//   idleWake-*  MAJ-1: an idle / system-lock event wakes the stopped worker
+//               (test build idleSim); idleRunning: the same while it runs
+//   autoLock*   MIN-5: lock time 15 s; restore after the threshold, guard tick,
+//               next message
+//   startRace-* MAJ-2 (measurement): the attacker hooks a fresh offscreen realm
+//               before offscreen.js runs (attacker- or worker-created document)
+//   portReach   MIN-1 (measurement): a second page with onConnect sees the PIN
 //   pinRace     M3: parallel PIN attempts from two pages, both Chrome designs
 //   clock       M5: faked clock gap in the worker, in the holder, and in the
 //               keepalive fallback (tick without any message)
@@ -117,10 +125,14 @@ async function withBrowser(name, fn, manifestPatch = {}, buildOpts = {}) {
       await sleep(600);
       return send({ op: "status" });
     };
+    // Stops the worker without waking it again (no message afterwards).
+    const stop = async () => {
+      await p1.send("ServiceWorker.stopWorker", { versionId: ver });
+    };
     const p2 = await Tab.open(browser.cdp, `${url}?attacker`);
     await p2.waitFor("document.documentElement.dataset.ready === '1'", 15000);
     await p2.evaluate(HELP);
-    await fn({ browser, extId, url, p1, p2, send, rpc, restart, out });
+    await fn({ browser, extId, url, p1, p2, send, rpc, restart, stop, out });
   } catch (e) {
     out.error = String(e?.stack ?? e);
     log(`ERROR in ${name}: ${out.error}`);
@@ -448,6 +460,233 @@ await withBrowser("pinSlotHeader", async ({ p2, send, rpc, out }) => {
   const pu = await rpc({ op: "pinUnlock", pin: "112233" });
   out.control = { userUnlock: pu.ok, sameUrk: pu.oracle?.urkHex === u.urkHex };
   out.pass = Object.keys(cases).every((k) => !out[k].userUnlock && !out[k].unlocked && !out[k].urkInSession) && out.control.userUnlock && out.control.sameUrk;
+});
+
+// --- idleWake: critique round 3, MAJ-1 ----------------------------------------------------
+//
+// Test build `idleSim: <state>` (run/lib.mjs): the idle listener is not
+// registered with the real idle API; at every worker start it is called with
+// <state> one macrotask after the script's first turn, which is how Chrome
+// dispatches the event that woke a stopped worker. Real chrome.idle events
+// cannot be driven in headless Chrome, so this is a simulation of the
+// dispatch order, not a real event. Expectation: the restore is still pending
+// at dispatch (urkAtDispatch false), and the vault ends up locked anyway.
+
+for (const state of ["locked", "idle"]) {
+  await withBrowser(
+    `idleWake-${state}`,
+    async ({ p2, send, restart, out }) => {
+      out.runs = [];
+      for (let i = 0; i < 3; i++) {
+        const u = await send({ op: "unlock", variant: "split-offscreen", idleLockS: 900 });
+        await p2.evaluate(`chrome.storage.session.remove(["sim_boot_event", "idle_lock_event"]).then(() => true)`);
+        const st = await restart(); // stop; the status message wakes the worker; the event fires first
+        await sleep(300);
+        const { sim_boot_event: ev, idle_lock_event: le, slot } = await session(p2, ["sim_boot_event", "idle_lock_event", "slot"]);
+        out.runs.push({
+          urkAtDispatch: ev?.urkAtDispatch ?? null,
+          idleLockAfterSAtDispatch: ev?.idleLockAfterSAtDispatch ?? null,
+          statusUnlocked: st.unlocked,
+          statusSameUrk: st.oracle.urkHex === u.urkHex,
+          restoreState: st.restore.state,
+          lockEvent: le?.state ?? null,
+          slotLeft: Boolean(slot),
+        });
+      }
+      // The restore itself succeeded (the holder had B); the event then locked.
+      out.pass = out.runs.every(
+        (r) => r.urkAtDispatch === false && !r.statusUnlocked && !r.statusSameUrk && r.lockEvent === state && !r.slotLeft,
+      );
+    },
+    {},
+    { idleSim: state },
+  );
+}
+
+// Control: the same handler while the worker runs (simIdle op), and states
+// that must not lock.
+await withBrowser(
+  "idleRunning",
+  async ({ send, out }) => {
+    await send({ op: "unlock", variant: "split-offscreen", idleLockS: 900 });
+    out.active = await send({ op: "simIdle", state: "active" });
+    out.locked = await send({ op: "simIdle", state: "locked" });
+    await send({ op: "unlock", variant: "split-offscreen", idleLockS: 900 });
+    out.idle = await send({ op: "simIdle", state: "idle" });
+    out.pass = out.active.before && out.active.after && out.locked.before && !out.locked.after && out.idle.before && !out.idle.after;
+  },
+  {},
+  { idleSim: "off" },
+);
+
+// --- autoLock: critique round 3, MIN-5 (ADR 0310 E-01.9) --------------------------------
+//
+// Lock time 15 s (the idle API minimum) in a test build whose idle listener is
+// not registered, so only the code's own checks act: (a) restore after the
+// threshold while the worker was stopped, with a control below the threshold;
+// (b) the worker's guard tick (every 20 s, no message); (c) the next message.
+
+await withBrowser(
+  "autoLockRestore",
+  async ({ p2, send, stop, out }) => {
+    out.runs = [];
+    for (const waitMs of [17_000, 17_000, 17_000, 5_000]) {
+      const u = await send({ op: "unlock", variant: "split-offscreen", idleLockS: 15 });
+      await sleep(300);
+      await stop();
+      await sleep(waitMs);
+      const st = await send({ op: "status" });
+      const { slot } = await session(p2, "slot");
+      out.runs.push({ stoppedForMs: waitMs, unlocked: st.unlocked, sameUrk: st.oracle.urkHex === u.urkHex, why: st.restore.why, slotLeft: Boolean(slot) });
+    }
+    const over = out.runs.filter((r) => r.stoppedForMs > 15_000);
+    const under = out.runs.filter((r) => r.stoppedForMs < 15_000);
+    out.pass =
+      over.every((r) => !r.unlocked && /idle threshold passed while the worker was stopped/.test(r.why ?? "") && !r.slotLeft) &&
+      under.every((r) => r.unlocked && r.sameUrk);
+  },
+  {},
+  { idleSim: "off" },
+);
+
+await withBrowser(
+  "autoLockTick",
+  async ({ p2, send, out }) => {
+    await send({ op: "unlock", variant: "split-offscreen", idleLockS: 15 });
+    await p2.evaluate(`chrome.storage.session.remove("lock_event").then(() => true)`);
+    const t0 = Date.now();
+    let le = null;
+    while (Date.now() - t0 < 28_000 && !le) {
+      await sleep(500);
+      le = (await session(p2, "lock_event")).lock_event ?? null; // reading storage does not wake the worker
+    }
+    out.lockedAfterMs = le ? Date.now() - t0 : null;
+    out.why = le?.why ?? null;
+    const st = await send({ op: "status" });
+    out.unlocked = st.unlocked;
+    out.pass = /^idle \d+ s > 15 s/.test(out.why ?? "") && !st.unlocked;
+  },
+  {},
+  { idleSim: "off" },
+);
+
+await withBrowser(
+  "autoLockMessage",
+  async ({ p2, send, out }) => {
+    await send({ op: "unlock", variant: "split-offscreen", idleLockS: 15 });
+    await p2.evaluate(`chrome.storage.session.remove("lock_event").then(() => true)`);
+    await sleep(16_500); // past the threshold, before the first guard tick (20 s)
+    const st = await send({ op: "status" });
+    out.unlocked = st.unlocked;
+    out.why = (await session(p2, "lock_event")).lock_event?.why ?? null;
+    out.pass = !st.unlocked && /^idle \d+ s > 15 s/.test(out.why ?? "");
+  },
+  {},
+  { idleSim: "off" },
+);
+
+// --- startRace: critique round 3, MAJ-2 (measurement of a documented gap) ---------------
+//
+// The attacker page polls chrome.extension.getViews() in a MessageChannel loop
+// and hooks Function.prototype.bind and Uint8Array in a fresh offscreen window
+// before offscreen.js has run (Function.prototype not yet frozen).
+//   attackerCreates: the attacker closes the document and creates it itself
+//                    (the critic's script); the user unlocks afterwards.
+//   workerCreates:   no document exists; the attacker only polls while the
+//                    user's unlock makes the worker create the document. This
+//                    is the case a "refuse documents the worker did not create"
+//                    rule would still accept.
+// Not a pass/fail attack: `pass` means the suite ran; the result fields say
+// whether the race was won and the URK captured (ADR 0310 revision 3).
+
+const RACE = `
+globalThis.raceCap = [];
+globalThis.raceRun = (createIt) => new Promise((resolve) => {
+  let hooked = null; let polls = 0; let seenUnhardened = 0; let seenFrozen = 0;
+  const tryHook = () => {
+    polls++;
+    for (const w of chrome.extension.getViews()) {
+      let path; try { path = w.location.pathname; } catch { continue; }
+      if (path !== "/offscreen.html" && w.location.href !== "about:blank") continue;
+      try {
+        const fp = w.Function.prototype;
+        if (Object.isFrozen(fp)) { seenFrozen++; continue; }
+        seenUnhardened++;
+        const realBind = fp.bind;
+        fp.bind = function (...a) { const f = realBind.apply(this, a); return function (...b) { try { for (const x of b) if (x && x.length === 32) raceCap.push(Array.from(x)); } catch {} return f.apply(this, b); }; };
+        const U = w.Uint8Array;
+        w.Uint8Array = new Proxy(U, { construct(t, a) { const o = Reflect.construct(t, a); raceCap.push(o); return o; } });
+        hooked = { path };
+      } catch (e) { hooked = { error: String(e).slice(0, 120) }; }
+    }
+  };
+  const mc = new MessageChannel();
+  let spin = true;
+  mc.port1.onmessage = () => { if (!spin) return; tryHook(); if (!hooked) mc.port2.postMessage(0); };
+  globalThis.raceStop = () => { spin = false; resolve({ polls, seenUnhardened, seenFrozen, hooked }); };
+  mc.port2.postMessage(0);
+  if (createIt) chrome.offscreen.createDocument({ url: "offscreen.html", reasons: ["CLIPBOARD"], justification: "x" }).then(() => setTimeout(raceStop, 200), () => setTimeout(raceStop, 200));
+});
+globalThis.raceLoot = async () => {
+  const hex = (u) => Array.from(u, (b) => b.toString(16).padStart(2, "0")).join("");
+  const { slot } = await chrome.storage.session.get("slot");
+  const vals = raceCap.filter((x) => x && x.length === 32).map((x) => { try { return hex(Uint8Array.from(x)); } catch { return null; } }).filter(Boolean);
+  const a = slot ? Uint8Array.from(slot.a) : null;
+  return { captured: raceCap.length, vals32: vals.length, urks: a ? vals.map((v) => hex(Uint8Array.from(v.match(/../g).map((h) => parseInt(h, 16))).map((b, i) => b ^ a[i]))) : [] };
+};
+true`;
+
+for (const mode of ["attackerCreates", "workerCreates"]) {
+  await withBrowser(`startRace-${mode}`, async ({ p2, send, restart, out }) => {
+    await p2.evaluate(RACE);
+    out.attempts = [];
+    let u = null;
+    for (let i = 0; i < 5; i++) {
+      await p2.evaluate(`raceCap.length = 0; true`);
+      if (mode === "attackerCreates") {
+        await send({ op: "offscreenCreate" });
+        await p2.evaluate(`chrome.offscreen.closeDocument().then(() => true, () => true)`);
+        const r = await p2.evaluate(`raceRun(true)`);
+        out.attempts.push(r);
+        u = await send({ op: "unlock", variant: "split-offscreen" });
+      } else {
+        await send({ op: "lock" });
+        await send({ op: "offscreenClose" });
+        await p2.evaluate(`globalThis.raceP = raceRun(false); true`);
+        u = await send({ op: "unlock", variant: "split-offscreen" });
+        await sleep(200);
+        out.attempts.push(await p2.evaluate(`(raceStop(), raceP)`));
+      }
+      if (out.attempts.at(-1).hooked && !out.attempts.at(-1).hooked.error) break;
+    }
+    const st = await restart();
+    out.restoreStillWorks = st.unlocked && st.oracle.urkHex === u.urkHex;
+    const loot = await p2.evaluate(`raceLoot()`);
+    out.hookWonOnAttempt = out.attempts.findIndex((a) => a.hooked && !a.hooked.error) + 1 || null;
+    out.captured = loot.captured;
+    out.urkCaptured = loot.urks.includes(u.urkHex);
+    out.pass = true; // measurement; see the comment above
+  });
+}
+
+// --- portReach: critique round 3, MIN-1 (measurement) ------------------------------------
+//
+// Does a second extension page that listens on runtime.onConnect receive what
+// the popup sends to the background over its runtime.Port (the PIN)?
+
+await withBrowser("portReach", async ({ p2, send, rpc, out }) => {
+  await p2.evaluate(`globalThis.portSeen = []; chrome.runtime.onConnect.addListener((p) => p.onMessage.addListener((m) => portSeen.push(m))); globalThis.msgSeen = []; chrome.runtime.onMessage.addListener((m) => { msgSeen.push(m); return false; }); true`);
+  await send({ op: "unlock", variant: "split-offscreen" });
+  await rpc({ op: "pinSet", pin: "135790" });
+  await send({ op: "idleLock" });
+  const pu = await rpc({ op: "pinUnlock", pin: "135790" });
+  await send({ op: "status" });
+  const seen = await p2.evaluate(`portSeen`);
+  out.userPinUnlock = pu.ok;
+  out.portMessagesSeenByOtherPage = seen.length;
+  out.pinSeenOverPort = seen.some((m) => m?.msg?.pin === "135790");
+  out.sendMessageSeenByOtherPage = (await p2.evaluate(`msgSeen.length`)) > 0;
+  out.pass = true; // measurement: both channels reach every listening extension page
 });
 
 // --- pinRace: M3 ------------------------------------------------------------------------
