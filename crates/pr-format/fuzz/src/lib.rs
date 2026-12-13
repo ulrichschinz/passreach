@@ -20,6 +20,8 @@ use pr_format::{RawCbor, Roundtrip, roundtrip, validate};
 #[path = "../../tests/common/mini.rs"]
 pub mod mini;
 
+pub mod mutate;
+
 mod families;
 pub use families::{ACCOUNT, COMMON, ITEM, SESSION, VAULT, api, family_of};
 

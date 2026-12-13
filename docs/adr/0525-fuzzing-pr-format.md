@@ -50,3 +50,28 @@ asks for a fuzzer per structure (134 structures).
   binaries; the price is a lower execution rate per structure.
 - Corpora in git grow the repository by a few MB; they make every run,
   including CI's five minutes, start from the coverage already reached.
+
+## Amendment 2026-12-13: head-width mutation for `session`
+The `session` target was slow to find the planted non-shortest head
+(`plant-check.sh` `w4`): found in two 300 s runs (15 s, 65 s), missed in
+two 90 s runs after critique round 1, and on 2026-12-13 found in one of
+three 90 s runs (38 s). Its structures are mostly fixed-size fields, so a
+byte mutator rarely builds a widened head that still fits the schema and
+the size bound: widening needs one byte changed and zero bytes inserted at
+the same place.
+
+Decision: the `session` target installs a custom mutator
+(`fuzz_mutator!`): one mutation in four re-encodes one CBOR head of the
+input in another width (`fuzz/src/mutate.rs`, shortest form included); the
+other three are libFuzzer's own. The rest of the input stays intact, so
+the decoder reaches the shortest-form check with an otherwise valid
+structure.
+
+- The mutation produces exactly the violation class the planted check
+  plants, so for `session` the check now shows that this class is
+  reached, not how well blind byte mutation finds it. The other seven
+  targets keep the default mutator and remain the measure of that.
+- Widening also reaches heads below their maximum width in structures
+  below their size bound, so `wide` is no longer masked for `session`.
+- Other targets can take the same mutator when a planted check shows a
+  gap; it is not added where none was seen.

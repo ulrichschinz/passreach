@@ -7,6 +7,28 @@ SPDX-License-Identifier: MPL-2.0
 
 Long runs of `just fuzz-long` (ADR 0525, ADR 0306 criterion 3, `05` §2.5). Newest first.
 
+## 2026-12-13 — `session` with the head-width mutator (after SCR-03)
+
+Code: this branch rebased onto `main` with the SCR-03 rules. Toolchain `nightly-2026-12-10`,
+cargo-fuzz 0.13.2. Machine: Apple silicon, shared with about seven other agents at the time
+(timings are noisy). `PR_FUZZ_TARGETS=session plant-check.sh 90 <mode>`; logs in the builder's
+scratch folder.
+
+| Run | Mutator | Mode | Found | Seconds |
+|---|---|---|---|---:|
+| 1 | default | w4 | yes | 38 |
+| 2 | default | w4 | NO | 91 |
+| 3 | default | w4 | NO | 91 |
+| 4 | head width (ADR 0525 amendment) | w4 | yes | 1 |
+| 5 | head width | w4 | yes | 2 |
+| 6 | head width | w4 | yes | 5 |
+| 7 | head width | wide | yes | 4 |
+
+- A 300 s run of `session` on the real code (scratch copy of its corpus, seeds, dictionary, value
+  profile) with the mutator: 6 533 192 executions, 21 704 exec/s, cov 2252, ft 8983, no
+  finding and no artifact.
+- The other seven targets are unchanged and were not re-measured here.
+
 ## 2026-12-12 — planted-bug check after critique round 1
 
 `plant-check.sh` weakens the shortest-form check of `src/cbor.rs` and runs every target on a
