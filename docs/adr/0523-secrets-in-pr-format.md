@@ -22,8 +22,8 @@ field, derived (early-exit) equality and wiped only its length.
   anything a user typed into an item or account-vault body: field values,
   notes, password history, labels, sections, item, vault and contact
   names, URIs, tags, file names, app packages, matched hosts, domain
-  groups, passkey ids and account names, merge-conflict values and unknown
-  entries. Such values are held only as `Secret<N>`, `SecretBytes`,
+  groups, passkey ids and account names, sigil letters (ADR 0404: often
+  the item name's initials), merge-conflict values and unknown entries. Such values are held only as `Secret<N>`, `SecretBytes`,
   `SecretString` or `RawCbor`. Not secret: ids, hashes, public keys,
   signatures, ciphertexts, sealed envelopes, times, counters, flags,
   kinds, the template id, device names and platforms (the server sees

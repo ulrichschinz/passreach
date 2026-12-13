@@ -532,7 +532,7 @@ fn item_body() -> impl Strategy<Value = ItemBody> {
         opt(vec(attachment(), 0..2)),
         opt(opt((bounded_text(1, 16), any::<u64>(), unknown(&[1, 2]))
             .prop_map(|(letters, tile, unknown)| SigilOverride {
-                letters,
+                letters: letters.into(),
                 tile,
                 unknown,
             }))),

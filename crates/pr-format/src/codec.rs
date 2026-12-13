@@ -705,6 +705,25 @@ impl<const MIN: usize, const MAX: usize> Codec for SecretBytesIn<MIN, MAX> {
     }
 }
 
+/// `tstr .size (MIN..MAX)` in bytes (inclusive) held as [`SecretString`].
+pub(crate) struct SecretTextLen<const MIN: usize, const MAX: usize>;
+
+impl<const MIN: usize, const MAX: usize> Codec for SecretTextLen<MIN, MAX> {
+    type Value = SecretString;
+    const MAX: usize = string_max(MAX);
+    fn read_value(r: &mut Reader<'_>) -> Result<SecretString, DecodeError> {
+        let s = r.text()?;
+        if (MIN..=MAX).contains(&s.len()) {
+            Ok(SecretString::from(s))
+        } else {
+            Err(DecodeError::WrongLength)
+        }
+    }
+    fn write_value(v: &SecretString, w: &mut Writer) {
+        w.text(&v.0);
+    }
+}
+
 /// Secret or sensitive text a user entered: passwords and other field
 /// values, notes, password history, field labels, item and vault names,
 /// URIs, tags, file names, passkey account names.

@@ -14,7 +14,7 @@
 
 use crate::cbor::{Reader, Token, Writer};
 use crate::codec::{
-    List, RawCbor, Schema, SecretBytes, SecretBytesIn, SecretString, TextLen, UintMap,
+    List, RawCbor, Schema, SecretBytes, SecretBytesIn, SecretString, SecretTextLen, UintMap,
 };
 use crate::common::{ChainSeqAny, Hash32, Id16, KemPub, Key32, SigPub};
 use crate::error::{DecodeError, Rule};
@@ -260,8 +260,9 @@ open_map! {
 open_map! {
     /// A user-chosen sigil (`09` §5, ADR 0404).
     pub struct SigilOverride {
-        /// One or two letters, or a symbol name (1 … 16 bytes).
-        req 1 => pub letters: String as TextLen<1, 16>,
+        /// One or two letters, or a symbol name (1 … 16 bytes). Often the
+        /// item name's initials, so held as secret text (ADR 0523).
+        req 1 => pub letters: SecretString as SecretTextLen<1, 16>,
         /// Tile colour index.
         req 2 => pub tile: u64,
     }

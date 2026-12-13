@@ -37,13 +37,14 @@ const SECRETS: &[(&str, &[&str])] = &[
         "ItemBody",
         &[
             "3", "4/*/3", "4/*/4", "4/*/6", "5/*/1", "6", "7", "14/*/1", "15/*/2", "15/*/4",
-            "17/*/1", "18/*/1", "18/*/2", "18/*/3", "18/*/4", "18/*/5", "18/*/7", "99/*/2",
+            "16/1", "17/*/1", "18/*/1", "18/*/2", "18/*/3", "18/*/4", "18/*/5", "18/*/7", "99/*/2",
         ],
     ),
     ("Field", &["3", "4", "6"]),
     ("Uri", &["1"]),
     ("PasswordHistoryEntry", &["1"]),
     ("Attachment", &["2", "4"]),
+    ("SigilOverride", &["1"]),
     ("AppLink", &["1"]),
     ("Passkey", &["1", "2", "3", "4", "5", "7"]),
     ("Conflict", &["2"]),
@@ -355,6 +356,13 @@ fn marker_item() -> Vec<u8> {
         media_type: None,
         unknown: Unknown::new(),
     }]);
+    // Sigil letters are at most 16 bytes; not letters only, so the
+    // renderings check does not skip them as a possible type name.
+    body.sigil_override = Some(Some(SigilOverride {
+        letters: "S1g-7q#Z".into(),
+        tile: 3,
+        unknown: Unknown::new(),
+    }));
     body.app_links = Some(vec![AppLink {
         package: mtext(11).into(),
         cert_sha256: [3; 32],
