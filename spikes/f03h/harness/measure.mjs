@@ -4,8 +4,8 @@
 // F-03h measurement run. Builds the test extension with a fresh per-run
 // token, starts the T-03 test sites and the control server, then for each
 // browser environment loads the extension and runs the cases. Writes
-// <out>/<env>.json (default out: results/fix2; round 1 stays in results/,
-// fix round 1 in results/fix1/). Every browser and server it starts is stopped again.
+// <out>/<env>.json (default out: results/fix3; round 1 stays in results/,
+// fix rounds 1 and 2 in results/fix1/ and results/fix2/). Every browser and server it starts is stopped again.
 //
 // Usage: [F03H_PORT_OFFSET=1700] node harness/measure.mjs
 //          [--env chromium,firefox,firefox-gesture] [--out <dir>]
@@ -28,7 +28,7 @@ const arg = (name, dflt) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] 
 const headed = argv.includes("--headed");
 const only = arg("--only", "");
 const envNames = arg("--env", "chromium,firefox,firefox-gesture").split(",");
-const resultsDir = resolve(here, "..", arg("--out", "results/fix2"));
+const resultsDir = resolve(here, "..", arg("--out", "results/fix3"));
 
 export const DEFAULT_CONFIG = {
   guard: true,

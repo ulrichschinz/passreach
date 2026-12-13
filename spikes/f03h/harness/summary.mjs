@@ -3,12 +3,12 @@
 
 // Turns <dir>/<env>.json into <dir>/summary.md (one table per group, one
 // column per environment, the verdict against ADR 0311 in each cell).
-// Usage: node harness/summary.mjs [dir]   (default results/fix2)
+// Usage: node harness/summary.mjs [dir]   (default results/fix3)
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-const dir = resolve(import.meta.dirname, "..", process.argv[2] ?? "results/fix2");
+const dir = resolve(import.meta.dirname, "..", process.argv[2] ?? "results/fix3");
 const envs = ["chromium", "firefox", "firefox-gesture"]
   .map((n) => join(dir, `${n}.json`))
   .filter(existsSync)
