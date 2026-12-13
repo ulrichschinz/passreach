@@ -544,6 +544,9 @@ impl Domain {
     fn device_caller(&mut self, header: Option<&str>, ctx: &Ctx) -> ApiResult<(Id, Id)> {
         match self.authenticate(header, ctx)? {
             Caller::Device { account, device } => Ok((account, device)),
+            // Defensive (ADR 0503): not reachable through the API. The
+            // pipeline refuses an enroll token at step 4 on every endpoint
+            // but `POST /v1/account/chain`, whose handler does not call this.
             Caller::Enroll { .. } => Err(ApiError::new(
                 "Unauthorized",
                 "enroll tokens only append a recovery device",
@@ -969,6 +972,10 @@ impl Domain {
 
     /// Appends one entry to `acc` after checking link and signing rules.
     fn apply_entry(&self, acc: &mut Account, e: &Entry, check_heads: bool) -> ApiResult<()> {
+        // Defensive (ADR 0503): every caller has refused an entry of
+        // another account already (chain append, envelope and recovery
+        // updates, rekey: `Forbidden`; restore: one account per upload, and
+        // `acc` is that account).
         if e.account != acc.id {
             return Err(ApiError::bad("entry belongs to another account"));
         }
@@ -1028,6 +1035,9 @@ impl Domain {
             Ok(true)
         };
         match e.typ.as_str() {
+            // Defensive (ADR 0503): chain append takes only its six types,
+            // the other endpoints check the type first, and restore refuses
+            // a genesis with `ChainConflict` before it applies anything.
             "genesis" => return Err(ApiError::bad("genesis is created with POST /v1/accounts")),
             "device_add" | "device_add_recovery" => {
                 let id: Id = fixed(field(&e.payload, 1)?)?;
@@ -1106,6 +1116,8 @@ impl Domain {
                 }
                 acc.rotation_open = false;
             }
+            // Defensive (ADR 0503): the closed schema of `SignedChainEntry`
+            // admits only the types above (body step).
             other => return Err(ApiError::bad(format!("unknown entry type {other}"))),
         }
         acc.chain.push(e.clone());
@@ -1227,6 +1239,7 @@ impl Domain {
             .iter()
             .map(Entry::parse)
             .collect::<ApiResult<Vec<Entry>>>()?;
+        // Defensive (ADR 0503): the schema requires at least one entry.
         let first = entries.first().ok_or_else(|| ApiError::bad("no entries"))?;
         let account = first.account;
         // Request rules.

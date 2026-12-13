@@ -1388,6 +1388,8 @@ async fn pairing_payload(
 
 async fn bootstrap(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
     let q = try_resp!(query(&ri, &["account_id", "after"]));
+    // Defensive (ADR 0503): `check_target` refused a missing or malformed
+    // `account_id` in step 3 already.
     let account = try_resp!(
         q_id(&q, "account_id")
             .and_then(|a| a.ok_or_else(|| ApiError::bad("account_id is required")))
