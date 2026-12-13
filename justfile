@@ -122,6 +122,7 @@ lint-config:
 
 # The held-back T-03b pages (tests/sites-heldback/) never reach main.
 no-heldback:
+    tools/ci/check-no-heldback-selftest.sh
     tools/ci/check-no-heldback.sh
 
 # The API contract tests (tests/api-contract) are part of this run, each test
