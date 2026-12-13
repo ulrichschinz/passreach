@@ -236,3 +236,45 @@ async fn control_judges_the_authority_of_an_absolute_form_target() {
         "signature over {target}"
     );
 }
+
+/// The control endpoints validate their own parameters (`400`), and a body
+/// above the configured request limit is a signed `413` there as well.
+/// Error-site mutation found these refusals untested (F-05 fix round 2).
+#[tokio::test]
+async fn control_parameters_are_validated() {
+    let mut config = pr_mock_server::Config::default();
+    config.limits.request = 4096;
+    let env = Env::start_with(config).await;
+    require!(env, Cap::Control, Cap::Config);
+    let c = env.client();
+    for path in [
+        "/mock/invites?token=abcd",
+        "/mock/faults/error?code=NoSuchCode",
+        "/mock/faults/stale-head?counter=1",
+        "/mock/prune?before=1",
+        "/mock/prune?vault=00112233445566778899aabbccddeeff&records=2",
+        "/mock/config?page=0",
+        "/mock/rate-limits?on=2",
+        "/mock/rate-limits?pair=0",
+        "/mock/quota?limit=1",
+    ] {
+        let r = c
+            .send(Method::POST, path, None, &control_headers())
+            .await
+            .unwrap();
+        assert_eq!(r.status, 400, "{path}: {}", r.describe());
+        assert_eq!(error_code(&r.body), "BadRequest", "{path}");
+    }
+    let r = c
+        .send(
+            Method::POST,
+            "/mock/clock?advance=0",
+            Some(&[0u8; 4097]),
+            &control_headers(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r.status, 413, "{}", r.describe());
+    assert_eq!(error_code(&r.body), "TooLarge");
+    assert!(!r.unsigned);
+}
