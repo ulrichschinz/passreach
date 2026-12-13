@@ -40,6 +40,10 @@ export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 //                      event that woke a stopped worker (critique round 3,
 //                      MAJ-1). The state seen at dispatch goes to
 //                      storage.session `sim_boot_event`.
+//   idleHandlerDelayMs: N  the idle handler waits N ms after the restore, so a
+//                      message that woke the worker together with the event
+//                      is served while the event is still pending (critique
+//                      round 4, MIN-A: the message must wait for it).
 export function buildExtension(browser, outDir, patch = {}, opts = {}) {
   rmSync(outDir, { recursive: true, force: true });
   mkdirSync(outDir, { recursive: true });
@@ -62,6 +66,14 @@ export function buildExtension(browser, outDir, patch = {}, opts = {}) {
         ? "// (test build: idle listener not registered with the real idle API)"
         : `setTimeout(() => { const rec = { state: ${JSON.stringify(opts.idleSim)}, urkAtDispatch: urk !== null, idleLockAfterSAtDispatch: idleLockAfterS, at: Date.now(), instance: INSTANCE };` +
           ` onIdleState(${JSON.stringify(opts.idleSim)}).then(() => api.storage.session.set({ sim_boot_event: { ...rec, urkAfterHandling: urk !== null } })); }, 0);`;
+    writeFileSync(p, lines.join("\n"));
+  }
+  if (opts.idleHandlerDelayMs) {
+    const p = join(outDir, "background.js");
+    const lines = readFileSync(p, "utf8").split("\n");
+    const i = lines.findIndex((l) => l.includes("// @f03g-idle-handler-delay"));
+    if (i < 0) throw new Error("buildExtension: idle handler delay marker missing in background.js");
+    lines[i] = `    await new Promise((r) => setTimeout(r, ${Number(opts.idleHandlerDelayMs)})); // test build: idleHandlerDelayMs`;
     writeFileSync(p, lines.join("\n"));
   }
   return outDir;

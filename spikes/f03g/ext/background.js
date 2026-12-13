@@ -570,12 +570,14 @@ async function dropPinSlot() {
 // round trip) has not finished. The handler therefore waits for the restore
 // and decides afterwards; every message waits for the pending event handling
 // too (see `handle`), so no message can use a key that an event was about to
-// lock.
+// lock. The idleWakeSlow suites (critique round 4, MIN-A) hold the handler
+// after the restore so that a message is served while the event is pending.
 let idleLockAfterS = 0;
 let idleEventDone = Promise.resolve();
 function onIdleState(state) {
   idleEventDone = idleEventDone.then(async () => {
     await restored;
+    // @f03g-idle-handler-delay (test build `idleHandlerDelayMs` waits here)
     if (state === "active") {
       lastActivity = wallNow();
       return;
@@ -583,9 +585,12 @@ function onIdleState(state) {
     // Probe only: "locked" is ignored while the idle lock is off (idleLockAfterS
     // 0, see the header), so a real screen lock cannot end a lifetime test.
     // E-01 locks on "locked" always (protocol §11.4).
+    // Round 5 (critique round 4, MIN-A): wipe first, then write the marker, so
+    // that no await lies between the decision and the wipe.
+    // `keyHeldAtMarker` (probe only) shows the order to the runner.
     if (urk && idleLockAfterS && (state === "idle" || state === "locked")) {
-      await api.storage.session.set({ idle_lock_event: { state, at: Date.now(), instance: INSTANCE } });
       await idleLock();
+      await api.storage.session.set({ idle_lock_event: { state, at: Date.now(), instance: INSTANCE, keyHeldAtMarker: urk !== null } });
     }
   }).catch(() => {});
   return idleEventDone;

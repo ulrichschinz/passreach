@@ -23,6 +23,8 @@
 //   holderDocumentId, pinSlotHeader   critique round 3 MIN-3, MIN-4: slot tampering
 //   idleWake-*  MAJ-1: an idle / system-lock event wakes the stopped worker
 //               (test build idleSim); idleRunning: the same while it runs
+//   idleWakeSlow-*  critique round 4 MIN-A: as idleWake with the handler held
+//               after the restore; the waking message must wait for the event
 //   autoLock*   MIN-5: lock time 15 s; restore after the threshold, guard tick,
 //               next message
 //   startRace-* MAJ-2 (measurement): the attacker hooks a fresh offscreen realm
@@ -490,16 +492,75 @@ for (const state of ["locked", "idle"]) {
           statusSameUrk: st.oracle.urkHex === u.urkHex,
           restoreState: st.restore.state,
           lockEvent: le?.state ?? null,
+          keyHeldAtMarker: le?.keyHeldAtMarker ?? null,
           slotLeft: Boolean(slot),
         });
       }
       // The restore itself succeeded (the holder had B); the event then locked.
+      // MIN-A (critique round 4): the key was wiped before the marker was written.
       out.pass = out.runs.every(
-        (r) => r.urkAtDispatch === false && !r.statusUnlocked && !r.statusSameUrk && r.lockEvent === state && !r.slotLeft,
+        (r) =>
+          r.urkAtDispatch === false &&
+          !r.statusUnlocked &&
+          !r.statusSameUrk &&
+          r.lockEvent === state &&
+          r.keyHeldAtMarker === false &&
+          !r.slotLeft,
       );
     },
     {},
     { idleSim: state },
+  );
+}
+
+// --- idleWakeSlow: critique round 4, MIN-A ----------------------------------------------
+//
+// As idleWake, but the test build also holds the idle handler for
+// IDLE_HANDLER_DELAY_MS after the restore (`idleHandlerDelayMs`). The status
+// message that woke the worker together with the event is then handled while
+// the event is still pending. It must wait for the event (handle(): `await
+// idleEventDone`) and report "locked"; without that wait it is served with the
+// key (mutant m2 of critique round 4).
+
+const IDLE_HANDLER_DELAY_MS = 1500;
+for (const state of ["locked", "idle"]) {
+  await withBrowser(
+    `idleWakeSlow-${state}`,
+    async ({ p2, send, restart, out }) => {
+      out.delayMs = IDLE_HANDLER_DELAY_MS;
+      out.runs = [];
+      for (let i = 0; i < 3; i++) {
+        const u = await send({ op: "unlock", variant: "split-offscreen", idleLockS: 900 });
+        await p2.evaluate(`chrome.storage.session.remove(["sim_boot_event", "idle_lock_event"]).then(() => true)`);
+        const t0 = Date.now();
+        const st = await restart();
+        const replyMs = Date.now() - t0;
+        await sleep(IDLE_HANDLER_DELAY_MS + 500);
+        const { sim_boot_event: ev, idle_lock_event: le, slot } = await session(p2, ["sim_boot_event", "idle_lock_event", "slot"]);
+        out.runs.push({
+          replyMs,
+          urkAtDispatch: ev?.urkAtDispatch ?? null,
+          statusUnlocked: st.unlocked,
+          statusSameUrk: st.oracle.urkHex === u.urkHex,
+          restoreState: st.restore.state,
+          lockEvent: le?.state ?? null,
+          keyHeldAtMarker: le?.keyHeldAtMarker ?? null,
+          slotLeft: Boolean(slot),
+        });
+      }
+      out.pass = out.runs.every(
+        (r) =>
+          r.urkAtDispatch === false &&
+          r.restoreState === "unlocked" &&
+          !r.statusUnlocked &&
+          !r.statusSameUrk &&
+          r.lockEvent === state &&
+          r.keyHeldAtMarker === false &&
+          !r.slotLeft,
+      );
+    },
+    {},
+    { idleSim: state, idleHandlerDelayMs: IDLE_HANDLER_DELAY_MS },
   );
 }
 
