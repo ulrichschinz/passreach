@@ -1,0 +1,15 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: PassReach contributors -->
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<!-- F-03h critique round 3 (M1): a login in an about:srcdoc frame INSIDE a
+     cross-origin frame (f03h-evil.test/srcdoc.html). The srcdoc document's
+     origin is its creator's (f03h-evil.test), not this page's, so a popup
+     the mark opens for it must ask for the cross-origin confirmation. -->
+<html lang="de"><head><meta charset="utf-8"><title>F-03h cross-origin srcdoc login</title></head>
+<body>
+<h1>Partner-Anmeldung</h1>
+<iframe id="x" style="width:760px;height:420px;border:0"></iframe>
+<script>
+document.getElementById("x").src = `https://f03h-evil.test:${location.port}/srcdoc.html`;
+</script>
+</body></html>

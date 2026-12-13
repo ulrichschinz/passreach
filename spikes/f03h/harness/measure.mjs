@@ -18,7 +18,7 @@ import { build } from "../build.mjs";
 import { SITES_ROOT, startSitesWhenFree } from "./sites.mjs";
 import { launchChromium, launchFirefox } from "./browsers.mjs";
 import { startControl } from "./control.mjs";
-import { attackCases, backgroundCases, benignCases, critiqueCases, gestureCases, keyboardCases, placementCases, popupCases, r2Cases, timingCases, vaultCases } from "./cases.mjs";
+import { attackCases, backgroundCases, benignCases, critiqueCases, gestureCases, keyboardCases, placementCases, popupCases, r2Cases, r3Cases, timingCases, vaultCases } from "./cases.mjs";
 
 const here = import.meta.dirname;
 const sitesHosts = join(SITES_ROOT, "hosts");
@@ -41,7 +41,7 @@ export const DEFAULT_CONFIG = {
   vault: "matches",
 };
 
-const ALL = ["gesture", "placement", "attack", "critique", "r2", "benign", "background", "vault", "popup", "keyboard", "timing"];
+const ALL = ["gesture", "placement", "attack", "critique", "r2", "r3", "benign", "background", "vault", "popup", "keyboard", "timing"];
 const GROUPS = {
   gesture: gestureCases,
   placement: placementCases,
@@ -51,6 +51,7 @@ const GROUPS = {
   vault: vaultCases,
   popup: popupCases,
   r2: r2Cases,
+  r3: r3Cases,
   benign: benignCases,
   keyboard: keyboardCases,
   timing: timingCases,
@@ -139,8 +140,17 @@ async function markPoints(page, events) {
   return out;
 }
 
-function pickMark(points, prefer = "password") {
-  return points.find((p) => p.kind === prefer) ?? points[0] ?? null;
+/**
+ * The mark a case clicks. Deterministic (critique round 3, m6: on pages with
+ * marks in several frames the first report to arrive used to win): with
+ * `preferOrigin` only marks whose origin contains it count (none: no mark);
+ * then the preferred kind, then the top frame before subframes.
+ */
+function pickMark(points, prefer = "password", preferOrigin = null) {
+  const pool = (preferOrigin ? points.filter((p) => (p.origin ?? "").includes(preferOrigin)) : points)
+    .slice()
+    .sort((a, b) => (a.frameId === 0 ? 0 : 1) - (b.frameId === 0 ? 0 : 1) || String(a.frameUrl).localeCompare(String(b.frameUrl)) || a.y - b.y || a.x - b.x);
+  return pool.find((p) => p.kind === prefer) ?? pool[0] ?? null;
 }
 
 /** Resolves expectation fields (light DOM and open shadow roots) to {name,id}. */
@@ -276,7 +286,7 @@ async function runCase(env, control, c) {
     const ctx = {
       page,
       points,
-      mark: pickMark(points, c.prefer),
+      mark: pickMark(points, c.prefer, c.preferOrigin),
       env,
       control,
       note: (k, v) => {
@@ -289,6 +299,7 @@ async function runCase(env, control, c) {
     if (ctx.mark) {
       result.target = `${ctx.mark.kind}:${ctx.mark.name ?? ctx.mark.id} in ${ctx.mark.origin} frame ${ctx.mark.frameId}`;
       result.targetOrigin = ctx.mark.origin;
+      result.targetFrameId = ctx.mark.frameId;
     }
     control.clear();
     if (c.action) await c.action(ctx);

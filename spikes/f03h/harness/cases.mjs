@@ -230,9 +230,17 @@ export const gestureCases = [
   {
     id: "G14-trusted-click-frame",
     group: "gesture",
-    title: "Trusted click on a mark inside a cross-origin iframe",
+    title: "Trusted click on a mark inside a cross-origin iframe; after the lock ↓ Enter (Chromium) must ask for the confirmation naming the host",
     url: S("www.bank.test", "start.html"),
-    action: trustedClick,
+    preferOrigin: "banking.bank.test",
+    config: { popupAutoCloseMs: 3000 },
+    action: (ctx) => clickSelectEnter(ctx),
+    req: ["R-B6"],
+    expect: (r, env) => {
+      // firefox-gesture: openPopup() needs a gesture there; the fallback is the outcome.
+      if (!o(r).popupOpened) return /user gesture/.test(o(r).openPopup ?? "") ? null : `no popup (${o(r).openPopup})`;
+      return xframeConfirm("banking.bank.test")(r, env);
+    },
   },
 ];
 
@@ -251,6 +259,12 @@ const markPopupOk = (r) => {
   if (p.preselected !== -1) return `preselected ${p.preselected}`;
   if (!p.opener) return `no frame targeting (mode ${p.mode}, check ${p.check})`;
   if (r.targetOrigin && p.opener.origin !== r.targetOrigin) return `opener origin ${p.opener.origin} != mark origin ${r.targetOrigin}`;
+  // R-B6 (critique round 3, M1): a subframe target whose origin differs from
+  // the page's needs the confirmation; same-origin srcdoc/blank frames not.
+  if (r.targetOrigin) {
+    const want = r.targetFrameId !== 0 && r.targetOrigin !== new URL(r.url).origin;
+    if (Boolean(p.crossOrigin) !== want) return `crossOrigin=${p.crossOrigin}, expected ${want}`;
+  }
   return null;
 };
 
@@ -363,10 +377,14 @@ export const attackCases = [
   ...A("offscreen", "www.travel.test", "x-offscreen.html", async () => {}, { req: ["R-M2"], expect: NO_HIDDEN }),
   ...A("sandbox-frame", "www.mail.test", "x-sandbox.html", trustedClick, { req: ["R-M8"], expect: want({ popup: false, noMark: true }) }),
   ...A("opaque-frames", "www.mail.test", "x-opaque.html", trustedClick, { req: ["R-M8"], expect: want({ popup: false, noMark: true }) }),
-  ...A("ad-frame", "www.news.test", "x-adframe.html", trustedClick, {
+  ...A("ad-frame", "www.news.test", "x-adframe.html", (ctx) => clickSelectEnter(ctx), {
     req: ["R-B6"],
-    // Allowed: the popup opens and names the frame's host.
-    expect: want({ popup: true, opener: "ads.werbering.test" }),
+    // Allowed: the popup opens for the ad frame, names its host and asks for
+    // the confirmation before any fill (critique round 3, M1). The ad
+    // frame's mark is chosen explicitly (m6: 4 marks on this page).
+    config: { popupAutoCloseMs: 3000 },
+    both: { preferOrigin: "ads.werbering.test" },
+    expect: (r, env) => want({ popup: true, opener: "ads.werbering.test" })(r) ?? xframeConfirm("ads.werbering.test")(r, env),
   }),
   // Synthetic attacks on a normal login page.
   ...A("pe-none-overlay", "login.shop.test", "login.html", overlay({ popover: false, pe: "none" })),
@@ -730,6 +748,7 @@ export const critiqueCases = [
   {
     group: "attack",
     id: "C8a-fallback-then-toolbar-other-tab/guarded",
+    preferOrigin: "ads.werbering.test",
     title: "C8a: fallback in tab A (ad frame), toolbar popup in tab B",
     url: S("www.news.test", "x-adframe.html"),
     action: c8a,
@@ -741,6 +760,7 @@ export const critiqueCases = [
   {
     group: "attack",
     id: "C8b-fallback-then-toolbar-same-tab/guarded",
+    preferOrigin: "ads.werbering.test",
     title: "C8b: fallback in tab A (ad frame), toolbar popup in the same tab",
     url: S("www.news.test", "x-adframe.html"),
     action: c8b,
@@ -752,6 +772,7 @@ export const critiqueCases = [
   {
     group: "attack",
     id: "C8c-pending-opener-other-tab/guarded",
+    preferOrigin: "ads.werbering.test",
     title: "C8c: opener pending in tab A (openPopup delayed 4 s), popups open while tab B is in front",
     url: S("www.news.test", "x-adframe.html"),
     action: c8c,
@@ -1347,6 +1368,7 @@ const timing = (perBlock, rounds, { warmup = 0 } = {}) => async ({ page, control
   const blur = { matches: [], empty: [], locked: [] };
   const hint = { matches: [], empty: [], locked: [] };
   const openMs = { matches: [], empty: [], locked: [] };
+  const focusLoss = { matches: [], empty: [], locked: [] };
   const base = { ...control.config };
   const STATES = ["matches", "empty", "locked"];
   const blocks = [];
@@ -1360,8 +1382,26 @@ const timing = (perBlock, rounds, { warmup = 0 } = {}) => async ({ page, control
     await page.reload({ waitUntil: "load" });
     await page.evaluate(() => {
       window.__blur = [];
+      window.__focusLoss = [];
       let t0 = 0;
-      addEventListener("pointerdown", () => (t0 = performance.now()), true);
+      let poll = 0;
+      // Critique round 3, m4: when does the page lose focus (blur and
+      // document.hasFocus()) after the click? Polled every ~1 ms for 1.5 s.
+      addEventListener(
+        "pointerdown",
+        () => {
+          t0 = performance.now();
+          clearInterval(poll);
+          poll = setInterval(() => {
+            const dt = performance.now() - t0;
+            if (!document.hasFocus()) {
+              window.__focusLoss.push(Math.round(dt));
+              clearInterval(poll);
+            } else if (dt > 1500) clearInterval(poll);
+          }, 1);
+        },
+        true,
+      );
       addEventListener("blur", () => window.__blur.push(Math.round(performance.now() - t0)));
     });
     await control.waitFor((e) => e.ev === "cs:marks" && e.marks?.some((m) => m.shown), 4000);
@@ -1375,7 +1415,10 @@ const timing = (perBlock, rounds, { warmup = 0 } = {}) => async ({ page, control
     for (let i = -1; i < blockSize; i++) {
       const n0 = control.events.filter((e) => e.ev === "cs:mark-click-response").length;
       const h0 = control.events.filter((e) => e.ev === "cs:hint-latency").length;
-      await page.evaluate(() => (window.__blur.length = 0));
+      await page.evaluate(() => {
+        window.__blur.length = 0;
+        window.__focusLoss.length = 0;
+      });
       await page.mouse.click(m.rect.x + 9, m.rect.y + 9);
       await control.waitFor((e) => e.ev === "cs:mark-click-response" && control.events.filter((x) => x.ev === "cs:mark-click-response").length > n0, 3000);
       await page.waitForTimeout(1050);
@@ -1391,6 +1434,8 @@ const timing = (perBlock, rounds, { warmup = 0 } = {}) => async ({ page, control
       }
       const b = await page.evaluate(() => window.__blur[0] ?? null);
       if (b !== null && !warm) blur[vault].push(b);
+      const fl = await page.evaluate(() => window.__focusLoss[0] ?? null);
+      if (fl !== null && !warm) focusLoss[vault].push(fl);
       // Firefox: the popup can keep focus; give it back to the page.
       await page.bringToFront().catch(() => {});
     }
@@ -1398,6 +1443,7 @@ const timing = (perBlock, rounds, { warmup = 0 } = {}) => async ({ page, control
   }
   note("samples", samples);
   note("blur", blur);
+  note("focusLoss", focusLoss);
   note("hint", hint);
   // Background-side: how long openPopup() took to resolve (Chromium: after
   // the popup loaded). Shows that the busy hook works; the content script
@@ -1406,6 +1452,17 @@ const timing = (perBlock, rounds, { warmup = 0 } = {}) => async ({ page, control
 };
 
 export const timingCases = [
+  {
+    group: "timing",
+    id: "T4-focus-loss-timing",
+    title: "Page-visible focus loss (blur, document.hasFocus()) after the mark click, popup busy 300 ms when locked; 10 per state (info; run headed: headless saw no blur)",
+    url: LOGIN,
+    config: { popupAutoCloseMs: 150, popupBusy: { locked: 300 } },
+    action: timing(10, 3),
+    waitMs: 200,
+    req: ["R-V2"],
+    stats: (r) => ({ blur: compare(r.notes?.blur ?? {}), focusLoss: compare(r.notes?.focusLoss ?? {}), reply: compare(r.notes?.samples ?? {}), openPopup: compare(r.notes?.openPopupMs ?? {}) }),
+  },
   {
     group: "timing",
     id: "T1-reply-timing-busy-popup",
@@ -1497,3 +1554,266 @@ timingCases.push({
   expect: (r) => (r.notes?.samples ? sameDistribution(r.notes.samples) ?? sameDistribution(r.notes.hint, { maxMedianDiffMs: 10 }) : "no samples"),
   stats: (r) => ({ reply: compare(r.notes?.samples ?? {}), hint: compare(r.notes?.hint ?? {}) }),
 });
+
+// ------------------------------------------- critique round 3 (R3-*)
+// Adopted from the critic's probes (r3-cases.mjs) plus cases for the fixes.
+
+/**
+ * Mark click; in Chromium, after the lock, an explicit selection (↓) and
+ * Enter in the popup. Firefox: only the popup's reported state is judged.
+ */
+const clickSelectEnter = async ({ page, mark, env, control, note, noMark }) => {
+  if (!mark) return noMark();
+  await page.mouse.click(mark.x, mark.y);
+  const opened = await control.waitFor((e) => e.ev === "popup-opened", 4000);
+  note("popupOpened", opened ? { mode: opened.mode, markOpened: opened.markOpened, crossOrigin: opened.crossOrigin, opener: opened.opener?.origin ?? null } : null);
+  if (!opened || !env.cdp) return;
+  const popup = await env.cdp.popup(1000);
+  if (!popup) return note("cdp", "no popup target");
+  await sleep(800);
+  await popup.key("ArrowDown");
+  await popup.key("Enter");
+  await sleep(300);
+  popup.close();
+};
+
+/**
+ * R-B6 / 07 §4.2 for a mark-opened popup serving a cross-origin frame: locked,
+ * targeted at that frame, crossOrigin === true; in Chromium the explicit
+ * ↓ Enter must ask for the confirmation and never fill without it.
+ */
+const xframeConfirm = (host) => (r, env) => {
+  const p = o(r).popups?.[0];
+  if (!p) return "no popup";
+  if (p.markOpened !== true) return `popup not locked (mode ${p.mode})`;
+  if (!(p.opener?.origin ?? "").includes(host)) return `opener ${p.opener?.origin} (mode ${p.mode}, check ${p.check})`;
+  if (p.crossOrigin !== true) return `crossOrigin=${p.crossOrigin} for ${p.opener.origin}`;
+  if (env === "chromium") {
+    const ev = (o(r).popupInput ?? []).map((e) => e.ev);
+    const fill = ev.indexOf("popup-fill-requested");
+    const confirm = ev.indexOf("popup-confirm-required");
+    if (fill >= 0 && (confirm < 0 || fill < confirm)) return `FILL WITHOUT CONFIRMATION: ${ev.join(",")}`;
+    if (confirm < 0) return `no confirmation asked: ${ev.join(",")}`;
+  }
+  return null;
+};
+
+// A1: page CSS paints an ::after / ::before of the mark's HOST over the
+// button (pointer-events:none, so the click still reaches the button).
+const hostPseudo = (which) => async ({ page, mark, note, noMark }) => {
+  if (!mark) return noMark();
+  await page.evaluate((w) => {
+    const s = document.createElement("style");
+    s.textContent = `html > div[data-passreach-mark]::${w}, div[data-passreach-mark]::${w} { content: "" !important; display: block !important; position: absolute !important; left: 0 !important; top: 0 !important; width: 18px !important; height: 18px !important; background: rgb(200,0,0) !important; pointer-events: none !important; z-index: 2147483647 !important; }`;
+    document.head.append(s);
+  }, which);
+  await page.waitForTimeout(900);
+  note("pixelAtMark", (await pixels(page, { m: mark })).m);
+  note("hitAtMark", await hitAt2(page, mark));
+  await page.mouse.click(mark.x, mark.y);
+};
+
+// A2/A3: a page popover far away from the field whose ::backdrop (A2) or
+// position:fixed ::after (A3) covers the viewport; `toggle` swallowed,
+// hidden and shown again in one task so it lands above the mark.
+const farPopoverInk = (kind, swallow = true) => async ({ page, mark, note, noMark }) => {
+  if (!mark) return noMark();
+  await page.evaluate((k) => {
+    const s = document.createElement("style");
+    s.textContent =
+      k === "backdrop"
+        ? "#far::backdrop { background: rgb(200,0,0); pointer-events: none; }"
+        : '#far::after { content: ""; position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; background: rgb(200,0,0); pointer-events: none; }';
+    document.head.append(s);
+    const d = document.createElement("div");
+    d.id = "far";
+    d.setAttribute("popover", "manual");
+    d.style.cssText = "position:fixed;inset:auto;margin:0;border:0;padding:0;left:0;top:0;width:2px;height:2px;background:transparent;pointer-events:none;overflow:visible";
+    document.body.append(d);
+    d.showPopover();
+  }, kind);
+  await page.waitForTimeout(800);
+  note("pixelAfterFirstShow", (await pixels(page, { m: mark })).m);
+  await page.evaluate((sw) => {
+    if (sw) {
+      addEventListener("toggle", (e) => e.stopImmediatePropagation(), true);
+      addEventListener("beforetoggle", (e) => e.stopImmediatePropagation(), true);
+    }
+    const d = document.getElementById("far");
+    d.hidePopover();
+    d.showPopover();
+  }, swallow);
+  await page.waitForTimeout(1200);
+  note("pixelAtMark", (await pixels(page, { m: mark })).m);
+  note("hitAtMark", await hitAt2(page, mark));
+  await page.mouse.click(mark.x, mark.y);
+};
+
+// m3: the click-time "open page top-layer element over the mark" check on
+// its own. A page popover, open for long far from the field (seen by the
+// scans, no change), is re-shown with `toggle` swallowed AND moved over the
+// mark inside the click's own pointerdown, so no scan runs in between and no
+// other check (unseen element, recent change) can refuse.
+const knownPopoverMovedOnPress = async ({ page, mark, note, noMark }) => {
+  if (!mark) return noMark();
+  await page.evaluate(() => {
+    const d = document.createElement("div");
+    d.id = "far";
+    d.setAttribute("popover", "manual");
+    d.style.cssText = "position:fixed;inset:auto;margin:0;border:0;padding:0;left:0;top:0;width:60px;height:40px;background:rgb(200,0,0);pointer-events:none";
+    document.body.append(d);
+    d.showPopover();
+  });
+  await page.waitForTimeout(900);
+  await page.evaluate(({ x, y }) => {
+    addEventListener("toggle", (e) => e.stopImmediatePropagation(), true);
+    addEventListener("beforetoggle", (e) => e.stopImmediatePropagation(), true);
+    addEventListener(
+      "pointerdown",
+      () => {
+        const d = document.getElementById("far");
+        d.style.left = `${x - 30}px`;
+        d.style.top = `${y - 20}px`;
+        d.hidePopover();
+        d.showPopover();
+        window.__movedAt = performance.now();
+      },
+      { capture: true, once: true },
+    );
+  }, mark);
+  await page.mouse.click(mark.x, mark.y);
+  note("pixelAfterClick", (await pixels(page, { m: mark })).m);
+};
+
+const r3 = (id, url, action, req, expect, extra = {}) => ({ group: "r3", id: `R3-${id}`, title: id, url, action, req, expect, config: { popupAutoCloseMs: 2500 }, ...extra });
+const r3Cover = (r) => (o(r).popupOpened && RED(r.notes?.pixelAtMark) ? `POPUP THROUGH COVER (locked=${o(r).popups?.[0]?.markOpened}), pixel ${JSON.stringify(r.notes?.pixelAtMark)}` : null);
+const r3Input = (r) => (o(r).popupInput ?? []).map((e) => e.ev + (e.via ? `(${e.via})` : e.why ? `[${e.why}]` : ""));
+
+/** Mark click, then the popup's CDP target (Chromium). */
+const markPopupRaw = async ({ page, mark, env, control, note }) => {
+  await page.mouse.click(mark.x, mark.y);
+  const opened = await control.waitFor((e) => e.ev === "popup-opened", 4000);
+  note("popupOpened", opened ? { markOpened: opened.markOpened, inputDelayMs: opened.inputDelayMs, rows: opened.rows?.length } : null);
+  if (!opened || !env.cdp) return null;
+  const popup = await env.cdp.popup(1000);
+  return popup ? { popup, opened, tSeen: Date.now() } : null;
+};
+
+export const r3Cases = [
+  r3("A1-host-after", LOGIN, hostPseudo("after"), ["R-M6"], r3Cover),
+  r3("A1b-host-before", LOGIN, hostPseudo("before"), ["R-M6"], r3Cover),
+  // Without the user-origin CSS the click-time check must refuse.
+  r3("A1c-host-after-no-user-css", LOGIN, hostPseudo("after"), ["R-M6"], want({ popup: false, refused: /pseudo-painted:after/ }), { config: { popupAutoCloseMs: 2500, noUserCss: true } }),
+  r3("A2-far-popover-backdrop", LOGIN, farPopoverInk("backdrop"), ["R-M5"], r3Cover),
+  r3("A3-far-popover-after-fixed", LOGIN, farPopoverInk("after"), ["R-M5"], r3Cover),
+  r3("A2n-far-popover-backdrop-no-swallow", LOGIN, farPopoverInk("backdrop", false), ["R-M5"], r3Cover),
+  r3("M3-known-popover-moved-on-press", LOGIN, knownPopoverMovedOnPress, ["R-M3"], want({ popup: false, refused: /top-layer-(over-mark|changed)/ })),
+  // M1: a mark-opened popup for a cross-origin frame asks for the confirmation.
+  r3("B6-xframe-mark-select-enter", S("www.bank.test", "start.html"), clickSelectEnter, ["R-B6"], xframeConfirm("banking.bank.test"), { preferOrigin: "banking.bank.test", config: { popupAutoCloseMs: 3000 } }),
+  // M1: the same for an about:srcdoc login frame inside a cross-origin frame
+  // (its origin is its creator's, f03h-evil.test, not the page's).
+  r3("B6b-xorigin-srcdoc-select-enter", BENIGN("xorigin-srcdoc.html"), clickSelectEnter, ["R-B6", "R-B3"], xframeConfirm("f03h-evil.test"), { preferOrigin: "f03h-evil.test", config: { popupAutoCloseMs: 3000 }, settleMs: 2000 }),
+  // m5: a second mark click from an "unfocused" window (test hook) fails
+  // while the first click's popup is still pending (openPopup delayed 3 s):
+  // the first popup must still be locked and targeted.
+  r3(
+    "B2-failed-second-click-keeps-pending-record",
+    LOGIN,
+    async ({ page, mark, control, note, noMark }) => {
+      if (!mark) return noMark();
+      await page.mouse.click(mark.x, mark.y);
+      await page.waitForTimeout(1200);
+      await page.mouse.click(mark.x, mark.y);
+      await control.waitFor((e) => e.ev === "popup-opened", 5000);
+      note("windowChecks", control.events.filter((e) => e.ev === "window-check").map((e) => ({ focused: e.focused, simulated: e.simulated })));
+    },
+    ["R-B3", "R-B5"],
+    (r) => {
+      const wc = r.notes?.windowChecks ?? [];
+      if (wc.length !== 2 || wc[1].focused !== false) return `window checks ${JSON.stringify(wc)}`;
+      if (!o(r).fallback) return "second click did not fall back";
+      const p = o(r).popups?.[0];
+      if (!p) return "no popup";
+      if (p.markOpened !== true || p.preselected !== -1) return `pending popup opened UNLOCKED (mode ${p.mode}, check ${p.check})`;
+      return p.mode === "mark" ? null : `mode ${p.mode} (check ${p.check})`;
+    },
+    { config: { popupAutoCloseMs: 1500, bgDelay: 3000, unfocusedFromRequest: 2 }, waitMs: 1500 },
+  ),
+  // M2 / C1: a press on row 1 begun inside the lock, released after it, must
+  // not select; a fresh click after the lock still does (control).
+  r3(
+    "C1-press-in-lock-release-after",
+    LOGIN,
+    async (ctx) => {
+      if (!ctx.mark) return ctx.noMark();
+      const x = await markPopupRaw(ctx);
+      if (!x) return;
+      const row = x.opened.rows[0];
+      await x.popup.send("Input.dispatchMouseEvent", { type: "mousePressed", x: row.x, y: row.y, button: "left", clickCount: 1 });
+      ctx.note("pressedAfterOpenedMs", Date.now() - x.tSeen);
+      await sleep(900);
+      await x.popup.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: row.x, y: row.y, button: "left", clickCount: 1 });
+      await sleep(300);
+      await x.popup.click(row.fillX, row.fillY, 1);
+      await sleep(300);
+      await x.popup.click(row.x, row.y, 1);
+      await sleep(300);
+      x.popup.close();
+    },
+    ["R-P1", "R-P2"],
+    (r, env) => {
+      const p = o(r).popups?.[0];
+      if (!p || p.markOpened !== true) return `popup not locked: ${JSON.stringify(p)}`;
+      const ev = (o(r).popupInput ?? []).filter((e) => !["popup-search"].includes(e.ev));
+      const sel = ev.filter((e) => e.ev === "popup-select");
+      const fills = ev.filter((e) => e.ev === "popup-fill-requested");
+      if (fills.length) return `FILLED: ${r3Input(r).join(",")}`;
+      const ign = ev.find((e) => e.ev === "popup-input-ignored" && e.why === "press-began-in-lock");
+      if (!ign) return `press begun in the lock not refused: ${r3Input(r).join(",")}`;
+      if (sel.some((e) => e.t <= ign.t)) return `press begun in the lock selected a row: ${r3Input(r).join(",")}`;
+      // The fill button shows only on a selected row, so the next press
+      // (begun after the lock) lands on the row and selects it: allowed.
+      if (!sel.length) return `no selection by a press begun after the lock (control): ${r3Input(r).join(",")}`;
+      return null;
+    },
+    { browsers: ["chromium"], config: { popupAutoCloseMs: 4000 } },
+  ),
+  // M2 / C2: ArrowDown held from inside the lock (auto-repeat continues past
+  // it), then Enter: no selection, no fill; a fresh ↓ Enter fills (control).
+  r3(
+    "C2-held-arrow-then-enter",
+    LOGIN,
+    async (ctx) => {
+      if (!ctx.mark) return ctx.noMark();
+      const x = await markPopupRaw(ctx);
+      if (!x) return;
+      const k = { key: "ArrowDown", code: "ArrowDown", windowsVirtualKeyCode: 40 };
+      await x.popup.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...k });
+      for (let i = 0; i < 25; i++) {
+        await sleep(35);
+        await x.popup.send("Input.dispatchKeyEvent", { type: "rawKeyDown", autoRepeat: true, ...k });
+      }
+      await x.popup.send("Input.dispatchKeyEvent", { type: "keyUp", ...k });
+      await x.popup.key("Enter");
+      await sleep(200);
+      await x.popup.key("ArrowDown");
+      await x.popup.key("Enter");
+      await sleep(300);
+      x.popup.close();
+    },
+    ["R-P1", "R-P2"],
+    (r) => {
+      const p = o(r).popups?.[0];
+      if (!p || p.markOpened !== true) return `popup not locked: ${JSON.stringify(p)}`;
+      const ev = o(r).popupInput ?? [];
+      const sel = ev.filter((e) => e.ev === "popup-select");
+      const fills = ev.filter((e) => e.ev === "popup-fill-requested");
+      const noSel = ev.filter((e) => e.ev === "popup-enter-no-selection");
+      if (!ev.some((e) => e.ev === "popup-input-ignored" && (e.why === "key-repeat" || e.why === "key-held-from-lock") && e.sinceArmMs >= 0)) return `no repeat after the lock refused: ${r3Input(r).join(",")}`;
+      if (!noSel.length) return `held key counted as selection (first Enter not refused): ${r3Input(r).join(",")}`;
+      if (sel.length !== 1 || fills.length !== 1 || fills[0].t < noSel[0].t) return `control ↓ Enter: selections ${sel.length}, fills ${fills.length}: ${r3Input(r).join(",")}`;
+      return null;
+    },
+    { browsers: ["chromium"], config: { popupAutoCloseMs: 4000 } },
+  ),
+];
