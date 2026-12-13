@@ -1609,26 +1609,8 @@ impl Domain {
     ) -> ApiResult<Done> {
         let (account, device) = self.device_caller(header, ctx)?;
         let id: Id = fixed(field(req, 1)?)?;
-        let limit = self.settings.pairing_per_hour;
-        let acc = self
-            .accounts
-            .get_mut(&account)
-            .ok_or_else(|| ApiError::bare("Internal"))?;
-        // The per-device limit comes before the mailbox lookup, and every
-        // call counts, whatever its answer (api.md §1.6, §2.3).
-        let times = acc.pairing_creates.entry(device).or_default();
-        times.retain(|t| *t + 3600 > ctx.now);
-        let over = times.len() >= limit;
-        times.push(ctx.now);
-        if over {
-            // Retry-After: when fewer than `limit` calls are left in the
-            // window if the device sends nothing meanwhile.
-            let idx = times.len().saturating_sub(limit);
-            let free_at = times.get(idx).copied().unwrap_or(ctx.now) + 3600;
-            let mut e = ApiError::new("RateLimited", "pairing limit per hour reached");
-            e.retry_after = Some(free_at.saturating_sub(ctx.now).max(1));
-            return Err(e);
-        }
+        // The pairing limit (10/hour) was checked in the pipeline, after
+        // authentication and before the body ([`Domain::pairing_limit`]).
         match self.pairings.get(&id) {
             // A repeat by the same device while the mailbox is unexpired:
             // `200 {}`, nothing changes, the lifetime is not extended.
@@ -1667,6 +1649,32 @@ impl Domain {
             return Err(ApiError::bare("Expired"));
         }
         Ok(p)
+    }
+
+    /// The `POST /v1/pairing` limit of a device (api.md §1.6, §2.3): a
+    /// per-device limit of §1.7 step 4, checked by the pipeline after
+    /// authentication and before the body is decoded. Every call counts,
+    /// whatever its answer, also a refused or malformed one.
+    pub fn pairing_limit(&mut self, account: &Id, device: &Id, now: u64) -> ApiResult<()> {
+        let limit = self.settings.pairing_per_hour;
+        let acc = self
+            .accounts
+            .get_mut(account)
+            .ok_or_else(|| ApiError::bare("Internal"))?;
+        let times = acc.pairing_creates.entry(*device).or_default();
+        times.retain(|t| *t + 3600 > now);
+        let over = times.len() >= limit;
+        times.push(now);
+        if over {
+            // Retry-After: when fewer than `limit` calls are left in the
+            // window if the device sends nothing meanwhile.
+            let idx = times.len().saturating_sub(limit);
+            let free_at = times.get(idx).copied().unwrap_or(now) + 3600;
+            let mut e = ApiError::new("RateLimited", "pairing limit per hour reached");
+            e.retry_after = Some(free_at.saturating_sub(now).max(1));
+            return Err(e);
+        }
+        Ok(())
     }
 
     /// `PUT /v1/pairing/{id}/hello`.

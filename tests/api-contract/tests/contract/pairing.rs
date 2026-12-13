@@ -352,3 +352,25 @@ async fn handover_naming_another_existing_device_is_forbidden() {
         .ok_empty();
 }
 
+/// api.md §1.7 step 4 and §2.3: the pairing limit (10/hour per device) is
+/// a per-device limit, checked after authentication and before the body
+/// (step 5), and every call counts: ten calls with a malformed body use up
+/// the hour, and the eleventh is `429` whatever its body.
+#[tokio::test]
+async fn pairing_limit_counts_malformed_calls_and_precedes_the_body() {
+    let env = Env::start().await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs);
+    let (_acc, client) = Account::create(&env).await;
+    env.freeze_clock().await;
+    let bad = pr_mock_server::cbor::encode(&Value::map([(1, b(&[1; 3]))]));
+    for _ in 0..10 {
+        client.post("/v1/pairing", &bad).await.err("BadRequest");
+    }
+    // Malformed again: the limit decides before the body.
+    client.post("/v1/pairing", &bad).await.err("RateLimited");
+    let mut ids = Ids::new();
+    client
+        .post_v("/v1/pairing", &Value::map([(1, b(&ids.id()))]))
+        .await
+        .err("RateLimited");
+}

@@ -824,9 +824,23 @@ async fn pipeline(State(app): State<App>, req: Request, next: Next) -> Response 
                     Caller::Device { device, .. } => device.to_vec(),
                     Caller::Enroll { token_hash, .. } => token_hash.to_vec(),
                 };
-                if let Err(retry) = lock(&app.limiter).device(&key, now) {
+                let per_device = lock(&app.limiter).device(&key, now);
+                // `POST /v1/pairing` 10/hour: also a per-device limit of
+                // this step, before the body; every call counts (§2.3).
+                let pairing = match c {
+                    Caller::Device { account, device }
+                        if endpoint.pattern == "/v1/pairing" =>
+                    {
+                        lock(&app.domain).pairing_limit(&account, &device, now)
+                    }
+                    _ => Ok(()),
+                };
+                if let Err(retry) = per_device {
                     let mut e = ApiError::new("RateLimited", "requests per device");
                     e.retry_after = Some(retry);
+                    return reject(e);
+                }
+                if let Err(e) = pairing {
                     return reject(e);
                 }
                 caller = Some(c);
