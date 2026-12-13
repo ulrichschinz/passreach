@@ -52,8 +52,11 @@ async fn full_pairing_flow_with_the_vectors() {
         .err("NotFound");
 }
 
+/// Repeats are idempotent (api.md §1.9, §2.3, SCR-03): a byte-identical
+/// hello or hand-over again is `200 {}`, a different one once one is stored
+/// `AlreadySet`; a hand-over before any hello is `BadRequest`.
 #[tokio::test]
-async fn hello_is_accepted_once_and_payload_twice_is_rejected() {
+async fn hello_and_handover_repeats_are_idempotent() {
     let env = Env::start().await;
     require!(env, Cap::Control, Cap::PlaceholderSigs);
     let s = Sample::create(&env).await;
@@ -62,46 +65,100 @@ async fn hello_is_accepted_once_and_payload_twice_is_rejected() {
         .post("/v1/pairing", &vb("PairingCreateRequest", "basic"))
         .await
         .ok_empty();
+    let payload = format!("/v1/pairing/{pid}/payload");
+    let hello = format!("/v1/pairing/{pid}/hello");
     // Payload before any hello.
     s.client
-        .put(
-            &format!("/v1/pairing/{pid}/payload"),
-            &vb("PairingHandover", "basic"),
-        )
+        .put(&payload, &vb("PairingHandover", "basic"))
         .await
         .err("BadRequest");
     let anon = env.client();
-    anon.put(
-        &format!("/v1/pairing/{pid}/hello"),
-        &vb("PairingHello", "basic"),
-    )
-    .await
-    .ok_empty();
-    anon.put(
-        &format!("/v1/pairing/{pid}/hello"),
-        &vb("PairingHello", "basic"),
-    )
-    .await
-    .err("AlreadySet");
+    anon.put(&hello, &vb("PairingHello", "basic"))
+        .await
+        .ok_empty();
+    anon.put(&hello, &vb("PairingHello", "basic"))
+        .await
+        .ok_empty();
+    let mut other_hello = vv("PairingHello", "basic");
+    if let Value::Map(m) = &mut other_hello {
+        m[3].1 = Value::text("Another name");
+    }
+    anon.put_v(&hello, &other_hello).await.err("AlreadySet");
     s.client
-        .put(
-            &format!("/v1/pairing/{pid}/payload"),
-            &vb("PairingHandover", "basic"),
-        )
+        .put(&payload, &vb("PairingHandover", "basic"))
         .await
         .ok_empty();
     s.client
+        .put(&payload, &vb("PairingHandover", "basic"))
+        .await
+        .ok_empty();
+    let mut other = vv("PairingHandover", "basic");
+    if let Value::Map(m) = &mut other {
+        m[1].1 = b(&[7; 1665]);
+    }
+    s.client.put_v(&payload, &other).await.err("AlreadySet");
+    // The status still holds the first hello and hand-over.
+    let r = anon.get(&format!("/v1/pairing/{pid}")).await;
+    assert_eq!(r.body, vb("PairingStatusResponse", "complete"));
+    // Once fetched the mailbox is gone: a repeat of the GET is NotFound,
+    // and so is a repeat of the hand-over.
+    anon.get(&format!("/v1/pairing/{pid}"))
+        .await
+        .err("NotFound");
+    s.client
+        .put(&payload, &vb("PairingHandover", "basic"))
+        .await
+        .err("NotFound");
+}
+
+/// `POST /v1/pairing` by the same device for its unexpired mailbox is
+/// `200 {}` without extending the lifetime; the id of another device's
+/// mailbox is `AlreadySet`; an expired id may be created again (api.md
+/// §2.3, SCR-03).
+#[tokio::test]
+async fn pairing_create_repeats_and_reuse_of_expired_ids() {
+    let env = Env::start().await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs);
+    let s = Sample::create(&env).await;
+    s.add_device_2().await;
+    let pid = pairing_id();
+    let create = vb("PairingCreateRequest", "basic");
+    s.client.post("/v1/pairing", &create).await.ok_empty();
+    env.advance_clock(300).await;
+    s.client.post("/v1/pairing", &create).await.ok_empty();
+    let other = env.client().with_token(&login(&env, &s.did2).await);
+    other.post("/v1/pairing", &create).await.err("AlreadySet");
+    // The lifetime runs from the first creation: expired at 601 s.
+    env.advance_clock(301).await;
+    env.client()
+        .get(&format!("/v1/pairing/{pid}"))
+        .await
+        .err("Expired");
+    // Now any device may create the id again, as a fresh mailbox.
+    other.post("/v1/pairing", &create).await.ok_empty();
+    let r = env.client().get(&format!("/v1/pairing/{pid}")).await;
+    assert_eq!(r.body, vb("PairingStatusResponse", "empty"));
+    // It belongs to device 2 now: device 1 cannot deposit the payload.
+    env.client()
         .put(
-            &format!("/v1/pairing/{pid}/payload"),
-            &vb("PairingHandover", "basic"),
+            &format!("/v1/pairing/{pid}/hello"),
+            &vb("PairingHello", "basic"),
         )
         .await
-        .err("AlreadySet");
-    // The same mailbox id cannot be opened twice.
-    s.client
-        .post("/v1/pairing", &vb("PairingCreateRequest", "basic"))
-        .await
-        .err("AlreadySet");
+        .ok_empty();
+    let s1 = env.client().with_token(
+        &login(
+            &env,
+            &crate::sample::id16(vv("AuthChallengeRequest", "basic").get(1).unwrap()),
+        )
+        .await,
+    );
+    s1.put(
+        &format!("/v1/pairing/{pid}/payload"),
+        &vb("PairingHandover", "basic"),
+    )
+    .await
+    .err("Forbidden");
 }
 
 #[tokio::test]
@@ -200,16 +257,26 @@ async fn pairing_creation_is_limited_to_ten_per_hour() {
     require!(env, Cap::Control, Cap::PlaceholderSigs);
     let (acc, client) = Account::create(&env).await;
     let mut ids = Ids::new();
+    env.freeze_clock().await;
     for _ in 0..10 {
         client
             .post_v("/v1/pairing", &Value::map([(1, b(&ids.id()))]))
             .await
             .ok_empty();
     }
-    client
+    // Every call counts, also a refused one, and the limit comes before
+    // the mailbox lookup: a repeat for an existing id is refused too.
+    let r = client
         .post_v("/v1/pairing", &Value::map([(1, b(&ids.id()))]))
-        .await
-        .err("RateLimited");
+        .await;
+    r.err("RateLimited");
+    let retry: u64 = r
+        .headers
+        .get("retry-after")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse().ok())
+        .unwrap();
+    assert_eq!(retry, 3600, "all calls in the same second");
     env.advance_clock(3601).await;
     // The session expired meanwhile; log in again. The window has passed.
     let client2 = env.client().with_token(&login(&env, &acc.device).await);

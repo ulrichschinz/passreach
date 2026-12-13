@@ -1528,18 +1528,36 @@ impl Domain {
             .accounts
             .get_mut(&account)
             .ok_or_else(|| ApiError::bare("Internal"))?;
+        // The per-device limit comes before the mailbox lookup, and every
+        // call counts, whatever its answer (api.md §1.6, §2.3).
         let times = acc.pairing_creates.entry(device).or_default();
         times.retain(|t| *t + 3600 > ctx.now);
-        if times.len() >= limit {
-            let oldest = times.first().copied().unwrap_or(ctx.now);
+        let over = times.len() >= limit;
+        times.push(ctx.now);
+        if over {
+            // Retry-After: when fewer than `limit` calls are left in the
+            // window if the device sends nothing meanwhile.
+            let idx = times.len().saturating_sub(limit);
+            let free_at = times.get(idx).copied().unwrap_or(ctx.now) + 3600;
             let mut e = ApiError::new("RateLimited", "pairing limit per hour reached");
-            e.retry_after = Some((oldest + 3600).saturating_sub(ctx.now).max(1));
+            e.retry_after = Some(free_at.saturating_sub(ctx.now).max(1));
             return Err(e);
         }
-        if self.pairings.contains_key(&id) {
-            return Err(ApiError::new("AlreadySet", "pairing mailbox exists"));
+        match self.pairings.get(&id) {
+            // A repeat by the same device while the mailbox is unexpired:
+            // `200 {}`, nothing changes, the lifetime is not extended.
+            Some(p) if !expired(p.expires, ctx.now) => {
+                if p.creator == device && p.account == account {
+                    return done(empty());
+                }
+                return Err(ApiError::new("AlreadySet", "pairing mailbox exists"));
+            }
+            // An expired mailbox is deleted; its id may be created again.
+            Some(_) => {
+                self.pairings.remove(&id);
+            }
+            None => {}
         }
-        times.push(ctx.now);
         self.pairings.insert(
             id,
             Pairing {
@@ -1568,8 +1586,13 @@ impl Domain {
     /// `PUT /v1/pairing/{id}/hello`.
     pub fn pairing_hello(&mut self, id: &Id, req: &Value, ctx: &Ctx) -> ApiResult<Done> {
         let p = self.mailbox(id, ctx)?;
-        if p.hello.is_some() {
-            return Err(ApiError::bare("AlreadySet"));
+        if let Some(stored) = &p.hello {
+            // Byte-identical repeat (bodies are deterministic CBOR, so equal
+            // values have equal bytes): `200 {}`; any other: `AlreadySet`.
+            if stored == req {
+                return done(empty());
+            }
+            return Err(ApiError::new("AlreadySet", "another hello is stored"));
         }
         p.hello = Some(req.clone());
         done(empty())
@@ -1608,8 +1631,11 @@ impl Domain {
         if p.hello.is_none() {
             return Err(ApiError::bad("no hello in the mailbox yet"));
         }
-        if p.handover.is_some() {
-            return Err(ApiError::bare("AlreadySet"));
+        if let Some(stored) = &p.handover {
+            if stored == req {
+                return done(empty());
+            }
+            return Err(ApiError::new("AlreadySet", "another hand-over is stored"));
         }
         p.handover = Some(req.clone());
         done(empty())
