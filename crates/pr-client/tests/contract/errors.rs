@@ -84,6 +84,10 @@ fn every_error() -> Vec<ClientError> {
         U::CommitSignature,
         U::StateRootMismatch,
         U::EnvelopeNotAnchored,
+        U::CommitRevision,
+        U::SnapshotUnexpected,
+        U::ChainGap,
+        U::CommitGap,
     ] {
         errors.push(ClientError::ServerUntrusted { reason });
     }

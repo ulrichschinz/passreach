@@ -135,7 +135,14 @@ wire! {
         /// until a valid grant arrives.
         GrantRejected,
         /// The server answered with an API error the client does not handle
-        /// itself (`spec/errors.md` §1).
+        /// itself (`spec/errors.md` §1), also a code the client does not
+        /// know: it acts on such a code by its HTTP status class (4xx: shown,
+        /// not retried; 5xx: retried with back-off before it is reported).
+        /// Codes with their own client action never appear here: for
+        /// example `RangeNotSatisfiable` makes the client fetch the
+        /// attachment without `Range` (a blob shorter than its item says is
+        /// a damaged attachment), and `SnapshotRequired` is checked as
+        /// [`UntrustedReason::SnapshotUnexpected`] says.
         Server {
             /// The API error code, e.g. `QuotaExceeded`.
             code: String,
@@ -264,6 +271,16 @@ wire! {
         HeadHash,
         /// `SnapshotAuthor`: The head commit of a snapshot fails the author checks.
         SnapshotAuthor,
+        /// `CommitRevision`: An op does not raise the revision of an item in
+        /// the state (`spec/protocol.md` §6.4 step 6, SCR-03).
+        CommitRevision,
+        /// `SnapshotUnexpected`: `SnapshotRequired` although this device's
+        /// last pull that reached the server head is less than 89 days old,
+        /// or a snapshot head equal to the head this device knows
+        /// (`spec/protocol.md` §6.7, SCR-03). In the first case every sync
+        /// checks again, and it clears by itself once that pull is at least
+        /// 89 days old.
+        SnapshotUnexpected,
         /// An envelope's hash is not the latest chain entry
         /// (`EnvelopeNotAnchored`, "treat as ServerUntrusted").
         EnvelopeNotAnchored,
@@ -495,9 +512,13 @@ impl ClientError {
 fn untrusted_message(reason: UntrustedReason) -> &'static str {
     use UntrustedReason as R;
     match reason {
-        R::ChainFork | R::CommitFork | R::Rollback | R::GenesisMismatch | R::HeadHash => {
-            "conn-rollback-body"
-        }
+        R::ChainFork
+        | R::CommitFork
+        | R::Rollback
+        | R::GenesisMismatch
+        | R::HeadHash
+        | R::CommitRevision
+        | R::SnapshotUnexpected => "conn-rollback-body",
         R::ChainSignature | R::CommitSignature | R::ChainSigner | R::CommitAuthor => {
             "conn-signature-body"
         }
