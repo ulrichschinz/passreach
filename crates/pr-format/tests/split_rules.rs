@@ -6,6 +6,10 @@
 //! names these tests). Each test takes a valid spec vector, changes one
 //! value, and requires the encoder's self-check (ADR 0520) to refuse it with
 //! the rule; the decoder gives the same verdict on the bytes.
+//!
+//! The last two tests cover rules `pr-format` enforces in full where the
+//! spec vectors leave a side open: `chain-append-type` (accepted types)
+//! and `response-zero-nonce` (a nonce that is zero but for one byte).
 
 #![allow(
     clippy::unwrap_used,
@@ -241,4 +245,89 @@ fn chain_page_one_account() {
     let last = b.chain.len() - 1;
     b.chain[last] = edit(&b.chain[last], |e| e.account_id[0] ^= 1);
     refused(&b, Rule::ChainPageLinked);
+}
+
+/// SCR-03 decision 10, `chain-append-type`: `ChainAppendRequest` takes
+/// exactly `device_add`, `device_add_recovery`, `device_revoke`,
+/// `security_state`, `recovery_revoke` and `rotation_end`. The spec has
+/// valid `ChainAppendRequest` vectors for the first two only, so each
+/// `ChainEntry` vector is wrapped (with the signature count of its type,
+/// signatures copied; `pr-format` does not verify them) and must be
+/// accepted by the encoder and the decoder, or refused by both.
+#[test]
+fn chain_append_types() {
+    let template: ChainAppendRequest = valid("device-add");
+    let sig = template.entry.signatures[0].clone();
+    let allowed = [
+        "device-add",
+        "device-add-recovery",
+        "device-revoke",
+        "security-state",
+        "recovery-revoke",
+        "rotation-end",
+    ];
+    let refused_types = [
+        "genesis",
+        "pw-envelope-hash",
+        "identity-rotate",
+        "recovery-set",
+        "rotation-begin",
+    ];
+    for id in allowed.iter().chain(&refused_types) {
+        let entry: ChainEntry = valid(id);
+        let n = entry.payload.signature_count();
+        let req = ChainAppendRequest {
+            entry: SignedChainEntry {
+                content: Embedded::new(entry).unwrap(),
+                signatures: vec![sig.clone(); n],
+            },
+        };
+        if allowed.contains(id) {
+            let bytes = req
+                .encode()
+                .unwrap_or_else(|e| panic!("{id}: refused: {e:?}"));
+            assert_eq!(
+                ChainAppendRequest::decode(&bytes)
+                    .unwrap()
+                    .encode()
+                    .unwrap(),
+                bytes,
+                "{id}"
+            );
+        } else {
+            refused(&req, Rule::ChainAppendType);
+        }
+    }
+}
+
+/// `response-zero-nonce` compares all 16 nonce bytes: fifteen zero bytes
+/// and one non-zero byte at any position is an ordinary nonce and is
+/// accepted with every status (here 200 and 401, which refuse the all-zero
+/// nonce); the all-zero nonce is refused with them and accepted with 400,
+/// 429 and 503. No spec vector has a near-zero nonce (ADR 0528 item 9).
+#[test]
+fn response_zero_nonce_all_bytes() {
+    let base: ServerResponseSigInput = valid("post");
+    for status in [200, 401] {
+        for pos in 0..16 {
+            let mut v = base.clone();
+            v.status = status;
+            v.nonce = [0; 16];
+            v.nonce[pos] = 1;
+            let bytes = v
+                .encode()
+                .unwrap_or_else(|e| panic!("status {status}, byte {pos}: {e:?}"));
+            assert!(ServerResponseSigInput::decode(&bytes).is_ok(), "{pos}");
+        }
+        let mut v = base.clone();
+        v.status = status;
+        v.nonce = [0; 16];
+        refused(&v, Rule::ResponseZeroNonce);
+    }
+    for status in [400, 429, 503] {
+        let mut v = base.clone();
+        v.status = status;
+        v.nonce = [0; 16];
+        assert!(v.encode().is_ok(), "{status}");
+    }
 }
