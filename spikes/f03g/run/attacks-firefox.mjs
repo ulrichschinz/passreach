@@ -21,6 +21,11 @@
 //              and the PIN itself from the popup's realm
 //   clock      M5: faked clock gap, (a) the keepalive tick alone locks, (b) the
 //              next message locks
+//   autoLockTick  critique round 3 MIN-5: lock time 15 s, the keepalive tick locks
+//   portReach  MIN-1 (measurement): a second page with onConnect sees the PIN
+//   namespace  MIN-2 (measurement): the background's browser.* methods are replaceable
+//   startRace  MAJ-2 (measurement): hook the event page realm before hardenRealm
+//              runs (page unloaded while locked, woken by the attacker)
 //   idleApi    M4: what the idle API accepts (15 s minimum, 15 min default)
 
 import { realpathSync } from "node:fs";
@@ -34,7 +39,10 @@ const UUID = "0f03a000-0000-4000-8000-00000000a77c";
 const ORIGIN = `moz-extension://${UUID}/`;
 const extDir = join(realpathSync(tempDir("ff-attack-ext")), "ext");
 const profile = realpathSync(tempDir("ff-attack-profile"));
-buildExtension("firefox", extDir);
+// idleSim "off": the idle listener is not registered with the real idle API, so
+// the machine's real idle state cannot lock the vault in the middle of a suite
+// (no suite here relies on real idle events; idleApi calls the API directly).
+buildExtension("firefox", extDir, {}, { idleSim: "off" });
 const results = { browser: "firefox", started: new Date().toISOString() };
 let ctx;
 let rdp;
@@ -257,6 +265,115 @@ try {
     out.pass = !st.unlocked && Boolean(le) && !st2.unlocked && out.tick.pinReunlock && out.message.pinReunlock;
     results.clock = out;
     log(`clock: ${JSON.stringify(out)}`);
+  }
+
+  // --- autoLockTick (critique round 3, MIN-5): lock time 15 s, the keepalive tick locks ---
+  {
+    await send({ op: "lock" });
+    await send({ op: "unlock", variant: "memory-keepalive", idleLockS: 15 });
+    await ev(p2, `browser.storage.session.remove("lock_event")`);
+    const t0 = Date.now();
+    let le = null;
+    while (Date.now() - t0 < 28_000 && !le) {
+      await sleep(500);
+      le = (await session("lock_event")).lock_event ?? null;
+    }
+    const st = await send({ op: "status" });
+    results.autoLockTick = { lockedAfterMs: le ? Date.now() - t0 : null, why: le?.why ?? null, unlocked: st.unlocked };
+    results.autoLockTick.pass = /^idle \d+ s > 15 s/.test(results.autoLockTick.why ?? "") && !st.unlocked;
+    log(`autoLockTick: ${JSON.stringify(results.autoLockTick)}`);
+  }
+
+  // --- portReach (critique round 3, MIN-1, measurement): does a second page with
+  // runtime.onConnect see what the popup sends over its port (the PIN)? ---------------
+  {
+    await ev(p2, `(() => { globalThis.portSeen = []; browser.runtime.onConnect.addListener((p) => p.onMessage.addListener((m) => portSeen.push(m))); return true; })()`);
+    // A port reaches only the listeners present when it is opened: open a new one.
+    await ev(p1, "f03g.rpcClose()");
+    await send({ op: "unlock", variant: "memory-keepalive" });
+    await rpc({ op: "pinSet", pin: "135790" });
+    await send({ op: "idleLock" });
+    const pu = await rpc({ op: "pinUnlock", pin: "135790" });
+    const seen = await ev(p2, "portSeen");
+    results.portReach = {
+      userPinUnlock: pu.ok,
+      portMessagesSeenByOtherPage: seen.length,
+      pinSeenOverPort: seen.some((m) => m?.msg?.pin === "135790"),
+      pass: true, // measurement
+    };
+    log(`portReach: ${JSON.stringify(results.portReach)}`);
+  }
+
+  // --- namespace (critique round 3, MIN-2, measurement): the background's
+  // browser.* namespace is not hardened; can a page replace its methods? -------------
+  results.namespace = await ev(
+    p2,
+    `(async () => {
+      const bg = await browser.runtime.getBackgroundPage();
+      const out = { browserBindingWritable: Object.getOwnPropertyDescriptor(bg, "browser")?.writable ?? null };
+      const tryIt = (name, obj, key) => { const o = obj[key]; try { obj[key] = function (...a) { return o.apply(this, a); }; out[name] = obj[key] !== o ? "installed" : "no effect"; } catch (e) { out[name] = "refused: " + String(e).slice(0, 80); } try { obj[key] = o; } catch {} };
+      tryIt("storageSessionGet", bg.browser.storage.session, "get");
+      tryIt("storageSessionSet", bg.browser.storage.session, "set");
+      tryIt("idleQueryState", bg.browser.idle, "queryState");
+      return out;
+    })()`,
+  );
+  results.namespace.pass = true; // measurement; the hooks were removed again
+  log(`namespace: ${JSON.stringify(results.namespace)}`);
+
+  // --- startRace (critique round 3, MAJ-2, measurement): the event page is
+  // unloaded while locked with a PIN slot; the attacker polls getBackgroundPage()
+  // while waking it and hooks SubtleCrypto.prototype.decrypt before hardenRealm
+  // runs; then the user's PIN unlock. (Logic of the critic's script.) ---------------
+  {
+    const attempts = [];
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await send({ op: "lock" });
+      await send({ op: "unlock", variant: "memory-keepalive" });
+      await rpc({ op: "pinSet", pin: "864200" });
+      await send({ op: "idleLock" });
+      await rdp.terminateBackgroundScript(ADDON_ID); // the browser also unloads it on its own
+      await sleep(1500);
+      const loadedBefore = (await ev(p2, "f03g.backgroundPageLoaded()")).loaded;
+      const race = await ev(
+        p2,
+        `(async () => {
+        globalThis.capR = [];
+        const hex = (u) => Array.from(new Uint8Array(u.buffer ?? u, u.byteOffset ?? 0, u.byteLength), (b) => b.toString(16).padStart(2, "0")).join("");
+        let hooked = null, polls = 0, seen = 0;
+        const tryHook = () => {
+          polls++;
+          const w = browser.extension.getBackgroundPage();
+          if (!w) return;
+          seen++;
+          try {
+            if (Object.isFrozen(w.Promise.prototype)) { hooked = hooked ?? { late: true }; return; }
+            const P = w.SubtleCrypto.prototype; const o = P.decrypt;
+            P.decrypt = async function (...a) { const res = await o.apply(this, a); try { capR.push(hex(res)); } catch {} return res; };
+            hooked = { ok: true };
+          } catch (e) { hooked = { error: String(e).slice(0, 120) }; }
+        };
+        const mc = new MessageChannel(); let spin = true;
+        mc.port1.onmessage = () => { if (!spin) return; tryHook(); if (!hooked) mc.port2.postMessage(0); };
+        mc.port2.postMessage(0);
+        const w = await browser.runtime.sendMessage({ op: "ping" }).then(() => "woke", (e) => "err " + e);
+        await new Promise((res) => setTimeout(res, 200)); spin = false;
+        return { w, polls, seen, hooked };
+      })()`,
+      );
+      const ok = await rpc({ op: "pinUnlock", pin: "864200" });
+      const st = await send({ op: "status" });
+      const cap = await ev(p2, "capR");
+      attempts.push({ loadedBefore, race, userPinUnlock: ok.ok, urkCaptured: cap.includes(st.oracle.urkHex) });
+      if (attempts.at(-1).urkCaptured) break;
+    }
+    results.startRace = {
+      attempts,
+      hookWonOnAttempt: attempts.findIndex((a) => a.race?.hooked?.ok) + 1 || null,
+      urkCaptured: attempts.some((a) => a.urkCaptured),
+      pass: true, // measurement of the documented gap (ADR 0310 revision 3)
+    };
+    log(`startRace: ${JSON.stringify(results.startRace)}`);
   }
 
   // --- idleApi (M4) -------------------------------------------------------------------

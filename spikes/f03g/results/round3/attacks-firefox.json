@@ -1,6 +1,6 @@
 {
   "browser": "firefox",
-  "started": "2026-12-12T17:52:18.811Z",
+  "started": "2026-12-13T10:35:10.167Z",
   "version": "162.0",
   "install": {
     "ok": true,
@@ -16,7 +16,7 @@
   },
   "pinRace": {
     "page1": [
-      "100000: busy: another PIN attempt is in progress",
+      "100000: wrong PIN f=1",
       "100001: busy: another PIN attempt is in progress",
       "100002: busy: another PIN attempt is in progress",
       "100003: busy: another PIN attempt is in progress",
@@ -25,7 +25,7 @@
       "482916: busy: another PIN attempt is in progress"
     ],
     "page2": [
-      "200000: wrong PIN f=1",
+      "200000: busy: another PIN attempt is in progress",
       "200001: busy: another PIN attempt is in progress",
       "200002: busy: another PIN attempt is in progress",
       "200003: busy: another PIN attempt is in progress",
@@ -89,7 +89,7 @@
     "offline": {
       "found": "482916",
       "tries": 20,
-      "msPerGuess": 8.25
+      "msPerGuess": 9.8
     },
     "offlineRecoveredUrk": true,
     "userPinUnlock": true,
@@ -98,17 +98,56 @@
   },
   "clock": {
     "tick": {
-      "lockedAfterMs": 20495,
-      "why": "clock gap: 139918 ms wall, 19918 ms monotonic since the last guard tick (limit 60000)",
+      "lockedAfterMs": 20422,
+      "why": "clock gap: 139923 ms wall, 19922 ms monotonic since the last guard tick (limit 60000)",
       "unlocked": false,
       "pinSlotKept": true,
       "pinReunlock": true
     },
     "message": {
       "unlocked": false,
-      "why": "clock gap: 120019 ms wall, 19 ms monotonic since the last guard tick (limit 60000)",
+      "why": "clock gap: 120019 ms wall, 20 ms monotonic since the last guard tick (limit 60000)",
       "pinReunlock": true
     },
+    "pass": true
+  },
+  "autoLockTick": {
+    "lockedAfterMs": 20323,
+    "why": "idle 20 s > 15 s since the last activity",
+    "unlocked": false,
+    "pass": true
+  },
+  "portReach": {
+    "userPinUnlock": true,
+    "portMessagesSeenByOtherPage": 2,
+    "pinSeenOverPort": true,
+    "pass": true
+  },
+  "namespace": {
+    "browserBindingWritable": true,
+    "storageSessionGet": "installed",
+    "storageSessionSet": "installed",
+    "idleQueryState": "installed",
+    "pass": true
+  },
+  "startRace": {
+    "attempts": [
+      {
+        "loadedBefore": false,
+        "race": {
+          "w": "woke",
+          "polls": 323,
+          "seen": 1,
+          "hooked": {
+            "ok": true
+          }
+        },
+        "userPinUnlock": true,
+        "urkCaptured": true
+      }
+    ],
+    "hookWonOnAttempt": 1,
+    "urkCaptured": true,
     "pass": true
   },
   "idleApi": {
@@ -133,10 +172,14 @@
       "result": null
     }
   },
-  "finished": "2026-12-12T17:52:44.037Z",
+  "finished": "2026-12-13T10:35:59.843Z",
   "summary": {
     "pinRace": true,
     "realm": true,
-    "clock": true
+    "clock": true,
+    "autoLockTick": true,
+    "portReach": true,
+    "namespace": true,
+    "startRace": true
   }
 }
