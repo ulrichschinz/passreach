@@ -1479,9 +1479,8 @@ impl Domain {
                 "entries must be rotation_begin and identity_rotate",
             ));
         }
-        if begin.account != account || rotate.account != account {
-            return Err(ApiError::new("Forbidden", "entries of another account"));
-        }
+        // Request rules (api.md §1.7 step 6) before authorization (step 7):
+        // adjacency, epochs, envelope hashes, the grant set.
         if rotate.seq != begin.seq + 1 || rotate.prev != begin.hash {
             return Err(ApiError::bad(
                 "identity_rotate must directly follow rotation_begin",
@@ -1500,17 +1499,14 @@ impl Domain {
                 "envelope hashes do not match identity_rotate",
             ));
         }
-        if fixed::<16>(elem(&pw_env, 2)?)? != account || fixed::<16>(elem(&key_env, 2)?)? != account
+        if fixed::<16>(elem(&pw_env, 2)?)? != begin.account
+            || fixed::<16>(elem(&key_env, 2)?)? != begin.account
+            || rotate.account != begin.account
         {
-            return Err(ApiError::bad("envelope of another account"));
+            return Err(ApiError::bad(
+                "entries and envelopes name more than one account",
+            ));
         }
-        let mut acc = self
-            .accounts
-            .get(&account)
-            .cloned()
-            .ok_or_else(|| ApiError::bare("Internal"))?;
-        self.apply_entry(&mut acc, &begin, true)?;
-        self.apply_entry(&mut acc, &rotate, true)?;
         let remaining = array(field(&begin.payload, 2)?)?
             .iter()
             .map(fixed::<16>)
@@ -1530,6 +1526,16 @@ impl Domain {
                 "exactly one grant per remaining device except the signer, sorted",
             ));
         }
+        if begin.account != account {
+            return Err(ApiError::new("Forbidden", "entries of another account"));
+        }
+        let mut acc = self
+            .accounts
+            .get(&account)
+            .cloned()
+            .ok_or_else(|| ApiError::bare("Internal"))?;
+        self.apply_entry(&mut acc, &begin, true)?;
+        self.apply_entry(&mut acc, &rotate, true)?;
         acc.pw_env = pw_env;
         acc.key_env = key_env;
         acc.k_auth_verifier = Some(self.verifier(&k_auth));

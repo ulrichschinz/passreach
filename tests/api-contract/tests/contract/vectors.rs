@@ -108,3 +108,55 @@ async fn invalid_encoding_and_schema_vectors_are_rejected() {
         failures.join("\n")
     );
 }
+
+/// Every rule-stage invalid vector of a request structure breaks a request
+/// rule (api.md §1.7 step 6): `BadRequest`, before authorization and every
+/// check against server state, so also from an account the vector does not
+/// belong to (SCR-03 decision 8, F-05 item 13).
+#[tokio::test]
+async fn rule_stage_request_vectors_are_bad_requests() {
+    let env = Env::start().await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs);
+    let (acc, client) = Account::create(&env).await;
+    let mut checked = 0;
+    let mut failures = Vec::new();
+    for structure in REQUESTS {
+        let (method, path) = endpoint(structure, &acc);
+        for v in vectors::all(structure).unwrap() {
+            let Some(fails) = v.fails.as_deref() else {
+                continue;
+            };
+            if !fails.starts_with("rule") {
+                continue;
+            }
+            // The invitation authenticates account creation (api.md §1.4,
+            // §2.2: checked first), so it must be known for the rule to be
+            // reached.
+            if *structure == "CreateAccountRequest" {
+                let req = pr_mock_server::cbor::decode(&v.cbor).unwrap();
+                let invite: [u8; 32] = req
+                    .get(1)
+                    .and_then(pr_mock_server::cbor::Value::as_bytes)
+                    .unwrap()
+                    .try_into()
+                    .unwrap();
+                env.invite(Some(invite)).await;
+            }
+            let r = client
+                .send(method.clone(), &path, Some(&v.cbor), &[])
+                .await
+                .unwrap();
+            checked += 1;
+            if r.status != 400 {
+                failures.push(format!("{structure}/{} ({fails}): {}", v.id, r.describe()));
+            }
+        }
+    }
+    assert!(checked > 20, "only {checked} vectors checked");
+    assert!(
+        failures.is_empty(),
+        "{} of {checked} not BadRequest:\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
+}
