@@ -1,8 +1,8 @@
 # ADR 0310: Key holding in the extension across background restarts (spike F-03g, BX-1)
 
-- Status: proposed, revised after security critique rounds 1, 2 and 3 (decisions of
-  coordinator and owner of 2026-12-12 applied; see "Revision 1" to "Revision 3")
-- Date: 2026-12-12, revision 3 on 2026-12-13
+- Status: proposed, revised after security critique rounds 1 to 4 (decisions of
+  coordinator and owner of 2026-12-12 applied; see "Revision 1" to "Revision 4")
+- Date: 2026-12-12, revisions 3 and 4 on 2026-12-13
 - Work package: F-03g; binds E-01, E-08, C-07; informs C-01, E-11, E-12
 - Spec change: `docs/scr/SCR-06-extension-key-holding.md` (this ADR alone does not change the spec)
 - Evidence: `spikes/f03g/` (probe extension, runners, `results/round1/`, `results/round2/`,
@@ -91,8 +91,12 @@ Firefox has no such place: its only candidates outside memory are on disk (Index
   The 32-byte pepper is generated in, and never leaves, the offscreen document: the worker
   sends the Argon2id output, the document returns `K_pin`. The document counts unconfirmed
   derivations and wipes the pepper after 5; setting a PIN confirms its own derivation
-  (round 3: a fresh PIN had only 4 attempts). A `storage.session` dump (A, check, PIN slot)
-  therefore cannot be brute-forced offline.
+  (round 3: a fresh PIN had only 4 attempts). A copy of `storage.session` alone (A, check,
+  PIN slot) therefore cannot be brute-forced offline. A memory image of the whole browser
+  can: after an idle lock the PIN slot and the pepper both stay in memory, so an image of a
+  screen-locked device (attacker A7, goal Z8 in `02`) holds both, and a 6-digit PIN falls in
+  ≈ 1.2–2.3 core-days, as in Firefox (revision 4; follows from the design, no image taken;
+  owner question 1).
 - **Store fallback: keepalive.** If Chrome Web Store review rejects holding key material in
   an offscreen document, Chrome uses the Firefox design below (memory-keepalive, unpeppered
   PIN slot). Measured in Chrome too.
@@ -304,9 +308,13 @@ Firefox has no such place: its only candidates outside memory are on disk (Index
    lock) at once; poll `idle.queryState` on each keepalive tick; check `now − last_activity`
    before every key use and at every Chrome restore. An idle or system-lock event that
    arrives while the restore is pending (typically: the event woke the worker) is applied
-   after the restore, and no message is served before it (revision 3). *Test:* a test build
+   after the restore, and no message is served before it (revision 3). The handler wipes the
+   key before any other await (revision 4). *Test:* a test build
    whose idle handler is fired at every worker start: worker stopped, lock event, vault
-   locked (spike: `idleWake-locked`, `idleWake-idle`; control `idleRunning`); lock time 15 s:
+   locked (spike: `idleWake-locked`, `idleWake-idle`; control `idleRunning`); the same with
+   the handler held after the restore, so that the waking message is served while the event
+   is pending: the message must report *locked* (`idleWakeSlow-locked`, `idleWakeSlow-idle`;
+   a router without the wait fails it); lock time 15 s:
    restore after the threshold → *locked*, below it → restored (`autoLockRestore`); the
    guard tick locks (`autoLockTick`, Chrome and Firefox); the next message locks
    (`autoLockMessage`). The `queryState` poll answers with the machine's real idle state and
@@ -362,7 +370,10 @@ Firefox has no such place: its only candidates outside memory are on disk (Index
 
 1. **PIN unlock in Firefox** (and the Chrome fallback): keep 6 digits, require ≥ 8 digits or
    a passphrase, or do not offer it (numbers in SCR-06 open point 2; F-03g proposes ≥ 8 digits
-   or a passphrase). Changes product behaviour.
+   or a passphrase). Changes product behaviour. Revision 4: against a memory image of a
+   locked device (A7, Z8) peppered Chrome is no stronger than Firefox; whether the extension
+   PIN is accepted against Z8 (which also asks for hardware-backed attempt limits) is part of
+   the same question.
 2. **F-03i on-disk PRF slot vs. this ADR's Firefox rule** (already open as F-03i decision 2).
 
 ## Revision 1 (security critique round 1)
@@ -407,3 +418,10 @@ Firefox has no such place: its only candidates outside memory are on disk (Index
 | MIN-6 branch behind `main` | rebased onto `main` | — |
 | MIN-7 Firefox runners need the ADR 0008 wrapper on macOS; runners exit 0 on failure | `firefoxExecutable` in all Firefox runners; nonzero exit when a suite fails | the Firefox runs of this revision |
 | MIN-8 documentation slips | RESULTS §8 heading, SCR-06 change 8 (docs/03 §11), core-day figure, A7 instead of N1 | — |
+
+## Revision 4 (security critique round 4)
+
+| Finding | Fix | Evidence |
+|---|---|---|
+| MIN-A the message wait of MAJ-1 was untested (a router without `await idleEventDone` passed `idleWake-*`), and the handler wrote its marker before the wipe | the handler wipes first, then writes the marker; new suites `idleWakeSlow-locked`, `idleWakeSlow-idle` (test build `idleHandlerDelayMs`: the handler waits 1.5 s after the restore); `idleWake-*` and `idleWakeSlow-*` check `keyHeldAtMarker` false; E-01.9 extended | `results/round3/attacks-chrome.json`; mutants (router without the wait; marker before the wipe) fail the new checks (`RESULTS.md` §7.6) |
+| MIN-B SCR-06 called the memory readout of a locked device N1; the Chrome memory-image case was not stated | SCR-06 change 1, change 5 and open point 2 name A7/Z8 for both browsers; Decision (PIN pepper) and RESULTS §11 state that an image of a locked Chrome holds slot and pepper | — (follows from the design; no memory image taken) |
