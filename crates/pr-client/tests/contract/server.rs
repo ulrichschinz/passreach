@@ -211,7 +211,14 @@ fn logins_refuse_a_bootstrap_that_withholds_the_chain() {
         .unwrap_err(),
         untrusted(UntrustedReason::ChainGap)
     );
-    assert_eq!(locked.status().lock, LockState::Locked);
+    let st = locked.status();
+    assert_eq!(st.lock, LockState::Locked);
+    assert_eq!(
+        st.trust,
+        TrustState::ServerUntrusted {
+            reason: UntrustedReason::ChainGap
+        }
+    );
 }
 
 #[test]

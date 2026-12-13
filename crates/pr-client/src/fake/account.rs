@@ -271,15 +271,15 @@ fn pull(s: &mut State) -> ClientResult<bool> {
 /// The bootstrap read of a login (`spec/api.md` §2.4): an empty chain
 /// page whose head is above the client's position is a gap; without a
 /// position (a new device reads from the Genesis) it is `GenesisMismatch`.
-fn bootstrap(s: &State, from_genesis: bool) -> ClientResult<()> {
+fn bootstrap(s: &mut State, from_genesis: bool) -> ClientResult<()> {
     if s.server.condition() == ServerCondition::WithholdsChainEntries {
-        return Err(ClientError::ServerUntrusted {
-            reason: if from_genesis {
-                UntrustedReason::GenesisMismatch
-            } else {
-                UntrustedReason::ChainGap
-            },
-        });
+        if from_genesis {
+            // No account here yet whose trust state could change.
+            return Err(ClientError::ServerUntrusted {
+                reason: UntrustedReason::GenesisMismatch,
+            });
+        }
+        return Err(untrusted(s, UntrustedReason::ChainGap));
     }
     Ok(())
 }
@@ -530,7 +530,8 @@ impl Onboarding for FakeClient {
                 }
             };
             check_server(s)?;
-            bootstrap(s, s.lock == LockState::NoAccount)?;
+            let from_genesis = s.lock == LockState::NoAccount;
+            bootstrap(s, from_genesis)?;
             if stored.as_deref() != Some(code.expose().trim()) {
                 return Err(ClientError::BadCredentials);
             }
