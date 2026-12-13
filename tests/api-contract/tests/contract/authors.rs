@@ -199,6 +199,12 @@ async fn revisions_rise_and_purged_ids_are_never_reused() {
     push(&mut acc, vec![record(&vid, &item, 7, None, 0, 1)], &[])
         .await
         .ok("CommitPushResponse");
+    // The same record again (same revision, same hash) does not raise the
+    // revision: BadRequest from the raise rule alone, since the held
+    // (item_id, revision) carries this very hash.
+    push(&mut acc, vec![record(&vid, &item, 7, None, 0, 1)], &[])
+        .await
+        .err("BadRequest");
     // The same or a lower revision of an item in the state: BadRequest.
     for rev in [7, 3] {
         push(&mut acc, vec![record(&vid, &item, rev, Some(1), 0, 2)], &[])
