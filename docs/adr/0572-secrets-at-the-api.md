@@ -90,6 +90,31 @@ up in logs, and that memory holds them no longer than needed.
   (`PUT /v1/account/rekey`), which needs the password anyway, and a
   revocation removes the owner's other devices; `revoke` therefore takes
   a proof argument.
+- Amendment 2026-12-13 (pre-merge check of F-04): the same rule covers
+  the calls through which a PIN or passkey session would reach those
+  secrets or outlast the session; each takes an `AccessProof` that must
+  be `Password`, with the same refusal as above.
+  - `Devices::confirm_pairing` with `matches = true`: the hand-over gives
+    the new device URK and ASK (`08` §7.1 step 4), and with them lasting
+    access to future data on a device the attacker may own, until a
+    revocation with rotation. Before this amendment a PIN session could
+    pair such a device. The proof is asked at the approval, not at
+    `start_pairing`: that is where the keys leave and where the user has
+    just compared the safety number; the link alone hands out nothing
+    that reaches the vault. It is checked after the new device answered
+    and before anything is handed over; a refused or wrong proof leaves
+    the pairing open until it expires. An abort (`false`) checks no
+    proof, so saying "no" never needs the password. `08` §7.1 only asks
+    for an unlocked device; the contract is stricter (spec point next to
+    "proof strength for G3 secrets").
+  - `Account::set_pin` and `Account::register_platform_key`: a PRF slot
+    lives in `storage.local` and unlocks for up to 14 days (`08` §10.1),
+    the PIN only for the session; a new PIN would also replace the
+    owner's. A PIN session must not turn itself into a lasting unlock
+    with a passkey of its own, nor change the PIN. Setting either up is
+    rare and follows a password unlock in the normal flow (onboarding,
+    settings), so asking for the password costs little. Removing a PIN or
+    passkey needs no proof: it only takes access away.
 
 ## Consequences
 - Copies made by `String` growth before wrapping are not wiped; this is

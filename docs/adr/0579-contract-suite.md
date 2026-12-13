@@ -105,6 +105,13 @@ against the fake; the same suite must later pass the real implementation".
   ADR 0572), `revoke_only_offers_a_new_recovery_code_while_one_is_set_up`
   (misc.rs), `a_kit_login_needs_the_password_set_last_on_any_device` and
   `a_device_enrolled_elsewhere_is_in_every_device_list` (onboarding.rs).
+- Amendment 2026-12-13 (pre-merge check): new contract test
+  `only_the_master_password_approves_a_pairing` (onboarding.rs: in a PIN
+  session, PIN, passkey and a wrong password do not approve the
+  hand-over, nothing is handed over, the pairing stays open, no PIN
+  attempt is used; the master password then approves it; an abort needs
+  no proof). `a_pin_or_passkey_proof_reaches_no_account_secret` also
+  covers `set_pin` and `register_platform_key` (ADR 0572).
 
 ## Consequences
 - C-07 adds a second fixture and runs every module except `fake.rs`.
