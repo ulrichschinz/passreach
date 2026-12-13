@@ -1215,6 +1215,8 @@ impl Domain {
     /// head (`ChainConflict`); signing rules (`BadSignature`).
     pub fn restore(&mut self, req: &Value, ctx: &Ctx) -> ApiResult<Done> {
         let list = array(field(req, 1)?)?;
+        // Defensive: the handler refuses this before the pair limit (api.md
+        // §1.7, ADR 0503); kept so the domain never accepts it on its own.
         if list.len() as u64 > self.settings.limits.page {
             return Err(ApiError::new(
                 "TooLarge",

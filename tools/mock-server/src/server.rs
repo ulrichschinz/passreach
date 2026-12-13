@@ -1445,6 +1445,18 @@ async fn chain_append(State(app): State<App>, axum::Extension(ri): Ri) -> Respon
 async fn restore_upload(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
     // Keyed by the account of the first entry.
     let v = try_resp!(decode_req(&ri.body, "RestoreUploadRequest"));
+    // More entries than key 8 is a step-5 bound (api.md §1.7), so it comes
+    // before the pair limit, which is checked "after step 5".
+    let page = lock(&app.domain).limits().page;
+    if v.get(1)
+        .and_then(Value::as_array)
+        .is_some_and(|l| l.len() as u64 > page)
+    {
+        return error_response(&ApiError::new(
+            "TooLarge",
+            "more entries than the page size (ServerLimits key 8)",
+        ));
+    }
     let account = v
         .get(1)
         .and_then(|l| l.at(0))

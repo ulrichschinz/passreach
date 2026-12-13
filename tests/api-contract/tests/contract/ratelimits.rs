@@ -337,3 +337,32 @@ async fn signing_budget_bounds_unauthenticated_signing() {
     env.advance_clock(60).await;
     c.get("/v1/health").await.ok("HealthResponse");
 }
+
+/// Restore with more entries than key 8 is a step-5 bound (`413`), and the
+/// pair limit is checked "after step 5" (api.md §1.7): with the pair spent,
+/// an oversized upload is still `TooLarge`, a fitting one `429`.
+#[tokio::test]
+async fn restore_too_large_precedes_the_pair_limit() {
+    let env = Env::start().await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs);
+    let (acc, _client) = Account::create(&env).await;
+    env.control_raw("/mock/rate-limits?on=1&pair=1").await;
+    env.control_raw("/mock/config?page=2").await;
+    env.freeze_clock().await;
+    let upload = |n: usize| {
+        pr_mock_server::cbor::encode(&Value::map([(
+            1,
+            Value::Array(vec![acc.chain[0].clone(); n]),
+        )]))
+    };
+    let c = env.client();
+    let r = c.post("/v1/account/restore", &upload(1)).await;
+    assert_eq!(r.status, 409, "{}", r.describe());
+    c.post("/v1/account/restore", &upload(3))
+        .await
+        .err("TooLarge");
+    c.post("/v1/account/restore", &upload(1))
+        .await
+        .err("RateLimited");
+}
+
