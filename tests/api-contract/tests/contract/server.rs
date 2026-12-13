@@ -191,6 +191,37 @@ async fn body_over_the_protocol_ceiling_is_unsigned_and_closes() {
     assert!(!h.contains("passreach-server-sig"), "{h}");
 }
 
+/// The protocol ceiling exactly (api.md §1.7, `protocol.md` §2.4): a body
+/// of 9 437 184 bytes is read and gets a signed answer; one byte more gets
+/// the unsigned `413` with `Connection: close`. The numbers are literals on
+/// purpose, so a wrong constant in the server cannot pass.
+#[tokio::test]
+async fn body_exactly_at_the_protocol_ceiling_is_signed_one_more_is_not() {
+    let env = Env::start().await;
+    let host = env.base.trim_start_matches("http://").to_owned();
+    for (n, signed) in [(9_437_184usize, true), (9_437_185, false)] {
+        let head = format!(
+            "POST /v1/accounts HTTP/1.1\r\nhost: {host}\r\npassreach-nonce: {}\r\n\
+             content-type: application/cbor\r\ncontent-length: {n}\r\n\
+             connection: close\r\n\r\n",
+            b64url(&[9; 16])
+        );
+        let h = raw_head(&raw_exchange(&env.base, head, vec![0u8; n]).await);
+        if signed {
+            // Judged by its content (or the configured limit): signed.
+            assert!(
+                h.starts_with("http/1.1 400") || h.starts_with("http/1.1 413"),
+                "{n}: {h}"
+            );
+            assert!(h.contains("passreach-server-sig"), "{n} must be signed: {h}");
+        } else {
+            assert!(h.starts_with("http/1.1 413"), "{n}: {h}");
+            assert!(!h.contains("passreach-server-sig"), "{n} must be unsigned: {h}");
+            assert!(h.contains("connection: close"), "{n}: {h}");
+        }
+    }
+}
+
 /// Methods outside `GET/POST/PUT/DELETE` get an unsigned `400`, targets
 /// above 2048 bytes an unsigned `414`, both with `Connection: close`; a
 /// target of exactly 2048 bytes is still answered and signed (api.md §1.7).
