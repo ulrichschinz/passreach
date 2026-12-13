@@ -362,8 +362,8 @@ pub(crate) mod tests {
         for bad in [
             &b""[..],
             b"aad",
-            &[0x81, 0x00, 0x6a],                   // one element
-            &[0x98, 23, 0x00],                     // non-shortest array head
+            &[0x80, 0x00, 0x6a],                   // empty array head
+            &[0x98, 23, 0x00],                     // non-shortest array head, cut
             &[0x83, 0x01, 0x6a],                   // suite 1
             &[0x83, 0x00],                         // no struct_type
             &[0x83, 0x00, 0x6b, b'r', b'e', b'c'], // truncated text
@@ -373,6 +373,33 @@ pub(crate) mod tests {
         ] {
             assert!(!aad_has_registered_prefix(bad), "{bad:02x?}");
         }
+        // Wrong array heads followed by a complete `0, "record-key"`, so that
+        // only the head decides (C-01 critique round 2, m3): zero and one
+        // element, a non-shortest 0x98 head for 2..=23, and a map.
+        let record_key = [
+            0x00, 0x6a, 0x72, 0x65, 0x63, 0x6f, 0x72, 0x64, 0x2d, 0x6b, 0x65, 0x79,
+        ];
+        let mut good = std::vec![0x82];
+        good.extend_from_slice(&record_key);
+        assert!(aad_has_registered_prefix(&good));
+        for bad_head in [
+            &[0x80][..],
+            &[0x81],
+            &[0x98, 0],
+            &[0x98, 2],
+            &[0x98, 23],
+            &[0xa1],
+        ] {
+            let mut a = bad_head.to_vec();
+            a.extend_from_slice(&record_key);
+            assert!(!aad_has_registered_prefix(&a), "{a:02x?}");
+            // also with stray bytes after the struct_type
+            a.extend_from_slice(b"stray");
+            assert!(!aad_has_registered_prefix(&a), "{a:02x?}");
+        }
+        let mut long_ok = std::vec![0x98, 24];
+        long_ok.extend_from_slice(&record_key);
+        assert!(aad_has_registered_prefix(&long_ok));
         let k = key(9);
         assert_eq!(
             aead_seal(&k, b"not cbor", b"x").unwrap_err(),
