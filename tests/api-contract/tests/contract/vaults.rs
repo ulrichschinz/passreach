@@ -929,3 +929,77 @@ async fn sealed_body_is_bounded_by_the_protocol_maximum_only() {
         .ok("CommitPushResponse");
     acc.personal.apply(c, vec![max]);
 }
+
+/// Every commits and snapshot page and the head it carries come from one
+/// consistent read (api.md §1.8, SCR-03 item 19): while another client
+/// pushes, a commits page from `after = 0` holds exactly the commits up to
+/// the head it names, and a snapshot page holds exactly the state of its
+/// `head_commit` (its records give that commit's `state_root`).
+#[tokio::test]
+async fn pages_and_their_heads_come_from_one_read() {
+    let env = Env::start().await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs);
+    let (acc, client) = Account::create(&env).await;
+    let path = commits_path(&acc.personal.id);
+    let snap = format!("/v1/vaults/{}/snapshot", hexs(&acc.personal.id));
+    const PUSHES: u8 = 40;
+    let writer = {
+        let client = client.clone();
+        let mut model = acc.personal.clone();
+        tokio::spawn(async move {
+            for i in 0..PUSHES {
+                model.push_new_items(&client, 1, i).await;
+            }
+        })
+    };
+    let mut reads = 0;
+    let mut last_head = 0;
+    while !writer.is_finished() || reads < 3 {
+        let v = client
+            .get(&format!("{path}?after=0"))
+            .await
+            .ok("CommitsResponse");
+        let head = v.get(3).unwrap();
+        let counter = head.at(0).and_then(Value::as_uint).unwrap();
+        let commits = v.get(1).and_then(Value::as_array).unwrap();
+        assert_eq!(
+            commits.len() as u64,
+            counter,
+            "page up to the head it names"
+        );
+        if let Some(last) = commits.last() {
+            assert_eq!(
+                head.at(1).and_then(Value::as_bytes),
+                Some(&crate::fixtures::content_hash(last)[..])
+            );
+        }
+        assert_eq!(
+            v.get(2).and_then(Value::as_array).unwrap().len() as u64,
+            counter,
+            "one record per item pushed so far"
+        );
+        let s = client.get(&snap).await.ok("SnapshotResponse");
+        let hc = content(s.get(1).unwrap());
+        let mut state = std::collections::BTreeMap::new();
+        for r in s.get(2).and_then(Value::as_array).unwrap() {
+            let item: [u8; 16] = r
+                .at(3)
+                .and_then(Value::as_bytes)
+                .unwrap()
+                .try_into()
+                .unwrap();
+            let rev = r.at(4).and_then(Value::as_uint).unwrap();
+            state.insert(item, (rev, pr_mock_server::util::h(&encode(r))));
+        }
+        assert_eq!(
+            hc.at(11).and_then(Value::as_bytes),
+            Some(&crate::fixtures::state_root(&state)[..]),
+            "snapshot records are the state of its head_commit"
+        );
+        assert!(counter >= last_head, "heads never go back");
+        last_head = counter;
+        reads += 1;
+    }
+    writer.await.unwrap();
+    assert!(reads >= 3);
+}

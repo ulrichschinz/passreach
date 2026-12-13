@@ -128,3 +128,42 @@ async fn pings_keep_the_stream_alive() {
     .await;
     assert!(got.is_some(), "event: ping");
 }
+
+/// Only the `200` stream of `GET /v1/events` is unsigned; every error is a
+/// signed `ErrorBody` (api.md §1.3, §2.9, SCR-03 item 14). The harness
+/// verifies each signature (it exempts only 2xx answers of this endpoint).
+#[tokio::test]
+async fn event_stream_errors_are_signed() {
+    let env = Env::start().await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs);
+    let (mut acc, client) = Account::create(&env).await;
+    let check = |r: crate::harness::Resp, code: &str| {
+        r.err(code);
+        assert!(!r.unsigned, "{code} on /v1/events must be signed");
+    };
+    check(env.client().get("/v1/events").await, "Unauthorized");
+    check(
+        env.client().with_token(&[3; 32]).get("/v1/events").await,
+        "Unauthorized",
+    );
+    check(client.get("/v1/events?x=1").await, "BadRequest");
+    env.fault("error?code=RateLimited&count=1&path=/v1/events")
+        .await;
+    check(client.get("/v1/events").await, "RateLimited");
+    // A revoked device: 403 DeviceRevoked, signed.
+    let d2 = acc.add_device(&client).await;
+    let t2 = crate::fixtures::login(&env, &d2).await;
+    let revoke = acc.entry(
+        "device_revoke",
+        Value::map([(1, crate::fixtures::b(&d2)), (2, acc.vault_heads())]),
+        Some(&acc.device.clone()),
+    );
+    client
+        .post_v("/v1/account/chain", &Value::map([(1, revoke)]))
+        .await
+        .ok("ChainAppendResponse");
+    check(
+        env.client().with_token(&t2).get("/v1/events").await,
+        "DeviceRevoked",
+    );
+}
