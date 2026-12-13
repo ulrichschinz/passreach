@@ -25,8 +25,8 @@
 //   - refuse clicks while the field is not visible, the mark is younger than
 //     STABLE_MS or moved within STABLE_MS, the page changed the top layer
 //     within STABLE_MS, the host is not (any more) in the top layer, the
-//     host's ::backdrop is painted, or (Chromium) IntersectionObserver v2
-//     says a host that is not in the top layer is not visible;
+//     host's ::backdrop, ::before or ::after is painted, or (Chromium)
+//     IntersectionObserver v2 says a host that is not in the top layer is not visible;
 //   - the top layer is watched by `toggle` on the document AND on every
 //     shadow root the scan walks (toggle is not composed, critique C2), and
 //     by comparing the set of open top-layer elements found by each scan
@@ -687,6 +687,8 @@
     if (effectiveOpacity(m.host) < 0.99) return "mark-transparent";
     const bd = backdropPainted(m.host);
     if (bd) return `backdrop-painted:${bd}`;
+    const ps = pseudoPainted(m.host);
+    if (ps) return `pseudo-painted:${ps}`;
     const hr = m.host.getBoundingClientRect();
     if (ev.clientX < hr.left - 1 || ev.clientX > hr.right + 1 || ev.clientY < hr.top - 1 || ev.clientY > hr.bottom + 1) {
       return "click-outside-mark";
@@ -728,6 +730,26 @@
     if (!transparent && Number.parseFloat(cs.opacity) > 0) return "background";
     if (cs.backdropFilter && cs.backdropFilter !== "none") return "backdrop-filter";
     if (cs.backgroundImage && cs.backgroundImage !== "none" && Number.parseFloat(cs.opacity) > 0) return "background-image";
+    return null;
+  }
+
+  /**
+   * The host's ::before and ::after are pseudo-elements of a light-DOM
+   * element too (critique round 3, m1): page CSS can give them a box that
+   * paints over the button while pointer-events:none lets the click through.
+   * The user-origin CSS sets content:none; this re-checks the computed style.
+   */
+  function pseudoPainted(host) {
+    for (const which of ["::before", "::after"]) {
+      let cs;
+      try {
+        cs = getComputedStyle(host, which);
+      } catch {
+        continue;
+      }
+      if (cs.display === "none") continue;
+      if (cs.content && cs.content !== "none" && cs.content !== "normal") return which.slice(2);
+    }
     return null;
   }
 

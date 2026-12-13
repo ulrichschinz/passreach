@@ -54,11 +54,15 @@ const CS_KEYS = ["guard", "topLayer", "csDelayMs", "trigger"];
 const ACK = Object.freeze({ ack: true });
 
 // User-origin CSS (beats every author rule, !important included): the
-// mark's ::backdrop is never painted (critique C3: `*::backdrop {...}` on the
-// page turned it into an opaque wall over the field).
+// mark host's pseudo-elements are never painted. ::backdrop (critique C3:
+// `*::backdrop {...}` on the page turned it into an opaque wall over the
+// field), ::before and ::after (critique round 3, m1: page CSS gave the
+// host an opaque ::after box over the button).
 const MARK_CSS = `[data-passreach-mark]::backdrop {
   display: none !important; background: transparent !important; opacity: 0 !important;
-  backdrop-filter: none !important; filter: none !important; }`;
+  backdrop-filter: none !important; filter: none !important; }
+[data-passreach-mark]::before, [data-passreach-mark]::after {
+  content: none !important; display: none !important; }`;
 
 let config = {};
 /** Frame targeting, one per tab: tabId -> {tabId, windowId, frameId, documentId, origin, url, via, at, reqId}. */
