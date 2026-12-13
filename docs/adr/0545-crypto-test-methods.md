@@ -47,6 +47,14 @@ are slow in debug builds and noisy on shared machines.
   CPU's arithmetic (DIT removes it), not a branch or memory access in our
   code. Browsers and WASM engines never set DIT. The effect and its
   residual risk go to the threat model via SCR-07 item 7.
+- **CPU-model dependent (critique round 2).** All numbers above are the
+  builder's, on an Apple M5. On an Apple M4 under load from other jobs
+  (about 1 650 ns per `aead_open`) the critic saw no effect: DIT off
+  t_p99 +0.23 +0.28 −1.05 +1.51, mean difference +0.60 ns, and in an
+  earlier run +1.21 +0.96 +0.86 +0.13 (+1.18 ns); DIT on −1.35 +0.09
+  +0.58 −0.29. So the effect depends on the CPU model (or is hidden by the
+  noise of a loaded M4); it is not confirmed on other hardware. The rule
+  and the 4 ns bound below apply unchanged on every CPU.
 - **Decision rule (replaces "re-run once, fail only if both cross").** The
   old rule let a real effect near the threshold pass about half the time
   (each run crossing with p ≈ 0.5 fails only with p ≈ 0.25). Now every test
