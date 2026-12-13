@@ -1,6 +1,6 @@
 {
   "browser": "chrome",
-  "started": "2026-12-12T17:41:38.681Z",
+  "started": "2026-12-13T10:36:55.453Z",
   "version": "Chrome/160.0.8195.19",
   "round2": {
     "hooks": {
@@ -21,7 +21,7 @@
       "gotB": false
     },
     "attackerRuntimeGetHold": {
-      "error": "Error: unknown op getHold\n    at handle (chrome-extension://pgkpcblmbebggnplecalkekkiomjkcnb/background.js:768:13)"
+      "error": "Error: unknown op getHold\n    at handle (chrome-extension://odngkkffjalepiefkhinhjahlgloijhb/background.js:822:13)"
     },
     "contentScript": {
       "getHold": {
@@ -190,11 +190,11 @@
     "closed": "closed",
     "frame": {
       "how": "load",
-      "access": "SecurityError: Failed to read a named property 'href' from 'Location': Blocked a frame with origin \"chrome-extension://ojmoabgjkjpbojbjpkfeooeakakpikej\" from accessing a cross-origin frame."
+      "access": "SecurityError: Failed to read a named property 'href' from 'Location': Blocked a frame with origin \"chrome-extension://mibffnncjcacebffmiamipgdnmiglojl\" from accessing a cross-origin frame."
     },
     "unlockOk": true,
     "found": {
-      "documentId": "51F4700EE2FD5772EF18FFDB0DCBE78D",
+      "documentId": "5992CF70AE667138A790B0B6BA270252",
       "nested": 0,
       "client": true
     },
@@ -221,12 +221,12 @@
     "closed": "closed",
     "frame": {
       "how": "load",
-      "href": "chrome-extension://piknpgcmnachhdbpbbcblbedfgfpafgl/offscreen.html",
+      "href": "chrome-extension://fdbbhelbciabdblnnipedhojeknlbblo/offscreen.html",
       "hooked": false
     },
     "unlockOk": true,
     "found": {
-      "documentId": "0057440C2BC93C5FAF89453D12930025",
+      "documentId": "9996E04519B1A77B41EC039F7E9A1ED9",
       "nested": 1,
       "client": true
     },
@@ -263,19 +263,19 @@
       }
     ],
     "unlock": {
-      "error": "Error: ambiguous offscreen holder\n    at ensureOffscreen (chrome-extension://ndmmfdhbpfjenhkkopoefdcffpanabkk/background.js:172:11)\n    at async unlockWith (chrome-extension://ndmmfdhbpfjenhkkopoefdcffpanabkk/background.js:296:7)"
+      "error": "Error: ambiguous offscreen holder\n    at ensureOffscreen (chrome-extension://lgccfcinkleejjaajfankfdjnmljobkm/background.js:176:11)\n    at async unlockWith (chrome-extension://lgccfcinkleejjaajfankfdjnmljobkm/background.js:300:7)"
     },
     "after": {
       "unlocked": false,
       "slotPresent": false,
       "lockEvent": {
-        "at": 1797097318704,
+        "at": 1797158246955,
         "found": {
           "nested": 0,
           "offscreenDocs": 0,
           "topLevelClients": 1
         },
-        "instance": "4b4ee3d7-6fca-426d-a4b3-1c8d077bce69",
+        "instance": "4d862126-9ba7-4a69-abd1-18b3963f5b17",
         "why": "ambiguous offscreen holder"
       }
     },
@@ -298,13 +298,13 @@
       "why": "share B unavailable: ambiguous-offscreen",
       "slotPresent": false,
       "lockEvent": {
-        "at": 1797097321881,
+        "at": 1797158250484,
         "found": {
           "nested": 0,
           "offscreenDocs": 1,
           "topLevelClients": 2
         },
-        "instance": "7563fb63-1d6d-4481-9cad-13d49427c1be",
+        "instance": "c1b12d27-aa8a-4268-8cd8-6ff7a8202199",
         "why": "ambiguous offscreen holder"
       }
     },
@@ -335,6 +335,233 @@
       "urkViaPepper": false,
       "broken": false
     },
+    "pass": true
+  },
+  "holderDocumentId": {
+    "null": {
+      "unlocked": false,
+      "sameUrk": false,
+      "why": "no offscreen document id in the slot",
+      "slotLeft": false
+    },
+    "deleted": {
+      "unlocked": false,
+      "sameUrk": false,
+      "why": "no offscreen document id in the slot",
+      "slotLeft": false
+    },
+    "other": {
+      "unlocked": false,
+      "sameUrk": false,
+      "why": "offscreen document changed since the unlock",
+      "slotLeft": false
+    },
+    "pass": true
+  },
+  "pinSlotHeader": {
+    "variantPlainSession": {
+      "userUnlock": false,
+      "why": "wrong PIN",
+      "unlocked": false,
+      "urkInSession": false,
+      "slotVariant": null
+    },
+    "variantKeepalive": {
+      "userUnlock": false,
+      "why": "wrong PIN",
+      "unlocked": false,
+      "urkInSession": false,
+      "slotVariant": null
+    },
+    "pepperHolderNone": {
+      "userUnlock": false,
+      "why": "wrong PIN",
+      "unlocked": false,
+      "urkInSession": false,
+      "slotVariant": null
+    },
+    "iterations": {
+      "userUnlock": false,
+      "why": "wrong PIN",
+      "unlocked": false,
+      "urkInSession": false,
+      "slotVariant": null
+    },
+    "salt": {
+      "userUnlock": false,
+      "why": "wrong PIN",
+      "unlocked": false,
+      "urkInSession": false,
+      "slotVariant": null
+    },
+    "control": {
+      "userUnlock": true,
+      "sameUrk": true
+    },
+    "pass": true
+  },
+  "idleWake-locked": {
+    "runs": [
+      {
+        "urkAtDispatch": false,
+        "idleLockAfterSAtDispatch": 0,
+        "statusUnlocked": false,
+        "statusSameUrk": false,
+        "restoreState": "unlocked",
+        "lockEvent": "locked",
+        "slotLeft": false
+      },
+      {
+        "urkAtDispatch": false,
+        "idleLockAfterSAtDispatch": 0,
+        "statusUnlocked": false,
+        "statusSameUrk": false,
+        "restoreState": "unlocked",
+        "lockEvent": "locked",
+        "slotLeft": false
+      },
+      {
+        "urkAtDispatch": false,
+        "idleLockAfterSAtDispatch": 0,
+        "statusUnlocked": false,
+        "statusSameUrk": false,
+        "restoreState": "unlocked",
+        "lockEvent": "locked",
+        "slotLeft": false
+      }
+    ],
+    "pass": true
+  },
+  "idleWake-idle": {
+    "runs": [
+      {
+        "urkAtDispatch": false,
+        "idleLockAfterSAtDispatch": 0,
+        "statusUnlocked": false,
+        "statusSameUrk": false,
+        "restoreState": "unlocked",
+        "lockEvent": "idle",
+        "slotLeft": false
+      },
+      {
+        "urkAtDispatch": false,
+        "idleLockAfterSAtDispatch": 0,
+        "statusUnlocked": false,
+        "statusSameUrk": false,
+        "restoreState": "unlocked",
+        "lockEvent": "idle",
+        "slotLeft": false
+      },
+      {
+        "urkAtDispatch": false,
+        "idleLockAfterSAtDispatch": 0,
+        "statusUnlocked": false,
+        "statusSameUrk": false,
+        "restoreState": "unlocked",
+        "lockEvent": "idle",
+        "slotLeft": false
+      }
+    ],
+    "pass": true
+  },
+  "idleRunning": {
+    "active": {
+      "before": true,
+      "after": true
+    },
+    "locked": {
+      "before": true,
+      "after": false
+    },
+    "idle": {
+      "before": true,
+      "after": false
+    },
+    "pass": true
+  },
+  "autoLockRestore": {
+    "runs": [
+      {
+        "stoppedForMs": 17000,
+        "unlocked": false,
+        "sameUrk": false,
+        "why": "idle threshold passed while the worker was stopped (18 s)",
+        "slotLeft": false
+      },
+      {
+        "stoppedForMs": 17000,
+        "unlocked": false,
+        "sameUrk": false,
+        "why": "idle threshold passed while the worker was stopped (17 s)",
+        "slotLeft": false
+      },
+      {
+        "stoppedForMs": 17000,
+        "unlocked": false,
+        "sameUrk": false,
+        "why": "idle threshold passed while the worker was stopped (17 s)",
+        "slotLeft": false
+      },
+      {
+        "stoppedForMs": 5000,
+        "unlocked": true,
+        "sameUrk": true,
+        "why": null,
+        "slotLeft": true
+      }
+    ],
+    "pass": true
+  },
+  "autoLockTick": {
+    "lockedAfterMs": 20070,
+    "why": "idle 20 s > 15 s since the last activity",
+    "unlocked": false,
+    "pass": true
+  },
+  "autoLockMessage": {
+    "unlocked": false,
+    "why": "idle 17 s > 15 s since the last activity",
+    "pass": true
+  },
+  "startRace-attackerCreates": {
+    "attempts": [
+      {
+        "polls": 826,
+        "seenUnhardened": 1,
+        "seenFrozen": 0,
+        "hooked": {
+          "path": "/offscreen.html"
+        }
+      }
+    ],
+    "restoreStillWorks": true,
+    "hookWonOnAttempt": 1,
+    "captured": 8,
+    "urkCaptured": true,
+    "pass": true
+  },
+  "startRace-workerCreates": {
+    "attempts": [
+      {
+        "polls": 2502,
+        "seenUnhardened": 1,
+        "seenFrozen": 0,
+        "hooked": {
+          "path": "/offscreen.html"
+        }
+      }
+    ],
+    "restoreStillWorks": true,
+    "hookWonOnAttempt": 1,
+    "captured": 8,
+    "urkCaptured": true,
+    "pass": true
+  },
+  "portReach": {
+    "userPinUnlock": true,
+    "portMessagesSeenByOtherPage": 2,
+    "pinSeenOverPort": true,
+    "sendMessageSeenByOtherPage": true,
     "pass": true
   },
   "pinRace-split-offscreen": {
@@ -413,9 +640,9 @@
     "holder": {
       "hasHoldAfterTick": false,
       "suspendEvent": {
-        "at": 1797097468314,
-        "dWall": 139951,
-        "dMono": 19951.300000071526,
+        "at": 1797158544399,
+        "dWall": 139977,
+        "dMono": 19976.69999998808,
         "wiped": true
       },
       "afterRestart": {
@@ -427,8 +654,8 @@
     "pass": true
   },
   "clockKeepalive": {
-    "lockedByTickAfterMs": 20103,
-    "lockEvent": "clock gap: 139990 ms wall, 19991 ms monotonic since the last guard tick (limit 60000)",
+    "lockedByTickAfterMs": 20050,
+    "lockEvent": "clock gap: 139999 ms wall, 19999 ms monotonic since the last guard tick (limit 60000)",
     "unlocked": false,
     "pinReunlock": true,
     "pass": true
@@ -444,13 +671,13 @@
   },
   "ticks": {
     "minutes": 6,
-    "holderUptimeMs": 360028,
+    "holderUptimeMs": 360034,
     "maxTickGapMs": 20002,
     "suspendEvent": null,
     "restored": true,
     "pass": true
   },
-  "finished": "2026-12-12T17:48:56.391Z",
+  "finished": "2026-12-13T10:46:52.717Z",
   "summary": {
     "round2": true,
     "bindings": true,
@@ -460,6 +687,17 @@
     "holderTabBeforeUnlock": true,
     "holderTabAfterUnlock": true,
     "holderUrlSpoof": true,
+    "holderDocumentId": true,
+    "pinSlotHeader": true,
+    "idleWake-locked": true,
+    "idleWake-idle": true,
+    "idleRunning": true,
+    "autoLockRestore": true,
+    "autoLockTick": true,
+    "autoLockMessage": true,
+    "startRace-attackerCreates": true,
+    "startRace-workerCreates": true,
+    "portReach": true,
     "pinRace-split-offscreen": true,
     "pinRace-memory-keepalive": true,
     "clock": true,

@@ -1,6 +1,7 @@
 # Spike F-03g (BX-1): key holding in the extension across background restarts — results
 
-Date: 2026-12-12, revised after security critiques round 1 and round 2. Decision note:
+Date: 2026-12-12, revised after security critiques round 1 and round 2; revised 2026-12-13
+after security critique round 3 (§7.5). Decision note:
 `docs/adr/0310-extension-key-holding.md` (with numbered obligations); spec change request:
 `docs/scr/SCR-06-extension-key-holding.md`.
 Raw data: `results/round3/` (this revision: fixes for critique round 2, re-measured),
@@ -19,14 +20,18 @@ taken from these files, produced by the commands in §12.
 | Anything key-related written to the profile | no | no (also not after SIGKILL of the browser) |
 | Not covered by the disk search | swap, hibernation, crash dumps (each of two processes holds one share) | swap, hibernation, crash dumps (the extension process holds the whole URK while unlocked) |
 | PIN slot | `storage.session`, pepper only in the offscreen document | `storage.session`, no pepper (spec design) |
-| Locks | idle (default 15 min), system lock, sleep/resume guard (§7.3), browser start | idle (default 15 min), sleep/resume guard (§7.3), browser start; **no screen-lock signal** |
+| Locks | idle (default 15 min), system lock (also when the event wakes the stopped worker; simulated dispatch, §7.5), sleep/resume guard (§7.3), browser start | idle (default 15 min), sleep/resume guard (§7.3), browser start; **no screen-lock signal** |
 | Store fallback | memory-keepalive, as Firefox | — |
-| Known gap | script in an extension page (§11): reads share A and the PIN slot, can ask the background, can read the PIN as typed, can close the offscreen document | script in an extension page (§11): reads and resets the PIN slot, guesses it offline (no pepper), reads the PIN as typed — also while the vault is **locked** |
+| Known gap | script in an extension page (§11): reads share A and the PIN slot, can ask the background, can read the PIN as typed, can close the offscreen document, and gets the URK at the next unlock by hooking a fresh holder before it runs (§7.5) | script in an extension page (§11): reads and resets the PIN slot, guesses it offline (no pepper), reads the PIN as typed, and gets the URK at the next PIN unlock by hooking the event page before it hardens itself (§7.5) — also starting from a **locked** vault |
 
-The critique's proof scripts of rounds 1 and 2 no longer break the key holding (§7): every
-hook on the holder and background realms is refused, no iframe or tab holder is used,
-parallel PIN attempts are serialised, and a sleep (faked clock gap) locks. Script in an
-extension page remains a gap that the hardening narrows but does not close (§11).
+The critique's proof scripts of rounds 1 and 2 no longer work as written (§7): hooks on a
+running holder or background are refused, no iframe or tab holder is used, parallel PIN
+attempts are serialised, and a sleep (faked clock gap) locks. **Correction (critique round
+3):** this does not narrow the extension-page gap. Script in an extension page makes the
+holder (Chrome) or the event page (Firefox) start anew and hooks its realm before the
+hardening runs; it got the URK on the first attempt in both browsers (§7.5). The hardening
+is therefore no bar against that attacker; the only defence is that no extension page runs
+page-influenced script (§11, ADR 0310 revision 3).
 
 ## 2. Changes since round 1
 
@@ -53,6 +58,17 @@ Round 3 (critique round 2):
 | Background script with top-level functions (globals in Firefox), unhardened realm | one closure; realm frozen and global bindings locked at the end of the first turn | M6: `bg.crypto.subtle.decrypt` hook captured the URK |
 | `pinSet` left one unconfirmed derivation in the holder | `pinOk` after `pinSet` | m1: a fresh PIN had 4 attempts |
 | `clearHold` dropped the URK reference | zeroes it first | m3 |
+
+Round 4 (critique round 3, §7.5):
+
+| Round 3 | Round 4 | Why (finding) |
+|---|---|---|
+| Idle listener checked `urk` and the lock time at once | waits for the restore, then decides; every message waits for pending event handling | MAJ-1: a lock event that woke the worker was dropped |
+| "The hardening raises the bar" | the hardening gives no bar against extension-page script; ADR 0310 E-01.5–E-01.7 withdrawn | MAJ-2: a page hooks a fresh realm before the hardening runs |
+| "A runtime port is point to point" | ports reach every listening extension page, like `sendMessage` | MIN-1 |
+| Restore skipped the document-id check when the slot had none | a missing document id fails closed | MIN-3 |
+| PIN slot AAD a constant; `variant`/`pepperHolder` used unauthenticated | AAD = slot header (`variant`, `pepperHolder`, `pepperId`, `salt`, `iterations`) | MIN-4 |
+| Automatic lock paths not run by any runner | `autoLock*` suites | MIN-5 |
 
 ## 3. Setup
 
@@ -225,8 +241,32 @@ than 60 s on the wall clock on every platform.
 | **Gap:** guess the unpeppered PIN slot offline | — | URK recovered from the slot (right PIN as the 20th guess; 8 ms per guess with the PBKDF2 stand-in). With Argon2id(64 MiB, t = 3) at 0.1–0.2 s per guess: 6 digits ≤ 1.2–2.3 core-days |
 | **Gap:** read the PIN from the popup's realm while the user types it (`getViews()`) | — | captured |
 
-The hardening closes the hooks the critique used and their variants; it does not close the
-gap. See §11.: restore after a forced restart
+The hardening closes the hooks the critique used and their variants on a running event page;
+it does not close the gap, and it does not hold against a page that wakes the event page
+(§7.5). See §11.
+
+### 7.5 Critique round 3 (MAJ-1, MAJ-2, MIN-1 to MIN-5)
+
+`run/attacks-chrome.mjs` and `run/attacks-firefox.mjs` (new suites) →
+`results/round3/attacks-chrome.json`, `results/round3/attacks-firefox.json`. The critic's
+own scripts are not in the repository; their logic is in the suites named below.
+
+| Finding / suite | Result |
+|---|---|
+| MAJ-1 `idleWake-locked`, `idleWake-idle` (Chrome; test build `idleSim`: the idle listener is not registered with the real API and is fired at every worker start, one macrotask after the first turn — the dispatch order of an event that wakes the worker; real `idle` events cannot be driven headless) | 3 + 3 runs: at dispatch the restore was pending (`urkAtDispatch` false, lock time 0); the restore itself succeeded, then the event locked: status locked, slot deleted. Before the fix (and with a mutant without the wait): unlocked with the same URK, slot kept |
+| `idleRunning` (control while the worker runs) | `active` keeps the vault unlocked; `locked` and `idle` lock |
+| MIN-5 `autoLockRestore` (lock time 15 s, worker stopped) | stopped 17 s: locked 3 of 3 ("idle threshold passed while the worker was stopped (17–18 s)"), slot deleted; stopped 5 s: restored, same URK |
+| `autoLockTick` (no message) | Chrome: the worker's guard tick locked after about 20 s ("idle 20 s > 15 s since the last activity"); Firefox: the keepalive tick, same text |
+| `autoLockMessage` (Chrome, message at 16.5 s) | locked before the message was served ("idle 17 s > 15 s") |
+| MAJ-2 `startRace-attackerCreates` (Chrome; the critic's attack: close the offscreen document, create it again, poll `getViews()` in a `MessageChannel` loop, replace `Function.prototype.bind` and `Uint8Array` before `offscreen.js` runs) | hook installed on the first attempt; restore still works; the next unlock gave the attacker share B and so the URK (A from `storage.session`) |
+| `startRace-workerCreates` (no document; the attacker only polls while the user's unlock makes the worker create it) | same: first attempt, URK captured. A rule "accept only documents the worker created" would not help |
+| `startRace` (Firefox; vault locked with a PIN slot, event page unloaded — forced over RDP here, the browser also unloads it on its own; the page polls `getBackgroundPage()` while waking it and replaces `SubtleCrypto.prototype.decrypt`) | first attempt: the window was seen before `hardenRealm` ran, hook installed, the later freeze locked it in; the user's PIN unlock gave the attacker the URK |
+| MIN-1 `portReach` (both browsers) | a second extension page with `runtime.onConnect` received both PIN messages the popup sent over its port (Chrome 160, Firefox 162); `sendMessage` reaches it too (Chrome) |
+| MIN-2 `namespace` (Firefox) | the background's `browser` binding is writable; replacing `storage.session.get`, `storage.session.set` and `idle.queryState` in the background installs |
+| MIN-3 `holderDocumentId` (Chrome) | slot `documentId` set to null, deleted, or another id: locked each time, slot deleted. A mutant with the round-3 check restores for null and deleted and fails the suite |
+| MIN-4 `pinSlotHeader` (Chrome) | `variant` → plain-session or memory-keepalive, `pepperHolder` → none, `iterations`, `salt` rewritten while locked: the right PIN fails ("wrong PIN"), no URK in `storage.session`; the untouched slot unlocks with the same URK |
+
+## 8. Restore after a forced restart
 
 Ten forced restarts per variant (CDP `stopWorker`, RDP `terminateBackgroundScript`), each
 followed by one `status` message. *e2e* = `sendMessage` to reply, including the background
@@ -364,20 +404,30 @@ the counter in `storage.session` is the only one, and any extension page can rew
     (6 digits: at most 10⁶ Argon2id(64 MiB, t = 3) evaluations ≈ 1.2–2.3 core-days), and reads
     the PIN from the popup's realm as the user types it;
   - Chrome, locked with a PIN slot: the pepper and its own counter stay in the holder, but the
-    PIN can still be read as it is typed;
+    PIN can still be read as it is typed; and a page that won the start race against the
+    current holder (below) also reaches the pepper, which the holder creates as a
+    `Uint8Array` after the hook is in place (follows from the measured hook; not measured
+    separately), so the slot is then guessable offline as in Firefox;
   - Chrome, any state: it closes the offscreen document or opens `offscreen.html` in a tab →
     locked and PIN path closed (denial of service);
-  - the holder and background hardening refuse every hook we tried and no iframe/tab holder
-    is used, which **raises the bar** for an attacker who only has a foothold in some page;
-    it is not a boundary. The boundary is that no extension page ever runs page-influenced
-    script: CSP without `unsafe-inline`/`unsafe-eval`/remote sources (measured: `eval` blocked),
-    `frame-ancestors 'none'`, no HTML sinks (already enforced on `main` by
-    `apps/extension/eslint.config.js`, ADR 0423), site data only as text. ADR 0310 E-01.12–14.
-- **Race at holder / background start:** the hardening runs as the first code in its
-  realm. A page that obtains the window before that code runs could still hook the realm; we
-  found no way to get the window that early (the offscreen holder is the first classic script
-  during parsing; the event page is not handed out before its first turn ends), but did not
-  prove it impossible.
+  - **any state, both browsers: the URK through a fresh realm** (§7.5). It makes the holder
+    or the event page start anew (Chrome: `chrome.offscreen.closeDocument()`, or simply wait
+    for the worker to create the document at the next unlock; Firefox: wake the unloaded
+    event page) and hooks the new realm before our code runs; the next unlock hands it share
+    B or the URK. Measured on the first attempt in both browsers;
+  - runtime messages and runtime ports both reach it if it listens, the PIN included (§7.5).
+  The holder and background hardening only stop hooks installed after the start, so they
+  give **no bar** against this attacker (an earlier revision said "raises the bar"; that was
+  wrong). The defence is that no extension page ever runs page-influenced script: CSP
+  without `unsafe-inline`/`unsafe-eval`/remote sources (measured: `eval` blocked),
+  `frame-ancestors 'none'`, no HTML sinks (already enforced on `main` by
+  `apps/extension/eslint.config.js`, ADR 0423), site data only as text. ADR 0310 E-01.12–14.
+- **Race at holder / background start (round 3 wrote: "we found no way to get the window
+  that early"):** wrong; critique round 3 found it and §7.5 reproduces it in both browsers.
+  We know of no mitigation inside the extension: the attacker is same-origin, and every way
+  from the worker to a holder passes through a window it can reach first. Not tried: a holder
+  in a sandboxed page (opaque origin); any channel to it would still pass through a
+  same-origin relay.
 - **Firefox, no screen-lock signal:** the `idle` API is present, but Firefox gives no
   screen-lock signal (premise of the owner decision; not measurable headless). The idle lock
   (default 15 min, `idle.setDetectionInterval`; the API rejects values below 15 s) replaces
@@ -388,7 +438,9 @@ the counter in `storage.session` is the only one, and any extension page can rew
   monotonic clock keeps running during sleep; where it stops, the 10 s clock divergence
   catches it.
 - **Firefox, unpeppered PIN slot:** besides script in an extension page, a `storage.session`
-  dump (browser-process RAM, N1 territory) allows the same offline guessing. Open owner
+  dump allows the same offline guessing. That includes a memory image of a locked device,
+  which `02` lists under A7 (thief of a locked device; goal Z8), not only N1 (round 3 called
+  it "N1 territory": corrected). Open owner
   question: PIN policy in Firefox (ADR 0310, SCR-06 open point 2).
 - **Firefox, page death:** crash or browser-initiated termination locks the vault; the PIN
   re-unlocks. No such stop happened in 2 h (round 2) or 20 min (round 3), §9.
@@ -445,7 +497,7 @@ node run/chrome.mjs                         # about 10 min → results/round3/ch
 node run/firefox.mjs                        # about 10 min → results/round3/firefox.json
 node run/attacks-chrome.mjs                 # about 8 min (6 of them the tick hold) → results/round3/attacks-chrome.json
 F03G_TICK_MIN=0 node run/attacks-chrome.mjs # without the tick hold, about 2 min
-node run/attacks-firefox.mjs                # about 1 min → results/round3/attacks-firefox.json
+node run/attacks-firefox.mjs                # about 2 min → results/round3/attacks-firefox.json
 for m in A B C D E F; do node run/critic-r2-chrome.mjs $m; done   # critique round 2 → results/round3/critic/
 node run/critic-r2-chrome.mjs C memory-keepalive
 node run/critic-r2-firefox.mjs
@@ -453,7 +505,13 @@ F03G_ENDURANCE_MIN=20 caffeinate -i node run/endurance-firefox.mjs  # → result
 caffeinate -i node run/endurance-firefox.mjs  # 2 h + 3 min → results/round3/firefox-endurance-120min.json
 node run/chrome.mjs --quick                 # skips the long waits (round3/*-quick.json)
 F03G_RESTARTS=50 node run/chrome.mjs        # more forced restarts per variant
+F03G_SUITES=idleWake,startRace node run/attacks-chrome.mjs   # only these suites (results to $TMPDIR or F03G_PARTIAL_DIR)
 ```
+
+On macOS the Firefox runners start Playwright's Firefox through the ADR 0008 wrapper, built
+by `run/lib.mjs` (`firefoxExecutable`) from the spike's own Playwright; without it the
+browser may exit with "Could not find profile folder.". The attack runners exit nonzero if a
+suite fails.
 
 Each runner starts one headless browser with a fresh temporary profile and closes it at the
 end (also on error).

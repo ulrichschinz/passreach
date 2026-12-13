@@ -207,7 +207,9 @@ Firefox has no such place: its only candidates outside memory are on disk (Index
     with a PIN slot.
   - **Chrome, locked with a PIN slot:** read the slot and rewrite its counter, but the
     pepper stays in the offscreen document, which counts derivations itself (5 per pepper);
-    reading the PIN as it is typed works as in Firefox.
+    reading the PIN as it is typed works as in Firefox. A page that won the start race
+    against the current holder (below) also reaches the pepper (follows from the measured
+    hook; not measured separately), and the slot is then guessable offline as in Firefox.
   - **Chrome, any state:** close the offscreen document (any extension page can call
     `chrome.offscreen.closeDocument()`): the vault locks and the PIN path closes (denial of
     service, m4); or open `offscreen.html` in a tab: fail closed, same effect.
