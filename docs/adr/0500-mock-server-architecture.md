@@ -32,7 +32,7 @@ assert on, and able to misbehave on purpose (dropped connections, aborted bodies
   the clock can also be frozen so that lifetimes are exact to the second.
 
 ## Consequences
-The mock is fast (≈ 80 contract tests in about 2 s) and shares nothing with the
-real server's storage design. It is single-node: no standby role, health is
-always `ok`/`primary`. Its tokens are predictable to anyone who knows the seed;
-it must never be exposed beyond a developer machine or CI.
+The mock is fast (the whole contract suite runs in a few seconds) and shares
+nothing with the real server's storage design. It is single-node: no standby
+role, health is always `ok`/`primary`. Its tokens are predictable to anyone who
+knows the seed; it must never be exposed beyond a developer machine or CI.
