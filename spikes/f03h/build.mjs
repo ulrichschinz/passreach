@@ -56,13 +56,13 @@ function manifests(controlPort) {
     chromium: {
       ...common,
       minimum_chrome_version: "127",
-      // background.js loads run.js with importScripts().
+      // background.js loads run.js and origin.js with importScripts().
       background: { service_worker: "background.js" },
       content_scripts: [contentScript],
     },
     firefox: {
       ...common,
-      background: { scripts: ["run.js", "background.js"] },
+      background: { scripts: ["run.js", "origin.js", "background.js"] },
       content_scripts: [contentScript],
       browser_specific_settings: {
         gecko: {
@@ -81,7 +81,7 @@ export function build({ controlPort = PORTS.control, token = randomBytes(24).toS
     const out = join(here, "dist", browser);
     rmSync(out, { recursive: true, force: true });
     mkdirSync(out, { recursive: true });
-    for (const f of ["background.js", "content.js", "popup.html", "popup.js"]) cpSync(join(src, f), join(out, f));
+    for (const f of ["background.js", "origin.js", "content.js", "popup.html", "popup.js"]) cpSync(join(src, f), join(out, f));
     writeFileSync(join(out, "run.js"), run);
     writeFileSync(join(out, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
     if (!quiet) console.log(`built ${out}`);

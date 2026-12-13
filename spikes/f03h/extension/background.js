@@ -40,6 +40,7 @@
 "use strict";
 
 if (!globalThis.F03H_RUN && typeof importScripts === "function") importScripts("run.js");
+if (!globalThis.F03H_crossOriginTarget && typeof importScripts === "function") importScripts("origin.js");
 
 const api = globalThis.browser ?? globalThis.chrome;
 const BROWSER = api.runtime.getURL("").startsWith("moz-extension:") ? "firefox" : "chromium";
@@ -242,17 +243,9 @@ async function validateFrame(o) {
   return { ok: true, why: "ok", documentCheck: "url-origin" };
 }
 
-/**
- * R-B6 / 07 §4.2: a target in a non-top frame whose origin (the browser's
- * sender.origin, see validateFrame) differs from the top frame's origin
- * needs the confirmation naming its host. Unknown origins count as cross-
- * origin (fail closed). Used for EVERY targeted popup: mark, keyboard path
- * and context menu (critique round 3, M1: the mark path never set it).
- */
-function crossOriginTarget(target, topOrigin) {
-  if (!target || target.frameId === 0) return false;
-  return !target.origin || !topOrigin || target.origin === "null" || target.origin !== topOrigin;
-}
+// R-B6: crossOriginTarget() comes from extension/origin.js (a global of the
+// same classic-script scope). Used for EVERY targeted popup: mark, keyboard
+// path and context menu (critique round 3, M1: the mark path never set it).
 
 /**
  * Answers the popup's "who opened me". Two independent questions:
@@ -280,6 +273,10 @@ async function popupContext(windowId) {
   } catch {
     topOrigin = null;
   }
+  // TEST HOOK (critique round 4, n3): config.topOriginOverride replaces the
+  // top frame's origin, e.g. null for a tab whose URL the extension cannot
+  // read (no host permission for the top page).
+  if (Object.hasOwn(config, "topOriginOverride")) topOrigin = config.topOriginOverride;
   const base = { lock, activeTabId: tab.id, topOrigin };
   if (lock && lock.tabId !== tab.id) {
     // window.open() right after the click, or a tab switch: nothing for the
