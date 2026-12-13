@@ -77,8 +77,7 @@
   "submit": [
     {
       "id": "change",
-      "existing": "other-password",
-      "item": "login.cloud",
+      "existing": "none",
       "steps": [
         {
           "do": "type",
@@ -109,13 +108,12 @@
       ],
       "detection": "fetch",
       "prompt": {
-        "type": "update",
+        "type": "save",
         "opening": "badge",
         "origin": "https://app.cloud.test:47443",
-        "password": "Brand-New-Pass-2027!",
-        "item": "login.cloud"
+        "password": "Brand-New-Pass-2027!"
       },
-      "note": "Each input sits in its own x-field shadow root and is therefore not associated with the form in the outer root: Enter in a field does not submit. The user clicks the button; the handler posts with fetch."
+      "note": "Each input sits in its own x-field shadow root and is therefore not associated with the form in the outer root: Enter in a field does not submit. The user clicks the button; the handler posts with fetch. login.cloud is stored for id.cloud.test, a Related host, not a Match for this origin: an update is offered only for a Match item (spec/protocol.md, \"Update only on a Match\"; SCR-03 fix round 1). The submitted password of a change-password form is the new one, which no item holds, so no reuse warning: a plain save for this origin whose username the user fills in."
     }
   ]
 }

@@ -408,7 +408,14 @@ form's frame), using the same matching as `level` in the fill cases. An item
 that is only a `related` or `unrelated` match for that origin (other host,
 other port, http for an https item) does not exist for it: the case says
 `existing: none`, and the prompt is a `save` for the new origin, never an
-`update` of the other origin's item.
+`update` of the other origin's item (`check.mjs` rejects an `update` whose
+`origin` is not a hit for its item). The one exception is reuse: when the
+submitted password equals that other item's password, the case says
+`existing: same`, `item` names it, and the `save` carries `warning: reuse`
+(`x-http`, the lookalike pages). In a change-password form "the submitted
+password" is the new password (spec/protocol.md §13 `prompt-no-oracle`), so
+typing a related item's current password there is a plain `save`
+(`accounts.shop.test/passwort-aendern`, `app.cloud.test/settings`).
 
 **`auto-send` detection.** The submission is made by page script without a
 user gesture on a submit control: for example the form submits itself when

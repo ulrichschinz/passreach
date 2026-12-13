@@ -562,6 +562,9 @@ function checkPage(host, rel) {
     const filled = c.steps.some((st) => st.do === 'fill');
     if (p.type === 'update' && c.existing !== 'other-password') err(id, `submit "${c.id}": an update prompt needs existing "other-password"`);
     if (p.type === 'update' && p.item !== c.item) err(id, `submit "${c.id}": an update prompt names the item it updates (prompt.item = "${c.item}")`);
+    if (p.type === 'update' && ITEMS[c.item]?.uris && bestLevel(ITEMS[c.item], p.origin) !== 'hit') {
+      err(id, `submit "${c.id}": an update needs a Match: ${p.origin} is not a hit for "${c.item}" (another origin gets a "save", never an update; SCR-03)`);
+    }
     if (p.type === 'already-saved') {
       if (c.existing !== 'same') err(id, `submit "${c.id}": "already-saved" needs existing "same"`);
       if (p.item !== c.item) err(id, `submit "${c.id}": "already-saved" names the Match item (prompt.item = "${c.item}")`);
@@ -575,6 +578,7 @@ function checkPage(host, rel) {
     if (p.type === 'none' && c.vaultLocked) err(id, `submit "${c.id}": "vaultLocked" is only for cases that raise a prompt`);
     if (p.type === 'save' && c.existing === 'same') {
       if (p.warning !== 'reuse' || p.reuseItem !== c.item) err(id, `submit "${c.id}": the submitted password is stored for "${c.item}" on another origin: "save" needs warning "reuse" with reuseItem "${c.item}"`);
+      if (ITEMS[c.item]?.uris && bestLevel(ITEMS[c.item], p.origin) === 'hit') err(id, `submit "${c.id}": "${c.item}" is a Match for ${p.origin}: the same password there is "already-saved", not "save"`);
     }
     if (p.warning === 'reuse') {
       if (!p.reuseItem || !ITEMS[p.reuseItem]) err(id, `submit "${c.id}": warning "reuse" needs reuseItem naming a fixture item`);

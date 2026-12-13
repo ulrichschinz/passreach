@@ -67,8 +67,7 @@
   "submit": [
     {
       "id": "change",
-      "existing": "other-password",
-      "item": "login.shop",
+      "existing": "none",
       "steps": [
         {
           "do": "type",
@@ -92,13 +91,12 @@
       ],
       "detection": "form-submit",
       "prompt": {
-        "type": "update",
+        "type": "save",
         "opening": "badge",
         "origin": "https://accounts.shop.test:47443",
-        "password": "Brand-New-Pass-2027!",
-        "item": "login.shop"
+        "password": "Brand-New-Pass-2027!"
       },
-      "note": "No username on the page; the update is offered for the related item."
+      "note": "login.shop is stored for login.shop.test, a Related host, not a Match for this origin: an update is offered only for a Match item (spec/protocol.md, \"Update only on a Match\"; SCR-03 fix round 1). The submitted password of a change-password form is the new one, which no item holds, so no reuse warning: a plain save for this origin whose username the user fills in."
     }
   ]
 }
