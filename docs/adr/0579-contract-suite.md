@@ -98,6 +98,13 @@ against the fake; the same suite must later pass the real implementation".
   `Vault::attachment` (`NotFound`, `AttachmentDamaged`,
   `Server { code: "Forbidden" }`) are documented. No fixture switch makes
   a blob incomplete, short or forbidden, so they are not tested.
+- Amendment 2026-12-13 (critique round 4): new contract tests
+  `a_pin_or_passkey_proof_reaches_no_account_secret` (the kit, a new or
+  removed recovery code, a rotation and a revocation refuse both
+  quick-unlock proofs with `InvalidInput` and use up no PIN attempt;
+  ADR 0572), `revoke_only_offers_a_new_recovery_code_while_one_is_set_up`
+  (misc.rs), `a_kit_login_needs_the_password_set_last_on_any_device` and
+  `a_device_enrolled_elsewhere_is_in_every_device_list` (onboarding.rs).
 
 ## Consequences
 - C-07 adds a second fixture and runs every module except `fake.rs`.
