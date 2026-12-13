@@ -6,7 +6,7 @@
 use pr_mock_server::cbor::Value;
 
 use crate::fixtures::{Account, Ids, b, login, sig, zero_sig};
-use crate::harness::{Cap, Env};
+use crate::harness::{Cap, Env, join_all};
 use crate::require;
 use crate::sample::{Sample, vb, vv};
 
@@ -185,8 +185,26 @@ async fn enroll_token_appends_exactly_one_recovery_device() {
     let enroll = env
         .client()
         .with_token(v.get(1).and_then(Value::as_bytes).unwrap());
-    // Not a session: token endpoints refuse it.
+    // Not a session: every endpoint but POST /v1/account/chain refuses it
+    // with 401 (api.md §1.7 step 4, SCR-03).
     enroll.get("/v1/account").await.err("Unauthorized");
+    enroll.get("/v1/events").await.err("Unauthorized");
+    enroll.get("/v1/audit").await.err("Unauthorized");
+    enroll
+        .post("/v1/auth/logout", &[])
+        .await
+        .err("Unauthorized");
+    enroll
+        .post_v("/v1/pairing", &Value::map([(1, b(&Ids::new().id()))]))
+        .await
+        .err("Unauthorized");
+    enroll
+        .put(
+            "/v1/account/verifiers",
+            &vb("VerifierUpdateRequest", "k-auth"),
+        )
+        .await
+        .err("Unauthorized");
     // Only device_add_recovery.
     let d = Ids::new().id();
     let wrong = acc.entry(
@@ -396,4 +414,49 @@ async fn auth_endpoints_answer_rate_limited_with_retry_after() {
     c.post("/v1/auth/challenge", &vb("AuthChallengeRequest", "basic"))
         .await
         .err("UnknownDevice");
+}
+
+/// The enroll token is spent with its append: a repeat after a lost
+/// response gets `401`; a repeat that passed authentication before the
+/// first was applied (a race) gets `ChainConflict` (api.md §1.9, SCR-03).
+/// `/mock/faults/auth-gap` holds both requests between authentication and
+/// the state check so that the race happens every time.
+#[tokio::test]
+async fn racing_enroll_appends_get_chain_conflict_and_late_repeats_401() {
+    let env = Env::start().await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs);
+    let (acc, _client) = Account::create(&env).await;
+    let kit = Value::map([(1, b(&acc.id)), (2, b(&acc.k_auth))]);
+    let v = env
+        .client()
+        .post_v("/v1/auth/emergency-kit", &kit)
+        .await
+        .ok("AuthEmergencyKitResponse");
+    let enroll = env
+        .client()
+        .with_token(v.get(1).and_then(Value::as_bytes).unwrap());
+    let e = acc.entry(
+        "device_add_recovery",
+        crate::fixtures::cert(&Ids::new().id(), "Rescue"),
+        None,
+    );
+    let body = Value::map([(1, e)]);
+    env.fault("auth-gap?ms=500").await;
+    let futs = (0..2)
+        .map(|_| {
+            let c = enroll.clone();
+            let body = body.clone();
+            async move { c.post_v("/v1/account/chain", &body).await }
+        })
+        .collect();
+    let mut rs = join_all(futs).await;
+    rs.sort_by_key(|r| r.status);
+    rs[0].ok("ChainAppendResponse");
+    rs[1].err("ChainConflict");
+    env.fault("auth-gap?ms=0").await;
+    // A later repeat: the token is spent, 401 at step 4.
+    enroll
+        .post_v("/v1/account/chain", &body)
+        .await
+        .err("Unauthorized");
 }

@@ -27,7 +27,7 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 
 use crate::cbor::{Value, decode, encode};
-use crate::domain::{Ctx, Domain, Done, Event, Limits, Settings};
+use crate::domain::{Caller, Ctx, Domain, Done, Event, Limits, Settings};
 use crate::error::{ApiError, ApiResult, code_by_name};
 use crate::parse::Id;
 use crate::routes;
@@ -117,6 +117,11 @@ pub struct Faults {
     pub forced: Vec<ForcedError>,
     /// Vaults whose reads show an older head (`GET /v1/account`, commits).
     pub stale_heads: HashMap<Id, u64>,
+    /// Delay between the authentication of a Token or Enroll request
+    /// (api.md §1.7 step 4) and the rest of its handling, so that two
+    /// requests can both pass step 4 before either is applied (the race of
+    /// api.md §1.9 on an Enroll append).
+    pub auth_gap: Duration,
 }
 
 struct Control {
@@ -203,6 +208,8 @@ struct ReqInfo {
     query: Option<String>,
     auth: Option<String>,
     source: Option<String>,
+    /// The caller authenticated in step 4, on Token and Enroll endpoints.
+    caller: Option<Caller>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -472,6 +479,7 @@ fn router(app: App) -> Router {
             .route("/mock/faults/abort", post(admin_abort))
             .route("/mock/faults/error", post(admin_error))
             .route("/mock/faults/stale-head", post(admin_stale_head))
+            .route("/mock/faults/auth-gap", post(admin_auth_gap))
             .route("/mock/faults/clear", post(admin_clear))
             .route("/mock/backup", post(admin_backup))
             .route("/mock/restore", post(admin_restore))
@@ -665,6 +673,7 @@ async fn pipeline(State(app): State<App>, req: Request, next: Next) -> Response 
             query: parts.uri.query().map(str::to_owned),
             auth,
             source: None,
+            caller: None,
         });
         let resp = next.run(Request::from_parts(parts, Body::empty())).await;
         let (rparts, rbody) = resp.into_parts();
@@ -723,11 +732,32 @@ async fn pipeline(State(app): State<App>, req: Request, next: Next) -> Response 
     }
 
     let source = parts.extensions.get::<Peer>().map(|p| p.0.ip().to_string());
+
+    // Step 4: authentication on Token and Enroll endpoints, before the body
+    // is decoded (step 5).
+    let mut caller = None;
+    if endpoint.auth.is_token() {
+        let ctx = Ctx {
+            now: app.now(),
+            source: source.clone(),
+        };
+        let enroll_ok = endpoint.auth == routes::Auth::TokenOrEnroll;
+        match lock(&app.domain).authenticate_for(auth.as_deref(), enroll_ok, &ctx) {
+            Ok(c) => caller = Some(c),
+            Err(e) => return reject(e),
+        }
+        let gap = lock(&app.control).faults.auth_gap;
+        if !gap.is_zero() {
+            tokio::time::sleep(gap).await;
+        }
+    }
+
     parts.extensions.insert(ReqInfo {
         body: body_bytes.clone(),
         query: parts.uri.query().map(str::to_owned),
         auth,
         source,
+        caller,
     });
     let resp = next.run(Request::from_parts(parts, Body::empty())).await;
 
@@ -1202,9 +1232,9 @@ async fn chain_list(State(app): State<App>, axum::Extension(ri): Ri) -> Response
 }
 
 async fn chain_append(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
-    let auth = ri.auth.clone();
+    let caller = try_resp!(ri.caller.ok_or_else(|| ApiError::bare("Internal")));
     app.run_body(&ri, "ChainAppendRequest", |d, v, c| {
-        d.chain_append(auth.as_deref(), v, c)
+        d.chain_append(caller, v, c)
     })
 }
 
@@ -1606,6 +1636,13 @@ async fn admin_stale_head(State(app): State<App>, axum::Extension(ri): Ri) -> Re
         Some(n) => c.faults.stale_heads.insert(vault, n),
         None => c.faults.stale_heads.remove(&vault),
     };
+    ok_empty()
+}
+
+async fn admin_auth_gap(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
+    let q = try_resp!(query(&ri, &["ms"]));
+    let ms = try_resp!(q_uint(&q, "ms")).unwrap_or(0);
+    lock(&app.control).faults.auth_gap = Duration::from_millis(ms);
     ok_empty()
 }
 

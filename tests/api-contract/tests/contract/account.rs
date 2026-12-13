@@ -396,10 +396,112 @@ async fn chain_limit_is_too_large() {
         Value::map([(1, u(0)), (2, u(0))]),
         Some(&acc.device.clone()),
     );
+    // Order (protocol.md §5.4): the link comes before the chain limit, so an
+    // entry that does not extend the head is ChainConflict even on a full
+    // chain; one that does is TooLarge.
+    let stale = acc.entry_at(
+        2,
+        "security_state",
+        Value::map([(1, u(0)), (2, u(1))]),
+        Some(&acc.device.clone()),
+    );
+    client
+        .post_v("/v1/account/chain", &Value::map([(1, stale)]))
+        .await
+        .err("ChainConflict");
     client
         .post_v("/v1/account/chain", &Value::map([(1, e)]))
         .await
         .err("TooLarge");
+}
+
+/// The order of api.md §1.7 and protocol.md §5.4 on `POST /v1/account/chain`:
+/// authentication (step 4) before the body (step 5); request rules (step 6)
+/// before authorization (step 7); the link before the signing rules before
+/// `vault_heads` currency (step 8).
+#[tokio::test]
+async fn chain_append_checks_run_in_the_specified_order() {
+    let env = Env::start().await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs);
+    let (mut acc, client) = Account::create(&env).await;
+    let (other, _) = Account::create(&env).await;
+    // No token and a body that is not CBOR: 401, not 400.
+    env.client()
+        .post("/v1/account/chain", b"not cbor")
+        .await
+        .err("Unauthorized");
+    client
+        .post("/v1/account/chain", b"not cbor")
+        .await
+        .err("BadRequest");
+    // A type with its own endpoint, of another account: 400 before 403.
+    let foreign = other.entry(
+        "pw_envelope_hash",
+        Value::map([(1, b(&[1; 32]))]),
+        Some(&other.device.clone()),
+    );
+    client
+        .post_v("/v1/account/chain", &Value::map([(1, foreign)]))
+        .await
+        .err("BadRequest");
+    // ... and with an enroll token: still 400, before the token-kind 403.
+    let kit = Value::map([(1, b(&acc.id)), (2, b(&acc.k_auth))]);
+    let v = env
+        .client()
+        .post_v("/v1/auth/emergency-kit", &kit)
+        .await
+        .ok("AuthEmergencyKitResponse");
+    let enroll = env
+        .client()
+        .with_token(v.get(1).and_then(Value::as_bytes).unwrap());
+    let own_endpoint = acc.entry(
+        "recovery_set",
+        Value::map([(1, b(&[2; 32]))]),
+        Some(&acc.device.clone()),
+    );
+    enroll
+        .post_v("/v1/account/chain", &Value::map([(1, own_endpoint)]))
+        .await
+        .err("BadRequest");
+    // Link before signing rules: a zero-signed entry on a stale seq is
+    // ChainConflict; on the head it is BadSignature.
+    let d2 = acc.add_device(&client).await;
+    let stale = zero_signed(&acc.entry_at(
+        1,
+        "security_state",
+        Value::map([(1, u(0)), (2, u(0))]),
+        Some(&acc.device.clone()),
+    ));
+    client
+        .post_v("/v1/account/chain", &Value::map([(1, stale)]))
+        .await
+        .err("ChainConflict");
+    // Signing rules before vault_heads currency: revoking a device that is
+    // not active, with stale heads, is BadSignature, not HeadsStale.
+    let mut heads = acc.vault_heads();
+    if let Value::Map(m) = &mut heads {
+        m[0].1 = Value::Array(vec![u(7), b(&[7; 32])]);
+    }
+    let never = Ids::new().id();
+    let revoke = acc.entry(
+        "device_revoke",
+        Value::map([(1, b(&never)), (2, heads.clone())]),
+        Some(&acc.device.clone()),
+    );
+    client
+        .post_v("/v1/account/chain", &Value::map([(1, revoke)]))
+        .await
+        .err("BadSignature");
+    // An active target with stale heads: HeadsStale.
+    let revoke = acc.entry(
+        "device_revoke",
+        Value::map([(1, b(&d2)), (2, heads)]),
+        Some(&acc.device.clone()),
+    );
+    client
+        .post_v("/v1/account/chain", &Value::map([(1, revoke)]))
+        .await
+        .err("HeadsStale");
 }
 
 #[tokio::test]

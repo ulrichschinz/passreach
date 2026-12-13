@@ -499,6 +499,25 @@ impl Domain {
         Err(unauthorized())
     }
 
+    /// Step 4 of api.md §1.7 for a Token (`enroll_ok = false`) or a Token
+    /// or Enroll endpoint: a missing, unknown, expired or spent token, or an
+    /// enroll token where only a session is taken, is `401 Unauthorized`; a
+    /// revoked device `403 DeviceRevoked`.
+    pub fn authenticate_for(
+        &mut self,
+        header: Option<&str>,
+        enroll_ok: bool,
+        ctx: &Ctx,
+    ) -> ApiResult<Caller> {
+        match self.authenticate(header, ctx)? {
+            Caller::Enroll { .. } if !enroll_ok => Err(ApiError::new(
+                "Unauthorized",
+                "enroll tokens only append a recovery device",
+            )),
+            c => Ok(c),
+        }
+    }
+
     /// A session caller. An enroll token is recognised (so that it is not
     /// mistaken for an unknown token) and refused with `Unauthorized`: it is
     /// not a session (api.md §1.4).
@@ -913,15 +932,17 @@ impl Domain {
         if e.account != acc.id {
             return Err(ApiError::bad("entry belongs to another account"));
         }
-        if acc.chain.len() as u64 >= self.settings.limits.chain_entries {
-            return Err(ApiError::new("TooLarge", "account chain is full"));
-        }
+        // Order of protocol.md §5.4: link, chain limit, signing rules,
+        // `vault_heads` currency.
         let (head, head_hash) = acc.head();
         if e.seq != head + 1 || e.prev != head_hash {
             return Err(ApiError::new(
                 "ChainConflict",
                 format!("entry does not extend the head at seq {head}"),
             ));
+        }
+        if acc.chain.len() as u64 >= self.settings.limits.chain_entries {
+            return Err(ApiError::new("TooLarge", "account chain is full"));
         }
         if e.has_zero_sig() {
             return Err(ApiError::bare("BadSignature"));
@@ -1058,15 +1079,29 @@ impl Domain {
         self.accounts.insert(acc.id, acc);
     }
 
-    /// `POST /v1/account/chain`.
-    pub fn chain_append(
-        &mut self,
-        header: Option<&str>,
-        req: &Value,
-        ctx: &Ctx,
-    ) -> ApiResult<Done> {
-        let caller = self.authenticate(header, ctx)?;
+    /// `POST /v1/account/chain` for a `caller` the pipeline authenticated
+    /// (api.md §1.7 step 4). The enroll token is checked again here and
+    /// spent with the append in the same critical section: a repeat after
+    /// the append gets `401` at step 4, a repeat that passed step 4 before
+    /// the first was applied (a race) gets `ChainConflict` from the link
+    /// check (api.md §1.9, SCR-03 item 15).
+    pub fn chain_append(&mut self, caller: Caller, req: &Value, ctx: &Ctx) -> ApiResult<Done> {
         let e = Entry::parse(field(req, 1)?)?;
+        // Step 6, request rules: types with their own endpoint.
+        match e.typ.as_str() {
+            "device_add"
+            | "device_add_recovery"
+            | "device_revoke"
+            | "security_state"
+            | "recovery_revoke"
+            | "rotation_end" => {}
+            other => {
+                return Err(ApiError::bad(format!(
+                    "{other} entries are appended by their own endpoint"
+                )));
+            }
+        }
+        // Step 7, authorization: token kind and account.
         let (account, device) = match caller {
             Caller::Device { account, device } => {
                 if e.typ == "device_add_recovery" {
@@ -1093,24 +1128,32 @@ impl Domain {
                 "entry belongs to another account",
             ));
         }
-        match e.typ.as_str() {
-            "device_add"
-            | "device_add_recovery"
-            | "device_revoke"
-            | "security_state"
-            | "recovery_revoke"
-            | "rotation_end" => {}
-            other => {
-                return Err(ApiError::bad(format!(
-                    "{other} entries are appended by their own endpoint"
-                )));
-            }
-        }
         let mut acc = self
             .accounts
             .get(&account)
             .cloned()
             .ok_or_else(|| ApiError::bare("Internal"))?;
+        // Step 8: the link first, so that a racing repeat whose twin was
+        // appended meanwhile is `ChainConflict`; then the enroll token must
+        // still be unspent and unexpired.
+        let (head, head_hash) = acc.head();
+        if e.seq != head + 1 || e.prev != head_hash {
+            return Err(ApiError::new(
+                "ChainConflict",
+                format!("entry does not extend the head at seq {head}"),
+            ));
+        }
+        if let Caller::Enroll { token_hash, .. } = caller
+            && !self
+                .enrolls
+                .get(&token_hash)
+                .is_some_and(|t| !expired(t.expires, ctx.now))
+        {
+            return Err(ApiError::new(
+                "Unauthorized",
+                "missing, unknown or expired token",
+            ));
+        }
         self.apply_entry(&mut acc, &e, true)?;
         if let Caller::Enroll { token_hash, .. } = caller {
             self.enrolls.remove(&token_hash);
