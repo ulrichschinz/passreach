@@ -140,7 +140,8 @@ assert.equal(pairing.peer.safetyNumber.split(" ").length, 6);
 assert.equal((await c.devicesConfirmPairing(offer.id, true)).name, pairing.peer.name);
 
 // Pairing with a second fake: the new device names itself; a late "no"
-// reaches the existing device as an event.
+// reaches the existing device as an event, and the device stays listed
+// (the keys were already handed over; it is revoked with a rotation).
 const fresh = WasmClient.fake("noAccount", 11);
 const offer2 = await c.devicesStartPairing();
 await assert.rejects(fresh.pairAsNewDevice(offer2.link, { name: "", platform: "android" }), (e) => e.errorCode === "InvalidInput");
@@ -155,7 +156,7 @@ let rejected;
 for (let e = pairingEvents.tryNext(); e && !rejected; e = pairingEvents.tryNext()) if (e.kind === "pairingRejected") rejected = e;
 assert.ok(rejected, "pairingRejected event");
 assert.equal(rejected.deviceId, joined.id);
-assert.ok(!(await c.devicesList()).some((d) => d.id === joined.id));
+assert.ok((await c.devicesList()).some((d) => d.id === joined.id));
 
 // Account setup and recovery take this device's name and platform.
 const setup = WasmClient.fake("noAccount", 12);
@@ -165,6 +166,19 @@ await assert.rejects(setup.inspectInvite("https://vault.home.test/invite"), (e) 
 const rescue = WasmClient.fake("noAccount", 13);
 await rescue.loginWithRecoveryCode({ kit: "FAKE-KIT2-ABCD-EFGH-IJKL-MNOP-QRST-UVWX-YZ23-4567-ABCD-EFGH-IJKQ", device: { name: "Borrowed", platform: "chromium" } }, "FAKE1-RECOV-ERYCO-DEAAA-BBBBB-CCCCC", "a brand new master password");
 assert.ok((await rescue.devicesList()).some((d) => d.thisDevice && d.name === "Borrowed" && d.platform === "chromium"));
+
+// A key rotation makes a new emergency kit, confirmed after it was shown.
+const proof = { kind: "password", value: WasmClient.fakePassword() };
+assert.equal(await c.rotationState(), undefined);
+const oldKit = await c.emergencyKit(proof);
+await c.rotateKeys(proof);
+assert.equal((await c.rotationState()).kitConfirmed, false);
+await assert.rejects(c.confirmRotationKit(), (e) => e.errorCode === "InvalidState");
+const newKit = await c.emergencyKit(proof);
+assert.notEqual(newKit.secretKey, oldKit.secretKey);
+assert.equal(newKit.accountId, oldKit.accountId);
+assert.equal((await c.confirmRotationKit()).kitConfirmed, true);
+assert.equal(await c.rotationState(), undefined);
 
 c.fakeSetTrust({ kind: "serverUntrusted", reason: "rollback" });
 await assert.rejects(c.syncNow(), (e) => e.error.kind === "serverUntrusted" && e.userMessage.id === "conn-rollback-body");

@@ -398,6 +398,15 @@ api! {
     /// `account().rotate_keys(proof)`.
     "rotateKeys" fn rotate_keys(proof: AccessProof = "AccessProof") -> "Promise<RotationProgress>"
         |c| c.account().rotate_keys(proof);
+    /// `account().rotation_state()`.
+    "rotationState" fn rotation_state() -> "Promise<RotationProgress | undefined>"
+        |c| c.account().rotation_state();
+    /// `account().emergency_kit(proof)`.
+    "emergencyKit" fn emergency_kit(proof: AccessProof = "AccessProof") -> "Promise<EmergencyKit>"
+        |c| c.account().emergency_kit(proof);
+    /// `account().confirm_rotation_kit()`.
+    "confirmRotationKit" fn confirm_rotation_kit() -> "Promise<RotationProgress>"
+        |c| c.account().confirm_rotation_kit();
     /// `account().security_log()`.
     "securityLog" fn security_log() -> "Promise<SecurityEvent[]>"
         |c| c.account().security_log();

@@ -176,9 +176,13 @@ pub trait Onboarding: MaybeSend + MaybeSync {
     /// too and handed over the keys (`08` §7.1 steps 3–5): the device has
     /// joined and the vault is unlocked. On `false`, or if the user rejects
     /// on the existing device, the pairing is aborted with
-    /// `PairingMismatch` (the existing device gets
-    /// [`ClientEvent::PairingRejected`]); after 10 minutes with
-    /// `PairingExpired`.
+    /// `PairingMismatch`; this device drops what it may have received.
+    /// After 10 minutes the pairing fails with `PairingExpired`.
+    ///
+    /// A `false` here after the existing device confirmed comes too late
+    /// to stop the hand-over (`spec/protocol.md` §9.1 step 4): the
+    /// existing device gets [`ClientEvent::PairingRejected`] and must
+    /// treat the device it added as one that holds the keys.
     fn confirm_pairing(&self, id: PairingId, matches: bool) -> ApiFuture<'_, Status>;
 
     /// Logs in with the emergency kit and the master password when no other
@@ -186,9 +190,16 @@ pub trait Onboarding: MaybeSend + MaybeSync {
     /// `device` (`device_add_recovery`). A lost response to that append
     /// (a repeat gets `401` or `ChainConflict`) is resolved by the
     /// bootstrap check of `spec/api.md` §1.9, not reported: the device is
-    /// enrolled exactly once. Errors: `WrongPassword`, `InvalidInput`,
-    /// `ServerUntrusted` (`GenesisMismatch` for a bootstrap that withholds
-    /// the chain), connection errors.
+    /// enrolled exactly once.
+    ///
+    /// Only the kit of the account's current Account Secret Key opens it:
+    /// every key rotation makes a new one ([`Account::emergency_kit`]), and
+    /// a kit from before the latest rotation no longer opens the envelopes
+    /// (`spec/protocol.md` §8.1, §9.2). The client cannot tell such a kit
+    /// from a wrong password, so both give `WrongPassword` and count toward
+    /// the same pause. Errors: `WrongPassword`, `TooManyAttempts`,
+    /// `InvalidInput`, `ServerUntrusted` (`GenesisMismatch` for a bootstrap
+    /// that withholds the chain), connection errors.
     fn login_with_emergency_kit(
         &self,
         kit: SecretString,
@@ -202,10 +213,11 @@ pub trait Onboarding: MaybeSend + MaybeSync {
     ///
     /// On a device without account (`NoAccount`), `new_device` names the
     /// account (the emergency kit or its link) and this device, which is
-    /// enrolled. On a locked device the account pinned here is used; pass
-    /// `None` (a kit of another account gives `InvalidInput`). A new
-    /// device is enrolled exactly once, as in
-    /// [`Onboarding::login_with_emergency_kit`].
+    /// enrolled. The kit only names the account and its server here, so a
+    /// kit from before a key rotation does as well as the current one. On
+    /// a locked device the account pinned here is used; pass `None` (a kit
+    /// of another account gives `InvalidInput`). A new device is enrolled
+    /// exactly once, as in [`Onboarding::login_with_emergency_kit`].
     ///
     /// The code is not used up: it opens the recovery envelope, which
     /// keeps the same URK, until it is replaced
@@ -213,10 +225,20 @@ pub trait Onboarding: MaybeSend + MaybeSync {
     /// invalidates it (`spec/protocol.md` §4.4). Validity is the account's
     /// state on the server, not this device's: a code replaced, removed or
     /// rotated out on any device of the account gives `BadCredentials`
-    /// here, on a new device as on a locked one. Errors:
-    /// `BadCredentials` (wrong code, no valid recovery envelope),
-    /// `PasswordTooShort`, `InvalidInput`, `InvalidState` (unlocked),
-    /// `RateLimited`, `ServerUntrusted`, connection errors.
+    /// here, on a new device as on a locked one.
+    ///
+    /// Order of checks: input (`InvalidInput`, `InvalidState`,
+    /// `PasswordTooShort`) before anything is sent, so a short new password
+    /// is refused whatever the code; then the server (`Offline`,
+    /// `ServerUntrusted`, connection errors), then the code. Every attempt
+    /// at the code, right or wrong, counts toward the server's limit for
+    /// the account (`spec/api.md` §1.6): beyond it the answer is
+    /// `RateLimited` until the server's pause is over, also for the right
+    /// code. A successful login ends a suspension of PIN and passkey
+    /// unlock like a password unlock. Errors: `BadCredentials` (wrong code,
+    /// no valid recovery envelope), `PasswordTooShort`, `InvalidInput`,
+    /// `InvalidState` (unlocked), `RateLimited`, `Offline`,
+    /// `ServerUntrusted`, connection errors.
     fn login_with_recovery_code(
         &self,
         new_device: Option<NewDevice>,
@@ -270,7 +292,41 @@ pub trait Account: MaybeSend + MaybeSync {
     /// invalidates the recovery code (`spec/protocol.md` §4.4): afterwards
     /// [`Account::has_recovery_code`] is `false` until a new one is
     /// created.
+    ///
+    /// A rotation makes a new Account Secret Key, so it needs a new
+    /// emergency kit and the old one stops opening the account
+    /// (`spec/protocol.md` §8.1, §9.2). The rotation stays open until the
+    /// user confirms the new kit: the UI shows it
+    /// ([`Account::emergency_kit`]), tells the user to destroy the old kit
+    /// and the old recovery code, and calls
+    /// [`Account::confirm_rotation_kit`]. While a rotation is open, this
+    /// call resumes it instead of starting another, and the result has
+    /// `kit_confirmed: false`. A revocation that rotates
+    /// ([`Devices::revoke`]) opens a rotation the same way.
     fn rotate_keys(&self, proof: AccessProof) -> ApiFuture<'_, RotationProgress>;
+
+    /// The open key rotation, if any: one whose new kit the user has not
+    /// confirmed yet (also one started on another device of the account).
+    /// `None` when no rotation is open. The UI reminds the user at every
+    /// unlock while it is open (`spec/protocol.md` §8.1).
+    fn rotation_state(&self) -> ApiFuture<'_, Option<RotationProgress>>;
+
+    /// The account's current emergency kit (`08` §11): after a key
+    /// rotation the new one. Explicit and needs a proof of presence, like
+    /// [`Account::create_recovery_code`], because it contains the Account
+    /// Secret Key. Works on every unlocked device of the account. Errors:
+    /// `WrongPassword`, `WrongPin`, `PinUnavailable`,
+    /// `PlatformKeyUnavailable`, `TooManyAttempts`.
+    fn emergency_kit(&self, proof: AccessProof) -> ApiFuture<'_, EmergencyKit>;
+
+    /// The user confirms that the new kit of the open rotation is printed
+    /// or stored (`spec/protocol.md` §8.1): the rotation is finished and
+    /// the old Account Secret Key is discarded. Returns the progress with
+    /// `kit_confirmed: true`; afterwards [`Account::rotation_state`] is
+    /// `None`. Errors: `InvalidState` if no rotation is open or if this
+    /// device has not shown the new kit ([`Account::emergency_kit`]) since
+    /// the rotation, connection errors.
+    fn confirm_rotation_kit(&self) -> ApiFuture<'_, RotationProgress>;
 
     /// The user's security log, newest first.
     fn security_log(&self) -> ApiFuture<'_, Vec<SecurityEvent>>;
@@ -533,8 +589,16 @@ pub trait Devices: MaybeSend + MaybeSync {
     /// numbers match?". On `true` the keys are handed over and the new
     /// device is added to the account (`08` §7.1 steps 4–5); the result is
     /// the new device. On `false` the pairing is aborted on both devices
-    /// with `PairingMismatch`. Errors: `InvalidState` before the new device
+    /// with `PairingMismatch`; so is a `true` after the new device has
+    /// already rejected. Errors: `InvalidState` before the new device
     /// answered, `PairingExpired`, `NotFound`.
+    ///
+    /// If the new device rejects only after this `true`, the keys are
+    /// already handed over: this device gets
+    /// [`ClientEvent::PairingRejected`], and the added device stays in the
+    /// account. Removing it does not take back URK and ASK from whoever
+    /// sent the hello; the UI leads to [`Devices::revoke`] with
+    /// [`WasUnlocked::Yes`], which rotates the keys.
     fn confirm_pairing(&self, id: PairingId, matches: bool) -> ApiFuture<'_, Device>;
 
     /// Revokes another device; rotates keys unless it was surely locked.

@@ -37,7 +37,8 @@ pub(crate) struct Handover {
     pub items: BTreeMap<ItemId, ItemRecord>,
     pub settings: Settings,
     pub devices: Vec<Device>,
-    pub kit_key: String,
+    pub account_key: String,
+    pub kit_created_at: u64,
 }
 
 pub(crate) enum Answer {
@@ -128,10 +129,12 @@ pub(crate) fn safety_number(secret: &str) -> String {
         .join(" ")
 }
 
-/// The new device rejected the safety number. If the existing device had
-/// already confirmed and added it, the existing device learns it at once
-/// ([`ClientEvent::PairingRejected`]) and drops the device at its next call
-/// (`State::reconcile_pairings`).
+/// The new device rejected the safety number. Before the existing device
+/// confirmed, its confirmation then fails with `PairingMismatch`. After
+/// it, the existing device has already handed over URK and ASK to the
+/// holder of the hello (`spec/protocol.md` §9.1 step 4): it learns of the
+/// rejection ([`ClientEvent::PairingRejected`]) and keeps the device in
+/// its list, because removing it would not take the keys back.
 pub(crate) fn reject_by_new_device(secret: &str) {
     let mut boxes = mailboxes();
     let Some(m) = boxes.get_mut(secret) else {
@@ -141,11 +144,11 @@ pub(crate) fn reject_by_new_device(secret: &str) {
     if matches!(m.answer, Answer::Accepted(_))
         && let Some(hello) = &m.hello
     {
-        m.answer = Answer::Rejected;
         m.existing.publish(vec![ClientEvent::PairingRejected {
             id: m.pairing_id.clone(),
             device_id: hello.device_id.clone(),
         }]);
+        boxes.remove(secret);
     }
 }
 

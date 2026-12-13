@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use crate::{AccountId, ClientError, DeviceId};
+use crate::{AccountId, ClientError, DeviceId, DevicePlatform};
 
 /// What the server does from now on (see [`FakeServer::set`]). One
 /// condition holds at a time; [`ServerCondition::Honest`] ends the others.
@@ -84,6 +84,35 @@ pub(crate) enum EnrollAnswer {
     ChainConflict,
 }
 
+/// A device an Enroll append added (`device_add_recovery`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Enrolled {
+    pub id: DeviceId,
+    pub name: String,
+    pub platform: DevicePlatform,
+}
+
+/// The Account Secret Key generations of one account (`spec/protocol.md`
+/// §8.1: every rotation makes a new ASK).
+#[derive(Clone, Debug, Default)]
+struct Kits {
+    /// The kit text of the current ASK.
+    current: String,
+    /// When the current ASK was made.
+    created_at: u64,
+    /// Normalised keys of earlier generations: such a kit no longer opens
+    /// the account (§9.2 "Rollback limit").
+    retired: Vec<String>,
+    /// A rotation whose new kit the user has not confirmed yet (§8.1:
+    /// the old ASK is kept until then).
+    open: bool,
+}
+
+/// Identity logins (`auth/identity-challenge`, `auth/identity`) are
+/// limited to this many per account and source within a minute
+/// (`spec/api.md` §1.6).
+const IDENTITY_PER_MINUTE: u32 = 10;
+
 #[derive(Debug, Default)]
 struct Inner {
     condition: ServerCondition,
@@ -92,23 +121,34 @@ struct Inner {
     /// Consumed invitations: token → (request id, account id). The real
     /// server keeps `H(request body)`; the fake's request id stands for it.
     invites: BTreeMap<String, (u64, AccountId)>,
-    /// Devices added by Enroll appends.
-    enrolled: BTreeSet<DeviceId>,
+    /// The Enroll entries in the chain, in order. A server that appended
+    /// one device twice would show it twice here.
+    enrolled: Vec<Enrolled>,
     /// Enroll tokens spent by an append.
     spent: BTreeSet<u64>,
     /// The valid recovery code per account (keyed by the account's
-    /// normalised kit key), once a device of this server changed it: the
-    /// code of the latest `recovery_set` after the latest
+    /// normalised first kit key), once a device of this server changed it:
+    /// the code of the latest `recovery_set` after the latest
     /// `identity_rotate`, `None` after a `recovery_revoke` or a rotation
     /// (`spec/protocol.md` §4.4). An account without entry still has the
     /// code it was created with.
     recovery: BTreeMap<String, Option<String>>,
+    /// ASK generations per account (same key), once a device rotated.
+    kits: BTreeMap<String, Kits>,
+    /// Identity-login attempts per account in the current minute: window
+    /// start and count.
+    identity: BTreeMap<String, (u64, u32)>,
 }
 
 /// The server one or more fakes talk to (cheap to clone; clones share it).
 #[derive(Clone, Debug, Default)]
 pub struct FakeServer {
     inner: Arc<Mutex<Inner>>,
+}
+
+/// A kit key without dashes, upper case.
+pub(crate) fn normalise(key: &str) -> String {
+    key.replace('-', "").to_ascii_uppercase()
 }
 
 impl FakeServer {
@@ -138,8 +178,29 @@ impl FakeServer {
         self.lock().condition
     }
 
-    pub(crate) fn token_epoch(&self) -> u64 {
+    /// A device authenticates (`auth/challenge`, `auth/device`) and gets a
+    /// session token, valid until the server drops its tokens. These
+    /// endpoints are limited per (device, source) pair only, so a busy
+    /// source does not reach them (`spec/api.md` §1.6).
+    pub(crate) fn authenticate(&self) -> u64 {
         self.lock().token_epoch
+    }
+
+    /// A request with the session token got at `epoch`: refused with `401`
+    /// once the server dropped it, or with `429` while someone at the same
+    /// source keeps the failure bucket full. A valid token is never
+    /// refused by a per-source limit.
+    pub(crate) fn check_token(&self, epoch: u64) -> Result<(), ClientError> {
+        let s = self.lock();
+        if epoch == s.token_epoch {
+            Ok(())
+        } else if s.condition == ServerCondition::DroppedTokensBusySource {
+            Err(ClientError::RateLimited {
+                retry_after_secs: 60,
+            })
+        } else {
+            Err(ClientError::SessionExpired)
+        }
     }
 
     /// Ends a condition that the client's request resolved.
@@ -165,17 +226,20 @@ impl FakeServer {
 
     /// `POST /v1/accounts` (`spec/api.md` §2.2, §1.9): consumes the
     /// invitation for `request`; a repeat of the same request gets the
-    /// same account again, any other request `InviteUsed`.
+    /// same account again, any other request `InviteUsed`. `Ok(None)`: the
+    /// server applied the request but its response was lost (or the
+    /// client's repeat raced it); the client repeats the identical
+    /// request.
     pub(crate) fn create_account(
         &self,
         token: &str,
         request: u64,
         account: &AccountId,
-    ) -> Result<AccountId, ClientError> {
+    ) -> Result<Option<AccountId>, ClientError> {
         let mut s = self.lock();
         if let Some((first, id)) = s.invites.get(token) {
             return if *first == request {
-                Ok(id.clone())
+                Ok(Some(id.clone()))
             } else {
                 Err(ClientError::InviteUsed)
             };
@@ -183,7 +247,14 @@ impl FakeServer {
         match token {
             t if t.starts_with("FAKEINVITEVALID") => {
                 s.invites.insert(t.to_owned(), (request, account.clone()));
-                Ok(account.clone())
+                if matches!(
+                    s.condition,
+                    ServerCondition::LoseNextResponse | ServerCondition::RacingRepeat
+                ) {
+                    s.condition = ServerCondition::Honest;
+                    return Ok(None);
+                }
+                Ok(Some(account.clone()))
             }
             t if t.starts_with("FAKEINVITEUSED") => Err(ClientError::InviteUsed),
             _ => Err(ClientError::InviteInvalid),
@@ -192,15 +263,17 @@ impl FakeServer {
 
     /// An Enroll append (`device_add_recovery`) with `token`. `raced`: the
     /// request passed authentication before an earlier one was applied.
-    pub(crate) fn enroll_append(&self, token: u64, device: &DeviceId, raced: bool) -> EnrollAnswer {
+    /// A device id already in the chain is refused (a reused device id
+    /// breaks the chain rules, `UntrustedReason::ChainDeviceReused`).
+    pub(crate) fn enroll_append(&self, token: u64, device: &Enrolled, raced: bool) -> EnrollAnswer {
         let mut s = self.lock();
         if !raced && s.spent.contains(&token) {
             return EnrollAnswer::Unauthorized;
         }
-        if s.enrolled.contains(device) {
+        if s.enrolled.iter().any(|e| e.id == device.id) {
             return EnrollAnswer::ChainConflict;
         }
-        s.enrolled.insert(device.clone());
+        s.enrolled.push(device.clone());
         s.spent.insert(token);
         EnrollAnswer::Appended
     }
@@ -208,7 +281,12 @@ impl FakeServer {
     /// Whether the chain holds the Enroll entry of `device` (the bootstrap
     /// check of `spec/api.md` §1.9).
     pub(crate) fn has_enrolled(&self, device: &DeviceId) -> bool {
-        self.lock().enrolled.contains(device)
+        self.lock().enrolled.iter().any(|e| &e.id == device)
+    }
+
+    /// The Enroll entries in the chain, in order.
+    pub(crate) fn enrolled(&self) -> Vec<Enrolled> {
+        self.lock().enrolled.clone()
     }
 
     /// The recovery code valid for `account` if a device changed it on
@@ -222,5 +300,73 @@ impl FakeServer {
     /// `identity_rotate`.
     pub(crate) fn set_recovery_code(&self, account: &str, code: Option<String>) {
         self.lock().recovery.insert(account.to_owned(), code);
+    }
+
+    /// The current kit text and its creation time of `account`, if a
+    /// device rotated its keys on this server.
+    pub(crate) fn current_kit(&self, account: &str) -> Option<(String, u64)> {
+        self.lock()
+            .kits
+            .get(account)
+            .map(|k| (k.current.clone(), k.created_at))
+    }
+
+    /// The account a kit belongs to and whether it is the current
+    /// generation, among accounts that rotated on this server.
+    pub(crate) fn find_kit(&self, kit: &str) -> Option<(String, bool)> {
+        let kit = normalise(kit);
+        self.lock().kits.iter().find_map(|(account, k)| {
+            if normalise(&k.current) == kit {
+                Some((account.clone(), true))
+            } else {
+                k.retired.contains(&kit).then(|| (account.clone(), false))
+            }
+        })
+    }
+
+    /// `PUT /v1/account/rekey`: the account's ASK changes from `old` to
+    /// `new` (kit texts); the old kit is retired and the rotation stays
+    /// open until its new kit is confirmed. The recovery code is dropped
+    /// with it (`spec/protocol.md` §4.4).
+    pub(crate) fn rotate(&self, account: &str, old: &str, new: String, now: u64) {
+        let mut s = self.lock();
+        s.recovery.insert(account.to_owned(), None);
+        let k = s.kits.entry(account.to_owned()).or_default();
+        k.retired.push(normalise(old));
+        k.current = new;
+        k.created_at = now;
+        k.open = true;
+    }
+
+    /// Whether a rotation of `account` waits for its new kit.
+    pub(crate) fn rotation_open(&self, account: &str) -> bool {
+        self.lock().kits.get(account).is_some_and(|k| k.open)
+    }
+
+    /// `rotation_end` after the new kit was confirmed.
+    pub(crate) fn close_rotation(&self, account: &str) {
+        if let Some(k) = self.lock().kits.get_mut(account) {
+            k.open = false;
+        }
+    }
+
+    /// One identity-login attempt for `account` at `now`. Every attempt
+    /// counts, whatever its outcome; more than ten within a minute get
+    /// `429` until the minute is over (`spec/api.md` §1.6; the real
+    /// server's exponential lock-out up to 15 minutes is not modelled).
+    pub(crate) fn identity_attempt(&self, account: &str, now: u64) -> Result<(), ClientError> {
+        let mut s = self.lock();
+        let entry = s.identity.entry(account.to_owned()).or_insert((now, 0));
+        if now.saturating_sub(entry.0) >= 60 {
+            *entry = (now, 0);
+        }
+        entry.1 = entry.1.saturating_add(1);
+        if entry.1 > IDENTITY_PER_MINUTE {
+            let left = 60u64.saturating_sub(now.saturating_sub(entry.0)).max(1);
+            return Err(ClientError::RateLimited {
+                retry_after_secs: u32::try_from(left).unwrap_or(60),
+            });
+        }
+        Ok(())
     }
 }

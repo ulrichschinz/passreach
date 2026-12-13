@@ -6,7 +6,8 @@
 
 use pr_client::{
     AccessProof, Client, ClientError, ClientEvent, DeviceInfo, DevicePlatform, ListFilter,
-    LockState, NewDevice, PairingSession, SecretString, SecurityEventKind,
+    LockState, NewDevice, PairingSession, SecretString, SecurityEventKind, TimeoutAction,
+    WasUnlocked,
 };
 
 use crate::{block_on, device, fixture, unlocked};
@@ -270,21 +271,20 @@ fn a_mismatch_on_either_device_aborts_the_pairing() {
     );
 }
 
-/// The existing device confirmed first; then the new device says no.
+/// The existing device confirmed first; then the new device says no. The
+/// keys went out with the existing device's confirmation
+/// (`spec/protocol.md` §9.1 step 4), so the pairing is not undone: the
+/// added device stays until it is revoked with a key rotation.
 #[test]
-fn a_late_no_on_the_new_device_removes_the_added_device() {
-    let existing = unlocked();
-    let new = fixture().fresh();
+fn a_late_no_on_the_new_device_leaves_a_device_to_revoke_with_rotation() {
+    let f = fixture();
+    let existing = f.sample();
+    block_on(existing.unlock_with_password(SecretString::from(f.password()))).unwrap();
+    let new = f.fresh();
     let mut events = existing.events();
     let offer = block_on(existing.devices().start_pairing()).unwrap();
     let session = answer(&*new, &offer.link).unwrap();
     let added = block_on(existing.devices().confirm_pairing(offer.id.clone(), true)).unwrap();
-    assert!(
-        block_on(existing.devices().list())
-            .unwrap()
-            .iter()
-            .any(|d| d.id == added.id)
-    );
     assert_eq!(
         block_on(new.onboarding().confirm_pairing(session.id, false)).unwrap_err(),
         ClientError::PairingMismatch
@@ -301,8 +301,28 @@ fn a_late_no_on_the_new_device_removes_the_added_device() {
         block_on(existing.devices().list())
             .unwrap()
             .iter()
-            .all(|d| d.id != added.id),
-        "and does not keep the device"
+            .any(|d| d.id == added.id && !d.revoked),
+        "the device is not silently dropped: it may hold the keys"
+    );
+    // Revoking it with "it was unlocked" rotates the keys: a new kit.
+    let proof = || AccessProof::Password(SecretString::from(f.password()));
+    let old_kit = block_on(existing.account().emergency_kit(proof())).unwrap();
+    let outcome = block_on(
+        existing
+            .devices()
+            .revoke(added.id.clone(), WasUnlocked::Yes),
+    )
+    .unwrap();
+    assert!(outcome.rotation_started);
+    assert!(
+        block_on(existing.account().rotation_state())
+            .unwrap()
+            .is_some()
+    );
+    let new_kit = block_on(existing.account().emergency_kit(proof())).unwrap();
+    assert_ne!(
+        key_of(new_kit.secret_key.expose()),
+        key_of(old_kit.secret_key.expose())
     );
 }
 
@@ -538,16 +558,17 @@ fn a_recovery_code_stays_valid_after_use_until_a_rotation() {
 #[test]
 fn an_old_recovery_code_does_not_open_the_account_on_a_new_device() {
     let new_pw = "a brand new master password";
-    let on_new_device = |f: &dyn crate::Fixture, code: &str| {
+    let with_kit = |f: &dyn crate::Fixture, kit: &str, code: &str| {
         block_on(f.fresh().onboarding().login_with_recovery_code(
             Some(NewDevice {
-                kit: SecretString::from(f.kit()),
+                kit: SecretString::from(kit),
                 device: device("Borrowed laptop"),
             }),
             SecretString::from(code),
             SecretString::from(new_pw),
         ))
     };
+    let on_new_device = |f: &dyn crate::Fixture, code: &str| with_kit(f, f.kit(), code);
     let device_a = |f: &dyn crate::Fixture| {
         let a = f.sample();
         block_on(a.unlock_with_password(SecretString::from(f.password()))).unwrap();
@@ -569,12 +590,14 @@ fn an_old_recovery_code_does_not_open_the_account_on_a_new_device() {
         "a removed code"
     );
 
-    // Rotated out on device A.
+    // Rotated out on device A. The new kit names the account; the code
+    // from before the rotation does not open it.
     let f = fixture();
     let a = device_a(&*f);
     block_on(a.account().rotate_keys(proof(&*f))).unwrap();
+    let kit = block_on(a.account().emergency_kit(proof(&*f))).unwrap();
     assert_eq!(
-        on_new_device(&*f, f.recovery_code()).unwrap_err(),
+        with_kit(&*f, kit.secret_key.expose(), f.recovery_code()).unwrap_err(),
         ClientError::BadCredentials,
         "a code from before a rotation"
     );
@@ -609,4 +632,227 @@ fn an_old_recovery_code_does_not_open_the_account_on_a_new_device() {
     .unwrap();
     assert!(st.is_unlocked());
     assert!(block_on(b.account().has_recovery_code()).unwrap());
+}
+
+/// A kit key without dashes, upper case: kits compare by key.
+fn key_of(kit: &str) -> String {
+    kit.replace('-', "").to_ascii_uppercase()
+}
+
+/// `spec/protocol.md` §8.1 and §9.2: every rotation makes a new Account
+/// Secret Key, so the old kit stops opening the account; the rotation
+/// stays open until the user confirmed the new kit, which they must see
+/// first.
+#[test]
+fn a_key_rotation_replaces_the_emergency_kit() {
+    let f = fixture();
+    let a = f.sample();
+    block_on(a.unlock_with_password(SecretString::from(f.password()))).unwrap();
+    let proof = || AccessProof::Password(SecretString::from(f.password()));
+    let kit_login = |kit: &str| {
+        let n = f.fresh();
+        let r = block_on(n.onboarding().login_with_emergency_kit(
+            SecretString::from(kit),
+            SecretString::from(f.password()),
+            device("Spare laptop"),
+        ));
+        (r, n.status().lock)
+    };
+
+    let old = block_on(a.account().emergency_kit(proof())).unwrap();
+    assert_eq!(key_of(old.secret_key.expose()), key_of(f.kit()));
+    assert!(
+        format!("{old:?}").contains("hidden"),
+        "the kit's key never shows in Debug"
+    );
+    assert!(matches!(
+        block_on(
+            a.account()
+                .emergency_kit(AccessProof::Password(SecretString::from("not it")))
+        ),
+        Err(ClientError::WrongPassword { .. })
+    ));
+    assert_eq!(block_on(a.account().rotation_state()).unwrap(), None);
+    assert!(matches!(
+        block_on(a.account().confirm_rotation_kit()),
+        Err(ClientError::InvalidState { .. })
+    ));
+
+    let progress = block_on(a.account().rotate_keys(proof())).unwrap();
+    assert!(!progress.kit_confirmed);
+    let open = block_on(a.account().rotation_state()).unwrap().unwrap();
+    assert!(!open.kit_confirmed);
+    // Resuming an open rotation makes no second new kit.
+    assert!(
+        !block_on(a.account().rotate_keys(proof()))
+            .unwrap()
+            .kit_confirmed
+    );
+    assert!(
+        matches!(
+            block_on(a.account().confirm_rotation_kit()),
+            Err(ClientError::InvalidState { .. })
+        ),
+        "the new kit must be shown before it is confirmed"
+    );
+
+    let new = block_on(a.account().emergency_kit(proof())).unwrap();
+    assert_ne!(
+        key_of(new.secret_key.expose()),
+        key_of(old.secret_key.expose())
+    );
+    assert_eq!(new.account_id, old.account_id);
+    assert_eq!(new.genesis_hash, old.genesis_hash);
+    assert_eq!(new.server_urls, old.server_urls);
+    assert!(
+        key_of(new.link.expose()).contains(&key_of(new.secret_key.expose())),
+        "the QR link carries the new key"
+    );
+    assert_eq!(
+        key_of(
+            block_on(a.account().emergency_kit(proof()))
+                .unwrap()
+                .secret_key
+                .expose()
+        ),
+        key_of(new.secret_key.expose()),
+        "resuming did not replace the new kit"
+    );
+
+    // The old kit no longer opens the account; the client cannot tell it
+    // from a wrong password.
+    let (old_login, lock) = kit_login(f.kit());
+    assert!(
+        matches!(old_login, Err(ClientError::WrongPassword { .. })),
+        "{old_login:?}"
+    );
+    assert_eq!(lock, LockState::NoAccount);
+    let (new_login, _) = kit_login(new.secret_key.expose());
+    assert!(new_login.unwrap().is_unlocked());
+    let (link_login, _) = kit_login(new.link.expose());
+    assert!(link_login.unwrap().is_unlocked(), "the kit link works too");
+
+    // Another device of the account sees the open rotation and the same
+    // new kit.
+    let b = f.sample();
+    block_on(b.unlock_with_password(SecretString::from(f.password()))).unwrap();
+    assert!(block_on(b.account().rotation_state()).unwrap().is_some());
+
+    let done = block_on(a.account().confirm_rotation_kit()).unwrap();
+    assert!(done.kit_confirmed);
+    assert_eq!(block_on(a.account().rotation_state()).unwrap(), None);
+    assert_eq!(block_on(b.account().rotation_state()).unwrap(), None);
+    assert!(matches!(
+        block_on(a.account().confirm_rotation_kit()),
+        Err(ClientError::InvalidState { .. })
+    ));
+    let (still_old, _) = kit_login(f.kit());
+    assert!(matches!(still_old, Err(ClientError::WrongPassword { .. })));
+}
+
+/// Input is checked before anything is sent: a short new password is
+/// refused whatever the code (`Onboarding::login_with_recovery_code`).
+#[test]
+fn a_short_new_password_is_refused_before_the_code_is_tried() {
+    let f = fixture();
+    for (code, locked) in [
+        (f.recovery_code(), false),
+        ("WRONG-CODE", false),
+        (f.recovery_code(), true),
+        ("WRONG-CODE", true),
+    ] {
+        let c = if locked { f.sample() } else { f.fresh() };
+        let new_device = (!locked).then(|| NewDevice {
+            kit: SecretString::from(f.kit()),
+            device: device("Borrowed laptop"),
+        });
+        let err = block_on(c.onboarding().login_with_recovery_code(
+            new_device,
+            SecretString::from(code),
+            SecretString::from("short"),
+        ))
+        .unwrap_err();
+        assert!(
+            matches!(err, ClientError::PasswordTooShort { min } if min >= 8),
+            "{code}, locked {locked}: {err:?}"
+        );
+        assert!(!c.status().is_unlocked());
+    }
+    // The code still works afterwards: nothing was spent or counted.
+    let c = f.sample();
+    block_on(c.onboarding().login_with_recovery_code(
+        None,
+        SecretString::from(f.recovery_code()),
+        SecretString::from("a brand new master password"),
+    ))
+    .unwrap();
+}
+
+/// Like a password unlock, a recovery login ends the suspension of PIN
+/// and passkey unlock after an idle lock with `LockRequirePassword`.
+#[test]
+fn a_recovery_login_ends_the_suspension_of_quick_unlock() {
+    let f = fixture();
+    let c = f.sample();
+    block_on(c.unlock_with_password(SecretString::from(f.password()))).unwrap();
+    block_on(c.account().set_pin(SecretString::from("135790"))).unwrap();
+    let mut s = block_on(c.settings().get()).unwrap();
+    s.timeout_action = TimeoutAction::LockRequirePassword;
+    let timeout = u64::from(s.lock_timeout_secs);
+    block_on(c.settings().set(s)).unwrap();
+    f.advance(timeout);
+    assert_eq!(c.status().lock, LockState::Locked);
+    assert!(!block_on(c.account().unlock_methods()).unwrap().pin);
+    block_on(c.onboarding().login_with_recovery_code(
+        None,
+        SecretString::from(f.recovery_code()),
+        SecretString::from("a brand new master password"),
+    ))
+    .unwrap();
+    assert!(block_on(c.account().unlock_methods()).unwrap().pin);
+    block_on(c.lock()).unwrap();
+    block_on(c.unlock_with_pin(SecretString::from("135790"))).unwrap();
+}
+
+/// Every attempt at a recovery code counts toward the server's limit for
+/// the account (`spec/api.md` §1.6: 10 per minute, then a pause of up to
+/// 15 minutes): beyond it even the right code gets `RateLimited`.
+#[test]
+fn recovery_code_attempts_are_rate_limited() {
+    let f = fixture();
+    let c = f.sample();
+    let attempt = |code: &str| {
+        block_on(c.onboarding().login_with_recovery_code(
+            None,
+            SecretString::from(code),
+            SecretString::from("a brand new master password"),
+        ))
+    };
+    let mut answers = Vec::new();
+    for i in 0..30 {
+        let r = attempt(&format!("WRONG-{i:05}"));
+        let limited = matches!(r, Err(ClientError::RateLimited { .. }));
+        answers.push(r.unwrap_err());
+        if limited {
+            break;
+        }
+    }
+    let first_limit = answers
+        .iter()
+        .position(|e| matches!(e, ClientError::RateLimited { .. }))
+        .expect("the server limits wrong codes");
+    assert!(first_limit >= 3, "a few typos are allowed: {answers:?}");
+    assert!(
+        answers[..first_limit]
+            .iter()
+            .all(|e| *e == ClientError::BadCredentials)
+    );
+    match attempt(f.recovery_code()) {
+        Err(ClientError::RateLimited { retry_after_secs }) => assert!(retry_after_secs > 0),
+        other => panic!("the right code during the pause: {other:?}"),
+    }
+    assert_eq!(c.status().lock, LockState::Locked);
+    // After the longest pause the right code works.
+    f.advance(15 * 60);
+    assert!(attempt(f.recovery_code()).unwrap().is_unlocked());
 }

@@ -222,6 +222,29 @@ fn logins_refuse_a_bootstrap_that_withholds_the_chain() {
 }
 
 #[test]
+fn a_recovery_login_is_refused_while_the_server_is_untrusted() {
+    // The untrusted state outlives lock and a server that answers again;
+    // a recovery login on that device sends nothing it would trust.
+    let f = fixture();
+    let c = synced(&*f);
+    f.advance(60);
+    f.server(ServerCondition::WithholdsCommits);
+    sync(&*c).unwrap_err();
+    block_on(c.lock()).unwrap();
+    f.server(ServerCondition::Honest);
+    assert_eq!(
+        block_on(c.onboarding().login_with_recovery_code(
+            None,
+            SecretString::from(f.recovery_code()),
+            SecretString::from("a brand new master password"),
+        ))
+        .unwrap_err(),
+        untrusted(UntrustedReason::CommitGap)
+    );
+    assert_eq!(c.status().lock, LockState::Locked);
+}
+
+#[test]
 fn a_dropped_session_token_is_replaced_also_behind_a_busy_source() {
     let f = fixture();
     let c = synced(&*f);

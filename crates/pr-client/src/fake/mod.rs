@@ -139,14 +139,19 @@ pub(crate) struct State {
     pub events: Vec<ClientEvent>,
     pub confirmations: Vec<autofill::Issued>,
     pub import_plans: Vec<PlannedImport>,
-    /// The Account Secret Key of the account on this device (kit text).
-    pub kit_key: String,
+    /// The account's first Account Secret Key (kit text): the fake
+    /// server's handle for the account. The current kit can differ after a
+    /// rotation (the server keeps it).
+    pub account_key: String,
+    /// When the first ASK was made.
+    pub kit_created_at: u64,
+    /// The normalised kit key last shown on this device
+    /// ([`crate::Account::emergency_kit`]); a rotation's new kit must be
+    /// shown before it can be confirmed.
+    pub kit_shown: Option<String>,
     /// PIN and passkey unlock are off until the next password unlock
     /// (`TimeoutAction::LockRequirePassword`).
     pub quick_unlock_suspended: bool,
-    /// Pairings this (existing) device confirmed whose new device has not
-    /// joined yet: mailbox secret and the device added for it.
-    pub handed_over: Vec<(String, DeviceId)>,
     /// The server this fake talks to (its own unless shared,
     /// [`FakeClient::with_server`]).
     pub server: FakeServer,
@@ -201,8 +206,9 @@ impl State {
             events: Vec::new(),
             confirmations: Vec::new(),
             import_plans: Vec::new(),
-            kit_key: String::new(),
-            handed_over: Vec::new(),
+            account_key: String::new(),
+            kit_created_at: sample::START,
+            kit_shown: None,
             quick_unlock_suspended: false,
             server: FakeServer::new(),
             token_epoch: 0,
@@ -233,7 +239,9 @@ impl State {
             .map(|s| (*s).to_owned())
             .collect();
         self.password = password.to_owned();
-        self.kit_key = FakeClient::EMERGENCY_KIT.to_owned();
+        self.account_key = FakeClient::EMERGENCY_KIT.to_owned();
+        self.kit_created_at = sample::START;
+        self.kit_shown = None;
         self.devices = vec![Device {
             id: this,
             name: device.name.trim().to_owned(),
@@ -366,29 +374,6 @@ impl State {
             self.outbox_deletes = self.outbox_deletes.saturating_add(count(old.len()));
             self.items_changed(old);
         }
-    }
-
-    /// Drops devices added for pairings whose new device rejected the
-    /// safety number afterwards, and forgets pairings whose new device
-    /// joined (its mailbox is gone).
-    pub fn reconcile_pairings(&mut self) {
-        if self.handed_over.is_empty() {
-            return;
-        }
-        let mut boxes = relay::mailboxes();
-        let mut rejected = Vec::new();
-        self.handed_over
-            .retain(|(secret, device)| match boxes.get(secret) {
-                None => false,
-                Some(m) if m.new_rejected => {
-                    rejected.push(device.clone());
-                    boxes.remove(secret);
-                    false
-                }
-                Some(_) => true,
-            });
-        drop(boxes);
-        self.devices.retain(|d| !rejected.contains(&d.id));
     }
 
     pub fn do_lock(&mut self, reason: LockReason) {
@@ -637,7 +622,7 @@ impl FakeClient {
     pub fn with_server(self, server: FakeServer) -> Self {
         {
             let mut s = self.lock_state();
-            s.token_epoch = server.token_epoch();
+            s.token_epoch = server.authenticate();
             s.server = server;
         }
         self
@@ -697,7 +682,6 @@ impl FakeClient {
                 }
             }
             let before = s.status();
-            s.reconcile_pairings();
             let result = match s.fail_next.take().filter(|_| fail) {
                 Some(err) => Err(err),
                 None => f(&mut s),

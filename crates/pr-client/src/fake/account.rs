@@ -4,7 +4,8 @@
 //! `Onboarding`, `Account`, `SyncApi`, `Devices` and `Sharing` of the fake.
 
 use crate::fake::data::ItemData;
-use crate::fake::server::{EnrollAnswer, unique};
+use crate::fake::sample::Rng;
+use crate::fake::server::{EnrollAnswer, Enrolled, normalise, unique};
 use crate::fake::{
     FakeClient, Pairing, PairingRole, REPROMPT_WINDOW, ServerCondition, State, count, prx, relay,
 };
@@ -63,29 +64,56 @@ fn kit_key(kit: &str) -> String {
         .strip_prefix("passreach:kit?")
         .and_then(|q| q.split('&').find_map(|p| p.strip_prefix("k=")))
         .unwrap_or(kit.trim());
-    key.replace('-', "").to_ascii_uppercase()
+    normalise(key)
 }
 
-/// Whether `kit` is the kit of the account whose key is `key`.
-fn is_kit_of(kit: &str, key: &str) -> bool {
-    kit_key(kit) == kit_key(key)
+/// The server's handle for the sample account: its first kit key.
+fn sample_account() -> String {
+    normalise(FakeClient::EMERGENCY_KIT)
 }
 
-/// The recovery code the server holds as valid for the account whose kit
-/// is `kit` (`spec/protocol.md` §4.4): shared by every device of that
-/// server, so a code removed, replaced or rotated out on one device no
-/// longer opens the account on any other. The sample account starts with
+/// The server's handle for this device's account: the account's first kit
+/// key, normalised (a stand-in for the `account_id` the kit carries).
+fn account_of(s: &State) -> String {
+    normalise(&s.account_key)
+}
+
+/// The current kit of this device's account (text form) and when its ASK
+/// was made: the account's first kit until a rotation replaced it.
+fn current_kit(s: &State) -> (String, u64) {
+    s.server
+        .current_kit(&account_of(s))
+        .unwrap_or_else(|| (s.account_key.clone(), s.kit_created_at))
+}
+
+/// The account a kit belongs to and whether it is the current generation
+/// (`spec/protocol.md` §8.1: every rotation makes a new ASK, and a kit of
+/// an older one no longer opens the account). `None`: no account known
+/// here.
+fn resolve_kit(s: &State, kit: &str) -> Option<(String, bool)> {
+    let key = kit_key(kit);
+    if let Some(found) = s.server.find_kit(&key) {
+        return Some(found);
+    }
+    let own = (s.lock != LockState::NoAccount).then(|| account_of(s));
+    (key == sample_account() || Some(&key) == own.as_ref()).then_some((key, true))
+}
+
+/// The recovery code the server holds as valid for `account`
+/// (`spec/protocol.md` §4.4): shared by every device of that server, so a
+/// code removed, replaced or rotated out on one device no longer opens the
+/// account on any other. The sample account starts with
 /// [`FakeClient::RECOVERY_CODE`]; a new account starts without one.
-fn valid_recovery_code(s: &State, kit: &str) -> Option<String> {
-    s.server.recovery_code(&kit_key(kit)).unwrap_or_else(|| {
-        is_kit_of(kit, FakeClient::EMERGENCY_KIT).then(|| FakeClient::RECOVERY_CODE.to_owned())
+fn valid_recovery_code(s: &State, account: &str) -> Option<String> {
+    s.server.recovery_code(account).unwrap_or_else(|| {
+        (account == sample_account()).then(|| FakeClient::RECOVERY_CODE.to_owned())
     })
 }
 
 /// Records on the server the recovery code now valid for this device's
-/// account (`None`: `recovery_revoke` or `identity_rotate`).
+/// account (`None`: `recovery_revoke`).
 fn set_recovery_code(s: &State, code: Option<String>) {
-    s.server.set_recovery_code(&kit_key(&s.kit_key), code);
+    s.server.set_recovery_code(&account_of(s), code);
 }
 
 /// Whether `text` is 52 Base32 characters (32 bytes, ADR 0104).
@@ -159,7 +187,10 @@ fn fingerprint_of(server_id: &str) -> Vec<String> {
 
 /// A random Account Secret Key in kit text form (13 groups of 4).
 fn new_kit_key(s: &mut State) -> String {
-    let text = s.rng.text(b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567", 52);
+    // Mixed with a process-wide counter: fakes of one seed share the rng
+    // sequence, but two ASKs are never the same.
+    let mut rng = Rng(s.rng.next() ^ unique().wrapping_mul(0x9E37_79B9_7F4A_7C15));
+    let text = rng.text(b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567", 52);
     text.as_bytes()
         .chunks(4)
         .map(|c| String::from_utf8_lossy(c).into_owned())
@@ -220,24 +251,22 @@ pub(crate) fn check_server(s: &mut State) -> ClientResult<()> {
         }
         _ => {}
     }
-    reauthenticate_if_dropped(s);
-    Ok(())
+    authenticated(s)
 }
 
-/// A session token the server dropped early gets `401`, or `429` while
-/// someone at the same source keeps the failure bucket full. Either way
-/// the client, below its own per-device limit, discards the token and
-/// authenticates again with its device key, once, before it retries
-/// (`spec/api.md` §1.6). A valid token is never refused by a per-source
-/// limit, so `BusySource` alone changes nothing.
-fn reauthenticate_if_dropped(s: &mut State) {
-    let epoch = s.server.token_epoch();
-    if s.token_epoch != epoch {
-        // The server's `401` (or `429`) reaches no caller: `auth/challenge`
-        // and `auth/device` are limited only per (device, source) pair, so
-        // the failure bucket does not reach them and the new token works.
-        s.token_epoch = epoch;
+/// A request with the session token. A token the server dropped early
+/// gets `401`, or `429` while someone at the same source keeps the failure
+/// bucket full. Either way the client, below its own per-device limit,
+/// discards the token and authenticates again with its device key, once,
+/// before it retries (`spec/api.md` §1.6); neither answer is reported.
+/// `auth/challenge` and `auth/device` are limited only per (device,
+/// source) pair, so the failure bucket does not reach them.
+fn authenticated(s: &mut State) -> ClientResult<()> {
+    if let Err(first) = s.server.check_token(s.token_epoch) {
+        s.token_epoch = s.server.authenticate();
+        s.server.check_token(s.token_epoch).map_err(|_| first)?;
     }
+    Ok(())
 }
 
 /// Makes the server untrusted for `reason` and returns the error.
@@ -308,23 +337,90 @@ fn bootstrap(s: &mut State, from_genesis: bool) -> ClientResult<()> {
 /// own entry. Found: it is enrolled and authenticates with the new device
 /// key. Not found: it appends again with the same device keys. Never a
 /// second device.
-fn enroll(s: &mut State, device: &DeviceId) {
+fn enroll(s: &mut State) {
+    // A new device has fresh device keys: a fresh `device_id`, also among
+    // fakes of one seed.
+    let mut id: [u8; 16] = s.rng.bytes();
+    for (b, u) in id.iter_mut().zip(unique().to_le_bytes()) {
+        *b ^= u;
+    }
+    let me = DeviceId::from_bytes(id);
+    let (name, platform) = s
+        .devices
+        .iter()
+        .find(|d| d.this_device)
+        .map(|d| (d.name.clone(), d.platform))
+        .unwrap_or_else(|| {
+            let d = FakeClient::this_device_info();
+            (d.name, d.platform)
+        });
+    if let Some(a) = s.account.as_mut() {
+        a.device_id = me.clone();
+    }
+    let device = Enrolled {
+        id: me.clone(),
+        name,
+        platform,
+    };
     let token = unique();
     let lost = s.server.take_lost();
-    let mut answer = s.server.enroll_append(token, device, false);
+    let mut answer = s.server.enroll_append(token, &device, false);
     match lost {
         Some(ServerCondition::LoseNextResponse) => {
-            answer = s.server.enroll_append(token, device, false);
+            answer = s.server.enroll_append(token, &device, false);
         }
         Some(ServerCondition::RacingRepeat) => {
-            answer = s.server.enroll_append(token, device, true);
+            answer = s.server.enroll_append(token, &device, true);
         }
         _ => {}
     }
-    if answer != EnrollAnswer::Appended && !s.server.has_enrolled(device) {
+    if answer != EnrollAnswer::Appended && !s.server.has_enrolled(&me) {
         // Not applied: build again on the new head, same device keys.
-        s.server.enroll_append(unique(), device, false);
+        s.server.enroll_append(unique(), &device, false);
     }
+    // The device list is what the chain holds: the sample account's
+    // devices and every Enroll entry, this one marked.
+    let now = s.now;
+    let mut devices: Vec<Device> = s
+        .devices
+        .iter()
+        .filter(|d| !d.this_device)
+        .cloned()
+        .collect();
+    let first = FakeClient::this_device_info();
+    devices.insert(
+        0,
+        Device {
+            id: crate::fake::sample::device_ids(s.seed)[0].clone(),
+            name: first.name,
+            platform: first.platform,
+            last_seen: Some(now - 600),
+            this_device: false,
+            revoked: false,
+        },
+    );
+    devices.extend(s.server.enrolled().into_iter().map(|e| Device {
+        this_device: e.id == me,
+        id: e.id,
+        name: e.name,
+        platform: e.platform,
+        last_seen: Some(now),
+        revoked: false,
+    }));
+    s.devices = devices;
+}
+
+/// `PUT /v1/account/rekey` (`spec/protocol.md` §8.1): new URK and a new
+/// ASK, so the old emergency kit stops opening the account; the server
+/// drops the recovery envelope (§4.4). The rotation stays open until the
+/// new kit is confirmed ([`Account::confirm_rotation_kit`]).
+fn rotate(s: &mut State) {
+    let account = account_of(s);
+    let (old, _) = current_kit(s);
+    let new = new_kit_key(s);
+    s.server.rotate(&account, &old, new, s.now);
+    s.kit_shown = None;
+    s.log(SecurityEventKind::KeysRotated);
 }
 
 impl Onboarding for FakeClient {
@@ -352,16 +448,24 @@ impl Onboarding for FakeClient {
             // (`spec/api.md` §1.9, §2.2).
             let request = unique();
             let account_id = AccountId::from_bytes(s.rng.bytes());
-            let mut created = s.server.create_account(&invite.token, request, &account_id);
-            if created.is_ok() && s.server.take_lost().is_some() {
-                created = s.server.create_account(&invite.token, request, &account_id);
+            let mut created = s
+                .server
+                .create_account(&invite.token, request, &account_id)?;
+            if created.is_none() {
+                // No answer: repeat the identical request.
+                created = s
+                    .server
+                    .create_account(&invite.token, request, &account_id)?;
             }
-            let account_id = created?;
+            let account_id = created.ok_or_else(|| ClientError::Internal {
+                detail: "no answer to the repeated account creation".into(),
+            })?;
             s.install_account(password.expose(), false, &device);
             if let Some(a) = s.account.as_mut() {
                 a.account_id = account_id;
             }
-            s.kit_key = new_kit_key(s);
+            s.account_key = new_kit_key(s);
+            s.kit_created_at = s.now;
             s.do_unlock();
             s.kit_confirmed = false;
             let account_id = s
@@ -370,12 +474,12 @@ impl Onboarding for FakeClient {
                 .map(|a| a.account_id.clone())
                 .ok_or(ClientError::NoAccount)?;
             Ok(EmergencyKit {
-                link: SecretString::from(kit_link(&account_id, &s.kit_key)),
+                link: SecretString::from(kit_link(&account_id, &s.account_key)),
                 account_id,
                 server_urls: server_urls(),
                 server_fingerprint: fingerprint(),
                 genesis_hash: FakeClient::GENESIS_HASH.to_owned(),
-                secret_key: SecretString::from(s.kit_key.clone()),
+                secret_key: SecretString::from(s.account_key.clone()),
                 created_at: s.now,
             })
         })
@@ -499,17 +603,23 @@ impl Onboarding for FakeClient {
             s.need_no_account()?;
             device.check()?;
             s.check_pause()?;
-            if !is_kit_of(kit.expose(), FakeClient::EMERGENCY_KIT) {
+            // The fake knows only the sample account's kits.
+            let Some((_, current)) =
+                resolve_kit(s, kit.expose()).filter(|(a, _)| *a == sample_account())
+            else {
                 return Err(ClientError::invalid("kit", InvalidReason::Malformed));
-            }
+            };
             check_server(s)?;
             bootstrap(s, true)?;
-            if password.expose() != FakeClient::PASSWORD {
+            // A kit from before the latest rotation holds an old ASK: the
+            // envelopes do not open, exactly as with a wrong password, and
+            // the client cannot tell the two apart (`spec/protocol.md`
+            // §9.2 "Rollback limit").
+            if !current || password.expose() != FakeClient::PASSWORD {
                 return Err(s.failed_unlock());
             }
             s.install_account(FakeClient::PASSWORD, true, &device);
-            let me = s.this_device();
-            enroll(s, &me);
+            enroll(s);
             s.do_unlock();
             s.log(SecurityEventKind::EmergencyKitUsed);
             Ok(s.status())
@@ -523,41 +633,48 @@ impl Onboarding for FakeClient {
         new_password: SecretString,
     ) -> ApiFuture<'_, Status> {
         self.op(move |s| {
-            let stored = match (&new_device, s.lock) {
+            let account = match (&new_device, s.lock) {
                 (Some(n), LockState::NoAccount) => {
                     n.device.check()?;
-                    if !is_kit_of(n.kit.expose(), FakeClient::EMERGENCY_KIT) {
-                        return Err(ClientError::invalid("kit", InvalidReason::Malformed));
-                    }
-                    // The envelope and verifier the server holds now.
-                    valid_recovery_code(s, n.kit.expose())
+                    // The fake knows only the sample account. Any of its
+                    // kits names it; the code, not the kit, opens it.
+                    resolve_kit(s, n.kit.expose())
+                        .map(|(a, _)| a)
+                        .filter(|a| *a == sample_account())
+                        .ok_or(ClientError::invalid("kit", InvalidReason::Malformed))?
                 }
                 (None, LockState::NoAccount) => {
                     return Err(ClientError::invalid("kit", InvalidReason::Empty));
                 }
-                (Some(n), LockState::Locked) if !is_kit_of(n.kit.expose(), &s.kit_key) => {
+                (Some(n), LockState::Locked) => match resolve_kit(s, n.kit.expose()) {
+                    Some((a, _)) if a == account_of(s) => a,
                     // A kit of another account on a device of this one.
-                    return Err(ClientError::invalid("kit", InvalidReason::NotAllowed));
-                }
-                (_, LockState::Locked) => valid_recovery_code(s, &s.kit_key),
+                    _ => return Err(ClientError::invalid("kit", InvalidReason::NotAllowed)),
+                },
+                (None, LockState::Locked) => account_of(s),
                 (_, LockState::Unlocked) => {
                     return Err(ClientError::InvalidState {
                         reason: "the vault is unlocked; change the password instead".into(),
                     });
                 }
             };
+            // Local checks come before anything is sent: a short new
+            // password is refused whatever the code.
+            check_password(&new_password)?;
             check_server(s)?;
             let from_genesis = s.lock == LockState::NoAccount;
             bootstrap(s, from_genesis)?;
-            if stored.as_deref() != Some(code.expose().trim()) {
+            // `auth/identity-challenge` and `auth/identity`: every attempt
+            // counts toward the account's limit, right or wrong.
+            s.server.identity_attempt(&account, s.now)?;
+            // The envelope and verifier the server holds now.
+            if valid_recovery_code(s, &account).as_deref() != Some(code.expose().trim()) {
                 return Err(ClientError::BadCredentials);
             }
-            check_password(&new_password)?;
             match (&new_device, s.lock) {
                 (Some(n), LockState::NoAccount) => {
                     s.install_account(new_password.expose(), true, &n.device);
-                    let me = s.this_device();
-                    enroll(s, &me);
+                    enroll(s);
                 }
                 _ => s.password = new_password.expose().to_owned(),
             }
@@ -636,7 +753,8 @@ fn join(s: &mut State, h: relay::Handover, device: &DeviceInfo) {
     s.items = h.items;
     s.settings = h.settings;
     s.devices = h.devices;
-    s.kit_key = h.kit_key;
+    s.account_key = h.account_key;
+    s.kit_created_at = h.kit_created_at;
     s.kit_confirmed = true;
     s.do_unlock();
 }
@@ -767,7 +885,7 @@ impl Account for FakeClient {
             s.need_unlocked()?;
             s.verify(&proof)?;
             check_server(s)?;
-            if valid_recovery_code(s, &s.kit_key).is_none() {
+            if valid_recovery_code(s, &account_of(s)).is_none() {
                 return Err(ClientError::InvalidState {
                     reason: "no recovery code is set up".into(),
                 });
@@ -781,7 +899,7 @@ impl Account for FakeClient {
     fn has_recovery_code(&self) -> ApiFuture<'_, bool> {
         self.op(|s| {
             s.need_unlocked()?;
-            Ok(valid_recovery_code(s, &s.kit_key).is_some())
+            Ok(valid_recovery_code(s, &account_of(s)).is_some())
         })
     }
 
@@ -791,6 +909,15 @@ impl Account for FakeClient {
             s.verify(&proof)?;
             check_server(s)?;
             let total = count(s.items.len());
+            if s.server.rotation_open(&account_of(s)) {
+                // Resumes the open rotation: its new kit still waits for
+                // the user's confirmation; no new keys.
+                return Ok(RotationProgress {
+                    done: total,
+                    total,
+                    kit_confirmed: false,
+                });
+            }
             for done in [0, total / 2, total] {
                 s.events.push(ClientEvent::RotationProgress {
                     progress: RotationProgress {
@@ -800,16 +927,81 @@ impl Account for FakeClient {
                     },
                 });
             }
-            // The URK changes and devices do not keep the code: a
-            // rotation invalidates the recovery code (`spec/protocol.md`
-            // §4.4); the server drops its envelope and verifier.
-            set_recovery_code(s, None);
-            s.log(SecurityEventKind::KeysRotated);
+            rotate(s);
             Ok(RotationProgress {
                 done: total,
                 total,
                 kit_confirmed: false,
             })
+        })
+    }
+
+    fn rotation_state(&self) -> ApiFuture<'_, Option<RotationProgress>> {
+        self.op(|s| {
+            s.need_unlocked()?;
+            let total = count(s.items.len());
+            Ok(s.server
+                .rotation_open(&account_of(s))
+                .then_some(RotationProgress {
+                    done: total,
+                    total,
+                    kit_confirmed: false,
+                }))
+        })
+    }
+
+    fn emergency_kit(&self, proof: AccessProof) -> ApiFuture<'_, EmergencyKit> {
+        self.op(move |s| {
+            s.need_unlocked()?;
+            s.verify(&proof)?;
+            let (key, created_at) = current_kit(s);
+            s.kit_shown = Some(normalise(&key));
+            let account_id = s
+                .account
+                .as_ref()
+                .map(|a| a.account_id.clone())
+                .ok_or(ClientError::NoAccount)?;
+            Ok(EmergencyKit {
+                link: SecretString::from(kit_link(&account_id, &key)),
+                account_id,
+                server_urls: server_urls(),
+                server_fingerprint: fingerprint(),
+                genesis_hash: FakeClient::GENESIS_HASH.to_owned(),
+                secret_key: SecretString::from(key),
+                created_at,
+            })
+        })
+    }
+
+    fn confirm_rotation_kit(&self) -> ApiFuture<'_, RotationProgress> {
+        self.op(|s| {
+            s.need_unlocked()?;
+            let account = account_of(s);
+            if !s.server.rotation_open(&account) {
+                return Err(ClientError::InvalidState {
+                    reason: "no key rotation waits for its new emergency kit".into(),
+                });
+            }
+            let (key, _) = current_kit(s);
+            if s.kit_shown.as_deref() != Some(normalise(&key).as_str()) {
+                return Err(ClientError::InvalidState {
+                    reason: "the new emergency kit has not been shown on this device".into(),
+                });
+            }
+            check_server(s)?;
+            // `rotation_end`; the old ASK may go now (`spec/protocol.md`
+            // §8.1).
+            s.server.close_rotation(&account);
+            let total = count(s.items.len());
+            let progress = RotationProgress {
+                done: total,
+                total,
+                kit_confirmed: true,
+            };
+            s.events.push(ClientEvent::RotationProgress {
+                progress: progress.clone(),
+            });
+            Ok(progress)
         })
     }
 
@@ -1064,14 +1256,14 @@ impl Devices for FakeClient {
                 items: s.items.clone(),
                 settings: s.settings.clone(),
                 devices,
-                kit_key: s.kit_key.clone(),
+                account_key: s.account_key.clone(),
+                kit_created_at: s.kit_created_at,
             }));
             if let Some(w) = m.waker.take() {
                 w.wake();
             }
             drop(boxes);
             s.pairing = None;
-            s.handed_over.push((p.secret.clone(), device.id.clone()));
             s.log(SecurityEventKind::DeviceAdded);
             s.events.push(ClientEvent::PairingCompleted { id });
             Ok(device)
@@ -1100,7 +1292,7 @@ impl Devices for FakeClient {
             let rotation_started = was_unlocked != WasUnlocked::No;
             let mut change_passwords: Vec<ItemSummary> = Vec::new();
             if rotation_started {
-                s.log(SecurityEventKind::KeysRotated);
+                rotate(s);
                 let mut logins: Vec<_> = s
                     .items
                     .values()

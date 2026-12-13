@@ -679,7 +679,9 @@ wire! {
         pub done: u32,
         /// Items in total.
         pub total: u32,
-        /// Whether the new emergency kit was confirmed.
+        /// Whether the user confirmed the new emergency kit
+        /// ([`crate::Account::confirm_rotation_kit`]); until then the
+        /// rotation stays open.
         pub kit_confirmed: bool,
     }
 }
@@ -1140,8 +1142,13 @@ wire! {
             id: PairingId,
         },
         /// Existing device: the new device rejected the safety number after
-        /// this device had confirmed. The device added for it is removed
-        /// again (it no longer shows in [`crate::Devices::list`]).
+        /// this device had confirmed and handed over URK and ASK
+        /// (`spec/protocol.md` §9.1 step 4). Whoever sent the hello this
+        /// device confirmed may hold the keys, so the device added for it
+        /// stays in [`crate::Devices::list`]: removing it alone would not
+        /// stop it (`docs/02` residual risk 9). The UI leads to
+        /// [`crate::Devices::revoke`] with [`WasUnlocked::Yes`], which
+        /// rotates the keys.
         PairingRejected {
             /// The pairing.
             id: PairingId,
