@@ -1,6 +1,6 @@
 # 0201 — T-03 expectation files: format and self-check
 
-- Status: accepted (extended in the T-03 fix round)
+- Status: accepted (extended in the T-03 fix round; format version 2 added, see Amendment)
 - Date: 2026-12-12
 - Work package: T-03
 
@@ -24,3 +24,18 @@
 ## Consequences
 The format is stable for T-03b and T-04; a breaking change needs a new
 `formatVersion`.
+
+## Amendment: format version 2 (SCR-03, T-03 decision)
+`formatVersion` is now 2 (breaking, as announced above). Changes: the submit
+case `prompt.type` is `save`, `update`, `already-saved` or `none`;
+`prompt.opening` (`badge` or `none`, required) states what the page may
+observe; `prompt.warning: "reuse"` with `reuseItem` and `defaultAction:
+"none"`; optional `vaultLocked: true` on a submit case; step kinds `fill`
+(a PassReach fill) next to `type` (trusted input events), `set` and
+`scriptSubmit`; the fill-case level `related` needs the same scheme and port.
+Beyond the SCR text: a fill case may carry `origin` (judged against another
+origin than the frame's, needed by `x-navigation`), and `check.mjs` computes
+the level from the item URIs and enforces the prompt rules. A `save` of a
+password that is stored for another origin carries the reuse warning on every
+page, not only on the nine named cases. Fixtures keep their own layout
+(`formatVersion` 1 in `fixtures.json`).
