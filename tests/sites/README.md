@@ -390,9 +390,13 @@ case's `after` action) type or `set` into a field classified `password`,
 `new-password` or `new-password-confirm`; `prompt.password` is that value,
 and it is the field's last value (a `type` replaces the value, so a
 password typed and then overwritten is not submitted). If the steps type or
-`set` a username field, `prompt.username` is what that field holds at the
-submission (a username carried from an earlier step in a hidden or
-read-only field is not constrained).
+`set` a username field, the prompt has a `prompt.username`, and it is what
+that field holds at the submission; a later `fill` replaces a typed username
+with the item's. A username field written only by a `fill` constrains a
+given `prompt.username` but does not require one (the checker does not model
+forms, and a fill can write a username field of another form on the page). A
+username carried from an earlier step in a hidden or read-only field is not
+constrained.
 A submission that enters only a one-time code, a card value or other data
 raises no prompt (`none`, ADR 0203 and its amendment): this holds also on a
 2FA step that follows a login whose item is stored. `check.mjs` also compares
@@ -402,7 +406,8 @@ raises no prompt (`none`, ADR 0203 and its amendment): this holds also on a
 `existing: other-password` needs `item` to be a Match for `prompt.origin`;
 with the item's username (or no `prompt.username`) the prompt is an
 `update` of that item, not a `save` (spec/protocol.md §13 item 4); another
-username on the same origin is a new login (`save`).
+username on the same origin is a new login (`save`), so an `update` whose
+`prompt.username` differs from the item's username is refused.
 
 **Cases that every page with a prompt carries.** Every page (login, multi-step
 login, registration, change-password or profile form, lookalike) on which a
@@ -595,9 +600,10 @@ Static part, for every host directory:
    `none` with `existing: same` needs a `fill` step, `fill` steps need a
    matching fill case, a prompt needs a password typed into a password field
    and `prompt.password` is that field's last value, a typed username is
-   `prompt.username`, `existing` agrees with the fixture item, `existing:
-   other-password` needs a Match item and is an `update` for the item's
-   username); the `-locked`, `-after-fill` and
+   `prompt.username` (required; a filled one must match a given one),
+   `existing` agrees with the fixture item, `existing: other-password` needs
+   a Match item and is an `update` exactly for the item's username); the
+   `-locked`, `-after-fill` and
    `-scripted` cases mirror their typed case, and every page with a prompt
    carries them (`opening` against `type` is checked by the schema);
 7. every form category is backed (table above);
