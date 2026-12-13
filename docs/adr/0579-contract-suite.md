@@ -55,5 +55,25 @@ against the fake; the same suite must later pass the real implementation".
 - The suite runs natively. The WASM build of the same types is checked by
   the `pr-wasm` smoke test (Node), not by running the suite in WASM.
 
+- Amendment 2026-12-13 (SCR-03 alignment): `Fixture::server(condition)`
+  switches what the shared server does (`ServerCondition`, documented
+  in `tests/contract/main.rs`; C-07 backs it with the mock server's
+  switches and T-01 cases). `server.rs` holds the tests of SCR-03's F-04
+  list: `SnapshotUnexpected` within 89 days and for an equal snapshot head,
+  re-checked at every sync and cleared from 89 days on; Restoring for a
+  head in a snapshot gap (local changes wait), ServerBehind reported
+  otherwise; `CommitGap`/`ChainGap` for an empty page below its head, and
+  `GenesisMismatch`/`ChainGap` for a bootstrap that withholds the chain;
+  dropped session tokens with and without a busy source; lost and racing
+  responses to an Enroll append (one device) and to `POST /v1/accounts`
+  (same account, the invitation consumed). `onboarding.rs` checks that a
+  recovery code stays valid after use and that a rotation invalidates it
+  (`spec/protocol.md` §4.4). Not covered, because no API call can show
+  it: a repeat of `POST /v1/accounts` after the invitation expired (the
+  repeat happens inside one call), at most one re-authentication per
+  `429` episode (needs a per-device limit the fixture cannot reach), the
+  snapshot restart bound (5) and a missing last-pull time (the sample
+  account always has one).
+
 ## Consequences
 - C-07 adds a second fixture and runs every module except `fake.rs`.

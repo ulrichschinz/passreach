@@ -53,6 +53,28 @@ needs enough of each to make the UI honest, without duplicating them.
   the rustdoc), so the connection screens can be shown.
 - **Sync** marks the outbox as pushed; it pulls nothing.
 
+- **Server answers** (amendment 2026-12-13, SCR-03): `FakeServer` stands
+  in for the server where its answers decide what an API call returns.
+  Fakes built with the same `FakeServer` share it (the contract fixture
+  does so); a fake built alone has its own. `ServerCondition` switches it:
+  dropped session tokens (`401`, or `429` behind a busy source; the fake
+  authenticates again and reports nothing), a busy source alone (never
+  affects a valid token), withheld commits or chain entries (`CommitGap`,
+  `ChainGap`; a new device's kit login gets `GenesisMismatch`),
+  `SnapshotRequired` with a higher or an equal snapshot head, a restore
+  behind the client or into its snapshot gap, and a lost or racing
+  response to `POST /v1/accounts` or an Enroll append. The fake measures
+  "the last pull that reached the head" by its last successful sync; a
+  snapshot load only marks that a gap exists. Invitations are consumed per
+  server: the request is identified by a process-wide counter, standing in
+  for the hash of a request with fresh keys. Enroll tokens are spent with
+  the append; the own-entry search compares device ids. Device ids are
+  derived from the seed, so two fakes of one seed enrolling on one server
+  count as the same device (harmless for the suite, which enrols one new
+  device per fixture). The re-append after a not-applied Enroll append is
+  unreachable in the fake (its appends always apply); the mutant that
+  drops it is equivalent.
+
 ## Consequences
 - The contract suite only asserts behaviour both implementations share;
   fake-only promises live in `tests/contract/fake.rs`.

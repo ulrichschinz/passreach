@@ -46,6 +46,15 @@ messages for Rust and TypeScript.
   the grant is discarded and the old keys stay in use until a valid grant
   arrives, while sync continues.
 
+- Amendment 2026-12-13 (SCR-03 alignment): the sub-codes `CommitRevision`
+  and `SnapshotUnexpected` are added and show the rollback text until I-01
+  has own texts (proposals in `pending-messages.md`). `Server { code }`
+  carries only codes without their own client action; an unknown code is
+  handled by its status class before it is reported (4xx shown, 5xx after
+  back-off). `RangeNotSatisfiable` never reaches the API: the client
+  fetches without `Range`, and a blob shorter than its item says is a
+  damaged attachment.
+
 ## Consequences
 - New error variants are additive thanks to `#[non_exhaustive]`.
 - The mapping from sub-code to text is coarse (rollback/fork texts, signature
