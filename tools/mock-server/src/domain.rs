@@ -1991,7 +1991,9 @@ impl Domain {
 
     // --------------------------------------------------------------- blobs --
 
-    /// `POST /v1/blobs`.
+    /// `POST /v1/blobs`. The size bounds (`TooLarge` above the blob size of
+    /// a file of the attachment limit, `BadRequest` below 584) are checked
+    /// with the body, before this (api.md §2.8).
     pub fn blob_create(&mut self, header: Option<&str>, req: &Value, ctx: &Ctx) -> ApiResult<Done> {
         let (account, device) = self.device_caller(header, ctx)?;
         let blob: Id = fixed(field(req, 1)?)?;
@@ -2006,14 +2008,19 @@ impl Domain {
                 ));
             }
         }
+        let chunk = self.settings.limits.chunk;
         if let Some(b) = self.blobs.get(&blob) {
-            if b.account != account || b.vault != vault || b.size != size {
-                return Err(ApiError::new(
-                    "Forbidden",
-                    "blob id is used by another upload",
-                ));
+            // A repeat returns the resume point (`count` once complete);
+            // another vault or size for the same id is a client bug.
+            if b.vault != vault || b.size != size {
+                return Err(ApiError::bad("blob id exists with another vault or size"));
             }
-            return done(Value::map([(1, Value::Uint(stored_prefix(b)))]));
+            let resume = if b.complete {
+                b.size.div_ceil(chunk)
+            } else {
+                b.chunks.len() as u64
+            };
+            return done(Value::map([(1, Value::Uint(resume))]));
         }
         self.check_quota(&account, size, Some(device), ctx)?;
         self.blobs.insert(
@@ -2029,14 +2036,21 @@ impl Domain {
         done(Value::map([(1, Value::Uint(0))]))
     }
 
+    /// A blob a device of `account` may use: unknown → `NotFound`, a blob of
+    /// a vault of another account → `Forbidden` (api.md §2.8, §1.7 step 7).
     fn own_blob(&mut self, account: &Id, blob: &Id) -> ApiResult<&mut Blob> {
         match self.blobs.get_mut(blob) {
             Some(b) if b.account == *account => Ok(b),
-            _ => Err(ApiError::bare("NotFound")),
+            Some(_) => Err(ApiError::new(
+                "Forbidden",
+                "blob of a vault of another account",
+            )),
+            None => Err(ApiError::bare("NotFound")),
         }
     }
 
-    /// `PUT /v1/blobs/{id}/chunks/{n}`.
+    /// `PUT /v1/blobs/{id}/chunks/{n}`. A body above the chunk size is
+    /// `TooLarge` (body step, checked before this).
     pub fn blob_chunk(
         &mut self,
         header: Option<&str>,
@@ -2049,26 +2063,25 @@ impl Domain {
         let chunk = self.settings.limits.chunk;
         let b = self.own_blob(&account, blob)?;
         if b.complete {
-            return Err(ApiError::bad("blob is complete"));
+            return Err(ApiError::new("AlreadySet", "blob is complete"));
         }
         let count = b.size.div_ceil(chunk);
+        let stored = b.chunks.len() as u64;
         if n >= count {
-            return Err(ApiError::new(
-                "TooLarge",
-                "chunk index beyond the blob size",
-            ));
+            return Err(ApiError::bad("chunk index beyond the announced size"));
+        }
+        if n > stored {
+            return Err(ApiError::bad(format!(
+                "chunks are uploaded in order; {stored} are stored"
+            )));
         }
         let expected = if n + 1 == count {
             b.size - chunk * (count - 1)
         } else {
             chunk
         };
-        let len = data.len() as u64;
-        if len > expected {
-            return Err(ApiError::new("TooLarge", "chunk larger than expected"));
-        }
-        if len < expected {
-            return Err(ApiError::bad("chunk smaller than expected"));
+        if data.len() as u64 != expected {
+            return Err(ApiError::bad(format!("chunk {n} must be {expected} bytes")));
         }
         b.chunks.insert(n, data.to_vec());
         done(empty())
@@ -2086,12 +2099,25 @@ impl Domain {
         let want: [u8; 64] = fixed(field(req, 1)?)?;
         let chunk = self.settings.limits.chunk;
         let b = self.own_blob(&account, blob)?;
+        let all: Vec<u8> = b.chunks.values().flatten().copied().collect();
+        if b.complete {
+            // Immutable: the same hash again is a repeat, another is a
+            // mismatch that leaves the blob as it is.
+            if ct_eq(&sha512(&all), &want) {
+                return done(empty());
+            }
+            return Err(ApiError::new("HashMismatch", "the blob is complete"));
+        }
         if (b.chunks.len() as u64) < b.size.div_ceil(chunk) {
             return Err(ApiError::bad("chunks are missing"));
         }
-        let all: Vec<u8> = b.chunks.values().flatten().copied().collect();
         if !ct_eq(&sha512(&all), &want) {
-            return Err(ApiError::bare("HashMismatch"));
+            // The chunks are discarded; the upload starts again at 0.
+            b.chunks.clear();
+            return Err(ApiError::new(
+                "HashMismatch",
+                "SHA-512 differs; the chunks were discarded",
+            ));
         }
         b.complete = true;
         done(empty())
@@ -2100,13 +2126,11 @@ impl Domain {
     /// `GET /v1/blobs/{id}`: the whole blob, if complete.
     pub fn blob_get(&mut self, header: Option<&str>, blob: &Id, ctx: &Ctx) -> ApiResult<Vec<u8>> {
         let (account, _) = self.device_caller(header, ctx)?;
-        match self.blobs.get(blob) {
-            Some(b) if b.complete && b.account == account => {
-                Ok(b.chunks.values().flatten().copied().collect())
-            }
-            Some(b) if b.complete => Err(ApiError::new("Forbidden", "blob of another account")),
-            _ => Err(ApiError::bare("NotFound")),
+        let b = self.own_blob(&account, blob)?;
+        if !b.complete {
+            return Err(ApiError::new("NotFound", "the blob is not complete"));
         }
+        Ok(b.chunks.values().flatten().copied().collect())
     }
 
     // --------------------------------------------------------- events, audit --
@@ -2159,14 +2183,6 @@ impl Domain {
             .get(account)
             .map(|a| format!("account {} head {}", hex_id(&a.id), a.head().0))
     }
-}
-
-fn stored_prefix(b: &Blob) -> u64 {
-    let mut n = 0;
-    while b.chunks.contains_key(&n) {
-        n += 1;
-    }
-    n
 }
 
 fn chain_page(acc: &Account, start: u64, page: u64) -> Vec<Value> {

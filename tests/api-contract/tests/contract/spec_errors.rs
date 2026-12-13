@@ -303,9 +303,9 @@ async fn the_1025th_vault_is_too_large() {
 }
 
 /// A blob id is bound to its first upload: the same id with another size or
-/// vault is `Forbidden`.
+/// vault is `BadRequest` (api.md §2.8, SCR-03; was `Forbidden`).
 #[tokio::test]
-async fn blob_id_of_another_upload_is_forbidden() {
+async fn blob_id_of_another_upload_is_a_bad_request() {
     let env = Env::start().await;
     require!(env, Cap::Control, Cap::PlaceholderSigs);
     let (acc, client) = Account::create(&env).await;
@@ -324,9 +324,18 @@ async fn blob_id_of_another_upload_is_forbidden() {
     client
         .post_v("/v1/blobs", &create(&acc.personal.id, 4097))
         .await
-        .err("Forbidden");
+        .err("BadRequest");
     client
         .post_v("/v1/blobs", &create(&acc.account_vault.id, 4096))
+        .await
+        .err("BadRequest");
+    // Another account naming the same id for its own vault: also another
+    // vault, BadRequest; for this account's vault: Forbidden (step 7).
+    let (other, oc) = Account::create(&env).await;
+    oc.post_v("/v1/blobs", &create(&other.personal.id, 4096))
+        .await
+        .err("BadRequest");
+    oc.post_v("/v1/blobs", &create(&acc.personal.id, 4096))
         .await
         .err("Forbidden");
 }

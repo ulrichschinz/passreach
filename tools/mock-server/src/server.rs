@@ -1346,17 +1346,35 @@ async fn record(
     app.run(&ri, |d, c| d.record(auth.as_deref(), &vault, &item, rev, c))
 }
 
+/// The largest blob the protocol allows (`protocol.md` §6.8).
+pub const MAX_BLOB: u64 = 104_989_256;
+
+/// The blob size of a file of `file_bytes` (`protocol.md` §3.7, §6.8):
+/// `pad(file)` cut into 64 KiB chunks with 72 bytes of overhead each.
+pub fn blob_size(file_bytes: u64) -> u64 {
+    let total = file_bytes.saturating_add(4);
+    let padded = if total <= 512 {
+        512
+    } else if total <= 16_384 {
+        total.next_power_of_two()
+    } else {
+        total.div_ceil(16_384).saturating_mul(16_384)
+    };
+    padded.saturating_add(72 * padded.div_ceil(65_536))
+}
+
 async fn blob_create(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
-    // A size above the largest blob is a limit violation (TooLarge), not a
-    // schema error (ADR 0503).
+    // A size above the blob size of a file of the attachment limit (key 4)
+    // or above the protocol maximum is TooLarge; below 584 the schema says
+    // BadRequest (api.md §2.8, SCR-03).
+    let attachment = lock(&app.domain).limits().attachment;
+    let cap = blob_size(attachment).min(MAX_BLOB);
     if let Ok(v) = decode(&ri.body)
-        && v.get(3)
-            .and_then(Value::as_uint)
-            .is_some_and(|s| s > 104_989_256)
+        && v.get(3).and_then(Value::as_uint).is_some_and(|s| s > cap)
     {
         return error_response(&ApiError::new(
             "TooLarge",
-            "blob exceeds the attachment limit",
+            format!("a blob is at most {cap} bytes here"),
         ));
     }
     let auth = ri.auth.clone();
@@ -1374,6 +1392,14 @@ async fn blob_chunk(
     let mut q = HashMap::new();
     q.insert("n".to_owned(), n);
     let n = try_resp!(q_uint(&q, "n")).unwrap_or(0);
+    // A body longer than the chunk size (key 6) is a body-step bound.
+    let chunk = lock(&app.domain).limits().chunk;
+    if ri.body.len() as u64 > chunk {
+        return error_response(&ApiError::new(
+            "TooLarge",
+            format!("a chunk is at most {chunk} bytes"),
+        ));
+    }
     let auth = ri.auth.clone();
     let data = ri.body.clone();
     app.run(&ri, |d, c| {
@@ -1393,31 +1419,37 @@ async fn blob_complete(
     })
 }
 
-/// Parses a single `bytes=` range against a length; `None` = whole body.
-fn parse_range(h: Option<&str>, len: u64) -> Result<Option<(u64, u64)>, ()> {
+/// Why a `Range` header cannot be served.
+#[derive(Debug, PartialEq, Eq)]
+enum RangeError {
+    /// Another syntax or several ranges: `400 BadRequest`.
+    Syntax,
+    /// Starts at or beyond the size: `416 RangeNotSatisfiable`.
+    Unsatisfiable,
+}
+
+/// Parses the one range api.md §2.8 takes, `bytes=a-b` or `bytes=a-`,
+/// against a length; `None` = whole body. `b` beyond the end is clamped.
+fn parse_range(h: Option<&str>, len: u64) -> Result<Option<(u64, u64)>, RangeError> {
     let Some(h) = h else { return Ok(None) };
-    let spec = h.strip_prefix("bytes=").ok_or(())?;
-    if spec.contains(',') {
-        return Err(());
-    }
-    let (a, b) = spec.split_once('-').ok_or(())?;
-    let num = |s: &str| s.parse::<u64>().map_err(|_| ());
-    let (start, end) = match (a.is_empty(), b.is_empty()) {
-        (false, false) => (num(a)?, num(b)?.min(len.saturating_sub(1))),
-        (false, true) => (num(a)?, len.saturating_sub(1)),
-        (true, false) => {
-            let n = num(b)?.min(len);
-            if n == 0 {
-                return Err(());
-            }
-            (len - n, len.saturating_sub(1))
+    let spec = h.strip_prefix("bytes=").ok_or(RangeError::Syntax)?;
+    let (a, b) = spec.split_once('-').ok_or(RangeError::Syntax)?;
+    let num = |s: &str| {
+        if s.is_empty() || !s.bytes().all(|c| c.is_ascii_digit()) {
+            return Err(RangeError::Syntax);
         }
-        (true, true) => return Err(()),
+        s.parse::<u64>().map_err(|_| RangeError::Syntax)
     };
-    if len == 0 || start > end || start >= len {
-        return Err(());
+    let start = num(a)?;
+    let end = if b.is_empty() { None } else { Some(num(b)?) };
+    if end.is_some_and(|e| e < start) {
+        return Err(RangeError::Syntax);
     }
-    Ok(Some((start, end)))
+    if start >= len {
+        return Err(RangeError::Unsatisfiable);
+    }
+    let last = len - 1;
+    Ok(Some((start, end.map_or(last, |e| e.min(last)))))
 }
 
 async fn blob_get(
@@ -1431,10 +1463,13 @@ async fn blob_get(
     let ctx = app.ctx(&ri);
     let data = try_resp!(lock(&app.domain).blob_get(auth.as_deref(), &blob, &ctx));
     let len = data.len() as u64;
-    let range = parse_range(
-        header_str(&headers, http::header::RANGE.as_str()).as_deref(),
-        len,
-    );
+    let mut ranges = headers.get_all(http::header::RANGE).iter();
+    let (first, second) = (ranges.next(), ranges.next());
+    let range = match (first.map(HeaderValue::to_str), second) {
+        (None, _) => Ok(None),
+        (Some(Ok(h)), None) => parse_range(Some(h), len),
+        _ => Err(RangeError::Syntax),
+    };
     let (status, body, content_range) = match range {
         Ok(None) => (StatusCode::OK, data, None),
         Ok(Some((s, e))) => {
@@ -1449,14 +1484,22 @@ async fn blob_get(
                 Some(format!("bytes {s}-{e}/{len}")),
             )
         }
-        // errors.md has no code for an unsatisfiable range; like every
-        // error it is a signed `ErrorBody`, here `400 BadRequest` (ADR 0502,
-        // ADR 0503 spec question 4; the alternative is RFC 9110's 416).
-        Err(()) => {
-            return error_response(&ApiError::new(
-                "BadRequest",
-                format!("range not satisfiable for a blob of {len} bytes"),
+        // Every error is a signed `ErrorBody` (api.md §1.3).
+        Err(RangeError::Syntax) => {
+            return error_response(&ApiError::bad(
+                "Range takes one range: bytes=a-b or bytes=a-",
             ));
+        }
+        Err(RangeError::Unsatisfiable) => {
+            let mut r = error_response(&ApiError::new(
+                "RangeNotSatisfiable",
+                "the range starts at or beyond the end of the blob",
+            ));
+            // Not signed; clients ignore it (api.md §2.8).
+            if let Ok(v) = HeaderValue::from_str(&format!("bytes */{len}")) {
+                r.headers_mut().insert(http::header::CONTENT_RANGE, v);
+            }
+            return r;
         }
     };
     let mut r = Response::new(Body::from(body));
@@ -1779,7 +1822,45 @@ async fn admin_quota(State(app): State<App>, axum::Extension(ri): Ri) -> Respons
 
 #[cfg(test)]
 mod tests {
-    use super::{Config, MockServer, is_loopback_host};
+    use super::{
+        Config, MAX_BLOB, MockServer, RangeError, blob_size, is_loopback_host, parse_range,
+    };
+
+    #[test]
+    fn blob_size_matches_the_vectors() {
+        // gen_vectors.py: the largest blob is the one of a 100 MiB file.
+        assert_eq!(blob_size(100 << 20), MAX_BLOB);
+        assert_eq!(blob_size(0), 584);
+        assert_eq!(blob_size(508), 584);
+        assert_eq!(blob_size(509), 1024 + 72);
+    }
+
+    #[test]
+    fn ranges() {
+        assert_eq!(parse_range(None, 10), Ok(None));
+        assert_eq!(parse_range(Some("bytes=2-4"), 10), Ok(Some((2, 4))));
+        assert_eq!(parse_range(Some("bytes=2-"), 10), Ok(Some((2, 9))));
+        assert_eq!(parse_range(Some("bytes=9-99"), 10), Ok(Some((9, 9))));
+        assert_eq!(
+            parse_range(Some("bytes=10-"), 10),
+            Err(RangeError::Unsatisfiable)
+        );
+        assert_eq!(
+            parse_range(Some("bytes=10-12"), 10),
+            Err(RangeError::Unsatisfiable)
+        );
+        for bad in [
+            "bytes=-3",
+            "bytes=4-2",
+            "bytes=1-2,4-5",
+            "items=0-1",
+            "bytes=+1-2",
+            "bytes= 1-2",
+            "bytes=",
+        ] {
+            assert_eq!(parse_range(Some(bad), 10), Err(RangeError::Syntax), "{bad}");
+        }
+    }
     use std::net::SocketAddr;
 
     #[test]

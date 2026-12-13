@@ -21,6 +21,7 @@ pub const CODES: &[(&str, u16)] = &[
     ("Gone", 410),
     ("TooLarge", 413),
     ("HashMismatch", 422),
+    ("RangeNotSatisfiable", 416),
     ("StateRootMismatch", 422),
     ("BadSignature", 422),
     ("InviteInvalid", 403),

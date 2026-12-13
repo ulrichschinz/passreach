@@ -98,6 +98,18 @@ async fn upload_resume_and_download() {
         )
         .await
         .err("HashMismatch");
+    // A mismatch discards the chunks: the resume point is 0 again.
+    let v = client
+        .post_v("/v1/blobs", &req)
+        .await
+        .ok("BlobCreateResponse");
+    assert_eq!(v.get(1).and_then(Value::as_uint), Some(0));
+    for (i, c) in data.chunks(chunk).enumerate() {
+        client
+            .put(&format!("{path}/chunks/{i}"), c)
+            .await
+            .ok_empty();
+    }
     client
         .post_v(
             &format!("{path}/complete"),
@@ -105,6 +117,32 @@ async fn upload_resume_and_download() {
         )
         .await
         .ok_empty();
+    // Completed: the resume point is the chunk count; a repeat of
+    // `complete` with the same hash is 200, with another HashMismatch, and
+    // the blob stays.
+    let v = client
+        .post_v("/v1/blobs", &req)
+        .await
+        .ok("BlobCreateResponse");
+    assert_eq!(v.get(1).and_then(Value::as_uint), Some(3));
+    client
+        .post_v(
+            &format!("{path}/complete"),
+            &Value::map([(1, b(&sha512(&data)))]),
+        )
+        .await
+        .ok_empty();
+    client
+        .post_v(
+            &format!("{path}/complete"),
+            &Value::map([(1, b(&sha512(b"other")))]),
+        )
+        .await
+        .err("HashMismatch");
+    client
+        .put(&format!("{path}/chunks/0"), &data[..chunk])
+        .await
+        .err("AlreadySet");
     // Download: unsigned (api.md §1.3 exemption), whole and ranges.
     let r = client.get(&path).await;
     assert_eq!(r.status, 200);
@@ -146,24 +184,63 @@ async fn upload_resume_and_download() {
         .await
         .unwrap();
     assert_eq!(r.body, &data[total - 5..]);
+    // The end may lie beyond the size: clamped.
     let r = client
-        .send(Method::GET, &path, None, &range("bytes=-3"))
+        .send(
+            Method::GET,
+            &path,
+            None,
+            &range(&format!("bytes={}-{}", total - 2, total + 50)),
+        )
         .await
         .unwrap();
-    assert_eq!(r.body, &data[total - 3..]);
-    // An unsatisfiable range is an error like any other: a signed
-    // `ErrorBody` (ADR 0502, 0503).
+    assert_eq!(r.status, 206);
+    assert_eq!(r.body, &data[total - 2..]);
+    // Another syntax (suffix ranges included) or several ranges: a signed
+    // 400 (api.md §2.8, SCR-03).
     for bad in [
-        format!("bytes={total}-"),
+        "bytes=-3".to_owned(),
         "bytes=5-2".to_owned(),
         "items=0-1".to_owned(),
+        "bytes=0-1,4-5".to_owned(),
+        "bytes=x-".to_owned(),
     ] {
         let r = client
             .send(Method::GET, &path, None, &range(&bad))
             .await
             .unwrap();
         r.err("BadRequest");
-        assert!(!r.unsigned, "range error is signed");
+        assert!(!r.unsigned, "range error is signed: {bad}");
+    }
+    let r = client
+        .send(
+            Method::GET,
+            &path,
+            None,
+            &[
+                ("range", "bytes=0-1".to_owned()),
+                ("range", "bytes=2-3".to_owned()),
+            ],
+        )
+        .await
+        .unwrap();
+    r.err("BadRequest");
+    // A range starting at or beyond the size: a signed 416 with
+    // `Content-Range: bytes */size` (an unsigned header).
+    for bad in [
+        format!("bytes={total}-"),
+        format!("bytes={}-{}", total + 1, total + 9),
+    ] {
+        let r = client
+            .send(Method::GET, &path, None, &range(&bad))
+            .await
+            .unwrap();
+        r.err("RangeNotSatisfiable");
+        assert!(!r.unsigned, "416 is signed");
+        assert_eq!(
+            r.headers.get("content-range").and_then(|v| v.to_str().ok()),
+            Some(format!("bytes */{total}").as_str())
+        );
     }
 }
 
@@ -215,7 +292,28 @@ async fn blob_errors() {
         .await
         .ok("BlobCreateResponse");
     let path = format!("/v1/blobs/{}", hexs(&blob));
-    // Chunk larger than the chunk size, index beyond the size, short chunk.
+    // A repeat with another size or vault: BadRequest; with the same: the
+    // resume point.
+    let other_size = Value::map([
+        (1, b(&blob)),
+        (2, b(&acc.personal.id)),
+        (3, u(chunk as u64 + 977)),
+    ]);
+    client
+        .post_v("/v1/blobs", &other_size)
+        .await
+        .err("BadRequest");
+    let other_vault = Value::map([
+        (1, b(&blob)),
+        (2, b(&acc.account_vault.id)),
+        (3, u(chunk as u64 + 976)),
+    ]);
+    client
+        .post_v("/v1/blobs", &other_vault)
+        .await
+        .err("BadRequest");
+    // Chunk larger than the chunk size: TooLarge; index beyond the size,
+    // a gap, any other wrong length: BadRequest (SCR-03).
     client
         .put(&format!("{path}/chunks/0"), &vec![0u8; chunk + 1])
         .await
@@ -223,16 +321,32 @@ async fn blob_errors() {
     client
         .put(&format!("{path}/chunks/2"), &[0u8; 10])
         .await
-        .err("TooLarge");
+        .err("BadRequest");
+    client
+        .put(&format!("{path}/chunks/1"), &[0u8; 976])
+        .await
+        .err("BadRequest");
     client
         .put(&format!("{path}/chunks/0"), &[0u8; 10])
         .await
         .err("BadRequest");
-    // Other accounts see nothing.
+    // Devices of another account: Forbidden for chunk, complete, download.
     oc.put(&format!("{path}/chunks/0"), &vec![0u8; chunk])
         .await
-        .err("NotFound");
+        .err("Forbidden");
+    oc.post_v(
+        &format!("{path}/complete"),
+        &Value::map([(1, b(&sha512(b"x")))]),
+    )
+    .await
+    .err("Forbidden");
+    oc.get(&path).await.err("Forbidden");
     let data = blob_bytes(chunk + 976);
+    // Chunk 0 may be replaced while the blob is incomplete.
+    client
+        .put(&format!("{path}/chunks/0"), &vec![9u8; chunk])
+        .await
+        .ok_empty();
     client
         .put(&format!("{path}/chunks/0"), &data[..chunk])
         .await
@@ -275,4 +389,42 @@ async fn small_blob_with_default_limits() {
         data
     );
     let _ = Account::build;
+}
+
+/// A blob size above the blob size of a file of the configured attachment
+/// limit (key 4) is TooLarge; below 584 BadRequest (api.md §2.8, SCR-03).
+#[tokio::test]
+async fn blob_size_bounds_follow_the_attachment_limit() {
+    let config = Config {
+        limits: Limits {
+            attachment: 1000,
+            ..Limits::default()
+        },
+        ..Config::default()
+    };
+    let env = Env::start_with(config).await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs, Cap::Config);
+    let (acc, client) = Account::create(&env).await;
+    // A file of 1000 bytes pads to 1024 and has one 64 KiB chunk: 1096.
+    let req = |size: u64| {
+        Value::map([
+            (1, b(&Ids::new().id())),
+            (2, b(&acc.personal.id)),
+            (3, u(size)),
+        ])
+    };
+    client
+        .post_v("/v1/blobs", &req(1096))
+        .await
+        .ok("BlobCreateResponse");
+    client.post_v("/v1/blobs", &req(1097)).await.err("TooLarge");
+    client
+        .post_v("/v1/blobs", &req(584))
+        .await
+        .ok("BlobCreateResponse");
+    client
+        .post_v("/v1/blobs", &req(583))
+        .await
+        .err("BadRequest");
+    client.post_v("/v1/blobs", &req(0)).await.err("BadRequest");
 }
