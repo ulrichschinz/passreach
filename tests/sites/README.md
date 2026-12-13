@@ -387,20 +387,29 @@ credentials cannot be written as "nothing stored" (SCR-03, T-03b item 2).
 **A prompt needs a typed password.** A `save`, `update` or `already-saved`
 prompt is raised only for a password that the steps (or the steps of the
 case's `after` action) type or `set` into a field classified `password`,
-`new-password` or `new-password-confirm`; `prompt.password` is that value.
+`new-password` or `new-password-confirm`; `prompt.password` is that value,
+and it is the field's last value (a `type` replaces the value, so a
+password typed and then overwritten is not submitted). If the steps type or
+`set` a username field, `prompt.username` is what that field holds at the
+submission (a username carried from an earlier step in a hidden or
+read-only field is not constrained).
 A submission that enters only a one-time code, a card value or other data
 raises no prompt (`none`, ADR 0203 and its amendment): this holds also on a
 2FA step that follows a login whose item is stored. `check.mjs` also compares
 `existing` with the fixture item: `same` means the item stores exactly
 `prompt.password`, `other-password` means it stores another one, and an
 `already-saved` prompt with a `username` names the item's username.
+`existing: other-password` needs `item` to be a Match for `prompt.origin`;
+with the item's username (or no `prompt.username`) the prompt is an
+`update` of that item, not a `save` (spec/protocol.md §13 item 4); another
+username on the same origin is a new login (`save`).
 
 **Cases that every page with a prompt carries.** Every page (login, multi-step
 login, registration, change-password or profile form, lookalike) on which a
 typed case raises a prompt carries:
 
 - one `<id>-locked` case: `vaultLocked: true`, otherwise exactly the steps,
-  detection, `existing` and prompt of its typed case `<id>`. `vaultLocked` is
+  detection, `existing`, `item`, `after` and prompt of its typed case `<id>`. `vaultLocked` is
   used on `-locked` cases only, so every locked case is checked against its
   typed case;
 - where a fill case fills a `login.*` item as a `hit` (in any frame), an
@@ -427,7 +436,8 @@ used on `www.travel.test/login` and `/agent-login`).
 `existing: none` may therefore type the very username and password of a
 fixture item that the same page's fill case treats as stored: for that case
 the item is absent from the vault. A harness must set up the vault per case
-(`none` = empty for that origin) and must not load all fixtures.
+(`none` = empty for that origin) and must not load all fixtures (ADR 0201,
+amendment after critique round 2).
 `tests/sites/check-selftest.mjs` runs mutations against `check.mjs`.
 
 **`existing` and other origins.** `existing` describes the vault state for
@@ -583,8 +593,11 @@ Static part, for every host directory:
    and port); the prompt rules of the table above (`already-saved` names a
    Match item, a `save` with `existing: same` carries the reuse warning,
    `none` with `existing: same` needs a `fill` step, `fill` steps need a
-   matching fill case, a prompt needs a password typed into a password field,
-   `existing` agrees with the fixture item); the `-locked`, `-after-fill` and
+   matching fill case, a prompt needs a password typed into a password field
+   and `prompt.password` is that field's last value, a typed username is
+   `prompt.username`, `existing` agrees with the fixture item, `existing:
+   other-password` needs a Match item and is an `update` for the item's
+   username); the `-locked`, `-after-fill` and
    `-scripted` cases mirror their typed case, and every page with a prompt
    carries them (`opening` against `type` is checked by the schema);
 7. every form category is backed (table above);
