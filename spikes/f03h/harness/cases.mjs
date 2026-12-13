@@ -1336,56 +1336,65 @@ export const keyboardCases = [
 // differ by ~300 ms. Also recorded: when the page sees `blur` after the
 // click (the popup taking focus), a channel outside the reply.
 
-const timing = (perBlock, rounds) => async ({ page, control, note }) => {
+// `warmup`: blocks of that many clicks, one per state, run first and thrown
+// away. T2 (fix round 2) failed twice in Chromium on the hint channel with
+// four rounds: the case's first block was always the slowest (hint mean 6.4
+// ms against at most 3.7 ms for every later block) and with four rounds of
+// three states "matches" was that first block and the first of round 4. With
+// `rounds` a multiple of 3 every state is first equally often.
+const timing = (perBlock, rounds, { warmup = 0 } = {}) => async ({ page, control, note }) => {
   const samples = { matches: [], empty: [], locked: [] };
   const blur = { matches: [], empty: [], locked: [] };
   const hint = { matches: [], empty: [], locked: [] };
   const openMs = { matches: [], empty: [], locked: [] };
   const base = { ...control.config };
   const STATES = ["matches", "empty", "locked"];
+  const blocks = [];
+  if (warmup > 0) for (const vault of STATES) blocks.push({ vault, n: warmup, keep: false });
   for (let round = 0; round < rounds; round++) {
     // Rotate the block order so no state is always first after a reload.
-    for (const vault of STATES.map((_, i) => STATES[(i + round) % 3])) {
-      control.setConfig({ ...base, vault });
-      await page.reload({ waitUntil: "load" });
-      await page.evaluate(() => {
-        window.__blur = [];
-        let t0 = 0;
-        addEventListener("pointerdown", () => (t0 = performance.now()), true);
-        addEventListener("blur", () => window.__blur.push(Math.round(performance.now() - t0)));
-      });
-      await control.waitFor((e) => e.ev === "cs:marks" && e.marks?.some((m) => m.shown), 4000);
-      await page.waitForTimeout(900);
-      const m = control.events
-        .filter((e) => e.ev === "cs:marks" && e.frameId === 0)
-        .at(-1)
-        ?.marks.find((x) => x.kind === "password" && x.shown);
-      if (!m) continue;
-      // One warm-up click per block (discarded), then perBlock samples.
-      for (let i = -1; i < perBlock; i++) {
-        const n0 = control.events.filter((e) => e.ev === "cs:mark-click-response").length;
-        const h0 = control.events.filter((e) => e.ev === "cs:hint-latency").length;
-        await page.evaluate(() => (window.__blur.length = 0));
-        await page.mouse.click(m.rect.x + 9, m.rect.y + 9);
-        await control.waitFor((e) => e.ev === "cs:mark-click-response" && control.events.filter((x) => x.ev === "cs:mark-click-response").length > n0, 3000);
-        await page.waitForTimeout(1050);
-        const last = control.events.filter((e) => e.ev === "cs:mark-click-response").at(-1);
-        const warm = i < 0;
-        if (!warm && last && control.events.filter((e) => e.ev === "cs:mark-click-response").length > n0) samples[vault].push(last.ms);
-        const hl = control.events.filter((e) => e.ev === "cs:hint-latency");
-        if (!warm && hl.length > h0) hint[vault].push(hl.at(-1).ms);
-        const op = control.events.filter((e) => e.ev === "openPopup-ok" && e.via === "mark").at(-1);
-        if (op && !op.__seen) {
-          op.__seen = true;
-          if (!warm) openMs[vault].push(op.ms);
-        }
-        const b = await page.evaluate(() => window.__blur[0] ?? null);
-        if (b !== null && !warm) blur[vault].push(b);
-        // Firefox: the popup can keep focus; give it back to the page.
-        await page.bringToFront().catch(() => {});
+    for (const vault of STATES.map((_, i) => STATES[(i + round) % 3])) blocks.push({ vault, n: perBlock, keep: true });
+  }
+  for (const { vault, n: blockSize, keep } of blocks) {
+    control.setConfig({ ...base, vault });
+    await page.reload({ waitUntil: "load" });
+    await page.evaluate(() => {
+      window.__blur = [];
+      let t0 = 0;
+      addEventListener("pointerdown", () => (t0 = performance.now()), true);
+      addEventListener("blur", () => window.__blur.push(Math.round(performance.now() - t0)));
+    });
+    await control.waitFor((e) => e.ev === "cs:marks" && e.marks?.some((m) => m.shown), 4000);
+    await page.waitForTimeout(900);
+    const m = control.events
+      .filter((e) => e.ev === "cs:marks" && e.frameId === 0)
+      .at(-1)
+      ?.marks.find((x) => x.kind === "password" && x.shown);
+    if (!m) continue;
+    // One warm-up click per block (discarded), then blockSize clicks.
+    for (let i = -1; i < blockSize; i++) {
+      const n0 = control.events.filter((e) => e.ev === "cs:mark-click-response").length;
+      const h0 = control.events.filter((e) => e.ev === "cs:hint-latency").length;
+      await page.evaluate(() => (window.__blur.length = 0));
+      await page.mouse.click(m.rect.x + 9, m.rect.y + 9);
+      await control.waitFor((e) => e.ev === "cs:mark-click-response" && control.events.filter((x) => x.ev === "cs:mark-click-response").length > n0, 3000);
+      await page.waitForTimeout(1050);
+      const last = control.events.filter((e) => e.ev === "cs:mark-click-response").at(-1);
+      const warm = i < 0 || !keep;
+      if (!warm && last && control.events.filter((e) => e.ev === "cs:mark-click-response").length > n0) samples[vault].push(last.ms);
+      const hl = control.events.filter((e) => e.ev === "cs:hint-latency");
+      if (!warm && hl.length > h0) hint[vault].push(hl.at(-1).ms);
+      const op = control.events.filter((e) => e.ev === "openPopup-ok" && e.via === "mark").at(-1);
+      if (op && !op.__seen) {
+        op.__seen = true;
+        if (!warm) openMs[vault].push(op.ms);
       }
-      control.clear();
+      const b = await page.evaluate(() => window.__blur[0] ?? null);
+      if (b !== null && !warm) blur[vault].push(b);
+      // Firefox: the popup can keep focus; give it back to the page.
+      await page.bringToFront().catch(() => {});
     }
+    control.clear();
   }
   note("samples", samples);
   note("blur", blur);
@@ -1423,10 +1432,10 @@ export const timingCases = [
   {
     group: "timing",
     id: "T2-reply-timing-fallback",
-    title: "Reply and hint time in the fallback, popup busy hook on; 100 samples per vault state",
+    title: "Reply and hint time in the fallback, popup busy hook on; 102 samples per vault state (6 rounds of 17, warm-up blocks discarded)",
     url: LOGIN,
     config: { forceFallback: true, popupBusy: { locked: 300 } },
-    action: timing(25, 4),
+    action: timing(17, 6, { warmup: 10 }),
     waitMs: 200,
     req: ["R-V2"],
     expect: (r) => (r.notes?.samples ? sameDistribution(r.notes.samples) ?? sameDistribution(r.notes.hint, { maxMedianDiffMs: 10 }) : "no samples"),
