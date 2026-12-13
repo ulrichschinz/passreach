@@ -368,15 +368,15 @@ api! {
     /// `account().unlock_methods()`.
     "unlockMethods" fn unlock_methods() -> "Promise<UnlockMethods>"
         |c| c.account().unlock_methods();
-    /// `account().set_pin(pin)`.
-    "setPin" fn set_pin(pin: SecretString = "string") -> "Promise<UnlockMethods>"
-        |c| c.account().set_pin(pin);
+    /// `account().set_pin(pin, proof)`.
+    "setPin" fn set_pin(pin: SecretString = "string", proof: AccessProof = "AccessProof") -> "Promise<UnlockMethods>"
+        |c| c.account().set_pin(pin, proof);
     /// `account().remove_pin()`.
     "removePin" fn remove_pin() -> "Promise<UnlockMethods>"
         |c| c.account().remove_pin();
-    /// `account().register_platform_key(assertion)`.
-    "registerPlatformKey" fn register_platform_key(assertion: PlatformKeyAssertion = "PlatformKeyAssertion") -> "Promise<UnlockMethods>"
-        |c| c.account().register_platform_key(assertion);
+    /// `account().register_platform_key(assertion, proof)`.
+    "registerPlatformKey" fn register_platform_key(assertion: PlatformKeyAssertion = "PlatformKeyAssertion", proof: AccessProof = "AccessProof") -> "Promise<UnlockMethods>"
+        |c| c.account().register_platform_key(assertion, proof);
     /// `account().remove_platform_key()`.
     "removePlatformKey" fn remove_platform_key() -> "Promise<UnlockMethods>"
         |c| c.account().remove_platform_key();
@@ -537,9 +537,9 @@ api! {
     /// `devices().pairing_status(id)`.
     "devicesPairingStatus" fn devices_pairing_status(id: pr_client::PairingId = "string") -> "Promise<PairingStatus>"
         |c| c.devices().pairing_status(id);
-    /// `devices().confirm_pairing(id, matches)`.
-    "devicesConfirmPairing" fn devices_confirm_pairing(id: pr_client::PairingId = "string", matches: bool = "boolean") -> "Promise<Device>"
-        |c| c.devices().confirm_pairing(id, matches);
+    /// `devices().confirm_pairing(id, matches, proof)`.
+    "devicesConfirmPairing" fn devices_confirm_pairing(id: pr_client::PairingId = "string", matches: bool = "boolean", proof: AccessProof = "AccessProof") -> "Promise<Device>"
+        |c| c.devices().confirm_pairing(id, matches, proof);
     /// `devices().revoke(id, wasUnlocked, proof)`.
     "devicesRevoke" fn devices_revoke(id: pr_client::DeviceId = "string", was_unlocked: pr_client::WasUnlocked = "WasUnlocked", proof: AccessProof = "AccessProof") -> "Promise<RevokeOutcome>"
         |c| c.devices().revoke(id, was_unlocked, proof);

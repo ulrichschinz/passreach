@@ -38,8 +38,8 @@ use std::thread::{self, Thread};
 use pr_client::fake::{FakeClient, FakeServer};
 use pr_client::platform::FixedPlatform;
 use pr_client::{
-    Client, DeviceInfo, DevicePlatform, FieldDraft, FieldInput, FieldValue, ItemDraft, ItemSummary,
-    ItemView, ListFilter, ListView, SecretString,
+    AccessProof, Client, DeviceInfo, DevicePlatform, FieldDraft, FieldInput, FieldValue, ItemDraft,
+    ItemSummary, ItemView, ListFilter, ListView, SecretString,
 };
 
 /// States a test needs that the sample vault data cannot express (sync
@@ -246,6 +246,12 @@ pub fn block_on<F: Future>(future: F) -> F::Output {
         }
         thread::park();
     }
+}
+
+/// The sample account's master password as a proof: the strong proof that
+/// G3 secrets, pairing and new unlock methods need (ADR 0572).
+pub fn pw() -> AccessProof {
+    AccessProof::Password(SecretString::from(fixture().password()))
 }
 
 /// The sample client, unlocked.

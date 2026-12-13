@@ -132,12 +132,15 @@ assert.ok(c.sigil("web", "mail.test", 32).startsWith("<svg"));
 assert.ok(c.homeSeal(64, true).startsWith("<svg"));
 assert.equal((await c.templatesList()).length, 11);
 
-// Pairing as the existing device.
+// Pairing as the existing device: approving the hand-over needs the
+// master password (ADR 0572); a PIN is refused and the pairing stays open.
+const pairingProof = { kind: "password", value: WasmClient.fakePassword() };
 const offer = await c.devicesStartPairing();
 c.fakeSimulateNewDevice(offer.id);
 const pairing = await c.devicesPairingStatus(offer.id);
 assert.equal(pairing.peer.safetyNumber.split(" ").length, 6);
-assert.equal((await c.devicesConfirmPairing(offer.id, true)).name, pairing.peer.name);
+await assert.rejects(c.devicesConfirmPairing(offer.id, true, { kind: "pin", value: "123456" }), (e) => e.errorCode === "InvalidInput");
+assert.equal((await c.devicesConfirmPairing(offer.id, true, pairingProof)).name, pairing.peer.name);
 
 // Pairing with a second fake: the new device names itself; a late "no"
 // reaches the existing device as an event, and the device stays listed
@@ -150,7 +153,7 @@ const peer = (await c.devicesPairingStatus(offer2.id)).peer;
 assert.equal(peer.name, "Kitchen tablet");
 assert.equal(peer.platform, "android");
 const pairingEvents = c.events();
-const joined = await c.devicesConfirmPairing(offer2.id, true);
+const joined = await c.devicesConfirmPairing(offer2.id, true, pairingProof);
 await assert.rejects(fresh.confirmPairing(session.id, false), (e) => e.errorCode === "PairingMismatch");
 let rejected;
 for (let e = pairingEvents.tryNext(); e && !rejected; e = pairingEvents.tryNext()) if (e.kind === "pairingRejected") rejected = e;

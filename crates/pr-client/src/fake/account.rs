@@ -851,9 +851,10 @@ impl Account for FakeClient {
         })
     }
 
-    fn set_pin(&self, pin: SecretString) -> ApiFuture<'_, UnlockMethods> {
+    fn set_pin(&self, pin: SecretString, proof: AccessProof) -> ApiFuture<'_, UnlockMethods> {
         self.op(move |s| {
             s.need_unlocked()?;
+            s.verify_password(&proof)?;
             check_pin(pin.expose())?;
             s.pin = Some(pin.expose().to_owned());
             s.pin_failures = 0;
@@ -872,9 +873,11 @@ impl Account for FakeClient {
     fn register_platform_key(
         &self,
         assertion: PlatformKeyAssertion,
+        proof: AccessProof,
     ) -> ApiFuture<'_, UnlockMethods> {
         self.op(move |s| {
             s.need_unlocked()?;
+            s.verify_password(&proof)?;
             if assertion.credential_id.is_empty() || assertion.prf_output.len() != 32 {
                 return Err(ClientError::invalid("assertion", InvalidReason::Malformed));
             }
@@ -1263,7 +1266,12 @@ impl Devices for FakeClient {
         })
     }
 
-    fn confirm_pairing(&self, id: PairingId, matches: bool) -> ApiFuture<'_, Device> {
+    fn confirm_pairing(
+        &self,
+        id: PairingId,
+        matches: bool,
+        proof: AccessProof,
+    ) -> ApiFuture<'_, Device> {
         self.op(move |s| {
             s.need_unlocked()?;
             let p = own_pairing(s, &id)?;
@@ -1285,6 +1293,9 @@ impl Devices for FakeClient {
                 s.pairing = None;
                 return Err(ClientError::PairingMismatch);
             }
+            // The hand-over gives URK and ASK: only the master password
+            // approves it (ADR 0572). A refusal leaves the pairing open.
+            s.verify_password(&proof)?;
 
             let device = Device {
                 id: hello.device_id.clone(),

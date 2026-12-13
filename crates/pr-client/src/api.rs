@@ -252,16 +252,32 @@ pub trait Account: MaybeSend + MaybeSync {
     /// Which quick-unlock methods are set up. Works while locked.
     fn unlock_methods(&self) -> ApiFuture<'_, UnlockMethods>;
 
-    /// Sets up PIN unlock: at least 6 digits or one word.
-    fn set_pin(&self, pin: SecretString) -> ApiFuture<'_, UnlockMethods>;
+    /// Sets up PIN unlock: at least 6 digits or one word; replaces a PIN
+    /// that is set up.
+    ///
+    /// Needs the master password ([`AccessProof::Password`], ADR 0572): a
+    /// PIN or passkey session must not install an unlock method of its
+    /// own choosing, which would replace the owner's PIN or outlive the
+    /// session. The proof is checked before the PIN. Errors:
+    /// `InvalidInput` (`proof`, `NotAllowed`) for a PIN or passkey proof,
+    /// `WrongPassword`, `TooManyAttempts`, `InvalidInput` (`pin`) for a
+    /// PIN that is too short.
+    fn set_pin(&self, pin: SecretString, proof: AccessProof) -> ApiFuture<'_, UnlockMethods>;
 
     /// Removes PIN unlock.
     fn remove_pin(&self) -> ApiFuture<'_, UnlockMethods>;
 
     /// Sets up passkey (PRF) unlock with a credential the UI registered.
+    ///
+    /// Needs the master password like [`Account::set_pin`], with the same
+    /// proof errors: a passkey slot lives in `storage.local` and unlocks
+    /// for up to 14 days (`08` §10.1), so a PIN, which holds only for the
+    /// session, must not turn into one. `InvalidInput` (`assertion`,
+    /// `Malformed`) for a malformed assertion.
     fn register_platform_key(
         &self,
         assertion: PlatformKeyAssertion,
+        proof: AccessProof,
     ) -> ApiFuture<'_, UnlockMethods>;
 
     /// Removes passkey unlock.
@@ -601,8 +617,19 @@ pub trait Devices: MaybeSend + MaybeSync {
     /// device is added to the account (`08` §7.1 steps 4–5); the result is
     /// the new device. On `false` the pairing is aborted on both devices
     /// with `PairingMismatch`; so is a `true` after the new device has
-    /// already rejected. Errors: `InvalidState` before the new device
-    /// answered, `PairingExpired`, `NotFound`.
+    /// already rejected.
+    ///
+    /// A `true` needs the master password ([`AccessProof::Password`], ADR
+    /// 0572): the hand-over gives the new device URK and Account Secret
+    /// Key and lasting access to future data, so a PIN or passkey session
+    /// must not approve it. The proof is checked after the new device
+    /// answered and before anything is handed over; a refused or wrong
+    /// proof leaves the pairing open, so the user can try again until it
+    /// expires. An abort (`false`) does not check the proof.
+    ///
+    /// Errors: `InvalidInput` (`proof`, `NotAllowed`) for a PIN or passkey
+    /// proof, `WrongPassword`, `TooManyAttempts`, `InvalidState` before
+    /// the new device answered, `PairingExpired`, `NotFound`.
     ///
     /// If the new device rejects only after this `true`, the keys are
     /// already handed over: this device gets
@@ -610,7 +637,12 @@ pub trait Devices: MaybeSend + MaybeSync {
     /// account. Removing it does not take back URK and ASK from whoever
     /// sent the hello; the UI leads to [`Devices::revoke`] with
     /// [`WasUnlocked::Yes`], which rotates the keys.
-    fn confirm_pairing(&self, id: PairingId, matches: bool) -> ApiFuture<'_, Device>;
+    fn confirm_pairing(
+        &self,
+        id: PairingId,
+        matches: bool,
+        proof: AccessProof,
+    ) -> ApiFuture<'_, Device>;
 
     /// Revokes another device; rotates keys unless it was surely locked.
     /// A rotation needs a new emergency kit and stays open until it is

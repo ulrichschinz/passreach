@@ -11,7 +11,7 @@ use pr_client::{
     LockState, Origin, PlatformKeyAssertion, SecretBytes, SecretString, TimeoutAction,
 };
 
-use crate::{Fixture, block_on, fixture, item};
+use crate::{Fixture, block_on, fixture, item, pw};
 
 /// An unlocked sample client of `f`.
 fn unlocked_on(f: &dyn Fixture) -> Box<dyn Client> {
@@ -159,8 +159,8 @@ fn the_timeout_action_can_require_the_password() {
         credential_id: "cred-1".into(),
         prf_output: SecretBytes::from(vec![7; 32]),
     };
-    block_on(c.account().set_pin(SecretString::from("135790"))).unwrap();
-    block_on(c.account().register_platform_key(key())).unwrap();
+    block_on(c.account().set_pin(SecretString::from("135790"), pw())).unwrap();
+    block_on(c.account().register_platform_key(key(), pw())).unwrap();
     let mut s = block_on(c.settings().get()).unwrap();
     s.timeout_action = TimeoutAction::LockRequirePassword;
     let timeout = u64::from(s.lock_timeout_secs);

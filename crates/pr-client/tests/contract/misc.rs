@@ -12,11 +12,7 @@ use pr_client::{
     UsernameOptions, WasUnlocked,
 };
 
-use crate::{Scenario, block_on, fixture, item, unlocked};
-
-fn pw() -> AccessProof {
-    AccessProof::Password(SecretString::from(fixture().password()))
-}
+use crate::{Scenario, block_on, fixture, item, pw, unlocked};
 
 #[test]
 fn totp_codes_and_setup() {
@@ -835,10 +831,10 @@ fn sigils_are_deterministic_and_checked() {
 fn quick_unlock_methods() {
     let c = unlocked();
     assert!(matches!(
-        block_on(c.account().set_pin(SecretString::from("12"))).unwrap_err(),
+        block_on(c.account().set_pin(SecretString::from("12"), pw())).unwrap_err(),
         ClientError::InvalidInput { .. }
     ));
-    let m = block_on(c.account().set_pin(SecretString::from("135790"))).unwrap();
+    let m = block_on(c.account().set_pin(SecretString::from("135790"), pw())).unwrap();
     assert!(m.pin);
     block_on(c.lock()).unwrap();
     assert!(matches!(
@@ -877,7 +873,7 @@ fn quick_unlock_methods() {
         prf_output: SecretBytes::from(vec![7; 32]),
     };
     assert!(
-        block_on(c.account().register_platform_key(key()))
+        block_on(c.account().register_platform_key(key(), pw()))
             .unwrap()
             .platform_key
     );
@@ -932,7 +928,7 @@ fn quick_unlock_methods() {
 #[test]
 fn wrong_pins_in_confirm_access_use_up_the_pin_slot() {
     let c = unlocked();
-    block_on(c.account().set_pin(SecretString::from("135790"))).unwrap();
+    block_on(c.account().set_pin(SecretString::from("135790"), pw())).unwrap();
     let pin = |p: &str| AccessProof::Pin(SecretString::from(p));
     let mut errors = Vec::new();
     for _ in 0..5 {
@@ -959,12 +955,12 @@ fn a_pin_or_passkey_proof_reaches_no_account_secret() {
     let f = fixture();
     let c = f.sample();
     block_on(c.unlock_with_password(SecretString::from(f.password()))).unwrap();
-    block_on(c.account().set_pin(SecretString::from("482913"))).unwrap();
+    block_on(c.account().set_pin(SecretString::from("482913"), pw())).unwrap();
     let key = || PlatformKeyAssertion {
         credential_id: "cred-1".into(),
         prf_output: SecretBytes::from(vec![7; 32]),
     };
-    block_on(c.account().register_platform_key(key())).unwrap();
+    block_on(c.account().register_platform_key(key(), pw())).unwrap();
     block_on(c.lock()).unwrap();
     // Someone who knows only the PIN.
     assert!(
@@ -1017,11 +1013,45 @@ fn a_pin_or_passkey_proof_reaches_no_account_secret() {
                 "revoke"
             );
         }
+        // Nor may it install an unlock method that replaces the owner's PIN
+        // or outlives the session (`08` §10.1: a passkey slot holds for up
+        // to 14 days, the PIN only for the session).
+        assert_eq!(
+            block_on(a.set_pin(SecretString::from("000000"), proof())).unwrap_err(),
+            refused,
+            "new PIN"
+        );
+        let attacker_key = PlatformKeyAssertion {
+            credential_id: "attacker".into(),
+            prf_output: SecretBytes::from(vec![9; 32]),
+        };
+        assert_eq!(
+            block_on(a.register_platform_key(attacker_key, proof())).unwrap_err(),
+            refused,
+            "new passkey"
+        );
     }
-    // Nothing changed, and the refusals used up no PIN attempt (ten calls
-    // with the PIN; five wrong ones would delete it).
+    // Nothing changed, and the refusals used up no PIN attempt (fourteen
+    // calls with the PIN; five wrong ones would delete it).
     let methods = block_on(c.account().unlock_methods()).unwrap();
     assert!(methods.pin && methods.platform_key);
+    block_on(
+        c.account()
+            .confirm_access(AccessProof::Pin(SecretString::from("482913"))),
+    )
+    .unwrap();
+    assert_eq!(
+        block_on(
+            c.account()
+                .confirm_access(AccessProof::PlatformKey(PlatformKeyAssertion {
+                    credential_id: "attacker".into(),
+                    prf_output: SecretBytes::from(vec![9; 32]),
+                }))
+        )
+        .unwrap_err(),
+        ClientError::PlatformKeyUnavailable,
+        "the attacker's passkey was not registered"
+    );
     assert!(block_on(c.account().has_recovery_code()).unwrap());
     assert!(block_on(c.account().rotation_state()).unwrap().is_none());
     assert!(
@@ -1042,6 +1072,12 @@ fn a_pin_or_passkey_proof_reaches_no_account_secret() {
     // The same calls with the master password work.
     block_on(c.account().emergency_kit(pw())).unwrap();
     block_on(c.account().create_recovery_code(pw())).unwrap();
+    block_on(c.account().set_pin(SecretString::from("135790"), pw())).unwrap();
+    block_on(
+        c.account()
+            .confirm_access(AccessProof::Pin(SecretString::from("135790"))),
+    )
+    .unwrap();
 }
 
 #[test]

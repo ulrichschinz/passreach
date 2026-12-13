@@ -674,6 +674,11 @@ wire! {
     /// [`crate::Account::create_recovery_code`],
     /// [`crate::Account::remove_recovery_code`],
     /// [`crate::Account::rotate_keys`] and [`crate::Devices::revoke`].
+    /// So do the calls that would let a PIN or passkey session reach them
+    /// or outlast the session: [`crate::Devices::confirm_pairing`] (the
+    /// new device gets URK and Account Secret Key),
+    /// [`crate::Account::set_pin`] and
+    /// [`crate::Account::register_platform_key`].
     /// Another proof there gives `InvalidInput` (`proof`, `NotAllowed`)
     /// before it is checked, so it counts toward no limit (ADR 0572).
     #[derive(Clone, Debug)]

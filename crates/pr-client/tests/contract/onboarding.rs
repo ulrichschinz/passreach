@@ -6,11 +6,11 @@
 
 use pr_client::{
     AccessProof, Client, ClientError, ClientEvent, DeviceInfo, DevicePlatform, ListFilter,
-    LockState, NewDevice, PairingSession, SecretString, SecurityEventKind, TimeoutAction,
-    WasUnlocked,
+    LockState, NewDevice, PairingSession, PlatformKeyAssertion, SecretBytes, SecretString,
+    SecurityEventKind, TimeoutAction, WasUnlocked,
 };
 
-use crate::{block_on, device, fixture, unlocked};
+use crate::{block_on, device, fixture, pw, unlocked};
 
 #[test]
 fn invitations_are_read_before_anything_is_sent() {
@@ -154,7 +154,11 @@ fn pairing_is_confirmed_on_both_devices() {
     let waiting = block_on(existing.devices().pairing_status(offer.id.clone())).unwrap();
     assert!(waiting.peer.is_none());
     assert!(matches!(
-        block_on(existing.devices().confirm_pairing(offer.id.clone(), true)),
+        block_on(
+            existing
+                .devices()
+                .confirm_pairing(offer.id.clone(), true, pw())
+        ),
         Err(ClientError::InvalidState { .. })
     ));
 
@@ -192,7 +196,12 @@ fn pairing_is_confirmed_on_both_devices() {
         "the existing device sees the name and platform the new one gave"
     );
 
-    let added = block_on(existing.devices().confirm_pairing(offer.id.clone(), true)).unwrap();
+    let added = block_on(
+        existing
+            .devices()
+            .confirm_pairing(offer.id.clone(), true, pw()),
+    )
+    .unwrap();
     assert_eq!(added.name, peer.name);
     assert_eq!(added.platform, peer.platform);
     assert!(!added.this_device);
@@ -219,6 +228,109 @@ fn pairing_is_confirmed_on_both_devices() {
     );
 }
 
+/// Approving a pairing hands URK and Account Secret Key to the new device
+/// (`08` §7.1 step 4), and with them lasting access to future data. A PIN
+/// or passkey only guards access at the running browser (`08` §10.1), so
+/// only the master password approves it (ADR 0572; pre-merge check of
+/// F-04). A refused or wrong proof hands nothing over and leaves the
+/// pairing open.
+#[test]
+fn only_the_master_password_approves_a_pairing() {
+    let f = fixture();
+    let existing = f.sample();
+    block_on(existing.unlock_with_password(SecretString::from(f.password()))).unwrap();
+    let key = || PlatformKeyAssertion {
+        credential_id: "cred-1".into(),
+        prf_output: SecretBytes::from(vec![7; 32]),
+    };
+    block_on(
+        existing
+            .account()
+            .set_pin(SecretString::from("482913"), pw()),
+    )
+    .unwrap();
+    block_on(existing.account().register_platform_key(key(), pw())).unwrap();
+    block_on(existing.lock()).unwrap();
+    // Someone who knows only the PIN pairs a device of their own.
+    assert!(
+        block_on(existing.unlock_with_pin(SecretString::from("482913")))
+            .unwrap()
+            .is_unlocked()
+    );
+    let new = f.fresh();
+    let offer = block_on(existing.devices().start_pairing()).unwrap();
+    let session = answer(&*new, &offer.link).unwrap();
+    let before = block_on(existing.devices().list()).unwrap().len();
+    let refused = ClientError::invalid("proof", pr_client::InvalidReason::NotAllowed);
+    for _ in 0..3 {
+        assert_eq!(
+            block_on(existing.devices().confirm_pairing(
+                offer.id.clone(),
+                true,
+                AccessProof::Pin(SecretString::from("482913"))
+            ))
+            .unwrap_err(),
+            refused,
+            "PIN"
+        );
+        assert_eq!(
+            block_on(existing.devices().confirm_pairing(
+                offer.id.clone(),
+                true,
+                AccessProof::PlatformKey(key())
+            ))
+            .unwrap_err(),
+            refused,
+            "passkey"
+        );
+    }
+    assert_eq!(
+        block_on(existing.devices().confirm_pairing(
+            offer.id.clone(),
+            true,
+            AccessProof::Password(SecretString::from("wrong"))
+        ))
+        .unwrap_err(),
+        ClientError::WrongPassword { attempts: 1 }
+    );
+    // Nothing was handed over and the pairing is still open; the refusals
+    // used up no PIN attempt (six calls with the PIN).
+    assert_eq!(block_on(existing.devices().list()).unwrap().len(), before);
+    let status = block_on(existing.devices().pairing_status(offer.id.clone())).unwrap();
+    assert_eq!(status.peer.unwrap().safety_number, session.safety_number);
+    assert_eq!(new.status().lock, LockState::NoAccount);
+    block_on(
+        existing
+            .account()
+            .confirm_access(AccessProof::Pin(SecretString::from("482913"))),
+    )
+    .unwrap();
+
+    // The master password approves it.
+    let added = block_on(
+        existing
+            .devices()
+            .confirm_pairing(offer.id.clone(), true, pw()),
+    )
+    .unwrap();
+    let st = block_on(new.onboarding().confirm_pairing(session.id, true)).unwrap();
+    assert!(st.is_unlocked());
+    assert_eq!(st.account.unwrap().device_id, added.id);
+
+    // An abort needs no proof.
+    let offer = block_on(existing.devices().start_pairing()).unwrap();
+    answer(&*f.fresh(), &offer.link).unwrap();
+    assert_eq!(
+        block_on(existing.devices().confirm_pairing(
+            offer.id,
+            false,
+            AccessProof::Pin(SecretString::from("000000"))
+        ))
+        .unwrap_err(),
+        ClientError::PairingMismatch
+    );
+}
+
 /// The new device's answer to a pairing link.
 fn answer(new: &dyn Client, link: &SecretString) -> Result<PairingSession, ClientError> {
     block_on(
@@ -235,7 +347,12 @@ fn a_mismatch_on_either_device_aborts_the_pairing() {
     let offer = block_on(existing.devices().start_pairing()).unwrap();
     let session = answer(&*new, &offer.link).unwrap();
     assert_eq!(
-        block_on(existing.devices().confirm_pairing(offer.id.clone(), false)).unwrap_err(),
+        block_on(
+            existing
+                .devices()
+                .confirm_pairing(offer.id.clone(), false, pw())
+        )
+        .unwrap_err(),
         ClientError::PairingMismatch
     );
     assert_eq!(
@@ -258,7 +375,7 @@ fn a_mismatch_on_either_device_aborts_the_pairing() {
         "a rejected session is gone"
     );
     assert_eq!(
-        block_on(existing.devices().confirm_pairing(offer.id, true)).unwrap_err(),
+        block_on(existing.devices().confirm_pairing(offer.id, true, pw())).unwrap_err(),
         ClientError::PairingMismatch
     );
 
@@ -284,7 +401,12 @@ fn a_late_no_on_the_new_device_leaves_a_device_to_revoke_with_rotation() {
     let mut events = existing.events();
     let offer = block_on(existing.devices().start_pairing()).unwrap();
     let session = answer(&*new, &offer.link).unwrap();
-    let added = block_on(existing.devices().confirm_pairing(offer.id.clone(), true)).unwrap();
+    let added = block_on(
+        existing
+            .devices()
+            .confirm_pairing(offer.id.clone(), true, pw()),
+    )
+    .unwrap();
     assert_eq!(
         block_on(new.onboarding().confirm_pairing(session.id, false)).unwrap_err(),
         ClientError::PairingMismatch
@@ -795,7 +917,7 @@ fn a_recovery_login_ends_the_suspension_of_quick_unlock() {
     let f = fixture();
     let c = f.sample();
     block_on(c.unlock_with_password(SecretString::from(f.password()))).unwrap();
-    block_on(c.account().set_pin(SecretString::from("135790"))).unwrap();
+    block_on(c.account().set_pin(SecretString::from("135790"), pw())).unwrap();
     let mut s = block_on(c.settings().get()).unwrap();
     s.timeout_action = TimeoutAction::LockRequirePassword;
     let timeout = u64::from(s.lock_timeout_secs);

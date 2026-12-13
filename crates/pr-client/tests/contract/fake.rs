@@ -232,7 +232,11 @@ fn a_simulated_new_device_answers_a_pairing() {
         .peer
         .unwrap();
     assert_eq!(peer.name, "Phone (new)");
-    let device = block_on(c.devices().confirm_pairing(offer.id.clone(), true)).unwrap();
+    let device = block_on(
+        c.devices()
+            .confirm_pairing(offer.id.clone(), true, crate::pw()),
+    )
+    .unwrap();
     assert_eq!(device.platform, pr_client::DevicePlatform::Android);
     let offer = block_on(c.devices().start_pairing()).unwrap();
     c.advance(600);
@@ -267,13 +271,17 @@ fn fake_only_rules_for_passwords_and_pins() {
         ("12345", false),
     ] {
         assert_eq!(
-            block_on(c.account().set_pin(SecretString::from(pin))).is_ok(),
+            block_on(c.account().set_pin(SecretString::from(pin), crate::pw())).is_ok(),
             ok,
             "{pin}"
         );
     }
     // Five wrong PINs; the fifth deletes the slot.
-    block_on(c.account().set_pin(SecretString::from("135790"))).unwrap();
+    block_on(
+        c.account()
+            .set_pin(SecretString::from("135790"), crate::pw()),
+    )
+    .unwrap();
     block_on(c.lock()).unwrap();
     for remaining in (1..5).rev() {
         assert_eq!(
