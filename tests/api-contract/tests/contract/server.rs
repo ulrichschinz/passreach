@@ -294,6 +294,65 @@ async fn query_on_an_endpoint_without_parameters_is_a_bad_request() {
     c.get("/v1/account?x=1").await.err("BadRequest");
 }
 
+/// Path ids, number segments and query parameters are step 3 of api.md
+/// §1.7, before authentication (step 4): a malformed target on a Token
+/// endpoint is `400` without a token as well as with an unknown one, never
+/// `401` (§1.1: 32 lowercase hex digits; canonical decimals; only the
+/// listed parameters, each once).
+#[tokio::test]
+async fn malformed_targets_are_bad_requests_before_authentication() {
+    let env = Env::start().await;
+    let x = "00112233445566778899aabbccddeeff";
+    let upper = x.to_uppercase();
+    let targets: Vec<(Method, String, Option<Vec<u8>>)> = vec![
+        (Method::GET, format!("/v1/vaults/{upper}/commits"), None),
+        (Method::GET, "/v1/vaults/zz/snapshot".into(), None),
+        (Method::GET, "/v1/blobs/xyz".into(), None),
+        (Method::GET, format!("/v1/vaults/{x}/records/{x}/01"), None),
+        (Method::GET, format!("/v1/vaults/{x}/records/{upper}/1"), None),
+        (Method::GET, format!("/v1/vaults/{x}/records/{x}/-1"), None),
+        (
+            Method::GET,
+            format!("/v1/vaults/{x}/records/{x}/18446744073709551616"),
+            None,
+        ),
+        (Method::PUT, format!("/v1/blobs/{x}/chunks/x"), Some(vec![1])),
+        (
+            Method::PUT,
+            format!("/v1/pairing/{upper}/payload"),
+            Some(vb("PairingHandover", "basic")),
+        ),
+        (Method::GET, "/v1/account/chain?bogus=1".into(), None),
+        (Method::GET, "/v1/account/chain?after=01".into(), None),
+        (Method::GET, "/v1/account/chain?after=0&after=1".into(), None),
+        (Method::GET, "/v1/account/chain?after".into(), None),
+        (Method::GET, format!("/v1/vaults/{x}/commits?limit=x"), None),
+        (Method::GET, format!("/v1/vaults/{x}/snapshot?after=1"), None),
+        (Method::GET, "/v1/audit?after=+1".into(), None),
+    ];
+    let anonymous = env.client();
+    let unknown = env.client().with_token(&[7u8; 32]);
+    for (m, path, body) in &targets {
+        for c in [&anonymous, &unknown] {
+            let r = c
+                .send(m.clone(), path, body.as_deref(), &[])
+                .await
+                .unwrap_or_else(|e| panic!("{m} {path}: {e}"));
+            assert_eq!(r.status, 400, "{m} {path}: {}", r.describe());
+            r.err("BadRequest");
+        }
+    }
+    // Well-formed targets without a token still get 401.
+    anonymous
+        .get(&format!("/v1/vaults/{x}/records/{x}/0"))
+        .await
+        .err("Unauthorized");
+    anonymous
+        .get(&format!("/v1/vaults/{x}/snapshot?after={x}"))
+        .await
+        .err("Unauthorized");
+}
+
 #[tokio::test]
 async fn empty_and_non_cbor_bodies_are_bad_requests() {
     let env = Env::start().await;

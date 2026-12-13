@@ -800,6 +800,9 @@ async fn pipeline(State(app): State<App>, req: Request, next: Next) -> Response 
     if endpoint.params.is_empty() && parts.uri.query().is_some() {
         return early(ApiError::bad("this endpoint takes no query string"));
     }
+    if let Err(e) = check_target(endpoint, &path, parts.uri.query()) {
+        return early(e);
+    }
     if let Some(e) = content_type_error(endpoint, &parts.headers, read.len) {
         return early(e);
     }
@@ -915,6 +918,47 @@ fn content_type_error(
             "Content-Type must be exactly {expected}"
         ))),
     }
+}
+
+/// Step 3 checks of the request target (api.md §1.1, §1.7): every path id
+/// is 32 lowercase hex digits, every number segment (record revision,
+/// chunk index) a canonical decimal, and the query holds only the
+/// endpoint's parameters, each at most once and canonical, with the
+/// required ones present. Done here, before authentication (step 4), so a
+/// malformed target is `400` with or without a token. The handlers parse
+/// the same values again; their errors are then unreachable (ADR 0503).
+fn check_target(endpoint: &routes::Endpoint, path: &str, q: Option<&str>) -> ApiResult<()> {
+    let mut prev = "";
+    for (pat, seg) in endpoint.pattern.split('/').zip(path.split('/')) {
+        if pat == "*" {
+            // `records/{item}/{revision}` and `chunks/{n}`: numbers.
+            if prev == "*" || prev == "chunks" {
+                let mut m = HashMap::new();
+                m.insert("path segment".to_owned(), seg.to_owned());
+                q_uint(&m, "path segment")?;
+            } else {
+                parse_id(seg)?;
+            }
+        }
+        prev = pat;
+    }
+    if endpoint.params.is_empty() {
+        return Ok(());
+    }
+    let map = parse_query(q, endpoint.params)?;
+    for k in endpoint.params {
+        // Hex: `account_id`, and `after` of the snapshot (an item id).
+        let hex = *k == "account_id" || (*k == "after" && endpoint.pattern.ends_with("/snapshot"));
+        if hex {
+            q_id(&map, k)?;
+        } else {
+            q_uint(&map, k)?;
+        }
+    }
+    if endpoint.pattern == "/v1/account/bootstrap" && !map.contains_key("account_id") {
+        return Err(ApiError::bad("account_id is required"));
+    }
+    Ok(())
 }
 
 /// `true` if a `Host` header names the loopback interface: `127.0.0.1`,
@@ -1119,8 +1163,13 @@ fn parse_id(s: &str) -> ApiResult<Id> {
 
 /// Parses the query string; only `allowed` keys, each at most once.
 fn query(ri: &ReqInfo, allowed: &[&str]) -> ApiResult<HashMap<String, String>> {
+    parse_query(ri.query.as_deref(), allowed)
+}
+
+/// Parses a query string; only `allowed` keys, each at most once.
+fn parse_query(q: Option<&str>, allowed: &[&str]) -> ApiResult<HashMap<String, String>> {
     let mut out = HashMap::new();
-    let Some(q) = ri.query.as_deref() else {
+    let Some(q) = q else {
         return Ok(out);
     };
     if q.is_empty() {
