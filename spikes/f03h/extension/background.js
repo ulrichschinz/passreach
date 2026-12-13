@@ -74,6 +74,8 @@ const markWindows = new Map();
 const focusByTab = new Map();
 const lastOpenByTab = new Map();
 let reqSeq = 0;
+/** Mark requests since the config was loaded (test hook unfocusedFromRequest). */
+let markRequests = 0;
 
 function log(ev, data = {}) {
   // Fire and forget: never await this before openPopup().
@@ -87,6 +89,7 @@ async function loadConfig() {
   try {
     const r = await fetch(`${CONTROL}/config?${TOKEN}`, { cache: "no-store" });
     config = await r.json();
+    markRequests = 0;
   } catch (e) {
     config = {};
     log("config-error", { error: String(e) });
@@ -323,15 +326,22 @@ async function hintText() {
 }
 
 /**
- * openPopup() failed or is not allowed: drop the opener and the mark record,
- * send the hint to the frame (a separate message: the mark-click reply was
- * already sent), then set the badge. This path never loads the popup and
- * consults the vault only after the hint is out.
+ * openPopup() failed or is not allowed: drop the opener and the mark record
+ * OF THIS REQUEST, send the hint to the frame (a separate message: the
+ * mark-click reply was already sent), then set the badge. This path never
+ * loads the popup and consults the vault only after the hint is out.
+ *
+ * `reqId` is null when the request failed before it recorded anything
+ * (window not focused, window check failed): then nothing is dropped. A
+ * failure never drops another request's records (critique round 3, m5: a
+ * second click from an unfocused window dropped the pending popup's mark
+ * record, and that popup opened unlocked).
  */
 async function fallback(who, reason, reqId) {
-  dropOpener(who.tabId, `open-failed: ${reason}`);
+  const o = openers.get(who.tabId);
+  if (reqId != null && o?.reqId === reqId) dropOpener(who.tabId, `open-failed: ${reason}`, o);
   const rec = markWindows.get(who.windowId);
-  if (rec && (reqId === undefined || rec.reqId === reqId)) dropMarkWindow(who.windowId, `open-failed: ${reason}`, rec);
+  if (reqId != null && rec?.reqId === reqId) dropMarkWindow(who.windowId, `open-failed: ${reason}`, rec);
   const { hint, shortcut } = await hintText();
   const opts = { frameId: who.frameId };
   if (BROWSER === "chromium" && who.documentId) opts.documentId = who.documentId;
@@ -372,7 +382,8 @@ function openPopupNow(who, via, reqId) {
       const error = String(e?.message ?? e);
       log("openPopup-error", { via, error, ms: Date.now() - t0, who });
       if (via === "context-menu") {
-        dropOpener(who.tabId, `open-failed: ${error}`);
+        const o = openers.get(who.tabId);
+        if (o?.reqId === reqId) dropOpener(who.tabId, `open-failed: ${error}`, o);
         return;
       }
       fallback(who, error, reqId).catch((e2) => log("fallback-error", { error: String(e2) }));
@@ -392,9 +403,15 @@ function requestPopup(who, via) {
   // bind the popup: the per-window mark record does (ADR 0311 R-B3).
   api.windows.get(who.windowId).then(
     (win) => {
-      log("window-check", { windowId: who.windowId, focused: win.focused, state: win.state });
-      if (!win.focused && !config.skipFocusCheck) {
-        fallback(who, "window-not-focused");
+      // TEST HOOK (critique round 3, m5): config.unfocusedFromRequest = n
+      // treats the n-th and later mark requests (counted since the config
+      // was loaded) as coming from an unfocused window.
+      markRequests++;
+      const simulated = Number.isInteger(config.unfocusedFromRequest) && markRequests >= config.unfocusedFromRequest;
+      const focused = win.focused && !simulated;
+      log("window-check", { windowId: who.windowId, focused, state: win.state, simulated });
+      if (!focused && !config.skipFocusCheck) {
+        fallback(who, "window-not-focused", null);
         return;
       }
       const reqId = ++reqSeq;
@@ -410,7 +427,7 @@ function requestPopup(who, via) {
         openPopupNow(who, via, reqId);
       }
     },
-    (e) => fallback(who, `window-check: ${e?.message ?? e}`),
+    (e) => fallback(who, `window-check: ${e?.message ?? e}`, null),
   );
 }
 
@@ -533,8 +550,9 @@ menus.onClicked.addListener((info, tab) => {
   };
   log("context-menu", { who });
   // Browser UI the page cannot trigger: frame targeting, but no mark record.
-  if (who.tabId != null) openers.set(who.tabId, { ...who, via: "context-menu", at: Date.now(), reqId: ++reqSeq });
-  openPopupNow(who, "context-menu", null);
+  const reqId = ++reqSeq;
+  if (who.tabId != null) openers.set(who.tabId, { ...who, via: "context-menu", at: Date.now(), reqId });
+  openPopupNow(who, "context-menu", reqId);
 });
 
 // Test commands from the harness (control server /cmd): "toolbar" opens
