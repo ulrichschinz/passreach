@@ -93,6 +93,11 @@
       "item": "login.travel",
       "steps": [
         {
+          "do": "type",
+          "field": "agency",
+          "text": "AG-5512"
+        },
+        {
           "do": "fill",
           "item": "login.travel"
         },
