@@ -280,7 +280,8 @@ and 23 above, and these from applying SCR-03:
 - R6. The signing budget has no unit; the mock counts per minute. Whether
   requests answered with the unsigned `503` or a closed connection count
   toward the budget or (for a failing token) the failure bucket: the mock
-  counts neither.
+  counts neither (contract test
+  `ratelimits::closed_failures_above_the_budget_do_not_fill_the_failure_bucket`).
 - R7. Order on `POST /v1/accounts`: §2.2 checks the invitation first, §1.7
   puts request rules (step 6) before state (step 8). The mock treats the
   invitation as the request's authentication (§1.4 kind "Invite") and checks
@@ -290,3 +291,32 @@ and 23 above, and these from applying SCR-03:
   RFC 9110; the mock compares exactly (case-sensitive), as the text says.
 - R9. Blob chunk checks: the order of `AlreadySet` (completed), index and
   length errors is not stated; the mock answers `AlreadySet` first.
+
+## Amendment 2026-12-13 — critique round 2 of F-05
+
+**Order fixes.** Path ids, number segments and query parameters are now
+checked in the pipeline at §1.7 step 3, before authentication; the
+`POST /v1/pairing` limit is counted at step 4 for every call, before the
+body; restore's "more entries than key 8" (`413`) comes before its pair
+limit. A hand-over is refused with `Forbidden` unless `existing_device_id`
+is the caller (§2.3). An absolute-form target's authority replaces `Host`
+for the `/mock/*` guard (ADR 0504).
+
+**Defensive paths, complete list.** These error returns cannot be reached
+through the API; each says so in a comment, and error-site mutation reports
+them as survivors on purpose:
+- `domain.rs`: the account of a valid challenge (`auth_device`,
+  `ChallengeExpired`); the vault looked up again after the quota check in
+  `commit_push` (`NotFound`); a record missing for a listed revision
+  (`record`, `Gone`); the held `(item_id, revision)` clause of the revision
+  check; `device_caller` refusing an enroll token (the pipeline refuses it at
+  step 4); in `apply_entry` an entry of another account, a `genesis` entry
+  and an unknown entry type (every caller, or the closed schema, refuses
+  them first); restore with no entries (schema minimum 1) and restore with
+  more entries than key 8 (the handler refuses it first).
+- `server.rs`: the bootstrap handler's "account_id is required"
+  (`check_target` refuses it at step 3). The handlers parse path ids and
+  queries again after `check_target`; those parses share `parse_id`,
+  `parse_query` and `q_uint` with it and cannot fail there.
+- Reached only through the control endpoints: `set_quota` and `prune`
+  (`NotFound`, tested through `/mock/quota` and `/mock/prune`).
