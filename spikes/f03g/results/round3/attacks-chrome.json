@@ -1,7 +1,6 @@
 {
   "browser": "chrome",
-  "started": "2026-12-13T10:36:55.453Z",
-  "version": "Chrome/160.0.8195.19",
+  "started": "2026-12-13T11:54:45.564Z",
   "round2": {
     "hooks": {
       "offscreenWindow": true,
@@ -21,7 +20,7 @@
       "gotB": false
     },
     "attackerRuntimeGetHold": {
-      "error": "Error: unknown op getHold\n    at handle (chrome-extension://odngkkffjalepiefkhinhjahlgloijhb/background.js:822:13)"
+      "error": "Error: unknown op getHold\n    at handle (chrome-extension://bomehlifhecheidbhfmahcehhbbifgne/background.js:827:13)"
     },
     "contentScript": {
       "getHold": {
@@ -79,8 +78,10 @@
       "why": "share B unavailable: no-offscreen",
       "slotLeft": false
     },
-    "pass": true
+    "pass": true,
+    "_note": "rerun alone (F03G_SUITES=round2) at 2026-12-13T12:16:19.366Z: the full run of 2026-12-13T11:54:45.564Z failed to start Chrome for this suite (machine load)"
   },
+  "version": "Chrome/160.0.8195.19",
   "bindings": {
     "install": {
       "assignUint8Array": "refused: TypeError: Cannot assign to read only property 'Uint8Array' of object '[object Window]'",
@@ -190,11 +191,11 @@
     "closed": "closed",
     "frame": {
       "how": "load",
-      "access": "SecurityError: Failed to read a named property 'href' from 'Location': Blocked a frame with origin \"chrome-extension://mibffnncjcacebffmiamipgdnmiglojl\" from accessing a cross-origin frame."
+      "access": "SecurityError: Failed to read a named property 'href' from 'Location': Blocked a frame with origin \"chrome-extension://mcnodcggkbhaojgbcidgbdadfclkgpjm\" from accessing a cross-origin frame."
     },
     "unlockOk": true,
     "found": {
-      "documentId": "5992CF70AE667138A790B0B6BA270252",
+      "documentId": "1CFC2875E1CBFA4376AB238369FEB4B3",
       "nested": 0,
       "client": true
     },
@@ -221,12 +222,12 @@
     "closed": "closed",
     "frame": {
       "how": "load",
-      "href": "chrome-extension://fdbbhelbciabdblnnipedhojeknlbblo/offscreen.html",
+      "href": "chrome-extension://fmkeibgokghphdancjecggmndibmlamk/offscreen.html",
       "hooked": false
     },
     "unlockOk": true,
     "found": {
-      "documentId": "9996E04519B1A77B41EC039F7E9A1ED9",
+      "documentId": "725D404EC10EEE33214C08BCBC46136D",
       "nested": 1,
       "client": true
     },
@@ -263,19 +264,19 @@
       }
     ],
     "unlock": {
-      "error": "Error: ambiguous offscreen holder\n    at ensureOffscreen (chrome-extension://lgccfcinkleejjaajfankfdjnmljobkm/background.js:176:11)\n    at async unlockWith (chrome-extension://lgccfcinkleejjaajfankfdjnmljobkm/background.js:300:7)"
+      "error": "Error: ambiguous offscreen holder\n    at ensureOffscreen (chrome-extension://comhnngcbomffkgdbgonmalniefejmdl/background.js:176:11)\n    at async unlockWith (chrome-extension://comhnngcbomffkgdbgonmalniefejmdl/background.js:300:7)"
     },
     "after": {
       "unlocked": false,
       "slotPresent": false,
       "lockEvent": {
-        "at": 1797158246955,
+        "at": 1797162933930,
         "found": {
           "nested": 0,
           "offscreenDocs": 0,
           "topLevelClients": 1
         },
-        "instance": "4d862126-9ba7-4a69-abd1-18b3963f5b17",
+        "instance": "3358c257-ff12-4994-a3f8-1fcd579632e4",
         "why": "ambiguous offscreen holder"
       }
     },
@@ -298,13 +299,13 @@
       "why": "share B unavailable: ambiguous-offscreen",
       "slotPresent": false,
       "lockEvent": {
-        "at": 1797158250484,
+        "at": 1797162939236,
         "found": {
           "nested": 0,
           "offscreenDocs": 1,
           "topLevelClients": 2
         },
-        "instance": "c1b12d27-aa8a-4268-8cd8-6ff7a8202199",
+        "instance": "bb462043-b422-4218-90ea-f82049fa1f39",
         "why": "ambiguous offscreen holder"
       }
     },
@@ -409,6 +410,7 @@
         "statusSameUrk": false,
         "restoreState": "unlocked",
         "lockEvent": "locked",
+        "keyHeldAtMarker": false,
         "slotLeft": false
       },
       {
@@ -418,6 +420,7 @@
         "statusSameUrk": false,
         "restoreState": "unlocked",
         "lockEvent": "locked",
+        "keyHeldAtMarker": false,
         "slotLeft": false
       },
       {
@@ -427,6 +430,7 @@
         "statusSameUrk": false,
         "restoreState": "unlocked",
         "lockEvent": "locked",
+        "keyHeldAtMarker": false,
         "slotLeft": false
       }
     ],
@@ -441,6 +445,7 @@
         "statusSameUrk": false,
         "restoreState": "unlocked",
         "lockEvent": "idle",
+        "keyHeldAtMarker": false,
         "slotLeft": false
       },
       {
@@ -450,6 +455,7 @@
         "statusSameUrk": false,
         "restoreState": "unlocked",
         "lockEvent": "idle",
+        "keyHeldAtMarker": false,
         "slotLeft": false
       },
       {
@@ -459,6 +465,79 @@
         "statusSameUrk": false,
         "restoreState": "unlocked",
         "lockEvent": "idle",
+        "keyHeldAtMarker": false,
+        "slotLeft": false
+      }
+    ],
+    "pass": true
+  },
+  "idleWakeSlow-locked": {
+    "delayMs": 1500,
+    "runs": [
+      {
+        "replyMs": 2520,
+        "urkAtDispatch": false,
+        "statusUnlocked": false,
+        "statusSameUrk": false,
+        "restoreState": "unlocked",
+        "lockEvent": "locked",
+        "keyHeldAtMarker": false,
+        "slotLeft": false
+      },
+      {
+        "replyMs": 2677,
+        "urkAtDispatch": false,
+        "statusUnlocked": false,
+        "statusSameUrk": false,
+        "restoreState": "unlocked",
+        "lockEvent": "locked",
+        "keyHeldAtMarker": false,
+        "slotLeft": false
+      },
+      {
+        "replyMs": 2465,
+        "urkAtDispatch": false,
+        "statusUnlocked": false,
+        "statusSameUrk": false,
+        "restoreState": "unlocked",
+        "lockEvent": "locked",
+        "keyHeldAtMarker": false,
+        "slotLeft": false
+      }
+    ],
+    "pass": true
+  },
+  "idleWakeSlow-idle": {
+    "delayMs": 1500,
+    "runs": [
+      {
+        "replyMs": 2589,
+        "urkAtDispatch": false,
+        "statusUnlocked": false,
+        "statusSameUrk": false,
+        "restoreState": "unlocked",
+        "lockEvent": "idle",
+        "keyHeldAtMarker": false,
+        "slotLeft": false
+      },
+      {
+        "replyMs": 2583,
+        "urkAtDispatch": false,
+        "statusUnlocked": false,
+        "statusSameUrk": false,
+        "restoreState": "unlocked",
+        "lockEvent": "idle",
+        "keyHeldAtMarker": false,
+        "slotLeft": false
+      },
+      {
+        "replyMs": 2451,
+        "urkAtDispatch": false,
+        "statusUnlocked": false,
+        "statusSameUrk": false,
+        "restoreState": "unlocked",
+        "lockEvent": "idle",
+        "keyHeldAtMarker": false,
         "slotLeft": false
       }
     ],
@@ -485,7 +564,7 @@
         "stoppedForMs": 17000,
         "unlocked": false,
         "sameUrk": false,
-        "why": "idle threshold passed while the worker was stopped (18 s)",
+        "why": "idle threshold passed while the worker was stopped (17 s)",
         "slotLeft": false
       },
       {
@@ -513,7 +592,7 @@
     "pass": true
   },
   "autoLockTick": {
-    "lockedAfterMs": 20070,
+    "lockedAfterMs": 20200,
     "why": "idle 20 s > 15 s since the last activity",
     "unlocked": false,
     "pass": true
@@ -526,7 +605,7 @@
   "startRace-attackerCreates": {
     "attempts": [
       {
-        "polls": 826,
+        "polls": 1253,
         "seenUnhardened": 1,
         "seenFrozen": 0,
         "hooked": {
@@ -543,7 +622,7 @@
   "startRace-workerCreates": {
     "attempts": [
       {
-        "polls": 2502,
+        "polls": 38646,
         "seenUnhardened": 1,
         "seenFrozen": 0,
         "hooked": {
@@ -640,9 +719,9 @@
     "holder": {
       "hasHoldAfterTick": false,
       "suspendEvent": {
-        "at": 1797158544399,
-        "dWall": 139977,
-        "dMono": 19976.69999998808,
+        "at": 1797163279840,
+        "dWall": 139972,
+        "dMono": 19971.19999998808,
         "wiped": true
       },
       "afterRestart": {
@@ -654,8 +733,8 @@
     "pass": true
   },
   "clockKeepalive": {
-    "lockedByTickAfterMs": 20050,
-    "lockEvent": "clock gap: 139999 ms wall, 19999 ms monotonic since the last guard tick (limit 60000)",
+    "lockedByTickAfterMs": 20066,
+    "lockEvent": "clock gap: 139990 ms wall, 19991 ms monotonic since the last guard tick (limit 60000)",
     "unlocked": false,
     "pinReunlock": true,
     "pass": true
@@ -671,15 +750,14 @@
   },
   "ticks": {
     "minutes": 6,
-    "holderUptimeMs": 360034,
-    "maxTickGapMs": 20002,
+    "holderUptimeMs": 360123,
+    "maxTickGapMs": 20001,
     "suspendEvent": null,
     "restored": true,
     "pass": true
   },
-  "finished": "2026-12-13T10:46:52.717Z",
+  "finished": "2026-12-13T12:05:49.735Z",
   "summary": {
-    "round2": true,
     "bindings": true,
     "criticA": true,
     "holderIframe": true,
@@ -691,6 +769,8 @@
     "pinSlotHeader": true,
     "idleWake-locked": true,
     "idleWake-idle": true,
+    "idleWakeSlow-locked": true,
+    "idleWakeSlow-idle": true,
     "idleRunning": true,
     "autoLockRestore": true,
     "autoLockTick": true,

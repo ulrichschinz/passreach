@@ -1,6 +1,6 @@
 {
   "browser": "firefox",
-  "started": "2026-12-13T10:35:10.167Z",
+  "started": "2026-12-13T12:06:50.280Z",
   "version": "162.0",
   "install": {
     "ok": true,
@@ -89,7 +89,7 @@
     "offline": {
       "found": "482916",
       "tries": 20,
-      "msPerGuess": 9.8
+      "msPerGuess": 14.9
     },
     "offlineRecoveredUrk": true,
     "userPinUnlock": true,
@@ -98,21 +98,21 @@
   },
   "clock": {
     "tick": {
-      "lockedAfterMs": 20422,
-      "why": "clock gap: 139923 ms wall, 19922 ms monotonic since the last guard tick (limit 60000)",
+      "lockedAfterMs": 20624,
+      "why": "clock gap: 139919 ms wall, 19918 ms monotonic since the last guard tick (limit 60000)",
       "unlocked": false,
       "pinSlotKept": true,
       "pinReunlock": true
     },
     "message": {
       "unlocked": false,
-      "why": "clock gap: 120019 ms wall, 20 ms monotonic since the last guard tick (limit 60000)",
+      "why": "clock gap: 120020 ms wall, 20 ms monotonic since the last guard tick (limit 60000)",
       "pinReunlock": true
     },
     "pass": true
   },
   "autoLockTick": {
-    "lockedAfterMs": 20323,
+    "lockedAfterMs": 20509,
     "why": "idle 20 s > 15 s since the last activity",
     "unlocked": false,
     "pass": true
@@ -136,7 +136,7 @@
         "loadedBefore": false,
         "race": {
           "w": "woke",
-          "polls": 323,
+          "polls": 638,
           "seen": 1,
           "hooked": {
             "ok": true
@@ -172,7 +172,7 @@
       "result": null
     }
   },
-  "finished": "2026-12-13T10:35:59.843Z",
+  "finished": "2026-12-13T12:07:44.153Z",
   "summary": {
     "pinRace": true,
     "realm": true,

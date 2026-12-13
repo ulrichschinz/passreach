@@ -1,8 +1,8 @@
 {
   "browser": "firefox",
-  "executable": "$TMPDIR/f03g-ffmac-tU22aD/firefox",
-  "started": "2026-12-13T10:49:19.610Z",
-  "profile": "/private$TMPDIR/f03g-firefox-profile-uWIaCP",
+  "executable": "$TMPDIR/f03g-ffmac-HoFkO8/firefox",
+  "started": "2026-12-13T12:09:35.875Z",
+  "profile": "/private$TMPDIR/f03g-firefox-profile-2K2AYh",
   "quick": true,
   "version": "162.0",
   "rdpTraits": 4,
@@ -51,10 +51,10 @@
       "note": "status after forced stop, no slot",
       "e2eMs": {
         "n": 10,
-        "min": 31,
-        "median": 59,
-        "p90": 234,
-        "max": 234
+        "min": 34,
+        "median": 54,
+        "p90": 115,
+        "max": 115
       }
     },
     "plain-session": {
@@ -65,7 +65,47 @@
       "urkInSessionInPlain": true,
       "runs": [
         {
-          "e2eMs": 27,
+          "e2eMs": 40,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 13,
+          "sinceScriptStartMs": 13,
+          "why": null
+        },
+        {
+          "e2eMs": 33,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 14,
+          "sinceScriptStartMs": 15,
+          "why": null
+        },
+        {
+          "e2eMs": 39,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 23,
+          "sinceScriptStartMs": 25,
+          "why": null
+        },
+        {
+          "e2eMs": 37,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 19,
+          "sinceScriptStartMs": 20,
+          "why": null
+        },
+        {
+          "e2eMs": 52,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 26,
+          "sinceScriptStartMs": 27,
+          "why": null
+        },
+        {
+          "e2eMs": 30,
           "unlocked": true,
           "sameUrk": true,
           "restoreMs": 13,
@@ -73,99 +113,59 @@
           "why": null
         },
         {
-          "e2eMs": 30,
+          "e2eMs": 52,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 24,
+          "sinceScriptStartMs": 26,
+          "why": null
+        },
+        {
+          "e2eMs": 45,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 16,
+          "sinceScriptStartMs": 17,
+          "why": null
+        },
+        {
+          "e2eMs": 28,
           "unlocked": true,
           "sameUrk": true,
           "restoreMs": 15,
-          "sinceScriptStartMs": 16,
+          "sinceScriptStartMs": 15,
           "why": null
         },
         {
-          "e2eMs": 13,
+          "e2eMs": 34,
           "unlocked": true,
           "sameUrk": true,
-          "restoreMs": 6,
-          "sinceScriptStartMs": 6,
-          "why": null
-        },
-        {
-          "e2eMs": 16,
-          "unlocked": true,
-          "sameUrk": true,
-          "restoreMs": 7,
-          "sinceScriptStartMs": 7,
-          "why": null
-        },
-        {
-          "e2eMs": 23,
-          "unlocked": true,
-          "sameUrk": true,
-          "restoreMs": 12,
-          "sinceScriptStartMs": 12,
-          "why": null
-        },
-        {
-          "e2eMs": 13,
-          "unlocked": true,
-          "sameUrk": true,
-          "restoreMs": 7,
-          "sinceScriptStartMs": 7,
-          "why": null
-        },
-        {
-          "e2eMs": 19,
-          "unlocked": true,
-          "sameUrk": true,
-          "restoreMs": 10,
-          "sinceScriptStartMs": 11,
-          "why": null
-        },
-        {
-          "e2eMs": 24,
-          "unlocked": true,
-          "sameUrk": true,
-          "restoreMs": 9,
-          "sinceScriptStartMs": 10,
-          "why": null
-        },
-        {
-          "e2eMs": 30,
-          "unlocked": true,
-          "sameUrk": true,
-          "restoreMs": 20,
-          "sinceScriptStartMs": 21,
-          "why": null
-        },
-        {
-          "e2eMs": 16,
-          "unlocked": true,
-          "sameUrk": true,
-          "restoreMs": 9,
-          "sinceScriptStartMs": 9,
+          "restoreMs": 13,
+          "sinceScriptStartMs": 14,
           "why": null
         }
       ],
       "allRestored": true,
       "e2eMs": {
         "n": 10,
-        "min": 13,
-        "median": 23,
-        "p90": 30,
-        "max": 30
+        "min": 28,
+        "median": 39,
+        "p90": 52,
+        "max": 52
       },
       "restoreMs": {
         "n": 10,
-        "min": 6,
-        "median": 10,
-        "p90": 20,
-        "max": 20
+        "min": 13,
+        "median": 16,
+        "p90": 26,
+        "max": 26
       },
       "sinceScriptStartMs": {
         "n": 10,
-        "min": 6,
-        "median": 11,
-        "p90": 21,
-        "max": 21
+        "min": 13,
+        "median": 17,
+        "p90": 27,
+        "max": 27
       },
       "firstFailure": null
     },
@@ -177,35 +177,35 @@
       "urkInSessionInPlain": false,
       "runs": [
         {
-          "e2eMs": 17,
+          "e2eMs": 26,
           "unlocked": false,
           "sameUrk": false,
-          "restoreMs": 11,
-          "sinceScriptStartMs": 11,
+          "restoreMs": 16,
+          "sinceScriptStartMs": 16,
           "why": "in-memory part lost with the previous background instance"
         }
       ],
       "allRestored": false,
       "e2eMs": {
         "n": 1,
-        "min": 17,
-        "median": 17,
-        "p90": 17,
-        "max": 17
+        "min": 26,
+        "median": 26,
+        "p90": 26,
+        "max": 26
       },
       "restoreMs": {
         "n": 1,
-        "min": 11,
-        "median": 11,
-        "p90": 11,
-        "max": 11
+        "min": 16,
+        "median": 16,
+        "p90": 16,
+        "max": 16
       },
       "sinceScriptStartMs": {
         "n": 1,
-        "min": 11,
-        "median": 11,
-        "p90": 11,
-        "max": 11
+        "min": 16,
+        "median": 16,
+        "p90": 16,
+        "max": 16
       },
       "firstFailure": "in-memory part lost with the previous background instance"
     },
@@ -220,107 +220,107 @@
       "urkInSessionInPlain": false,
       "runs": [
         {
-          "e2eMs": 18,
+          "e2eMs": 123,
           "unlocked": true,
           "sameUrk": true,
-          "restoreMs": 13,
-          "sinceScriptStartMs": 13,
+          "restoreMs": 100,
+          "sinceScriptStartMs": 103,
           "why": null
         },
         {
-          "e2eMs": 21,
+          "e2eMs": 52,
           "unlocked": true,
           "sameUrk": true,
-          "restoreMs": 11,
-          "sinceScriptStartMs": 12,
+          "restoreMs": 28,
+          "sinceScriptStartMs": 30,
           "why": null
         },
         {
-          "e2eMs": 21,
+          "e2eMs": 41,
           "unlocked": true,
           "sameUrk": true,
-          "restoreMs": 9,
-          "sinceScriptStartMs": 9,
+          "restoreMs": 27,
+          "sinceScriptStartMs": 28,
           "why": null
         },
         {
-          "e2eMs": 25,
+          "e2eMs": 59,
           "unlocked": true,
           "sameUrk": true,
-          "restoreMs": 15,
-          "sinceScriptStartMs": 16,
+          "restoreMs": 27,
+          "sinceScriptStartMs": 28,
           "why": null
         },
         {
-          "e2eMs": 26,
+          "e2eMs": 64,
           "unlocked": true,
           "sameUrk": true,
-          "restoreMs": 14,
-          "sinceScriptStartMs": 15,
+          "restoreMs": 27,
+          "sinceScriptStartMs": 28,
           "why": null
         },
         {
-          "e2eMs": 21,
+          "e2eMs": 60,
           "unlocked": true,
           "sameUrk": true,
-          "restoreMs": 14,
-          "sinceScriptStartMs": 14,
+          "restoreMs": 48,
+          "sinceScriptStartMs": 49,
           "why": null
         },
         {
-          "e2eMs": 18,
+          "e2eMs": 53,
           "unlocked": true,
           "sameUrk": true,
-          "restoreMs": 10,
-          "sinceScriptStartMs": 10,
+          "restoreMs": 36,
+          "sinceScriptStartMs": 37,
           "why": null
         },
         {
-          "e2eMs": 25,
+          "e2eMs": 30,
           "unlocked": true,
           "sameUrk": true,
-          "restoreMs": 16,
-          "sinceScriptStartMs": 16,
-          "why": null
-        },
-        {
-          "e2eMs": 25,
-          "unlocked": true,
-          "sameUrk": true,
-          "restoreMs": 14,
-          "sinceScriptStartMs": 15,
-          "why": null
-        },
-        {
-          "e2eMs": 29,
-          "unlocked": true,
-          "sameUrk": true,
-          "restoreMs": 20,
+          "restoreMs": 19,
           "sinceScriptStartMs": 20,
+          "why": null
+        },
+        {
+          "e2eMs": 65,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 51,
+          "sinceScriptStartMs": 51,
+          "why": null
+        },
+        {
+          "e2eMs": 59,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 40,
+          "sinceScriptStartMs": 40,
           "why": null
         }
       ],
       "allRestored": true,
       "e2eMs": {
         "n": 10,
-        "min": 18,
-        "median": 25,
-        "p90": 29,
-        "max": 29
+        "min": 30,
+        "median": 59,
+        "p90": 123,
+        "max": 123
       },
       "restoreMs": {
         "n": 10,
-        "min": 9,
-        "median": 14,
-        "p90": 20,
-        "max": 20
+        "min": 19,
+        "median": 36,
+        "p90": 100,
+        "max": 100
       },
       "sinceScriptStartMs": {
         "n": 10,
-        "min": 9,
-        "median": 15,
-        "p90": 20,
-        "max": 20
+        "min": 20,
+        "median": 37,
+        "p90": 103,
+        "max": 103
       },
       "firstFailure": null
     },
@@ -335,35 +335,35 @@
       "urkInSessionInPlain": false,
       "runs": [
         {
-          "e2eMs": 34,
+          "e2eMs": 78,
           "unlocked": false,
           "sameUrk": false,
-          "restoreMs": 24,
-          "sinceScriptStartMs": 24,
+          "restoreMs": 58,
+          "sinceScriptStartMs": 59,
           "why": "in-memory part lost with the previous background instance"
         }
       ],
       "allRestored": false,
       "e2eMs": {
         "n": 1,
-        "min": 34,
-        "median": 34,
-        "p90": 34,
-        "max": 34
+        "min": 78,
+        "median": 78,
+        "p90": 78,
+        "max": 78
       },
       "restoreMs": {
         "n": 1,
-        "min": 24,
-        "median": 24,
-        "p90": 24,
-        "max": 24
+        "min": 58,
+        "median": 58,
+        "p90": 58,
+        "max": 58
       },
       "sinceScriptStartMs": {
         "n": 1,
-        "min": 24,
-        "median": 24,
-        "p90": 24,
-        "max": 24
+        "min": 59,
+        "median": 59,
+        "p90": 59,
+        "max": 59
       },
       "firstFailure": "in-memory part lost with the previous background instance"
     }
@@ -373,7 +373,7 @@
       "ok": true,
       "pepperHolder": "none",
       "oracle": {
-        "pinCtHex": "955872f58d8d7a5aefdf37fb9f8aae2d5704f9bbba9a95d67625320a925af58afc784b90cb5bc44d5750dd9869a00e7f"
+        "pinCtHex": "21cebe700a0d60bdd8299b5f8b11559715d748c7bcde5384c8a3745d89bac984716496d9d586fd29ed06026442d92a4b"
       }
     },
     "pinSlotKeys": [
@@ -395,7 +395,7 @@
       "ok": true,
       "sameUrk": true,
       "keepaliveRunning": true,
-      "ms": 4
+      "ms": 30
     },
     "wrongSix": [
       "wrong PIN",
@@ -421,32 +421,32 @@
     "note": "Firefox has no offscreen document; the variants differ only in what lies in storage.session and IndexedDB",
     "processes": [
       {
-        "pid": 1551,
-        "rssKiB": 577472,
+        "pid": 27491,
+        "rssKiB": 532368,
         "kind": "about:blank"
       },
       {
-        "pid": 1630,
-        "rssKiB": 421216,
+        "pid": 27776,
+        "rssKiB": 337472,
         "kind": "tab"
       },
       {
-        "pid": 1631,
-        "rssKiB": 37776,
+        "pid": 27800,
+        "rssKiB": 38752,
         "kind": "rdd"
       },
       {
-        "pid": 1640,
-        "rssKiB": 41936,
+        "pid": 27850,
+        "rssKiB": 36176,
         "kind": "utility"
       },
       {
-        "pid": 1667,
-        "rssKiB": 191392,
+        "pid": 27869,
+        "rssKiB": 175616,
         "kind": "tab"
       }
     ],
-    "totalRssKiB": 1269792
+    "totalRssKiB": 1120384
   },
   "disk": {
     "what": "every regular file below the profile directory, mozLz4 files also decompressed; needles as UTF-8 and UTF-16LE (strings) or raw bytes",
@@ -456,8 +456,8 @@
           "storage/default/moz-extension+++0f03a000-0000-4000-8000-00000000f03a/idb/4184683660fg03.sqlite"
         ]
       },
-      "files": 63,
-      "bytes": 37798527
+      "files": 65,
+      "bytes": 37170205
     },
     "whileRunning": {
       "hits": {
@@ -476,8 +476,8 @@
           "storage/default/moz-extension+++0f03a000-0000-4000-8000-00000000f03a/idb/4184683660fg03.sqlite"
         ]
       },
-      "files": 63,
-      "bytes": 37798527
+      "files": 65,
+      "bytes": 37171370
     },
     "afterLock": {
       "hits": {
@@ -497,7 +497,7 @@
         ]
       },
       "files": 65,
-      "bytes": 37806176
+      "bytes": 37171370
     },
     "afterExit": {
       "hits": {
@@ -514,8 +514,8 @@
         "pinCtRaw": [],
         "deletedIdbShareBRaw": []
       },
-      "files": 74,
-      "bytes": 34854241
+      "files": 75,
+      "bytes": 34817988
     }
   },
   "browserRestart": {
@@ -524,7 +524,7 @@
     "installedRecord": {
       "reason": "install",
       "previousVersion": null,
-      "at": 1797158985794
+      "at": 1797163837922
     },
     "sessionKeysAfter": [
       "boot_log",
@@ -539,8 +539,8 @@
       "state": "locked",
       "variant": null,
       "why": "no slot",
-      "restoreMs": 272,
-      "sinceScriptStartMs": 273
+      "restoreMs": 129,
+      "sinceScriptStartMs": 132
     }
   },
   "reloadAndUpdate": {
@@ -552,7 +552,7 @@
       "installed": {
         "reason": "update",
         "previousVersion": "1.0.0",
-        "at": 1797158986512
+        "at": 1797163838552
       },
       "unlocked": false,
       "sameUrk": false,
@@ -560,8 +560,8 @@
         "state": "locked",
         "variant": null,
         "why": "no slot",
-        "restoreMs": 103,
-        "sinceScriptStartMs": 103
+        "restoreMs": 20,
+        "sinceScriptStartMs": 21
       },
       "idbShareStillThere": false
     },
@@ -573,7 +573,7 @@
       "installed": {
         "reason": "update",
         "previousVersion": "1.0.0",
-        "at": 1797158988296
+        "at": 1797163840175
       },
       "unlocked": false,
       "sameUrk": false,
@@ -581,8 +581,8 @@
         "state": "locked",
         "variant": null,
         "why": "no slot",
-        "restoreMs": 21,
-        "sinceScriptStartMs": 22
+        "restoreMs": 12,
+        "sinceScriptStartMs": 12
       },
       "idbShareStillThere": false
     }
@@ -596,8 +596,8 @@
         "pinCtRaw": []
       },
       "files": 76,
-      "bytes": 49784986
+      "bytes": 49776863
     }
   },
-  "finished": "2026-12-13T10:49:55.206Z"
+  "finished": "2026-12-13T12:10:46.807Z"
 }
