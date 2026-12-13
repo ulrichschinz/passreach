@@ -43,7 +43,7 @@ const mutate = (dir, page, fn) => {
 };
 
 const PAGE = 'www.travel.test/agent-login';
-// [name, mutation, expected message, page (default PAGE), setup(dir) (optional)]
+// [name, mutation, expected message (null: the edit is valid and must be accepted), page (default PAGE), setup(dir) (optional)]
 const mutations = [
   ['locked-drop-flag', (e) => { for (const c of e.submit) if (c.id.endsWith('-locked')) delete c.vaultLocked; }, /vaultLocked|locked/],
   ['locked-cases-removed', (e) => { e.submit = e.submit.filter((c) => !c.id.endsWith('-locked')); }, /without a "-locked" case/],
@@ -101,6 +101,16 @@ const mutations = [
   ['change-password-without-locked', (e) => { e.submit = e.submit.filter((c) => !c.vaultLocked); }, /without a "-locked" case/, 'banking.bank.test/pin-aendern'],
   ['registration-without-locked', (e) => { e.submit = e.submit.filter((c) => !c.vaultLocked); }, /without a "-locked" case/, 'devhub.test/join'],
   ['multistep-without-after-fill', (e) => { e.submit = e.submit.filter((c) => !c.id.endsWith('-after-fill')); }, /no "-after-fill" case/, 'www.airline.test/signin'],
+  // Critique round 2 (n1): guard gaps found by hostile edits and code mutations.
+  ['prompt-password-overwritten', (e) => { for (const c of e.submit) if (c.id === 'new-login' || c.id === 'new-login-locked') c.steps.splice(2, 0, { do: 'type', field: 'pass', text: 'Really-Submitted-1!' }); }, /replaced before the submission/, 'login.shop.test/login'],
+  ['save-username-not-typed', (e) => { for (const c of e.submit) if (c.id.startsWith('new-login') && c.prompt.type === 'save') c.prompt.username = 'never.typed@example.test'; }, /is not what the username field holds/, 'login.shop.test/login'],
+  ['update-written-as-save', (e) => { const c = e.submit.find((x) => x.id === 'changed-password'); c.prompt = { type: 'save', opening: 'badge', origin: c.prompt.origin, username: c.prompt.username, password: c.prompt.password }; }, /is an "update" of that item, not a "save"/, 'login.shop.test/login'],
+  ['other-password-off-match', (e) => { for (const c of e.submit) if (c.id === 'typed' || c.id === 'typed-locked') { c.existing = 'other-password'; c.prompt = { type: 'save', opening: 'badge', origin: c.prompt.origin, password: 'Fresh-Http-Pass-3!' }; for (const s of c.steps) if (s.field === 'pass') s.text = 'Fresh-Http-Pass-3!'; } }, /is no Match for .*: for this origin it does not exist/, 'login.shop.test/x-http'],
+  ['update-without-other-password', (e) => { for (const c of e.submit) if (c.prompt.type === 'update') c.existing = 'none'; }, /an update prompt needs existing "other-password"/, 'banking.bank.test/pin-aendern'],
+  ['after-fill-other-detection', (e) => { const c = e.submit.find((x) => x.id === 'new-login-after-fill'); c.detection = c.detection === 'auto-send' ? 'none' : 'auto-send'; }, /repeats the submission of "new-login"/, 'login.shop.test/login'],
+  ['locked-other-after', (e) => { e.actions = { ...(e.actions ?? {}), extra: [{ do: 'click', css: '#anmeldung button[type="submit"]' }] }; e.submit.find((x) => x.id === 'new-login-locked').after = 'extra'; }, /a "-locked" case has the same steps/, 'login.shop.test/login'],
+  // Positive: a password typed only in the case's "after" action counts as typed (accepted).
+  ['ok-password-typed-in-after-action', (e) => { const c = e.submit.find((x) => x.id === 'changed-password'); e.actions = { ...(e.actions ?? {}), typedFirst: c.steps.filter((s) => s.do === 'type') }; c.steps = c.steps.filter((s) => s.do !== 'type'); c.after = 'typedFirst'; }, null, 'login.shop.test/login'],
 ];
 
 // --only a,b runs just the named mutations (the unmutated copy is always checked).
@@ -142,7 +152,8 @@ const worker = async () => {
       setup?.(dir);
       mutate(dir, page, fn);
       const r = await runAsync(dir);
-      if (r.rc === 0) results[i] = `FAIL ${name}: accepted (rc=0)`;
+      if (re === null) results[i] = r.rc === 0 ? `ok   ${name}: accepted` : `FAIL ${name}: valid edit rejected (rc=${r.rc})\n${r.out.slice(-800)}`;
+      else if (r.rc === 0) results[i] = `FAIL ${name}: accepted (rc=0)`;
       else if (!re.test(r.out)) results[i] = `FAIL ${name}: rejected, but not for the expected reason\n${r.out.slice(-800)}`;
       else results[i] = `ok   ${name}: rejected`;
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }

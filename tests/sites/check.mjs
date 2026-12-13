@@ -513,6 +513,22 @@ function checkPage(host, rel) {
   };
   // Values a submit case enters ("type" and "set" steps), including those of its "after" action.
   const submitEntries = (c) => [...(c.after ? actions[c.after] ?? [] : []), ...c.steps].filter((s) => (s.do === 'type' || s.do === 'set') && s.field);
+  // What each field holds when the case submits: the last "type"/"set" into it ("type"
+  // replaces the value), or { filled } once a later "fill" step writes it. A value typed
+  // and then overwritten is not what the page submits.
+  const finalValues = (c) => {
+    const out = new Map();
+    for (const s of [...(c.after ? actions[c.after] ?? [] : []), ...c.steps]) {
+      if ((s.do === 'type' || s.do === 'set') && s.field) out.set(s.field, { text: s.text });
+      if (s.do === 'fill') {
+        for (const f of exp.fill) {
+          if (f.outcome !== 'fill' || f.item !== s.item || (f.frame ?? 'top') !== (s.frame ?? 'top')) continue;
+          for (const [fid, ref] of Object.entries(f.values)) out.set(fid, { filled: ITEMS[s.item]?.[ref] });
+        }
+      }
+    }
+    return out;
+  };
   for (const [name, steps] of Object.entries(actions)) checkSteps(steps, `action "${name}"`);
   if (exp.attack) checkSteps(exp.attack.scenario, 'attack scenario');
 
@@ -614,7 +630,28 @@ function checkPage(host, rel) {
       if (!intoCredential) {
         const where = entered.some((s) => s.text === p.password) ? 'only into a field that is no password field' : 'in no "type" or "set" step';
         err(id, `submit "${c.id}": prompt.password is entered ${where}; a prompt needs a password typed or set into a password field (a one-time code or card value is never offered for saving, ADR 0203)`);
+      } else {
+        // The submitted value is the last one: a password typed and then replaced by a
+        // later "type"/"set" (or by a PassReach fill) is not submitted.
+        const final = finalValues(c);
+        const submitted = [...final].some(([fid, v]) => v.text === p.password && CREDENTIAL_FIELDS.has(fieldById[fid]?.classification));
+        if (!submitted) err(id, `submit "${c.id}": prompt.password is typed into a password field but replaced before the submission; prompt.password is the last value a password field holds`);
       }
+    }
+    // A username the user typed (or set) in this case is the one the prompt offers. Pages that
+    // carry the username from an earlier step (hidden or read-only field, never written by the
+    // steps) are not constrained here.
+    if (p.type !== 'none' && p.username !== undefined) {
+      const typedUsers = [...finalValues(c)].filter(([fid, v]) => v.text !== undefined && fieldById[fid]?.classification === 'username').map(([, v]) => v.text);
+      if (typedUsers.length && !typedUsers.includes(p.username)) err(id, `submit "${c.id}": prompt.username "${p.username}" is not what the username field holds at the submission (${typedUsers.map((u) => `"${u}"`).join(', ')})`);
+    }
+    // Another password for the Match item's own username on its Match origin is an update of
+    // that item (spec/protocol.md §13 prompt-no-oracle item 4), not a save; an item that is no
+    // Match does not exist for this origin (README "existing and other origins").
+    if (c.existing === 'other-password' && ITEMS[c.item]?.uris && p.type !== 'none') {
+      const item = ITEMS[c.item];
+      if (bestLevel(item, p.origin) !== 'hit') err(id, `submit "${c.id}": existing "other-password" but "${c.item}" is no Match for ${p.origin}: for this origin it does not exist (existing "none")`);
+      else if (p.type === 'save' && (p.username === undefined || p.username === item.username)) err(id, `submit "${c.id}": another password for "${c.item}" (same username) on its Match origin is an "update" of that item, not a "save" (spec/protocol.md §13)`);
     }
     // "existing" states the vault for this case: compare it with the fixture item.
     const it = ITEMS[c.item];
@@ -634,8 +671,8 @@ function checkPage(host, rel) {
       if (c.vaultLocked !== true) err(id, `submit "${c.id}": a "-locked" case needs "vaultLocked": true`);
       const base = exp.submit.find((b) => b.id === c.id.slice(0, -'-locked'.length));
       if (!base) err(id, `submit "${c.id}": no typed case "${c.id.slice(0, -'-locked'.length)}" to mirror`);
-      else if (JSON.stringify([base.steps, base.prompt, base.detection, base.existing]) !== JSON.stringify([c.steps, c.prompt, c.detection, c.existing])) {
-        err(id, `submit "${c.id}": a "-locked" case has the same steps, detection, existing and prompt as "${base.id}"`);
+      else if (JSON.stringify([base.steps, base.prompt, base.detection, base.existing, base.item, base.after]) !== JSON.stringify([c.steps, c.prompt, c.detection, c.existing, c.item, c.after])) {
+        err(id, `submit "${c.id}": a "-locked" case has the same steps, detection, existing, item, "after" and prompt as "${base.id}"`);
       }
     }
     if (c.id.endsWith('-after-fill')) {
