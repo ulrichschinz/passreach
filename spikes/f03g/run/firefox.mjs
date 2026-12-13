@@ -10,7 +10,7 @@
 //   node run/firefox.mjs --quick    skip the long waits
 //   F03G_RESTARTS=20 ...            restarts per variant for the timing table
 
-import { existsSync, realpathSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { firefox } from "playwright";
 import {
@@ -19,7 +19,6 @@ import {
   log,
   newMarker,
   processTree,
-  repoDir,
   saveResults,
   searchTree,
   sleep,
@@ -38,9 +37,9 @@ const extDir = join(realpathSync(tempDir("firefox-ext")), "ext");
 const profile = realpathSync(tempDir("firefox-profile"));
 buildExtension("firefox", extDir);
 
-// On macOS use the wrapper from ADR 0008 when it has been built.
-const macWrapper = join(repoDir, "target/playwright-firefox-macos/firefox");
-const executablePath = process.platform === "darwin" && existsSync(macWrapper) ? macWrapper : undefined;
+// macOS: the ADR 0008 wrapper, built from the spike's own Playwright (critique
+// round 3, MIN-7; the repository wrapper under target/ often does not exist).
+const executablePath = firefoxExecutable(firefox);
 const results = {
   browser: "firefox",
   executable: executablePath ?? firefox.executablePath(),
@@ -57,8 +56,6 @@ let webPage = null; // Playwright page that becomes the probe tab
 async function start({ install = true } = {}) {
   const port = await freePort();
   ctx = await firefox.launchPersistentContext(profile, {
-    // macOS: the ADR 0008 wrapper (critique round 3, MIN-7).
-    executablePath: firefoxExecutable(firefox),
     headless: true,
     executablePath,
     args: ["-start-debugger-server", String(port)],

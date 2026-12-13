@@ -22,10 +22,10 @@
 // (`hold.after.sameInstance`, one heartbeat instance, `stoppedEver` false): a
 // woken page is a new instance without the URK.
 
-import { existsSync, realpathSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { firefox } from "playwright";
-import { buildExtension, firefoxExecutable, log, repoDir, saveResults, searchTree, sleep, tempDir } from "./lib.mjs";
+import { buildExtension, firefoxExecutable, log, saveResults, searchTree, sleep, tempDir } from "./lib.mjs";
 import { freePort, Rdp } from "./rdp.mjs";
 
 const MINUTES = Number(process.env.F03G_ENDURANCE_MIN ?? 120);
@@ -35,8 +35,9 @@ const ORIGIN = `moz-extension://${UUID}/`;
 const extDir = join(realpathSync(tempDir("ff-endurance-ext")), "ext");
 const profile = realpathSync(tempDir("ff-endurance-profile"));
 buildExtension("firefox", extDir);
-const macWrapper = join(repoDir, "target/playwright-firefox-macos/firefox");
-const executablePath = process.platform === "darwin" && existsSync(macWrapper) ? macWrapper : undefined;
+// macOS: the ADR 0008 wrapper, built from the spike's own Playwright (critique
+// round 3, MIN-7; the repository wrapper under target/ often does not exist).
+const executablePath = firefoxExecutable(firefox);
 const results = { browser: "firefox", test: "endurance memory-keepalive", minutes: MINUTES, started: new Date().toISOString() };
 
 let ctx = null;
@@ -46,8 +47,6 @@ let probe = null;
 async function start() {
   const port = await freePort();
   ctx = await firefox.launchPersistentContext(profile, {
-    // macOS: the ADR 0008 wrapper (critique round 3, MIN-7).
-    executablePath: firefoxExecutable(firefox),
     headless: true,
     executablePath,
     args: ["-start-debugger-server", String(port)],

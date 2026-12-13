@@ -1,0 +1,603 @@
+{
+  "browser": "firefox",
+  "executable": "$TMPDIR/f03g-ffmac-tU22aD/firefox",
+  "started": "2026-12-13T10:49:19.610Z",
+  "profile": "/private$TMPDIR/f03g-firefox-profile-uWIaCP",
+  "quick": true,
+  "version": "162.0",
+  "rdpTraits": 4,
+  "contextsAtStart": [
+    "BACKGROUND",
+    "TAB"
+  ],
+  "idleApi": {
+    "present": true,
+    "state": "active",
+    "setDetectionInterval": "function",
+    "defaultLockS": 900,
+    "queryState5": {
+      "ok": false,
+      "error": "Type error for parameter detectionIntervalInSeconds (Integer 5 is too small (must be at least 15)) for idle.queryState."
+    },
+    "queryState900": {
+      "ok": true,
+      "result": "active"
+    },
+    "setDetectionInterval5": {
+      "ok": false,
+      "error": "Type error for parameter intervalInSeconds (Integer 5 is too small (must be at least 15)) for idle.setDetectionInterval."
+    },
+    "setDetectionInterval900": {
+      "ok": true,
+      "result": null
+    }
+  },
+  "quota": {
+    "QUOTA_BYTES": null,
+    "error": "QuotaExceededError: storage.session API call exceeded its quota limitations.",
+    "chunksWritten": 10,
+    "bytesInUse": 10485604
+  },
+  "contentScript": {
+    "setAccessLevel(TRUSTED_AND_UNTRUSTED_CONTEXTS)": {
+      "supported": false
+    },
+    "default": {
+      "sessionApiPresent": false
+    }
+  },
+  "variants": {
+    "baseline": {
+      "note": "status after forced stop, no slot",
+      "e2eMs": {
+        "n": 10,
+        "min": 31,
+        "median": 59,
+        "p90": 234,
+        "max": 234
+      }
+    },
+    "plain-session": {
+      "sessionHolds": [
+        "variant",
+        "urk"
+      ],
+      "urkInSessionInPlain": true,
+      "runs": [
+        {
+          "e2eMs": 27,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 13,
+          "sinceScriptStartMs": 14,
+          "why": null
+        },
+        {
+          "e2eMs": 30,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 15,
+          "sinceScriptStartMs": 16,
+          "why": null
+        },
+        {
+          "e2eMs": 13,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 6,
+          "sinceScriptStartMs": 6,
+          "why": null
+        },
+        {
+          "e2eMs": 16,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 7,
+          "sinceScriptStartMs": 7,
+          "why": null
+        },
+        {
+          "e2eMs": 23,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 12,
+          "sinceScriptStartMs": 12,
+          "why": null
+        },
+        {
+          "e2eMs": 13,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 7,
+          "sinceScriptStartMs": 7,
+          "why": null
+        },
+        {
+          "e2eMs": 19,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 10,
+          "sinceScriptStartMs": 11,
+          "why": null
+        },
+        {
+          "e2eMs": 24,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 9,
+          "sinceScriptStartMs": 10,
+          "why": null
+        },
+        {
+          "e2eMs": 30,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 20,
+          "sinceScriptStartMs": 21,
+          "why": null
+        },
+        {
+          "e2eMs": 16,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 9,
+          "sinceScriptStartMs": 9,
+          "why": null
+        }
+      ],
+      "allRestored": true,
+      "e2eMs": {
+        "n": 10,
+        "min": 13,
+        "median": 23,
+        "p90": 30,
+        "max": 30
+      },
+      "restoreMs": {
+        "n": 10,
+        "min": 6,
+        "median": 10,
+        "p90": 20,
+        "max": 20
+      },
+      "sinceScriptStartMs": {
+        "n": 10,
+        "min": 6,
+        "median": 11,
+        "p90": 21,
+        "max": 21
+      },
+      "firstFailure": null
+    },
+    "memory-keepalive": {
+      "sessionHolds": [
+        "variant",
+        "holdId"
+      ],
+      "urkInSessionInPlain": false,
+      "runs": [
+        {
+          "e2eMs": 17,
+          "unlocked": false,
+          "sameUrk": false,
+          "restoreMs": 11,
+          "sinceScriptStartMs": 11,
+          "why": "in-memory part lost with the previous background instance"
+        }
+      ],
+      "allRestored": false,
+      "e2eMs": {
+        "n": 1,
+        "min": 17,
+        "median": 17,
+        "p90": 17,
+        "max": 17
+      },
+      "restoreMs": {
+        "n": 1,
+        "min": 11,
+        "median": 11,
+        "p90": 11,
+        "max": 11
+      },
+      "sinceScriptStartMs": {
+        "n": 1,
+        "min": 11,
+        "median": 11,
+        "p90": 11,
+        "max": 11
+      },
+      "firstFailure": "in-memory part lost with the previous background instance"
+    },
+    "split-idb": {
+      "sessionHolds": [
+        "variant",
+        "a",
+        "holdId",
+        "check",
+        "documentId"
+      ],
+      "urkInSessionInPlain": false,
+      "runs": [
+        {
+          "e2eMs": 18,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 13,
+          "sinceScriptStartMs": 13,
+          "why": null
+        },
+        {
+          "e2eMs": 21,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 11,
+          "sinceScriptStartMs": 12,
+          "why": null
+        },
+        {
+          "e2eMs": 21,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 9,
+          "sinceScriptStartMs": 9,
+          "why": null
+        },
+        {
+          "e2eMs": 25,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 15,
+          "sinceScriptStartMs": 16,
+          "why": null
+        },
+        {
+          "e2eMs": 26,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 14,
+          "sinceScriptStartMs": 15,
+          "why": null
+        },
+        {
+          "e2eMs": 21,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 14,
+          "sinceScriptStartMs": 14,
+          "why": null
+        },
+        {
+          "e2eMs": 18,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 10,
+          "sinceScriptStartMs": 10,
+          "why": null
+        },
+        {
+          "e2eMs": 25,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 16,
+          "sinceScriptStartMs": 16,
+          "why": null
+        },
+        {
+          "e2eMs": 25,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 14,
+          "sinceScriptStartMs": 15,
+          "why": null
+        },
+        {
+          "e2eMs": 29,
+          "unlocked": true,
+          "sameUrk": true,
+          "restoreMs": 20,
+          "sinceScriptStartMs": 20,
+          "why": null
+        }
+      ],
+      "allRestored": true,
+      "e2eMs": {
+        "n": 10,
+        "min": 18,
+        "median": 25,
+        "p90": 29,
+        "max": 29
+      },
+      "restoreMs": {
+        "n": 10,
+        "min": 9,
+        "median": 14,
+        "p90": 20,
+        "max": 20
+      },
+      "sinceScriptStartMs": {
+        "n": 10,
+        "min": 9,
+        "median": 15,
+        "p90": 20,
+        "max": 20
+      },
+      "firstFailure": null
+    },
+    "split-memory": {
+      "sessionHolds": [
+        "variant",
+        "a",
+        "holdId",
+        "check",
+        "documentId"
+      ],
+      "urkInSessionInPlain": false,
+      "runs": [
+        {
+          "e2eMs": 34,
+          "unlocked": false,
+          "sameUrk": false,
+          "restoreMs": 24,
+          "sinceScriptStartMs": 24,
+          "why": "in-memory part lost with the previous background instance"
+        }
+      ],
+      "allRestored": false,
+      "e2eMs": {
+        "n": 1,
+        "min": 34,
+        "median": 34,
+        "p90": 34,
+        "max": 34
+      },
+      "restoreMs": {
+        "n": 1,
+        "min": 24,
+        "median": 24,
+        "p90": 24,
+        "max": 24
+      },
+      "sinceScriptStartMs": {
+        "n": 1,
+        "min": 24,
+        "median": 24,
+        "p90": 24,
+        "max": 24
+      },
+      "firstFailure": "in-memory part lost with the previous background instance"
+    }
+  },
+  "pin": {
+    "set": {
+      "ok": true,
+      "pepperHolder": "none",
+      "oracle": {
+        "pinCtHex": "955872f58d8d7a5aefdf37fb9f8aae2d5704f9bbba9a95d67625320a925af58afc784b90cb5bc44d5750dd9869a00e7f"
+      }
+    },
+    "pinSlotKeys": [
+      "variant",
+      "pepperHolder",
+      "salt",
+      "iterations",
+      "failures",
+      "iv",
+      "ct"
+    ],
+    "afterPageDeath": {
+      "unlocked": false,
+      "why": "in-memory part lost with the previous background instance",
+      "pinSlotPresent": true
+    },
+    "wrongAfterRestart": "wrong PIN",
+    "reunlock": {
+      "ok": true,
+      "sameUrk": true,
+      "keepaliveRunning": true,
+      "ms": 4
+    },
+    "wrongSix": [
+      "wrong PIN",
+      "wrong PIN",
+      "wrong PIN",
+      "wrong PIN",
+      "wrong PIN",
+      "no PIN slot: master password"
+    ],
+    "afterSix": "no PIN slot: master password"
+  },
+  "attacks": {
+    "extensionPageGetBackgroundPage": {
+      "reachable": true,
+      "urkGlobal": "undefined"
+    },
+    "contentScript": {
+      "sessionApiPresent": false
+    },
+    "stillUnlocked": true
+  },
+  "memory": {
+    "note": "Firefox has no offscreen document; the variants differ only in what lies in storage.session and IndexedDB",
+    "processes": [
+      {
+        "pid": 1551,
+        "rssKiB": 577472,
+        "kind": "about:blank"
+      },
+      {
+        "pid": 1630,
+        "rssKiB": 421216,
+        "kind": "tab"
+      },
+      {
+        "pid": 1631,
+        "rssKiB": 37776,
+        "kind": "rdd"
+      },
+      {
+        "pid": 1640,
+        "rssKiB": 41936,
+        "kind": "utility"
+      },
+      {
+        "pid": 1667,
+        "rssKiB": 191392,
+        "kind": "tab"
+      }
+    ],
+    "totalRssKiB": 1269792
+  },
+  "disk": {
+    "what": "every regular file below the profile directory, mozLz4 files also decompressed; needles as UTF-8 and UTF-16LE (strings) or raw bytes",
+    "splitIdbControl": {
+      "hits": {
+        "idbShareBRaw": [
+          "storage/default/moz-extension+++0f03a000-0000-4000-8000-00000000f03a/idb/4184683660fg03.sqlite"
+        ]
+      },
+      "files": 63,
+      "bytes": 37798527
+    },
+    "whileRunning": {
+      "hits": {
+        "sessionMarker": [],
+        "sessionPlainUrkHex": [],
+        "localMarker": [
+          "storage/default/moz-extension+++0f03a000-0000-4000-8000-00000000f03a^userContextId=4294967295/idb/3647222921wleabcEoxlt-eengsairo.sqlite"
+        ],
+        "idbMarker": [
+          "storage/default/moz-extension+++0f03a000-0000-4000-8000-00000000f03a/idb/4184683660fg03.sqlite"
+        ],
+        "urkRaw": [],
+        "urkHex": [],
+        "pinCtRaw": [],
+        "deletedIdbShareBRaw": [
+          "storage/default/moz-extension+++0f03a000-0000-4000-8000-00000000f03a/idb/4184683660fg03.sqlite"
+        ]
+      },
+      "files": 63,
+      "bytes": 37798527
+    },
+    "afterLock": {
+      "hits": {
+        "sessionMarker": [],
+        "sessionPlainUrkHex": [],
+        "localMarker": [
+          "storage/default/moz-extension+++0f03a000-0000-4000-8000-00000000f03a^userContextId=4294967295/idb/3647222921wleabcEoxlt-eengsairo.sqlite"
+        ],
+        "idbMarker": [
+          "storage/default/moz-extension+++0f03a000-0000-4000-8000-00000000f03a/idb/4184683660fg03.sqlite"
+        ],
+        "urkRaw": [],
+        "urkHex": [],
+        "pinCtRaw": [],
+        "deletedIdbShareBRaw": [
+          "storage/default/moz-extension+++0f03a000-0000-4000-8000-00000000f03a/idb/4184683660fg03.sqlite"
+        ]
+      },
+      "files": 65,
+      "bytes": 37806176
+    },
+    "afterExit": {
+      "hits": {
+        "sessionMarker": [],
+        "sessionPlainUrkHex": [],
+        "localMarker": [
+          "storage/default/moz-extension+++0f03a000-0000-4000-8000-00000000f03a^userContextId=4294967295/idb/3647222921wleabcEoxlt-eengsairo.sqlite"
+        ],
+        "idbMarker": [
+          "storage/default/moz-extension+++0f03a000-0000-4000-8000-00000000f03a/idb/4184683660fg03.sqlite"
+        ],
+        "urkRaw": [],
+        "urkHex": [],
+        "pinCtRaw": [],
+        "deletedIdbShareBRaw": []
+      },
+      "files": 74,
+      "bytes": 34854241
+    }
+  },
+  "browserRestart": {
+    "note": "a temporary add-on is removed when Firefox exits; it was installed again from the same path with the same ID and UUID, so this step cannot separate 'browser restart' from 'add-on installed again'",
+    "addonPresentAfterRestart": false,
+    "installedRecord": {
+      "reason": "install",
+      "previousVersion": null,
+      "at": 1797158985794
+    },
+    "sessionKeysAfter": [
+      "boot_log",
+      "installed"
+    ],
+    "localAfter": [
+      "installed",
+      "marker_local"
+    ],
+    "idbShareStillThere": false,
+    "status": {
+      "state": "locked",
+      "variant": null,
+      "why": "no slot",
+      "restoreMs": 272,
+      "sinceScriptStartMs": 273
+    }
+  },
+  "reloadAndUpdate": {
+    "reload": {
+      "sessionKeysAfter": [
+        "boot_log",
+        "installed"
+      ],
+      "installed": {
+        "reason": "update",
+        "previousVersion": "1.0.0",
+        "at": 1797158986512
+      },
+      "unlocked": false,
+      "sameUrk": false,
+      "restore": {
+        "state": "locked",
+        "variant": null,
+        "why": "no slot",
+        "restoreMs": 103,
+        "sinceScriptStartMs": 103
+      },
+      "idbShareStillThere": false
+    },
+    "update": {
+      "sessionKeysAfter": [
+        "boot_log",
+        "installed"
+      ],
+      "installed": {
+        "reason": "update",
+        "previousVersion": "1.0.0",
+        "at": 1797158988296
+      },
+      "unlocked": false,
+      "sameUrk": false,
+      "restore": {
+        "state": "locked",
+        "variant": null,
+        "why": "no slot",
+        "restoreMs": 21,
+        "sinceScriptStartMs": 22
+      },
+      "idbShareStillThere": false
+    }
+  },
+  "crash": {
+    "killed": 5,
+    "disk": {
+      "hits": {
+        "urkRaw": [],
+        "urkHex": [],
+        "pinCtRaw": []
+      },
+      "files": 76,
+      "bytes": 49784986
+    }
+  },
+  "finished": "2026-12-13T10:49:55.206Z"
+}
