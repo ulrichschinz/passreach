@@ -36,7 +36,7 @@ extension's pinned Playwright and its browsers (`just ext-browsers`), runs
 `js/run.mjs`, `js/external.mjs` and `js/handed-off.mjs`. Output:
 
 ```text
-pr-vectors: example/sha2 (10), pr-sigil/sigils (24), spec/inventory (1213), pr-format/structures (1181); 2428 cases
+pr-vectors: example/sha2 (10), pr-sigil/sigils (24), spec/inventory (1233), pr-format/structures (1201); 2468 cases
   ok   native (disk)                55 ms  control ok  darwin-arm64
   ok   native (bundle)              60 ms  control ok  darwin-arm64
   ok   node wasm32-wasip1          119 ms  control ok  Node v26.12.1

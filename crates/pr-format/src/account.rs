@@ -666,7 +666,7 @@ pub(crate) fn check_chain_page(
     for pair in entries.windows(2) {
         let [a, b] = pair else { continue };
         let (a, b) = (a.entry(), b.entry());
-        if Some(b.seq) != a.seq.checked_add(1) {
+        if b.account_id != a.account_id || Some(b.seq) != a.seq.checked_add(1) {
             return rule(Rule::ChainPageLinked);
         }
     }

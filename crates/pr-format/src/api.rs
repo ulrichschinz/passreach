@@ -13,7 +13,7 @@
 
 use crate::account::{
     ChainPayload, KeyEnvelope, PageKind, PwEnvelope, RecoveryEnvelope, SignedChainEntry,
-    check_chain_page,
+    check_chain_page, strictly_ascending,
 };
 use crate::cbor::{Reader, Writer};
 use crate::codec::{List, Nullable, Schema, Secret, Signature, TextLen, U32, UintIn};
@@ -172,7 +172,9 @@ closed_map! {
 
 /// `create-account-genesis` without the envelope hashes: a genesis entry
 /// whose account is the envelopes' and whose account vault is the one the
-/// account-vault genesis creates.
+/// account-vault genesis creates; both vault genesis commits are authored by
+/// the new account's first device at `author_chain_seq` 0, the only chain
+/// position that exists when they are signed (SCR-03 decision 15).
 fn check_create_account(b: &CreateAccountRequest) -> Result<(), DecodeError> {
     let g = b.genesis_entry.entry();
     let ChainPayload::Genesis(p) = &g.payload else {
@@ -183,6 +185,15 @@ fn check_create_account(b: &CreateAccountRequest) -> Result<(), DecodeError> {
         || b.account_vault.commit.content.value().vault_id != p.account_vault_id
     {
         return broken(Rule::CreateAccountGenesis);
+    }
+    for vault in [&b.account_vault, &b.personal_vault] {
+        let c = vault.commit.content.value();
+        if c.author_account_id != g.account_id
+            || Some(c.author_device_id) != g.signer
+            || c.author_chain_seq != 0
+        {
+            return broken(Rule::CreateAccountGenesis);
+        }
     }
     Ok(())
 }
@@ -413,8 +424,27 @@ fn check_chain_list(c: &ChainListResponse) -> Result<(), DecodeError> {
 closed_map! {
     /// Append one chain entry.
     pub struct ChainAppendRequest {
-        /// The entry.
+        /// The entry; a type without an endpoint of its own.
         req 1 => pub entry: SignedChainEntry,
+    }
+    check check_chain_append;
+}
+
+/// `chain-append-type`: `POST /v1/account/chain` takes only the entry types
+/// without an endpoint of their own (`spec/api.md` §2.6, SCR-03 decision 10).
+fn check_chain_append(b: &ChainAppendRequest) -> Result<(), DecodeError> {
+    match b.entry.entry().payload {
+        ChainPayload::DeviceAdd(_)
+        | ChainPayload::DeviceAddRecovery(_)
+        | ChainPayload::DeviceRevoke(_)
+        | ChainPayload::SecurityState(_)
+        | ChainPayload::RecoveryRevoke
+        | ChainPayload::RotationEnd(_) => Ok(()),
+        ChainPayload::Genesis(_)
+        | ChainPayload::PwEnvelopeHash(_)
+        | ChainPayload::IdentityRotate(_)
+        | ChainPayload::RecoverySet(_)
+        | ChainPayload::RotationBegin(_) => broken(Rule::ChainAppendType),
     }
 }
 
@@ -693,8 +723,16 @@ closed_map! {
     check check_snapshot;
 }
 
+/// `snapshot-records-sorted` and `snapshot-cursor`: the cursor is exclusive,
+/// so `next` is set only on a page with records and names the last one
+/// (SCR-03 decision 3).
 fn check_snapshot(s: &SnapshotResponse) -> Result<(), DecodeError> {
-    check_records_sorted(&s.records)
+    check_records_sorted(&s.records)?;
+    match (&s.next, s.records.last()) {
+        (None, _) => Ok(()),
+        (Some(next), Some(last)) if *next == last.item_id => Ok(()),
+        (Some(_), _) => broken(Rule::SnapshotCursor),
+    }
 }
 
 closed_map! {
@@ -793,7 +831,18 @@ closed_map! {
 closed_map! {
     /// An audit page.
     pub struct AuditResponse {
-        /// Events, ≤ 500.
+        /// Events, ids strictly ascending, ≤ 500.
         req 1 => pub events: Vec<AuditEvent> as List<AuditEvent, 0, MAX_PAGE>,
+    }
+    check check_audit;
+}
+
+/// `audit-ascending`: event ids are unique and strictly ascending (SCR-03
+/// decision 7).
+fn check_audit(a: &AuditResponse) -> Result<(), DecodeError> {
+    if strictly_ascending(a.events.iter().map(|e| e.id)) {
+        Ok(())
+    } else {
+        broken(Rule::AuditAscending)
     }
 }

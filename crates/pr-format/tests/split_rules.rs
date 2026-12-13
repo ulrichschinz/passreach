@@ -193,3 +193,52 @@ fn bootstrap_head_is_unpaired_begin() {
     b.head_seq += 1;
     assert!(b.encode().is_ok());
 }
+
+/// `vg` with its genesis commit changed by `f` (re-embedded; the signature
+/// is kept, which `pr-format` does not verify).
+fn edit_commit(vg: &mut VaultGenesis, f: impl FnOnce(&mut Commit)) {
+    let mut c = vg.commit.content.value().clone();
+    f(&mut c);
+    vg.commit = Signed {
+        content: Embedded::new(c).unwrap(),
+        signature: vg.commit.signature.clone(),
+    };
+}
+
+/// SCR-03: both vault genesis commits of an account creation are authored by
+/// the genesis account and signer at `author_chain_seq` 0. The vectors
+/// `vault-genesis-chain-seq-1` and `vault-genesis-other-device` cover the
+/// seq and the device; this covers the account and each vault on its own.
+#[test]
+fn create_account_vault_authors() {
+    let base: CreateAccountRequest = valid("basic");
+    assert!(base.encode().is_ok());
+    let mut b = base.clone();
+    edit_commit(&mut b.account_vault, |c| c.author_account_id[0] ^= 1);
+    refused(&b, Rule::CreateAccountGenesis);
+    let mut b = base.clone();
+    edit_commit(&mut b.personal_vault, |c| c.author_account_id[0] ^= 1);
+    refused(&b, Rule::CreateAccountGenesis);
+    let mut b = base.clone();
+    edit_commit(&mut b.personal_vault, |c| c.author_device_id[0] ^= 1);
+    refused(&b, Rule::CreateAccountGenesis);
+    let mut b = base;
+    edit_commit(&mut b.personal_vault, |c| c.author_chain_seq = 1);
+    refused(&b, Rule::CreateAccountGenesis);
+}
+
+/// SCR-03: all entries of a chain page belong to one account
+/// (`chain-page-linked`); the vector `RestoreUploadRequest/two-accounts`
+/// covers uploads, this covers delivered pages.
+#[test]
+fn chain_page_one_account() {
+    let mut c: ChainListResponse = valid("two-entries");
+    assert!(c.encode().is_ok());
+    c.entries[1] = edit(&c.entries[1], |e| e.account_id[0] ^= 1);
+    refused(&c, Rule::ChainPageLinked);
+    let mut b: BootstrapResponse = valid("with-recovery");
+    assert!(b.encode().is_ok());
+    let last = b.chain.len() - 1;
+    b.chain[last] = edit(&b.chain[last], |e| e.account_id[0] ^= 1);
+    refused(&b, Rule::ChainPageLinked);
+}

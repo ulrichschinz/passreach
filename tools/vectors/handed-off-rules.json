@@ -45,7 +45,7 @@
       "rule_id": "chain-page-linked",
       "owner": "C-03",
       "part": "prev_hash of each entry is H(embedded bytes of the previous entry) (hash)",
-      "pr_format_part": "consecutive entries of a page have consecutive seq (vector RestoreUploadRequest/entries-not-consecutive)",
+      "pr_format_part": "all entries of a page belong to one account (vector RestoreUploadRequest/two-accounts; delivered pages: test split_rules::chain_page_one_account) and consecutive entries have consecutive seq (vector RestoreUploadRequest/entries-not-consecutive)",
       "vectors": ["ChainListResponse/signature-in-hash-link"]
     },
     {
@@ -66,7 +66,7 @@
       "rule_id": "create-account-genesis",
       "owner": "C-03",
       "part": "pw_envelope_hash and key_envelope_hash of the genesis payload are H(enc(envelope)) (hash)",
-      "pr_format_part": "the entry is a genesis entry (vector CreateAccountRequest/not-a-genesis-entry), its account_id is the envelopes' and account_vault_id is the vault of the account-vault genesis (tests split_rules::create_account_ids)",
+      "pr_format_part": "the entry is a genesis entry (vector CreateAccountRequest/not-a-genesis-entry), its account_id is the envelopes' and account_vault_id is the vault of the account-vault genesis (tests split_rules::create_account_ids), and both vault genesis commits name the genesis account, the genesis signer and author_chain_seq 0 (vectors CreateAccountRequest/vault-genesis-chain-seq-1, vault-genesis-other-device; test split_rules::create_account_vault_authors)",
       "vectors": []
     },
     {

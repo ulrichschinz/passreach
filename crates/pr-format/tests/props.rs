@@ -808,16 +808,20 @@ fn pw_envelope() -> impl Strategy<Value = PwEnvelope> {
 // --------------------------------------- pairing, local, sharing, api --
 
 fn server_response_sig_input() -> impl Strategy<Value = ServerResponseSigInput> {
+    // The all-zero nonce only with 400, 429 or 503 (`response-zero-nonce`).
+    let status_nonce = prop_oneof![
+        (100u64..=599, any::<[u8; 16]>()),
+        prop_oneof![Just(400u64), Just(429), Just(503)].prop_map(|s| (s, [0u8; 16])),
+    ];
     (
         0usize..4,
         bounded_text(1, 2048),
         hash(),
-        100u64..=599,
+        status_nonce,
         hash(),
-        any::<[u8; 16]>(),
     )
         .prop_map(
-            |(m, target, request_body_hash, status, response_body_hash, nonce)| {
+            |(m, target, request_body_hash, (status, nonce), response_body_hash)| {
                 ServerResponseSigInput {
                     method: HttpMethod::ALL[m],
                     target,
@@ -946,7 +950,12 @@ fn audit_response() -> impl Strategy<Value = AuditResponse> {
             }),
         0..4,
     )
-    .prop_map(|events| AuditResponse { events })
+    .prop_map(|mut events| {
+        // Ids unique and strictly ascending (`audit-ascending`).
+        events.sort_by_key(|e| e.id);
+        events.dedup_by_key(|e| e.id);
+        AuditResponse { events }
+    })
 }
 
 fn verifier_update() -> impl Strategy<Value = VerifierUpdateRequest> {

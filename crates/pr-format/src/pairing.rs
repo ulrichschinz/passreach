@@ -7,6 +7,7 @@
 
 use crate::codec::{Secret, TextLen, UintIn};
 use crate::common::{ChainHead, Hash32, Id16, KemCt, KemPub, Key32, SigPub, VaultHeads};
+use crate::error::{DecodeError, Rule};
 use alloc::string::String;
 
 closed_array! {
@@ -138,7 +139,19 @@ closed_array! {
         pub status: u64 as UintIn<100, 599>,
         /// `H(response body)`.
         pub response_body_hash: Hash32,
-        /// Client nonce.
+        /// Client nonce; all zero only on a `400`, `429` or `503`.
         pub nonce: [u8; 16],
+    }
+    check check_response_sig_input;
+}
+
+/// `response-zero-nonce`: the all-zero nonce stands in for a missing or
+/// invalid request nonce, which only `400`, `429` and `503` answer
+/// (`spec/api.md` §1.7, SCR-03 decision 1).
+fn check_response_sig_input(v: &ServerResponseSigInput) -> Result<(), DecodeError> {
+    if v.nonce == [0; 16] && !matches!(v.status, 400 | 429 | 503) {
+        Err(DecodeError::Rule(Rule::ResponseZeroNonce))
+    } else {
+        Ok(())
     }
 }

@@ -95,8 +95,9 @@ rules! {
     SnapshotRecordsSorted = "snapshot-records-sorted",
     /// The commit of a vault genesis bundle has counter 0.
     VaultGenesisCounterZero = "vault-genesis-counter-zero",
-    /// Part: consecutive entries of a chain page have consecutive `seq`
-    /// (the `prev_hash` link needs a hash: `pr-account`).
+    /// Part: all entries of a chain page belong to one account and
+    /// consecutive entries have consecutive `seq` (the `prev_hash` link
+    /// needs a hash: `pr-account`).
     ChainPageLinked = "chain-page-linked",
     /// Part: the head `seq` is not below the last delivered entry (the head
     /// hash needs a hash: `pr-account`).
@@ -106,9 +107,10 @@ rules! {
     /// never an unpaired `rotation_begin` (epoch and device state:
     /// `pr-account`).
     ChainRotationOrder = "chain-rotation-order",
-    /// Part: the entry is a genesis entry, and its account and account-vault
-    /// ids match the envelopes and the account-vault genesis (envelope
-    /// hashes: `pr-account`).
+    /// Part: the entry is a genesis entry, its account and account-vault
+    /// ids match the envelopes and the account-vault genesis, and both vault
+    /// genesis commits are authored by the genesis account and signer at
+    /// `author_chain_seq` 0 (envelope hashes: `pr-account`).
     CreateAccountGenesis = "create-account-genesis",
     /// Part: the entry is a `pw_envelope_hash` entry (hash: `pr-account`).
     EnvelopeUpdateEntry = "envelope-update-entry",
@@ -143,6 +145,18 @@ rules! {
     /// Part: records and ops name the same items and revisions, and every
     /// record is of the commit's vault (`record_hash`: `pr-vault`).
     PushRecordsMatchOps = "push-records-match-ops",
+    /// `SnapshotResponse.next` is set only on a page with records and then
+    /// is the `item_id` of the last record (exclusive cursor, SCR-03).
+    SnapshotCursor = "snapshot-cursor",
+    /// `ChainAppendRequest` carries only the entry types
+    /// `POST /v1/account/chain` takes: `device_add`, `device_add_recovery`,
+    /// `device_revoke`, `security_state`, `recovery_revoke`, `rotation_end`.
+    ChainAppendType = "chain-append-type",
+    /// `AuditResponse` event ids are unique and strictly ascending.
+    AuditAscending = "audit-ascending",
+    /// A `ServerResponseSigInput` with the all-zero nonce has status 400,
+    /// 429 or 503 (`spec/api.md` §1.7).
+    ResponseZeroNonce = "response-zero-nonce",
 }
 
 /// Why a byte string was rejected by a decoder.
