@@ -88,3 +88,37 @@ change-password pages on a Related host (`accounts.shop.test/passwort-aendern`,
   filled fields; same values set by script and the same prompt), and
   `vaultLocked` appears exactly on `-locked` cases, so every locked case is
   compared with its typed case.
+
+## Amendment: vault state per case; submitted values; update on a Match (T-03 fix round after critique round 2)
+- **The vault state is per case.** `existing` and `item` state the vault
+  that one submit case runs against, not the whole of `fixtures.json`. A
+  typed case with `existing: none` runs against a vault without the item,
+  even when it types the username (and possibly the password) of an item
+  that the same page's fill cases treat as stored. Read with all fixtures
+  loaded, spec/protocol.md §13 item 4 would call for an `update` in these
+  cases (14 known pages, e.g. `login.shop.test/schnell` "new",
+  `www.kino.test/login` "login", and 9 held-back pages); with the per-case
+  vault they are correctly a `save`. Consequence for T-04 and E-06: a
+  harness sets up the vault per case (`none` = no item for that origin;
+  `same`/`other-password` = exactly `item`) and must not load all fixtures
+  at once. Decided so (and not by rewriting those cases as updates) because
+  each case then tests one prompt rule with one known vault, and a typed
+  case and its `-after-fill` twin can use the same credentials. The one
+  thing the per-case vault does not cover is reuse: a password equal to a
+  fixture item that is no Match for the origin always carries the reuse
+  warning (see above).
+- **The submitted values are the last ones.** `prompt.password` is the
+  value a password field holds when the case submits: a `type` replaces the
+  field's value, so a password typed and then overwritten (or replaced by a
+  PassReach `fill`) is not submitted. A `prompt.username` must be what a
+  username field holds at the submission when the case types or sets one;
+  pages that carry the username from an earlier step (hidden or read-only
+  field, never written by the steps) are not constrained.
+- **Another password on a Match origin is an update.** `existing:
+  other-password` needs `item` to be a Match (hit) for `prompt.origin`;
+  otherwise the item does not exist for that origin and the case says
+  `existing: none`. With a Match item and the item's username (or no
+  `prompt.username`), the prompt is an `update` of that item, not a `save`
+  (spec/protocol.md §13 item 4). A different username on the same origin is
+  a new login and stays a `save`.
+- A `-locked` case also mirrors its typed case's `item` and `after`.
