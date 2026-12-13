@@ -325,3 +325,16 @@ them as survivors on purpose:
   has already refused for every request that reaches them.
 - Reached only through the control endpoints: `set_quota` and `prune`
   (`NotFound`, tested through `/mock/quota` and `/mock/prune`).
+
+## Amendment 2026-12-13 — critique round 3 of F-05
+
+No change to what the mock checks; three rules it already kept were not
+held by any contract test, so a server that dropped them would pass:
+- The commit author account is the vault's account (protocol.md §6.7):
+  `authors::author_account_must_be_the_vaults_account` (push) and
+  `authors::genesis_author_account_must_be_the_callers_account`
+  (`POST /v1/vaults`). Named mutant n14 now fails both.
+- The `POST /v1/pairing` limit is per device (api.md §1.6):
+  `pairing::pairing_limit_is_per_device`. Named mutant n04 now fails it.
+  The shape of the hour window stays open (R3 of the SCR-03 amendment).
+- `/mock/*` refuses more than one `Host` field with `400` (ADR 0504).
