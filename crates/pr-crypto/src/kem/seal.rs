@@ -429,6 +429,41 @@ mod tests {
         assert!(open_from_raw(&sk, &[0; MAX_SEAL_INFO_LEN + 1], &s.kem_ct, &s.sealed).is_err());
     }
 
+    /// A sender that bypasses `seal_to`'s own check seals to key A with a
+    /// `SealInfo` that names another recipient key hash. HPKE opens it (the
+    /// info bytes match), so only `open_from`'s key-hash check stops a client
+    /// from accepting a grant addressed to another key (C-01 critique r2 m1).
+    #[test]
+    fn open_from_refuses_info_naming_another_key_hash() {
+        let sk = KemPrivateKey::from_seed(&[3; 32]).unwrap();
+        for info in [
+            SealInfo::from_key_hash(SealLabel::Rekey, [0xee; 32], [1; 16], 7),
+            SealInfo::new(
+                SealLabel::VaultKey,
+                KemPrivateKey::from_seed(&[4; 32]).unwrap().public_key(),
+                [1; 16],
+                7,
+            ),
+        ] {
+            let s = seal_to_raw(sk.public_key(), &info.encode(), b"grant", &[9; 80]).unwrap();
+            // Control: the ciphertext itself is valid for these info bytes.
+            assert_eq!(
+                open_from_raw(&sk, &info.encode(), &s.kem_ct, &s.sealed)
+                    .unwrap()
+                    .expose(),
+                b"grant"
+            );
+            assert_eq!(
+                open_from(&sk, &info, &s.kem_ct, &s.sealed).unwrap_err(),
+                Error::Decrypt
+            );
+            assert_eq!(
+                open_from_bounded(&sk, &info, &s.kem_ct, &s.sealed, 5).unwrap_err(),
+                Error::Decrypt
+            );
+        }
+    }
+
     #[test]
     fn bounded_seal_and_open() {
         use crate::limits::{REKEY_GRANT, VAULT_KEY};
