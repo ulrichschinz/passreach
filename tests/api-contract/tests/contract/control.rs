@@ -165,3 +165,64 @@ async fn clock_freeze_is_validated() {
         .unwrap();
     assert_eq!(r.status, 400, "{}", r.describe());
 }
+
+/// An absolute-form target (`POST http://evil.example/mock/...`): its
+/// authority replaces `Host` (RFC 9112 §3.2.2), so a non-loopback
+/// authority is `421` even with a loopback `Host`, and a loopback one is
+/// served. The API answers absolute-form as well and signs over the target
+/// exactly as sent (api.md §1.3).
+#[tokio::test]
+async fn control_judges_the_authority_of_an_absolute_form_target() {
+    use pr_mock_server::sign::{response_sig_input, verify_mock};
+    use pr_mock_server::util::{b64url, unb64url};
+
+    use crate::harness::{raw_exchange, raw_head};
+
+    let env = Env::start().await;
+    require!(env, Cap::Control, Cap::MockSignature);
+    let host = env.base.trim_start_matches("http://").to_owned();
+    let send = async |target: &str, host_header: &str| {
+        let head = format!(
+            "POST {target} HTTP/1.1\r\nhost: {host_header}\r\n\
+             passreach-nonce: {}\r\npassreach-mock-control: 1\r\n\
+             content-length: 0\r\nconnection: close\r\n\r\n",
+            b64url(&[5; 16])
+        );
+        raw_head(&raw_exchange(&env.base, head, Vec::new()).await)
+    };
+    for target in [
+        "http://evil.example/mock/clock?advance=0".to_owned(),
+        format!("http://evil.example:{}/mock/clock?advance=0", host.rsplit(':').next().unwrap()),
+    ] {
+        let h = send(&target, &host).await;
+        assert!(h.starts_with("http/1.1 421"), "{target}: {h}");
+    }
+    let h = send(&format!("http://{host}/mock/clock?advance=0"), "evil.example").await;
+    assert!(h.starts_with("http/1.1 200"), "loopback authority: {h}");
+
+    // The API: signed over the absolute target as sent.
+    let target = format!("http://{host}/v1/health");
+    let nonce = [6u8; 16];
+    let head = format!(
+        "GET {target} HTTP/1.1\r\nhost: {host}\r\npassreach-nonce: {}\r\n\
+         connection: close\r\n\r\n",
+        b64url(&nonce)
+    );
+    let raw = raw_exchange(&env.base, head, Vec::new()).await;
+    let h = raw_head(&raw);
+    assert!(h.starts_with("http/1.1 200"), "{h}");
+    let split = raw.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+    let body = &raw[split + 4..];
+    // Header values as sent (raw_head lower-cases them).
+    let sig = String::from_utf8_lossy(&raw[..split])
+        .lines()
+        .find_map(|l| {
+            let (k, v) = l.split_once(':')?;
+            k.eq_ignore_ascii_case("passreach-server-sig")
+                .then(|| v.trim().to_owned())
+        })
+        .and_then(|v| unb64url(&v))
+        .expect("signed");
+    let input = response_sig_input("GET", &target, &[], 200, body, &nonce);
+    assert!(verify_mock(&env.server_pub, &input, &sig), "signature over {target}");
+}

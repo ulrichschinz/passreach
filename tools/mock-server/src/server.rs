@@ -640,10 +640,16 @@ async fn pipeline(State(app): State<App>, req: Request, next: Next) -> Response 
     let (mut parts, body) = req.into_parts();
     let method = parts.method.clone();
     let path = parts.uri.path().to_owned();
-    let target = parts
-        .uri
-        .path_and_query()
-        .map_or_else(|| path.clone(), |pq| pq.as_str().to_owned());
+    // The request target exactly as sent (api.md §1.3): origin-form
+    // `path?query`, or the whole URI of an absolute-form target.
+    let target = if parts.uri.scheme().is_some() {
+        parts.uri.to_string()
+    } else {
+        parts
+            .uri
+            .path_and_query()
+            .map_or_else(|| path.clone(), |pq| pq.as_str().to_owned())
+    };
 
     // Requests that no signature can answer (api.md §1.7).
     if !routes::is_api_method(&method) {
@@ -693,7 +699,7 @@ async fn pipeline(State(app): State<App>, req: Request, next: Next) -> Response 
     };
 
     if path.starts_with("/mock/") && app.config.admin {
-        if let Err((status, e)) = control_guard(&parts.headers) {
+        if let Err((status, e)) = control_guard(&parts.headers, &parts.uri) {
             let mut resp = error_response(&e);
             *resp.status_mut() = status;
             return sign_with(status, &body_bytes, resp, Bytes::from(e.body()));
@@ -985,9 +991,13 @@ pub fn is_loopback_host(host: &str) -> bool {
 /// the `Host` must be loopback (otherwise `421`, which also defeats DNS
 /// rebinding) and the request must carry `PassReach-Mock-Control: 1`
 /// (otherwise `403`), a header no browser sends cross-origin without a
-/// preflight that the mock never grants.
-fn control_guard(headers: &HeaderMap) -> Result<(), (StatusCode, ApiError)> {
-    let host = header_str(headers, http::header::HOST.as_str()).unwrap_or_default();
+/// preflight that the mock never grants. For an absolute-form target the
+/// authority of the target replaces `Host` (RFC 9112 §3.2.2).
+fn control_guard(headers: &HeaderMap, uri: &http::Uri) -> Result<(), (StatusCode, ApiError)> {
+    let host = match uri.authority() {
+        Some(a) if uri.scheme().is_some() => a.as_str().to_owned(),
+        _ => header_str(headers, http::header::HOST.as_str()).unwrap_or_default(),
+    };
     if !is_loopback_host(&host) {
         return Err((
             StatusCode::MISDIRECTED_REQUEST,

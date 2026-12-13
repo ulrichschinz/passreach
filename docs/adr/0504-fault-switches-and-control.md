@@ -50,13 +50,18 @@ should use the same switches.
     or `[::1]`, any port), otherwise `421` with `ErrorBody` code
     `MisdirectedRequest`. This also defeats DNS rebinding: a page that
     rebinds its own name to 127.0.0.1 still sends its own name as `Host`.
+    For an absolute-form target (`POST http://host/mock/...`) the target's
+    authority replaces `Host` (RFC 9112 §3.2.2) and is judged the same way;
+    the API answers absolute-form too and signs over the target exactly as
+    sent (critic round 2 of F-05, m6).
   - Every `/mock/*` request needs the header `PassReach-Mock-Control: 1`,
     otherwise `403 Forbidden`. It is not a CORS-safelisted header, so a
     browser sends it cross-origin only after a preflight, and the mock
     answers no preflight (`OPTIONS` is not routed) and sends no
     `Access-Control-*` header anywhere.
   - Contract tests: `control::control_needs_the_control_header`,
-    `control::control_needs_a_loopback_host`, `control::control_grants_no_cors`;
+    `control::control_needs_a_loopback_host`, `control::control_grants_no_cors`,
+    `control::control_judges_the_authority_of_an_absolute_form_target`;
     unit tests `server::tests::non_loopback_listen_is_refused_unless_allowed`,
     `server::tests::loopback_hosts` and the binary's
     `non_loopback_listen_needs_the_explicit_flag`.
