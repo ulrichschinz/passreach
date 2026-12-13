@@ -8,7 +8,14 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, devices } from "@playwright/test";
 
-const baseURL = "http://127.0.0.1:4173";
+// PR_EXT_PORT lets several checkouts run the tests at once; the default is
+// the port the preview server has always used. vite.config.ts reads the same
+// variable, and the webServer below inherits it.
+const port = process.env["PR_EXT_PORT"] ?? "4173";
+if (!/^[1-9][0-9]{0,4}$/.test(port) || Number(port) > 65535) {
+  throw new Error(`PR_EXT_PORT must be a TCP port number, got '${port}'`);
+}
+const baseURL = `http://127.0.0.1:${port}`;
 
 // On macOS, Playwright's Firefox is started through a wrapper that gives it
 // its own profile root (ADR 0008). `just ext-test` creates the wrapper with

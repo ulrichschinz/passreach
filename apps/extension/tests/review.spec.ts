@@ -54,7 +54,7 @@ test("network: only local requests, every font loaded", async ({ page, browserNa
   page.on("request", (r) => urls.push(r.url()));
   await open(page, "theme=both");
   await page.waitForLoadState("networkidle");
-  const external = urls.filter((u) => !u.startsWith("http://127.0.0.1:4173/") && !u.startsWith("data:"));
+  const external = urls.filter((u) => !u.startsWith(`http://127.0.0.1:${process.env["PR_EXT_PORT"] ?? "4173"}/`) && !u.startsWith("data:"));
   log(`${browserName}-network`, external);
   expect(external).toEqual([]);
   const fonts = await page.evaluate(() => Array.from(document.fonts).map((f) => `${f.family} ${f.status}`));

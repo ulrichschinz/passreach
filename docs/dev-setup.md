@@ -95,6 +95,11 @@ npx playwright install chromium firefox    # browsers go to ~/Library/Caches/ms-
 Firefox wrapper described in section 6. `just npm-pins` fails on any
 dependency that is not pinned to an exact version.
 
+`just ext-test` serves the built extension on `127.0.0.1:4173`. To run it in
+several checkouts at once, give each its own port: `PR_EXT_PORT=4273 just
+ext-test` (or `just ci`). The preview server, the Playwright config and the
+network test read the same variable.
+
 To add or update a dependency use `npm install --ignore-scripts --save-exact
 <name>@<version>`, commit the lockfile, and give the reason in the commit.
 

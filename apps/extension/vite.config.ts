@@ -24,7 +24,8 @@ export default defineConfig({
   },
   preview: {
     host: "127.0.0.1",
-    port: 4173,
+    // Same variable as playwright.config.ts (several checkouts at once).
+    port: Number(process.env["PR_EXT_PORT"] ?? "4173"),
     strictPort: true,
   },
 });
