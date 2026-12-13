@@ -67,7 +67,11 @@ while IFS=$'\t' read -r name manifest; do
             want='#![forbid(unsafe_code)]'
         fi
         # Strip comments first, so a commented-out attribute does not count.
-        if ! strip_comments "$root" | grep -Fxq "$want"; then
+        # Read the whole output before matching: with `pipefail`, `grep -q`
+        # leaving early kills perl with SIGPIPE on larger files and the
+        # pipeline then counts as failed.
+        stripped="$(strip_comments "$root")"
+        if ! grep -Fxq "$want" <<<"$stripped"; then
             err "$root: crate root of $name must contain the line $want (outside comments)"
         fi
     done < <(jq -r --arg n "$name" '
