@@ -1,7 +1,7 @@
 # Spike F-03g (BX-1): key holding in the extension across background restarts — results
 
 Date: 2026-12-12, revised after security critiques round 1 and round 2; revised 2026-12-13
-after security critique round 3 (§7.5). Decision note:
+after security critique round 3 (§7.5) and round 4 (§7.6, §11). Decision note:
 `docs/adr/0310-extension-key-holding.md` (with numbered obligations); spec change request:
 `docs/scr/SCR-06-extension-key-holding.md`.
 Raw data: `results/round3/` (this revision: fixes for critique round 2, re-measured),
@@ -69,6 +69,13 @@ Round 4 (critique round 3, §7.5):
 | Restore skipped the document-id check when the slot had none | a missing document id fails closed | MIN-3 |
 | PIN slot AAD a constant; `variant`/`pepperHolder` used unauthenticated | AAD = slot header (`variant`, `pepperHolder`, `pepperId`, `salt`, `iterations`) | MIN-4 |
 | Automatic lock paths not run by any runner | `autoLock*` suites | MIN-5 |
+
+Round 5 (critique round 4, §7.6, §11):
+
+| Round 4 | Round 5 | Why (finding) |
+|---|---|---|
+| Idle handler wrote its marker, then wiped; the message wait was not tested | wipe first; `idleWakeSlow-*` suites with the handler held after the restore | MIN-A |
+| Memory image of a locked device stated for Firefox only | Chrome case stated: the image holds slot and pepper (§11) | MIN-B |
 
 ## 3. Setup
 
@@ -266,6 +273,28 @@ own scripts are not in the repository; their logic is in the suites named below.
 | MIN-3 `holderDocumentId` (Chrome) | slot `documentId` set to null, deleted, or another id: locked each time, slot deleted. A mutant with the round-3 check restores for null and deleted and fails the suite |
 | MIN-4 `pinSlotHeader` (Chrome) | `variant` → plain-session or memory-keepalive, `pepperHolder` → none, `iterations`, `salt` rewritten while locked: the right PIN fails ("wrong PIN"), no URK in `storage.session`; the untouched slot unlocks with the same URK |
 
+### 7.6 Critique round 4 (MIN-A)
+
+Critique round 4 found that `idleWake-*` did not cover the message half of the MAJ-1 fix: a
+router without `await idleEventDone` passed (the `status` reply awaits a
+`storage.session.get` before it reads the key, and by then the handler had wiped it). The
+handler also wrote its marker before the wipe. Fix: the handler wipes first. New test build
+`idleHandlerDelayMs` (the handler waits 1.5 s after the restore) and suites
+`idleWakeSlow-locked`, `idleWakeSlow-idle`; all four idleWake suites also require
+`keyHeldAtMarker` false.
+
+| Code | `idleWake-*` | `idleWakeSlow-*` |
+|---|---|---|
+| fixed (2 runs, 6 + 6 worker starts each) | pass 4 of 4 | pass 4 of 4; status locked, reply after 2.5–2.7 s (it waited for the event) |
+| mutant m2: router without `await idleEventDone` (2 runs) | pass 4 of 4 (the gap the critique found) | **fail** 4 of 4: status unlocked with the same URK, reply after 0.9–1.1 s |
+| mutant: marker written before the wipe (2 runs) | **fail** 3 of 3 (`keyHeldAtMarker` true; one run had a Chrome start failure) | **fail** 4 of 4 |
+
+The handler delay is a test build; real `idle` events cannot be driven headless (§7.5).
+Full re-run with this code (2026-12-13): `attacks-chrome.json` all 27 suites pass (suite
+`round2` failed to start Chrome in the full run under machine load and passed when run
+alone; that result is merged into the file with a `_note`), `attacks-firefox.json` all 7
+pass, `chrome-quick.json` and `firefox-quick.json` re-measured.
+
 ## 8. Restore after a forced restart
 
 Ten forced restarts per variant (CDP `stopWorker`, RDP `terminateBackgroundScript`), each
@@ -392,7 +421,8 @@ the counter in `storage.session` is the only one, and any extension page can rew
 
 - **N1 (readout of the running, unlocked device):** unchanged. Splitting protects against
   single-location leaks (a `storage.session` dump, a view of one context, a disk image), not
-  against reading the memory of the running browser.
+  against reading the memory of the running browser. A memory image of a *locked* device is
+  not N1 but A7/Z8 (see the two PIN-slot entries below).
 - **Script in an extension page (popup, options, offscreen; an XSS in any of them).** It is
   same-origin with every extension page and the Firefox event page and shares their realms
   through `getViews()` / `getBackgroundPage()`; it reads and writes `storage.session`. Measured
@@ -442,6 +472,14 @@ the counter in `storage.session` is the only one, and any extension page can rew
   which `02` lists under A7 (thief of a locked device; goal Z8), not only N1 (round 3 called
   it "N1 territory": corrected). Open owner
   question: PIN policy in Firefox (ADR 0310, SCR-06 open point 2).
+- **Chrome, memory image of a locked device (A7, Z8; critique round 4, MIN-B):** an idle
+  lock wipes A and B but keeps the PIN slot in `storage.session` and the pepper in the
+  offscreen document (ADR 0310). Both live in browser memory (browser process and extension
+  renderer). A memory image taken while the vault is locked with a PIN slot (for example a
+  screen-locked machine) therefore holds both, and the PIN is guessable offline as in
+  Firefox (6 digits ≈ 1.2–2.3 core-days). The pepper only defeats a copy of
+  `storage.session` alone. This follows from where the data lives; no memory image was
+  taken. Whether the extension PIN is accepted against Z8 is part of SCR-06 open point 2.
 - **Firefox, page death:** crash or browser-initiated termination locks the vault; the PIN
   re-unlocks. No such stop happened in 2 h (round 2) or 20 min (round 3), §9.
 - **Memory hygiene:** the probe zeroes its URK copy at every lock; E-01/C-07 must zero the
