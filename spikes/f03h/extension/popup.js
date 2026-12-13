@@ -11,7 +11,10 @@
 //         LOCKED, whatever the frame validation says:
 //   R-P1  all input (keys, pointer, clicks) is ignored for inputDelayMs
 //         (500 ms) counted from the first paint that shows the popup's
-//         content (not from script start);
+//         content (not from script start); an input counts only if it
+//         BEGAN after the lock: a click whose press began in the lock, a
+//         key held down from inside the lock (until its keyup) and every
+//         auto-repeated keydown are ignored;
 //   R-P2  nothing is pre-selected. An explicit selection is an arrow key or
 //         a click on a row after the lock; typing in the search line never
 //         selects. Every row action (Enter fill, Shift+Enter quick view,
@@ -83,12 +86,44 @@ const msg = (t) => {
 
 // ------------------------------------------------------------ input gate
 
+// R-P1/R-P2 (critique round 3, M2): in a locked popup an input counts only
+// if it BEGAN after the lock. A press begun inside the lock and released
+// after it, a key held down from inside the lock (until its keyup) and every
+// auto-repeated keydown are ignored, so "press and hold" lures cannot
+// outlast the lock.
+/** Did the current pointer press begin after the lock (pointerId -> bool)? */
+const pressBeganArmed = new Map();
+/** Keys (ev.code) whose keydown came while the popup was not armed; cleared on their keyup. */
+const keysHeldFromLock = new Set();
+const POINTER_REST = new Set(["pointerup", "mouseup", "click", "dblclick", "auxclick", "contextmenu"]);
+
 function gate(ev) {
   const now = performance.now();
+  const armed = ready && !(locked && now < armedAt);
   let why = null;
   if (!ev.isTrusted) why = "untrusted";
   else if (!ready) why = "not-ready";
   else if (locked && now < armedAt) why = "input-delay";
+  if (locked) {
+    const pid = ev.pointerId ?? "mouse";
+    if (ev.type === "pointerdown") pressBeganArmed.set(pid, armed && ev.isTrusted);
+    if (ev.type === "mousedown") pressBeganArmed.set("mouse", armed && ev.isTrusted);
+    if (!why && POINTER_REST.has(ev.type)) {
+      // click is a PointerEvent with the press's pointerId; mouseup is not
+      // (then the mousedown entry). No recorded press: fail closed.
+      const began = pressBeganArmed.get(ev.pointerId ?? "mouse") ?? false;
+      if (!began) why = "press-began-in-lock";
+    }
+    if (ev.type === "keydown") {
+      if (!armed) keysHeldFromLock.add(ev.code);
+      if (!why && ev.repeat) why = "key-repeat";
+      else if (!why && keysHeldFromLock.has(ev.code)) why = "key-held-from-lock";
+    }
+    if (ev.type === "keyup" && keysHeldFromLock.has(ev.code)) {
+      keysHeldFromLock.delete(ev.code);
+      if (!why) why = "key-held-from-lock";
+    }
+  }
   if (!why) return;
   ev.preventDefault();
   ev.stopImmediatePropagation();
