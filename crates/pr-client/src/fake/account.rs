@@ -827,7 +827,8 @@ impl SyncApi for FakeClient {
     fn now(&self) -> ApiFuture<'_, SyncReport> {
         self.op(|s| {
             s.need_unlocked()?;
-            if s.trust
+            let before = s.trust;
+            if before
                 == (TrustState::ServerUntrusted {
                     reason: UntrustedReason::SnapshotUnexpected,
                 })
@@ -835,7 +836,11 @@ impl SyncApi for FakeClient {
                 // Checked again at every sync (`spec/protocol.md` §6.7).
                 s.trust = TrustState::Ok;
             }
-            check_server(s)?;
+            if let Err(e) = check_server(s) {
+                // Nothing was checked again: the warning stays.
+                s.trust = before;
+                return Err(e);
+            }
             if pull(s)? {
                 // Restoring: wait for the device that holds the missing
                 // commits; local changes stay in the outbox.

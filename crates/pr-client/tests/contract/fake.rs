@@ -460,3 +460,62 @@ fn at_most_eight_import_plans_stay_open() {
     ));
     assert!(block_on(c.transfer().discard_import(second)).is_ok());
 }
+
+/// Offline the contract fixture cannot express: a sync that never reached
+/// the server re-checks nothing, so a `SnapshotUnexpected` warning stays.
+#[test]
+fn an_offline_sync_keeps_the_snapshot_warning() {
+    use pr_client::fake::{FakeServer, ServerCondition};
+    let server = FakeServer::new();
+    let c = FakeClient::unlocked(FakeClient::DEFAULT_SEED).with_server(server.clone());
+    block_on(c.sync().now()).unwrap();
+    server.set(ServerCondition::SnapshotRequired);
+    let warned = TrustState::ServerUntrusted {
+        reason: UntrustedReason::SnapshotUnexpected,
+    };
+    block_on(c.sync().now()).unwrap_err();
+    assert_eq!(c.status().trust, warned);
+    c.set_connection(Connection::Offline);
+    assert_eq!(block_on(c.sync().now()).unwrap_err(), ClientError::Offline);
+    assert_eq!(c.status().trust, warned, "nothing was checked again");
+    c.set_connection(Connection::Online);
+    block_on(c.sync().now()).unwrap_err();
+    assert_eq!(c.status().trust, warned, "the server still says so");
+}
+
+/// A recovery login needs the server: offline it fails before the code
+/// is tried, on a new device as on a locked one.
+#[test]
+fn a_recovery_login_offline_fails_before_the_code_is_tried() {
+    use pr_client::{DeviceInfo, DevicePlatform, NewDevice};
+    let pw = || SecretString::from("a brand new master password");
+    let locked = FakeClient::new(FakeClient::DEFAULT_SEED);
+    locked.set_connection(Connection::Offline);
+    assert_eq!(
+        block_on(locked.onboarding().login_with_recovery_code(
+            None,
+            SecretString::from(FakeClient::RECOVERY_CODE),
+            pw(),
+        ))
+        .unwrap_err(),
+        ClientError::Offline
+    );
+    let fresh = FakeClient::without_account(FakeClient::DEFAULT_SEED);
+    fresh.set_connection(Connection::Offline);
+    assert_eq!(
+        block_on(fresh.onboarding().login_with_recovery_code(
+            Some(NewDevice {
+                kit: SecretString::from(FakeClient::EMERGENCY_KIT),
+                device: DeviceInfo {
+                    name: "Borrowed laptop".into(),
+                    platform: DevicePlatform::Chromium,
+                },
+            }),
+            SecretString::from(FakeClient::RECOVERY_CODE),
+            pw(),
+        ))
+        .unwrap_err(),
+        ClientError::Offline
+    );
+    assert_eq!(fresh.status().lock, LockState::NoAccount);
+}
