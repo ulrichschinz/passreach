@@ -19,6 +19,7 @@ pub mod cbor;
 pub mod domain;
 pub mod error;
 pub mod parse;
+pub mod ratelimit;
 pub mod routes;
 pub mod schema;
 pub mod server;

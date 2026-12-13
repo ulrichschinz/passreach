@@ -29,7 +29,8 @@ use tokio::task::JoinHandle;
 use crate::cbor::{Value, decode, encode};
 use crate::domain::{Caller, Ctx, Domain, Done, Event, Limits, Settings};
 use crate::error::{ApiError, ApiResult, code_by_name};
-use crate::parse::Id;
+use crate::parse::{Entry, Id};
+use crate::ratelimit::{Limiter, RateLimits};
 use crate::routes;
 use crate::schema;
 use crate::sign::{MockSigner, response_sig_input_hashed};
@@ -67,6 +68,9 @@ pub struct Config {
     /// mock has no real authentication and an open control surface
     /// (ADR 0504); the binary sets it only with `--i-know-this-is-a-mock`.
     pub allow_non_loopback: bool,
+    /// Rate limits of api.md §1.6 and the signing budget of §1.3; off by
+    /// default (ADR 0503).
+    pub rate_limits: RateLimits,
 }
 
 impl Default for Config {
@@ -81,6 +85,7 @@ impl Default for Config {
             ping_interval: Duration::from_secs(25),
             admin: true,
             allow_non_loopback: false,
+            rate_limits: RateLimits::default(),
         }
     }
 }
@@ -171,6 +176,7 @@ struct Shared {
     signer: MockSigner,
     domain: Mutex<Domain>,
     control: Mutex<Control>,
+    limiter: Mutex<Limiter>,
     subscribers: Mutex<Vec<(Id, mpsc::UnboundedSender<Event>)>>,
 }
 
@@ -215,6 +221,17 @@ struct ReqInfo {
 #[derive(Clone, Copy, Debug)]
 struct Peer(SocketAddr);
 
+/// Marks a response that must not be sent: the connection is closed
+/// instead (api.md §1.3, §1.7 step 1, signing budget).
+#[derive(Clone, Copy, Debug)]
+struct CloseNow;
+
+fn close_now() -> Response {
+    let mut r = Response::new(Body::empty());
+    r.extensions_mut().insert(CloseNow);
+    r
+}
+
 // ----------------------------------------------------------------- handle --
 
 /// A running mock server. Dropping it stops the server.
@@ -253,6 +270,7 @@ impl MockServer {
             signer: MockSigner::from_seed(&config.identity_seed),
             domain: Mutex::new(Domain::new(settings, rng)),
             control: Mutex::new(Control::new(config.ping_interval)),
+            limiter: Mutex::new(Limiter::new(config.rate_limits.clone())),
             subscribers: Mutex::new(Vec::new()),
             config,
         });
@@ -420,7 +438,15 @@ async fn accept_loop(
                             return Err(Dropped);
                         }
                         req.extensions_mut().insert(Peer(peer));
-                        hyper::service::Service::call(&svc, req).await.map_err(|e: Infallible| match e {})
+                        let resp = hyper::service::Service::call(&svc, req)
+                            .await
+                            .map_err(|e: Infallible| match e {})?;
+                        // Above the signing budget a Token or Enroll request
+                        // that fails before authenticating gets no answer.
+                        if resp.extensions().get::<CloseNow>().is_some() {
+                            return Err(Dropped);
+                        }
+                        Ok(resp)
                     }
                 });
                 conns.spawn(async move {
@@ -487,7 +513,8 @@ fn router(app: App) -> Router {
             .route("/mock/prune", post(admin_prune))
             .route("/mock/quota", post(admin_quota))
             .route("/mock/reset", post(admin_reset))
-            .route("/mock/config", post(admin_config));
+            .route("/mock/config", post(admin_config))
+            .route("/mock/rate-limits", post(admin_rate_limits));
     }
     r.fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
@@ -639,6 +666,12 @@ async fn pipeline(State(app): State<App>, req: Request, next: Next) -> Response 
 
     let nonce = request_nonce(&parts.headers);
     let auth = header_str(&parts.headers, http::header::AUTHORIZATION.as_str());
+    let trust_xff = lock(&app.limiter).cfg.trust_forwarded_for;
+    let forwarded = header_str(&parts.headers, "x-forwarded-for")
+        .and_then(|v| v.split(',').next().map(|s| s.trim().to_owned()))
+        .filter(|s| trust_xff && !s.is_empty());
+    let source = forwarded.or_else(|| parts.extensions.get::<Peer>().map(|p| p.0.ip().to_string()));
+    let source_key = source.clone().unwrap_or_default();
     let unsigned_endpoint = is_unsigned_endpoint(&method, &path);
     let sign_with =
         |status: StatusCode, _req_body: &[u8], resp: Response, resp_body: Bytes| -> Response {
@@ -689,9 +722,52 @@ async fn pipeline(State(app): State<App>, req: Request, next: Next) -> Response 
         );
     }
 
-    // Step 1: server state and per-source limits (here: the fault switch;
-    // only `429` and `503` may carry the zero nonce, so other forced codes
-    // wait until the nonce is valid).
+    // Step 1: server state and per-source limits. The signing budget covers
+    // every response signed before a token has authenticated (api.md §1.3):
+    // above it an unauthenticated endpoint gets an unsigned `503`; a Token
+    // or Enroll request is closed without an answer if it fails at steps
+    // 2-4. Paths that name no endpoint count as unauthenticated.
+    let route = routes::classify(&method, &path);
+    let class = match route {
+        routes::Route::Endpoint(e) => e.auth,
+        _ => routes::Auth::Open,
+    };
+    let now = app.now();
+    let mut over_budget = false;
+    {
+        let mut l = lock(&app.limiter);
+        if class.is_token() {
+            over_budget = l.budget_exhausted(now);
+        } else {
+            if l.budget_exhausted(now) {
+                let mut e = ApiError::new("Unavailable", "signing budget exhausted");
+                e.retry_after = Some(1);
+                return error_response(&e);
+            }
+            l.spend_budget(now);
+            if class == routes::Auth::Open
+                && let Err(retry) = l.source(&source_key, now)
+            {
+                drop(l);
+                let mut e = ApiError::new("RateLimited", "unauthenticated requests per source");
+                e.retry_after = Some(retry);
+                return reject(e);
+            }
+        }
+    }
+    // A Token or Enroll request answered before its token authenticated.
+    let early = |e: ApiError| -> Response {
+        if class.is_token() {
+            if over_budget {
+                return close_now();
+            }
+            lock(&app.limiter).spend_budget(now);
+        }
+        reject(e)
+    };
+
+    // The fault switch (step 1 as well; only `429` and `503` may carry the
+    // zero nonce, so other forced codes wait until the nonce is valid).
     if let Some(f) = forced_error(&app, &method, &path, nonce.is_some()) {
         let mut e = ApiError::new(f.code, "forced by the mock fault switch");
         e.retry_after = f.retry_after.or(match f.code {
@@ -708,13 +784,13 @@ async fn pipeline(State(app): State<App>, req: Request, next: Next) -> Response 
 
     // Step 2: nonce.
     if nonce.is_none() {
-        return reject(ApiError::bad(
+        return early(ApiError::bad(
             "PassReach-Nonce must be one header of 16 non-zero bytes, base64url without padding",
         ));
     }
 
     // Step 3: path, method, query, Content-Type, configured body limit.
-    let endpoint = match routes::classify(&method, &path) {
+    let endpoint = match route {
         routes::Route::Endpoint(e) => e,
         routes::Route::WrongMethod => {
             return reject(ApiError::bad("method not allowed for this endpoint"));
@@ -722,16 +798,14 @@ async fn pipeline(State(app): State<App>, req: Request, next: Next) -> Response 
         routes::Route::Unknown => return reject(ApiError::new("NotFound", "no such endpoint")),
     };
     if endpoint.params.is_empty() && parts.uri.query().is_some() {
-        return reject(ApiError::bad("this endpoint takes no query string"));
+        return early(ApiError::bad("this endpoint takes no query string"));
     }
     if let Some(e) = content_type_error(endpoint, &parts.headers, read.len) {
-        return reject(e);
+        return early(e);
     }
     if read.over_limit {
-        return reject(ApiError::new("TooLarge", "request body exceeds the limit"));
+        return early(ApiError::new("TooLarge", "request body exceeds the limit"));
     }
-
-    let source = parts.extensions.get::<Peer>().map(|p| p.0.ip().to_string());
 
     // Step 4: authentication on Token and Enroll endpoints, before the body
     // is decoded (step 5).
@@ -742,9 +816,35 @@ async fn pipeline(State(app): State<App>, req: Request, next: Next) -> Response 
             source: source.clone(),
         };
         let enroll_ok = endpoint.auth == routes::Auth::TokenOrEnroll;
-        match lock(&app.domain).authenticate_for(auth.as_deref(), enroll_ok, &ctx) {
-            Ok(c) => caller = Some(c),
-            Err(e) => return reject(e),
+        let result = lock(&app.domain).authenticate_for(auth.as_deref(), enroll_ok, &ctx);
+        match result {
+            Ok(c) => {
+                // Per-device limit after authentication (enroll: the token).
+                let key: Vec<u8> = match c {
+                    Caller::Device { device, .. } => device.to_vec(),
+                    Caller::Enroll { token_hash, .. } => token_hash.to_vec(),
+                };
+                if let Err(retry) = lock(&app.limiter).device(&key, now) {
+                    let mut e = ApiError::new("RateLimited", "requests per device");
+                    e.retry_after = Some(retry);
+                    return reject(e);
+                }
+                caller = Some(c);
+            }
+            Err(mut e) => {
+                // A token that fails authentication counts toward the
+                // source's failure bucket; while it is full the answer is
+                // `429`, not `401` (api.md §1.6). A closed connection
+                // counts nothing.
+                if e.code == "Unauthorized"
+                    && !over_budget
+                    && let Err(retry) = lock(&app.limiter).failure(&source_key, now)
+                {
+                    e = ApiError::new("RateLimited", "failed token authentications per source");
+                    e.retry_after = Some(retry);
+                }
+                return early(e);
+            }
         }
         let gap = lock(&app.control).faults.auth_gap;
         if !gap.is_zero() {
@@ -1057,6 +1157,44 @@ fn respond(r: ApiResult<Done>, app: &Shared) -> Response {
 }
 
 impl Shared {
+    /// The per-(device or account, source) limit of `auth/*` and restore,
+    /// checked once the key is decoded and before anything that reveals
+    /// whether it exists (api.md §1.7).
+    fn pair_limit(&self, ri: &ReqInfo, key: &[u8]) -> Result<(), Response> {
+        let now = self.now();
+        let source = ri.source.clone().unwrap_or_default();
+        lock(&self.limiter)
+            .pair(key, &source, now)
+            .map_err(|retry| {
+                let mut e = ApiError::new("RateLimited", "login attempts for this key and source");
+                e.retry_after = Some(retry);
+                error_response(&e)
+            })
+    }
+
+    /// Decodes `structure`, applies the pair limit to the id in field
+    /// `key_field`, then runs `f`.
+    fn run_pair(
+        &self,
+        ri: &ReqInfo,
+        structure: &str,
+        key_field: u64,
+        f: impl FnOnce(&mut Domain, &Value, &Ctx) -> ApiResult<Done>,
+    ) -> Response {
+        let v = match decode_req(&ri.body, structure) {
+            Ok(v) => v,
+            Err(e) => return error_response(&e),
+        };
+        let key = v
+            .get(key_field)
+            .and_then(Value::as_bytes)
+            .unwrap_or_default();
+        if let Err(r) = self.pair_limit(ri, key) {
+            return r;
+        }
+        self.run(ri, |d, ctx| f(d, &v, ctx))
+    }
+
     fn ctx(&self, ri: &ReqInfo) -> Ctx {
         Ctx {
             now: self.now(),
@@ -1186,29 +1324,31 @@ async fn bootstrap(State(app): State<App>, axum::Extension(ri): Ri) -> Response 
 }
 
 async fn auth_challenge(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
-    app.run_body(&ri, "AuthChallengeRequest", |d, v, c| {
+    app.run_pair(&ri, "AuthChallengeRequest", 1, |d, v, c| {
         d.auth_challenge(v, c)
     })
 }
 
 async fn auth_device(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
-    app.run_body(&ri, "AuthDeviceRequest", |d, v, c| d.auth_device(v, c))
+    app.run_pair(&ri, "AuthDeviceRequest", 1, |d, v, c| d.auth_device(v, c))
 }
 
 async fn auth_emergency_kit(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
-    app.run_body(&ri, "AuthEmergencyKitRequest", |d, v, c| {
+    app.run_pair(&ri, "AuthEmergencyKitRequest", 1, |d, v, c| {
         d.auth_emergency_kit(v, c)
     })
 }
 
 async fn auth_identity_challenge(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
-    app.run_body(&ri, "AuthIdentityChallengeRequest", |d, v, c| {
+    app.run_pair(&ri, "AuthIdentityChallengeRequest", 1, |d, v, c| {
         d.auth_identity_challenge(v, c)
     })
 }
 
 async fn auth_identity(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
-    app.run_body(&ri, "AuthIdentityRequest", |d, v, c| d.auth_identity(v, c))
+    app.run_pair(&ri, "AuthIdentityRequest", 1, |d, v, c| {
+        d.auth_identity(v, c)
+    })
 }
 
 /// `POST /v1/auth/logout`: the body is empty (zero bytes, checked with the
@@ -1240,7 +1380,18 @@ async fn chain_append(State(app): State<App>, axum::Extension(ri): Ri) -> Respon
 }
 
 async fn restore_upload(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
-    app.run_body(&ri, "RestoreUploadRequest", |d, v, c| d.restore(v, c))
+    // Keyed by the account of the first entry.
+    let v = try_resp!(decode_req(&ri.body, "RestoreUploadRequest"));
+    let account = v
+        .get(1)
+        .and_then(|l| l.at(0))
+        .and_then(|e| Entry::parse(e).ok())
+        .map(|e| e.account)
+        .unwrap_or_default();
+    if let Err(r) = app.pair_limit(&ri, &account) {
+        return r;
+    }
+    app.run(&ri, |d, c| d.restore(&v, c))
 }
 
 async fn verifiers(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
@@ -1791,6 +1942,62 @@ async fn admin_config(State(app): State<App>, axum::Extension(ri): Ri) -> Respon
     ok_empty()
 }
 
+/// Switches the rate limits of api.md §1.6 and the signing budget of §1.3
+/// on or off and sets their values; clears the limiter state. Every
+/// parameter is optional: `on` (0/1), `source`, `pair`, `lockout` (s),
+/// `device`, `failures`, `pairs` (table size), `budget` (per minute, 0 =
+/// none), `xff` (0/1: take the source from `X-Forwarded-For`).
+async fn admin_rate_limits(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
+    let q = try_resp!(query(
+        &ri,
+        &[
+            "on", "source", "pair", "lockout", "device", "failures", "pairs", "budget", "xff",
+        ]
+    ));
+    let mut cfg = lock(&app.limiter).cfg.clone();
+    let flag = |k: &str| -> ApiResult<Option<bool>> {
+        match q_uint(&q, k)? {
+            None => Ok(None),
+            Some(0) => Ok(Some(false)),
+            Some(1) => Ok(Some(true)),
+            Some(_) => Err(ApiError::bad(format!("{k} is 0 or 1"))),
+        }
+    };
+    let count = |k: &str| -> ApiResult<Option<usize>> {
+        q_uint(&q, k)?
+            .map(|n| usize::try_from(n).map_err(|_| ApiError::bad(format!("{k} is too large"))))
+            .transpose()
+    };
+    if let Some(on) = try_resp!(flag("on")) {
+        cfg.enabled = on;
+    }
+    if let Some(x) = try_resp!(flag("xff")) {
+        cfg.trust_forwarded_for = x;
+    }
+    for (k, field) in [
+        ("source", &mut cfg.per_source),
+        ("pair", &mut cfg.per_pair),
+        ("device", &mut cfg.per_device),
+        ("failures", &mut cfg.failures),
+        ("pairs", &mut cfg.max_pairs),
+    ] {
+        if let Some(n) = try_resp!(count(k)) {
+            if n == 0 {
+                return error_response(&ApiError::bad(format!("{k} must be at least 1")));
+            }
+            *field = n;
+        }
+    }
+    if let Some(s) = try_resp!(q_uint(&q, "lockout")) {
+        cfg.max_lockout = s.max(1);
+    }
+    if let Some(b) = try_resp!(count("budget")) {
+        cfg.signing_budget = (b > 0).then_some(b);
+    }
+    *lock(&app.limiter) = Limiter::new(cfg);
+    ok_empty()
+}
+
 /// Forgets everything: state, faults, clock, backups and subscribers. Lets a
 /// shared mock (`just mock`) give every contract test a fresh server.
 async fn admin_reset(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
@@ -1811,6 +2018,7 @@ fn reset(app: &Shared) {
     };
     *lock(&app.domain) = Domain::new(settings, rng);
     *lock(&app.control) = Control::new(app.config.ping_interval);
+    *lock(&app.limiter) = Limiter::new(app.config.rate_limits.clone());
     lock(&app.subscribers).clear();
 }
 

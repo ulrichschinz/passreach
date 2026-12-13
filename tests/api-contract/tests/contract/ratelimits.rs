@@ -1,0 +1,339 @@
+// SPDX-FileCopyrightText: PassReach contributors
+// SPDX-License-Identifier: MPL-2.0
+
+//! Rate limits of api.md §1.6 and the signing budget of §1.3 (SCR-03 F-05
+//! item 17). The mock enforces them only when switched on through
+//! `/mock/rate-limits`; these tests set small values and freeze the clock.
+
+use http::Method;
+use pr_mock_server::cbor::Value;
+
+use crate::fixtures::{Account, Ids, b, hexs};
+use crate::harness::{Cap, Client, Env};
+use crate::require;
+use crate::sample::vb;
+
+/// A header that moves a request to another source (the mock trusts it
+/// only with `xff=1`, standing in for `trusted_proxy`).
+fn from(source: &str) -> Vec<(&'static str, String)> {
+    vec![("x-forwarded-for", source.to_owned())]
+}
+
+async fn status(c: &Client, m: Method, path: &str, body: Option<&[u8]>, src: &str) -> u16 {
+    c.send(m, path, body, &from(src))
+        .await
+        .unwrap_or_else(|e| panic!("{path}: {e}"))
+        .status
+}
+
+fn retry_after(r: &crate::harness::Resp) -> u64 {
+    r.headers
+        .get("retry-after")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse().ok())
+        .expect("Retry-After")
+}
+
+/// 30/min per source (here 4) for unauthenticated endpoints and unknown
+/// paths; never for `auth/*`, restore or a valid token; another source has
+/// its own count; refused requests count too.
+#[tokio::test]
+async fn per_source_limit_covers_unauthenticated_endpoints_only() {
+    let env = Env::start().await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs);
+    let (acc, client) = Account::create(&env).await;
+    env.control_raw("/mock/rate-limits?on=1&source=4&xff=1")
+        .await;
+    env.freeze_clock().await;
+    let c = env.client();
+    let src = "10.0.0.1";
+    let aid = hexs(&acc.id);
+    let pid = hexs(&Ids::new().id());
+    assert_eq!(status(&c, Method::GET, "/v1/health", None, src).await, 200);
+    assert_eq!(status(&c, Method::GET, "/v1/server", None, src).await, 200);
+    assert_eq!(status(&c, Method::GET, "/v1/nothing", None, src).await, 404);
+    let boot = format!("/v1/account/bootstrap?account_id={aid}");
+    assert_eq!(status(&c, Method::GET, &boot, None, src).await, 200);
+    // The fifth: 429, signed, with Retry-After; checked before the mailbox
+    // lookup (an unknown mailbox would be 404).
+    let r = c
+        .send(
+            Method::PUT,
+            &format!("/v1/pairing/{pid}/hello"),
+            Some(&vb("PairingHello", "basic")),
+            &from(src),
+        )
+        .await
+        .unwrap();
+    r.err("RateLimited");
+    assert!(!r.unsigned);
+    assert_eq!(retry_after(&r), 60);
+    // Not limited per source: auth/*, restore, a valid token.
+    let ch = vb("AuthChallengeRequest", "basic");
+    assert_eq!(
+        status(&c, Method::POST, "/v1/auth/challenge", Some(&ch), src).await,
+        403,
+        "UnknownDevice, not 429"
+    );
+    let restore = Value::map([(1, Value::Array(vec![acc.chain[0].clone()]))]);
+    assert_eq!(
+        status(
+            &c,
+            Method::POST,
+            "/v1/account/restore",
+            Some(&pr_mock_server::cbor::encode(&restore)),
+            src
+        )
+        .await,
+        409
+    );
+    assert_eq!(
+        status(&client, Method::GET, "/v1/account", None, src).await,
+        200
+    );
+    // Another source has its own count.
+    assert_eq!(
+        status(&c, Method::GET, "/v1/health", None, "10.0.0.2").await,
+        200
+    );
+    // Every request counts, also the refused one: after 59 s still 429,
+    // after 60 s the window is empty.
+    env.advance_clock(59).await;
+    assert_eq!(status(&c, Method::GET, "/v1/health", None, src).await, 429);
+    env.advance_clock(1).await;
+    assert_eq!(status(&c, Method::GET, "/v1/health", None, src).await, 200);
+}
+
+/// `auth/*` and restore: only per (device or account, source) pair, here 3
+/// a minute; the limit comes before anything that reveals existence; then
+/// a lock-out that grows while the pair keeps going over.
+#[tokio::test]
+async fn pair_limit_locks_out_one_key_at_one_source() {
+    let env = Env::start().await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs);
+    let (acc, _client) = Account::create(&env).await;
+    env.control_raw("/mock/rate-limits?on=1&pair=3&lockout=300&xff=1")
+        .await;
+    env.freeze_clock().await;
+    let c = env.client();
+    let challenge = |d: [u8; 16]| pr_mock_server::cbor::encode(&Value::map([(1, b(&d))]));
+    let me = challenge(acc.device);
+    let ghost = challenge(Ids::new().id());
+    for _ in 0..3 {
+        assert_eq!(
+            status(&c, Method::POST, "/v1/auth/challenge", Some(&me), "a").await,
+            200
+        );
+        assert_eq!(
+            status(&c, Method::POST, "/v1/auth/challenge", Some(&ghost), "a").await,
+            403
+        );
+    }
+    // The fourth: 429 for the known and the unknown device alike.
+    for body in [&me, &ghost] {
+        let r = c
+            .send(Method::POST, "/v1/auth/challenge", Some(body), &from("a"))
+            .await
+            .unwrap();
+        r.err("RateLimited");
+        assert_eq!(retry_after(&r), 60);
+    }
+    // The same device from another source, and the kit login of its
+    // account (another key), are not affected.
+    assert_eq!(
+        status(&c, Method::POST, "/v1/auth/challenge", Some(&me), "b").await,
+        200
+    );
+    let kit = pr_mock_server::cbor::encode(&Value::map([(1, b(&acc.id)), (2, b(&acc.k_auth))]));
+    assert_eq!(
+        status(&c, Method::POST, "/v1/auth/emergency-kit", Some(&kit), "a").await,
+        200
+    );
+    // Sending on during the lock-out grows it: 120 s next time.
+    env.advance_clock(30).await;
+    for _ in 0..3 {
+        assert_eq!(
+            status(&c, Method::POST, "/v1/auth/challenge", Some(&me), "a").await,
+            429
+        );
+    }
+    env.advance_clock(30).await;
+    let r = c
+        .send(Method::POST, "/v1/auth/challenge", Some(&me), &from("a"))
+        .await
+        .unwrap();
+    r.err("RateLimited");
+    assert_eq!(retry_after(&r), 120);
+    // Waiting it out without sending: through.
+    env.advance_clock(120).await;
+    assert_eq!(
+        status(&c, Method::POST, "/v1/auth/challenge", Some(&me), "a").await,
+        200
+    );
+    // Restore is keyed by the account of its first entry.
+    let restore =
+        pr_mock_server::cbor::encode(&Value::map([(1, Value::Array(vec![acc.chain[0].clone()]))]));
+    for _ in 0..3 {
+        assert_eq!(
+            status(&c, Method::POST, "/v1/account/restore", Some(&restore), "a").await,
+            409
+        );
+    }
+    assert_eq!(
+        status(&c, Method::POST, "/v1/account/restore", Some(&restore), "a").await,
+        429
+    );
+}
+
+/// The pair table is bounded: a new pair evicts an entry without lock-out,
+/// never one with; if every entry carries one, the new pair gets `429`.
+#[tokio::test]
+async fn pair_table_is_bounded_without_resetting_lockouts() {
+    let env = Env::start().await;
+    require!(env, Cap::Control);
+    env.control_raw("/mock/rate-limits?on=1&pair=1&pairs=2")
+        .await;
+    env.freeze_clock().await;
+    let c = env.client();
+    let ch = |d: u8| pr_mock_server::cbor::encode(&Value::map([(1, b(&[d; 16]))]));
+    let send = async |d: u8| c.post("/v1/auth/challenge", &ch(d)).await.status;
+    assert_eq!(send(1).await, 403);
+    assert_eq!(send(1).await, 429, "device 1 locked out");
+    assert_eq!(send(2).await, 403);
+    assert_eq!(send(3).await, 403, "evicts 2, which has no lock-out");
+    assert_eq!(send(1).await, 429, "1 kept its lock-out");
+    assert_eq!(send(3).await, 429, "3 locked out too");
+    assert_eq!(
+        send(4).await,
+        429,
+        "table full of lock-outs: a new pair waits"
+    );
+}
+
+/// Failed token authentications fill the source's failure bucket (here 3);
+/// while it is full a failing token gets `429` instead of `401`; a valid
+/// token is never refused by it; `auth/*` is not affected.
+#[tokio::test]
+async fn failure_bucket_refuses_only_failing_tokens() {
+    let env = Env::start().await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs);
+    let (acc, client) = Account::create(&env).await;
+    env.control_raw("/mock/rate-limits?on=1&failures=3&xff=1")
+        .await;
+    env.freeze_clock().await;
+    let bad = env.client().with_token(&[9; 32]);
+    let kit = pr_mock_server::cbor::encode(&Value::map([(1, b(&acc.id)), (2, b(&acc.k_auth))]));
+    let enroll = env
+        .client()
+        .post("/v1/auth/emergency-kit", &kit)
+        .await
+        .ok("AuthEmergencyKitResponse");
+    let enroll = env
+        .client()
+        .with_token(enroll.get(1).and_then(Value::as_bytes).unwrap());
+    assert_eq!(
+        status(&bad, Method::GET, "/v1/account", None, "s").await,
+        401
+    );
+    assert_eq!(
+        status(&env.client(), Method::GET, "/v1/devices", None, "s").await,
+        401
+    );
+    // An enroll token where a session is needed is a failure too.
+    assert_eq!(
+        status(&enroll, Method::GET, "/v1/account", None, "s").await,
+        401
+    );
+    let r = bad
+        .send(Method::GET, "/v1/account", None, &from("s"))
+        .await
+        .unwrap();
+    r.err("RateLimited");
+    assert!(!r.unsigned);
+    assert_eq!(
+        status(&client, Method::GET, "/v1/account", None, "s").await,
+        200
+    );
+    assert_eq!(
+        status(
+            &env.client(),
+            Method::POST,
+            "/v1/auth/challenge",
+            Some(&vb("AuthChallengeRequest", "basic")),
+            "s"
+        )
+        .await,
+        403
+    );
+    assert_eq!(
+        status(&bad, Method::GET, "/v1/account", None, "t").await,
+        401
+    );
+    env.advance_clock(60).await;
+    assert_eq!(
+        status(&bad, Method::GET, "/v1/account", None, "s").await,
+        401
+    );
+}
+
+/// 600/min per authenticated device (here 3); another device is not
+/// affected.
+#[tokio::test]
+async fn per_device_limit_after_authentication() {
+    let env = Env::start().await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs);
+    let (mut acc, client) = Account::create(&env).await;
+    let d2 = acc.add_device(&client).await;
+    let c2 = env
+        .client()
+        .with_token(&crate::fixtures::login(&env, &d2).await);
+    env.control_raw("/mock/rate-limits?on=1&device=3").await;
+    env.freeze_clock().await;
+    for _ in 0..3 {
+        client.get("/v1/account").await.ok("AccountResponse");
+    }
+    client.get("/v1/devices").await.err("RateLimited");
+    c2.get("/v1/account").await.ok("AccountResponse");
+    env.advance_clock(60).await;
+    client.get("/v1/account").await.ok("AccountResponse");
+}
+
+/// The global signing budget (here 3 a minute) covers responses signed
+/// before a token authenticated: above it an unauthenticated endpoint gets
+/// an unsigned `503`, a failing token request no answer at all; a valid
+/// token is neither counted nor affected (api.md §1.3, §1.7 step 1).
+#[tokio::test]
+async fn signing_budget_bounds_unauthenticated_signing() {
+    let env = Env::start().await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs);
+    let (_acc, client) = Account::create(&env).await;
+    env.control_raw("/mock/rate-limits?on=1&budget=3").await;
+    env.freeze_clock().await;
+    let c = env.client();
+    c.get("/v1/health").await.ok("HealthResponse");
+    for _ in 0..5 {
+        client.get("/v1/account").await.ok("AccountResponse");
+    }
+    // A failing token below the budget: a signed 401, counted.
+    env.client()
+        .with_token(&[4; 32])
+        .get("/v1/account")
+        .await
+        .err("Unauthorized");
+    c.get("/v1/server").await.ok("ServerInfoResponse");
+    // Spent: unsigned 503 for an unauthenticated endpoint.
+    let r = c.get("/v1/health").await;
+    assert_eq!(r.status, 503);
+    assert!(r.unsigned, "the budget's 503 is unsigned");
+    // A failing token: the connection is closed without an answer.
+    let r = env
+        .client()
+        .with_token(&[4; 32])
+        .send(Method::GET, "/v1/account", None, &[])
+        .await;
+    assert!(r.is_err(), "expected a closed connection, got {r:?}");
+    // A valid token: answered.
+    client.get("/v1/account").await.ok("AccountResponse");
+    env.advance_clock(60).await;
+    c.get("/v1/health").await.ok("HealthResponse");
+}

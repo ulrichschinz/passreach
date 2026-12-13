@@ -34,6 +34,8 @@ mod faults;
 #[cfg(test)]
 mod pairing;
 #[cfg(test)]
+mod ratelimits;
+#[cfg(test)]
 mod rekey_restore;
 #[cfg(test)]
 mod server;

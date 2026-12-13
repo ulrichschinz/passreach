@@ -20,7 +20,7 @@ use pr_mock_server::util::hex;
 use pr_mock_server::{Config, MockServer};
 
 const USAGE: &str = "usage: pr-mock-server [--listen ADDR] [--page-size N] [--identity-seed TEXT] \
-                     [--no-admin] [--i-know-this-is-a-mock]";
+                     [--rate-limits] [--no-admin] [--i-know-this-is-a-mock]";
 
 /// Printed when the mock listens beyond loopback.
 const EXPOSED_WARNING: &str = "WARNING: this is a MOCK server listening beyond loopback. It verifies no \
@@ -56,6 +56,8 @@ fn parse_args(args: &[String]) -> Result<Config, String> {
                 config.limits.page = n;
             }
             "--identity-seed" => config.identity_seed = value("--identity-seed")?.into_bytes(),
+            // The rate limits of api.md §1.6 with their default values.
+            "--rate-limits" => config.rate_limits.enabled = true,
             "--no-admin" => config.admin = false,
             "--i-know-this-is-a-mock" => config.allow_non_loopback = true,
             "-h" | "--help" => return Err(USAGE.to_owned()),
@@ -134,6 +136,7 @@ mod tests {
             "127.0.0.1:9000",
             "--page-size",
             "5",
+            "--rate-limits",
             "--no-admin",
         ]
         .iter()
@@ -143,6 +146,9 @@ mod tests {
         assert_eq!(c.listen.port(), 9000);
         assert_eq!(c.limits.page, 5);
         assert!(!c.admin);
+        assert!(c.rate_limits.enabled);
+        assert_eq!(c.rate_limits.per_source, 30);
+        assert!(!parse_args(&[]).unwrap().rate_limits.enabled);
         assert!(parse_args(&["--page-size".to_owned(), "0".to_owned()]).is_err());
         assert!(parse_args(&["--bogus".to_owned()]).is_err());
     }

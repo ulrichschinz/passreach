@@ -302,6 +302,11 @@ impl Env {
         decode(&r.body).expect("control response")
     }
 
+    /// Calls a control endpoint (`/mock/...`) and expects `200`.
+    pub async fn control_raw(&self, path_and_query: &str) {
+        self.control(path_and_query).await;
+    }
+
     /// Registers an invitation token through the control endpoint.
     pub async fn invite(&self, token: Option<[u8; 32]>) -> [u8; 32] {
         let path = match token {
