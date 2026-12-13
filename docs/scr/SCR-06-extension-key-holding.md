@@ -1,8 +1,8 @@
 # SCR-06 — Key holding in the browser extension (F-03g)
 
 - Status: proposed (to be applied by the coordinator; `spec/`, `docs/03` and `docs/08` are not edited by F-03g)
-- Date: 2026-12-12, revised 2026-12-13 after security critique round 3
-- Origin: spike F-03g (BX-1), security critiques rounds 1 to 3; decision note ADR 0310
+- Date: 2026-12-12, revised 2026-12-13 after security critique rounds 3 and 4
+- Origin: spike F-03g (BX-1), security critiques rounds 1 to 4; decision note ADR 0310
 - Evidence: `spikes/f03g/RESULTS.md`, `spikes/f03g/results/round3/`
 - Affected packages: **C-01** (labels), **C-07** (`pr-client`, `Platform`), **E-01** (background, locks),
   **E-08** (PIN), **E-11** (Firefox settings text), **E-12** (store justification)
@@ -63,11 +63,16 @@ background; a second one is rejected, not queued. `failures` is not integrity-pr
 any extension page can rewrite `storage.session` (see §11.5, extension-page script).
 
 Valid until browser restart, extension update, a full lock, or 5 failures; an idle lock
-keeps it. It protects against access at the running browser, not against memory readout
-(non-goal N1) and not against script in an extension page. Without a pepper (Firefox, the
-Chrome fallback) a copy of the slot can be guessed offline at Argon2id cost: for a
-6-digit PIN at most 10⁶ Argon2id(64 MiB, t = 3) evaluations, about 1.2–2.3 core-days
-(0.1–0.2 s per evaluation on one core; open point 2).
+keeps it. It protects against access at the running browser. It does not protect against
+reading the memory of the running, unlocked device (non-goal N1), against script in an
+extension page, or against a memory image of the device while the vault is locked with a
+PIN slot (for example a screen-locked machine; attacker A7, goal Z8 in `02`): the image
+holds the slot and, in Chrome, also the pepper, which stays in the offscreen document's
+memory after an idle lock. Without a pepper (Firefox, the Chrome fallback), or with the
+pepper taken from such an image, a copy of the slot can be guessed offline at Argon2id
+cost: for a 6-digit PIN at most 10⁶ Argon2id(64 MiB, t = 3) evaluations, about 1.2–2.3
+core-days (0.1–0.2 s per evaluation on one core). Whether that is accepted against Z8 is
+open point 2.
 
 ### 2. spec/labels.md
 
@@ -168,8 +173,12 @@ New text after the table (German, as `08`):
 > `K_pin = HKDF(Argon2id(PIN, m=64 MiB), salt = Pepper | leer, "passreach/v1/pin-unlock")`.
 > Chrome: Pepper nur im Offscreen-Dokument; Firefox: ohne Pepper. Fehlversuchszähler im
 > Slot, vor jedem Versuch geschrieben; ein Versuch zugleich; 5 Fehlversuche löschen den
-> Eintrag. Schützt vor Zugriff am laufenden Browser, nicht vor Arbeitsspeicher-Auslesen
-> (N1) und nicht vor Skript in einer Extension-Seite.
+> Eintrag. Schützt vor Zugriff am laufenden Browser; nicht vor Auslesen des Arbeitsspeichers
+> am entsperrten Gerät (N1), nicht vor Skript in einer Extension-Seite und nicht vor einem
+> Speicherabbild des Geräts, solange der Tresor mit PIN-Eintrag gesperrt ist (etwa bei
+> Bildschirmsperre; A7, Ziel Z8): Das Abbild enthält den Eintrag und in Chrome auch den
+> Pepper, der nach einer Leerlaufsperre im Offscreen-Dokument bleibt; die PIN ist dann
+> offline zu raten (6 Ziffern: ≈ 1,2–2,3 Kern-Tage).
 
 §10.1, row **Automatisch gesperrt** — replace:
 
@@ -243,6 +252,17 @@ Leerlaufschwelle, SCR-06 Nr. 3.)"
    (a) keep 6 digits and state it; (b) require at least 8 digits or a passphrase in Firefox;
    (c) do not offer PIN unlock in Firefox. Changes product behaviour → owner. Default
    proposed by F-03g: (b).
+   **Goal Z8, both browsers (critique round 4, MIN-B).** A memory image of the device while
+   the vault is locked with a PIN slot (attacker A7: thief of a locked device, for example
+   a screen-locked laptop) holds the slot in every browser and, in Chrome, also the pepper
+   from the offscreen document. So the pepper does not stop offline guessing against A7, and
+   the numbers above apply to Chrome too. Z8 also asks for hardware-backed limits on PIN
+   attempts, which no browser extension has. The owner decides whether the extension PIN
+   is accepted against Z8 as it stands, whether options (b)/(c) apply to Chrome as well, or
+   whether Z8 gets a stated exception for the browser extension (a change to `02`).
+   F-03g's default stays (b) for Firefox and the Chrome fallback; it does not propose a
+   change for peppered Chrome. Note that the memory-image case follows from the design
+   (where the pepper and the slot live); F-03g took no memory image.
 
 ## Not changed
 
