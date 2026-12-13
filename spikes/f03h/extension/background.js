@@ -193,34 +193,21 @@ api.tabs.onRemoved.addListener((tabId) => {
 });
 
 /**
- * Effective origin of a frame. about:blank and about:srcdoc documents
- * inherit the origin of their creator; for an iframe that is the parent
- * (critique round 2: `new URL("about:srcdoc").origin` is "null", which made
- * every honest srcdoc login fail validation). Walks up the parent chain.
- */
-async function effectiveOrigin(tabId, frame) {
-  let f = frame;
-  for (let i = 0; i < 32 && f; i++) {
-    if (!/^about:(blank|srcdoc)\b/.test(f.url ?? "")) {
-      try {
-        return new URL(f.url).origin;
-      } catch {
-        return null;
-      }
-    }
-    if (typeof f.parentFrameId !== "number" || f.parentFrameId < 0) return null;
-    try {
-      f = await api.webNavigation.getFrame({ tabId, frameId: f.parentFrameId });
-    } catch {
-      return null;
-    }
-  }
-  return null;
-}
-
-/**
- * Checks that the frame recorded in `o` still holds the same document and
- * origin. Returns {ok, why, documentCheck, frameOrigin}.
+ * Checks that the frame recorded in `o` still holds the same document.
+ * Returns {ok, why, documentCheck}.
+ *
+ * What decides (critique round 3, m3): the documentId. Both measured
+ * browsers report it on `sender` and on webNavigation.getFrame(), and a
+ * document's origin never changes, so an unchanged documentId also means the
+ * origin recorded from `sender.origin` at message time is still the frame's
+ * origin. That origin is the browser's own answer, also for about:srcdoc and
+ * about:blank documents (the creator's origin); the background never derives
+ * it from the frame URL or the parent chain (the earlier parent walk never
+ * decided anything, critique round 3 m3).
+ *
+ * Without a recorded documentId (only the context menu: menus.onClicked has
+ * none) the frame's URL origin must equal the recorded one, and an about:
+ * frame fails closed (its URL says nothing about its origin).
  */
 async function validateFrame(o) {
   let frame = null;
@@ -230,20 +217,22 @@ async function validateFrame(o) {
     return { ok: false, why: `frame-gone: ${e?.message ?? e}` };
   }
   if (!frame) return { ok: false, why: "frame-gone" };
-  const hasDocId = frame.documentId !== undefined && Boolean(o.documentId);
-  if (hasDocId && frame.documentId !== o.documentId) return { ok: false, why: "document-changed" };
-  const frameOrigin = await effectiveOrigin(o.tabId, frame);
   const about = /^about:/.test(frame.url ?? "");
-  // A document's origin never changes, so an unchanged documentId settles it
-  // (also for an about:blank frame created by someone other than its
-  // parent). Without documentId (no browser measured) the origin must match.
-  if (frameOrigin !== o.origin && !(hasDocId && about)) return { ok: false, why: "origin-changed", frameOrigin };
-  return {
-    ok: true,
-    why: "ok",
-    documentCheck: `${hasDocId ? "documentId" : "onCommitted+origin"}${about ? `+${frame.url.split(/[?#]/)[0]}` : ""}`,
-    frameOrigin,
-  };
+  const suffix = about ? `+${frame.url.split(/[?#]/)[0]}` : "";
+  if (o.documentId) {
+    if (frame.documentId === undefined) return { ok: false, why: "no-documentId-from-getFrame" };
+    if (frame.documentId !== o.documentId) return { ok: false, why: "document-changed" };
+    return { ok: true, why: "ok", documentCheck: `documentId${suffix}` };
+  }
+  if (about) return { ok: false, why: "about-frame-without-documentId" };
+  let urlOrigin = null;
+  try {
+    urlOrigin = new URL(frame.url).origin;
+  } catch {
+    urlOrigin = null;
+  }
+  if (!urlOrigin || urlOrigin !== o.origin) return { ok: false, why: "origin-changed" };
+  return { ok: true, why: "ok", documentCheck: "url-origin" };
 }
 
 /**
@@ -285,8 +274,8 @@ async function popupContext(windowId) {
     if (Date.now() - o.at >= OPENER_TTL_MS) return { ...base, opener: null, mode: "page-changed", why: "opener-stale" };
     if (o.windowId !== windowId) return { ...base, opener: null, mode: "page-changed", why: "opener-other-window" };
     const v = await validateFrame(o);
-    if (!v.ok) return { ...base, opener: null, mode: "page-changed", why: v.why, frameOrigin: v.frameOrigin ?? null };
-    return { ...base, opener: { ...o, frameOrigin: v.frameOrigin }, mode: "mark", why: "ok", documentCheck: v.documentCheck };
+    if (!v.ok) return { ...base, opener: null, mode: "page-changed", why: v.why };
+    return { ...base, opener: o, mode: "mark", why: "ok", documentCheck: v.documentCheck };
   }
   if (o && o.via === "context-menu" && o.windowId === windowId && Date.now() - o.at < OPENER_TTL_MS) {
     const v = await validateFrame(o);
@@ -298,14 +287,8 @@ async function popupContext(windowId) {
   if (f) {
     const v = await validateFrame({ ...f, tabId: tab.id });
     if (v.ok) {
-      return {
-        ...base,
-        opener: { via: "focus", tabId: tab.id, frameId: f.frameId, origin: f.origin, documentId: f.documentId, url: f.url },
-        mode: "focus",
-        why: "ok",
-        documentCheck: v.documentCheck,
-        crossOrigin: f.frameId !== 0 && f.origin !== topOrigin,
-      };
+      const opener = { via: "focus", tabId: tab.id, frameId: f.frameId, origin: f.origin, documentId: f.documentId, url: f.url };
+      return { ...base, opener, mode: "focus", why: "ok", documentCheck: v.documentCheck, crossOrigin: f.frameId !== 0 && f.origin !== topOrigin };
     }
   }
   return { ...base, opener: null, mode: "toolbar", why: others.length ? "opener-for-other-tab" : "no-opener", otherOpeners: others };
@@ -431,7 +414,7 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     }
     popupContext(Number(msg.windowId)).then(
       (r) => {
-        log("popup-opener-check", { windowId: msg.windowId, mode: r.mode, why: r.why, lock: r.lock, documentCheck: r.documentCheck ?? null, activeTabId: r.activeTabId ?? null, otherOpeners: r.otherOpeners ?? null, frameOrigin: r.frameOrigin ?? null });
+        log("popup-opener-check", { windowId: msg.windowId, mode: r.mode, why: r.why, lock: r.lock, documentCheck: r.documentCheck ?? null, activeTabId: r.activeTabId ?? null, otherOpeners: r.otherOpeners ?? null });
         sendResponse({
           opener: r.opener,
           openerCheck: r.why,
