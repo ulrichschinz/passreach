@@ -248,7 +248,7 @@ function expectAllFail(tmp, owners, label) {
 
 /** A skeleton lib.rs of the shape the repository's skeleton crates have. */
 function skeletonLib(crate) {
-  return `// SPDX-License-Identifier: MPL-2.0\n\n//! ${crate}.\n//!\n//! ${SKELETON}\n\n#![forbid(unsafe_code)]\n`;
+  return `// Licence header comment.\n\n//! ${crate}.\n//!\n//! ${SKELETON}\n\n#![forbid(unsafe_code)]\n`;
 }
 
 /** The ways a crate can have source beyond the skeleton, for the control. */
