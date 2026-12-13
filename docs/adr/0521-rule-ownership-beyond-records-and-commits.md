@@ -60,9 +60,11 @@ them.
   every rule and vector listed for it (`tools/vectors/README.md`).
 
 ## Consequences
-- 82 rule vectors: 63 rejected by their declared rule, 2 rejected by
-  another rule they also break (`reported_as` in the file), 17 accepted
-  and handed off (14 to C-03, 4 rules to C-04 with 3 vectors).
+- At the time of this decision, 82 rule vectors: 63 rejected by their
+  declared rule, 2 rejected by another rule they also break (`reported_as`
+  in the file), 17 accepted and handed off (14 to C-03, 4 rules to C-04
+  with 3 vectors). Superseded by the amendment below: 97 rule vectors
+  (78 / 2 / 17) since SCR-03.
 - Split parts without a vector of their own are covered by
   `crates/pr-format/tests/split_rules.rs`; the owners write tests for their
   parts that have no vector (the file says which).

@@ -21,7 +21,8 @@ implements a reading for each (named below) and does not edit `spec/`.
    (`id-map-limit`, stage `rule`). Decide the stage (profile or rule) and
    put the check where the stage says. `pr-format` checks it in the profile
    walk and reports it at the rule stage, as the vectors expect.
-3. **`rule_id` on every rule vector.** 40 of 82 rule vectors have none;
+3. **`rule_id` on every rule vector.** 40 of 97 rule vectors have none
+   (40 of 82 before SCR-03; the SCR-03 vectors all carry one);
    `tools/vectors/handed-off-rules.json` (`undeclared_rule_ids`) supplies
    them for now, checked against `validate.py`. Proposal: require
    `rule_id` whenever `fails` is `rule` (and check it in `validate.py`).
@@ -49,6 +50,21 @@ implements a reading for each (named below) and does not edit `spec/`.
    `identity_rotate` holds for every page, but `validate.py` checks it only
    through the history of a page that starts at genesis. `pr-format`
    checks it on every page (ADR 0521). Proposal: state it as a page rule.
+8. **Valid `ChainAppendRequest` vectors for every allowed type.** SCR-03
+   (`chain-append-type`) allows `device_add`, `device_add_recovery`,
+   `device_revoke`, `security_state`, `recovery_revoke` and
+   `rotation_end`, but the spec has valid `ChainAppendRequest` vectors only
+   for the first two (`device-add`, `recovery`). A decoder that refused
+   `rotation_end` or `device_revoke` would pass every vector. Proposal: add
+   valid vectors `device-revoke`, `security-state`, `recovery-revoke` and
+   `rotation-end`, each wrapping the `ChainEntry` vector of the same name
+   with the signature count of its type. `pr-format` covers this for now in
+   `tests/split_rules.rs` (`chain_append_types`).
+9. **A near-zero nonce for `response-zero-nonce`.** The rule compares all
+   16 bytes of the `ServerResponseSigInput` nonce. Proposal: a valid vector
+   with status 200 and a nonce of fifteen zero bytes and one non-zero byte
+   (first and last position), so that a check of only part of the nonce
+   fails a vector. `pr-format` covers this in its own tests for now.
 
 ## Consequences
 None for the code until the spec answers; each answer that changes a
