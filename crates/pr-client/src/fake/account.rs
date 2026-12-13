@@ -4,7 +4,10 @@
 //! `Onboarding`, `Account`, `SyncApi`, `Devices` and `Sharing` of the fake.
 
 use crate::fake::data::ItemData;
-use crate::fake::{FakeClient, Pairing, PairingRole, REPROMPT_WINDOW, State, count, prx, relay};
+use crate::fake::server::{EnrollAnswer, unique};
+use crate::fake::{
+    FakeClient, Pairing, PairingRole, REPROMPT_WINDOW, ServerCondition, State, count, prx, relay,
+};
 use crate::{
     AccessProof, Account, AccountId, ApiFuture, ClientError, ClientEvent, ClientResult, Contact,
     Device, DeviceId, DeviceInfo, DevicePlatform, Devices, EmergencyKit, ExportFile, InvalidReason,
@@ -12,11 +15,14 @@ use crate::{
     PairingOffer, PairingPeer, PairingSession, PairingStatus, PlatformKeyAssertion,
     ReanchorOutcome, ReanchorPreview, RevokeOutcome, RotationProgress, SecretBytes, SecretString,
     SecurityEvent, SecurityEventKind, Sharing, Status, SyncApi, SyncPhase, SyncReport, SyncState,
-    TrustState, UnlockMethods, VaultId, VaultInfo, VaultKind, WasUnlocked,
+    TrustState, UnlockMethods, UntrustedReason, VaultId, VaultInfo, VaultKind, WasUnlocked,
 };
 
 /// Pairing sessions expire after 10 minutes (`spec/protocol.md` §9.1).
 const PAIRING_TTL: u64 = 600;
+/// `SnapshotRequired` within this time after the last pull that reached
+/// the server head is a violation (`spec/protocol.md` §6.7).
+const SNAPSHOT_MIN_AGE: u64 = 89 * 86_400;
 
 fn server_urls() -> Vec<String> {
     FakeClient::SERVER_URLS
@@ -177,20 +183,130 @@ fn pending_count(s: &State) -> u32 {
     count(s.items.values().filter(|r| r.pending).count()).saturating_add(s.outbox_deletes)
 }
 
-/// Fails if the server cannot be used.
-pub(crate) fn check_server(s: &State) -> ClientResult<()> {
+/// Fails if the server cannot be used; authenticates again if the server
+/// dropped the session token.
+pub(crate) fn check_server(s: &mut State) -> ClientResult<()> {
     if s.connection == crate::Connection::Offline {
         return Err(ClientError::Offline);
     }
     match s.trust {
-        TrustState::ServerUntrusted { reason } => Err(ClientError::ServerUntrusted { reason }),
-        TrustState::ServerIdentityMismatch => Err(ClientError::ServerIdentityMismatch {
-            expected: FakeClient::FINGERPRINT.join(" "),
-            received:
-                "stone-river-falcon amber-meadow-copper ember-harbor-violet fjord-lantern-quiet"
-                    .into(),
-        }),
-        _ => Ok(()),
+        TrustState::ServerUntrusted { reason } => {
+            return Err(ClientError::ServerUntrusted { reason });
+        }
+        TrustState::ServerIdentityMismatch => {
+            return Err(ClientError::ServerIdentityMismatch {
+                expected: FakeClient::FINGERPRINT.join(" "),
+                received:
+                    "stone-river-falcon amber-meadow-copper ember-harbor-violet fjord-lantern-quiet"
+                        .into(),
+            });
+        }
+        _ => {}
+    }
+    reauthenticate_if_dropped(s);
+    Ok(())
+}
+
+/// A session token the server dropped early gets `401`, or `429` while
+/// someone at the same source keeps the failure bucket full. Either way
+/// the client, below its own per-device limit, discards the token and
+/// authenticates again with its device key, once, before it retries
+/// (`spec/api.md` §1.6). A valid token is never refused by a per-source
+/// limit, so `BusySource` alone changes nothing.
+fn reauthenticate_if_dropped(s: &mut State) {
+    let epoch = s.server.token_epoch();
+    if s.token_epoch != epoch {
+        // The server's `401` (or `429`) reaches no caller: `auth/challenge`
+        // and `auth/device` are limited only per (device, source) pair, so
+        // the failure bucket does not reach them and the new token works.
+        s.token_epoch = epoch;
+    }
+}
+
+/// Makes the server untrusted for `reason` and returns the error.
+fn untrusted(s: &mut State, reason: UntrustedReason) -> ClientError {
+    s.trust = TrustState::ServerUntrusted { reason };
+    ClientError::ServerUntrusted { reason }
+}
+
+/// What a pull meets on the server before the outbox is merged and pushed
+/// (`spec/api.md` §1.8, `spec/protocol.md` §6.7, §6.9). `Ok(true)`: wait
+/// in Restoring, push nothing.
+fn pull(s: &mut State) -> ClientResult<bool> {
+    let condition = s.server.condition();
+    match condition {
+        ServerCondition::WithholdsChainEntries => Err(untrusted(s, UntrustedReason::ChainGap)),
+        ServerCondition::WithholdsCommits => Err(untrusted(s, UntrustedReason::CommitGap)),
+        ServerCondition::SnapshotRequired | ServerCondition::SnapshotRequiredSameHead => {
+            // A client without a recorded last pull counts it as old.
+            let recent = s
+                .last_sync
+                .is_some_and(|t| s.now.saturating_sub(t) < SNAPSHOT_MIN_AGE);
+            if recent || condition == ServerCondition::SnapshotRequiredSameHead {
+                return Err(untrusted(s, UntrustedReason::SnapshotUnexpected));
+            }
+            // The snapshot head is above the known head: accepted on
+            // trust; the commits in between stay unknown here.
+            s.snapshot_gap = true;
+            s.server.resolve(condition);
+            Ok(false)
+        }
+        ServerCondition::RestoredIntoSnapshotGap if s.snapshot_gap => {
+            s.trust = TrustState::Restoring;
+            Ok(true)
+        }
+        ServerCondition::RestoredBehind | ServerCondition::RestoredIntoSnapshotGap => {
+            // The lower head is an ancestor: ServerBehind, shown while
+            // the missing commits and entries are uploaded again.
+            s.trust = TrustState::ServerBehind;
+            let status = s.status();
+            s.events.push(ClientEvent::StatusChanged { status });
+            s.server.resolve(condition);
+            Ok(false)
+        }
+        _ => Ok(false),
+    }
+}
+
+/// The bootstrap read of a login (`spec/api.md` §2.4): an empty chain
+/// page whose head is above the client's position is a gap; without a
+/// position (a new device reads from the Genesis) it is `GenesisMismatch`.
+fn bootstrap(s: &State, from_genesis: bool) -> ClientResult<()> {
+    if s.server.condition() == ServerCondition::WithholdsChainEntries {
+        return Err(ClientError::ServerUntrusted {
+            reason: if from_genesis {
+                UntrustedReason::GenesisMismatch
+            } else {
+                UntrustedReason::ChainGap
+            },
+        });
+    }
+    Ok(())
+}
+
+/// The Enroll append of a kit or recovery login (`device_add_recovery`,
+/// `spec/api.md` §1.9). After a lost response the repeat gets `401` (the
+/// token is spent with the append) or, racing the first, `ChainConflict`;
+/// neither is a failure yet: the client reads bootstrap and looks for its
+/// own entry. Found: it is enrolled and authenticates with the new device
+/// key. Not found: it appends again with the same device keys. Never a
+/// second device.
+fn enroll(s: &mut State, device: &DeviceId) {
+    let token = unique();
+    let lost = s.server.take_lost();
+    let mut answer = s.server.enroll_append(token, device, false);
+    match lost {
+        Some(ServerCondition::LoseNextResponse) => {
+            answer = s.server.enroll_append(token, device, false);
+        }
+        Some(ServerCondition::RacingRepeat) => {
+            answer = s.server.enroll_append(token, device, true);
+        }
+        _ => {}
+    }
+    if answer != EnrollAnswer::Appended && !s.server.has_enrolled(device) {
+        // Not applied: build again on the new head, same device keys.
+        s.server.enroll_append(unique(), device, false);
     }
 }
 
@@ -213,13 +329,21 @@ impl Onboarding for FakeClient {
             device.check()?;
             check_password(&password)?;
             check_server(s)?;
-            // What the server answers for the invitation token.
-            match invite.token.as_str() {
-                t if t.starts_with("FAKEINVITEVALID") => {}
-                t if t.starts_with("FAKEINVITEUSED") => return Err(ClientError::InviteUsed),
-                _ => return Err(ClientError::InviteInvalid),
+            // The request carries the account id the client generated; the
+            // server keeps the request's hash with the invitation, so an
+            // identical repeat after a lost response gets the same account
+            // (`spec/api.md` §1.9, §2.2).
+            let request = unique();
+            let account_id = AccountId::from_bytes(s.rng.bytes());
+            let mut created = s.server.create_account(&invite.token, request, &account_id);
+            if created.is_ok() && s.server.take_lost().is_some() {
+                created = s.server.create_account(&invite.token, request, &account_id);
             }
+            let account_id = created?;
             s.install_account(password.expose(), false, &device);
+            if let Some(a) = s.account.as_mut() {
+                a.account_id = account_id;
+            }
             s.kit_key = new_kit_key(s);
             s.do_unlock();
             s.kit_confirmed = false;
@@ -361,10 +485,14 @@ impl Onboarding for FakeClient {
             if !is_kit_of(kit.expose(), FakeClient::EMERGENCY_KIT) {
                 return Err(ClientError::invalid("kit", InvalidReason::Malformed));
             }
+            check_server(s)?;
+            bootstrap(s, true)?;
             if password.expose() != FakeClient::PASSWORD {
                 return Err(s.failed_unlock());
             }
             s.install_account(FakeClient::PASSWORD, true, &device);
+            let me = s.this_device();
+            enroll(s, &me);
             s.do_unlock();
             s.log(SecurityEventKind::EmergencyKitUsed);
             Ok(s.status())
@@ -402,6 +530,7 @@ impl Onboarding for FakeClient {
                 }
             };
             check_server(s)?;
+            bootstrap(s, s.lock == LockState::NoAccount)?;
             if stored.as_deref() != Some(code.expose().trim()) {
                 return Err(ClientError::BadCredentials);
             }
@@ -409,6 +538,8 @@ impl Onboarding for FakeClient {
             match (&new_device, s.lock) {
                 (Some(n), LockState::NoAccount) => {
                     s.install_account(new_password.expose(), true, &n.device);
+                    let me = s.this_device();
+                    enroll(s, &me);
                 }
                 _ => s.password = new_password.expose().to_owned(),
             }
@@ -674,7 +805,24 @@ impl SyncApi for FakeClient {
     fn now(&self) -> ApiFuture<'_, SyncReport> {
         self.op(|s| {
             s.need_unlocked()?;
+            if s.trust
+                == (TrustState::ServerUntrusted {
+                    reason: UntrustedReason::SnapshotUnexpected,
+                })
+            {
+                // Checked again at every sync (`spec/protocol.md` §6.7).
+                s.trust = TrustState::Ok;
+            }
             check_server(s)?;
+            if pull(s)? {
+                // Restoring: wait for the device that holds the missing
+                // commits; local changes stay in the outbox.
+                return Ok(SyncReport {
+                    pulled: 0,
+                    pushed: 0,
+                    new_conflicts: 0,
+                });
+            }
             let pushed = pending_count(s);
             let total = pushed.max(1);
             s.events.push(ClientEvent::SyncProgress {
@@ -697,8 +845,8 @@ impl SyncApi for FakeClient {
             }
             s.outbox_deletes = 0;
             s.last_sync = Some(s.now);
-            if s.trust == TrustState::ServerBehind {
-                // Re-upload done; the server caught up.
+            if matches!(s.trust, TrustState::ServerBehind | TrustState::Restoring) {
+                // Re-upload done, or another device filled the gap.
                 s.trust = TrustState::Ok;
             }
             s.events.push(ClientEvent::SyncProgress {

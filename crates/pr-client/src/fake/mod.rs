@@ -18,7 +18,11 @@
 //! - switches for every status: [`FakeClient::set_trust`],
 //!   [`FakeClient::set_connection`], [`FakeClient::lock_for`],
 //!   [`FakeClient::advance`] (clock and idle lock), and
-//!   [`FakeClient::fail_next`] to make the next call fail with any error.
+//!   [`FakeClient::fail_next`] to make the next call fail with any error;
+//! - a stand-in server ([`FakeServer`], [`FakeClient::set_server`]) for
+//!   the server answers the API can show: `SnapshotRequired`, withheld
+//!   entries, a restore from backup, dropped session tokens, lost
+//!   responses (SCR-03).
 //!
 //! The same seed always gives the same vault and the same "random" values.
 //! Never use the fake for real data: its exports and passkeys are not
@@ -33,6 +37,7 @@ mod prx;
 mod relay;
 mod sample;
 mod search;
+mod server;
 mod templates;
 mod tools;
 mod vault;
@@ -43,6 +48,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use crate::fake::data::ItemRecord;
 use crate::fake::events::Hub;
 use crate::fake::sample::Rng;
+pub use crate::fake::server::{FakeServer, ServerCondition};
 use crate::platform::Platform;
 use crate::{
     AccessProof, AccountId, AccountInfo, ApiFuture, Autofill, ClientError, ClientEvent,
@@ -142,6 +148,15 @@ pub(crate) struct State {
     /// Pairings this (existing) device confirmed whose new device has not
     /// joined yet: mailbox secret and the device added for it.
     pub handed_over: Vec<(String, DeviceId)>,
+    /// The server this fake talks to (its own unless shared,
+    /// [`FakeClient::with_server`]).
+    pub server: FakeServer,
+    /// The server's token epoch when this device last authenticated: an
+    /// older one means the server dropped the session token.
+    pub token_epoch: u64,
+    /// A snapshot load left commits between the old and the new head
+    /// that this device does not hold (`spec/protocol.md` §6.9).
+    pub snapshot_gap: bool,
 }
 
 impl State {
@@ -191,6 +206,9 @@ impl State {
             kit_key: String::new(),
             handed_over: Vec::new(),
             quick_unlock_suspended: false,
+            server: FakeServer::new(),
+            token_epoch: 0,
+            snapshot_gap: false,
         }
     }
 
@@ -614,6 +632,25 @@ impl FakeClient {
     pub fn with_clock(mut self, platform: Arc<dyn Platform>) -> Self {
         self.clock = Some(platform);
         self
+    }
+
+    /// Talks to `server` (builder style), so several fakes share one
+    /// server: invitations they consume, devices they enrol and the
+    /// [`ServerCondition`] it is in (the contract fixture's `server`).
+    pub fn with_server(self, server: FakeServer) -> Self {
+        {
+            let mut s = self.lock_state();
+            s.token_epoch = server.token_epoch();
+            s.server = server;
+        }
+        self
+    }
+
+    /// Switches what this fake's server does from now on (shared with the
+    /// fakes built on the same [`FakeServer`]).
+    pub fn set_server(&self, condition: ServerCondition) {
+        let server = self.lock_state().server.clone();
+        server.set(condition);
     }
 
     /// A device with the sample account, locked. Unlock with

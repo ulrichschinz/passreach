@@ -136,7 +136,10 @@ pub trait Onboarding: MaybeSend + MaybeSync {
     /// Errors: `AccountExists`, `PasswordTooShort`, `InvalidInput`
     /// (`device`), `InviteInvalid` (malformed, unknown or expired
     /// invitation), `InviteUsed`, connection errors. The returned kit
-    /// contains the Account Secret Key.
+    /// contains the Account Secret Key. After a lost response the client
+    /// repeats the identical request and gets the same account; the
+    /// invitation is consumed by that request only (`spec/api.md` §1.9,
+    /// §2.2).
     fn create_account(
         &self,
         link: &str,
@@ -174,7 +177,12 @@ pub trait Onboarding: MaybeSend + MaybeSync {
 
     /// Logs in with the emergency kit and the master password when no other
     /// device is available (`08` §7.2) and registers this device as
-    /// `device` (`device_add_recovery`).
+    /// `device` (`device_add_recovery`). A lost response to that append
+    /// (a repeat gets `401` or `ChainConflict`) is resolved by the
+    /// bootstrap check of `spec/api.md` §1.9, not reported: the device is
+    /// enrolled exactly once. Errors: `WrongPassword`, `InvalidInput`,
+    /// `ServerUntrusted` (`GenesisMismatch` for a bootstrap that withholds
+    /// the chain), connection errors.
     fn login_with_emergency_kit(
         &self,
         kit: SecretString,
@@ -189,10 +197,12 @@ pub trait Onboarding: MaybeSend + MaybeSync {
     /// On a device without account (`NoAccount`), `new_device` names the
     /// account (the emergency kit or its link) and this device, which is
     /// enrolled. On a locked device the account pinned here is used; pass
-    /// `None` (a kit of another account gives `InvalidInput`). Errors:
+    /// `None` (a kit of another account gives `InvalidInput`). A new
+    /// device is enrolled exactly once, as in
+    /// [`Onboarding::login_with_emergency_kit`]. Errors:
     /// `BadCredentials` (wrong code, no valid recovery envelope),
     /// `PasswordTooShort`, `InvalidInput`, `InvalidState` (unlocked),
-    /// `RateLimited`, connection errors.
+    /// `RateLimited`, `ServerUntrusted`, connection errors.
     fn login_with_recovery_code(
         &self,
         new_device: Option<NewDevice>,
@@ -440,6 +450,29 @@ pub trait Totp: MaybeSend + MaybeSync {
 pub trait SyncApi: MaybeSend + MaybeSync {
     /// Syncs now. Errors: `Offline`, `ServerUntrusted`,
     /// `ServerIdentityMismatch`, connection problems.
+    ///
+    /// Server answers the client handles itself (SCR-03; the status shows
+    /// the outcome):
+    /// - An empty chain or commits page whose head is above the client's
+    ///   position withholds entries: `ServerUntrusted` (`ChainGap`,
+    ///   `CommitGap`), never "up to date" (`spec/api.md` §1.8).
+    /// - `SnapshotRequired` less than 89 days (own clock) after the last
+    ///   pull that reached the server head, or a snapshot head equal to the
+    ///   known head: `ServerUntrusted` (`SnapshotUnexpected`), no snapshot
+    ///   is loaded. Every sync checks the first case again; from 89 days on
+    ///   the snapshot is loaded (`spec/protocol.md` §6.7).
+    /// - A server head below the known one: [`TrustState::ServerBehind`]
+    ///   while the client uploads what the server lost; inside the gap a
+    ///   snapshot load left: [`TrustState::Restoring`], local changes stay
+    ///   in the outbox until another device fills the gap (§6.9). Neither
+    ///   is an error.
+    /// - A session token the server dropped early (`401`, or `429` while
+    ///   the source's failure bucket is full) is replaced by
+    ///   authenticating again, once; it is not reported (`spec/api.md`
+    ///   §1.6).
+    ///
+    /// [`TrustState::ServerBehind`]: crate::TrustState::ServerBehind
+    /// [`TrustState::Restoring`]: crate::TrustState::Restoring
     fn now(&self) -> ApiFuture<'_, SyncReport>;
 
     /// The sync state.

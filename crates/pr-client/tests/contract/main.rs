@@ -23,6 +23,7 @@ mod misc;
 mod onboarding;
 mod pending;
 mod sample_data;
+mod server;
 mod states;
 mod time;
 mod vault;
@@ -34,7 +35,7 @@ use std::sync::Arc;
 use std::task::Wake;
 use std::thread::{self, Thread};
 
-use pr_client::fake::FakeClient;
+use pr_client::fake::{FakeClient, FakeServer};
 use pr_client::platform::FixedPlatform;
 use pr_client::{
     Client, DeviceInfo, DevicePlatform, FieldDraft, FieldInput, FieldValue, ItemDraft, ItemSummary,
@@ -58,6 +59,49 @@ pub enum Scenario {
     HealthFindings,
     /// `Atlas` has been in the trash for 29 days and 23 hours.
     TrashNearlyExpired,
+}
+
+/// What the shared server does (C-07: switches of the mock server F-05
+/// and cases of the attack server T-01). One condition holds at a time;
+/// [`ServerCondition::Honest`] ends the others. A fixture starts honest.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ServerCondition {
+    /// Honest and up to date.
+    Honest,
+    /// The server dropped every session token early (restart): a request
+    /// with such a token gets `401`.
+    DroppedTokens,
+    /// Dropped tokens, and someone at the same source keeps the failure
+    /// bucket full: a dropped token gets `429`, never `401`
+    /// (`spec/api.md` §1.6).
+    DroppedTokensBusySource,
+    /// Someone at the same source keeps the failure bucket full; the
+    /// clients' tokens are valid.
+    BusySource,
+    /// Commits pages are empty although their head is above the client's
+    /// `after` (`spec/api.md` §1.8).
+    WithholdsCommits,
+    /// Chain and bootstrap pages are empty although their head is above
+    /// the client's `after`.
+    WithholdsChainEntries,
+    /// Commits pulls get `SnapshotRequired`; the snapshot head is above
+    /// the client's known head. Ends when a client loads the snapshot.
+    SnapshotRequired,
+    /// Like `SnapshotRequired`, with a snapshot head equal to the client's
+    /// known head.
+    SnapshotRequiredSameHead,
+    /// Restored from a backup: the server head is an ancestor of the
+    /// client's (`spec/protocol.md` §6.9). Ends when a client re-uploads.
+    RestoredBehind,
+    /// Restored from a backup to a head inside the gap that the client's
+    /// last snapshot load left (`k < c < H`, `spec/protocol.md` §6.9).
+    RestoredIntoSnapshotGap,
+    /// The response to the next creating request (`POST /v1/accounts`, an
+    /// Enroll append) is lost after the server applied it.
+    LoseNextResponse,
+    /// The client's repeat of the next creating request races the first
+    /// (both authenticated before the first was applied).
+    RacingRepeat,
 }
 
 /// What the suite needs from an implementation.
@@ -87,22 +131,29 @@ pub trait Fixture {
     fn kit(&self) -> &'static str;
     /// The sample account's recovery code.
     fn recovery_code(&self) -> &'static str;
+    /// Switches what the shared server does from now on.
+    fn server(&self, condition: ServerCondition);
 }
 
 /// The fixture of the fake: every client it makes reads one clock.
 pub struct FakeFixture {
     clock: Arc<FixedPlatform>,
+    server: FakeServer,
 }
 
 impl FakeFixture {
     fn new() -> Self {
         Self {
             clock: Arc::new(FixedPlatform::new(FakeClient::START, 1)),
+            server: FakeServer::new(),
         }
     }
 
     fn on_clock(&self, c: FakeClient) -> Box<dyn Client> {
-        Box::new(c.with_clock(self.clock.clone()))
+        Box::new(
+            c.with_clock(self.clock.clone())
+                .with_server(self.server.clone()),
+        )
     }
 }
 
@@ -143,6 +194,23 @@ impl Fixture for FakeFixture {
     }
     fn recovery_code(&self) -> &'static str {
         FakeClient::RECOVERY_CODE
+    }
+    fn server(&self, condition: ServerCondition) {
+        use pr_client::fake::ServerCondition as S;
+        self.server.set(match condition {
+            ServerCondition::Honest => S::Honest,
+            ServerCondition::DroppedTokens => S::DroppedTokens,
+            ServerCondition::DroppedTokensBusySource => S::DroppedTokensBusySource,
+            ServerCondition::BusySource => S::BusySource,
+            ServerCondition::WithholdsCommits => S::WithholdsCommits,
+            ServerCondition::WithholdsChainEntries => S::WithholdsChainEntries,
+            ServerCondition::SnapshotRequired => S::SnapshotRequired,
+            ServerCondition::SnapshotRequiredSameHead => S::SnapshotRequiredSameHead,
+            ServerCondition::RestoredBehind => S::RestoredBehind,
+            ServerCondition::RestoredIntoSnapshotGap => S::RestoredIntoSnapshotGap,
+            ServerCondition::LoseNextResponse => S::LoseNextResponse,
+            ServerCondition::RacingRepeat => S::RacingRepeat,
+        });
     }
 }
 
