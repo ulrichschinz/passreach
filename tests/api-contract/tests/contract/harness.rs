@@ -425,12 +425,40 @@ impl Client {
         body: Option<&[u8]>,
         headers: &[(&str, String)],
     ) -> Result<Resp, String> {
+        self.send_inner(method, path, body, headers, true).await
+    }
+
+    /// Sends a request and returns the response without checking its
+    /// signature: for the unsigned answers of api.md §1.7 (the test asserts
+    /// `unsigned` itself).
+    pub async fn send_unchecked(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<&[u8]>,
+        headers: &[(&str, String)],
+    ) -> Result<Resp, String> {
+        self.send_inner(method, path, body, headers, false).await
+    }
+
+    async fn send_inner(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<&[u8]>,
+        headers: &[(&str, String)],
+        check: bool,
+    ) -> Result<Resp, String> {
         // A caller-supplied nonce header replaces the generated one (tests of
-        // the nonce rule); the mock signs over 16 zero bytes if it is invalid.
-        let custom = headers
+        // the nonce rule); the server signs over 16 zero bytes if it is
+        // invalid: not 16 bytes, all zero, or given more than once.
+        let mut customs = headers
             .iter()
-            .find(|(k, _)| k.eq_ignore_ascii_case("passreach-nonce"));
+            .filter(|(k, _)| k.eq_ignore_ascii_case("passreach-nonce"));
+        let custom = customs.next();
+        let repeated = customs.next().is_some();
         let n: [u8; 16] = match custom {
+            Some(_) if repeated => [0; 16],
             Some((_, v)) => unb64url(v)
                 .and_then(|b| b.try_into().ok())
                 .unwrap_or([0; 16]),
@@ -491,7 +519,9 @@ impl Client {
             body: bytes,
             unsigned: sig.is_none(),
         };
-        if path.starts_with("/mock/") || (is_exempt(&method, path) && (200..300).contains(&status))
+        if !check
+            || path.starts_with("/mock/")
+            || (is_exempt(&method, path) && (200..300).contains(&status))
         {
             return Ok(r);
         }
@@ -564,6 +594,49 @@ impl Client {
         let req = b.body(Full::new(Bytes::new())).expect("request");
         self.http.request(req).await.expect("events request")
     }
+}
+
+/// Writes `head` (and then `body`, if any) to a fresh TCP connection to
+/// the target and returns everything the server sends until it closes the
+/// connection (or 10 s pass). Write errors are ignored: a server may answer
+/// and close before it has read the whole request (api.md §1.7).
+pub async fn raw_exchange(base: &str, head: String, body: Vec<u8>) -> Vec<u8> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let addr = base
+        .strip_prefix("http://")
+        .unwrap_or(base)
+        .trim_end_matches('/')
+        .to_owned();
+    let stream = tokio::net::TcpStream::connect(&addr)
+        .await
+        .unwrap_or_else(|e| panic!("connect {addr}: {e}"));
+    let (mut rd, mut wr) = stream.into_split();
+    let writer = tokio::spawn(async move {
+        if wr.write_all(head.as_bytes()).await.is_err() {
+            return;
+        }
+        for piece in body.chunks(64 * 1024) {
+            if wr.write_all(piece).await.is_err() {
+                return;
+            }
+        }
+        let _ = wr.flush().await;
+        // Keep the write half open: closing it could end the exchange early.
+        tokio::time::sleep(Duration::from_secs(10)).await;
+    });
+    let mut out = Vec::new();
+    let _ = tokio::time::timeout(Duration::from_secs(10), rd.read_to_end(&mut out)).await;
+    writer.abort();
+    out
+}
+
+/// The status line and headers of a raw HTTP/1.1 response, lower-cased.
+pub fn raw_head(resp: &[u8]) -> String {
+    let text = String::from_utf8_lossy(resp);
+    text.split("\r\n\r\n")
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase()
 }
 
 /// Checks `v` against the closed schema of `structure`.

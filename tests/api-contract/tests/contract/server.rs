@@ -9,7 +9,10 @@ use http::Method;
 use pr_mock_server::cbor::Value;
 use pr_mock_server::util::{b64url, h};
 
-use crate::harness::{Cap, Env};
+use pr_mock_server::Config;
+use pr_mock_server::server::PROTOCOL_MAX_BODY;
+
+use crate::harness::{Cap, Env, raw_exchange, raw_head};
 use crate::require;
 use crate::sample::vb;
 
@@ -115,15 +118,180 @@ async fn unknown_query_parameter_and_bad_ids_are_bad_requests() {
     c.get("/v1/pairing/ZZ").await.err("BadRequest");
 }
 
+/// A body above the configured limit but within the protocol ceiling is
+/// read to its end and answered `413 TooLarge`, signed over `H(body as
+/// sent)` (api.md §1.7; the client verifies with the body it sent).
 #[tokio::test]
-async fn body_over_the_request_limit_is_too_large() {
-    let env = Env::start().await;
-    let limit = env.limit(5) as usize;
-    let r = env
-        .client()
-        .post("/v1/accounts", &vec![0u8; limit + 1])
-        .await;
+async fn body_over_the_configured_limit_is_a_signed_too_large() {
+    let mut config = Config::default();
+    config.limits.request = 4096;
+    let env = Env::start_with(config).await;
+    require!(env, Cap::Config);
+    assert_eq!(env.limit(5), 4096);
+    let c = env.client();
+    let r = c.post("/v1/accounts", &vec![0u8; 4097]).await;
     r.err("TooLarge");
+    assert!(!r.unsigned);
+    // At the limit the body is read and judged by its content.
+    c.post("/v1/accounts", &vec![0u8; 4096])
+        .await
+        .err("BadRequest");
+    // Order (§1.7): nonce, then path, then the body limit.
+    let big = vec![0u8; 4097];
+    c.send(
+        Method::POST,
+        "/v1/accounts",
+        Some(&big),
+        &[("passreach-nonce", "AAAA".to_owned())],
+    )
+    .await
+    .unwrap()
+    .err("BadRequest");
+    c.post("/v1/no-such-endpoint", &big).await.err("NotFound");
+}
+
+/// A body above the protocol ceiling (9 437 184 bytes) gets an unsigned
+/// `413` without body and `Connection: close`; with such a
+/// `Content-Length` the server reads nothing (api.md §1.7).
+#[tokio::test]
+async fn body_over_the_protocol_ceiling_is_unsigned_and_closes() {
+    let env = Env::start().await;
+    let host = env.base.trim_start_matches("http://").to_owned();
+    // Declared above the ceiling, nothing sent: answered at once.
+    let head = format!(
+        "POST /v1/accounts HTTP/1.1\r\nhost: {host}\r\npassreach-nonce: {}\r\n\
+         content-type: application/cbor\r\ncontent-length: {}\r\n\r\n",
+        b64url(&[9; 16]),
+        PROTOCOL_MAX_BODY + 1
+    );
+    let started = std::time::Instant::now();
+    let resp = raw_exchange(&env.base, head, Vec::new()).await;
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(5),
+        "the server waited for the body"
+    );
+    let h = raw_head(&resp);
+    assert!(h.starts_with("http/1.1 413"), "{h}");
+    assert!(h.contains("connection: close"), "{h}");
+    assert!(!h.contains("passreach-server-sig"), "{h}");
+    assert!(h.contains("content-length: 0"), "{h}");
+    // Chunked, without a declared length: reading stops at the ceiling.
+    let head = format!(
+        "POST /v1/accounts HTTP/1.1\r\nhost: {host}\r\npassreach-nonce: {}\r\n\
+         content-type: application/cbor\r\ntransfer-encoding: chunked\r\n\r\n",
+        b64url(&[9; 16])
+    );
+    let n = PROTOCOL_MAX_BODY + 1;
+    let mut body = format!("{n:x}\r\n").into_bytes();
+    body.extend(std::iter::repeat_n(0u8, n));
+    body.extend_from_slice(b"\r\n0\r\n\r\n");
+    let h = raw_head(&raw_exchange(&env.base, head, body).await);
+    assert!(h.starts_with("http/1.1 413"), "{h}");
+    assert!(h.contains("connection: close"), "{h}");
+    assert!(!h.contains("passreach-server-sig"), "{h}");
+}
+
+/// Methods outside `GET/POST/PUT/DELETE` get an unsigned `400`, targets
+/// above 2048 bytes an unsigned `414`, both with `Connection: close`; a
+/// target of exactly 2048 bytes is still answered and signed (api.md §1.7).
+#[tokio::test]
+async fn unsignable_methods_and_targets_get_unsigned_answers() {
+    let env = Env::start().await;
+    let c = env.client();
+    for m in ["PATCH", "OPTIONS", "TRACE", "FOO"] {
+        let method = Method::from_bytes(m.as_bytes()).unwrap();
+        let r = c
+            .send_unchecked(method, "/v1/health", None, &[])
+            .await
+            .unwrap();
+        assert_eq!(r.status, 400, "{m}");
+        assert!(r.unsigned, "{m} must be unsigned");
+        assert!(r.body.is_empty(), "{m}: no body");
+        assert_eq!(
+            r.headers.get("connection").and_then(|v| v.to_str().ok()),
+            Some("close"),
+            "{m}"
+        );
+    }
+    let at = |len: usize| {
+        let base = "/v1/health?x=";
+        format!("{base}{}", "a".repeat(len - base.len()))
+    };
+    let r = c
+        .send_unchecked(Method::GET, &at(2049), None, &[])
+        .await
+        .unwrap();
+    assert_eq!(r.status, 414);
+    assert!(r.unsigned && r.body.is_empty());
+    assert_eq!(
+        r.headers.get("connection").and_then(|v| v.to_str().ok()),
+        Some("close")
+    );
+    // 2048 bytes: a signed answer (here: the unknown parameter).
+    c.get(&at(2048)).await.err("BadRequest");
+}
+
+/// api.md §1.7: a repeated nonce header, padding and the all-zero nonce are
+/// invalid; the `400` is signed over 16 zero bytes (the harness verifies
+/// it so). Fault switches with codes other than `429`/`503` do not apply to
+/// such a request, because only `400`, `429` and `503` carry the zero nonce.
+#[tokio::test]
+async fn repeated_padded_and_zero_nonces_are_bad_requests() {
+    let env = Env::start().await;
+    let c = env.client();
+    let good = b64url(&[5; 16]);
+    let cases: Vec<Vec<(&str, String)>> = vec![
+        vec![("passreach-nonce", b64url(&[0; 16]))],
+        vec![("passreach-nonce", format!("{good}=="))],
+        vec![
+            ("passreach-nonce", good.clone()),
+            ("passreach-nonce", b64url(&[6; 16])),
+        ],
+        vec![
+            ("passreach-nonce", good.clone()),
+            ("passreach-nonce", good.clone()),
+        ],
+    ];
+    for h in &cases {
+        let r = c
+            .send(Method::GET, "/v1/health", None, h)
+            .await
+            .unwrap_or_else(|e| panic!("{h:?}: {e}"));
+        r.err("BadRequest");
+        assert!(!r.unsigned);
+    }
+    if env.has(Cap::Control) {
+        env.fault("error?code=HeadMoved&count=1&path=/v1/health")
+            .await;
+        c.send(Method::GET, "/v1/health", None, &cases[0])
+            .await
+            .unwrap()
+            .err("BadRequest");
+        c.get("/v1/health").await.err("HeadMoved");
+        env.fault("error?code=RateLimited&count=1&path=/v1/health")
+            .await;
+        c.send(Method::GET, "/v1/health", None, &cases[0])
+            .await
+            .unwrap()
+            .err("RateLimited");
+    }
+}
+
+/// Any query string, also a bare `?`, on an endpoint without parameters is
+/// `BadRequest`, for `POST` endpoints as well (api.md §1.1).
+#[tokio::test]
+async fn query_on_an_endpoint_without_parameters_is_a_bad_request() {
+    let env = Env::start().await;
+    let c = env.client();
+    c.get("/v1/health?").await.err("BadRequest");
+    c.get("/v1/server?a=1").await.err("BadRequest");
+    c.post("/v1/accounts?x=1", &vb("CreateAccountRequest", "basic"))
+        .await
+        .err("BadRequest");
+    c.post("/v1/auth/challenge?", &vb("AuthChallengeRequest", "basic"))
+        .await
+        .err("BadRequest");
+    c.get("/v1/account?x=1").await.err("BadRequest");
 }
 
 #[tokio::test]
@@ -157,7 +325,7 @@ async fn token_endpoints_require_a_session() {
             format!("/v1/pairing/{x}/payload"),
             Some(vb("PairingHandover", "basic")),
         ),
-        (Method::POST, "/v1/auth/logout".into(), Some(vec![0xa0])),
+        (Method::POST, "/v1/auth/logout".into(), None),
         (Method::GET, "/v1/account".into(), None),
         (Method::GET, "/v1/account/chain".into(), None),
         (
@@ -288,12 +456,27 @@ async fn request_content_type_is_enforced() {
             .unwrap();
         r.err("BadRequest");
     }
-    for good in ["application/cbor", "Application/CBOR; x=1"] {
-        c.send(Method::POST, "/v1/auth/challenge", Some(&body), &ct(good))
+    // Exactly the media type, no parameters, no other spelling (SCR-03).
+    for bad in [
+        "Application/CBOR",
+        "application/cbor; charset=utf-8",
+        "application/cbor;",
+        "application/cbor, application/cbor",
+    ] {
+        c.send(Method::POST, "/v1/auth/challenge", Some(&body), &ct(bad))
             .await
             .unwrap()
-            .err("UnknownDevice");
+            .err("BadRequest");
     }
+    c.send(
+        Method::POST,
+        "/v1/auth/challenge",
+        Some(&body),
+        &ct("application/cbor"),
+    )
+    .await
+    .unwrap()
+    .err("UnknownDevice");
     // PUT endpoints with CBOR bodies.
     let envelope = vb("EnvelopeUpdateRequest", "basic");
     c.send(
@@ -321,9 +504,24 @@ async fn request_content_type_is_enforced() {
         .await
         .unwrap()
         .err("Unauthorized");
-    // An empty body (logout) may go without a type.
-    c.send(Method::POST, "/v1/auth/logout", Some(&[]), &ct(""))
+    // A request without a body (logout, every GET) ignores the type; a body
+    // where none is taken is `BadRequest` (api.md §1.1).
+    for t in ["", "text/plain"] {
+        c.send(Method::POST, "/v1/auth/logout", Some(&[]), &ct(t))
+            .await
+            .unwrap()
+            .err("Unauthorized");
+    }
+    c.send(Method::POST, "/v1/auth/logout", Some(&[0xa0]), &[])
         .await
         .unwrap()
-        .err("Unauthorized");
+        .err("BadRequest");
+    c.send(Method::GET, "/v1/health", Some(&[0xa0]), &[])
+        .await
+        .unwrap()
+        .err("BadRequest");
+    c.send(Method::GET, "/v1/health", Some(&[]), &ct("text/plain"))
+        .await
+        .unwrap()
+        .ok("HealthResponse");
 }

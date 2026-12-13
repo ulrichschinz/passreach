@@ -357,10 +357,16 @@ async fn logout_ends_the_session() {
     let env = Env::start().await;
     require!(env, Cap::Control, Cap::PlaceholderSigs);
     let (_acc, client) = Account::create(&env).await;
-    client.post("/v1/auth/logout", &[0xa0]).await.ok_empty();
-    client.get("/v1/account").await.err("Unauthorized");
+    // The body of a logout is empty (api.md §1.1): `{}` is a body where
+    // none is taken, `BadRequest` before authentication.
     client
         .post("/v1/auth/logout", &[0xa0])
+        .await
+        .err("BadRequest");
+    client.post("/v1/auth/logout", &[]).await.ok_empty();
+    client.get("/v1/account").await.err("Unauthorized");
+    client
+        .post("/v1/auth/logout", &[])
         .await
         .err("Unauthorized");
 }

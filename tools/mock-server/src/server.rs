@@ -30,6 +30,7 @@ use crate::cbor::{Value, decode, encode};
 use crate::domain::{Ctx, Domain, Done, Event, Limits, Settings};
 use crate::error::{ApiError, ApiResult, code_by_name};
 use crate::parse::Id;
+use crate::routes;
 use crate::schema;
 use crate::sign::{MockSigner, response_sig_input_hashed};
 use crate::util::{Rng, b64url, hex, unb64url, unhex, unix_now};
@@ -536,13 +537,18 @@ fn header_str(headers: &HeaderMap, name: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
-fn forced_error(app: &Shared, method: &Method, path: &str) -> Option<ForcedError> {
+/// The forced error for this request, if one matches (and counts it down).
+/// Codes other than `RateLimited` and `Unavailable` are applied only to a
+/// request with a valid nonce: only `400`, `429` and `503` may be signed
+/// over the zero nonce (api.md §1.7).
+fn forced_error(app: &Shared, method: &Method, path: &str, nonce_ok: bool) -> Option<ForcedError> {
     if path.starts_with("/mock/") {
         return None;
     }
     let mut c = lock(&app.control);
     let idx = c.faults.forced.iter().position(|f| {
         f.count > 0
+            && (nonce_ok || matches!(f.code, "RateLimited" | "Unavailable"))
             && f.path_prefix.as_deref().is_none_or(|p| path.starts_with(p))
             && f.method
                 .as_deref()
@@ -557,6 +563,38 @@ fn forced_error(app: &Shared, method: &Method, path: &str) -> Option<ForcedError
     Some(out)
 }
 
+/// The protocol ceiling of a request body (`protocol.md` §2.4), independent
+/// of the configured `ServerLimits` key 5 (api.md §1.7).
+pub const PROTOCOL_MAX_BODY: usize = 9_437_184;
+/// The longest request target a response signature can name (api.md §1.3).
+pub const MAX_TARGET: usize = 2048;
+
+/// An unsigned answer without body that closes the connection: for requests
+/// that cannot be answered with a valid `ServerResponseSigInput` (api.md
+/// §1.7: method outside `GET/POST/PUT/DELETE`, target above 2048 bytes, body
+/// above the protocol ceiling).
+fn unsignable(status: StatusCode) -> Response {
+    let mut resp = Response::new(Body::empty());
+    *resp.status_mut() = status;
+    resp.headers_mut()
+        .insert(http::header::CONNECTION, HeaderValue::from_static("close"));
+    resp.headers_mut()
+        .insert(http::header::CONTENT_LENGTH, HeaderValue::from_static("0"));
+    resp
+}
+
+/// The `PassReach-Nonce` of a request (api.md §1.7): exactly one header,
+/// base64url without padding, 16 bytes, not all zero. `None` if invalid.
+fn request_nonce(headers: &HeaderMap) -> Option<[u8; 16]> {
+    let mut all = headers.get_all(NONCE_HEADER).iter();
+    let first = all.next()?;
+    if all.next().is_some() {
+        return None;
+    }
+    let n: [u8; 16] = unb64url(first.to_str().ok()?)?.try_into().ok()?;
+    (n != [0u8; 16]).then_some(n)
+}
+
 async fn pipeline(State(app): State<App>, req: Request, next: Next) -> Response {
     let latency = lock(&app.control).faults.latency;
     if !latency.is_zero() {
@@ -569,28 +607,29 @@ async fn pipeline(State(app): State<App>, req: Request, next: Next) -> Response 
         .uri
         .path_and_query()
         .map_or_else(|| path.clone(), |pq| pq.as_str().to_owned());
-    let nonce = header_str(&parts.headers, NONCE_HEADER)
-        .and_then(|n| unb64url(&n))
-        .filter(|n| n.len() == 16);
-    let auth = header_str(&parts.headers, http::header::AUTHORIZATION.as_str());
+
+    // Requests that no signature can answer (api.md §1.7).
+    if !routes::is_api_method(&method) {
+        return unsignable(StatusCode::BAD_REQUEST);
+    }
+    if target.len() > MAX_TARGET {
+        return unsignable(StatusCode::URI_TOO_LONG);
+    }
+    let declared = header_str(&parts.headers, http::header::CONTENT_LENGTH.as_str())
+        .and_then(|v| v.trim().parse::<u64>().ok());
+    if declared.is_some_and(|n| n > PROTOCOL_MAX_BODY as u64) {
+        return unsignable(StatusCode::PAYLOAD_TOO_LARGE);
+    }
     let limit = usize::try_from(lock(&app.domain).limits().request).unwrap_or(usize::MAX);
-    let unsigned_endpoint = is_unsigned_endpoint(&method, &path);
-    let (body_bytes, req_hash) = match read_body(body, limit).await {
-        Ok(b) => b,
-        Err((hash, e)) => {
-            let status = StatusCode::from_u16(e.status()).unwrap_or(StatusCode::BAD_REQUEST);
-            return finish(
-                &app,
-                &method,
-                &target,
-                &hash,
-                nonce.as_deref(),
-                status,
-                error_response(&e),
-                Bytes::from(e.body()),
-            );
-        }
+    let Some(read) = read_body(body, limit).await else {
+        return unsignable(StatusCode::PAYLOAD_TOO_LARGE);
     };
+    let req_hash = read.hash;
+    let body_bytes = read.body;
+
+    let nonce = request_nonce(&parts.headers);
+    let auth = header_str(&parts.headers, http::header::AUTHORIZATION.as_str());
+    let unsigned_endpoint = is_unsigned_endpoint(&method, &path);
     let sign_with =
         |status: StatusCode, _req_body: &[u8], resp: Response, resp_body: Bytes| -> Response {
             finish(
@@ -598,23 +637,51 @@ async fn pipeline(State(app): State<App>, req: Request, next: Next) -> Response 
                 &method,
                 &target,
                 &req_hash,
-                nonce.as_deref(),
+                nonce.as_ref().map(|n| &n[..]),
                 status,
                 resp,
                 resp_body,
             )
         };
+    let reject = |e: ApiError| -> Response {
+        let resp = error_response(&e);
+        let status = resp.status();
+        sign_with(status, &body_bytes, resp, Bytes::from(e.body()))
+    };
 
-    if app.config.admin
-        && path.starts_with("/mock/")
-        && let Err((status, e)) = control_guard(&parts.headers)
-    {
-        let mut resp = error_response(&e);
-        *resp.status_mut() = status;
-        return sign_with(status, &body_bytes, resp, Bytes::from(e.body()));
+    if path.starts_with("/mock/") && app.config.admin {
+        if let Err((status, e)) = control_guard(&parts.headers) {
+            let mut resp = error_response(&e);
+            *resp.status_mut() = status;
+            return sign_with(status, &body_bytes, resp, Bytes::from(e.body()));
+        }
+        if read.over_limit {
+            return reject(ApiError::new("TooLarge", "request body exceeds the limit"));
+        }
+        parts.extensions.insert(ReqInfo {
+            body: body_bytes.clone(),
+            query: parts.uri.query().map(str::to_owned),
+            auth,
+            source: None,
+        });
+        let resp = next.run(Request::from_parts(parts, Body::empty())).await;
+        let (rparts, rbody) = resp.into_parts();
+        let rbytes = axum::body::to_bytes(rbody, usize::MAX)
+            .await
+            .unwrap_or_default();
+        let status = rparts.status;
+        return sign_with(
+            status,
+            &body_bytes,
+            Response::from_parts(rparts, Body::empty()),
+            rbytes,
+        );
     }
 
-    if let Some(f) = forced_error(&app, &method, &path) {
+    // Step 1: server state and per-source limits (here: the fault switch;
+    // only `429` and `503` may carry the zero nonce, so other forced codes
+    // wait until the nonce is valid).
+    if let Some(f) = forced_error(&app, &method, &path, nonce.is_some()) {
         let mut e = ApiError::new(f.code, "forced by the mock fault switch");
         e.retry_after = f.retry_after.or(match f.code {
             "RateLimited" | "Unavailable" => Some(1),
@@ -628,24 +695,29 @@ async fn pipeline(State(app): State<App>, req: Request, next: Next) -> Response 
         return sign_with(status, &body_bytes, resp, Bytes::from(e.body()));
     }
 
-    if nonce.is_none() && path.starts_with("/v1/") {
-        let e = ApiError::bad("PassReach-Nonce header (16 bytes, base64url) is required");
-        let status = StatusCode::BAD_REQUEST;
-        return sign_with(
-            status,
-            &body_bytes,
-            error_response(&e),
-            Bytes::from(e.body()),
-        );
+    // Step 2: nonce.
+    if nonce.is_none() {
+        return reject(ApiError::bad(
+            "PassReach-Nonce must be one header of 16 non-zero bytes, base64url without padding",
+        ));
     }
 
-    if let Some(e) = content_type_error(&method, &path, &parts.headers, body_bytes.len()) {
-        return sign_with(
-            StatusCode::BAD_REQUEST,
-            &body_bytes,
-            error_response(&e),
-            Bytes::from(e.body()),
-        );
+    // Step 3: path, method, query, Content-Type, configured body limit.
+    let endpoint = match routes::classify(&method, &path) {
+        routes::Route::Endpoint(e) => e,
+        routes::Route::WrongMethod => {
+            return reject(ApiError::bad("method not allowed for this endpoint"));
+        }
+        routes::Route::Unknown => return reject(ApiError::new("NotFound", "no such endpoint")),
+    };
+    if endpoint.params.is_empty() && parts.uri.query().is_some() {
+        return reject(ApiError::bad("this endpoint takes no query string"));
+    }
+    if let Some(e) = content_type_error(endpoint, &parts.headers, read.len) {
+        return reject(e);
+    }
+    if read.over_limit {
+        return reject(ApiError::new("TooLarge", "request body exceeds the limit"));
     }
 
     let source = parts.extensions.get::<Peer>().map(|p| p.0.ip().to_string());
@@ -672,51 +744,30 @@ async fn pipeline(State(app): State<App>, req: Request, next: Next) -> Response 
     sign_with(status, &body_bytes, resp, rbytes)
 }
 
-/// The request media type an endpoint takes (api.md §1.1): blob chunks are
-/// `application/octet-stream`, every other `POST`/`PUT` under `/v1/` is
-/// `application/cbor`; other requests carry no body type.
-fn expected_content_type(method: &Method, path: &str) -> Option<&'static str> {
-    if (method != Method::POST && method != Method::PUT) || !path.starts_with("/v1/") {
-        return None;
-    }
-    let is_chunk = method == Method::PUT
-        && path
-            .strip_prefix("/v1/blobs/")
-            .and_then(|rest| rest.split_once("/chunks/"))
-            .is_some_and(|(id, n)| !id.is_empty() && !id.contains('/') && !n.contains('/'));
-    Some(if is_chunk {
-        "application/octet-stream"
-    } else {
-        "application/cbor"
-    })
-}
-
-/// Checks `Content-Type` (api.md §1.1): it must name the endpoint's media
-/// type (parameters are ignored, case-insensitive), and may be missing only
-/// when the body is empty (`POST /v1/auth/logout`). A violation is
-/// `400 BadRequest`: `errors.md` has no closer code (ADR 0503, spec question 5).
+/// Checks the request body kind and `Content-Type` (api.md §1.1, SCR-03
+/// decision 16): a request with a body carries exactly the endpoint's media
+/// type (`application/cbor`, or `application/octet-stream` for blob chunks;
+/// no parameters); a request to an endpoint that takes no body has zero body
+/// bytes and its `Content-Type` is ignored. Every violation is
+/// `400 BadRequest`.
 fn content_type_error(
-    method: &Method,
-    path: &str,
+    endpoint: &routes::Endpoint,
     headers: &HeaderMap,
     body_len: usize,
 ) -> Option<ApiError> {
-    let expected = expected_content_type(method, path)?;
-    match header_str(headers, http::header::CONTENT_TYPE.as_str()) {
-        None if body_len == 0 => None,
-        None => Some(ApiError::bad(format!(
+    let Some(expected) = endpoint.body.media_type() else {
+        return (body_len > 0).then(|| ApiError::bad("this endpoint takes no request body"));
+    };
+    let mut all = headers.get_all(http::header::CONTENT_TYPE).iter();
+    let (first, second) = (all.next(), all.next());
+    match (first.map(HeaderValue::to_str), second) {
+        (Some(Ok(ct)), None) if ct == expected => None,
+        (None, _) => Some(ApiError::bad(format!(
             "Content-Type {expected} is required"
         ))),
-        Some(ct) => {
-            let media = ct.split(';').next().unwrap_or_default().trim();
-            if media.eq_ignore_ascii_case(expected) {
-                None
-            } else {
-                Some(ApiError::bad(format!(
-                    "Content-Type must be {expected}, not {media}"
-                )))
-            }
-        }
+        _ => Some(ApiError::bad(format!(
+            "Content-Type must be exactly {expected}"
+        ))),
     }
 }
 
@@ -768,60 +819,58 @@ fn control_guard(headers: &HeaderMap) -> Result<(), (StatusCode, ApiError)> {
     Ok(())
 }
 
-/// Reads the request body up to `limit` bytes. A larger body is still read
-/// to its end and hashed, without keeping it, so that the `TooLarge` answer
-/// can be signed over `H(request body)` like every other response (ADR 0502).
-async fn read_body(
-    mut body: Body,
-    limit: usize,
-) -> Result<(Bytes, [u8; 32]), ([u8; 32], ApiError)> {
+/// A request body as read by [`read_body`].
+struct ReadBody {
+    /// The bytes, empty if `over_limit`.
+    body: Bytes,
+    /// Bytes received.
+    len: usize,
+    /// `H(body as sent)`.
+    hash: [u8; 32],
+    /// Above the configured limit (but within the protocol ceiling).
+    over_limit: bool,
+}
+
+/// Reads the request body. A body above the configured `limit` but within
+/// the protocol ceiling is read to its end and hashed without being kept,
+/// so that its `413 TooLarge` is signed over `H(body as sent)` (api.md §1.7).
+/// Returns `None` as soon as the body passes the protocol ceiling (reading
+/// stops there; the caller answers unsigned and closes) or cannot be read.
+async fn read_body(mut body: Body, limit: usize) -> Option<ReadBody> {
     use http_body::Body as _;
     use sha2::Digest;
     let mut hasher = sha2::Sha512::new();
     let mut buf: Vec<u8> = Vec::new();
     let mut seen = 0usize;
-    let mut over = false;
-    let hash_of = |hasher: sha2::Sha512| {
-        let full = hasher.finalize();
-        let mut out = [0u8; 32];
-        out.copy_from_slice(&full[..32]);
-        out
-    };
     loop {
         let frame = std::future::poll_fn(|cx| Pin::new(&mut body).poll_frame(cx)).await;
         match frame {
             None => break,
-            Some(Err(_)) => {
-                return Err((
-                    hash_of(hasher),
-                    ApiError::bad("request body could not be read"),
-                ));
-            }
+            Some(Err(_)) => return None,
             Some(Ok(f)) => {
                 let Ok(data) = f.into_data() else { continue };
-                hasher.update(&data);
                 seen = seen.saturating_add(data.len());
+                if seen > PROTOCOL_MAX_BODY {
+                    return None;
+                }
+                hasher.update(&data);
                 if seen > limit {
-                    over = true;
                     buf = Vec::new();
                 } else {
                     buf.extend_from_slice(&data);
                 }
-                // Stop reading absurd bodies; the connection is closed after the answer.
-                if seen > limit.saturating_mul(4) {
-                    break;
-                }
             }
         }
     }
-    let hash = hash_of(hasher);
-    if over {
-        return Err((
-            hash,
-            ApiError::new("TooLarge", "request body exceeds the limit"),
-        ));
-    }
-    Ok((Bytes::from(buf), hash))
+    let full = hasher.finalize();
+    let mut hash = [0u8; 32];
+    hash.copy_from_slice(&full[..32]);
+    Some(ReadBody {
+        body: Bytes::from(buf),
+        len: seen,
+        hash,
+        over_limit: seen > limit,
+    })
 }
 
 #[allow(
@@ -1129,17 +1178,9 @@ async fn auth_identity(State(app): State<App>, axum::Extension(ri): Ri) -> Respo
     app.run_body(&ri, "AuthIdentityRequest", |d, v, c| d.auth_identity(v, c))
 }
 
-/// Bodies that must be empty (`POST /v1/auth/logout`): no bytes or `{}`.
-fn empty_body(ri: &ReqInfo) -> ApiResult<()> {
-    if ri.body.is_empty() || ri.body.as_ref() == [0xa0] {
-        Ok(())
-    } else {
-        Err(ApiError::bad("body must be empty"))
-    }
-}
-
+/// `POST /v1/auth/logout`: the body is empty (zero bytes, checked with the
+/// other body rules in the pipeline, api.md §1.1).
 async fn logout(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
-    try_resp!(empty_body(&ri));
     let auth = ri.auth.clone();
     app.run(&ri, |d, c| d.logout(auth.as_deref(), c))
 }
