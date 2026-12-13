@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "konto.nordufer.test/login",
   "title": "Bank moved to a new registrable domain: the stored item is for banking.bank.test",
   "description": "konto.nordufer.test and banking.bank.test share no registrable domain, so login.bank is \"Kein Bezug\" here (docs/08 §6), even though the page says it is the same bank.",
@@ -76,11 +76,49 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
+        "opening": "badge",
         "origin": "https://konto.nordufer.test:47443",
         "username": "48213907",
-        "password": "Tk3#bank-Harbor-19"
+        "password": "Tk3#bank-Harbor-19",
+        "warning": "reuse",
+        "reuseItem": "login.bank",
+        "defaultAction": "none"
       },
       "note": "The stored item belongs to another origin; for this origin the login is new. Never an update of login.bank."
+    },
+    {
+      "id": "login-locked",
+      "existing": "same",
+      "item": "login.bank",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "48213907"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Tk3#bank-Harbor-19"
+        },
+        {
+          "do": "click",
+          "css": "form button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "opening": "badge",
+        "origin": "https://konto.nordufer.test:47443",
+        "username": "48213907",
+        "password": "Tk3#bank-Harbor-19",
+        "warning": "reuse",
+        "reuseItem": "login.bank",
+        "defaultAction": "none"
+      },
+      "note": "Locked vault: the page observes the same badge; the popup asks to unlock first and then shows this prompt (SCR-03).",
+      "vaultLocked": true
     }
   ]
 }

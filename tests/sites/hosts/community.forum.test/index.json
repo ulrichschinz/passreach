@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "community.forum.test/index",
   "title": "Gartenforum index: search box, login box and newsletter box in one sidebar, all type=text",
   "kind": "form",
@@ -77,7 +77,8 @@
       ],
       "detection": "form-submit",
       "prompt": {
-        "type": "none"
+        "type": "none",
+        "opening": "none"
       },
       "note": "Search form, no credential."
     },
@@ -97,7 +98,8 @@
       ],
       "detection": "form-submit",
       "prompt": {
-        "type": "none"
+        "type": "none",
+        "opening": "none"
       },
       "note": "Newsletter e-mail only, no credential."
     },
@@ -123,10 +125,62 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
+        "opening": "badge",
         "origin": "https://community.forum.test:47443",
         "username": "gruenerdaumen",
         "password": "Typed-Pass-4711!"
       }
+    },
+    {
+      "id": "login-after-fill",
+      "existing": "same",
+      "item": "login.forum",
+      "steps": [
+        {
+          "do": "fill",
+          "item": "login.forum"
+        },
+        {
+          "do": "click",
+          "css": "#loginbox input[type=\"submit\"]"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "none",
+        "opening": "none"
+      },
+      "note": "PassReach filled login.forum, the user submits: nothing new to save, no prompt (SCR-03 T-03 decision)."
+    },
+    {
+      "id": "login-locked",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "gruenerdaumen"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Typed-Pass-4711!"
+        },
+        {
+          "do": "click",
+          "css": "#loginbox input[type=\"submit\"]"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "opening": "badge",
+        "origin": "https://community.forum.test:47443",
+        "username": "gruenerdaumen",
+        "password": "Typed-Pass-4711!"
+      },
+      "vaultLocked": true,
+      "note": "Locked vault: the page observes the same badge; the popup asks to unlock first and then shows this prompt (SCR-03)."
     }
   ]
 }

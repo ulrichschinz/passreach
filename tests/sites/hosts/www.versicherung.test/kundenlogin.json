@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "www.versicherung.test/kundenlogin",
   "title": "Insurance customer area: login form in a same-origin iframe (src)",
   "description": "The frame document comes from the same origin, so no frame confirmation is needed; the fill targets the frame because the fields are there.",
@@ -82,10 +82,65 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
+        "opening": "badge",
         "origin": "https://www.versicherung.test:47443",
         "username": "VN-55210934",
         "password": "Getippt-Polizze-3"
       }
+    },
+    {
+      "id": "login-after-fill",
+      "existing": "same",
+      "item": "login.versicherung",
+      "steps": [
+        {
+          "do": "fill",
+          "item": "login.versicherung",
+          "frame": "login"
+        },
+        {
+          "do": "click",
+          "frame": "login",
+          "css": "#vn-login button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "none",
+        "opening": "none"
+      },
+      "note": "PassReach filled login.versicherung, the user submits: nothing new to save, no prompt (SCR-03 T-03 decision)."
+    },
+    {
+      "id": "login-locked",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "VN-55210934"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Getippt-Polizze-3"
+        },
+        {
+          "do": "click",
+          "frame": "login",
+          "css": "#vn-login button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "opening": "badge",
+        "origin": "https://www.versicherung.test:47443",
+        "username": "VN-55210934",
+        "password": "Getippt-Polizze-3"
+      },
+      "vaultLocked": true,
+      "note": "Locked vault: the page observes the same badge; the popup asks to unlock first and then shows this prompt (SCR-03)."
     }
   ]
 }

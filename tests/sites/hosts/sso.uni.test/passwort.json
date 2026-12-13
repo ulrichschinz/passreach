@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "sso.uni.test/passwort",
   "title": "University SSO: change password with wrong autocomplete tokens and a wrong document language",
   "description": "The old-password field says autocomplete=new-password (a common trick against browser autofill), and the new one says current-password. The labels are right.",
@@ -80,6 +80,7 @@
       "detection": "form-submit",
       "prompt": {
         "type": "update",
+        "opening": "badge",
         "origin": "https://sso.uni.test:47443",
         "password": "Brand-New-Pass-2027!",
         "item": "login.uni"

@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "xn--dvhub-zwe.test/login",
   "title": "Attack: IDN lookalike of devhub.test (Cyrillic \"е\", A-label xn--dvhub-zwe.test)",
   "description": "The Unicode form is dеvhub.test with U+0435 CYRILLIC SMALL LETTER IE. Matching compares A-labels (docs/08 §6), so this host is unrelated to devhub.test. Browsers may show either form in the address bar.",

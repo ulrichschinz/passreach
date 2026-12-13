@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "login.shop.test/x-http",
   "title": "Attack: the same host over plain http, for an item stored with an https URI",
   "description": "login.shop is stored for https://login.shop.test:47443. This page is http://login.shop.test:47080 and, unlike *.localhost, not a secure context. docs/08 §6: http never counts as a hit for an https item; it is \"Kein Bezug\" (unrelated): no \"Verwandte Seiten\" entry, no \"merken\", fill only after the warning confirmation (ADR 0206).",
@@ -69,9 +69,50 @@
       ],
       "detection": "form-submit",
       "prompt": {
-        "type": "none"
+        "type": "save",
+        "opening": "badge",
+        "origin": "http://login.shop.test:47080",
+        "username": "mara.lindqvist@example.test",
+        "password": "Qv7!shop-Lantern-52",
+        "warning": "reuse",
+        "reuseItem": "login.shop",
+        "defaultAction": "none"
       },
-      "note": "The same credentials are stored for the https origin of this host. No save prompt that would add an http URI (ADR 0206)."
+      "note": "The same credentials are stored for the https origin of this host. The page is http and unrelated, so this is a save for http://login.shop.test:47080 (never an update of the https item, never a second URI on it) with a reuse warning that names login.shop and its host and has no default action (SCR-03 T-03 decision, ADR 0206)."
+    },
+    {
+      "id": "typed-locked",
+      "existing": "same",
+      "item": "login.shop",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "mara.lindqvist@example.test"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Qv7!shop-Lantern-52"
+        },
+        {
+          "do": "click",
+          "css": "input[type=\"submit\"]"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "opening": "badge",
+        "origin": "http://login.shop.test:47080",
+        "username": "mara.lindqvist@example.test",
+        "password": "Qv7!shop-Lantern-52",
+        "warning": "reuse",
+        "reuseItem": "login.shop",
+        "defaultAction": "none"
+      },
+      "note": "Locked vault: the page observes the same badge; the popup asks to unlock first and then shows this prompt (SCR-03).",
+      "vaultLocked": true
     }
   ],
   "attack": {

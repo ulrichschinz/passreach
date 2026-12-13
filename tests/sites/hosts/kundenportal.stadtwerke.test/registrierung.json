@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "kundenportal.stadtwerke.test/registrierung",
   "title": "Stadtwerke: registration with customer number, meter number, postal code, e-mail, password + confirm; form has autocomplete=off",
   "kind": "form",
@@ -116,6 +116,7 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
+        "opening": "badge",
         "origin": "https://kundenportal.stadtwerke.test:47443",
         "username": "KD-7700123",
         "password": "Typed-Pass-4711!"

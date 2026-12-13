@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "www.bank.test/start",
   "title": "Nordufer Bank marketing page embedding the banking login in a cross-origin iframe",
   "kind": "form",
@@ -86,11 +86,66 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
+        "opening": "badge",
         "origin": "https://banking.bank.test:47443",
         "username": "77001234",
         "password": "Typed-Pass-4711!"
       },
       "note": "Saved for the frame origin, not for the top-level origin."
+    },
+    {
+      "id": "frame-login-after-fill",
+      "existing": "same",
+      "item": "login.bank",
+      "steps": [
+        {
+          "do": "fill",
+          "item": "login.bank",
+          "frame": "banking"
+        },
+        {
+          "do": "click",
+          "frame": "banking",
+          "css": "button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "none",
+        "opening": "none"
+      },
+      "note": "PassReach filled login.bank, the user submits: nothing new to save, no prompt (SCR-03 T-03 decision)."
+    },
+    {
+      "id": "frame-login-locked",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "77001234"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Typed-Pass-4711!"
+        },
+        {
+          "do": "click",
+          "frame": "banking",
+          "css": "button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "opening": "badge",
+        "origin": "https://banking.bank.test:47443",
+        "username": "77001234",
+        "password": "Typed-Pass-4711!"
+      },
+      "note": "Locked vault: the page observes the same badge; the popup asks to unlock first and then shows this prompt (SCR-03).",
+      "vaultLocked": true
     }
   ]
 }

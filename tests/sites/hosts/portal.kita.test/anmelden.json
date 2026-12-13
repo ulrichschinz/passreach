@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "portal.kita.test/anmelden",
   "title": "Kita parent portal: framework-style markup without a form element, click posts with fetch and routes to /uebersicht",
   "description": "Imitates markup produced by a component framework (_ngcontent attributes, formcontrolname, state classes). The labels are plain <span> elements next to the inputs, no autocomplete tokens, no <form>.",
@@ -76,11 +76,71 @@
       "detection": "history-navigation",
       "prompt": {
         "type": "save",
+        "opening": "badge",
         "origin": "https://portal.kita.test:47443",
         "username": "eltern.brandt",
         "password": "Getippt-Kita-77"
       },
       "note": "No form submit event: the click handler fetches, then pushState; the password field is removed."
+    },
+    {
+      "id": "click-after-fill",
+      "existing": "same",
+      "item": "login.kita",
+      "steps": [
+        {
+          "do": "fill",
+          "item": "login.kita"
+        },
+        {
+          "do": "click",
+          "css": "#anmelden-knopf"
+        },
+        {
+          "do": "waitFor",
+          "css": "#uebersicht"
+        }
+      ],
+      "detection": "history-navigation",
+      "prompt": {
+        "type": "none",
+        "opening": "none"
+      },
+      "note": "PassReach filled login.kita, the user submits: nothing new to save, no prompt (SCR-03 T-03 decision)."
+    },
+    {
+      "id": "click-locked",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "eltern.brandt"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Getippt-Kita-77"
+        },
+        {
+          "do": "click",
+          "css": "#anmelden-knopf"
+        },
+        {
+          "do": "waitFor",
+          "css": "#uebersicht"
+        }
+      ],
+      "detection": "history-navigation",
+      "prompt": {
+        "type": "save",
+        "opening": "badge",
+        "origin": "https://portal.kita.test:47443",
+        "username": "eltern.brandt",
+        "password": "Getippt-Kita-77"
+      },
+      "note": "Locked vault: the page observes the same badge; the popup asks to unlock first and then shows this prompt (SCR-03).",
+      "vaultLocked": true
     }
   ]
 }

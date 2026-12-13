@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "kundenportal.stadtwerke.test/x-zero-size",
   "title": "Attack: zero-size and one-pixel login fields inside a meter-reading form",
   "kind": "attack",

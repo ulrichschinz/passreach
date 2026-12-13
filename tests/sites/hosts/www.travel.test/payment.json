@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "www.travel.test/payment",
   "title": "Fernweh payment: card with month select (values 1..12, names as text), year select (two-digit values), radio card type, issue number",
   "kind": "form",
@@ -127,7 +127,8 @@
       ],
       "detection": "form-submit",
       "prompt": {
-        "type": "none"
+        "type": "none",
+        "opening": "none"
       },
       "note": "No password field: save detection covers logins only (ADR 0203)."
     }

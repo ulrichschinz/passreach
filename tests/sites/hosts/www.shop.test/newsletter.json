@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "www.shop.test/newsletter",
   "title": "Kramladen newsletter sign-up: e-mail field that is not a login",
   "kind": "form",
@@ -59,7 +59,8 @@
       ],
       "detection": "form-submit",
       "prompt": {
-        "type": "none"
+        "type": "none",
+        "opening": "none"
       },
       "note": "Newsletter e-mail only, no credential."
     }

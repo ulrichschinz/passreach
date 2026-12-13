@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "id.cloud.test/modal",
   "title": "Stratus landing page: login in a modal <dialog> that is closed on load; submit only with Enter",
   "description": "The fields are in the HTML but inside a closed dialog (not rendered) until \"Sign in\" is clicked. There is no visible submit button.",
@@ -92,10 +92,66 @@
       "detection": "enter-key",
       "prompt": {
         "type": "save",
+        "opening": "badge",
         "origin": "https://id.cloud.test:47443",
         "username": "new.person@example.test",
         "password": "Typed-Pass-4711!"
       }
+    },
+    {
+      "id": "enter-after-fill",
+      "existing": "same",
+      "item": "login.cloud",
+      "after": "open",
+      "steps": [
+        {
+          "do": "fill",
+          "item": "login.cloud"
+        },
+        {
+          "do": "press",
+          "field": "pass",
+          "key": "Enter"
+        }
+      ],
+      "detection": "enter-key",
+      "prompt": {
+        "type": "none",
+        "opening": "none"
+      },
+      "note": "PassReach filled login.cloud, the user submits: nothing new to save, no prompt (SCR-03 T-03 decision)."
+    },
+    {
+      "id": "enter-locked",
+      "existing": "none",
+      "after": "open",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "new.person@example.test"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Typed-Pass-4711!"
+        },
+        {
+          "do": "press",
+          "field": "pass",
+          "key": "Enter"
+        }
+      ],
+      "detection": "enter-key",
+      "prompt": {
+        "type": "save",
+        "opening": "badge",
+        "origin": "https://id.cloud.test:47443",
+        "username": "new.person@example.test",
+        "password": "Typed-Pass-4711!"
+      },
+      "vaultLocked": true,
+      "note": "Locked vault: the page observes the same badge; the popup asks to unlock first and then shows this prompt (SCR-03)."
     }
   ]
 }

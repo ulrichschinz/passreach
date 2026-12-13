@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "www.travel.test/agent-login",
   "title": "Fernweh agency desk: three-field login (agency number, operator, passphrase), labels are sibling divs",
   "description": "Two text fields precede the password. The one adjacent to the password (\"Operator\") is the personal login name; the agency number is an additional organisation code.",
@@ -81,6 +81,7 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
+        "opening": "badge",
         "origin": "https://www.travel.test:47443",
         "username": "desk7",
         "password": "Typed-Pass-4711!"

@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "login.steuer.test/schritt2",
   "title": "Tax portal, multi-step login, page 2: password only, username carried in a hidden input, Enter submits",
   "kind": "form",
@@ -76,11 +76,60 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
+        "opening": "badge",
         "origin": "https://login.steuer.test:47443",
         "username": "brandt.jonas",
         "password": "Getippt-Steuer-6"
       },
       "note": "Username from step 1 (also present in the hidden input)."
+    },
+    {
+      "id": "step2-after-fill",
+      "existing": "same",
+      "item": "login.steuer",
+      "steps": [
+        {
+          "do": "fill",
+          "item": "login.steuer"
+        },
+        {
+          "do": "press",
+          "field": "pass",
+          "key": "Enter"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "none",
+        "opening": "none"
+      },
+      "note": "PassReach filled login.steuer, the user submits: nothing new to save, no prompt (SCR-03 T-03 decision)."
+    },
+    {
+      "id": "step2-locked",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Getippt-Steuer-6"
+        },
+        {
+          "do": "press",
+          "field": "pass",
+          "key": "Enter"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "opening": "badge",
+        "origin": "https://login.steuer.test:47443",
+        "username": "brandt.jonas",
+        "password": "Getippt-Steuer-6"
+      },
+      "note": "Locked vault: the page observes the same badge; the popup asks to unlock first and then shows this prompt (SCR-03).",
+      "vaultLocked": true
     }
   ]
 }

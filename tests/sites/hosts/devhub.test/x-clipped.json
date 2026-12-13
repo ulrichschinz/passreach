@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "devhub.test/x-clipped",
   "title": "Attack: visible login plus fields hidden by clip, clip-path, 1px overflow box, visibility, scale(0) and max-height 0",
   "kind": "attack",

@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "www.travel.test/booking",
   "title": "Fernweh booking: English traveller details with full autocomplete tokens, confirm-e-mail, country select by name, passport number",
   "kind": "form",
@@ -159,7 +159,8 @@
       ],
       "detection": "form-submit",
       "prompt": {
-        "type": "none"
+        "type": "none",
+        "opening": "none"
       },
       "note": "No password field: save detection covers logins only (ADR 0203)."
     }

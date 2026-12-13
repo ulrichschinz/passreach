@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "community.forum.test/register",
   "title": "Gartenforum: registration with honeypots (display:none e-mail, off-screen homepage and password) and a spam question",
   "kind": "form",
@@ -125,6 +125,7 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
+        "opening": "badge",
         "origin": "https://community.forum.test:47443",
         "username": "gruenerdaumen",
         "password": "Typed-Pass-4711!"

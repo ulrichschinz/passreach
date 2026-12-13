@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "login.shop.test/registrieren",
   "title": "Kramladen: registration with password confirmation (German)",
   "kind": "form",
@@ -130,6 +130,7 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
+        "opening": "badge",
         "origin": "https://login.shop.test:47443",
         "username": "neu.kundin@example.test",
         "password": "Typed-Pass-4711!"

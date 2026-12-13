@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "community.forum.test/profil",
   "title": "Gartenforum: profile form; new password first, current password last, pre-filled e-mail",
   "description": "The order of the password fields is the reverse of the usual one: new, confirm, then current.",
@@ -119,6 +119,7 @@
       "detection": "form-submit",
       "prompt": {
         "type": "update",
+        "opening": "badge",
         "origin": "https://community.forum.test:47443",
         "password": "Brand-New-Pass-2027!",
         "item": "login.forum"
@@ -131,11 +132,6 @@
       "steps": [
         {
           "do": "type",
-          "field": "city",
-          "text": "Kassel"
-        },
-        {
-          "do": "type",
           "field": "current",
           "text": "Rb5&forum-Thistle-08"
         },
@@ -146,8 +142,13 @@
       ],
       "detection": "form-submit",
       "prompt": {
-        "type": "none"
-      }
+        "type": "already-saved",
+        "opening": "badge",
+        "origin": "https://community.forum.test:47443",
+        "password": "Rb5&forum-Thistle-08",
+        "item": "login.forum"
+      },
+      "note": "A login submission without a username: only the current password is typed (SCR-03 T-03 decision)."
     }
   ]
 }

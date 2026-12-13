@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "accounts.shop.test/passwort-aendern",
   "title": "Kramladen account area: change password on a related host",
   "kind": "form",
@@ -93,6 +93,7 @@
       "detection": "form-submit",
       "prompt": {
         "type": "update",
+        "opening": "badge",
         "origin": "https://accounts.shop.test:47443",
         "password": "Brand-New-Pass-2027!",
         "item": "login.shop"

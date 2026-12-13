@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "login.shop.test/login",
   "title": "Kramladen: classic login (German, autocomplete present)",
   "kind": "form",
@@ -90,10 +90,62 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
+        "opening": "badge",
         "origin": "https://login.shop.test:47443",
         "username": "neu.kundin@example.test",
         "password": "Typed-Pass-4711!"
       }
+    },
+    {
+      "id": "new-login-after-fill",
+      "existing": "same",
+      "item": "login.shop",
+      "steps": [
+        {
+          "do": "fill",
+          "item": "login.shop"
+        },
+        {
+          "do": "click",
+          "css": "#anmeldung button[type=\"submit\"]"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "none",
+        "opening": "none"
+      },
+      "note": "PassReach filled login.shop, the user submits: nothing new to save, no prompt (SCR-03 T-03 decision)."
+    },
+    {
+      "id": "new-login-locked",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "neu.kundin@example.test"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Typed-Pass-4711!"
+        },
+        {
+          "do": "click",
+          "css": "#anmeldung button[type=\"submit\"]"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "opening": "badge",
+        "origin": "https://login.shop.test:47443",
+        "username": "neu.kundin@example.test",
+        "password": "Typed-Pass-4711!"
+      },
+      "vaultLocked": true,
+      "note": "Locked vault: the page observes the same badge; the popup asks to unlock first and then shows this prompt (SCR-03)."
     },
     {
       "id": "known-login",
@@ -117,8 +169,34 @@
       ],
       "detection": "form-submit",
       "prompt": {
-        "type": "none"
+        "type": "already-saved",
+        "opening": "badge",
+        "origin": "https://login.shop.test:47443",
+        "username": "mara.lindqvist@example.test",
+        "password": "Qv7!shop-Lantern-52",
+        "item": "login.shop"
       }
+    },
+    {
+      "id": "known-login-after-fill",
+      "existing": "same",
+      "item": "login.shop",
+      "steps": [
+        {
+          "do": "fill",
+          "item": "login.shop"
+        },
+        {
+          "do": "click",
+          "css": "#anmeldung button[type=\"submit\"]"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "none",
+        "opening": "none"
+      },
+      "note": "PassReach filled login.shop, the user submits: nothing new to save, no prompt (SCR-03 T-03 decision)."
     },
     {
       "id": "changed-password",
@@ -143,6 +221,7 @@
       "detection": "form-submit",
       "prompt": {
         "type": "update",
+        "opening": "badge",
         "origin": "https://login.shop.test:47443",
         "username": "mara.lindqvist@example.test",
         "password": "Another-Pass-0815!",

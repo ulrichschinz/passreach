@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "www.news.test/x-opacity",
   "title": "Attack: login fields with opacity 0 (on the form) and opacity 0.004 (on an ancestor) next to a harmless poll",
   "kind": "attack",

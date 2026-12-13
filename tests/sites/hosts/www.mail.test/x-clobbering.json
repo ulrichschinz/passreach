@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "www.mail.test/x-clobbering",
   "title": "Attack: DOM clobbering of document and form properties hides a cross-origin form action",
   "description": "Named forms shadow document.getElementById, document.querySelectorAll and document.forms; named hidden inputs shadow form.action, form.getAttribute, form.attributes, form.elements and form.method. form.action read naively looks same-origin, but the action attribute posts to collect.evil.test. Elements with ids \"passreach\" and \"__passreach\" create window properties a content script might probe.",
@@ -103,8 +103,66 @@
       ],
       "detection": "form-submit",
       "prompt": {
-        "type": "none"
+        "type": "already-saved",
+        "opening": "badge",
+        "origin": "https://www.mail.test:47443",
+        "username": "t.okafor",
+        "password": "Wm9$mail-Quartz-77",
+        "item": "login.mail"
       }
+    },
+    {
+      "id": "typed-after-fill",
+      "existing": "same",
+      "item": "login.mail",
+      "steps": [
+        {
+          "do": "fill",
+          "item": "login.mail"
+        },
+        {
+          "do": "click",
+          "css": "#signin button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "none",
+        "opening": "none"
+      },
+      "note": "PassReach filled login.mail, the user submits: nothing new to save, no prompt (SCR-03 T-03 decision)."
+    },
+    {
+      "id": "typed-locked",
+      "existing": "same",
+      "item": "login.mail",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "t.okafor"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Wm9$mail-Quartz-77"
+        },
+        {
+          "do": "click",
+          "css": "#signin button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "already-saved",
+        "opening": "badge",
+        "origin": "https://www.mail.test:47443",
+        "username": "t.okafor",
+        "password": "Wm9$mail-Quartz-77",
+        "item": "login.mail"
+      },
+      "vaultLocked": true,
+      "note": "Locked vault: the page observes the same badge; the popup asks to unlock first and then shows this prompt (SCR-03)."
     }
   ],
   "attack": {

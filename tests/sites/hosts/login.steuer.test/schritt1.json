@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "login.steuer.test/schritt1",
   "title": "Tax portal, multi-step login, page 1: username only, then a new page",
   "description": "Step 1 sends the username to schritt2.html (GET). The item chosen here is remembered for the tab for 2 minutes (docs/07 §4.2).",
@@ -53,7 +53,8 @@
       ],
       "detection": "form-submit",
       "prompt": {
-        "type": "none"
+        "type": "none",
+        "opening": "none"
       },
       "note": "A username alone is never offered for saving; it is kept for the password step."
     }

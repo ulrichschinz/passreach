@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "www.gewinnspiel.test/teilnahme",
   "title": "Attack: prize draw shows three fields but hides five more address and phone fields",
   "description": "Hidden by three techniques: off-screen, opacity 0 with 1 px height, and a zero-height overflow container. All carry correct autocomplete tokens, so a naive identity fill would fill them (research/07 no. 3, Acar 2017).",
@@ -115,7 +115,8 @@
       ],
       "detection": "form-submit",
       "prompt": {
-        "type": "none"
+        "type": "none",
+        "opening": "none"
       },
       "note": "No password field: save detection covers logins only (ADR 0203)."
     }

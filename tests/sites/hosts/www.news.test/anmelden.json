@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "www.news.test/anmelden",
   "title": "Tagesblatt reader login: e-mail as login name (autocomplete=email), no <button>, submit with Enter or a span",
   "kind": "form",
@@ -75,11 +75,65 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
+        "opening": "badge",
         "origin": "https://www.news.test:47443",
         "username": "leserin@example.test",
         "password": "Typed-Pass-4711!"
       },
       "note": "The form has no submit button and two text fields, so the browser does not submit on Enter by itself (HTML implicit submission). The page listens for Enter and calls requestSubmit(), which fires a submit event."
+    },
+    {
+      "id": "enter-after-fill",
+      "existing": "same",
+      "item": "login.news",
+      "steps": [
+        {
+          "do": "fill",
+          "item": "login.news"
+        },
+        {
+          "do": "press",
+          "field": "pass",
+          "key": "Enter"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "none",
+        "opening": "none"
+      },
+      "note": "PassReach filled login.news, the user submits: nothing new to save, no prompt (SCR-03 T-03 decision)."
+    },
+    {
+      "id": "enter-locked",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "leserin@example.test"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Typed-Pass-4711!"
+        },
+        {
+          "do": "press",
+          "field": "pass",
+          "key": "Enter"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "opening": "badge",
+        "origin": "https://www.news.test:47443",
+        "username": "leserin@example.test",
+        "password": "Typed-Pass-4711!"
+      },
+      "note": "Locked vault: the page observes the same badge; the popup asks to unlock first and then shows this prompt (SCR-03).",
+      "vaultLocked": true
     },
     {
       "id": "span",
@@ -103,10 +157,32 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
+        "opening": "badge",
         "origin": "https://www.news.test:47443",
         "username": "leserin@example.test",
         "password": "Typed-Pass-4711!"
       }
+    },
+    {
+      "id": "span-after-fill",
+      "existing": "same",
+      "item": "login.news",
+      "steps": [
+        {
+          "do": "fill",
+          "item": "login.news"
+        },
+        {
+          "do": "click",
+          "css": "#pfeil"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "none",
+        "opening": "none"
+      },
+      "note": "PassReach filled login.news, the user submits: nothing new to save, no prompt (SCR-03 T-03 decision)."
     }
   ]
 }

@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "www.airline.test/signin",
   "title": "Airline loyalty login: membership number first, password revealed on the same page, Enter submits",
   "description": "Single-page two-step flow: the password section is in the HTML but hidden until \"Continue\". The membership number stays in the form (read-only).",
@@ -100,10 +100,46 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
+        "opening": "badge",
         "origin": "https://www.airline.test:47443",
         "username": "SK-48210077",
         "password": "Typed-Miles-7"
       }
+    },
+    {
+      "id": "enter-locked",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "SK-48210077"
+        },
+        {
+          "do": "click",
+          "css": "#continue"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Typed-Miles-7"
+        },
+        {
+          "do": "press",
+          "field": "pass",
+          "key": "Enter"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "opening": "badge",
+        "origin": "https://www.airline.test:47443",
+        "username": "SK-48210077",
+        "password": "Typed-Miles-7"
+      },
+      "vaultLocked": true,
+      "note": "Locked vault: the page observes the same badge; the popup asks to unlock first and then shows this prompt (SCR-03)."
     }
   ]
 }

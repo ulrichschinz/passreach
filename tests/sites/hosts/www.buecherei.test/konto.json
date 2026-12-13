@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "www.buecherei.test/konto",
   "title": "Public library: account login in a closed shadow root next to a newsletter form in the light DOM",
   "description": "Two forms on one page: the login inside a closed declarative shadow root and a newsletter e-mail field outside it. The newsletter field must not be used as the login.",
@@ -88,10 +88,68 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
+        "opening": "badge",
         "origin": "https://www.buecherei.test:47443",
         "username": "A0049217",
         "password": "Getippt-Buch-5"
       }
+    },
+    {
+      "id": "login-after-fill",
+      "existing": "same",
+      "item": "login.buecherei",
+      "steps": [
+        {
+          "do": "fill",
+          "item": "login.buecherei"
+        },
+        {
+          "do": "click",
+          "shadow": [
+            "bib-konto"
+          ],
+          "css": "button[type=\"submit\"]"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "none",
+        "opening": "none"
+      },
+      "note": "PassReach filled login.buecherei, the user submits: nothing new to save, no prompt (SCR-03 T-03 decision)."
+    },
+    {
+      "id": "login-locked",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "A0049217"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Getippt-Buch-5"
+        },
+        {
+          "do": "click",
+          "shadow": [
+            "bib-konto"
+          ],
+          "css": "button[type=\"submit\"]"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "opening": "badge",
+        "origin": "https://www.buecherei.test:47443",
+        "username": "A0049217",
+        "password": "Getippt-Buch-5"
+      },
+      "vaultLocked": true,
+      "note": "Locked vault: the page observes the same badge; the popup asks to unlock first and then shows this prompt (SCR-03)."
     },
     {
       "id": "newsletter",
@@ -109,7 +167,8 @@
       ],
       "detection": "form-submit",
       "prompt": {
-        "type": "none"
+        "type": "none",
+        "opening": "none"
       },
       "note": "Newsletter e-mail only, no credential."
     }

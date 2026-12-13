@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "banking.bank.test/pin-aendern",
   "title": "Nordufer Bank: change PIN, table layout, three bare password fields",
   "kind": "form",
@@ -79,6 +79,7 @@
       "detection": "form-submit",
       "prompt": {
         "type": "update",
+        "opening": "badge",
         "origin": "https://banking.bank.test:47443",
         "password": "Brand-New-Pass-2027!",
         "item": "login.bank"

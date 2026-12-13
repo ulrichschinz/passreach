@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "devhub.test/join",
   "title": "DevHub: terminal-style sign-up, inputs identified only by aria-label, e-mail and a separate username, one password without confirmation",
   "description": "Order: e-mail, password, username. The username comes after the password. Both e-mail and username can be used to sign in; the dedicated username is the one to save.",
@@ -93,6 +93,7 @@
       "detection": "fetch",
       "prompt": {
         "type": "save",
+        "opening": "badge",
         "origin": "https://devhub.test:47443",
         "username": "new-person",
         "password": "Typed-Pass-4711!"

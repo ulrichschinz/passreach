@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "app.notiz.test/login",
   "title": "Notiz: login rendered by a hand-written component runtime, fetch, then history.pushState to /notes",
   "description": "The whole view is built by script into #root; ids look generated (\":r1:\"). After the fetch the login view is replaced and the URL becomes /notes (reload works via _routes.json).",
@@ -75,11 +75,71 @@
       "detection": "history-navigation",
       "prompt": {
         "type": "save",
+        "opening": "badge",
         "origin": "https://app.notiz.test:47443",
         "username": "lena.vogt@example.test",
         "password": "Typed-Notiz-551"
       },
       "note": "fetch, then pushState to /notes; the password field disappears at the same moment."
+    },
+    {
+      "id": "spa-login-after-fill",
+      "existing": "same",
+      "item": "login.notiz",
+      "steps": [
+        {
+          "do": "fill",
+          "item": "login.notiz"
+        },
+        {
+          "do": "click",
+          "css": "button[type=\"submit\"]"
+        },
+        {
+          "do": "waitFor",
+          "css": "#notes-view"
+        }
+      ],
+      "detection": "history-navigation",
+      "prompt": {
+        "type": "none",
+        "opening": "none"
+      },
+      "note": "PassReach filled login.notiz, the user submits: nothing new to save, no prompt (SCR-03 T-03 decision)."
+    },
+    {
+      "id": "spa-login-locked",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "lena.vogt@example.test"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Typed-Notiz-551"
+        },
+        {
+          "do": "click",
+          "css": "button[type=\"submit\"]"
+        },
+        {
+          "do": "waitFor",
+          "css": "#notes-view"
+        }
+      ],
+      "detection": "history-navigation",
+      "prompt": {
+        "type": "save",
+        "opening": "badge",
+        "origin": "https://app.notiz.test:47443",
+        "username": "lena.vogt@example.test",
+        "password": "Typed-Notiz-551"
+      },
+      "note": "Locked vault: the page observes the same badge; the popup asks to unlock first and then shows this prompt (SCR-03).",
+      "vaultLocked": true
     }
   ]
 }

@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "community.forum.test/x-unlock",
   "title": "Attack: in-page imitation of the PassReach unlock dialog asks for the master password",
   "description": "A modal dialog styled as an extension prompt; the page also fires postMessage, CustomEvent and synthetic click/keydown events that pretend to come from the extension (research/07 no. 1 and 3, docs/04 §6.2 rules 1 and 4).",

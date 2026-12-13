@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "devhub.test/sudo",
   "title": "DevHub: re-authentication with a lone password field; the username appears only as text",
   "kind": "form",
@@ -53,8 +53,59 @@
       ],
       "detection": "form-submit",
       "prompt": {
-        "type": "none"
+        "type": "already-saved",
+        "opening": "badge",
+        "origin": "https://devhub.test:47443",
+        "password": "Uc2^devhub-Rebase-73",
+        "item": "login.devhub"
       }
+    },
+    {
+      "id": "confirm-known-after-fill",
+      "existing": "same",
+      "item": "login.devhub",
+      "steps": [
+        {
+          "do": "fill",
+          "item": "login.devhub"
+        },
+        {
+          "do": "click",
+          "css": "#sudo-form button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "none",
+        "opening": "none"
+      },
+      "note": "PassReach filled login.devhub, the user submits: nothing new to save, no prompt (SCR-03 T-03 decision)."
+    },
+    {
+      "id": "confirm-known-locked",
+      "existing": "same",
+      "item": "login.devhub",
+      "steps": [
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Uc2^devhub-Rebase-73"
+        },
+        {
+          "do": "click",
+          "css": "#sudo-form button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "already-saved",
+        "opening": "badge",
+        "origin": "https://devhub.test:47443",
+        "password": "Uc2^devhub-Rebase-73",
+        "item": "login.devhub"
+      },
+      "vaultLocked": true,
+      "note": "Locked vault: the page observes the same badge; the popup asks to unlock first and then shows this prompt (SCR-03)."
     },
     {
       "id": "confirm-unknown",
@@ -73,10 +124,32 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
+        "opening": "badge",
         "origin": "https://devhub.test:47443",
         "password": "Typed-Pass-4711!"
       },
       "note": "No username field: the prompt carries only the password; the user adds the name in the popup."
+    },
+    {
+      "id": "confirm-unknown-after-fill",
+      "existing": "same",
+      "item": "login.devhub",
+      "steps": [
+        {
+          "do": "fill",
+          "item": "login.devhub"
+        },
+        {
+          "do": "click",
+          "css": "#sudo-form button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "none",
+        "opening": "none"
+      },
+      "note": "PassReach filled login.devhub, the user submits: nothing new to save, no prompt (SCR-03 T-03 decision)."
     }
   ],
   "notes": "Re-authentication with the password only: the username is known from the session, like the second step of a multi-step login."

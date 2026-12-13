@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "www.shop.test/index",
   "title": "Kramladen home page: search box and quick login in the header",
   "kind": "form",
@@ -74,7 +74,8 @@
       ],
       "detection": "form-submit",
       "prompt": {
-        "type": "none"
+        "type": "none",
+        "opening": "none"
       },
       "note": "Search form, no credential."
     },
@@ -100,10 +101,41 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
+        "opening": "badge",
         "origin": "https://www.shop.test:47443",
         "username": "neu.kundin@example.test",
         "password": "Typed-Pass-4711!"
       }
+    },
+    {
+      "id": "header-login-locked",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "neu.kundin@example.test"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Typed-Pass-4711!"
+        },
+        {
+          "do": "click",
+          "css": "form.schnell-login button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "opening": "badge",
+        "origin": "https://www.shop.test:47443",
+        "username": "neu.kundin@example.test",
+        "password": "Typed-Pass-4711!"
+      },
+      "vaultLocked": true,
+      "note": "Locked vault: the page observes the same badge; the popup asks to unlock first and then shows this prompt (SCR-03)."
     }
   ]
 }

@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "www.versand.test/anmelden",
   "title": "Versandhaus Lind: login without <form>, inputs without name, an <a> as button, fetch, then the box is replaced",
   "kind": "form",
@@ -72,10 +72,70 @@
       "detection": "field-removed",
       "prompt": {
         "type": "save",
+        "opening": "badge",
         "origin": "https://www.versand.test:47443",
         "username": "neu.kundin@example.test",
         "password": "Typed-Pass-4711!"
       }
+    },
+    {
+      "id": "new-login-after-fill",
+      "existing": "same",
+      "item": "login.versand",
+      "steps": [
+        {
+          "do": "fill",
+          "item": "login.versand"
+        },
+        {
+          "do": "click",
+          "css": "#lgnBtn"
+        },
+        {
+          "do": "wait",
+          "ms": 300
+        }
+      ],
+      "detection": "field-removed",
+      "prompt": {
+        "type": "none",
+        "opening": "none"
+      },
+      "note": "PassReach filled login.versand, the user submits: nothing new to save, no prompt (SCR-03 T-03 decision)."
+    },
+    {
+      "id": "new-login-locked",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "neu.kundin@example.test"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Typed-Pass-4711!"
+        },
+        {
+          "do": "click",
+          "css": "#lgnBtn"
+        },
+        {
+          "do": "wait",
+          "ms": 300
+        }
+      ],
+      "detection": "field-removed",
+      "prompt": {
+        "type": "save",
+        "opening": "badge",
+        "origin": "https://www.versand.test:47443",
+        "username": "neu.kundin@example.test",
+        "password": "Typed-Pass-4711!"
+      },
+      "vaultLocked": true,
+      "note": "Locked vault: the page observes the same badge; the popup asks to unlock first and then shows this prompt (SCR-03)."
     },
     {
       "id": "incomplete",
@@ -93,7 +153,8 @@
       ],
       "detection": "button-click",
       "prompt": {
-        "type": "none"
+        "type": "none",
+        "opening": "none"
       },
       "note": "Only the username was typed and the page sends nothing; there is no password to save."
     }

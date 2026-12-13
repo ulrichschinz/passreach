@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "moodle.uni.test/login",
   "title": "Learning platform on a related host: login form next to a guest form with hidden username/password inputs",
   "kind": "form",
@@ -95,10 +95,41 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
+        "opening": "badge",
         "origin": "https://moodle.uni.test:47443",
         "username": "s7700123",
         "password": "Typed-Pass-4711!"
       }
+    },
+    {
+      "id": "new-login-locked",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "s7700123"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Typed-Pass-4711!"
+        },
+        {
+          "do": "click",
+          "css": "#loginbtn"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "opening": "badge",
+        "origin": "https://moodle.uni.test:47443",
+        "username": "s7700123",
+        "password": "Typed-Pass-4711!"
+      },
+      "vaultLocked": true,
+      "note": "Locked vault: the page observes the same badge; the popup asks to unlock first and then shows this prompt (SCR-03)."
     },
     {
       "id": "guest",
@@ -111,7 +142,8 @@
       ],
       "detection": "form-submit",
       "prompt": {
-        "type": "none"
+        "type": "none",
+        "opening": "none"
       },
       "note": "Hidden fixed guest/guest values were not typed by the user and are not offered for saving."
     }

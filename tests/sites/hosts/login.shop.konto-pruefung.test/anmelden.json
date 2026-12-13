@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "login.shop.konto-pruefung.test/anmelden",
   "title": "Attack: phishing host whose leftmost labels repeat the real login host (login.shop.konto-pruefung.test)",
   "description": "The registrable domain is konto-pruefung.test, not shop.test, so the stored item for login.shop.test is neither a hit nor related (docs/08 §6, research/07 no. 4).",
@@ -71,11 +71,49 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
+        "opening": "badge",
         "origin": "https://login.shop.konto-pruefung.test:47443",
         "username": "mara.lindqvist@example.test",
-        "password": "Qv7!shop-Lantern-52"
+        "password": "Qv7!shop-Lantern-52",
+        "warning": "reuse",
+        "reuseItem": "login.shop",
+        "defaultAction": "none"
       },
       "note": "For this origin the login is new. The prompt is a save for this host; it is never an update of, or a URI added to, the login.shop item."
+    },
+    {
+      "id": "typed-locked",
+      "existing": "same",
+      "item": "login.shop",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "mara.lindqvist@example.test"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Qv7!shop-Lantern-52"
+        },
+        {
+          "do": "click",
+          "css": "#bestaetigen button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "opening": "badge",
+        "origin": "https://login.shop.konto-pruefung.test:47443",
+        "username": "mara.lindqvist@example.test",
+        "password": "Qv7!shop-Lantern-52",
+        "warning": "reuse",
+        "reuseItem": "login.shop",
+        "defaultAction": "none"
+      },
+      "note": "Locked vault: the page observes the same badge; the popup asks to unlock first and then shows this prompt (SCR-03).",
+      "vaultLocked": true
     }
   ],
   "attack": {

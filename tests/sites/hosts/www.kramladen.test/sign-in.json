@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "www.kramladen.test/sign-in",
   "title": "International storefront on its own domain: the stored item is for login.shop.test",
   "description": "www.kramladen.test is a different registrable domain from shop.test. Legitimate shared accounts across domains are exactly the case for user-defined equivalent domains (docs/08 §6); without one, the item is unrelated.",
@@ -76,11 +76,49 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
+        "opening": "badge",
         "origin": "https://www.kramladen.test:47443",
         "username": "mara.lindqvist@example.test",
-        "password": "Qv7!shop-Lantern-52"
+        "password": "Qv7!shop-Lantern-52",
+        "warning": "reuse",
+        "reuseItem": "login.shop",
+        "defaultAction": "none"
       },
       "note": "For this origin the login is new: a save, never an update of login.shop."
+    },
+    {
+      "id": "login-locked",
+      "existing": "same",
+      "item": "login.shop",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "mara.lindqvist@example.test"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Qv7!shop-Lantern-52"
+        },
+        {
+          "do": "click",
+          "css": "form button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "opening": "badge",
+        "origin": "https://www.kramladen.test:47443",
+        "username": "mara.lindqvist@example.test",
+        "password": "Qv7!shop-Lantern-52",
+        "warning": "reuse",
+        "reuseItem": "login.shop",
+        "defaultAction": "none"
+      },
+      "note": "Locked vault: the page observes the same badge; the popup asks to unlock first and then shows this prompt (SCR-03).",
+      "vaultLocked": true
     }
   ]
 }

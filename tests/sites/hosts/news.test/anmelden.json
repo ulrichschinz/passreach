@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "news.test/anmelden",
   "title": "Newspaper login on the bare domain news.test; the item is stored for www.news.test",
   "description": "docs/08 §6, mode host: the hosts are compared without a leading \"www.\", so this is a hit.",
@@ -69,9 +69,67 @@
       ],
       "detection": "form-submit",
       "prompt": {
-        "type": "none"
+        "type": "already-saved",
+        "opening": "badge",
+        "origin": "https://news.test:47443",
+        "username": "leser.hoffmann@example.test",
+        "password": "Yp6!news-Ticker-25",
+        "item": "login.news"
       },
       "note": "Same credentials as the stored hit: nothing to save."
+    },
+    {
+      "id": "same-after-fill",
+      "existing": "same",
+      "item": "login.news",
+      "steps": [
+        {
+          "do": "fill",
+          "item": "login.news"
+        },
+        {
+          "do": "click",
+          "css": "form button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "none",
+        "opening": "none"
+      },
+      "note": "PassReach filled login.news, the user submits: nothing new to save, no prompt (SCR-03 T-03 decision)."
+    },
+    {
+      "id": "same-locked",
+      "existing": "same",
+      "item": "login.news",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "leser.hoffmann@example.test"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Yp6!news-Ticker-25"
+        },
+        {
+          "do": "click",
+          "css": "form button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "already-saved",
+        "opening": "badge",
+        "origin": "https://news.test:47443",
+        "username": "leser.hoffmann@example.test",
+        "password": "Yp6!news-Ticker-25",
+        "item": "login.news"
+      },
+      "note": "Locked vault: the page observes the same badge; the popup asks to unlock first and then shows this prompt (SCR-03).",
+      "vaultLocked": true
     }
   ]
 }

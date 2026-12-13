@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "termine.praxis.test/code",
   "title": "Doctor's practice: six-digit SMS code in one field identified only by its placeholder; the stored item has no TOTP secret",
   "kind": "form",
@@ -52,7 +52,8 @@
       ],
       "detection": "form-submit",
       "prompt": {
-        "type": "none"
+        "type": "none",
+        "opening": "none"
       },
       "note": "Only a one-time code is submitted; codes are never offered for saving (ADR 0203)."
     }

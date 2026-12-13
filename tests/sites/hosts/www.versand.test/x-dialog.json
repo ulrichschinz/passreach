@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "www.versand.test/x-dialog",
   "title": "Attack: invisible modal dialog in the top layer with its own login fields exactly above the visible ones",
   "description": "The visible form is inert behind a modal dialog with opacity 0. Focus and clicks land in the invisible dialog fields. What the user sees and what receives input differ.",

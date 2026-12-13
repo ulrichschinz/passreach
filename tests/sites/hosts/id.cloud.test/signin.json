@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "id.cloud.test/signin",
   "title": "Stratus: three-step sign-in in one document (e-mail, then password, then six code boxes), later steps hidden until reached",
   "description": "All fields are in the served HTML, but steps 2 and 3 are hidden (hidden attribute) until the previous step was submitted. Nothing may be filled into a hidden step.",
@@ -194,11 +194,50 @@
       "detection": "fetch",
       "prompt": {
         "type": "save",
+        "opening": "badge",
         "origin": "https://id.cloud.test:47443",
         "username": "new.person@example.test",
         "password": "Typed-Pass-4711!"
       },
       "note": "The password step is submitted with fetch and the field is hidden afterwards."
+    },
+    {
+      "id": "through-step2-locked",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "new.person@example.test"
+        },
+        {
+          "do": "click",
+          "css": "#next1"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Typed-Pass-4711!"
+        },
+        {
+          "do": "click",
+          "css": "#next2"
+        },
+        {
+          "do": "wait",
+          "ms": 300
+        }
+      ],
+      "detection": "fetch",
+      "prompt": {
+        "type": "save",
+        "opening": "badge",
+        "origin": "https://id.cloud.test:47443",
+        "username": "new.person@example.test",
+        "password": "Typed-Pass-4711!"
+      },
+      "note": "Locked vault: the page observes the same badge; the popup asks to unlock first and then shows this prompt (SCR-03).",
+      "vaultLocked": true
     }
   ]
 }

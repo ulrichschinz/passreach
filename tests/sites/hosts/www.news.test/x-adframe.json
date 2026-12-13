@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "www.news.test/x-adframe",
   "title": "Attack: cross-origin ad frame on a news article asks for the newspaper login",
   "description": "The top document (www.news.test) is a hit for login.news and has its own header login. The ad iframe from ads.werbering.test carries a second login form labelled with the newspaper name (research/07 no. 2, Flashpoint 2023).",

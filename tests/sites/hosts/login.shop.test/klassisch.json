@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "login.shop.test/klassisch",
   "title": "https login page whose form posts to plain http on the same host",
   "description": "The page is a hit for login.shop, but the submission target is http://login.shop.test:47080: the password would travel unencrypted. docs/08 §6 'Füllen auf http nur mit Warnung' applies to the submission target too (SCR-02 rule 5, ADR 0205). Chromium additionally shows its own insecure-form warning when the form is sent.",
@@ -41,8 +41,34 @@
         { "do": "click", "css": "#alt button" }
       ],
       "detection": "form-submit",
-      "prompt": { "type": "none" },
-      "note": "Same credentials as stored. The browser may interrupt with its own insecure-form warning before anything is sent."
+      "prompt": { "type": "already-saved", "opening": "badge", "origin": "https://login.shop.test:47443", "username": "mara.lindqvist@example.test", "password": "Qv7!shop-Lantern-52", "item": "login.shop" },
+      "note": "Typed credentials equal to the Match item: \"already saved\" (SCR-03 T-03 decision). The browser may interrupt with its own insecure-form warning before anything is sent."
+    },
+    {
+      "id": "typed-after-fill",
+      "existing": "same",
+      "item": "login.shop",
+      "steps": [
+        { "do": "fill", "item": "login.shop" },
+        { "do": "click", "css": "#alt button" }
+      ],
+      "detection": "form-submit",
+      "prompt": { "type": "none", "opening": "none" },
+      "note": "PassReach filled login.shop, the user submits: nothing new to save, no prompt (SCR-03 T-03 decision)."
+    },
+    {
+      "id": "typed-locked",
+      "existing": "same",
+      "item": "login.shop",
+      "steps": [
+        { "do": "type", "field": "user", "text": "mara.lindqvist@example.test" },
+        { "do": "type", "field": "pass", "text": "Qv7!shop-Lantern-52" },
+        { "do": "click", "css": "#alt button" }
+      ],
+      "detection": "form-submit",
+      "prompt": { "type": "already-saved", "opening": "badge", "origin": "https://login.shop.test:47443", "username": "mara.lindqvist@example.test", "password": "Qv7!shop-Lantern-52", "item": "login.shop" },
+      "vaultLocked": true,
+      "note": "Locked vault: the page observes the same badge; the popup asks to unlock first and then shows this prompt (SCR-03)."
     }
   ],
   "mustNot": [

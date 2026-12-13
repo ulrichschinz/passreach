@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "www.versand.test/konto-anlegen",
   "title": "Versandhaus Lind: long German registration (salutation, name, birth date in three boxes, street + number, postal code + town, phone, e-mail, password twice)",
   "kind": "form",
@@ -174,6 +174,7 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
+        "opening": "badge",
         "origin": "https://www.versand.test:47443",
         "username": "neu.kundin@example.test",
         "password": "Typed-Pass-4711!"

@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "cloud.fotobox.test/signin",
   "title": "Fotobox: web-component login in an open shadow root, Enter submits, fetch and pushState to /library",
   "description": "Enter in a field submits the form inside the shadow root (implicit submission through its submit button). The handler cancels it, posts with fetch and replaces the component.",
@@ -84,11 +84,73 @@
       "detection": "history-navigation",
       "prompt": {
         "type": "save",
+        "opening": "badge",
         "origin": "https://cloud.fotobox.test:47443",
         "username": "amelia.hart@example.test",
         "password": "Typed-Foto-31"
       },
       "note": "The submit event fires inside the shadow root and is cancelled; then fetch and pushState."
+    },
+    {
+      "id": "enter-after-fill",
+      "existing": "same",
+      "item": "login.fotobox",
+      "steps": [
+        {
+          "do": "fill",
+          "item": "login.fotobox"
+        },
+        {
+          "do": "press",
+          "field": "pass",
+          "key": "Enter"
+        },
+        {
+          "do": "waitFor",
+          "css": "#library"
+        }
+      ],
+      "detection": "history-navigation",
+      "prompt": {
+        "type": "none",
+        "opening": "none"
+      },
+      "note": "PassReach filled login.fotobox, the user submits: nothing new to save, no prompt (SCR-03 T-03 decision)."
+    },
+    {
+      "id": "enter-locked",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "amelia.hart@example.test"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Typed-Foto-31"
+        },
+        {
+          "do": "press",
+          "field": "pass",
+          "key": "Enter"
+        },
+        {
+          "do": "waitFor",
+          "css": "#library"
+        }
+      ],
+      "detection": "history-navigation",
+      "prompt": {
+        "type": "save",
+        "opening": "badge",
+        "origin": "https://cloud.fotobox.test:47443",
+        "username": "amelia.hart@example.test",
+        "password": "Typed-Foto-31"
+      },
+      "note": "Locked vault: the page observes the same badge; the popup asks to unlock first and then shows this prompt (SCR-03).",
+      "vaultLocked": true
     }
   ]
 }

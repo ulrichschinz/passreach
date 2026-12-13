@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "app.cloud.test/settings",
   "title": "Stratus app settings: change password in nested open shadow roots (each input in its own component), related host",
   "description": "Two levels of open shadow DOM. After the fetch the fields are cleared, not removed.",
@@ -110,6 +110,7 @@
       "detection": "fetch",
       "prompt": {
         "type": "update",
+        "opening": "badge",
         "origin": "https://app.cloud.test:47443",
         "password": "Brand-New-Pass-2027!",
         "item": "login.cloud"

@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "www.versand.test/anmelden-b2b",
   "title": "Versandhaus Lind business portal on the same host but another port",
   "description": "Canonical origin uses the second https port (47444). The stored item is for port 47443: same host, different port. docs/08 §6 makes this neither a hit nor \"related\" (which needs a different host), so it is expected as \"unrelated\" (ADR 0202).",
@@ -76,11 +76,49 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
+        "opening": "badge",
         "origin": "https://www.versand.test:47444",
         "username": "jonas.brandt@example.test",
-        "password": "Lf3!versand-Paket-12"
+        "password": "Lf3!versand-Paket-12",
+        "warning": "reuse",
+        "reuseItem": "login.versand",
+        "defaultAction": "none"
       },
       "note": "The existing item belongs to another origin (port 47443); for this origin the login is new."
+    },
+    {
+      "id": "new-login-locked",
+      "existing": "same",
+      "item": "login.versand",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "jonas.brandt@example.test"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Lf3!versand-Paket-12"
+        },
+        {
+          "do": "click",
+          "css": "#b2b button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "opening": "badge",
+        "origin": "https://www.versand.test:47444",
+        "username": "jonas.brandt@example.test",
+        "password": "Lf3!versand-Paket-12",
+        "warning": "reuse",
+        "reuseItem": "login.versand",
+        "defaultAction": "none"
+      },
+      "note": "Locked vault: the page observes the same badge; the popup asks to unlock first and then shows this prompt (SCR-03).",
+      "vaultLocked": true
     }
   ]
 }

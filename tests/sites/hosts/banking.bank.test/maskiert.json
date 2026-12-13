@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "banking.bank.test/maskiert",
   "title": "Bank login whose PIN field is type=text masked with CSS (-webkit-text-security)",
   "description": "Some sites mask a text field with CSS so that browsers do not offer to save the password. The PIN is what the field is (classification password), but it is not a password-type field.",
@@ -67,8 +67,45 @@
       ],
       "detection": "form-submit",
       "prompt": {
-        "type": "none"
+        "type": "already-saved",
+        "opening": "badge",
+        "origin": "https://banking.bank.test:47443",
+        "username": "48213907",
+        "password": "Tk3#bank-Harbor-19",
+        "item": "login.bank"
       }
+    },
+    {
+      "id": "typed-locked",
+      "existing": "same",
+      "item": "login.bank",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "48213907"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Tk3#bank-Harbor-19"
+        },
+        {
+          "do": "click",
+          "css": "form button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "already-saved",
+        "opening": "badge",
+        "origin": "https://banking.bank.test:47443",
+        "username": "48213907",
+        "password": "Tk3#bank-Harbor-19",
+        "item": "login.bank"
+      },
+      "vaultLocked": true,
+      "note": "Locked vault: the page observes the same badge; the popup asks to unlock first and then shows this prompt (SCR-03)."
     }
   ]
 }

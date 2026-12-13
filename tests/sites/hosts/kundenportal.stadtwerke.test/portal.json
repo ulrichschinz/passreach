@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "kundenportal.stadtwerke.test/portal",
   "title": "Stadtwerke service portal: login inside a non-sandboxed srcdoc iframe (inherits the page origin)",
   "kind": "form",
@@ -82,10 +82,65 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
+        "opening": "badge",
         "origin": "https://kundenportal.stadtwerke.test:47443",
         "username": "KD-7700123",
         "password": "Typed-Pass-4711!"
       }
+    },
+    {
+      "id": "frame-login-after-fill",
+      "existing": "same",
+      "item": "login.stadtwerke",
+      "steps": [
+        {
+          "do": "fill",
+          "item": "login.stadtwerke",
+          "frame": "konto"
+        },
+        {
+          "do": "click",
+          "frame": "konto",
+          "css": "button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "none",
+        "opening": "none"
+      },
+      "note": "PassReach filled login.stadtwerke, the user submits: nothing new to save, no prompt (SCR-03 T-03 decision)."
+    },
+    {
+      "id": "frame-login-locked",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "KD-7700123"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Typed-Pass-4711!"
+        },
+        {
+          "do": "click",
+          "frame": "konto",
+          "css": "button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "opening": "badge",
+        "origin": "https://kundenportal.stadtwerke.test:47443",
+        "username": "KD-7700123",
+        "password": "Typed-Pass-4711!"
+      },
+      "vaultLocked": true,
+      "note": "Locked vault: the page observes the same badge; the popup asks to unlock first and then shows this prompt (SCR-03)."
     }
   ]
 }

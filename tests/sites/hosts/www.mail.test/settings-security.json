@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "www.mail.test/settings-security",
   "title": "Postfach account settings: change password, username in a hidden helper field",
   "kind": "form",
@@ -86,6 +86,7 @@
       "detection": "form-submit",
       "prompt": {
         "type": "update",
+        "opening": "badge",
         "origin": "https://www.mail.test:47443",
         "username": "t.okafor",
         "password": "Brand-New-Pass-2027!",

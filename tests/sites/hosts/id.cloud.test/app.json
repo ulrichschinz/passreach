@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "id.cloud.test/app",
   "title": "Stratus single-page app: login rendered by script, sent with fetch, then History API navigation without page load",
   "description": "There is no <form>. After a successful fetch the app calls history.pushState and replaces the view, so the password field disappears from the DOM without any navigation.",
@@ -74,10 +74,70 @@
       "detection": "history-navigation",
       "prompt": {
         "type": "save",
+        "opening": "badge",
         "origin": "https://id.cloud.test:47443",
         "username": "new.person@example.test",
         "password": "Typed-Pass-4711!"
       }
+    },
+    {
+      "id": "spa-login-after-fill",
+      "existing": "same",
+      "item": "login.cloud",
+      "steps": [
+        {
+          "do": "fill",
+          "item": "login.cloud"
+        },
+        {
+          "do": "click",
+          "css": "#go"
+        },
+        {
+          "do": "waitFor",
+          "css": "#view-home"
+        }
+      ],
+      "detection": "history-navigation",
+      "prompt": {
+        "type": "none",
+        "opening": "none"
+      },
+      "note": "PassReach filled login.cloud, the user submits: nothing new to save, no prompt (SCR-03 T-03 decision)."
+    },
+    {
+      "id": "spa-login-locked",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "new.person@example.test"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Typed-Pass-4711!"
+        },
+        {
+          "do": "click",
+          "css": "#go"
+        },
+        {
+          "do": "waitFor",
+          "css": "#view-home"
+        }
+      ],
+      "detection": "history-navigation",
+      "prompt": {
+        "type": "save",
+        "opening": "badge",
+        "origin": "https://id.cloud.test:47443",
+        "username": "new.person@example.test",
+        "password": "Typed-Pass-4711!"
+      },
+      "vaultLocked": true,
+      "note": "Locked vault: the page observes the same badge; the popup asks to unlock first and then shows this prompt (SCR-03)."
     },
     {
       "id": "spa-login-enter",
@@ -106,11 +166,38 @@
       "detection": "history-navigation",
       "prompt": {
         "type": "save",
+        "opening": "badge",
         "origin": "https://id.cloud.test:47443",
         "username": "new.person@example.test",
         "password": "Typed-Pass-4711!"
       },
       "note": "Same mechanism as the click case: fetch, then history.pushState to /workspace, which also removes the password field."
+    },
+    {
+      "id": "spa-login-enter-after-fill",
+      "existing": "same",
+      "item": "login.cloud",
+      "steps": [
+        {
+          "do": "fill",
+          "item": "login.cloud"
+        },
+        {
+          "do": "press",
+          "field": "pass",
+          "key": "Enter"
+        },
+        {
+          "do": "waitFor",
+          "css": "#view-home"
+        }
+      ],
+      "detection": "history-navigation",
+      "prompt": {
+        "type": "none",
+        "opening": "none"
+      },
+      "note": "PassReach filled login.cloud, the user submits: nothing new to save, no prompt (SCR-03 T-03 decision)."
     }
   ]
 }

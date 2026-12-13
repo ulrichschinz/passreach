@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "www.mail.test/verify",
   "title": "Postfach Mail: authenticator code in one field (autocomplete one-time-code)",
   "kind": "form",
@@ -59,7 +59,8 @@
       ],
       "detection": "form-submit",
       "prompt": {
-        "type": "none"
+        "type": "none",
+        "opening": "none"
       },
       "note": "Only a one-time code is submitted; codes are never offered for saving (ADR 0203)."
     }

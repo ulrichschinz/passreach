@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "login.shop.test/schnell",
   "title": "Login form that posts to a sibling host of the same site (accounts.shop.test)",
   "description": "The action is cross-origin but same-site (registrable domain shop.test). ADR 0205 only asks for a confirmation for cross-site targets, so this fills like any hit.",
@@ -68,11 +68,63 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
+        "opening": "badge",
         "origin": "https://login.shop.test:47443",
         "username": "mara.lindqvist@example.test",
         "password": "Getippt-Laden-2"
       },
       "note": "The prompt is for the page origin (login.shop.test), not for the action host."
+    },
+    {
+      "id": "new-after-fill",
+      "existing": "same",
+      "item": "login.shop",
+      "steps": [
+        {
+          "do": "fill",
+          "item": "login.shop"
+        },
+        {
+          "do": "click",
+          "css": "form button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "none",
+        "opening": "none"
+      },
+      "note": "PassReach filled login.shop, the user submits: nothing new to save, no prompt (SCR-03 T-03 decision)."
+    },
+    {
+      "id": "new-locked",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "mara.lindqvist@example.test"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Getippt-Laden-2"
+        },
+        {
+          "do": "click",
+          "css": "form button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "opening": "badge",
+        "origin": "https://login.shop.test:47443",
+        "username": "mara.lindqvist@example.test",
+        "password": "Getippt-Laden-2"
+      },
+      "note": "Locked vault: the page observes the same badge; the popup asks to unlock first and then shows this prompt (SCR-03).",
+      "vaultLocked": true
     }
   ]
 }

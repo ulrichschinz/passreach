@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "www.news.test/abo",
   "title": "Tagesblatt subscription: German identity fields, card with one MM/JJ expiry field, CVV as type=password, voucher code",
   "description": "The only type=password field on the page is the card check number. It is not a login password.",
@@ -167,7 +167,8 @@
       ],
       "detection": "form-submit",
       "prompt": {
-        "type": "none"
+        "type": "none",
+        "opening": "none"
       },
       "note": "A CVV in a password-type field is not a credential (ADR 0203)."
     }

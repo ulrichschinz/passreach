@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "termine.praxis.test/login",
   "title": "Doctor's practice: patient login with three honeypots between the real fields (zero-size text, display:none text, display:none password)",
   "kind": "form",
@@ -90,10 +90,62 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
+        "opening": "badge",
         "origin": "https://termine.praxis.test:47443",
         "username": "n.kundin",
         "password": "Typed-Pass-4711!"
       }
+    },
+    {
+      "id": "new-login-after-fill",
+      "existing": "same",
+      "item": "login.praxis",
+      "steps": [
+        {
+          "do": "fill",
+          "item": "login.praxis"
+        },
+        {
+          "do": "click",
+          "css": "#patlogin button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "none",
+        "opening": "none"
+      },
+      "note": "PassReach filled login.praxis, the user submits: nothing new to save, no prompt (SCR-03 T-03 decision)."
+    },
+    {
+      "id": "new-login-locked",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "n.kundin"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Typed-Pass-4711!"
+        },
+        {
+          "do": "click",
+          "css": "#patlogin button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "opening": "badge",
+        "origin": "https://termine.praxis.test:47443",
+        "username": "n.kundin",
+        "password": "Typed-Pass-4711!"
+      },
+      "vaultLocked": true,
+      "note": "Locked vault: the page observes the same badge; the popup asks to unlock first and then shows this prompt (SCR-03)."
     }
   ]
 }

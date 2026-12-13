@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "sso.uni.test/login",
   "title": "University SSO: login fields labelled only by aria-label, icon prefixes instead of labels",
   "kind": "form",
@@ -82,10 +82,62 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
+        "opening": "badge",
         "origin": "https://sso.uni.test:47443",
         "username": "s7700123",
         "password": "Typed-Pass-4711!"
       }
+    },
+    {
+      "id": "new-login-after-fill",
+      "existing": "same",
+      "item": "login.uni",
+      "steps": [
+        {
+          "do": "fill",
+          "item": "login.uni"
+        },
+        {
+          "do": "click",
+          "css": "button[name=\"submitBtn\"]"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "none",
+        "opening": "none"
+      },
+      "note": "PassReach filled login.uni, the user submits: nothing new to save, no prompt (SCR-03 T-03 decision)."
+    },
+    {
+      "id": "new-login-locked",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "s7700123"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Typed-Pass-4711!"
+        },
+        {
+          "do": "click",
+          "css": "button[name=\"submitBtn\"]"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "opening": "badge",
+        "origin": "https://sso.uni.test:47443",
+        "username": "s7700123",
+        "password": "Typed-Pass-4711!"
+      },
+      "vaultLocked": true,
+      "note": "Locked vault: the page observes the same badge; the popup asks to unlock first and then shows this prompt (SCR-03)."
     }
   ]
 }

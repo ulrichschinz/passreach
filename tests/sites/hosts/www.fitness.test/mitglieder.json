@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "www.fitness.test/mitglieder",
   "title": "Gym member area embedding a cross-site identity provider frame (SportID)",
   "description": "The frame origin auth.sportid.test is a hit for login.sportid but is cross-origin (and cross-site) to the top document. docs/07 §4.2: filling a cross-origin frame needs a confirmation naming the frame host.",
@@ -87,11 +87,66 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
+        "opening": "badge",
         "origin": "https://auth.sportid.test:47443",
         "username": "jonas.brandt@example.test",
         "password": "Getippt-Sport-4"
       },
       "note": "The save prompt is for the frame origin, not for www.fitness.test."
+    },
+    {
+      "id": "login-after-fill",
+      "existing": "same",
+      "item": "login.sportid",
+      "steps": [
+        {
+          "do": "fill",
+          "item": "login.sportid",
+          "frame": "sportid"
+        },
+        {
+          "do": "click",
+          "frame": "sportid",
+          "css": "#sid button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "none",
+        "opening": "none"
+      },
+      "note": "PassReach filled login.sportid, the user submits: nothing new to save, no prompt (SCR-03 T-03 decision)."
+    },
+    {
+      "id": "login-locked",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "jonas.brandt@example.test"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Getippt-Sport-4"
+        },
+        {
+          "do": "click",
+          "frame": "sportid",
+          "css": "#sid button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "opening": "badge",
+        "origin": "https://auth.sportid.test:47443",
+        "username": "jonas.brandt@example.test",
+        "password": "Getippt-Sport-4"
+      },
+      "note": "Locked vault: the page observes the same badge; the popup asks to unlock first and then shows this prompt (SCR-03).",
+      "vaultLocked": true
     }
   ]
 }

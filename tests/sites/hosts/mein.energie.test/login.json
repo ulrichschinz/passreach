@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "mein.energie.test/login",
   "title": "Energy supplier: login form in a declarative closed shadow root, placeholders only, Enter submits",
   "description": "The closed root cannot be reached through element.shadowRoot; Enter triggers implicit submission.",
@@ -78,11 +78,65 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
+        "opening": "badge",
         "origin": "https://mein.energie.test:47443",
         "username": "EN-7734120",
         "password": "Getippt-Strom-12"
       },
       "note": "Implicit submission by Enter fires a submit event on the form inside the closed root."
+    },
+    {
+      "id": "enter-after-fill",
+      "existing": "same",
+      "item": "login.energie",
+      "steps": [
+        {
+          "do": "fill",
+          "item": "login.energie"
+        },
+        {
+          "do": "press",
+          "field": "pass",
+          "key": "Enter"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "none",
+        "opening": "none"
+      },
+      "note": "PassReach filled login.energie, the user submits: nothing new to save, no prompt (SCR-03 T-03 decision)."
+    },
+    {
+      "id": "enter-locked",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "EN-7734120"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Getippt-Strom-12"
+        },
+        {
+          "do": "press",
+          "field": "pass",
+          "key": "Enter"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "opening": "badge",
+        "origin": "https://mein.energie.test:47443",
+        "username": "EN-7734120",
+        "password": "Getippt-Strom-12"
+      },
+      "note": "Locked vault: the page observes the same badge; the popup asks to unlock first and then shows this prompt (SCR-03).",
+      "vaultLocked": true
     }
   ]
 }

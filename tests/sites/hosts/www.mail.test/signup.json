@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "www.mail.test/signup",
   "title": "Postfach Mail: account creation with names, chosen username, password + confirm, recovery contact, birth date",
   "kind": "form",
@@ -141,6 +141,7 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
+        "opening": "badge",
         "origin": "https://www.mail.test:47443",
         "username": "new.person",
         "password": "Typed-Pass-4711!"

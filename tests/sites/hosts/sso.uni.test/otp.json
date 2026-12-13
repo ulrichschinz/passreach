@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "sso.uni.test/otp",
   "title": "University SSO: one-time password in a plain text field, no autocomplete, no inputmode",
   "kind": "form",
@@ -52,7 +52,8 @@
       ],
       "detection": "form-submit",
       "prompt": {
-        "type": "none"
+        "type": "none",
+        "opening": "none"
       },
       "note": "Only a one-time code is submitted; codes are never offered for saving (ADR 0203)."
     }

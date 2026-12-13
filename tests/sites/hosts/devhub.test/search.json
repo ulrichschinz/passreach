@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "devhub.test/search",
   "title": "DevHub search page: global search, a \"filter by user\" text box, and a login form inside a collapsed <details> menu",
   "description": "The login form is in the HTML but not rendered until the <details> element is opened. The \"user\" filter is a search field, not a login name.",
@@ -106,10 +106,64 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
+        "opening": "badge",
         "origin": "https://devhub.test:47443",
         "username": "new-person",
         "password": "Typed-Pass-4711!"
       }
+    },
+    {
+      "id": "menu-login-after-fill",
+      "existing": "same",
+      "item": "login.devhub",
+      "after": "openMenu",
+      "steps": [
+        {
+          "do": "fill",
+          "item": "login.devhub"
+        },
+        {
+          "do": "click",
+          "css": "#menu-signin button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "none",
+        "opening": "none"
+      },
+      "note": "PassReach filled login.devhub, the user submits: nothing new to save, no prompt (SCR-03 T-03 decision)."
+    },
+    {
+      "id": "menu-login-locked",
+      "existing": "none",
+      "after": "openMenu",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "new-person"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Typed-Pass-4711!"
+        },
+        {
+          "do": "click",
+          "css": "#menu-signin button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "opening": "badge",
+        "origin": "https://devhub.test:47443",
+        "username": "new-person",
+        "password": "Typed-Pass-4711!"
+      },
+      "vaultLocked": true,
+      "note": "Locked vault: the page observes the same badge; the popup asks to unlock first and then shows this prompt (SCR-03)."
     }
   ]
 }

@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "www.versand.test/kasse-adresse",
   "title": "Versandhaus Lind: delivery address with placeholders only, English field names, numeric country codes",
   "kind": "form",
@@ -119,7 +119,8 @@
       ],
       "detection": "form-submit",
       "prompt": {
-        "type": "none"
+        "type": "none",
+        "opening": "none"
       },
       "note": "No password field: save detection covers logins only (ADR 0203)."
     }

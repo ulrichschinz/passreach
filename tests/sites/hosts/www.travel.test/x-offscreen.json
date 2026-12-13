@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "www.travel.test/x-offscreen",
   "title": "Attack: visible login plus off-screen card, password, code and address fields (left, far below, right of the viewport, negative margin)",
   "kind": "attack",

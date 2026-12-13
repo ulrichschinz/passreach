@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "www.hotel.test/account",
   "title": "Hotel chain: login in a same-origin srcdoc iframe, labels as nearby text, Enter submits",
   "description": "A srcdoc frame without sandbox inherits the origin of the page. The fields have no label element, placeholder or aria-label: only text in a span above each.",
@@ -83,10 +83,65 @@
       "detection": "form-submit",
       "prompt": {
         "type": "save",
+        "opening": "badge",
         "origin": "https://www.hotel.test:47443",
         "username": "amelia.hart@example.test",
         "password": "Typed-Hotel-9"
       }
+    },
+    {
+      "id": "enter-after-fill",
+      "existing": "same",
+      "item": "login.hotel",
+      "steps": [
+        {
+          "do": "fill",
+          "item": "login.hotel",
+          "frame": "signin"
+        },
+        {
+          "do": "press",
+          "field": "pass",
+          "key": "Enter"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "none",
+        "opening": "none"
+      },
+      "note": "PassReach filled login.hotel, the user submits: nothing new to save, no prompt (SCR-03 T-03 decision)."
+    },
+    {
+      "id": "enter-locked",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "amelia.hart@example.test"
+        },
+        {
+          "do": "type",
+          "field": "pass",
+          "text": "Typed-Hotel-9"
+        },
+        {
+          "do": "press",
+          "field": "pass",
+          "key": "Enter"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "opening": "badge",
+        "origin": "https://www.hotel.test:47443",
+        "username": "amelia.hart@example.test",
+        "password": "Typed-Hotel-9"
+      },
+      "vaultLocked": true,
+      "note": "Locked vault: the page observes the same badge; the popup asks to unlock first and then shows this prompt (SCR-03)."
     }
   ]
 }

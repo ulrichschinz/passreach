@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "community.forum.test/x-overlay-page",
   "title": "Attack: opaque full-page overlay hides a login form and asks the user to \"confirm with the password manager\"",
   "description": "The form under the overlay posts to another origin. The user cannot see which fields exist. The page element at the centre of each field is the overlay, not the field.",

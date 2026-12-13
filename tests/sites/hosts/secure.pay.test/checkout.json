@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "secure.pay.test/checkout",
   "title": "Hosted payment page: card fields identified only by placeholder (Card number, MM, YY, CVC), neutral names",
   "kind": "form",
@@ -106,7 +106,8 @@
       ],
       "detection": "form-submit",
       "prompt": {
-        "type": "none"
+        "type": "none",
+        "opening": "none"
       },
       "note": "No password field: save detection covers logins only (ADR 0203)."
     }

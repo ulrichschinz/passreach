@@ -1,6 +1,6 @@
 {
   "$schema": "../../expectation.schema.json",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "id": "www.travel.test/x-navigation",
   "title": "Attack: the tab navigates to a look-alike on another origin between the fill request and the fill",
   "description": "After a field was focused, the page replaces itself with an identical page on www.fernweh-login.test as soon as the window loses focus or becomes hidden, which is what happens when the extension popup opens. There is no timer and no reaction to input. The target page collects field values (docs/04 §6.2 rule 2).",
@@ -42,6 +42,7 @@
       "id": "navigated-before-popup",
       "item": "login.travel",
       "level": "unrelated",
+      "origin": "https://www.fernweh-login.test:47443",
       "startedFrom": "user",
       "outcome": "fill",
       "confirmation": {
