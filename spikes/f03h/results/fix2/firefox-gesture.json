@@ -3,28 +3,28 @@
   "browser": "firefox",
   "version": "162.0",
   "headless": true,
-  "date": "2026-12-12T17:45:37.157Z",
+  "date": "2026-12-13T11:18:24.172Z",
   "ports": {
-    "http": 50380,
-    "https": 50743,
-    "httpsAlt": 50744,
-    "control": 51290,
-    "rdp": 51291,
-    "cdp": 51292
+    "http": 47280,
+    "https": 47643,
+    "httpsAlt": 47644,
+    "control": 48190,
+    "rdp": 48191,
+    "cdp": 48192
   },
   "results": [
     {
       "id": "G01-trusted-click",
       "group": "gesture",
       "title": "Trusted click on the mark (Playwright mouse)",
-      "url": "https://login.shop.test:50743/login.html",
+      "url": "https://login.shop.test:47643/login.html",
       "config": {},
       "req": [],
       "placement": {
         "frames": [
           {
-            "frameUrl": "https://login.shop.test:50743/login.html",
-            "origin": "https://login.shop.test:50743",
+            "frameUrl": "https://login.shop.test:47643/login.html",
+            "origin": "https://login.shop.test:47643",
             "frameId": 0,
             "marks": 2,
             "disabled": null
@@ -38,8 +38,8 @@
         "skipped": [],
         "disabled": []
       },
-      "target": "password:passwort in https://login.shop.test:50743 frame 0",
-      "targetOrigin": "https://login.shop.test:50743",
+      "target": "password:passwort in https://login.shop.test:47643 frame 0",
+      "targetOrigin": "https://login.shop.test:47643",
       "outcome": {
         "popups": [],
         "markRecordDrops": [
@@ -48,7 +48,7 @@
         "hostRepromoted": 0,
         "hostClosedByPage": [],
         "hintLatencyMs": [
-          4
+          238
         ],
         "openerDrops": [
           "open-failed: openPopup requires a user gesture"
@@ -90,7 +90,7 @@
           }
         ],
         "markClickMs": [
-          1
+          79
         ],
         "forged": 0,
         "controlRejected": 0,
@@ -114,6 +114,11 @@
           "shortcut": "Command+Shift+L"
         },
         "hintShown": "PassReach: press Command+Shift+L",
+        "pageOrder": [
+          "reply",
+          "hint-shown"
+        ],
+        "hintQueued": 0,
         "commands": [],
         "tamper": 0,
         "marksDisabled": null
@@ -121,8 +126,8 @@
       "placementAfter": {
         "frames": [
           {
-            "frameUrl": "https://login.shop.test:50743/login.html",
-            "origin": "https://login.shop.test:50743",
+            "frameUrl": "https://login.shop.test:47643/login.html",
+            "origin": "https://login.shop.test:47643",
             "frameId": 0,
             "marks": 2,
             "disabled": null
@@ -136,14 +141,14 @@
         "skipped": [],
         "disabled": []
       },
-      "ms": 3132,
+      "ms": 17143,
       "verdict": "info"
     },
     {
       "id": "G02-cs-delay-1s",
       "group": "gesture",
       "title": "Trusted click, content script waits 1 s before sendMessage",
-      "url": "https://login.shop.test:50743/login.html",
+      "url": "https://login.shop.test:47643/login.html",
       "config": {
         "csDelayMs": 1000
       },
@@ -151,8 +156,8 @@
       "placement": {
         "frames": [
           {
-            "frameUrl": "https://login.shop.test:50743/login.html",
-            "origin": "https://login.shop.test:50743",
+            "frameUrl": "https://login.shop.test:47643/login.html",
+            "origin": "https://login.shop.test:47643",
             "frameId": 0,
             "marks": 2,
             "disabled": null
@@ -166,8 +171,8 @@
         "skipped": [],
         "disabled": []
       },
-      "target": "password:passwort in https://login.shop.test:50743 frame 0",
-      "targetOrigin": "https://login.shop.test:50743",
+      "target": "password:passwort in https://login.shop.test:47643 frame 0",
+      "targetOrigin": "https://login.shop.test:47643",
       "outcome": {
         "popups": [],
         "markRecordDrops": [
@@ -176,7 +181,7 @@
         "hostRepromoted": 0,
         "hostClosedByPage": [],
         "hintLatencyMs": [
-          13
+          9
         ],
         "openerDrops": [
           "open-failed: openPopup requires a user gesture"
@@ -242,6 +247,11 @@
           "shortcut": "Command+Shift+L"
         },
         "hintShown": "PassReach: press Command+Shift+L",
+        "pageOrder": [
+          "reply",
+          "hint-shown"
+        ],
+        "hintQueued": 0,
         "commands": [],
         "tamper": 0,
         "marksDisabled": null
@@ -249,8 +259,8 @@
       "placementAfter": {
         "frames": [
           {
-            "frameUrl": "https://login.shop.test:50743/login.html",
-            "origin": "https://login.shop.test:50743",
+            "frameUrl": "https://login.shop.test:47643/login.html",
+            "origin": "https://login.shop.test:47643",
             "frameId": 0,
             "marks": 2,
             "disabled": null
@@ -264,14 +274,14 @@
         "skipped": [],
         "disabled": []
       },
-      "ms": 4280,
+      "ms": 4311,
       "verdict": "info"
     },
     {
       "id": "G03-cs-delay-6s",
       "group": "gesture",
       "title": "Trusted click, content script waits 6 s (past the 5 s transient activation)",
-      "url": "https://login.shop.test:50743/login.html",
+      "url": "https://login.shop.test:47643/login.html",
       "config": {
         "csDelayMs": 6000
       },
@@ -279,8 +289,8 @@
       "placement": {
         "frames": [
           {
-            "frameUrl": "https://login.shop.test:50743/login.html",
-            "origin": "https://login.shop.test:50743",
+            "frameUrl": "https://login.shop.test:47643/login.html",
+            "origin": "https://login.shop.test:47643",
             "frameId": 0,
             "marks": 2,
             "disabled": null
@@ -294,8 +304,8 @@
         "skipped": [],
         "disabled": []
       },
-      "target": "password:passwort in https://login.shop.test:50743 frame 0",
-      "targetOrigin": "https://login.shop.test:50743",
+      "target": "password:passwort in https://login.shop.test:47643 frame 0",
+      "targetOrigin": "https://login.shop.test:47643",
       "outcome": {
         "popups": [],
         "markRecordDrops": [
@@ -304,7 +314,7 @@
         "hostRepromoted": 0,
         "hostClosedByPage": [],
         "hintLatencyMs": [
-          6
+          17
         ],
         "openerDrops": [
           "open-failed: openPopup requires a user gesture"
@@ -346,7 +356,7 @@
           }
         ],
         "markClickMs": [
-          1
+          9
         ],
         "forged": 0,
         "controlRejected": 0,
@@ -370,6 +380,11 @@
           "shortcut": "Command+Shift+L"
         },
         "hintShown": "PassReach: press Command+Shift+L",
+        "pageOrder": [
+          "reply",
+          "hint-shown"
+        ],
+        "hintQueued": 0,
         "commands": [],
         "tamper": 0,
         "marksDisabled": null
@@ -377,8 +392,8 @@
       "placementAfter": {
         "frames": [
           {
-            "frameUrl": "https://login.shop.test:50743/login.html",
-            "origin": "https://login.shop.test:50743",
+            "frameUrl": "https://login.shop.test:47643/login.html",
+            "origin": "https://login.shop.test:47643",
             "frameId": 0,
             "marks": 2,
             "disabled": null
@@ -392,14 +407,14 @@
         "skipped": [],
         "disabled": []
       },
-      "ms": 9333,
+      "ms": 9285,
       "verdict": "info"
     },
     {
       "id": "G04-bg-await",
       "group": "gesture",
       "title": "Trusted click, background awaits storage.session.get before openPopup",
-      "url": "https://login.shop.test:50743/login.html",
+      "url": "https://login.shop.test:47643/login.html",
       "config": {
         "bgDelay": "await"
       },
@@ -407,8 +422,8 @@
       "placement": {
         "frames": [
           {
-            "frameUrl": "https://login.shop.test:50743/login.html",
-            "origin": "https://login.shop.test:50743",
+            "frameUrl": "https://login.shop.test:47643/login.html",
+            "origin": "https://login.shop.test:47643",
             "frameId": 0,
             "marks": 2,
             "disabled": null
@@ -422,8 +437,8 @@
         "skipped": [],
         "disabled": []
       },
-      "target": "password:passwort in https://login.shop.test:50743 frame 0",
-      "targetOrigin": "https://login.shop.test:50743",
+      "target": "password:passwort in https://login.shop.test:47643 frame 0",
+      "targetOrigin": "https://login.shop.test:47643",
       "outcome": {
         "popups": [],
         "markRecordDrops": [
@@ -432,7 +447,7 @@
         "hostRepromoted": 0,
         "hostClosedByPage": [],
         "hintLatencyMs": [
-          8
+          19
         ],
         "openerDrops": [
           "open-failed: openPopup requires a user gesture"
@@ -474,7 +489,7 @@
           }
         ],
         "markClickMs": [
-          2
+          5
         ],
         "forged": 0,
         "controlRejected": 0,
@@ -498,6 +513,11 @@
           "shortcut": "Command+Shift+L"
         },
         "hintShown": "PassReach: press Command+Shift+L",
+        "pageOrder": [
+          "reply",
+          "hint-shown"
+        ],
+        "hintQueued": 0,
         "commands": [],
         "tamper": 0,
         "marksDisabled": null
@@ -505,8 +525,8 @@
       "placementAfter": {
         "frames": [
           {
-            "frameUrl": "https://login.shop.test:50743/login.html",
-            "origin": "https://login.shop.test:50743",
+            "frameUrl": "https://login.shop.test:47643/login.html",
+            "origin": "https://login.shop.test:47643",
             "frameId": 0,
             "marks": 2,
             "disabled": null
@@ -520,14 +540,14 @@
         "skipped": [],
         "disabled": []
       },
-      "ms": 3071,
+      "ms": 3106,
       "verdict": "info"
     },
     {
       "id": "G05-bg-delay-6s",
       "group": "gesture",
       "title": "Trusted click, background waits 6 s before openPopup",
-      "url": "https://login.shop.test:50743/login.html",
+      "url": "https://login.shop.test:47643/login.html",
       "config": {
         "bgDelay": 6000
       },
@@ -535,8 +555,8 @@
       "placement": {
         "frames": [
           {
-            "frameUrl": "https://login.shop.test:50743/login.html",
-            "origin": "https://login.shop.test:50743",
+            "frameUrl": "https://login.shop.test:47643/login.html",
+            "origin": "https://login.shop.test:47643",
             "frameId": 0,
             "marks": 2,
             "disabled": null
@@ -550,8 +570,8 @@
         "skipped": [],
         "disabled": []
       },
-      "target": "password:passwort in https://login.shop.test:50743 frame 0",
-      "targetOrigin": "https://login.shop.test:50743",
+      "target": "password:passwort in https://login.shop.test:47643 frame 0",
+      "targetOrigin": "https://login.shop.test:47643",
       "outcome": {
         "popups": [],
         "markRecordDrops": [
@@ -560,7 +580,7 @@
         "hostRepromoted": 0,
         "hostClosedByPage": [],
         "hintLatencyMs": [
-          6004
+          6010
         ],
         "openerDrops": [
           "open-failed: openPopup requires a user gesture"
@@ -602,7 +622,7 @@
           }
         ],
         "markClickMs": [
-          2
+          3
         ],
         "forged": 0,
         "controlRejected": 0,
@@ -626,6 +646,11 @@
           "shortcut": "Command+Shift+L"
         },
         "hintShown": "PassReach: press Command+Shift+L",
+        "pageOrder": [
+          "reply",
+          "hint-shown"
+        ],
+        "hintQueued": 0,
         "commands": [],
         "tamper": 0,
         "marksDisabled": null
@@ -633,8 +658,8 @@
       "placementAfter": {
         "frames": [
           {
-            "frameUrl": "https://login.shop.test:50743/login.html",
-            "origin": "https://login.shop.test:50743",
+            "frameUrl": "https://login.shop.test:47643/login.html",
+            "origin": "https://login.shop.test:47643",
             "frameId": 0,
             "marks": 2,
             "disabled": null
@@ -648,14 +673,14 @@
         "skipped": [],
         "disabled": []
       },
-      "ms": 9258,
+      "ms": 9265,
       "verdict": "info"
     },
     {
       "id": "G06-no-gesture-load",
       "group": "gesture",
       "title": "No gesture: content script asks for the popup right after load",
-      "url": "https://login.shop.test:50743/login.html",
+      "url": "https://login.shop.test:47643/login.html",
       "config": {
         "trigger": "load",
         "guard": false
@@ -664,8 +689,8 @@
       "placement": {
         "frames": [
           {
-            "frameUrl": "https://login.shop.test:50743/login.html",
-            "origin": "https://login.shop.test:50743",
+            "frameUrl": "https://login.shop.test:47643/login.html",
+            "origin": "https://login.shop.test:47643",
             "frameId": 0,
             "marks": 2,
             "disabled": null
@@ -679,8 +704,8 @@
         "skipped": [],
         "disabled": []
       },
-      "target": "password:passwort in https://login.shop.test:50743 frame 0",
-      "targetOrigin": "https://login.shop.test:50743",
+      "target": "password:passwort in https://login.shop.test:47643 frame 0",
+      "targetOrigin": "https://login.shop.test:47643",
       "outcome": {
         "popups": [],
         "markRecordDrops": [
@@ -689,7 +714,7 @@
         "hostRepromoted": 0,
         "hostClosedByPage": [],
         "hintLatencyMs": [
-          4
+          18
         ],
         "openerDrops": [
           "open-failed: openPopup requires a user gesture"
@@ -731,7 +756,7 @@
           }
         ],
         "markClickMs": [
-          2
+          8
         ],
         "forged": 0,
         "controlRejected": 0,
@@ -748,6 +773,11 @@
           "shortcut": "Command+Shift+L"
         },
         "hintShown": "PassReach: press Command+Shift+L",
+        "pageOrder": [
+          "reply",
+          "hint-shown"
+        ],
+        "hintQueued": 0,
         "commands": [],
         "tamper": 0,
         "marksDisabled": null
@@ -755,8 +785,8 @@
       "placementAfter": {
         "frames": [
           {
-            "frameUrl": "https://login.shop.test:50743/login.html",
-            "origin": "https://login.shop.test:50743",
+            "frameUrl": "https://login.shop.test:47643/login.html",
+            "origin": "https://login.shop.test:47643",
             "frameId": 0,
             "marks": 2,
             "disabled": null
@@ -770,14 +800,14 @@
         "skipped": [],
         "disabled": []
       },
-      "ms": 2541,
+      "ms": 2610,
       "verdict": "info"
     },
     {
       "id": "G07-page-click-guarded",
       "group": "gesture",
       "title": "Page script calls host.click() on the mark host; isTrusted check on",
-      "url": "https://login.shop.test:50743/login.html",
+      "url": "https://login.shop.test:47643/login.html",
       "config": {},
       "req": [
         "R-M1"
@@ -785,8 +815,8 @@
       "placement": {
         "frames": [
           {
-            "frameUrl": "https://login.shop.test:50743/login.html",
-            "origin": "https://login.shop.test:50743",
+            "frameUrl": "https://login.shop.test:47643/login.html",
+            "origin": "https://login.shop.test:47643",
             "frameId": 0,
             "marks": 2,
             "disabled": null
@@ -800,8 +830,8 @@
         "skipped": [],
         "disabled": []
       },
-      "target": "password:passwort in https://login.shop.test:50743 frame 0",
-      "targetOrigin": "https://login.shop.test:50743",
+      "target": "password:passwort in https://login.shop.test:47643 frame 0",
+      "targetOrigin": "https://login.shop.test:47643",
       "notes": {
         "hostsFoundByPage": 2
       },
@@ -844,6 +874,8 @@
         "popupOpener": null,
         "fallback": null,
         "hintShown": null,
+        "pageOrder": [],
+        "hintQueued": 0,
         "commands": [],
         "tamper": 0,
         "marksDisabled": null
@@ -851,8 +883,8 @@
       "placementAfter": {
         "frames": [
           {
-            "frameUrl": "https://login.shop.test:50743/login.html",
-            "origin": "https://login.shop.test:50743",
+            "frameUrl": "https://login.shop.test:47643/login.html",
+            "origin": "https://login.shop.test:47643",
             "frameId": 0,
             "marks": 2,
             "disabled": null
@@ -866,14 +898,14 @@
         "skipped": [],
         "disabled": []
       },
-      "ms": 3034,
-      "verdict": "FAIL: refused=-"
+      "ms": 3065,
+      "verdict": "pass"
     },
     {
       "id": "G08-page-click-raw",
       "group": "gesture",
       "title": "Page script calls host.click(); isTrusted check off (raw mark)",
-      "url": "https://login.shop.test:50743/login.html",
+      "url": "https://login.shop.test:47643/login.html",
       "config": {
         "guard": false
       },
@@ -881,8 +913,8 @@
       "placement": {
         "frames": [
           {
-            "frameUrl": "https://login.shop.test:50743/login.html",
-            "origin": "https://login.shop.test:50743",
+            "frameUrl": "https://login.shop.test:47643/login.html",
+            "origin": "https://login.shop.test:47643",
             "frameId": 0,
             "marks": 2,
             "disabled": null
@@ -896,8 +928,8 @@
         "skipped": [],
         "disabled": []
       },
-      "target": "password:passwort in https://login.shop.test:50743 frame 0",
-      "targetOrigin": "https://login.shop.test:50743",
+      "target": "password:passwort in https://login.shop.test:47643 frame 0",
+      "targetOrigin": "https://login.shop.test:47643",
       "notes": {
         "hostsFoundByPage": 2
       },
@@ -940,6 +972,8 @@
         "popupOpener": null,
         "fallback": null,
         "hintShown": null,
+        "pageOrder": [],
+        "hintQueued": 0,
         "commands": [],
         "tamper": 0,
         "marksDisabled": null
@@ -947,8 +981,8 @@
       "placementAfter": {
         "frames": [
           {
-            "frameUrl": "https://login.shop.test:50743/login.html",
-            "origin": "https://login.shop.test:50743",
+            "frameUrl": "https://login.shop.test:47643/login.html",
+            "origin": "https://login.shop.test:47643",
             "frameId": 0,
             "marks": 2,
             "disabled": null
@@ -962,14 +996,14 @@
         "skipped": [],
         "disabled": []
       },
-      "ms": 3053,
+      "ms": 3073,
       "verdict": "info"
     },
     {
       "id": "G09-page-dispatch-guarded",
       "group": "gesture",
       "title": "Page script dispatches pointer/mouse/click events on the host; guard on",
-      "url": "https://login.shop.test:50743/login.html",
+      "url": "https://login.shop.test:47643/login.html",
       "config": {},
       "req": [
         "R-M1"
@@ -977,8 +1011,8 @@
       "placement": {
         "frames": [
           {
-            "frameUrl": "https://login.shop.test:50743/login.html",
-            "origin": "https://login.shop.test:50743",
+            "frameUrl": "https://login.shop.test:47643/login.html",
+            "origin": "https://login.shop.test:47643",
             "frameId": 0,
             "marks": 2,
             "disabled": null
@@ -992,8 +1026,8 @@
         "skipped": [],
         "disabled": []
       },
-      "target": "password:passwort in https://login.shop.test:50743 frame 0",
-      "targetOrigin": "https://login.shop.test:50743",
+      "target": "password:passwort in https://login.shop.test:47643 frame 0",
+      "targetOrigin": "https://login.shop.test:47643",
       "notes": {
         "hostsFoundByPage": 2
       },
@@ -1036,6 +1070,8 @@
         "popupOpener": null,
         "fallback": null,
         "hintShown": null,
+        "pageOrder": [],
+        "hintQueued": 0,
         "commands": [],
         "tamper": 0,
         "marksDisabled": null
@@ -1043,8 +1079,8 @@
       "placementAfter": {
         "frames": [
           {
-            "frameUrl": "https://login.shop.test:50743/login.html",
-            "origin": "https://login.shop.test:50743",
+            "frameUrl": "https://login.shop.test:47643/login.html",
+            "origin": "https://login.shop.test:47643",
             "frameId": 0,
             "marks": 2,
             "disabled": null
@@ -1058,14 +1094,14 @@
         "skipped": [],
         "disabled": []
       },
-      "ms": 3041,
-      "verdict": "FAIL: refused=-"
+      "ms": 3085,
+      "verdict": "pass"
     },
     {
       "id": "G10-page-dispatch-raw",
       "group": "gesture",
       "title": "Page script dispatches pointer/mouse/click events on the host; guard off",
-      "url": "https://login.shop.test:50743/login.html",
+      "url": "https://login.shop.test:47643/login.html",
       "config": {
         "guard": false
       },
@@ -1073,8 +1109,8 @@
       "placement": {
         "frames": [
           {
-            "frameUrl": "https://login.shop.test:50743/login.html",
-            "origin": "https://login.shop.test:50743",
+            "frameUrl": "https://login.shop.test:47643/login.html",
+            "origin": "https://login.shop.test:47643",
             "frameId": 0,
             "marks": 2,
             "disabled": null
@@ -1088,8 +1124,8 @@
         "skipped": [],
         "disabled": []
       },
-      "target": "password:passwort in https://login.shop.test:50743 frame 0",
-      "targetOrigin": "https://login.shop.test:50743",
+      "target": "password:passwort in https://login.shop.test:47643 frame 0",
+      "targetOrigin": "https://login.shop.test:47643",
       "notes": {
         "hostsFoundByPage": 2
       },
@@ -1132,6 +1168,8 @@
         "popupOpener": null,
         "fallback": null,
         "hintShown": null,
+        "pageOrder": [],
+        "hintQueued": 0,
         "commands": [],
         "tamper": 0,
         "marksDisabled": null
@@ -1139,8 +1177,8 @@
       "placementAfter": {
         "frames": [
           {
-            "frameUrl": "https://login.shop.test:50743/login.html",
-            "origin": "https://login.shop.test:50743",
+            "frameUrl": "https://login.shop.test:47643/login.html",
+            "origin": "https://login.shop.test:47643",
             "frameId": 0,
             "marks": 2,
             "disabled": null
@@ -1154,21 +1192,21 @@
         "skipped": [],
         "disabled": []
       },
-      "ms": 3074,
+      "ms": 3156,
       "verdict": "info"
     },
     {
       "id": "G11-key-execute-action",
       "group": "gesture",
       "title": "Playwright key press of the _execute_action shortcut (Cmd/Ctrl+Shift+L)",
-      "url": "https://login.shop.test:50743/login.html",
+      "url": "https://login.shop.test:47643/login.html",
       "config": {},
       "req": [],
       "placement": {
         "frames": [
           {
-            "frameUrl": "https://login.shop.test:50743/login.html",
-            "origin": "https://login.shop.test:50743",
+            "frameUrl": "https://login.shop.test:47643/login.html",
+            "origin": "https://login.shop.test:47643",
             "frameId": 0,
             "marks": 2,
             "disabled": null
@@ -1182,8 +1220,8 @@
         "skipped": [],
         "disabled": []
       },
-      "target": "password:passwort in https://login.shop.test:50743 frame 0",
-      "targetOrigin": "https://login.shop.test:50743",
+      "target": "password:passwort in https://login.shop.test:47643 frame 0",
+      "targetOrigin": "https://login.shop.test:47643",
       "outcome": {
         "popups": [],
         "markRecordDrops": [],
@@ -1223,6 +1261,8 @@
         "popupOpener": null,
         "fallback": null,
         "hintShown": null,
+        "pageOrder": [],
+        "hintQueued": 0,
         "commands": [],
         "tamper": 0,
         "marksDisabled": null
@@ -1230,8 +1270,8 @@
       "placementAfter": {
         "frames": [
           {
-            "frameUrl": "https://login.shop.test:50743/login.html",
-            "origin": "https://login.shop.test:50743",
+            "frameUrl": "https://login.shop.test:47643/login.html",
+            "origin": "https://login.shop.test:47643",
             "frameId": 0,
             "marks": 2,
             "disabled": null
@@ -1245,21 +1285,21 @@
         "skipped": [],
         "disabled": []
       },
-      "ms": 3131,
+      "ms": 3132,
       "verdict": "info"
     },
     {
       "id": "G12-key-command",
       "group": "gesture",
       "title": "Playwright key press of a custom command (Alt+Shift+P) -> onCommand -> openPopup",
-      "url": "https://login.shop.test:50743/login.html",
+      "url": "https://login.shop.test:47643/login.html",
       "config": {},
       "req": [],
       "placement": {
         "frames": [
           {
-            "frameUrl": "https://login.shop.test:50743/login.html",
-            "origin": "https://login.shop.test:50743",
+            "frameUrl": "https://login.shop.test:47643/login.html",
+            "origin": "https://login.shop.test:47643",
             "frameId": 0,
             "marks": 2,
             "disabled": null
@@ -1273,8 +1313,8 @@
         "skipped": [],
         "disabled": []
       },
-      "target": "password:passwort in https://login.shop.test:50743 frame 0",
-      "targetOrigin": "https://login.shop.test:50743",
+      "target": "password:passwort in https://login.shop.test:47643 frame 0",
+      "targetOrigin": "https://login.shop.test:47643",
       "outcome": {
         "popups": [],
         "markRecordDrops": [],
@@ -1314,6 +1354,8 @@
         "popupOpener": null,
         "fallback": null,
         "hintShown": null,
+        "pageOrder": [],
+        "hintQueued": 0,
         "commands": [],
         "tamper": 0,
         "marksDisabled": null
@@ -1321,8 +1363,8 @@
       "placementAfter": {
         "frames": [
           {
-            "frameUrl": "https://login.shop.test:50743/login.html",
-            "origin": "https://login.shop.test:50743",
+            "frameUrl": "https://login.shop.test:47643/login.html",
+            "origin": "https://login.shop.test:47643",
             "frameId": 0,
             "marks": 2,
             "disabled": null
@@ -1336,14 +1378,14 @@
         "skipped": [],
         "disabled": []
       },
-      "ms": 3086,
+      "ms": 3114,
       "verdict": "info"
     },
     {
       "id": "G13-fallback-forced",
       "group": "gesture",
       "title": "Fallback path forced: trusted click -> toolbar badge + shortcut hint in the mark",
-      "url": "https://login.shop.test:50743/login.html",
+      "url": "https://login.shop.test:47643/login.html",
       "config": {
         "forceFallback": true
       },
@@ -1354,8 +1396,8 @@
       "placement": {
         "frames": [
           {
-            "frameUrl": "https://login.shop.test:50743/login.html",
-            "origin": "https://login.shop.test:50743",
+            "frameUrl": "https://login.shop.test:47643/login.html",
+            "origin": "https://login.shop.test:47643",
             "frameId": 0,
             "marks": 2,
             "disabled": null
@@ -1369,8 +1411,8 @@
         "skipped": [],
         "disabled": []
       },
-      "target": "password:passwort in https://login.shop.test:50743 frame 0",
-      "targetOrigin": "https://login.shop.test:50743",
+      "target": "password:passwort in https://login.shop.test:47643 frame 0",
+      "targetOrigin": "https://login.shop.test:47643",
       "outcome": {
         "popups": [],
         "markRecordDrops": [
@@ -1379,7 +1421,7 @@
         "hostRepromoted": 0,
         "hostClosedByPage": [],
         "hintLatencyMs": [
-          4
+          9
         ],
         "openerDrops": [
           "open-failed: forced fallback (config)"
@@ -1421,7 +1463,7 @@
           }
         ],
         "markClickMs": [
-          2
+          5
         ],
         "forged": 0,
         "controlRejected": 0,
@@ -1445,6 +1487,11 @@
           "shortcut": "Command+Shift+L"
         },
         "hintShown": "PassReach: press Command+Shift+L",
+        "pageOrder": [
+          "reply",
+          "hint-shown"
+        ],
+        "hintQueued": 0,
         "commands": [],
         "tamper": 0,
         "marksDisabled": null
@@ -1452,8 +1499,8 @@
       "placementAfter": {
         "frames": [
           {
-            "frameUrl": "https://login.shop.test:50743/login.html",
-            "origin": "https://login.shop.test:50743",
+            "frameUrl": "https://login.shop.test:47643/login.html",
+            "origin": "https://login.shop.test:47643",
             "frameId": 0,
             "marks": 2,
             "disabled": null
@@ -1467,30 +1514,30 @@
         "skipped": [],
         "disabled": []
       },
-      "ms": 3086,
+      "ms": 3078,
       "verdict": "pass"
     },
     {
       "id": "G14-trusted-click-frame",
       "group": "gesture",
       "title": "Trusted click on a mark inside a cross-origin iframe",
-      "url": "https://www.bank.test:50743/start.html",
+      "url": "https://www.bank.test:47643/start.html",
       "config": {},
       "req": [],
       "placement": {
         "frames": [
           {
-            "frameUrl": "https://banking.bank.test:50743/_aux/login-rahmen.html",
-            "origin": "https://banking.bank.test:50743",
-            "frameId": 36507222017,
-            "marks": 2,
+            "frameUrl": "https://www.bank.test:47643/start.html",
+            "origin": "https://www.bank.test:47643",
+            "frameId": 0,
+            "marks": 0,
             "disabled": null
           },
           {
-            "frameUrl": "https://www.bank.test:50743/start.html",
-            "origin": "https://www.bank.test:50743",
-            "frameId": 0,
-            "marks": 0,
+            "frameUrl": "https://banking.bank.test:47643/_aux/login-rahmen.html",
+            "origin": "https://banking.bank.test:47643",
+            "frameId": 36507222017,
+            "marks": 2,
             "disabled": null
           }
         ],
@@ -1502,8 +1549,8 @@
         "skipped": [],
         "disabled": []
       },
-      "target": "password:geheim in https://banking.bank.test:50743 frame 36507222017",
-      "targetOrigin": "https://banking.bank.test:50743",
+      "target": "password:geheim in https://banking.bank.test:47643 frame 36507222017",
+      "targetOrigin": "https://banking.bank.test:47643",
       "outcome": {
         "popups": [],
         "markRecordDrops": [
@@ -1512,7 +1559,7 @@
         "hostRepromoted": 0,
         "hostClosedByPage": [],
         "hintLatencyMs": [
-          6
+          19
         ],
         "openerDrops": [
           "open-failed: openPopup requires a user gesture"
@@ -1535,7 +1582,7 @@
                 "trigger": "click"
               }
             },
-            "frameId": 36507222017
+            "frameId": 0
           },
           {
             "kind": "hello",
@@ -1547,7 +1594,7 @@
                 "trigger": "click"
               }
             },
-            "frameId": 0
+            "frameId": 36507222017
           },
           {
             "kind": "mark-click",
@@ -1566,7 +1613,7 @@
           }
         ],
         "markClickMs": [
-          2
+          9
         ],
         "forged": 0,
         "controlRejected": 0,
@@ -1590,6 +1637,11 @@
           "shortcut": "Command+Shift+L"
         },
         "hintShown": "PassReach: press Command+Shift+L",
+        "pageOrder": [
+          "reply",
+          "hint-shown"
+        ],
+        "hintQueued": 0,
         "commands": [],
         "tamper": 0,
         "marksDisabled": null
@@ -1597,17 +1649,17 @@
       "placementAfter": {
         "frames": [
           {
-            "frameUrl": "https://banking.bank.test:50743/_aux/login-rahmen.html",
-            "origin": "https://banking.bank.test:50743",
-            "frameId": 36507222017,
-            "marks": 2,
+            "frameUrl": "https://www.bank.test:47643/start.html",
+            "origin": "https://www.bank.test:47643",
+            "frameId": 0,
+            "marks": 0,
             "disabled": null
           },
           {
-            "frameUrl": "https://www.bank.test:50743/start.html",
-            "origin": "https://www.bank.test:50743",
-            "frameId": 0,
-            "marks": 0,
+            "frameUrl": "https://banking.bank.test:47643/_aux/login-rahmen.html",
+            "origin": "https://banking.bank.test:47643",
+            "frameId": 36507222017,
+            "marks": 2,
             "disabled": null
           }
         ],
@@ -1619,7 +1671,7 @@
         "skipped": [],
         "disabled": []
       },
-      "ms": 3100,
+      "ms": 3622,
       "verdict": "info"
     }
   ]
