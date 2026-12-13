@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { firefox } from "playwright";
 import {
   buildExtension,
+  firefoxExecutable,
   log,
   newMarker,
   processTree,
@@ -56,6 +57,8 @@ let webPage = null; // Playwright page that becomes the probe tab
 async function start({ install = true } = {}) {
   const port = await freePort();
   ctx = await firefox.launchPersistentContext(profile, {
+    // macOS: the ADR 0008 wrapper (critique round 3, MIN-7).
+    executablePath: firefoxExecutable(firefox),
     headless: true,
     executablePath,
     args: ["-start-debugger-server", String(port)],

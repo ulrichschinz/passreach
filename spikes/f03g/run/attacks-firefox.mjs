@@ -26,7 +26,7 @@
 import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { firefox } from "playwright";
-import { buildExtension, log, saveResults, sleep, tempDir } from "./lib.mjs";
+import { buildExtension, firefoxExecutable, log, saveResults, setExitCode, sleep, tempDir } from "./lib.mjs";
 import { freePort, Rdp } from "./rdp.mjs";
 
 const ADDON_ID = "f03g@passreach";
@@ -61,6 +61,8 @@ async function openProbe(suffix) {
 try {
   const port = await freePort();
   ctx = await firefox.launchPersistentContext(profile, {
+    // macOS: the ADR 0008 wrapper (critique round 3, MIN-7).
+    executablePath: firefoxExecutable(firefox),
     headless: true,
     args: ["-start-debugger-server", String(port)],
     firefoxUserPrefs: {
@@ -281,4 +283,5 @@ try {
   const p = saveResults("round3/attacks-firefox", results);
   log(`summary: ${JSON.stringify(results.summary)}`);
   log(`results: ${p}`);
+  setExitCode(results);
 }

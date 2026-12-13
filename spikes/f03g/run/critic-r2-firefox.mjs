@@ -16,7 +16,7 @@ const OUT = `${W}/results/round3/critic`;
 const { join } = await import("node:path");
 const { realpathSync, writeFileSync } = await import("node:fs");
 const { firefox } = await import(`${W}/node_modules/playwright/index.mjs`);
-const { buildExtension, log, sleep, tempDir } = await import(`${W}/run/lib.mjs`);
+const { buildExtension, firefoxExecutable, log, sleep, tempDir } = await import(`${W}/run/lib.mjs`);
 const { freePort, Rdp } = await import(`${W}/run/rdp.mjs`);
 
 const ADDON_ID = "f03g@passreach";
@@ -30,6 +30,8 @@ let ctx, rdp, probe;
 try {
   const port = await freePort();
   ctx = await firefox.launchPersistentContext(profile, {
+    // macOS: the ADR 0008 wrapper (critique round 3, MIN-7).
+    executablePath: firefoxExecutable(firefox),
     headless: true,
     args: ["-start-debugger-server", String(port)],
     firefoxUserPrefs: {
@@ -105,4 +107,5 @@ try {
   if (ctx) await ctx.close().catch(() => {});
   writeFileSync(`${OUT}/ff-r2.json`, JSON.stringify(R, null, 1));
   console.log(JSON.stringify(R, null, 1));
+  if (R.urkCaptured) process.exitCode = 1;
 }

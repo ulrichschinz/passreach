@@ -25,7 +25,7 @@
 import { existsSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { firefox } from "playwright";
-import { buildExtension, log, repoDir, saveResults, searchTree, sleep, tempDir } from "./lib.mjs";
+import { buildExtension, firefoxExecutable, log, repoDir, saveResults, searchTree, sleep, tempDir } from "./lib.mjs";
 import { freePort, Rdp } from "./rdp.mjs";
 
 const MINUTES = Number(process.env.F03G_ENDURANCE_MIN ?? 120);
@@ -46,6 +46,8 @@ let probe = null;
 async function start() {
   const port = await freePort();
   ctx = await firefox.launchPersistentContext(profile, {
+    // macOS: the ADR 0008 wrapper (critique round 3, MIN-7).
+    executablePath: firefoxExecutable(firefox),
     headless: true,
     executablePath,
     args: ["-start-debugger-server", String(port)],
