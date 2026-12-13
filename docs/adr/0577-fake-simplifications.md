@@ -29,8 +29,8 @@ needs enough of each to make the UI honest, without duplicating them.
   `CrossSiteFormAction` and `InsecureScheme`.
 - **Pairing** between two fakes runs through process-wide mailboxes. A
   late "no" from the new device is published to the existing device as
-  `PairingRejected` at once; the existing fake drops the device at its
-  next call.
+  `PairingRejected` at once; the existing fake keeps the device (round 3:
+  the keys were already handed over, ADR 0570).
 - **Templates** are the 11 of `spec/protocol.md` §7.1, in code, with
   English default labels; the real client reads `pr-vault/templates/*.toml`.
   Localised labels are the UI's job (I-01 keys), not the core's.
@@ -68,12 +68,30 @@ needs enough of each to make the UI honest, without duplicating them.
   snapshot load only marks that a gap exists. Invitations are consumed per
   server: the request is identified by a process-wide counter, standing in
   for the hash of a request with fresh keys. Enroll tokens are spent with
-  the append; the own-entry search compares device ids. Device ids are
-  derived from the seed, so two fakes of one seed enrolling on one server
-  count as the same device (harmless for the suite, which enrols one new
-  device per fixture). The re-append after a not-applied Enroll append is
-  unreachable in the fake (its appends always apply); the mutant that
-  drops it is equivalent.
+  the append; the own-entry search compares device ids. The re-append
+  after a not-applied Enroll append is unreachable in the fake (its
+  appends always apply); the mutant that drops it is equivalent.
+- **Server answers, fix round 3** (amendment 2026-12-13, critique round
+  3): the fake's server state decides more of what a call returns, so the
+  contract tests can fail against a faulty fake. A session token carries
+  the server's token epoch; a request with an old one is refused (`401`,
+  or `429` behind a busy source) and the client authenticates again once,
+  so a fake that skipped that step would report `SessionExpired` or
+  `RateLimited`. `POST /v1/accounts` loses its response inside the server
+  (`None`), and the client repeats the identical request. The server keeps
+  the Enroll entries as a list; a kit or recovery login builds its device
+  list from the sample account's devices plus those entries, so a device
+  appended twice would show twice. A new device enrolled this way gets a
+  fresh device id (also among fakes of one seed). The server also keeps
+  the ASK generations per account (keyed by the account's first kit key,
+  standing in for the `account_id` in the kit): a rotation (`rotate_keys`,
+  or `revoke` with rotation) makes a new kit, retires the old one and
+  stays open until the new kit is confirmed; it drops the recovery code.
+  The fake's kit login knows only the sample account (a kit of another
+  account is `InvalidInput`, as before). Identity logins (recovery code)
+  count per account: more than 10 within a minute get `RateLimited` until
+  the minute is over; the real server's exponential lock-out up to 15
+  minutes is not modelled, and the contract test waits the 15 minutes.
 
 ## Consequences
 - The contract suite only asserts behaviour both implementations share;

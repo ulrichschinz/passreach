@@ -30,6 +30,8 @@ from `i18n/terms.toml`); I-01 may reword them.
 | `WrongFilePassword` | `import-wrong-password` | – | This password does not open the file. | Dieses Passwort öffnet die Datei nicht. |
 | `BadCredentials` | `lock-kit-wrong` | – | The server does not accept this emergency kit, recovery code or password. Check them and try again later. | Der Server nimmt dieses Notfallkit, diesen Wiederherstellungscode oder dieses Passwort nicht an. Prüfe die Angaben und versuche es später noch einmal. |
 | `QuotaExceeded` | `conn-quota-body` | – | Your vault on the server is full. Delete attachments or items you no longer need. | Dein Tresor auf dem Server ist voll. Lösche Anhänge oder Einträge, die du nicht mehr brauchst. |
+| `AttachmentDamaged` | `item-attachment-damaged` | – | This attachment is damaged and cannot be opened. It was damaged on the server or while it was uploaded. | Dieser Anhang ist beschädigt und lässt sich nicht öffnen. Er wurde auf dem Server oder beim Hochladen beschädigt. |
+| `WrongPassword` at kit login (a wrong password and a kit from before a key change look the same) | `lock-kit-password-wrong` | – | The master password does not match, or this emergency kit is older than the last key change. Only the newest kit works. | Das Master-Passwort passt nicht, oder dieses Notfallkit ist älter als der letzte Schlüsselwechsel. Nur das neueste Kit funktioniert. |
 | `GrantRejected` | `conn-grant-rejected-body` | – | New keys from another device could not be checked and were not used. This device keeps working with the previous keys. | Neue Schlüssel von einem anderen Gerät ließen sich nicht prüfen und wurden nicht übernommen. Dieses Gerät arbeitet mit den bisherigen Schlüsseln weiter. |
 
 ## Server not trusted, by sub-code (SCR-03)
@@ -65,7 +67,17 @@ the generic text.
 | Case | Proposed id | Variables | en | de |
 |---|---|---|---|---|
 | `PairingReady` / `PairingStatus.peer` | `pair-peer-intro` | `$name` | { $name } wants to join. Compare the safety number on both devices. | { $name } möchte hinzukommen. Vergleiche die Sicherheitsnummer auf beiden Geräten. |
-| `PairingRejected` (the new device said no after this one confirmed) | `pair-rejected-late` | `$name` | { $name } did not confirm the safety number and was removed again. | { $name } hat die Sicherheitsnummer nicht bestätigt und wurde wieder entfernt. |
+| `PairingRejected` (the new device said no after this one confirmed and sent the keys) | `pair-rejected-late` | `$name` | { $name } did not confirm the safety number, but this device had already sent it the keys. Remove { $name } and change the keys, so that whoever answered cannot use them. | { $name } hat die Sicherheitsnummer nicht bestätigt, aber dieses Gerät hatte die Schlüssel schon geschickt. Entferne { $name } und wechsle die Schlüssel, damit niemand sie nutzen kann, der geantwortet hat. |
+
+## Key rotation
+
+The new kit after a rotation (`Account::emergency_kit`,
+`Account::confirm_rotation_kit`, `spec/protocol.md` §8.1).
+
+| Case | Proposed id | Variables | en | de |
+|---|---|---|---|---|
+| New kit shown after a rotation | `rotate-kit-new` | – | Your keys have changed, so you need a new emergency kit. Print or save it now. Then destroy the old kit and the old recovery code: they no longer open your vault. | Deine Schlüssel wurden gewechselt, deshalb brauchst du ein neues Notfallkit. Drucke oder speichere es jetzt. Vernichte danach das alte Kit und den alten Wiederherstellungscode: Sie öffnen deinen Tresor nicht mehr. |
+| `rotation_state()` is open at unlock | `rotate-kit-reminder` | – | The key change is not finished: confirm that you printed or saved the new emergency kit. | Der Schlüsselwechsel ist noch nicht abgeschlossen: Bestätige, dass du das neue Notfallkit gedruckt oder gespeichert hast. |
 
 ## Status line and items
 

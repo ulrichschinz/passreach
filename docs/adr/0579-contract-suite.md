@@ -75,5 +75,29 @@ against the fake; the same suite must later pass the real implementation".
   snapshot restart bound (5) and a missing last-pull time (the sample
   account always has one).
 
+- Amendment 2026-12-13 (critique round 3): new contract tests
+  `a_key_rotation_replaces_the_emergency_kit` (the old kit no longer
+  logs in, the new kit and its link do; the rotation stays open until the
+  shown kit is confirmed; another device sees it),
+  `a_late_no_on_the_new_device_leaves_a_device_to_revoke_with_rotation`,
+  `a_short_new_password_is_refused_before_the_code_is_tried`,
+  `a_recovery_login_ends_the_suspension_of_quick_unlock`,
+  `recovery_code_attempts_are_rate_limited` (onboarding.rs) and
+  `a_recovery_login_is_refused_while_the_server_is_untrusted`
+  (server.rs). The "rotated out" case of
+  `an_old_recovery_code_does_not_open_the_account_on_a_new_device` uses
+  the new kit, so it does not depend on what an old kit does. Offline
+  cases, which the fixture cannot switch, are fake-only tests: a recovery
+  login offline fails with `Offline`, and an offline sync keeps a
+  `SnapshotUnexpected` warning.
+- SCR-03's F-04 list, items not shown by a test: item 2's logout clause
+  is ruled out of the contract (no logout; `Client::lock` documents the
+  rule for C-07), item 3 does not apply (the contract names no snapshot
+  cursor), and item 6 is C-07's transport work except what a caller sees:
+  `events()` delivers only `ClientEvent`s, and the errors of
+  `Vault::attachment` (`NotFound`, `AttachmentDamaged`,
+  `Server { code: "Forbidden" }`) are documented. No fixture switch makes
+  a blob incomplete, short or forbidden, so they are not tested.
+
 ## Consequences
 - C-07 adds a second fixture and runs every module except `fake.rs`.

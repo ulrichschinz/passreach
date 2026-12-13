@@ -68,12 +68,39 @@ both. `05` §6 adds that every phase-2A core extension owns exactly one file
   a new one through `device_add_recovery` (`spec/protocol.md` §4.4)?
 - Pairing: an open pairing does not survive the lock of the existing
   device. If the existing device confirmed first and the new device then
-  rejects the safety number, the existing device gets `PairingRejected`
-  and drops the device again. Spec question: the protocol has no message
+  rejects the safety number, the hand-over is already done: under
+  `spec/protocol.md` §9.1 step 4 the existing device uploads URK and ASK,
+  sealed to the hello it confirmed, right after its own confirmation. A
+  "no" from the honest new device then means the existing device
+  confirmed someone else's hello, from someone who knows the pairing
+  secret and now may hold the keys. Removing that device does not stop it
+  (`docs/02` residual risk 9; "revoke only" is for devices that were
+  surely locked), so the existing device gets `PairingRejected`, keeps the
+  device in its list, and the UI leads to `Devices::revoke` with
+  `WasUnlocked::Yes`, which rotates the keys (amendment 2026-12-13,
+  critique round 3; before, the contract called the device "removed
+  again"). Spec question for the spec job: the protocol has no message
   for that rejection (the mailbox carries only hello and hand-over, and
-  "deleted after fetch" looks like "expired"); C-07 needs either a
-  `reject` call on the mailbox or to defer `device_add` until the new
-  device fetched the hand-over.
+  "deleted after fetch" looks like "expired"); C-07 needs a `reject` call
+  on the mailbox to deliver the event. If the spec job instead defers the
+  hand-over until the new device confirmed, a late "no" cannot happen,
+  `confirm_pairing` on the existing device simply waits or fails with
+  `PairingMismatch`, and `PairingRejected` is never sent; the contract
+  needs no change for that.
+- Key rotation and the emergency kit (amendment 2026-12-13, critique
+  round 3): every rotation makes a new Account Secret Key, so the old kit
+  stops opening the account (`spec/protocol.md` §8.1, §9.2), and the old
+  ASK may be deleted only after the user confirmed the new kit. The
+  `Account` namespace therefore has `emergency_kit(proof)` (the current
+  kit; also what the CLI's `emergency-kit` command shows, `04` §7),
+  `rotation_state()` (the open rotation, for the reminder at every
+  unlock) and `confirm_rotation_kit()` (which needs the new kit shown on
+  this device first). `rotate_keys` resumes an open rotation instead of
+  starting another. `Onboarding::confirm_kit_stored` stays the setup step.
+- The contract has no logout. `lock()` keeps the device in the account
+  and never fails because of the server; if a client ends its session,
+  a repeated `POST /v1/auth/logout` that gets `401` counts as success
+  (SCR-03 F-04 item 2, `spec/api.md` §1.9).
 - The state machine has two independent axes: `LockState` (`NoAccount`,
   `Locked`, `Unlocked`) and `TrustState` (`Ok`, `ServerBehind`, `Restoring`,
   `ServerUntrusted{reason}`, `ServerIdentityMismatch`, `spec/errors.md` §2).

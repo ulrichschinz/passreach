@@ -55,6 +55,21 @@ messages for Rust and TypeScript.
   fetches without `Range`, and a blob shorter than its item says is a
   damaged attachment.
 
+- Amendment 2026-12-13 (critique round 3): `AttachmentDamaged` is a
+  variant of its own (content that does not open, among it a blob shorter
+  than its item says, `spec/api.md` §2.8); it has no text yet
+  (`pending-messages.md`). `Vault::attachment` documents its errors: an
+  unknown attachment and a blob the server does not hold complete yet are
+  `NotFound` (`Attachment`); a blob the server refuses is
+  `Server { code: "Forbidden" }`, shown with the generic server text,
+  because no client action fits (it only happens for a blob of a vault the
+  device may not read). A kit from before the latest key rotation gives
+  `WrongPassword` at kit login: the client cannot tell it from a wrong
+  password (`spec/protocol.md` §9.2), so the kit-login screen needs a text
+  that names both (proposal in `pending-messages.md`). `BadCredentials`
+  for a recovery code counts toward the server's limit, and beyond it the
+  login gets `RateLimited` (shown with `lock-wait`).
+
 ## Consequences
 - New error variants are additive thanks to `#[non_exhaustive]`.
 - The mapping from sub-code to text is coarse (rollback/fork texts, signature
