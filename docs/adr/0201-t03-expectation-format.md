@@ -39,3 +39,7 @@ the level from the item URIs and enforces the prompt rules. A `save` of a
 password that is stored for another origin carries the reuse warning on every
 page, not only on the nine named cases. Fixtures keep their own layout
 (`formatVersion` 1 in `fixtures.json`).
+`check.mjs` also enforces "update only on a Match" (spec/protocol.md §13):
+an `update` whose origin is not a hit for its item is an error, so the
+change-password pages on a Related host (`accounts.shop.test/passwort-aendern`,
+`app.cloud.test/settings`) expect a plain `save` for their own origin.
