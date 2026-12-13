@@ -135,6 +135,12 @@ struct Inner {
     recovery: BTreeMap<String, Option<String>>,
     /// ASK generations per account (same key), once a device rotated.
     kits: BTreeMap<String, Kits>,
+    /// The master password behind the account's password envelope (same
+    /// key), once a device wrote a new envelope (`PUT /v1/account/envelope`
+    /// after a password change or a recovery login, `spec/protocol.md`
+    /// §4.4). An account without entry keeps the password it was created
+    /// with.
+    passwords: BTreeMap<String, String>,
     /// Identity-login attempts per account in the current minute: window
     /// start and count.
     identity: BTreeMap<String, (u64, u32)>,
@@ -300,6 +306,19 @@ impl FakeServer {
     /// `identity_rotate`.
     pub(crate) fn set_recovery_code(&self, account: &str, code: Option<String>) {
         self.lock().recovery.insert(account.to_owned(), code);
+    }
+
+    /// The master password the account's current password envelope opens
+    /// with, if a device of this server wrote a new envelope.
+    pub(crate) fn password(&self, account: &str) -> Option<String> {
+        self.lock().passwords.get(account).cloned()
+    }
+
+    /// `PUT /v1/account/envelope`: a new password envelope for `account`.
+    pub(crate) fn set_password(&self, account: &str, password: &str) {
+        self.lock()
+            .passwords
+            .insert(account.to_owned(), password.to_owned());
     }
 
     /// The current kit text and its creation time of `account`, if a

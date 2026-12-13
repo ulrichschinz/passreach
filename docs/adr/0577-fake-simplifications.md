@@ -92,6 +92,16 @@ needs enough of each to make the UI honest, without duplicating them.
   count per account: more than 10 within a minute get `RateLimited` until
   the minute is over; the real server's exponential lock-out up to 15
   minutes is not modelled, and the contract test waits the 15 minutes.
+- **Server answers, fix round 4** (amendment 2026-12-13, critique round
+  4): the server also keeps the master password behind the account's
+  password envelope (same key as the kits). A password change and a
+  recovery login write it (`PUT /v1/account/envelope`, `spec/protocol.md`
+  §4.4), and a kit login on a new device must give it; before, the kit
+  login compared against the sample password, so "forgot the password,
+  recovered, later a new device with the kit" failed in the fake. A
+  device's own unlock still uses the password it last set or received:
+  the fake does not sync envelopes between devices that already hold the
+  account.
 
 ## Consequences
 - The contract suite only asserts behaviour both implementations share;

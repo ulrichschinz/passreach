@@ -110,6 +110,22 @@ fn valid_recovery_code(s: &State, account: &str) -> Option<String> {
     })
 }
 
+/// The master password the account's password envelope on the server
+/// opens with (`spec/protocol.md` §4.4): what a kit login on a new device
+/// must give. The sample account starts with [`FakeClient::PASSWORD`].
+fn envelope_password(s: &State, account: &str) -> String {
+    s.server
+        .password(account)
+        .unwrap_or_else(|| FakeClient::PASSWORD.to_owned())
+}
+
+/// A new password envelope for this device's account, here and on the
+/// server (`PUT /v1/account/envelope`).
+fn set_password(s: &mut State, password: &str) {
+    s.password = password.to_owned();
+    s.server.set_password(&account_of(s), password);
+}
+
 /// Records on the server the recovery code now valid for this device's
 /// account (`None`: `recovery_revoke`).
 fn set_recovery_code(s: &State, code: Option<String>) {
@@ -615,10 +631,12 @@ impl Onboarding for FakeClient {
             // envelopes do not open, exactly as with a wrong password, and
             // the client cannot tell the two apart (`spec/protocol.md`
             // §9.2 "Rollback limit").
-            if !current || password.expose() != FakeClient::PASSWORD {
+            // The envelope the server holds now: after a password change
+            // or a recovery login on another device, the new password.
+            if !current || password.expose() != envelope_password(s, &sample_account()) {
                 return Err(s.failed_unlock());
             }
-            s.install_account(FakeClient::PASSWORD, true, &device);
+            s.install_account(password.expose(), true, &device);
             enroll(s);
             s.do_unlock();
             s.log(SecurityEventKind::EmergencyKitUsed);
@@ -671,13 +689,13 @@ impl Onboarding for FakeClient {
             if valid_recovery_code(s, &account).as_deref() != Some(code.expose().trim()) {
                 return Err(ClientError::BadCredentials);
             }
-            match (&new_device, s.lock) {
-                (Some(n), LockState::NoAccount) => {
-                    s.install_account(new_password.expose(), true, &n.device);
-                    enroll(s);
-                }
-                _ => s.password = new_password.expose().to_owned(),
+            if let (Some(n), LockState::NoAccount) = (&new_device, s.lock) {
+                s.install_account(new_password.expose(), true, &n.device);
+                enroll(s);
             }
+            // `PUT /v1/account/envelope`: the new password opens the
+            // account from now on, also in a kit login elsewhere.
+            set_password(s, new_password.expose());
             s.do_unlock();
             s.quick_unlock_suspended = false;
             s.log(SecurityEventKind::RecoveryCodeUsed);
@@ -859,7 +877,7 @@ impl Account for FakeClient {
             s.need_unlocked()?;
             s.verify(&AccessProof::Password(old))?;
             check_password(&new)?;
-            s.password = new.expose().to_owned();
+            set_password(s, new.expose());
             s.log(SecurityEventKind::PasswordChanged);
             Ok(())
         })

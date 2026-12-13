@@ -856,3 +856,53 @@ fn recovery_code_attempts_are_rate_limited() {
     f.advance(15 * 60);
     assert!(attempt(f.recovery_code()).unwrap().is_unlocked());
 }
+
+/// A kit login on a new device opens the password envelope the server
+/// holds now: after a password change or a recovery login on another
+/// device, the new password opens it and the old one does not
+/// (`spec/protocol.md` §4.4, `PUT /v1/account/envelope`). Critique round
+/// 4, m3.
+#[test]
+fn a_kit_login_needs_the_password_set_last_on_any_device() {
+    let f = fixture();
+    let kit_login = |pw: &str| {
+        block_on(f.fresh().onboarding().login_with_emergency_kit(
+            SecretString::from(f.kit()),
+            SecretString::from(pw),
+            device("New laptop"),
+        ))
+        .map(|s| s.lock)
+    };
+    let a = f.sample();
+    block_on(a.unlock_with_password(SecretString::from(f.password()))).unwrap();
+    // A password change on one device.
+    block_on(a.account().change_password(
+        SecretString::from(f.password()),
+        SecretString::from("a changed master password"),
+    ))
+    .unwrap();
+    assert!(matches!(
+        kit_login(f.password()).unwrap_err(),
+        ClientError::WrongPassword { .. }
+    ));
+    assert_eq!(
+        kit_login("a changed master password").unwrap(),
+        LockState::Unlocked
+    );
+    // A recovery login after the password was forgotten.
+    block_on(a.lock()).unwrap();
+    block_on(a.onboarding().login_with_recovery_code(
+        None,
+        SecretString::from(f.recovery_code()),
+        SecretString::from("the recovered master password"),
+    ))
+    .unwrap();
+    assert!(matches!(
+        kit_login("a changed master password").unwrap_err(),
+        ClientError::WrongPassword { .. }
+    ));
+    assert_eq!(
+        kit_login("the recovered master password").unwrap(),
+        LockState::Unlocked
+    );
+}
