@@ -32,6 +32,17 @@ from `i18n/terms.toml`); I-01 may reword them.
 | `QuotaExceeded` | `conn-quota-body` | – | Your vault on the server is full. Delete attachments or items you no longer need. | Dein Tresor auf dem Server ist voll. Lösche Anhänge oder Einträge, die du nicht mehr brauchst. |
 | `GrantRejected` | `conn-grant-rejected-body` | – | New keys from another device could not be checked and were not used. This device keeps working with the previous keys. | Neue Schlüssel von einem anderen Gerät ließen sich nicht prüfen und wurden nicht übernommen. Dieses Gerät arbeitet mit den bisherigen Schlüsseln weiter. |
 
+## Server not trusted, by sub-code (SCR-03)
+
+Until these exist, `SnapshotUnexpected` and `CommitRevision` show
+`conn-rollback-body`, and `ChainGap` and `CommitGap` the generic
+`status-untrusted`.
+
+| Case | Proposed id | Variables | en | de |
+|---|---|---|---|---|
+| `ChainGap`, `CommitGap` (an empty page below the head the server reports) | `conn-withheld-body` | – | The server says there are newer changes but does not send them. { -brand-name } does not take anything over, and your items on this device stay as they are. Tell the person who runs the server. | Der Server meldet neuere Änderungen, schickt sie aber nicht. { -brand-name } übernimmt nichts, und deine Einträge auf diesem Gerät bleiben, wie sie sind. Sag der Person Bescheid, die den Server betreibt. |
+| `SnapshotUnexpected` (the server claims to have dropped history it must still keep) | `conn-snapshot-unexpected-body` | – | The server says it no longer has changes that it must still keep. This device does not accept that for now and keeps working with what it has. If the server was really reset, syncing resumes on its own later. Tell the person who runs the server. | Der Server sagt, er habe Änderungen nicht mehr, die er noch aufbewahren muss. Dieses Gerät nimmt das vorerst nicht an und arbeitet mit dem weiter, was es hat. Wenn der Server wirklich zurückgesetzt wurde, geht der Abgleich später von selbst weiter. Sag der Person Bescheid, die den Server betreibt. |
+
 `WrongPin` uses `lock-wrong` (no count) until `lock-pin-wrong` exists.
 `RateLimited` uses `lock-wait` and `UnknownDevice` uses `diag-login-revoked`
 until I-01 decides whether they need own texts. `InvalidInput`,
