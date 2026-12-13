@@ -147,7 +147,7 @@
    * Box of a page top-layer element including its descendants' boxes (a
    * popover with a 0x0 box can have an overflowing child). Large subtrees
    * count as covering everything. Ink outside boxes (box-shadow, outline,
-   * pseudo-elements) is not measured: residual, ADR 0311.
+   * pseudo-elements, ::backdrop) is judged at click time by inkOverMark().
    */
   function topLayerBox(el) {
     const r = el.getBoundingClientRect();
@@ -689,6 +689,16 @@
       return over ? "top-layer-over-mark" : "top-layer-changed";
     }
     if (now - lastTopLayerChange < STABLE_MS) return "top-layer-changed";
+    // Critique round 4, m2: ink outside the boxes of an open page top-layer
+    // element can sit above the mark permanently (the page re-shows it on
+    // every frame or right after each re-promotion, `toggle` swallowed), so
+    // the per-scan re-promotion does not bound it. Refuse while any open page
+    // top-layer element that does not hold the login paints such ink.
+    for (const el of top) {
+      if (holdsMark(el, m)) continue;
+      const ink = inkOverMark(el, m);
+      if (ink) return `top-layer-ink:${ink}`;
+    }
     if (effectiveOpacity(m.host) < 0.99) return "mark-transparent";
     const bd = backdropPainted(m.host);
     if (bd) return `backdrop-painted:${bd}`;
@@ -703,6 +713,49 @@
     // the host really is in the top layer.
     if (m.ioVisible === false && !inTopLayer) return "io-v2-not-visible";
     if (IO_REQUIRED && !inTopLayer && m.ioVisible !== true) return `io-v2-not-confirmed:${m.ioVisible}`;
+    return null;
+  }
+
+  /** Sum of the absolute px lengths in a computed value (conservative ink extent). */
+  function pxSum(value) {
+    let sum = 0;
+    for (const x of String(value).matchAll(/(-?[\d.]+)px/g)) sum += Math.abs(Number.parseFloat(x[1]) || 0);
+    return sum;
+  }
+
+  /**
+   * Critique round 4, m2: ink of an open page top-layer element outside the
+   * boxes topLayerBox() measures. Unbounded (refused wherever the element
+   * is): a painted ::backdrop of the element, a painted ::before/::after of
+   * the element or any descendant (their boxes are not measurable). Bounded:
+   * box-shadow, outline and filter, whose extent is estimated from their px
+   * lengths and added to the box. More than 300 descendants count as
+   * covering (as in topLayerBox). Returns the kind of ink or null.
+   */
+  function inkOverMark(el, m) {
+    const bd = backdropPainted(el, true);
+    if (bd) return `backdrop-${bd}`;
+    const all = el.querySelectorAll("*");
+    if (all.length > 300) return "subtree-too-large";
+    const hr = m.host.getBoundingClientRect();
+    for (const n of [el, ...all]) {
+      const ps = pseudoPainted(n);
+      if (ps) return `pseudo-${ps}`;
+      let cs;
+      try {
+        cs = getComputedStyle(n);
+      } catch {
+        continue;
+      }
+      let extent = 0;
+      if (cs.boxShadow && cs.boxShadow !== "none") extent = Math.max(extent, pxSum(cs.boxShadow));
+      if (cs.outlineStyle && cs.outlineStyle !== "none") extent = Math.max(extent, pxSum(cs.outlineWidth) + pxSum(cs.outlineOffset));
+      if (cs.filter && cs.filter !== "none") extent = Math.max(extent, 3 * pxSum(cs.filter));
+      if (!extent) continue;
+      const r = n.getBoundingClientRect();
+      const inflated = { left: r.left - extent, top: r.top - extent, right: r.right + extent, bottom: r.bottom + extent };
+      if (overlaps(inflated, hr, 2)) return cs.boxShadow !== "none" ? "box-shadow" : cs.outlineStyle !== "none" ? "outline" : "filter";
+    }
     return null;
   }
 
@@ -721,8 +774,8 @@
    * CSS (`*::backdrop {...}`) reaches it (critique C3). The background
    * inserts user-origin CSS that hides it; this re-checks the computed style.
    */
-  function backdropPainted(host) {
-    if (!host.matches(":popover-open")) return null;
+  function backdropPainted(host, anyTopLayer = false) {
+    if (!anyTopLayer && !host.matches(":popover-open")) return null;
     let cs;
     try {
       cs = getComputedStyle(host, "::backdrop");
