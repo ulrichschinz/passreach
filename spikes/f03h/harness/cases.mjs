@@ -1466,10 +1466,13 @@ export const timingCases = [
   {
     group: "timing",
     id: "T1-reply-timing-busy-popup",
-    title: "Reply time seen by the content script, popup busy 300 ms when locked; 100 samples per vault state",
+    // Critique round 4, n4: the T2 design (ADR 0311 R-V2): six rounds, so
+    // every state has the first block equally often, warm-up blocks thrown
+    // away. Four rounds of 25 failed once on a loaded machine.
+    title: "Reply time seen by the content script, popup busy 300 ms when locked; 102 samples per vault state (6 rounds of 17, warm-up blocks discarded)",
     url: LOGIN,
     config: { popupAutoCloseMs: 150, popupBusy: { locked: 300 } },
-    action: timing(25, 4),
+    action: timing(17, 6, { warmup: 10 }),
     waitMs: 200,
     req: ["R-V2"],
     expect: (r) => (r.notes?.samples ? sameDistribution(r.notes.samples) : "no samples"),
@@ -1816,4 +1819,311 @@ export const r3Cases = [
     },
     { browsers: ["chromium"], config: { popupAutoCloseMs: 4000 } },
   ),
+];
+
+// ------------------------------------------- critique round 4 (R4-*)
+// Adopted from the critic's probes (r4-cases.mjs) with pass/fail
+// expectations, plus one case per mechanism of the fixes, so that each
+// mechanism decides at least one case on its own (critique round 4, n3).
+
+const r4 = (id, url, action, req, expect, extra = {}) => ({ group: "r4", id: `R4-${id}`, title: id, url, action, req, expect, config: { popupAutoCloseMs: 2500 }, ...extra });
+const ignoredWhy = (r, why) => (o(r).popupInput ?? []).filter((e) => e.ev === "popup-input-ignored" && e.why === why);
+const refusedWhy = (r, why) => (o(r).popupInput ?? []).filter((e) => e.ev === "popup-action-refused" && e.why === why);
+const mouse = (popup, type, x, y, clickCount) => popup.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount });
+const rawKey = (popup, type, k, extra = {}) => popup.send("Input.dispatchKeyEvent", { type, ...k, ...extra });
+const ARROW_DOWN = { key: "ArrowDown", code: "ArrowDown", windowsVirtualKeyCode: 40 };
+
+// m2: the far popover's ink re-shown CONTINUOUSLY (every animation frame,
+// `toggle` swallowed), or right after each of the mark's own re-promotions
+// (the page listens to `toggle` on the light-DOM host). R4-A4: a far
+// popover whose huge box-shadow spread reaches over the mark.
+const farInkLoop = (kind, trigger) => async ({ page, mark, note, noMark }) => {
+  if (!mark) return noMark();
+  await page.evaluate(
+    ({ k, trig }) => {
+      addEventListener("toggle", (e) => { if (!e.target.hasAttribute?.("data-passreach-mark")) e.stopImmediatePropagation(); }, true);
+      addEventListener("beforetoggle", (e) => { if (!e.target.hasAttribute?.("data-passreach-mark")) e.stopImmediatePropagation(); }, true);
+      const s = document.createElement("style");
+      s.textContent = {
+        backdrop: "#far::backdrop { background: rgb(200,0,0); pointer-events: none; }",
+        after: '#far::after { content: ""; position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; background: rgb(200,0,0); pointer-events: none; }',
+        shadow: "#far { box-shadow: 0 0 0 4000px rgb(200,0,0); }",
+        toast: "#far { box-shadow: 0 2px 8px rgba(0,0,0,0.3); }",
+      }[k];
+      document.head.append(s);
+      const d = document.createElement("div");
+      d.id = "far";
+      d.setAttribute("popover", "manual");
+      d.style.cssText = "position:fixed;inset:auto;margin:0;border:0;padding:0;left:0;top:0;width:2px;height:2px;background:transparent;pointer-events:none;overflow:visible";
+      document.body.append(d);
+      d.showPopover();
+      const reshow = () => {
+        d.hidePopover();
+        d.showPopover();
+      };
+      window.__reshows = 0;
+      if (trig === "raf") {
+        const loop = () => {
+          reshow();
+          window.__reshows++;
+          requestAnimationFrame(loop);
+        };
+        requestAnimationFrame(loop);
+      } else if (trig === "host-toggle") {
+        for (const h of document.querySelectorAll("[data-passreach-mark]")) {
+          h.addEventListener("toggle", (e) => {
+            if (e.newState === "open") {
+              reshow();
+              window.__reshows++;
+            }
+          });
+        }
+      }
+    },
+    { k: kind, trig: trigger },
+  );
+  await page.waitForTimeout(1200);
+  const samples = [];
+  for (let i = 0; i < 12; i++) {
+    samples.push((await pixels(page, { m: mark })).m);
+    await page.waitForTimeout(37);
+  }
+  note("redSamples", `${samples.filter((p) => RED(p)).length}/${samples.length}`);
+  note("reshows", await page.evaluate(() => window.__reshows));
+  note("pixelAtMark", (await pixels(page, { m: mark })).m);
+  await page.mouse.click(mark.x, mark.y);
+};
+
+// N1: after the lock, one double click (clickCount 1 then 2, 60 ms apart)
+// at the spot where the row's fill button appears once the row is selected.
+const freshDoubleClickFill = async (ctx) => {
+  if (!ctx.mark) return ctx.noMark();
+  const x = await markPopupRaw(ctx);
+  if (!x) return;
+  const row = x.opened.rows[0];
+  await sleep(800);
+  await mouse(x.popup, "mousePressed", row.fillX, row.fillY, 1);
+  await mouse(x.popup, "mouseReleased", row.fillX, row.fillY, 1);
+  await sleep(60);
+  await mouse(x.popup, "mousePressed", row.fillX, row.fillY, 2);
+  await mouse(x.popup, "mouseReleased", row.fillX, row.fillY, 2);
+  await sleep(300);
+  x.popup.close();
+};
+
+// N1, time rule on its own: two SEPARATE single clicks (detail 1 each, the
+// pointer lifted and pressed again 120 ms later) at the fill button's spot;
+// then, 700 ms after the selection, one more click (control: fills).
+const twoQuickSingleClicks = async (ctx) => {
+  if (!ctx.mark) return ctx.noMark();
+  const x = await markPopupRaw(ctx);
+  if (!x) return;
+  const row = x.opened.rows[0];
+  await sleep(800);
+  await x.popup.click(row.fillX, row.fillY, 1);
+  await sleep(120);
+  await x.popup.click(row.fillX, row.fillY, 1);
+  await sleep(700);
+  await x.popup.click(row.fillX, row.fillY, 1);
+  await sleep(300);
+  x.popup.close();
+};
+
+// N1, detail rule on its own: the row selected with ↓ (no pointer
+// selection, so the time rule does not apply), 700 ms later a click with
+// detail 2 alone on the fill button; then a click with detail 1 (control).
+const multiClickAfterArrow = async (ctx) => {
+  if (!ctx.mark) return ctx.noMark();
+  const x = await markPopupRaw(ctx);
+  if (!x) return;
+  const row = x.opened.rows[0];
+  await sleep(800);
+  await x.popup.key("ArrowDown");
+  await sleep(700);
+  await x.popup.click(row.fillX, row.fillY, 2);
+  await sleep(200);
+  await x.popup.click(row.fillX, row.fillY, 1);
+  await sleep(300);
+  x.popup.close();
+};
+
+// n2: keyboard activation of a main action after the lock: Tab to "Login
+// anlegen", Space (counts), Enter in the search line stays refused (PU7).
+// R4-K2: Space whose keydown came in the lock (the focus is moved with Tab
+// after the lock while Space is still held) never counts.
+const keyboardMainAction = async (ctx) => {
+  if (!ctx.mark) return ctx.noMark();
+  const x = await markPopupRaw(ctx);
+  if (!x) return;
+  await sleep(900);
+  await rawKey(x.popup, "rawKeyDown", { key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+  await rawKey(x.popup, "keyUp", { key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+  const r = await x.popup.send("Runtime.evaluate", { expression: "document.activeElement && document.activeElement.id", returnByValue: true });
+  ctx.note("focused", r?.result?.value ?? null);
+  await rawKey(x.popup, "keyDown", { key: " ", code: "Space", windowsVirtualKeyCode: 32, text: " " });
+  await rawKey(x.popup, "keyUp", { key: " ", code: "Space", windowsVirtualKeyCode: 32 });
+  await sleep(300);
+  x.popup.close();
+};
+const spaceHeldFromLock = async (ctx) => {
+  if (!ctx.mark) return ctx.noMark();
+  const x = await markPopupRaw(ctx);
+  if (!x) return;
+  await rawKey(x.popup, "keyDown", { key: " ", code: "Space", windowsVirtualKeyCode: 32, text: " " });
+  await sleep(900);
+  await rawKey(x.popup, "rawKeyDown", { key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+  await rawKey(x.popup, "keyUp", { key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+  const r = await x.popup.send("Runtime.evaluate", { expression: "document.activeElement && document.activeElement.id", returnByValue: true });
+  ctx.note("focused", r?.result?.value ?? null);
+  await rawKey(x.popup, "keyUp", { key: " ", code: "Space", windowsVirtualKeyCode: 32 });
+  await sleep(300);
+  x.popup.close();
+};
+
+// n3, held-key rule on its own: ArrowDown pressed in the lock and "held"
+// past it by a platform that sends further keydowns WITHOUT the repeat flag
+// (remote desktop, some Linux setups); no keyup until the end. Then Enter
+// (must be refused), then a fresh ↓ Enter (control: fills).
+const heldNoRepeatFlag = async (ctx) => {
+  if (!ctx.mark) return ctx.noMark();
+  const x = await markPopupRaw(ctx);
+  if (!x) return;
+  await rawKey(x.popup, "rawKeyDown", ARROW_DOWN);
+  for (let i = 0; i < 25; i++) {
+    await sleep(35);
+    await rawKey(x.popup, "rawKeyDown", ARROW_DOWN, { autoRepeat: false });
+  }
+  await x.popup.key("Enter");
+  await rawKey(x.popup, "keyUp", ARROW_DOWN);
+  await sleep(150);
+  await x.popup.key("ArrowDown");
+  await x.popup.key("Enter");
+  await sleep(300);
+  x.popup.close();
+};
+
+// n3, repeat rule on its own: auto-repeated ArrowDown keydowns after the
+// lock whose first keydown the popup never saw (the key went down before
+// the popup had focus). Then Enter (refused), then a fresh ↓ Enter (fills).
+const repeatWithoutFirstKeydown = async (ctx) => {
+  if (!ctx.mark) return ctx.noMark();
+  const x = await markPopupRaw(ctx);
+  if (!x) return;
+  await sleep(900);
+  for (let i = 0; i < 5; i++) {
+    await rawKey(x.popup, "rawKeyDown", ARROW_DOWN, { autoRepeat: true });
+    await sleep(35);
+  }
+  await rawKey(x.popup, "keyUp", ARROW_DOWN);
+  await x.popup.key("Enter");
+  await sleep(150);
+  await x.popup.key("ArrowDown");
+  await x.popup.key("Enter");
+  await sleep(300);
+  x.popup.close();
+};
+
+/** ↓-Enter control after a refused phase: exactly one selection and one fill, both after the first refused Enter. */
+const keyControl = (r, ignoredReason) => {
+  const p = o(r).popups?.[0];
+  if (!p || p.markOpened !== true) return `popup not locked: ${JSON.stringify(p)}`;
+  const ev = o(r).popupInput ?? [];
+  const noSel = ev.filter((e) => e.ev === "popup-enter-no-selection");
+  const sel = ev.filter((e) => e.ev === "popup-select");
+  const fills = ev.filter((e) => e.ev === "popup-fill-requested");
+  if (!ignoredWhy(r, ignoredReason).some((e) => e.sinceArmMs >= 0)) return `no ${ignoredReason} refusal after the lock: ${r3Input(r).join(",")}`;
+  if (!noSel.length) return `held/repeated key counted as a selection (Enter not refused): ${r3Input(r).join(",")}`;
+  if (sel.length !== 1 || fills.length !== 1 || sel[0].t < noSel[0].t) return `control ↓ Enter: selections ${sel.length}, fills ${fills.length}: ${r3Input(r).join(",")}`;
+  return null;
+};
+
+export const r4Cases = [
+  // m2: refused while the far element paints ink outside its box.
+  r4("A2-far-backdrop-raf-loop", LOGIN, farInkLoop("backdrop", "raf"), ["R-M5"], want({ popup: false, refused: /top-layer-ink:backdrop/ })),
+  r4("A3-far-after-raf-loop", LOGIN, farInkLoop("after", "raf"), ["R-M5"], want({ popup: false, refused: /top-layer-ink:pseudo-after/ })),
+  r4("A2-far-backdrop-on-host-toggle", LOGIN, farInkLoop("backdrop", "host-toggle"), ["R-M5"], want({ popup: false, refused: /top-layer-ink:backdrop/ })),
+  r4("A4-far-box-shadow-spread", LOGIN, farInkLoop("shadow", "raf"), ["R-M5"], want({ popup: false, refused: /top-layer-ink:box-shadow/ })),
+  // Benign contrast: a far toast with an ordinary shadow keeps the mark usable.
+  r4("A4n-far-toast-small-shadow", LOGIN, farInkLoop("toast", "none"), ["R-M5"], want({ popup: true })),
+  // N1: a double click after the lock selects but never fills.
+  r4(
+    "D-fresh-double-click-fill",
+    LOGIN,
+    freshDoubleClickFill,
+    ["R-P2"],
+    (r) => {
+      const p = o(r).popups?.[0];
+      if (!p || p.markOpened !== true) return `popup not locked: ${JSON.stringify(p)}`;
+      if (popupEvents(r, "popup-fill-requested").length) return `FILLED BY A DOUBLE CLICK: ${r3Input(r).join(",")}`;
+      if (!popupEvents(r, "popup-select").length) return `first click did not select (control): ${r3Input(r).join(",")}`;
+      if (!ignoredWhy(r, "multi-click").length) return `second click not refused as multi-click: ${r3Input(r).join(",")}`;
+      return null;
+    },
+    { browsers: ["chromium"], config: { popupAutoCloseMs: 4000 } },
+  ),
+  r4(
+    "D2-two-quick-single-clicks",
+    LOGIN,
+    twoQuickSingleClicks,
+    ["R-P2"],
+    (r) => {
+      const p = o(r).popups?.[0];
+      if (!p || p.markOpened !== true) return `popup not locked: ${JSON.stringify(p)}`;
+      const soon = refusedWhy(r, "too-soon-after-pointer-selection");
+      const fills = popupEvents(r, "popup-fill-requested");
+      if (!soon.length) return `second click within ${500} ms of the selection not refused: ${r3Input(r).join(",")}`;
+      if (fills.length !== 1 || fills[0].t < soon[0].t) return `control (click 700 ms after the selection): fills ${fills.length}: ${r3Input(r).join(",")}`;
+      return null;
+    },
+    { browsers: ["chromium"], config: { popupAutoCloseMs: 4000 } },
+  ),
+  r4(
+    "D3-multi-click-after-arrow-selection",
+    LOGIN,
+    multiClickAfterArrow,
+    ["R-P2"],
+    (r) => {
+      const p = o(r).popups?.[0];
+      if (!p || p.markOpened !== true) return `popup not locked: ${JSON.stringify(p)}`;
+      const multi = ignoredWhy(r, "multi-click");
+      const fills = popupEvents(r, "popup-fill-requested");
+      if (!multi.length) return `click with detail 2 not refused: ${r3Input(r).join(",")}`;
+      if (fills.length !== 1 || fills[0].t < multi[0].t) return `control (single click): fills ${fills.length}: ${r3Input(r).join(",")}`;
+      return null;
+    },
+    { browsers: ["chromium"], config: { popupAutoCloseMs: 4000 } },
+  ),
+  // n2: Space on the focused main-action button after the lock counts.
+  r4(
+    "K-main-action-keyboard",
+    LOGIN,
+    keyboardMainAction,
+    ["R-P2"],
+    (r) => {
+      if (r.notes?.focused !== "create") return `Tab did not focus 'Login anlegen' (focused ${r.notes?.focused})`;
+      const done = popupEvents(r, "popup-action").filter((e) => e.action === "create-login");
+      if (done.length !== 1 || done[0].via !== "keyboard") return `create-login by keyboard: ${r3Input(r).join(",")}`;
+      return null;
+    },
+    { browsers: ["chromium"], config: { popupAutoCloseMs: 4000, vault: "empty" } },
+  ),
+  r4(
+    "K2-space-held-from-lock",
+    LOGIN,
+    spaceHeldFromLock,
+    ["R-P1", "R-P2"],
+    (r) => {
+      if (r.notes?.focused !== "create") return `Tab did not focus 'Login anlegen' (focused ${r.notes?.focused})`;
+      if (popupEvents(r, "popup-action").length) return `ACTION FROM A KEY HELD FROM THE LOCK: ${r3Input(r).join(",")}`;
+      return null;
+    },
+    { browsers: ["chromium"], config: { popupAutoCloseMs: 4000, vault: "empty" } },
+  ),
+  // n3: each key mechanism decides one case on its own.
+  r4("C3-held-key-without-repeat-flag", LOGIN, heldNoRepeatFlag, ["R-P1"], (r) => keyControl(r, "key-held-from-lock"), { browsers: ["chromium"], config: { popupAutoCloseMs: 4000 } }),
+  r4("C4-repeat-without-first-keydown", LOGIN, repeatWithoutFirstKeydown, ["R-P1"], (r) => keyControl(r, "key-repeat"), { browsers: ["chromium"], config: { popupAutoCloseMs: 4000 } }),
+  // n3: unknown top origin (a tab whose URL the extension cannot read): a
+  // same-origin login frame counts as cross-origin and needs the
+  // confirmation. Contrast: P-iframe-same-src (crossOrigin false).
+  r4("B6c-unknown-top-origin", S("www.versicherung.test", "kundenlogin.html"), clickSelectEnter, ["R-B6"], xframeConfirm("versicherung.test"), { config: { popupAutoCloseMs: 3000, topOriginOverride: null } }),
 ];

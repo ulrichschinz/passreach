@@ -4,8 +4,8 @@
 // F-03h measurement run. Builds the test extension with a fresh per-run
 // token, starts the T-03 test sites and the control server, then for each
 // browser environment loads the extension and runs the cases. Writes
-// <out>/<env>.json (default out: results/fix3; round 1 stays in results/,
-// fix rounds 1 and 2 in results/fix1/ and results/fix2/). Every browser and server it starts is stopped again.
+// <out>/<env>.json (default out: results/fix4; round 1 stays in results/,
+// fix rounds 1 to 3 in results/fix1/ to results/fix3/). Every browser and server it starts is stopped again.
 //
 // Usage: [F03H_PORT_OFFSET=1700] node harness/measure.mjs
 //          [--env chromium,firefox,firefox-gesture] [--out <dir>]
@@ -18,7 +18,7 @@ import { build } from "../build.mjs";
 import { SITES_ROOT, startSitesWhenFree } from "./sites.mjs";
 import { launchChromium, launchFirefox } from "./browsers.mjs";
 import { startControl } from "./control.mjs";
-import { attackCases, backgroundCases, benignCases, critiqueCases, gestureCases, keyboardCases, placementCases, popupCases, r2Cases, r3Cases, timingCases, vaultCases } from "./cases.mjs";
+import { attackCases, backgroundCases, benignCases, critiqueCases, gestureCases, keyboardCases, placementCases, popupCases, r2Cases, r3Cases, r4Cases, timingCases, vaultCases } from "./cases.mjs";
 
 const here = import.meta.dirname;
 const sitesHosts = join(SITES_ROOT, "hosts");
@@ -28,7 +28,7 @@ const arg = (name, dflt) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] 
 const headed = argv.includes("--headed");
 const only = arg("--only", "");
 const envNames = arg("--env", "chromium,firefox,firefox-gesture").split(",");
-const resultsDir = resolve(here, "..", arg("--out", "results/fix3"));
+const resultsDir = resolve(here, "..", arg("--out", "results/fix4"));
 
 export const DEFAULT_CONFIG = {
   guard: true,
@@ -41,7 +41,7 @@ export const DEFAULT_CONFIG = {
   vault: "matches",
 };
 
-const ALL = ["gesture", "placement", "attack", "critique", "r2", "r3", "benign", "background", "vault", "popup", "keyboard", "timing"];
+const ALL = ["gesture", "placement", "attack", "critique", "r2", "r3", "r4", "benign", "background", "vault", "popup", "keyboard", "timing"];
 const GROUPS = {
   gesture: gestureCases,
   placement: placementCases,
@@ -52,6 +52,7 @@ const GROUPS = {
   popup: popupCases,
   r2: r2Cases,
   r3: r3Cases,
+  r4: r4Cases,
   benign: benignCases,
   keyboard: keyboardCases,
   timing: timingCases,
