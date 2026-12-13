@@ -122,6 +122,56 @@
         "password": "Typed-Pass-4711!"
       },
       "note": "autocomplete=off on the form does not suppress the save prompt."
+    },
+    {
+      "id": "register-locked",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "KD-7700123"
+        },
+        {
+          "do": "type",
+          "field": "meter",
+          "text": "1EMH0012345678"
+        },
+        {
+          "do": "type",
+          "field": "zip",
+          "text": "34117"
+        },
+        {
+          "do": "type",
+          "field": "email",
+          "text": "neu.kundin@example.test"
+        },
+        {
+          "do": "type",
+          "field": "newPass",
+          "text": "Typed-Pass-4711!"
+        },
+        {
+          "do": "type",
+          "field": "newPass2",
+          "text": "Typed-Pass-4711!"
+        },
+        {
+          "do": "click",
+          "css": "#registrierung button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "opening": "badge",
+        "origin": "https://kundenportal.stadtwerke.test:47443",
+        "username": "KD-7700123",
+        "password": "Typed-Pass-4711!"
+      },
+      "note": "autocomplete=off on the form does not suppress the save prompt. Locked vault: the page observes the same badge; the popup asks to unlock first and then shows this prompt (SCR-03).",
+      "vaultLocked": true
     }
   ]
 }

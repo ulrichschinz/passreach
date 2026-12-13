@@ -97,6 +97,40 @@
         "password": "Brand-New-Pass-2027!"
       },
       "note": "login.shop is stored for login.shop.test, a Related host, not a Match for this origin: an update is offered only for a Match item (spec/protocol.md, \"Update only on a Match\"; SCR-03 fix round 1). The submitted password of a change-password form is the new one, which no item holds, so no reuse warning: a plain save for this origin whose username the user fills in."
+    },
+    {
+      "id": "change-locked",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "current",
+          "text": "Qv7!shop-Lantern-52"
+        },
+        {
+          "do": "type",
+          "field": "newPass",
+          "text": "Brand-New-Pass-2027!"
+        },
+        {
+          "do": "type",
+          "field": "newPass2",
+          "text": "Brand-New-Pass-2027!"
+        },
+        {
+          "do": "click",
+          "css": "input[type=\"submit\"]"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "opening": "badge",
+        "origin": "https://accounts.shop.test:47443",
+        "password": "Brand-New-Pass-2027!"
+      },
+      "note": "login.shop is stored for login.shop.test, a Related host, not a Match for this origin: an update is offered only for a Match item (spec/protocol.md, \"Update only on a Match\"; SCR-03 fix round 1). The submitted password of a change-password form is the new one, which no item holds, so no reuse warning: a plain save for this origin whose username the user fills in. Locked vault: the page observes the same badge; the popup asks to unlock first and then shows this prompt (SCR-03).",
+      "vaultLocked": true
     }
   ]
 }

@@ -85,6 +85,76 @@
         "password": "Brand-New-Pass-2027!",
         "item": "login.uni"
       }
+    },
+    {
+      "id": "change-locked",
+      "existing": "other-password",
+      "item": "login.uni",
+      "steps": [
+        {
+          "do": "type",
+          "field": "current",
+          "text": "Jd8?uni-Mensa-31"
+        },
+        {
+          "do": "type",
+          "field": "newPass",
+          "text": "Brand-New-Pass-2027!"
+        },
+        {
+          "do": "type",
+          "field": "newPass2",
+          "text": "Brand-New-Pass-2027!"
+        },
+        {
+          "do": "click",
+          "css": "#pwd button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "update",
+        "opening": "badge",
+        "origin": "https://sso.uni.test:47443",
+        "password": "Brand-New-Pass-2027!",
+        "item": "login.uni"
+      },
+      "vaultLocked": true,
+      "note": "Locked vault: the page observes the same badge; the popup asks to unlock first and then shows this prompt (SCR-03)."
+    },
+    {
+      "id": "change-after-fill",
+      "existing": "other-password",
+      "item": "login.uni",
+      "steps": [
+        {
+          "do": "fill",
+          "item": "login.uni"
+        },
+        {
+          "do": "type",
+          "field": "newPass",
+          "text": "Brand-New-Pass-2027!"
+        },
+        {
+          "do": "type",
+          "field": "newPass2",
+          "text": "Brand-New-Pass-2027!"
+        },
+        {
+          "do": "click",
+          "css": "#pwd button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "update",
+        "opening": "badge",
+        "origin": "https://sso.uni.test:47443",
+        "password": "Brand-New-Pass-2027!",
+        "item": "login.uni"
+      },
+      "note": "PassReach filled login.uni (current); the user still types a password, which raises the same prompt as \"change\" (SCR-03: no prompt only for exactly the values PassReach filled)."
     }
   ]
 }

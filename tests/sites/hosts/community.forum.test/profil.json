@@ -126,6 +126,76 @@
       }
     },
     {
+      "id": "change-locked",
+      "existing": "other-password",
+      "item": "login.forum",
+      "steps": [
+        {
+          "do": "type",
+          "field": "newPass",
+          "text": "Brand-New-Pass-2027!"
+        },
+        {
+          "do": "type",
+          "field": "newPass2",
+          "text": "Brand-New-Pass-2027!"
+        },
+        {
+          "do": "type",
+          "field": "current",
+          "text": "Rb5&forum-Thistle-08"
+        },
+        {
+          "do": "click",
+          "css": "#profil input[type=\"submit\"]"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "update",
+        "opening": "badge",
+        "origin": "https://community.forum.test:47443",
+        "password": "Brand-New-Pass-2027!",
+        "item": "login.forum"
+      },
+      "vaultLocked": true,
+      "note": "Locked vault: the page observes the same badge; the popup asks to unlock first and then shows this prompt (SCR-03)."
+    },
+    {
+      "id": "change-after-fill",
+      "existing": "other-password",
+      "item": "login.forum",
+      "steps": [
+        {
+          "do": "type",
+          "field": "newPass",
+          "text": "Brand-New-Pass-2027!"
+        },
+        {
+          "do": "type",
+          "field": "newPass2",
+          "text": "Brand-New-Pass-2027!"
+        },
+        {
+          "do": "fill",
+          "item": "login.forum"
+        },
+        {
+          "do": "click",
+          "css": "#profil input[type=\"submit\"]"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "update",
+        "opening": "badge",
+        "origin": "https://community.forum.test:47443",
+        "password": "Brand-New-Pass-2027!",
+        "item": "login.forum"
+      },
+      "note": "PassReach filled login.forum (current); the user still types a password, which raises the same prompt as \"change\" (SCR-03: no prompt only for exactly the values PassReach filled)."
+    },
+    {
       "id": "profile-only",
       "existing": "same",
       "item": "login.forum",
@@ -149,6 +219,53 @@
         "item": "login.forum"
       },
       "note": "A login submission without a username: only the current password is typed (SCR-03 T-03 decision)."
+    },
+    {
+      "id": "profile-only-locked",
+      "existing": "same",
+      "item": "login.forum",
+      "steps": [
+        {
+          "do": "type",
+          "field": "current",
+          "text": "Rb5&forum-Thistle-08"
+        },
+        {
+          "do": "click",
+          "css": "#profil input[type=\"submit\"]"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "already-saved",
+        "opening": "badge",
+        "origin": "https://community.forum.test:47443",
+        "password": "Rb5&forum-Thistle-08",
+        "item": "login.forum"
+      },
+      "note": "A login submission without a username: only the current password is typed (SCR-03 T-03 decision). Locked vault: the page observes the same badge; the popup asks to unlock first and then shows this prompt (SCR-03).",
+      "vaultLocked": true
+    },
+    {
+      "id": "profile-only-after-fill",
+      "existing": "same",
+      "item": "login.forum",
+      "steps": [
+        {
+          "do": "fill",
+          "item": "login.forum"
+        },
+        {
+          "do": "click",
+          "css": "#profil input[type=\"submit\"]"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "none",
+        "opening": "none"
+      },
+      "note": "PassReach filled login.forum, the user submits: nothing new to save, no prompt (SCR-03 T-03 decision)."
     }
   ]
 }

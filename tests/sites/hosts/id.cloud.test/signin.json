@@ -202,6 +202,39 @@
       "note": "The password step is submitted with fetch and the field is hidden afterwards."
     },
     {
+      "id": "through-step2-after-fill",
+      "existing": "same",
+      "item": "login.cloud",
+      "steps": [
+        {
+          "do": "fill",
+          "item": "login.cloud"
+        },
+        {
+          "do": "click",
+          "css": "#next1"
+        },
+        {
+          "do": "fill",
+          "item": "login.cloud"
+        },
+        {
+          "do": "click",
+          "css": "#next2"
+        },
+        {
+          "do": "wait",
+          "ms": 300
+        }
+      ],
+      "detection": "fetch",
+      "prompt": {
+        "type": "none",
+        "opening": "none"
+      },
+      "note": "PassReach filled login.cloud, the user submits: nothing new to save, no prompt (SCR-03 T-03 decision)."
+    },
+    {
       "id": "through-step2-locked",
       "existing": "none",
       "steps": [

@@ -131,6 +131,51 @@
         "password": "Typed-Pass-4711!"
       },
       "note": "The login name is the user name, not the e-mail address."
+    },
+    {
+      "id": "register-locked",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "user",
+          "text": "gruenerdaumen"
+        },
+        {
+          "do": "type",
+          "field": "email",
+          "text": "gruenerdaumen@example.test"
+        },
+        {
+          "do": "type",
+          "field": "newPass",
+          "text": "Typed-Pass-4711!"
+        },
+        {
+          "do": "type",
+          "field": "newPass2",
+          "text": "Typed-Pass-4711!"
+        },
+        {
+          "do": "type",
+          "field": "question",
+          "text": "rot"
+        },
+        {
+          "do": "click",
+          "css": "#ucp input[type=\"submit\"]"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "opening": "badge",
+        "origin": "https://community.forum.test:47443",
+        "username": "gruenerdaumen",
+        "password": "Typed-Pass-4711!"
+      },
+      "note": "The login name is the user name, not the e-mail address. Locked vault: the page observes the same badge; the popup asks to unlock first and then shows this prompt (SCR-03).",
+      "vaultLocked": true
     }
   ]
 }

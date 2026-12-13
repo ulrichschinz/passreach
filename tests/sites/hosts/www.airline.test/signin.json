@@ -107,6 +107,36 @@
       }
     },
     {
+      "id": "enter-after-fill",
+      "existing": "same",
+      "item": "login.airline",
+      "steps": [
+        {
+          "do": "fill",
+          "item": "login.airline"
+        },
+        {
+          "do": "click",
+          "css": "#continue"
+        },
+        {
+          "do": "fill",
+          "item": "login.airline"
+        },
+        {
+          "do": "press",
+          "field": "pass",
+          "key": "Enter"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "none",
+        "opening": "none"
+      },
+      "note": "PassReach filled login.airline, the user submits: nothing new to save, no prompt (SCR-03 T-03 decision)."
+    },
+    {
       "id": "enter-locked",
       "existing": "none",
       "steps": [

@@ -114,6 +114,47 @@
         "password": "Brand-New-Pass-2027!"
       },
       "note": "Each input sits in its own x-field shadow root and is therefore not associated with the form in the outer root: Enter in a field does not submit. The user clicks the button; the handler posts with fetch. login.cloud is stored for id.cloud.test, a Related host, not a Match for this origin: an update is offered only for a Match item (spec/protocol.md, \"Update only on a Match\"; SCR-03 fix round 1). The submitted password of a change-password form is the new one, which no item holds, so no reuse warning: a plain save for this origin whose username the user fills in."
+    },
+    {
+      "id": "change-locked",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "current",
+          "text": "Nc4*cloud-Cirrus-90"
+        },
+        {
+          "do": "type",
+          "field": "newPass",
+          "text": "Brand-New-Pass-2027!"
+        },
+        {
+          "do": "type",
+          "field": "newPass2",
+          "text": "Brand-New-Pass-2027!"
+        },
+        {
+          "do": "click",
+          "shadow": [
+            "#sec-password"
+          ],
+          "css": "#save"
+        },
+        {
+          "do": "wait",
+          "ms": 300
+        }
+      ],
+      "detection": "fetch",
+      "prompt": {
+        "type": "save",
+        "opening": "badge",
+        "origin": "https://app.cloud.test:47443",
+        "password": "Brand-New-Pass-2027!"
+      },
+      "note": "Each input sits in its own x-field shadow root and is therefore not associated with the form in the outer root: Enter in a field does not submit. The user clicks the button; the handler posts with fetch. login.cloud is stored for id.cloud.test, a Related host, not a Match for this origin: an update is offered only for a Match item (spec/protocol.md, \"Update only on a Match\"; SCR-03 fix round 1). The submitted password of a change-password form is the new one, which no item holds, so no reuse warning: a plain save for this origin whose username the user fills in. Locked vault: the page observes the same badge; the popup asks to unlock first and then shows this prompt (SCR-03).",
+      "vaultLocked": true
     }
   ]
 }

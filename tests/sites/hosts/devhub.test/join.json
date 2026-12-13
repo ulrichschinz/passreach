@@ -99,6 +99,46 @@
         "password": "Typed-Pass-4711!"
       },
       "note": "The submit handler cancels the form submission and sends the data with fetch."
+    },
+    {
+      "id": "join-locked",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "type",
+          "field": "email",
+          "text": "new.person@example.test"
+        },
+        {
+          "do": "type",
+          "field": "newPass",
+          "text": "Typed-Pass-4711!"
+        },
+        {
+          "do": "type",
+          "field": "user",
+          "text": "new-person"
+        },
+        {
+          "do": "type",
+          "field": "optIn",
+          "text": "n"
+        },
+        {
+          "do": "click",
+          "css": "#signup button"
+        }
+      ],
+      "detection": "fetch",
+      "prompt": {
+        "type": "save",
+        "opening": "badge",
+        "origin": "https://devhub.test:47443",
+        "username": "new-person",
+        "password": "Typed-Pass-4711!"
+      },
+      "note": "The submit handler cancels the form submission and sends the data with fetch. Locked vault: the page observes the same badge; the popup asks to unlock first and then shows this prompt (SCR-03).",
+      "vaultLocked": true
     }
   ]
 }

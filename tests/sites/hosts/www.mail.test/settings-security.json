@@ -92,6 +92,78 @@
         "password": "Brand-New-Pass-2027!",
         "item": "login.mail"
       }
+    },
+    {
+      "id": "change-locked",
+      "existing": "other-password",
+      "item": "login.mail",
+      "steps": [
+        {
+          "do": "type",
+          "field": "current",
+          "text": "Wm9$mail-Quartz-77"
+        },
+        {
+          "do": "type",
+          "field": "newPass",
+          "text": "Brand-New-Pass-2027!"
+        },
+        {
+          "do": "type",
+          "field": "newPass2",
+          "text": "Brand-New-Pass-2027!"
+        },
+        {
+          "do": "click",
+          "css": "#pw-form button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "update",
+        "opening": "badge",
+        "origin": "https://www.mail.test:47443",
+        "username": "t.okafor",
+        "password": "Brand-New-Pass-2027!",
+        "item": "login.mail"
+      },
+      "vaultLocked": true,
+      "note": "Locked vault: the page observes the same badge; the popup asks to unlock first and then shows this prompt (SCR-03)."
+    },
+    {
+      "id": "change-after-fill",
+      "existing": "other-password",
+      "item": "login.mail",
+      "steps": [
+        {
+          "do": "fill",
+          "item": "login.mail"
+        },
+        {
+          "do": "type",
+          "field": "newPass",
+          "text": "Brand-New-Pass-2027!"
+        },
+        {
+          "do": "type",
+          "field": "newPass2",
+          "text": "Brand-New-Pass-2027!"
+        },
+        {
+          "do": "click",
+          "css": "#pw-form button"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "update",
+        "opening": "badge",
+        "origin": "https://www.mail.test:47443",
+        "username": "t.okafor",
+        "password": "Brand-New-Pass-2027!",
+        "item": "login.mail"
+      },
+      "note": "PassReach filled login.mail (current); the user still types a password, which raises the same prompt as \"change\" (SCR-03: no prompt only for exactly the values PassReach filled)."
     }
   ]
 }

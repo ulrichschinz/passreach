@@ -84,6 +84,76 @@
         "password": "Brand-New-Pass-2027!",
         "item": "login.bank"
       }
+    },
+    {
+      "id": "change-locked",
+      "existing": "other-password",
+      "item": "login.bank",
+      "steps": [
+        {
+          "do": "type",
+          "field": "current",
+          "text": "Tk3#bank-Harbor-19"
+        },
+        {
+          "do": "type",
+          "field": "newPass",
+          "text": "Brand-New-Pass-2027!"
+        },
+        {
+          "do": "type",
+          "field": "newPass2",
+          "text": "Brand-New-Pass-2027!"
+        },
+        {
+          "do": "click",
+          "css": "form[name=\"pinAendern\"] button[type=\"submit\"]"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "update",
+        "opening": "badge",
+        "origin": "https://banking.bank.test:47443",
+        "password": "Brand-New-Pass-2027!",
+        "item": "login.bank"
+      },
+      "vaultLocked": true,
+      "note": "Locked vault: the page observes the same badge; the popup asks to unlock first and then shows this prompt (SCR-03)."
+    },
+    {
+      "id": "change-after-fill",
+      "existing": "other-password",
+      "item": "login.bank",
+      "steps": [
+        {
+          "do": "fill",
+          "item": "login.bank"
+        },
+        {
+          "do": "type",
+          "field": "newPass",
+          "text": "Brand-New-Pass-2027!"
+        },
+        {
+          "do": "type",
+          "field": "newPass2",
+          "text": "Brand-New-Pass-2027!"
+        },
+        {
+          "do": "click",
+          "css": "form[name=\"pinAendern\"] button[type=\"submit\"]"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "update",
+        "opening": "badge",
+        "origin": "https://banking.bank.test:47443",
+        "password": "Brand-New-Pass-2027!",
+        "item": "login.bank"
+      },
+      "note": "PassReach filled login.bank (current); the user still types a password, which raises the same prompt as \"change\" (SCR-03: no prompt only for exactly the values PassReach filled)."
     }
   ]
 }
