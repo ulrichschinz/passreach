@@ -588,6 +588,25 @@ function checkPage(host, rel) {
       err(id, `submit "${c.id}": no prompt although a submit is detected and nothing is stored; explain in "note"`);
     }
   }
+  // Cases that every login page carries (README "Cases that every login page carries").
+  const submitIds = new Set(exp.submit.map((c) => c.id));
+  for (const c of exp.submit) {
+    if (c.id.endsWith('-locked')) {
+      if (c.vaultLocked !== true) err(id, `submit "${c.id}": a "-locked" case needs "vaultLocked": true`);
+      const base = exp.submit.find((b) => b.id === c.id.slice(0, -'-locked'.length));
+      if (!base) err(id, `submit "${c.id}": no typed case "${c.id.slice(0, -'-locked'.length)}" to mirror`);
+      else if (JSON.stringify([base.steps, base.prompt, base.detection, base.existing]) !== JSON.stringify([c.steps, c.prompt, c.detection, c.existing])) {
+        err(id, `submit "${c.id}": a "-locked" case has the same steps, detection, existing and prompt as "${base.id}"`);
+      }
+    }
+    if (c.id.endsWith('-after-fill') && !c.steps.some((st) => st.do === 'fill')) err(id, `submit "${c.id}": an "-after-fill" case needs a "fill" step`);
+  }
+  if (exp.kind === 'form' && exp.categories.includes('login-classic')) {
+    const typed = exp.submit.filter((c) => !/-(locked|after-fill)$/.test(c.id) && c.prompt.type !== 'none' && !c.vaultLocked && !c.steps.some((st) => st.do === 'fill') && !c.after);
+    const topHit = exp.fill.some((f) => f.outcome === 'fill' && f.level === 'hit' && (f.frame ?? 'top') === 'top');
+    if (typed.length && !exp.submit.some((c) => c.vaultLocked)) err(id, 'login-classic page without a "-locked" case (README: every login page carries one)');
+    if (typed.length && topHit && !exp.submit.some((c) => c.id.endsWith('-after-fill'))) err(id, 'login-classic page with a top-frame hit fill but no "-after-fill" case (README)');
+  }
   for (const [i, m] of (exp.mustNot ?? []).entries()) {
     for (const fid of m.fields ?? []) if (!fieldIds.has(fid)) err(id, `mustNot[${i}]: unknown field "${fid}"`);
     if (m.frame && m.frame !== 'top' && !frames[m.frame]) err(id, `mustNot[${i}]: unknown frame "${m.frame}"`);
@@ -1014,6 +1033,25 @@ async function browserChecks(bin) {
         }
       }
       await page.close();
+      // 3. Submit cases with `set` / `scriptSubmit` steps (SCR-03): run them on a fresh page; the
+      // form must emit exactly one submit event carrying the assigned values.
+      for (const c of exp.submit.filter((x) => !x.after && x.steps.some((st) => st.do === 'set' || st.do === 'scriptSubmit'))) {
+        let sp;
+        try {
+          sp = await openPage(url);
+          await send('Runtime.evaluate', { expression: `window.__subs = []; document.addEventListener('submit', function (e) { window.__subs.push(Array.from(e.target.elements).map(function (el) { return el.value; })); e.preventDefault(); }, true); window.__inputs = 0; document.addEventListener('input', function () { window.__inputs++; }, true);` }, sp.sid);
+          await run(sp.sid, exp, c.steps);
+          await sleep(200);
+          const r = (await send('Runtime.evaluate', { expression: 'JSON.stringify({ subs: window.__subs, inputs: window.__inputs })', returnByValue: true }, sp.sid)).result.value;
+          const { subs } = JSON.parse(r);
+          const wanted = c.steps.filter((st) => st.do === 'set').map((st) => st.text);
+          if (subs.length !== 1) err(exp.id, `submit "${c.id}": expected one submit event in the browser, saw ${subs.length}`);
+          else for (const t of wanted) if (!subs[0].includes(t)) err(exp.id, `submit "${c.id}": the submitted form does not carry the assigned value "${t}"`);
+          checked++;
+        } catch (ex) {
+          err(exp.id, `submit "${c.id}": browser: ${ex.message.split('\n')[0]}`);
+        } finally { await sp?.close(); }
+      }
     }
   } finally {
     await cdp?.close();

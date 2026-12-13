@@ -210,10 +210,11 @@ In `submit` steps and prompts, values are written out literally.
 
 The schema is `expectation.schema.json`; this section explains the meaning.
 A file starts with `"$schema": "<relative path to expectation.schema.json>"`
-and `"formatVersion": 2`. (Version 2 is the format of SCR-03, "T-03
+and `"formatVersion": 2`. Version 2 is the format of SCR-03, "T-03
 decision": prompt kinds, `opening`, the reuse warning and the `fill`, `set`
-and `scriptSubmit` steps. `fixtures.json` has its own, unchanged layout.) The path is relative to the JSON file, so its depth
-follows the file's depth: `hosts/<host>/page.json` uses
+and `scriptSubmit` steps. `fixtures.json` has its own, unchanged layout.
+
+The path is relative to the JSON file, so its depth follows the file's depth: `hosts/<host>/page.json` uses
 `../../expectation.schema.json`, `hosts/<host>/dir/page.json` uses
 `../../../expectation.schema.json`; a held-back page uses
 `../../../sites/expectation.schema.json`. `check.mjs` verifies the path
@@ -319,7 +320,7 @@ carry a `note`.
 | Key | Meaning |
 |---|---|
 | `item` | fixture key |
-| `level` | matching level of the item for the **target frame's origin** (docs/08 §6, mode `host`: same scheme, same host without a leading `www.`, same port): `hit`, `related` (same registrable domain, other host), `unrelated` (else, including same host on another port and an http page for an https item, ADR 0202/0206). **`related` needs the same scheme and the same port** (SCR-02/SCR-03 round 1), so another host of the same site on another scheme or port is `unrelated`; `check.mjs` computes the level from the item's `uris` and compares Identities and cards have no URIs; use `hit` |
+| `level` | matching level of the item for the **target frame's origin** (docs/08 §6, mode `host`: same scheme, same host without a leading `www.`, same port): `hit`, `related` (same registrable domain, other host), `unrelated` (else, including same host on another port and an http page for an https item, ADR 0202/0206). **`related` needs the same scheme and the same port** (SCR-02/SCR-03 round 1), so another host of the same site on another scheme or port is `unrelated`; `check.mjs` computes the level from the item's `uris` and compares it. Identities and cards have no URIs; use `hit` for them |
 | `frame` | target frame; default `top` |
 | `origin` | only when the fill is judged against another origin than the frame's, e.g. after the tab navigated before the popup asked (`x-navigation`); the level is computed for it |
 | `after` | action to run first |
@@ -385,7 +386,21 @@ reuse warning on a non-Match origin).
 the values), and one `<id>-locked` case with `vaultLocked: true` and the same
 prompt as the typed case. Login pages whose fill cases are not hits in the
 top frame or need two steps (multi-step logins, related-level fills) carry
-only the typed and locked cases.
+only the typed and locked cases. `check.mjs` enforces this for pages with the
+category `login-classic` (a `-locked` case; an `-after-fill` case when there is
+a top-frame hit fill) and checks that a `-locked` case has `vaultLocked: true`
+and mirrors its typed case, and that an `-after-fill` case has a `fill` step.
+A page may add a `<id>-scripted` case: the same submission with `set` steps and
+a `scriptSubmit` step (T-04 indistinguishability test; used on
+`www.travel.test/login` and `/agent-login`).
+
+**Vault state is per case.** Each submit case states the vault it runs against
+(`existing`, `item`), not the whole of `fixtures.json`. A typed case with
+`existing: none` may therefore type the very username and password of a
+fixture item that the same page's fill case treats as stored: for that case
+the item is absent from the vault. A harness must set up the vault per case
+(`none` = empty for that origin) and must not load all fixtures.
+`tests/sites/check-selftest.mjs` runs mutations against `check.mjs`.
 
 **`existing` and other origins.** `existing` describes the vault state for
 the origin that receives the submission (`prompt.origin`, the origin of the

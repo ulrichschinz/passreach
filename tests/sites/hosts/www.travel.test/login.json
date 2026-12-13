@@ -95,6 +95,35 @@
       "note": "PassReach filled login.travel, the user submits: nothing new to save, no prompt (SCR-03 T-03 decision)."
     },
     {
+      "id": "new-login-scripted",
+      "existing": "none",
+      "steps": [
+        {
+          "do": "set",
+          "field": "user",
+          "text": "new.person@example.test"
+        },
+        {
+          "do": "set",
+          "field": "pass",
+          "text": "Typed-Pass-4711!"
+        },
+        {
+          "do": "scriptSubmit",
+          "css": "#frm_a81c"
+        }
+      ],
+      "detection": "form-submit",
+      "prompt": {
+        "type": "save",
+        "opening": "badge",
+        "origin": "https://www.travel.test:47443",
+        "username": "new.person@example.test",
+        "password": "Typed-Pass-4711!"
+      },
+      "note": "Same submission by page script (set + scriptSubmit): no trusted events, the page observes the same badge; T-04 indistinguishability test (SCR-03)."
+    },
+    {
       "id": "new-login-locked",
       "existing": "none",
       "steps": [
