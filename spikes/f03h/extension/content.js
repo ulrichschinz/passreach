@@ -617,14 +617,19 @@
     const fresh = [...top].filter((el) => !knownTopLayer.has(el));
     knownTopLayer = top;
     for (const el of fresh) pageTopLayerOpened(el, "scan");
-    if (!config.guard || disabled) return;
+    if (!config.guard || disabled || !top.size) return;
     for (const el of top) {
       const over = [...marks.values()].filter((m) => m.topLayer && m.shown && coversMark(el, m, false));
-      if (!over.length) continue;
       // The login's own dialog or popover is re-promoted over, but is no change.
       if (over.some((m) => !holdsMark(el, m))) lastTopLayerChange = performance.now();
-      for (const m of over) repromote(m);
     }
+    // Critique round 3, m2: ink outside a box (a far popover's ::backdrop, a
+    // position:fixed ::after, box-shadow) is not measured, and a page that
+    // swallows `toggle` can re-show such an element above the mark without
+    // any event. So while ANY page top-layer element is open, every scan
+    // re-promotes the marks (no change counted, no budget spent): such a
+    // cover lasts at most one scan interval after each silent re-show.
+    for (const m of marks.values()) if (m.topLayer && m.shown) repromote(m);
   }
 
   function repromote(m) {
