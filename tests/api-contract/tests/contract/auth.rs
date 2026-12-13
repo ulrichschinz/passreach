@@ -453,10 +453,51 @@ async fn racing_enroll_appends_get_chain_conflict_and_late_repeats_401() {
     rs.sort_by_key(|r| r.status);
     rs[0].ok("ChainAppendResponse");
     rs[1].err("ChainConflict");
-    env.fault("auth-gap?ms=0").await;
     // A later repeat: the token is spent, 401 at step 4.
     enroll
         .post_v("/v1/account/chain", &body)
         .await
         .err("Unauthorized");
+    // One token, one entry: a second, different entry that would extend
+    // the first, sent while the first is held between authentication and
+    // the append, is refused once the first has spent the token.
+    let v = env
+        .client()
+        .post_v("/v1/auth/emergency-kit", &kit)
+        .await
+        .ok("AuthEmergencyKitResponse");
+    let enroll = env
+        .client()
+        .with_token(v.get(1).and_then(Value::as_bytes).unwrap());
+    let mut model = acc.clone();
+    model.chain.push(body.get(1).cloned().unwrap());
+    let first = model.entry(
+        "device_add_recovery",
+        crate::fixtures::cert(&Ids::new().id(), "Rescue 2"),
+        None,
+    );
+    model.chain.push(first.clone());
+    let second = model.entry(
+        "device_add_recovery",
+        crate::fixtures::cert(&Ids::new().id(), "Rescue 3"),
+        None,
+    );
+    let a = {
+        let c = enroll.clone();
+        tokio::spawn(async move {
+            c.post_v("/v1/account/chain", &Value::map([(1, first)]))
+                .await
+        })
+    };
+    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    let b2 = {
+        let c = enroll.clone();
+        tokio::spawn(async move {
+            c.post_v("/v1/account/chain", &Value::map([(1, second)]))
+                .await
+        })
+    };
+    a.await.unwrap().ok("ChainAppendResponse");
+    b2.await.unwrap().err("Unauthorized");
+    env.fault("auth-gap?ms=0").await;
 }

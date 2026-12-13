@@ -277,6 +277,21 @@ async fn pairing_creation_is_limited_to_ten_per_hour() {
         .and_then(|v| v.parse().ok())
         .unwrap();
     assert_eq!(retry, 3600, "all calls in the same second");
+    // Refused calls count as well: ten more refusals half an hour later
+    // keep the device over the limit after the first ten have left.
+    // (Sessions last 900 s, so the device logs in again after each jump.)
+    env.advance_clock(1800).await;
+    let c = env.client().with_token(&login(&env, &acc.device).await);
+    for _ in 0..10 {
+        c.post_v("/v1/pairing", &Value::map([(1, b(&ids.id()))]))
+            .await
+            .err("RateLimited");
+    }
+    env.advance_clock(1800).await;
+    let c = env.client().with_token(&login(&env, &acc.device).await);
+    c.post_v("/v1/pairing", &Value::map([(1, b(&ids.id()))]))
+        .await
+        .err("RateLimited");
     env.advance_clock(3601).await;
     // The session expired meanwhile; log in again. The window has passed.
     let client2 = env.client().with_token(&login(&env, &acc.device).await);
