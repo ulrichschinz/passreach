@@ -53,7 +53,11 @@ should use the same switches.
     For an absolute-form target (`POST http://host/mock/...`) the target's
     authority replaces `Host` (RFC 9112 §3.2.2) and is judged the same way;
     the API answers absolute-form too and signs over the target exactly as
-    sent (critic round 2 of F-05, m6).
+    sent (critic round 2 of F-05, m6). A `/mock/*` request with more than
+    one `Host` field is `400 BadRequest` before any other check (RFC 9112
+    §3.2), so the guard never judges just one of them (critic round 3 of
+    F-05, m-B; a browser never sends two, so this is strictness, not a
+    rebinding defence).
   - Every `/mock/*` request needs the header `PassReach-Mock-Control: 1`,
     otherwise `403 Forbidden`. It is not a CORS-safelisted header, so a
     browser sends it cross-origin only after a preflight, and the mock
@@ -61,9 +65,11 @@ should use the same switches.
     `Access-Control-*` header anywhere.
   - Contract tests: `control::control_needs_the_control_header`,
     `control::control_needs_a_loopback_host`, `control::control_grants_no_cors`,
-    `control::control_judges_the_authority_of_an_absolute_form_target`;
+    `control::control_judges_the_authority_of_an_absolute_form_target`,
+    `control::control_refuses_more_than_one_host`;
     unit tests `server::tests::non_loopback_listen_is_refused_unless_allowed`,
-    `server::tests::loopback_hosts` and the binary's
+    `server::tests::loopback_hosts`,
+    `server::tests::control_guard_refuses_two_host_fields` and the binary's
     `non_loopback_listen_needs_the_explicit_flag`.
 
 ## Consequences

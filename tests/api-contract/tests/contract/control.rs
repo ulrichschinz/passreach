@@ -237,6 +237,45 @@ async fn control_judges_the_authority_of_an_absolute_form_target() {
     );
 }
 
+/// A `/mock/*` request with more than one `Host` field is `400 BadRequest`
+/// (RFC 9112 §3.2), whichever comes first, also with a loopback
+/// absolute-form authority; the guard never picks one of them (F-05
+/// critique round 3, m-B).
+#[tokio::test]
+async fn control_refuses_more_than_one_host() {
+    use crate::harness::{raw_exchange, raw_head};
+
+    let env = Env::start().await;
+    require!(env, Cap::Control);
+    let host = env.base.trim_start_matches("http://").to_owned();
+    let send = async |target: &str, hosts: &[&str]| {
+        let mut head = format!("POST {target} HTTP/1.1\r\n");
+        for h in hosts {
+            head.push_str(&format!("host: {h}\r\n"));
+        }
+        head.push_str(
+            "passreach-mock-control: 1\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
+        );
+        raw_exchange(&env.base, head, Vec::new()).await
+    };
+    let absolute = format!("http://{host}/mock/clock?advance=0");
+    for (target, hosts) in [
+        ("/mock/clock?advance=0", [host.as_str(), "evil.example"]),
+        ("/mock/clock?advance=0", ["evil.example", host.as_str()]),
+        ("/mock/clock?advance=0", [host.as_str(), host.as_str()]),
+        (absolute.as_str(), [host.as_str(), host.as_str()]),
+    ] {
+        let raw = send(target, &hosts).await;
+        let h = raw_head(&raw);
+        assert!(h.starts_with("http/1.1 400"), "{target} {hosts:?}: {h}");
+        let split = raw.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+        assert_eq!(error_code(&raw[split + 4..]), "BadRequest", "{hosts:?}");
+    }
+    // One loopback Host is still served.
+    let h = raw_head(&send("/mock/clock?advance=0", &[host.as_str()]).await);
+    assert!(h.starts_with("http/1.1 200"), "{h}");
+}
+
 /// The control endpoints validate their own parameters (`400`), and a body
 /// above the configured request limit is a signed `413` there as well.
 /// Error-site mutation found these refusals untested (F-05 fix round 2).

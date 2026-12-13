@@ -993,8 +993,16 @@ pub fn is_loopback_host(host: &str) -> bool {
 /// rebinding) and the request must carry `PassReach-Mock-Control: 1`
 /// (otherwise `403`), a header no browser sends cross-origin without a
 /// preflight that the mock never grants. For an absolute-form target the
-/// authority of the target replaces `Host` (RFC 9112 §3.2.2).
+/// authority of the target replaces `Host` (RFC 9112 §3.2.2). More than one
+/// `Host` field is `400` before anything else (RFC 9112 §3.2), so the guard
+/// never has to pick one of them.
 fn control_guard(headers: &HeaderMap, uri: &http::Uri) -> Result<(), (StatusCode, ApiError)> {
+    if headers.get_all(http::header::HOST).iter().count() > 1 {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            ApiError::bad("more than one Host header field"),
+        ));
+    }
     let host = match uri.authority() {
         Some(a) if uri.scheme().is_some() => a.as_str().to_owned(),
         _ => header_str(headers, http::header::HOST.as_str()).unwrap_or_default(),
@@ -2124,7 +2132,8 @@ async fn admin_quota(State(app): State<App>, axum::Extension(ri): Ri) -> Respons
 #[cfg(test)]
 mod tests {
     use super::{
-        Config, MAX_BLOB, MockServer, RangeError, blob_size, is_loopback_host, parse_range,
+        Config, MAX_BLOB, MockServer, RangeError, blob_size, control_guard, is_loopback_host,
+        parse_range,
     };
 
     #[test]
@@ -2163,6 +2172,20 @@ mod tests {
         }
     }
     use std::net::SocketAddr;
+
+    #[test]
+    fn control_guard_refuses_two_host_fields() {
+        use http::header::{HOST, HeaderMap, HeaderValue};
+        let uri: http::Uri = "/mock/reset".parse().unwrap();
+        let mut h = HeaderMap::new();
+        h.insert("passreach-mock-control", HeaderValue::from_static("1"));
+        h.append(HOST, HeaderValue::from_static("127.0.0.1"));
+        assert!(control_guard(&h, &uri).is_ok());
+        h.append(HOST, HeaderValue::from_static("127.0.0.1"));
+        let (status, e) = control_guard(&h, &uri).unwrap_err();
+        assert_eq!(status, http::StatusCode::BAD_REQUEST);
+        assert_eq!(e.code, "BadRequest");
+    }
 
     #[test]
     fn loopback_hosts() {
