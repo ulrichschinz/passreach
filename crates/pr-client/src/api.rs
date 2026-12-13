@@ -204,7 +204,10 @@ pub trait Onboarding: MaybeSend + MaybeSync {
     /// The code is not used up: it opens the recovery envelope, which
     /// keeps the same URK, until it is replaced
     /// ([`Account::create_recovery_code`]), removed, or a key rotation
-    /// invalidates it (`spec/protocol.md` §4.4). Errors:
+    /// invalidates it (`spec/protocol.md` §4.4). Validity is the account's
+    /// state on the server, not this device's: a code replaced, removed or
+    /// rotated out on any device of the account gives `BadCredentials`
+    /// here, on a new device as on a locked one. Errors:
     /// `BadCredentials` (wrong code, no valid recovery envelope),
     /// `PasswordTooShort`, `InvalidInput`, `InvalidState` (unlocked),
     /// `RateLimited`, `ServerUntrusted`, connection errors.

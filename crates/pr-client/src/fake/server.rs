@@ -96,6 +96,13 @@ struct Inner {
     enrolled: BTreeSet<DeviceId>,
     /// Enroll tokens spent by an append.
     spent: BTreeSet<u64>,
+    /// The valid recovery code per account (keyed by the account's
+    /// normalised kit key), once a device of this server changed it: the
+    /// code of the latest `recovery_set` after the latest
+    /// `identity_rotate`, `None` after a `recovery_revoke` or a rotation
+    /// (`spec/protocol.md` §4.4). An account without entry still has the
+    /// code it was created with.
+    recovery: BTreeMap<String, Option<String>>,
 }
 
 /// The server one or more fakes talk to (cheap to clone; clones share it).
@@ -202,5 +209,18 @@ impl FakeServer {
     /// check of `spec/api.md` §1.9).
     pub(crate) fn has_enrolled(&self, device: &DeviceId) -> bool {
         self.lock().enrolled.contains(device)
+    }
+
+    /// The recovery code valid for `account` if a device changed it on
+    /// this server; `None` if none did (the account keeps its first code).
+    pub(crate) fn recovery_code(&self, account: &str) -> Option<Option<String>> {
+        self.lock().recovery.get(account).cloned()
+    }
+
+    /// Records the recovery code now valid for `account`: a new
+    /// `recovery_set` (`Some`), or `None` after `recovery_revoke` or
+    /// `identity_rotate`.
+    pub(crate) fn set_recovery_code(&self, account: &str, code: Option<String>) {
+        self.lock().recovery.insert(account.to_owned(), code);
     }
 }

@@ -528,3 +528,85 @@ fn a_recovery_code_stays_valid_after_use_until_a_rotation() {
         ClientError::BadCredentials
     );
 }
+
+/// What decides whether a recovery code still works is the server's
+/// account state (`spec/protocol.md` §4.4: the envelope's hash in the
+/// latest `recovery_set` after the latest `identity_rotate`, no later
+/// `recovery_revoke`; ADR 0118 gate), not the device that made the code.
+/// An old code must not open the account on a new device, the path an
+/// attacker holding it would take.
+#[test]
+fn an_old_recovery_code_does_not_open_the_account_on_a_new_device() {
+    let new_pw = "a brand new master password";
+    let on_new_device = |f: &dyn crate::Fixture, code: &str| {
+        block_on(f.fresh().onboarding().login_with_recovery_code(
+            Some(NewDevice {
+                kit: SecretString::from(f.kit()),
+                device: device("Borrowed laptop"),
+            }),
+            SecretString::from(code),
+            SecretString::from(new_pw),
+        ))
+    };
+    let device_a = |f: &dyn crate::Fixture| {
+        let a = f.sample();
+        block_on(a.unlock_with_password(SecretString::from(f.password()))).unwrap();
+        a
+    };
+    let proof = |f: &dyn crate::Fixture| AccessProof::Password(SecretString::from(f.password()));
+
+    // Untouched, the current code works on a new device.
+    let f = fixture();
+    assert!(on_new_device(&*f, f.recovery_code()).unwrap().is_unlocked());
+
+    // Removed on device A.
+    let f = fixture();
+    let a = device_a(&*f);
+    block_on(a.account().remove_recovery_code(proof(&*f))).unwrap();
+    assert_eq!(
+        on_new_device(&*f, f.recovery_code()).unwrap_err(),
+        ClientError::BadCredentials,
+        "a removed code"
+    );
+
+    // Rotated out on device A.
+    let f = fixture();
+    let a = device_a(&*f);
+    block_on(a.account().rotate_keys(proof(&*f))).unwrap();
+    assert_eq!(
+        on_new_device(&*f, f.recovery_code()).unwrap_err(),
+        ClientError::BadCredentials,
+        "a code from before a rotation"
+    );
+
+    // Replaced on device A: the old code is dead, the new one works, also
+    // on device B of the same account, which is locked.
+    let f = fixture();
+    let a = device_a(&*f);
+    let b = f.sample();
+    let code = block_on(a.account().create_recovery_code(proof(&*f))).unwrap();
+    assert_eq!(
+        on_new_device(&*f, f.recovery_code()).unwrap_err(),
+        ClientError::BadCredentials,
+        "a replaced code"
+    );
+    assert_eq!(
+        block_on(b.onboarding().login_with_recovery_code(
+            None,
+            SecretString::from(f.recovery_code()),
+            SecretString::from(new_pw),
+        ))
+        .unwrap_err(),
+        ClientError::BadCredentials,
+        "a replaced code on another device of the account"
+    );
+    assert!(on_new_device(&*f, code.expose()).unwrap().is_unlocked());
+    let st = block_on(b.onboarding().login_with_recovery_code(
+        None,
+        SecretString::from(code.expose()),
+        SecretString::from(new_pw),
+    ))
+    .unwrap();
+    assert!(st.is_unlocked());
+    assert!(block_on(b.account().has_recovery_code()).unwrap());
+}

@@ -139,7 +139,6 @@ pub(crate) struct State {
     pub events: Vec<ClientEvent>,
     pub confirmations: Vec<autofill::Issued>,
     pub import_plans: Vec<PlannedImport>,
-    pub recovery_code: Option<String>,
     /// The Account Secret Key of the account on this device (kit text).
     pub kit_key: String,
     /// PIN and passkey unlock are off until the next password unlock
@@ -202,7 +201,6 @@ impl State {
             events: Vec::new(),
             confirmations: Vec::new(),
             import_plans: Vec::new(),
-            recovery_code: None,
             kit_key: String::new(),
             handed_over: Vec::new(),
             quick_unlock_suspended: false,
@@ -270,7 +268,6 @@ impl State {
             ]];
             self.settings.never_save_hosts = vec!["intranet.test".to_owned()];
             self.kit_confirmed = true;
-            self.recovery_code = Some(FakeClient::RECOVERY_CODE.to_owned());
         }
         self.lock = LockState::Locked;
     }

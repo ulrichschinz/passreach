@@ -37,7 +37,6 @@ pub(crate) struct Handover {
     pub items: BTreeMap<ItemId, ItemRecord>,
     pub settings: Settings,
     pub devices: Vec<Device>,
-    pub recovery_code: Option<String>,
     pub kit_key: String,
 }
 

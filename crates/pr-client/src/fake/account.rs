@@ -71,6 +71,25 @@ fn is_kit_of(kit: &str, key: &str) -> bool {
     kit_key(kit) == kit_key(key)
 }
 
+/// The recovery code the server holds as valid for the account whose kit
+/// is `kit` (`spec/protocol.md` §4.4): shared by every device of that
+/// server, so a code removed, replaced or rotated out on one device no
+/// longer opens the account on any other. The sample account starts with
+/// [`FakeClient::RECOVERY_CODE`]; a new account starts without one.
+fn valid_recovery_code(s: &State, kit: &str) -> Option<String> {
+    s.server
+        .recovery_code(&kit_key(kit))
+        .unwrap_or_else(|| {
+            is_kit_of(kit, FakeClient::EMERGENCY_KIT).then(|| FakeClient::RECOVERY_CODE.to_owned())
+        })
+}
+
+/// Records on the server the recovery code now valid for this device's
+/// account (`None`: `recovery_revoke` or `identity_rotate`).
+fn set_recovery_code(s: &State, code: Option<String>) {
+    s.server.set_recovery_code(&kit_key(&s.kit_key), code);
+}
+
 /// Whether `text` is 52 Base32 characters (32 bytes, ADR 0104).
 fn is_base32_32(text: &str) -> bool {
     text.len() == 52
@@ -512,8 +531,8 @@ impl Onboarding for FakeClient {
                     if !is_kit_of(n.kit.expose(), FakeClient::EMERGENCY_KIT) {
                         return Err(ClientError::invalid("kit", InvalidReason::Malformed));
                     }
-                    // The sample account on the fake "server".
-                    Some(FakeClient::RECOVERY_CODE.to_owned())
+                    // The envelope and verifier the server holds now.
+                    valid_recovery_code(s, n.kit.expose())
                 }
                 (None, LockState::NoAccount) => {
                     return Err(ClientError::invalid("kit", InvalidReason::Empty));
@@ -522,7 +541,7 @@ impl Onboarding for FakeClient {
                     // A kit of another account on a device of this one.
                     return Err(ClientError::invalid("kit", InvalidReason::NotAllowed));
                 }
-                (_, LockState::Locked) => s.recovery_code.clone(),
+                (_, LockState::Locked) => valid_recovery_code(s, &s.kit_key),
                 (_, LockState::Unlocked) => {
                     return Err(ClientError::InvalidState {
                         reason: "the vault is unlocked; change the password instead".into(),
@@ -619,7 +638,6 @@ fn join(s: &mut State, h: relay::Handover, device: &DeviceInfo) {
     s.items = h.items;
     s.settings = h.settings;
     s.devices = h.devices;
-    s.recovery_code = h.recovery_code;
     s.kit_key = h.kit_key;
     s.kit_confirmed = true;
     s.do_unlock();
@@ -740,7 +758,7 @@ impl Account for FakeClient {
                 .map(|_| s.rng.text(b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789", 5))
                 .collect();
             let code = code.join("-");
-            s.recovery_code = Some(code.clone());
+            set_recovery_code(s, Some(code.clone()));
             s.log(SecurityEventKind::RecoveryCodeCreated);
             Ok(SecretString::from(code))
         })
@@ -751,11 +769,12 @@ impl Account for FakeClient {
             s.need_unlocked()?;
             s.verify(&proof)?;
             check_server(s)?;
-            if s.recovery_code.take().is_none() {
+            if valid_recovery_code(s, &s.kit_key).is_none() {
                 return Err(ClientError::InvalidState {
                     reason: "no recovery code is set up".into(),
                 });
             }
+            set_recovery_code(s, None);
             s.log(SecurityEventKind::RecoveryCodeRemoved);
             Ok(())
         })
@@ -764,7 +783,7 @@ impl Account for FakeClient {
     fn has_recovery_code(&self) -> ApiFuture<'_, bool> {
         self.op(|s| {
             s.need_unlocked()?;
-            Ok(s.recovery_code.is_some())
+            Ok(valid_recovery_code(s, &s.kit_key).is_some())
         })
     }
 
@@ -786,7 +805,7 @@ impl Account for FakeClient {
             // The URK changes and devices do not keep the code: a
             // rotation invalidates the recovery code (`spec/protocol.md`
             // §4.4); the server drops its envelope and verifier.
-            s.recovery_code = None;
+            set_recovery_code(s, None);
             s.log(SecurityEventKind::KeysRotated);
             Ok(RotationProgress {
                 done: total,
@@ -1042,7 +1061,6 @@ impl Devices for FakeClient {
                 items: s.items.clone(),
                 settings: s.settings.clone(),
                 devices,
-                recovery_code: s.recovery_code.clone(),
                 kit_key: s.kit_key.clone(),
             }));
             if let Some(w) = m.waker.take() {
