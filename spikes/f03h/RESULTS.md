@@ -8,11 +8,12 @@ Specification change proposed: `docs/scr/SCR-04-field-mark-popup.md`.
 Raw results: round 1 `results/*.json` and `results/summary.md`; after
 security critique 1 (fix round 1) `results/fix1/`; after security critique
 2 (fix round 2) `results/fix2/`; after security critique 3 (fix round 3)
-`results/fix3/*.json` and `results/fix3/summary.md` (every case with its
+`results/fix3/`; after security critique 4 (fix round 4)
+`results/fix4/*.json` and `results/fix4/summary.md` (every case with its
 verdict against ADR 0311). Sections 1–3 are round 1, corrected where the
 critiques proved them wrong; section 4 is fix round 1; section 5 is fix
-round 2; section 6 is fix round 3. Later sections supersede earlier ones
-where they differ.
+round 2; section 6 is fix round 3; section 7 is fix round 4. Later sections
+supersede earlier ones where they differ.
 
 ## Question and rule
 
@@ -630,6 +631,99 @@ Firefox (T2b hint)).
 | m5: a fallback without a request id dropped any record | `fallback()` drops opener and mark record only when they belong to the failed request; test hook `unfocusedFromRequest` | R3-B2 (click, `openPopup()` delayed 3 s; second click 1.2 s later "unfocused") | before: the pending popup opened unlocked (`toolbar`); now locked, `mark`, both browsers |
 | m6: A-ad-frame clicked the wrong mark in Firefox once | `pickMark()` is deterministic; a case can name the frame origin to click (`preferOrigin`: A-ad-frame, G14, C8a–c, R3-B6/B6b) | A-ad-frame | ad frame chosen in every run of this round (targeted runs and the full run, both browsers) |
 
+## 7. Fix round 4 (after security critique 4)
+
+Run: 2026-12-13, Apple M5, same browsers, headless, ports shifted by 200
+(`F03H_PORT_OFFSET=200`), one unchunked run of all three environments
+(`node harness/measure.mjs`; 169 cases listed per browser, the
+Chromium-only CDP cases skipped in Firefox; 14 with the gesture pref off).
+About seven other agents ran on the machine at the same time.
+
+Verdicts against ADR 0311 (`results/fix4/summary.md`): **Chromium 117 pass
+/ 0 fail, Firefox 100 pass / 0 fail, Firefox with the gesture pref off 4 pass
+/ 0 fail**; the rest (52, 52, 10) are measurements without a required
+outcome. Vault-blind check identical in both browsers (open and fallback).
+
+Every new case was first run in Chromium against the fix round 3 extension
+(harness of this round): R4-A2, A2 (host toggle), A3, A4, D, D2, D3, K and
+B6c failed; A4n, K2, C3 and C4 passed there, as they should (C3 and C4 are
+mutant checks, 7.4). After the fix all 13 passed in a targeted Chromium run
+and again in the full run above (the R4-A cases in Firefox too).
+
+### 7.1 A double click never selects and fills (R-P2, critique N1; Chromium, CDP)
+
+In a locked popup a click with `detail > 1` is ignored (`multi-click`), and
+no row action runs within 500 ms of the click that made the selection
+(`too-soon-after-pointer-selection`).
+
+| Case | Before (fix round 3) | Now |
+|---|---|---|
+| R4-D double click (clickCount 1, then 2, 60 ms apart) 800 ms after the popup reported, at the spot where row 1's fill button appears | `popup-select(click)`, `popup-fill-requested(button)` | the first click selects; the second is ignored (`multi-click`); nothing filled |
+| R4-D2 two separate clicks (detail 1 each) 120 ms apart there; a third 700 ms later | two fill requests | the second is refused (`too-soon-after-pointer-selection`), the third fills once |
+| R4-D3 row selected with ↓, 700 ms later a lone click with detail 2 on the fill button; then a detail 1 click | two fill requests | the detail 2 click is ignored (`multi-click`), the detail 1 click fills once |
+
+### 7.2 Far top-layer ink re-shown continuously (R-M3, R-M5, critique m2)
+
+At click time, every open page top-layer element that does not hold the
+login is checked for ink outside its box: a painted `::backdrop`, a painted
+`::before` / `::after` of the element or any descendant, a `box-shadow`,
+`outline` or `filter` whose extent (from its px lengths) reaches the mark.
+
+| Case | Before (fix round 3) | Now (Chromium and Firefox) |
+|---|---|---|
+| R4-A2 far 2×2 popover with a red `::backdrop`, re-shown on every animation frame, `toggle` swallowed | pixel at the mark red, click opened a locked popup | refused `top-layer-ink:backdrop-background` |
+| R4-A2 (host toggle) the same, re-shown in a `toggle` listener on the mark host after each re-promotion | same | same refusal |
+| R4-A3 a fixed full-viewport `::after`, re-shown every frame | same | refused `top-layer-ink:pseudo-after` |
+| R4-A4 a far popover with `box-shadow: 0 0 0 4000px red`, re-shown every frame | same | refused `top-layer-ink:box-shadow` |
+| R4-A4n benign contrast: a far toast with `box-shadow: 0 2px 8px` | popup | popup (the shadow does not reach the mark) |
+
+Cost (ADR 0311, "Accepted stance"; SCR-04 rule 8): while a page top-layer
+element with a painted `::backdrop` or `::before` / `::after` is open
+anywhere, mark clicks are refused; N1–N4 keep their marks in this run. The
+ADR's residual text now says that a continuously re-shown cover can be
+permanent, and which ink the check does not judge.
+
+### 7.3 Keyboard activation of a main action (R-P2, critique n2; Chromium, CDP)
+
+| Case | Before | Now |
+|---|---|---|
+| R4-K empty vault, 900 ms after the popup reported: `Tab` (focus "Login anlegen"), `Space` | ignored (`press-began-in-lock`: a keyboard click has no pointer press) | `popup-action(create-login, via keyboard)` |
+| R4-K2 `Space` pressed in the lock and held, `Tab` after the lock, `Space` released | nothing | nothing (the key began in the lock) |
+
+### 7.4 Each mechanism decides a case on its own (critique n3)
+
+Mutants on the round 4 code, Chromium, each applied, run on the cases
+named, reverted (scripts and logs kept outside the repo):
+
+| Mutant | Case that fails |
+|---|---|
+| held-key check removed | R4-C3 (a key pressed in the lock whose further keydowns come without the repeat flag; then Enter filled) |
+| repeat check removed | R4-C4 (auto-repeats after the lock without a first keydown; Enter filled) |
+| `multi-click` removed | R4-D, R4-D3 |
+| 500 ms rule removed | R4-D2 |
+| keyboard activation removed | R4-K |
+| ink check removed | R4-A2, A2 (host toggle), A3, A4 |
+| bounded ink (shadow extent) removed | R4-A4 |
+
+R-B6: `crossOriginTarget()` moved to `extension/origin.js` and is tested
+by `harness/unit.mjs` (15 rows, all pass). Its fail-closed terms decide only
+when both origins are unknown in the same way, which no page reaches end
+to end (R-M8 rejects `"null"` senders); the unit test fails with 5 of 15
+rows when they are removed. An `!topOrigin` term was redundant (a known
+http(s) target origin never equals an unknown top origin; a mutant without
+it passed everything) and is gone. R4-B6c drives an unknown top origin end
+to end (test hook `topOriginOverride: null`): a same-origin login frame is
+`crossOrigin: true` and Chromium asks for the confirmation.
+
+### 7.5 T1 with the T2 block design (R-V2, critique n4)
+
+T1 now runs six rounds of 17 clicks per state with rotating first blocks and
+warm-up blocks discarded (102 samples per state). T1 reply medians 2 / 2 / 2
+ms in Chromium, 5 / 5 / 4 ms in Firefox; smallest pairwise KS p 0.69
+(Chromium) and 0.57 (Firefox). T2 and T2b pass in both browsers; the
+smallest p of the run is 0.031 (Chromium T2b hint, matches~empty, above the
+0.01 threshold).
+
 ## Requirements for E-05, E-03 and the background
 
 Moved to ADR 0311 ("Requirements"), each with its threshold and the case or
@@ -735,11 +829,12 @@ Earlier rounds:
 ```sh
 cd spikes/f03h
 npm ci --ignore-scripts
-node harness/measure.mjs                           # builds dist/ with a fresh token; all envs; writes results/fix3/*.json
+node harness/measure.mjs                           # builds dist/ with a fresh token; all envs; writes results/fix4/*.json
 F03H_PORT_OFFSET=3300 node harness/measure.mjs     # the same on shifted ports (other T-03 servers running)
-node harness/measure.mjs --env chromium --only R2-,N,PU    # a subset, merged into results/fix3/
+node harness/measure.mjs --env chromium --only R2-,N,PU    # a subset, merged into results/fix4/
 node harness/measure.mjs --out results/other --env firefox  # another output directory
-node harness/summary.mjs [results/fix3]            # <dir>/summary.md
+node harness/summary.mjs [results/fix4]            # <dir>/summary.md
+node harness/unit.mjs                              # unit test of extension/origin.js (R-B6)
 ```
 
 The full run takes about an hour, most of it the timing cases T1/T2
