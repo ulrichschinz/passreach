@@ -366,3 +366,27 @@ async fn restore_too_large_precedes_the_pair_limit() {
         .err("RateLimited");
 }
 
+/// The mock's answer to ADR 0503 R6 (api.md leaves it open): a failing
+/// token request above the signing budget is closed without an answer and
+/// does not count toward the source's failure bucket. Budget 2 spent at
+/// t=0; three closed failures at t=30; at t=60 the budget is free again
+/// and a failing token gets `401`, not `429` (failure bucket 2).
+#[tokio::test]
+async fn closed_failures_above_the_budget_do_not_fill_the_failure_bucket() {
+    let env = Env::start().await;
+    require!(env, Cap::Control);
+    env.control_raw("/mock/rate-limits?on=1&budget=2&failures=2")
+        .await;
+    env.freeze_clock().await;
+    let c = env.client();
+    c.get("/v1/health").await.ok("HealthResponse");
+    c.get("/v1/health").await.ok("HealthResponse");
+    env.advance_clock(30).await;
+    let bad = env.client().with_token(&[4; 32]);
+    for _ in 0..3 {
+        let r = bad.send(Method::GET, "/v1/account", None, &[]).await;
+        assert!(r.is_err(), "expected a closed connection, got {r:?}");
+    }
+    env.advance_clock(30).await;
+    bad.get("/v1/account").await.err("Unauthorized");
+}
