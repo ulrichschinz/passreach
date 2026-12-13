@@ -421,8 +421,11 @@ impl Domain {
     }
 
     /// Simulates retention: drops commits below `before` and every record no
-    /// retained commit or the current state still needs (protocol.md §6.7).
-    pub fn prune(&mut self, vault: &Id, before: u64) -> ApiResult<()> {
+    /// retained commit or the current state still needs; with `superseded`
+    /// also every record that is not current, as once the 90-day record
+    /// retention has passed (protocol.md §6.7). Commits keep their
+    /// counters; a page that needs a dropped record is `SnapshotRequired`.
+    pub fn prune(&mut self, vault: &Id, before: u64, superseded: bool) -> ApiResult<()> {
         let v = self
             .vaults
             .get_mut(vault)
@@ -430,15 +433,17 @@ impl Domain {
             .ok_or_else(|| ApiError::bare("NotFound"))?;
         let (head, _) = v.head_pair();
         let before = before.min(head);
-        if before <= v.base {
-            return Ok(());
+        if before > v.base {
+            let drop_n =
+                usize::try_from(before - v.base).map_err(|_| ApiError::bare("Internal"))?;
+            v.commits.drain(..drop_n);
+            v.base = before;
         }
-        let drop_n = usize::try_from(before - v.base).map_err(|_| ApiError::bare("Internal"))?;
-        v.commits.drain(..drop_n);
-        v.base = before;
         let mut keep: std::collections::HashSet<Hash> = v.state.values().map(|(_, h)| *h).collect();
-        for c in &v.commits {
-            keep.extend(c.ops.iter().map(|o| o.2));
+        if !superseded {
+            for c in &v.commits {
+                keep.extend(c.ops.iter().map(|o| o.2));
+            }
         }
         v.records.retain(|h, _| keep.contains(h));
         let records = &v.records;
@@ -808,10 +813,9 @@ impl Domain {
             .get(account)
             .ok_or_else(|| ApiError::bare("NotFound"))?;
         let (head, _) = acc.head();
+        // `after` at or beyond `head_seq` gives an empty page with the
+        // current envelopes and `head_seq` (api.md §2.4, SCR-03).
         let start = after.map_or(0, |a| a.saturating_add(1));
-        if start > head {
-            return Err(ApiError::bad("after is at or beyond the chain head"));
-        }
         let entries = chain_page(acc, start, self.settings.limits.page);
         done(Value::map([
             (1, Value::Array(entries)),
@@ -1738,12 +1742,16 @@ impl Domain {
             commits.push(c.signed.clone());
             counter += 1;
         }
+        // A record this page must carry that is past its retention makes the
+        // page impossible: `SnapshotRequired` (api.md §2.7, SCR-03).
         let mut records = Vec::new();
         for hash in latest.values() {
-            let (r, _) = v
-                .records
-                .get(hash)
-                .ok_or_else(|| ApiError::new("Internal", "record missing"))?;
+            let (r, _) = v.records.get(hash).ok_or_else(|| {
+                ApiError::new(
+                    "SnapshotRequired",
+                    "a record of this page is no longer retained",
+                )
+            })?;
             records.push(r.clone());
         }
         let head = v
@@ -1760,13 +1768,13 @@ impl Domain {
         ]))
     }
 
-    /// `GET /v1/vaults/{id}/snapshot`. `page` is an exclusive cursor: the
-    /// page holds the records with item_id greater than it (ADR 0505).
+    /// `GET /v1/vaults/{id}/snapshot`. `after` is an exclusive cursor: the
+    /// page holds the records with item_id greater than it (api.md §1.8).
     pub fn snapshot(
         &mut self,
         header: Option<&str>,
         vault: &Id,
-        page: Option<Id>,
+        after: Option<Id>,
         ctx: &Ctx,
     ) -> ApiResult<Done> {
         let (account, _) = self.device_caller(header, ctx)?;
@@ -1779,7 +1787,7 @@ impl Domain {
         let iter = v
             .state
             .iter()
-            .filter(|(item, _)| page.is_none_or(|p| **item > p));
+            .filter(|(item, _)| after.is_none_or(|p| **item > p));
         for (item, (_, hash)) in iter {
             if records.len() == size {
                 more = true;

@@ -351,6 +351,13 @@ impl Env {
             .await;
     }
 
+    /// Simulates the end of the record retention: every record of the vault
+    /// that is no longer current is dropped (protocol.md §6.7).
+    pub async fn prune_records(&self, vault: &[u8; 16]) {
+        self.control(&format!("/mock/prune?vault={}&records=1", hex(vault)))
+            .await;
+    }
+
     /// Sets an account quota.
     pub async fn quota(&self, account: &[u8; 16], limit: u64) {
         self.control(&format!(

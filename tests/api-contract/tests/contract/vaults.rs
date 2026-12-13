@@ -72,7 +72,7 @@ async fn commits_snapshot_and_records_match_the_vectors() {
     let mut head: Option<Value>;
     loop {
         let path = match &page {
-            Some(p) => format!("/v1/vaults/{vid}/snapshot?page={p}"),
+            Some(p) => format!("/v1/vaults/{vid}/snapshot?after={p}"),
             None => format!("/v1/vaults/{vid}/snapshot"),
         };
         let r = s.client.get(&path).await;
@@ -733,4 +733,132 @@ async fn forced_head_moved_and_snapshot_required() {
         .get(&format!("{path}?after=0"))
         .await
         .ok("CommitsResponse");
+}
+
+/// `SnapshotRequired` also when a record the page must carry is past its
+/// retention, although every commit is still held; a record superseded or
+/// purged later in the same page is not needed (api.md §2.7, SCR-03).
+#[tokio::test]
+async fn snapshot_required_when_a_needed_record_is_gone() {
+    let env = Env::start().await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs);
+    let (mut acc, client) = Account::create(&env).await;
+    let path = commits_path(&acc.personal.id);
+    // Commit 1: item A rev 1; commit 2: A rev 2; commit 3: item B rev 1;
+    // commit 4: B purged.
+    let a: [u8; 16] = Ids::new().id();
+    let bb: [u8; 16] = Ids::new().id();
+    let vid = acc.personal.id;
+    let push = async |acc: &mut Account, recs: Vec<Value>, purged: &[[u8; 16]]| {
+        let c = acc.personal.next(&recs, purged);
+        client
+            .post_v(&path, &VaultModel::push_body(&c, &recs))
+            .await
+            .ok("CommitPushResponse");
+        acc.personal.apply(c, recs);
+    };
+    push(&mut acc, vec![record(&vid, &a, 1, None, 0, 1)], &[]).await;
+    push(&mut acc, vec![record(&vid, &a, 2, Some(1), 0, 2)], &[]).await;
+    push(&mut acc, vec![record(&vid, &bb, 1, None, 0, 3)], &[]).await;
+    push(&mut acc, vec![], &[bb]).await;
+    env.prune_records(&acc.personal.id).await;
+    // Commit 1 alone must carry A rev 1, which is gone.
+    client
+        .get(&format!("{path}?after=0&limit=1"))
+        .await
+        .err("SnapshotRequired");
+    // Commit 3 alone must carry B rev 1, which is gone too.
+    client
+        .get(&format!("{path}?after=2&limit=1"))
+        .await
+        .err("SnapshotRequired");
+    // Commits 1–4: A's latest op is rev 2 (current), B is purged later in
+    // the page, so nothing missing is needed.
+    let v = client
+        .get(&format!("{path}?after=0"))
+        .await
+        .ok("CommitsResponse");
+    assert_eq!(
+        v.get(1).and_then(Value::as_array).map(<[Value]>::len),
+        Some(4)
+    );
+    assert_eq!(
+        v.get(2).and_then(Value::as_array).map(<[Value]>::len),
+        Some(1)
+    );
+    // Commits 3–4 likewise; at the head an empty page, never SnapshotRequired.
+    client
+        .get(&format!("{path}?after=2"))
+        .await
+        .ok("CommitsResponse");
+    client
+        .get(&format!("{path}?after=4"))
+        .await
+        .ok("CommitsResponse");
+    client
+        .get(&format!("{path}?after=9"))
+        .await
+        .ok("CommitsResponse");
+    // The dropped base records are Gone; the current one is held.
+    let base = format!("/v1/vaults/{}/records", hexs(&vid));
+    client
+        .get(&format!("{base}/{}/1", hexs(&a)))
+        .await
+        .err("Gone");
+    client
+        .get(&format!("{base}/{}/1", hexs(&bb)))
+        .await
+        .err("Gone");
+    client
+        .get(&format!("{base}/{}/2", hexs(&a)))
+        .await
+        .ok("RecordResponse");
+}
+
+/// The snapshot cursor is `after` (SCR-03 renamed it from `page`) and
+/// exclusive: a page holds the records with a larger item id.
+#[tokio::test]
+async fn snapshot_cursor_is_exclusive_and_named_after() {
+    let env = Env::start().await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs);
+    let (mut acc, client) = Account::create(&env).await;
+    let base = format!("/v1/vaults/{}/snapshot", hexs(&acc.personal.id));
+    // A vault without records: one empty page, `next` null.
+    let v = client.get(&base).await.ok("SnapshotResponse");
+    assert_eq!(
+        v.get(2).and_then(Value::as_array).map(<[Value]>::len),
+        Some(0)
+    );
+    assert_eq!(v.get(3), Some(&Value::Null));
+    acc.personal.push_new_items(&client, 3, 1).await;
+    let ids: Vec<[u8; 16]> = acc.personal.state.keys().copied().collect();
+    client
+        .get(&format!("{base}?page={}", hexs(&ids[0])))
+        .await
+        .err("BadRequest");
+    for (i, after) in ids.iter().enumerate() {
+        let v = client
+            .get(&format!("{base}?after={}", hexs(after)))
+            .await
+            .ok("SnapshotResponse");
+        let got: Vec<&[u8]> = v
+            .get(2)
+            .and_then(Value::as_array)
+            .unwrap()
+            .iter()
+            .map(|r| r.at(3).and_then(Value::as_bytes).unwrap())
+            .collect();
+        let want: Vec<&[u8]> = ids[i + 1..].iter().map(|x| &x[..]).collect();
+        assert_eq!(got, want, "records after item {i}");
+        assert_eq!(v.get(3), Some(&Value::Null));
+    }
+    // A cursor below every id: the whole state.
+    let v = client
+        .get(&format!("{base}?after={}", hexs(&[0u8; 16])))
+        .await
+        .ok("SnapshotResponse");
+    assert_eq!(
+        v.get(2).and_then(Value::as_array).map(<[Value]>::len),
+        Some(3)
+    );
 }

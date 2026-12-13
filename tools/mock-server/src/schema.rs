@@ -617,7 +617,8 @@ pub fn by_name(name: &str) -> Option<Ty> {
             (2, nullable(pairing_handover())),
         ]),
         "BootstrapResponse" => map(vec![
-            (1, list(signed_chain_entry(), 1, 500)),
+            // Empty only if `after` >= head_seq (SCR-03).
+            (1, list(signed_chain_entry(), 0, 500)),
             (2, pw_envelope()),
             (3, key_envelope()),
             (4, chain_seq_any()),

@@ -170,7 +170,7 @@ async fn snapshot_pages_hold_500_records() {
     let next = v.get(3).and_then(Value::as_bytes).expect("next").to_vec();
     assert_eq!(Some(&next[..]), first[499].at(3).and_then(Value::as_bytes));
     let v = client
-        .get(&format!("{base}?page={}", hexs(&next)))
+        .get(&format!("{base}?after={}", hexs(&next)))
         .await
         .ok("SnapshotResponse");
     assert_eq!(v.get(2).and_then(Value::as_array).unwrap().len(), 1);

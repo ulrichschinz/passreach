@@ -38,6 +38,22 @@ async fn bootstrap_and_chain_match_the_vectors() {
         vb("BootstrapResponse", "basic"),
         "BootstrapResponse/basic"
     );
+    // `after` at and beyond head_seq: an empty page with the current
+    // envelopes and head_seq, not an error (api.md §2.4, SCR-03).
+    for after in [2, 3, 1000] {
+        let r = env
+            .client()
+            .get(&format!(
+                "/v1/account/bootstrap?account_id={aid}&after={after}"
+            ))
+            .await;
+        r.ok("BootstrapResponse");
+        assert_eq!(
+            r.body,
+            vb("BootstrapResponse", "up-to-date"),
+            "BootstrapResponse/up-to-date at after={after}"
+        );
+    }
     let r = s.client.get("/v1/account/chain?after=0").await;
     r.ok("ChainListResponse");
     assert_eq!(r.body, vb("ChainListResponse", "two-entries"));
@@ -146,13 +162,22 @@ async fn bootstrap_errors() {
             .err("RateLimited");
     }
     if env.has(Cap::Control) && env.has(Cap::PlaceholderSigs) {
+        // After the head: not an error any more (SCR-03), an empty page.
         let (acc, _) = Account::create(&env).await;
-        c.get(&format!(
-            "/v1/account/bootstrap?account_id={}&after=0",
-            hexs(&acc.id)
-        ))
-        .await
-        .err("BadRequest");
+        let v = c
+            .get(&format!(
+                "/v1/account/bootstrap?account_id={}&after=0",
+                hexs(&acc.id)
+            ))
+            .await
+            .ok("BootstrapResponse");
+        assert_eq!(
+            v.get(1).and_then(Value::as_array).map(<[Value]>::len),
+            Some(0)
+        );
+        assert_eq!(v.get(4).and_then(Value::as_uint), Some(0));
+        assert_eq!(v.get(2), Some(&acc.pw_env));
+        assert_eq!(v.get(3), Some(&acc.key_env));
     }
 }
 
@@ -630,9 +655,17 @@ async fn audit_lists_events_in_order_and_pages() {
         .post_v("/v1/pairing", &Value::map([(1, b(&Ids::new().id()))]))
         .await
         .ok_empty();
+    // A second account's events interleave with these, so the ids of this
+    // account have gaps; pages must still be full (api.md §1.8, SCR-03).
+    let (_other, oc) = Account::create(&env).await;
+    oc.post_v("/v1/pairing", &Value::map([(1, b(&Ids::new().id()))]))
+        .await
+        .ok_empty();
+    login(&env, &acc.device).await;
     let page = env.limit(8) as usize;
     let mut all = Vec::new();
     let mut after = 0u64;
+    // Every page but the last is full; a shorter page ends the listing.
     loop {
         let v = client
             .get(&format!("/v1/audit?after={after}"))
@@ -640,16 +673,26 @@ async fn audit_lists_events_in_order_and_pages() {
             .ok("AuditResponse");
         let list = v.get(1).and_then(Value::as_array).unwrap().to_vec();
         assert!(list.len() <= page);
-        if list.is_empty() {
+        let last_page = list.len() < page;
+        if let Some(l) = list.last() {
+            after = l.get(1).and_then(Value::as_uint).unwrap();
+        }
+        all.extend(list);
+        if last_page {
             break;
         }
-        after = list
-            .last()
-            .and_then(|e| e.get(1))
-            .and_then(Value::as_uint)
-            .unwrap();
-        all.extend(list);
     }
+    assert!(
+        all.len() > page,
+        "{} events need more than one page",
+        all.len()
+    );
+    // Without `after` the listing starts at the oldest event.
+    let first = client.get("/v1/audit").await.ok("AuditResponse");
+    assert_eq!(
+        first.get(1).and_then(Value::as_array).unwrap()[..],
+        all[..page]
+    );
     let ids: Vec<u64> = all
         .iter()
         .filter_map(|e| e.get(1).and_then(Value::as_uint))

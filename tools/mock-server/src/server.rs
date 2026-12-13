@@ -306,9 +306,11 @@ impl MockServer {
         lock(&self.shared.control).freeze(on);
     }
 
-    /// Simulates retention: commits below `before` are gone.
-    pub fn prune(&self, vault: &Id, before: u64) -> ApiResult<()> {
-        lock(&self.shared.domain).prune(vault, before)
+    /// Simulates retention: commits below `before` are gone; with
+    /// `superseded` also every record that is no longer current (as after
+    /// the 90-day record retention, protocol.md §6.7).
+    pub fn prune(&self, vault: &Id, before: u64, superseded: bool) -> ApiResult<()> {
+        lock(&self.shared.domain).prune(vault, before, superseded)
     }
 
     /// Sets the quota of an account.
@@ -1294,10 +1296,10 @@ async fn snapshot(
     axum::Extension(ri): Ri,
 ) -> Response {
     let vault = try_resp!(parse_id(&id));
-    let q = try_resp!(query(&ri, &["page"]));
-    let page = try_resp!(q_id(&q, "page"));
+    let q = try_resp!(query(&ri, &["after"]));
+    let after = try_resp!(q_id(&q, "after"));
     let auth = ri.auth.clone();
-    app.run(&ri, |d, c| d.snapshot(auth.as_deref(), &vault, page, c))
+    app.run(&ri, |d, c| d.snapshot(auth.as_deref(), &vault, after, c))
 }
 
 async fn record(
@@ -1647,12 +1649,17 @@ async fn admin_clock(State(app): State<App>, axum::Extension(ri): Ri) -> Respons
 }
 
 async fn admin_prune(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
-    let q = try_resp!(query(&ri, &["vault", "before"]));
+    let q = try_resp!(query(&ri, &["vault", "before", "records"]));
     let vault = try_resp!(
         q_id(&q, "vault").and_then(|v| v.ok_or_else(|| ApiError::bad("vault is required")))
     );
     let before = try_resp!(q_uint(&q, "before")).unwrap_or(0);
-    try_resp!(lock(&app.domain).prune(&vault, before));
+    let superseded = match try_resp!(q_uint(&q, "records")) {
+        None | Some(0) => false,
+        Some(1) => true,
+        Some(_) => return error_response(&ApiError::bad("records is 0 or 1")),
+    };
+    try_resp!(lock(&app.domain).prune(&vault, before, superseded));
     ok_empty()
 }
 
