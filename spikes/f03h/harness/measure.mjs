@@ -244,6 +244,9 @@ function outcome(events, control) {
     popupOpener: popup ? (popup.opener ? `${popup.opener.via} ${popup.opener.origin} frame ${popup.opener.frameId}` : "none (toolbar/shortcut)") : null,
     fallback: fb ? { badge: fb.badge, shortcut: fb.shortcut } : null,
     hintShown: first("cs:hint-shown")?.text ?? null,
+    // What the page can see in order: the hint is shown only after the reply.
+    pageOrder: events.filter((e) => e.ev === "cs:mark-click-response" || e.ev === "cs:hint-shown").map((e) => (e.ev === "cs:hint-shown" ? "hint-shown" : "reply")),
+    hintQueued: events.filter((e) => e.ev === "cs:hint-queued").length,
     commands: events.filter((e) => e.ev === "command").map((e) => e.name),
     tamper: events.filter((e) => e.ev === "cs:tamper").length,
     marksDisabled: first("cs:marks-disabled")?.reason ?? null,
@@ -332,7 +335,13 @@ function vaultBlindCheck(results) {
   for (const mode of ["open", "fallback"]) {
     const rs = ["matches", "empty", "locked"].map((v) => results.find((r) => r.id === `V-${mode}-${v}`)).filter(Boolean);
     if (rs.length !== 3) continue;
-    const sig = (r) => JSON.stringify({ rx: r.outcome?.csRx?.map((x) => ({ kind: x.kind, msg: x.msg })), hint: r.outcome?.hintShown, px: r.notes?.markPixels, rect: r.placement?.marks });
+    // The reply and the hint arrive on separate channels in either order
+    // (a race independent of the vault, fix round 2), so the messages are
+    // compared as a set; the order the page can see (pageOrder: hint shown
+    // only after the reply) is compared as it is, and the arrival order is
+    // reported (rxOrder).
+    const rxSet = (r) => (r.outcome?.csRx ?? []).map((x) => JSON.stringify({ kind: x.kind, msg: x.msg })).sort();
+    const sig = (r) => JSON.stringify({ rx: rxSet(r), page: r.outcome?.pageOrder, hint: r.outcome?.hintShown, px: r.notes?.markPixels, rect: r.placement?.marks });
     const sigs = rs.map(sig);
     out[mode] = {
       identical: sigs.every((x) => x === sigs[0]),
@@ -340,6 +349,8 @@ function vaultBlindCheck(results) {
       replyMs: Object.fromEntries(rs.map((r) => [r.config.vault, r.outcome?.markClickMs])),
       popupVault: Object.fromEntries(rs.map((r) => [r.config.vault, r.outcome?.popups?.[0]?.vault ?? null])),
       badge: Object.fromEntries(rs.map((r) => [r.config.vault, r.outcome?.fallback?.badge ?? null])),
+      rxOrder: Object.fromEntries(rs.map((r) => [r.config.vault, (r.outcome?.csRx ?? []).map((x) => x.kind)])),
+      pageOrder: Object.fromEntries(rs.map((r) => [r.config.vault, r.outcome?.pageOrder ?? null])),
     };
   }
   return out;

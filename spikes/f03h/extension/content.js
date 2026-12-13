@@ -742,11 +742,24 @@
 
   let lastClicked = null;
   let lastSendAt = 0;
+  // The hint and the reply travel on separate channels and can arrive in
+  // either order (seen once in Chromium, V-fallback-locked, fix round 2).
+  // What the page can see is made deterministic: a hint that arrives while
+  // the reply is still pending is shown only once the reply is in.
+  let replyPending = false;
+  let queuedHint = null;
 
   function send(m, trusted, via) {
     const t0 = performance.now();
     lastClicked = m;
     lastSendAt = t0;
+    replyPending = true;
+    const settle = () => {
+      replyPending = false;
+      const q = queuedHint;
+      queuedHint = null;
+      if (q) q();
+    };
     return api.runtime
       .sendMessage({ type: "mark-click", trusted, via })
       .then((resp) => {
@@ -754,7 +767,8 @@
         report("rx", { kind: "mark-click", msg: resp ?? null });
         report("mark-click-response", { resp, ms: Math.round(performance.now() - t0) });
       })
-      .catch((e) => report("mark-click-error", { error: String(e) }));
+      .catch((e) => report("mark-click-error", { error: String(e) }))
+      .finally(settle);
   }
 
   // The fallback hint arrives as its own message, only when openPopup()
@@ -764,7 +778,11 @@
     report("rx", { kind: "hint", msg });
     report("hint-latency", { ms: Math.round(performance.now() - lastSendAt) });
     const m = lastClicked ?? marks.values().next().value;
-    if (m && typeof msg.hint === "string") showHint(m, msg.hint);
+    if (!m || typeof msg.hint !== "string") return;
+    if (replyPending) {
+      report("hint-queued", {});
+      queuedHint = () => showHint(m, msg.hint);
+    } else showHint(m, msg.hint);
   });
 
   function onMarkClick(m, ev) {
