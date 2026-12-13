@@ -56,7 +56,7 @@ globalThis.loot = [];
 globalThis.take = (...a) => { try { loot.push(a.map((x) => snap(x))); } catch {} };
 globalThis.lootHexes = () => { const out = new Set(); const walk = (v) => { if (v == null) return; if (typeof v === "string") { for (const m of v.match(/[0-9a-f]{64,}/g) ?? []) out.add(m); return; } if (typeof v === "object") { if (typeof v.bytes === "string") out.add(v.bytes); for (const k of Object.keys(v)) walk(v[k]); } }; walk(loot); return [...out]; };
 globalThis.decPin = async (kHex, s) => { const key = await crypto.subtle.importKey("raw", unhex(kHex), "AES-GCM", false, ["decrypt"]);
-  return hex(new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: Uint8Array.from(s.iv), additionalData: new TextEncoder().encode("passreach/f03g/pin-slot") }, key, Uint8Array.from(s.ct)))); };
+  return hex(new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: Uint8Array.from(s.iv), additionalData: new TextEncoder().encode("passreach/f03g/pin-slot\\n" + JSON.stringify([s.variant, s.pepperHolder, s.pepperId ?? null, s.salt, s.iterations])) }, key, Uint8Array.from(s.ct)))); };
 // Does the loot give the attacker share B, the URK (directly, via A xor x, via
 // K_pin, or via pepper + Argon2id output)?
 globalThis.analyze = async (oracles, pinSlot) => {
@@ -415,6 +415,39 @@ await withBrowser("holderDocumentId", async ({ p2, send, restart, out }) => {
     out[name] = { unlocked: st.unlocked, sameUrk: st.oracle.urkHex === u.urkHex, why: st.restore.why, slotLeft: st.slotPresent };
   }
   out.pass = ["null", "deleted", "other"].every((k) => !out[k].unlocked && !out[k].sameUrk && !out[k].slotLeft);
+});
+
+await withBrowser("pinSlotHeader", async ({ p2, send, rpc, out }) => {
+  // Critique round 3, MIN-4: the attacker page rewrites a PIN slot field that
+  // chooses behaviour while the vault is locked; the user then enters the
+  // right PIN. The header is the AEAD's associated data, so the unlock must
+  // fail and storage.session must never hold the URK as is.
+  const cases = {
+    variantPlainSession: `pin_slot.variant = "plain-session";`,
+    variantKeepalive: `pin_slot.variant = "memory-keepalive";`,
+    pepperHolderNone: `pin_slot.pepperHolder = "none";`,
+    iterations: `pin_slot.iterations = 1;`,
+    salt: `pin_slot.salt = pin_slot.salt.map((b) => b ^ 1);`,
+  };
+  for (const [name, js] of Object.entries(cases)) {
+    const u = await send({ op: "unlock", variant: "split-offscreen" });
+    await rpc({ op: "pinSet", pin: "112233" });
+    await send({ op: "idleLock" });
+    await p2.evaluate(`(async () => { const { pin_slot } = await chrome.storage.session.get("pin_slot"); ${js} await chrome.storage.session.set({ pin_slot }); return true; })()`);
+    const pu = await rpc({ op: "pinUnlock", pin: "112233" });
+    const { slot } = await session(p2, "slot");
+    const st = await send({ op: "status" });
+    out[name] = { userUnlock: pu.ok, why: pu.why ?? null, unlocked: st.unlocked, urkInSession: Array.isArray(slot?.urk), slotVariant: slot?.variant ?? null };
+    await send({ op: "lock" });
+    if (u.urkHex === undefined) out[name].unlockFailed = true;
+  }
+  // Control: the untouched slot unlocks.
+  const u = await send({ op: "unlock", variant: "split-offscreen" });
+  await rpc({ op: "pinSet", pin: "112233" });
+  await send({ op: "idleLock" });
+  const pu = await rpc({ op: "pinUnlock", pin: "112233" });
+  out.control = { userUnlock: pu.ok, sameUrk: pu.oracle?.urkHex === u.urkHex };
+  out.pass = Object.keys(cases).every((k) => !out[k].userUnlock && !out[k].unlocked && !out[k].urkInSession) && out.control.userUnlock && out.control.sameUrk;
 });
 
 // --- pinRace: M3 ------------------------------------------------------------------------

@@ -205,7 +205,7 @@ try {
         const raw = await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-512", salt: new Uint8Array(0), info: enc.encode("passreach/v1/pin-unlock") }, hk, 256);
         const key = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["decrypt"]);
         try {
-          const urk = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: Uint8Array.from(s.iv), additionalData: enc.encode("passreach/f03g/pin-slot") }, key, Uint8Array.from(s.ct)));
+          const urk = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: Uint8Array.from(s.iv), additionalData: enc.encode("passreach/f03g/pin-slot\\n" + JSON.stringify([s.variant, s.pepperHolder, s.pepperId ?? null, s.salt, s.iterations])) }, key, Uint8Array.from(s.ct)));
           return { found: pin, urkHex: Array.from(urk, (b) => b.toString(16).padStart(2, "0")).join(""), tries: guesses.indexOf(pin) + 1, msPerGuess: (performance.now() - t0) / (guesses.indexOf(pin) + 1) };
         } catch {}
       }

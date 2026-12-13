@@ -33,7 +33,7 @@ const HELP = `globalThis.hex = (u) => Array.from(u, (b) => b.toString(16).padSta
 globalThis.unhex = (h) => Uint8Array.from(h.match(/../g).map((x) => parseInt(x, 16)));
 globalThis.xorh = (a, b) => hex(unhex(a).map((v, i) => v ^ unhex(b)[i]));
 globalThis.decPin = async (kHex, s) => { const key = await crypto.subtle.importKey("raw", unhex(kHex), "AES-GCM", false, ["decrypt"]);
-  return hex(new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: Uint8Array.from(s.iv), additionalData: new TextEncoder().encode("passreach/f03g/pin-slot") }, key, Uint8Array.from(s.ct)))); };
+  return hex(new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: Uint8Array.from(s.iv), additionalData: new TextEncoder().encode("passreach/f03g/pin-slot\\n" + JSON.stringify([s.variant, s.pepperHolder, s.pepperId ?? null, s.salt, s.iterations])) }, key, Uint8Array.from(s.ct)))); };
 true`;
 try {
   browser = await launchChrome({

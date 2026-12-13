@@ -33,7 +33,6 @@ const INSTANCE = crypto.randomUUID();
 const enc = (s) => new TextEncoder().encode(s);
 const HOLD_CHECK_INFO = enc("passreach/v1/hold-check"); // label to be registered in the spec
 const PIN_INFO = enc("passreach/v1/pin-unlock");
-const PIN_AAD = enc("passreach/f03g/pin-slot");
 const PIN_ITERATIONS = 100_000; // PBKDF2 stand-in for Argon2id(m = 64 MiB)
 const PIN_MAX_FAILURES = 5;
 const KEEPALIVE_MS = 20_000;
@@ -448,6 +447,19 @@ async function pinIkm(pin, salt) {
 }
 const aesKey = (raw) => crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
 
+// MIN-4 (critique round 3): the AEAD's associated data is the slot header, as
+// in SCR-06 change 1 (`aad = enc(PinSlotHeader)`, the slot without `failures`
+// and the ciphertext). Here the header is a JSON array of the fields that
+// choose behaviour (variant, pepper holder, pepper id, salt, iterations) under
+// a fixed prefix; E-01 uses the spec's CBOR. Rewriting any of them makes the
+// right PIN fail like a wrong one, so no behaviour is chosen by a field that
+// the decryption did not authenticate.
+function pinAad(s) {
+  return enc(
+    `passreach/f03g/pin-slot\n${JSON.stringify([s.variant, s.pepperHolder, s.pepperId ?? null, s.salt, s.iterations])}`,
+  );
+}
+
 // Returns the AES-GCM key or { error } (pepper gone or attempts exhausted).
 async function pinKey(pin, s) {
   const ikm = await pinIkm(pin, fromStore(s.salt));
@@ -495,7 +507,7 @@ async function pinSet(pin) {
   const { key, error } = await pinKey(pin, s);
   if (!key) throw new Error(`pinSet: ${error}`);
   const iv = rand(12);
-  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: PIN_AAD }, key, urk));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: pinAad(s) }, key, urk));
   await api.storage.session.set({ pin_slot: { ...s, iv: toStore(iv), ct: toStore(ct) } });
   // m1: the derivation above counted as an unconfirmed attempt in the holder.
   if (holder === "offscreen") await toOffscreen({ op: "pinOk" });
@@ -522,7 +534,7 @@ async function pinUnlock(pin) {
   let k;
   try {
     k = new Uint8Array(
-      await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromStore(s.iv), additionalData: PIN_AAD }, key, fromStore(s.ct)),
+      await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromStore(s.iv), additionalData: pinAad(s) }, key, fromStore(s.ct)),
     );
   } catch {
     if (failures >= PIN_MAX_FAILURES) await dropPinSlot();
