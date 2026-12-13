@@ -376,6 +376,8 @@ function resolveStatic(exp, { frame = 'top', shadow = [], css }) {
 }
 
 const FORM_CONTROLS = new Set(['input', 'select', 'textarea']);
+/** Field classifications that hold a login password (current or new). */
+const CREDENTIAL_FIELDS = new Set(['password', 'new-password', 'new-password-confirm']);
 
 /** docs/08 §6 default mode "host": same scheme, same host without a leading "www.", same port. */
 function sameHostMode(uri, origin) {
@@ -509,6 +511,8 @@ function checkPage(host, rel) {
       }
     }
   };
+  // Values a submit case enters ("type" and "set" steps), including those of its "after" action.
+  const submitEntries = (c) => [...(c.after ? actions[c.after] ?? [] : []), ...c.steps].filter((s) => (s.do === 'type' || s.do === 'set') && s.field);
   for (const [name, steps] of Object.entries(actions)) checkSteps(steps, `action "${name}"`);
   if (exp.attack) checkSteps(exp.attack.scenario, 'attack scenario');
 
@@ -596,10 +600,32 @@ function checkPage(host, rel) {
     } else if (p.reuseItem !== undefined || p.defaultAction !== undefined) {
       err(id, `submit "${c.id}": reuseItem and defaultAction belong to warning "reuse"`);
     }
-    if ((p.type === 'none') !== (p.opening === 'none')) err(id, `submit "${c.id}": opening "${p.opening}" does not fit prompt type "${p.type}" (none only with type none)`);
+    // "opening" fits "type" (none only with type none): enforced by the schema's if/then/else.
     if (p.type === 'none' && c.detection !== 'none' && c.existing === 'none' && !c.note) {
       err(id, `submit "${c.id}": no prompt although a submit is detected and nothing is stored; explain in "note"`);
     }
+    // A prompt is raised only for a password the user (or page script) entered into a login
+    // credential field: a one-time code, a card number or a value PassReach filled is never a
+    // login credential (ADR 0203 and its amendment; SCR-03 "no prompt only for exactly the
+    // values PassReach filled"). Steps of the case's "after" action count as entered.
+    if (p.type !== 'none' && p.password !== undefined) {
+      const entered = submitEntries(c);
+      const intoCredential = entered.some((s) => s.text === p.password && CREDENTIAL_FIELDS.has(fieldById[s.field]?.classification));
+      if (!intoCredential) {
+        const where = entered.some((s) => s.text === p.password) ? 'only into a field that is no password field' : 'in no "type" or "set" step';
+        err(id, `submit "${c.id}": prompt.password is entered ${where}; a prompt needs a password typed or set into a password field (a one-time code or card value is never offered for saving, ADR 0203)`);
+      }
+    }
+    // "existing" states the vault for this case: compare it with the fixture item.
+    const it = ITEMS[c.item];
+    if (it && p.type !== 'none' && p.password !== undefined && it.password !== undefined) {
+      if (c.existing === 'same' && it.password !== p.password) err(id, `submit "${c.id}": existing "same" but "${c.item}" stores another password than prompt.password`);
+      if (c.existing === 'other-password' && it.password === p.password) err(id, `submit "${c.id}": existing "other-password" but "${c.item}" stores exactly prompt.password`);
+    }
+    if (p.type === 'already-saved' && it && p.username !== undefined && it.username !== undefined && p.username !== it.username) {
+      err(id, `submit "${c.id}": "already-saved" with username "${p.username}", but "${c.item}" stores "${it.username}" (already-saved means equal credentials)`);
+    }
+    if (Boolean(c.vaultLocked) !== c.id.endsWith('-locked')) err(id, `submit "${c.id}": "vaultLocked" is used exactly on the "-locked" cases (so that each mirrors its typed case)`);
   }
   // Cases that every login page carries (README "Cases that every login page carries").
   const submitIds = new Set(exp.submit.map((c) => c.id));
@@ -612,14 +638,47 @@ function checkPage(host, rel) {
         err(id, `submit "${c.id}": a "-locked" case has the same steps, detection, existing and prompt as "${base.id}"`);
       }
     }
-    if (c.id.endsWith('-after-fill') && !c.steps.some((st) => st.do === 'fill')) err(id, `submit "${c.id}": an "-after-fill" case needs a "fill" step`);
+    if (c.id.endsWith('-after-fill')) {
+      const fills = c.steps.filter((st) => st.do === 'fill');
+      const base = exp.submit.find((b) => b.id === c.id.slice(0, -'-after-fill'.length));
+      if (!fills.length) err(id, `submit "${c.id}": an "-after-fill" case needs a "fill" step`);
+      else if (!base) err(id, `submit "${c.id}": no typed case "${c.id.slice(0, -'-after-fill'.length)}" whose submission it repeats`);
+      else {
+        // The same submission: what PassReach filled replaces the typing into those fields;
+        // every other step (clicks, Enter, typing into fields the fill leaves alone) is equal.
+        const filledFields = new Set(exp.fill.filter((f) => f.outcome === 'fill' && fills.some((st) => st.item === f.item)).flatMap((f) => Object.keys(f.values)));
+        const rest = (steps) => JSON.stringify(steps.filter((st) => st.do !== 'fill' && !(['type', 'set'].includes(st.do) && filledFields.has(st.field))));
+        if (rest(base.steps) !== rest(c.steps) || base.detection !== c.detection || base.after !== c.after) {
+          err(id, `submit "${c.id}": an "-after-fill" case repeats the submission of "${base.id}" (same "after", detection and steps, with the "fill" in place of typing the filled fields)`);
+        }
+        // Nothing typed into a password field any more: nothing new to save. Otherwise the
+        // typed password (e.g. the new one in a change-password form) raises the base prompt.
+        const typedPassword = submitEntries(c).some((s) => CREDENTIAL_FIELDS.has(fieldById[s.field]?.classification) && !filledFields.has(s.field));
+        if (!typedPassword && c.prompt.type !== 'none') err(id, `submit "${c.id}": every password field was filled by PassReach: the prompt is "none" (SCR-03 T-03 decision)`);
+        if (typedPassword && JSON.stringify([base.prompt, base.existing, base.item]) !== JSON.stringify([c.prompt, c.existing, c.item])) {
+          err(id, `submit "${c.id}": a password is still typed after the fill: prompt, existing and item are those of "${base.id}"`);
+        }
+      }
+    }
+    if (c.id.endsWith('-scripted')) {
+      // T-04 indistinguishability: page script sets the same values and submits; the
+      // expectation is identical to the typed case.
+      const base = exp.submit.find((b) => b.id === c.id.slice(0, -'-scripted'.length));
+      const values = (steps) => JSON.stringify(steps.filter((st) => st.do === 'type' || st.do === 'set').map((st) => [st.field, st.frame ?? 'top', st.text]));
+      if (!base) err(id, `submit "${c.id}": no typed case "${c.id.slice(0, -'-scripted'.length)}" to mirror`);
+      else if (!c.steps.some((st) => st.do === 'scriptSubmit') || c.steps.some((st) => st.do === 'type')) err(id, `submit "${c.id}": a "-scripted" case uses "set" steps and a "scriptSubmit" step, no "type"`);
+      else if (values(base.steps) !== values(c.steps) || JSON.stringify([base.prompt, base.existing, base.item, base.after]) !== JSON.stringify([c.prompt, c.existing, c.item, c.after])) {
+        err(id, `submit "${c.id}": a "-scripted" case sets the same values as "${base.id}" and expects the same prompt, existing, item and "after" (T-04 indistinguishability)`);
+      }
+    }
   }
-  if (exp.kind === 'form' && exp.categories.includes('login-classic')) {
-    const typed = exp.submit.filter((c) => !/-(locked|after-fill)$/.test(c.id) && c.prompt.type !== 'none' && !c.vaultLocked && !c.steps.some((st) => st.do === 'fill') && !c.after);
-    const topHit = exp.fill.some((f) => f.outcome === 'fill' && f.level === 'hit' && (f.frame ?? 'top') === 'top');
-    if (typed.length && !exp.submit.some((c) => c.vaultLocked)) err(id, 'login-classic page without a "-locked" case (README: every login page carries one)');
-    if (typed.length && topHit && !exp.submit.some((c) => c.id.endsWith('-after-fill'))) err(id, 'login-classic page with a top-frame hit fill but no "-after-fill" case (README)');
-  }
+  // Every page with a typed case that raises a prompt (login, multi-step, registration,
+  // change-password, lookalike) carries a "-locked" case; where PassReach can fill a login
+  // item as a hit, also an "-after-fill" case (SCR-03, adjusted vectors T-03/T-03b item 3).
+  const typed = exp.submit.filter((c) => !/-(locked|after-fill|scripted)$/.test(c.id) && c.prompt.type !== 'none' && !c.steps.some((st) => st.do === 'fill'));
+  const hitLoginFill = exp.fill.some((f) => f.outcome === 'fill' && f.level === 'hit' && f.item.startsWith('login.'));
+  if (typed.length && !exp.submit.some((c) => c.vaultLocked)) err(id, `page with a prompt ("${typed[0].id}") but without a "-locked" case (README: every page that raises a prompt carries one)`);
+  if (typed.length && hitLoginFill && !exp.submit.some((c) => c.id.endsWith('-after-fill'))) err(id, `page with a prompt ("${typed[0].id}") and a hit fill but no "-after-fill" case (README)`);
   for (const [i, m] of (exp.mustNot ?? []).entries()) {
     for (const fid of m.fields ?? []) if (!fieldIds.has(fid)) err(id, `mustNot[${i}]: unknown field "${fid}"`);
     if (m.frame && m.frame !== 'top' && !frames[m.frame]) err(id, `mustNot[${i}]: unknown frame "${m.frame}"`);

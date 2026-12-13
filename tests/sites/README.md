@@ -384,19 +384,43 @@ is no Match for `prompt.origin`, `check.mjs` requires `warning: reuse` naming
 that item, so a lookalike or other-port page that receives the real
 credentials cannot be written as "nothing stored" (SCR-03, T-03b item 2).
 
-**Cases that every login page carries.** The case where credentials are typed
-(`type`), the same submission after a `fill` step (`<id>-after-fill`:
-`existing: same`, `prompt: none`, `opening: none`, because PassReach filled
-the values), and one `<id>-locked` case with `vaultLocked: true` and the same
-prompt as the typed case. Login pages whose fill cases are not hits in the
-top frame or need two steps (multi-step logins, related-level fills) carry
-only the typed and locked cases. `check.mjs` enforces this for pages with the
-category `login-classic` (a `-locked` case; an `-after-fill` case when there is
-a top-frame hit fill) and checks that a `-locked` case has `vaultLocked: true`
-and mirrors its typed case, and that an `-after-fill` case has a `fill` step.
-A page may add a `<id>-scripted` case: the same submission with `set` steps and
-a `scriptSubmit` step (T-04 indistinguishability test; used on
-`www.travel.test/login` and `/agent-login`).
+**A prompt needs a typed password.** A `save`, `update` or `already-saved`
+prompt is raised only for a password that the steps (or the steps of the
+case's `after` action) type or `set` into a field classified `password`,
+`new-password` or `new-password-confirm`; `prompt.password` is that value.
+A submission that enters only a one-time code, a card value or other data
+raises no prompt (`none`, ADR 0203 and its amendment): this holds also on a
+2FA step that follows a login whose item is stored. `check.mjs` also compares
+`existing` with the fixture item: `same` means the item stores exactly
+`prompt.password`, `other-password` means it stores another one, and an
+`already-saved` prompt with a `username` names the item's username.
+
+**Cases that every page with a prompt carries.** Every page (login, multi-step
+login, registration, change-password or profile form, lookalike) on which a
+typed case raises a prompt carries:
+
+- one `<id>-locked` case: `vaultLocked: true`, otherwise exactly the steps,
+  detection, `existing` and prompt of its typed case `<id>`. `vaultLocked` is
+  used on `-locked` cases only, so every locked case is checked against its
+  typed case;
+- where a fill case fills a `login.*` item as a `hit` (in any frame), an
+  `<id>-after-fill` case for a typed case `<id>`: the same submission (same
+  `after`, detection and steps), with a `fill` step in place of typing the
+  fields that PassReach fills (one `fill` step per form step in a multi-step
+  login). If no password is typed any more, nothing new is submitted:
+  `existing: same`, `item` the filled item, `prompt: none`, `opening: none`.
+  If a password is still typed (the new password in a change-password form,
+  where the fill only sets the current password), the prompt, `existing` and
+  `item` are those of `<id>`: SCR-03 suppresses the prompt only for exactly
+  the values PassReach filled.
+
+`check.mjs` enforces both for every page, whatever its categories. Pages whose
+fills are not hits (related or unrelated level, lookalikes) need no
+`-after-fill` case: a PassReach fill there needs a confirmation and is not the
+"same submission". A page may add a `<id>-scripted` case: the same values with
+`set` steps (no `type`) and a `scriptSubmit` step, and the same prompt,
+`existing`, `item` and `after` as `<id>` (T-04 indistinguishability test;
+used on `www.travel.test/login` and `/agent-login`).
 
 **Vault state is per case.** Each submit case states the vault it runs against
 (`existing`, `item`), not the whole of `fixtures.json`. A typed case with
@@ -556,10 +580,13 @@ Static part, for every host directory:
    the consistency model: no fill or submit case may contradict a `mustNot`
    rule of its page (respecting `unlessConfirmed`); the fill `level` equals
    the level computed from the item's `uris` (`related` needs the same scheme
-   and port); the prompt rules of the table above (`opening`, `already-saved`
-   names a Match item, a `save` with `existing: same` carries the reuse
-   warning, `none` with `existing: same` needs a `fill` step, `fill` steps
-   need a matching fill case);
+   and port); the prompt rules of the table above (`already-saved` names a
+   Match item, a `save` with `existing: same` carries the reuse warning,
+   `none` with `existing: same` needs a `fill` step, `fill` steps need a
+   matching fill case, a prompt needs a password typed into a password field,
+   `existing` agrees with the fixture item); the `-locked`, `-after-fill` and
+   `-scripted` cases mirror their typed case, and every page with a prompt
+   carries them (`opening` against `type` is checked by the schema);
 7. every form category is backed (table above);
 8. no HTML file refers to a host outside `localhost`/`*.test` or to an
    external stylesheet;

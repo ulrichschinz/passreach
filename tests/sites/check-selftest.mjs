@@ -4,12 +4,13 @@
 
 // Mutation self-test of check.mjs: copies the pages to a temporary tree,
 // applies one deliberate defect at a time and requires that the static check
-// rejects it (and accepts the unmutated copy). Usage: node tests/sites/check-selftest.mjs
+// rejects it (and accepts the unmutated copy).
+// Usage: node tests/sites/check-selftest.mjs [--only <mutation>,<mutation>]
 
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -42,7 +43,7 @@ const mutate = (dir, page, fn) => {
 };
 
 const PAGE = 'www.travel.test/agent-login';
-// [name, mutation, expected message, page (default PAGE)]
+// [name, mutation, expected message, page (default PAGE), setup(dir) (optional)]
 const mutations = [
   ['locked-drop-flag', (e) => { for (const c of e.submit) if (c.id.endsWith('-locked')) delete c.vaultLocked; }, /vaultLocked|locked/],
   ['locked-cases-removed', (e) => { e.submit = e.submit.filter((c) => !c.id.endsWith('-locked')); }, /without a "-locked" case/],
@@ -62,7 +63,52 @@ const mutations = [
   ['reuse-hidden-as-new-login', (e) => { for (const c of e.submit) { c.existing = 'none'; delete c.item; delete c.prompt.warning; delete c.prompt.reuseItem; delete c.prompt.defaultAction; } }, /which is no Match/, 'login.shop.test/x-http'],
   ['update-on-related-host', (e) => { const c = e.submit.find((x) => x.id === 'change'); c.existing = 'other-password'; c.item = 'login.shop'; c.prompt = { ...c.prompt, type: 'update', item: 'login.shop' }; }, /an update needs a Match/, 'accounts.shop.test/passwort-aendern'],
   ['related-on-other-port', (e) => { e.served.origin = 'https://accounts.shop.test:47444'; }, /related needs the same scheme and port/, 'accounts.shop.test/passwort-aendern'],
+  // Related needs the same scheme too: an item stored for http on the same port number is Unrelated.
+  ['related-on-other-scheme', (e) => { e.fill.push({ ...structuredClone(e.fill[0]), item: 'login.selftesthttp' }); }, /"login.selftesthttp" is "unrelated"/, 'accounts.shop.test/passwort-aendern',
+    (dir) => fs.writeFileSync(path.join(dir, 'fixtures.json'), JSON.stringify({ formatVersion: 1, logins: { 'login.selftesthttp': { name: 'Self-test', uris: ['http://login.shop.test:47443'], username: 'x', password: 'Selftest-Http-1!' } } }))],
+  // Prompt rules of the T-03 decision (one rule per mutation; each message is that rule's).
+  ['update-names-other-item', (e) => { e.submit.find((x) => x.id === 'changed-password').prompt.item = 'login.news'; }, /names the item it updates/, 'login.shop.test/login'],
+  ['already-saved-without-same', (e) => { e.submit.find((x) => x.id === 'known-login').existing = 'other-password'; }, /"already-saved" needs existing "same"/, 'login.shop.test/login'],
+  ['already-saved-off-match', (e) => { const c = e.submit.find((x) => x.id === 'typed'); c.prompt = { type: 'already-saved', opening: 'badge', origin: c.prompt.origin, username: c.prompt.username, password: c.prompt.password, item: 'login.shop' }; }, /"already-saved" needs a Match/, 'login.shop.test/x-http'],
+  ['already-saved-wrong-password', (e) => { const c = e.submit.find((x) => x.id === 'known-login'); c.prompt.password = 'Not-The-Stored-1!'; for (const s of c.steps) if (s.field === 'pass') s.text = 'Not-The-Stored-1!'; }, /stores another password than prompt.password/, 'login.shop.test/login'],
+  ['already-saved-other-username', (e) => { const c = e.submit.find((x) => x.id === 'known-login'); c.prompt.username = 'someone.else@example.test'; for (const s of c.steps) if (s.field === 'user') s.text = 'someone.else@example.test'; }, /"already-saved" with username/, 'login.shop.test/login'],
+  ['update-with-stored-password', (e) => { const c = e.submit.find((x) => x.id === 'changed-password'); c.prompt.password = 'Qv7!shop-Lantern-52'; for (const s of c.steps) if (s.field === 'pass') s.text = 'Qv7!shop-Lantern-52'; }, /stores exactly prompt.password/, 'login.shop.test/login'],
+  ['save-same-on-match', (e) => { const c = e.submit.find((x) => x.id === 'known-login'); c.prompt = { ...c.prompt, type: 'save', warning: 'reuse', reuseItem: 'login.shop', defaultAction: 'none' }; delete c.prompt.item; }, /the same password there is "already-saved"/, 'login.shop.test/login'],
+  ['reuse-item-unknown', (e) => { e.submit.find((x) => x.id === 'typed').prompt.reuseItem = 'login.nonexistent'; }, /needs reuseItem naming a fixture item/, 'login.shop.test/x-http'],
+  ['reuse-on-none', (e) => { Object.assign(e.submit.find((x) => x.id === 'known-login-after-fill').prompt, { warning: 'reuse', reuseItem: 'login.shop', defaultAction: 'none' }); }, /a "reuse" warning needs a prompt/, 'login.shop.test/login'],
+  ['stray-reuse-item', (e) => { e.submit.find((x) => x.id === 'known-login').prompt.reuseItem = 'login.shop'; }, /belong to warning "reuse"/, 'login.shop.test/login'],
+  // M1: a prompt only for a password entered into a password field.
+  ['totp-already-saved', (e) => { const c = e.submit[0]; c.existing = 'same'; c.item = 'login.bank'; c.prompt = { type: 'already-saved', opening: 'badge', origin: 'https://banking.bank.test:47443', password: 'Tk3#bank-Harbor-19', item: 'login.bank' }; }, /prompt.password is entered in no "type" or "set" step/, 'banking.bank.test/tan'],
+  ['totp-code-as-save', (e) => { const c = e.submit[0]; c.steps.unshift({ do: 'type', field: 'd1', text: '123456' }); c.prompt = { type: 'save', opening: 'badge', origin: 'https://banking.bank.test:47443', password: '123456' }; }, /only into a field that is no password field/, 'banking.bank.test/tan'],
+  ['prompt-password-not-typed', (e) => { for (const c of e.submit) if (c.id.startsWith('new-login') && c.prompt.password) c.prompt.password = 'Never-Typed-9!'; }, /prompt.password is entered in no "type" or "set" step/, 'login.shop.test/login'],
+  // Fill steps and the vault state.
+  ['after-fill-existing-none', (e) => { const c = e.submit.find((x) => x.id === 'known-login-after-fill'); c.existing = 'none'; }, /the item is stored: existing must be "same"/, 'login.shop.test/login'],
+  ['after-fill-names-other-item', (e) => { e.submit.find((x) => x.id === 'known-login-after-fill').item = 'login.news'; }, /the "fill" step must name the item/, 'login.shop.test/login'],
+  ['fill-with-locked-vault', (e) => { e.submit.find((x) => x.id === 'known-login-after-fill').vaultLocked = true; }, /a PassReach fill needs an unlocked vault/, 'login.shop.test/login'],
+  ['none-with-locked-vault', (e) => { e.submit[0].vaultLocked = true; }, /"vaultLocked" is only for cases that raise a prompt/, 'banking.bank.test/tan'],
+  ['fill-step-without-fill-case', (e) => { const c = e.submit.find((x) => x.id === 'known-login-after-fill'); c.item = 'login.news'; c.steps[0].item = 'login.news'; }, /no fill case with outcome "fill"/, 'login.shop.test/login'],
+  // Locked, after-fill and scripted cases mirror their typed case.
+  ['locked-without-base', (e) => { e.submit.find((x) => x.id === 'new-login-locked').id = 'other-locked'; }, /no typed case "other" to mirror/, 'login.shop.test/login'],
+  ['locked-without-suffix', (e) => { const c = e.submit.find((x) => x.id === 'new-login-locked'); c.id = 'locked-variant'; c.prompt = { type: 'update', opening: 'badge', origin: c.prompt.origin, password: c.prompt.password, item: 'login.shop' }; c.existing = 'other-password'; c.item = 'login.shop'; }, /exactly on the "-locked" cases/, 'login.shop.test/login'],
+  ['after-fill-without-submit', (e) => { const c = e.submit.find((x) => x.id === 'known-login-after-fill'); c.steps = c.steps.filter((s) => s.do === 'fill'); }, /repeats the submission of "known-login"/, 'login.shop.test/login'],
+  ['after-fill-without-base', (e) => { e.submit.find((x) => x.id === 'known-login-after-fill').id = 'orphan-after-fill'; }, /whose submission it repeats/, 'login.shop.test/login'],
+  ['after-fill-drops-typed-prompt', (e) => { const c = e.submit.find((x) => x.id === 'change-after-fill'); c.prompt = { type: 'none', opening: 'none' }; c.existing = 'same'; }, /a password is still typed after the fill/, 'banking.bank.test/pin-aendern'],
+  ['after-fill-still-prompts', (e) => { const c = e.submit.find((x) => x.id === 'known-login-after-fill'); c.prompt = { type: 'already-saved', opening: 'badge', origin: 'https://login.shop.test:47443', password: 'Qv7!shop-Lantern-52', item: 'login.shop' }; }, /every password field was filled by PassReach/, 'login.shop.test/login'],
+  ['scripted-prompt-differs', (e) => { const c = e.submit.find((x) => x.id === 'new-login-scripted'); c.prompt = { type: 'none', opening: 'none' }; c.existing = 'none'; c.note = 'x'; }, /a "-scripted" case sets the same values/, 'www.travel.test/login'],
+  ['scripted-typed', (e) => { const c = e.submit.find((x) => x.id === 'new-login-scripted'); for (const s of c.steps) if (s.do === 'set') s.do = 'type'; }, /uses "set" steps and a "scriptSubmit" step/, 'www.travel.test/login'],
+  // M2: every page that raises a prompt carries a locked case, and an after-fill case where a hit fill exists.
+  ['change-password-without-locked', (e) => { e.submit = e.submit.filter((c) => !c.vaultLocked); }, /without a "-locked" case/, 'banking.bank.test/pin-aendern'],
+  ['registration-without-locked', (e) => { e.submit = e.submit.filter((c) => !c.vaultLocked); }, /without a "-locked" case/, 'devhub.test/join'],
+  ['multistep-without-after-fill', (e) => { e.submit = e.submit.filter((c) => !c.id.endsWith('-after-fill')); }, /no "-after-fill" case/, 'www.airline.test/signin'],
 ];
+
+// --only a,b runs just the named mutations (the unmutated copy is always checked).
+const only = process.argv.includes('--only') ? new Set(process.argv[process.argv.indexOf('--only') + 1].split(',')) : null;
+if (only) {
+  const unknown = [...only].filter((n) => !mutations.some(([name]) => name === n));
+  if (unknown.length) { console.log(`unknown mutation(s): ${unknown.join(', ')}`); process.exit(2); }
+  mutations.splice(0, mutations.length, ...mutations.filter(([name]) => only.has(name)));
+}
 
 let failed = 0;
 const base = makeTree();
@@ -76,15 +122,32 @@ try {
   }
 } finally { fs.rmSync(base, { recursive: true, force: true }); }
 
-for (const [name, fn, re, page = PAGE] of mutations) {
-  const dir = makeTree();
-  try {
-    mutate(dir, page, fn);
-    const r = runCheck(dir);
-    if (r.rc === 0) { failed++; console.log(`FAIL ${name}: accepted (rc=0)`); }
-    else if (!re.test(r.out)) { failed++; console.log(`FAIL ${name}: rejected, but not for the expected reason\n${r.out.slice(-800)}`); }
-    else console.log(`ok   ${name}: rejected`);
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
-}
+// Mutations run a few at a time (each in its own tree); results print in list order.
+const runAsync = (dir) => new Promise((resolve) => {
+  const ch = spawn(process.execPath, [path.join(HERE, 'check.mjs'), '--dir', dir, '--min', '0,0', '--no-browser']);
+  let out = '';
+  ch.stdout.on('data', (d) => { out += d; });
+  ch.stderr.on('data', (d) => { out += d; });
+  ch.on('close', (rc) => resolve({ rc, out }));
+});
+const results = new Array(mutations.length);
+let next = 0;
+const worker = async () => {
+  while (next < mutations.length) {
+    const i = next++;
+    const [name, fn, re, page = PAGE, setup] = mutations[i];
+    const dir = makeTree();
+    try {
+      setup?.(dir);
+      mutate(dir, page, fn);
+      const r = await runAsync(dir);
+      if (r.rc === 0) results[i] = `FAIL ${name}: accepted (rc=0)`;
+      else if (!re.test(r.out)) results[i] = `FAIL ${name}: rejected, but not for the expected reason\n${r.out.slice(-800)}`;
+      else results[i] = `ok   ${name}: rejected`;
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  }
+};
+await Promise.all(Array.from({ length: Math.min(6, os.availableParallelism()) }, worker));
+for (const line of results) { if (line.startsWith('FAIL')) failed++; console.log(line); }
 if (failed) { console.log(`${failed} self-test(s) failed`); process.exit(1); }
 console.log('check self-test: ok');
