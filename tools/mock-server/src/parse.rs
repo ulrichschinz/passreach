@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! Typed views of the signed structures the mock needs to look into.
-//! Inputs have passed the schema check; these helpers stay defensive anyway.
+//! Inputs have passed the schema check; these helpers stay defensive anyway:
+//! their refusals are not reachable through the API (ADR 0503).
 
 use crate::cbor::{Value, encode};
 use crate::error::{ApiError, ApiResult};

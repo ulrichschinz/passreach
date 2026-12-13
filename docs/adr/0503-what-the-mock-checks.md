@@ -317,11 +317,11 @@ them as survivors on purpose:
 - `server.rs`: the bootstrap handler's "account_id is required"
   (`check_target` refuses it at step 3); the router fallbacks `not_found`
   and `method_not_allowed` (the pipeline answers first); "too large" for a
-  rate-limit count (a `u64` always fits a 64-bit `usize`). The handlers parse path ids and
-  queries again after `check_target`; those parses share `parse_id`,
-  `parse_query` and `q_uint` with it and cannot fail there.
-- `parse.rs`: `field`, `elem`, `fixed`, `uint` refuse a missing or
-  mistyped part, which the closed schema check of the body step has already
-  refused for every request that reaches them.
+  rate-limit count (a `u64` always fits a 64-bit `usize`). The handlers
+  parse path ids and queries again after `check_target`; those parses share
+  `parse_id`, `parse_query` and `q_uint` with it and cannot fail there.
+- `parse.rs`: `field`, `elem`, `fixed`, `uint`, `text` and `array` refuse a
+  missing or mistyped part, which the closed schema check of the body step
+  has already refused for every request that reaches them.
 - Reached only through the control endpoints: `set_quota` and `prune`
   (`NotFound`, tested through `/mock/quota` and `/mock/prune`).
