@@ -17,6 +17,7 @@ import {
   newMarker,
   processTree,
   saveResults,
+  setExitCode,
   searchTree,
   sleep,
   startPageServer,
@@ -412,7 +413,9 @@ async function reloadAndUpdate() {
 async function failClosed() {
   log("fail-closed");
   const out = {};
-  for (const what of ["shareA", "holdB", "holdId", "closeOffscreen", "sessionCleared"]) {
+  // documentIdNull / documentIdOther: the holder binding removed or changed
+  // (critique round 3, MIN-3: a missing id used to skip the check).
+  for (const what of ["shareA", "holdB", "holdId", "documentIdNull", "documentIdOther", "closeOffscreen", "sessionCleared"]) {
     const u = (await send({ op: "unlock", variant: "split-offscreen" })).reply;
     if (what === "sessionCleared") await tab.evaluate("chrome.storage.session.remove('slot')");
     else await send({ op: "tamper", what });
@@ -429,6 +432,7 @@ async function failClosed() {
     log(`  ${what}: ${JSON.stringify(out[what])}`);
   }
   await send({ op: "lock" });
+  out.pass = Object.values(out).every((r) => !r.unlocked && !r.gotOriginalUrk && !r.slotLeft && !r.offscreenStillHoldsB);
   results.failClosed = out;
 }
 
@@ -525,6 +529,13 @@ try {
   process.exitCode = 1;
 } finally {
   if (browser) await closeChrome(browser).catch(() => {});
+  results.summary = Object.fromEntries(
+    Object.entries(results)
+      .filter(([, v]) => v && typeof v === "object" && "pass" in v)
+      .map(([k, v]) => [k, v.pass]),
+  );
   const p = saveResults(QUICK ? "round3/chrome-quick" : "round3/chrome", results);
+  log(`summary: ${JSON.stringify(results.summary)}`);
   log(`results: ${p}`);
+  setExitCode(results);
 }

@@ -373,10 +373,12 @@ async function restore() {
           const r = await toOffscreen({ op: "getHold" });
           hold = r?.b ? r : null;
           if (!hold) why = `share B unavailable: ${r?.error ?? "empty"}`;
-          else if (slot.documentId && r.documentId !== slot.documentId) {
+          // MIN-3 (critique round 3): a missing document id fails closed too;
+          // an extension page could otherwise null it to skip the binding.
+          else if (typeof slot.documentId !== "string" || !slot.documentId || r.documentId !== slot.documentId) {
             wipe(hold.b);
             hold = null;
-            why = "offscreen document changed since the unlock";
+            why = slot.documentId ? "offscreen document changed since the unlock" : "no offscreen document id in the slot";
           }
         } else if (slot.variant === "split-idb") {
           hold = (await idbGet("hold")) ?? null;
@@ -647,6 +649,9 @@ async function tamper(what) {
     if (what === "holdB") h.b = rand(32);
     else h.holdId = rand(16);
     await idbPut("hold", h);
+  } else if (what === "documentIdNull" || what === "documentIdOther") {
+    // MIN-3: the holder binding in storage.session removed or pointed elsewhere.
+    await api.storage.session.set({ slot: { ...slot, documentId: what === "documentIdNull" ? null : "0".repeat(32) } });
   } else if (what === "closeOffscreen") {
     await api.offscreen.closeDocument();
   }

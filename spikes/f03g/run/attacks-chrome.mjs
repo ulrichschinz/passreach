@@ -29,9 +29,12 @@
 import { join } from "node:path";
 import { chromium } from "playwright";
 import { closeChrome, launchChrome, Tab } from "./cdp.mjs";
-import { buildExtension, log, saveResults, sleep, startPageServer, tempDir } from "./lib.mjs";
+import { buildExtension, log, saveResults, setExitCode, sleep, startPageServer, tempDir } from "./lib.mjs";
 
 const TICK_MIN = Number(process.env.F03G_TICK_MIN ?? 6);
+// F03G_SUITES=holderDocumentId,idle runs only the suites whose names start
+// with one of the given prefixes (the results file then holds only those).
+const ONLY = process.env.F03G_SUITES ? process.env.F03G_SUITES.split(",") : null;
 const results = { browser: "chrome", started: new Date().toISOString() };
 
 // Runs in the attacker page: helpers to snapshot bytes at capture time (the
@@ -81,10 +84,11 @@ true`;
 
 // One fresh browser + profile + extension, with a "user" page p1 and an
 // attacker page p2.
-async function withBrowser(name, fn, manifestPatch = {}) {
+async function withBrowser(name, fn, manifestPatch = {}, buildOpts = {}) {
+  if (ONLY && !ONLY.some((p) => name.startsWith(p))) return null;
   const extDir = join(tempDir(`attack-${name}-ext`), "ext");
   const profile = tempDir(`attack-${name}-profile`);
-  buildExtension("chrome", extDir, manifestPatch);
+  buildExtension("chrome", extDir, manifestPatch, buildOpts);
   let browser;
   const out = {};
   try {
@@ -401,6 +405,18 @@ await withBrowser("holderUrlSpoof", async ({ p2, send, rpc, restart, out }) => {
   out.pass = !out.loot.broken && out.attackerGot === 0;
 });
 
+await withBrowser("holderDocumentId", async ({ p2, send, restart, out }) => {
+  // Critique round 3, MIN-3: the attacker page removes or changes the holder's
+  // document id in the slot; the restore must fail closed in both cases.
+  for (const [name, value] of [["null", "null"], ["deleted", "undefined"], ["other", JSON.stringify("0".repeat(32))]]) {
+    const u = await send({ op: "unlock", variant: "split-offscreen" });
+    await p2.evaluate(`(async () => { const { slot } = await chrome.storage.session.get("slot"); slot.documentId = ${value}; await chrome.storage.session.set({ slot }); return true; })()`);
+    const st = await restart();
+    out[name] = { unlocked: st.unlocked, sameUrk: st.oracle.urkHex === u.urkHex, why: st.restore.why, slotLeft: st.slotPresent };
+  }
+  out.pass = ["null", "deleted", "other"].every((k) => !out[k].unlocked && !out[k].sameUrk && !out[k].slotLeft);
+});
+
 // --- pinRace: M3 ------------------------------------------------------------------------
 
 for (const variant of ["split-offscreen", "memory-keepalive"]) {
@@ -494,7 +510,7 @@ await withBrowser("offscreenDos", async ({ p2, send, rpc, restart, out }) => {
 
 // --- ticks: the holder's tick over a long hold (no false lock) --------------------------
 
-if (TICK_MIN > 0) {
+if (TICK_MIN > 0 && (!ONLY || ONLY.some((p) => "ticks".startsWith(p)))) {
   await withBrowser("ticks", async ({ send, restart, out }) => {
     const u = await send({ op: "unlock", variant: "split-offscreen" });
     log(`ticks: holding ${TICK_MIN} min without messages`);
@@ -519,3 +535,4 @@ results.summary = Object.fromEntries(
 const p = saveResults("round3/attacks-chrome", results);
 log(`summary: ${JSON.stringify(results.summary)}`);
 log(`results: ${p}`);
+setExitCode(results);
