@@ -11,7 +11,8 @@
 // from the start as skeleton crates, so an owner counts as built once its
 // Cargo.toml depends on pr-format in any Cargo form (it cannot decode a chain
 // entry or a commit without it), it has source beyond the skeleton (any file
-// under src/ other than the skeleton lib.rs, or a tests/ directory), or it
+// under src/ other than lib.rs, a lib.rs without the skeleton line or with
+// code next to it, or a tests/ directory), or it
 // has a declaration file; until then it is reported as pending. A built
 // owner must declare coverage in <dir>/handed-off-coverage.json:
 //
@@ -30,10 +31,12 @@
 // hand-off file: every owner's crate depending on pr-format in each Cargo
 // form (plain key, `.workspace`, table header, renamed with `package`,
 // target-specific as table header, inline table or dotted key,
-// build-dependency, dev-dependency) or having non-skeleton source, without a
-// declaration, must fail for every owner and name every listed id; a
-// declaration whose test file is empty must fail; complete declarations
-// must pass.
+// build-dependency, dev-dependency, a path to the crate) or having each kind of non-skeleton
+// source (an extra file under src/, lib.rs without the skeleton line, code
+// next to it, a tests/ directory), without a declaration, must fail for
+// every owner and name every listed id; a declaration whose test file is
+// empty must fail, and so must one whose #[test] names no vector or all but
+// the last, naming the missing ones; complete declarations must pass.
 
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -121,15 +124,29 @@ function filesBelow(dir, rel = "") {
 }
 
 /**
+ * Whether a lib.rs is still the skeleton: it holds the marker line, and
+ * apart from `//` comments and blank lines only inner attributes
+ * (`#![forbid(unsafe_code)]`). Any item next to the marker is real source.
+ */
+export function isSkeletonLib(text) {
+  if (!text.includes(SKELETON)) return false;
+  return text
+    .split("\n")
+    .map((l) => l.replace(/\/\/.*$/, "").trim())
+    .filter(Boolean)
+    .every((l) => /^#!\[[^\]]*\]$/.test(l));
+}
+
+/**
  * Whether the crate at `dir` has source beyond its skeleton: any file under
- * src/ other than lib.rs, a lib.rs without the skeleton marker, or a tests/
- * directory.
+ * src/ other than lib.rs, a lib.rs that is not the skeleton (marker gone or
+ * code next to it), or a tests/ directory.
  */
 function hasRealSource(root, dir) {
   const src = join(root, dir, "src");
   const files = filesBelow(src);
   if (files.some((f) => f !== "lib.rs")) return true;
-  if (files.includes("lib.rs") && !readFileSync(join(src, "lib.rs"), "utf8").includes(SKELETON)) return true;
+  if (files.includes("lib.rs") && !isSkeletonLib(readFileSync(join(src, "lib.rs"), "utf8"))) return true;
   return existsSync(join(root, dir, "tests"));
 }
 
@@ -201,6 +218,9 @@ function controlManifests(crate) {
     "target dotted key": `${head}[target.'cfg(unix)']\ndependencies.pr-format.workspace = true\n`,
     "build-dependency": `${head}[build-dependencies]\npr-format = { workspace = true }\n`,
     "dev-dependency": `${head}[dev-dependencies]\n"pr-format" = { workspace = true }\n`,
+    // Cargo rejects a path whose package name differs from the key, but the
+    // check stays broad: a path to the crate counts as the dependency.
+    "path to the crate": `${head}[dependencies.fmt]\npath = "../pr-format"\n`,
   };
 }
 
@@ -226,17 +246,44 @@ function expectAllFail(tmp, owners, label) {
   }
 }
 
+/** A skeleton lib.rs of the shape the repository's skeleton crates have. */
+function skeletonLib(crate) {
+  return `// SPDX-License-Identifier: MPL-2.0\n\n//! ${crate}.\n//!\n//! ${SKELETON}\n\n#![forbid(unsafe_code)]\n`;
+}
+
+/** The ways a crate can have source beyond the skeleton, for the control. */
+const REAL_SOURCE = {
+  "extra source file": (d) => {
+    writeFileSync(join(d, "src/lib.rs"), "pub mod chain;\n");
+    writeFileSync(join(d, "src/chain.rs"), "");
+  },
+  "lib.rs without the skeleton line": (d, crate) => {
+    writeFileSync(join(d, "src/lib.rs"), `//! ${crate}.\n\n#![forbid(unsafe_code)]\n`);
+  },
+  "code next to the skeleton line": (d, crate) => {
+    writeFileSync(join(d, "src/lib.rs"), `${skeletonLib(crate)}\npub fn verify_chain() {}\n`);
+  },
+  "tests directory": (d, crate) => {
+    writeFileSync(join(d, "src/lib.rs"), skeletonLib(crate));
+    mkdirSync(join(d, "tests"));
+  },
+};
+
 /** Negative control on temporary copies; throws if the check is blind. */
 function control(root) {
   const tmps = [];
+  const copy = () => {
+    const [tmp, owners] = tempCopy(root);
+    tmps.push(tmp);
+    return [tmp, owners];
+  };
   try {
     // A pure skeleton is pending, not failed.
     {
-      const [tmp, owners] = tempCopy(root);
-      tmps.push(tmp);
+      const [tmp, owners] = copy();
       for (const o of owners.values()) {
         writeFileSync(join(tmp, o.dir, "Cargo.toml"), `[package]\nname = "${o.crate}"\n`);
-        writeFileSync(join(tmp, o.dir, "src/lib.rs"), `//! ${SKELETON}\n`);
+        writeFileSync(join(tmp, o.dir, "src/lib.rs"), skeletonLib(o.crate));
       }
       const r = check(tmp);
       if (r.errors.length || r.lines.filter((l) => l.includes("pending")).length !== owners.size) {
@@ -246,52 +293,67 @@ function control(root) {
     // Each Cargo form of the dependency, without a declaration, fails.
     const forms = Object.keys(controlManifests("x"));
     for (const form of forms) {
-      const [tmp, owners] = tempCopy(root);
-      tmps.push(tmp);
+      const [tmp, owners] = copy();
       for (const o of owners.values()) {
         writeFileSync(join(tmp, o.dir, "Cargo.toml"), controlManifests(o.crate)[form]);
-        writeFileSync(join(tmp, o.dir, "src/lib.rs"), `//! ${SKELETON}\n`);
+        writeFileSync(join(tmp, o.dir, "src/lib.rs"), skeletonLib(o.crate));
       }
       expectAllFail(tmp, owners, form);
     }
-    // Source beyond the skeleton, without the dependency, fails.
-    let owners;
-    let tmp;
-    {
-      [tmp, owners] = tempCopy(root);
-      tmps.push(tmp);
+    // Each kind of source beyond the skeleton, without the dependency, fails.
+    for (const [kind, make] of Object.entries(REAL_SOURCE)) {
+      const [tmp, owners] = copy();
       for (const o of owners.values()) {
         writeFileSync(join(tmp, o.dir, "Cargo.toml"), `[package]\nname = "${o.crate}"\n`);
-        writeFileSync(join(tmp, o.dir, "src/lib.rs"), "pub mod chain;\n");
-        writeFileSync(join(tmp, o.dir, "src/chain.rs"), "");
+        make(join(tmp, o.dir), o.crate);
       }
-      expectAllFail(tmp, owners, "real source");
+      expectAllFail(tmp, owners, kind);
     }
-    // A declaration whose test file is empty fails.
-    for (const [pkg, o] of owners) {
-      mkdirSync(join(tmp, o.dir, "tests"), { recursive: true });
-      writeFileSync(join(tmp, o.dir, "tests/handed_off.rs"), "");
-      const decl = { format: DECLARATION_FORMAT, package: pkg, rules: o.rules, vectors: o.vectors, tests: ["tests/handed_off.rs"] };
-      writeFileSync(join(tmp, o.dir, DECLARATION), JSON.stringify(decl));
-    }
-    const empty = check(tmp);
+    // Declarations, on crates with the dependency and real source.
+    const [tmp, owners] = copy();
+    const declare = (body) => {
+      for (const [pkg, o] of owners) {
+        writeFileSync(join(tmp, o.dir, "Cargo.toml"), controlManifests(o.crate)["workspace key"]);
+        REAL_SOURCE["extra source file"](join(tmp, o.dir), o.crate);
+        mkdirSync(join(tmp, o.dir, "tests"), { recursive: true });
+        writeFileSync(join(tmp, o.dir, "tests/handed_off.rs"), body(o));
+        const decl = { format: DECLARATION_FORMAT, package: pkg, rules: o.rules, vectors: o.vectors, tests: ["tests/handed_off.rs"] };
+        writeFileSync(join(tmp, o.dir, DECLARATION), JSON.stringify(decl));
+      }
+      return check(tmp);
+    };
+    // An empty test file fails.
+    const empty = declare(() => "");
     for (const pkg of owners.keys()) {
       if (!empty.errors.some((e) => e.startsWith(`${pkg}:`) && e.includes("no #[test]"))) {
         throw new Error(`negative control: ${pkg} passed with an empty test file`);
       }
     }
+    // A #[test] that neither reads the file nor names the vectors fails,
+    // and so does one that names all vectors but the last; each failure
+    // names the vectors left out.
+    const partial = [
+      ["names no vector", () => [], (o) => o.vectors],
+      ["omits the last vector", (o) => o.vectors.slice(0, -1), (o) => o.vectors.slice(-1)],
+    ];
+    for (const [label, named, missing] of partial) {
+      const r = declare((o) => `#[test]\nfn handed_off() { for _ in [${named(o).map((v) => JSON.stringify(v)).join(", ")}] {} }\n`);
+      for (const [pkg, o] of owners) {
+        const msg = r.errors.find((e) => e.startsWith(`${pkg}:`) && e.includes("neither read handed-off-rules.json"));
+        if (!msg) throw new Error(`negative control: ${pkg} passed with a test that ${label}`);
+        for (const v of missing(o)) {
+          if (!msg.includes(v)) throw new Error(`negative control (test that ${label}): ${pkg}'s failure does not name ${v}`);
+        }
+      }
+    }
     // Complete declarations pass: one owner's test reads the file, the
     // other names every vector.
     let i = 0;
-    for (const o of owners.values()) {
-      const body = i++ % 2 === 0
-        ? `#[test]\nfn handed_off() { let _ = include_str!("../../../tools/vectors/handed-off-rules.json"); }\n`
-        : `#[test]\nfn handed_off() { for _ in [${o.vectors.map((v) => JSON.stringify(v)).join(", ")}] {} }\n`;
-      writeFileSync(join(tmp, o.dir, "tests/handed_off.rs"), body);
-    }
-    const full = check(tmp);
+    const full = declare((o) => (i++ % 2 === 0
+      ? `#[test]\nfn handed_off() { let _ = include_str!("../../../tools/vectors/handed-off-rules.json"); }\n`
+      : `#[test]\nfn handed_off() { for _ in [${o.vectors.map((v) => JSON.stringify(v)).join(", ")}] {} }\n`));
     if (full.errors.length) throw new Error(`negative control: complete declarations fail: ${full.errors.join("; ")}`);
-    return { owners: owners.size, forms: forms.length };
+    return { owners: owners.size, forms: forms.length, sources: Object.keys(REAL_SOURCE).length };
   } finally {
     for (const t of tmps) rmSync(t, { recursive: true, force: true });
   }
@@ -309,7 +371,7 @@ function main() {
   }
   if (opts.control) {
     const n = control(opts.root);
-    console.log(`pr-vectors handed-off: passed; negative control failed each of ${n.owners} owners without a declaration (${n.forms} Cargo forms of the dependency, and source beyond the skeleton) or with an empty test file, and passed with complete ones`);
+    console.log(`pr-vectors handed-off: passed; negative control failed each of ${n.owners} owners without a declaration (${n.forms} Cargo forms of the dependency, ${n.sources} kinds of source beyond the skeleton) or with an empty test file or a test that names too few vectors, and passed with complete ones`);
   } else {
     console.log("pr-vectors handed-off: passed; negative control SKIPPED");
   }
