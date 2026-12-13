@@ -4,10 +4,13 @@
 
 # Planted-bug check (ADR 0525): makes the profile accept non-shortest heads
 # (the shortest-form check in src/cbor.rs is weakened), runs every fuzz
-# target for SECONDS (default 90) on a scratch copy of its committed corpus
+# target for SECONDS (default 300) on a scratch copy of its committed corpus
 # with the spec seeds and cbor.dict, and requires each target to find the
 # bug. Prints the time to the first finding per target; restores cbor.rs on
 # exit. The committed corpora are not changed.
+# All targets run in parallel; on a loaded machine (several agents) 90 s
+# windows can miss a target that finds the plant in 10-20 s alone (critique
+# round 2: api), so 90 s is for one target (PR_FUZZ_TARGETS) only.
 # Usage: plant-check.sh [SECONDS] [w4|wide|all]   (PR_FUZZ_NIGHTLY as for
 #        run-long.sh; PR_FUZZ_TARGETS="session api" limits the targets)
 #   w4    (default) accept non-shortest heads only in the 4-byte width. The
@@ -20,7 +23,7 @@
 
 set -euo pipefail
 cd "$(dirname "$0")"
-secs="${1:-90}"
+secs="${1:-300}"
 mode="${2:-w4}"
 nightly="${PR_FUZZ_NIGHTLY:?set PR_FUZZ_NIGHTLY to the dated nightly}"
 src=../src/cbor.rs
