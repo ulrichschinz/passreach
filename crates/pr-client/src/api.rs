@@ -621,6 +621,14 @@ pub trait Devices: MaybeSend + MaybeSync {
     /// devices or change the account's keys. The proof is checked before
     /// anything else changes.
     ///
+    /// "Revoke only" ([`WasUnlocked::No`]) leaves a recovery code valid.
+    /// If the code was ever typed on the revoked device, that device can
+    /// still enrol a helper through the identity login, even with an
+    /// honest server (`docs/02` residual risk 9). So when a code is set
+    /// up, [`RevokeOutcome::offer_new_recovery_code`] is `true` and the UI
+    /// offers a new code ([`Account::create_recovery_code`], which revokes
+    /// the old one) or removing it ([`Account::remove_recovery_code`]).
+    ///
     /// Errors: `InvalidInput` (`proof`, `NotAllowed`) for a PIN or passkey
     /// proof, `WrongPassword`, `TooManyAttempts`, `InvalidInput` (`id`,
     /// `NotAllowed`) for this device, `NotFound`, `InvalidState` (already

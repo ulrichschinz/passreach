@@ -250,6 +250,48 @@ fn settings_are_validated() {
     );
 }
 
+/// "Revoke only" leaves the recovery code valid; a device on which it was
+/// typed could still enrol a helper through the identity login, so the
+/// outcome tells the UI to offer a new code (`docs/02` residual risk 9).
+/// Critique round 4, m1.
+#[test]
+fn revoke_only_offers_a_new_recovery_code_while_one_is_set_up() {
+    let f = fixture();
+    let c = f.sample();
+    block_on(c.unlock_with_password(SecretString::from(f.password()))).unwrap();
+    let others: Vec<_> = block_on(c.devices().list())
+        .unwrap()
+        .into_iter()
+        .filter(|d| !d.this_device)
+        .map(|d| d.id)
+        .collect();
+    assert!(
+        others.len() >= 2,
+        "the sample account has two other devices"
+    );
+    assert!(block_on(c.account().has_recovery_code()).unwrap());
+    let out = block_on(c.devices().revoke(others[0].clone(), WasUnlocked::No, pw())).unwrap();
+    assert!(!out.rotation_started);
+    assert!(out.offer_new_recovery_code);
+    // The offer taken: a new code replaces the old one everywhere.
+    block_on(c.account().create_recovery_code(pw())).unwrap();
+    block_on(c.lock()).unwrap();
+    assert_eq!(
+        block_on(c.onboarding().login_with_recovery_code(
+            None,
+            SecretString::from(f.recovery_code()),
+            SecretString::from("a brand new master password"),
+        ))
+        .unwrap_err(),
+        ClientError::BadCredentials
+    );
+    block_on(c.unlock_with_password(SecretString::from(f.password()))).unwrap();
+    // Without a code there is nothing to offer.
+    block_on(c.account().remove_recovery_code(pw())).unwrap();
+    let out = block_on(c.devices().revoke(others[1].clone(), WasUnlocked::No, pw())).unwrap();
+    assert!(!out.offer_new_recovery_code);
+}
+
 #[test]
 fn devices_and_revocation() {
     let c = unlocked();
@@ -267,6 +309,10 @@ fn devices_and_revocation() {
     )
     .unwrap();
     assert!(out.rotation_started && !out.change_passwords.is_empty());
+    assert!(
+        !out.offer_new_recovery_code,
+        "the rotation dropped the code"
+    );
     assert!(
         block_on(c.devices().list())
             .unwrap()

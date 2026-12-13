@@ -97,6 +97,18 @@ both. `05` §6 adds that every phase-2A core extension owns exactly one file
   unlock) and `confirm_rotation_kit()` (which needs the new kit shown on
   this device first). `rotate_keys` resumes an open rotation instead of
   starting another. `Onboarding::confirm_kit_stored` stays the setup step.
+- "Revoke only" and the recovery code (amendment 2026-12-13, critique
+  round 4): a revoked device that knows `recovery_auth` can enrol a
+  helper through the identity login even with an honest server, so
+  "revoke only" offers `recovery_revoke` and a new code (`docs/02`
+  residual risk 9). `RevokeOutcome::offer_new_recovery_code` is `true`
+  after `WasUnlocked::No` while a recovery code is set up; the UI then
+  offers `create_recovery_code` (which revokes the old code) or
+  `remove_recovery_code`. The client does not do this on its own: the new
+  code must be shown to the user, and both need the master password
+  (ADR 0572). The second half of residual risk 9 (the next rotation
+  leaves out devices added after a "revoke only" without confirmation)
+  is C-07's rotation logic and not visible in this contract.
 - The contract has no logout. `lock()` keeps the device in the account
   and never fails because of the server; if a client ends its session,
   a repeated `POST /v1/auth/logout` that gets `401` counts as success

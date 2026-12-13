@@ -1314,9 +1314,14 @@ impl Devices for FakeClient {
                 logins.truncate(10);
                 change_passwords = logins;
             }
+            // "Revoke only" leaves the recovery code valid (`docs/02`
+            // residual risk 9); a rotation has just dropped it.
+            let offer_new_recovery_code =
+                !rotation_started && valid_recovery_code(s, &account_of(s)).is_some();
             Ok(RevokeOutcome {
                 rotation_started,
                 change_passwords,
+                offer_new_recovery_code,
             })
         })
     }

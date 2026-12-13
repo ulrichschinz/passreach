@@ -524,7 +524,8 @@ wire! {
     /// (`07` §4.6).
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
     pub enum WasUnlocked {
-        /// It was locked: revoking suffices.
+        /// It was locked: revoking suffices. A recovery code stays valid;
+        /// see [`RevokeOutcome::offer_new_recovery_code`].
         No,
         /// It was unlocked: rotate keys.
         Yes,
@@ -541,6 +542,11 @@ wire! {
         pub rotation_started: bool,
         /// Logins whose passwords should be changed, most important first.
         pub change_passwords: Vec<ItemSummary>,
+        /// "Revoke only" left a valid recovery code: the UI offers a new
+        /// code or removing it (`docs/02` residual risk 9, see
+        /// [`crate::Devices::revoke`]). Always `false` after a rotation,
+        /// which invalidates the code.
+        pub offer_new_recovery_code: bool,
     }
 }
 
