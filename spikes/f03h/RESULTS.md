@@ -7,10 +7,12 @@ Decision: `docs/adr/0311-field-mark-popup.md` (requirements R-M1 … R-K1).
 Specification change proposed: `docs/scr/SCR-04-field-mark-popup.md`.
 Raw results: round 1 `results/*.json` and `results/summary.md`; after
 security critique 1 (fix round 1) `results/fix1/`; after security critique
-2 (fix round 2) `results/fix2/*.json` and `results/fix2/summary.md` (every
-case with its verdict against ADR 0311). Sections 1–3 are round 1,
-corrected where the critiques proved them wrong; section 4 is fix round 1;
-section 5 is fix round 2, which supersedes section 4 where they differ.
+2 (fix round 2) `results/fix2/`; after security critique 3 (fix round 3)
+`results/fix3/*.json` and `results/fix3/summary.md` (every case with its
+verdict against ADR 0311). Sections 1–3 are round 1, corrected where the
+critiques proved them wrong; section 4 is fix round 1; section 5 is fix
+round 2; section 6 is fix round 3. Later sections supersede earlier ones
+where they differ.
 
 ## Question and rule
 
@@ -404,9 +406,10 @@ K2) are unlocked by design.
 | C8a / C8b fallback, then the toolbar (other tab / same tab) | toolbar popup, unlocked, `no-opener` (record and binding dropped with the fallback) | same |
 | C8c mark click with `openPopup()` delayed 4 s, tab B in front | the toolbar popup refuses A's opener; the delayed popup is locked, `other-tab`, lists nothing | only the toolbar popup opened, refusing A's opener; the delayed `openPopup()` for A's window was rejected ("Cannot show popup for an inactive window"), and record and binding were dropped |
 
-The `about:` frames are validated by `documentId` and the parent chain
+The `about:` frames are validated by `documentId`
 (`webNavigation.getFrame`); with an unchanged `documentId` the origin
-cannot have changed. Nothing in this spike can fill ("fill" is a popup log
+cannot have changed. (Fix round 3: the parent-chain walk this sentence used
+to name never decided anything and was removed, 6.6.) Nothing in this spike can fill ("fill" is a popup log
 line); every `*-click-enter` case requires that no fill was logged.
 
 ### 5.2 Popup input rules (R-P1, R-P2; Chromium, trusted input over CDP)
@@ -532,6 +535,101 @@ SCR-04 rule 8.
 | `webNavigation`, `scripting` | SCR-04 rule 7 | manifest | — | — |
 | What was not driven | ADR 0311 "Consequences", "Not tested" below | — | — | — |
 
+## 6. Fix round 3 (after security critique 3)
+
+Run: 2026-12-13, Apple M5, same browsers, headless, ports shifted by 200
+(`F03H_PORT_OFFSET=200`), one unchunked run of all three environments
+(`node harness/measure.mjs`; 156 cases listed per browser, the
+Chromium-only CDP cases skipped in Firefox; 14 with the gesture pref off).
+About seven other agents ran on the machine at the same time.
+
+Verdicts against ADR 0311 (`results/fix3/summary.md`): **Chromium 104 pass
+/ 0 fail, Firefox 94 pass / 0 fail, Firefox with the gesture pref off 4 pass
+/ 0 fail**; the rest (52, 52, 10) are measurements without a required
+outcome. Vault-blind check identical in both browsers (open and fallback).
+
+Every new case was first run against the fix round 2 extension (commit
+d7d130ca, harness of this round) in both browsers: all of G14, A-ad-frame
+(guarded), R3-A1, A1b, A1c, A2, A3, B6, B6b, B2 failed in both, and R3-C1
+and R3-C2 failed in Chromium (they are CDP cases); R3-A2n and R3-M3 passed
+there, as they should (R3-M3 is a mutant check, 6.6). After the fix all of
+them passed in a targeted run and again in the full run above.
+
+### 6.1 Cross-origin confirmation in a mark-opened popup (R-B6, critique M1)
+
+The background now computes `crossOrigin` for every targeted popup (mark,
+keyboard path, context menu): a target in a non-top frame whose origin
+(`sender.origin`, R-B3) differs from the top frame's origin, or is unknown.
+
+| Case | Chromium | Firefox |
+|---|---|---|
+| A-ad-frame/guarded (ad frame `ads.werbering.test` in `www.news.test`; ↓ Enter after the lock in Chromium) | locked, `crossOrigin: true`; `popup-confirm-required`, nothing filled | locked, `crossOrigin: true` |
+| G14 / R3-B6 (login frame `banking.bank.test` in `www.bank.test`) | same | same |
+| R3-B6b (`about:srcdoc` login frame inside `f03h-evil.test`, inside `f03h-benign.test`; new spike page `xorigin-srcdoc.html`) | target origin `f03h-evil.test`, `crossOrigin: true`, confirmation asked | same (reported state) |
+| P-* (every placement case) | `crossOrigin` matches the mark's frame: false for the same-origin `srcdoc` / `about:blank` / same-host frames, true for the three cross-origin login frames | same |
+
+### 6.2 The lock cannot be outlasted (R-P1, R-P2, critique M2; Chromium, CDP)
+
+The popup's input gate now records per pointer whether a press began after
+the lock, and which keys went down while it was not armed (until their
+keyup), and ignores every auto-repeated `keydown` in a locked popup.
+
+| Case | Before (fix round 2) | Now |
+|---|---|---|
+| R3-C1 press on row 1 1 ms after the popup reported, released 900 ms later; then a click where the fill button would be; then a fresh click on the row | the release selected the row, the next click requested a fill | the release's click is ignored (`press-began-in-lock`); the fill button is hidden while no row is selected, so the next fresh click selects the row (allowed: it began after the lock); nothing filled |
+| R3-C2 ArrowDown held from inside the lock (25 auto-repeats every 35 ms), released, Enter; then a fresh ↓ Enter | 13 repeats after the lock selected rows, Enter filled | repeats ignored (`key-repeat`), the first Enter is refused (no selection), the fresh ↓ Enter requests one fill |
+
+### 6.3 The host's `::before` / `::after` (R-M6, critique m1)
+
+User-origin CSS now sets `content: none` on the host's `::before` and
+`::after`, and the click check refuses when their computed style paints.
+
+| Case | Chromium | Firefox |
+|---|---|---|
+| R3-A1 / A1b page CSS gives the host's `::after` / `::before` a red 18×18 box | the box is not painted (pixel at the mark is the mark), popup locked | same |
+| R3-A1c the same without the user-origin CSS | refused `pseudo-painted:after` | same |
+
+### 6.4 Far popover ink with `toggle` swallowed (R-M5, critique m2)
+
+While any page top-layer element is open, every scan (250 ms) re-promotes
+the marks (no change counted, no budget spent).
+
+| Case | Chromium | Firefox |
+|---|---|---|
+| R3-A2 / A3 a 2×2 manual popover far from the field whose `::backdrop` / fixed `::after` covers the viewport, hidden and re-shown with `toggle` swallowed; pixel 1.2 s later, click | mark painted on top again, popup locked | same |
+| R3-A2n the same without swallowing | mark on top, popup locked | same |
+| N1, N2 (benign toasts and tooltips, popovers open most of the time) | marks kept | same |
+
+The residual is now one scan interval after each silent re-show (ADR 0311,
+"Consequences").
+
+### 6.5 Focus loss when the popup opens (R-V2, critique m4)
+
+The timing helper now polls `document.hasFocus()` every ~1 ms after the
+click and records `blur` (T4: 30 clicks per vault state, popup busy 300 ms
+when locked). Headless, the page never lost focus in either browser (0
+`blur`, `hasFocus()` stayed true for 1.5 s, 90 clicks each), while
+`openPopup()` in Chromium resolved after the popup loaded (median 281 / 282
+/ 581 ms for matches / empty / locked). A headed run on this machine could
+not measure it either: the headed browser window was not the focused
+window, so `windows.get().focused` was false and every mark click fell back
+(checked with G01 headed: window check `focused: false`, fallback, hint).
+Whether the page's focus loss follows the popup's load time is therefore
+**not measured**; R-V2 and SCR-04 rule 4 hand it to T-04 (headed, window
+focused). Reply and hint timing in this run: T1, T2, T2b pass in both
+browsers (Chromium medians 1 ms reply, 2 ms hint; Firefox 4–5 ms reply,
+10–12 ms hint; smallest pairwise KS p 0.26 in Chromium (T2b hint), 0.56 in
+Firefox (T2b hint)).
+
+### 6.6 Other minor findings of critique 3
+
+| Finding | Change | Case | Result |
+|---|---|---|---|
+| m3: the parent-chain origin walk was dead code | removed; `validateFrame()` decides by `documentId` (both browsers report it); without one (context menu only) the URL origin must match and `about:` frames fail closed; the origin is the browser's `sender.origin` | P-iframe-same-srcdoc(-2), P-iframe-srcdoc-spike, P-iframe-about-blank-spike, R2-A1, R2-A2, R3-B6b | all pass in both browsers |
+| m3: the click-time "over the mark" check was never tested alone | R3-M3: a long-open far popover is re-shown (toggle swallowed) and moved over the mark inside the click's own `pointerdown`, so no scan runs in between | R3-M3 | refused `top-layer-over-mark` in both browsers; with `over` mutated to `false` the case fails in both (popup opened), so it kills the mutant the critic found surviving |
+| m5: a fallback without a request id dropped any record | `fallback()` drops opener and mark record only when they belong to the failed request; test hook `unfocusedFromRequest` | R3-B2 (click, `openPopup()` delayed 3 s; second click 1.2 s later "unfocused") | before: the pending popup opened unlocked (`toolbar`); now locked, `mark`, both browsers |
+| m6: A-ad-frame clicked the wrong mark in Firefox once | `pickMark()` is deterministic; a case can name the frame origin to click (`preferOrigin`: A-ad-frame, G14, C8a–c, R3-B6/B6b) | A-ad-frame | ad frame chosen in every run of this round (targeted runs and the full run, both browsers) |
+
 ## Requirements for E-05, E-03 and the background
 
 Moved to ADR 0311 ("Requirements"), each with its threshold and the case or
@@ -637,11 +735,11 @@ Earlier rounds:
 ```sh
 cd spikes/f03h
 npm ci --ignore-scripts
-node harness/measure.mjs                           # builds dist/ with a fresh token; all envs; writes results/fix2/*.json
+node harness/measure.mjs                           # builds dist/ with a fresh token; all envs; writes results/fix3/*.json
 F03H_PORT_OFFSET=3300 node harness/measure.mjs     # the same on shifted ports (other T-03 servers running)
-node harness/measure.mjs --env chromium --only R2-,N,PU    # a subset, merged into results/fix2/
+node harness/measure.mjs --env chromium --only R2-,N,PU    # a subset, merged into results/fix3/
 node harness/measure.mjs --out results/other --env firefox  # another output directory
-node harness/summary.mjs [results/fix2]            # <dir>/summary.md
+node harness/summary.mjs [results/fix3]            # <dir>/summary.md
 ```
 
 The full run takes about an hour, most of it the timing cases T1/T2
