@@ -192,12 +192,19 @@ async fn control_judges_the_authority_of_an_absolute_form_target() {
     };
     for target in [
         "http://evil.example/mock/clock?advance=0".to_owned(),
-        format!("http://evil.example:{}/mock/clock?advance=0", host.rsplit(':').next().unwrap()),
+        format!(
+            "http://evil.example:{}/mock/clock?advance=0",
+            host.rsplit(':').next().unwrap()
+        ),
     ] {
         let h = send(&target, &host).await;
         assert!(h.starts_with("http/1.1 421"), "{target}: {h}");
     }
-    let h = send(&format!("http://{host}/mock/clock?advance=0"), "evil.example").await;
+    let h = send(
+        &format!("http://{host}/mock/clock?advance=0"),
+        "evil.example",
+    )
+    .await;
     assert!(h.starts_with("http/1.1 200"), "loopback authority: {h}");
 
     // The API: signed over the absolute target as sent.
@@ -224,5 +231,8 @@ async fn control_judges_the_authority_of_an_absolute_form_target() {
         .and_then(|v| unb64url(&v))
         .expect("signed");
     let input = response_sig_input("GET", &target, &[], 200, body, &nonce);
-    assert!(verify_mock(&env.server_pub, &input, &sig), "signature over {target}");
+    assert!(
+        verify_mock(&env.server_pub, &input, &sig),
+        "signature over {target}"
+    );
 }

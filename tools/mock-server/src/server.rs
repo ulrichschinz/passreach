@@ -837,9 +837,7 @@ async fn pipeline(State(app): State<App>, req: Request, next: Next) -> Response 
                 // `POST /v1/pairing` 10/hour: also a per-device limit of
                 // this step, before the body; every call counts (§2.3).
                 let pairing = match c {
-                    Caller::Device { account, device }
-                        if endpoint.pattern == "/v1/pairing" =>
-                    {
+                    Caller::Device { account, device } if endpoint.pattern == "/v1/pairing" => {
                         lock(&app.domain).pairing_limit(&account, &device, now)
                     }
                     _ => Ok(()),

@@ -213,10 +213,16 @@ async fn body_exactly_at_the_protocol_ceiling_is_signed_one_more_is_not() {
                 h.starts_with("http/1.1 400") || h.starts_with("http/1.1 413"),
                 "{n}: {h}"
             );
-            assert!(h.contains("passreach-server-sig"), "{n} must be signed: {h}");
+            assert!(
+                h.contains("passreach-server-sig"),
+                "{n} must be signed: {h}"
+            );
         } else {
             assert!(h.starts_with("http/1.1 413"), "{n}: {h}");
-            assert!(!h.contains("passreach-server-sig"), "{n} must be unsigned: {h}");
+            assert!(
+                !h.contains("passreach-server-sig"),
+                "{n} must be unsigned: {h}"
+            );
             assert!(h.contains("connection: close"), "{n}: {h}");
         }
     }
@@ -340,14 +346,22 @@ async fn malformed_targets_are_bad_requests_before_authentication() {
         (Method::GET, "/v1/vaults/zz/snapshot".into(), None),
         (Method::GET, "/v1/blobs/xyz".into(), None),
         (Method::GET, format!("/v1/vaults/{x}/records/{x}/01"), None),
-        (Method::GET, format!("/v1/vaults/{x}/records/{upper}/1"), None),
+        (
+            Method::GET,
+            format!("/v1/vaults/{x}/records/{upper}/1"),
+            None,
+        ),
         (Method::GET, format!("/v1/vaults/{x}/records/{x}/-1"), None),
         (
             Method::GET,
             format!("/v1/vaults/{x}/records/{x}/18446744073709551616"),
             None,
         ),
-        (Method::PUT, format!("/v1/blobs/{x}/chunks/x"), Some(vec![1])),
+        (
+            Method::PUT,
+            format!("/v1/blobs/{x}/chunks/x"),
+            Some(vec![1]),
+        ),
         (
             Method::PUT,
             format!("/v1/pairing/{upper}/payload"),
@@ -355,10 +369,18 @@ async fn malformed_targets_are_bad_requests_before_authentication() {
         ),
         (Method::GET, "/v1/account/chain?bogus=1".into(), None),
         (Method::GET, "/v1/account/chain?after=01".into(), None),
-        (Method::GET, "/v1/account/chain?after=0&after=1".into(), None),
+        (
+            Method::GET,
+            "/v1/account/chain?after=0&after=1".into(),
+            None,
+        ),
         (Method::GET, "/v1/account/chain?after".into(), None),
         (Method::GET, format!("/v1/vaults/{x}/commits?limit=x"), None),
-        (Method::GET, format!("/v1/vaults/{x}/snapshot?after=1"), None),
+        (
+            Method::GET,
+            format!("/v1/vaults/{x}/snapshot?after=1"),
+            None,
+        ),
         (Method::GET, "/v1/audit?after=+1".into(), None),
     ];
     let anonymous = env.client();
