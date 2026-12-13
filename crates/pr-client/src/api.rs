@@ -199,7 +199,12 @@ pub trait Onboarding: MaybeSend + MaybeSync {
     /// enrolled. On a locked device the account pinned here is used; pass
     /// `None` (a kit of another account gives `InvalidInput`). A new
     /// device is enrolled exactly once, as in
-    /// [`Onboarding::login_with_emergency_kit`]. Errors:
+    /// [`Onboarding::login_with_emergency_kit`].
+    ///
+    /// The code is not used up: it opens the recovery envelope, which
+    /// keeps the same URK, until it is replaced
+    /// ([`Account::create_recovery_code`]), removed, or a key rotation
+    /// invalidates it (`spec/protocol.md` §4.4). Errors:
     /// `BadCredentials` (wrong code, no valid recovery envelope),
     /// `PasswordTooShort`, `InvalidInput`, `InvalidState` (unlocked),
     /// `RateLimited`, `ServerUntrusted`, connection errors.
@@ -252,7 +257,10 @@ pub trait Account: MaybeSend + MaybeSync {
     /// Whether a recovery code is set up.
     fn has_recovery_code(&self) -> ApiFuture<'_, bool>;
 
-    /// Starts or resumes a key rotation (`08` §4.8).
+    /// Starts or resumes a key rotation (`08` §4.8). A rotation
+    /// invalidates the recovery code (`spec/protocol.md` §4.4): afterwards
+    /// [`Account::has_recovery_code`] is `false` until a new one is
+    /// created.
     fn rotate_keys(&self, proof: AccessProof) -> ApiFuture<'_, RotationProgress>;
 
     /// The user's security log, newest first.

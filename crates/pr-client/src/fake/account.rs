@@ -782,6 +782,10 @@ impl Account for FakeClient {
                     },
                 });
             }
+            // The URK changes and devices do not keep the code: a
+            // rotation invalidates the recovery code (`spec/protocol.md`
+            // §4.4); the server drops its envelope and verifier.
+            s.recovery_code = None;
             s.log(SecurityEventKind::KeysRotated);
             Ok(RotationProgress {
                 done: total,

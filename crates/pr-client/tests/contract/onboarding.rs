@@ -499,3 +499,32 @@ fn recovery_codes_can_be_replaced_and_removed() {
         "a removed code no longer works"
     );
 }
+
+#[test]
+fn a_recovery_code_stays_valid_after_use_until_a_rotation() {
+    // `spec/protocol.md` §4.4: the code opens the recovery envelope, which
+    // stays valid (same URK) until a new `recovery_set`, a
+    // `recovery_revoke` or an `identity_rotate`. Using it is no such step.
+    let f = fixture();
+    let c = f.sample();
+    let code = || SecretString::from(f.recovery_code());
+    let login = |pw: &str| {
+        block_on(
+            c.onboarding()
+                .login_with_recovery_code(None, code(), SecretString::from(pw)),
+        )
+    };
+    login("a first new master password").unwrap();
+    block_on(c.lock()).unwrap();
+    login("a second new master password").unwrap();
+    assert!(block_on(c.account().has_recovery_code()).unwrap());
+    // A rotation invalidates it: the URK changes.
+    let proof = AccessProof::Password(SecretString::from("a second new master password"));
+    block_on(c.account().rotate_keys(proof)).unwrap();
+    assert!(!block_on(c.account().has_recovery_code()).unwrap());
+    block_on(c.lock()).unwrap();
+    assert_eq!(
+        login("a third new master password").unwrap_err(),
+        ClientError::BadCredentials
+    );
+}
