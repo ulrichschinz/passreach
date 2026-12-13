@@ -236,6 +236,18 @@ async function validateFrame(o) {
 }
 
 /**
+ * R-B6 / 07 §4.2: a target in a non-top frame whose origin (the browser's
+ * sender.origin, see validateFrame) differs from the top frame's origin
+ * needs the confirmation naming its host. Unknown origins count as cross-
+ * origin (fail closed). Used for EVERY targeted popup: mark, keyboard path
+ * and context menu (critique round 3, M1: the mark path never set it).
+ */
+function crossOriginTarget(target, topOrigin) {
+  if (!target || target.frameId === 0) return false;
+  return !target.origin || !topOrigin || target.origin === "null" || target.origin !== topOrigin;
+}
+
+/**
  * Answers the popup's "who opened me". Two independent questions:
  *  1. lock: was the popup (very likely) opened by a mark click in this
  *     window? Then it is input-locked and pre-selects nothing, ALWAYS.
@@ -275,11 +287,11 @@ async function popupContext(windowId) {
     if (o.windowId !== windowId) return { ...base, opener: null, mode: "page-changed", why: "opener-other-window" };
     const v = await validateFrame(o);
     if (!v.ok) return { ...base, opener: null, mode: "page-changed", why: v.why };
-    return { ...base, opener: o, mode: "mark", why: "ok", documentCheck: v.documentCheck };
+    return { ...base, opener: o, mode: "mark", why: "ok", documentCheck: v.documentCheck, crossOrigin: crossOriginTarget(o, topOrigin) };
   }
   if (o && o.via === "context-menu" && o.windowId === windowId && Date.now() - o.at < OPENER_TTL_MS) {
     const v = await validateFrame(o);
-    if (v.ok) return { ...base, opener: o, mode: "context-menu", why: "ok", documentCheck: v.documentCheck };
+    if (v.ok) return { ...base, opener: o, mode: "context-menu", why: "ok", documentCheck: v.documentCheck, crossOrigin: crossOriginTarget(o, topOrigin) };
   }
   const others = [...openers.values()].map((x) => x.tabId);
   // Keyboard path (minor 6): the frame that holds the focused login field.
@@ -288,7 +300,7 @@ async function popupContext(windowId) {
     const v = await validateFrame({ ...f, tabId: tab.id });
     if (v.ok) {
       const opener = { via: "focus", tabId: tab.id, frameId: f.frameId, origin: f.origin, documentId: f.documentId, url: f.url };
-      return { ...base, opener, mode: "focus", why: "ok", documentCheck: v.documentCheck, crossOrigin: f.frameId !== 0 && f.origin !== topOrigin };
+      return { ...base, opener, mode: "focus", why: "ok", documentCheck: v.documentCheck, crossOrigin: crossOriginTarget(opener, topOrigin) };
     }
   }
   return { ...base, opener: null, mode: "toolbar", why: others.length ? "opener-for-other-tab" : "no-opener", otherOpeners: others };
@@ -414,7 +426,7 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     }
     popupContext(Number(msg.windowId)).then(
       (r) => {
-        log("popup-opener-check", { windowId: msg.windowId, mode: r.mode, why: r.why, lock: r.lock, documentCheck: r.documentCheck ?? null, activeTabId: r.activeTabId ?? null, otherOpeners: r.otherOpeners ?? null });
+        log("popup-opener-check", { windowId: msg.windowId, mode: r.mode, why: r.why, lock: r.lock, documentCheck: r.documentCheck ?? null, activeTabId: r.activeTabId ?? null, otherOpeners: r.otherOpeners ?? null, crossOrigin: Boolean(r.crossOrigin) });
         sendResponse({
           opener: r.opener,
           openerCheck: r.why,
