@@ -5,9 +5,9 @@ SPDX-License-Identifier: CC-BY-4.0
 
 # 0311 — Field mark opens the popup with `action.openPopup()`; badge and hint as fallback (spike F-03h, BX-2)
 
-- Status: proposed (revised after security critique rounds 1 and 2)
+- Status: proposed (revised after security critique rounds 1, 2 and 3)
 - Date: 2026-12-12
-- Work package: F-03h (BX-2). Measurements: `spikes/f03h/RESULTS.md`, raw data `spikes/f03h/results/` (round 1), `results/fix1/` (after critique 1), `results/fix2/` (after critique 2).
+- Work package: F-03h (BX-2). Measurements: `spikes/f03h/RESULTS.md`, raw data `spikes/f03h/results/` (round 1), `results/fix1/` (after critique 1), `results/fix2/` (after critique 2), `results/fix3/` (after critique 3).
 - Related: `07` §3, §4.2, §4.3, `09` §6.2 and §6.4, `04` §6.2, `06` D-11 and D-20, `research/03` §3.2, `research/07` no. 1, `docs/scr/SCR-04-field-mark-popup.md`
 
 ## Context
@@ -55,6 +55,18 @@ Firefox 162 with a minimal MV3 extension against the T-03 pages:
   work in the popup reached the page as reply time (M1, R-V2); that the
   in-page save hint is a vault oracle (M3, R-V3); and that benign pages with
   toasts or "close all popovers" code switched the marks off (M4).
+- Round 3 found that a popup the mark opened for a **cross-origin frame**
+  (an ad frame with a login field) filled after an explicit selection without
+  the confirmation naming the host, because only the keyboard path computed
+  "cross-origin" (M1, R-B6); and that the lock could be **outlasted**: a press
+  begun inside the 500 ms and released after it, or a key held down from
+  inside it (auto-repeat), counted as an explicit choice after the lock (M2,
+  R-P1). Minors: page CSS on the host's own `::before`/`::after` (R-M6); a far
+  popover's `::backdrop` re-shown with `toggle` swallowed stayed above the mark
+  until the next opening (R-M5); the parent-chain origin walk never decided
+  anything (R-B3); a failed request could drop another request's mark record
+  (R-B3); the page-visible focus loss when the popup opens was not measured
+  (R-V2).
 
 ## Decision
 - **Chromium and Firefox: the mark opens the popup.** Content script →
@@ -104,27 +116,27 @@ menu stay.
 | **Mark (content script)** | | |
 | R-M1 | A mark event with `isTrusted === false` never reaches the background. The click listener sits on the button **inside the closed shadow root**; presses on the mark do not bubble out of it. | G07, G09 |
 | R-M2 | A mark only on a visible field, checked at every scan (≤ 250 ms) and at click time: box ≥ 8×8 px; product over the flat-tree ancestors of `opacity` × `filter: opacity()` ≥ 0.5; no ancestor `filter` with `url()`, `brightness()` < 0.4 or > 2.5, `contrast()` < 0.4, `blur()` > 2 px; no `visibility:hidden`, `clip`, `clip-path`; ≥ 50 % of the field inside clipping ancestors; inside the document; `elementFromPoint` at the field's centre and at the mark position hits the field. | T-03 `x-overlay-mark`, `x-overlay-page`, `x-dialog`, `x-opacity`, `x-clipped`, `x-zero-size`, `x-offscreen`; A-html-opacity, C7 (proposed page `x-filter-opacity`) |
-| R-M3 | At click time refuse: mark shown, moved or re-promoted after a foreign close < 500 ms ago; a relevant page top-layer change < 500 ms ago (R-M5); **any open page top-layer element whose box intersects the mark** (also one seen before: a page can swallow `toggle` and hide+show it in one task); **an active view transition** (`:active-view-transition` or `document.activeViewTransition`: its snapshots paint above the top layer); host effective opacity (incl. filter) < 0.99; click outside the host box (± 1 px); `event.detail === 0` (keyboard activation). | A-move-under-cursor, A-pe-none-popover-late, C2b, R2-B1, R2-D1 (spike page `f03h-evil.test/vt.html`) |
+| R-M3 | At click time refuse: mark shown, moved or re-promoted after a foreign close < 500 ms ago; a relevant page top-layer change < 500 ms ago (R-M5); **any open page top-layer element whose box intersects the mark** (also one seen before: a page can swallow `toggle` and hide+show it in one task); **an active view transition** (`:active-view-transition` or `document.activeViewTransition`: its snapshots paint above the top layer); host effective opacity (incl. filter) < 0.99; click outside the host box (± 1 px); `event.detail === 0` (keyboard activation). | A-move-under-cursor, A-pe-none-popover-late, C2b, R2-B1, R2-D1 (spike page `f03h-evil.test/vt.html`); R3-M3 (a known popover re-shown and moved over the mark inside the click's own `pointerdown`: only the "over the mark" check can refuse) |
 | R-M4 | Host integrity: a foreign attribute change or the host removed from the document → marks off (fail closed). The page **closing the host's popover** (`beforetoggle` outside the script's own calls, or the host not `:popover-open` at a scan or at click time) → re-promote the host and refuse clicks for 500 ms, at most 10 page actions in 10 s, then marks off. A generic "close all popovers" must not switch marks off. | A-host-style-tamper, C1, C4 (proposed page `x-mark-hidepopover`), N3, N4 (spike page `f03h-benign.test/close-all.html`) |
-| R-M5 | Top-layer watch: `toggle` captured on the document **and on every open and closed shadow root**; the set of the page's open top-layer elements (`:popover-open`, `dialog:modal`, `:fullscreen`) compared at every scan and at click time. Every new one re-promotes the marks; only one whose box (with its descendants' boxes) intersects a mark or its field counts as a change (R-M3) and against the budget: more than 5 in 5 s → marks off. At every scan, an open page top-layer element over a mark re-promotes it and counts as a change without spending the budget. Toasts and tooltips away from the field never switch marks off. | T-03 `x-popover`; A-pe-none-popover, C2, C2b, C9, R2-B1 (proposed page `x-shadow-popover`); N1, N2 (spike pages `f03h-benign.test/toasts.html`, `tooltips.html`) |
-| R-M6 | The host's `::backdrop` is never painted: user-origin CSS (`scripting.insertCSS`, `origin: "USER"`) hides it, and a click is refused when its computed style paints anyway. | C3, C3b (proposed page `x-backdrop`) |
+| R-M5 | Top-layer watch: `toggle` captured on the document **and on every open and closed shadow root**; the set of the page's open top-layer elements (`:popover-open`, `dialog:modal`, `:fullscreen`) compared at every scan and at click time. Every new one re-promotes the marks; only one whose box (with its descendants' boxes) intersects a mark or its field counts as a change (R-M3) and against the budget: more than 5 in 5 s → marks off. At every scan, an open page top-layer element over a mark counts as a change without spending the budget, and **while any page top-layer element is open, every scan re-promotes the marks** (ink outside a box, such as a far popover's `::backdrop` or a `position:fixed` `::after`, is not measured, and a page that swallows `toggle` can re-show such an element above the mark without any event). Toasts and tooltips away from the field never switch marks off. | T-03 `x-popover`; A-pe-none-popover, C2, C2b, C9, R2-B1 (proposed page `x-shadow-popover`); N1, N2 (spike pages `f03h-benign.test/toasts.html`, `tooltips.html`); R3-A2, R3-A3 (far popover ink, `toggle` swallowed), R3-A2n |
+| R-M6 | The host's pseudo-elements are never painted: user-origin CSS (`scripting.insertCSS`, `origin: "USER"`) hides `::backdrop` and sets `content: none` on `::before` and `::after`, and a click is refused when their computed style paints anyway. | C3, C3b (proposed page `x-backdrop`); R3-A1, R3-A1b (page CSS on the host's `::after` / `::before`), R3-A1c (the same without user CSS: refused `pseudo-painted`) |
 | R-M7 | Chromium: a mark outside the top layer needs IntersectionObserver v2. **In subframes the mark is in-flow (not top layer), and a click needs `isVisible === true`, re-checked 150 ms after the click** (IOv2 reports asynchronously), so a cover laid by the **parent** document is seen. In the top frame (top-layer mark) IOv2 is used only for a host that is not `:popover-open` (Chromium reports `false` for top-layer hosts other than the last shown). Firefox has no IOv2: a `pointer-events:none` cover over an in-flow mark, and a parent document covering a subframe's mark, are accepted gaps (R-P1 to R-P3 hold). | A-pe-none-overlay-doc, R2-C1 (proposed page `x-parent-cover`) |
 | R-M8 | No marks in opaque-origin documents; the background rejects `"null"` and non-http(s) sender origins. | T-03 `x-sandbox`, `x-opaque` |
 | R-M9 | Pointer-only: `tabindex=-1`, `aria-hidden="true"`, `mousedown` cancelled so a click never moves focus into the host; the page never observes focus on the host. | C5, C5b |
 | **What the page can learn** | | |
 | R-V1 | Vault-blind: the content script receives only its behaviour flags, the constant `{ack: true}` and the constant hint text; never match counts or lock state. The reply and the hint travel on separate channels and can arrive in either order; the content script shows a hint that arrives first only after the reply, so the page always sees reply → hint. Placement, size, look (always `line.control`) and hint are independent of the vault. Vault-dependent cues only in the toolbar badge and the popup. | V-open-*, V-fallback-* (messages compared byte for byte as a set, page-visible order exactly), G13 |
-| R-V2 | Constant timing: the background replies to a mark click **before** it calls `openPopup()` and never awaits the popup; the hint is a separate message sent only on the rejection path, which loads no popup and sets the (vault-dependent) badge only after the hint has been delivered. With a popup that is artificially slow only when the vault is locked (300 ms busy wait before load), the reply and hint times seen by the content script must have the same distribution for matches / empty / locked: ≥ 100 samples per state per browser, medians within 5 ms (hint 10 ms), no pairwise two-sample KS test with p < 0.01. A block design must give every state the first block equally often and discard warm-up clicks (fix round 2: four rounds of three states put the slow first block on one state and failed). The popup does no vault-dependent work before it is shown. | T1, T2 (blocks, 6 rounds, warm-up discarded), T2b (state drawn per click) (**T-04 test**: the same measurement against the real popup and vault, both browsers) |
+| R-V2 | Constant timing: the background replies to a mark click **before** it calls `openPopup()` and never awaits the popup; the hint is a separate message sent only on the rejection path, which loads no popup and sets the (vault-dependent) badge only after the hint has been delivered. With a popup that is artificially slow only when the vault is locked (300 ms busy wait before load), the reply and hint times seen by the content script must have the same distribution for matches / empty / locked: ≥ 100 samples per state per browser, medians within 5 ms (hint 10 ms), no pairwise two-sample KS test with p < 0.01. A block design must give every state the first block equally often and discard warm-up clicks (fix round 2: four rounds of three states put the slow first block on one state and failed). The popup does no vault-dependent work before it is shown. **Focus is a third channel** (`spec/protocol.md` §13 names `blur` and `document.hasFocus()` as page-observable): when the popup takes focus, the page sees `blur` and `hasFocus()` turn false, and if that moment follows the popup's load time, vault-dependent popup work is visible to the page. The same criteria apply to the time from the click to the page's focus loss. | T1, T2 (blocks, 6 rounds, warm-up discarded), T2b (state drawn per click); T4 (focus loss, info: headless runs see no focus loss, and on the shared measuring machine a headed browser window is not focused, so `openPopup()` falls back; not measured) (**T-04 test**: the same measurements against the real popup and vault, both browsers, **headed with the browser window focused**, including `blur` and `document.hasFocus()` timing) |
 | R-V3 | No element in the page depends on the vault, the save prompt included: **no in-page "Speichern?" hint**; the save prompt appears only in extension UI (badge, popup). Hand-over to **E-06**; this is the SCR-04 answer to SCR-03's rule `prompt-no-oracle` (merged: prompt never opens automatically, badge only, an in-page hint only if and as SCR-04 allows one): SCR-04 allows none. | T-04: the same page submitting the stored, a changed and an unknown password; page DOM and content-script messages identical (E-06) |
 | **Background** | | |
 | R-B1 | Authenticate by `sender` only (`id`, `tab`, `frameId`, `origin` with `url` as fallback, `documentId`); require `sender.tab.active` **and** the sender's window focused (`windows.get(windowId).focused`), else fallback. These checks hold at message time only; they do not bind the popup (R-B3 does). | all G cases; unfocused window: T-04 (not drivable headless) |
 | R-B2 | `openPopup({windowId: sender.tab.windowId})`, with no wait other than the focus check. | G01, G04 |
-| R-B3 | Two records per mark click, both written before `openPopup()`. (a) **Mark record per window**: lives until `openPopup()` has settled and a popup has taken it, at most 10 s; dropped at once when `openPopup()` rejects; **not** dropped on navigation. Every popup that opens in that window while it lives is locked (R-P1, R-P2). (b) **Frame binding per tab**: bound to `frameId` and `documentId`, one-shot, 10 s, dropped when its frame or the top frame navigates and when the tab closes. The popup gets the binding only if the active tab of its window is the mark's tab and the frame still holds the same document; the origin is the effective one (`about:srcdoc` / `about:blank`: the creator's, found through the parent chain; with an unchanged `documentId` the origin cannot have changed). | P-* (every placement case requires a locked popup targeted at the mark's frame), R2-A1, R2-A2 (spike pages `srcdoc.html`, `blank.html`), C8a, C8b, C8c |
+| R-B3 | Two records per mark click, both written before `openPopup()`. (a) **Mark record per window**: lives until `openPopup()` has settled and a popup has taken it, at most 10 s; dropped at once when **this request's** `openPopup()` rejects (a failure of another request, e.g. a second click from an unfocused window, never drops it); **not** dropped on navigation. Every popup that opens in that window while it lives is locked (R-P1, R-P2). (b) **Frame binding per tab**: bound to `frameId` and `documentId`, one-shot, 10 s, dropped when its frame or the top frame navigates, when the tab closes and when its own request fails. The popup gets the binding only if the active tab of its window is the mark's tab and the frame still holds the same document. **The `documentId` decides**: both browsers report it on `sender` and in `webNavigation.getFrame()`, and a document's origin never changes, so the origin is the one the browser reported in `sender.origin` at message time (for `about:srcdoc` / `about:blank` documents the creator's origin, as the browser computes it); the background never derives an origin from a frame URL or the parent chain. Without a `documentId` the binding fails closed. | P-* (every placement case requires a locked popup targeted at the mark's frame, with `crossOrigin` matching it), R2-A1, R2-A2 (spike pages `srcdoc.html`, `blank.html`), R3-B6b (spike page `f03h-benign.test/xorigin-srcdoc.html`), C8a, C8b, C8c, R3-B2 (failed second click keeps the pending record) |
 | R-B4 | At most one popup request per tab per second. | B1 |
-| R-B5 | Fallback on any `openPopup()` rejection: record and binding dropped, hint as a separate message to the mark's frame, toolbar badge set after the hint. | G13, T2; G01–G14 with the Firefox gesture pref off |
-| R-B6 | The popup names the frame host for requests from non-top frames; cross-origin frames need the confirmation of `07` §4.2. | T-03 `x-adframe`, G14, K1 |
+| R-B5 | Fallback on any `openPopup()` rejection: that request's record and binding dropped (no other request's), hint as a separate message to the mark's frame, toolbar badge set after the hint. | G13, T2; G01–G14 with the Firefox gesture pref off |
+| R-B6 | The popup names the frame host for requests from non-top frames; cross-origin frames need the confirmation of `07` §4.2 **for every targeted popup** (mark, shortcut/toolbar keyboard path, context menu): a target in a non-top frame whose origin (R-B3) differs from the top frame's origin, or is unknown, is cross-origin. In a mark-opened popup the confirmation comes on top of R-P2's explicit selection. | T-03 `x-adframe` (A-ad-frame: Chromium ↓ Enter after the lock must ask for the confirmation, both browsers report `crossOrigin`), G14, R3-B6 (cross-origin login frame), R3-B6b (`about:srcdoc` frame inside a cross-origin frame), K1 |
 | **Popup** | | |
-| R-P1 | A locked popup ignores all input (keys, pointer, clicks, double clicks) for ≥ 500 ms **counted from the first paint that shows its content** (a frame painted after the content was rendered; never from script start). | PU1 (click, then Enter), PU2 (double click, DoubleClickjacking), PU9 (lock end − first paint ≥ 500 ms) |
-| R-P2 | A locked popup acts only on explicit choices made after the lock. Nothing is pre-selected. An explicit selection is an arrow key or a click on a row; typing in the search line never selects. Row actions (`Enter` fill, `Shift+Enter` quick view, `Alt+P` / `U` / `C` / `G`) need an explicit selection; main actions (empty-state "Login anlegen", save card "Speichern" / "Aktualisieren") need their own click; `Enter` never triggers them. Popups without a mark record (toolbar, shortcut, context menu) keep `07` §4.2. | PU3, PU5, PU6, PU7, PU8; contrast PU4 |
+| R-P1 | A locked popup ignores all input (keys, pointer, clicks, double clicks) for ≥ 500 ms **counted from the first paint that shows its content** (a frame painted after the content was rendered; never from script start). **An input counts only if it began after the lock**: a click (or double click) whose press (`pointerdown`) came before the lock ended, a key whose `keydown` came during the lock (until its `keyup`), and every auto-repeated `keydown` (`event.repeat`) are ignored, so a "press and hold" or "hold the arrow key" lure cannot outlast the lock. | PU1 (click, then Enter), PU2 (double click, DoubleClickjacking), PU9 (lock end − first paint ≥ 500 ms), R3-C1 (press in the lock, release after), R3-C2 (arrow key held from the lock, auto-repeat, then Enter) |
+| R-P2 | A locked popup acts only on explicit choices made after the lock. Nothing is pre-selected. An explicit selection is an arrow-key press or a click on a row **that began after the lock** (R-P1); typing in the search line never selects. Row actions (`Enter` fill, `Shift+Enter` quick view, `Alt+P` / `U` / `C` / `G`) need an explicit selection; main actions (empty-state "Login anlegen", save card "Speichern" / "Aktualisieren") need their own click; `Enter` never triggers them. Popups without a mark record (toolbar, shortcut, context menu) keep `07` §4.2. | PU3, PU5, PU6, PU7, PU8; contrast PU4 |
 | R-P3 | A locked popup whose frame binding failed ("page changed": reload, frame navigation, document replaced) or whose window's active tab is not the mark's tab ("other tab": `window.open()` after the click, tab switch) **lists nothing**: it states the reason and offers only the search; an entry the user then picks explicitly is filled only into the active tab's current top frame, under the normal matching rules. | R2-A3, R2-A4, R2-A4b, R2-A5 (0/20/60/150 ms), R2-A6 |
 | **Keyboard** | | |
 | R-K1 | A popup opened from the shortcut or the toolbar serves the frame that holds the focused login field (content script reports trusted `focusin` on a login field; the background checks the frame's `documentId` at popup time); a cross-origin frame needs the `07` §4.2 confirmation naming its host before anything is filled. The onboarding names the shortcut and handles an unassigned `_execute_action` shortcut (it says so and links to the browser's shortcut settings). | K1 (cross-origin frame), K2 (top frame); onboarding: E-02 review |
@@ -141,8 +153,10 @@ menu stay.
   that its mark is painted and uncovered. The mark guards (R-M2 to R-M7)
   narrow the attacks that were found; they will not catch every future one.
   Known residuals: ink outside an element's box (`box-shadow`, `outline`,
-  pseudo-elements) of a page top-layer element that does not intersect the
-  mark's box, between its opening and the next scan; a cover that wins a
+  pseudo-elements, `::backdrop`) of a page top-layer element that does not
+  intersect the mark's box, for up to one scan interval (250 ms) after each
+  time the page re-shows it with `toggle` swallowed (every scan re-promotes
+  the marks while any page top-layer element is open, R-M5); a cover that wins a
   race shorter than the IOv2 delay plus 150 ms; Firefox in-flow marks under
   `pointer-events:none` and Firefox subframe marks under a parent cover;
   rendering paths not tested. A covered or forged mark click must therefore
@@ -154,11 +168,19 @@ menu stay.
   in that document; the shortcut, the toolbar badge and the context menu
   remain. This is denial of service only; it never opens or arms anything.
 - **Residual after the lock:** 500 ms after it is shown the popup accepts
-  clicks. A page can still lure a sequence of clicks (a moving-target game:
-  "click here, now here") onto a row and then onto its fill button, because
-  the popup's position under the toolbar icon is predictable. R-P2 makes it
-  two deliberate clicks on trusted UI instead of one; it does not make it
-  impossible.
+  clicks and keys that **begin** after that point (a press or a held key
+  begun inside the lock never counts, R-P1). A page can still lure a sequence
+  of fresh clicks (a moving-target game: "click here, now here") onto a row
+  and then onto its fill button, because the popup's position under the
+  toolbar icon is predictable. R-P2 makes it two deliberate clicks on trusted
+  UI instead of one; for a cross-origin frame the confirmation naming the
+  host is a third (R-B6). It does not make it impossible.
+- **Focus channel:** the page sees `blur` / `document.hasFocus()` when the
+  popup takes focus. Whether that moment follows the popup's load time is
+  not measured by the spike (headless: no focus loss seen; headed on the
+  shared measuring machine: the browser window was not focused, so the mark
+  click fell back). T-04 measures it headed (R-V2); the popup must not do
+  vault-dependent work before it is shown.
 - Click-then-Enter and the second click of a double click are swallowed;
   a user who wants the first match presses ↓ Enter after the popup appears.
   The shortcut keeps "one match → fill". A toolbar popup opened within 10 s
@@ -170,15 +192,16 @@ menu stay.
   login frame inside a transformed or semi-transparent ancestor (e.g. a
   modal centred with `transform`) gets refusals there; the shortcut and the
   toolbar (R-K1) remain.
-- Komfort needs `scripting` (user-origin CSS for the mark's backdrop) and
-  `webNavigation` (frame binding: navigation drops, `documentId` and parent
-  chain at popup time) in addition to the content script (SCR-04 rule 7).
+- Komfort needs `scripting` (user-origin CSS for the mark's pseudo-elements)
+  and `webNavigation` (frame binding: navigation drops, `documentId` at popup
+  time) in addition to the content script (SCR-04 rule 7).
 - **Not driven by the spike** (T-04 has to cover them): the real shortcut,
   context-menu and toolbar paths (simulated by a test command); an
   unfocused second window as the sender; back/forward cache and prerendered
   pages (a document restored from bfcache keeps its `documentId`; a
   prerendered page activates with a new one); a detached popup (Firefox
   "open in a window"); branded Chrome and the release build of Firefox; the
-  popup input rules in Firefox (popup not reachable from the harness). The
+  popup input rules in Firefox (popup not reachable from the harness); the
+  focus-loss timing headed (R-V2). The
   focus and active-tab checks at message time do not bind the popup, which
   is why the per-window mark record exists.
