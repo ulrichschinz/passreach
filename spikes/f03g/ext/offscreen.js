@@ -27,10 +27,16 @@
 //      iterator, species); copies are `new U8(n)` + captured `%TypedArray%.set`.
 //   4. The realm's intrinsics and the window's global properties are then
 //      frozen / redefined non-writable and non-configurable.
-// This raises the bar; it is not a boundary. Script in a same-origin extension
-// page that runs before this file, or that the browser lets do something we
-// did not think of, shares the realm: that is the extension-page-script gap
-// (RESULTS.md §11, ADR 0310).
+// Round 4 (critique round 3, MAJ-2): this gives NO bar against script in an
+// extension page. Such a page can close this document (or wait until there is
+// none) and poll `chrome.extension.getViews()` while a new one is created, by
+// itself or by the worker at the next unlock; it sees the new window before
+// this file runs and replaces `Function.prototype.bind` or `Uint8Array`, which
+// the first line then captures. Measured: hook installed and URK captured on
+// the first attempt in both cases (attacks-chrome.mjs `startRace-*`). The
+// hardening only stops hooks installed after the start, i.e. it costs such an
+// attacker one lock. It stays in the spike as evidence; ADR 0310 revision 3
+// does not require it for E-01.
 //
 // Round 3 (M2): the holder runs only in the real offscreen document: top-level
 // (not an iframe, no opener) and without the APIs that every other extension

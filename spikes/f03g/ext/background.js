@@ -20,8 +20,13 @@
 // `runtime.getBackgroundPage()`), and at the end of the first turn the realm's
 // intrinsics are frozen and its global bindings locked (`hardenRealm`), so a
 // page cannot replace `crypto.subtle.decrypt`, `Uint8Array` or a function of
-// ours to see the URK. This raises the bar; a same-origin extension page is
-// still inside the extension-page-script gap (ADR 0310).
+// ours after the first turn. Round 4 (critique round 3, MAJ-2, MIN-2): this
+// gives no bar against script in an extension page. In Firefox such a page
+// wakes the unloaded event page while polling `getBackgroundPage()` and hooks
+// the realm before `hardenRealm` runs (measured: URK captured at the next PIN
+// unlock, attacks-firefox.mjs `startRace`); the `browser` namespace is not
+// hardened at all (`namespace`). Kept as evidence; ADR 0310 revision 3 does
+// not require it for E-01.
 
 (() => {
 "use strict";
@@ -575,6 +580,9 @@ function onIdleState(state) {
       lastActivity = wallNow();
       return;
     }
+    // Probe only: "locked" is ignored while the idle lock is off (idleLockAfterS
+    // 0, see the header), so a real screen lock cannot end a lifetime test.
+    // E-01 locks on "locked" always (protocol §11.4).
     if (urk && idleLockAfterS && (state === "idle" || state === "locked")) {
       await api.storage.session.set({ idle_lock_event: { state, at: Date.now(), instance: INSTANCE } });
       await idleLock();
@@ -815,8 +823,7 @@ async function handle(msg) {
   }
 }
 
-// One-shot messages (a broadcast to every extension page: never put a secret
-// such as the PIN into one; the runner uses the port for that).
+// One-shot messages: a broadcast to every extension page that listens.
 api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (sender.id !== api.runtime.id || !String(sender.url ?? "").startsWith(ownOrigin)) {
     sendResponse({ error: "sender not allowed" });
@@ -826,7 +833,12 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   return true;
 });
 
-// Port: point to point between one extension page and the background.
+// Port: NOT point to point (critique round 3, MIN-1). runtime.connect from an
+// extension page reaches every extension page (and the background) that has an
+// onConnect listener when the port opens, and each of them receives every
+// message posted on it: measured in Chrome 160 and Firefox 162, a second page
+// saw the PIN (suites `portReach`). Like sendMessage, a port is private only
+// against content scripts and web pages, not among extension pages.
 api.runtime.onConnect.addListener((port) => {
   if (port.sender?.id !== api.runtime.id || !String(port.sender?.url ?? "").startsWith(ownOrigin)) {
     port.disconnect();
@@ -848,9 +860,10 @@ api.runtime.onConnect.addListener((port) => {
 
 // --- Realm hardening (round 3, M1/M6) ------------------------------------------
 //
-// Runs at the end of the first turn, before any extension page can reach this
-// realm (in Firefox through runtime.getBackgroundPage(); a service worker has
-// no window an extension page can reach). Freezes the intrinsics and locks
+// Runs at the end of the first turn. In Firefox an extension page can reach
+// this realm through runtime.getBackgroundPage() BEFORE that (critique round 3,
+// MAJ-2: measured), so this only stops hooks installed later; a service worker
+// has no window an extension page can reach. Freezes the intrinsics and locks
 // every global binding, so that a page cannot replace `crypto.subtle.decrypt`,
 // `Uint8Array`, `Promise.prototype.then`, … in here. Everything of ours lives
 // in this closure, not on the global object.
@@ -867,6 +880,9 @@ function hardenRealm() {
       // some host objects refuse
     }
   };
+  // MIN-2 (critique round 3): `browser`/`chrome` are skipped, so the extension
+  // API namespace stays replaceable from a page (measured: storage.session.get
+  // and idle.queryState hooks install). Not fixed: see MAJ-2 above.
   const skip = new Set(["browser", "chrome", "window", "self", "globalThis", "document", "location", "top", "parent", "frames"]);
   for (const name of Reflect.ownKeys(globalThis)) {
     const d = Reflect.getOwnPropertyDescriptor(globalThis, name);

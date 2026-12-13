@@ -41,8 +41,9 @@ globalThis.f03g = {
     });
     return true;
   },
-  // Request/reply over a runtime.Port: point to point, so a secret such as
-  // the PIN is not broadcast to other extension pages as with sendMessage.
+  // Request/reply over a runtime.Port. Not private: every extension page with
+  // a runtime.onConnect listener receives the messages too, the PIN included
+  // (critique round 3, MIN-1; suites `portReach`).
   async rpc(msg) {
     if (!rpcPort) {
       rpcPort = api.runtime.connect({ name: "rpc" });
