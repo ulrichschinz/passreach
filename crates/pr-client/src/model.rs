@@ -659,6 +659,17 @@ wire! {
 
 wire! {
     /// A proof of presence for "confirm again" (reprompt) and exports.
+    ///
+    /// A PIN or passkey only guards access at the running browser (`08`
+    /// §10.1). Calls that hand out or replace a G3 secret (`docs/02`:
+    /// master password, Account Secret Key, recovery code) or change the
+    /// account's keys accept only [`AccessProof::Password`]:
+    /// [`crate::Account::emergency_kit`],
+    /// [`crate::Account::create_recovery_code`],
+    /// [`crate::Account::remove_recovery_code`],
+    /// [`crate::Account::rotate_keys`] and [`crate::Devices::revoke`].
+    /// Another proof there gives `InvalidInput` (`proof`, `NotAllowed`)
+    /// before it is checked, so it counts toward no limit (ADR 0572).
     #[derive(Clone, Debug)]
     #[cfg_attr(feature = "wasm", serde(tag = "kind", content = "value"))]
     pub enum AccessProof {

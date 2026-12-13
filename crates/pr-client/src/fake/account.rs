@@ -868,7 +868,7 @@ impl Account for FakeClient {
     fn create_recovery_code(&self, proof: AccessProof) -> ApiFuture<'_, SecretString> {
         self.op(move |s| {
             s.need_unlocked()?;
-            s.verify(&proof)?;
+            s.verify_password(&proof)?;
             check_server(s)?;
             let code: Vec<String> = (0..6)
                 .map(|_| s.rng.text(b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789", 5))
@@ -883,7 +883,7 @@ impl Account for FakeClient {
     fn remove_recovery_code(&self, proof: AccessProof) -> ApiFuture<'_, ()> {
         self.op(move |s| {
             s.need_unlocked()?;
-            s.verify(&proof)?;
+            s.verify_password(&proof)?;
             check_server(s)?;
             if valid_recovery_code(s, &account_of(s)).is_none() {
                 return Err(ClientError::InvalidState {
@@ -906,7 +906,7 @@ impl Account for FakeClient {
     fn rotate_keys(&self, proof: AccessProof) -> ApiFuture<'_, RotationProgress> {
         self.op(move |s| {
             s.need_unlocked()?;
-            s.verify(&proof)?;
+            s.verify_password(&proof)?;
             check_server(s)?;
             let total = count(s.items.len());
             if s.server.rotation_open(&account_of(s)) {
@@ -953,7 +953,7 @@ impl Account for FakeClient {
     fn emergency_kit(&self, proof: AccessProof) -> ApiFuture<'_, EmergencyKit> {
         self.op(move |s| {
             s.need_unlocked()?;
-            s.verify(&proof)?;
+            s.verify_password(&proof)?;
             let (key, created_at) = current_kit(s);
             s.kit_shown = Some(normalise(&key));
             let account_id = s
@@ -1270,9 +1270,15 @@ impl Devices for FakeClient {
         })
     }
 
-    fn revoke(&self, id: DeviceId, was_unlocked: WasUnlocked) -> ApiFuture<'_, RevokeOutcome> {
+    fn revoke(
+        &self,
+        id: DeviceId,
+        was_unlocked: WasUnlocked,
+        proof: AccessProof,
+    ) -> ApiFuture<'_, RevokeOutcome> {
         self.op(move |s| {
             s.need_unlocked()?;
+            s.verify_password(&proof)?;
             check_server(s)?;
             let device = s
                 .devices

@@ -310,7 +310,7 @@ fn a_late_no_on_the_new_device_leaves_a_device_to_revoke_with_rotation() {
     let outcome = block_on(
         existing
             .devices()
-            .revoke(added.id.clone(), WasUnlocked::Yes),
+            .revoke(added.id.clone(), WasUnlocked::Yes, proof()),
     )
     .unwrap();
     assert!(outcome.rotation_started);

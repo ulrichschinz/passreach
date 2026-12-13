@@ -278,11 +278,18 @@ pub trait Account: MaybeSend + MaybeSync {
     fn change_password(&self, old: SecretString, new: SecretString) -> ApiFuture<'_, ()>;
 
     /// Creates a new recovery code (shown once) and invalidates the old one.
+    /// Needs the master password ([`AccessProof::Password`], see
+    /// [`AccessProof`] for why a PIN or passkey is not enough). Errors:
+    /// `InvalidInput` (`proof`, `NotAllowed`) for a PIN or passkey proof,
+    /// `WrongPassword`, `TooManyAttempts`, `Offline`, `ServerUntrusted`,
+    /// connection errors.
     fn create_recovery_code(&self, proof: AccessProof) -> ApiFuture<'_, SecretString>;
 
     /// Removes the recovery code (`recovery_revoke`, `spec/protocol.md`
     /// §4.4); afterwards a forgotten password can only be recovered with
-    /// another device or the emergency kit.
+    /// another device or the emergency kit. Needs the master password
+    /// like [`Account::create_recovery_code`], with the same errors, and
+    /// `InvalidState` if no recovery code is set up.
     fn remove_recovery_code(&self, proof: AccessProof) -> ApiFuture<'_, ()>;
 
     /// Whether a recovery code is set up.
@@ -303,6 +310,10 @@ pub trait Account: MaybeSend + MaybeSync {
     /// call resumes it instead of starting another, and the result has
     /// `kit_confirmed: false`. A revocation that rotates
     /// ([`Devices::revoke`]) opens a rotation the same way.
+    ///
+    /// Needs the master password: a rotation writes a new password
+    /// envelope (`spec/api.md` `PUT /v1/account/rekey`) and changes the
+    /// keys of every device. Errors as [`Account::create_recovery_code`].
     fn rotate_keys(&self, proof: AccessProof) -> ApiFuture<'_, RotationProgress>;
 
     /// The open key rotation, if any: one whose new kit the user has not
@@ -312,11 +323,11 @@ pub trait Account: MaybeSend + MaybeSync {
     fn rotation_state(&self) -> ApiFuture<'_, Option<RotationProgress>>;
 
     /// The account's current emergency kit (`08` §11): after a key
-    /// rotation the new one. Explicit and needs a proof of presence, like
+    /// rotation the new one. Explicit and needs the master password, like
     /// [`Account::create_recovery_code`], because it contains the Account
     /// Secret Key. Works on every unlocked device of the account. Errors:
-    /// `WrongPassword`, `WrongPin`, `PinUnavailable`,
-    /// `PlatformKeyUnavailable`, `TooManyAttempts`.
+    /// `InvalidInput` (`proof`, `NotAllowed`) for a PIN or passkey proof,
+    /// `WrongPassword`, `TooManyAttempts`.
     fn emergency_kit(&self, proof: AccessProof) -> ApiFuture<'_, EmergencyKit>;
 
     /// The user confirms that the new kit of the open rotation is printed
@@ -604,7 +615,22 @@ pub trait Devices: MaybeSend + MaybeSync {
     /// Revokes another device; rotates keys unless it was surely locked.
     /// A rotation needs a new emergency kit and stays open until it is
     /// confirmed, as after [`Account::rotate_keys`].
-    fn revoke(&self, id: DeviceId, was_unlocked: WasUnlocked) -> ApiFuture<'_, RevokeOutcome>;
+    ///
+    /// Needs the master password, like [`Account::rotate_keys`]: a PIN or
+    /// passkey at the running browser must not remove the owner's other
+    /// devices or change the account's keys. The proof is checked before
+    /// anything else changes.
+    ///
+    /// Errors: `InvalidInput` (`proof`, `NotAllowed`) for a PIN or passkey
+    /// proof, `WrongPassword`, `TooManyAttempts`, `InvalidInput` (`id`,
+    /// `NotAllowed`) for this device, `NotFound`, `InvalidState` (already
+    /// revoked), `Offline`, `ServerUntrusted`, connection errors.
+    fn revoke(
+        &self,
+        id: DeviceId,
+        was_unlocked: WasUnlocked,
+        proof: AccessProof,
+    ) -> ApiFuture<'_, RevokeOutcome>;
 
     /// Renames this device.
     fn rename_this_device(&self, name: &str) -> ApiFuture<'_, ()>;

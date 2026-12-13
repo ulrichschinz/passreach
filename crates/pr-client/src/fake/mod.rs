@@ -493,6 +493,22 @@ impl State {
         }
     }
 
+    /// Checks a proof that must be the master password: calls that hand
+    /// out or replace a G3 secret (`docs/02`: master password, ASK,
+    /// recovery code) or change the account's keys. A PIN or passkey only
+    /// guards access at the running browser (`08` §10.1), so it is refused
+    /// before it is checked, and the refusal counts toward no limit
+    /// (ADR 0572).
+    pub fn verify_password(&mut self, proof: &AccessProof) -> ClientResult<()> {
+        match proof {
+            AccessProof::Password(_) => self.verify(proof),
+            AccessProof::Pin(_) | AccessProof::PlatformKey(_) => Err(ClientError::invalid(
+                "proof",
+                crate::InvalidReason::NotAllowed,
+            )),
+        }
+    }
+
     pub fn log(&mut self, kind: SecurityEventKind) {
         self.log_item(kind, None);
     }

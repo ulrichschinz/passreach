@@ -540,9 +540,9 @@ api! {
     /// `devices().confirm_pairing(id, matches)`.
     "devicesConfirmPairing" fn devices_confirm_pairing(id: pr_client::PairingId = "string", matches: bool = "boolean") -> "Promise<Device>"
         |c| c.devices().confirm_pairing(id, matches);
-    /// `devices().revoke(id, wasUnlocked)`.
-    "devicesRevoke" fn devices_revoke(id: pr_client::DeviceId = "string", was_unlocked: pr_client::WasUnlocked = "WasUnlocked") -> "Promise<RevokeOutcome>"
-        |c| c.devices().revoke(id, was_unlocked);
+    /// `devices().revoke(id, wasUnlocked, proof)`.
+    "devicesRevoke" fn devices_revoke(id: pr_client::DeviceId = "string", was_unlocked: pr_client::WasUnlocked = "WasUnlocked", proof: AccessProof = "AccessProof") -> "Promise<RevokeOutcome>"
+        |c| c.devices().revoke(id, was_unlocked, proof);
     /// `devices().rename_this_device(name)`.
     "devicesRenameThisDevice" fn devices_rename_this_device(name: String = "string") -> "Promise<void>"
         |c| c.devices().rename_this_device(&name);

@@ -71,7 +71,25 @@ up in logs, and that memory holds them no longer than needed.
   only from trusted UI, never from a page, so a page cannot use this to
   lock the user out; counting them separately would give an attacker at
   the UI more guesses.
-- Search covers non-sensitive values only (ADR 0574).
+- Which proof is enough depends on what the call reaches. A PIN or a
+  passkey only guards access at the running browser (`08` §10.1: six
+  digits, session only). It confirms access to items ("confirm again",
+  passkey UV, export), which a PIN unlock already gives. It does not
+  reach the G3 secrets of `docs/02` (master password, Account Secret Key,
+  recovery code) or the account's keys. `Account::emergency_kit`,
+  `create_recovery_code`, `remove_recovery_code`, `rotate_keys` and
+  `Devices::revoke` accept only `AccessProof::Password`; another proof
+  gives `InvalidInput` (`proof`, `NotAllowed`) before it is checked, so
+  the refusal counts toward neither the PIN slot nor the password pause
+  (the UI never offers it there; it is a caller error). Critique round 4
+  showed why: with only the PIN, `create_recovery_code` gave a code, and a
+  recovery login with it set a new master password (`spec/protocol.md`
+  §4.4), an account takeover past the rule that a password change needs
+  the old password; `emergency_kit` handed out the ASK. A rotation (also
+  the one in `revoke`) writes a new password envelope
+  (`PUT /v1/account/rekey`), which needs the password anyway, and a
+  revocation removes the owner's other devices; `revoke` therefore takes
+  a proof argument.
 
 ## Consequences
 - Copies made by `String` growth before wrapping are not wiped; this is

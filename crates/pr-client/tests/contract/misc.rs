@@ -259,9 +259,13 @@ fn devices_and_revocation() {
         Some(&this.id),
         c.status().account.as_ref().map(|a| &a.device_id)
     );
-    assert!(block_on(c.devices().revoke(this.id.clone(), WasUnlocked::No)).is_err());
+    assert!(block_on(c.devices().revoke(this.id.clone(), WasUnlocked::No, pw())).is_err());
     let other = devices.iter().find(|d| !d.this_device).unwrap();
-    let out = block_on(c.devices().revoke(other.id.clone(), WasUnlocked::Unsure)).unwrap();
+    let out = block_on(
+        c.devices()
+            .revoke(other.id.clone(), WasUnlocked::Unsure, pw()),
+    )
+    .unwrap();
     assert!(out.rotation_started && !out.change_passwords.is_empty());
     assert!(
         block_on(c.devices().list())
@@ -269,7 +273,7 @@ fn devices_and_revocation() {
             .iter()
             .any(|d| d.id == other.id && d.revoked)
     );
-    assert!(block_on(c.devices().revoke(other.id.clone(), WasUnlocked::No)).is_err());
+    assert!(block_on(c.devices().revoke(other.id.clone(), WasUnlocked::No, pw())).is_err());
     block_on(c.devices().rename_this_device("Work laptop")).unwrap();
     assert!(block_on(c.devices().rename_this_device("  ")).is_err());
     let log = block_on(c.account().security_log()).unwrap();
@@ -897,6 +901,101 @@ fn wrong_pins_in_confirm_access_use_up_the_pin_slot() {
     assert!(!block_on(c.account().unlock_methods()).unwrap().pin);
     // The master password was not paused by the PIN attempts.
     block_on(c.account().confirm_access(pw())).unwrap();
+}
+
+/// A PIN or passkey only guards access at the running browser (`08`
+/// §10.1). It must not read the Account Secret Key, make or remove a
+/// recovery code (which would then replace the master password), rotate
+/// the keys or revoke devices: those take only the master password
+/// (`docs/02` G3, Z8; ADR 0572). Critique round 4, M1.
+#[test]
+fn a_pin_or_passkey_proof_reaches_no_account_secret() {
+    let f = fixture();
+    let c = f.sample();
+    block_on(c.unlock_with_password(SecretString::from(f.password()))).unwrap();
+    block_on(c.account().set_pin(SecretString::from("482913"))).unwrap();
+    let key = || PlatformKeyAssertion {
+        credential_id: "cred-1".into(),
+        prf_output: SecretBytes::from(vec![7; 32]),
+    };
+    block_on(c.account().register_platform_key(key())).unwrap();
+    block_on(c.lock()).unwrap();
+    // Someone who knows only the PIN.
+    assert!(
+        block_on(c.unlock_with_pin(SecretString::from("482913")))
+            .unwrap()
+            .is_unlocked()
+    );
+    let other = block_on(c.devices().list())
+        .unwrap()
+        .into_iter()
+        .find(|d| !d.this_device)
+        .unwrap()
+        .id;
+    let refused = ClientError::invalid("proof", pr_client::InvalidReason::NotAllowed);
+    let proofs: [fn() -> AccessProof; 2] = [
+        || AccessProof::Pin(SecretString::from("482913")),
+        || {
+            AccessProof::PlatformKey(PlatformKeyAssertion {
+                credential_id: "cred-1".into(),
+                prf_output: SecretBytes::from(vec![7; 32]),
+            })
+        },
+    ];
+    for proof in proofs {
+        let a = c.account();
+        assert_eq!(
+            block_on(a.emergency_kit(proof())).unwrap_err(),
+            refused,
+            "kit"
+        );
+        assert_eq!(
+            block_on(a.create_recovery_code(proof())).unwrap_err(),
+            refused,
+            "new code"
+        );
+        assert_eq!(
+            block_on(a.remove_recovery_code(proof())).unwrap_err(),
+            refused,
+            "remove code"
+        );
+        assert_eq!(
+            block_on(a.rotate_keys(proof())).unwrap_err(),
+            refused,
+            "rotate"
+        );
+        for was in [WasUnlocked::No, WasUnlocked::Yes] {
+            assert_eq!(
+                block_on(c.devices().revoke(other.clone(), was, proof())).unwrap_err(),
+                refused,
+                "revoke"
+            );
+        }
+    }
+    // Nothing changed, and the refusals used up no PIN attempt (ten calls
+    // with the PIN; five wrong ones would delete it).
+    let methods = block_on(c.account().unlock_methods()).unwrap();
+    assert!(methods.pin && methods.platform_key);
+    assert!(block_on(c.account().has_recovery_code()).unwrap());
+    assert!(block_on(c.account().rotation_state()).unwrap().is_none());
+    assert!(
+        block_on(c.devices().list())
+            .unwrap()
+            .iter()
+            .all(|d| !d.revoked)
+    );
+    // Nor does the PIN change the master password.
+    assert_eq!(
+        block_on(c.account().change_password(
+            SecretString::from("482913"),
+            SecretString::from("attacker password 123")
+        ))
+        .unwrap_err(),
+        ClientError::WrongPassword { attempts: 1 }
+    );
+    // The same calls with the master password work.
+    block_on(c.account().emergency_kit(pw())).unwrap();
+    block_on(c.account().create_recovery_code(pw())).unwrap();
 }
 
 #[test]
