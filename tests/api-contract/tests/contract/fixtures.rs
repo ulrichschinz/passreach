@@ -429,19 +429,42 @@ impl Account {
     /// Builds a new account (not yet uploaded).
     pub fn build() -> Account {
         let mut ids = Ids::new();
-        let id = ids.id();
-        let device = ids.id();
-        let avid = ids.id();
-        let pvid = ids.id();
-        let pw = pw_env(&id, 1);
-        let key = key_env(&id, 0);
+        Account::build_from(ids.id(), ids.id(), ids.id(), ids.id())
+    }
+
+    /// Builds a new account with these ids: account, first device,
+    /// account vault, personal vault (the vaults may coincide, for tests of
+    /// the rules that forbid it).
+    pub fn build_from(id: Id, device: Id, avid: Id, pvid: Id) -> Account {
+        let mut ids = Ids::new();
+        let arec = record(&avid, &ids.id(), 1, None, 0, 1);
+        let mut acc = Account {
+            id,
+            device,
+            chain: Vec::new(),
+            k_auth: ids.key(),
+            pw_env: pw_env(&id, 1),
+            key_env: key_env(&id, 0),
+            account_vault: VaultModel::genesis(avid, id, device, vec![arec]),
+            personal: VaultModel::genesis(pvid, id, device, Vec::new()),
+            epoch: 0,
+        };
+        acc.chain = vec![acc.genesis_entry(&avid)];
+        acc
+    }
+
+    /// The genesis entry of this account as its fields stand: the envelope
+    /// hashes of `pw_env` and `key_env`, the first device, and
+    /// `payload_avid` as the account vault id of the payload.
+    pub fn genesis_entry(&self, payload_avid: &Id) -> Value {
+        let id = self.id;
         let payload = Value::map([
             (1, b(&filler(2689, &[&id[..], b"ik"].concat()))),
             (2, b(&filler(1665, &[&id[..], b"ikk"].concat()))),
-            (3, cert(&device, "Laptop")),
-            (4, b(&h(&encode(&pw)))),
-            (5, b(&h(&encode(&key)))),
-            (6, b(&avid)),
+            (3, cert(&self.device, "Laptop")),
+            (4, b(&h(&encode(&self.pw_env)))),
+            (5, b(&h(&encode(&self.key_env)))),
+            (6, b(payload_avid)),
         ]);
         let g = Value::Array(vec![
             u(0),
@@ -452,21 +475,9 @@ impl Account {
             t("genesis"),
             payload,
             u(T0),
-            b(&device),
+            b(&self.device),
         ]);
-        let genesis = signed(g, 2);
-        let arec = record(&avid, &ids.id(), 1, None, 0, 1);
-        Account {
-            id,
-            device,
-            chain: vec![genesis],
-            k_auth: ids.key(),
-            pw_env: pw,
-            key_env: key,
-            account_vault: VaultModel::genesis(avid, id, device, vec![arec]),
-            personal: VaultModel::genesis(pvid, id, device, Vec::new()),
-            epoch: 0,
-        }
+        signed(g, 2)
     }
 
     /// `CreateAccountRequest`.

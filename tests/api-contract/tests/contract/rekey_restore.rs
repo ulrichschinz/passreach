@@ -21,6 +21,22 @@ pub fn rekey_request(
     remaining: &[[u8; 16]],
     k_auth: [u8; 32],
 ) -> (Value, Value, Value) {
+    let pw = pw_env(&acc.id, 2);
+    let key = key_env(&acc.id, acc.epoch + 1);
+    rekey_request_with(acc, remaining, k_auth, pw, key, &acc.id)
+}
+
+/// Like [`rekey_request`] with these envelopes (named by their hashes in
+/// `identity_rotate`) and `rotate_account` as the account of
+/// `identity_rotate`.
+pub fn rekey_request_with(
+    acc: &Account,
+    remaining: &[[u8; 16]],
+    k_auth: [u8; 32],
+    pw: Value,
+    key: Value,
+    rotate_account: &[u8; 16],
+) -> (Value, Value, Value) {
     let me = acc.device;
     let mut model = acc.clone();
     let begin = model.entry(
@@ -33,8 +49,7 @@ pub fn rekey_request(
         Some(&me),
     );
     model.chain.push(begin.clone());
-    let pw = pw_env(&acc.id, 2);
-    let key = key_env(&acc.id, acc.epoch + 1);
+    model.id = *rotate_account;
     let rotate = model.entry(
         "identity_rotate",
         Value::map([
@@ -640,4 +655,70 @@ async fn restore_checks_run_in_the_specified_order() {
     )
     .await
     .ok("ChainAppendResponse");
+}
+
+/// Request rules of a rekey (api.md §1.7 step 6, §2.6): the envelopes are
+/// the ones `identity_rotate` names, and entries and envelopes name one
+/// account. Each request is consistent except for the rule it breaks; each
+/// is `400` and appends nothing.
+#[tokio::test]
+async fn rekey_envelope_and_account_rules_are_bad_requests() {
+    let env = Env::start().await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs);
+    let (acc, client) = Account::create(&env).await;
+    let before = head_seq(&client).await;
+    let k = Ids::new().key();
+    let me = [acc.device];
+    let other = Ids::new().id();
+    let next = acc.epoch + 1;
+    let (good, _, _) = rekey_request(&acc, &me, k);
+    // Envelopes that are not the ones identity_rotate names.
+    for (i, env_v) in [(2usize, pw_env(&acc.id, 3)), (3, key_env(&other, next))] {
+        let mut r = good.clone();
+        if let Value::Map(e) = &mut r {
+            e[i].1 = env_v;
+        }
+        client
+            .put_v("/v1/account/rekey", &r)
+            .await
+            .err("BadRequest");
+    }
+    // Named correctly, but of another account; or an identity_rotate of
+    // another account.
+    let cases = [
+        (pw_env(&other, 2), key_env(&acc.id, next), acc.id),
+        (pw_env(&acc.id, 2), key_env(&other, next), acc.id),
+        (pw_env(&acc.id, 2), key_env(&acc.id, next), other),
+    ];
+    for (pw, key, rotate_account) in cases {
+        let (r, _, _) = rekey_request_with(&acc, &me, k, pw, key, &rotate_account);
+        client
+            .put_v("/v1/account/rekey", &r)
+            .await
+            .err("BadRequest");
+    }
+    assert_eq!(head_seq(&client).await, before, "nothing was appended");
+    client.put_v("/v1/account/rekey", &good).await.ok_empty();
+}
+
+/// Restore request rule (api.md §2.6): an envelope named by an uploaded
+/// entry must be of the entries' account, else `400`, and nothing is
+/// applied.
+#[tokio::test]
+async fn restore_envelope_of_another_account_is_a_bad_request() {
+    let env = Env::start().await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs);
+    let (acc, client) = Account::create(&env).await;
+    let pw = pw_env(&Ids::new().id(), 5);
+    let e = acc.entry(
+        "pw_envelope_hash",
+        Value::map([(1, b(&h(&encode(&pw))))]),
+        Some(&acc.device.clone()),
+    );
+    let upload = Value::map([(1, Value::Array(vec![e])), (2, pw)]);
+    env.client()
+        .post_v("/v1/account/restore", &upload)
+        .await
+        .err("BadRequest");
+    assert_eq!(head_seq(&client).await, 0, "nothing was applied");
 }

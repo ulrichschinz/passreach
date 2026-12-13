@@ -5,7 +5,7 @@
 
 use pr_mock_server::cbor::{Value, encode};
 
-use crate::fixtures::{Account, b, zero_signed};
+use crate::fixtures::{Account, Ids, b, key_env, pw_env, zero_signed};
 use crate::harness::{Cap, Env};
 use crate::require;
 use crate::sample::{Sample, vb, vv};
@@ -201,4 +201,72 @@ async fn vault_genesis_over_the_record_limit_is_too_large() {
     }
     let r = env.client().post("/v1/accounts", &encode(&req)).await;
     r.err("TooLarge");
+}
+
+/// Request rules of api.md §2.2 ("`account_id` equal everywhere; account
+/// vault id equals the genesis payload") and the id checks of the mock:
+/// each request below is consistent except for the one rule it breaks
+/// (envelope hashes match the payload), and each is `400 BadRequest`
+/// without consuming the invitation.
+#[tokio::test]
+async fn create_account_cross_checks_are_bad_requests() {
+    let env = Env::start().await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs);
+    let (existing, _client) = Account::create(&env).await;
+    let invite = env.invite(None).await;
+    let refuse = async |acc: &Account, what: &str| {
+        let r = env
+            .client()
+            .post_v("/v1/accounts", &acc.create_request(&invite))
+            .await;
+        assert_eq!(r.status, 400, "{what}: {}", r.describe());
+        r.err("BadRequest");
+    };
+    let mut ids = Ids::new();
+    let fresh = |ids: &mut Ids| Account::build_from(ids.id(), ids.id(), ids.id(), ids.id());
+    let other = ids.id();
+
+    // Envelopes of another account, with matching hashes in the payload.
+    let mut acc = fresh(&mut ids);
+    acc.pw_env = pw_env(&other, 1);
+    acc.chain = vec![acc.genesis_entry(&acc.account_vault.id)];
+    refuse(&acc, "pw envelope of another account").await;
+    let mut acc = fresh(&mut ids);
+    acc.key_env = key_env(&other, 0);
+    acc.chain = vec![acc.genesis_entry(&acc.account_vault.id)];
+    refuse(&acc, "key envelope of another account").await;
+
+    // A key envelope of epoch 1 for a new account.
+    let mut acc = fresh(&mut ids);
+    acc.key_env = key_env(&acc.id, 1);
+    acc.chain = vec![acc.genesis_entry(&acc.account_vault.id)];
+    refuse(&acc, "key envelope epoch 1").await;
+
+    // The account id or the first device id exists already.
+    let acc = Account::build_from(existing.id, ids.id(), ids.id(), ids.id());
+    refuse(&acc, "existing account id").await;
+    let acc = Account::build_from(ids.id(), existing.device, ids.id(), ids.id());
+    refuse(&acc, "existing device id").await;
+
+    // Account vault and personal vault are the same vault.
+    let v = ids.id();
+    let acc = Account::build_from(ids.id(), ids.id(), v, v);
+    refuse(&acc, "one vault for both").await;
+
+    // The payload names another account vault.
+    let mut acc = fresh(&mut ids);
+    acc.chain = vec![acc.genesis_entry(&ids.id())];
+    refuse(&acc, "account vault id differs from the payload").await;
+
+    // A vault id that exists already (account vault, personal vault).
+    let acc = Account::build_from(ids.id(), ids.id(), existing.account_vault.id, ids.id());
+    refuse(&acc, "existing account vault id").await;
+    let acc = Account::build_from(ids.id(), ids.id(), ids.id(), existing.personal.id);
+    refuse(&acc, "existing personal vault id").await;
+
+    // The invitation is still unused.
+    env.client()
+        .post_v("/v1/accounts", &fresh(&mut ids).create_request(&invite))
+        .await
+        .ok("CreateAccountResponse");
 }
