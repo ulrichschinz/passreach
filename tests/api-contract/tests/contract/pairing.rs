@@ -301,6 +301,38 @@ async fn pairing_creation_is_limited_to_ten_per_hour() {
         .ok_empty();
 }
 
+/// api.md §1.6: the pairing limit is kept per device, not per account: a
+/// second device of the same account still has its own ten calls after the
+/// first device spent its hour (F-05 critique round 3, m-A).
+#[tokio::test]
+async fn pairing_limit_is_per_device() {
+    let env = Env::start().await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs);
+    let (mut acc, client) = Account::create(&env).await;
+    let d2 = acc.add_device(&client).await;
+    env.freeze_clock().await;
+    let mut ids = Ids::new();
+    for _ in 0..10 {
+        client
+            .post_v("/v1/pairing", &Value::map([(1, b(&ids.id()))]))
+            .await
+            .ok_empty();
+    }
+    client
+        .post_v("/v1/pairing", &Value::map([(1, b(&ids.id()))]))
+        .await
+        .err("RateLimited");
+    let c2 = env.client().with_token(&login(&env, &d2).await);
+    for _ in 0..10 {
+        c2.post_v("/v1/pairing", &Value::map([(1, b(&ids.id()))]))
+            .await
+            .ok_empty();
+    }
+    c2.post_v("/v1/pairing", &Value::map([(1, b(&ids.id()))]))
+        .await
+        .err("RateLimited");
+}
+
 /// api.md §2.3: "the caller created it and `existing_device_id` is the
 /// caller (`Forbidden`)". A hand-over from the creating device that names
 /// another device (unknown, or a second device of the same account) as
