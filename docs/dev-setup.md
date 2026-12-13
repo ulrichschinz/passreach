@@ -156,7 +156,7 @@ Homebrew 7.0.20
 | `just design` / `design-check` / `design-lint` | regenerate `design/dist` from `design/tokens.json` / check it is current and contrast holds / no raw colours, lengths or durations in the extension (ADRs 0440, 0444) |
 | `just fonts` / `just icons` / `just demo-sigils` | rebuild font subsets (pinned fonttools in a venv below `target/`) / the icon sprite / the pattern book's sigils from pr-sigil; not part of `ci` |
 | `just vectors` | every pr-vectors suite natively and as wasm32-wasip1 in Node, Chromium and Firefox, the external harnesses (including `pr-format`'s reference-decoder check, needs python3) and the hand-off check of `tools/vectors/handed-off-rules.json` (`tools/vectors/README.md`) |
-| `just fuzz-long [seconds]` / `just fuzz-short` | every fuzz target in parallel, one hour (default) or five minutes each; needs the dated nightly |
+| `just fuzz-long [seconds]` / `just fuzz-short` | every fuzz target, one hour each by default (the pr-crypto targets via `just crypto-fuzz`, then the pr-format targets in parallel) / the pr-format targets for five minutes each, as in CI (pr-crypto's short run is `just crypto-fuzz`); needs the dated nightly |
 | `just soak` | placeholder until T-02 lands; it succeeds and says so |
 
 `just deny`, `just audit` and the first `cargo` call need network access
