@@ -638,12 +638,20 @@ function checkPage(host, rel) {
         if (!submitted) err(id, `submit "${c.id}": prompt.password is typed into a password field but replaced before the submission; prompt.password is the last value a password field holds`);
       }
     }
-    // A username the user typed (or set) in this case is the one the prompt offers. Pages that
-    // carry the username from an earlier step (hidden or read-only field, never written by the
+    // A username the steps write into a username field (type, set, or a PassReach fill) is the
+    // username the prompt offers: prompt.username is that field's value at the submission.
+    // A typed or set username requires prompt.username. A filled one only constrains a given
+    // prompt.username: the checker does not model forms, and a fill may write a username field
+    // of another form on the page (devhub.test/settings-password fills the delete-account
+    // form's username, while the submitted change-password form has none). Pages that carry
+    // the username from an earlier step (hidden or read-only field, never written by the
     // steps) are not constrained here.
-    if (p.type !== 'none' && p.username !== undefined) {
-      const typedUsers = [...finalValues(c)].filter(([fid, v]) => v.text !== undefined && fieldById[fid]?.classification === 'username').map(([, v]) => v.text);
-      if (typedUsers.length && !typedUsers.includes(p.username)) err(id, `submit "${c.id}": prompt.username "${p.username}" is not what the username field holds at the submission (${typedUsers.map((u) => `"${u}"`).join(', ')})`);
+    if (p.type !== 'none') {
+      const users = [...finalValues(c)].filter(([fid]) => fieldById[fid]?.classification === 'username');
+      const values = users.map(([, v]) => v.text ?? v.filled).filter((u) => u !== undefined);
+      const typed = users.filter(([, v]) => v.text !== undefined).map(([, v]) => v.text);
+      if (typed.length && p.username === undefined) err(id, `submit "${c.id}": the steps type or set a username field (${typed.map((u) => `"${u}"`).join(', ')}) but the prompt has no prompt.username; prompt.username is what that field holds at the submission`);
+      else if (p.username !== undefined && values.length && !values.includes(p.username)) err(id, `submit "${c.id}": prompt.username "${p.username}" is not what the username field holds at the submission (${values.map((u) => `"${u}"`).join(', ')})`);
     }
     // Another password for the Match item's own username on its Match origin is an update of
     // that item (spec/protocol.md §13 prompt-no-oracle item 4), not a save; an item that is no
@@ -652,6 +660,7 @@ function checkPage(host, rel) {
       const item = ITEMS[c.item];
       if (bestLevel(item, p.origin) !== 'hit') err(id, `submit "${c.id}": existing "other-password" but "${c.item}" is no Match for ${p.origin}: for this origin it does not exist (existing "none")`);
       else if (p.type === 'save' && (p.username === undefined || p.username === item.username)) err(id, `submit "${c.id}": another password for "${c.item}" (same username) on its Match origin is an "update" of that item, not a "save" (spec/protocol.md §13)`);
+      else if (p.type === 'update' && p.username !== undefined && item.username !== undefined && p.username !== item.username) err(id, `submit "${c.id}": an update of "${c.item}" with username "${p.username}", but "${c.item}" stores "${item.username}": another username on the same origin is a new login ("save"), not an update`);
     }
     // "existing" states the vault for this case: compare it with the fixture item.
     const it = ITEMS[c.item];
