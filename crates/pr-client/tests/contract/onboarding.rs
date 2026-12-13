@@ -682,12 +682,6 @@ fn a_key_rotation_replaces_the_emergency_kit() {
     assert!(!progress.kit_confirmed);
     let open = block_on(a.account().rotation_state()).unwrap().unwrap();
     assert!(!open.kit_confirmed);
-    // Resuming an open rotation makes no second new kit.
-    assert!(
-        !block_on(a.account().rotate_keys(proof()))
-            .unwrap()
-            .kit_confirmed
-    );
     assert!(
         matches!(
             block_on(a.account().confirm_rotation_kit()),
@@ -707,6 +701,12 @@ fn a_key_rotation_replaces_the_emergency_kit() {
     assert!(
         key_of(new.link.expose()).contains(&key_of(new.secret_key.expose())),
         "the QR link carries the new key"
+    );
+    // Resuming the open rotation makes no second new kit.
+    assert!(
+        !block_on(a.account().rotate_keys(proof()))
+            .unwrap()
+            .kit_confirmed
     );
     assert_eq!(
         key_of(

@@ -602,6 +602,8 @@ pub trait Devices: MaybeSend + MaybeSync {
     fn confirm_pairing(&self, id: PairingId, matches: bool) -> ApiFuture<'_, Device>;
 
     /// Revokes another device; rotates keys unless it was surely locked.
+    /// A rotation needs a new emergency kit and stays open until it is
+    /// confirmed, as after [`Account::rotate_keys`].
     fn revoke(&self, id: DeviceId, was_unlocked: WasUnlocked) -> ApiFuture<'_, RevokeOutcome>;
 
     /// Renames this device.
