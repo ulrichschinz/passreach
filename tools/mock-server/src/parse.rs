@@ -141,6 +141,8 @@ pub struct Commit {
     pub author_account: Id,
     /// author_device_id.
     pub author_device: Id,
+    /// author_chain_seq: the author's chain head seq when signing.
+    pub author_chain_seq: u64,
     /// ops.
     pub ops: Vec<Op>,
     /// purged.
@@ -181,6 +183,7 @@ impl Commit {
             epoch: uint(elem(inner, 5)?)?,
             author_account: fixed(elem(inner, 6)?)?,
             author_device: fixed(elem(inner, 7)?)?,
+            author_chain_seq: uint(elem(inner, 8)?)?,
             ops,
             purged,
             state_root: fixed(elem(inner, 11)?)?,

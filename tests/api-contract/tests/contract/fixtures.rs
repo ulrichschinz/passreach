@@ -231,6 +231,10 @@ pub struct VaultModel {
     pub state: BTreeMap<Id, (u64, Hash)>,
     pub commits: Vec<Value>,
     pub records: Vec<Vec<Value>>,
+    /// `author_chain_seq` of the commits it builds: 0 by default, which is
+    /// right for genesis commits made at account creation and stays valid
+    /// for an author that has been active since seq 0.
+    pub chain_seq: u64,
 }
 
 pub fn state_root(state: &BTreeMap<Id, (u64, Hash)>) -> Hash {
@@ -244,7 +248,7 @@ pub fn state_root(state: &BTreeMap<Id, (u64, Hash)>) -> Hash {
 impl VaultModel {
     /// Genesis commit of a new vault, with `records`.
     pub fn genesis(id: Id, account: Id, device: Id, records: Vec<Value>) -> VaultModel {
-        let mut m = VaultModel {
+        let m = VaultModel {
             id,
             account,
             device,
@@ -253,7 +257,13 @@ impl VaultModel {
             state: BTreeMap::new(),
             commits: Vec::new(),
             records: Vec::new(),
+            chain_seq: 0,
         };
+        Self::genesis_at(m, records)
+    }
+
+    /// Genesis commit of the empty model `m` (its ids and `chain_seq`).
+    pub fn genesis_at(mut m: VaultModel, records: Vec<Value>) -> VaultModel {
         let (c, _) = m.build(0, [0; 32], &records, &[], 1);
         m.apply(c, records);
         m
@@ -302,7 +312,7 @@ impl VaultModel {
             u(0),
             b(&self.account),
             b(&self.device),
-            u(1),
+            u(self.chain_seq),
             Value::Array(
                 ops.iter()
                     .map(|(i, r, hh)| Value::Array(vec![b(i), u(*r), b(hh)]))

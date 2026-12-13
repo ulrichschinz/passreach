@@ -20,6 +20,8 @@ mod accounts;
 #[cfg(test)]
 mod auth;
 #[cfg(test)]
+mod authors;
+#[cfg(test)]
 mod blobs;
 #[cfg(test)]
 mod boundaries;

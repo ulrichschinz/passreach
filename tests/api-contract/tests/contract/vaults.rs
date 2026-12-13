@@ -22,7 +22,10 @@ fn commits_path(vault: &[u8; 16]) -> String {
 }
 
 /// Pushes commits 1 and 2 of the vectors onto the sample personal vault.
+/// They are made at chain seq 1 (`author_chain_seq`, protocol.md §6.2), so
+/// the chain gets entry 1 first.
 async fn push_vector_commits(s: &Sample) {
+    s.add_device_2().await;
     let r = s
         .client
         .post(&commits_path(&s.vid), &vb("CommitPushRequest", "basic"))
@@ -128,6 +131,13 @@ async fn push_errors() {
     require!(env, Cap::Control, Cap::PlaceholderSigs);
     let s = Sample::create(&env).await;
     let path = commits_path(&s.vid);
+    // The vector commit names author_chain_seq 1, beyond the server's chain
+    // head (seq 0): BadSignature (protocol.md §6.7, SCR-03).
+    s.client
+        .post(&path, &vb("CommitPushRequest", "basic"))
+        .await
+        .err("BadSignature");
+    s.add_device_2().await;
     for id in [
         "record-not-in-ops",
         "record-missing",

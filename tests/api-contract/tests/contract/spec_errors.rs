@@ -61,21 +61,30 @@ async fn push_to_an_unknown_vault_is_not_found() {
     let env = Env::start().await;
     require!(env, Cap::Control, Cap::PlaceholderSigs);
     let (acc, client) = Account::create(&env).await;
+    let unknown = Ids::new().id();
+    let mut model = acc.personal.clone();
+    model.id = unknown;
+    let rec = record(&unknown, &Ids::new().id(), 1, None, 0, 1);
+    let c = model.next(std::slice::from_ref(&rec), &[]);
+    client
+        .post_v(&commits_path(&unknown), &VaultModel::push_body(&c, &[rec]))
+        .await
+        .err("NotFound");
+    // A commit naming another vault than the path is a request rule,
+    // checked first: BadRequest (api.md §2.7).
     let rec = record(&acc.personal.id, &Ids::new().id(), 1, None, 0, 1);
     let c = acc.personal.next(std::slice::from_ref(&rec), &[]);
     client
-        .post_v(
-            &commits_path(&Ids::new().id()),
-            &VaultModel::push_body(&c, &[rec]),
-        )
+        .post_v(&commits_path(&unknown), &VaultModel::push_body(&c, &[rec]))
         .await
-        .err("NotFound");
+        .err("BadRequest");
 }
 
-/// A commit whose `author_account` is another account is `Forbidden`, even
-/// in the caller's own vault.
+/// A commit whose `author_account` is another account is `BadSignature`
+/// (an author check, protocol.md §6.7, SCR-03), even in the caller's own
+/// vault.
 #[tokio::test]
-async fn commit_by_an_author_of_another_account_is_forbidden() {
+async fn commit_by_an_author_of_another_account_is_bad_signature() {
     let env = Env::start().await;
     require!(env, Cap::Control, Cap::PlaceholderSigs);
     let (acc, client) = Account::create(&env).await;
@@ -91,11 +100,12 @@ async fn commit_by_an_author_of_another_account_is_forbidden() {
             &VaultModel::push_body(&c, &[rec]),
         )
         .await
-        .err("Forbidden");
+        .err("BadSignature");
 }
 
-/// `POST /v1/accounts`: both vault genesis commits must be by the account
-/// (`Forbidden` otherwise) and by its first device (`BadSignature`).
+/// `POST /v1/accounts`: both vault genesis commits must name the account,
+/// its first device and `author_chain_seq` 0: a request rule
+/// (`create-account-genesis`), so `BadRequest` (api.md §1.7 step 6, SCR-03).
 #[tokio::test]
 async fn account_vault_genesis_must_be_by_the_first_device_of_the_account() {
     let env = Env::start().await;
@@ -108,14 +118,14 @@ async fn account_vault_genesis_must_be_by_the_first_device_of_the_account() {
     env.client()
         .post_v("/v1/accounts", &acc.create_request(&invite))
         .await
-        .err("Forbidden");
+        .err("BadRequest");
     // Same account, but a device other than the first one.
     let mut acc = Account::build();
     acc.personal = VaultModel::genesis(acc.personal.id, acc.id, ids.id(), Vec::new());
     env.client()
         .post_v("/v1/accounts", &acc.create_request(&invite))
         .await
-        .err("BadSignature");
+        .err("BadRequest");
     // The account vault is checked the same way.
     let mut acc = Account::build();
     let recs = acc.account_vault.records[0].clone();
@@ -123,7 +133,31 @@ async fn account_vault_genesis_must_be_by_the_first_device_of_the_account() {
     env.client()
         .post_v("/v1/accounts", &acc.create_request(&invite))
         .await
-        .err("BadSignature");
+        .err("BadRequest");
+    // author_chain_seq 1 although the chain is only the genesis entry.
+    let mut acc = Account::build();
+    let mut pv = VaultModel {
+        chain_seq: 1,
+        ..acc.personal.clone()
+    };
+    pv.commits.clear();
+    pv.records.clear();
+    acc.personal = VaultModel::genesis_at(pv, Vec::new());
+    env.client()
+        .post_v("/v1/accounts", &acc.create_request(&invite))
+        .await
+        .err("BadRequest");
+    // The vectors of the same two rules.
+    for id in ["vault-genesis-chain-seq-1", "vault-genesis-other-device"] {
+        let mut v = crate::sample::vv("CreateAccountRequest", id);
+        if let Value::Map(e) = &mut v {
+            e[0].1 = b(&invite);
+        }
+        env.client()
+            .post_v("/v1/accounts", &v)
+            .await
+            .err("BadRequest");
+    }
     // Nothing was created; the invitation is still unused.
     let acc = Account::build();
     env.client()

@@ -701,34 +701,27 @@ impl Domain {
 
     // ------------------------------------------------------------- account --
 
+    /// The checks every vault genesis commit gets; author checks are the
+    /// caller's (a request rule at account creation, the author checks of
+    /// protocol.md §6.7 on `POST /v1/vaults`).
     fn check_vault_genesis(
         &self,
         vg_commit: &Value,
         records: &Value,
-        account: &Id,
     ) -> ApiResult<(Commit, Vec<Record>)> {
         let c = Commit::parse(vg_commit)?;
         c.check_shape()?;
         if c.counter != 0 {
             return Err(ApiError::bad("vault genesis commit must have counter 0"));
         }
-        if c.author_account != *account {
-            return Err(ApiError::new(
-                "Forbidden",
-                "commit author belongs to another account",
-            ));
-        }
+        let recs = match_records(&c, records)?;
         if is_zero_sig(&c.sig) {
             return Err(ApiError::bare("BadSignature"));
         }
-        let recs = match_records(&c, records)?;
         let mut state = BTreeMap::new();
         apply_ops(&mut state, &c);
         if state_root(&state) != c.state_root {
             return Err(ApiError::bare("StateRootMismatch"));
-        }
-        if self.vaults.contains_key(&c.vault) {
-            return Err(ApiError::bad("vault id exists"));
         }
         Ok((c, recs))
     }
@@ -809,8 +802,23 @@ impl Domain {
         }
         let avg = field(req, 6)?;
         let pvg = field(req, 7)?;
-        let (ac, arecs) = self.check_vault_genesis(field(avg, 1)?, field(avg, 2)?, &account)?;
-        let (pc, precs) = self.check_vault_genesis(field(pvg, 1)?, field(pvg, 2)?, &account)?;
+        // Request rule `create-account-genesis` (BadRequest, api.md §1.7
+        // step 6, SCR-03): both vault genesis commits name this account, the
+        // first device and author_chain_seq 0 (protocol.md §6.2).
+        for vg in [avg, pvg] {
+            let c = Commit::parse(field(vg, 1)?)?;
+            if c.author_account != account
+                || c.author_device != first_device
+                || c.author_chain_seq != 0
+            {
+                return Err(ApiError::bad(
+                    "a vault genesis commit at account creation names this account, its first \
+                     device and author_chain_seq 0",
+                ));
+            }
+        }
+        let (ac, arecs) = self.check_vault_genesis(field(avg, 1)?, field(avg, 2)?)?;
+        let (pc, precs) = self.check_vault_genesis(field(pvg, 1)?, field(pvg, 2)?)?;
         if ac.vault == pc.vault {
             return Err(ApiError::bad("account and personal vault must differ"));
         }
@@ -819,11 +827,8 @@ impl Domain {
                 "account vault id differs from the genesis payload",
             ));
         }
-        if ac.author_device != first_device || pc.author_device != first_device {
-            return Err(ApiError::new(
-                "BadSignature",
-                "vault genesis commits must be by the first device",
-            ));
+        if self.vaults.contains_key(&ac.vault) || self.vaults.contains_key(&pc.vault) {
+            return Err(ApiError::bad("vault id exists"));
         }
         let device = Device {
             name: text(field(cert, 4)?)?.to_owned(),
@@ -1750,17 +1755,12 @@ impl Domain {
             }
             return Err(ApiError::new("HeadMoved", "the vault exists"));
         }
-        let (c, recs) = self.check_vault_genesis(field(req, 2)?, field(req, 3)?, &account)?;
-        if !self
+        let (c, recs) = self.check_vault_genesis(field(req, 2)?, field(req, 3)?)?;
+        let acc = self
             .accounts
             .get(&account)
-            .is_some_and(|a| a.is_active(&c.author_device))
-        {
-            return Err(ApiError::new(
-                "BadSignature",
-                "commit author is not an active device",
-            ));
-        }
+            .ok_or_else(|| ApiError::bare("Internal"))?;
+        check_author(acc, &c)?;
         if self
             .accounts
             .get(&account)
@@ -1914,7 +1914,11 @@ impl Domain {
         ]))
     }
 
-    /// `POST /v1/vaults/{id}/commits`.
+    /// `POST /v1/vaults/{id}/commits`, in the order of api.md §2.7: request
+    /// rules (`BadRequest`); vault of another account (`Forbidden`) or
+    /// unknown (`NotFound`); compare-and-swap (`HeadMoved`); author checks
+    /// of protocol.md §6.7 (`BadSignature`); revisions and reuse of purged
+    /// ids or held revisions (`BadRequest`); `state_root`; quota.
     pub fn commit_push(
         &mut self,
         header: Option<&str>,
@@ -1925,14 +1929,9 @@ impl Domain {
     ) -> ApiResult<Done> {
         let (account, device) = self.device_caller(header, ctx)?;
         let limits = self.settings.limits.clone();
-        // Unknown vault → NotFound, another account's → Forbidden, before
-        // the body is looked at.
-        self.owned_vault(&account, vault)?;
         let c = Commit::parse(field(req, 1)?)?;
         let records_v = field(req, 2)?;
-        if c.vault != *vault {
-            return Err(ApiError::bad("commit names another vault"));
-        }
+        // Body step: limits tied to ServerLimits.
         let n_records = array(records_v)?.len() as u64;
         if n_records > limits.commit_records || c.ops.len() as u64 > limits.commit_records {
             return Err(ApiError::new("TooLarge", "too many records in one commit"));
@@ -1943,25 +1942,15 @@ impl Domain {
                 "commit with records exceeds the commit limit",
             ));
         }
+        // Request rules.
+        if c.vault != *vault {
+            return Err(ApiError::bad("commit names another vault"));
+        }
         c.check_shape()?;
         let recs = match_records(&c, records_v)?;
-        if c.author_account != account {
-            return Err(ApiError::new(
-                "Forbidden",
-                "commit author belongs to another account",
-            ));
-        }
-        let author_active = self
-            .accounts
-            .get(&account)
-            .is_some_and(|a| a.is_active(&c.author_device));
-        if is_zero_sig(&c.sig) || !author_active {
-            return Err(ApiError::new(
-                "BadSignature",
-                "commit signature or author is not valid",
-            ));
-        }
+        // Authorization.
         let v = self.owned_vault(&account, vault)?;
+        // Compare-and-swap.
         let (head, head_hash) = v.head_pair();
         if c.counter != head + 1 || c.parent != head_hash {
             return Err(ApiError::new(
@@ -1969,6 +1958,14 @@ impl Domain {
                 format!("head is at counter {head}"),
             ));
         }
+        // Author checks against the server's own chain; the author need not
+        // be the uploading device (re-uploads, protocol.md §6.9).
+        let acc = self
+            .accounts
+            .get(&v.account)
+            .ok_or_else(|| ApiError::bare("Internal"))?;
+        check_author(acc, &c)?;
+        check_revisions(v, &c)?;
         let mut state = v.state.clone();
         apply_ops(&mut state, &c);
         if state_root(&state) != c.state_root {
@@ -2282,4 +2279,146 @@ fn push_commit(v: &mut Vault, c: &Commit, recs: Vec<Record>) {
         purged: c.purged.clone(),
         epoch: c.epoch,
     });
+}
+
+/// When a device was active in an account chain: added at a seq, and ended
+/// by a `device_revoke` or `rotation_begin` at a seq, whose `vault_heads`
+/// hold its cut-offs (protocol.md §5.3, §6.4 step 3).
+struct Activity<'a> {
+    added: u64,
+    ended: Option<(u64, &'a Value)>,
+}
+
+/// The activity of `device` in the chain of `acc`, `None` if it was never
+/// added.
+fn activity<'a>(acc: &'a Account, device: &Id) -> Option<Activity<'a>> {
+    let mut out: Option<Activity<'a>> = None;
+    for e in &acc.chain {
+        match e.typ.as_str() {
+            "genesis" => {
+                let first = field(&e.payload, 3)
+                    .and_then(|c| field(c, 1))
+                    .and_then(fixed::<16>);
+                if first.is_ok_and(|d| d == *device) {
+                    out = Some(Activity {
+                        added: e.seq,
+                        ended: None,
+                    });
+                }
+            }
+            "device_add" | "device_add_recovery" => {
+                if field(&e.payload, 1)
+                    .and_then(fixed::<16>)
+                    .is_ok_and(|d| d == *device)
+                {
+                    out = Some(Activity {
+                        added: e.seq,
+                        ended: None,
+                    });
+                }
+            }
+            "device_revoke" => {
+                if let Some(a) = out.as_mut()
+                    && a.ended.is_none()
+                    && field(&e.payload, 1)
+                        .and_then(fixed::<16>)
+                        .is_ok_and(|d| d == *device)
+                    && let Ok(heads) = field(&e.payload, 2)
+                {
+                    a.ended = Some((e.seq, heads));
+                }
+            }
+            "rotation_begin" => {
+                let stays = field(&e.payload, 2)
+                    .and_then(array)
+                    .is_ok_and(|r| r.iter().any(|d| fixed::<16>(d).is_ok_and(|d| d == *device)));
+                if let Some(a) = out.as_mut()
+                    && a.ended.is_none()
+                    && !stays
+                    && let Ok(heads) = field(&e.payload, 3)
+                {
+                    a.ended = Some((e.seq, heads));
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// The author checks of protocol.md §6.4 steps 2–3 that the server runs on
+/// accept (§6.7, api.md §2.7): the author account is the vault's account,
+/// the author device is in its chain, `author_chain_seq` is at most the
+/// server's chain head, the device is active at that seq, and a device
+/// inactive since then writes only up to the cut-off `[counter, hash]` its
+/// ending entry recorded for this vault (none recorded: nothing). Every
+/// failure is `BadSignature`, like the (zero-)signature itself.
+fn check_author(acc: &Account, c: &Commit) -> ApiResult<()> {
+    let bad = |m: &str| Err(ApiError::new("BadSignature", m.to_owned()));
+    if is_zero_sig(&c.sig) {
+        return bad("commit signature is not valid");
+    }
+    if c.author_account != acc.id {
+        return bad("commit author belongs to another account");
+    }
+    let (head_seq, _) = acc.head();
+    if c.author_chain_seq > head_seq {
+        return bad("author_chain_seq is beyond the chain head");
+    }
+    let Some(a) = activity(acc, &c.author_device) else {
+        return bad("commit author is not a device of the account");
+    };
+    let active_at_seq =
+        a.added <= c.author_chain_seq && a.ended.is_none_or(|(e, _)| c.author_chain_seq < e);
+    if !active_at_seq {
+        return bad("commit author is not active at author_chain_seq");
+    }
+    if let Some((_, heads)) = a.ended {
+        let cut = match heads {
+            Value::Map(m) => m
+                .iter()
+                .find(|(k, _)| k.as_bytes() == Some(&c.vault[..]))
+                .map(|(_, v)| v),
+            _ => None,
+        };
+        let Some(cut) = cut else {
+            return bad("the entry that ended the author records no cut-off for this vault");
+        };
+        let counter = uint(elem(cut, 0)?)?;
+        let hash: Hash = fixed(elem(cut, 1)?)?;
+        if c.counter > counter || (c.counter == counter && c.hash != hash) {
+            return bad("commit is beyond the author's cut-off");
+        }
+    }
+    Ok(())
+}
+
+/// Step 6 of protocol.md §6.4 as the server checks it (§6.7, api.md §2.7):
+/// an op of an item in the current state raises its revision; an op never
+/// reuses an `item_id` purged by a commit the server still holds, nor a held
+/// `(item_id, revision)` with another record hash. From what the vault
+/// holds, no extra state. Every failure is `BadRequest`.
+fn check_revisions(v: &Vault, c: &Commit) -> ApiResult<()> {
+    for (item, rev, hash) in &c.ops {
+        if let Some((current, _)) = v.state.get(item)
+            && rev <= current
+        {
+            return Err(ApiError::bad(format!(
+                "revision {rev} does not raise the current revision {current}"
+            )));
+        }
+        if v.commits.iter().any(|sc| sc.purged.contains(item)) {
+            return Err(ApiError::bad("an op reuses a purged item_id"));
+        }
+        // Defensive: a held (item_id, revision) belongs to an item in the
+        // state (caught by the raise rule) or to a purged one (caught above,
+        // the purging commit outlives the records it superseded). Not
+        // reachable through the API; kept because the spec states the rule.
+        if v.by_revision.get(&(*item, *rev)).is_some_and(|h| h != hash) {
+            return Err(ApiError::bad(
+                "an op reuses a held (item_id, revision) with another record",
+            ));
+        }
+    }
+    Ok(())
 }
