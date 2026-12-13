@@ -59,6 +59,7 @@ const mutations = [
   ['reuse-warning-dropped', (e) => { for (const c of e.submit) { delete c.prompt.warning; delete c.prompt.reuseItem; delete c.prompt.defaultAction; } }, /needs warning "reuse"/, 'login.shop.test/x-http'],
   ['reuse-default-action', (e) => { for (const c of e.submit) delete c.prompt.defaultAction; }, /defaultAction/, 'login.shop.test/x-http'],
   ['http-save-as-update', (e) => { const c = e.submit.find((x) => x.id === 'typed'); c.existing = 'other-password'; c.prompt = { type: 'update', opening: 'badge', origin: c.prompt.origin, password: c.prompt.password, item: 'login.shop' }; }, /an update needs a Match/, 'login.shop.test/x-http'],
+  ['reuse-hidden-as-new-login', (e) => { for (const c of e.submit) { c.existing = 'none'; delete c.item; delete c.prompt.warning; delete c.prompt.reuseItem; delete c.prompt.defaultAction; } }, /which is no Match/, 'login.shop.test/x-http'],
   ['update-on-related-host', (e) => { const c = e.submit.find((x) => x.id === 'change'); c.existing = 'other-password'; c.item = 'login.shop'; c.prompt = { ...c.prompt, type: 'update', item: 'login.shop' }; }, /an update needs a Match/, 'accounts.shop.test/passwort-aendern'],
   ['related-on-other-port', (e) => { e.served.origin = 'https://accounts.shop.test:47444'; }, /related needs the same scheme and port/, 'accounts.shop.test/passwort-aendern'],
 ];

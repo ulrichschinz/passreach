@@ -378,7 +378,11 @@ comparison with stored passwords.
 
 `none` with `existing: same` is only valid after a PassReach `fill` step; typed
 credentials equal to a stored item are `already-saved` (or `save` with the
-reuse warning on a non-Match origin).
+reuse warning on a non-Match origin). Per-case vault state (below) does not
+cover reuse: if `prompt.password` equals the password of a fixture item that
+is no Match for `prompt.origin`, `check.mjs` requires `warning: reuse` naming
+that item, so a lookalike or other-port page that receives the real
+credentials cannot be written as "nothing stored" (SCR-03, T-03b item 2).
 
 **Cases that every login page carries.** The case where credentials are typed
 (`type`), the same submission after a `fill` step (`<id>-after-fill`:

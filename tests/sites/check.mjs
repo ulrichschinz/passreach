@@ -580,6 +580,15 @@ function checkPage(host, rel) {
       if (p.warning !== 'reuse' || p.reuseItem !== c.item) err(id, `submit "${c.id}": the submitted password is stored for "${c.item}" on another origin: "save" needs warning "reuse" with reuseItem "${c.item}"`);
       if (ITEMS[c.item]?.uris && bestLevel(ITEMS[c.item], p.origin) === 'hit') err(id, `submit "${c.id}": "${c.item}" is a Match for ${p.origin}: the same password there is "already-saved", not "save"`);
     }
+    // Reuse warning (spec/protocol.md §13): the submitted password equals that of a stored item
+    // none of whose URIs is a Match for this origin. Lookalike pages that receive the real
+    // credentials must say so (existing "same" + the warning), not pretend nothing is stored.
+    if (p.type !== 'none' && p.password !== undefined) {
+      for (const [k, it] of Object.entries(ITEMS)) {
+        if (it.password !== p.password || !it.uris || bestLevel(it, p.origin) === 'hit') continue;
+        if (p.warning !== 'reuse' || p.reuseItem !== k) err(id, `submit "${c.id}": the submitted password is that of "${k}", which is no Match for ${p.origin}: the prompt needs warning "reuse" with reuseItem "${k}" (and existing "same", item "${k}")`);
+      }
+    }
     if (p.warning === 'reuse') {
       if (!p.reuseItem || !ITEMS[p.reuseItem]) err(id, `submit "${c.id}": warning "reuse" needs reuseItem naming a fixture item`);
       if (p.defaultAction !== 'none') err(id, `submit "${c.id}": warning "reuse" needs defaultAction "none"`);
