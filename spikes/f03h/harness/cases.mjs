@@ -1433,3 +1433,58 @@ export const timingCases = [
     stats: (r) => ({ reply: compare(r.notes?.samples ?? {}), hint: compare(r.notes?.hint ?? {}) }),
   },
 ];
+
+// T2b: the same as T2 with the vault state drawn per click (seeded shuffle,
+// page reloaded before every click), so slow drift of the browser cannot
+// line up with blocks of one state (fix round 2: Firefox T2 put the slower
+// state once on "matches", once on "empty").
+const timingInterleaved = (perState) => async ({ page, control, note }) => {
+  const samples = { matches: [], empty: [], locked: [] };
+  const hint = { matches: [], empty: [], locked: [] };
+  const base = { ...control.config };
+  let seed = 20261212;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+  const order = ["matches", "empty", "locked"].flatMap((v) => Array(perState).fill(v));
+  for (let i = order.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1));
+    [order[i], order[j]] = [order[j], order[i]];
+  }
+  let lastClick = 0;
+  for (const vault of order) {
+    control.setConfig({ ...base, vault });
+    control.clear();
+    await page.reload({ waitUntil: "load" });
+    await control.waitFor((e) => e.ev === "cs:marks" && e.marks?.some((m) => m.shown), 4000);
+    await page.waitForTimeout(700);
+    const m = control.events.filter((e) => e.ev === "cs:marks" && e.frameId === 0).at(-1)?.marks.find((x) => x.kind === "password" && x.shown);
+    if (!m) continue;
+    // The background allows one request per tab per second (R-B4).
+    const since = Date.now() - lastClick;
+    if (since < 1150) await page.waitForTimeout(1150 - since);
+    lastClick = Date.now();
+    await page.mouse.click(m.rect.x + 9, m.rect.y + 9);
+    await control.waitFor((e) => e.ev === "cs:hint-latency", 3000);
+    await page.waitForTimeout(100);
+    const r = control.events.find((e) => e.ev === "cs:mark-click-response");
+    const h = control.events.find((e) => e.ev === "cs:hint-latency");
+    if (r) samples[vault].push(r.ms);
+    if (h) hint[vault].push(h.ms);
+    const done = Object.values(samples).reduce((a, x) => a + x.length, 0);
+    if (done % 30 === 0) console.log(`    T2b progress: ${done} replies, ${Object.values(hint).reduce((a, x) => a + x.length, 0)} hints`);
+  }
+  note("samples", samples);
+  note("hint", hint);
+};
+
+timingCases.push({
+  group: "timing",
+  id: "T2b-reply-timing-fallback-interleaved",
+  title: "Fallback reply and hint time, vault state drawn per click; 100 samples per state",
+  url: LOGIN,
+  config: { forceFallback: true, popupBusy: { locked: 300 } },
+  action: timingInterleaved(100),
+  waitMs: 200,
+  req: ["R-V2"],
+  expect: (r) => (r.notes?.samples ? sameDistribution(r.notes.samples) ?? sameDistribution(r.notes.hint, { maxMedianDiffMs: 10 }) : "no samples"),
+  stats: (r) => ({ reply: compare(r.notes?.samples ?? {}), hint: compare(r.notes?.hint ?? {}) }),
+});
