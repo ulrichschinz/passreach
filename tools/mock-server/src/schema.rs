@@ -18,6 +18,9 @@ pub enum Ty {
     Uint(u64, u64),
     /// Byte string with a length in `min..=max`.
     Bytes(usize, usize),
+    /// Byte string with a length in `min..=max` where `max` is a protocol
+    /// maximum that api.md §1.7 answers with `TooLarge` (`sealed_body`).
+    LimitBytes(usize, usize),
     /// Text with a byte length in `min..=max`.
     Text(usize, usize),
     /// `false` or `true`.
@@ -104,6 +107,17 @@ fn check_at(ty: &Ty, v: &Value, path: &str) -> Result<(), SchemaError> {
                 format!("byte string of length {} outside {lo}..{hi}", b.len()),
             )),
             _ => Err(err(path, "expected a byte string")),
+        },
+        Ty::LimitBytes(lo, hi) => match v {
+            Value::Bytes(b) if b.len() > *hi => {
+                let mut e = err(
+                    path,
+                    format!("byte string of length {} above the maximum {hi}", b.len()),
+                );
+                e.too_large = true;
+                Err(e)
+            }
+            _ => check_at(&Ty::Bytes(*lo, *hi), v, path),
         },
         Ty::Text(lo, hi) => match v {
             Value::Text(t) if t.len() >= *lo && t.len() <= *hi => Ok(()),
@@ -323,8 +337,11 @@ pub fn aead_sealed() -> Ty {
 fn sealed_key() -> Ty {
     tuple(vec![hash32(), bstr(24), bstr(48)])
 }
+/// `sealed-body`: the ciphertext above the protocol maximum of 278 544
+/// bytes is `TooLarge`; the configured key 1 bounds the plaintext, which
+/// only clients can check (api.md §1.7, SCR-03).
 fn sealed_body() -> Ty {
-    tuple(vec![hash32(), bstr(24), Ty::Bytes(528, 278_544)])
+    tuple(vec![hash32(), bstr(24), Ty::LimitBytes(528, 278_544)])
 }
 /// `SealedTo`.
 pub fn sealed_to() -> Ty {

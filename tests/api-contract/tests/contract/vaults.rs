@@ -891,3 +891,41 @@ async fn snapshot_cursor_is_exclusive_and_named_after() {
         Some(3)
     );
 }
+
+/// `sealed_body`: the server checks only the protocol maximum of 278 544
+/// bytes of ciphertext (`TooLarge` above it), never the configured item
+/// plaintext limit (key 1), which it cannot see (api.md §1.7, SCR-03).
+#[tokio::test]
+async fn sealed_body_is_bounded_by_the_protocol_maximum_only() {
+    let config = Config {
+        limits: Limits {
+            item_plaintext: 1000,
+            ..Limits::default()
+        },
+        ..Config::default()
+    };
+    let env = Env::start_with(config).await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs, Cap::Config);
+    assert_eq!(env.limit(1), 1000);
+    let (mut acc, client) = Account::create(&env).await;
+    let path = commits_path(&acc.personal.id);
+    let vid = acc.personal.id;
+    // Ciphertext = padded + 16: 278 545 bytes is one above the maximum.
+    let over = record_sized(&vid, &Ids::new().id(), 1, None, 0, 1, 278_529);
+    let c = acc.personal.next(std::slice::from_ref(&over), &[]);
+    client
+        .post_v(&path, &VaultModel::push_body(&c, &[over]))
+        .await
+        .err("TooLarge");
+    // At the maximum, far above key 1: accepted.
+    let max = record_sized(&vid, &Ids::new().id(), 1, None, 0, 2, 278_528);
+    let c = acc.personal.next(std::slice::from_ref(&max), &[]);
+    client
+        .post_v(
+            &path,
+            &VaultModel::push_body(&c, std::slice::from_ref(&max)),
+        )
+        .await
+        .ok("CommitPushResponse");
+    acc.personal.apply(c, vec![max]);
+}
