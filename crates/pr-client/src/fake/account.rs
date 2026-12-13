@@ -77,11 +77,9 @@ fn is_kit_of(kit: &str, key: &str) -> bool {
 /// longer opens the account on any other. The sample account starts with
 /// [`FakeClient::RECOVERY_CODE`]; a new account starts without one.
 fn valid_recovery_code(s: &State, kit: &str) -> Option<String> {
-    s.server
-        .recovery_code(&kit_key(kit))
-        .unwrap_or_else(|| {
-            is_kit_of(kit, FakeClient::EMERGENCY_KIT).then(|| FakeClient::RECOVERY_CODE.to_owned())
-        })
+    s.server.recovery_code(&kit_key(kit)).unwrap_or_else(|| {
+        is_kit_of(kit, FakeClient::EMERGENCY_KIT).then(|| FakeClient::RECOVERY_CODE.to_owned())
+    })
 }
 
 /// Records on the server the recovery code now valid for this device's
