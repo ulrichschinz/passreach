@@ -22,9 +22,14 @@ fake = ["pr-client/fake"]
 
 [dependencies]
 # The CLI talks only to the public client API (`07` §5): `&dyn Client`.
-pr-client = { path = "../pr-client" }
+pr-client = { path = "../pr-client", features = ["real"] }
 # User texts in English and German (error messages; ADR 0420).
 pr-i18n = { path = "../pr-i18n" }
+# The real backend (sprint alpha): RealClient, its hyper transport, the
+# SQLite store and OS randomness.
+pr-sync = { path = "../pr-sync", features = ["native"] }
+pr-store = { path = "../pr-store" }
+pr-crypto = { path = "../pr-crypto" }
 # Drives the API futures: the real client's transport (hyper, pr-sync
 # native) must run inside a tokio runtime. Same features the mock server
 # already uses, so nothing new enters the lockfile.

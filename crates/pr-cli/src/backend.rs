@@ -7,8 +7,9 @@
 //!   in-memory demo with the 200-item sample vault (password
 //!   `correct horse battery staple`). It keeps nothing between runs; use
 //!   `passreach --fake shell` to work with one instance over many commands.
-//! - otherwise the real client. It is not in this build yet (branch
-//!   `sprint-core`); [`open_real`] is the single integration point.
+//! - otherwise the real client (`pr_client::real::RealClient`) with a
+//!   SQLite store and file-backed slots in the data dir (alpha, see
+//!   `native.rs`).
 
 use std::path::PathBuf;
 
@@ -79,10 +80,17 @@ fn open_fake(_opts: &Options, _onboarding: bool) -> Result<Box<dyn Client>, Stri
 /// the hyper transport requires; every later call goes through
 /// `crate::exec::block_on` on the same runtime.
 fn open_real(opts: &Options) -> Result<Box<dyn Client>, String> {
+    use std::sync::Arc;
     let _rt = crate::exec::enter();
-    Err(format!(
-        "the real backend is not part of this build yet (data dir would be {}).\n\
-         Use --fake for the demo backend, e.g. `passreach --fake shell`.",
-        opts.data_dir().display()
-    ))
+    let dir = opts.data_dir();
+    crate::native::private_dir(&dir)
+        .map_err(|e| format!("cannot create data dir {}: {e}", dir.display()))?;
+    let store = pr_store::SqliteStore::open(&dir.join("client.sqlite3"))
+        .map_err(|e| format!("cannot open the local store in {}: {e:?}", dir.display()))?;
+    let http = Arc::new(pr_sync::native::HyperHttp::new());
+    let platform = Arc::new(crate::native::NativePlatform::new(&dir));
+    let client = pr_client::real::RealClient::with_storage(http, Arc::new(store), platform);
+    crate::exec::block_on(client.load())
+        .map_err(|e| format!("cannot load the stored account (is the server running?): {e:?}"))?;
+    Ok(Box::new(client))
 }

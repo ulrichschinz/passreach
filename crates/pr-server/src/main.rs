@@ -223,6 +223,10 @@ fn run(args: Args) -> Result<(), String> {
             let token = server.add_invite(None);
             server.persist_now();
             println!("invite     {}", hex(&token));
+            println!(
+                "link       {}",
+                invite_link(&server.base_url(), &server.server_id(), &token)
+            );
         }
         if args.test_control {
             println!(
@@ -234,6 +238,24 @@ fn run(args: Args) -> Result<(), String> {
         server.run_until_ctrl_c().await;
         Ok(())
     })
+}
+
+/// The invitation link clients take (`spec/protocol.md` §9.3), same
+/// format as `pr_client::real::invite_link`.
+fn invite_link(base_url: &str, server_id: &[u8; 32], token: &[u8; 32]) -> String {
+    let mut u = String::new();
+    for b in base_url.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
+            u.push(char::from(b));
+        } else {
+            u.push_str(&format!("%{b:02X}"));
+        }
+    }
+    format!(
+        "passreach:invite?u={u}&f={}&t={}",
+        pr_account::base32_encode(server_id),
+        pr_account::base32_encode(token)
+    )
 }
 
 fn main() -> ExitCode {

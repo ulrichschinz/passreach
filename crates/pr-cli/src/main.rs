@@ -13,6 +13,7 @@ mod args;
 mod backend;
 mod cmd;
 mod exec;
+mod native;
 mod term;
 
 use std::process::ExitCode;
@@ -221,6 +222,17 @@ fn run() -> R<ExitCode> {
         out: &mut stdout,
     };
     dispatch(&mut ctx, &args)?;
+    // Sprint alpha: the real client keeps vault replicas only in memory, so
+    // a one-shot change must reach the server before the process ends.
+    if !opts.use_fake()
+        && matches!(command, "add" | "edit" | "rm")
+        && let Err(e) = exec::block_on(client.sync().now())
+    {
+        eprintln!(
+            "warning: the change could not be synced yet and is lost when this process ends: {e:?}"
+        );
+        return Ok(ExitCode::FAILURE);
+    }
     Ok(ExitCode::SUCCESS)
 }
 

@@ -56,6 +56,10 @@ pub fn init_language(explicit: Option<&str>) {
 
 /// The user text of an error (English or German), with its stable code.
 fn client_err(e: &ClientError) -> String {
+    // Alpha diagnostics: the error's developer detail (no secrets).
+    if std::env::var_os("PASSREACH_DEBUG").is_some() {
+        eprintln!("debug: {e:?}");
+    }
     let l10n = L10N.get_or_init(|| pr_i18n::Localizer::new(pr_i18n::Locale::En));
     let text = e.message().and_then(|msg| {
         let mut args = pr_i18n::FluentArgs::new();
