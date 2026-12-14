@@ -1271,6 +1271,10 @@ fn add_typed(ctx: &mut Ctx<'_>, args: &Args, t: &str, name: String) -> R<()> {
         };
         let value = if let Some(v) = from_file {
             v
+        } else if key_file.is_some() && pos.is_none() {
+            // `--key-file` asks nothing: fields not in the file or a
+            // `--field` stay empty (the same in the CLI session agent).
+            SecretString::new("")
         } else if tf.sensitive {
             if pos.is_some() {
                 return Err(format!(
