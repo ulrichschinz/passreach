@@ -69,9 +69,13 @@ export function manifest(browser, version) {
     browser_specific_settings: {
       gecko: {
         id: "passreach@passreach",
-        strict_min_version: "128.0",
+        // 140 (ESR): data_collection_permissions, MV3 module event pages.
+        strict_min_version: "140.0",
         data_collection_permissions: { required: ["none"] },
       },
+      // Firefox for Android is a later stage (04 §6.4); its first version
+      // with data_collection_permissions is 142.
+      gecko_android: { strict_min_version: "142.0" },
     },
   };
 }
