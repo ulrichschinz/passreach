@@ -2,7 +2,7 @@
 
 Status: research only, nothing built. Date of analysis: 2026-12-10.
 
-**Evidence basis.** Repo paths are relative to `/private/tmp/claude-501/s/258708347706/scratchpad/repos/`.
+**Evidence basis.** Repo paths are relative to `<clones>/`.
 `clients` is at commit `1c961055` (2026-12-10), manifest version `2026.11.1`; the latest published browser
 release is `browser-v2026.11.0` (2026-11-19, https://github.com/bitwarden/clients/releases/tag/browser-v2026.11.0).
 Where docs and code disagree, code wins; the `contributing-docs` autofill deep-dive is partly stale (it still

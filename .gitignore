@@ -7,7 +7,8 @@ dist/
 !/design/dist/
 *.wasm.tmp
 .DS_Store
-.claude/worktrees/
+# Local agent tooling and worktrees (machine-specific; never published).
+.claude/
 /fuzz/artifacts/
 coverage/
 test-results/

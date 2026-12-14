@@ -12,7 +12,7 @@ Research date: 2026-12-10. Read-only analysis for the PassReach architecture wor
 | `contributing-docs/` | `7301c4b3` | 2026-12-09 |
 | `clients/`, `sdk-internal/`, `android/` (used in the verification pass) | `1c96105`, `9bfc92f`, `b620cf4` | 2026-12-09/10 |
 
-All paths are relative to `/private/tmp/claude-501/s/258708347706/scratchpad/repos/`. Clones are shallow, so there is no history: "new in 2025-2026" is inferred from migration dates, ADR dates, feature-flag names and comparison with what the older docs describe.
+All paths are relative to `<clones>/`. Clones are shallow, so there is no history: "new in 2025-2026" is inferred from migration dates, ADR dates, feature-flag names and comparison with what the older docs describe.
 
 Evidence markers: a path means I read it. The verification pass of 2026-12-10 replaced every former **UNVERIFIED** marker in place with ✔ verified (source), ✘ corrected (what is true, source) or ⚠ still unverified (what was tried); the summary table is the last section. Where docs and code disagree I follow the code and say so (collected in section 12).
 
