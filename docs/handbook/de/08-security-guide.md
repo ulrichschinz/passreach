@@ -94,11 +94,12 @@ nur ein anderes, noch entsperrtes Gerät des Kontos.
 
 ## Wenn ein Gerät verloren geht
 
-Der Entwurf hat einen Assistenten zum Widerrufen: Er entfernt das verlorene
-Gerät aus dem Konto, fragt, ob es beim Verlust entsperrt war, und wechselt die
-Schlüssel, damit das Gerät künftige Daten nicht lesen kann. **Geräte
-widerrufen und Schlüsselrotation gibt es in der Alpha nicht** (geplant; siehe
-[Roadmap](../../../ROADMAP.md)).
+Widerrufe es von einem anderen Gerät (Erweiterung: **Geräte → Gerät
+widerrufen**; CLI: `passreach devices revoke <gerät>`). War es beim Verlust
+vielleicht entsperrt, gib das an: Die Schlüssel werden rotiert, damit das
+Gerät ab dann geschriebene Daten nicht lesen kann, und du erhältst ein neues
+Notfallkit (siehe [Schlüsselrotation](07-sync-and-devices.md#schlüsselrotation)).
+Ändere danach die aufgelisteten Passwörter: Das Gerät konnte sie lesen.
 
 Was ein verlorenes Alpha-Gerät preisgibt:
 

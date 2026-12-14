@@ -143,12 +143,44 @@ nicht erreichbar ist).
 Geräts; CLI: `passreach devices revoke <gerät>`) braucht das
 Master-Passwort, keine PIN und keinen Passkey (ADR 0126). Es signiert ein
 `device_revoke` in die Kontokette; der Server weist das Gerät danach ab, und
-es verliert den Zugang bei seinem nächsten Sync. In dieser Version geht nur
-**„es war sicher gesperrt“**: War das Gerät vielleicht entsperrt, müssen die
-Schlüssel rotiert werden, und das kann der echte Client noch nicht; er
-lehnt ab und ändert nichts. Ist ein Wiederherstellungscode eingerichtet und
+es verliert den Zugang bei seinem nächsten Sync. War das Gerät **sicher
+gesperrt**, ist das alles. War es **vielleicht entsperrt**, werden zusätzlich
+die Kontoschlüssel rotiert (siehe unten), damit das Gerät nichts mehr lesen
+kann, was ab jetzt geschrieben wird; danach siehst du die Logins, deren
+Passwörter es lesen konnte, um sie auf ihren Seiten zu ändern. Ist ein Wiederherstellungscode eingerichtet und
 wurde er je auf dem widerrufenen Gerät eingegeben, ersetze ihn (siehe
 [Kapitel 8](08-security-guide.md#wenn-ein-gerät-verloren-geht)).
+
+### Schlüsselrotation
+
+Eine Schlüsselrotation ersetzt die Kontoschlüssel: nach einem verlorenen
+oder gestohlenen Gerät, das vielleicht entsperrt war (sie beginnt mit dem
+Widerruf), oder wann immer du willst (Erweiterung: **Einstellungen →
+Sicherheit → Schlüsselrotation → Schlüssel rotieren**; CLI:
+`passreach rotate`). Sie braucht das Master-Passwort und dann:
+
+1. schreibt neue Kontoschlüssel, einen neuen Account Secret Key und die
+   Liste der verbleibenden Geräte in die Kontokette, in einem Schritt auf
+   dem Server;
+2. verschlüsselt auf diesem Gerät jeden Eintrag unter den neuen Schlüsseln
+   neu;
+3. zeigt das **neue Notfallkit**. Drucke oder speichere es und vernichte
+   danach das alte Kit: Es öffnet dein Konto nicht mehr. Auch ein
+   Wiederherstellungscode wird ungültig.
+4. Sobald du bestätigst, dass das neue Kit gedruckt oder gespeichert ist
+   (**Neues Kit gedruckt oder gespeichert**; CLI: die Frage beantworten oder
+   später `passreach rotate confirm-kit`), ist die Rotation abgeschlossen.
+   Bis dahin erinnert die Erweiterung in den Einstellungen daran, und
+   `passreach rotate status` meldet sie als offen.
+
+Deine verbleibenden Geräte erhalten die neuen Schlüssel bei ihrem nächsten
+Sync, geprüft gegen die signierte Kette, und arbeiten ohne neues Koppeln
+weiter. In dieser Version muss ein Gerät dafür **entsperrt** sein (bzw.
+entsperrt synchronisieren): Ein Gerät, das während der ganzen Rotation
+gesperrt war, etwa eine CLI ohne laufende Sitzung, öffnet sich danach nicht
+mehr mit dem Master-Passwort; melde es mit dem neuen Notfallkit neu an
+(`passreach login` oder die Anmeldung der Erweiterung mit dem Kit-Link). Das
+widerrufene Gerät weist der Server ab der Rotation ab.
 
 ## Konflikte
 

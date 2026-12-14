@@ -56,9 +56,14 @@ Account
                                   pairing link (asks for it if no file)
   devices                         the account's devices (name, platform, last seen)
   devices revoke <device> [--yes] remove a device (name, id or id prefix);
-                                  needs the master password; only for a
-                                  device that was surely locked (no key
-                                  rotation in this build yet)
+                                  needs the master password; a device that
+                                  may have been unlocked gets a key rotation
+                                  (--yes: it was surely locked, no rotation)
+  rotate [--yes] [--out PATH]     rotate the account keys (lost device, or
+                                  on demand): re-encrypts the vault, shows
+                                  the new emergency kit (--out: as a file)
+  rotate status                   whether a key rotation waits for its kit
+  rotate confirm-kit              the new kit is printed or saved: finish
   unlock                          start a CLI session (15 min idle): read
                                   commands then need no password
   lock                            end the session / lock the vault
@@ -325,9 +330,10 @@ Server es zuletzt gesehen hat und welches dieses Gerät oder widerrufen ist. `de
 anderes Gerät (Name, Id oder Id-Präfix mit mindestens 4 Ziffern): Es fragt,
 ob das Gerät sicher gesperrt war (`--yes` beantwortet das mit Ja), dann
 nach dem Master-Passwort. Das widerrufene Gerät verliert den Zugang bei
-seinem nächsten Sync. Ein vielleicht entsperrtes Gerät braucht eine
-Schlüsselrotation, die dieser Build noch nicht kann: Der Befehl lehnt ab und
-ändert nichts. Siehe [Kapitel 7](07-sync-and-devices.md#deine-geräteliste).
+seinem nächsten Sync. Antwortest du, dass es vielleicht entsperrt war, werden
+zusätzlich die Kontoschlüssel rotiert (wie bei `passreach rotate`, unten):
+Das neue Notfallkit wird gezeigt und du bestätigst es; danach werden die
+Logins aufgelistet, die das Gerät lesen konnte. Siehe [Kapitel 7](07-sync-and-devices.md#deine-geräteliste).
 
 ### recovery-code
 
@@ -373,6 +379,25 @@ gefragt hat. Mit `--out` schreibt es das Kit stattdessen als Textdatei, die
 nur du lesen kannst (Modus 600); eine vorhandene Datei wird nie
 überschrieben. Drucke sie aus und lösche dann die Datei: Sie enthält deinen
 Account Secret Key.
+
+### rotate (Alias: rotate-keys)
+
+```
+passreach rotate [--yes] [--out PATH]
+passreach rotate status
+passreach rotate confirm-kit [--yes]
+```
+
+Rotiert die Kontoschlüssel (nach einem verlorenen Gerät oder auf Wunsch):
+fragt zuerst (`--yes` überspringt die Fragen), dann nach dem Master-Passwort;
+verschlüsselt jeden Eintrag neu, zeigt das neue Notfallkit (mit `--out` als
+Datei mit Modus 600) und fragt, ob es gedruckt oder gespeichert ist. Ja
+schließt die Rotation ab; Nein lässt sie offen bis
+`passreach rotate confirm-kit`. Vernichte das alte Kit: Es öffnet das Konto
+nicht mehr, und ein Wiederherstellungscode wird ungültig. `status` meldet,
+ob eine Rotation offen ist und wie viele Einträge neu verschlüsselt sind.
+Andere Geräte übernehmen die neuen Schlüssel bei ihrem nächsten entsperrten
+Sync; siehe [Kapitel 7](07-sync-and-devices.md#schlüsselrotation).
 
 ### recover
 

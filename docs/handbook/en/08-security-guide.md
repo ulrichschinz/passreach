@@ -90,11 +90,12 @@ another device of the account that is still unlocked.
 
 ## If a device is lost
 
-The design has a revoke assistant: it removes the lost device from the
-account, asks whether it was unlocked when lost, and rotates the keys so that
-the device cannot read future data. **Revoking devices and key rotation are
-not available in the alpha** (planned; see the
-[roadmap](../../../ROADMAP.md)).
+Revoke it from another device (extension: **Devices → Revoke device**; CLI:
+`passreach devices revoke <device>`). If it may have been unlocked when
+lost, answer so: the keys are rotated, so the device cannot read data
+written from then on, and you get a new emergency kit (see
+[key rotation](07-sync-and-devices.md#key-rotation)). Change the passwords
+listed afterwards: the device could have read them.
 
 What a lost alpha device exposes:
 
