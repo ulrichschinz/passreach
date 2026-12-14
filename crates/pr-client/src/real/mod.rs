@@ -39,6 +39,7 @@ mod devices;
 mod extras;
 mod items;
 mod pairing;
+mod passkeys;
 mod persist;
 mod stubs;
 

@@ -97,17 +97,18 @@ impl PendingSaves for RealClient {
 
 impl Passkeys for RealClient {
     fn list(&self, rp_id: &str, origin: Origin) -> ApiFuture<'_, Vec<PasskeyCandidate>> {
-        unsup("Passkeys::list")
+        let r = self.passkeys_list_impl(rp_id, &origin);
+        Box::pin(async move { r })
     }
     fn create(
         &self,
         request: PasskeyCreateRequest,
         origin: Origin,
     ) -> ApiFuture<'_, PasskeyCreated> {
-        unsup("Passkeys::create")
+        Box::pin(self.passkeys_create_impl(request, origin))
     }
     fn get(&self, request: PasskeyGetRequest, origin: Origin) -> ApiFuture<'_, PasskeyAssertion> {
-        unsup("Passkeys::get")
+        Box::pin(self.passkeys_get_impl(request, origin))
     }
 }
 

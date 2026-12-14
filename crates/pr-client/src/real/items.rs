@@ -209,14 +209,25 @@ pub(super) fn view(id: &[u8; 16], revision: u64, b: &ItemBody) -> ItemView {
             })
             .collect(),
         attachments: Vec::new(),
-        passkeys: Vec::new(),
+        passkeys: b
+            .passkeys
+            .as_deref()
+            .unwrap_or_default()
+            .iter()
+            .map(|p| PasskeyView {
+                credential_id: pr_vault::passkey::base64url(p.credential_id.expose()),
+                rp_id: p.rp_id.expose().to_owned(),
+                user_name: p.user_name.expose().to_owned(),
+                created_at: p.created_at,
+            })
+            .collect(),
         conflicts: Vec::new(),
         sigil_override: None,
         created_at: b.created_at,
     }
 }
 
-fn random_field_id() -> ClientResult<[u8; 8]> {
+pub(super) fn random_field_id() -> ClientResult<[u8; 8]> {
     let mut id = [0u8; 8];
     pr_crypto::random_bytes(&mut id).map_err(internal)?;
     Ok(id)
@@ -350,7 +361,7 @@ fn search_text(b: &ItemBody) -> String {
     s
 }
 
-fn get_body(r: &Replica, id: &ItemId) -> ClientResult<(u64, ItemBody)> {
+pub(super) fn get_body(r: &Replica, id: &ItemId) -> ClientResult<(u64, ItemBody)> {
     let key = id.to_bytes();
     let body = r
         .current(&key)
@@ -364,11 +375,17 @@ fn get_body(r: &Replica, id: &ItemId) -> ClientResult<(u64, ItemBody)> {
 }
 
 impl RealClient {
-    fn read_items<T>(&self, f: impl FnOnce(&Replica) -> ClientResult<T>) -> ClientResult<T> {
+    pub(super) fn read_items<T>(
+        &self,
+        f: impl FnOnce(&Replica) -> ClientResult<T>,
+    ) -> ClientResult<T> {
         self.with_vaults(|v, _| f(&v.personal))
     }
 
-    fn write_items<T>(&self, f: impl FnOnce(&mut Replica) -> ClientResult<T>) -> ClientResult<T> {
+    pub(super) fn write_items<T>(
+        &self,
+        f: impl FnOnce(&mut Replica) -> ClientResult<T>,
+    ) -> ClientResult<T> {
         self.with_vaults(|v, _| f(&mut v.personal))
     }
 
@@ -400,7 +417,10 @@ fn ready<'a, T: crate::MaybeSend + 'a>(r: ClientResult<T>) -> ApiFuture<'a, T> {
 impl RealClient {
     /// A local change of the personal vault: reported as done only once the
     /// outbox is on disk (ADR 0680).
-    fn saved<'a, T: crate::MaybeSend + 'a>(&'a self, r: ClientResult<T>) -> ApiFuture<'a, T> {
+    pub(super) fn saved<'a, T: crate::MaybeSend + 'a>(
+        &'a self,
+        r: ClientResult<T>,
+    ) -> ApiFuture<'a, T> {
         Box::pin(async move {
             let v = r?;
             self.persist_outbox(true).await?;

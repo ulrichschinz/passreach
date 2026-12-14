@@ -985,3 +985,132 @@ async fn conflicting_edits_are_counted() {
     assert_eq!(st.conflicts, r.new_conflicts, "{st:?}");
     assert_eq!(st.status.conflicts, r.new_conflicts, "{st:?}");
 }
+
+/// C-11: register a passkey through the real client (new login), list it for
+/// the RP, sign an assertion and verify it like a relying party; UV only with
+/// a proof; wrong origins, unknown credentials and the trash fail closed.
+#[tokio::test(flavor = "multi_thread")]
+async fn passkeys_register_list_and_sign() {
+    use pr_client::{
+        AccessProof, Origin, PasskeyCreateRequest, PasskeyGetRequest, UserVerification,
+    };
+    use pr_vault::passkey;
+    let mut cfg = Config::default();
+    cfg.listen = "127.0.0.1:0".parse().unwrap();
+    cfg.signer = Some(RealSigner::new());
+    let mock = MockServer::start(cfg).await.unwrap();
+    let token = mock.add_invite(None);
+    let link = invite_link(&mock.base_url(), &mock.server_id(), &token);
+    let a = RealClient::new(Arc::new(HyperHttp::new()));
+    a.onboarding()
+        .create_account(&link, SecretString::from(PW), device("laptop"))
+        .await
+        .expect("create account");
+
+    let origin = Origin::new("https", "login.example.com", None).unwrap();
+    let created = a
+        .passkeys()
+        .create(
+            PasskeyCreateRequest {
+                rp_id: "example.com".into(),
+                rp_name: "Example".into(),
+                user_name: "erin".into(),
+                user_handle: vec![9; 16],
+                challenge: b"register-challenge".to_vec(),
+                item_id: None,
+                user_verification: UserVerification::Preferred,
+                proof: None,
+            },
+            origin.clone(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        created.authenticator_data[32] & 0x05,
+        0x01,
+        "UP without proof, no UV"
+    );
+    let item = a.vault().get(created.item_id.clone()).await.unwrap();
+    assert_eq!(item.summary.name, "Example");
+    assert_eq!(item.passkeys.len(), 1);
+
+    let list = a
+        .passkeys()
+        .list("example.com", origin.clone())
+        .await
+        .unwrap();
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].credential_id, created.credential_id);
+    assert_eq!(list[0].user_name, "erin");
+    let evil = Origin::new("https", "example.com.evil.test", None).unwrap();
+    assert!(
+        a.passkeys()
+            .list("example.com", evil.clone())
+            .await
+            .is_err()
+    );
+    let plain = Origin::new("http", "example.com", None).unwrap();
+    assert!(a.passkeys().list("example.com", plain).await.is_err());
+
+    let get = |proof: Option<AccessProof>, uv: UserVerification| PasskeyGetRequest {
+        rp_id: "example.com".into(),
+        challenge: b"login-challenge".to_vec(),
+        credential_id: created.credential_id.clone(),
+        user_verification: uv,
+        proof,
+    };
+    // Required without a proof: refused.
+    assert!(matches!(
+        a.passkeys()
+            .get(get(None, UserVerification::Required), origin.clone())
+            .await,
+        Err(pr_client::ClientError::RepromptRequired)
+    ));
+    let assertion = a
+        .passkeys()
+        .get(
+            get(
+                Some(AccessProof::Password(SecretString::from(PW))),
+                UserVerification::Required,
+            ),
+            origin.clone(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(assertion.user_handle, vec![9; 16]);
+    assert_eq!(
+        assertion.authenticator_data[32] & 0x05,
+        0x05,
+        "UP and UV with proof"
+    );
+
+    // Verify as the RP: COSE key from registration, client data rebuilt.
+    let cose = &created.public_key;
+    let mut sec1 = vec![0x04];
+    sec1.extend_from_slice(&cose[10..42]);
+    sec1.extend_from_slice(&cose[45..77]);
+    let cdj =
+        passkey::client_data_json(false, b"login-challenge", "https://login.example.com").unwrap();
+    let mut msg = assertion.authenticator_data.clone();
+    msg.extend_from_slice(&pr_crypto::webauthn::sha256(&cdj));
+    pr_crypto::webauthn::es256_verify(&sec1, &msg, &assertion.signature).expect("RP verifies");
+
+    // Unknown credential and an item in the trash fail closed.
+    let mut unknown = get(None, UserVerification::Preferred);
+    unknown.credential_id = passkey::base64url(&[1; 32]);
+    assert!(a.passkeys().get(unknown, origin.clone()).await.is_err());
+    a.vault().trash(created.item_id.clone()).await.unwrap();
+    assert!(
+        a.passkeys()
+            .get(get(None, UserVerification::Preferred), origin.clone())
+            .await
+            .is_err()
+    );
+    assert!(
+        a.passkeys()
+            .list("example.com", origin)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
