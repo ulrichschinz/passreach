@@ -1,0 +1,111 @@
+// SPDX-FileCopyrightText: PassReach contributors
+// SPDX-License-Identifier: MPL-2.0
+
+/// <reference types="node" />
+
+// End-to-end check of the basic fill (E-05 sprint cut) in Chromium with the
+// built extension against the T-03 pages (tests/sites, ports 47080/47443).
+// Usage (after `node build/build.mjs`): node tests/manual/fill-e2e.mjs
+//
+// Automation cannot click the toolbar button, so activeTab is never
+// granted here; the script loads a COPY of target/extension-chromium with
+// host permissions for *.test added. The shipped manifest has none.
+// The demo items are saved for port 443, the test pages run on 47443, so
+// for the background every page is Unrelated: the script checks that a
+// plain fill is refused ("needsConfirm") and that the confirmed fill
+// (the popup's warning path) writes the right fields.
+
+import { spawn } from "node:child_process";
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium } from "@playwright/test";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const repo = resolve(here, "../../../..");
+const build = join(repo, "target", "extension-chromium");
+const work = mkdtempSync(join(tmpdir(), "pr-fill-e2e-"));
+const ext = join(work, "ext");
+cpSync(build, ext, { recursive: true });
+const manifest = JSON.parse(readFileSync(join(ext, "manifest.json"), "utf8"));
+manifest.host_permissions = ["https://*.test/*", "http://*.test/*"];
+writeFileSync(join(ext, "manifest.json"), JSON.stringify(manifest, null, 2));
+
+// The T-03 pages with a top-frame fill case of a hit that writes only a
+// username and/or a password (the same selection as tests/fill-detect.spec.ts).
+const sites = join(repo, "tests/sites/hosts");
+const PAGES = [];
+for (const host of readdirSync(sites)) {
+  for (const name of readdirSync(join(sites, host))) {
+    if (!name.endsWith(".json")) continue;
+    const e = JSON.parse(readFileSync(join(sites, host, name), "utf8"));
+    if (e.kind !== "form" || e.render !== "static" || e.fields === undefined) continue;
+    if (e.fields.some((f) => (f.frame ?? "top") !== "top" || f.shadow !== undefined)) continue;
+    const fc = e.fill?.find((c) => c.outcome === "fill" && c.level === "hit" && (c.frame ?? "top") === "top" && c.carried !== true);
+    if (fc?.values === undefined) continue;
+    const kinds = Object.values(fc.values);
+    if (kinds.length === 0 || !kinds.every((k) => k === "username" || k === "password")) continue;
+    PAGES.push({ url: e.served.origin + e.served.path, fields: e.fields, values: fc.values });
+  }
+}
+
+const server = spawn(process.execPath, [join(repo, "tests/sites/serve.mjs")], { stdio: ["ignore", "pipe", "inherit"] });
+await new Promise((ok) => {
+  server.stdout.on("data", (d) => {
+    if (/47443/.test(String(d))) ok(undefined);
+  });
+  setTimeout(ok, 4000);
+});
+
+const context = await chromium.launchPersistentContext(join(work, "profile"), {
+  headless: true,
+  channel: "chromium",
+  args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, "--host-resolver-rules=MAP *.test 127.0.0.1", "--ignore-certificate-errors"],
+});
+let failures = 0;
+try {
+  const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
+  const base = /^chrome-extension:\/\/[a-p]{32}/.exec(worker.url())[0];
+  const send = (page, kind, params) => page.evaluate(([k, p]) => chrome.runtime.sendMessage({ v: 1, kind: k, params: p }), [kind, params]);
+
+  const vault = await context.newPage();
+  await vault.goto(`${base}/vault.html`);
+  console.log("demo.reset", JSON.stringify(await send(vault, "demo.reset", { scenario: "unlocked", extraItems: 0 })).slice(0, 80));
+  const popup = await context.newPage();
+  await popup.goto(`${base}/popup.html`);
+  const found = await send(popup, "vault.search", { query: "Forum" });
+  const bank = found.value.find((x) => x.name === "Forum");
+  const detail = await send(popup, "vault.get", { id: bank.id });
+  const field = (k) => detail.value.item.fields.find((f) => f.kind === k);
+  const userField = field("username");
+  const username = userField.value.kind === "plain" ? userField.value.value : (await send(popup, "vault.reveal", { handle: userField.value.handle })).value;
+  const password = (await send(popup, "vault.reveal", { handle: field("password").value.handle })).value;
+
+  const site = await context.newPage();
+  for (const { url, fields, values } of PAGES) {
+    const resp = await site.goto(url).catch(() => null);
+    if (resp === null || !resp.ok()) {
+      console.log(`SKIP ${url} (not served)`);
+      continue;
+    }
+    await site.bringToFront();
+    const plain = await send(popup, "fill.item", { id: bank.id, confirm: "none" });
+    const confirmed = await send(popup, "fill.item", { id: bank.id, confirm: "unrelated" });
+    let right = true;
+    for (const f of fields) {
+      const v = await site.locator(f.css).first().inputValue().catch(() => "");
+      const want = values[f.id] === "username" ? username : values[f.id] === "password" ? password : undefined;
+      if (want !== undefined ? v !== want : v === username || v === password) right = false;
+    }
+    const ok = plain.value?.outcome === "needsConfirm" && confirmed.value?.outcome === "filled" && right;
+    if (!ok) failures += 1;
+    console.log(`${ok ? "OK  " : "FAIL"} ${url} plain=${plain.value?.outcome ?? JSON.stringify(plain)} confirmed=${confirmed.value?.outcome ?? JSON.stringify(confirmed)} fields=${right ? "right" : "WRONG"}`);
+  }
+} finally {
+  await context.close();
+  server.kill();
+  rmSync(work, { recursive: true, force: true });
+}
+console.log(failures === 0 ? "fill-e2e: all OK" : `fill-e2e: ${String(failures)} failed`);
+process.exit(failures === 0 ? 0 : 1);

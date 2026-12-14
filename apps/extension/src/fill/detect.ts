@@ -18,6 +18,7 @@ const TEXTLIKE = new Set(["text", "email", "tel", ""]);
 const USER_HINT = /user|e-?mail|login|account|konto|benutzer|kennung|anmelde|nutzer|identifier|\bid\b|kunden/i;
 const NOT_USER_HINT = /search|suche|query|\bq\b|otp|one-?time|code|tan\b|captcha|coupon|gutschein|plz|zip|phone-?verif|vorname|nachname|first|last|name-?given|family|street|strasse|city|stadt/i;
 const NEW_PW_HINT = /new|neu|confirm|repeat|wiederhol|bestätig|again|register|signup|create/i;
+const CURRENT_PW_HINT = /\bold|^old|alt(es)?\b|bisher|current|aktuell|\bcur|existing|derzeit/i;
 
 /** Whether the user can see and edit this input. */
 export function usable(el: HTMLInputElement): boolean {
@@ -51,14 +52,26 @@ function isOneTimeCode(el: HTMLInputElement): boolean {
 }
 
 function isPasswordField(el: HTMLInputElement): boolean {
-  return el.type === "password" && !isOneTimeCode(el) && !/cvv|cvc|pin\b|tan\b/i.test(`${el.name} ${el.id}`);
+  if (el.type !== "password" || /cvv|cvc|\btan\b/i.test(`${el.name} ${el.id}`)) return false;
+  // A one-time code in a password box is short; pages also misuse the
+  // token on real password fields, so the token alone does not exclude.
+  if (isOneTimeCode(el) && el.maxLength > 0 && el.maxLength <= 8) return false;
+  return true;
+}
+
+function pwHints(el: HTMLInputElement): string {
+  return hints(el);
 }
 
 function isNewPassword(el: HTMLInputElement): boolean {
+  // What the field says it asks for beats the autocomplete token, which
+  // pages get wrong (old and new swapped) more often than their labels.
+  const h = pwHints(el);
+  if (CURRENT_PW_HINT.test(h)) return false;
+  if (NEW_PW_HINT.test(h)) return true;
   const ac = autocompleteTokens(el);
   if (ac.includes("current-password")) return false;
-  if (ac.includes("new-password")) return true;
-  return NEW_PW_HINT.test(`${el.name} ${el.id} ${el.getAttribute("placeholder") ?? ""}`);
+  return ac.includes("new-password");
 }
 
 function userScore(el: HTMLInputElement): number {
@@ -108,7 +121,11 @@ export function detect(doc: Document): LoginFields {
     // fields (sign-up) still gets the first one, the user asked to fill.
     const current = passwords.filter((p) => !isNewPassword(p));
     const password = current[0] ?? passwords[0];
-    return { username: password === undefined ? undefined : usernameFor(password, doc), password };
+    if (password === undefined) return { username: undefined, password: undefined };
+    // Several password fields in the form: a change-password or profile
+    // form. Only the current password is filled, never a name field there.
+    const siblings = passwords.filter((p) => p.form === password.form);
+    return { username: siblings.length > 1 ? undefined : usernameFor(password, doc), password };
   }
   // Step one of a two-step login: one username-like field, no password.
   let best: HTMLInputElement | undefined;
