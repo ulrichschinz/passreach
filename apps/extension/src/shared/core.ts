@@ -13,6 +13,7 @@ export type {
   Connection,
   Device,
   PairingOffer,
+  PairingSession,
   PairingStatus,
   DiagResult,
   DiagStep,

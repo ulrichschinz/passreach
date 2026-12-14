@@ -426,6 +426,16 @@ export function createHandlers(ctx: Context): Handlers {
       status(c().status());
       return kit;
     },
+    "setup.pair": async ({ link }) => {
+      const browser = navigator.userAgent.includes("Firefox/") ? "firefox" : "chromium";
+      return c().pairAsNewDevice(link, { name: browser === "firefox" ? "Firefox" : "Chromium", platform: browser });
+    },
+    "setup.confirmPair": async ({ id, matches }) => {
+      const next = await c().confirmPairing(id, matches);
+      if (matches) await ctx.core.noteAccount();
+      status(c().status());
+      return next;
+    },
     "setup.kitStored": async () => {
       await c().confirmKitStored();
       return null;
