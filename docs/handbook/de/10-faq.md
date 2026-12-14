@@ -24,7 +24,7 @@ entsperrt, holt den Tresor vom Server und vergisst ihn am Ende. Mit
 ### Warum muss der Server mit `--no-rate-limits` laufen?
 
 Weil sich jeder einzelne CLI-Befehl neu anmeldet, ist die Standardgrenze für
-Anmeldungen (10 pro Minute) nach ein paar Befehlen erreicht.
+Anmeldeanfragen (10 pro Minute, etwa fünf Befehle) nach ein paar Befehlen erreicht.
 `--no-rate-limits` ist ein Notbehelf für lokale Tests; `passreach shell`
 vermeidet das Problem ebenfalls ([Kapitel 3](03-server.md#ratenbegrenzung)).
 

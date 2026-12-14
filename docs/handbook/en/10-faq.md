@@ -21,7 +21,7 @@ fetches the vault from the server and forgets it when it ends. Use
 ### Why must the server run with `--no-rate-limits`?
 
 Because every one-shot CLI command signs in again, the default sign-in limit
-(10 per minute) is reached after a few commands. `--no-rate-limits` is a
+(10 auth requests per minute, about five commands) is reached after a few commands. `--no-rate-limits` is a
 local-testing workaround; `passreach shell` avoids it too
 ([chapter 3](03-server.md#rate-limits)).
 

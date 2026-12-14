@@ -11,7 +11,7 @@
 ```sh
 export PATH="/opt/homebrew/opt/rustup/bin:$HOME/.cargo/bin:/opt/homebrew/bin:$PATH"
 export RUSTC_WRAPPER=sccache CARGO_INCREMENTAL=0
-cd <repo>                 # Ihr Klon des Repositorys
+cd <repo>                 # dein Klon des Repositorys
 cargo build --release -p pr-server -p pr-cli   # passreachd und passreach
 ```
 
