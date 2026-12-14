@@ -547,7 +547,13 @@ fn l02_conflicts_log_recovery_doctor() {
     let log: serde_json::Value =
         serde_json::from_str(&run(&fake, "security-log --json").unwrap()).unwrap();
     assert!(log.is_array(), "{log}");
-    assert!(run(&fake, "doctor https://vault.example --json").is_ok());
+    let d: serde_json::Value =
+        serde_json::from_str(&run(&fake, "doctor https://vault.ok.test --json").unwrap()).unwrap();
+    assert_eq!(d["problems"], 0, "{d}");
+    assert!(run(&fake, "doctor https://vault.ok.test").unwrap().contains("No problems found."));
+    // A-03: a failing step fails the command and names a remedy.
+    let e = run(&fake, "doctor https://refused.example").unwrap_err();
+    assert!(e.contains("1 problem"), "{e}");
     let e = run(&fake, "conflicts resolve x").unwrap_err();
     assert_eq!(crate::extra::exit_code(&e), 2, "{e}");
 }

@@ -1306,3 +1306,53 @@ async fn attachments_round_trip() {
     assert_eq!(view.attachments.len(), 1);
     assert!(a.vault().attachment(id.clone(), att.id).await.is_err());
 }
+
+/// A-03: the connection check before and after the account exists, and
+/// against an address where nothing listens.
+#[tokio::test(flavor = "multi_thread")]
+async fn connection_check_steps() {
+    use pr_client::{DiagOutcome, DiagStep};
+    let mut cfg = Config::default();
+    cfg.listen = "127.0.0.1:0".parse().unwrap();
+    cfg.signer = Some(RealSigner::new());
+    let mock = MockServer::start(cfg).await.unwrap();
+    let base = mock.base_url();
+    let http = Arc::new(HyperHttp::new());
+    let a = RealClient::new(http.clone());
+    let outcome = |r: &[pr_client::DiagResult], s: DiagStep| {
+        r.iter().find(|x| x.step == s).unwrap().outcome.clone()
+    };
+
+    // No account: reachable, signature self-check only.
+    let r = a.diagnostics().check_server(&base).await.unwrap();
+    assert_eq!(r.len(), 7);
+    assert_eq!(outcome(&r, DiagStep::Tcp), DiagOutcome::Ok);
+    assert_eq!(
+        outcome(&r, DiagStep::ServerIdentity),
+        DiagOutcome::NotObservable
+    );
+    assert_eq!(outcome(&r, DiagStep::Auth), DiagOutcome::NotObservable);
+
+    // Nothing listens: TCP fails, the rest is skipped.
+    let dead = {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        format!("http://{}", l.local_addr().unwrap())
+    };
+    let r = a.diagnostics().check_server(&dead).await.unwrap();
+    assert!(matches!(outcome(&r, DiagStep::Tcp), DiagOutcome::Failed { .. }));
+    assert_eq!(outcome(&r, DiagStep::ServerIdentity), DiagOutcome::Skipped);
+    assert!(a.diagnostics().check_server("ftp://x").await.is_err());
+
+    // With an account: pinned identity, session and vault state check.
+    let token = mock.add_invite(None);
+    let link = invite_link(&base, &mock.server_id(), &token);
+    a.onboarding()
+        .create_account(&link, SecretString::from(PW), device("laptop"))
+        .await
+        .expect("create account");
+    a.sync().now().await.expect("sync");
+    let r = a.diagnostics().check_server(&base).await.unwrap();
+    assert_eq!(outcome(&r, DiagStep::ServerIdentity), DiagOutcome::Ok, "{r:?}");
+    assert_eq!(outcome(&r, DiagStep::Auth), DiagOutcome::Ok, "{r:?}");
+    assert_eq!(outcome(&r, DiagStep::Vault), DiagOutcome::Ok, "{r:?}");
+}

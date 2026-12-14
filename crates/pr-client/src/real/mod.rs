@@ -37,6 +37,7 @@
 
 mod attach;
 mod devices;
+mod diagnose;
 mod extras;
 mod items;
 mod pairing;

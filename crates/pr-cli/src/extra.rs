@@ -645,35 +645,163 @@ pub fn conflicts(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     Ok(())
 }
 
-/// `doctor [<server-url>]`: checks the connection to a server step by step.
+/// What one connection step means, and what to do when it fails.
+fn doctor_step(step: pr_client::DiagStep) -> (&'static str, &'static str) {
+    use pr_client::DiagStep as S;
+    match step {
+        S::Dns => (
+            "name",
+            "check the host name in the URL; on a tailnet, is Tailscale up (tailscale status)?",
+        ),
+        S::Tcp => (
+            "connection",
+            "is passreachd running, and does `tailscale serve status` forward to it? \
+             On the server: passreach-admin --data DIR doctor",
+        ),
+        S::Tls => (
+            "secure connection",
+            "the certificate was refused; with tailscale serve, run `tailscale cert` on the server",
+        ),
+        S::PqKex => ("post-quantum key exchange", "nothing to do"),
+        S::ServerIdentity => (
+            "server identity",
+            "the server answered with another identity than the one this account trusts. \
+             Do not sign in; ask the server admin whether the server was replaced \
+             (passreach-admin server info shows its id)",
+        ),
+        S::Auth => (
+            "sign-in",
+            "unlock again (passreach unlock); if this device was removed, pair it again",
+        ),
+        S::Vault => (
+            "local vault",
+            "the local copy is damaged: export what you can, then set up this device again \
+             (passreach pair) to load a fresh copy from the server",
+        ),
+    }
+}
+
+/// Why a step was not checked, in words.
+fn doctor_not_observable(step: pr_client::DiagStep, has_account: bool) -> &'static str {
+    use pr_client::DiagStep as S;
+    match step {
+        S::Tls => "not used (plain http on this computer only)",
+        S::PqKex => "not visible to this client",
+        S::ServerIdentity => {
+            "no account trusts this server yet; it signs its answers consistently \
+             (compare its fingerprint with the invitation)"
+        }
+        S::Auth if has_account => "not signed in now (locked)",
+        S::Vault if has_account => "locked; unlock to check the local copy",
+        _ => "only checked for the server of your account",
+    }
+}
+
+/// `doctor [<server-url>]`: checks the connection to a server step by step
+/// and this device's local state; every problem names its remedy.
 pub fn doctor(ctx: &mut Ctx<'_>, args: &Args, configured: Option<String>) -> R<()> {
+    use pr_client::DiagOutcome as O;
     args.allow(&[], &[])?;
+    let status = ctx.client.status();
+    let account_url = status
+        .account
+        .as_ref()
+        .and_then(|a| a.server_urls.first().cloned());
+    let has_account = status.account.is_some();
     let url = match args.arg(0) {
         Some(u) => u.to_owned(),
-        None => ctx
-            .client
-            .status()
-            .account
-            .and_then(|a| a.server_urls.first().cloned())
-            .or(configured)
-            .ok_or("usage: passreach doctor <server-url> (or set one: passreach config set server URL)")?,
+        None => account_url.or(configured).ok_or(
+            "usage: passreach doctor <server-url> (or set one: passreach config set server URL)",
+        )?,
     };
     let results = api(ctx.client.diagnostics().check_server(&url))?;
+    let failed = results
+        .iter()
+        .filter(|r| matches!(r.outcome, O::Failed { .. }))
+        .count();
     if args.flag("json") {
-        let v = Value::Array(
-            results
-                .iter()
-                .map(|r| json!({"step": format!("{:?}", r.step), "outcome": format!("{:?}", r.outcome)}))
-                .collect(),
-        );
+        let v = json!({
+            "server": url,
+            "account": has_account,
+            "unlocked": status.is_unlocked(),
+            "pending_writes": status.pending_writes,
+            "conflicts": status.conflicts,
+            "steps": results.iter().map(|r| {
+                let (outcome, error) = match &r.outcome {
+                    O::Ok => ("ok", None),
+                    O::Failed { error } => ("failed", Some(error.code())),
+                    O::Skipped => ("skipped", None),
+                    O::NotObservable => ("not_checked", None),
+                };
+                json!({
+                    "step": format!("{:?}", r.step),
+                    "outcome": outcome,
+                    "error": error,
+                    "remedy": error.map(|_| doctor_step(r.step).1),
+                })
+            }).collect::<Vec<_>>(),
+            "problems": failed,
+        });
         print_json(ctx, &v);
-        return Ok(());
+        return if failed == 0 {
+            Ok(())
+        } else {
+            Err(format!("doctor found {failed} problem(s)"))
+        };
     }
     say!(ctx, "Checking {url}");
     for r in &results {
-        say!(ctx, "  {:?}: {:?}", r.step, r.outcome);
+        let (label, remedy) = doctor_step(r.step);
+        match &r.outcome {
+            O::Ok => {
+                say!(ctx, "  ok       {label}");
+            }
+            O::Skipped => {
+                say!(ctx, "  skipped  {label} (an earlier step failed)");
+            }
+            O::NotObservable => {
+                say!(
+                    ctx,
+                    "  -        {label}: {}",
+                    doctor_not_observable(r.step, has_account)
+                );
+            }
+            O::Failed { error } => {
+                say!(ctx, "  FAILED   {label}: {}", cmd::client_err(error));
+                say!(ctx, "           fix: {remedy}");
+            }
+        }
     }
-    Ok(())
+    say!(ctx, "This device");
+    if has_account {
+        say!(ctx, "  ok       local store opened and verified");
+        if status.pending_writes > 0 {
+            say!(
+                ctx,
+                "  note     {} change(s) not yet on the server; run: passreach sync",
+                status.pending_writes
+            );
+        }
+        if status.conflicts > 0 {
+            say!(
+                ctx,
+                "  note     {} conflict(s); see: passreach conflicts",
+                status.conflicts
+            );
+        }
+    } else {
+        say!(ctx, "  -        no account yet (passreach setup or passreach pair)");
+    }
+    say!(
+        ctx,
+        "  -        clock: not checked (the protocol carries no server time)"
+    );
+    if failed == 0 {
+        say!(ctx, "No problems found.");
+        Ok(())
+    } else {
+        Err(format!("doctor found {failed} problem(s); see the fixes above"))
+    }
 }
 
 /// `change-password`: asks for the current and the new master password.
