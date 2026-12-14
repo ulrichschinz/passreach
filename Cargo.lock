@@ -1276,6 +1276,16 @@ dependencies = [
 [[package]]
 name = "pr-account"
 version = "0.0.0"
+dependencies = [
+ "pr-account",
+ "pr-crypto",
+ "pr-format",
+ "proptest",
+ "serde_json",
+ "shake",
+ "subtle",
+ "zeroize",
+]
 
 [[package]]
 name = "pr-admin"

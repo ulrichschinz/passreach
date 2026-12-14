@@ -1,0 +1,415 @@
+// SPDX-FileCopyrightText: PassReach contributors
+// SPDX-License-Identifier: MPL-2.0
+
+//! Password, key and recovery envelopes (`spec/protocol.md` §4.1–§4.4).
+//!
+//! Every opening function first checks that the envelope is the one the
+//! verified chain anchors (`H(enc(envelope))` equals the latest entry that
+//! names it) and only then runs Argon2id or a decryption: a server can
+//! neither downgrade the KDF parameters nor make the client work on an
+//! envelope it never accepted (ADR 0112, ADR 0662).
+
+use alloc::string::String;
+
+use pr_crypto::{KdfParams, SymmetricKey, h, hkdf, hkdf_expand, labels, limits};
+use pr_format::{
+    Hash32, Id16, IdentityKeys, KeyEnvelope, KeyEnvelopeHeader, PwEnvelope, PwEnvelopeHeader,
+    RecoveryEnvelope, RecoveryEnvelopeHeader, Sealed, Secret, Wire,
+};
+use zeroize::{Zeroize, Zeroizing};
+
+use crate::ask::AccountSecretKey;
+use crate::chain::ChainState;
+use crate::error::AccountError;
+
+/// A master password as `UTF-8(NFKC(password))`, untrimmed
+/// (`spec/protocol.md` §4.1). Wiped on drop; `Debug` hides it.
+///
+/// This crate does not normalise: the caller passes NFKC text (ADR 0664;
+/// `String::normalize("NFKC")` in the browser, a normaliser in native
+/// clients).
+pub struct Password(Zeroizing<String>);
+
+impl Password {
+    /// A password that the caller has normalised to NFKC.
+    #[must_use]
+    pub fn from_nfkc(text: String) -> Self {
+        Self(Zeroizing::new(text))
+    }
+
+    /// The bytes Argon2id consumes.
+    #[must_use]
+    pub fn as_bytes(&self) -> &[u8] {
+        self.0.as_bytes()
+    }
+}
+
+impl core::fmt::Debug for Password {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("Password(..)")
+    }
+}
+
+/// The User Root Key, 32 bytes. Not `Clone`, wiped on drop.
+pub type Urk = SymmetricKey;
+
+/// What the password and the ASK unlock: the URK, and `K_auth` for the
+/// emergency-kit login.
+pub struct Unlocked {
+    /// The User Root Key.
+    pub urk: Urk,
+    /// `K_auth` (`spec/protocol.md` §4.1), sent only to
+    /// `POST /v1/auth/emergency-kit`.
+    pub k_auth: SymmetricKey,
+}
+
+impl core::fmt::Debug for Unlocked {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("Unlocked(..)")
+    }
+}
+
+/// `K_unlock` and `K_auth` from Argon2id output (§4.1).
+fn derive_keys(
+    argon_out: &SymmetricKey,
+    ask: &AccountSecretKey,
+    account_id: &Id16,
+) -> Result<(SymmetricKey, SymmetricKey), AccountError> {
+    let mut root = Zeroizing::new([0u8; 64]);
+    hkdf(
+        argon_out.as_bytes(),
+        ask.expose(),
+        labels::PW_ROOT,
+        &[account_id],
+        &mut root[..],
+    )?;
+    let mut k_unlock = Zeroizing::new([0u8; 32]);
+    let mut k_auth = Zeroizing::new([0u8; 32]);
+    hkdf_expand(&root[..], labels::UNLOCK, &[], &mut k_unlock[..])?;
+    hkdf_expand(&root[..], labels::SERVER_AUTH, &[], &mut k_auth[..])?;
+    Ok((
+        SymmetricKey::from_zeroizing(k_unlock),
+        SymmetricKey::from_zeroizing(k_auth),
+    ))
+}
+
+/// The KDF parameters of an envelope, checked against the client's floor
+/// (m ≥ 64 MiB, t ≥ 3, p = 1).
+///
+/// # Errors
+/// [`AccountError::WeakKdf`].
+pub fn envelope_kdf(env: &PwEnvelope) -> Result<KdfParams, AccountError> {
+    let m = u32::try_from(env.kdf.m_kib).map_err(|_| AccountError::WeakKdf)?;
+    let t = u32::try_from(env.kdf.t).map_err(|_| AccountError::WeakKdf)?;
+    KdfParams::new(m, t, KdfParams::P).map_err(|_| AccountError::WeakKdf)
+}
+
+fn header(env: &PwEnvelope) -> PwEnvelopeHeader {
+    PwEnvelopeHeader {
+        account_id: env.account_id,
+        kdf: env.kdf,
+        salt: env.salt,
+        created_at: env.created_at,
+        envelope_version: env.envelope_version,
+    }
+}
+
+fn sealed<const MIN: usize, const MAX: usize>(s: pr_crypto::AeadSealed) -> Sealed<MIN, MAX> {
+    Sealed {
+        commit: s.commit,
+        nonce: s.nonce,
+        ct: s.ct,
+    }
+}
+
+fn open_bounded<const MIN: usize, const MAX: usize>(
+    key: &SymmetricKey,
+    aad: &[u8],
+    s: &Sealed<MIN, MAX>,
+    bound: usize,
+) -> Result<pr_crypto::SecretBytes, AccountError> {
+    Ok(pr_crypto::aead_open_bounded(
+        key, aad, &s.commit, &s.nonce, &s.ct, bound,
+    )?)
+}
+
+/// Seal `urk` into a new password envelope with a fresh salt
+/// (`spec/protocol.md` §4.2). Returns the envelope and the `K_auth` of the
+/// new password.
+///
+/// # Errors
+/// [`AccountError::Crypto`] (RNG, out of memory), [`AccountError::Encode`].
+pub fn seal_pw_envelope(
+    account_id: &Id16,
+    urk: &Urk,
+    ask: &AccountSecretKey,
+    password: &Password,
+    kdf: KdfParams,
+    created_at: u64,
+    envelope_version: u64,
+) -> Result<(PwEnvelope, SymmetricKey), AccountError> {
+    let mut salt = [0u8; 32];
+    pr_crypto::random_bytes(&mut salt)?;
+    let fmt_kdf = pr_format::KdfParams {
+        m_kib: u64::from(kdf.m_kib()),
+        t: u64::from(kdf.t()),
+    };
+    let hdr = PwEnvelopeHeader {
+        account_id: *account_id,
+        kdf: fmt_kdf,
+        salt,
+        created_at,
+        envelope_version: envelope_version.max(1),
+    };
+    let argon = pr_crypto::argon2id(password.as_bytes(), &salt, &kdf)?;
+    let (k_unlock, k_auth) = derive_keys(&argon, ask, account_id)?;
+    let s = pr_crypto::aead_seal_bounded(
+        &k_unlock,
+        &hdr.encode()?,
+        urk.as_bytes(),
+        limits::SEALED_KEY,
+    )?;
+    let env = PwEnvelope {
+        account_id: hdr.account_id,
+        kdf: hdr.kdf,
+        salt: hdr.salt,
+        created_at: hdr.created_at,
+        envelope_version: hdr.envelope_version,
+        sealed_urk: sealed(s),
+    };
+    Ok((env, k_auth))
+}
+
+/// Open the password envelope that the verified chain anchors
+/// (`spec/protocol.md` §4.2): account, anchor and KDF floor are checked
+/// before Argon2id runs.
+///
+/// # Errors
+/// [`AccountError::AccountMismatch`], [`AccountError::EnvelopeNotAnchored`]
+/// (also a KDF downgrade by the server), [`AccountError::WeakKdf`],
+/// [`AccountError::Decrypt`] (wrong password or ASK).
+pub fn open_pw_envelope(
+    state: &ChainState,
+    env: &PwEnvelope,
+    password: &Password,
+    ask: &AccountSecretKey,
+) -> Result<Unlocked, AccountError> {
+    check_pw_envelope(state, env)?;
+    let kdf = envelope_kdf(env)?;
+    let argon = pr_crypto::argon2id(password.as_bytes(), &env.salt, &kdf)?;
+    let (k_unlock, k_auth) = derive_keys(&argon, ask, &env.account_id)?;
+    let urk = open_bounded(
+        &k_unlock,
+        &header(env).encode()?,
+        &env.sealed_urk,
+        limits::SEALED_KEY,
+    )?
+    .to_symmetric_key()?;
+    Ok(Unlocked { urk, k_auth })
+}
+
+/// The checks of [`open_pw_envelope`] that need no secret: account, anchor
+/// in the chain, KDF floor.
+///
+/// # Errors
+/// As [`open_pw_envelope`], without `Decrypt`.
+pub fn check_pw_envelope(state: &ChainState, env: &PwEnvelope) -> Result<(), AccountError> {
+    if env.account_id != *state.account_id() {
+        return Err(AccountError::AccountMismatch);
+    }
+    if h(&env.encode()?) != *state.pw_envelope_hash() {
+        return Err(AccountError::EnvelopeNotAnchored);
+    }
+    envelope_kdf(env)?;
+    Ok(())
+}
+
+/// `K_identity = HKDF(ikm = URK, info = "passreach/v1/identity", L = 32)`.
+fn k_identity(urk: &Urk) -> Result<SymmetricKey, AccountError> {
+    let mut k = Zeroizing::new([0u8; 32]);
+    hkdf(urk.as_bytes(), &[], labels::IDENTITY, &[], &mut k[..])?;
+    Ok(SymmetricKey::from_zeroizing(k))
+}
+
+/// Seal the identity keys and the ASK under the URK (`spec/protocol.md`
+/// §4.3).
+///
+/// # Errors
+/// [`AccountError::Crypto`], [`AccountError::Encode`].
+pub fn seal_key_envelope(
+    account_id: &Id16,
+    epoch: u32,
+    urk: &Urk,
+    keys: &IdentityKeys,
+) -> Result<KeyEnvelope, AccountError> {
+    let hdr = KeyEnvelopeHeader {
+        account_id: *account_id,
+        epoch,
+    };
+    let mut plain = Zeroizing::new(keys.encode()?);
+    let s = pr_crypto::aead_seal_bounded(
+        &k_identity(urk)?,
+        &hdr.encode()?,
+        &plain,
+        limits::IDENTITY_KEYS,
+    )?;
+    plain.zeroize();
+    Ok(KeyEnvelope {
+        account_id: *account_id,
+        epoch,
+        sealed_identity: sealed(s),
+    })
+}
+
+/// Open the key envelope that the verified chain anchors.
+///
+/// # Errors
+/// [`AccountError::AccountMismatch`], [`AccountError::EnvelopeNotAnchored`],
+/// [`AccountError::Decrypt`].
+pub fn open_key_envelope(
+    state: &ChainState,
+    env: &KeyEnvelope,
+    urk: &Urk,
+) -> Result<IdentityKeys, AccountError> {
+    if env.account_id != *state.account_id() {
+        return Err(AccountError::AccountMismatch);
+    }
+    if h(&env.encode()?) != *state.key_envelope_hash() || env.epoch != state.epoch() {
+        return Err(AccountError::EnvelopeNotAnchored);
+    }
+    open_key_envelope_unanchored(env, urk)
+}
+
+/// Open a key envelope whose anchor the caller has already checked.
+pub(crate) fn open_key_envelope_unanchored(
+    env: &KeyEnvelope,
+    urk: &Urk,
+) -> Result<IdentityKeys, AccountError> {
+    let hdr = KeyEnvelopeHeader {
+        account_id: env.account_id,
+        epoch: env.epoch,
+    };
+    let plain = open_bounded(
+        &k_identity(urk)?,
+        &hdr.encode()?,
+        &env.sealed_identity,
+        limits::IDENTITY_KEYS,
+    )?;
+    // A sealed value that opens but does not decode is a broken envelope;
+    // it is reported like any other opening failure.
+    IdentityKeys::decode(plain.expose()).map_err(|_| AccountError::Decrypt)
+}
+
+/// A recovery code: 32 random bytes, shown once (`spec/protocol.md` §4.4,
+/// PROVISIONAL, R-01). Wiped on drop.
+pub struct RecoveryCode(Secret<32>);
+
+impl RecoveryCode {
+    /// A fresh code from the CSPRNG.
+    ///
+    /// # Errors
+    /// [`AccountError::Crypto`] if the generator fails.
+    pub fn generate() -> Result<Self, AccountError> {
+        let mut b = Zeroizing::new([0u8; 32]);
+        pr_crypto::random_bytes(&mut b[..])?;
+        Ok(Self(Secret::new(*b)))
+    }
+
+    /// A code from its bytes.
+    #[must_use]
+    pub fn from_bytes(bytes: &[u8; 32]) -> Self {
+        Self(Secret::new(*bytes))
+    }
+
+    /// The bytes.
+    #[must_use]
+    pub fn expose(&self) -> &[u8; 32] {
+        self.0.expose()
+    }
+
+    fn derive(&self, label: pr_crypto::labels::HkdfLabel) -> Result<SymmetricKey, AccountError> {
+        let mut k = Zeroizing::new([0u8; 32]);
+        hkdf(self.expose(), &[], label, &[], &mut k[..])?;
+        Ok(SymmetricKey::from_zeroizing(k))
+    }
+
+    /// `recovery_auth = HKDF(ikm = code, info = "passreach/v1/recovery-auth", L = 32)`.
+    ///
+    /// # Errors
+    /// [`AccountError::Crypto`].
+    pub fn recovery_auth(&self) -> Result<SymmetricKey, AccountError> {
+        self.derive(labels::RECOVERY_AUTH)
+    }
+}
+
+impl core::fmt::Debug for RecoveryCode {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("RecoveryCode(..)")
+    }
+}
+
+/// Seal the URK under a recovery code (`spec/protocol.md` §4.4).
+///
+/// # Errors
+/// [`AccountError::Crypto`], [`AccountError::Encode`].
+pub fn seal_recovery_envelope(
+    account_id: &Id16,
+    urk: &Urk,
+    code: &RecoveryCode,
+    created_at: u64,
+) -> Result<RecoveryEnvelope, AccountError> {
+    let hdr = RecoveryEnvelopeHeader {
+        account_id: *account_id,
+        created_at,
+    };
+    let s = pr_crypto::aead_seal_bounded(
+        &code.derive(labels::SEAL_RECOVERY)?,
+        &hdr.encode()?,
+        urk.as_bytes(),
+        limits::SEALED_KEY,
+    )?;
+    Ok(RecoveryEnvelope {
+        account_id: *account_id,
+        created_at,
+        sealed_urk: sealed(s),
+    })
+}
+
+/// Open the recovery envelope if it is valid at the chain head: its hash
+/// is that of the latest `recovery_set` after the latest `identity_rotate`
+/// and no `recovery_revoke` followed (`spec/protocol.md` §4.4).
+///
+/// # Errors
+/// [`AccountError::AccountMismatch`], [`AccountError::RecoveryNotValid`],
+/// [`AccountError::Decrypt`] (wrong code).
+pub fn open_recovery_envelope(
+    state: &ChainState,
+    env: &RecoveryEnvelope,
+    code: &RecoveryCode,
+) -> Result<Urk, AccountError> {
+    if env.account_id != *state.account_id() {
+        return Err(AccountError::AccountMismatch);
+    }
+    if state.recovery_envelope_hash() != Some(&h(&env.encode()?)) {
+        return Err(AccountError::RecoveryNotValid);
+    }
+    let hdr = RecoveryEnvelopeHeader {
+        account_id: env.account_id,
+        created_at: env.created_at,
+    };
+    Ok(open_bounded(
+        &code.derive(labels::SEAL_RECOVERY)?,
+        &hdr.encode()?,
+        &env.sealed_urk,
+        limits::SEALED_KEY,
+    )?
+    .to_symmetric_key()?)
+}
+
+/// `H(enc(PwEnvelope))`.
+///
+/// # Errors
+/// [`AccountError::Encode`].
+pub fn pw_envelope_hash(env: &PwEnvelope) -> Result<Hash32, AccountError> {
+    Ok(h(&env.encode()?))
+}

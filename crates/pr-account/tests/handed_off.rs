@@ -46,12 +46,16 @@ const STRUCTURES: &[&str] = &[
 /// pr-account check of the structure.
 fn account_check(structure: &str, bytes: &[u8]) -> Result<(), AccountError> {
     match structure {
-        "BootstrapResponse" => checks::check_bootstrap(&BootstrapResponse::decode(bytes).unwrap(), &SIG),
+        "BootstrapResponse" => {
+            checks::check_bootstrap(&BootstrapResponse::decode(bytes).unwrap(), &SIG)
+        }
         "ChainListResponse" => {
             let r = ChainListResponse::decode(bytes).unwrap();
             checks::check_chain_page(&r.entries, Some(&r.head), &SIG)
         }
-        "SignedChainEntry" => checks::check_signed_entry(&SignedChainEntry::decode(bytes).unwrap(), &SIG),
+        "SignedChainEntry" => {
+            checks::check_signed_entry(&SignedChainEntry::decode(bytes).unwrap(), &SIG)
+        }
         "EnvelopeUpdateRequest" => {
             checks::check_envelope_update(&EnvelopeUpdateRequest::decode(bytes).unwrap(), &SIG)
         }
@@ -108,20 +112,29 @@ fn every_handed_off_vector_is_rejected_with_its_rule() {
         for v in e["vectors"].as_array().unwrap() {
             let id = v.as_str().unwrap();
             let structure = id.split_once('/').unwrap().0;
-            assert!(STRUCTURES.contains(&structure), "{id}: structure not covered here");
+            assert!(
+                STRUCTURES.contains(&structure),
+                "{id}: structure not covered here"
+            );
             let case = spec_case(id);
             assert_eq!(case["valid"], false, "{id}");
             assert_eq!(case["fails"], "rule", "{id}");
             let allowed = allowed_rules(&case);
-            assert!(allowed.iter().any(|r| r == rule), "{id}: listed under {rule}");
+            assert!(
+                allowed.iter().any(|r| r == rule),
+                "{id}: listed under {rule}"
+            );
             let bytes = spec_vector(id);
             assert!(decodes(structure, &bytes), "{id}: pr-format must accept it");
             let err = account_check(structure, &bytes).expect_err(id);
-            let got = err.rule_id().unwrap_or_else(|| panic!("{id}: {err:?} names no rule"));
+            let got = err
+                .rule_id()
+                .unwrap_or_else(|| panic!("{id}: {err:?} names no rule"));
             assert!(
                 allowed.iter().any(|r| r == got),
                 "{id}: rejected as {got} ({err:?}), allowed {allowed:?}"
             );
+            eprintln!("{id}: {err:?}");
             checked.push(id.to_owned());
         }
     }
@@ -185,7 +198,12 @@ fn every_valid_vector_of_those_structures_passes() {
                 continue;
             }
             let bytes = unhex(v["cbor"].as_str().unwrap());
-            assert_eq!(account_check(structure, &bytes), Ok(()), "{structure}/{}", v["id"]);
+            assert_eq!(
+                account_check(structure, &bytes),
+                Ok(()),
+                "{structure}/{}",
+                v["id"]
+            );
             passed += 1;
         }
     }
@@ -208,7 +226,13 @@ fn pr_format_keeps_its_parts() {
                 .as_array()
                 .unwrap()
                 .iter()
-                .any(|e| e["vectors"].as_array().unwrap().iter().any(|x| x == id.as_str()));
+                .any(|e| {
+                    e["vectors"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|x| x == id.as_str())
+                });
             let bytes = unhex(v["cbor"].as_str().unwrap());
             assert_eq!(decodes(structure, &bytes), handed, "{id}");
         }
