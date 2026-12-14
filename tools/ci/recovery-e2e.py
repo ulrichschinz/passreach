@@ -7,7 +7,8 @@
 # passreachd>). Device A creates the account, an item and a recovery code;
 # device B recovers with kit + code + a new password and sees the item; A,
 # locked, recovers with the code alone and keeps its device id; replacing
-# the code invalidates the old one; removing it closes the path. The server
+# the code invalidates the old one; removing it closes the path; passwd
+# changes the master password; kit --out writes the emergency kit. The server
 # runs with --no-rate-limits (every one-shot CLI process logs in again).
 
 import re, subprocess, sys, tempfile, socket
@@ -76,7 +77,22 @@ try:
     assert "No recovery code" in cli("a", "recovery-code", inp=f"{PW3}\n")
     r = run("c", "recover", "--kit-file", f"{tmp}/kit", inp=f"{code2}\n{PW2}\n{PW2}\n")
     assert r.returncode != 0, (r.stdout, r.stderr)
-    print("OK: recovery code create, recover (new and locked device), replace, remove")
+
+    # Change the master password on A; the old one stops working.
+    PW4 = "the fourth master password"
+    r = run("a", "passwd", inp=f"{PW3}\nwrong password\n{PW4}\n")
+    assert r.returncode != 0, (r.stdout, r.stderr)
+    cli("a", "passwd", inp=f"{PW3}\n{PW3}\n{PW4}\n")
+    assert "Mail" in cli("a", "ls", inp=f"{PW4}\n")
+    assert run("a", "ls", inp=f"{PW3}\n").returncode != 0, "old password still opens A"
+
+    # Emergency kit again, as a file (mode 600, not overwritten).
+    cli("a", "kit", "--out", f"{tmp}/kit.txt", inp=f"{PW4}\n{PW4}\n")
+    import os, stat
+    assert stat.S_IMODE(os.stat(f"{tmp}/kit.txt").st_mode) == 0o600
+    assert kit in open(f"{tmp}/kit.txt").read()
+    assert run("a", "kit", "--out", f"{tmp}/kit.txt", inp=f"{PW4}\n{PW4}\n").returncode != 0
+    print("OK: recovery code create, recover (new and locked device), replace, remove, passwd, kit")
 finally:
     srv.terminate()
     srv.wait(timeout=10)
