@@ -1,0 +1,296 @@
+# 6. Browser extension
+
+The extension "PassReach (alpha)" shows your vault in the browser and fills
+logins into web pages. It runs the same client core as the CLI, compiled to
+WebAssembly, in the extension's background.
+
+> Use test data only. See the [alpha warning](index.md). Build and load the
+> extension as described in [chapter 2](02-installation.md#build-the-browser-extension).
+> What is described here was checked in Chromium; Firefox with the real
+> client was not re-tested in the alpha.
+
+## Important alpha behaviour
+
+- **The extension keeps the account only in memory.** After a browser
+  restart, a reload of the extension, or a crash of its background, it has
+  no account any more and you must sign in again with the kit link.
+- **Changes are not kept on the device.** Items you create or edit in the
+  extension stay in its memory until they are synced (see
+  [saving changes](#saving-changes)). Unsynced changes are lost when the
+  browser closes.
+- **It does not fetch changes by itself.** Changes made on another device
+  appear after a sync (the popup command `> sync`) or the next unlock.
+- **The clipboard is not cleared** after you copy a value from the popup.
+
+## Sign-in
+
+After you load the extension, its setup page opens in a new tab. (Open it
+again any time: popup → **Set up**, or the extension's `setup.html`.)
+
+The recommended way in the alpha is to create the account with the CLI
+([chapter 4](04-first-account.md)) and sign in to it here:
+
+1. On the setup page, choose **I already have an account**.
+2. Fill in the form "Sign in to your account":
+   - **Server address**: `http://127.0.0.1:8787` (or the port you started
+     `passreachd` with). The address is remembered for next time.
+   - **Account Secret Key or kit link**: paste the full **kit link**
+     (`passreach:kit?…`) from your emergency kit. The bare Account Secret Key
+     is not enough in the alpha.
+   - **Master password**.
+3. Click **Sign in**. If your build was made without `PR_DEV_HOSTS=1`, the
+   browser asks whether PassReach may access the server; allow it.
+4. The page shows "Signed in. Your vault is unlocked." and "Done. Your vault
+   is ready." with the button **Open vault**.
+
+Sign-in errors and their fixes are in
+[chapter 9](09-troubleshooting.md#extension-sign-in-and-setup).
+
+### Creating an account in the extension
+
+The first option on the setup page, **Connect server**, creates a new
+account from an invitation link in five steps: connect server (paste the
+link, compare the fingerprint, **They match**), master password (twice, at
+least 8 characters), emergency kit, home seal, quick unlock and import.
+
+This works in the alpha, but **do not use it for an account you want to
+keep testing with**: the emergency-kit step shows the Account ID, the
+Account Secret Key and the server, but not the kit link, and **Print
+emergency kit** and **Save emergency kit as a file** answer "This
+pre-release build cannot do that yet." After a browser restart you could not
+sign in to that account again. The PIN, passkey and import buttons of the
+last step are not built yet either.
+
+## The toolbar button
+
+The PassReach button in the browser toolbar opens the popup. Its icon shows
+the state: one icon while the vault is locked or no account exists, another
+while it is unlocked. (A `+` badge for a login waiting to be saved belongs to
+the save feature, which is planned.)
+
+Keyboard: **Ctrl+Shift+L** (Windows, Linux) or **⌘⇧L** (macOS) opens the
+popup. If another extension or the browser already uses this shortcut, the
+browser may refuse it; change it as described under
+[keyboard shortcuts](#keyboard-shortcuts).
+
+## Lock and unlock
+
+When the vault is locked, the popup shows the lock screen: a greeting, "Your
+vault is locked.", the **Master password** field and **Unlock**.
+
+- Type your master password and press Enter.
+- "That does not match." with "One attempt so far." (and a growing count)
+  means a wrong password.
+- "Enter your master password first." appears for an empty field.
+- "Caps Lock is on." warns you before you type.
+
+Unlocking fetches the vault from the server, so the server must be running.
+
+To lock: popup menu → **Lock**, or type `> lock` in the popup. The vault also
+locks by itself after a period without activity
+([settings](#settings), default 15 minutes) and whenever the background ends
+(browser restart, extension reload). In the alpha, the last two also forget
+the account.
+
+The **home seal** is a picture computed for your account on this device. The
+design shows it on the lock screen so that you recognise PassReach's real
+screen; it does not protect anything by itself. Enter your master password
+only in PassReach's own pages, never in a web page.
+
+PIN and passkey unlock are planned.
+
+## The popup
+
+Open it with the toolbar button or Ctrl+Shift+L / ⌘⇧L.
+
+**Header.** The host name of the current page with its sigil (a small
+picture computed from the host name; the same host always gets the same
+picture), and the **Menu** with: **Lock**, **Settings**, **Open vault**
+(a full tab), **Open in side panel** (Chromium side panel; Firefox sidebar).
+On a page that is not a website (a new tab, a settings page) the header says
+"This tab is not a website."
+
+**The search line** ("Search or > command"). Type to search your items.
+Special starts:
+
+| You type | Effect |
+|---|---|
+| words | search names, usernames and addresses |
+| `#tag` | items with that tag |
+| `>` | commands: `generate`, `lock`, `new login`, `sync`, `add device` |
+| `+` | new: `new login` |
+
+In the alpha, the commands `lock`, `sync` and `new login` work; `generate`
+and `add device` answer "This pre-release build cannot do that yet."
+
+**Chips** under the line: **New** (same as `+`), **Generator** (same as
+`> generate`), **Codes** (only items with a one-time code; empty in the
+alpha).
+
+**The list** has up to three sections:
+
+| Section | Contents |
+|---|---|
+| **Here** | items whose address matches this page exactly (a Match); Enter fills them |
+| **Related sites** | items for another address on the same domain; filling asks first |
+| **Recently used** | your other items |
+
+A page with no item shows "Nothing is saved for this site." and the button
+**Create login**, which opens the vault with a new login for this page.
+
+**Quick view** (Shift+Enter): the item's username and password with
+**Copy**, **Show**, **Large type** (the password in big characters, in groups
+of four), and **Fill in**. Esc returns to the list.
+
+**The status line** at the bottom left shows one word or phrase (see
+[status words](#what-each-status-means)); **?** shows the keyboard
+shortcuts.
+
+## Filling logins
+
+1. Open the login page of a site.
+2. Open the popup. Items that match the page are listed under **Here**, and
+   the first one is selected.
+3. Press **Enter** (or click **Fill**). PassReach fills username and
+   password into the page and closes the popup ("Filling Forum Test.").
+
+When an item is **not** a match for the page, the popup asks first:
+
+- **Related site** ("Fill on a related site?"): the item belongs to another
+  address on the same domain; check the marked part of the address.
+- **Unrelated site**: "Fill only if you are sure both addresses belong to the
+  same service. Otherwise your password goes to someone else's site."
+- "This site is not the one the item was saved for. Saved for X, but this
+  page is Y." Choose **Fill anyway** only if you are sure.
+
+### The alpha's fill rules
+
+The final matching rules (Public Suffix List, per-address match modes,
+equivalent domains) are designed but not wired into the alpha client. The
+alpha uses a strict stand-in:
+
+- A **Match** only for an `https://` page on the default port whose host is
+  **exactly** the host of the item's address.
+- **Related** when the last two labels of the host agree (for example
+  `login.example.com` and `www.example.com`). This simple rule does not know
+  domains like `co.uk`, so treat a "related" suggestion with care.
+- Everything else, and **every plain `http://` page**, counts as unrelated
+  and needs your confirmation.
+- Only the page's top frame is filled. Forms inside iframes and Shadow DOM
+  are not filled.
+
+If nothing was filled, the popup says "No login field found on this page.
+Nothing was filled." or "Not filled: this page does not safely match the
+item, or it is not encrypted (http)."
+
+Saving a login you type into a page, updating a changed password, "Fill and
+remember for this site", and filling one-time codes are planned.
+
+## Keyboard shortcuts
+
+In the popup:
+
+| Keys | Action |
+|---|---|
+| ↑ / ↓ | move the selection |
+| Enter | fill the selected item (or run the selected command) |
+| Shift+Enter | quick view of the selected item |
+| Alt+P | copy the password |
+| Alt+U | copy the username |
+| Alt+C | copy the one-time code (none in the alpha) |
+| Alt+G | show the password in large type |
+| Esc | back; in the list: clear the search; with an empty search: close the popup |
+
+Browser-wide commands:
+
+| Command | Default key |
+|---|---|
+| Open the popup | Ctrl+Shift+L, on macOS ⌘⇧L |
+| "Fill the login for this page" (fills the first Match of the current page, https only) | none; assign one yourself |
+
+Change or assign them in Chrome at `chrome://extensions/shortcuts`, in
+Firefox under `about:addons` → gear menu → **Manage Extension Shortcuts**.
+
+## The vault view
+
+Open it from the popup menu (**Open vault**) or from the setup page
+(**Open vault**). It also runs in the Chromium side panel / Firefox sidebar.
+
+- **Views** on the left: All, Favorites, Codes, Cards, Notes, Trash.
+- **Sort by**: Name, Last used, Last modified.
+- Select an item to see it: name and host, **Edit**, **Add to favorites**,
+  **Addresses**, and **Sign-in** with username and password (**Copy**,
+  **Show**, **Large type**).
+- **New login** (from the popup's **Create login**, `+`, or `> new login`):
+  name, addresses (**Add address**), fields (username, password, **Add
+  field** of kind Text, Secret, Address, Email or One-time code), notes,
+  **Save** or **Cancel**.
+
+Other pages of the vault view, reachable from its **Menu**:
+
+| Page | In the alpha |
+|---|---|
+| **Settings** | see below |
+| **Devices** | lists the devices of the account (name and platform; "This device" marks the current one). **Revoke device** is not available in the alpha. |
+| **Health** | not available; shows "That did not work. Try again." |
+| **Check connection** (diagnosis) | not available; shows "That did not work. Try again." and refers to `passreach doctor`, which is planned. |
+
+### Saving changes
+
+Items you create or edit in the extension are kept in the extension's
+memory and sent to the server when you:
+
+- type `> sync` in the popup, or
+- lock the vault (locking first tries to send pending changes).
+
+Until then the status line shows "N pending". Do one of the two before you
+close the browser. To see changes from another device, use `> sync` or lock
+and unlock.
+
+## Settings
+
+Open them from the popup menu or the vault menu (**Settings**). In the alpha
+the settings live in the extension's memory and return to their defaults
+when the browser restarts; only the theme and the server address are kept.
+
+| Setting | Choices | In the alpha |
+|---|---|---|
+| **Lock after inactivity** | 1, 5, 15, 30, 60 minutes (default 15) | Applies from the next unlock. Activity means any request from PassReach's own pages. |
+| **When the time is up** | "Lock, quick unlock stays possible" / "Lock, then only the master password unlocks" | Quick unlock does not exist yet; the vault simply locks. |
+| **Clear the clipboard after** | 10, 30, 60, 120 seconds | Not applied: the popup does not clear the clipboard yet. |
+| **Never ask to save on** | list of sites | Saving logins is planned; the list stays empty. |
+| **Equivalent domains** | groups of domains | Shown, not yet used by the alpha's fill rules. |
+| **Theme** | Like the system, Night, Paper | Kept across restarts. |
+| **Server addresses** | the server's address, with **Save** | Saves the address the sign-in form starts with. |
+| **Server fingerprint** | shown | The fingerprint pinned for this account. |
+| **Data** | "Import and export come in a later version." | Planned. |
+
+## What each status means
+
+The status line at the bottom of the popup and the vault view:
+
+| Status | Meaning | What to do |
+|---|---|---|
+| **connected** | the server answers and its identity is the pinned one | nothing |
+| **N pending** | N changes on this device have not reached the server yet | `> sync` or lock before you close the browser |
+| **offline — changes will be sent later** | the server cannot be reached | start the server; in the alpha, pending changes are lost if the browser closes first |
+| **Server not trusted** / "Server responses are being rejected" | data from the server failed a check; PassReach does not take any of it | see [chapter 9](09-troubleshooting.md#server-trust-states); do not change anything, tell the server's operator |
+| **locked** | the vault is locked | unlock in the popup |
+| `status-no-account` | shown in the popup when no account exists. This raw text is a known display bug of the alpha (a missing translation). | sign in on the setup page |
+
+During setup the status line may say "locked" although the vault is
+unlocked; that is a cosmetic issue of the alpha.
+
+## Permissions the extension asks for
+
+| Permission | Why |
+|---|---|
+| `storage` | the server address and the theme (no secrets) |
+| `activeTab`, `scripting` | to fill the current tab after you click the button or use the shortcut; the fill script is injected only then, never into all pages |
+| `sidePanel` (Chromium) | the side panel |
+| optional host access (`https://*/*`, `http://localhost/*`, `http://127.0.0.1/*`) | asked for at sign-in, for your server's address only |
+| `http://127.0.0.1/*` at install | only in builds with `PR_DEV_HOSTS=1` |
+
+The extension declares no content scripts for all pages and no resources
+that web pages can load. Its keys exist only in the memory of its
+background; nothing about them is written to browser storage.
