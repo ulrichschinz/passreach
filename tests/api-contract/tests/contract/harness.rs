@@ -155,7 +155,7 @@ impl Env {
         let l = &config.limits;
         let path = format!(
             "/mock/config?item_plaintext={}&commit_records={}&commit_bytes={}&attachment={}\
-             &request={}&chunk={}&chain_entries={}&page={}&ping_ms={}",
+             &request={}&chunk={}&chain_entries={}&page={}&vault_items={}&ping_ms={}",
             l.item_plaintext,
             l.commit_records,
             l.commit_bytes,
@@ -164,6 +164,7 @@ impl Env {
             l.chunk,
             l.chain_entries,
             l.page.clamp(1, 500),
+            l.vault_items,
             config.ping_interval.as_millis().max(1),
         );
         self.control(&path).await;

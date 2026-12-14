@@ -36,6 +36,9 @@ pub struct Limits {
     pub chain_entries: u64,
     /// Key 8: page size (chain, commits, snapshot, audit, bootstrap).
     pub page: u64,
+    /// Items per vault, tombstones included (api.md §1.5, SCR-08). Not a
+    /// `ServerLimits` key, so never advertised; lowered only by tests.
+    pub vault_items: u64,
 }
 
 impl Default for Limits {
@@ -49,6 +52,7 @@ impl Default for Limits {
             chunk: 4_194_304,
             chain_entries: 10_000,
             page: 500,
+            vault_items: 100_000,
         }
     }
 }
@@ -728,6 +732,7 @@ impl Domain {
         if state_root(&state) != c.state_root {
             return Err(ApiError::bare("StateRootMismatch"));
         }
+        self.check_vault_items(&state)?;
         Ok((c, recs))
     }
 
@@ -1815,6 +1820,21 @@ impl Domain {
         vaults + blobs
     }
 
+    /// The item limit of a vault (api.md §1.7, protocol.md §2.4, SCR-08): a
+    /// commit or vault genesis after which the state would hold more than
+    /// `vault_items` entries (tombstones included; purged items are gone) is
+    /// `TooLarge`. A state-step check: after `state_root`, before the quota.
+    fn check_vault_items(&self, state: &BTreeMap<Id, (u64, Hash)>) -> ApiResult<()> {
+        let limit = self.settings.limits.vault_items;
+        if state.len() as u64 > limit {
+            return Err(ApiError::new(
+                "TooLarge",
+                format!("a vault holds at most {limit} items, tombstones included"),
+            ));
+        }
+        Ok(())
+    }
+
     fn check_quota(
         &mut self,
         account: &Id,
@@ -2076,6 +2096,7 @@ impl Domain {
         if state_root(&state) != c.state_root {
             return Err(ApiError::bare("StateRootMismatch"));
         }
+        self.check_vault_items(&state)?;
         let new_bytes: u64 = recs
             .iter()
             .filter(|r| !v.records.contains_key(&r.hash))
@@ -2526,4 +2547,22 @@ fn check_revisions(v: &Vault, c: &Commit) -> ApiResult<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Limits;
+
+    /// The defaults of api.md §1.5, as literals so that a wrong constant
+    /// cannot pass. The item limit is not advertised, so no contract test
+    /// against a server can read it, and reaching it through the API takes
+    /// 200 full commits.
+    #[test]
+    fn default_limits_are_those_of_api_md() {
+        let l = Limits::default();
+        assert_eq!(l.vault_items, 100_000);
+        assert_eq!(l.commit_records, 500);
+        assert_eq!(l.page, 500);
+        assert_eq!(l.chain_entries, 10_000);
+    }
 }

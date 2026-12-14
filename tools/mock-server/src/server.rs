@@ -2033,7 +2033,7 @@ async fn admin_prune(State(app): State<App>, axum::Extension(ri): Ri) -> Respons
 /// (`just contract <url>`). Every parameter is optional; `reset` returns to
 /// the start configuration.
 async fn admin_config(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
-    const KEYS: [&str; 9] = [
+    const KEYS: [&str; 10] = [
         "item_plaintext",
         "commit_records",
         "commit_bytes",
@@ -2042,11 +2042,12 @@ async fn admin_config(State(app): State<App>, axum::Extension(ri): Ri) -> Respon
         "chunk",
         "chain_entries",
         "page",
+        "vault_items",
         "ping_ms",
     ];
     let q = try_resp!(query(&ri, &KEYS));
     let mut limits = lock(&app.domain).limits().clone();
-    let fields: [(&str, &mut u64); 8] = [
+    let fields: [(&str, &mut u64); 9] = [
         ("item_plaintext", &mut limits.item_plaintext),
         ("commit_records", &mut limits.commit_records),
         ("commit_bytes", &mut limits.commit_bytes),
@@ -2055,6 +2056,7 @@ async fn admin_config(State(app): State<App>, axum::Extension(ri): Ri) -> Respon
         ("chunk", &mut limits.chunk),
         ("chain_entries", &mut limits.chain_entries),
         ("page", &mut limits.page),
+        ("vault_items", &mut limits.vault_items),
     ];
     for (key, field) in fields {
         if let Some(v) = try_resp!(q_uint(&q, key)) {
