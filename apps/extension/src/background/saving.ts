@@ -131,3 +131,11 @@ export class FillRecords {
     this.#records.delete(tabId);
   }
 }
+
+/** storage.session key of the hashed "never for this site" list (SCR-03 item 2 (b)). */
+export const NEVER_KEY = "neverSaveHashes";
+
+/** A host as kept in the hashed list: SHA-256, never the host in clear. */
+export async function neverHash(host: string): Promise<string> {
+  return hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`passreach-never-save\u0000${host.toLowerCase()}`)));
+}

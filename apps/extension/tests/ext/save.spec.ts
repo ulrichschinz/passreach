@@ -73,3 +73,25 @@ test("locking drops a waiting offer", async ({ driver: d }) => {
   await send(d, "lock.lock", {});
   expect(await send(d, "app.state", {})).toMatchObject({ ok: true, value: { saveWaiting: false } });
 });
+
+test("never for this site: no badge for that site any more", async ({ driver: d }) => {
+  await d.open("vault.html");
+  await send(d, "demo.reset", { scenario: "unlocked", extraItems: 0 });
+  await send(d, "demo.page", { url: URL_ });
+  await capture(d, "nie", "nie-pass-123");
+  const o = await offer(d);
+  expect(o).toMatchObject({ kind: "save" });
+  expect(await send(d, "save.answer", { id: o?.id ?? "", answer: "never" })).toEqual({ ok: true, value: null });
+  expect(await send(d, "app.state", {})).toMatchObject({ ok: true, value: { saveWaiting: false } });
+  // The demo switch sets the capture directly; the hashed list is checked
+  // where the content script reports (handlers "save.capture"), so here
+  // the list itself is checked.
+  const kept = await d.evaluate(async () => {
+    const g = globalThis as unknown as { chrome: { storage: { session: { get(k: string): Promise<Record<string, unknown>> } } } };
+    const list = (await g.chrome.storage.session.get("neverSaveHashes"))["neverSaveHashes"];
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("passreach-never-save\u0000konto.neu-e06.test"));
+    const want = Array.from(new Uint8Array(digest), (x) => x.toString(16).padStart(2, "0")).join("");
+    return { hashed: Array.isArray(list) && list.includes(want), clear: JSON.stringify(list).includes("neu-e06") };
+  }, null);
+  expect(kept).toEqual({ hashed: true, clear: false });
+});

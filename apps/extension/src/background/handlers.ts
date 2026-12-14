@@ -13,7 +13,7 @@ import { normaliseServerUrl, parseOrigin, readServerUrl, SERVER_KEY, type Core }
 import type { Sender } from "./senders";
 import { fillItem } from "./fill";
 import { syncCapture } from "./capture";
-import { decide, newLoginDraft, passwordDraft, type FillRecords, type Held, type Known } from "./saving";
+import { decide, NEVER_KEY, neverHash, newLoginDraft, passwordDraft, type FillRecords, type Held, type Known } from "./saving";
 
 export type Handlers = { readonly [K in Kind]: (params: Params<K>, sender: Sender) => Promise<Result<K>> };
 
@@ -188,6 +188,16 @@ export function createHandlers(ctx: Context): Handlers {
     return out;
   }
 
+  /**
+   * Mirrors "never ask to save on" into storage.session as hashes (SCR-03
+   * item 2 (b)), so a capture is checked the same way locked or unlocked.
+   */
+  async function mirrorNever(hosts?: readonly string[]): Promise<void> {
+    const list = hosts ?? (await orUnsupported(() => c().settingsGet(), undefined))?.neverSaveHosts;
+    if (list === undefined) return;
+    await ctx.api.storage.session.set({ [NEVER_KEY]: await Promise.all(list.map(neverHash)) });
+  }
+
   /** Answers a save card the background holds itself. */
   async function answerHeld(held: Held, answer: "save" | "notNow" | "never"): Promise<void> {
     ctx.pending.delete(held.id);
@@ -201,7 +211,11 @@ export function createHandlers(ctx: Context): Handlers {
     } else if (answer === "never") {
       const settings = await orUnsupported(() => c().settingsGet(), undefined);
       const host = new URL(held.origin).hostname;
-      if (settings !== undefined && !settings.neverSaveHosts.includes(host)) await orUnsupported(() => c().settingsSet({ ...settings, neverSaveHosts: [...settings.neverSaveHosts, host] }), undefined);
+      const hosts = settings === undefined || settings.neverSaveHosts.includes(host) ? settings?.neverSaveHosts ?? [] : [...settings.neverSaveHosts, host];
+      if (settings !== undefined && hosts !== settings.neverSaveHosts) await orUnsupported(() => c().settingsSet({ ...settings, neverSaveHosts: hosts }), undefined);
+      // Kept in the hashed list even where the client has no settings yet.
+      const kept = ((await ctx.api.storage.session.get(NEVER_KEY))[NEVER_KEY] ?? []) as string[];
+      await ctx.api.storage.session.set({ [NEVER_KEY]: [...new Set([...kept, ...(await Promise.all(hosts.map(neverHash))), await neverHash(host)])] });
     }
   }
 
@@ -242,12 +256,14 @@ export function createHandlers(ctx: Context): Handlers {
     "lock.password": async ({ password }) => {
       const s = await c().unlockWithPassword(password);
       await ctx.core.noteLock(true);
+      await mirrorNever().catch(() => undefined);
       await ctx.core.ensureExtras();
       return status(s);
     },
     "lock.pin": async ({ pin }) => {
       const s = await c().unlockWithPin(pin);
       await ctx.core.noteLock(true);
+      await mirrorNever().catch(() => undefined);
       await ctx.core.ensureExtras();
       return status(s);
     },
@@ -337,7 +353,11 @@ export function createHandlers(ctx: Context): Handlers {
       return null;
     },
     "settings.get": async () => orUnsupported(() => c().settingsGet(), { ...DEFAULT_SETTINGS, serverUrls: c().status().account?.serverUrls ?? [] }),
-    "settings.set": async ({ settings }) => c().settingsSet(settings),
+    "settings.set": async ({ settings }) => {
+      const saved = await c().settingsSet(settings);
+      await mirrorNever(saved.neverSaveHosts).catch(() => undefined);
+      return saved;
+    },
     "health.report": async () => {
       const r = await c().healthReport();
       return {
@@ -436,6 +456,10 @@ export function createHandlers(ctx: Context): Handlers {
       const carried = step !== undefined && step.origin === origin && now <= step.until ? step.username : undefined;
       ctx.carried.delete(tabId);
       const user = username !== null && username.trim() !== "" ? username.trim() : carried;
+      // SCR-03 item 2 (b): "never for this site", from the hashed copy in
+      // storage.session (the same whether the vault is locked or not).
+      const never = (await ctx.api.storage.session.get(NEVER_KEY))[NEVER_KEY];
+      if (Array.isArray(never) && never.includes(await neverHash(new URL(origin).hostname))) return null;
       // SCR-03 item 2 (a): exactly what PassReach filled raises no badge.
       // Compared with the fill record only, never with stored passwords.
       if (await ctx.fills.filled(tabId, origin, user, password, now)) return null;
