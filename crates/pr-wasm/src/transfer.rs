@@ -14,9 +14,9 @@ use pr_client::{
     Client, ClientError, FieldDraft, FieldInput, FieldKind, ItemDraft, MatchMode, SecretString,
     UriView,
 };
-use pr_import::FieldRole;
 #[cfg(any(not(target_arch = "wasm32"), feature = "dev-inproc-kdf"))]
 use pr_client::{FieldValue, ListFilter, ListView};
+use pr_import::FieldRole;
 #[cfg(any(not(target_arch = "wasm32"), feature = "dev-inproc-kdf"))]
 use pr_import::passreach::{ExportAttachment, ExportField, ExportItem, ExportUri};
 use serde::Serialize;
@@ -191,7 +191,11 @@ async fn export_items(c: &dyn Client) -> Result<Vec<ExportItem>, ClientError> {
         let mut password_history = Vec::with_capacity(item.password_history.len());
         for h in &item.password_history {
             password_history.push(Zeroizing::new(
-                c.vault().reveal(h.handle.clone()).await?.expose().to_owned(),
+                c.vault()
+                    .reveal(h.handle.clone())
+                    .await?
+                    .expose()
+                    .to_owned(),
             ));
         }
         out.push(ExportItem {
@@ -232,13 +236,18 @@ impl WasmClient {
     /// `progress(done, total)` after each created item. Resolves to
     /// `{ imported, total, skipped, stoppedAt }`; a parse error (wrong
     /// password, tampered or unreadable file) rejects and creates nothing.
-    #[wasm_bindgen(js_name = "importFile", unchecked_return_type = "Promise<{ imported: number; total: number; skipped: string[]; stoppedAt?: string | null }>")]
+    #[wasm_bindgen(
+        js_name = "importFile",
+        unchecked_return_type = "Promise<{ imported: number; total: number; skipped: string[]; stoppedAt?: string | null }>"
+    )]
     pub fn import_file(
         &self,
         kind: String,
         bytes: Uint8Array,
         #[wasm_bindgen(unchecked_param_type = "string | undefined")] password: JsValue,
-        #[wasm_bindgen(unchecked_param_type = "((done: number, total: number) => void) | undefined")]
+        #[wasm_bindgen(
+            unchecked_param_type = "((done: number, total: number) => void) | undefined"
+        )]
         progress: JsValue,
     ) -> Promise {
         let rc: Rc<dyn Client> = Rc::clone(&self.inner);
@@ -300,14 +309,11 @@ impl WasmClient {
 /// `Unsupported` until the separate KDF instance carries it.
 #[cfg(any(not(target_arch = "wasm32"), feature = "dev-inproc-kdf"))]
 async fn seal_export(c: &dyn Client, password: &str) -> Result<JsValue, JsValue> {
-            let items = export_items(c).await.map_err(|e| error_to_js(&e))?;
-            let file = pr_import::passreach::seal(
-                &items,
-                password.as_bytes(),
-                &pr_crypto::KdfParams::DEFAULT,
-            )
+    let items = export_items(c).await.map_err(|e| error_to_js(&e))?;
+    let file =
+        pr_import::passreach::seal(&items, password.as_bytes(), &pr_crypto::KdfParams::DEFAULT)
             .map_err(|e| format_err(&e))?;
-            Ok(Uint8Array::from(file.as_slice()).into())
+    Ok(Uint8Array::from(file.as_slice()).into())
 }
 
 #[cfg(not(any(not(target_arch = "wasm32"), feature = "dev-inproc-kdf")))]
