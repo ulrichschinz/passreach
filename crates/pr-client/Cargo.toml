@@ -17,6 +17,8 @@ fake = []
 # serde and generated TypeScript declarations for the WASM boundary
 # (pr-wasm, ADR 0575). Native clients never need it.
 wasm = ["dep:serde", "dep:tsify", "dep:wasm-bindgen"]
+# The real client (C-07, sprint cut): pr-account, pr-vault and pr-sync.
+real = ["dep:pr-account", "dep:pr-vault", "dep:pr-sync", "dep:pr-crypto", "dep:pr-format"]
 
 [dependencies]
 pr-sigil = { path = "../pr-sigil" }
@@ -24,9 +26,25 @@ zeroize.workspace = true
 serde = { workspace = true, optional = true }
 tsify = { workspace = true, optional = true }
 wasm-bindgen = { workspace = true, optional = true }
+pr-account = { path = "../pr-account", optional = true }
+pr-vault = { path = "../pr-vault", optional = true }
+pr-sync = { path = "../pr-sync", optional = true }
+pr-crypto = { path = "../pr-crypto", optional = true }
+pr-format = { path = "../pr-format", optional = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys = { workspace = true }
 
 [dev-dependencies]
 pr-i18n = { path = "../pr-i18n" }
+pr-sync = { path = "../pr-sync", features = ["native"] }
+pr-mock-server = { path = "../../tools/mock-server" }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "time"] }
+
+[[test]]
+name = "real_smoke"
+path = "tests/real_smoke.rs"
+required-features = ["real"]
 
 # The contract suite (docs/05 §4, F-04): written against `&dyn Client`, run
 # against the fake here and against the real client later (ADR 0579).

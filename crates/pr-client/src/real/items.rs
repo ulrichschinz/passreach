@@ -1,0 +1,633 @@
+// SPDX-FileCopyrightText: PassReach contributors
+// SPDX-License-Identifier: MPL-2.0
+
+//! Items of the real client: mapping between `pr-format` item bodies and
+//! the API views, and the `Vault` namespace on the personal vault replica.
+
+use std::collections::BTreeMap;
+
+use pr_format::{Field, ItemBody, KnownKind, PasswordHistoryEntry, Uri, UriMatch};
+use pr_vault::Replica;
+
+use super::{RealClient, internal, now_secs, unsup};
+use crate::*;
+
+type PSecret = pr_format::SecretString;
+
+pub(super) fn render_sigil(kind: SigilKind, key: &str, size: u32) -> ClientResult<String> {
+    if !(8..=2048).contains(&size) {
+        return Err(ClientError::invalid("size", InvalidReason::OutOfRange));
+    }
+    let bad = |_| ClientError::invalid("key", InvalidReason::Malformed);
+    let sigil = match kind {
+        // Sprint: the host as given (registrable-domain reduction comes with
+        // the matching module, C-08).
+        SigilKind::Web => {
+            let host = key.trim().trim_end_matches('.').to_ascii_lowercase();
+            pr_sigil::Sigil::for_website(&host).map_err(bad)?
+        }
+        SigilKind::App => pr_sigil::Sigil::for_app(key).map_err(bad)?,
+        SigilKind::Item => pr_sigil::Sigil::for_item(&ItemId::parse(key)?.to_bytes()),
+        SigilKind::Brand => pr_sigil::Sigil::brand(),
+    };
+    Ok(sigil.to_svg(size))
+}
+
+fn kind_to_proto(k: &FieldKind) -> pr_format::FieldKind {
+    let name = k.name();
+    KnownKind::from_name(name).map_or_else(
+        || pr_format::FieldKind::Unknown(name.to_owned()),
+        pr_format::FieldKind::Known,
+    )
+}
+
+fn kind_from_proto(k: &pr_format::FieldKind) -> FieldKind {
+    match k {
+        pr_format::FieldKind::Known(k) => FieldKind::from_name(k.name()),
+        pr_format::FieldKind::Unknown(s) => FieldKind::from_name(s),
+    }
+}
+
+fn match_to_proto(m: MatchMode) -> Option<UriMatch> {
+    use pr_format::MatchMode as P;
+    match m {
+        MatchMode::Host => None,
+        MatchMode::Domain => Some(UriMatch::Known(P::Domain)),
+        MatchMode::Exact => Some(UriMatch::Known(P::Exact)),
+        MatchMode::Prefix => Some(UriMatch::Known(P::Prefix)),
+        MatchMode::Regex => Some(UriMatch::Known(P::Regex)),
+        MatchMode::Never => Some(UriMatch::Known(P::Never)),
+    }
+}
+
+fn match_from_proto(m: Option<&UriMatch>) -> MatchMode {
+    use pr_format::MatchMode as P;
+    match m {
+        Some(UriMatch::Known(P::Domain)) => MatchMode::Domain,
+        Some(UriMatch::Known(P::Exact)) => MatchMode::Exact,
+        Some(UriMatch::Known(P::Prefix)) => MatchMode::Prefix,
+        Some(UriMatch::Known(P::Regex)) => MatchMode::Regex,
+        Some(UriMatch::Known(P::Never)) => MatchMode::Never,
+        _ => MatchMode::Host,
+    }
+}
+
+fn host_of(uri: &str) -> Option<String> {
+    let rest = uri.split_once("://").map_or(uri, |(_, r)| r);
+    let host = rest.split(['/', '?', '#']).next()?;
+    let host = host.rsplit_once('@').map_or(host, |(_, h)| h);
+    let host = host.split(':').next()?;
+    (!host.is_empty()).then(|| host.to_ascii_lowercase())
+}
+
+fn text_of(v: &pr_format::FieldValue) -> String {
+    match v {
+        pr_format::FieldValue::Text(s) => s.expose().to_owned(),
+        pr_format::FieldValue::Bool(b) => b.to_string(),
+        pr_format::FieldValue::Other(_) => String::new(),
+    }
+}
+
+fn is_kind(f: &Field, k: KnownKind) -> bool {
+    f.kind == pr_format::FieldKind::Known(k)
+}
+
+pub(super) fn summary(id: &[u8; 16], b: &ItemBody) -> ItemSummary {
+    let item_id = ItemId::from_bytes(*id);
+    let fields = b.fields.as_deref().unwrap_or_default();
+    let host = b
+        .uris
+        .as_deref()
+        .unwrap_or_default()
+        .iter()
+        .find_map(|u| host_of(u.uri.expose()));
+    let subtitle = fields
+        .iter()
+        .find(|f| !f.sensitive && (is_kind(f, KnownKind::Username) || is_kind(f, KnownKind::Email)))
+        .map(|f| text_of(&f.value));
+    ItemSummary {
+        id: item_id.clone(),
+        template: b.item_type.clone(),
+        name: b.name.expose().to_owned(),
+        subtitle,
+        sigil: match &host {
+            Some(h) => SigilRef {
+                kind: SigilKind::Web,
+                key: h.clone(),
+                custom: None,
+            },
+            None => SigilRef {
+                kind: SigilKind::Item,
+                key: item_id.as_str().to_owned(),
+                custom: None,
+            },
+        },
+        host,
+        tags: b
+            .tags
+            .as_deref()
+            .unwrap_or_default()
+            .iter()
+            .map(|t| t.expose().to_owned())
+            .collect(),
+        favorite: b.favorite.unwrap_or(false),
+        archived: b.archived.unwrap_or(false),
+        trashed_at: b.trashed_at.flatten(),
+        reprompt: b.reprompt.unwrap_or(false),
+        has_totp: fields.iter().any(|f| is_kind(f, KnownKind::Totp)),
+        has_passkey: b.passkeys.as_ref().is_some_and(|p| !p.is_empty()),
+        has_conflict: b.conflicts.as_ref().is_some_and(|c| !c.is_empty()),
+        pending: false,
+        damaged_by: None,
+        modified_at: b.modified_at,
+        last_used_at: None,
+    }
+}
+
+pub(super) fn view(id: &[u8; 16], revision: u64, b: &ItemBody) -> ItemView {
+    let item_id = ItemId::from_bytes(*id);
+    let fields = b
+        .fields
+        .as_deref()
+        .unwrap_or_default()
+        .iter()
+        .map(|f| {
+            let field_id = FieldId::from_bytes(f.field_id);
+            FieldView {
+                field_id: field_id.clone(),
+                kind: kind_from_proto(&f.kind),
+                label: f.label.expose().to_owned(),
+                section: f.section.clone().flatten().map(|s| s.expose().to_owned()),
+                sensitive: f.sensitive,
+                value: if f.sensitive {
+                    FieldValue::Hidden {
+                        handle: SecretHandle {
+                            item_id: item_id.clone(),
+                            target: SecretTarget::Field { field_id },
+                        },
+                    }
+                } else {
+                    FieldValue::Plain {
+                        value: text_of(&f.value),
+                    }
+                },
+            }
+        })
+        .collect();
+    ItemView {
+        summary: summary(id, b),
+        revision,
+        fields,
+        uris: b
+            .uris
+            .as_deref()
+            .unwrap_or_default()
+            .iter()
+            .map(|u| UriView {
+                uri: u.uri.expose().to_owned(),
+                match_mode: match_from_proto(u.match_mode.as_ref()),
+            })
+            .collect(),
+        app_links: Vec::new(),
+        notes: b
+            .notes
+            .as_ref()
+            .map(|n| n.expose().to_owned())
+            .unwrap_or_default(),
+        password_history: b
+            .password_history
+            .as_deref()
+            .unwrap_or_default()
+            .iter()
+            .enumerate()
+            .map(|(i, h)| PasswordHistoryView {
+                handle: SecretHandle {
+                    item_id: item_id.clone(),
+                    target: SecretTarget::PasswordHistory { index: i as u32 },
+                },
+                replaced_at: h.replaced_at,
+            })
+            .collect(),
+        attachments: Vec::new(),
+        passkeys: Vec::new(),
+        conflicts: Vec::new(),
+        sigil_override: None,
+        created_at: b.created_at,
+    }
+}
+
+fn random_field_id() -> ClientResult<[u8; 8]> {
+    let mut id = [0u8; 8];
+    pr_crypto::random_bytes(&mut id).map_err(internal)?;
+    Ok(id)
+}
+
+/// Applies a draft to a body (new item: `base` is a fresh body).
+fn apply_draft(base: &ItemBody, draft: &ItemDraft, now: u64) -> ClientResult<ItemBody> {
+    if draft.name.trim().is_empty() {
+        return Err(ClientError::invalid("name", InvalidReason::Empty));
+    }
+    let mut b = base.clone();
+    b.item_type = if draft.template.is_empty() {
+        "login".to_owned()
+    } else {
+        draft.template.clone()
+    };
+    b.name = PSecret::from(draft.name.as_str());
+    let old: BTreeMap<[u8; 8], Field> = base
+        .fields
+        .as_deref()
+        .unwrap_or_default()
+        .iter()
+        .map(|f| (f.field_id, f.clone()))
+        .collect();
+    let mut fields = Vec::with_capacity(draft.fields.len());
+    let mut history = base.password_history.clone().unwrap_or_default();
+    for d in &draft.fields {
+        let existing = d.field_id.as_ref().and_then(|id| old.get(&id.to_bytes()));
+        let field_id = match (&d.field_id, existing) {
+            (Some(id), _) => id.to_bytes(),
+            (None, _) => random_field_id()?,
+        };
+        let value = match (&d.value, existing) {
+            (FieldInput::Keep, Some(e)) => e.value.clone(),
+            (FieldInput::Keep, None) => {
+                return Err(ClientError::invalid("fields", InvalidReason::NotAllowed));
+            }
+            (FieldInput::Set(s), e) => {
+                let v = pr_format::FieldValue::Text(PSecret::from(s.expose()));
+                if let Some(e) = e
+                    && is_kind(e, KnownKind::Password)
+                    && e.value != v
+                    && let pr_format::FieldValue::Text(old) = &e.value
+                    && !old.expose().is_empty()
+                {
+                    history.insert(
+                        0,
+                        PasswordHistoryEntry {
+                            value: old.clone(),
+                            replaced_at: now,
+                            unknown: Default::default(),
+                        },
+                    );
+                }
+                v
+            }
+        };
+        fields.push(Field {
+            field_id,
+            kind: kind_to_proto(&d.kind),
+            label: PSecret::from(d.label.as_str()),
+            value,
+            sensitive: d.sensitive,
+            section: d.section.as_ref().map(|s| Some(PSecret::from(s.as_str()))),
+            unknown: existing.map(|e| e.unknown.clone()).unwrap_or_default(),
+        });
+    }
+    history.truncate(pr_format::limits::MAX_PASSWORD_HISTORY);
+    b.fields = (!fields.is_empty()).then_some(fields);
+    b.password_history = (!history.is_empty()).then_some(history);
+    b.uris = (!draft.uris.is_empty()).then(|| {
+        draft
+            .uris
+            .iter()
+            .map(|u| Uri {
+                uri: PSecret::from(u.uri.as_str()),
+                match_mode: match_to_proto(u.match_mode),
+                unknown: Default::default(),
+            })
+            .collect()
+    });
+    b.tags = (!draft.tags.is_empty())
+        .then(|| draft.tags.iter().map(|t| PSecret::from(t.as_str())).collect());
+    b.notes = (!draft.notes.is_empty()).then(|| PSecret::from(draft.notes.as_str()));
+    b.favorite = draft.favorite.then_some(true);
+    b.reprompt = draft.reprompt.then_some(true);
+    b.modified_at = now;
+    Ok(b)
+}
+
+fn matches_view(s: &ItemSummary, b: &ItemBody, filter: &ListFilter) -> bool {
+    let trashed = s.trashed_at.is_some();
+    let ok = match filter.view {
+        ListView::All => !trashed && !s.archived,
+        ListView::Favorites => !trashed && s.favorite,
+        ListView::Codes => !trashed && s.has_totp,
+        ListView::Passkeys => !trashed && s.has_passkey,
+        ListView::Cards => !trashed && b.item_type == "card",
+        ListView::Notes => !trashed && b.item_type == "note",
+        ListView::Archive => !trashed && s.archived,
+        ListView::Trash => trashed,
+    };
+    ok && filter
+        .tag
+        .as_ref()
+        .is_none_or(|t| s.tags.iter().any(|x| x == t || x.starts_with(&format!("{t}/"))))
+        && filter
+            .template
+            .as_ref()
+            .is_none_or(|t| *t == b.item_type)
+}
+
+fn search_text(b: &ItemBody) -> String {
+    let mut s = b.name.expose().to_lowercase();
+    for f in b.fields.as_deref().unwrap_or_default() {
+        if !f.sensitive {
+            s.push(' ');
+            s.push_str(&text_of(&f.value).to_lowercase());
+        }
+    }
+    for u in b.uris.as_deref().unwrap_or_default() {
+        s.push(' ');
+        s.push_str(&u.uri.expose().to_lowercase());
+    }
+    if let Some(n) = &b.notes {
+        s.push(' ');
+        s.push_str(&n.expose().to_lowercase());
+    }
+    s
+}
+
+fn get_body(r: &Replica, id: &ItemId) -> ClientResult<(u64, ItemBody)> {
+    let key = id.to_bytes();
+    let body = r
+        .current(&key)
+        .and_then(pr_vault::RecordContent::body)
+        .cloned()
+        .ok_or(ClientError::NotFound {
+            what: NotFoundKind::Item,
+        })?;
+    let rev = r.item(&key).map_or(0, |i| i.record().revision);
+    Ok((rev, body))
+}
+
+impl RealClient {
+    fn read_items<T>(&self, f: impl FnOnce(&Replica) -> ClientResult<T>) -> ClientResult<T> {
+        self.with_vaults(|v, _| f(&v.personal))
+    }
+
+    fn write_items<T>(&self, f: impl FnOnce(&mut Replica) -> ClientResult<T>) -> ClientResult<T> {
+        self.with_vaults(|v, _| f(&mut v.personal))
+    }
+
+    fn edit_body(
+        &self,
+        id: &ItemId,
+        f: impl FnOnce(&mut ItemBody) -> ClientResult<()>,
+    ) -> ClientResult<()> {
+        self.write_items(|r| {
+            let (_, mut b) = get_body(r, id)?;
+            f(&mut b)?;
+            b.modified_at = now_secs();
+            r.edit(&id.to_bytes(), b).map_err(internal)
+        })
+    }
+
+    fn view_of(&self, id: &ItemId) -> ClientResult<ItemView> {
+        self.read_items(|r| {
+            let (rev, b) = get_body(r, id)?;
+            Ok(view(&id.to_bytes(), rev, &b))
+        })
+    }
+}
+
+fn ready<'a, T: crate::MaybeSend + 'a>(r: ClientResult<T>) -> ApiFuture<'a, T> {
+    Box::pin(async move { r })
+}
+
+impl crate::Vault for RealClient {
+    fn list(&self, filter: ListFilter) -> ApiFuture<'_, Vec<ItemSummary>> {
+        ready(self.read_items(|r| {
+            let mut out: Vec<ItemSummary> = r
+                .visible()
+                .map(|(id, b)| (summary(id, b), b))
+                .filter(|(s, b)| matches_view(s, b, &filter))
+                .map(|(s, _)| s)
+                .collect();
+            match filter.sort {
+                SortOrder::Name | SortOrder::LastUsed => {
+                    out.sort_by_key(|s| s.name.to_lowercase());
+                }
+                SortOrder::Modified => out.sort_by(|a, b| b.modified_at.cmp(&a.modified_at)),
+            }
+            Ok(out)
+        }))
+    }
+
+    fn search(&self, query: &str) -> ApiFuture<'_, Vec<ItemSummary>> {
+        let terms: Vec<String> = query
+            .split_whitespace()
+            .map(str::to_lowercase)
+            .collect();
+        ready(self.read_items(|r| {
+            let mut out: Vec<(bool, ItemSummary)> = r
+                .visible()
+                .filter(|(_, b)| b.trashed_at.flatten().is_none())
+                .filter_map(|(id, b)| {
+                    let text = search_text(b);
+                    let tags: Vec<String> = b
+                        .tags
+                        .as_deref()
+                        .unwrap_or_default()
+                        .iter()
+                        .map(|t| t.expose().to_lowercase())
+                        .collect();
+                    let all = terms.iter().all(|t| match t.strip_prefix('#') {
+                        Some(tag) => tags
+                            .iter()
+                            .any(|x| x == tag || x.starts_with(&format!("{tag}/"))),
+                        None => text.contains(t.as_str()),
+                    });
+                    all.then(|| {
+                        let name = b.name.expose().to_lowercase();
+                        let name_hit = terms.iter().any(|t| name.contains(t.as_str()));
+                        (name_hit, summary(id, b))
+                    })
+                })
+                .collect();
+            out.sort_by(|a, b| {
+                b.0.cmp(&a.0)
+                    .then_with(|| a.1.name.to_lowercase().cmp(&b.1.name.to_lowercase()))
+            });
+            Ok(out.into_iter().map(|(_, s)| s).collect())
+        }))
+    }
+
+    fn get(&self, id: ItemId) -> ApiFuture<'_, ItemView> {
+        ready(self.view_of(&id))
+    }
+
+    fn reveal(&self, handle: SecretHandle) -> ApiFuture<'_, SecretString> {
+        ready(self.read_items(|r| {
+            let (_, b) = get_body(r, &handle.item_id)?;
+            if b.reprompt.unwrap_or(false) {
+                // Sprint: no "confirm again" window yet.
+                return Err(ClientError::RepromptRequired);
+            }
+            match &handle.target {
+                SecretTarget::Field { field_id } => b
+                    .fields
+                    .as_deref()
+                    .unwrap_or_default()
+                    .iter()
+                    .find(|f| f.field_id == field_id.to_bytes())
+                    .map(|f| SecretString::from(text_of(&f.value)))
+                    .ok_or(ClientError::NotFound {
+                        what: NotFoundKind::Field,
+                    }),
+                SecretTarget::PasswordHistory { index } => b
+                    .password_history
+                    .as_deref()
+                    .unwrap_or_default()
+                    .get(*index as usize)
+                    .map(|h| SecretString::from(h.value.expose()))
+                    .ok_or(ClientError::NotFound {
+                        what: NotFoundKind::Field,
+                    }),
+                SecretTarget::Conflict { .. } => Err(ClientError::NotFound {
+                    what: NotFoundKind::Conflict,
+                }),
+            }
+        }))
+    }
+
+    fn create(&self, draft: ItemDraft) -> ApiFuture<'_, ItemView> {
+        let r = (|| {
+            let now = now_secs();
+            let base = ItemBody::new(String::new(), PSecret::from(""), now, now);
+            let body = apply_draft(&base, &draft, now)?;
+            let id = self.write_items(|r| r.create(body).map_err(internal))?;
+            self.view_of(&ItemId::from_bytes(id))
+        })();
+        ready(r)
+    }
+
+    fn update(&self, id: ItemId, _base_revision: u64, draft: ItemDraft) -> ApiFuture<'_, ItemView> {
+        // Sprint: edits apply to the local current revision; merging with
+        // remote changes happens in the replica on the next pull (§7.2).
+        let r = (|| {
+            self.write_items(|r| {
+                let (_, b) = get_body(r, &id)?;
+                let body = apply_draft(&b, &draft, now_secs())?;
+                r.edit(&id.to_bytes(), body).map_err(internal)
+            })?;
+            self.view_of(&id)
+        })();
+        ready(r)
+    }
+
+    fn trash(&self, id: ItemId) -> ApiFuture<'_, ()> {
+        ready(self.edit_body(&id, |b| {
+            b.trashed_at = Some(Some(now_secs()));
+            Ok(())
+        }))
+    }
+
+    fn restore(&self, id: ItemId) -> ApiFuture<'_, ()> {
+        ready(self.edit_body(&id, |b| {
+            b.trashed_at = None;
+            Ok(())
+        }))
+    }
+
+    fn delete_forever(&self, id: ItemId) -> ApiFuture<'_, ()> {
+        ready(self.write_items(|r| {
+            let (_, b) = get_body(r, &id)?;
+            if b.trashed_at.flatten().is_none() {
+                return Err(ClientError::InvalidState {
+                    reason: "item is not in the trash".to_owned(),
+                });
+            }
+            r.delete(&id.to_bytes()).map_err(internal)
+        }))
+    }
+
+    fn empty_trash(&self) -> ApiFuture<'_, u32> {
+        ready(self.write_items(|r| {
+            let ids: Vec<[u8; 16]> = r
+                .visible()
+                .filter(|(_, b)| b.trashed_at.flatten().is_some())
+                .map(|(id, _)| *id)
+                .collect();
+            for id in &ids {
+                r.delete(id).map_err(internal)?;
+            }
+            Ok(ids.len() as u32)
+        }))
+    }
+
+    fn set_archived(&self, id: ItemId, archived: bool) -> ApiFuture<'_, ()> {
+        ready(self.edit_body(&id, |b| {
+            b.archived = archived.then_some(true);
+            Ok(())
+        }))
+    }
+
+    fn set_favorite(&self, id: ItemId, favorite: bool) -> ApiFuture<'_, ()> {
+        ready(self.edit_body(&id, |b| {
+            b.favorite = favorite.then_some(true);
+            Ok(())
+        }))
+    }
+
+    fn duplicate(&self, id: ItemId) -> ApiFuture<'_, ItemView> {
+        let r = (|| {
+            let new_id = self.write_items(|r| {
+                let (_, mut b) = get_body(r, &id)?;
+                let now = now_secs();
+                b.name = PSecret::from(format!("{} (copy)", b.name.expose()).as_str());
+                b.created_at = now;
+                b.modified_at = now;
+                b.password_history = None;
+                b.conflicts = None;
+                b.passkeys = None;
+                r.create(b).map_err(internal)
+            })?;
+            self.view_of(&ItemId::from_bytes(new_id))
+        })();
+        ready(r)
+    }
+
+    fn tags(&self) -> ApiFuture<'_, Vec<TagCount>> {
+        ready(self.read_items(|r| {
+            let mut counts: BTreeMap<String, u32> = BTreeMap::new();
+            for (_, b) in r.visible() {
+                if b.trashed_at.flatten().is_some() {
+                    continue;
+                }
+                for t in b.tags.as_deref().unwrap_or_default() {
+                    *counts.entry(t.expose().to_owned()).or_default() += 1;
+                }
+            }
+            Ok(counts
+                .into_iter()
+                .map(|(tag, count)| TagCount { tag, count })
+                .collect())
+        }))
+    }
+
+    fn history(&self, _id: ItemId) -> ApiFuture<'_, Vec<Revision>> {
+        unsup("Vault::history")
+    }
+
+    fn restore_revision(&self, _id: ItemId, _revision: u64) -> ApiFuture<'_, ItemView> {
+        unsup("Vault::restore_revision")
+    }
+
+    fn add_attachment(
+        &self,
+        _id: ItemId,
+        _name: &str,
+        _content: SecretBytes,
+    ) -> ApiFuture<'_, AttachmentView> {
+        unsup("attachments")
+    }
+
+    fn attachment(&self, _id: ItemId, _attachment: AttachmentId) -> ApiFuture<'_, SecretBytes> {
+        unsup("attachments")
+    }
+
+    fn remove_attachment(&self, _id: ItemId, _attachment: AttachmentId) -> ApiFuture<'_, ()> {
+        unsup("attachments")
+    }
+}

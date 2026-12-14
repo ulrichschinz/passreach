@@ -1,0 +1,213 @@
+// SPDX-FileCopyrightText: PassReach contributors
+// SPDX-License-Identifier: MPL-2.0
+
+//! Namespaces the sprint version of the real client does not offer yet:
+//! every call fails with `Unsupported` (generated from `api.rs`).
+
+#![allow(unused_variables)]
+
+use super::{RealClient, unsup};
+use crate::*;
+use crate::api::*;
+
+
+impl Account for RealClient {
+    fn unlock_methods(&self) -> ApiFuture<'_, UnlockMethods> {
+        unsup("Account::unlock_methods")
+    }
+    fn set_pin(&self, pin: SecretString, proof: AccessProof) -> ApiFuture<'_, UnlockMethods> {
+        unsup("Account::set_pin")
+    }
+    fn remove_pin(&self) -> ApiFuture<'_, UnlockMethods> {
+        unsup("Account::remove_pin")
+    }
+    fn register_platform_key( &self, assertion: PlatformKeyAssertion, proof: AccessProof, ) -> ApiFuture<'_, UnlockMethods> {
+        unsup("Account::register_platform_key")
+    }
+    fn remove_platform_key(&self) -> ApiFuture<'_, UnlockMethods> {
+        unsup("Account::remove_platform_key")
+    }
+    fn confirm_access(&self, proof: AccessProof) -> ApiFuture<'_, ()> {
+        unsup("Account::confirm_access")
+    }
+    fn change_password(&self, old: SecretString, new: SecretString) -> ApiFuture<'_, ()> {
+        unsup("Account::change_password")
+    }
+    fn create_recovery_code(&self, proof: AccessProof) -> ApiFuture<'_, SecretString> {
+        unsup("Account::create_recovery_code")
+    }
+    fn remove_recovery_code(&self, proof: AccessProof) -> ApiFuture<'_, ()> {
+        unsup("Account::remove_recovery_code")
+    }
+    fn has_recovery_code(&self) -> ApiFuture<'_, bool> {
+        unsup("Account::has_recovery_code")
+    }
+    fn rotate_keys(&self, proof: AccessProof) -> ApiFuture<'_, RotationProgress> {
+        unsup("Account::rotate_keys")
+    }
+    fn rotation_state(&self) -> ApiFuture<'_, Option<RotationProgress>> {
+        unsup("Account::rotation_state")
+    }
+    fn emergency_kit(&self, proof: AccessProof) -> ApiFuture<'_, EmergencyKit> {
+        unsup("Account::emergency_kit")
+    }
+    fn confirm_rotation_kit(&self) -> ApiFuture<'_, RotationProgress> {
+        unsup("Account::confirm_rotation_kit")
+    }
+    fn security_log(&self) -> ApiFuture<'_, Vec<SecurityEvent>> {
+        unsup("Account::security_log")
+    }
+}
+
+impl Autofill for RealClient {
+    fn classify(&self, site: Site, item: ItemId) -> ApiFuture<'_, Classification> {
+        unsup("Autofill::classify")
+    }
+    fn candidates(&self, site: Site) -> ApiFuture<'_, Candidates> {
+        unsup("Autofill::candidates")
+    }
+    fn fill_payload(&self, request: crate::FillRequest) -> ApiFuture<'_, FillPayload> {
+        unsup("Autofill::fill_payload")
+    }
+    fn remember_site(&self, site: Site, item: ItemId) -> ApiFuture<'_, ItemView> {
+        unsup("Autofill::remember_site")
+    }
+}
+
+impl PendingSaves for RealClient {
+    fn offer(&self, login: CapturedLogin) -> ApiFuture<'_, Option<PendingSave>> {
+        unsup("PendingSaves::offer")
+    }
+    fn list(&self) -> ApiFuture<'_, Vec<PendingSave>> {
+        unsup("PendingSaves::list")
+    }
+    fn accept(&self, id: PendingSaveId) -> ApiFuture<'_, ItemView> {
+        unsup("PendingSaves::accept")
+    }
+    fn dismiss(&self, id: PendingSaveId) -> ApiFuture<'_, ()> {
+        unsup("PendingSaves::dismiss")
+    }
+    fn never_for_site(&self, id: PendingSaveId) -> ApiFuture<'_, ()> {
+        unsup("PendingSaves::never_for_site")
+    }
+}
+
+impl Passkeys for RealClient {
+    fn list(&self, rp_id: &str, origin: Origin) -> ApiFuture<'_, Vec<PasskeyCandidate>> {
+        unsup("Passkeys::list")
+    }
+    fn create( &self, request: PasskeyCreateRequest, origin: Origin, ) -> ApiFuture<'_, PasskeyCreated> {
+        unsup("Passkeys::create")
+    }
+    fn get(&self, request: PasskeyGetRequest, origin: Origin) -> ApiFuture<'_, PasskeyAssertion> {
+        unsup("Passkeys::get")
+    }
+}
+
+impl Totp for RealClient {
+    fn code(&self, id: ItemId) -> ApiFuture<'_, TotpCode> {
+        unsup("Totp::code")
+    }
+    fn parse_setup(&self, uri: SecretString) -> ApiFuture<'_, TotpSetup> {
+        unsup("Totp::parse_setup")
+    }
+}
+
+impl Devices for RealClient {
+    fn list(&self) -> ApiFuture<'_, Vec<Device>> {
+        unsup("Devices::list")
+    }
+    fn start_pairing(&self) -> ApiFuture<'_, PairingOffer> {
+        unsup("Devices::start_pairing")
+    }
+    fn pairing_status(&self, id: PairingId) -> ApiFuture<'_, PairingStatus> {
+        unsup("Devices::pairing_status")
+    }
+    fn confirm_pairing( &self, id: PairingId, matches: bool, proof: AccessProof, ) -> ApiFuture<'_, Device> {
+        unsup("Devices::confirm_pairing")
+    }
+    fn revoke( &self, id: DeviceId, was_unlocked: WasUnlocked, proof: AccessProof, ) -> ApiFuture<'_, RevokeOutcome> {
+        unsup("Devices::revoke")
+    }
+    fn rename_this_device(&self, name: &str) -> ApiFuture<'_, ()> {
+        unsup("Devices::rename_this_device")
+    }
+}
+
+impl Sharing for RealClient {
+    fn vaults(&self) -> ApiFuture<'_, Vec<VaultInfo>> {
+        unsup("Sharing::vaults")
+    }
+    fn contacts(&self) -> ApiFuture<'_, Vec<Contact>> {
+        unsup("Sharing::contacts")
+    }
+}
+
+impl Transfer for RealClient {
+    fn export(&self, request: ExportRequest) -> ApiFuture<'_, ExportFile> {
+        unsup("Transfer::export")
+    }
+    fn detect(&self, content: SecretBytes) -> ApiFuture<'_, Vec<FormatGuess>> {
+        unsup("Transfer::detect")
+    }
+    fn plan_import(&self, request: ImportRequest) -> ApiFuture<'_, ImportPlan> {
+        unsup("Transfer::plan_import")
+    }
+    fn apply_import(&self, plan: ImportPlanId, choice: ImportChoice) -> ApiFuture<'_, ImportReport> {
+        unsup("Transfer::apply_import")
+    }
+    fn discard_import(&self, plan: ImportPlanId) -> ApiFuture<'_, ()> {
+        unsup("Transfer::discard_import")
+    }
+}
+
+impl Generator for RealClient {
+    fn password(&self, options: PasswordOptions) -> ApiFuture<'_, SecretString> {
+        unsup("Generator::password")
+    }
+    fn passphrase(&self, options: PassphraseOptions) -> ApiFuture<'_, SecretString> {
+        unsup("Generator::passphrase")
+    }
+    fn username(&self, options: UsernameOptions) -> ApiFuture<'_, String> {
+        unsup("Generator::username")
+    }
+    fn history(&self) -> ApiFuture<'_, Vec<GeneratedValue>> {
+        unsup("Generator::history")
+    }
+}
+
+impl Diagnostics for RealClient {
+    fn check_server(&self, url: &str) -> ApiFuture<'_, Vec<DiagResult>> {
+        unsup("Diagnostics::check_server")
+    }
+}
+
+impl Health for RealClient {
+    fn report(&self) -> ApiFuture<'_, HealthReport> {
+        unsup("Health::report")
+    }
+}
+
+impl Conflicts for RealClient {
+    fn list(&self) -> ApiFuture<'_, Vec<ItemConflicts>> {
+        unsup("Conflicts::list")
+    }
+    fn resolve( &self, item: ItemId, conflict: ConflictId, resolution: Resolution, ) -> ApiFuture<'_, ItemView> {
+        unsup("Conflicts::resolve")
+    }
+}
+
+impl Templates for RealClient {
+    fn list(&self) -> ApiFuture<'_, Vec<Template>> {
+        unsup("Templates::list")
+    }
+}
+
+impl SettingsApi for RealClient {
+    fn get(&self) -> ApiFuture<'_, Settings> {
+        unsup("SettingsApi::get")
+    }
+    fn set(&self, settings: Settings) -> ApiFuture<'_, Settings> {
+        unsup("SettingsApi::set")
+    }
+}

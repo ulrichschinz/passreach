@@ -1,8 +1,518 @@
 // SPDX-FileCopyrightText: PassReach contributors
 // SPDX-License-Identifier: MPL-2.0
 
-//! PassReach sync engine: outbox, conflict handling and the HTTP server client.
+//! PassReach sync engine: the HTTP server client of `spec/api.md` and
+//! push/pull of vault commits (work package C-06, sprint cut).
 //!
-//! Skeleton only; the implementation arrives with its work package.
+//! Sprint version (owner decision 2026-12-14): what works is the account
+//! creation, the device and emergency-kit logins, chain reads and appends,
+//! paged commit pulls verified with `pr-vault` and commit pushes. Left out
+//! for now (each is a feature left out, the wire formats are the spec's):
+//! verification of the server's response signatures
+//! (`PassReach-Server-Sig`), snapshots, blobs, events, rate-limit back-off,
+//! failover between server URLs and TLS in the native transport.
 
 #![forbid(unsafe_code)]
+
+extern crate alloc;
+
+use alloc::sync::Arc;
+use core::future::Future;
+use core::pin::Pin;
+use std::sync::Mutex;
+
+use pr_account::{ChainState, DeviceKeys};
+use pr_format::{
+    AccountResponse, AuthChallengeRequest, AuthChallengeResponse, AuthDeviceRequest,
+    AuthDeviceResponse, AuthEmergencyKitRequest, AuthEmergencyKitResponse, AuthSigInput,
+    BootstrapResponse, ChainAppendRequest, ChainAppendResponse, ChainListResponse,
+    CommitPushRequest, CommitPushResponse, CommitsResponse, CreateAccountRequest,
+    CreateAccountResponse, ErrorBody, Hash32, Id16, Key32, Secret, ServerInfoResponse, Signature,
+    SignedChainEntry, Wire,
+};
+use pr_vault::{AuthorTable, Keyring, PullReport, Replica};
+
+#[cfg(feature = "native")]
+pub mod native;
+
+/// A boxed future, `Send` except on wasm32 (as `pr-client`'s).
+#[cfg(not(target_arch = "wasm32"))]
+pub type SyncFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+/// A boxed future, `Send` except on wasm32 (as `pr-client`'s).
+#[cfg(target_arch = "wasm32")]
+pub type SyncFuture<'a, T> = Pin<Box<dyn Future<Output = T> + 'a>>;
+
+/// `Send + Sync` except on wasm32.
+#[cfg(not(target_arch = "wasm32"))]
+pub trait MaybeSendSync: Send + Sync {}
+#[cfg(not(target_arch = "wasm32"))]
+impl<T: Send + Sync + ?Sized> MaybeSendSync for T {}
+/// `Send + Sync` except on wasm32.
+#[cfg(target_arch = "wasm32")]
+pub trait MaybeSendSync {}
+#[cfg(target_arch = "wasm32")]
+impl<T: ?Sized> MaybeSendSync for T {}
+
+/// One HTTP request.
+#[derive(Clone, Debug)]
+pub struct HttpReq {
+    /// `GET`, `POST`, `PUT`.
+    pub method: &'static str,
+    /// Full URL.
+    pub url: String,
+    /// Header names and values.
+    pub headers: Vec<(String, String)>,
+    /// Body (empty for `GET`).
+    pub body: Vec<u8>,
+}
+
+/// One HTTP response.
+#[derive(Clone, Debug)]
+pub struct HttpResp {
+    /// Status.
+    pub status: u16,
+    /// Body.
+    pub body: Vec<u8>,
+}
+
+/// The HTTP layer the sync engine runs on (native: [`native::HyperHttp`];
+/// browser: `fetch` in `pr-wasm`; `pr-client` adapts its
+/// `platform::Transport`).
+pub trait Http: MaybeSendSync {
+    /// Sends one request.
+    fn send(&self, req: HttpReq) -> SyncFuture<'_, Result<HttpResp, SyncError>>;
+}
+
+/// Errors of the sync engine. Details never contain secrets.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SyncError {
+    /// No connection.
+    Offline,
+    /// Transport failure.
+    Transport(String),
+    /// The server answered with an error body (`spec/errors.md`).
+    Api {
+        /// HTTP status.
+        status: u16,
+        /// Error code.
+        code: String,
+    },
+    /// A response did not decode.
+    Decode(String),
+    /// A request did not encode.
+    Encode(String),
+    /// The server broke a rule (chain or commit verification).
+    Untrusted(String),
+    /// Local vault error.
+    Vault(String),
+    /// Not logged in.
+    NoSession,
+}
+
+impl core::fmt::Display for SyncError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "{self:?}")
+    }
+}
+
+impl std::error::Error for SyncError {}
+
+/// Lowercase hex (ids in paths, `spec/api.md` §1).
+#[must_use]
+pub fn hex(bytes: &[u8]) -> String {
+    const D: &[u8; 16] = b"0123456789abcdef";
+    let mut s = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        s.push(D[usize::from(b >> 4)] as char);
+        s.push(D[usize::from(b & 15)] as char);
+    }
+    s
+}
+
+/// base64url without padding (headers).
+#[must_use]
+pub fn b64url(bytes: &[u8]) -> String {
+    const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let n = match chunk {
+            [a, b, c] => (u32::from(*a) << 16) | (u32::from(*b) << 8) | u32::from(*c),
+            [a, b] => (u32::from(*a) << 16) | (u32::from(*b) << 8),
+            [a] => u32::from(*a) << 16,
+            _ => 0,
+        };
+        let chars = chunk.len() + 1;
+        for i in 0..chars {
+            let idx = (n >> (18 - 6 * i)) & 63;
+            out.push(A[idx as usize] as char);
+        }
+    }
+    out
+}
+
+fn decode<T: Wire>(bytes: &[u8]) -> Result<T, SyncError> {
+    T::decode(bytes).map_err(|e| SyncError::Decode(format!("{e:?}")))
+}
+
+fn encode<T: Wire>(v: &T) -> Result<Vec<u8>, SyncError> {
+    v.encode().map_err(|e| SyncError::Encode(format!("{e:?}")))
+}
+
+/// The server API of one endpoint, with the session token.
+pub struct Api {
+    base: String,
+    http: Arc<dyn Http>,
+    token: Mutex<Option<[u8; 32]>>,
+}
+
+impl core::fmt::Debug for Api {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Api").field("base", &self.base).finish_non_exhaustive()
+    }
+}
+
+impl Api {
+    /// An API client for `base` (`https://host[:port]`, or `http://` on
+    /// loopback for the mock).
+    #[must_use]
+    pub fn new(base: &str, http: Arc<dyn Http>) -> Self {
+        Self {
+            base: base.trim_end_matches('/').to_owned(),
+            http,
+            token: Mutex::new(None),
+        }
+    }
+
+    /// The endpoint.
+    #[must_use]
+    pub fn base(&self) -> &str {
+        &self.base
+    }
+
+    /// Forgets the session token.
+    pub fn clear_token(&self) {
+        if let Ok(mut t) = self.token.lock() {
+            *t = None;
+        }
+    }
+
+    fn set_token(&self, token: [u8; 32]) {
+        if let Ok(mut t) = self.token.lock() {
+            *t = Some(token);
+        }
+    }
+
+    /// Whether a session token is held.
+    #[must_use]
+    pub fn has_token(&self) -> bool {
+        self.token.lock().map(|t| t.is_some()).unwrap_or(false)
+    }
+
+    async fn call_with(
+        &self,
+        method: &'static str,
+        target: &str,
+        body: Option<Vec<u8>>,
+        token: Option<[u8; 32]>,
+    ) -> Result<Vec<u8>, SyncError> {
+        let mut nonce = [0u8; 16];
+        pr_crypto::random_bytes(&mut nonce).map_err(|_| SyncError::Transport("rng".into()))?;
+        let mut headers = vec![("passreach-nonce".to_owned(), b64url(&nonce))];
+        if let Some(t) = token {
+            headers.push(("authorization".to_owned(), format!("PassReach {}", b64url(&t))));
+        }
+        if body.is_some() {
+            headers.push(("content-type".to_owned(), "application/cbor".to_owned()));
+        }
+        let resp = self
+            .http
+            .send(HttpReq {
+                method,
+                url: format!("{}{}", self.base, target),
+                headers,
+                body: body.unwrap_or_default(),
+            })
+            .await?;
+        if (200..300).contains(&resp.status) {
+            Ok(resp.body)
+        } else {
+            let code = ErrorBody::decode(&resp.body)
+                .map(|e| e.code)
+                .unwrap_or_else(|_| format!("HTTP{}", resp.status));
+            Err(SyncError::Api {
+                status: resp.status,
+                code,
+            })
+        }
+    }
+
+    async fn call(
+        &self,
+        method: &'static str,
+        target: &str,
+        body: Option<Vec<u8>>,
+    ) -> Result<Vec<u8>, SyncError> {
+        let token = self.token.lock().ok().and_then(|t| *t);
+        self.call_with(method, target, body, token).await
+    }
+
+    async fn call_auth(
+        &self,
+        method: &'static str,
+        target: &str,
+        body: Option<Vec<u8>>,
+    ) -> Result<Vec<u8>, SyncError> {
+        let token = self.token.lock().ok().and_then(|t| *t);
+        if token.is_none() {
+            return Err(SyncError::NoSession);
+        }
+        self.call_with(method, target, body, token).await
+    }
+
+    /// `GET /v1/server`.
+    pub async fn server_info(&self) -> Result<ServerInfoResponse, SyncError> {
+        decode(&self.call("GET", "/v1/server", None).await?)
+    }
+
+    /// `POST /v1/accounts`.
+    pub async fn create_account(
+        &self,
+        req: &CreateAccountRequest,
+    ) -> Result<CreateAccountResponse, SyncError> {
+        decode(&self.call("POST", "/v1/accounts", Some(encode(req)?)).await?)
+    }
+
+    /// `GET /v1/account/bootstrap`.
+    pub async fn bootstrap(
+        &self,
+        account_id: &Id16,
+        after: Option<u64>,
+    ) -> Result<BootstrapResponse, SyncError> {
+        let mut target = format!("/v1/account/bootstrap?account_id={}", hex(account_id));
+        if let Some(a) = after {
+            target.push_str(&format!("&after={a}"));
+        }
+        decode(&self.call_with("GET", &target, None, None).await?)
+    }
+
+    /// Device login (`auth/challenge` + `auth/device`); keeps the token.
+    pub async fn login_device(
+        &self,
+        server_id: &Hash32,
+        device: &DeviceKeys,
+    ) -> Result<(), SyncError> {
+        let ch: AuthChallengeResponse = decode(
+            &self
+                .call_with(
+                    "POST",
+                    "/v1/auth/challenge",
+                    Some(encode(&AuthChallengeRequest {
+                        device_id: device.device_id,
+                    })?),
+                    None,
+                )
+                .await?,
+        )?;
+        let input = AuthSigInput {
+            server_id: *server_id,
+            device_id: device.device_id,
+            nonce: ch.nonce,
+        };
+        let msg = encode(&input)?;
+        let sig = pr_crypto::sign(&device.sig, pr_crypto::labels::AUTH, &msg)
+            .map_err(|_| SyncError::Encode("sign".into()))?;
+        let resp: AuthDeviceResponse = decode(
+            &self
+                .call_with(
+                    "POST",
+                    "/v1/auth/device",
+                    Some(encode(&AuthDeviceRequest {
+                        device_id: device.device_id,
+                        nonce: ch.nonce,
+                        signature: Signature(sig),
+                    })?),
+                    None,
+                )
+                .await?,
+        )?;
+        self.set_token(*resp.token.expose());
+        Ok(())
+    }
+
+    /// `POST /v1/auth/emergency-kit`: the enrolment token, kept as the
+    /// token for the following `POST /v1/account/chain`.
+    pub async fn login_emergency_kit(
+        &self,
+        account_id: &Id16,
+        k_auth: &[u8; 32],
+    ) -> Result<(), SyncError> {
+        let resp: AuthEmergencyKitResponse = decode(
+            &self
+                .call_with(
+                    "POST",
+                    "/v1/auth/emergency-kit",
+                    Some(encode(&AuthEmergencyKitRequest {
+                        account_id: *account_id,
+                        k_auth: Key32::new(*k_auth),
+                    })?),
+                    None,
+                )
+                .await?,
+        )?;
+        self.set_token(*resp.enroll_token.expose());
+        Ok(())
+    }
+
+    /// `POST /v1/account/chain`.
+    pub async fn chain_append(&self, entry: SignedChainEntry) -> Result<u64, SyncError> {
+        let r: ChainAppendResponse = decode(
+            &self
+                .call_auth(
+                    "POST",
+                    "/v1/account/chain",
+                    Some(encode(&ChainAppendRequest { entry })?),
+                )
+                .await?,
+        )?;
+        Ok(r.seq)
+    }
+
+    /// `GET /v1/account/chain`.
+    pub async fn chain(&self, after: Option<u64>) -> Result<ChainListResponse, SyncError> {
+        let target = match after {
+            Some(a) => format!("/v1/account/chain?after={a}"),
+            None => "/v1/account/chain".to_owned(),
+        };
+        decode(&self.call_auth("GET", &target, None).await?)
+    }
+
+    /// `GET /v1/account`.
+    pub async fn account(&self) -> Result<AccountResponse, SyncError> {
+        decode(&self.call_auth("GET", "/v1/account", None).await?)
+    }
+
+    /// `GET /v1/vaults/{id}/commits`.
+    pub async fn commits(
+        &self,
+        vault_id: &Id16,
+        after: Option<u64>,
+    ) -> Result<CommitsResponse, SyncError> {
+        let mut target = format!("/v1/vaults/{}/commits", hex(vault_id));
+        if let Some(a) = after {
+            target.push_str(&format!("?after={a}"));
+        }
+        decode(&self.call_auth("GET", &target, None).await?)
+    }
+
+    /// `POST /v1/vaults/{id}/commits`.
+    pub async fn push(
+        &self,
+        vault_id: &Id16,
+        req: &CommitPushRequest,
+    ) -> Result<CommitPushResponse, SyncError> {
+        let target = format!("/v1/vaults/{}/commits", hex(vault_id));
+        decode(&self.call_auth("POST", &target, Some(encode(req)?)).await?)
+    }
+
+    /// `POST /v1/auth/logout`; a `401` counts as success.
+    pub async fn logout(&self) -> Result<(), SyncError> {
+        let r = self.call_auth("POST", "/v1/auth/logout", None).await;
+        self.clear_token();
+        match r {
+            Ok(_) | Err(SyncError::Api { status: 401, .. }) | Err(SyncError::NoSession) => Ok(()),
+            Err(e) => Err(e),
+        }
+    }
+}
+
+/// Reads the whole account chain after `state` (or from genesis, pinned)
+/// and verifies it.
+pub async fn refresh_chain(api: &Api, state: &ChainState) -> Result<ChainState, SyncError> {
+    let mut st = state.clone();
+    loop {
+        let page = api.chain(Some(st.head_seq())).await?;
+        if page.entries.is_empty() {
+            if page.head.seq != st.head_seq() || page.head.entry_hash != st.head().entry_hash {
+                return Err(SyncError::Untrusted("ChainGap".into()));
+            }
+            return Ok(st);
+        }
+        let (next, _) = st
+            .verify_page(&page.entries, &page.head, &pr_account::Composite)
+            .map_err(|e| SyncError::Untrusted(format!("{e:?}")))?;
+        st = next;
+    }
+}
+
+/// The author table of the account's own vaults from its verified chain.
+#[must_use]
+pub fn authors(chain: &ChainState, vaults: &[Id16]) -> AuthorTable {
+    let account = *chain.account_id();
+    let mut t = AuthorTable::new();
+    t.set_verified_seq(account, chain.head_seq());
+    for d in chain.devices() {
+        let Ok(key) = pr_crypto::VerifyingKey::from_bytes(&d.cert.sig_pub) else {
+            continue;
+        };
+        t.add_device(account, d.cert.device_id, key, d.added_seq);
+        if let (Some(seq), Some(heads)) = (d.inactive_from(), d.cutoff()) {
+            t.end_device(&account, &d.cert.device_id, seq, heads.0.clone());
+        }
+    }
+    for v in vaults {
+        t.allow_writer(*v, account);
+    }
+    t
+}
+
+/// Applies one pulled page to a replica after verifying it. Returns
+/// whether the page reached the server head and the merge report.
+///
+/// # Errors
+/// [`SyncError::Untrusted`] if verification fails; [`SyncError::Vault`].
+pub fn apply_commits(
+    replica: &mut Replica,
+    page: &CommitsResponse,
+    authors: &AuthorTable,
+    keys: &Keyring,
+) -> Result<(bool, PullReport, usize), SyncError> {
+    let outcome = pr_vault::verify_page(replica.state(), page, authors)
+        .map_err(|e| SyncError::Untrusted(format!("{e:?}")))?;
+    let at_head = outcome.at_head;
+    let n = outcome.commits.len();
+    let report = replica
+        .apply_page(outcome, keys)
+        .map_err(|e| SyncError::Vault(format!("{e:?}")))?;
+    Ok((at_head, report, n))
+}
+
+/// The `after` value for the next pull of `replica`.
+#[must_use]
+pub fn pull_after(replica: &Replica) -> Option<u64> {
+    replica.state().head().map(|h| h.counter)
+}
+
+/// Wraps an id or token as the closed `Secret` type.
+#[must_use]
+pub fn secret32(bytes: [u8; 32]) -> Secret<32> {
+    Secret::new(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn b64url_matches_rfc4648() {
+        assert_eq!(b64url(b""), "");
+        assert_eq!(b64url(b"f"), "Zg");
+        assert_eq!(b64url(b"fo"), "Zm8");
+        assert_eq!(b64url(b"foo"), "Zm9v");
+        assert_eq!(b64url(&[0xfb, 0xff]), "-_8");
+    }
+
+    #[test]
+    fn hex_lowercase() {
+        assert_eq!(hex(&[0x0a, 0xff]), "0aff");
+    }
+}
