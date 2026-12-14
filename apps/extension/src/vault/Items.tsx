@@ -47,7 +47,7 @@ const TAG_CHIPS = 6;
 /** Field kinds whose values are keys, codes or addresses: the mono face (09 §3). */
 const MONO_KINDS: ReadonlySet<string> = new Set(["url", "card_number", "iban", "secret", "ssh_private", "ssh_public", "cvv", "pin"]);
 /** Templates whose user-name field holds a key id (09 §3: keys in mono). */
-const KEY_TEMPLATES: ReadonlySet<string> = new Set(["api"]);
+const KEY_TEMPLATES: ReadonlySet<string> = new Set(["api", "api-access"]);
 
 const svg = (s: string): SigilSource => ({ kind: "svg", svg: s });
 

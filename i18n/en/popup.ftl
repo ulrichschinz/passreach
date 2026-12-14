@@ -355,3 +355,18 @@ vault-bulk = Select
        *[other] { $count } items changed.
     }
     .select-item = Select { $name }
+vault-edit-type = Type
+vault-edit-new = New item
+vault-edit-reprompt = Before showing or filling, ask me to confirm it is me
+vault-template = Item type
+    .api-access = API access
+    .bank-account = Bank account
+    .card = Card
+    .custom = Custom
+    .id-document = ID document
+    .identity = Identity
+    .login = Login
+    .note = Note
+    .software-license = Software license
+    .ssh-key = SSH key
+    .wifi = Wi-Fi

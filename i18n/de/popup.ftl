@@ -355,3 +355,18 @@ vault-bulk = Auswählen
        *[other] { $count } Einträge geändert.
     }
     .select-item = { $name } auswählen
+vault-edit-type = Art
+vault-edit-new = Neuer Eintrag
+vault-edit-reprompt = Vor dem Zeigen oder Ausfüllen nachfragen, ob ich es bin
+vault-template = Art des Eintrags
+    .api-access = API-Zugang
+    .bank-account = Bankkonto
+    .card = Karte
+    .custom = Eigene Vorlage
+    .id-document = Ausweis
+    .identity = Identität
+    .login = Login
+    .note = Notiz
+    .software-license = Softwarelizenz
+    .ssh-key = SSH-Schlüssel
+    .wifi = WLAN

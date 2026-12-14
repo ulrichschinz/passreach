@@ -46,6 +46,7 @@ export type {
   SyncReport,
   SyncState,
   TagCount,
+  Template,
   TotpCode,
   TrustState,
   UnlockMethods,

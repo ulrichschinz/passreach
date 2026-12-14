@@ -39,6 +39,7 @@ import type {
   SyncReport,
   SyncState,
   TagCount,
+  Template,
   TotpCode,
   TrustState,
   UnlockMethods,
@@ -233,6 +234,8 @@ export interface Api {
   "vault.duplicate": [{ id: string }, ItemDetail];
   /** Deletes every item in the trash for good; returns how many. */
   "vault.emptyTrash": [Empty, number];
+  /** The item types a new item can have (login, card, note, ...). */
+  "vault.templates": [Empty, Template[]];
   "totp.code": [{ id: string }, TotpCode];
   "devices.list": [Empty, Device[]];
   "devices.revoke": [{ id: string; wasUnlocked: WasUnlocked; password: string }, ShownRevokeOutcome];
@@ -450,6 +453,7 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
   },
   "vault.duplicate": { parse: fields(["id"], id), from: ["vault"] },
   "vault.emptyTrash": { parse: none, from: ["vault"] },
+  "vault.templates": { parse: none, from: ["vault"] },
   "totp.code": { parse: fields(["id"], id), from: ["popup", "vault"] },
   "devices.list": { parse: none, from: ["vault"] },
   "devices.revoke": {

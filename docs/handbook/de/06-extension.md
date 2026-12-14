@@ -339,6 +339,11 @@ Chromium bzw. Firefox.
   Name, Adressen (**Adresse hinzufügen**), Felder (Benutzername, Passwort,
   **Feld hinzufügen** der Art Text, Geheim, Adresse, E-Mail oder Einmal-Code),
   Notizen, **Speichern** oder **Abbrechen**.
+- Ein neuer Eintrag beginnt mit **Art**: Login, Karte, Notiz, Identität,
+  Bankkonto, Ausweis, API-Zugang, SSH-Schlüssel, WLAN, Softwarelizenz oder
+  Eigene Vorlage. Das Formular zeigt dann die Felder dieser Art (Adressen nur
+  bei Arten, die welche haben). Jedes Formular hat außerdem **Tags** und den
+  Schalter **Vor dem Zeigen oder Ausfüllen nachfragen, ob ich es bin**.
 - **Bearbeiten** öffnet dasselbe Formular für einen vorhandenen Eintrag.
   Jede Adresse hat eine Wahl **Abgleich**: Gleicher Host (Standard), Gleiche
   Domain, Genaue Adresse, Beginnt mit, Muster, Nie ausfüllen. Ein

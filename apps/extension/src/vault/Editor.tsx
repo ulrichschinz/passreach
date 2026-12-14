@@ -13,7 +13,7 @@
 
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { request } from "../shared/channel";
-import type { FieldDraft, ItemDraft } from "../shared/core";
+import type { FieldDraft, ItemDraft, Template } from "../shared/core";
 import type { MatchMode } from "../shared/core";
 import type { ItemDetail } from "../shared/protocol";
 import { Button, Dialog, InputField, KeyHint, Sigil } from "../ui";
@@ -55,6 +55,37 @@ export interface EditorForm {
   notes: string;
   /** Tags as typed: separated by commas, `/` for folders. */
   tags: string;
+  /** The item type (template id). */
+  template: string;
+  /** Ask for confirmation before secrets are shown or filled. */
+  reprompt: boolean;
+}
+
+const TEMPLATE_IDS: ReadonlySet<string> = new Set(["api-access", "bank-account", "card", "custom", "id-document", "identity", "login", "note", "software-license", "ssh-key", "wifi"]);
+
+/** The template's name in the user's language; an unknown (newer) one keeps the client's name. */
+function templateName(t: (id: AppTextId) => string, template: Template): string {
+  return TEMPLATE_IDS.has(template.id) ? t(`vault-template.${template.id}` as AppTextId) : template.name;
+}
+
+/** A new item of a template: its suggested fields, empty; addresses only where the type has them. */
+export function templateForm(template: Template, name: string, url: string | null): EditorForm {
+  const host = url === null ? "" : new URL(url).hostname;
+  return {
+    name: name === "" ? host : name,
+    uris: template.hasUris && url !== null ? [{ uri: url, matchMode: "host" }] : [],
+    rows: template.fields.map((f, i) => ({
+      key: `${f.kind}-${String(i)}`,
+      draft: { fieldId: undefined, kind: f.kind, label: f.label, section: undefined, sensitive: f.sensitive || SENSITIVE.has(f.kind), value: { kind: "set", value: "" } },
+      text: "",
+      keepSecret: false,
+      touched: true,
+    })),
+    notes: "",
+    tags: "",
+    template: template.id,
+    reprompt: false,
+  };
 }
 
 export function formOf(detail: ItemDetail): EditorForm {
@@ -71,6 +102,8 @@ export function formOf(detail: ItemDetail): EditorForm {
     })),
     notes: item.notes,
     tags: item.summary.tags.join(", "),
+    template: item.summary.template,
+    reprompt: item.summary.reprompt,
   };
 }
 
@@ -83,21 +116,21 @@ function newLoginForm(url: string | null, t: (id: AppTextId | "field-username" |
     keepSecret: false,
     touched: true,
   });
-  return { name: host, uris: url === null ? [] : [{ uri: url, matchMode: "host" }], rows: [row("username", t("field-username")), row("password", t("field-password"))], notes: "", tags: "" };
+  return { name: host, uris: url === null ? [] : [{ uri: url, matchMode: "host" }], rows: [row("username", t("field-username")), row("password", t("field-password"))], notes: "", tags: "", template: "login", reprompt: false };
 }
 
 /** The draft the client gets: changed values are set, all others kept. */
 export function draftOf(form: EditorForm, base: ItemDetail | undefined): ItemDraft {
   const s = base?.item.summary;
   return {
-    template: s?.template ?? "login",
+    template: s?.template ?? form.template,
     name: form.name.trim(),
     fields: form.rows.map((r) => ({ ...r.draft, value: r.touched ? { kind: "set", value: r.text } : { kind: "keep" } })),
     uris: form.uris.map((u) => ({ uri: u.uri.trim(), matchMode: u.matchMode })).filter((u) => u.uri !== ""),
     tags: parseTags(form.tags),
     notes: form.notes,
     favorite: s?.favorite ?? false,
-    reprompt: s?.reprompt ?? false,
+    reprompt: form.reprompt,
     sigilOverride: base?.item.sigilOverride,
   };
 }
@@ -123,6 +156,18 @@ export function Editor({ detail, create, onClose }: Props) {
   /** The row whose generator is open (07 §4.4: every password field). */
   const [generating, setGenerating] = useState<string | undefined>(undefined);
   const dirty = JSON.stringify(form) !== JSON.stringify(start);
+  const [templates, setTemplates] = useState<Template[]>([]);
+  useEffect(() => {
+    if (detail !== undefined) return;
+    request("vault.templates", {}).then(setTemplates, () => {
+      setTemplates([]);
+    });
+  }, []);
+  const chooseTemplate = (id: string) => {
+    const tpl = templates.find((x) => x.id === id);
+    if (tpl === undefined) return;
+    setForm((f) => ({ ...templateForm(tpl, f.name, create ?? null), notes: f.notes, tags: f.tags, reprompt: f.reprompt }));
+  };
 
   useEffect(() => {
     nameRef.current?.focus();
@@ -176,9 +221,26 @@ export function Editor({ detail, create, onClose }: Props) {
       <header class="pr-item__head">
         {detail === undefined ? <Sigil source={{ kind: "empty" }} size="detail" /> : <Sigil source={{ kind: "svg", svg: detail.sigilSvg }} size="detail" />}
         <h2 class="pr-editor__title" id={titleId}>
-          {detail === undefined ? t("vault-edit.new-login") : t("vault-edit")}
+          {detail !== undefined ? t("vault-edit") : form.template === "login" ? t("vault-edit.new-login") : t("vault-edit-new")}
         </h2>
       </header>
+      {detail === undefined && templates.length > 1 ? (
+        <label class="pr-editor__select pr-editor__type">
+          <span>{t("vault-edit-type")}</span>
+          <select
+            value={form.template}
+            onChange={(e) => {
+              chooseTemplate(e.currentTarget.value);
+            }}
+          >
+            {templates.map((x) => (
+              <option key={x.id} value={x.id}>
+                {templateName(t, x)}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
       <InputField label={t("vault-edit.name")} value={form.name} inputRef={nameRef} onInput={(v) => { setForm((f) => ({ ...f, name: v })); }} />
       <h3 class="pr-heading">{t("vault-section-addresses")}</h3>
       {form.uris.map((u, i) => (
@@ -277,6 +339,17 @@ export function Editor({ detail, create, onClose }: Props) {
       </div>
       <h3 class="pr-heading">{t("vault-section-tags")}</h3>
       <InputField label={t("vault-edit-tags")} note={t("vault-edit-tags.note")} value={form.tags} onInput={(v) => { setForm((f) => ({ ...f, tags: v })); }} />
+      <label class="pr-editor__check">
+        <input
+          type="checkbox"
+          checked={form.reprompt}
+          onChange={(e) => {
+            const on = e.currentTarget.checked;
+            setForm((f) => ({ ...f, reprompt: on }));
+          }}
+        />
+        <span>{t("vault-edit-reprompt")}</span>
+      </label>
       <h3 class="pr-heading">{t("vault-section-notes")}</h3>
       <label class="pr-editor__notes">
         <span class="pr-visually-hidden">{t("vault-section-notes")}</span>

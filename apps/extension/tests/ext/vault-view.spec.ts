@@ -62,3 +62,26 @@ test("bulk select archives the chosen items from the page", async ({ driver: d }
   expect(chosen).toBe(2);
   await expect.poll(async () => (await listOf(d, "archive")).length).toBe(before + 2);
 });
+
+test("templates list every item type; a card is created from its template", async ({ driver: d }) => {
+  await d.open("vault.html");
+  await send(d, "demo.reset", { scenario: "unlocked", extraItems: 0 });
+  const res = (await send(d, "vault.templates", {})) as { ok: boolean; value: { id: string; hasUris: boolean; fields: { kind: string; label: string; sensitive: boolean }[] }[] };
+  expect(res.ok).toBe(true);
+  const ids = res.value.map((x) => x.id);
+  for (const id of ["login", "card", "note", "identity"]) expect(ids).toContain(id);
+  const card = res.value.find((x) => x.id === "card");
+  const draft = {
+    template: "card",
+    name: "Karte-Test",
+    fields: (card?.fields ?? []).map((f) => ({ kind: f.kind, label: f.label, sensitive: f.sensitive, value: { kind: "set", value: f.kind === "card_number" ? "4111111111111111" : "x" } })),
+    uris: [],
+    tags: ["finance/cards"],
+    notes: "",
+    favorite: false,
+    reprompt: true,
+  };
+  const made = (await send(d, "vault.create", { draft })) as { ok: boolean; value: { item: { summary: { template: string; tags: string[]; reprompt: boolean } } } };
+  expect(made.ok).toBe(true);
+  expect(made.value.item.summary).toMatchObject({ template: "card", tags: ["finance/cards"], reprompt: true });
+});

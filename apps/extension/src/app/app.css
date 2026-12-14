@@ -699,6 +699,20 @@ body[data-page="popup"] .pr-popup {
   gap: var(--pr-space-2);
 }
 
+.pr-editor__type {
+  display: grid;
+  gap: var(--pr-space-1);
+  color: var(--pr-text-secondary);
+  font-size: var(--pr-font-size-sm);
+}
+
+.pr-editor__check {
+  display: flex;
+  align-items: center;
+  gap: var(--pr-space-2);
+  color: var(--pr-text-secondary);
+}
+
 .pr-editor__select select,
 .pr-editor__notes textarea {
   padding: var(--pr-space-2) var(--pr-space-3);

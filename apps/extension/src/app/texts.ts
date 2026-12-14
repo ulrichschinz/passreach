@@ -342,6 +342,21 @@ export const APP_IDS = [
   "vault-bulk.trash-body",
   "vault-bulk.changed",
   "vault-bulk.select-item",
+  "vault-edit-type",
+  "vault-edit-new",
+  "vault-edit-reprompt",
+  "vault-template",
+  "vault-template.api-access",
+  "vault-template.bank-account",
+  "vault-template.card",
+  "vault-template.custom",
+  "vault-template.id-document",
+  "vault-template.identity",
+  "vault-template.login",
+  "vault-template.note",
+  "vault-template.software-license",
+  "vault-template.ssh-key",
+  "vault-template.wifi",
 ] as const;
 
 export type AppTextId = (typeof APP_IDS)[number];

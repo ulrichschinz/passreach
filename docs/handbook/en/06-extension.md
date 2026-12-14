@@ -302,6 +302,11 @@ Open it from the popup menu (**Open vault**) or from the setup page
   name, addresses (**Add address**), fields (username, password, **Add
   field** of kind Text, Secret, Address, Email or One-time code), notes,
   **Save** or **Cancel**.
+- A new item starts with **Type**: Login, Card, Note, Identity, Bank account,
+  ID document, API access, SSH key, Wi-Fi, Software license or Custom. The
+  form then shows that type's fields (addresses only for types that have
+  them). Every form also has **Tags** and the switch **Before showing or
+  filling, ask me to confirm it is me**.
 - **Edit** opens the same form for an existing item. Each address has a
   **Match** choice: Same host (default), Same domain, Exact address, Starts
   with, Pattern, Never fill. A password field has **Generate** (20 random

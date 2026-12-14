@@ -346,6 +346,7 @@ export function createHandlers(ctx: Context): Handlers {
     },
     "vault.duplicate": async ({ id }) => detail(await c().vaultDuplicate(id)),
     "vault.emptyTrash": async () => c().vaultEmptyTrash(),
+    "vault.templates": async () => c().templatesList(),
     "vault.history": async ({ id }) => c().vaultHistory(id),
     "vault.favorite": async ({ id, favorite }) => {
       await c().vaultSetFavorite(id, favorite);
