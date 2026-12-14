@@ -575,3 +575,12 @@ fn shell_completion_commands_and_items() {
     let locked = FakeClient::new(FakeClient::DEFAULT_SEED);
     assert!(super::complete_word(&locked, &["copy".to_owned()], "").is_empty());
 }
+
+#[test]
+fn pick_candidates_from_ls_json() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    let listing = run(&fake, "ls --json").unwrap();
+    let c = super::pick_candidates(&listing).unwrap();
+    assert!(!c.is_empty() && c.iter().all(|(n, _, id)| !n.is_empty() && id.len() == 32));
+    assert!(super::pick_candidates("not json").is_err());
+}

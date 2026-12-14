@@ -542,7 +542,9 @@ Eintrag sofort genommen; sonst erscheinen bis zu 15 Treffer mit Nummern, und
 dann wie bei `copy` kopiert (Passwort oder das mit `--field` genannte Feld;
 nach 30 s gelöscht) oder mit `--show` wie bei `get` angezeigt (Geheimnisse
 bleiben verborgen). Eine leere Antwort bricht ab (Exit-Code 5); ohne
-`<terms>` kommt jeder Eintrag in Frage.
+`<terms>` kommt jeder Eintrag in Frage. Läuft eine CLI-Sitzung
+(`passreach unlock`), listet und kopiert `pick` über die Sitzung; das
+Masterpasswort wird dann nicht abgefragt.
 
 ### add
 

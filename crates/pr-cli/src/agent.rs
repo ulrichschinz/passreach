@@ -198,6 +198,12 @@ pub fn try_forward(
     request(&socket_path(opts), raw)
 }
 
+/// Sends `words` (global options, then a forwardable read command) to the
+/// running agent. `None`: no agent.
+pub fn forward_words(opts: &backend::Options, words: &[String]) -> Option<Result<String, String>> {
+    request(&socket_path(opts), words)
+}
+
 /// Whether an agent answers on the socket.
 pub fn running(opts: &backend::Options) -> bool {
     UnixStream::connect(socket_path(opts)).is_ok()

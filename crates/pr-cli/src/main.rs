@@ -434,6 +434,21 @@ fn complete_word(client: &dyn pr_client::Client, words: &[String], word: &str) -
     names
 }
 
+/// `(name, subtitle, id)` of every item in an `ls --json` listing.
+fn pick_candidates(listing: &str) -> cmd::R<Vec<(String, String, String)>> {
+    let value: serde_json::Value =
+        serde_json::from_str(listing).map_err(|e| format!("unexpected listing: {e}"))?;
+    let text = |v: &serde_json::Value, k: &str| v[k].as_str().unwrap_or_default().to_owned();
+    Ok(value
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .map(|v| (text(v, "name"), text(v, "subtitle"), text(v, "id")))
+                .collect()
+        })
+        .unwrap_or_default())
+}
+
 /// The global options to pass on to the session agent.
 fn global_args(args: &Args) -> Vec<String> {
     let mut g = Vec::new();
@@ -504,6 +519,34 @@ fn run() -> R<ExitCode> {
     }
     if command == "__agent" {
         return Ok(agent::serve(&opts));
+    }
+    // `pick` with a CLI session: list and copy through the agent, choose here.
+    if command == "pick" && agent::running(&opts) {
+        args.allow(&["show"], &["field"])?;
+        let mut words = global_args(&args);
+        words.extend(["ls".to_owned(), "--json".to_owned()]);
+        if let Some(listing) = agent::forward_words(&opts, &words) {
+            let listing = listing?;
+            let candidates = pick_candidates(&listing)?;
+            let id = extra::pick_choose(
+                &mut std::io::stdout(),
+                &args.rest().unwrap_or_default(),
+                candidates,
+            )?;
+            let mut words = global_args(&args);
+            if args.flag("show") {
+                words.extend(["get".to_owned(), id]);
+            } else {
+                words.extend(["copy".to_owned(), id]);
+                if let Some(f) = args.value("field") {
+                    words.extend(["--field".to_owned(), f.to_owned()]);
+                }
+            }
+            if let Some(r) = agent::forward_words(&opts, &words) {
+                print!("{}", r?);
+                return Ok(ExitCode::SUCCESS);
+            }
+        }
     }
     // CLI session (H-5): read commands go to the running agent.
     if let Some(r) = agent::try_forward(&opts, command, &raw) {

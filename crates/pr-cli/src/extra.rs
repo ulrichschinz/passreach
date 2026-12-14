@@ -1298,37 +1298,17 @@ pub fn pick(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     ensure_unlocked(ctx)?;
     let query = args.rest().unwrap_or_default();
     let items = cmd::all_items(ctx, ListView::All)?;
-    let mut ranked: Vec<(i64, &ItemSummary)> = items
-        .iter()
-        .filter_map(|i| crate::lineedit::fuzzy_score(&query, &i.name).map(|s| (s, i)))
+    let candidates: Vec<(String, String, String)> = items
+        .into_iter()
+        .map(|i| {
+            (
+                i.name,
+                i.subtitle.unwrap_or_default(),
+                i.id.as_str().to_owned(),
+            )
+        })
         .collect();
-    ranked.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.name.cmp(&b.1.name)));
-    ranked.truncate(PICK_MAX);
-    let chosen = match ranked.as_slice() {
-        [] => return Err(format!("no item matches \"{query}\"")),
-        [(_, one)] => (*one).clone(),
-        many => {
-            for (n, (_, item)) in many.iter().enumerate() {
-                let user = item.subtitle.as_deref().unwrap_or_default();
-                say!(ctx, "{:>2}  {}  {}", n + 1, item.name, user);
-            }
-            let answer =
-                crate::term::read_line(&format!("Number (1-{}, empty cancels): ", many.len()))
-                    .map_err(cmd::io_err)?
-                    .unwrap_or_default();
-            let answer = answer.trim();
-            if answer.is_empty() {
-                return Err("cancelled".to_owned());
-            }
-            let n: usize = answer
-                .parse()
-                .ok()
-                .filter(|n| (1..=many.len()).contains(n))
-                .ok_or_else(|| format!("not a number from 1 to {}", many.len()))?;
-            many[n - 1].1.clone()
-        }
-    };
-    let id = chosen.id.as_str().to_owned();
+    let id = pick_choose(ctx.out, &query, candidates)?;
     let mut next = Args {
         positional: vec![String::new(), id],
         ..Args::default()
@@ -1342,6 +1322,45 @@ pub fn pick(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
         next.values.insert("field".to_owned(), vec![f.to_owned()]);
     }
     cmd::copy(ctx, &next)
+}
+
+/// Ranks `(name, subtitle, id)` candidates by fuzzy match against `query`
+/// and returns the chosen id: the only match, or the user's numbered choice.
+pub(crate) fn pick_choose(
+    out: &mut dyn std::io::Write,
+    query: &str,
+    candidates: Vec<(String, String, String)>,
+) -> R<String> {
+    let mut ranked: Vec<(i64, (String, String, String))> = candidates
+        .into_iter()
+        .filter_map(|c| crate::lineedit::fuzzy_score(query, &c.0).map(|s| (s, c)))
+        .collect();
+    ranked.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.0.cmp(&b.1.0)));
+    ranked.truncate(PICK_MAX);
+    match ranked.as_slice() {
+        [] => Err(format!("no item matches \"{query}\"")),
+        [(_, one)] => Ok(one.2.clone()),
+        many => {
+            for (n, (_, (name, sub, _))) in many.iter().enumerate() {
+                let _ = writeln!(out, "{:>2}  {name}  {sub}", n + 1);
+            }
+            let _ = out.flush();
+            let answer =
+                crate::term::read_line(&format!("Number (1-{}, empty cancels): ", many.len()))
+                    .map_err(cmd::io_err)?
+                    .unwrap_or_default();
+            let answer = answer.trim();
+            if answer.is_empty() {
+                return Err("cancelled".to_owned());
+            }
+            let n: usize = answer
+                .parse()
+                .ok()
+                .filter(|n| (1..=many.len()).contains(n))
+                .ok_or_else(|| format!("not a number from 1 to {}", many.len()))?;
+            Ok(many[n - 1].1.2.clone())
+        }
+    }
 }
 
 /// Most candidates `pick` lists.

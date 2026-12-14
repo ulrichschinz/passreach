@@ -508,7 +508,8 @@ numbers and `Number (1-N, empty cancels):` asks which one. The chosen item is
 then copied like `copy` (password, or the field given with `--field`;
 cleared after 30 s), or printed like `get` with `--show` (secrets still
 hidden). An empty answer cancels (exit code 5); without `<terms>` every item
-is a candidate.
+is a candidate. With a CLI session (`passreach unlock`) `pick` lists and
+copies through the session, so no master password is asked.
 
 ### add
 
