@@ -55,6 +55,8 @@ test("real client: create an account from an invitation, lock, unlock, store an 
 
   await d.open("vault.html");
   expect(await send(d, "lock.lock", {})).toMatchObject({ ok: true, value: { lock: "locked" } });
+  // The lock screen's state works although the sprint client has no PIN/passkey methods.
+  expect(await send(d, "app.state", {})).toMatchObject({ ok: true, value: { status: { lock: "locked" }, unlock: { pin: false, platformKey: false } } });
   expect((await send(d, "lock.password", { password: "wrong wrong wrong" })).ok).toBe(false);
   expect(await send(d, "lock.password", { password: PASSWORD })).toMatchObject({ ok: true, value: { lock: "unlocked" } });
   const created = await send(d, "vault.create", {
@@ -78,4 +80,21 @@ test("real client: sign in on a second device with the kit link and the master p
   await send(d, "sync.now", {});
   const list = (await send(d, "vault.list", { filter: { view: "all", sort: "name" } })) as { ok: boolean; value: { name: string }[] };
   expect(list.value.map((x) => x.name)).toContain("Example");
+
+  // The popup on the item's site: the item is a hit; its password can be revealed (copy).
+  expect((await send(d, "demo.page", { url: "https://login.example.com/signin" })).ok).toBe(true);
+  await d.open("popup.html");
+  const popup = (await send(d, "popup.open", {})) as { ok: boolean; value: { hits: { id: string; name: string }[]; recent: unknown[] }; failure?: unknown };
+  expect(popup.ok, JSON.stringify(popup.failure)).toBe(true);
+  expect(popup.value.hits.map((x) => x.name)).toContain("Example");
+  const id = popup.value.hits[0]?.id ?? "";
+  const item = (await send(d, "vault.get", { id })) as { ok: boolean; value: { item: { fields: { kind: string; value: { kind: string; handle?: unknown } }[] } } };
+  const pw = item.value.item.fields.find((f) => f.kind === "password");
+  expect(pw?.value.kind).toBe("hidden");
+  expect(await send(d, "vault.reveal", { handle: pw?.value.handle })).toEqual({ ok: true, value: "s3cret-Example-pw" });
+  expect(await send(d, "app.state", {})).toMatchObject({ ok: true, value: { status: { lock: "unlocked" }, demo: false } });
+  await d.open("vault.html");
+  expect(await send(d, "settings.get", {})).toMatchObject({ ok: true, value: { lockTimeoutSecs: 900 } });
+  const found = (await send(d, "vault.search", { query: "exam", filter: null })) as { ok: boolean; value: { name: string }[] };
+  expect(found.value.map((x) => x.name)).toContain("Example");
 });

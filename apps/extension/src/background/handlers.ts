@@ -6,7 +6,7 @@
 // client and shape its answers for the pages (sigils rendered here, so a
 // page needs one round trip).
 
-import type { ItemSummary, ItemView, Status } from "../shared/core";
+import type { Candidate, ItemSummary, ItemView, Settings, Status } from "../shared/core";
 import type { AppState, ExtMode, ItemDetail, Kind, PageInfo, Params, PopupData, Result, SaveOffer, ShownItem } from "../shared/protocol";
 import type { WebExt } from "../shared/webext";
 import { normaliseServerUrl, parseOrigin, readServerUrl, SERVER_KEY, type Core } from "./core";
@@ -48,11 +48,46 @@ export interface Context {
   browser: "chromium" | "firefox";
 }
 
+/**
+ * The client's answer, or `fallback` when the client does not support the
+ * call yet (the sprint version of the real client answers `Unsupported`
+ * for PIN, autofill, pending saves, settings and more). Other errors pass.
+ */
+async function orUnsupported<T>(call: () => Promise<T>, fallback: T): Promise<T> {
+  try {
+    return await call();
+  } catch (e) {
+    if (typeof e === "object" && e !== null && (e as { errorCode?: unknown }).errorCode === "Unsupported") return fallback;
+    throw e;
+  }
+}
+
+/** Settings the real client cannot give yet (its defaults, `Settings` docs). */
+const DEFAULT_SETTINGS: Settings = { lockTimeoutSecs: 900, timeoutAction: "lock", clipboardClearSecs: 30, equivalentDomains: [], neverSaveHosts: [], defaultMatchMode: "host", serverUrls: [] };
+
 /** A parameter the background refuses (the router answers `invalid`). */
 function invalid(field: string): Error {
   const e = new Error(`invalid ${field}`);
   (e as Error & { code: string }).code = "invalid";
   return e;
+}
+
+/**
+ * Stand-in for the client's autofill candidates while it has none (sprint
+ * real client): items whose host is the page's host are hits, items on the
+ * same last-two-labels domain are related. Shown only, never filled.
+ */
+function hostMatches(page: PageInfo, items: readonly ItemSummary[]): { hits: Candidate[]; related: Candidate[] } {
+  const hits: Candidate[] = [];
+  const related: Candidate[] = [];
+  const reg = page.host.split(".").slice(-2).join(".");
+  for (const item of items) {
+    const h = item.host?.toLowerCase();
+    if (h === undefined) continue;
+    if (h === page.host) hits.push({ item, level: "hit", matchedUri: h });
+    else if (h === reg || h.endsWith(`.${reg}`)) related.push({ item, level: "related", matchedUri: h });
+  }
+  return { hits, related };
 }
 
 export function createHandlers(ctx: Context): Handlers {
@@ -133,12 +168,12 @@ export function createHandlers(ctx: Context): Handlers {
       const s = c().status();
       const state: AppState = {
         status: s,
-        unlock: s.lock === "locked" ? await c().unlockMethods() : undefined,
+        unlock: s.lock === "locked" ? await orUnsupported(() => c().unlockMethods(), { pin: false, platformKey: false }) : undefined,
         homeSeal: s.lock === "noAccount" ? undefined : c().homeSeal(96, true),
         demo: ctx.core.demo,
         since: STARTED,
         mode: await readMode(),
-        saveWaiting: capture() !== undefined || (s.lock === "unlocked" && (await c().pendingSaveList()).length > 0),
+        saveWaiting: capture() !== undefined || (s.lock === "unlocked" && (await orUnsupported(() => c().pendingSaveList(), [])).length > 0),
       };
       return state;
     },
@@ -167,13 +202,15 @@ export function createHandlers(ctx: Context): Handlers {
       if (s.lock !== "unlocked") return data;
       const seen = new Set<string>();
       if (page !== undefined) {
-        const found = await c().autofillCandidates({ kind: "web", origin: parseOrigin(page.origin), url: undefined });
+        const found = await orUnsupported(() => c().autofillCandidates({ kind: "web", origin: parseOrigin(page.origin), url: undefined }), undefined).then(
+          async (f) => f ?? hostMatches(page, await c().vaultList({ view: "all", sort: "lastUsed", tag: undefined, template: undefined })),
+        );
         data.hits = found.hits.map((x) => shown(x.item));
         data.related = found.related.map((x) => shown(x.item));
         for (const x of [...found.hits, ...found.related]) seen.add(x.item.id);
         const known = [...found.hits, ...found.related].find((x) => x.item.sigil.kind === "web");
         if (known !== undefined) page.registrable = known.item.sigil.key;
-        data.save = await saveOffer(page, data.hits);
+        data.save = await orUnsupported(() => saveOffer(page, data.hits), undefined);
       }
       const recent = await c().vaultList({ view: "all", sort: "lastUsed", tag: undefined, template: undefined });
       data.recent = recent.filter((x) => !seen.has(x.id)).slice(0, RECENT).map(shown);
@@ -236,7 +273,7 @@ export function createHandlers(ctx: Context): Handlers {
       await c().removeRecoveryCode({ kind: "password", value: password });
       return null;
     },
-    "settings.get": async () => c().settingsGet(),
+    "settings.get": async () => orUnsupported(() => c().settingsGet(), { ...DEFAULT_SETTINGS, serverUrls: c().status().account?.serverUrls ?? [] }),
     "settings.set": async ({ settings }) => c().settingsSet(settings),
     "health.report": async () => {
       const r = await c().healthReport();
