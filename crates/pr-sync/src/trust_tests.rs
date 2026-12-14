@@ -1,0 +1,250 @@
+// SPDX-FileCopyrightText: PassReach contributors
+// SPDX-License-Identifier: MPL-2.0
+
+//! Tests of the response-signature check (`spec/api.md` §1.3, ADR 0691).
+
+use alloc::sync::Arc;
+use core::future::Future;
+use core::task::{Context, Poll, Waker};
+use std::sync::Mutex;
+
+use pr_crypto::SigningKey;
+use pr_crypto::labels::SERVER_RESPONSE;
+use pr_format::{
+    ErrorBody, HttpMethod, ServerInfoResponse, ServerLimits, ServerResponseSigInput, Wire,
+};
+
+use crate::{Api, Http, HttpReq, HttpResp, SyncError, SyncFuture, b64url, b64url_decode};
+
+/// How the fake server misbehaves.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Fault {
+    None,
+    TamperBody,
+    WrongNonce,
+    WrongStatus,
+    NoHeader,
+    GarbageHeader,
+    OtherKeySigns,
+    Unsigned503,
+}
+
+struct FakeServer {
+    key: SigningKey,
+    other: SigningKey,
+    fault: Mutex<Fault>,
+}
+
+impl FakeServer {
+    fn info(&self) -> Vec<u8> {
+        let public = self.key.verifying_key().as_bytes().to_vec();
+        ServerInfoResponse {
+            server_id: pr_crypto::h(&public),
+            srv_sig_pub: public.as_slice().try_into().unwrap(),
+            version: "test".into(),
+            min_client: "0".into(),
+            capabilities: vec![],
+            limits: ServerLimits {
+                max_item_plaintext_bytes: 1,
+                max_commit_records: 1,
+                max_commit_bytes: 1,
+                max_attachment_bytes: 1,
+                max_request_bytes: 1,
+                blob_chunk_bytes: 1,
+                max_chain_entries: 1,
+                max_page_entries: 1,
+            },
+        }
+        .encode()
+        .unwrap()
+    }
+}
+
+impl Http for FakeServer {
+    fn send(&self, req: HttpReq) -> SyncFuture<'_, Result<HttpResp, SyncError>> {
+        let fault = *self.fault.lock().unwrap();
+        let target = req.url.trim_start_matches("http://srv").to_owned();
+        let (status, body) = if target == "/v1/server" {
+            (200u16, self.info())
+        } else {
+            let e = ErrorBody {
+                code: "NotFound".into(),
+                detail: None,
+            };
+            (404u16, e.encode().unwrap())
+        };
+        let nonce_hdr = req
+            .headers
+            .iter()
+            .find(|(k, _)| k == "passreach-nonce")
+            .map(|(_, v)| v.clone())
+            .unwrap();
+        let mut nonce: [u8; 16] = b64url_decode(&nonce_hdr).unwrap().try_into().unwrap();
+        if fault == Fault::WrongNonce {
+            nonce[0] ^= 1;
+        }
+        let signed_status = if fault == Fault::WrongStatus {
+            status + 1
+        } else {
+            status
+        };
+        let input = ServerResponseSigInput {
+            method: HttpMethod::Get,
+            target: target.clone(),
+            request_body_hash: pr_crypto::h(&req.body),
+            status: u64::from(signed_status),
+            response_body_hash: pr_crypto::h(&body),
+            nonce,
+        }
+        .encode()
+        .unwrap();
+        let signer = if fault == Fault::OtherKeySigns {
+            &self.other
+        } else {
+            &self.key
+        };
+        let sig = signer.sign(SERVER_RESPONSE, &input).unwrap();
+        let mut body = body;
+        if fault == Fault::TamperBody {
+            let last = body.len() - 1;
+            body[last] ^= 1;
+        }
+        let server_sig = match fault {
+            Fault::NoHeader => None,
+            Fault::GarbageHeader => Some("not*base64".to_owned()),
+            Fault::Unsigned503 => {
+                return Box::pin(async {
+                    Ok(HttpResp {
+                        status: 503,
+                        body: b"ignored".to_vec(),
+                        server_sig: None,
+                    })
+                });
+            }
+            _ => Some(b64url(&sig)),
+        };
+        Box::pin(async move {
+            Ok(HttpResp {
+                status,
+                body,
+                server_sig,
+            })
+        })
+    }
+}
+
+fn block_on<F: Future>(f: F) -> F::Output {
+    let mut f = core::pin::pin!(f);
+    let mut cx = Context::from_waker(Waker::noop());
+    match f.as_mut().poll(&mut cx) {
+        Poll::Ready(v) => v,
+        Poll::Pending => panic!("fake transport is synchronous"),
+    }
+}
+
+fn setup(fault: Fault) -> (Api, Arc<FakeServer>, [u8; 32]) {
+    let srv = Arc::new(FakeServer {
+        key: SigningKey::generate().unwrap(),
+        other: SigningKey::generate().unwrap(),
+        fault: Mutex::new(fault),
+    });
+    let id = pr_crypto::h(srv.key.verifying_key().as_bytes());
+    (Api::new("http://srv", srv.clone(), id), srv, id)
+}
+
+fn is_mismatch(r: Result<impl core::fmt::Debug, SyncError>) -> bool {
+    matches!(r, Err(SyncError::ServerIdentityMismatch { .. }))
+}
+
+#[test]
+fn valid_signatures_are_accepted() {
+    let (api, _, id) = setup(Fault::None);
+    let info = block_on(api.server_info()).unwrap();
+    assert_eq!(info.server_id, id);
+    // With the key learned, a signed error is a normal API error.
+    let r = block_on(api.call("GET", "/v1/other", None));
+    assert_eq!(
+        r,
+        Err(SyncError::Api {
+            status: 404,
+            code: "NotFound".into()
+        })
+    );
+}
+
+#[test]
+fn faults_on_first_contact_fail_closed() {
+    for fault in [
+        Fault::TamperBody,
+        Fault::WrongNonce,
+        Fault::WrongStatus,
+        Fault::NoHeader,
+        Fault::GarbageHeader,
+        Fault::OtherKeySigns,
+    ] {
+        let (api, _, _) = setup(fault);
+        assert!(is_mismatch(block_on(api.server_info())), "{fault:?}");
+    }
+}
+
+#[test]
+fn faults_after_pinning_fail_closed() {
+    for fault in [
+        Fault::TamperBody,
+        Fault::WrongNonce,
+        Fault::WrongStatus,
+        Fault::NoHeader,
+        Fault::GarbageHeader,
+        Fault::OtherKeySigns,
+    ] {
+        let (api, srv, _) = setup(Fault::None);
+        block_on(api.server_info()).unwrap();
+        *srv.fault.lock().unwrap() = fault;
+        assert!(
+            is_mismatch(block_on(api.call("GET", "/v1/other", None))),
+            "{fault:?}"
+        );
+        assert!(is_mismatch(block_on(api.server_info())), "{fault:?}");
+    }
+}
+
+#[test]
+fn other_server_identity_is_refused() {
+    // The client pinned a different server_id than the server presents.
+    let (_, srv, _) = setup(Fault::None);
+    let api = Api::new("http://srv", srv, [7u8; 32]);
+    assert!(is_mismatch(block_on(api.server_info())));
+}
+
+#[test]
+fn no_request_is_trusted_before_the_key_is_verified() {
+    let (api, _, _) = setup(Fault::None);
+    assert!(is_mismatch(block_on(api.call("GET", "/v1/other", None))));
+}
+
+#[test]
+fn unsigned_503_only_without_authorization() {
+    let (api, srv, _) = setup(Fault::None);
+    block_on(api.server_info()).unwrap();
+    *srv.fault.lock().unwrap() = Fault::Unsigned503;
+    assert_eq!(
+        block_on(api.call("GET", "/v1/other", None)),
+        Err(SyncError::Api {
+            status: 503,
+            code: "Unavailable".into()
+        })
+    );
+    api.set_token([1; 32]);
+    assert!(is_mismatch(block_on(api.call("GET", "/v1/other", None))));
+}
+
+#[test]
+fn b64url_roundtrip_and_rejects() {
+    for n in 0..20u8 {
+        let v: Vec<u8> = (0..n).collect();
+        assert_eq!(b64url_decode(&b64url(&v)).unwrap(), v);
+    }
+    assert!(b64url_decode("A").is_none());
+    assert!(b64url_decode("AB").is_none()); // non-zero trailing bits
+    assert!(b64url_decode("AA==").is_none());
+}

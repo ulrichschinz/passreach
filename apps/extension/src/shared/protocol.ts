@@ -174,6 +174,8 @@ export interface FillCommand {
 export interface FillReport {
   username: boolean;
   password: boolean;
+  /** Origins other than the page's the login form would submit to; set when nothing was filled for that reason. */
+  blocked?: string[];
 }
 
 export type DemoScenario = "noAccount" | "locked" | "unlocked";

@@ -231,10 +231,83 @@ export function setValue(el: HTMLInputElement, value: string): void {
   el.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
-/** Detects and fills; returns which fields were written. */
-export function fillDocument(doc: Document, username: string | undefined, password: string | undefined): { username: boolean; password: boolean } {
+// Read through the prototypes: named forms can clobber `document.URL`,
+// `document.baseURI` and `document.querySelectorAll` (x-clobbering).
+// eslint-disable-next-line @typescript-eslint/unbound-method -- applied with the document as `this`
+const documentUrl = Object.getOwnPropertyDescriptor(Document.prototype, "URL")?.get;
+// eslint-disable-next-line @typescript-eslint/unbound-method -- applied with the document as `this`
+const nodeBaseUri = Object.getOwnPropertyDescriptor(Node.prototype, "baseURI")?.get;
+function docUrl(doc: Document): string {
+  return documentUrl === undefined ? "about:invalid" : (Reflect.apply(documentUrl, doc, []) as string);
+}
+
+/** The origin of `url` resolved against the document, or "invalid". */
+function originAt(doc: Document, url: string): string {
+  try {
+    const base = nodeBaseUri === undefined ? docUrl(doc) : (Reflect.apply(nodeBaseUri, doc, []) as string);
+    return new URL(url, base).origin;
+  } catch {
+    return "invalid";
+  }
+}
+
+/**
+ * The origins other than the page's own that the form of `field` would send
+ * the filled values to (ADR 0205, ADR 0692): the form's `action` and the
+ * `formaction` of every submit button of the form (also buttons outside it
+ * via `form=`). Attributes are read with the prototype's getAttribute, so
+ * a page cannot shadow them. Empty when the field has no form.
+ */
+export function foreignTargets(doc: Document, field: HTMLInputElement): string[] {
+  const form = formOf(field);
+  if (form === null) return [];
+  const own = originAt(doc, docUrl(doc));
+  const attr = (el: Element, name: string): string | null => Reflect.apply(elementGetAttribute, el, [name]);
+  const targets: string[] = [];
+  const action = attr(form, "action");
+  targets.push(action === null || action.trim() === "" ? docUrl(doc) : action);
+  const id = attr(form, "id");
+  const buttons = Array.from(queryAll(doc, "button, input[type=submit], input[type=image]")).filter((b) => {
+    const owner = attr(b, "form");
+    return owner !== null && id !== null ? owner === id : Reflect.apply(elementClosest, b, ["form"]) === form;
+  });
+  for (const b of buttons) {
+    if (b instanceof HTMLButtonElement && b.type !== "submit") continue;
+    const fa = attr(b, "formaction");
+    if (fa !== null && fa.trim() !== "") targets.push(fa);
+  }
+  const out: string[] = [];
+  for (const t of targets) {
+    const o = originAt(doc, t);
+    if (o !== own && !sameSiteHttps(own, o) && !out.includes(o)) out.push(o);
+  }
+  return out;
+}
+
+/** An https target on the page's own site (last two host labels, as the background's stand-in matcher) needs no confirmation (ADR 0205). */
+function sameSiteHttps(own: string, target: string): boolean {
+  try {
+    const a = new URL(own);
+    const b = new URL(target);
+    if (a.protocol !== "https:" || b.protocol !== "https:") return false;
+    const site = (h: string) => h.toLowerCase().split(".").slice(-2).join(".");
+    return site(a.hostname) === site(b.hostname);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Detects and fills; returns which fields were written. Fails closed: when
+ * the login form would submit to another origin, nothing is written and the
+ * foreign origins are returned in `blocked` (the confirmation that names
+ * them is a later package).
+ */
+export function fillDocument(doc: Document, username: string | undefined, password: string | undefined): { username: boolean; password: boolean; blocked?: string[] } {
   const f = detect(doc);
   const out = { username: false, password: false };
+  const blocked = [f.password, f.username].flatMap((el) => (el === undefined ? [] : foreignTargets(doc, el)));
+  if (blocked.length > 0) return { ...out, blocked: Array.from(new Set(blocked)) };
   if (f.username !== undefined && username !== undefined && username !== "") {
     setValue(f.username, username);
     out.username = true;

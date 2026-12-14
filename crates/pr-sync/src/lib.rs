@@ -8,9 +8,15 @@
 //! creation, the device and emergency-kit logins, chain reads and appends,
 //! paged commit pulls verified with `pr-vault` and commit pushes. Left out
 //! for now (each is a feature left out, the wire formats are the spec's):
-//! verification of the server's response signatures
-//! (`PassReach-Server-Sig`), snapshots, blobs, events, rate-limit back-off,
+//! snapshots, blobs, events, rate-limit back-off,
 //! failover between server URLs and TLS in the native transport.
+//!
+//! Every response is checked against `PassReach-Server-Sig`
+//! (`spec/api.md` §1.3, ADR 0691): the [`Api`] is pinned to the `server_id`
+//! of the invitation or kit, learns `srv_sig_pub` from a signed
+//! `GET /v1/server` whose key hashes to that id, and refuses every response
+//! whose signature, nonce, status, target or bodies do not match
+//! ([`SyncError::ServerIdentityMismatch`]).
 
 #![forbid(unsafe_code)]
 
@@ -27,13 +33,16 @@ use pr_format::{
     AuthDeviceResponse, AuthEmergencyKitRequest, AuthEmergencyKitResponse, AuthSigInput,
     BootstrapResponse, ChainAppendRequest, ChainAppendResponse, ChainListResponse,
     CommitPushRequest, CommitPushResponse, CommitsResponse, CreateAccountRequest,
-    CreateAccountResponse, ErrorBody, Hash32, Id16, Key32, Secret, ServerInfoResponse, Signature,
-    SignedChainEntry, Wire,
+    CreateAccountResponse, ErrorBody, Hash32, HttpMethod, Id16, Key32, Secret, ServerInfoResponse,
+    ServerResponseSigInput, Signature, SignedChainEntry, Wire,
 };
 use pr_vault::{AuthorTable, Keyring, PullReport, Replica};
 
 #[cfg(feature = "native")]
 pub mod native;
+
+#[cfg(test)]
+mod trust_tests;
 
 /// A boxed future, `Send` except on wasm32 (as `pr-client`'s).
 #[cfg(not(target_arch = "wasm32"))]
@@ -73,6 +82,8 @@ pub struct HttpResp {
     pub status: u16,
     /// Body.
     pub body: Vec<u8>,
+    /// The raw `PassReach-Server-Sig` header, if present.
+    pub server_sig: Option<String>,
 }
 
 /// The HTTP layer the sync engine runs on (native: [`native::HyperHttp`];
@@ -107,6 +118,15 @@ pub enum SyncError {
     Vault(String),
     /// Not logged in.
     NoSession,
+    /// A response was not signed by the pinned server identity (missing,
+    /// malformed or invalid `PassReach-Server-Sig`, or a `srv_sig_pub` that
+    /// does not hash to the pinned `server_id`). The response was discarded.
+    ServerIdentityMismatch {
+        /// The pinned `server_id`.
+        expected: [u8; 32],
+        /// What failed (no secrets).
+        detail: &'static str,
+    },
 }
 
 impl core::fmt::Display for SyncError {
@@ -150,6 +170,36 @@ pub fn b64url(bytes: &[u8]) -> String {
     out
 }
 
+/// Decodes base64url without padding; `None` on any non-canonical input.
+#[must_use]
+pub fn b64url_decode(s: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(s.len() * 3 / 4);
+    let mut acc = 0u32;
+    let mut bits = 0u32;
+    for c in s.bytes() {
+        let v = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'-' => 62,
+            b'_' => 63,
+            _ => return None,
+        };
+        acc = (acc << 6) | u32::from(v);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((acc >> bits) as u8);
+            acc &= (1 << bits) - 1;
+        }
+    }
+    // A length of 1 mod 4 or non-zero trailing bits is not canonical.
+    if bits >= 6 || acc != 0 {
+        return None;
+    }
+    Some(out)
+}
+
 fn decode<T: Wire>(bytes: &[u8]) -> Result<T, SyncError> {
     T::decode(bytes).map_err(|e| SyncError::Decode(format!("{e:?}")))
 }
@@ -163,6 +213,8 @@ pub struct Api {
     base: String,
     http: Arc<dyn Http>,
     token: Mutex<Option<[u8; 32]>>,
+    server_id: [u8; 32],
+    server_key: Mutex<Option<Arc<pr_crypto::VerifyingKey>>>,
 }
 
 impl core::fmt::Debug for Api {
@@ -175,14 +227,104 @@ impl core::fmt::Debug for Api {
 
 impl Api {
     /// An API client for `base` (`https://host[:port]`, or `http://` on
-    /// loopback for the mock).
+    /// loopback for the mock), pinned to `server_id` from the invitation or
+    /// kit. Until a signed `GET /v1/server` has delivered a `srv_sig_pub`
+    /// with `H(srv_sig_pub) == server_id`, every other response is refused.
     #[must_use]
-    pub fn new(base: &str, http: Arc<dyn Http>) -> Self {
+    pub fn new(base: &str, http: Arc<dyn Http>, server_id: [u8; 32]) -> Self {
         Self {
             base: base.trim_end_matches('/').to_owned(),
             http,
             token: Mutex::new(None),
+            server_id,
+            server_key: Mutex::new(None),
         }
+    }
+
+    /// The pinned `server_id`.
+    #[must_use]
+    pub fn server_id(&self) -> [u8; 32] {
+        self.server_id
+    }
+
+    fn mismatch(&self, detail: &'static str) -> SyncError {
+        SyncError::ServerIdentityMismatch {
+            expected: self.server_id,
+            detail,
+        }
+    }
+
+    /// Checks `PassReach-Server-Sig` of one response (`spec/api.md` §1.3).
+    /// `Ok(())` only for a valid signature by the pinned identity; the
+    /// unsigned-503 case is returned as `Api { 503, "Unavailable" }`
+    /// without looking at the body.
+    fn verify_response(
+        &self,
+        method: &'static str,
+        target: &str,
+        request_body_hash: [u8; 32],
+        nonce: [u8; 16],
+        authorized: bool,
+        resp: &HttpResp,
+    ) -> Result<(), SyncError> {
+        let Some(header) = resp.server_sig.as_deref() else {
+            if resp.status == 503 && !authorized {
+                return Err(SyncError::Api {
+                    status: 503,
+                    code: "Unavailable".to_owned(),
+                });
+            }
+            return Err(self.mismatch("unsigned response"));
+        };
+        let sig =
+            b64url_decode(header.trim()).ok_or_else(|| self.mismatch("malformed signature"))?;
+        let method = match method {
+            "GET" => HttpMethod::Get,
+            "POST" => HttpMethod::Post,
+            "PUT" => HttpMethod::Put,
+            "DELETE" => HttpMethod::Delete,
+            _ => return Err(self.mismatch("unsupported method")),
+        };
+        let known = self.server_key.lock().ok().and_then(|k| k.clone());
+        let (key, learned) = match known {
+            Some(k) => (k, false),
+            None => {
+                // The key is learned only from a 2xx `GET /v1/server` whose
+                // `srv_sig_pub` hashes to the pinned id.
+                if !(matches!(method, HttpMethod::Get)
+                    && target == "/v1/server"
+                    && (200..300).contains(&resp.status))
+                {
+                    return Err(self.mismatch("server key not yet verified"));
+                }
+                let info = ServerInfoResponse::decode(&resp.body)
+                    .map_err(|_| self.mismatch("server info does not decode"))?;
+                if pr_crypto::h(&info.srv_sig_pub[..]) != self.server_id
+                    || info.server_id != self.server_id
+                {
+                    return Err(self.mismatch("srv_sig_pub does not match the pinned server_id"));
+                }
+                let k = pr_crypto::VerifyingKey::from_bytes(&info.srv_sig_pub[..])
+                    .map_err(|_| self.mismatch("srv_sig_pub invalid"))?;
+                (Arc::new(k), true)
+            }
+        };
+        let input = ServerResponseSigInput {
+            method,
+            target: target.to_owned(),
+            request_body_hash,
+            status: u64::from(resp.status),
+            response_body_hash: pr_crypto::h(&resp.body),
+            nonce,
+        }
+        .encode()
+        .map_err(|_| self.mismatch("response does not form a signature input"))?;
+        key.verify(pr_crypto::labels::SERVER_RESPONSE, &input, &sig)
+            .map_err(|_| self.mismatch("invalid response signature"))?;
+        if learned && let Ok(mut k) = self.server_key.lock() {
+            *k = Some(key);
+        }
+        Ok(())
     }
 
     /// The endpoint.
@@ -229,15 +371,26 @@ impl Api {
         if body.is_some() {
             headers.push(("content-type".to_owned(), "application/cbor".to_owned()));
         }
+        let body = body.unwrap_or_default();
+        let request_body_hash = pr_crypto::h(&body);
         let resp = self
             .http
             .send(HttpReq {
                 method,
                 url: format!("{}{}", self.base, target),
                 headers,
-                body: body.unwrap_or_default(),
+                body,
             })
             .await?;
+        // Fail closed: nothing of an unverified response is used.
+        self.verify_response(
+            method,
+            target,
+            request_body_hash,
+            nonce,
+            token.is_some(),
+            &resp,
+        )?;
         if (200..300).contains(&resp.status) {
             Ok(resp.body)
         } else {

@@ -118,6 +118,8 @@ export async function fillItem(core: Core, api: WebExt, id: string, confirm: Fil
   }
   const r = reply as Partial<FillReport> | undefined;
   const report: FillReport = { username: r?.username === true, password: r?.password === true };
+  // The form would post to another origin: refused (ADR 0692).
+  if (Array.isArray(r?.blocked) && r.blocked.length > 0) return result("needsConfirm");
   return result(report.username || report.password ? "filled" : "noForm", report);
 }
 

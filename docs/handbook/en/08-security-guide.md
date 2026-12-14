@@ -136,7 +136,7 @@ the alpha is for test data only ([`docs/STATUS.md`](../../STATUS.md),
 
 | Deviation | Consequence |
 |---|---|
-| The clients do not verify the server's **response signatures**; they only check the server's identity (`server_id`). | Protection against a tampering server or network is weaker than designed. The signed account chain and commits are still checked. |
+| The **mock server** (`pr-mock-server`) signs with a fake signer; clients refuse it since H-4 (they verify every response signature, ADR 0691). Use `passreachd`. | None for `passreachd` users. |
 | No TLS; HTTP on loopback only. | Use the server only on the same machine as your clients. |
 | The **Account Secret Key** is a plain file (mode 0600) in `<data-dir>/slots/`, not in the OS keychain. | Anyone who can read your files gets the ASK. |
 | The server's **signing key** is unencrypted in `passreachd.sqlite3` (mode 0600). | Whoever copies the server's data directory or a backup can impersonate the server. |

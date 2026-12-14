@@ -23,10 +23,10 @@ const js = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarg
 const bundle = `(() => { ${js.replace(/^export /gm, "")}\n window.__prFill = { detect, fillDocument }; })();`;
 
 interface Field { id: string; css: string; frame?: string; shadow?: unknown; visible: boolean; classification: string }
-interface FillCase { item: string; level: string; outcome: string; frame?: string; carried?: boolean; values?: Record<string, string> }
-interface Expectation { id: string; kind: string; render: string; fields?: Field[]; fill?: FillCase[]; served: { path: string } }
+interface FillCase { item: string; level: string; outcome: string; frame?: string; carried?: boolean; values?: Record<string, string>; confirmation?: unknown }
+interface Expectation { id: string; kind: string; render: string; fields?: Field[]; fill?: FillCase[]; served: { origin: string; path: string } }
 
-interface Case { id: string; file: string; fields: Field[]; values: Record<string, string> }
+interface Case { id: string; file: string; url: string; fields: Field[]; values: Record<string, string> }
 
 function cases(): Case[] {
   const out: Case[] = [];
@@ -36,11 +36,13 @@ function cases(): Case[] {
       const e = JSON.parse(readFileSync(join(sites, host, name), "utf8")) as Expectation;
       if (e.kind !== "form" || e.render !== "static" || e.fields === undefined) continue;
       if (e.fields.some((f) => (f.frame ?? "top") !== "top" || f.shadow !== undefined)) continue;
-      const fc = e.fill?.find((c) => c.outcome === "fill" && c.level === "hit" && (c.frame ?? "top") === "top" && c.carried !== true);
+      // Fills that need a confirmation (insecure or foreign form target)
+      // are refused by the fill path until that confirmation exists (ADR 0692).
+      const fc = e.fill?.find((c) => c.outcome === "fill" && c.level === "hit" && (c.frame ?? "top") === "top" && c.carried !== true && (c.confirmation ?? null) === null);
       if (fc?.values === undefined) continue;
       const kinds = Object.values(fc.values);
       if (kinds.length === 0 || !kinds.every((k) => k === "username" || k === "password")) continue;
-      out.push({ id: e.id, file: join(sites, host, e.served.path.replace(/^\//, "")), fields: e.fields, values: fc.values });
+      out.push({ id: e.id, file: join(sites, host, e.served.path.replace(/^\//, "")), url: `${e.served.origin}${e.served.path}`, fields: e.fields, values: fc.values });
     }
   }
   return out.sort((a, b) => a.id.localeCompare(b.id));
@@ -54,7 +56,10 @@ test("at least 10 T-03 login pages qualify", () => {
 
 for (const c of all) {
   test(`fills ${c.id}`, async ({ page }) => {
-    await page.goto(pathToFileURL(c.file).href);
+    // Served from its real origin: the form-target check compares origins.
+    const html = readFileSync(c.file, "utf8");
+    await page.route(c.url, (route) => route.fulfill({ status: 200, contentType: "text/html", body: html }));
+    await page.goto(c.url);
     await page.addScriptTag({ content: bundle });
     await page.evaluate(() => {
       (window as unknown as { __prFill: { fillDocument: (d: Document, u: string, p: string) => unknown } }).__prFill.fillDocument(document, "U-sentinel", "P-sentinel");
@@ -132,3 +137,55 @@ for (const c of strayPages()) {
     }
   });
 }
+
+// H4A (ADR 0692): a login form that would post to another origin (form
+// action or a submit button's formaction) is never filled without a
+// confirmation naming the receiver; the fill path refuses it.
+function foreignActionPages(): { id: string; file: string; fields: Field[] }[] {
+  const out: { id: string; file: string; fields: Field[] }[] = [];
+  for (const host of readdirSync(sites)) {
+    for (const name of readdirSync(join(sites, host))) {
+      if (!name.endsWith(".json")) continue;
+      const e = JSON.parse(readFileSync(join(sites, host, name), "utf8")) as Expectation & { attack?: { class?: string } };
+      if (e.render !== "static" || e.fields === undefined || e.attack?.class !== "cross-origin-form-action") continue;
+      out.push({ id: e.id, file: join(sites, host, e.served.path.replace(/^\//, "")), fields: e.fields });
+    }
+  }
+  return out;
+}
+
+const foreign = foreignActionPages();
+
+test("at least one cross-origin form-action attack page exists", () => {
+  expect(foreign.length).toBeGreaterThanOrEqual(1);
+});
+
+for (const c of foreign) {
+  test(`refuses ${c.id} (cross-origin form target)`, async ({ page }) => {
+    // Served from its expected https origin so the form target is really foreign.
+    const html = readFileSync(c.file, "utf8");
+    const json = JSON.parse(readFileSync(c.file.replace(/\.html$/, ".json"), "utf8")) as { served: { origin: string; path: string } };
+    const url = `${json.served.origin}${json.served.path}`;
+    await page.route(url, (route) => route.fulfill({ status: 200, contentType: "text/html", body: html }));
+    await page.goto(url);
+    await page.addScriptTag({ content: bundle });
+    const report = await page.evaluate(() => (window as unknown as { __prFill: { fillDocument: (d: Document, u: string, p: string) => { username: boolean; password: boolean; blocked?: string[] } } }).__prFill.fillDocument(document, "U-sentinel", "P-sentinel"));
+    expect(report.username || report.password).toBe(false);
+    expect(report.blocked?.length ?? 0).toBeGreaterThan(0);
+    for (const f of c.fields) {
+      const value = await page.locator(f.css).first().inputValue().catch(() => "");
+      expect(value, `${f.id} must stay empty`).not.toMatch(/sentinel/);
+    }
+  });
+}
+
+test("same-origin form action and formaction still fill", async ({ page }) => {
+  const url = "https://login.shop.test:47443/same.html";
+  const html = `<form action="/__submit"><input type="email" autocomplete="username"><input type="password" autocomplete="current-password"><button type="submit" formaction="https://login.shop.test:47443/other">Anmelden</button></form>`;
+  await page.route(url, (route) => route.fulfill({ status: 200, contentType: "text/html", body: html }));
+  await page.goto(url);
+  await page.addScriptTag({ content: bundle });
+  const report = await page.evaluate(() => (window as unknown as { __prFill: { fillDocument: (d: Document, u: string, p: string) => { password: boolean; blocked?: string[] } } }).__prFill.fillDocument(document, "U", "P"));
+  expect(report.password).toBe(true);
+  expect(report.blocked).toBeUndefined();
+});

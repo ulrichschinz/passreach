@@ -178,6 +178,13 @@ alpha uses a strict stand-in:
   and needs your confirmation.
 - Only the page's top frame is filled. Forms inside iframes and Shadow DOM
   are not filled.
+- **A form that would send your login elsewhere is not filled.** If the
+  login form (its `action`, or the `formaction` of a submit button) posts to
+  another site, or to plain `http://`, PassReach fills nothing and the popup
+  says the fill was refused. Posting to another `https://` address on the
+  same site (for example `accounts.example.com` from `login.example.com`)
+  is allowed. A confirmation that names the receiver comes later
+  (ADR 0692).
 
 If nothing was filled, the popup says "No login field found on this page.
 Nothing was filled." or "Not filled: this page does not safely match the

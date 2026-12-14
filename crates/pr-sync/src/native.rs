@@ -58,6 +58,11 @@ impl Http for HyperHttp {
                     // connection): the server is not reachable.
                     .map_err(|_| SyncError::Offline)?;
             let status = resp.status().as_u16();
+            let server_sig = resp
+                .headers()
+                .get("passreach-server-sig")
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_owned);
             let body = resp
                 .into_body()
                 .collect()
@@ -65,7 +70,11 @@ impl Http for HyperHttp {
                 .map_err(|e| SyncError::Transport(e.to_string()))?
                 .to_bytes()
                 .to_vec();
-            Ok(HttpResp { status, body })
+            Ok(HttpResp {
+                status,
+                body,
+                server_sig,
+            })
         })
     }
 }

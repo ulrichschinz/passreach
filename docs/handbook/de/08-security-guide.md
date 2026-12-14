@@ -140,7 +140,7 @@ Abschnitt „Alpha sprint“).
 
 | Abweichung | Folge |
 |---|---|
-| Die Clients prüfen die **Signaturen der Server-Antworten** nicht; sie prüfen nur die Identität des Servers (`server_id`). | Der Schutz gegen einen manipulierenden Server oder ein manipulierendes Netz ist schwächer als vorgesehen. Die signierte Kontokette und die Commits werden weiterhin geprüft. |
+| Der **Mock-Server** (`pr-mock-server`) signiert mit einem Schein-Signierer; seit H-4 lehnen die Clients ihn ab (sie prüfen jede Antwortsignatur, ADR 0691). Nutze `passreachd`. | Keine für `passreachd`. |
 | Kein TLS; HTTP nur auf Loopback. | Betreibe den Server nur auf demselben Rechner wie deine Clients. |
 | Der **Account Secret Key** ist eine einfache Datei (Rechte 0600) in `<data-dir>/slots/`, nicht im Schlüsselbund des Betriebssystems. | Wer deine Dateien lesen kann, bekommt den ASK. |
 | Der **Signaturschlüssel** des Servers liegt unverschlüsselt in `passreachd.sqlite3` (Rechte 0600). | Wer das Datenverzeichnis des Servers oder eine Sicherung kopiert, kann sich als der Server ausgeben. |
