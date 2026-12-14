@@ -455,7 +455,7 @@ impl crate::Vault for RealClient {
                 SortOrder::Name | SortOrder::LastUsed => {
                     out.sort_by_key(|s| s.name.to_lowercase());
                 }
-                SortOrder::Modified => out.sort_by(|a, b| b.modified_at.cmp(&a.modified_at)),
+                SortOrder::Modified => out.sort_by_key(|s| std::cmp::Reverse(s.modified_at)),
             }
             Ok(out)
         }))
@@ -778,6 +778,51 @@ impl RealClient {
             hits.sort_by(by_name);
             related.sort_by(by_name);
             Ok(Candidates { hits, related })
+        })
+    }
+}
+
+impl RealClient {
+    /// The health report over the personal vault (C-10): logins that are
+    /// not trashed and have a non-empty password. Weakness by `pr-gen`'s
+    /// estimate; the password's age from its last history entry, else the
+    /// item's creation. Passwords are only borrowed inside the read.
+    pub(super) fn health_report(&self) -> ClientResult<HealthReport> {
+        self.read_items(|r| {
+            let logins: Vec<crate::health::Login<'_>> = r
+                .visible()
+                .filter(|(_, b)| b.trashed_at.flatten().is_none() && b.item_type == "login")
+                .filter_map(|(id, b)| {
+                    let password =
+                        b.fields
+                            .as_deref()
+                            .unwrap_or_default()
+                            .iter()
+                            .find_map(|f| match (&f.value, is_kind(f, KnownKind::Password)) {
+                                (pr_format::FieldValue::Text(s), true)
+                                    if !s.expose().is_empty() =>
+                                {
+                                    Some(s.expose())
+                                }
+                                _ => None,
+                            })?;
+                    let password_since = b
+                        .password_history
+                        .as_deref()
+                        .unwrap_or_default()
+                        .iter()
+                        .map(|h| h.replaced_at)
+                        .max()
+                        .unwrap_or(b.created_at);
+                    Some(crate::health::Login {
+                        summary: summary(id, b),
+                        password,
+                        password_since,
+                        has_uri: b.uris.as_ref().is_some_and(|u| !u.is_empty()),
+                    })
+                })
+                .collect();
+            Ok(crate::health::build(logins, now_secs(), pr_gen::is_weak))
         })
     }
 }

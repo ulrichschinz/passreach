@@ -101,6 +101,8 @@ Items
   conflicts resolve <item> --keep|--use-other
                                   keep this device's values or take the other ones
   health                          weak, reused and old passwords, logins without 2FA
+                                  (and sites that offer it), logins without address;
+                                  offline, nothing is sent
   attach ls <item>                attachments of an item
   attach add <item> --file PATH [--name N]
   attach get <item> --name N --out PATH   save one (new file, mode 0600)
@@ -884,7 +886,7 @@ These commands do what the extension's item menu does.
 | `tags` | Lists every tag with the number of items carrying it. |
 | `history <item>` | Lists the revisions of an item: number, time (Unix seconds), device and what changed; the current revision is marked `(current)`. |
 | `history restore <item> --revision N` | Goes back to revision `N`. The old content becomes a new revision, nothing is lost. |
-| `health` | Password health like the extension's report: score, weak passwords, groups of reused passwords, old passwords and logins without a second factor. `--json` for scripts. |
+| `health` | Password health like the extension's report, computed offline (nothing is sent): score, weak passwords, groups of reused passwords, old passwords (unchanged for over a year), logins without a second factor, those of them whose site offers one-time codes (built-in list) and logins without an address. `--json` for scripts (keys `score`, `checked`, `weak`, `reused`, `old`, `no_second_factor`, `totp_offered`, `no_url`). Fix a finding with `passreach edit <id> --generate`. |
 | `attach ls <item>` | Lists the attachments of an item (size and name; `--json`). |
 | `attach add <item> --file PATH [--name N]` | Adds a file as an encrypted attachment (at most 100 MiB); the name defaults to the file name. |
 | `attach get <item> --name N --out PATH` | Saves an attachment to a **new** file with mode 0600 (an existing file is never overwritten). `--name` also takes an id prefix. |

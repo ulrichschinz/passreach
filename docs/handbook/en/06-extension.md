@@ -416,8 +416,31 @@ Other pages of the vault view, reachable from its **Menu**:
 |---|---|
 | **Settings** | see below |
 | **Devices** | lists the devices of the account (name and platform; "This device" marks the current one). **Revoke device** is not available in the alpha. |
-| **Health** | not available; shows "That did not work. Try again." |
+| **Health** | the password health report, see below. |
 | **Check connection** (diagnosis) | not available; shows "That did not work. Try again." and refers to `passreach doctor`, which is planned. |
+
+### Health
+
+**Menu → Health** checks the logins of your vault on this device. Nothing
+is sent anywhere: there is no online lookup, and the list of sites that
+offer one-time codes is built into PassReach. The page shows a score from 0
+to 100 (the share of logins without a weak, reused or old password) and one
+card per finding:
+
+| Card | Which logins |
+|---|---|
+| **Weak** | the password is easy to guess: a common password or word, a keyboard row, a sequence, or too short for its characters (estimated below 50 bits) |
+| **Reused** | the same password is used by more than one login |
+| **Old** | the password has not changed for more than a year |
+| **Without a second factor** | the login has an address but neither a one-time code nor a passkey |
+| **Codes available** | of those, the site is known to offer one-time codes |
+| **Without address** | the login has no address, so autofill cannot offer it |
+
+Each card lists up to five logins (click one to open it) and a button for
+the next sensible step, which opens the first login in the editor:
+change its password (use the generator), set up a code, or add an address.
+**Check again** recomputes the report after your changes. The same report
+is available in the terminal as `passreach health`.
 
 ### Saving changes
 

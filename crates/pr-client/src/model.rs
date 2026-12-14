@@ -75,6 +75,11 @@ wire! {
         pub old: Vec<ItemSummary>,
         /// Logins with an address but neither TOTP nor passkey.
         pub no_second_factor: Vec<ItemSummary>,
+        /// The part of `no_second_factor` whose site is known to offer TOTP
+        /// codes (built-in offline list, no network lookup).
+        pub totp_offered: Vec<ItemSummary>,
+        /// Logins without any address: autofill cannot offer them.
+        pub no_url: Vec<ItemSummary>,
         /// Known-compromised passwords; `None` while the opt-in breach check
         /// (E-10) is off.
         pub compromised: Option<Vec<ItemSummary>>,

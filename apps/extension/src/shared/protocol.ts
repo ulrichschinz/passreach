@@ -137,6 +137,10 @@ export interface ShownHealth {
   reused: ShownItem[][];
   old: ShownItem[];
   noSecondFactor: ShownItem[];
+  /** Part of noSecondFactor: the site offers one-time codes (offline list). */
+  totpOffered: ShownItem[];
+  /** Logins without an address. */
+  noUrl: ShownItem[];
 }
 
 /** What an import did (f-export): counts and report lines, never a secret. */

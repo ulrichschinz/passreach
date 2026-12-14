@@ -104,6 +104,8 @@ Items
   conflicts resolve <item> --keep|--use-other
                                   keep this device's values or take the other ones
   health                          weak, reused and old passwords, logins without 2FA
+                                  (and sites that offer it), logins without address;
+                                  offline, nothing is sent
   attach ls <item>                attachments of an item
   attach add <item> --file PATH [--name N]
   attach get <item> --name N --out PATH   save one (new file, mode 0600)
@@ -936,7 +938,7 @@ Diese Befehle tun, was das Eintragsmenü der Erweiterung tut.
 | `tags` | Listet alle Tags mit der Zahl der Einträge, die sie tragen. |
 | `history <item>` | Listet die Versionen eines Eintrags: Nummer, Zeit (Unix-Sekunden), Gerät und was sich geändert hat; die aktuelle ist mit `(current)` markiert. |
 | `history restore <item> --revision N` | Geht zu Version `N` zurück. Der alte Inhalt wird eine neue Version, nichts geht verloren. |
-| `health` | Passwort-Gesundheit wie im Bericht der Erweiterung: Punktzahl, schwache Passwörter, Gruppen mehrfach verwendeter Passwörter, alte Passwörter und Logins ohne zweiten Faktor. `--json` für Skripte. |
+| `health` | Passwort-Gesundheit wie im Bericht der Erweiterung, offline berechnet (nichts wird gesendet): Punktzahl, schwache Passwörter, Gruppen mehrfach verwendeter Passwörter, alte Passwörter (über ein Jahr unverändert), Logins ohne zweiten Faktor, davon die, deren Seite Einmalcodes anbietet (eingebaute Liste), und Logins ohne Adresse. `--json` für Skripte (Schlüssel `score`, `checked`, `weak`, `reused`, `old`, `no_second_factor`, `totp_offered`, `no_url`). Einen Befund behebt `passreach edit <id> --generate`. |
 | `attach ls <item>` | Listet die Anhänge eines Eintrags (Größe und Name; `--json`). |
 | `attach add <item> --file PATH [--name N]` | Fügt eine Datei als verschlüsselten Anhang hinzu (höchstens 100 MiB); der Name ist ohne `--name` der Dateiname. |
 | `attach get <item> --name N --out PATH` | Speichert einen Anhang in eine **neue** Datei mit den Rechten 0600 (eine vorhandene Datei wird nie überschrieben). `--name` nimmt auch einen ID-Anfang. |

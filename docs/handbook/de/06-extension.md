@@ -467,8 +467,31 @@ Weitere Seiten der Tresor-Ansicht, erreichbar über ihr **Menü**:
 |---|---|
 | **Einstellungen** | siehe unten |
 | **Geräte** | listet die Geräte des Kontos (Name und Plattform; „Dieses Gerät“ markiert das aktuelle). **Gerät widerrufen** gibt es in der Alpha nicht. |
-| **Zustand** | nicht verfügbar; zeigt „Das hat nicht geklappt. Versuche es noch einmal.“ |
+| **Zustand** | der Bericht zur Passwort-Gesundheit, siehe unten. |
 | **Verbindung prüfen** (Diagnose) | nicht verfügbar; zeigt „Das hat nicht geklappt. Versuche es noch einmal.“ und verweist auf `passreach doctor`, das geplant ist. |
+
+### Zustand
+
+**Menü → Zustand** prüft die Logins deines Tresors auf diesem Gerät. Nichts
+wird gesendet: Es gibt keine Online-Abfrage, und die Liste der Seiten, die
+Einmalcodes anbieten, ist in PassReach eingebaut. Die Seite zeigt eine
+Punktzahl von 0 bis 100 (der Anteil der Logins ohne schwaches,
+wiederverwendetes oder altes Passwort) und eine Karte je Befund:
+
+| Karte | Welche Logins |
+|---|---|
+| **Schwach** | das Passwort ist leicht zu erraten: ein häufiges Passwort oder Wort, eine Tastaturreihe, eine Folge oder zu kurz für seine Zeichen (geschätzt unter 50 Bit) |
+| **Wiederverwendet** | dasselbe Passwort nutzen mehrere Logins |
+| **Alt** | das Passwort wurde seit über einem Jahr nicht geändert |
+| **Ohne zweiten Faktor** | der Login hat eine Adresse, aber weder Einmalcode noch Passkey |
+| **Codes möglich** | davon die, deren Seite bekanntermaßen Einmalcodes anbietet |
+| **Ohne Adresse** | der Login hat keine Adresse, das Ausfüllen kann ihn nicht anbieten |
+
+Jede Karte listet bis zu fünf Logins (ein Klick öffnet den Eintrag) und
+einen Knopf für den nächsten sinnvollen Schritt, der den ersten Login im
+Editor öffnet: Passwort ändern (mit dem Generator), Code einrichten oder
+Adresse ergänzen. **Erneut prüfen** berechnet den Bericht nach deinen
+Änderungen neu. Denselben Bericht zeigt im Terminal `passreach health`.
 
 ### Änderungen speichern
 

@@ -238,6 +238,6 @@ geplanten Aufbau mit TLS und Fernzugang:
 | Nicht ausgefüllt: Diese Seite passt nicht sicher zum Eintrag oder ist unverschlüsselt (http). | das Füllen brauchte eine Bestätigung | im Popup bestätigen, wenn du sicher bist |
 | Auf dieser Seite wurde kein Anmeldefeld gefunden. Nichts wurde ausgefüllt. | kein Feld für Benutzername oder Passwort im obersten Rahmen der Seite, oder der Browser sperrt die Seite | stattdessen kopieren und einfügen |
 | Kopiert. Diese Vorabversion leert die Zwischenablage noch nicht. | ein Wert wurde kopiert | die Zwischenablage danach selbst leeren |
-| Das hat nicht geklappt. Versuche es noch einmal. | auf den Seiten „Zustand“ und „Verbindung prüfen“: die gibt es in der Alpha nicht; sonst: ein Fehler ohne eigenen Text | — |
+| Das hat nicht geklappt. Versuche es noch einmal. | auf der Seite „Verbindung prüfen“: die gibt es in der Alpha nicht; sonst: ein Fehler ohne eigenen Text | — |
 | Eine ausführliche Diagnose zeigt der Befehl „passreach doctor“ im Terminal. | Hinweis auf der Diagnoseseite; der Befehl ist geplant | `passreach status` verwenden |
 | `status-no-account` | ein fehlender Text in der Alpha (kein Konto) | anmelden |

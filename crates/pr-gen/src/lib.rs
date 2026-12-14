@@ -21,6 +21,9 @@
 
 use zeroize::Zeroizing;
 
+pub mod strength;
+pub use strength::{estimate_bits, is_weak};
+
 /// Upper-case letters.
 pub const UPPER: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 /// Lower-case letters.

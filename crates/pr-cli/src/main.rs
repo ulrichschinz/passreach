@@ -104,6 +104,8 @@ Items
   conflicts resolve <item> --keep|--use-other
                                   keep this device's values or take the other ones
   health                          weak, reused and old passwords, logins without 2FA
+                                  (and sites that offer it), logins without address;
+                                  offline, nothing is sent
   run --env VAR=<item>[#field]… -- <command> [args]
                                   run a command with secrets in its environment
                                   (password unless #field names another field)

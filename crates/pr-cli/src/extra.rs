@@ -362,7 +362,9 @@ pub fn empty_trash(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
 
 // --- health, attachments, emergency kit, run ------------------------------------
 
-/// `health`: weak, reused, old passwords and logins without a second factor.
+/// `health`: weak, reused, old passwords, logins without a second factor
+/// (and those whose site offers one), logins without an address. Computed
+/// locally; no network lookups.
 pub fn health(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     args.allow(&[], &[])?;
     ensure_unlocked(ctx)?;
@@ -375,6 +377,8 @@ pub fn health(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
             "reused": Value::Array(r.reused.iter().map(|g| items_json(g)).collect()),
             "old": items_json(&r.old),
             "no_second_factor": items_json(&r.no_second_factor),
+            "totp_offered": items_json(&r.totp_offered),
+            "no_url": items_json(&r.no_url),
         });
         print_json(ctx, &v);
         return Ok(());
@@ -394,6 +398,22 @@ pub fn health(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     }
     section(ctx, "Old passwords", &r.old);
     section(ctx, "Without second factor", &r.no_second_factor);
+    section(
+        ctx,
+        "Site offers one-time codes, none stored",
+        &r.totp_offered,
+    );
+    section(
+        ctx,
+        "Without address (autofill cannot offer them)",
+        &r.no_url,
+    );
+    if r.checked > 0 {
+        say!(
+            ctx,
+            "Change one with: passreach edit <id> --generate (offline check, nothing was sent)"
+        );
+    }
     Ok(())
 }
 

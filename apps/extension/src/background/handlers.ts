@@ -443,6 +443,8 @@ export function createHandlers(ctx: Context): Handlers {
         reused: r.reused.map((g) => g.map(shown)),
         old: r.old.map(shown),
         noSecondFactor: r.noSecondFactor.map(shown),
+        totpOffered: r.totpOffered.map(shown),
+        noUrl: r.noUrl.map(shown),
       };
     },
     "diag.check": async () => {

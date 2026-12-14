@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: MPL-2.0
 
 // Password health ("Zustand", docs/09 §6.3): a large brass ring with the
-// score in Fraunces, below four cards (weak, reused, old, without a second
-// factor), each with its list and the next sensible action.
+// score in Fraunces, below the cards (weak, reused, old, without a second
+// factor, sites that offer codes, without an address), each with its list
+// and the next sensible action. Computed on the device; nothing is sent.
 
 import { useEffect, useState } from "preact/hooks";
 import { request } from "../shared/channel";
@@ -81,17 +82,19 @@ export function Health() {
   const t = useAppText();
   const [report, setReport] = useState<ShownHealth | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
-  useEffect(() => {
+  const load = () => {
     request("health.report", {}).then(
       (r) => {
         setReport(r);
+        setError(undefined);
         document.body.dataset["ready"] = "health";
       },
       (e: unknown) => {
         setError(failureText(l10n, e));
       },
     );
-  }, []);
+  };
+  useEffect(load, []);
   if (report === undefined) return <p class="pr-vault__empty">{error ?? t("common-loading")}</p>;
   return (
     <div class="pr-page">
@@ -100,6 +103,12 @@ export function Health() {
         <div>
           <h2 class="pr-page__title">{t("health-score", { score: report.score })}</h2>
           <p class="pr-note">{t("health-checked", { count: report.checked })}</p>
+          <p class="pr-note">{t("health-offline")}</p>
+          <div class="pr-actions">
+            <Button variant="ruled" onClick={load}>
+              {t("health-refresh")}
+            </Button>
+          </div>
         </div>
       </div>
       <div class="pr-health__cards">
@@ -107,6 +116,8 @@ export function Health() {
         <Card title="health-reused" advice="health-reused.advice" next="health-reused.next" items={report.reused.flat()} />
         <Card title="health-old" advice="health-old.advice" next="health-old.next" items={report.old} />
         <Card title="health-no-second-factor" advice="health-no-second-factor.advice" next="health-no-second-factor.next" items={report.noSecondFactor} />
+        <Card title="health-totp-offered" advice="health-totp-offered.advice" next="health-totp-offered.next" items={report.totpOffered} />
+        <Card title="health-no-url" advice="health-no-url.advice" next="health-no-url.next" items={report.noUrl} />
       </div>
     </div>
   );

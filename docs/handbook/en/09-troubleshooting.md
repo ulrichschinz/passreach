@@ -227,6 +227,6 @@ the planned TLS and remote-access setup:
 | Not filled: this page does not safely match the item, or it is not encrypted (http). | the fill needed a confirmation | confirm in the popup, if you are sure |
 | No login field found on this page. Nothing was filled. | no username or password field in the page's top frame, or the browser blocks the page | copy and paste instead |
 | Copied. This pre-release build does not clear the clipboard yet. | a value was copied | clear the clipboard yourself afterwards |
-| That did not work. Try again. | on the Health and Check connection pages: these are not available in the alpha; elsewhere: an error without its own text | — |
+| That did not work. Try again. | on the Check connection page: not available in the alpha; elsewhere: an error without its own text | — |
 | For a detailed diagnosis, run "passreach doctor" in a terminal. | hint on the diagnosis page; the command is planned | use `passreach status` |
 | `status-no-account` | a missing text in the alpha (no account) | sign in |

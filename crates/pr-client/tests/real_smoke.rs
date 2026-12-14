@@ -790,6 +790,61 @@ async fn totp_codes_from_a_stored_secret() {
     );
 }
 
+/// The health report (C-10) on the real client: weak, reused, sites that
+/// offer TOTP, logins without an address; computed offline.
+#[tokio::test(flavor = "multi_thread")]
+async fn health_report_finds_weak_reused_and_missing_factors() {
+    let cfg = Config {
+        listen: "127.0.0.1:0".parse().unwrap(),
+        signer: Some(RealSigner::new()),
+        ..Config::default()
+    };
+    let mock = MockServer::start(cfg).await.unwrap();
+    let token = mock.add_invite(None);
+    let link = invite_link(&mock.base_url(), &mock.server_id(), &token);
+    let a = RealClient::new(Arc::new(HyperHttp::new()));
+    a.onboarding()
+        .create_account(&link, SecretString::from(PW), device("laptop"))
+        .await
+        .expect("create account");
+
+    let strong = "k9#Vq2!xLm8@Zr4t";
+    let mut git = login("Git", "dana", strong);
+    git.uris[0].uri = "https://github.com/login".to_owned();
+    let git = a.vault().create(git).await.unwrap();
+    let weak = a
+        .vault()
+        .create(login("Forum", "dana", "Sommer2024!"))
+        .await
+        .unwrap();
+    let reuse = a
+        .vault()
+        .create(login("Shop", "dana", strong))
+        .await
+        .unwrap();
+    let mut bare = login("Router", "admin", "hT6$wq9Lz3!pRm2N");
+    bare.uris.clear();
+    let bare = a.vault().create(bare).await.unwrap();
+
+    let r = a.health().report().await.unwrap();
+    let ids = |v: &[pr_client::ItemSummary]| v.iter().map(|i| i.id.clone()).collect::<Vec<_>>();
+    assert_eq!(r.checked, 4);
+    assert_eq!(ids(&r.weak), vec![weak.summary.id.clone()]);
+    assert_eq!(r.reused.len(), 1);
+    let mut group = ids(&r.reused[0]);
+    group.sort_by(|x, y| x.as_str().cmp(y.as_str()));
+    let mut want = vec![git.summary.id.clone(), reuse.summary.id.clone()];
+    want.sort_by(|x, y| x.as_str().cmp(y.as_str()));
+    assert_eq!(group, want);
+    assert!(r.old.is_empty());
+    assert_eq!(ids(&r.totp_offered), vec![git.summary.id.clone()]);
+    assert_eq!(r.no_second_factor.len(), 3);
+    assert_eq!(ids(&r.no_url), vec![bare.summary.id.clone()]);
+    // Three of four logins have findings (weak or reused).
+    assert_eq!(r.score, 25);
+    assert!(r.compromised.is_none());
+}
+
 /// Device pairing (`spec/protocol.md` §9.1, ADR 0124): A starts, B answers
 /// with the link, both see the same safety number, B accepts, A approves
 /// with the master password and hands over; B then sees all of A's items.

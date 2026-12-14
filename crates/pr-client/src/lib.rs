@@ -63,6 +63,8 @@ mod api;
 mod autofill;
 mod error;
 mod future;
+#[cfg(any(feature = "fake", feature = "real"))]
+pub(crate) mod health;
 mod ids;
 mod item;
 mod model;

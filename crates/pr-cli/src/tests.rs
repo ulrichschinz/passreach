@@ -511,13 +511,21 @@ fn l02_health_attach_run() {
     let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
     let h: serde_json::Value = serde_json::from_str(&run(&fake, "health --json").unwrap()).unwrap();
     assert!(h["score"].is_number(), "{h}");
-    assert!(run(&fake, "health").unwrap().contains("Score:"));
+    assert!(
+        h["totp_offered"].is_array() && h["no_url"].is_array(),
+        "{h}"
+    );
+    let text = run(&fake, "health").unwrap();
+    assert!(
+        text.contains("Score:") && text.contains("Without address"),
+        "{text}"
+    );
     run(
         &fake,
         "add L02 Attach --url https://att.example --username a --generate",
     )
     .unwrap();
-    let dir = std::env::temp_dir().join(format!("pr-cli-attach-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("pr-cli-l02-attach-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     // Attachments are covered by attach_add_ls_get_rm (C-12 syntax).

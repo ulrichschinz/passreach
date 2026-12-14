@@ -4,8 +4,6 @@
 //! `Transfer`, `Generator`, `Diagnostics`, `Health`, `Templates` and
 //! `SettingsApi` of the fake.
 
-use std::collections::BTreeMap;
-
 use crate::fake::data::{FieldData, ItemData, ItemRecord};
 use crate::fake::vault::insert;
 use crate::fake::{FakeClient, PlannedImport, State, count, prx, templates};
@@ -14,9 +12,9 @@ use crate::{
     Diagnostics, ExportFile, ExportFormat, ExportRequest, FieldId, FieldKind, FormatGuess,
     GeneratedValue, Generator, Health, HealthReport, ImportChoice, ImportEntryStatus, ImportFormat,
     ImportPlan, ImportPlanEntry, ImportPlanId, ImportReport, ImportRequest, ImportSkip,
-    InvalidReason, ItemSummary, NotFoundKind, Origin, PassphraseOptions, PasswordOptions,
-    SecretBytes, SecretString, SecurityEventKind, Settings, SettingsApi, Template, Templates,
-    Transfer, UriView, UsernameOptions,
+    InvalidReason, NotFoundKind, Origin, PassphraseOptions, PasswordOptions, SecretBytes,
+    SecretString, SecurityEventKind, Settings, SettingsApi, Template, Templates, Transfer, UriView,
+    UsernameOptions,
 };
 
 /// Open import plans kept at once; a new plan drops the oldest.
@@ -709,62 +707,21 @@ impl Health for FakeClient {
     fn report(&self) -> ApiFuture<'_, HealthReport> {
         self.op(|s| {
             s.need_unlocked()?;
-            let year = 365 * 86_400;
-            let logins: Vec<&ItemRecord> = s
+            let logins: Vec<crate::health::Login<'_>> = s
                 .items
                 .values()
-                .filter(|r| {
-                    r.data.trashed_at.is_none()
-                        && r.data.template == "login"
-                        && r.data.password().is_some()
+                .filter(|r| r.data.trashed_at.is_none() && r.data.template == "login")
+                .filter_map(|r| {
+                    let pw = r.data.password()?.value.as_str();
+                    Some(crate::health::Login {
+                        summary: r.summary(),
+                        password: pw,
+                        password_since: r.data.modified_at,
+                        has_uri: !r.data.uris.is_empty(),
+                    })
                 })
                 .collect();
-            let mut weak = Vec::new();
-            let mut old = Vec::new();
-            let mut no_2fa = Vec::new();
-            let mut by_password: BTreeMap<&str, Vec<ItemSummary>> = BTreeMap::new();
-            let mut flagged = std::collections::BTreeSet::new();
-            for r in &logins {
-                let pw = r
-                    .data
-                    .password()
-                    .map(|f| f.value.as_str())
-                    .unwrap_or_default();
-                let sum = r.summary();
-                if is_weak(pw) {
-                    weak.push(sum.clone());
-                    flagged.insert(r.id.clone());
-                }
-                if s.now.saturating_sub(r.data.modified_at) > year {
-                    old.push(sum.clone());
-                    flagged.insert(r.id.clone());
-                }
-                if !r.data.uris.is_empty() && !r.data.has_totp() && r.data.passkeys.is_empty() {
-                    no_2fa.push(sum.clone());
-                }
-                by_password.entry(pw).or_default().push(sum);
-            }
-            let reused: Vec<Vec<ItemSummary>> =
-                by_password.into_values().filter(|g| g.len() > 1).collect();
-            for g in &reused {
-                for i in g {
-                    flagged.insert(i.id.clone());
-                }
-            }
-            let checked = count(logins.len());
-            let clean = checked.saturating_sub(count(flagged.len()));
-            let score = (clean * 100)
-                .checked_div(checked)
-                .map_or(100, |n| u8::try_from(n).unwrap_or(100));
-            Ok(HealthReport {
-                score,
-                checked,
-                weak,
-                reused,
-                old,
-                no_second_factor: no_2fa,
-                compromised: None,
-            })
+            Ok(crate::health::build(logins, s.now, is_weak))
         })
     }
 }
