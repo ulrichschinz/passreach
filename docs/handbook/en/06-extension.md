@@ -441,7 +441,7 @@ Other pages of the vault view, reachable from its **Menu**:
 | **Generator** | the generator (password, passphrase, user name) with the list of values generated this session; see "The popup". |
 | **Devices** | lists the devices of the account (name and platform; "This device" marks the current one). **Revoke device** is not available in the alpha. |
 | **Health** | the password health report, see below. |
-| **Check connection** (diagnosis) | not available; shows "That did not work. Try again." and refers to `passreach doctor`, which is planned. |
+| **Check connection** (diagnosis) | checks the account's server step by step: reachable, secure connection, server identity against the pinned fingerprint, sign-in and the local vault copy, each with a check mark or what to do. The detailed diagnosis is `passreach doctor` in a terminal. |
 
 ### Health
 

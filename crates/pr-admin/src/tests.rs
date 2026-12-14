@@ -43,8 +43,12 @@ fn every_command_has_help() {
         "invite list",
         "invite revoke",
         "accounts list",
+        "accounts quota",
+        "accounts delete",
+        "accounts export",
         "server info",
         "backup",
+        "doctor",
     ] {
         let mut v: Vec<String> = words.split(' ').map(str::to_owned).collect();
         v.push("--help".to_owned());
@@ -99,6 +103,58 @@ fn invite_create_list_revoke() {
     let list = cmd(&d, &["invite", "list"]).unwrap();
     assert_eq!(list.lines().count(), 2);
     assert!(!list.contains(&id));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn invitations_per_person_and_account_commands() {
+    let d = server_dir("perperson");
+    let out = cmd(&d, &["invite", "create", "--for", "  Anna Example "]).unwrap();
+    assert_eq!(field(&out, "for"), "Anna Example");
+    let id = field(&out, "id").to_owned();
+    let list = cmd(&d, &["invite", "list"]).unwrap();
+    let row = list.lines().find(|l| l.starts_with(&id)).unwrap();
+    assert!(row.contains("Anna Example"), "{row}");
+    // The note survives the stored state.
+    let snap = store::Store::open(&d)
+        .unwrap()
+        .load_snapshot()
+        .unwrap()
+        .unwrap();
+    let infos = domain(Some(&snap)).unwrap().invite_infos();
+    assert_eq!(infos[0].note.as_deref(), Some("Anna Example"));
+    // Notes are bounded and free of control characters.
+    let long = "x".repeat(65);
+    assert!(cmd(&d, &["invite", "create", "--for", &long]).is_err());
+    assert!(cmd(&d, &["invite", "create", "--for", "a\nb"]).is_err());
+    assert!(cmd(&d, &["invite", "create", "--for", "  "]).is_err());
+
+    // Account commands name unknown accounts and need a long enough prefix.
+    assert!(cmd(&d, &["accounts", "delete", "ab", "--yes"]).is_err());
+    assert!(cmd(&d, &["accounts", "delete", "abcd"]).is_err());
+    assert!(cmd(&d, &["accounts", "quota", "abcd", "100"]).is_err());
+    assert!(cmd(&d, &["accounts", "quota", "abcd", "0"]).is_err());
+    let key = d.join("export.key");
+    backup::keygen(&key).unwrap();
+    let key_s = key.display().to_string();
+    let out_s = d.join("x.export").display().to_string();
+    assert!(
+        cmd(
+            &d,
+            &[
+                "accounts", "export", "abcd", "--key", &key_s, "--out", &out_s
+            ]
+        )
+        .is_err()
+    );
+    assert!(!d.join("x.export").exists());
+    // No scratch directory is left behind.
+    assert!(std::fs::read_dir(&d).unwrap().all(|e| {
+        !e.unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with(".export")
+    }));
     let _ = std::fs::remove_dir_all(&d);
 }
 
@@ -158,5 +214,140 @@ fn wrapped_seed_needs_the_seed_key() {
     // Fail closed: no invitation is stored without a link to pin.
     assert!(cmd(&d, &["invite", "create"]).is_err());
     assert_eq!(cmd(&d, &["invite", "list"]).unwrap().lines().count(), 1);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+fn doctor_opts(data: &Path, backups: Option<PathBuf>) -> doctor::Options {
+    doctor::Options {
+        data: data.to_path_buf(),
+        seed_key: None,
+        backups,
+        // A port nothing listens on: the check must fail, not hang.
+        upstream: {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            l.local_addr().unwrap().to_string()
+        },
+        tailscale: false,
+    }
+}
+
+fn level(checks: &[doctor::Check], name: &str) -> doctor::Level {
+    checks.iter().find(|c| c.name == name).unwrap().level
+}
+
+#[test]
+fn doctor_checks_a_server_directory() {
+    use doctor::Level;
+    let d = server_dir("doctor");
+    let bak = dir("doctor-bak");
+    std::fs::create_dir_all(&bak).unwrap();
+    // Without a backup: failure with a fix.
+    let checks = doctor::run(&doctor_opts(&d, Some(bak.clone())));
+    assert_eq!(level(&checks, "permissions"), Level::Ok);
+    assert_eq!(level(&checks, "database"), Level::Ok);
+    assert_eq!(level(&checks, "schema"), Level::Ok);
+    assert_eq!(level(&checks, "state"), Level::Ok);
+    // The test server keeps its key unwrapped.
+    assert_eq!(level(&checks, "server key"), Level::Warn);
+    assert_eq!(level(&checks, "backups"), Level::Fail);
+    assert_eq!(level(&checks, "passreachd"), Level::Fail);
+    assert!(
+        checks
+            .iter()
+            .all(|c| c.level == Level::Ok || c.fix.is_some())
+    );
+    let (text, fails) = doctor::render(&checks);
+    assert_eq!(fails, 2, "{text}");
+    assert!(text.contains("fix: "), "{text}");
+
+    // A fresh backup is found by its magic; other files are ignored.
+    let key = bak.join("backup.key");
+    backup::keygen(&key).unwrap();
+    std::fs::write(bak.join("notes.txt"), b"not a backup").unwrap();
+    cmd(
+        &d,
+        &[
+            "backup",
+            "--key",
+            &key.display().to_string(),
+            "--out",
+            &bak.join("passreachd-1.prbak").display().to_string(),
+        ],
+    )
+    .unwrap();
+    let checks = doctor::run(&doctor_opts(&d, Some(bak.clone())));
+    assert_eq!(level(&checks, "backups"), Level::Ok);
+
+    // Loose permissions fail.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let checks = doctor::run(&doctor_opts(&d, Some(bak.clone())));
+        assert_eq!(level(&checks, "permissions"), Level::Fail);
+    }
+    // The command fails while a check fails, and lists every check.
+    let e = cmd(
+        &d,
+        &[
+            "doctor",
+            "--no-tailscale",
+            "--backups",
+            &bak.display().to_string(),
+        ],
+    )
+    .unwrap_err();
+    assert!(e.contains("permissions") && e.contains("disk space"), "{e}");
+
+    // A missing database fails without panicking.
+    let empty = dir("doctor-empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    let checks = doctor::run(&doctor_opts(&empty, Some(bak.clone())));
+    assert_eq!(level(&checks, "database"), Level::Fail);
+    let _ = std::fs::remove_dir_all(&d);
+    let _ = std::fs::remove_dir_all(&bak);
+    let _ = std::fs::remove_dir_all(&empty);
+}
+
+#[test]
+fn doctor_reads_tailscale_serve_status() {
+    let status =
+        r#"{"Web":{"host.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:8787"}}}}}"#;
+    assert!(doctor::serve_forwards(status, "127.0.0.1:8787"));
+    assert!(!doctor::serve_forwards(status, "127.0.0.1:9999"));
+    assert!(!doctor::serve_forwards("{}", "127.0.0.1:8787"));
+}
+
+#[cfg(unix)]
+#[test]
+fn doctor_opens_a_wrapped_seed_only_with_its_key() {
+    use doctor::Level;
+    use std::os::unix::fs::PermissionsExt;
+    let d = dir("doctor-wrapped");
+    let db = store::Store::open(&d).unwrap();
+    let key_file = |name: &str| {
+        let p = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
+        let mut raw = [0u8; 32];
+        pr_crypto::random_bytes(&mut raw).unwrap();
+        std::fs::write(&p, raw).unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o600)).unwrap();
+        p
+    };
+    let good = key_file("pr-admin-seed-good");
+    let other = key_file("pr-admin-seed-other");
+    let k = seedwrap::read_key(&good).unwrap();
+    let sk = pr_crypto::SigningKey::generate().unwrap();
+    db.set_server_seed_wrapped(&seedwrap::wrap(&k, &sk.to_seed_bytes()[..]).unwrap())
+        .unwrap();
+    drop(db);
+    let mut o = doctor_opts(&d, None);
+    assert_eq!(level(&doctor::run(&o), "server key"), Level::Skip);
+    o.seed_key = Some(good.clone());
+    assert_eq!(level(&doctor::run(&o), "server key"), Level::Ok);
+    o.seed_key = Some(other.clone());
+    assert_eq!(level(&doctor::run(&o), "server key"), Level::Fail);
+    for p in [&good, &other] {
+        let _ = std::fs::remove_file(p);
+    }
     let _ = std::fs::remove_dir_all(&d);
 }

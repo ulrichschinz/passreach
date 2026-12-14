@@ -5,12 +5,16 @@
 //! down for the alpha).
 //!
 //! ```text
-//! passreach-admin --data DIR invite create [--expires-days N] [--url URL] [--seed-key FILE]
+//! passreach-admin --data DIR invite create [--for NAME] [--expires-days N] [--url URL] [--seed-key FILE]
 //! passreach-admin --data DIR invite list
 //! passreach-admin --data DIR invite revoke ID
 //! passreach-admin --data DIR accounts list
+//! passreach-admin --data DIR accounts quota ID MIB
+//! passreach-admin --data DIR accounts delete ID --yes
+//! passreach-admin --data DIR accounts export ID --key KEYFILE --out FILE [--seed-key FILE]
 //! passreach-admin --data DIR server info [--seed-key FILE]
 //! passreach-admin --data DIR backup --key KEYFILE --out FILE [--seed-key FILE]
+//! passreach-admin --data DIR doctor [--seed-key FILE] [--backups DIR] [--upstream ADDR] [--no-tailscale]
 //! ```
 //!
 //! It works on the data directory of `passreachd` directly. Reading
@@ -31,18 +35,29 @@ use pr_mock_server::domain::{Domain, Settings};
 use pr_mock_server::util::{ExternalRng, Rng, hex};
 use pr_server::{backup, invite_link, lock, seedwrap, store};
 
+mod doctor;
+
 const USAGE: &str = "usage: passreach-admin --data DIR COMMAND [OPTIONS]
 
 commands:
-  invite create [--expires-days N] [--url URL] [--seed-key FILE]
-                     new invitation; prints its token and link once
-  invite list        invitations (id, expiry, used by), no tokens
+  invite create [--for NAME] [--expires-days N] [--url URL] [--seed-key FILE]
+                     new invitation (for one person); prints token and link once
+  invite list        invitations (id, expiry, state, for, used by), no tokens
   invite revoke ID   removes an unused invitation (id prefix, >= 4 digits)
-  accounts list      accounts (id, created, devices, vaults), no secrets
+  accounts list      accounts (id, created, devices, vaults, for), no secrets
+  accounts quota ID MIB
+                     sets an account's storage quota in MiB
+  accounts delete ID --yes
+                     deletes an account and all its stored data
+  accounts export ID --key KEYFILE --out FILE [--seed-key FILE]
+                     encrypted one-account copy of the server, for migration
   server info [--seed-key FILE]
                      server id, version, database schema version
   backup --key KEYFILE --out FILE [--seed-key FILE]
                      encrypted backup, as `passreachd backup`
+  doctor [--seed-key FILE] [--backups DIR] [--upstream ADDR] [--no-tailscale]
+                     checks permissions, database, server key, backups,
+                     disk space, passreachd and tailscale serve
   version            version of this tool
 
 `passreach-admin COMMAND --help` explains one command. Changing commands
@@ -57,10 +72,12 @@ fn banner() -> String {
 fn help(cmd: &[&str]) -> &'static str {
     match cmd {
         ["invite", "create", ..] => {
-            "usage: passreach-admin --data DIR invite create [--expires-days N] [--url URL] \
-             [--seed-key FILE]\n\n\
+            "usage: passreach-admin --data DIR invite create [--for NAME] [--expires-days N] \
+             [--url URL] [--seed-key FILE]\n\n\
              Registers a new invitation and prints its token and the link clients take\n\
-             (passreach:invite?...). The token is shown only now. --url is the server's\n\
+             (passreach:invite?...). The token is shown only now. Each invitation creates\n\
+             one account; --for notes whom it is for (shown by invite list and accounts\n\
+             list, never sent to clients, at most 64 characters). --url is the server's\n\
              base URL in the link (default http://127.0.0.1:8787). --seed-key is needed\n\
              if the server key is stored wrapped. Refuses while passreachd runs."
         }
@@ -76,10 +93,37 @@ fn help(cmd: &[&str]) -> &'static str {
              Refuses while passreachd runs."
         }
         ["invite", ..] => "usage: passreach-admin --data DIR invite create|list|revoke ...",
+        ["accounts", "delete", ..] => {
+            "usage: passreach-admin --data DIR accounts delete ID --yes\n\n\
+             Deletes the account ID (or a prefix of at least 4 hex digits) with its\n\
+             chain, envelopes, devices, vaults, records, attachments, sessions and\n\
+             audit events, and the invitation that created it. Freed database pages\n\
+             are overwritten. Cannot be undone (except from a backup); without --yes\n\
+             it only shows what would be deleted. Refuses while passreachd runs."
+        }
+        ["accounts", "quota", ..] => {
+            "usage: passreach-admin --data DIR accounts quota ID MIB\n\n\
+             Sets the storage quota of the account ID (or a prefix of at least 4 hex\n\
+             digits) to MIB mebibytes (1 to 1048576). Commits and attachments beyond\n\
+             it are refused with QuotaExceeded; nothing stored is removed.\n\
+             Refuses while passreachd runs."
+        }
+        ["accounts", "export", ..] => {
+            "usage: passreach-admin --data DIR accounts export ID --key KEYFILE --out FILE \
+             [--seed-key FILE]\n\n\
+             Writes an encrypted copy of this server that holds only the account ID\n\
+             (same server identity, its vaults and attachments), in the backup format.\n\
+             `passreachd restore --from FILE --key KEYFILE --data NEWDIR` turns it into\n\
+             a server of its own; the account's devices keep working once their server\n\
+             URL points there. The content stays end-to-end encrypted; the file is\n\
+             additionally sealed with KEYFILE (create it with `passreachd backup-key`).\n\
+             Works while the server runs."
+        }
         ["accounts", ..] => {
-            "usage: passreach-admin --data DIR accounts list\n\n\
-             Lists the accounts: id, created (as the client stated it), devices\n\
-             (active/all) and vaults. No keys, envelopes or verifiers."
+            "usage: passreach-admin --data DIR accounts list|delete|export ...\n\n\
+             accounts list shows the accounts: id, created (as the client stated it),\n\
+             devices (active/all), vaults and whom the invitation was for. No keys,\n\
+             envelopes or verifiers."
         }
         ["server", ..] => {
             "usage: passreach-admin --data DIR server info [--seed-key FILE]\n\n\
@@ -92,6 +136,17 @@ fn help(cmd: &[&str]) -> &'static str {
              `passreachd backup`, ADR 0688); works while the server runs. Create the\n\
              key with `passreachd backup-key --out KEYFILE`."
         }
+        ["doctor", ..] => {
+            "usage: passreach-admin --data DIR doctor [--seed-key FILE] [--backups DIR] \
+             [--upstream ADDR] [--no-tailscale]\n\n\
+             Checks the server and names a fix for every problem: permissions of the\n\
+             data directory and database, SQLite integrity, schema version, stored\n\
+             state, server key (wrapped? does --seed-key open it?), age of the newest\n\
+             backup in --backups (default /var/backups/passreach), free disk space,\n\
+             whether passreachd listens on --upstream (default 127.0.0.1:8787) and\n\
+             whether `tailscale serve` forwards to it. Read-only; runs beside the\n\
+             server. Exit status 1 if a check fails (warnings do not count)."
+        }
         _ => USAGE,
     }
 }
@@ -102,6 +157,8 @@ struct Cli {
     words: Vec<String>,
     opts: BTreeMap<String, String>,
     help: bool,
+    no_tailscale: bool,
+    yes: bool,
 }
 
 const VALUE_OPTS: &[&str] = &[
@@ -111,6 +168,9 @@ const VALUE_OPTS: &[&str] = &[
     "--seed-key",
     "--key",
     "--out",
+    "--backups",
+    "--upstream",
+    "--for",
 ];
 
 fn parse(args: &[String]) -> Result<Cli, String> {
@@ -119,6 +179,10 @@ fn parse(args: &[String]) -> Result<Cli, String> {
     while let Some(a) = it.next() {
         if a == "-h" || a == "--help" {
             cli.help = true;
+        } else if a == "--yes" {
+            cli.yes = true;
+        } else if a == "--no-tailscale" {
+            cli.no_tailscale = true;
         } else if VALUE_OPTS.contains(&a.as_str()) {
             let v = it.next().ok_or_else(|| format!("{a} needs a value"))?;
             if cli.opts.insert(a.clone(), v.clone()).is_some() {
@@ -276,16 +340,24 @@ fn run(cli: &Cli) -> Result<String, String> {
                 .unwrap_or_else(|| "http://127.0.0.1:8787".to_owned());
             // The link pins the server id: find it before changing anything.
             let server_id = backup::server_id_of(&db_path(&data)?, seed_key(cli)?.as_ref())?;
+            let note = cli
+                .opts
+                .get("--for")
+                .map(|n| pr_mock_server::domain::check_note(n))
+                .transpose()?;
             let mut token = zeroize::Zeroizing::new([0u8; 32]);
             pr_crypto::random_bytes(&mut token[..]).map_err(|e| format!("random: {e:?}"))?;
             change(&data, |d| {
-                d.add_invite(Some(*token), expires);
+                d.add_invite_for(Some(*token), expires, note.clone());
                 Ok(())
             })?;
             line(format!(
                 "id         {}",
                 pr_mock_server::domain::invite_id(&token)
             ));
+            if let Some(n) = &note {
+                line(format!("for        {n}"));
+            }
             line(format!(
                 "expires    {}",
                 expires.map_or_else(|| "never".to_owned(), utc)
@@ -301,8 +373,8 @@ fn run(cli: &Cli) -> Result<String, String> {
             let d = domain(read_snapshot(&data)?.as_deref())?;
             let now = unix_now();
             line(format!(
-                "{:<12}  {:<20}  {:<7}  used by",
-                "id", "expires", "state"
+                "{:<12}  {:<20}  {:<7}  {:<20}  used by",
+                "id", "expires", "state", "for"
             ));
             for i in d.invite_infos() {
                 let state = match (i.consumed_by, i.expires) {
@@ -311,10 +383,11 @@ fn run(cli: &Cli) -> Result<String, String> {
                     _ => "open",
                 };
                 line(format!(
-                    "{:<12}  {:<20}  {:<7}  {}",
+                    "{:<12}  {:<20}  {:<7}  {:<20}  {}",
                     i.id,
                     i.expires.map_or_else(|| "never".to_owned(), utc),
                     state,
+                    i.note.as_deref().unwrap_or("-"),
                     i.consumed_by.map_or_else(|| "-".to_owned(), |a| hex(&a))
                 ));
             }
@@ -326,18 +399,104 @@ fn run(cli: &Cli) -> Result<String, String> {
         ["accounts", "list"] => {
             let d = domain(read_snapshot(&data)?.as_deref())?;
             line(format!(
-                "{:<32}  {:<20}  {:<7}  vaults",
-                "account", "created", "devices"
+                "{:<32}  {:<20}  {:<7}  {:<6}  {:<9}  for",
+                "account", "created", "devices", "vaults", "quota"
             ));
             for a in d.account_infos() {
                 line(format!(
-                    "{:<32}  {:<20}  {:<7}  {}",
+                    "{:<32}  {:<20}  {:<7}  {:<6}  {:<9}  {}",
                     hex(&a.id),
                     a.created_at.map_or_else(|| "-".to_owned(), utc),
                     format!("{}/{}", a.active_devices, a.devices),
-                    a.vaults
+                    a.vaults,
+                    format!("{} MiB", a.quota / (1024 * 1024)),
+                    a.note.as_deref().unwrap_or("-")
                 ));
             }
+        }
+        ["accounts", "quota", id, mib] => {
+            let mib: u64 = mib
+                .parse()
+                .ok()
+                .filter(|m| (1..=1_048_576).contains(m))
+                .ok_or("quota: a number of MiB from 1 to 1048576")?;
+            let acc = change(&data, |d| {
+                let acc = d.find_account(id)?;
+                d.set_quota(&acc, mib * 1024 * 1024)
+                    .map_err(|_| format!("no account {id}"))?;
+                Ok(acc)
+            })?;
+            line(format!("account    {}", hex(&acc)));
+            line(format!("quota      {mib} MiB"));
+        }
+        ["accounts", "delete", id] => {
+            db_path(&data)?;
+            if !cli.yes {
+                let d = domain(read_snapshot(&data)?.as_deref())?;
+                let acc = d.find_account(id)?;
+                let info = d
+                    .account_infos()
+                    .into_iter()
+                    .find(|a| a.id == acc)
+                    .ok_or("account vanished")?;
+                line(format!("account    {}", hex(&acc)));
+                line(format!("devices    {}", info.devices));
+                line(format!("vaults     {}", info.vaults));
+                line(format!(
+                    "for        {}",
+                    info.note.as_deref().unwrap_or("-")
+                ));
+                line(
+                    "Nothing deleted. Repeat with --yes to delete this account and all its data."
+                        .to_owned(),
+                );
+                return Ok(out);
+            }
+            let _lock = lock::acquire(&data)?;
+            let db = store::Store::open(&data)?;
+            let mut d = domain(db.load_snapshot()?.as_deref())?;
+            let acc = d.find_account(id)?;
+            let gone = d.delete_account(&acc)?;
+            let blobs = db.delete_account(&acc, &d.to_snapshot())?;
+            line(format!("deleted    {}", hex(&gone.account)));
+            line(format!("devices    {}", gone.devices));
+            line(format!("vaults     {}", gone.vaults));
+            line(format!("blobs      {blobs}"));
+            line(format!("sessions   {}", gone.transient));
+        }
+        ["accounts", "export", id] => {
+            let key = backup::read_key(&opt_path(cli, "--key")?)?;
+            let out_file = opt_path(cli, "--out")?;
+            if out_file.exists() {
+                return Err(format!("{} exists; not overwritten", out_file.display()));
+            }
+            let d = domain(read_snapshot(&data)?.as_deref())?;
+            let acc = d.find_account(id)?;
+            let one = d.only_account(&acc)?;
+            // A scratch server directory beside the live database (same
+            // protection), removed again whatever happens.
+            let tmp = data.join(format!(".export-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&tmp);
+            let res = (|| {
+                let blobs = {
+                    let src = store::Store::open(&data)?;
+                    let dst = store::Store::open(&tmp)?;
+                    dst.save_snapshot(&one.to_snapshot())?;
+                    src.copy_account_to(&dst, &acc)?
+                };
+                let sid = backup::backup(&tmp, &key, &out_file, seed_key(cli)?.as_ref())?;
+                Ok::<_, String>((blobs, sid))
+            })();
+            let _ = std::fs::remove_dir_all(&tmp);
+            let (blobs, sid) = res?;
+            line(format!("export     {}", out_file.display()));
+            line(format!("account    {}", hex(&acc)));
+            line(format!("blobs      {blobs}"));
+            line(format!("server_id  {}", hex(&sid)));
+            line(
+                "Restore it with `passreachd restore --from FILE --key KEYFILE --data NEWDIR`."
+                    .to_owned(),
+            );
         }
         ["server", "info"] => {
             let schema: i32 = read_only(&data)?
@@ -361,6 +520,24 @@ fn run(cli: &Cli) -> Result<String, String> {
             line(format!("backup     {}", out_file.display()));
             line(format!("server_id  {}", hex(&id)));
         }
+        ["doctor"] => {
+            let checks = doctor::run(&doctor::Options {
+                data: data.clone(),
+                seed_key: cli.opts.get("--seed-key").map(PathBuf::from),
+                backups: cli.opts.get("--backups").map(PathBuf::from),
+                upstream: cli
+                    .opts
+                    .get("--upstream")
+                    .cloned()
+                    .unwrap_or_else(|| "127.0.0.1:8787".to_owned()),
+                tailscale: !cli.no_tailscale,
+            });
+            let (text, fails) = doctor::render(&checks);
+            if fails > 0 {
+                return Err(format!("doctor\n{text}"));
+            }
+            line(text);
+        }
         _ => return Err(format!("unknown command {}\n{USAGE}", words.join(" "))),
     }
     Ok(out)
@@ -375,6 +552,11 @@ fn main() -> ExitCode {
                 println!();
             }
             ExitCode::SUCCESS
+        }
+        // A doctor report with failures: the report on stdout, status 1.
+        Err(e) if e.starts_with("doctor\n") => {
+            println!("{}", &e["doctor\n".len()..]);
+            ExitCode::FAILURE
         }
         Err(e) => {
             eprintln!("passreach-admin: {e}");

@@ -354,6 +354,9 @@ struct Invite {
     /// long as the invitation (the mock never drops it), which is at least
     /// the later of its expiry and 7 days after consumption (api.md §1.9).
     consumed: Option<(Hash, Id)>,
+    /// Admin note naming the person the invitation is for (not secret,
+    /// never sent to clients).
+    note: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -422,6 +425,8 @@ pub struct InviteInfo {
     pub expires: Option<u64>,
     /// The account it created, once used.
     pub consumed_by: Option<Id>,
+    /// Admin note (whom the invitation is for).
+    pub note: Option<String>,
 }
 
 /// Admin view of one account (no keys, envelopes or verifiers).
@@ -437,6 +442,38 @@ pub struct AccountInfo {
     pub active_devices: usize,
     /// Vaults of the account.
     pub vaults: usize,
+    /// Note of the invitation that created the account, if any.
+    pub note: Option<String>,
+    /// Storage quota in bytes.
+    pub quota: u64,
+}
+
+/// What [`Domain::delete_account`] removed.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Deleted {
+    /// account_id.
+    pub account: Id,
+    /// Devices of the account.
+    pub devices: usize,
+    /// Vaults (with their commits and records).
+    pub vaults: usize,
+    /// Sessions, enroll tokens, pairing mailboxes and unfinished uploads.
+    pub transient: usize,
+}
+
+/// Longest admin note of an invitation, in characters.
+pub const NOTE_MAX: usize = 64;
+
+/// Checks an admin note: 1 to [`NOTE_MAX`] characters, no control
+/// characters.
+pub fn check_note(note: &str) -> Result<String, String> {
+    let n = note.trim();
+    if n.is_empty() || n.chars().count() > NOTE_MAX || n.chars().any(char::is_control) {
+        return Err(format!(
+            "note: 1 to {NOTE_MAX} characters without control characters"
+        ));
+    }
+    Ok(n.to_owned())
 }
 
 /// The public name of an invitation token.
@@ -591,6 +628,7 @@ impl Domain {
                 id: invite_id(token),
                 expires: inv.expires,
                 consumed_by: inv.consumed.map(|(_, acc)| acc),
+                note: inv.note.clone(),
             })
             .collect();
         v.sort_by(|a, b| a.id.cmp(&b.id));
@@ -643,10 +681,95 @@ impl Domain {
                 devices: a.devices.len(),
                 active_devices: a.devices.iter().filter(|(_, d)| d.active).count(),
                 vaults: a.vaults.len(),
+                note: self
+                    .invites
+                    .values()
+                    .find(|i| i.consumed.is_some_and(|(_, acc)| acc == a.id))
+                    .and_then(|i| i.note.clone()),
+                quota: a.quota_limit,
             })
             .collect();
         v.sort_by_key(|a| a.id);
         v
+    }
+
+    /// The account whose hex id starts with `prefix` (at least 4 digits).
+    pub fn find_account(&self, prefix: &str) -> Result<Id, String> {
+        let prefix = prefix.to_ascii_lowercase();
+        if prefix.len() < 4 {
+            return Err("give at least 4 hex digits of the account id".into());
+        }
+        let hits: Vec<Id> = self
+            .accounts
+            .keys()
+            .filter(|a| hex_id(&a[..]).starts_with(&prefix))
+            .copied()
+            .collect();
+        match hits.as_slice() {
+            [] => Err(format!("no account {prefix}")),
+            [a] => Ok(*a),
+            _ => Err(format!("{prefix} matches several accounts")),
+        }
+    }
+
+    /// Removes an account and everything that belongs to it: chain,
+    /// envelopes, verifiers, devices, vaults with commits and records,
+    /// sessions, enroll tokens, challenges, pairing mailboxes, unfinished
+    /// uploads, audit events and the invitation that created it. Stored
+    /// blobs live outside the domain; the caller removes them.
+    pub fn delete_account(&mut self, account: &Id) -> Result<Deleted, String> {
+        let acc = self
+            .accounts
+            .remove(account)
+            .ok_or_else(|| format!("no account {}", hex_id(account)))?;
+        let devices: Vec<Id> = acc.devices.iter().map(|(d, _)| *d).collect();
+        let mut out = Deleted {
+            account: *account,
+            devices: devices.len(),
+            ..Deleted::default()
+        };
+        self.device_index.retain(|_, a| a != account);
+        let before = self.vaults.len();
+        self.vaults.retain(|_, v| v.account != *account);
+        out.vaults = before - self.vaults.len();
+        let n0 = self.sessions.len() + self.enrolls.len() + self.pairings.len() + self.blobs.len();
+        self.sessions.retain(|_, s| s.account != *account);
+        self.enrolls.retain(|_, e| e.account != *account);
+        self.pairings.retain(|_, p| p.account != *account);
+        self.blobs.retain(|_, b| b.account != *account);
+        out.transient = n0
+            - (self.sessions.len() + self.enrolls.len() + self.pairings.len() + self.blobs.len());
+        let mine = |c: &Challenge| c.subject == *account || devices.contains(&c.subject);
+        self.challenges.retain(|_, c| !mine(c));
+        self.identity_challenges.retain(|_, c| !mine(c));
+        self.audit.remove(account);
+        // The consumed invitation would answer a repeated registration with
+        // an account that no longer exists: drop it too.
+        self.invites
+            .retain(|_, i| !i.consumed.is_some_and(|(_, a)| a == *account));
+        Ok(out)
+    }
+
+    /// A copy of the state that holds only `account` (same pepper and
+    /// server state otherwise): the content of an account export, which
+    /// restores as a one-account server.
+    pub fn only_account(&self, account: &Id) -> Result<Domain, String> {
+        if !self.accounts.contains_key(account) {
+            return Err(format!("no account {}", hex_id(account)));
+        }
+        let mut d = self.clone();
+        let others: Vec<Id> = d
+            .accounts
+            .keys()
+            .filter(|a| *a != account)
+            .copied()
+            .collect();
+        for o in others {
+            d.delete_account(&o)?;
+        }
+        // Open invitations belong to the source server.
+        d.invites.retain(|_, i| i.consumed.is_some());
+        Ok(d)
     }
 
     // ------------------------------------------------------------- control --
@@ -654,12 +777,23 @@ impl Domain {
     /// Registers an invitation token (the admin tool's job in production),
     /// valid until `expires` (mock clock) if given.
     pub fn add_invite(&mut self, token: Option<[u8; 32]>, expires: Option<u64>) -> [u8; 32] {
+        self.add_invite_for(token, expires, None)
+    }
+
+    /// [`Domain::add_invite`] with an admin note naming the person.
+    pub fn add_invite_for(
+        &mut self,
+        token: Option<[u8; 32]>,
+        expires: Option<u64>,
+        note: Option<String>,
+    ) -> [u8; 32] {
         let token = token.unwrap_or_else(|| self.rng.array());
         self.invites.insert(
             token,
             Invite {
                 expires,
                 consumed: None,
+                note,
             },
         );
         token

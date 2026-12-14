@@ -210,6 +210,86 @@ impl Store {
             .map_err(e)
     }
 
+    /// Removes the stored blobs of `account` and stores `snap` (the state
+    /// without the account) in one transaction, with `secure_delete` so the
+    /// freed pages are overwritten. Returns the number of removed blobs.
+    pub fn delete_account(&self, account: &[u8; 16], snap: &[u8]) -> Result<usize, String> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let mut conn = self.conn();
+        conn.pragma_update(None, "secure_delete", true).map_err(e)?;
+        let tx = conn.transaction().map_err(e)?;
+        let n = tx
+            .execute(
+                "DELETE FROM blobs WHERE account = ?1",
+                params![&account[..]],
+            )
+            .map_err(e)?;
+        tx.execute(
+            "INSERT OR REPLACE INTO state (id, snapshot, saved_at) VALUES (1, ?1, ?2)",
+            params![snap, i64::try_from(now).unwrap_or(i64::MAX)],
+        )
+        .map_err(e)?;
+        tx.commit().map_err(e)?;
+        Ok(n)
+    }
+
+    /// Copies the server key rows (`meta`) and the blobs of `account` into
+    /// the fresh store `to` (account export). Returns the number of blobs.
+    pub fn copy_account_to(&self, to: &Store, account: &[u8; 16]) -> Result<usize, String> {
+        let src = self.conn();
+        let mut dst = to.conn();
+        let tx = dst.transaction().map_err(e)?;
+        {
+            let mut q = src
+                .prepare("SELECT key, value FROM meta WHERE key LIKE 'server_%'")
+                .map_err(e)?;
+            let rows = q
+                .query_map([], |r| {
+                    Ok((r.get::<_, String>(0)?, r.get::<_, Vec<u8>>(1)?))
+                })
+                .map_err(e)?;
+            for row in rows {
+                let (k, v) = row.map_err(e)?;
+                let v = zeroize::Zeroizing::new(v);
+                tx.execute(
+                    "INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)",
+                    params![k, &v[..]],
+                )
+                .map_err(e)?;
+            }
+        }
+        let mut n = 0;
+        {
+            let mut q = src
+                .prepare(
+                    "SELECT id, account, vault, size, data, stored_at FROM blobs WHERE account = ?1",
+                )
+                .map_err(e)?;
+            let mut rows = q.query(params![&account[..]]).map_err(e)?;
+            while let Some(r) = rows.next().map_err(e)? {
+                tx.execute(
+                    "INSERT INTO blobs (id, account, vault, size, data, stored_at) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    params![
+                        r.get::<_, Vec<u8>>(0).map_err(e)?,
+                        r.get::<_, Vec<u8>>(1).map_err(e)?,
+                        r.get::<_, Vec<u8>>(2).map_err(e)?,
+                        r.get::<_, i64>(3).map_err(e)?,
+                        r.get::<_, Vec<u8>>(4).map_err(e)?,
+                        r.get::<_, i64>(5).map_err(e)?
+                    ],
+                )
+                .map_err(e)?;
+                n += 1;
+            }
+        }
+        tx.commit().map_err(e)?;
+        Ok(n)
+    }
+
     /// Replaces the state snapshot.
     pub fn save_snapshot(&self, snap: &[u8]) -> Result<(), String> {
         let now = std::time::SystemTime::now()

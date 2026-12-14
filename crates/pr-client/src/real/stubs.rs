@@ -208,7 +208,8 @@ impl Generator for RealClient {
 
 impl Diagnostics for RealClient {
     fn check_server(&self, url: &str) -> ApiFuture<'_, Vec<DiagResult>> {
-        unsup("Diagnostics::check_server")
+        let url = url.to_owned();
+        Box::pin(async move { self.diagnose(&url).await })
     }
 }
 

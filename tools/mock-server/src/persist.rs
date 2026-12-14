@@ -197,6 +197,7 @@ impl Domain {
                     b(t),
                     opt(i.expires, u),
                     opt(i.consumed, |(hh, a)| arr(vec![b(&hh), b(&a)])),
+                    opt(i.note.clone(), |n| Value::text(&n)),
                 ])
             })
             .collect();
@@ -383,6 +384,12 @@ impl Domain {
                 Invite {
                     expires: ox(at(i, 1)?, ux)?,
                     consumed,
+                    // Element 3 arrived with the admin note; older
+                    // snapshots have three elements.
+                    note: match at(i, 3) {
+                        None => None,
+                        Some(n) => ox(n, |t| t.as_text().map(str::to_owned))?,
+                    },
                 },
             );
         }

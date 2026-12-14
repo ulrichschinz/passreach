@@ -143,28 +143,86 @@ change something refuse while `passreachd` runs on that directory (it holds
 while the server runs.
 
 ```sh
-passreach-admin --data DIR invite create [--expires-days N] [--url URL] [--seed-key FILE]
+passreach-admin --data DIR invite create [--for NAME] [--expires-days N] [--url URL] [--seed-key FILE]
 passreach-admin --data DIR invite list
 passreach-admin --data DIR invite revoke ID
 passreach-admin --data DIR accounts list
+passreach-admin --data DIR accounts quota ID MIB
+passreach-admin --data DIR accounts delete ID [--yes]
+passreach-admin --data DIR accounts export ID --key KEYFILE --out FILE [--seed-key FILE]
 passreach-admin --data DIR server info [--seed-key FILE]
 passreach-admin --data DIR backup --key KEYFILE --out FILE [--seed-key FILE]
+passreach-admin --data DIR doctor [--seed-key FILE] [--backups DIR] [--upstream ADDR] [--no-tailscale]
 ```
 
 - `invite create` prints the invitation's id, the token and the link **once**.
   `--url` puts your real server address into the link (for example
   `--url https://<machine>.<tailnet>.ts.net`); default `http://127.0.0.1:8787`.
-  `--expires-days` makes it expire.
-- `invite list` shows id, expiry, state (`open`, `expired`, `used`) and the
-  account that used it; never the token.
+  `--expires-days` makes it expire. `--for NAME` notes whom the invitation
+  is for (at most 64 characters; only the admin tool shows it, clients never
+  see it). One invitation creates one account, so give every person their
+  own invitation: several people can have their own accounts on one server.
+- `invite list` shows id, expiry, state (`open`, `expired`, `used`), whom it
+  is for and the account that used it; never the token.
 - `invite revoke ID` removes an unused invitation (the id or its first 4+
   hex digits). Used invitations stay.
 - `accounts list` shows account id, creation time (as the client stated it),
-  devices (active/all) and vaults; no keys or envelopes.
+  devices (active/all), vaults and whom its invitation was for; no keys or
+  envelopes.
+- `accounts quota ID MIB` sets an account's storage quota in MiB (1 to
+  1048576); `accounts list` shows it. Beyond it, new commits and attachments
+  are refused with `QuotaExceeded`; nothing stored is removed.
+- `accounts delete ID` shows what would be deleted (devices, vaults, whom it
+  was for). With `--yes` it deletes the account (ID or its first 4+ hex
+  digits) and **all** its data: chain, envelopes, devices, vaults with all
+  commits and records, attachments, sessions, audit events and the
+  invitation that created it. Freed database pages are overwritten. This
+  cannot be undone except by restoring a backup made before. Stop the
+  server first.
+- `accounts export ID --key KEYFILE --out FILE` moves one person to a server
+  of their own: it writes an encrypted copy of this server that holds only
+  that account (same server identity, its vaults and attachments). Create
+  the key with `passreachd backup-key --out KEYFILE`; on the new machine run
+  `passreachd restore --from FILE --key KEYFILE --data NEWDIR` and start
+  `passreachd` there. The account's devices keep working once their server
+  address points to the new machine; the fingerprint stays the same. The
+  vault content stays end-to-end encrypted in the file, which is also
+  sealed with the key: keep FILE and KEYFILE apart. Works while the server
+  runs. After a successful move you can delete the account on the old
+  server with `accounts delete`.
 - `server info` shows the server id (the fingerprint the clients pin), the
   version and the database schema version.
 - `backup` is the same as `passreachd backup` (see [Backups](#backups)).
+- `doctor` checks the server and prints one line per check, with a `fix:`
+  line for every problem (see below). It only reads and runs beside the server.
 - `passreach-admin COMMAND --help` explains each command.
+
+#### Checking the server: passreach-admin doctor
+
+```sh
+sudo passreach-admin --data /var/lib/passreach/data doctor --seed-key /etc/passreach/seed-key
+```
+
+| Check | `ok` when | Otherwise |
+|---|---|---|
+| `permissions` | the data directory and the database are closed to group and others | FAIL; fix: `chmod 700 DIR && chmod 600 DIR/passreachd.sqlite3*` |
+| `database` | SQLite's integrity check passes | FAIL; fix: stop the server and restore the newest backup |
+| `schema` | the schema version is the one of this release | older: WARN (passreachd migrates on its next start); newer: FAIL (install the matching `passreach-admin`) |
+| `state` | the stored server state loads (shows accounts and invitations) | FAIL; restore a backup |
+| `server key` | stored wrapped and `--seed-key` opens it | unwrapped: WARN (start passreachd with a seed key, it wraps on start); wrapped without `--seed-key`: not checked; a wrong key: FAIL |
+| `backups` | the newest backup in `--backups DIR` (default `/var/backups/passreach`) is at most 2 days old | older than 2 days: WARN, older than 7 days or none: FAIL; fix: check `passreachd-backup.timer` |
+| `disk space` | at least 1 GiB free | below 1 GiB: WARN, below 100 MiB: FAIL |
+| `passreachd` | something listens on `--upstream` (default `127.0.0.1:8787`) | FAIL; fix: `systemctl status passreachd` |
+| `tailscale serve` | `tailscale serve status` forwards to the upstream | no answer: WARN; no rule: FAIL with the `tailscale serve` command to run. `--no-tailscale` skips it. |
+
+On a server installed with `deploy/install.sh`, `sudo passreach-admin-svc doctor`
+runs it as the service user with the seed key handed in, so the server key
+check runs without `--seed-key`.
+
+Backups are recognised by their content (`PRDBAK1` header), not by their
+name. The exit status is 1 if any check fails; warnings do not count. The
+plaintext server key is never read: for an unwrapped key only its length is
+checked.
 
 ## Ports and network
 
