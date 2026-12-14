@@ -19,8 +19,10 @@ The current state is the alpha **0.1.0-alpha.1** of 2026-12-14
   is open); formats may change without migration.
 - Several protections the design promises are **not active yet** (see
   [Known alpha gaps](#known-alpha-gaps)). In particular the client does not
-  yet verify the server's response signatures, so the alpha does **not**
-  protect against a malicious server.
+  yet verify the server's response signatures, so protection against a
+  malicious server is **incomplete**: the account chain and the signed vault
+  commits are checked, but server authenticity and freshness are not (goals
+  Z2 and Z3 are only partly enforced, Z6 not). Do not rely on it.
 
 **Do not store real passwords or use real accounts with it.** Use test data
 only.
@@ -119,8 +121,10 @@ From [`docs/STATUS.md`](docs/STATUS.md) ("Alpha sprint") and
 to be fixed before PassReach is fit for real data:
 
 - The client does **not** check the server's response signatures, only the
-  `server_id` (goals Z2 and Z3 are therefore not enforced against a
-  malicious server).
+  `server_id`. The account chain (from the pinned genesis) and the signed
+  vault commits are checked, but server authenticity and freshness are not:
+  goals Z2 and Z3 are only partly enforced against a malicious server, Z6
+  not at all.
 - Vault replicas are not persisted: the extension forgets the account on
   restart, unsynced edits are lost, and unlocking needs the server.
 - Each one-shot CLI command logs in again, so local testing needs the server

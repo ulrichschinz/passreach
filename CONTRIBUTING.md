@@ -60,7 +60,7 @@ together with the SPDX header of each file, the licence texts are in
 |---|---|
 | `crates/pr-server` (`passreachd`), `crates/pr-admin` | AGPL-3.0-or-later |
 | all other crates, `apps/extension`, `tools/`, `tests/`, `design/` (scripts, tokens, generated files), `i18n/`, build and CI files, code in `spikes/` | MPL-2.0 |
-| `spec/`, `docs/`, `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `GOVERNANCE.md`, Markdown in `spikes/` | CC-BY-4.0 |
+| `spec/`, `docs/`, `README.md`, `README.de.md`, `CONTRIBUTING.md`, `SECURITY.md`, `GOVERNANCE.md`, `ROADMAP.md`, `CHANGELOG.md`, `.github/pull_request_template.md`, Markdown in `spikes/` | CC-BY-4.0 |
 
 Third-party material keeps its own licence and is annotated in `REUSE.toml`:
 test vectors from Wycheproof (Apache-2.0), NIST ACVP (NIST-Software) and IETF
