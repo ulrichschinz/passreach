@@ -30,16 +30,24 @@ Die Alpha hält die Repliken **nur im Arbeitsspeicher**:
 - **Die Erweiterung sendet** ausstehende Änderungen, wenn du sperrst oder
   `> sync` im Popup ausführst, und holt beim Entsperren und bei `> sync`. Im
   Hintergrund synchronisiert sie nicht.
-- Was beim Ende eines Prozesses oder des Browsers noch nicht gesendet ist,
-  geht verloren.
+- Eine Änderung liegt auf dem Gerät (signiert und verschlüsselt, so wie sie
+  gesendet wird), bevor sie als gespeichert gilt. Was beim Ende eines
+  Prozesses noch nicht gesendet ist, geht bei der nächsten Synchronisation
+  hinaus (ADR 0680).
 
 Die CLI behält die abgerufenen Tresordaten auf dem Gerät, verschlüsselt so,
 wie der Server sie schickt (in `client.sqlite3` in ihrem Datenverzeichnis).
 Beim nächsten Entsperren liest sie diese Kopie und holt nur Neues; ist die
 Kopie beschädigt, verwirft sie sie und holt den Tresor neu. Nicht gesendete
-Änderungen werden noch nicht aufbewahrt, und Entsperren braucht weiterhin den
-Server. Ausstehende Änderungen aufzubewahren und den Tresor offline zu öffnen,
-ist geplant (ADR 0680).
+Änderungen liegen in derselben Datei und kommen beim Entsperren zurück; eine
+gespeicherte Änderung, die sich mit dem Tresorschlüssel nicht öffnen lässt,
+lässt das Entsperren scheitern, statt still zu verschwinden. Hat sich der
+Tresor auf dem Server vor dem Neustart so geändert, dass die gespeicherte
+Änderung nicht mehr darauf aufbaut, bleibt sie als neuer Eintrag erhalten und
+überschreibt die neuere Fassung nie. Entsperren braucht weiterhin den Server;
+den Tresor offline zu öffnen, ist geplant (ADR 0680). Die Erweiterung nutzt
+denselben Code über ihre Browser-Datenbank; ein Browser-Test dafür fehlt
+noch.
 
 ## Ein zweites Gerät hinzufügen
 
@@ -137,9 +145,9 @@ In der Alpha klappt das nur teilweise:
   Einträge im Arbeitsspeicher, und Änderungen warten als „ausstehend“. Beim
   Sperren verwirft sie die entschlüsselten Einträge (vorher versucht sie,
   ausstehende Änderungen zu senden), und erneutes Entsperren braucht den
-  Server. Ausstehende Änderungen, die nicht gesendet werden konnten, gehen
-  verloren, wenn du ohne Server sperrst oder wenn der Browser schließt. Dieser
-  Offline-Fall wurde im Alpha-Lauf nicht eigens getestet.
+  Server. Ausstehende Änderungen werden gespeichert und bei der nächsten
+  Synchronisation nach dem Entsperren gesendet (im Browser noch nicht
+  getestet).
 
 ## Mehrere Server
 

@@ -272,16 +272,16 @@ fn run() -> R<ExitCode> {
         out: &mut stdout,
     };
     dispatch(&mut ctx, &args)?;
-    // Sprint alpha: the real client keeps vault replicas only in memory, so
-    // a one-shot change must reach the server before the process ends.
+    // ADR 0680: the change is in the stored outbox before the command
+    // returned; send it now if the server is reachable, else at the next
+    // sync. Never an error: nothing is lost.
     if !opts.use_fake()
         && matches!(command, "add" | "edit" | "rm" | "import")
         && let Err(e) = exec::block_on(client.sync().now())
     {
         eprintln!(
-            "warning: the change could not be synced yet and is lost when this process ends: {e:?}"
+            "note: the change is saved on this device and goes to the server at the next sync ({e:?})"
         );
-        return Ok(ExitCode::FAILURE);
     }
     Ok(ExitCode::SUCCESS)
 }

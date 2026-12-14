@@ -116,7 +116,7 @@ contains a value, it is written in angle brackets, for example `<host>`.
 | `error: cannot copy a linked field` | the field refers to another field | copy the original field |
 | `error: input/output error: no clipboard tool found (pbcopy, wl-copy or xclip)` | Linux without `wl-copy` or `xclip` | install one of them |
 | `error: input/output error: the clipboard tool failed` | the clipboard tool returned an error | check your display session (`WAYLAND_DISPLAY`, `DISPLAY`) |
-| `warning: the change could not be synced yet and is lost when this process ends: <error>` | `add`, `edit` or `rm` worked locally but the sync failed (exit status 1) | fix the cause (server, rate limit) and repeat the change |
+| `note: the change is saved on this device and goes to the server at the next sync (<error>)` | `add`, `edit` or `rm` worked and is stored on the device, but the sync right after it failed (exit status 0) | fix the cause (server, rate limit) and run `passreach sync`; the change is not lost |
 
 ## CLI: shell
 

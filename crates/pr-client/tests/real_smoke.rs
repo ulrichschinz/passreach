@@ -394,7 +394,10 @@ async fn stored_pages_replay_and_fail_closed() {
         after.iter().all(|r| !damaged.contains(r)),
         "damaged page kept"
     );
-    assert_eq!(after, rows, "pages not fetched and stored again");
+    // Fetched again from the server (as server pages: the layout may differ
+    // from the device's own genesis and push pages, ADR 0680).
+    assert!(!after.is_empty(), "pages not fetched and stored again");
+    assert_eq!(unlock_count(open()).await, 1);
     let _ = std::fs::remove_dir_all(&dir);
     mock.stop().await;
 }
@@ -480,4 +483,162 @@ async fn concurrent_edits_merge() {
         a.vault().list(ListFilter::default()).await.unwrap().len(),
         2
     );
+}
+
+async fn names(c: &RealClient) -> Vec<String> {
+    let mut n: Vec<String> = c
+        .vault()
+        .list(ListFilter::default())
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|s| s.name)
+        .collect();
+    n.sort();
+    n
+}
+
+/// ADR 0680 outbox: a change is on disk (signed and sealed) before the call
+/// returns; the process ends without a sync (the client is dropped, as on
+/// `kill -9`, no lock); the next session restores the change and its sync
+/// pushes it; the accepted commit leaves the stored outbox in the same
+/// transaction. An edit of a synced item comes back as an edit of that
+/// item, not as a copy.
+#[tokio::test(flavor = "multi_thread")]
+async fn outbox_survives_a_kill_and_the_next_sync_pushes_it() {
+    use pr_store::{Store, StoreOp, Table};
+    let mut cfg = Config::default();
+    cfg.listen = "127.0.0.1:0".parse().unwrap();
+    cfg.signer = Some(RealSigner::new());
+    let mock = MockServer::start(cfg).await.unwrap();
+    let token = mock.add_invite(None);
+    let link = invite_link(&mock.base_url(), &mock.server_id(), &token);
+    let dir = std::env::temp_dir().join(format!("pr-real-outbox-{}", std::process::id()));
+    let db = dir.join("store.sqlite");
+    let platform = Arc::new(TestPlatform(Default::default()));
+    let http = Arc::new(HyperHttp::new());
+    let open = || Arc::new(pr_store::SqliteStore::open(&db).unwrap());
+    let session = || {
+        let http = http.clone();
+        let platform = platform.clone();
+        let store = open();
+        async move {
+            let c = RealClient::with_storage(http, store, platform);
+            c.load().await.unwrap();
+            c.unlock_with_password(SecretString::from(PW))
+                .await
+                .unwrap();
+            c
+        }
+    };
+    // Session 1: account, one synced item, then a new item and an edit,
+    // and the process "dies" before any sync.
+    let synced_id = {
+        let c = RealClient::with_storage(http.clone(), open(), platform.clone());
+        c.load().await.unwrap();
+        c.onboarding()
+            .create_account(&link, SecretString::from(PW), device("cli"))
+            .await
+            .unwrap();
+        let a = c
+            .vault()
+            .create(login("Bank", "al", "pw-bank"))
+            .await
+            .unwrap();
+        assert_eq!(c.sync().now().await.unwrap().pushed, 1);
+        assert!(open().scan(Table::Outbox, b"").await.unwrap().is_empty());
+        c.vault()
+            .create(login("Forum", "bob", "pw-forum"))
+            .await
+            .unwrap();
+        c.vault()
+            .update(
+                a.summary.id.clone(),
+                a.revision,
+                login("Bank2", "al", "pw-bank-2"),
+            )
+            .await
+            .unwrap();
+        // On disk before the calls returned; sealed, no plaintext.
+        let rows = open().scan(Table::Outbox, b"").await.unwrap();
+        assert_eq!(rows.len(), 1, "one prepared commit for both changes");
+        for (_, v) in &rows {
+            for secret in [&b"pw-forum"[..], b"pw-bank-2", b"Forum", b"Bank2"] {
+                assert!(!v.windows(secret.len()).any(|w| w == secret));
+            }
+        }
+        a.summary.id
+        // Dropped without lock or sync.
+    };
+
+    // Session 2: the changes are back and pending; the sync pushes them
+    // and empties the stored outbox.
+    {
+        let c = session().await;
+        assert_eq!(names(&c).await, ["Bank2", "Forum"]);
+        let r = c.sync().now().await.unwrap();
+        assert_eq!(r.pushed, 1, "{r:?}");
+        assert!(open().scan(Table::Outbox, b"").await.unwrap().is_empty());
+        assert!(c.vault().get(synced_id).await.is_ok(), "edit became a copy");
+        drop(c);
+    }
+
+    // Session 3: drop every local page, so all comes from the server.
+    {
+        let store = open();
+        let rows = store.scan(Table::Commits, b"").await.unwrap();
+        let ops = rows
+            .into_iter()
+            .map(|(key, _)| StoreOp::Delete {
+                table: Table::Commits,
+                key,
+            })
+            .collect();
+        store.commit(ops).await.unwrap();
+        let c = session().await;
+        assert_eq!(names(&c).await, ["Bank2", "Forum"]);
+        assert_eq!(c.sync().now().await.unwrap().pushed, 0);
+    }
+
+    // A damaged outbox entry fails closed: the unlock fails, the entry
+    // stays on disk.
+    {
+        let c = session().await;
+        c.vault()
+            .create(login("Mail", "cy", "pw-mail"))
+            .await
+            .unwrap();
+        drop(c);
+        let store = open();
+        let rows = store.scan(Table::Outbox, b"").await.unwrap();
+        assert_eq!(rows.len(), 1);
+        let (k, v) = rows[0].clone();
+        use pr_format::Wire as _;
+        let mut page = pr_format::CommitsResponse::decode(&v).unwrap();
+        page.records[0].sealed_body.ct[0] ^= 0x55;
+        let v = page.encode().unwrap();
+        store
+            .commit(vec![StoreOp::Put {
+                table: Table::Outbox,
+                key: k.clone(),
+                value: v.clone(),
+            }])
+            .await
+            .unwrap();
+        let c = RealClient::with_storage(http.clone(), open(), platform.clone());
+        c.load().await.unwrap();
+        assert!(
+            c.unlock_with_password(SecretString::from(PW))
+                .await
+                .is_err(),
+            "damaged outbox accepted"
+        );
+        assert_eq!(
+            open().get(Table::Outbox, &k).await.unwrap(),
+            Some(v),
+            "damaged entry removed"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    mock.stop().await;
 }

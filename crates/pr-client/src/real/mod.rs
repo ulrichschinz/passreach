@@ -103,6 +103,18 @@ fn sync_err(e: SyncError) -> ClientError {
 }
 
 /// Seconds since 1970 (std clock natively, `Date.now()` in the browser).
+/// A built commit as a one-commit page (the encoding of stored pages and
+/// stored outbox entries, ADR 0680).
+fn page_of(built: &pr_vault::BuiltCommit) -> ClientResult<Vec<u8>> {
+    pr_format::CommitsResponse {
+        commits: vec![built.commit.clone()],
+        records: built.records.clone(),
+        head: built.head(),
+    }
+    .encode()
+    .map_err(internal)
+}
+
 fn now_secs() -> u64 {
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -594,9 +606,15 @@ impl RealClient {
             })?;
             // ADR 0680: keep the verified page (ciphertext as received) so
             // the next unlock replays it instead of downloading it again.
+            // The merge may have changed the outbox: rewrite it in the same
+            // transaction (the stored outbox always continues the stored
+            // pages).
             if let (Some(storage), Some(head), true) = (&self.storage, head, n > 0) {
                 let bytes = page.encode().map_err(internal)?;
-                storage.save_page(&vault_id, head, bytes).await?;
+                let (_, outbox) = self.outbox_pages(personal)?;
+                storage
+                    .save_outbox(&vault_id, outbox, Some((head, bytes)))
+                    .await?;
             }
             if at_head || page.commits.is_empty() {
                 return Ok(pulled);
@@ -691,20 +709,15 @@ impl RealClient {
                         };
                         r.commit_accepted(&built, k).map_err(internal)
                     })?;
-                    // ADR 0680 / h1 review: keep the device's own accepted
-                    // commit as a page too, else the next replay sees a gap
-                    // and drops the whole local copy. Best effort.
+                    // ADR 0680: keep the device's own accepted commit as a
+                    // page (else the next replay sees a gap) and drop it
+                    // from the stored outbox, in one transaction.
                     if let Some(storage) = &self.storage {
-                        let page = pr_format::CommitsResponse {
-                            commits: vec![built.commit.clone()],
-                            records: built.records.clone(),
-                            head: built.head(),
-                        };
-                        if let Ok(bytes) = page.encode() {
-                            let _ = storage
-                                .save_page(&vault_id, built.head().counter, bytes)
-                                .await;
-                        }
+                        let bytes = page_of(&built)?;
+                        let (_, outbox) = self.outbox_pages(personal)?;
+                        storage
+                            .save_outbox(&vault_id, outbox, Some((built.head().counter, bytes)))
+                            .await?;
                     }
                 }
                 Err(SyncError::Api { status: 409, .. })
@@ -717,6 +730,72 @@ impl RealClient {
                 Err(e) => return Err(sync_err(e)),
             }
         }
+    }
+
+    /// The vault's outbox as prepared, signed and sealed commits, each
+    /// encoded as a one-commit page (ADR 0680).
+    fn outbox_pages(&self, personal: bool) -> ClientResult<(Id16, Vec<Vec<u8>>)> {
+        self.with_vaults(|v, a| {
+            let dev = a.device.as_ref().ok_or(ClientError::Locked)?;
+            let author = Author {
+                account_id: *a.chain.account_id(),
+                device_id: dev.device_id,
+                chain_seq: a.chain.head_seq(),
+                key: &dev.sig,
+            };
+            let (r, k) = if personal {
+                (&v.personal, &v.personal_keys)
+            } else {
+                (&v.account, &v.account_keys)
+            };
+            let built = r
+                .prepare_all(&author, k, EPOCH, now_secs())
+                .map_err(internal)?;
+            let pages = built.iter().map(page_of).collect::<ClientResult<_>>()?;
+            Ok((*r.state().vault_id(), pages))
+        })
+    }
+
+    /// Writes the vault's outbox to the store (ADR 0680): a local change is
+    /// reported as saved only after this succeeded. Without storage the
+    /// outbox lives in memory only.
+    pub(super) async fn persist_outbox(&self, personal: bool) -> ClientResult<()> {
+        let Some(storage) = &self.storage else {
+            return Ok(());
+        };
+        let (vault_id, pages) = self.outbox_pages(personal)?;
+        storage.save_outbox(&vault_id, pages, None).await
+    }
+
+    /// Takes the stored outbox of a vault back into its replica after the
+    /// replay (ADR 0680). A stored entry that does not decode or open under
+    /// the vault key fails closed: the unlock fails, the entry stays on disk.
+    async fn restore_outbox(&self, personal: bool) -> ClientResult<usize> {
+        let Some(storage) = &self.storage else {
+            return Ok(0);
+        };
+        let vault_id = self.with_vaults(|v, _| {
+            let r = if personal { &v.personal } else { &v.account };
+            Ok(*r.state().vault_id())
+        })?;
+        let stored = storage.load_outbox(&vault_id).await?;
+        if stored.is_empty() {
+            return Ok(0);
+        }
+        let mut records = Vec::new();
+        for bytes in &stored {
+            let page = pr_format::CommitsResponse::decode(bytes)
+                .map_err(|_| internal("stored outbox entry unreadable"))?;
+            records.extend(page.records);
+        }
+        self.with_vaults(|v, _| {
+            let (r, k) = if personal {
+                (&mut v.personal, &v.personal_keys)
+            } else {
+                (&mut v.account, &v.account_keys)
+            };
+            r.restore_pending(&records, k).map_err(internal)
+        })
     }
 
     /// Reads the personal vault key from the account vault.
@@ -781,9 +860,11 @@ impl RealClient {
         })?;
         let r = async {
             self.replay_vault(false).await?;
+            self.restore_outbox(false).await?;
             self.pull_vault(false).await?;
             self.with_vaults(|v, _| Self::load_personal_keys(v, &personal_id))?;
             self.replay_vault(true).await?;
+            self.restore_outbox(true).await?;
             self.pull_vault(true).await?;
             Ok::<(), ClientError>(())
         }
@@ -914,6 +995,17 @@ impl RealClient {
                 &na.ask,
             )
             .await?;
+        // ADR 0680: the genesis commits are the first stored pages, so the
+        // next unlock replays from the start instead of refetching.
+        if let Some(storage) = &self.storage {
+            let acct_vid = *acct_replica.state().vault_id();
+            storage
+                .save_outbox(&acct_vid, Vec::new(), Some((0, page_of(&acct_genesis)?)))
+                .await?;
+            storage
+                .save_outbox(&personal_id, Vec::new(), Some((0, page_of(&pers_genesis)?)))
+                .await?;
+        }
         let kit = Kit {
             urls: invite.urls.clone(),
             server_id: invite.server_id,
@@ -1099,7 +1191,8 @@ impl RealClient {
             .with_vaults(|v, _| Ok(v.personal.pending_count() + v.account.pending_count() > 0))
             .unwrap_or(false);
         if has_pending {
-            // Best effort: without persistence the outbox would be lost.
+            // With storage the outbox is on disk and goes out at the next
+            // sync; try now anyway. Without storage this is the last chance.
             let _ = self.sync_impl().await;
         }
         let api = {

@@ -472,8 +472,9 @@ passreach (unlocked)> quit
 - `quit`, `exit` or Ctrl-D end the shell; it locks the vault when it ends.
 - Errors are printed as `error: …` and the shell continues.
 - In the shell, `add`, `edit` and `rm` do not sync automatically; run `sync`
-  (or `lock`, which pushes pending changes) before you quit. Changes not
-  synced when the shell ends are lost in the alpha.
+  (or `lock`, which pushes pending changes). A change is stored on the device
+  (signed and encrypted) before the command reports success, so changes not
+  synced when the shell ends are kept and sent at the next sync.
 
 ## Other commands
 
@@ -491,7 +492,7 @@ passreach (unlocked)> quit
 | Status | When |
 |---|---|
 | 0 | success; also `help`, `version` and a normal end of `shell` |
-| 1 | any error: wrong arguments, unknown command, wrong password, server not reachable, item not found, aborted confirmation. The message is printed on standard error as `error: …`. Also when `add`, `edit` or `rm` succeeded locally but the following sync failed; then the message is `warning: the change could not be synced yet and is lost when this process ends: …` |
+| 1 | any error: wrong arguments, unknown command, wrong password, server not reachable, item not found, aborted confirmation. The message is printed on standard error as `error: …`. If `add`, `edit` or `rm` succeeded but the following sync failed, the status is 0 and the note `note: the change is saved on this device and goes to the server at the next sync (…)` is printed on standard error. |
 
 Error messages from the client core end with a stable code in brackets, for
 example `error: That does not match. [WrongPassword]`. The codes are listed in

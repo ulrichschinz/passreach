@@ -1,6 +1,7 @@
 # 0680 — Local persistence of replicas, outbox and cursors (H-1 design)
 
-- Status: accepted (step 1 implemented in the H1 round; steps 2-4 open)
+- Status: accepted (step 1 implemented in the H1 round; step 3, the outbox,
+  in the F round on branch `f-offline`; steps 2 and 4 open)
 - Date: 2026-12-14
 - Work package: H-1 (`docs/05-implementierungsplan.md` §0)
 
@@ -86,3 +87,30 @@ that could lose or expose data.
   `pull_vault` and replay on unlock, (2) offline `load`, (3) outbox, then
   remove the CLI warning, (4) extension wiring and Playwright test.
 - ADRs 0681–0683 stay free for the implementation steps.
+
+## Implementation note: step 3, outbox (F round)
+- `Replica::prepare_all` builds every commit the outbox needs, chained on
+  the current head (on a clone; the replica is unchanged).
+  `RealClient::persist_outbox` writes them, each as a one-commit page, to
+  `outbox` (key `vault_id ‖ index`), replacing the vault's previous entries
+  in one transaction. Every local change of the personal vault awaits this
+  write before it returns success.
+- A pull that applies a page and an accepted push both store the page and
+  rewrite the outbox in **one** `Store::commit`: the stored outbox always
+  builds on the stored pages; the accepted commit leaves the outbox in the
+  transaction that records it. Account creation stores the two genesis
+  commits as the first pages, so the first replay continues from them.
+- On unlock: replay pages, then `Replica::restore_pending` takes the stored
+  records back as local changes (before the pull, which merges them
+  three-way). A record whose base is no longer the state's revision is kept
+  as a new item, never written over the newer revision. A record that does
+  not open under the vault key fails the unlock (fail closed), the entry
+  stays on disk.
+- The CLI no longer fails a change whose immediate sync failed: it prints
+  a note and exits 0. Deviation from item 6: done before step 2 (offline
+  load), as the outbox makes the warning wrong.
+- Tests: `outbox_survives_a_kill_and_the_next_sync_pushes_it`
+  (`pr-client/tests/real_smoke.rs`: the client is dropped without lock or
+  sync, as on `kill -9`); `prepare_all_*` and `restore*` in
+  `pr-vault/tests/replica.rs`. Open: the separate-process CLI kill test and
+  the Playwright test (need steps 2 and 4).

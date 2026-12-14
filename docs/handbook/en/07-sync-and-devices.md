@@ -26,14 +26,21 @@ The alpha keeps the replicas **in memory only**:
 - **The extension sends** pending changes when you lock or run `> sync` in
   the popup, and fetches on unlock and on `> sync`. It does not sync in the
   background.
-- What has not been sent when a process or the browser ends is lost.
+- A change is stored on the device (signed and encrypted, as it will be
+  sent) before it is reported as saved. What has not been sent when a
+  process ends is sent at the next sync (ADR 0680).
 
 The CLI keeps the vault data it has fetched on the device, encrypted as the
 server sends it (in `client.sqlite3` in its data directory). On the next
 unlock it reads that copy and fetches only what is new; if the copy is
-damaged, it discards it and fetches the vault again. Unsent changes are not
-kept yet, and unlocking still needs the server. Keeping pending changes and
-opening the vault offline is planned (ADR 0680).
+damaged, it discards it and fetches the vault again. Unsent changes are kept
+in the same file and restored on unlock; a stored change that does not open
+under the vault key makes the unlock fail instead of being dropped. If the
+vault changed on the server before the restart in a way the stored change
+does not build on, the change is kept as a new item, never written over the
+newer version. Unlocking still needs the server; opening the vault offline
+is planned (ADR 0680). The extension uses the same code through its browser
+database; a browser test for it is still open.
 
 ## Adding a second device
 
@@ -124,9 +131,8 @@ In the alpha this works only partly:
 - **Extension**: while it stays unlocked, the extension holds its items in
   memory, and changes wait as "pending". Locking drops the decrypted items
   (it tries to send pending changes first), and unlocking again needs the
-  server. Pending changes that could not be sent are lost when you lock
-  without a server or when the browser closes. This offline case was not
-  specifically tested in the alpha run.
+  server. Pending changes are stored and sent at the next sync after an
+  unlock (not yet tested in the browser).
 
 ## Several servers
 

@@ -126,7 +126,7 @@ eingestellt ist.
 | `error: cannot copy a linked field` | das Feld verweist auf ein anderes Feld | das ursprüngliche Feld kopieren |
 | `error: input/output error: no clipboard tool found (pbcopy, wl-copy or xclip)` | Linux ohne `wl-copy` oder `xclip` | eines davon installieren |
 | `error: input/output error: the clipboard tool failed` | das Werkzeug für die Zwischenablage meldete einen Fehler | die Display-Sitzung prüfen (`WAYLAND_DISPLAY`, `DISPLAY`) |
-| `warning: the change could not be synced yet and is lost when this process ends: <error>` | `add`, `edit` oder `rm` hat lokal geklappt, aber die Synchronisation nicht (Exit-Status 1) | die Ursache beheben (Server, Ratenbegrenzung) und die Änderung wiederholen |
+| `note: the change is saved on this device and goes to the server at the next sync (<error>)` | `add`, `edit` oder `rm` hat geklappt und liegt auf dem Gerät, aber die Synchronisation direkt danach nicht (Exit-Status 0) | die Ursache beheben (Server, Ratenbegrenzung) und `passreach sync` ausführen; die Änderung geht nicht verloren |
 
 ## CLI: Shell
 
