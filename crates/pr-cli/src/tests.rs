@@ -298,3 +298,56 @@ fn export_refuses_existing_file() {
     assert!(err.contains("PRX1"), "{err}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn generate_password_and_passphrase() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    let pw = run(&fake, "generate --length 16 --no-symbols").unwrap();
+    let pw = pw.trim_end();
+    assert_eq!(pw.chars().count(), 16, "{pw}");
+    assert!(pw.chars().all(char::is_alphanumeric), "{pw}");
+    let phrase = run(&fake, "generate --words 4 --separator .").unwrap();
+    assert_eq!(phrase.trim_end().split('.').count(), 4, "{phrase}");
+    assert!(run(&fake, "generate --words 4 --length 12").is_err());
+    assert!(run(&fake, "generate --words two").is_err());
+    let out = run(
+        &fake,
+        "add Phrase Login --username bob --generate --words 5 --capitalize",
+    )
+    .unwrap();
+    assert!(out.contains("Added \"Phrase Login\""), "{out}");
+}
+
+#[test]
+fn generate_usernames() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    let plus = run(&fake, "generate --user --email me@mail.test").unwrap();
+    assert!(
+        plus.trim_end().starts_with("me+") && plus.trim_end().ends_with("@mail.test"),
+        "{plus}"
+    );
+    let catch = run(&fake, "generate --user --domain example.org").unwrap();
+    assert!(catch.trim_end().ends_with("@example.org"), "{catch}");
+    assert!(run(&fake, "generate --user --email a@b.test --domain c.test").is_err());
+}
+
+#[test]
+fn totp_command_and_get_show_the_code() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    let all = crate::exec::block_on(fake.vault().list(ListFilter::default())).unwrap();
+    let item = all
+        .iter()
+        .find(|s| s.has_totp)
+        .expect("sample has a TOTP item");
+    let id = item.id.to_string();
+    let out = run(&fake, &format!("totp {id}")).unwrap();
+    assert!(out.contains("s left of 30 s"), "{out}");
+    let code = out.split_whitespace().next().unwrap();
+    assert!(
+        code.len() >= 6 && code.bytes().all(|b| b.is_ascii_digit()),
+        "{out}"
+    );
+    let get = run(&fake, &format!("get {id}")).unwrap();
+    assert!(get.contains("s left)"), "{get}");
+    assert!(run(&fake, "totp").is_err());
+}

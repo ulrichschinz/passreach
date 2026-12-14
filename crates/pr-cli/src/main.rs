@@ -44,8 +44,9 @@ Items
   ls [--favorites|--archive|--trash|--codes] [--tag T]
   search <terms…>                 full-text search (#tag, prefixes)
   get <item> [--show]             show fields; secrets only with --show
+  totp <item>                     show the current one-time code and seconds left
   copy <item> [--field LABEL]     copy the password (or a field); cleared after 30 s
-  add <name> [--url U]… [--username U] [--generate [--length N] [--no-symbols]]
+  add <name> [--url U]… [--username U] [--generate [generator options]]
              [--tag T]… [--notes N] [--favorite]
                                   add a login; asks for the password, empty = generate
   edit <item> [--name N] [--url U]… [--username U] [--password|--generate]
@@ -57,7 +58,13 @@ Items
                                   --map title=Name,url=URL,username=User,password=Pass,...)
   import --keepass <file>         import a KeePass 2.x XML export
   export --out <file>             encrypted export of all items (PRX1, export password)
-  generate [--length N] [--no-symbols]
+  generate [--length N] [--no-symbols] [--no-upper] [--no-lower] [--no-digits] [--easy]
+                                  random password (default 20 characters, all classes;
+                                  --easy leaves out 0 O 1 l I and quotes)
+  generate --words N [--separator S] [--capitalize] [--number]
+                                  passphrase from the EFF large word list (default 5 words, separator -)
+  generate --user [--email ADDRESS | --domain DOMAIN]
+                                  user name: random word, plus address or catch-all address
 
   shell                           interactive session: stays unlocked between commands
   help, version
@@ -111,6 +118,7 @@ fn dispatch(ctx: &mut Ctx<'_>, args: &Args) -> R<bool> {
         "search" | "find" => cmd::search(ctx, args)?,
         "get" | "show" => cmd::get(ctx, args)?,
         "copy" | "cp" => cmd::copy(ctx, args)?,
+        "totp" | "code" => cmd::totp(ctx, args)?,
         "add" => cmd::add(ctx, args)?,
         "import" => cmd::import(ctx, args)?,
         "export" => cmd::export(ctx, args)?,

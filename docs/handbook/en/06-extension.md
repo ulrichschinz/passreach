@@ -121,12 +121,19 @@ Special starts:
 | `>` | commands: `generate`, `lock`, `new login`, `sync`, `add device` |
 | `+` | new: `new login` |
 
-In the alpha, the commands `lock`, `sync` and `new login` work; `generate`
-and `add device` answer "This pre-release build cannot do that yet."
+In the alpha, the commands `lock`, `sync`, `new login` and `generate` work;
+`add device` answers "This pre-release build cannot do that yet."
+`generate` opens the **generator** under the line: password (length, letter
+classes, "easy to type") or passphrase (words from the EFF large list,
+separator, capitals, a number), with an entropy estimate. **Copy** copies the
+value and closes the panel; nothing is saved. `Esc` closes it. In the vault
+page's item editor, every password field has a **Generate** button that opens
+the same generator; **Use** puts the value into the field.
 
 **Chips** under the line: **New** (same as `+`), **Generator** (same as
-`> generate`), **Codes** (only items with a one-time code; empty in the
-alpha).
+`> generate`), **Codes** (only items with a one-time code). An item with a
+one-time code shows the current code with a shrinking line for the seconds
+left and a copy button; TOTP, HOTP and Steam Guard codes work.
 
 **The list** has up to three sections:
 
@@ -191,8 +198,15 @@ If nothing was filled, the popup says "No login field found on this page.
 Nothing was filled." or "Not filled: this page does not safely match the
 item, or it is not encrypted (http)."
 
-Saving a login you type into a page, updating a changed password, "Fill and
-remember for this site", and filling one-time codes are planned.
+**One-time codes.** If the item has a one-time code, filling it on the code
+step after the login (the page that asks for the 6 digits) puts the current
+code into the code field: one field marked as a one-time code, a field named
+like one ("code", "otp", "2FA", "TAN"), or a row of single-digit boxes. A page
+that still shows a password field gets no code. You can always copy the code
+instead (Alt+C).
+
+Saving a login you type into a page, updating a changed password, and "Fill
+and remember for this site" are planned.
 
 ## Keyboard shortcuts
 
@@ -205,7 +219,7 @@ In the popup:
 | Shift+Enter | quick view of the selected item |
 | Alt+P | copy the password |
 | Alt+U | copy the username |
-| Alt+C | copy the one-time code (none in the alpha) |
+| Alt+C | copy the one-time code |
 | Alt+G | show the password in large type |
 | Esc | back; in the list: clear the search; with an empty search: close the popup |
 

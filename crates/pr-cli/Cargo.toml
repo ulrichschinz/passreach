@@ -32,6 +32,9 @@ pr-import = { path = "../pr-import" }
 pr-sync = { path = "../pr-sync", features = ["native"] }
 pr-store = { path = "../pr-store" }
 pr-crypto = { path = "../pr-crypto" }
+# Entropy estimate for `passreach generate` (the value itself comes from
+# the client's Generator).
+pr-gen = { path = "../pr-gen" }
 # Wipes keychain values in transit (ADR 0695); already in the lockfile.
 zeroize.workspace = true
 # Drives the API futures: the real client's transport (hyper, pr-sync

@@ -25,6 +25,8 @@ import type {
   ItemSummary,
   ItemView,
   ListFilter,
+  PassphraseOptions,
+  PasswordOptions,
   Revision,
   RevokeOutcome,
   RotationProgress,
@@ -176,12 +178,16 @@ export interface FillCommand {
   origin: string;
   username: string | undefined;
   password: string | undefined;
+  /** The item's current one-time code (TOTP), filled into a one-time-code field when the page shows one. */
+  otp?: string;
 }
 
 /** Content script → background, the answer to a FillCommand. */
 export interface FillReport {
   username: boolean;
   password: boolean;
+  /** Whether a one-time code was filled (only when the command carried one). */
+  otp?: boolean;
   /** Origins other than the page's the login form would submit to; set when nothing was filled for that reason. */
   blocked?: string[];
 }
@@ -229,6 +235,10 @@ export interface Api {
   "setup.kitStored": [Empty, null];
   /** A passphrase suggestion for the master password (07 §4.1). */
   "setup.suggest": [Empty, string];
+  /** A random password (07 §4.4); nothing is stored. */
+  "gen.password": [{ options: PasswordOptions }, string];
+  /** A passphrase from the EFF large word list (07 §4.4); nothing is stored. */
+  "gen.passphrase": [{ options: PassphraseOptions }, string];
   "mode.set": [{ mode: ExtMode }, null];
   /** The server address entered in the settings (no secret), or null. */
   "server.get": [Empty, string | null];
@@ -434,6 +444,9 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
   },
   "setup.kitStored": { parse: none, from: ["setup"] },
   "setup.suggest": { parse: none, from: ["setup"] },
+  // The options are checked fully at the WASM boundary and by pr-gen.
+  "gen.password": { parse: struct("options"), from: ["popup", "vault"] },
+  "gen.passphrase": { parse: struct("options"), from: ["popup", "vault"] },
   "mode.set": {
     parse: fields(["mode"], (r) => {
       const mode = oneOf(r["mode"], ["comfort", "strict"] as const);

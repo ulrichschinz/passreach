@@ -12,3 +12,10 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+# SHA-256 and SHA-512 for the HMAC variants of RFC 6238; SHA-1 is in-crate
+# (RFC 3174) because TOTP needs it and no SHA-1 crate is vetted yet.
+sha2.workspace = true
+# Secrets and HMAC keys are wiped on drop.
+zeroize.workspace = true

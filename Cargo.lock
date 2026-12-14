@@ -1334,6 +1334,7 @@ version = "0.0.0"
 dependencies = [
  "pr-client",
  "pr-crypto",
+ "pr-gen",
  "pr-i18n",
  "pr-import",
  "pr-store",
@@ -1350,11 +1351,13 @@ dependencies = [
  "pr-account",
  "pr-crypto",
  "pr-format",
+ "pr-gen",
  "pr-i18n",
  "pr-mock-server",
  "pr-sigil",
  "pr-store",
  "pr-sync",
+ "pr-totp",
  "pr-vault",
  "serde",
  "tokio",
@@ -1431,6 +1434,10 @@ dependencies = [
 [[package]]
 name = "pr-gen"
 version = "0.0.0"
+dependencies = [
+ "pr-crypto",
+ "zeroize",
+]
 
 [[package]]
 name = "pr-i18n"
@@ -1544,6 +1551,10 @@ version = "0.0.0"
 [[package]]
 name = "pr-totp"
 version = "0.0.0"
+dependencies = [
+ "sha2",
+ "zeroize",
+]
 
 [[package]]
 name = "pr-vault"

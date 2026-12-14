@@ -67,6 +67,8 @@ pub fn forwardable(command: &str) -> bool {
             | "show"
             | "copy"
             | "cp"
+            | "totp"
+            | "code"
             | "status"
             | "sync"
             | "generate"

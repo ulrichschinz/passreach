@@ -712,3 +712,54 @@ body[data-page="popup"] .pr-popup {
   display: grid;
   gap: var(--pr-space-2);
 }
+
+/* --- Generator (07 §4.4) ------------------------------------------------------ */
+
+.pr-generator {
+  display: grid;
+  gap: var(--pr-space-3);
+  grid-column: 1 / -1;
+  padding: var(--pr-space-3);
+  border: var(--pr-line-hair) solid var(--pr-line-soft);
+  border-radius: var(--pr-radius-card);
+  background: var(--pr-bg-surface);
+}
+
+.pr-popup__generator {
+  padding: var(--pr-space-3) var(--pr-space-4);
+}
+
+.pr-generator__kinds,
+.pr-generator__options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pr-space-2) var(--pr-space-4);
+}
+
+.pr-generator__value {
+  display: block;
+  font-family: var(--pr-font-mono);
+  font-size: var(--pr-font-size-lg);
+  color: var(--pr-text-primary);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.pr-generator__number {
+  display: flex;
+  align-items: center;
+  gap: var(--pr-space-2);
+}
+
+.pr-generator__number input {
+  inline-size: 6ch;
+}
+
+.pr-generator__bits--weak {
+  color: var(--pr-vermilion);
+}
+
+.pr-generator__bits--strong,
+.pr-generator__bits--very-strong {
+  color: var(--pr-patina);
+}

@@ -56,6 +56,7 @@ Items
   ls [--favorites|--archive|--trash|--codes] [--tag T]
   search <terms…>                 full-text search (#tag, prefixes)
   get <item> [--show]             show fields; secrets only with --show
+  totp <item>                     show the current one-time code and seconds left
   copy <item> [--field LABEL]     copy the password (or a field); cleared after 30 s
   add <name> [--url U]… [--username U] [--generate [--length N] [--no-symbols]]
              [--tag T]… [--notes N] [--favorite]
@@ -63,7 +64,8 @@ Items
   edit <item> [--name N] [--url U]… [--username U] [--password|--generate]
               [--tag T]… [--notes N] [--favorite|--no-favorite]
   rm <item> [--forever [--yes]]   move to the trash (or delete for good)
-  generate [--length N] [--no-symbols]
+  generate [--length N] [--no-symbols] [--no-upper] [--no-lower] [--no-digits] [--easy]
+  generate --words N [--separator S] [--capitalize] [--number]
 
   shell                           interactive session: stays unlocked between commands
   help, version
@@ -279,8 +281,8 @@ mostly useful in the shell, or to check the connection.
 ## Item commands
 
 The alpha CLI creates **logins** (name, username, password, addresses, tags,
-notes, favourite). Other item types, one-time codes and attachments are
-planned.
+notes, favourite). Other item types and attachments are planned; one-time
+codes of imported items work (`totp`, `get`).
 
 ### ls (alias: list)
 
@@ -307,7 +309,7 @@ yet synced, `!` has a conflict. An empty list prints `(no items)`.
 | `--favorites` | favourites |
 | `--archive` | archived items (the alpha CLI cannot archive items) |
 | `--trash` | items in the trash |
-| `--codes` | items with a one-time code (none in the alpha) |
+| `--codes` | items with a one-time code |
 | `--tag TAG` | only items with this tag; combines with the options above |
 
 ### search (alias: find)
@@ -342,6 +344,23 @@ With `--show` the password is printed in clear text, so it can end up in your
 terminal's scrollback. Prefer `copy`. Further lines appear when present:
 `Notes:`, `Attachments: N`, `Conflicts: N (resolve in the app)`,
 `(in the trash)`.
+
+A one-time code field (TOTP) shows its current code with the seconds left even
+without `--show`, for example `Totp:      492039 (17 s left)`; the secret
+behind it is never printed.
+
+### totp (alias: code)
+
+```
+passreach totp <item>
+```
+
+Prints the item's current one-time code and how long it stays valid:
+`492039  (17 s left of 30 s)`. Supported: TOTP (RFC 6238) and HOTP (RFC 4226)
+with SHA-1, SHA-256 or SHA-512, 6 to 10 digits, any period, and Steam Guard
+codes (5 characters). The secret may be an `otpauth://totp/…`,
+`otpauth://hotp/…` or `steam://…` URI or a bare base32 secret. A secret with
+unknown parameters is rejected, never guessed.
 
 ### copy (alias: cp)
 
@@ -383,6 +402,7 @@ A password was generated; `passreach copy 68a24458` copies it.
 | `--generate` | Generate the password instead of asking. |
 | `--length N` | Length of a generated password, 8 to 128 (default 20). |
 | `--no-symbols` | Generated password without symbols. |
+| `--words N` … | A passphrase instead; all options of [generate](#generate-alias-gen) apply. |
 | `--tag TAG` | A tag; repeat for more. |
 | `--notes TEXT` | Notes. |
 | `--favorite` | Mark as favourite. |
@@ -494,12 +514,38 @@ file), linked fields. Importing twice creates the items twice.
 ### generate (alias: gen)
 
 ```
-passreach generate [--length N] [--no-symbols]
+passreach generate [--length N] [--no-symbols] [--no-upper] [--no-lower] [--no-digits] [--easy]
+passreach generate --words N [--separator S] [--capitalize] [--number]
+passreach generate --user [--email ADDRESS | --domain DOMAIN]
 ```
 
-Prints a random password (default 20 characters from upper- and lower-case
-letters, digits and symbols; each chosen class occurs at least once). Needs
-no password and stores nothing. `--length` accepts 8 to 128.
+Prints a random password or passphrase on stdout and an entropy estimate on
+stderr, for example `about 129 bits of entropy (very strong)`. Needs no
+password and stores nothing.
+
+- **Password** (default): 20 characters from upper- and lower-case letters,
+  digits and symbols; each chosen class occurs at least once. `--length`
+  accepts 8 to 128; `--no-…` leaves a class out; `--easy` leaves out the
+  easily confused `0 O 1 l I` and quotes.
+- **Passphrase**: any of `--words` (3 to 20, default 5), `--separator`
+  (up to 8 characters, default `-`), `--capitalize`, `--number` (one digit
+  after one word) asks for words from the EFF large word list (7776 words,
+  about 12.9 bits each).
+
+Password and passphrase options cannot be mixed. Every character and word is
+drawn uniformly from the operating system's random source (no modulo bias).
+`passreach generate --user` prints a user name instead: a random word with
+two digits (`favorable66`); with `--email me@example.org` a plus address
+(`me+lark@example.org`), with `--domain example.org` an address for a
+catch-all domain.
+
+The same options work for `add --generate` and `edit --generate`:
+
+```
+$ passreach generate --words 6 --capitalize --number --separator ' '
+Savior Bakeshop8 Mumbo Abstract Conclude Discern
+about 83 bits of entropy (strong)
+```
 
 ## Shell
 

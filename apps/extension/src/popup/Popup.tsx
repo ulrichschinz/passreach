@@ -54,6 +54,7 @@ import { LockScreen } from "../app/LockScreen";
 import { copyText, fieldLabel, fieldOf, fieldValue } from "../app/secrets";
 import { failureText, threadState, useAppState } from "../app/state";
 import { useAppText } from "../app/texts";
+import { Generator } from "../app/Generator";
 
 /** Commands of the Reichweite line (09 §6.2), in the page's language. */
 const COMMANDS = {
@@ -201,6 +202,8 @@ function Unlocked({ state }: { state: AppState }) {
   const [status, setStatus] = useState<Status>(state.status);
   const [data, setData] = useState<PopupData | undefined>(undefined);
   const [value, setValue] = useState("");
+  /** The generator panel (07 §4.4), opened by the "generate" command. */
+  const [genOpen, setGenOpen] = useState(false);
   const [results, setResults] = useState<ShownItem[] | undefined>(undefined);
   const [codesList, setCodesList] = useState<ShownItem[] | undefined>(undefined);
   /** The "Codes" chip: the list shows the entries with a code (09 §6.2). */
@@ -365,6 +368,7 @@ function Unlocked({ state }: { state: AppState }) {
         say(failureText(l10n, e), "hint");
       }
     } else if (name === "new login") newLogin(data?.page);
+    else if (name === "generate") setGenOpen(true);
     else say(t("common-not-yet"), "hint");
   };
 
@@ -780,6 +784,26 @@ function Unlocked({ state }: { state: AppState }) {
           </div>
           </div>
           {thread.kind === "untrusted" ? <UntrustedBanner onHelp={() => { openPage("vault.html#diagnosis"); }} /> : null}
+          {genOpen ? (
+            <div
+              class="pr-popup__generator"
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setGenOpen(false);
+                  inputRef.current?.focus();
+                }
+              }}
+            >
+              <Generator
+                onCopied={() => {
+                  say(t("generator.copied"), "hint");
+                  setGenOpen(false);
+                }}
+              />
+            </div>
+          ) : null}
           {body}
         </div>
       </div>

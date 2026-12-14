@@ -8,8 +8,8 @@ use std::fmt::Write as _;
 use pr_client::{
     AccessProof, ApiFuture, Client, ClientError, DeviceInfo, DevicePlatform, FieldDraft,
     FieldInput, FieldKind, FieldValue, ItemDraft, ItemId, ItemSummary, ItemView, ListFilter,
-    ListView, LockState, MatchMode, PasswordOptions, SecretHandle, SecretString, TrustState,
-    UriView,
+    ListView, LockState, MatchMode, PassphraseOptions, PasswordOptions, SecretHandle, SecretString,
+    TrustState, UriView, UsernameOptions,
 };
 
 use crate::args::Args;
@@ -538,6 +538,24 @@ pub fn search(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
 }
 
 /// `get <item> [--show]`
+/// `passreach totp <item>`: the current one-time code with the seconds it
+/// stays valid.
+pub fn totp(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
+    args.allow(&[], &[])?;
+    let query = args.rest().ok_or("usage: passreach totp <item>")?;
+    ensure_unlocked(ctx)?;
+    let id = resolve(ctx, &query, ListView::All)?;
+    let code = totp_code(ctx, &id)?;
+    say!(
+        ctx,
+        "{}  ({} s left of {} s)",
+        code.code.expose(),
+        code.remaining,
+        code.period
+    );
+    Ok(())
+}
+
 pub fn get(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     args.allow(&["show"], &[])?;
     let query = args.rest().ok_or("usage: passreach get <item> [--show]")?;
@@ -560,7 +578,14 @@ pub fn get(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
         let value = match &f.value {
             FieldValue::Plain { value } => value.clone(),
             FieldValue::Hidden { handle } => {
-                if !show {
+                if f.kind == FieldKind::Totp && !show {
+                    // The current code is short-lived; it shows without
+                    // --show unless the item asks to confirm access first.
+                    match block_on(ctx.client.totp().code(id.clone())) {
+                        Ok(code) => format!("{} ({} s left)", code.code.expose(), code.remaining),
+                        Err(_) => "******** (--show to reveal)".to_owned(),
+                    }
+                } else if !show {
                     "******** (--show to reveal)".to_owned()
                 } else if f.kind == FieldKind::Totp {
                     let code = totp_code(ctx, &id)?;
@@ -640,17 +665,107 @@ pub fn copy(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     Ok(())
 }
 
+/// Generator flags shared by `generate`, `add` and `edit`.
+const GEN_FLAGS: &[&str] = &[
+    "no-symbols",
+    "no-upper",
+    "no-lower",
+    "no-digits",
+    "easy",
+    "capitalize",
+    "number",
+];
+/// Generator options with a value.
+const GEN_VALUES: &[&str] = &["length", "words", "separator"];
+
+fn with<'a>(base: &[&'a str], extra: &[&'a str]) -> Vec<&'a str> {
+    base.iter().chain(extra).copied().collect()
+}
+
+fn num(args: &Args, key: &str) -> R<Option<u32>> {
+    args.value(key)
+        .map(|v| v.parse().map_err(|_| format!("--{key}: not a number: {v}")))
+        .transpose()
+}
+
+/// What the generator flags ask for: a passphrase if `--words` (or a
+/// passphrase-only flag) is given, else a password.
+enum GenSpec {
+    Password(PasswordOptions),
+    Passphrase(PassphraseOptions),
+}
+
+fn gen_spec(args: &Args) -> R<GenSpec> {
+    let phrase = args.value("words").is_some()
+        || args.value("separator").is_some()
+        || args.flag("capitalize")
+        || args.flag("number");
+    let pw_only = args.value("length").is_some()
+        || ["no-symbols", "no-upper", "no-lower", "no-digits", "easy"]
+            .iter()
+            .any(|f| args.flag(f));
+    if phrase && pw_only {
+        return Err(
+            "choose either a password (--length, --no-…, --easy) or a passphrase (--words, --separator, --capitalize, --number)"
+                .to_owned(),
+        );
+    }
+    if phrase {
+        let mut o = PassphraseOptions::default();
+        if let Some(w) = num(args, "words")? {
+            o.words = w;
+        }
+        if let Some(s) = args.value("separator") {
+            o.separator = s.to_owned();
+        }
+        o.capitalize = args.flag("capitalize");
+        o.include_number = args.flag("number");
+        return Ok(GenSpec::Passphrase(o));
+    }
+    let mut o = PasswordOptions::default();
+    if let Some(l) = num(args, "length")? {
+        o.length = l;
+    }
+    o.symbols = !args.flag("no-symbols");
+    o.uppercase = !args.flag("no-upper");
+    o.lowercase = !args.flag("no-lower");
+    o.digits = !args.flag("no-digits");
+    o.easy_to_type = args.flag("easy");
+    Ok(GenSpec::Password(o))
+}
+
+/// Entropy estimate in bits for a spec (pr-gen; the client generates the
+/// value, this only describes the options).
+fn gen_entropy(spec: &GenSpec) -> Option<f64> {
+    match spec {
+        GenSpec::Password(o) => pr_gen::password_entropy(&pr_gen::PasswordSpec {
+            length: o.length,
+            upper: o.uppercase,
+            lower: o.lowercase,
+            digits: o.digits,
+            symbols: o.symbols,
+            avoid_ambiguous: o.easy_to_type,
+        })
+        .ok(),
+        GenSpec::Passphrase(o) => pr_gen::passphrase_entropy(&pr_gen::PassphraseSpec {
+            words: o.words,
+            separator: o.separator.clone(),
+            capitalize: o.capitalize,
+            include_number: o.include_number,
+        })
+        .ok(),
+    }
+}
+
+fn run_gen(ctx: &Ctx<'_>, spec: &GenSpec) -> R<SecretString> {
+    match spec {
+        GenSpec::Password(o) => api(ctx.client.generator().password(o.clone())),
+        GenSpec::Passphrase(o) => api(ctx.client.generator().passphrase(o.clone())),
+    }
+}
+
 fn generated_password(ctx: &Ctx<'_>, args: &Args) -> R<SecretString> {
-    let mut opts = PasswordOptions::default();
-    if let Some(l) = args.value("length") {
-        opts.length = l
-            .parse()
-            .map_err(|_| format!("--length: not a number: {l}"))?;
-    }
-    if args.flag("no-symbols") {
-        opts.symbols = false;
-    }
-    api(ctx.client.generator().password(opts))
+    run_gen(ctx, &gen_spec(args)?)
 }
 
 /// Asks for a new item password; empty means "generate one".
@@ -670,8 +785,8 @@ fn new_password(ctx: &Ctx<'_>, args: &Args) -> R<(SecretString, bool)> {
 /// `add <name> [--url U] [--username U] [--generate [--length N]] [--tag T]… [--notes N]`
 pub fn add(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     args.allow(
-        &["generate", "no-symbols", "favorite"],
-        &["url", "username", "length", "tag", "notes"],
+        &with(&["generate", "favorite"], GEN_FLAGS),
+        &with(&["url", "username", "tag", "notes"], GEN_VALUES),
     )?;
     let name = args.rest().ok_or(
         "usage: passreach add <name> [--url U] [--username U] [--generate] [--tag T] [--notes N]",
@@ -933,14 +1048,11 @@ fn set_field(draft: &mut ItemDraft, kind: FieldKind, label: &str, value: SecretS
 /// `edit <item> [--name N] [--url U]… [--username U] [--password|--generate] [--tag T]… [--notes N]`
 pub fn edit(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     args.allow(
-        &[
-            "password",
-            "generate",
-            "no-symbols",
-            "favorite",
-            "no-favorite",
-        ],
-        &["name", "url", "username", "length", "tag", "notes"],
+        &with(
+            &["password", "generate", "favorite", "no-favorite"],
+            GEN_FLAGS,
+        ),
+        &with(&["name", "url", "username", "tag", "notes"], GEN_VALUES),
     )?;
     let query = args.rest().ok_or(
         "usage: passreach edit <item> [--name N] [--url U] [--username U] [--password|--generate] [--tag T] [--notes N]",
@@ -1054,12 +1166,43 @@ pub fn sync(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     Ok(())
 }
 
-/// `generate [--length N] [--no-symbols]`: prints a password (the user asked
-/// for it explicitly; nothing is stored).
+/// `generate --user [--email ADDRESS | --domain DOMAIN]`: a random user
+/// name, a plus address or a catch-all address.
+fn generate_username(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
+    args.allow(&["user"], &["email", "domain"])?;
+    let options = match (args.value("email"), args.value("domain")) {
+        (None, None) => UsernameOptions::RandomWord,
+        (Some(e), None) => UsernameOptions::PlusAddress {
+            email: e.to_owned(),
+        },
+        (None, Some(d)) => UsernameOptions::CatchAll {
+            domain: d.to_owned(),
+        },
+        (Some(_), Some(_)) => return Err("give --email or --domain, not both".to_owned()),
+    };
+    let name = api(ctx.client.generator().username(options))?;
+    say!(ctx, "{name}");
+    Ok(())
+}
+
+/// `generate [--length N] [--no-symbols|--no-upper|--no-lower|--no-digits]
+/// [--easy]` or `generate --words N [--separator S] [--capitalize]
+/// [--number]`: prints the value on stdout and its entropy estimate on
+/// stderr (the user asked for it explicitly; nothing is stored).
 pub fn generate(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
-    args.allow(&["no-symbols"], &["length"])?;
-    let pw = generated_password(ctx, args)?;
+    if args.flag("user") {
+        return generate_username(ctx, args);
+    }
+    args.allow(GEN_FLAGS, GEN_VALUES)?;
+    let spec = gen_spec(args)?;
+    let pw = run_gen(ctx, &spec)?;
     say!(ctx, "{}", pw.expose());
+    if let Some(bits) = gen_entropy(&spec) {
+        eprintln!(
+            "about {bits:.0} bits of entropy ({})",
+            pr_gen::Strength::of(bits).name()
+        );
+    }
     Ok(())
 }
 

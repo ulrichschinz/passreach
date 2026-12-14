@@ -113,10 +113,10 @@ impl Passkeys for RealClient {
 
 impl Totp for RealClient {
     fn code(&self, id: ItemId) -> ApiFuture<'_, TotpCode> {
-        unsup("Totp::code")
+        super::items::totp_code(self, &id)
     }
     fn parse_setup(&self, uri: SecretString) -> ApiFuture<'_, TotpSetup> {
-        unsup("Totp::parse_setup")
+        super::items::totp_setup(uri.expose())
     }
 }
 
@@ -187,10 +187,10 @@ impl Generator for RealClient {
         super::extras::ready(super::extras::password(&options))
     }
     fn passphrase(&self, options: PassphraseOptions) -> ApiFuture<'_, SecretString> {
-        unsup("Generator::passphrase")
+        super::extras::ready(super::extras::passphrase(&options))
     }
     fn username(&self, options: UsernameOptions) -> ApiFuture<'_, String> {
-        unsup("Generator::username")
+        super::extras::ready(super::extras::username(options))
     }
     fn history(&self) -> ApiFuture<'_, Vec<GeneratedValue>> {
         unsup("Generator::history")

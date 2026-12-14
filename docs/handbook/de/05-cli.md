@@ -59,6 +59,7 @@ Items
   ls [--favorites|--archive|--trash|--codes] [--tag T]
   search <terms…>                 full-text search (#tag, prefixes)
   get <item> [--show]             show fields; secrets only with --show
+  totp <item>                     show the current one-time code and seconds left
   copy <item> [--field LABEL]     copy the password (or a field); cleared after 30 s
   add <name> [--url U]… [--username U] [--generate [--length N] [--no-symbols]]
              [--tag T]… [--notes N] [--favorite]
@@ -66,7 +67,8 @@ Items
   edit <item> [--name N] [--url U]… [--username U] [--password|--generate]
               [--tag T]… [--notes N] [--favorite|--no-favorite]
   rm <item> [--forever [--yes]]   move to the trash (or delete for good)
-  generate [--length N] [--no-symbols]
+  generate [--length N] [--no-symbols] [--no-upper] [--no-lower] [--no-digits] [--easy]
+  generate --words N [--separator S] [--capitalize] [--number]
 
   shell                           interactive session: stays unlocked between commands
   help, version
@@ -305,8 +307,8 @@ in der Shell nützlich oder um die Verbindung zu prüfen.
 ## Befehle für Einträge
 
 Die Alpha-CLI legt **Logins** an (Name, Benutzername, Passwort, Adressen,
-Tags, Notizen, Favorit). Andere Arten von Einträgen, Codes und Anhänge sind
-geplant.
+Tags, Notizen, Favorit). Andere Arten von Einträgen und Anhänge sind geplant;
+Einmal-Codes importierter Einträge funktionieren (`totp`, `get`).
 
 ### ls (Alias: list)
 
@@ -334,7 +336,7 @@ Eine leere Liste gibt `(no items)` aus.
 | `--favorites` | Favoriten |
 | `--archive` | archivierte Einträge (die Alpha-CLI kann nichts archivieren) |
 | `--trash` | Einträge im Papierkorb |
-| `--codes` | Einträge mit Code (in der Alpha keine) |
+| `--codes` | Einträge mit Einmal-Code |
 | `--tag TAG` | nur Einträge mit diesem Tag; lässt sich mit den Optionen oben kombinieren |
 
 ### search (Alias: find)
@@ -370,6 +372,24 @@ Mit `--show` steht das Passwort im Klartext da und kann so im Verlauf deines
 Terminals landen. Nimm lieber `copy`. Weitere Zeilen erscheinen, wenn es etwas
 zu zeigen gibt: `Notes:`, `Attachments: N`,
 `Conflicts: N (resolve in the app)`, `(in the trash)`.
+
+Ein Feld mit Einmal-Code (TOTP) zeigt auch ohne `--show` den aktuellen Code mit
+den verbleibenden Sekunden, zum Beispiel `Totp:      492039 (17 s left)`; das
+Geheimnis dahinter wird nie ausgegeben.
+
+### totp (Alias: code)
+
+```
+passreach totp <item>
+```
+
+Gibt den aktuellen Einmal-Code des Eintrags aus und wie lange er gilt:
+`492039  (17 s left of 30 s)`. Unterstützt: TOTP (RFC 6238) und HOTP
+(RFC 4226) mit SHA-1, SHA-256 oder SHA-512, 6 bis 10 Stellen, beliebige
+Periode, sowie Steam-Guard-Codes (5 Zeichen). Das Geheimnis darf eine
+`otpauth://totp/…`-, `otpauth://hotp/…`- oder `steam://…`-URI oder ein
+blankes Base32-Geheimnis sein. Unbekannte Parameter werden abgelehnt, nie
+geraten.
 
 ### copy (Alias: cp)
 
@@ -413,6 +433,7 @@ A password was generated; `passreach copy 68a24458` copies it.
 | `--generate` | Das Passwort erzeugen, statt danach zu fragen. |
 | `--length N` | Länge eines erzeugten Passworts, 8 bis 128 (Standard 20). |
 | `--no-symbols` | Erzeugtes Passwort ohne Sonderzeichen. |
+| `--words N` … | Stattdessen eine Passphrase; alle Optionen von [generate](#generate-alias-gen) gelten. |
 | `--tag TAG` | Ein Tag; für mehrere wiederholen. |
 | `--notes TEXT` | Notizen. |
 | `--favorite` | Als Favorit markieren. |
@@ -532,13 +553,39 @@ verknüpfte Felder. Ein zweiter Import legt die Einträge doppelt an.
 ### generate (Alias: gen)
 
 ```
-passreach generate [--length N] [--no-symbols]
+passreach generate [--length N] [--no-symbols] [--no-upper] [--no-lower] [--no-digits] [--easy]
+passreach generate --words N [--separator S] [--capitalize] [--number]
+passreach generate --user [--email ADDRESS | --domain DOMAIN]
 ```
 
-Gibt ein zufälliges Passwort aus (standardmäßig 20 Zeichen aus Groß- und
-Kleinbuchstaben, Ziffern und Sonderzeichen; jede gewählte Zeichenklasse kommt
-mindestens einmal vor). Braucht kein Passwort und speichert nichts.
-`--length` erlaubt 8 bis 128.
+Gibt ein zufälliges Passwort oder eine Passphrase auf stdout aus und eine
+Entropie-Schätzung auf stderr, zum Beispiel `about 129 bits of entropy (very
+strong)`. Braucht kein Passwort und speichert nichts.
+
+- **Passwort** (Standard): 20 Zeichen aus Groß- und Kleinbuchstaben, Ziffern
+  und Sonderzeichen; jede gewählte Klasse kommt mindestens einmal vor.
+  `--length` erlaubt 8 bis 128; `--no-…` lässt eine Klasse weg; `--easy`
+  lässt die leicht verwechselbaren `0 O 1 l I` und Anführungszeichen weg.
+- **Passphrase**: Jede der Optionen `--words` (3 bis 20, Standard 5),
+  `--separator` (bis 8 Zeichen, Standard `-`), `--capitalize`, `--number`
+  (eine Ziffer hinter einem Wort) verlangt Wörter aus der großen
+  EFF-Wortliste (7776 Wörter, je etwa 12,9 Bit).
+
+`passreach generate --user` gibt stattdessen einen Benutzernamen aus: ein
+Zufallswort mit zwei Ziffern (`favorable66`); mit `--email me@example.org`
+eine Plus-Adresse (`me+lark@example.org`), mit `--domain example.org` eine
+Adresse für eine Catch-all-Domain.
+
+Passwort- und Passphrase-Optionen lassen sich nicht mischen. Jedes Zeichen
+und jedes Wort wird gleichverteilt aus der Zufallsquelle des Betriebssystems
+gezogen (ohne Modulo-Verzerrung). Dieselben Optionen gelten für
+`add --generate` und `edit --generate`:
+
+```
+$ passreach generate --words 6 --capitalize --number --separator ' '
+Savior Bakeshop8 Mumbo Abstract Conclude Discern
+about 83 bits of entropy (strong)
+```
 
 ## Shell
 

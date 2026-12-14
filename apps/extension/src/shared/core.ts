@@ -27,6 +27,8 @@ export type {
   LockReason,
   LockState,
   MatchLevel,
+  PassphraseOptions,
+  PasswordOptions,
   PendingSave,
   Revision,
   RevokeOutcome,

@@ -642,3 +642,56 @@ impl crate::Vault for RealClient {
         unsup("attachments")
     }
 }
+
+fn totp_err(e: pr_totp::Error) -> ClientError {
+    let reason = match e {
+        pr_totp::Error::Digits | pr_totp::Error::Period => InvalidReason::OutOfRange,
+        _ => InvalidReason::Malformed,
+    };
+    ClientError::invalid("uri", reason)
+}
+
+/// `Totp::parse_setup`: checks an otpauth URI (or bare base32 secret) with
+/// pr-totp, fail closed.
+pub(super) fn totp_setup(uri: &str) -> ApiFuture<'static, TotpSetup> {
+    ready(
+        pr_totp::Otp::parse(uri)
+            .map_err(totp_err)
+            .map(|o| TotpSetup {
+                issuer: o.issuer.clone(),
+                account: o.account.clone(),
+                digits: o.digits,
+                period: u32::try_from(o.period).unwrap_or(u32::MAX),
+                algorithm: o.algorithm.name().to_owned(),
+            }),
+    )
+}
+
+/// `Totp::code`: the current code of the item's first TOTP field.
+pub(super) fn totp_code<'a>(c: &'a RealClient, id: &ItemId) -> ApiFuture<'a, TotpCode> {
+    ready(c.read_items(|r| {
+        let (_, b) = get_body(r, id)?;
+        if b.reprompt.unwrap_or(false) {
+            return Err(ClientError::RepromptRequired);
+        }
+        let f = b
+            .fields
+            .as_deref()
+            .unwrap_or_default()
+            .iter()
+            .find(|f| is_kind(f, KnownKind::Totp))
+            .ok_or(ClientError::NotFound {
+                what: NotFoundKind::Field,
+            })?;
+        let secret = SecretString::from(text_of(&f.value));
+        let otp = pr_totp::Otp::parse(secret.expose()).map_err(totp_err)?;
+        let code = otp.code_at(now_secs());
+        Ok(TotpCode {
+            code: SecretString::from(code.code),
+            period: u32::try_from(code.period).unwrap_or(u32::MAX),
+            remaining: code
+                .remaining
+                .map_or(0, |r| u32::try_from(r).unwrap_or(u32::MAX)),
+        })
+    }))
+}
