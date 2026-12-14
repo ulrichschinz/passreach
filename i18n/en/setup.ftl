@@ -73,6 +73,12 @@ pair-taken = Someone else used this link. Cancel adding the device on your other
 
 ## Revoke a device
 
+device-pair-title = Add a device
+device-pair-body = On the new device, choose "Join with a pairing code" and enter this code. It works once, for 10 minutes.
+device-pair-waiting = Waiting for the new device…
+device-pair-compare = Does "{ $name }" show the same safety number?
+device-pair-match = They match, add it
+device-pair-mismatch = They differ
 device-revoke-title = Revoke device
 device-revoke-body = The device loses access to your vault at once. Type its name to confirm.
 # $name – name of the device as shown in the device list.

@@ -25,6 +25,8 @@ import type {
   ItemSummary,
   ItemView,
   ListFilter,
+  PairingOffer,
+  PairingStatus,
   PassphraseOptions,
   PasswordOptions,
   Revision,
@@ -228,6 +230,12 @@ export interface Api {
   "devices.list": [Empty, Device[]];
   "devices.revoke": [{ id: string; wasUnlocked: WasUnlocked; password: string }, ShownRevokeOutcome];
   "devices.rotation": [Empty, RotationProgress | null];
+  /** Existing-device side of pairing: opens a session and returns the link for the new device. */
+  "devices.startPairing": [Empty, PairingOffer];
+  /** Waiting, or the new device's name and safety number to compare. */
+  "devices.pairingStatus": [{ id: string }, PairingStatus];
+  /** The user's answer to "do the safety numbers match?", confirmed with the master password. */
+  "devices.confirmPairing": [{ id: string; matches: boolean; password: string }, Device];
   "recovery.create": [{ password: string }, string];
   "recovery.remove": [{ password: string }, null];
   "transfer.import": [{ kind: "bitwarden" | "csv"; text: string; password: string }, ImportOutcome];
@@ -434,6 +442,17 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
     from: ["vault"],
   },
   "devices.rotation": { parse: none, from: ["vault"] },
+  "devices.startPairing": { parse: none, from: ["vault"] },
+  "devices.pairingStatus": { parse: fields(["id"], id), from: ["vault"] },
+  "devices.confirmPairing": {
+    parse: fields(["id", "matches", "password"], (r) => {
+      const item = id(r);
+      const matches = r["matches"];
+      const password = text(r["password"]);
+      return item === undefined || typeof matches !== "boolean" || password === undefined ? undefined : { id: item.id, matches, password };
+    }),
+    from: ["vault"],
+  },
   "recovery.create": { parse: password, from: ["vault"] },
   "recovery.remove": { parse: password, from: ["vault"] },
   "transfer.import": {

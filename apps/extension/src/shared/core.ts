@@ -12,6 +12,8 @@ export type {
   ClientEvent,
   Connection,
   Device,
+  PairingOffer,
+  PairingStatus,
   DiagResult,
   DiagStep,
   EmergencyKit,

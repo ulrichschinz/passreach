@@ -9,7 +9,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useState } from "preact/hooks";
 import { request } from "../shared/channel";
-import type { Device, RotationProgress, WasUnlocked } from "../shared/core";
+import type { Device, PairingOffer, PairingStatus, RotationProgress, WasUnlocked } from "../shared/core";
 import type { ShownRevokeOutcome } from "../shared/protocol";
 import { Button, Dialog, Field, HomeSeal, InputField, Sigil } from "../ui";
 import { l10n } from "../app/boot";
@@ -28,6 +28,7 @@ const PLATFORM: Record<Device["platform"], AppTextId> = {
 export function Devices({ say }: { say: Say }) {
   const t = useAppText();
   const [devices, setDevices] = useState<Device[] | undefined>(undefined);
+  const [pairing, setPairing] = useState(false);
   const [revoking, setRevoking] = useState<Device | undefined>(undefined);
   /** What the revocation left to do (07 §4.6), shown until dismissed. */
   const [after, setAfter] = useState<{ name: string; outcome: ShownRevokeOutcome } | undefined>(undefined);
@@ -89,6 +90,24 @@ export function Devices({ say }: { say: Say }) {
           </li>
         ))}
       </ul>
+      <div>
+        <Button
+          variant="ruled"
+          onClick={() => {
+            setPairing(true);
+          }}
+        >
+          {t("device-pair-title")}
+        </Button>
+      </div>
+      {pairing ? (
+        <PairDialog
+          onClose={() => {
+            setPairing(false);
+            setTick((n) => n + 1);
+          }}
+        />
+      ) : null}
       {revoking === undefined ? null : (
         <RevokeDialog
           device={revoking}
@@ -110,6 +129,96 @@ export function Devices({ say }: { say: Say }) {
 /** Device names are compared as people type them: case and outer spaces do not count (critique 1, m9). */
 export function sameName(typed: string, name: string, locale: string): boolean {
   return typed.trim().toLocaleLowerCase(locale) === name.trim().toLocaleLowerCase(locale);
+}
+
+/**
+ * "Add a device", existing-device side (08 §7.1): shows the one-time link
+ * for the new device, waits for it, then asks whether the safety numbers
+ * match and for the master password before any key is handed over.
+ */
+function PairDialog({ onClose }: { onClose: () => void }) {
+  const t = useAppText();
+  const [offer, setOffer] = useState<PairingOffer | undefined>(undefined);
+  const [status, setStatus] = useState<PairingStatus | undefined>(undefined);
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
+  const peer = status?.peer ?? undefined;
+
+  useEffect(() => {
+    request("devices.startPairing", {}).then(setOffer, (e: unknown) => {
+      setError(failureText(l10n, e));
+    });
+  }, []);
+  useEffect(() => {
+    if (offer === undefined || peer !== undefined) return;
+    const timer = setInterval(() => {
+      request("devices.pairingStatus", { id: offer.id }).then(setStatus, (e: unknown) => {
+        setError(failureText(l10n, e));
+      });
+    }, 1500);
+    return () => {
+      clearInterval(timer);
+    };
+  }, [offer, peer]);
+
+  const answer = async (matches: boolean) => {
+    if (offer === undefined || busy || (matches && password === "")) return;
+    setBusy(true);
+    try {
+      await request("devices.confirmPairing", { id: offer.id, matches, password });
+      onClose();
+    } catch (e) {
+      setError(failureText(l10n, e));
+      setPassword("");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={t("device-pair-title")}
+      actions={
+        <>
+          {peer === undefined ? null : (
+            <>
+              <Button variant="ruled" busy={busy} aria-disabled={password === "" ? "true" : undefined} onClick={() => void answer(true)}>
+                {t("device-pair-match")}
+              </Button>
+              <Button variant="ruled" tone="danger" onClick={() => void answer(false)}>
+                {t("device-pair-mismatch")}
+              </Button>
+            </>
+          )}
+          <Button variant="quiet" onClick={onClose}>
+            {t("common-cancel")}
+          </Button>
+        </>
+      }
+    >
+      {offer === undefined ? null : peer === undefined ? (
+        <>
+          <p class="pr-note">{t("device-pair-body")}</p>
+          <p class="pr-mono" data-pair-link="">
+            {offer.link}
+          </p>
+          <p class="pr-note">{t("device-pair-waiting")}</p>
+        </>
+      ) : (
+        <>
+          <p class="pr-note">{t("device-pair-compare", { name: peer.name })}</p>
+          <p class="pr-mono" data-safety-number="">
+            {peer.safetyNumber}
+          </p>
+          <InputField label={t("lock-password-label")} type="password" value={password} onInput={setPassword} error={error} onEnter={() => void answer(true)} />
+        </>
+      )}
+      {peer === undefined && error !== undefined ? <p class="pr-note">{error}</p> : null}
+    </Dialog>
+  );
 }
 
 function RevokeDialog({ device, seal, onClose, onDone }: { device: Device; seal: string | undefined; onClose: () => void; onDone: (outcome: ShownRevokeOutcome) => void }) {
