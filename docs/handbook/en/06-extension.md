@@ -78,7 +78,12 @@ The emergency-kit step offers two ways to keep the kit:
   Secret Key in clear.
 
 Then tick **I have stored the emergency kit safely** and choose **Next**.
-The PIN, passkey and import buttons of the last step are not built yet.
+
+The last step asks how PassReach should offer to save new logins: **Only
+after a fill by PassReach** (strict) or **Yes: notice logins on all sites**
+(comfort, which asks the browser for access to all sites). You can change it
+later under **Settings** > **Offer to save new logins**. The PIN, passkey and
+import buttons of the last step are not built yet.
 
 ## The toolbar button
 

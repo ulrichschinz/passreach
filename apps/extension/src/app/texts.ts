@@ -143,6 +143,7 @@ export const APP_IDS = [
   "setup-kit-sheet-intro",
   "setup-kit-sheet-title",
   "setup-later",
+  "setup-mode-intro",
   "setup-next",
   "setup-password-different",
   "setup-password-intro",

@@ -95,8 +95,14 @@ Der Schritt „Notfallkit“ bietet zwei Wege, das Kit aufzubewahren:
   Schlüssel des Kontos im Klartext.
 
 Danach setzt du das Häkchen bei **Ich habe das Notfallkit sicher aufbewahrt**
-und wählst **Weiter**. Die Schaltflächen für PIN, Passkey und Import im
-letzten Schritt sind noch nicht gebaut.
+und wählst **Weiter**.
+
+Der letzte Schritt fragt, wie PassReach anbieten soll, neue Anmeldungen zu
+speichern: **Nur nach einem Ausfüllen durch PassReach** (streng) oder **Ja:
+Anmeldungen auf allen Websites bemerken** (Komfort; dafür fragt der Browser
+nach dem Zugriff auf alle Websites). Du
+kannst das später unter **Einstellungen** ändern. Die Schaltflächen für PIN,
+Passkey und Import im letzten Schritt sind noch nicht gebaut.
 
 ## Die Schaltfläche in der Symbolleiste
 

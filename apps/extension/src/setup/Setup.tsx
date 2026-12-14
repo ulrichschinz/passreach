@@ -11,6 +11,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { RequestFailed, request } from "../shared/channel";
 import type { EmergencyKit, InviteInfo, PairingSession } from "../shared/core";
+import type { ExtMode } from "../shared/protocol";
 import { askOrigins, linkOrigins } from "../shared/origins";
 import { webext } from "../shared/webext";
 import { Button, Field, HomeSeal, InputField, Sigil, StatusThread, timedNotice, type Notice } from "../ui";
@@ -61,6 +62,7 @@ export function SetupApp() {
   const [kit, setKit] = useState<EmergencyKit | undefined>(undefined);
   const [kitStored, setKitStored] = useState(false);
   const [kitKept, setKitKept] = useState(false);
+  const [mode, setMode] = useState<ExtMode | undefined>(undefined);
   // The print sheet exists in the page only while the print dialog is open,
   // so the secret key is not left in clear in the DOM (08 §11).
   const [printing, setPrinting] = useState(false);
@@ -407,6 +409,33 @@ export function SetupApp() {
   } else if (step === 4) {
     body = (
       <>
+        <p class="pr-note">{t("setup-mode-intro")}</p>
+        <div class="pr-setting__options" role="radiogroup" aria-label={t("settings-save-offer")}>
+          {(["strict", "comfort"] as const).map((v) => (
+            <label key={v} class="pr-choice">
+              <input
+                type="radio"
+                name="setup-mode"
+                checked={(mode ?? state?.mode) === v}
+                onChange={() => {
+                  // The permission prompt must come straight from the click (user gesture).
+                  const api = webext();
+                  const asked: Promise<boolean> = v !== "comfort" || state?.demo === true || api?.permissions === undefined ? Promise.resolve(true) : api.permissions.request({ origins: ["https://*/*", "http://*/*"] });
+                  void run(async () => {
+                    if (!(await asked)) {
+                      say(t("settings-save-offer-denied"));
+                      return;
+                    }
+                    await request("mode.set", { mode: v });
+                    setMode(v);
+                  });
+                }}
+              />
+              <span>{t(v === "comfort" ? "settings-save-offer-comfort" : "settings-save-offer-strict")}</span>
+            </label>
+          ))}
+        </div>
+        {error === undefined ? null : <p class="pr-error-text">{error}</p>}
         <p class="pr-note">{t("setup-quick-intro")}</p>
         <div class="pr-actions">
           <Button variant="ruled" onClick={() => { say(t("common-not-yet")); }}>

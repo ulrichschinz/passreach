@@ -52,6 +52,7 @@ setup-home-seal-note = Es macht das Entsperren vertraut, schützt aber nicht. Gi
 
 ## Schritt 5: Schnell entsperren und Import
 
+setup-mode-intro = Wie soll { -brand-name } anbieten, neue Anmeldungen zu speichern? Du kannst das jederzeit in den Einstellungen ändern.
 setup-quick-intro = Du kannst deinen Tresor auf diesem Gerät künftig schneller entsperren, mit einer PIN oder einem Passkey. Das ist freiwillig.
 setup-quick-pin = PIN einrichten
 setup-quick-passkey = Passkey einrichten

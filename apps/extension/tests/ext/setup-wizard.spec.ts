@@ -3,7 +3,7 @@
 
 // E-02 main path on the fake client: invitation → fingerprint → master
 // password with strength meter → emergency kit saved as a file and
-// confirmed → home seal.
+// confirmed → home seal → save-offer mode.
 
 import { click, fill, send, waitFor, waitReady } from "./driver";
 import { expect, test } from "./fixture";
@@ -51,4 +51,11 @@ test("the setup wizard creates an account with strength meter and kit file", asy
   await click(d, "button", "Weiter");
   await waitFor(d, () => document.querySelector(".pr-setup [class*=seal]") !== null || document.body.innerText.includes("Heimsiegel"), null);
   expect(await send(d, "app.state", {})).toMatchObject({ ok: true, value: { status: { lock: "unlocked" } } });
+
+  // Last step: the save-offer mode (07 §4.1) is chosen here.
+  await click(d, "button", "Weiter");
+  await waitFor(d, () => document.querySelector("input[name=setup-mode]") !== null, null);
+  await click(d, "input[name=setup-mode]");
+  await waitFor(d, () => document.querySelector<HTMLInputElement>("input[name=setup-mode]")?.checked === true, null);
+  expect(await send(d, "app.state", {})).toMatchObject({ ok: true, value: { mode: "strict" } });
 });

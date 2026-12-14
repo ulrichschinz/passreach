@@ -52,6 +52,7 @@ setup-home-seal-note = It makes unlocking familiar, but it does not protect you.
 
 ## Step 5: quick unlock and import
 
+setup-mode-intro = How should { -brand-name } offer to save new logins? You can change this in the settings at any time.
 setup-quick-intro = From now on you can unlock your vault faster on this device, with a PIN or a passkey. This is optional.
 setup-quick-pin = Set up PIN
 setup-quick-passkey = Set up passkey
