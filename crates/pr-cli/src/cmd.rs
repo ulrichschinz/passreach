@@ -844,6 +844,9 @@ pub fn get(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     }
     if !item.attachments.is_empty() {
         say!(ctx, "Attachments: {}", item.attachments.len());
+        for a in &item.attachments {
+            say!(ctx, "  {} ({} bytes)", a.name, a.size);
+        }
     }
     if !item.conflicts.is_empty() {
         say!(
