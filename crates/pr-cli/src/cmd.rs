@@ -55,7 +55,7 @@ pub fn init_language(explicit: Option<&str>) {
 }
 
 /// The user text of an error (English or German), with its stable code.
-fn client_err(e: &ClientError) -> String {
+pub fn client_err(e: &ClientError) -> String {
     // Alpha diagnostics: the error's developer detail (no secrets).
     if std::env::var_os("PASSREACH_DEBUG").is_some() {
         eprintln!("debug: {e:?}");

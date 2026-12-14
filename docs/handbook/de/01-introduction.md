@@ -119,8 +119,9 @@ Das sind die bekannten Lücken und Abweichungen der Alpha, aus
   `edit` und `rm` automatisch).
 - Die Erweiterung hält das Konto nur im Arbeitsspeicher. Nach einem Neustart
   des Browsers oder einem Neuladen der Erweiterung musst du dich neu anmelden.
-- Einzelne CLI-Befehle melden sich jedes Mal beim Server an. Für bequemes
-  lokales Testen braucht der Server deshalb `--no-rate-limits`.
+- Einzelne CLI-Befehle melden sich jedes Mal beim Server an, außer eine
+  Sitzung läuft (`passreach unlock`); damit behält der Server seine
+  Standard-Ratenlimits.
 - Der Pairing-Zustand und Anhänge (Blobs) werden auf dem Server nicht
   gespeichert.
 

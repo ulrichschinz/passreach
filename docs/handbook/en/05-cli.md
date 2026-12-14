@@ -20,9 +20,9 @@ Read this first; it explains most surprises.
   before it exits, because the alpha keeps no local copy of the vault. If
   that sync fails, it says so and exits with status 1 (see
   [exit status](#exit-status)).
-- Because each command signs in again, run the server with
-  `--no-rate-limits` while you test, or use `shell`
-  ([chapter 3](03-server.md#rate-limits)).
+- **`passreach unlock` opens a session** for read commands, so they do not
+  sign in again and the server keeps its default rate limits
+  ([unlock](#unlock)). Do not run the server with `--no-rate-limits`.
 - Prompts (`Master password:` and the like) go to standard error; results go
   to standard output. Hidden prompts switch off terminal echo. When standard
   input is not a terminal (a pipe), each prompt reads one plain line and new
@@ -46,7 +46,9 @@ Account
   init [<invite-link>] [--yes]    create an account (prints the emergency kit)
   login [--kit-file PATH]         join an existing account on this device
                                   (emergency kit + master password)
-  unlock / lock                   check the password / lock the vault
+  unlock                          start a CLI session (15 min idle): read
+                                  commands then need no password
+  lock                            end the session / lock the vault
   status                          account, lock, server trust, sync state
   sync                            sync now
 
@@ -180,14 +182,25 @@ with `InvalidInput: kit (Malformed)`. See
 passreach unlock
 ```
 
-Asks for the master password and checks it (three attempts). Outside the
-shell the vault is locked again when the command ends:
+Asks for the master password once and starts a **CLI session**: a small
+background process (the agent) holds the unlocked keys and the server session
+in memory only, never on disk. It listens on the socket
+`<data-dir>/run/agent.sock` in a directory only you can open (mode 0700).
 
 ```
-Password correct. Each command asks again; use `passreach shell` to stay unlocked.
+Unlocked. The session stays open for 15 min after the last command; `passreach lock` ends it.
 ```
 
-Inside the shell it unlocks for the rest of the session (`Unlocked.`).
+While the session runs, the read commands `ls`, `search`, `get`, `copy`,
+`status`, `sync` and `generate` go to the agent: no password prompt and no new
+sign-in at the server, so the server's default rate limits stay on. `add`,
+`edit` and `rm` still ask for the password and sign in. After 15 minutes
+without a command the agent locks and ends; `passreach lock` ends it at once.
+Without a session every command asks for the password, as before.
+Items with "ask for the password again" cannot be shown through the session
+(the agent has no terminal); the command then fails, it never shows the secret.
+
+Inside the shell it unlocks for the rest of the shell (`Unlocked.`).
 
 ### lock
 

@@ -21,9 +21,9 @@ Lies das zuerst; es erklärt die meisten Überraschungen.
   synchronisiert die CLI, bevor sie endet, denn die Alpha hält keine lokale
   Kopie des Tresors. Scheitert diese Synchronisation, sagt sie das und endet
   mit Status 1 (siehe [Exit-Status](#exit-status)).
-- Weil sich jeder Befehl neu anmeldet, lass den Server beim Testen mit
-  `--no-rate-limits` laufen oder benutze `shell`
-  ([Kapitel 3](03-server.md#ratenbegrenzung)).
+- **`passreach unlock` öffnet eine Sitzung** für Lesebefehle, damit sie sich
+  nicht neu anmelden und der Server seine Standard-Ratenlimits behält
+  ([unlock](#unlock)). Starte den Server nicht mit `--no-rate-limits`.
 - Abfragen (`Master password:` und Ähnliche) gehen auf die
   Standardfehlerausgabe, Ergebnisse auf die Standardausgabe. Verdeckte
   Abfragen schalten das Echo des Terminals ab. Ist die Standardeingabe kein
@@ -49,7 +49,9 @@ Account
   init [<invite-link>] [--yes]    create an account (prints the emergency kit)
   login [--kit-file PATH]         join an existing account on this device
                                   (emergency kit + master password)
-  unlock / lock                   check the password / lock the vault
+  unlock                          start a CLI session (15 min idle): read
+                                  commands then need no password
+  lock                            end the session / lock the vault
   status                          account, lock, server trust, sync state
   sync                            sync now
 
@@ -201,14 +203,27 @@ Abfrage ihn noch anbietet. Siehe
 passreach unlock
 ```
 
-Fragt nach dem Master-Passwort und prüft es (drei Versuche). Außerhalb der
-Shell ist der Tresor wieder gesperrt, wenn der Befehl endet:
+Fragt einmal nach dem Master-Passwort und startet eine **CLI-Sitzung**: Ein
+kleiner Hintergrundprozess (der Agent) hält die entsperrten Schlüssel und die
+Server-Sitzung nur im Arbeitsspeicher, nie auf der Festplatte. Er lauscht auf
+dem Socket `<data-dir>/run/agent.sock` in einem Ordner, den nur du öffnen
+kannst (Rechte 0700).
 
 ```
-Password correct. Each command asks again; use `passreach shell` to stay unlocked.
+Unlocked. The session stays open for 15 min after the last command; `passreach lock` ends it.
 ```
 
-In der Shell entsperrt der Befehl für den Rest der Sitzung (`Unlocked.`).
+Solange die Sitzung läuft, gehen die Lesebefehle `ls`, `search`, `get`,
+`copy`, `status`, `sync` und `generate` an den Agenten: keine
+Passwortabfrage und keine neue Anmeldung am Server, daher bleiben die
+Standard-Ratenlimits des Servers an. `add`, `edit` und `rm` fragen weiterhin
+nach dem Passwort und melden sich an. Nach 15 Minuten ohne Befehl sperrt der
+Agent und endet; `passreach lock` beendet ihn sofort. Ohne Sitzung fragt jeder
+Befehl wie bisher nach dem Passwort. Einträge mit „Passwort erneut abfragen“
+lassen sich über die Sitzung nicht anzeigen (der Agent hat kein Terminal); der
+Befehl scheitert dann, er zeigt das Geheimnis nie.
+
+In der Shell entsperrt der Befehl für den Rest der Shell (`Unlocked.`).
 
 ### lock
 

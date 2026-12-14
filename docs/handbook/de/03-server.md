@@ -49,7 +49,7 @@ Kommandozeile eingestellt.
 | `--port N` | `8787` | TCP-Port auf 127.0.0.1. |
 | `--listen ADDR` | `127.0.0.1:8787` | Adresse und Port, zum Beispiel `127.0.0.1:9000` oder `[::1]:8787`. **Muss in der Alpha eine Loopback-Adresse sein**; alles andere wird abgelehnt. |
 | `--new-invite` | aus | Beim Start eine neue Einladung erzeugen und ihren Link ausgeben. |
-| `--no-rate-limits` | aus | Die Ratenbegrenzung abschalten. Nur für lokale Tests; siehe [Ratenbegrenzung](#ratenbegrenzung). |
+| `--no-rate-limits` | aus | Die Ratenbegrenzung abschalten. Nur für Tests, nicht empfohlen: `passreach unlock` macht es überflüssig; siehe [Ratenbegrenzung](#ratenbegrenzung). |
 | `--test-control` | aus | **Niemals verwenden.** Öffnet Steuer-Endpunkte ohne Authentifizierung und akzeptiert gefälschte Client-Signaturen. Gibt es nur für die Vertragstests. |
 | `-h`, `--help` | | Die Aufrufzeile ausgeben und mit Status 2 enden. |
 
@@ -158,26 +158,14 @@ durch:
 | gescheiterte Token-Authentifizierungen je Quelle | 30 pro Minute |
 | `POST /v1/pairing` | 10 je Gerät und Stunde (immer aktiv) |
 
-**Warum `--no-rate-limits` in der Alpha.** Die Alpha-CLI hält zwischen zwei
-Befehlen keine Sitzung: Jeder Befehl wie `ls` oder `sync` meldet sich neu an.
-Mit den Standardgrenzen sperrt dich der Server nach ein paar Befehlen aus. In
-einem Testlauf scheiterte schon der fünfte einzelne Befehl innerhalb einer
-Minute:
-
-```
-$ passreach sync
-Master password:
-error: The server reported an error. [Server]
-```
-
-Mit deutscher Spracheinstellung lautet die letzte Zeile
-`error: Der Server hat einen Fehler gemeldet. [Server]`. Mit
-`PASSREACH_DEBUG=1` erscheint die eigentliche Ursache:
-`Server { code: "RateLimited" }`. Starte den Server entweder mit
-`--no-rate-limits`, oder benutze `passreach shell`, das sich nur einmal
-anmeldet. Schalte die Begrenzung nur für einen Server auf deinem eigenen
-Rechner mit Testdaten ab. CLI-Sitzungen, die erhalten bleiben, damit die
-Begrenzung eingeschaltet bleiben kann, sind geplant.
+**Lass die Begrenzung an.** Jeder einzelne CLI-Befehl ohne Sitzung meldet
+sich neu an; mit den Standardgrenzen sperrt dich der Server nach etwa fünf
+solchen Befehlen in einer Minute aus (`RateLimited` mit `PASSREACH_DEBUG=1`).
+Führe zuerst `passreach unlock` aus: Es öffnet eine CLI-Sitzung
+([Kapitel 5](05-cli.md#unlock)), und Lesebefehle nutzen sie dann ohne neue
+Anmeldung (getestet: 30 Befehle hintereinander gegen einen Server mit
+Standardgrenzen). `--no-rate-limits` ist nicht mehr nötig und nicht empfohlen;
+es nimmt den Schutz gegen Passwort-Raten.
 
 ## Betrieb als Dienst
 

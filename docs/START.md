@@ -20,7 +20,7 @@ Release-Builds verwenden: Argon2id läuft mit 256 MiB und ist im Debug-Build seh
 ## 1. Server starten (passreachd)
 
 ```sh
-./target/release/passreachd --data ~/passreach-test-data --no-rate-limits --new-invite
+./target/release/passreachd --data ~/passreach-test-data --new-invite
 ```
 
 - Der Server lauscht auf `http://127.0.0.1:8787`, nur lokal (`--port N` ändert den Port).
@@ -28,9 +28,9 @@ Release-Builds verwenden: Argon2id läuft mit 256 MiB und ist im Debug-Build seh
   (`link passreach:invite?...`). Jede Einladung reicht für genau ein Konto.
 - Die Daten liegen in `<data>/passreachd.sqlite3`. Der Schlüssel des Servers liegt
   dort **unverschlüsselt** (nur durch die Dateirechte 0600 geschützt).
-- `--no-rate-limits`: Ein einzelner CLI-Befehl meldet sich jedes Mal neu an. Mit den
-  Standardlimits (10 Anmeldungen pro Minute) sperrt der Server dich sonst nach ein
-  paar Befehlen aus (`RateLimited`). Das ist nur für den lokalen Testbetrieb gedacht.
+- Die Ratenlimits des Servers bleiben an (Standard). `--no-rate-limits` ist nicht mehr
+  nötig: `passreach unlock` öffnet eine CLI-Sitzung (siehe unten), damit sich nicht
+  jeder Befehl neu anmeldet. Verwende `--no-rate-limits` nicht.
 - Strg-C beendet den Server. Niemals `--test-control` mit echten Daten verwenden.
 
 ## 2. Konto mit der CLI anlegen
@@ -47,7 +47,16 @@ $P --data-dir ~/passreach-cli-1 init 'passreach:invite?u=...'   # Link aus Schri
   Der Account Secret Key liegt als Datei in `<data-dir>/slots/` (Rechte 0600),
   **nicht** im macOS-Schlüsselbund.
 
-Wichtige Befehle (jeder fragt das Master-Passwort ab; `shell` bleibt entsperrt):
+**CLI-Sitzung:** `$P --data-dir ~/passreach-cli-1 unlock` fragt einmal das
+Master-Passwort ab und startet einen Hintergrundprozess (Agent), der die entsperrten
+Schlüssel und die Server-Sitzung nur im Speicher hält (Socket
+`<data-dir>/run/agent.sock`, Ordner 0700). Lesebefehle (`ls`, `search`, `get`, `copy`,
+`status`, `sync`, `generate`) laufen dann ohne Passwort und ohne neue Anmeldung. Nach
+15 Minuten ohne Befehl sperrt der Agent und endet; `$P --data-dir ~/passreach-cli-1 lock`
+beendet ihn sofort. `add`, `edit` und `rm` fragen weiterhin das Passwort ab. Läuft kein
+Agent, fragt jeder Befehl das Passwort ab.
+
+Wichtige Befehle (ohne Sitzung fragt jeder das Master-Passwort ab; `shell` bleibt entsperrt):
 
 ```sh
 $P --data-dir ~/passreach-cli-1 add "Beispiel" --url https://example.test --username alice
