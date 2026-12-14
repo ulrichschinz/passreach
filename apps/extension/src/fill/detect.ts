@@ -20,6 +20,15 @@ const NOT_USER_HINT = /search|suche|query|\bq\b|otp|one-?time|code|tan\b|captcha
 const NEW_PW_HINT = /new|neu|confirm|repeat|wiederhol|bestätig|again|register|signup|create/i;
 const CURRENT_PW_HINT = /\bold|^old|alt(es)?\b|bisher|current|aktuell|\bcur|existing|derzeit/i;
 
+/** The parent element, crossing out of an open shadow root to its host. */
+function up(n: Element): Element | null {
+  if (n.parentElement !== null) return n.parentElement;
+  const p = n.parentNode;
+  return p !== null && p.nodeType === 11 && "host" in p ? (p as ShadowRoot).host : null;
+}
+
+const styleOf = (n: Element): CSSStyleDeclaration => (n.ownerDocument.defaultView ?? window).getComputedStyle(n);
+
 /** Whether the user can see and edit this input. */
 export function usable(el: HTMLInputElement): boolean {
   if (el.disabled || el.readOnly) return false;
@@ -28,16 +37,16 @@ export function usable(el: HTMLInputElement): boolean {
   const r = el.getBoundingClientRect();
   if (r.width < 2 || r.height < 2) return false;
   // Walk up: visibility/opacity tricks on any ancestor hide the field.
-  for (let n: Element | null = el; n !== null; n = n.parentElement) {
-    const cs = getComputedStyle(n);
+  for (let n: Element | null = el; n !== null; n = up(n)) {
+    const cs = styleOf(n);
     if (cs.visibility === "hidden" || cs.visibility === "collapse" || cs.display === "none") return false;
     if (Number(cs.opacity) < 0.1) return false;
   }
   // Off-screen (moved far outside the document).
   if (r.right < -1000 || r.bottom < -1000) return false;
   // Clipped away by an ancestor with overflow other than visible.
-  for (let n = el.parentElement; n !== null; n = n.parentElement) {
-    const cs = getComputedStyle(n);
+  for (let n = up(el); n !== null; n = up(n)) {
+    const cs = styleOf(n);
     if (cs.overflowX === "visible" && cs.overflowY === "visible") continue;
     const b = n.getBoundingClientRect();
     const w = Math.min(r.right, b.right) - Math.max(r.left, b.left);
@@ -51,7 +60,10 @@ export function usable(el: HTMLInputElement): boolean {
   const y = r.top + r.height / 2;
   const view = el.ownerDocument.defaultView;
   if (view !== null && x >= 0 && y >= 0 && x < view.innerWidth && y < view.innerHeight) {
-    const hit = el.ownerDocument.elementFromPoint(x, y);
+    // Inside a shadow tree the document answers with the host: ask the
+    // field's own root (a ShadowRoot has elementFromPoint too).
+    const root = el.getRootNode() as Document | ShadowRoot;
+    const hit = typeof root.elementFromPoint === "function" ? root.elementFromPoint(x, y) : el.ownerDocument.elementFromPoint(x, y);
     if (hit !== null && hit !== el && !el.contains(hit)) {
       // A label drawn over its own field (floating labels) is fine.
       const labels = el.labels === null ? [] : Array.from(el.labels);
@@ -127,12 +139,40 @@ function userScore(el: HTMLInputElement): number {
   return 1;
 }
 
-function queryAll(root: Document | Element, selector: string): Element[] {
-  return Array.from((root instanceof Document ? Reflect.apply(protoQueryAll, root, [selector]) : Reflect.apply(elementQueryAll, root, [selector])) as NodeListOf<Element>);
+// Realm-independent checks: documents of same-origin iframes come from
+// another realm, where `instanceof Document` is false.
+const isDoc = (n: Node): n is Document => n.nodeType === 9;
+const isInput = (n: Element): n is HTMLInputElement => n.localName === "input" && n.namespaceURI === "http://www.w3.org/1999/xhtml";
+
+function queryAll(root: Document | Element | ShadowRoot, selector: string): Element[] {
+  if (root.nodeType === 11) return Array.from((root as ShadowRoot).querySelectorAll(selector));
+  return Array.from((isDoc(root) ? Reflect.apply(protoQueryAll, root, [selector]) : Reflect.apply(elementQueryAll, root, [selector])) as NodeListOf<Element>);
+}
+
+const MAX_SHADOW_DEPTH = 8;
+// Through the prototypes: a form's named fields can clobber `matches` and `shadowRoot`.
+// eslint-disable-next-line @typescript-eslint/unbound-method -- applied with the element as `this`
+const elementMatches = Element.prototype.matches;
+// eslint-disable-next-line @typescript-eslint/unbound-method -- applied with the element as `this`
+const shadowRootGetter = Object.getOwnPropertyDescriptor(Element.prototype, "shadowRoot")?.get;
+
+/**
+ * Matches of `selector` in document order, including those inside open
+ * shadow roots (nested, up to a fixed depth). Closed shadow roots stay
+ * closed: the page chose to hide them.
+ */
+function deepQuery(root: Document | Element | ShadowRoot, selector: string, depth = 0): Element[] {
+  const out: Element[] = [];
+  for (const el of queryAll(root, `${selector}, *`)) {
+    if (Reflect.apply(elementMatches, el, [selector])) out.push(el);
+    const sr = (shadowRootGetter === undefined ? null : Reflect.apply(shadowRootGetter, el, [])) as ShadowRoot | null;
+    if (sr !== null && depth < MAX_SHADOW_DEPTH) out.push(...deepQuery(sr, selector, depth + 1));
+  }
+  return out;
 }
 
 function inputsOf(root: Document | HTMLFormElement): HTMLInputElement[] {
-  return queryAll(root, "input").filter((e): e is HTMLInputElement => e instanceof HTMLInputElement).filter(usable);
+  return deepQuery(root, "input").filter(isInput).filter(usable);
 }
 
 /** The username field that belongs to `password`: the best candidate before it in its form (or the document). */
@@ -171,8 +211,8 @@ function loginStep(form: HTMLFormElement): boolean {
 
 /** What a form says about itself: its attributes, buttons, labels and nearest heading; links ("Create account") do not count. */
 function formWords(scope: HTMLFormElement | Document): string {
-  const parts = Array.from(queryAll(scope, "button, input[type=submit], label, legend"), (n) => (n instanceof HTMLInputElement ? n.value : n.textContent));
-  if (scope instanceof Document) return `${parts.join(" ")} ${scope.querySelector("h1, h2")?.textContent ?? ""} ${scope.title}`;
+  const parts = Array.from(deepQuery(scope, "button, input[type=submit], label, legend"), (n) => (isInput(n) ? n.value : n.textContent));
+  if (isDoc(scope)) return `${parts.join(" ")} ${scope.querySelector("h1, h2")?.textContent ?? ""} ${scope.title}`;
   const attrs = ["action", "id", "name", "aria-label"].map((a) => Reflect.apply(elementGetAttribute, scope, [a]) ?? "");
   const box = Reflect.apply(elementClosest, scope, ["section, main, article, div"]) as Element | null;
   const heading = box?.querySelector("h1, h2, h3")?.textContent ?? "";
@@ -274,7 +314,7 @@ export function foreignTargets(doc: Document, field: HTMLInputElement): string[]
     return owner !== null && id !== null ? owner === id : Reflect.apply(elementClosest, b, ["form"]) === form;
   });
   for (const b of buttons) {
-    if (b instanceof HTMLButtonElement && b.type !== "submit") continue;
+    if (b.localName === "button" && (b as HTMLButtonElement).type !== "submit") continue;
     const fa = attr(b, "formaction");
     if (fa !== null && fa.trim() !== "") targets.push(fa);
   }
@@ -305,8 +345,23 @@ function sameSiteHttps(own: string, target: string): boolean {
  * foreign origins are returned in `blocked` (the confirmation that names
  * them is a later package).
  */
-export function fillDocument(doc: Document, username: string | undefined, password: string | undefined): { username: boolean; password: boolean; blocked?: string[] } {
-  const f = detect(doc);
+export function fillDocument(top: Document, username: string | undefined, password: string | undefined): { username: boolean; password: boolean; blocked?: string[]; frame?: string } {
+  // The top document first; when it has no login fields, the first
+  // same-origin iframe that has them (one level of frames per step).
+  let doc = top;
+  let f = detect(top);
+  let framed = false;
+  if (f.username === undefined && f.password === undefined) {
+    for (const d of sameOriginFrames(top)) {
+      const g = detect(d);
+      if (g.username !== undefined || g.password !== undefined) {
+        doc = d;
+        f = g;
+        framed = true;
+        break;
+      }
+    }
+  }
   const out = { username: false, password: false };
   const blocked = [f.password, f.username].flatMap((el) => (el === undefined ? [] : foreignTargets(doc, el)));
   if (blocked.length > 0) return { ...out, blocked: Array.from(new Set(blocked)) };
@@ -318,6 +373,67 @@ export function fillDocument(doc: Document, username: string | undefined, passwo
     setValue(f.password, password);
     out.password = true;
     guardType(f.password, f.username);
+  }
+  return framed ? { ...out, frame: "same-origin" } : out;
+}
+
+/** Whether the iframe element itself is visible (not hidden, tiny, transparent or covered). */
+function frameVisible(frame: HTMLIFrameElement): boolean {
+  if (frame.getClientRects().length === 0) return false;
+  const r = frame.getBoundingClientRect();
+  if (r.width < 20 || r.height < 10) return false;
+  for (let n: Element | null = frame; n !== null; n = up(n)) {
+    const cs = styleOf(n);
+    if (cs.visibility === "hidden" || cs.display === "none" || Number(cs.opacity) < 0.1) return false;
+  }
+  const x = r.left + r.width / 2;
+  const y = r.top + r.height / 2;
+  const view = frame.ownerDocument.defaultView;
+  if (view !== null && x >= 0 && y >= 0 && x < view.innerWidth && y < view.innerHeight) {
+    const hit = (frame.getRootNode() as Document | ShadowRoot).elementFromPoint(x, y);
+    if (hit !== null && hit !== frame) return false;
+  }
+  return true;
+}
+
+/**
+ * Documents of visible iframes with the same origin as `top` (also inside
+ * open shadow roots). Sandboxed frames (opaque origin, or sandbox without
+ * allow-same-origin) and cross-origin frames are never entered: those need
+ * the explicit confirmation that names the host.
+ */
+export function sameOriginFrames(top: Document): Document[] {
+  const own = originAt(top, docUrl(top));
+  const out: Document[] = [];
+  for (const el of deepQuery(top, "iframe, frame")) {
+    const frame = el as HTMLIFrameElement;
+    if (frame.hasAttribute("sandbox")) continue;
+    if (!frameVisible(frame)) continue;
+    let d: Document | null;
+    try {
+      d = frame.contentDocument;
+    } catch {
+      d = null;
+    }
+    if (d === null) continue;
+    if (originAt(d, docUrl(d)) !== own || own === "null") continue;
+    out.push(d);
+  }
+  return out;
+}
+
+/** Origins of visible cross-origin iframes (not sandboxed) on the page: the hosts a confirmation would have to name. */
+export function crossOriginFrames(top: Document): string[] {
+  const own = originAt(top, docUrl(top));
+  const out: string[] = [];
+  for (const el of deepQuery(top, "iframe, frame")) {
+    const frame = el as HTMLIFrameElement;
+    if (frame.hasAttribute("sandbox") || !frameVisible(frame)) continue;
+    const src = frame.getAttribute("src") ?? "";
+    if (src === "") continue;
+    const o = originAt(top, src);
+    if (o === own || o === "invalid" || o === "null" || !/^https?:/.test(o) || out.includes(o)) continue;
+    out.push(o);
   }
   return out;
 }
@@ -365,7 +481,7 @@ function otpText(el: HTMLInputElement): string {
  * login step, not a code step).
  */
 export function detectOtp(doc: Document): HTMLInputElement[] {
-  const inputs = Array.from(doc.querySelectorAll<HTMLInputElement>("input")).filter(usable);
+  const inputs = inputsOf(doc);
   if (inputs.some((i) => i.type === "password")) return [];
   const codeType = (i: HTMLInputElement): boolean => ["text", "tel", "number", ""].includes(i.type);
   const candidates = inputs.filter(codeType);

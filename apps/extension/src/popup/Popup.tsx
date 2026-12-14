@@ -217,6 +217,8 @@ function Unlocked({ state }: { state: AppState }) {
   const [opening, setOpening] = useState<{ n: number; by: OpenedBy }>({ n: 0, by: "none" });
   const confirmGuard = useAnswerGuard(opening.n, opening.by);
   const [notice, setNotice] = useState<Notice | null>(null);
+  /** E-05: a cross-origin login frame waits for the user's confirmation naming its host. */
+  const [frameAsk, setFrameAsk] = useState<{ row: Row; origin: string } | undefined>(undefined);
   const noticeId = useRef(0);
 
   useEffect(() => {
@@ -379,12 +381,15 @@ function Unlocked({ state }: { state: AppState }) {
   // E-05 sprint cut: the background checks the level again and fills the
   // active tab's top frame (background/fill.ts). The popup only says what
   // the user confirmed: nothing for a hit, else the confirmation shown.
-  const fillRow = async (row: Row | undefined) => {
+  const fillRow = async (row: Row | undefined, frameOrigin?: string) => {
     if (row?.item === undefined) return;
     const confirm = row.relation === undefined ? "none" : row.relation.kind;
     try {
-      const r = await request("fill.item", { id: row.item.id, confirm });
-      if (r.outcome === "filled") {
+      const r = await request("fill.item", frameOrigin === undefined ? { id: row.item.id, confirm } : { id: row.item.id, confirm, frameOrigin });
+      if (r.outcome === "needsFrame" && r.frameOrigin !== undefined) {
+        // The login form is in a frame of another site: ask, naming it.
+        setFrameAsk({ row, origin: r.frameOrigin });
+      } else if (r.outcome === "filled") {
         say(t("popup-filled", { name: row.item.name }), "hint");
         window.setTimeout(() => {
           window.close();
@@ -564,7 +569,58 @@ function Unlocked({ state }: { state: AppState }) {
 
   const seal = state.homeSeal === undefined ? undefined : homeSealShape(state.homeSeal);
   let body;
-  if (view === "confirm" && current?.item !== undefined && current.relation !== undefined) {
+  if (frameAsk !== undefined) {
+    const host = new URL(frameAsk.origin).host;
+    const ask = frameAsk;
+    body = (
+      <section
+        class="pr-confirm pr-confirm--unrelated"
+        role="alertdialog"
+        aria-labelledby={`${listId}-frame`}
+        aria-describedby={`${listId}-frame-body`}
+        onKeyDown={(ev) => {
+          if (ev.key === "Escape") {
+            ev.preventDefault();
+            setFrameAsk(undefined);
+          }
+        }}
+      >
+        <div class="pr-confirm__head">
+          <h2 class="pr-confirm__title" id={`${listId}-frame`}>
+            <span class="pr-confirm__mark">
+              <Icon name="warning" size="sm" />
+            </span>
+            <span>{t("popup-frame-title")}</span>
+          </h2>
+        </div>
+        <p class="pr-confirm__body" id={`${listId}-frame-body`}>
+          {t("popup-frame-body", { host })}
+        </p>
+        <dl class="pr-confirm__hosts">
+          <dt>{t("popup-frame-host")}</dt>
+          <dd>
+            <HostCompared host={host} other={host} />
+          </dd>
+        </dl>
+        <div class="pr-confirm__actions">
+          <Button
+            variant="ruled"
+            tone="danger"
+            onClick={() => {
+              setFrameAsk(undefined);
+              void fillRow(ask.row, ask.origin);
+            }}
+          >
+            {t("popup-frame-fill", { host })}
+          </Button>
+          <Button variant="quiet" data-autofocus="" autoFocus onClick={() => { setFrameAsk(undefined); }}>
+            {t("common-cancel")}
+          </Button>
+        </div>
+        <KeyHint keys={["esc"]} label={t("popup-hint-back")} />
+      </section>
+    );
+  } else if (view === "confirm" && current?.item !== undefined && current.relation !== undefined) {
     const rel = current.relation;
     const warn = rel.kind === "unrelated";
     body = (

@@ -202,8 +202,17 @@ of their own.
   `microsoft.com` and `live.com`) also counts as related, never as a match.
 - The same host on **another port** and every **plain `http://` page** for
   an `https://` item count as unrelated and need your confirmation.
-- Only the page's top frame is filled. Forms inside iframes and Shadow DOM
-  are not filled.
+- Login forms inside **open Shadow DOM** (web components) and inside a
+  visible **iframe of the same origin** are filled like any other form.
+  Closed shadow roots and sandboxed iframes are never entered.
+- A login form in a **frame of another site** (for example a sign-in
+  widget from `id.example.net` on `example.com`) is never filled silently:
+  the popup shows "Login form from another site", names that host, and
+  fills only after you choose **Fill into id.example.net**. Escape cancels.
+- **Keyboard:** Alt+Shift+L (on a Mac Control+Shift+L) fills the first
+  Match for the page without opening the popup; Related and Unrelated items
+  always need the popup. Change the key in the browser's extension
+  shortcut settings. PassReach never fills on page load by itself.
 - **A form that would send your login elsewhere is not filled.** If the
   login form (its `action`, or the `formaction` of a submit button) posts to
   another site, or to plain `http://`, PassReach fills nothing and the popup

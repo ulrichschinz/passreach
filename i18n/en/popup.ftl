@@ -302,3 +302,9 @@ generator = Generator
     .very-strong = very strong
     .open = Generate
     .copied = Copied. Nothing was saved; paste it where you need it.
+
+## E-05: login form in a frame of another site
+popup-frame-title = Login form from another site
+popup-frame-body = The login form on this page comes from { $host }. Only fill it if you expect this site to handle your login.
+popup-frame-host = Form from
+popup-frame-fill = Fill into { $host }

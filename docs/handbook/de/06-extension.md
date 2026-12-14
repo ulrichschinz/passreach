@@ -233,8 +233,20 @@ jeweils als eigene Website.
 - Derselbe Host auf **einem anderen Port** und jede **einfache
   `http://`-Seite** für einen `https://`-Eintrag gelten als fremd und
   brauchen deine Bestätigung.
-- Gefüllt wird nur der oberste Rahmen der Seite. Formulare in iframes und im
-  Shadow DOM werden nicht gefüllt.
+- Anmeldeformulare im **offenen Shadow DOM** (Web-Komponenten) und in einem
+  sichtbaren **iframe derselben Herkunft** werden wie jedes andere Formular
+  gefüllt. Geschlossene Shadow Roots und iframes mit `sandbox` werden nie
+  betreten.
+- Ein Anmeldeformular in einem **Rahmen einer anderen Seite** (etwa ein
+  Anmelde-Widget von `id.example.net` auf `example.com`) wird nie still
+  gefüllt: Das Popup zeigt „Anmeldeformular einer anderen Seite“, nennt
+  diesen Host und füllt erst, wenn du **In id.example.net ausfüllen** wählst.
+  Escape bricht ab.
+- **Tastatur:** Alt+Umschalt+L (auf dem Mac Control+Umschalt+L) füllt den
+  ersten Treffer der Seite, ohne das Popup zu öffnen; verwandte und fremde
+  Einträge brauchen immer das Popup. Die Taste lässt sich in den
+  Tastenkürzel-Einstellungen des Browsers ändern. PassReach füllt nie von
+  selbst beim Laden einer Seite.
 - **Ein Formular, das deine Anmeldung woandershin schicken würde, wird nicht
   gefüllt.** Sendet das Login-Formular (sein `action` oder das `formaction`
   eines Absende-Knopfs) an eine andere Website oder an einfaches `http://`,

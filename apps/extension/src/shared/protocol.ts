@@ -166,13 +166,15 @@ export type FillConfirm = "none" | "related" | "unrelated";
  * and the popup must confirm first; `noPage`: the active tab is no web page;
  * `noSecret`: the item has neither username nor password.
  */
-export type FillOutcome = "filled" | "noForm" | "needsConfirm" | "noPage" | "noSecret";
+export type FillOutcome = "filled" | "noForm" | "needsConfirm" | "noPage" | "noSecret" | "needsFrame";
 
 export interface FillResult {
   outcome: FillOutcome;
   /** Which fields were written (both false unless `filled`). */
   username: boolean;
   password: boolean;
+  /** `needsFrame`: the login form sits in a frame of this other origin; filling there needs a confirmation naming it. */
+  frameOrigin?: string;
 }
 
 /** Background → content script (tabs.sendMessage, frame 0). Never sent by a page. */
@@ -185,6 +187,8 @@ export interface FillCommand {
   password: string | undefined;
   /** The item's current one-time code (TOTP), filled into a one-time-code field when the page shows one. */
   otp?: string;
+  /** Set only after the user confirmed this cross-origin frame by name: only a subframe of exactly this origin answers. */
+  frame?: string;
 }
 
 /** Content script → background, the answer to a FillCommand. */
@@ -195,6 +199,8 @@ export interface FillReport {
   otp?: boolean;
   /** Origins other than the page's the login form would submit to; set when nothing was filled for that reason. */
   blocked?: string[];
+  /** Origins of visible cross-origin frames on a page without its own login fields (candidates for a confirmed frame fill). */
+  frames?: string[];
 }
 
 export type DemoScenario = "noAccount" | "locked" | "unlocked";
@@ -286,7 +292,7 @@ export interface Api {
   "demo.page": [{ url: string | null }, null];
   /** Demo switch: a login submitted on `url`, as E-05's content script will report it. */
   "demo.capture": [{ url: string; username: string; password: string }, null];
-  "fill.item": [{ id: string; confirm: FillConfirm }, FillResult];
+  "fill.item": [{ id: string; confirm: FillConfirm; frameOrigin?: string }, FillResult];
 }
 
 export type Kind = keyof Api;
@@ -565,11 +571,25 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
     from: ["vault"],
   },
   "fill.item": {
-    parse: fields(["id", "confirm"], (r) => {
-      const item = id(r);
-      const confirm = oneOf(r["confirm"], ["none", "related", "unrelated"] as const);
-      return item === undefined || confirm === undefined ? undefined : { id: item.id, confirm };
-    }),
+    parse: (raw) => {
+      // Optional frameOrigin: an http(s) origin exactly as URL serialises it.
+      const keys = "frameOrigin" in raw ? ["id", "confirm", "frameOrigin"] : ["id", "confirm"];
+      return fields(keys, (r) => {
+        const item = id(r);
+        const confirm = oneOf(r["confirm"], ["none", "related", "unrelated"] as const);
+        if (item === undefined || confirm === undefined) return undefined;
+        if (!("frameOrigin" in r)) return { id: item.id, confirm };
+        const fo = text(r["frameOrigin"], 512);
+        if (fo === undefined) return undefined;
+        try {
+          const u = new URL(fo);
+          if ((u.protocol !== "https:" && u.protocol !== "http:") || u.origin !== fo) return undefined;
+        } catch {
+          return undefined;
+        }
+        return { id: item.id, confirm, frameOrigin: fo };
+      })(raw);
+    },
     from: ["popup"],
   },
   "demo.page": {

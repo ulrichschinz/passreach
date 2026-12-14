@@ -539,7 +539,7 @@ export function createHandlers(ctx: Context): Handlers {
       c().fakeSetConnection(connection);
       return Promise.resolve(status(c().status()));
     },
-    "fill.item": async ({ id, confirm }) => fillItem(ctx.core, ctx.api, id, confirm, ctx.fills),
+    "fill.item": async ({ id, confirm, frameOrigin }) => fillItem(ctx.core, ctx.api, id, confirm, ctx.fills, frameOrigin),
     "demo.page": ({ url }) => {
       ctx.demoPage.url = url;
       return Promise.resolve(null);

@@ -8,13 +8,14 @@
 // values live only for the duration of one message.
 //
 // Checks of its own, on top of the background's (spec/protocol.md §13):
-// - it runs only in the top frame (never in an iframe, cross-origin or not);
+// - it answers in the top frame; in a subframe only a command that names
+//   exactly that frame's origin (sent after the user confirmed it by name);
 // - it fills only if its own origin equals the one the background checked
 //   (the tab may have navigated in between);
 // - only messages from this extension (runtime.onMessage carries no page
 //   messages; the sender id is checked anyway).
 
-import { fillDocument, fillOtp } from "./detect";
+import { crossOriginFrames, fillDocument, fillOtp } from "./detect";
 import type { FillCommand, FillReport } from "../shared/protocol";
 import type { MessageSender } from "../shared/webext";
 
@@ -29,17 +30,28 @@ function isCommand(m: unknown): m is FillCommand {
   if (typeof m !== "object" || m === null) return false;
   const c = m as Record<string, unknown>;
   const optText = (v: unknown) => v === undefined || typeof v === "string";
-  return c["v"] === 1 && c["kind"] === "fill.do" && typeof c["origin"] === "string" && optText(c["username"]) && optText(c["password"]) && optText(c["otp"]);
+  return c["v"] === 1 && c["kind"] === "fill.do" && typeof c["origin"] === "string" && optText(c["username"]) && optText(c["password"]) && optText(c["otp"]) && optText(c["frame"]);
 }
 
 const g = globalThis as { browser?: { runtime?: RuntimeLike }; chrome?: { runtime?: RuntimeLike }; __passreachFill?: boolean };
 const runtime = g.browser?.runtime ?? g.chrome?.runtime;
 
 // Injected again at every fill: register the listener once per document.
-if (runtime !== undefined && g.__passreachFill !== true && window === window.top) {
+// In a subframe (only injected after the user confirmed a cross-origin
+// login frame by name) it answers only a command naming exactly its own
+// origin, and stays silent otherwise, so the top frame and other frames
+// cannot take the answer.
+const top = window === window.top;
+if (runtime !== undefined && g.__passreachFill !== true) {
   g.__passreachFill = true;
   runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (sender.id !== runtime.id || !isCommand(message)) return undefined;
+    if (message.frame !== undefined) {
+      if (top || location.origin !== message.frame || window.parent !== window.top) return undefined;
+      sendResponse(fillDocument(document, message.username, message.password));
+      return undefined;
+    }
+    if (!top) return undefined;
     const none: FillReport = { username: false, password: false };
     if (window !== window.top || location.origin !== message.origin) {
       sendResponse(none);
@@ -49,6 +61,10 @@ if (runtime !== undefined && g.__passreachFill !== true && window === window.top
     // The code step after a login: no password field here, but a
     // one-time-code field (autocomplete=one-time-code, digit boxes, hints).
     if (message.otp !== undefined && !report.password && report.blocked === undefined) report.otp = fillOtp(document, message.otp);
+    if (!report.username && !report.password && report.otp !== true && report.blocked === undefined) {
+      const frames = crossOriginFrames(document);
+      if (frames.length > 0) report.frames = frames;
+    }
     sendResponse(report);
     return undefined;
   });
