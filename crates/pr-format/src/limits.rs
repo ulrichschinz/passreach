@@ -18,6 +18,12 @@ pub const MAX_RECORD_BYTES: usize = 279 * 1024;
 pub const MAX_COMMIT_BYTES: usize = 8 * 1024 * 1024;
 /// `protocol.md` §2.4: a request body is at most 9 MiB.
 pub const MAX_REQUEST_BYTES: usize = 9 * 1024 * 1024;
+/// `protocol.md` §2.4: an encoded `CommitsResponse` or `SnapshotResponse` page is
+/// at most 16 MiB (SCR-08).
+pub const MAX_PAGE_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
+/// `protocol.md` §2.4: a vault holds at most 100 000 items, tombstones included;
+/// this bounds `StateList` (SCR-08).
+pub const MAX_VAULT_ITEMS: usize = 100_000;
 /// Cap of `LocalSealed`: a 64 MiB local index plus tag and the fixed fields
 /// (ADR 0522; the derived bound is 64 MiB + 128 bytes).
 pub const MAX_LOCAL_SEALED_BYTES: usize = 64 * 1024 * 1024 + 1024;
