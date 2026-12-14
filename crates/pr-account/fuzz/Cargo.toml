@@ -1,0 +1,52 @@
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: MPL-2.0
+
+# cargo-fuzz targets of pr-account (work package C-03, ADR 0667). Not a
+# workspace member: cargo-fuzz needs nightly and its own lockfile.
+# Run with `crates/pr-account/fuzz/run.sh SECONDS` (PR_FUZZ_NIGHTLY set).
+
+[package]
+name = "pr-account-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+license = "MPL-2.0"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "=0.4.13"
+pr-account = { path = "..", features = ["placeholder-signatures"] }
+pr-crypto = { path = "../../pr-crypto" }
+pr-format = { path = "../../pr-format" }
+
+[workspace]
+members = ["."]
+
+[profile.release]
+debug = 1
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "verify"
+path = "fuzz_targets/verify.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "tamper"
+path = "fuzz_targets/tamper.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "seeds"
+path = "src/bin/seeds.rs"
+test = false
+doc = false
+bench = false
