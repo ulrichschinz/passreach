@@ -50,7 +50,7 @@ Account
                                   commands then need no password
   lock                            end the session / lock the vault
   status                          account, lock, server trust, sync state
-  sync                            sync now
+  sync [--watch]                  sync now; --watch follows changes live
 
 Items
   ls [--favorites|--archive|--trash|--codes] [--tag T]
@@ -316,6 +316,25 @@ Synced: 0 received, 0 sent, 0 new conflict(s).
 
 Because every one-shot command fetches the vault when it unlocks, `sync` is
 mostly useful in the shell, or to check the connection.
+
+```
+passreach sync --watch
+```
+
+Syncs once, then stays connected and fetches every change another device
+makes, within about a second, until you press Ctrl-C:
+
+```
+Synced: 0 received, 0 sent, 0 new conflict(s). Watching for changes (Ctrl-C ends).
+Changed: 1 received, 0 new conflict(s).
+```
+
+The server only sends a hint that something changed; the CLI then fetches
+and checks the change like any other sync. If the connection drops, it says
+`Connection lost (...)` and tries again after 1 s, then up to every 60 s.
+Locking the vault or a server that fails its checks ends the command with
+an error. `--watch` never runs inside the session agent. A server accepts at
+most five such live connections per device.
 
 ## Item commands
 

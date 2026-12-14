@@ -53,7 +53,7 @@ Account
                                   commands then need no password
   lock                            end the session / lock the vault
   status                          account, lock, server trust, sync state
-  sync                            sync now
+  sync [--watch]                  sync now; --watch follows changes live
 
 Items
   ls [--favorites|--archive|--trash|--codes] [--tag T]
@@ -344,6 +344,26 @@ Synced: 0 received, 0 sent, 0 new conflict(s).
 
 Da jeder einzelne Befehl beim Entsperren den Tresor holt, ist `sync` vor allem
 in der Shell nützlich oder um die Verbindung zu prüfen.
+
+```
+passreach sync --watch
+```
+
+Synchronisiert einmal, bleibt dann verbunden und holt jede Änderung eines
+anderen Geräts binnen etwa einer Sekunde, bis du Strg-C drückst:
+
+```
+Synced: 0 received, 0 sent, 0 new conflict(s). Watching for changes (Ctrl-C ends).
+Changed: 1 received, 0 new conflict(s).
+```
+
+Der Server schickt nur einen Hinweis, dass sich etwas geändert hat; die CLI
+holt und prüft die Änderung dann wie bei jeder Synchronisation. Reißt die
+Verbindung ab, meldet sie `Connection lost (...)` und versucht es nach 1 s
+erneut, danach höchstens alle 60 s. Sperren des Tresors oder ein Server, der
+die Prüfungen nicht besteht, beendet den Befehl mit einem Fehler. `--watch`
+läuft nie im Sitzungsagenten. Ein Server erlaubt höchstens fünf solcher
+Live-Verbindungen je Gerät.
 
 ## Befehle für Einträge
 
