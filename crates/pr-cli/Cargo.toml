@@ -30,6 +30,8 @@ pr-i18n = { path = "../pr-i18n" }
 pr-sync = { path = "../pr-sync", features = ["native"] }
 pr-store = { path = "../pr-store" }
 pr-crypto = { path = "../pr-crypto" }
+# Wipes keychain values in transit (ADR 0695); already in the lockfile.
+zeroize.workspace = true
 # Drives the API futures: the real client's transport (hyper, pr-sync
 # native) must run inside a tokio runtime. Same features the mock server
 # already uses, so nothing new enters the lockfile.

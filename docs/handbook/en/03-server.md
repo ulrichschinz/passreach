@@ -5,7 +5,8 @@ signed account logs of every account on it, signs each of its responses, and
 hands out invitations. It never sees a key that opens a vault.
 
 > **Alpha limits.** The alpha server listens on loopback only (no TLS), keeps
-> its signing key unencrypted on disk, and has had no security review. Run
+> its signing key unencrypted on disk unless you give it a seed key (see
+> [the seed key](#the-seed-key)), and has had no security review. Run
 > it only on your own machine with test data.
 
 ## Starting the server
@@ -48,6 +49,7 @@ command line.
 | `--listen ADDR` | `127.0.0.1:8787` | Address and port, for example `127.0.0.1:9000` or `[::1]:8787`. **Must be a loopback address** in the alpha; anything else is refused. |
 | `--new-invite` | off | Create one new invitation at start and print its link. |
 | `--no-rate-limits` | off | Switch the rate limits off. Testing only, not recommended: `passreach unlock` makes it unnecessary; see [rate limits](#rate-limits). |
+| `--seed-key FILE` | none | Key file that wraps the server's signing key in the database; see [the seed key](#the-seed-key). Also read from the systemd credential `passreachd-seed-key`. |
 | `--test-control` | off | **Never use this.** It opens unauthenticated control endpoints and accepts fake client signatures. It exists for the contract tests only. |
 | `-h`, `--help` | | Print the usage line and exit with status 2. |
 
@@ -84,9 +86,9 @@ outdated: the alpha server does verify client signatures (unless
 The database holds:
 
 - the server's **signing key** (a hybrid ML-DSA-87 + ECDSA P-384 key),
-  created on the first start. **Alpha:** it is stored unencrypted, protected
-  only by the file permissions. Whoever copies this file can impersonate your
-  server.
+  created on the first start. With a [seed key](#the-seed-key) it is stored
+  encrypted; without one it is stored unencrypted, protected only by the file
+  permissions, and whoever copies this file can impersonate your server.
 - the server state: accounts, their signed account chains, the encrypted
   vault records, devices, sessions and invitations. After every request that
   changes something, the whole state is written as one snapshot.
@@ -154,6 +156,29 @@ and read commands then reuse it without signing in again (tested: 30 commands
 in a row against a server with default limits). `--no-rate-limits` is no longer
 needed and not recommended; it removes the protection against password guessing.
 
+## The seed key
+
+With a seed key, the signing key is stored encrypted (ADR 0694). Create one
+once, keep it **outside** the data directory, and back it up separately:
+
+```sh
+head -c 32 /dev/urandom > ~/.config/passreachd-seed-key
+chmod 600 ~/.config/passreachd-seed-key
+passreachd --data ~/passreach/server --seed-key ~/.config/passreachd-seed-key
+```
+
+- The file must not be readable by group or others; otherwise the server
+  refuses to start. 32 raw bytes or 64 hex digits are accepted.
+- Under systemd, use `LoadCredential=passreachd-seed-key:/etc/passreach/seed-key`
+  (or `LoadCredentialEncrypted=`); the server finds it without `--seed-key`.
+- An existing unencrypted key is encrypted on the first start with a seed
+  key. The `server_id` stays the same. Older backups still contain the
+  unencrypted key.
+- Once encrypted, the server does not start without the right seed key. **If
+  you lose the seed key, the server identity is lost** and clients refuse
+  the new one.
+- Without a seed key the server prints a warning on every start.
+
 ## Running as a service
 
 PassReach does not ship a service definition yet. A systemd unit with a
@@ -184,8 +209,9 @@ The whole server state is in the data directory. To back it up:
 To restore, stop the server, replace the data directory with the copy and
 start it again.
 
-Keep backups as safe as the data directory itself: they contain the server's
-unencrypted signing key.
+Keep backups as safe as the data directory itself: without a seed key they
+contain the server's unencrypted signing key. With a seed key, back the key
+file up separately from the data directory.
 
 **What a restore means for clients.** A restored backup is an older state.
 The design lets devices notice that the server is "behind" and send the

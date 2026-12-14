@@ -120,6 +120,15 @@ Hinweis: Jeder Befehl, der das echte Backend öffnet, legt das
 Datenverzeichnis an, falls es fehlt, auch ein vertippter Befehl. Verwende
 `--data-dir` (oder `PASSREACH_DIR`) durchgehend.
 
+Wo der Account Secret Key liegt: auf **macOS** im Anmelde-Schlüsselbund
+(Dienst `passreach-cli`, Konto `<data-dir>/<slot>`; ADR 0695). Eine Datei, die
+eine ältere Version in `<data-dir>/slots/` hinterlassen hat, wird beim ersten
+Gebrauch in den Schlüsselbund verschoben und dann gelöscht. Ein
+Datenverzeichnis, dessen Pfad Leerzeichen oder Anführungszeichen enthält, wird
+auf macOS abgelehnt; wähle einen anderen Pfad oder setze
+`PASSREACH_FILE_SLOTS=1`. Auf **Linux** bleibt er eine einfache Datei (Rechte
+0600) in `<data-dir>/slots/`.
+
 ## Einträge benennen: `<item>`
 
 Wo ein Befehl `<item>` erwartet, kannst du Folgendes angeben; es wird in
@@ -506,6 +515,7 @@ Deutsch `error: Das passt nicht. [WrongPassword]`). Die Codes stehen in
 | Variable | Wirkung |
 |---|---|
 | `PASSREACH_DIR` | Standard-Datenverzeichnis, wenn `--data-dir` fehlt. |
+| `PASSREACH_FILE_SLOTS` | Wenn gesetzt (macOS): den Account Secret Key in einer Datei (Rechte 0600) in `<data-dir>/slots/` statt im Schlüsselbund halten. Schwächer; für Rechner ohne Anmeldung und Tests. |
 | `PASSREACH_DEBUG` | Wenn gesetzt (auf einen beliebigen Wert), geben Fehler aus dem Client-Kern zusätzlich eine Zeile für Entwickler auf der Standardfehlerausgabe aus, zum Beispiel `debug: Server { code: "RateLimited" }`. Enthält keine Geheimnisse. |
 | `PASSREACH_BACKEND` | `fake` wählt das Demo-Backend, wie `--fake`. |
 | `LC_ALL`, `LC_MESSAGES`, `LANG` | Sprache der Kern-Meldungen, wenn `--lang` fehlt (`de_DE.UTF-8` zählt als Deutsch; `C` und `POSIX` werden ignoriert). |

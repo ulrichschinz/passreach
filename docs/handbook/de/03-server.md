@@ -6,7 +6,8 @@ seiner Antworten und gibt Einladungen aus. Einen Schlüssel, der einen Tresor
 öffnet, sieht er nie.
 
 > **Grenzen der Alpha.** Der Alpha-Server lauscht nur auf Loopback (kein TLS),
-> speichert seinen Signaturschlüssel unverschlüsselt auf der Festplatte und
+> speichert seinen Signaturschlüssel ohne Seed-Schlüssel (siehe
+> [Der Seed-Schlüssel](#der-seed-schlüssel)) unverschlüsselt auf der Festplatte und
 > hatte keine Sicherheitsprüfung. Betreibe ihn nur auf deinem eigenen Rechner
 > und mit Testdaten.
 
@@ -50,6 +51,7 @@ Kommandozeile eingestellt.
 | `--listen ADDR` | `127.0.0.1:8787` | Adresse und Port, zum Beispiel `127.0.0.1:9000` oder `[::1]:8787`. **Muss in der Alpha eine Loopback-Adresse sein**; alles andere wird abgelehnt. |
 | `--new-invite` | aus | Beim Start eine neue Einladung erzeugen und ihren Link ausgeben. |
 | `--no-rate-limits` | aus | Die Ratenbegrenzung abschalten. Nur für Tests, nicht empfohlen: `passreach unlock` macht es überflüssig; siehe [Ratenbegrenzung](#ratenbegrenzung). |
+| `--seed-key DATEI` | keiner | Schlüsseldatei, mit der der Signaturschlüssel des Servers in der Datenbank verschlüsselt wird; siehe [Der Seed-Schlüssel](#der-seed-schlüssel). Wird auch aus dem systemd-Credential `passreachd-seed-key` gelesen. |
 | `--test-control` | aus | **Niemals verwenden.** Öffnet Steuer-Endpunkte ohne Authentifizierung und akzeptiert gefälschte Client-Signaturen. Gibt es nur für die Vertragstests. |
 | `-h`, `--help` | | Die Aufrufzeile ausgeben und mit Status 2 enden. |
 
@@ -91,9 +93,10 @@ Dateien sind das Write-Ahead-Log und der gemeinsame Speicher von SQLite.
 Die Datenbank enthält:
 
 - den **Signaturschlüssel** des Servers (ein hybrider Schlüssel aus
-  ML-DSA-87 + ECDSA P-384), der beim ersten Start entsteht. **Alpha:** Er
-  liegt unverschlüsselt darin, nur durch die Dateirechte geschützt. Wer diese
-  Datei kopiert, kann sich als dein Server ausgeben.
+  ML-DSA-87 + ECDSA P-384), der beim ersten Start entsteht. Mit einem
+  [Seed-Schlüssel](#der-seed-schlüssel) liegt er verschlüsselt darin; ohne
+  liegt er unverschlüsselt darin, nur durch die Dateirechte geschützt, und wer
+  diese Datei kopiert, kann sich als dein Server ausgeben.
 - den Zustand des Servers: Konten, ihre signierten Kontoketten, die
   verschlüsselten Tresor-Datensätze, Geräte, Sitzungen und Einladungen. Nach
   jeder Anfrage, die etwas ändert, wird der ganze Zustand als ein Schnappschuss
@@ -167,6 +170,30 @@ Anmeldung (getestet: 30 Befehle hintereinander gegen einen Server mit
 Standardgrenzen). `--no-rate-limits` ist nicht mehr nötig und nicht empfohlen;
 es nimmt den Schutz gegen Passwort-Raten.
 
+## Der Seed-Schlüssel
+
+Mit einem Seed-Schlüssel liegt der Signaturschlüssel verschlüsselt in der
+Datenbank (ADR 0694). Erzeuge ihn einmal, bewahre ihn **außerhalb** des
+Datenverzeichnisses auf und sichere ihn getrennt:
+
+```sh
+head -c 32 /dev/urandom > ~/.config/passreachd-seed-key
+chmod 600 ~/.config/passreachd-seed-key
+passreachd --data ~/passreach/server --seed-key ~/.config/passreachd-seed-key
+```
+
+- Die Datei darf für Gruppe und andere nicht lesbar sein, sonst startet der
+  Server nicht. Erlaubt sind 32 Rohbytes oder 64 Hexziffern.
+- Unter systemd: `LoadCredential=passreachd-seed-key:/etc/passreach/seed-key`
+  (oder `LoadCredentialEncrypted=`); der Server findet ihn dann ohne `--seed-key`.
+- Ein vorhandener unverschlüsselter Schlüssel wird beim ersten Start mit
+  Seed-Schlüssel verschlüsselt. Die `server_id` bleibt gleich. Ältere
+  Sicherungen enthalten weiter den unverschlüsselten Schlüssel.
+- Danach startet der Server nur noch mit dem richtigen Seed-Schlüssel. **Geht
+  der Seed-Schlüssel verloren, ist die Identität des Servers verloren**, und
+  die Clients lehnen die neue ab.
+- Ohne Seed-Schlüssel gibt der Server bei jedem Start eine Warnung aus.
+
 ## Betrieb als Dienst
 
 PassReach liefert noch keine Dienstdefinition mit. Eine systemd-Unit mit
@@ -198,8 +225,10 @@ Der ganze Zustand des Servers liegt im Datenverzeichnis. So sicherst du ihn:
 Zum Zurückspielen beendest du den Server, ersetzt das Datenverzeichnis durch
 die Kopie und startest ihn wieder.
 
-Bewahre Sicherungen so sicher auf wie das Datenverzeichnis selbst: Sie
-enthalten den unverschlüsselten Signaturschlüssel des Servers.
+Bewahre Sicherungen so sicher auf wie das Datenverzeichnis selbst: Ohne
+Seed-Schlüssel enthalten sie den unverschlüsselten Signaturschlüssel des
+Servers. Mit Seed-Schlüssel sichere die Schlüsseldatei getrennt vom
+Datenverzeichnis.
 
 **Was ein Zurückspielen für die Clients bedeutet.** Eine zurückgespielte
 Sicherung ist ein älterer Stand. Der Entwurf lässt Geräte bemerken, dass der

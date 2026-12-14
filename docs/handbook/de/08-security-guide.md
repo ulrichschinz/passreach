@@ -89,7 +89,7 @@ Was ein verlorenes Alpha-Gerät preisgibt:
 
 | Verloren | Was offenliegt |
 |---|---|
-| ein Rechner mit einem CLI-Datenverzeichnis | der Account Secret Key in `<data-dir>/slots/` (eine einfache Datei). Zusammen mit deinem Master-Passwort kann ein Finder das Konto öffnen. |
+| ein Rechner mit einem CLI-Datenverzeichnis | der Account Secret Key: auf macOS im Anmelde-Schlüsselbund (Dienst `passreach-cli`), auf Linux in `<data-dir>/slots/` (eine einfache Datei). Zusammen mit deinem Master-Passwort kann ein Finder das Konto öffnen. |
 | ein Rechner mit der Erweiterung | solange der Browser läuft und der Tresor entsperrt ist: alles. Nachdem der Browser geschlossen wurde: nichts mehr vom Konto. |
 | der Server, seine Festplatte oder eine Sicherung | Chiffrat, Metadaten (siehe unten) und der **Signaturschlüssel** des Servers, mit dem sich der Finder als dein Server ausgeben kann |
 
@@ -142,8 +142,8 @@ Abschnitt „Alpha sprint“).
 |---|---|
 | Die Clients prüfen die **Signaturen der Server-Antworten** nicht; sie prüfen nur die Identität des Servers (`server_id`). | Der Schutz gegen einen manipulierenden Server oder ein manipulierendes Netz ist schwächer als vorgesehen. Die signierte Kontokette und die Commits werden weiterhin geprüft. |
 | Kein TLS; HTTP nur auf Loopback. | Betreibe den Server nur auf demselben Rechner wie deine Clients. |
-| Der **Account Secret Key** ist eine einfache Datei (Rechte 0600) in `<data-dir>/slots/`, nicht im Schlüsselbund des Betriebssystems. | Wer deine Dateien lesen kann, bekommt den ASK. |
-| Der **Signaturschlüssel** des Servers liegt unverschlüsselt in `passreachd.sqlite3` (Rechte 0600). | Wer das Datenverzeichnis des Servers oder eine Sicherung kopiert, kann sich als der Server ausgeben. |
+| Auf **Linux** ist der **Account Secret Key** eine einfache Datei (Rechte 0600) in `<data-dir>/slots/`, nicht im Secret Service. Auf macOS liegt er im Anmelde-Schlüsselbund (ADR 0695); eine alte Datei wird beim ersten Gebrauch dorthin verschoben. `PASSREACH_FILE_SLOTS=1` behält auch auf macOS die Datei. | Wer deine Dateien lesen kann, bekommt den ASK (Linux oder mit `PASSREACH_FILE_SLOTS`). Auf macOS können Programme, die unter deinem Konto laufen, ihn weiter über `/usr/bin/security` lesen. |
+| Der **Signaturschlüssel** des Servers liegt unverschlüsselt in `passreachd.sqlite3` (Rechte 0600), außer `passreachd` läuft mit Seed-Schlüssel ([Kapitel 3](03-server.md#der-seed-schlüssel), ADR 0694). | Wer das Datenverzeichnis des Servers oder eine Sicherung kopiert, kann sich als der Server ausgeben. |
 | Repliken der Tresore werden **nicht gespeichert**; die Erweiterung hält das Konto nur im Arbeitsspeicher. | Kein Offline-Betrieb; nicht synchronisierte Änderungen gehen verloren; jeder Neustart des Browsers bedeutet eine neue Anmeldung und einen neuen Geräteeintrag. |
 | Der Agent der CLI-Sitzung hält die entsperrten Schlüssel bis 15 min nach dem letzten Befehl im Speicher. | Schadsoftware unter deinem Benutzer kann den Agenten fragen, solange er läuft; beende ihn mit `passreach lock`. |
 | In der Erweiterung läuft Argon2id im WebAssembly-Hauptmodul (`dev-inproc-kdf`), abweichend von ADR 0544. | Die Schlüsselableitung ist weniger abgeschottet als vorgesehen. |

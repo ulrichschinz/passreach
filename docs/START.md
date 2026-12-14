@@ -27,7 +27,8 @@ Release-Builds verwenden: Argon2id läuft mit 256 MiB und ist im Debug-Build seh
 - Er gibt `server_id` und mit `--new-invite` einen Einladungslink aus
   (`link passreach:invite?...`). Jede Einladung reicht für genau ein Konto.
 - Die Daten liegen in `<data>/passreachd.sqlite3`. Der Schlüssel des Servers liegt
-  dort **unverschlüsselt** (nur durch die Dateirechte 0600 geschützt).
+  dort **unverschlüsselt**, außer du gibst `--seed-key DATEI` an (32 Zufallsbytes,
+  Rechte 0600, außerhalb von `<data>`, getrennt sichern; Handbuch Kap. 3, ADR 0694).
 - Die Ratenlimits des Servers bleiben an (Standard). `--no-rate-limits` ist nicht mehr
   nötig: `passreach unlock` öffnet eine CLI-Sitzung (siehe unten), damit sich nicht
   jeder Befehl neu anmeldet. Verwende `--no-rate-limits` nicht.
@@ -43,9 +44,10 @@ $P --data-dir ~/passreach-cli-1 init 'passreach:invite?u=...'   # Link aus Schri
 - Prüfe den angezeigten Fingerprint und vergib ein Master-Passwort.
 - Die CLI zeigt das **Notfall-Kit** mit Account Secret Key und **Kit-Link**
   (`passreach:kit?...`). Bewahre den Kit-Link auf, denn ein zweites Gerät braucht ihn.
-- Die Daten liegen in `--data-dir` (Standard `~/.passreach`). **Alpha-Abweichung:**
-  Der Account Secret Key liegt als Datei in `<data-dir>/slots/` (Rechte 0600),
-  **nicht** im macOS-Schlüsselbund.
+- Die Daten liegen in `--data-dir` (Standard `~/.passreach`). Der Account Secret Key
+  liegt auf macOS im **Schlüsselbund** (Dienst `passreach-cli`; eine alte Datei in
+  `<data-dir>/slots/` wird beim ersten Lesen dorthin verschoben; ADR 0695). Auf Linux
+  liegt er weiter als Datei in `<data-dir>/slots/` (Rechte 0600).
 
 **CLI-Sitzung:** `$P --data-dir ~/passreach-cli-1 unlock` fragt einmal das
 Master-Passwort ab und startet einen Hintergrundprozess (Agent), der die entsperrten

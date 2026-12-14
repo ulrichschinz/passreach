@@ -104,6 +104,14 @@ Note: any command that opens the real backend creates the data directory if
 it does not exist, even a mistyped command. Use `--data-dir` (or
 `PASSREACH_DIR`) consistently.
 
+Where the Account Secret Key is kept: on **macOS** in the login keychain
+(service `passreach-cli`, account `<data-dir>/<slot>`; ADR 0695). A slot file
+left in `<data-dir>/slots/` by an older version is moved into the keychain on
+first use and then deleted. A data directory whose path contains spaces or
+quotes is refused on macOS; choose another path or set
+`PASSREACH_FILE_SLOTS=1`. On **Linux** it stays a plain file (mode 0600) in
+`<data-dir>/slots/`.
+
 ## Naming items: `<item>`
 
 Wherever a command takes `<item>`, you may give, tried in this order:
@@ -471,6 +479,7 @@ example `error: That does not match. [WrongPassword]`. The codes are listed in
 | Variable | Effect |
 |---|---|
 | `PASSREACH_DIR` | Default data directory when `--data-dir` is not given. |
+| `PASSREACH_FILE_SLOTS` | If set (macOS): keep the Account Secret Key in a 0600 file in `<data-dir>/slots/` instead of the keychain. Weaker; for headless machines and tests. |
 | `PASSREACH_DEBUG` | If set (to any value), errors from the client core also print a developer line on standard error, for example `debug: Server { code: "RateLimited" }`. Contains no secrets. |
 | `PASSREACH_BACKEND` | `fake` selects the demo backend, like `--fake`. |
 | `LC_ALL`, `LC_MESSAGES`, `LANG` | Language of core messages when `--lang` is not given (`de_DE.UTF-8` counts as German; `C` and `POSIX` are ignored). |
