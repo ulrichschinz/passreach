@@ -18,7 +18,7 @@ import { failureText } from "../app/state";
 import { useAppText, type AppTextId } from "../app/texts";
 import { PasswordDialog } from "./Devices";
 import { printKit, saveKit } from "./kit";
-import type { EmergencyKit } from "../shared/core";
+import type { EmergencyKit, RotationProgress } from "../shared/core";
 import type { Say } from "./Shell";
 
 const LOCK_MINUTES = [1, 5, 15, 30, 60] as const;
@@ -125,6 +125,9 @@ export function SettingsPage({ status, demo, say }: Props) {
         </Setting>,
         <Setting key="kit" label={t("kit-title")} words={[t("settings-security"), t("setup-kit-print"), t("setup-kit-secret")]} query={query}>
           <KitSetting say={say} />
+        </Setting>,
+        <Setting key="rotate" label={t("rotate-title")} words={[t("settings-security"), t("rotate-start"), t("kit-title")]} query={query}>
+          <RotateSetting say={say} />
         </Setting>,
         <Setting key="recovery" label={t("recovery-title")} words={[t("settings-security"), t("recovery-forgot")]} query={query}>
           <RecoveryCode say={say} />
@@ -692,6 +695,109 @@ function KitSetting({ say }: { say: Say }) {
           onPassword={async (password) => {
             setKit(await request("account.kit", { password }));
             setAsking(false);
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * Key rotation (R-02, `08` §4.8, `07` §4.6): rotate with the master
+ * password, then the new emergency kit (print or save), then the user's
+ * confirmation, which finishes the rotation. An open rotation (from here,
+ * from a revocation or from another device) shows the reminder at once.
+ */
+function RotateSetting({ say }: { say: Say }) {
+  const t = useAppText();
+  const [open, setOpen] = useState<RotationProgress | null>(null);
+  const [asking, setAsking] = useState<"rotate" | "kit" | null>(null);
+  const [kit, setKit] = useState<EmergencyKit | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    request("devices.rotation", {}).then(setOpen, () => {
+      setOpen(null);
+    });
+  }, []);
+  const confirm = async () => {
+    setBusy(true);
+    try {
+      await request("account.confirmRotationKit", {});
+      setOpen(null);
+      setKit(undefined);
+      say(t("rotate-done"));
+    } catch (e) {
+      say(failureText(l10n, e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div class="pr-kit">
+      <p class="pr-note">{open === null ? t("rotate-intro") : kit === undefined ? t("rotate-kit-reminder") : t("rotate-kit-new")}</p>
+      {open !== null ? <p class="pr-note">{t("rotate-running", { done: open.done, total: open.total })}</p> : null}
+      {kit !== undefined ? (
+        <div class="pr-card">
+          <Field label={t("setup-kit-account")} value={kit.accountId} mono />
+          <Field label={t("setup-kit-secret")} value={kit.secretKey} secret mono />
+          <Field label={t("settings-server")} value={kit.serverUrls.join(" · ")} mono />
+        </div>
+      ) : null}
+      <div class="pr-setting__options">
+        {open === null ? (
+          <Button
+            variant="ruled"
+            onClick={() => {
+              setAsking("rotate");
+            }}
+          >
+            {t("rotate-start")}
+          </Button>
+        ) : kit === undefined ? (
+          <Button
+            variant="ruled"
+            onClick={() => {
+              setAsking("kit");
+            }}
+          >
+            {t("kit-show")}
+          </Button>
+        ) : (
+          <>
+            <Button
+              variant="ruled"
+              onClick={() => {
+                if (!printKit(kit, t)) say(t("common-error"));
+              }}
+            >
+              {t("setup-kit-print")}
+            </Button>
+            <Button
+              variant="ruled"
+              onClick={() => {
+                saveKit(kit, t);
+                say(t("kit-saved"));
+              }}
+            >
+              {t("setup-kit-save")}
+            </Button>
+            <Button variant="filled" busy={busy} onClick={() => void confirm()}>
+              {t("rotate-kit-confirm")}
+            </Button>
+          </>
+        )}
+      </div>
+      {asking !== null ? (
+        <PasswordDialog
+          title={asking === "rotate" ? t("rotate-start") : t("kit-show")}
+          seal={null}
+          onClose={() => {
+            setAsking(null);
+          }}
+          onPassword={async (password) => {
+            if (asking === "rotate") setOpen(await request("account.rotate", { password }));
+            setKit(await request("account.kit", { password }));
+            setAsking(null);
           }}
         />
       ) : null}
