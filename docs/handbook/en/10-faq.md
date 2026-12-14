@@ -18,12 +18,12 @@ The alpha CLI keeps no session and no local vault: each command unlocks,
 fetches the vault from the server and forgets it when it ends. Use
 `passreach shell` to unlock once for several commands.
 
-### Why must the server run with `--no-rate-limits`?
+### Does the server need `--no-rate-limits`?
 
-Because every one-shot CLI command signs in again, the default sign-in limit
-(10 auth requests per minute, about five commands) is reached after a few commands. `--no-rate-limits` is a
-local-testing workaround; `passreach shell` avoids it too
-([chapter 3](03-server.md#rate-limits)).
+No. Without a session every one-shot CLI command signs in again and hits the
+default sign-in limit after about five commands. Run `passreach unlock` first:
+read commands then use the CLI session and do not sign in again
+([chapter 5](05-cli.md#unlock)).
 
 ### Why does the extension forget my account when I restart the browser?
 

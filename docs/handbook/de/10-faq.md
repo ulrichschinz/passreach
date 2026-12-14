@@ -21,12 +21,12 @@ Die Alpha-CLI hält keine Sitzung und keinen lokalen Tresor: Jeder Befehl
 entsperrt, holt den Tresor vom Server und vergisst ihn am Ende. Mit
 `passreach shell` entsperrst du einmal für mehrere Befehle.
 
-### Warum muss der Server mit `--no-rate-limits` laufen?
+### Braucht der Server `--no-rate-limits`?
 
-Weil sich jeder einzelne CLI-Befehl neu anmeldet, ist die Standardgrenze für
-Anmeldeanfragen (10 pro Minute, etwa fünf Befehle) nach ein paar Befehlen erreicht.
-`--no-rate-limits` ist ein Notbehelf für lokale Tests; `passreach shell`
-vermeidet das Problem ebenfalls ([Kapitel 3](03-server.md#ratenbegrenzung)).
+Nein. Ohne Sitzung meldet sich jeder einzelne CLI-Befehl neu an und erreicht
+nach etwa fünf Befehlen die Anmeldegrenze. Führe zuerst `passreach unlock` aus:
+Lesebefehle nutzen dann die CLI-Sitzung und melden sich nicht neu an
+([Kapitel 5](05-cli.md#unlock)).
 
 ### Warum vergisst die Erweiterung mein Konto, wenn ich den Browser neu starte?
 

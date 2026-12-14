@@ -112,8 +112,8 @@ rule.
   automatically after `add`, `edit` and `rm`).
 - The extension keeps the account only in memory. After a browser restart or
   a reload of the extension you must sign in again.
-- One-shot CLI commands sign in to the server every time, so the server needs
-  `--no-rate-limits` for comfortable local testing.
+- One-shot CLI commands sign in to the server every time unless a session
+  runs (`passreach unlock`); with it the server keeps its default rate limits.
 - Pairing state and attachments (blobs) are not persisted on the server.
 
 **Not built yet** (all planned, see the [roadmap](../../../ROADMAP.md))

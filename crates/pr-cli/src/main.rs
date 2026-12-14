@@ -9,6 +9,7 @@
 
 #![forbid(unsafe_code)]
 
+mod agent;
 mod args;
 mod backend;
 mod cmd;
@@ -33,7 +34,9 @@ Account
   init [<invite-link>] [--yes]    create an account (prints the emergency kit)
   login [--kit-file PATH]         join an existing account on this device
                                   (emergency kit + master password)
-  unlock / lock                   check the password / lock the vault
+  unlock                          start a CLI session (15 min idle): read
+                                  commands then need no password
+  lock                            end the session / lock the vault
   status                          account, lock, server trust, sync state
   sync                            sync now
 
@@ -183,6 +186,23 @@ fn shell(client: &dyn pr_client::Client) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// The global options to pass on to the session agent.
+fn global_args(args: &Args) -> Vec<String> {
+    let mut g = Vec::new();
+    for f in ["fake", "empty"] {
+        if args.flag(f) {
+            g.push(format!("--{f}"));
+        }
+    }
+    for v in ["seed", "data-dir", "lang"] {
+        if let Some(x) = args.value(v) {
+            g.push(format!("--{v}"));
+            g.push(x.to_owned());
+        }
+    }
+    g
+}
+
 fn run() -> R<ExitCode> {
     let raw: Vec<String> = std::env::args().skip(1).collect();
     if raw.first().map(String::as_str) == Some("__clear-clipboard") {
@@ -193,7 +213,7 @@ fn run() -> R<ExitCode> {
         term::clear_clipboard_later(secs).map_err(|e| e.to_string())?;
         return Ok(ExitCode::SUCCESS);
     }
-    let args = Args::parse(raw)?;
+    let args = Args::parse(raw.clone())?;
     cmd::init_language(args.value("lang"));
     let command = args
         .positional
@@ -210,6 +230,23 @@ fn run() -> R<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
     let opts = backend_options(&args)?;
+    if command == "__agent" {
+        return Ok(agent::serve(&opts));
+    }
+    // CLI session (H-5): read commands go to the running agent.
+    if let Some(r) = agent::try_forward(&opts, command, &raw) {
+        let text = r?;
+        print!("{text}");
+        return Ok(ExitCode::SUCCESS);
+    }
+    if command == "lock" && agent::stop(&opts) {
+        println!("Locked. The session has ended.");
+        return Ok(ExitCode::SUCCESS);
+    }
+    if command == "unlock" {
+        args.allow(&[], &[])?;
+        return agent::start(&opts, &global_args(&args)).map(|()| ExitCode::SUCCESS);
+    }
     let onboarding = matches!(command, "init" | "login");
     let client = backend::open(&opts, onboarding)?;
     if command == "shell" {

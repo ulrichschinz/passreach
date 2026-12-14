@@ -141,7 +141,7 @@ the alpha is for test data only ([`docs/STATUS.md`](../../STATUS.md),
 | The **Account Secret Key** is a plain file (mode 0600) in `<data-dir>/slots/`, not in the OS keychain. | Anyone who can read your files gets the ASK. |
 | The server's **signing key** is unencrypted in `passreachd.sqlite3` (mode 0600). | Whoever copies the server's data directory or a backup can impersonate the server. |
 | Vault replicas are **not persisted**; the extension keeps the account in memory only. | No offline use; unsynced changes are lost; every browser restart means a new sign-in and a new device entry. |
-| One-shot CLI commands sign in every time; the server is usually run with `--no-rate-limits`. | No protection against password guessing at the server while the limits are off. |
+| The CLI session agent holds the unlocked keys in memory for up to 15 min after the last command. | Malware running as your user can ask the agent for secrets while it runs; end it with `passreach lock`. |
 | In the extension, Argon2id runs in the main WebAssembly module (`dev-inproc-kdf`), deviating from ADR 0544. | Key derivation is less isolated than designed. |
 | The master password is not NFKC-normalised. | Non-ASCII passwords may not match across systems. |
 | The extension does not clear the clipboard. | Copied secrets stay in the clipboard. |

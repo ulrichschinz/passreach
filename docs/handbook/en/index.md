@@ -50,7 +50,7 @@ git clone <repository-url> passreach && cd passreach
 cargo build --release -p pr-server -p pr-cli
 
 # terminal 1: the server, with a fresh invitation
-./target/release/passreachd --data ~/passreach-test/server --no-rate-limits --new-invite
+./target/release/passreachd --data ~/passreach-test/server --new-invite
 
 # terminal 2: create an account with the invitation link printed above
 ./target/release/passreach --data-dir ~/passreach-test/cli init 'passreach:invite?u=...'

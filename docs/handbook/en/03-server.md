@@ -47,7 +47,7 @@ command line.
 | `--port N` | `8787` | TCP port on 127.0.0.1. |
 | `--listen ADDR` | `127.0.0.1:8787` | Address and port, for example `127.0.0.1:9000` or `[::1]:8787`. **Must be a loopback address** in the alpha; anything else is refused. |
 | `--new-invite` | off | Create one new invitation at start and print its link. |
-| `--no-rate-limits` | off | Switch the rate limits off. For local testing only; see [rate limits](#rate-limits). |
+| `--no-rate-limits` | off | Switch the rate limits off. Testing only, not recommended: `passreach unlock` makes it unnecessary; see [rate limits](#rate-limits). |
 | `--test-control` | off | **Never use this.** It opens unauthenticated control endpoints and accepts fake client signatures. It exists for the contract tests only. |
 | `-h`, `--help` | | Print the usage line and exit with status 2. |
 
@@ -146,22 +146,13 @@ By default the server enforces the rate limits of `spec/api.md` §1.6:
 | failed token authentications per source | 30 per minute |
 | `POST /v1/pairing` | 10 per device and hour (always on) |
 
-**Why `--no-rate-limits` in the alpha.** The alpha CLI does not keep a
-session between commands: every command such as `ls` or `sync` signs in
-again. With the default limits the server locks you out after a few commands.
-In a test run, the fifth one-shot command within a minute already failed:
-
-```
-$ passreach sync
-Master password:
-error: The server reported an error. [Server]
-```
-
-With `PASSREACH_DEBUG=1` the real cause is shown: `Server { code: "RateLimited" }`.
-Either start the server with `--no-rate-limits`, or use `passreach shell`,
-which signs in once. Switch the limits off only for a server on your own
-machine with test data. Keeping CLI sessions so that the limits can stay on is
-planned.
+**Keep the limits on.** Each one-shot CLI command without a session signs in
+again; with the default limits the server locks you out after about five
+such commands within a minute (`RateLimited` with `PASSREACH_DEBUG=1`). Run
+`passreach unlock` first: it opens a CLI session ([chapter 5](05-cli.md#unlock)),
+and read commands then reuse it without signing in again (tested: 30 commands
+in a row against a server with default limits). `--no-rate-limits` is no longer
+needed and not recommended; it removes the protection against password guessing.
 
 ## Running as a service
 

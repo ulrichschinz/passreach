@@ -145,7 +145,7 @@ Abschnitt „Alpha sprint“).
 | Der **Account Secret Key** ist eine einfache Datei (Rechte 0600) in `<data-dir>/slots/`, nicht im Schlüsselbund des Betriebssystems. | Wer deine Dateien lesen kann, bekommt den ASK. |
 | Der **Signaturschlüssel** des Servers liegt unverschlüsselt in `passreachd.sqlite3` (Rechte 0600). | Wer das Datenverzeichnis des Servers oder eine Sicherung kopiert, kann sich als der Server ausgeben. |
 | Repliken der Tresore werden **nicht gespeichert**; die Erweiterung hält das Konto nur im Arbeitsspeicher. | Kein Offline-Betrieb; nicht synchronisierte Änderungen gehen verloren; jeder Neustart des Browsers bedeutet eine neue Anmeldung und einen neuen Geräteeintrag. |
-| Einzelne CLI-Befehle melden sich jedes Mal an; der Server läuft meist mit `--no-rate-limits`. | Kein Schutz gegen Passwort-Raten am Server, solange die Begrenzung aus ist. |
+| Der Agent der CLI-Sitzung hält die entsperrten Schlüssel bis 15 min nach dem letzten Befehl im Speicher. | Schadsoftware unter deinem Benutzer kann den Agenten fragen, solange er läuft; beende ihn mit `passreach lock`. |
 | In der Erweiterung läuft Argon2id im WebAssembly-Hauptmodul (`dev-inproc-kdf`), abweichend von ADR 0544. | Die Schlüsselableitung ist weniger abgeschottet als vorgesehen. |
 | Das Master-Passwort wird nicht nach NFKC normalisiert. | Passwörter mit Nicht-ASCII-Zeichen passen auf anderen Systemen vielleicht nicht. |
 | Die Erweiterung leert die Zwischenablage nicht. | Kopierte Geheimnisse bleiben in der Zwischenablage. |
