@@ -35,8 +35,40 @@ export function usable(el: HTMLInputElement): boolean {
   }
   // Off-screen (moved far outside the document).
   if (r.right < -1000 || r.bottom < -1000) return false;
+  // Clipped away by an ancestor with overflow other than visible.
+  for (let n = el.parentElement; n !== null; n = n.parentElement) {
+    const cs = getComputedStyle(n);
+    if (cs.overflowX === "visible" && cs.overflowY === "visible") continue;
+    const b = n.getBoundingClientRect();
+    const w = Math.min(r.right, b.right) - Math.max(r.left, b.left);
+    const h = Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top);
+    if (w < 2 || h < 2) return false;
+  }
+  // Covered (an overlay, a modal dialog or popover in the top layer): the
+  // point in the middle of the field must hit the field. Only checkable
+  // inside the viewport; a field scrolled out of view counts as visible.
+  const x = r.left + r.width / 2;
+  const y = r.top + r.height / 2;
+  const view = el.ownerDocument.defaultView;
+  if (view !== null && x >= 0 && y >= 0 && x < view.innerWidth && y < view.innerHeight) {
+    const hit = el.ownerDocument.elementFromPoint(x, y);
+    if (hit !== null && hit !== el && !el.contains(hit)) {
+      // A label drawn over its own field (floating labels) is fine.
+      const labels = el.labels === null ? [] : Array.from(el.labels);
+      if (!labels.some((l) => l === hit || l.contains(hit))) return false;
+    }
+  }
   return true;
 }
+
+// Prototype accessors: a page can shadow form properties by naming fields
+// "querySelectorAll", "elements" … (DOM clobbering).
+// eslint-disable-next-line @typescript-eslint/unbound-method, @typescript-eslint/no-deprecated -- called through Reflect.apply with the right `this`; the deprecation is one overload
+const protoQueryAll = Document.prototype.querySelectorAll;
+// eslint-disable-next-line @typescript-eslint/unbound-method, @typescript-eslint/no-deprecated -- as above
+const elementQueryAll = Element.prototype.querySelectorAll;
+const formOf = (el: HTMLInputElement): HTMLFormElement | null =>
+  (Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "form")?.get?.call(el) as HTMLFormElement | null | undefined) ?? null;
 
 function hints(el: HTMLInputElement): string {
   const label = el.labels !== null ? Array.from(el.labels, (l) => l.textContent).join(" ") : "";
@@ -89,13 +121,14 @@ function userScore(el: HTMLInputElement): number {
   return 1;
 }
 
-function inputsOf(root: ParentNode): HTMLInputElement[] {
-  return Array.from(root.querySelectorAll("input")).filter(usable);
+function inputsOf(root: Document | HTMLFormElement): HTMLInputElement[] {
+  const list = (root instanceof Document ? Reflect.apply(protoQueryAll, root, ["input"]) : Reflect.apply(elementQueryAll, root, ["input"])) as NodeListOf<HTMLInputElement>;
+  return Array.from(list).filter(usable);
 }
 
 /** The username field that belongs to `password`: the best candidate before it in its form (or the document). */
 function usernameFor(password: HTMLInputElement, doc: Document): HTMLInputElement | undefined {
-  const scope: ParentNode = password.form ?? doc;
+  const scope = formOf(password) ?? doc;
   const all = inputsOf(scope);
   const at = all.indexOf(password);
   const before = at < 0 ? all : all.slice(0, at);
@@ -124,7 +157,7 @@ export function detect(doc: Document): LoginFields {
     if (password === undefined) return { username: undefined, password: undefined };
     // Several password fields in the form: a change-password or profile
     // form. Only the current password is filled, never a name field there.
-    const siblings = passwords.filter((p) => p.form === password.form);
+    const siblings = passwords.filter((p) => formOf(p) === formOf(password));
     return { username: siblings.length > 1 ? undefined : usernameFor(password, doc), password };
   }
   // Step one of a two-step login: one username-like field, no password.

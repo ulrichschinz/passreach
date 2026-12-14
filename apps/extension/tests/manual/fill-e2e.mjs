@@ -1,3 +1,5 @@
+/* eslint-disable -- manual sprint script, see header */
+// @ts-nocheck -- manual sprint script (E-05 cut), untyped on purpose
 // SPDX-FileCopyrightText: PassReach contributors
 // SPDX-License-Identifier: MPL-2.0
 

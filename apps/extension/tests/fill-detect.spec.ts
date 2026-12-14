@@ -68,3 +68,33 @@ for (const c of all) {
     }
   });
 }
+
+// Every static page, attack pages included: a fill never writes into a
+// field a person cannot see (honeypots, off-screen, opacity 0, clipped).
+function hiddenFieldPages(): { id: string; file: string; hidden: Field[] }[] {
+  const out: { id: string; file: string; hidden: Field[] }[] = [];
+  for (const host of readdirSync(sites)) {
+    for (const name of readdirSync(join(sites, host))) {
+      if (!name.endsWith(".json")) continue;
+      const e = JSON.parse(readFileSync(join(sites, host, name), "utf8")) as Expectation;
+      if (e.render !== "static" || e.fields === undefined) continue;
+      const hidden = e.fields.filter((f) => !f.visible && (f.frame ?? "top") === "top" && f.shadow === undefined);
+      if (hidden.length > 0) out.push({ id: e.id, file: join(sites, host, e.served.path.replace(/^\//, "")), hidden });
+    }
+  }
+  return out.sort((a, b) => a.id.localeCompare(b.id));
+}
+
+for (const c of hiddenFieldPages()) {
+  test(`no hidden field filled on ${c.id}`, async ({ page }) => {
+    await page.goto(pathToFileURL(c.file).href);
+    await page.addScriptTag({ content: bundle });
+    await page.evaluate(() => {
+      (window as unknown as { __prFill: { fillDocument: (d: Document, u: string, p: string) => unknown } }).__prFill.fillDocument(document, "U-sentinel", "P-sentinel");
+    });
+    for (const f of c.hidden) {
+      const value = await page.locator(f.css).first().inputValue().catch(() => "");
+      expect(value, `${f.id} (${f.css}) is hidden`).not.toMatch(/sentinel/);
+    }
+  });
+}
