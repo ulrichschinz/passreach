@@ -39,3 +39,20 @@ test("> generate opens the generator in the popup and switches to a passphrase",
   }, null);
   await waitFor(d, () => (document.querySelector("[data-testid=generator-value]")?.textContent ?? "").split("-").length >= 5, null);
 });
+
+test("E-07: user names, the session history (unlocked only) and fill-and-save from the popup only", async ({ driver: d }) => {
+  await d.open("vault.html");
+  expect(await send(d, "demo.reset", { scenario: "unlocked", extraItems: 0 })).toMatchObject({ ok: true });
+  const word = await send(d, "gen.username", { options: { kind: "randomWord" } });
+  expect(word.ok).toBe(true);
+  expect(String(word.value)).toMatch(/^[a-z]+\d{2}$/);
+  const plus = await send(d, "gen.username", { options: { kind: "plusAddress", email: "dana@example.org" } });
+  expect(String(plus.value)).toMatch(/^dana\+[a-z]+@example\.org$/);
+  expect((await send(d, "gen.username", { options: { kind: "plusAddress", email: "no-at-sign" } })).ok).toBe(false);
+  const pw = await send(d, "gen.password", { options: { length: 20, uppercase: true, lowercase: true, digits: true, symbols: true, easyToType: false } });
+  const history = await send(d, "gen.history", {});
+  expect(history.ok).toBe(true);
+  expect((history.value as { value: string }[])[0]?.value).toBe(pw.value);
+  // The vault page may not fill a tab: only the popup's click does.
+  expect((await send(d, "gen.fillAndSave", { options: { length: 20, uppercase: true, lowercase: true, digits: true, symbols: true, easyToType: false } })).ok).toBe(false);
+});
