@@ -77,3 +77,6 @@ is a rule-stage check (2); `rule_id` is required (3); every rule vector breaks
 one rule, `reported_as` is empty (4); a shadow check in `validate.py` closes the
 two cddl 0.10.7 defects (5); writers omit defaults (6); the rotation pairing is
 a page rule (7); the missing valid vectors exist (8, 9).
+
+Item 1 is applied in `pr-format` (package `c02b-scr08-followup`): the caps
+and the `StateList` bound are in ADR 0522, amendment 2026-12-14.
