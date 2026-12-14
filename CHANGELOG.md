@@ -14,7 +14,9 @@ notice. What comes next is in [ROADMAP.md](ROADMAP.md).
 
 ## [Unreleased]
 
-Nothing yet.
+Nothing released yet. The next work follows the priority list H-1 to H-6 in
+[ROADMAP.md](ROADMAP.md#current-priority-from-2026-12-14): local storage, import
+and export, server backup, extension security, a CLI session and format stability.
 
 ## [0.1.0-alpha.1] - 2026-12-14
 

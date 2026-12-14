@@ -28,6 +28,7 @@ State of this file: 2026-12-14.
 
 - [Waves, phases and checkpoints](#waves-phases-and-checkpoints)
 - [Where we are](#where-we-are)
+- [Current priority (from 2026-12-14)](#current-priority-from-2026-12-14)
 - [How a package is built](#how-a-package-is-built)
 - [Work packages](#work-packages)
 - [Feature list (parity with Bitwarden)](#feature-list-parity-with-bitwarden)
@@ -81,8 +82,29 @@ specification and one spike on hold). On 2026-12-14 the project owner chose **a
 usable alpha first and tests afterwards**: a set of phase 1 and phase 2A packages
 was merged onto `main` in reduced form **without critique rounds**. The result is
 0.1.0-alpha.1: a local server, a CLI and a browser extension that work end to end
-with test data. The next step is to try the alpha, then run the deferred tests and
-reviews and fix the [known gaps](#known-alpha-gaps) before anything else.
+with test data. The next step is to try the alpha, then work through the
+[current priority list](#current-priority-from-2026-12-14), which closes most of the
+[known gaps](#known-alpha-gaps), and run the deferred tests and reviews.
+
+## Current priority (from 2026-12-14)
+
+On 2026-12-14 the project owner set a priority list for the work after the alpha
+sprint (`docs/05` §0). Its goal is to make PassReach fit for daily use as the main
+password manager of a self-hosted installation. These packages come **before** the
+remaining waves and phases below. The order follows the ranking of `docs/05` §2.4:
+keeping data and security first.
+
+| Rank | Package | Content | Known gap it closes | State |
+|---|---|---|---|---|
+| H-1 🔐 | Local storage | Replica, pending changes (outbox) and sync state in `pr-store` (SQLite on native clients, IndexedDB in the extension), encrypted as `docs/08` §10 specifies; the vault opens offline; nothing is lost on restart | vault replicas are not persisted; the extension forgets the account on restart; unsynced edits are lost | planned (next) |
+| H-2 🔐 | Import and export | Bitwarden JSON import (plain and password-protected) in `pr-import`, mapping every item type and reporting what was not taken over; encrypted full export from PassReach and re-import; CLI `passreach import` and `passreach export` | no import or export | planned (next) |
+| H-3 | Server backup and operations | `passreachd backup` and `restore` (consistent, encrypted SQLite snapshot), a backup schedule, a systemd unit, running behind `tailscale serve`; a test that a backup can be restored | no server backup or restore yet | planned (next) |
+| H-4 🔐 | Extension security | Security critique and fixes of filling (origin, frames, redirects); client check of the server's response signatures; Argon2id in a separate, discarded instance (ADR 0304/0544); Account Secret Key in the keychain; server key stored wrapped | fill not yet critiqued; no response signature check; Argon2id in the core instance; Account Secret Key as a file; server key unencrypted | planned (next) |
+| H-5 | CLI session | A short-lived session, so that `passreachd` runs with its default rate limits | one-shot commands log in every time and need `--no-rate-limits` | planned (next) |
+| H-6 | Format stability | Checkpoint G0 (freeze specification and contracts) and a migration rule: every later format change ships with a tested migration | the specification is a draft; formats may change without migration | planned (next) |
+
+Not in this list and still open: the mobile app (wave B), pairing through the
+mailbox, and attachments on the server.
 
 ## How a package is built
 
@@ -374,8 +396,9 @@ From [`docs/STATUS.md`](docs/STATUS.md) "Alpha sprint" and
   confirmation.
 - The binaries and the extension still report version `0.0.0`.
 
-Each of these is **planned** for the work after the alpha trial; work on them is
-paused while the owner tries the alpha.
+Each of these is **planned** for the work after the alpha trial; most of them are
+covered by the [current priority list](#current-priority-from-2026-12-14) H-1 to
+H-6. Work on them is paused while the owner tries the alpha.
 
 ## Deferred tests and reviews
 
