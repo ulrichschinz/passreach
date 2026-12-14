@@ -75,7 +75,11 @@ fn open_fake(_opts: &Options, _onboarding: bool) -> Result<Box<dyn Client>, Stri
 
 /// Integration point for the real client (branch `sprint-core`): construct
 /// it here from `opts.data_dir()` (local store, pr-store) and return it.
+/// Construction runs inside the tokio runtime (`crate::exec::enter`), as
+/// the hyper transport requires; every later call goes through
+/// `crate::exec::block_on` on the same runtime.
 fn open_real(opts: &Options) -> Result<Box<dyn Client>, String> {
+    let _rt = crate::exec::enter();
     Err(format!(
         "the real backend is not part of this build yet (data dir would be {}).\n\
          Use --fake for the demo backend, e.g. `passreach --fake shell`.",

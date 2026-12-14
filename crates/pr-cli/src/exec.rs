@@ -1,17 +1,49 @@
 // SPDX-FileCopyrightText: PassReach contributors
 // SPDX-License-Identifier: MPL-2.0
 
-//! A minimal executor for the API's boxed futures.
+//! Drives the API's boxed futures.
 //!
-//! The CLI runs one call at a time, so a thread-parking `block_on` is all it
-//! needs: the fake's futures are ready at once, and a real client's futures
-//! wake this thread when their I/O completes.
+//! The CLI runs one call at a time. The real client's transport (hyper in
+//! `pr-sync`) needs a tokio runtime, so calls run on a small multi-thread
+//! runtime that lives for the whole process; background tasks the client
+//! spawns (connections, live sync) keep running between calls. If the
+//! runtime cannot be built, a thread-parking executor is used, which is
+//! enough for the fake (its futures are ready at once).
 
 use std::future::Future;
 use std::pin::pin;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::task::{Context, Poll, Wake, Waker};
 use std::thread::{self, Thread};
+
+static RUNTIME: OnceLock<Option<tokio::runtime::Runtime>> = OnceLock::new();
+
+fn runtime() -> Option<&'static tokio::runtime::Runtime> {
+    RUNTIME
+        .get_or_init(|| {
+            tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(2)
+                .enable_all()
+                .build()
+                .ok()
+        })
+        .as_ref()
+}
+
+/// Enters the runtime for code that must run inside it without awaiting,
+/// e.g. constructing the real client (`HyperHttp::new`). Keep the guard
+/// alive while that code runs.
+pub fn enter() -> Option<tokio::runtime::EnterGuard<'static>> {
+    runtime().map(tokio::runtime::Runtime::enter)
+}
+
+/// Drives `future` to completion on the current thread.
+pub fn block_on<F: Future>(future: F) -> F::Output {
+    match runtime() {
+        Some(rt) => rt.block_on(future),
+        None => park_on(future),
+    }
+}
 
 struct ThreadWaker(Thread);
 
@@ -25,8 +57,7 @@ impl Wake for ThreadWaker {
     }
 }
 
-/// Drives `future` to completion on the current thread.
-pub fn block_on<F: Future>(future: F) -> F::Output {
+fn park_on<F: Future>(future: F) -> F::Output {
     let waker = Waker::from(Arc::new(ThreadWaker(thread::current())));
     let mut cx = Context::from_waker(&waker);
     let mut future = pin!(future);
@@ -40,10 +71,16 @@ pub fn block_on<F: Future>(future: F) -> F::Output {
 
 #[cfg(test)]
 mod tests {
-    use super::block_on;
+    use super::{block_on, park_on};
 
     #[test]
     fn ready_future_completes() {
         assert_eq!(block_on(async { 41 + 1 }), 42);
+        assert_eq!(park_on(async { 41 + 1 }), 42);
+    }
+
+    #[test]
+    fn timer_future_completes() {
+        block_on(async { tokio::time::sleep(std::time::Duration::from_millis(5)).await });
     }
 }

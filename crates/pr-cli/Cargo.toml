@@ -25,6 +25,10 @@ fake = ["pr-client/fake"]
 pr-client = { path = "../pr-client" }
 # User texts in English and German (error messages; ADR 0420).
 pr-i18n = { path = "../pr-i18n" }
+# Drives the API futures: the real client's transport (hyper, pr-sync
+# native) must run inside a tokio runtime. Same features the mock server
+# already uses, so nothing new enters the lockfile.
+tokio = { workspace = true, features = ["rt-multi-thread", "net", "time"] }
 
 [lints]
 workspace = true
