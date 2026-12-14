@@ -455,7 +455,7 @@ impl crate::Vault for RealClient {
                 SortOrder::Name | SortOrder::LastUsed => {
                     out.sort_by_key(|s| s.name.to_lowercase());
                 }
-                SortOrder::Modified => out.sort_by(|a, b| b.modified_at.cmp(&a.modified_at)),
+                SortOrder::Modified => out.sort_by_key(|a| std::cmp::Reverse(a.modified_at)),
             }
             Ok(out)
         }))

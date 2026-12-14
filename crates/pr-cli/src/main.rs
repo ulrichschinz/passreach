@@ -43,9 +43,14 @@ Account
                                   pairing link (asks for it if no file)
   devices                         the account's devices (name, platform, last seen)
   devices revoke <device> [--yes] remove a device (name, id or id prefix);
-                                  needs the master password; only for a
-                                  device that was surely locked (no key
-                                  rotation in this build yet)
+                                  needs the master password; a device that
+                                  may have been unlocked gets a key rotation
+                                  (--yes: it was surely locked, no rotation)
+  rotate [--yes] [--out PATH]     rotate the account keys (lost device, or
+                                  on demand): re-encrypts the vault, shows
+                                  the new emergency kit (--out: as a file)
+  rotate status                   whether a key rotation waits for its kit
+  rotate confirm-kit              the new kit is printed or saved: finish
   recovery-code [status]          whether a recovery code is set up
   recovery-code create [--yes]    create (or replace) the recovery code; shown
                                   once; needs the master password
@@ -200,6 +205,7 @@ fn dispatch(ctx: &mut Ctx<'_>, args: &Args) -> R<bool> {
         "recover" => cmd::recover(ctx, args)?,
         "passwd" | "change-password" => cmd::passwd(ctx, args)?,
         "kit" | "emergency-kit" => cmd::kit(ctx, args)?,
+        "rotate" | "rotate-keys" => cmd::rotate(ctx, args)?,
         "unlock" => cmd::unlock(ctx, args)?,
         "lock" => cmd::lock(ctx, args)?,
         "ls" | "list" => cmd::ls(ctx, args)?,
@@ -367,6 +373,7 @@ const SHELL_COMMANDS: &[&str] = &[
     "recovery-code",
     "restore",
     "rm",
+    "rotate",
     "run",
     "search",
     "security-log",

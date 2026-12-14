@@ -588,6 +588,7 @@ impl RealClient {
     }
 
     /// Persists a newly set-up device (no-op without storage).
+    #[allow(clippy::too_many_arguments, reason = "the parts of one stored account")]
     async fn persist_new(
         &self,
         chain: &ChainState,
