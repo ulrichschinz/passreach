@@ -221,3 +221,55 @@ async fn persistent_client_reloads_and_unlocks() {
     let _ = std::fs::remove_dir_all(&dir);
     mock.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn concurrent_edits_merge() {
+    let mut cfg = Config::default();
+    cfg.listen = "127.0.0.1:0".parse().unwrap();
+    let mock = MockServer::start(cfg).await.unwrap();
+    let token = mock.add_invite(None);
+    let link = invite_link(&mock.base_url(), &mock.server_id(), &token);
+    let http = Arc::new(HyperHttp::new());
+    let a = RealClient::new(http.clone());
+    let kit = a
+        .onboarding()
+        .create_account(&link, SecretString::from(PW), device("a"))
+        .await
+        .unwrap();
+    let item = a.vault().create(login("Wiki", "carol", "pw-1")).await.unwrap();
+    a.sync().now().await.unwrap();
+    let b = RealClient::new(http.clone());
+    b.onboarding()
+        .login_with_emergency_kit(kit.link.clone(), SecretString::from(PW), device("b"))
+        .await
+        .unwrap();
+
+    // Both edit before syncing: A renames, B adds a tag and a new item.
+    let mut da = login("Wiki (A)", "carol", "pw-1");
+    da.fields.clear();
+    let view_a = a.vault().get(item.summary.id.clone()).await.unwrap();
+    for f in &view_a.fields {
+        da.fields.push(FieldDraft {
+            field_id: Some(f.field_id.clone()),
+            kind: f.kind.clone(),
+            label: f.label.clone(),
+            section: None,
+            sensitive: f.sensitive,
+            value: pr_client::FieldInput::Keep,
+        });
+    }
+    a.vault().update(item.summary.id.clone(), view_a.revision, da).await.unwrap();
+    b.vault().set_favorite(item.summary.id.clone(), true).await.unwrap();
+    b.vault().create(login("Chat", "carol", "pw-2")).await.unwrap();
+    a.sync().now().await.unwrap();
+    b.sync().now().await.expect("B pushes after HeadMoved, pull and merge");
+    a.sync().now().await.unwrap();
+    let la = a.vault().list(ListFilter::default()).await.unwrap();
+    let lb = b.vault().list(ListFilter::default()).await.unwrap();
+    assert_eq!(la.len(), 2, "{la:?}");
+    assert_eq!(la, lb);
+    let wiki = la.iter().find(|s| s.id == item.summary.id).unwrap();
+    assert_eq!(wiki.name, "Wiki (A)", "{wiki:?}");
+    assert!(wiki.favorite, "{wiki:?}");
+    mock.stop().await;
+}
