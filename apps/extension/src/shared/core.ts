@@ -7,6 +7,7 @@
 
 export type {
   AccessProof,
+  AttachmentView,
   Candidate,
   ClientError,
   ClientEvent,

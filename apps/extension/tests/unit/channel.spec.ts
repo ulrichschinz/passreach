@@ -242,3 +242,23 @@ test.describe("transfer (f-export)", () => {
     expect(parseRequest({ v: PROTOCOL_VERSION, kind: "transfer.export", params: { password: "long enough" } })?.params).toEqual({ password: "long enough" });
   });
 });
+
+test.describe("attachment requests (C-12)", () => {
+  const req = (kind: string, params: unknown) => ({ v: PROTOCOL_VERSION, kind, params });
+  const att = "0123456789abcdef0123456789abcdef";
+
+  test("take an item id, a name and base64 content, or an attachment id", () => {
+    expect(parseRequest(req("vault.addAttachment", { id: "abc", name: "scan.pdf", data: "aGk=" }))?.params).toEqual({ id: "abc", name: "scan.pdf", data: "aGk=" });
+    expect(parseRequest(req("vault.attachment", { id: "abc", attachment: att }))?.params).toEqual({ id: "abc", attachment: att });
+    expect(parseRequest(req("vault.removeAttachment", { id: "abc", attachment: att }))?.params).toEqual({ id: "abc", attachment: att });
+  });
+
+  test("refuse empty names, malformed attachment ids and senders other than the vault page", () => {
+    expect(parseRequest(req("vault.addAttachment", { id: "abc", name: " ", data: "aGk=" }))).toBeUndefined();
+    expect(parseRequest(req("vault.attachment", { id: "abc", attachment: "XYZ" }))).toBeUndefined();
+    expect(parseRequest(req("vault.attachment", { id: "abc", attachment: att.toUpperCase() }))).toBeUndefined();
+    for (const k of ["vault.addAttachment", "vault.attachment", "vault.removeAttachment"] as const) {
+      expect(API[k].from, k).toEqual(["vault"]);
+    }
+  });
+});
