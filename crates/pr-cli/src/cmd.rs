@@ -1619,10 +1619,19 @@ pub(crate) fn export_items(ctx: &Ctx<'_>) -> R<Vec<pr_import::passreach::ExportI
 /// export password as PRX1 (ADR 0685, SCR-09). The file is created new
 /// (never overwritten) and readable only by the owner.
 pub fn export(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
-    args.allow(&[], &["out"])?;
+    args.allow(&[], &["out", "format"])?;
     let path = args
         .value("out")
-        .ok_or("usage: passreach export --out <file>")?;
+        .ok_or("usage: passreach export --out <file> [--format passreach|bitwarden]")?;
+    let bitwarden = match args.value("format") {
+        None | Some("passreach" | "prx1") => false,
+        Some("bitwarden") => true,
+        Some(other) => {
+            return Err(format!(
+                "usage: unknown export format \"{other}\" (passreach or bitwarden)"
+            ));
+        }
+    };
     if std::path::Path::new(path).exists() {
         return Err(format!("{path} exists; choose a new file name"));
     }
@@ -1641,6 +1650,22 @@ pub fn export(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
         term::read_new_secret("Export password: ", "Export password again: ").map_err(io_err)?;
     if pw.expose().chars().count() < 8 {
         return Err("the export password needs at least 8 characters".to_owned());
+    }
+    if bitwarden {
+        let plain = crate::extra::bitwarden_json(&items)?;
+        let sealed = pr_import::bitwarden::seal_protected(plain.as_bytes(), pw.expose())
+            .map_err(|e| e.to_string())?;
+        write_new_private(path, sealed.as_bytes()).map_err(io_err)?;
+        say!(
+            ctx,
+            "Exported {} items to {path} (Bitwarden JSON, password-protected).",
+            items.len()
+        );
+        say!(
+            ctx,
+            "  Import it in Bitwarden: Tools > Import data > Bitwarden (json), with the export password."
+        );
+        return Ok(());
     }
     let file = pr_import::passreach::seal(
         &items,

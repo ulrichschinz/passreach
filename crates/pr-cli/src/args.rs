@@ -34,6 +34,7 @@ const VALUED: &[&str] = &[
     "revision",
     "env",
     "file",
+    "format",
 ];
 
 /// Parsed arguments of one command.

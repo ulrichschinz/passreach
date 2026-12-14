@@ -111,6 +111,8 @@ Items
                                   --map title=Name,url=URL,username=User,password=Pass,...)
   import --keepass <file>         import a KeePass 2.x XML export
   export --out <file>             encrypted export of all items (PRX1, export password)
+  export --format bitwarden --out <file>
+                                  password-protected Bitwarden JSON (for Bitwarden apps)
   generate [--length N] [--no-symbols] [--no-upper] [--no-lower] [--no-digits] [--easy]
                                   random password (default 20 characters, all classes;
                                   --easy leaves out 0 O 1 l I and quotes)
@@ -629,6 +631,22 @@ report. A wrong password or any change to the file stops the import before
 anything is written. Not restored, and listed in the report: the password
 history (kept in the file), attachment content (only the names are in the
 file), linked fields. Importing twice creates the items twice.
+
+### export --format bitwarden
+
+```
+passreach export --format bitwarden --out <file>
+```
+
+For using Bitwarden apps in parallel (for example on the phone), this writes
+Bitwarden's **password-protected** JSON export: Argon2id (3 passes, 64 MiB,
+4 lanes) with a random salt, AES-256-CBC with HMAC-SHA256. In a Bitwarden
+app, choose *Import data*, format *Bitwarden (json)*, and enter the export
+password. Logins keep username, password, one-time code and addresses; all
+other items become secure notes; further fields become custom fields
+(hidden ones stay hidden); tags are added as a last line `Tags: …` to the
+notes. Attachments and the password history are not included. An
+unencrypted export is not offered.
 
 ### generate (alias: gen)
 

@@ -100,6 +100,8 @@ Items
                                   --map title=Name,url=URL,username=User,password=Pass,...)
   import --keepass <file>         import a KeePass 2.x XML export
   export --out <file>             encrypted export of all items (PRX1, export password)
+  export --format bitwarden --out <file>
+                                  password-protected Bitwarden JSON (for Bitwarden apps)
   generate [--length N] [--no-symbols] [--no-upper] [--no-lower] [--no-digits] [--easy]
                                   random password (default 20 characters, all classes;
                                   --easy leaves out 0 O 1 l I and quotes)

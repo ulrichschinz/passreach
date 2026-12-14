@@ -506,3 +506,34 @@ fn l02_secure_note_and_reprompt() {
     assert!(run(&fake, "add Bad --note --username x").is_err());
     run(&fake, "edit L02 Note --reprompt").unwrap();
 }
+
+#[test]
+fn l02_bitwarden_export_roundtrips_through_the_import() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    // Reprompt items: one confirmation up front, as `export` does.
+    crate::exec::block_on(
+        fake.account()
+            .confirm_access(pr_client::AccessProof::Password(
+                pr_client::SecretString::from(FakeClient::PASSWORD),
+            )),
+    )
+    .unwrap();
+    let mut sink = Vec::new();
+    let ctx = Ctx {
+        client: &fake,
+        shell: true,
+        out: &mut sink,
+    };
+    let items = crate::cmd::export_items(&ctx).unwrap();
+    let plain = crate::extra::bitwarden_json(&items).unwrap();
+    let sealed = pr_import::bitwarden::seal_protected(plain.as_bytes(), "pw for export").unwrap();
+    let back = pr_import::bitwarden::import(sealed.as_bytes(), Some("pw for export")).unwrap();
+    assert_eq!(back.items.len(), items.len());
+    let logins = items.iter().filter(|i| i.template == "login").count();
+    let back_logins = back
+        .items
+        .iter()
+        .filter(|i| i.kind == pr_import::ImportedKind::Login)
+        .count();
+    assert_eq!(logins, back_logins);
+}
