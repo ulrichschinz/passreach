@@ -11,6 +11,7 @@ import type { AppState, Kind, PageInfo, Params, PopupData, Result, ShownItem } f
 import type { WebExt } from "../shared/webext";
 import { parseOrigin, type Core } from "./core";
 import type { Sender } from "./senders";
+import { fillItem } from "./fill";
 
 export type Handlers = { readonly [K in Kind]: (params: Params<K>, sender: Sender) => Promise<Result<K>> };
 
@@ -179,6 +180,7 @@ export function createHandlers(ctx: Context): Handlers {
       c().fakeSetConnection(connection);
       return Promise.resolve(status(c().status()));
     },
+    "fill.item": async ({ id, confirm }) => fillItem(ctx.core, ctx.api, id, confirm),
     "demo.page": ({ url }) => {
       ctx.demoPage.url = url;
       return Promise.resolve(null);

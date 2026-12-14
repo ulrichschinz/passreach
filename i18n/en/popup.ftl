@@ -101,6 +101,9 @@ popup-skeleton-note = This is a pre-release build. Nothing is stored or protecte
 
 popup-no-page = This tab is not a website.
 popup-fill-not-yet = This pre-release build cannot fill yet. You can copy instead.
+popup-fill-action = Fill in
+popup-fill-no-form = No login field found on this page. Nothing was filled.
+popup-fill-refused = Not filled: this page does not safely match the item, or it is not encrypted (http).
 popup-copied-uncleared = Copied. This pre-release build does not clear the clipboard yet.
 popup-setup-needed = This device is not set up yet.
 popup-setup-action = Set up

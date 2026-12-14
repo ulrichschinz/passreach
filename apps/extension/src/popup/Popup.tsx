@@ -314,9 +314,27 @@ function Unlocked({ state }: { state: AppState }) {
     } else say(t("common-not-yet"), "hint");
   };
 
+  // E-05 sprint cut: the background checks the level again and fills the
+  // active tab's top frame (background/fill.ts). The popup only says what
+  // the user confirmed: nothing for a hit, else the confirmation shown.
+  const fillRow = async (row: Row | undefined) => {
+    if (row?.item === undefined) return;
+    const confirm = row.relation === undefined ? "none" : row.relation.kind;
+    try {
+      const r = await request("fill.item", { id: row.item.id, confirm });
+      if (r.outcome === "filled") {
+        say(t("popup-filled", { name: row.item.name }), "hint");
+        window.setTimeout(() => {
+          window.close();
+        }, 600);
+      } else if (r.outcome === "needsConfirm") say(t("popup-fill-refused"), "hint", "warning");
+      else say(t("popup-fill-no-form"), "hint");
+    } catch (e) {
+      say(failureText(l10n, e), "hint");
+    }
+  };
   const fill = () => {
-    // Filling is E-05 (content script and fill payload): no pretending here.
-    say(t("popup-fill-not-yet"), "hint");
+    void fillRow(current);
     backToList();
   };
 
@@ -570,6 +588,18 @@ function Unlocked({ state }: { state: AppState }) {
             )}
             {detail.code === undefined ? null : (
               <TotpCode code={detail.code.code} period={detail.code.period} remaining={detail.code.remaining} onCopy={(c) => void copyText(c).then(() => { say(t("popup-copied-uncleared"), "copied"); })} />
+            )}
+            {current?.item === undefined ? null : (
+              <Button
+                variant="filled"
+                onClick={() => {
+                  // A Related/Unrelated row goes through the confirmation first.
+                  if (current.relation !== undefined) openConfirm("pointer");
+                  else fill();
+                }}
+              >
+                {t("popup-fill-action")}
+              </Button>
             )}
           </>
         )}

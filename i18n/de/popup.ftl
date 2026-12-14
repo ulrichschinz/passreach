@@ -101,6 +101,9 @@ popup-skeleton-note = Das ist eine Vorabversion. Noch wird nichts gespeichert od
 
 popup-no-page = Dieser Tab ist keine Website.
 popup-fill-not-yet = Ausfüllen kann diese Vorabversion noch nicht. Du kannst stattdessen kopieren.
+popup-fill-action = Ausfüllen
+popup-fill-no-form = Auf dieser Seite wurde kein Anmeldefeld gefunden. Nichts wurde ausgefüllt.
+popup-fill-refused = Nicht ausgefüllt: Diese Seite passt nicht sicher zum Eintrag oder ist unverschlüsselt (http).
 popup-copied-uncleared = Kopiert. Diese Vorabversion leert die Zwischenablage noch nicht.
 popup-setup-needed = Dieses Gerät ist noch nicht eingerichtet.
 popup-setup-action = Einrichten

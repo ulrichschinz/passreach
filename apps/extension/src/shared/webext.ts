@@ -54,7 +54,12 @@ export interface WebExt {
   tabs: {
     query(info: { active?: boolean; lastFocusedWindow?: boolean; currentWindow?: boolean }): Promise<Tab[]>;
     create(info: { url: string; active?: boolean }): Promise<Tab>;
+    sendMessage(tabId: number, message: unknown, options?: { frameId?: number }): Promise<unknown>;
   };
+  scripting?: {
+    executeScript(injection: { target: { tabId: number; frameIds?: number[] }; files: string[] }): Promise<unknown[]>;
+  };
+  commands?: { onCommand: { addListener(cb: (command: string, tab?: Tab) => void): void } };
   storage: { local: StorageArea; session: StorageArea };
   sidePanel?: { open(info: { windowId: number }): Promise<void> };
   sidebarAction?: { open(): Promise<void> };

@@ -26,7 +26,7 @@ export const CSP = [
 ].join("; ");
 
 /** Permissions both browsers get. No host permissions in E-00. */
-const PERMISSIONS = ["storage", "activeTab"];
+const PERMISSIONS = ["storage", "activeTab", "scripting"];
 
 /**
  * @param {"chromium" | "firefox"} browser
@@ -45,8 +45,16 @@ export function manifest(browser, version) {
       default_popup: "popup.html",
     },
     content_security_policy: { extension_pages: CSP },
-    // No content scripts, no web-accessible resources, no external
-    // messaging in E-00: nothing outside the extension can reach it.
+    // E-05 sprint cut: the fill content script (fill.js) is injected on
+    // demand through activeTab + scripting, never declared for all pages;
+    // no host permissions, no web-accessible resources, no external
+    // messaging: nothing outside the extension can reach it.
+    commands: {
+      "fill-login": {
+        suggested_key: { default: "Ctrl+Shift+L", mac: "Command+Shift+L" },
+        description: "Fill the login for this page",
+      },
+    },
   };
   if (browser === "chromium") {
     return {
