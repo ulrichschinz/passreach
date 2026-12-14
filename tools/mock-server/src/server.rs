@@ -813,6 +813,9 @@ async fn pipeline(State(app): State<App>, req: Request, next: Next) -> Response 
     if let Err(e) = check_target(endpoint, &path, parts.uri.query()) {
         return early(e);
     }
+    if let Some(e) = host_error(&parts.headers) {
+        return early(e);
+    }
     if let Some(e) = content_type_error(endpoint, &parts.headers, read.len) {
         return early(e);
     }
@@ -899,6 +902,25 @@ async fn pipeline(State(app): State<App>, req: Request, next: Next) -> Response 
         return maybe_abort(&app, resp, rbytes, true);
     }
     sign_with(status, &body_bytes, resp, rbytes)
+}
+
+/// The target-host rule of api.md §1.1 for HTTP/1.x (SCR-08, ADR 0127): a
+/// request under `/v1/` carries exactly one `Host` field; none or several is
+/// `400 BadRequest` at §1.7 step 3. An absolute-form target's authority
+/// replaces the field's value (RFC 9112 §3.2.2) but not the field itself.
+/// The mock speaks only HTTP/1.x (hyper's HTTP/1 server); it applies the rule
+/// to HTTP/1.0 too, so that no request under `/v1/` names no host (ADR 0503,
+/// amendment of 2026-12-14). The HTTP/2 half (`:authority`) is the server's.
+fn host_error(headers: &HeaderMap) -> Option<ApiError> {
+    match headers.get_all(http::header::HOST).iter().count() {
+        1 => None,
+        0 => Some(ApiError::bad(
+            "a request under /v1/ needs a Host header field",
+        )),
+        _ => Some(ApiError::bad(
+            "more than one Host header field (RFC 9112 §3.2)",
+        )),
+    }
 }
 
 /// Checks the request body kind and `Content-Type` (api.md §1.1, SCR-03
