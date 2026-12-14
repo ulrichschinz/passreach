@@ -75,6 +75,7 @@ fn sync_err(e: SyncError) -> ClientError {
         SyncError::Transport(d) => ClientError::Internal {
             detail: format!("transport: {d}"),
         },
+        SyncError::Api { status: 401, .. } => ClientError::SessionExpired,
         SyncError::Api { code, .. } => match code.as_str() {
             "BadCredentials" => ClientError::BadCredentials,
             "InviteUsed" => ClientError::InviteUsed,
@@ -991,7 +992,21 @@ impl RealClient {
         Ok(self.status_now())
     }
 
+    /// Syncs; a session the server dropped is replaced once by logging in
+    /// again (`spec/api.md` §1.6), not reported.
     async fn sync_impl(&self) -> ClientResult<SyncReport> {
+        match self.sync_once().await {
+            Err(ClientError::SessionExpired) => {
+                if let Ok(api) = self.with_account(|a| Ok(a.api.clone())) {
+                    api.clear_token();
+                }
+                self.sync_once().await
+            }
+            r => r,
+        }
+    }
+
+    async fn sync_once(&self) -> ClientResult<SyncReport> {
         let (api, server_id, device, chain) = self.with_account(|a| {
             if a.vaults.is_none() {
                 return Err(ClientError::Locked);

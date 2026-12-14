@@ -271,5 +271,9 @@ async fn concurrent_edits_merge() {
     let wiki = la.iter().find(|s| s.id == item.summary.id).unwrap();
     assert_eq!(wiki.name, "Wiki (A)", "{wiki:?}");
     assert!(wiki.favorite, "{wiki:?}");
+    // The session token expires after 900 s; sync logs in again.
+    mock.advance_clock(3600);
+    a.vault().set_favorite(item.summary.id.clone(), false).await.unwrap();
+    a.sync().now().await.expect("re-login after session expiry");
     mock.stop().await;
 }
