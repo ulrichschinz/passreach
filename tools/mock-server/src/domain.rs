@@ -145,6 +145,29 @@ pub trait ClientVerifier: Send + Sync + std::fmt::Debug {
     /// Verifies the `AuthSigInput` signature of `device`, whose key is taken
     /// from the verified chain.
     fn verify_auth(&self, entries: &[Vec<u8>], device: &Id, nonce: &[u8; 32], sig: &[u8]) -> bool;
+    /// Verifies a commit signature (label `passreach/v1/commit` over the
+    /// embedded commit bytes) under the `DK_sig_pub` of `device` in the
+    /// verified chain.
+    fn verify_commit(&self, entries: &[Vec<u8>], device: &Id, commit: &[u8], sig: &[u8]) -> bool;
+}
+
+/// Runs the real commit-signature check, if a verifier is installed.
+fn real_commit_check(
+    verifier: Option<&std::sync::Arc<dyn ClientVerifier>>,
+    chain: &[Entry],
+    c: &Commit,
+) -> ApiResult<()> {
+    let Some(v) = verifier else {
+        return Ok(());
+    };
+    let Some(Value::Embedded { bytes, .. }) = c.signed.at(0) else {
+        return Err(ApiError::bad("commit is not embedded"));
+    };
+    if v.verify_commit(&chain_bytes(chain, None), &c.author_device, bytes, &c.sig) {
+        Ok(())
+    } else {
+        Err(ApiError::new("BadSignature", "commit signature does not verify"))
+    }
 }
 
 /// Encoded chain entries of an account plus an optional new one.
@@ -884,6 +907,8 @@ impl Domain {
             v.verify_chain(&chain_bytes(&[], Some(&g)))
                 .map_err(|m| ApiError::new("BadSignature", m))?;
         }
+        real_commit_check(self.verifier.as_ref(), std::slice::from_ref(&g), &ac)?;
+        real_commit_check(self.verifier.as_ref(), std::slice::from_ref(&g), &pc)?;
         let acc = Account {
             id: account,
             chain: vec![g],
@@ -1928,6 +1953,7 @@ impl Domain {
             .get(&account)
             .ok_or_else(|| ApiError::bare("Internal"))?;
         check_author(acc, &c)?;
+        real_commit_check(self.verifier.as_ref(), &acc.chain, &c)?;
         if self
             .accounts
             .get(&account)
@@ -2132,6 +2158,7 @@ impl Domain {
             .get(&v.account)
             .ok_or_else(|| ApiError::bare("Internal"))?;
         check_author(acc, &c)?;
+        real_commit_check(self.verifier.as_ref(), &acc.chain, &c)?;
         check_revisions(v, &c)?;
         let mut state = v.state.clone();
         apply_ops(&mut state, &c);

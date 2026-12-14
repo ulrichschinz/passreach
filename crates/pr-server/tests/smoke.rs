@@ -257,6 +257,21 @@ fn real_account_create_login_and_restart() {
         chain_seq: 0,
         key: &acct.device.sig,
     };
+    let build = |state: &VaultState| {
+        build_commit(
+            state,
+            Changes {
+                records: Vec::new(),
+                purged: Vec::new(),
+                epoch: 0,
+                time: 1_700_000_000,
+                author: &author,
+            },
+        )
+        .unwrap()
+    };
+    let personal_id = random_id().unwrap();
+    let personal = build(&VaultState::empty(personal_id));
     let genesis = |vault| {
         let c = build_commit(
             &VaultState::empty(vault),
@@ -274,15 +289,24 @@ fn real_account_create_login_and_restart() {
             records: c.records,
         }
     };
-    let req = CreateAccountRequest {
+    let mut req = CreateAccountRequest {
         invite_token: Secret::new(invite),
         genesis_entry: acct.genesis.clone(),
         pw_envelope: acct.pw_envelope.clone(),
         key_envelope: acct.key_envelope.clone(),
         k_auth: Secret::new(*acct.k_auth.as_bytes()),
         account_vault: genesis(acct.account_vault_id),
-        personal_vault: genesis(random_id().unwrap()),
+        personal_vault: VaultGenesis {
+            commit: personal.commit.clone(),
+            records: personal.records.clone(),
+        },
     };
+    // A tampered vault genesis signature is refused.
+    req.personal_vault.commit.signature.0[20] ^= 1;
+    let body = pr_format::Wire::encode(&req).unwrap();
+    let (status, _) = request(port, "POST", "/v1/accounts", Some(&body), None);
+    assert_eq!(status, 422, "tampered commit signature must be BadSignature");
+    req.personal_vault.commit.signature.0[20] ^= 1;
     let body = pr_format::Wire::encode(&req).unwrap();
     let (status, resp) = request(port, "POST", "/v1/accounts", Some(&body), None);
     assert_eq!(status, 200, "create account: {:?}", decode(&resp));
@@ -329,6 +353,19 @@ fn real_account_create_login_and_restart() {
         .to_vec();
     let (status, _) = request(port, "GET", "/v1/account/chain", None, Some(&token));
     assert_eq!(status, 200);
+    // Push a second (empty) commit to the personal vault.
+    let next = build(&personal.state);
+    let push = pr_format::Wire::encode(&pr_format::CommitPushRequest {
+        commit: next.commit.clone(),
+        records: next.records.clone(),
+    })
+    .unwrap();
+    let commits_path = format!(
+        "/v1/vaults/{}/commits",
+        pr_mock_server::util::hex(&personal_id)
+    );
+    let (status, resp) = request(port, "POST", &commits_path, Some(&push), Some(&token));
+    assert_eq!(status, 200, "commit push: {:?}", decode(&resp));
     drop(daemon);
 
     // After a restart the account, its chain and the session survive.
@@ -340,5 +377,9 @@ fn real_account_create_login_and_restart() {
     assert_eq!(entries.get(1).and_then(|v| v.as_array()).unwrap().len(), 1);
     let (status, _) = login(port, true);
     assert_eq!(status, 200, "login after restart");
+    let (status, resp) = request(port, "GET", &commits_path, None, Some(&token));
+    assert_eq!(status, 200, "commits after restart: {:?}", decode(&resp));
+    let page = decode(&resp).unwrap();
+    assert_eq!(page.get(1).and_then(|v| v.as_array()).unwrap().len(), 2);
     let _ = std::fs::remove_dir_all(&dir);
 }
