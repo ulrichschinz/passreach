@@ -19,7 +19,6 @@
 //! runs, so a crafted file cannot make the importer allocate gigabytes.
 
 use pr_crypto::KdfParams;
-#[cfg(any(not(target_arch = "wasm32"), feature = "wasm-kdf"))]
 use pr_crypto::{SymmetricKey, labels};
 use pr_format::Wire as _;
 use serde_json::{Map, Value, json};
@@ -137,10 +136,94 @@ fn derive_key(
 ) -> Result<SymmetricKey, ImportError> {
     let a = pr_crypto::argon2id(password, salt, params)
         .map_err(|e| ImportError::Format(format!("key derivation failed: {e:?}")))?;
+    key_from_argon(a.as_bytes(), header)
+}
+
+/// `HKDF(a, EXPORT, header)` for the Argon2id output `a` (32 bytes).
+fn key_from_argon(a: &[u8], header: &[u8]) -> Result<SymmetricKey, ImportError> {
+    if a.len() != 32 {
+        return Err(ImportError::Format(
+            "key derivation failed: Argon2id output is not 32 bytes".to_owned(),
+        ));
+    }
     let mut k = Zeroizing::new([0u8; 32]);
-    pr_crypto::hkdf(a.as_bytes(), &[], labels::EXPORT, &[header], &mut k[..])
+    pr_crypto::hkdf(a, &[], labels::EXPORT, &[header], &mut k[..])
         .map_err(|e| ImportError::Format(format!("key derivation failed: {e:?}")))?;
     Ok(SymmetricKey::from_zeroizing(k))
+}
+
+/// A fresh random export salt (for [`seal_derived`]).
+///
+/// # Errors
+/// [`ImportError::Format`] if randomness fails.
+pub fn fresh_salt() -> Result<[u8; 32], ImportError> {
+    let mut salt = [0u8; 32];
+    pr_crypto::random_bytes(&mut salt)
+        .map_err(|e| ImportError::Format(format!("randomness: {e:?}")))?;
+    Ok(salt)
+}
+
+/// Like [`seal`], but the caller ran `a = Argon2id(password, salt, params)`
+/// itself (the browser's isolated KDF instance, ADR 0304/0544); the
+/// password never reaches this crate. `salt` must come from [`fresh_salt`].
+///
+/// # Errors
+/// [`ImportError::Format`] if `a` is not 32 bytes or sealing fails.
+pub fn seal_derived(
+    items: &[ExportItem],
+    params: &KdfParams,
+    salt: [u8; 32],
+    a: &[u8],
+) -> Result<Vec<u8>, ImportError> {
+    let header = encode_header(params, &salt)?;
+    let key = key_from_argon(a, &header)?;
+    seal_with_key(items, params, salt, &header, &key)
+}
+
+fn seal_with_key(
+    items: &[ExportItem],
+    params: &KdfParams,
+    salt: [u8; 32],
+    header: &[u8],
+    key: &SymmetricKey,
+) -> Result<Vec<u8>, ImportError> {
+    let payload = encode_payload(items)?;
+    let sealed = pr_crypto::aead_seal(key, header, &payload)
+        .map_err(|e| ImportError::Format(format!("sealing failed: {e:?}")))?;
+    pr_format::ExportFile {
+        kdf: wire_kdf(params),
+        salt,
+        sealed: pr_format::SealedLocal {
+            commit: sealed.commit,
+            nonce: sealed.nonce,
+            ct: sealed.ct,
+        },
+    }
+    .encode()
+    .map_err(|e| ImportError::Format(format!("export file: {e:?}")))
+}
+
+/// Like [`open`], but with `a = Argon2id(password, f.salt, params)` from
+/// [`parse_file`]'s values, computed by the caller. Fails closed the same
+/// way.
+///
+/// # Errors
+/// As [`open`].
+pub fn open_derived(file: &[u8], a: &[u8]) -> Result<Vec<ExportItem>, ImportError> {
+    let (f, params) = parse_file(file)?;
+    let header = encode_header(&params, &f.salt)?;
+    let key = key_from_argon(a, &header)?;
+    open_with_key(&f, &header, &key)
+}
+
+fn open_with_key(
+    f: &pr_format::ExportFile,
+    header: &[u8],
+    key: &SymmetricKey,
+) -> Result<Vec<ExportItem>, ImportError> {
+    let plain = pr_crypto::aead_open(key, header, &f.sealed.commit, &f.sealed.nonce, &f.sealed.ct)
+        .map_err(|_| ImportError::WrongPasswordOrTampered)?;
+    decode_payload(plain.expose())
 }
 
 fn opt_str(v: Option<&String>) -> Value {
@@ -301,25 +384,10 @@ pub fn seal(
     password: &[u8],
     params: &KdfParams,
 ) -> Result<Vec<u8>, ImportError> {
-    let mut salt = [0u8; 32];
-    pr_crypto::random_bytes(&mut salt)
-        .map_err(|e| ImportError::Format(format!("randomness: {e:?}")))?;
+    let salt = fresh_salt()?;
     let header = encode_header(params, &salt)?;
     let key = derive_key(password, params, &salt, &header)?;
-    let payload = encode_payload(items)?;
-    let sealed = pr_crypto::aead_seal(&key, &header, &payload)
-        .map_err(|e| ImportError::Format(format!("sealing failed: {e:?}")))?;
-    pr_format::ExportFile {
-        kdf: wire_kdf(params),
-        salt,
-        sealed: pr_format::SealedLocal {
-            commit: sealed.commit,
-            nonce: sealed.nonce,
-            ct: sealed.ct,
-        },
-    }
-    .encode()
-    .map_err(|e| ImportError::Format(format!("export file: {e:?}")))
+    seal_with_key(items, params, salt, &header, &key)
 }
 
 /// Whether `file` is a well-formed PRX1 export.
@@ -340,20 +408,26 @@ pub fn open(file: &[u8], password: &[u8]) -> Result<Vec<ExportItem>, ImportError
     let (f, params) = parse_file(file)?;
     let header = encode_header(&params, &f.salt)?;
     let key = derive_key(password, &params, &f.salt, &header)?;
-    let plain = pr_crypto::aead_open(
-        &key,
-        &header,
-        &f.sealed.commit,
-        &f.sealed.nonce,
-        &f.sealed.ct,
-    )
-    .map_err(|_| ImportError::WrongPasswordOrTampered)?;
-    decode_payload(plain.expose())
+    open_with_key(&f, &header, &key)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn derived_path_interoperates_with_password_path() {
+        let params = KdfParams::PIN;
+        let salt = fresh_salt().expect("salt");
+        let a = pr_crypto::argon2id(b"export-pw", &salt, &params).expect("argon");
+        let file = seal_derived(&sample(), &params, salt, a.as_bytes()).expect("seal");
+        let back = open(&file, b"export-pw").expect("open");
+        assert_eq!(back.len(), 2);
+        let again = open_derived(&file, a.as_bytes()).expect("open derived");
+        assert_eq!(again[0].name, "Bank");
+        assert!(open_derived(&file, &[0u8; 32]).is_err());
+        assert!(open_derived(&file, &[0u8; 31]).is_err());
+    }
 
     fn sample() -> Vec<ExportItem> {
         vec![
