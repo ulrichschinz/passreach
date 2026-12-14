@@ -46,7 +46,7 @@ pub const MAX_AAD_LEN: usize = 64 * 1024;
 /// §3.2, `spec/cddl/`): `RecordKeyAad`, `RecordBodyAad`, `PwEnvelopeHeader`,
 /// `KeyEnvelopeHeader`, `RecoveryEnvelopeHeader`, `PairingTranscript`,
 /// `LocalSealedHeader`, `PinSlotHeader`, `PrfSlotHeader`,
-/// `AttachmentChunkAad`.
+/// `AttachmentChunkAad`, `ExportHeader` (SCR-09).
 pub const AAD_STRUCT_TYPES: &[&str] = &[
     "record-key",
     "record-body",
@@ -58,6 +58,7 @@ pub const AAD_STRUCT_TYPES: &[&str] = &[
     "pin-slot",
     "prf-slot",
     "attachment-chunk",
+    "export",
 ];
 
 /// Whether `aad` starts like an AAD structure of this suite: a CBOR array

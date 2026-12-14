@@ -52,6 +52,8 @@ Items
               [--tag T]… [--notes N] [--favorite|--no-favorite]
   rm <item> [--forever [--yes]]   move to the trash (or delete for good)
   import --bitwarden <file>       import a Bitwarden JSON export (plain or password-protected)
+  import --passreach <file>       import an encrypted PassReach export (PRX1)
+  export --out <file>             encrypted export of all items (PRX1, export password)
   generate [--length N] [--no-symbols]
 
   shell                           interactive session: stays unlocked between commands
@@ -108,6 +110,7 @@ fn dispatch(ctx: &mut Ctx<'_>, args: &Args) -> R<bool> {
         "copy" | "cp" => cmd::copy(ctx, args)?,
         "add" => cmd::add(ctx, args)?,
         "import" => cmd::import(ctx, args)?,
+        "export" => cmd::export(ctx, args)?,
         "edit" => cmd::edit(ctx, args)?,
         "rm" | "remove" | "delete" => cmd::rm(ctx, args)?,
         "sync" => cmd::sync(ctx, args)?,

@@ -11,6 +11,8 @@ const VALUED: &[&str] = &[
     "url",
     "username",
     "bitwarden",
+    "passreach",
+    "out",
     "name",
     "notes",
     "tag",

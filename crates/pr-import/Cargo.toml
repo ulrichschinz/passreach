@@ -14,6 +14,9 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+# Encrypted PassReach export PRX1 (ADR 0685, SCR-09): Argon2id, HKDF and
+# aead_seal from the vetted crypto crate, nothing new.
+pr-crypto = { path = "../pr-crypto" }
 # Bitwarden JSON import (ADR 0684). The password-protected variant is
 # AES-256-CBC + HMAC-SHA256 with keys from PBKDF2-SHA256 or Argon2id and
 # HKDF-Expand; PBKDF2 and CBC are a few lines over the vetted hmac/aes
