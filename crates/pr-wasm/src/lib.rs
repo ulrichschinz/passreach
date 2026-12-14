@@ -162,6 +162,9 @@ pub fn is_passreach_error(value: &JsValue) -> bool {
 #[wasm_bindgen]
 pub struct WasmClient {
     inner: Rc<dyn Client>,
+    /// The isolated password KDF host (slots' `kdf`), for export/import
+    /// passwords; `None` without platform slots.
+    kdf_host: Option<std::sync::Arc<dyn pr_client::platform::Platform>>,
     #[cfg(feature = "fake")]
     fake: Rc<FakeClient>,
 }
@@ -193,7 +196,11 @@ impl WasmClient {
             }
         });
         let inner: Rc<dyn Client> = fake.clone();
-        Ok(WasmClient { inner, fake })
+        Ok(WasmClient {
+            inner,
+            kdf_host: None,
+            fake,
+        })
     }
 
     /// The sample account's master password.
@@ -270,6 +277,7 @@ impl WasmClient {
         let inner: Rc<dyn Client> = Rc::new(pr_client::real::RealClient::new(http));
         WasmClient {
             inner,
+            kdf_host: None,
             // With both features the fake switches act on an unused fake.
             #[cfg(feature = "fake")]
             fake: Rc::new(FakeClient::without_account(FakeClient::DEFAULT_SEED)),
@@ -297,6 +305,7 @@ impl WasmClient {
             .await
             .map_err(|e| JsValue::from_str(&format!("store: {e}")))?;
         let platform = std::sync::Arc::new(slots::JsSlots::new(slots)?);
+        let kdf_host: std::sync::Arc<dyn pr_client::platform::Platform> = platform.clone();
         let client =
             pr_client::real::RealClient::with_storage(http, std::sync::Arc::new(store), platform);
         client
@@ -306,6 +315,7 @@ impl WasmClient {
         let inner: Rc<dyn Client> = Rc::new(client);
         Ok(WasmClient {
             inner,
+            kdf_host: Some(kdf_host),
             #[cfg(feature = "fake")]
             fake: Rc::new(FakeClient::without_account(FakeClient::DEFAULT_SEED)),
         })

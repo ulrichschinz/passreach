@@ -14,10 +14,8 @@ use pr_client::{
     Client, ClientError, FieldDraft, FieldInput, FieldKind, ItemDraft, MatchMode, SecretString,
     UriView,
 };
-#[cfg(not(target_arch = "wasm32"))]
 use pr_client::{FieldValue, ListFilter, ListView};
 use pr_import::FieldRole;
-#[cfg(not(target_arch = "wasm32"))]
 use pr_import::passreach::{ExportAttachment, ExportField, ExportItem, ExportUri};
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
@@ -131,7 +129,6 @@ pub(crate) fn drafts(parsed: pr_import::Import) -> (Vec<ItemDraft>, Vec<String>)
     (out, skipped)
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn match_name(m: MatchMode) -> &'static str {
     match m {
         MatchMode::Host => "host",
@@ -143,7 +140,6 @@ fn match_name(m: MatchMode) -> &'static str {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 async fn export_items(c: &dyn Client) -> Result<Vec<ExportItem>, ClientError> {
     let mut summaries = c
         .vault()
@@ -292,6 +288,7 @@ impl WasmClient {
     #[wasm_bindgen(js_name = "exportFile", unchecked_return_type = "Promise<Uint8Array>")]
     pub fn export_file(&self, password: String) -> Promise {
         let rc: Rc<dyn Client> = Rc::clone(&self.inner);
+        let host = self.kdf_host.clone();
         let password = Zeroizing::new(password);
         future_to_promise(async move {
             if password.chars().count() < 8 {
@@ -299,9 +296,40 @@ impl WasmClient {
                     "the export password needs at least 8 characters".to_owned(),
                 )));
             }
+            if let Some(host) = host {
+                return seal_export_isolated(&*rc, &*host, password).await;
+            }
             seal_export(&*rc, &password).await
         })
     }
+}
+
+/// Export through the isolated KDF host (ADR 0304/0544): the password goes
+/// only to the fresh KDF instance; the core gets `Argon2id(password, salt)`.
+/// Fails closed when the host offers no KDF.
+async fn seal_export_isolated(
+    c: &dyn Client,
+    host: &dyn pr_client::platform::Platform,
+    password: Zeroizing<String>,
+) -> Result<JsValue, JsValue> {
+    let params = pr_crypto::KdfParams::DEFAULT;
+    let salt = pr_import::passreach::fresh_salt().map_err(|e| format_err(&e))?;
+    let pw = pr_client::SecretBytes::from(password.as_bytes().to_vec());
+    drop(password);
+    let Some(fut) = host.password_kdf(pw, salt, params.m_kib(), params.t()) else {
+        return Err(error_to_js(&ClientError::Unsupported {
+            feature: "export needs the separate KDF instance (ADR 0304)".to_owned(),
+        }));
+    };
+    let a = fut.await.map_err(|e| {
+        format_err(&pr_import::ImportError::Format(format!(
+            "key derivation failed: {e:?}"
+        )))
+    })?;
+    let items = export_items(c).await.map_err(|e| error_to_js(&e))?;
+    let file = pr_import::passreach::seal_derived(&items, &params, salt, a.expose())
+        .map_err(|e| format_err(&e))?;
+    Ok(Uint8Array::from(file.as_slice()).into())
 }
 
 /// Argon2id runs in the long-lived core instance only with the dev
@@ -317,8 +345,7 @@ async fn seal_export(c: &dyn Client, password: &str) -> Result<JsValue, JsValue>
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn seal_export(c: &dyn Client, _password: &str) -> Result<JsValue, JsValue> {
-    let _ = c;
+async fn seal_export(_c: &dyn Client, _password: &str) -> Result<JsValue, JsValue> {
     Err(error_to_js(&ClientError::Unsupported {
         feature: "export needs the separate KDF instance (ADR 0304)".to_owned(),
     }))
