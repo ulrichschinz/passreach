@@ -45,9 +45,53 @@ pub const NONCE_HEADER: &str = "passreach-nonce";
 /// preflight, and the mock answers no preflight (ADR 0504).
 pub const CONTROL_HEADER: &str = "passreach-mock-control";
 
+/// Signs `ServerResponseSigInput` encodings. The mock uses [`MockSigner`];
+/// `passreachd` plugs in a real composite signer.
+pub trait ResponseSigner: Send + Sync + std::fmt::Debug {
+    /// `srv_sig_pub`.
+    fn public(&self) -> &[u8];
+    /// `server_id = H(srv_sig_pub)`.
+    fn server_id(&self) -> [u8; 32];
+    /// Signs the encoding of a `ServerResponseSigInput`.
+    fn sign(&self, input: &[u8]) -> Vec<u8>;
+}
+
+impl ResponseSigner for MockSigner {
+    fn public(&self) -> &[u8] {
+        MockSigner::public(self)
+    }
+    fn server_id(&self) -> [u8; 32] {
+        MockSigner::server_id(self)
+    }
+    fn sign(&self, input: &[u8]) -> Vec<u8> {
+        MockSigner::sign(self, input)
+    }
+}
+
+/// Receives a state snapshot ([`Domain::to_snapshot`]) after every request
+/// that may have changed the state.
+#[derive(Clone)]
+pub struct PersistHook(pub Arc<dyn Fn(&[u8]) + Send + Sync>);
+
+impl std::fmt::Debug for PersistHook {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PersistHook")
+    }
+}
+
 /// Configuration of a mock instance.
 #[derive(Clone, Debug)]
 pub struct Config {
+    /// Response signer; `None` uses the mock signer from `identity_seed`.
+    pub signer: Option<Arc<dyn ResponseSigner>>,
+    /// Replaces the advertised capabilities (`None`: the mock's list).
+    pub capabilities: Option<Vec<&'static str>>,
+    /// Persistence hook (passreachd).
+    pub persist: Option<PersistHook>,
+    /// Snapshot to start from (passreachd).
+    pub initial_snapshot: Option<Vec<u8>>,
+    /// Check after every save that the snapshot round-trips (tests).
+    pub persist_selfcheck: bool,
     /// Address to listen on; port 0 picks a free port.
     pub listen: SocketAddr,
     /// Seed of the mock server identity; `None` uses a fixed default.
@@ -76,6 +120,11 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Config {
+            signer: None,
+            capabilities: None,
+            persist: None,
+            initial_snapshot: None,
+            persist_selfcheck: false,
             listen: SocketAddr::from(([127, 0, 0, 1], 0)),
             identity_seed: b"pr-mock-server".to_vec(),
             rng_seed: None,
@@ -173,7 +222,7 @@ impl Control {
 
 struct Shared {
     config: Config,
-    signer: MockSigner,
+    signer: Arc<dyn ResponseSigner>,
     domain: Mutex<Domain>,
     control: Mutex<Control>,
     limiter: Mutex<Limiter>,
@@ -266,9 +315,19 @@ impl MockServer {
             quota_bytes: config.quota_bytes,
             pairing_per_hour: config.pairing_per_hour,
         };
+        let mut domain = Domain::new(settings, rng);
+        if let Some(snap) = &config.initial_snapshot {
+            domain.load_snapshot(snap).ok_or_else(|| {
+                std::io::Error::new(std::io::ErrorKind::InvalidData, "malformed state snapshot")
+            })?;
+        }
+        let signer: Arc<dyn ResponseSigner> = match &config.signer {
+            Some(s) => s.clone(),
+            None => Arc::new(MockSigner::from_seed(&config.identity_seed)),
+        };
         let shared = Arc::new(Shared {
-            signer: MockSigner::from_seed(&config.identity_seed),
-            domain: Mutex::new(Domain::new(settings, rng)),
+            signer,
+            domain: Mutex::new(domain),
             control: Mutex::new(Control::new(config.ping_interval)),
             limiter: Mutex::new(Limiter::new(config.rate_limits.clone())),
             subscribers: Mutex::new(Vec::new()),
@@ -283,6 +342,14 @@ impl MockServer {
             stop: Some(stop_tx),
             task: Some(task),
         })
+    }
+
+    /// Hands the current state to the persistence hook, if any.
+    pub fn persist_now(&self) {
+        if let Some(hook) = &self.shared.config.persist {
+            let d = lock(&self.shared.domain);
+            (hook.0)(&d.to_snapshot());
+        }
     }
 
     /// The bound address.
@@ -1131,6 +1198,15 @@ fn finish(
         nonce,
     );
     let sig = app.signer.sign(&input);
+    if *method != Method::GET
+        && let Some(hook) = &app.config.persist
+    {
+        let d = lock(&app.domain);
+        (hook.0)(&d.to_snapshot());
+        if app.config.persist_selfcheck && !d.snapshot_round_trips() {
+            eprintln!("SNAPSHOT SELF-CHECK FAILED after {method} {target}");
+        }
+    }
     if let Ok(v) = HeaderValue::from_str(&b64url(&sig)) {
         resp.headers_mut().insert(SIG_HEADER, v);
     }
@@ -1351,12 +1427,16 @@ async fn server_info(State(app): State<App>, axum::Extension(ri): Ri) -> Respons
         (4, Value::text("0.0.0")),
         (
             5,
-            Value::Array(vec![
-                Value::text("mock"),
-                Value::text("mock-signature"),
-                Value::text("events"),
-                Value::text("attachments"),
-            ]),
+            if let Some(caps) = &app.config.capabilities {
+                Value::Array(caps.iter().map(|c| Value::text(c)).collect())
+            } else {
+                Value::Array(vec![
+                    Value::text("mock"),
+                    Value::text("mock-signature"),
+                    Value::text("events"),
+                    Value::text("attachments"),
+                ])
+            },
         ),
         (6, limits),
     ]);

@@ -10,6 +10,9 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+#[path = "persist.rs"]
+mod persist;
+
 use crate::cbor::{Value, encode};
 use crate::error::{ApiError, ApiResult};
 use crate::parse::{

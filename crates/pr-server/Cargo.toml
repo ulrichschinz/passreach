@@ -16,3 +16,11 @@ path = "src/main.rs"
 
 [lints]
 workspace = true
+
+[dependencies]
+pr-crypto = { path = "../pr-crypto" }
+pr-mock-server = { path = "../../tools/mock-server" }
+rusqlite.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "time", "sync", "signal"] }
+
+[dev-dependencies]

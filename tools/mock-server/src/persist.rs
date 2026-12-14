@@ -1,0 +1,369 @@
+// SPDX-FileCopyrightText: PassReach contributors
+// SPDX-License-Identifier: MPL-2.0
+
+//! Snapshot of the durable part of [`Domain`] as CBOR (sprint addition for
+//! `passreachd`, which stores the snapshot in SQLite).
+//!
+//! Kept: pepper, accounts (chain, envelopes, verifiers, devices, grants),
+//! vaults (commits, records, state), invitations, sessions and audit
+//! events. Dropped on restart: challenges, enroll tokens, pairings, blobs,
+//! pairing counters (all short-lived or not supported by the alpha).
+
+use std::collections::{BTreeMap, HashMap};
+
+use super::{Account, AuditEvent, Device, Domain, Invite, Session, StoredCommit, Vault};
+use crate::cbor::{Value, decode, encode};
+use crate::parse::{Entry, Hash, Id};
+use crate::util::Rng;
+
+/// Version of the snapshot layout.
+const SNAPSHOT_VERSION: u64 = 1;
+
+fn b(x: &[u8]) -> Value {
+    Value::bytes(x)
+}
+
+fn u(x: u64) -> Value {
+    Value::Uint(x)
+}
+
+fn opt<T>(x: Option<T>, f: impl FnOnce(T) -> Value) -> Value {
+    x.map(f).unwrap_or(Value::Null)
+}
+
+fn arr(v: Vec<Value>) -> Value {
+    Value::Array(v)
+}
+
+/// An array sorted by encoding, so that snapshots of equal states are equal
+/// bytes regardless of hash-map order.
+fn sorted(mut v: Vec<Value>) -> Value {
+    v.sort_by_cached_key(encode);
+    Value::Array(v)
+}
+
+fn get_arr(v: &Value) -> Option<&[Value]> {
+    v.as_array()
+}
+
+fn at(v: &Value, i: usize) -> Option<&Value> {
+    v.at(i)
+}
+
+fn fx<const N: usize>(v: &Value) -> Option<[u8; N]> {
+    v.as_bytes()?.try_into().ok()
+}
+
+fn ux(v: &Value) -> Option<u64> {
+    v.as_uint()
+}
+
+fn ox<T>(v: &Value, f: impl FnOnce(&Value) -> Option<T>) -> Option<Option<T>> {
+    if v.is_null() { Some(None) } else { f(v).map(Some) }
+}
+
+fn usize_of(v: &Value) -> Option<usize> {
+    usize::try_from(v.as_uint()?).ok()
+}
+
+/// Audit kinds are `&'static str` in the domain; unknown kinds from a newer
+/// snapshot map to a generic marker.
+fn audit_kind(s: &str) -> &'static str {
+    const KINDS: &[&str] = &[
+        "auth.device.fail",
+        "auth.device.ok",
+        "auth.emergency_kit.fail",
+        "auth.emergency_kit.ok",
+        "session.logout",
+        "chain.append",
+        "envelope.update",
+        "rekey",
+        "pairing.create",
+        "quota.exceeded",
+    ];
+    KINDS.iter().find(|k| **k == s).copied().unwrap_or("unknown")
+}
+
+impl Domain {
+    /// Encodes the durable state.
+    pub fn to_snapshot(&self) -> Vec<u8> {
+        let accounts = self
+            .accounts
+            .values()
+            .map(|a| {
+                arr(vec![
+                    b(&a.id),
+                    arr(a.chain.iter().map(|e| e.signed.clone()).collect()),
+                    a.pw_env.clone(),
+                    a.key_env.clone(),
+                    opt(a.recovery_env.clone(), |v| v),
+                    opt(a.k_auth_verifier, |v| b(&v)),
+                    opt(a.recovery_verifier, |v| b(&v)),
+                    arr(a
+                        .devices
+                        .iter()
+                        .map(|(id, d)| {
+                            arr(vec![
+                                b(id),
+                                Value::text(&d.name),
+                                Value::text(&d.platform),
+                                Value::Bool(d.active),
+                                opt(d.last_seen, u),
+                            ])
+                        })
+                        .collect()),
+                    u(a.epoch),
+                    Value::Bool(a.rotation_open),
+                    sorted(a
+                        .grants
+                        .iter()
+                        .map(|(id, (n, v))| arr(vec![b(id), u(*n), v.clone()]))
+                        .collect()),
+                    opt(a.last_rekey.clone(), |v| b(&v)),
+                    arr(a.vaults.iter().map(|v| b(v)).collect()),
+                    u(a.quota_limit),
+                ])
+            })
+            .collect();
+        let vaults = self
+            .vaults
+            .iter()
+            .map(|(id, v)| {
+                arr(vec![
+                    b(id),
+                    b(&v.account),
+                    Value::text(&v.kind),
+                    arr(v
+                        .commits
+                        .iter()
+                        .map(|c| {
+                            arr(vec![
+                                u(c.counter),
+                                b(&c.hash),
+                                c.signed.clone(),
+                                u(c.size as u64),
+                                arr(c
+                                    .ops
+                                    .iter()
+                                    .map(|(i, r, hh)| arr(vec![b(i), u(*r), b(hh)]))
+                                    .collect()),
+                                arr(c.purged.iter().map(|p| b(p)).collect()),
+                                u(c.epoch),
+                            ])
+                        })
+                        .collect()),
+                    u(v.base),
+                    arr(v
+                        .state
+                        .iter()
+                        .map(|(i, (r, hh))| arr(vec![b(i), u(*r), b(hh)]))
+                        .collect()),
+                    sorted(v
+                        .records
+                        .iter()
+                        .map(|(hh, (val, n))| arr(vec![b(hh), val.clone(), u(*n as u64)]))
+                        .collect()),
+                    sorted(v
+                        .by_revision
+                        .iter()
+                        .map(|((i, r), hh)| arr(vec![b(i), u(*r), b(hh)]))
+                        .collect()),
+                    opt(v.create_hash, |x| b(&x)),
+                ])
+            })
+            .collect();
+        let invites = self
+            .invites
+            .iter()
+            .map(|(t, i)| {
+                arr(vec![
+                    b(t),
+                    opt(i.expires, u),
+                    opt(i.consumed, |(hh, a)| arr(vec![b(&hh), b(&a)])),
+                ])
+            })
+            .collect();
+        let sessions = self
+            .sessions
+            .iter()
+            .map(|(hh, s)| arr(vec![b(hh), b(&s.account), b(&s.device), u(s.expires)]))
+            .collect();
+        let audit = self
+            .audit
+            .iter()
+            .flat_map(|(acc, evs)| {
+                evs.iter().map(move |e| {
+                    arr(vec![
+                        b(acc),
+                        u(e.id),
+                        opt(e.device, |d| b(&d)),
+                        Value::text(e.kind),
+                        opt(e.source.clone(), |s| Value::text(&s)),
+                        u(e.time),
+                    ])
+                })
+            })
+            .collect();
+        encode(&arr(vec![
+            u(SNAPSHOT_VERSION),
+            b(&self.pepper),
+            sorted(accounts),
+            sorted(vaults),
+            sorted(invites),
+            sorted(sessions),
+            sorted(audit),
+            u(self.audit_seq),
+        ]))
+    }
+
+    /// `true` if the current state survives a snapshot round trip
+    /// unchanged (self-check for tests of passreachd).
+    pub fn snapshot_round_trips(&self) -> bool {
+        let snap = self.to_snapshot();
+        let mut d = Domain::new(self.settings.clone(), self.rng.clone());
+        d.load_snapshot(&snap).is_some() && d.to_snapshot() == snap
+    }
+
+    /// Restores a snapshot into a fresh domain with `settings`/`rng` taken
+    /// from `self` (the configured, empty domain). `None` if the snapshot is
+    /// malformed.
+    pub fn load_snapshot(&mut self, bytes: &[u8]) -> Option<()> {
+        let root = decode(bytes).ok()?;
+        if ux(at(&root, 0)?)? != SNAPSHOT_VERSION {
+            return None;
+        }
+        let mut d = Domain::new(self.settings.clone(), Rng::from_seed(&[]));
+        d.rng = self.rng.clone();
+        d.pepper = fx(at(&root, 1)?)?;
+        for a in get_arr(at(&root, 2)?)? {
+            let id: Id = fx(at(a, 0)?)?;
+            let chain = get_arr(at(a, 1)?)?
+                .iter()
+                .map(|s| Entry::parse(s).ok())
+                .collect::<Option<Vec<_>>>()?;
+            let mut devices = Vec::new();
+            for dv in get_arr(at(a, 7)?)? {
+                let did: Id = fx(at(dv, 0)?)?;
+                d.device_index.insert(did, id);
+                devices.push((
+                    did,
+                    Device {
+                        name: at(dv, 1)?.as_text()?.to_owned(),
+                        platform: at(dv, 2)?.as_text()?.to_owned(),
+                        active: matches!(at(dv, 3)?, Value::Bool(true)),
+                        last_seen: ox(at(dv, 4)?, ux)?,
+                    },
+                ));
+            }
+            let mut grants = HashMap::new();
+            for g in get_arr(at(a, 10)?)? {
+                grants.insert(fx(at(g, 0)?)?, (ux(at(g, 1)?)?, at(g, 2)?.clone()));
+            }
+            let account = Account {
+                id,
+                chain,
+                pw_env: at(a, 2)?.clone(),
+                key_env: at(a, 3)?.clone(),
+                recovery_env: ox(at(a, 4)?, |v| Some(v.clone()))?,
+                k_auth_verifier: ox(at(a, 5)?, fx)?,
+                recovery_verifier: ox(at(a, 6)?, fx)?,
+                devices,
+                epoch: ux(at(a, 8)?)?,
+                rotation_open: matches!(at(a, 9)?, Value::Bool(true)),
+                grants,
+                last_rekey: ox(at(a, 11)?, |v| v.as_bytes().map(<[u8]>::to_vec))?,
+                vaults: get_arr(at(a, 12)?)?
+                    .iter()
+                    .map(fx)
+                    .collect::<Option<Vec<_>>>()?,
+                quota_limit: ux(at(a, 13)?)?,
+                pairing_creates: HashMap::new(),
+            };
+            d.accounts.insert(id, account);
+        }
+        for v in get_arr(at(&root, 3)?)? {
+            let id: Id = fx(at(v, 0)?)?;
+            let mut commits = Vec::new();
+            for c in get_arr(at(v, 3)?)? {
+                let ops = get_arr(at(c, 4)?)?
+                    .iter()
+                    .map(|o| Some((fx(at(o, 0)?)?, ux(at(o, 1)?)?, fx(at(o, 2)?)?)))
+                    .collect::<Option<Vec<_>>>()?;
+                commits.push(StoredCommit {
+                    counter: ux(at(c, 0)?)?,
+                    hash: fx(at(c, 1)?)?,
+                    signed: at(c, 2)?.clone(),
+                    size: usize_of(at(c, 3)?)?,
+                    ops,
+                    purged: get_arr(at(c, 5)?)?
+                        .iter()
+                        .map(fx)
+                        .collect::<Option<Vec<_>>>()?,
+                    epoch: ux(at(c, 6)?)?,
+                });
+            }
+            let mut state = BTreeMap::new();
+            for s in get_arr(at(v, 5)?)? {
+                state.insert(fx::<16>(at(s, 0)?)?, (ux(at(s, 1)?)?, fx(at(s, 2)?)?));
+            }
+            let mut records = HashMap::new();
+            for r in get_arr(at(v, 6)?)? {
+                records.insert(fx::<32>(at(r, 0)?)?, (at(r, 1)?.clone(), usize_of(at(r, 2)?)?));
+            }
+            let mut by_revision = HashMap::new();
+            for r in get_arr(at(v, 7)?)? {
+                by_revision.insert((fx::<16>(at(r, 0)?)?, ux(at(r, 1)?)?), fx::<32>(at(r, 2)?)?);
+            }
+            d.vaults.insert(
+                id,
+                Vault {
+                    account: fx(at(v, 1)?)?,
+                    kind: at(v, 2)?.as_text()?.to_owned(),
+                    commits,
+                    base: ux(at(v, 4)?)?,
+                    state,
+                    records,
+                    by_revision,
+                    create_hash: ox(at(v, 8)?, fx::<32>)?,
+                },
+            );
+        }
+        for i in get_arr(at(&root, 4)?)? {
+            let consumed = ox(at(i, 2)?, |c| Some((fx::<32>(at(c, 0)?)?, fx::<16>(at(c, 1)?)?)))?;
+            d.invites.insert(
+                fx(at(i, 0)?)?,
+                Invite {
+                    expires: ox(at(i, 1)?, ux)?,
+                    consumed,
+                },
+            );
+        }
+        for s in get_arr(at(&root, 5)?)? {
+            let key: Hash = fx(at(s, 0)?)?;
+            d.sessions.insert(
+                key,
+                Session {
+                    account: fx(at(s, 1)?)?,
+                    device: fx(at(s, 2)?)?,
+                    expires: ux(at(s, 3)?)?,
+                },
+            );
+        }
+        for e in get_arr(at(&root, 6)?)? {
+            let acc: Id = fx(at(e, 0)?)?;
+            d.audit.entry(acc).or_default().push(AuditEvent {
+                id: ux(at(e, 1)?)?,
+                device: ox(at(e, 2)?, fx)?,
+                kind: audit_kind(at(e, 3)?.as_text()?),
+                source: ox(at(e, 4)?, |v| v.as_text().map(str::to_owned))?,
+                time: ux(at(e, 5)?)?,
+            });
+        }
+        for evs in d.audit.values_mut() {
+            evs.sort_by_key(|e| e.id);
+        }
+        d.audit_seq = ux(at(&root, 7)?)?;
+        *self = d;
+        Some(())
+    }
+}
