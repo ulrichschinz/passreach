@@ -10,7 +10,9 @@ use pr_client::{
     SecurityEventKind, TimeoutAction, WasUnlocked,
 };
 
-use crate::{block_on, device, fixture, pw, unlocked};
+use core::pin::pin;
+
+use crate::{block_on, device, fixture, join, pw, still_waiting, unlocked};
 
 #[test]
 fn invitations_are_read_before_anything_is_sent() {
@@ -196,12 +198,20 @@ fn pairing_is_confirmed_on_both_devices() {
         "the existing device sees the name and platform the new one gave"
     );
 
-    let added = block_on(
+    // The approval waits for the new device's decision (ADR 0124): until
+    // it arrives nothing is handed over.
+    let before = block_on(existing.devices().list()).unwrap().len();
+    let mut approve = pin!(
         existing
             .devices()
-            .confirm_pairing(offer.id.clone(), true, pw()),
-    )
-    .unwrap();
+            .confirm_pairing(offer.id.clone(), true, pw())
+    );
+    assert!(still_waiting(approve.as_mut()), "waits for the new device");
+    assert_eq!(block_on(existing.devices().list()).unwrap().len(), before);
+    assert_eq!(new.status().lock, LockState::NoAccount);
+
+    let (added, st) = join(approve, new.onboarding().confirm_pairing(session.id, true));
+    let (added, st) = (added.unwrap(), st.unwrap());
     assert_eq!(added.name, peer.name);
     assert_eq!(added.platform, peer.platform);
     assert!(!added.this_device);
@@ -210,7 +220,6 @@ fn pairing_is_confirmed_on_both_devices() {
     let log = block_on(existing.account().security_log()).unwrap();
     assert_eq!(log[0].kind, SecurityEventKind::DeviceAdded);
 
-    let st = block_on(new.onboarding().confirm_pairing(session.id, true)).unwrap();
     assert!(st.is_unlocked());
     assert_this_device(&*new, &me);
     assert_eq!(st.account.as_ref().unwrap().device_id, added.id);
@@ -246,14 +255,14 @@ fn only_the_master_password_approves_a_pairing() {
     block_on(
         existing
             .account()
-            .set_pin(SecretString::from("482913"), pw()),
+            .set_pin(SecretString::from("48291357"), pw()),
     )
     .unwrap();
     block_on(existing.account().register_platform_key(key(), pw())).unwrap();
     block_on(existing.lock()).unwrap();
     // Someone who knows only the PIN pairs a device of their own.
     assert!(
-        block_on(existing.unlock_with_pin(SecretString::from("482913")))
+        block_on(existing.unlock_with_pin(SecretString::from("48291357")))
             .unwrap()
             .is_unlocked()
     );
@@ -267,7 +276,7 @@ fn only_the_master_password_approves_a_pairing() {
             block_on(existing.devices().confirm_pairing(
                 offer.id.clone(),
                 true,
-                AccessProof::Pin(SecretString::from("482913"))
+                AccessProof::Pin(SecretString::from("48291357"))
             ))
             .unwrap_err(),
             refused,
@@ -302,18 +311,18 @@ fn only_the_master_password_approves_a_pairing() {
     block_on(
         existing
             .account()
-            .confirm_access(AccessProof::Pin(SecretString::from("482913"))),
+            .confirm_access(AccessProof::Pin(SecretString::from("48291357"))),
     )
     .unwrap();
 
     // The master password approves it.
-    let added = block_on(
+    let (added, st) = join(
         existing
             .devices()
             .confirm_pairing(offer.id.clone(), true, pw()),
-    )
-    .unwrap();
-    let st = block_on(new.onboarding().confirm_pairing(session.id, true)).unwrap();
+        new.onboarding().confirm_pairing(session.id, true),
+    );
+    let (added, st) = (added.unwrap(), st.unwrap());
     assert!(st.is_unlocked());
     assert_eq!(st.account.unwrap().device_id, added.id);
 
@@ -341,9 +350,15 @@ fn answer(new: &dyn Client, link: &SecretString) -> Result<PairingSession, Clien
 
 #[test]
 fn a_mismatch_on_either_device_aborts_the_pairing() {
-    // Rejected on the existing device.
-    let existing = unlocked();
-    let new = fixture().fresh();
+    let f = fixture();
+    let existing = f.sample();
+    block_on(existing.unlock_with_password(SecretString::from(f.password()))).unwrap();
+    let before = block_on(existing.devices().list()).unwrap().len();
+
+    // Rejected on the existing device. No message travels to the new
+    // device (`spec/protocol.md` §9.1): it is never handed anything, and
+    // its wait ends with the mailbox, at the latest after ten minutes.
+    let new = f.fresh();
     let offer = block_on(existing.devices().start_pairing()).unwrap();
     let session = answer(&*new, &offer.link).unwrap();
     assert_eq!(
@@ -355,14 +370,17 @@ fn a_mismatch_on_either_device_aborts_the_pairing() {
         .unwrap_err(),
         ClientError::PairingMismatch
     );
+    f.advance(601);
     assert_eq!(
         block_on(new.onboarding().confirm_pairing(session.id, true)).unwrap_err(),
-        ClientError::PairingMismatch
+        ClientError::PairingExpired
     );
     assert_eq!(new.status().lock, LockState::NoAccount);
 
-    // Rejected on the new device first.
-    let new = fixture().fresh();
+    // Rejected on the new device first: its "no" is in the mailbox before
+    // the existing device approves, so the approval aborts without asking
+    // for the proof, and nothing is handed over.
+    let new = f.fresh();
     let offer = block_on(existing.devices().start_pairing()).unwrap();
     let session = answer(&*new, &offer.link).unwrap();
     assert_eq!(
@@ -375,77 +393,135 @@ fn a_mismatch_on_either_device_aborts_the_pairing() {
         "a rejected session is gone"
     );
     assert_eq!(
-        block_on(existing.devices().confirm_pairing(offer.id, true, pw())).unwrap_err(),
+        block_on(existing.devices().confirm_pairing(
+            offer.id,
+            true,
+            AccessProof::Password(SecretString::from("not even checked"))
+        ))
+        .unwrap_err(),
         ClientError::PairingMismatch
     );
+    assert_eq!(block_on(existing.devices().list()).unwrap().len(), before);
 
     // A link answers once; a second device is told to start again.
     let offer = block_on(existing.devices().start_pairing()).unwrap();
-    answer(&*fixture().fresh(), &offer.link).unwrap();
-    assert_eq!(
-        answer(&*fixture().fresh(), &offer.link).unwrap_err(),
-        ClientError::PairingAlreadyAnswered
-    );
+    answer(&*f.fresh(), &offer.link).unwrap();
+    let taken = answer(&*f.fresh(), &offer.link).unwrap_err();
+    assert_eq!(taken, ClientError::PairingAlreadyAnswered);
 }
 
-/// The existing device confirmed first; then the new device says no. The
-/// keys went out with the existing device's confirmation
-/// (`spec/protocol.md` §9.1 step 4), so the pairing is not undone: the
-/// added device stays until it is revoked with a key rotation.
+/// The existing device approved first; then the new device says no. The
+/// hand-over waits for the new device's decision (ADR 0124,
+/// `spec/protocol.md` §9.1 step 3), so the "no" stops it: the existing
+/// device hands nothing over and lists no new device. (Before SCR-08 the
+/// keys left with the approval and a late "no" left a device to revoke.)
 #[test]
-fn a_late_no_on_the_new_device_leaves_a_device_to_revoke_with_rotation() {
+fn a_no_on_the_new_device_after_the_approval_hands_nothing_over() {
     let f = fixture();
     let existing = f.sample();
     block_on(existing.unlock_with_password(SecretString::from(f.password()))).unwrap();
     let new = f.fresh();
+    let before: Vec<_> = block_on(existing.devices().list())
+        .unwrap()
+        .into_iter()
+        .map(|d| d.id)
+        .collect();
+    let log_before = block_on(existing.account().security_log()).unwrap().len();
     let mut events = existing.events();
     let offer = block_on(existing.devices().start_pairing()).unwrap();
     let session = answer(&*new, &offer.link).unwrap();
-    let added = block_on(
+
+    let mut approve = pin!(
+        existing
+            .devices()
+            .confirm_pairing(offer.id.clone(), true, pw())
+    );
+    assert!(still_waiting(approve.as_mut()), "waits for the new device");
+    let (approved, rejected) = join(approve, new.onboarding().confirm_pairing(session.id, false));
+    assert_eq!(approved.unwrap_err(), ClientError::PairingMismatch);
+    assert_eq!(rejected.unwrap_err(), ClientError::PairingMismatch);
+
+    assert_eq!(new.status().lock, LockState::NoAccount);
+    let after: Vec<_> = block_on(existing.devices().list())
+        .unwrap()
+        .into_iter()
+        .map(|d| d.id)
+        .collect();
+    assert_eq!(after, before, "no device entry for the rejected hello");
+    let log = block_on(existing.account().security_log()).unwrap();
+    assert_eq!(log.len(), log_before, "nothing was added: {log:?}");
+    assert!(
+        !std::iter::from_fn(|| events.try_next())
+            .any(|e| matches!(e, ClientEvent::PairingCompleted { .. })),
+        "the pairing did not complete"
+    );
+    assert!(
+        block_on(existing.devices().pairing_status(offer.id)).is_err(),
+        "the pairing is over"
+    );
+}
+
+/// `AlreadySet` on the new device's own decision (`spec/protocol.md`
+/// §9.1 step 3, ADR 0124): someone else who holds the link stored a
+/// different decision first. The new device aborts with
+/// `PairingAlreadyAnswered`, waits for no hand-over, and its text tells
+/// the user to cancel on the existing device. An identical decision is a
+/// repeat, not a conflict.
+#[test]
+fn a_decision_someone_else_stored_first_aborts_the_new_device() {
+    let f = fixture();
+    let existing = f.sample();
+    block_on(existing.unlock_with_password(SecretString::from(f.password()))).unwrap();
+    let before = block_on(existing.devices().list()).unwrap().len();
+
+    // Someone stored "yes"; the user says no here.
+    let new = f.fresh();
+    let offer = block_on(existing.devices().start_pairing()).unwrap();
+    let session = answer(&*new, &offer.link).unwrap();
+    f.foreign_pairing_decision(&offer.link, true);
+    let err = block_on(new.onboarding().confirm_pairing(session.id.clone(), false)).unwrap_err();
+    assert_eq!(err, ClientError::PairingAlreadyAnswered);
+    assert_eq!(err.message().unwrap().id, "pair-taken");
+    assert_eq!(new.status().lock, LockState::NoAccount);
+    assert!(
+        block_on(new.onboarding().confirm_pairing(session.id, true)).is_err(),
+        "the new device dropped the pairing"
+    );
+    // The user cancels on the existing device, as the text says.
+    assert_eq!(
+        block_on(existing.devices().confirm_pairing(offer.id, false, pw())).unwrap_err(),
+        ClientError::PairingMismatch
+    );
+
+    // Someone stored "no"; the user says yes here: abort here, and the
+    // existing device's approval hands nothing over.
+    let new = f.fresh();
+    let offer = block_on(existing.devices().start_pairing()).unwrap();
+    let session = answer(&*new, &offer.link).unwrap();
+    f.foreign_pairing_decision(&offer.link, false);
+    assert_eq!(
+        block_on(new.onboarding().confirm_pairing(session.id, true)).unwrap_err(),
+        ClientError::PairingAlreadyAnswered
+    );
+    assert_eq!(new.status().lock, LockState::NoAccount);
+    assert_eq!(
+        block_on(existing.devices().confirm_pairing(offer.id, true, pw())).unwrap_err(),
+        ClientError::PairingMismatch
+    );
+    assert_eq!(block_on(existing.devices().list()).unwrap().len(), before);
+
+    // The same decision stored before is a repeat: the pairing goes on.
+    let new = f.fresh();
+    let offer = block_on(existing.devices().start_pairing()).unwrap();
+    let session = answer(&*new, &offer.link).unwrap();
+    f.foreign_pairing_decision(&offer.link, true);
+    let (added, st) = join(
         existing
             .devices()
             .confirm_pairing(offer.id.clone(), true, pw()),
-    )
-    .unwrap();
-    assert_eq!(
-        block_on(new.onboarding().confirm_pairing(session.id, false)).unwrap_err(),
-        ClientError::PairingMismatch
+        new.onboarding().confirm_pairing(session.id, true),
     );
-    assert_eq!(new.status().lock, LockState::NoAccount);
-    let rejected = std::iter::from_fn(|| events.try_next()).any(|e| {
-        e == ClientEvent::PairingRejected {
-            id: offer.id.clone(),
-            device_id: added.id.clone(),
-        }
-    });
-    assert!(rejected, "the existing device learns of the rejection");
-    assert!(
-        block_on(existing.devices().list())
-            .unwrap()
-            .iter()
-            .any(|d| d.id == added.id && !d.revoked),
-        "the device is not silently dropped: it may hold the keys"
-    );
-    // Revoking it with "it was unlocked" rotates the keys: a new kit.
-    let proof = || AccessProof::Password(SecretString::from(f.password()));
-    let old_kit = block_on(existing.account().emergency_kit(proof())).unwrap();
-    let outcome = block_on(
-        existing
-            .devices()
-            .revoke(added.id.clone(), WasUnlocked::Yes, proof()),
-    )
-    .unwrap();
-    assert!(outcome.rotation_started);
-    assert!(
-        block_on(existing.account().rotation_state())
-            .unwrap()
-            .is_some()
-    );
-    let new_kit = block_on(existing.account().emergency_kit(proof())).unwrap();
-    assert_ne!(
-        key_of(new_kit.secret_key.expose()),
-        key_of(old_kit.secret_key.expose())
-    );
+    assert_eq!(st.unwrap().account.unwrap().device_id, added.unwrap().id);
 }
 
 #[test]
@@ -756,6 +832,49 @@ fn an_old_recovery_code_does_not_open_the_account_on_a_new_device() {
     assert!(block_on(b.account().has_recovery_code()).unwrap());
 }
 
+/// Every showing of the emergency kit is logged (`spec/protocol.md` §9.4,
+/// ADR 0126): each call that hands the kit out writes one
+/// `EmergencyKitShown` entry, also the kit that setup shows; a refused
+/// proof hands nothing out and writes nothing.
+#[test]
+fn every_showing_of_the_emergency_kit_is_logged() {
+    let f = fixture();
+    let c = f.sample();
+    block_on(c.unlock_with_password(SecretString::from(f.password()))).unwrap();
+    let shown = |c: &dyn Client| {
+        block_on(c.account().security_log())
+            .unwrap()
+            .iter()
+            .filter(|e| e.kind == SecurityEventKind::EmergencyKitShown)
+            .count()
+    };
+    assert_eq!(shown(&*c), 0);
+    block_on(c.account().emergency_kit(pw())).unwrap();
+    let log = block_on(c.account().security_log()).unwrap();
+    assert_eq!(log[0].kind, SecurityEventKind::EmergencyKitShown);
+    assert_eq!(log[0].device_id, c.status().account.unwrap().device_id);
+    assert_eq!(log[0].item_id, None);
+    for refused in [
+        AccessProof::Password(SecretString::from("not the password")),
+        AccessProof::Pin(SecretString::from("13579246")),
+    ] {
+        assert!(block_on(c.account().emergency_kit(refused)).is_err());
+    }
+    assert_eq!(shown(&*c), 1, "a refused proof shows nothing");
+    block_on(c.account().emergency_kit(pw())).unwrap();
+    assert_eq!(shown(&*c), 2, "every showing counts");
+
+    let n = f.fresh();
+    let [valid, ..] = f.invites();
+    block_on(n.onboarding().create_account(
+        valid,
+        SecretString::from("a long enough master password"),
+        device("Work laptop"),
+    ))
+    .unwrap();
+    assert_eq!(shown(&*n), 1, "the kit of the setup is shown too");
+}
+
 /// A kit key without dashes, upper case: kits compare by key.
 fn key_of(kit: &str) -> String {
     kit.replace('-', "").to_ascii_uppercase()
@@ -917,7 +1036,7 @@ fn a_recovery_login_ends_the_suspension_of_quick_unlock() {
     let f = fixture();
     let c = f.sample();
     block_on(c.unlock_with_password(SecretString::from(f.password()))).unwrap();
-    block_on(c.account().set_pin(SecretString::from("135790"), pw())).unwrap();
+    block_on(c.account().set_pin(SecretString::from("13579024"), pw())).unwrap();
     let mut s = block_on(c.settings().get()).unwrap();
     s.timeout_action = TimeoutAction::LockRequirePassword;
     let timeout = u64::from(s.lock_timeout_secs);
@@ -933,50 +1052,173 @@ fn a_recovery_login_ends_the_suspension_of_quick_unlock() {
     .unwrap();
     assert!(block_on(c.account().unlock_methods()).unwrap().pin);
     block_on(c.lock()).unwrap();
-    block_on(c.unlock_with_pin(SecretString::from("135790"))).unwrap();
+    block_on(c.unlock_with_pin(SecretString::from("13579024"))).unwrap();
 }
 
-/// Every attempt at a recovery code counts toward the server's limit for
-/// the account (`spec/api.md` §1.6: 10 per minute, then a pause of up to
-/// 15 minutes): beyond it even the right code gets `RateLimited`.
+/// A recovery login checks the code against the recovery envelope from
+/// bootstrap first: a wrong code fails there, before anything reaches the
+/// identity login, so wrong codes count toward no server limit (the code
+/// is 32 random bytes). On a new device the right code then leads to the
+/// identity login, which counts toward the server's limit for the account
+/// (`spec/api.md` §1.6: 10 per minute, then a pause of up to 15 minutes):
+/// beyond it even the right code gets `RateLimited` (ADR 0125, SCR-08).
 #[test]
-fn recovery_code_attempts_are_rate_limited() {
+fn recovery_logins_on_new_devices_are_rate_limited() {
     let f = fixture();
-    let c = f.sample();
     let attempt = |code: &str| {
-        block_on(c.onboarding().login_with_recovery_code(
-            None,
+        let c = f.fresh();
+        let r = block_on(c.onboarding().login_with_recovery_code(
+            Some(NewDevice {
+                kit: SecretString::from(f.kit()),
+                device: device("Borrowed laptop"),
+            }),
             SecretString::from(code),
             SecretString::from("a brand new master password"),
-        ))
+        ));
+        (r, c.status().lock)
     };
+    for i in 0..12 {
+        let (r, lock) = attempt(&format!("WRONG-{i:05}"));
+        assert_eq!(
+            r.unwrap_err(),
+            ClientError::BadCredentials,
+            "wrong code {i}"
+        );
+        assert_eq!(lock, LockState::NoAccount);
+    }
     let mut answers = Vec::new();
-    for i in 0..30 {
-        let r = attempt(&format!("WRONG-{i:05}"));
+    for _ in 0..30 {
+        let (r, lock) = attempt(f.recovery_code());
         let limited = matches!(r, Err(ClientError::RateLimited { .. }));
-        answers.push(r.unwrap_err());
+        if limited {
+            assert_eq!(lock, LockState::NoAccount);
+        }
+        answers.push(r.map(|s| s.lock));
         if limited {
             break;
         }
     }
     let first_limit = answers
         .iter()
-        .position(|e| matches!(e, ClientError::RateLimited { .. }))
-        .expect("the server limits wrong codes");
-    assert!(first_limit >= 3, "a few typos are allowed: {answers:?}");
+        .position(|a| matches!(a, Err(ClientError::RateLimited { .. })))
+        .expect("the server limits identity logins");
+    assert!(first_limit >= 3, "a few logins are allowed: {answers:?}");
     assert!(
         answers[..first_limit]
             .iter()
-            .all(|e| *e == ClientError::BadCredentials)
+            .all(|a| *a == Ok(LockState::Unlocked))
     );
-    match attempt(f.recovery_code()) {
-        Err(ClientError::RateLimited { retry_after_secs }) => assert!(retry_after_secs > 0),
-        other => panic!("the right code during the pause: {other:?}"),
+    match &answers[first_limit] {
+        Err(ClientError::RateLimited { retry_after_secs }) => assert!(*retry_after_secs > 0),
+        other => panic!("{other:?}"),
     }
-    assert_eq!(c.status().lock, LockState::Locked);
     // After the longest pause the right code works.
     f.advance(15 * 60);
-    assert!(attempt(f.recovery_code()).unwrap().is_unlocked());
+    assert_eq!(
+        attempt(f.recovery_code()).0.unwrap().lock,
+        LockState::Unlocked
+    );
+}
+
+/// Recovery on a device that is already in the account (ADR 0125,
+/// `spec/protocol.md` §4.4). An active device whose keys open under the
+/// recovered URK keeps its `device_id`: it needs no identity login, so the
+/// server sees no attempt and a series of wrong codes does not block the
+/// right one, and no device entry is added. A revoked device enrols anew
+/// and leaves its old id revoked; a device that missed a rotation enrols
+/// anew and revokes its old id, which is still active.
+#[test]
+fn a_recovery_login_on_an_enrolled_device_keeps_its_device_id() {
+    let f = fixture();
+    let new_pw = "a brand new master password";
+    let recover = |c: &dyn Client, code: &str| {
+        block_on(c.onboarding().login_with_recovery_code(
+            None,
+            SecretString::from(code),
+            SecretString::from(new_pw),
+        ))
+    };
+    let ids = |c: &dyn Client| -> Vec<(pr_client::DeviceId, bool)> {
+        block_on(c.devices().list())
+            .unwrap()
+            .into_iter()
+            .map(|d| (d.id, d.revoked))
+            .collect()
+    };
+
+    // Kept id.
+    let c = f.sample();
+    block_on(c.unlock_with_password(SecretString::from(f.password()))).unwrap();
+    let id = c.status().account.unwrap().device_id;
+    let before = ids(&*c);
+    block_on(c.lock()).unwrap();
+    for i in 0..12 {
+        assert_eq!(
+            recover(&*c, &format!("WRONG-{i:05}")).unwrap_err(),
+            ClientError::BadCredentials,
+            "wrong code {i}: checked here, not counted by the server"
+        );
+    }
+    let st = recover(&*c, f.recovery_code()).unwrap();
+    assert!(st.is_unlocked());
+    assert_eq!(st.account.unwrap().device_id, id);
+    assert_eq!(ids(&*c), before, "no device entry added");
+    // No identity login, so more logins than the server's limit for
+    // identity logins in one minute all work.
+    for i in 0..12 {
+        block_on(c.lock()).unwrap();
+        let st = recover(&*c, f.recovery_code()).unwrap_or_else(|e| panic!("login {i}: {e:?}"));
+        assert_eq!(st.account.unwrap().device_id, id);
+    }
+
+    // A revoked device enrols anew; its old id stays revoked, once.
+    let x = f.fresh();
+    block_on(x.onboarding().login_with_recovery_code(
+        Some(NewDevice {
+            kit: SecretString::from(f.kit()),
+            device: device("Phone X"),
+        }),
+        SecretString::from(f.recovery_code()),
+        SecretString::from(new_pw),
+    ))
+    .unwrap();
+    let x_old = x.status().account.unwrap().device_id;
+    block_on(x.lock()).unwrap();
+    let proof = || AccessProof::Password(SecretString::from(new_pw));
+    block_on(c.devices().revoke(x_old.clone(), WasUnlocked::No, proof())).unwrap();
+    let st = recover(&*x, f.recovery_code()).unwrap();
+    let x_new = st.account.unwrap().device_id;
+    assert_ne!(x_new, x_old, "a revoked id is never re-added");
+    let seen = ids(&*x);
+    assert_eq!(
+        seen.iter().filter(|(d, _)| *d == x_old).collect::<Vec<_>>(),
+        [&(x_old.clone(), true)]
+    );
+    assert_eq!(
+        seen.iter().filter(|(d, _)| *d == x_new).collect::<Vec<_>>(),
+        [&(x_new.clone(), false)]
+    );
+
+    // A device that missed a rotation enrols anew and revokes its old id,
+    // which the rotation kept active.
+    let y = f.fresh();
+    block_on(y.onboarding().login_with_emergency_kit(
+        SecretString::from(f.kit()),
+        SecretString::from(new_pw),
+        device("Phone Y"),
+    ))
+    .unwrap();
+    let y_old = y.status().account.unwrap().device_id;
+    block_on(y.lock()).unwrap();
+    block_on(c.account().rotate_keys(proof())).unwrap();
+    let code = block_on(c.account().create_recovery_code(proof())).unwrap();
+    let st = recover(&*y, code.expose()).unwrap();
+    let y_new = st.account.unwrap().device_id;
+    assert_ne!(y_new, y_old);
+    for list in [ids(&*y), ids(&*c)] {
+        assert!(list.contains(&(y_old.clone(), true)), "{list:?}");
+        assert!(list.contains(&(y_new.clone(), false)), "{list:?}");
+    }
 }
 
 /// A kit login on a new device opens the password envelope the server

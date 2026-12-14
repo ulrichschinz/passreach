@@ -226,10 +226,16 @@ fn check_password(pw: &SecretString) -> ClientResult<()> {
 /// PIN rule of `08` §10.1: at least 6 digits, or one word (here, a rule
 /// the spec leaves open and the fake invents: at least four letters, no
 /// spaces; ADR 0576).
+/// `spec/protocol.md` §11.2 (SCR-08): at least 8 digits, or a passphrase
+/// of at least 4 words of letters, separated by single spaces or hyphens.
 fn check_pin(pin: &str) -> ClientResult<()> {
-    let digits = pin.len() >= 6 && pin.bytes().all(|b| b.is_ascii_digit());
-    let word = pin.chars().count() >= 4 && pin.chars().all(char::is_alphabetic);
-    if digits || word {
+    let digits = pin.len() >= 8 && pin.bytes().all(|b| b.is_ascii_digit());
+    let words: Vec<&str> = pin.split([' ', '-']).collect();
+    let passphrase = words.len() >= 4
+        && words
+            .iter()
+            .all(|w| !w.is_empty() && w.chars().all(char::is_alphabetic));
+    if digits || passphrase {
         Ok(())
     } else {
         Err(ClientError::invalid("pin", InvalidReason::OutOfRange))
@@ -429,6 +435,10 @@ fn enroll(s: &mut State) {
                 revoked: false,
             }),
     );
+    // A device that enrols again (recovery after a revocation or a missed
+    // rotation, ADR 0125) already lists the others: each id once.
+    let mut seen = std::collections::BTreeSet::new();
+    devices.retain(|d| seen.insert(d.id.clone()));
     s.devices = devices;
 }
 
@@ -466,6 +476,7 @@ fn rotate(s: &mut State) {
     let (old, _) = current_kit(s);
     let new = new_kit_key(s);
     s.server.rotate(&account, &old, new, s.now);
+    s.urk_epoch = s.server.rotations(&account);
     s.kit_shown = None;
     s.log(SecurityEventKind::KeysRotated);
 }
@@ -515,6 +526,8 @@ impl Onboarding for FakeClient {
             s.kit_created_at = s.now;
             s.do_unlock();
             s.kit_confirmed = false;
+            // Setup shows this kit (`spec/protocol.md` §9.4).
+            s.log(SecurityEventKind::EmergencyKitShown);
             let account_id = s
                 .account
                 .as_ref()
@@ -623,9 +636,16 @@ impl Onboarding for FakeClient {
                     .push(ClientEvent::PairingCompleted { id: id.clone() });
                 return Ok(None);
             }
+            // `PUT /v1/pairing/{id}/confirm` (ADR 0124): the decision goes
+            // into the mailbox before anything else. `AlreadySet` means
+            // someone else holding the link decided first: abort, wait
+            // for nothing.
+            if let Err(e) = relay::decide(&pairing.secret, matches, s.now) {
+                s.pairing = None;
+                return Err(e);
+            }
             if !matches {
                 s.pairing = None;
-                relay::reject_by_new_device(&pairing.secret);
                 return Err(ClientError::PairingMismatch);
             }
             Ok(Some(pairing))
@@ -713,16 +733,38 @@ impl Onboarding for FakeClient {
             check_server(s)?;
             let from_genesis = s.lock == LockState::NoAccount;
             bootstrap(s, from_genesis)?;
-            // `auth/identity-challenge` and `auth/identity`: every attempt
-            // counts toward the account's limit, right or wrong.
-            s.server.identity_attempt(&account, s.now)?;
-            // The envelope and verifier the server holds now.
+            // The code opens the recovery envelope from bootstrap here, or
+            // not: a wrong code never reaches the server (`spec/protocol.md`
+            // §4.4). The envelope is the one the server holds now.
             if valid_recovery_code(s, &account).as_deref() != Some(code.expose().trim()) {
                 return Err(ClientError::BadCredentials);
             }
-            if let (Some(n), LockState::NoAccount) = (&new_device, s.lock) {
-                s.install_account(new_password.expose(), true, &n.device);
-                enroll(s);
+            match (&new_device, s.lock) {
+                (Some(n), LockState::NoAccount) => {
+                    // `auth/identity-challenge` and `auth/identity`: they
+                    // count toward the account's limit.
+                    s.server.identity_attempt(&account, s.now)?;
+                    s.install_account(new_password.expose(), true, &n.device);
+                    enroll(s);
+                }
+                _ => {
+                    // ADR 0125: an active device whose keys open under the
+                    // recovered URK keeps its id and signs in with its own
+                    // device key; otherwise it enrols anew and revokes its
+                    // old id if that is still active.
+                    let old = s.account.as_ref().map(|a| a.device_id.clone());
+                    let keeps_id = old.as_ref().is_some_and(|id| !s.server.is_revoked(id))
+                        && s.urk_epoch == s.server.rotations(&account);
+                    if !keeps_id {
+                        s.server.identity_attempt(&account, s.now)?;
+                        enroll(s);
+                        if let Some(old) = old.filter(|id| !s.server.is_revoked(id)) {
+                            s.server.revoke(&old);
+                            s.log(SecurityEventKind::DeviceRevoked);
+                        }
+                        sync_devices(s);
+                    }
+                }
             }
             // `PUT /v1/account/envelope`: the new password opens the
             // account from now on, also in a kit login elsewhere.
@@ -751,11 +793,19 @@ impl core::future::Future for PairingWait<'_> {
         cx: &mut core::task::Context<'_>,
     ) -> core::task::Poll<Self::Output> {
         use core::task::Poll;
+        let now = self.client.run(false, |s| Ok(s.now)).unwrap_or(u64::MAX);
         let answer = {
             let mut boxes = relay::mailboxes();
             let Some(m) = boxes.get_mut(&self.pairing.secret) else {
                 return Poll::Ready(Err(ClientError::PairingExpired));
             };
+            if now >= m.expires_at {
+                boxes.remove(&self.pairing.secret);
+                return Poll::Ready(self.client.run(false, |s| {
+                    s.pairing = None;
+                    Err(ClientError::PairingExpired)
+                }));
+            }
             match std::mem::replace(&mut m.answer, relay::Answer::Pending) {
                 relay::Answer::Pending => {
                     m.waker = Some(cx.waker().clone());
@@ -781,7 +831,9 @@ impl core::future::Future for PairingWait<'_> {
                     s.events.push(ClientEvent::PairingCompleted { id });
                     Ok(s.status())
                 }
-                _ => Err(ClientError::PairingMismatch),
+                // A rejection on the existing device sends nothing; the
+                // real wait ends with the mailbox (ADR 0577).
+                _ => Err(ClientError::PairingExpired),
             }
         });
         Poll::Ready(result)
@@ -824,6 +876,8 @@ pub(crate) fn simulate_hello(s: &mut State, id: &PairingId) -> ClientResult<()> 
             name: "Phone (new)".to_owned(),
             platform: DevicePlatform::Android,
         });
+        // It accepts the safety number at once (ADR 0124).
+        m.decision = Some(true);
     }
     s.events.push(ClientEvent::PairingReady { id: id.clone() });
     Ok(())
@@ -841,6 +895,109 @@ fn own_pairing(s: &mut State, id: &PairingId) -> ClientResult<Pairing> {
         return Err(ClientError::PairingExpired);
     }
     Ok(p)
+}
+
+/// Ends a pairing started here without a hand-over: the new device's
+/// wait ends, this device forgets the pairing.
+fn abort_pairing(s: &mut State, p: &Pairing) -> ClientError {
+    if let Some(m) = relay::mailboxes().get_mut(&p.secret) {
+        m.answer = relay::Answer::Rejected;
+        if let Some(w) = m.waker.take() {
+            w.wake();
+        }
+    }
+    s.pairing = None;
+    ClientError::PairingMismatch
+}
+
+/// The hand-over after both approvals (`spec/protocol.md` §9.1 step 4):
+/// the new device's state goes into the mailbox and the device is added.
+fn hand_over(s: &mut State, m: &mut relay::Mailbox, hello: &relay::Hello) -> ClientResult<Device> {
+    let device = Device {
+        id: hello.device_id.clone(),
+        name: hello.name.clone(),
+        platform: hello.platform,
+        last_seen: Some(s.now),
+        this_device: false,
+        revoked: false,
+    };
+    let account = s.account.clone().ok_or(ClientError::NoAccount)?;
+    s.devices.push(device.clone());
+    let mut devices = s.devices.clone();
+    for d in &mut devices {
+        d.this_device = d.id == hello.device_id;
+    }
+    m.answer = relay::Answer::Accepted(Box::new(relay::Handover {
+        password: s.password.clone(),
+        account,
+        items: s.items.clone(),
+        settings: s.settings.clone(),
+        devices,
+        account_key: s.account_key.clone(),
+        kit_created_at: s.kit_created_at,
+    }));
+    if let Some(w) = m.waker.take() {
+        w.wake();
+    }
+    s.pairing = None;
+    s.log(SecurityEventKind::DeviceAdded);
+    s.events.push(ClientEvent::PairingCompleted {
+        id: m.pairing_id.clone(),
+    });
+    Ok(device)
+}
+
+/// The existing device after its approval, waiting for the new device's
+/// decision (ADR 0124, `spec/protocol.md` §9.1 step 3).
+struct DecisionWait<'a> {
+    client: &'a FakeClient,
+    pairing: Pairing,
+}
+
+impl core::future::Future for DecisionWait<'_> {
+    type Output = ClientResult<Device>;
+
+    fn poll(
+        self: core::pin::Pin<&mut Self>,
+        cx: &mut core::task::Context<'_>,
+    ) -> core::task::Poll<Self::Output> {
+        use core::task::Poll;
+        let p = self.pairing.clone();
+        let waker = cx.waker().clone();
+        let result = self.client.run(false, move |s| {
+            // Locked meanwhile, or another pairing started: this one is
+            // gone.
+            if s.pairing.as_ref().map(|q| &q.secret) != Some(&p.secret) {
+                return Ok(Some(Err(ClientError::PairingExpired)));
+            }
+            if s.now >= p.expires_at {
+                s.pairing = None;
+                relay::drop_mailbox(&p.secret);
+                return Ok(Some(Err(ClientError::PairingExpired)));
+            }
+            let mut boxes = relay::mailboxes();
+            let Some(m) = boxes.get_mut(&p.secret) else {
+                s.pairing = None;
+                return Ok(Some(Err(ClientError::PairingExpired)));
+            };
+            match (m.decision, m.hello.clone()) {
+                (Some(true), Some(hello)) => Ok(Some(hand_over(s, m, &hello))),
+                (Some(_), _) => {
+                    drop(boxes);
+                    Ok(Some(Err(abort_pairing(s, &p))))
+                }
+                (None, _) => {
+                    m.existing_waker = Some(waker);
+                    Ok(None)
+                }
+            }
+        });
+        match result {
+            Ok(Some(done)) => Poll::Ready(done),
+            Ok(None) => Poll::Pending,
+            Err(e) => Poll::Ready(Err(e)),
+        }
+    }
 }
 
 impl Account for FakeClient {
@@ -1008,6 +1165,7 @@ impl Account for FakeClient {
             s.verify_password(&proof)?;
             let (key, created_at) = current_kit(s);
             s.kit_shown = Some(normalise(&key));
+            s.log(SecurityEventKind::EmergencyKitShown);
             let account_id = s
                 .account
                 .as_ref()
@@ -1232,10 +1390,11 @@ impl Devices for FakeClient {
                     expires_at,
                     safety_number: relay::safety_number(&secret),
                     hello: None,
-                    new_rejected: false,
+                    decision: None,
                     answer: relay::Answer::Pending,
                     existing: hub,
                     waker: None,
+                    existing_waker: None,
                 },
             );
             Ok(PairingOffer {
@@ -1272,63 +1431,36 @@ impl Devices for FakeClient {
         matches: bool,
         proof: AccessProof,
     ) -> ApiFuture<'_, Device> {
-        self.op(move |s| {
+        let step = self.run(true, move |s| {
             s.need_unlocked()?;
             let p = own_pairing(s, &id)?;
-            let mut boxes = relay::mailboxes();
-            let m = boxes
-                .get_mut(&p.secret)
-                .ok_or(ClientError::not_found(NotFoundKind::Pairing))?;
-            let Some(hello) = m.hello.clone() else {
-                return Err(ClientError::InvalidState {
-                    reason: "the new device has not answered yet".into(),
-                });
-            };
-            if !matches || m.new_rejected {
-                m.answer = relay::Answer::Rejected;
-                if let Some(w) = m.waker.take() {
-                    w.wake();
+            let decision = {
+                let boxes = relay::mailboxes();
+                let m = boxes
+                    .get(&p.secret)
+                    .ok_or(ClientError::not_found(NotFoundKind::Pairing))?;
+                if m.hello.is_none() {
+                    return Err(ClientError::InvalidState {
+                        reason: "the new device has not answered yet".into(),
+                    });
                 }
-                drop(boxes);
-                s.pairing = None;
-                return Err(ClientError::PairingMismatch);
+                m.decision
+            };
+            if !matches || decision == Some(false) {
+                return Err(abort_pairing(s, &p));
             }
             // The hand-over gives URK and ASK: only the master password
             // approves it (ADR 0572). A refusal leaves the pairing open.
             s.verify_password(&proof)?;
-
-            let device = Device {
-                id: hello.device_id.clone(),
-                name: hello.name.clone(),
-                platform: hello.platform,
-                last_seen: Some(s.now),
-                this_device: false,
-                revoked: false,
-            };
-            s.devices.push(device.clone());
-            let mut devices = s.devices.clone();
-            for d in &mut devices {
-                d.this_device = d.id == hello.device_id;
-            }
-            let account = s.account.clone().ok_or(ClientError::NoAccount)?;
-            m.answer = relay::Answer::Accepted(Box::new(relay::Handover {
-                password: s.password.clone(),
-                account,
-                items: s.items.clone(),
-                settings: s.settings.clone(),
-                devices,
-                account_key: s.account_key.clone(),
-                kit_created_at: s.kit_created_at,
-            }));
-            if let Some(w) = m.waker.take() {
-                w.wake();
-            }
-            drop(boxes);
-            s.pairing = None;
-            s.log(SecurityEventKind::DeviceAdded);
-            s.events.push(ClientEvent::PairingCompleted { id });
-            Ok(device)
-        })
+            Ok(p)
+        });
+        match step {
+            Ok(pairing) => Box::pin(DecisionWait {
+                client: self,
+                pairing,
+            }),
+            Err(e) => Box::pin(core::future::ready(Err(e))),
+        }
     }
 
     fn revoke(

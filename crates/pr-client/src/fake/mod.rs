@@ -161,6 +161,10 @@ pub(crate) struct State {
     /// A snapshot load left commits between the old and the new head
     /// that this device does not hold (`spec/protocol.md` §6.9).
     pub snapshot_gap: bool,
+    /// The account's key rotations this device took part in or caught up
+    /// with at its last unlock: fewer than the server's means its device
+    /// keys do not open under the current URK (ADR 0125).
+    pub urk_epoch: usize,
 }
 
 impl State {
@@ -213,6 +217,7 @@ impl State {
             server: FakeServer::new(),
             token_epoch: 0,
             snapshot_gap: false,
+            urk_epoch: 0,
         }
     }
 
@@ -393,6 +398,7 @@ impl State {
     }
 
     pub fn do_unlock(&mut self) {
+        self.urk_epoch = self.server.rotations(&server::normalise(&self.account_key));
         self.lock = LockState::Unlocked;
         self.failed_attempts = 0;
         self.pin_failures = 0;
@@ -558,7 +564,7 @@ impl FakeClient {
     /// The master password of the sample account.
     pub const PASSWORD: &'static str = "correct horse battery staple";
     /// The PIN [`FakeClient::with_pin`] sets up.
-    pub const PIN: &'static str = "246810";
+    pub const PIN: &'static str = "24681357";
     /// The minimum length of a master password (ADR 0576).
     pub const MIN_PASSWORD_LEN: u32 = 12;
     /// The sample server's endpoints, in order (failover).
@@ -781,6 +787,23 @@ impl FakeClient {
     /// "Phone (new)" answers at once.
     pub fn simulate_new_device(&self, id: &PairingId) {
         let _ = self.run(false, |s| account::simulate_hello(s, id));
+    }
+
+    /// Plays someone else who holds the pairing `link`: stores a decision
+    /// on the safety number in its mailbox, as a raw
+    /// `PUT /v1/pairing/{id}/confirm` with a valid MAC would (ADR 0124).
+    /// The contract suite uses it for `AlreadySet` on the new device's
+    /// own decision. Errors as the server's: `InvalidInput` for a link
+    /// that is not a pairing link, `PairingExpired` for an unknown
+    /// mailbox, `InvalidState` before a hello, `PairingAlreadyAnswered`
+    /// for a different stored decision. The mailbox's expiry is not
+    /// checked here (the hook has no clock).
+    pub fn foreign_pairing_decision(link: &str, accept: bool) -> ClientResult<()> {
+        let secret = relay::secret_of(link).ok_or(ClientError::invalid(
+            "link",
+            crate::InvalidReason::Malformed,
+        ))?;
+        relay::decide(&secret, accept, 0)
     }
 
     /// The sample vault of `seed` as neutral JSON, the content of

@@ -17,7 +17,7 @@ use crate::fake::data::ItemRecord;
 use crate::fake::events::HubHandle;
 use crate::platform::splitmix64;
 use crate::{
-    AccountInfo, ClientEvent, Device, DeviceId, DevicePlatform, ItemId, PairingId, Settings,
+    AccountInfo, ClientError, Device, DeviceId, DevicePlatform, ItemId, PairingId, Settings,
 };
 
 /// What the new device puts into the mailbox (`PairingHello`).
@@ -44,6 +44,9 @@ pub(crate) struct Handover {
 pub(crate) enum Answer {
     Pending,
     Accepted(Box<Handover>),
+    /// The existing device rejected. The real protocol carries no such
+    /// message; the new device's wait ends with the mailbox. The fake ends
+    /// it at once (ADR 0577).
     Rejected,
 }
 
@@ -52,11 +55,30 @@ pub(crate) struct Mailbox {
     pub expires_at: u64,
     pub safety_number: String,
     pub hello: Option<Hello>,
-    /// The new device rejected the safety number.
-    pub new_rejected: bool,
+    /// The stored decision on the safety number (`PairingConfirm`,
+    /// ADR 0124): `Some(accept)` once one is stored. The fake's MAC is
+    /// right by construction, so two decisions are identical exactly when
+    /// they agree.
+    pub decision: Option<bool>,
+    /// What the existing device left for the new device.
     pub answer: Answer,
     pub existing: HubHandle,
+    /// The new device waiting for the hand-over.
     pub waker: Option<Waker>,
+    /// The existing device waiting for the decision.
+    pub existing_waker: Option<Waker>,
+}
+
+impl Mailbox {
+    /// Wakes both waiting devices.
+    pub fn wake_all(&mut self) {
+        for w in [self.waker.take(), self.existing_waker.take()]
+            .into_iter()
+            .flatten()
+        {
+            w.wake();
+        }
+    }
 }
 
 static MAILBOXES: Mutex<BTreeMap<String, Mailbox>> = Mutex::new(BTreeMap::new());
@@ -129,36 +151,41 @@ pub(crate) fn safety_number(secret: &str) -> String {
         .join(" ")
 }
 
-/// The new device rejected the safety number. Before the existing device
-/// confirmed, its confirmation then fails with `PairingMismatch`. After
-/// it, the existing device has already handed over URK and ASK to the
-/// holder of the hello (`spec/protocol.md` §9.1 step 4): it learns of the
-/// rejection ([`ClientEvent::PairingRejected`]) and keeps the device in
-/// its list, because removing it would not take the keys back.
-pub(crate) fn reject_by_new_device(secret: &str) {
+/// Stores a decision on the safety number in the mailbox of `secret`
+/// (`PUT /v1/pairing/{id}/confirm`, `spec/api.md` §2.3) and wakes the
+/// existing device. Errors as the server's: no mailbox or an expired one
+/// (`NotFound`/`Expired`: `PairingExpired`), no hello yet (`BadRequest`:
+/// `InvalidState`), a different decision already stored (`AlreadySet`:
+/// `PairingAlreadyAnswered`); the same decision again is a repeat.
+pub(crate) fn decide(secret: &str, accept: bool, now: u64) -> Result<(), ClientError> {
     let mut boxes = mailboxes();
-    let Some(m) = boxes.get_mut(secret) else {
-        return;
-    };
-    m.new_rejected = true;
-    if matches!(m.answer, Answer::Accepted(_))
-        && let Some(hello) = &m.hello
-    {
-        m.existing.publish(vec![ClientEvent::PairingRejected {
-            id: m.pairing_id.clone(),
-            device_id: hello.device_id.clone(),
-        }]);
-        boxes.remove(secret);
+    let m = boxes
+        .get_mut(secret)
+        .filter(|m| now < m.expires_at)
+        .ok_or(ClientError::PairingExpired)?;
+    if m.hello.is_none() {
+        return Err(ClientError::InvalidState {
+            reason: "the decision answers a hello; there is none yet".into(),
+        });
+    }
+    match m.decision {
+        Some(stored) if stored != accept => Err(ClientError::PairingAlreadyAnswered),
+        Some(_) => Ok(()),
+        None => {
+            m.decision = Some(accept);
+            if let Some(w) = m.existing_waker.take() {
+                w.wake();
+            }
+            Ok(())
+        }
     }
 }
 
-/// Removes a mailbox and wakes a new device waiting on it (it then fails
+/// Removes a mailbox and wakes the devices waiting on it (they then fail
 /// with `PairingExpired`).
 pub(crate) fn drop_mailbox(secret: &str) {
-    if let Some(mut m) = mailboxes().remove(secret)
-        && let Some(w) = m.waker.take()
-    {
-        w.wake();
+    if let Some(mut m) = mailboxes().remove(secret) {
+        m.wake_all();
     }
 }
 

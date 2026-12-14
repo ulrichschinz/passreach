@@ -161,14 +161,24 @@ wire! {
         InviteInvalid,
         /// The invitation was already used.
         InviteUsed,
-        /// The pairing was aborted because the safety numbers differ.
+        /// The pairing was aborted because the safety numbers differ: this
+        /// device's user said so (`matches = false`), or, after this
+        /// device's `true`, the other device's user did (on the existing
+        /// device: the new device's decision, ADR 0124). Nothing was
+        /// handed over. Its message is the text for the second case; after
+        /// its own "no" the UI shows its own help instead.
         PairingMismatch,
         /// The pairing session expired (10 minutes), or the existing device
-        /// locked and dropped it.
+        /// locked and dropped it. On the new device also the end of a
+        /// pairing the existing device rejected: no message travels that
+        /// way (`spec/protocol.md` §9.1).
         PairingExpired,
-        /// Another device already answered this pairing link
-        /// (`AlreadySet`, `spec/errors.md` §1): abort and start again on
-        /// the existing device.
+        /// Someone else used this pairing link (`AlreadySet`,
+        /// `spec/errors.md` §1): another hello was stored first, or a
+        /// different decision on the safety number
+        /// (`spec/protocol.md` §9.1 step 3). The new device aborts and
+        /// waits for nothing; the user must cancel the pairing on the
+        /// existing device and start again.
         PairingAlreadyAnswered,
         /// The function is not available in this build or phase.
         Unsupported {
@@ -434,7 +444,8 @@ impl ClientError {
             Self::SessionExpired => m("diag-login-expired"),
             Self::DeviceRevoked => m("diag-login-revoked"),
             Self::InviteInvalid => m("setup-server-link-unusable"),
-            Self::PairingMismatch => m("pair-mismatch-help"),
+            Self::PairingMismatch => m("pair-rejected"),
+            Self::PairingAlreadyAnswered => m("pair-taken"),
             Self::NoAccount
             | Self::AccountExists
             | Self::PlatformKeyUnavailable
@@ -446,7 +457,6 @@ impl ClientError {
             | Self::KdfTooWeak
             | Self::InviteUsed
             | Self::PairingExpired
-            | Self::PairingAlreadyAnswered
             | Self::WrongFilePassword
             | Self::BadCredentials
             | Self::QuotaExceeded

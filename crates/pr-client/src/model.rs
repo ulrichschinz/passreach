@@ -737,6 +737,11 @@ wire! {
         SecretRevealed,
         /// An attachment was opened ([`crate::Vault::attachment`]).
         AttachmentOpened,
+        /// The emergency kit was handed out to be shown, printed or
+        /// exported ([`crate::Account::emergency_kit`],
+        /// [`crate::Onboarding::create_account`]; `spec/protocol.md` §9.4,
+        /// ADR 0126).
+        EmergencyKitShown,
     }
 }
 
@@ -1162,20 +1167,6 @@ wire! {
         PairingCompleted {
             /// The pairing.
             id: PairingId,
-        },
-        /// Existing device: the new device rejected the safety number after
-        /// this device had confirmed and handed over URK and ASK
-        /// (`spec/protocol.md` §9.1 step 4). Whoever sent the hello this
-        /// device confirmed may hold the keys, so the device added for it
-        /// stays in [`crate::Devices::list`]: removing it alone would not
-        /// stop it (`docs/02` residual risk 9). The UI leads to
-        /// [`crate::Devices::revoke`] with [`WasUnlocked::Yes`], which
-        /// rotates the keys.
-        PairingRejected {
-            /// The pairing.
-            id: PairingId,
-            /// The device that had been added for it.
-            device_id: DeviceId,
         },
     }
 }
