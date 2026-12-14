@@ -147,6 +147,10 @@ a caller that sends nothing more is below the limit again. **Lock-out:** the fir
 of a pair locks it for 60 s; each further excess while the level is above zero doubles the
 lock-out, up to 15 min. Requests during a lock-out get `429`, count, but do not lengthen
 it; the level returns to zero after 15 minutes without a request over the pair's limit.
+A request during a lock-out **is** a request over the limit for this purpose: it does
+not lengthen the running lock-out, but it moves the start of those 15 minutes, so the
+level returns to zero only 15 minutes after the last request that was over the limit or
+fell into a lock-out (SCR-08).
 
 **Sharing a source alone does not let anyone lock a device out (SCR-03 fix rounds 2
 and 3).** Many devices can share one source (a subnet router, one host, a reverse proxy).
