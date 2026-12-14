@@ -35,11 +35,9 @@ retries C-06's.
   record reaches the epoch.
 - A commit holds at most 500 records and about 7 MiB of record bytes; the
   rest goes into following commits.
-- **Not in pr-vault:** the account-vault singleton rule of §6.1 (merge a
-  change to a purged `VaultKeysBody`/`ContactBody`/`AccountSettingsBody`
-  into the item of the same kind, deduplicate two copies). Which vault is
-  the account vault and its kinds are C-07's knowledge; pr-vault offers
-  `merge_content` for it. Recorded as open for C-06/C-07.
+- **Amended by ADR 0627:** an early purge keeps the item's last revisions
+  restorable (`Replica::rescued`), and the account-vault singleton rule of
+  §6.1 is implemented in replicas made with `Replica::account_vault`.
 
 ## Consequences
 - The convergence property test runs three replicas against an honest

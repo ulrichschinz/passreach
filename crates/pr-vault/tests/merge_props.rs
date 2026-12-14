@@ -122,10 +122,55 @@ struct Facts {
 
 const SETS: [u64; 5] = [5, 6, 15, 17, 18];
 
+/// `body` with every explicit default written as absent (SCR-08:
+/// "Defaults: writers omit them"; an absent key and its default are the
+/// same value).
+fn normal(body: &ItemBody) -> ItemBody {
+    fn list<T>(v: &mut Option<Vec<T>>) {
+        if v.as_ref().is_some_and(Vec::is_empty) {
+            *v = None;
+        }
+    }
+    let mut b = body.clone();
+    list(&mut b.fields);
+    list(&mut b.uris);
+    list(&mut b.tags);
+    list(&mut b.password_history);
+    list(&mut b.attachments);
+    list(&mut b.app_links);
+    list(&mut b.passkeys);
+    list(&mut b.conflicts);
+    if b.notes.as_ref().is_some_and(|n| n.expose().is_empty()) {
+        b.notes = None;
+    }
+    for flag in [&mut b.favorite, &mut b.reprompt, &mut b.archived] {
+        if *flag == Some(false) {
+            *flag = None;
+        }
+    }
+    if b.trashed_at == Some(None) {
+        b.trashed_at = None;
+    }
+    if b.sigil_override == Some(None) {
+        b.sigil_override = None;
+    }
+    for f in b.fields.iter_mut().flatten() {
+        if f.section == Some(None) {
+            f.section = None;
+        }
+    }
+    for u in b.uris.iter_mut().flatten() {
+        if u.match_mode == Some(UriMatch::Known(MatchMode::Host)) {
+            u.match_mode = None;
+        }
+    }
+    b
+}
+
 fn facts(body: &ItemBody) -> Facts {
     let mut f = Facts::default();
     let k = |n: u64| n.to_be_bytes().to_vec();
-    for (key, v) in map_of(&body.encode().unwrap()) {
+    for (key, v) in map_of(&normal(body).encode().unwrap()) {
         match key {
             1 | 10 | 11 | 12 => {}
             4 => {
@@ -440,7 +485,9 @@ proptest! {
         let base = known.then_some(&b);
         for x in [&l, &r] {
             let m = mrg(base, x, x);
-            prop_assert_eq!(&m.body, x);
+            prop_assert_eq!(normal(&m.body), normal(x));
+            // The merge writes no explicit default.
+            prop_assert_eq!(&normal(&m.body), &m.body);
             prop_assert_eq!(m.conflicts_added, 0);
         }
         let m = mrg(base, &l, &r);

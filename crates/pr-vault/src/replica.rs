@@ -23,9 +23,9 @@ use pr_format::{Hash32, Id16, ItemBody, Record, RecordKind, SecretString};
 
 use crate::commit::{Author, BuiltCommit, Changes, build_commit};
 use crate::error::{BuildError, Damage, MergeError, OpenError};
-use crate::merge::{ContentSide, merge_content};
+use crate::merge::{ContentSide, merge_content, same_content};
 use crate::record::{Keyring, RecordContent, RecordMeta, VaultKeys, open_record, seal_record};
-use crate::state::VaultState;
+use crate::state::{VaultState, record_hash};
 use crate::verify::{CommitInfo, PageOutcome};
 
 /// A tombstone may be purged 180 days after the commit that created it
@@ -103,6 +103,28 @@ impl LocalItem {
     }
 }
 
+/// The last opened revisions of an item that a commit purged although it
+/// was live or a tombstone younger than 180 days (an author error, ADR
+/// 0627). Kept until the user restores ([`Replica::restore_rescued`]) or
+/// discards ([`Replica::discard_rescued`]) it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RescuedItem {
+    /// The device whose commit purged the item.
+    pub purged_by: Id16,
+    /// Time of that commit.
+    pub purged_at: u64,
+    /// The last opened revisions, oldest first: `(revision, body)`.
+    pub history: Vec<(u64, ItemBody)>,
+}
+
+impl RescuedItem {
+    /// The newest kept revision.
+    #[must_use]
+    pub fn latest(&self) -> Option<&ItemBody> {
+        self.history.last().map(|(_, b)| b)
+    }
+}
+
 /// A local change waiting for a commit.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Pending {
@@ -132,6 +154,10 @@ pub enum ReplicaError {
     Build(BuildError),
     /// A merge failed.
     Merge,
+    /// The verified page or snapshot handed over does not match its own
+    /// state (a record that is not the state's, a missing record): it was
+    /// not produced by verification. Nothing was taken over.
+    Unverified,
 }
 
 impl fmt::Display for ReplicaError {
@@ -142,6 +168,7 @@ impl fmt::Display for ReplicaError {
             Self::NotEditable => f.write_str("item cannot be changed in its current state"),
             Self::Build(e) => write!(f, "{e}"),
             Self::Merge => f.write_str("items cannot be merged"),
+            Self::Unverified => f.write_str("page does not match its verified state"),
         }
     }
 }
@@ -177,9 +204,16 @@ pub struct PullReport {
     /// item: `(old item_id, new item_id)`.
     pub recreated: Vec<(Id16, Id16)>,
     /// Items purged by a commit although they were not a tombstone this
-    /// device knew, or a tombstone younger than 180 days (an author error;
-    /// the last revision stays in the history of the report's caller).
+    /// device knew, or a tombstone younger than 180 days (an author error):
+    /// `(item_id, purging device)`. Their last opened revisions are kept in
+    /// [`Replica::rescued`].
     pub early_purges: Vec<(Id16, Id16)>,
+    /// Local changes to an account-vault singleton that was purged, merged
+    /// into the remaining item of the same kind: `(old, into)` (§6.1).
+    pub singleton_merged: Vec<(Id16, Id16)>,
+    /// Second copies of an account-vault singleton merged into the copy with
+    /// the smaller `item_id` and deleted: `(deleted, kept)` (§6.1).
+    pub singleton_deduplicated: Vec<(Id16, Id16)>,
 }
 
 /// The local replica of one vault.
@@ -191,6 +225,30 @@ pub struct Replica {
     outbox: BTreeMap<Id16, Pending>,
     commits: BTreeMap<u64, Hash32>,
     history_limit: usize,
+    rescued: BTreeMap<Id16, RescuedItem>,
+    account_vault: bool,
+}
+
+/// The singleton kinds of the account vault (`spec/protocol.md` §6.1): the
+/// item type and the canonical bytes of the key that identifies the copy
+/// (key 20 `vault_id`, key 40 `account_id`; none for the settings).
+fn singleton_of(content: &RecordContent) -> Option<(&'static str, Vec<u8>)> {
+    let body = content.body()?;
+    let (kind, key) = match body.item_type.as_str() {
+        "vault-keys" => ("vault-keys", Some(20)),
+        "contact" => ("contact", Some(40)),
+        "account-settings" => ("account-settings", None),
+        _ => return None,
+    };
+    let Some(key) = key else {
+        return Some((kind, Vec::new()));
+    };
+    let bytes = zeroize::Zeroizing::new(pr_format::Wire::encode(body).ok()?);
+    let value = crate::raw::map_entries(&bytes)?
+        .into_iter()
+        .find(|(k, _)| *k == key)
+        .map(|(_, v)| v.to_vec())?;
+    Some((kind, value))
 }
 
 impl Replica {
@@ -205,7 +263,71 @@ impl Replica {
             outbox: BTreeMap::new(),
             commits: BTreeMap::new(),
             history_limit: DEFAULT_HISTORY,
+            rescued: BTreeMap::new(),
+            account_vault: false,
         }
+    }
+
+    /// An empty replica of the account vault (`vault_id` from the account
+    /// genesis): as [`Replica::new`], and the singleton rule of
+    /// `spec/protocol.md` §6.1 applies to `VaultKeysBody`, `ContactBody` and
+    /// `AccountSettingsBody` items. In other vaults these item types are
+    /// ordinary items.
+    #[must_use]
+    pub fn account_vault(device_id: Id16, vault_id: Id16) -> Self {
+        Self {
+            account_vault: true,
+            ..Self::new(device_id, vault_id)
+        }
+    }
+
+    /// Items an author purged early, with their last opened revisions.
+    #[must_use]
+    pub const fn rescued(&self) -> &BTreeMap<Id16, RescuedItem> {
+        &self.rescued
+    }
+
+    /// Write the newest revision of a rescued item back as a new item
+    /// (§6.1 re-creation: a fresh `item_id`; for an account-vault singleton,
+    /// merged into the remaining item of its kind if there is one). Returns
+    /// the id that holds the content.
+    ///
+    /// # Errors
+    /// [`ReplicaError::UnknownItem`] if nothing is rescued under `item_id`;
+    /// [`ReplicaError::Build`] if the random source fails;
+    /// [`ReplicaError::Merge`].
+    pub fn restore_rescued(&mut self, item_id: &Id16) -> Result<Id16, ReplicaError> {
+        let body = self
+            .rescued
+            .get(item_id)
+            .and_then(RescuedItem::latest)
+            .ok_or(ReplicaError::UnknownItem)?
+            .clone();
+        let content = RecordContent::Item(alloc::boxed::Box::new(body));
+        let id = match self.merge_into_singleton(None, &content)? {
+            Some(into) => into,
+            None => {
+                let new = self.fresh_id()?;
+                self.outbox.insert(
+                    new,
+                    Pending {
+                        base_revision: None,
+                        base: None,
+                        content,
+                        reseal_to: None,
+                    },
+                );
+                new
+            }
+        };
+        self.rescued.remove(item_id);
+        Ok(id)
+    }
+
+    /// Drop a rescued item. Returns `false` if nothing was rescued under
+    /// `item_id`.
+    pub fn discard_rescued(&mut self, item_id: &Id16) -> bool {
+        self.rescued.remove(item_id).is_some()
     }
 
     /// Keep `n` revisions per item (at least 1).
@@ -452,24 +574,50 @@ impl Replica {
         if !continues || outcome.state.vault_id() != self.state.vault_id() {
             return Err(ReplicaError::Stale);
         }
-        let mut report = PullReport::default();
-        // Author and time of the latest op of each item in the page.
+        // Author and time of the latest op of each item in the page that no
+        // later commit of the page purges.
         let mut writer: BTreeMap<Id16, (Id16, u64)> = BTreeMap::new();
         for c in &outcome.commits {
-            self.commits.insert(c.counter, c.commit_hash);
             for op in &c.ops {
                 writer.insert(op.item_id, (c.author_device_id, c.time));
             }
             for p in &c.purged {
-                let in_page = writer.remove(p).map(|(_, time)| time);
-                self.purge_local(p, c, in_page, &mut report);
+                writer.remove(p);
+            }
+        }
+        // Exactly one record per such item, each the state's (ADR 0627):
+        // never install a record the verified state does not hold.
+        if outcome.records.len() != writer.len() {
+            return Err(ReplicaError::Unverified);
+        }
+        let mut seen = alloc::collections::BTreeSet::new();
+        for r in &outcome.records {
+            let hash = record_hash(r).map_err(|_| ReplicaError::Unverified)?;
+            let matches = outcome
+                .state
+                .item(&r.item_id)
+                .is_some_and(|s| s.revision == r.revision && s.record_hash == hash);
+            if !matches || !writer.contains_key(&r.item_id) || !seen.insert(r.item_id) {
+                return Err(ReplicaError::Unverified);
+            }
+        }
+        let mut report = PullReport::default();
+        let mut in_page: BTreeMap<Id16, u64> = BTreeMap::new();
+        for c in &outcome.commits {
+            self.commits.insert(c.counter, c.commit_hash);
+            for op in &c.ops {
+                in_page.insert(op.item_id, c.time);
+            }
+            for p in &c.purged {
+                let written = in_page.remove(p);
+                self.purge_local(p, c, written, &mut report);
             }
         }
         for r in outcome.records {
             let (author, time) = writer
                 .get(&r.item_id)
                 .copied()
-                .unwrap_or((self.device_id, 0));
+                .ok_or(ReplicaError::Unverified)?;
             let status = self.open(keys, &r, author);
             match &status {
                 ItemStatus::Damaged { damage, .. } => {
@@ -509,6 +657,20 @@ impl Replica {
             report
                 .early_purges
                 .push((*item_id, commit.author_device_id));
+            // Data preservation (ADR 0627): the purge is applied, but the
+            // last opened revisions stay restorable.
+            if let Some(i) = item
+                && !i.history.is_empty()
+            {
+                self.rescued.insert(
+                    *item_id,
+                    RescuedItem {
+                        purged_by: commit.author_device_id,
+                        purged_at: commit.time,
+                        history: i.history.into_iter().collect(),
+                    },
+                );
+            }
         }
     }
 
@@ -529,6 +691,16 @@ impl Replica {
     ) -> Result<PullReport, ReplicaError> {
         if state.vault_id() != self.state.vault_id() {
             return Err(ReplicaError::Stale);
+        }
+        // The records are exactly the state's items (ADR 0627).
+        if records.len() != state.items().len() {
+            return Err(ReplicaError::Unverified);
+        }
+        for (r, (id, s)) in records.iter().zip(state.items()) {
+            let hash = record_hash(r).map_err(|_| ReplicaError::Unverified)?;
+            if r.item_id != *id || r.revision != s.revision || hash != s.record_hash {
+                return Err(ReplicaError::Unverified);
+            }
         }
         let mut report = PullReport::default();
         let old = core::mem::take(&mut self.items);
@@ -607,6 +779,12 @@ impl Replica {
                     if let RecordContent::Item(_) = p.content
                         && p.reseal_to.is_none()
                     {
+                        if let Some(into) =
+                            self.merge_into_singleton(p.base.as_ref(), &p.content)?
+                        {
+                            report.singleton_merged.push((id, into));
+                            continue;
+                        }
                         let new = self.fresh_id()?;
                         report.recreated.push((id, new));
                         self.outbox.insert(
@@ -647,7 +825,7 @@ impl Replica {
                             if merged.deletion_dropped {
                                 report.deletion_dropped.push(id);
                             }
-                            if merged.content != *remote || p.reseal_to.is_some() {
+                            if !same_content(&merged.content, remote) || p.reseal_to.is_some() {
                                 self.outbox.insert(
                                     id,
                                     Pending {
@@ -677,6 +855,126 @@ impl Replica {
                     }
                 }
             }
+        }
+        self.deduplicate_singletons(report)
+    }
+
+    /// For an account-vault singleton `content`: merge it (three-way if
+    /// `base` is kept, else without base) into the item of the same kind and
+    /// key that the state holds, as a local change of that item. Returns
+    /// that item's id, or `None` if `content` is no singleton or the state
+    /// holds no such item (`spec/protocol.md` §6.1).
+    fn merge_into_singleton(
+        &mut self,
+        base: Option<&RecordContent>,
+        content: &RecordContent,
+    ) -> Result<Option<Id16>, ReplicaError> {
+        if !self.account_vault {
+            return Ok(None);
+        }
+        let Some(kind) = singleton_of(content) else {
+            return Ok(None);
+        };
+        let target = self.items.iter().find_map(|(id, i)| match &i.status {
+            ItemStatus::Open(c) if singleton_of(c).as_ref() == Some(&kind) => Some(*id),
+            _ => None,
+        });
+        let Some(target) = target else {
+            return Ok(None);
+        };
+        self.merge_change_into(target, base, content, self.device_id)?;
+        Ok(Some(target))
+    }
+
+    /// Merge `content` into the current content of `target` (its local
+    /// change if there is one) and keep the result as `target`'s local
+    /// change.
+    fn merge_change_into(
+        &mut self,
+        target: Id16,
+        base: Option<&RecordContent>,
+        content: &RecordContent,
+        content_device: Id16,
+    ) -> Result<(), ReplicaError> {
+        let item = self.items.get(&target).ok_or(ReplicaError::UnknownItem)?;
+        let ItemStatus::Open(committed) = &item.status else {
+            return Err(ReplicaError::NotEditable);
+        };
+        let (current, current_device) = match self.outbox.get(&target) {
+            Some(p) => (&p.content, self.device_id),
+            None => (committed, item.author_device),
+        };
+        let merged = merge_content(
+            base,
+            ContentSide {
+                content,
+                device_id: content_device,
+            },
+            ContentSide {
+                content: current,
+                device_id: current_device,
+            },
+        )?;
+        if let Some(p) = self.outbox.get_mut(&target) {
+            p.content = merged.content;
+            p.reseal_to = None;
+        } else if !same_content(&merged.content, committed) {
+            let pending = Pending {
+                base_revision: Some(item.record.revision),
+                base: Some(committed.clone()),
+                content: merged.content,
+                reseal_to: None,
+            };
+            self.outbox.insert(target, pending);
+        }
+        Ok(())
+    }
+
+    /// Two copies of one account-vault singleton in the state: merge each
+    /// later copy into the one with the smallest `item_id` and delete it
+    /// (`spec/protocol.md` §6.1). Every device does the same, so their
+    /// commits converge.
+    fn deduplicate_singletons(&mut self, report: &mut PullReport) -> Result<(), ReplicaError> {
+        if !self.account_vault {
+            return Ok(());
+        }
+        let mut first: BTreeMap<(&'static str, Vec<u8>), Id16> = BTreeMap::new();
+        let mut copies: Vec<(Id16, Id16)> = Vec::new();
+        // `items` iterates in ascending `item_id` order.
+        for (id, i) in &self.items {
+            let ItemStatus::Open(c) = &i.status else {
+                continue;
+            };
+            if self
+                .outbox
+                .get(id)
+                .is_some_and(|p| matches!(p.content, RecordContent::Tombstone))
+            {
+                continue;
+            }
+            if let Some(kind) = singleton_of(c) {
+                match first.get(&kind) {
+                    Some(keep) => copies.push((*id, *keep)),
+                    None => {
+                        first.insert(kind, *id);
+                    }
+                }
+            }
+        }
+        for (copy, keep) in copies {
+            let Some(content) = self.current(&copy).cloned() else {
+                continue;
+            };
+            let device = match self.outbox.get(&copy) {
+                Some(_) => self.device_id,
+                None => self
+                    .items
+                    .get(&copy)
+                    .map_or(self.device_id, |i| i.author_device),
+            };
+            self.merge_change_into(keep, None, &content, device)?;
+            self.change(&copy, RecordContent::Tombstone)?;
+            report.singleton_deduplicated.push((copy, keep));
         }
         Ok(())
     }
@@ -713,7 +1011,22 @@ impl Replica {
             {
                 continue;
             }
-            let current = self.state.item(id).map(|s| s.revision);
+            // The change was based on the local record; it must be the
+            // state's, or the commit would overwrite content this device
+            // never saw (ADR 0627).
+            let state_item = self.state.item(id);
+            let consistent = match (self.items.get(id), state_item) {
+                (Some(i), Some(s)) => {
+                    i.record.revision == s.revision
+                        && record_hash(&i.record).map_err(|_| BuildError::Encode)? == s.record_hash
+                }
+                (None, None) => true,
+                _ => false,
+            };
+            if !consistent {
+                return Err(BuildError::StateMismatch);
+            }
+            let current = state_item.map(|s| s.revision);
             let revision = current
                 .unwrap_or(0)
                 .checked_add(1)

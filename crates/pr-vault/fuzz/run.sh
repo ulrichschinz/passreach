@@ -11,6 +11,7 @@
 # in corpus/<target>/. The targets load the honest chain from chain.bin
 # (PR_VAULT_FUZZ_CHAIN); reproduce a finding with that variable set.
 # Logs go to logs/<target>.log.
+# The committed Cargo.lock is used as is (checked with --locked).
 # Usage: run.sh SECONDS   (PR_FUZZ_NIGHTLY names the dated nightly)
 
 set -uo pipefail
@@ -24,6 +25,10 @@ fail() {
     exit 1
 }
 
+# cargo-fuzz has no --locked: check first that the committed Cargo.lock is
+# current, so the run builds exactly the locked dependencies.
+cargo "+$nightly" metadata --locked --format-version 1 > /dev/null ||
+    fail "crates/pr-vault/fuzz/Cargo.lock is not current (update and commit it)"
 listed="$(cargo "+$nightly" fuzz list | grep -v '^seeds$' | sort | tr '\n' ' ' | sed 's/ $//')" ||
     fail "cargo fuzz list failed"
 [ "$listed" = "$expected" ] || fail "targets are '$listed', expected '$expected'"
@@ -31,7 +36,7 @@ cargo "+$nightly" fuzz build -O || fail "the fuzz targets do not build"
 rm -rf seeds
 # Keep the chain of an earlier run (the corpus was built against it).
 if [ -f chain.bin ]; then export PR_VAULT_FUZZ_CHAIN="$PWD/chain.bin"; fi
-cargo "+$nightly" run --release --bin seeds -- seeds || fail "seeds could not be written"
+cargo "+$nightly" run --locked --release --bin seeds -- seeds || fail "seeds could not be written"
 [ -f chain.bin ] || cp seeds/chain.bin chain.bin
 export PR_VAULT_FUZZ_CHAIN="$PWD/chain.bin"
 

@@ -124,6 +124,14 @@ pub enum VerifyError {
     /// The server head lies below the local head. Run the ancestor check
     /// ([`check_ancestor`](crate::check_ancestor), `spec/protocol.md` §6.9).
     HeadBelow(VaultHead),
+    /// The page or snapshot ends at the server head, but the verified
+    /// account chain recorded this vault at a higher head (the cut-off of a
+    /// revoked device, ADR 0621): the server is behind or was rolled back.
+    /// Nothing was taken over. The vault waits in `Restoring` until the
+    /// server delivers this head (a device that holds the commits re-uploads
+    /// them, `spec/protocol.md` §6.9); no commit can be built meanwhile
+    /// (ADR 0627).
+    CutoffAhead(VaultHead),
     /// The head commit changed between snapshot pages: start the snapshot
     /// again (at most 5 times in a row, `spec/protocol.md` §6.7).
     SnapshotMoved,
@@ -156,6 +164,7 @@ impl VerifyError {
             Self::Untrusted(u) => u.code(),
             Self::ChainBehind { .. } => "ChainBehind",
             Self::HeadBelow(_) => "HeadBelow",
+            Self::CutoffAhead(_) => "CutoffAhead",
             Self::SnapshotMoved => "SnapshotMoved",
             Self::Encode => "Encode",
         }
@@ -170,6 +179,11 @@ impl fmt::Display for VerifyError {
                 write!(f, "account chain must be verified up to seq {seq} first")
             }
             Self::HeadBelow(h) => write!(f, "server head {} is below the local head", h.counter),
+            Self::CutoffAhead(h) => write!(
+                f,
+                "server head is below the vault head {} recorded in the account chain",
+                h.counter
+            ),
             Self::SnapshotMoved => f.write_str("the vault head moved during the snapshot"),
             Self::Encode => f.write_str("value cannot be encoded"),
         }
@@ -235,6 +249,13 @@ pub enum BuildError {
     InvalidPurge,
     /// The vault key of the requested epoch is not available.
     MissingKey,
+    /// The state holds a cut-off pin at or above the next counter: the
+    /// commit at that counter is fixed by the account chain, so any commit
+    /// built here would fork it (ADR 0627). Pull until the pin is passed.
+    PinAhead,
+    /// The replica's records do not match its verified state (they were
+    /// not taken over from verification): nothing is built (ADR 0627).
+    StateMismatch,
     /// The cryptographic library refused (random source, signing).
     Crypto(pr_crypto::Error),
     /// A value could not be encoded.
@@ -250,6 +271,8 @@ impl fmt::Display for BuildError {
             Self::Revision => f.write_str("revision does not increase"),
             Self::InvalidPurge => f.write_str("invalid purge"),
             Self::MissingKey => f.write_str("vault key not available"),
+            Self::PinAhead => f.write_str("a revocation cut-off fixes the next commit"),
+            Self::StateMismatch => f.write_str("local records do not match the verified state"),
             Self::Crypto(e) => write!(f, "cryptography failed: {e}"),
             Self::Encode => f.write_str("value cannot be encoded"),
         }
@@ -317,6 +340,10 @@ mod tests {
                 counter: 2,
                 commit_hash: [0; 32],
             }),
+            VerifyError::CutoffAhead(VaultHead {
+                counter: 5,
+                commit_hash: [0; 32],
+            }),
             VerifyError::SnapshotMoved,
             VerifyError::Encode,
         ];
@@ -334,6 +361,8 @@ mod tests {
             BuildError::Revision,
             BuildError::InvalidPurge,
             BuildError::MissingKey,
+            BuildError::PinAhead,
+            BuildError::StateMismatch,
             BuildError::Crypto(pr_crypto::Error::Rng),
             BuildError::Encode,
         ] {

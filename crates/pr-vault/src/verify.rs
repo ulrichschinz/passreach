@@ -110,17 +110,28 @@ impl AuthorTable {
     }
 
     /// A device enters the chain at `seq` (`genesis`, `device_add`,
-    /// `device_add_recovery`).
-    pub fn add_device(&mut self, account_id: Id16, device_id: Id16, key: VerifyingKey, seq: u64) {
+    /// `device_add_recovery`). Returns `false` and changes nothing if the
+    /// device is already in the table: a device id enters a chain once
+    /// (`chain-device-unique`), and replacing it would clear a revocation.
+    pub fn add_device(
+        &mut self,
+        account_id: Id16,
+        device_id: Id16,
+        key: VerifyingKey,
+        seq: u64,
+    ) -> bool {
         let account = self.accounts.entry(account_id).or_default();
-        account.devices.insert(
-            device_id,
-            DeviceEntry {
-                key,
-                added_seq: seq,
-                ended: None,
-            },
-        );
+        match account.devices.entry(device_id) {
+            alloc::collections::btree_map::Entry::Occupied(_) => false,
+            alloc::collections::btree_map::Entry::Vacant(v) => {
+                v.insert(DeviceEntry {
+                    key,
+                    added_seq: seq,
+                    ended: None,
+                });
+                true
+            }
+        }
     }
 
     /// A device stops being active at `seq` (`device_revoke` naming it, or a
@@ -229,13 +240,15 @@ pub struct PageOutcome {
 /// handed off to C-04): each `parent_hash` is the hash of the previous
 /// commit's embedded bytes (`commits-consecutive`); if the head is the last
 /// delivered commit, its hash is that commit's (`commits-head-hash`); each
-/// record hashes to its op's `record_hash` (`commits-records-match`) and the
-/// record of every item's latest op is there.
+/// record hashes to its op's `record_hash` (`commits-records-match`); the
+/// records are exactly those of every item's latest op that no later commit
+/// of the page purges, each once.
 ///
 /// # Errors
 /// [`Untrusted::CommitGap`], [`Untrusted::CommitFork`],
-/// [`Untrusted::HeadHash`], [`Untrusted::RecordHashMismatch`],
-/// [`Untrusted::RecordMissing`]; [`VerifyError::Encode`].
+/// [`Untrusted::HeadHash`]; [`Untrusted::RecordHashMismatch`] for a record
+/// of another hash, of another vault, of an earlier op, of a purged item or
+/// delivered twice; [`Untrusted::RecordMissing`]; [`VerifyError::Encode`].
 pub fn check_page_hashes(page: &CommitsResponse) -> Result<(), VerifyError> {
     for pair in page.commits.windows(2) {
         let [a, b] = pair else { continue };
@@ -255,14 +268,15 @@ pub fn check_page_hashes(page: &CommitsResponse) -> Result<(), VerifyError> {
             return Err(Untrusted::HeadHash.into());
         }
     }
-    // (item, revision) → record_hash of every op; latest op per item.
-    let mut ops: BTreeMap<(Id16, u64), Hash32> = BTreeMap::new();
-    let mut latest: BTreeMap<Id16, u64> = BTreeMap::new();
+    // The latest op of every item that no later commit of the page purges:
+    // exactly these records may be delivered (`spec/api.md` GET commits:
+    // "nothing else"). A record of an earlier op or of a purged item would
+    // let the replica install content the state does not hold (ADR 0627).
+    let mut latest: BTreeMap<Id16, (u64, Hash32)> = BTreeMap::new();
     for c in &page.commits {
         let c = c.content.value();
         for o in &c.ops {
-            ops.insert((o.item_id, o.revision), o.record_hash);
-            latest.insert(o.item_id, o.revision);
+            latest.insert(o.item_id, (o.revision, o.record_hash));
         }
         for p in &c.purged {
             latest.remove(p);
@@ -271,13 +285,16 @@ pub fn check_page_hashes(page: &CommitsResponse) -> Result<(), VerifyError> {
     let vault = page.commits.first().map(|c| c.content.value().vault_id);
     let mut got = BTreeSet::new();
     for r in &page.records {
-        match ops.get(&(r.item_id, r.revision)) {
-            Some(want) if Some(r.vault_id) == vault && *want == record_hash(r)? => {}
+        match latest.get(&r.item_id) {
+            Some((rev, want))
+                if *rev == r.revision
+                    && Some(r.vault_id) == vault
+                    && *want == record_hash(r)?
+                    && got.insert(r.item_id) => {}
             _ => return Err(Untrusted::RecordHashMismatch.into()),
         }
-        got.insert((r.item_id, r.revision));
     }
-    if latest.iter().any(|(i, rev)| !got.contains(&(*i, *rev))) {
+    if got.len() != latest.len() {
         return Err(Untrusted::RecordMissing.into());
     }
     Ok(())
@@ -416,6 +433,20 @@ fn pass_pin(pins: &mut BTreeMap<u64, Hash32>, head: &VaultHead) -> Result<(), Un
     }
 }
 
+/// At the server head no pin may lie above it: a pin records a vault head
+/// that the account chain saw (a cut-off head, which the server checked to
+/// be its head then, `spec/protocol.md` §5.3), so a server head below it
+/// was rolled back or lost commits (ADR 0627).
+fn cutoff_reached(pins: &BTreeMap<u64, Hash32>, head: &VaultHead) -> Result<(), VerifyError> {
+    match pins.range(head.counter.saturating_add(1)..).next() {
+        Some((c, h)) => Err(VerifyError::CutoffAhead(VaultHead {
+            counter: *c,
+            commit_hash: *h,
+        })),
+        None => Ok(()),
+    }
+}
+
 /// Verify a page of commits against the verified local `state`
 /// (`spec/protocol.md` §6.4 steps 1–6) and return the state after it.
 ///
@@ -425,7 +456,9 @@ fn pass_pin(pins: &mut BTreeMap<u64, Hash32>, head: &VaultHead) -> Result<(), Un
 /// [`VerifyError::Untrusted`] with the sub-code of the broken rule;
 /// [`VerifyError::ChainBehind`] if an author's chain must be loaded first;
 /// [`VerifyError::HeadBelow`] for an empty page whose head lies below the
-/// local head (run [`check_ancestor`]).
+/// local head (run [`check_ancestor`]); [`VerifyError::CutoffAhead`] if the
+/// page ends at the server head while a revoked device's cut-off head lies
+/// above it.
 pub fn verify_page(
     state: &VaultState,
     page: &CommitsResponse,
@@ -436,6 +469,7 @@ pub fn verify_page(
         let head = &page.head;
         return match local {
             Some(l) if head.counter == l.counter && head.commit_hash == l.commit_hash => {
+                cutoff_reached(&state.pins, l)?;
                 Ok(PageOutcome {
                     state: state.clone(),
                     commits: Vec::new(),
@@ -488,6 +522,9 @@ pub fn verify_page(
         });
     }
     let at_head = next.head.as_ref().map(|h| h.counter) == Some(page.head.counter);
+    if at_head && let Some(h) = &next.head {
+        cutoff_reached(&next.pins, h)?;
+    }
     Ok(PageOutcome {
         state: next,
         commits,
@@ -542,8 +579,8 @@ impl SnapshotPages {
     /// # Errors
     /// [`VerifyError::SnapshotMoved`] if the head commit differs from the
     /// first page's (start again); [`Untrusted::StateRootMismatch`] if the
-    /// records do not continue in ascending `item_id` order or a page
-    /// follows the last one.
+    /// records do not continue in ascending `item_id` order, a page follows
+    /// the last one, or `next` is not the id of the page's last record.
     pub fn add(&mut self, page: &SnapshotResponse) -> Result<Option<Id16>, VerifyError> {
         if self.done {
             return Err(Untrusted::StateRootMismatch.into());
@@ -557,6 +594,15 @@ impl SnapshotPages {
         }
         if let (Some(last), Some(first)) = (self.records.last(), page.records.first())
             && first.item_id <= last.item_id
+        {
+            return Err(Untrusted::StateRootMismatch.into());
+        }
+        // `next` is the id of the last record delivered (`spec/api.md`
+        // §1.8): a page with a cursor but no records, or a cursor that is
+        // not its last id, would let the server loop the client.
+        if page
+            .next
+            .is_some_and(|n| page.records.last().map(|r| r.item_id) != Some(n))
         {
             return Err(Untrusted::StateRootMismatch.into());
         }
@@ -591,7 +637,8 @@ impl SnapshotPages {
 /// (run [`check_ancestor`]); [`Untrusted::SnapshotAuthor`],
 /// [`Untrusted::CommitSignature`], [`VerifyError::ChainBehind`];
 /// [`Untrusted::RecordHashMismatch`] for a record of another vault;
-/// [`Untrusted::StateRootMismatch`].
+/// [`Untrusted::StateRootMismatch`]; [`VerifyError::CutoffAhead`] if a
+/// cut-off head lies above the snapshot head.
 pub fn verify_snapshot(
     state: &VaultState,
     head_commit: &SignedCommit,
@@ -635,6 +682,7 @@ pub fn verify_snapshot(
         .collect();
     apply_cutoff(&mut pins, cutoff, &head, Untrusted::SnapshotAuthor)?;
     pass_pin(&mut pins, &head)?;
+    cutoff_reached(&pins, &head)?;
     let mut items = BTreeMap::new();
     let mut prev: Option<Id16> = None;
     for r in records {

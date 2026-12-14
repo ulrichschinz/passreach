@@ -69,7 +69,8 @@ pub struct Changes<'a> {
 /// records of one item; [`BuildError::Revision`] if a record does not raise
 /// its item's revision; [`BuildError::InvalidPurge`] for a purge of an item
 /// not in the state or also changed; [`BuildError::CommitTooLarge`] above 500
-/// records or 8 MiB including records; [`BuildError::Crypto`] if signing
+/// records or 8 MiB including records; [`BuildError::PinAhead`] if a cut-off
+/// pin lies at or above the next counter; [`BuildError::Crypto`] if signing
 /// fails; [`BuildError::Encode`].
 pub fn build_commit(state: &VaultState, changes: Changes<'_>) -> Result<BuiltCommit, BuildError> {
     let Changes {
@@ -123,6 +124,12 @@ pub fn build_commit(state: &VaultState, changes: Changes<'_>) -> Result<BuiltCom
             h.commit_hash,
         ),
     };
+    // A pin at or above `counter` fixes the commit there (and so its
+    // ancestors): a new commit can never be it, so building would complete a
+    // fork of the chain the account chain recorded (ADR 0627).
+    if state.pins.range(counter + 1..).next().is_some() {
+        return Err(BuildError::PinAhead);
+    }
     let mut next = state.clone();
     // Revisions were checked above; the placeholder head is replaced below.
     next.apply(
@@ -161,9 +168,6 @@ pub fn build_commit(state: &VaultState, changes: Changes<'_>) -> Result<BuiltCom
         counter,
         commit_hash: commit_hash(&signed),
     });
-    // The new head passes any cut-off pin at its counter only if it is the
-    // pinned commit; this device cannot know, so it drops pins it passes.
-    next.pins.retain(|c, _| *c > counter);
     Ok(BuiltCommit {
         commit: signed,
         records,

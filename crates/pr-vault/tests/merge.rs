@@ -123,7 +123,9 @@ fn scalars_one_side_both_equal_both_differ() {
         conflicts(&m.body),
         vec![(ConflictRef::Key(3), t("Mail L"), L_DEV, T0 + 5)]
     );
-    // favorite (absent → true vs false), notes removed vs changed.
+    // favorite absent → true against an explicit false (the default, so
+    // unchanged: SCR-08 "Defaults: writers omit them"); notes removed vs
+    // changed.
     let mut l = b.clone();
     let mut r = b.clone();
     l.favorite = Some(true);
@@ -131,13 +133,10 @@ fn scalars_one_side_both_equal_both_differ() {
     l.notes = None;
     r.notes = Some(text("new notes"));
     let m = merge(Some(&b), &l, &r);
-    assert_eq!(m.body.favorite, Some(false));
+    assert_eq!(m.body.favorite, Some(true));
     assert_eq!(m.body.notes.as_ref().unwrap().expose(), "new notes");
-    // The deletion is not a value: only favorite goes to conflicts.
-    assert_eq!(
-        conflicts(&m.body),
-        vec![(ConflictRef::Key(8), vec![0xf5], L_DEV, T0)]
-    );
+    // The deletion is not a value, and favorite changed on one side only.
+    assert_eq!(conflicts(&m.body), vec![]);
 }
 
 #[test]
@@ -165,12 +164,20 @@ fn trash_against_content_change() {
     r.notes = Some(text("edited"));
     let m = merge(Some(&b), &l, &r);
     assert!(m.trash_cleared);
-    assert_eq!(m.body.trashed_at, Some(None));
+    // Cleared: `null`, which a writer omits (SCR-08).
+    assert_eq!(m.body.trashed_at, None);
     assert_eq!(m.body.notes.as_ref().unwrap().expose(), "edited");
     // Symmetric.
     let m = merge(Some(&b), &r, &l);
     assert!(m.trash_cleared);
-    assert_eq!(m.body.trashed_at, Some(None));
+    assert_eq!(m.body.trashed_at, None);
+    // A rename alone is a content change too.
+    let mut renamed = b.clone();
+    renamed.name = text("Mail (renamed)");
+    let m = merge(Some(&b), &l, &renamed);
+    assert!(m.trash_cleared);
+    assert_eq!(m.body.trashed_at, None);
+    assert_eq!(m.body.name.expose(), "Mail (renamed)");
     // Trash against a change of modified_at or conflicts only: trash stays.
     let mut r2 = b.clone();
     r2.modified_at = T0 + 9;
@@ -188,7 +195,7 @@ fn trash_against_content_change() {
     tb.trashed_at = Some(Some(T0));
     let mut tl = tb.clone();
     tl.trashed_at = Some(None);
-    assert_eq!(merge(Some(&tb), &tl, &tb).body.trashed_at, Some(None));
+    assert_eq!(merge(Some(&tb), &tl, &tb).body.trashed_at, None);
 }
 
 #[test]
@@ -304,7 +311,67 @@ fn sets_of_tags_uris_and_keyed_elements() {
     let mut l = b.clone();
     l.uris = Some(vec![]);
     let m = merge(Some(&b), &l, &b);
-    assert_eq!(m.body.uris, Some(vec![]));
+    assert_eq!(m.body.uris, None);
+}
+
+/// SCR-08 (`spec/protocol.md` §7, "Defaults: writers omit them"): an
+/// explicit default and an absent key are the same value; writing or
+/// dropping one is never a change and never a conflict.
+#[test]
+fn explicit_defaults_are_the_absent_value() {
+    let b = base();
+    assert_eq!(b.favorite, None);
+    // L writes an explicit `false`, R sets `true`: only R changed.
+    let mut l = b.clone();
+    let mut r = b.clone();
+    l.favorite = Some(false);
+    l.archived = Some(false);
+    l.attachments = Some(vec![]);
+    r.favorite = Some(true);
+    let m = merge(Some(&b), &l, &r);
+    assert_eq!(m.body.favorite, Some(true));
+    assert_eq!(m.body.archived, None);
+    assert!(m.body.attachments.is_none());
+    assert_eq!(m.conflicts_added, 0);
+    // An explicit base default dropped on one side, kept on the other.
+    let mut eb = b.clone();
+    eb.reprompt = Some(false);
+    eb.notes = Some(text(""));
+    eb.sigil_override = Some(None);
+    let mut l = eb.clone();
+    l.reprompt = None;
+    l.notes = None;
+    l.sigil_override = None;
+    let m = merge(Some(&eb), &l, &eb);
+    assert_eq!(m.conflicts_added, 0);
+    assert_eq!(
+        (
+            m.body.reprompt,
+            m.body.notes.is_none(),
+            m.body.sigil_override
+        ),
+        (None, true, None)
+    );
+    // A URI with an explicit "host" against a changed match mode on R.
+    let mut l = b.clone();
+    l.uris.as_mut().unwrap()[0].match_mode = Some(UriMatch::Known(MatchMode::Host));
+    let mut r = b.clone();
+    r.uris.as_mut().unwrap()[0].match_mode = Some(UriMatch::Known(MatchMode::Domain));
+    let m = merge(Some(&b), &l, &r);
+    assert_eq!(m.conflicts_added, 0);
+    assert_eq!(
+        m.body.uris.as_ref().unwrap()[0].match_mode,
+        Some(UriMatch::Known(MatchMode::Domain))
+    );
+    // Both sides only respell defaults: the result has none of them.
+    let mut r = b.clone();
+    r.favorite = Some(false);
+    let mut l = b.clone();
+    l.uris.as_mut().unwrap()[0].match_mode = Some(UriMatch::Known(MatchMode::Host));
+    let m = merge(Some(&b), &l, &r);
+    assert_eq!(m.conflicts_added, 0);
+    assert_eq!(m.body.favorite, None);
+    assert_eq!(m.body.uris.as_ref().unwrap()[0].match_mode, None);
 }
 
 #[test]
@@ -334,6 +401,17 @@ fn password_history_union_keeps_the_20_newest() {
         assert!(values.contains(&v.to_owned()), "{v} kept");
     }
     assert!(!values.contains(&"b0".to_owned()) && !values.contains(&"b1".to_owned()));
+    // A union of exactly 21 entries drops the oldest one.
+    let mut r = b.clone();
+    r.password_history
+        .as_mut()
+        .unwrap()
+        .push(entry("r1", T0 + 102));
+    let m = merge(Some(&b), &l, &r);
+    let h = m.body.password_history.unwrap();
+    assert_eq!(h.len(), 20);
+    assert!(!h.iter().any(|e| e.value.expose() == "b0"));
+    assert!(h.iter().any(|e| e.value.expose() == "b1"));
 }
 
 #[test]

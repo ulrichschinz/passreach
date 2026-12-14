@@ -34,7 +34,9 @@ the chain reaches the cut-off counter.
   without keeping commits pending.
 - Snapshots: pins below the snapshot head cannot be checked any more and
   are dropped (same residual risk as accepting the head on trust, §6.7
-  item 3); a pin at the head is checked; a cut-off above the head is pinned.
+  item 3); a pin at the head is checked; a cut-off above the head is
+  `CutoffAhead` (amended by ADR 0627, which also makes a page at the server
+  head below a pin `CutoffAhead` and forbids building at or below a pin).
 
 ## Consequences
 - `VaultState` carries pins; pr-store must persist them with the state

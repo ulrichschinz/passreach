@@ -527,6 +527,152 @@ fn generate() -> Value {
         None,
     );
 
+    // Fix round 1 (ADR 0627): records beyond the latest unpurged op, a vault
+    // change inside a page, a signed op naming a foreign record, the end seq
+    // of a revoked device, and a server head below a cut-off.
+    let tomb = record(item(2), 2, Some(1), &pr_vault::RecordContent::Tombstone);
+    let e1 = commit(
+        &g.state,
+        vec![rec(1, 2, Some(1), "Mail", 10), tomb],
+        vec![],
+        T0 + 10,
+        &fx.author(0, 1),
+    );
+    let e2 = commit(
+        &e1.state,
+        vec![rec(1, 3, Some(2), "Mail", 20)],
+        vec![],
+        T0 + 20,
+        &fx.author(0, 1),
+    );
+    let e3 = commit(
+        &e2.state,
+        vec![],
+        vec![item(2)],
+        T0 + 10 + pr_vault::PURGE_AFTER_SECS,
+        &fx.author(0, 1),
+    );
+    add(
+        "ok/edit-twice-and-purge",
+        "item 1 at revisions 2 and 3, item 2 deleted and purged in one page: one record",
+        &g.state,
+        p(&[&e1, &e2, &e3]),
+        vec![],
+        None,
+    );
+    let mut superseded = p(&[&e1, &e2]);
+    superseded.records.push(e1.records[0].clone());
+    add(
+        "swapped-record/superseded",
+        "the record of item 1 at revision 2 next to its latest revision 3",
+        &g.state,
+        superseded,
+        vec![],
+        None,
+    );
+    let mut purged_rec = p(&[&e1, &e2, &e3]);
+    purged_rec.records.push(e1.records[1].clone());
+    purged_rec.records.sort_by_key(|r| r.item_id);
+    add(
+        "swapped-record/purged",
+        "the tombstone of item 2, which a later commit of the page purges",
+        &g.state,
+        purged_rec,
+        vec![],
+        None,
+    );
+    let mut twice = p(&[&c1]);
+    twice.records.push(twice.records[0].clone());
+    add(
+        "swapped-record/twice",
+        "the record of commit 1 delivered twice",
+        &g.state,
+        twice,
+        vec![],
+        None,
+    );
+    let mut vault_in_page = p(&[&c1, &c2]);
+    vault_in_page.commits[1] = resign(&c2.commit, &fx.keys[1], |c| c.vault_id = OTHER_VAULT);
+    vault_in_page.head = head_of(&vault_in_page.commits[1]);
+    add(
+        "other-vault/in-page",
+        "commit 2 of the page is re-signed for vault B, still linked to commit 1",
+        &g.state,
+        vault_in_page,
+        vec![],
+        None,
+    );
+    let foreign = record_in(
+        OTHER_VAULT,
+        item(3),
+        1,
+        None,
+        0,
+        &content(login("Shop", "pw", T0 + 20)),
+    );
+    let fhash = record_hash(&foreign).unwrap();
+    let mut fitems = c1.state.items().clone();
+    fitems.insert(
+        item(3),
+        ItemState {
+            revision: 1,
+            record_hash: fhash,
+        },
+    );
+    let froot = VaultState::from_stored(VAULT, None, fitems, BTreeMap::new())
+        .state_root()
+        .unwrap();
+    let mut foreign_page = p(&[&c2]);
+    foreign_page.commits[0] = resign(&c2.commit, &fx.keys[1], |c| {
+        c.ops[0].record_hash = fhash;
+        c.state_root = froot;
+    });
+    foreign_page.records = vec![foreign];
+    foreign_page.head = head_of(&foreign_page.commits[0]);
+    add(
+        "swapped-record/signed-other-vault",
+        "commit 2 signs an op whose record belongs to vault B (hash and state_root fit)",
+        &c1.state,
+        foreign_page,
+        vec![],
+        None,
+    );
+    let d1_at_end = commit(
+        &g.state,
+        vec![rec(1, 2, Some(1), "Y", 1)],
+        vec![],
+        T0 + 1,
+        &fx.author(1, 5),
+    );
+    let mut at_end = p(&[&d1_at_end]);
+    at_end.head = c2.head();
+    add(
+        "revoked/inactive-at-end-seq",
+        "device 1 revoked at seq 5 (cut-off: c2) claims seq 5 for commit 1",
+        &g.state,
+        at_end,
+        vec![ended(1, 5, &[(VAULT, c2.head())])],
+        None,
+    );
+    add(
+        "cutoff-ahead",
+        "device 1 (cut-off: c2) writes commit 1 and the server says commit 1 is its head",
+        &g.state,
+        p(&[&d1_first]),
+        vec![ended(1, 5, &[(VAULT, c2.head())])],
+        None,
+    );
+    let mut pending = p(&[&d1_first]);
+    pending.head = c2.head();
+    add(
+        "ok/cutoff-pending",
+        "as cutoff-ahead, but the server head is c2: the page ends before the head and pins counter 2",
+        &g.state,
+        pending,
+        vec![ended(1, 5, &[(VAULT, c2.head())])],
+        None,
+    );
+
     // Expected outcomes from the implementation, checked by hand in review
     // against the ids above (and by tests/commits.rs).
     let fixture_json = json!({
@@ -565,7 +711,7 @@ fn generate() -> Value {
     json!({
         "format": "pr-vectors/1",
         "suite": "pr-vault/commits",
-        "description": "Commit pages against a verified local state (spec/protocol.md §6.4): every manipulation of a commit chain the client must detect, with the expected ServerUntrusted sub-code (spec/errors.md §2) or the non-fault outcome (ChainBehind, HeadBelow), and valid pages with their new head and state root. 'fixture' holds the author devices of the verified account chains; 'ended' revokes devices per case.",
+        "description": "Commit pages against a verified local state (spec/protocol.md §6.4): every manipulation of a commit chain the client must detect, with the expected ServerUntrusted sub-code (spec/errors.md §2) or the non-fault outcome (ChainBehind, HeadBelow, CutoffAhead), and valid pages with their new head and state root. 'fixture' holds the author devices of the verified account chains; 'ended' revokes devices per case.",
         "fixture": fixture_json,
         "cases": out,
     })
@@ -673,12 +819,18 @@ fn intended(id: &str) -> &'static str {
         "wrong-parent" | "wrong-parent/over-signed" | "fork/empty-page" | "other-vault" => {
             "CommitFork"
         }
+        "other-vault/in-page" => "CommitFork",
         "gap" | "gap/rollback" | "gap/empty-page" => "CommitGap",
+        "cutoff-ahead" => "CutoffAhead",
         "head-below" => "HeadBelow",
         "wrong-state-root" | "wrong-state-root/purge" => "StateRootMismatch",
-        "swapped-record" | "swapped-record/bodies" | "swapped-record/other-vault" => {
-            "RecordHashMismatch"
-        }
+        "swapped-record"
+        | "swapped-record/bodies"
+        | "swapped-record/other-vault"
+        | "swapped-record/superseded"
+        | "swapped-record/purged"
+        | "swapped-record/twice"
+        | "swapped-record/signed-other-vault" => "RecordHashMismatch",
         "bad-signature/other-key" | "bad-signature/moved" => "CommitSignature",
         "unauthorised/other-account"
         | "unauthorised/unknown-device"
@@ -688,7 +840,8 @@ fn intended(id: &str) -> &'static str {
         | "revoked/inactive-at-seq"
         | "revoked/no-head"
         | "revoked/rotation-excluded"
-        | "revoked/pin-broken" => "CommitAfterRevoke",
+        | "revoked/pin-broken"
+        | "revoked/inactive-at-end-seq" => "CommitAfterRevoke",
         "revision-not-raised" => "CommitRevision",
         "head-hash" | "head-hash/over-signed" => "HeadHash",
         other => panic!("case {other} has no intended outcome"),

@@ -302,6 +302,23 @@ fn unauthorised_authors() {
     );
 }
 
+/// `state` without its pins, to build the commits an attacker would.
+fn unpinned(state: &VaultState) -> VaultState {
+    VaultState::from_stored(
+        *state.vault_id(),
+        state.head().cloned(),
+        state.items().clone(),
+        BTreeMap::new(),
+    )
+}
+
+/// A page that ends before the server head `head`.
+fn partial(commits: &[&pr_vault::BuiltCommit], head: VaultHead) -> CommitsResponse {
+    let mut p = page(commits);
+    p.head = head;
+    p
+}
+
 fn revoke(fx: &mut Fixture, n: u8, seq: u64, heads: &[(pr_format::Id16, VaultHead)]) {
     assert!(
         fx.table
@@ -367,14 +384,38 @@ fn a_cutoff_ahead_pins_the_chain() {
     // Device 1 wrote commit 2 and was revoked with the head at commit 2.
     let mut fx = fixture();
     revoke(&mut fx, 1, 5, &[(VAULT, ch.c2.head())]);
-    // Commit 1 by device 1 (before the cut-off) is accepted and pins 2.
+    // Commit 1 by device 1 (before the cut-off) is accepted and pins 2
+    // while the server head lies above it.
     let r = record(item(1), 2, Some(1), &content(login("Mail", "z", T0 + 10)));
     let d1 = commit(&ch.g.state, vec![r], vec![], T0 + 10, &fx.author(1, 2));
-    let a = verify_page(&ch.g.state, &page(&[&d1]), &fx.table).unwrap();
+    let a = verify_page(&ch.g.state, &partial(&[&d1], ch.c2.head()), &fx.table).unwrap();
+    assert!(!a.at_head);
     assert_eq!(a.state.pins().get(&2), Some(&ch.c2.head().commit_hash));
+    // No commit can be built on it: the commit at counter 2 is fixed.
+    let r = record(item(4), 1, None, &content(login("Y", "z", T0 + 20)));
+    assert!(matches!(
+        build_commit(
+            &a.state,
+            Changes {
+                records: vec![r],
+                purged: vec![],
+                epoch: 0,
+                time: T0 + 20,
+                author: &fx.author(0, 3),
+            }
+        ),
+        Err(BuildError::PinAhead)
+    ));
     // The real commit 2 does not follow d1; any other commit 2 breaks the pin.
     let r = record(item(4), 1, None, &content(login("Y", "z", T0 + 20)));
-    let other = commit(&a.state, vec![r], vec![], T0 + 20, &fx.author(0, 3));
+    // (Built on the state without its pin: an honest builder refuses.)
+    let other = commit(
+        &unpinned(&a.state),
+        vec![r],
+        vec![],
+        T0 + 20,
+        &fx.author(0, 3),
+    );
     assert_eq!(
         verify_page(&a.state, &page(&[&other]), &fx.table).unwrap_err(),
         untrusted(Untrusted::CommitAfterRevoke)
@@ -418,12 +459,18 @@ fn disagreeing_cutoffs_are_a_fork() {
     // Device 1 writes commit 1, which pins counter 2 to c2.
     let r = record(item(1), 2, Some(1), &content(login("Mail", "z", T0 + 10)));
     let d1 = commit(&ch.g.state, vec![r], vec![], T0 + 10, &fx.author(1, 2));
-    let a = verify_page(&ch.g.state, &page(&[&d1]), &fx.table).unwrap();
+    let a = verify_page(&ch.g.state, &partial(&[&d1], ch.c2.head()), &fx.table).unwrap();
     let r = record(item(7), 1, None, &content(login("Y", "z", T0 + 11)));
     // Device 2 at counter 2 equal to its own cut-off would need hash [7;32];
     // any real commit differs, so device 2's commit at counter 2 fails first
     // on its own cut-off.
-    let d2 = commit(&a.state, vec![r], vec![], T0 + 11, &fx.author(2, 3));
+    let d2 = commit(
+        &unpinned(&a.state),
+        vec![r],
+        vec![],
+        T0 + 11,
+        &fx.author(2, 3),
+    );
     assert_eq!(
         verify_page(&a.state, &page(&[&d2]), &fx.table).unwrap_err(),
         untrusted(Untrusted::CommitAfterRevoke)
@@ -771,15 +818,23 @@ fn snapshot_manipulations() {
         verify_snapshot(&empty, &ch.c2.commit, &recs, &fx.table).unwrap_err(),
         untrusted(Untrusted::SnapshotAuthor)
     );
-    // Revoked later with a cut-off above: accepted, and the cut-off pinned.
+    // Revoked later with a cut-off above the snapshot head: the chain saw
+    // the vault at a higher head, so the server is behind (ADR 0627).
     let mut fx = fixture();
     let far = VaultHead {
         counter: 9,
         commit_hash: [9; 32],
     };
-    revoke(&mut fx, 1, 5, &[(VAULT, far)]);
+    revoke(&mut fx, 1, 5, &[(VAULT, far.clone())]);
+    assert_eq!(
+        verify_snapshot(&empty, &ch.c2.commit, &recs, &fx.table).unwrap_err(),
+        VerifyError::CutoffAhead(far)
+    );
+    // A cut-off exactly at the snapshot head is met.
+    let mut fx = fixture();
+    revoke(&mut fx, 1, 5, &[(VAULT, ch.c2.head())]);
     let (s, _) = verify_snapshot(&empty, &ch.c2.commit, &recs, &fx.table).unwrap();
-    assert_eq!(s.pins().get(&9), Some(&[9; 32]));
+    assert!(s.pins().is_empty());
     // Chain not verified far enough.
     let mut fx = fixture();
     fx.table.set_verified_seq(ACCOUNT, 1);
@@ -916,4 +971,280 @@ fn cutoff_values() {
     let k = <AuthorTable as pr_vault::Authors>::author(&fx.table, &VAULT, &ACCOUNT, &device(0), 3)
         .unwrap();
     assert_eq!(k.cutoff, Cutoff::Active);
+}
+
+// ------------------------------------------------- fix round 1 (ADR 0627) --
+
+/// Item 1 changed twice in one page (revisions 2 and 3), and item 2 deleted
+/// in commit 1 and purged in commit 3, 180 days later.
+struct TwoEdits {
+    fx: Fixture,
+    g: pr_vault::BuiltCommit,
+    e1: pr_vault::BuiltCommit,
+    e2: pr_vault::BuiltCommit,
+    purge: pr_vault::BuiltCommit,
+}
+
+fn two_edits() -> TwoEdits {
+    let fx = fixture();
+    let g = genesis(&fx);
+    let tomb = record(item(2), 2, Some(1), &pr_vault::RecordContent::Tombstone);
+    let r2 = record(
+        item(1),
+        2,
+        Some(1),
+        &content(login("Mail", "pw-2", T0 + 10)),
+    );
+    let e1 = commit(&g.state, vec![r2, tomb], vec![], T0 + 10, &fx.author(0, 1));
+    let r3 = record(
+        item(1),
+        3,
+        Some(2),
+        &content(login("Mail", "pw-3", T0 + 20)),
+    );
+    let e2 = commit(&e1.state, vec![r3], vec![], T0 + 20, &fx.author(0, 1));
+    let later = T0 + 10 + pr_vault::PURGE_AFTER_SECS;
+    let purge = commit(&e2.state, vec![], vec![item(2)], later, &fx.author(0, 1));
+    TwoEdits {
+        fx,
+        g,
+        e1,
+        e2,
+        purge,
+    }
+}
+
+#[test]
+fn only_the_latest_unpurged_records_may_be_delivered() {
+    let t = two_edits();
+    let honest = page(&[&t.e1, &t.e2, &t.purge]);
+    assert_eq!(honest.records.len(), 1);
+    let ok = verify_page(&t.g.state, &honest, &t.fx.table).unwrap();
+    assert_eq!(ok.records[0].revision, 3);
+    // The record of the superseded revision 2 next to revision 3 (B1).
+    let mut extra = honest.clone();
+    extra.records.push(t.e1.records[0].clone());
+    assert_eq!(
+        verify_page(&t.g.state, &extra, &t.fx.table).unwrap_err(),
+        untrusted(Untrusted::RecordHashMismatch)
+    );
+    // Revision 2 instead of revision 3.
+    let mut older = honest.clone();
+    older.records = vec![t.e1.records[0].clone()];
+    assert_eq!(
+        verify_page(&t.g.state, &older, &t.fx.table).unwrap_err(),
+        untrusted(Untrusted::RecordHashMismatch)
+    );
+    // The tombstone of item 2, which commit 3 purged.
+    let mut purged = honest.clone();
+    purged.records.push(t.e1.records[1].clone());
+    purged.records.sort_by_key(|r| r.item_id);
+    assert_eq!(
+        verify_page(&t.g.state, &purged, &t.fx.table).unwrap_err(),
+        untrusted(Untrusted::RecordHashMismatch)
+    );
+    // The latest record twice.
+    let mut twice = honest.clone();
+    twice.records.push(honest.records[0].clone());
+    assert_eq!(
+        verify_page(&t.g.state, &twice, &t.fx.table).unwrap_err(),
+        untrusted(Untrusted::RecordHashMismatch)
+    );
+    // The same through the hash check alone.
+    assert_eq!(
+        pr_vault::check_page_hashes(&extra).unwrap_err(),
+        untrusted(Untrusted::RecordHashMismatch)
+    );
+    assert!(pr_vault::check_page_hashes(&honest).is_ok());
+}
+
+#[test]
+fn commits_of_one_page_belong_to_one_vault() {
+    let ch = chain();
+    // Commit 2 re-signed for another vault, still linked to commit 1.
+    let mut p = page(&[&ch.c1, &ch.c2]);
+    p.commits[1] = resign(&ch.c2.commit, &ch.fx.keys[1], |c| c.vault_id = OTHER_VAULT);
+    p.head = head_of(&p.commits[1]);
+    assert_eq!(
+        verify_page(&ch.g.state, &p, &ch.fx.table).unwrap_err(),
+        untrusted(Untrusted::CommitFork)
+    );
+}
+
+#[test]
+fn a_signed_op_naming_a_record_of_another_vault_is_rejected() {
+    let ch = chain();
+    // Commit 2's op names a record of OTHER_VAULT; hash and state_root fit.
+    let foreign = record_in(
+        OTHER_VAULT,
+        item(3),
+        1,
+        None,
+        0,
+        &content(login("Shop", "pw-3", T0 + 20)),
+    );
+    let hash = pr_vault::record_hash(&foreign).unwrap();
+    let mut items = ch.c1.state.items().clone();
+    items.insert(
+        item(3),
+        pr_vault::ItemState {
+            revision: 1,
+            record_hash: hash,
+        },
+    );
+    let root = VaultState::from_stored(VAULT, None, items, BTreeMap::new())
+        .state_root()
+        .unwrap();
+    let mut p = page(&[&ch.c2]);
+    p.commits[0] = resign(&ch.c2.commit, &ch.fx.keys[1], |c| {
+        c.ops[0].record_hash = hash;
+        c.state_root = root;
+    });
+    p.records = vec![foreign];
+    p.head = head_of(&p.commits[0]);
+    assert_eq!(
+        verify_page(&ch.c1.state, &p, &ch.fx.table).unwrap_err(),
+        untrusted(Untrusted::RecordHashMismatch)
+    );
+}
+
+#[test]
+fn a_page_at_the_head_below_a_cutoff_is_cutoff_ahead() {
+    let ch = chain();
+    let mut fx = fixture();
+    revoke(&mut fx, 1, 5, &[(VAULT, ch.c2.head())]);
+    let r = record(item(1), 2, Some(1), &content(login("Mail", "z", T0 + 10)));
+    let d1 = commit(&ch.g.state, vec![r], vec![], T0 + 10, &fx.author(1, 2));
+    // The server says its head is d1, below the cut-off c2 the chain saw.
+    assert_eq!(
+        verify_page(&ch.g.state, &page(&[&d1]), &fx.table).unwrap_err(),
+        VerifyError::CutoffAhead(ch.c2.head())
+    );
+    // Taken over while the head was above, then an empty page at d1.
+    let a = verify_page(&ch.g.state, &partial(&[&d1], ch.c2.head()), &fx.table).unwrap();
+    let mut empty = page(&[]);
+    empty.head = head_of(&d1.commit);
+    assert_eq!(
+        verify_page(&a.state, &empty, &fx.table).unwrap_err(),
+        VerifyError::CutoffAhead(ch.c2.head())
+    );
+    // A pin exactly at the head of an empty page is not "ahead".
+    let at = VaultState::from_stored(
+        VAULT,
+        Some(ch.c2.head()),
+        ch.c2.state.items().clone(),
+        BTreeMap::new(),
+    );
+    let mut same = page(&[]);
+    same.head = ch.c2.head();
+    assert!(verify_page(&at, &same, &fx.table).unwrap().at_head);
+}
+
+#[test]
+fn a_device_is_inactive_from_its_end_seq_on() {
+    let ch = chain();
+    let mut fx = fixture();
+    // Revoked at seq 5 with a cut-off above: a commit claiming seq 5 is
+    // after the revocation, whatever the cut-off says.
+    revoke(&mut fx, 1, 5, &[(VAULT, ch.c2.head())]);
+    let r = record(item(1), 2, Some(1), &content(login("Mail", "z", T0 + 10)));
+    let at_end = commit(
+        &ch.g.state,
+        vec![r.clone()],
+        vec![],
+        T0 + 10,
+        &fx.author(1, 5),
+    );
+    assert_eq!(
+        verify_page(&ch.g.state, &partial(&[&at_end], ch.c2.head()), &fx.table).unwrap_err(),
+        untrusted(Untrusted::CommitAfterRevoke)
+    );
+    let before = commit(&ch.g.state, vec![r], vec![], T0 + 10, &fx.author(1, 4));
+    assert!(verify_page(&ch.g.state, &partial(&[&before], ch.c2.head()), &fx.table).is_ok());
+}
+
+#[test]
+fn adding_a_known_device_again_changes_nothing() {
+    let ch = chain();
+    let mut fx = fixture();
+    revoke(&mut fx, 1, 5, &[]);
+    let key = fx.keys[1].verifying_key().clone();
+    assert!(!fx.table.add_device(ACCOUNT, device(1), key, 1));
+    // Still revoked: its commit 2 has no head for this vault.
+    assert_eq!(
+        verify_page(&ch.c1.state, &page(&[&ch.c2]), &fx.table).unwrap_err(),
+        untrusted(Untrusted::CommitAfterRevoke)
+    );
+    let key = fx.keys[2].verifying_key().clone();
+    assert!(fx.table.add_device(ACCOUNT, device(9), key, 3));
+}
+
+#[test]
+fn snapshot_boundaries() {
+    let ch = chain();
+    let recs = snapshot_of(&ch.c2, &all_records(&ch));
+    let empty = VaultState::empty(VAULT);
+    // One item twice: same state_root over the map, but not ascending.
+    let mut twice = recs.clone();
+    twice.insert(1, recs[1].clone());
+    assert_eq!(
+        verify_snapshot(&empty, &ch.c2.commit, &twice, &ch.fx.table).unwrap_err(),
+        untrusted(Untrusted::StateRootMismatch)
+    );
+    // A pin exactly at the snapshot head: checked and passed, not dropped.
+    let pinned = |h: [u8; 32]| {
+        VaultState::from_stored(
+            VAULT,
+            ch.g.state.head().cloned(),
+            ch.g.state.items().clone(),
+            [(2, h)].into_iter().collect(),
+        )
+    };
+    let (s, _) = verify_snapshot(
+        &pinned(ch.c2.head().commit_hash),
+        &ch.c2.commit,
+        &recs,
+        &ch.fx.table,
+    )
+    .unwrap();
+    assert!(s.pins().is_empty());
+    assert_eq!(
+        verify_snapshot(&pinned([1; 32]), &ch.c2.commit, &recs, &ch.fx.table).unwrap_err(),
+        untrusted(Untrusted::CommitAfterRevoke)
+    );
+    // Pages: the next page repeats the last id of the previous one.
+    let p1 = SnapshotResponse {
+        head_commit: ch.c2.commit.clone(),
+        records: recs[..2].to_vec(),
+        next: Some(recs[1].item_id),
+    };
+    let overlap = SnapshotResponse {
+        head_commit: ch.c2.commit.clone(),
+        records: recs[1..].to_vec(),
+        next: None,
+    };
+    let mut pages = SnapshotPages::new();
+    pages.add(&p1).unwrap();
+    assert_eq!(
+        pages.add(&overlap).unwrap_err(),
+        untrusted(Untrusted::StateRootMismatch)
+    );
+    // A cursor on an empty page, or a cursor that is not the last id.
+    let looping = SnapshotResponse {
+        head_commit: ch.c2.commit.clone(),
+        records: vec![],
+        next: Some(recs[0].item_id),
+    };
+    assert_eq!(
+        SnapshotPages::new().add(&looping).unwrap_err(),
+        untrusted(Untrusted::StateRootMismatch)
+    );
+    let wrong_cursor = SnapshotResponse {
+        next: Some(recs[0].item_id),
+        ..p1.clone()
+    };
+    assert_eq!(
+        SnapshotPages::new().add(&wrong_cursor).unwrap_err(),
+        untrusted(Untrusted::StateRootMismatch)
+    );
 }

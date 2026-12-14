@@ -703,3 +703,382 @@ proptest! {
         }
     }
 }
+
+// ------------------------------------------------- fix round 1 (ADR 0627) --
+
+/// Item 1 edited twice by device 0 (pw-2, pw-3) after device 1 synced.
+fn two_edits() -> (Fixture, Server, Device, Device, Id16) {
+    let (fx, mut server, mut a, mut b) = setup();
+    b.sync(&fx, &mut server, T0);
+    let id = only_item(&a);
+    a.replica.edit(&id, login("Mail", "pw-2", T0 + 10)).unwrap();
+    a.sync(&fx, &mut server, T0 + 10);
+    a.replica.edit(&id, login("Mail", "pw-3", T0 + 20)).unwrap();
+    a.sync(&fx, &mut server, T0 + 20);
+    (fx, server, a, b, id)
+}
+
+fn password(body: &ItemBody) -> String {
+    match &body.fields.as_ref().unwrap()[1].value {
+        pr_format::FieldValue::Text(t) => t.expose().to_owned(),
+        v => format!("{v:?}"),
+    }
+}
+
+/// B1: a server that adds the superseded record after the latest one is
+/// caught by verification, and a forged outcome never reaches the items.
+#[test]
+fn a_superseded_record_never_replaces_the_verified_one() {
+    let (fx, server, _a, mut b, id) = two_edits();
+    let after = b.replica.state().head().map(|h| h.counter);
+    let mut page = server.page(after);
+    page.records
+        .push(server.chain[server.chain.len() - 2].1[0].clone());
+    assert_eq!(
+        verify_page(b.replica.state(), &page, &fx.table).unwrap_err(),
+        pr_vault::VerifyError::Untrusted(pr_vault::Untrusted::RecordHashMismatch)
+    );
+    // The replica refuses the same records handed over without verification.
+    let honest = verify_page(b.replica.state(), &server.page(after), &fx.table).unwrap();
+    let before = b.replica.state().clone();
+    let mut forged = honest.clone();
+    forged
+        .records
+        .push(server.chain[server.chain.len() - 2].1[0].clone());
+    assert_eq!(
+        b.replica.apply_page(forged, &b.keys).unwrap_err(),
+        ReplicaError::Unverified
+    );
+    let mut older = honest.clone();
+    older.records = vec![server.chain[server.chain.len() - 2].1[0].clone()];
+    assert_eq!(
+        b.replica.apply_page(older, &b.keys).unwrap_err(),
+        ReplicaError::Unverified
+    );
+    let mut missing = honest.clone();
+    missing.records.clear();
+    assert_eq!(
+        b.replica.apply_page(missing, &b.keys).unwrap_err(),
+        ReplicaError::Unverified
+    );
+    let mut twice = honest.clone();
+    twice.records.push(honest.records[0].clone());
+    assert_eq!(
+        b.replica.apply_page(twice, &b.keys).unwrap_err(),
+        ReplicaError::Unverified
+    );
+    assert_eq!(b.replica.state(), &before);
+    // The honest page shows pw-3, and an edit on it keeps pw-3.
+    b.replica.apply_page(honest, &b.keys).unwrap();
+    assert_eq!(b.replica.item(&id).unwrap().record().revision, 3);
+    assert_eq!(password(&b.body(&id).unwrap()), "pw-3");
+}
+
+/// B1: the tombstone of an item that a later commit of the page purged does
+/// not bring the item back.
+#[test]
+fn a_purged_items_record_does_not_resurrect_it() {
+    let (fx, mut server, mut a, mut b) = setup();
+    b.sync(&fx, &mut server, T0);
+    let id = only_item(&a);
+    a.replica.delete(&id).unwrap();
+    a.sync(&fx, &mut server, T0 + 10);
+    let tomb = server.chain.last().unwrap().1[0].clone();
+    a.sync(&fx, &mut server, T0 + 10 + PURGE_AFTER_SECS);
+    let after = b.replica.state().head().map(|h| h.counter);
+    let mut page = server.page(after);
+    page.records.push(tomb.clone());
+    assert_eq!(
+        verify_page(b.replica.state(), &page, &fx.table).unwrap_err(),
+        pr_vault::VerifyError::Untrusted(pr_vault::Untrusted::RecordHashMismatch)
+    );
+    let mut forged = verify_page(b.replica.state(), &server.page(after), &fx.table).unwrap();
+    forged.records.push(tomb);
+    assert_eq!(
+        b.replica.apply_page(forged, &b.keys).unwrap_err(),
+        ReplicaError::Unverified
+    );
+    b.pull(&fx, &server);
+    assert!(b.replica.item(&id).is_none() && b.replica.state().item(&id).is_none());
+}
+
+/// B1 (defence in depth): a commit handed to `commit_accepted` whose
+/// records are not its state's leaves the replica unable to build on them.
+#[test]
+fn records_that_differ_from_the_state_are_never_built_on() {
+    let (fx, mut server, mut a, _b) = setup();
+    let id = only_item(&a);
+    a.replica.edit(&id, login("Mail", "pw-2", T0 + 10)).unwrap();
+    let author = fx.author(0, 0);
+    let mut built = a
+        .replica
+        .prepare_commit(&author, &a.keys, 0, T0 + 10)
+        .unwrap()
+        .unwrap();
+    assert!(server.push(&built));
+    // A caller swaps in an older record of the item.
+    built.records[0] = server.chain[0].1[0].clone();
+    a.replica.commit_accepted(&built, &a.keys).unwrap();
+    a.replica.edit(&id, login("Mail", "pw-3", T0 + 20)).unwrap();
+    assert_eq!(
+        a.replica
+            .prepare_commit(&author, &a.keys, 0, T0 + 20)
+            .unwrap_err(),
+        pr_vault::BuildError::StateMismatch
+    );
+}
+
+/// M1: an early purge by a valid author is applied, the content stays
+/// restorable, and restoring it brings it back on every device.
+#[test]
+fn an_early_purge_keeps_a_restorable_copy() {
+    let (fx, mut server, mut a, mut b) = setup();
+    b.sync(&fx, &mut server, T0);
+    let id = only_item(&a);
+    let built = pr_vault::build_commit(
+        a.replica.state(),
+        pr_vault::Changes {
+            records: vec![],
+            purged: vec![id],
+            epoch: 0,
+            time: T0 + 1,
+            author: &fx.author(0, 0),
+        },
+    )
+    .unwrap();
+    assert!(server.push(&built));
+    let report = b.pull(&fx, &server);
+    assert_eq!(report.early_purges, vec![(id, device(0))]);
+    assert!(b.replica.item(&id).is_none());
+    let rescued = &b.replica.rescued()[&id];
+    assert_eq!(rescued.purged_by, device(0));
+    assert_eq!(rescued.purged_at, T0 + 1);
+    assert_eq!(rescued.latest().unwrap().name.expose(), "Mail");
+    assert!(b.replica.clone().discard_rescued(&id));
+    let new = b.replica.restore_rescued(&id).unwrap();
+    assert_ne!(new, id);
+    assert!(b.replica.rescued().is_empty());
+    assert_eq!(
+        b.replica.restore_rescued(&id),
+        Err(ReplicaError::UnknownItem)
+    );
+    assert!(!b.replica.discard_rescued(&id));
+    b.sync(&fx, &mut server, T0 + 2);
+    a.sync(&fx, &mut server, T0 + 2);
+    assert_eq!(password(&a.body(&new).unwrap()), "pw-1");
+    assert_eq!(a.replica.state(), b.replica.state());
+}
+
+/// The 180-day boundary: a tombstone may be purged exactly 180 days after
+/// the commit that wrote it, not a second earlier (building and reporting).
+#[test]
+fn the_purge_boundary_is_exactly_180_days() {
+    let (fx, mut server, mut a, mut b) = setup();
+    b.sync(&fx, &mut server, T0);
+    let id = only_item(&a);
+    a.replica.delete(&id).unwrap();
+    a.sync(&fx, &mut server, T0 + 10);
+    b.pull(&fx, &server);
+    let author = fx.author(0, 0);
+    let due = T0 + 10 + PURGE_AFTER_SECS;
+    assert!(
+        a.replica
+            .prepare_commit(&author, &a.keys, 0, due - 1)
+            .unwrap()
+            .is_none()
+    );
+    let built = a
+        .replica
+        .prepare_commit(&author, &a.keys, 0, due)
+        .unwrap()
+        .unwrap();
+    assert_eq!(built.commit.content.value().purged, vec![id]);
+    // Reported by the reader: at `due` fine, one second earlier early.
+    let early = pr_vault::build_commit(
+        a.replica.state(),
+        pr_vault::Changes {
+            records: vec![],
+            purged: vec![id],
+            epoch: 0,
+            time: due - 1,
+            author: &author,
+        },
+    )
+    .unwrap();
+    let mut early_server = Server {
+        chain: server.chain.clone(),
+    };
+    assert!(early_server.push(&early));
+    let mut b2 = Device::new(1);
+    b2.replica = b.replica.clone();
+    assert_eq!(
+        b2.pull(&fx, &early_server).early_purges,
+        vec![(id, device(0))]
+    );
+    // An early purge of a tombstone keeps the item's last live revision.
+    assert!(b2.replica.rescued().contains_key(&id));
+    assert!(server.push(&built));
+    assert!(b.pull(&fx, &server).early_purges.is_empty());
+    assert!(b.replica.rescued().is_empty());
+}
+
+// ---- account-vault singletons (spec/protocol.md §6.1, ADR 0627) ----
+
+fn account_device(n: u8) -> Device {
+    Device {
+        n,
+        replica: Replica::account_vault(device(n), VAULT),
+        keys: keyring(&[0]),
+        epoch: 0,
+    }
+}
+
+/// A `VaultKeysBody` for vault `v` as the replica sees it (key 20 unknown
+/// to `ItemBody`).
+fn vault_keys(name: &str, v: u8, time: u64) -> ItemBody {
+    let mut b = ItemBody::new("vault-keys".into(), text(name), time, time);
+    let mut id = vec![0x50];
+    id.extend_from_slice(&[v; 16]);
+    b.unknown.insert(20, pr_format::RawCbor::new(&id).unwrap());
+    b
+}
+
+fn kinds(d: &Device, kind: &str) -> Vec<Id16> {
+    d.replica
+        .visible()
+        .filter(|(_, b)| b.item_type == kind)
+        .map(|(id, _)| *id)
+        .collect()
+}
+
+/// Commit by a faulty device 0: `records` and `purged` on the server head.
+fn faulty(
+    fx: &Fixture,
+    server: &mut Server,
+    a: &Device,
+    records: Vec<Record>,
+    purged: Vec<Id16>,
+    t: u64,
+) {
+    let built = pr_vault::build_commit(
+        a.replica.state(),
+        pr_vault::Changes {
+            records,
+            purged,
+            epoch: 0,
+            time: t,
+            author: &fx.author(0, 0),
+        },
+    )
+    .unwrap();
+    assert!(server.push(&built));
+}
+
+#[test]
+fn a_change_to_a_purged_singleton_merges_into_the_remaining_copy() {
+    let fx = fixture();
+    let mut server = Server::default();
+    let mut a = account_device(0);
+    let mut b = account_device(1);
+    let k = a.replica.create(vault_keys("Personal", 7, T0)).unwrap();
+    a.sync(&fx, &mut server, T0);
+    b.sync(&fx, &mut server, T0);
+    // B renames the vault offline.
+    b.replica
+        .edit(&k, vault_keys("Private", 7, T0 + 5))
+        .unwrap();
+    // A faulty author writes a second copy and purges the first.
+    let k2 = [0xee; 16];
+    let r = record(k2, 1, None, &content(vault_keys("Personal", 7, T0 + 1)));
+    faulty(&fx, &mut server, &a, vec![r], vec![k], T0 + 1);
+    let report = b.pull(&fx, &server);
+    assert_eq!(report.singleton_merged, vec![(k, k2)]);
+    assert!(report.recreated.is_empty());
+    b.sync(&fx, &mut server, T0 + 6);
+    a.sync(&fx, &mut server, T0 + 6);
+    assert_eq!(kinds(&a, "vault-keys"), vec![k2]);
+    assert_eq!(a.body(&k2).unwrap().name.expose(), "Private");
+    assert_eq!(a.replica.state(), b.replica.state());
+}
+
+#[test]
+fn a_change_to_a_purged_singleton_without_a_copy_is_recreated() {
+    let fx = fixture();
+    let mut server = Server::default();
+    let mut a = account_device(0);
+    let mut b = account_device(1);
+    let k = a.replica.create(vault_keys("Personal", 7, T0)).unwrap();
+    a.sync(&fx, &mut server, T0);
+    b.sync(&fx, &mut server, T0);
+    b.replica
+        .edit(&k, vault_keys("Private", 7, T0 + 5))
+        .unwrap();
+    faulty(&fx, &mut server, &a, vec![], vec![k], T0 + 1);
+    let report = b.pull(&fx, &server);
+    assert!(report.singleton_merged.is_empty());
+    assert_eq!(report.recreated.len(), 1);
+    // The early purge also left B a rescued copy; restoring it merges into
+    // the re-created item instead of adding a second one.
+    b.sync(&fx, &mut server, T0 + 6);
+    let new = report.recreated[0].1;
+    assert_eq!(b.replica.restore_rescued(&k).unwrap(), new);
+    b.sync(&fx, &mut server, T0 + 7);
+    a.sync(&fx, &mut server, T0 + 7);
+    assert_eq!(kinds(&a, "vault-keys"), vec![new]);
+}
+
+#[test]
+fn two_copies_of_a_singleton_merge_into_the_smaller_id() {
+    let fx = fixture();
+    let mut server = Server::default();
+    let mut a = account_device(0);
+    let mut b = account_device(1);
+    let k = a.replica.create(vault_keys("Personal", 7, T0)).unwrap();
+    let other = a.replica.create(vault_keys("Shared", 8, T0)).unwrap();
+    a.sync(&fx, &mut server, T0);
+    b.sync(&fx, &mut server, T0);
+    // A faulty author adds a second copy for vault 7 (and one under an id
+    // below and above the first, to cover both orders).
+    let (low, high) = ([0x00; 16], [0xff; 16]);
+    let mut renamed = vault_keys("Personal", 7, T0 + 1);
+    renamed.notes = Some(text("from the copy"));
+    let rl = record(low, 1, None, &content(renamed));
+    let rh = record(high, 1, None, &content(vault_keys("Personal", 7, T0 + 1)));
+    faulty(&fx, &mut server, &a, vec![rl, rh], vec![], T0 + 1);
+    let report = b.pull(&fx, &server);
+    let mut dedup = report.singleton_deduplicated.clone();
+    dedup.sort();
+    let mut want = vec![(k, low), (high, low)];
+    want.sort();
+    assert_eq!(dedup, want);
+    // Both devices do the same; their commits converge.
+    a.pull(&fx, &server);
+    a.sync(&fx, &mut server, T0 + 2);
+    b.sync(&fx, &mut server, T0 + 2);
+    a.sync(&fx, &mut server, T0 + 2);
+    let mut keys = kinds(&a, "vault-keys");
+    keys.sort();
+    let mut want = vec![low, other];
+    want.sort();
+    assert_eq!(keys, want);
+    assert_eq!(
+        a.body(&low).unwrap().notes.unwrap().expose(),
+        "from the copy"
+    );
+    assert_eq!(a.replica.state(), b.replica.state());
+    assert_eq!(a.replica.pending_count() + b.replica.pending_count(), 0);
+}
+
+#[test]
+fn outside_the_account_vault_singleton_types_are_ordinary_items() {
+    let fx = fixture();
+    let mut server = Server::default();
+    let mut a = Device::new(0);
+    let mut b = Device::new(1);
+    a.replica.create(vault_keys("One", 7, T0)).unwrap();
+    a.replica.create(vault_keys("Two", 7, T0)).unwrap();
+    a.sync(&fx, &mut server, T0);
+    let report = b.pull(&fx, &server);
+    assert!(report.singleton_deduplicated.is_empty());
+    assert_eq!(kinds(&b, "vault-keys").len(), 2);
+}

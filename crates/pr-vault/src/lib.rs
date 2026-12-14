@@ -19,7 +19,7 @@
 //! `ServerUntrusted`); an [`OpenError::Damaged`] is an author error that
 //! marks one item damaged while the chain continues (ADR 0620).
 //!
-//! Decisions: ADRs 0620–0626.
+//! Decisions: ADRs 0620–0627.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -42,7 +42,9 @@ pub use commit::{Author, BuiltCommit, Changes, build_commit};
 pub use error::{BuildError, Damage, MergeError, OpenError, Untrusted, VerifyError};
 pub use merge::{ContentSide, Merged, MergedContent, Side, merge_content, merge_items};
 pub use record::{Keyring, RecordContent, RecordMeta, VaultKeys, open_record, seal_record};
-pub use replica::{ItemStatus, LocalItem, PURGE_AFTER_SECS, PullReport, Replica, ReplicaError};
+pub use replica::{
+    ItemStatus, LocalItem, PURGE_AFTER_SECS, PullReport, Replica, ReplicaError, RescuedItem,
+};
 pub use state::{ItemState, VaultState, commit_hash, record_hash};
 pub use template::{Language, Template, TemplateField, Text, new_field_id, template, templates};
 pub use verify::{

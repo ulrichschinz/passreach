@@ -43,6 +43,11 @@ const SCHEMA_VERSION: u64 = 1;
 const FIELDS: u64 = 4;
 const URIS: u64 = 5;
 const TAGS: u64 = 6;
+const NOTES: u64 = 7;
+const FAVORITE: u64 = 8;
+const REPROMPT: u64 = 9;
+const ARCHIVED: u64 = 13;
+const SIGIL_OVERRIDE: u64 = 16;
 const CREATED_AT: u64 = 10;
 const MODIFIED_AT: u64 = 11;
 const TRASHED_AT: u64 = 12;
@@ -77,8 +82,76 @@ pub struct Merged {
 
 type Map<'a> = BTreeMap<u64, &'a [u8]>;
 
+/// The canonical encoding with every documented default omitted
+/// (`spec/protocol.md` §7, "Defaults: writers omit them", SCR-08): an
+/// absent key and its default are the same value, so the merge compares
+/// values, not spellings.
 fn encode(body: &ItemBody) -> Result<Buf, MergeError> {
-    body.encode().map(Zeroizing::new).map_err(|_| MergeError)
+    let bytes = Zeroizing::new(body.encode().map_err(|_| MergeError)?);
+    normalize(&bytes)
+}
+
+/// `[]`, `""`, `false`, `null` and the text `"host"`.
+const EMPTY_ARRAY: &[u8] = &[0x80];
+const EMPTY_TEXT: &[u8] = &[0x60];
+const FALSE: &[u8] = &[0xf4];
+const NULL: &[u8] = &[0xf6];
+const HOST: &[u8] = &[0x64, b'h', b'o', b's', b't'];
+
+fn is_default(key: u64, value: &[u8]) -> bool {
+    match key {
+        FIELDS | URIS | TAGS | HISTORY | ATTACHMENTS | APP_LINKS | PASSKEYS | CONFLICTS => {
+            value == EMPTY_ARRAY
+        }
+        NOTES => value == EMPTY_TEXT,
+        FAVORITE | REPROMPT | ARCHIVED => value == FALSE,
+        TRASHED_AT | SIGIL_OVERRIDE => value == NULL,
+        _ => false,
+    }
+}
+
+/// Drop `(key, default)` from each map element of a list.
+fn without_sub_default(list: &[u8], key: u64, default: &[u8]) -> Result<Buf, MergeError> {
+    let elements = items(Some(list))?;
+    let mut out: Vec<Buf> = Vec::with_capacity(elements.len());
+    for e in elements {
+        out.push(match raw::map_entries(e) {
+            Some(m) if m.iter().any(|(k, v)| *k == key && *v == default) => {
+                raw::map(m.into_iter().filter(|(k, v)| !(*k == key && *v == default)))
+            }
+            _ => Zeroizing::new(e.to_vec()),
+        });
+    }
+    Ok(raw::array(out.iter().map(|e| &e[..])))
+}
+
+/// Omit the defaults of `ItemBody` keys 4–18 and 99, `Field` key 6 and
+/// `Uri` key 2.
+pub(crate) fn normalize(body: &[u8]) -> Result<Buf, MergeError> {
+    let mut out: Vec<(u64, Buf)> = Vec::new();
+    for (k, v) in entries(body)? {
+        if is_default(k, v) {
+            continue;
+        }
+        let v = match k {
+            FIELDS => without_sub_default(v, 6, NULL)?,
+            URIS => without_sub_default(v, 2, HOST)?,
+            _ => Zeroizing::new(v.to_vec()),
+        };
+        out.push((k, v));
+    }
+    Ok(raw::map(out.iter().map(|(k, v)| (*k, &v[..]))))
+}
+
+/// Whether two contents are the same value (defaults omitted).
+pub(crate) fn same_content(a: &RecordContent, b: &RecordContent) -> bool {
+    match (a, b) {
+        (RecordContent::Tombstone, RecordContent::Tombstone) => true,
+        (RecordContent::Item(x), RecordContent::Item(y)) => {
+            x == y || matches!((encode(x), encode(y)), (Ok(p), Ok(q)) if p == q)
+        }
+        _ => false,
+    }
 }
 
 fn entries(bytes: &[u8]) -> Result<Map<'_>, MergeError> {
@@ -142,15 +215,26 @@ impl<'a> Three<'a> {
     }
 }
 
+/// The identity bytes of a set element (URIs, tags, ids, `H(password)`):
+/// item content, so wiped when dropped (ADR 0622, ADR 0627).
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct Ident(Vec<u8>);
+
+impl Drop for Ident {
+    fn drop(&mut self) {
+        zeroize::Zeroize::zeroize(&mut self.0);
+    }
+}
+
 /// Identity of a set element; `occurrence` separates equal identities
 /// within one list, so nothing is merged away.
-type Identity = (Vec<u8>, usize);
+type Identity = (Ident, usize);
 
 fn keyed<'a>(
     list: &[&'a [u8]],
-    id: &impl Fn(&[u8]) -> Option<Vec<u8>>,
+    id: &impl Fn(&[u8]) -> Option<Ident>,
 ) -> Result<Vec<(Identity, &'a [u8])>, MergeError> {
-    let mut seen: BTreeMap<Vec<u8>, usize> = BTreeMap::new();
+    let mut seen: BTreeMap<Ident, usize> = BTreeMap::new();
     list.iter()
         .map(|e| {
             let key = id(e).ok_or(MergeError)?;
@@ -175,7 +259,7 @@ enum OnBoth<'f> {
 /// Three-way merge of a list as a set of elements with identities.
 fn merge_set(
     t: Three<'_>,
-    id: &impl Fn(&[u8]) -> Option<Vec<u8>>,
+    id: &impl Fn(&[u8]) -> Option<Ident>,
     on_both: &OnBoth<'_>,
     extra: &mut Extra,
 ) -> Result<Vec<Buf>, MergeError> {
@@ -269,40 +353,42 @@ fn merge_field(t: Three<'_>, extra: &mut Extra) -> Result<Buf, MergeError> {
 }
 
 /// Sub-value `key` of a map element, as identity.
-fn sub(key: u64) -> impl Fn(&[u8]) -> Option<Vec<u8>> {
+fn sub(key: u64) -> impl Fn(&[u8]) -> Option<Ident> {
     move |e| {
         raw::map_entries(e)?
             .into_iter()
             .find(|(k, _)| *k == key)
-            .map(|(_, v)| v.to_vec())
+            .map(|(_, v)| Ident(v.to_vec()))
     }
 }
 
 /// `(H(sub a), sub b)` of a map element: history `(H(value), time)` and
 /// conflicts `(ref, H(value))` (with `hash_first` false).
-fn pair_identity(a: u64, b: u64, hash_a: bool) -> impl Fn(&[u8]) -> Option<Vec<u8>> {
+fn pair_identity(a: u64, b: u64, hash_a: bool) -> impl Fn(&[u8]) -> Option<Ident> {
     move |e| {
         let m: Map<'_> = raw::map_entries(e)?.into_iter().collect();
         let (va, vb) = (m.get(&a)?, m.get(&b)?);
-        let mut id = Vec::new();
+        let mut id = Ident(Vec::with_capacity(va.len() + vb.len() + 32));
         if hash_a {
-            id.extend_from_slice(&h(va));
-            id.extend_from_slice(vb);
+            id.0.extend_from_slice(&h(va));
+            id.0.extend_from_slice(vb);
         } else {
-            id.extend_from_slice(va);
-            id.extend_from_slice(&h(vb));
+            id.0.extend_from_slice(va);
+            id.0.extend_from_slice(&h(vb));
         }
         Some(id)
     }
 }
 
-fn whole(e: &[u8]) -> Option<Vec<u8>> {
-    Some(e.to_vec())
+fn whole(e: &[u8]) -> Option<Ident> {
+    Some(Ident(e.to_vec()))
 }
 
-fn package_and_cert(e: &[u8]) -> Option<Vec<u8>> {
-    let mut id = sub(1)(e)?;
-    id.extend(sub(2)(e)?);
+fn package_and_cert(e: &[u8]) -> Option<Ident> {
+    let (a, b) = (sub(1)(e)?, sub(2)(e)?);
+    let mut id = Ident(Vec::with_capacity(a.0.len() + b.0.len()));
+    id.0.extend_from_slice(&a.0);
+    id.0.extend_from_slice(&b.0);
     Some(id)
 }
 
@@ -311,9 +397,9 @@ fn package_and_cert(e: &[u8]) -> Option<Vec<u8>> {
 fn append_new(
     list: &mut Vec<Buf>,
     new: Vec<Buf>,
-    id: &impl Fn(&[u8]) -> Option<Vec<u8>>,
+    id: &impl Fn(&[u8]) -> Option<Ident>,
 ) -> Result<usize, MergeError> {
-    let mut seen: BTreeSet<Vec<u8>> = list
+    let mut seen: BTreeSet<Ident> = list
         .iter()
         .map(|e| id(e).ok_or(MergeError))
         .collect::<Result<_, _>>()?;
@@ -490,7 +576,9 @@ pub fn merge_items(
         out.insert(TRASHED_AT, v);
     }
 
-    let bytes = raw::map(out.iter().map(|(k, v)| (*k, &v[..])));
+    // A new revision: writers omit defaults (the cleared trash's `null`, an
+    // emptied list).
+    let bytes = normalize(&raw::map(out.iter().map(|(k, v)| (*k, &v[..]))))?;
     let body = ItemBody::decode(&bytes).map_err(|_| MergeError)?;
     Ok(Merged {
         body,
