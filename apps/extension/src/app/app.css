@@ -792,9 +792,4 @@ body[data-page="popup"] .pr-popup {
     margin: var(--pr-space-1) 0 0;
     word-break: break-all;
   }
-
-  .pr-kit-sheet__blank {
-    min-height: var(--pr-space-6);
-    border-bottom: var(--pr-line-hair) solid currentcolor;
-  }
 }

@@ -135,6 +135,9 @@ signin-need-kit = This server needs the full kit link from your emergency kit (i
 ## E-02: strength meter and emergency kit sheet
 
 # $strength (text) – the estimate in words: weak, fair, strong, very strong.
+setup-password-suggest = Suggest a passphrase
+setup-password-suggested = Suggested master password
+setup-password-suggest-note = Learn it by heart before you go on. Do not keep it together with your emergency kit.
 setup-password-strength = Estimated strength: { $strength }
 setup-kit-sheet-title = { -brand-name } emergency kit
 setup-kit-sheet-intro = Keep this sheet in a safe place. With it and your master password you can reach your vault from a new device.

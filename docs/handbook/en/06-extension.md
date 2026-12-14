@@ -63,17 +63,18 @@ least 8 characters), emergency kit, home seal, quick unlock and import.
 While you type the master password, a meter below the field shows an
 estimated strength (weak, fair, strong, very strong). It is a rough guide
 that marks common words, repeats and runs such as `abc` as weak; the only
-hard rule is the minimum length.
+hard rule is the minimum length. **Suggest a passphrase** fills both fields
+with five random words and a number and shows them once (reveal with the eye
+button); learn the passphrase before you choose **Next**.
 
 The emergency-kit step offers two ways to keep the kit:
 
 - **Print emergency kit** opens the browser's print dialog with a sheet that
   holds the Account ID, the Account Secret Key, the server addresses and
-  fingerprint, the start of the account chain, the creation time, the full
-  **kit link** and an empty line to write the master password on by hand if
-  you want. The sheet exists in the page only while the dialog is open.
+  fingerprint, the start of the account chain, the creation time and the full
+  **kit link**. It never holds the master password. The sheet exists in the page only while the dialog is open.
 - **Save emergency kit as a file** hands `passreach-emergency-kit.txt` with
-  the same content (without the master-password line filled in) to the
+  the same content to the
   browser's downloads. Move the file to a safe place; it holds your Account
   Secret Key in clear.
 

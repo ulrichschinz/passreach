@@ -79,19 +79,20 @@ Notfallkit, Heimsiegel, Schnell entsperren und Import.
 Während du das Master-Passwort tippst, zeigt eine Anzeige unter dem Feld eine
 geschätzte Stärke (schwach, mittel, stark, sehr stark). Sie ist nur ein
 Anhaltspunkt und bewertet häufige Wörter, Wiederholungen und Folgen wie `abc`
-als schwach; feste Regel ist nur die Mindestlänge.
+als schwach; feste Regel ist nur die Mindestlänge. **Passphrase vorschlagen**
+füllt beide Felder mit fünf zufälligen Wörtern und einer Zahl und zeigt sie
+einmal (aufdecken mit dem Augen-Symbol); lerne die Passphrase, bevor du
+**Weiter** wählst.
 
 Der Schritt „Notfallkit“ bietet zwei Wege, das Kit aufzubewahren:
 
 - **Notfallkit drucken** öffnet den Druckdialog des Browsers mit einem Blatt,
   das Konto, Geheimen Schlüssel des Kontos, Serveradressen und Fingerabdruck,
-  den Beginn der Kontokette, den Zeitpunkt der Erstellung, den vollständigen
-  **Kit-Link** und eine leere Zeile enthält, auf die du das Master-Passwort von
-  Hand schreiben kannst, wenn du willst. Das Blatt steht nur in der Seite,
+  den Beginn der Kontokette, den Zeitpunkt der Erstellung und den vollständigen
+  **Kit-Link** enthält, nie das Master-Passwort. Das Blatt steht nur in der Seite,
   solange der Dialog offen ist.
 - **Notfallkit als Datei speichern** legt `passreach-emergency-kit.txt` mit
-  demselben Inhalt in deine Downloads (die Zeile für das Master-Passwort bleibt
-  leer). Lege die Datei an einen sicheren Ort; sie enthält den Geheimen
+  demselben Inhalt in deine Downloads. Lege die Datei an einen sicheren Ort; sie enthält den Geheimen
   Schlüssel des Kontos im Klartext.
 
 Danach setzt du das Häkchen bei **Ich habe das Notfallkit sicher aufbewahrt**

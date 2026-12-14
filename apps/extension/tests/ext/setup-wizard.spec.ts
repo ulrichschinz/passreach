@@ -19,6 +19,12 @@ test("the setup wizard creates an account with strength meter and kit file", asy
   await click(d, "button", "Stimmt überein");
   await waitFor(d, () => document.querySelectorAll("input[type=password]").length === 2, null);
 
+  // The suggestion fills both fields with the same passphrase.
+  await click(d, "button", "Passphrase vorschlagen");
+  await waitFor(d, () => {
+    const v = Array.from(document.querySelectorAll<HTMLInputElement>(".pr-setup input[type=password]")).map((i) => i.value);
+    return v.length === 2 && v[0] !== "" && v[0] === v[1];
+  }, null);
   await fill(d, ".pr-setup input[type=password]", "password");
   await waitFor(d, () => document.querySelector("[data-strength]")?.getAttribute("data-strength") === "weak", null);
   const strong = "Lampe-Kiesel-Orbit-Fjord-73-Wiese";

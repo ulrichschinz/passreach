@@ -18,7 +18,6 @@ export interface KitLabels {
   genesis: string;
   created: string;
   link: string;
-  password: string;
 }
 
 /** The kit as plain text, one labelled value per line. */
@@ -37,8 +36,6 @@ export function kitText(kit: EmergencyKit, l: KitLabels, created: string): strin
     "",
     `${l.link}:`,
     kit.link,
-    "",
-    `${l.password}: ______________________________`,
     "",
   ].join("\n");
 }

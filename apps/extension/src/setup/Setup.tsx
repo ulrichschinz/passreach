@@ -59,6 +59,7 @@ export function SetupApp() {
   const [mismatch, setMismatch] = useState(false);
   const [password, setPassword] = useState("");
   const [repeat, setRepeat] = useState("");
+  const [suggested, setSuggested] = useState<string | undefined>(undefined);
   const [kit, setKit] = useState<EmergencyKit | undefined>(undefined);
   const [kitStored, setKitStored] = useState(false);
   const [kitKept, setKitKept] = useState(false);
@@ -269,7 +270,26 @@ export function SetupApp() {
           </p>
         )}
         <InputField label={t("setup-password-repeat")} type="password" value={repeat} onInput={setRepeat} error={differ ? t("setup-password-different") : error} />
+        {suggested === undefined || suggested !== password ? null : (
+          <div class="pr-card">
+            <Field label={t("setup-password-suggested")} value={suggested} secret mono />
+            <p class="pr-note">{t("setup-password-suggest-note")}</p>
+          </div>
+        )}
         <div class="pr-actions">
+          <Button
+            variant="ruled"
+            onClick={() =>
+              void run(async () => {
+                const p = await request("setup.suggest", {});
+                setSuggested(p);
+                setPassword(p);
+                setRepeat(p);
+              })
+            }
+          >
+            {t("setup-password-suggest")}
+          </Button>
           <Button
             variant="filled"
             busy={busy}
@@ -283,6 +303,7 @@ export function SetupApp() {
                 // The master password leaves the page's state at once.
                 setPassword("");
                 setRepeat("");
+                setSuggested(undefined);
                 setKit(k);
                 setStep(2);
               })
@@ -304,7 +325,6 @@ export function SetupApp() {
       genesis: t("setup-kit-genesis"),
       created: t("setup-kit-created"),
       link: t("setup-kit-link"),
-      password: t("setup-password-label"),
     };
     const created = new Date(kit.createdAt * (kit.createdAt < 1e12 ? 1000 : 1)).toLocaleString(l10n.locale);
     body = (
@@ -355,8 +375,6 @@ export function SetupApp() {
             <dd>{created}</dd>
             <dt>{labels.link}</dt>
             <dd class="pr-mono">{kit.link}</dd>
-            <dt>{labels.password}</dt>
-            <dd class="pr-kit-sheet__blank" />
           </dl>
         </section>}
         <label class="pr-choice">

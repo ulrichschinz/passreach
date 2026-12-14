@@ -25,7 +25,7 @@ test("strength: grows with length", () => {
   expect(masterPasswordBits("Tr4m-Kopf-W")).toBeLessThan(masterPasswordBits("Tr4m-Kopf-Wiese-Bogen"));
 });
 
-const labels: KitLabels = { title: "Kit", intro: "Keep", account: "Account", secret: "Secret", servers: "Server", fingerprint: "Fingerprint", genesis: "Genesis", created: "Created", link: "Kit link", password: "Master password" };
+const labels: KitLabels = { title: "Kit", intro: "Keep", account: "Account", secret: "Secret", servers: "Server", fingerprint: "Fingerprint", genesis: "Genesis", created: "Created", link: "Kit link" };
 
 test("kit file: holds every value the sign-in needs", () => {
   const kit: EmergencyKit = {
@@ -44,6 +44,6 @@ test("kit file: holds every value the sign-in needs", () => {
   expect(text).toContain("Fingerprint: ABCD EFGH IJKL MNOP");
   // The real client signs in only with the full kit link.
   expect(text).toContain("Kit link:\npassreach:kit?x");
-  // The master password is never written, only a blank line for the pen.
-  expect(text).toMatch(/Master password: _+/);
+  // The master password never goes on the kit (handbook chapter 4).
+  expect(text).not.toMatch(/password/i);
 });
