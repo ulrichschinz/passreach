@@ -96,8 +96,11 @@ export class Core {
 
   /** Replaces the client by a fresh fake in `scenario` (demo switch). */
   async reset(scenario: DemoScenario, extraItems: number): Promise<void> {
+    // Read before the swap: no await between taking the old client and
+    // replacing it, so two resets at once never free the same client.
+    const serverUrl = await readServerUrl(this.#api);
     const old = this.#client;
-    this.#client = newClient(scenario, await readServerUrl(this.#api));
+    this.#client = newClient(scenario, serverUrl);
     this.generation += 1;
     old.free();
     this.onNewClient();
