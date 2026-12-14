@@ -16,9 +16,9 @@
     {
       "rule_id": "chain-signer-valid",
       "owner": "C-03",
-      "part": "all: the signer is a known device, not revoked and not excluded by an earlier rotation_begin (chain state). ChainListResponse/excluded-device-adds and excluded-device-revokes also break chain-rotation-order and are rejected by pr-format under that rule (see reported_as); the owner tests the excluded-device case on its own",
+      "part": "all: the signer is a known device, not revoked and not excluded by an earlier rotation_begin (chain state)",
       "pr_format_part": null,
-      "vectors": ["ChainListResponse/revoked-device-signs"]
+      "vectors": ["ChainListResponse/excluded-device-adds", "ChainListResponse/excluded-device-revokes", "ChainListResponse/revoked-device-signs"]
     },
     {
       "rule_id": "chain-device-unique",
@@ -58,9 +58,9 @@
     {
       "rule_id": "chain-rotation-order",
       "owner": "C-03",
-      "part": "the history part (chain state): rotation_begin announces the account epoch + 1 while no rotation is open, its remaining devices are known and active and include the signer; an identity_rotate first in a page pairs with the rotation_begin of the previous page; rotation_end follows the identity_rotate of its epoch. Spec vectors ChainListResponse/begin-skips-epoch and end-before-rotate also break pr-format's part and are rejected by pr-format; the owner tests these cases on decoded values",
-      "pr_format_part": "inside a page rotation_begin is directly followed by identity_rotate with the same signer and epoch, identity_rotate directly follows rotation_begin, and the head is never an unpaired rotation_begin (vectors ChainListResponse/rotate-without-begin, rotate-other-signer, begin-is-head, entry-between-begin-and-rotate, recovery-during-rotation, begin-skips-epoch, end-before-rotate; test split_rules::rotation_pair_epoch)",
-      "vectors": []
+      "part": "the history part (chain state): rotation_begin announces the account epoch + 1 while no rotation is open, its remaining devices are known and active and include the signer; an identity_rotate first in a page pairs with the rotation_begin of the previous page; rotation_end follows the identity_rotate of its epoch. Since SCR-08 each history-only vector breaks only this part (ADR 0528 item 4)",
+      "pr_format_part": "the page rule (protocol 5.3 rule 5, SCR-08): inside a page rotation_begin is directly followed by identity_rotate with the same signer and epoch, identity_rotate directly follows rotation_begin, and the head is never an unpaired rotation_begin (vectors ChainListResponse/rotate-without-begin, rotate-other-signer, begin-is-head, entry-between-begin-and-rotate, recovery-during-rotation, unpaired-begin-later-page; test split_rules::rotation_pair_epoch)",
+      "vectors": ["ChainListResponse/begin-skips-epoch", "ChainListResponse/begin-while-open", "ChainListResponse/end-before-rotate", "ChainListResponse/end-wrong-epoch", "ChainListResponse/remaining-unknown-device", "ChainListResponse/signer-not-remaining"]
     },
     {
       "rule_id": "create-account-genesis",
@@ -133,20 +133,7 @@
       "vectors": ["CommitPushRequest/record-hash-mismatch"]
     }
   ],
-  "reported_as": [
-    {
-      "vector": "ChainListResponse/excluded-device-adds",
-      "declared": "chain-signer-valid",
-      "pr_format": "chain-rotation-order",
-      "why": "the excluded device's device_add directly follows rotation_begin, so the page also lacks the identity_rotate that must follow it (spec question: make the vector break one rule)"
-    },
-    {
-      "vector": "ChainListResponse/excluded-device-revokes",
-      "declared": "chain-signer-valid",
-      "pr_format": "chain-rotation-order",
-      "why": "as excluded-device-adds, with a device_revoke"
-    }
-  ],
+  "reported_as": [],
   "undeclared_rule_ids": {
     "description": "Rule vectors of spec/vectors/ without a rule_id, with the rule validate.py reports for them. Empty since SCR-08: every rule vector declares its rule_id (ADR 0528 item 3) and validate.py refuses one without.",
     "vectors": {}

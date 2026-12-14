@@ -227,6 +227,26 @@ def rule_genesis_bundle(signed_commit, records):
     records_match_ops(inner(signed_commit), records)
 
 
+def rule_rotation_pairs(entries, head_seq=None):
+    """Page rule (protocol.md 5.3 rule 5, ADR 0528 item 7): inside any page a rotation_begin is directly
+    followed by identity_rotate with its epoch and signer, an identity_rotate that is not first in the page
+    directly follows a rotation_begin, and the head is never an unpaired rotation_begin."""
+    for i, se in enumerate(entries):
+        e = inner(se)
+        if e[5] == "rotation_begin" and i + 1 < len(entries):
+            n = inner(entries[i + 1])
+            need(n[5] == "identity_rotate" and n[6][5] == e[6][1] and n[8] == e[8],
+                 "chain-rotation-order: rotation_begin must be directly followed by its identity_rotate "
+                 "(same epoch and signer) inside the page")
+        if e[5] == "identity_rotate" and i > 0:
+            need(inner(entries[i - 1])[5] == "rotation_begin",
+                 "chain-rotation-order: identity_rotate must directly follow its rotation_begin")
+    if entries and head_seq is not None:
+        last = inner(entries[-1])
+        need(not (last[5] == "rotation_begin" and last[3] == head_seq),
+             "chain-rotation-order: the chain head is a rotation_begin without its identity_rotate")
+
+
 def rule_chain_page(entries, head_seq=None):
     previous = None
     for se in entries:
@@ -237,6 +257,7 @@ def rule_chain_page(entries, head_seq=None):
             need(e[3] == inner(previous)[3] + 1, "chain-page-linked: seq not consecutive")
             need(e[4] == H(previous[0].raw), "chain-page-linked: prev_hash does not match the previous entry")
         previous = se
+    rule_rotation_pairs(entries, head_seq)
     if entries and inner(entries[0])[3] == 0:
         rule_chain_history(entries, head_seq)
 

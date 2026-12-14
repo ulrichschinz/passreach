@@ -479,8 +479,17 @@ Rules (ADR 0113):
    the first); it numbers URK/IK generations. **Vault epochs** (`VK[epoch]`, `Record.epoch`,
    `Commit.epoch`) count per vault, independently.
 
+**The pairing is a page rule (ADR 0528 item 7, SCR-08).** Rule 5 has a part that every list
+of consecutive entries (a page, a restore upload) decides on its own: inside it a
+`rotation_begin` is directly followed by `identity_rotate` with its epoch and signer, an
+`identity_rotate` that is not the first entry directly follows a `rotation_begin`, and the
+chain head is never a `rotation_begin`. Receivers check it on every
+page; the rest of rule 5 (epochs, remaining devices, `rotation_end`, an `identity_rotate`
+first in a page pairing with the previous page) needs the verified chain.
+
 A revoked or excluded device can therefore not extend the chain, not even with the server's
-help. The validator checks rules 1–5 on full chains (`spec/tools/validate.py`, ADR 0117).
+help. The validator checks rules 1–5 on full chains and the page rule on every page
+(`spec/tools/validate.py`, ADR 0117); every rule vector breaks exactly one rule.
 
 ### 5.4 Server checks
 The server accepts an entry (`POST /v1/account/chain`) only if: the schema is valid; `seq`
