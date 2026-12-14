@@ -102,8 +102,9 @@ The database holds:
   vault records, devices, sessions and invitations. After every request that
   changes something, the whole state is written as one snapshot.
 - **attachments**: the encrypted files clients upload, one row each, written
-  when the upload completes and counted against the account's quota. The
-  server never has their keys.
+  when the upload completes and counted against the account's quota (1 GiB
+  per account for vault data and attachments together; above it uploads get
+  `QuotaExceeded`). The server never has their keys.
 
 The database contains no item contents in readable form, but treat it as
 sensitive anyway (see [chapter 8](08-security-guide.md#what-the-server-can-and-cannot-see)).

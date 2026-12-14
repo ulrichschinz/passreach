@@ -112,7 +112,8 @@ Die Datenbank enthält:
   geschrieben.
 - **Anhänge**: die verschlüsselten Dateien, die Clients hochladen, je eine
   Zeile, geschrieben beim Abschluss des Uploads und auf das Kontingent des
-  Kontos angerechnet. Ihre Schlüssel hat der Server nie.
+  Kontos angerechnet (1 GiB je Konto für Tresordaten und Anhänge zusammen;
+  darüber bekommen Uploads `QuotaExceeded`). Ihre Schlüssel hat der Server nie.
 
 Die Datenbank enthält keine Inhalte von Einträgen in lesbarer Form, behandle
 sie aber trotzdem als vertraulich (siehe
