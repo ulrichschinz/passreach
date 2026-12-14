@@ -388,3 +388,28 @@ fn attach_add_ls_get_rm() {
     assert!(out.contains("no attachments"), "{out}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn add_typed_identity_and_refusals() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    let out = run(
+        &fake,
+        "add Ada --type identity --field \"First name=Ada\" --field \"Last name=Lovelace\" \
+         --field \"Date of birth=1815-12-10\" --field Email=ada@example.org \
+         --field Phone=123 --field Address=London --field Club=Analytical",
+    )
+    .unwrap();
+    assert!(out.contains("Added Identity \"Ada\""), "{out}");
+    let got = run(&fake, "get Ada").unwrap();
+    assert!(
+        got.contains("Lovelace") && got.contains("Analytical"),
+        "{got}"
+    );
+    let err = run(&fake, "add X --type nosuch").unwrap_err();
+    assert!(
+        err.contains("unknown type") && err.contains("wifi"),
+        "{err}"
+    );
+    let err = run(&fake, "add Visa --type card --field card_number=4111").unwrap_err();
+    assert!(err.contains("hidden field"), "{err}");
+}

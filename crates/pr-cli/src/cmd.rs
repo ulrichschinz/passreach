@@ -1003,6 +1003,94 @@ fn generated_password(ctx: &Ctx<'_>, args: &Args) -> R<SecretString> {
     run_gen(ctx, &gen_spec(args)?)
 }
 
+/// `add --type T <name> [--field Label=value]…`: an item of any template.
+/// `Label` is the field's label or its kind (`card_number`, `email`, ...).
+/// Template fields not given with `--field` are asked for (empty leaves the
+/// field empty). Hidden fields (card number, PIN, private key, ...) are never
+/// taken from the command line, where shell history would keep them; they
+/// are always read without echo.
+fn add_typed(ctx: &mut Ctx<'_>, args: &Args, t: &str, name: String) -> R<()> {
+    let templates = api(ctx.client.templates().list())?;
+    let Some(tpl) = templates.iter().find(|x| x.id == t) else {
+        let ids: Vec<_> = templates.iter().map(|x| x.id.as_str()).collect();
+        return Err(format!("unknown type \"{t}\"; types: {}", ids.join(", ")));
+    };
+    let mut given: Vec<(String, String)> = Vec::new();
+    for f in args.all("field") {
+        let (l, v) = f
+            .split_once('=')
+            .ok_or_else(|| format!("--field needs Label=value, got \"{f}\""))?;
+        given.push((l.trim().to_owned(), v.to_owned()));
+    }
+    let mut fields = Vec::new();
+    for tf in &tpl.fields {
+        let pos = given
+            .iter()
+            .position(|(l, _)| l.eq_ignore_ascii_case(&tf.label) || l == tf.kind.name());
+        let value = if tf.sensitive {
+            if pos.is_some() {
+                return Err(format!(
+                    "\"{}\" is a hidden field; leave out --field and type it at the prompt",
+                    tf.label
+                ));
+            }
+            match term::read_secret(&format!("{} (hidden, empty to skip): ", tf.label)) {
+                Ok(v) => v,
+                Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => SecretString::new(""),
+                Err(e) => return Err(io_err(e)),
+            }
+        } else if let Some(i) = pos {
+            SecretString::new(given.remove(i).1.as_str())
+        } else {
+            let line = term::read_line(&format!("{} (empty to skip): ", tf.label))
+                .map_err(io_err)?
+                .unwrap_or_default();
+            SecretString::new(line.as_str())
+        };
+        fields.push(FieldDraft {
+            field_id: None,
+            kind: tf.kind.clone(),
+            label: tf.label.clone(),
+            section: None,
+            sensitive: tf.sensitive,
+            value: FieldInput::Set(value),
+        });
+    }
+    // Extra `--field`s become custom text fields.
+    for (l, v) in given {
+        fields.push(FieldDraft::new(FieldKind::Text, &l, &v));
+    }
+    let draft = ItemDraft {
+        template: tpl.id.clone(),
+        name,
+        fields,
+        uris: if tpl.has_uris {
+            args.all("url")
+                .iter()
+                .map(|u| UriView {
+                    uri: u.clone(),
+                    match_mode: MatchMode::Host,
+                })
+                .collect()
+        } else {
+            Vec::new()
+        },
+        tags: args.all("tag").to_vec(),
+        notes: args.value("notes").unwrap_or_default().to_owned(),
+        favorite: args.flag("favorite"),
+        ..ItemDraft::default()
+    };
+    let item = api(ctx.client.vault().create(draft))?;
+    say!(
+        ctx,
+        "Added {} \"{}\" ({}).",
+        tpl.name,
+        item.summary.name,
+        short_id(&item.summary.id)
+    );
+    Ok(())
+}
+
 /// Asks for a new item password; empty means "generate one".
 fn new_password(ctx: &Ctx<'_>, args: &Args) -> R<(SecretString, bool)> {
     if args.flag("generate") {
@@ -1021,12 +1109,21 @@ fn new_password(ctx: &Ctx<'_>, args: &Args) -> R<(SecretString, bool)> {
 pub fn add(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     args.allow(
         &with(&["generate", "favorite"], GEN_FLAGS),
-        &with(&["url", "username", "tag", "notes"], GEN_VALUES),
+        &with(
+            &["url", "username", "tag", "notes", "type", "field"],
+            GEN_VALUES,
+        ),
     )?;
     let name = args.rest().ok_or(
-        "usage: passreach add <name> [--url U] [--username U] [--generate] [--tag T] [--notes N]",
+        "usage: passreach add <name> [--type T] [--field Label=value]… [--url U] [--username U] \
+         [--generate] [--tag T] [--notes N]",
     )?;
     ensure_unlocked(ctx)?;
+    if let Some(t) = args.value("type")
+        && t != "login"
+    {
+        return add_typed(ctx, args, t, name);
+    }
     let mut fields = Vec::new();
     if let Some(u) = args.value("username") {
         fields.push(FieldDraft::new(FieldKind::Username, "Username", u));
@@ -1129,11 +1226,117 @@ pub fn import(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     Ok(())
 }
 
+#[derive(Clone, Copy)]
+enum Typed {
+    Card,
+    Identity,
+}
+
+/// Maps the importer's built-in card/identity fields (`card.number`,
+/// `identity.firstName`, ...) onto the kinds and labels of the typed
+/// templates. Expiry month and year join into one `month_year` field
+/// (`MM/YYYY`); address lines join into one `multiline` field. Unknown
+/// fields stay as they are; secrecy is never lowered.
+fn typed_import_fields(fields: Vec<FieldDraft>, typed: Typed) -> Vec<FieldDraft> {
+    fn value(f: &FieldDraft) -> Option<String> {
+        match &f.value {
+            FieldInput::Set(v) => Some(v.expose().to_owned()),
+            _ => None,
+        }
+    }
+    fn mk(kind: FieldKind, label: &str, sensitive: bool, v: String) -> FieldDraft {
+        FieldDraft {
+            field_id: None,
+            sensitive: sensitive || kind.sensitive_by_default(),
+            kind,
+            label: label.to_owned(),
+            section: None,
+            value: FieldInput::Set(SecretString::new(v.as_str())),
+        }
+    }
+    let mut out = Vec::with_capacity(fields.len());
+    let (mut month, mut year) = (None, None);
+    let mut address: Vec<String> = Vec::new();
+    let mut address_at = None;
+    for f in fields {
+        let mapped = match (typed, f.label.as_str()) {
+            (Typed::Card, "card.cardholder") => Some((FieldKind::Text, "Cardholder name")),
+            (Typed::Card, "card.number") => Some((FieldKind::CardNumber, "Card number")),
+            (Typed::Card, "card.code") => Some((FieldKind::Cvv, "Security code")),
+            (Typed::Card, "card.brand") => Some((FieldKind::Text, "Brand")),
+            (Typed::Card, "card.exp_month") => {
+                month = value(&f);
+                continue;
+            }
+            (Typed::Card, "card.exp_year") => {
+                year = value(&f);
+                continue;
+            }
+            (Typed::Identity, "identity.firstName") => Some((FieldKind::Text, "First name")),
+            (Typed::Identity, "identity.middleName") => Some((FieldKind::Text, "Middle name")),
+            (Typed::Identity, "identity.lastName") => Some((FieldKind::Text, "Last name")),
+            (Typed::Identity, "identity.title") => Some((FieldKind::Text, "Title")),
+            (Typed::Identity, "identity.company") => Some((FieldKind::Text, "Company")),
+            (Typed::Identity, "identity.email") => Some((FieldKind::Email, "Email")),
+            (Typed::Identity, "identity.phone") => Some((FieldKind::Phone, "Phone")),
+            (Typed::Identity, "identity.username") => Some((FieldKind::Username, "Username")),
+            (Typed::Identity, "identity.ssn") => {
+                Some((FieldKind::Secret, "Social security number"))
+            }
+            (Typed::Identity, "identity.passportNumber") => {
+                Some((FieldKind::Secret, "Passport number"))
+            }
+            (Typed::Identity, "identity.licenseNumber") => {
+                Some((FieldKind::Secret, "Licence number"))
+            }
+            (
+                Typed::Identity,
+                "identity.address1"
+                | "identity.address2"
+                | "identity.address3"
+                | "identity.city"
+                | "identity.state"
+                | "identity.postalCode"
+                | "identity.country",
+            ) => {
+                if let Some(v) = value(&f) {
+                    address_at.get_or_insert(out.len());
+                    address.push(v);
+                }
+                continue;
+            }
+            _ => None,
+        };
+        match (mapped, value(&f)) {
+            (Some((kind, label)), Some(v)) => out.push(mk(kind, label, f.sensitive, v)),
+            _ => out.push(f),
+        }
+    }
+    if month.is_some() || year.is_some() {
+        let m = month.unwrap_or_default();
+        let m = if m.len() == 1 { format!("0{m}") } else { m };
+        let y = year.unwrap_or_default();
+        let v = match (m.is_empty(), y.is_empty()) {
+            (false, false) => format!("{m}/{y}"),
+            (true, _) => y,
+            (_, true) => m,
+        };
+        out.push(mk(FieldKind::MonthYear, "Expiry date", false, v));
+    }
+    if let Some(at) = address_at {
+        out.insert(
+            at,
+            mk(FieldKind::Multiline, "Address", false, address.join("\n")),
+        );
+    }
+    out
+}
+
 /// Seals imported items into the vault and prints the report.
 fn import_items(ctx: &mut Ctx<'_>, parsed: pr_import::Import) -> R<()> {
     ensure_unlocked(ctx)?;
     use pr_import::FieldRole;
-    let mut skipped = parsed.report.skipped.clone();
+    let skipped = parsed.report.skipped.clone();
     let mut drafts = Vec::with_capacity(parsed.items.len());
     for it in parsed.items {
         let mut uris = Vec::new();
@@ -1172,18 +1375,19 @@ fn import_items(ctx: &mut Ctx<'_>, parsed: pr_import::Import) -> R<()> {
                 value: FieldInput::Set(SecretString::new(f.value.as_str())),
             });
         }
-        // Card and identity data are not yet mapped onto the typed template
-        // fields; keep them as labelled fields of a note so nothing is
-        // rejected by template validation or silently unusable.
+        // Card and identity data map onto the typed template fields
+        // (`templates/card.toml`, `templates/identity.toml`) so autofill and
+        // the editor treat them like items created here.
         let template = match it.kind {
             pr_import::ImportedKind::Login => "login",
             pr_import::ImportedKind::Note => "note",
-            pr_import::ImportedKind::Card | pr_import::ImportedKind::Identity => {
-                skipped.push(format!(
-                    "{}: card/identity data imported as labelled fields of a note (no autofill)",
-                    it.title
-                ));
-                "note"
+            pr_import::ImportedKind::Card => {
+                fields = typed_import_fields(fields, Typed::Card);
+                "card"
+            }
+            pr_import::ImportedKind::Identity => {
+                fields = typed_import_fields(fields, Typed::Identity);
+                "identity"
             }
         };
         drafts.push(ItemDraft {
@@ -1852,4 +2056,77 @@ fn write_private(path: &std::path::Path, data: &[u8], force: bool) -> R<()> {
         }
     })?;
     f.write_all(data).map_err(io_err)
+}
+
+#[cfg(test)]
+mod typed_import_tests {
+    use super::*;
+
+    fn f(label: &str, v: &str, sensitive: bool) -> FieldDraft {
+        FieldDraft {
+            field_id: None,
+            kind: if sensitive {
+                FieldKind::Secret
+            } else {
+                FieldKind::Text
+            },
+            label: label.to_owned(),
+            section: None,
+            sensitive,
+            value: FieldInput::Set(SecretString::new(v)),
+        }
+    }
+
+    fn val(d: &FieldDraft) -> String {
+        match &d.value {
+            FieldInput::Set(v) => v.expose().to_owned(),
+            _ => String::new(),
+        }
+    }
+
+    #[test]
+    fn card_fields_become_typed() {
+        let out = typed_import_fields(
+            vec![
+                f("card.cardholder", "A", false),
+                f("card.number", "4111111111111111", true),
+                f("card.exp_month", "1", false),
+                f("card.exp_year", "2030", false),
+                f("card.code", "123", true),
+            ],
+            Typed::Card,
+        );
+        let kinds: Vec<_> = out.iter().map(|d| d.kind.clone()).collect();
+        assert_eq!(
+            kinds,
+            [
+                FieldKind::Text,
+                FieldKind::CardNumber,
+                FieldKind::Cvv,
+                FieldKind::MonthYear
+            ]
+        );
+        assert_eq!(val(&out[3]), "01/2030");
+        assert!(out[1].sensitive && out[2].sensitive);
+    }
+
+    #[test]
+    fn identity_address_joins_and_secrets_stay_hidden() {
+        let out = typed_import_fields(
+            vec![
+                f("identity.firstName", "Ada", false),
+                f("identity.address1", "Main St 1", false),
+                f("identity.city", "Berlin", false),
+                f("identity.email", "a@example.org", false),
+                f("identity.ssn", "123", true),
+                f("other", "x", false),
+            ],
+            Typed::Identity,
+        );
+        assert_eq!(out[1].kind, FieldKind::Multiline);
+        assert_eq!(val(&out[1]), "Main St 1\nBerlin");
+        assert_eq!(out[2].kind, FieldKind::Email);
+        assert!(out[3].sensitive);
+        assert_eq!(out[4].label, "other");
+    }
 }

@@ -25,6 +25,7 @@ const VALUED: &[&str] = &[
     "email",
     "domain",
     "field",
+    "type",
     "data-dir",
     "device-name",
     "kit-file",
