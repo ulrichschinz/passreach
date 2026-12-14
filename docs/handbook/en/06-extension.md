@@ -281,7 +281,11 @@ like one ("code", "otp", "2FA", "TAN"), or a row of single-digit boxes. A page
 that still shows a password field gets no code. You can always copy the code
 instead (Alt+C).
 
-"Fill and remember for this site" is planned.
+**Fill and remember for this site** (in the confirmation for a related
+site): adds the current page's address (scheme, host and port, match "host")
+to the item and fills. From then on the item is a Match on this page and
+fills without asking. It is offered only for related sites; for an unrelated
+site, add the address by hand in the vault's editor.
 
 ## Saving new logins
 

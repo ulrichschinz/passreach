@@ -319,7 +319,11 @@ das so heißt („Code“, „OTP“, „2FA“, „TAN“), oder eine Reihe ein
 Ziffernfelder. Eine Seite, die noch ein Passwortfeld zeigt, bekommt keinen
 Code. Kopieren geht immer (Alt+C).
 
-„Füllen und für diese Seite merken“ ist geplant.
+**Füllen und für diese Seite merken** (in der Rückfrage zu einer verwandten
+Seite): fügt die Adresse der aktuellen Seite (Schema, Host und Port, Abgleich
+„Host“) dem Eintrag hinzu und füllt. Danach ist der Eintrag auf dieser Seite
+ein Treffer und füllt ohne Rückfrage. Das gibt es nur für verwandte Seiten;
+für eine fremde Seite trägst du die Adresse im Editor des Tresors selbst ein.
 
 ## Neue Logins speichern
 

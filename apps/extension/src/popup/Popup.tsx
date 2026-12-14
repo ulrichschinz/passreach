@@ -416,7 +416,7 @@ function Unlocked({ state }: { state: AppState }) {
   // E-05 sprint cut: the background checks the level again and fills the
   // active tab's top frame (background/fill.ts). The popup only says what
   // the user confirmed: nothing for a hit, else the confirmation shown.
-  const fillRow = async (row: Row | undefined, frameOrigin?: string) => {
+  const fillRow = async (row: Row | undefined, frameOrigin?: string, remembered?: string) => {
     if (row?.item === undefined) return;
     const confirm = row.relation === undefined ? "none" : row.relation.kind;
     try {
@@ -425,7 +425,7 @@ function Unlocked({ state }: { state: AppState }) {
         // The login form is in a frame of another site: ask, naming it.
         setFrameAsk({ row, origin: r.frameOrigin });
       } else if (r.outcome === "filled") {
-        say(t("popup-filled", { name: row.item.name }), "hint");
+        say(remembered === undefined ? t("popup-filled", { name: row.item.name }) : t("popup-filled-remembered", { name: row.item.name, host: hostForText(remembered) }), "hint");
         window.setTimeout(() => {
           window.close();
         }, 600);
@@ -438,6 +438,18 @@ function Unlocked({ state }: { state: AppState }) {
   const fill = () => {
     void fillRow(current);
     backToList();
+  };
+  /** "Fill and remember for this site" (Related only): the page's host becomes an address of the item, then it fills. */
+  const fillRemember = () => {
+    const row = current;
+    backToList();
+    if (row?.item === undefined) return;
+    request("fill.remember", { id: row.item.id }).then(
+      (r) => void fillRow(row, undefined, r.host),
+      (e: unknown) => {
+        say(failureText(l10n, e), "hint");
+      },
+    );
   };
 
   const openConfirm = (by: OpenedBy) => {
@@ -737,7 +749,7 @@ function Unlocked({ state }: { state: AppState }) {
               <Button variant="filled" data-autofocus="" data-guard="" onClick={confirmGuard.guarded(fill)}>
                 {t("popup-fill")}
               </Button>
-              <Button variant="ruled" data-guard="" onClick={confirmGuard.guarded(fill)}>
+              <Button variant="ruled" data-guard="" onClick={confirmGuard.guarded(fillRemember)}>
                 {t("popup-fill-remember")}
               </Button>
               <Button variant="quiet" onClick={backToList}>

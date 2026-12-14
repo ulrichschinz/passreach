@@ -319,6 +319,8 @@ export interface Api {
   /** Demo switch: a login submitted on `url`, as E-05's content script will report it. */
   "demo.capture": [{ url: string; username: string; password: string }, null];
   "fill.item": [{ id: string; confirm: FillConfirm; frameOrigin?: string }, FillResult];
+  /** "Fill and remember for this site" (E-03): adds the active tab's origin to a Related item. The page's host. */
+  "fill.remember": [{ id: string }, { host: string }];
 }
 
 export type Kind = keyof Api;
@@ -652,6 +654,8 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
     }),
     from: ["vault"],
   },
+  // The origin comes from the active tab, never from the popup.
+  "fill.remember": { parse: fields(["id"], id), from: ["popup"] },
   "fill.item": {
     parse: (raw) => {
       // Optional frameOrigin: an http(s) origin exactly as URL serialises it.

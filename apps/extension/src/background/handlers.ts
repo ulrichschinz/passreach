@@ -585,6 +585,13 @@ export function createHandlers(ctx: Context): Handlers {
       c().fakeSetConnection(connection);
       return Promise.resolve(status(c().status()));
     },
+    "fill.remember": async ({ id }) => {
+      const page = await pageInfo();
+      if (page === undefined) throw invalid("page");
+      // The client refuses anything but a Related item (08 §6: no quick remember for unrelated sites).
+      await c().autofillRememberSite({ kind: "web", origin: parseOrigin(page.origin), url: undefined }, id);
+      return { host: page.host };
+    },
     "fill.item": async ({ id, confirm, frameOrigin }) => fillItem(ctx.core, ctx.api, id, confirm, ctx.fills, frameOrigin),
     "demo.page": ({ url }) => {
       ctx.demoPage.url = url;

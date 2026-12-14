@@ -62,3 +62,23 @@ test("the quick view offers Open in vault and Edit; sync reports what moved", as
   await click(d, "[role=option]");
   await waitFor(d, () => /Abgeglichen|Netzwerk|Server|nicht/.test(document.body.textContent), null);
 });
+
+test("fill.remember adds the page to a Related item only, and only from the popup", async ({ driver: d }) => {
+  await d.open("vault.html");
+  expect(await send(d, "demo.reset", { scenario: "unlocked", extraItems: 0 })).toMatchObject({ ok: true });
+  expect(await send(d, "demo.page", { url: "https://www.shop.test/account" })).toMatchObject({ ok: true });
+  await d.open("popup.html");
+  await waitReady(d);
+  const data = (await send(d, "popup.open", {})).value as { hits: { id: string }[]; related: { id: string }[] };
+  const related = data.related[0];
+  expect(related, "the demo vault has a Related item for www.shop.test").toBeDefined();
+  if (related === undefined) return;
+  const r = await send(d, "fill.remember", { id: related.id });
+  expect(r).toMatchObject({ ok: true, value: { host: "www.shop.test" } });
+  const after = (await send(d, "popup.open", {})).value as { hits: { id: string }[] };
+  expect(after.hits.map((h) => h.id)).toContain(related.id);
+  // Now a hit: remembering again is refused; the vault page may not ask at all.
+  expect((await send(d, "fill.remember", { id: related.id })).ok).toBe(false);
+  await d.open("vault.html");
+  expect((await send(d, "fill.remember", { id: related.id })).ok).toBe(false);
+});

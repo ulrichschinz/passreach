@@ -1195,6 +1195,34 @@ async fn autofill_candidates_follow_the_matching_rules() {
         .unwrap();
     assert_eq!(cl.level, pr_client::MatchLevel::Unrelated);
     assert_eq!(cl.reason, Some(pr_client::MismatchReason::OtherPort));
+
+    // "Fill and remember" (E-03): a Related item gains the page's origin and
+    // becomes a hit; a hit or an Unrelated item is refused.
+    let admin = shop.iter().find(|s| s.name == "ShopAdmin").unwrap();
+    let v = a
+        .autofill()
+        .remember_site(site("https://shop.co.uk/login"), admin.id.clone())
+        .await
+        .expect("remember a related site");
+    assert!(v.uris.iter().any(|u| u.uri == "https://shop.co.uk"));
+    let c = a
+        .autofill()
+        .candidates(site("https://shop.co.uk/login"))
+        .await
+        .unwrap();
+    assert!(names(&c.hits).contains(&"ShopAdmin".to_owned()));
+    assert!(
+        a.autofill()
+            .remember_site(site("https://shop.co.uk/login"), admin.id.clone())
+            .await
+            .is_err()
+    );
+    assert!(
+        a.autofill()
+            .remember_site(site("https://shop.co.uk/"), port.id.clone())
+            .await
+            .is_err()
+    );
 }
 
 /// Live sync (S-07): A follows the event stream; a change B pushes reaches
