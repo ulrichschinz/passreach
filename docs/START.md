@@ -27,7 +27,8 @@ Release-Builds verwenden: Argon2id läuft mit 256 MiB und ist im Debug-Build seh
 - Er gibt `server_id` und mit `--new-invite` einen Einladungslink aus
   (`link passreach:invite?...`). Jede Einladung reicht für genau ein Konto.
 - Die Daten liegen in `<data>/passreachd.sqlite3`. Der Schlüssel des Servers liegt
-  dort **unverschlüsselt** (nur durch die Dateirechte 0600 geschützt).
+  dort **unverschlüsselt**, außer du gibst `--seed-key DATEI` an (32 Zufallsbytes,
+  Rechte 0600, außerhalb von `<data>`, getrennt sichern; Handbuch Kap. 3, ADR 0694).
 - `--no-rate-limits`: Ein einzelner CLI-Befehl meldet sich jedes Mal neu an. Mit den
   Standardlimits (10 Anmeldungen pro Minute) sperrt der Server dich sonst nach ein
   paar Befehlen aus (`RateLimited`). Das ist nur für den lokalen Testbetrieb gedacht.
