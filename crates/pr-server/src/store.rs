@@ -13,14 +13,14 @@ use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, 
 const APPLICATION_ID: i32 = 0x5052_7376;
 
 /// `PRAGMA user_version`: the schema version this code writes and reads.
-pub const SCHEMA_VERSION: i32 = 1;
+pub const SCHEMA_VERSION: i32 = 2;
 
 /// One schema migration: version `i` to `i + 1`, `i` its index (ADR 0699).
 type Migration = fn(&Transaction<'_>) -> rusqlite::Result<()>;
 
 /// The ordered migrations; only ever appended, never changed
 /// (CONTRIBUTING.md, "Persisted formats").
-const MIGRATIONS: &[Migration] = &[migrate_0_to_1];
+const MIGRATIONS: &[Migration] = &[migrate_0_to_1, migrate_1_to_2];
 
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);
 
@@ -36,6 +36,22 @@ fn migrate_0_to_1(tx: &Transaction<'_>) -> rusqlite::Result<()> {
          );",
     )?;
     tx.pragma_update(None, "application_id", APPLICATION_ID)
+}
+
+/// Version 2 (C-12): completed attachment blobs (client-sealed
+/// ciphertext; the server never sees a key).
+fn migrate_1_to_2(tx: &Transaction<'_>) -> rusqlite::Result<()> {
+    tx.execute_batch(
+        "CREATE TABLE blobs (
+             id BLOB PRIMARY KEY CHECK (length(id) = 16),
+             account BLOB NOT NULL CHECK (length(account) = 16),
+             vault BLOB NOT NULL CHECK (length(vault) = 16),
+             size INTEGER NOT NULL,
+             data BLOB NOT NULL,
+             stored_at INTEGER NOT NULL
+         );
+         CREATE INDEX blobs_account ON blobs (account);",
+    )
 }
 
 /// Refuses foreign and newer databases without changing them, then runs
@@ -210,9 +226,120 @@ impl Store {
     }
 }
 
+/// Completed blobs in the `blobs` table (C-12).
+#[derive(Clone)]
+pub struct SqliteBlobs(pub std::sync::Arc<Store>);
+
+impl std::fmt::Debug for SqliteBlobs {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SqliteBlobs")
+    }
+}
+
+impl pr_mock_server::domain::BlobStore for SqliteBlobs {
+    fn put(
+        &self,
+        blob: &[u8; 16],
+        account: &[u8; 16],
+        vault: &[u8; 16],
+        data: &[u8],
+    ) -> Result<(), String> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        self.0
+            .conn()
+            .execute(
+                "INSERT OR IGNORE INTO blobs (id, account, vault, size, data, stored_at) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    &blob[..],
+                    &account[..],
+                    &vault[..],
+                    i64::try_from(data.len()).unwrap_or(i64::MAX),
+                    data,
+                    i64::try_from(now).unwrap_or(i64::MAX)
+                ],
+            )
+            .map(|_| ())
+            .map_err(e)
+    }
+
+    fn meta(&self, blob: &[u8; 16]) -> Option<([u8; 16], [u8; 16], u64)> {
+        self.0
+            .conn()
+            .query_row(
+                "SELECT account, vault, size FROM blobs WHERE id = ?1",
+                params![&blob[..]],
+                |r| {
+                    let a: Vec<u8> = r.get(0)?;
+                    let v: Vec<u8> = r.get(1)?;
+                    let n: i64 = r.get(2)?;
+                    Ok((a, v, n))
+                },
+            )
+            .optional()
+            .ok()
+            .flatten()
+            .and_then(|(a, v, n)| {
+                Some((
+                    a.try_into().ok()?,
+                    v.try_into().ok()?,
+                    u64::try_from(n).ok()?,
+                ))
+            })
+    }
+
+    fn get(&self, blob: &[u8; 16]) -> Option<Vec<u8>> {
+        self.0
+            .conn()
+            .query_row(
+                "SELECT data FROM blobs WHERE id = ?1",
+                params![&blob[..]],
+                |r| r.get(0),
+            )
+            .optional()
+            .ok()
+            .flatten()
+    }
+
+    fn used(&self, account: &[u8; 16]) -> u64 {
+        self.0
+            .conn()
+            .query_row(
+                "SELECT coalesce(sum(size), 0) FROM blobs WHERE account = ?1",
+                params![&account[..]],
+                |r| r.get::<_, i64>(0),
+            )
+            .ok()
+            .and_then(|n| u64::try_from(n).ok())
+            .unwrap_or(0)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::Store;
+
+    #[test]
+    fn blobs_survive_a_reopen() {
+        use pr_mock_server::domain::BlobStore as _;
+        let dir = std::env::temp_dir().join(format!("passreachd-blobs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        {
+            let b = super::SqliteBlobs(std::sync::Arc::new(Store::open(&dir).unwrap()));
+            b.put(&[1; 16], &[2; 16], &[3; 16], &[9; 600]).unwrap();
+            b.put(&[4; 16], &[2; 16], &[3; 16], &[8; 700]).unwrap();
+        }
+        let b = super::SqliteBlobs(std::sync::Arc::new(Store::open(&dir).unwrap()));
+        assert_eq!(b.meta(&[1; 16]), Some(([2; 16], [3; 16], 600)));
+        assert_eq!(b.get(&[1; 16]).unwrap(), vec![9; 600]);
+        assert_eq!(b.used(&[2; 16]), 1300);
+        assert_eq!(b.used(&[5; 16]), 0);
+        assert!(b.meta(&[7; 16]).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn round_trip() {

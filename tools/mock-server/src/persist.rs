@@ -266,6 +266,7 @@ impl Domain {
         let mut d = Domain::new(self.settings.clone(), Rng::from_seed(&[]));
         d.rng = self.rng.clone();
         d.verifier = self.verifier.clone();
+        d.blob_store = self.blob_store.clone();
         d.pepper = fx(at(&root, 1)?)?;
         for a in get_arr(at(&root, 2)?)? {
             let id: Id = fx(at(a, 0)?)?;

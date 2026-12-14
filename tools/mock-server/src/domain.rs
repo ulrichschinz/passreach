@@ -367,6 +367,20 @@ struct Pairing {
     handover: Option<Value>,
 }
 
+/// Durable storage of completed blobs (passreachd keeps them in SQLite;
+/// without one, blobs live in memory only). Only ciphertext reaches it:
+/// blobs are sealed by the client (`spec/protocol.md` §6.8).
+pub trait BlobStore: std::fmt::Debug + Send + Sync {
+    /// Stores a completed blob. An error leaves the upload incomplete.
+    fn put(&self, blob: &Id, account: &Id, vault: &Id, data: &[u8]) -> Result<(), String>;
+    /// The owner account, vault and size of a stored blob.
+    fn meta(&self, blob: &Id) -> Option<(Id, Id, u64)>;
+    /// The bytes of a stored blob.
+    fn get(&self, blob: &Id) -> Option<Vec<u8>>;
+    /// Bytes of the stored blobs of `account` (quota).
+    fn used(&self, account: &Id) -> u64;
+}
+
 #[derive(Clone, Debug)]
 struct Blob {
     account: Id,
@@ -393,6 +407,7 @@ pub struct Domain {
     identity_challenges: HashMap<[u8; 32], Challenge>,
     pairings: HashMap<Id, Pairing>,
     blobs: HashMap<Id, Blob>,
+    blob_store: Option<std::sync::Arc<dyn BlobStore>>,
     audit: HashMap<Id, Vec<AuditEvent>>,
     audit_seq: u64,
     verifier: Option<std::sync::Arc<dyn ClientVerifier>>,
@@ -469,6 +484,7 @@ impl Domain {
             identity_challenges: HashMap::new(),
             pairings: HashMap::new(),
             blobs: HashMap::new(),
+            blob_store: None,
             audit: HashMap::new(),
             audit_seq: 0,
             verifier: None,
@@ -483,7 +499,53 @@ impl Domain {
         self.rng = rng;
     }
 
-    /// Installs a real client-signature verifier.
+    /// Installs durable blob storage (passreachd).
+    pub fn set_blob_store(&mut self, s: std::sync::Arc<dyn BlobStore>) {
+        self.blob_store = Some(s);
+    }
+
+    /// Bytes of the blobs of `account`: stored ones from the blob store,
+    /// the rest (uploads in progress, or all without a store) from memory.
+    fn blob_bytes(&self, account: &Id) -> u64 {
+        let store = self.blob_store.as_ref();
+        let mem: u64 = self
+            .blobs
+            .values()
+            .filter(|b| b.account == *account && (store.is_none() || !b.complete))
+            .map(|b| b.size)
+            .sum();
+        mem + store.map_or(0, |s| s.used(account))
+    }
+
+    /// Loads the metadata of a stored blob into memory (after a restart).
+    fn load_blob(&mut self, blob: &Id) {
+        if self.blobs.contains_key(blob) {
+            return;
+        }
+        if let Some((account, vault, size)) = self.blob_store.as_ref().and_then(|s| s.meta(blob)) {
+            self.blobs.insert(
+                *blob,
+                Blob {
+                    account,
+                    vault,
+                    size,
+                    chunks: BTreeMap::new(),
+                    complete: true,
+                },
+            );
+        }
+    }
+
+    /// The bytes of a complete blob, from memory or the store.
+    fn blob_bytes_of(&self, blob: &Id) -> Option<Vec<u8>> {
+        let b = self.blobs.get(blob)?;
+        if b.chunks.is_empty() && b.complete {
+            return self.blob_store.as_ref()?.get(blob);
+        }
+        Some(b.chunks.values().flatten().copied().collect())
+    }
+
+    /// Sets the client signature verifier.
     pub fn set_verifier(&mut self, v: std::sync::Arc<dyn ClientVerifier>) {
         self.verifier = Some(v);
     }
@@ -1118,12 +1180,7 @@ impl Domain {
                 (4, Value::Uint(epoch)),
             ]));
         }
-        used += self
-            .blobs
-            .values()
-            .filter(|b| b.account == account)
-            .map(|b| b.size)
-            .sum::<u64>();
+        used += self.blob_bytes(&account);
         done(Value::map([
             (1, Value::bytes(&account)),
             (2, Value::Array(vec![Value::Uint(seq), Value::bytes(&hash)])),
@@ -2001,13 +2058,7 @@ impl Domain {
             .filter(|v| v.account == *account)
             .map(Vault::used_bytes)
             .sum();
-        let blobs: u64 = self
-            .blobs
-            .values()
-            .filter(|b| b.account == *account)
-            .map(|b| b.size)
-            .sum();
-        vaults + blobs
+        vaults + self.blob_bytes(account)
     }
 
     /// The item limit of a vault (api.md §1.7, protocol.md §2.4, SCR-08): a
@@ -2358,6 +2409,7 @@ impl Domain {
             }
         }
         let chunk = self.settings.limits.chunk;
+        self.load_blob(&blob);
         if let Some(b) = self.blobs.get(&blob) {
             // A repeat returns the resume point (`count` once complete);
             // another vault or size for the same id is a client bug.
@@ -2388,6 +2440,7 @@ impl Domain {
     /// A blob a device of `account` may use: unknown → `NotFound`, a blob of
     /// a vault of another account → `Forbidden` (api.md §2.8, §1.7 step 7).
     fn own_blob(&mut self, account: &Id, blob: &Id) -> ApiResult<&mut Blob> {
+        self.load_blob(blob);
         match self.blobs.get_mut(blob) {
             Some(b) if b.account == *account => Ok(b),
             Some(_) => Err(ApiError::new(
@@ -2447,9 +2500,11 @@ impl Domain {
         let (account, _) = self.device_caller(header, ctx)?;
         let want: [u8; 64] = fixed(field(req, 1)?)?;
         let chunk = self.settings.limits.chunk;
+        let complete = self.own_blob(&account, blob)?.complete;
+        let all = self.blob_bytes_of(blob).unwrap_or_default();
+        let store = self.blob_store.clone();
         let b = self.own_blob(&account, blob)?;
-        let all: Vec<u8> = b.chunks.values().flatten().copied().collect();
-        if b.complete {
+        if complete {
             // Immutable: the same hash again is a repeat, another is a
             // mismatch that leaves the blob as it is.
             if ct_eq(&sha512(&all), &want) {
@@ -2468,6 +2523,13 @@ impl Domain {
                 "SHA-512 differs; the chunks were discarded",
             ));
         }
+        if let Some(st) = store {
+            // Durable first; only then is the blob complete (fail closed:
+            // a failed write leaves the upload to be completed again).
+            st.put(blob, &b.account, &b.vault, &all)
+                .map_err(|_| ApiError::bare("Internal"))?;
+            b.chunks.clear();
+        }
         b.complete = true;
         done(empty())
     }
@@ -2479,7 +2541,8 @@ impl Domain {
         if !b.complete {
             return Err(ApiError::new("NotFound", "the blob is not complete"));
         }
-        Ok(b.chunks.values().flatten().copied().collect())
+        self.blob_bytes_of(blob)
+            .ok_or_else(|| ApiError::bare("Internal"))
     }
 
     // --------------------------------------------------------- events, audit --
