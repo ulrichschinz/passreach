@@ -72,7 +72,10 @@ verschlüsselten Export: `passreach export --out <datei>` und
 ### Unterstützt PassReach Codes (TOTP), Passkeys, Anhänge oder Teilen?
 
 In der Alpha nicht. Alles davon ist geplant; siehe
-[Roadmap](../../../ROADMAP.md).
+[Roadmap](../../../ROADMAP.md). Der Passkey-Authenticator selbst ist gebaut
+(ES256 und Ed25519, gespeichert in Login-Einträgen, siehe
+[Passkeys](06-extension.md#passkeys)); Webseiten können ihn noch nicht
+benutzen, weil die Brücke im Browser noch fehlt.
 
 ### Welche Browser werden unterstützt?
 

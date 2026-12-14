@@ -275,6 +275,31 @@ es gefüllt hat (das Füllen bringt das Skript mit). Noch nicht erfasst:
 maskierte Passwortfelder mit einem Kästchen pro Zeichen, Logins in Frames und
 manche Registrierungsformulare (das E-Mail-Feld gilt als Benutzername).
 
+## Passkeys
+
+PassReach hat einen eigenen Passkey-Authenticator (Arbeitspaket C-11). Ein
+Passkey wird in einem Login-Eintrag gespeichert (in der Tresor-Ansicht zeigt
+der Eintrag ihn mit der Domain der Seite und dem Kontonamen) und wird wie jedes andere Feld verschlüsselt und
+abgeglichen; sein privater Schlüssel wird nie angezeigt.
+
+- Verfahren: ES256 und Ed25519 (EdDSA), je nachdem, was die Seite zuerst
+  bevorzugt.
+- Passkeys sind synchronisierte Passkeys: Der Signaturzähler ist immer 0, und
+  die Kennzeichen „gesichert“ sind gesetzt, damit Seiten wissen, dass der
+  Passkey nicht an ein Gerät gebunden ist.
+- Eine Seite erfährt „Nutzer bestätigt“ nur, wenn du die Anfrage mit deinem
+  Master-Passwort bestätigt hast. Ohne das bekommt die Seite nur „Nutzer
+  anwesend“; Seiten, die eine Bestätigung verlangen, lehnen das ab. Einträge
+  mit „Master-Passwort abfragen“ verlangen es immer. Einträge im Papierkorb
+  werden nie verwendet.
+- Nur HTTPS-Seiten können einen Passkey benutzen, und nur für ihre eigene
+  Domain oder eine übergeordnete Domain.
+
+Noch nicht in dieser Vorabversion: die Brücke im Browser, die Webseiten
+PassReach anbietet, wenn sie nach einem Passkey fragen (Arbeitspaket E-09).
+Bis dahin lassen sich Passkeys nur über die Client-Bibliothek erstellen und
+verwenden, noch nicht von einer Webseite aus.
+
 ## Tastenkürzel
 
 Im Popup:

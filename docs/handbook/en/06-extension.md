@@ -244,6 +244,29 @@ the capture script along). Not yet covered: masked per-character password
 boxes, logins inside frames and some sign-up forms (the e-mail field is
 taken as username).
 
+## Passkeys
+
+PassReach has its own passkey authenticator (work package C-11). A passkey is
+stored inside a login item (in the vault view the item lists it with the
+site's domain and the account name) and is synced and
+encrypted like every other field; its private key is never shown.
+
+- Algorithms: ES256 and Ed25519 (EdDSA), whichever the site prefers first.
+- Passkeys are synced passkeys: the signature counter is always 0, and the
+  "backed up" flags are set, so sites know the passkey is not bound to one
+  device.
+- A site sees "user verified" only if you confirmed the request with your
+  master password. Without it, the site gets "user present" only; sites that
+  require verification refuse it. Items with "ask for the master password"
+  always need it. Items in the trash are never used.
+- Only HTTPS pages can use a passkey, and only for their own domain or a
+  parent domain of it.
+
+Not in this pre-release: the browser bridge that offers PassReach to websites
+when they ask for a passkey (work package E-09). Until it is built, passkeys
+can be created and used through the client library only, not yet from a web
+page.
+
 ## Keyboard shortcuts
 
 In the popup:

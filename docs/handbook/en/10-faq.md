@@ -66,6 +66,9 @@ encrypted export: `passreach export --out <file>` and
 ### Does PassReach support one-time codes (TOTP), passkeys, attachments or sharing?
 
 Not in the alpha. All are planned; see the [roadmap](../../../ROADMAP.md).
+The passkey authenticator itself is built (ES256 and Ed25519, stored in login
+items, see [Passkeys](06-extension.md#passkeys)); websites cannot use it yet
+because the browser bridge is still missing.
 
 ### Which browsers are supported?
 

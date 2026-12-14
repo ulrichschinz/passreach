@@ -5,6 +5,14 @@
 //! checks what a WebAuthn RP checks (WebAuthn L3 §7.1 and §7.2): rpIdHash,
 //! flags, counter, attested credential data, COSE key and the signature.
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    reason = "test helpers: a failed expectation is a test failure"
+)]
+
 use pr_crypto::webauthn::{es256_verify, sha256};
 use pr_format::{ItemBody, SecretString};
 use pr_vault::passkey::{self, COSE_EDDSA, Confirmation, CreateRequest, PasskeyError};
