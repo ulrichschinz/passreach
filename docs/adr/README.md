@@ -40,5 +40,6 @@ Ranges keep parallel work packages from colliding on numbers.
 | 0200–0299 | Test sites (`tests/sites/`) |
 | 0300 and up | Assigned later by the coordinator |
 | 0500–0519 | Server API contract and mock server (F-05) |
+| 0600–0619 | Extension shell (E-00) |
 
 Take the next free number in your range.
