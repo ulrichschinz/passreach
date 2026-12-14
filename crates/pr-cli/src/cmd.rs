@@ -60,6 +60,17 @@ pub fn client_err(e: &ClientError) -> String {
     if std::env::var_os("PASSREACH_DEBUG").is_some() {
         eprintln!("debug: {e:?}");
     }
+    match e {
+        ClientError::Server { code } if code == "RateLimited" => {
+            return format!("{} [RateLimited]", tr("cli-rate-limited"));
+        }
+        ClientError::Unsupported { feature } => {
+            let mut args = pr_i18n::FluentArgs::new();
+            args.set("feature", feature.to_string());
+            return format!("{} [Unsupported]", tr_args("cli-unsupported", &args));
+        }
+        _ => {}
+    }
     let l10n = L10N.get_or_init(|| pr_i18n::Localizer::new(pr_i18n::Locale::En));
     let text = e.message().and_then(|msg| {
         let mut args = pr_i18n::FluentArgs::new();
@@ -125,8 +136,24 @@ macro_rules! say {
     };
 }
 
+/// Set when a prompt found no input (the session agent then lets the
+/// calling process run the command, which can ask).
+pub(crate) static NO_INPUT: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
 pub(crate) fn password(prompt: &str) -> R<SecretString> {
-    term::read_secret(prompt).map_err(io_err)
+    term::read_secret(prompt).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::UnexpectedEof {
+            NO_INPUT.store(true, std::sync::atomic::Ordering::SeqCst);
+            // A newline after the prompt keeps the message on its own line.
+            eprintln!();
+            let mut args = pr_i18n::FluentArgs::new();
+            args.set("prompt", prompt.trim().trim_end_matches(':').to_owned());
+            tr_args("cli-no-secret-input", &args)
+        } else {
+            io_err(e)
+        }
+    })
 }
 
 /// Makes sure the vault is unlocked; asks for the master password if not.
@@ -150,6 +177,26 @@ pub(crate) fn ensure_unlocked(ctx: &mut Ctx<'_>) -> R<()> {
             Err("unlock failed".to_owned())
         }
     }
+}
+
+/// The master password as proof for a sensitive action (ADR 0572). If the
+/// vault is locked, the same entry unlocks it, so the user types it once.
+pub(crate) fn unlock_for_proof(ctx: &mut Ctx<'_>) -> R<SecretString> {
+    if ctx.client.status().lock != LockState::Locked {
+        ensure_unlocked(ctx)?;
+        return password("Master password: ");
+    }
+    for attempt in 0..3 {
+        let pw = password("Master password: ")?;
+        match block_on(ctx.client.unlock_with_password(pw.clone())) {
+            Ok(_) => return Ok(pw),
+            Err(ClientError::WrongPassword { .. }) if attempt < 2 => {
+                eprintln!("Wrong password, try again.");
+            }
+            Err(e) => return Err(client_err(&e)),
+        }
+    }
+    Err("unlock failed".to_owned())
 }
 
 /// Opens the "confirm again" window for items with reprompt.
@@ -416,11 +463,15 @@ pub fn init(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     say!(ctx, "");
     say!(
         ctx,
-        "You need the Account Secret Key and your master password to sign in on a new"
+        "To sign in on a new device without another device at hand you need the whole"
     );
     say!(
         ctx,
-        "device when no other device is at hand. Nobody, not even the server, can recover it."
+        "kit link and your master password. Nobody, not even the server, can recover them."
+    );
+    say!(
+        ctx,
+        "`passreach kit` shows the kit again later (it asks for the master password)."
     );
     let _ = ctx.out.flush();
     loop {
@@ -428,13 +479,19 @@ pub fn init(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
             Some(s) if s.trim().eq_ignore_ascii_case("saved") => break,
             Some(_) => {}
             None => {
-                eprintln!("Kit not confirmed; `passreach status` keeps working, confirm later.");
+                eprintln!(
+                    "Kit not confirmed. The account works; `passreach kit` shows the kit again."
+                );
                 return Ok(());
             }
         }
     }
     api(ctx.client.onboarding().confirm_kit_stored())?;
-    say!(ctx, "Done. The vault is unlocked and empty.");
+    say!(
+        ctx,
+        "Done. Next: `passreach unlock` starts a session (15 min), \
+         `passreach add <name> --url <address>` adds a login."
+    );
     Ok(())
 }
 
@@ -450,27 +507,46 @@ fn default_invite(_ctx: &Ctx<'_>) -> R<String> {
     Err("usage: passreach init <invitation-link>".to_owned())
 }
 
+/// The kit link in `text`: the `passreach:kit?…` word if there is one (a
+/// file from `passreach kit --out` or the extension's kit file), else the
+/// trimmed text.
+pub(crate) fn kit_link_in(text: &str) -> &str {
+    text.split_whitespace()
+        .find(|w| w.starts_with("passreach:kit?"))
+        .unwrap_or_else(|| text.trim())
+}
+
 /// `login [--kit-file <path>]`: a further device with the emergency kit.
 pub fn login(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     args.allow(&[], &["device-name", "kit-file"])?;
     let kit = match args.value("kit-file") {
         Some(path) => {
-            let raw = std::fs::read_to_string(path).map_err(io_err)?;
-            SecretString::from(raw.trim().to_owned())
+            let raw = zeroize::Zeroizing::new(std::fs::read_to_string(path).map_err(io_err)?);
+            SecretString::from(kit_link_in(&raw).to_owned())
         }
         None => {
             eprintln!(
-                "Enter the kit link (passreach:kit?…, contains server and account) or the \
-                 Account Secret Key from your emergency kit."
+                "Enter the kit link (passreach:kit?…) from your emergency kit; on a signed-in \
+                 device `passreach kit` shows it."
             );
-            password("Emergency kit: ")?
+            password("Kit link: ")?
         }
     };
+    let bare = !kit.expose().starts_with("passreach:kit?");
     let pw = password("Master password: ")?;
-    let status = api(ctx
-        .client
-        .onboarding()
-        .login_with_emergency_kit(kit, pw, this_device(args)))?;
+    let status = block_on(ctx.client.onboarding().login_with_emergency_kit(
+        kit,
+        pw,
+        this_device(args),
+    ))
+    .map_err(|e| match e {
+        ClientError::InvalidInput { .. } if bare => format!(
+            "{}: this needs the whole kit link (it starts with passreach:kit?); the Account \
+             Secret Key alone does not name the server and account",
+            client_err(&e)
+        ),
+        e => client_err(&e),
+    })?;
     say!(ctx, "Signed in; this device has joined the account.");
     if let Some(a) = status.account {
         say!(ctx, "Account: {}  Device: {}", a.account_id, a.device_id);
@@ -857,7 +933,16 @@ pub fn totp(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     let query = args.rest().ok_or("usage: passreach totp <item>")?;
     ensure_unlocked(ctx)?;
     let id = resolve(ctx, &query, ListView::All)?;
-    let code = totp_code(ctx, &id)?;
+    let code = totp_code(ctx, &id).map_err(|e| {
+        if e.contains("NotFound") {
+            let mut a = pr_i18n::FluentArgs::new();
+            a.set("item", query.clone());
+            a.set("option", "--totp");
+            tr_args("cli-totp-none", &a)
+        } else {
+            e
+        }
+    })?;
     if args.flag("json") {
         crate::extra::print_json(
             ctx,
@@ -2329,8 +2414,7 @@ fn kit_text(kit: &pr_client::EmergencyKit) -> zeroize::Zeroizing<String> {
 /// `kit [--out <path>]`: the emergency kit again, on screen or as a file.
 pub fn kit(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     args.allow(&[], &["out"])?;
-    ensure_unlocked(ctx)?;
-    let pw = password("Master password: ")?;
+    let pw = unlock_for_proof(ctx)?;
     let kit = api(ctx
         .client
         .account()
@@ -2442,8 +2526,9 @@ pub fn recover(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
         LockState::NoAccount => {
             let kit = match args.value("kit-file") {
                 Some(path) => {
-                    let raw = std::fs::read_to_string(path).map_err(io_err)?;
-                    SecretString::from(raw.trim().to_owned())
+                    let raw =
+                        zeroize::Zeroizing::new(std::fs::read_to_string(path).map_err(io_err)?);
+                    SecretString::from(kit_link_in(&raw).to_owned())
                 }
                 None => {
                     eprintln!("Enter the kit link (passreach:kit?…) from your emergency kit.");

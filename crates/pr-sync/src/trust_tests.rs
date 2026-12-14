@@ -27,6 +27,7 @@ enum Fault {
     GarbageHeader,
     OtherKeySigns,
     Unsigned503,
+    RateLimited,
 }
 
 struct FakeServer {
@@ -64,7 +65,13 @@ impl Http for FakeServer {
     fn send(&self, req: HttpReq) -> SyncFuture<'_, Result<HttpResp, SyncError>> {
         let fault = *self.fault.lock().unwrap();
         let target = req.url.trim_start_matches("http://srv").to_owned();
-        let (status, body) = if target == "/v1/server" {
+        let (status, body) = if fault == Fault::RateLimited {
+            let e = ErrorBody {
+                code: "RateLimited".into(),
+                detail: None,
+            };
+            (429u16, e.encode().unwrap())
+        } else if target == "/v1/server" {
             (200u16, self.info())
         } else {
             let e = ErrorBody {
@@ -236,6 +243,22 @@ fn unsigned_503_only_without_authorization() {
     );
     api.set_token([1; 32]);
     assert!(is_mismatch(block_on(api.call("GET", "/v1/other", None))));
+}
+
+/// A rate-limited first contact is reported as the limit, not as an
+/// identity mismatch, and nothing is pinned or learned from it.
+#[test]
+fn rate_limit_before_the_key_is_known_is_not_a_mismatch() {
+    let (api, srv, _) = setup(Fault::RateLimited);
+    let limited = Err(SyncError::Api {
+        status: 429,
+        code: "RateLimited".into(),
+    });
+    assert_eq!(block_on(api.server_info()).map(|_| ()), limited);
+    // Still fails closed for the next request until the key is verified.
+    *srv.fault.lock().unwrap() = Fault::None;
+    assert!(is_mismatch(block_on(api.call("GET", "/v1/other", None))));
+    block_on(api.server_info()).unwrap();
 }
 
 #[test]

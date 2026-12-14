@@ -34,7 +34,8 @@ const HELP: &str = "\
 Usage: passreach [--fake [--empty] [--seed N]] [--data-dir DIR] [--lang en|de] <command> [args]
 
 Account
-  init [<invite-link>] [--yes]    create an account (prints the emergency kit)
+  init [<invite-link>] [--yes] [--device-name N]
+                                  create an account (prints the emergency kit)
   login [--kit-file PATH]         join an existing account on this device
                                   (emergency kit + master password)
   pair start                      add a new device: shows a pairing link,
@@ -87,6 +88,9 @@ Items
                                   --totp asks for the one-time code secret or otpauth:// link
   add <name> --note --notes TEXT [--tag T]…
                                   add a secure note
+  add <name> --type card|identity|… [--field Label=value]…
+                                  add another item type (an unknown type lists
+                                  them); hidden fields are asked for
   edit <item> [--name N] [--url U]… [--username U] [--password|--generate]
               [--tag T]… [--notes N] [--favorite|--no-favorite] [--totp]
               [--reprompt|--no-reprompt]
@@ -159,7 +163,7 @@ Scripting
 <item> is a name, an id, a unique id prefix (8 hex digits as `ls` shows) or a
 search with one hit.
 
-Backends: without --fake the real client is used (not in this build yet).
+Backends: without --fake the real client (your account on passreachd) is used.
 --fake runs pr-client's in-memory demo: sample vault, master password
 \"correct horse battery staple\", nothing is kept after the process ends —
 use `passreach --fake shell` for a session. --empty starts without account

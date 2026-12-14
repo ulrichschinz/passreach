@@ -883,11 +883,12 @@ pub fn settings(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
                 cmd::match_name(st.default_match_mode)
             );
             say!(ctx, "Servers:            {}", st.server_urls.join(", "));
-            say!(
-                ctx,
-                "Never save on:      {}",
+            let never = if st.never_save_hosts.is_empty() {
+                cmd::tr("cli-none")
+            } else {
                 st.never_save_hosts.join(", ")
-            );
+            };
+            say!(ctx, "Never save on:      {never}");
             for g in &st.equivalent_domains {
                 say!(ctx, "Equivalent domains: {}", g.join(" = "));
             }

@@ -76,3 +76,11 @@ cli-type-cancelled = Abgebrochen. Es wurde nichts getippt.
 # $seconds (Zahl) – Sekunden bis zum Tippen.
 cli-type-countdown = Tippe in { $seconds } s, wechsle jetzt in das Zielfenster
 cli-type-done = Getippt.
+# $prompt (text) – what was asked for, e.g. "Master password".
+cli-no-secret-input = Keine Eingabe für „{ $prompt }“: Die Standardeingabe ist zu Ende oder kein Terminal. Für das Master-Passwort zuerst in einem Terminal mit `passreach unlock` eine Sitzung starten.
+cli-rate-limited = Der Server begrenzt gerade die Anfragen von dieser Adresse. Eine Minute warten und erneut versuchen; mit `passreach unlock` meldet sich nicht jeder Befehl neu an.
+# $feature (text) – internal name of the missing function.
+cli-unsupported = Diese Funktion gibt es in diesem Build noch nicht ({ $feature }).
+# $item (text) – what the user typed to name the item; $option (text) – the edit option that adds a code.
+cli-totp-none = „{ $item }“ hat keinen Einmal-Code. Hinzufügen mit: passreach edit "{ $item }" { $option }
+cli-none = (keine)

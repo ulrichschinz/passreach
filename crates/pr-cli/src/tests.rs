@@ -683,3 +683,15 @@ fn type_refuses_bad_input_before_typing() {
     let e = run(&fake, "type Type Note --dry-run").unwrap_err();
     assert!(e.contains("neither"), "{e}");
 }
+
+#[test]
+fn kit_link_is_found_in_a_kit_file() {
+    let file =
+        "PassReach Emergency Kit\n  Kit link:  passreach:kit?u=x&k=Y\nMaster password: ____\n";
+    assert_eq!(crate::cmd::kit_link_in(file), "passreach:kit?u=x&k=Y");
+    assert_eq!(
+        crate::cmd::kit_link_in("  passreach:kit?u=1\n"),
+        "passreach:kit?u=1"
+    );
+    assert_eq!(crate::cmd::kit_link_in(" ABCD-EFGH \n"), "ABCD-EFGH");
+}
