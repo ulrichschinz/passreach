@@ -230,8 +230,8 @@ passreach devices
 passreach devices revoke <gerät> [--yes]
 ```
 
-`devices` listet die Geräte des Kontos: Id-Präfix, Name, Plattform und
-welches dieses Gerät oder widerrufen ist. `devices revoke` entfernt ein
+`devices` listet die Geräte des Kontos: Id-Präfix, Name, Plattform, wann der
+Server es zuletzt gesehen hat und welches dieses Gerät oder widerrufen ist. `devices revoke` entfernt ein
 anderes Gerät (Name, Id oder Id-Präfix mit mindestens 4 Ziffern): Es fragt,
 ob das Gerät sicher gesperrt war (`--yes` beantwortet das mit Ja), dann
 nach dem Master-Passwort. Das widerrufene Gerät verliert den Zugang bei

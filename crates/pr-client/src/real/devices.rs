@@ -18,6 +18,28 @@ use super::{RealClient, internal, now_secs, sync_err};
 use crate::*;
 
 impl RealClient {
+    /// The devices of the verified chain; `last_seen` from the server's
+    /// `GET /v1/devices` when it answers (display only, never trusted for
+    /// names or status).
+    pub(super) async fn devices_impl(&self) -> ClientResult<Vec<Device>> {
+        let mut list = super::extras::devices(self).await?;
+        let seen = match self.ensure_session().await {
+            Ok(api) => api.devices().await.ok(),
+            Err(_) => None,
+        };
+        if let Some(seen) = seen {
+            for d in &mut list {
+                let id = d.id.to_bytes();
+                d.last_seen = seen
+                    .devices
+                    .iter()
+                    .find(|s| s.device_id == id)
+                    .and_then(|s| s.last_seen);
+            }
+        }
+        Ok(list)
+    }
+
     pub(super) async fn revoke_impl(
         &self,
         id: DeviceId,

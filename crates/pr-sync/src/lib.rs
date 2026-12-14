@@ -33,9 +33,9 @@ use pr_format::{
     AuthDeviceResponse, AuthEmergencyKitRequest, AuthEmergencyKitResponse, AuthSigInput,
     BootstrapResponse, ChainAppendRequest, ChainAppendResponse, ChainListResponse,
     CommitPushRequest, CommitPushResponse, CommitsResponse, CreateAccountRequest,
-    CreateAccountResponse, ErrorBody, Hash32, HttpMethod, Id16, Key32, PairingConfirm,
-    PairingCreateRequest, PairingHandover, PairingHello, PairingStatusResponse, Secret,
-    ServerInfoResponse, ServerResponseSigInput, Signature, SignedChainEntry, Wire,
+    CreateAccountResponse, DevicesResponse, ErrorBody, Hash32, HttpMethod, Id16, Key32,
+    PairingConfirm, PairingCreateRequest, PairingHandover, PairingHello, PairingStatusResponse,
+    Secret, ServerInfoResponse, ServerResponseSigInput, Signature, SignedChainEntry, Wire,
 };
 use pr_vault::{AuthorTable, Keyring, PullReport, Replica};
 
@@ -538,6 +538,13 @@ impl Api {
                 .await?,
         )?;
         Ok(r.seq)
+    }
+
+    /// `GET /v1/devices` (`spec/api.md`): the server's view of the
+    /// account's devices; clients take only `last_seen` from it, names and
+    /// status come from the verified chain.
+    pub async fn devices(&self) -> Result<DevicesResponse, SyncError> {
+        decode(&self.call_auth("GET", "/v1/devices", None).await?)
     }
 
     /// `GET /v1/account/chain`.

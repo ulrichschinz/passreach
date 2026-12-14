@@ -122,7 +122,7 @@ impl Totp for RealClient {
 
 impl Devices for RealClient {
     fn list(&self) -> ApiFuture<'_, Vec<Device>> {
-        super::extras::devices(self)
+        Box::pin(self.devices_impl())
     }
     fn start_pairing(&self) -> ApiFuture<'_, PairingOffer> {
         Box::pin(self.start_pairing_impl())

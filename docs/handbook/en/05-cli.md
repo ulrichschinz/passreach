@@ -207,8 +207,8 @@ passreach devices
 passreach devices revoke <device> [--yes]
 ```
 
-`devices` lists the account's devices: id prefix, name, platform, and which
-one is this device or revoked. `devices revoke` removes another device
+`devices` lists the account's devices: id prefix, name, platform, when the
+server last saw it, and which one is this device or revoked. `devices revoke` removes another device
 (name, id or id prefix of at least 4 digits): it asks whether the device was
 surely locked (`--yes` answers yes) and then for the master password. The
 revoked device loses access at its next sync. A device that may have been

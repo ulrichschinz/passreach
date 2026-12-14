@@ -76,6 +76,7 @@ try:
     devs = cli("a", "devices", inp=f"{PW}\n")
     print("A devices:\n" + devs)
     assert "phone" in devs and "(this device)" in devs, devs
+    assert "last seen just now" in devs, devs
     out = cli("a", "devices", "revoke", "phone", inp=f"{PW}\ny\n{PW}\n")
     print("A revoke:", out.strip())
     devs = cli("a", "devices", inp=f"{PW}\n")

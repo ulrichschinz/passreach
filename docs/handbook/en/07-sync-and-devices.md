@@ -120,8 +120,9 @@ browser as a **new** device to the account.
 
 The extension's **Devices** page lists every device in the account's chain
 with its name and platform (Chromium browser, Firefox browser, Command line);
-the CLI shows the same list with `passreach devices`. "Last seen" stays
-empty in this version.
+the CLI shows the same list with `passreach devices`. Names and status come
+from the signed chain; only "last seen" comes from the server (empty when
+it cannot be reached).
 
 **Revoking a device** (extension: **Revoke device** on the device's card; CLI:
 `passreach devices revoke <device>`) needs the master password, not a PIN

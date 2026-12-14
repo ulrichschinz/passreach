@@ -399,9 +399,7 @@ fn devices_list(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     let list = api(ctx.client.devices().list())?;
     for d in &list {
         let id = d.id.to_string();
-        let seen = d
-            .last_seen
-            .map_or_else(|| "-".to_owned(), |t| format!("{t}"));
+        let seen = d.last_seen.map_or_else(|| "-".to_owned(), ago);
         let mut mark = String::new();
         if d.this_device {
             mark.push_str("  (this device)");
@@ -418,6 +416,19 @@ fn devices_list(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
         );
     }
     Ok(())
+}
+
+/// "just now", "5 min ago", "3 h ago", "2 days ago" from Unix seconds.
+fn ago(t: u64) -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    match now.saturating_sub(t) {
+        s if s < 60 => "just now".to_owned(),
+        s if s < 3600 => format!("{} min ago", s / 60),
+        s if s < 86_400 => format!("{} h ago", s / 3600),
+        s => format!("{} days ago", s / 86_400),
+    }
 }
 
 fn find_device<'a>(list: &'a [Device], query: &str) -> R<&'a Device> {

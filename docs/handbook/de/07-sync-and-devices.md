@@ -122,8 +122,9 @@ hinzu.
 
 Die Seite **Geräte** der Erweiterung listet jedes Gerät in der Kontokette mit
 Name und Plattform (Chromium-Browser, Firefox-Browser, Kommandozeile); die
-CLI zeigt dieselbe Liste mit `passreach devices`. „Zuletzt gesehen“ bleibt
-in dieser Version leer.
+CLI zeigt dieselbe Liste mit `passreach devices`. Namen und Status kommen aus
+der signierten Kette; nur „zuletzt gesehen“ kommt vom Server (leer, wenn er
+nicht erreichbar ist).
 
 **Ein Gerät widerrufen** (Erweiterung: **Gerät widerrufen** auf der Karte des
 Geräts; CLI: `passreach devices revoke <gerät>`) braucht das
