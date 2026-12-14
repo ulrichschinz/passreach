@@ -7,7 +7,13 @@
 //! lock and unlock. Run in release mode: Argon2id uses the account
 //! parameters (256 MiB).
 
-#![allow(clippy::unwrap_used, clippy::expect_used, reason = "smoke test")]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::field_reassign_with_default,
+    clippy::new_ret_no_self,
+    reason = "smoke test"
+)]
 
 use std::sync::Arc;
 

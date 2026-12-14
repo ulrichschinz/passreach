@@ -588,6 +588,10 @@ impl RealClient {
     }
 
     /// Persists a newly set-up device (no-op without storage).
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "one call site; the parts of a new device"
+    )]
     async fn persist_new(
         &self,
         chain: &ChainState,

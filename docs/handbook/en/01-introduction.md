@@ -121,8 +121,8 @@ rule.
 - Unlock with PIN or passkey; pairing in the extension and a QR code for the
   pairing link (the CLI pairs already); one-time codes (TOTP); sharing; import and export;
   key rotation; saving new logins from a web page; filling inside iframes and
-  Shadow DOM; the admin tool (`passreach-admin` prints only its version);
-  a printable emergency kit; `passreach doctor`; the Android app.
+  Shadow DOM; the rest of the admin tool (`status`, `accounts disable`, `tui`);
+  a printable emergency kit; the Android app.
 
 **Not re-tested**
 

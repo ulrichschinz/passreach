@@ -968,7 +968,7 @@ Konto, Server, Fingerabdruck, Genesis-Hash und den Account Secret Key. Mit
 | `security-log` | Ereignisse von Geräten und Konto (Gerät hinzugefügt, widerrufen und andere) mit Zeit und Gerät; `--json`. |
 | `conflicts` | Einträge, die auf zwei Geräten geändert wurden, mit Feld, anderem Gerät und Zeit; `--json`. |
 | `conflicts resolve <item> --keep\|--use-other` | Löst alle Konflikte des Eintrags: `--keep` behält die Werte dieses Geräts, `--use-other` übernimmt die anderen (ein ersetztes Passwort kommt in den Passwortverlauf). |
-| `doctor [<server-url>]` | Prüft die Verbindung zu einem Server Schritt für Schritt (Name, Verbindung, TLS, Antwort von PassReach) und zeigt das Ergebnis jedes Schritts. Ohne URL nimmt er den Server des Kontos, sonst `config server`. `--json`. |
+| `doctor [<server-url>]` | Prüft die Verbindung zu einem Server Schritt für Schritt und zeigt jeden Schritt: Name, Verbindung, sichere Verbindung, Server-Identität (gegen den Fingerabdruck, dem dein Konto vertraut; bei einem Server, den kein Konto nutzt, nur, ob er seine Antworten stimmig signiert), Anmeldung (wenn entsperrt) und die lokale Tresorkopie (wenn entsperrt). Danach dieses Gerät: lokaler Speicher, noch nicht synchronisierte Änderungen, Konflikte. Jeder fehlgeschlagene Schritt hat eine Zeile `fix:`; der Exit-Status ist dann ungleich null. Die Uhr wird nicht geprüft (das Protokoll überträgt keine Serverzeit). Ohne URL nimmt er den Server des Kontos, sonst `config server`. `--json` liefert `steps` (`step`, `outcome` `ok`/`failed`/`skipped`/`not_checked`, `error`, `remedy`) und `problems`. |
 
 ## Kontoeinstellungen: settings
 

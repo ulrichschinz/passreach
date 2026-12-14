@@ -13,7 +13,7 @@ sind geplant (siehe [Roadmap](../../../ROADMAP.md)).
 | `passreachd` | `crates/pr-server` | der Server |
 | `passreach` | `crates/pr-cli` | der Kommandozeilen-Client |
 | Browser-Erweiterung „PassReach (alpha)“ | `apps/extension` + `crates/pr-wasm` | die Erweiterung für Chromium-basierte Browser und Firefox |
-| `passreach-admin` | `crates/pr-admin` | Admin-Werkzeug; in der Alpha gibt es nur seine Version aus (geplant) |
+| `passreach-admin` | `crates/pr-admin` | Admin-Werkzeug: Einladungen, Konten, Server-Info, Sicherung, `doctor` (siehe Kapitel Server) |
 
 Die Programme der Alpha melden die Version `0.0.0` (`passreach version` gibt
 `passreach 0.0.0` aus); das Release selbst heißt 0.1.0-alpha.1.

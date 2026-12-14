@@ -13,7 +13,7 @@ it from source. Signed, reproducible releases are planned (see the
 | `passreachd` | `crates/pr-server` | the server |
 | `passreach` | `crates/pr-cli` | the command-line client |
 | browser extension "PassReach (alpha)" | `apps/extension` + `crates/pr-wasm` | the extension for Chromium-based browsers and Firefox |
-| `passreach-admin` | `crates/pr-admin` | admin tool; in the alpha it only prints its version (planned) |
+| `passreach-admin` | `crates/pr-admin` | admin tool: invitations, accounts, server info, backup, `doctor` (see the server chapter) |
 
 The binaries of the alpha report version `0.0.0` (`passreach version`
 prints `passreach 0.0.0`); the release itself is called 0.1.0-alpha.1.

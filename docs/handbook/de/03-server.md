@@ -159,6 +159,7 @@ passreach-admin --data DIR invite revoke ID
 passreach-admin --data DIR accounts list
 passreach-admin --data DIR server info [--seed-key FILE]
 passreach-admin --data DIR backup --key KEYFILE --out FILE [--seed-key FILE]
+passreach-admin --data DIR doctor [--seed-key FILE] [--backups DIR] [--upstream ADDR] [--no-tailscale]
 ```
 
 - `invite create` gibt Kennung, Token und Link der Einladung **einmal** aus.
@@ -174,7 +175,33 @@ passreach-admin --data DIR backup --key KEYFILE --out FILE [--seed-key FILE]
 - `server info` zeigt die Server-ID (den Fingerabdruck, den die Clients
   festhalten), die Version und die Schemaversion der Datenbank.
 - `backup` entspricht `passreachd backup` (siehe [Sicherungen](#sicherungen)).
+- `doctor` prüft den Server und gibt je Prüfung eine Zeile aus, bei jedem
+  Problem mit einer Zeile `fix:` (siehe unten). Er liest nur und läuft neben
+  dem Server.
 - `passreach-admin BEFEHL --help` erklärt jeden Befehl.
+
+#### Den Server prüfen: passreach-admin doctor
+
+```sh
+sudo passreach-admin --data /var/lib/passreach/data doctor --seed-key /etc/passreach/seed-key
+```
+
+| Prüfung | `ok`, wenn | Sonst |
+|---|---|---|
+| `permissions` | Datenverzeichnis und Datenbank sind für Gruppe und andere gesperrt | FAIL; Abhilfe: `chmod 700 DIR && chmod 600 DIR/passreachd.sqlite3*` |
+| `database` | die Integritätsprüfung von SQLite besteht | FAIL; Abhilfe: Server anhalten und die neueste Sicherung zurückspielen |
+| `schema` | die Schemaversion ist die dieses Release | älter: WARN (passreachd migriert beim nächsten Start); neuer: FAIL (passendes `passreach-admin` installieren) |
+| `state` | der gespeicherte Serverzustand lädt (zeigt Konten und Einladungen) | FAIL; Sicherung zurückspielen |
+| `server key` | verpackt gespeichert und `--seed-key` öffnet ihn | unverpackt: WARN (passreachd mit Seed-Schlüssel starten, er verpackt beim Start); verpackt ohne `--seed-key`: nicht geprüft; falscher Schlüssel: FAIL |
+| `backups` | die neueste Sicherung in `--backups DIR` (Vorgabe `/var/backups/passreach`) ist höchstens 2 Tage alt | älter als 2 Tage: WARN, älter als 7 Tage oder keine: FAIL; Abhilfe: `passreachd-backup.timer` prüfen |
+| `disk space` | mindestens 1 GiB frei | unter 1 GiB: WARN, unter 100 MiB: FAIL |
+| `passreachd` | auf `--upstream` (Vorgabe `127.0.0.1:8787`) lauscht etwas | FAIL; Abhilfe: `systemctl status passreachd` |
+| `tailscale serve` | `tailscale serve status` leitet an den Upstream weiter | keine Antwort: WARN; keine Regel: FAIL mit dem nötigen `tailscale serve`-Befehl. `--no-tailscale` lässt sie aus. |
+
+Sicherungen werden an ihrem Inhalt erkannt (Kopf `PRDBAK1`), nicht am
+Namen. Der Exit-Status ist 1, wenn eine Prüfung fehlschlägt; Warnungen
+zählen nicht. Der unverpackte Serverschlüssel wird nie gelesen: geprüft wird
+nur seine Länge.
 
 ## Ports und Netzwerk
 

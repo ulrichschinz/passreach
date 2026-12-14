@@ -916,7 +916,7 @@ Print it and delete the file.
 | `security-log` | Device and account events (device added or revoked and others) with time and device; `--json`. |
 | `conflicts` | Items changed on two devices, with the field, the other device and the time; `--json`. |
 | `conflicts resolve <item> --keep\|--use-other` | Resolves every conflict of the item: `--keep` keeps this device's values, `--use-other` takes the other ones (a replaced password goes to the password history). |
-| `doctor [<server-url>]` | Checks the connection to a server step by step (name, connection, TLS, PassReach answer) and prints each step's outcome. Without a URL it uses the account's server, else `config server`. `--json`. |
+| `doctor [<server-url>]` | Checks the connection to a server step by step and prints each step: name, connection, secure connection, server identity (against the fingerprint your account trusts; for a server no account uses, only that it signs its answers consistently), sign-in (when unlocked) and the local vault copy (when unlocked). Then this device: local store, changes not yet synced, conflicts. Every failed step has a `fix:` line; the exit status is non-zero if a step fails. The clock is not checked (the protocol carries no server time). Without a URL it uses the account's server, else `config server`. `--json` gives `steps` (`step`, `outcome` `ok`/`failed`/`skipped`/`not_checked`, `error`, `remedy`) and `problems`. |
 
 ## Account settings: settings
 

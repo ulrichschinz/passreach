@@ -417,7 +417,7 @@ Other pages of the vault view, reachable from its **Menu**:
 | **Settings** | see below |
 | **Devices** | lists the devices of the account (name and platform; "This device" marks the current one). **Revoke device** is not available in the alpha. |
 | **Health** | not available; shows "That did not work. Try again." |
-| **Check connection** (diagnosis) | not available; shows "That did not work. Try again." and refers to `passreach doctor`, which is planned. |
+| **Check connection** (diagnosis) | checks the account's server step by step: reachable, secure connection, server identity against the pinned fingerprint, sign-in and the local vault copy, each with a check mark or what to do. The detailed diagnosis is `passreach doctor` in a terminal. |
 
 ### Saving changes
 

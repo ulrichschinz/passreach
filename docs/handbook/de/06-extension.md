@@ -468,7 +468,7 @@ Weitere Seiten der Tresor-Ansicht, erreichbar über ihr **Menü**:
 | **Einstellungen** | siehe unten |
 | **Geräte** | listet die Geräte des Kontos (Name und Plattform; „Dieses Gerät“ markiert das aktuelle). **Gerät widerrufen** gibt es in der Alpha nicht. |
 | **Zustand** | nicht verfügbar; zeigt „Das hat nicht geklappt. Versuche es noch einmal.“ |
-| **Verbindung prüfen** (Diagnose) | nicht verfügbar; zeigt „Das hat nicht geklappt. Versuche es noch einmal.“ und verweist auf `passreach doctor`, das geplant ist. |
+| **Verbindung prüfen** (Diagnose) | prüft den Server des Kontos Schritt für Schritt: erreichbar, sichere Verbindung, Server-Identität gegen den festgehaltenen Fingerabdruck, Anmeldung und die lokale Tresorkopie, jeweils mit Haken oder dem, was zu tun ist. Die ausführliche Diagnose ist `passreach doctor` im Terminal. |
 
 ### Änderungen speichern
 
