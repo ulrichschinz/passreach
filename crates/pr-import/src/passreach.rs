@@ -18,7 +18,9 @@
 //! KDF parameters outside [`KdfParams`] bounds are refused before Argon2id
 //! runs, so a crafted file cannot make the importer allocate gigabytes.
 
-use pr_crypto::{KdfParams, SymmetricKey, labels};
+use pr_crypto::KdfParams;
+#[cfg(any(not(target_arch = "wasm32"), feature = "wasm-kdf"))]
+use pr_crypto::{SymmetricKey, labels};
 use pr_format::Wire as _;
 use serde_json::{Map, Value, json};
 use zeroize::Zeroizing;
@@ -126,6 +128,7 @@ pub fn parse_file(file: &[u8]) -> Result<(pr_format::ExportFile, KdfParams), Imp
     Ok((f, params))
 }
 
+#[cfg(any(not(target_arch = "wasm32"), feature = "wasm-kdf"))]
 fn derive_key(
     password: &[u8],
     params: &KdfParams,
@@ -287,6 +290,7 @@ pub fn decode_payload(bytes: &[u8]) -> Result<Vec<ExportItem>, ImportError> {
     arr(o, "items")?.iter().map(item_from).collect()
 }
 
+#[cfg(any(not(target_arch = "wasm32"), feature = "wasm-kdf"))]
 /// Seals `items` with `password` (caller passes `UTF-8(NFKC(password))`)
 /// into an `ExportFile`.
 ///
@@ -324,6 +328,7 @@ pub fn is_prx1(file: &[u8]) -> bool {
     parse_file(file).is_ok()
 }
 
+#[cfg(any(not(target_arch = "wasm32"), feature = "wasm-kdf"))]
 /// Opens a PRX1 file. Fails closed: a wrong password and every change to the
 /// sealed part or the header values give
 /// [`ImportError::WrongPasswordOrTampered`].

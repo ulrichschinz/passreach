@@ -13,6 +13,10 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# PRX1 seal/open on wasm32 (Argon2id); see pr-crypto `wasm-kdf` (ADR 0304).
+wasm-kdf = ["pr-crypto/wasm-kdf"]
+
 [dependencies]
 # Encrypted PassReach export PRX1 (ADR 0685, SCR-09): Argon2id, HKDF and
 # aead_seal from the vetted crypto crate, nothing new.
