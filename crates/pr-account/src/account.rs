@@ -16,10 +16,11 @@ use alloc::vec::Vec;
 
 use pr_crypto::{KdfParams, KemPrivateKey, SigningKey, SymmetricKey, labels};
 use pr_format::{
-    ChainEntry, ChainPayload, DeviceCert, DeviceRevokePayload, Embedded, EnvelopeUpdateRequest,
-    GenesisPayload, Hash32, Id16, IdentityKeys, KemPub, KeyEnvelope, PwEnvelope,
-    PwEnvelopeHashPayload, RecoveryEnvelope, RecoverySetPayload, RecoveryUpdateRequest, Secret,
-    SecurityStatePayload, SigPub, Signature, SignedChainEntry, VaultHeads, Wire,
+    ChainEntry, ChainPayload, CreateAccountRequest, DeviceCert, DeviceRevokePayload, Embedded,
+    EnvelopeUpdateRequest, GenesisPayload, Hash32, Id16, IdentityKeys, KemPub, KeyEnvelope,
+    PwEnvelope, PwEnvelopeHashPayload, RecoveryEnvelope, RecoverySetPayload, RecoveryUpdateRequest,
+    Secret, SecurityStatePayload, SigPub, Signature, SignedChainEntry, VaultGenesis, VaultHeads,
+    Wire,
 };
 
 use crate::ask::AccountSecretKey;
@@ -313,6 +314,42 @@ pub fn new_account(input: NewAccountInput<'_>) -> Result<NewAccount, AccountErro
         genesis,
         state,
     })
+}
+
+impl NewAccount {
+    /// `CreateAccountRequest` for `POST /v1/accounts` (`spec/protocol.md`
+    /// §5.1): this account's genesis entry, envelopes and `K_auth`, plus the
+    /// two vault genesis commits that `pr-vault` builds with this account's
+    /// first device. The request is run through `create-account-genesis`
+    /// ([`checks::check_create_account`]) and through `pr-format`'s decode
+    /// checks before it is returned, so the client never sends what the
+    /// server would reject for a reason this side can see.
+    ///
+    /// # Errors
+    /// [`AccountError::Rule`], [`AccountError::Decode`] (for example vault
+    /// genesis commits that do not belong to this account),
+    /// [`AccountError::Encode`].
+    pub fn create_request(
+        &self,
+        invite_token: [u8; 32],
+        account_vault: VaultGenesis,
+        personal_vault: VaultGenesis,
+    ) -> Result<CreateAccountRequest, AccountError> {
+        let req = CreateAccountRequest {
+            invite_token: Secret::new(invite_token),
+            genesis_entry: self.genesis.clone(),
+            pw_envelope: self.pw_envelope.clone(),
+            key_envelope: self.key_envelope.clone(),
+            k_auth: Secret::new(*self.k_auth.as_bytes()),
+            account_vault,
+            personal_vault,
+        };
+        checks::check_create_account(&req, &crate::Composite)?;
+        // pr-format's structural checks run on decode; a round trip applies
+        // them to what this side built.
+        let _ = CreateAccountRequest::decode(&req.encode()?)?;
+        Ok(req)
+    }
 }
 
 /// Sign the next entry after the head and verify it against `state`.
@@ -623,6 +660,28 @@ pub fn kit_login(
         return Err(AccountError::AccountMismatch);
     }
     let Unlocked { urk, k_auth } = open_pw_envelope(state, pw_envelope, password, &kit.ask)?;
+    let ik = open_key_envelope(state, key_envelope, &urk)?;
+    Ok((account_keys(urk, &ik)?, k_auth))
+}
+
+/// The everyday unlock on an enrolled device (`spec/protocol.md` §4.1,
+/// §4.2): the master password and the ASK from the device's secure slot open
+/// the password envelope anchored in the verified chain (KDF floor checked
+/// before Argon2id), the URK then opens the anchored key envelope. Returns
+/// the account keys and `K_auth`.
+///
+/// # Errors
+/// [`AccountError::AccountMismatch`], [`AccountError::EnvelopeNotAnchored`],
+/// [`AccountError::WeakKdf`], [`AccountError::Decrypt`] (wrong password or
+/// ASK).
+pub fn password_unlock(
+    state: &ChainState,
+    pw_envelope: &PwEnvelope,
+    key_envelope: &KeyEnvelope,
+    password: &Password,
+    ask: &AccountSecretKey,
+) -> Result<(AccountKeys, SymmetricKey), AccountError> {
+    let Unlocked { urk, k_auth } = open_pw_envelope(state, pw_envelope, password, ask)?;
     let ik = open_key_envelope(state, key_envelope, &urk)?;
     Ok((account_keys(urk, &ik)?, k_auth))
 }

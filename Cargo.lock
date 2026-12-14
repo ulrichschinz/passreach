@@ -1303,6 +1303,7 @@ dependencies = [
  "pr-account",
  "pr-crypto",
  "pr-format",
+ "pr-vault",
  "proptest",
  "serde_json",
  "shake",
