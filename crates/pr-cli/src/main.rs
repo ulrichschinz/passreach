@@ -57,6 +57,8 @@ Items
                                   --easy leaves out 0 O 1 l I and quotes)
   generate --words N [--separator S] [--capitalize] [--number]
                                   passphrase from the EFF large word list (default 5 words, separator -)
+  generate --user [--email ADDRESS | --domain DOMAIN]
+                                  user name: random word, plus address or catch-all address
 
   shell                           interactive session: stays unlocked between commands
   help, version

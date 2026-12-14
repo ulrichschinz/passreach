@@ -53,6 +53,8 @@ fn gen_err(e: pr_gen::GenError) -> ClientError {
         pr_gen::GenError::NoClass => ClientError::invalid("options", InvalidReason::Empty),
         pr_gen::GenError::Separator => ClientError::invalid("separator", InvalidReason::OutOfRange),
         pr_gen::GenError::Rng => internal("random source failed"),
+        pr_gen::GenError::Email => ClientError::invalid("email", InvalidReason::Malformed),
+        pr_gen::GenError::Domain => ClientError::invalid("domain", InvalidReason::Malformed),
     }
 }
 
@@ -80,6 +82,16 @@ pub(super) fn passphrase(o: &PassphraseOptions) -> ClientResult<SecretString> {
     };
     let p = pr_gen::passphrase(&spec).map_err(gen_err)?;
     Ok(SecretString::from(p.as_str()))
+}
+
+/// A user name (pr-gen).
+pub(super) fn username(o: UsernameOptions) -> ClientResult<String> {
+    let spec = match o {
+        UsernameOptions::RandomWord => pr_gen::UsernameSpec::RandomWord,
+        UsernameOptions::PlusAddress { email } => pr_gen::UsernameSpec::PlusAddress(email),
+        UsernameOptions::CatchAll { domain } => pr_gen::UsernameSpec::CatchAll(domain),
+    };
+    pr_gen::username(&spec).map_err(gen_err)
 }
 
 pub(super) fn templates() -> Vec<Template> {

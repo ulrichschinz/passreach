@@ -442,6 +442,7 @@ afterwards; it holds every password in clear text.
 ```
 passreach generate [--length N] [--no-symbols] [--no-upper] [--no-lower] [--no-digits] [--easy]
 passreach generate --words N [--separator S] [--capitalize] [--number]
+passreach generate --user [--email ADDRESS | --domain DOMAIN]
 ```
 
 Prints a random password or passphrase on stdout and an entropy estimate on
@@ -459,6 +460,11 @@ password and stores nothing.
 
 Password and passphrase options cannot be mixed. Every character and word is
 drawn uniformly from the operating system's random source (no modulo bias).
+`passreach generate --user` prints a user name instead: a random word with
+two digits (`favorable66`); with `--email me@example.org` a plus address
+(`me+lark@example.org`), with `--domain example.org` an address for a
+catch-all domain.
+
 The same options work for `add --generate` and `edit --generate`:
 
 ```

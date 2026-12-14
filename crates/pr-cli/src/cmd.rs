@@ -9,7 +9,7 @@ use pr_client::{
     AccessProof, ApiFuture, Client, ClientError, DeviceInfo, DevicePlatform, FieldDraft,
     FieldInput, FieldKind, FieldValue, ItemDraft, ItemId, ItemSummary, ItemView, ListFilter,
     ListView, LockState, MatchMode, PassphraseOptions, PasswordOptions, SecretHandle, SecretString,
-    TrustState, UriView,
+    TrustState, UriView, UsernameOptions,
 };
 
 use crate::args::Args;
@@ -1047,11 +1047,33 @@ pub fn sync(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     Ok(())
 }
 
+/// `generate --user [--email ADDRESS | --domain DOMAIN]`: a random user
+/// name, a plus address or a catch-all address.
+fn generate_username(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
+    args.allow(&["user"], &["email", "domain"])?;
+    let options = match (args.value("email"), args.value("domain")) {
+        (None, None) => UsernameOptions::RandomWord,
+        (Some(e), None) => UsernameOptions::PlusAddress {
+            email: e.to_owned(),
+        },
+        (None, Some(d)) => UsernameOptions::CatchAll {
+            domain: d.to_owned(),
+        },
+        (Some(_), Some(_)) => return Err("give --email or --domain, not both".to_owned()),
+    };
+    let name = api(ctx.client.generator().username(options))?;
+    say!(ctx, "{name}");
+    Ok(())
+}
+
 /// `generate [--length N] [--no-symbols|--no-upper|--no-lower|--no-digits]
 /// [--easy]` or `generate --words N [--separator S] [--capitalize]
 /// [--number]`: prints the value on stdout and its entropy estimate on
 /// stderr (the user asked for it explicitly; nothing is stored).
 pub fn generate(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
+    if args.flag("user") {
+        return generate_username(ctx, args);
+    }
     args.allow(GEN_FLAGS, GEN_VALUES)?;
     let spec = gen_spec(args)?;
     let pw = run_gen(ctx, &spec)?;

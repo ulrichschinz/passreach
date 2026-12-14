@@ -57,6 +57,10 @@ pub enum GenError {
     Separator,
     /// The OS random source failed (fail closed: no value).
     Rng,
+    /// Not an e-mail address `local@domain.tld`.
+    Email,
+    /// Not a domain with a dot.
+    Domain,
 }
 
 impl core::fmt::Display for GenError {
@@ -67,6 +71,8 @@ impl core::fmt::Display for GenError {
             Self::NoClass => "choose at least one character class",
             Self::Separator => "separator: at most 8 printable characters",
             Self::Rng => "the random source failed",
+            Self::Email => "not an e-mail address",
+            Self::Domain => "not a domain",
         })
     }
 }
@@ -345,6 +351,60 @@ pub fn passphrase_entropy(spec: &PassphraseSpec) -> Result<f64, GenError> {
         bits += (10.0 * w).log2();
     }
     Ok(bits)
+}
+
+/// Kinds of generated user names (`07` §4.4).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum UsernameSpec {
+    /// A random word from the EFF list (hyphens dropped) and two digits.
+    RandomWord,
+    /// `local+word@domain` from the user's address.
+    PlusAddress(String),
+    /// `word00@domain` for a catch-all domain.
+    CatchAll(String),
+}
+
+fn plain_domain(d: &str) -> bool {
+    d.contains('.')
+        && !d.starts_with('.')
+        && !d.ends_with('.')
+        && d.chars()
+            .all(|c| c.is_alphanumeric() || c == '.' || c == '-')
+}
+
+/// A user name from the OS CSPRNG.
+pub fn username(spec: &UsernameSpec) -> Result<String, GenError> {
+    username_with(&mut OsRandom, spec)
+}
+
+/// A user name from `rng`.
+pub fn username_with(rng: &mut dyn Random, spec: &UsernameSpec) -> Result<String, GenError> {
+    let list = words();
+    let w: String = list[index_below(rng, list.len())?]
+        .chars()
+        .filter(|c| *c != '-')
+        .collect();
+    let n = uniform_below(rng, 100)?;
+    match spec {
+        UsernameSpec::RandomWord => Ok(format!("{w}{n:02}")),
+        UsernameSpec::PlusAddress(email) => {
+            let (local, domain) = email
+                .trim()
+                .split_once('@')
+                .filter(|(l, d)| {
+                    !l.is_empty() && !l.contains(char::is_whitespace) && plain_domain(d)
+                })
+                .ok_or(GenError::Email)?;
+            Ok(format!("{local}+{w}@{domain}"))
+        }
+        UsernameSpec::CatchAll(domain) => {
+            let domain = domain.trim().trim_start_matches('@');
+            if !plain_domain(domain) {
+                return Err(GenError::Domain);
+            }
+            Ok(format!("{w}{n:02}@{domain}"))
+        }
+    }
 }
 
 /// A coarse strength label for an entropy in bits (`09` strength meter).

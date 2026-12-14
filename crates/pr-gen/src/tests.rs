@@ -285,3 +285,35 @@ fn passphrase_words_are_uniform() {
     let x = chi_square(&counts);
     assert!(x < chi_bound(35), "chi2={x}");
 }
+
+#[test]
+fn usernames() {
+    let mut r = Script(vec![0, 7]);
+    assert_eq!(
+        username_with(&mut r, &UsernameSpec::RandomWord).unwrap(),
+        "abacus07"
+    );
+    let mut r = Script(vec![1, 42]);
+    assert_eq!(
+        username_with(&mut r, &UsernameSpec::PlusAddress("me@mail.test".into())).unwrap(),
+        "me+abdomen@mail.test"
+    );
+    let mut r = Script(vec![7775, 3]);
+    assert_eq!(
+        username_with(&mut r, &UsernameSpec::CatchAll("@example.org".into())).unwrap(),
+        "zoom03@example.org"
+    );
+    for bad in ["me", "@mail.test", "me@localhost", "a b@mail.test"] {
+        assert_eq!(
+            username(&UsernameSpec::PlusAddress(bad.into())),
+            Err(GenError::Email),
+            "{bad}"
+        );
+    }
+    assert_eq!(
+        username(&UsernameSpec::CatchAll("localhost".into())),
+        Err(GenError::Domain)
+    );
+    let u = username(&UsernameSpec::RandomWord).unwrap();
+    assert!(!u.contains('-') && u.len() > 2);
+}

@@ -132,3 +132,16 @@ fn generate_password_and_passphrase() {
     .unwrap();
     assert!(out.contains("Added \"Phrase Login\""), "{out}");
 }
+
+#[test]
+fn generate_usernames() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    let plus = run(&fake, "generate --user --email me@mail.test").unwrap();
+    assert!(
+        plus.trim_end().starts_with("me+") && plus.trim_end().ends_with("@mail.test"),
+        "{plus}"
+    );
+    let catch = run(&fake, "generate --user --domain example.org").unwrap();
+    assert!(catch.trim_end().ends_with("@example.org"), "{catch}");
+    assert!(run(&fake, "generate --user --email a@b.test --domain c.test").is_err());
+}

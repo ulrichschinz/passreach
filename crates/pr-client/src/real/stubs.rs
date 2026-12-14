@@ -190,7 +190,7 @@ impl Generator for RealClient {
         super::extras::ready(super::extras::passphrase(&options))
     }
     fn username(&self, options: UsernameOptions) -> ApiFuture<'_, String> {
-        unsup("Generator::username")
+        super::extras::ready(super::extras::username(options))
     }
     fn history(&self) -> ApiFuture<'_, Vec<GeneratedValue>> {
         unsup("Generator::history")

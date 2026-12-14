@@ -476,6 +476,7 @@ Klartext.
 ```
 passreach generate [--length N] [--no-symbols] [--no-upper] [--no-lower] [--no-digits] [--easy]
 passreach generate --words N [--separator S] [--capitalize] [--number]
+passreach generate --user [--email ADDRESS | --domain DOMAIN]
 ```
 
 Gibt ein zufälliges Passwort oder eine Passphrase auf stdout aus und eine
@@ -490,6 +491,11 @@ strong)`. Braucht kein Passwort und speichert nichts.
   `--separator` (bis 8 Zeichen, Standard `-`), `--capitalize`, `--number`
   (eine Ziffer hinter einem Wort) verlangt Wörter aus der großen
   EFF-Wortliste (7776 Wörter, je etwa 12,9 Bit).
+
+`passreach generate --user` gibt stattdessen einen Benutzernamen aus: ein
+Zufallswort mit zwei Ziffern (`favorable66`); mit `--email me@example.org`
+eine Plus-Adresse (`me+lark@example.org`), mit `--domain example.org` eine
+Adresse für eine Catch-all-Domain.
 
 Passwort- und Passphrase-Optionen lassen sich nicht mischen. Jedes Zeichen
 und jedes Wort wird gleichverteilt aus der Zufallsquelle des Betriebssystems

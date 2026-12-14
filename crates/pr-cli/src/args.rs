@@ -17,6 +17,8 @@ const VALUED: &[&str] = &[
     "length",
     "words",
     "separator",
+    "email",
+    "domain",
     "field",
     "data-dir",
     "device-name",
