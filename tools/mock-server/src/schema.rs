@@ -567,7 +567,11 @@ fn pairing_hello() -> Ty {
     ])
 }
 fn pairing_handover() -> Ty {
-    map(vec![(1, id16()), (2, kem_ct()), (3, sealed_pairing_payload())])
+    map(vec![
+        (1, id16()),
+        (2, kem_ct()),
+        (3, sealed_pairing_payload()),
+    ])
 }
 fn server_limits() -> Ty {
     map((1..=8).map(|k| (k, uint())).collect())
