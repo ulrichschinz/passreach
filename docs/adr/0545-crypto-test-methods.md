@@ -1,6 +1,6 @@
 # 0545 — How pr-crypto is tested: vectors on three platforms, oracles, timing, fuzzing
 
-- Status: accepted; corrected 2026-12-12 (C-01 fix round 1: timing finding, decision rule, DIT control, fuzz gate)
+- Status: accepted; corrected 2026-12-12 (C-01 fix round 1: timing finding, decision rule, DIT control, fuzz gate); amended 2026-12-14 (harness bias in the timing tests, harness control; the 0x08 "known effect" is unconfirmed, see "Amendment 2026-12-14")
 - Date: 2026-12-12
 - Work package: C-01
 
@@ -90,10 +90,94 @@ are slow in debug builds and noisy on shared machines.
   seven expected targets, when any `cargo fuzz run` exits non-zero, or when
   a run has no "Done N runs" line with N > 0.
 
+## Amendment 2026-12-14: the timing harness was biased
+- **Finding.** On an Apple M4, `aead_wrong_key_fixed_vs_random`,
+  `aead_wrong_key_constant_bytes_vs_random` and
+  `aead_commit_mismatch_position` crossed intermittently, with DIT off
+  **and** on. The cause was the harness, not `pr-crypto`: the timed
+  closure chose the class input with a branch (`if c == 0 { &fixed } else
+  { &random }`) inside the timed region. The class order is random, so the
+  branch mispredicts, and when the two pools differ this cost class 0
+  about 0.2–0.5 ns. The bias had the same sign on every seed, grew with
+  √n and showed with DIT on and off, which is exactly the signature this
+  ADR took for a real effect. The slower class followed the class slot,
+  not the data (swapping the pools between the slots kept slot 0 slower);
+  two random pools showed nothing in the investigation (but see the
+  planted demonstration below); selecting from one array by index
+  (`inputs[c · pool + i mod pool]`, no branch) removed it: 38 of 38 runs
+  green at load 4–5, |t| < 2.6 at n = 400 000 with DIT on and off, and no
+  0x08 effect at all on the M4.
+- **What the decision rule can and cannot separate.** Sign consistency
+  over seeds and growth with √n separate load spikes from systematic
+  effects. They do **not** separate an effect of the secret data from a
+  systematic bias of the harness (class selection, memory layout of the
+  pools): both are systematic. The earlier text above ("a real effect has
+  the same sign on every seed") is corrected accordingly. Telling the two
+  apart is the job of the harness control below; the null control (same
+  operation, same input, class ignored) cannot see a bias in the class
+  selection.
+- **Harness, corrected** (`crates/pr-crypto/tests/timing.rs`): the timed
+  operation never sees the class; it gets the selected input
+  (`FnMut(&T)`), so no test can branch on the class. Both pools live in
+  one array and the input is selected with one index computation, without
+  a branch, **before** the timer starts; only the operation is timed. This
+  applies to every test (all `aead_*`, `kem_*` and `mlkem_*` tests).
+- **Same memory pattern as the control.** The two position tests
+  (`aead_commit_mismatch_position`, `aead_tag_mismatch_position`) read one
+  value per class at a fixed address. In the verification runs the commit
+  test showed a bias whose sign changed from process to process (heap
+  layout) and crossed once with DIT on (t_p99 +5.2 +5.1 +4.4 +2.4,
+  +0.35 ns); four more runs of that layout stayed below the rule with
+  mostly negative t. With 1024 copies per class, the pool shape the
+  harness control runs, four runs with DIT on gave |t_p99| ≤ 1.5. Every
+  `aead_open` test now uses pools of 1024.
+- **Harness control** (`harness_control`, part of every run, with DIT on
+  in `just crypto-timing-dit`): the same selection code and the same
+  decision rule on classes without a secret difference, on the fastest
+  operation (wrong-key `aead_open`) with 4 n per class and seed:
+  (A) two random wrong-key pools; (B) the fixed-vs-random wrong-key pools
+  in both slot orders, combined per seed as
+  (t(fixed, random) + t(random, fixed)) / √2, which cancels any effect of
+  the key values and keeps any effect of the class slot. (B) exists
+  because the investigation saw the branch bias only with two different
+  pools. A crossing of A or B **fails the run** with the message that the
+  harness is biased; all results of that run are void.
+- **What the harness control can vouch for.** With the old harness
+  restored and the control written in the same old shape (a planted,
+  reverted change), the control showed the bias, but its sign differed
+  from that of the test closure (control t_p99 mostly negative, the
+  wrong-key test positive), and it crossed the rule in only some runs
+  (details in the C-01 follow-up report). The bias belongs to each piece
+  of generated code, not to the idea "branch on the class": a control can
+  vouch only for the code it runs. That is why the corrected harness has
+  **one** selection path, shared by every test and outside the timed
+  region, and the operation cannot see the class; the control runs exactly
+  that path. A test that times its own selection code again is not
+  covered by the control and must not be written.
+- **The 0x08 "known effect" is unconfirmed.** The M5 numbers in the
+  correction of fix round 1 above (about 1 ns, 0x08 faster with DIT off)
+  were measured with the same branchy harness. The direction (class 0
+  faster) differs from the M4 bias (class 0 slower), so the M5 result may
+  still be real, but it cannot be separated from harness bias without a
+  re-measurement on an M5 with the corrected harness and a passing harness
+  control; no M5 is available to this work. Until then it is not a known
+  effect: the 0x08 test is held to the full rule with DIT off and on, the
+  4 ns bound is withdrawn, and a crossing on an M5 is the re-measurement
+  that decides. The "known effect, bounded" bullet above is superseded.
+- **Skips never pass (load hygiene decided).** `PR_CRYPTO_TIMING_DIT=on`
+  on a CPU without FEAT_DIT now fails each test instead of printing
+  "skipped" and passing. No load-threshold skip is added: a skip that is
+  not a pass would have to fail, which on shared runners and on the
+  integrator's machine would turn load into red runs without better
+  evidence; the decision rule, the null control and the harness control
+  already handle noise, and `just crypto-timing` keeps `uptime` on record.
+
 ## Consequences
 CI gets a `crypto` job of about an hour. A false positive now needs three
 of four seeds beyond ±3 in one direction; the null control in the same run
-shows whether the machine was too noisy.
+shows whether the machine was too noisy, and the harness control
+(amendment 2026-12-14) whether the harness itself is biased; a crossing of
+the harness control fails the run.
 
 ## Open items
 1. Timing in WASM (Node, Chromium, Firefox) is not measured; there DIT is

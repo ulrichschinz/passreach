@@ -269,6 +269,7 @@ crypto-diff:
 
 # Timing tests, single-threaded, with Arm DIT off (as in browsers): 4 seeds
 # per test, a finding is >= 3 seeds with |t| > 3 of one sign (ADR 0545).
+# A crossing of the harness control fails the run: the harness is biased.
 crypto-timing n="100000":
     uptime
     PR_CRYPTO_TIMING_N={{ n }} cargo test --release -p pr-crypto --all-features --locked --test timing -- --ignored --test-threads=1 --nocapture
