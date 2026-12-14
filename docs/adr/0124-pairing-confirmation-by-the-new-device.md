@@ -46,7 +46,10 @@ the new device.
   decision, so this protects against a mistaken approval only while the honest
   device's hello is the one in the mailbox; if an attacker deposits first, the
   honest device gets `AlreadySet` and the user must cancel on the existing
-  device.
+  device. The same holds when the honest device's `PUT .../confirm` gets
+  `AlreadySet` (a different decision was stored first): it aborts and tells
+  the user to cancel on the existing device (`protocol.md` §9.1, critique
+  round 1 of SCR-08); T-01/T-03 test this case.
 - Vectors: `PairingConfirm`, `PairingConfirmMacInput`, three new
   `PairingStatusResponse` vectors. `pr-format` decodes both structures.
 - Work for other packages (SCR-08): the mock serves the new endpoint (F-05,

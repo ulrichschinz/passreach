@@ -974,7 +974,10 @@ Otherwise the grant is discarded and the event is shown. (Alternative rejected: 
      enc(PairingConfirmMacInput [suite, "pairing-confirm", pairing_id, hello_mac, accept]))`
      and `hello_mac` is the `mac` of the hello it deposited. `accept = false` rejects. A new
      device whose own hello was refused (`AlreadySet`: someone else used the link first)
-     tells the user to cancel on the existing device and deposits nothing.
+     tells the user to cancel on the existing device and deposits nothing. The same holds
+     when its own `PUT /v1/pairing/{id}/confirm` gets `AlreadySet` (someone holding `ps`
+     stored a different decision first; an identical repeat is accepted): it aborts, waits for no hand-over, and tells the user to
+     cancel on the existing device. It never assumes that the stored decision is its own.
    - **Existing device:** the approval needs the master password (§9.4). After it, the
      device **waits** for the new device's decision (polling `GET /v1/pairing/{id}`) and
      verifies its MAC in constant time against the hello it confirmed. Only
