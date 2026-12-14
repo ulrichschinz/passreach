@@ -190,6 +190,21 @@ try {
   const uiOk = uiPw === password;
   if (!uiOk) failures += 1;
   console.log(`${uiOk ? "OK  " : "FAIL"} popup Enter on the hit fills (password written: ${uiPw !== ""})`);
+
+  // The quick view's "Ausfüllen" button (Shift+Enter opens the quick view).
+  await site.goto("https://community.forum.test/login.html");
+  await site.bringToFront();
+  const popup2 = await context.newPage();
+  await popup2.goto(`${base}/popup.html`);
+  await site.bringToFront();
+  await popup2.reload();
+  await popup2.waitForTimeout(800);
+  await popup2.keyboard.press("Shift+Enter");
+  await popup2.getByRole("button", { name: "Ausfüllen" }).click({ timeout: 3000 }).catch((e) => console.log(`no Ausfüllen button: ${String(e).slice(0, 120)}`));
+  await site.waitForTimeout(1200);
+  const qvPw = await site.locator('input[type="password"]').first().inputValue().catch(() => "");
+  if (qvPw !== password) failures += 1;
+  console.log(`${qvPw === password ? "OK  " : "FAIL"} quick view "Ausfüllen" fills (password written: ${qvPw !== ""})`);
 } finally {
   await context.close();
   server.kill();
