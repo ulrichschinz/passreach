@@ -76,6 +76,12 @@ pub fn forwardable(command: &str) -> bool {
     )
 }
 
+/// Whether the command line `raw` goes to the agent: a forwardable
+/// command, and not `sync --watch`, which runs until stopped (S-07).
+fn forward_words(command: &str, raw: &[String]) -> bool {
+    forwardable(command) && !raw.iter().any(|w| w == "--watch")
+}
+
 /// `<data_dir>/run`, mode 0700.
 fn run_dir(opts: &backend::Options) -> PathBuf {
     opts.data_dir().join("run")
@@ -176,8 +182,7 @@ pub fn try_forward(
     command: &str,
     raw: &[String],
 ) -> Option<Result<String, String>> {
-    // `sync --watch` runs until stopped: never in the agent.
-    if !forwardable(command) || raw.iter().any(|w| w == "--watch") {
+    if !forward_words(command, raw) {
         return None;
     }
     request(&socket_path(opts), raw)
@@ -485,5 +490,8 @@ mod tests {
         ] {
             assert!(!forwardable(c), "{c}");
         }
+        let words = |w: &[&str]| w.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        assert!(super::forward_words("sync", &words(&["sync"])));
+        assert!(!super::forward_words("sync", &words(&["sync", "--watch"])));
     }
 }
