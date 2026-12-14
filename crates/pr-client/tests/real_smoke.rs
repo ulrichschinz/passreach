@@ -1004,8 +1004,9 @@ async fn attachments_round_trip() {
         .expect("create account");
     let item = a.vault().create(login("Bank", "dana", "pw")).await.unwrap();
     let id = item.summary.id.clone();
-    // More than one upload chunk (4 MiB) and many 64 KiB chunks.
-    let content: Vec<u8> = (0..5 * 1024 * 1024 + 17).map(|i| (i % 253) as u8).collect();
+    // Several upload chunks (4 MiB), two download ranges (8 MiB) and many
+    // 64 KiB chunks.
+    let content: Vec<u8> = (0..9 * 1024 * 1024 + 17).map(|i| (i % 253) as u8).collect();
     let att = a
         .vault()
         .add_attachment(id.clone(), "statement.pdf", content.clone().into())

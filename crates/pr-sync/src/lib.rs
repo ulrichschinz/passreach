@@ -360,7 +360,7 @@ impl Api {
         body: Option<Vec<u8>>,
         token: Option<[u8; 32]>,
     ) -> Result<Vec<u8>, SyncError> {
-        self.call_raw(method, target, body, token, "application/cbor", false)
+        self.call_raw(method, target, body, token, "application/cbor", None)
             .await
     }
 
@@ -375,8 +375,9 @@ impl Api {
         body: Option<Vec<u8>>,
         token: Option<[u8; 32]>,
         content_type: &str,
-        blob_download: bool,
+        blob_range: Option<String>,
     ) -> Result<Vec<u8>, SyncError> {
+        let blob_download = blob_range.is_some();
         let mut nonce = [0u8; 16];
         pr_crypto::random_bytes(&mut nonce).map_err(|_| SyncError::Transport("rng".into()))?;
         let mut headers = vec![("passreach-nonce".to_owned(), b64url(&nonce))];
@@ -388,6 +389,9 @@ impl Api {
         }
         if body.is_some() {
             headers.push(("content-type".to_owned(), content_type.to_owned()));
+        }
+        if let Some(r) = blob_range.filter(|r| !r.is_empty()) {
+            headers.push(("range".to_owned(), r));
         }
         let body = body.unwrap_or_default();
         let request_body_hash = pr_crypto::h(&body);
@@ -638,7 +642,7 @@ impl Api {
             Some(data),
             token,
             "application/octet-stream",
-            false,
+            None,
         )
         .await
         .map(|_| ())
@@ -653,15 +657,23 @@ impl Api {
             .map(|_| ())
     }
 
-    /// `GET /v1/blobs/{id}`: the whole blob, unsigned (the caller checks
-    /// it against `H(blob)` in the item before using any byte).
-    pub async fn blob_get(&self, blob_id: &Id16) -> Result<Vec<u8>, SyncError> {
+    /// `GET /v1/blobs/{id}`: the whole blob, or with `range` = `(a, b)`
+    /// the bytes `a ..= b` (`Range: bytes=a-b`). Unsigned: the caller
+    /// checks the whole blob against `H(blob)` in the item before using
+    /// any byte.
+    pub async fn blob_get(
+        &self,
+        blob_id: &Id16,
+        range: Option<(u64, u64)>,
+    ) -> Result<Vec<u8>, SyncError> {
         let token = self.token.lock().ok().and_then(|t| *t);
         if token.is_none() {
             return Err(SyncError::NoSession);
         }
         let target = format!("/v1/blobs/{}", hex(blob_id));
-        self.call_raw("GET", &target, None, token, "", true).await
+        let r = range.map_or_else(String::new, |(a, b)| format!("bytes={a}-{b}"));
+        self.call_raw("GET", &target, None, token, "", Some(r))
+            .await
     }
 
     /// `POST /v1/pairing` (existing device, authenticated): opens the

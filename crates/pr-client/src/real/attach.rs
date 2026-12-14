@@ -32,6 +32,15 @@ const UPLOAD_CHUNK: usize = 4 * 1024 * 1024;
 const SEALED_CHUNK: usize = COMMIT_LEN + NONCE_LEN + ATTACHMENT_CHUNK + TAG_LEN;
 const OVERHEAD: usize = COMMIT_LEN + NONCE_LEN + TAG_LEN;
 
+/// Bytes per download request (resume granularity).
+const DOWNLOAD_RANGE: usize = 8 * 1024 * 1024;
+
+/// The blob size of a file of `len` bytes (§6.8).
+fn blob_len(len: usize) -> usize {
+    let t = padded_total(len);
+    t + t.div_ceil(ATTACHMENT_CHUNK) * OVERHEAD
+}
+
 /// `T` of `pad` (§3.7) without the item-plaintext bound.
 fn padded_total(len: usize) -> usize {
     let total = len + 4;
@@ -284,21 +293,7 @@ impl RealClient {
             let (_, b) = super::items::get_body(&v.personal, &id)?;
             find(&b, &att)
         })?;
-        let api = self.session_api(false).await?;
-        let blob = match api.blob_get(&a.blob_id).await {
-            Err(e) if is_401(&e) => self
-                .session_api(true)
-                .await?
-                .blob_get(&a.blob_id)
-                .await
-                .map_err(sync_err)?,
-            Err(SyncError::Api { status: 404, .. }) => {
-                return Err(ClientError::NotFound {
-                    what: NotFoundKind::Attachment,
-                });
-            }
-            r => r.map_err(sync_err)?,
-        };
+        let blob = self.download_blob(&a).await?;
         // The integrity anchor first: nothing of a blob that does not match
         // `H(blob)` in the item is opened.
         if pr_crypto::h(&blob) != a.blob_hash {
@@ -310,6 +305,60 @@ impl RealClient {
             return Err(ClientError::AttachmentDamaged);
         }
         Ok(SecretBytes::new(file.to_vec()))
+    }
+
+    /// Downloads a blob in ranges of [`DOWNLOAD_RANGE`] bytes; a range that
+    /// fails on the way is fetched again (up to 3 tries), so a broken
+    /// connection resumes where it stopped. The blob size follows from the
+    /// file size in the item; a shorter blob is damaged (`spec/api.md`
+    /// §2.8).
+    async fn download_blob(&self, a: &Attachment) -> ClientResult<Vec<u8>> {
+        let size = usize::try_from(a.size).map_err(|_| ClientError::AttachmentDamaged)?;
+        if size > MAX_FILE {
+            return Err(ClientError::AttachmentDamaged);
+        }
+        let total = blob_len(size);
+        let mut api = self.session_api(false).await?;
+        let mut blob = Vec::new();
+        blob.try_reserve_exact(total)
+            .map_err(|_| internal("out of memory"))?;
+        let mut tries = 0u32;
+        while blob.len() < total {
+            let start = blob.len();
+            let end = (start + DOWNLOAD_RANGE).min(total) - 1;
+            match api
+                .blob_get(&a.blob_id, Some((start as u64, end as u64)))
+                .await
+            {
+                Ok(part) => {
+                    // Exactly the asked range, or the blob is damaged.
+                    if part.len() != end + 1 - start {
+                        return Err(ClientError::AttachmentDamaged);
+                    }
+                    blob.extend_from_slice(&part);
+                    tries = 0;
+                }
+                Err(e) if is_401(&e) && tries == 0 => {
+                    api = self.session_api(true).await?;
+                    tries += 1;
+                }
+                Err(SyncError::Api { status: 404, .. }) => {
+                    return Err(ClientError::NotFound {
+                        what: NotFoundKind::Attachment,
+                    });
+                }
+                // A range inside the known size that the server cannot
+                // serve: the blob is shorter than the item says.
+                Err(SyncError::Api { status: 416, .. }) => {
+                    return Err(ClientError::AttachmentDamaged);
+                }
+                Err(SyncError::Offline | SyncError::Transport(_)) if tries < 3 => {
+                    tries += 1;
+                }
+                Err(e) => return Err(sync_err(e)),
+            }
+        }
+        Ok(blob)
     }
 
     pub(super) async fn remove_attachment_impl(
@@ -344,6 +393,7 @@ mod tests {
         for len in [0usize, 1, 508, 509, 70_000, 3 * ATTACHMENT_CHUNK + 5] {
             let file: Vec<u8> = (0..len).map(|i| (i % 251) as u8).collect();
             let blob = seal_blob(&id, &key(), &file).unwrap();
+            assert_eq!(blob.len(), blob_len(len));
             assert!(blob.len() >= 584, "blob size floor (spec/api.md §2.8)");
             let back = open_blob(&id, &key(), &blob).unwrap();
             assert_eq!(&back[..], &file[..]);
