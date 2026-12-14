@@ -893,7 +893,10 @@ pub fn get(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     Ok(())
 }
 
-fn first_field<'a>(item: &'a ItemView, kind: &FieldKind) -> Option<&'a pr_client::FieldView> {
+pub(crate) fn first_field<'a>(
+    item: &'a ItemView,
+    kind: &FieldKind,
+) -> Option<&'a pr_client::FieldView> {
     item.fields.iter().find(|f| &f.kind == kind)
 }
 
@@ -1620,7 +1623,7 @@ pub fn export(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     Ok(())
 }
 
-fn write_new_private(path: &str, bytes: &[u8]) -> std::io::Result<()> {
+pub(crate) fn write_new_private(path: &str, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write as _;
     let mut opts = std::fs::OpenOptions::new();
     opts.write(true).create_new(true);

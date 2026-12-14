@@ -32,6 +32,8 @@ const VALUED: &[&str] = &[
     "seed",
     "lang",
     "revision",
+    "env",
+    "file",
 ];
 
 /// Parsed arguments of one command.

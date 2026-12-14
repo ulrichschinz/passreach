@@ -64,6 +64,7 @@ Account
   lock                            end the session / lock the vault
   status                          account, lock, server trust, sync state
   sync                            sync now
+  emergency-kit [--out PATH]      show the emergency kit again (master password)
 
 Items
   ls [--favorites|--archive|--trash|--codes] [--tag T]
@@ -84,6 +85,14 @@ Items
   fav <item> / unfav <item>       mark / unmark as favourite
   duplicate <item>                copy an item ("… (copy)")
   tags                            every tag with its item count
+  health                          weak, reused and old passwords, logins without 2FA
+  attach ls <item>                attachments of an item
+  attach add <item> --file PATH [--name N]
+  attach get <item> --name N --out PATH   save one (new file, mode 0600)
+  attach rm <item> --name N
+  run --env VAR=<item>[#field]… -- <command> [args]
+                                  run a command with secrets in its environment
+                                  (password unless #field names another field)
   history <item>                  revisions of an item (who, when, what)
   history restore <item> --revision N
                                   go back to an older revision (as a new one)
@@ -113,7 +122,8 @@ Settings and tools
 
 Scripting
   --json                          JSON output for ls, search, get, totp, status,
-                                  devices, tags, history, duplicate, config
+                                  devices, tags, history, duplicate, health,
+                                  attach ls, config
                                   (get --json shows hidden values only with --show)
   Exit codes: 0 ok, 1 error, 2 wrong usage, 3 locked / no account / wrong
   password, 4 no or ambiguous match, 5 cancelled
@@ -685,9 +695,26 @@ Diese Befehle tun, was das Eintragsmenü der Erweiterung tut.
 | `tags` | Listet alle Tags mit der Zahl der Einträge, die sie tragen. |
 | `history <item>` | Listet die Versionen eines Eintrags: Nummer, Zeit (Unix-Sekunden), Gerät und was sich geändert hat; die aktuelle ist mit `(current)` markiert. |
 | `history restore <item> --revision N` | Geht zu Version `N` zurück. Der alte Inhalt wird eine neue Version, nichts geht verloren. |
+| `health` | Passwort-Gesundheit wie im Bericht der Erweiterung: Punktzahl, schwache Passwörter, Gruppen mehrfach verwendeter Passwörter, alte Passwörter und Logins ohne zweiten Faktor. `--json` für Skripte. |
+| `attach ls <item>` | Listet die Anhänge eines Eintrags (Größe und Name; `--json`). |
+| `attach add <item> --file PATH [--name N]` | Fügt eine Datei als verschlüsselten Anhang hinzu (höchstens 100 MiB); der Name ist ohne `--name` der Dateiname. |
+| `attach get <item> --name N --out PATH` | Speichert einen Anhang in eine **neue** Datei mit den Rechten 0600 (eine vorhandene Datei wird nie überschrieben). `--name` nimmt auch einen ID-Anfang. |
+| `attach rm <item> --name N` | Entfernt einen Anhang. |
+| `run --env VAR=<item>[#field]… -- <command> [args]` | Startet einen Befehl mit Geheimnissen in seiner Umgebung, zum Beispiel `passreach run --env PGPASSWORD=db-prod -- psql -h db`. Ohne `#field` wird das Passwort verwendet; `#Token` wählt das Feld mit der Beschriftung `Token` (ein Einmalcode-Feld liefert den aktuellen Code). Geheimnisse stehen nie in der Befehlszeile oder auf der Platte. Schlägt der Befehl fehl, meldet `passreach` seinen Status und endet mit 1. |
 
 Änderungen mit diesen Befehlen werden wie bei `add` und `edit` zuerst auf
 diesem Gerät gespeichert und gleich danach an den Server geschickt.
+
+### emergency-kit (Alias: kit)
+
+```
+passreach emergency-kit [--out PATH]
+```
+
+Fragt nach dem Master-Passwort und zeigt das Notfall-Kit noch einmal:
+Konto, Server, Fingerabdruck, Genesis-Hash und den Account Secret Key. Mit
+`--out` landet es statt im Terminal in einer neuen Datei mit den Rechten
+0600. Drucke es aus und lösche die Datei.
 
 ## Einstellungen: config
 
@@ -715,7 +742,7 @@ Ungültige Werte werden abgelehnt, dann wird nichts geschrieben.
 
 Die lesenden Befehle nehmen `--json` an und geben ein JSON-Dokument auf der
 Standardausgabe aus: `ls`, `search`, `get`, `totp`, `status`, `devices`,
-`tags`, `history`, `duplicate` und `config`. Listen sind Arrays von Objekten
+`tags`, `history`, `duplicate`, `health`, `attach ls` und `config`. Listen sind Arrays von Objekten
 mit `id`, `name`, `type`, `subtitle`, `host`, `tags`, `favorite`,
 `has_totp`, `pending` und `conflict`.
 

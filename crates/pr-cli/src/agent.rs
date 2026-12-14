@@ -75,6 +75,7 @@ pub fn forwardable(command: &str) -> bool {
             | "gen"
             | "tags"
             | "history"
+            | "health"
     )
 }
 

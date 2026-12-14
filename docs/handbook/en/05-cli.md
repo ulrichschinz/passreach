@@ -61,6 +61,7 @@ Account
   lock                            end the session / lock the vault
   status                          account, lock, server trust, sync state
   sync                            sync now
+  emergency-kit [--out PATH]      show the emergency kit again (master password)
 
 Items
   ls [--favorites|--archive|--trash|--codes] [--tag T]
@@ -81,6 +82,14 @@ Items
   fav <item> / unfav <item>       mark / unmark as favourite
   duplicate <item>                copy an item ("… (copy)")
   tags                            every tag with its item count
+  health                          weak, reused and old passwords, logins without 2FA
+  attach ls <item>                attachments of an item
+  attach add <item> --file PATH [--name N]
+  attach get <item> --name N --out PATH   save one (new file, mode 0600)
+  attach rm <item> --name N
+  run --env VAR=<item>[#field]… -- <command> [args]
+                                  run a command with secrets in its environment
+                                  (password unless #field names another field)
   history <item>                  revisions of an item (who, when, what)
   history restore <item> --revision N
                                   go back to an older revision (as a new one)
@@ -110,7 +119,8 @@ Settings and tools
 
 Scripting
   --json                          JSON output for ls, search, get, totp, status,
-                                  devices, tags, history, duplicate, config
+                                  devices, tags, history, duplicate, health,
+                                  attach ls, config
                                   (get --json shows hidden values only with --show)
   Exit codes: 0 ok, 1 error, 2 wrong usage, 3 locked / no account / wrong
   password, 4 no or ambiguous match, 5 cancelled
@@ -643,9 +653,26 @@ These commands do what the extension's item menu does.
 | `tags` | Lists every tag with the number of items carrying it. |
 | `history <item>` | Lists the revisions of an item: number, time (Unix seconds), device and what changed; the current revision is marked `(current)`. |
 | `history restore <item> --revision N` | Goes back to revision `N`. The old content becomes a new revision, nothing is lost. |
+| `health` | Password health like the extension's report: score, weak passwords, groups of reused passwords, old passwords and logins without a second factor. `--json` for scripts. |
+| `attach ls <item>` | Lists the attachments of an item (size and name; `--json`). |
+| `attach add <item> --file PATH [--name N]` | Adds a file as an encrypted attachment (at most 100 MiB); the name defaults to the file name. |
+| `attach get <item> --name N --out PATH` | Saves an attachment to a **new** file with mode 0600 (an existing file is never overwritten). `--name` also takes an id prefix. |
+| `attach rm <item> --name N` | Removes an attachment. |
+| `run --env VAR=<item>[#field]… -- <command> [args]` | Runs a command with secrets in its environment, for example `passreach run --env PGPASSWORD=db-prod -- psql -h db`. Without `#field` the password is used; `#Token` picks the field labelled `Token` (a one-time code field gives the current code). Secrets never appear on the command line or on disk. If the command fails, `passreach` reports its status and exits with 1. |
 
 Changes made with these commands are saved on this device first and sent to
 the server right after, like `add` and `edit`.
+
+### emergency-kit (alias: kit)
+
+```
+passreach emergency-kit [--out PATH]
+```
+
+Asks for the master password and shows the emergency kit again: account,
+servers, fingerprint, genesis hash and the Account Secret Key. With
+`--out` it is written to a new file with mode 0600 instead of the terminal.
+Print it and delete the file.
 
 ## Settings: config
 
@@ -672,7 +699,7 @@ Invalid values are refused and nothing is written.
 
 The read commands accept `--json` and print one JSON document on standard
 output: `ls`, `search`, `get`, `totp`, `status`, `devices`, `tags`,
-`history`, `duplicate` and `config`. Lists are arrays of objects with `id`,
+`history`, `duplicate`, `health`, `attach ls` and `config`. Lists are arrays of objects with `id`,
 `name`, `type`, `subtitle`, `host`, `tags`, `favorite`, `has_totp`,
 `pending` and `conflict`.
 

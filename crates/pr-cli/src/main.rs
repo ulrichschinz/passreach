@@ -50,6 +50,7 @@ Account
   lock                            end the session / lock the vault
   status                          account, lock, server trust, sync state
   sync                            sync now
+  emergency-kit [--out PATH]      show the emergency kit again (master password)
 
 Items
   ls [--favorites|--archive|--trash|--codes] [--tag T]
@@ -70,6 +71,14 @@ Items
   fav <item> / unfav <item>       mark / unmark as favourite
   duplicate <item>                copy an item (\"… (copy)\")
   tags                            every tag with its item count
+  health                          weak, reused and old passwords, logins without 2FA
+  attach ls <item>                attachments of an item
+  attach add <item> --file PATH [--name N]
+  attach get <item> --name N --out PATH   save one (new file, mode 0600)
+  attach rm <item> --name N
+  run --env VAR=<item>[#field]… -- <command> [args]
+                                  run a command with secrets in its environment
+                                  (password unless #field names another field)
   history <item>                  revisions of an item (who, when, what)
   history restore <item> --revision N
                                   go back to an older revision (as a new one)
@@ -99,7 +108,8 @@ Settings and tools
 
 Scripting
   --json                          JSON output for ls, search, get, totp, status,
-                                  devices, tags, history, duplicate, config
+                                  devices, tags, history, duplicate, health,
+                                  attach ls, config
                                   (get --json shows hidden values only with --show)
   Exit codes: 0 ok, 1 error, 2 wrong usage, 3 locked / no account / wrong
   password, 4 no or ambiguous match, 5 cancelled
@@ -172,6 +182,10 @@ fn dispatch(ctx: &mut Ctx<'_>, args: &Args) -> R<bool> {
         "duplicate" | "dup" => extra::duplicate(ctx, args)?,
         "tags" => extra::tags(ctx, args)?,
         "history" => extra::history(ctx, args)?,
+        "health" => extra::health(ctx, args)?,
+        "attach" | "attachment" => extra::attach(ctx, args)?,
+        "emergency-kit" | "kit" => extra::emergency_kit(ctx, args)?,
+        "run" => extra::run(ctx, args)?,
         "config" => {
             let dir = backend_options(args)?.data_dir();
             extra::config(ctx.out, &dir, args)?;
@@ -394,6 +408,8 @@ fn run() -> R<ExitCode> {
                 | "duplicate"
                 | "dup"
                 | "history"
+                | "attach"
+                | "attachment"
         )
         && let Err(e) = exec::block_on(client.sync().now())
     {

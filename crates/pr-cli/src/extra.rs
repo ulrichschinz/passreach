@@ -360,6 +360,211 @@ pub fn empty_trash(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     Ok(())
 }
 
+// --- health, attachments, emergency kit, run ------------------------------------
+
+/// `health`: weak, reused, old passwords and logins without a second factor.
+pub fn health(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
+    args.allow(&[], &[])?;
+    ensure_unlocked(ctx)?;
+    let r = api(ctx.client.health().report())?;
+    if args.flag("json") {
+        let v = json!({
+            "score": r.score,
+            "checked": r.checked,
+            "weak": items_json(&r.weak),
+            "reused": Value::Array(r.reused.iter().map(|g| items_json(g)).collect()),
+            "old": items_json(&r.old),
+            "no_second_factor": items_json(&r.no_second_factor),
+        });
+        print_json(ctx, &v);
+        return Ok(());
+    }
+    say!(ctx, "Score: {}/100 ({} logins checked)", r.score, r.checked);
+    let section = |ctx: &mut Ctx<'_>, title: &str, items: &[ItemSummary]| {
+        say!(ctx, "{title}: {}", items.len());
+        for i in items {
+            say!(ctx, "  {}  {}", cmd::short_id(&i.id), i.name);
+        }
+    };
+    section(ctx, "Weak passwords", &r.weak);
+    say!(ctx, "Reused passwords: {} group(s)", r.reused.len());
+    for g in &r.reused {
+        let names: Vec<&str> = g.iter().map(|i| i.name.as_str()).collect();
+        say!(ctx, "  {}", names.join(", "));
+    }
+    section(ctx, "Old passwords", &r.old);
+    section(ctx, "Without second factor", &r.no_second_factor);
+    Ok(())
+}
+
+/// `attach ls|add|get|rm`.
+pub fn attach(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
+    let usage = "usage: passreach attach ls <item> | add <item> --file PATH [--name N] | get <item> --name N --out PATH | rm <item> --name N";
+    args.allow(&[], &["file", "name", "out"])?;
+    let sub = args.arg(0).ok_or(usage)?;
+    let query = args
+        .positional
+        .get(2..)
+        .filter(|r| !r.is_empty())
+        .map(|r| r.join(" "))
+        .ok_or(usage)?;
+    ensure_unlocked(ctx)?;
+    let id = resolve(ctx, &query, ListView::All)?;
+    let item = api(ctx.client.vault().get(id.clone()))?;
+    let find = |name: &str| {
+        item.attachments
+            .iter()
+            .find(|a| a.name == name || a.id.to_string().starts_with(name))
+            .ok_or_else(|| {
+                format!(
+                    "no attachment \"{name}\" on {} (not found)",
+                    item.summary.name
+                )
+            })
+    };
+    match sub {
+        "ls" | "list" => {
+            if args.flag("json") {
+                let v = Value::Array(
+                    item.attachments
+                        .iter()
+                        .map(|a| json!({"id": a.id.to_string(), "name": a.name, "size": a.size}))
+                        .collect(),
+                );
+                print_json(ctx, &v);
+                return Ok(());
+            }
+            if item.attachments.is_empty() {
+                say!(ctx, "(no attachments)");
+            }
+            for a in &item.attachments {
+                say!(ctx, "{:>10} B  {}", a.size, a.name);
+            }
+        }
+        "add" => {
+            let path = args.value("file").ok_or(usage)?;
+            let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
+            let name = args.value("name").map(str::to_owned).unwrap_or_else(|| {
+                Path::new(path).file_name().map_or_else(
+                    || "attachment".to_owned(),
+                    |n| n.to_string_lossy().into_owned(),
+                )
+            });
+            let a = api(ctx.client.vault().add_attachment(
+                id,
+                &name,
+                pr_client::SecretBytes::new(bytes),
+            ))?;
+            say!(ctx, "Attached \"{}\" ({} B).", a.name, a.size);
+        }
+        "get" => {
+            let name = args.value("name").ok_or(usage)?;
+            let out = args.value("out").ok_or(usage)?;
+            let a = find(name)?;
+            let content = api(ctx.client.vault().attachment(id, a.id.clone()))?;
+            cmd::write_new_private(out, content.expose()).map_err(|e| format!("{out}: {e}"))?;
+            say!(ctx, "Saved \"{}\" to {out} (mode 0600).", a.name);
+        }
+        "rm" | "remove" => {
+            let name = args.value("name").ok_or(usage)?;
+            let a = find(name)?;
+            api(ctx.client.vault().remove_attachment(id, a.id.clone()))?;
+            say!(ctx, "Removed \"{}\".", a.name);
+        }
+        _ => return Err(usage.to_owned()),
+    }
+    Ok(())
+}
+
+/// `emergency-kit [--out PATH]`: the kit again (master password needed).
+/// Printed on the terminal or written to a new 0600 file.
+pub fn emergency_kit(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
+    args.allow(&[], &["out"])?;
+    ensure_unlocked(ctx)?;
+    let pw = cmd::password("Master password: ")?;
+    let kit = api(ctx
+        .client
+        .account()
+        .emergency_kit(pr_client::AccessProof::Password(pw)))?;
+    let text = format!(
+        "PassReach Emergency Kit\n\nAccount:      {}\nServers:      {}\nFingerprint:  {}\nGenesis:      {}\nSecret Key:   {}\n\nKeep it on paper or in a safe place. Together with your master password it opens your vault.\n",
+        kit.account_id,
+        kit.server_urls.join(", "),
+        kit.server_fingerprint.join(" "),
+        kit.genesis_hash,
+        kit.secret_key.expose()
+    );
+    let text = zeroize::Zeroizing::new(text);
+    match args.value("out") {
+        Some(path) => {
+            cmd::write_new_private(path, text.as_bytes()).map_err(|e| format!("{path}: {e}"))?;
+            say!(ctx, "Emergency kit written to {path} (mode 0600).");
+        }
+        None => {
+            let _ = write!(ctx.out, "{}", text.as_str());
+        }
+    }
+    Ok(())
+}
+
+/// `run --env VAR=<item>[#field] … -- <command> [args]`: runs a command
+/// with secrets in its environment (never on the command line, never on
+/// disk). Without `#field` the password is used.
+pub fn run(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
+    let usage = "usage: passreach run --env VAR=<item>[#field] … -- <command> [args]";
+    args.allow(&[], &["env"])?;
+    let specs = args.all("env");
+    let program = args.positional.get(1).ok_or(usage)?;
+    if specs.is_empty() {
+        return Err(usage.to_owned());
+    }
+    ensure_unlocked(ctx)?;
+    let mut child = std::process::Command::new(program);
+    child.args(&args.positional[2..]);
+    let mut secrets = Vec::new();
+    for spec in specs {
+        let (var, target) = spec.split_once('=').ok_or(usage)?;
+        if var.is_empty() || !var.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+            return Err(format!("usage: invalid variable name \"{var}\""));
+        }
+        let (query, label) = match target.rsplit_once('#') {
+            Some((q, l)) => (q, Some(l)),
+            None => (target, None),
+        };
+        let id = resolve(ctx, query, ListView::All)?;
+        let item = api(ctx.client.vault().get(id.clone()))?;
+        let field = match label {
+            Some(l) => item.fields.iter().find(|f| f.label.eq_ignore_ascii_case(l)),
+            None => cmd::first_field(&item, &pr_client::FieldKind::Password),
+        }
+        .ok_or_else(|| format!("{}: no such field (not found)", item.summary.name))?;
+        let value = match &field.value {
+            FieldValue::Plain { value } => pr_client::SecretString::from(value.as_str()),
+            FieldValue::Hidden { .. } if field.kind == pr_client::FieldKind::Totp => {
+                cmd::totp_code(ctx, &id)?.code
+            }
+            FieldValue::Hidden { handle } => cmd::reveal(ctx, handle)?,
+            FieldValue::Linked { .. } => return Err("cannot use a linked field".to_owned()),
+        };
+        child.env(var, value.expose());
+        secrets.push(value);
+    }
+    let status = child
+        .status()
+        .map_err(|e| format!("cannot start {program}: {e}"))?;
+    drop(secrets);
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "{program} exited with status {}",
+            status
+                .code()
+                .map_or_else(|| "signal".to_owned(), |c| c.to_string())
+        ))
+    }
+}
+
 // --- config --------------------------------------------------------------------
 
 /// Settings the CLI keeps in `<data dir>/config` (`key = value` lines; no
@@ -547,6 +752,10 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("duplicate", "copy an item"),
     ("tags", "tags with item counts"),
     ("history", "revisions of an item, restore an old one"),
+    ("health", "weak, reused and old passwords"),
+    ("attach", "list, add, save or remove attachments"),
+    ("emergency-kit", "show the emergency kit again"),
+    ("run", "run a command with secrets in its environment"),
     ("import", "import Bitwarden, PassReach, CSV or KeePass"),
     ("export", "encrypted export"),
     ("generate", "password, passphrase or user name"),
@@ -595,6 +804,9 @@ const OPTIONS: &[&str] = &[
     "--user",
     "--email",
     "--domain",
+    "--env",
+    "--file",
+    "--name",
 ];
 
 /// The completion script for `shell`.
@@ -615,6 +827,7 @@ _passreach() {{\n\
     case \"${{COMP_WORDS[1]}}\" in\n\
       completions) COMPREPLY=($(compgen -W \"bash zsh fish\" -- \"$cur\")) ;;\n\
       config) COMPREPLY=($(compgen -W \"list get set unset path server lock-minutes\" -- \"$cur\")) ;;\n\
+      attach) COMPREPLY=($(compgen -W \"ls add get rm\" -- \"$cur\")) ;;\n\
       pair) COMPREPLY=($(compgen -W \"start join\" -- \"$cur\")) ;;\n\
       devices) COMPREPLY=($(compgen -W \"list revoke\" -- \"$cur\")) ;;\n\
       history) COMPREPLY=($(compgen -W \"restore\" -- \"$cur\")) ;;\n\

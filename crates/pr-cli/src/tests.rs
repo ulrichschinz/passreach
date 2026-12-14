@@ -412,3 +412,62 @@ fn l02_item_commands_and_json() {
     let e = run(&fake, "get zzzz-no-such-item-zzzz").unwrap_err();
     assert_eq!(crate::extra::exit_code(&e), 4, "{e}");
 }
+
+#[test]
+fn l02_health_attach_run() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    let h: serde_json::Value = serde_json::from_str(&run(&fake, "health --json").unwrap()).unwrap();
+    assert!(h["score"].is_number(), "{h}");
+    assert!(run(&fake, "health").unwrap().contains("Score:"));
+    run(
+        &fake,
+        "add L02 Attach --url https://att.example --username a --generate",
+    )
+    .unwrap();
+    let dir = std::env::temp_dir().join(format!("pr-cli-attach-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let src = dir.join("note.txt");
+    std::fs::write(&src, b"attached bytes").unwrap();
+    let out = run(
+        &fake,
+        &format!("attach add L02 Attach --file {}", src.display()),
+    )
+    .unwrap();
+    assert!(out.contains("note.txt"), "{out}");
+    assert!(
+        run(&fake, "attach ls L02 Attach")
+            .unwrap()
+            .contains("note.txt")
+    );
+    let dst = dir.join("out.txt");
+    run(
+        &fake,
+        &format!(
+            "attach get L02 Attach --name note.txt --out {}",
+            dst.display()
+        ),
+    )
+    .unwrap();
+    assert_eq!(std::fs::read(&dst).unwrap(), b"attached bytes");
+    run(&fake, "attach rm L02 Attach --name note.txt").unwrap();
+    assert!(
+        run(&fake, "attach ls L02 Attach")
+            .unwrap()
+            .contains("no attachments")
+    );
+    // run: the password reaches the child's environment.
+    let marker = dir.join("env.txt");
+    run(
+        &fake,
+        &format!(
+            "run --env PR_SECRET=L02\\ Attach -- sh -c 'printf %s \"$PR_SECRET\" > {}'",
+            marker.display()
+        ),
+    )
+    .unwrap();
+    let got = std::fs::read_to_string(&marker).unwrap();
+    assert!(got.len() >= 16, "{got}");
+    assert!(run(&fake, "run --env 1BAD=x -- true").is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+}
