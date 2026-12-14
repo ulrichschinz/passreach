@@ -1334,6 +1334,10 @@ add("ChainAppendRequest", "api", [("device-add", "append a device_add entry", {1
 ], auto=("unknown", "drop"), rules=["chain-append-type"])
 add("ChainAppendResponse", "api", [("basic", "accepted seq", {1: 1})], [
     ("seq-over-limit", "seq exceeds the chain limit", "cddl", {1: 10000}),
+    ("seq-is-map", "seq is a map with an integer key (the pinned cddl tool accepts it as a uint; validate.py's "
+     "shadow check refuses it, ADR 0528 item 5)", "cddl", {1: {1: 1}}),
+    ("seq-tag24", "seq is wrapped in tag 24 (the pinned cddl tool ignores the tag; validate.py's shadow check "
+     "refuses it, ADR 0528 item 5)", "cddl", {1: T24(1)}),
 ])
 ENV_UPDATE = {1: PW_ENV, 2: key("k-auth-2"), 3: S_PWH}
 add("EnvelopeUpdateRequest", "api", [("basic", "password change", ENV_UPDATE)], [
@@ -1432,6 +1436,8 @@ add("DeviceInfo", "api", [("active", "active device", DINFO),
                           ("revoked", "revoked device never seen", {1: DID2, 2: "Old phone", 3: "android", 4: None, 5: True})], [
     ("revoked-number", "revoked is a number", "cddl", put(DINFO, [5], 0)),
     ("no-name", "name is missing", "cddl", drop(DINFO, [2])),
+    ("name-tag24", "name is a tag-24 item around an encoded text (the pinned cddl tool ignores the tag; "
+     "validate.py's shadow check refuses it, ADR 0528 item 5)", "cddl", put(DINFO, [2], T24("Laptop"))),
 ], auto=("unknown",))
 add("DevicesResponse", "api", [("basic", "one device", {1: [DINFO]})], [
     ("device-ids-only", "list holds bare ids", "cddl", {1: [DID]}),

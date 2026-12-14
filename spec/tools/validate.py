@@ -8,7 +8,11 @@ Each CBOR vector passes three stages, in this order:
                form, sorted unique map keys, no floats, no indefinite lengths,
                only tag 24, no trailing bytes. CDDL cannot express these.
   2. cddl      the structure's CDDL rule, checked by the `cddl` CLI
-               (Rust crate cddl, pinned version, see tools/install.sh).
+               (Rust crate cddl, pinned version, see tools/install.sh),
+               plus a shadow check for two defects of that version in
+               closed schemas: a map of T-typed keys accepted where T is
+               expected, and a tag accepted where the schema declares
+               none (ADR 0528 item 5, SCR-08; cddl_shadow below).
   3. rule      structural rules CDDL cannot express (sorted op lists, padding
                steps, hash links between embedded structures, ...).
 
@@ -699,6 +703,66 @@ def run_cddl(cddl_bin, schema, rule, blobs, tmp):
     return results
 
 
+class _OtherTag:
+    """Tag 25 around the bytes of a tag-24 item (used only by the CDDL shadow check)."""
+
+    def __init__(self, raw):
+        self.raw = raw
+
+
+def _shadow_encode(v):
+    if isinstance(v, _OtherTag):
+        return b"\xd8\x19" + strict_cbor.encode(v.raw)
+    if isinstance(v, Tag24):
+        return strict_cbor.encode(Tag24(_shadow_encode(v.value), None))
+    if isinstance(v, list):
+        return strict_cbor._enc_head(4, len(v)) + b"".join(_shadow_encode(x) for x in v)
+    if isinstance(v, dict):
+        pairs = sorted((strict_cbor.encode(k), _shadow_encode(x)) for k, x in v.items())
+        return strict_cbor._enc_head(5, len(pairs)) + b"".join(k + x for k, x in pairs)
+    return strict_cbor.encode(v)
+
+
+def _shadow_mutants(v):
+    """CDDL shadow (ADR 0528 item 5, SCR-08). The pinned cddl 0.10.7 accepts a map whose keys have type T
+    where T itself is expected (a map of uint keys passes as a uint), and ignores a tag where the schema
+    declares none (tag 24 passes as anything). For every map below the root, yield the value with that map
+    replaced by its first key; for every tag-24 item, yield the value with tag 25 in its place. If the cddl
+    tool accepts such a mutant, the original was accepted only through the defect."""
+    def walk(node, rebuild, root):
+        if isinstance(node, Tag24):
+            yield "tag 24 where the schema declares no tag", rebuild(_OtherTag(node.raw))
+            for m in walk(node.value, lambda x: rebuild(Tag24(None, x)), False):
+                yield m
+        elif isinstance(node, list):
+            for i, x in enumerate(node):
+                for m in walk(x, lambda y, i=i: rebuild(node[:i] + [y] + node[i + 1:]), False):
+                    yield m
+        elif isinstance(node, dict):
+            if not root and node:
+                first = min(node, key=strict_cbor.encode)
+                yield "a map where the schema expects a value of its key type", rebuild(first)
+            for k, x in node.items():
+                for m in walk(x, lambda y, k=k: rebuild({**node, k: y}), False):
+                    yield m
+    return list(walk(v, lambda x: x, True))
+
+
+def cddl_shadow(cddl_bin, schema, rule, values, tmp):
+    """Return {index: message} for values the CDDL stage accepted only through a tool defect."""
+    blobs, owner = [], {}
+    for i, v in values:
+        for why, mutant in _shadow_mutants(v):
+            owner[len(blobs)] = (i, why)
+            blobs.append((len(blobs), _shadow_encode(mutant)))
+    found = {}
+    for j, (ok, _msg) in run_cddl(cddl_bin, schema, rule + "-shadow", blobs, tmp).items():
+        i, why = owner[j]
+        if ok and i not in found:
+            found[i] = "cddl-shadow: " + why
+    return found
+
+
 # ------------------------------------------------------------------- main ---
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
@@ -772,6 +836,10 @@ def main():
                     for i, (ok, msg) in res.items():
                         if not ok:
                             outcome[i] = ("cddl", msg.split("\n")[0])
+                    if doc.get("schema") == "closed":
+                        passed = [(i, decoded[i]) for i in decoded if i not in outcome]
+                        for i, msg in cddl_shadow(cddl_bin, schema, name, passed, tmp).items():
+                            outcome[i] = ("cddl", msg)
                 for i in decoded:
                     if i in outcome:
                         continue

@@ -20,6 +20,20 @@
    "cbor": "a101192710"
   },
   {
+   "id": "seq-is-map",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "seq is a map with an integer key (the pinned cddl tool accepts it as a uint; validate.py's shadow check refuses it, ADR 0528 item 5)",
+   "cbor": "a101a10101"
+  },
+  {
+   "id": "seq-tag24",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "seq is wrapped in tag 24 (the pinned cddl tool ignores the tag; validate.py's shadow check refuses it, ADR 0528 item 5)",
+   "cbor": "a101d8184101"
+  },
+  {
    "id": "unknown-key",
    "valid": false,
    "fails": "cddl",
