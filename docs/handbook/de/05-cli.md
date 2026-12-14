@@ -348,8 +348,9 @@ in der Shell nützlich oder um die Verbindung zu prüfen.
 ## Befehle für Einträge
 
 Die Alpha-CLI legt **Logins** an (Name, Benutzername, Passwort, Adressen,
-Tags, Notizen, Favorit). Andere Arten von Einträgen und Anhänge sind geplant;
-Einmal-Codes importierter Einträge funktionieren (`totp`, `get`).
+Tags, Notizen, Favorit) und hängt an jeden Eintrag **Anhänge** an (`attach`).
+Andere Arten von Einträgen sind geplant; Einmal-Codes importierter Einträge
+funktionieren (`totp`, `get`).
 
 ### ls (Alias: list)
 
@@ -516,6 +517,37 @@ Mit `--forever` fragt der Befehl `Delete "Mail" for good? [y/N]` und löscht
 den Eintrag endgültig (auch einen, der schon im Papierkorb liegt); `--yes`
 überspringt die Frage. Die Alpha-CLI hat keinen Befehl, um einen Eintrag aus
 dem Papierkorb zurückzuholen.
+
+### attach (Alias: attachment)
+
+```
+passreach attach ls <eintrag>
+passreach attach add <eintrag> <datei> [--name N]
+passreach attach get <eintrag> <anhang> [--out PFAD] [--force]
+passreach attach rm <eintrag> <anhang> [--yes]
+```
+
+Dateien an einem Eintrag, je bis 100 MiB. `add` verschlüsselt die Datei auf
+diesem Gerät mit einem eigenen Zufallsschlüssel (der im verschlüsselten
+Eintrag liegt) und lädt nur den Geheimtext hoch:
+`Attached "passport.pdf" (183204 bytes, encrypted) to "Bank".`
+`--name` speichert einen anderen Dateinamen. `ls` zeigt je Anhang eine Zeile:
+Anfang der ID, Größe in Byte und Name. `<anhang>` ist der Name (ohne
+Unterschied von Groß- und Kleinschreibung) oder mindestens 4 Zeichen der ID.
+
+`get` lädt den Anhang herunter, prüft und entschlüsselt ihn und schreibt ihn
+unter seinem gespeicherten Dateinamen ins aktuelle Verzeichnis oder nach
+`--out PFAD`. Die Datei entsteht mit den Rechten 0600 und ersetzt nie eine
+vorhandene Datei, außer mit `--force`. Ein veränderter oder abgeschnittener
+Download wird abgelehnt: `AttachmentDamaged`.
+
+`rm` fragt `Remove "passport.pdf" from "Bank"? [y/N]` (`--yes` überspringt
+das) und entfernt den Anhang vom Eintrag. Die verschlüsselte Datei bleibt
+vorerst auf dem Server (ein anderes Gerät kann noch auf sie verweisen); lesbar
+ist sie dort nie.
+
+`attach` läuft nicht über eine laufende `unlock`-Sitzung; ohne Shell fragt
+es nach dem Master-Passwort.
 
 ### import
 

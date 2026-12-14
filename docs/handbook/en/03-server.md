@@ -101,6 +101,9 @@ The database holds:
 - the server state: accounts, their signed account chains, the encrypted
   vault records, devices, sessions and invitations. After every request that
   changes something, the whole state is written as one snapshot.
+- **attachments**: the encrypted files clients upload, one row each, written
+  when the upload completes and counted against the account's quota. The
+  server never has their keys.
 
 The database contains no item contents in readable form, but treat it as
 sensitive anyway (see [chapter 8](08-security-guide.md#what-the-server-can-and-cannot-see)).

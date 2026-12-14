@@ -327,6 +327,12 @@ Chromium bzw. Firefox.
   **Papierkorb**. Dort hat er **Wiederherstellen** und **Endgültig löschen**;
   Letzteres fragt vorher und lässt sich auf keinem Gerät rückgängig machen.
 
+**Anhänge** in der Eintragsansicht: **Datei anhängen** verschlüsselt eine
+Datei (in der Erweiterung bis 40 MiB; für bis zu 100 MiB `passreach attach
+add`) und lädt sie hoch; jeder Anhang zeigt Namen und Größe mit
+**Herunterladen** (entschlüsselt in deinen Download-Ordner) und **Entfernen**.
+Anhängen braucht den Server; ein beschädigter Download wird abgelehnt.
+
 Weitere Seiten der Tresor-Ansicht, erreichbar über ihr **Menü**:
 
 | Seite | In der Alpha |

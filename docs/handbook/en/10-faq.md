@@ -65,7 +65,9 @@ encrypted export: `passreach export --out <file>` and
 
 ### Does PassReach support one-time codes (TOTP), passkeys, attachments or sharing?
 
-Not in the alpha. All are planned; see the [roadmap](../../../ROADMAP.md).
+Attachments: yes, in the CLI (`passreach attach`, up to 100 MiB) and in the
+extension's item view (up to 40 MiB), encrypted on your device. The others
+are not in the alpha; all are planned; see the [roadmap](../../../ROADMAP.md).
 
 ### Which browsers are supported?
 

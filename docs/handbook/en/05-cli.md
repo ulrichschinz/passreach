@@ -320,8 +320,8 @@ mostly useful in the shell, or to check the connection.
 ## Item commands
 
 The alpha CLI creates **logins** (name, username, password, addresses, tags,
-notes, favourite). Other item types and attachments are planned; one-time
-codes of imported items work (`totp`, `get`).
+notes, favourite) and adds **attachments** to any item (`attach`). Other
+item types are planned; one-time codes of imported items work (`totp`, `get`).
 
 ### ls (alias: list)
 
@@ -481,6 +481,36 @@ Moves the item to the trash:
 With `--forever` it asks `Delete "Mail" for good? [y/N]` and deletes the
 item for good (also an item already in the trash); `--yes` skips the
 question. The alpha CLI has no command to restore an item from the trash.
+
+### attach (alias: attachment)
+
+```
+passreach attach ls <item>
+passreach attach add <item> <file> [--name N]
+passreach attach get <item> <attachment> [--out PATH] [--force]
+passreach attach rm <item> <attachment> [--yes]
+```
+
+Files attached to an item, up to 100 MiB each. `add` encrypts the file on
+this device with its own random key (kept inside the encrypted item) and
+uploads only the ciphertext:
+`Attached "passport.pdf" (183204 bytes, encrypted) to "Bank".`
+`--name` stores another file name. `ls` prints one line per attachment: id
+prefix, size in bytes and name. `<attachment>` is the name
+(case-insensitive) or at least 4 characters of the id.
+
+`get` downloads, checks and decrypts the attachment and writes it to the
+file name it was stored under in the current directory, or to `--out PATH`.
+The file is created with mode 0600 and never replaces an existing file unless
+you give `--force`. A download that was changed or cut short is refused:
+`AttachmentDamaged`.
+
+`rm` asks `Remove "passport.pdf" from "Bank"? [y/N]` (`--yes` skips it) and
+removes the attachment from the item. The encrypted file stays on the server
+for now (another device may still refer to it); it is never readable there.
+
+`attach` is not served by a running `unlock` session; it asks for the master
+password unless the shell runs.
 
 ### import
 

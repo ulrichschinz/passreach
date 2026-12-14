@@ -288,6 +288,11 @@ Open it from the popup menu (**Open vault**) or from the setup page
   with, Pattern, Never fill. A password field has **Generate** (20 random
   characters). Hidden fields stay unchanged if you leave them empty. The
   item's **History** lists earlier versions; **Restore** brings one back.
+- **Attachments** in the item view: **Attach file** encrypts a file (up to
+  40 MiB in the extension; use `passreach attach add` for up to 100 MiB) and
+  uploads it; each attachment shows its name and size with **Download**
+  (decrypted into your downloads folder) and **Remove**. Attaching needs the
+  server; a damaged download is refused.
 - **Move to trash** (after a question) moves the item to **Trash**. In the
   trash the item has **Restore** and **Delete for good**; the latter asks
   first and cannot be undone on any device.

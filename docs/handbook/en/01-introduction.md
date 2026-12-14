@@ -114,12 +114,12 @@ rule.
   a reload of the extension you must sign in again.
 - One-shot CLI commands sign in to the server every time unless a session
   runs (`passreach unlock`); with it the server keeps its default rate limits.
-- Attachments (blobs) are not persisted on the server.
+- Attachments: the extension sends files up to 40 MiB (the CLI up to 100 MiB).
 
 **Not built yet** (all planned, see the [roadmap](../../../ROADMAP.md))
 
 - Unlock with PIN or passkey; pairing in the extension and a QR code for the
-  pairing link (the CLI pairs already); one-time codes (TOTP); attachments; sharing; import and export;
+  pairing link (the CLI pairs already); one-time codes (TOTP); sharing; import and export;
   key rotation; saving new logins from a web page; filling inside iframes and
   Shadow DOM; the admin tool (`passreach-admin` prints only its version);
   a printable emergency kit; `passreach doctor`; the Android app.
