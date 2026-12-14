@@ -241,8 +241,8 @@ signed against a pinned key (protocol §10.2, Z6).
     instruction timing of the CPU below that floor, in the browser in particular. **No such
     effect is confirmed in PassReach's code:** the effect seen in an earlier run on an
     Apple M4 was traced to a bias of the test harness rather than the CPU, and an earlier
-    report of about 1 ns on an Apple M5 is unconfirmed (SCR-07 item 7 and ADR 0545 as
-    amended by package `c01-timing-harness`, which may amend them further). Exploiting such timing would need an attacker who times the victim's own
-    operations on the same core with sub-nanosecond resolution and many repetitions on a
-    key the attacker cannot choose; browsers coarsen timers for web content. Accepted for
+    report of about 1 ns on an Apple M5 is unconfirmed (SCR-07 item 7 and ADR 0545,
+    amendment 2026-12-14). Exploiting such timing would need an attacker who times the
+    victim's own operations on the same core with sub-nanosecond resolution and many
+    repetitions on a key the attacker cannot choose; browsers coarsen timers for web content. Accepted for
     v1. Native clients may set DIT around unlock and decryption (C-07 decides).
