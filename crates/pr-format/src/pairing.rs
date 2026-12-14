@@ -11,6 +11,19 @@ use crate::error::{DecodeError, Rule};
 use alloc::string::String;
 
 closed_array! {
+    /// Input of the MAC of the new device's decision on the safety number
+    /// (ADR 0124, SCR-08).
+    pub struct PairingConfirmMacInput: "pairing-confirm" {
+        /// Mailbox id.
+        pub pairing_id: Id16,
+        /// MAC of the hello the decision answers.
+        pub hello_mac: [u8; 64],
+        /// `true`: the safety numbers match; `false`: reject.
+        pub accept: bool,
+    }
+}
+
+closed_array! {
     /// Input of the pairing MAC.
     pub struct PairingMacInput: "pairing-mac" {
         /// The new device.

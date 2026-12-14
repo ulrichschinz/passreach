@@ -1,0 +1,85 @@
+{
+ "structure": "PairingConfirmMacInput",
+ "format": "cbor",
+ "schema": "closed",
+ "crypto": "placeholder",
+ "provisional": [],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "accept",
+   "valid": true,
+   "description": "MAC input of the new device's confirmation (ADR 0124)",
+   "cbor": "85006f70616972696e672d636f6e6669726d5026d7130794404172dc43464599c4533b58408f49df5b7239c6096b92b5c86c1aefdab8787278fb2fd7ab6d9d7335367d76cac545a84fd15a9240b8e9e2fbdc4d287ddd104709536e1ab497ba40b99736d6b8f5"
+  },
+  {
+   "id": "reject",
+   "valid": true,
+   "description": "MAC input of the new device's rejection",
+   "cbor": "85006f70616972696e672d636f6e6669726d5026d7130794404172dc43464599c4533b58408f49df5b7239c6096b92b5c86c1aefdab8787278fb2fd7ab6d9d7335367d76cac545a84fd15a9240b8e9e2fbdc4d287ddd104709536e1ab497ba40b99736d6b8f4"
+  },
+  {
+   "id": "short-hello-mac",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "hello_mac is 32 bytes",
+   "cbor": "85006f70616972696e672d636f6e6669726d5026d7130794404172dc43464599c4533b58208f49df5b7239c6096b92b5c86c1aefdab8787278fb2fd7ab6d9d7335367d76caf5"
+  },
+  {
+   "id": "accept-as-number",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "accept is 1 instead of true",
+   "cbor": "85006f70616972696e672d636f6e6669726d5026d7130794404172dc43464599c4533b58408f49df5b7239c6096b92b5c86c1aefdab8787278fb2fd7ab6d9d7335367d76cac545a84fd15a9240b8e9e2fbdc4d287ddd104709536e1ab497ba40b99736d6b801"
+  },
+  {
+   "id": "secret-instead-of-id",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "the 20-byte pairing secret instead of the 16-byte pairing id",
+   "cbor": "85006f70616972696e672d636f6e6669726d54803a5558cb04bea411ad70a0cfe4f5dd1b83f8c758408f49df5b7239c6096b92b5c86c1aefdab8787278fb2fd7ab6d9d7335367d76cac545a84fd15a9240b8e9e2fbdc4d287ddd104709536e1ab497ba40b99736d6b8f5"
+  },
+  {
+   "id": "wrong-suite",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "suite_id is 1; only the draft suite 0 is valid before release 1.0",
+   "cbor": "85016f70616972696e672d636f6e6669726d5026d7130794404172dc43464599c4533b58408f49df5b7239c6096b92b5c86c1aefdab8787278fb2fd7ab6d9d7335367d76cac545a84fd15a9240b8e9e2fbdc4d287ddd104709536e1ab497ba40b99736d6b8f5"
+  },
+  {
+   "id": "wrong-struct-type",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "struct_type names a different structure",
+   "cbor": "85007170616972696e672d636f6e6669726d2d785026d7130794404172dc43464599c4533b58408f49df5b7239c6096b92b5c86c1aefdab8787278fb2fd7ab6d9d7335367d76cac545a84fd15a9240b8e9e2fbdc4d287ddd104709536e1ab497ba40b99736d6b8f5"
+  },
+  {
+   "id": "extra-element",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "one element too many (closed schema)",
+   "cbor": "86006f70616972696e672d636f6e6669726d5026d7130794404172dc43464599c4533b58408f49df5b7239c6096b92b5c86c1aefdab8787278fb2fd7ab6d9d7335367d76cac545a84fd15a9240b8e9e2fbdc4d287ddd104709536e1ab497ba40b99736d6b8f500"
+  },
+  {
+   "id": "missing-last-element",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "the last element is missing",
+   "cbor": "84006f70616972696e672d636f6e6669726d5026d7130794404172dc43464599c4533b58408f49df5b7239c6096b92b5c86c1aefdab8787278fb2fd7ab6d9d7335367d76cac545a84fd15a9240b8e9e2fbdc4d287ddd104709536e1ab497ba40b99736d6b8"
+  },
+  {
+   "id": "float-element",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "the last element is replaced by a floating-point number (floats are forbidden)",
+   "cbor": "85006f70616972696e672d636f6e6669726d5026d7130794404172dc43464599c4533b58408f49df5b7239c6096b92b5c86c1aefdab8787278fb2fd7ab6d9d7335367d76cac545a84fd15a9240b8e9e2fbdc4d287ddd104709536e1ab497ba40b99736d6b8f93c00"
+  },
+  {
+   "id": "foreign-tag",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "the last element is replaced by tag 1 (only tag 24 is allowed)",
+   "cbor": "85006f70616972696e672d636f6e6669726d5026d7130794404172dc43464599c4533b58408f49df5b7239c6096b92b5c86c1aefdab8787278fb2fd7ab6d9d7335367d76cac545a84fd15a9240b8e9e2fbdc4d287ddd104709536e1ab497ba40b99736d6b8c100"
+  }
+ ]
+}

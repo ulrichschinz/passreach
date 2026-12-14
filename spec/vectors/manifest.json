@@ -392,6 +392,16 @@
    "format": "padded-plaintext"
   },
   {
+   "structure": "PairingConfirm",
+   "file": "api/PairingConfirm.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "PairingConfirmMacInput",
+   "file": "pairing/PairingConfirmMacInput.json",
+   "format": "cbor"
+  },
+  {
    "structure": "PairingCreateRequest",
    "file": "api/PairingCreateRequest.json",
    "format": "cbor"

@@ -106,6 +106,7 @@ wire! {
     ContactBody => ITEM,
     // 40-pairing-session
     PairingMacInput => MSG,
+    PairingConfirmMacInput => MSG,
     SasInput => MSG,
     PairingTranscript => MSG,
     PairingPayload => MSG,
@@ -141,6 +142,7 @@ wire! {
     PairingCreateRequest => REQ,
     PairingHello => REQ,
     PairingHandover => REQ,
+    PairingConfirm => REQ,
     PairingStatusResponse => MSG,
     BootstrapResponse => MSG,
     AuthChallengeRequest => REQ,

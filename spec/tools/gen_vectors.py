@@ -912,6 +912,16 @@ add("PairingMacInput", "pairing", [("basic", "MAC input for the new device's hel
     ("empty-platform", "platform is empty", "cddl", put(MAC_INPUT, [6], "")),
 ])
 SAS_INPUT = [0, "sas", PS, NEW[2], NEW[3], H(enc(E_GENESIS)), AID]
+CONFIRM_INPUT = [0, "pairing-confirm", PAIRING_ID, MAC, True]
+add("PairingConfirmMacInput", "pairing", [("accept", "MAC input of the new device's confirmation (ADR 0124)",
+                                           CONFIRM_INPUT),
+                                          ("reject", "MAC input of the new device's rejection",
+                                           put(CONFIRM_INPUT, [4], False))], [
+    ("short-hello-mac", "hello_mac is 32 bytes", "cddl", put(CONFIRM_INPUT, [3], MAC[:32])),
+    ("accept-as-number", "accept is 1 instead of true", "cddl", put(CONFIRM_INPUT, [4], 1)),
+    ("secret-instead-of-id", "the 20-byte pairing secret instead of the 16-byte pairing id", "cddl",
+     put(CONFIRM_INPUT, [2], PS)),
+])
 add("SasInput", "pairing", [("basic", "safety number input", SAS_INPUT)], [
     ("short-secret", "pairing secret is 16 bytes instead of 20", "cddl", put(SAS_INPUT, [2], PS[:16])),
     ("no-genesis-hash", "genesis hash is null", "cddl", put(SAS_INPUT, [5], None)),
@@ -1159,14 +1169,29 @@ add("PairingHandover", "api", [("basic", "sealed hand-over from the existing dev
     ("sealed-too-small", "ciphertext is 172 bytes, below the smallest sealed PairingPayload (173)", "cddl",
      put(HANDOVER, [3, 2], P("aead", "ct/handover-min", 172))),
 ], auto=("unknown", "type"))
+CONFIRM = {1: True, 2: P("mac", "pairing-confirm", 64)}
+add("PairingConfirm", "api", [("accept", "the new device confirms the safety number (ADR 0124)", CONFIRM),
+                              ("reject", "the new device rejects the safety number", put(CONFIRM, [1], False))], [
+    ("no-mac", "mac is missing (a decision must be bound to the link holder and the hello)", "cddl",
+     drop(CONFIRM, [2])),
+    ("short-mac", "mac is 32 bytes", "cddl", put(CONFIRM, [2], CONFIRM[2][:32])),
+    ("accept-as-text", "accept is the text \"yes\"", "cddl", put(CONFIRM, [1], "yes")),
+], auto=("unknown",))
 add("PairingStatusResponse", "api", [
     ("empty", "mailbox exists, nothing deposited yet", {1: None, 2: None}),
     ("hello", "hello deposited", {1: HELLO, 2: None}),
     ("complete", "hello and hand-over deposited", {1: HELLO, 2: HANDOVER}),
+    ("confirmed", "hello and the new device's confirmation deposited; the existing device may hand over now "
+     "(ADR 0124)", {1: HELLO, 2: None, 3: CONFIRM}),
+    ("rejected", "the new device rejected the safety number; the existing device aborts",
+     {1: HELLO, 2: None, 3: put(CONFIRM, [1], False)}),
+    ("complete-confirmed", "hello, confirmation and hand-over deposited", {1: HELLO, 2: HANDOVER, 3: CONFIRM}),
 ], [
     ("hello-missing", "key 1 is missing (it must be present, possibly null)", "cddl", {2: None}),
     ("hello-false", "hello is false instead of null", "cddl", {1: False, 2: None}),
     ("handover-incomplete", "hand-over lacks the sealed payload", "cddl", {1: HELLO, 2: drop(HANDOVER, [3])}),
+    ("confirm-null", "key 3 is null (it is absent until the new device decided)", "cddl",
+     {1: HELLO, 2: None, 3: None}),
 ], auto=("unknown",))
 BOOT = {1: [S_GENESIS, S_ADD, S_PWH], 2: PW_ENV, 3: KEY_ENV, 4: 2, 5: None}
 add("BootstrapResponse", "api", [("basic", "chain page, both envelopes, head seq", BOOT),

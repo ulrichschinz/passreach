@@ -47,7 +47,7 @@ pub struct Counts {
 /// changes the spec vectors on purpose; the failure message names the new
 /// numbers. (F-02 with SCR-03 fix round 1: 134 / 204 / 1029.)
 #[rustfmt::skip] // keep it one line
-pub const PINNED: Counts = Counts { structures: 134, valid: 214, invalid: 1049 };
+pub const PINNED: Counts = Counts { structures: 136, valid: 221, invalid: 1065 };
 
 /// Stages at which an invalid vector may fail (`fails`), as used by F-02.
 pub const STAGES: &[&str] = &["cddl", "encoding", "rule", "format"];

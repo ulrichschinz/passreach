@@ -81,6 +81,7 @@ pub const ITEM: &[&str] = &[
 /// `spec/cddl/40-pairing-session.cddl`, `50-local.cddl`, `60-sharing.cddl`.
 pub const SESSION: &[&str] = &[
     "PairingMacInput",
+    "PairingConfirmMacInput",
     "SasInput",
     "PairingTranscript",
     "PairingPayload",

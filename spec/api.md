@@ -108,7 +108,7 @@ nonce, and requests that cannot be signed at all: §1.7.
 ### 1.6 Rate limits (defaults, configurable)
 | Class | Limit | Key |
 |---|---|---|
-| Unauthenticated (incl. `POST /v1/accounts`, `pairing/{id}/hello`, `GET pairing/{id}`, bootstrap, paths that name no endpoint), except the next row | 30/min | source |
+| Unauthenticated (incl. `POST /v1/accounts`, `pairing/{id}/hello`, `pairing/{id}/confirm`, `GET pairing/{id}`, bootstrap, paths that name no endpoint), except the next row | 30/min | source |
 | Unauthenticated `auth/*` (`challenge`, `device`, `emergency-kit`, `identity-challenge`, `identity`) and `POST /v1/account/restore` | 10/min, then exponential lock-out up to 15 min | **only** the (device or account, source) pair |
 | Authenticated (Token, Enroll) | 600/min | device (Enroll: the token) |
 | `POST /v1/pairing` | 10/hour (ADR 0115) | device |
@@ -406,15 +406,30 @@ secret). Errors: `RateLimited`, `AlreadySet`.
 other hello once one is stored → `AlreadySet`. The per-source limit is checked before the
 mailbox is looked up. Errors: `NotFound`, `Expired`, `AlreadySet`.
 
+**`PUT /v1/pairing/{pairing_id}/confirm`** — auth: — (rate-limited like `hello`; SCR-08,
+ADR 0124)
+`PairingConfirm {1: accept (bool), 2: mac (64 B, over PairingConfirmMacInput)}` → `{}`. The
+new device's decision on the safety number (`protocol.md` §9.1 step 3). Checks in this
+order: the per-source limit before the mailbox is looked up; mailbox exists (`NotFound`)
+and is unexpired (`Expired`); a hello is stored (else `BadRequest`: the decision answers
+a hello); accepted once: a byte-identical repeat → `200 {}`, any other decision once one is
+stored → `AlreadySet`. The server cannot check the MAC (it never sees `ps`); the existing
+device does. The server does **not** make the hand-over wait for a decision: the existing
+device enforces the order, and a server that withholds or forges a decision only makes the
+pairing fail closed. Errors: `NotFound`, `Expired`, `BadRequest`, `AlreadySet`.
+
 **`GET /v1/pairing/{pairing_id}`** — auth: —
 → `PairingStatusResponse {1: hello (PairingHello | null), 2: handover (PairingHandover |
-null)}`. Errors: `NotFound`, `Expired`. The mailbox is deleted after the handover has been
+null), 3: confirm (PairingConfirm), absent until the new device has decided (SCR-08)}`.
+Errors: `NotFound`, `Expired`. The mailbox is deleted after the handover has been
 fetched by the new device or on expiry.
 
 **`PUT /v1/pairing/{pairing_id}/payload`** — auth: Token (the device that created the
 mailbox)
-`PairingHandover {1: existing_device_id, 2: kem_ct (1665 B), 3: sealed (AeadSealed of
-PairingPayload)}` → `{}`. Checks in this order: mailbox exists (`NotFound`) and is
+`PairingHandover {1: existing_device_id, 2: kem_ct (1665 B), 3: sealed
+(sealed-pairing-payload: ct 173 … 62 641 bytes, SCR-08)}` → `{}`. A conforming existing
+device sends it only after the new device's `PairingConfirm` with `accept = true` and a
+valid MAC (`protocol.md` §9.1). Checks in this order: mailbox exists (`NotFound`) and is
 unexpired (`Expired`); the caller created it and `existing_device_id` is the caller
 (`Forbidden`); a hello is stored (else `BadRequest`: the hand-over is built from the hello's
 transcript, so a correct client cannot send it earlier); no hand-over is stored yet — a
@@ -720,6 +735,7 @@ request before Phase 4.
 | `POST /v1/accounts` | Invite | `CreateAccountRequest` → `CreateAccountResponse` (identical repeat: same response) | `InviteInvalid`, `InviteUsed`, `BadSignature` |
 | `POST /v1/pairing` | Token | `PairingCreateRequest` → `{}` | `RateLimited`, `AlreadySet` |
 | `PUT /v1/pairing/{id}/hello` | — | `PairingHello` → `{}` | `NotFound`, `Expired`, `AlreadySet` |
+| `PUT /v1/pairing/{id}/confirm` | — | `PairingConfirm` → `{}` (SCR-08) | `NotFound`, `Expired`, `BadRequest`, `AlreadySet` |
 | `GET /v1/pairing/{id}` | — | → `PairingStatusResponse` | `NotFound`, `Expired` |
 | `PUT /v1/pairing/{id}/payload` | Token | `PairingHandover` → `{}` | `Expired`, `NotFound`, `Forbidden`, `BadRequest`, `AlreadySet` |
 | `GET /v1/account/bootstrap` | — | → `BootstrapResponse` | `NotFound`, `RateLimited` |

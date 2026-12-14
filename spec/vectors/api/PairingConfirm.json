@@ -1,0 +1,64 @@
+{
+ "structure": "PairingConfirm",
+ "format": "cbor",
+ "schema": "closed",
+ "crypto": "placeholder",
+ "provisional": [],
+ "rules": [],
+ "vectors": [
+  {
+   "id": "accept",
+   "valid": true,
+   "description": "the new device confirms the safety number (ADR 0124)",
+   "cbor": "a201f50258409b0386055c94a0ec3caba41fdc60d86b247de9f151b037f68d5bd0efe3c36e13e50dc4487e50cee3f9443e9b513aac1c3c9fe55e1b4e03de11849dfb733fd90f"
+  },
+  {
+   "id": "reject",
+   "valid": true,
+   "description": "the new device rejects the safety number",
+   "cbor": "a201f40258409b0386055c94a0ec3caba41fdc60d86b247de9f151b037f68d5bd0efe3c36e13e50dc4487e50cee3f9443e9b513aac1c3c9fe55e1b4e03de11849dfb733fd90f"
+  },
+  {
+   "id": "no-mac",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "mac is missing (a decision must be bound to the link holder and the hello)",
+   "cbor": "a101f5"
+  },
+  {
+   "id": "short-mac",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "mac is 32 bytes",
+   "cbor": "a201f50258209b0386055c94a0ec3caba41fdc60d86b247de9f151b037f68d5bd0efe3c36e13"
+  },
+  {
+   "id": "accept-as-text",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "accept is the text \"yes\"",
+   "cbor": "a201637965730258409b0386055c94a0ec3caba41fdc60d86b247de9f151b037f68d5bd0efe3c36e13e50dc4487e50cee3f9443e9b513aac1c3c9fe55e1b4e03de11849dfb733fd90f"
+  },
+  {
+   "id": "unknown-key",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "unknown key 250 (closed schema: unknown keys are rejected)",
+   "cbor": "a301f50258409b0386055c94a0ec3caba41fdc60d86b247de9f151b037f68d5bd0efe3c36e13e50dc4487e50cee3f9443e9b513aac1c3c9fe55e1b4e03de11849dfb733fd90f18fa00"
+  },
+  {
+   "id": "non-shortest-length",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "top-level length uses a one-byte argument although it is below 24 (not shortest form)",
+   "cbor": "b80201f50258409b0386055c94a0ec3caba41fdc60d86b247de9f151b037f68d5bd0efe3c36e13e50dc4487e50cee3f9443e9b513aac1c3c9fe55e1b4e03de11849dfb733fd90f"
+  },
+  {
+   "id": "indefinite-length",
+   "valid": false,
+   "fails": "encoding",
+   "reason": "top-level container uses indefinite length",
+   "cbor": "bf01f50258409b0386055c94a0ec3caba41fdc60d86b247de9f151b037f68d5bd0efe3c36e13e50dc4487e50cee3f9443e9b513aac1c3c9fe55e1b4e03de11849dfb733fd90fff"
+  }
+ ]
+}

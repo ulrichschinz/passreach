@@ -246,12 +246,24 @@ closed_map! {
 }
 
 closed_map! {
+    /// The new device's decision on the safety number (ADR 0124, SCR-08).
+    pub struct PairingConfirm {
+        /// `true`: confirm; `false`: reject.
+        req 1 => pub accept: bool,
+        /// MAC over `PairingConfirmMacInput`.
+        req 2 => pub mac: [u8; 64],
+    }
+}
+
+closed_map! {
     /// Pairing status.
     pub struct PairingStatusResponse {
         /// Hello, or `null`.
         req 1 => pub hello: Option<PairingHello>,
         /// Hand-over, or `null`.
         req 2 => pub handover: Option<PairingHandover>,
+        /// The new device's decision, once deposited.
+        opt 3 => pub confirm: PairingConfirm,
     }
 }
 

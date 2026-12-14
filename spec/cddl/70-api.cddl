@@ -73,9 +73,16 @@ PairingHandover = {
   3: sealed-pairing-payload,       ; sealed PairingPayload
 }
 
+; The new device's decision (ADR 0124, SCR-08): PUT /v1/pairing/{id}/confirm.
+PairingConfirm = {
+  1: bool,                         ; accept (true) or reject (false)
+  2: bstr .size 64,                ; mac over PairingConfirmMacInput
+}
+
 PairingStatusResponse = {
   1: PairingHello / nil,
   2: PairingHandover / nil,
+  ? 3: PairingConfirm,             ; present once the new device has decided (SCR-08)
 }
 
 ; --------------------------------------------------------------- bootstrap --

@@ -400,6 +400,17 @@ symmetrically (no `seal_to`).
   "passreach/v1/recovery-auth", L = 32)`; the server stores only
   `HMAC-SHA-512(pepper, recovery_auth)`. `GET /v1/account/bootstrap` returns the envelope in
   key 5 (`spec/api.md`).
+- **On a device that is already in the account (ADR 0125, SCR-08).** A locked device whose
+  user forgot the password keeps its `device_id` if it is still active in the verified
+  chain and its local `DeviceKeys` open under the URK that the recovery envelope yields:
+  it logs in with its own `DK_sig` (§10.1) and sets the new password envelope with
+  `PUT /v1/account/envelope`; it needs no enroll token and writes no chain entry. If the
+  device was revoked or excluded, or its device keys do not open (for example after a
+  rotation it missed), it enrols as a new device: a new `device_id` through the identity
+  login and `device_add_recovery` below, and then revokes its old id with a
+  `device_revoke` signed by the new one (a device id is never re-added, §5.3 rule 4). Its
+  local data stays usable throughout (data preservation); its unsynced outbox is
+  re-sealed under the keys it ends up with.
 - **Recovery login** (password forgotten; kit optional): fetch bootstrap, verify the chain
   from the Genesis hash (from the kit or pinned server state), check the envelope as
   above, open it with the code → URK; open the key envelope (anchored in the chain) →
@@ -952,8 +963,28 @@ Otherwise the grant is discarded and the event is shown. (Alternative rejected: 
 3. **Existing device** checks the MAC in constant time. Both devices show the safety
    number: 6 words from `H("passreach/v1/sas" ‖ 0x00 ‖ enc(SasInput))`,
    `SasInput = [suite, "sas", ps, dk_sig_pub, dk_kem_pub, genesis_hash, account_id]`. The
-   user confirms on **both** devices. Word list and word extraction: PROVISIONAL (I-01).
-4. **Hand-over:**
+   user confirms on **both** devices, and both confirmations take effect (ADR 0124, SCR-08):
+   - **New device:** after the user's decision it deposits
+     `PairingConfirm {1: accept, 2: mac}` with `PUT /v1/pairing/{id}/confirm`, where
+     `mac = HMAC-SHA-512(key = HKDF(ikm = ps, info = "passreach/v1/pairing/mac", L = 64),
+     enc(PairingConfirmMacInput [suite, "pairing-confirm", pairing_id, hello_mac, accept]))`
+     and `hello_mac` is the `mac` of the hello it deposited. `accept = false` rejects. A new
+     device whose own hello was refused (`AlreadySet`: someone else used the link first)
+     tells the user to cancel on the existing device and deposits nothing.
+   - **Existing device:** the approval needs the master password (§9.4). After it, the
+     device **waits** for the new device's decision (polling `GET /v1/pairing/{id}`) and
+     verifies its MAC in constant time against the hello it confirmed. Only
+     `accept = true` with a valid MAC leads to the hand-over; `accept = false`, a MAC that
+     does not verify, or the mailbox's expiry abort the pairing, and nothing is handed
+     over. So a "no" on the new device can never come after the keys have left.
+   Word list and word extraction: PROVISIONAL (I-01).
+   **Limit, stated honestly:** whoever holds `ps` can also compute a confirmation, so the
+   decision protects against a mistaken or tricked approval on the existing device only
+   when the honest new device's hello is the one in the mailbox (the mailbox takes one
+   hello). If an attacker with the link deposits first, the honest device sees
+   `AlreadySet`; the user must then cancel on the existing device. The existing device's
+   comparison of the safety number remains the decisive check.
+4. **Hand-over** (only after step 3 on both devices):
    ```
    (ss, kem_ct) = Encaps(dk_kem_pub)                                  # §3.5
    k            = HKDF(ikm = ss ‖ ps, info = "passreach/v1/seal/pairing", L = 32)
@@ -1006,6 +1037,24 @@ must be destroyed. Within one ASK generation a server can still withhold newer e
 - Emergency kit (`08` §11): printable HTML page with server addresses, fingerprint,
   account id, ASK (QR and text), Genesis hash, lines for the handwritten master password,
   short instructions. Never saved automatically; the user confirms “printed/stored safely”.
+
+### 9.4 Proof for actions that hand out lasting access (ADR 0126, SCR-08)
+A PIN or a passkey unlock guards access at the running device only (§11.2, §11.3). The
+following actions hand out the account's keys, G3 secrets of `docs/02`, or a lasting unlock,
+and therefore require the **master password** in the same user action, checked before
+anything leaves the device; a PIN or passkey proof is refused before it is checked (so the
+refusal counts toward neither the PIN slot nor the password pause):
+- approving a pairing (§9.1 step 3; stricter than `08` §7.1 before SCR-08, which asked only
+  for an unlocked device; rejecting needs no proof);
+- setting or changing a PIN (§11.2) and registering a platform key or passkey for unlock
+  (§11.3); removing either needs no proof, it only takes access away;
+- showing or exporting the emergency kit (it contains the ASK); creating or removing a
+  recovery code; key rotation; revoking a device.
+A wrong master password given as such a proof counts toward the same pause as a wrong
+unlock. **Showing the kit is logged:** every time the client shows, prints or exports the
+emergency kit, it writes an entry `EmergencyKitShown` to the user's security log, like
+the entries for revealing a secret or opening an attachment (`docs/04` §3.1 "explicit,
+audited"; the kit is the most valuable secret a device can show).
 
 ---
 
