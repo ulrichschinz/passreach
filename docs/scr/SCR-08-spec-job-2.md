@@ -71,7 +71,7 @@ English equivalent), so each can be reverted alone.
 | 1 | `CommitsResponse` and `SnapshotResponse` pages ≤ 16 MiB (the old 8 MiB commit-page bound could not hold one maximal commit); `LocalSealed` ≤ 64 MiB + 128 B; `RekeyPending` ≤ 9 MiB + 236 B; **≤ 100 000 items per vault** (tombstones included; bounds `StateList`; a commit beyond is `TooLarge`). `protocol.md` §2.4, `api.md` §1.5/§1.7/§2.7, `08` §1. |
 | 2 | The id-map limit is a **rule-stage** check, everywhere, also in unknown values; the reference decoder stays a profile decoder; implementations may refuse earlier. `protocol.md` §2.1 rule 5. |
 | 3 | `rule_id` required on every rule vector; the 40 were given theirs; `validate.py` refuses a rule vector without one; `undeclared_rule_ids` is empty. |
-| 4 | Every rule vector breaks one rule: `excluded-device-adds/-revokes` put the excluded entry after `identity_rotate`; `begin-skips-epoch` keeps its pair; `end-before-rotate` has no rotation; history-only vectors added (`end-wrong-epoch`, `remaining-unknown-device`, `signer-not-remaining`, `begin-while-open`). `reported_as` is empty. |
+| 4 | Every rule vector breaks one rule: `excluded-device-adds/-revokes` put the excluded entry after `identity_rotate`; `begin-skips-epoch` keeps its pair; `end-before-rotate` has no rotation; history-only vectors added (`end-wrong-epoch`, `remaining-unknown-device`, `signer-not-remaining`, `begin-while-open`). `reported_as` is empty. **`validate.py` enforces it** (critique round 1): it runs every rule check on a rule vector and requires that rules broken besides `rule_id` are exactly the vector's `also_breaks`. That found five more double breaks: `CommitsResponse/counter-gap` and `RekeyRequest/not-adjacent` were rebuilt; `RekeyRequest/entries-swapped`, `CommitsResponse/record-unpadded` and `ChainListResponse/signer-not-remaining` cannot avoid the second rule and declare it. |
 | 5 | cddl 0.10.7 is the newest release, so no newer pin: `validate.py` adds a **shadow check** (each nested map replaced by its first key, each tag 24 by tag 25; a mutant the tool accepts marks a defect); vectors `ChainAppendResponse/seq-is-map`, `seq-tag24`, `DeviceInfo/name-tag24`. |
 | 6 | **Writers omit every documented default**; readers treat absent and default as equal (merge sees no change). `protocol.md` §7.1. |
 | 7 | The rotation pairing is a **page rule** (`protocol.md` §5.3), checked on every page; vector `unpaired-begin-later-page`, valid `page-starts-with-rotate`. |
@@ -140,12 +140,17 @@ format 23, rule 102).
   `holder-without-pepper`, `pepper-without-holder`; `ServerResponseSigInput/
   near-zero-nonce-first`, `-last`; `StoredGrant/sealed-generic-size`;
   `VaultKeyGrant/sealed-not-a-key`.
-- 37 vectors with new bytes: every `PinSlot` and `PinSlotHeader` vector (new shape);
+- Vectors with new bytes: every `PinSlot` and `PinSlotHeader` vector (new shape);
   every `VaultKeyGrant` and `SignedVaultKeyGrant` vector (sealed VK is 48 bytes) and
   `SignedContactCard/embedded-wrong-type` (embeds that grant);
   `ChainListResponse/excluded-device-adds`, `excluded-device-revokes`,
-  `begin-skips-epoch`, `end-before-rotate` (one defect each).
-- 40 vectors gained a `rule_id` (bytes unchanged). None removed.
+  `begin-skips-epoch`, `end-before-rotate` (one defect each);
+  `CommitsResponse/counter-gap` (records of commit 1) and `RekeyRequest/not-adjacent`
+  (grants match its `remaining`), rebuilt in critique round 1 so each breaks one rule.
+  39 in all.
+- 40 vectors gained a `rule_id` (bytes unchanged); 3 gained `also_breaks` (bytes
+  unchanged): `RekeyRequest/entries-swapped`, `CommitsResponse/record-unpadded`,
+  `ChainListResponse/signer-not-remaining`. None removed.
 
 ## Mechanical follow-ups done on this branch
 - `tools/vectors`: `spec_manifest::PINNED` 136 / 221 / 1065, `CBOR_VECTORS` 212 + 1042,
@@ -173,6 +178,19 @@ format 23, rule 102).
 | S-xx (server) | Everything in ADR 0127; confirm endpoint; page and item limits. |
 | I-01 | Text for `EmergencyKitShown`; drop `pair-rejected-late` when C-07 drops the path; texts for "the other device rejected" and "someone else used this link". |
 | T-01 / T-03 / T-04 | Pairing decision cases (forged or withheld confirmation fails closed; `AlreadySet` on the new device's confirm aborts); the HTTP/2 half of the target-host rule against `passreachd` (`:authority` without `Host` accepted, a differing `Host` refused); SCR-04 T-04 cases and T-03 pages (`spikes/f03h/RESULTS.md`). |
+
+## Critique round 1 (2026-12-14)
+| Finding | Done |
+|---|---|
+| M1 recovery text vs API and rule 4 | `protocol.md` §4.4, ADR 0125: the kept id writes only the `pw_envelope_hash` entry of the password change; the old id is revoked only if still active. |
+| M2 Host rule vs HTTP/2 | `api.md` §1.1, ADR 0127, §6 above: per version; HTTP/1.1 exactly one `Host` (absolute-form authority replaces it), HTTP/2 `:authority` required and a present `Host` must equal it. |
+| m1 contract-test changes | F-04, F-05 and T-01 rows of the work table name them. |
+| m2 recovery-code contract text | F-04 row: the `login_with_recovery_code` doc changes for the kept-id path. |
+| m3 `AlreadySet` on confirm | `protocol.md` §9.1, ADR 0124: abort and tell the user to cancel on the existing device. |
+| m4 item 19 | Threat model 19: "written and reviewed without …; the timing tests found none above their detection floor", aligned with SCR-07 item 7 on main. |
+| m5 pointers | SCR-07 status line; ADR 0570, 0572, 0310, 0311; `pending-messages.md`; `protocol.md` §15 lists the owner defaults. |
+| m6 one rule per vector | `validate.py` enforces it (`also_breaks`); see ADR 0128 item 4 and "Changed vectors". |
+| m7 lock-out reset | `api.md` §1.6: a request during a lock-out counts as over the limit for the 15-minute reset, as the mock does. |
 
 ## Gates
 Run on the branch head (2026-12-14, `PR_EXT_PORT=4501`):
