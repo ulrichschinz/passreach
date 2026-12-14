@@ -10,5 +10,63 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[features]
+# The shared test suite (`pr_store::suite`, ADR 0644). Test tooling only:
+# the native tests and the browser harness (crates/pr-store/browser) use it.
+suite = []
+# Test-only fault injection for the kill tests (ADR 0643): the SQLite store
+# can abort the process after a chosen write step, the IndexedDB store can
+# abort a transaction after one. No production crate enables it;
+# `just store-feature-gate` checks that.
+fault-injection = []
+
 [lints]
 workspace = true
+
+# SQLite natively (ADR 0641): the bundled amalgamation, so every platform
+# (Linux, macOS, Windows, later Android) runs the same version.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rusqlite.workspace = true
+
+# IndexedDB in the browser (ADR 0642).
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys.workspace = true
+wasm-bindgen.workspace = true
+wasm-bindgen-futures.workspace = true
+web-sys = { workspace = true, features = [
+    "DomException",
+    "DomStringList",
+    "IdbDatabase",
+    "IdbFactory",
+    "IdbKeyRange",
+    "IdbObjectStore",
+    "IdbOpenDbRequest",
+    "IdbRequest",
+    "IdbTransaction",
+    "IdbTransactionMode",
+] }
+
+[dev-dependencies]
+proptest.workspace = true
+
+# The SQLite tests write foreign and newer-version files directly.
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+rusqlite.workspace = true
+
+# The shared suite natively: SQLite and the in-memory model (ADR 0644).
+[[test]]
+name = "suite"
+path = "tests/suite.rs"
+required-features = ["suite"]
+
+# Kill tests: abort after every write step, then reopen (ADR 0643).
+[[test]]
+name = "kill"
+path = "tests/kill.rs"
+required-features = ["suite", "fault-injection"]
+
+# C-05 acceptance: 50 000 records load in under a second (ADR 0645).
+[[test]]
+name = "load"
+path = "tests/load.rs"
+required-features = ["suite"]

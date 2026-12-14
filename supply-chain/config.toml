@@ -26,6 +26,9 @@ dependency-criteria = { toml = "safe-to-run" }
 [policy.pr-mock-server]
 criteria = "safe-to-run"
 
+[policy.pr-store-browser]
+criteria = "safe-to-run"
+
 [[exemptions.aead]]
 version = "0.6.1"
 criteria = "safe-to-deploy"
@@ -264,6 +267,16 @@ version = "0.3.15"
 criteria = "safe-to-deploy"
 notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). errno access for signal-hook-registry (tokio signal, Ctrl-C of the mock binary). No imported audit available yet. Integration of F-04 with F-05: raised from safe-to-run to safe-to-deploy because cargo-vet reaches tokio (with the runtime features the mock server enables) through pr-wasm -> wasm-bindgen-futures; that edge is never built (emscripten plus unstable cfg only)."
 
+[[exemptions.fallible-iterator]]
+version = "0.3.0"
+criteria = "safe-to-deploy"
+notes = "Dependency of rusqlite (pr-store, C-05, ADR 0641): fallible iterator trait, no unsafe I/O. Exempted without review: no imported audit covers this version. To be reviewed with the supply-chain pass before G3."
+
+[[exemptions.fallible-streaming-iterator]]
+version = "0.1.9"
+criteria = "safe-to-deploy"
+notes = "Dependency of rusqlite (pr-store, C-05, ADR 0641): streaming iterator trait over SQLite rows. Exempted without review: no imported audit covers this version. To be reviewed with the supply-chain pass before G3."
+
 [[exemptions.ff]]
 version = "0.14.0"
 criteria = "safe-to-deploy"
@@ -496,6 +509,11 @@ version = "0.8.9"
 criteria = "safe-to-deploy"
 notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3."
 
+[[exemptions.libsqlite3-sys]]
+version = "0.41.0"
+criteria = "safe-to-deploy"
+notes = "SQLite FFI for the native local store (pr-store, C-05, ADR 0641), feature `bundled`: compiles the SQLite amalgamation shipped in the crate (public domain, the most widely deployed database engine) with cc; no bindgen at build time, no system library, no network. Exempted without review of the 0.41.0 packaging. To be reviewed with the supply-chain pass before G3."
+
 [[exemptions.log]]
 version = "0.4.35"
 criteria = "safe-to-deploy"
@@ -703,6 +721,11 @@ notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the R
 version = "0.6.0"
 criteria = "safe-to-deploy"
 notes = "Deterministic ECDSA nonce with additional data (ADR 0302); cross-checked against an independent RFC 6979 implementation in the tests."
+
+[[exemptions.rusqlite]]
+version = "0.44.0"
+criteria = "safe-to-deploy"
+notes = "Safe Rust wrapper around SQLite for the native local store (pr-store, C-05, ADR 0641), pinned =0.44.0 without default features (no statement cache, no wasm VFS), feature `bundled` only. Exempted without review: no imported audit covers this version. To be reviewed with the supply-chain pass before G3."
 
 [[exemptions.rust-argon2]]
 version = "3.0.0"
@@ -958,6 +981,11 @@ version = "1.29.3"
 criteria = "safe-to-deploy"
 notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3."
 
+[[exemptions.vcpkg]]
+version = "0.2.15"
+criteria = "safe-to-deploy"
+notes = "Build dependency of libsqlite3-sys (pr-store, C-05): looks up a vcpkg SQLite on Windows MSVC only; with the `bundled` feature it is not consulted. Exempted without review. To be reviewed with the supply-chain pass before G3."
+
 [[exemptions.want]]
 version = "0.3.2"
 criteria = "safe-to-run"
@@ -992,6 +1020,11 @@ notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the R
 version = "0.2.130"
 criteria = "safe-to-deploy"
 notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3. Also (F-04 pr-client/pr-wasm): Shared constants of wasm-bindgen. WASM boundary of pr-client/pr-wasm (ADR 0575); only built with pr-client's wasm feature and in pr-wasm."
+
+[[exemptions.web-sys]]
+version = "0.3.107"
+criteria = "safe-to-deploy"
+notes = "Generated Web API bindings (wasm-bindgen project, same release as js-sys 0.3.107) for the IndexedDB store of pr-store (C-05, ADR 0642), wasm32 only; pr-store enables only the IndexedDB, DomException and DomStringList features. Exempted without review. To be reviewed with the supply-chain pass before G3."
 
 [[exemptions.windows-link]]
 version = "0.2.1"
