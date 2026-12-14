@@ -1,0 +1,108 @@
+// SPDX-FileCopyrightText: PassReach contributors
+// SPDX-License-Identifier: MPL-2.0
+
+// Passkeys in the browser (E-09), Chromium: a minimal WebAuthn demo page
+// on https://passkey.test (served by the test through request routing)
+// calls navigator.credentials.create and get; the choice dialog opens, the
+// user saves the passkey in PassReach and signs in with it, and the page
+// receives a PublicKeyCredential whose client data carries the page's
+// origin. "Browser or device" hands the call back to the browser.
+//
+// Needs a build with the https host permission (no prompt in tests):
+//   PR_DEV_HOSTS=1 node build/build.mjs
+// Without it the test is skipped.
+
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Page } from "@playwright/test";
+import { CHROMIUM_BUILD } from "./driver";
+import { send } from "./driver";
+import { expect, test } from "./fixture";
+
+const SITE = "https://passkey.test";
+
+const DEMO = `<!doctype html><html><head><meta charset="utf-8"><title>WebAuthn demo</title></head><body>
+<button id="reg">Register</button><button id="login">Sign in</button><pre id="out"></pre>
+<script>
+const enc = (b) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/, "");
+window.demo = {
+  async register() {
+    const c = await navigator.credentials.create({ publicKey: {
+      rp: { name: "Passkey Demo" }, user: { id: new Uint8Array([1, 2, 3, 4]), name: "ada@passkey.test", displayName: "Ada" },
+      challenge: new Uint8Array([9, 8, 7, 6, 5, 4, 3, 2]), pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+      authenticatorSelection: { residentKey: "required", userVerification: "preferred" } } });
+    return { id: c.id, type: c.type, isPkc: c instanceof PublicKeyCredential, clientData: new TextDecoder().decode(c.response.clientDataJSON),
+      alg: c.response.getPublicKeyAlgorithm(), spki: c.response.getPublicKey() === null ? 0 : c.response.getPublicKey().byteLength,
+      att: c.response.attestationObject.byteLength };
+  },
+  async login(id) {
+    const c = await navigator.credentials.get({ publicKey: { challenge: new Uint8Array([1, 1, 2, 3, 5, 8]), rpId: "passkey.test",
+      allowCredentials: id ? [{ type: "public-key", id: Uint8Array.from(atob(id.replace(/-/g, "+").replace(/_/g, "/")), (ch) => ch.charCodeAt(0)) }] : [] } });
+    return { id: c.id, clientData: new TextDecoder().decode(c.response.clientDataJSON), sig: c.response.signature.byteLength,
+      user: enc(c.response.userHandle), auth: c.response.authenticatorData.byteLength };
+  },
+};
+</script></body></html>`;
+
+function devHosts(): boolean {
+  try {
+    const m = JSON.parse(readFileSync(join(CHROMIUM_BUILD, "manifest.json"), "utf8")) as { host_permissions?: string[] };
+    return m.host_permissions?.includes("https://*/*") === true;
+  } catch {
+    return false;
+  }
+}
+
+/** The dialog window the background opens for the ceremony. */
+async function dialog(page: Page): Promise<Page> {
+  const ctx = page.context();
+  const found = ctx.pages().find((p) => p.url().includes("/passkey.html"));
+  const p = found ?? (await ctx.waitForEvent("page", { predicate: (q) => q.url().includes("/passkey.html"), timeout: 10000 }));
+  await p.waitForFunction(() => document.body.dataset["ready"] === "passkey", null, { timeout: 10000 });
+  return p;
+}
+
+test("create and get on a demo page through the PassReach dialog", async ({ driver: d, extBrowser }) => {
+  test.skip(extBrowser !== "chromium" || !devHosts(), "Chromium build with PR_DEV_HOSTS=1 only");
+  const page = d.page;
+  if (page === undefined) throw new Error("no page");
+  await d.open("vault.html");
+  await send(d, "demo.reset", { scenario: "unlocked", extraItems: 0 });
+  await page.context().route(`${SITE}/**`, (route) => route.fulfill({ status: 200, contentType: "text/html", body: DEMO }));
+  // The background registers the bridge at start; give it a moment.
+  await expect.poll(async () => {
+    const page2 = page;
+    await page2.goto(`${SITE}/`);
+    return page2.evaluate(() => navigator.credentials.create.toString().includes("[native code]"));
+  }, { timeout: 10000 }).toBe(false);
+
+  // Registration: the dialog offers "Save in PassReach".
+  const registered = page.evaluate(() => (window as unknown as { demo: { register(): Promise<Record<string, unknown>> } }).demo.register());
+  const dlg = await dialog(page);
+  await expect(dlg.getByTestId("passkey-rp")).toHaveText("passkey.test");
+  await dlg.locator(".pr-button--filled").click();
+  const reg = await registered;
+  expect(reg).toMatchObject({ type: "public-key", isPkc: true, alg: -7 });
+  // The fake client's key is no valid COSE key (getPublicKey() is null); the real one gives 91 bytes of SPKI.
+  expect([0, 91]).toContain(reg["spki"]);
+  expect(JSON.parse(String(reg["clientData"]))).toEqual({ type: "webauthn.create", challenge: "CQgHBgUEAwI", origin: SITE, crossOrigin: false });
+  // CBOR head (21 bytes) and at least the 37 bytes of authenticator data.
+  expect(Number(reg["att"])).toBeGreaterThan(57);
+
+  // Sign-in with the stored passkey.
+  const signedIn = page.evaluate((id) => (window as unknown as { demo: { login(id: string): Promise<Record<string, unknown>> } }).demo.login(id), String(reg["id"]));
+  const dlg2 = await dialog(page);
+  await expect(dlg2.locator("input[type=radio]")).toHaveCount(1);
+  await dlg2.locator(".pr-button--filled").click();
+  const login = await signedIn;
+  expect(login["id"]).toBe(reg["id"]);
+  expect(login["user"]).toBe("AQIDBA");
+  expect(JSON.parse(String(login["clientData"]))).toMatchObject({ type: "webauthn.get", origin: SITE });
+  expect(Number(login["sig"])).toBeGreaterThan(0);
+
+  // Cancel: the page gets NotAllowedError.
+  const cancelled = page.evaluate((id) => (window as unknown as { demo: { login(id: string): Promise<unknown> } }).demo.login(id).then(() => "ok", (e: unknown) => (e as DOMException).name), String(reg["id"]));
+  const dlg3 = await dialog(page);
+  await dlg3.locator(".pr-button--quiet").last().click();
+  expect(await cancelled).toBe("NotAllowedError");
+});
