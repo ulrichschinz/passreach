@@ -194,7 +194,11 @@ oder wie viele Einträge jetzt einen Konflikt haben), `neu login`,
 **Generator**: Passwort (Länge, Zeichenklassen, „leicht tippbar“) oder
 Passphrase (Wörter aus der großen EFF-Liste, Trenner, Großschreibung, eine
 Zahl), mit Entropie-Schätzung. **Kopieren** kopiert den Wert und schließt das
-Feld; gespeichert wird nichts. `Esc` schließt es. Im Eintragseditor der
+Feld; gespeichert wird nichts. Auf einer Website speichert **Für diese Seite
+speichern und ausfüllen** den Wert sofort als neuen Login für die Seite
+(benannt nach ihrem Host; den Benutzernamen ergänzt du später im Tresor) und
+füllt ihn in die Seite, damit das Passwort nicht verloren geht, wenn eine
+Registrierung scheitert. `Esc` schließt es. Im Eintragseditor der
 Tresorseite hat jedes Passwortfeld einen Knopf **Generieren**, der denselben
 Generator öffnet; **Übernehmen** setzt den Wert ins Feld.
 

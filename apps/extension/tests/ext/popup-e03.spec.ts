@@ -106,3 +106,18 @@ test("totp.add stores a checked otpauth URI in the item; a bad one is refused", 
   const after = (await send(d, "vault.get", { id: item.id })).value as { item: { fields: { kind: string }[] } };
   expect(after.item.fields.map((f) => f.kind)).toEqual(expect.arrayContaining(["username", "password", "totp"]));
 });
+
+test("gen.save stores a new login for the active page, only from the popup", async ({ driver: d }) => {
+  await d.open("vault.html");
+  expect(await send(d, "demo.reset", { scenario: "unlocked", extraItems: 0 })).toMatchObject({ ok: true });
+  expect(await send(d, "demo.page", { url: "https://signup.newsite.test/register" })).toMatchObject({ ok: true });
+  expect((await send(d, "gen.save", { password: "Gen-Pass-123456" })).ok).toBe(false);
+  await d.open("popup.html");
+  await waitReady(d);
+  const r = await send(d, "gen.save", { password: "Gen-Pass-123456" });
+  expect(r.ok).toBe(true);
+  const created = (r.value as { item: { summary: { id: string; name: string } } }).item.summary;
+  expect(created.name).toBe("signup.newsite.test");
+  const data = (await send(d, "popup.open", {})).value as { hits: { id: string }[] };
+  expect(data.hits.map((h) => h.id)).toContain(created.id);
+});

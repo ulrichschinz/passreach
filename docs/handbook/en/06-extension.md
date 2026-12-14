@@ -168,7 +168,10 @@ pairing).
 `generate` opens the **generator** under the line: password (length, letter
 classes, "easy to type") or passphrase (words from the EFF large list,
 separator, capitals, a number), with an entropy estimate. **Copy** copies the
-value and closes the panel; nothing is saved. `Esc` closes it. In the vault
+value and closes the panel; nothing is saved. On a website, **Save for this
+site and fill** saves the value at once as a new login for the page (named
+after its host; add the username later in the vault) and fills it into the
+page, so the password is not lost if a sign-up fails. `Esc` closes it. In the vault
 page's item editor, every password field has a **Generate** button that opens
 the same generator; **Use** puts the value into the field.
 

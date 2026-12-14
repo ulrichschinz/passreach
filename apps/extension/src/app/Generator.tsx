@@ -23,9 +23,11 @@ interface Props {
   onUse?: (value: string) => void;
   /** Called with the value after it was copied. */
   onCopied?: () => void;
+  /** Popup on a web page: save the value as a new login for the page (07 §4.4). */
+  onSave?: (value: string) => void;
 }
 
-export function Generator({ onUse, onCopied }: Props) {
+export function Generator({ onUse, onCopied, onSave }: Props) {
   const t = useAppText();
   const [kind, setKind] = useState<Kind>("password");
   const [pw, setPw] = useState<PasswordOptions>({ length: 20, uppercase: true, lowercase: true, digits: true, symbols: true, easyToType: false });
@@ -148,6 +150,11 @@ export function Generator({ onUse, onCopied }: Props) {
         >
           {t("generator.copy")}
         </Button>
+        {onSave === undefined ? null : (
+          <Button variant="ruled" icon="plus" onClick={() => { if (value !== "") onSave(value); }}>
+            {t("generator.save-page")}
+          </Button>
+        )}
         <Button variant="quiet" icon="arrows-clockwise" onClick={() => { void generate(); }}>
           {t("generator.again")}
         </Button>

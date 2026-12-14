@@ -330,6 +330,11 @@ export function createHandlers(ctx: Context): Handlers {
       return out;
     },
     "vault.get": async ({ id }) => detail(await c().vaultGet(id)),
+    "gen.save": async ({ password }) => {
+      const page = await pageInfo();
+      if (page === undefined) throw invalid("page");
+      return detail(await c().vaultCreate(newLoginDraft(page.origin, undefined, password, { username: "Username", password: "Password" })));
+    },
     "totp.capture": async () => {
       const tabs = ctx.api.tabs;
       if (tabs.captureVisibleTab === undefined) throw invalid("capture");

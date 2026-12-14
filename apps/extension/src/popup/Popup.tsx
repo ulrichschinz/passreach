@@ -992,6 +992,23 @@ function Unlocked({ state }: { state: AppState }) {
                   say(t("generator.copied"), "hint");
                   setGenOpen(false);
                 }}
+                {...(page === undefined
+                  ? {}
+                  : {
+                      onSave: (pw: string) => {
+                        // Saved first, so nothing is lost if the sign-up fails; then filled.
+                        request("gen.save", { password: pw }).then(
+                          (d) => {
+                            setGenOpen(false);
+                            say(t("generator.saved", { host: hostForText(page.host) }), "hint");
+                            void fillRow({ key: d.item.summary.id, title: d.item.summary.name, group: "here", item: { ...d.item.summary, sigilSvg: d.sigilSvg } });
+                          },
+                          (e: unknown) => {
+                            say(failureText(l10n, e), "hint");
+                          },
+                        );
+                      },
+                    })}
               />
             </div>
           ) : null}

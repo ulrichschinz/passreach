@@ -334,6 +334,8 @@ generator = Generator
     .very-strong = very strong
     .open = Generate
     .copied = Copied. Nothing was saved; paste it where you need it.
+    .save-page = Save for this site and fill
+    .saved = Saved as a new login for { $host }.
 
 ## E-05: login form in a frame of another site
 popup-frame-title = Login form from another site

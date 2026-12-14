@@ -253,6 +253,8 @@ export interface Api {
   "totp.code": [{ id: string }, TotpCode];
   /** E-03: the visible part of the active tab, for reading a TOTP QR code in the popup. A PNG data URL. */
   "totp.capture": [Empty, string];
+  /** 07 §4.4 "Generieren und speichern": a new login for the active tab's site with this password, saved at once. */
+  "gen.save": [{ password: string }, ItemDetail];
   /** E-03: stores a checked `otpauth://` URI as the item's TOTP field. */
   "totp.add": [{ id: string; uri: string }, ItemDetail];
   "devices.list": [Empty, Device[]];
@@ -511,6 +513,8 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
   "vault.templates": { parse: none, from: ["vault"] },
   "totp.code": { parse: fields(["id"], id), from: ["popup", "vault"] },
   "totp.capture": { parse: none, from: ["popup"] },
+  // The site comes from the active tab, never from the popup.
+  "gen.save": { parse: password, from: ["popup"] },
   "totp.add": {
     parse: fields(["id", "uri"], (r) => {
       const i = id(r);

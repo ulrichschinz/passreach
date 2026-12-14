@@ -334,6 +334,8 @@ generator = Generator
     .very-strong = sehr stark
     .open = Generieren
     .copied = Kopiert. Nichts wurde gespeichert; füge es dort ein, wo du es brauchst.
+    .save-page = Für diese Seite speichern und ausfüllen
+    .saved = Als neuer Login für { $host } gespeichert.
 
 ## E-05: Anmeldeformular in einem Rahmen einer anderen Seite
 popup-frame-title = Anmeldeformular einer anderen Seite

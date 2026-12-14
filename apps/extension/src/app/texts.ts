@@ -360,6 +360,8 @@ export const APP_IDS = [
   // Generator (07 §4.4).
   "generator",
   "generator.password",
+  "generator.save-page",
+  "generator.saved",
   "generator.passphrase",
   "generator.length",
   "generator.words",
