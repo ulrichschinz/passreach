@@ -1,8 +1,12 @@
 # 2. Installation
 
-Für PassReach 0.1.0-alpha.1 gibt es **keine fertigen Programme und keine
-Pakete**. Du baust es aus dem Quellcode. Signierte, reproduzierbare Releases
-sind geplant (siehe [Roadmap](../../../ROADMAP.md)).
+Für PassReach 0.2.0-alpha.1 gibt es **noch keine veröffentlichten Programme
+und keine Pakete**. Du baust es aus dem Quellcode. Die Release-Kette, die
+Archive für macOS arm64 und Linux x86_64 und die Store-Pakete der Erweiterung
+vorbereitet, gibt es schon ([Release-Archive](#release-archive-vorbereitet-nicht-veröffentlicht)),
+ebenso ein [Installationsskript](#installationsskript-cli-und-server) für CLI
+und Server und ein [Entwurf einer Homebrew-Formel](#homebrew-formel-entwurf-nicht-veröffentlicht);
+signierte Releases sind geplant (siehe [Roadmap](../../../ROADMAP.md)).
 
 > Benutze nur Testdaten. Siehe die [Warnung zur Alpha](index.md).
 
@@ -15,8 +19,125 @@ sind geplant (siehe [Roadmap](../../../ROADMAP.md)).
 | Browser-Erweiterung „PassReach (alpha)“ | `apps/extension` + `crates/pr-wasm` | die Erweiterung für Chromium-basierte Browser und Firefox |
 | `passreach-admin` | `crates/pr-admin` | Admin-Werkzeug: Einladungen, Konten, Server-Info, Sicherung, `doctor` (siehe Kapitel Server) |
 
-Die Programme der Alpha melden die Version `0.0.0` (`passreach version` gibt
-`passreach 0.0.0` aus); das Release selbst heißt 0.1.0-alpha.1.
+Die Programme melden die Release-Version (`passreach version` gibt
+`passreach 0.2.0-alpha.1` aus). Die Erweiterung zeigt in Chromium
+`0.2.0-alpha.1` und in Firefox `0.2.0.1`, weil Firefox nur Zahlen mit Punkten
+erlaubt.
+
+## Release-Archive (vorbereitet, nicht veröffentlicht)
+
+Wer das Projekt betreut, kann dieselben Archive bauen, die ein Release enthalten wird:
+
+```sh
+just release-native     # dist/passreach-0.2.0-alpha.1-macos-arm64.tar.gz (auf einem Mac)
+just ext-package        # dist/release/: Zips für Chromium und Firefox, Quell-Zip, Notizen, SHA256SUMS
+```
+
+Jedes native Archiv enthält `passreachd`, `passreach`, `passreach-admin`, die
+Man-Page und die Shell-Vervollständigungen. Prüfe es mit
+`shasum -a 256 -c passreach-0.2.0-alpha.1-macos-arm64.tar.gz.sha256`, entpacke
+es mit `tar xzf …` und lege die Programme in deinen `PATH`. Die Zips der
+Erweiterung lädst du wie die Build-Ausgabe unten (Chromium: entpacken, dann
+„Entpackte Erweiterung laden“; Firefox: `about:debugging`, „Temporäres Add-on
+laden“, Zip auswählen). Einzelheiten, die Abbildung der Version und die
+Schritte zum Signieren stehen in [`docs/release.md`](../../release.md)
+(Englisch).
+
+## Installationsskript (CLI und Server)
+
+`tools/release/install.sh` (oder `just install`) legt `passreach`,
+`passreachd` und `passreach-admin` nach `~/.local/bin`, die Man-Page nach
+`~/.local/share/man/man1` und die Vervollständigungen für bash, zsh und fish
+unter `~/.local/share`. Es braucht kein root.
+
+```sh
+just install                                   # Archiv dieser Version aus dist/, sonst ein Release-Build
+tools/release/install.sh --archive dist/passreach-0.2.0-alpha.1-macos-arm64.tar.gz
+tools/release/install.sh --from-source         # immer aus diesem Checkout bauen
+tools/release/install.sh --prefix /opt/passreach   # anderer Ort (absoluter Pfad)
+tools/release/install.sh --dry-run             # Schritte zeigen, nichts ändern
+```
+
+- Ein Archiv wird nur installiert, wenn die Prüfsummendatei `<archiv>.sha256`
+  daneben liegt und passt. Es gibt keine Option, die Prüfung zu überspringen.
+  Pfade im Archiv außerhalb seines eigenen obersten Verzeichnisses werden
+  abgelehnt.
+- Der Bau aus dem Quellcode braucht die [Voraussetzungen](#voraussetzungen)
+  für Server und CLI.
+- Liegt `~/.local/bin` nicht in deinem `PATH`, sagt das Skript das und gibt
+  die `export`-Zeile für dein Shell-Profil aus.
+- Die zsh-Vervollständigung wird gefunden, wenn
+  `~/.local/share/zsh/site-functions` in deinem `fpath` steht; bash-completion
+  und fish finden ihre von selbst.
+- Ein erneuter Lauf aktualisiert die Programme (und startet den
+  Benutzerdienst neu, falls du einen eingerichtet hast); Schlüssel und Daten
+  fasst er nie an.
+
+### Der Server als Benutzerdienst
+
+```sh
+tools/release/install.sh --service
+```
+
+startet zusätzlich `passreachd` auf `http://127.0.0.1:8787` unter deinem
+Benutzer: unter macOS als launchd-Agent `org.passreach.passreachd`
+(`~/Library/LaunchAgents/org.passreach.passreachd.plist`), unter Linux als
+systemd-Benutzer-Unit `passreachd.service` (`~/.config/systemd/user/`). Der
+Server hält seine Daten in `~/.passreach-server` (Modus 0700; unter macOS
+liegt das Log dort in `passreachd.log`, unter Linux
+`journalctl --user -u passreachd`) und startet mit dem
+[Seed-Schlüssel](03-server.md#der-seed-schlüssel)
+`~/.config/passreachd-seed-key`. Das Skript erzeugt diesen Schlüssel einmal
+(0600) und überschreibt ihn nie: **Kopiere ihn weg von diesem Rechner**; ohne
+ihn ist die Server-Identität verloren. `PASSREACH_SERVER_DATA` und
+`PASSREACH_SEED_KEY` wählen andere Pfade.
+
+Der Dienst startet ohne Einladung. Um eine für das
+[erste Konto](04-first-account.md) zu erzeugen, stoppe den Dienst, erzeuge sie
+mit [`passreach-admin`](03-server.md#einladungen-mit-passreach-admin-verwalten)
+(es gibt den Link einmal aus) und starte den Dienst wieder:
+
+```sh
+launchctl bootout gui/$(id -u)/org.passreach.passreachd          # Linux: systemctl --user stop passreachd
+passreach-admin --data ~/.passreach-server invite create --seed-key ~/.config/passreachd-seed-key
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/org.passreach.passreachd.plist   # Linux: systemctl --user start passreachd
+```
+
+Für einen Heimserver, den andere Geräte über Tailscale erreichen, nimm
+stattdessen den Systemdienst aus [Kapitel 3](03-server.md#betrieb-als-dienst).
+
+### Mit dem Skript deinstallieren
+
+```sh
+tools/release/install.sh --uninstall
+```
+
+stoppt und entfernt den Benutzerdienst und löscht genau die Dateien, die in
+`~/.local/share/passreach/install-manifest` stehen. Die Serverdaten, der
+Seed-Schlüssel und die Daten der CLI (`~/.passreach`) bleiben; lösche sie
+selbst, wenn du willst (sicher, falls sie je etwas anderes als Testdaten
+enthielten).
+
+## Homebrew-Formel (Entwurf, nicht veröffentlicht)
+
+Einen Tap für PassReach gibt es noch nicht. `packaging/homebrew/passreach.rb`
+ist ein Entwurf der Formel, die ein Release benutzen wird. Sie installiert das
+native Archiv (Programme, Man-Page, Vervollständigungen) und bietet
+`brew services start passreach` an, mit den Daten in
+`$(brew --prefix)/var/passreach/data` und einem einmal erzeugten
+Seed-Schlüssel in `$(brew --prefix)/etc/passreach/seed-key`. Wer das Projekt
+betreut, erzeugt sie aus den Archiven in `dist/`:
+
+```sh
+just release-native
+just release-homebrew                                  # dist/homebrew/passreach.rb mit file://-URLs
+just release-homebrew --base-url https://<host>/0.2.0-alpha.1/ --out packaging/homebrew/passreach.rb
+```
+
+Der Generator berechnet den SHA-256 jedes Archivs neu und bricht ab, wenn er
+von der `.sha256`-Datei abweicht. Den Entwurf mit Homebrew zu installieren
+wurde **nicht getestet** (er ist nur mit `ruby -c` und den Release-Tests
+geprüft); bis es einen Tap gibt, nimm das Installationsskript.
 
 ## Voraussetzungen
 
@@ -186,6 +307,10 @@ cargo build --release -p pr-server -p pr-cli
 PR_DEV_HOSTS=1 just ext-build-alpha   # if you use the extension
 ```
 
+Hast du mit dem Skript installiert, führe nach `git pull` statt der
+`cargo build`-Zeile `just install` (oder `tools/release/install.sh --from-source`)
+aus; es ersetzt die Programme und startet den Benutzerdienst neu.
+
 Die letzte Zeile brauchst du nur, wenn du die Erweiterung benutzt. Bevor du
 einen Server aktualisierst, auf dem Daten liegen, die dir wichtig sind, lies
 [Den Server aktualisieren](03-server.md#den-server-aktualisieren). Es gibt
@@ -195,7 +320,9 @@ können.
 ## Deinstallieren
 
 - Entferne die Erweiterung in `chrome://extensions` oder `about:addons`.
-- Lösche die Programme, die du kopiert hast.
+- Lösche die Programme, die du kopiert hast, oder führe
+  `tools/release/install.sh --uninstall` aus, wenn du mit dem
+  [Skript](#mit-dem-skript-deinstallieren) installiert hast.
 - Lösche das Datenverzeichnis des Servers und das der CLI (Standard
   `~/.passreach`). Beide enthalten Schlüssel; lösche sie sicher, wenn sie
   jemals etwas anderes als Testdaten enthalten haben.

@@ -36,6 +36,18 @@ Product push 2026-12-14 night (details and open points in docs/STATUS.md):
   and emergency kit in CLI and extension.
 - Live sync over the event stream (extension, `sync --watch`); server graceful
   shutdown, request log, expired-entry cleanup and security headers.
+- Release chain (E-12, prepared, nothing published): version
+  0.2.0-alpha.1 everywhere from the Cargo workspace; `just ext-package`
+  writes reproducible Chromium/Firefox zips, Mozilla's source package,
+  release notes from this file and checksums; `just release-native` and
+  `just release-native-linux` build macOS arm64 and Linux x86_64 archives;
+  signing steps in docs/release.md.
+- Installer convenience: `tools/release/install.sh` (`just install`) installs
+  CLI, server and admin tool with man page and completions into `~/.local`
+  from a checksum-verified archive or a source build, optionally as a
+  launchd/systemd user service with a seed key, and uninstalls exactly its
+  files; Homebrew formula draft (`just release-homebrew`,
+  `packaging/homebrew/passreach.rb`, not published).
 - Setup wizard: emergency kit print/save, strength meter, passphrase
   suggestion, save-mode step; language setting; Firefox sidebar command.
 - CLI: restore, archive, favourites, duplicate, tags, history, health, run,

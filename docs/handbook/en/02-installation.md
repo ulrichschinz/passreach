@@ -1,8 +1,12 @@
 # 2. Installation
 
-PassReach 0.1.0-alpha.1 has **no binary releases and no packages**. You build
-it from source. Signed, reproducible releases are planned (see the
-[roadmap](../../../ROADMAP.md)).
+PassReach 0.2.0-alpha.1 has **no published binary releases and no packages
+yet**. You build it from source. The release chain that prepares archives
+for macOS arm64 and Linux x86_64 and the store packages of the extension
+exists ([release archives](#release-archives-prepared-not-published)),
+as do an [install script](#install-script-cli-and-server) for the CLI and
+the server and a [Homebrew formula draft](#homebrew-formula-draft-not-published);
+signed releases are planned (see the [roadmap](../../../ROADMAP.md)).
 
 > Use test data only. See the [alpha warning](index.md).
 
@@ -15,8 +19,117 @@ it from source. Signed, reproducible releases are planned (see the
 | browser extension "PassReach (alpha)" | `apps/extension` + `crates/pr-wasm` | the extension for Chromium-based browsers and Firefox |
 | `passreach-admin` | `crates/pr-admin` | admin tool: invitations, accounts, server info, backup, `doctor` (see the server chapter) |
 
-The binaries of the alpha report version `0.0.0` (`passreach version`
-prints `passreach 0.0.0`); the release itself is called 0.1.0-alpha.1.
+The programs report the release version (`passreach version` prints
+`passreach 0.2.0-alpha.1`). The extension shows `0.2.0-alpha.1` in Chromium
+and `0.2.0.1` in Firefox, which accepts only dotted numbers.
+
+## Release archives (prepared, not published)
+
+A maintainer can build the same archives a release will contain:
+
+```sh
+just release-native     # dist/passreach-0.2.0-alpha.1-macos-arm64.tar.gz (on a Mac)
+just ext-package        # dist/release/: Chromium and Firefox zips, source zip, notes, SHA256SUMS
+```
+
+Each native archive holds `passreachd`, `passreach`, `passreach-admin`, the
+man page and the shell completions. Check it with
+`shasum -a 256 -c passreach-0.2.0-alpha.1-macos-arm64.tar.gz.sha256`, unpack
+it with `tar xzf …` and put the programs on your `PATH`. The extension zips
+can be loaded like the build output below (Chromium: unpack, then "Load
+unpacked"; Firefox: `about:debugging`, "Load Temporary Add-on", choose the
+zip). Details, the version mapping and the signing steps are in
+[`docs/release.md`](../../release.md).
+
+## Install script (CLI and server)
+
+`tools/release/install.sh` (or `just install`) puts `passreach`,
+`passreachd` and `passreach-admin` into `~/.local/bin`, the man page into
+`~/.local/share/man/man1` and the completions for bash, zsh and fish below
+`~/.local/share`. It needs no root.
+
+```sh
+just install                                   # dist/ archive of this version if present, else a release build
+tools/release/install.sh --archive dist/passreach-0.2.0-alpha.1-macos-arm64.tar.gz
+tools/release/install.sh --from-source         # always build from this checkout
+tools/release/install.sh --prefix /opt/passreach   # another place (absolute path)
+tools/release/install.sh --dry-run             # show the steps, change nothing
+```
+
+- An archive is only installed if the checksum file `<archive>.sha256` lies
+  next to it and matches. There is no option to skip the check. Paths in the
+  archive outside its own top directory are refused.
+- Building from source needs the [requirements](#requirements) for the
+  server and the CLI.
+- If `~/.local/bin` is not on your `PATH`, the script says so and prints the
+  `export` line for your shell profile.
+- The zsh completion is found when `~/.local/share/zsh/site-functions` is in
+  your `fpath`; bash-completion and fish find theirs on their own.
+- Running the script again updates the programs (and restarts the user
+  service, if you set one up); it never touches keys or data.
+
+### The server as a user service
+
+```sh
+tools/release/install.sh --service
+```
+
+also starts `passreachd` on `http://127.0.0.1:8787` under your user: on
+macOS as the launchd agent `org.passreach.passreachd`
+(`~/Library/LaunchAgents/org.passreach.passreachd.plist`), on Linux as the
+systemd user unit `passreachd.service` (`~/.config/systemd/user/`). The
+server keeps its data in `~/.passreach-server` (mode 0700; on macOS the log
+is `passreachd.log` there, on Linux `journalctl --user -u passreachd`) and
+starts with the [seed key](03-server.md#the-seed-key)
+`~/.config/passreachd-seed-key`. The script creates that key once (0600) and
+never overwrites it: **copy it off the machine**; without it the server
+identity is lost. `PASSREACH_SERVER_DATA` and `PASSREACH_SEED_KEY` choose
+other paths.
+
+The service starts without an invitation. To create one for the
+[first account](04-first-account.md), stop the service, create it with
+[`passreach-admin`](03-server.md#managing-invitations-with-passreach-admin)
+(it prints the link once) and start the service again:
+
+```sh
+launchctl bootout gui/$(id -u)/org.passreach.passreachd          # Linux: systemctl --user stop passreachd
+passreach-admin --data ~/.passreach-server invite create --seed-key ~/.config/passreachd-seed-key
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/org.passreach.passreachd.plist   # Linux: systemctl --user start passreachd
+```
+
+For a home server that other devices reach through Tailscale, use the
+system service of [chapter 3](03-server.md#running-as-a-service) instead.
+
+### Uninstall with the script
+
+```sh
+tools/release/install.sh --uninstall
+```
+
+stops and removes the user service and deletes exactly the files listed in
+`~/.local/share/passreach/install-manifest`. The server data, the seed key
+and the CLI data (`~/.passreach`) stay; delete them yourself if you want to
+(securely, if they ever held anything other than test data).
+
+## Homebrew formula (draft, not published)
+
+There is no PassReach tap yet. `packaging/homebrew/passreach.rb` is a draft
+of the formula a release will use. It installs the native archive (programs,
+man page, completions) and offers `brew services start passreach`, with the
+data in `$(brew --prefix)/var/passreach/data` and a seed key created once in
+`$(brew --prefix)/etc/passreach/seed-key`. A maintainer generates it from the
+archives in `dist/`:
+
+```sh
+just release-native
+just release-homebrew                                  # dist/homebrew/passreach.rb with file:// URLs
+just release-homebrew --base-url https://<host>/0.2.0-alpha.1/ --out packaging/homebrew/passreach.rb
+```
+
+The generator re-computes the SHA-256 of every archive and stops if it
+differs from the `.sha256` file. Installing the draft with Homebrew was **not
+tested** (it is only checked with `ruby -c` and the release tests); until a
+tap exists, use the install script.
 
 ## Requirements
 
@@ -174,6 +287,10 @@ cargo build --release -p pr-server -p pr-cli
 PR_DEV_HOSTS=1 just ext-build-alpha   # if you use the extension
 ```
 
+If you installed with the script, run `just install` (or
+`tools/release/install.sh --from-source`) after `git pull` instead of the
+`cargo build` line; it replaces the programs and restarts the user service.
+
 Before you update a server that holds data you care about, read
 [upgrading the server](03-server.md#upgrading). There is no promise yet that
 the data format of the alpha stays readable by later versions.
@@ -181,7 +298,8 @@ the data format of the alpha stays readable by later versions.
 ## Uninstalling
 
 - Remove the extension in `chrome://extensions` or `about:addons`.
-- Delete the binaries you copied.
+- Delete the binaries you copied, or run `tools/release/install.sh --uninstall`
+  if you installed with the [script](#uninstall-with-the-script).
 - Delete the server's data directory and the CLI's data directory
   (default `~/.passreach`). Both hold keys; delete them securely if they
   ever held anything other than test data.

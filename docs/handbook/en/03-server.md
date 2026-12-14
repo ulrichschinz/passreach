@@ -18,7 +18,7 @@ passreachd --data ~/passreach-test/server --new-invite
 Output of a first start (identifiers shortened):
 
 ```
-passreachd 0.0.0
+passreachd 0.2.0-alpha.1
 data       /path/to/passreach-test/server
 base URL   http://127.0.0.1:8787
 server_id  983b8f41…98a63ff

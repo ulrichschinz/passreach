@@ -88,10 +88,13 @@ Chrome/Chromium ab Version 121 und Firefox ab Version 140, wie im Manifest der
 Erweiterung angegeben. Die Alpha wurde in Chromium getestet; Firefox mit dem
 echten Client wurde nicht erneut getestet.
 
-### Warum gibt `passreach version` 0.0.0 aus?
+### Welche Version melden die Programme?
 
-Die Crates haben die Release-Version noch nicht bekommen. Das Release heißt
-0.1.0-alpha.1 ([`CHANGELOG.md`](../../../CHANGELOG.md), Englisch).
+Ab 0.2.0-alpha.1 melden `passreach version`, `passreachd` und die Erweiterung
+die Release-Version selbst (die Alpha 0.1.0-alpha.1 gab noch `0.0.0` aus). In
+Firefox zeigt die Erweiterung `0.2.0.1`: Browser erlauben nur Zahlen mit
+Punkten, deshalb wird eine Vorabversion auf eine vierte Zahl abgebildet
+([Release-Kette](../../release.md#1-one-version), Englisch).
 
 ### Was ist das Demo-Backend (`--fake`)?
 

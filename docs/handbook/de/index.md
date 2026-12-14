@@ -23,7 +23,8 @@ sie, wo sie mehr Details enthalten.
 1. [Einführung](01-introduction.md): was PassReach ist, das Bedrohungsmodell
    in einfachen Worten, was die Alpha kann und was nicht
 2. [Installation](02-installation.md): aus dem Quellcode bauen unter macOS und
-   Linux, Server, CLI und die Erweiterung in Chrome/Chromium und Firefox
+   Linux, das Installationsskript (mit Benutzerdienst), der Homebrew-Entwurf,
+   Server, CLI und die Erweiterung in Chrome/Chromium und Firefox
 3. [Den Server betreiben](03-server.md): Optionen von `passreachd`,
    Datenverzeichnis, Einladungen, Ports, Betrieb als Dienst, Sicherungen,
    Aktualisierung, Ratenbegrenzung

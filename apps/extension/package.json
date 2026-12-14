@@ -1,6 +1,6 @@
 {
   "name": "passreach-extension",
-  "version": "0.0.0",
+  "version": "0.2.0-alpha.1",
   "description": "PassReach browser extension for Chromium and Firefox (pre-alpha shell on the fake client).",
   "private": true,
   "license": "MPL-2.0",

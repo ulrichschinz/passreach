@@ -1140,7 +1140,7 @@ passreach shell
 An interactive session with one client: unlock once, run many commands.
 
 ```
-passreach 0.0.0 shell — `help` lists commands, Tab completes, up/down recalls, `quit` ends.
+passreach 0.2.0-alpha.1 shell — `help` lists commands, Tab completes, up/down recalls, `quit` ends.
 passreach (locked)> unlock
 Master password:
 Unlocked.

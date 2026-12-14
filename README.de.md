@@ -125,7 +125,7 @@ cargo build --release -p pr-server -p pr-cli   # baut passreachd und passreach
 ```
 
 Verwende Release-Builds: Argon2id mit 256 MiB ist im Debug-Build sehr langsam.
-Die Alpha-Programme melden noch Version 0.0.0; das Release heißt 0.1.0-alpha.1.
+Die Programme melden die Workspace-Version (0.2.0-alpha.1); die Release-Kette steht in [docs/release.md](docs/release.md).
 
 ### 2. Server starten
 

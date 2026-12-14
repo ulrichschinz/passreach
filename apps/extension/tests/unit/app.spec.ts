@@ -125,8 +125,16 @@ test("a home seal SVG of another shape is refused, not half drawn", () => {
 });
 
 test.describe("manifests", () => {
-  const chromium = manifest("chromium", "1.2.3") as Record<string, unknown>;
-  const firefox = manifest("firefox", "1.2.3") as Record<string, unknown>;
+  const version = { manifest: "1.2.3.1", name: "1.2.3-alpha.1" };
+  const chromium = manifest("chromium", version) as Record<string, unknown>;
+  const firefox = manifest("firefox", version) as Record<string, unknown>;
+
+  test("E-12: dotted manifest version in both, the SemVer name only in Chromium", () => {
+    expect(chromium["version"]).toBe("1.2.3.1");
+    expect(firefox["version"]).toBe("1.2.3.1");
+    expect(chromium["version_name"]).toBe("1.2.3-alpha.1");
+    expect(firefox).not.toHaveProperty("version_name");
+  });
 
   test("Chromium runs a module service worker, Firefox module background scripts", () => {
     expect(chromium["background"]).toEqual({ service_worker: "background.js", type: "module" });

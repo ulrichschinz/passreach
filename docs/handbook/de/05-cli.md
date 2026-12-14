@@ -1206,7 +1206,7 @@ Eine interaktive Sitzung mit einem einzigen Client: einmal entsperren, viele
 Befehle ausführen.
 
 ```
-passreach 0.0.0 shell — `help` lists commands, Tab completes, up/down recalls, `quit` ends.
+passreach 0.2.0-alpha.1 shell — `help` lists commands, Tab completes, up/down recalls, `quit` ends.
 passreach (locked)> unlock
 Master password:
 Unlocked.
