@@ -62,6 +62,13 @@ Items
   edit <item> [--name N] [--url U]… [--username U] [--password|--generate]
               [--tag T]… [--notes N] [--favorite|--no-favorite]
   rm <item> [--forever [--yes]]   move to the trash (or delete for good)
+  attach ls <item>                list an item's attachments
+  attach add <item> <file> [--name N]
+                                  encrypt and upload a file (at most 100 MiB)
+  attach get <item> <attachment> [--out PATH] [--force]
+                                  download and decrypt (file mode 0600)
+  attach rm <item> <attachment> [--yes]
+                                  remove an attachment from the item
   import --bitwarden <file>       import a Bitwarden JSON export (plain or password-protected)
   import --passreach <file>       import an encrypted PassReach export (PRX1)
   import --csv <file> [--map M]   import a CSV (Bitwarden, Chrome/Edge, Firefox; others with
@@ -136,6 +143,7 @@ fn dispatch(ctx: &mut Ctx<'_>, args: &Args) -> R<bool> {
         "export" => cmd::export(ctx, args)?,
         "edit" => cmd::edit(ctx, args)?,
         "rm" | "remove" | "delete" => cmd::rm(ctx, args)?,
+        "attach" | "attachment" => cmd::attach(ctx, args)?,
         "sync" => cmd::sync(ctx, args)?,
         "generate" | "gen" => cmd::generate(ctx, args)?,
         "demo-info" => demo_info(ctx),
@@ -303,7 +311,7 @@ fn run() -> R<ExitCode> {
     // returned; send it now if the server is reachable, else at the next
     // sync. Never an error: nothing is lost.
     if !opts.use_fake()
-        && matches!(command, "add" | "edit" | "rm" | "import")
+        && matches!(command, "add" | "edit" | "rm" | "import" | "attach")
         && let Err(e) = exec::block_on(client.sync().now())
     {
         eprintln!(

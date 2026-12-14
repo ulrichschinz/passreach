@@ -360,6 +360,23 @@ impl Api {
         body: Option<Vec<u8>>,
         token: Option<[u8; 32]>,
     ) -> Result<Vec<u8>, SyncError> {
+        self.call_raw(method, target, body, token, "application/cbor", false)
+            .await
+    }
+
+    /// One request. `content_type` is sent with a body; `blob_download`
+    /// accepts an unsigned `200`/`206` (only `GET /v1/blobs/{id}`,
+    /// `spec/api.md` §1.3: integrity comes from `H(blob)` in the item).
+    /// Every other response is verified and discarded when unsigned.
+    async fn call_raw(
+        &self,
+        method: &'static str,
+        target: &str,
+        body: Option<Vec<u8>>,
+        token: Option<[u8; 32]>,
+        content_type: &str,
+        blob_download: bool,
+    ) -> Result<Vec<u8>, SyncError> {
         let mut nonce = [0u8; 16];
         pr_crypto::random_bytes(&mut nonce).map_err(|_| SyncError::Transport("rng".into()))?;
         let mut headers = vec![("passreach-nonce".to_owned(), b64url(&nonce))];
@@ -370,7 +387,7 @@ impl Api {
             ));
         }
         if body.is_some() {
-            headers.push(("content-type".to_owned(), "application/cbor".to_owned()));
+            headers.push(("content-type".to_owned(), content_type.to_owned()));
         }
         let body = body.unwrap_or_default();
         let request_body_hash = pr_crypto::h(&body);
@@ -383,6 +400,9 @@ impl Api {
                 body,
             })
             .await?;
+        if blob_download && matches!(resp.status, 200 | 206) {
+            return Ok(resp.body);
+        }
         // Fail closed: nothing of an unverified response is used.
         self.verify_response(
             method,
@@ -582,6 +602,66 @@ impl Api {
     ) -> Result<CommitPushResponse, SyncError> {
         let target = format!("/v1/vaults/{}/commits", hex(vault_id));
         decode(&self.call_auth("POST", &target, Some(encode(req)?)).await?)
+    }
+
+    /// `POST /v1/blobs`: announces a blob of `size` bytes in `vault_id`;
+    /// returns the resume point `chunks_stored` (`spec/api.md` §2.8).
+    pub async fn blob_create(
+        &self,
+        blob_id: &Id16,
+        vault_id: &Id16,
+        size: u64,
+    ) -> Result<u64, SyncError> {
+        let req = pr_format::BlobCreateRequest {
+            blob_id: *blob_id,
+            vault_id: *vault_id,
+            size,
+        };
+        let r: pr_format::BlobCreateResponse = decode(
+            &self
+                .call_auth("POST", "/v1/blobs", Some(encode(&req)?))
+                .await?,
+        )?;
+        Ok(r.chunks_stored)
+    }
+
+    /// `PUT /v1/blobs/{id}/chunks/{n}` with raw bytes.
+    pub async fn blob_chunk(&self, blob_id: &Id16, n: u64, data: Vec<u8>) -> Result<(), SyncError> {
+        let token = self.token.lock().ok().and_then(|t| *t);
+        if token.is_none() {
+            return Err(SyncError::NoSession);
+        }
+        let target = format!("/v1/blobs/{}/chunks/{n}", hex(blob_id));
+        self.call_raw(
+            "PUT",
+            &target,
+            Some(data),
+            token,
+            "application/octet-stream",
+            false,
+        )
+        .await
+        .map(|_| ())
+    }
+
+    /// `POST /v1/blobs/{id}/complete` with the SHA-512 of the whole blob.
+    pub async fn blob_complete(&self, blob_id: &Id16, sha512: [u8; 64]) -> Result<(), SyncError> {
+        let req = pr_format::BlobCompleteRequest { sha512 };
+        let target = format!("/v1/blobs/{}/complete", hex(blob_id));
+        self.call_auth("POST", &target, Some(encode(&req)?))
+            .await
+            .map(|_| ())
+    }
+
+    /// `GET /v1/blobs/{id}`: the whole blob, unsigned (the caller checks
+    /// it against `H(blob)` in the item before using any byte).
+    pub async fn blob_get(&self, blob_id: &Id16) -> Result<Vec<u8>, SyncError> {
+        let token = self.token.lock().ok().and_then(|t| *t);
+        if token.is_none() {
+            return Err(SyncError::NoSession);
+        }
+        let target = format!("/v1/blobs/{}", hex(blob_id));
+        self.call_raw("GET", &target, None, token, "", true).await
     }
 
     /// `POST /v1/pairing` (existing device, authenticated): opens the

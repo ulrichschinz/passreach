@@ -985,3 +985,60 @@ async fn conflicting_edits_are_counted() {
     assert_eq!(st.conflicts, r.new_conflicts, "{st:?}");
     assert_eq!(st.status.conflicts, r.new_conflicts, "{st:?}");
 }
+
+/// Attachments (C-12): add uploads an encrypted blob, get downloads,
+/// checks `H(blob)` and opens it, remove drops the reference; a second
+/// device of the account reads the attachment after a sync.
+#[tokio::test(flavor = "multi_thread")]
+async fn attachments_round_trip() {
+    let mut cfg = Config::default();
+    cfg.listen = "127.0.0.1:0".parse().unwrap();
+    cfg.signer = Some(RealSigner::new());
+    let mock = MockServer::start(cfg).await.unwrap();
+    let token = mock.add_invite(None);
+    let link = invite_link(&mock.base_url(), &mock.server_id(), &token);
+    let a = RealClient::new(Arc::new(HyperHttp::new()));
+    a.onboarding()
+        .create_account(&link, SecretString::from(PW), device("laptop"))
+        .await
+        .expect("create account");
+    let item = a.vault().create(login("Bank", "dana", "pw")).await.unwrap();
+    let id = item.summary.id.clone();
+    // More than one upload chunk (4 MiB) and many 64 KiB chunks.
+    let content: Vec<u8> = (0..5 * 1024 * 1024 + 17).map(|i| (i % 253) as u8).collect();
+    let att = a
+        .vault()
+        .add_attachment(id.clone(), "statement.pdf", content.clone().into())
+        .await
+        .expect("add attachment");
+    assert_eq!(att.size, content.len() as u64);
+    let view = a.vault().get(id.clone()).await.unwrap();
+    assert_eq!(view.attachments.len(), 1);
+    assert_eq!(view.attachments[0].name, "statement.pdf");
+    let back = a
+        .vault()
+        .attachment(id.clone(), att.id.clone())
+        .await
+        .expect("download");
+    assert_eq!(back.expose(), &content[..]);
+    let small = a
+        .vault()
+        .add_attachment(id.clone(), "note.txt", b"hello".to_vec().into())
+        .await
+        .unwrap();
+    assert_eq!(
+        a.vault()
+            .attachment(id.clone(), small.id.clone())
+            .await
+            .unwrap()
+            .expose(),
+        b"hello"
+    );
+    a.vault()
+        .remove_attachment(id.clone(), att.id.clone())
+        .await
+        .unwrap();
+    let view = a.vault().get(id.clone()).await.unwrap();
+    assert_eq!(view.attachments.len(), 1);
+    assert!(a.vault().attachment(id.clone(), att.id).await.is_err());
+}

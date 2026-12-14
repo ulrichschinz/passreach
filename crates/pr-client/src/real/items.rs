@@ -208,7 +208,7 @@ pub(super) fn view(id: &[u8; 16], revision: u64, b: &ItemBody) -> ItemView {
                 replaced_at: h.replaced_at,
             })
             .collect(),
-        attachments: Vec::new(),
+        attachments: super::attach::views(b),
         passkeys: Vec::new(),
         conflicts: Vec::new(),
         sigil_override: None,
@@ -350,7 +350,7 @@ fn search_text(b: &ItemBody) -> String {
     s
 }
 
-fn get_body(r: &Replica, id: &ItemId) -> ClientResult<(u64, ItemBody)> {
+pub(super) fn get_body(r: &Replica, id: &ItemId) -> ClientResult<(u64, ItemBody)> {
     let key = id.to_bytes();
     let body = r
         .current(&key)
@@ -627,19 +627,20 @@ impl crate::Vault for RealClient {
 
     fn add_attachment(
         &self,
-        _id: ItemId,
-        _name: &str,
-        _content: SecretBytes,
+        id: ItemId,
+        name: &str,
+        content: SecretBytes,
     ) -> ApiFuture<'_, AttachmentView> {
-        unsup("attachments")
+        let name = name.to_owned();
+        Box::pin(async move { self.add_attachment_impl(id, name, content).await })
     }
 
-    fn attachment(&self, _id: ItemId, _attachment: AttachmentId) -> ApiFuture<'_, SecretBytes> {
-        unsup("attachments")
+    fn attachment(&self, id: ItemId, attachment: AttachmentId) -> ApiFuture<'_, SecretBytes> {
+        Box::pin(async move { self.attachment_impl(id, attachment).await })
     }
 
-    fn remove_attachment(&self, _id: ItemId, _attachment: AttachmentId) -> ApiFuture<'_, ()> {
-        unsup("attachments")
+    fn remove_attachment(&self, id: ItemId, attachment: AttachmentId) -> ApiFuture<'_, ()> {
+        Box::pin(async move { self.remove_attachment_impl(id, attachment).await })
     }
 }
 

@@ -1713,3 +1713,140 @@ fn import_passreach(ctx: &mut Ctx<'_>, path: &str) -> R<()> {
     }
     Ok(())
 }
+
+/// `attach ls|add|get|rm` (C-12): encrypted file attachments of an item.
+pub fn attach(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
+    const USAGE: &str = "usage: passreach attach ls <item>\n       passreach attach add <item> <file> [--name N]\n       passreach attach get <item> <attachment> [--out PATH] [--force]\n       passreach attach rm <item> <attachment> [--yes]";
+    args.allow(&["force", "yes"], &["name", "out"])?;
+    let sub = args.arg(0).ok_or(USAGE)?;
+    let item = args.arg(1).ok_or(USAGE)?.to_owned();
+    ensure_unlocked(ctx)?;
+    let id = resolve(ctx, &item, ListView::All)?;
+    let view = api(ctx.client.vault().get(id.clone()))?;
+    let pick = |q: &str| -> R<pr_client::AttachmentView> {
+        let lower = q.to_lowercase();
+        let hits: Vec<_> = view
+            .attachments
+            .iter()
+            .filter(|a| {
+                a.name.to_lowercase() == lower
+                    || (q.len() >= 4 && a.id.to_string().starts_with(&lower))
+            })
+            .collect();
+        match hits.as_slice() {
+            [one] => Ok((*one).clone()),
+            [] => Err(format!(
+                "no attachment \"{q}\" on \"{}\"",
+                view.summary.name
+            )),
+            _ => Err(format!("\"{q}\" names several attachments; use the id")),
+        }
+    };
+    match sub {
+        "ls" | "list" => {
+            if view.attachments.is_empty() {
+                say!(ctx, "\"{}\" has no attachments.", view.summary.name);
+            }
+            for a in &view.attachments {
+                say!(
+                    ctx,
+                    "{}  {:>10}  {}",
+                    a.id.to_string().get(..8).unwrap_or_default(),
+                    a.size,
+                    a.name
+                );
+            }
+            Ok(())
+        }
+        "add" => {
+            let path = args.arg(2).ok_or(USAGE)?;
+            let meta = std::fs::metadata(path).map_err(io_err)?;
+            if meta.len() > 100 * 1024 * 1024 {
+                return Err("an attachment is at most 100 MiB".to_owned());
+            }
+            let data = zeroize::Zeroizing::new(std::fs::read(path).map_err(io_err)?);
+            let name = match args.value("name") {
+                Some(n) => n.to_owned(),
+                None => std::path::Path::new(path)
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .ok_or("the file has no usable name; give --name")?
+                    .to_owned(),
+            };
+            let a = api(ctx.client.vault().add_attachment(
+                id,
+                &name,
+                pr_client::SecretBytes::new(data.to_vec()),
+            ))?;
+            say!(
+                ctx,
+                "Attached \"{}\" ({} bytes, encrypted) to \"{}\".",
+                a.name,
+                a.size,
+                view.summary.name
+            );
+            Ok(())
+        }
+        "get" => {
+            let a = pick(args.arg(2).ok_or(USAGE)?)?;
+            let out = match args.value("out") {
+                Some(o) => std::path::PathBuf::from(o),
+                None => {
+                    // Only the last path part of the stored name.
+                    let base = std::path::Path::new(&a.name)
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .filter(|n| !n.starts_with('.') && *n != "..")
+                        .unwrap_or("attachment.bin");
+                    std::path::PathBuf::from(base)
+                }
+            };
+            let content = api(ctx.client.vault().attachment(id, a.id.clone()))?;
+            write_private(&out, content.expose(), args.flag("force"))?;
+            say!(ctx, "Saved \"{}\" to {}.", a.name, out.display());
+            Ok(())
+        }
+        "rm" | "remove" => {
+            let a = pick(args.arg(2).ok_or(USAGE)?)?;
+            if !args.flag("yes")
+                && !term::confirm(
+                    &format!("Remove \"{}\" from \"{}\"?", a.name, view.summary.name),
+                    false,
+                )
+                .map_err(io_err)?
+            {
+                return Err("aborted".to_owned());
+            }
+            api(ctx.client.vault().remove_attachment(id, a.id))?;
+            say!(ctx, "Removed \"{}\".", a.name);
+            Ok(())
+        }
+        _ => Err(USAGE.to_owned()),
+    }
+}
+
+/// Writes a decrypted file readable only by the user; never replaces an
+/// existing file unless `force`.
+fn write_private(path: &std::path::Path, data: &[u8], force: bool) -> R<()> {
+    use std::io::Write as _;
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true);
+    if force {
+        o.create(true).truncate(true);
+    } else {
+        o.create_new(true);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        o.mode(0o600);
+    }
+    let mut f = o.open(path).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::AlreadyExists {
+            format!("{} exists; give --out or --force", path.display())
+        } else {
+            io_err(e)
+        }
+    })?;
+    f.write_all(data).map_err(io_err)
+}
