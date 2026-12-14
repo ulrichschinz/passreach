@@ -12,7 +12,7 @@ publish.workspace = true
 
 [features]
 # The shared test suite (`pr_store::suite`, ADR 0644). Test tooling only:
-# the native tests use it, later the browser harness.
+# the native tests and the browser harness (crates/pr-store/browser) use it.
 suite = []
 # Test-only fault injection for the kill tests (ADR 0643): the SQLite store
 # can abort the process after a chosen write step, the IndexedDB store can
@@ -27,6 +27,24 @@ workspace = true
 # (Linux, macOS, Windows, later Android) runs the same version.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 rusqlite.workspace = true
+
+# IndexedDB in the browser (ADR 0642).
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys.workspace = true
+wasm-bindgen.workspace = true
+wasm-bindgen-futures.workspace = true
+web-sys = { workspace = true, features = [
+    "DomException",
+    "DomStringList",
+    "IdbDatabase",
+    "IdbFactory",
+    "IdbKeyRange",
+    "IdbObjectStore",
+    "IdbOpenDbRequest",
+    "IdbRequest",
+    "IdbTransaction",
+    "IdbTransactionMode",
+] }
 
 [dev-dependencies]
 proptest.workspace = true

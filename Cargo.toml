@@ -7,6 +7,7 @@ members = [
     "crates/*",
     "crates/pr-crypto/kat",
     "crates/pr-crypto/kdf-wasm",
+    "crates/pr-store/browser",
     "tools/mock-server",
     "tools/evil-server",
     "tools/vectors",
@@ -98,8 +99,11 @@ tsify = { version = "=0.5.8", default-features = false, features = ["js"] }
 
 # --- pr-store (work package C-05; ADRs 0640-0659) ------------------------------
 # SQLite for the native local store (ADR 0641): the bundled amalgamation, no
-# default features (no statement cache crate, no wasm VFS).
+# default features (no statement cache crate, no wasm VFS). IndexedDB in the
+# browser through web-sys (ADR 0642), the same release as js-sys; the crate
+# names the IndexedDB features it needs.
 rusqlite = { version = "=0.44.0", default-features = false, features = ["bundled"] }
+web-sys = { version = "=0.3.107", default-features = false, features = ["std"] }
 
 # HTTP stack of the mock server and the contract-test client (F-05, ADR 0507).
 # axum without its default features: no JSON, forms or query parsing; bodies

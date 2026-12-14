@@ -26,6 +26,9 @@ dependency-criteria = { toml = "safe-to-run" }
 [policy.pr-mock-server]
 criteria = "safe-to-run"
 
+[policy.pr-store-browser]
+criteria = "safe-to-run"
+
 [[exemptions.aead]]
 version = "0.6.1"
 criteria = "safe-to-deploy"
@@ -1017,6 +1020,11 @@ notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the R
 version = "0.2.130"
 criteria = "safe-to-deploy"
 notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3. Also (F-04 pr-client/pr-wasm): Shared constants of wasm-bindgen. WASM boundary of pr-client/pr-wasm (ADR 0575); only built with pr-client's wasm feature and in pr-wasm."
+
+[[exemptions.web-sys]]
+version = "0.3.107"
+criteria = "safe-to-deploy"
+notes = "Generated Web API bindings (wasm-bindgen project, same release as js-sys 0.3.107) for the IndexedDB store of pr-store (C-05, ADR 0642), wasm32 only; pr-store enables only the IndexedDB, DomException and DomStringList features. Exempted without review. To be reviewed with the supply-chain pass before G3."
 
 [[exemptions.windows-link]]
 version = "0.2.1"

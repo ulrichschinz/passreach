@@ -46,7 +46,9 @@ jobs:
       - run: just test
       - run: just contract-selfcheck
       - run: just coverage
-      # pr-store (C-05): 50 000 records load in under a second (ADR 0645).
+      # pr-store (C-05): test-only features stay out of production; 50 000
+      # records load in under a second (ADR 0643, 0645).
+      - run: just store-feature-gate
       - run: just store-load
 
   supply-chain:
@@ -67,7 +69,7 @@ jobs:
       - run: just vet
 
   wasm:
-    name: WASM build (no fake in release), smoke test, example page, test vectors (native, Node, Chromium, Firefox)
+    name: WASM build (no fake in release), smoke test, example page, test vectors (native, Node, Chromium, Firefox), IndexedDB store
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -93,6 +95,8 @@ jobs:
         run: npx playwright install-deps chromium firefox
       - run: just wasm-example
       - run: just vectors
+      # pr-store's IndexedDB store: shared suite, abort and kill tests (ADR 0643, 0644).
+      - run: just store-browser
 
   crypto:
     name: pr-crypto gates (SIMD, feature, differential, timing, fuzz)

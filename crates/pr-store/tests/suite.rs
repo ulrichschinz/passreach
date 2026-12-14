@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! The shared suite (ADR 0644) natively: against `SqliteStore` and against
-//! the in-memory model.
+//! the in-memory model. The browser run is `just store-browser`.
 
 #![allow(
     clippy::unwrap_used,

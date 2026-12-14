@@ -47,6 +47,8 @@
 
 mod error;
 mod future;
+#[cfg(target_arch = "wasm32")]
+mod idb;
 mod memory;
 mod prefix;
 #[cfg(not(target_arch = "wasm32"))]
@@ -56,6 +58,8 @@ pub mod suite;
 
 pub use error::StoreError;
 pub use future::{BoxFuture, MaybeSend, MaybeSync};
+#[cfg(target_arch = "wasm32")]
+pub use idb::IdbStore;
 pub use memory::MemoryStore;
 pub use prefix::prefix_end;
 #[cfg(not(target_arch = "wasm32"))]

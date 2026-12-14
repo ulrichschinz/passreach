@@ -291,10 +291,24 @@ crypto-fuzz seconds="300":
 
 # --- pr-store gates (C-05) ------------------------------------------------------
 
+# The IndexedDB store in headless Chromium and Firefox (ADR 0643, 0644): the
+# shared suite, transaction-abort tests, the load measurement and the kill
+# test (SIGKILL of the browser while it commits); reports in
+# target/pr-store-browser/. PR_STORE_PORT picks the local port (default: any).
+store-browser: ext-browsers
+    cargo build -p pr-store-browser --target wasm32-unknown-unknown --release --locked
+    rm -rf target/pr-store-browser/pkg
+    wasm-bindgen --target web --out-dir target/pr-store-browser/pkg target/wasm32-unknown-unknown/release/pr_store_browser.wasm
+    node crates/pr-store/browser/run/browser.mjs target/pr-store-browser/pkg target/pr-store-browser chromium firefox
+
 # C-05 acceptance, optimised: 50 000 records load natively in under a
 # second (ADR 0645); prints the measurements.
 store-load:
     cargo test --release -p pr-store --features suite --locked --test load -- --nocapture
+
+# No production crate enables pr-store's test-only features (ADR 0643).
+store-feature-gate:
+    crates/pr-store/tools/check-features.sh
 
 # --- Extension -----------------------------------------------------------------
 
@@ -416,5 +430,5 @@ fuzz-short:
 # --- Everything CI runs -------------------------------------------------------------
 
 # Run every check CI runs. The fast repository checks come first.
-ci: reuse lint-config no-heldback npm-pins i18n design-check design-lint fmt-check lint test contract-selfcheck deny audit vet coverage simd-gate crypto-feature-gate crypto-diff crypto-timing crypto-fuzz store-load wasm wasm-smoke wasm-example vectors ext-build ext-lint ext-typecheck ext-audit webext-audit ext-test
+ci: reuse lint-config no-heldback npm-pins i18n design-check design-lint fmt-check lint test contract-selfcheck deny audit vet coverage simd-gate crypto-feature-gate crypto-diff crypto-timing crypto-fuzz store-feature-gate store-load store-browser wasm wasm-smoke wasm-example vectors ext-build ext-lint ext-typecheck ext-audit webext-audit ext-test
     @echo "ci: all checks passed."

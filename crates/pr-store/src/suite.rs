@@ -5,8 +5,9 @@
 //! (ADR 0644).
 //!
 //! The same cases run natively against [`SqliteStore`](crate::SqliteStore)
-//! and [`MemoryStore`] (`tests/suite.rs`); the IndexedDB store will run
-//! them in browsers. A case gets a [`Harness`] that opens fresh stores and
+//! and [`MemoryStore`] (`tests/suite.rs`) and in headless Chromium and
+//! Firefox against `IdbStore` (`crates/pr-store/browser`, `just
+//! store-browser`). A case gets a [`Harness`] that opens fresh stores and
 //! reopens them, and returns `Err` with a message instead of panicking, so
 //! the browser run can report every case.
 //!
