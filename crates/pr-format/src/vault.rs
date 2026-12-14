@@ -9,7 +9,7 @@ use crate::cbor::{Reader, Writer};
 use crate::codec::{List, Nullable, Schema, Signed, U32, UintIn};
 use crate::common::{ChainSeqAny, Hash32, Id16, Revision, SealedBody, SealedKey};
 use crate::error::{DecodeError, Rule};
-use crate::limits::{MAX_OPS, MIN_BODY_CT};
+use crate::limits::{MAX_OPS, MAX_VAULT_ITEMS, MIN_BODY_CT};
 use alloc::vec::Vec;
 
 /// `record-kind = 0 / 1`.
@@ -189,10 +189,21 @@ pub type SignedCommit = Signed<Commit>;
 pub struct StateList(pub Vec<CommitOp>);
 
 impl Schema for StateList {
-    /// No item count limit per vault in the spec (ADR 0522).
-    const MAX: usize = crate::codec::UNBOUNDED;
+    /// At most 100 000 entries, the item limit per vault of `protocol.md`
+    /// §2.4 (SCR-08, ADR 0522).
+    const MAX: usize = crate::codec::repeated(MAX_VAULT_ITEMS, <CommitOp as Schema>::MAX);
     fn read(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
-        let ops = Vec::<CommitOp>::read(r)?;
+        // The item limit is a size limit of `protocol.md` §2.4, not a CDDL
+        // count, so a longer list is `TooLarge` (the server's `413
+        // TooLarge` for a commit beyond it), checked before any element.
+        let n = r.array()?;
+        if n > MAX_VAULT_ITEMS as u64 {
+            return Err(DecodeError::TooLarge);
+        }
+        let mut ops = Vec::with_capacity(crate::codec::prealloc(n));
+        for _ in 0..n {
+            ops.push(CommitOp::read(r)?);
+        }
         if strictly_ascending(ops.iter().map(|o| o.item_id)) {
             Ok(Self(ops))
         } else {

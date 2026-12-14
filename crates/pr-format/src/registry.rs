@@ -13,7 +13,7 @@ use crate::error::{DecodeError, EncodeError};
 use crate::item::*;
 use crate::limits::{
     MAX_COMMIT_BYTES, MAX_ITEM_BODY_BYTES, MAX_LOCAL_SEALED_BYTES, MAX_MESSAGE_BYTES,
-    MAX_RECORD_BYTES, MAX_REKEY_PENDING_BYTES, MAX_REQUEST_BYTES,
+    MAX_PAGE_RESPONSE_BYTES, MAX_RECORD_BYTES, MAX_REKEY_PENDING_BYTES, MAX_REQUEST_BYTES,
 };
 use crate::local::*;
 use crate::pairing::*;
@@ -41,6 +41,7 @@ fn run<T: Wire>(bytes: &[u8]) -> Roundtrip {
 const MSG: usize = MAX_MESSAGE_BYTES;
 const REQ: usize = MAX_REQUEST_BYTES;
 const ITEM: usize = MAX_ITEM_BODY_BYTES;
+const PAGE: usize = MAX_PAGE_RESPONSE_BYTES;
 
 wire! {
     // 00-common
@@ -170,8 +171,8 @@ wire! {
     DeviceInfo => MSG,
     DevicesResponse => MSG,
     CreateVaultRequest => REQ,
-    CommitsResponse => MSG,
-    SnapshotResponse => MSG,
+    CommitsResponse => PAGE,
+    SnapshotResponse => PAGE,
     CommitPushRequest => REQ,
     CommitPushResponse => MSG,
     RecordResponse => MSG,
