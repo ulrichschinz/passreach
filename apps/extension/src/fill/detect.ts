@@ -1,0 +1,273 @@
+// SPDX-FileCopyrightText: PassReach contributors
+// SPDX-License-Identifier: MPL-2.0
+
+// Login-form detection and filling for the content script (E-05, sprint
+// cut). Self-contained (no imports), so tests can load it into a page as
+// it is. Scope: simple login forms (one username/email field and one
+// password field) and the steps of a two-step login (only the username or
+// only the password visible). Only visible, enabled, editable fields of
+// the frame the script runs in are considered; hidden fields are never
+// filled (a page could otherwise collect values the user never sees).
+
+export interface LoginFields {
+  username: HTMLInputElement | undefined;
+  password: HTMLInputElement | undefined;
+}
+
+const TEXTLIKE = new Set(["text", "email", "tel", ""]);
+const USER_HINT = /user|e-?mail|login|account|konto|benutzer|kennung|anmelde|nutzer|identifier|\bid\b|kunden/i;
+const NOT_USER_HINT = /search|suche|query|\bq\b|otp|one-?time|code|tan\b|captcha|coupon|gutschein|plz|zip|phone-?verif|vorname|nachname|first|last|name-?given|family|street|strasse|city|stadt/i;
+const NEW_PW_HINT = /new|neu|confirm|repeat|wiederhol|bestätig|again|register|signup|create/i;
+const CURRENT_PW_HINT = /\bold|^old|alt(es)?\b|bisher|current|aktuell|\bcur|existing|derzeit/i;
+
+/** Whether the user can see and edit this input. */
+export function usable(el: HTMLInputElement): boolean {
+  if (el.disabled || el.readOnly) return false;
+  if (el.type === "hidden") return false;
+  if (el.getClientRects().length === 0) return false;
+  const r = el.getBoundingClientRect();
+  if (r.width < 2 || r.height < 2) return false;
+  // Walk up: visibility/opacity tricks on any ancestor hide the field.
+  for (let n: Element | null = el; n !== null; n = n.parentElement) {
+    const cs = getComputedStyle(n);
+    if (cs.visibility === "hidden" || cs.visibility === "collapse" || cs.display === "none") return false;
+    if (Number(cs.opacity) < 0.1) return false;
+  }
+  // Off-screen (moved far outside the document).
+  if (r.right < -1000 || r.bottom < -1000) return false;
+  // Clipped away by an ancestor with overflow other than visible.
+  for (let n = el.parentElement; n !== null; n = n.parentElement) {
+    const cs = getComputedStyle(n);
+    if (cs.overflowX === "visible" && cs.overflowY === "visible") continue;
+    const b = n.getBoundingClientRect();
+    const w = Math.min(r.right, b.right) - Math.max(r.left, b.left);
+    const h = Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top);
+    if (w < 2 || h < 2) return false;
+  }
+  // Covered (an overlay, a modal dialog or popover in the top layer): the
+  // point in the middle of the field must hit the field. Only checkable
+  // inside the viewport; a field scrolled out of view counts as visible.
+  const x = r.left + r.width / 2;
+  const y = r.top + r.height / 2;
+  const view = el.ownerDocument.defaultView;
+  if (view !== null && x >= 0 && y >= 0 && x < view.innerWidth && y < view.innerHeight) {
+    const hit = el.ownerDocument.elementFromPoint(x, y);
+    if (hit !== null && hit !== el && !el.contains(hit)) {
+      // A label drawn over its own field (floating labels) is fine.
+      const labels = el.labels === null ? [] : Array.from(el.labels);
+      if (!labels.some((l) => l === hit || l.contains(hit))) return false;
+    }
+  }
+  return true;
+}
+
+// Prototype accessors: a page can shadow form properties by naming fields
+// "querySelectorAll", "elements" … (DOM clobbering).
+// eslint-disable-next-line @typescript-eslint/unbound-method, @typescript-eslint/no-deprecated -- called through Reflect.apply with the right `this`; the deprecation is one overload
+const protoQueryAll = Document.prototype.querySelectorAll;
+// eslint-disable-next-line @typescript-eslint/unbound-method, @typescript-eslint/no-deprecated -- as above
+const elementQueryAll = Element.prototype.querySelectorAll;
+// eslint-disable-next-line @typescript-eslint/unbound-method -- as above
+const elementGetAttribute = Element.prototype.getAttribute;
+// eslint-disable-next-line @typescript-eslint/unbound-method -- as above
+const elementClosest = Element.prototype.closest;
+const formOf = (el: HTMLInputElement): HTMLFormElement | null =>
+  (Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "form")?.get?.call(el) as HTMLFormElement | null | undefined) ?? null;
+
+function hints(el: HTMLInputElement): string {
+  const label = el.labels !== null ? Array.from(el.labels, (l) => l.textContent).join(" ") : "";
+  return [el.name, el.id, el.getAttribute("placeholder") ?? "", el.getAttribute("aria-label") ?? "", label].join(" ");
+}
+
+function autocompleteTokens(el: HTMLInputElement): string[] {
+  return (el.getAttribute("autocomplete") ?? "").toLowerCase().split(/\s+/).filter((t) => t !== "");
+}
+
+function isOneTimeCode(el: HTMLInputElement): boolean {
+  return autocompleteTokens(el).includes("one-time-code");
+}
+
+function isPasswordField(el: HTMLInputElement): boolean {
+  if (el.type !== "password" || /cvv|cvc|\btan\b/i.test(`${el.name} ${el.id}`)) return false;
+  // A one-time code in a password box is short; pages also misuse the
+  // token on real password fields, so the token alone does not exclude.
+  if (isOneTimeCode(el) && el.maxLength > 0 && el.maxLength <= 8) return false;
+  return true;
+}
+
+function pwHints(el: HTMLInputElement): string {
+  return hints(el);
+}
+
+function isNewPassword(el: HTMLInputElement): boolean {
+  // What the field says it asks for beats the autocomplete token, which
+  // pages get wrong (old and new swapped) more often than their labels.
+  const h = pwHints(el);
+  if (CURRENT_PW_HINT.test(h)) return false;
+  if (NEW_PW_HINT.test(h)) return true;
+  const ac = autocompleteTokens(el);
+  if (ac.includes("current-password")) return false;
+  return ac.includes("new-password");
+}
+
+function userScore(el: HTMLInputElement): number {
+  if (!TEXTLIKE.has(el.type)) return -1;
+  if (isOneTimeCode(el)) return -1;
+  const ac = autocompleteTokens(el);
+  if (ac.includes("off") && ac.length > 1) return -1;
+  if (ac.includes("username")) return 10;
+  if (ac.includes("email")) return 8;
+  if (ac.some((t) => t.startsWith("cc-") || t === "one-time-code" || t.startsWith("address") || t === "postal-code" || t === "given-name" || t === "family-name" || t === "name")) return -1;
+  const h = hints(el);
+  if (el.type === "search" || NOT_USER_HINT.test(`${el.name} ${el.id}`)) return -1;
+  if (el.type === "email") return 7;
+  if (USER_HINT.test(h)) return 5;
+  return 1;
+}
+
+function queryAll(root: Document | Element, selector: string): Element[] {
+  return Array.from((root instanceof Document ? Reflect.apply(protoQueryAll, root, [selector]) : Reflect.apply(elementQueryAll, root, [selector])) as NodeListOf<Element>);
+}
+
+function inputsOf(root: Document | HTMLFormElement): HTMLInputElement[] {
+  return queryAll(root, "input").filter((e): e is HTMLInputElement => e instanceof HTMLInputElement).filter(usable);
+}
+
+/** The username field that belongs to `password`: the best candidate before it in its form (or the document). */
+function usernameFor(password: HTMLInputElement, doc: Document): HTMLInputElement | undefined {
+  const scope = formOf(password) ?? doc;
+  const all = inputsOf(scope);
+  const at = all.indexOf(password);
+  const before = at < 0 ? all : all.slice(0, at);
+  let best: HTMLInputElement | undefined;
+  let bestScore = 0;
+  // Nearest preceding candidate wins on equal score.
+  for (const el of before) {
+    const s = userScore(el);
+    if (s > 0 && s >= bestScore) {
+      best = el;
+      bestScore = s;
+    }
+  }
+  return best;
+}
+
+const LOGIN_WORDS = /anmeld|einlogg|login|log in|sign in|signin|weiter|next|continue|fortfahren/i;
+const NOT_LOGIN_WORDS = /newsletter|abonn|subscribe|such|search|gutschein|coupon|kontakt|contact|registrier|sign up|signup|konto anlegen|create account/i;
+
+/**
+ * Step one of a two-step login: a form with exactly one text field, no
+ * other text-like field (a PIN shown as masked text would be one), and
+ * words of a login on it, none of a newsletter, search or sign-up.
+ */
+function loginStep(form: HTMLFormElement): boolean {
+  const fields = inputsOf(form).filter((x) => x.type !== "checkbox" && x.type !== "radio" && x.type !== "submit" && x.type !== "button" && x.type !== "image" && x.type !== "reset");
+  if (fields.length !== 1) return false;
+  const text = formWords(form);
+  return LOGIN_WORDS.test(text) && !NOT_LOGIN_WORDS.test(text);
+}
+
+/** What a form says about itself: its attributes, buttons, labels and nearest heading; links ("Create account") do not count. */
+function formWords(scope: HTMLFormElement | Document): string {
+  const parts = Array.from(queryAll(scope, "button, input[type=submit], label, legend"), (n) => (n instanceof HTMLInputElement ? n.value : n.textContent));
+  if (scope instanceof Document) return `${parts.join(" ")} ${scope.querySelector("h1, h2")?.textContent ?? ""} ${scope.title}`;
+  const attrs = ["action", "id", "name", "aria-label"].map((a) => Reflect.apply(elementGetAttribute, scope, [a]) ?? "");
+  const box = Reflect.apply(elementClosest, scope, ["section, main, article, div"]) as Element | null;
+  const heading = box?.querySelector("h1, h2, h3")?.textContent ?? "";
+  return `${attrs.join(" ")} ${parts.join(" ")} ${heading}`;
+}
+
+const STRONG_LOGIN_WORDS = /anmelden|einlogg|\blog ?in\b|sign ?in/i;
+const SIGNUP_WORDS = /registrier|sign ?up|konto anlegen|konto erstellen|create (an |your )?account|\bjoin\b|beitreten|mitglied werden/i;
+
+/** Finds the login fields of a document. */
+export function detect(doc: Document): LoginFields {
+  const visible = inputsOf(doc);
+  const passwords = visible.filter(isPasswordField);
+  if (passwords.length > 0) {
+    // Prefer a current-password field; a form with only new-password
+    // fields (sign-up) still gets the first one, the user asked to fill.
+    // Only new-password fields: a sign-up form. Not a login; filling
+    // there is the generator's job (later package).
+    const current = passwords.filter((p) => !isNewPassword(p));
+    const password = current[0];
+    if (password === undefined) return { username: undefined, password: undefined };
+    const scope = formOf(password) ?? doc;
+    const words = formWords(scope);
+    if (SIGNUP_WORDS.test(words) && !STRONG_LOGIN_WORDS.test(words)) return { username: undefined, password: undefined };
+    // Several password fields in the form: a change-password or profile
+    // form. Only the current password is filled, never a name field there.
+    const siblings = passwords.filter((p) => formOf(p) === formOf(password));
+    return { username: siblings.length > 1 ? undefined : usernameFor(password, doc), password };
+  }
+  // Step one of a two-step login: one username-like field, no password.
+  let best: HTMLInputElement | undefined;
+  let bestScore = 4; // needs a real hint (username/email), not just "a text field"
+  for (const el of visible) {
+    const s = userScore(el);
+    // Without a password field only a field that says it is the username,
+    // or the single text field of its form (step one of a two-step login),
+    // is taken: a newsletter or billing e-mail field is no login.
+    const form = formOf(el);
+    if (form === null || !loginStep(form)) continue;
+    if (s > bestScore) {
+      best = el;
+      bestScore = s;
+    }
+  }
+  return { username: best, password: undefined };
+}
+
+/** Writes a value the way a typing user would, so framework-bound inputs notice it. */
+export function setValue(el: HTMLInputElement, value: string): void {
+  el.focus();
+  // The prototype's setter, not the element's own: a framework (React)
+  // that shadows `value` on the element would otherwise miss the change.
+  const descriptor = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+  // eslint-disable-next-line @typescript-eslint/unbound-method -- applied with the element as `this`
+  if (descriptor?.set !== undefined) Reflect.apply(descriptor.set, el, [value]);
+  else el.value = value;
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+  el.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+/** Detects and fills; returns which fields were written. */
+export function fillDocument(doc: Document, username: string | undefined, password: string | undefined): { username: boolean; password: boolean } {
+  const f = detect(doc);
+  const out = { username: false, password: false };
+  if (f.username !== undefined && username !== undefined && username !== "") {
+    setValue(f.username, username);
+    out.username = true;
+  }
+  if (f.password !== undefined && password !== undefined && password !== "") {
+    setValue(f.password, password);
+    out.password = true;
+    guardType(f.password, f.username);
+  }
+  return out;
+}
+
+/**
+ * A page that turns the filled password field into a text field (or
+ * another type) after the fill would show or read the password as text
+ * (ADR 0207: a password goes only into type=password). For 10 s after a
+ * fill, such a change clears the filled values again.
+ */
+function guardType(password: HTMLInputElement, username: HTMLInputElement | undefined): void {
+  const clear = () => {
+    setValue(password, "");
+    if (username !== undefined) setValue(username, "");
+  };
+  const check = () => {
+    if (password.type !== "password") {
+      clear();
+      observer.disconnect();
+    }
+  };
+  const observer = new MutationObserver(check);
+  observer.observe(password, { attributes: true, attributeFilter: ["type"] });
+  setTimeout(() => {
+    observer.disconnect();
+  }, 10_000);
+  check();
+}

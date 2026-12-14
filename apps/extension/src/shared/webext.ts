@@ -61,6 +61,10 @@ export interface WebExt {
   tabs: {
     query(info: { active?: boolean; lastFocusedWindow?: boolean; currentWindow?: boolean }): Promise<Tab[]>;
     create(info: { url: string; active?: boolean }): Promise<Tab>;
+    sendMessage(tabId: number, message: unknown, options?: { frameId?: number }): Promise<unknown>;
+  };
+  scripting?: {
+    executeScript(injection: { target: { tabId: number; frameIds?: number[] }; files: string[] }): Promise<unknown[]>;
   };
   storage: { local: StorageArea; session: StorageArea };
   /** The toolbar button (both browsers in Manifest V3). */
@@ -72,6 +76,7 @@ export interface WebExt {
     setTitle(details: { title: string }): Promise<void>;
   };
   commands?: {
+    onCommand: { addListener(cb: (command: string, tab?: Tab) => void): void };
     getAll(): Promise<{ name?: string; shortcut?: string }[]>;
     /** Firefox 137+: opens the add-on shortcut settings. */
     openShortcutSettings?(): Promise<void>;

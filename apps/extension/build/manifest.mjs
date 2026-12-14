@@ -29,7 +29,7 @@ export const CSP = [
 ].join("; ");
 
 /** Permissions both browsers get. No host permissions at install. */
-const PERMISSIONS = ["storage", "activeTab"];
+const PERMISSIONS = ["storage", "activeTab", "scripting"];
 /**
  * The server's origin, asked for at sign-in (E-01 sprint) so the
  * background may reach the user's own server: any https origin, and plain
@@ -64,6 +64,9 @@ export function manifest(browser, version) {
     // browser may refuse a taken shortcut; the setup says so (07 §4.1).
     commands: {
       _execute_action: { suggested_key: { default: "Ctrl+Shift+L", mac: "Command+Shift+L" } },
+      // E-05 sprint cut: fill the page's first Match. No default key, since
+      // Ctrl+Shift+L already opens the popup; the user may assign one.
+      "fill-login": { description: "Fill the login for this page" },
     },
     content_security_policy: { extension_pages: CSP },
     optional_host_permissions: OPTIONAL_HOSTS,
@@ -72,6 +75,8 @@ export function manifest(browser, version) {
     ...(process.env["PR_DEV_HOSTS"] === "1" ? { host_permissions: ["http://127.0.0.1/*"] } : {}),
     // No content scripts, no web-accessible resources, no external
     // messaging in E-00: nothing outside the extension can reach it.
+    // E-05 sprint cut: the fill content script (fill.js) is injected on
+    // demand through activeTab + scripting, never declared for all pages.
   };
   if (browser === "chromium") {
     return {

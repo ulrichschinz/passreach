@@ -150,7 +150,8 @@ test.describe("manifests", () => {
       // The server's origin is asked for at sign-in (E-01 sprint), never at install.
       expect(m["optional_host_permissions"]).toEqual(["https://*/*", "http://localhost/*", "http://127.0.0.1/*"]);
       expect(m["permissions"]).toEqual(expect.arrayContaining(["storage", "activeTab"]));
-      expect((m["permissions"] as string[]).filter((p) => !["storage", "activeTab", "sidePanel"].includes(p))).toEqual([]);
+      // E-05 sprint cut: "scripting" injects fill.js on demand (with activeTab), still no host permissions.
+      expect((m["permissions"] as string[]).filter((p) => !["storage", "activeTab", "scripting", "sidePanel"].includes(p))).toEqual([]);
     }
   });
 });

@@ -134,6 +134,48 @@ export interface ShownHealth {
 /** The revoke outcome with the logins to change shown as list rows (07 §4.6). */
 export type ShownRevokeOutcome = Omit<RevokeOutcome, "changePasswords"> & { changePasswords: ShownItem[] };
 
+// --- Basic fill (E-05 sprint cut, branch sprint-fill) --------------------------
+// The popup asks the background to fill an item into the active tab
+// ("fill.item"); the keyboard command does the same for the page's first
+// Match. The background checks the level (spec/protocol.md §13), injects
+// the content script (fill.js) into the tab's top frame only and sends it
+// one FillCommand. Nothing reaches a page before the user chose to fill
+// (SCR-04: the page never sees vault content otherwise).
+
+/** What the user confirmed in the popup: nothing (a Match), a Related or an Unrelated fill. */
+export type FillConfirm = "none" | "related" | "unrelated";
+
+/**
+ * `filled`: values written; `noForm`: no login field in the page's top frame;
+ * `needsConfirm`: the item is Related/Unrelated or the page is plain http
+ * and the popup must confirm first; `noPage`: the active tab is no web page;
+ * `noSecret`: the item has neither username nor password.
+ */
+export type FillOutcome = "filled" | "noForm" | "needsConfirm" | "noPage" | "noSecret";
+
+export interface FillResult {
+  outcome: FillOutcome;
+  /** Which fields were written (both false unless `filled`). */
+  username: boolean;
+  password: boolean;
+}
+
+/** Background → content script (tabs.sendMessage, frame 0). Never sent by a page. */
+export interface FillCommand {
+  v: typeof PROTOCOL_VERSION;
+  kind: "fill.do";
+  /** The origin the background checked; the content script fills only if its own origin equals it. */
+  origin: string;
+  username: string | undefined;
+  password: string | undefined;
+}
+
+/** Content script → background, the answer to a FillCommand. */
+export interface FillReport {
+  username: boolean;
+  password: boolean;
+}
+
 export type DemoScenario = "noAccount" | "locked" | "unlocked";
 
 type Empty = Record<string, never>;
@@ -193,6 +235,7 @@ export interface Api {
   "demo.page": [{ url: string | null }, null];
   /** Demo switch: a login submitted on `url`, as E-05's content script will report it. */
   "demo.capture": [{ url: string; username: string; password: string }, null];
+  "fill.item": [{ id: string; confirm: FillConfirm }, FillResult];
 }
 
 export type Kind = keyof Api;
@@ -412,6 +455,14 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
       return c === undefined ? undefined : { connection: c };
     }),
     from: ["vault"],
+  },
+  "fill.item": {
+    parse: fields(["id", "confirm"], (r) => {
+      const item = id(r);
+      const confirm = oneOf(r["confirm"], ["none", "related", "unrelated"] as const);
+      return item === undefined || confirm === undefined ? undefined : { id: item.id, confirm };
+    }),
+    from: ["popup"],
   },
   "demo.page": {
     parse: fields(["url"], (r) => {

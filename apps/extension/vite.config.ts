@@ -28,6 +28,20 @@ const wasmPkg = client === "real" && pkgEnv !== undefined && pkgEnv !== "" ? (is
 // framework plugin and none of its transitive dependencies are needed.
 export default defineConfig(({ mode }) => {
   const background = mode === "background";
+  if (mode === "content") {
+    // The fill content script (E-05): one classic script, no imports at
+    // run time (content scripts cannot be modules when injected by file).
+    return {
+      publicDir: false,
+      build: {
+        outDir: "dist",
+        emptyOutDir: false,
+        target: "es2022",
+        sourcemap: false,
+        lib: { entry: "src/fill/content.ts", formats: ["iife"], name: "passreachFill", fileName: () => "fill.js" },
+      },
+    };
+  }
   return {
     // The pages need no public/ copy step; the manifest is written by build.mjs.
     publicDir: false,

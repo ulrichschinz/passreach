@@ -15,6 +15,7 @@ import { KeyHold } from "./hold";
 import { indicate } from "./indicator";
 import { createRouter, type Route } from "./router";
 import { acceptsEventPort, originOf } from "./senders";
+import { fillByCommand } from "./fill";
 
 const api = requireWebext();
 const ownOrigin = originOf(api.runtime.getURL(""));
@@ -130,6 +131,13 @@ api.runtime.onConnect.addListener((port) => {
   void ready.then(({ core }) => {
     if (ports.has(port)) port.postMessage({ kind: "status", status: core.client.status() } satisfies Push);
   });
+});
+
+// Keyboard shortcut (E-05 sprint cut): fill the page's first Match into
+// the top frame. The command grants activeTab, like the toolbar button.
+api.commands?.onCommand.addListener((command) => {
+  if (command !== "fill-login") return;
+  void ready.then(({ core }) => fillByCommand(core, api)).catch(() => undefined);
 });
 
 // First run (07 §4.1): a new installation has no account yet, so the

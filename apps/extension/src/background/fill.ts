@@ -1,0 +1,104 @@
+// SPDX-FileCopyrightText: PassReach contributors
+// SPDX-License-Identifier: MPL-2.0
+
+// Basic fill (E-05, sprint cut): the background side. It decides whether
+// an item may be filled into the active tab (spec/protocol.md §13, SCR-02),
+// injects the content script into the tab's top frame only, and hands it
+// the values. Secrets are revealed only here, only after the checks, and
+// never logged.
+//
+// Rules applied:
+// - Match (the client's "hits" for the tab's origin): fill at once.
+// - Related: only with the popup's "related" confirmation.
+// - Unrelated, and every plain-http page: only with the "unrelated"
+//   confirmation (the popup's warning). `http` never matches an `https`
+//   item; the client's matching already guarantees that.
+// - Top frame only: iframes (cross-origin or not) are never filled in
+//   this cut; the content script checks its own origin once more.
+// Left out in this cut: the fill record for the save/update exceptions
+// (SCR-02 rule 8 (a)), "remember for this site", fields in iframes.
+
+import type { FillConfirm, FillCommand, FillReport, FillResult } from "../shared/protocol";
+import { PROTOCOL_VERSION } from "../shared/protocol";
+import type { FieldView } from "../shared/core";
+import type { WebExt } from "../shared/webext";
+import { parseOrigin, type Core } from "./core";
+
+const NOTHING = { username: false, password: false };
+const result = (outcome: FillResult["outcome"], r: FillReport = NOTHING): FillResult => ({ outcome, username: r.username, password: r.password });
+
+/** The http(s) origin of the active tab, or undefined. */
+async function activeTab(api: WebExt): Promise<{ tabId: number; origin: string; https: boolean } | undefined> {
+  const [tab] = await api.tabs.query({ active: true, lastFocusedWindow: true });
+  if (tab?.id === undefined || tab.url === undefined) return undefined;
+  let u: URL;
+  try {
+    u = new URL(tab.url);
+  } catch {
+    return undefined;
+  }
+  if (u.protocol !== "https:" && u.protocol !== "http:") return undefined;
+  if (u.username !== "" || u.password !== "") return undefined;
+  return { tabId: tab.id, origin: u.origin, https: u.protocol === "https:" };
+}
+
+async function reveal(core: Core, field: FieldView | undefined): Promise<string | undefined> {
+  if (field === undefined) return undefined;
+  if (field.value.kind === "plain") return field.value.value;
+  if (field.value.kind === "hidden") return core.client.vaultReveal(field.value.handle);
+  return undefined;
+}
+
+/** The level the page has for this item: what confirmation filling needs. */
+async function needed(core: Core, origin: string, https: boolean, id: string): Promise<FillConfirm> {
+  const found = await core.client.autofillCandidates({ kind: "web", origin: parseOrigin(origin), url: undefined });
+  if (!https) return "unrelated";
+  if (found.hits.some((c) => c.item.id === id)) return "none";
+  if (found.related.some((c) => c.item.id === id)) return "related";
+  return "unrelated";
+}
+
+const RANK: Record<FillConfirm, number> = { none: 0, related: 1, unrelated: 2 };
+
+/** Fills item `id` into the active tab if `confirm` covers its level. */
+export async function fillItem(core: Core, api: WebExt, id: string, confirm: FillConfirm): Promise<FillResult> {
+  const tab = await activeTab(api);
+  if (tab === undefined) return result("noPage");
+  if (core.client.status().lock !== "unlocked") return result("noPage");
+  const need = await needed(core, tab.origin, tab.https, id);
+  if (RANK[confirm] < RANK[need]) return result("needsConfirm");
+
+  const item = await core.client.vaultGet(id);
+  const username = await reveal(core, item.fields.find((f) => f.kind === "username") ?? item.fields.find((f) => f.kind === "email"));
+  const password = await reveal(core, item.fields.find((f) => f.kind === "password"));
+  if ((username ?? "") === "" && (password ?? "") === "") return result("noSecret");
+
+  if (api.scripting === undefined) return result("noForm");
+  try {
+    await api.scripting.executeScript({ target: { tabId: tab.tabId, frameIds: [0] }, files: ["fill.js"] });
+  } catch {
+    // No permission for this tab (activeTab not granted) or a page the
+    // browser protects: nothing filled.
+    return result("noForm");
+  }
+  const command: FillCommand = { v: PROTOCOL_VERSION, kind: "fill.do", origin: tab.origin, username, password };
+  let reply: unknown;
+  try {
+    reply = await api.tabs.sendMessage(tab.tabId, command, { frameId: 0 });
+  } catch {
+    return result("noForm");
+  }
+  const r = reply as Partial<FillReport> | undefined;
+  const report: FillReport = { username: r?.username === true, password: r?.password === true };
+  return result(report.username || report.password ? "filled" : "noForm", report);
+}
+
+/** The keyboard command: fills the page's first Match (most recently used first). */
+export async function fillByCommand(core: Core, api: WebExt): Promise<FillResult> {
+  const tab = await activeTab(api);
+  if (tab === undefined || !tab.https || core.client.status().lock !== "unlocked") return result("noPage");
+  const found = await core.client.autofillCandidates({ kind: "web", origin: parseOrigin(tab.origin), url: undefined });
+  const first = found.hits[0];
+  if (first === undefined) return result("needsConfirm");
+  return fillItem(core, api, first.item.id, "none");
+}
