@@ -5,7 +5,7 @@
 // and the event port. See shared/protocol.ts.
 
 import { PROTOCOL_VERSION, type Failure, type Kind, type Params, type Push, type Reply, type Result } from "./protocol";
-import { requireWebext } from "./webext";
+import { requireWebext, webext } from "./webext";
 
 /** A refused or failed request, with the background's failure. */
 export class RequestFailed extends Error {
@@ -35,7 +35,10 @@ export async function request<K extends Kind>(kind: K, params: Params<K>): Promi
 
 /** Subscribes to the background's pushes; returns the unsubscribe function. */
 export function subscribe(onPush: (push: Push) => void): () => void {
-  const port = requireWebext().runtime.connect({ name: "events" });
+  const api = webext();
+  // Outside the extension (a page served over HTTP) there is nothing to hear.
+  if (api === undefined) return () => undefined;
+  const port = api.runtime.connect({ name: "events" });
   port.onMessage.addListener((message) => {
     if (typeof message === "object" && message !== null) onPush(message as Push);
   });

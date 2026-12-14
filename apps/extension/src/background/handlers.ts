@@ -16,6 +16,8 @@ export type Handlers = { readonly [K in Kind]: (params: Params<K>, sender: Sende
 
 /** Popup "Zuletzt benutzt": how many entries beyond the page's own. */
 const RECENT = 8;
+/** When this background (service worker or event page) started. */
+const STARTED = Date.now();
 /** Sigil size the pages get; SVG scales, 32 is the popup row (09 §5). */
 const SIGIL_SIZE = 32;
 
@@ -69,6 +71,7 @@ export function createHandlers(ctx: Context): Handlers {
         unlock: s.lock === "locked" ? await c().unlockMethods() : undefined,
         homeSeal: s.lock === "noAccount" ? undefined : c().homeSeal(96, true),
         demo: true,
+        since: STARTED,
       };
       return state;
     },
@@ -146,7 +149,12 @@ export function createHandlers(ctx: Context): Handlers {
       status(c().status());
       return r;
     },
-    "setup.invite": async ({ link }) => c().inspectInvite(link),
+    "setup.invite": async ({ link }) => {
+      const info = await c().inspectInvite(link);
+      // The server's sigil (09 §6.5), from the host of its first address.
+      const host = info.serverUrls[0] === undefined ? "" : new URL(info.serverUrls[0]).hostname;
+      return { ...info, sigilSvg: sigil("web", host) };
+    },
     "setup.create": async ({ link, password }) => {
       const browser = navigator.userAgent.includes("Firefox/") ? "firefox" : "chromium";
       const kit = await c().createAccount(link, password, { name: browser === "firefox" ? "Firefox" : "Chromium", platform: browser });

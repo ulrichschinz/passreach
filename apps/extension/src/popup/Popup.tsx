@@ -1,0 +1,673 @@
+// SPDX-FileCopyrightText: PassReach contributors
+// SPDX-License-Identifier: MPL-2.0
+
+// The popup of docs/09 §6.2 on the client's data (E-00). Composition, keys
+// and the fill confirmation follow the pattern book's specimen
+// (src/patterns/PopupSpecimen.tsx, accepted in D-01):
+//   - the Reichweite line keeps the focus; arrows move the selection,
+//     Enter fills, Shift+Enter opens the quick view, Alt+P/U/C copy,
+//     Alt+G shows the large display, Esc goes back;
+//   - "Hier" (hits) fills at once; "Verwandte Seiten" and every recent
+//     entry of another site open a confirmation with both hostnames
+//     (08 §6), whose answers pass an answer guard (no held Enter, no
+//     double click);
+//   - the page's sigil heads the popup, a brass thread links it to "Hier".
+// Filling itself is E-05: in E-00 the popup says so instead of pretending.
+
+import type { TargetedKeyboardEvent } from "preact";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { request } from "../shared/channel";
+import type { ItemView, Status } from "../shared/core";
+import type { AppState, PopupData, ShownItem } from "../shared/protocol";
+import { webext } from "../shared/webext";
+import {
+  Button,
+  EntryRow,
+  EntrySection,
+  Field,
+  HomeSeal,
+  HostCompared,
+  HostName,
+  Icon,
+  KeyHint,
+  LargeDisplay,
+  Menu,
+  ReachLine,
+  reachMode,
+  Sigil,
+  StatusThread,
+  TotpCode,
+  UntrustedBanner,
+  hostForText,
+  timedNotice,
+  useAnswerGuard,
+  type Hint,
+  type Notice,
+  type OpenedBy,
+  type Relation,
+  type SigilSource,
+} from "../ui";
+import { l10n } from "../app/boot";
+import { homeSealShape } from "../app/homeSeal";
+import { LockScreen } from "../app/LockScreen";
+import { copyText, fieldOf, fieldValue } from "../app/secrets";
+import { failureText, threadState, useAppState } from "../app/state";
+import { useAppText } from "../app/texts";
+
+/** Commands of the Reichweite line (09 §6.2), in the page's language. */
+const COMMANDS = {
+  de: ["generieren", "sperren", "neu login", "sync", "gerät hinzufügen"],
+  en: ["generate", "lock", "new login", "sync", "add device"],
+} as const;
+
+type Group = "here" | "related" | "recent" | "results" | "commands";
+
+interface Row {
+  key: string;
+  title: string;
+  detail?: string;
+  group: Group;
+  item?: ShownItem;
+  relation?: Relation;
+  command?: number;
+}
+
+type View = "list" | "quick" | "large" | "confirm";
+
+const svg = (s: string): SigilSource => ({ kind: "svg", svg: s });
+
+function openPage(path: string): void {
+  const api = webext();
+  if (api === undefined) return;
+  void api.tabs.create({ url: api.runtime.getURL(path) }).then(() => {
+    window.close();
+  });
+}
+
+async function openPanel(): Promise<void> {
+  const api = webext();
+  if (api === undefined) return;
+  if (api.sidebarAction !== undefined) await api.sidebarAction.open();
+  else if (api.sidePanel !== undefined) {
+    const [tab] = await api.tabs.query({ active: true, currentWindow: true });
+    if (tab?.windowId !== undefined) await api.sidePanel.open({ windowId: tab.windowId });
+  }
+  window.close();
+}
+
+function relationOf(item: ShownItem, group: Group, data: PopupData): Relation | undefined {
+  const page = data.page;
+  if (page === undefined || group === "here" || group === "commands") return undefined;
+  if (group === "related") return { kind: "related", page: page.host, saved: item.host ?? item.name };
+  // A search result or a recent entry is a hit only if it is one of the page's hits.
+  if (data.hits.some((h) => h.id === item.id)) return undefined;
+  if (data.related.some((h) => h.id === item.id)) return { kind: "related", page: page.host, saved: item.host ?? item.name };
+  return { kind: "unrelated", page: page.host, saved: item.host ?? item.name };
+}
+
+export function Popup() {
+  const { state, failed, refresh } = useAppState();
+  const t = useAppText();
+  if (state === undefined) {
+    return (
+      <div class="pr-popup">
+        <div class="pr-popup__body">
+          <p class="pr-empty" role="status">
+            {failed ? t("common-error") : t("common-loading")}
+          </p>
+        </div>
+      </div>
+    );
+  }
+  if (state.status.lock === "noAccount") return <NoAccount />;
+  if (state.status.lock === "locked") {
+    return (
+      <div class="pr-popup">
+        <div class="pr-popup__body">
+          <div class="pr-popup__scroll pr-popup__scroll--lock">
+            <LockScreen state={state} onUnlocked={refresh} />
+          </div>
+        </div>
+        <StatusThread state={{ kind: "locked" }} />
+      </div>
+    );
+  }
+  return <Unlocked state={state} />;
+}
+
+function NoAccount() {
+  const t = useAppText();
+  useEffect(() => {
+    performance.mark("pr-ready");
+    document.body.dataset["ready"] = "setup";
+  }, []);
+  return (
+    <div class="pr-popup">
+      <div class="pr-popup__body">
+        <div class="pr-popup__scroll pr-popup__scroll--lock">
+          <div class="pr-lock">
+            <Sigil source={{ kind: "empty" }} size="hero" />
+            <h1 class="pr-lock__title">{t("popup-setup-needed")}</h1>
+            <Button variant="filled" autoFocus onClick={() => { openPage("setup.html"); }}>
+              {t("popup-setup-action")}
+            </Button>
+          </div>
+        </div>
+      </div>
+      <StatusThread state={{ kind: "locked" }} />
+    </div>
+  );
+}
+
+function Unlocked({ state }: { state: AppState }) {
+  const t = useAppText();
+  const listId = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const confirmRef = useRef<HTMLElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const focusNext = useRef<"reach" | "confirm" | null>(null);
+  const moved = useRef(false);
+
+  const [status, setStatus] = useState<Status>(state.status);
+  const [data, setData] = useState<PopupData | undefined>(undefined);
+  const [value, setValue] = useState("");
+  const [results, setResults] = useState<ShownItem[] | undefined>(undefined);
+  const [index, setIndex] = useState(0);
+  const [view, setView] = useState<View>("list");
+  const [detail, setDetail] = useState<{ item: ItemView; password?: string; code?: { code: string; remaining: number; period: number } } | undefined>(undefined);
+  const [opening, setOpening] = useState<{ n: number; by: OpenedBy }>({ n: 0, by: "none" });
+  const confirmGuard = useAnswerGuard(opening.n, opening.by);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const noticeId = useRef(0);
+
+  useEffect(() => {
+    setStatus(state.status);
+  }, [state.status]);
+
+  // One request for everything the first view needs (07 §3 popup budget).
+  useEffect(() => {
+    let live = true;
+    request("popup.open", {}).then(
+      (d) => {
+        if (!live) return;
+        setData(d);
+        setStatus(d.status);
+      },
+      (e: unknown) => {
+        if (live) say(failureText(l10n, e), "hint");
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  // Ready to use: the list is drawn and the line has the focus.
+  useEffect(() => {
+    if (data === undefined) return;
+    inputRef.current?.focus();
+    performance.mark("pr-ready");
+    document.body.dataset["ready"] = "list";
+  }, [data]);
+
+  const mode = reachMode(value);
+  const query = value.replace(/^[>#+]\s*/, "").trim();
+
+  // Search runs in the background's index (C-13 makes it fast for 10 000).
+  useEffect(() => {
+    if (mode !== "search" || query === "") {
+      setResults(undefined);
+      return;
+    }
+    let live = true;
+    request("vault.search", { query }).then(
+      (r) => {
+        if (live) setResults(r);
+      },
+      () => {
+        if (live) setResults([]);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [mode, query]);
+
+  useLayoutEffect(() => {
+    const want = focusNext.current;
+    if (want === null) return;
+    const target = want === "reach" ? inputRef.current : (confirmRef.current?.querySelector<HTMLElement>("[data-autofocus]") ?? null);
+    if (target === null) return;
+    focusNext.current = null;
+    target.focus({ preventScroll: want === "confirm" });
+    if (want === "confirm") confirmRef.current?.scrollIntoView({ block: "start" });
+  });
+
+  function say(text: string, kind: Notice["kind"], tone: Notice["tone"] = "default") {
+    noticeId.current += 1;
+    setNotice(timedNotice(text, kind, noticeId.current, tone));
+  }
+
+  const commands = COMMANDS[l10n.locale];
+  const rows: Row[] = [];
+  if (data !== undefined) {
+    const asRow = (item: ShownItem, group: Group): Row => {
+      const relation = relationOf(item, group, data);
+      return { key: item.id, title: item.name, group, item, ...(item.subtitle === undefined ? {} : { detail: item.subtitle }), ...(relation === undefined ? {} : { relation }) };
+    };
+    if (mode === "command") {
+      commands.forEach((c, i) => {
+        if (c.includes(query.toLowerCase())) rows.push({ key: c, title: c, group: "commands", command: i });
+      });
+    } else if (mode === "search" && query !== "") {
+      for (const item of results ?? []) rows.push(asRow(item, "results"));
+    } else if (mode === "tag") {
+      const tag = query.toLowerCase();
+      for (const item of [...data.hits, ...data.related, ...data.recent]) if (item.tags.some((x) => x.toLowerCase().startsWith(tag))) rows.push(asRow(item, "results"));
+    } else {
+      for (const item of data.hits) rows.push(asRow(item, "here"));
+      for (const item of data.related) rows.push(asRow(item, "related"));
+      for (const item of data.recent) rows.push(asRow(item, "recent"));
+    }
+  }
+  const selected = rows.length === 0 ? -1 : Math.min(index, rows.length - 1);
+  const current = selected < 0 ? undefined : rows[selected];
+  const rowId = (i: number) => `${listId}-o${String(i)}`;
+
+  useEffect(() => {
+    const area = scrollRef.current;
+    const row = selected < 0 ? null : document.getElementById(rowId(selected));
+    if (!moved.current || area === null || row === null) return;
+    const reach = area.querySelector<HTMLElement>(".pr-popup__reach");
+    const top = reach === null ? 0 : reach.offsetHeight;
+    const a = area.getBoundingClientRect();
+    const r = row.getBoundingClientRect();
+    if (r.top < a.top + top) area.scrollTop -= a.top + top - r.top;
+    else if (r.bottom > a.bottom) area.scrollTop += r.bottom - a.bottom;
+  }, [selected]);
+
+  const backToList = () => {
+    setView("list");
+    setDetail(undefined);
+    focusNext.current = "reach";
+  };
+
+  const lock = async () => {
+    try {
+      const s = await request("lock.lock", {});
+      setStatus(s);
+    } catch (e) {
+      say(failureText(l10n, e), "hint");
+    }
+  };
+
+  const runCommand = async (i: number) => {
+    const name = COMMANDS.en[i];
+    if (name === "lock") await lock();
+    else if (name === "sync") {
+      try {
+        await request("sync.now", {});
+        say(t("status-connected"), "hint");
+      } catch (e) {
+        say(failureText(l10n, e), "hint");
+      }
+    } else say(t("common-not-yet"), "hint");
+  };
+
+  const fill = () => {
+    // Filling is E-05 (content script and fill payload): no pretending here.
+    say(t("popup-fill-not-yet"), "hint");
+    backToList();
+  };
+
+  const openConfirm = (by: OpenedBy) => {
+    setView("confirm");
+    setOpening((o) => ({ n: o.n + 1, by }));
+    focusNext.current = "confirm";
+  };
+
+  const loadItem = async (row: Row): Promise<ItemView | undefined> => {
+    if (row.item === undefined) return undefined;
+    try {
+      return (await request("vault.get", { id: row.item.id })).item;
+    } catch (e) {
+      say(failureText(l10n, e), "hint");
+      return undefined;
+    }
+  };
+
+  const copyField = async (row: Row, kind: "password" | "username") => {
+    const item = await loadItem(row);
+    if (item === undefined) return;
+    const field = fieldOf(item, kind);
+    const text = field === undefined ? undefined : await fieldValue(field);
+    if (text === undefined || text === "") {
+      say(t("common-not-yet"), "hint");
+      return;
+    }
+    await copyText(text);
+    say(t("popup-copied-uncleared"), "copied", row.relation === undefined ? "default" : "warning");
+  };
+
+  const copyCode = async (row: Row) => {
+    if (row.item === undefined) return;
+    if (!row.item.hasTotp) {
+      say(t("popup-no-code"), "hint");
+      return;
+    }
+    try {
+      const code = await request("totp.code", { id: row.item.id });
+      await copyText(code.code);
+      say(t("popup-copied-uncleared"), "copied", row.relation === undefined ? "default" : "warning");
+    } catch (e) {
+      say(failureText(l10n, e), "hint");
+    }
+  };
+
+  const showDetail = async (row: Row, large: boolean) => {
+    const item = await loadItem(row);
+    if (item === undefined) return;
+    const pw = fieldOf(item, "password");
+    const password = large && pw !== undefined ? await fieldValue(pw) : undefined;
+    let code: { code: string; remaining: number; period: number } | undefined;
+    if (row.item?.hasTotp === true) {
+      try {
+        code = await request("totp.code", { id: item.summary.id });
+      } catch {
+        code = undefined;
+      }
+    }
+    setDetail({ item, ...(password === undefined ? {} : { password }), ...(code === undefined ? {} : { code }) });
+    setView(large ? "large" : "quick");
+  };
+
+  const activate = (i: number, by: OpenedBy) => {
+    const r = rows[i];
+    setIndex(i);
+    if (r === undefined) return;
+    if (r.command !== undefined) {
+      void runCommand(r.command);
+      return;
+    }
+    if (r.relation !== undefined) openConfirm(by);
+    else fill();
+  };
+
+  const onKeyDown = (e: TargetedKeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (rows.length === 0) return;
+      moved.current = true;
+      setIndex((selected + (e.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length);
+      return;
+    }
+    if (e.key === "Escape") {
+      e.preventDefault();
+      if (view !== "list") backToList();
+      else if (value !== "") {
+        setValue("");
+        setIndex(0);
+      } else window.close();
+      return;
+    }
+    if (e.key === "Enter") {
+      e.preventDefault();
+      if (e.repeat) return;
+      if (current === undefined) {
+        say(t("popup-select-first"), "hint");
+        return;
+      }
+      if (current.command !== undefined) void runCommand(current.command);
+      else if (e.shiftKey) void showDetail(current, false);
+      else activate(selected, "key");
+      return;
+    }
+    if (e.altKey) {
+      const k = e.code.replace(/^Key/, "").toLowerCase();
+      if (!["p", "u", "c", "g"].includes(k)) return;
+      e.preventDefault();
+      if (current?.item === undefined) {
+        say(t("popup-select-first"), "hint");
+        return;
+      }
+      if (k === "p") void copyField(current, "password");
+      else if (k === "u") void copyField(current, "username");
+      else if (k === "c") void copyCode(current);
+      else void showDetail(current, true);
+    }
+  };
+
+  const hints: readonly Hint[] = [
+    { keys: ["enter"], label: t("popup-hint-fill") },
+    { keys: ["shift", "enter"], label: t("popup-hint-quick-view") },
+    { keys: ["alt", "P"], label: t("popup-hint-password") },
+    { keys: ["alt", "U"], label: t("popup-hint-username") },
+    { keys: ["alt", "C"], label: t("popup-hint-code") },
+    { keys: ["alt", "G"], label: t("popup-hint-large") },
+    { keys: ["esc"], label: t("popup-hint-back") },
+  ];
+
+  const page = data?.page;
+  const has = (g: Group) => rows.some((r) => r.group === g);
+  const linked = has("here") && mode === "search" && query === "" && view === "list";
+  const hintFor = (r: Row) => (r.command !== undefined ? t("popup-hint-run") : r.relation !== undefined ? t("popup-hint-check") : t("popup-hint-fill"));
+  const renderGroup = (group: Group) =>
+    rows.map((r, i) =>
+      r.group !== group ? null : (
+        <EntryRow
+          key={r.key}
+          id={rowId(i)}
+          leading={r.command !== undefined ? <Icon name="caret-right" /> : <Sigil source={r.item === undefined ? { kind: "empty" } : svg(r.item.sigilSvg)} size="row" />}
+          title={r.title}
+          {...(r.detail === undefined ? {} : { detail: r.detail })}
+          {...(r.relation === undefined ? {} : { relation: r.relation })}
+          {...(group === "here" && linked ? { linked: rows.filter((x) => x.group === "here").at(-1) === r ? ("end" as const) : ("middle" as const) } : {})}
+          selected={i === selected}
+          hint={<KeyHint keys={["enter"]} label={hintFor(r)} />}
+          onPointerSelect={() => {
+            setIndex(i);
+          }}
+          onActivate={() => {
+            activate(i, "pointer");
+          }}
+        />
+      ),
+    );
+
+  const seal = state.homeSeal === undefined ? undefined : homeSealShape(state.homeSeal);
+  let body;
+  if (view === "confirm" && current?.item !== undefined && current.relation !== undefined) {
+    const rel = current.relation;
+    const warn = rel.kind === "unrelated";
+    body = (
+      <section
+        ref={confirmRef}
+        class={`pr-confirm pr-confirm--${rel.kind}`}
+        role={warn ? "alertdialog" : "dialog"}
+        aria-labelledby={`${listId}-confirm`}
+        aria-describedby={`${listId}-confirm-body ${listId}-confirm-hosts`}
+        onKeyDownCapture={confirmGuard.onKeyDownCapture}
+        onKeyDown={(ev) => {
+          if (ev.key === "Escape") {
+            ev.preventDefault();
+            backToList();
+          }
+        }}
+      >
+        <div class="pr-confirm__head">
+          {seal === undefined ? null : <HomeSeal shape={seal} size="row" drawn label={t("lock-home-seal-label")} />}
+          <h2 class="pr-confirm__title" id={`${listId}-confirm`}>
+            <span class="pr-confirm__mark">
+              <Icon name="warning" size="sm" />
+            </span>
+            <span>{warn ? t("popup-wrong-site") : t("popup-confirm-related-title")}</span>
+          </h2>
+        </div>
+        <p class="pr-confirm__body" id={`${listId}-confirm-body`}>
+          {warn ? t("popup-confirm-unrelated-body") : t("popup-confirm-related-body")}
+        </p>
+        <dl class="pr-confirm__hosts" id={`${listId}-confirm-hosts`}>
+          <dt>{t("popup-host-page")}</dt>
+          <dd>
+            <HostCompared host={rel.page} other={rel.saved} />
+          </dd>
+          <dt>{t("popup-host-saved")}</dt>
+          <dd>
+            <HostCompared host={rel.saved} other={rel.page} />
+          </dd>
+        </dl>
+        <div class="pr-confirm__actions">
+          {warn ? (
+            <>
+              <Button variant="ruled" tone="danger" data-guard="" onClick={confirmGuard.guarded(fill)}>
+                {t("popup-fill-anyway")}
+              </Button>
+              <Button variant="quiet" data-autofocus="" onClick={backToList}>
+                {t("common-cancel")}
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button variant="filled" data-autofocus="" data-guard="" onClick={confirmGuard.guarded(fill)}>
+                {t("popup-fill")}
+              </Button>
+              <Button variant="ruled" data-guard="" onClick={confirmGuard.guarded(fill)}>
+                {t("popup-fill-remember")}
+              </Button>
+              <Button variant="quiet" onClick={backToList}>
+                {t("common-cancel")}
+              </Button>
+            </>
+          )}
+        </div>
+        <KeyHint keys={["esc"]} label={t("popup-hint-back")} />
+      </section>
+    );
+  } else if ((view === "quick" || view === "large") && detail !== undefined) {
+    const item = detail.item;
+    const user = fieldOf(item, "username");
+    const pw = fieldOf(item, "password");
+    body = (
+      <section class="pr-detail" aria-labelledby={`${listId}-detail`}>
+        <div class="pr-detail__head">
+          <Sigil source={current?.item === undefined ? { kind: "empty" } : svg(current.item.sigilSvg)} size="detail" />
+          <div>
+            <h2 class="pr-detail__title" id={`${listId}-detail`}>
+              {item.summary.name}
+            </h2>
+            {item.summary.host === undefined ? null : <HostName host={item.summary.host} registrable={item.summary.sigil.kind === "web" ? item.summary.sigil.key : item.summary.host} />}
+          </div>
+        </div>
+        {view === "large" && detail.password !== undefined ? (
+          <LargeDisplay value={detail.password} />
+        ) : (
+          <>
+            {user?.value.kind === "plain" ? (
+              <Field label={t("field-username")} value={user.value.value} onCopy={(v) => void copyText(v).then(() => { say(t("popup-copied-uncleared"), "copied"); })} actionsVisible />
+            ) : null}
+            {pw === undefined ? null : (
+              <Field label={t("field-password")} value="" secret load={() => fieldValue(pw)} onCopy={(v) => void copyText(v).then(() => { say(t("popup-copied-uncleared"), "copied"); })} actionsVisible />
+            )}
+            {detail.code === undefined ? null : (
+              <TotpCode code={detail.code.code} period={detail.code.period} remaining={detail.code.remaining} onCopy={(c) => void copyText(c).then(() => { say(t("popup-copied-uncleared"), "copied"); })} />
+            )}
+          </>
+        )}
+        <KeyHint keys={["esc"]} label={t("popup-hint-back")} />
+      </section>
+    );
+  } else {
+    body = (
+      <>
+        {data !== undefined && rows.length === 0 ? (
+          query === "" && mode === "search" ? (
+            <div class="pr-empty">
+              <Sigil source={{ kind: "empty" }} size="detail" />
+              <p>{t("popup-empty")}</p>
+              <Button variant="filled" icon="plus" onClick={() => { say(t("common-not-yet"), "hint"); }}>
+                {t("popup-empty-action")}
+              </Button>
+            </div>
+          ) : (
+            <div class="pr-empty pr-empty--search">
+              <Icon name="magnifying-glass" />
+              <p>{t("popup-no-results", { query: value.trim() })}</p>
+              <KeyHint keys={["esc"]} label={t("popup-hint-back")} />
+            </div>
+          )
+        ) : null}
+        <div class="pr-popup__list" id={listId} role="listbox" aria-label={t("popup-result-count", { count: rows.length })}>
+          {has("here") ? (
+            <EntrySection title={t("popup-section-here")} linked={linked}>
+              {renderGroup("here")}
+            </EntrySection>
+          ) : null}
+          {has("related") ? <EntrySection title={t("popup-section-related")}>{renderGroup("related")}</EntrySection> : null}
+          {has("recent") ? <EntrySection title={t("popup-section-recent")}>{renderGroup("recent")}</EntrySection> : null}
+          {has("results") ? <EntrySection title={t("popup-result-count", { count: rows.filter((r) => r.group === "results").length })}>{renderGroup("results")}</EntrySection> : null}
+          {has("commands") ? <EntrySection title={t("popup-mode-command")}>{renderGroup("commands")}</EntrySection> : null}
+        </div>
+      </>
+    );
+  }
+
+  const thread = threadState(status);
+  // Locked from the menu, a command or elsewhere: the page's app state
+  // follows the background's push and shows the lock screen.
+  if (status.lock !== "unlocked") return null;
+  return (
+    <div class="pr-popup">
+      <div class="pr-popup__body">
+        <div class="pr-popup__scroll" ref={scrollRef}>
+          <header class={`pr-popup__head${linked ? " pr-chain pr-chain--start" : ""}`}>
+            {page === undefined ? (
+              <p class="pr-popup__host pr-popup__nopage">{t("popup-no-page")}</p>
+            ) : (
+              <>
+                <span class="pr-sigil-anchor">
+                  <Sigil source={svg(page.sigilSvg)} size="row" label={t("popup-seal-label", { host: hostForText(page.host) })} />
+                </span>
+                <span class="pr-popup__host">
+                  <HostName host={page.host} registrable={page.registrable} />
+                </span>
+              </>
+            )}
+            <Menu
+              items={[
+                { id: "lock", label: t("popup-menu-lock"), icon: "lock-simple", onSelect: () => void lock() },
+                { id: "settings", label: t("popup-menu-settings"), icon: "gear-six", onSelect: () => { openPage("vault.html#settings"); } },
+                { id: "vault", label: t("popup-menu-open-vault"), icon: "vault", onSelect: () => { openPage("vault.html"); } },
+                { id: "panel", label: t("popup-menu-open-panel"), icon: "arrows-out-simple", onSelect: () => void openPanel() },
+              ]}
+            />
+          </header>
+          <div class={`pr-popup__reach${linked ? " pr-chain" : ""}`}>
+            <ReachLine
+              inputRef={inputRef}
+              value={value}
+              autoFocus
+              onInput={(v) => {
+                setValue(v);
+                setIndex(0);
+                if (view !== "list") backToList();
+              }}
+              onKeyDown={onKeyDown}
+              {...(view === "list" ? { listId } : {})}
+              activeId={selected < 0 || view !== "list" ? undefined : rowId(selected)}
+              expanded={view === "list" && rows.length > 0}
+              onChip={(c) => {
+                if (c === "new") setValue("+ ");
+                else if (c === "generator") setValue(`> ${commands[0]}`);
+                else setValue("#");
+                inputRef.current?.focus();
+              }}
+            />
+          </div>
+          {thread.kind === "untrusted" ? <UntrustedBanner onHelp={() => { openPage("vault.html#diagnosis"); }} /> : null}
+          {body}
+        </div>
+      </div>
+      <StatusThread state={thread} hints={hints} notice={notice} banner={false} onOpen={() => { openPage("vault.html#diagnosis"); }} />
+    </div>
+  );
+}

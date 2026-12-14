@@ -80,6 +80,8 @@ export interface AppState {
   homeSeal: string | undefined;
   /** True in a build that runs on the fake client (always in E-00). */
   demo: boolean;
+  /** When this background started (ms since 1970): tells a restarted background from a running one. */
+  since: number;
 }
 
 export interface PopupData {
@@ -131,7 +133,7 @@ export interface Api {
   "diag.check": [Empty, DiagResult[]];
   "sync.state": [Empty, SyncState];
   "sync.now": [Empty, SyncReport];
-  "setup.invite": [{ link: string }, InviteInfo];
+  "setup.invite": [{ link: string }, InviteInfo & { sigilSvg: string }];
   "setup.create": [{ link: string; password: string }, EmergencyKit];
   "setup.kitStored": [Empty, null];
   "demo.reset": [{ scenario: DemoScenario; extraItems: number }, Status];

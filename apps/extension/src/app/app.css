@@ -1,0 +1,584 @@
+/*
+ * SPDX-FileCopyrightText: PassReach contributors
+ * SPDX-License-Identifier: MPL-2.0
+ *
+ * Page layouts of the extension (docs/09 §6.1-§6.6): the popup as its own
+ * document, the vault in side panel and tab, health, devices, settings,
+ * setup. Components bring their own styles (src/ui); every value comes
+ * from the tokens (`just design-lint`).
+ */
+
+/* --- The popup document ------------------------------------------------------- */
+
+body[data-page="popup"] {
+  inline-size: var(--pr-size-popup-width);
+  block-size: var(--pr-size-popup-height);
+  overflow: hidden;
+  background: var(--pr-bg-surface);
+}
+
+/* The popup is the whole document: no frame of its own. */
+body[data-page="popup"] .pr-popup {
+  border: 0;
+  border-radius: 0;
+}
+
+.pr-popup__nopage {
+  margin: 0;
+  color: var(--pr-text-secondary);
+}
+
+.pr-lock__reason {
+  margin: 0;
+  color: var(--pr-text-secondary);
+}
+
+/* --- Shell of the full-page views ------------------------------------------- */
+
+.pr-shell {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  block-size: 100vh;
+  background: var(--pr-bg-canvas);
+}
+
+.pr-shell__head {
+  display: flex;
+  align-items: center;
+  gap: var(--pr-space-3);
+  padding: var(--pr-space-3) var(--pr-space-4);
+  border-block-end: var(--pr-line-hair) solid var(--pr-line-soft);
+  background: var(--pr-bg-surface);
+}
+
+.pr-shell__brand {
+  display: flex;
+  align-items: center;
+  gap: var(--pr-space-2);
+  margin: 0;
+  font-family: var(--pr-font-display);
+  font-size: var(--pr-font-size-xl);
+  font-weight: var(--pr-display-weight);
+  font-variation-settings: "SOFT" var(--pr-display-soft);
+}
+
+.pr-shell__title {
+  flex: 1;
+  min-inline-size: 0;
+  margin: 0;
+  color: var(--pr-text-secondary);
+  font-size: var(--pr-font-size-lg);
+  font-weight: var(--pr-font-weight-regular);
+}
+
+.pr-shell__main {
+  min-block-size: 0;
+  overflow: auto;
+}
+
+.pr-shell__center {
+  display: grid;
+  place-items: center;
+  min-block-size: 100%;
+  padding: var(--pr-space-6);
+}
+
+.pr-shell__center > .pr-lock {
+  inline-size: min(100%, 26em);
+}
+
+.pr-page {
+  max-inline-size: 52em;
+  margin-inline: auto;
+  padding: var(--pr-space-6) var(--pr-space-4) var(--pr-space-8);
+}
+
+.pr-page__title {
+  margin: 0 0 var(--pr-space-4);
+  font-family: var(--pr-font-display);
+  font-size: var(--pr-font-size-2xl);
+  font-weight: var(--pr-display-weight);
+  font-variation-settings: "SOFT" var(--pr-display-soft);
+  line-height: var(--pr-line-height-heading);
+}
+
+.pr-page__lead {
+  margin: 0 0 var(--pr-space-6);
+  color: var(--pr-text-secondary);
+}
+
+/* Section headings: letter-spaced small caps (ADR 0447). */
+.pr-heading {
+  margin: var(--pr-space-6) 0 var(--pr-space-2);
+  color: var(--pr-text-secondary);
+  font-size: var(--pr-font-size-sm);
+  font-weight: var(--pr-font-weight-bold);
+  font-variant-caps: all-small-caps;
+  letter-spacing: 0.08em;
+}
+
+.pr-card {
+  padding: var(--pr-space-4);
+  border: var(--pr-line-hair) solid var(--pr-line-soft);
+  border-radius: var(--pr-radius-card);
+  background: var(--pr-bg-surface);
+}
+
+.pr-muted {
+  color: var(--pr-text-muted);
+}
+
+.pr-secondary {
+  color: var(--pr-text-secondary);
+}
+
+.pr-note {
+  margin: 0;
+  color: var(--pr-text-secondary);
+}
+
+.pr-error-text {
+  margin: 0;
+  color: var(--pr-vermilion);
+}
+
+.pr-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pr-space-3);
+  margin-block-start: var(--pr-space-4);
+}
+
+/* --- Vault: list and detail (09 §6.3) ------------------------------------------- */
+
+.pr-vault {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  block-size: 100%;
+}
+
+.pr-vault__list {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+  overflow-y: auto;
+  border-inline-end: var(--pr-line-hair) solid var(--pr-line-soft);
+  background: var(--pr-bg-surface);
+}
+
+.pr-vault__reach {
+  position: sticky;
+  z-index: 2;
+  inset-block-start: 0;
+  padding: var(--pr-space-3) var(--pr-space-4) var(--pr-space-2);
+  background: var(--pr-bg-surface);
+}
+
+.pr-vault__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pr-space-2);
+  padding: 0 var(--pr-space-4) var(--pr-space-2);
+}
+
+.pr-vault__sort {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pr-space-1);
+  padding: 0 var(--pr-space-4) var(--pr-space-2);
+  color: var(--pr-text-muted);
+  font-size: var(--pr-font-size-sm);
+}
+
+.pr-vault__sort .pr-button[aria-pressed="true"] {
+  color: var(--pr-text-primary);
+}
+
+.pr-vault__letter {
+  position: sticky;
+  z-index: 1;
+  inset-block-start: 0;
+  margin: 0;
+  padding: var(--pr-space-1) var(--pr-space-4);
+  background: var(--pr-bg-surface);
+  color: var(--pr-brass-ink);
+  font-family: var(--pr-font-display);
+  font-size: var(--pr-font-size-lg);
+}
+
+.pr-vault__detail {
+  min-block-size: 0;
+  overflow-y: auto;
+}
+
+.pr-vault__empty {
+  display: grid;
+  place-items: center;
+  min-block-size: 100%;
+  padding: var(--pr-space-6);
+  color: var(--pr-text-muted);
+  text-align: center;
+}
+
+/* One column: the detail replaces the list until "back". */
+.pr-vault[data-showing="detail"] > .pr-vault__list,
+.pr-vault[data-showing="list"] > .pr-vault__detail {
+  display: none;
+}
+
+@media (min-width: 45em) {
+  .pr-vault {
+    grid-template-columns: minmax(18em, 2fr) minmax(0, 3fr);
+  }
+
+  .pr-vault[data-showing] > .pr-vault__list,
+  .pr-vault[data-showing] > .pr-vault__detail {
+    display: block;
+  }
+
+  .pr-vault__back {
+    display: none;
+  }
+}
+
+.pr-item {
+  display: grid;
+  gap: var(--pr-space-2);
+  padding: var(--pr-space-6) var(--pr-space-6) var(--pr-space-8);
+}
+
+.pr-item__head {
+  display: flex;
+  align-items: center;
+  gap: var(--pr-space-4);
+  margin-block-end: var(--pr-space-2);
+}
+
+.pr-item__name {
+  margin: 0;
+  font-family: var(--pr-font-display);
+  font-size: var(--pr-font-size-2xl);
+  font-weight: var(--pr-display-weight);
+  font-variation-settings: "SOFT" var(--pr-display-soft);
+  line-height: var(--pr-line-height-heading);
+  overflow-wrap: anywhere;
+}
+
+.pr-item__sub {
+  margin: 0;
+  color: var(--pr-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.pr-item__notes {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.pr-item__list {
+  display: grid;
+  gap: var(--pr-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pr-item__banner {
+  display: flex;
+  gap: var(--pr-space-2);
+  align-items: flex-start;
+  margin: 0;
+  padding: var(--pr-space-3);
+  border-inline-start: var(--pr-line-selected) solid var(--pr-brass);
+  background: var(--pr-bg-raised);
+}
+
+/* --- Health (09 §6.3 "Zustand") ------------------------------------------------- */
+
+.pr-health__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pr-space-6);
+  margin-block-end: var(--pr-space-6);
+}
+
+.pr-ring {
+  position: relative;
+  display: grid;
+  place-items: center;
+  inline-size: 9em;
+  block-size: 9em;
+}
+
+.pr-ring svg {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  transform: rotate(-90deg);
+}
+
+.pr-ring__track {
+  fill: none;
+  stroke: var(--pr-line-soft);
+}
+
+.pr-ring__value {
+  fill: none;
+  stroke: var(--pr-brass);
+  stroke-linecap: round;
+}
+
+.pr-ring__number {
+  font-family: var(--pr-font-display);
+  font-size: var(--pr-font-size-3xl);
+  font-variation-settings: "SOFT" var(--pr-display-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.pr-health__cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16em, 1fr));
+  gap: var(--pr-space-4);
+}
+
+.pr-health__card h2 {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--pr-space-2);
+  margin: 0 0 var(--pr-space-1);
+  font-size: var(--pr-font-size-lg);
+}
+
+.pr-health__count {
+  font-family: var(--pr-font-display);
+  font-size: var(--pr-font-size-xl);
+  font-variant-numeric: tabular-nums;
+}
+
+.pr-health__items {
+  display: grid;
+  gap: var(--pr-space-1);
+  margin: var(--pr-space-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pr-health__items li {
+  display: flex;
+  align-items: center;
+  gap: var(--pr-space-2);
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+/* --- Devices ------------------------------------------------------------------ */
+
+.pr-devices {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16em, 1fr));
+  gap: var(--pr-space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pr-device {
+  display: grid;
+  gap: var(--pr-space-2);
+  align-content: start;
+}
+
+.pr-device__name {
+  margin: 0;
+  font-size: var(--pr-font-size-lg);
+  overflow-wrap: anywhere;
+}
+
+.pr-device__meta {
+  margin: 0;
+  color: var(--pr-text-secondary);
+}
+
+.pr-device[data-revoked] .pr-device__name {
+  color: var(--pr-text-muted);
+  text-decoration: line-through;
+}
+
+.pr-tag {
+  justify-self: start;
+  padding: 0 var(--pr-space-2);
+  border: var(--pr-line-hair) solid var(--pr-line-control);
+  border-radius: var(--pr-radius-chip);
+  color: var(--pr-text-secondary);
+  font-size: var(--pr-font-size-sm);
+  font-variant-caps: all-small-caps;
+  letter-spacing: 0.04em;
+}
+
+.pr-fieldset {
+  display: grid;
+  gap: var(--pr-space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.pr-fieldset legend {
+  margin-block-end: var(--pr-space-2);
+  padding: 0;
+}
+
+.pr-choice {
+  display: flex;
+  align-items: center;
+  gap: var(--pr-space-2);
+}
+
+.pr-choice input {
+  accent-color: var(--pr-brass);
+  inline-size: 1.1em;
+  block-size: 1.1em;
+  margin: 0;
+}
+
+/* --- Settings ----------------------------------------------------------------- */
+
+.pr-settings__section {
+  display: grid;
+  gap: var(--pr-space-3);
+}
+
+.pr-setting {
+  display: grid;
+  gap: var(--pr-space-2);
+  padding-block: var(--pr-space-3);
+  border-block-end: var(--pr-line-hair) solid var(--pr-line-soft);
+}
+
+.pr-setting__label {
+  font-weight: var(--pr-font-weight-medium);
+}
+
+.pr-setting__options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pr-space-2) var(--pr-space-4);
+}
+
+.pr-mono {
+  font-family: var(--pr-font-mono);
+  overflow-wrap: anywhere;
+}
+
+/* --- Setup (09 §6.5) -------------------------------------------------------------- */
+
+.pr-setup {
+  display: grid;
+  gap: var(--pr-space-4);
+  max-inline-size: 34em;
+  margin-inline: auto;
+  padding: var(--pr-space-8) var(--pr-space-4);
+}
+
+.pr-setup__dots {
+  display: flex;
+  align-items: center;
+  gap: var(--pr-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pr-setup__dot {
+  inline-size: 0.75em;
+  block-size: 0.75em;
+  border: var(--pr-line-thread) solid var(--pr-line-control);
+  border-radius: var(--pr-radius-chip);
+}
+
+.pr-setup__dot[data-state="done"] {
+  border-color: var(--pr-patina);
+  background: var(--pr-patina);
+}
+
+.pr-setup__dot[data-state="current"] {
+  border-color: var(--pr-brass-ink);
+}
+
+/* The dots join to a line as the steps are done (09 §6.5). */
+.pr-setup__join {
+  flex: 1;
+  max-inline-size: 2em;
+  border-block-start: var(--pr-line-thread) solid var(--pr-line-soft);
+}
+
+.pr-setup__join[data-state="done"] {
+  border-color: var(--pr-patina);
+}
+
+.pr-setup__step {
+  margin: 0;
+  color: var(--pr-text-muted);
+  font-size: var(--pr-font-size-sm);
+}
+
+.pr-fingerprint {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, max-content));
+  gap: var(--pr-space-2) var(--pr-space-6);
+  margin: 0;
+  padding: var(--pr-space-4);
+  border: var(--pr-line-hair) solid var(--pr-line-soft);
+  border-radius: var(--pr-radius-card);
+  background: var(--pr-bg-surface);
+  font-family: var(--pr-font-mono);
+  font-size: var(--pr-font-size-lg);
+  font-variant-numeric: tabular-nums;
+  list-style: none;
+}
+
+.pr-demo {
+  display: grid;
+  gap: var(--pr-space-2);
+  padding: var(--pr-space-3) var(--pr-space-4);
+  border: var(--pr-line-hair) dashed var(--pr-line-control);
+  border-radius: var(--pr-radius-card);
+  color: var(--pr-text-secondary);
+}
+
+.pr-demo p {
+  margin: 0;
+}
+
+.pr-diag {
+  display: grid;
+  gap: var(--pr-space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pr-diag li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--pr-space-1) var(--pr-space-3);
+  align-items: start;
+}
+
+.pr-diag__ok {
+  color: var(--pr-patina);
+}
+
+.pr-diag__bad {
+  color: var(--pr-vermilion);
+}
+
+.pr-diag__skip {
+  color: var(--pr-text-muted);
+}

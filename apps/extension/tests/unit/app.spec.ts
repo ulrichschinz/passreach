@@ -1,0 +1,136 @@
+// SPDX-FileCopyrightText: PassReach contributors
+// SPDX-License-Identifier: MPL-2.0
+
+/// <reference types="node" />
+
+// Unit tests of the page-side helpers and of the build's manifests.
+
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { expect, test } from "@playwright/test";
+import { CSP, manifest } from "../../build/manifest.mjs";
+import { groupSteps } from "../../src/app/diag";
+import { greetingId } from "../../src/app/greeting";
+import { homeSealShape } from "../../src/app/homeSeal";
+import { threadState } from "../../src/app/state";
+import { APP_IDS } from "../../src/app/texts";
+import type { Status } from "../../src/shared/core";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const i18n = resolve(here, "../../../../i18n");
+
+function ids(lang: string): Set<string> {
+  const dir = join(i18n, lang);
+  return new Set(readdirSync(dir).filter((f) => f.endsWith(".ftl")).flatMap((f) => Array.from(readFileSync(join(dir, f), "utf8").matchAll(/^([a-z][a-z0-9-]*) =/gm), (m) => m[1] ?? "")));
+}
+
+test("every text id of the pages is in i18n/ in German and English", () => {
+  for (const lang of ["de", "en"]) {
+    const have = ids(lang);
+    expect(APP_IDS.filter((id) => !have.has(id)), lang).toEqual([]);
+  }
+});
+
+const status = (s: Partial<Status>): Status => ({ lock: "unlocked", account: undefined, trust: { kind: "ok" }, connection: "online", pendingWrites: 0, conflicts: 0, ...s });
+
+test("the status thread shows the true state (09 §6.6)", () => {
+  expect(threadState(status({}))).toEqual({ kind: "connected" });
+  expect(threadState(status({ pendingWrites: 3 }))).toEqual({ kind: "pending", count: 3 });
+  expect(threadState(status({ connection: "offline", pendingWrites: 3 }))).toEqual({ kind: "offline" });
+  expect(threadState(status({ trust: { kind: "serverIdentityMismatch" }, connection: "offline" }))).toEqual({ kind: "untrusted" });
+  expect(threadState(status({ trust: { kind: "serverUntrusted", reason: "rollback" } }))).toEqual({ kind: "untrusted" });
+  expect(threadState(status({ trust: { kind: "grantRejected" } }))).toEqual({ kind: "untrusted" });
+  expect(threadState(status({ lock: "locked", trust: { kind: "serverIdentityMismatch" } }))).toEqual({ kind: "locked" });
+  expect(threadState(status({ lock: "noAccount" }))).toEqual({ kind: "locked" });
+});
+
+test("the greeting follows the hour", () => {
+  expect([0, 4, 5, 10, 11, 17, 18, 22, 23].map(greetingId)).toEqual([
+    "lock-greeting-night",
+    "lock-greeting-night",
+    "lock-greeting-morning",
+    "lock-greeting-morning",
+    "lock-greeting-day",
+    "lock-greeting-day",
+    "lock-greeting-evening",
+    "lock-greeting-evening",
+    "lock-greeting-night",
+  ]);
+});
+
+test("the diagnosis shows the five observable steps; a failure wins over skips", () => {
+  const ok = { kind: "ok" } as const;
+  const shown = groupSteps([
+    { step: "dns", outcome: ok },
+    { step: "tcp", outcome: { kind: "failed", error: { kind: "offline" } } },
+    { step: "tls", outcome: { kind: "skipped" } },
+    { step: "pqKex", outcome: { kind: "notObservable" } },
+    { step: "serverIdentity", outcome: { kind: "skipped" } },
+    { step: "auth", outcome: { kind: "skipped" } },
+    { step: "vault", outcome: { kind: "skipped" } },
+  ]);
+  expect(shown).toEqual([
+    { step: "diag-step-reachable", outcome: "failed", error: { kind: "offline" } },
+    { step: "diag-step-secure", outcome: "skipped" },
+    { step: "diag-step-identity", outcome: "skipped" },
+    { step: "diag-step-login", outcome: "skipped" },
+    { step: "diag-step-vault", outcome: "skipped" },
+  ]);
+});
+
+const SEAL =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 100 100"><rect width="100" height="100" rx="28" fill="#1B1815"/>' +
+  '<path d="M16 16L33 16 M84 16L67 16" fill="none" stroke="#F2B03D" stroke-width="6" stroke-linecap="round"/>' +
+  '<path d="M16 33A17 17 0 0 0 33 50" fill="none" stroke="#5FD4B3" stroke-width="6"/>' +
+  '<circle cx="50" cy="50" r="5" fill="#1B1815" stroke="#5FD4B3"/><circle cx="16" cy="16" r="4" fill="#F2B03D"/></svg>';
+
+test("the home seal's SVG becomes strokes and marks with their tone", () => {
+  expect(homeSealShape(SEAL)).toEqual({
+    strokeWidth: 6,
+    strokes: [
+      { d: "M16 16L33 16", tone: "brass" },
+      { d: "M84 16L67 16", tone: "brass" },
+      { d: "M16 33A17 17 0 0 0 33 50", tone: "patina" },
+    ],
+    marks: [
+      { cx: 50, cy: 50, r: 5, tone: "patina", ring: true },
+      { cx: 16, cy: 16, r: 4, tone: "brass", ring: false },
+    ],
+  });
+});
+
+test("a home seal SVG of another shape is refused, not half drawn", () => {
+  expect(homeSealShape("<svg></svg>")).toBeUndefined();
+  expect(homeSealShape(SEAL.replace("#F2B03D", "#123456"))).toBeUndefined();
+  expect(homeSealShape(SEAL.replace("M16 16L33 16", "M16 16L33 16\" onload=\"x"))).toBeUndefined();
+});
+
+test.describe("manifests", () => {
+  const chromium = manifest("chromium", "1.2.3") as Record<string, unknown>;
+  const firefox = manifest("firefox", "1.2.3") as Record<string, unknown>;
+
+  test("Chromium runs a module service worker, Firefox module background scripts", () => {
+    expect(chromium["background"]).toEqual({ service_worker: "background.js", type: "module" });
+    expect(firefox["background"]).toEqual({ scripts: ["background.js"], type: "module" });
+    expect(chromium["side_panel"]).toEqual({ default_path: "vault.html?in=panel" });
+    expect(firefox["sidebar_action"]).toMatchObject({ default_panel: "vault.html?in=panel" });
+    expect(firefox["browser_specific_settings"]).toMatchObject({ gecko: { id: "passreach@passreach" } });
+  });
+
+  test("the CSP allows the package itself and WASM, nothing remote", () => {
+    for (const m of [chromium, firefox]) expect(m["content_security_policy"]).toEqual({ extension_pages: CSP });
+    expect(CSP).toContain("script-src 'self' 'wasm-unsafe-eval'");
+    expect(CSP).toContain("object-src 'none'");
+    expect(CSP).toContain("frame-ancestors 'none'");
+    expect(CSP).not.toMatch(/https?:|unsafe-inline|'unsafe-eval'|\*/);
+  });
+
+  test("no host permissions, no content scripts, nothing reachable from outside", () => {
+    for (const m of [chromium, firefox]) {
+      for (const key of ["host_permissions", "optional_host_permissions", "content_scripts", "web_accessible_resources", "externally_connectable"]) expect(m[key], key).toBeUndefined();
+      expect(m["permissions"]).toEqual(expect.arrayContaining(["storage", "activeTab"]));
+      expect((m["permissions"] as string[]).filter((p) => !["storage", "activeTab", "sidePanel"].includes(p))).toEqual([]);
+    }
+  });
+});
