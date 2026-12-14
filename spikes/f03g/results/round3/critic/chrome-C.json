@@ -1,6 +1,6 @@
 {
  "mode": "C",
- "profile": "/var/folders/lq/1nnqjly53mdblywnf1zg3vtw0000gn/T/f03g-r2crit-profile-9OJI42",
+ "profile": "<tmpdir>/f03g-r2crit-profile-9OJI42",
  "version": "Chrome/160.0.8195.19",
  "parallel": [
   "1000: wrong PIN f=1",

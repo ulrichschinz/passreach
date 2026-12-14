@@ -1,5 +1,5 @@
 {
-  "script": "critique round 1: /private/tmp/f03g-critic/mine/chrome-attack.mjs, run unchanged except: imports pointed at this spike's run/ and node_modules, oracle names mapped (shareA/shareB -> shareAHex/shareBHex, getShare/putShare/wipe -> getHold/putHold/wipeHold, status.urkHex -> status.oracle.urkHex, IndexedDB key shareB -> hold, share A compared as stored byte array)",
+  "script": "critique round 1: <tmp>/f03g-critic/mine/chrome-attack.mjs, run unchanged except: imports pointed at this spike's run/ and node_modules, oracle names mapped (shareA/shareB -> shareAHex/shareBHex, getShare/putShare/wipe -> getHold/putHold/wipeHold, status.urkHex -> status.oracle.urkHex, IndexedDB key shareB -> hold, share A compared as stored byte array)",
   "ranAgainst": "ext/ at commit 3df87e8",
   "output": {
     "broadcast": {
