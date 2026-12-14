@@ -246,7 +246,9 @@ Apple M4) was seen.
    evidence (noisy neighbours, no DOITM); the DIT control does not exist
    there.
 4. CI timing on shared runners can only find large effects; the
-   sub-nanosecond class above was found on a quiet local machine.
+   sub-nanosecond class above was reported (now unconfirmed) on a quiet
+   local machine, and even a loaded local M4 resolves only about 4 ns per
+   call at n = 100 000 (detection floor, amendment 2026-12-14).
 5. **Residual slot bias in the corrected harness (added 2026-12-14).** The
    corrected harness is not shown to be unbiased, only to stay below the
    rule. In a DIT-on run of the follow-up critique the harness control gave

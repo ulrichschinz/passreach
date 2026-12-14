@@ -155,11 +155,14 @@ ADR 0301 addition.
   chose the class input with a branch inside the timed region. On an Apple M4 that branch
   alone produced a systematic, √n-growing bias of about 0.2–0.5 ns with DIT on and off
   (ADR 0545, amendment 2026-12-14); with the corrected, branch-free harness the M4 shows no
-  0x08 effect at all. The M5 result therefore cannot be separated from harness bias and is
-  **not** listed as a confirmed operand-dependent effect of `aead_open`. It must be
-  re-measured on an M5 with the corrected harness and a passing harness control before
-  this item states it; the timing test now holds the 0x08 class to the full rule, so a
-  real effect on an M5 shows as a red run there.
+  0x08 effect above the gate's detection floor (about 4 ns per call at n = 100 000, about
+  1 ns at n = 400 000, measured with a planted delay on a loaded M4). The M5 result
+  therefore cannot be separated from harness bias and is **not** listed as a confirmed
+  operand-dependent effect of `aead_open`. The reported effect (about 1 ns) is at the
+  gate's resolution, so the CI gate cannot decide it: a green `just crypto-timing` on an
+  M5 does not rule it out. Before this item states it, it needs a dedicated M5
+  re-measurement with the corrected harness: n ≥ 400 000, DIT off and on, only from runs
+  whose harness control passes (procedure in ADR 0545, amendment 2026-12-14).
 - **What stays true without the measurement:** Arm and recent Intel cores guarantee
   data-independent instruction timing only with a mode bit (Arm DIT, Intel DOITM) that
   browsers and WASM engines never set, so PassReach cannot exclude operand-dependent
@@ -172,9 +175,9 @@ ADR 0301 addition.
   No browser and no WASM engine sets it, and native processes do not by default. PassReach's
   code has no secret-dependent branches or memory accesses in its cryptography (timing
   tests, ADR 0545), but cannot rule out sub-nanosecond operand-dependent instruction
-  timing in the browser; the timing tests (ADR 0545) found none on the CPUs measured with
-  the corrected harness (Apple M4), and an earlier report of about 1 ns on an Apple M5 is
-  unconfirmed. Exploiting such an effect would need an attacker who times the victim's own
+  timing in the browser; the timing tests (ADR 0545) found none above about 4 ns per call
+  at n = 100 000 (about 1 ns at n = 400 000) on the CPU measured with the corrected harness
+  (Apple M4), and an earlier report of about 1 ns on an Apple M5 is unconfirmed. Exploiting such an effect would need an attacker who times the victim's own
   operations on the same core with sub-nanosecond resolution and many repetitions on a
   key the attacker cannot choose; browsers coarsen timers for web content. Accepted for
   v1."
