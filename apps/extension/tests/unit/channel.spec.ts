@@ -1,0 +1,229 @@
+// SPDX-FileCopyrightText: PassReach contributors
+// SPDX-License-Identifier: MPL-2.0
+
+// Unit tests of the message channel (ADR 0601): sender classification,
+// the allow-table and the parameter checks, and the router that combines
+// them. No browser: the rules are pure functions.
+
+import { expect, test } from "@playwright/test";
+import { classify, originOf, type Self } from "../../src/background/senders";
+import { createRouter } from "../../src/background/router";
+import type { Handlers } from "../../src/background/handlers";
+import { API, PROTOCOL_VERSION, allowed, isKind, parseRequest, type Kind, type SenderKind } from "../../src/shared/protocol";
+
+const CHROME: Self = { id: "abcdefghijklmnopabcdefghijklmnop", origin: "chrome-extension://abcdefghijklmnopabcdefghijklmnop" };
+const FIREFOX: Self = { id: "passreach@passreach", origin: "moz-extension://5e3a1c2b-0d4f-4b6e-9a7c-2f1e8d3c4b5a" };
+
+test.describe("originOf", () => {
+  test("gives scheme://host[:port] for web and extension URLs", () => {
+    expect(originOf("https://login.example.com/a?b#c")).toBe("https://login.example.com");
+    expect(originOf("http://127.0.0.1:8443/")).toBe("http://127.0.0.1:8443");
+    expect(originOf(`${CHROME.origin}/popup.html`)).toBe(CHROME.origin);
+    expect(originOf(`${FIREFOX.origin}/vault.html?in=panel`)).toBe(FIREFOX.origin);
+  });
+
+  test("refuses opaque, local and credential-bearing URLs", () => {
+    for (const url of ["about:blank", "data:text/html,x", "blob:https://a.test/1", "file:///etc/passwd", "javascript:alert(1)", "https://user:pw@a.test/", "not a url"]) {
+      expect(originOf(url), url).toBeUndefined();
+    }
+  });
+});
+
+test.describe("classify", () => {
+  for (const [name, self] of [["Chromium", CHROME], ["Firefox", FIREFOX]] as const) {
+    test(`${name}: the three pages, in a view or at the top of a tab`, () => {
+      expect(classify({ id: self.id, url: `${self.origin}/popup.html` }, self)).toEqual({ ok: true, sender: { kind: "popup", inTab: false } });
+      expect(classify({ id: self.id, url: `${self.origin}/vault.html?in=panel`, frameId: 0 }, self)).toEqual({ ok: true, sender: { kind: "vault", inTab: false } });
+      expect(classify({ id: self.id, url: `${self.origin}/vault.html#devices`, frameId: 0, tab: { id: 3 } }, self)).toEqual({ ok: true, sender: { kind: "vault", inTab: true } });
+      expect(classify({ id: self.id, url: `${self.origin}/setup.html`, frameId: 0, tab: { id: 4 } }, self)).toEqual({ ok: true, sender: { kind: "setup", inTab: true } });
+    });
+
+    test(`${name}: another extension is refused`, () => {
+      expect(classify({ id: "other@extension", url: `${self.origin}/popup.html` }, self)).toEqual({ ok: false, refusal: "foreign-extension" });
+      expect(classify({ url: `${self.origin}/popup.html` }, self)).toEqual({ ok: false, refusal: "foreign-extension" });
+    });
+
+    test(`${name}: a page of ours inside a frame is refused`, () => {
+      expect(classify({ id: self.id, url: `${self.origin}/vault.html`, frameId: 7, tab: { id: 3 } }, self)).toEqual({ ok: false, refusal: "framed-page" });
+      expect(classify({ id: self.id, url: `${self.origin}/popup.html`, frameId: 2 }, self)).toEqual({ ok: false, refusal: "framed-page" });
+    });
+
+    test(`${name}: other files of the package are no pages`, () => {
+      for (const path of ["/patterns.html", "/background.js", "/__proto__", "/toString", "/popup.html/x", "/Popup.html"]) {
+        expect(classify({ id: self.id, url: `${self.origin}${path}` }, self), path).toEqual({ ok: false, refusal: "unknown-page" });
+      }
+    });
+
+    test(`${name}: a web frame with tab and frame id is a content script`, () => {
+      expect(classify({ id: self.id, url: "https://login.example.com/signin", frameId: 0, tab: { id: 9 } }, self)).toEqual({
+        ok: true,
+        sender: { kind: "content", tabId: 9, frameId: 0, origin: "https://login.example.com" },
+      });
+      expect(classify({ id: self.id, url: "https://sso.example.net/x", frameId: 12, tab: { id: 9 } }, self)).toEqual({
+        ok: true,
+        sender: { kind: "content", tabId: 9, frameId: 12, origin: "https://sso.example.net" },
+      });
+    });
+
+    test(`${name}: a content script without tab or frame id, or in an opaque frame, is refused`, () => {
+      expect(classify({ id: self.id, url: "https://a.test/", tab: { id: 9 } }, self)).toEqual({ ok: false, refusal: "no-tab" });
+      expect(classify({ id: self.id, url: "https://a.test/", frameId: 0 }, self)).toEqual({ ok: false, refusal: "no-tab" });
+      expect(classify({ id: self.id, url: "about:blank", frameId: 3, tab: { id: 9 } }, self)).toEqual({ ok: false, refusal: "not-a-web-page" });
+      expect(classify({ id: self.id, url: "data:text/html,<form>", frameId: 3, tab: { id: 9 } }, self)).toEqual({ ok: false, refusal: "not-a-web-page" });
+    });
+  }
+
+  test("sender.origin, where reported, must agree with sender.url", () => {
+    expect(classify({ id: CHROME.id, url: "https://a.test/", origin: "https://evil.test", frameId: 0, tab: { id: 1 } }, CHROME)).toEqual({ ok: false, refusal: "origin-mismatch" });
+    expect(classify({ id: CHROME.id, url: `${CHROME.origin}/popup.html`, origin: "https://evil.test" }, CHROME)).toEqual({ ok: false, refusal: "origin-mismatch" });
+    expect(classify({ id: CHROME.id, url: `${CHROME.origin}/popup.html`, origin: CHROME.origin }, CHROME)).toEqual({ ok: true, sender: { kind: "popup", inTab: false } });
+  });
+
+  test("a web page cannot pose as an extension page through its path", () => {
+    expect(classify({ id: CHROME.id, url: "https://evil.test/popup.html", frameId: 0, tab: { id: 1 } }, CHROME)).toEqual({
+      ok: true,
+      sender: { kind: "content", tabId: 1, frameId: 0, origin: "https://evil.test" },
+    });
+  });
+});
+
+test.describe("allow-table", () => {
+  const kinds = Object.keys(API) as Kind[];
+
+  test("content scripts may send nothing in E-00", () => {
+    expect(kinds.filter((k) => allowed("content", k))).toEqual([]);
+  });
+
+  test("demo switches only from the vault page", () => {
+    for (const k of kinds.filter((x) => x.startsWith("demo."))) {
+      expect((["popup", "setup", "content"] as SenderKind[]).filter((s) => allowed(s, k)), k).toEqual([]);
+      expect(allowed("vault", k), k).toBe(true);
+    }
+  });
+
+  test("setup requests only from the setup page; the setup page reaches nothing of the vault", () => {
+    for (const k of kinds) {
+      if (k.startsWith("setup.")) expect(API[k].from, k).toEqual(["setup"]);
+      else if (k !== "app.state") expect(allowed("setup", k), k).toBe(false);
+    }
+  });
+
+  test("every request names at least one sender kind", () => {
+    for (const k of kinds) expect(API[k].from.length, k).toBeGreaterThan(0);
+  });
+
+  test("isKind only knows own keys", () => {
+    expect(isKind("app.state")).toBe(true);
+    for (const k of ["toString", "__proto__", "constructor", "hasOwnProperty", "", "APP.STATE"]) expect(isKind(k), k).toBe(false);
+  });
+});
+
+test.describe("parseRequest", () => {
+  const req = (kind: string, params: unknown, extra: Record<string, unknown> = {}) => ({ v: PROTOCOL_VERSION, kind, params, ...extra });
+
+  test("accepts exactly the expected parameters", () => {
+    expect(parseRequest(req("app.state", {}))).toEqual({ v: 1, kind: "app.state", params: {} });
+    expect(parseRequest(req("lock.password", { password: "x" }))).toEqual({ v: 1, kind: "lock.password", params: { password: "x" } });
+    expect(parseRequest(req("vault.favorite", { id: "abc", favorite: true }))?.params).toEqual({ id: "abc", favorite: true });
+    expect(parseRequest(req("demo.page", { url: null }))?.params).toEqual({ url: null });
+  });
+
+  test("refuses wrong envelopes", () => {
+    for (const m of [null, "app.state", [], { kind: "app.state", params: {} }, req("app.state", {}, { extra: 1 }), { v: 2, kind: "app.state", params: {} }, req("app.state", []), req("app.state", null), req("nope", {})]) {
+      expect(parseRequest(m), JSON.stringify(m)).toBeUndefined();
+    }
+  });
+
+  test("refuses missing, extra and mistyped parameters", () => {
+    for (const [kind, params] of [
+      ["app.state", { x: 1 }],
+      ["lock.password", {}],
+      ["lock.password", { password: 5 }],
+      ["lock.password", { password: "a", pin: "b" }],
+      ["lock.password", { password: "x".repeat(5000) }],
+      ["vault.get", { id: "" }],
+      ["vault.get", { id: ["a"] }],
+      ["vault.favorite", { id: "a", favorite: "yes" }],
+      ["devices.revoke", { id: "a", wasUnlocked: "maybe", password: "p" }],
+      ["demo.reset", { scenario: "unlocked", extraItems: -1 }],
+      ["demo.reset", { scenario: "unlocked", extraItems: 1.5 }],
+      ["demo.reset", { scenario: "admin", extraItems: 0 }],
+      ["vault.list", { filter: "all" }],
+      ["vault.list", { filter: null }],
+      ["vault.list", { filter: [] }],
+    ] as const) {
+      expect(parseRequest(req(kind, params)), `${kind} ${JSON.stringify(params)}`).toBeUndefined();
+    }
+  });
+
+  test("refuses objects with another prototype", () => {
+    class Params {
+      password = "x";
+    }
+    expect(parseRequest(req("lock.password", new Params()))).toBeUndefined();
+  });
+});
+
+test.describe("router", () => {
+  const calls: string[] = [];
+  const handlers = new Proxy({} as Handlers, {
+    get: (_t, kind: string) => async (params: unknown) => {
+      await Promise.resolve();
+      calls.push(kind);
+      if (kind === "lock.password") {
+        const error = Object.assign(new Error("Wrong password"), {
+          name: "PassReachError",
+          errorCode: "WrongPassword",
+          error: { kind: "wrongPassword", attempts: 1 },
+          userMessage: { id: "lock-wrong", args: [] },
+        });
+        throw error;
+      }
+      if (kind === "vault.get") throw new Error("boom with a secret in it");
+      return { echo: params };
+    },
+  });
+  const route = createRouter(handlers, CHROME);
+  const popup = { id: CHROME.id, url: `${CHROME.origin}/popup.html` };
+  const content = { id: CHROME.id, url: "https://evil.test/", frameId: 0, tab: { id: 2 } };
+
+  test.beforeEach(() => {
+    calls.length = 0;
+  });
+
+  test("runs an allowed request", async () => {
+    expect(await route({ v: 1, kind: "app.state", params: {} }, popup)).toEqual({ ok: true, value: { echo: {} } });
+    expect(calls).toEqual(["app.state"]);
+  });
+
+  test("refuses a request the sender kind may not send, without looking at its parameters", async () => {
+    expect(await route({ v: 1, kind: "demo.reset", params: { scenario: "unlocked", extraItems: 0 } }, popup)).toEqual({ ok: false, failure: { code: "forbidden" } });
+    expect(await route({ v: 1, kind: "demo.reset", params: "garbage" }, popup)).toEqual({ ok: false, failure: { code: "forbidden" } });
+    expect(calls).toEqual([]);
+  });
+
+  test("a content script gets the same answer for every request, existing or not", async () => {
+    for (const kind of ["app.state", "vault.reveal", "lock.password", "no.such", "toString"]) {
+      expect(await route({ v: 1, kind, params: {} }, content), kind).toEqual({ ok: false, failure: { code: "forbidden" } });
+    }
+    expect(calls).toEqual([]);
+  });
+
+  test("an unknown sender is refused before anything else", async () => {
+    expect(await route({ v: 1, kind: "app.state", params: {} }, { id: "other", url: popup.url })).toEqual({ ok: false, failure: { code: "forbidden" } });
+    expect(calls).toEqual([]);
+  });
+
+  test("bad parameters of an allowed request are invalid", async () => {
+    expect(await route({ v: 1, kind: "lock.password", params: {} }, popup)).toEqual({ ok: false, failure: { code: "invalid" } });
+    expect(calls).toEqual([]);
+  });
+
+  test("client errors keep code, data and I-01 message; other errors say only internal", async () => {
+    expect(await route({ v: 1, kind: "lock.password", params: { password: "x" } }, popup)).toEqual({
+      ok: false,
+      failure: { code: "WrongPassword", error: { kind: "wrongPassword", attempts: 1 }, message: { id: "lock-wrong", args: [] } },
+    });
+    expect(await route({ v: 1, kind: "vault.get", params: { id: "a" } }, popup)).toEqual({ ok: false, failure: { code: "internal" } });
+  });
+});
