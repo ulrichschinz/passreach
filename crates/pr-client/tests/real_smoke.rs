@@ -296,4 +296,8 @@ async fn concurrent_edits_merge() {
     a.vault().set_favorite(item.summary.id.clone(), false).await.unwrap();
     a.sync().now().await.expect("re-login after session expiry");
     mock.stop().await;
+    // Server gone: sync fails, the status says offline, items stay usable.
+    assert_eq!(a.sync().now().await, Err(pr_client::ClientError::Offline));
+    assert_eq!(a.status().connection, pr_client::Connection::Offline);
+    assert_eq!(a.vault().list(ListFilter::default()).await.unwrap().len(), 2);
 }

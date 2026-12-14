@@ -292,9 +292,20 @@ struct AccountState {
     last_sync: Option<u64>,
 }
 
-#[derive(Default)]
 struct Inner {
     account: Option<AccountState>,
+    trust: TrustState,
+    connection: Connection,
+}
+
+impl Default for Inner {
+    fn default() -> Self {
+        Self {
+            account: None,
+            trust: TrustState::Ok,
+            connection: Connection::Online,
+        }
+    }
 }
 
 /// The real client. See the module documentation for what the sprint
@@ -506,8 +517,8 @@ impl RealClient {
                     server_urls: a.urls.clone(),
                     server_fingerprint: vec![base32_encode(&a.server_id)],
                 }),
-                trust: TrustState::Ok,
-                connection: Connection::Online,
+                trust: g.trust,
+                connection: g.connection,
                 pending_writes: a.vaults.as_ref().map_or(0, |v| {
                     (v.personal.pending_count() + v.account.pending_count()) as u32
                 }),
@@ -999,6 +1010,25 @@ impl RealClient {
     /// Syncs; a session the server dropped is replaced once by logging in
     /// again (`spec/api.md` §1.6), not reported.
     async fn sync_impl(&self) -> ClientResult<SyncReport> {
+        let r = self.sync_retry().await;
+        let mut g = self.lock_inner();
+        match &r {
+            Ok(_) => {
+                g.connection = Connection::Online;
+                g.trust = TrustState::Ok;
+            }
+            Err(ClientError::Offline | ClientError::Connection { .. }) => {
+                g.connection = Connection::Offline;
+            }
+            Err(ClientError::ServerUntrusted { reason }) => {
+                g.trust = TrustState::ServerUntrusted { reason: *reason };
+            }
+            Err(_) => {}
+        }
+        r
+    }
+
+    async fn sync_retry(&self) -> ClientResult<SyncReport> {
         match self.sync_once().await {
             Err(ClientError::SessionExpired) => {
                 if let Ok(api) = self.with_account(|a| Ok(a.api.clone())) {
