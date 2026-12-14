@@ -65,6 +65,11 @@ Account
   status                          account, lock, server trust, sync state
   sync                            sync now
   emergency-kit [--out PATH]      show the emergency kit again (master password)
+  change-password                 change the master password
+  recovery-code [status|create|remove]
+                                  second way in if the master password is lost
+  security-log                    device and account events
+  doctor [<server-url>]           check the connection to the server step by step
 
 Items
   ls [--favorites|--archive|--trash|--codes] [--tag T]
@@ -85,6 +90,9 @@ Items
   fav <item> / unfav <item>       mark / unmark as favourite
   duplicate <item>                copy an item ("… (copy)")
   tags                            every tag with its item count
+  conflicts                       items changed on two devices
+  conflicts resolve <item> --keep|--use-other
+                                  keep this device's values or take the other ones
   health                          weak, reused and old passwords, logins without 2FA
   attach ls <item>                attachments of an item
   attach add <item> --file PATH [--name N]
@@ -123,7 +131,8 @@ Settings and tools
 Scripting
   --json                          JSON output for ls, search, get, totp, status,
                                   devices, tags, history, duplicate, health,
-                                  attach ls, config
+                                  attach ls, conflicts,
+                                  security-log, recovery-code, doctor, config
                                   (get --json shows hidden values only with --show)
   Exit codes: 0 ok, 1 error, 2 wrong usage, 3 locked / no account / wrong
   password, 4 no or ambiguous match, 5 cancelled
@@ -716,6 +725,19 @@ Konto, Server, Fingerabdruck, Genesis-Hash und den Account Secret Key. Mit
 `--out` landet es statt im Terminal in einer neuen Datei mit den Rechten
 0600. Drucke es aus und lösche die Datei.
 
+## Kontosicherheit und Diagnose
+
+| Befehl | Was er tut |
+|---|---|
+| `change-password` (Alias `passwd`) | Fragt nach dem aktuellen Master-Passwort und zweimal nach dem neuen und ändert es. Das Notfall-Kit bleibt gültig. |
+| `recovery-code [status]` | Sagt, ob ein Recovery-Code gesetzt ist (`--json`: `{"recovery_code": true}`). |
+| `recovery-code create` | Legt nach dem Master-Passwort einen Recovery-Code an und zeigt ihn **einmal**. Schreibe ihn auf und bewahre ihn getrennt vom Notfall-Kit auf. |
+| `recovery-code remove` | Entfernt nach dem Master-Passwort den Recovery-Code. |
+| `security-log` | Ereignisse von Geräten und Konto (Gerät hinzugefügt, widerrufen und andere) mit Zeit und Gerät; `--json`. |
+| `conflicts` | Einträge, die auf zwei Geräten geändert wurden, mit Feld, anderem Gerät und Zeit; `--json`. |
+| `conflicts resolve <item> --keep\|--use-other` | Löst alle Konflikte des Eintrags: `--keep` behält die Werte dieses Geräts, `--use-other` übernimmt die anderen (ein ersetztes Passwort kommt in den Passwortverlauf). |
+| `doctor [<server-url>]` | Prüft die Verbindung zu einem Server Schritt für Schritt (Name, Verbindung, TLS, Antwort von PassReach) und zeigt das Ergebnis jedes Schritts. Ohne URL nimmt er den Server des Kontos, sonst `config server`. `--json`. |
+
 ## Einstellungen: config
 
 `passreach config` hält einige Einstellungen der CLI in `<data-dir>/config`
@@ -742,7 +764,7 @@ Ungültige Werte werden abgelehnt, dann wird nichts geschrieben.
 
 Die lesenden Befehle nehmen `--json` an und geben ein JSON-Dokument auf der
 Standardausgabe aus: `ls`, `search`, `get`, `totp`, `status`, `devices`,
-`tags`, `history`, `duplicate`, `health`, `attach ls` und `config`. Listen sind Arrays von Objekten
+`tags`, `history`, `duplicate`, `health`, `attach ls`, `conflicts`, `security-log`, `recovery-code`, `doctor` und `config`. Listen sind Arrays von Objekten
 mit `id`, `name`, `type`, `subtitle`, `host`, `tags`, `favorite`,
 `has_totp`, `pending` und `conflict`.
 
@@ -810,8 +832,7 @@ passreach (unlocked)> quit
 | `version` | `passreach <version>` ausgeben. |
 | `demo-info` | Mit `--fake`: das Demo-Master-Passwort, die Demo-Einladung und das Demo-Kit ausgeben (Demowerte, keine Geheimnisse). |
 
-`passreach doctor`, das die Diagnoseseite der Erweiterung erwähnt, ist
-**geplant** und existiert in der Alpha nicht.
+`passreach doctor` prüft die Verbindung zum Server; siehe „Kontosicherheit und Diagnose“.
 
 ## Exit-Status
 

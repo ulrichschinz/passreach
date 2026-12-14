@@ -471,3 +471,21 @@ fn l02_health_attach_run() {
     assert!(run(&fake, "run --env 1BAD=x -- true").is_err());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn l02_conflicts_log_recovery_doctor() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    let c: serde_json::Value =
+        serde_json::from_str(&run(&fake, "conflicts --json").unwrap()).unwrap();
+    assert!(c.is_array(), "{c}");
+    assert!(run(&fake, "conflicts").is_ok());
+    let log: serde_json::Value =
+        serde_json::from_str(&run(&fake, "security-log --json").unwrap()).unwrap();
+    assert!(log.is_array(), "{log}");
+    let rc: serde_json::Value =
+        serde_json::from_str(&run(&fake, "recovery-code --json").unwrap()).unwrap();
+    assert!(rc["recovery_code"].is_boolean(), "{rc}");
+    assert!(run(&fake, "doctor https://vault.example --json").is_ok());
+    let e = run(&fake, "conflicts resolve x").unwrap_err();
+    assert_eq!(crate::extra::exit_code(&e), 2, "{e}");
+}

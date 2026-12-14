@@ -565,6 +565,212 @@ pub fn run(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     }
 }
 
+// --- conflicts, doctor, account security ---------------------------------------
+
+/// `conflicts [--json]` and `conflicts resolve <item> --keep|--use-other`.
+pub fn conflicts(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
+    if args.arg(0) == Some("resolve") {
+        let usage = "usage: passreach conflicts resolve <item> --keep|--use-other";
+        args.allow(&["keep", "use-other"], &[])?;
+        let resolution = match (args.flag("keep"), args.flag("use-other")) {
+            (true, false) => pr_client::Resolution::KeepCurrent,
+            (false, true) => pr_client::Resolution::UseOther,
+            _ => return Err(usage.to_owned()),
+        };
+        let query = args
+            .positional
+            .get(2..)
+            .filter(|r| !r.is_empty())
+            .map(|r| r.join(" "))
+            .ok_or(usage)?;
+        ensure_unlocked(ctx)?;
+        let id = resolve(ctx, &query, ListView::All)?;
+        let all = api(ctx.client.conflicts().list())?;
+        let entry = all
+            .iter()
+            .find(|c| c.item.id == id)
+            .ok_or("this item has no conflicts (not found)")?;
+        let mut n = 0;
+        for c in &entry.conflicts {
+            api(ctx
+                .client
+                .conflicts()
+                .resolve(id.clone(), c.id.clone(), resolution))?;
+            n += 1;
+        }
+        say!(ctx, "Resolved {n} conflict(s) of {}.", entry.item.name);
+        return Ok(());
+    }
+    args.allow(&[], &[])?;
+    ensure_unlocked(ctx)?;
+    let all = api(ctx.client.conflicts().list())?;
+    if args.flag("json") {
+        let v = Value::Array(
+            all.iter()
+                .map(|c| {
+                    json!({
+                        "item": item_summary_json(&c.item),
+                        "conflicts": c.conflicts.iter().map(|x| json!({
+                            "label": x.label,
+                            "device_name": x.device_name,
+                            "time": x.time,
+                        })).collect::<Vec<_>>(),
+                    })
+                })
+                .collect(),
+        );
+        print_json(ctx, &v);
+        return Ok(());
+    }
+    if all.is_empty() {
+        say!(ctx, "No conflicts.");
+    }
+    for c in &all {
+        say!(ctx, "{}  {}", cmd::short_id(&c.item.id), c.item.name);
+        for x in &c.conflicts {
+            let dev = x.device_name.as_deref().unwrap_or("another device");
+            say!(ctx, "    {}: changed on {dev} at {}", x.label, x.time);
+        }
+    }
+    if !all.is_empty() {
+        say!(
+            ctx,
+            "Resolve with: passreach conflicts resolve <item> --keep|--use-other"
+        );
+    }
+    Ok(())
+}
+
+/// `doctor [<server-url>]`: checks the connection to a server step by step.
+pub fn doctor(ctx: &mut Ctx<'_>, args: &Args, configured: Option<String>) -> R<()> {
+    args.allow(&[], &[])?;
+    let url = match args.arg(0) {
+        Some(u) => u.to_owned(),
+        None => ctx
+            .client
+            .status()
+            .account
+            .and_then(|a| a.server_urls.first().cloned())
+            .or(configured)
+            .ok_or("usage: passreach doctor <server-url> (or set one: passreach config set server URL)")?,
+    };
+    let results = api(ctx.client.diagnostics().check_server(&url))?;
+    if args.flag("json") {
+        let v = Value::Array(
+            results
+                .iter()
+                .map(|r| json!({"step": format!("{:?}", r.step), "outcome": format!("{:?}", r.outcome)}))
+                .collect(),
+        );
+        print_json(ctx, &v);
+        return Ok(());
+    }
+    say!(ctx, "Checking {url}");
+    for r in &results {
+        say!(ctx, "  {:?}: {:?}", r.step, r.outcome);
+    }
+    Ok(())
+}
+
+/// `change-password`: asks for the current and the new master password.
+pub fn change_password(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
+    args.allow(&[], &[])?;
+    ensure_unlocked(ctx)?;
+    let old = cmd::password("Current master password: ")?;
+    let new = cmd::password("New master password: ")?;
+    let again = cmd::password("New master password again: ")?;
+    if new.expose() != again.expose() {
+        return Err("the new passwords differ; nothing changed".to_owned());
+    }
+    api(ctx.client.account().change_password(old, new))?;
+    say!(
+        ctx,
+        "Master password changed. Your emergency kit stays valid."
+    );
+    Ok(())
+}
+
+/// `recovery-code [status] | create | remove`.
+pub fn recovery_code(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
+    args.allow(&["yes"], &[])?;
+    ensure_unlocked(ctx)?;
+    match args.arg(0) {
+        None | Some("status") => {
+            let has = api(ctx.client.account().has_recovery_code())?;
+            if args.flag("json") {
+                print_json(ctx, &json!({"recovery_code": has}));
+            } else if has {
+                say!(ctx, "A recovery code is set.");
+            } else {
+                say!(
+                    ctx,
+                    "No recovery code is set. Create one: passreach recovery-code create"
+                );
+            }
+        }
+        Some("create") => {
+            let pw = cmd::password("Master password: ")?;
+            let code = api(ctx
+                .client
+                .account()
+                .create_recovery_code(pr_client::AccessProof::Password(pw)))?;
+            say!(
+                ctx,
+                "Recovery code (shown once; write it down and keep it apart from your emergency kit):\n\n  {}\n",
+                code.expose()
+            );
+        }
+        Some("remove") => {
+            let pw = cmd::password("Master password: ")?;
+            api(ctx
+                .client
+                .account()
+                .remove_recovery_code(pr_client::AccessProof::Password(pw)))?;
+            say!(ctx, "Recovery code removed.");
+        }
+        Some(_) => return Err("usage: passreach recovery-code [status|create|remove]".to_owned()),
+    }
+    Ok(())
+}
+
+/// `security-log [--json]`: device and account events.
+pub fn security_log(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
+    args.allow(&[], &[])?;
+    ensure_unlocked(ctx)?;
+    let events = api(ctx.client.account().security_log())?;
+    if args.flag("json") {
+        let v = Value::Array(
+            events
+                .iter()
+                .map(|e| {
+                    json!({
+                        "kind": format!("{:?}", e.kind),
+                        "time": e.time,
+                        "device_id": e.device_id.to_string(),
+                        "item_id": e.item_id.as_ref().map(ItemId::to_string),
+                    })
+                })
+                .collect(),
+        );
+        print_json(ctx, &v);
+        return Ok(());
+    }
+    if events.is_empty() {
+        say!(ctx, "(no events)");
+    }
+    for e in &events {
+        let dev = e.device_id.to_string();
+        say!(
+            ctx,
+            "{}  {:<22} device {}",
+            e.time,
+            format!("{:?}", e.kind),
+            dev.get(..8).unwrap_or(&dev)
+        );
+    }
+    Ok(())
+}
+
 // --- config --------------------------------------------------------------------
 
 /// Settings the CLI keeps in `<data dir>/config` (`key = value` lines; no
@@ -756,6 +962,14 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("attach", "list, add, save or remove attachments"),
     ("emergency-kit", "show the emergency kit again"),
     ("run", "run a command with secrets in its environment"),
+    ("conflicts", "items changed on two devices; resolve them"),
+    ("doctor", "check the connection to a server"),
+    ("change-password", "change the master password"),
+    (
+        "recovery-code",
+        "status, create or remove the recovery code",
+    ),
+    ("security-log", "device and account events"),
     ("import", "import Bitwarden, PassReach, CSV or KeePass"),
     ("export", "encrypted export"),
     ("generate", "password, passphrase or user name"),
@@ -805,6 +1019,8 @@ const OPTIONS: &[&str] = &[
     "--email",
     "--domain",
     "--env",
+    "--keep",
+    "--use-other",
     "--file",
     "--name",
 ];

@@ -51,6 +51,11 @@ Account
   status                          account, lock, server trust, sync state
   sync                            sync now
   emergency-kit [--out PATH]      show the emergency kit again (master password)
+  change-password                 change the master password
+  recovery-code [status|create|remove]
+                                  second way in if the master password is lost
+  security-log                    device and account events
+  doctor [<server-url>]           check the connection to the server step by step
 
 Items
   ls [--favorites|--archive|--trash|--codes] [--tag T]
@@ -71,6 +76,9 @@ Items
   fav <item> / unfav <item>       mark / unmark as favourite
   duplicate <item>                copy an item (\"… (copy)\")
   tags                            every tag with its item count
+  conflicts                       items changed on two devices
+  conflicts resolve <item> --keep|--use-other
+                                  keep this device's values or take the other ones
   health                          weak, reused and old passwords, logins without 2FA
   attach ls <item>                attachments of an item
   attach add <item> --file PATH [--name N]
@@ -109,7 +117,8 @@ Settings and tools
 Scripting
   --json                          JSON output for ls, search, get, totp, status,
                                   devices, tags, history, duplicate, health,
-                                  attach ls, config
+                                  attach ls, conflicts,
+                                  security-log, recovery-code, doctor, config
                                   (get --json shows hidden values only with --show)
   Exit codes: 0 ok, 1 error, 2 wrong usage, 3 locked / no account / wrong
   password, 4 no or ambiguous match, 5 cancelled
@@ -186,6 +195,14 @@ fn dispatch(ctx: &mut Ctx<'_>, args: &Args) -> R<bool> {
         "attach" | "attachment" => extra::attach(ctx, args)?,
         "emergency-kit" | "kit" => extra::emergency_kit(ctx, args)?,
         "run" => extra::run(ctx, args)?,
+        "conflicts" => extra::conflicts(ctx, args)?,
+        "doctor" => {
+            let dir = backend_options(args)?.data_dir();
+            extra::doctor(ctx, args, extra::config_value(&dir, "server"))?;
+        }
+        "change-password" | "passwd" => extra::change_password(ctx, args)?,
+        "recovery-code" => extra::recovery_code(ctx, args)?,
+        "security-log" => extra::security_log(ctx, args)?,
         "config" => {
             let dir = backend_options(args)?.data_dir();
             extra::config(ctx.out, &dir, args)?;
@@ -410,6 +427,7 @@ fn run() -> R<ExitCode> {
                 | "history"
                 | "attach"
                 | "attachment"
+                | "conflicts"
         )
         && let Err(e) = exec::block_on(client.sync().now())
     {

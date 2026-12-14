@@ -62,6 +62,11 @@ Account
   status                          account, lock, server trust, sync state
   sync                            sync now
   emergency-kit [--out PATH]      show the emergency kit again (master password)
+  change-password                 change the master password
+  recovery-code [status|create|remove]
+                                  second way in if the master password is lost
+  security-log                    device and account events
+  doctor [<server-url>]           check the connection to the server step by step
 
 Items
   ls [--favorites|--archive|--trash|--codes] [--tag T]
@@ -82,6 +87,9 @@ Items
   fav <item> / unfav <item>       mark / unmark as favourite
   duplicate <item>                copy an item ("… (copy)")
   tags                            every tag with its item count
+  conflicts                       items changed on two devices
+  conflicts resolve <item> --keep|--use-other
+                                  keep this device's values or take the other ones
   health                          weak, reused and old passwords, logins without 2FA
   attach ls <item>                attachments of an item
   attach add <item> --file PATH [--name N]
@@ -120,7 +128,8 @@ Settings and tools
 Scripting
   --json                          JSON output for ls, search, get, totp, status,
                                   devices, tags, history, duplicate, health,
-                                  attach ls, config
+                                  attach ls, conflicts,
+                                  security-log, recovery-code, doctor, config
                                   (get --json shows hidden values only with --show)
   Exit codes: 0 ok, 1 error, 2 wrong usage, 3 locked / no account / wrong
   password, 4 no or ambiguous match, 5 cancelled
@@ -674,6 +683,19 @@ servers, fingerprint, genesis hash and the Account Secret Key. With
 `--out` it is written to a new file with mode 0600 instead of the terminal.
 Print it and delete the file.
 
+## Account security and diagnosis
+
+| Command | What it does |
+|---|---|
+| `change-password` (alias `passwd`) | Asks for the current master password and twice for the new one, then changes it. The emergency kit stays valid. |
+| `recovery-code [status]` | Says whether a recovery code is set (`--json`: `{"recovery_code": true}`). |
+| `recovery-code create` | After the master password, creates a recovery code and shows it **once**. Write it down and keep it apart from the emergency kit. |
+| `recovery-code remove` | After the master password, removes the recovery code. |
+| `security-log` | Device and account events (device added or revoked and others) with time and device; `--json`. |
+| `conflicts` | Items changed on two devices, with the field, the other device and the time; `--json`. |
+| `conflicts resolve <item> --keep\|--use-other` | Resolves every conflict of the item: `--keep` keeps this device's values, `--use-other` takes the other ones (a replaced password goes to the password history). |
+| `doctor [<server-url>]` | Checks the connection to a server step by step (name, connection, TLS, PassReach answer) and prints each step's outcome. Without a URL it uses the account's server, else `config server`. `--json`. |
+
 ## Settings: config
 
 `passreach config` keeps a few CLI settings in `<data-dir>/config` (plain
@@ -699,7 +721,7 @@ Invalid values are refused and nothing is written.
 
 The read commands accept `--json` and print one JSON document on standard
 output: `ls`, `search`, `get`, `totp`, `status`, `devices`, `tags`,
-`history`, `duplicate`, `health`, `attach ls` and `config`. Lists are arrays of objects with `id`,
+`history`, `duplicate`, `health`, `attach ls`, `conflicts`, `security-log`, `recovery-code`, `doctor` and `config`. Lists are arrays of objects with `id`,
 `name`, `type`, `subtitle`, `host`, `tags`, `favorite`, `has_totp`,
 `pending` and `conflict`.
 
@@ -764,8 +786,7 @@ passreach (unlocked)> quit
 | `version` | Print `passreach <version>`. |
 | `demo-info` | With `--fake`: print the demo master password, invitation and kit (demo values, not secrets). |
 
-`passreach doctor`, which the extension's diagnosis page mentions, is
-**planned** and does not exist in the alpha.
+`passreach doctor` checks the server connection; see "Account security and diagnosis".
 
 ## Exit status
 
