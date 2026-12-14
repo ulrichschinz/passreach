@@ -198,6 +198,11 @@ sudo passreach-admin --data /var/lib/passreach/data doctor --seed-key /etc/passr
 | `passreachd` | auf `--upstream` (Vorgabe `127.0.0.1:8787`) lauscht etwas | FAIL; Abhilfe: `systemctl status passreachd` |
 | `tailscale serve` | `tailscale serve status` leitet an den Upstream weiter | keine Antwort: WARN; keine Regel: FAIL mit dem nötigen `tailscale serve`-Befehl. `--no-tailscale` lässt sie aus. |
 
+Auf einem mit `deploy/install.sh` eingerichteten Server führt
+`sudo passreach-admin-svc doctor` ihn als Dienstbenutzer mit übergebenem
+Seed-Schlüssel aus; die Prüfung des Serverschlüssels läuft dann ohne
+`--seed-key`.
+
 Sicherungen werden an ihrem Inhalt erkannt (Kopf `PRDBAK1`), nicht am
 Namen. Der Exit-Status ist 1, wenn eine Prüfung fehlschlägt; Warnungen
 zählen nicht. Der unverpackte Serverschlüssel wird nie gelesen: geprüft wird
