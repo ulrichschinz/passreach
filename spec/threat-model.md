@@ -232,14 +232,17 @@ signed against a pinned key (protocol §10.2, Z6).
     and later) and recent Intel cores guarantee data-independent instruction timing only
     with a mode bit set (Arm DIT, Intel DOITM); other x86 cores give no such guarantee. No
     browser and no WASM engine sets it, web content cannot switch it on, and native
-    processes do not set it by default. PassReach's cryptographic code has no
-    secret-dependent branches or memory accesses (timing tests, ADR 0545), but it cannot
-    rule out operand-dependent instruction timing of the CPU below the resolution of those
-    tests, in the browser in particular. **No such effect is confirmed in PassReach's
-    code:** effects seen in earlier timing runs on Apple M4 and M5 machines are being
-    re-examined, and at least one was traced to a bias of the test harness rather than the
-    CPU (package `c01-timing-harness`, which may amend ADR 0545, ADR 0547 and SCR-07
-    item 7). Exploiting such timing would need an attacker who times the victim's own
+    processes do not set it by default. PassReach's cryptographic code is written and
+    reviewed to have no secret-dependent branches or memory accesses (comparisons and
+    selections through `subtle`; ML-KEM through libcrux's portable backend, ADR 0301 and
+    0542, whose secret independence is a best-effort check, not a proof), and the timing
+    tests (ADR 0545) found none above their detection floor on the CPUs they ran on. Tests
+    cannot show that no such branch exists, and PassReach cannot rule out operand-dependent
+    instruction timing of the CPU below that floor, in the browser in particular. **No such
+    effect is confirmed in PassReach's code:** the effect seen in an earlier run on an
+    Apple M4 was traced to a bias of the test harness rather than the CPU, and an earlier
+    report of about 1 ns on an Apple M5 is unconfirmed (SCR-07 item 7 and ADR 0545 as
+    amended by package `c01-timing-harness`, which may amend them further). Exploiting such timing would need an attacker who times the victim's own
     operations on the same core with sub-nanosecond resolution and many repetitions on a
     key the attacker cannot choose; browsers coarsen timers for web content. Accepted for
     v1. Native clients may set DIT around unlock and decryption (C-07 decides).
