@@ -171,6 +171,16 @@ format 23, rule 102).
 | T-01 / T-03 / T-04 | Pairing decision cases (forged or withheld confirmation fails closed); SCR-04 T-04 cases and T-03 pages (`spikes/f03h/RESULTS.md`). |
 
 ## Gates
-See the merge request of this branch for the run log: `spec/tools/validate.py` and
-`check_labels.py` green; every recipe of `just ci` except `crypto-timing` (excluded: the
-known harness bias fixed by `c01-timing-harness`).
+Run on the branch head (2026-12-14, `PR_EXT_PORT=4501`):
+- `spec/tools/validate.py`: passed (136 structures, 221 valid, 1065 invalid);
+  `spec/tools/check_labels.py`: passed (35 labels).
+- Every recipe of `just ci`, each as its own `just` call: `reuse`, `lint-config`,
+  `no-heldback`, `npm-pins`, `i18n`, `design-check`, `design-lint`, `fmt-check`, `lint`,
+  `test`, `contract-selfcheck`, `deny`, `audit`, `vet`, `coverage`, `simd-gate`,
+  `crypto-feature-gate`, `crypto-diff`, `crypto-fuzz` (300 s per target), `wasm`,
+  `wasm-smoke`, `wasm-example`, `vectors` (native, node, chromium, firefox), `ext-build`,
+  `ext-lint`, `ext-typecheck`, `ext-audit`, `webext-audit`, `ext-test`: all green
+  (`fmt-check` after the formatting commit of the mock schema).
+- **Excluded:** `crypto-timing`, which fails on this machine because of the known harness
+  bias that `c01-timing-harness` fixes; this branch does not touch `pr-crypto`'s timing
+  tests or code paths they measure.
