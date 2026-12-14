@@ -49,7 +49,7 @@ test("bulk select archives the chosen items from the page", async ({ driver: d }
     };
     await until(() => document.body.dataset["ready"] === "items" && document.querySelector('[role="option"]') !== null);
     const bar = () => [...document.querySelectorAll<HTMLButtonElement>(".pr-vault__bulk button")];
-    bar()[0]?.click();
+    bar()[1]?.click(); // New, Select
     await until(() => bar().length > 2);
     const rows = [...document.querySelectorAll<HTMLElement>('[role="option"]')].slice(0, 2);
     for (const r of rows) r.click();
@@ -84,4 +84,27 @@ test("templates list every item type; a card is created from its template", asyn
   const made = (await send(d, "vault.create", { draft })) as { ok: boolean; value: { item: { summary: { template: string; tags: string[]; reprompt: boolean } } } };
   expect(made.ok).toBe(true);
   expect(made.value.item.summary).toMatchObject({ template: "card", tags: ["finance/cards"], reprompt: true });
+});
+
+test("New opens the editor with a choice of every item type", async ({ driver: d }) => {
+  await d.open("vault.html");
+  await send(d, "demo.reset", { scenario: "unlocked", extraItems: 0 });
+  await d.open("vault.html");
+  const options = await d.evaluate(async () => {
+    const until = async (f: () => boolean) => {
+      for (let i = 0; i < 100 && !f(); i++) await new Promise((r) => setTimeout(r, 50));
+    };
+    await until(() => document.body.dataset["ready"] === "items");
+    document.querySelector<HTMLButtonElement>(".pr-vault__bulk button")?.click();
+    await until(() => document.querySelector(".pr-editor__type select") !== null);
+    const select = document.querySelector<HTMLSelectElement>(".pr-editor__type select");
+    if (select === null) return [];
+    select.value = "card";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 100));
+    return [...select.options].map((o) => o.value);
+  }, null);
+  expect(options).toContain("card");
+  expect(options).toContain("login");
+  expect(options.length).toBeGreaterThanOrEqual(10);
 });

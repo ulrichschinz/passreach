@@ -309,8 +309,9 @@ Einrichtungsseite (**Tresor öffnen**). Sie läuft auch in der Seitenleiste von
 Chromium bzw. Firefox.
 
 - **Ansichten** links: Alle, Favoriten, Codes, Passkeys, Karten, Notizen,
-  Archiv, Papierkorb, danach deine meistbenutzten Tags. Jede leere Ansicht
-  sagt, was dort hingehört.
+  Archiv, Papierkorb, danach deine meistbenutzten Tags (**Alle Tags** zeigt
+  den Rest). Jede leere Ansicht sagt, was dort hingehört.
+- **Neu** (über der Liste) legt einen Eintrag beliebiger Art an.
 - **Sortieren nach**: Name, Zuletzt benutzt, Zuletzt geändert.
 - Wähle einen Eintrag aus, um ihn zu sehen: Name und Host, seine Tags,
   **Bearbeiten**, **Zu den Favoriten**, **Archivieren**, **Duplizieren**,

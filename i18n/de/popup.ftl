@@ -356,6 +356,9 @@ vault-bulk = Auswählen
     }
     .select-item = { $name } auswählen
 vault-edit-type = Art
+vault-new = Neu
+vault-tags-more = Alle Tags ({ $count })
+vault-tags-less = Weniger Tags
 vault-edit-new = Neuer Eintrag
 vault-edit-reprompt = Vor dem Zeigen oder Ausfüllen nachfragen, ob ich es bin
 vault-template = Art des Eintrags

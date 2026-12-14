@@ -110,6 +110,7 @@ export function Items({ say, route }: { say: Say; route: Route }) {
   const [bulkTagText, setBulkTagText] = useState("");
   const [bulkConfirm, setBulkConfirm] = useState<"trash" | "empty" | undefined>(undefined);
   const [busy, setBusy] = useState(false);
+  const [allTags, setAllTags] = useState(false);
 
   const mode = reachMode(value);
   const query = value.replace(/^[>#+]\s*/, "").trim();
@@ -342,7 +343,7 @@ export function Items({ say, route }: { say: Say; route: Route }) {
                 {t(v.text)}
               </Chip>
             ))}
-            {tags.slice(0, TAG_CHIPS).map((x) => (
+            {(allTags ? tags : tags.slice(0, TAG_CHIPS)).map((x) => (
               <Chip
                 key={x.tag}
                 icon="hash"
@@ -357,6 +358,11 @@ export function Items({ say, route }: { say: Say; route: Route }) {
                 {x.tag}
               </Chip>
             ))}
+            {tags.length > TAG_CHIPS ? (
+              <Button variant="quiet" onClick={() => { setAllTags((a) => !a); }}>
+                {allTags ? t("vault-tags-less") : t("vault-tags-more", { count: tags.length })}
+              </Button>
+            ) : null}
           </div>
           <div class="pr-vault__sort" role="group" aria-label={t("vault-sort")}>
             <span class="pr-vault__sort-label">{t("vault-sort")}</span>
@@ -378,6 +384,18 @@ export function Items({ say, route }: { say: Say; route: Route }) {
         <div class="pr-vault__bulk" role="toolbar" aria-label={t("vault-bulk")}>
           {chosen === undefined ? (
             <>
+              <Button
+                variant="ruled"
+                icon="plus"
+                disabled={editing || creating !== undefined}
+                onClick={() => {
+                  setOpenId(undefined);
+                  setCreating(null);
+                  setEditing(true);
+                }}
+              >
+                {t("vault-new")}
+              </Button>
               <Button variant="quiet" icon="check" disabled={list.length === 0} onClick={() => { setChosen(new Set()); setOpenId(undefined); }}>
                 {t("vault-bulk")}
               </Button>

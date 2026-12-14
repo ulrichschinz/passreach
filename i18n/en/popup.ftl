@@ -356,6 +356,9 @@ vault-bulk = Select
     }
     .select-item = Select { $name }
 vault-edit-type = Type
+vault-new = New
+vault-tags-more = All tags ({ $count })
+vault-tags-less = Fewer tags
 vault-edit-new = New item
 vault-edit-reprompt = Before showing or filling, ask me to confirm it is me
 vault-template = Item type

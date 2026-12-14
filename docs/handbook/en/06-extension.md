@@ -275,8 +275,9 @@ Open it from the popup menu (**Open vault**) or from the setup page
 (**Open vault**). It also runs in the Chromium side panel / Firefox sidebar.
 
 - **Views** on the left: All, Favorites, Codes, Passkeys, Cards, Notes,
-  Archive, Trash, followed by your most used tags. Each empty view says what
-  belongs there.
+  Archive, Trash, followed by your most used tags (**All tags** shows the
+  rest). Each empty view says what belongs there.
+- **New** (above the list) creates an item of any type.
 - **Sort by**: Name, Last used, Last modified.
 - Select an item to see it: name and host, its tags, **Edit**, **Add to
   favorites**, **Archive**, **Duplicate**, **Addresses**, and **Sign-in**
