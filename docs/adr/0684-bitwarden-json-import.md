@@ -31,9 +31,12 @@ password-protected, with a report of everything not taken over.
   Argon2id 16..1024 MiB, t 2..10, p 1..16) so a hostile file cannot hang
   or exhaust the machine.
 - Mapping: type 1 → `login` (username, password, totp, every URI), 2 →
-  `note`, 3 → `card`, 4 → `identity`; custom fields text/boolean → text,
-  hidden → secret; folder → tag; favourite → favourite. Reported and
-  skipped: other item types (SSH key), linked fields, URI match rules,
+  `note`, 3 and 4 → `note` with labelled fields (until a typed card and
+  identity mapping exists; reported); custom fields text/boolean → text,
+  hidden → secret, always as custom fields whatever their name; folder →
+  tag; favourite and re-prompt kept. URI match rules map onto MatchMode
+  (0 domain, 1 host, 2 prefix, 3 exact, 4 regex, 5 never; unknown → never).
+  Reported and skipped: other item types (SSH key), linked fields,
   password history, passkeys, attachments, collections.
 - CLI: `passreach import --bitwarden <file>`, items created through the
   public client API (`vault().create`), so they are sealed like any item.

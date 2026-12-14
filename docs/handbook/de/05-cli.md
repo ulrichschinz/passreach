@@ -458,11 +458,13 @@ Bitwarden-*Kontoschlüssel* verschlüsselter Export ist außerhalb von
 Bitwarden nicht lesbar; exportiere dann passwortgeschützt oder
 unverschlüsselt.
 
-Übernommen werden: Logins (Benutzername, Passwort, TOTP, alle URIs),
-sichere Notizen, Karten, Identitäten, Notizen, eigene Felder (versteckte
-bleiben versteckt), der Ordner als Tag und die Favoriten-Markierung. Nicht
-übernommen und im Bericht am Ende aufgeführt (nur Titel und Feldnamen,
-nie Werte): URI-Abgleichsregeln, verknüpfte Felder, Passwortverlauf,
+Übernommen werden: Logins (Benutzername, Passwort, TOTP, alle URIs mit
+ihrer Abgleichsregel), sichere Notizen, Notizen, eigene Felder (versteckte
+bleiben versteckt), der Ordner als Tag, die Favoriten-Markierung und die
+erneute Abfrage des Master-Passworts. Karten und Identitäten werden zu
+Notizen mit beschrifteten Feldern (noch ohne Ausfüllen; der Bericht nennt
+sie). Nicht übernommen und im Bericht am Ende aufgeführt (nur Titel und
+Feldnamen, nie Werte): verknüpfte Felder, Passwortverlauf,
 Passkeys, SSH-Schlüssel, Organisations-Sammlungen. Lösche die
 unverschlüsselte Exportdatei danach; sie enthält alle Passwörter im
 Klartext.
