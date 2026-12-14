@@ -1,0 +1,16 @@
+{
+  "format": "pr-handed-off-coverage/1",
+  "package": "C-04",
+  "rules": [
+    "commits-consecutive",
+    "commits-head-hash",
+    "commits-records-match",
+    "push-records-match-ops"
+  ],
+  "vectors": [
+    "CommitsResponse/parent-hash-over-signed",
+    "CommitsResponse/head-hash-over-signed",
+    "CommitPushRequest/record-hash-mismatch"
+  ],
+  "tests": ["tests/handed_off.rs"]
+}
