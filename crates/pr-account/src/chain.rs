@@ -290,7 +290,8 @@ impl ChainState {
         sig: &impl SignatureCheck,
     ) -> Result<(Self, HeadStatus), ChainError> {
         let st = self.extend(entries, sig)?;
-        let status = st.head_after_page(entries, head.seq, Some(&head.entry_hash))?;
+        let progressed = st.head_seq() > self.head_seq();
+        let status = st.head_after_page(entries, progressed, head.seq, Some(&head.entry_hash))?;
         Ok((st, status))
     }
 
@@ -306,7 +307,7 @@ impl ChainState {
         sig: &impl SignatureCheck,
     ) -> Result<(Self, HeadStatus), ChainError> {
         let st = Self::verify_full(entries, pinned_genesis, sig)?;
-        let status = st.head_after_page(entries, head.seq, Some(&head.entry_hash))?;
+        let status = st.head_after_page(entries, true, head.seq, Some(&head.entry_hash))?;
         Ok((st, status))
     }
 
@@ -323,7 +324,7 @@ impl ChainState {
         sig: &impl SignatureCheck,
     ) -> Result<(Self, HeadStatus), ChainError> {
         let st = Self::verify_full(&resp.chain, pinned_genesis, sig)?;
-        let status = st.head_after_page(&resp.chain, resp.head_seq, None)?;
+        let status = st.head_after_page(&resp.chain, true, resp.head_seq, None)?;
         Ok((st, status))
     }
 
@@ -331,6 +332,7 @@ impl ChainState {
     fn head_after_page(
         &self,
         entries: &[SignedChainEntry],
+        progressed: bool,
         head_seq: u64,
         head_hash: Option<&Hash32>,
     ) -> Result<HeadStatus, ChainError> {
@@ -338,8 +340,8 @@ impl ChainState {
         let last = entries.last().map(|e| e.entry().seq);
         if head_seq > ours {
             // A page that delivers nothing new while the head is further on
-            // withholds entries.
-            return if last.is_some_and(|l| l == ours) {
+            // withholds entries (and a client asking again would loop).
+            return if progressed {
                 Ok(HeadStatus::More)
             } else {
                 Err(ChainError::new(ChainRule::Gap, head_seq))
@@ -380,7 +382,7 @@ impl ChainState {
         if head.seq > self.head_seq() {
             return Ok(HeadStatus::More);
         }
-        self.head_after_page(&[], head.seq, Some(&head.entry_hash))
+        self.head_after_page(&[], false, head.seq, Some(&head.entry_hash))
     }
 
     /// Require that the verified chain reaches at least `min` (the head the
