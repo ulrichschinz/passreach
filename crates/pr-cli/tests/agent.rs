@@ -45,7 +45,7 @@ fn session_serves_reads_and_lock_ends_it() {
     let d = dir("lock");
     let o = run(&d, &["unlock"], &format!("{PW}\n"), None);
     assert!(o.status.success(), "{o:?}");
-    let sock = d.join("run").join("agent.sock");
+    let sock = d.join("run").join("agent-fake.sock");
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -56,6 +56,8 @@ fn session_serves_reads_and_lock_ends_it() {
         assert_eq!(mode & 0o777, 0o700);
     }
     assert!(sock.exists());
+    // The real backend's socket stays free (H-5b: one socket per backend).
+    assert!(!d.join("run").join("agent.sock").exists());
     for _ in 0..30 {
         let o = run(&d, &["ls"], "", None);
         assert!(o.status.success(), "{o:?}");
@@ -79,7 +81,7 @@ fn wrong_password_starts_no_agent() {
     let d = dir("wrong");
     let o = run(&d, &["unlock"], "nope\nnope\nnope\n", None);
     assert!(!o.status.success());
-    assert!(!d.join("run").join("agent.sock").exists());
+    assert!(!d.join("run").join("agent-fake.sock").exists());
     let _ = std::fs::remove_dir_all(&d);
 }
 
@@ -89,7 +91,7 @@ fn idle_timeout_ends_session() {
     let o = run(&d, &["unlock"], &format!("{PW}\n"), Some("1"));
     assert!(o.status.success(), "{o:?}");
     std::thread::sleep(std::time::Duration::from_millis(2500));
-    assert!(!d.join("run").join("agent.sock").exists());
+    assert!(!d.join("run").join("agent-fake.sock").exists());
     let o = run(&d, &["ls"], "", None);
     assert!(!o.status.success());
     let _ = std::fs::remove_dir_all(&d);
