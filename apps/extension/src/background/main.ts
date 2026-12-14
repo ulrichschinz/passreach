@@ -11,6 +11,7 @@ import { type Push } from "../shared/protocol";
 import { requireWebext, type Port } from "../shared/webext";
 import { Core } from "./core";
 import { createHandlers, type Capture } from "./handlers";
+import { KeyHold } from "./hold";
 import { indicate } from "./indicator";
 import { createRouter, type Route } from "./router";
 import { acceptsEventPort, originOf } from "./senders";
@@ -41,12 +42,25 @@ async function showState(core: Core): Promise<void> {
   await indicate(api, status.lock, capture.value !== undefined || pending);
 }
 
-const ready: Promise<{ route: Route; core: Core }> = Core.start(api).then((core) => {
+const ready: Promise<{ route: Route; core: Core; hold: KeyHold }> = Core.start(api).then((core) => {
+  const hold = new KeyHold(
+    api,
+    async () => {
+      // Idle timeout: lock, drop a captured login (07 §4.3), tell the pages.
+      const status = await core.client.lock();
+      capture.value = undefined;
+      await core.noteLock(false);
+      push({ kind: "status", status });
+      void showState(core);
+    },
+    async () => (await core.client.settingsGet()).lockTimeoutSecs,
+  );
   const handlers = createHandlers({
     core,
     api,
     changed: (status: Status) => {
       push({ kind: "status", status });
+      void hold.follow(status.lock);
       void showState(core);
     },
     demoPage: { url: null },
@@ -57,15 +71,16 @@ const ready: Promise<{ route: Route; core: Core }> = Core.start(api).then((core)
     browser: browserName,
   });
   void showState(core);
+  void hold.follow(core.client.status().lock);
   core.onNewClient = () => {
-    void pump(core);
+    void pump(core, hold);
   };
-  void pump(core);
-  return { route: createRouter(handlers, self), core };
+  void pump(core, hold);
+  return { route: createRouter(handlers, self), core, hold };
 });
 
 /** Forwards the events of the current client to the open pages until the client is replaced. */
-async function pump(core: Core): Promise<void> {
+async function pump(core: Core, hold: KeyHold): Promise<void> {
   const generation = core.generation;
   const events = core.client.events();
   for (;;) {
@@ -77,7 +92,10 @@ async function pump(core: Core): Promise<void> {
       capture.value = undefined;
       push({ kind: "status", status: core.client.status() });
     }
-    if (event.kind === "statusChanged" || event.kind === "locked") void showState(core);
+    if (event.kind === "statusChanged" || event.kind === "locked") {
+      void hold.follow(core.client.status().lock);
+      void showState(core);
+    }
     else if (event.kind === "itemsChanged") push({ kind: "items" });
   }
   events.free();
@@ -85,7 +103,13 @@ async function pump(core: Core): Promise<void> {
 
 api.runtime.onMessage.addListener((message, sender, sendResponse) => {
   ready
-    .then(({ route }) => route(message, sender))
+    .then(async ({ route, hold }) => {
+      const reply = await route(message, sender);
+      // Only an accepted request from one of our pages counts as activity:
+      // a refused message (a web page's content script) cannot keep the vault open.
+      if ((reply as { ok?: unknown }).ok === true) hold.touch();
+      return reply;
+    })
     .then(sendResponse, () => {
       sendResponse({ ok: false, failure: { code: "internal" } });
     });
@@ -109,10 +133,10 @@ api.runtime.onConnect.addListener((port) => {
 });
 
 // First run (07 §4.1): a new installation has no account yet, so the
-// setup opens in a tab. In E-00 the fake starts without an account for it.
+// setup opens in a tab. The fake starts without an account for it.
 api.runtime.onInstalled.addListener((details) => {
   if (details.reason !== "install") return;
   void ready
-    .then(({ core }) => core.reset("noAccount", 0))
+    .then(({ core }) => (core.demo ? core.reset("noAccount", 0) : undefined))
     .then(() => api.tabs.create({ url: api.runtime.getURL("setup.html") }));
 });

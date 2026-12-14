@@ -51,6 +51,8 @@ export function createRouter(handlers: Handlers, self: Self): Route {
         if (e.userMessage !== undefined) failure.message = e.userMessage;
         return { ok: false, failure };
       }
+      // A handler's own parameter check (handlers.ts `invalid`).
+      if (e instanceof Error && (e as Error & { code?: unknown }).code === "invalid") return refuse("invalid");
       return { ok: false, failure: { code: "internal" } };
     }
   };

@@ -739,7 +739,7 @@ function Unlocked({ state }: { state: AppState }) {
               codesOn={codes}
               onChip={(c) => {
                 if (c === "new") setValue("+ ");
-                else if (c === "generator") setValue(`> ${commands[0] ?? ""}`);
+                else if (c === "generator") setValue(`> ${commands[0]}`);
                 else {
                   setCodes(!codes);
                   setIndex(-1);

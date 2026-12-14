@@ -87,7 +87,7 @@ export interface AppState {
   unlock: UnlockMethods | undefined;
   /** This device's home seal (Nacht colours), whenever an account exists. */
   homeSeal: string | undefined;
-  /** True in a build that runs on the fake client (always in E-00). */
+  /** True in a build that runs on the fake client (src/wasm.ts). */
   demo: boolean;
   /** When this background started (ms since 1970): tells a restarted background from a running one. */
   since: number;
@@ -176,6 +176,16 @@ export interface Api {
   /** A passphrase suggestion for the master password (07 §4.1). */
   "setup.suggest": [Empty, string];
   "mode.set": [{ mode: ExtMode }, null];
+  /** The server address entered in the settings (no secret), or null. */
+  "server.get": [Empty, string | null];
+  /** Stores a server address; answers its checked form. */
+  "server.set": [{ serverUrl: string }, string];
+  /**
+   * Signs in to an existing account on this new device (E-01 sprint): the
+   * kit login of 08 §7.2 with the master password. `secret` is the kit
+   * link (`passreach:kit?…`) or the Account Secret Key in text form.
+   */
+  "account.login": [{ serverUrl: string; secret: string; password: string }, Status];
   "save.answer": [{ id: string; answer: "save" | "notNow" | "never" }, null];
   "demo.reset": [{ scenario: DemoScenario; extraItems: number }, Status];
   "demo.trust": [{ trust: TrustState }, Status];
@@ -361,6 +371,17 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
     parse: fields(["mode"], (r) => {
       const mode = oneOf(r["mode"], ["comfort", "strict"] as const);
       return mode === undefined ? undefined : { mode };
+    }),
+    from: ["setup", "vault"],
+  },
+  "server.get": { parse: none, from: ["setup", "vault"] },
+  "server.set": { parse: fields(["serverUrl"], (r) => { const u = text(r["serverUrl"], 2048); return u === undefined ? undefined : { serverUrl: u }; }), from: ["setup", "vault"] },
+  "account.login": {
+    parse: fields(["serverUrl", "secret", "password"], (r) => {
+      const serverUrl = text(r["serverUrl"], 2048);
+      const secret = text(r["secret"], 4096);
+      const pw = text(r["password"]);
+      return serverUrl === undefined || secret === undefined || pw === undefined ? undefined : { serverUrl, secret, password: pw };
     }),
     from: ["setup", "vault"],
   },

@@ -223,6 +223,19 @@ export const APP_IDS = [
   "vault-history-entry.current",
   "vault-history-entry.restore",
   "vault-history-entry.restored",
+  // E-01 sprint: sign-in and server address.
+  "setup-have-account",
+  "signin-title",
+  "signin-intro",
+  "signin-server",
+  "signin-server-invalid",
+  "signin-secret",
+  "signin-secret-note",
+  "signin-submit",
+  "signin-done",
+  "signin-permission",
+  "settings-server-save",
+  "settings-server-saved",
 ] as const;
 
 export type AppTextId = (typeof APP_IDS)[number];

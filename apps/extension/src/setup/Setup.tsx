@@ -15,6 +15,7 @@ import { webext } from "../shared/webext";
 import { Button, Field, HomeSeal, InputField, Sigil, StatusThread, timedNotice, type Notice } from "../ui";
 import { l10n } from "../app/boot";
 import { homeSealShape } from "../app/homeSeal";
+import { SignIn } from "../app/SignIn";
 import { failureKind, failureText, useAppState } from "../app/state";
 import { useAppText, type AppTextId } from "../app/texts";
 
@@ -59,6 +60,7 @@ export function SetupApp() {
   const [seal, setSeal] = useState<string | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
+  const [signIn, setSignIn] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
   const noticeId = useRef(0);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -99,7 +101,25 @@ export function SetupApp() {
   };
 
   let body;
-  if (step === 0) {
+  if (step === 0 && signIn) {
+    body = (
+      <>
+        <SignIn
+          demo={state?.demo === true}
+          onDone={() => {
+            setSignIn(false);
+            say(t("signin-done"));
+            setStep(5);
+          }}
+        />
+        <div>
+          <Button variant="quiet" onClick={() => { setSignIn(false); }}>
+            {t("setup-back")}
+          </Button>
+        </div>
+      </>
+    );
+  } else if (step === 0) {
     body = (
       <>
         <p class="pr-note">{t("setup-server-intro")}</p>
@@ -119,6 +139,9 @@ export function SetupApp() {
             <div class="pr-actions">
               <Button variant="filled" busy={busy} onClick={() => void run(async () => { setInvite(await request("setup.invite", { link: link.trim() })); })}>
                 {t("setup-server-connect")}
+              </Button>
+              <Button variant="quiet" onClick={() => { setSignIn(true); }}>
+                {t("setup-have-account")}
               </Button>
             </div>
           </>
@@ -284,7 +307,7 @@ export function SetupApp() {
     );
   }
 
-  const title = step < STEPS.length ? t(STEPS[step] ?? "setup-title") : t("setup-title");
+  const title = signIn && step === 0 ? t("signin-title") : step < STEPS.length ? t(STEPS[step] ?? "setup-title") : t("setup-title");
   return (
     <div class="pr-shell">
       <header class="pr-shell__head">

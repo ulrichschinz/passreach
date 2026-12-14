@@ -65,8 +65,12 @@ export function SettingsPage({ status, demo, say }: Props) {
   const [settings, setSettings] = useState<Settings | undefined>(undefined);
   const [query, setQuery] = useState("");
   const [theme, setTheme] = useState<ThemeChoice>(themeChoice);
+  const [serverUrl, setServerUrl] = useState("");
 
   useEffect(() => {
+    void request("server.get", {}).then((u) => {
+      setServerUrl(u ?? "");
+    }, () => undefined);
     request("settings.get", {}).then(
       (s) => {
         setSettings(s);
@@ -191,6 +195,27 @@ export function SettingsPage({ status, demo, say }: Props) {
               </li>
             ))}
           </ul>
+        </Setting>,
+        <Setting key="signin" label={t("signin-server")} words={[t("settings-server"), serverUrl]} query={query}>
+          <InputField label={t("signin-server")} value={serverUrl} mono onInput={setServerUrl} />
+          <div class="pr-actions">
+            <Button
+              variant="ruled"
+              onClick={() =>
+                void request("server.set", { serverUrl }).then(
+                  (u) => {
+                    setServerUrl(u);
+                    say(t("settings-server-saved"));
+                  },
+                  () => {
+                    say(t("signin-server-invalid"));
+                  },
+                )
+              }
+            >
+              {t("settings-server-save")}
+            </Button>
+          </div>
         </Setting>,
         <Setting key="fp" label={t("settings-server-fingerprint")} words={[t("settings-server")]} query={query}>
           <ul class="pr-fingerprint">

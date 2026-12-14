@@ -9,13 +9,13 @@
 import type { ItemSummary, ItemView, Status } from "../shared/core";
 import type { AppState, ExtMode, ItemDetail, Kind, PageInfo, Params, PopupData, Result, SaveOffer, ShownItem } from "../shared/protocol";
 import type { WebExt } from "../shared/webext";
-import { parseOrigin, type Core } from "./core";
+import { normaliseServerUrl, parseOrigin, readServerUrl, SERVER_KEY, type Core } from "./core";
 import type { Sender } from "./senders";
 
 export type Handlers = { readonly [K in Kind]: (params: Params<K>, sender: Sender) => Promise<Result<K>> };
 
-/** Popup "Zuletzt benutzt": how many entries beyond the page's own. */
-const RECENT = 8;
+/** Popup list below the page's own entries: every item by last use (sprint: "all items"), capped. */
+const RECENT = 500;
 /** When this background (service worker or event page) started. */
 const STARTED = Date.now();
 /** Sigil size the pages get; SVG scales, 32 is the popup row (09 §5). */
@@ -46,6 +46,13 @@ export interface Context {
   saveChanged: () => void;
   /** The browser this background runs in. */
   browser: "chromium" | "firefox";
+}
+
+/** A parameter the background refuses (the router answers `invalid`). */
+function invalid(field: string): Error {
+  const e = new Error(`invalid ${field}`);
+  (e as Error & { code: string }).code = "invalid";
+  return e;
 }
 
 export function createHandlers(ctx: Context): Handlers {
@@ -128,7 +135,7 @@ export function createHandlers(ctx: Context): Handlers {
         status: s,
         unlock: s.lock === "locked" ? await c().unlockMethods() : undefined,
         homeSeal: s.lock === "noAccount" ? undefined : c().homeSeal(96, true),
-        demo: true,
+        demo: ctx.core.demo,
         since: STARTED,
         mode: await readMode(),
         saveWaiting: capture() !== undefined || (s.lock === "unlocked" && (await c().pendingSaveList()).length > 0),
@@ -273,6 +280,34 @@ export function createHandlers(ctx: Context): Handlers {
     "mode.set": async ({ mode }) => {
       await ctx.api.storage.local.set({ [MODE_KEY]: mode });
       return null;
+    },
+    "server.get": async () => (await readServerUrl(ctx.api)) ?? null,
+    "server.set": async ({ serverUrl }) => {
+      const url = normaliseServerUrl(serverUrl);
+      if (url === undefined) throw invalid("serverUrl");
+      await ctx.api.storage.local.set({ [SERVER_KEY]: url });
+      return url;
+    },
+    "account.login": async ({ serverUrl, secret, password }) => {
+      const kitLink = secret.trim().startsWith("passreach:kit?");
+      const url = serverUrl.trim() === "" && kitLink ? undefined : normaliseServerUrl(serverUrl);
+      if (url === undefined && !kitLink) throw invalid("serverUrl");
+      if (url !== undefined && url !== (await readServerUrl(ctx.api))) {
+        await ctx.api.storage.local.set({ [SERVER_KEY]: url });
+        // The real client is made for one server: a new address needs a new
+        // client (only possible without an account on this device).
+        if (!ctx.core.demo && c().status().lock === "noAccount") {
+          await ctx.core.reset("noAccount", 0);
+          sigils.clear();
+        }
+      }
+      // The kit link as it is, or the Account Secret Key without spaces
+      // (its text form is 13 groups of 4, `spec/protocol.md` §9.3).
+      const kit = kitLink ? secret.trim() : secret.replace(/\s+/g, "").toUpperCase();
+      const browser = ctx.browser;
+      const s = await c().loginWithEmergencyKit(kit, password, { name: browser === "firefox" ? "Firefox" : "Chromium", platform: browser });
+      await ctx.core.noteAccount();
+      return status(s);
     },
     "save.answer": async ({ id, answer }) => {
       if (answer === "save") await c().pendingSaveAccept(id);

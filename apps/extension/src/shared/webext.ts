@@ -50,6 +50,13 @@ export interface WebExt {
     onConnect: { addListener(cb: (port: Port) => void): void };
     onInstalled: { addListener(cb: (details: { reason: string }) => void): void };
     lastError?: { message?: string };
+    /** Any extension API call resets the background's idle timer (ADR 0310); background/hold.ts uses this one. */
+    getPlatformInfo(): Promise<unknown>;
+  };
+  /** Optional host permissions (the server's origin, asked for at sign-in). */
+  permissions?: {
+    request(p: { origins: string[] }): Promise<boolean>;
+    contains(p: { origins: string[] }): Promise<boolean>;
   };
   tabs: {
     query(info: { active?: boolean; lastFocusedWindow?: boolean; currentWindow?: boolean }): Promise<Tab[]>;

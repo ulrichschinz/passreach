@@ -18,15 +18,22 @@ export const CSP = [
   "img-src 'self' data:",
   "style-src 'self'",
   "font-src 'self'",
-  "connect-src 'self'",
+  // The background talks to the user's server (E-01 sprint); http only on this machine.
+  "connect-src 'self' https: http://localhost:* http://127.0.0.1:*",
   "object-src 'none'",
   "base-uri 'none'",
   "form-action 'none'",
   "frame-ancestors 'none'",
 ].join("; ");
 
-/** Permissions both browsers get. No host permissions in E-00. */
+/** Permissions both browsers get. No host permissions at install. */
 const PERMISSIONS = ["storage", "activeTab"];
+/**
+ * The server's origin, asked for at sign-in (E-01 sprint) so the
+ * background may reach the user's own server: any https origin, and plain
+ * http only on this machine (the mock server).
+ */
+const OPTIONAL_HOSTS = ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"];
 
 /**
  * @param {"chromium" | "firefox"} browser
@@ -54,6 +61,7 @@ export function manifest(browser, version) {
       _execute_action: { suggested_key: { default: "Ctrl+Shift+L", mac: "Command+Shift+L" } },
     },
     content_security_policy: { extension_pages: CSP },
+    optional_host_permissions: OPTIONAL_HOSTS,
     // No content scripts, no web-accessible resources, no external
     // messaging in E-00: nothing outside the extension can reach it.
   };
