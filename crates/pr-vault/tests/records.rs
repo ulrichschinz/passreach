@@ -281,3 +281,41 @@ fn new_field_ids_avoid_existing_ones() {
         assert_ne!(pr_vault::new_field_id(&existing).unwrap(), [1; 8]);
     }
 }
+
+/// build.rs reads only a TOML subset; the `toml` crate must read the same
+/// files to exactly the table it built (ADR 0623).
+#[test]
+fn build_script_reads_the_templates_as_toml_does() {
+    let dir = repo_root().join("crates/pr-vault/templates");
+    let mut seen = 0;
+    for entry in std::fs::read_dir(&dir).unwrap() {
+        let path = entry.unwrap().path();
+        let doc: toml::Table = std::fs::read_to_string(&path).unwrap().parse().unwrap();
+        let id = doc["id"].as_str().unwrap();
+        let t = template(id).unwrap_or_else(|| panic!("{id} missing from the table"));
+        assert_eq!(t.order, doc["order"].as_integer().unwrap());
+        assert_eq!(
+            t.uris,
+            doc.get("uris").is_some_and(|v| v.as_bool().unwrap())
+        );
+        assert_eq!(t.name.de, doc["name"]["de"].as_str().unwrap());
+        assert_eq!(t.name.en, doc["name"]["en"].as_str().unwrap());
+        let fields = doc
+            .get("fields")
+            .and_then(|f| f.as_array())
+            .cloned()
+            .unwrap_or_default();
+        assert_eq!(t.fields.len(), fields.len(), "{id}");
+        for (f, d) in t.fields.iter().zip(&fields) {
+            assert_eq!(f.kind, d["kind"].as_str().unwrap());
+            assert_eq!(f.label.de, d["label"]["de"].as_str().unwrap());
+            assert_eq!(f.label.en, d["label"]["en"].as_str().unwrap());
+            assert_eq!(
+                f.sensitive,
+                d.get("sensitive").is_some_and(|v| v.as_bool().unwrap())
+            );
+        }
+        seen += 1;
+    }
+    assert_eq!(seen, templates().len());
+}

@@ -6,8 +6,14 @@
 //! fails, naming the file, on anything the table cannot represent: an unknown
 //! or missing key, a missing German or English text, an `id` that is not the
 //! file name, or a duplicate `id` or `order` (ADR 0623).
+//!
+//! The files are TOML; this script reads only the subset they use (comments,
+//! `key = "string" | integer | true | false | { de = "…", en = "…" }`,
+//! `[[fields]]`) and rejects anything else, so that no TOML crate becomes a
+//! build dependency of a shipped crate. A test parses the same files with
+//! the `toml` crate and compares (ADR 0623).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::Path;
 use std::{env, fs};
@@ -81,72 +87,179 @@ struct Tpl {
     fields: Vec<Field>,
 }
 
-fn only_keys(t: &toml::Table, allowed: &[&str], ctx: &str) -> Res<()> {
+/// A value of the TOML subset the templates use.
+#[derive(Debug)]
+enum Val {
+    Str(String),
+    Int(i64),
+    Bool(bool),
+    /// An inline table of strings (`{ de = "…", en = "…" }`).
+    Map(BTreeMap<String, String>),
+}
+
+type Table = BTreeMap<String, Val>;
+
+/// A basic string at the start of `s` (`"…"` with `\"` and `\\`); returns it
+/// and the rest.
+fn string(s: &str) -> Res<(String, &str)> {
+    let mut chars = s
+        .strip_prefix('"')
+        .ok_or("expected a string")?
+        .char_indices();
+    let mut out = String::new();
+    while let Some((i, c)) = chars.next() {
+        match c {
+            '"' => return Ok((out, &s[i + 2..])),
+            '\\' => match chars.next() {
+                Some((_, c @ ('"' | '\\'))) => out.push(c),
+                _ => return Err("only \\\" and \\\\ escapes are allowed".into()),
+            },
+            c if c.is_control() => return Err("control character in a string".into()),
+            c => out.push(c),
+        }
+    }
+    Err("unterminated string".into())
+}
+
+fn key(s: &str) -> Res<(String, &str)> {
+    let end = s
+        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+        .unwrap_or(s.len());
+    if end == 0 {
+        return Err("expected a key".into());
+    }
+    let rest = s[end..]
+        .trim_start()
+        .strip_prefix('=')
+        .ok_or("expected '='")?;
+    Ok((s[..end].to_owned(), rest.trim_start()))
+}
+
+fn value(s: &str) -> Res<Val> {
+    let (v, rest) = if s.starts_with('"') {
+        let (t, rest) = string(s)?;
+        (Val::Str(t), rest)
+    } else if let Some(mut inner) = s.strip_prefix('{') {
+        let mut map = BTreeMap::new();
+        loop {
+            inner = inner.trim_start();
+            let (k, rest) = key(inner)?;
+            let (v, rest) = string(rest)?;
+            if map.insert(k.clone(), v).is_some() {
+                return Err(format!("duplicate key {k:?}"));
+            }
+            let rest = rest.trim_start();
+            if let Some(r) = rest.strip_prefix(',') {
+                inner = r;
+            } else {
+                let r = rest.strip_prefix('}').ok_or("expected ',' or '}'")?;
+                break (Val::Map(map), r);
+            }
+        }
+    } else if let Some(rest) = s.strip_prefix("true") {
+        (Val::Bool(true), rest)
+    } else if let Some(rest) = s.strip_prefix("false") {
+        (Val::Bool(false), rest)
+    } else {
+        let end = s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len());
+        let n = s[..end].parse().map_err(|_| "expected a value")?;
+        (Val::Int(n), &s[end..])
+    };
+    let rest = rest.trim_start();
+    if rest.is_empty() || rest.starts_with('#') {
+        Ok(v)
+    } else {
+        Err("trailing characters after the value".into())
+    }
+}
+
+/// Parse the subset: comments, `key = value` lines and `[[fields]]`
+/// headers; anything else is an error.
+fn parse_subset(text_in: &str) -> Res<(Table, Vec<Table>)> {
+    let mut root = Table::new();
+    let mut fields: Vec<Table> = Vec::new();
+    for (n, line) in text_in.lines().enumerate() {
+        let line = line.trim();
+        let ctx = |e: String| format!("line {}: {e}", n + 1);
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if line == "[[fields]]" {
+            fields.push(Table::new());
+            continue;
+        }
+        let (k, rest) = key(line).map_err(ctx)?;
+        let v = value(rest).map_err(ctx)?;
+        let table = fields.last_mut().unwrap_or(&mut root);
+        if table.insert(k.clone(), v).is_some() {
+            return Err(ctx(format!("duplicate key {k:?}")));
+        }
+    }
+    Ok((root, fields))
+}
+
+fn only_keys(t: &Table, allowed: &[&str], ctx: &str) -> Res<()> {
     match t.keys().find(|k| !allowed.contains(&k.as_str())) {
         Some(k) => Err(format!("{ctx}: unknown key {k:?}")),
         None => Ok(()),
     }
 }
 
-fn text(t: &toml::Table, key: &str, ctx: &str) -> Res<String> {
-    match t.get(key).and_then(toml::Value::as_str) {
-        Some(s) if !s.trim().is_empty() => Ok(s.to_owned()),
+fn nonempty(s: &str, what: &str) -> Res<String> {
+    if s.trim().is_empty() {
+        Err(format!("{what} must be a non-empty string"))
+    } else {
+        Ok(s.to_owned())
+    }
+}
+
+fn text(t: &Table, key: &str, ctx: &str) -> Res<String> {
+    match t.get(key) {
+        Some(Val::Str(s)) => nonempty(s, &format!("{ctx}: {key}")),
         _ => Err(format!("{ctx}: {key} must be a non-empty string")),
     }
 }
 
-fn bilingual(t: &toml::Table, key: &str, ctx: &str) -> Res<(String, String)> {
-    let inner = t
-        .get(key)
-        .and_then(toml::Value::as_table)
-        .ok_or_else(|| format!("{ctx}: {key} must be a table with de and en"))?;
+fn bilingual(t: &Table, key: &str, ctx: &str) -> Res<(String, String)> {
+    let Some(Val::Map(m)) = t.get(key) else {
+        return Err(format!("{ctx}: {key} must be a table with de and en"));
+    };
     let ctx = format!("{ctx}.{key}");
-    only_keys(inner, &["de", "en"], &ctx)?;
-    Ok((text(inner, "de", &ctx)?, text(inner, "en", &ctx)?))
+    if let Some(k) = m.keys().find(|k| *k != "de" && *k != "en") {
+        return Err(format!("{ctx}: unknown key {k:?}"));
+    }
+    let get = |l: &str| nonempty(m.get(l).map_or("", String::as_str), &format!("{ctx}.{l}"));
+    Ok((get("de")?, get("en")?))
 }
 
-fn flag(t: &toml::Table, key: &str, ctx: &str) -> Res<bool> {
+fn flag(t: &Table, key: &str, ctx: &str) -> Res<bool> {
     match t.get(key) {
         None => Ok(false),
-        Some(v) => v
-            .as_bool()
-            .ok_or_else(|| format!("{ctx}: {key} must be true or false")),
+        Some(Val::Bool(b)) => Ok(*b),
+        Some(_) => Err(format!("{ctx}: {key} must be true or false")),
     }
 }
 
 fn parse(stem: &str, text_in: &str) -> Res<Tpl> {
-    let root: toml::Table = text_in
-        .parse()
-        .map_err(|e| format!("not valid TOML: {e}"))?;
-    only_keys(
-        &root,
-        &["id", "order", "uris", "name", "fields"],
-        "template",
-    )?;
+    let (root, field_tables) = parse_subset(text_in)?;
+    only_keys(&root, &["id", "order", "uris", "name"], "template")?;
     let id = text(&root, "id", "template")?;
     if id != stem {
         return Err(format!("id {id:?} is not the file name"));
     }
-    let order = root
-        .get("order")
-        .and_then(toml::Value::as_integer)
-        .filter(|o| *o > 0)
-        .ok_or("order must be a positive integer")?;
+    let order = match root.get("order") {
+        Some(Val::Int(o)) if *o > 0 => *o,
+        _ => return Err("order must be a positive integer".into()),
+    };
     let mut fields = Vec::new();
-    if let Some(list) = root.get("fields") {
-        let list = list.as_array().ok_or("fields must be an array of tables")?;
-        for (i, f) in list.iter().enumerate() {
-            let ctx = format!("fields[{i}]");
-            let f = f
-                .as_table()
-                .ok_or_else(|| format!("{ctx}: must be a table"))?;
-            only_keys(f, &["kind", "label", "sensitive"], &ctx)?;
-            fields.push(Field {
-                kind: text(f, "kind", &ctx)?,
-                label: bilingual(f, "label", &ctx)?,
-                sensitive: flag(f, "sensitive", &ctx)?,
-            });
-        }
+    for (i, f) in field_tables.iter().enumerate() {
+        let ctx = format!("fields[{i}]");
+        only_keys(f, &["kind", "label", "sensitive"], &ctx)?;
+        fields.push(Field {
+            kind: text(f, "kind", &ctx)?,
+            label: bilingual(f, "label", &ctx)?,
+            sensitive: flag(f, "sensitive", &ctx)?,
+        });
     }
     Ok(Tpl {
         id,

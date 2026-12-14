@@ -14,10 +14,16 @@ would add `std` and code size.
 - One file per template: `id` (= file name, stored as the item's `type`),
   `order`, optional `uris = true`, `name = { de, en }`, and `[[fields]]`
   with `kind`, `label = { de, en }`, optional `sensitive`.
-- `build.rs` parses them with the workspace `toml` (build dependency only,
-  already vetted) into `$OUT_DIR/templates.rs`; it fails the build on
-  unknown keys, missing German or English text, an `id` that is not the
-  file name, duplicate ids or orders. A test checks every `kind` against
+- `build.rs` reads them into `$OUT_DIR/templates.rs` with a strict parser
+  for exactly the TOML subset the files use (comments, `key = "string" |
+  integer | true | false | { de = "…", en = "…" }`, `[[fields]]`, escapes
+  `\"` and `\\` only) and fails the build on anything else, on unknown
+  keys, missing German or English text, an `id` that is not the file name,
+  duplicate ids or orders. The `toml` crate is not a build dependency: as
+  one of a shipped crate it would need `safe-to-deploy` audits of nine
+  crates in `supply-chain/` (first `just ci` run: `cargo vet` failed). A test
+  parses the same files with `toml` (dev-dependency, `safe-to-run`, already
+  vetted) and compares with the table, and checks every `kind` against
   `pr-format`'s known kinds and that every template yields a valid body.
 - Eleven templates: login, card, identity, note, ssh-key, wifi,
   software-license, bank-account, id-document, api-access, custom.
