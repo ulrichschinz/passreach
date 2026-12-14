@@ -86,8 +86,10 @@ English equivalent), so each can be reverted alone.
   rejected as fail-open. `PairingStatusResponse` gets optional key 3; the server does not
   enforce the order (the client does), so the existing mailbox flow stays valid.
 - **(b) Recovery login on an enrolled device (ADR 0125):** it **keeps its `device_id`**
-  if it is active and its device keys open under the recovered URK; otherwise it enrols
-  anew and revokes its old id.
+  if it is active and its device keys open under the recovered URK, and then writes only
+  the `pw_envelope_hash` entry of the password change; otherwise it enrols anew and
+  revokes its old id if that id is still active (`device_revoke` names only an active
+  device, §5.3 rule 4).
 - **(c) Master password for pairing approval, PIN and platform key (ADR 0126):** adopted
   into `protocol.md` §9.4 (with the other actions that already needed it); stricter than
   `08` §7.1 before SCR-08; `08` §7.1, §10.1 follow.

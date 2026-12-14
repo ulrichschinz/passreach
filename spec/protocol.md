@@ -405,13 +405,16 @@ symmetrically (no `seal_to`).
   user forgot the password keeps its `device_id` if it is still active in the verified
   chain and its local `DeviceKeys` open under the URK that the recovery envelope yields:
   it logs in with its own `DK_sig` (§10.1) and sets the new password envelope with
-  `PUT /v1/account/envelope`; it needs no enroll token and writes no chain entry. If the
-  device was revoked or excluded, or its device keys do not open (for example after a
-  rotation it missed), it enrols as a new device: a new `device_id` through the identity
-  login and `device_add_recovery` below, and then revokes its old id with a
-  `device_revoke` signed by the new one (a device id is never re-added, §5.3 rule 4). Its
-  local data stays usable throughout (data preservation); its unsynced outbox is
-  re-sealed under the keys it ends up with.
+  `PUT /v1/account/envelope`, like any password change. It needs no enroll token and writes
+  only the `pw_envelope_hash` entry of that password change, signed with its own `DK_sig`
+  (`EnvelopeUpdateRequest` key 3). Otherwise it enrols as a new device: a new `device_id`
+  through the identity login and `device_add_recovery` below. If its old id is **still
+  active** at the chain head (its device keys do not open, for example after a rotation
+  it missed that still listed it in `remaining`), the new device then revokes the old id
+  with a `device_revoke` it signs itself. An old id that is already revoked or excluded is
+  left as it is: `device_revoke` names only an active device (§5.3 rule 4), and a device
+  id is never re-added. Its local data stays usable throughout (data preservation); its
+  unsynced outbox is re-sealed under the keys it ends up with.
 - **Recovery login** (password forgotten; kit optional): fetch bootstrap, verify the chain
   from the Genesis hash (from the kit or pinned server state), check the envelope as
   above, open it with the code → URK; open the key envelope (anchored in the chain) →
