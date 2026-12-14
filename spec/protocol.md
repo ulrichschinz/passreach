@@ -1264,10 +1264,11 @@ identity.
   reveal nothing about stored passwords:
   1. **Never opens by itself.** A save or update prompt never opens automatically, in any
      browser, on any page. After a login submission (item 5) that no exception of item 2
-     covers, the extension only sets its toolbar badge. The rule needs no in-page element;
-     an in-page hint exists only if and as SCR-04 allows one, and then it is constant in
-     text and size, appears exactly when the badge is set, and its content never depends on
-     vault content. Apart from the exceptions of item 2, badge and hint are the same whatever
+     covers, the extension only sets its toolbar badge. The rule needs no in-page element,
+     and **there is no in-page hint** (SCR-04 rule 6; default pending the owner's decision,
+     SCR-08). The sentences below about an in-page hint apply only if the owner later
+     allows one: it is then constant in text and size, appears exactly when the badge is
+     set, and its content never depends on vault content. Apart from the exceptions of item 2, badge and hint are the same whatever
      was submitted, whatever the vault
      holds, and whether or not the vault is locked (one exception: 2 (b) before the first
      unlock after a browser start).
@@ -1339,6 +1340,20 @@ identity.
      same badge, the same in-page hint (if any) and the same focus, timing, DOM, network
      and storage behaviour; only the popup's content, after the user opens it, may differ
      (observables and tolerance: SCR-03, T-04).
+- **Field mark and the popup it opens** (SCR-04 rules 1–5 and 8, ADR 0311; the 500 ms lock,
+  "nothing pre-selected" and the vault-blind mark are defaults pending the owner's decision,
+  SCR-08). The mark is page DOM and the page controls whether a click on it was the user's
+  intent, so: (1) a popup opened by the mark ignores all input for at least 500 ms from the
+  first paint of its content, and an input counts only if it began after that lock;
+  (2) nothing in such a popup is pre-selected, and every fill, row action and main action
+  needs an explicit choice made after the lock (a double click is never two choices);
+  (3) whether a popup is locked is decided only by the background (a per-window record made
+  before `openPopup()`), never by the page; (4) the mark is vault-blind: the content script
+  never receives match counts or lock state, and the reply to a mark click is constant and
+  does not wait for the popup; (5) the mark is pointer-only, and the shortcut and toolbar
+  serve the frame of the focused login field (a cross-origin frame only after the
+  confirmation naming its host); (8) a page can switch the marks off, which is denial of
+  service only. Details: `docs/07` §4.2, `docs/04` §6.2.
 - IP addresses and `localhost`: `exact` only. Punycode: compare A-labels; show the A-label
   form for non-ASCII hosts.
 - User-defined equivalent domains live in the account vault; no built-in list in v1.
