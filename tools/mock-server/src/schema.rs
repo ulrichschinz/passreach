@@ -573,6 +573,9 @@ fn pairing_handover() -> Ty {
         (3, sealed_pairing_payload()),
     ])
 }
+fn pairing_confirm() -> Ty {
+    map(vec![(1, Ty::Bool), (2, bstr(64))])
+}
 fn server_limits() -> Ty {
     map((1..=8).map(|k| (k, uint())).collect())
 }
@@ -638,9 +641,12 @@ pub fn by_name(name: &str) -> Option<Ty> {
         "PairingCreateRequest" => map(vec![(1, id16())]),
         "PairingHello" => pairing_hello(),
         "PairingHandover" => pairing_handover(),
-        "PairingStatusResponse" => map(vec![
-            (1, nullable(pairing_hello())),
-            (2, nullable(pairing_handover())),
+        "PairingConfirm" => pairing_confirm(),
+        "PairingStatusResponse" => map_opt(vec![
+            (1, nullable(pairing_hello()), true),
+            (2, nullable(pairing_handover()), true),
+            // Absent until the new device has decided (SCR-08); never null.
+            (3, pairing_confirm(), false),
         ]),
         "BootstrapResponse" => map(vec![
             // Empty only if `after` >= head_seq (SCR-03).

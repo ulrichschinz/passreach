@@ -469,6 +469,7 @@ fn router(app: App) -> Router {
         .route("/v1/accounts", post(create_account))
         .route("/v1/pairing", post(pairing_create))
         .route("/v1/pairing/{id}/hello", put(pairing_hello))
+        .route("/v1/pairing/{id}/confirm", put(pairing_confirm))
         .route("/v1/pairing/{id}", get(pairing_get))
         .route("/v1/pairing/{id}/payload", put(pairing_payload))
         .route("/v1/account/bootstrap", get(bootstrap))
@@ -1372,6 +1373,17 @@ async fn pairing_hello(
 ) -> Response {
     let id = try_resp!(parse_id(&id));
     app.run_body(&ri, "PairingHello", |d, v, c| d.pairing_hello(&id, v, c))
+}
+
+async fn pairing_confirm(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    axum::Extension(ri): Ri,
+) -> Response {
+    let id = try_resp!(parse_id(&id));
+    app.run_body(&ri, "PairingConfirm", |d, v, c| {
+        d.pairing_confirm(&id, v, c)
+    })
 }
 
 async fn pairing_get(

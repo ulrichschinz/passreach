@@ -390,3 +390,47 @@ async fn closed_failures_above_the_budget_do_not_fill_the_failure_bucket() {
     env.advance_clock(30).await;
     bad.get("/v1/account").await.err("Unauthorized");
 }
+
+/// `PUT /v1/pairing/{id}/confirm` is rate-limited like `hello` (api.md
+/// §1.6, §2.3): the per-source limit, checked before the mailbox lookup, so
+/// an unknown mailbox over the limit is `429`, not `404`.
+#[tokio::test]
+async fn confirm_is_limited_per_source_before_the_mailbox_lookup() {
+    let env = Env::start().await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs);
+    let s = crate::sample::Sample::create(&env).await;
+    s.client
+        .post("/v1/pairing", &vb("PairingCreateRequest", "basic"))
+        .await
+        .ok_empty();
+    let pid = hexs(&crate::sample::id16(
+        crate::sample::vv("PairingCreateRequest", "basic")
+            .get(1)
+            .unwrap(),
+    ));
+    env.control_raw("/mock/rate-limits?on=1&source=2&xff=1")
+        .await;
+    env.freeze_clock().await;
+    let c = env.client();
+    let known = format!("/v1/pairing/{pid}/confirm");
+    let unknown = format!("/v1/pairing/{}/confirm", hexs(&Ids::new().id()));
+    let body = vb("PairingConfirm", "accept");
+    // The endpoint is reached: no hello in the mailbox yet.
+    for _ in 0..2 {
+        assert_eq!(
+            status(&c, Method::PUT, &known, Some(&body), "10.0.0.7").await,
+            400
+        );
+    }
+    let r = c
+        .send(Method::PUT, &unknown, Some(&body), &from("10.0.0.7"))
+        .await
+        .unwrap();
+    r.err("RateLimited");
+    assert_eq!(retry_after(&r), 60);
+    assert_eq!(
+        status(&c, Method::PUT, &unknown, Some(&body), "10.0.0.8").await,
+        404,
+        "another source has its own count"
+    );
+}

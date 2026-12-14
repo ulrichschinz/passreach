@@ -92,6 +92,7 @@ pub const ENDPOINTS: &[Endpoint] = &[
     ep("POST", "/v1/accounts", Open, &[], Cbor),
     ep("POST", "/v1/pairing", Token, &[], Cbor),
     ep("PUT", "/v1/pairing/*/hello", Open, &[], Cbor),
+    ep("PUT", "/v1/pairing/*/confirm", Open, &[], Cbor),
     ep("GET", "/v1/pairing/*", Open, &[], NoBody),
     ep("PUT", "/v1/pairing/*/payload", Token, &[], Cbor),
     ep(

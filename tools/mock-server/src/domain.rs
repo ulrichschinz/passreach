@@ -299,6 +299,8 @@ struct Pairing {
     creator: Id,
     expires: u64,
     hello: Option<Value>,
+    /// The new device's decision (`PairingConfirm`, ADR 0124).
+    confirm: Option<Value>,
     handover: Option<Value>,
 }
 
@@ -1648,6 +1650,7 @@ impl Domain {
                 creator: device,
                 expires: ctx.now + PAIRING_SECS,
                 hello: None,
+                confirm: None,
                 handover: None,
             },
         );
@@ -1707,14 +1710,38 @@ impl Domain {
         done(empty())
     }
 
-    /// `GET /v1/pairing/{id}`. Deletes the mailbox once a hand-over has been
-    /// delivered.
+    /// `PUT /v1/pairing/{id}/confirm` (api.md §2.3, ADR 0124): the new
+    /// device's decision, after the mailbox and its expiry; only once a
+    /// hello is stored (`BadRequest` before); stored once (identical repeat
+    /// `200 {}`, another decision `AlreadySet`). The mock, like the server,
+    /// cannot check the MAC and does not make the hand-over wait for it.
+    pub fn pairing_confirm(&mut self, id: &Id, req: &Value, ctx: &Ctx) -> ApiResult<Done> {
+        let p = self.mailbox(id, ctx)?;
+        if p.hello.is_none() {
+            return Err(ApiError::bad("a decision answers a hello; none is stored"));
+        }
+        if let Some(stored) = &p.confirm {
+            if stored == req {
+                return done(empty());
+            }
+            return Err(ApiError::new("AlreadySet", "another decision is stored"));
+        }
+        p.confirm = Some(req.clone());
+        done(empty())
+    }
+
+    /// `GET /v1/pairing/{id}`. Key 3 (the decision) only once stored.
+    /// Deletes the mailbox once a hand-over has been delivered.
     pub fn pairing_get(&mut self, id: &Id, ctx: &Ctx) -> ApiResult<Done> {
         let p = self.mailbox(id, ctx)?;
-        let body = Value::map([
+        let mut fields = vec![
             (1, p.hello.clone().unwrap_or(Value::Null)),
             (2, p.handover.clone().unwrap_or(Value::Null)),
-        ]);
+        ];
+        if let Some(c) = &p.confirm {
+            fields.push((3, c.clone()));
+        }
+        let body = Value::map(fields);
         if p.handover.is_some() {
             self.pairings.remove(id);
         }
