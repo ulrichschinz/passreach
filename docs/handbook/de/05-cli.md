@@ -206,6 +206,23 @@ Secret Key scheitert mit `InvalidInput: kit (Malformed)`, auch wenn die
 Abfrage ihn noch anbietet. Siehe
 [Kapitel 7](07-sync-and-devices.md#ein-zweites-gerät-hinzufügen).
 
+### pair
+
+```
+passreach pair start
+passreach pair join [--link-file PFAD] [--device-name NAME]
+```
+
+Fügt ein Gerät per Pairing hinzu (`spec/protocol.md` §9.1). `pair start`
+läuft auf einem angemeldeten Gerät: Es zeigt einen Pairing-Link (geheim,
+10 Minuten), wartet auf das neue Gerät, zeigt dessen Namen und die
+Sicherheitsnummer und fragt, ob beide Geräte dieselben Wörter zeigen; die
+Zustimmung braucht das Master-Passwort. `pair join` läuft auf dem neuen Gerät:
+Es liest den Link (verborgene Abfrage oder `--link-file`), zeigt die
+Sicherheitsnummer und stellt dieselbe Frage. Die Schlüssel verlassen das
+vorhandene Gerät erst, wenn beide Ja gesagt haben. Siehe
+[Kapitel 7](07-sync-and-devices.md#ein-cli-gerät-per-pairing-hinzufügen).
+
 ### unlock
 
 ```

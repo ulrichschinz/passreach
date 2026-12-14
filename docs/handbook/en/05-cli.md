@@ -184,6 +184,22 @@ In the alpha only the full kit link works; a bare Account Secret Key fails
 with `InvalidInput: kit (Malformed)`. See
 [chapter 7](07-sync-and-devices.md#adding-a-second-device).
 
+### pair
+
+```
+passreach pair start
+passreach pair join [--link-file PATH] [--device-name NAME]
+```
+
+Adds a device by pairing (`spec/protocol.md` §9.1). `pair start` runs on a
+signed-in device: it prints a pairing link (secret, 10 minutes), waits for
+the new device, shows its name and the safety number and asks whether both
+devices show the same words; approving needs the master password. `pair
+join` runs on the new device: it reads the link (hidden prompt, or
+`--link-file`), shows the safety number and asks the same question. The
+keys leave the existing device only after both said yes. See
+[chapter 7](07-sync-and-devices.md#pairing-a-cli-device).
+
 ### unlock
 
 ```

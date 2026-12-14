@@ -15,8 +15,8 @@ in. The extension's setup can create an account too, but its emergency-kit
 step shows only the Account ID, the Account Secret Key and the server, not
 the kit link, and its "Print" and "Save as a file" buttons are not built yet.
 Since the extension forgets the account when the browser restarts, an account
-created in the extension can currently not be signed in to again. Pairing a
-new device from an existing one is planned.
+created in the extension can currently not be signed in to again. The CLI can
+pair a new device from an existing one (chapter 7); the extension cannot yet.
 
 ## Step 1: get an invitation
 
@@ -109,8 +109,8 @@ store the kit before you continue.
   therefore useless for guessing your password: every guess also needs the
   ASK.
 - To sign in on a **new device** you need the **kit link** and your master
-  password. In the alpha this is the **only** way to add a device (pairing
-  from an existing device is planned).
+  password, or you pair it from a device that is already signed in
+  (`passreach pair start`, chapter 7).
 - **Nobody can recover it.** Not the server, not its operator, not the
   PassReach project. If you lose the kit and every device that knows the
   account, the account is gone. The same holds for the master password.

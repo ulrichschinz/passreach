@@ -122,13 +122,12 @@ Das sind die bekannten Lücken und Abweichungen der Alpha, aus
 - Einzelne CLI-Befehle melden sich jedes Mal beim Server an, außer eine
   Sitzung läuft (`passreach unlock`); damit behält der Server seine
   Standard-Ratenlimits.
-- Der Pairing-Zustand und Anhänge (Blobs) werden auf dem Server nicht
-  gespeichert.
+- Anhänge (Blobs) werden auf dem Server nicht gespeichert.
 
 **Noch nicht gebaut** (alles geplant, siehe [Roadmap](../../../ROADMAP.md))
 
-- Entsperren mit PIN oder Passkey; ein Gerät per Pairing hinzufügen (QR-Code
-  und Sicherheitsnummer); Codes (TOTP); Anhänge; Teilen; Import und Export;
+- Entsperren mit PIN oder Passkey; Pairing in der Erweiterung und ein QR-Code
+  für den Pairing-Link (die CLI kann Pairing schon); Codes (TOTP); Anhänge; Teilen; Import und Export;
   Schlüsselrotation; neue Logins von einer Webseite speichern; Füllen in
   iframes und im Shadow DOM; das Admin-Werkzeug (`passreach-admin` gibt nur
   seine Version aus); ein druckbares Notfallkit; `passreach doctor`; die
