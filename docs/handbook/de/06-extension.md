@@ -141,8 +141,14 @@ durchsuchen. Besondere Anfänge:
 
 Bei englischer Browsersprache heißen die Befehle `generate`, `lock`,
 `new login`, `sync` und `add device`. In der Alpha funktionieren `sperren`,
-`sync` und `neu login`; `generieren` und `gerät hinzufügen` antworten „Das kann
-diese Vorabversion noch nicht.“
+`sync`, `neu login` und `generieren`; `gerät hinzufügen` antwortet „Das kann
+diese Vorabversion noch nicht.“ `generieren` öffnet unter der Zeile den
+**Generator**: Passwort (Länge, Zeichenklassen, „leicht tippbar“) oder
+Passphrase (Wörter aus der großen EFF-Liste, Trenner, Großschreibung, eine
+Zahl), mit Entropie-Schätzung. **Kopieren** kopiert den Wert und schließt das
+Feld; gespeichert wird nichts. `Esc` schließt es. Im Eintragseditor der
+Tresorseite hat jedes Passwortfeld einen Knopf **Generieren**, der denselben
+Generator öffnet; **Übernehmen** setzt den Wert ins Feld.
 
 **Chips** unter der Zeile: **Neu** (wie `+`), **Generator** (wie
 `> generieren`), **Codes** (nur Einträge mit Code; in der Alpha leer).

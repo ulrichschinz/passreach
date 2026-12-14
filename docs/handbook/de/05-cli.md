@@ -66,7 +66,8 @@ Items
   edit <item> [--name N] [--url U]… [--username U] [--password|--generate]
               [--tag T]… [--notes N] [--favorite|--no-favorite]
   rm <item> [--forever [--yes]]   move to the trash (or delete for good)
-  generate [--length N] [--no-symbols]
+  generate [--length N] [--no-symbols] [--no-upper] [--no-lower] [--no-digits] [--easy]
+  generate --words N [--separator S] [--capitalize] [--number]
 
   shell                           interactive session: stays unlocked between commands
   help, version
@@ -401,6 +402,7 @@ A password was generated; `passreach copy 68a24458` copies it.
 | `--generate` | Das Passwort erzeugen, statt danach zu fragen. |
 | `--length N` | Länge eines erzeugten Passworts, 8 bis 128 (Standard 20). |
 | `--no-symbols` | Erzeugtes Passwort ohne Sonderzeichen. |
+| `--words N` … | Stattdessen eine Passphrase; alle Optionen von [generate](#generate-alias-gen) gelten. |
 | `--tag TAG` | Ein Tag; für mehrere wiederholen. |
 | `--notes TEXT` | Notizen. |
 | `--favorite` | Als Favorit markieren. |
@@ -472,13 +474,33 @@ Klartext.
 ### generate (Alias: gen)
 
 ```
-passreach generate [--length N] [--no-symbols]
+passreach generate [--length N] [--no-symbols] [--no-upper] [--no-lower] [--no-digits] [--easy]
+passreach generate --words N [--separator S] [--capitalize] [--number]
 ```
 
-Gibt ein zufälliges Passwort aus (standardmäßig 20 Zeichen aus Groß- und
-Kleinbuchstaben, Ziffern und Sonderzeichen; jede gewählte Zeichenklasse kommt
-mindestens einmal vor). Braucht kein Passwort und speichert nichts.
-`--length` erlaubt 8 bis 128.
+Gibt ein zufälliges Passwort oder eine Passphrase auf stdout aus und eine
+Entropie-Schätzung auf stderr, zum Beispiel `about 129 bits of entropy (very
+strong)`. Braucht kein Passwort und speichert nichts.
+
+- **Passwort** (Standard): 20 Zeichen aus Groß- und Kleinbuchstaben, Ziffern
+  und Sonderzeichen; jede gewählte Klasse kommt mindestens einmal vor.
+  `--length` erlaubt 8 bis 128; `--no-…` lässt eine Klasse weg; `--easy`
+  lässt die leicht verwechselbaren `0 O 1 l I` und Anführungszeichen weg.
+- **Passphrase**: Jede der Optionen `--words` (3 bis 20, Standard 5),
+  `--separator` (bis 8 Zeichen, Standard `-`), `--capitalize`, `--number`
+  (eine Ziffer hinter einem Wort) verlangt Wörter aus der großen
+  EFF-Wortliste (7776 Wörter, je etwa 12,9 Bit).
+
+Passwort- und Passphrase-Optionen lassen sich nicht mischen. Jedes Zeichen
+und jedes Wort wird gleichverteilt aus der Zufallsquelle des Betriebssystems
+gezogen (ohne Modulo-Verzerrung). Dieselben Optionen gelten für
+`add --generate` und `edit --generate`:
+
+```
+$ passreach generate --words 6 --capitalize --number --separator ' '
+Savior Bakeshop8 Mumbo Abstract Conclude Discern
+about 83 bits of entropy (strong)
+```
 
 ## Shell
 

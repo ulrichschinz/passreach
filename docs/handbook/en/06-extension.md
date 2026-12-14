@@ -120,8 +120,14 @@ Special starts:
 | `>` | commands: `generate`, `lock`, `new login`, `sync`, `add device` |
 | `+` | new: `new login` |
 
-In the alpha, the commands `lock`, `sync` and `new login` work; `generate`
-and `add device` answer "This pre-release build cannot do that yet."
+In the alpha, the commands `lock`, `sync`, `new login` and `generate` work;
+`add device` answers "This pre-release build cannot do that yet."
+`generate` opens the **generator** under the line: password (length, letter
+classes, "easy to type") or passphrase (words from the EFF large list,
+separator, capitals, a number), with an entropy estimate. **Copy** copies the
+value and closes the panel; nothing is saved. `Esc` closes it. In the vault
+page's item editor, every password field has a **Generate** button that opens
+the same generator; **Use** puts the value into the field.
 
 **Chips** under the line: **New** (same as `+`), **Generator** (same as
 `> generate`), **Codes** (only items with a one-time code; empty in the

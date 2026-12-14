@@ -25,6 +25,8 @@ import type {
   ItemSummary,
   ItemView,
   ListFilter,
+  PassphraseOptions,
+  PasswordOptions,
   Revision,
   RevokeOutcome,
   RotationProgress,
@@ -219,6 +221,10 @@ export interface Api {
   "setup.kitStored": [Empty, null];
   /** A passphrase suggestion for the master password (07 §4.1). */
   "setup.suggest": [Empty, string];
+  /** A random password (07 §4.4); nothing is stored. */
+  "gen.password": [{ options: PasswordOptions }, string];
+  /** A passphrase from the EFF large word list (07 §4.4); nothing is stored. */
+  "gen.passphrase": [{ options: PassphraseOptions }, string];
   "mode.set": [{ mode: ExtMode }, null];
   /** The server address entered in the settings (no secret), or null. */
   "server.get": [Empty, string | null];
@@ -412,6 +418,9 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
   },
   "setup.kitStored": { parse: none, from: ["setup"] },
   "setup.suggest": { parse: none, from: ["setup"] },
+  // The options are checked fully at the WASM boundary and by pr-gen.
+  "gen.password": { parse: struct("options"), from: ["popup", "vault"] },
+  "gen.passphrase": { parse: struct("options"), from: ["popup", "vault"] },
   "mode.set": {
     parse: fields(["mode"], (r) => {
       const mode = oneOf(r["mode"], ["comfort", "strict"] as const);

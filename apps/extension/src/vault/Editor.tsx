@@ -20,6 +20,7 @@ import { l10n } from "../app/boot";
 import { fieldLabel } from "../app/secrets";
 import { failureText } from "../app/state";
 import { useAppText, type AppTextId } from "../app/texts";
+import { Generator } from "../app/Generator";
 
 /** Kinds "Feld hinzufügen" offers, with their label text. */
 const ADDABLE: readonly { kind: string; text: AppTextId }[] = [
@@ -112,6 +113,8 @@ export function Editor({ detail, create, onClose }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
   const [adding, setAdding] = useState(ADDABLE[0]?.kind ?? "text");
+  /** The row whose generator is open (07 §4.4: every password field). */
+  const [generating, setGenerating] = useState<string | undefined>(undefined);
   const dirty = JSON.stringify(form) !== JSON.stringify(start);
 
   useEffect(() => {
@@ -197,9 +200,22 @@ export function Editor({ detail, create, onClose }: Props) {
                 setRow(r.key, v);
               }}
             />
+            {r.draft.kind === "password" || r.draft.kind === "secret" ? (
+              <Button variant="quiet" icon="asterisk" onClick={() => { setGenerating(generating === r.key ? undefined : r.key); }}>
+                {t("gen.open")}
+              </Button>
+            ) : null}
             <Button variant="quiet" onClick={() => { setForm((f) => ({ ...f, rows: f.rows.filter((x) => x.key !== r.key) })); }}>
               {t("vault-edit.remove")}
             </Button>
+            {generating === r.key ? (
+              <Generator
+                onUse={(v) => {
+                  setForm((f) => ({ ...f, rows: f.rows.map((x) => (x.key === r.key ? { ...x, text: v, touched: true } : x)) }));
+                  setGenerating(undefined);
+                }}
+              />
+            ) : null}
           </div>
         ),
       )}

@@ -314,6 +314,8 @@ export function createHandlers(ctx: Context): Handlers {
       await c().confirmKitStored();
       return null;
     },
+    "gen.password": async ({ options }) => c().generatorPassword(options),
+    "gen.passphrase": async ({ options }) => c().generatorPassphrase(options),
     "setup.suggest": async () => c().generatorPassphrase({ words: 5, separator: "-", capitalize: false, includeNumber: true }),
     "mode.set": async ({ mode }) => {
       await ctx.api.storage.local.set({ [MODE_KEY]: mode });

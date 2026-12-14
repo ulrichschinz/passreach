@@ -63,7 +63,8 @@ Items
   edit <item> [--name N] [--url U]… [--username U] [--password|--generate]
               [--tag T]… [--notes N] [--favorite|--no-favorite]
   rm <item> [--forever [--yes]]   move to the trash (or delete for good)
-  generate [--length N] [--no-symbols]
+  generate [--length N] [--no-symbols] [--no-upper] [--no-lower] [--no-digits] [--easy]
+  generate --words N [--separator S] [--capitalize] [--number]
 
   shell                           interactive session: stays unlocked between commands
   help, version
@@ -372,6 +373,7 @@ A password was generated; `passreach copy 68a24458` copies it.
 | `--generate` | Generate the password instead of asking. |
 | `--length N` | Length of a generated password, 8 to 128 (default 20). |
 | `--no-symbols` | Generated password without symbols. |
+| `--words N` … | A passphrase instead; all options of [generate](#generate-alias-gen) apply. |
 | `--tag TAG` | A tag; repeat for more. |
 | `--notes TEXT` | Notes. |
 | `--favorite` | Mark as favourite. |
@@ -438,12 +440,32 @@ afterwards; it holds every password in clear text.
 ### generate (alias: gen)
 
 ```
-passreach generate [--length N] [--no-symbols]
+passreach generate [--length N] [--no-symbols] [--no-upper] [--no-lower] [--no-digits] [--easy]
+passreach generate --words N [--separator S] [--capitalize] [--number]
 ```
 
-Prints a random password (default 20 characters from upper- and lower-case
-letters, digits and symbols; each chosen class occurs at least once). Needs
-no password and stores nothing. `--length` accepts 8 to 128.
+Prints a random password or passphrase on stdout and an entropy estimate on
+stderr, for example `about 129 bits of entropy (very strong)`. Needs no
+password and stores nothing.
+
+- **Password** (default): 20 characters from upper- and lower-case letters,
+  digits and symbols; each chosen class occurs at least once. `--length`
+  accepts 8 to 128; `--no-…` leaves a class out; `--easy` leaves out the
+  easily confused `0 O 1 l I` and quotes.
+- **Passphrase**: any of `--words` (3 to 20, default 5), `--separator`
+  (up to 8 characters, default `-`), `--capitalize`, `--number` (one digit
+  after one word) asks for words from the EFF large word list (7776 words,
+  about 12.9 bits each).
+
+Password and passphrase options cannot be mixed. Every character and word is
+drawn uniformly from the operating system's random source (no modulo bias).
+The same options work for `add --generate` and `edit --generate`:
+
+```
+$ passreach generate --words 6 --capitalize --number --separator ' '
+Savior Bakeshop8 Mumbo Abstract Conclude Discern
+about 83 bits of entropy (strong)
+```
 
 ## Shell
 
