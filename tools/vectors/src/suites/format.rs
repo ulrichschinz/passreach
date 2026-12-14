@@ -32,7 +32,7 @@ pub const HAND_OFF: &str = "tools/vectors/handed-off-rules.json";
 
 /// CBOR vectors in `spec_manifest::PINNED` (valid + invalid, without the
 /// five text formats); change together with `PINNED`.
-const CBOR_VECTORS: usize = 195 + 1006;
+const CBOR_VECTORS: usize = 196 + 1012;
 
 fn text<'a>(v: &'a Value, k: &str) -> Result<&'a str, String> {
     v.get(k)

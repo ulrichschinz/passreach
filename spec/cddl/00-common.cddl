@@ -54,6 +54,9 @@ AeadSealed = [
 ]
 sealed-key = [hash32, nonce24, bstr .size 48]              ; a sealed 32-byte key
 sealed-body = [hash32, nonce24, bstr .size (528..278544)]  ; a sealed padded item body
+; sealed enc(PairingPayload): 157..62625 bytes of plaintext (SCR-07 item 4,
+; protocol.md 2.4), so ct is 173..62641 bytes.
+sealed-pairing-payload = [hash32, nonce24, bstr .size (173..62641)]
 
 ; --- PROVISIONAL (F-03c, ADR 0303): seal_to output ----------------------------
 ; HPKE Base mode, KEM 0x0051, KDF HKDF-SHA-512, AEAD ChaCha20-Poly1305:
@@ -62,6 +65,10 @@ SealedTo = [
   kem_ct: kem-ct,
   sealed: bstr .size (16..65536),
 ]
+; Per-use bounds (SCR-07 item 3, protocol.md 2.4 and 3.3): a rotation grant
+; seals enc(RekeyGrant) (100..104 bytes), a vault-key grant the 32-byte VK.
+sealed-rekey-grant = [kem_ct: kem-ct, sealed: bstr .size (116..120)]
+sealed-vault-key = [kem_ct: kem-ct, sealed: bstr .size 48]
 
 ; HPKE "info" input of seal_to (protocol.md 3.3). PROVISIONAL (ADR 0303 and its
 ; critique, ADR 0111): HPKE Base is unauthenticated, the KEM combiner does not

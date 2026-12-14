@@ -76,6 +76,9 @@ pub type SealedBody = Sealed<528, 278_544>;
 pub type SealedIdentity = Sealed<182, 182>;
 /// The sealed plaintext of `LocalSealed` (up to a 64 MiB local index).
 pub type SealedLocal = Sealed<16, 67_108_880>;
+/// `sealed-pairing-payload`: the sealed `enc(PairingPayload)` of a pairing
+/// hand-over, 157 … 62 625 bytes of plaintext (SCR-07 item 4).
+pub type SealedPairingPayload = Sealed<173, 62_641>;
 
 closed_array! {
     /// `seal_to` output: `[kem_ct, sealed]` (HPKE Base, `protocol.md` §3.3).
@@ -84,6 +87,27 @@ closed_array! {
         pub kem_ct: KemCt,
         /// HPKE ciphertext (plaintext and 16-byte tag).
         pub sealed: Vec<u8> as crate::codec::Bytes<16, 65_536>,
+    }
+}
+
+closed_array! {
+    /// `sealed-rekey-grant`: `seal_to` of `enc(RekeyGrant)`, 100 … 104 bytes
+    /// of plaintext (SCR-07 item 3).
+    pub struct SealedRekeyGrant {
+        /// HPKE `enc`.
+        pub kem_ct: KemCt,
+        /// HPKE ciphertext (plaintext and 16-byte tag).
+        pub sealed: Vec<u8> as crate::codec::Bytes<116, 120>,
+    }
+}
+
+closed_array! {
+    /// `sealed-vault-key`: `seal_to` of a 32-byte vault key (SCR-07 item 3).
+    pub struct SealedVaultKey {
+        /// HPKE `enc`.
+        pub kem_ct: KemCt,
+        /// HPKE ciphertext (plaintext and 16-byte tag).
+        pub sealed: Vec<u8> as crate::codec::Bytes<48, 48>,
     }
 }
 

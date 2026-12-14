@@ -20,8 +20,12 @@ pub const SEALED_KEY: usize = 32;
 pub const SEALED_BODY: usize = 278_528;
 /// `KeyEnvelope.sealed_identity`: `enc(IdentityKeys)`, 166 bytes: ct 182.
 pub const IDENTITY_KEYS: usize = 166;
-/// The generic CDDL `AeadSealed` (`ct` ≤ 278 544), e.g. the pairing payload.
+/// The generic CDDL `AeadSealed` (`ct` ≤ 278 544); no structure carries it
+/// unbounded any more (SCR-08: the pairing payload has its own bound).
 pub const AEAD_SEALED: usize = 278_528;
+/// The sealed `enc(PairingPayload)` of a pairing hand-over
+/// (`sealed-pairing-payload`, protocol §2.4): at most 62 625 bytes, ct ≤ 62 641.
+pub const PAIRING_PAYLOAD: usize = 62_625;
 /// One attachment chunk of `pad(file)` (protocol §6.8): 64 KiB, ct ≤ 65 552.
 pub const ATTACHMENT_CHUNK: usize = 65_536;
 /// `LocalSealed` (local index, device keys, rekey-pending): 64 MiB.
@@ -88,6 +92,26 @@ mod tests {
         let largest = 1600 * ATTACHMENT_CHUNK + 16 * 1024;
         assert_eq!(largest, 104_873_984);
         assert_eq!(largest + 1601 * AEAD_OVERHEAD, 104_989_256);
+        // 00-common.cddl: sealed-pairing-payload ct .size (173..62641);
+        // 40-pairing-session.cddl: PairingPayload = [suite, "pairing-payload",
+        // account-id, urk: key32, ask: key32, ChainHead [seq ≤ 9999, hash32],
+        // vault-heads (≤ 1024 entries id16 => [counter: uint, hash32]),
+        // device-id], at its largest with 8-byte counters.
+        assert_eq!(PAIRING_PAYLOAD + TAG_LEN, 62_641);
+        let chain_head = head(2) + 3 + bstr(32);
+        let vault_head = head(2) + 9 + bstr(32);
+        let heads = head(1024) + 1024 * (bstr(16) + vault_head);
+        let payload = head(8)
+            + 1
+            + text("pairing-payload")
+            + bstr(16)
+            + bstr(32)
+            + bstr(32)
+            + chain_head
+            + heads
+            + bstr(16);
+        assert_eq!(PAIRING_PAYLOAD, payload);
+        const { assert!(PAIRING_PAYLOAD <= AEAD_SEALED) };
         // protocol §12: the vault key VK, a 32-byte key.
         assert_eq!(VAULT_KEY, SYMMETRIC_KEY_LEN);
         // LocalSealed is the generic AEAD cap.

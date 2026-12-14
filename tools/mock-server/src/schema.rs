@@ -334,6 +334,11 @@ fn chain_seq_any() -> Ty {
 pub fn aead_sealed() -> Ty {
     tuple(vec![hash32(), bstr(24), Ty::Bytes(16, 278_544)])
 }
+/// `sealed-pairing-payload`: the sealed `PairingPayload` of a hand-over
+/// (ct 173 … 62 641, SCR-08 / SCR-07 item 4).
+fn sealed_pairing_payload() -> Ty {
+    tuple(vec![hash32(), bstr(24), Ty::Bytes(173, 62_641)])
+}
 fn sealed_key() -> Ty {
     tuple(vec![hash32(), bstr(24), bstr(48)])
 }
@@ -562,7 +567,7 @@ fn pairing_hello() -> Ty {
     ])
 }
 fn pairing_handover() -> Ty {
-    map(vec![(1, id16()), (2, kem_ct()), (3, aead_sealed())])
+    map(vec![(1, id16()), (2, kem_ct()), (3, sealed_pairing_payload())])
 }
 fn server_limits() -> Ty {
     map((1..=8).map(|k| (k, uint())).collect())

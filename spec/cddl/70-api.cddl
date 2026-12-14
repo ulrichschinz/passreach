@@ -70,7 +70,7 @@ PairingHello = {
 PairingHandover = {
   1: device-id,                    ; existing device (part of the transcript)
   2: kem-ct,
-  3: AeadSealed,                   ; sealed PairingPayload
+  3: sealed-pairing-payload,       ; sealed PairingPayload
 }
 
 PairingStatusResponse = {
@@ -189,7 +189,7 @@ RecoveryUpdateRequest = {
 
 DeviceGrant = {
   1: device-id,                    ; remaining device
-  2: SealedTo,                     ; RekeyGrant sealed to its DK_kem
+  2: sealed-rekey-grant,           ; RekeyGrant sealed to its DK_kem
 }
 
 ; Rotation start, atomic (ADR 0118): the server appends rotation_begin and
@@ -205,7 +205,7 @@ RekeyRequest = {
 
 StoredGrant = {
   1: u32,                          ; account epoch
-  2: SealedTo,
+  2: sealed-rekey-grant,
 }
 
 GrantsResponse = { 1: StoredGrant / nil }

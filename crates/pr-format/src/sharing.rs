@@ -4,7 +4,7 @@
 //! Sharing structures (`spec/cddl/60-sharing.cddl`, PROVISIONAL, Phase 4).
 
 use crate::codec::{Signed, TextLen, U32};
-use crate::common::{ChainSeqAny, Hash32, Id16, KemPub, SealedTo, SigPub};
+use crate::common::{ChainSeqAny, Hash32, Id16, KemPub, SealedVaultKey, SigPub};
 use alloc::string::String;
 
 text_enum! {
@@ -78,7 +78,7 @@ closed_array! {
         /// Sending account.
         pub sender_account_id: Id16,
         /// `seal_to(recipient IK_kem, VK)`.
-        pub sealed: SealedTo,
+        pub sealed: SealedVaultKey,
     }
 }
 

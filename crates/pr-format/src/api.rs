@@ -18,7 +18,8 @@ use crate::account::{
 use crate::cbor::{Reader, Writer};
 use crate::codec::{List, Nullable, Schema, Secret, Signature, TextLen, U32, UintIn};
 use crate::common::{
-    AeadSealed, ChainHead, ChainSeqAny, Id16, KemCt, KemPub, Key32, SealedTo, SigPub, VaultHead,
+    ChainHead, ChainSeqAny, Id16, KemCt, KemPub, Key32, SealedPairingPayload, SealedRekeyGrant,
+    SigPub, VaultHead,
 };
 use crate::error::{DecodeError, Rule};
 use crate::limits::MAX_PAGE;
@@ -240,7 +241,7 @@ closed_map! {
         /// KEM ciphertext.
         req 2 => pub kem_ct: KemCt,
         /// Sealed `PairingPayload`.
-        req 3 => pub sealed_payload: AeadSealed,
+        req 3 => pub sealed_payload: SealedPairingPayload,
     }
 }
 
@@ -572,7 +573,7 @@ closed_map! {
         /// Remaining device.
         req 1 => pub device_id: Id16,
         /// `RekeyGrant` sealed to its `DK_kem`.
-        req 2 => pub sealed: SealedTo,
+        req 2 => pub sealed: SealedRekeyGrant,
     }
 }
 
@@ -629,7 +630,7 @@ closed_map! {
         /// Account epoch.
         req 1 => pub epoch: u32 as U32,
         /// The sealed grant.
-        req 2 => pub sealed: SealedTo,
+        req 2 => pub sealed: SealedRekeyGrant,
     }
 }
 

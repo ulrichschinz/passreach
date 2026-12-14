@@ -41,7 +41,9 @@ aead_seal(key32, aad, plaintext) -> { commit: 32B, nonce: 24B, ct }          # S
     commit   = HKDF-SHA-512(key32, info="passreach/v1/aead/commit" ‖ 0x00 ‖ nonce ‖ h_aad, 32)
     ct       = XChaCha20-Poly1305(k_enc, nonce, plaintext, aad' = h_aad ‖ commit)
 aead_open: prüft commit in konstanter Zeit VOR dem Entschlüsseln; jeder Fehler -> Error::Decrypt (ein Fehlertyp)
-AAD-Regel: jedes AAD ist eine geschlossene CBOR-Struktur, die mit [suite, struct_type] beginnt, und enthält nie commit, nonce oder ct
+    AAD ≤ 64 KiB (vor dem Hashen geprüft); Klartext ≤ 64 MiB als Grenze des Bausteins, jede Struktur hat ihre eigene, kleinere Grenze (spec/protocol.md §2.4; SCR-08)
+AAD-Regel: jedes AAD ist eine geschlossene CBOR-Struktur, die mit [suite, struct_type] beginnt, und enthält nie commit, nonce oder ct;
+    aead_seal lehnt ein AAD ohne registrierten Präfix ab, aead_open prüft ihn nicht (die Bindung leistet commit; SCR-08)
 
 seal_to(recipient_kem_pub, info, plaintext) -> { kem_ct, sealed }        # Schlüssel an Gerät/Person
     Entschieden (K-03, ADR 0303): HPKE Base, KEM MLKEM1024-P384 (0x0051), KDF HKDF-SHA-512, AEAD ChaCha20-Poly1305
@@ -60,7 +62,7 @@ Padding für Item-Klartext: `len ≤ 512 → 512`, sonst nächste Zweierpotenz b
 ### 3.1 Passwort-Umschlag
 Wie `03` §3.2. Festlegungen:
 - Passwort-Normalisierung: NFKC, keine Trimmung, UTF-8.
-- **Ein fester Parametersatz für alle Konten und Geräte**, bestimmt im Vorab-Test F-03d (Erwartung: m = 128 MiB, t = 3, p = 1). p = 1, weil Extension-Worker keine Threads haben. Feste Untergrenze im Client: m ≥ 64 MiB, t ≥ 3.
+- **Ein fester Parametersatz für alle Konten und Geräte**, bestimmt im Vorab-Test F-03d (ADR 0304, SCR-08): **m = 256 MiB, t = 3, p = 1**; PIN-Einträge (§10.1) m = 64 MiB, t = 3, p = 1. Scheitert die Android-Prüfung aus ADR 0304, nutzen neue Konten m = 128 MiB. p = 1, weil Extension-Worker keine Threads haben. Feste Untergrenze im Client: m ≥ 64 MiB, t ≥ 3.
 - Der Hash des Umschlags steht in der Kontokette (`pw_envelope_hash`). Ein Client benutzt einen Umschlag nur, wenn sein Hash dem **letzten solchen Ketteneintrag** entspricht. Parameteränderungen (auch nach unten, etwa für ein schwächeres Gerät) sind damit möglich, aber nur durch ein entsperrtes Gerät des Kontos. Einen lokal gemerkten „höchsten Wert“ gibt es nicht.
 - Beim Notfallkit-Login prüft das Gerät zuerst die Kette ab dem Genesis-Hash aus dem Kit, dann den Umschlag, und rechnet erst danach Argon2id.
 

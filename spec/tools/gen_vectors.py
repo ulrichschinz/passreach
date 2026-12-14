@@ -1035,10 +1035,12 @@ add("SignedMemberLogEntry", "sharing", [("basic", "entry signed by the admin's I
     ("embedded-wrong-type", "embedded structure is a commit", "cddl", [T24(C0), sig("member")]),
     ("untagged", "entry bytes lack tag 24", "cddl", [enc(MEMBER), sig("member")]),
 ], provisional=PROV_SHARE, auto=("extra", "short"))
-GRANT = [0, "vault-grant", SVID, 1, ANNA, AID, sealed_to("vault-grant", 64)]
+GRANT = [0, "vault-grant", SVID, 1, ANNA, AID, sealed_to("vault-grant", 48)]
 add("VaultKeyGrant", "sharing", [("basic", "vault key for a member", GRANT)], [
     ("no-sender", "sender account is null (grants must be sender-authenticated)", "cddl", put(GRANT, [5], None)),
     ("sealed-flat", "kem_ct and sealed are not wrapped in SealedTo", "cddl", GRANT[:6] + GRANT[6]),
+    ("sealed-not-a-key", "sealed is 64 bytes: a vault-key grant seals exactly the 32-byte VK (48 bytes with the "
+     "tag, SCR-07 item 3)", "cddl", put(GRANT, [6, 1], P("kem", "sealed/vault-grant-64", 64))),
 ], provisional=PROV_SHARE)
 add("SignedVaultKeyGrant", "sharing", [("basic", "grant signed by the sender's IK_sig", [T24(GRANT), sig("grant")])], [
     ("short-signature", "signature has the wrong length", "cddl", [T24(GRANT), sig("grant")[:96]]),
@@ -1124,9 +1126,18 @@ add("PairingHello", "api", [("basic", "new device announces its keys", HELLO)], 
     ("short-kem-pub", "dk_kem_pub has the wrong length", "cddl", put(HELLO, [3], bytes(1568))),
 ], auto=("unknown",))
 HANDOVER = {1: DID, 2: KEMCT, 3: aead("handover", 400)}
-add("PairingHandover", "api", [("basic", "sealed hand-over from the existing device", HANDOVER)], [
+HANDOVER_MAX = 62641
+add("PairingHandover", "api", [("basic", "sealed hand-over from the existing device", HANDOVER),
+                               ("largest", "largest sealed PairingPayload: 1024 vault heads with 8-byte counters "
+                                "and chain seq 9999 give 62 625 bytes of plaintext, ct 62 641 (SCR-07 item 4)",
+                                put(HANDOVER, [3, 2], P("aead", "ct/handover-largest", HANDOVER_MAX)))], [
     ("no-kem-ct", "kem_ct is missing", "cddl", drop(HANDOVER, [2])),
     ("sealed-bytes", "sealed payload is a bare byte string", "cddl", put(HANDOVER, [3], bytes(400))),
+    ("sealed-too-large", "ciphertext is 62 642 bytes: enc(PairingPayload) is at most 62 625 bytes (1024 vault "
+     "heads), so ct is at most 62 641 (SCR-07 item 4)", "cddl",
+     put(HANDOVER, [3, 2], P("aead", "ct/handover-max", HANDOVER_MAX + 1))),
+    ("sealed-too-small", "ciphertext is 172 bytes, below the smallest sealed PairingPayload (173)", "cddl",
+     put(HANDOVER, [3, 2], P("aead", "ct/handover-min", 172))),
 ], auto=("unknown", "type"))
 add("PairingStatusResponse", "api", [
     ("empty", "mailbox exists, nothing deposited yet", {1: None, 2: None}),
@@ -1355,6 +1366,10 @@ DGRANT = {1: DID, 2: sealed_to("rekey")}
 add("DeviceGrant", "api", [("basic", "rotation grant for a remaining device", DGRANT)], [
     ("grant-bytes", "grant is a bare byte string", "cddl", put(DGRANT, [2], bytes(200))),
     ("short-kem-ct", "kem_ct has the wrong length", "cddl", put(DGRANT, [2, 0], bytes(32))),
+    ("sealed-too-short", "sealed is 115 bytes: enc(RekeyGrant) is 100 to 104 bytes, so sealed is 116 to 120 "
+     "(SCR-07 item 3)", "cddl", put(DGRANT, [2, 1], P("kem", "sealed/rekey-115", 115))),
+    ("sealed-too-long", "sealed is 121 bytes (a rotation grant seals at most 104 bytes)", "cddl",
+     put(DGRANT, [2, 1], P("kem", "sealed/rekey-121", 121))),
 ], auto=("unknown", "drop"))
 RK_CHAIN = build_chain([G, ADD2, ROTB_BOTH, ROT1])
 RK_GRANT = {1: DID2, 2: sealed_to("rekey")}
@@ -1381,6 +1396,8 @@ SGRANT = {1: 1, 2: sealed_to("rekey")}
 add("StoredGrant", "api", [("basic", "grant for epoch 1", SGRANT)], [
     ("epoch-too-large", "epoch does not fit u32", "cddl", put(SGRANT, [1], 1 << 32)),
     ("no-grant", "grant is missing", "cddl", drop(SGRANT, [2])),
+    ("sealed-generic-size", "sealed is 4096 bytes: within the generic SealedTo bound but not a rotation grant "
+     "(SCR-07 item 3)", "cddl", put(SGRANT, [2, 1], P("kem", "sealed/rekey-4096", 4096))),
 ], auto=("unknown",))
 add("GrantsResponse", "api", [("none", "no grant waiting", {1: None}), ("grant", "a grant is waiting", {1: SGRANT})], [
     ("grant-list", "grant is a list", "cddl", {1: [SGRANT]}),

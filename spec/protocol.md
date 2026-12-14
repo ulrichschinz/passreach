@@ -128,6 +128,23 @@ bound cryptographically (§3.3), the full `H(pub)` is used. `server_id = H(srv_s
 | Records in one `CommitsResponse` | ≤ 500 (the server ends the page early) |
 | Persisted local index (plaintext, if persisted at all) | ≤ 64 MiB |
 
+**Bounds of sealed values (SCR-07 items 3 and 4).** Every `aead_seal` and `seal_to` output
+that a structure carries has the bound of its use; decoders enforce it (CDDL size), and
+receivers open with it (`pr-crypto` `aead_open_bounded` / `open_from_bounded` with the
+`limits::` constant of the structure):
+| Sealed value | Plaintext | Ciphertext (`ct` / `sealed`) | CDDL |
+|---|---|---|---|
+| `wrapped_item_key`, every `sealed_urk` | 32-byte key | 48 | `sealed-key` |
+| `sealed_body` | `pad(enc(ItemBody))`, ≤ 272 KiB | 528 … 278 544 | `sealed-body` |
+| `KeyEnvelope.sealed_identity` | `enc(IdentityKeys)`, 166 B | 182 | `KeyEnvelope` |
+| Pairing hand-over (`PairingHandover` key 3) | `enc(PairingPayload)`, 157 … 62 625 B | 173 … 62 641 | `sealed-pairing-payload` |
+| `LocalSealed.sealed` | ≤ 64 MiB (local index) | 16 … 67 108 880 | `LocalSealed` |
+| Attachment chunk (§6.8) | 64 KiB chunk of `pad(file)` | 16 … 65 552 | — (blob bytes) |
+| Rotation grant (`DeviceGrant`, `StoredGrant`) | `enc(RekeyGrant)`, 100 … 104 B | 116 … 120 | `sealed-rekey-grant` |
+| Vault-key grant (`VaultKeyGrant`) | `VK`, 32 B | 48 | `sealed-vault-key` |
+`AeadSealed` (ct ≤ 278 544) and `SealedTo` (sealed ≤ 65 536) remain the generic shapes of
+the two primitives; no structure carries them unbounded.
+
 The server advertises its limits in `ServerLimits` (`GET /v1/server`); clients MUST NOT
 exceed them and MUST NOT rely on larger values than the ones above.
 
@@ -194,7 +211,8 @@ aead_seal(key, aad, plaintext) -> AeadSealed = [commit (32), nonce (24), ct]
   ct     = XChaCha20-Poly1305-Encrypt(k_enc, nonce, plaintext, aad' = h_aad ‖ commit)
 
 aead_open(key, aad, [commit, nonce, ct]) -> plaintext | Decrypt
-  1. len(commit) = 32, len(nonce) = 24, 16 ≤ len(ct) ≤ 64 MiB + 16, else Decrypt
+  1. len(commit) = 32, len(nonce) = 24, 16 ≤ len(ct) ≤ 64 MiB + 16, len(aad) ≤ 64 KiB,
+     else Decrypt (checked before any hashing; SCR-07 item 2, ADR 0543)
   2. recompute h_aad, prk, k_enc, commit'
   3. constant-time compare commit' with commit, before any use of k_enc; mismatch: Decrypt
   4. XChaCha20-Poly1305-Decrypt(k_enc, nonce, ct, h_aad ‖ commit'); tag failure: Decrypt
@@ -209,9 +227,19 @@ Rules:
   `RecordBodyAad`, `PwEnvelopeHeader`, `KeyEnvelopeHeader`, `RecoveryEnvelopeHeader`,
   `PairingTranscript`, `LocalSealedHeader`, `PinSlotHeader`, `PrfSlotHeader`,
   `AttachmentChunkAad`.
+- **Who checks the AAD prefix (SCR-07 item 5, ADR 0543).** `aead_seal` MUST refuse an AAD
+  that does not begin with `[suite, struct_type]` of a registered AAD structure (the list
+  above). `aead_open` does not check the prefix: an AAD other than the one sealed fails the
+  commitment, so the check would add no security and a second error path. A new AAD
+  structure is registered in this list and in the implementation in the same change.
 - No other HKDF call on a key that is also used with `aead_seal` may use an `info` that
   begins with either AEAD label.
-- Limits: ≤ 2^64 seals per key; plaintext ≤ 64 MiB.
+- Limits: ≤ 2^64 seals per key; AAD ≤ 64 KiB, checked before hashing (`aead_seal` refuses a
+  longer AAD, `aead_open` returns `Decrypt`); plaintext ≤ 64 MiB is the bound of the
+  **primitive**, needed by `LocalSealed` (§11.1). Each structure that carries an
+  `aead_seal` output has its own, smaller bound in `spec/cddl/` (table in §2.4); a receiver
+  enforces that bound when it decodes the structure and opens with it, so a hostile server
+  cannot make a client hash and decrypt more than the structure can hold (SCR-07 item 4).
 - Implementations zeroize `prk`, `k_enc` and HMAC state and return plaintext in a
   zeroizing buffer.
 
@@ -241,6 +269,11 @@ and ChaCha20-Poly1305 is not key-committing:
   the rotation grant in §8.2, the vault-key grant in §12.
 - `SealInfo` has no `device_id`: the full `H(kem_pub)` already binds the recipient key, and
   a device id would add a field the grant's authentication does not cover.
+
+**Plaintext bound (SCR-07 item 3).** The plaintext is at most 65 520 bytes (so `sealed` stays
+within the 65 536 bytes of `SealedTo`); each use states its exact size (§8.2: `enc(RekeyGrant)`,
+100–104 bytes; §12: `VK`, 32 bytes; CDDL `sealed-rekey-grant`, `sealed-vault-key`), and the
+receiver checks it before opening.
 
 KEM public key validation (on import and before use): exactly 1665 bytes; ML-KEM part passes
 the FIPS 203 modulus check; P-384 part `0x04 ‖ X ‖ Y` on the curve. Opening returns one
@@ -302,9 +335,11 @@ root_pw    = HKDF(ikm = argon_out, salt = ASK, info = "passreach/v1/pw-root" ‖
 K_unlock   = HKDF-Expand(root_pw, "passreach/v1/unlock", 32)
 K_auth     = HKDF-Expand(root_pw, "passreach/v1/server-auth", 32)
 ```
-- **One fixed parameter set** for all accounts and devices, fixed by spike F-03d
-  (expected m = 128 MiB, t = 3, p = 1). **PROVISIONAL (F-03d).** Hard client lower bound:
-  m ≥ 64 MiB, t ≥ 3; the schema range is 64–256 MiB, t 3–16, p = 1 (`KdfParams`).
+- **One fixed parameter set** for all accounts and devices, fixed by spike F-03d (ADR 0304,
+  SCR-07 item 1): **m = 256 MiB (262 144 KiB), t = 3, p = 1**; PIN slots (§11.2) use
+  m = 64 MiB, t = 3, p = 1. If the Android gate of ADR 0304 fails, new accounts use
+  m = 128 MiB. Hard client lower bound: m ≥ 64 MiB, t ≥ 3; the schema range is 64–256 MiB,
+  t 3–16, p = 1 (`KdfParams`).
 - `K_auth` is used only for the emergency-kit login (§9.2). The server stores
   `HMAC-SHA-512(server_pepper, K_auth)`.
 
@@ -692,7 +727,8 @@ Device-specific settings (timeout, theme) are local only.
 - The plaintext stream is `pad(file)` (§3.7) cut into 64 KiB chunks; chunk `i` (from 0) is
   `aead_seal(attachment_key, aad = enc([suite, "attachment-chunk", blob_id, i, final]),
   chunk)`, `final = true` only for the last chunk. The blob is the concatenation of
-  `commit ‖ nonce ‖ ct` of all chunks.
+  `commit ‖ nonce ‖ ct` of all chunks. Each chunk's `ct` is 16 … 65 552 bytes; a receiver
+  opens chunks with that bound (SCR-07 item 4).
 - The item stores `H(blob)`; the server checks the full SHA-512 at upload completion.
   Blob downloads are not signed by the server; `H(blob)` in the item is the integrity anchor.
 - Blob sizes: 584 … 104 989 256 bytes.
@@ -1211,7 +1247,6 @@ Vault/account states: **Ok**, **ServerUntrusted**, **ServerBehind**, **Restoring
 | Signature format, sizes (`sig-pub`, `sig-priv`, `signature`) and every signed structure | F-03b | 0302, 0101, 0107 |
 | `seal_to`, `SealedTo`, `SealInfo`, KEM key sizes, `RekeyGrant` authentication | F-03c | 0303, 0111 |
 | `aead_seal`, `AeadSealed` and all AAD structures | F-03e | 0305, 0103 |
-| Argon2id parameter set | F-03d | — |
 | CBOR library behaviour (determinism) | F-03f | — |
 | Local storage, PIN and PRF slots | F-03g, F-03i | 0109 |
 | Recovery envelope, recovery login (identity enrolment), recovery endpoints, recovery-code text form | R-01 | 0111, 0116 |

@@ -32,7 +32,7 @@ VaultKeyGrant = [
   epoch: u32,
   recipient_account_id: account-id,
   sender_account_id: account-id,
-  SealedTo,                        ; seal_to(recipient IK_kem, info label "passreach/v1/seal/vault-key", VK)
+  sealed-vault-key,                ; seal_to(recipient IK_kem, info label "passreach/v1/seal/vault-key", VK)
 ]
 
 ; signature by the sender's IK_sig, label "passreach/v1/vault-grant"
