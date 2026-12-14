@@ -1,27 +1,238 @@
 // SPDX-FileCopyrightText: PassReach contributors
 // SPDX-License-Identifier: MPL-2.0
 
-//! PassReach command-line client.
+//! PassReach command-line client (`passreach`).
 //!
-//! Skeleton only: the binary prints its name and version and exits.
+//! Works against the public client API (`&dyn pr_client::Client`) only, so
+//! the same commands run on the fake backend (`--fake`) and on the real
+//! client once it is wired into [`backend`].
 
 #![forbid(unsafe_code)]
+
+mod args;
+mod backend;
+mod cmd;
+mod exec;
+mod term;
+
+use std::process::ExitCode;
+
+use args::Args;
+use cmd::{Ctx, R};
 
 /// Name and version of this binary, as shown to the user.
 fn banner() -> String {
     format!("passreach {}", env!("CARGO_PKG_VERSION"))
 }
 
-fn main() {
-    println!("{}", banner());
+const HELP: &str = "\
+Usage: passreach [--fake [--empty] [--seed N]] [--data-dir DIR] [--lang en|de] <command> [args]
+
+Account
+  init [<invite-link>] [--yes]    create an account (prints the emergency kit)
+  login [--kit-file PATH]         join an existing account on this device
+                                  (emergency kit + master password)
+  unlock / lock                   check the password / lock the vault
+  status                          account, lock, server trust, sync state
+  sync                            sync now
+
+Items
+  ls [--favorites|--archive|--trash|--codes] [--tag T]
+  search <terms…>                 full-text search (#tag, prefixes)
+  get <item> [--show]             show fields; secrets only with --show
+  copy <item> [--field LABEL]     copy the password (or a field); cleared after 30 s
+  add <name> [--url U]… [--username U] [--generate [--length N] [--no-symbols]]
+             [--tag T]… [--notes N] [--favorite]
+                                  add a login; asks for the password, empty = generate
+  edit <item> [--name N] [--url U]… [--username U] [--password|--generate]
+              [--tag T]… [--notes N] [--favorite|--no-favorite]
+  rm <item> [--forever [--yes]]   move to the trash (or delete for good)
+  generate [--length N] [--no-symbols]
+
+  shell                           interactive session: stays unlocked between commands
+  help, version
+
+<item> is a name, an id, a unique id prefix (8 hex digits as `ls` shows) or a
+search with one hit.
+
+Backends: without --fake the real client is used (not in this build yet).
+--fake runs pr-client's in-memory demo: sample vault, master password
+\"correct horse battery staple\", nothing is kept after the process ends —
+use `passreach --fake shell` for a session. --empty starts without account
+(try `init` and `login`; demo kit key: see `passreach --fake demo-info`).
+";
+
+fn backend_options(args: &Args) -> R<backend::Options> {
+    Ok(backend::Options {
+        fake: args.flag("fake"),
+        empty: args.flag("empty"),
+        seed: args
+            .value("seed")
+            .map(|s| s.parse().map_err(|_| format!("--seed: not a number: {s}")))
+            .transpose()?,
+        data_dir: args.value("data-dir").map(Into::into),
+    })
+}
+
+/// Runs one command on `ctx`. Returns `Ok(false)` for `quit` (shell).
+fn dispatch(ctx: &mut Ctx<'_>, args: &Args) -> R<bool> {
+    let command = args
+        .positional
+        .first()
+        .map(String::as_str)
+        .unwrap_or("help");
+    if args.flag("help") {
+        let _ = write!(ctx.out, "{HELP}");
+        return Ok(true);
+    }
+    match command {
+        "help" => {
+            let _ = write!(ctx.out, "{HELP}");
+        }
+        "version" => {
+            let _ = writeln!(ctx.out, "{}", banner());
+        }
+        "status" => cmd::status(ctx, args)?,
+        "init" => cmd::init(ctx, args)?,
+        "login" => cmd::login(ctx, args)?,
+        "unlock" => cmd::unlock(ctx, args)?,
+        "lock" => cmd::lock(ctx, args)?,
+        "ls" | "list" => cmd::ls(ctx, args)?,
+        "search" | "find" => cmd::search(ctx, args)?,
+        "get" | "show" => cmd::get(ctx, args)?,
+        "copy" | "cp" => cmd::copy(ctx, args)?,
+        "add" => cmd::add(ctx, args)?,
+        "edit" => cmd::edit(ctx, args)?,
+        "rm" | "remove" | "delete" => cmd::rm(ctx, args)?,
+        "sync" => cmd::sync(ctx, args)?,
+        "generate" | "gen" => cmd::generate(ctx, args)?,
+        "demo-info" => demo_info(ctx),
+        "quit" | "exit" if ctx.shell => return Ok(false),
+        "shell" if ctx.shell => return Err("already in the shell".to_owned()),
+        other => return Err(format!("unknown command \"{other}\"; see `passreach help`")),
+    }
+    Ok(true)
+}
+
+#[cfg(feature = "fake")]
+fn demo_info(ctx: &mut Ctx<'_>) {
+    use pr_client::fake::FakeClient;
+    let _ = writeln!(
+        ctx.out,
+        "Fake backend demo values (not secrets):\n  master password: {}\n  invite link:     {}\n  emergency kit:   {}",
+        FakeClient::PASSWORD,
+        FakeClient::INVITE_LINK,
+        FakeClient::EMERGENCY_KIT
+    );
+}
+
+#[cfg(not(feature = "fake"))]
+fn demo_info(ctx: &mut Ctx<'_>) {
+    let _ = writeln!(ctx.out, "this build has no fake backend");
+}
+
+/// `passreach shell`: one client, many commands.
+fn shell(client: &dyn pr_client::Client) -> ExitCode {
+    let mut stdout = std::io::stdout();
+    eprintln!("{} shell — `help` lists commands, `quit` ends.", banner());
+    loop {
+        let prompt = match client.status().lock {
+            pr_client::LockState::Unlocked => "passreach (unlocked)> ",
+            pr_client::LockState::Locked => "passreach (locked)> ",
+            pr_client::LockState::NoAccount => "passreach (no account)> ",
+        };
+        let line = match term::read_line(prompt) {
+            Ok(Some(l)) => l,
+            Ok(None) => {
+                eprintln!();
+                break;
+            }
+            Err(e) => {
+                eprintln!("error: {e}");
+                return ExitCode::FAILURE;
+            }
+        };
+        let words = match term::split_words(&line) {
+            Ok(w) if w.is_empty() => continue,
+            Ok(w) => w,
+            Err(e) => {
+                eprintln!("error: {e}");
+                continue;
+            }
+        };
+        let args = match Args::parse(words) {
+            Ok(a) => a,
+            Err(e) => {
+                eprintln!("error: {e}");
+                continue;
+            }
+        };
+        let mut ctx = Ctx {
+            client,
+            shell: true,
+            out: &mut stdout,
+        };
+        match dispatch(&mut ctx, &args) {
+            Ok(true) => {}
+            Ok(false) => break,
+            Err(e) => eprintln!("error: {e}"),
+        }
+    }
+    let _ = exec::block_on(client.lock());
+    ExitCode::SUCCESS
+}
+
+fn run() -> R<ExitCode> {
+    let raw: Vec<String> = std::env::args().skip(1).collect();
+    if raw.first().map(String::as_str) == Some("__clear-clipboard") {
+        let secs = raw
+            .get(1)
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(cmd::CLIPBOARD_SECS);
+        term::clear_clipboard_later(secs).map_err(|e| e.to_string())?;
+        return Ok(ExitCode::SUCCESS);
+    }
+    let args = Args::parse(raw)?;
+    cmd::init_language(args.value("lang"));
+    let command = args
+        .positional
+        .first()
+        .map(String::as_str)
+        .unwrap_or("help");
+    if matches!(command, "help" | "version") || args.flag("help") {
+        // `help` and `version` need no backend.
+        if command == "version" {
+            println!("{}", banner());
+        } else {
+            print!("{HELP}");
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
+    let opts = backend_options(&args)?;
+    let onboarding = matches!(command, "init" | "login");
+    let client = backend::open(&opts, onboarding)?;
+    if command == "shell" {
+        return Ok(shell(client.as_ref()));
+    }
+    let mut stdout = std::io::stdout();
+    let mut ctx = Ctx {
+        client: client.as_ref(),
+        shell: false,
+        out: &mut stdout,
+    };
+    dispatch(&mut ctx, &args)?;
+    Ok(ExitCode::SUCCESS)
+}
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(code) => code,
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::banner;
-
-    #[test]
-    fn banner_names_the_binary() {
-        assert!(banner().starts_with("passreach "));
-    }
-}
+mod tests;

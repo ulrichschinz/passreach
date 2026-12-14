@@ -14,5 +14,17 @@ publish.workspace = true
 name = "passreach"
 path = "src/main.rs"
 
+[features]
+default = ["fake"]
+# The `--fake` demo backend (pr-client's in-memory FakeClient with its
+# sample vault). Release builds will leave it out once the real client is in.
+fake = ["pr-client/fake"]
+
+[dependencies]
+# The CLI talks only to the public client API (`07` §5): `&dyn Client`.
+pr-client = { path = "../pr-client" }
+# User texts in English and German (error messages; ADR 0420).
+pr-i18n = { path = "../pr-i18n" }
+
 [lints]
 workspace = true
