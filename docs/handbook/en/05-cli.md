@@ -74,6 +74,9 @@ Items
   get <item> [--show]             show fields; secrets only with --show
   totp <item>                     show the current one-time code and seconds left
   copy <item> [--field LABEL]     copy the password (or a field); cleared after 30 s
+  pick [<terms>] [--field LABEL] [--show]
+                                  fuzzy-find an item, choose it from a numbered list,
+                                  then copy it (or show it with --show)
   add <name> [--url U]… [--username U] [--generate [generator options]]
              [--tag T]… [--notes N] [--favorite] [--totp] [--reprompt]
                                   add a login; asks for the password, empty = generate;
@@ -121,7 +124,9 @@ Items
   generate --user [--email ADDRESS | --domain DOMAIN]
                                   user name: random word, plus address or catch-all address
 
-  shell                           interactive session: stays unlocked between commands
+  shell                           interactive session: stays unlocked between commands;
+                                  Tab completes commands and item names, up/down
+                                  recalls earlier lines (kept in memory only)
 
 Settings and tools
   settings                        account settings (shared with the extension)
@@ -489,6 +494,22 @@ Clipboard tools: `pbcopy`/`pbpaste` on macOS; on Linux `wl-copy`/`wl-paste`
 when `WAYLAND_DISPLAY` is set, otherwise `xclip`. The value is passed to the
 tool on standard input, never as a command-line argument.
 
+### pick
+
+```
+passreach pick [<terms>] [--field LABEL] [--show]
+```
+
+Fuzzy search over item names: the letters of `<terms>` must appear in the
+name in this order, not necessarily next to each other (`pick gh` finds
+`GitHub`). Matches at word starts and runs of letters rank first. With one
+match the item is taken at once; otherwise up to 15 matches are listed with
+numbers and `Number (1-N, empty cancels):` asks which one. The chosen item is
+then copied like `copy` (password, or the field given with `--field`;
+cleared after 30 s), or printed like `get` with `--show` (secrets still
+hidden). An empty answer cancels (exit code 5); without `<terms>` every item
+is a candidate.
+
 ### add
 
 ```
@@ -813,7 +834,7 @@ passreach shell
 An interactive session with one client: unlock once, run many commands.
 
 ```
-passreach 0.0.0 shell — `help` lists commands, `quit` ends.
+passreach 0.0.0 shell — `help` lists commands, Tab completes, up/down recalls, `quit` ends.
 passreach (locked)> unlock
 Master password:
 Unlocked.
@@ -828,6 +849,16 @@ passreach (unlocked)> quit
 - Words are split at spaces; use single or double quotes for values with
   spaces (`add "My Bank" --username "a b"`).
 - Commands that need the vault unlock it on first use.
+- Line editing on a terminal: Left/Right, Home/End (Ctrl-A/Ctrl-E),
+  Backspace, Ctrl-U (delete to the line start), Ctrl-W (delete a word),
+  Ctrl-C (drop the line).
+- Up/Down recall earlier lines of this shell. The history stays in memory
+  and is never written to disk; lines with `--show`, `run` lines and lines
+  starting with a space are not kept.
+- Tab completes the command name as the first word and, after an item
+  command (`get`, `copy`, `pick`, `edit`, `rm`, `totp`, `history`, ...), the
+  item name, quoted when it contains spaces. Item names are offered only
+  while the vault is unlocked. Several candidates are listed below the line.
 - `quit`, `exit` or Ctrl-D end the shell; it locks the vault when it ends.
 - Errors are printed as `error: …` and the shell continues.
 - In the shell, `add`, `edit` and `rm` do not sync automatically; run `sync`

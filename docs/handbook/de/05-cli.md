@@ -77,6 +77,9 @@ Items
   get <item> [--show]             show fields; secrets only with --show
   totp <item>                     show the current one-time code and seconds left
   copy <item> [--field LABEL]     copy the password (or a field); cleared after 30 s
+  pick [<terms>] [--field LABEL] [--show]
+                                  fuzzy-find an item, choose it from a numbered list,
+                                  then copy it (or show it with --show)
   add <name> [--url U]… [--username U] [--generate [generator options]]
              [--tag T]… [--notes N] [--favorite] [--totp] [--reprompt]
                                   add a login; asks for the password, empty = generate;
@@ -124,7 +127,9 @@ Items
   generate --user [--email ADDRESS | --domain DOMAIN]
                                   user name: random word, plus address or catch-all address
 
-  shell                           interactive session: stays unlocked between commands
+  shell                           interactive session: stays unlocked between commands;
+                                  Tab completes commands and item names, up/down
+                                  recalls earlier lines (kept in memory only)
 
 Settings and tools
   settings                        account settings (shared with the extension)
@@ -522,6 +527,23 @@ Werkzeuge für die Zwischenablage: `pbcopy`/`pbpaste` unter macOS; unter Linux
 Wert geht über die Standardeingabe an das Werkzeug, nie als Argument in der
 Befehlszeile.
 
+### pick
+
+```
+passreach pick [<terms>] [--field LABEL] [--show]
+```
+
+Unscharfe Suche über die Namen der Einträge: Die Buchstaben von `<terms>`
+müssen in dieser Reihenfolge im Namen vorkommen, nicht unbedingt
+nebeneinander (`pick gh` findet `GitHub`). Treffer an Wortanfängen und
+zusammenhängende Buchstaben stehen vorn. Bei genau einem Treffer wird der
+Eintrag sofort genommen; sonst erscheinen bis zu 15 Treffer mit Nummern, und
+`Number (1-N, empty cancels):` fragt nach der Wahl. Der gewählte Eintrag wird
+dann wie bei `copy` kopiert (Passwort oder das mit `--field` genannte Feld;
+nach 30 s gelöscht) oder mit `--show` wie bei `get` angezeigt (Geheimnisse
+bleiben verborgen). Eine leere Antwort bricht ab (Exit-Code 5); ohne
+`<terms>` kommt jeder Eintrag in Frage.
+
 ### add
 
 ```
@@ -859,7 +881,7 @@ Eine interaktive Sitzung mit einem einzigen Client: einmal entsperren, viele
 Befehle ausführen.
 
 ```
-passreach 0.0.0 shell — `help` lists commands, `quit` ends.
+passreach 0.0.0 shell — `help` lists commands, Tab completes, up/down recalls, `quit` ends.
 passreach (locked)> unlock
 Master password:
 Unlocked.
@@ -875,6 +897,18 @@ passreach (unlocked)> quit
 - Wörter werden an Leerzeichen getrennt; für Werte mit Leerzeichen nimmst du
   einfache oder doppelte Anführungszeichen (`add "My Bank" --username "a b"`).
 - Befehle, die den Tresor brauchen, entsperren ihn beim ersten Gebrauch.
+- Zeilenbearbeitung im Terminal: Links/Rechts, Pos1/Ende (Strg-A/Strg-E),
+  Rücktaste, Strg-U (bis zum Zeilenanfang löschen), Strg-W (ein Wort
+  löschen), Strg-C (Zeile verwerfen).
+- Hoch/Runter holen frühere Zeilen dieser Shell zurück. Der Verlauf bleibt
+  im Arbeitsspeicher und wird nie auf die Platte geschrieben; Zeilen mit
+  `--show`, `run`-Zeilen und Zeilen, die mit einem Leerzeichen beginnen,
+  werden nicht gemerkt.
+- Tab ergänzt als erstes Wort den Befehlsnamen und nach einem
+  Eintragsbefehl (`get`, `copy`, `pick`, `edit`, `rm`, `totp`, `history`, …)
+  den Namen des Eintrags, in Anführungszeichen, wenn er Leerzeichen enthält.
+  Namen werden nur angeboten, solange der Tresor entsperrt ist. Mehrere
+  Kandidaten erscheinen unter der Zeile.
 - `quit`, `exit` oder Strg-D beenden die Shell; dabei sperrt sie den Tresor.
 - Fehler erscheinen als `error: …`, und die Shell läuft weiter.
 - In der Shell synchronisieren `add`, `edit` und `rm` nicht automatisch;

@@ -1085,6 +1085,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("get", "show an item"),
     ("totp", "current one-time code"),
     ("copy", "copy a password or field"),
+    ("pick", "fuzzy-find an item and copy it"),
     ("add", "add a login"),
     ("edit", "change an item"),
     ("rm", "move to the trash or delete for good"),
@@ -1288,6 +1289,63 @@ Read commands accept \\fB\\-\\-json\\fR for scripting.\n.SH COMMANDS\n"
     );
     s
 }
+
+/// `pick [<terms>] [--field LABEL] [--show]`: fuzzy search over item names,
+/// choose one from a numbered list, then copy its password (or the field)
+/// like `copy`; `--show` prints the item like `get` instead.
+pub fn pick(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
+    args.allow(&["show"], &["field"])?;
+    ensure_unlocked(ctx)?;
+    let query = args.rest().unwrap_or_default();
+    let items = cmd::all_items(ctx, ListView::All)?;
+    let mut ranked: Vec<(i64, &ItemSummary)> = items
+        .iter()
+        .filter_map(|i| crate::lineedit::fuzzy_score(&query, &i.name).map(|s| (s, i)))
+        .collect();
+    ranked.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.name.cmp(&b.1.name)));
+    ranked.truncate(PICK_MAX);
+    let chosen = match ranked.as_slice() {
+        [] => return Err(format!("no item matches \"{query}\"")),
+        [(_, one)] => (*one).clone(),
+        many => {
+            for (n, (_, item)) in many.iter().enumerate() {
+                let user = item.subtitle.as_deref().unwrap_or_default();
+                say!(ctx, "{:>2}  {}  {}", n + 1, item.name, user);
+            }
+            let answer =
+                crate::term::read_line(&format!("Number (1-{}, empty cancels): ", many.len()))
+                    .map_err(cmd::io_err)?
+                    .unwrap_or_default();
+            let answer = answer.trim();
+            if answer.is_empty() {
+                return Err("cancelled".to_owned());
+            }
+            let n: usize = answer
+                .parse()
+                .ok()
+                .filter(|n| (1..=many.len()).contains(n))
+                .ok_or_else(|| format!("not a number from 1 to {}", many.len()))?;
+            many[n - 1].1.clone()
+        }
+    };
+    let id = chosen.id.as_str().to_owned();
+    let mut next = Args {
+        positional: vec![String::new(), id],
+        ..Args::default()
+    };
+    if args.flag("show") {
+        next.positional[0] = "get".to_owned();
+        return cmd::get(ctx, &next);
+    }
+    next.positional[0] = "copy".to_owned();
+    if let Some(f) = args.value("field") {
+        next.values.insert("field".to_owned(), vec![f.to_owned()]);
+    }
+    cmd::copy(ctx, &next)
+}
+
+/// Most candidates `pick` lists.
+const PICK_MAX: usize = 15;
 
 #[cfg(test)]
 mod tests {

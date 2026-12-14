@@ -549,3 +549,29 @@ fn l02_account_settings() {
     assert!(v["never_save"].to_string().contains("bank.example"), "{v}");
     assert!(run(&fake, "settings set servers http://plain.example").is_err());
 }
+
+#[test]
+fn pick_fuzzy_unique_shows_item() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    run(&fake, "add Zebra Quokka Vault --username zq --generate").unwrap();
+    let out = run(&fake, "pick zqv --show").unwrap();
+    assert!(
+        out.contains("Zebra Quokka Vault") && out.contains("zq"),
+        "{out}"
+    );
+    assert!(run(&fake, "pick qqqqxxxxjjjj").is_err());
+}
+
+#[test]
+fn shell_completion_commands_and_items() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    run(&fake, "add Zebra Quokka Vault --username zq --generate").unwrap();
+    let c = super::complete_word(&fake, &[], "pi");
+    assert_eq!(c, vec!["pick".to_owned()]);
+    let c = super::complete_word(&fake, &["copy".to_owned()], "zebra");
+    assert_eq!(c, vec!["Zebra Quokka Vault".to_owned()]);
+    assert!(super::complete_word(&fake, &["generate".to_owned()], "z").is_empty());
+    // Locked: no item names.
+    let locked = FakeClient::new(FakeClient::DEFAULT_SEED);
+    assert!(super::complete_word(&locked, &["copy".to_owned()], "").is_empty());
+}

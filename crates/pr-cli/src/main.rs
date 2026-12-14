@@ -15,6 +15,7 @@ mod backend;
 mod cmd;
 mod exec;
 mod extra;
+mod lineedit;
 mod native;
 mod term;
 
@@ -63,6 +64,9 @@ Items
   get <item> [--show]             show fields; secrets only with --show
   totp <item>                     show the current one-time code and seconds left
   copy <item> [--field LABEL]     copy the password (or a field); cleared after 30 s
+  pick [<terms>] [--field LABEL] [--show]
+                                  fuzzy-find an item, choose it from a numbered list,
+                                  then copy it (or show it with --show)
   add <name> [--url U]… [--username U] [--generate [generator options]]
              [--tag T]… [--notes N] [--favorite] [--totp] [--reprompt]
                                   add a login; asks for the password, empty = generate;
@@ -110,7 +114,9 @@ Items
   generate --user [--email ADDRESS | --domain DOMAIN]
                                   user name: random word, plus address or catch-all address
 
-  shell                           interactive session: stays unlocked between commands
+  shell                           interactive session: stays unlocked between commands;
+                                  Tab completes commands and item names, up/down
+                                  recalls earlier lines (kept in memory only)
 
 Settings and tools
   settings                        account settings (shared with the extension)
@@ -184,6 +190,7 @@ fn dispatch(ctx: &mut Ctx<'_>, args: &Args) -> R<bool> {
         "search" | "find" => cmd::search(ctx, args)?,
         "get" | "show" => cmd::get(ctx, args)?,
         "copy" | "cp" => cmd::copy(ctx, args)?,
+        "pick" => extra::pick(ctx, args)?,
         "totp" | "code" => cmd::totp(ctx, args)?,
         "add" => cmd::add(ctx, args)?,
         "import" => cmd::import(ctx, args)?,
@@ -258,15 +265,23 @@ fn demo_info(ctx: &mut Ctx<'_>) {
 /// `passreach shell`: one client, many commands.
 fn shell(client: &dyn pr_client::Client) -> ExitCode {
     let mut stdout = std::io::stdout();
-    eprintln!("{} shell — `help` lists commands, `quit` ends.", banner());
+    eprintln!(
+        "{} shell — `help` lists commands, Tab completes, up/down recalls, `quit` ends.",
+        banner()
+    );
+    let mut editor = lineedit::Editor::default();
     loop {
         let prompt = match client.status().lock {
             pr_client::LockState::Unlocked => "passreach (unlocked)> ",
             pr_client::LockState::Locked => "passreach (locked)> ",
             pr_client::LockState::NoAccount => "passreach (no account)> ",
         };
-        let line = match term::read_line(prompt) {
-            Ok(Some(l)) => l,
+        let complete = |words: &[String], word: &str| complete_word(client, words, word);
+        let line = match lineedit::read_line(&mut editor, prompt, &complete) {
+            Ok(Some(l)) => {
+                editor.remember(&l);
+                l
+            }
             Ok(None) => {
                 eprintln!();
                 break;
@@ -304,6 +319,119 @@ fn shell(client: &dyn pr_client::Client) -> ExitCode {
     }
     let _ = exec::block_on(client.lock());
     ExitCode::SUCCESS
+}
+
+/// Commands offered by Tab at the start of a shell line.
+const SHELL_COMMANDS: &[&str] = &[
+    "add",
+    "archive",
+    "attach",
+    "change-password",
+    "config",
+    "conflicts",
+    "copy",
+    "devices",
+    "doctor",
+    "duplicate",
+    "edit",
+    "emergency-kit",
+    "empty-trash",
+    "exit",
+    "export",
+    "fav",
+    "generate",
+    "get",
+    "health",
+    "help",
+    "history",
+    "import",
+    "lock",
+    "ls",
+    "pair",
+    "pick",
+    "quit",
+    "recovery-code",
+    "restore",
+    "rm",
+    "run",
+    "search",
+    "security-log",
+    "settings",
+    "status",
+    "sync",
+    "tags",
+    "totp",
+    "unarchive",
+    "unfav",
+    "unlock",
+];
+
+/// Commands whose first argument is an item name.
+const ITEM_COMMANDS: &[&str] = &[
+    "get",
+    "show",
+    "copy",
+    "cp",
+    "totp",
+    "code",
+    "edit",
+    "rm",
+    "remove",
+    "delete",
+    "restore",
+    "untrash",
+    "archive",
+    "unarchive",
+    "fav",
+    "favorite",
+    "unfav",
+    "unfavorite",
+    "duplicate",
+    "dup",
+    "history",
+    "pick",
+];
+
+/// Tab completion in the shell: commands for the first word, item names
+/// (only while unlocked; names only, never field values) after an item
+/// command.
+fn complete_word(client: &dyn pr_client::Client, words: &[String], word: &str) -> Vec<String> {
+    let lower = word.trim_start_matches(['"', '\'']).to_lowercase();
+    let Some(first) = words.first() else {
+        return SHELL_COMMANDS
+            .iter()
+            .filter(|c| c.starts_with(&lower))
+            .map(|c| (*c).to_owned())
+            .collect();
+    };
+    let wants_item = ITEM_COMMANDS.contains(&first.as_str())
+        || (first == "attach" && words.len() >= 2)
+        || (first == "history" && words.get(1).is_some_and(|w| w == "restore"));
+    if !wants_item
+        || word.starts_with("--")
+        || client.status().lock != pr_client::LockState::Unlocked
+    {
+        return Vec::new();
+    }
+    let view = match first.as_str() {
+        "restore" | "untrash" => pr_client::ListView::Trash,
+        "unarchive" => pr_client::ListView::Archive,
+        _ => pr_client::ListView::All,
+    };
+    let Ok(items) = exec::block_on(client.vault().list(pr_client::ListFilter {
+        view,
+        ..pr_client::ListFilter::default()
+    })) else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = items
+        .into_iter()
+        .map(|i| i.name)
+        .filter(|n| n.to_lowercase().starts_with(&lower))
+        .collect();
+    names.sort();
+    names.dedup();
+    names
 }
 
 /// The global options to pass on to the session agent.

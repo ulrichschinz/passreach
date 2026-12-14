@@ -82,7 +82,7 @@ pub fn api<T>(f: ApiFuture<'_, T>) -> R<T> {
     block_on(f).map_err(|e| client_err(&e))
 }
 
-fn io_err(e: std::io::Error) -> String {
+pub(crate) fn io_err(e: std::io::Error) -> String {
     format!("input/output error: {e}")
 }
 
