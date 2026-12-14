@@ -64,10 +64,10 @@ impl Account for RealClient {
 
 impl Autofill for RealClient {
     fn classify(&self, site: Site, item: ItemId) -> ApiFuture<'_, Classification> {
-        unsup("Autofill::classify")
+        super::extras::ready(self.autofill_classify(&site, &item))
     }
     fn candidates(&self, site: Site) -> ApiFuture<'_, Candidates> {
-        unsup("Autofill::candidates")
+        super::extras::ready(self.autofill_candidates(&site))
     }
     fn fill_payload(&self, request: crate::FillRequest) -> ApiFuture<'_, FillPayload> {
         unsup("Autofill::fill_payload")

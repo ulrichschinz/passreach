@@ -23,14 +23,16 @@ import type { FillConfirm, FillCommand, FillReport, FillResult } from "../shared
 import { PROTOCOL_VERSION } from "../shared/protocol";
 import type { FieldView } from "../shared/core";
 import type { WebExt } from "../shared/webext";
-import { parseOrigin, type Core } from "./core";
+import { parseOrigin, registrableDomain, type Core } from "./core";
 import type { FillRecords } from "./saving";
 
 /**
- * The client's candidates for `origin`. ALPHA: the sprint real client answers
- * `Unsupported`; then a strict stand-in decides: a hit only for an https page
- * on the default port whose host equals the item's host exactly, related for
- * the same last-two-labels domain, everything else unrelated (confirmation).
+ * The client's candidates for `origin`: the real and fake clients classify
+ * with the full rules of `pr-match` (C-08: Public Suffix List, match modes,
+ * SCR-02). Only a client that answers `Unsupported` gets a strict stand-in:
+ * a hit only for an https page on the default port whose host equals the
+ * item's host exactly, related for the same registrable domain (PSL),
+ * everything else unrelated (confirmation).
  */
 async function candidates(core: Core, origin: string): Promise<{ hits: string[]; related: string[] }> {
   try {
@@ -41,7 +43,7 @@ async function candidates(core: Core, origin: string): Promise<{ hits: string[];
   }
   const u = new URL(origin);
   const host = u.hostname.toLowerCase();
-  const reg = host.split(".").slice(-2).join(".");
+  const reg = registrableDomain(host);
   const items = await core.client.vaultList({ view: "all", sort: "lastUsed", tag: undefined, template: undefined });
   const hits: string[] = [];
   const related: string[] = [];
@@ -49,7 +51,7 @@ async function candidates(core: Core, origin: string): Promise<{ hits: string[];
     const h = item.host?.toLowerCase();
     if (h === undefined) continue;
     if (h === host && u.protocol === "https:" && u.port === "") hits.push(item.id);
-    else if (h === reg || h.endsWith(`.${reg}`)) related.push(item.id);
+    else if (reg !== undefined && registrableDomain(h) === reg) related.push(item.id);
   }
   return { hits, related };
 }

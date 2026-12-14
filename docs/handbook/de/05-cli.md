@@ -58,6 +58,7 @@ Account
 Items
   ls [--favorites|--archive|--trash|--codes] [--tag T]
   search <terms…>                 full-text search (#tag, prefixes)
+  match <url>                     items for a page address (autofill rules)
   get <item> [--show]             show fields; secrets only with --show
   totp <item>                     show the current one-time code and seconds left
   copy <item> [--field LABEL]     copy the password (or a field); cleared after 30 s
@@ -390,6 +391,18 @@ Volltextsuche über die Einträge; gibt dieselbe Liste aus wie `ls`.
 Wortanfänge passen (`search Exa` findet „Example Forum“); `#tag` sucht nach
 einem Tag (`search '#test'`; setze es in Anführungszeichen, denn `#` beginnt
 in den meisten Shells einen Kommentar).
+
+### match (Alias: for)
+
+```
+passreach match <url>
+```
+
+Zeigt die Einträge für eine Seitenadresse nach denselben Regeln, mit denen
+die Extension füllt: „Here“ (Treffer) und „Related sites“ (ein anderer Host
+derselben Website; die Extension füllt diese nur nach einer Bestätigung).
+Eine Adresse ohne `https://` gilt als `https`. Beispiel:
+`passreach match login.shop.co.uk`.
 
 ### get (Alias: show)
 

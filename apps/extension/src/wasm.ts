@@ -9,7 +9,7 @@
 // background/core.ts creates the client with `WasmClient.real()` instead
 // of `WasmClient.fake`.
 
-export { default as initWasm, WasmClient, isPassReachError, parseOrigin } from "../../../target/wasm-pkg-fake/pr_wasm.js";
+export { default as initWasm, WasmClient, isPassReachError, parseOrigin, registrableDomain, classifyField } from "../../../target/wasm-pkg-fake/pr_wasm.js";
 export type * from "../../../target/wasm-pkg-fake/pr_wasm.js";
 export { default as wasmUrl } from "../../../target/wasm-pkg-fake/pr_wasm_bg.wasm?url";
 

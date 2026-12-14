@@ -1393,6 +1393,7 @@ dependencies = [
  "pr-format",
  "pr-gen",
  "pr-i18n",
+ "pr-match",
  "pr-mock-server",
  "pr-sigil",
  "pr-store",
@@ -1508,6 +1509,9 @@ dependencies = [
 [[package]]
 name = "pr-match"
 version = "0.0.0"
+dependencies = [
+ "regex",
+]
 
 [[package]]
 name = "pr-mock-server"
@@ -1628,6 +1632,7 @@ dependencies = [
  "pr-client",
  "pr-crypto",
  "pr-import",
+ "pr-match",
  "pr-store",
  "pr-sync",
  "serde",

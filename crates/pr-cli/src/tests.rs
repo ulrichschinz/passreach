@@ -351,3 +351,21 @@ fn totp_command_and_get_show_the_code() {
     assert!(get.contains("s left)"), "{get}");
     assert!(run(&fake, "totp").is_err());
 }
+
+#[test]
+fn match_lists_items_for_a_page() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    let first = crate::exec::block_on(fake.vault().list(ListFilter::default())).unwrap();
+    let with_host = first.iter().find(|i| i.host.is_some()).unwrap();
+    let host = with_host.host.clone().unwrap();
+    let out = run(&fake, &format!("match https://{host}/login")).unwrap();
+    assert!(out.starts_with("Here:"), "{out}");
+    assert!(out.contains(&with_host.name), "{out}");
+    // Without a scheme the address counts as https.
+    assert!(
+        run(&fake, &format!("match {host}"))
+            .unwrap()
+            .contains(&with_host.name)
+    );
+    assert!(run(&fake, "match ftp://x.test").is_err());
+}

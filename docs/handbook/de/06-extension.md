@@ -209,20 +209,27 @@ Passt ein Eintrag **nicht** genau zur Seite, fragt das Popup vorher:
   Gespeichert für X, geöffnet ist Y.“ Wähle **Trotzdem füllen** nur, wenn du
   sicher bist.
 
-### Die Füllregeln der Alpha
+### Die Füllregeln
 
-Die endgültigen Regeln für die Zuordnung (Public Suffix List, Vergleichsmodus
-je Adresse, gleichwertige Domains) sind entworfen, aber im Alpha-Client nicht
-angeschlossen. Die Alpha verwendet einen strengen Ersatz:
+Extension und CLI nutzen dieselbe Umsetzung der Zuordnungsregeln
+(`pr-match`): Die Public Suffix List mit ihren privaten Einträgen ist
+eingebaut, daher gelten `shop.co.uk`, `alice.github.io` und `tail1.ts.net`
+jeweils als eigene Website.
 
-- Ein **Treffer** nur für eine `https://`-Seite auf dem Standardport, deren
-  Host **genau** der Host der Adresse im Eintrag ist.
-- **Verwandt**, wenn die letzten zwei Teile des Hosts übereinstimmen (zum
-  Beispiel `login.example.com` und `www.example.com`). Diese einfache Regel
-  kennt Domains wie `co.uk` nicht; sei bei einem Vorschlag unter „Verwandte
-  Seiten“ also vorsichtig.
-- Alles andere, und **jede einfache `http://`-Seite**, gilt als fremd und
-  braucht deine Bestätigung.
+- Ein **Treffer** („Hier“), wenn die Seite dasselbe Schema, denselben Port
+  (oder beide den Standardport) und denselben Host wie die Adresse im
+  Eintrag hat; ein führendes `www.` zählt nicht (Modus `host`, Standard).
+  Weitere Modi je Adresse: `domain` (jeder Host derselben Website), `exact`
+  (genau dieser Origin), `prefix` (die Seitenadresse beginnt mit der
+  gespeicherten), `regex` (die ganze Seitenadresse passt auf den
+  gespeicherten Ausdruck) und `never`. IP-Adressen und `localhost` passen nur
+  genau.
+- **Verwandt** ist ein anderer Host derselben Website mit gleichem Schema
+  und Port (zum Beispiel `login.example.com` und `www.example.com`); Füllen
+  verlangt eine Bestätigung, die beide Hosts nennt.
+- Derselbe Host auf **einem anderen Port** und jede **einfache
+  `http://`-Seite** für einen `https://`-Eintrag gelten als fremd und
+  brauchen deine Bestätigung.
 - Gefüllt wird nur der oberste Rahmen der Seite. Formulare in iframes und im
   Shadow DOM werden nicht gefüllt.
 - **Ein Formular, das deine Anmeldung woandershin schicken würde, wird nicht

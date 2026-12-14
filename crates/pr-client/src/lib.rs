@@ -74,6 +74,9 @@ pub mod platform;
 #[cfg(feature = "fake")]
 pub mod fake;
 
+#[cfg(any(feature = "fake", feature = "real"))]
+pub(crate) mod matching;
+
 #[cfg(feature = "real")]
 pub mod real;
 

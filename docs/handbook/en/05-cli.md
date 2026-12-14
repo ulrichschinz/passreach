@@ -55,6 +55,7 @@ Account
 Items
   ls [--favorites|--archive|--trash|--codes] [--tag T]
   search <terms…>                 full-text search (#tag, prefixes)
+  match <url>                     items for a page address (autofill rules)
   get <item> [--show]             show fields; secrets only with --show
   totp <item>                     show the current one-time code and seconds left
   copy <item> [--field LABEL]     copy the password (or a field); cleared after 30 s
@@ -360,6 +361,17 @@ passreach search <terms…>
 Full-text search over the items; prints the same list as `ls`. Word prefixes
 match (`search Exa` finds "Example Forum"); `#tag` searches by tag
 (`search '#test'`; quote it, since `#` starts a comment in most shells).
+
+### match (alias: for)
+
+```
+passreach match <url>
+```
+
+Lists the items for a page address by the same rules the extension fills
+with: "Here" (a match) and "Related sites" (another host of the same site;
+the extension fills those only after a confirmation). An address without
+`https://` counts as `https`. Example: `passreach match login.shop.co.uk`.
 
 ### get (alias: show)
 

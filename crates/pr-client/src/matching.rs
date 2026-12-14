@@ -1,118 +1,66 @@
 // SPDX-FileCopyrightText: PassReach contributors
 // SPDX-License-Identifier: MPL-2.0
 
-//! URL and app matching of the fake: `08` §6 with SCR-02 rules 1 and 2.
-//!
-//! The real rules live in `pr-match` (C-08) with the full Public Suffix
-//! List; the fake knows a small list of suffixes that covers the sample
-//! vault and the T-03 test hosts (ADR 0577).
+//! URL and app matching shared by the fake and the real client: `08` §6
+//! with SCR-02 rules 1 and 2. The rules themselves (Public Suffix List,
+//! host normalisation, match modes, equivalent domains) live in
+//! `pr-match` (C-08); this module adapts them to the client types.
 
+#[cfg(feature = "fake")]
 use crate::fake::data::ItemData;
 use crate::{
     AppIdentity, AppLink, Classification, ClientError, ClientResult, InvalidReason, MatchLevel,
     MatchMode, MismatchReason, Origin, Site, UriView,
 };
 
-/// Public suffixes the fake knows, including the private entries the spec
-/// names (`ts.net`, `github.io`).
-const SUFFIXES: &[&str] = &[
-    "com",
-    "org",
-    "net",
-    "de",
-    "io",
-    "app",
-    "dev",
-    "test",
-    "example",
-    "co.uk",
-    "org.uk",
-    "github.io",
-    "ts.net",
-];
-
-/// Whether `host` is an IP address or `localhost` (only `exact`, `08` §6).
-pub(crate) fn is_ip_or_localhost(host: &str) -> bool {
-    host == "localhost"
-        || host.ends_with(".localhost")
-        || host.starts_with('[')
-        || (!host.is_empty() && host.bytes().all(|b| b.is_ascii_digit() || b == b'.'))
-}
-
-/// The registrable domain (public suffix plus one label), or `None` for
-/// IP addresses, `localhost` and bare suffixes.
+/// The registrable domain (public suffix plus one label, private PSL
+/// entries included), or `None` for IP addresses, `localhost` and bare
+/// suffixes.
 pub(crate) fn registrable_domain(host: &str) -> Option<String> {
-    if is_ip_or_localhost(host) {
-        return None;
-    }
-    let host = host.trim_end_matches('.');
-    let labels: Vec<&str> = host.split('.').collect();
-    // The longest known suffix, else the last label (the default rule "*").
-    let suffix_len = (1..=labels.len())
-        .rev()
-        .find(|&n| {
-            let suffix = labels[labels.len() - n..].join(".");
-            SUFFIXES.contains(&suffix.as_str())
-        })
-        .unwrap_or(1);
-    if labels.len() <= suffix_len {
-        return None;
-    }
-    Some(labels[labels.len() - suffix_len - 1..].join("."))
-}
-
-fn strip_www(host: &str) -> &str {
-    host.strip_prefix("www.").unwrap_or(host)
+    pr_match::normalize_host(host)
+        .as_deref()
+        .and_then(pr_match::registrable_domain)
 }
 
 type Level = (MatchLevel, Option<MismatchReason>);
 
-/// The level of one URI for `page` (and the page address `url`, if known).
-fn level_of(uri: &UriView, page: &Origin, url: Option<&str>) -> Option<(Level, Origin)> {
-    let saved = Origin::parse(&uri.uri).ok()?;
-    if uri.match_mode == MatchMode::Never || uri.match_mode == MatchMode::Regex {
-        // The fake has no regex engine; `never` never matches
-        // (`spec/protocol.md` §7.1, ADR 0577).
-        return None;
+fn mode(m: MatchMode) -> pr_match::Mode {
+    match m {
+        MatchMode::Host => pr_match::Mode::Host,
+        MatchMode::Domain => pr_match::Mode::Domain,
+        MatchMode::Exact => pr_match::Mode::Exact,
+        MatchMode::Prefix => pr_match::Mode::Prefix,
+        MatchMode::Regex => pr_match::Mode::Regex,
+        MatchMode::Never => pr_match::Mode::Never,
     }
-    let exact = saved == *page;
-    let ip = is_ip_or_localhost(saved.host()) || is_ip_or_localhost(page.host());
-    let same_scheme = saved.scheme() == page.scheme();
-    let same_host = strip_www(saved.host()) == strip_www(page.host());
-    let saved_domain = registrable_domain(saved.host());
-    let same_domain = saved_domain.is_some() && saved_domain == registrable_domain(page.host());
-    let hit = match uri.match_mode {
-        MatchMode::Exact => exact,
-        // `prefix`: the page address starts with the stored address.
-        MatchMode::Prefix => exact && url.is_some_and(|u| u.starts_with(uri.uri.as_str())),
-        _ if ip => exact,
-        MatchMode::Host => same_scheme && same_host && saved.port() == page.port(),
-        MatchMode::Domain => same_scheme && same_domain && saved.port() == page.port(),
-        MatchMode::Regex | MatchMode::Never => false,
+}
+
+fn reason(r: pr_match::Reason) -> MismatchReason {
+    match r {
+        pr_match::Reason::OtherPath => MismatchReason::OtherPath,
+        pr_match::Reason::OtherScheme => MismatchReason::OtherScheme,
+        pr_match::Reason::InsecureScheme => MismatchReason::InsecureScheme,
+        pr_match::Reason::OtherPort => MismatchReason::OtherPort,
+        pr_match::Reason::OtherHost => MismatchReason::OtherHost,
+    }
+}
+
+/// The level of one URI for `page` (and the page address `url`, if known).
+fn level_of(
+    uri: &UriView,
+    page: &Origin,
+    url: Option<&str>,
+    equivalent: &[Vec<String>],
+) -> Option<(Level, Origin)> {
+    let p = pr_match::SimpleOrigin::new(page.scheme(), page.host(), page.port())?;
+    let (l, r, saved) = pr_match::level(&uri.uri, mode(uri.match_mode), &p, url, equivalent)?;
+    let saved = Origin::new(&saved.scheme, &saved.host, saved.port).ok()?;
+    let l = match l {
+        pr_match::Level::Hit => MatchLevel::Hit,
+        pr_match::Level::Related => MatchLevel::Related,
+        pr_match::Level::Unrelated => MatchLevel::Unrelated,
     };
-    let level = if hit {
-        (MatchLevel::Hit, None)
-    } else if exact {
-        // Same origin, but the `prefix` rule does not hold.
-        (MatchLevel::Unrelated, Some(MismatchReason::OtherPath))
-    } else if !same_scheme && (same_domain || (same_host && ip)) {
-        // SCR-02 rule 2: an http page for an https item is unrelated, never
-        // "related". The reverse (an https page for an http item) is not a
-        // hit either (`08` §6: same scheme), but the page is secure.
-        if page.is_https() {
-            (MatchLevel::Unrelated, Some(MismatchReason::OtherScheme))
-        } else {
-            (MatchLevel::Unrelated, Some(MismatchReason::InsecureScheme))
-        }
-    } else if same_host && !ip {
-        // SCR-02 rule 1: same host on another port is unrelated.
-        (MatchLevel::Unrelated, Some(MismatchReason::OtherPort))
-    } else if same_domain && !ip {
-        (MatchLevel::Related, Some(MismatchReason::OtherHost))
-    } else {
-        (MatchLevel::Unrelated, Some(MismatchReason::OtherHost))
-    };
-    Some((level, saved))
+    Some(((l, r.map(reason)), saved))
 }
 
 /// Display forms for a dialog: hosts, `host:port` if the hosts are equal,
@@ -154,6 +102,7 @@ pub(crate) fn check_site(site: &Site) -> ClientResult<()> {
 }
 
 /// Classifies an item for a site.
+#[cfg(feature = "fake")]
 pub(crate) fn classify(item: &ItemData, equivalent: &[Vec<String>], site: &Site) -> Classification {
     match site {
         Site::Web { origin, url } => classify_web(&item.uris, equivalent, origin, url.as_deref()),
@@ -161,7 +110,7 @@ pub(crate) fn classify(item: &ItemData, equivalent: &[Vec<String>], site: &Site)
     }
 }
 
-fn classify_app(links: &[AppLink], app: &AppIdentity) -> Classification {
+pub(crate) fn classify_app(links: &[AppLink], app: &AppIdentity) -> Classification {
     let same_package = links.iter().find(|l| l.package == app.package);
     let (level, reason) = match same_package {
         Some(l) if l.cert_sha256.eq_ignore_ascii_case(&app.cert_sha256) => (MatchLevel::Hit, None),
@@ -181,7 +130,7 @@ fn classify_app(links: &[AppLink], app: &AppIdentity) -> Classification {
 
 /// Classifies an item with addresses `uris` (and the user's equivalent
 /// domain groups) for `page`.
-fn classify_web(
+pub(crate) fn classify_web(
     uris: &[UriView],
     equivalent: &[Vec<String>],
     page: &Origin,
@@ -189,21 +138,9 @@ fn classify_web(
 ) -> Classification {
     let mut best: Option<(Level, Origin, String)> = None;
     for uri in uris {
-        let Some(((mut level, mut reason), saved)) = level_of(uri, page, url) else {
+        let Some(((level, reason), saved)) = level_of(uri, page, url, equivalent) else {
             continue;
         };
-        if level == MatchLevel::Unrelated && reason == Some(MismatchReason::OtherHost) {
-            // Equivalent domains (`07` §1.1): related, never a hit.
-            if let (Some(a), Some(b)) = (
-                registrable_domain(saved.host()),
-                registrable_domain(page.host()),
-            ) && saved.scheme() == page.scheme()
-                && equivalent.iter().any(|g| g.contains(&a) && g.contains(&b))
-            {
-                level = MatchLevel::Related;
-                reason = Some(MismatchReason::OtherHost);
-            }
-        }
         let better = match &best {
             None => true,
             Some(((l, r), _, _)) => {

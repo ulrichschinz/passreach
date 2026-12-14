@@ -20,10 +20,11 @@ pub(super) fn render_sigil(kind: SigilKind, key: &str, size: u32) -> ClientResul
     }
     let bad = |_| ClientError::invalid("key", InvalidReason::Malformed);
     let sigil = match kind {
-        // Sprint: the host as given (registrable-domain reduction comes with
-        // the matching module, C-08).
+        // The registrable domain, so that all hosts of a site share one
+        // sigil (C-08); IP addresses and `localhost` as given.
         SigilKind::Web => {
             let host = key.trim().trim_end_matches('.').to_ascii_lowercase();
+            let host = crate::matching::registrable_domain(&host).unwrap_or(host);
             pr_sigil::Sigil::for_website(&host).map_err(bad)?
         }
         SigilKind::App => pr_sigil::Sigil::for_app(key).map_err(bad)?,
@@ -694,4 +695,71 @@ pub(super) fn totp_code<'a>(c: &'a RealClient, id: &ItemId) -> ApiFuture<'a, Tot
                 .map_or(0, |r| u32::try_from(r).unwrap_or(u32::MAX)),
         })
     }))
+}
+
+/// Matching for the real client (C-08): the same rules as the fake, from
+/// `pr-match`, over the decrypted item addresses.
+impl RealClient {
+    fn uris_of(b: &ItemBody) -> Vec<UriView> {
+        b.uris
+            .as_deref()
+            .unwrap_or_default()
+            .iter()
+            .map(|u| UriView {
+                uri: u.uri.expose().to_owned(),
+                match_mode: match_from_proto(u.match_mode.as_ref()),
+            })
+            .collect()
+    }
+
+    fn classify_body(b: &ItemBody, site: &Site) -> Classification {
+        match site {
+            Site::Web { origin, url } => {
+                crate::matching::classify_web(&Self::uris_of(b), &[], origin, url.as_deref())
+            }
+            Site::App { app } => crate::matching::classify_app(&[], app),
+        }
+    }
+
+    pub(super) fn autofill_classify(
+        &self,
+        site: &Site,
+        item: &ItemId,
+    ) -> ClientResult<Classification> {
+        crate::matching::check_site(site)?;
+        self.read_items(|r| {
+            let (_, b) = get_body(r, item)?;
+            Ok(Self::classify_body(&b, site))
+        })
+    }
+
+    pub(super) fn autofill_candidates(&self, site: &Site) -> ClientResult<Candidates> {
+        crate::matching::check_site(site)?;
+        self.read_items(|r| {
+            let mut hits = Vec::new();
+            let mut related = Vec::new();
+            for (id, b) in r.visible() {
+                if b.trashed_at.flatten().is_some() || b.archived.unwrap_or(false) {
+                    continue;
+                }
+                let c = Self::classify_body(b, site);
+                let candidate = |level| Candidate {
+                    item: summary(id, b),
+                    level,
+                    matched_uri: c.matched_uri.clone().unwrap_or_default(),
+                };
+                match c.level {
+                    MatchLevel::Hit => hits.push(candidate(MatchLevel::Hit)),
+                    MatchLevel::Related => related.push(candidate(MatchLevel::Related)),
+                    MatchLevel::Unrelated => {}
+                }
+            }
+            let by_name = |a: &Candidate, b: &Candidate| {
+                a.item.name.to_lowercase().cmp(&b.item.name.to_lowercase())
+            };
+            hits.sort_by(by_name);
+            related.sort_by(by_name);
+            Ok(Candidates { hits, related })
+        })
+    }
 }

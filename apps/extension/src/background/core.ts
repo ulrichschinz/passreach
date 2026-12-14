@@ -20,7 +20,7 @@ import type { DemoScenario } from "../shared/protocol";
 import type { WebExt } from "../shared/webext";
 import { passwordKdf } from "./kdf";
 
-export { isPassReachError, parseOrigin } from "../wasm";
+export { classifyField, isPassReachError, parseOrigin, registrableDomain } from "../wasm";
 export type { WasmClient };
 
 /** storage.local key of the server address the user entered (no secret). */

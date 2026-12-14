@@ -181,19 +181,25 @@ When an item is **not** a match for the page, the popup asks first:
 - "This site is not the one the item was saved for. Saved for X, but this
   page is Y." Choose **Fill anyway** only if you are sure.
 
-### The alpha's fill rules
+### The fill rules
 
-The final matching rules (Public Suffix List, per-address match modes,
-equivalent domains) are designed but not wired into the alpha client. The
-alpha uses a strict stand-in:
+The extension and the CLI share one implementation of the matching rules
+(`pr-match`): the Public Suffix List with its private entries is built in,
+so `shop.co.uk`, `alice.github.io` and `tail1.ts.net` each count as one site
+of their own.
 
-- A **Match** only for an `https://` page on the default port whose host is
-  **exactly** the host of the item's address.
-- **Related** when the last two labels of the host agree (for example
-  `login.example.com` and `www.example.com`). This simple rule does not know
-  domains like `co.uk`, so treat a "related" suggestion with care.
-- Everything else, and **every plain `http://` page**, counts as unrelated
-  and needs your confirmation.
+- A **Match** ("Here") when the page has the same scheme, the same port
+  (or both the default) and the same host as the item's address, ignoring a
+  leading `www.` (mode `host`, the default). Other match modes per address:
+  `domain` (any host of the same site), `exact` (exactly this origin),
+  `prefix` (the page address starts with the stored address), `regex` (the
+  whole page address matches the stored expression) and `never`. IP
+  addresses and `localhost` match only exactly.
+- **Related** for another host of the same site with the same scheme and
+  port (for example `login.example.com` and `www.example.com`); filling
+  asks you to confirm and names both hosts.
+- The same host on **another port** and every **plain `http://` page** for
+  an `https://` item count as unrelated and need your confirmation.
 - Only the page's top frame is filled. Forms inside iframes and Shadow DOM
   are not filled.
 - **A form that would send your login elsewhere is not filled.** If the

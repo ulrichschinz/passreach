@@ -10,5 +10,9 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[dependencies]
+# Match mode `regex` (`spec/protocol.md` §7.1): linear-time engine, size-limited.
+regex = { version = "=1.13.2", default-features = false, features = ["std", "unicode-perl"] }
+
 [lints]
 workspace = true

@@ -741,3 +741,44 @@ pub fn parse_origin(text: &str) -> Result<JsValue, JsValue> {
     let origin = Origin::parse(text).map_err(|e| error_to_js(&e))?;
     to_js(&origin)
 }
+
+/// The registrable domain of a host (Public Suffix List with private
+/// entries, `pr-match`, C-08); `undefined` for IP addresses, `localhost`
+/// and bare public suffixes.
+#[wasm_bindgen(js_name = registrableDomain)]
+#[must_use]
+pub fn registrable_domain(host: &str) -> Option<String> {
+    pr_match::normalize_host(host)
+        .as_deref()
+        .and_then(pr_match::registrable_domain)
+}
+
+/// Classifies a form field for the content script (`pr-match` form rules,
+/// C-08/E-05): `inputType` and `autocomplete` attributes and the joined
+/// name, id, label and placeholder words. Returns the class name in
+/// kebab case (`username`, `current-password`, `new-password`,
+/// `one-time-code`, `card-number`, `card-cvv`, `card-expiry`, `card-name`,
+/// `email`, `other`).
+#[wasm_bindgen(js_name = classifyField)]
+#[must_use]
+pub fn classify_field(input_type: &str, autocomplete: &str, words: &str) -> String {
+    use pr_match::form::{FieldClass, FieldHints, classify_field};
+    let class = classify_field(&FieldHints {
+        input_type: &input_type.to_ascii_lowercase(),
+        autocomplete,
+        words,
+    });
+    match class {
+        FieldClass::Username => "username",
+        FieldClass::CurrentPassword => "current-password",
+        FieldClass::NewPassword => "new-password",
+        FieldClass::OneTimeCode => "one-time-code",
+        FieldClass::CardNumber => "card-number",
+        FieldClass::CardCvv => "card-cvv",
+        FieldClass::CardExpiry => "card-expiry",
+        FieldClass::CardName => "card-name",
+        FieldClass::Email => "email",
+        FieldClass::Other => "other",
+    }
+    .to_owned()
+}

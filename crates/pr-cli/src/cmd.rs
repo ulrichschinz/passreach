@@ -769,6 +769,34 @@ pub fn search(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     Ok(())
 }
 
+/// `match <url>`: the items for a page address by the autofill rules
+/// (`spec/protocol.md` §13, `pr-match`): "Here" (fill at once) and
+/// "Related" (same site or an equivalent domain; fill after a confirmation).
+pub fn match_url(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
+    args.allow(&[], &[])?;
+    let url = args.rest().ok_or("usage: passreach match <url>")?;
+    let url = if url.contains("://") {
+        url
+    } else {
+        format!("https://{url}")
+    };
+    let origin = pr_client::Origin::parse(&url).map_err(|_| format!("not a web address: {url}"))?;
+    ensure_unlocked(ctx)?;
+    let c = api(ctx.client.autofill().candidates(pr_client::Site::Web {
+        origin,
+        url: Some(url.clone()),
+    }))?;
+    let hits: Vec<ItemSummary> = c.hits.into_iter().map(|x| x.item).collect();
+    let related: Vec<ItemSummary> = c.related.into_iter().map(|x| x.item).collect();
+    say!(ctx, "Here:");
+    print_list(ctx, &hits);
+    if !related.is_empty() {
+        say!(ctx, "Related sites (fill only after confirming):");
+        print_list(ctx, &related);
+    }
+    Ok(())
+}
+
 /// `get <item> [--show]`
 /// `passreach totp <item>`: the current one-time code with the seconds it
 /// stays valid.

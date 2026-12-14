@@ -483,3 +483,12 @@ fuzz-short:
 # Run every check CI runs. The fast repository checks come first.
 ci: reuse lint-config no-heldback g0-freeze npm-pins i18n design-check design-lint fmt-check lint test contract-selfcheck deny audit vet coverage simd-gate crypto-feature-gate crypto-diff crypto-timing crypto-fuzz store-feature-gate store-load store-browser wasm wasm-smoke wasm-example vectors ext-build ext-lint ext-typecheck ext-audit webext-audit ext-test
     @echo "ci: all checks passed."
+
+# Refreshes the bundled Public Suffix List of pr-match (C-08) from its only
+# source and updates LIST_VERSION; review the diff, run the pr-match tests.
+psl-update:
+    curl -fsS -m 60 -o crates/pr-match/data/public_suffix_list.dat.new https://publicsuffix.org/list/public_suffix_list.dat
+    grep -q '===END PRIVATE DOMAINS===' crates/pr-match/data/public_suffix_list.dat.new
+    mv crates/pr-match/data/public_suffix_list.dat.new crates/pr-match/data/public_suffix_list.dat
+    v=$(sed -n 's|^// VERSION: ||p' crates/pr-match/data/public_suffix_list.dat) && sed -i.bak "s|^pub const LIST_VERSION: &str = \".*\";|pub const LIST_VERSION: \&str = \"$v\";|" crates/pr-match/src/psl.rs && rm crates/pr-match/src/psl.rs.bak
+    cargo test -p pr-match
