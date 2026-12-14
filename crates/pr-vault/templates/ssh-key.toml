@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: MPL-2.0
+
+id = "ssh-key"
+order = 5
+name = { de = "SSH-Schlüssel", en = "SSH key" }
+
+[[fields]]
+kind = "ssh_private"
+label = { de = "Privater Schlüssel", en = "Private key" }
+sensitive = true
+
+[[fields]]
+kind = "ssh_public"
+label = { de = "Öffentlicher Schlüssel", en = "Public key" }
+
+[[fields]]
+kind = "password"
+label = { de = "Passphrase", en = "Passphrase" }
+sensitive = true

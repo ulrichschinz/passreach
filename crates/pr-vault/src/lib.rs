@@ -1,8 +1,55 @@
 // SPDX-FileCopyrightText: PassReach contributors
 // SPDX-License-Identifier: MPL-2.0
 
-//! PassReach vault: item model, item encryption, commits and merge.
+//! PassReach vault: item model, item encryption, commits and merge
+//! (work package C-04; `spec/protocol.md` §6–7, `docs/08` §4–5).
 //!
-//! Skeleton only; the implementation arrives with its work package.
+//! | Part | Items | Spec |
+//! |---|---|---|
+//! | Item templates | [`templates`], [`Template::instantiate`] | `docs/07` §5, `templates/*.toml` |
+//! | Records | [`seal_record`], [`open_record`], [`Keyring`] | §6.1 |
+//! | Commits | [`build_commit`], [`VaultState`], [`record_hash`], [`commit_hash`] | §6.2–6.3 |
+//! | Verification | [`verify_page`], [`verify_genesis`], [`verify_snapshot`], [`check_ancestor`], [`snapshot_allowed`], [`Authors`] | §6.4–6.9 |
+//! | Rules handed off by `pr-format` | [`check_page_hashes`], [`check_push`] and its helpers | ADR 0521 |
+//! | Merge | [`merge_items`], [`merge_content`] | §7.2 |
+//! | Local replica | [`Replica`]: outbox, merge on pull, tombstones and purge, damaged items, mixed epochs | §6.1, §6.3, §6.4, §8.1 |
+//!
+//! Errors are typed and kept apart: a [`VerifyError`] with an [`Untrusted`]
+//! sub-code means the server broke a rule (the vault becomes
+//! `ServerUntrusted`); an [`OpenError::Damaged`] is an author error that
+//! marks one item damaged while the chain continues (ADR 0620).
+//!
+//! Decisions: ADRs 0620–0627.
 
+#![no_std]
 #![forbid(unsafe_code)]
+
+extern crate alloc;
+#[cfg(test)]
+extern crate std;
+
+mod commit;
+mod error;
+mod merge;
+mod raw;
+mod record;
+mod replica;
+mod state;
+mod template;
+mod verify;
+
+pub use commit::{Author, BuiltCommit, Changes, build_commit};
+pub use error::{BuildError, Damage, MergeError, OpenError, Untrusted, VerifyError};
+pub use merge::{ContentSide, Merged, MergedContent, Side, merge_content, merge_items};
+pub use record::{Keyring, RecordContent, RecordMeta, VaultKeys, open_record, seal_record};
+pub use replica::{
+    ItemStatus, LocalItem, PURGE_AFTER_SECS, PullReport, Replica, ReplicaError, RescuedItem,
+};
+pub use state::{ItemState, VaultState, commit_hash, record_hash};
+pub use template::{Language, Template, TemplateField, Text, new_field_id, template, templates};
+pub use verify::{
+    Ancestry, AuthorError, AuthorKey, AuthorTable, Authors, CommitInfo, Cutoff, PageOutcome,
+    SNAPSHOT_GRACE_SECS, SnapshotPages, check_ancestor, check_create_account, check_create_vault,
+    check_page_hashes, check_push, check_vault_genesis, snapshot_allowed, verify_genesis,
+    verify_page, verify_snapshot,
+};

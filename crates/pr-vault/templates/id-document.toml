@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: MPL-2.0
+
+id = "id-document"
+order = 9
+name = { de = "Ausweis", en = "ID document" }
+
+[[fields]]
+kind = "text"
+label = { de = "Name", en = "Name" }
+
+[[fields]]
+kind = "secret"
+label = { de = "Ausweisnummer", en = "Document number" }
+sensitive = true
+
+[[fields]]
+kind = "date"
+label = { de = "Ausgestellt am", en = "Issue date" }
+
+[[fields]]
+kind = "date"
+label = { de = "Gültig bis", en = "Expiry date" }
+
+[[fields]]
+kind = "text"
+label = { de = "Ausstellende Behörde", en = "Issuing authority" }

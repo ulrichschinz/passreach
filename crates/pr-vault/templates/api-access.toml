@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: MPL-2.0
+
+id = "api-access"
+order = 10
+uris = true
+name = { de = "API-Zugang", en = "API access" }
+
+[[fields]]
+kind = "text"
+label = { de = "Schlüssel-ID", en = "Key ID" }
+
+[[fields]]
+kind = "secret"
+label = { de = "Geheimer Schlüssel", en = "Secret key" }
+sensitive = true

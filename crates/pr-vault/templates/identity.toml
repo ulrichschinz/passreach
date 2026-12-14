@@ -1,0 +1,30 @@
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: MPL-2.0
+
+id = "identity"
+order = 3
+name = { de = "Identität", en = "Identity" }
+
+[[fields]]
+kind = "text"
+label = { de = "Vorname", en = "First name" }
+
+[[fields]]
+kind = "text"
+label = { de = "Nachname", en = "Last name" }
+
+[[fields]]
+kind = "date"
+label = { de = "Geburtsdatum", en = "Date of birth" }
+
+[[fields]]
+kind = "email"
+label = { de = "E-Mail", en = "Email" }
+
+[[fields]]
+kind = "phone"
+label = { de = "Telefon", en = "Phone" }
+
+[[fields]]
+kind = "multiline"
+label = { de = "Adresse", en = "Address" }
