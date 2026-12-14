@@ -573,7 +573,7 @@ impl RealClient {
                 Ok((a.api.clone(), vid, pr_sync::pull_after(r), authors))
             })?;
             let page = api.commits(&vault_id, after).await.map_err(sync_err)?;
-            let at_head = self.with_vaults(|v, _| {
+            let (at_head, n, head) = self.with_vaults(|v, _| {
                 let (r, k) = if personal {
                     (&mut v.personal, &v.personal_keys)
                 } else {
@@ -582,12 +582,64 @@ impl RealClient {
                 let (at_head, _report, n) =
                     pr_sync::apply_commits(r, &page, &authors, k).map_err(sync_err)?;
                 pulled = pulled.saturating_add(n as u32);
-                Ok(at_head)
+                Ok((at_head, n, pr_sync::pull_after(r)))
             })?;
+            // ADR 0680: keep the verified page (ciphertext as received) so
+            // the next unlock replays it instead of downloading it again.
+            if let (Some(storage), Some(head), true) = (&self.storage, head, n > 0) {
+                let bytes = page.encode().map_err(internal)?;
+                storage.save_page(&vault_id, head, bytes).await?;
+            }
             if at_head || page.commits.is_empty() {
                 return Ok(pulled);
             }
         }
+    }
+
+    /// Replays the stored commit pages of one vault (ADR 0680) through the
+    /// same verification as a server pull. Any page that does not verify
+    /// drops the whole local copy of that vault and resets its replica, so
+    /// the following pull fetches it again from the server: fail closed,
+    /// never show unverified data.
+    async fn replay_vault(&self, personal: bool) -> ClientResult<()> {
+        let Some(storage) = &self.storage else {
+            return Ok(());
+        };
+        let (vault_id, authors) = self.with_account(|a| {
+            let v = a.vaults.as_ref().ok_or(ClientError::Locked)?;
+            let r = if personal { &v.personal } else { &v.account };
+            let vid = *r.state().vault_id();
+            Ok((vid, pr_sync::authors(&a.chain, &[vid])))
+        })?;
+        let pages = storage.load_pages(&vault_id).await?;
+        if pages.is_empty() {
+            return Ok(());
+        }
+        let ok = self.with_vaults(|v, a| {
+            let (r, k) = if personal {
+                (&mut v.personal, &v.personal_keys)
+            } else {
+                (&mut v.account, &v.account_keys)
+            };
+            for bytes in &pages {
+                let replayed = pr_format::CommitsResponse::decode(bytes)
+                    .ok()
+                    .and_then(|page| pr_sync::apply_commits(r, &page, &authors, k).ok());
+                if replayed.is_none() {
+                    *r = if personal {
+                        Replica::new(a.device_id, vault_id)
+                    } else {
+                        Replica::account_vault(a.device_id, vault_id)
+                    };
+                    return Ok(false);
+                }
+            }
+            Ok(true)
+        })?;
+        if !ok {
+            storage.clear_pages(&vault_id).await?;
+        }
+        Ok(())
     }
 
     /// Pushes the outbox of one vault (pulling first when the head moved).
@@ -705,8 +757,10 @@ impl RealClient {
             Ok(())
         })?;
         let r = async {
+            self.replay_vault(false).await?;
             self.pull_vault(false).await?;
             self.with_vaults(|v, _| Self::load_personal_keys(v, &personal_id))?;
+            self.replay_vault(true).await?;
             self.pull_vault(true).await?;
             Ok::<(), ClientError>(())
         }

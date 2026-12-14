@@ -107,8 +107,8 @@ Anmeldeformular nach der Berechtigung für den Server. `just ext-build` (ohne
 ## Was fehlt oder eingeschränkt ist
 
 - **Keine Sicherheitsprüfung, kein `just ci`, kein Fuzzing, keine Coverage.**
-- Die Vault-Daten werden im Client nicht lokal gespeichert: Entsperren braucht den
-  Server. Änderungen, die beim Beenden nicht synchronisiert sind, gehen verloren (die
+- Die CLI behält abgerufene Tresordaten verschlüsselt in `client.sqlite3` und holt
+  beim Entsperren nur Neues (ADR 0680); Entsperren braucht trotzdem den Server. Änderungen, die beim Beenden nicht synchronisiert sind, gehen verloren (die
   CLI synchronisiert nach `add`/`edit`/`rm` automatisch).
 - Die Erweiterung hält das Konto nur im Speicher. Nach einem Browser-Neustart oder
   einem Neuladen der Erweiterung musst du dich neu anmelden.
