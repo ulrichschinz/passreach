@@ -23,6 +23,7 @@ pr-crypto = { path = "../pr-crypto" }
 pr-format = { path = "../pr-format" }
 pr-mock-server = { path = "../../tools/mock-server" }
 rusqlite.workspace = true
+zeroize.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "time", "sync", "signal"] }
 
 [dev-dependencies]
