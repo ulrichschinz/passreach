@@ -201,8 +201,8 @@ without a code). PassReach takes a picture of the visible part of the tab,
 reads the QR code with the browser's own QR reader, checks the
 `otpauth://` address and saves it in the item; the quick view then shows the
 current code, which you type into the site to finish. The picture is not
-stored. Chromium on macOS, Windows with recent versions and ChromeOS have the
-QR reader; where the browser has none (Firefox, some Linux builds) the popup
+stored. Chromium on macOS and ChromeOS has the
+QR reader; where the browser has none (Firefox, Linux and Windows builds of Chromium) the popup
 says so: paste the setup key into the item in the vault instead.
 
 **Copying.** Every copy (Alt+P, Alt+U, Alt+C, the copy buttons) puts the

@@ -41,6 +41,8 @@ export function clearWithCopyEvent(doc: Document): boolean {
 
 export class ClipboardClearer {
   private timer: ReturnType<typeof setTimeout> | undefined;
+  /** Firefox: keeps the event page awake while a clear is pending (any API call resets its idle timer, ADR 0310). */
+  private awake: ReturnType<typeof setInterval> | undefined;
   private until: number | undefined;
 
   constructor(
@@ -55,9 +57,13 @@ export class ClipboardClearer {
     this.until = at;
     if (this.browser === "firefox") {
       if (this.timer !== undefined) clearTimeout(this.timer);
+      this.awake ??= setInterval(() => {
+        void this.api.runtime.getPlatformInfo().catch(() => undefined);
+      }, 10_000);
       this.timer = setTimeout(() => {
         this.timer = undefined;
         this.until = undefined;
+        this.sleep();
         clearWithCopyEvent(document);
       }, at - Date.now());
       return at;
@@ -73,10 +79,16 @@ export class ClipboardClearer {
     if (this.browser === "firefox") {
       if (this.timer !== undefined) clearTimeout(this.timer);
       this.timer = undefined;
+      this.sleep();
       clearWithCopyEvent(document);
       return;
     }
     await this.offscreen({ op: "clear" }).catch(() => undefined);
+  }
+
+  private sleep(): void {
+    if (this.awake !== undefined) clearInterval(this.awake);
+    this.awake = undefined;
   }
 
   private async offscreen(msg: { op: "schedule"; at: number } | { op: "clear" }): Promise<void> {

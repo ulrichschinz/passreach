@@ -230,8 +230,8 @@ ohne Code). PassReach nimmt ein Bild des sichtbaren Teils des Tabs auf, liest
 den QR-Code mit dem QR-Leser des Browsers, prüft die `otpauth://`-Adresse und
 speichert sie im Eintrag; die Schnellansicht zeigt dann den aktuellen Code,
 den du zum Abschluss auf der Website eingibst. Das Bild wird nicht
-gespeichert. Chromium unter macOS, ChromeOS und neueren Windows-Versionen hat
-den QR-Leser; wo der Browser keinen hat (Firefox, manche Linux-Versionen),
+gespeichert. Chromium unter macOS und ChromeOS hat
+den QR-Leser; wo der Browser keinen hat (Firefox, Chromium unter Linux und Windows),
 sagt das Popup das: Füge den Einrichtungsschlüssel dann im Tresor beim Eintrag
 ein.
 
