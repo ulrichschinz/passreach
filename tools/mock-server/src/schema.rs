@@ -352,6 +352,15 @@ fn sealed_body() -> Ty {
 pub fn sealed_to() -> Ty {
     tuple(vec![kem_ct(), Ty::Bytes(16, 65_536)])
 }
+/// `sealed-rekey-grant`: a sealed `RekeyGrant` (100 … 104 bytes of
+/// plaintext, so 116 … 120 of ciphertext; protocol.md §2.4, SCR-07 item 3).
+/// A per-use bound, not a `ServerLimits` one: outside it is `BadRequest`.
+fn sealed_rekey_grant() -> Ty {
+    tuple(vec![kem_ct(), Ty::Bytes(116, 120)])
+}
+fn device_grant() -> Ty {
+    map(vec![(1, id16()), (2, sealed_rekey_grant())])
+}
 fn vault_head() -> Ty {
     tuple(vec![uint(), hash32()])
 }
@@ -580,7 +589,7 @@ fn server_limits() -> Ty {
     map((1..=8).map(|k| (k, uint())).collect())
 }
 fn stored_grant() -> Ty {
-    map(vec![(1, u32t()), (2, sealed_to())])
+    map(vec![(1, u32t()), (2, sealed_rekey_grant())])
 }
 fn vault_info() -> Ty {
     map(vec![
@@ -700,14 +709,14 @@ pub fn by_name(name: &str) -> Option<Ty> {
             (2, signed_chain_entry()),
             (3, key32()),
         ]),
-        "DeviceGrant" => map(vec![(1, id16()), (2, sealed_to())]),
+        "DeviceGrant" => device_grant(),
         "RekeyRequest" => map(vec![
             (1, signed_chain_entry()),
             (2, signed_chain_entry()),
             (3, pw_envelope()),
             (4, key_envelope()),
             (5, key32()),
-            (6, list(map(vec![(1, id16()), (2, sealed_to())]), 0, 63)),
+            (6, list(device_grant(), 0, 63)),
         ]),
         "StoredGrant" => stored_grant(),
         "GrantsResponse" => map(vec![(1, nullable(stored_grant()))]),
