@@ -282,3 +282,21 @@ test("real client: fill a T-03 login page in a web tab (F-ext-core)", async ({ d
     server.close();
   }
 });
+
+// The save prompt on the real core is not covered here: the capture content
+// script reports only trusted submissions (capture.ts checks isTrusted), so a
+// scripted requestSubmit() from the test is rightly ignored. It needs real
+// input through Marionette/CDP in the web tab.
+test("real client: the generator answers once unlocked", async ({ driver: d }) => {
+  test.skip(kitLink === "", "first test made no account");
+  await d.open("setup.html");
+  const s = await send(d, "account.login", { serverUrl: MOCK, secret: kitLink, password: PASSWORD });
+  expect(s, JSON.stringify(s.failure)).toMatchObject({ ok: true, value: { lock: "unlocked" } });
+  await d.open("popup.html");
+  const g = await send(d, "gen.password", { options: { length: 24, uppercase: true, lowercase: true, digits: true, symbols: false, easyToType: true } });
+  expect(g.ok, JSON.stringify(g)).toBe(true);
+  expect(String(g.value)).toMatch(/^[A-Za-z0-9]{24}$/);
+  const pp = await send(d, "gen.passphrase", { options: { words: 4, separator: ".", capitalize: false, includeNumber: false } });
+  expect(pp.ok, JSON.stringify(pp)).toBe(true);
+  expect(String(pp.value).split(".")).toHaveLength(4);
+});
