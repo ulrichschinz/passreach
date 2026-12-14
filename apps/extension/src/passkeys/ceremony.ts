@@ -31,6 +31,8 @@ interface Ceremony {
   rpId: string;
   tabId: number;
   windowId: number | undefined;
+  /** The logins the dialog offered (create); only these may receive the passkey. */
+  logins: Set<string>;
   done: (outcome: PasskeyOutcome) => void;
 }
 
@@ -116,7 +118,7 @@ export class Ceremonies {
     }
     const id = b64u(crypto.getRandomValues(new Uint8Array(16)));
     return new Promise<PasskeyOutcome>((resolve) => {
-      const c: Ceremony = { ask, origin: sender.origin, rpId, tabId: sender.tabId, windowId: undefined, done: resolve };
+      const c: Ceremony = { ask, origin: sender.origin, rpId, tabId: sender.tabId, windowId: undefined, logins: new Set(), done: resolve };
       this.open.set(id, c);
       setTimeout(() => {
         this.finish(id, { use: "cancel" });
@@ -139,7 +141,13 @@ export class Ceremonies {
     if (c === undefined) throw invalid("id");
     const client = this.core().client;
     let candidates: PasskeyPending["candidates"] = [];
+    let logins: PasskeyPending["logins"] = [];
     if (client.status().lock === "unlocked") {
+      if (c.ask.op === "create") {
+        const found = await client.autofillCandidates({ kind: "web", origin: parseOrigin(c.origin), url: undefined }).catch(() => undefined);
+        logins = (found?.hits ?? []).filter((h) => h.item.template === "login").map((h) => ({ itemId: h.item.id, name: h.item.name, subtitle: h.item.subtitle ?? "" }));
+        c.logins = new Set(logins.map((l) => l.itemId));
+      }
       const all = await client.passkeysList(c.rpId, parseOrigin(c.origin));
       const allow = new Set(c.ask.credentials);
       // get: only the credentials the RP allows (all if it named none); create: the excluded ones (shown as "already saved").
@@ -147,10 +155,10 @@ export class Ceremonies {
         .filter((p) => (c.ask.op === "get" ? allow.size === 0 || allow.has(p.credentialId) : allow.has(p.credentialId)))
         .map((p) => ({ itemId: p.item.id, name: p.item.name, credentialId: p.credentialId, userName: p.userName }));
     }
-    return { op: c.ask.op, origin: c.origin, rpId: c.rpId, rpName: c.ask.rpName, userName: c.ask.userName, uv: c.ask.uv, candidates };
+    return { op: c.ask.op, origin: c.origin, rpId: c.rpId, rpName: c.ask.rpName, userName: c.ask.userName, uv: c.ask.uv, candidates, logins };
   }
 
-  async decide(id: string, choice: "passreach" | "browser" | "cancel", credentialId: string | null, password: string | null): Promise<null> {
+  async decide(id: string, choice: "passreach" | "browser" | "cancel", credentialId: string | null, itemId: string | null, password: string | null): Promise<null> {
     const c = this.open.get(id);
     if (c === undefined) throw invalid("id");
     if (choice !== "passreach") {
@@ -167,10 +175,11 @@ export class Ceremonies {
         const held = await client.passkeysList(c.rpId, origin);
         if (held.some((p) => c.ask.credentials.includes(p.credentialId))) throw invalid("excluded");
       }
+      if (itemId !== null && !c.logins.has(itemId)) throw invalid("itemId");
       const userHandle = unb64u(c.ask.userHandle);
       if (userHandle === undefined) throw invalid("userHandle");
       const created = await client.passkeysCreate(
-        { rpId: c.rpId, rpName: c.ask.rpName, userName: c.ask.userName, userHandle, challenge, itemId: undefined, userVerification: c.ask.uv, proof },
+        { rpId: c.rpId, rpName: c.ask.rpName, userName: c.ask.userName, userHandle, challenge, itemId: itemId ?? undefined, userVerification: c.ask.uv, proof },
         origin,
       );
       const cdj = clientDataJson(true, challenge, originUrl(origin));

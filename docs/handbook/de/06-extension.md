@@ -372,8 +372,10 @@ springt PassReach ein (Arbeitspaket E-09):
 2. Starte auf der Webseite „Passkey erstellen“ oder „Mit Passkey anmelden“.
    Ein kleines PassReach-Fenster öffnet sich und zeigt die Domain der Seite.
 3. Wähle:
-   - **In PassReach speichern** (Einrichten): PassReach erstellt den Passkey
-     und legt ihn in einem neuen Login für die Seite ab, mit dem Kontonamen.
+   - **In PassReach speichern** (Einrichten): PassReach erstellt den Passkey.
+     Hast du schon Logins für die Seite, wählst du unter **Ablegen in**, welches
+     den Passkey bekommt (das Login mit demselben Kontonamen ist vorgewählt),
+     oder **Einem neuen Login**.
    - **Mit PassReach anmelden** (Anmelden): wähle einen der Passkeys, die
      PassReach für die Seite hat.
    - **Browser oder Gerät**: der Dialog des Browsers übernimmt
@@ -389,8 +391,7 @@ Browser, nie von der Seite; die angefragte Domain muss die eigene Domain der
 Seite oder eine übergeordnete sein und darf keine öffentliche Endung wie
 `co.uk` oder `github.io` sein. Noch nicht abgedeckt: Passkey-Vorschläge im
 Benutzernamenfeld („Conditional Mediation“; solche Anfragen gehen an den
-Browser), Seiten, die ES256 ablehnen, und das Ablegen eines Passkeys in einem
-bestehenden Login (es entsteht ein neuer Eintrag).
+Browser) und Seiten, die ES256 ablehnen.
 
 ## Tastenkürzel
 

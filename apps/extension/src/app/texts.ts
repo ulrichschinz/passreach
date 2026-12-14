@@ -9,6 +9,8 @@ import { TextContext, type TextId } from "../ui/text";
 import type { Args } from "../i18n";
 
 export const APP_IDS = [
+  "passkey-where",
+  "passkey-new-login",
   "settings-passkeys",
   "settings-passkeys-on",
   "settings-passkeys-off",

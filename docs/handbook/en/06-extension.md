@@ -329,8 +329,10 @@ PassReach steps in (work package E-09):
 2. On the website, start "Create passkey" or "Sign in with passkey". A small
    PassReach window opens and shows the website's domain.
 3. Choose:
-   - **Save in PassReach** (registration): PassReach creates the passkey and
-     stores it in a new login item for the site, with the account name.
+   - **Save in PassReach** (registration): PassReach creates the passkey. If
+     you already have logins for the site, choose under **Keep it in** which
+     one gets the passkey (the login with the same account name is
+     preselected) or **A new login**.
    - **Sign in with PassReach** (sign-in): pick one of the passkeys PassReach
      holds for the site.
    - **Browser or device**: the browser's own dialog takes over (security
@@ -344,8 +346,8 @@ frame gets the browser's dialog); the origin always comes from the browser,
 never from the page; the requested domain must be the page's own domain or a
 parent of it and may not be a public suffix such as `co.uk` or `github.io`.
 Not yet covered: passkey suggestions in the username field ("conditional
-mediation"; such requests go to the browser), sites that refuse ES256, and
-storing a passkey into an existing login item (a new item is created).
+mediation"; such requests go to the browser) and sites that refuse ES256 (they
+get the browser's dialog).
 
 ## Keyboard shortcuts
 

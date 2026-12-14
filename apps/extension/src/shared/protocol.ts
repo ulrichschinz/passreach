@@ -247,6 +247,8 @@ export interface PasskeyPending {
   uv: "required" | "preferred" | "discouraged";
   /** Passkeys PassReach holds for this rpId (empty while locked). */
   candidates: { itemId: string; name: string; credentialId: string; userName: string }[];
+  /** create: logins for this site (Match level) the passkey may join instead of a new item. */
+  logins: { itemId: string; name: string; subtitle: string }[];
 }
 
 /** Every request: its parameters and its result. */
@@ -363,7 +365,7 @@ export interface Api {
   /** The choice dialog loads its ceremony. */
   "passkey.pending": [{ id: string }, PasskeyPending];
   /** The user's choice; "passreach" runs the ceremony (password only when UV is required). */
-  "passkey.decide": [{ id: string; choice: "passreach" | "browser" | "cancel"; credentialId: string | null; password: string | null }, null];
+  "passkey.decide": [{ id: string; choice: "passreach" | "browser" | "cancel"; credentialId: string | null; itemId: string | null; password: string | null }, null];
   /** Whether websites are offered PassReach for passkeys (needs access to all https sites). */
   "passkeys.get": [Empty, { on: boolean; granted: boolean }];
   "passkeys.set": [{ on: boolean }, { on: boolean; granted: boolean }];
@@ -755,12 +757,13 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
     from: ["vault"],
   },
   "passkey.decide": {
-    parse: fields(["id", "choice", "credentialId", "password"], (r) => {
+    parse: fields(["id", "choice", "credentialId", "itemId", "password"], (r) => {
       const item = id(r);
       const choice = oneOf(r["choice"], ["passreach", "browser", "cancel"] as const);
       const credentialId = r["credentialId"] === null ? null : b64uText(r["credentialId"], 1400);
+      const itemId = r["itemId"] === null ? null : text(r["itemId"], 128);
       const pw = r["password"] === null ? null : text(r["password"]);
-      return item === undefined || choice === undefined || credentialId === undefined || pw === undefined ? undefined : { id: item.id, choice, credentialId, password: pw };
+      return item === undefined || choice === undefined || credentialId === undefined || itemId === undefined || pw === undefined ? undefined : { id: item.id, choice, credentialId, itemId, password: pw };
     }),
     from: ["passkey"],
   },

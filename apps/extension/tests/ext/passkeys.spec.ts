@@ -107,6 +107,15 @@ test("create and get on a demo page through the PassReach dialog", async ({ driv
   expect(JSON.parse(String(login["clientData"]))).toMatchObject({ type: "webauthn.get", origin: SITE });
   expect(Number(login["sig"])).toBeGreaterThan(0);
 
+  // A second registration for the same account: the dialog offers the
+  // existing login (same account name, preselected) instead of a new item.
+  const again = page.evaluate(() => (window as unknown as { demo: { register(): Promise<Record<string, unknown>> } }).demo.register());
+  const dlgAgain = await dialog(page);
+  await expect(dlgAgain.locator("input[name=target]")).toHaveCount(2);
+  await expect(dlgAgain.locator("input[name=target]").nth(1)).toBeChecked();
+  await press(dlgAgain, ".pr-button--filled");
+  expect((await again)["type"]).toBe("public-key");
+
   // Cancel: the page gets NotAllowedError.
   const cancelled = page.evaluate((id) => (window as unknown as { demo: { login(id: string): Promise<unknown> } }).demo.login(id).then(() => "ok", (e: unknown) => (e as DOMException).name), String(reg["id"]));
   const dlg3 = await dialog(page);

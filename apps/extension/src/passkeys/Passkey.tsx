@@ -27,6 +27,8 @@ export function Passkey() {
   const [pending, setPending] = useState<PasskeyPending | undefined>(undefined);
   const [gone, setGone] = useState(false);
   const [chosen, setChosen] = useState<string | null>(null);
+  /** create: the login the passkey joins; null for a new login. */
+  const [target, setTarget] = useState<string | null>(null);
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
@@ -38,6 +40,8 @@ export function Passkey() {
       (p) => {
         setPending(p);
         if (p.op === "get" && p.candidates.length > 0) setChosen((c) => c ?? p.candidates[0]?.credentialId ?? null);
+        // The login with the same account name is the likely home of the passkey.
+        if (p.op === "create") setTarget(p.logins.find((l) => l.subtitle !== "" && l.subtitle === p.userName)?.itemId ?? null);
         document.body.dataset["ready"] = "passkey";
       },
       () => {
@@ -51,7 +55,7 @@ export function Passkey() {
     setBusy(true);
     setError(undefined);
     try {
-      await request("passkey.decide", { id: ceremonyId, choice, credentialId: choice === "passreach" ? chosen : null, password: choice === "passreach" && needsPassword ? password : null });
+      await request("passkey.decide", { id: ceremonyId, choice, credentialId: choice === "passreach" ? chosen : null, itemId: choice === "passreach" && pending?.op === "create" ? target : null, password: choice === "passreach" && needsPassword ? password : null });
       window.close();
     } catch (e) {
       setError(failureText(l10n, e));
@@ -106,7 +110,30 @@ export function Passkey() {
             <p class="pr-note">{t("passkey-create-body", { account: pending.userName === "" ? pending.rpId : pending.userName })}</p>
             {already ? <p class="pr-error-text" role="alert">{t("passkey-already")}</p> : null}
           </div>
-        ) : pending.candidates.length === 0 ? (
+        ) : null}
+        {create && !already && pending.logins.length > 0 ? (
+          <fieldset class="pr-passkey__list">
+            <legend class="pr-muted">{t("passkey-where")}</legend>
+            <label class="pr-passkey__option">
+              <input type="radio" name="target" checked={target === null} onChange={() => {
+                setTarget(null);
+              }} />
+              <span>{t("passkey-new-login")}</span>
+            </label>
+            {pending.logins.map((l) => (
+              <label key={l.itemId} class="pr-passkey__option">
+                <input type="radio" name="target" checked={target === l.itemId} onChange={() => {
+                  setTarget(l.itemId);
+                }} />
+                <span>
+                  <strong>{l.name}</strong>
+                  {l.subtitle === "" ? null : <span class="pr-muted"> · {l.subtitle}</span>}
+                </span>
+              </label>
+            ))}
+          </fieldset>
+        ) : null}
+        {create ? null : pending.candidates.length === 0 ? (
           <div class="pr-card">
             <p class="pr-note">{t("passkey-none")}</p>
           </div>
