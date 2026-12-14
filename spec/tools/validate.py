@@ -733,6 +733,8 @@ def main():
             for v in vectors:
                 if not v["valid"] and not v.get("reason"):
                     errors.append("%s/%s: invalid example without a reason" % (name, v["id"]))
+                if not v["valid"] and v.get("fails") == "rule" and not v.get("rule_id"):
+                    errors.append("%s/%s: rule example without a rule_id (ADR 0528 item 3)" % (name, v["id"]))
             if doc.get("crypto") not in ("placeholder", "none"):
                 errors.append("%s: crypto must be 'placeholder' or 'none'" % name)
 

@@ -272,6 +272,8 @@ def emit():
             vec = {"id": vid, "valid": False, "fails": fails.split(":")[0], "reason": reason, "cbor": data.hex()}
             if ":" in fails:
                 vec["rule_id"] = fails.split(":", 1)[1]
+            # every rule vector names its rule (ADR 0528 item 3, SCR-08)
+            assert vec["fails"] != "rule" or "rule_id" in vec, (s["name"], vid)
             vectors.append(vec)
         doc = {
             "structure": s["name"],
@@ -488,9 +490,9 @@ HEADS = {VID: [3, R("commit-hash", 32)], AVID: [1, R("commit-hash-a", 32)]}
 ROTB_PAYLOAD = {1: 1, 2: sorted([DID, DID3]), 3: HEADS}
 add("RotationBeginPayload", "account", [("basic", "epoch 1, two remaining devices", ROTB_PAYLOAD)], [
     ("no-devices", "list of remaining devices is empty", "cddl", {1: 1, 2: [], 3: HEADS}),
-    ("devices-unsorted", "remaining devices are not sorted", "rule",
+    ("devices-unsorted", "remaining devices are not sorted", "rule:rotation-devices-sorted-unique",
      {1: 1, 2: sorted([DID, DID3], reverse=True), 3: HEADS}),
-    ("device-twice", "a device is listed twice", "rule", {1: 1, 2: [DID, DID], 3: HEADS}),
+    ("device-twice", "a device is listed twice", "rule:rotation-devices-sorted-unique", {1: 1, 2: [DID, DID], 3: HEADS}),
     ("no-vault-heads", "vault_heads are missing (commits of excluded devices could not be bounded)", "cddl",
      {1: 1, 2: [DID]}),
 ], rules=["rotation-devices-sorted-unique"])
@@ -530,13 +532,13 @@ for structure, entry in CHAIN:
     if typ == "genesis":
         extra += [
             ("seq-not-zero", "genesis must have seq 0", "cddl", put(entry, [3], 1)),
-            ("prev-hash-not-zero", "genesis prev_hash must be 32 zero bytes", "rule", put(entry, [4], R("x", 32))),
+            ("prev-hash-not-zero", "genesis prev_hash must be 32 zero bytes", "rule:chain-prev-hash", put(entry, [4], R("x", 32))),
             ("identity-signer", "genesis signer must be the first device, not null", "cddl", put(entry, [8], None)),
         ]
     else:
         extra += [
             ("seq-zero", "seq 0 is reserved for genesis", "cddl", put(entry, [3], 0)),
-            ("prev-hash-zero", "prev_hash of a non-genesis entry is all zero", "rule", put(entry, [4], ZERO32)),
+            ("prev-hash-zero", "prev_hash of a non-genesis entry is all zero", "rule:chain-prev-hash", put(entry, [4], ZERO32)),
             ("payload-of-other-type", "payload belongs to a different entry type", "cddl",
              put(entry, [6], {1: 0, 2: 0} if typ != "security_state" else {1: bytes(32)})),
         ]
@@ -552,7 +554,7 @@ add("ChainEntry", "account", [(e[5].replace("_", "-"), "entry type " + e[5], e) 
     ("unknown-type", "unknown entry type (closed schema)", "cddl", put(E_ADD, [5], "device_rename")),
     ("genesis-at-seq-3", "genesis entry at seq 3", "cddl", put(E_GENESIS, [3], 3)),
     ("seq-over-limit", "seq 10000 exceeds the chain limit", "cddl", put(E_ADD, [3], 10000)),
-    ("genesis-prev-hash", "genesis prev_hash is not zero", "rule", put(E_GENESIS, [4], R("x", 32))),
+    ("genesis-prev-hash", "genesis prev_hash is not zero", "rule:chain-prev-hash", put(E_GENESIS, [4], R("x", 32))),
 ], rules=["chain-prev-hash"], auto=("suite", "extra", "short"))
 
 
@@ -663,12 +665,12 @@ add("Record", "vault", [
      put(REC, [8, 2], P("aead", "w", 64))),
     ("body-too-small", "body ciphertext is smaller than the smallest padding step plus tag", "cddl",
      put(REC, [9, 2], P("aead", "b", 100))),
-    ("base-not-below-revision", "base_revision equals revision", "rule", put(REC2, [5], 3)),
-    ("body-not-padded", "body length 600 + 16 is not a padding step (length would leak content size)", "rule",
+    ("base-not-below-revision", "base_revision equals revision", "rule:record-base-below-revision", put(REC2, [5], 3)),
+    ("body-not-padded", "body length 600 + 16 is not a padding step (length would leak content size)", "rule:record-padding-step",
      put(REC, [9, 2], P("aead", "b", 616))),
     ("body-odd-multiple", "body length 20000 + 16 is neither a power of two up to 16 KiB nor a multiple of 16 KiB",
-     "rule", put(REC, [9, 2], P("aead", "b", 20016))),
-    ("tombstone-with-body", "tombstone whose body is larger than the empty padded body", "rule",
+     "rule:record-padding-step", put(REC, [9, 2], P("aead", "b", 20016))),
+    ("tombstone-with-body", "tombstone whose body is larger than the empty padded body", "rule:record-tombstone-empty",
      put(REC_TOMB, [9, 2], P("aead", "b", 1040))),
 ], rules=["record-base-below-revision", "record-padding-step", "record-tombstone-empty"])
 
@@ -710,13 +712,13 @@ add("Commit", "vault", [
      put(C1, [9], [[R("many-%d" % i), 1, bytes(32)] for i in range(501)])),
     ("chain-seq-over-limit", "author_chain_seq exceeds the chain limit", "cddl", put(C1, [8], 10000)),
     ("short-state-root", "state_root is 31 bytes", "cddl", put(C1, [11], C1[11][:31])),
-    ("ops-unsorted", "ops are not sorted by item_id", "rule", put(C1, [9], list(reversed(C1[9])))),
-    ("op-twice", "the same item appears twice in ops", "rule", put(C1, [9], sorted(C1[9] + [C1[9][0]]))),
-    ("purged-and-changed", "an item is both changed and purged in the same commit", "rule",
+    ("ops-unsorted", "ops are not sorted by item_id", "rule:commit-ops-sorted-unique", put(C1, [9], list(reversed(C1[9])))),
+    ("op-twice", "the same item appears twice in ops", "rule:commit-ops-sorted-unique", put(C1, [9], sorted(C1[9] + [C1[9][0]]))),
+    ("purged-and-changed", "an item is both changed and purged in the same commit", "rule:commit-purged-disjoint",
      put(C1, [10], [C1[9][0][0]])),
-    ("purged-unsorted", "purged is not sorted", "rule", put(C2, [10], [ITEMS[5], ITEMS[4]])),
-    ("genesis-with-parent", "counter 0 with a non-zero parent_hash", "rule", put(C0, [4], R("x", 32))),
-    ("zero-parent", "counter 1 with an all-zero parent_hash", "rule", put(C1, [4], ZERO32)),
+    ("purged-unsorted", "purged is not sorted", "rule:commit-purged-sorted-unique", put(C2, [10], [ITEMS[5], ITEMS[4]])),
+    ("genesis-with-parent", "counter 0 with a non-zero parent_hash", "rule:commit-parent-hash", put(C0, [4], R("x", 32))),
+    ("zero-parent", "counter 1 with an all-zero parent_hash", "rule:commit-parent-hash", put(C1, [4], ZERO32)),
 ], rules=["commit-ops-sorted-unique", "commit-purged-sorted-unique", "commit-purged-disjoint", "commit-parent-hash"])
 
 
@@ -734,7 +736,7 @@ add("SignedCommit", "vault", [("genesis", "signed founding commit", SC0), ("comm
     ("embedded-wrong-type", "embedded structure is a record, not a commit", "cddl", [T24(REC), SC1[1]]),
     ("embedded-indefinite", "embedded commit uses an indefinite-length array", "encoding",
      [T24(Raw(b"\x9f" + enc(C1)[1:] + b"\xff")), SC1[1]]),
-    ("embedded-ops-unsorted", "embedded commit has unsorted ops", "rule",
+    ("embedded-ops-unsorted", "embedded commit has unsorted ops", "rule:commit-ops-sorted-unique",
      [T24(put(C1, [9], list(reversed(C1[9])))), SC1[1]]),
 ], rules=["commit-ops-sorted-unique", "commit-purged-sorted-unique", "commit-purged-disjoint", "commit-parent-hash"],
     auto=("extra", "short"))
@@ -744,9 +746,9 @@ add("StateList", "vault", [("three-items", "state after commit 2 (state_root = H
     ("entry-without-hash", "an entry lacks the record hash", "cddl", put(STATE, [1], STATE[1][:2])),
     ("entry-is-map", "an entry is a map", "cddl", put(STATE, [0], {1: 0})),
     ("revision-zero", "an entry has revision 0", "cddl", put(STATE, [0, 1], 0)),
-    ("unsorted", "entries are not sorted by item_id (state_root would differ between clients)", "rule",
+    ("unsorted", "entries are not sorted by item_id (state_root would differ between clients)", "rule:state-list-sorted-unique",
      list(reversed(STATE))),
-    ("item-twice", "an item appears twice", "rule", sorted(STATE + [STATE[0]])),
+    ("item-twice", "an item appears twice", "rule:state-list-sorted-unique", sorted(STATE + [STATE[0]])),
 ], rules=["state-list-sorted-unique"], auto=())
 ACHUNK = [0, "attachment-chunk", BLOB, 0, False]
 add("AttachmentChunkAad", "vault", [("first", "AAD of chunk 0 of a multi-chunk attachment", ACHUNK),
@@ -862,7 +864,7 @@ add("ItemBody", "item", [
      put(ITEM_MIN, [8], 1)),
     ("history-too-long", "password_history has 21 entries (limit 20)", "cddl", put(ITEM_MIN, [14], [PWH] * 21)),
     ("field-without-id", "a field lacks its field_id", "cddl", put(ITEM_MIN, [4], [drop(FIELD_USER, [1])])),
-    ("duplicate-field-id", "two fields share a field_id (merge is keyed by field_id)", "rule",
+    ("duplicate-field-id", "two fields share a field_id (merge is keyed by field_id)", "rule:item-field-ids-unique",
      put(ITEM_MIN, [4], [FIELD_USER, FIELD_USER])),
     ("text-key", "a map key is a text string", "encoding", enc(ITEM_MIN)[:0] + b"\xa6" + enc(ITEM_MIN)[1:] + enc("x") + enc(1)),
     ("float-in-unknown-key", "an unknown key holds a float (floats are forbidden everywhere)", "encoding",
@@ -1096,7 +1098,7 @@ add("VaultGenesis", "api", [("with-record", "account vault genesis with its vaul
                             ("empty", "empty personal vault", VG_PERSONAL)], [
     ("commit-unsigned", "commit is not wrapped with a signature", "cddl", {1: T24(AC0), 2: [AREC]}),
     ("records-null", "records is null", "cddl", {1: SAC0, 2: None}),
-    ("not-genesis", "commit has counter 1", "rule", {1: SC1, 2: [REC, REC2, REC_TOMB]}),
+    ("not-genesis", "commit has counter 1", "rule:vault-genesis-counter-zero", {1: SC1, 2: [REC, REC2, REC_TOMB]}),
 ], auto=("unknown", "drop"), rules=["vault-genesis-counter-zero", "commit-*", "record-*"])
 CREATE_ACCOUNT = {1: P("key", "invite-token", 32), 2: S_GENESIS, 3: PW_ENV, 4: KEY_ENV, 5: key("k-auth"),
                   6: VG_ACCOUNT, 7: VG_PERSONAL}
@@ -1104,7 +1106,7 @@ add("CreateAccountRequest", "api", [("basic", "account creation with genesis ent
                                      CREATE_ACCOUNT)], [
     ("no-key-envelope", "key envelope is missing", "cddl", drop(CREATE_ACCOUNT, [4])),
     ("genesis-unsigned", "genesis entry has no signatures", "cddl", put(CREATE_ACCOUNT, [2, 1], [])),
-    ("not-a-genesis-entry", "entry is a device_add, not a genesis", "rule", put(CREATE_ACCOUNT, [2], S_ADD)),
+    ("not-a-genesis-entry", "entry is a device_add, not a genesis", "rule:create-account-genesis", put(CREATE_ACCOUNT, [2], S_ADD)),
     ("short-invite-token", "invite token is 16 bytes", "cddl", put(CREATE_ACCOUNT, [1], bytes(16))),
     ("vault-genesis-chain-seq-1", "personal vault genesis commit names author_chain_seq 1, but at account creation "
      "the chain is only the genesis entry (seq 0)", "rule:create-account-genesis",
@@ -1314,8 +1316,8 @@ add("ChainAppendResponse", "api", [("basic", "accepted seq", {1: 1})], [
 ENV_UPDATE = {1: PW_ENV, 2: key("k-auth-2"), 3: S_PWH}
 add("EnvelopeUpdateRequest", "api", [("basic", "password change", ENV_UPDATE)], [
     ("no-chain-entry", "chain entry is missing (envelope would not be anchored)", "cddl", drop(ENV_UPDATE, [3])),
-    ("wrong-entry-type", "chain entry is a device_add, not pw_envelope_hash", "rule", put(ENV_UPDATE, [3], S_ADD)),
-    ("hash-mismatch", "pw_envelope_hash in the entry does not match the envelope", "rule",
+    ("wrong-entry-type", "chain entry is a device_add, not pw_envelope_hash", "rule:envelope-update-entry", put(ENV_UPDATE, [3], S_ADD)),
+    ("hash-mismatch", "pw_envelope_hash in the entry does not match the envelope", "rule:envelope-update-entry",
      put(ENV_UPDATE, [1, 5], T0 + 1)),
 ], auto=("unknown", "type"), rules=["envelope-update-entry"])
 S_RECSET = signed(E_RECSET)
@@ -1416,7 +1418,7 @@ CREATE_VAULT = {1: "personal", 2: SC0, 3: []}
 add("CreateVaultRequest", "api", [("basic", "new empty personal vault", CREATE_VAULT)], [
     ("account-kind", "kind account cannot be created (exists exactly once, from account creation)", "cddl",
      put(CREATE_VAULT, [1], "account")),
-    ("not-genesis", "commit has counter 1", "rule", {1: "personal", 2: SC1, 3: [REC, REC2, REC_TOMB]}),
+    ("not-genesis", "commit has counter 1", "rule:vault-genesis-counter-zero", {1: "personal", 2: SC1, 3: [REC, REC2, REC_TOMB]}),
     ("no-records-key", "records key is missing", "cddl", drop(CREATE_VAULT, [3])),
 ], auto=("unknown",), rules=["vault-genesis-counter-zero", "commit-*", "record-*"])
 COMMITS = {1: [SC1, SC2], 2: [REC, REC2, REC_BIG], 3: [2, H(enc(C2))]}
@@ -1424,8 +1426,8 @@ add("CommitsResponse", "api", [("two-commits", "commits 1 and 2 with their curre
                                ("up-to-date", "nothing new", {1: [], 2: [], 3: [2, H(enc(C2))]})], [
     ("bare-commit", "a commit is not signed", "cddl", put(COMMITS, [1], [T24(C1)])),
     ("no-head", "head is missing", "cddl", drop(COMMITS, [3])),
-    ("counter-gap", "commits are not consecutive (1 then 1)", "rule", put(COMMITS, [1], [SC1, SC1])),
-    ("record-unpadded", "a record body is not padded to a step", "rule",
+    ("counter-gap", "commits are not consecutive (1 then 1)", "rule:commits-consecutive", put(COMMITS, [1], [SC1, SC1])),
+    ("record-unpadded", "a record body is not padded to a step", "rule:record-padding-step",
      put(COMMITS, [2, 0, 9, 2], P("aead", "b", 700))),
     ("head-hash-over-signed", "head hash covers the signed commit wrapper", "rule:commits-head-hash",
      put(COMMITS, [3, 1], H(enc(SC2)))),
@@ -1449,15 +1451,15 @@ add("SnapshotResponse", "api", [("last-page", "final page", SNAP),
     ("cursor-without-records", "next is set on a page without records", "rule:snapshot-cursor",
      {1: SC2, 2: [], 3: SNAP[2][0][3]}),
     ("cursor-number", "next cursor is a number", "cddl", put(SNAP, [3], 2)),
-    ("records-unsorted", "records are not sorted by item_id", "rule", put(SNAP, [2], list(reversed(SNAP[2])))),
+    ("records-unsorted", "records are not sorted by item_id", "rule:snapshot-records-sorted", put(SNAP, [2], list(reversed(SNAP[2])))),
     ("too-many-records", "501 records on one page", "cddl", put(SNAP, [2], [REC] * 501)),
 ], auto=("unknown",), rules=["snapshot-records-sorted", "snapshot-cursor", "commit-*", "record-*"])
 PUSH = {1: SC1, 2: [REC, REC2, REC_TOMB]}
 add("CommitPushRequest", "api", [("basic", "commit 1 with its three records", PUSH)], [
     ("no-records-key", "records key is missing", "cddl", drop(PUSH, [2])),
-    ("record-not-in-ops", "a record is sent that no op refers to", "rule", put(PUSH, [2], [REC, REC2, REC_TOMB, REC_BIG])),
-    ("record-missing", "an op has no record", "rule", put(PUSH, [2], [REC, REC2])),
-    ("record-hash-mismatch", "a record differs from the hash in ops", "rule",
+    ("record-not-in-ops", "a record is sent that no op refers to", "rule:push-records-match-ops", put(PUSH, [2], [REC, REC2, REC_TOMB, REC_BIG])),
+    ("record-missing", "an op has no record", "rule:push-records-match-ops", put(PUSH, [2], [REC, REC2])),
+    ("record-hash-mismatch", "a record differs from the hash in ops", "rule:push-records-match-ops",
      put(PUSH, [2, 0, 9, 2], P("aead", "other-body", 528))),
     ("unsigned-commit", "commit is not signed", "cddl", put(PUSH, [1], T24(C1))),
 ], auto=("unknown",), rules=["push-records-match-ops", "commit-*", "record-*"])
@@ -1467,7 +1469,7 @@ add("CommitPushResponse", "api", [("basic", "new head", {1: [1, H(enc(C1))]})], 
 add("RecordResponse", "api", [("basic", "one base record", {1: REC})], [
     ("record-list", "more than one record", "cddl", {1: [REC, REC2]}),
     ("record-header-only", "record without its sealed parts", "cddl", {1: REC[:8]}),
-    ("base-not-below-revision", "record with base_revision >= revision", "rule", {1: put(REC2, [5], 9)}),
+    ("base-not-below-revision", "record with base_revision >= revision", "rule:record-base-below-revision", {1: put(REC2, [5], 9)}),
 ], auto=("unknown",), rules=["record-*"])
 def blob_size(file_bytes):
     """Blob length: pad(file) as in protocol.md 3.7, cut into 64 KiB chunks of 72 bytes overhead each."""
