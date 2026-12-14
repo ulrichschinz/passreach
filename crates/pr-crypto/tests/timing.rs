@@ -311,6 +311,16 @@ fn aead_fixture() -> (SymmetricKey, AeadSealed) {
     (key, s)
 }
 
+/// Pool size of the `aead_open` tests and of the harness control. Tests
+/// whose classes are two single values use pools of copies of this size,
+/// so that every class reads the same memory pattern as in the harness
+/// control. With one value per class at a fixed address,
+/// `aead_commit_mismatch_position` showed a bias whose sign changed from
+/// process to process (heap layout) and crossed once with DIT on (t_p99
+/// +5.2 +5.1 +4.4 +2.4 on an Apple M4); with pools of copies it did not
+/// (|t_p99| ≤ 1.5 in four runs).
+const POOL: usize = 1024;
+
 fn keys(bytes: &[[u8; 32]]) -> Vec<SymmetricKey> {
     bytes.iter().map(SymmetricKey::from_bytes).collect()
 }
@@ -356,10 +366,10 @@ fn harness_control() {
         black_box(aead_open(k, b"aad", &s.commit, &s.nonce, &s.ct)).ok();
     };
     let mut p = Prng::new(23);
-    let pool_a: Vec<[u8; 32]> = (0..1024).map(|_| p.arr()).collect();
-    let pool_b: Vec<[u8; 32]> = (0..1024).map(|_| p.arr()).collect();
+    let pool_a: Vec<[u8; 32]> = (0..POOL).map(|_| p.arr()).collect();
+    let pool_b: Vec<[u8; 32]> = (0..POOL).map(|_| p.arr()).collect();
     let one: [u8; 32] = p.arr();
-    let copies = vec![one; 1024];
+    let copies = vec![one; POOL];
 
     let found_a = measure_n(
         "harness control A, random pool vs random pool",
@@ -420,7 +430,7 @@ fn aead_commit_mismatch_position() {
     last[31] ^= 1;
     check(
         "aead_open, commit differs in byte 0 vs byte 31",
-        &Classes::new(vec![first], vec![last]),
+        &Classes::new(vec![first; POOL], vec![last; POOL]),
         &mut |commit| {
             black_box(aead_open(&key, b"aad", commit, &s.nonce, &s.ct)).ok();
         },
@@ -434,10 +444,10 @@ fn aead_wrong_key_fixed_vs_random() {
     let (_, s) = aead_fixture();
     let mut p = Prng::new(5);
     let one: [u8; 32] = p.arr();
-    let random: Vec<[u8; 32]> = (0..1024).map(|_| p.arr()).collect();
+    let random: Vec<[u8; 32]> = (0..POOL).map(|_| p.arr()).collect();
     check(
         "aead_open, wrong key fixed vs random",
-        &Classes::new(keys(&vec![one; 1024]), keys(&random)),
+        &Classes::new(keys(&vec![one; POOL]), keys(&random)),
         &mut |k| {
             black_box(aead_open(k, b"aad", &s.commit, &s.nonce, &s.ct)).ok();
         },
@@ -454,10 +464,10 @@ fn aead_wrong_key_fixed_vs_random() {
 fn aead_wrong_key_constant_bytes_vs_random() {
     let (_, s) = aead_fixture();
     let mut p = Prng::new(6);
-    let random: Vec<[u8; 32]> = (0..1024).map(|_| p.arr()).collect();
+    let random: Vec<[u8; 32]> = (0..POOL).map(|_| p.arr()).collect();
     check(
         "aead_open, wrong key 0x08.. vs random",
-        &Classes::new(keys(&vec![[8; 32]; 1024]), keys(&random)),
+        &Classes::new(keys(&vec![[8; 32]; POOL]), keys(&random)),
         &mut |k| {
             black_box(aead_open(k, b"aad", &s.commit, &s.nonce, &s.ct)).ok();
         },
@@ -476,7 +486,7 @@ fn aead_tag_mismatch_position() {
     last[79] ^= 1;
     check(
         "aead_open, tag differs in byte 0 vs byte 15",
-        &Classes::new(vec![first], vec![last]),
+        &Classes::new(vec![first; POOL], vec![last; POOL]),
         &mut |ct| {
             black_box(aead_open(&key, b"aad", &s.commit, &s.nonce, ct)).ok();
         },
