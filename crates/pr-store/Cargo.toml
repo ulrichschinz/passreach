@@ -46,3 +46,9 @@ required-features = ["suite"]
 name = "kill"
 path = "tests/kill.rs"
 required-features = ["suite", "fault-injection"]
+
+# C-05 acceptance: 50 000 records load in under a second (ADR 0645).
+[[test]]
+name = "load"
+path = "tests/load.rs"
+required-features = ["suite"]

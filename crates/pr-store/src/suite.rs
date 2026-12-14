@@ -579,3 +579,26 @@ pub mod kill {
         }
     }
 }
+
+/// The records of the load measurement (ADR 0645).
+pub mod load {
+    /// Records in the measurement (C-05: "50 000 Records laden < 1 s").
+    pub const RECORDS: u32 = 50_000;
+
+    /// The vault prefix of every record key.
+    pub const VAULT: [u8; 16] = [0x42; 16];
+
+    /// Record `i`: key = vault id (16 bytes) and record id (16 bytes), as
+    /// the client lays it out; value = 600 to 2047 bytes of "ciphertext"
+    /// (a sealed body is at least 528 bytes, `SealedBody` in pr-format).
+    pub fn record(i: u32) -> (Vec<u8>, Vec<u8>) {
+        let mut key = VAULT.to_vec();
+        key.extend_from_slice(&[0; 12]);
+        key.extend_from_slice(&i.wrapping_mul(2_654_435_761).to_be_bytes());
+        let len = 600 + (i.wrapping_mul(7919) % 1448) as usize;
+        let value = (0..len)
+            .map(|j| (i as usize ^ j.wrapping_mul(131)) as u8)
+            .collect();
+        (key, value)
+    }
+}

@@ -179,6 +179,7 @@ coverage:
     tools/ci/check-coverage.sh coverage/lcov.info crates/pr-format 90
     tools/ci/check-coverage.sh coverage/lcov.info crates/pr-client 90
     tools/ci/check-coverage.sh coverage/lcov.info crates/pr-client 90 crates/pr-client/src/fake
+    tools/ci/check-coverage.sh coverage/lcov.info crates/pr-store/src 85
 
 # Build pr-wasm for wasm32 (release, without the fake) and generate the
 # JS/TS bindings into target/wasm-pkg; then check that no fake ships.
@@ -287,6 +288,13 @@ crypto-timing-dit n="100000":
 # Fails on a target that does not build, does not run, or finds something.
 crypto-fuzz seconds="300":
     PR_FUZZ_NIGHTLY={{ nightly_toolchain }} crates/pr-crypto/fuzz/run.sh {{ seconds }}
+
+# --- pr-store gates (C-05) ------------------------------------------------------
+
+# C-05 acceptance, optimised: 50 000 records load natively in under a
+# second (ADR 0645); prints the measurements.
+store-load:
+    cargo test --release -p pr-store --features suite --locked --test load -- --nocapture
 
 # --- Extension -----------------------------------------------------------------
 
@@ -408,5 +416,5 @@ fuzz-short:
 # --- Everything CI runs -------------------------------------------------------------
 
 # Run every check CI runs. The fast repository checks come first.
-ci: reuse lint-config no-heldback npm-pins i18n design-check design-lint fmt-check lint test contract-selfcheck deny audit vet coverage simd-gate crypto-feature-gate crypto-diff crypto-timing crypto-fuzz wasm wasm-smoke wasm-example vectors ext-build ext-lint ext-typecheck ext-audit webext-audit ext-test
+ci: reuse lint-config no-heldback npm-pins i18n design-check design-lint fmt-check lint test contract-selfcheck deny audit vet coverage simd-gate crypto-feature-gate crypto-diff crypto-timing crypto-fuzz store-load wasm wasm-smoke wasm-example vectors ext-build ext-lint ext-typecheck ext-audit webext-audit ext-test
     @echo "ci: all checks passed."

@@ -46,6 +46,8 @@ jobs:
       - run: just test
       - run: just contract-selfcheck
       - run: just coverage
+      # pr-store (C-05): 50 000 records load in under a second (ADR 0645).
+      - run: just store-load
 
   supply-chain:
     name: Supply chain (deny, audit, vet)
