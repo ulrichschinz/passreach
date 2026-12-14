@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: MPL-2.0
+
+# Security reports never go into a public issue (SECURITY.md).
+# TODO(owner): contact links must be absolute URLs; replace OWNER/REPOSITORY
+# with the public repository path once it exists.
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability (private)
+    url: https://github.com/OWNER/REPOSITORY/blob/main/SECURITY.md
+    about: Do not open a public issue. Follow SECURITY.md to report privately.
+  - name: Read the handbook
+    url: https://github.com/OWNER/REPOSITORY/blob/main/docs/handbook/en/index.md
+    about: Installation and use of the alpha, including the known gaps.
