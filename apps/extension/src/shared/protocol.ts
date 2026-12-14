@@ -236,7 +236,7 @@ export interface Api {
    * An empty password is a username step (carried to the next step). The
    * answer is always null: nothing the page sees depends on the vault.
    */
-  "save.capture": [{ username: string | null; password: string }, null];
+  "save.capture": [{ username: string | null; password: string; current: string | null }, null];
   /** The popup's save card with the user's edits (09 §6.2): username and, for a new login, the name. */
   "save.edit": [{ id: string; username: string | null }, null];
   "demo.reset": [{ scenario: DemoScenario; extraItems: number }, Status];
@@ -450,10 +450,11 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
   // Only content scripts report submissions; the background takes the
   // origin from the sender (top frame only), never from the message.
   "save.capture": {
-    parse: fields(["username", "password"], (r) => {
+    parse: fields(["username", "password", "current"], (r) => {
       const username = r["username"] === null ? null : text(r["username"], 512);
       const pw = text(r["password"], 1024);
-      return username === undefined || pw === undefined ? undefined : { username, password: pw };
+      const current = r["current"] === null ? null : text(r["current"], 1024);
+      return username === undefined || pw === undefined || current === undefined ? undefined : { username, password: pw, current };
     }),
     from: ["content"],
   },

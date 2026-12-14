@@ -31,7 +31,7 @@ function report(scope: HTMLFormElement | Document): void {
   const now = Date.now();
   if (key === last.key && now - last.at < 2000) return;
   last = { key, at: now };
-  const message = { v: 1, kind: "save.capture", params: { username: found.username ?? null, password: found.password } };
+  const message = { v: 1, kind: "save.capture", params: { username: found.username ?? null, password: found.password, current: found.current ?? null } };
   try {
     // Fire and forget: the answer is constant and never read.
     void runtime.sendMessage(message)?.catch(() => undefined);
@@ -40,15 +40,24 @@ function report(scope: HTMLFormElement | Document): void {
   }
 }
 
+// The page may clobber or replace these on its elements (DOM clobbering): use the prototypes'.
+// eslint-disable-next-line @typescript-eslint/unbound-method -- called with Reflect.apply
+const closest = Element.prototype.closest;
+// eslint-disable-next-line @typescript-eslint/unbound-method -- called with .call
+const getAttribute: (this: Element, name: string) => string | null = Element.prototype.getAttribute;
+const attr = (el: Element, name: string): string => getAttribute.call(el, name) ?? "";
+const closestOf = (el: Element, sel: string): Element | null => Reflect.apply(closest, el, [sel]) as Element | null;
+
 function scopeOf(el: Element | null): HTMLFormElement | Document {
-  const form = el?.closest("form");
+  const form = el === null ? null : closestOf(el, "form");
   return form instanceof HTMLFormElement ? form : document;
 }
 
 function isSubmitControl(el: Element): boolean {
-  if (el instanceof HTMLButtonElement) return el.type === "submit" || (el.form === null && el.closest("form") === null);
-  if (el instanceof HTMLInputElement) return el.type === "submit" || el.type === "image";
-  return el.getAttribute("role") === "button";
+  const type = attr(el, "type").toLowerCase();
+  if (el instanceof HTMLButtonElement) return type === "submit" || type === "";
+  if (el instanceof HTMLInputElement) return type === "submit" || type === "image";
+  return attr(el, "role") === "button";
 }
 
 if (runtime !== undefined && g.__passreachCapture !== true && window === window.top) {
@@ -65,7 +74,7 @@ if (runtime !== undefined && g.__passreachCapture !== true && window === window.
     "click",
     (e) => {
       if (!e.isTrusted || !(e.target instanceof Element)) return;
-      const control = e.target.closest("button, input, [role=button]");
+      const control = closestOf(e.target, "button, input, [role=button]");
       if (control !== null && isSubmitControl(control)) report(scopeOf(control));
     },
     true,

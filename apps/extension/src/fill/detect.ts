@@ -89,6 +89,8 @@ function isOneTimeCode(el: HTMLInputElement): boolean {
 
 function isPasswordField(el: HTMLInputElement): boolean {
   if (el.type !== "password" || /cvv|cvc|\btan\b/i.test(`${el.name} ${el.id}`)) return false;
+  // A card security code in a password box is no credential (ADR 0203).
+  if (autocompleteTokens(el).some((t) => t.startsWith("cc-"))) return false;
   // A one-time code in a password box is short; pages also misuse the
   // token on real password fields, so the token alone does not exclude.
   if (isOneTimeCode(el) && el.maxLength > 0 && el.maxLength <= 8) return false;
@@ -359,6 +361,8 @@ export interface CapturedForm {
   password: string;
   /** "step": only a username (step one of a two-step login), carried to the next step. */
   kind: "login" | "change" | "signup" | "step";
+  /** In a change-password form: the current password, which identifies the item to update. */
+  current?: string;
 }
 
 /**
@@ -371,7 +375,11 @@ export interface CapturedForm {
  */
 export function captureLogin(doc: Document, scope: HTMLFormElement | Document): CapturedForm | undefined {
   const inputs = inputsOf(scope);
-  const passwords = inputs.filter(isPasswordField).filter((p) => valueOf(p) !== "");
+  // A payment form (card fields): a short code in a password box there is no credential (ADR 0203).
+  if (inputs.some((el) => autocompleteTokens(el).some((t) => t.startsWith("cc-")) || /card|karte|kreditkart|ccnum/i.test(`${el.name} ${el.id}`))) return undefined;
+  // A box for at most four characters is a card code or a short PIN, not a password to save.
+  const allPasswords = inputs.filter(isPasswordField).filter((p) => !(p.maxLength > 0 && p.maxLength <= 4));
+  const passwords = allPasswords.filter((p) => valueOf(p) !== "");
   const userText = (el: HTMLInputElement | undefined): string | undefined => {
     const v = el === undefined ? "" : valueOf(el).trim();
     return v === "" ? undefined : v;
@@ -389,12 +397,16 @@ export function captureLogin(doc: Document, scope: HTMLFormElement | Document): 
   if (first !== undefined) {
     // Confirmation fields must agree; a mismatch is no submission worth saving.
     if (fresh.some((p) => valueOf(p) !== valueOf(first))) return undefined;
-    if (current.length > 0) return { username: undefined, password: valueOf(first), kind: "change" };
+    const now = current[0];
+    if (now !== undefined) return { username: undefined, password: valueOf(first), kind: "change", current: valueOf(now) };
     return { username: userText(usernameFor(first, doc)), password: valueOf(first), kind: "signup" };
   }
   const password = current[0];
   if (password === undefined) return undefined;
   // Several current-password fields: no login form we understand.
   if (current.length > 1) return undefined;
+  // A profile or change-password form whose new-password fields stay
+  // empty: the current password alone, no username (protocol §13 item 5).
+  if (allPasswords.some(isNewPassword)) return { username: undefined, password: valueOf(password), kind: "login" };
   return { username: userText(usernameFor(password, doc)), password: valueOf(password), kind: "login" };
 }

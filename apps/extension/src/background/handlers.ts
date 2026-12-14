@@ -31,6 +31,8 @@ const MODE_KEY = "mode";
 export interface Capture {
   origin: string;
   username: string | undefined;
+  /** The current password of a change-password form (identifies the item to update). */
+  current?: string;
   password: string;
   /** Dropped after this time (ms since 1970). */
   until: number;
@@ -141,7 +143,7 @@ export function createHandlers(ctx: Context): Handlers {
       ctx.capture.value = undefined;
       ctx.saveChanged();
       // The comparison runs only now, when the user opened the popup (prompt-no-oracle item 3).
-      const verdict = decide(held.username, held.password, await knownOf(hits));
+      const verdict = decide(held.username, held.password, await knownOf(hits), held.current);
       if (verdict.kind === "already") {
         const item = hits.find((h) => h.id === verdict.id);
         if (item !== undefined) return { kind: "already", item };
@@ -421,7 +423,7 @@ export function createHandlers(ctx: Context): Handlers {
       ctx.saveChanged();
       return null;
     },
-    "save.capture": async ({ username, password }, sender) => {
+    "save.capture": async ({ username, password, current }, sender) => {
       // Content scripts only (router); the origin is the browser's, top frame only.
       if (sender.kind !== "content" || sender.frameId !== 0) return null;
       const now = Date.now();
@@ -437,7 +439,7 @@ export function createHandlers(ctx: Context): Handlers {
       // SCR-03 item 2 (a): exactly what PassReach filled raises no badge.
       // Compared with the fill record only, never with stored passwords.
       if (await ctx.fills.filled(tabId, origin, user, password, now)) return null;
-      ctx.capture.value = { origin, username: user, password, until: now + CAPTURE_MS };
+      ctx.capture.value = { origin, username: user, password, until: now + CAPTURE_MS, ...(current === null ? {} : { current }) };
       ctx.saveChanged();
       return null;
     },

@@ -28,10 +28,14 @@ export type Verdict = { kind: "already"; id: string } | { kind: "update"; id: st
  * item are "already saved"; the same username with another password on a
  * Match item is an update; everything else is a new login. Without a
  * username (change-password or sudo form) items are identified by the
- * password only, so it is "already saved" or a new login.
+ * password only: an update only in a change-password form, by its
+ * current password; else "already saved" or a new login.
  */
-export function decide(username: string | undefined, password: string, hits: readonly Known[]): Verdict {
+export function decide(username: string | undefined, password: string, hits: readonly Known[], current?: string): Verdict {
   if (username === undefined) {
+    // A change-password form: the current password names the item to update.
+    const changed = current === undefined || current === password ? undefined : hits.find((h) => h.password === current);
+    if (changed !== undefined) return { kind: "update", id: changed.id };
     const same = hits.find((h) => h.password === password);
     return same === undefined ? { kind: "new" } : { kind: "already", id: same.id };
   }
