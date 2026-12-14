@@ -414,6 +414,38 @@ ext-dev browser="firefox": ext-build
     trap 'kill "$watcher" 2>/dev/null || true' EXIT
     (cd tools/web-ext && npm run {{ browser }})
 
+# --- Release chain (E-12, docs/release.md; prepares, never publishes) -----------
+
+# Store packages of the real-client extension into dist/release/: reproducible
+# Chromium and Firefox zips, Mozilla's source package, release notes, SHA256SUMS.
+ext-package: ext-build-alpha
+    node tools/release/ext-package.mjs
+
+# The same from the demo build (fake client): to try the chain, never to upload.
+ext-package-demo: ext-build
+    node tools/release/ext-package.mjs --allow-demo
+
+# Release notes of the workspace version from CHANGELOG.md (stdout).
+release-notes:
+    node tools/release/notes.mjs
+
+# Release build of passreachd, passreach and passreach-admin for this machine
+# into dist/passreach-<version>-<os>-<arch>.tar.gz with a .sha256 file.
+release-native:
+    tools/release/native.sh
+
+# The Linux x86_64 archive, built on the build machine and copied into dist/.
+release-native-linux:
+    tools/release/remote-native.sh
+
+# dist/SHA256SUMS over every archive in dist/ and dist/release/.
+release-sums:
+    cd dist && find . -maxdepth 2 -type f \( -name '*.tar.gz' -o -name '*.zip' \) | LC_ALL=C sort | sed 's|^\./||' | xargs shasum -a 256 > SHA256SUMS && cat SHA256SUMS
+
+# Tests of the release tools (version mapping, reproducible zip/tar, notes).
+release-test:
+    node --test tools/release/
+
 # --- Design (docs/09, work package D-01) ----------------------------------------
 
 # Generate design/dist (CSS variables, TypeScript constants, terminal colours) from design/tokens.json.
@@ -486,7 +518,7 @@ fuzz-short:
 # --- Everything CI runs -------------------------------------------------------------
 
 # Run every check CI runs. The fast repository checks come first.
-ci: reuse lint-config no-heldback g0-freeze npm-pins i18n design-check design-lint fmt-check lint test contract-selfcheck deny audit vet coverage simd-gate crypto-feature-gate crypto-diff crypto-timing crypto-fuzz store-feature-gate store-load store-browser wasm wasm-smoke wasm-example vectors ext-build ext-lint ext-typecheck ext-audit webext-audit ext-test
+ci: reuse lint-config release-test no-heldback g0-freeze npm-pins i18n design-check design-lint fmt-check lint test contract-selfcheck deny audit vet coverage simd-gate crypto-feature-gate crypto-diff crypto-timing crypto-fuzz store-feature-gate store-load store-browser wasm wasm-smoke wasm-example vectors ext-build ext-lint ext-typecheck ext-audit webext-audit ext-test
     @echo "ci: all checks passed."
 
 # Refreshes the bundled Public Suffix List of pr-match (C-08) from its only

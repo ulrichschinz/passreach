@@ -80,10 +80,13 @@ Chrome/Chromium 121 or newer and Firefox 140 or newer, as declared in the
 extension's manifest. The alpha was tested in Chromium; Firefox with the real
 client was not re-tested.
 
-### Why does `passreach version` print 0.0.0?
+### Which version do the programs report?
 
-The crates have not been given the release version yet. The release is
-0.1.0-alpha.1 ([`CHANGELOG.md`](../../../CHANGELOG.md)).
+From 0.2.0-alpha.1 on, `passreach version`, `passreachd` and the extension
+report the release version itself (the alpha 0.1.0-alpha.1 still printed
+`0.0.0`). The extension shows `0.2.0.1` in Firefox: browsers accept only
+dotted numbers, so a pre-release is mapped to a fourth number
+([release chain](../../release.md#1-one-version)).
 
 ### What is the fake backend (`--fake`)?
 

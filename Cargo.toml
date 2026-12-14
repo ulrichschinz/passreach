@@ -19,7 +19,7 @@ members = [
 exclude = ["spikes", "crates/pr-crypto/fuzz"]
 
 [workspace.package]
-version = "0.0.0"
+version = "0.2.0-alpha.1"
 edition = "2024"
 rust-version = "1.100"
 # Nothing is published to crates.io before 1.0; this also keeps cargo-deny

@@ -23,6 +23,7 @@ import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { build } from "vite";
+import { manifestVersion, readVersion } from "../../../tools/release/version.mjs";
 import { manifest } from "./manifest.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -57,8 +58,16 @@ await build({ root: ext, configFile, mode: "background", logLevel: "warn", ...wa
 await build({ root: ext, configFile, mode: "content", logLevel: "warn", ...watch });
 await build({ root: ext, configFile, mode: "capture", logLevel: "warn", ...watch });
 
+// E-12: the release version is the Cargo workspace version; package.json
+// must carry the same string so npm and the stores never disagree.
+const release = readVersion();
 const pkg = /** @type {unknown} */ (JSON.parse(readFileSync(join(ext, "package.json"), "utf8")));
-const version = typeof pkg === "object" && pkg !== null && "version" in pkg && typeof pkg.version === "string" ? pkg.version : "0.0.0";
+const pkgVersion = typeof pkg === "object" && pkg !== null && "version" in pkg && typeof pkg.version === "string" ? pkg.version : "";
+if (pkgVersion !== release) {
+  process.stderr.write(`build: apps/extension/package.json has version ${pkgVersion}, Cargo.toml ${release}; make them equal.\n`);
+  process.exit(1);
+}
+const version = { manifest: manifestVersion(release), name: release };
 const json = (/** @type {unknown} */ value) => `${JSON.stringify(value, null, 2)}\n`;
 // The toolbar and package icons (build/icons.mjs, committed PNGs).
 cpSync(join(ext, "icons"), join(dist, "icons"), { recursive: true });

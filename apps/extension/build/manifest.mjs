@@ -42,7 +42,8 @@ const OPTIONAL_HOSTS = ["https://*/*", "http://*/*"];
 
 /**
  * @param {"chromium" | "firefox"} browser
- * @param {string} version the package version (x.y.z)
+ * @param {{ manifest: string, name: string }} version the manifest version
+ *   (dotted integers, tools/release/version.mjs) and the SemVer release version
  */
 export function manifest(browser, version) {
   const real = process.env["PR_CLIENT"] === "real";
@@ -51,7 +52,7 @@ export function manifest(browser, version) {
     manifest_version: 3,
     name: real ? "PassReach (alpha)" : "PassReach (pre-alpha, demo data)",
     short_name: "PassReach",
-    version,
+    version: version.manifest,
     description: real
       ? "Alpha build of the PassReach extension on the real client. Keys stay in memory; the vault locks when the browser closes."
       : "Pre-alpha build of the PassReach extension. It runs on built-in demo data and stores nothing.",
@@ -86,6 +87,8 @@ export function manifest(browser, version) {
     return {
       ...common,
       minimum_chrome_version: "121",
+      // Chromium shows this instead of the dotted version (E-12).
+      version_name: version.name,
       permissions: [...PERMISSIONS, "sidePanel"],
       background: { service_worker: "background.js", type: "module" },
       side_panel: { default_path: "vault.html?in=panel" },

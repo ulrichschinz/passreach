@@ -1,8 +1,10 @@
 # 2. Installation
 
-PassReach 0.1.0-alpha.1 has **no binary releases and no packages**. You build
-it from source. Signed, reproducible releases are planned (see the
-[roadmap](../../../ROADMAP.md)).
+PassReach 0.2.0-alpha.1 has **no published binary releases and no packages
+yet**. You build it from source. The release chain that prepares archives
+for macOS arm64 and Linux x86_64 and the store packages of the extension
+exists ([release archives](#release-archives-prepared-not-published));
+signed releases are planned (see the [roadmap](../../../ROADMAP.md)).
 
 > Use test data only. See the [alpha warning](index.md).
 
@@ -15,8 +17,27 @@ it from source. Signed, reproducible releases are planned (see the
 | browser extension "PassReach (alpha)" | `apps/extension` + `crates/pr-wasm` | the extension for Chromium-based browsers and Firefox |
 | `passreach-admin` | `crates/pr-admin` | admin tool; in the alpha it only prints its version (planned) |
 
-The binaries of the alpha report version `0.0.0` (`passreach version`
-prints `passreach 0.0.0`); the release itself is called 0.1.0-alpha.1.
+The programs report the release version (`passreach version` prints
+`passreach 0.2.0-alpha.1`). The extension shows `0.2.0-alpha.1` in Chromium
+and `0.2.0.1` in Firefox, which accepts only dotted numbers.
+
+## Release archives (prepared, not published)
+
+A maintainer can build the same archives a release will contain:
+
+```sh
+just release-native     # dist/passreach-0.2.0-alpha.1-macos-arm64.tar.gz (on a Mac)
+just ext-package        # dist/release/: Chromium and Firefox zips, source zip, notes, SHA256SUMS
+```
+
+Each native archive holds `passreachd`, `passreach`, `passreach-admin`, the
+man page and the shell completions. Check it with
+`shasum -a 256 -c passreach-0.2.0-alpha.1-macos-arm64.tar.gz.sha256`, unpack
+it with `tar xzf …` and put the programs on your `PATH`. The extension zips
+can be loaded like the build output below (Chromium: unpack, then "Load
+unpacked"; Firefox: `about:debugging`, "Load Temporary Add-on", choose the
+zip). Details, the version mapping and the signing steps are in
+[`docs/release.md`](../../release.md).
 
 ## Requirements
 

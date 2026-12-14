@@ -1333,7 +1333,7 @@ dependencies = [
 
 [[package]]
 name = "pr-account"
-version = "0.0.0"
+version = "0.2.0-alpha.1"
 dependencies = [
  "pr-account",
  "pr-crypto",
@@ -1348,7 +1348,7 @@ dependencies = [
 
 [[package]]
 name = "pr-admin"
-version = "0.0.0"
+version = "0.2.0-alpha.1"
 dependencies = [
  "pr-crypto",
  "pr-mock-server",
@@ -1359,7 +1359,7 @@ dependencies = [
 
 [[package]]
 name = "pr-api-contract"
-version = "0.0.0"
+version = "0.2.0-alpha.1"
 dependencies = [
  "bytes",
  "http",
@@ -1372,7 +1372,7 @@ dependencies = [
 
 [[package]]
 name = "pr-cli"
-version = "0.0.0"
+version = "0.2.0-alpha.1"
 dependencies = [
  "pr-client",
  "pr-crypto",
@@ -1388,7 +1388,7 @@ dependencies = [
 
 [[package]]
 name = "pr-client"
-version = "0.0.0"
+version = "0.2.0-alpha.1"
 dependencies = [
  "js-sys",
  "pr-account",
@@ -1413,7 +1413,7 @@ dependencies = [
 
 [[package]]
 name = "pr-crypto"
-version = "0.0.0"
+version = "0.2.0-alpha.1"
 dependencies = [
  "argon2",
  "chacha20poly1305",
@@ -1444,7 +1444,7 @@ dependencies = [
 
 [[package]]
 name = "pr-crypto-kat"
-version = "0.0.0"
+version = "0.2.0-alpha.1"
 dependencies = [
  "chacha20poly1305",
  "hex",
@@ -1458,7 +1458,7 @@ dependencies = [
 
 [[package]]
 name = "pr-crypto-kdf-wasm"
-version = "0.0.0"
+version = "0.2.0-alpha.1"
 dependencies = [
  "pr-crypto",
  "wasm-bindgen",
@@ -1467,11 +1467,11 @@ dependencies = [
 
 [[package]]
 name = "pr-evil-server"
-version = "0.0.0"
+version = "0.2.0-alpha.1"
 
 [[package]]
 name = "pr-format"
-version = "0.0.0"
+version = "0.2.0-alpha.1"
 dependencies = [
  "minicbor",
  "proptest",
@@ -1480,7 +1480,7 @@ dependencies = [
 
 [[package]]
 name = "pr-gen"
-version = "0.0.0"
+version = "0.2.0-alpha.1"
 dependencies = [
  "pr-crypto",
  "zeroize",
@@ -1488,7 +1488,7 @@ dependencies = [
 
 [[package]]
 name = "pr-i18n"
-version = "0.0.0"
+version = "0.2.0-alpha.1"
 dependencies = [
  "fluent-bundle",
  "fluent-syntax",
@@ -1498,7 +1498,7 @@ dependencies = [
 
 [[package]]
 name = "pr-import"
-version = "0.0.0"
+version = "0.2.0-alpha.1"
 dependencies = [
  "aes",
  "argon2",
@@ -1514,14 +1514,14 @@ dependencies = [
 
 [[package]]
 name = "pr-match"
-version = "0.0.0"
+version = "0.2.0-alpha.1"
 dependencies = [
  "regex",
 ]
 
 [[package]]
 name = "pr-mock-server"
-version = "0.0.0"
+version = "0.2.0-alpha.1"
 dependencies = [
  "axum",
  "bytes",
@@ -1535,7 +1535,7 @@ dependencies = [
 
 [[package]]
 name = "pr-server"
-version = "0.0.0"
+version = "0.2.0-alpha.1"
 dependencies = [
  "pr-account",
  "pr-crypto",
@@ -1549,7 +1549,7 @@ dependencies = [
 
 [[package]]
 name = "pr-sigil"
-version = "0.0.0"
+version = "0.2.0-alpha.1"
 dependencies = [
  "sha2",
  "unicode-properties",
@@ -1557,7 +1557,7 @@ dependencies = [
 
 [[package]]
 name = "pr-store"
-version = "0.0.0"
+version = "0.2.0-alpha.1"
 dependencies = [
  "js-sys",
  "proptest",
@@ -1569,7 +1569,7 @@ dependencies = [
 
 [[package]]
 name = "pr-store-browser"
-version = "0.0.0"
+version = "0.2.0-alpha.1"
 dependencies = [
  "js-sys",
  "pr-store",
@@ -1580,7 +1580,7 @@ dependencies = [
 
 [[package]]
 name = "pr-sync"
-version = "0.0.0"
+version = "0.2.0-alpha.1"
 dependencies = [
  "bytes",
  "http",
@@ -1599,11 +1599,11 @@ dependencies = [
 
 [[package]]
 name = "pr-test-dit"
-version = "0.0.0"
+version = "0.2.0-alpha.1"
 
 [[package]]
 name = "pr-totp"
-version = "0.0.0"
+version = "0.2.0-alpha.1"
 dependencies = [
  "sha2",
  "zeroize",
@@ -1611,7 +1611,7 @@ dependencies = [
 
 [[package]]
 name = "pr-vault"
-version = "0.0.0"
+version = "0.2.0-alpha.1"
 dependencies = [
  "pr-crypto",
  "pr-format",
@@ -1623,7 +1623,7 @@ dependencies = [
 
 [[package]]
 name = "pr-vectors"
-version = "0.0.0"
+version = "0.2.0-alpha.1"
 dependencies = [
  "pr-format",
  "pr-sigil",
@@ -1632,7 +1632,7 @@ dependencies = [
 
 [[package]]
 name = "pr-wasm"
-version = "0.0.0"
+version = "0.2.0-alpha.1"
 dependencies = [
  "js-sys",
  "pr-client",

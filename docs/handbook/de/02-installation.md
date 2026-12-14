@@ -1,8 +1,10 @@
 # 2. Installation
 
-Für PassReach 0.1.0-alpha.1 gibt es **keine fertigen Programme und keine
-Pakete**. Du baust es aus dem Quellcode. Signierte, reproduzierbare Releases
-sind geplant (siehe [Roadmap](../../../ROADMAP.md)).
+Für PassReach 0.2.0-alpha.1 gibt es **noch keine veröffentlichten Programme
+und keine Pakete**. Du baust es aus dem Quellcode. Die Release-Kette, die
+Archive für macOS arm64 und Linux x86_64 und die Store-Pakete der Erweiterung
+vorbereitet, gibt es schon ([Release-Archive](#release-archive-vorbereitet-nicht-veröffentlicht));
+signierte Releases sind geplant (siehe [Roadmap](../../../ROADMAP.md)).
 
 > Benutze nur Testdaten. Siehe die [Warnung zur Alpha](index.md).
 
@@ -15,8 +17,29 @@ sind geplant (siehe [Roadmap](../../../ROADMAP.md)).
 | Browser-Erweiterung „PassReach (alpha)“ | `apps/extension` + `crates/pr-wasm` | die Erweiterung für Chromium-basierte Browser und Firefox |
 | `passreach-admin` | `crates/pr-admin` | Admin-Werkzeug; in der Alpha gibt es nur seine Version aus (geplant) |
 
-Die Programme der Alpha melden die Version `0.0.0` (`passreach version` gibt
-`passreach 0.0.0` aus); das Release selbst heißt 0.1.0-alpha.1.
+Die Programme melden die Release-Version (`passreach version` gibt
+`passreach 0.2.0-alpha.1` aus). Die Erweiterung zeigt in Chromium
+`0.2.0-alpha.1` und in Firefox `0.2.0.1`, weil Firefox nur Zahlen mit Punkten
+erlaubt.
+
+## Release-Archive (vorbereitet, nicht veröffentlicht)
+
+Wer das Projekt betreut, kann dieselben Archive bauen, die ein Release enthalten wird:
+
+```sh
+just release-native     # dist/passreach-0.2.0-alpha.1-macos-arm64.tar.gz (auf einem Mac)
+just ext-package        # dist/release/: Zips für Chromium und Firefox, Quell-Zip, Notizen, SHA256SUMS
+```
+
+Jedes native Archiv enthält `passreachd`, `passreach`, `passreach-admin`, die
+Man-Page und die Shell-Vervollständigungen. Prüfe es mit
+`shasum -a 256 -c passreach-0.2.0-alpha.1-macos-arm64.tar.gz.sha256`, entpacke
+es mit `tar xzf …` und lege die Programme in deinen `PATH`. Die Zips der
+Erweiterung lädst du wie die Build-Ausgabe unten (Chromium: entpacken, dann
+„Entpackte Erweiterung laden“; Firefox: `about:debugging`, „Temporäres Add-on
+laden“, Zip auswählen). Einzelheiten, die Abbildung der Version und die
+Schritte zum Signieren stehen in [`docs/release.md`](../../release.md)
+(Englisch).
 
 ## Voraussetzungen
 
