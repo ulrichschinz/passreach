@@ -10,9 +10,9 @@ SPDX-License-Identifier: CC-BY-4.0
 <h1 align="center">PassReach</h1>
 
 <p align="center">
-  Ein quelloffener, selbst gehosteter Passwortmanager, dessen Tresor
-  verschlossen und manipulationserkennend bleibt, sogar gegenüber deinem
-  eigenen Server.
+  Ein quelloffener, selbst gehosteter Passwortmanager, der so entworfen ist,
+  dass dein Tresor verschlossen und manipulationserkennend bleibt, sogar
+  gegenüber deinem eigenen Server.
 </p>
 
 <p align="center">
@@ -29,9 +29,10 @@ verschlüsselt, bevor es sie verlässt. Der Server speichert Chiffrat, signierte
 Ketten und gepolsterte Größen. Die Clients sind so entworfen, dass sie einen
 Server erkennen, der Daten ändert, vertauscht, einschleust, löscht oder
 zurückrollt oder Schlüssel und Geräte unterschiebt. Langlebige Geheimnisse
-sind hybrid post-quantensicher geschützt (ML-KEM-1024 und ML-DSA-87, jeweils
-kombiniert mit P-384): Was heute mitgeschnitten wird, öffnet morgen auch kein
-Quantencomputer. Du benutzt PassReach über eine Browser-Erweiterung für
+sollen hybrid post-quantensicher geschützt sein (ML-KEM-1024 und ML-DSA-87,
+jeweils kombiniert mit P-384), damit mitgeschnittene Daten auch gegenüber
+einem künftigen Quantencomputer verschlossen bleiben; die Alpha hat noch kein
+TLS. Du benutzt PassReach über eine Browser-Erweiterung für
 Chromium und Firefox und über einen Kommandozeilen-Client.
 
 > [!WARNING]
@@ -68,8 +69,9 @@ Chromium und Firefox und über einen Kommandozeilen-Client.
   SQLite-Datei. Kein Cloud-Dienst, keine Telemetrie.
 - **Hybride Post-Quanten-Kryptografie.** Schlüssel werden mit HPKE über den
   hybriden KEM ML-KEM-1024 + ECDH P-384 an Geräte versiegelt; Signaturen sind
-  zusammengesetzt aus ML-DSA-87 + ECDSA P-384 (RFC 10073). Ein Verfahren
-  bleibt sicher, solange eine seiner beiden Hälften hält.
+  zusammengesetzt aus ML-DSA-87 + ECDSA P-384 (RFC 10073). Der Entwurf soll
+  sicher bleiben, solange eine der beiden Hälften hält; die zusammengesetzten
+  Konstruktionen sind noch nicht extern geprüft.
 - **Manipulationserkennender Tresor, sogar gegenüber dem eigenen Server.**
   Konto, Geräte und Tresoränderungen bilden signierte Ketten, die die Clients
   prüfen, und der Server signiert seine Antworten. Das Entwurfsziel: Ein
@@ -123,6 +125,7 @@ cargo build --release -p pr-server -p pr-cli   # baut passreachd und passreach
 ```
 
 Verwende Release-Builds: Argon2id mit 256 MiB ist im Debug-Build sehr langsam.
+Die Alpha-Programme melden noch Version 0.0.0; das Release heißt 0.1.0-alpha.1.
 
 ### 2. Server starten
 
@@ -137,8 +140,8 @@ ihn.
 
 - Er lauscht nur auf `127.0.0.1`; `--port N` ändert den Port.
 - `--no-rate-limits` ist in der Alpha nötig, weil sich jeder einzelne
-  CLI-Befehl neu anmeldet und dich das Standardlimit (10 Anmeldungen pro
-  Minute) sonst aussperrt. Das ist nur für lokale Tests gedacht.
+  CLI-Befehl neu anmeldet und dich das Standardlimit (10 Anmeldeanfragen pro
+  Minute, also etwa fünf CLI-Befehle) sonst aussperrt. Das ist nur für lokale Tests gedacht.
 - Verwende `--test-control` niemals mit echten Daten.
 
 ### 3. Konto mit der CLI anlegen
@@ -329,7 +332,7 @@ vollständigen Texte liegen in [`LICENSES/`](LICENSES/).
 |---|---|
 | Server: `crates/pr-server` (`passreachd`), `crates/pr-admin` | [AGPL-3.0-or-later](LICENSES/AGPL-3.0-or-later.txt) |
 | Kern-Crates (`pr-crypto`, `pr-format`, `pr-account`, `pr-vault`, `pr-sync`, `pr-store`, `pr-client`, `pr-sigil`, `pr-i18n`, `pr-wasm`, `pr-gen`, `pr-import`, `pr-match`, `pr-totp`), die CLI `pr-cli`, die Browser-Erweiterung `apps/extension`, `design/`, `i18n/`, `tools/`, `tests/`, Spike-Code | [MPL-2.0](LICENSES/MPL-2.0.txt) |
-| Spezifikation und Dokumentation: `spec/`, `docs/`, `README.md`, `README.de.md`, `CONTRIBUTING.md`, `SECURITY.md`, Markdown in `spikes/` | [CC-BY-4.0](LICENSES/CC-BY-4.0.txt) |
+| Spezifikation und Dokumentation: `spec/`, `docs/`, `README.md`, `README.de.md`, `CONTRIBUTING.md`, `SECURITY.md`, `GOVERNANCE.md`, `ROADMAP.md`, `CHANGELOG.md`, `.github/pull_request_template.md`, Markdown in `spikes/` | [CC-BY-4.0](LICENSES/CC-BY-4.0.txt) |
 | `CODE_OF_CONDUCT.md` (Contributor Covenant 2.1) | [CC-BY-4.0](LICENSES/CC-BY-4.0.txt) |
 | Mitgelieferte Schriften Atkinson Hyperlegible Next, Atkinson Hyperlegible Mono, Fraunces (`design/fonts/`) | [OFL-1.1](LICENSES/OFL-1.1.txt) |
 | Phosphor-Icons-Sprite (`design/icons/sprite.svg`) | [MIT](LICENSES/MIT.txt) |
@@ -338,7 +341,8 @@ vollständigen Texte liegen in [`LICENSES/`](LICENSES/).
 | Testvektoren Dritter: IETF-RFCs und -Drafts | [IETF Trust Legal Provisions](LICENSES/LicenseRef-IETF-Trust-Legal-Provisions.txt) |
 
 Dateien ohne Kommentarsyntax (JSON, Lock-Dateien, Bilder, WASM) stehen
-standardmäßig unter MPL-2.0, in den Server-Crates unter AGPL-3.0-or-later.
+standardmäßig unter MPL-2.0, in den Server-Crates unter AGPL-3.0-or-later und
+in `docs/` und `spec/` unter CC-BY-4.0.
 Maßgeblich ist `REUSE.toml`; weicht diese Tabelle davon ab, gilt
 `REUSE.toml`. `reuse lint` (oder `just reuse`) prüft das.
 

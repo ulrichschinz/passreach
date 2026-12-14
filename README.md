@@ -5,8 +5,8 @@
 <h1 align="center">PassReach</h1>
 
 <p align="center">
-  An open-source, self-hosted password manager whose vault stays closed and
-  tamper-evident, even against your own server.
+  An open-source, self-hosted password manager, designed so that your vault
+  stays closed and tamper-evident, even against your own server.
 </p>
 
 <p align="center">
@@ -22,9 +22,10 @@ themselves and still not have to trust it. Everything is encrypted on your
 devices before it leaves them; the server stores ciphertext, signed chains and
 padded sizes, and the clients are designed to detect a server that changes,
 swaps, injects, deletes or rolls back data, or slips in keys or devices.
-Long-lived secrets are protected by hybrid post-quantum cryptography
-(ML-KEM-1024 and ML-DSA-87, each combined with P-384), so traffic recorded
-today does not open with a quantum computer tomorrow. You use it from a
+Long-lived secrets are designed to be protected by hybrid post-quantum
+cryptography (ML-KEM-1024 and ML-DSA-87, each combined with P-384), so that
+recorded data stays closed even against a future quantum computer; the alpha
+has no TLS yet. You use it from a
 browser extension for Chromium and Firefox and from a command-line client.
 
 > [!WARNING]
@@ -59,8 +60,9 @@ browser extension for Chromium and Firefox and from a command-line client.
   No cloud service, no telemetry.
 - **Post-quantum hybrid cryptography.** Keys are sealed to devices with HPKE
   over the hybrid KEM ML-KEM-1024 + ECDH P-384; signatures are composite
-  ML-DSA-87 + ECDSA P-384 (RFC 10073). A scheme stays secure as long as one of
-  its two halves holds.
+  ML-DSA-87 + ECDSA P-384 (RFC 10073). The design aims to stay secure as long
+  as one of the two halves holds; the composite constructions have not been
+  externally reviewed yet.
 - **Tamper-evident vault, even against your own server.** Accounts, devices
   and vault changes form signed chains that clients verify, and the server
   signs its responses. The design goal is that a malicious or compromised
@@ -110,6 +112,7 @@ cargo build --release -p pr-server -p pr-cli   # builds passreachd and passreach
 ```
 
 Use release builds: Argon2id with 256 MiB is very slow in a debug build.
+The alpha binaries still report version 0.0.0; the release is 0.1.0-alpha.1.
 
 ### 2. Start the server
 
@@ -123,8 +126,8 @@ creates exactly one account. Leave it running; Ctrl-C stops it.
 
 - It listens on `127.0.0.1` only; `--port N` changes the port.
 - `--no-rate-limits` is needed in the alpha because every one-shot CLI command
-  signs in again, and the default limit (10 sign-ins per minute) would lock you
-  out. It is meant for local testing only.
+  signs in again, and the default limit (10 sign-in requests per minute, which
+  is about five CLI commands) would lock you out. It is meant for local testing only.
 - Never use `--test-control` with real data.
 
 ### 3. Create an account with the CLI
@@ -307,7 +310,7 @@ full texts are in [`LICENSES/`](LICENSES/).
 |---|---|
 | Server: `crates/pr-server` (`passreachd`), `crates/pr-admin` | [AGPL-3.0-or-later](LICENSES/AGPL-3.0-or-later.txt) |
 | Core crates (`pr-crypto`, `pr-format`, `pr-account`, `pr-vault`, `pr-sync`, `pr-store`, `pr-client`, `pr-sigil`, `pr-i18n`, `pr-wasm`, `pr-gen`, `pr-import`, `pr-match`, `pr-totp`), the CLI `pr-cli`, the browser extension `apps/extension`, `design/`, `i18n/`, `tools/`, `tests/`, spike code | [MPL-2.0](LICENSES/MPL-2.0.txt) |
-| Specification and documentation: `spec/`, `docs/`, `README.md`, `README.de.md`, `CONTRIBUTING.md`, `SECURITY.md`, Markdown in `spikes/` | [CC-BY-4.0](LICENSES/CC-BY-4.0.txt) |
+| Specification and documentation: `spec/`, `docs/`, `README.md`, `README.de.md`, `CONTRIBUTING.md`, `SECURITY.md`, `GOVERNANCE.md`, `ROADMAP.md`, `CHANGELOG.md`, `.github/pull_request_template.md`, Markdown in `spikes/` | [CC-BY-4.0](LICENSES/CC-BY-4.0.txt) |
 | `CODE_OF_CONDUCT.md` (Contributor Covenant 2.1) | [CC-BY-4.0](LICENSES/CC-BY-4.0.txt) |
 | Bundled fonts Atkinson Hyperlegible Next, Atkinson Hyperlegible Mono, Fraunces (`design/fonts/`) | [OFL-1.1](LICENSES/OFL-1.1.txt) |
 | Phosphor Icons sprite (`design/icons/sprite.svg`) | [MIT](LICENSES/MIT.txt) |
@@ -316,7 +319,8 @@ full texts are in [`LICENSES/`](LICENSES/).
 | Third-party test vectors: IETF RFCs and drafts | [IETF Trust Legal Provisions](LICENSES/LicenseRef-IETF-Trust-Legal-Provisions.txt) |
 
 Files without a comment syntax (JSON, lock files, images, WASM) default to
-MPL-2.0, or AGPL-3.0-or-later inside the server crates. `REUSE.toml` is the
+MPL-2.0, AGPL-3.0-or-later inside the server crates, and CC-BY-4.0 inside
+`docs/` and `spec/`. `REUSE.toml` is the
 authoritative source; where this table and `REUSE.toml` differ, `REUSE.toml`
 wins. `reuse lint` (or `just reuse`) checks it.
 
