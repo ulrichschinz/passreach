@@ -1452,6 +1452,7 @@ dependencies = [
  "pr-crypto",
  "pr-format",
  "pr-mock-server",
+ "pr-vault",
  "rusqlite",
  "tokio",
 ]
