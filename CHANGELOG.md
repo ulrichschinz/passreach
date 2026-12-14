@@ -40,6 +40,13 @@ Feature hour 2026-12-14 evening (details and open points in docs/STATUS.md):
 - `passreach-admin` (invitations, accounts, server info, backup),
   `deploy/install.sh` with systemd credentials, Tailscale serve notes; the native
   client speaks TLS (http only to loopback).
+- Extension export of encrypted PRX1 files, with the key derived in the
+  isolated KDF instance (`pr-import` `seal_derived` / `open_derived`).
+- Extension device pairing: "Add a device" in the device list (one-time link,
+  safety number, master password to confirm) and "Join with a pairing code"
+  in setup.
+- The last successful sync time is kept across restarts, and sync reports the
+  number of merge conflicts it added (was always 0).
 
 - The extension runs Argon2id in a fresh WebAssembly instance per derivation,
   zeroed and discarded afterwards (Chromium: in the service worker; Firefox: in
