@@ -166,7 +166,8 @@ tombstone rule (§6.1), which uses the time inside the signed commit.
   and its AAD header share it (`PwEnvelope`/`PwEnvelopeHeader`, `KeyEnvelope`/
   `KeyEnvelopeHeader`, `RecoveryEnvelope`/`RecoveryEnvelopeHeader`, `LocalSealed`/
   `LocalSealedHeader`, `PinSlot`/`PinSlotHeader`, `PrfSlot`/`PrfSlotHeader`); the header
-  is the container without its last element, so the two differ in length and are never
+  is the container without its last element (`PinSlotHeader`: without its last two,
+  `failures` and `sealed_urk`, SCR-06), so the two differ in length and are never
   accepted in each other's place by a closed schema. All other struct types are unique.
 - A **signed object** is `[#6.24(bstr .cbor Content), signature …]`. The signature is
   computed over exactly the embedded bytes. Receivers MUST keep the embedded bytes as
@@ -420,8 +421,10 @@ symmetrically (no `seal_to`).
 32 random bytes created on the first device. Stored on every paired device and in the
 emergency kit; never sent to the server. On a device it cannot be sealed under the URK
 (it is needed to obtain the URK); it is kept in the platform's secure slot
-(`Platform.secure_slot_put`, OS keychain or extension storage), PROVISIONAL (F-03g). Text
-form: §9.3.
+(`Platform.secure_slot_put`): the OS keychain where available (native); in the extension
+`storage.local`, **without platform protection** (F-03g, SCR-06, applied by SCR-08): it is
+readable from the profile on disk. No WebExtension API reaches the OS keychain, and every
+persistent extension store is a file in the profile. Text form: §9.3.
 
 ---
 
@@ -1079,7 +1082,7 @@ fix rounds 2 to 4, `spec/api.md` §1.6). The source is the peer address; behind 
 
 ---
 
-## 11. Local storage and unlock — PROVISIONAL (F-03g, F-03i)
+## 11. Local storage and unlock (F-03g, ADR 0310; PRF slot PROVISIONAL, F-03i)
 
 ### 11.1 Device keys and local index
 - Local stores are keyed by `account_id` (multi-account later without migration). Tables:
@@ -1093,16 +1096,54 @@ fix rounds 2 to 4, `spec/api.md` §1.6). The source is the peer address; behind 
   target for 10 000 items is missed is it persisted (plaintext ≤ 64 MiB; larger indexes
   are rebuilt instead) as `LocalSealed` with purpose `local-index` and `K = HKDF(ikm = URK, info = "passreach/v1/local-index", L = 32)`.
 
-### 11.2 PIN slot (extension)
+### 11.2 PIN slot (extension) — SCR-06, applied by SCR-08
+**Offered or not: owner decision pending (SCR-08).** Until the owner decides, the
+extension does **not** offer PIN unlock: a memory image of a device that is locked with a
+PIN slot allows offline guessing (below), and no browser extension has hardware-limited
+PIN attempts, so the extension PIN would be a deviation from goal Z8 (`docs/02`; SCR-06
+open point 2). Unlock in the extension is then by master password only. **If the owner
+allows it**, the PIN is **at least 8 digits or a passphrase of at least 4 words**; the
+earlier "6 digits or one word" is not allowed (one word from a 10⁵-word list is weaker
+than 6 digits). The format below is fixed either way, so that E-08 does not wait for the
+decision.
 ```
-PinSlot = [suite, "pin-slot", account_id, kdf, salt, sealed_urk]
-K_pin   = HKDF(ikm = Argon2id(UTF-8(NFKC(PIN)), salt, kdf), info = "passreach/v1/pin-unlock", L = 32)
-sealed_urk = aead_seal(K_pin, aad = enc(PinSlotHeader), URK)     # header = slot without sealed_urk
+PinSlot   = [suite, "pin-slot", account_id, kdf, salt, holder, pepper_id, failures, sealed_urk]
+holder    = 0 (none: Firefox, Chrome keepalive fallback) / 1 (Chrome offscreen document)
+pepper_id = bstr (16) if holder = 1, else null
+pepper    = 32 random bytes, created in and never leaving the holder (holder = 1 only)
+K_pin     = HKDF(ikm = Argon2id(UTF-8(NFKC(PIN)), salt, kdf),
+                 salt = pepper if holder = 1, else empty,
+                 info = "passreach/v1/pin-unlock", L = 32)
+sealed_urk = aead_seal(K_pin, aad = enc(PinSlotHeader), URK)
+             # header = slot without failures and sealed_urk
 ```
-`kdf` is Argon2id with m = 64 MiB, t ≥ 3, p = 1. PIN: at least 6 digits or one word. The
-slot lives **only** in `storage.session`; 5 failed attempts delete it. Valid until browser
-restart or update. It protects against access at the running browser, not against memory
-readout (non-goal N1).
+Because the header is the associated data, a rewritten `holder`, `pepper_id`, `salt` or
+`kdf` makes the right PIN fail like a wrong one, so no behaviour is chosen by a field the
+decryption did not authenticate.
+
+`kdf` is Argon2id with m = 64 MiB, t ≥ 3, p = 1. Setting or changing a PIN needs the
+master password (§9.4). The slot lives **only** in `storage.session` (memory of the browser
+process; never on disk). With `holder = 1` the HKDF step runs inside the holder: the core
+sends the Argon2id output and receives `K_pin`; the holder counts derivations not
+confirmed as successful and wipes the pepper after 5.
+
+`failures` is written and awaited **before** each attempt; the attempt that reaches 5
+deletes the slot (and wipes the pepper). Only one PIN attempt may be in flight per
+background; a second one is rejected, not queued. `failures` is not integrity-protected:
+any extension page can rewrite `storage.session` (§11.5).
+
+Valid until browser restart, extension update, a full lock, "forget PIN", or 5 failures;
+an idle, sleep or system lock keeps it. It protects against access at the running browser.
+It does not protect against reading the memory of the running, unlocked device (non-goal
+N1), against script in an extension page, or against a memory image of the device while
+the vault is locked with a PIN slot (for example a screen-locked machine; attacker A7,
+goal Z8): the image holds the slot and, in Chrome, also the pepper, which stays in the
+offscreen document's memory after an idle lock. Without a pepper (Firefox, the Chrome
+fallback), or with the pepper taken from such an image, a copy of the slot can be guessed
+offline at Argon2id cost: at 0.1–0.2 s per Argon2id(64 MiB, t = 3) evaluation on one core,
+8 digits take 115–230 core-days for the whole space, a 4-word passphrase from a 7 776-word
+list (3.7 × 10¹⁵ guesses) is out of reach; a rented cluster divides the times by its core
+count.
 
 ### 11.3 Passkey PRF slot (ADR 0109)
 ```
@@ -1113,8 +1154,57 @@ sealed_urk = aead_seal(K_prf, aad = enc(PrfSlotHeader), URK)
 `rp_id` is the server host name. Stored in `storage.local` until the passkey is removed;
 every 14 days the master password is required additionally (local policy).
 
-### 11.4 Lock
-Automatic lock after idle (default 15 min), on system lock and at browser start.
+### 11.4 Lock (SCR-06)
+Automatic lock after idle (**default 15 min**, user setting), on system lock (where the
+platform reports it), on sleep/resume, and at browser start.
+- **Idle.** The extension passes the lock time to `idle.setDetectionInterval` and also
+  polls `idle.queryState(lock time)` on every guard tick, because an idle event can be
+  missed. The API's minimum is 15 s in both browsers; the lock time is the setting, the
+  20 s guard tick only the detection granularity.
+- **Sleep/resume.** A guard tick runs every 20 s while the vault is unlocked (Firefox: the
+  keepalive tick; Chrome: a timer in the worker without API calls, and one in the
+  offscreen holder). The vault locks if the gap since the previous tick exceeds
+  3 × 20 s = 60 s on the wall clock or the monotonic clock, or if the two clocks diverge by
+  more than 10 s (a wall-clock jump also locks, which is the safe direction). The same
+  check runs before every message that uses the key, together with "now − last activity >
+  lock time". In Chrome the holder wipes its share on such a gap, so the next restore fails
+  closed.
+- **Lock events that start the background.** An idle or system-lock event is often the
+  event that starts a stopped background. The background applies such an event only after
+  its restore has finished and serves no message before a pending event is applied, so a
+  restore never outlives the lock it was woken for.
+- **Firefox: no screen-lock signal.** Firefox's `idle` API never reports `locked`; between
+  screen lock and the idle threshold the vault stays unlocked. Accepted by the owner; the
+  Firefox settings text names it.
+- An idle, sleep or system lock keeps the PIN slot; browser start, update, "forget PIN" and
+  5 PIN failures remove it.
+
+### 11.5 Session key holding in the extension (SCR-06, ADR 0310)
+The URK lives in the core's (WASM) memory in the background. Both backgrounds stop after
+30 s without events.
+- **Chrome (service worker).** At every unlock: `B = random(32)`, `hold_id = random(16)`,
+  `A = URK ⊕ B`, `check = HKDF(ikm = URK, info = "passreach/v1/hold-check", L = 32)`.
+  `A ‖ hold_id ‖ check` (and the offscreen document's id) go to `storage.session`;
+  `B ‖ hold_id` go to the offscreen document's memory, over a `Client.postMessage` +
+  `MessagePort` channel only. The worker accepts a holder only if it is the single
+  top-level window client with the offscreen URL and `runtime.getContexts` lists exactly
+  one `OFFSCREEN_DOCUMENT`; anything else fails closed. A restore is accepted only with
+  matching `hold_id`, offscreen document id and `check` (constant-time); a missing document
+  id counts as a mismatch; otherwise A and B are deleted and the vault is locked. Store
+  fallback: the Firefox design.
+- **Firefox (event page).** The URK exists only in the event page's memory; while the vault
+  is unlocked the background makes one extension API call every 20 s (keepalive), stopped
+  by every lock. If the page dies anyway, the vault is locked.
+- **Nothing key-related is written to the profile** by this design in either browser. Not
+  covered: OS swap and hibernation files and crash dumps; in Firefox the extension process
+  holds the whole URK while unlocked, in Chrome each of two processes holds one share.
+- **Script in an extension page** is outside this protection: it shares the origin, can
+  read and write `storage.session` (share A, the PIN slot and its counter), reaches the
+  event page (Firefox) and the offscreen document (Chrome) as same-origin windows, and can
+  read the PIN as the user types it. Hardening the holder or background realm does not
+  help (such script can make a fresh holder or background start and change its realm
+  before any PassReach code runs there). Extension pages therefore never run
+  page-influenced script (E-01).
 
 ---
 
@@ -1270,7 +1360,7 @@ Vault/account states: **Ok**, **ServerUntrusted**, **ServerBehind**, **Restoring
 | `seal_to`, `SealedTo`, `SealInfo`, KEM key sizes, `RekeyGrant` authentication | F-03c | 0303, 0111 |
 | `aead_seal`, `AeadSealed` and all AAD structures | F-03e | 0305, 0103 |
 | CBOR library behaviour (determinism) | F-03f | — |
-| Local storage, PIN and PRF slots | F-03g, F-03i | 0109 |
+| PRF slot (PIN slot and key holding decided by F-03g, ADR 0310, SCR-06; whether the extension offers PIN unlock is an owner decision, §11.2) | F-03i | 0109 |
 | Recovery envelope, recovery login (identity enrolment), recovery endpoints, recovery-code text form | R-01 | 0111, 0116 |
 | Rotation rules that depend on grants (`RekeyGrant`, mandatory new ASK) | F-03c | 0111, 0113 |
 | Chain-signature placeholders in the vectors | F-03b real vectors | 0117 |

@@ -1,6 +1,7 @@
 ; SPDX-License-Identifier: CC-BY-4.0
 ; PassReach protocol v1 (DRAFT, suite 0) - local storage formats.
-; PROVISIONAL (F-03g, F-03i): key holding in the extension is decided by spikes.
+; Key holding in the extension: F-03g (ADR 0310, SCR-06, applied by SCR-08);
+; PrfSlot stays PROVISIONAL (F-03i, owner decision pending).
 ; Never sent to the server. Closed schemas.
 
 local-purpose = "device-keys" / "local-index" / "rekey-pending"
@@ -19,20 +20,31 @@ LocalSealed = [
 ; Plaintext for purpose "device-keys" (sealed under HKDF(URK, "passreach/v1/device-keys")).
 DeviceKeys = [suite, "device-keys", device-id, dk_sig_priv: sig-priv, dk_kem_priv: kem-priv]
 
+; Who holds the pepper of the PIN slot (protocol.md 11.2, SCR-06, SCR-08):
+; 0 = no holder (Firefox, Chrome keepalive fallback), no pepper;
+; 1 = Chrome offscreen document, which keeps a 32-byte pepper named by pepper_id.
+pin-holder = (holder: 0, pepper_id: nil // holder: 1, pepper_id: bstr .size 16)
+
+; AAD of the PIN slot: the slot without failures and sealed_urk, so a rewritten
+; holder, pepper_id, salt or kdf makes the right PIN fail like a wrong one.
 PinSlotHeader = [
   suite, "pin-slot",
   account-id,
   kdf: KdfParams,
   salt: bstr .size 32,
+  pin-holder,
 ]
 
-; URK under Argon2id(PIN); lives in storage.session only.
+; URK under Argon2id(PIN) (and the holder's pepper); lives in storage.session only.
+; failures is written and awaited before each attempt and is not authenticated.
 PinSlot = [
   suite, "pin-slot",
   account-id,
   kdf: KdfParams,
   salt: bstr .size 32,
-  sealed_urk: sealed-key,          ; key = HKDF(Argon2id(PIN, salt), "passreach/v1/pin-unlock")
+  pin-holder,
+  failures: uint .le 5,
+  sealed_urk: sealed-key,          ; key = HKDF(Argon2id(PIN, salt), salt = pepper or empty, "passreach/v1/pin-unlock")
 ]
 
 ; URK under a WebAuthn PRF output (extension unlock with a passkey, protocol.md 11.3).

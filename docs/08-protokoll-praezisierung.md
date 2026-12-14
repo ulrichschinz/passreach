@@ -299,7 +299,7 @@ Rate-Limits (Standard, konfigurierbar): unauthentifiziert 30/min je Quelle, ausg
 
 `aead/enc` · `aead/commit` · `pw-root` · `unlock` · `server-auth` · `account-vault` · `chain` · `commit` · `auth` · `sas` · `pairing-id` · `pairing/mac` · `identity` · `seal/pairing` · `seal/rekey` · `seal/vault-key` · `seal/recovery` · `server-response` · `sigil` · `home-seal` · `export` · `release` · `pin-unlock` · `local-index`
 
-Ergänzt durch SCR-01 (ADR 0108): `device-keys` · `prf-unlock` · `kit-check` · `member-log` · `vault-grant` · `contact-card`. `seal/recovery` ist ein HKDF-Label für den symmetrischen Recovery-Umschlag, kein `seal_to` (ADR 0111).
+Ergänzt durch SCR-01 (ADR 0108): `device-keys` · `prf-unlock` · `kit-check` · `member-log` · `vault-grant` · `contact-card`. Ergänzt durch SCR-06/SCR-08: `hold-check`. `seal/recovery` ist ein HKDF-Label für den symmetrischen Recovery-Umschlag, kein `seal_to` (ADR 0111).
 
 Jedes Label ist mit `passreach/v1/` präfixiert. Ein neues Label erfordert einen Eintrag in `spec/labels.md`; CI prüft, dass kein Label doppelt vergeben ist.
 
@@ -311,7 +311,9 @@ Jedes Label ist mit `passreach/v1/` präfixiert. Ein neues Label erfordert einen
 |---|---|---|
 | `Store` (async Key-Value mit Transaktionen: Tabellen `meta`, `records`, `commits`, `outbox`, `bases`, `blobs`) | SQLite (`rusqlite`), Datei `~/.local/share/passreach/<account>/store.db` bzw. plattformüblich | IndexedDB über `wasm-bindgen`-Adapter |
 | `Transport` (`request(method, path, headers, body) -> response`, `events() -> Stream`) | `reqwest` + `rustls` ≥ 0.23.48 + `aws-lc-rs`, eigene Vertrauensanker/Pins möglich | `fetch` und `EventSource` des Browsers |
-| `Platform` (`random`, `now`, `secure_slot_get/put/delete`, `argon2_hint`) | OS-Keychain optional | `storage.session` / Offscreen-Anteil (Ergebnis Vorab-Test BX-1) |
+| `Platform` (`random`, `now`, `secure_slot_get/put/delete`, `session_get/put/delete`, `hold_*`, `pepper_*`, `hold_kind`, `argon2_hint`) | OS-Keychain optional; `session_*` = Prozessspeicher; kein `hold_*`/`pepper_*` | `secure_slot_*` = `storage.local` (ASK, `PrfSlot`; ohne Plattformschutz, SCR-06 Nr. 7); `session_*` = `storage.session` (nur Standard-Zugriffsebene); Chrome: `hold_*`/`pepper_*` = Offscreen-Dokument über `Client.postMessage`/`MessagePort`; Firefox: keine (`KeepaliveOnly`) |
+
+**Schlüsselhaltung in der Extension (F-03g, ADR 0310, SCR-06; eingearbeitet durch SCR-08).** Neue Trait-Methoden: `session_get/put/delete(name)` (flüchtig, überlebt Hintergrund-Neustarts), `hold_get/put/delete(name)` (zweite Hälfte außerhalb des Hintergrunds; nur Chrome), `pepper_new() -> id`, `pepper_derive(id, ikm) -> K_pin`, `pepper_confirm()`, `pepper_wipe()` (nur Chrome), `hold_kind() -> Offscreen | KeepaliveOnly | Process`. Der Kern teilt (`B` zufällig, `A = URK ⊕ B`, `hold_id`, `check` mit Label `hold-check`), stellt nur bei passendem `hold_id`, Dokument-ID und `check` wieder her und meldet sonst *gesperrt* (löscht A und B). Bei `KeepaliveOnly` (Firefox, Chrome-Fallback) hält er den URK nur im Speicher; die Plattform ruft während entsperrt alle 20 s eine Extension-API auf. Ein Wächter-Takt (20 s) sperrt bei Lücke > 60 s oder Uhrenabweichung > 10 s (Schlaf). Einzelheiten: `spec/protocol.md` §11.2–§11.5.
 
 Der lokale Suchindex wird beim Entsperren im Speicher aufgebaut und nicht persistiert (10 000 Items in < 300 ms als Ziel; sonst verschlüsselt persistieren unter Label `local-index`, höchstens 64 MiB Klartext; SCR-01).
 
@@ -319,9 +321,9 @@ Der lokale Suchindex wird beim Entsperren im Speicher aufgebaut und nicht persis
 | Weg | Mechanik | Gilt bis |
 |---|---|---|
 | Master-Passwort | Argon2id → Umschlag → URK | immer möglich |
-| **PIN** (mindestens 6 Ziffern oder ein Wort) | URK liegt mit `aead_seal(Argon2id(PIN, m=64 MiB), …)` **nur in `storage.session`**, nie auf der Platte; 5 Fehlversuche löschen den Eintrag. Schützt vor Zugriff am laufenden Browser, nicht vor jemandem, der den Arbeitsspeicher auslesen kann (das ist Nicht-Ziel N1) | Browser-Neustart oder Update; danach Master-Passwort |
+| **PIN** — **wird in der Extension nicht angeboten, bis der Eigentümer entschieden hat** (SCR-08; Abweichung von Ziel Z8, SCR-06 offener Punkt 2). Falls angeboten: mindestens 8 Ziffern oder eine Passphrase aus mindestens 4 Wörtern; Einrichten und Ändern verlangt das Master-Passwort | URK liegt mit `aead_seal(K_pin, …)` **nur in `storage.session`**, nie auf der Platte; `K_pin = HKDF(Argon2id(PIN, m=64 MiB), salt = Pepper \| leer, "passreach/v1/pin-unlock")`. Chrome: Pepper nur im Offscreen-Dokument; Firefox: ohne Pepper. Fehlversuchszähler im Eintrag, vor jedem Versuch geschrieben; ein Versuch zugleich; 5 Fehlversuche löschen den Eintrag. Schützt vor Zugriff am laufenden Browser; nicht vor Auslesen des Arbeitsspeichers am entsperrten Gerät (N1), nicht vor Skript in einer Extension-Seite und nicht vor einem Speicherabbild des Geräts, solange der Tresor mit PIN-Eintrag gesperrt ist (etwa bei Bildschirmsperre; A7, Ziel Z8): Das Abbild enthält den Eintrag und in Chrome auch den Pepper; die PIN ist dann offline zu raten (8 Ziffern: ≈ 115–230 Kern-Tage) | Browser-Neustart, Update, volle Sperre, „PIN vergessen“ oder 5 Fehlversuche; danach Master-Passwort |
 | **Passkey/Touch ID (PRF)** | WebAuthn-PRF mit Server-Hostname als RP-ID; `HKDF(PRF-Ausgabe, "passreach/v1/prf-unlock")` wrappt den URK in einer `PrfSlot`-Struktur in `storage.local` (SCR-01, ADR 0109) | bis zum Entfernen des Passkeys; alle 14 Tage zusätzlich Master-Passwort |
-| Automatisch gesperrt | nach Leerlauf (Standard 15 min), bei Systemsperre, beim Browser-Start | — |
+| Automatisch gesperrt | nach Leerlauf (Standard 15 min; Erkennung über `idle`-API, Mindestwert 15 s), bei Systemsperre (Firefox meldet sie nicht: Lücke bis zur Leerlaufschwelle), nach Ruhezustand (Wächter-Takt), beim Browser-Start | — |
 
 ## 11. Notfallkit
 Erzeugt als **druckbare HTML-Seite** (Extension: eigener Tab mit Druckdialog; CLI: Datei `passreach-notfallkit.html` und Textausgabe). Keine PDF-Bibliothek. Inhalt: Server-Adressen, Server-Fingerprint, Account-ID, Account Secret Key (als QR und in 13 Vierergruppen Base32 mit Prüfsumme), Genesis-Hash, Linien zum handschriftlichen Eintragen des Master-Passworts, Kurzanleitung. Die Datei wird nie automatisch gespeichert; der Nutzer bestätigt „gedruckt/sicher verwahrt“.

@@ -988,14 +988,29 @@ add("DeviceKeys", "local", [("basic", "seeds of DK_sig and DK_kem", DEVICE_KEYS)
     ("no-device-id", "device_id is null", "cddl", put(DEVICE_KEYS, [2], None)),
 ], provisional=PROV_LOCAL)
 PIN_KDF = ["argon2id-v13", 65536, 3, 1]
-PIN_HEADER = [0, "pin-slot", AID, PIN_KDF, R("pin-salt", 32)]
-PIN_SLOT = PIN_HEADER + [aead("pin", 48)]
-add("PinSlotHeader", "local", [("basic", "AAD of the PIN slot", PIN_HEADER)], [
+PIN_HEADER = [0, "pin-slot", AID, PIN_KDF, R("pin-salt", 32), 0, None]
+PIN_HEADER_CHROME = [0, "pin-slot", AID, PIN_KDF, R("pin-salt", 32), 1, R("pepper-id", 16)]
+PIN_SLOT = PIN_HEADER + [0, aead("pin", 48)]
+PIN_SLOT_CHROME = PIN_HEADER_CHROME + [2, aead("pin-chrome", 48)]
+add("PinSlotHeader", "local", [("basic", "AAD of the PIN slot without a pepper holder (Firefox)", PIN_HEADER),
+                               ("chrome-holder", "AAD of a PIN slot whose pepper is held by the Chrome offscreen "
+                                "document (SCR-06)", PIN_HEADER_CHROME)], [
     ("weak-kdf", "Argon2id memory below 64 MiB", "cddl", put(PIN_HEADER, [3, 1], 8192)),
+    ("pepper-without-holder", "holder 0 (no holder) but a pepper_id", "cddl", put(PIN_HEADER, [6], R("pepper-id", 16))),
+    ("holder-without-pepper", "holder 1 (offscreen document) without a pepper_id", "cddl",
+     put(PIN_HEADER_CHROME, [6], None)),
 ], provisional=PROV_LOCAL)
-add("PinSlot", "local", [("basic", "URK sealed under Argon2id(PIN)", PIN_SLOT)], [
+add("PinSlot", "local", [("basic", "URK sealed under Argon2id(PIN), no pepper holder (Firefox), no failures yet",
+                          PIN_SLOT),
+                         ("chrome-holder", "URK sealed under Argon2id(PIN) and the offscreen holder's pepper, two "
+                          "failed attempts", PIN_SLOT_CHROME)], [
     ("weak-kdf", "Argon2id memory below 64 MiB", "cddl", put(PIN_SLOT, [3, 1], 8192)),
-    ("ct-size", "ciphertext is not 48 bytes", "cddl", put(PIN_SLOT, [5, 2], bytes(32))),
+    ("ct-size", "ciphertext is not 48 bytes", "cddl", put(PIN_SLOT, [8, 2], bytes(32))),
+    ("unknown-holder", "holder 2 is not defined", "cddl", put(PIN_SLOT, [5], 2)),
+    ("short-pepper-id", "pepper_id is 15 bytes", "cddl", put(PIN_SLOT_CHROME, [6], R("pepper-id", 15))),
+    ("failures-above-5", "failures is 6: the attempt that reaches 5 deletes the slot", "cddl", put(PIN_SLOT, [7], 6)),
+    ("no-failures", "the failure counter is missing (slot of the shape before SCR-06)", "cddl",
+     PIN_HEADER + [aead("pin", 48)]),
 ], provisional=PROV_LOCAL)
 REKEY_PENDING = [0, "rekey-pending", AID, 1, key("urk-new"), key("ask-new"), P("key", "ik2-sig-priv", 80),
                  P("key", "ik2-kem-priv", 32), R("rekey-request", 600), T0]

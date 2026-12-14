@@ -5,8 +5,9 @@
 //! PROVISIONAL). Never sent to the server.
 
 use crate::account::KdfParams;
-use crate::codec::{Bytes, SecretBytes, SecretBytesIn, TextLen, U32};
+use crate::codec::{Bytes, SecretBytes, SecretBytesIn, TextLen, U32, UintIn};
 use crate::common::{Hash32, Id16, KemPriv, Key32, SealedKey, SealedLocal, SigPriv};
+use crate::error::DecodeError;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -65,7 +66,31 @@ closed_array! {
         pub kdf: KdfParams,
         /// Salt.
         pub salt: Hash32,
+        /// Pepper holder: 0 none (Firefox, Chrome fallback), 1 the Chrome
+        /// offscreen document (SCR-06).
+        pub holder: u64 as UintIn<0, 1>,
+        /// Id of the holder's pepper: present exactly when `holder` is 1.
+        pub pepper_id: Option<Id16>,
     }
+    check check_pin_header;
+}
+
+/// `pin-holder`: `pepper_id` is `null` for holder 0 and an id for holder 1
+/// (a CDDL group choice, so a mismatch is a schema error).
+fn check_pin_holder(holder: u64, pepper_id: Option<&Id16>) -> Result<(), DecodeError> {
+    if (holder == 1) == pepper_id.is_some() {
+        Ok(())
+    } else {
+        Err(DecodeError::InvalidValue)
+    }
+}
+
+fn check_pin_header(h: &PinSlotHeader) -> Result<(), DecodeError> {
+    check_pin_holder(h.holder, h.pepper_id.as_ref())
+}
+
+fn check_pin_slot(s: &PinSlot) -> Result<(), DecodeError> {
+    check_pin_holder(s.holder, s.pepper_id.as_ref())
 }
 
 closed_array! {
@@ -77,9 +102,17 @@ closed_array! {
         pub kdf: KdfParams,
         /// Salt.
         pub salt: Hash32,
+        /// Pepper holder (see [`PinSlotHeader`]).
+        pub holder: u64 as UintIn<0, 1>,
+        /// Id of the holder's pepper, present exactly when `holder` is 1.
+        pub pepper_id: Option<Id16>,
+        /// Failed attempts, 0 … 5, written before each attempt; not
+        /// authenticated (`protocol.md` §11.2).
+        pub failures: u64 as UintIn<0, 5>,
         /// The sealed URK.
         pub sealed_urk: SealedKey,
     }
+    check check_pin_slot;
 }
 
 closed_array! {

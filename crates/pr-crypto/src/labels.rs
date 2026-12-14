@@ -90,6 +90,9 @@ pub const PRF_UNLOCK: HkdfLabel = HkdfLabel::registered("passreach/v1/prf-unlock
 pub const RECOVERY_AUTH: HkdfLabel = HkdfLabel::registered("passreach/v1/recovery-auth");
 /// HKDF info: local seal of the rekey write-ahead record (protocol §8.1).
 pub const REKEY_PENDING: HkdfLabel = HkdfLabel::registered("passreach/v1/rekey-pending");
+/// HKDF info: check value of a split URK in the extension (protocol §11.5,
+/// SCR-06).
+pub const HOLD_CHECK: HkdfLabel = HkdfLabel::registered("passreach/v1/hold-check");
 
 // --- labelled-hash labels -----------------------------------------------------
 
@@ -155,6 +158,7 @@ pub const HKDF_LABELS: &[HkdfLabel] = &[
     PRF_UNLOCK,
     RECOVERY_AUTH,
     REKEY_PENDING,
+    HOLD_CHECK,
 ];
 /// Every labelled-hash label above.
 pub const HASH_LABELS: &[HashLabel] = &[SAS, PAIRING_ID, SIGIL, HOME_SEAL, KIT_CHECK, NEVER_ORIGIN];

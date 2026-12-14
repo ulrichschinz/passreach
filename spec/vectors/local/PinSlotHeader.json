@@ -11,57 +11,77 @@
   {
    "id": "basic",
    "valid": true,
-   "description": "AAD of the PIN slot",
-   "cbor": "85006870696e2d736c6f7450e925e19216b213b4c2e8e88780af1379846c6172676f6e3269642d7631331a00010000030158202d8073b3b6aa530afd898afd3b59d3fe8ee7cf23e8fa1d77b082e09e3d8a445c"
+   "description": "AAD of the PIN slot without a pepper holder (Firefox)",
+   "cbor": "87006870696e2d736c6f7450e925e19216b213b4c2e8e88780af1379846c6172676f6e3269642d7631331a00010000030158202d8073b3b6aa530afd898afd3b59d3fe8ee7cf23e8fa1d77b082e09e3d8a445c00f6"
+  },
+  {
+   "id": "chrome-holder",
+   "valid": true,
+   "description": "AAD of a PIN slot whose pepper is held by the Chrome offscreen document (SCR-06)",
+   "cbor": "87006870696e2d736c6f7450e925e19216b213b4c2e8e88780af1379846c6172676f6e3269642d7631331a00010000030158202d8073b3b6aa530afd898afd3b59d3fe8ee7cf23e8fa1d77b082e09e3d8a445c0150bab06b58de520d53ac874e3c5ccbcdfd"
   },
   {
    "id": "weak-kdf",
    "valid": false,
    "fails": "cddl",
    "reason": "Argon2id memory below 64 MiB",
-   "cbor": "85006870696e2d736c6f7450e925e19216b213b4c2e8e88780af1379846c6172676f6e3269642d763133192000030158202d8073b3b6aa530afd898afd3b59d3fe8ee7cf23e8fa1d77b082e09e3d8a445c"
+   "cbor": "87006870696e2d736c6f7450e925e19216b213b4c2e8e88780af1379846c6172676f6e3269642d763133192000030158202d8073b3b6aa530afd898afd3b59d3fe8ee7cf23e8fa1d77b082e09e3d8a445c00f6"
+  },
+  {
+   "id": "pepper-without-holder",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "holder 0 (no holder) but a pepper_id",
+   "cbor": "87006870696e2d736c6f7450e925e19216b213b4c2e8e88780af1379846c6172676f6e3269642d7631331a00010000030158202d8073b3b6aa530afd898afd3b59d3fe8ee7cf23e8fa1d77b082e09e3d8a445c0050bab06b58de520d53ac874e3c5ccbcdfd"
+  },
+  {
+   "id": "holder-without-pepper",
+   "valid": false,
+   "fails": "cddl",
+   "reason": "holder 1 (offscreen document) without a pepper_id",
+   "cbor": "87006870696e2d736c6f7450e925e19216b213b4c2e8e88780af1379846c6172676f6e3269642d7631331a00010000030158202d8073b3b6aa530afd898afd3b59d3fe8ee7cf23e8fa1d77b082e09e3d8a445c01f6"
   },
   {
    "id": "wrong-suite",
    "valid": false,
    "fails": "cddl",
    "reason": "suite_id is 1; only the draft suite 0 is valid before release 1.0",
-   "cbor": "85016870696e2d736c6f7450e925e19216b213b4c2e8e88780af1379846c6172676f6e3269642d7631331a00010000030158202d8073b3b6aa530afd898afd3b59d3fe8ee7cf23e8fa1d77b082e09e3d8a445c"
+   "cbor": "87016870696e2d736c6f7450e925e19216b213b4c2e8e88780af1379846c6172676f6e3269642d7631331a00010000030158202d8073b3b6aa530afd898afd3b59d3fe8ee7cf23e8fa1d77b082e09e3d8a445c00f6"
   },
   {
    "id": "wrong-struct-type",
    "valid": false,
    "fails": "cddl",
    "reason": "struct_type names a different structure",
-   "cbor": "85006a70696e2d736c6f742d7850e925e19216b213b4c2e8e88780af1379846c6172676f6e3269642d7631331a00010000030158202d8073b3b6aa530afd898afd3b59d3fe8ee7cf23e8fa1d77b082e09e3d8a445c"
+   "cbor": "87006a70696e2d736c6f742d7850e925e19216b213b4c2e8e88780af1379846c6172676f6e3269642d7631331a00010000030158202d8073b3b6aa530afd898afd3b59d3fe8ee7cf23e8fa1d77b082e09e3d8a445c00f6"
   },
   {
    "id": "extra-element",
    "valid": false,
    "fails": "cddl",
    "reason": "one element too many (closed schema)",
-   "cbor": "86006870696e2d736c6f7450e925e19216b213b4c2e8e88780af1379846c6172676f6e3269642d7631331a00010000030158202d8073b3b6aa530afd898afd3b59d3fe8ee7cf23e8fa1d77b082e09e3d8a445c00"
+   "cbor": "88006870696e2d736c6f7450e925e19216b213b4c2e8e88780af1379846c6172676f6e3269642d7631331a00010000030158202d8073b3b6aa530afd898afd3b59d3fe8ee7cf23e8fa1d77b082e09e3d8a445c00f600"
   },
   {
    "id": "missing-last-element",
    "valid": false,
    "fails": "cddl",
    "reason": "the last element is missing",
-   "cbor": "84006870696e2d736c6f7450e925e19216b213b4c2e8e88780af1379846c6172676f6e3269642d7631331a000100000301"
+   "cbor": "86006870696e2d736c6f7450e925e19216b213b4c2e8e88780af1379846c6172676f6e3269642d7631331a00010000030158202d8073b3b6aa530afd898afd3b59d3fe8ee7cf23e8fa1d77b082e09e3d8a445c00"
   },
   {
    "id": "float-element",
    "valid": false,
    "fails": "encoding",
    "reason": "the last element is replaced by a floating-point number (floats are forbidden)",
-   "cbor": "85006870696e2d736c6f7450e925e19216b213b4c2e8e88780af1379846c6172676f6e3269642d7631331a000100000301f93c00"
+   "cbor": "87006870696e2d736c6f7450e925e19216b213b4c2e8e88780af1379846c6172676f6e3269642d7631331a00010000030158202d8073b3b6aa530afd898afd3b59d3fe8ee7cf23e8fa1d77b082e09e3d8a445c00f93c00"
   },
   {
    "id": "foreign-tag",
    "valid": false,
    "fails": "encoding",
    "reason": "the last element is replaced by tag 1 (only tag 24 is allowed)",
-   "cbor": "85006870696e2d736c6f7450e925e19216b213b4c2e8e88780af1379846c6172676f6e3269642d7631331a000100000301c100"
+   "cbor": "87006870696e2d736c6f7450e925e19216b213b4c2e8e88780af1379846c6172676f6e3269642d7631331a00010000030158202d8073b3b6aa530afd898afd3b59d3fe8ee7cf23e8fa1d77b082e09e3d8a445c00c100"
   }
  ]
 }
