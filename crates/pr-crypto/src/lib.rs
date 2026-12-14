@@ -82,6 +82,7 @@ mod rng;
 mod secret;
 mod sig;
 mod suite;
+pub mod webauthn;
 
 #[cfg(feature = "test-vectors")]
 pub mod hazmat;

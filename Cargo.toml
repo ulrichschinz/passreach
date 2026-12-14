@@ -64,6 +64,10 @@ hpke = { version = "=0.15.2", default-features = false, features = ["alloc", "ni
 ml-dsa = { version = "=0.1.3", default-features = false, features = ["alloc", "rand_core", "zeroize"] }
 # P-384: ECDSA half of the signature, ECDH half of the hybrid KEM.
 p384 = { version = "=0.14.0", default-features = false, features = ["arithmetic", "ecdh", "ecdsa", "alloc"] }
+# P-256: WebAuthn ES256 passkeys (C-11).
+p256 = { version = "=0.14.0", default-features = false, features = ["arithmetic", "ecdsa", "alloc"] }
+# Ed25519 group arithmetic for WebAuthn EdDSA passkeys (C-11); already in the tree via x25519-dalek.
+curve25519-dalek = { version = "=5.1.0", default-features = false, features = ["alloc", "precomputed-tables", "zeroize"] }
 ecdsa = { version = "=0.17.1", default-features = false, features = ["der", "alloc"] }
 # SHA3-256 (KEM combiner) and SHAKE256 (seed expansion, LabeledDerive).
 sha3 = { version = "=0.12.0", default-features = false, features = ["zeroize"] }

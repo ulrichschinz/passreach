@@ -31,6 +31,7 @@ extern crate std;
 mod commit;
 mod error;
 mod merge;
+pub mod passkey;
 mod raw;
 mod record;
 mod replica;
