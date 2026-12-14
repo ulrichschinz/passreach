@@ -46,62 +46,40 @@ pub(super) fn devices(c: &RealClient) -> ApiFuture<'_, Vec<Device>> {
     }))
 }
 
-/// A uniform random index below `n` (rejection sampling on one byte).
-fn pick(n: usize) -> ClientResult<usize> {
-    debug_assert!(n > 0 && n <= 256);
-    let limit = 256 - (256 % n);
-    loop {
-        let mut b = [0u8; 1];
-        pr_crypto::random_bytes(&mut b).map_err(internal)?;
-        if usize::from(b[0]) < limit {
-            return Ok(usize::from(b[0]) % n);
-        }
+fn gen_err(e: pr_gen::GenError) -> ClientError {
+    match e {
+        pr_gen::GenError::Length => ClientError::invalid("length", InvalidReason::OutOfRange),
+        pr_gen::GenError::Words => ClientError::invalid("words", InvalidReason::OutOfRange),
+        pr_gen::GenError::NoClass => ClientError::invalid("options", InvalidReason::Empty),
+        pr_gen::GenError::Separator => ClientError::invalid("separator", InvalidReason::OutOfRange),
+        pr_gen::GenError::Rng => internal("random source failed"),
     }
 }
 
-/// A random password from the chosen character classes; every chosen
-/// class occurs at least once.
+/// A random password (pr-gen: uniform, every chosen class at least once).
 pub(super) fn password(o: &PasswordOptions) -> ClientResult<SecretString> {
-    if !(8..=128).contains(&o.length) {
-        return Err(ClientError::invalid("length", InvalidReason::OutOfRange));
-    }
-    let keep = |c: &u8| !o.easy_to_type || !b"0O1lI|`'\"".contains(c);
-    let mut classes: Vec<Vec<u8>> = Vec::new();
-    if o.uppercase {
-        classes.push((b'A'..=b'Z').filter(keep).collect());
-    }
-    if o.lowercase {
-        classes.push((b'a'..=b'z').filter(keep).collect());
-    }
-    if o.digits {
-        classes.push((b'0'..=b'9').filter(keep).collect());
-    }
-    if o.symbols {
-        classes.push(
-            b"!#$%&()*+,-./:;<=>?@[]^_{}~"
-                .iter()
-                .copied()
-                .filter(keep)
-                .collect(),
-        );
-    }
-    if classes.is_empty() {
-        return Err(ClientError::invalid("options", InvalidReason::Empty));
-    }
-    let all: Vec<u8> = classes.concat();
-    for _ in 0..1000 {
-        let mut out = String::with_capacity(o.length as usize);
-        for _ in 0..o.length {
-            out.push(char::from(all[pick(all.len())?]));
-        }
-        if classes
-            .iter()
-            .all(|cl| out.bytes().any(|b| cl.contains(&b)))
-        {
-            return Ok(SecretString::from(out));
-        }
-    }
-    Err(internal("generator did not converge"))
+    let spec = pr_gen::PasswordSpec {
+        length: o.length,
+        upper: o.uppercase,
+        lower: o.lowercase,
+        digits: o.digits,
+        symbols: o.symbols,
+        avoid_ambiguous: o.easy_to_type,
+    };
+    let pw = pr_gen::password(&spec).map_err(gen_err)?;
+    Ok(SecretString::from(pw.as_str()))
+}
+
+/// A passphrase from the EFF large word list (pr-gen).
+pub(super) fn passphrase(o: &PassphraseOptions) -> ClientResult<SecretString> {
+    let spec = pr_gen::PassphraseSpec {
+        words: o.words,
+        separator: o.separator.clone(),
+        capitalize: o.capitalize,
+        include_number: o.include_number,
+    };
+    let p = pr_gen::passphrase(&spec).map_err(gen_err)?;
+    Ok(SecretString::from(p.as_str()))
 }
 
 pub(super) fn templates() -> Vec<Template> {

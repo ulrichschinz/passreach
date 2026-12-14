@@ -1334,6 +1334,7 @@ version = "0.0.0"
 dependencies = [
  "pr-client",
  "pr-crypto",
+ "pr-gen",
  "pr-i18n",
  "pr-import",
  "pr-store",
@@ -1350,6 +1351,7 @@ dependencies = [
  "pr-account",
  "pr-crypto",
  "pr-format",
+ "pr-gen",
  "pr-i18n",
  "pr-mock-server",
  "pr-sigil",

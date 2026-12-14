@@ -15,6 +15,8 @@ const VALUED: &[&str] = &[
     "notes",
     "tag",
     "length",
+    "words",
+    "separator",
     "field",
     "data-dir",
     "device-name",

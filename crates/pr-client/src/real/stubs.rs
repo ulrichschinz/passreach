@@ -187,7 +187,7 @@ impl Generator for RealClient {
         super::extras::ready(super::extras::password(&options))
     }
     fn passphrase(&self, options: PassphraseOptions) -> ApiFuture<'_, SecretString> {
-        unsup("Generator::passphrase")
+        super::extras::ready(super::extras::passphrase(&options))
     }
     fn username(&self, options: UsernameOptions) -> ApiFuture<'_, String> {
         unsup("Generator::username")

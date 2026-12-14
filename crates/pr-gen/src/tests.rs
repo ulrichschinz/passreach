@@ -86,7 +86,12 @@ fn password_respects_the_spec() {
         symbols: false,
         ..PasswordSpec::default()
     };
-    assert!(password(&digits_only).unwrap().chars().all(|c| c.is_ascii_digit()));
+    assert!(
+        password(&digits_only)
+            .unwrap()
+            .chars()
+            .all(|c| c.is_ascii_digit())
+    );
 }
 
 #[test]
@@ -131,7 +136,10 @@ fn password_entropy_is_exact() {
     assert!((password_entropy(&ld).unwrap() - exact).abs() < 1e-9);
     // Default (20 chars, 4 classes, 89 symbols): a little under 20*log2(89).
     let d = password_entropy(&PasswordSpec::default()).unwrap();
-    assert!(d < 20.0 * 89f64.log2() && d > 20.0 * 89f64.log2() - 1.0, "{d}");
+    assert!(
+        d < 20.0 * 89f64.log2() && d > 20.0 * 89f64.log2() - 1.0,
+        "{d}"
+    );
     // The largest allowed spec stays finite.
     let big = PasswordSpec {
         length: 128,
@@ -152,7 +160,11 @@ fn passphrase_respects_the_spec() {
         let p = passphrase(&spec).unwrap();
         let parts: Vec<&str> = p.split(" · ").collect();
         assert_eq!(parts.len(), 6);
-        assert!(parts.iter().all(|w| w.starts_with(|c: char| c.is_ascii_uppercase())));
+        assert!(
+            parts
+                .iter()
+                .all(|w| w.starts_with(|c: char| c.is_ascii_uppercase()))
+        );
         let with_digit: Vec<_> = parts
             .iter()
             .filter(|w| w.ends_with(|c: char| c.is_ascii_digit()))
@@ -207,10 +219,7 @@ fn passphrase_entropy_values() {
 fn chi_square(counts: &[u64]) -> f64 {
     let total: u64 = counts.iter().sum();
     let e = total as f64 / counts.len() as f64;
-    counts
-        .iter()
-        .map(|&o| (o as f64 - e).powi(2) / e)
-        .sum()
+    counts.iter().map(|&o| (o as f64 - e).powi(2) / e).sum()
 }
 
 /// Upper bound for chi-square with `df` degrees of freedom far in the tail

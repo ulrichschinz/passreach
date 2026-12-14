@@ -45,14 +45,18 @@ Items
   search <terms…>                 full-text search (#tag, prefixes)
   get <item> [--show]             show fields; secrets only with --show
   copy <item> [--field LABEL]     copy the password (or a field); cleared after 30 s
-  add <name> [--url U]… [--username U] [--generate [--length N] [--no-symbols]]
+  add <name> [--url U]… [--username U] [--generate [generator options]]
              [--tag T]… [--notes N] [--favorite]
                                   add a login; asks for the password, empty = generate
   edit <item> [--name N] [--url U]… [--username U] [--password|--generate]
               [--tag T]… [--notes N] [--favorite|--no-favorite]
   rm <item> [--forever [--yes]]   move to the trash (or delete for good)
   import --bitwarden <file>       import a Bitwarden JSON export (plain or password-protected)
-  generate [--length N] [--no-symbols]
+  generate [--length N] [--no-symbols] [--no-upper] [--no-lower] [--no-digits] [--easy]
+                                  random password (default 20 characters, all classes;
+                                  --easy leaves out 0 O 1 l I and quotes)
+  generate --words N [--separator S] [--capitalize] [--number]
+                                  passphrase from the EFF large word list (default 5 words, separator -)
 
   shell                           interactive session: stays unlocked between commands
   help, version

@@ -113,3 +113,22 @@ fn import_bitwarden_plain() {
     let got = run(&fake, "get BW Login").unwrap();
     assert!(got.contains("bob") && got.contains("Bank"), "{got}");
 }
+
+#[test]
+fn generate_password_and_passphrase() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    let pw = run(&fake, "generate --length 16 --no-symbols").unwrap();
+    let pw = pw.trim_end();
+    assert_eq!(pw.chars().count(), 16, "{pw}");
+    assert!(pw.chars().all(char::is_alphanumeric), "{pw}");
+    let phrase = run(&fake, "generate --words 4 --separator .").unwrap();
+    assert_eq!(phrase.trim_end().split('.').count(), 4, "{phrase}");
+    assert!(run(&fake, "generate --words 4 --length 12").is_err());
+    assert!(run(&fake, "generate --words two").is_err());
+    let out = run(
+        &fake,
+        "add Phrase Login --username bob --generate --words 5 --capitalize",
+    )
+    .unwrap();
+    assert!(out.contains("Added \"Phrase Login\""), "{out}");
+}
