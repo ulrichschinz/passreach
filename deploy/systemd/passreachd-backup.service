@@ -18,7 +18,8 @@ StateDirectory=passreach
 UMask=0077
 LoadCredential=backup.key:/etc/passreach/backup.key
 ReadWritePaths=/var/backups/passreach
-ExecStart=/bin/sh -c 'exec /usr/local/bin/passreachd backup --data /var/lib/passreach/data --key "$CREDENTIALS_DIRECTORY/backup.key" --out "/var/backups/passreach/passreachd-$(date -u +%%Y%%m%%dT%%H%%M%%SZ).prbak"'
+ExecStart=/bin/sh -c 'exec /usr/local/bin/passreachd backup --data /var/lib/passreach/data --key "$$CREDENTIALS_DIRECTORY/backup.key" --out "/var/backups/passreach/passreachd-$$(date -u +%%Y%%m%%dT%%H%%M%%SZ).prbak"'
+# "$$" passes a literal "$" to sh (systemd would expand "$VAR" itself).
 # Keep 30 days.
 ExecStartPost=/usr/bin/find /var/backups/passreach -maxdepth 1 -name 'passreachd-*.prbak' -mtime +30 -delete
 
