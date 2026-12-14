@@ -1,0 +1,12 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# passreach-admin against the installed server (deploy/install.sh): runs as
+# user passreach with the seed key handed in as a systemd credential.
+# usage: sudo passreach-admin-svc COMMAND ...   (e.g. invite create --url URL)
+set -eu
+exec systemd-run --quiet --pipe --wait --collect \
+    -p User=passreach -p Group=passreach -p UMask=0077 \
+    -p LoadCredential=passreachd-seed-key:/etc/passreach/seed-key \
+    /usr/local/bin/passreach-admin --data /var/lib/passreach/data "$@"

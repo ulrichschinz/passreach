@@ -382,9 +382,48 @@ fn real_account_create_login_and_restart() {
     assert_eq!(status, 200, "commit push: {:?}", decode(&resp));
     drop(daemon);
 
+    // What passreach-admin shows of the stored state: no secrets, the
+    // account with its device and vaults, the used invitation.
+    let snap = pr_server::store::Store::open(&dir)
+        .unwrap()
+        .load_snapshot()
+        .unwrap()
+        .unwrap();
+    let c = pr_mock_server::Config::default();
+    let mut dom = pr_mock_server::domain::Domain::new(
+        pr_mock_server::domain::Settings {
+            limits: c.limits.clone(),
+            quota_bytes: c.quota_bytes,
+            pairing_per_hour: c.pairing_per_hour,
+        },
+        pr_mock_server::util::Rng::from_seed(&[1]),
+    );
+    dom.load_snapshot(&snap).unwrap();
+    let accounts = dom.account_infos();
+    assert_eq!(accounts.len(), 1);
+    assert_eq!(accounts[0].id, acct.account_id);
+    assert_eq!(accounts[0].created_at, Some(1_700_000_000));
+    assert_eq!((accounts[0].devices, accounts[0].active_devices), (1, 1));
+    assert_eq!(accounts[0].vaults, 2);
+    let invites = dom.invite_infos();
+    assert_eq!(invites.len(), 1);
+    assert_eq!(invites[0].id, pr_mock_server::domain::invite_id(&invite));
+    assert_eq!(invites[0].consumed_by, Some(acct.account_id));
+    assert!(
+        dom.revoke_invite(&invites[0].id).is_err(),
+        "used invitations stay"
+    );
+
     // After a restart the account, its chain and the session survive.
     let port = free_port();
     let _d = start(&dir, port);
+    // The running daemon holds the data directory lock.
+    let t = Instant::now();
+    while TcpStream::connect(("127.0.0.1", port)).is_err() {
+        assert!(t.elapsed() < Duration::from_secs(20));
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(pr_server::lock::acquire(&dir).is_err());
     let (status, resp) = request(port, "GET", "/v1/account/chain", None, Some(&token));
     assert_eq!(status, 200, "chain after restart: {:?}", decode(&resp));
     let entries = decode(&resp).unwrap();

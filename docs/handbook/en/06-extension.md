@@ -36,7 +36,11 @@ The recommended way in the alpha is to create the account with the CLI
 1. On the setup page, choose **I already have an account**.
 2. Fill in the form "Sign in to your account":
    - **Server address**: `http://127.0.0.1:8787` (or the port you started
-     `passreachd` with). The address is remembered for next time.
+     `passreachd` with), or `https://<machine>.<tailnet>.ts.net` for a
+     server behind `tailscale serve`. The address is remembered for next
+     time. On **Sign in** the browser asks once for access to that host
+     (and to the servers named in a pasted kit link); the setup page asks
+     the same for the servers of an invitation link when you connect.
    - **Account Secret Key or kit link**: paste the full **kit link**
      (`passreach:kit?…`) from your emergency kit. The bare Account Secret Key
      is not enough in the alpha.

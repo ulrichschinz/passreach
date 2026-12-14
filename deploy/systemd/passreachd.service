@@ -16,6 +16,8 @@ Group=passreach
 StateDirectory=passreach
 StateDirectoryMode=0700
 UMask=0077
+# Wraps the server key seed at rest (ADR 0694); install.sh creates it.
+LoadCredential=passreachd-seed-key:/etc/passreach/seed-key
 ExecStart=/usr/local/bin/passreachd --data /var/lib/passreach/data --listen 127.0.0.1:8787
 Restart=on-failure
 RestartSec=5s

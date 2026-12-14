@@ -398,6 +398,37 @@ pub struct Domain {
     verifier: Option<std::sync::Arc<dyn ClientVerifier>>,
 }
 
+/// Admin view of one invitation; the token itself is never shown again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InviteInfo {
+    /// First 6 bytes of `H(token)` as hex: names the invitation.
+    pub id: String,
+    /// Last valid second (unix time), if it expires.
+    pub expires: Option<u64>,
+    /// The account it created, once used.
+    pub consumed_by: Option<Id>,
+}
+
+/// Admin view of one account (no keys, envelopes or verifiers).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AccountInfo {
+    /// account_id.
+    pub id: Id,
+    /// `created_at` of the password envelope, as claimed by the client.
+    pub created_at: Option<u64>,
+    /// Devices ever added.
+    pub devices: usize,
+    /// Devices not removed.
+    pub active_devices: usize,
+    /// Vaults of the account.
+    pub vaults: usize,
+}
+
+/// The public name of an invitation token.
+pub fn invite_id(token: &[u8; 32]) -> String {
+    hex_id(&h(token)[..6])
+}
+
 const DUMMY_VERIFIER: [u8; 64] = [0x5a; 64];
 const SESSION_SECS: u64 = 900;
 const ENROLL_SECS: u64 = 300;
@@ -483,6 +514,75 @@ impl Domain {
             time: ctx.now,
         };
         self.audit.entry(account).or_default().push(ev);
+    }
+
+    // --------------------------------------------------------------- admin --
+
+    /// The invitations, without their tokens, sorted by id (`passreach-admin`).
+    pub fn invite_infos(&self) -> Vec<InviteInfo> {
+        let mut v: Vec<InviteInfo> = self
+            .invites
+            .iter()
+            .map(|(token, inv)| InviteInfo {
+                id: invite_id(token),
+                expires: inv.expires,
+                consumed_by: inv.consumed.map(|(_, acc)| acc),
+            })
+            .collect();
+        v.sort_by(|a, b| a.id.cmp(&b.id));
+        v
+    }
+
+    /// Revokes the unconsumed invitation whose id starts with `prefix`
+    /// (at least 4 hex digits). A consumed invitation stays: it answers a
+    /// repeated registration request (api.md §1.9).
+    pub fn revoke_invite(&mut self, prefix: &str) -> Result<String, String> {
+        let prefix = prefix.to_ascii_lowercase();
+        if prefix.len() < 4 {
+            return Err("give at least 4 hex digits of the invitation id".into());
+        }
+        let hits: Vec<[u8; 32]> = self
+            .invites
+            .keys()
+            .filter(|t| invite_id(t).starts_with(&prefix))
+            .copied()
+            .collect();
+        let token = match hits.as_slice() {
+            [] => return Err(format!("no invitation {prefix}")),
+            [t] => *t,
+            _ => return Err(format!("{prefix} matches several invitations")),
+        };
+        if self
+            .invites
+            .get(&token)
+            .is_some_and(|i| i.consumed.is_some())
+        {
+            return Err(format!(
+                "invitation {} was already used; revoke the account's devices instead",
+                invite_id(&token)
+            ));
+        }
+        self.invites.remove(&token);
+        Ok(invite_id(&token))
+    }
+
+    /// The accounts, without any secret or envelope, sorted by id.
+    pub fn account_infos(&self) -> Vec<AccountInfo> {
+        let mut v: Vec<AccountInfo> = self
+            .accounts
+            .values()
+            .map(|a| AccountInfo {
+                id: a.id,
+                // PwEnvelope key 5 `created_at` (protocol.md §3), as the
+                // client claimed it.
+                created_at: a.pw_env.at(5).and_then(Value::as_uint),
+                devices: a.devices.len(),
+                active_devices: a.devices.iter().filter(|(_, d)| d.active).count(),
+                vaults: a.vaults.len(),
+            })
+            .collect();
+        v.sort_by_key(|a| a.id);
+        v
     }
 
     // ------------------------------------------------------------- control --

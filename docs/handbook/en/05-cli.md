@@ -159,6 +159,13 @@ of no use with a real server. Always pass the link.
 Fails if the device already has an account (`AccountExists`) or if a plain
 `http(s)://` address is given instead of a link.
 
+Server addresses in the link may be `https://` (for example
+`https://<machine>.<tailnet>.ts.net` behind `tailscale serve`; the
+certificate is checked against the Mozilla root store built into the CLI)
+or plain `http://` on loopback (`127.0.0.1`, `localhost`, `::1`). Any other
+`http://` address is refused before a connection is made. A failed TLS
+handshake is reported as `TLS: …`, not as offline.
+
 ### login
 
 ```

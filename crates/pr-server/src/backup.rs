@@ -24,7 +24,8 @@ use pr_crypto::{COMMIT_LEN, NONCE_LEN, SymmetricKey, aead_open, aead_seal};
 
 /// File magic, version 1.
 pub const MAGIC: &[u8; 8] = b"PRDBAK1\0";
-const DB_NAME: &str = "passreachd.sqlite3";
+/// File name of the database in a data directory.
+pub const DB_NAME: &str = "passreachd.sqlite3";
 const PURPOSE: &str = "server-backup";
 
 /// AAD for a backup of the server `server_id`.
@@ -141,7 +142,7 @@ fn snapshot(data: &Path) -> Result<zeroize::Zeroizing<Vec<u8>>, String> {
 }
 
 /// Server id stored in a database file.
-fn server_id_of(db: &Path, seed_key: Option<&SymmetricKey>) -> Result<[u8; 32], String> {
+pub fn server_id_of(db: &Path, seed_key: Option<&SymmetricKey>) -> Result<[u8; 32], String> {
     let conn =
         rusqlite::Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
             .map_err(|e| format!("sqlite: {e}"))?;

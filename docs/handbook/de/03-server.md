@@ -93,6 +93,7 @@ passreachd restore --from DATEI --key SCHLÜSSELDATEI --data DIR
   passreachd.sqlite3        the database (mode 0600)
   passreachd.sqlite3-wal    SQLite write-ahead log
   passreachd.sqlite3-shm    SQLite shared memory
+  passreachd.lock           gehalten, solange passreachd läuft
 ```
 
 `passreachd.sqlite3` ist die Datenbank (Rechte 0600), die beiden anderen
@@ -139,8 +140,36 @@ einen Weg, dem du vertraust. Damit sie den Fingerabdruck unabhängig prüfen
 kann, sag ihr den Wert `f` auf einem zweiten Weg (zum Beispiel persönlich);
 der Client zeigt bei `init` denselben Wert.
 
-Ein Befehl zum Verwalten von Einladungen (`passreach-admin invite`) ist
-geplant; das Programm `passreach-admin` der Alpha gibt nur seine Version aus.
+### Einladungen mit passreach-admin verwalten
+
+`passreach-admin` arbeitet direkt auf dem Datenverzeichnis. Befehle, die
+etwas ändern, verweigern die Arbeit, solange `passreachd` auf diesem
+Verzeichnis läuft (er hält `passreachd.lock`): Server anhalten, Befehl
+ausführen, Server wieder starten. Auflisten geht auch bei laufendem Server.
+
+```sh
+passreach-admin --data DIR invite create [--expires-days N] [--url URL] [--seed-key FILE]
+passreach-admin --data DIR invite list
+passreach-admin --data DIR invite revoke ID
+passreach-admin --data DIR accounts list
+passreach-admin --data DIR server info [--seed-key FILE]
+passreach-admin --data DIR backup --key KEYFILE --out FILE [--seed-key FILE]
+```
+
+- `invite create` gibt Kennung, Token und Link der Einladung **einmal** aus.
+  `--url` setzt die echte Serveradresse in den Link (zum Beispiel
+  `--url https://<rechner>.<tailnet>.ts.net`); Vorgabe `http://127.0.0.1:8787`.
+  `--expires-days` lässt sie ablaufen.
+- `invite list` zeigt Kennung, Ablauf, Zustand (`open`, `expired`, `used`)
+  und das Konto, das sie benutzt hat; nie das Token.
+- `invite revoke ID` entfernt eine unbenutzte Einladung (die Kennung oder
+  ihre ersten 4 oder mehr Hex-Ziffern). Benutzte Einladungen bleiben.
+- `accounts list` zeigt Konto-ID, Anlagezeit (wie vom Client angegeben),
+  Geräte (aktiv/alle) und Tresore; keine Schlüssel oder Umschläge.
+- `server info` zeigt die Server-ID (den Fingerabdruck, den die Clients
+  festhalten), die Version und die Schemaversion der Datenbank.
+- `backup` entspricht `passreachd backup` (siehe [Sicherungen](#sicherungen)).
+- `passreach-admin BEFEHL --help` erklärt jeden Befehl.
 
 ## Ports und Netzwerk
 
@@ -205,43 +234,47 @@ passreachd --data ~/passreach/server --seed-key ~/.config/passreachd-seed-key
 
 ## Betrieb als Dienst
 
-`deploy/systemd/` enthält eine gehärtete Unit für einen Linux-Heimserver
-(`passreachd.service`, Sandbox nach der Härtung in
-[`docs/04`](../../04-systemarchitektur.md) §9.5) und eine tägliche Sicherung
-(`passreachd-backup.service` + `.timer`). `passreachd` bleibt auf Loopback;
-[Tailscale](https://tailscale.com/kb/1312/serve) stellt HTTPS davor, sodass
-nur Geräte in deinem Tailnet ihn erreichen. Diese Dateien sind für diese
-Version geschrieben, liefen aber noch auf keinem echten System: Prüfe nach
-der Installation `systemctl status` und das Journal.
+`deploy/` enthält ein Installationsskript für einen Linux-Heimserver mit
+systemd (`deploy/install.sh`), eine gehärtete Unit (`passreachd.service`,
+Sandbox nach der Härtung in [`docs/04`](../../04-systemarchitektur.md) §9.5),
+eine tägliche Sicherung (`passreachd-backup.service` + `.timer`) und die
+Tailscale-Einrichtung (`deploy/tailscale/`). `passreachd` bleibt auf
+Loopback; [Tailscale](https://tailscale.com/kb/1312/serve) stellt HTTPS
+davor, sodass nur Geräte in deinem Tailnet ihn erreichen.
 
-1. Auf dem Server bauen (`cargo build --release -p pr-server`) und
-   installieren:
+1. Auf dem Server bauen und installieren:
 
    ```sh
-   sudo install -m 0755 target/release/passreachd /usr/local/bin/
-   sudo useradd --system --home-dir /var/lib/passreach --shell /usr/sbin/nologin passreach
-   sudo install -d -m 0700 -o passreach -g passreach /var/backups/passreach
-   sudo install -m 0644 deploy/systemd/passreachd*.service deploy/systemd/passreachd-backup.timer /etc/systemd/system/
-   sudo systemctl daemon-reload
-   sudo systemctl enable --now passreachd.service
+   cargo build --release --locked -p pr-server -p pr-admin
+   sudo deploy/install.sh            # --dry-run zeigt vorher die Schritte
    ```
 
-   Das Datenverzeichnis ist `/var/lib/passreach/data`. Die Ratenlimits sind
-   an (die Unit hat kein `--no-rate-limits`); die Alpha-CLI meldet sich bei
-   jedem Befehl neu an, rechne also mit `RateLimited`, wenn du viele
-   CLI-Befehle in einer Minute ausführst.
+   Das Skript legt den Systembenutzer `passreach`, das Datenverzeichnis
+   `/var/lib/passreach/data` (0700), `/etc/passreach/seed-key` (den
+   [Seed-Schlüssel](#der-seed-schlüssel)) und `/etc/passreach/backup.key`
+   an (beide root, 0600, einmal erzeugt und nie überschrieben), installiert
+   die Units, aktiviert Dienst und Sicherungs-Timer und startet `passreachd`
+   auf `127.0.0.1:8787`. Die Schlüssel erreichen den Dienst nur als
+   systemd-Credentials (`LoadCredential=`); der Dienstbenutzer kann sie
+   sonst nicht lesen. **Kopiere beide Schlüsseldateien weg von der
+   Maschine**: Ohne Seed-Schlüssel ist die Serveridentität verloren, ohne
+   Sicherungsschlüssel öffnet sich keine Sicherung. Ein erneuter Lauf
+   aktualisiert Programm und Units und behält Schlüssel und Daten.
 
-2. Eine Einladung erzeugen: Dienst anhalten, einmal als Dienstbenutzer mit
-   `--new-invite` starten, dann den Dienst wieder starten:
+2. Eine Einladung erzeugen (der Dienst muss angehalten sein;
+   `passreach-admin-svc` startet `passreach-admin` als Dienstbenutzer mit
+   dem Seed-Schlüssel als Credential):
 
    ```sh
    sudo systemctl stop passreachd
-   sudo -u passreach /usr/local/bin/passreachd --data /var/lib/passreach/data --new-invite   # Strg-C nach dem Link
+   sudo passreach-admin-svc invite create --url https://<maschine>.<tailnet>.ts.net
    sudo systemctl start passreachd
    ```
 
 3. Nur im eigenen Tailnet freigeben (das öffnet nichts ins Internet;
-   **kein** `tailscale funnel` verwenden):
+   **kein** `tailscale funnel` verwenden). `install.sh` lässt Tailscale
+   unberührt; siehe `deploy/tailscale/README.md` (Kommandozeile oder
+   `serve.json`):
 
    ```sh
    sudo tailscale serve --bg --https=443 http://127.0.0.1:8787
@@ -249,13 +282,34 @@ der Installation `systemctl status` und das Journal.
    ```
 
    Clients verwenden dann `https://<maschine>.<tailnet>.ts.net` als
-   Serveradresse. Der Einladungslink aus Schritt 2 nennt
-   `http://127.0.0.1:8787`; ersetze seinen Teil `u=` durch die
-   Tailnet-Adresse (URL-kodiert). Ob jeder Alpha-Client die HTTPS-Adresse
-   annimmt, wurde in dieser Version nicht getestet.
+   Serveradresse. Alle Anfragen erreichen `passreachd` von 127.0.0.1, die
+   Ratenlimits pro Quelle zählen also alle Tailnet-Clients zusammen. Die
+   CLI spricht TLS selbst (rustls mit dem Mozilla-Wurzelspeicher; das
+   Let's-Encrypt-Zertifikat von `tailscale serve` wird geprüft) und lehnt
+   einfaches `http://` zu allem außer Loopback ab. Die Erweiterung fragt
+   den Browser beim Verbinden oder Anmelden nach Zugriff auf den
+   `ts.net`-Host. Getestet in dieser Version: der CLI-Transport gegen einen
+   öffentlichen HTTPS-Server; ein vollständiger Kontodurchlauf über
+   `tailscale serve` wurde noch nicht ausgeführt.
 
 Firewall: Im LAN muss nichts offen sein; `passreachd` lauscht nur auf
 127.0.0.1, und die Unit verbietet allen anderen IP-Verkehr.
+
+### Was getestet wurde
+
+Auf einer x86_64-Maschine mit Arch Linux und systemd 262 (14.12.2026) hat
+`just deploy-test` (`deploy/test-user-unit.sh`) die Units aus
+`deploy/systemd/` als flüchtige **User-Units** ausgeführt (ohne root;
+`User=`, `Group=` und `StateDirectory=` entfernt, Pfade in ein temporäres
+Verzeichnis verlegt): `systemd-analyze verify` der echten Units bestand; der
+Dienst startete mit dem Seed-Schlüssel als `LoadCredential`, beantwortete
+signierte Antworten auf Loopback und speicherte den Seed verpackt (keine
+Warnung); nach einem Neustart war die `server_id` dieselbe; ohne Credential
+verweigerte `passreachd` den Start; die Sicherungs-Unit schrieb bei
+laufendem Server eine `.prbak`. Nicht getestet: `install.sh` als root auf
+einem echten System (nur `--dry-run`), Benutzer und Besitzrechte der
+Verzeichnisse und `IPAddressDeny=` (ein User-Manager kann keine
+IP-Firewall anwenden; systemd warnt und überspringt sie).
 
 ## Sicherungen
 
@@ -272,6 +326,9 @@ Firewall: Im LAN muss nichts offen sein; `passreachd` lauscht nur auf
    sudo install -d -m 0700 /etc/passreach
    sudo passreachd backup-key --out /etc/passreach/backup.key
    ```
+
+   `deploy/install.sh` hat das bereits erledigt; damit erhält der
+   Sicherungsdienst auch den Seed-Schlüssel als Credential.
 
 2. Sichern (jederzeit, der Server läuft weiter). Der Sicherungsdienst
    bekommt den Schlüssel als systemd-Credential:

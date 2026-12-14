@@ -11,9 +11,9 @@ rust-version.workspace = true
 publish.workspace = true
 
 [features]
-# A native HTTP transport on hyper + tokio (plain HTTP only in this sprint
-# version: for the local mock server; TLS arrives with C-06 proper).
-native = ["dep:hyper", "dep:hyper-util", "dep:http-body-util", "dep:bytes", "dep:http", "dep:tokio"]
+# A native HTTP transport on hyper + tokio: https via rustls (webpki roots),
+# plain http for loopback (the local mock and server).
+native = ["dep:hyper-rustls", "dep:rustls", "dep:webpki-roots", "dep:hyper", "dep:hyper-util", "dep:http-body-util", "dep:bytes", "dep:http", "dep:tokio"]
 
 [dependencies]
 pr-crypto = { path = "../pr-crypto" }
@@ -25,7 +25,13 @@ hyper-util = { workspace = true, optional = true, features = ["client-legacy", "
 http-body-util = { workspace = true, optional = true }
 bytes = { workspace = true, optional = true }
 http = { workspace = true, optional = true }
+hyper-rustls = { workspace = true, optional = true }
+rustls = { workspace = true, optional = true }
+webpki-roots = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true, features = ["rt", "net", "time"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "net", "time", "io-util"] }
 
 [lints]
 workspace = true
