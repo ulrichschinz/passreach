@@ -23,6 +23,7 @@ status-untrusted = Server responses are being rejected
 status-untrusted-short = Server not trusted
 status-untrusted-action = What can I do?
 status-locked = locked
+status-no-account = no account on this device yet
 status-open-diagnosis = Check connection
 
 ## Diagnosis: the steps a browser can observe.

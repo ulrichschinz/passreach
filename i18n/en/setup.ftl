@@ -130,3 +130,15 @@ signin-permission = { -brand-name } needs your permission to reach this server.
 settings-server-save = Save
 settings-server-saved = Server address saved.
 signin-need-kit = This server needs the full kit link from your emergency kit (it starts with passreach:kit?).
+
+## E-02: strength meter and emergency kit sheet
+
+# $strength (text) – the estimate in words: weak, fair, strong, very strong.
+setup-password-strength = Estimated strength: { $strength }
+setup-kit-sheet-title = { -brand-name } emergency kit
+setup-kit-sheet-intro = Keep this sheet in a safe place. With it and your master password you can reach your vault from a new device.
+setup-kit-genesis = Account chain start
+setup-kit-link = Kit link (for signing in on a new device)
+setup-kit-created = Created
+setup-kit-saved = The emergency kit was handed to your downloads. Move the file to a safe place.
+setup-kit-keep-first = Print the emergency kit or save it as a file before you go on.

@@ -1,0 +1,54 @@
+// SPDX-FileCopyrightText: PassReach contributors
+// SPDX-License-Identifier: MPL-2.0
+
+// E-02 main path on the fake client: invitation → fingerprint → master
+// password with strength meter → emergency kit saved as a file and
+// confirmed → home seal.
+
+import { click, fill, send, waitFor, waitReady } from "./driver";
+import { expect, test } from "./fixture";
+
+test("the setup wizard creates an account with strength meter and kit file", async ({ driver: d }) => {
+  await d.open("vault.html");
+  await send(d, "demo.reset", { scenario: "noAccount", extraItems: 0 });
+  await d.open("setup.html");
+  expect(await waitReady(d)).toBe("setup");
+  await click(d, "button", "Beispiel-Einladung einsetzen");
+  await click(d, "button", "Verbinden");
+  await waitFor(d, () => document.querySelector(".pr-fingerprint") !== null, null);
+  await click(d, "button", "Stimmt überein");
+  await waitFor(d, () => document.querySelectorAll("input[type=password]").length === 2, null);
+
+  await fill(d, ".pr-setup input[type=password]", "password");
+  await waitFor(d, () => document.querySelector("[data-strength]")?.getAttribute("data-strength") === "weak", null);
+  const strong = "Lampe-Kiesel-Orbit-Fjord-73-Wiese";
+  await fill(d, ".pr-setup input[type=password]", strong);
+  await waitFor(d, () => ["strong", "very-strong"].includes(document.querySelector("[data-strength]")?.getAttribute("data-strength") ?? ""), null);
+  await d.evaluate((pw) => {
+    const inputs = document.querySelectorAll<HTMLInputElement>(".pr-setup input[type=password]");
+    const last = inputs[inputs.length - 1];
+    if (last === undefined) throw new Error("no repeat field");
+    last.value = pw;
+    last.dispatchEvent(new Event("input", { bubbles: true }));
+  }, strong);
+  await click(d, "button", "Weiter");
+
+  // Kit step: the confirmation is required, the file save sets the notice.
+  await waitFor(d, () => document.querySelector("input[type=checkbox]") !== null, null);
+  expect(await d.evaluate(() => document.querySelector(".pr-kit-sheet") === null, null)).toBe(true);
+  // The browser's real download is stubbed: it would leave the test's profile.
+  await d.evaluate(() => {
+    HTMLAnchorElement.prototype.click = function (this: HTMLAnchorElement) {
+      document.body.dataset["kitDownload"] = this.download;
+    };
+  }, null);
+  await click(d, "button", "Notfallkit als Datei speichern");
+  await waitFor(d, () => document.body.dataset["kitDownload"] === "passreach-emergency-kit.txt", null);
+  await waitFor(d, () => document.body.innerText.includes("Downloads"), null);
+  await click(d, "button", "Weiter");
+  await waitFor(d, () => document.body.innerText.includes("Bestätige zuerst"), null);
+  await click(d, "input[type=checkbox]");
+  await click(d, "button", "Weiter");
+  await waitFor(d, () => document.querySelector(".pr-setup [class*=seal]") !== null || document.body.innerText.includes("Heimsiegel"), null);
+  expect(await send(d, "app.state", {})).toMatchObject({ ok: true, value: { status: { lock: "unlocked" } } });
+});

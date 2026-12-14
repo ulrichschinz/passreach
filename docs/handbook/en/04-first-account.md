@@ -11,9 +11,9 @@ server. You choose a **master password**, and PassReach creates an
 
 **Use the CLI for the first account in the alpha.** The CLI shows the full
 **kit link** (`passreach:kit?…`), which every further device needs to sign
-in. The extension's setup can create an account too, but its emergency-kit
-step shows only the Account ID, the Account Secret Key and the server, not
-the kit link, and its "Print" and "Save as a file" buttons are not built yet.
+in. The extension's setup can create an account too; its emergency-kit step
+prints the kit or saves it as a text file, both with the full kit link
+(see chapter 6).
 Since the extension forgets the account when the browser restarts, an account
 created in the extension can currently not be signed in to again. The CLI can
 pair a new device from an existing one (chapter 7); the extension cannot yet.
@@ -144,8 +144,9 @@ that, together with your master password, opens everything:
 - For a test account, a file in your test directory is fine. Delete it with
   the test data.
 
-A printable emergency kit and an entry in the security log each time the kit
-is shown are planned.
+The extension's setup prints the kit or saves it as a text file
+(`passreach-emergency-kit.txt`); the CLI shows it in the terminal. An entry
+in the security log each time the kit is shown is planned.
 
 ## Step 3: check the account
 

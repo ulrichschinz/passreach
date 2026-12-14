@@ -12,9 +12,8 @@ Secret Key** und zeigt dir dein **Notfallkit**.
 **Lege das erste Konto in der Alpha mit der CLI an.** Die CLI zeigt den
 vollständigen **Kit-Link** (`passreach:kit?…`), den jedes weitere Gerät zum
 Anmelden braucht. Die Einrichtung der Erweiterung kann zwar auch ein Konto
-anlegen, aber ihr Schritt „Notfallkit“ zeigt nur Konto, Geheimen Schlüssel des
-Kontos und Server, nicht den Kit-Link, und ihre Schaltflächen zum Drucken und
-Speichern als Datei sind noch nicht gebaut. Da die Erweiterung das Konto beim
+anlegen; ihr Schritt „Notfallkit“ druckt das Kit oder speichert es als
+Textdatei, beides mit dem vollständigen Kit-Link (siehe Kapitel 6). Da die Erweiterung das Konto beim
 Neustart des Browsers vergisst, kannst du dich bei einem Konto, das du in der
 Erweiterung angelegt hast, derzeit nicht wieder anmelden. Die CLI kann ein
 neues Gerät von einem vorhandenen aus hinzufügen (Pairing, Kapitel 7), die
@@ -152,8 +151,9 @@ Hausschlüssel, der zusammen mit deinem Master-Passwort alles öffnet:
 - Für ein Testkonto genügt eine Datei in deinem Testverzeichnis. Lösche sie
   zusammen mit den Testdaten.
 
-Ein druckbares Notfallkit und ein Eintrag im Sicherheitsprotokoll bei jedem
-Anzeigen des Kits sind geplant.
+Die Einrichtung der Erweiterung druckt das Kit oder speichert es als Textdatei
+(`passreach-emergency-kit.txt`); die CLI zeigt es im Terminal. Ein Eintrag im
+Sicherheitsprotokoll bei jedem Anzeigen des Kits ist geplant.
 
 ## Schritt 3: das Konto prüfen
 

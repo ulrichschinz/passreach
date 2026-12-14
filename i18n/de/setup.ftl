@@ -130,3 +130,15 @@ signin-permission = { -brand-name } braucht deine Erlaubnis, diesen Server zu er
 settings-server-save = Speichern
 settings-server-saved = Server-Adresse gespeichert.
 signin-need-kit = Dieser Server braucht den ganzen Kit-Link aus deinem Notfallkit (beginnt mit passreach:kit?).
+
+## E-02: Stärkeanzeige und Notfallkit-Blatt
+
+# $strength (Text) – die Schätzung in Worten: schwach, mittel, stark, sehr stark.
+setup-password-strength = Geschätzte Stärke: { $strength }
+setup-kit-sheet-title = { -brand-name } Notfallkit
+setup-kit-sheet-intro = Bewahre dieses Blatt an einem sicheren Ort auf. Damit und mit deinem Master-Passwort erreichst du deinen Tresor von einem neuen Gerät aus.
+setup-kit-genesis = Beginn der Kontokette
+setup-kit-link = Kit-Link (zum Anmelden auf einem neuen Gerät)
+setup-kit-created = Erstellt
+setup-kit-saved = Das Notfallkit liegt jetzt in deinen Downloads. Lege die Datei an einen sicheren Ort.
+setup-kit-keep-first = Drucke das Notfallkit oder speichere es als Datei, bevor du weitermachst.

@@ -13,7 +13,7 @@ import type { ExtMode } from "../shared/protocol";
 import type { Settings, Status } from "../shared/core";
 import type { DemoScenario, ImportOutcome } from "../shared/protocol";
 import { Button, InputField } from "../ui";
-import { l10n, setThemeChoice, themeChoice, type ThemeChoice } from "../app/boot";
+import { l10n, languageChoice, setLanguageChoice, setThemeChoice, themeChoice, type LanguageChoice, type ThemeChoice } from "../app/boot";
 import { failureText } from "../app/state";
 import { useAppText, type AppTextId } from "../app/texts";
 import type { Say } from "./Shell";
@@ -67,6 +67,7 @@ export function SettingsPage({ status, demo, say }: Props) {
   const [settings, setSettings] = useState<Settings | undefined>(undefined);
   const [query, setQuery] = useState("");
   const [theme, setTheme] = useState<ThemeChoice>(themeChoice);
+  const [language, setLanguage] = useState<LanguageChoice>(languageChoice);
   const [serverUrl, setServerUrl] = useState("");
   const [mode, setMode] = useState<ExtMode>("strict");
 
@@ -210,6 +211,22 @@ export function SettingsPage({ status, demo, say }: Props) {
             onChange={(v) => {
               setTheme(v);
               setThemeChoice(v);
+            }}
+          />
+        </Setting>,
+        <Setting key="language" label={t("settings-language")} words={[t("settings-appearance"), "Deutsch", "English"]} query={query}>
+          <Choices
+            name="language"
+            value={language}
+            options={[
+              { value: "system", label: t("settings-language-system") },
+              { value: "de", label: "Deutsch" },
+              { value: "en", label: "English" },
+            ]}
+            onChange={(v) => {
+              setLanguage(v);
+              setLanguageChoice(v);
+              window.location.reload();
             }}
           />
         </Setting>,
