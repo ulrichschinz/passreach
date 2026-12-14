@@ -1,0 +1,113 @@
+# 10. Häufige Fragen
+
+### Kann ich PassReach für meine echten Passwörter benutzen?
+
+**Nein, noch nicht.** 0.1.0-alpha.1 hatte kein externes Audit und keine
+Sicherheitsprüfung des Codes aus dem Alpha-Sprint, und mehrere
+Schutzmechanismen sind noch nicht gebaut
+([Kapitel 8](08-security-guide.md#abweichungen-der-alpha)). Benutze nur
+Testdaten.
+
+### Gibt es ein Installationsprogramm, einen Eintrag im App-Store oder ein Docker-Image?
+
+Nein. In der Alpha baust du aus dem Quellcode ([Kapitel 2](02-installation.md)).
+Signierte Releases, Einträge der Erweiterung in den Stores der Browser, ein
+Container-Image und eine systemd-Unit sind geplant
+([Roadmap](../../../ROADMAP.md)).
+
+### Warum fragt jeder CLI-Befehl nach meinem Master-Passwort?
+
+Die Alpha-CLI hält keine Sitzung und keinen lokalen Tresor: Jeder Befehl
+entsperrt, holt den Tresor vom Server und vergisst ihn am Ende. Mit
+`passreach shell` entsperrst du einmal für mehrere Befehle.
+
+### Warum muss der Server mit `--no-rate-limits` laufen?
+
+Weil sich jeder einzelne CLI-Befehl neu anmeldet, ist die Standardgrenze für
+Anmeldungen (10 pro Minute) nach ein paar Befehlen erreicht.
+`--no-rate-limits` ist ein Notbehelf für lokale Tests; `passreach shell`
+vermeidet das Problem ebenfalls ([Kapitel 3](03-server.md#ratenbegrenzung)).
+
+### Warum vergisst die Erweiterung mein Konto, wenn ich den Browser neu starte?
+
+Die Alpha-Erweiterung hält das Konto und seine Schlüssel nur im
+Arbeitsspeicher ihres Hintergrunds. Eine verschlüsselte lokale Kopie ist
+geplant. Bis dahin meldest du dich nach jedem Neustart mit dem Kit-Link neu
+an.
+
+### Kann ich meinen Server vom Handy oder von unterwegs erreichen?
+
+In der Alpha nicht. Der Server lauscht nur auf Loopback und spricht einfaches
+HTTP. Der Entwurf erreicht den Server über ein privates Netz wie Tailscale mit
+vorgeschaltetem TLS; die Android-App gehört zu Welle B. Beides ist geplant.
+
+### Ich habe mein Master-Passwort verloren. Kann die Person, die den Server betreibt, es zurücksetzen?
+
+Nein. Niemand kann es zurücksetzen, so ist es gewollt. Ohne das
+Master-Passwort lässt sich der Tresor nicht öffnen.
+
+### Ich habe mein Notfallkit verloren, aber noch ein funktionierendes Gerät. Was nun?
+
+In der Alpha gibt es keinen Weg, das Kit noch einmal anzuzeigen oder ein
+neues zu erstellen. Für ein Testkonto legst du ein neues Konto an. Das Kit
+anzeigen und ersetzen (mit einem neuen Account Secret Key per
+Schlüsselrotation) ist geplant.
+
+### Kann ich mich nur mit dem Account Secret Key anmelden?
+
+In der Alpha nicht. Der echte Client braucht den vollständigen Kit-Link
+(`passreach:kit?…`), der auch den Server, die Account ID und den Genesis-Hash
+enthält.
+
+### Kann ich meine Passwörter aus einem anderen Passwort-Manager importieren?
+
+Noch nicht. Importfunktionen (Bitwarden, KeePass, CXF, 1PUX, CSV) und der
+Export sind geplant.
+
+### Unterstützt PassReach Codes (TOTP), Passkeys, Anhänge oder Teilen?
+
+In der Alpha nicht. Alles davon ist geplant; siehe
+[Roadmap](../../../ROADMAP.md).
+
+### Welche Browser werden unterstützt?
+
+Chrome/Chromium ab Version 121 und Firefox ab Version 140, wie im Manifest der
+Erweiterung angegeben. Die Alpha wurde in Chromium getestet; Firefox mit dem
+echten Client wurde nicht erneut getestet.
+
+### Warum gibt `passreach version` 0.0.0 aus?
+
+Die Crates haben die Release-Version noch nicht bekommen. Das Release heißt
+0.1.0-alpha.1 ([`CHANGELOG.md`](../../../CHANGELOG.md), Englisch).
+
+### Was ist das Demo-Backend (`--fake`)?
+
+Ein Demo-Client, der in die CLI und in den Demo-Build der Erweiterung
+eingebaut ist. Er läuft auf 200 erzeugten Beispiel-Einträgen, braucht keinen
+Server und behält nichts. Das Master-Passwort ist
+`correct horse battery staple`. Damit kannst du die Oberfläche ausprobieren;
+mit deinem echten Konto hat es nichts zu tun.
+
+### Warum Post-Quanten-Kryptografie?
+
+Wer heute deinen verschlüsselten Datenverkehr aufzeichnet oder eine Sicherung
+stiehlt, könnte sie entschlüsseln, sobald Quantencomputer die heutigen
+Public-Key-Verfahren brechen. PassReach kombiniert für alles, was lange geheim
+bleiben muss, ein klassisches mit einem Post-Quanten-Verfahren; ein Angreifer
+muss also beide brechen. Einzelheiten:
+[`docs/architecture/security-model.md`](../../architecture/security-model.md)
+(Englisch) und
+[`docs/03-sicherheitsarchitektur-krypto.md`](../../03-sicherheitsarchitektur-krypto.md).
+
+### Wo kann ich den Entwurf nachlesen?
+
+Die ausführlichen Entwurfsdokumente `docs/01`–`09` sind auf Deutsch. Die
+englische Architektur-Dokumentation liegt in
+[`docs/architecture/`](../../architecture/). [`docs/README.md`](../../README.md)
+listet alle Dokumente auf.
+
+### Wie melde ich einen Fehler oder ein Sicherheitsproblem?
+
+Fehler: Eröffne ein Issue im Repository. Sicherheitsprobleme: Folge
+[`SECURITY.md`](../../../SECURITY.md); bitte melde sie nicht in einem
+öffentlichen Issue.
