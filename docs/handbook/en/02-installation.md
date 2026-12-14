@@ -91,7 +91,7 @@ The binaries are then in `target/release/`:
 every argument error):
 
 ```
-usage: passreachd --data DIR [--port N] [--listen ADDR] [--new-invite] [--no-rate-limits] [--test-control]
+usage: passreachd --data DIR [--port N] [--listen ADDR] [--new-invite] [--no-rate-limits] [--test-control] [--seed-key FILE]
 ```
 
 You can copy the two binaries anywhere on your `PATH`, for example

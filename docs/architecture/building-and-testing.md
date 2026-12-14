@@ -71,7 +71,7 @@ cargo build --release -p pr-server -p pr-cli      # target/release/passreachd an
 Start a local server with throwaway data and one invitation:
 
 ```sh
-./target/release/passreachd --data ./tmp/server --no-rate-limits --new-invite
+./target/release/passreachd --data ./tmp/server --new-invite
 ```
 
 It prints `server_id`, the invitation token and an invitation link
@@ -80,11 +80,12 @@ until Ctrl-C. Options:
 
 | Option | Meaning |
 |---|---|
-| `--data DIR` | required; state in `DIR/passreachd.sqlite3` (mode 0600, the server key is stored there **unencrypted** in the alpha) |
+| `--data DIR` | required; state in `DIR/passreachd.sqlite3` (mode 0600; the server seed is stored there **unencrypted** unless `--seed-key` is given) |
 | `--port N` | port on 127.0.0.1 (default 8787) |
 | `--listen ADDR` | full address; only loopback addresses are accepted |
 | `--new-invite` | create one invitation (good for exactly one account) and print it |
-| `--no-rate-limits` | needed with the alpha CLI, which logs in on every one-shot command; local testing only |
+| `--no-rate-limits` | tests only; not needed: `passreach unlock` keeps a session for read commands |
+| `--seed-key FILE` | wrap the server seed with the 32-byte key in `FILE` (or a systemd credential) |
 | `--test-control` | contract tests only: opens the mock's `/mock/*` control endpoints and accepts placeholder client signatures. **Never with real data** |
 
 Create an account and use it (each command asks for the master password;
@@ -97,8 +98,16 @@ $P --data-dir ./tmp/cli-1 add Example --url https://example.test --username alic
 $P --data-dir ./tmp/cli-1 ls
 $P --data-dir ./tmp/cli-1 get Example --show
 $P --data-dir ./tmp/cli-1 sync
+$P --data-dir ./tmp/cli-1 unlock     # session agent: read commands need no password until `lock`
+$P --data-dir ./tmp/cli-1 import --bitwarden ./export.json
+$P --data-dir ./tmp/cli-1 lock
 $P --data-dir ./tmp/cli-1 shell
 ```
+
+Server backups: `passreachd backup-key --out KEYFILE`, then
+`passreachd backup --data DIR --key KEYFILE --out FILE [--seed-key FILE]` and
+`passreachd restore --from FILE --key KEYFILE --data DIR [--seed-key FILE]`.
+A restore rolls the server back to the backup's state.
 
 `init` shows the server fingerprint and then the emergency kit with the
 Account Secret Key and a **kit link** (`passreach:kit?…`). A second device

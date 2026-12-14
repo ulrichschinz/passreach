@@ -96,12 +96,12 @@ keeping data and security first.
 
 | Rank | Package | Content | Known gap it closes | State |
 |---|---|---|---|---|
-| H-1 🔐 | Local storage | Replica, pending changes (outbox) and sync state in `pr-store` (SQLite on native clients, IndexedDB in the extension), encrypted as `docs/08` §10 specifies; the vault opens offline; nothing is lost on restart | vault replicas are not persisted; the extension forgets the account on restart; unsynced edits are lost | planned (next) |
-| H-2 🔐 | Import and export | Bitwarden JSON import (plain and password-protected) in `pr-import`, mapping every item type and reporting what was not taken over; encrypted full export from PassReach and re-import; CLI `passreach import` and `passreach export` | no import or export | planned (next) |
-| H-3 | Server backup and operations | `passreachd backup` and `restore` (consistent, encrypted SQLite snapshot), a backup schedule, a systemd unit, running behind `tailscale serve`; a test that a backup can be restored | no server backup or restore yet | planned (next) |
-| H-4 🔐 | Extension security | Security critique and fixes of filling (origin, frames, redirects); client check of the server's response signatures; Argon2id in a separate, discarded instance (ADR 0304/0544); Account Secret Key in the keychain; server key stored wrapped | fill not yet critiqued; no response signature check; Argon2id in the core instance; Account Secret Key as a file; server key unencrypted | planned (next) |
-| H-5 | CLI session | A short-lived session, so that `passreachd` runs with its default rate limits | one-shot commands log in every time and need `--no-rate-limits` | planned (next) |
-| H-6 | Format stability | Checkpoint G0 (freeze specification and contracts) and a migration rule: every later format change ships with a tested migration | the specification is a draft; formats may change without migration | planned (next) |
+| H-1 🔐 | Local storage | Replica, pending changes (outbox) and sync state in `pr-store` (SQLite on native clients, IndexedDB in the extension), encrypted as `docs/08` §10 specifies; the vault opens offline; nothing is lost on restart | vault replicas are not persisted; the extension forgets the account on restart; unsynced edits are lost | partly done (step 1: verified commit pages kept in `client.sqlite3` and replayed on unlock, fail closed; open: outbox, offline unlock, extension not wired) |
+| H-2 🔐 | Import and export | Bitwarden JSON import (plain and password-protected) in `pr-import`, mapping every item type and reporting what was not taken over; encrypted full export from PassReach and re-import; CLI `passreach import` and `passreach export` | no import or export | partly done (Bitwarden JSON import, plain and password-protected: `passreach import --bitwarden`; cards and identities come in as notes; open: encrypted PassReach export and re-import) |
+| H-3 | Server backup and operations | `passreachd backup` and `restore` (consistent, encrypted SQLite snapshot), a backup schedule, a systemd unit, running behind `tailscale serve`; a test that a backup can be restored | no server backup or restore yet | partly done (`passreachd backup-key`, `backup`, `restore`, systemd units; open: units not run on a real host, restore hardening) |
+| H-4 🔐 | Extension security | Security critique and fixes of filling (origin, frames, redirects); client check of the server's response signatures; Argon2id in a separate, discarded instance (ADR 0304/0544); Account Secret Key in the keychain; server key stored wrapped | fill not yet critiqued; no response signature check; Argon2id in the core instance; Account Secret Key as a file; server key unencrypted | partly done (H-4a: client checks `PassReach-Server-Sig`, fill refuses foreign and http form targets; H-4b: server seed wrapped with `--seed-key`, CLI secret key in the macOS keychain; open: Argon2id isolation in the extension, ADR 0696) |
+| H-5 | CLI session | A short-lived session, so that `passreachd` runs with its default rate limits | one-shot commands logged in every time and needed `--no-rate-limits` | partly done (`passreach unlock` / `lock` agent, read commands without a new sign-in, default rate limits; open: writes still sign in per command, unix only, idle timer ignores sleep) |
+| H-6 | Format stability | Checkpoint G0 (freeze specification and contracts) and a migration rule: every later format change ships with a tested migration | the specification is a draft; formats may change without migration | partly done (versioned SQLite migrations with fixtures, G0 freeze list and guard `just g0-freeze`; open: guard and list not yet frozen themselves) |
 
 Not in this list and still open: the mobile app (wave B), pairing through the
 mailbox, and attachments on the server.
@@ -184,7 +184,7 @@ required, 🎨 = design critique required.
 | S-05 🔐 | Account chain | Accept chain entries with full checks, envelope change, atomic rotation | alpha (partial: chains verified on every append) |
 | S-06 🔐 | Vault commits and account creation | Genesis and commit acceptance with all checks, snapshot, quotas | alpha (partial: commit signatures verified) |
 | S-07 | Events | Server-sent events | alpha (partial: endpoint from the mock; clients do not subscribe yet) |
-| S-08 🔐 | Protections | Rate limits, lockouts, size limits, audit events, security headers | alpha (partial: the mock's rate limits; `--no-rate-limits` needed for the CLI) |
+| S-08 🔐 | Protections | Rate limits, lockouts, size limits, audit events, security headers | alpha (partial: default rate limits stay on with `passreach unlock`) |
 | A-01 | `passreach-admin` basics | Local admin socket, `init`, `invite create`, `status`, `accounts` | planned (crate is a skeleton; `passreachd --new-invite` prints an invitation instead) |
 | A-02 | Backup | Encrypted backup, verify, restore with clients re-syncing | planned |
 | A-03 | `doctor` | Server health checks with remedies | planned |
@@ -370,26 +370,28 @@ problems. The UX bar with measurable targets is `docs/07` §3.
 From [`docs/STATUS.md`](docs/STATUS.md) "Alpha sprint" and
 [`docs/START.md`](docs/START.md). All of these must be fixed before real data:
 
-- **Vault replicas are not persisted.** Unlocking needs the server. The extension
-  forgets the account on restart or reload; edits not synced when a process ends are
-  lost (the CLI syncs after `add`, `edit` and `rm`).
-- **One-shot CLI commands log in every time.** With the default limits the server
-  locks the CLI out after a few commands; the server must run with
-  `--no-rate-limits` (local testing only).
-- **The client does not check the server's response signatures**, only the
-  `server_id`.
+- **Vault replicas are only partly persisted.** The CLI keeps verified commit
+  pages in `client.sqlite3` (H-1 step 1), but there is no outbox and unlocking
+  still needs the server. The extension forgets the account on restart or reload;
+  edits not synced when a process ends are lost (the CLI syncs after `add`, `edit`,
+  `rm` and `import`).
+- **CLI writes still sign in per command.** `passreach unlock` starts a session
+  agent (unix only) so read commands need no new sign-in and `passreachd` runs
+  with its default rate limits; do not use `--no-rate-limits`.
 - **Argon2id runs in the core WASM instance** (`dev-inproc-kdf`), a deviation from
   ADR 0544, which requires a separate, discarded instance.
-- **The Account Secret Key is a file** with mode 0600 in the CLI data directory, not
-  in the operating system's keychain.
-- **The server key is stored unencrypted** in the server's SQLite file (protected
-  by file mode 0600 only).
+- **The Account Secret Key is in the macOS keychain** only on macOS; elsewhere it is
+  a 0600 file. The keychain entry is bound to the data-directory path: moving or
+  restoring the directory loses the key, so keep the Emergency Kit.
+- **The server key is wrapped only with `--seed-key`** (a key file or systemd
+  credential); without it the seed stays in the server's SQLite file, protected by
+  file mode 0600 only.
 - **Pairing and blobs are not persisted** on the server.
 - **Firefox was not re-tested** with the real client.
 - HTTP on loopback only, no TLS.
 - The master password is not NFKC-normalised; avoid non-ASCII passwords.
 - Not available: PIN and passkey unlock, device pairing, TOTP, attachments,
-  sharing, import and export, key rotation, saving new logins from a page, filling
+  sharing, export (import: Bitwarden JSON only), key rotation, saving new logins from a page, filling
   in iframes and Shadow DOM.
 - On the real client a fill "match" counts only for an `https` page on the default
   port whose host equals the item's host exactly; everything else asks for a

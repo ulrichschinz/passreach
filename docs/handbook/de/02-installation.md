@@ -99,7 +99,7 @@ Die Programme liegen danach in `target/release/`:
 wie bei jedem Fehler in den Argumenten):
 
 ```
-usage: passreachd --data DIR [--port N] [--listen ADDR] [--new-invite] [--no-rate-limits] [--test-control]
+usage: passreachd --data DIR [--port N] [--listen ADDR] [--new-invite] [--no-rate-limits] [--test-control] [--seed-key FILE]
 ```
 
 Du kannst die beiden Programme an eine beliebige Stelle in deinem `PATH`
