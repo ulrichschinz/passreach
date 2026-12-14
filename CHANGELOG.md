@@ -1,0 +1,149 @@
+<!--
+SPDX-FileCopyrightText: PassReach contributors
+SPDX-License-Identifier: CC-BY-4.0
+-->
+
+# Changelog
+
+All notable changes to PassReach are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project intends to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+Before 1.0 the protocol, the storage formats and every API may change without
+notice. What comes next is in [ROADMAP.md](ROADMAP.md).
+
+## [Unreleased]
+
+Nothing yet.
+
+## [0.1.0-alpha.1] - 2026-12-14
+
+The first alpha: a local server, a command-line client and a browser extension that
+work end to end **with test data**.
+
+> **Warning.** This is an alpha. There has been no external audit and no security
+> review of the code merged in the alpha sprint; it was merged without critique
+> rounds and without the full test suite (`just ci`). Use test data only: no real
+> passwords, no real accounts. See [Known gaps](#known-gaps) and
+> [SECURITY.md](SECURITY.md).
+
+How to try it: [`docs/START.md`](docs/START.md) (German quick start) and the
+[handbook](docs/handbook/en/index.md).
+
+### Added
+
+**Server**
+
+- `passreachd` (crate `pr-server`), a local server for the `/v1` API of
+  `spec/api.md`, built on the request pipeline of the mock server
+  (`tools/mock-server`). It has a real server identity (composite ML-DSA-87 +
+  ECDSA P-384 signature key), signs its responses, verifies client signatures
+  (account chains, device and emergency-kit logins, vault commits) and keeps its
+  state in `<data>/passreachd.sqlite3` (file mode 0600).
+- Options: `--data DIR` (required), `--port N` (default 8787), `--listen ADDR`
+  (loopback only), `--new-invite` (prints a one-time invitation link
+  `passreach:invite?...`), `--no-rate-limits`, `--test-control` (contract tests
+  only; never with real data).
+
+**Command-line client**
+
+- `passreach` (crate `pr-cli`) on the real client. Account commands: `init`
+  (create an account from an invitation link and print the emergency kit with the
+  Account Secret Key and a kit link), `login [--kit-file PATH]` (join an existing
+  account on another device with the emergency kit and the master password),
+  `unlock`, `lock`, `status`, `sync`. Item commands: `ls` (with `--favorites`,
+  `--archive`, `--trash`, `--codes`, `--tag`), `search`, `get [--show]`, `copy`
+  (clipboard cleared after 30 s), `add`, `edit`, `rm [--forever]`, `generate`.
+  `shell` keeps one session unlocked between commands. Global options:
+  `--data-dir DIR` (default `$PASSREACH_DIR`, else `~/.passreach`), `--lang en|de`,
+  and `--fake` for an in-memory demo vault.
+- The CLI's `--help` text still says the real client is "not in this build yet";
+  that line is out of date, the real client is the default.
+
+**Browser extension** (`apps/extension`, Chromium and Firefox)
+
+- Extension shell with every view (lock screen, popup, vault, setup, devices,
+  settings, status) in both themes, first built on the fake client (E-00).
+- Alpha build "PassReach (alpha)" on the real core via WASM (`just
+  ext-build-alpha`): sign-in with server address, kit link and master password;
+  in-memory key holding with idle lock; popup with matches for the current page and
+  all items; basic fill of login forms in the top frame (shortcut
+  Ctrl+Shift+L / ⌘⇧L, Enter on a match). Tested in Chromium.
+
+**Core crates** (Rust, MPL-2.0)
+
+- `pr-crypto`: cryptographic suite behind traits: ML-KEM (libcrux primary, RustCrypto
+  `ml-kem` as test oracle), composite ML-DSA-87 + ECDSA P-384 signatures (RFC
+  10073), `seal_to` via HPKE with a hybrid KEM, committing AEAD, Argon2id
+  (m = 256 MiB, t = 3, p = 1), HKDF; zeroized key types; vector, differential,
+  negative, timing and fuzz tests.
+- `pr-format`: own strict deterministic CBOR codec and every wire structure of
+  `spec/cddl`; fuzzers.
+- `pr-account`: password envelope, Account Secret Key, key envelope, account chain
+  with device signatures, devices, emergency kit.
+- `pr-vault`: item model with templates (login, card, identity, note, SSH key,
+  Wi-Fi, software licence, bank account, ID document, API access, custom), records,
+  commits, `state_root`, merge.
+- `pr-store`: local storage trait with SQLite (native) and IndexedDB (WASM).
+- `pr-sync`: HTTP client for the server API: account creation, logins, chain reads
+  and appends, verified commit pulls and commit pushes.
+- `pr-client`: the public client API, a `FakeClient` with a sample vault and the
+  alpha `RealClient`.
+- `pr-wasm`: wasm-bindgen bindings for the extension (fake and real client).
+- `pr-sigil`: computed sigils and the home seal (SVG and Braille output).
+- `pr-i18n`: German and English user texts (Fluent), shared with the extension.
+- Skeleton crates for later packages: `pr-admin`, `pr-match`, `pr-import`,
+  `pr-gen`, `pr-totp`.
+
+**Specification and decisions** (CC-BY-4.0)
+
+- `spec/`: protocol, API, labels, errors and threat model, CDDL for every
+  structure, and test vectors: **136 structures, 221 valid and 1065 invalid
+  vectors**. Draft, not frozen yet (checkpoint G0). Spec change packages SCR-01 to
+  SCR-04 and SCR-06 to SCR-08 applied; SCR-05 (passkey PRF unlock) deliberately
+  not applied.
+- 138 architecture decision records in `docs/adr/`.
+- German design documents `docs/01` to `docs/09` (analysis, threat model, security
+  architecture, system architecture, implementation plan, decisions, product scope
+  and parity, protocol details, design system).
+
+**Tooling and tests**
+
+- `justfile` with the project's recipes (`just ci` and its parts), `docs/dev-setup.md`.
+- Vector harness `just vectors`: one checker on native, Node WASM, Chromium and
+  Firefox.
+- Mock server with fault switches and API contract tests (`tests/api-contract`).
+- Test sites (`tests/sites`): 81 form pages and 20 attack pages on `.test` hosts.
+- Design tokens, fonts, icons and a pattern book (`design/`).
+- Spikes F-03a to F-03h with their results (`spikes/`).
+- Licences per [`REUSE.toml`](REUSE.toml) and `LICENSES/`: server crates
+  (`pr-server`, `pr-admin`) AGPL-3.0-or-later; core crates, CLI, extension and
+  tooling MPL-2.0; specification and documentation CC-BY-4.0; bundled fonts
+  OFL-1.1; icons MIT; third-party test vectors under their own terms (Apache-2.0,
+  NIST, IETF Trust).
+
+### Known gaps
+
+See [ROADMAP.md, Known alpha gaps](ROADMAP.md#known-alpha-gaps) for the full list.
+In short:
+
+- Vault data is not stored locally: unlocking needs the server, the extension
+  forgets the account on restart, unsynced edits are lost.
+- One-shot CLI commands log in every time; the server must run with
+  `--no-rate-limits`.
+- The client does not check the server's response signatures.
+- Argon2id runs in the core WASM instance (deviation from ADR 0544).
+- The Account Secret Key is a 0600 file, not in the keychain; the server key is
+  stored unencrypted.
+- Pairing and blobs are not persisted on the server; HTTP on loopback only, no TLS.
+- Not available: PIN and passkey unlock, pairing, TOTP, attachments, sharing,
+  import/export, key rotation, saving logins from a page, fill in iframes and
+  Shadow DOM.
+- Firefox not re-tested with the real client.
+- The binaries and the extension still report version `0.0.0`.
+- Deferred: the full `just ci` on `main`, critique and security critique of every
+  sprint-merged package, the G0 phase critique, the attack server T-01, the soak
+  run, fuzzing runs and the x86_64 bring-up.
+
+[Unreleased]: <repository-url>/compare/v0.1.0-alpha.1...HEAD
+[0.1.0-alpha.1]: <repository-url>/releases/tag/v0.1.0-alpha.1
