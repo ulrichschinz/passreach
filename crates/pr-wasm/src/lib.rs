@@ -42,6 +42,32 @@ use wasm_bindgen_futures::future_to_promise;
 #[cfg(feature = "fake")]
 use pr_client::fake::FakeClient;
 
+/// Whether the extension offers PIN unlock. Owner default of SCR-08
+/// (pending decision 2, `spec/protocol.md` §11.2): not offered, because a
+/// memory image of a PIN-locked extension allows offline guessing and no
+/// extension has hardware-limited attempts (deviation from goal Z8 of
+/// `docs/02`). Until the owner decides otherwise, `setPin` is refused with
+/// `Unsupported` (`pin-unlock`); flipping this constant is the whole
+/// revert (ADR 0575 amendment).
+const PIN_UNLOCK_OFFERED: bool = false;
+
+/// `account().set_pin`, or `Unsupported` while the extension does not
+/// offer PIN unlock.
+fn set_pin_if_offered(
+    c: &dyn Client,
+    pin: SecretString,
+    proof: AccessProof,
+) -> pr_client::ApiFuture<'_, pr_client::UnlockMethods> {
+    if PIN_UNLOCK_OFFERED {
+        c.account().set_pin(pin, proof)
+    } else {
+        drop((pin, proof));
+        Box::pin(core::future::ready(Err(ClientError::Unsupported {
+            feature: "pin-unlock".into(),
+        })))
+    }
+}
+
 /// Serializes a value as a plain JS object (`undefined` for `None`, as
 /// the generated declarations say).
 fn to_js<T: Serialize + ?Sized>(value: &T) -> Result<JsValue, JsValue> {
@@ -368,9 +394,10 @@ api! {
     /// `account().unlock_methods()`.
     "unlockMethods" fn unlock_methods() -> "Promise<UnlockMethods>"
         |c| c.account().unlock_methods();
-    /// `account().set_pin(pin, proof)`.
+    /// `account().set_pin(pin, proof)`; refused with `Unsupported` while
+    /// the extension does not offer PIN unlock (SCR-08 owner default).
     "setPin" fn set_pin(pin: SecretString = "string", proof: AccessProof = "AccessProof") -> "Promise<UnlockMethods>"
-        |c| c.account().set_pin(pin, proof);
+        |c| set_pin_if_offered(c, pin, proof);
     /// `account().remove_pin()`.
     "removePin" fn remove_pin() -> "Promise<UnlockMethods>"
         |c| c.account().remove_pin();
