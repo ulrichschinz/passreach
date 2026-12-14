@@ -37,8 +37,8 @@ against the fake; the same suite must later pass the real implementation".
   dropping tokens, plans and captures, capture expiry, the timeout
   action.
 - Tests of the fake's own switches and of numbers only the fake fixes
-  (four counted wrong passwords, 30-second pause, 12-character minimum, PIN
-  words, 120-second tokens, the 64-token store) live in
+  (four counted wrong passwords, 30-second pause, 12-character minimum,
+  120-second tokens, the 64-token store) live in
   `tests/contract/fake.rs` and are not part of the contract.
 - The published sample vault includes the passkeys (relying party and
   user name), so the passkey view and passkey tests are not vacuous for a
@@ -112,6 +112,24 @@ against the fake; the same suite must later pass the real implementation".
   attempt is used; the master password then approves it; an abort needs
   no proof). `a_pin_or_passkey_proof_reaches_no_account_secret` also
   covers `set_pin` and `register_platform_key` (ADR 0572).
+
+
+- Amendment 2026-12-14 (F-04 follow-up to SCR-08): `Fixture` gains
+  `foreign_pairing_decision(link, accept)` (C-07: a raw
+  `PUT /v1/pairing/{id}/confirm` with a valid MAC against the mock), and
+  the suite gains `join` (two futures driven together, the two halves of
+  a pairing) and `still_waiting`. Replaced:
+  `a_late_no_on_the_new_device_leaves_a_device_to_revoke_with_rotation` by
+  `a_no_on_the_new_device_after_the_approval_hands_nothing_over`;
+  `recovery_code_attempts_are_rate_limited` by
+  `recovery_logins_on_new_devices_are_rate_limited`. New:
+  `a_decision_someone_else_stored_first_aborts_the_new_device`,
+  `every_showing_of_the_emergency_kit_is_logged`,
+  `a_recovery_login_on_an_enrolled_device_keeps_its_device_id`; the PIN rule
+  table moved from `fake.rs` into `quick_unlock_methods`. Seven planted
+  faults in the fake (hand-over without or against the decision,
+  `AlreadySet` ignored, kept id always or counted, no kit log, old PIN
+  rule) each fail at least one of these tests.
 
 ## Consequences
 - C-07 adds a second fixture and runs every module except `fake.rs`.

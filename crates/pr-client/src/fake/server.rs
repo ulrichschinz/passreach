@@ -377,6 +377,11 @@ impl FakeServer {
         k.open = true;
     }
 
+    /// How many key rotations `account` has had on this server.
+    pub(crate) fn rotations(&self, account: &str) -> usize {
+        self.lock().kits.get(account).map_or(0, |k| k.retired.len())
+    }
+
     /// Whether a rotation of `account` waits for its new kit.
     pub(crate) fn rotation_open(&self, account: &str) -> bool {
         self.lock().kits.get(account).is_some_and(|k| k.open)

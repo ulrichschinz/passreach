@@ -142,7 +142,9 @@ pub trait Onboarding: MaybeSend + MaybeSync {
     /// Errors: `AccountExists`, `PasswordTooShort`, `InvalidInput`
     /// (`device`), `InviteInvalid` (malformed, unknown or expired
     /// invitation), `InviteUsed`, connection errors. The returned kit
-    /// contains the Account Secret Key. After a lost response the client
+    /// contains the Account Secret Key; returning it writes an
+    /// [`crate::SecurityEventKind::EmergencyKitShown`] entry, as
+    /// [`Account::emergency_kit`] does. After a lost response the client
     /// repeats the identical request and gets the same account; the
     /// invitation is consumed by that request only (`spec/api.md` §1.9,
     /// §2.2).
@@ -171,18 +173,26 @@ pub trait Onboarding: MaybeSend + MaybeSync {
         device: DeviceInfo,
     ) -> ApiFuture<'_, PairingSession>;
 
-    /// Confirms (or rejects) the safety number on the new device. On
-    /// `true` the future completes once the existing device has confirmed
-    /// too and handed over the keys (`08` §7.1 steps 3–5): the device has
-    /// joined and the vault is unlocked. On `false`, or if the user rejects
-    /// on the existing device, the pairing is aborted with
-    /// `PairingMismatch`; this device drops what it may have received.
-    /// After 10 minutes the pairing fails with `PairingExpired`.
+    /// The user's decision on the safety number on the new device. It is
+    /// stored in the pairing mailbox first (`PairingConfirm`,
+    /// `spec/protocol.md` §9.1 step 3, ADR 0124); the existing device
+    /// hands over only after an accepting decision, so a "no" here always
+    /// comes before the keys leave.
     ///
-    /// A `false` here after the existing device confirmed comes too late
-    /// to stop the hand-over (`spec/protocol.md` §9.1 step 4): the
-    /// existing device gets [`ClientEvent::PairingRejected`] and must
-    /// treat the device it added as one that holds the keys.
+    /// On `true` the future completes once the existing device has
+    /// approved too and handed over the keys (`08` §7.1 steps 3–5): the
+    /// device has joined and the vault is unlocked. On `false` the
+    /// pairing is aborted with `PairingMismatch` once the decision is
+    /// stored. A rejection on the existing device sends nothing here: the
+    /// wait ends with `PairingExpired` when the mailbox does, at the
+    /// latest after 10 minutes.
+    ///
+    /// `PairingAlreadyAnswered` if a different decision is already stored
+    /// (`AlreadySet`: someone else who holds the link answered first; an
+    /// identical decision counts as a repeat): this device aborts, waits
+    /// for no hand-over and never takes the stored decision for its own;
+    /// the user must cancel on the existing device. Errors also:
+    /// `NotFound` (no pairing `id` on this device), connection errors.
     fn confirm_pairing(&self, id: PairingId, matches: bool) -> ApiFuture<'_, Status>;
 
     /// Logs in with the emergency kit and the master password when no other
@@ -227,16 +237,30 @@ pub trait Onboarding: MaybeSend + MaybeSync {
     /// rotated out on any device of the account gives `BadCredentials`
     /// here, on a new device as on a locked one.
     ///
+    /// A locked device keeps its `device_id` if it is still active in the
+    /// verified chain and its device keys open under the recovered URK
+    /// (ADR 0125, `spec/protocol.md` §4.4): it logs in with its own device
+    /// key and writes only the new password envelope; the device list
+    /// does not change. Otherwise (revoked, or it missed a key rotation)
+    /// it is enrolled as a new device with a new `device_id`, exactly once,
+    /// and revokes its old id if that is still active; an id already
+    /// revoked stays as it is. Local data stays usable either way.
+    ///
     /// Order of checks: input (`InvalidInput`, `InvalidState`,
     /// `PasswordTooShort`) before anything is sent, so a short new password
     /// is refused whatever the code; then the server (`Offline`,
-    /// `ServerUntrusted`, connection errors), then the code. Every attempt
-    /// at the code, right or wrong, counts toward the server's limit for
-    /// the account (`spec/api.md` §1.6): beyond it the answer is
+    /// `ServerUntrusted`, connection errors), then the code, which is
+    /// checked here against the recovery envelope from bootstrap. A wrong
+    /// code fails there and the server sees no attempt (the code is 32
+    /// random bytes, and the envelope is public through bootstrap anyway).
+    /// Only an enrolment (a new device, or the second case above) then
+    /// signs in with the identity login, which counts toward the server's
+    /// limit for the account (`spec/api.md` §1.6): beyond it the answer is
     /// `RateLimited` until the server's pause is over, also for the right
-    /// code. A successful login ends a suspension of PIN and passkey
-    /// unlock like a password unlock. Errors: `BadCredentials` (wrong code,
-    /// no valid recovery envelope), `PasswordTooShort`, `InvalidInput`,
+    /// code. A device that keeps its id never meets that limit. A
+    /// successful login ends a suspension of PIN and passkey unlock like a
+    /// password unlock. Errors: `BadCredentials` (wrong code, no valid
+    /// recovery envelope), `PasswordTooShort`, `InvalidInput`,
     /// `InvalidState` (unlocked), `RateLimited`, `Offline`,
     /// `ServerUntrusted`, connection errors.
     fn login_with_recovery_code(
@@ -252,16 +276,26 @@ pub trait Account: MaybeSend + MaybeSync {
     /// Which quick-unlock methods are set up. Works while locked.
     fn unlock_methods(&self) -> ApiFuture<'_, UnlockMethods>;
 
-    /// Sets up PIN unlock: at least 6 digits or one word; replaces a PIN
-    /// that is set up.
+    /// Sets up PIN unlock; replaces a PIN that is set up.
+    ///
+    /// The PIN is at least 8 digits, or a passphrase of at least 4 words
+    /// (letters only, separated by single spaces or hyphens;
+    /// `spec/protocol.md` §11.2, SCR-08): a memory image of a device
+    /// locked with a PIN slot allows offline guessing.
+    ///
+    /// **Not offered in the browser extension** until the owner decides
+    /// (SCR-08 pending decision 2, deviation from goal Z8 of `docs/02`):
+    /// the extension's bindings (`pr-wasm`) refuse this call with
+    /// `Unsupported` (`feature` `pin-unlock`) and its UI does not offer
+    /// it. Other clients follow the same rule if they offer it.
     ///
     /// Needs the master password ([`AccessProof::Password`], ADR 0572): a
     /// PIN or passkey session must not install an unlock method of its
     /// own choosing, which would replace the owner's PIN or outlive the
     /// session. The proof is checked before the PIN. Errors:
     /// `InvalidInput` (`proof`, `NotAllowed`) for a PIN or passkey proof,
-    /// `WrongPassword`, `TooManyAttempts`, `InvalidInput` (`pin`) for a
-    /// PIN that is too short.
+    /// `WrongPassword`, `TooManyAttempts`, `InvalidInput` (`pin`,
+    /// `OutOfRange`) for a PIN that does not meet the rule.
     fn set_pin(&self, pin: SecretString, proof: AccessProof) -> ApiFuture<'_, UnlockMethods>;
 
     /// Removes PIN unlock.
@@ -341,9 +375,15 @@ pub trait Account: MaybeSend + MaybeSync {
     /// The account's current emergency kit (`08` §11): after a key
     /// rotation the new one. Explicit and needs the master password, like
     /// [`Account::create_recovery_code`], because it contains the Account
-    /// Secret Key. Works on every unlocked device of the account. Errors:
+    /// Secret Key. Works on every unlocked device of the account.
+    ///
+    /// Every call that returns the kit writes an
+    /// [`crate::SecurityEventKind::EmergencyKitShown`] entry in the
+    /// security log (`spec/protocol.md` §9.4, ADR 0126). The UI does not
+    /// keep the kit: it calls this again for each showing, printing or
+    /// export, so each is logged. Errors:
     /// `InvalidInput` (`proof`, `NotAllowed`) for a PIN or passkey proof,
-    /// `WrongPassword`, `TooManyAttempts`.
+    /// `WrongPassword`, `TooManyAttempts`; a refused proof logs nothing.
     fn emergency_kit(&self, proof: AccessProof) -> ApiFuture<'_, EmergencyKit>;
 
     /// The user confirms that the new kit of the open rotation is printed
@@ -613,30 +653,33 @@ pub trait Devices: MaybeSend + MaybeSync {
     fn pairing_status(&self, id: PairingId) -> ApiFuture<'_, PairingStatus>;
 
     /// The user's answer on this (existing) device to "do the safety
-    /// numbers match?". On `true` the keys are handed over and the new
-    /// device is added to the account (`08` §7.1 steps 4–5); the result is
-    /// the new device. On `false` the pairing is aborted on both devices
-    /// with `PairingMismatch`; so is a `true` after the new device has
-    /// already rejected.
+    /// numbers match?" (`08` §7.1 steps 3–5, `spec/protocol.md` §9.1).
+    ///
+    /// On `true` this device waits for the new device's decision
+    /// (`PairingConfirm`, ADR 0124) and checks its MAC against the hello
+    /// the user compared. Only an accepting decision with a valid MAC
+    /// leads to the hand-over: the new device is added to the account and
+    /// the future completes with it. A rejecting decision, or one whose
+    /// MAC does not verify, aborts with `PairingMismatch`, and the expiry
+    /// of the mailbox (10 minutes) or a lock of this device with
+    /// `PairingExpired`; in each case nothing is handed over and no device
+    /// is added. If the decision is already there, the future completes
+    /// at once. On `false` the pairing is aborted with `PairingMismatch`
+    /// and nothing is handed over; so is a `true` after the new device
+    /// has already rejected, without checking the proof.
     ///
     /// A `true` needs the master password ([`AccessProof::Password`], ADR
-    /// 0572): the hand-over gives the new device URK and Account Secret
-    /// Key and lasting access to future data, so a PIN or passkey session
-    /// must not approve it. The proof is checked after the new device
-    /// answered and before anything is handed over; a refused or wrong
-    /// proof leaves the pairing open, so the user can try again until it
-    /// expires. An abort (`false`) does not check the proof.
+    /// 0572, `spec/protocol.md` §9.4): the hand-over gives the new device
+    /// URK and Account Secret Key and lasting access to future data, so a
+    /// PIN or passkey session must not approve it. The proof is checked
+    /// after the new device answered and before the wait; a refused or
+    /// wrong proof leaves the pairing open, so the user can try again
+    /// until it expires. An abort (`false`) does not check the proof.
     ///
     /// Errors: `InvalidInput` (`proof`, `NotAllowed`) for a PIN or passkey
     /// proof, `WrongPassword`, `TooManyAttempts`, `InvalidState` before
-    /// the new device answered, `PairingExpired`, `NotFound`.
-    ///
-    /// If the new device rejects only after this `true`, the keys are
-    /// already handed over: this device gets
-    /// [`ClientEvent::PairingRejected`], and the added device stays in the
-    /// account. Removing it does not take back URK and ASK from whoever
-    /// sent the hello; the UI leads to [`Devices::revoke`] with
-    /// [`WasUnlocked::Yes`], which rotates the keys.
+    /// the new device answered, `PairingMismatch`, `PairingExpired`,
+    /// `NotFound`, connection errors.
     fn confirm_pairing(
         &self,
         id: PairingId,

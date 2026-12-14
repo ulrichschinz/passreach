@@ -3,7 +3,7 @@
 
 //! The fake's own promises (ADR 0576): sample vault, determinism, the
 //! switches UI work relies on, and the rules the spec leaves open that the
-//! fake fixes (attempt counts, pause, minimum lengths, PIN words). FAKE
+//! fake fixes (attempt counts, pause, minimum lengths). FAKE
 //! ONLY: not part of the contract for the real client.
 
 use std::collections::BTreeSet;
@@ -246,6 +246,35 @@ fn a_simulated_new_device_answers_a_pairing() {
     );
 }
 
+/// The fixture hook behind `Fixture::foreign_pairing_decision`: a
+/// decision answers a hello in an open mailbox, like
+/// `PUT /v1/pairing/{id}/confirm` (`spec/api.md` §2.3).
+#[test]
+fn a_foreign_pairing_decision_needs_an_open_answered_mailbox() {
+    assert_eq!(
+        FakeClient::foreign_pairing_decision("https://x.test", true).unwrap_err(),
+        ClientError::invalid("link", pr_client::InvalidReason::Malformed)
+    );
+    assert_eq!(
+        FakeClient::foreign_pairing_decision("passreach:pair?s=UNKNOWN", true).unwrap_err(),
+        ClientError::PairingExpired
+    );
+    let c = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    let offer = block_on(c.devices().start_pairing()).unwrap();
+    assert!(matches!(
+        FakeClient::foreign_pairing_decision(offer.link.expose(), true),
+        Err(ClientError::InvalidState { .. })
+    ));
+    c.simulate_new_device(&offer.id);
+    // The simulated new device accepted; the same decision is a repeat,
+    // another one is refused (`AlreadySet`).
+    FakeClient::foreign_pairing_decision(offer.link.expose(), true).unwrap();
+    assert_eq!(
+        FakeClient::foreign_pairing_decision(offer.link.expose(), false).unwrap_err(),
+        ClientError::PairingAlreadyAnswered
+    );
+}
+
 #[test]
 fn fake_only_rules_for_passwords_and_pins() {
     // ADR 0576: the spec leaves these open; C-07 decides its own.
@@ -262,24 +291,13 @@ fn fake_only_rules_for_passwords_and_pins() {
         }
     );
     assert_eq!(FakeClient::MIN_PASSWORD_LEN, 12);
+    // The PIN rule is the spec's now (`spec/protocol.md` §11.2, SCR-08)
+    // and part of the contract (`misc.rs`, `quick_unlock_methods`).
     let c = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
-    for (pin, ok) in [
-        ("abcd", true),
-        ("Wort", true),
-        ("abc", false),
-        ("ab12", false),
-        ("12345", false),
-    ] {
-        assert_eq!(
-            block_on(c.account().set_pin(SecretString::from(pin), crate::pw())).is_ok(),
-            ok,
-            "{pin}"
-        );
-    }
     // Five wrong PINs; the fifth deletes the slot.
     block_on(
         c.account()
-            .set_pin(SecretString::from("135790"), crate::pw()),
+            .set_pin(SecretString::from("13579024"), crate::pw()),
     )
     .unwrap();
     block_on(c.lock()).unwrap();

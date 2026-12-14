@@ -120,6 +120,15 @@ up in logs, and that memory holds them no longer than needed.
     settings), so asking for the password costs little. Removing a PIN or
     passkey needs no proof: it only takes access away.
 
+
+- Amendment 2026-12-14 (F-04 follow-up to SCR-08, ADR 0126): the
+  proofs above are now `spec/protocol.md` §9.4. `set_pin` needs at least
+  8 digits or a passphrase of at least 4 words (§11.2; "6 digits or one
+  word" is withdrawn), and the extension does not offer PIN unlock until
+  the owner decides (its bindings refuse `setPin`, ADR 0575). Every
+  handing-out of the emergency kit writes `EmergencyKitShown` (ADR 0570
+  amendment 2026-12-14, item 5).
+
 ## Consequences
 - Copies made by `String` growth before wrapping are not wiped; this is
   best effort, as `02` N1 (memory readout) is a non-goal.

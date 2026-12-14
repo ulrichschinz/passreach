@@ -134,6 +134,71 @@ both. `05` §6 adds that every phase-2A core extension owns exactly one file
 - Item types are templates over `fields[]` (`spec/protocol.md` §7.1); the API
   has no per-type structs.
 
+
+## Amendment 2026-12-14: F-04 follow-up to SCR-08 (contract freeze for G0)
+The F-04 and I-01 rows of `docs/scr/SCR-08-spec-job-2.md` ("Work for the
+owning packages"), applied with as few API changes as possible, because the
+public API freezes at G0. Each open point was decided by security > data
+preservation > simple use > simple code > features.
+1. **Pairing waits for the new device (ADR 0124).** `Devices::confirm_pairing`
+   keeps its signature; after the proof it waits for the new device's
+   `PairingConfirm` and hands over only on `accept = true` with a valid
+   MAC. A "no", a bad MAC give `PairingMismatch`, the expiry or a lock of
+   this device `PairingExpired`; nothing is handed over and no device is
+   added. `Onboarding::confirm_pairing` stores the decision first, then
+   waits (on `true`) or ends with `PairingMismatch` (on `false`).
+   `ClientEvent::PairingRejected` and the late-rejection path are removed,
+   and so is the contract test that asserted them; its replacement asserts
+   that a "no" after the approval leaves no hand-over, no device entry, no
+   log entry and no `PairingCompleted`. Removing a variant is the only
+   incompatible change here; nothing outside the fake ever sent it.
+2. **A rejection on the existing device reaches the new device as
+   `PairingExpired`**, not `PairingMismatch` as the contract said before.
+   The protocol has no message from the existing device to the new one
+   besides the hand-over (`spec/api.md` §2.3 has no delete or reject), so
+   a real client can only see the mailbox end. Security is unchanged (the
+   keys never leave); simple use loses little (the user rejected on the
+   other device and knows it). The fake ends the wait at once (ADR 0577).
+3. **`AlreadySet` on the new device's own decision** is reported as the
+   existing `PairingAlreadyAnswered` (no new variant): the new device
+   aborts, waits for no hand-over and never takes the stored decision for
+   its own; an identical decision is a repeat. The variant's text now says
+   to cancel on the other device (`pair-taken`), which also fits a refused
+   hello (`spec/protocol.md` §9.1 says the same for both).
+4. **"The other device rejected" without a new variant.** `PairingMismatch`
+   after this device's own `true` can only mean the other device said no,
+   and after its own `false` the UI knows the cause; so its message is
+   `pair-rejected` and the UI shows its own help after its own "no".
+   A new variant would have changed the frozen error set for a case the
+   caller can already tell apart.
+5. **`SecurityEventKind::EmergencyKitShown`** (additive, ADR 0126): written by
+   every call that hands out the kit, `Account::emergency_kit` and also
+   `Onboarding::create_account` (the setup shows that kit, and §9.4 says
+   "every time"); a refused proof writes nothing. The client cannot tell
+   showing, printing and export apart, so the contract says the UI fetches
+   the kit again for each and keeps no copy.
+6. **`set_pin`:** at least 8 digits or a passphrase of at least 4 words
+   (letters, separated by single spaces or hyphens; `spec/protocol.md`
+   §11.2). The word separators are this contract's reading of "4 words";
+   the spec fixes none. The rule moves from the fake-only rules into the
+   contract (ADR 0576). "Not offered in the extension" is enforced in the
+   extension's bindings, not in `pr-client`, which does not know which
+   client it runs in (ADR 0575 amendment); the doc says so.
+7. **Recovery login on an enrolled device (ADR 0125).** It keeps its
+   `device_id` when active and its keys open under the recovered URK, else
+   it enrols anew and revokes its old id only if still active. The
+   `login_with_recovery_code` doc no longer says that every attempt
+   counts: the code is opened against the bootstrap envelope first
+   (`spec/protocol.md` §4.4), so **a wrong code reaches the server on
+   neither path**; only an enrolment's identity login counts toward the
+   limit, and a device that keeps its id never meets it. This is narrower
+   than SCR-08's wording ("holds only on the enrolment path"): on that
+   path, too, only right codes reach the identity login. No security loss
+   (32 random bytes; the envelope is public through bootstrap). The
+   contract test that counted wrong codes on a locked device now counts
+   identity logins of new devices, and a new test covers the three
+   branches.
+
 ## Consequences
 - One trait object per namespace costs a vtable call; irrelevant next to
   crypto and I/O.

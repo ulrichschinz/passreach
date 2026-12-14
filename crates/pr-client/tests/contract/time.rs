@@ -159,7 +159,7 @@ fn the_timeout_action_can_require_the_password() {
         credential_id: "cred-1".into(),
         prf_output: SecretBytes::from(vec![7; 32]),
     };
-    block_on(c.account().set_pin(SecretString::from("135790"), pw())).unwrap();
+    block_on(c.account().set_pin(SecretString::from("13579024"), pw())).unwrap();
     block_on(c.account().register_platform_key(key(), pw())).unwrap();
     let mut s = block_on(c.settings().get()).unwrap();
     s.timeout_action = TimeoutAction::LockRequirePassword;
@@ -168,14 +168,14 @@ fn the_timeout_action_can_require_the_password() {
 
     // A lock by the user keeps quick unlock.
     block_on(c.lock()).unwrap();
-    block_on(c.unlock_with_pin(SecretString::from("135790"))).unwrap();
+    block_on(c.unlock_with_pin(SecretString::from("13579024"))).unwrap();
 
     f.advance(timeout);
     assert_eq!(c.status().lock, LockState::Locked);
     let m = block_on(c.account().unlock_methods()).unwrap();
     assert!(!m.pin && !m.platform_key);
     assert_eq!(
-        block_on(c.unlock_with_pin(SecretString::from("135790"))).unwrap_err(),
+        block_on(c.unlock_with_pin(SecretString::from("13579024"))).unwrap_err(),
         ClientError::PinUnavailable
     );
     assert_eq!(

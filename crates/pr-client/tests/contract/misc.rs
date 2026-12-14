@@ -830,11 +830,35 @@ fn sigils_are_deterministic_and_checked() {
 #[test]
 fn quick_unlock_methods() {
     let c = unlocked();
-    assert!(matches!(
-        block_on(c.account().set_pin(SecretString::from("12"), pw())).unwrap_err(),
-        ClientError::InvalidInput { .. }
-    ));
-    let m = block_on(c.account().set_pin(SecretString::from("135790"), pw())).unwrap();
+    // At least 8 digits or a passphrase of at least 4 words
+    // (`spec/protocol.md` §11.2, SCR-08); "6 digits or one word" is gone.
+    for (pin, ok) in [
+        ("12", false),
+        ("135790", false),
+        ("1357902", false),
+        ("13579024", true),
+        ("135790246", true),
+        ("1357 9024", false),
+        ("Wort", false),
+        ("correct horse battery", false),
+        ("correct horse battery staple", true),
+        ("correct-horse-battery-staple", true),
+        ("Tür Ofen Kiefer Halm", true),
+        ("correct horse battery 42", false),
+        ("correct  horse battery", false),
+    ] {
+        let r = block_on(c.account().set_pin(SecretString::from(pin), pw()));
+        assert_eq!(r.is_ok(), ok, "{pin:?}: {r:?}");
+        if !ok {
+            assert_eq!(
+                r.unwrap_err(),
+                ClientError::invalid("pin", pr_client::InvalidReason::OutOfRange),
+                "{pin:?}"
+            );
+        }
+    }
+    block_on(c.account().remove_pin()).unwrap();
+    let m = block_on(c.account().set_pin(SecretString::from("13579024"), pw())).unwrap();
     assert!(m.pin);
     block_on(c.lock()).unwrap();
     assert!(matches!(
@@ -842,7 +866,7 @@ fn quick_unlock_methods() {
         ClientError::WrongPin { .. }
     ));
     assert!(
-        block_on(c.unlock_with_pin(SecretString::from("135790")))
+        block_on(c.unlock_with_pin(SecretString::from("13579024")))
             .unwrap()
             .is_unlocked()
     );
@@ -863,7 +887,7 @@ fn quick_unlock_methods() {
     assert!(!methods.pin);
     assert!(!block_on(c.account().unlock_methods()).unwrap().pin);
     assert_eq!(
-        block_on(c.unlock_with_pin(SecretString::from("135790"))).unwrap_err(),
+        block_on(c.unlock_with_pin(SecretString::from("13579024"))).unwrap_err(),
         ClientError::PinUnavailable
     );
     // Passkey (PRF) unlock.
@@ -928,7 +952,7 @@ fn quick_unlock_methods() {
 #[test]
 fn wrong_pins_in_confirm_access_use_up_the_pin_slot() {
     let c = unlocked();
-    block_on(c.account().set_pin(SecretString::from("135790"), pw())).unwrap();
+    block_on(c.account().set_pin(SecretString::from("13579024"), pw())).unwrap();
     let pin = |p: &str| AccessProof::Pin(SecretString::from(p));
     let mut errors = Vec::new();
     for _ in 0..5 {
@@ -955,7 +979,7 @@ fn a_pin_or_passkey_proof_reaches_no_account_secret() {
     let f = fixture();
     let c = f.sample();
     block_on(c.unlock_with_password(SecretString::from(f.password()))).unwrap();
-    block_on(c.account().set_pin(SecretString::from("482913"), pw())).unwrap();
+    block_on(c.account().set_pin(SecretString::from("48291357"), pw())).unwrap();
     let key = || PlatformKeyAssertion {
         credential_id: "cred-1".into(),
         prf_output: SecretBytes::from(vec![7; 32]),
@@ -964,7 +988,7 @@ fn a_pin_or_passkey_proof_reaches_no_account_secret() {
     block_on(c.lock()).unwrap();
     // Someone who knows only the PIN.
     assert!(
-        block_on(c.unlock_with_pin(SecretString::from("482913")))
+        block_on(c.unlock_with_pin(SecretString::from("48291357")))
             .unwrap()
             .is_unlocked()
     );
@@ -976,7 +1000,7 @@ fn a_pin_or_passkey_proof_reaches_no_account_secret() {
         .id;
     let refused = ClientError::invalid("proof", pr_client::InvalidReason::NotAllowed);
     let proofs: [fn() -> AccessProof; 2] = [
-        || AccessProof::Pin(SecretString::from("482913")),
+        || AccessProof::Pin(SecretString::from("48291357")),
         || {
             AccessProof::PlatformKey(PlatformKeyAssertion {
                 credential_id: "cred-1".into(),
@@ -1037,7 +1061,7 @@ fn a_pin_or_passkey_proof_reaches_no_account_secret() {
     assert!(methods.pin && methods.platform_key);
     block_on(
         c.account()
-            .confirm_access(AccessProof::Pin(SecretString::from("482913"))),
+            .confirm_access(AccessProof::Pin(SecretString::from("48291357"))),
     )
     .unwrap();
     assert_eq!(
@@ -1063,7 +1087,7 @@ fn a_pin_or_passkey_proof_reaches_no_account_secret() {
     // Nor does the PIN change the master password.
     assert_eq!(
         block_on(c.account().change_password(
-            SecretString::from("482913"),
+            SecretString::from("48291357"),
             SecretString::from("attacker password 123")
         ))
         .unwrap_err(),
@@ -1072,10 +1096,10 @@ fn a_pin_or_passkey_proof_reaches_no_account_secret() {
     // The same calls with the master password work.
     block_on(c.account().emergency_kit(pw())).unwrap();
     block_on(c.account().create_recovery_code(pw())).unwrap();
-    block_on(c.account().set_pin(SecretString::from("135790"), pw())).unwrap();
+    block_on(c.account().set_pin(SecretString::from("13579024"), pw())).unwrap();
     block_on(
         c.account()
-            .confirm_access(AccessProof::Pin(SecretString::from("135790"))),
+            .confirm_access(AccessProof::Pin(SecretString::from("13579024"))),
     )
     .unwrap();
 }

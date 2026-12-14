@@ -39,6 +39,17 @@ drift.
 - Native builds do not enable the feature and do not compile serde, tsify or
   wasm-bindgen.
 
+
+- Amendment 2026-12-14 (F-04 follow-up to SCR-08): `setPin` rejects with
+  `Unsupported` (`feature` `pin-unlock`) while the constant
+  `PIN_UNLOCK_OFFERED` is `false`, the owner default of SCR-08 (pending
+  decision 2: no extension PIN, deviation from Z8). The bindings are the
+  extension's only door to the core, so the refusal holds whatever the UI
+  shows; `pr-client` keeps `set_pin` for clients that may offer it under
+  the same rule. Reverting the default is flipping the constant.
+  `unlockWithPin` and `removePin` stay: without a PIN they only report
+  that none is set up. The smoke test checks the refusal.
+
 ## Consequences
 - tsify brings serde-wasm-bindgen, js-sys and a few futures crates, and a
   second `syn` major version at build time; all are recorded in

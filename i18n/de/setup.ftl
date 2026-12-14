@@ -66,6 +66,10 @@ setup-done-action = Tresor öffnen
 pair-title = Gerät hinzufügen
 pair-safety-number-intro = Vergleiche die Sicherheitsnummer auf beiden Geräten. Die Ziffern müssen genau gleich sein.
 pair-mismatch-help = Dann brich hier ab. Jemand könnte versuchen, sich als dein Gerät auszugeben.
+# Vorhandenes Gerät: Das neue Gerät hat nach der Freigabe Nein gesagt (ADR 0124).
+pair-rejected = Die Sicherheitsnummer wurde auf dem anderen Gerät nicht bestätigt, deshalb wurde nichts übergeben. Wenn die Nummern gleich waren, beginne neu.
+# Neues Gerät: Eine andere Antwort oder Entscheidung lag schon im Postfach (AlreadySet, ADR 0124).
+pair-taken = Jemand anderes hat diesen Link benutzt. Brich das Hinzufügen auf deinem anderen Gerät ab und beginne dann neu.
 
 ## Gerät widerrufen
 
@@ -74,3 +78,8 @@ device-revoke-body = Das Gerät verliert sofort den Zugang zu deinem Tresor. Tip
 # $name – Name des Geräts, wie er in der Geräteliste steht.
 device-revoke-name = Name des Geräts: { $name }
 device-revoke-confirm = Widerrufen
+
+## Sicherheitsprotokoll (docs/07 §1.3)
+
+# Ein Eintrag je Anzeigen, Drucken oder Exportieren (SecurityEventKind::EmergencyKitShown, ADR 0126).
+log-kit-shown = Das Notfallkit wurde angezeigt, gedruckt oder gespeichert.

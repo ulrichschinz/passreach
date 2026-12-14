@@ -142,24 +142,34 @@ assert.equal(pairing.peer.safetyNumber.split(" ").length, 6);
 await assert.rejects(c.devicesConfirmPairing(offer.id, true, { kind: "pin", value: "123456" }), (e) => e.errorCode === "InvalidInput");
 assert.equal((await c.devicesConfirmPairing(offer.id, true, pairingProof)).name, pairing.peer.name);
 
-// Pairing with a second fake: the new device names itself; a late "no"
-// reaches the existing device as an event, and the device stays listed
-// (the keys were already handed over; it is revoked with a rotation).
+// Pairing with a second fake: the new device names itself. The approval
+// waits for the new device's decision (ADR 0124), so a "no" there after
+// the approval hands nothing over and adds no device.
 const fresh = WasmClient.fake("noAccount", 11);
+const devicesBefore = (await c.devicesList()).length;
 const offer2 = await c.devicesStartPairing();
 await assert.rejects(fresh.pairAsNewDevice(offer2.link, { name: "", platform: "android" }), (e) => e.errorCode === "InvalidInput");
 const session = await fresh.pairAsNewDevice(offer2.link, { name: "Kitchen tablet", platform: "android" });
 const peer = (await c.devicesPairingStatus(offer2.id)).peer;
 assert.equal(peer.name, "Kitchen tablet");
 assert.equal(peer.platform, "android");
-const pairingEvents = c.events();
-const joined = await c.devicesConfirmPairing(offer2.id, true, pairingProof);
+const approval = c.devicesConfirmPairing(offer2.id, true, pairingProof);
 await assert.rejects(fresh.confirmPairing(session.id, false), (e) => e.errorCode === "PairingMismatch");
-let rejected;
-for (let e = pairingEvents.tryNext(); e && !rejected; e = pairingEvents.tryNext()) if (e.kind === "pairingRejected") rejected = e;
-assert.ok(rejected, "pairingRejected event");
-assert.equal(rejected.deviceId, joined.id);
-assert.ok((await c.devicesList()).some((d) => d.id === joined.id));
+await assert.rejects(approval, (e) => e.errorCode === "PairingMismatch" && e.userMessage.id === "pair-rejected");
+assert.equal((await c.devicesList()).length, devicesBefore);
+// Both say yes: the hand-over follows the new device's decision.
+const fresh2 = WasmClient.fake("noAccount", 14);
+const offer3 = await c.devicesStartPairing();
+const session3 = await fresh2.pairAsNewDevice(offer3.link, { name: "Kitchen tablet", platform: "android" });
+const [joined, joinedStatus] = await Promise.all([c.devicesConfirmPairing(offer3.id, true, pairingProof), fresh2.confirmPairing(session3.id, true)]);
+assert.equal(joinedStatus.account.deviceId, joined.id);
+
+// The extension does not offer PIN unlock until the owner decides (SCR-08).
+await assert.rejects(c.setPin("13579024", pairingProof), (e) => e.errorCode === "Unsupported");
+
+// Showing the emergency kit is logged (ADR 0126).
+await c.emergencyKit(pairingProof);
+assert.equal((await c.securityLog())[0].kind, "emergencyKitShown");
 
 // Account setup and recovery take this device's name and platform.
 const setup = WasmClient.fake("noAccount", 12);

@@ -66,6 +66,10 @@ setup-done-action = Open vault
 pair-title = Add device
 pair-safety-number-intro = Compare the safety number on both devices. The digits must be exactly the same.
 pair-mismatch-help = Then stop here. Someone may be trying to pose as your device.
+# Existing device: the new device said no after this one approved (ADR 0124).
+pair-rejected = The safety number was not confirmed on the other device, so nothing was handed over. If the numbers matched, start again.
+# New device: another hello or a different decision was stored first (AlreadySet, ADR 0124).
+pair-taken = Someone else used this link. Cancel adding the device on your other device, then start again.
 
 ## Revoke a device
 
@@ -74,3 +78,8 @@ device-revoke-body = The device loses access to your vault at once. Type its nam
 # $name – name of the device as shown in the device list.
 device-revoke-name = Device name: { $name }
 device-revoke-confirm = Revoke
+
+## Security log (docs/07 §1.3)
+
+# One entry per showing, printing or export (SecurityEventKind::EmergencyKitShown, ADR 0126).
+log-kit-shown = The emergency kit was shown, printed or saved.

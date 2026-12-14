@@ -133,6 +133,12 @@ pub trait Fixture {
     fn recovery_code(&self) -> &'static str;
     /// Switches what the shared server does from now on.
     fn server(&self, condition: ServerCondition);
+    /// Someone else who holds the pairing `link` stores a decision on the
+    /// safety number in its mailbox: a `PairingConfirm` with a valid MAC
+    /// over the hello in the mailbox (`spec/protocol.md` §9.1 step 3;
+    /// C-07: a raw `PUT /v1/pairing/{id}/confirm` against the mock). Needs
+    /// a hello in the mailbox.
+    fn foreign_pairing_decision(&self, link: &SecretString, accept: bool);
 }
 
 /// The fixture of the fake: every client it makes reads one clock.
@@ -212,6 +218,9 @@ impl Fixture for FakeFixture {
             ServerCondition::RacingRepeat => S::RacingRepeat,
         });
     }
+    fn foreign_pairing_decision(&self, link: &SecretString, accept: bool) {
+        FakeClient::foreign_pairing_decision(link.expose(), accept).unwrap();
+    }
 }
 
 /// A new fixture under test, with its own clock. Tests that move the
@@ -246,6 +255,40 @@ pub fn block_on<F: Future>(future: F) -> F::Output {
         }
         thread::park();
     }
+}
+
+/// Drives two futures together on this thread until both are done, as two
+/// devices that wait for each other (the two halves of a pairing,
+/// `spec/protocol.md` §9.1).
+pub fn join<A: Future, B: Future>(a: A, b: B) -> (A::Output, B::Output) {
+    let mut a = pin!(a);
+    let mut b = pin!(b);
+    let (mut out_a, mut out_b) = (None, None);
+    block_on(core::future::poll_fn(|cx| {
+        if out_a.is_none()
+            && let Poll::Ready(v) = a.as_mut().poll(cx)
+        {
+            out_a = Some(v);
+        }
+        if out_b.is_none()
+            && let Poll::Ready(v) = b.as_mut().poll(cx)
+        {
+            out_b = Some(v);
+        }
+        if out_a.is_some() && out_b.is_some() {
+            Poll::Ready(())
+        } else {
+            Poll::Pending
+        }
+    }));
+    (out_a.unwrap(), out_b.unwrap())
+}
+
+/// Whether a future is still waiting after one poll.
+pub fn still_waiting<F: Future>(future: core::pin::Pin<&mut F>) -> bool {
+    future
+        .poll(&mut Context::from_waker(Waker::noop()))
+        .is_pending()
 }
 
 /// The sample account's master password as a proof: the strong proof that
