@@ -12,3 +12,23 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[features]
+default = []
+# The placeholder signatures of the draft spec vectors (ADR 0117):
+# `SHAKE256("passreach-mock-sig" ‖ 0x00 ‖ H(pub) ‖ label ‖ 0x00 ‖ msg)`.
+# They are not a signature scheme. Only the tests, the vector checks and the
+# fuzz targets enable this feature (ADR 0663); no shipped crate may.
+placeholder-signatures = ["dep:shake"]
+
+[dependencies]
+pr-crypto = { path = "../pr-crypto" }
+pr-format = { path = "../pr-format" }
+shake = { workspace = true, optional = true }
+subtle.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+pr-account = { path = ".", features = ["placeholder-signatures"] }
+proptest.workspace = true
+serde_json.workspace = true
