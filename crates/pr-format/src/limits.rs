@@ -24,15 +24,17 @@ pub const MAX_PAGE_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
 /// `protocol.md` §2.4: a vault holds at most 100 000 items, tombstones included;
 /// this bounds `StateList` (SCR-08).
 pub const MAX_VAULT_ITEMS: usize = 100_000;
-/// Cap of `LocalSealed`: a 64 MiB local index plus tag and the fixed fields
-/// (ADR 0522; the derived bound is 64 MiB + 128 bytes).
-pub const MAX_LOCAL_SEALED_BYTES: usize = 64 * 1024 * 1024 + 1024;
-/// Cap of `RekeyPending`: a 9 MiB request plus the keys around it (ADR 0522;
-/// the derived bound is 9 MiB + 236 bytes).
-pub const MAX_REKEY_PENDING_BYTES: usize = MAX_REQUEST_BYTES + 4096;
-/// Cap of every other structure (responses, signed inputs), reached only by
-/// those the CDDL does not bound below it: `CommitsResponse` and `StateList`
-/// (ADR 0522).
+/// `protocol.md` §2.4: an encoded `LocalSealed` is at most 64 MiB + 128 bytes
+/// (a 64 MiB local index, its tag and the fixed fields; SCR-08). Equal to the
+/// bound derived from the CDDL.
+pub const MAX_LOCAL_SEALED_BYTES: usize = 64 * 1024 * 1024 + 128;
+/// `protocol.md` §2.4: an encoded `RekeyPending` is at most 9 MiB + 236 bytes
+/// (the request plus the fixed fields; SCR-08). Equal to the bound derived
+/// from the CDDL.
+pub const MAX_REKEY_PENDING_BYTES: usize = MAX_REQUEST_BYTES + 236;
+/// Cap of every other structure (ADR 0522): a safety net above every derived
+/// bound. Since SCR-08 no structure reaches it; the largest bound is
+/// `ChainListResponse` (about 38.9 MB).
 pub const MAX_MESSAGE_BYTES: usize = 160 * 1024 * 1024;
 /// `protocol.md` §2.4: a commit carries at most 500 records.
 pub const MAX_OPS: usize = 500;

@@ -131,7 +131,7 @@ fn oversize_is_refused_before_the_profile() {
 // independent byte builder of `common`, so they do not depend on the
 // encoder under test.
 
-use common::{arr, b, head, head_value, op_id, record_items, sealed, t, u, with, NULL};
+use common::{NULL, arr, b, head, head_value, op_id, record_items, sealed, t, u, with};
 
 const MIB: usize = 1024 * 1024;
 
@@ -147,11 +147,21 @@ fn verdict(name: &str, bytes: &[u8]) -> String {
 }
 
 fn accepted(name: &str, bytes: &[u8]) {
-    assert_eq!(verdict(name, bytes), "accepted", "{name}: {} bytes", bytes.len());
+    assert_eq!(
+        verdict(name, bytes),
+        "accepted",
+        "{name}: {} bytes",
+        bytes.len()
+    );
 }
 
 fn too_large(name: &str, bytes: &[u8]) {
-    assert_eq!(verdict(name, bytes), "TooLarge", "{name}: {} bytes", bytes.len());
+    assert_eq!(
+        verdict(name, bytes),
+        "TooLarge",
+        "{name}: {} bytes",
+        bytes.len()
+    );
 }
 
 #[test]
@@ -175,7 +185,7 @@ fn state_list_is_bounded_by_the_item_limit() {
     // Array head of 100 000 (5 bytes) and 100 000 maximal `CommitOp`s of
     // 61 bytes each.
     assert_eq!(StateList::MAX_BYTES, 5 + 100_000 * 61);
-    assert!(StateList::MAX_BYTES < limits::MAX_MESSAGE_BYTES);
+    const { assert!(StateList::MAX_BYTES < limits::MAX_MESSAGE_BYTES) };
 }
 
 /// `LocalSealed` with a `ct` of `ct` bytes and the longest purpose.
@@ -253,8 +263,19 @@ fn state_list_at_the_item_limit() {
     let short = state_list(100_001, 1);
     assert!(short.len() < StateList::MAX_BYTES);
     too_large("StateList", &short);
-    // And a lying count fails before any element is read.
-    too_large("StateList", &head(4, 100_001));
+    // The count is checked before the elements: a wrong-typed last element
+    // is not reached.
+    let mut wrong = state_list(100_001, 1);
+    let last = state_op(100_000, 1).len();
+    wrong.truncate(wrong.len() - last);
+    wrong.extend(u(0));
+    too_large("StateList", &wrong);
+    // Below the limit the same element is a schema error.
+    let mut wrong = state_list(100_000, 1);
+    let last = state_op(99_999, 1).len();
+    wrong.truncate(wrong.len() - last);
+    wrong.extend(u(0));
+    assert_eq!(verdict("StateList", &wrong), "WrongType");
 }
 
 // Pages of 16 MiB. A page is filled with records of padded sizes, then
@@ -319,7 +340,13 @@ enum Page {
 fn page_frame(page: Page, n: usize, purged: usize, sig: usize) -> (Vec<u8>, Vec<u8>) {
     match page {
         Page::Commits => (
-            [vec![0xa3], u(1), arr(&[page_commit(42, n, purged, sig)]), u(2)].concat(),
+            [
+                vec![0xa3],
+                u(1),
+                arr(&[page_commit(42, n, purged, sig)]),
+                u(2),
+            ]
+            .concat(),
             [u(3), head_value(42)].concat(),
         ),
         Page::Snapshot => (
@@ -388,5 +415,8 @@ fn commits_response_at_its_cap() {
 fn snapshot_response_at_its_cap() {
     let max = page_of_len(Page::Snapshot, 16 * MIB);
     accepted("SnapshotResponse", &max);
-    too_large("SnapshotResponse", &page_of_len(Page::Snapshot, 16 * MIB + 1));
+    too_large(
+        "SnapshotResponse",
+        &page_of_len(Page::Snapshot, 16 * MIB + 1),
+    );
 }

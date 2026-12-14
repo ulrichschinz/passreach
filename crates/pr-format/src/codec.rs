@@ -203,7 +203,7 @@ pub(crate) fn encode_top<T: Schema + PartialEq>(
 
 /// Initial capacity for a collection with a claimed element count: never more
 /// than a small constant, so a length prefix cannot drive allocation.
-fn cap(n: u64) -> usize {
+pub(crate) fn prealloc(n: u64) -> usize {
     usize::try_from(n).unwrap_or(usize::MAX).min(16)
 }
 
@@ -296,7 +296,7 @@ impl<T: Schema> Schema for Vec<T> {
     const MAX: usize = UNBOUNDED;
     fn read(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
         let n = r.array()?;
-        let mut v = Vec::with_capacity(cap(n));
+        let mut v = Vec::with_capacity(prealloc(n));
         for _ in 0..n {
             v.push(T::read(r)?);
         }
@@ -394,7 +394,7 @@ impl<C: Codec, const MIN: usize, const MAX: usize> Codec for List<C, MIN, MAX> {
         if !in_range(n, MIN, MAX) {
             return Err(DecodeError::CountRange);
         }
-        let mut v = Vec::with_capacity(cap(n));
+        let mut v = Vec::with_capacity(prealloc(n));
         for _ in 0..n {
             v.push(C::read_value(r)?);
         }
