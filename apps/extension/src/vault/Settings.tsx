@@ -73,10 +73,14 @@ export function SettingsPage({ status, demo, say }: Props) {
   const [language, setLanguage] = useState<LanguageChoice>(languageChoice);
   const [serverUrl, setServerUrl] = useState("");
   const [mode, setMode] = useState<ExtMode>("strict");
+  const [passkeys, setPasskeys] = useState<"on" | "off">("off");
 
   useEffect(() => {
     void request("app.state", {}).then((a) => {
       setMode(a.mode ?? "strict");
+    }, () => undefined);
+    void request("passkeys.get", {}).then((p) => {
+      setPasskeys(p.on && p.granted ? "on" : "off");
     }, () => undefined);
     void request("server.get", {}).then((u) => {
       setServerUrl(u ?? "");
@@ -186,6 +190,31 @@ export function SettingsPage({ status, demo, say }: Props) {
                 }
                 await request("mode.set", { mode: v });
                 setMode(v);
+              }, (e: unknown) => {
+                say(failureText(l10n, e));
+              });
+            }}
+          />
+        </Setting>,
+        <Setting key="passkeys" label={t("settings-passkeys")} words={[t("settings-filling"), t("settings-passkeys-on"), t("settings-passkeys-off")]} query={query}>
+          <Choices<"on" | "off">
+            name="passkeys"
+            value={passkeys}
+            options={[
+              { value: "on", label: t("settings-passkeys-on") },
+              { value: "off", label: t("settings-passkeys-off") },
+            ]}
+            onChange={(v) => {
+              // The permission prompt must come straight from the click (user gesture).
+              const api = webext();
+              const asked: Promise<boolean> = v !== "on" || demo || api?.permissions === undefined ? Promise.resolve(true) : api.permissions.request({ origins: ["https://*/*"] });
+              void asked.then(async (granted) => {
+                if (!granted) {
+                  say(t("settings-passkeys-denied"));
+                  return;
+                }
+                const r = await request("passkeys.set", { on: v === "on" });
+                setPasskeys(r.on && (r.granted || demo) ? "on" : "off");
               }, (e: unknown) => {
                 say(failureText(l10n, e));
               });

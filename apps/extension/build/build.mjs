@@ -57,6 +57,8 @@ await build({ root: ext, configFile, mode: "pages", logLevel: "warn", ...watch }
 await build({ root: ext, configFile, mode: "background", logLevel: "warn", ...watch });
 await build({ root: ext, configFile, mode: "content", logLevel: "warn", ...watch });
 await build({ root: ext, configFile, mode: "capture", logLevel: "warn", ...watch });
+await build({ root: ext, configFile, mode: "passkey-page", logLevel: "warn", ...watch });
+await build({ root: ext, configFile, mode: "passkey-bridge", logLevel: "warn", ...watch });
 
 // E-12: the release version is the Cargo workspace version; package.json
 // must carry the same string so npm and the stores never disagree.

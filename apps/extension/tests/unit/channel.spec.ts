@@ -90,8 +90,8 @@ test.describe("classify", () => {
 test.describe("allow-table", () => {
   const kinds = Object.keys(API) as Kind[];
 
-  test("content scripts may send only the capture report (E-06)", () => {
-    expect(kinds.filter((k) => allowed("content", k))).toEqual(["save.capture"]);
+  test("content scripts may send only the capture report (E-06) and the passkey bridge (E-09)", () => {
+    expect(kinds.filter((k) => allowed("content", k))).toEqual(["save.capture", "passkey.request", "passkey.abort"]);
   });
 
   test("demo switches only from the vault page", () => {

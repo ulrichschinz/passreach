@@ -41,6 +41,26 @@ export default defineConfig(({ mode }) => {
       },
     };
   }
+  if (mode === "passkey-page" || mode === "passkey-bridge") {
+    // The passkey bridge (E-09): the page script (MAIN world) and the
+    // isolated bridge, each one classic script without imports.
+    const page = mode === "passkey-page";
+    return {
+      publicDir: false,
+      build: {
+        outDir: "dist",
+        emptyOutDir: false,
+        target: "es2022",
+        sourcemap: false,
+        lib: {
+          entry: page ? "src/passkeys/page.ts" : "src/passkeys/bridge.ts",
+          formats: ["iife"],
+          name: page ? "passreachPasskeyPage" : "passreachPasskeyBridge",
+          fileName: () => (page ? "passkey-page.js" : "passkey-bridge.js"),
+        },
+      },
+    };
+  }
   if (mode === "content") {
     // The fill content script (E-05): one classic script, no imports at
     // run time (content scripts cannot be modules when injected by file).
@@ -78,6 +98,7 @@ export default defineConfig(({ mode }) => {
               popup: "popup.html",
               vault: "vault.html",
               setup: "setup.html",
+              passkey: "passkey.html",
               patterns: "patterns.html",
               offscreen: "offscreen.html",
             },

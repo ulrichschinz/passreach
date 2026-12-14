@@ -369,10 +369,42 @@ encrypted like every other field; its private key is never shown.
 - Only HTTPS pages can use a passkey, and only for their own domain or a
   parent domain of it.
 
-Not in this pre-release: the browser bridge that offers PassReach to websites
-when they ask for a passkey (work package E-09). Until it is built, passkeys
-can be created and used through the client library only, not yet from a web
-page.
+### Passkeys on websites
+
+When a website asks for a passkey (registering one, or signing in with one),
+PassReach steps in (work package E-09):
+
+1. Turn it on under **Settings → Filling → Passkeys on websites → Offer
+   PassReach**; it asks for access to all sites (choosing **Offer to save new
+   logins → Yes** grants that too, and then the passkey offer is on unless you
+   choose **Leave passkeys to the browser**). Without the permission, websites
+   get the browser's own passkey dialog as before.
+2. On the website, start "Create passkey" or "Sign in with passkey". A small
+   PassReach window opens and shows the website's domain.
+3. Choose:
+   - **Save in PassReach** (registration): PassReach creates the passkey. If
+     you already have logins for the site, choose under **Keep it in** which
+     one gets the passkey (the login with the same account name is
+     preselected) or **A new login**.
+   - **Sign in with PassReach** (sign-in): pick one of the passkeys PassReach
+     holds for the site.
+   - **Browser or device**: the browser's own dialog takes over (security
+     key, phone, the system's passkeys).
+   - **Cancel**: the website is told the request was not allowed.
+   If the vault is locked, the window asks you to unlock first. If the site
+   requires user verification, the window asks for your master password.
+   If the website gives up on the request (it times out or you leave the
+   page's dialog), the window closes by itself. When you sign in and
+   PassReach holds no passkey for the site, no window opens: the browser's
+   dialog appears directly.
+
+Rules the bridge keeps: only HTTPS pages and only the top frame (a page in a
+frame gets the browser's dialog); the origin always comes from the browser,
+never from the page; the requested domain must be the page's own domain or a
+parent of it and may not be a public suffix such as `co.uk` or `github.io`.
+Not yet covered: passkey suggestions in the username field ("conditional
+mediation"; such requests go to the browser) and sites that refuse ES256 (they
+get the browser's dialog).
 
 ## Keyboard shortcuts
 

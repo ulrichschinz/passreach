@@ -14,6 +14,7 @@ import type { Sender } from "./senders";
 import type { ClipboardClearer } from "./clipboard";
 import { fillItem, generateAndFill } from "./fill";
 import { syncCapture } from "./capture";
+import { passkeyOffer, PASSKEYS_OFF_KEY, syncPasskeyScripts, type Ceremonies } from "../passkeys/ceremony";
 import { decide, NEVER_KEY, neverHash, newLoginDraft, passwordDraft, totpDraft, type FillRecords, type Held, type Known } from "./saving";
 
 export type Handlers = { readonly [K in Kind]: (params: Params<K>, sender: Sender) => Promise<Result<K>> };
@@ -62,6 +63,8 @@ export interface Context {
   carried: Map<number, { origin: string; username: string; until: number }>;
   /** Clears the clipboard after a copy (E-03); absent in tests without a browser. */
   clipboard?: ClipboardClearer;
+  /** Passkey ceremonies of web pages waiting for the user's choice (E-09). */
+  passkeys?: Ceremonies;
 }
 
 /**
@@ -618,6 +621,27 @@ export function createHandlers(ctx: Context): Handlers {
       return { host: page.host };
     },
     "fill.item": async ({ id, confirm, frameOrigin }) => fillItem(ctx.core, ctx.api, id, confirm, ctx.fills, frameOrigin),
+    "passkey.request": async (ask, sender) => {
+      if (sender.kind !== "content" || ctx.passkeys === undefined) return { use: "browser" };
+      return ctx.passkeys.request(ask, sender);
+    },
+    "passkey.abort": (_params, sender) => Promise.resolve(sender.kind !== "content" || ctx.passkeys === undefined ? null : ctx.passkeys.abort(sender)),
+    "passkey.pending": async ({ id }) => {
+      if (ctx.passkeys === undefined) throw invalid("id");
+      return ctx.passkeys.pending(id);
+    },
+    "passkey.decide": async ({ id, choice, credentialId, itemId, password }) => {
+      if (ctx.passkeys === undefined) throw invalid("id");
+      const r = await ctx.passkeys.decide(id, choice, credentialId, itemId, password);
+      if (choice === "passreach") ctx.changed(ctx.core.client.status());
+      return r;
+    },
+    "passkeys.get": async () => passkeyOffer(ctx.api),
+    "passkeys.set": async ({ on }) => {
+      await ctx.api.storage.local.set({ [PASSKEYS_OFF_KEY]: !on });
+      await syncPasskeyScripts(ctx.api).catch(() => false);
+      return passkeyOffer(ctx.api);
+    },
     "demo.page": ({ url }) => {
       ctx.demoPage.url = url;
       return Promise.resolve(null);

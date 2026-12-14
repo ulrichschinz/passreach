@@ -73,7 +73,7 @@ export interface WebExt {
   };
   scripting?: {
     executeScript(injection: { target: { tabId: number; frameIds?: number[]; allFrames?: boolean }; files: string[] }): Promise<unknown[]>;
-    registerContentScripts?(scripts: { id: string; matches: string[]; js: string[]; allFrames?: boolean; runAt?: string; persistAcrossSessions?: boolean }[]): Promise<void>;
+    registerContentScripts?(scripts: { id: string; matches: string[]; js: string[]; allFrames?: boolean; runAt?: string; persistAcrossSessions?: boolean; world?: "ISOLATED" | "MAIN" }[]): Promise<void>;
     unregisterContentScripts?(filter?: { ids: string[] }): Promise<void>;
     getRegisteredContentScripts?(filter?: { ids: string[] }): Promise<{ id: string }[]>;
   };
@@ -107,6 +107,12 @@ export interface WebExt {
     openShortcutSettings?(): Promise<void>;
   };
   sidePanel?: { open(info: { windowId: number }): Promise<void> };
+  /** Small dialog windows (the passkey choice of E-09). */
+  windows?: {
+    create(info: { url: string; type?: "popup" | "normal"; width?: number; height?: number; focused?: boolean }): Promise<{ id?: number }>;
+    remove(windowId: number): Promise<void>;
+    onRemoved: { addListener(cb: (windowId: number) => void): void };
+  };
   /** Firefox only. setIcon keeps the sidebar icon in step with the lock (E-11). */
   sidebarAction?: { open(): Promise<void>; setIcon?(details: { path: Record<string, string> }): Promise<void> };
 }

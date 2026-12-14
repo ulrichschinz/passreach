@@ -1,0 +1,47 @@
+/* SPDX-FileCopyrightText: PassReach contributors */
+/* SPDX-License-Identifier: MPL-2.0 */
+
+/* The passkey choice dialog (E-09), in the popup's frame (09 §6.2). */
+.pr-passkey {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pr-space-3);
+  padding: var(--pr-space-4);
+}
+
+.pr-passkey__title {
+  margin: 0;
+  font-family: var(--pr-font-display);
+  font-size: var(--pr-text-lg, 1.25rem);
+}
+
+.pr-passkey__site,
+.pr-passkey__origin {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.pr-passkey__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pr-space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.pr-passkey__option {
+  display: flex;
+  gap: var(--pr-space-2);
+  align-items: center;
+  padding: var(--pr-space-2) var(--pr-space-3);
+  border: var(--pr-line-hair) solid var(--pr-line-soft);
+  border-radius: var(--pr-radius-card);
+  cursor: pointer;
+}
+
+.pr-passkey__actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pr-space-2);
+}

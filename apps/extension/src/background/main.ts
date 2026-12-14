@@ -21,6 +21,7 @@ import { syncCapture } from "./capture";
 import { ClipboardClearer } from "./clipboard";
 import { isAction, registerMenus, registerOmnibox, runAction } from "./menus";
 import { localizerFor } from "../i18n";
+import { Ceremonies, syncPasskeyScripts } from "../passkeys/ceremony";
 
 const api = requireWebext();
 const ownOrigin = originOf(api.runtime.getURL(""));
@@ -92,6 +93,7 @@ const ready: Promise<{ route: Route; core: Core; hold: KeyHold }> = Core.start(a
     fills,
     carried,
     clipboard,
+    passkeys: new Ceremonies(api, () => core),
   });
   void showState(core);
   // A fresh background that finds an account comes up locked (the key lives only in memory).
@@ -115,6 +117,8 @@ const ready: Promise<{ route: Route; core: Core; hold: KeyHold }> = Core.start(a
 async function resync(): Promise<void> {
   const mode = (await api.storage.local.get("mode"))["mode"];
   await syncCapture(api, typeof mode === "string" ? mode : undefined).catch(() => false);
+  // E-09: the passkey bridge on every https page, with the permission for all sites.
+  await syncPasskeyScripts(api).catch(() => false);
 }
 api.permissions?.onAdded?.addListener(() => void resync());
 api.permissions?.onRemoved?.addListener(() => void resync());
