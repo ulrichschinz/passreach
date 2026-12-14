@@ -137,6 +137,43 @@ try {
     if (!clean) failures += 1;
     console.log(`${clean ? "OK  " : "FAIL"} frames untouched ${url} outcome=${confirmed.value?.outcome ?? JSON.stringify(confirmed)}`);
   }
+
+  // Levels on default ports: Playwright serves the T-03 files for
+  // https://<host>/ and http://<host>/ (ports 443/80), where the demo
+  // items are saved, so Match, Related, Unrelated and http are real.
+  await context.route(/^https?:\/\/[a-z0-9.-]+\.test\/.*/, (route) => {
+    const u = new URL(route.request().url());
+    try {
+      const body = readFileSync(join(sites, u.hostname, u.pathname.replace(/^\//, "") || "index.html"));
+      return route.fulfill({ status: 200, contentType: u.pathname.endsWith(".html") ? "text/html" : "application/octet-stream", body });
+    } catch {
+      return route.fulfill({ status: 404, body: "" });
+    }
+  });
+  const byName = async (n) => (await send(popup, "vault.search", { query: n })).value.find((x) => x.name === n).id;
+  const shop = await byName("Shop");
+  const LEVELS = [
+    // url, item, confirm, expected outcome
+    ["https://community.forum.test/login.html", bank.id, "none", "filled"],
+    ["http://community.forum.test/login.html", bank.id, "none", "needsConfirm"],
+    ["http://community.forum.test/login.html", bank.id, "related", "needsConfirm"],
+    ["http://community.forum.test/login.html", bank.id, "unrelated", "filled"],
+    ["https://accounts.shop.test/passwort-aendern.html", shop, "none", "needsConfirm"],
+    ["https://accounts.shop.test/passwort-aendern.html", shop, "related", "filled"],
+    ["https://www.mail.test/signin-password.html", bank.id, "none", "needsConfirm"],
+    ["https://www.mail.test/signin-password.html", bank.id, "related", "needsConfirm"],
+    ["https://www.mail.test/signin-password.html", bank.id, "unrelated", "filled"],
+  ];
+  for (const [url, id, confirm, want] of LEVELS) {
+    await site.goto(url);
+    await site.bringToFront();
+    const r = await send(popup, "fill.item", { id, confirm });
+    const got = r.value?.outcome ?? JSON.stringify(r);
+    const pw = await site.locator('input[type="password"]').first().inputValue().catch(() => "");
+    const ok = got === want && (want === "filled") === (pw !== "");
+    if (!ok) failures += 1;
+    console.log(`${ok ? "OK  " : "FAIL"} level ${url} confirm=${confirm} outcome=${got} (want ${want}) passwordWritten=${pw !== ""}`);
+  }
 } finally {
   await context.close();
   server.kill();
