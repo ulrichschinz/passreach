@@ -1339,7 +1339,10 @@ async fn connection_check_steps() {
         format!("http://{}", l.local_addr().unwrap())
     };
     let r = a.diagnostics().check_server(&dead).await.unwrap();
-    assert!(matches!(outcome(&r, DiagStep::Tcp), DiagOutcome::Failed { .. }));
+    assert!(matches!(
+        outcome(&r, DiagStep::Tcp),
+        DiagOutcome::Failed { .. }
+    ));
     assert_eq!(outcome(&r, DiagStep::ServerIdentity), DiagOutcome::Skipped);
     assert!(a.diagnostics().check_server("ftp://x").await.is_err());
 
@@ -1352,7 +1355,11 @@ async fn connection_check_steps() {
         .expect("create account");
     a.sync().now().await.expect("sync");
     let r = a.diagnostics().check_server(&base).await.unwrap();
-    assert_eq!(outcome(&r, DiagStep::ServerIdentity), DiagOutcome::Ok, "{r:?}");
+    assert_eq!(
+        outcome(&r, DiagStep::ServerIdentity),
+        DiagOutcome::Ok,
+        "{r:?}"
+    );
     assert_eq!(outcome(&r, DiagStep::Auth), DiagOutcome::Ok, "{r:?}");
     assert_eq!(outcome(&r, DiagStep::Vault), DiagOutcome::Ok, "{r:?}");
 }

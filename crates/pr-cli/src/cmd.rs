@@ -2249,7 +2249,6 @@ fn write_private(path: &std::path::Path, data: &[u8], force: bool) -> R<()> {
     f.write_all(data).map_err(io_err)
 }
 
-
 /// `recovery-code [status] | recovery-code create [--yes] | recovery-code
 /// remove [--yes]` (R-01, ADR 0126: the master password each time).
 /// `passwd`: changes the master password (`08` §5: new password envelope,
@@ -2449,7 +2448,6 @@ pub fn recover(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     );
     Ok(())
 }
-
 
 #[cfg(test)]
 mod typed_import_tests {

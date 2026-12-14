@@ -790,7 +790,10 @@ pub fn doctor(ctx: &mut Ctx<'_>, args: &Args, configured: Option<String>) -> R<(
             );
         }
     } else {
-        say!(ctx, "  -        no account yet (passreach setup or passreach pair)");
+        say!(
+            ctx,
+            "  -        no account yet (passreach setup or passreach pair)"
+        );
     }
     say!(
         ctx,
@@ -800,7 +803,9 @@ pub fn doctor(ctx: &mut Ctx<'_>, args: &Args, configured: Option<String>) -> R<(
         say!(ctx, "No problems found.");
         Ok(())
     } else {
-        Err(format!("doctor found {failed} problem(s); see the fixes above"))
+        Err(format!(
+            "doctor found {failed} problem(s); see the fixes above"
+        ))
     }
 }
 

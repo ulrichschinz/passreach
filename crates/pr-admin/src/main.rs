@@ -11,6 +11,7 @@
 //! passreach-admin --data DIR accounts list
 //! passreach-admin --data DIR server info [--seed-key FILE]
 //! passreach-admin --data DIR backup --key KEYFILE --out FILE [--seed-key FILE]
+//! passreach-admin --data DIR doctor [--seed-key FILE] [--backups DIR] [--upstream ADDR] [--no-tailscale]
 //! ```
 //!
 //! It works on the data directory of `passreachd` directly. Reading
@@ -31,6 +32,8 @@ use pr_mock_server::domain::{Domain, Settings};
 use pr_mock_server::util::{ExternalRng, Rng, hex};
 use pr_server::{backup, invite_link, lock, seedwrap, store};
 
+mod doctor;
+
 const USAGE: &str = "usage: passreach-admin --data DIR COMMAND [OPTIONS]
 
 commands:
@@ -43,6 +46,9 @@ commands:
                      server id, version, database schema version
   backup --key KEYFILE --out FILE [--seed-key FILE]
                      encrypted backup, as `passreachd backup`
+  doctor [--seed-key FILE] [--backups DIR] [--upstream ADDR] [--no-tailscale]
+                     checks permissions, database, server key, backups,
+                     disk space, passreachd and tailscale serve
   version            version of this tool
 
 `passreach-admin COMMAND --help` explains one command. Changing commands
@@ -92,6 +98,17 @@ fn help(cmd: &[&str]) -> &'static str {
              `passreachd backup`, ADR 0688); works while the server runs. Create the\n\
              key with `passreachd backup-key --out KEYFILE`."
         }
+        ["doctor", ..] => {
+            "usage: passreach-admin --data DIR doctor [--seed-key FILE] [--backups DIR] \
+             [--upstream ADDR] [--no-tailscale]\n\n\
+             Checks the server and names a fix for every problem: permissions of the\n\
+             data directory and database, SQLite integrity, schema version, stored\n\
+             state, server key (wrapped? does --seed-key open it?), age of the newest\n\
+             backup in --backups (default /var/backups/passreach), free disk space,\n\
+             whether passreachd listens on --upstream (default 127.0.0.1:8787) and\n\
+             whether `tailscale serve` forwards to it. Read-only; runs beside the\n\
+             server. Exit status 1 if a check fails (warnings do not count)."
+        }
         _ => USAGE,
     }
 }
@@ -102,6 +119,7 @@ struct Cli {
     words: Vec<String>,
     opts: BTreeMap<String, String>,
     help: bool,
+    no_tailscale: bool,
 }
 
 const VALUE_OPTS: &[&str] = &[
@@ -111,6 +129,8 @@ const VALUE_OPTS: &[&str] = &[
     "--seed-key",
     "--key",
     "--out",
+    "--backups",
+    "--upstream",
 ];
 
 fn parse(args: &[String]) -> Result<Cli, String> {
@@ -119,6 +139,8 @@ fn parse(args: &[String]) -> Result<Cli, String> {
     while let Some(a) = it.next() {
         if a == "-h" || a == "--help" {
             cli.help = true;
+        } else if a == "--no-tailscale" {
+            cli.no_tailscale = true;
         } else if VALUE_OPTS.contains(&a.as_str()) {
             let v = it.next().ok_or_else(|| format!("{a} needs a value"))?;
             if cli.opts.insert(a.clone(), v.clone()).is_some() {
@@ -361,6 +383,24 @@ fn run(cli: &Cli) -> Result<String, String> {
             line(format!("backup     {}", out_file.display()));
             line(format!("server_id  {}", hex(&id)));
         }
+        ["doctor"] => {
+            let checks = doctor::run(&doctor::Options {
+                data: data.clone(),
+                seed_key: cli.opts.get("--seed-key").map(PathBuf::from),
+                backups: cli.opts.get("--backups").map(PathBuf::from),
+                upstream: cli
+                    .opts
+                    .get("--upstream")
+                    .cloned()
+                    .unwrap_or_else(|| "127.0.0.1:8787".to_owned()),
+                tailscale: !cli.no_tailscale,
+            });
+            let (text, fails) = doctor::render(&checks);
+            if fails > 0 {
+                return Err(format!("doctor\n{text}"));
+            }
+            line(text);
+        }
         _ => return Err(format!("unknown command {}\n{USAGE}", words.join(" "))),
     }
     Ok(out)
@@ -375,6 +415,11 @@ fn main() -> ExitCode {
                 println!();
             }
             ExitCode::SUCCESS
+        }
+        // A doctor report with failures: the report on stdout, status 1.
+        Err(e) if e.starts_with("doctor\n") => {
+            println!("{}", &e["doctor\n".len()..]);
+            ExitCode::FAILURE
         }
         Err(e) => {
             eprintln!("passreach-admin: {e}");
