@@ -33,6 +33,8 @@ interface ReachLineProps {
   expanded?: boolean;
   /** Called by the discovery chips under the empty line. */
   onChip?: (chip: "new" | "generator" | "codes") => void;
+  /** The "Codes" chip is on: the list shows entries with a code. */
+  codesOn?: boolean;
   inputRef?: Ref<HTMLInputElement> | undefined;
   autoFocus?: boolean;
 }
@@ -43,7 +45,7 @@ interface ReachLineProps {
  * The discovery chips show only while the line is empty, and not at large
  * text sizes, where they would push the list out of the popup.
  */
-export function ReachLine({ value, onInput, onKeyDown, listId, activeId, expanded = true, onChip, inputRef, autoFocus }: ReachLineProps) {
+export function ReachLine({ value, onInput, onKeyDown, listId, activeId, expanded = true, onChip, codesOn = false, inputRef, autoFocus }: ReachLineProps) {
   const t = useText();
   const mode = reachMode(value);
   return (
@@ -82,7 +84,7 @@ export function ReachLine({ value, onInput, onKeyDown, listId, activeId, expande
           <Chip variant="quiet" icon="asterisk" onClick={() => { onChip("generator"); }}>
             {t("popup-chip-generator")}
           </Chip>
-          <Chip variant="quiet" icon="clock-countdown" onClick={() => { onChip("codes"); }}>
+          <Chip variant="quiet" icon="clock-countdown" pressed={codesOn} onClick={() => { onChip("codes"); }}>
             {t("popup-chip-codes")}
           </Chip>
         </div>

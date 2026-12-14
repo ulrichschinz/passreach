@@ -22,7 +22,23 @@ const i18n = resolve(here, "../../../../i18n");
 
 function ids(lang: string): Set<string> {
   const dir = join(i18n, lang);
-  return new Set(readdirSync(dir).filter((f) => f.endsWith(".ftl")).flatMap((f) => Array.from(readFileSync(join(dir, f), "utf8").matchAll(/^([a-z][a-z0-9-]*) =/gm), (m) => m[1] ?? "")));
+  const out = new Set<string>();
+  for (const f of readdirSync(dir).filter((x) => x.endsWith(".ftl"))) {
+    let message = "";
+    for (const line of readFileSync(join(dir, f), "utf8").split("\n")) {
+      const m = /^([a-z][a-z0-9-]*) =/.exec(line);
+      if (m !== null) {
+        message = m[1] ?? "";
+        out.add(message);
+        continue;
+      }
+      // Attributes (`id.attr`) of the message above.
+      const a = /^\s+\.([a-z][a-z0-9-]*) =/.exec(line);
+      if (a !== null && message !== "") out.add(`${message}.${a[1] ?? ""}`);
+      else if (!/^\s/.test(line)) message = "";
+    }
+  }
+  return out;
 }
 
 test("every text id of the pages is in i18n/ in German and English", () => {
@@ -42,7 +58,7 @@ test("the status thread shows the true state (09 §6.6)", () => {
   expect(threadState(status({ trust: { kind: "serverUntrusted", reason: "rollback" } }))).toEqual({ kind: "untrusted" });
   expect(threadState(status({ trust: { kind: "grantRejected" } }))).toEqual({ kind: "untrusted" });
   expect(threadState(status({ lock: "locked", trust: { kind: "serverIdentityMismatch" } }))).toEqual({ kind: "locked" });
-  expect(threadState(status({ lock: "noAccount" }))).toEqual({ kind: "locked" });
+  expect(threadState(status({ lock: "noAccount" }))).toEqual({ kind: "noAccount" });
 });
 
 test("the greeting follows the hour", () => {
@@ -123,12 +139,16 @@ test.describe("manifests", () => {
     expect(CSP).toContain("script-src 'self' 'wasm-unsafe-eval'");
     expect(CSP).toContain("object-src 'none'");
     expect(CSP).toContain("frame-ancestors 'none'");
-    expect(CSP).not.toMatch(/https?:|unsafe-inline|'unsafe-eval'|\*/);
+    // E-01 sprint: the background reaches the user's server (https, or http on this machine).
+    expect(CSP).toContain("connect-src 'self' https: http://localhost:* http://127.0.0.1:*;");
+    expect(CSP.replace("connect-src 'self' https: http://localhost:* http://127.0.0.1:*;", "")).not.toMatch(/https?:|unsafe-inline|'unsafe-eval'|\*/);
   });
 
   test("no host permissions, no content scripts, nothing reachable from outside", () => {
     for (const m of [chromium, firefox]) {
-      for (const key of ["host_permissions", "optional_host_permissions", "content_scripts", "web_accessible_resources", "externally_connectable"]) expect(m[key], key).toBeUndefined();
+      for (const key of ["host_permissions", "content_scripts", "web_accessible_resources", "externally_connectable"]) expect(m[key], key).toBeUndefined();
+      // The server's origin is asked for at sign-in (E-01 sprint), never at install.
+      expect(m["optional_host_permissions"]).toEqual(["https://*/*", "http://localhost/*", "http://127.0.0.1/*"]);
       expect(m["permissions"]).toEqual(expect.arrayContaining(["storage", "activeTab"]));
       expect((m["permissions"] as string[]).filter((p) => !["storage", "activeTab", "sidePanel"].includes(p))).toEqual([]);
     }

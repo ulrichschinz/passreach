@@ -1,7 +1,19 @@
 // SPDX-FileCopyrightText: PassReach contributors
 // SPDX-License-Identifier: MPL-2.0
 
+import { isAbsolute, resolve } from "node:path";
+import process from "node:process";
 import { defineConfig } from "vite";
+
+// Client switch (E-01 sprint): PR_CLIENT=real builds the background against
+// the pr-wasm package in PR_WASM_PKG (a directory with pr_wasm.js, made by
+// wasm-bindgen from pr-wasm with the feature `real`). The default is the
+// fake client in target/wasm-pkg-fake. Types always come from the fake
+// package (src/wasm.ts), which has every method the real one has.
+const repo = resolve(import.meta.dirname, "../..");
+const client = process.env["PR_CLIENT"] === "real" ? "real" : "fake";
+const pkgEnv = process.env["PR_WASM_PKG"];
+const wasmPkg = client === "real" && pkgEnv !== undefined && pkgEnv !== "" ? (isAbsolute(pkgEnv) ? pkgEnv : resolve(repo, pkgEnv)) : resolve(repo, "target/wasm-pkg-fake");
 
 // Two builds into one dist/ (ADR 0600), run by build/build.mjs:
 //   mode "pages":      the HTML entry points (popup, vault, setup and the
@@ -19,6 +31,8 @@ export default defineConfig(({ mode }) => {
   return {
     // The pages need no public/ copy step; the manifest is written by build.mjs.
     publicDir: false,
+    define: { __PR_CLIENT__: JSON.stringify(client) },
+    resolve: { alias: [{ find: /^(?:\.\.\/)+target\/wasm-pkg-fake\//, replacement: `${wasmPkg}/` }] },
     build: {
       outDir: "dist",
       emptyOutDir: !background,

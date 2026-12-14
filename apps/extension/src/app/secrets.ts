@@ -8,6 +8,7 @@
 
 import { request } from "../shared/channel";
 import type { FieldView, ItemView } from "../shared/core";
+import type { TextId } from "../ui/text";
 
 /** The first field of this kind (protocol name, e.g. "password"). */
 export function fieldOf(item: ItemView, kind: string): FieldView | undefined {
@@ -28,4 +29,20 @@ export async function fieldValue(field: FieldView): Promise<string | undefined> 
  */
 export async function copyText(text: string): Promise<void> {
   await navigator.clipboard.writeText(text);
+}
+
+/** The labels templates give these kinds (pr-client); user-made labels stay as they are. */
+const TEMPLATE_LABELS: Readonly<Record<string, { label: string; text: TextId }>> = {
+  username: { label: "Username", text: "field-username" },
+  password: { label: "Password", text: "field-password" },
+};
+
+/**
+ * A field's label in the page's language when it is the template's own
+ * label (critique 1, m2: "Username" in the German vault); a label the user
+ * wrote is data and shown as written.
+ */
+export function fieldLabel(t: (id: TextId) => string, field: Pick<FieldView, "kind" | "label">): string {
+  const known = TEMPLATE_LABELS[field.kind];
+  return known !== undefined && field.label === known.label ? t(known.text) : field.label;
 }

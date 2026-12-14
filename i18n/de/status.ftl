@@ -30,3 +30,4 @@ diag-vault-behind = Dem Server fehlen Änderungen, die dieses Gerät schon hat, 
 diag-login-expired = Die Anmeldung ist abgelaufen. Entsperre deinen Tresor, dann meldet sich dieses Gerät neu an.
 diag-login-revoked = Dieses Gerät hat keinen Zugang mehr zu deinem Tresor. Wenn du es weiter nutzen willst, füge es von einem anderen Gerät aus neu hinzu.
 diag-more = Eine ausführliche Diagnose zeigt der Befehl „passreach doctor“ im Terminal.
+diag-vault-pending = { $count } Änderungen warten auf den Server.

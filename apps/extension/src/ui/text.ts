@@ -109,6 +109,7 @@ export const I01_IDS = [
   "popup-wrong-site",
   "status-connected",
   "status-locked",
+  "status-no-account",
   "status-offline",
   "status-open-diagnosis",
   "status-pending",

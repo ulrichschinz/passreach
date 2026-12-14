@@ -35,7 +35,7 @@
   overflow-y: auto;
   overflow-x: hidden;
   padding-block-end: var(--pr-space-4);
-  scroll-padding-block-start: 5em;
+  scroll-padding-block-start: 8em;
   border-radius: var(--pr-radius-card) var(--pr-radius-card) 0 0;
 }
 
@@ -49,6 +49,14 @@
 .pr-popup__host {
   flex: 1;
   min-inline-size: 0;
+}
+
+/* Page and line together stay at the top while the list scrolls. */
+.pr-popup__top {
+  position: sticky;
+  z-index: 2;
+  inset-block-start: 0;
+  background: var(--pr-bg-surface);
 }
 
 .pr-popup__reach {
@@ -81,6 +89,15 @@
 
 .pr-empty p {
   margin: 0;
+}
+
+/* No hit on this page: the sentence and "Login anlegen" above the recent entries. */
+.pr-empty--page {
+  padding: var(--pr-space-4) var(--pr-space-4) var(--pr-space-2);
+}
+
+.pr-prompt--quiet {
+  background: var(--pr-bg-surface);
 }
 
 .pr-empty--search .pr-icon {

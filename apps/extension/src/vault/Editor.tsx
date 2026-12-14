@@ -1,0 +1,287 @@
+// SPDX-FileCopyrightText: PassReach contributors
+// SPDX-License-Identifier: MPL-2.0
+
+// Editing in place (docs/09 §6.3): the item's detail becomes a form, no
+// page of its own. ⌘S / Ctrl+S saves, Esc cancels and asks first when
+// something changed. "Feld hinzufügen" offers the field kinds. Secrets are
+// never loaded to edit them: a hidden field shows an empty input that
+// means "unchanged" (FieldInput `keep`) until the user types a new value.
+// Reordering fields by dragging is E-04 (ADR 0606).
+//
+// The same form makes a new login ("Login anlegen", 09 §6.2) with the
+// page's address filled in.
+
+import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { request } from "../shared/channel";
+import type { FieldDraft, ItemDraft } from "../shared/core";
+import type { ItemDetail } from "../shared/protocol";
+import { Button, Dialog, InputField, KeyHint, Sigil } from "../ui";
+import { l10n } from "../app/boot";
+import { fieldLabel } from "../app/secrets";
+import { failureText } from "../app/state";
+import { useAppText, type AppTextId } from "../app/texts";
+
+/** Kinds "Feld hinzufügen" offers, with their label text. */
+const ADDABLE: readonly { kind: string; text: AppTextId }[] = [
+  { kind: "text", text: "vault-edit.kind-text" },
+  { kind: "secret", text: "vault-edit.kind-secret" },
+  { kind: "url", text: "vault-edit.kind-url" },
+  { kind: "email", text: "vault-edit.kind-email" },
+  { kind: "totp", text: "vault-edit.kind-totp" },
+];
+const SENSITIVE: ReadonlySet<string> = new Set(["password", "secret", "totp", "cvv", "pin", "ssh_private"]);
+
+/** One field of the form: the draft and what the input shows. */
+interface Row {
+  key: string;
+  draft: FieldDraft;
+  /** The text of the input; for a kept secret "" (unchanged). */
+  text: string;
+  /** A secret that keeps its stored value until the user types. */
+  keepSecret: boolean;
+  /** Set once the user changed the value. */
+  touched: boolean;
+}
+
+interface Form {
+  name: string;
+  uris: string[];
+  rows: Row[];
+  notes: string;
+}
+
+function formOf(detail: ItemDetail): Form {
+  const item = detail.item;
+  return {
+    name: item.summary.name,
+    uris: item.uris.map((u) => u.uri),
+    rows: item.fields.map((f) => ({
+      key: f.fieldId,
+      draft: { fieldId: f.fieldId, kind: f.kind, label: f.label, section: f.section, sensitive: f.sensitive, value: { kind: "keep" } },
+      text: f.value.kind === "plain" ? f.value.value : "",
+      keepSecret: f.value.kind !== "plain",
+      touched: false,
+    })),
+    notes: item.notes,
+  };
+}
+
+function newLoginForm(url: string | null, t: (id: AppTextId | "field-username" | "field-password") => string): Form {
+  const host = url === null ? "" : new URL(url).hostname;
+  const row = (kind: string, label: string): Row => ({
+    key: kind,
+    draft: { fieldId: undefined, kind, label, section: undefined, sensitive: SENSITIVE.has(kind), value: { kind: "set", value: "" } },
+    text: "",
+    keepSecret: false,
+    touched: true,
+  });
+  return { name: host, uris: url === null ? [] : [url], rows: [row("username", t("field-username")), row("password", t("field-password"))], notes: "" };
+}
+
+/** The draft the client gets: changed values are set, all others kept. */
+export function draftOf(form: Form, base: ItemDetail | undefined): ItemDraft {
+  const s = base?.item.summary;
+  return {
+    template: s?.template ?? "login",
+    name: form.name.trim(),
+    fields: form.rows.map((r) => ({ ...r.draft, value: r.touched ? { kind: "set", value: r.text } : { kind: "keep" } })),
+    uris: form.uris.map((u) => u.trim()).filter((u) => u !== "").map((uri) => ({ uri, matchMode: base?.item.uris.find((x) => x.uri === uri)?.matchMode ?? "host" })),
+    tags: s?.tags ?? [],
+    notes: form.notes,
+    favorite: s?.favorite ?? false,
+    reprompt: s?.reprompt ?? false,
+    sigilOverride: base?.item.sigilOverride,
+  };
+}
+
+interface Props {
+  /** The item to edit; absent for a new login. */
+  detail?: ItemDetail;
+  /** A new login, with this page address or none. */
+  create?: string | null;
+  onClose: (saved: ItemDetail | undefined) => void;
+}
+
+export function Editor({ detail, create, onClose }: Props) {
+  const t = useAppText();
+  const titleId = useId();
+  const nameRef = useRef<HTMLInputElement>(null);
+  const [start] = useState<Form>(() => (detail === undefined ? newLoginForm(create ?? null, t) : formOf(detail)));
+  const [form, setForm] = useState<Form>(start);
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | undefined>(undefined);
+  const [adding, setAdding] = useState(ADDABLE[0]?.kind ?? "text");
+  const dirty = JSON.stringify(form) !== JSON.stringify(start);
+
+  useEffect(() => {
+    nameRef.current?.focus();
+    document.body.dataset["ready"] = "editor";
+  }, []);
+
+  const save = async () => {
+    if (busy) return;
+    if (form.name.trim() === "") {
+      setError(t("vault-edit.name-missing"));
+      nameRef.current?.focus();
+      return;
+    }
+    setBusy(true);
+    try {
+      const draft = draftOf(form, detail);
+      const saved = detail === undefined ? await request("vault.create", { draft }) : await request("vault.update", { id: detail.item.summary.id, revision: detail.item.revision, draft });
+      onClose(saved);
+    } catch (e) {
+      setError(failureText(l10n, e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const cancel = () => {
+    if (dirty) setAsking(true);
+    else onClose(undefined);
+  };
+  const setRow = (key: string, text: string) => {
+    setForm((f) => ({ ...f, rows: f.rows.map((r) => (r.key === key ? { ...r, text, touched: !(r.keepSecret && text === "") } : r)) }));
+  };
+
+  return (
+    <form
+      class="pr-item pr-editor"
+      aria-labelledby={titleId}
+      onSubmit={(e) => {
+        e.preventDefault();
+        void save();
+      }}
+      onKeyDown={(e) => {
+        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+          e.preventDefault();
+          void save();
+        } else if (e.key === "Escape" && !asking) {
+          e.preventDefault();
+          cancel();
+        }
+      }}
+    >
+      <header class="pr-item__head">
+        {detail === undefined ? <Sigil source={{ kind: "empty" }} size="detail" /> : <Sigil source={{ kind: "svg", svg: detail.sigilSvg }} size="detail" />}
+        <h2 class="pr-editor__title" id={titleId}>
+          {detail === undefined ? t("vault-edit.new-login") : t("vault-edit")}
+        </h2>
+      </header>
+      <InputField label={t("vault-edit.name")} value={form.name} inputRef={nameRef} onInput={(v) => { setForm((f) => ({ ...f, name: v })); }} />
+      <h3 class="pr-heading">{t("vault-section-addresses")}</h3>
+      {form.uris.map((u, i) => (
+        <div class="pr-editor__row" key={`uri-${String(i)}`}>
+          <InputField label={t("vault-edit.address")} value={u} mono onInput={(v) => { setForm((f) => ({ ...f, uris: f.uris.map((x, j) => (j === i ? v : x)) })); }} />
+          <Button variant="quiet" onClick={() => { setForm((f) => ({ ...f, uris: f.uris.filter((_, j) => j !== i) })); }}>
+            {t("vault-edit.remove")}
+          </Button>
+        </div>
+      ))}
+      <div>
+        <Button variant="quiet" icon="plus" onClick={() => { setForm((f) => ({ ...f, uris: [...f.uris, ""] })); }}>
+          {t("vault-edit.add-address")}
+        </Button>
+      </div>
+      <h3 class="pr-heading">{t("vault-section-fields")}</h3>
+      {form.rows.map((r) =>
+        r.draft.kind === "totp" && r.keepSecret ? null : (
+          <div class="pr-editor__row" key={r.key}>
+            <InputField
+              label={fieldLabel(t, r.draft)}
+              value={r.text}
+              type={r.draft.sensitive || SENSITIVE.has(r.draft.kind) ? "password" : "text"}
+              {...(r.keepSecret ? { note: t("vault-edit.keep") } : {})}
+              onInput={(v) => {
+                setRow(r.key, v);
+              }}
+            />
+            <Button variant="quiet" onClick={() => { setForm((f) => ({ ...f, rows: f.rows.filter((x) => x.key !== r.key) })); }}>
+              {t("vault-edit.remove")}
+            </Button>
+          </div>
+        ),
+      )}
+      <div class="pr-editor__add">
+        <label class="pr-editor__select">
+          <span class="pr-visually-hidden">{t("vault-edit.add-field")}</span>
+          <select
+            value={adding}
+            onChange={(e) => {
+              setAdding(e.currentTarget.value);
+            }}
+          >
+            {ADDABLE.map((a) => (
+              <option key={a.kind} value={a.kind}>
+                {t(a.text)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <Button
+          variant="quiet"
+          icon="plus"
+          onClick={() => {
+            const kind = ADDABLE.find((a) => a.kind === adding) ?? ADDABLE[0];
+            if (kind === undefined) return;
+            const key = `new-${String(Date.now())}`;
+            setForm((f) => ({
+              ...f,
+              rows: [...f.rows, { key, draft: { fieldId: undefined, kind: kind.kind, label: t(kind.text), section: undefined, sensitive: SENSITIVE.has(kind.kind), value: { kind: "set", value: "" } }, text: "", keepSecret: false, touched: true }],
+            }));
+          }}
+        >
+          {t("vault-edit.add-field")}
+        </Button>
+      </div>
+      <h3 class="pr-heading">{t("vault-section-notes")}</h3>
+      <label class="pr-editor__notes">
+        <span class="pr-visually-hidden">{t("vault-section-notes")}</span>
+        <textarea
+          rows={4}
+          value={form.notes}
+          onInput={(e) => {
+            const v = e.currentTarget.value;
+            setForm((f) => ({ ...f, notes: v }));
+          }}
+        />
+      </label>
+      {error === undefined ? null : (
+        <p class="pr-error-text" role="alert">
+          {error}
+        </p>
+      )}
+      <div class="pr-actions">
+        <Button variant="filled" type="submit" busy={busy}>
+          {t("popup-save")}
+        </Button>
+        <Button variant="quiet" onClick={cancel}>
+          {t("common-cancel")}
+        </Button>
+        <KeyHint keys={["mod", "S"]} label={t("popup-save")} />
+      </div>
+      {asking ? (
+        <Dialog
+          open
+          title={t("vault-edit.discard-title")}
+          onClose={() => {
+            setAsking(false);
+          }}
+          actions={
+            <>
+              <Button variant="ruled" tone="danger" onClick={() => { onClose(undefined); }}>
+                {t("vault-edit.discard")}
+              </Button>
+              <Button variant="quiet" autoFocus onClick={() => { setAsking(false); }}>
+                {t("vault-edit.continue")}
+              </Button>
+            </>
+          }
+        >
+          <p class="pr-note">{t("vault-edit.discard-body")}</p>
+        </Dialog>
+      ) : null}
+    </form>
+  );
+}

@@ -12,7 +12,8 @@ export type SyncState =
   | { kind: "pending"; count: number }
   | { kind: "offline" }
   | { kind: "untrusted" }
-  | { kind: "locked" };
+  | { kind: "locked" }
+  | { kind: "noAccount" };
 
 export interface Hint {
   keys: readonly Key[];
@@ -120,7 +121,9 @@ export function StatusThread({ state, onOpen, onHelp, hints, notice = null, bann
           ? t("status-offline")
           : state.kind === "locked"
             ? t("status-locked")
-            : t("status-untrusted-short");
+            : state.kind === "noAccount"
+              ? t("status-no-account")
+              : t("status-untrusted-short");
   return (
     <footer class={`pr-thread pr-thread--${state.kind}`}>
       <Slip notice={notice} />

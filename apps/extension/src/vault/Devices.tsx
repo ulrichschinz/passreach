@@ -6,10 +6,12 @@
 // device was unlocked and is confirmed by typing the device's name and the
 // master password. The dialog shows the home seal like every confirmation.
 
-import { useEffect, useState } from "preact/hooks";
+import type { ComponentChildren } from "preact";
+import { useEffect, useId, useState } from "preact/hooks";
 import { request } from "../shared/channel";
-import type { Device, WasUnlocked } from "../shared/core";
-import { Button, Dialog, HomeSeal, InputField } from "../ui";
+import type { Device, RotationProgress, WasUnlocked } from "../shared/core";
+import type { ShownRevokeOutcome } from "../shared/protocol";
+import { Button, Dialog, Field, HomeSeal, InputField, Sigil } from "../ui";
 import { l10n } from "../app/boot";
 import { homeSealShape } from "../app/homeSeal";
 import { failureText, formatDate } from "../app/state";
@@ -27,6 +29,8 @@ export function Devices({ say }: { say: Say }) {
   const t = useAppText();
   const [devices, setDevices] = useState<Device[] | undefined>(undefined);
   const [revoking, setRevoking] = useState<Device | undefined>(undefined);
+  /** What the revocation left to do (07 §4.6), shown until dismissed. */
+  const [after, setAfter] = useState<{ name: string; outcome: ShownRevokeOutcome } | undefined>(undefined);
   const [seal, setSeal] = useState<string | undefined>(undefined);
   const [tick, setTick] = useState(0);
   useEffect(() => {
@@ -50,6 +54,17 @@ export function Devices({ say }: { say: Say }) {
   if (devices === undefined) return <p class="pr-vault__empty">{t("common-loading")}</p>;
   return (
     <div class="pr-page">
+      {after === undefined ? null : (
+        <AfterRevoke
+          name={after.name}
+          outcome={after.outcome}
+          seal={seal}
+          say={say}
+          onDismiss={() => {
+            setAfter(undefined);
+          }}
+        />
+      )}
       <ul class="pr-devices">
         {devices.map((d) => (
           <li key={d.id} class="pr-card pr-device" {...(d.revoked ? { "data-revoked": "" } : {})}>
@@ -81,9 +96,9 @@ export function Devices({ say }: { say: Say }) {
           onClose={() => {
             setRevoking(undefined);
           }}
-          onDone={(text) => {
+          onDone={(outcome) => {
+            setAfter({ name: revoking.name, outcome });
             setRevoking(undefined);
-            say(text);
             setTick((x) => x + 1);
           }}
         />
@@ -92,22 +107,27 @@ export function Devices({ say }: { say: Say }) {
   );
 }
 
-function RevokeDialog({ device, seal, onClose, onDone }: { device: Device; seal: string | undefined; onClose: () => void; onDone: (text: string) => void }) {
+/** Device names are compared as people type them: case and outer spaces do not count (critique 1, m9). */
+export function sameName(typed: string, name: string, locale: string): boolean {
+  return typed.trim().toLocaleLowerCase(locale) === name.trim().toLocaleLowerCase(locale);
+}
+
+function RevokeDialog({ device, seal, onClose, onDone }: { device: Device; seal: string | undefined; onClose: () => void; onDone: (outcome: ShownRevokeOutcome) => void }) {
   const t = useAppText();
+  const whyId = useId();
   const [name, setName] = useState("");
   const [was, setWas] = useState<WasUnlocked | undefined>(undefined);
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const shape = seal === undefined ? undefined : homeSealShape(seal);
-  const ready = name === device.name && was !== undefined && password !== "";
+  const ready = sameName(name, device.name, l10n.locale) && was !== undefined && password !== "";
 
   const revoke = async () => {
     if (!ready || busy) return;
     setBusy(true);
     try {
-      const outcome = await request("devices.revoke", { id: device.id, wasUnlocked: was, password });
-      onDone(outcome.rotationStarted ? t("device-revoked-rotate", { name: device.name }) : t("device-revoked", { name: device.name }));
+      onDone(await request("devices.revoke", { id: device.id, wasUnlocked: was, password }));
     } catch (e) {
       setError(failureText(l10n, e));
       setPassword("");
@@ -124,7 +144,7 @@ function RevokeDialog({ device, seal, onClose, onDone }: { device: Device; seal:
       seal={shape === undefined ? undefined : <HomeSeal shape={shape} size="detail" drawn label={t("lock-home-seal-label")} />}
       actions={
         <>
-          <Button variant="ruled" tone="danger" busy={busy} aria-disabled={ready ? undefined : "true"} onClick={() => void revoke()}>
+          <Button variant="ruled" tone="danger" busy={busy} aria-disabled={ready ? undefined : "true"} {...(ready ? {} : { "aria-describedby": whyId })} onClick={() => void revoke()}>
             {t("device-revoke-confirm")}
           </Button>
           <Button variant="quiet" onClick={onClose}>
@@ -135,7 +155,7 @@ function RevokeDialog({ device, seal, onClose, onDone }: { device: Device; seal:
     >
       <p class="pr-note">{t("device-revoke-body")}</p>
       <p class="pr-mono">{t("device-revoke-name", { name: device.name })}</p>
-      <InputField label={t("device-revoke-name-label")} value={name} onInput={setName} />
+      <InputField label={t("device-revoke-name-label")} value={name} onInput={setName} autoFocus />
       <fieldset class="pr-fieldset">
         <legend>{t("device-revoke-question")}</legend>
         {(["no", "yes", "unsure"] as const).map((w) => (
@@ -153,6 +173,158 @@ function RevokeDialog({ device, seal, onClose, onDone }: { device: Device; seal:
         ))}
       </fieldset>
       <InputField label={t("lock-password-label")} type="password" value={password} onInput={setPassword} error={error} onEnter={() => void revoke()} />
+      {/* Why "Widerrufen" does nothing yet (critique 1, m9). */}
+      {ready ? null : (
+        <p class="pr-note" id={whyId}>
+          {t("device-revoke-question.missing")}
+        </p>
+      )}
+    </Dialog>
+  );
+}
+
+/**
+ * After "Widerrufen" (07 §4.6, docs/02 residual risk 9): the rotation's
+ * progress if one started, the logins whose passwords should change, most
+ * important first, and, when a recovery code is still valid, the offer to
+ * replace or remove it.
+ */
+function AfterRevoke({ name, outcome, seal, say, onDismiss }: { name: string; outcome: ShownRevokeOutcome; seal: string | undefined; say: (text: string) => void; onDismiss: () => void }) {
+  const t = useAppText();
+  const [rotation, setRotation] = useState<RotationProgress | null>(null);
+  const [asking, setAsking] = useState<"create" | "remove" | undefined>(undefined);
+  const [code, setCode] = useState<string | undefined>(undefined);
+  const [codeDone, setCodeDone] = useState(false);
+
+  useEffect(() => {
+    if (!outcome.rotationStarted) return;
+    let live = true;
+    const poll = () => {
+      request("devices.rotation", {}).then(
+        (r) => {
+          if (!live) return;
+          setRotation(r);
+          if (r !== null && r.done < r.total) window.setTimeout(poll, 500);
+        },
+        () => undefined,
+      );
+    };
+    poll();
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const shape = seal === undefined ? undefined : homeSealShape(seal);
+  return (
+    <section class="pr-card pr-after" aria-labelledby="after-title" role="status">
+      <h2 id="after-title" class="pr-after__title">
+        {t("device-revoked", { name })}
+      </h2>
+      {outcome.rotationStarted ? (
+        <p class="pr-note">
+          {rotation === null ? t("device-revoked.rotation-start") : rotation.done < rotation.total ? t("device-revoked.rotation", { done: rotation.done, total: rotation.total }) : t("device-revoked.rotation-done", { total: rotation.total })}
+        </p>
+      ) : null}
+      {outcome.rotationStarted && rotation !== null ? <progress class="pr-after__progress" max={rotation.total} value={rotation.done} aria-label={t("device-revoked.rotation", { done: rotation.done, total: rotation.total })} /> : null}
+      {outcome.changePasswords.length === 0 ? null : (
+        <>
+          <h3 class="pr-heading">{t("device-revoked.change")}</h3>
+          <ol class="pr-health__items">
+            {outcome.changePasswords.map((x) => (
+              <li key={x.id}>
+                <Sigil source={{ kind: "svg", svg: x.sigilSvg }} size="list" />
+                <a class="pr-link" href={`#edit=${encodeURIComponent(x.id)}`}>
+                  {x.name}
+                </a>
+              </li>
+            ))}
+          </ol>
+        </>
+      )}
+      {outcome.offerNewRecoveryCode && !codeDone ? (
+        <div class="pr-after__recovery">
+          <h3 class="pr-heading">{t("device-revoked.recovery-title")}</h3>
+          <p class="pr-note">{t("device-revoked.recovery-body")}</p>
+          <div class="pr-actions">
+            <Button variant="ruled" onClick={() => { setAsking("create"); }}>
+              {t("device-revoked.recovery-new")}
+            </Button>
+            <Button variant="quiet" onClick={() => { setAsking("remove"); }}>
+              {t("device-revoked.recovery-remove")}
+            </Button>
+          </div>
+        </div>
+      ) : null}
+      {code === undefined ? null : (
+        <div class="pr-after__recovery">
+          <Field label={t("device-revoked.recovery-code")} value={code} secret mono />
+          <p class="pr-note">{t("device-revoked.recovery-write")}</p>
+        </div>
+      )}
+      <div class="pr-actions">
+        <Button variant="quiet" onClick={onDismiss}>
+          {t("dialog-close")}
+        </Button>
+      </div>
+      {asking === undefined ? null : (
+        <PasswordDialog
+          title={asking === "create" ? t("device-revoked.recovery-new") : t("device-revoked.recovery-remove")}
+          seal={shape === undefined ? undefined : <HomeSeal shape={shape} size="detail" drawn label={t("lock-home-seal-label")} />}
+          onClose={() => {
+            setAsking(undefined);
+          }}
+          onPassword={async (password) => {
+            if (asking === "create") setCode(await request("recovery.create", { password }));
+            else {
+              await request("recovery.remove", { password });
+              say(t("device-revoked.recovery-removed"));
+            }
+            setCodeDone(true);
+            setAsking(undefined);
+          }}
+        />
+      )}
+    </section>
+  );
+}
+
+/** Asks for the master password once, for one action (home seal shown, 09 §5). */
+function PasswordDialog({ title, seal, onClose, onPassword }: { title: string; seal: ComponentChildren; onClose: () => void; onPassword: (password: string) => Promise<void> }) {
+  const t = useAppText();
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
+  const go = async () => {
+    if (busy || password === "") return;
+    setBusy(true);
+    try {
+      await onPassword(password);
+    } catch (e) {
+      setError(failureText(l10n, e));
+      setPassword("");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={title}
+      seal={seal}
+      actions={
+        <>
+          <Button variant="ruled" busy={busy} onClick={() => void go()}>
+            {title}
+          </Button>
+          <Button variant="quiet" onClick={onClose}>
+            {t("common-cancel")}
+          </Button>
+        </>
+      }
+    >
+      <InputField label={t("lock-password-label")} type="password" value={password} onInput={setPassword} error={error} autoFocus onEnter={() => void go()} />
     </Dialog>
   );
 }

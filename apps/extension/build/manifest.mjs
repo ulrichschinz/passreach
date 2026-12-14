@@ -12,39 +12,64 @@
  * nothing but the package itself may be loaded, sigils are data: images,
  * and no page of ours may be framed (ADR 0310 asks for frame-ancestors).
  */
+import process from "node:process";
+
 export const CSP = [
   "default-src 'self'",
   "script-src 'self' 'wasm-unsafe-eval'",
   "img-src 'self' data:",
   "style-src 'self'",
   "font-src 'self'",
-  "connect-src 'self'",
+  // The background talks to the user's server (E-01 sprint); http only on this machine.
+  "connect-src 'self' https: http://localhost:* http://127.0.0.1:*",
   "object-src 'none'",
   "base-uri 'none'",
   "form-action 'none'",
   "frame-ancestors 'none'",
 ].join("; ");
 
-/** Permissions both browsers get. No host permissions in E-00. */
+/** Permissions both browsers get. No host permissions at install. */
 const PERMISSIONS = ["storage", "activeTab"];
+/**
+ * The server's origin, asked for at sign-in (E-01 sprint) so the
+ * background may reach the user's own server: any https origin, and plain
+ * http only on this machine (the mock server).
+ */
+const OPTIONAL_HOSTS = ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"];
 
 /**
  * @param {"chromium" | "firefox"} browser
  * @param {string} version the package version (x.y.z)
  */
 export function manifest(browser, version) {
+  const real = process.env["PR_CLIENT"] === "real";
   /** @type {Record<string, unknown>} */
   const common = {
     manifest_version: 3,
-    name: "PassReach (pre-alpha, demo data)",
+    name: real ? "PassReach (alpha)" : "PassReach (pre-alpha, demo data)",
     short_name: "PassReach",
     version,
-    description: "Pre-alpha build of the PassReach extension. It runs on built-in demo data and stores nothing.",
+    description: real
+      ? "Alpha build of the PassReach extension on the real client. Keys stay in memory; the vault locks when the browser closes."
+      : "Pre-alpha build of the PassReach extension. It runs on built-in demo data and stores nothing.",
+    // The logo (09 §5); the button starts as "locked", the background
+    // switches it with the lock state (src/background/indicator.ts).
+    icons: { 16: "icons/unlocked-16.png", 32: "icons/unlocked-32.png", 48: "icons/unlocked-48.png", 128: "icons/unlocked-128.png" },
     action: {
       default_title: "PassReach",
       default_popup: "popup.html",
+      default_icon: { 16: "icons/locked-16.png", 32: "icons/locked-32.png", 48: "icons/locked-48.png" },
+    },
+    // Opening the popup by keyboard (07 §4.2: Ctrl+Shift+L / ⌘⇧L). The
+    // browser may refuse a taken shortcut; the setup says so (07 §4.1).
+    commands: {
+      _execute_action: { suggested_key: { default: "Ctrl+Shift+L", mac: "Command+Shift+L" } },
     },
     content_security_policy: { extension_pages: CSP },
+    optional_host_permissions: OPTIONAL_HOSTS,
+    // Test builds only (PR_DEV_HOSTS=1): the local mock server without a
+    // permission prompt, which a test cannot answer.
+    ...(process.env["PR_DEV_HOSTS"] === "1" ? { host_permissions: ["http://127.0.0.1/*"] } : {}),
     // No content scripts, no web-accessible resources, no external
     // messaging in E-00: nothing outside the extension can reach it.
   };

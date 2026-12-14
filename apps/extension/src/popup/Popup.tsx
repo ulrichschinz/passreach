@@ -18,7 +18,7 @@ import type { TargetedKeyboardEvent } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { request } from "../shared/channel";
 import type { ItemView, Status } from "../shared/core";
-import type { AppState, PopupData, ShownItem } from "../shared/protocol";
+import type { AppState, PageInfo, PopupData, SaveOffer, ShownItem } from "../shared/protocol";
 import { webext } from "../shared/webext";
 import {
   Button,
@@ -31,6 +31,7 @@ import {
   Icon,
   KeyHint,
   LargeDisplay,
+  MASK,
   Menu,
   ReachLine,
   reachMode,
@@ -50,7 +51,7 @@ import {
 import { l10n } from "../app/boot";
 import { homeSealShape } from "../app/homeSeal";
 import { LockScreen } from "../app/LockScreen";
-import { copyText, fieldOf, fieldValue } from "../app/secrets";
+import { copyText, fieldLabel, fieldOf, fieldValue } from "../app/secrets";
 import { failureText, threadState, useAppState } from "../app/state";
 import { useAppText } from "../app/texts";
 
@@ -59,6 +60,9 @@ const COMMANDS = {
   de: ["generieren", "sperren", "neu login", "sync", "gerät hinzufügen"],
   en: ["generate", "lock", "new login", "sync", "add device"],
 } as const;
+
+/** Commands that `+` (short for "neu", 09 §6.2) offers, by their English name. */
+const NEW_COMMANDS: ReadonlySet<string> = new Set(["new login"]);
 
 type Group = "here" | "related" | "recent" | "results" | "commands";
 
@@ -70,6 +74,8 @@ interface Row {
   item?: ShownItem;
   relation?: Relation;
   command?: number;
+  /** An entry without a web address (Wi-Fi, card, note): nothing to fill or compare, Enter shows it. */
+  view?: true;
 }
 
 type View = "list" | "quick" | "large" | "confirm";
@@ -95,14 +101,32 @@ async function openPanel(): Promise<void> {
   window.close();
 }
 
-function relationOf(item: ShownItem, group: Group, data: PopupData): Relation | undefined {
+/**
+ * How an entry relates to the page (08 §6). Only entries with a web
+ * address are compared: an entry without one (Wi-Fi, card, note) is no
+ * site, so it gets no host comparison and no warning (critique 1, M3).
+ */
+export function relationOf(item: Pick<ShownItem, "id" | "host">, group: Group, data: Pick<PopupData, "page" | "hits" | "related">): Relation | undefined {
   const page = data.page;
-  if (page === undefined || group === "here" || group === "commands") return undefined;
-  if (group === "related") return { kind: "related", page: page.host, saved: item.host ?? item.name };
+  if (page === undefined || item.host === undefined || group === "here" || group === "commands") return undefined;
+  if (group === "related") return { kind: "related", page: page.host, saved: item.host };
   // A search result or a recent entry is a hit only if it is one of the page's hits.
   if (data.hits.some((h) => h.id === item.id)) return undefined;
-  if (data.related.some((h) => h.id === item.id)) return { kind: "related", page: page.host, saved: item.host ?? item.name };
-  return { kind: "unrelated", page: page.host, saved: item.host ?? item.name };
+  if (data.related.some((h) => h.id === item.id)) return { kind: "related", page: page.host, saved: item.host };
+  return { kind: "unrelated", page: page.host, saved: item.host };
+}
+
+/** The command rows for a line in command mode: `>` lists all, `+` only "neu" (09 §6.2). */
+export function commandRows(value: string, locale: "de" | "en"): number[] {
+  const plus = value.trimStart().startsWith("+");
+  const query = value.replace(/^[>+]\s*/, "").trim().toLowerCase();
+  const names = COMMANDS[locale];
+  const out: number[] = [];
+  names.forEach((name, i) => {
+    if (plus && !NEW_COMMANDS.has(COMMANDS.en[i] ?? "")) return;
+    if (name.includes(query)) out.push(i);
+  });
+  return out;
 }
 
 export function Popup() {
@@ -125,10 +149,11 @@ export function Popup() {
       <div class="pr-popup">
         <div class="pr-popup__body">
           <div class="pr-popup__scroll pr-popup__scroll--lock">
-            <LockScreen state={state} onUnlocked={refresh} />
+            {/* 09 §6.2 "Erst entsperren": a submitted login waits. */}
+            <LockScreen state={state} onUnlocked={refresh} {...(state.saveWaiting ? { reason: t("popup-save-unlock") } : {})} />
           </div>
         </div>
-        <StatusThread state={{ kind: "locked" }} />
+        <StatusThread state={threadState(state.status)} />
       </div>
     );
   }
@@ -154,9 +179,14 @@ function NoAccount() {
           </div>
         </div>
       </div>
-      <StatusThread state={{ kind: "locked" }} />
+      <StatusThread state={{ kind: "noAccount" }} />
     </div>
   );
+}
+
+/** Opens the vault with a new login for this page (09 §6.2 "Login anlegen"). */
+function newLogin(page: PageInfo | undefined): void {
+  openPage(page === undefined ? "vault.html#new" : `vault.html#new=${encodeURIComponent(page.origin)}`);
 }
 
 function Unlocked({ state }: { state: AppState }) {
@@ -172,7 +202,12 @@ function Unlocked({ state }: { state: AppState }) {
   const [data, setData] = useState<PopupData | undefined>(undefined);
   const [value, setValue] = useState("");
   const [results, setResults] = useState<ShownItem[] | undefined>(undefined);
-  const [index, setIndex] = useState(0);
+  const [codesList, setCodesList] = useState<ShownItem[] | undefined>(undefined);
+  /** The "Codes" chip: the list shows the entries with a code (09 §6.2). */
+  const [codes, setCodes] = useState(false);
+  /** -1: nothing selected. A page without hits preselects nothing (critique 1, M2). */
+  const [index, setIndex] = useState(-1);
+  const [save, setSave] = useState<SaveOffer | undefined>(undefined);
   const [view, setView] = useState<View>("list");
   const [detail, setDetail] = useState<{ item: ItemView; password?: string; code?: { code: string; remaining: number; period: number } } | undefined>(undefined);
   const [opening, setOpening] = useState<{ n: number; by: OpenedBy }>({ n: 0, by: "none" });
@@ -192,6 +227,9 @@ function Unlocked({ state }: { state: AppState }) {
         if (!live) return;
         setData(d);
         setStatus(d.status);
+        setSave(d.save);
+        // Enter fills only a hit of this page; without one nothing is preselected.
+        setIndex(d.hits.length > 0 && d.save === undefined ? 0 : -1);
       },
       (e: unknown) => {
         if (live) say(failureText(l10n, e), "hint");
@@ -213,14 +251,15 @@ function Unlocked({ state }: { state: AppState }) {
   const mode = reachMode(value);
   const query = value.replace(/^[>#+]\s*/, "").trim();
 
-  // Search runs in the background's index (C-13 makes it fast for 10 000).
+  // Search runs in the background's index (C-13 makes it fast for 10 000);
+  // `#tag` lists every entry with a matching tag, not only the loaded ones.
   useEffect(() => {
-    if (mode !== "search" || query === "") {
+    if (mode === "command" || query === "") {
       setResults(undefined);
       return;
     }
     let live = true;
-    request("vault.search", { query }).then(
+    (mode === "tag" ? request("vault.tagged", { prefix: query }) : request("vault.search", { query, filter: null })).then(
       (r) => {
         if (live) setResults(r);
       },
@@ -232,6 +271,13 @@ function Unlocked({ state }: { state: AppState }) {
       live = false;
     };
   }, [mode, query]);
+
+  useEffect(() => {
+    if (!codes || codesList !== undefined) return;
+    request("vault.list", { filter: { view: "codes", sort: "lastUsed", tag: undefined, template: undefined } }).then(setCodesList, (e: unknown) => {
+      say(failureText(l10n, e), "hint");
+    });
+  }, [codes]);
 
   useLayoutEffect(() => {
     const want = focusNext.current;
@@ -253,24 +299,32 @@ function Unlocked({ state }: { state: AppState }) {
   if (data !== undefined) {
     const asRow = (item: ShownItem, group: Group): Row => {
       const relation = relationOf(item, group, data);
-      return { key: item.id, title: item.name, group, item, ...(item.subtitle === undefined ? {} : { detail: item.subtitle }), ...(relation === undefined ? {} : { relation }) };
+      return {
+        key: item.id,
+        title: item.name,
+        group,
+        item,
+        ...(item.subtitle === undefined ? {} : { detail: item.subtitle }),
+        ...(relation === undefined ? {} : { relation }),
+        ...(item.host === undefined ? { view: true as const } : {}),
+      };
     };
     if (mode === "command") {
-      commands.forEach((c, i) => {
-        if (c.includes(query.toLowerCase())) rows.push({ key: c, title: c, group: "commands", command: i });
-      });
-    } else if (mode === "search" && query !== "") {
-      for (const item of results ?? []) rows.push(asRow(item, "results"));
-    } else if (mode === "tag") {
-      const tag = query.toLowerCase();
-      for (const item of [...data.hits, ...data.related, ...data.recent]) if (item.tags.some((x) => x.toLowerCase().startsWith(tag))) rows.push(asRow(item, "results"));
-    } else {
-      for (const item of data.hits) rows.push(asRow(item, "here"));
+      for (const i of commandRows(value, l10n.locale)) rows.push({ key: commands[i] ?? String(i), title: commands[i] ?? "", group: "commands", command: i });
+    } else if (query !== "") {
+      const q = query.toLowerCase();
+      const found = codes ? (codesList ?? []).filter((x) => mode === "tag" ? x.tags.some((g) => g.toLowerCase().startsWith(q)) : x.name.toLowerCase().includes(q)) : (results ?? []);
+      for (const item of found) rows.push(asRow(item, "results"));
+    } else if (codes) {
+      for (const item of codesList ?? []) rows.push(asRow(item, "results"));
+    } else if (mode === "search") {
+      // A save card takes the place of "Hier" (09 §6.2).
+      if (save === undefined) for (const item of data.hits) rows.push(asRow(item, "here"));
       for (const item of data.related) rows.push(asRow(item, "related"));
       for (const item of data.recent) rows.push(asRow(item, "recent"));
     }
   }
-  const selected = rows.length === 0 ? -1 : Math.min(index, rows.length - 1);
+  const selected = rows.length === 0 || index < 0 ? -1 : Math.min(index, rows.length - 1);
   const current = selected < 0 ? undefined : rows[selected];
   const rowId = (i: number) => `${listId}-o${String(i)}`;
 
@@ -278,8 +332,7 @@ function Unlocked({ state }: { state: AppState }) {
     const area = scrollRef.current;
     const row = selected < 0 ? null : document.getElementById(rowId(selected));
     if (!moved.current || area === null || row === null) return;
-    const reach = area.querySelector<HTMLElement>(".pr-popup__reach");
-    const top = reach === null ? 0 : reach.offsetHeight;
+    const top = area.querySelector<HTMLElement>(".pr-popup__top")?.offsetHeight ?? 0;
     const a = area.getBoundingClientRect();
     const r = row.getBoundingClientRect();
     if (r.top < a.top + top) area.scrollTop -= a.top + top - r.top;
@@ -311,8 +364,12 @@ function Unlocked({ state }: { state: AppState }) {
       } catch (e) {
         say(failureText(l10n, e), "hint");
       }
-    } else say(t("common-not-yet"), "hint");
+    } else if (name === "new login") newLogin(data?.page);
+    else say(t("common-not-yet"), "hint");
   };
+
+  /** The selection the list starts with: the first hit, else none. */
+  const firstIndex = (v: string) => (v.trim() !== "" ? 0 : data !== undefined && data.hits.length > 0 && save === undefined ? 0 : -1);
 
   const fill = () => {
     // Filling is E-05 (content script and fill payload): no pretending here.
@@ -342,7 +399,8 @@ function Unlocked({ state }: { state: AppState }) {
     const field = fieldOf(item, kind);
     const text = field === undefined ? undefined : await fieldValue(field);
     if (text === undefined || text === "") {
-      say(t("common-not-yet"), "hint");
+      // The entry has no such field; that is no missing feature (critique 1, m1).
+      say(t(kind === "password" ? "popup-no-field.password" : "popup-no-field.username"), "hint");
       return;
     }
     await copyText(text);
@@ -389,7 +447,8 @@ function Unlocked({ state }: { state: AppState }) {
       void runCommand(r.command);
       return;
     }
-    if (r.relation !== undefined) openConfirm(by);
+    if (r.view === true) void showDetail(r, false);
+    else if (r.relation !== undefined) openConfirm(by);
     else fill();
   };
 
@@ -398,15 +457,17 @@ function Unlocked({ state }: { state: AppState }) {
       e.preventDefault();
       if (rows.length === 0) return;
       moved.current = true;
-      setIndex((selected + (e.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length);
+      if (selected < 0) setIndex(e.key === "ArrowDown" ? 0 : rows.length - 1);
+      else setIndex((selected + (e.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length);
       return;
     }
     if (e.key === "Escape") {
       e.preventDefault();
       if (view !== "list") backToList();
-      else if (value !== "") {
+      else if (value !== "" || codes) {
         setValue("");
-        setIndex(0);
+        setCodes(false);
+        setIndex(firstIndex(""));
       } else window.close();
       return;
     }
@@ -450,7 +511,11 @@ function Unlocked({ state }: { state: AppState }) {
   const page = data?.page;
   const has = (g: Group) => rows.some((r) => r.group === g);
   const linked = has("here") && mode === "search" && query === "" && view === "list";
-  const hintFor = (r: Row) => (r.command !== undefined ? t("popup-hint-run") : r.relation !== undefined ? t("popup-hint-check") : t("popup-hint-fill"));
+  const hintFor = (r: Row) => (r.command !== undefined ? t("popup-hint-run") : r.view === true ? t("popup-hint-quick-view") : r.relation !== undefined ? t("popup-hint-check") : t("popup-hint-fill"));
+  // "Verwandte Seiten" always compare both hostnames (09 §5); any other
+  // entry of another site only when it is selected, so a calm list stays
+  // calm and the comparison stands where the user is about to act.
+  const shownRelation = (r: Row, i: number) => (r.relation !== undefined && (r.group === "related" || i === selected) ? r.relation : undefined);
   const renderGroup = (group: Group) =>
     rows.map((r, i) =>
       r.group !== group ? null : (
@@ -460,7 +525,7 @@ function Unlocked({ state }: { state: AppState }) {
           leading={r.command !== undefined ? <Icon name="caret-right" /> : <Sigil source={r.item === undefined ? { kind: "empty" } : svg(r.item.sigilSvg)} size="row" />}
           title={r.title}
           {...(r.detail === undefined ? {} : { detail: r.detail })}
-          {...(r.relation === undefined ? {} : { relation: r.relation })}
+          {...(shownRelation(r, i) === undefined ? {} : { relation: shownRelation(r, i) as Relation })}
           {...(group === "here" && linked ? { linked: rows.filter((x) => x.group === "here").at(-1) === r ? ("end" as const) : ("middle" as const) } : {})}
           selected={i === selected}
           hint={<KeyHint keys={["enter"]} label={hintFor(r)} />}
@@ -562,10 +627,21 @@ function Unlocked({ state }: { state: AppState }) {
           <LargeDisplay value={detail.password} />
         ) : (
           <>
-            {user?.value.kind === "plain" ? (
+            {item.summary.host === undefined
+              ? item.fields
+                  .filter((f) => f.kind !== "totp" && f.value.kind !== "linked")
+                  .map((f) =>
+                    f.value.kind === "hidden" ? (
+                      <Field key={f.fieldId} label={fieldLabel(t, f)} value="" secret load={() => fieldValue(f)} onCopy={(v) => void copyText(v).then(() => { say(t("popup-copied-uncleared"), "copied"); })} actionsVisible />
+                    ) : f.value.kind === "plain" ? (
+                      <Field key={f.fieldId} label={fieldLabel(t, f)} value={f.value.value} onCopy={(v) => void copyText(v).then(() => { say(t("popup-copied-uncleared"), "copied"); })} actionsVisible />
+                    ) : null,
+                  )
+              : null}
+            {item.summary.host !== undefined && user?.value.kind === "plain" ? (
               <Field label={t("field-username")} value={user.value.value} onCopy={(v) => void copyText(v).then(() => { say(t("popup-copied-uncleared"), "copied"); })} actionsVisible />
             ) : null}
-            {pw === undefined ? null : (
+            {item.summary.host === undefined || pw === undefined ? null : (
               <Field label={t("field-password")} value="" secret load={() => fieldValue(pw)} onCopy={(v) => void copyText(v).then(() => { say(t("popup-copied-uncleared"), "copied"); })} actionsVisible />
             )}
             {detail.code === undefined ? null : (
@@ -579,16 +655,19 @@ function Unlocked({ state }: { state: AppState }) {
   } else {
     body = (
       <>
-        {data !== undefined && rows.length === 0 ? (
-          query === "" && mode === "search" ? (
-            <div class="pr-empty">
-              <Sigil source={{ kind: "empty" }} size="detail" />
-              <p>{t("popup-empty")}</p>
-              <Button variant="filled" icon="plus" onClick={() => { say(t("common-not-yet"), "hint"); }}>
-                {t("popup-empty-action")}
-              </Button>
-            </div>
-          ) : (
+        {save === undefined ? null : <SaveCard offer={save} page={page} onDone={(text) => { setSave(undefined); setIndex(-1); if (text !== "") say(text, "hint"); focusNext.current = "reach"; }} onFail={(e) => { say(failureText(l10n, e), "hint"); }} />}
+        {/* 09 §6.2 "Ohne Treffer": on a page without hits, the empty state
+            and "Login anlegen" come first; recent entries stay below. */}
+        {data !== undefined && page !== undefined && save === undefined && !codes && mode === "search" && query === "" && data.hits.length === 0 && data.related.length === 0 ? (
+          <div class="pr-empty pr-empty--page">
+            <p>{t("popup-empty")}</p>
+            <Button variant="filled" icon="plus" onClick={() => { newLogin(page); }}>
+              {t("popup-empty-action")}
+            </Button>
+          </div>
+        ) : null}
+        {data !== undefined && rows.length === 0 && !(mode === "search" && query === "" && !codes) ? (
+          (
             <div class="pr-empty pr-empty--search">
               <Icon name="magnifying-glass" />
               <p>{t("popup-no-results", { query: value.trim() })}</p>
@@ -619,6 +698,8 @@ function Unlocked({ state }: { state: AppState }) {
     <div class="pr-popup">
       <div class="pr-popup__body">
         <div class="pr-popup__scroll" ref={scrollRef}>
+          {/* Page and line stay in view while the list scrolls (critique 1, m6). */}
+          <div class="pr-popup__top">
           <header class={`pr-popup__head${linked ? " pr-chain pr-chain--start" : ""}`}>
             {page === undefined ? (
               <p class="pr-popup__host pr-popup__nopage">{t("popup-no-page")}</p>
@@ -648,20 +729,25 @@ function Unlocked({ state }: { state: AppState }) {
               autoFocus
               onInput={(v) => {
                 setValue(v);
-                setIndex(0);
+                setIndex(firstIndex(v));
                 if (view !== "list") backToList();
               }}
               onKeyDown={onKeyDown}
               {...(view === "list" ? { listId } : {})}
               activeId={selected < 0 || view !== "list" ? undefined : rowId(selected)}
               expanded={view === "list" && rows.length > 0}
+              codesOn={codes}
               onChip={(c) => {
                 if (c === "new") setValue("+ ");
                 else if (c === "generator") setValue(`> ${commands[0]}`);
-                else setValue("#");
+                else {
+                  setCodes(!codes);
+                  setIndex(-1);
+                }
                 inputRef.current?.focus();
               }}
             />
+          </div>
           </div>
           {thread.kind === "untrusted" ? <UntrustedBanner onHelp={() => { openPage("vault.html#diagnosis"); }} /> : null}
           {body}
@@ -669,5 +755,75 @@ function Unlocked({ state }: { state: AppState }) {
       </div>
       <StatusThread state={thread} hints={hints} notice={notice} banner={false} onOpen={() => { openPage("vault.html#diagnosis"); }} />
     </div>
+  );
+}
+
+/**
+ * The save card (09 §6.2, 07 §4.3) in place of "Hier": "Speichern" for a
+ * new login, "Aktualisieren" for a hit of this page, or the quiet "schon
+ * gespeichert". The client decided which when the popup opened. Enter in
+ * the Reichweite line never answers it: saving takes a click, or Tab and
+ * Space on the button (ADR 0607). The card's buttons pass the answer guard
+ * (no held key, no double click).
+ */
+function SaveCard({ offer, page, onDone, onFail }: { offer: SaveOffer; page: PageInfo | undefined; onDone: (text: string) => void; onFail: (e: unknown) => void }) {
+  const t = useAppText();
+  const id = useId();
+  const guard = useAnswerGuard(offer, "none");
+  const answer = async (a: "save" | "notNow" | "never") => {
+    if (offer.kind === "already") return;
+    try {
+      await request("save.answer", { id: offer.id, answer: a });
+      if (a === "save") onDone(offer.kind === "update" ? t("popup-updated") : t("popup-saved"));
+      else if (a === "never") onDone(t("popup-never-confirmed", { host: hostForText(page?.host ?? "") }));
+      else onDone("");
+    } catch (e) {
+      onFail(e);
+    }
+  };
+  if (offer.kind === "already") {
+    return (
+      <section class="pr-prompt pr-prompt--quiet" aria-labelledby={id}>
+        <div class="pr-prompt__head">
+          <Sigil source={svg(offer.item.sigilSvg)} size="row" />
+          <h2 class="pr-prompt__title" id={id}>
+            {t("popup-already-saved")}
+          </h2>
+        </div>
+        <p class="pr-note">{offer.item.name}</p>
+        <div class="pr-prompt__actions">
+          <Button variant="quiet" onClick={() => { onDone(""); }}>
+            {t("dialog-close")}
+          </Button>
+        </div>
+      </section>
+    );
+  }
+  const update = offer.kind === "update";
+  return (
+    <section class="pr-prompt" aria-labelledby={id} onKeyDownCapture={guard.onKeyDownCapture}>
+      <div class="pr-prompt__head">
+        {update ? <Sigil source={svg(offer.item.sigilSvg)} size="row" /> : page === undefined ? null : <Sigil source={svg(page.sigilSvg)} size="row" />}
+        <h2 class="pr-prompt__title" id={id}>
+          {update ? t("popup-update-question", { name: offer.item.name }) : t("popup-save-question")}
+        </h2>
+      </div>
+      <Field label={t("field-username")} value={offer.username ?? "—"} />
+      <Field label={t("field-password")} value={MASK} />
+      <div class="pr-prompt__actions">
+        <Button variant="filled" data-guard="" onClick={guard.guarded(() => void answer("save"))}>
+          {update ? t("popup-update") : t("popup-save")}
+        </Button>
+        <div class="pr-prompt__quiet">
+          <Button variant="quiet" onClick={() => void answer("notNow")}>
+            {t("popup-not-now")}
+          </Button>
+          <span aria-hidden="true">·</span>
+          <Button variant="quiet" data-guard="" onClick={guard.guarded(() => void answer("never"))}>
+            {t("popup-never-for-site")}
+          </Button>
+        </div>
+      </div>
+    </section>
   );
 }

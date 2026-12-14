@@ -50,12 +50,32 @@ export interface WebExt {
     onConnect: { addListener(cb: (port: Port) => void): void };
     onInstalled: { addListener(cb: (details: { reason: string }) => void): void };
     lastError?: { message?: string };
+    /** Any extension API call resets the background's idle timer (ADR 0310); background/hold.ts uses this one. */
+    getPlatformInfo(): Promise<unknown>;
+  };
+  /** Optional host permissions (the server's origin, asked for at sign-in). */
+  permissions?: {
+    request(p: { origins: string[] }): Promise<boolean>;
+    contains(p: { origins: string[] }): Promise<boolean>;
   };
   tabs: {
     query(info: { active?: boolean; lastFocusedWindow?: boolean; currentWindow?: boolean }): Promise<Tab[]>;
     create(info: { url: string; active?: boolean }): Promise<Tab>;
   };
   storage: { local: StorageArea; session: StorageArea };
+  /** The toolbar button (both browsers in Manifest V3). */
+  action: {
+    setIcon(details: { path: Record<string, string> }): Promise<void>;
+    setBadgeText(details: { text: string }): Promise<void>;
+    setBadgeBackgroundColor(details: { color: string }): Promise<void>;
+    setBadgeTextColor?(details: { color: string }): Promise<void>;
+    setTitle(details: { title: string }): Promise<void>;
+  };
+  commands?: {
+    getAll(): Promise<{ name?: string; shortcut?: string }[]>;
+    /** Firefox 137+: opens the add-on shortcut settings. */
+    openShortcutSettings?(): Promise<void>;
+  };
   sidePanel?: { open(info: { windowId: number }): Promise<void> };
   sidebarAction?: { open(): Promise<void> };
 }

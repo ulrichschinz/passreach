@@ -21,11 +21,13 @@ import type {
   DiagResult,
   EmergencyKit,
   InviteInfo,
+  ItemDraft,
   ItemSummary,
   ItemView,
   ListFilter,
   Revision,
   RevokeOutcome,
+  RotationProgress,
   SecretHandle,
   Settings,
   Status,
@@ -72,17 +74,38 @@ export interface PageInfo {
   sigilSvg: string;
 }
 
+/**
+ * How much the extension may see of web pages (07 §4.1 point 4): Komfort
+ * (field mark, hit count, save prompt; needs the optional permission for
+ * all sites, asked for by E-05) or Streng (shortcut and popup only).
+ */
+export type ExtMode = "comfort" | "strict";
+
 export interface AppState {
   status: Status;
   /** Only when locked: which quick unlock methods exist (09 §6.1). */
   unlock: UnlockMethods | undefined;
   /** This device's home seal (Nacht colours), whenever an account exists. */
   homeSeal: string | undefined;
-  /** True in a build that runs on the fake client (always in E-00). */
+  /** True in a build that runs on the fake client (src/wasm.ts). */
   demo: boolean;
   /** When this background started (ms since 1970): tells a restarted background from a running one. */
   since: number;
+  /** The mode chosen at setup; undefined until one is chosen. */
+  mode: ExtMode | undefined;
+  /** A submitted login waits to be saved (07 §4.3): the lock screen says why to unlock. */
+  saveWaiting: boolean;
 }
+
+/**
+ * The save card the popup shows instead of "Hier" (09 §6.2, 07 §4.3),
+ * decided only when the popup opens: "already" when the login is saved
+ * as it is, "update" only for a hit of this page, else "save".
+ */
+export type SaveOffer =
+  | { kind: "save"; id: string; username: string | undefined }
+  | { kind: "update"; id: string; username: string | undefined; item: ShownItem }
+  | { kind: "already"; item: ShownItem };
 
 export interface PopupData {
   status: Status;
@@ -90,6 +113,8 @@ export interface PopupData {
   hits: ShownItem[];
   related: ShownItem[];
   recent: ShownItem[];
+  /** A save card for this page, if a login submitted on it waits. */
+  save: SaveOffer | undefined;
 }
 
 export interface ItemDetail {
@@ -106,6 +131,9 @@ export interface ShownHealth {
   noSecondFactor: ShownItem[];
 }
 
+/** The revoke outcome with the logins to change shown as list rows (07 §4.6). */
+export type ShownRevokeOutcome = Omit<RevokeOutcome, "changePasswords"> & { changePasswords: ShownItem[] };
+
 export type DemoScenario = "noAccount" | "locked" | "unlocked";
 
 type Empty = Record<string, never>;
@@ -118,15 +146,24 @@ export interface Api {
   "lock.lock": [Empty, Status];
   "popup.open": [Empty, PopupData];
   "vault.list": [{ filter: ListFilter }, ShownItem[]];
-  "vault.search": [{ query: string }, ShownItem[]];
+  /** Search, within a view and tag when `filter` is given (the vault's chips). */
+  "vault.search": [{ query: string; filter: ListFilter | null }, ShownItem[]];
+  /** Items with a tag that starts with `prefix` (the Reichweite line's `#tag`). */
+  "vault.tagged": [{ prefix: string }, ShownItem[]];
   "vault.get": [{ id: string }, ItemDetail];
   "vault.reveal": [{ handle: SecretHandle }, string];
   "vault.tags": [Empty, TagCount[]];
   "vault.history": [{ id: string }, Revision[]];
   "vault.favorite": [{ id: string; favorite: boolean }, null];
+  "vault.create": [{ draft: ItemDraft }, ItemDetail];
+  "vault.update": [{ id: string; revision: number; draft: ItemDraft }, ItemDetail];
+  "vault.restoreRevision": [{ id: string; revision: number }, ItemDetail];
   "totp.code": [{ id: string }, TotpCode];
   "devices.list": [Empty, Device[]];
-  "devices.revoke": [{ id: string; wasUnlocked: WasUnlocked; password: string }, RevokeOutcome];
+  "devices.revoke": [{ id: string; wasUnlocked: WasUnlocked; password: string }, ShownRevokeOutcome];
+  "devices.rotation": [Empty, RotationProgress | null];
+  "recovery.create": [{ password: string }, string];
+  "recovery.remove": [{ password: string }, null];
   "settings.get": [Empty, Settings];
   "settings.set": [{ settings: Settings }, Settings];
   "health.report": [Empty, ShownHealth];
@@ -136,10 +173,26 @@ export interface Api {
   "setup.invite": [{ link: string }, InviteInfo & { sigilSvg: string }];
   "setup.create": [{ link: string; password: string }, EmergencyKit];
   "setup.kitStored": [Empty, null];
+  /** A passphrase suggestion for the master password (07 §4.1). */
+  "setup.suggest": [Empty, string];
+  "mode.set": [{ mode: ExtMode }, null];
+  /** The server address entered in the settings (no secret), or null. */
+  "server.get": [Empty, string | null];
+  /** Stores a server address; answers its checked form. */
+  "server.set": [{ serverUrl: string }, string];
+  /**
+   * Signs in to an existing account on this new device (E-01 sprint): the
+   * kit login of 08 §7.2 with the master password. `secret` is the kit
+   * link (`passreach:kit?…`) or the Account Secret Key in text form.
+   */
+  "account.login": [{ serverUrl: string; secret: string; password: string }, Status];
+  "save.answer": [{ id: string; answer: "save" | "notNow" | "never" }, null];
   "demo.reset": [{ scenario: DemoScenario; extraItems: number }, Status];
   "demo.trust": [{ trust: TrustState }, Status];
   "demo.connection": [{ connection: Connection }, Status];
   "demo.page": [{ url: string | null }, null];
+  /** Demo switch: a login submitted on `url`, as E-05's content script will report it. */
+  "demo.capture": [{ url: string; username: string; password: string }, null];
 }
 
 export type Kind = keyof Api;
@@ -192,6 +245,10 @@ function oneOf<T extends string>(v: unknown, allowed: readonly T[]): T | undefin
   return allowed.find((a) => a === v);
 }
 
+function nonNegativeInt(v: unknown): number | undefined {
+  return typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= Number.MAX_SAFE_INTEGER ? v : undefined;
+}
+
 const none: Parser<Empty> = (raw) => (Object.keys(raw).length === 0 ? {} : undefined);
 
 function fields<T>(keys: readonly string[], build: (raw: Record<string, unknown>) => T | undefined): Parser<T> {
@@ -214,6 +271,11 @@ function struct<K extends string>(key: K) {
   });
 }
 
+const password = fields(["password"], (r) => {
+  const p = text(r["password"]);
+  return p === undefined ? undefined : { password: p };
+});
+
 interface Entry<K extends Kind> {
   parse: Parser<Params<K>>;
   /** The sender kinds allowed to send this request (the allow-table). */
@@ -234,8 +296,17 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
   "lock.pin": { parse: fields(["pin"], (r) => { const p = text(r["pin"], 256); return p === undefined ? undefined : { pin: p }; }), from: UNLOCKERS },
   "lock.lock": { parse: none, from: UNLOCKERS },
   "popup.open": { parse: none, from: ["popup"] },
-  "vault.list": { parse: struct("filter"), from: ["vault"] },
-  "vault.search": { parse: fields(["query"], (r) => { const q = text(r["query"], 512); return q === undefined ? undefined : { query: q }; }), from: ["popup", "vault"] },
+  // The popup lists the "Codes" view of its chip (09 §6.2).
+  "vault.list": { parse: struct("filter"), from: ["popup", "vault"] },
+  "vault.search": {
+    parse: fields(["query", "filter"], (r) => {
+      const query = text(r["query"], 512);
+      const filter = r["filter"] === null ? null : plainObject(r["filter"]);
+      return query === undefined || filter === undefined ? undefined : { query, filter: filter as unknown as ListFilter | null };
+    }),
+    from: ["popup", "vault"],
+  },
+  "vault.tagged": { parse: fields(["prefix"], (r) => { const p = text(r["prefix"], 256); return p === undefined ? undefined : { prefix: p }; }), from: ["popup", "vault"] },
   "vault.get": { parse: fields(["id"], id), from: ["popup", "vault"] },
   "vault.reveal": { parse: struct("handle"), from: ["popup", "vault"] },
   "vault.tags": { parse: none, from: ["vault"] },
@@ -244,6 +315,24 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
     parse: fields(["id", "favorite"], (r) => {
       const item = id(r);
       return item === undefined || typeof r["favorite"] !== "boolean" ? undefined : { id: item.id, favorite: r["favorite"] };
+    }),
+    from: ["vault"],
+  },
+  "vault.create": { parse: struct("draft"), from: ["vault"] },
+  "vault.update": {
+    parse: fields(["id", "revision", "draft"], (r) => {
+      const item = id(r);
+      const revision = nonNegativeInt(r["revision"]);
+      const draft = plainObject(r["draft"]);
+      return item === undefined || revision === undefined || draft === undefined ? undefined : { id: item.id, revision, draft: draft as unknown as ItemDraft };
+    }),
+    from: ["vault"],
+  },
+  "vault.restoreRevision": {
+    parse: fields(["id", "revision"], (r) => {
+      const item = id(r);
+      const revision = nonNegativeInt(r["revision"]);
+      return item === undefined || revision === undefined ? undefined : { id: item.id, revision };
     }),
     from: ["vault"],
   },
@@ -258,6 +347,9 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
     }),
     from: ["vault"],
   },
+  "devices.rotation": { parse: none, from: ["vault"] },
+  "recovery.create": { parse: password, from: ["vault"] },
+  "recovery.remove": { parse: password, from: ["vault"] },
   "settings.get": { parse: none, from: ["vault"] },
   "settings.set": { parse: struct("settings"), from: ["vault"] },
   "health.report": { parse: none, from: ["vault"] },
@@ -274,6 +366,34 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
     from: ["setup"],
   },
   "setup.kitStored": { parse: none, from: ["setup"] },
+  "setup.suggest": { parse: none, from: ["setup"] },
+  "mode.set": {
+    parse: fields(["mode"], (r) => {
+      const mode = oneOf(r["mode"], ["comfort", "strict"] as const);
+      return mode === undefined ? undefined : { mode };
+    }),
+    from: ["setup", "vault"],
+  },
+  "server.get": { parse: none, from: ["setup", "vault"] },
+  "server.set": { parse: fields(["serverUrl"], (r) => { const u = text(r["serverUrl"], 2048); return u === undefined ? undefined : { serverUrl: u }; }), from: ["setup", "vault"] },
+  "account.login": {
+    parse: fields(["serverUrl", "secret", "password"], (r) => {
+      const serverUrl = text(r["serverUrl"], 2048);
+      const secret = text(r["secret"], 4096);
+      const pw = text(r["password"]);
+      return serverUrl === undefined || secret === undefined || pw === undefined ? undefined : { serverUrl, secret, password: pw };
+    }),
+    from: ["setup", "vault"],
+  },
+  // Answers come only from the popup, the one place the card shows.
+  "save.answer": {
+    parse: fields(["id", "answer"], (r) => {
+      const item = id(r);
+      const answer = oneOf(r["answer"], ["save", "notNow", "never"] as const);
+      return item === undefined || answer === undefined ? undefined : { id: item.id, answer };
+    }),
+    from: ["popup"],
+  },
   // Demo switches of the fake client (ADR 0603): extension pages only,
   // never content scripts; they disappear with the fake in E-01.
   "demo.reset": {
@@ -298,6 +418,15 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
       if (r["url"] === null) return { url: null };
       const url = text(r["url"], 2048);
       return url === undefined ? undefined : { url };
+    }),
+    from: ["vault"],
+  },
+  "demo.capture": {
+    parse: fields(["url", "username", "password"], (r) => {
+      const url = text(r["url"], 2048);
+      const username = text(r["username"], 512);
+      const pw = text(r["password"]);
+      return url === undefined || username === undefined || pw === undefined ? undefined : { url, username, password: pw };
     }),
     from: ["vault"],
   },

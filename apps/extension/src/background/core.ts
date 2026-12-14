@@ -1,23 +1,46 @@
 // SPDX-FileCopyrightText: PassReach contributors
 // SPDX-License-Identifier: MPL-2.0
 
-// The client core in the background: pr-wasm built with the fake client
-// (ADR 0576). The background is the only context that loads the WASM
-// module (04 §6.1); pages reach the client only through messages.
+// The client core in the background (E-01, sprint cut). The background is
+// the only context that loads the WASM module (04 §6.1); pages reach the
+// client only through messages.
 //
-// E-00 holds no keys and implements no key holding (ADR 0310 is E-01).
-// The fake starts again when the background restarts; to model the cost of
-// such a restart for the popup-open budget (07 §3), the demo scenario (a
-// word, no secret) is kept in storage.session and the fake is recreated in
-// it (ADR 0603).
+// Key holding (simplest safe variant of ADR 0310): the URK lives only in
+// the WASM memory of this background, nowhere else. A background restart
+// (idle kill, browser restart, extension reload) therefore locks the vault;
+// background/hold.ts keeps the background alive while unlocked and locks
+// it after the idle timeout. No split shares, no PIN slot.
+//
+// Which client runs is decided in src/wasm.ts (CLIENT_KIND). The fake keeps
+// its demo scenario (a word, no secret) in storage.session so a restarted
+// background comes back the same way (ADR 0603); the real client does not.
 
-import init, { WasmClient } from "../../../../target/wasm-pkg-fake/pr_wasm.js";
-import wasmUrl from "../../../../target/wasm-pkg-fake/pr_wasm_bg.wasm?url";
+import { CLIENT_KIND, initWasm, WasmClient, wasmUrl } from "../wasm";
 import type { DemoScenario } from "../shared/protocol";
 import type { WebExt } from "../shared/webext";
 
-export { isPassReachError, parseOrigin } from "../../../../target/wasm-pkg-fake/pr_wasm.js";
+export { isPassReachError, parseOrigin } from "../wasm";
 export type { WasmClient };
+
+/** storage.local key of the server address the user entered (no secret). */
+export const SERVER_KEY = "serverUrl";
+
+/**
+ * The real client's constructor, once the bindings have one (sprint-core).
+ * Looked up at run time so this file compiles against the fake bindings.
+ */
+function newRealClient(serverUrl: string | undefined): WasmClient {
+  const ctor = WasmClient as unknown as Record<string, unknown>;
+  for (const name of ["real"]) {
+    const f = ctor[name];
+    if (typeof f === "function") return (f as (url: string | undefined) => WasmClient).call(WasmClient, serverUrl);
+  }
+  throw new Error("the pr-wasm bindings have no real client constructor");
+}
+
+function newClient(scenario: DemoScenario, serverUrl: string | undefined): WasmClient {
+  return CLIENT_KIND === "real" ? newRealClient(serverUrl) : WasmClient.fake(scenario);
+}
 
 interface DemoState {
   scenario: DemoScenario;
@@ -54,12 +77,17 @@ export class Core {
   }
 
   static async start(api: WebExt): Promise<Core> {
-    await init({ module_or_path: wasmUrl });
+    await initWasm({ module_or_path: wasmUrl });
     const stored = await api.storage.session.get(DEMO_KEY);
     const demo = readDemo(stored[DEMO_KEY]);
-    const core = new Core(api, WasmClient.fake(demo.scenario), demo);
+    const core = new Core(api, newClient(demo.scenario, await readServerUrl(api)), demo);
     await core.ensureExtras();
     return core;
+  }
+
+  /** True when the bindings hold the fake client (demo switches allowed). */
+  get demo(): boolean {
+    return CLIENT_KIND === "fake";
   }
 
   get client(): WasmClient {
@@ -68,8 +96,11 @@ export class Core {
 
   /** Replaces the client by a fresh fake in `scenario` (demo switch). */
   async reset(scenario: DemoScenario, extraItems: number): Promise<void> {
+    // Read before the swap: no await between taking the old client and
+    // replacing it, so two resets at once never free the same client.
+    const serverUrl = await readServerUrl(this.#api);
     const old = this.#client;
-    this.#client = WasmClient.fake(scenario);
+    this.#client = newClient(scenario, serverUrl);
     this.generation += 1;
     old.free();
     this.onNewClient();
@@ -117,4 +148,29 @@ export class Core {
   async #save(): Promise<void> {
     await this.#api.storage.session.set({ [DEMO_KEY]: this.#demo });
   }
+}
+
+/** The server address the user entered in the settings, if any. */
+export async function readServerUrl(api: WebExt): Promise<string | undefined> {
+  const v = (await api.storage.local.get(SERVER_KEY))[SERVER_KEY];
+  return typeof v === "string" && v !== "" ? v : undefined;
+}
+
+/**
+ * Checks a server address the user typed: https (or http only for
+ * localhost / 127.0.0.1, for the mock server), no credentials, no query.
+ * Returns the origin form, or undefined.
+ */
+export function normaliseServerUrl(raw: string): string | undefined {
+  let u: URL;
+  try {
+    u = new URL(raw.trim());
+  } catch {
+    return undefined;
+  }
+  const local = u.hostname === "localhost" || u.hostname === "127.0.0.1" || u.hostname === "[::1]";
+  if (u.protocol !== "https:" && !(u.protocol === "http:" && local)) return undefined;
+  if (u.username !== "" || u.password !== "" || u.search !== "" || u.hash !== "") return undefined;
+  const path = u.pathname.replace(/\/+$/, "");
+  return `${u.origin}${path}`;
 }
