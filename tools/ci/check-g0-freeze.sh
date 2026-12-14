@@ -19,11 +19,15 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$root"
 list="tools/ci/g0-frozen.txt"
 frozen=()
-while IFS= read -r line; do
-  case "$line" in '' | '#'*) ;; *) frozen+=("$line") ;; esac
-done <"$list"
+read_list() {
+  frozen=()
+  while IFS= read -r line; do
+    case "$line" in '' | '#'*) ;; *) frozen+=("$line") ;; esac
+  done
+}
 
 if [[ "${1:-}" == "--hashes" ]]; then
+  read_list <"$list"
   # Git object ids: a tree id covers every byte below a directory.
   for p in "${frozen[@]}"; do
     printf '| `%s` | `%s` |\n' "$p" "$(git rev-parse "HEAD:$p")"
@@ -36,11 +40,19 @@ if ! git rev-parse --verify --quiet "$base^{commit}" >/dev/null; then
   echo "g0-freeze: base $base not found" >&2
   exit 2
 fi
+# The list comes from the base, so a change cannot unfreeze a path by editing
+# the list in the same range (h6 review). Fall back to HEAD only when the
+# base predates the list.
+if git cat-file -e "$base:$list" 2>/dev/null; then
+  read_list < <(git show "$base:$list")
+else
+  read_list <"$list"
+fi
 fail=0
 
 while read -r commit; do
   [[ -z "$commit" ]] && continue
-  touched="$(git diff-tree --no-commit-id --name-only -r -m "$commit" -- "${frozen[@]}")"
+  touched="$(git diff-tree --no-commit-id --name-only -r --cc "$commit" -- "${frozen[@]}")"
   [[ -z "$touched" ]] && continue
   msg="$(git log -1 --format=%B "$commit")"
   scr="$(grep -oE 'SCR-[0-9]+' <<<"$msg" | head -n1 || true)"

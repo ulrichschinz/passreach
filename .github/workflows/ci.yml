@@ -34,6 +34,8 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+          # The PR head, not GitHub's synthetic merge commit (h6 review).
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: just@1.59.0
