@@ -344,6 +344,8 @@ export const APP_IDS = [
   "vault-bulk.select-item",
   "vault-edit-type",
   "vault-new",
+  "vault-open-address",
+  "vault-open-address.label",
   "vault-tags-more",
   "vault-tags-less",
   "vault-edit-new",

@@ -320,6 +320,7 @@ Chromium bzw. Firefox.
   Code mit der Restzeit; nach Ablauf erscheint der nächste. **Frühere
   Passwörter** listet die Passwörter, die der Eintrag vorher hatte, jedes
   verborgen, bis du **Zeigen** oder **Kopieren** wählst.
+- Jede Web-Adresse eines Eintrags hat **Öffnen** (neuer Tab).
 - **Archivieren** räumt einen Eintrag beiseite: Er bleibt auffindbar und in
   der Ansicht **Archiv**, wird aber nie zum Ausfüllen angeboten. **Aus dem
   Archiv holen** holt ihn zurück. **Duplizieren** legt eine Kopie mit

@@ -18,6 +18,17 @@ export function parseTags(text: string): string[] {
   return out;
 }
 
+/** The address to open from an item, only for http(s) and never a pattern; else undefined. */
+export function openable(uri: string, matchMode: string): string | undefined {
+  if (matchMode === "regex" || matchMode === "never") return undefined;
+  try {
+    const u = new URL(uri.includes("://") ? uri : `https://${uri}`);
+    return u.protocol === "https:" || u.protocol === "http:" ? u.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Tags after adding or removing one; the order of the others stays. */
 export function changeTags(tags: readonly string[], tag: string, add: boolean): string[] {
   if (add) return tags.includes(tag) ? [...tags] : [...tags, tag];

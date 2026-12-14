@@ -285,6 +285,7 @@ Open it from the popup menu (**Open vault**) or from the setup page
   with a code shows the current code with the time left; a new code appears
   when the period ends. **Previous passwords** lists the passwords this item
   had before, each hidden until you choose **Show** or **Copy**.
+- Each web address of an item has **Open** (a new tab).
 - **Archive** keeps an item out of the way: it stays searchable and in the
   **Archive** view, but the extension never offers it for filling. **Take
   out of the archive** brings it back. **Duplicate** creates a copy named

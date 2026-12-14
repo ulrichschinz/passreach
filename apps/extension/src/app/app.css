@@ -226,6 +226,8 @@ body[data-page="popup"] .pr-popup {
 /* Bulk actions (p-vault-w1): one quiet line under the sort switch. */
 .pr-vault__bulk {
   display: flex;
+  min-inline-size: 0;
+  max-inline-size: 100%;
   flex-wrap: nowrap;
   align-items: center;
   gap: var(--pr-space-1);
@@ -257,6 +259,18 @@ body[data-page="popup"] .pr-popup {
 .pr-vault__check[data-checked="true"] {
   border-color: var(--pr-text-primary);
   color: var(--pr-text-primary);
+}
+
+.pr-item__address {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--pr-space-2);
+}
+
+.pr-item__address a {
+  text-decoration: none;
 }
 
 .pr-item__tags {

@@ -7,7 +7,7 @@
 
 import { expect, test } from "@playwright/test";
 import { allowed, parseRequest } from "../../src/shared/protocol";
-import { changeTags, emptyText, parseTags } from "../../src/vault/listing";
+import { changeTags, emptyText, openable, parseTags } from "../../src/vault/listing";
 
 test("tags: commas separate, spaces and # go, folders keep their slash, no repeats", () => {
   expect(parseTags("")).toEqual([]);
@@ -42,4 +42,12 @@ test("archive, duplicate and empty trash: vault page only, parameters checked", 
   expect(parseRequest({ v: 1, kind: "vault.duplicate", params: { id: 1 } })).toBeUndefined();
   expect(parseRequest({ v: 1, kind: "vault.emptyTrash", params: {} })).toBeDefined();
   expect(parseRequest({ v: 1, kind: "vault.emptyTrash", params: { all: true } })).toBeUndefined();
+});
+
+test("Open: only http(s) addresses that are not patterns", () => {
+  expect(openable("https://a.test/login", "host")).toBe("https://a.test/login");
+  expect(openable("a.test", "domain")).toBe("https://a.test/");
+  expect(openable("javascript:alert(1)", "exact")).toBeUndefined();
+  expect(openable("https://a.test/.*", "regex")).toBeUndefined();
+  expect(openable("https://a.test", "never")).toBeUndefined();
 });

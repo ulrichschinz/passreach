@@ -24,7 +24,7 @@ import { copyText, fieldLabel, fieldOf, fieldValue } from "../app/secrets";
 import { failureText, formatDate } from "../app/state";
 import { useAppText, type AppTextId } from "../app/texts";
 import { draftOf, Editor, formOf } from "./Editor";
-import { changeTags, emptyText, parseTags } from "./listing";
+import { changeTags, emptyText, openable, parseTags } from "./listing";
 import type { Say } from "./Shell";
 
 const VIEWS: readonly { view: ListView; text: AppTextId | "popup-chip-codes" }[] = [
@@ -809,11 +809,19 @@ function ItemPane({ id, say, editing, onEdit, onCloseEditor, onBack, onChanged, 
         <>
           <h3 class="pr-heading">{t("vault-section-addresses")}</h3>
           <ul class="pr-item__list">
-            {item.uris.map((u) => (
-              <li key={u.uri} class="pr-mono">
-                {u.uri}
-              </li>
-            ))}
+            {item.uris.map((u) => {
+              const href = openable(u.uri, u.matchMode);
+              return (
+                <li key={u.uri} class="pr-item__address">
+                  <span class="pr-mono">{u.uri}</span>
+                  {href === undefined ? null : (
+                    <a class="pr-button pr-button--quiet" href={href} target="_blank" rel="noopener noreferrer" aria-label={t("vault-open-address.label", { address: u.uri })}>
+                      {t("vault-open-address")}
+                    </a>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         </>
       )}
