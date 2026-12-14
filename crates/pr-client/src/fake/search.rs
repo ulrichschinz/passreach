@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! Full-text search of the fake (`07` §1.1 "Suche"): several terms, `#tag`
-//! filters, one typo tolerated in terms of four or more characters.
+//! filters, `type:`/`is:` filters as in the real client (C-13), one typo
+//! tolerated in terms of four or more characters.
 //! Sensitive values are never searched: a search over passwords would be
 //! an oracle for them (ADR 0574).
 
@@ -39,6 +40,26 @@ pub(crate) fn score(record: &ItemRecord, query: &str) -> Option<u32> {
     let mut any = false;
     for term in query.split_whitespace() {
         let term = term.to_lowercase();
+        if let Some(t) = term.strip_prefix("type:") {
+            if d.template != t {
+                return None;
+            }
+            any = true;
+            continue;
+        }
+        if let Some(flag) = term.strip_prefix("is:") {
+            let ok = match flag {
+                "fav" | "favorite" | "favourite" => d.favorite,
+                "totp" | "otp" => d.fields.iter().any(|f| f.kind == crate::FieldKind::Totp),
+                "passkey" => !d.passkeys.is_empty(),
+                _ => false,
+            };
+            if !ok {
+                return None;
+            }
+            any = true;
+            continue;
+        }
         if let Some(tag) = term.strip_prefix('#') {
             let tag_matches = d.tags.iter().any(|t| {
                 let t = t.to_lowercase();

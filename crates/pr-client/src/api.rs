@@ -408,7 +408,7 @@ pub trait Vault: MaybeSend + MaybeSync {
     /// trash: several terms (all must match), `#tag` terms (with sub-tags)
     /// and prefixes; one typo is tolerated in longer terms (at the latest
     /// from five characters, C-13). Ranking: name > address > user name >
-    /// rest (ADR 0574). The real client also understands the filters
+    /// rest (ADR 0574). Both clients understand the filters
     /// `type:<template>`, `is:fav`, `is:totp` and `is:passkey`
     /// (`crate::search`).
     fn search(&self, query: &str) -> ApiFuture<'_, Vec<ItemSummary>>;
