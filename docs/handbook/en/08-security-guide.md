@@ -86,7 +86,7 @@ What a lost alpha device exposes:
 
 | Lost | Exposure |
 |---|---|
-| a computer with a CLI data directory | the Account Secret Key in `<data-dir>/slots/` (a plain file). Together with your master password, a finder can open the account. |
+| a computer with a CLI data directory | the Account Secret Key: on macOS in the login keychain (service `passreach-cli`), on Linux in `<data-dir>/slots/` (a plain file). Together with your master password, a finder can open the account. |
 | a computer with the extension | while the browser runs and the vault is unlocked: everything. After the browser closed: nothing about the account remains. |
 | the server, its disk or a backup | ciphertext, metadata (below), and the server's **signing key**, which lets the finder impersonate your server |
 
@@ -138,8 +138,8 @@ the alpha is for test data only ([`docs/STATUS.md`](../../STATUS.md),
 |---|---|
 | The clients do not verify the server's **response signatures**; they only check the server's identity (`server_id`). | Protection against a tampering server or network is weaker than designed. The signed account chain and commits are still checked. |
 | No TLS; HTTP on loopback only. | Use the server only on the same machine as your clients. |
-| The **Account Secret Key** is a plain file (mode 0600) in `<data-dir>/slots/`, not in the OS keychain. | Anyone who can read your files gets the ASK. |
-| The server's **signing key** is unencrypted in `passreachd.sqlite3` (mode 0600). | Whoever copies the server's data directory or a backup can impersonate the server. |
+| On **Linux** the **Account Secret Key** is a plain file (mode 0600) in `<data-dir>/slots/`, not in the Secret Service. On macOS it is in the login keychain (ADR 0695); an old slot file is moved there on first use. `PASSREACH_FILE_SLOTS=1` keeps the file on macOS too. | Anyone who can read your files gets the ASK (Linux, or with `PASSREACH_FILE_SLOTS`). On macOS, programs running as you can still read it through `/usr/bin/security`. |
+| The server's **signing key** is unencrypted in `passreachd.sqlite3` (mode 0600) unless `passreachd` is started with a seed key ([chapter 3](03-server.md#the-seed-key), ADR 0694). | Whoever copies the server's data directory or a backup can impersonate the server. |
 | Vault replicas are **not persisted**; the extension keeps the account in memory only. | No offline use; unsynced changes are lost; every browser restart means a new sign-in and a new device entry. |
 | One-shot CLI commands sign in every time; the server is usually run with `--no-rate-limits`. | No protection against password guessing at the server while the limits are off. |
 | In the extension, Argon2id runs in the main WebAssembly module (`dev-inproc-kdf`), deviating from ADR 0544. | Key derivation is less isolated than designed. |
