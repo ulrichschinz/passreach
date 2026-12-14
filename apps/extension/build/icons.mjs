@@ -13,17 +13,20 @@
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
 import { CENTRE, DOTS, STROKES, STROKE_WIDTH, TILE_RADIUS } from "../src/ui/logo-shape.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const out = resolve(here, "../icons");
-const tokens = /** @type {{ color: { nacht: Record<string, { value: string }> } }} */ (JSON.parse(readFileSync(resolve(here, "../../../design/tokens.json"), "utf8")));
+/** @type {unknown} */
+const parsed = JSON.parse(readFileSync(resolve(here, "../../../design/tokens.json"), "utf8"));
+const tokens = /** @type {{ color?: { nacht?: Record<string, unknown> } }} */ (parsed);
 
 /** @param {string} name */
 function colour(name) {
-  const night = /** @type {Record<string, unknown>} */ (tokens.color?.nacht ?? {});
+  const night = tokens.color?.nacht ?? {};
   const entry = /** @type {{ value?: string } | string | undefined} */ (night[name]);
   const v = typeof entry === "string" ? entry : entry?.value;
   if (typeof v !== "string") throw new Error(`token color.nacht.${name} missing`);

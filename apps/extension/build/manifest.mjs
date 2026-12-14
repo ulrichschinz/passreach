@@ -42,13 +42,16 @@ const OPTIONAL_HOSTS = ["https://*/*", "http://localhost/*", "http://127.0.0.1/*
  * @param {string} version the package version (x.y.z)
  */
 export function manifest(browser, version) {
+  const real = process.env["PR_CLIENT"] === "real";
   /** @type {Record<string, unknown>} */
   const common = {
     manifest_version: 3,
-    name: "PassReach (pre-alpha, demo data)",
+    name: real ? "PassReach (alpha)" : "PassReach (pre-alpha, demo data)",
     short_name: "PassReach",
     version,
-    description: "Pre-alpha build of the PassReach extension. It runs on built-in demo data and stores nothing.",
+    description: real
+      ? "Alpha build of the PassReach extension on the real client. Keys stay in memory; the vault locks when the browser closes."
+      : "Pre-alpha build of the PassReach extension. It runs on built-in demo data and stores nothing.",
     // The logo (09 §5); the button starts as "locked", the background
     // switches it with the lock state (src/background/indicator.ts).
     icons: { 16: "icons/unlocked-16.png", 32: "icons/unlocked-32.png", 48: "icons/unlocked-48.png", 128: "icons/unlocked-128.png" },
