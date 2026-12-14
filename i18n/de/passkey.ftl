@@ -1,17 +1,17 @@
-# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-FileCopyrightText: { -brand-name } contributors
 # SPDX-License-Identifier: MPL-2.0
 
 # The passkey choice dialog (E-09): a website asked for a passkey.
 passkey-create-title = Passkey speichern
 passkey-get-title = Mit Passkey anmelden
 passkey-site = Website
-passkey-create-body = PassReach erstellt einen Passkey für { $account } und bewahrt ihn in deinem Tresor auf.
+passkey-create-body = { -brand-name } erstellt einen Passkey für { $account } und bewahrt ihn in deinem Tresor auf.
 passkey-already = Für dieses Konto liegt schon ein Passkey in deinem Tresor.
-passkey-none = PassReach hat keinen Passkey für diese Website. Nimm stattdessen deinen Browser oder dein Gerät.
+passkey-none = { -brand-name } hat keinen Passkey für diese Website. Nimm stattdessen deinen Browser oder dein Gerät.
 passkey-choose = Passkey auswählen
 passkey-password = Master-Passwort (die Website verlangt eine Bestätigung)
-passkey-save = In PassReach speichern
-passkey-use = Mit PassReach anmelden
+passkey-save = In { -brand-name } speichern
+passkey-use = Mit { -brand-name } anmelden
 passkey-browser = Browser oder Gerät
 passkey-cancel = Abbrechen
 passkey-unlock = Entsperre, um deine Passkeys zu nutzen.

@@ -358,10 +358,36 @@ abgeglichen; sein privater Schlüssel wird nie angezeigt.
 - Nur HTTPS-Seiten können einen Passkey benutzen, und nur für ihre eigene
   Domain oder eine übergeordnete Domain.
 
-Noch nicht in dieser Vorabversion: die Brücke im Browser, die Webseiten
-PassReach anbietet, wenn sie nach einem Passkey fragen (Arbeitspaket E-09).
-Bis dahin lassen sich Passkeys nur über die Client-Bibliothek erstellen und
-verwenden, noch nicht von einer Webseite aus.
+### Passkeys auf Webseiten
+
+Fragt eine Webseite nach einem Passkey (zum Einrichten oder zum Anmelden),
+springt PassReach ein (Arbeitspaket E-09):
+
+1. Erlaube PassReach den Zugriff auf alle Seiten: **Einstellungen → Füllen →
+   Neue Logins zum Speichern anbieten → Ja** fragt nach dieser Berechtigung.
+   Ohne sie bekommen Webseiten wie bisher den Passkey-Dialog des Browsers.
+2. Starte auf der Webseite „Passkey erstellen“ oder „Mit Passkey anmelden“.
+   Ein kleines PassReach-Fenster öffnet sich und zeigt die Domain der Seite.
+3. Wähle:
+   - **In PassReach speichern** (Einrichten): PassReach erstellt den Passkey
+     und legt ihn in einem neuen Login für die Seite ab, mit dem Kontonamen.
+   - **Mit PassReach anmelden** (Anmelden): wähle einen der Passkeys, die
+     PassReach für die Seite hat.
+   - **Browser oder Gerät**: der Dialog des Browsers übernimmt
+     (Sicherheitsschlüssel, Handy, Passkeys des Systems).
+   - **Abbrechen**: die Webseite erfährt, dass die Anfrage nicht erlaubt war.
+   Ist der Tresor gesperrt, bittet das Fenster zuerst ums Entsperren. Verlangt
+   die Seite eine Bestätigung des Nutzers, fragt das Fenster nach deinem
+   Master-Passwort.
+
+Regeln der Brücke: nur HTTPS-Seiten und nur der oberste Frame (eine Seite in
+einem Frame bekommt den Dialog des Browsers); der Origin kommt immer vom
+Browser, nie von der Seite; die angefragte Domain muss die eigene Domain der
+Seite oder eine übergeordnete sein und darf keine öffentliche Endung wie
+`co.uk` oder `github.io` sein. Noch nicht abgedeckt: Passkey-Vorschläge im
+Benutzernamenfeld („Conditional Mediation“; solche Anfragen gehen an den
+Browser), Seiten, die ES256 ablehnen, und das Ablegen eines Passkeys in einem
+bestehenden Login (es entsteht ein neuer Eintrag).
 
 ## Tastenkürzel
 

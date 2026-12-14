@@ -316,10 +316,34 @@ encrypted like every other field; its private key is never shown.
 - Only HTTPS pages can use a passkey, and only for their own domain or a
   parent domain of it.
 
-Not in this pre-release: the browser bridge that offers PassReach to websites
-when they ask for a passkey (work package E-09). Until it is built, passkeys
-can be created and used through the client library only, not yet from a web
-page.
+### Passkeys on websites
+
+When a website asks for a passkey (registering one, or signing in with one),
+PassReach steps in (work package E-09):
+
+1. Allow PassReach on all sites: **Settings → Filling → Offer to save new
+   logins → Yes** asks for that permission. Without it, websites get the
+   browser's own passkey dialog as before.
+2. On the website, start "Create passkey" or "Sign in with passkey". A small
+   PassReach window opens and shows the website's domain.
+3. Choose:
+   - **Save in PassReach** (registration): PassReach creates the passkey and
+     stores it in a new login item for the site, with the account name.
+   - **Sign in with PassReach** (sign-in): pick one of the passkeys PassReach
+     holds for the site.
+   - **Browser or device**: the browser's own dialog takes over (security
+     key, phone, the system's passkeys).
+   - **Cancel**: the website is told the request was not allowed.
+   If the vault is locked, the window asks you to unlock first. If the site
+   requires user verification, the window asks for your master password.
+
+Rules the bridge keeps: only HTTPS pages and only the top frame (a page in a
+frame gets the browser's dialog); the origin always comes from the browser,
+never from the page; the requested domain must be the page's own domain or a
+parent of it and may not be a public suffix such as `co.uk` or `github.io`.
+Not yet covered: passkey suggestions in the username field ("conditional
+mediation"; such requests go to the browser), sites that refuse ES256, and
+storing a passkey into an existing login item (a new item is created).
 
 ## Keyboard shortcuts
 
