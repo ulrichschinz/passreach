@@ -248,8 +248,8 @@ body[data-page="popup"] .pr-popup {
 .pr-vault__check {
   display: inline-grid;
   place-items: center;
-  inline-size: 1.25rem;
-  block-size: 1.25rem;
+  inline-size: var(--pr-size-icon);
+  block-size: var(--pr-size-icon);
   border: var(--pr-line-hair) solid var(--pr-line-control);
   border-radius: var(--pr-radius-chip);
 }
