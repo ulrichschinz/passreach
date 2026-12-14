@@ -391,6 +391,23 @@ Wortanfänge passen (`search Exa` findet „Example Forum“); `#tag` sucht nach
 einem Tag (`search '#test'`; setze es in Anführungszeichen, denn `#` beginnt
 in den meisten Shells einen Kommentar).
 
+Alle Begriffe müssen passen. Durchsucht werden Namen, Adressen,
+Benutzernamen, Notizen, Feldbezeichnungen und die übrigen nicht geheimen
+Felder; Passwörter und andere verborgene Werte nie. Ab fünf Zeichen wird ein
+Tippfehler toleriert (`search mialbox` findet „Mailbox“). Die Treffer sind
+geordnet: Name vor Adresse vor Benutzername vor dem Rest. Filter lassen sich
+mit Wörtern mischen:
+
+| Filter | Behält |
+|---|---|
+| `#arbeit` | Einträge mit dem Tag `arbeit` oder `arbeit/…` |
+| `type:login` | Einträge eines Typs (`login`, `card`, `note`, `identity`, …) |
+| `is:fav` | Favoriten |
+| `is:totp` | Einträge mit Einmalcode |
+| `is:passkey` | Einträge mit Passkey |
+
+Beispiel: `passreach search 'type:login is:fav #arbeit mail'`.
+
 ### get (Alias: show)
 
 ```

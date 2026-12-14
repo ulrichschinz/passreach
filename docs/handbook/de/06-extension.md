@@ -147,8 +147,9 @@ durchsuchen. Besondere Anfänge:
 
 | Du tippst | Wirkung |
 |---|---|
-| Wörter | Namen, Benutzernamen und Adressen durchsuchen |
+| Wörter | Namen, Adressen, Benutzernamen und Notizen durchsuchen (ab fünf Buchstaben ein Tippfehler erlaubt) |
 | `#tag` | Einträge mit diesem Tag |
+| `type:card`, `is:fav`, `is:totp`, `is:passkey` | Filter wie beim CLI-Befehl `search` |
 | `>` | Befehle: `generieren`, `sperren`, `neu login`, `sync`, `gerät hinzufügen` |
 | `+` | Neu: `neu login` |
 

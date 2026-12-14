@@ -126,8 +126,9 @@ Special starts:
 
 | You type | Effect |
 |---|---|
-| words | search names, usernames and addresses |
+| words | search names, addresses, usernames and notes (one typo allowed from five letters) |
 | `#tag` | items with that tag |
+| `type:card`, `is:fav`, `is:totp`, `is:passkey` | filters, as in the CLI `search` |
 | `>` | commands: `generate`, `lock`, `new login`, `sync`, `add device` |
 | `+` | new: `new login` |
 

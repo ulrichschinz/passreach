@@ -361,6 +361,22 @@ Full-text search over the items; prints the same list as `ls`. Word prefixes
 match (`search Exa` finds "Example Forum"); `#tag` searches by tag
 (`search '#test'`; quote it, since `#` starts a comment in most shells).
 
+All terms must match. Names, addresses, user names, notes, labels and the
+other non-sensitive fields are searched; passwords and other hidden values
+never are. From five characters on, one typo is tolerated (`search mialbox`
+finds "Mailbox"). Hits are ranked: name before address before user name
+before the rest. Filters can be mixed with words:
+
+| Filter | Keeps |
+|---|---|
+| `#work` | items tagged `work` or `work/…` |
+| `type:login` | items of one type (`login`, `card`, `note`, `identity`, …) |
+| `is:fav` | favourites |
+| `is:totp` | items with a one-time code |
+| `is:passkey` | items with a passkey |
+
+Example: `passreach search 'type:login is:fav #work mail'`.
+
 ### get (alias: show)
 
 ```
