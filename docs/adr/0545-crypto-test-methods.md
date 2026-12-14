@@ -106,7 +106,24 @@ are slow in debug builds and noisy on shared machines.
   planted demonstration below); selecting from one array by index
   (`inputs[c · pool + i mod pool]`, no branch) removed it: 38 of 38 runs
   green at load 4–5, |t| < 2.6 at n = 400 000 with DIT on and off, and no
-  0x08 effect at all on the M4.
+  0x08 effect on the M4 above the detection floor below (about 4 ns per
+  call at n = 100 000, about 1 ns at n = 400 000).
+- **Detection floor (measured, critique round 1 of the follow-up).** A
+  planted, reverted secret-dependent delay inside the timed `aead_open`
+  (an extra spin loop when the commitment's byte 0 differs; Apple M4, load
+  4–5, about 1 280 ns per call) gives the gate's resolution:
+  - about 4 ns per call (planted k = 16; 4.2–4.4 ns DIT off, about 9 ns DIT
+    on) is caught reliably at the gate's n = 100 000: 6 of 6 runs red;
+  - about 0.5–1.3 ns per call (k = 4) **passes** the rule at n = 100 000
+    (t_p99 +7.84 +6.08 +1.31 +1.17 and +9.36 +2.54 +2.52 +6.29 with DIT
+    off, +3.36 +2.86 +2.01 +0.92 and +3.20 +1.53 +1.24 +5.68 with DIT on)
+    and is caught at n = 400 000 (0.8 ns DIT off, 1.0 ns DIT on, one run
+    each); about 0.3–0.6 ns (k = 2) is caught at n = 400 000 in one of two
+    runs; about 0.1–0.2 ns (k = 1) is not caught.
+  So a green gate (n = 100 000) means "no effect above about 4 ns per call
+  on this CPU at this load", and n = 400 000 resolves about 1 ns. Every
+  negative result in this ADR is read with that floor; on a quiet machine
+  the floor is lower, under load higher.
 - **What the decision rule can and cannot separate.** Sign consistency
   over seeds and growth with √n separate load spikes from systematic
   effects. They do **not** separate an effect of the secret data from a
@@ -150,9 +167,21 @@ are slow in debug builds and noisy on shared machines.
   (details in the C-01 follow-up report). The bias belongs to each piece
   of generated code, not to the idea "branch on the class": a control can
   vouch only for the code it runs. That is why the corrected harness has
-  **one** selection path, shared by every test and outside the timed
-  region, and the operation cannot see the class; the control runs exactly
-  that path. A test that times its own selection code again is not
+  **one** selection path in the source, shared by every test and outside
+  the timed region, and the operation cannot see the class. In machine
+  code that path is not one: `run<T>` is monomorphised per input type, so
+  the control (wrong-key `aead_open`, `T = SymmetricKey`) shares its
+  generated code only with the other `SymmetricKey` tests
+  (`aead_wrong_key_fixed_vs_random`,
+  `aead_wrong_key_constant_bytes_vs_random`). The instances for the commit
+  (`[u8; 32]`), tag (`Vec<u8>`), null (`()`), KEM (`[u8; 1665]`) and
+  ML-KEM `z` (`[u8; 64]`) tests are separate code, and in the tag, null and
+  `z` instances the operation is inlined or devirtualised into the loop (no
+  indirect call between the two `Instant::now` calls). Those instances
+  rely on the structural guarantee instead: the critique checked their
+  disassembly and found no class-dependent branch in any timed region. A
+  change to `run`, to the selection or to an operation's inlining needs
+  that check again; a test that times its own selection code is not
   covered by the control and must not be written.
 - **The 0x08 "known effect" is unconfirmed.** The M5 numbers in the
   correction of fix round 1 above (about 1 ns, 0x08 faster with DIT off)
@@ -161,9 +190,36 @@ are slow in debug builds and noisy on shared machines.
   still be real, but it cannot be separated from harness bias without a
   re-measurement on an M5 with the corrected harness and a passing harness
   control; no M5 is available to this work. Until then it is not a known
-  effect: the 0x08 test is held to the full rule with DIT off and on, the
-  4 ns bound is withdrawn, and a crossing on an M5 is the re-measurement
-  that decides. The "known effect, bounded" bullet above is superseded.
+  effect: the 0x08 test is held to the full rule with DIT off and on, and
+  the 4 ns bound is withdrawn. The "known effect, bounded" bullet above is
+  superseded.
+- **The gate does not decide the M5 question.** The reported effect (about
+  1 ns of 1 050 ns) is at the gate's resolution (detection floor above:
+  about 4 ns reliably at n = 100 000), so a green `just crypto-timing` on an
+  M5 neither confirms nor rules it out, and a red one is not proof either.
+  The decision needs a dedicated M5 re-measurement: n ≥ 400 000 per class
+  and seed, DIT off and DIT on (`just crypto-timing 400000` and `just
+  crypto-timing-dit 400000`), and only from runs whose harness control
+  passes in the same DIT mode.
+- **Procedure when the 0x08 test goes red (on an M5 or elsewhere).**
+  Without the old bound the reference M5 may turn `just crypto-timing`,
+  and so `just ci`, red. Then:
+  1. keep the log (`uptime`, all t values) and check that the harness
+     control and the null control passed in that run; if the harness
+     control crossed, the run is void (harness bias), and if only the null
+     control is near the rule, re-run on a quieter machine;
+  2. re-measure as above (n ≥ 400 000, DIT off and on, passing harness
+     control), twice;
+  3. if the 0x08 class crosses with the same sign in both re-measurements
+     with DIT off and not with DIT on, the effect is confirmed: restore a
+     documented bound for that test with DIT off (an amendment here with
+     the measured mean difference and the bound, as in fix round 1), keep
+     the full rule with DIT on, and change SCR-07 item 7 and ADR 0301 open
+     item 6 to "confirmed on the M5";
+  4. if it crosses with DIT on as well, treat it as an effect of the code
+     (or of the harness) and investigate before any bound;
+  5. if the re-measurements do not cross, record the red run as load or
+     harness noise in this ADR and leave the test on the full rule.
 - **Skips never pass (load hygiene decided).** `PR_CRYPTO_TIMING_DIT=on`
   on a CPU without FEAT_DIT now fails each test instead of printing
   "skipped" and passing. No load-threshold skip is added: a skip that is
@@ -177,7 +233,9 @@ CI gets a `crypto` job of about an hour. A false positive now needs three
 of four seeds beyond ±3 in one direction; the null control in the same run
 shows whether the machine was too noisy, and the harness control
 (amendment 2026-12-14) whether the harness itself is biased; a crossing of
-the harness control fails the run.
+the harness control fails the run. A green run says only that no effect
+above the detection floor (about 4 ns per call at n = 100 000 on a loaded
+Apple M4) was seen.
 
 ## Open items
 1. Timing in WASM (Node, Chromium, Firefox) is not measured; there DIT is
@@ -189,3 +247,20 @@ the harness control fails the run.
    there.
 4. CI timing on shared runners can only find large effects; the
    sub-nanosecond class above was found on a quiet local machine.
+5. **Residual slot bias in the corrected harness (added 2026-12-14).** The
+   corrected harness is not shown to be unbiased, only to stay below the
+   rule. In a DIT-on run of the follow-up critique the harness control gave
+   A t_p99 −1.90 −4.60 −1.93 −1.88 and B slot t_p99 −2.27 −2.40 −3.69
+   −2.32 at 4 n = 400 000: all eight negative, a mean difference of about
+   −0.08 to −0.11 ns (class 0 faster); a DIT-off run of the builder showed
+   slot t_p99 −2.84 −2.52 −2.75 −0.19. Without a bias these would scatter
+   around 0 with both signs. At the tests' n (100 000) such a bias is about
+   t ≈ −1.3 and harmless, but it keeps the control (4 n) close to false
+   reds and blocks raising the control's power or the tests' n. Cause not
+   known; hypothesis: the class-1 half of the shared pool array
+   (`Classes::inputs`, class 1 after class 0) sits at higher addresses and
+   so on other pages, TLB entries or cache sets than class 0 (for
+   `SymmetricKey` also its key material, allocated after class 0's); a
+   second candidate is the per-class `times` vector written after each
+   measurement. To check: put class 1 first in memory while keeping the
+   class labels, or interleave the two classes' entries.
