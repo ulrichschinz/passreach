@@ -48,6 +48,7 @@ command line.
 | `--port N` | `8787` | TCP port on 127.0.0.1. |
 | `--listen ADDR` | `127.0.0.1:8787` | Address and port, for example `127.0.0.1:9000` or `[::1]:8787`. **Must be a loopback address** in the alpha; anything else is refused. |
 | `--new-invite` | off | Create one new invitation at start and print its link. |
+| `--no-request-log` | off | Switch the request log off. By default passreachd writes one line per request to stderr, for example `ts=1765700000 event=request method=PUT path=/v1/pairing/{id}/hello status=200 ms=2 source=127.0.0.1`. It carries no secrets: no headers, tokens, bodies or query strings, and identifiers in the path (pairing mailboxes, vaults, blobs) appear as `{id}`. |
 | `--no-rate-limits` | off | Switch the rate limits off. Testing only, not recommended: `passreach unlock` makes it unnecessary; see [rate limits](#rate-limits). |
 | `--seed-key FILE` | none | Key file that wraps the server's signing key in the database; see [the seed key](#the-seed-key). Also read from the systemd credential `passreachd-seed-key`. |
 | `--test-control` | off | **Never use this.** It opens unauthenticated control endpoints and accepts fake client signatures. It exists for the contract tests only. |

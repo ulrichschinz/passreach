@@ -123,6 +123,10 @@ pub struct Config {
     /// Rate limits of api.md §1.6 and the signing budget of §1.3; off by
     /// default (ADR 0503).
     pub rate_limits: RateLimits,
+    /// One structured line per request on stderr (passreachd). It carries no
+    /// secrets: no headers, no bodies, no query, and path segments that are
+    /// identifiers (pairing mailboxes, vaults, blobs, items) become `{id}`.
+    pub access_log: bool,
 }
 
 impl Default for Config {
@@ -138,6 +142,7 @@ impl Default for Config {
             listen: SocketAddr::from(([127, 0, 0, 1], 0)),
             identity_seed: b"pr-mock-server".to_vec(),
             rng_seed: None,
+            access_log: false,
             limits: Limits::default(),
             quota_bytes: 1 << 30,
             pairing_per_hour: 10,
@@ -558,9 +563,18 @@ async fn accept_loop(
                             return Err(Dropped);
                         }
                         req.extensions_mut().insert(Peer(peer));
+                        let log = app.config.access_log.then(|| {
+                            (req.method().clone(), log_path(req.uri().path()), std::time::Instant::now())
+                        });
                         let resp = hyper::service::Service::call(&svc, req)
                             .await
                             .map_err(|e: Infallible| match e {})?;
+                        if let Some((method, path, started)) = log {
+                            eprintln!(
+                                "{}",
+                                access_line(&method, &path, resp.status().as_u16(), started.elapsed(), peer)
+                            );
+                        }
                         // Above the signing budget a Token or Enroll request
                         // that fails before authenticating gets no answer.
                         if resp.extensions().get::<CloseNow>().is_some() {
@@ -595,6 +609,44 @@ async fn accept_loop(
         .await;
     }
     conns.abort_all();
+}
+
+/// The path for the access log: the query is dropped and every segment that
+/// is an identifier (anything but a fixed endpoint name: it has a digit or is
+/// at least 20 characters long) becomes `{id}`, so that capability-like ids
+/// (pairing mailboxes) never reach a log.
+fn log_path(path: &str) -> String {
+    let segs: Vec<&str> = path
+        .split('/')
+        .map(|seg| {
+            let id = seg != "v1" && (seg.len() >= 20 || seg.bytes().any(|c| c.is_ascii_digit()));
+            if id { "{id}" } else { seg }
+        })
+        .collect();
+    let joined = segs.join("/");
+    if joined.len() > 200 {
+        "{long}".to_owned()
+    } else {
+        joined
+    }
+}
+
+/// One access-log line in logfmt.
+fn access_line(
+    method: &Method,
+    path: &str,
+    status: u16,
+    took: Duration,
+    peer: SocketAddr,
+) -> String {
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    format!(
+        "ts={ts} event=request method={method} path={path} status={status} ms={} source={}",
+        took.as_millis(),
+        peer.ip()
+    )
 }
 
 // ------------------------------------------------------------------ router --
@@ -2441,6 +2493,35 @@ mod tests {
         .await
         .expect("allowed explicitly");
         server.stop().await;
+    }
+
+    #[test]
+    fn access_log_hides_identifiers_and_queries() {
+        use super::{access_line, log_path};
+        assert_eq!(log_path("/v1/health"), "/v1/health");
+        assert_eq!(
+            log_path("/v1/auth/identity-challenge"),
+            "/v1/auth/identity-challenge"
+        );
+        assert_eq!(
+            log_path("/v1/pairing/AbCdEfGhIjKlMnOpQrStUv/hello"),
+            "/v1/pairing/{id}/hello"
+        );
+        assert_eq!(
+            log_path("/v1/vaults/0a1b/commits"),
+            "/v1/vaults/{id}/commits"
+        );
+        assert_eq!(log_path(&"/x".repeat(150)), "{long}");
+        let line = access_line(
+            &http::Method::POST,
+            "/v1/pairing/{id}/hello",
+            200,
+            std::time::Duration::from_millis(3),
+            SocketAddr::from(([127, 0, 0, 1], 5000)),
+        );
+        assert!(line.contains(
+            "event=request method=POST path=/v1/pairing/{id}/hello status=200 ms=3 source=127.0.0.1"
+        ));
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

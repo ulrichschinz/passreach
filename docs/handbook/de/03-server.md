@@ -50,6 +50,7 @@ Kommandozeile eingestellt.
 | `--port N` | `8787` | TCP-Port auf 127.0.0.1. |
 | `--listen ADDR` | `127.0.0.1:8787` | Adresse und Port, zum Beispiel `127.0.0.1:9000` oder `[::1]:8787`. **Muss in der Alpha eine Loopback-Adresse sein**; alles andere wird abgelehnt. |
 | `--new-invite` | aus | Beim Start eine neue Einladung erzeugen und ihren Link ausgeben. |
+| `--no-request-log` | aus | Das Anfrageprotokoll abschalten. Standardmäßig schreibt passreachd je Anfrage eine Zeile nach stderr, zum Beispiel `ts=1765700000 event=request method=PUT path=/v1/pairing/{id}/hello status=200 ms=2 source=127.0.0.1`. Sie enthält keine Geheimnisse: keine Header, Tokens, Inhalte oder Query-Strings; Kennungen im Pfad (Pairing-Postfächer, Tresore, Blobs) erscheinen als `{id}`. |
 | `--no-rate-limits` | aus | Die Ratenbegrenzung abschalten. Nur für Tests, nicht empfohlen: `passreach unlock` macht es überflüssig; siehe [Ratenbegrenzung](#ratenbegrenzung). |
 | `--seed-key DATEI` | keiner | Schlüsseldatei, mit der der Signaturschlüssel des Servers in der Datenbank verschlüsselt wird; siehe [Der Seed-Schlüssel](#der-seed-schlüssel). Wird auch aus dem systemd-Credential `passreachd-seed-key` gelesen. |
 | `--test-control` | aus | **Niemals verwenden.** Öffnet Steuer-Endpunkte ohne Authentifizierung und akzeptiert gefälschte Client-Signaturen. Gibt es nur für die Vertragstests. |

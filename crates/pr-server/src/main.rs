@@ -4,7 +4,7 @@
 //! PassReach server daemon (`passreachd`), sprint alpha.
 //!
 //! ```text
-//! passreachd --data DIR [--port N] [--listen ADDR] [--new-invite] [--no-rate-limits]
+//! passreachd --data DIR [--port N] [--listen ADDR] [--new-invite] [--no-rate-limits] [--no-request-log]
 //!            [--seed-key FILE]
 //! ```
 //!
@@ -50,6 +50,8 @@ struct Args {
     listen: SocketAddr,
     new_invite: bool,
     rate_limits: bool,
+    /// One structured line per request on stderr (no secrets).
+    request_log: bool,
     test_control: bool,
     seed_key: Option<PathBuf>,
 }
@@ -59,6 +61,7 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
     let mut listen = SocketAddr::from(([127, 0, 0, 1], 8787));
     let mut new_invite = false;
     let mut rate_limits = true;
+    let mut request_log = true;
     let mut test_control = false;
     let mut seed_key = None;
     let mut it = args.iter();
@@ -84,6 +87,7 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
             "--new-invite" => new_invite = true,
             "--seed-key" => seed_key = Some(PathBuf::from(value("--seed-key")?)),
             "--no-rate-limits" => rate_limits = false,
+            "--no-request-log" => request_log = false,
             // Contract tests only: serves the F-05 `/mock/*` control
             // endpoints (reset, invites, clock) and accepts placeholder
             // client signatures. Never for real data.
@@ -104,6 +108,7 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
         listen,
         new_invite,
         rate_limits,
+        request_log,
         test_control,
         seed_key,
     })
@@ -260,6 +265,7 @@ fn run(args: Args) -> Result<(), String> {
         ..Config::default()
     };
     config.rate_limits.enabled = args.rate_limits;
+    config.access_log = args.request_log;
     let hook_db = db.clone();
     config.persist = Some(PersistHook(Arc::new(move |snap: &[u8]| {
         if let Err(e) = hook_db.save_snapshot(snap) {
@@ -488,6 +494,9 @@ mod tests {
         let x = parse_args(&a(&["--data", "/tmp/x", "--port", "9000"])).unwrap();
         assert_eq!(x.listen.port(), 9000);
         assert!(x.rate_limits);
+        assert!(x.request_log, "request log on by default");
+        let q = parse_args(&a(&["--data", "/tmp/x", "--no-request-log"])).unwrap();
+        assert!(!q.request_log);
         assert!(parse_args(&a(&["--port", "1"])).is_err());
         assert!(parse_args(&a(&["--data", "d", "--listen", "0.0.0.0:1"])).is_err());
     }
