@@ -30,5 +30,7 @@ zeroize.workspace = true
 
 [dev-dependencies]
 pr-account = { path = ".", features = ["placeholder-signatures"] }
+# Builds the two vault genesis commits in the create-account smoke test.
+pr-vault = { path = "../pr-vault" }
 proptest.workspace = true
 serde_json.workspace = true

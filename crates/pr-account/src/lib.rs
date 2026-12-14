@@ -11,8 +11,38 @@
 //! | Password, key and recovery envelopes | [`open_pw_envelope`], [`seal_pw_envelope`], [`open_key_envelope`], [`open_recovery_envelope`] | §4.1–§4.4 |
 //! | Account Secret Key and kit | [`AccountSecretKey`], [`EmergencyKit`] | §4.5, §9.3 |
 //! | Writing the chain | [`new_account`], [`device_add`], [`device_add_recovery`], [`device_revoke`], [`change_password`], [`set_recovery`], … | §5.2, §9 |
+//! | Create and unlock (client path) | [`new_account`], [`NewAccount::create_request`], [`password_unlock`], [`kit_login`], [`unlock_identity`], [`recovery_unlock`] | §4, §5.1, §9.2 |
 //! | Rotation | [`prepare_rekey`], [`accept_rekey_grant`], [`rotation_end`], [`suggested_remaining`] | §5.6, §8 |
 //! | Recovery on an enrolled device | [`recovery_path`] | ADR 0125 |
+//!
+//! # Client path
+//!
+//! 1. **Create.** [`new_account`] with fresh [`DeviceKeys`], the NFKC
+//!    [`Password`] and [`pr_crypto::KdfParams::DEFAULT`] yields every secret
+//!    of the first device (ASK, URK, identity keys, `K_auth`), both
+//!    envelopes and the verified genesis [`ChainState`].
+//!    [`NewAccount::create_request`] adds the invite token and the two vault
+//!    genesis commits (built with `pr_vault::build_commit` by the first
+//!    device at chain seq 0) and returns the checked `CreateAccountRequest`
+//!    for `POST /v1/accounts`. Store the ASK in the secure slot and show the
+//!    [`EmergencyKit`] ([`emergency_kit`], [`EmergencyKit::link`],
+//!    [`AccountSecretKey::to_text`]).
+//! 2. **Load the chain.** [`ChainState::verify_full`] against the pinned
+//!    genesis hash, or [`ChainState::verify_bootstrap`] /
+//!    [`ChainState::verify_page`] when paging from the server;
+//!    [`ChainState::extend`] for new entries.
+//! 3. **Unlock.** [`password_unlock`] (password + ASK from the secure slot)
+//!    opens the anchored password envelope, then the key envelope, and
+//!    returns [`AccountKeys`] and `K_auth`. On a new device without the ASK
+//!    stored: [`AccountSecretKey::from_typed`] or [`EmergencyKit::from_link`]
+//!    and [`kit_login`].
+//! 4. **Devices.** [`device_add`] (paired device, signed by an active one),
+//!    [`device_add_recovery`] (kit or recovery code, signed by `IK_sig`),
+//!    [`device_revoke`] (with the current vault heads).
+//! 5. **Password change.** [`change_password`] returns the
+//!    `EnvelopeUpdateRequest`.
+//!
+//! `tests/lifecycle.rs` runs this path end to end with real signatures.
 //!
 //! # Guarantees
 //!
@@ -52,8 +82,8 @@ mod sig;
 pub use account::{
     AccountKeys, DeviceKeys, NewAccount, NewAccountInput, Signer, append, apply_envelope_update,
     apply_recovery_update, change_password, device_add, device_add_recovery, device_revoke,
-    emergency_kit, genesis_entry, kit_login, new_account, random_id, recovery_unlock,
-    revoke_recovery, security_state, set_recovery, sign_entry, unlock_identity,
+    emergency_kit, genesis_entry, kit_login, new_account, password_unlock, random_id,
+    recovery_unlock, revoke_recovery, security_state, set_recovery, sign_entry, unlock_identity,
 };
 pub use ask::{ASK_TEXT_CHARS, AccountSecretKey, base32_decode, base32_encode};
 pub use chain::{
