@@ -135,3 +135,89 @@ async fn two_devices_sync() {
     assert_eq!(a.vault().list(ListFilter::default()).await.unwrap().len(), 1);
     mock.stop().await;
 }
+
+/// Secure slots in memory (stands in for the OS keychain).
+struct TestPlatform(std::sync::Mutex<std::collections::BTreeMap<String, Vec<u8>>>);
+
+impl pr_client::platform::Platform for TestPlatform {
+    fn random(&self, buf: &mut [u8]) -> Result<(), pr_client::platform::PlatformError> {
+        buf.fill(7);
+        Ok(())
+    }
+    fn now(&self) -> u64 {
+        0
+    }
+    fn secure_slot_get(
+        &self,
+        name: &str,
+    ) -> pr_client::BoxFuture<
+        '_,
+        Result<Option<pr_client::SecretBytes>, pr_client::platform::PlatformError>,
+    > {
+        let v = self.0.lock().unwrap().get(name).cloned();
+        Box::pin(async move { Ok(v.map(pr_client::SecretBytes::from)) })
+    }
+    fn secure_slot_put(
+        &self,
+        name: &str,
+        value: pr_client::SecretBytes,
+    ) -> pr_client::BoxFuture<'_, Result<(), pr_client::platform::PlatformError>> {
+        self.0
+            .lock()
+            .unwrap()
+            .insert(name.to_owned(), value.expose().to_vec());
+        Box::pin(async { Ok(()) })
+    }
+    fn secure_slot_delete(
+        &self,
+        name: &str,
+    ) -> pr_client::BoxFuture<'_, Result<(), pr_client::platform::PlatformError>> {
+        self.0.lock().unwrap().remove(name);
+        Box::pin(async { Ok(()) })
+    }
+    fn argon2_hint(&self) -> pr_client::platform::Argon2Hint {
+        pr_client::platform::Argon2Hint {
+            max_memory_kib: 262_144,
+            separate_instance: false,
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn persistent_client_reloads_and_unlocks() {
+    let mut cfg = Config::default();
+    cfg.listen = "127.0.0.1:0".parse().unwrap();
+    let mock = MockServer::start(cfg).await.unwrap();
+    let token = mock.add_invite(None);
+    let link = invite_link(&mock.base_url(), &mock.server_id(), &token);
+    let dir = std::env::temp_dir().join(format!("pr-real-smoke-{}", std::process::id()));
+    let db = dir.join("store.sqlite");
+    let platform = Arc::new(TestPlatform(Default::default()));
+    let http = Arc::new(HyperHttp::new());
+
+    {
+        let store = Arc::new(pr_store::SqliteStore::open(&db).unwrap());
+        let c = RealClient::with_storage(http.clone(), store, platform.clone());
+        assert_eq!(c.load().await.unwrap().lock, pr_client::LockState::NoAccount);
+        c.onboarding()
+            .create_account(&link, SecretString::from(PW), device("cli"))
+            .await
+            .unwrap();
+        c.vault().create(login("Forum", "bob", "pw-forum")).await.unwrap();
+        c.lock().await.unwrap(); // pushes the outbox first
+    }
+    let store = Arc::new(pr_store::SqliteStore::open(&db).unwrap());
+    let c = RealClient::with_storage(http.clone(), store, platform.clone());
+    let st = c.load().await.unwrap();
+    assert_eq!(st.lock, pr_client::LockState::Locked);
+    c.unlock_with_password(SecretString::from(PW)).await.unwrap();
+    let items = c.vault().list(ListFilter::default()).await.unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].name, "Forum");
+    c.vault().create(login("Shop", "bob", "pw-shop")).await.unwrap();
+    c.sync().now().await.unwrap();
+    assert_eq!(c.vault().search("shop").await.unwrap().len(), 1);
+    drop(c);
+    let _ = std::fs::remove_dir_all(&dir);
+    mock.stop().await;
+}

@@ -1342,6 +1342,7 @@ dependencies = [
  "pr-i18n",
  "pr-mock-server",
  "pr-sigil",
+ "pr-store",
  "pr-sync",
  "pr-vault",
  "serde",

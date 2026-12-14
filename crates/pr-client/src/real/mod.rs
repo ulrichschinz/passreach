@@ -32,6 +32,7 @@
 //!   §4.1) is left to the caller for now.
 
 mod items;
+mod persist;
 mod stubs;
 
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -275,7 +276,11 @@ struct AccountState {
     api: Arc<Api>,
     urls: Vec<String>,
     server_id: [u8; 32],
-    device: Arc<DeviceKeys>,
+    device_id: Id16,
+    /// The device keys; dropped on lock when they are persisted sealed.
+    device: Option<Arc<DeviceKeys>>,
+    /// `LocalSealed` device keys (persistent clients).
+    sealed_device: Option<Vec<u8>>,
     chain: ChainState,
     ask: AccountSecretKey,
     pw_envelope: PwEnvelope,
@@ -295,6 +300,7 @@ struct Inner {
 pub struct RealClient {
     http: Arc<dyn Http>,
     inner: Mutex<Inner>,
+    storage: Option<persist::Storage>,
 }
 
 impl core::fmt::Debug for RealClient {
@@ -323,7 +329,131 @@ impl RealClient {
         Self {
             http,
             inner: Mutex::new(Inner::default()),
+            storage: None,
         }
+    }
+
+    /// A persistent client: account metadata and sealed device keys in
+    /// `store` (natively `pr_store::SqliteStore`, in the browser
+    /// `pr_store::IdbStore`), the Account Secret Key in `platform`'s secure
+    /// slot. Call [`RealClient::load`] once after construction.
+    #[must_use]
+    pub fn with_storage(
+        http: Arc<dyn Http>,
+        store: Arc<dyn pr_store::Store>,
+        platform: Arc<dyn crate::platform::Platform>,
+    ) -> Self {
+        Self {
+            http,
+            inner: Mutex::new(Inner::default()),
+            storage: Some(persist::Storage { store, platform }),
+        }
+    }
+
+    /// Loads the stored account (state `Locked`), or stays `NoAccount`.
+    /// Needs the server: the chain is fetched again from the pinned Genesis
+    /// hash and must reach at least the stored head.
+    pub async fn load(&self) -> ClientResult<Status> {
+        let Some(storage) = &self.storage else {
+            return Ok(self.status_now());
+        };
+        let Some((saved, sealed, ask)) = storage.load().await? else {
+            return Ok(self.status_now());
+        };
+        let base = saved.urls.first().cloned().ok_or_else(|| internal("no server url"))?;
+        let api = Arc::new(Api::new(&base, self.http.clone()));
+        Self::check_server(&api, &saved.server_id).await?;
+        let (chain, pw_env, key_env) =
+            Self::bootstrap_chain(&api, &saved.account_id, &saved.genesis_hash).await?;
+        chain
+            .require_at_least(&pr_format::ChainHead {
+                seq: saved.head_seq,
+                entry_hash: saved.head_hash,
+            })
+            .map_err(|_| ClientError::ServerUntrusted {
+                reason: UntrustedReason::Rollback,
+            })?;
+        let mut g = self.lock_inner();
+        g.account = Some(AccountState {
+            api,
+            urls: saved.urls,
+            server_id: saved.server_id,
+            device_id: saved.device_id,
+            device: None,
+            sealed_device: Some(sealed),
+            chain,
+            ask: AccountSecretKey::from_bytes(&ask),
+            pw_envelope: pw_env,
+            key_envelope: key_env,
+            personal_vault_id: saved.personal_vault_id,
+            vaults: None,
+            last_sync: None,
+        });
+        drop(g);
+        Ok(self.status_now())
+    }
+
+    /// The chain from the pinned Genesis hash through bootstrap, with the
+    /// current envelopes.
+    async fn bootstrap_chain(
+        api: &Api,
+        account_id: &Id16,
+        genesis_hash: &[u8; 32],
+    ) -> ClientResult<(ChainState, PwEnvelope, KeyEnvelope)> {
+        let boot = api.bootstrap(account_id, None).await.map_err(sync_err)?;
+        let untrusted = |_| ClientError::ServerUntrusted {
+            reason: UntrustedReason::GenesisMismatch,
+        };
+        let (mut chain, _) =
+            ChainState::verify_bootstrap(&boot, genesis_hash, &Composite).map_err(untrusted)?;
+        let mut pw_env = boot.pw_envelope.clone();
+        let mut key_env = boot.key_envelope.clone();
+        while chain.head_seq() < boot.head_seq {
+            let next = api
+                .bootstrap(account_id, Some(chain.head_seq()))
+                .await
+                .map_err(sync_err)?;
+            if next.chain.is_empty() {
+                return Err(ClientError::ServerUntrusted {
+                    reason: UntrustedReason::ChainGap,
+                });
+            }
+            chain = chain.extend(&next.chain, &Composite).map_err(untrusted)?;
+            pw_env = next.pw_envelope;
+            key_env = next.key_envelope;
+        }
+        Ok((chain, pw_env, key_env))
+    }
+
+    /// Persists a newly set-up device (no-op without storage).
+    async fn persist_new(
+        &self,
+        chain: &ChainState,
+        device: &DeviceKeys,
+        personal_vault_id: Id16,
+        server_id: [u8; 32],
+        urls: &[String],
+        urk: &Urk,
+        ask: &AccountSecretKey,
+    ) -> ClientResult<Option<Vec<u8>>> {
+        let Some(storage) = &self.storage else {
+            return Ok(None);
+        };
+        let account_id = *chain.account_id();
+        let sealed = persist::seal_device(&account_id, urk, device)?;
+        let head = chain.head();
+        let saved = persist::Saved {
+            account_id,
+            device_id: device.device_id,
+            personal_vault_id,
+            server_id,
+            genesis_hash: *chain.genesis_hash(),
+            head_seq: head.seq,
+            head_hash: head.entry_hash,
+            urls: urls.to_vec(),
+        };
+        storage.save_new(&saved, sealed.clone(), ask.expose()).await?;
+        Ok(Some(sealed))
     }
 
     fn lock_inner(&self) -> MutexGuard<'_, Inner> {
@@ -367,7 +497,7 @@ impl RealClient {
                 },
                 account: Some(AccountInfo {
                     account_id: AccountId::from_bytes(*a.chain.account_id()),
-                    device_id: DeviceId::from_bytes(a.device.device_id),
+                    device_id: DeviceId::from_bytes(a.device_id),
                     server_urls: a.urls.clone(),
                     server_fingerprint: vec![base32_encode(&a.server_id)],
                 }),
@@ -429,11 +559,12 @@ impl RealClient {
         let mut retries = 0;
         loop {
             let prepared = self.with_vaults(|v, a| {
+                let dev = a.device.as_ref().ok_or(ClientError::Locked)?;
                 let author = Author {
                     account_id: *a.chain.account_id(),
-                    device_id: a.device.device_id,
+                    device_id: dev.device_id,
                     chain_seq: a.chain.head_seq(),
-                    key: &a.device.sig,
+                    key: &dev.sig,
                 };
                 let (r, k) = if personal {
                     (&v.personal, &v.personal_keys)
@@ -502,7 +633,8 @@ impl RealClient {
     /// After the URK is known: log in, refresh the chain, pull both vaults.
     async fn open_vaults(&self, urk: Urk) -> ClientResult<()> {
         let (api, server_id, device, chain) = self.with_account(|a| {
-            Ok((a.api.clone(), a.server_id, a.device.clone(), a.chain.clone()))
+            let dev = a.device.clone().ok_or(ClientError::Locked)?;
+            Ok((a.api.clone(), a.server_id, dev, a.chain.clone()))
         })?;
         if !api.has_token() {
             api.login_device(&server_id, &device).await.map_err(sync_err)?;
@@ -520,9 +652,9 @@ impl RealClient {
             a.chain = chain.clone();
             a.personal_vault_id = personal_id;
             a.vaults = Some(Vaults {
-                account: Replica::account_vault(a.device.device_id, *chain.account_vault_id()),
+                account: Replica::account_vault(a.device_id, *chain.account_vault_id()),
                 account_keys: keyring(EPOCH, &vk),
-                personal: Replica::new(a.device.device_id, personal_id),
+                personal: Replica::new(a.device_id, personal_id),
                 personal_keys: Keyring::new(),
                 urk,
             });
@@ -648,6 +780,17 @@ impl RealClient {
         api.login_device(&invite.server_id, &device)
             .await
             .map_err(sync_err)?;
+        let sealed_device = self
+            .persist_new(
+                &na.state,
+                &device,
+                personal_id,
+                invite.server_id,
+                &invite.urls,
+                &na.urk,
+                &na.ask,
+            )
+            .await?;
         let kit = Kit {
             urls: invite.urls.clone(),
             server_id: invite.server_id,
@@ -672,7 +815,9 @@ impl RealClient {
             api,
             urls: invite.urls,
             server_id: invite.server_id,
-            device,
+            device_id,
+            device: Some(device),
+            sealed_device,
             chain: na.state,
             ask: na.ask,
             pw_envelope: na.pw_envelope,
@@ -754,6 +899,17 @@ impl RealClient {
         api.login_device(&kit.server_id, &device)
             .await
             .map_err(sync_err)?;
+        let sealed_device = self
+            .persist_new(
+                &chain,
+                &device,
+                [0; 16],
+                kit.server_id,
+                &kit.urls,
+                &keys.urk,
+                &keys.ask,
+            )
+            .await?;
         {
             let mut g = self.lock_inner();
             if g.account.is_some() {
@@ -763,7 +919,9 @@ impl RealClient {
                 api,
                 urls: kit.urls,
                 server_id: kit.server_id,
-                device,
+                device_id: device.device_id,
+                device: Some(device),
+                sealed_device,
                 chain,
                 ask: keys.ask,
                 pw_envelope: pw_env,
@@ -791,6 +949,14 @@ impl RealClient {
                     other => internal(other),
                 },
             )?;
+            if a.device.is_none() {
+                let sealed = a
+                    .sealed_device
+                    .as_ref()
+                    .ok_or_else(|| internal("device keys missing"))?;
+                let dk = persist::open_device(a.chain.account_id(), &u.urk, sealed)?;
+                a.device = Some(Arc::new(dk));
+            }
             Ok(Some(u.urk))
         })?;
         if let Some(urk) = urk {
@@ -813,6 +979,10 @@ impl RealClient {
                 None => return Err(ClientError::NoAccount),
                 Some(a) => {
                     a.vaults = None;
+                    if a.sealed_device.is_some() {
+                        // Persisted sealed: drop the keys until the next unlock.
+                        a.device = None;
+                    }
                     a.api.clone()
                 }
             }
@@ -826,7 +996,8 @@ impl RealClient {
             if a.vaults.is_none() {
                 return Err(ClientError::Locked);
             }
-            Ok((a.api.clone(), a.server_id, a.device.clone(), a.chain.clone()))
+            let dev = a.device.clone().ok_or(ClientError::Locked)?;
+            Ok((a.api.clone(), a.server_id, dev, a.chain.clone()))
         })?;
         if !api.has_token() {
             api.login_device(&server_id, &device).await.map_err(sync_err)?;
@@ -839,10 +1010,24 @@ impl RealClient {
             }
             r => r.map_err(sync_err)?,
         };
-        self.with_account(|a| {
+        let saved = self.with_account(|a| {
             a.chain = chain;
-            Ok(())
+            let head = a.chain.head();
+            Ok(persist::Saved {
+                account_id: *a.chain.account_id(),
+                device_id: a.device_id,
+                personal_vault_id: a.personal_vault_id,
+                server_id: a.server_id,
+                genesis_hash: *a.chain.genesis_hash(),
+                head_seq: head.seq,
+                head_hash: head.entry_hash,
+                urls: a.urls.clone(),
+            })
         })?;
+        if let Some(storage) = &self.storage {
+            // The pinned chain head only moves forward (rollback check at load).
+            storage.save_meta(&saved).await?;
+        }
         let mut pulled = self.pull_vault(false).await?;
         let pid = self.with_account(|a| Ok(a.personal_vault_id))?;
         self.with_vaults(|v, _| Self::load_personal_keys(v, &pid))?;
