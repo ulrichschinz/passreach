@@ -104,6 +104,14 @@ impl RealClient {
             ))
         })?;
         if was_unlocked != WasUnlocked::No {
+            if chain.rotation().is_some() {
+                // `rotate_impl` would only resume the open rotation and
+                // leave this device in `remaining`.
+                return Err(ClientError::InvalidState {
+                    reason: "finish the open key rotation (confirm its new emergency kit) first"
+                        .to_owned(),
+                });
+            }
             drop((chain, device, heads));
             self.rotate_impl(AccessProof::Password(password), vec![target])
                 .await?;
