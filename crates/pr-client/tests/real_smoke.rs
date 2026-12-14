@@ -481,3 +481,53 @@ async fn concurrent_edits_merge() {
         2
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn totp_codes_from_a_stored_secret() {
+    let mut cfg = Config::default();
+    cfg.listen = "127.0.0.1:0".parse().unwrap();
+    cfg.signer = Some(RealSigner::new());
+    let mock = MockServer::start(cfg).await.unwrap();
+    let token = mock.add_invite(None);
+    let link = invite_link(&mock.base_url(), &mock.server_id(), &token);
+    let a = RealClient::new(Arc::new(HyperHttp::new()));
+    a.onboarding()
+        .create_account(&link, SecretString::from(PW), device("laptop"))
+        .await
+        .expect("create account");
+
+    let mut draft = login("Git", "dana", "pw-git");
+    draft.fields.push(FieldDraft::new(
+        FieldKind::Totp,
+        "TOTP",
+        "otpauth://totp/Git:dana?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&digits=8",
+    ));
+    let item = a.vault().create(draft).await.unwrap();
+    assert!(item.summary.has_totp);
+    let code = a.totp().code(item.summary.id.clone()).await.unwrap();
+    assert_eq!(code.code.expose().len(), 8);
+    assert!(code.code.expose().bytes().all(|b| b.is_ascii_digit()));
+    assert_eq!(code.period, 30);
+    assert!((1..=30).contains(&code.remaining));
+
+    // No TOTP field: not found; setup parsing fails closed.
+    let plain = a.vault().create(login("Wiki", "dana", "pw")).await.unwrap();
+    assert!(a.totp().code(plain.summary.id).await.is_err());
+    let setup = a
+        .totp()
+        .parse_setup(SecretString::from(
+            "otpauth://totp/ACME:dana?secret=GEZDGNBVGY3TQOJQ&algorithm=SHA256",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(setup.algorithm, "SHA256");
+    assert_eq!(setup.issuer.as_deref(), Some("ACME"));
+    assert!(
+        a.totp()
+            .parse_setup(SecretString::from(
+                "otpauth://totp/x?secret=GEZD&algorithm=MD5"
+            ))
+            .await
+            .is_err()
+    );
+}
