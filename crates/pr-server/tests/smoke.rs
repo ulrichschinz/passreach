@@ -478,5 +478,101 @@ fn real_account_create_login_and_restart() {
     // A repeat of create reports the completed blob (resume point = count).
     let (status, resp) = request(port, "POST", "/v1/blobs", Some(&create), Some(&token));
     assert_eq!(status, 200, "blob create repeat: {:?}", decode(&resp));
-    let _ = std::fs::remove_dir_all(&dir);
+    drop(_d);
+
+    // Account export (passreach-admin accounts export): a one-account copy
+    // of the server, sealed in the backup format, restores as a server of
+    // its own with the same identity; the device logs in and reads its
+    // commits and attachment there.
+    let src = pr_server::store::Store::open(&dir).unwrap();
+    dom.load_snapshot(&src.load_snapshot().unwrap().unwrap())
+        .unwrap();
+    let one = dom.only_account(&acct.account_id).unwrap();
+    let scratch = dir.with_extension("export-scratch");
+    let _ = std::fs::remove_dir_all(&scratch);
+    {
+        let dst = pr_server::store::Store::open(&scratch).unwrap();
+        dst.save_snapshot(&one.to_snapshot()).unwrap();
+        assert_eq!(src.copy_account_to(&dst, &acct.account_id).unwrap(), 1);
+    }
+    let key_file = dir.with_extension("export-key");
+    let export = dir.with_extension("export");
+    let _ = std::fs::remove_file(&key_file);
+    let _ = std::fs::remove_file(&export);
+    pr_server::backup::keygen(&key_file).unwrap();
+    let key = pr_server::backup::read_key(&key_file).unwrap();
+    assert_eq!(
+        pr_server::backup::backup(&scratch, &key, &export, None).unwrap(),
+        server_id
+    );
+    let moved = dir.with_extension("moved");
+    let _ = std::fs::remove_dir_all(&moved);
+    pr_server::backup::restore(&export, &key, &moved, None).unwrap();
+    {
+        let port = free_port();
+        let _m = start(&moved, port);
+        let t = Instant::now();
+        while TcpStream::connect(("127.0.0.1", port)).is_err() {
+            assert!(t.elapsed() < Duration::from_secs(20));
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let (status, resp) = login(port, true);
+        assert_eq!(
+            status,
+            200,
+            "login on the moved server: {:?}",
+            decode(&resp)
+        );
+        let token = decode(&resp)
+            .unwrap()
+            .get(1)
+            .and_then(|v| v.as_bytes())
+            .unwrap()
+            .to_vec();
+        let (status, _) = request(port, "GET", &commits_path, None, Some(&token));
+        assert_eq!(status, 200, "commits on the moved server");
+        let (status, got) = request(port, "GET", &blob_path, None, Some(&token));
+        assert_eq!(
+            (status, got),
+            (200, blob.clone()),
+            "blob on the moved server"
+        );
+    }
+
+    // Account deletion (passreach-admin accounts delete): the account, its
+    // blobs and its invitation are gone; the device can no longer log in.
+    let gone = dom.delete_account(&acct.account_id).unwrap();
+    assert_eq!((gone.devices, gone.vaults), (1, 2));
+    assert_eq!(
+        src.delete_account(&acct.account_id, &dom.to_snapshot())
+            .unwrap(),
+        1
+    );
+    assert!(dom.account_infos().is_empty());
+    assert!(dom.invite_infos().is_empty());
+    drop(src);
+    let port = free_port();
+    let _d = start(&dir, port);
+    let t = Instant::now();
+    while TcpStream::connect(("127.0.0.1", port)).is_err() {
+        assert!(t.elapsed() < Duration::from_secs(20));
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let (status, _) = request(port, "GET", &blob_path, None, Some(&token));
+    assert_eq!(status, 401, "the deleted account's session is gone");
+    let ch = pr_mock_server::cbor::encode(&Value::map([(1, Value::bytes(&acct.device.device_id))]));
+    let (status, resp) = request(port, "POST", "/v1/auth/challenge", Some(&ch), None);
+    if status == 200 {
+        // Unknown devices may get a dummy challenge; the login must fail.
+        let (status, _) = login(port, true);
+        assert_ne!(status, 200, "a deleted account must not log in");
+    } else {
+        assert_ne!(status, 200, "challenge: {:?}", decode(&resp));
+    }
+    drop(_d);
+    for p in [&scratch, &moved, &dir] {
+        let _ = std::fs::remove_dir_all(p);
+    }
+    let _ = std::fs::remove_file(&key_file);
+    let _ = std::fs::remove_file(&export);
 }

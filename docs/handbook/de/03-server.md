@@ -153,10 +153,12 @@ Verzeichnis läuft (er hält `passreachd.lock`): Server anhalten, Befehl
 ausführen, Server wieder starten. Auflisten geht auch bei laufendem Server.
 
 ```sh
-passreach-admin --data DIR invite create [--expires-days N] [--url URL] [--seed-key FILE]
+passreach-admin --data DIR invite create [--for NAME] [--expires-days N] [--url URL] [--seed-key FILE]
 passreach-admin --data DIR invite list
 passreach-admin --data DIR invite revoke ID
 passreach-admin --data DIR accounts list
+passreach-admin --data DIR accounts delete ID [--yes]
+passreach-admin --data DIR accounts export ID --key KEYFILE --out FILE [--seed-key FILE]
 passreach-admin --data DIR server info [--seed-key FILE]
 passreach-admin --data DIR backup --key KEYFILE --out FILE [--seed-key FILE]
 passreach-admin --data DIR doctor [--seed-key FILE] [--backups DIR] [--upstream ADDR] [--no-tailscale]
@@ -165,13 +167,37 @@ passreach-admin --data DIR doctor [--seed-key FILE] [--backups DIR] [--upstream 
 - `invite create` gibt Kennung, Token und Link der Einladung **einmal** aus.
   `--url` setzt die echte Serveradresse in den Link (zum Beispiel
   `--url https://<rechner>.<tailnet>.ts.net`); Vorgabe `http://127.0.0.1:8787`.
-  `--expires-days` lässt sie ablaufen.
-- `invite list` zeigt Kennung, Ablauf, Zustand (`open`, `expired`, `used`)
-  und das Konto, das sie benutzt hat; nie das Token.
+  `--expires-days` lässt sie ablaufen. `--for NAME` vermerkt, für wen die
+  Einladung ist (höchstens 64 Zeichen; nur das Admin-Werkzeug zeigt den
+  Vermerk, Clients sehen ihn nie). Eine Einladung legt ein Konto an; gib
+  also jeder Person ihre eigene Einladung: Mehrere Personen können je ein
+  eigenes Konto auf einem Server haben.
+- `invite list` zeigt Kennung, Ablauf, Zustand (`open`, `expired`, `used`),
+  für wen sie ist und das Konto, das sie benutzt hat; nie das Token.
 - `invite revoke ID` entfernt eine unbenutzte Einladung (die Kennung oder
   ihre ersten 4 oder mehr Hex-Ziffern). Benutzte Einladungen bleiben.
 - `accounts list` zeigt Konto-ID, Anlagezeit (wie vom Client angegeben),
-  Geräte (aktiv/alle) und Tresore; keine Schlüssel oder Umschläge.
+  Geräte (aktiv/alle), Tresore und für wen die Einladung war; keine
+  Schlüssel oder Umschläge.
+- `accounts delete ID` zeigt, was gelöscht würde (Geräte, Tresore, für wen).
+  Mit `--yes` löscht es das Konto (ID oder ihre ersten 4 oder mehr
+  Hex-Ziffern) mit **allen** Daten: Kette, Umschläge, Geräte, Tresore mit
+  allen Commits und Records, Anhänge, Sitzungen, Audit-Ereignisse und die
+  Einladung, die es angelegt hat. Freigewordene Seiten der Datenbank werden
+  überschrieben. Rückgängig machen lässt sich das nur mit einer vorher
+  erstellten Sicherung. Vorher den Server anhalten.
+- `accounts export ID --key KEYFILE --out FILE` zieht eine Person auf einen
+  eigenen Server um: Es schreibt eine verschlüsselte Kopie dieses Servers,
+  die nur dieses Konto enthält (gleiche Server-Identität, seine Tresore und
+  Anhänge). Den Schlüssel erzeugst du mit `passreachd backup-key --out
+  KEYFILE`; auf dem neuen Rechner `passreachd restore --from FILE --key
+  KEYFILE --data NEUESVERZ` ausführen und dort `passreachd` starten. Die
+  Geräte des Kontos arbeiten weiter, sobald ihre Serveradresse auf den neuen
+  Rechner zeigt; der Fingerabdruck bleibt gleich. Der Tresorinhalt bleibt in
+  der Datei Ende-zu-Ende verschlüsselt, die Datei ist zusätzlich mit dem
+  Schlüssel versiegelt: FILE und KEYFILE getrennt aufbewahren. Geht auch
+  bei laufendem Server. Nach einem gelungenen Umzug kannst du das Konto auf
+  dem alten Server mit `accounts delete` löschen.
 - `server info` zeigt die Server-ID (den Fingerabdruck, den die Clients
   festhalten), die Version und die Schemaversion der Datenbank.
 - `backup` entspricht `passreachd backup` (siehe [Sicherungen](#sicherungen)).

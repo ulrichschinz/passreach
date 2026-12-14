@@ -43,6 +43,8 @@ fn every_command_has_help() {
         "invite list",
         "invite revoke",
         "accounts list",
+        "accounts delete",
+        "accounts export",
         "server info",
         "backup",
         "doctor",
@@ -100,6 +102,56 @@ fn invite_create_list_revoke() {
     let list = cmd(&d, &["invite", "list"]).unwrap();
     assert_eq!(list.lines().count(), 2);
     assert!(!list.contains(&id));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn invitations_per_person_and_account_commands() {
+    let d = server_dir("perperson");
+    let out = cmd(&d, &["invite", "create", "--for", "  Anna Example "]).unwrap();
+    assert_eq!(field(&out, "for"), "Anna Example");
+    let id = field(&out, "id").to_owned();
+    let list = cmd(&d, &["invite", "list"]).unwrap();
+    let row = list.lines().find(|l| l.starts_with(&id)).unwrap();
+    assert!(row.contains("Anna Example"), "{row}");
+    // The note survives the stored state.
+    let snap = store::Store::open(&d)
+        .unwrap()
+        .load_snapshot()
+        .unwrap()
+        .unwrap();
+    let infos = domain(Some(&snap)).unwrap().invite_infos();
+    assert_eq!(infos[0].note.as_deref(), Some("Anna Example"));
+    // Notes are bounded and free of control characters.
+    let long = "x".repeat(65);
+    assert!(cmd(&d, &["invite", "create", "--for", &long]).is_err());
+    assert!(cmd(&d, &["invite", "create", "--for", "a\nb"]).is_err());
+    assert!(cmd(&d, &["invite", "create", "--for", "  "]).is_err());
+
+    // Account commands name unknown accounts and need a long enough prefix.
+    assert!(cmd(&d, &["accounts", "delete", "ab", "--yes"]).is_err());
+    assert!(cmd(&d, &["accounts", "delete", "abcd"]).is_err());
+    let key = d.join("export.key");
+    backup::keygen(&key).unwrap();
+    let key_s = key.display().to_string();
+    let out_s = d.join("x.export").display().to_string();
+    assert!(
+        cmd(
+            &d,
+            &[
+                "accounts", "export", "abcd", "--key", &key_s, "--out", &out_s
+            ]
+        )
+        .is_err()
+    );
+    assert!(!d.join("x.export").exists());
+    // No scratch directory is left behind.
+    assert!(std::fs::read_dir(&d).unwrap().all(|e| {
+        !e.unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with(".export")
+    }));
     let _ = std::fs::remove_dir_all(&d);
 }
 

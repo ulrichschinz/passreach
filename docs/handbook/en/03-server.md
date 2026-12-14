@@ -143,10 +143,12 @@ change something refuse while `passreachd` runs on that directory (it holds
 while the server runs.
 
 ```sh
-passreach-admin --data DIR invite create [--expires-days N] [--url URL] [--seed-key FILE]
+passreach-admin --data DIR invite create [--for NAME] [--expires-days N] [--url URL] [--seed-key FILE]
 passreach-admin --data DIR invite list
 passreach-admin --data DIR invite revoke ID
 passreach-admin --data DIR accounts list
+passreach-admin --data DIR accounts delete ID [--yes]
+passreach-admin --data DIR accounts export ID --key KEYFILE --out FILE [--seed-key FILE]
 passreach-admin --data DIR server info [--seed-key FILE]
 passreach-admin --data DIR backup --key KEYFILE --out FILE [--seed-key FILE]
 passreach-admin --data DIR doctor [--seed-key FILE] [--backups DIR] [--upstream ADDR] [--no-tailscale]
@@ -155,13 +157,35 @@ passreach-admin --data DIR doctor [--seed-key FILE] [--backups DIR] [--upstream 
 - `invite create` prints the invitation's id, the token and the link **once**.
   `--url` puts your real server address into the link (for example
   `--url https://<machine>.<tailnet>.ts.net`); default `http://127.0.0.1:8787`.
-  `--expires-days` makes it expire.
-- `invite list` shows id, expiry, state (`open`, `expired`, `used`) and the
-  account that used it; never the token.
+  `--expires-days` makes it expire. `--for NAME` notes whom the invitation
+  is for (at most 64 characters; only the admin tool shows it, clients never
+  see it). One invitation creates one account, so give every person their
+  own invitation: several people can have their own accounts on one server.
+- `invite list` shows id, expiry, state (`open`, `expired`, `used`), whom it
+  is for and the account that used it; never the token.
 - `invite revoke ID` removes an unused invitation (the id or its first 4+
   hex digits). Used invitations stay.
 - `accounts list` shows account id, creation time (as the client stated it),
-  devices (active/all) and vaults; no keys or envelopes.
+  devices (active/all), vaults and whom its invitation was for; no keys or
+  envelopes.
+- `accounts delete ID` shows what would be deleted (devices, vaults, whom it
+  was for). With `--yes` it deletes the account (ID or its first 4+ hex
+  digits) and **all** its data: chain, envelopes, devices, vaults with all
+  commits and records, attachments, sessions, audit events and the
+  invitation that created it. Freed database pages are overwritten. This
+  cannot be undone except by restoring a backup made before. Stop the
+  server first.
+- `accounts export ID --key KEYFILE --out FILE` moves one person to a server
+  of their own: it writes an encrypted copy of this server that holds only
+  that account (same server identity, its vaults and attachments). Create
+  the key with `passreachd backup-key --out KEYFILE`; on the new machine run
+  `passreachd restore --from FILE --key KEYFILE --data NEWDIR` and start
+  `passreachd` there. The account's devices keep working once their server
+  address points to the new machine; the fingerprint stays the same. The
+  vault content stays end-to-end encrypted in the file, which is also
+  sealed with the key: keep FILE and KEYFILE apart. Works while the server
+  runs. After a successful move you can delete the account on the old
+  server with `accounts delete`.
 - `server info` shows the server id (the fingerprint the clients pin), the
   version and the database schema version.
 - `backup` is the same as `passreachd backup` (see [Backups](#backups)).
