@@ -50,6 +50,9 @@ const META_LAST_SYNC: &[u8] = b"last-sync";
 /// device keys and accept its grant. Not secret (sealed under the password
 /// and the ASK), and never trusted beyond that.
 const META_LOCAL_PW_ENV: &[u8] = b"local-pw-envelope";
+/// The write-ahead record of a key rotation (`LocalSealed`, purpose
+/// `rekey-pending`, ADR 0121).
+const META_REKEY_PENDING: &[u8] = b"rekey-pending";
 const VERSION: u8 = 1;
 
 impl Saved {
@@ -160,6 +163,76 @@ pub(super) fn seal_device(account_id: &Id16, urk: &Urk, dk: &DeviceKeys) -> Clie
     .map_err(internal)
 }
 
+/// `LocalSealed` with purpose `rekey-pending`, sealed under
+/// `HKDF(OLD URK, "passreach/v1/rekey-pending")` (`spec/protocol.md` §8.1).
+pub(super) fn seal_rekey_pending(
+    account_id: &Id16,
+    old_urk: &Urk,
+    rp: &pr_format::RekeyPending,
+) -> ClientResult<Vec<u8>> {
+    let plain = zeroize::Zeroizing::new(rp.encode().map_err(internal)?);
+    let hdr = LocalSealedHeader {
+        account_id: *account_id,
+        purpose: LocalPurpose::RekeyPending,
+    }
+    .encode()
+    .map_err(internal)?;
+    let s = pr_crypto::aead_seal(&pending_key(old_urk)?, &hdr, &plain).map_err(internal)?;
+    LocalSealed {
+        account_id: *account_id,
+        purpose: LocalPurpose::RekeyPending,
+        sealed: Sealed {
+            commit: s.commit,
+            nonce: s.nonce,
+            ct: s.ct,
+        },
+    }
+    .encode()
+    .map_err(internal)
+}
+
+/// Opens a `rekey-pending` record with the old URK.
+pub(super) fn open_rekey_pending(
+    account_id: &Id16,
+    old_urk: &Urk,
+    bytes: &[u8],
+) -> ClientResult<pr_format::RekeyPending> {
+    let ls = LocalSealed::decode(bytes).map_err(internal)?;
+    if ls.account_id != *account_id || ls.purpose != LocalPurpose::RekeyPending {
+        return Err(internal("rekey-pending record of another account"));
+    }
+    let hdr = LocalSealedHeader {
+        account_id: *account_id,
+        purpose: LocalPurpose::RekeyPending,
+    }
+    .encode()
+    .map_err(internal)?;
+    let plain = pr_crypto::aead_open(
+        &pending_key(old_urk)?,
+        &hdr,
+        &ls.sealed.commit,
+        &ls.sealed.nonce,
+        &ls.sealed.ct,
+    )
+    .map_err(internal)?;
+    pr_format::RekeyPending::decode(plain.expose()).map_err(internal)
+}
+
+fn pending_key(urk: &Urk) -> ClientResult<SymmetricKey> {
+    let mut out = [0u8; 32];
+    pr_crypto::hkdf(
+        urk.as_bytes(),
+        &[],
+        pr_crypto::labels::REKEY_PENDING,
+        &[],
+        &mut out,
+    )
+    .map_err(internal)?;
+    let k = SymmetricKey::from_bytes(&out);
+    zeroize::Zeroize::zeroize(&mut out);
+    Ok(k)
+}
+
 /// Opens the sealed device keys with the URK.
 pub(super) fn open_device(account_id: &Id16, urk: &Urk, bytes: &[u8]) -> ClientResult<DeviceKeys> {
     let ls = LocalSealed::decode(bytes).map_err(internal)?;
@@ -266,6 +339,30 @@ impl Storage {
             let (e, rest) = b.split_first_chunk::<4>()?;
             Some((u32::from_be_bytes(*e), rest.to_vec()))
         }))
+    }
+
+    /// Stores (`Some`) or deletes (`None`) the rekey-pending record.
+    pub async fn put_rekey_pending(&self, bytes: Option<Vec<u8>>) -> ClientResult<()> {
+        let op = match bytes {
+            Some(value) => StoreOp::Put {
+                table: Table::Meta,
+                key: META_REKEY_PENDING.to_vec(),
+                value,
+            },
+            None => StoreOp::Delete {
+                table: Table::Meta,
+                key: META_REKEY_PENDING.to_vec(),
+            },
+        };
+        self.store.commit(vec![op]).await.map_err(internal)
+    }
+
+    /// The stored rekey-pending record, if any.
+    pub async fn load_rekey_pending(&self) -> ClientResult<Option<Vec<u8>>> {
+        self.store
+            .get(Table::Meta, META_REKEY_PENDING)
+            .await
+            .map_err(internal)
     }
 
     /// Updates the metadata (pinned chain head).

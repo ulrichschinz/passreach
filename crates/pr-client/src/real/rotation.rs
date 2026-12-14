@@ -30,10 +30,12 @@
 //! password envelope of the old epoch opens its device keys, and the grant
 //! is accepted under the same checks.
 //!
-//! Not yet in this version (see the R-02 card): the durable write-ahead
-//! record `RekeyPending` (ADR 0121; a crash between the server applying the
-//! rekey and the local take-over loses the new keys on this device, the
-//! other remaining devices still receive them by grant).
+//! Before the rekey request leaves, a persistent client stores the
+//! write-ahead record `RekeyPending` (ADR 0121), sealed under the old URK;
+//! after a crash it takes its own new keys from there once the chain shows
+//! the request applied, and it deletes the record after the kit
+//! confirmation. Not yet: re-sending a request the server never applied
+//! (the old keys stay valid then, and a new rotation starts afresh).
 
 use pr_account::{AccountSecretKey, Composite, RekeyInput};
 use pr_crypto::{SigningKey, SymmetricKey};
@@ -166,8 +168,29 @@ impl RealClient {
         })?;
         drop(new_pw);
 
+        // Write-ahead (ADR 0121): the new keys and the exact request, sealed
+        // under the old URK, before the request leaves this device.
+        if let Some(storage) = &self.storage {
+            let account_id = self.with_account(|a| Ok(*a.chain.account_id()))?;
+            let rp = pr_format::RekeyPending {
+                account_id,
+                epoch: prepared.epoch,
+                urk_new: Secret::new(*prepared.urk.as_bytes()),
+                ask_new: Secret::new(*prepared.ask.expose()),
+                ik_sig_priv_new: Secret::new(*prepared.identity_sig.to_seed_bytes()),
+                ik_kem_priv_new: Secret::new(*prepared.identity_kem.to_seed()),
+                request: pr_format::SecretBytes::new(prepared.request.encode().map_err(internal)?),
+                created_at: now_secs(),
+            };
+            let sealed = super::persist::seal_rekey_pending(&account_id, &old.urk, &rp)?;
+            storage.put_rekey_pending(Some(sealed)).await?;
+        }
         let api = self.ensure_session().await?;
-        api.rekey(&prepared.request).await.map_err(sync_err)?;
+        // The server answers an identical replay with success (ADR 0121):
+        // one retry covers a lost answer.
+        if api.rekey(&prepared.request).await.is_err() {
+            api.rekey(&prepared.request).await.map_err(sync_err)?;
+        }
 
         let pr_account::PreparedRekey {
             request,
@@ -319,6 +342,10 @@ impl RealClient {
             a.chain = next;
             Ok(())
         })?;
+        // The new kit is confirmed: the write-ahead record may go.
+        if let Some(storage) = &self.storage {
+            storage.put_rekey_pending(None).await?;
+        }
         Ok(RotationProgress {
             done: progress.total,
             total: progress.total,
@@ -331,23 +358,18 @@ impl RealClient {
     /// envelopes and take the keys over (`spec/protocol.md` §8.2). A grant
     /// that fails a check is discarded and the sync fails closed.
     pub(super) async fn adopt_rotation(&self) -> ClientResult<bool> {
-        let (api, chain, own_epoch, device) = self.with_vaults(|v, a| {
+        let (api, chain, own_epoch, device, old_urk) = self.with_vaults(|v, a| {
             Ok((
                 a.api.clone(),
                 a.chain.clone(),
                 v.account_keys.current_epoch().unwrap_or(0),
                 a.device.clone().ok_or(ClientError::Locked)?,
+                SymmetricKey::from_bytes(v.urk.as_bytes()),
             ))
         })?;
         if chain.epoch() <= own_epoch || chain.last_identity_rotate().is_none() {
             return Ok(false);
         }
-        let grant = api.grants().await.map_err(sync_err)?.grant.ok_or_else(|| {
-            ClientError::InvalidState {
-                reason: "the account's keys were rotated without a grant for this device"
-                    .to_owned(),
-            }
-        })?;
         let (fresh, pw_env, key_env, _) =
             Self::bootstrap_chain(&api, chain.account_id(), chain.genesis_hash()).await?;
         // The bootstrap chain must not be behind the one this sync verified.
@@ -356,29 +378,16 @@ impl RealClient {
             .map_err(|_| ClientError::ServerUntrusted {
                 reason: UntrustedReason::Rollback,
             })?;
-        let accepted = pr_account::accept_rekey_grant(
-            &fresh,
-            &device.device_id,
-            &device.kem,
-            own_epoch,
-            &grant,
-            &key_env,
-        )
-        .map_err(|e| ClientError::InvalidState {
-            reason: format!("rotation grant refused: {e}"),
-        })?;
+        let (epoch, urk, ask, own) = self
+            .new_keys(&api, &fresh, &key_env, &device, own_epoch, &old_urk)
+            .await?;
         pr_account::check_pw_envelope(&fresh, &pw_env).map_err(internal)?;
-        let epoch = accepted.epoch;
-        self.take_over_keys(
-            fresh,
-            epoch,
-            accepted.urk,
-            accepted.ask,
-            pw_env,
-            key_env,
-            false,
-        )
-        .await?;
+        self.take_over_keys(fresh, epoch, urk, ask, pw_env, key_env, own)
+            .await?;
+        if own {
+            // This device's own rotation, resumed: re-encrypt what is left.
+            self.reseal_all().await?;
+        }
         // The account vault of the new epoch (with the personal vault key of
         // the new epoch) and then the personal vault.
         self.pull_vault(false).await?;
@@ -456,13 +465,6 @@ impl RealClient {
         let chain = pr_sync::refresh_chain(&api, &chain)
             .await
             .map_err(sync_err)?;
-        let grant = api.grants().await.map_err(sync_err)?.grant.ok_or_else(|| {
-            ClientError::InvalidState {
-                reason: "the account's keys were rotated without a grant for this device; \
-                         sign in again with the new emergency kit"
-                    .to_owned(),
-            }
-        })?;
         let (fresh, pw_env, key_env, _) =
             Self::bootstrap_chain(&api, &account_id, chain.genesis_hash()).await?;
         fresh
@@ -470,32 +472,25 @@ impl RealClient {
             .map_err(|_| ClientError::ServerUntrusted {
                 reason: UntrustedReason::Rollback,
             })?;
-        let accepted = pr_account::accept_rekey_grant(
-            &fresh,
-            &device.device_id,
-            &device.kem,
-            own_epoch,
-            &grant,
-            &key_env,
-        )
-        .map_err(|e| ClientError::InvalidState {
-            reason: format!("rotation grant refused: {e}"),
-        })?;
+        let (_, new_urk, new_ask, _) = self
+            .new_keys(&api, &fresh, &key_env, &device, own_epoch, &old.urk)
+            .await?;
+        let accepted = (new_urk, new_ask);
         // The master password must open the new envelope with the new ASK
         // to the same URK.
         pr_account::check_pw_envelope(&fresh, &pw_env).map_err(internal)?;
         let kdf = pr_account::envelope_kdf(&pw_env).map_err(internal)?;
         let pwk = derive_password(self.platform(), password, pw_env.salt, &kdf).await?;
-        let now = pr_account::open_pw_envelope(&fresh, &pw_env, &pwk, &accepted.ask)
+        let now = pr_account::open_pw_envelope(&fresh, &pw_env, &pwk, &accepted.1)
             .map_err(|_| ClientError::WrongPassword { attempts: 1 })?;
-        if pr_crypto::h(now.urk.as_bytes()) != pr_crypto::h(accepted.urk.as_bytes()) {
+        if pr_crypto::h(now.urk.as_bytes()) != pr_crypto::h(accepted.0.as_bytes()) {
             return Err(ClientError::InvalidState {
                 reason: "rotation grant refused: the new envelope opens another key".to_owned(),
             });
         }
         let (personal_id, urls) = self.with_account(|a| {
             a.chain = fresh.clone();
-            a.ask = AccountSecretKey::from_bytes(accepted.ask.expose());
+            a.ask = AccountSecretKey::from_bytes(accepted.1.expose());
             a.pw_envelope = pw_env;
             a.key_envelope = key_env;
             Ok((a.personal_vault_id, a.urls.clone()))
@@ -508,8 +503,8 @@ impl RealClient {
                 personal_id,
                 server_id,
                 &urls,
-                &accepted.urk,
-                &accepted.ask,
+                &accepted.0,
+                &accepted.1,
             )
             .await?
         {
@@ -522,6 +517,67 @@ impl RealClient {
             a.device = Some(device);
             Ok(())
         })?;
-        Ok(Some(accepted.urk))
+        Ok(Some(accepted.0))
+    }
+
+    /// The keys of the chain's newest epoch for this device: from its
+    /// rotation grant (checked as `spec/protocol.md` §8.2 demands), or, for
+    /// the device that rotated, from its own write-ahead record (ADR 0121),
+    /// accepted only if the chain anchors exactly the key envelope of that
+    /// request and the record's keys open it. The last value says whether
+    /// the keys came from this device's own rotation.
+    async fn new_keys(
+        &self,
+        api: &pr_sync::Api,
+        fresh: &pr_account::ChainState,
+        key_env: &pr_format::KeyEnvelope,
+        device: &pr_account::DeviceKeys,
+        own_epoch: u32,
+        old_urk: &SymmetricKey,
+    ) -> ClientResult<(u32, SymmetricKey, AccountSecretKey, bool)> {
+        if let Some(grant) = api.grants().await.map_err(sync_err)?.grant {
+            let g = pr_account::accept_rekey_grant(
+                fresh,
+                &device.device_id,
+                &device.kem,
+                own_epoch,
+                &grant,
+                key_env,
+            )
+            .map_err(|e| ClientError::InvalidState {
+                reason: format!("rotation grant refused: {e}"),
+            })?;
+            return Ok((g.epoch, g.urk, g.ask, false));
+        }
+        let no_grant = || ClientError::InvalidState {
+            reason: "the account's keys were rotated without a grant for this device; \
+                     sign in again with the new emergency kit"
+                .to_owned(),
+        };
+        let Some(storage) = &self.storage else {
+            return Err(no_grant());
+        };
+        let Some(bytes) = storage.load_rekey_pending().await? else {
+            return Err(no_grant());
+        };
+        let rp = super::persist::open_rekey_pending(fresh.account_id(), old_urk, &bytes)
+            .map_err(|_| no_grant())?;
+        let req = pr_format::RekeyRequest::decode(rp.request.expose()).map_err(internal)?;
+        let anchored = rp.epoch == fresh.epoch()
+            && pr_crypto::h(&req.key_envelope.encode().map_err(internal)?)
+                == *fresh.key_envelope_hash()
+            && req.key_envelope.encode().map_err(internal)?
+                == key_env.encode().map_err(internal)?;
+        if !anchored {
+            return Err(no_grant());
+        }
+        let urk = SymmetricKey::from_bytes(rp.urk_new.expose());
+        let ask = AccountSecretKey::from_bytes(rp.ask_new.expose());
+        let identity =
+            pr_account::open_key_envelope(fresh, key_env, &urk).map_err(|_| no_grant())?;
+        if !ask.ct_eq(&AccountSecretKey::from_bytes(identity.ask.expose())) {
+            return Err(no_grant());
+        }
+        Ok((rp.epoch, urk, ask, true))
     }
 }
