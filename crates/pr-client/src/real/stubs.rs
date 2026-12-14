@@ -58,7 +58,7 @@ impl Account for RealClient {
         Box::pin(self.confirm_rotation_kit_impl())
     }
     fn security_log(&self) -> ApiFuture<'_, Vec<SecurityEvent>> {
-        super::extras::ready(Ok(Vec::new()))
+        Box::pin(self.security_log_impl())
     }
 }
 

@@ -1312,3 +1312,60 @@ async fn attachments_round_trip() {
     assert_eq!(view.attachments.len(), 1);
     assert!(a.vault().attachment(id.clone(), att.id).await.is_err());
 }
+
+/// E-04 security log: the chain's device entry and the locally stored
+/// "emergency kit shown" entry, also after a restart.
+#[tokio::test(flavor = "multi_thread")]
+async fn security_log_shows_chain_and_kit_entries() {
+    use pr_client::SecurityEventKind as K;
+    let mut cfg = Config::default();
+    cfg.listen = "127.0.0.1:0".parse().unwrap();
+    cfg.signer = Some(RealSigner::new());
+    let mock = MockServer::start(cfg).await.unwrap();
+    let token = mock.add_invite(None);
+    let link = invite_link(&mock.base_url(), &mock.server_id(), &token);
+    let dir = std::env::temp_dir().join(format!("pr-real-seclog-{}", std::process::id()));
+    let db = dir.join("store.sqlite");
+    let platform = Arc::new(TestPlatform(Default::default()));
+    let http = Arc::new(HyperHttp::new());
+    {
+        let store = Arc::new(pr_store::SqliteStore::open(&db).unwrap());
+        let c = RealClient::with_storage(http.clone(), store, platform.clone());
+        c.load().await.unwrap();
+        c.onboarding()
+            .create_account(&link, SecretString::from(PW), device("cli"))
+            .await
+            .unwrap();
+        let log = c.account().security_log().await.unwrap();
+        assert!(log.iter().any(|e| e.kind == K::DeviceAdded));
+        c.account()
+            .emergency_kit(pr_client::AccessProof::Password(SecretString::from(PW)))
+            .await
+            .unwrap();
+        let log = c.account().security_log().await.unwrap();
+        assert_eq!(
+            log.iter()
+                .filter(|e| e.kind == K::EmergencyKitShown)
+                .count(),
+            1
+        );
+        c.lock().await.unwrap();
+    }
+    let store = Arc::new(pr_store::SqliteStore::open(&db).unwrap());
+    let c = RealClient::with_storage(http.clone(), store, platform.clone());
+    c.load().await.unwrap();
+    c.unlock_with_password(SecretString::from(PW))
+        .await
+        .unwrap();
+    let log = c.account().security_log().await.unwrap();
+    assert_eq!(
+        log.iter()
+            .filter(|e| e.kind == K::EmergencyKitShown)
+            .count(),
+        1
+    );
+    assert!(log.iter().any(|e| e.kind == K::DeviceAdded));
+    drop(c);
+    let _ = std::fs::remove_dir_all(&dir);
+    mock.stop().await;
+}

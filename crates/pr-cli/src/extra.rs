@@ -741,11 +741,63 @@ pub fn recovery_code(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     Ok(())
 }
 
-/// `security-log [--json]`: device and account events.
+/// The user-facing label of a security-log entry.
+pub fn event_label(k: pr_client::SecurityEventKind) -> &'static str {
+    use pr_client::SecurityEventKind as K;
+    match k {
+        K::DeviceAdded => "Device added",
+        K::DeviceRevoked => "Device revoked",
+        K::KeysRotated => "Keys rotated",
+        K::PasswordChanged => "Master password changed",
+        K::RecoveryCodeCreated => "Recovery code created",
+        K::EmergencyKitUsed => "Signed in with the emergency kit",
+        K::Exported => "Vault exported",
+        K::Reanchored => "Server state taken over",
+        K::RecoveryCodeRemoved => "Recovery code removed",
+        K::RecoveryCodeUsed => "Signed in with the recovery code",
+        K::SecretRevealed => "Secret revealed",
+        K::AttachmentOpened => "Attachment opened",
+        K::EmergencyKitShown => "Emergency kit shown",
+    }
+}
+
+/// `YYYY-MM-DD HH:MM` (UTC) of Unix seconds.
+pub fn utc_minutes(secs: u64) -> String {
+    let days = i64::try_from(secs / 86_400).unwrap_or(0);
+    let rem = secs % 86_400;
+    // Howard Hinnant's civil_from_days.
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!(
+        "{y:04}-{m:02}-{d:02} {:02}:{:02}",
+        rem / 3600,
+        rem % 3600 / 60
+    )
+}
+
+/// `log [--json] [--limit N]` (alias `security-log`): the account's
+/// security events, newest first: devices added and revoked, password
+/// changed, recovery code, key rotation (from the verified account chain)
+/// and, on this device, emergency kit shown, secrets revealed and
+/// attachments opened.
 pub fn security_log(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
-    args.allow(&[], &[])?;
+    args.allow(&[], &["limit"])?;
     ensure_unlocked(ctx)?;
-    let events = api(ctx.client.account().security_log())?;
+    let mut events = api(ctx.client.account().security_log())?;
+    if let Some(n) = args.value("limit") {
+        let n: usize = n.parse().map_err(|_| "--limit needs a number".to_owned())?;
+        events.truncate(n);
+    }
+    let devices = api(ctx.client.devices().list()).unwrap_or_default();
+    let name_of =
+        |id: &pr_client::DeviceId| devices.iter().find(|d| &d.id == id).map(|d| d.name.clone());
     if args.flag("json") {
         let v = Value::Array(
             events
@@ -753,8 +805,10 @@ pub fn security_log(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
                 .map(|e| {
                     json!({
                         "kind": format!("{:?}", e.kind),
+                        "label": event_label(e.kind),
                         "time": e.time,
                         "device_id": e.device_id.to_string(),
+                        "device_name": name_of(&e.device_id),
                         "item_id": e.item_id.as_ref().map(ItemId::to_string),
                     })
                 })
@@ -768,12 +822,26 @@ pub fn security_log(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     }
     for e in &events {
         let dev = e.device_id.to_string();
+        let short = dev.get(..8).unwrap_or(&dev).to_owned();
+        let who = match name_of(&e.device_id) {
+            Some(n) => format!("{n} ({short})"),
+            None => short,
+        };
+        let item = e
+            .item_id
+            .as_ref()
+            .map(|i| {
+                let s = i.to_string();
+                format!("  item {}", s.get(..8).unwrap_or(&s))
+            })
+            .unwrap_or_default();
         say!(
             ctx,
-            "{}  {:<22} device {}",
-            e.time,
-            format!("{:?}", e.kind),
-            dev.get(..8).unwrap_or(&dev)
+            "{} UTC  {:<34} {}{}",
+            utc_minutes(e.time),
+            event_label(e.kind),
+            who,
+            item
         );
     }
     Ok(())
@@ -1118,7 +1186,11 @@ pub const COMMANDS: &[(&str, &str)] = &[
         "recovery-code",
         "status, create or remove the recovery code",
     ),
-    ("security-log", "device and account events"),
+    (
+        "log",
+        "security log: devices, password, recovery, rotation, kit shown",
+    ),
+    ("security-log", "same as log"),
     ("import", "import Bitwarden, PassReach, CSV or KeePass"),
     ("export", "encrypted export"),
     ("generate", "password, passphrase or user name"),

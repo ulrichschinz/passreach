@@ -531,7 +531,7 @@ fn l02_health_attach_run() {
         "add L02 Attach --url https://att.example --username a --generate",
     )
     .unwrap();
-    let dir = std::env::temp_dir().join(format!("pr-cli-attach-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("pr-cli-l02-attach-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     // Attachments are covered by attach_add_ls_get_rm (C-12 syntax).
@@ -659,4 +659,26 @@ fn pick_candidates_from_ls_json() {
     let c = super::pick_candidates(&listing).unwrap();
     assert!(!c.is_empty() && c.iter().all(|(n, _, id)| !n.is_empty() && id.len() == 32));
     assert!(super::pick_candidates("not json").is_err());
+}
+
+#[test]
+fn log_shows_labels_dates_and_limit() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    run(
+        &fake,
+        "add Log Test --url https://log.example --username a --generate",
+    )
+    .unwrap();
+    let all: serde_json::Value = serde_json::from_str(&run(&fake, "log --json").unwrap()).unwrap();
+    let one: serde_json::Value =
+        serde_json::from_str(&run(&fake, "log --json --limit 1").unwrap()).unwrap();
+    assert!(one.as_array().unwrap().len() <= 1, "{one}");
+    if let Some(first) = all.as_array().unwrap().first() {
+        assert!(first["label"].is_string(), "{first}");
+        let text = run(&fake, "log").unwrap();
+        assert!(text.contains(" UTC  "), "{text}");
+    }
+    assert_eq!(crate::extra::utc_minutes(0), "1970-01-01 00:00");
+    assert_eq!(crate::extra::utc_minutes(1_781_481_600), "2026-06-15 00:00");
+    assert!(run(&fake, "log --limit x").is_err());
 }

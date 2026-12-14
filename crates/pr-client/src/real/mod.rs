@@ -44,6 +44,7 @@ mod passkeys;
 mod persist;
 mod recovery;
 mod rotation;
+mod seclog;
 mod stubs;
 
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -405,6 +406,9 @@ pub struct RealClient {
     inner: Mutex<Inner>,
     storage: Option<persist::Storage>,
     settings: Mutex<Settings>,
+    /// This device's own security-log entries (kit shown, secret revealed,
+    /// attachment opened); `None` until loaded from storage.
+    local_log: Mutex<Option<Vec<crate::SecurityEvent>>>,
 }
 
 impl core::fmt::Debug for RealClient {
@@ -435,6 +439,7 @@ impl RealClient {
             inner: Mutex::new(Inner::default()),
             storage: None,
             settings: Mutex::new(extras::default_settings()),
+            local_log: Mutex::new(None),
         }
     }
 
@@ -453,6 +458,7 @@ impl RealClient {
             inner: Mutex::new(Inner::default()),
             storage: Some(persist::Storage { store, platform }),
             settings: Mutex::new(extras::default_settings()),
+            local_log: Mutex::new(None),
         }
     }
 

@@ -87,8 +87,8 @@ pub use account::{
 };
 pub use ask::{ASK_TEXT_CHARS, AccountSecretKey, base32_decode, base32_encode};
 pub use chain::{
-    ChainState, DeviceOrigin, DeviceRecord, DeviceStatus, HeadStatus, MAX_CHAIN_ENTRIES,
-    OpenRotation, SUITE,
+    ChainEvent, ChainState, DeviceOrigin, DeviceRecord, DeviceStatus, HeadStatus,
+    MAX_CHAIN_ENTRIES, OpenRotation, SUITE,
 };
 pub use envelope::{
     DerivedPassword, Password, PasswordKey, RecoveryCode, Unlocked, Urk, check_pw_envelope,

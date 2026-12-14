@@ -68,7 +68,8 @@ Account
   lock                            end the session / lock the vault
   status                          account, lock, server trust, sync state
   sync [--watch]                  sync now; --watch follows changes live
-  security-log                    device and account events
+  log [--limit N]                 security log: devices added/revoked, password,
+                                  recovery code, key rotation, kit shown (alias security-log)
   doctor [<server-url>]           check the connection to the server step by step
 
 Items
@@ -151,7 +152,7 @@ Scripting
   --json                          JSON output for ls, search, get, totp, status,
                                   devices, tags, history, duplicate, health,
                                   attach ls, conflicts,
-                                  security-log, recovery-code, doctor, settings, config
+                                  log, recovery-code, doctor, settings, config
                                   (get --json shows hidden values only with --show)
   Exit codes: 0 ok, 1 error, 2 wrong usage, 3 locked / no account / wrong
   password, 4 no or ambiguous match, 5 cancelled
@@ -240,7 +241,7 @@ fn dispatch(ctx: &mut Ctx<'_>, args: &Args) -> R<bool> {
             let dir = backend_options(args)?.data_dir();
             extra::doctor(ctx, args, extra::config_value(&dir, "server"))?;
         }
-        "security-log" => extra::security_log(ctx, args)?,
+        "log" | "security-log" => extra::security_log(ctx, args)?,
         "config" => {
             let dir = backend_options(args)?.data_dir();
             extra::config(ctx.out, &dir, args)?;
@@ -366,6 +367,7 @@ const SHELL_COMMANDS: &[&str] = &[
     "history",
     "import",
     "lock",
+    "log",
     "ls",
     "pair",
     "pick",
