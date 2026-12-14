@@ -435,6 +435,28 @@ linked custom fields, password history, passkeys, SSH
 keys, organisation collections. Delete the unencrypted export file
 afterwards; it holds every password in clear text.
 
+```
+passreach import --csv <file> [--map title=Name,url=URL,username=User,password=Pass]
+passreach import --keepass <file>
+```
+
+`--csv` reads a CSV export and recognises the layout from its header row:
+Bitwarden CSV, Chrome/Edge/Brave (*Settings → Passwords → Export*) and
+Firefox (*about:logins → Export logins*). Any other CSV needs `--map`, which
+names the column for each of `title`, `url`, `username`, `password`,
+`notes`, `totp` and `folder` (column names ignore case). Rows without a
+title get the website's host name. Columns that are not mapped are listed in
+the report by name.
+
+`--keepass` reads a KeePass 2.x XML export (*File → Export → KeePass XML
+(2.x)*). Groups become a tag (`Work/Shop`), KeePass tags stay tags, title,
+user name, password, URL, notes and TOTP (`otp`) map to their fields, other
+strings become custom fields (protected ones stay hidden). The recycle bin
+and entry history are skipped; attachments are listed in the report.
+
+CSV and KeePass XML files hold every password in clear text; the CLI reminds
+you to delete the file after the import.
+
 ### export
 
 ```

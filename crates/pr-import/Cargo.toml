@@ -3,7 +3,7 @@
 
 [package]
 name = "pr-import"
-description = "PassReach importers: Bitwarden, KeePass KDBX, CXF, 1Password 1PUX and generic CSV."
+description = "PassReach importers: Bitwarden JSON/CSV, browser CSV, generic CSV, KeePass XML, PassReach PRX1."
 license = "MPL-2.0"
 version.workspace = true
 edition.workspace = true

@@ -469,6 +469,29 @@ Passkeys, SSH-Schlüssel, Organisations-Sammlungen. Lösche die
 unverschlüsselte Exportdatei danach; sie enthält alle Passwörter im
 Klartext.
 
+```
+passreach import --csv <datei> [--map title=Name,url=URL,username=User,password=Pass]
+passreach import --keepass <datei>
+```
+
+`--csv` liest einen CSV-Export und erkennt das Format an der Kopfzeile:
+Bitwarden-CSV, Chrome/Edge/Brave (*Einstellungen → Passwörter →
+Exportieren*) und Firefox (*about:logins → Zugangsdaten exportieren*).
+Jede andere CSV braucht `--map`, das für `title`, `url`, `username`,
+`password`, `notes`, `totp` und `folder` die Spalte nennt (Groß- und
+Kleinschreibung egal). Zeilen ohne Titel erhalten den Hostnamen der
+Website. Nicht zugeordnete Spalten nennt der Bericht mit Namen.
+
+`--keepass` liest einen KeePass-2.x-XML-Export (*Datei → Exportieren →
+KeePass XML (2.x)*). Gruppen werden zu einem Tag (`Arbeit/Shop`),
+KeePass-Tags bleiben Tags, Titel, Benutzername, Passwort, URL, Notizen und
+TOTP (`otp`) landen in ihren Feldern, weitere Einträge werden eigene Felder
+(geschützte bleiben versteckt). Papierkorb und Eintragsverlauf werden
+übersprungen; Anhänge nennt der Bericht.
+
+CSV- und KeePass-XML-Dateien enthalten alle Passwörter im Klartext; die CLI
+erinnert daran, die Datei nach dem Import zu löschen.
+
 ### export
 
 ```
