@@ -10,12 +10,16 @@ use pr_client::{BoxFuture, SecretBytes};
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
 
-/// Secure slots backed by `{ get, put, delete }` JS functions.
+/// Secure slots backed by `{ get, put, delete }` JS functions, and the
+/// password KDF backed by an optional `kdf(password, salt, mKib, t)` JS
+/// function that runs Argon2id in a fresh, discarded instance (ADR
+/// 0304/0544) and resolves to the 32-byte output.
 pub(crate) struct JsSlots {
     obj: JsValue,
     get: Function,
     put: Function,
     delete: Function,
+    kdf: Option<Function>,
 }
 
 fn other(detail: &str) -> PlatformError {
@@ -31,10 +35,20 @@ impl JsSlots {
                 .dyn_into::<Function>()
                 .map_err(|_| JsValue::from_str(&format!("slots.{name} is not a function")))
         };
+        let kdf = Reflect::get(&obj, &JsValue::from_str("kdf"))?;
+        let kdf = if kdf.is_undefined() || kdf.is_null() {
+            None
+        } else {
+            Some(
+                kdf.dyn_into::<Function>()
+                    .map_err(|_| JsValue::from_str("slots.kdf is not a function"))?,
+            )
+        };
         Ok(Self {
             get: f("get")?,
             put: f("put")?,
             delete: f("delete")?,
+            kdf,
             obj,
         })
     }
@@ -103,6 +117,37 @@ impl Platform for JsSlots {
             self.call(&self.delete, &[name]).await?;
             Ok(())
         })
+    }
+
+    fn password_kdf(
+        &self,
+        password: SecretBytes,
+        salt: [u8; 32],
+        m_kib: u32,
+        t: u32,
+    ) -> Option<BoxFuture<'_, Result<SecretBytes, PlatformError>>> {
+        let f = self.kdf.as_ref()?;
+        // The host wipes this copy after writing it into the KDF instance.
+        let pw = Uint8Array::from(password.expose());
+        drop(password);
+        let salt = Uint8Array::from(&salt[..]);
+        Some(Box::pin(async move {
+            let res = self
+                .call(f, &[pw.clone().into(), salt.into(), m_kib.into(), t.into()])
+                .await;
+            // Wipe our view whatever happened (the host should have already).
+            pw.fill(0, 0, pw.length());
+            let v = res?;
+            let arr = v
+                .dyn_into::<Uint8Array>()
+                .map_err(|_| other("kdf result is not a Uint8Array"))?;
+            let bytes = arr.to_vec();
+            arr.fill(0, 0, arr.length());
+            if bytes.len() != 32 {
+                return Err(other("kdf result is not 32 bytes"));
+            }
+            Ok(SecretBytes::from(bytes))
+        }))
     }
 
     fn argon2_hint(&self) -> Argon2Hint {

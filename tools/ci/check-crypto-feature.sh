@@ -55,10 +55,15 @@ if grep -q 'wasm-kdf' <<<"$others"; then
     fail "a crate other than pr-crypto-kdf-wasm enables pr-crypto/wasm-kdf"
 fi
 # pr-wasm, the long-lived core instance, must not reach pr-crypto with it either.
-core="$(cargo tree -p pr-wasm --target "$wasm" -e normal,build,features --locked)"
-if grep -q 'wasm-kdf' <<<"$core"; then
-    fail "pr-wasm (the core instance) enables pr-crypto/wasm-kdf"
-fi
+# Every feature combination of it (fake, real) is checked; the former
+# dev-only `dev-inproc-kdf` is gone (ADR 0696 resolved).
+for feats in "" "--features real" "--all-features"; do
+    # shellcheck disable=SC2086
+    core="$(cargo tree -p pr-wasm $feats --target "$wasm" -e normal,build,features --locked)"
+    if grep -q 'wasm-kdf' <<<"$core"; then
+        fail "pr-wasm (the core instance, ${feats:-default features}) enables pr-crypto/wasm-kdf"
+    fi
+done
 
 # 3. pr-test-dit
 dit="$(cargo tree --workspace -e normal,build -i pr-test-dit --locked)"

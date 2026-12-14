@@ -64,6 +64,48 @@ pub(crate) fn unsup<'a, T: 'a>(feature: &str) -> ApiFuture<'a, T> {
     Box::pin(async move { Err(e) })
 }
 
+/// `Argon2id(password, salt, kdf)` as a [`pr_account::DerivedPassword`]:
+/// through the platform's external KDF when it has one (the browser's
+/// discarded KDF instance), else in-process on native targets. A WASM
+/// client without external KDF refuses (ADR 0304/0544: never in the core).
+async fn derive_password(
+    platform: Option<&dyn crate::platform::Platform>,
+    password: &SecretString,
+    salt: [u8; 32],
+    kdf: &pr_crypto::KdfParams,
+) -> ClientResult<pr_account::DerivedPassword> {
+    let pw = Password::from_nfkc(password.expose().to_owned());
+    if let Some(fut) = platform.and_then(|p| {
+        p.password_kdf(
+            SecretBytes::from(pw.as_bytes().to_vec()),
+            salt,
+            kdf.m_kib(),
+            kdf.t(),
+        )
+    }) {
+        drop(pw);
+        let out = fut
+            .await
+            .map_err(|e| internal(format!("password KDF: {e:?}")))?;
+        let bytes: [u8; 32] = out
+            .expose()
+            .try_into()
+            .map_err(|_| internal("password KDF returned a wrong length"))?;
+        let key = SymmetricKey::from_zeroizing(zeroize::Zeroizing::new(bytes));
+        return Ok(pr_account::DerivedPassword::new(salt, kdf, key));
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let out = pr_account::PasswordKey::argon2id(&pw, &salt, kdf).map_err(internal)?;
+        Ok(pr_account::DerivedPassword::new(salt, kdf, out))
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        drop(pw);
+        Err(internal("no separate KDF instance on this platform"))
+    }
+}
+
 fn internal(detail: impl core::fmt::Debug) -> ClientError {
     ClientError::Internal {
         detail: format!("{detail:?}"),
@@ -502,6 +544,10 @@ impl RealClient {
         }
     }
 
+    fn platform(&self) -> Option<&dyn crate::platform::Platform> {
+        self.storage.as_ref().map(|s| &*s.platform)
+    }
+
     fn with_account<T>(
         &self,
         f: impl FnOnce(&mut AccountState) -> ClientResult<T>,
@@ -814,7 +860,15 @@ impl RealClient {
         let api = Arc::new(Api::new(&base, self.http.clone(), invite.server_id));
         Self::check_server(&api, &invite.server_id).await?;
         let now = now_secs();
-        let pw = Password::from_nfkc(password.expose().to_owned());
+        let mut salt = [0u8; 32];
+        pr_crypto::random_bytes(&mut salt).map_err(internal)?;
+        let pw = derive_password(
+            self.platform(),
+            &password,
+            salt,
+            &pr_crypto::KdfParams::DEFAULT,
+        )
+        .await?;
         let keys = DeviceKeys::generate().map_err(internal)?;
         let na = pr_account::new_account(NewAccountInput {
             device: keys,
@@ -1003,7 +1057,10 @@ impl RealClient {
             genesis_hash: kit.genesis_hash,
             ask: AccountSecretKey::from_bytes(kit.ask.expose()),
         };
-        let pw = Password::from_nfkc(password.expose().to_owned());
+        // Anchor and KDF floor before any Argon2id work (ADR 0662).
+        pr_account::check_pw_envelope(&chain, &pw_env).map_err(internal)?;
+        let kdf = pr_account::envelope_kdf(&pw_env).map_err(internal)?;
+        let pw = derive_password(self.platform(), &password, pw_env.salt, &kdf).await?;
         let (keys, k_auth) = pr_account::kit_login(&pa_kit, &chain, &pw_env, &key_env, &pw)
             .map_err(|e| match e {
                 pr_account::AccountError::Decrypt => ClientError::WrongPassword { attempts: 1 },
@@ -1067,11 +1124,24 @@ impl RealClient {
     }
 
     async fn unlock_impl(&self, password: SecretString) -> ClientResult<Status> {
+        // Anchor and KDF floor first, then the KDF outside the lock (it may
+        // run in a separate instance), then the opening.
+        let params = self.with_account(|a| {
+            if a.vaults.is_some() {
+                return Ok(None);
+            }
+            pr_account::check_pw_envelope(&a.chain, &a.pw_envelope).map_err(internal)?;
+            let kdf = pr_account::envelope_kdf(&a.pw_envelope).map_err(internal)?;
+            Ok(Some((a.pw_envelope.salt, kdf)))
+        })?;
+        let Some((salt, kdf)) = params else {
+            return Ok(self.status_now());
+        };
+        let pw = derive_password(self.platform(), &password, salt, &kdf).await?;
         let urk = self.with_account(|a| {
             if a.vaults.is_some() {
                 return Ok(None);
             }
-            let pw = Password::from_nfkc(password.expose().to_owned());
             let u = pr_account::open_pw_envelope(&a.chain, &a.pw_envelope, &pw, &a.ask).map_err(
                 |e| match e {
                     pr_account::AccountError::Decrypt => ClientError::WrongPassword { attempts: 1 },
@@ -1387,5 +1457,108 @@ impl SyncApi for RealClient {
 
     fn reanchor(&self, _password: SecretString) -> ApiFuture<'_, ReanchorOutcome> {
         unsup("reanchor")
+    }
+}
+
+#[cfg(test)]
+mod kdf_tests {
+    use super::*;
+    use crate::platform::{Argon2Hint, FixedPlatform, Platform, PlatformError};
+    use core::future::Future;
+    use core::pin::pin;
+    use core::task::{Context, Poll, Waker};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    fn ready<T>(f: impl Future<Output = T>) -> T {
+        let mut cx = Context::from_waker(Waker::noop());
+        match pin!(f).poll(&mut cx) {
+            Poll::Ready(v) => v,
+            Poll::Pending => panic!("pending"),
+        }
+    }
+
+    /// A platform whose external KDF returns a marker (or fails), and
+    /// records what it was asked.
+    struct ExternalKdf {
+        inner: FixedPlatform,
+        calls: AtomicUsize,
+        reply: Option<Vec<u8>>,
+    }
+
+    impl Platform for ExternalKdf {
+        fn random(&self, buf: &mut [u8]) -> Result<(), PlatformError> {
+            self.inner.random(buf)
+        }
+        fn now(&self) -> u64 {
+            self.inner.now()
+        }
+        fn secure_slot_get(
+            &self,
+            name: &str,
+        ) -> BoxFuture<'_, Result<Option<SecretBytes>, PlatformError>> {
+            self.inner.secure_slot_get(name)
+        }
+        fn secure_slot_put(
+            &self,
+            name: &str,
+            value: SecretBytes,
+        ) -> BoxFuture<'_, Result<(), PlatformError>> {
+            self.inner.secure_slot_put(name, value)
+        }
+        fn secure_slot_delete(&self, name: &str) -> BoxFuture<'_, Result<(), PlatformError>> {
+            self.inner.secure_slot_delete(name)
+        }
+        fn argon2_hint(&self) -> Argon2Hint {
+            self.inner.argon2_hint()
+        }
+        fn password_kdf(
+            &self,
+            password: SecretBytes,
+            _salt: [u8; 32],
+            m_kib: u32,
+            t: u32,
+        ) -> Option<BoxFuture<'_, Result<SecretBytes, PlatformError>>> {
+            assert_eq!(password.expose(), b"pw pw pw pw");
+            assert_eq!((m_kib, t), (65_536, 3));
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            let reply = self.reply.clone();
+            Some(Box::pin(async move {
+                reply
+                    .map(SecretBytes::from)
+                    .ok_or(PlatformError::Unavailable)
+            }))
+        }
+    }
+
+    fn kdf() -> pr_crypto::KdfParams {
+        pr_crypto::KdfParams::new(65_536, 3, 1).expect("params")
+    }
+
+    #[test]
+    fn the_platform_kdf_is_used_when_offered() {
+        let p = ExternalKdf {
+            inner: FixedPlatform::new(1, 1),
+            calls: AtomicUsize::new(0),
+            reply: Some(vec![0xab; 32]),
+        };
+        let pw = SecretString::from("pw pw pw pw".to_owned());
+        let d = ready(derive_password(Some(&p), &pw, [4; 32], &kdf())).expect("derived");
+        assert_eq!(p.calls.load(Ordering::SeqCst), 1);
+        let out = pr_account::PasswordKey::argon2id(&d, &[4; 32], &kdf()).expect("same salt");
+        assert_eq!(out.as_bytes(), &[0xab; 32]);
+    }
+
+    #[test]
+    fn a_failing_or_short_platform_kdf_fails_closed() {
+        for reply in [None, Some(vec![1; 31]), Some(vec![1; 33])] {
+            let p = ExternalKdf {
+                inner: FixedPlatform::new(1, 1),
+                calls: AtomicUsize::new(0),
+                reply,
+            };
+            let pw = SecretString::from("pw pw pw pw".to_owned());
+            let r = ready(derive_password(Some(&p), &pw, [4; 32], &kdf()));
+            assert!(matches!(r, Err(ClientError::Internal { .. })));
+        }
     }
 }

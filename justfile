@@ -206,16 +206,22 @@ wasm-fake:
     cargo build --package pr-wasm --target wasm32-unknown-unknown --release --locked --features fake
     rm -rf {{ wasm_fake_out }}
     wasm-bindgen --target web --out-dir {{ wasm_fake_out }} target/wasm32-unknown-unknown/release/pr_wasm.wasm
+    # The KDF module the extension bundles in every build (ADR 0544).
+    cargo build -p pr-crypto-kdf-wasm --target wasm32-unknown-unknown --release --locked
+    wasm-bindgen --target web --out-dir {{ wasm_fake_out }}/kdf target/wasm32-unknown-unknown/release/pr_crypto_kdf_wasm.wasm
     # The no-fake check must recognise the fake, or it proves nothing.
     tools/ci/check-no-fake.sh --expect-fake {{ wasm_fake_out }}
 
 # Sprint (C-07): pr-wasm with the real client into target/wasm-pkg-real.
-# DEV ONLY: feature `dev-inproc-kdf` runs Argon2id in the core instance
-# (deviation from ADR 0304/0544) until pr-account takes the KDF from outside.
+# Argon2id is not in this module (ADR 0304/0544): the extension runs it in a
+# fresh pr-crypto-kdf-wasm instance per derivation (`kdf` slot callback);
+# the KDF module is built alongside into target/wasm-pkg-real/kdf/.
 wasm-real:
-    cargo build --package pr-wasm --target wasm32-unknown-unknown --release --locked --features dev-inproc-kdf
+    cargo build --package pr-wasm --target wasm32-unknown-unknown --release --locked --features real
+    cargo build -p pr-crypto-kdf-wasm --target wasm32-unknown-unknown --release --locked
     rm -rf target/wasm-pkg-real
     wasm-bindgen --target web --out-dir target/wasm-pkg-real target/wasm32-unknown-unknown/release/pr_wasm.wasm
+    wasm-bindgen --target web --out-dir target/wasm-pkg-real/kdf target/wasm32-unknown-unknown/release/pr_crypto_kdf_wasm.wasm
 
 # Sprint: Node smoke of `WasmClient.real()` against a running mock
 # (`just mock` prints the base URL and server_id).
@@ -344,7 +350,7 @@ ext-build: ext-install
     cd {{ ext }} && npm run build
 
 # Build the extension on the REAL client (E-01 sprint): `pkg` is a directory
-# with the wasm-bindgen output of pr-wasm built with `--features real,dev-inproc-kdf`
+# with the wasm-bindgen output of pr-wasm built with `--features real` (`just wasm-real`, with the KDF module in `kdf/`)
 # (branch sprint-core). Example: just ext-build-real target/wasm-pkg-real
 ext-build-real pkg: ext-install
     cd {{ ext }} && PR_CLIENT=real PR_WASM_PKG={{ pkg }} npm run build

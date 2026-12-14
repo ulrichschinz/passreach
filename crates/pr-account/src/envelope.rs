@@ -50,6 +50,79 @@ impl core::fmt::Debug for Password {
     }
 }
 
+/// Where the Argon2id output of the master password comes from
+/// (`spec/protocol.md` §4.1, ADR 0304/0544).
+///
+/// [`Password`] runs Argon2id in this process (native clients only); a
+/// [`DerivedPassword`] carries the output of an Argon2id run elsewhere,
+/// such as the browser's fresh, discarded KDF instance. On wasm32 only
+/// the second exists, so the long-lived core instance never runs the KDF.
+pub trait PasswordKey {
+    /// `Argon2id(password, salt, kdf)`, 32 bytes.
+    ///
+    /// # Errors
+    /// [`AccountError::Crypto`] (out of memory), or
+    /// [`AccountError::KdfMismatch`] if a pre-derived output was made for
+    /// another salt or other parameters.
+    fn argon2id(&self, salt: &[u8; 32], kdf: &KdfParams) -> Result<SymmetricKey, AccountError>;
+
+    /// The salt a new envelope must use, if the output is already fixed;
+    /// `None` lets the envelope draw a fresh random salt.
+    fn fixed_salt(&self) -> Option<[u8; 32]> {
+        None
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl PasswordKey for Password {
+    fn argon2id(&self, salt: &[u8; 32], kdf: &KdfParams) -> Result<SymmetricKey, AccountError> {
+        Ok(pr_crypto::argon2id(self.as_bytes(), salt, kdf)?)
+    }
+}
+
+/// The Argon2id output of a master password, derived outside this process
+/// for exactly one salt and one parameter set. Wiped on drop.
+pub struct DerivedPassword {
+    salt: [u8; 32],
+    m_kib: u32,
+    t: u32,
+    out: SymmetricKey,
+}
+
+impl DerivedPassword {
+    /// Wraps `out = Argon2id(password, salt, kdf)` computed elsewhere.
+    #[must_use]
+    pub fn new(salt: [u8; 32], kdf: &KdfParams, out: SymmetricKey) -> Self {
+        Self {
+            salt,
+            m_kib: kdf.m_kib(),
+            t: kdf.t(),
+            out,
+        }
+    }
+}
+
+impl core::fmt::Debug for DerivedPassword {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("DerivedPassword(..)")
+    }
+}
+
+impl PasswordKey for DerivedPassword {
+    fn argon2id(&self, salt: &[u8; 32], kdf: &KdfParams) -> Result<SymmetricKey, AccountError> {
+        // Fail closed: an output for another salt or other parameters
+        // would open nothing, or worse, seal under the wrong header.
+        if *salt != self.salt || kdf.m_kib() != self.m_kib || kdf.t() != self.t {
+            return Err(AccountError::KdfMismatch);
+        }
+        Ok(SymmetricKey::from_bytes(self.out.as_bytes()))
+    }
+
+    fn fixed_salt(&self) -> Option<[u8; 32]> {
+        Some(self.salt)
+    }
+}
+
 /// The User Root Key, 32 bytes. Not `Clone`, wiped on drop.
 pub type Urk = SymmetricKey;
 
@@ -143,13 +216,19 @@ pub fn seal_pw_envelope(
     account_id: &Id16,
     urk: &Urk,
     ask: &AccountSecretKey,
-    password: &Password,
+    password: &dyn PasswordKey,
     kdf: KdfParams,
     created_at: u64,
     envelope_version: u64,
 ) -> Result<(PwEnvelope, SymmetricKey), AccountError> {
-    let mut salt = [0u8; 32];
-    pr_crypto::random_bytes(&mut salt)?;
+    let salt = match password.fixed_salt() {
+        Some(s) => s,
+        None => {
+            let mut s = [0u8; 32];
+            pr_crypto::random_bytes(&mut s)?;
+            s
+        }
+    };
     let fmt_kdf = pr_format::KdfParams {
         m_kib: u64::from(kdf.m_kib()),
         t: u64::from(kdf.t()),
@@ -161,7 +240,7 @@ pub fn seal_pw_envelope(
         created_at,
         envelope_version: envelope_version.max(1),
     };
-    let argon = pr_crypto::argon2id(password.as_bytes(), &salt, &kdf)?;
+    let argon = password.argon2id(&salt, &kdf)?;
     let (k_unlock, k_auth) = derive_keys(&argon, ask, account_id)?;
     let s = pr_crypto::aead_seal_bounded(
         &k_unlock,
@@ -191,12 +270,12 @@ pub fn seal_pw_envelope(
 pub fn open_pw_envelope(
     state: &ChainState,
     env: &PwEnvelope,
-    password: &Password,
+    password: &dyn PasswordKey,
     ask: &AccountSecretKey,
 ) -> Result<Unlocked, AccountError> {
     check_pw_envelope(state, env)?;
     let kdf = envelope_kdf(env)?;
-    let argon = pr_crypto::argon2id(password.as_bytes(), &env.salt, &kdf)?;
+    let argon = password.argon2id(&env.salt, &kdf)?;
     let (k_unlock, k_auth) = derive_keys(&argon, ask, &env.account_id)?;
     let urk = open_bounded(
         &k_unlock,
