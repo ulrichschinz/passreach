@@ -1415,6 +1415,33 @@ impl RealClient {
         r
     }
 
+    /// One round of live sync (S-07): waits on the server's event stream
+    /// for a change hint, then runs a normal, verified sync. `Ok(Some)`
+    /// after a hint (the report of the sync it caused), `Ok(None)` when the
+    /// stream ended without one. The host calls it in a loop with backoff
+    /// on errors; hints are never trusted beyond "go and sync".
+    pub async fn watch_once_impl(&self) -> ClientResult<Option<SyncReport>> {
+        let api = self.with_account(|a| {
+            if a.vaults.is_none() {
+                return Err(ClientError::Locked);
+            }
+            Ok(a.api.clone())
+        })?;
+        if !api.has_token() {
+            // Logs in and catches up on what changed while not watching.
+            self.sync_impl().await?;
+        }
+        match api.wait_change().await {
+            Ok(Some(_)) => self.sync_impl().await.map(Some),
+            Ok(None) => Ok(None),
+            Err(pr_sync::SyncError::Api { status: 401, .. }) => {
+                api.clear_token();
+                Err(ClientError::SessionExpired)
+            }
+            Err(e) => Err(sync_err(e)),
+        }
+    }
+
     async fn sync_retry(&self) -> ClientResult<SyncReport> {
         match self.sync_once().await {
             Err(ClientError::SessionExpired) => {
@@ -1502,6 +1529,10 @@ impl Client for RealClient {
 
     fn events(&self) -> Box<dyn EventStream> {
         Box::new(NoEvents)
+    }
+
+    fn watch_once(&self) -> ApiFuture<'_, Option<SyncReport>> {
+        Box::pin(self.watch_once_impl())
     }
 
     fn unlock_with_password(&self, password: SecretString) -> ApiFuture<'_, Status> {

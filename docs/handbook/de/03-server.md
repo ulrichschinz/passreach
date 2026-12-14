@@ -26,7 +26,7 @@ base URL   http://127.0.0.1:8787
 server_id  983b8f41…98a63ff
 invite     a37edb42…da64573
 link       passreach:invite?u=http%3A%2F%2F127.0.0.1%3A8787&f=TA5Y6QON…MKMP7Q&t=UN7NWQTQ…DNGIVZQ
-Ctrl-C stops the server.
+Ctrl-C or SIGTERM stops the server (in-flight requests finish first).
 ```
 
 | Zeile | Bedeutung |
@@ -37,7 +37,7 @@ Ctrl-C stops the server.
 | `invite` | das Einladungs-Token (nur mit `--new-invite`) |
 | `link` | der Einladungslink für die Person, die ein Konto anlegt (nur mit `--new-invite`) |
 
-Der Server läuft im Vordergrund. **Strg-C** beendet ihn (Exit-Status 0).
+Der Server läuft im Vordergrund. **Strg-C** oder `SIGTERM` (das senden systemd und launchd beim Stoppen) beendet ihn geordnet (Exit-Status 0): Er nimmt keine Verbindungen mehr an, lässt laufende Anfragen bis zu 3 Sekunden zu Ende laufen und schließt ruhende Verbindungen. Jede Änderung wird innerhalb ihrer Anfrage in die Datenbank geschrieben; eine abgeschlossene Anfrage geht also nie verloren. Offene Live-Sync-Ströme werden getrennt; die Clients verbinden sich selbst neu. Jede Antwort trägt `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY` und eine `Content-Security-Policy`, die nichts erlaubt; Browser und Proxys speichern oder zeigen Server-Antworten also nie an. Abgelaufene Sitzungen, Enroll-Tokens und Challenges werden bei der nächsten Anmeldung aus der Datenbank entfernt; eine laufende Wiederherstellungs-Anmeldung (Enroll-Token) übersteht einen Neustart.
 
 ## Optionen
 
@@ -50,6 +50,7 @@ Kommandozeile eingestellt.
 | `--port N` | `8787` | TCP-Port auf 127.0.0.1. |
 | `--listen ADDR` | `127.0.0.1:8787` | Adresse und Port, zum Beispiel `127.0.0.1:9000` oder `[::1]:8787`. **Muss in der Alpha eine Loopback-Adresse sein**; alles andere wird abgelehnt. |
 | `--new-invite` | aus | Beim Start eine neue Einladung erzeugen und ihren Link ausgeben. |
+| `--no-request-log` | aus | Das Anfrageprotokoll abschalten. Standardmäßig schreibt passreachd je Anfrage eine Zeile nach stderr, zum Beispiel `ts=1765700000 event=request method=PUT path=/v1/pairing/{id}/hello status=200 ms=2 source=127.0.0.1`. Sie enthält keine Geheimnisse: keine Header, Tokens, Inhalte oder Query-Strings; Kennungen im Pfad (Pairing-Postfächer, Tresore, Blobs) erscheinen als `{id}`. |
 | `--no-rate-limits` | aus | Die Ratenbegrenzung abschalten. Nur für Tests, nicht empfohlen: `passreach unlock` macht es überflüssig; siehe [Ratenbegrenzung](#ratenbegrenzung). |
 | `--seed-key DATEI` | keiner | Schlüsseldatei, mit der der Signaturschlüssel des Servers in der Datenbank verschlüsselt wird; siehe [Der Seed-Schlüssel](#der-seed-schlüssel). Wird auch aus dem systemd-Credential `passreachd-seed-key` gelesen. |
 | `--test-control` | aus | **Niemals verwenden.** Öffnet Steuer-Endpunkte ohne Authentifizierung und akzeptiert gefälschte Client-Signaturen. Gibt es nur für die Vertragstests. |
@@ -82,7 +83,7 @@ passreachd restore --from DATEI --key SCHLÜSSELDATEI --data DIR
 
 | Status | Wann |
 |---|---|
-| 0 | mit Strg-C beendet |
+| 0 | mit Strg-C oder SIGTERM beendet |
 | 1 | der Server konnte nicht starten oder ist im Betrieb gescheitert, zum Beispiel `passreachd: cannot start: Address already in use (os error 48)` |
 | 2 | ein Fehler in der Kommandozeile, auch `--help` |
 

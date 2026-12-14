@@ -167,3 +167,31 @@ async fn event_stream_errors_are_signed() {
         "DeviceRevoked",
     );
 }
+
+/// `08` §8 (S-07): at most five event streams per device; the sixth gets a
+/// signed `RateLimited`; a closed stream frees its place.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn at_most_five_event_streams_per_device() {
+    let env = Env::start().await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs);
+    let (_acc, client) = Account::create(&env).await;
+    let mut open = Vec::new();
+    for _ in 0..5 {
+        let r = client.events().await;
+        assert_eq!(r.status(), 200);
+        open.push(r);
+    }
+    let r = client.get("/v1/events").await;
+    r.err("RateLimited");
+    assert!(!r.unsigned, "the sixth stream's error must be signed");
+    drop(open.pop());
+    let end = Instant::now() + Duration::from_secs(3);
+    loop {
+        let r = client.events().await;
+        if r.status() == 200 {
+            break;
+        }
+        assert!(Instant::now() < end, "a closed stream must free its place");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}

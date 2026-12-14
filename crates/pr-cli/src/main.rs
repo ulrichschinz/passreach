@@ -48,7 +48,7 @@ Account
                                   commands then need no password
   lock                            end the session / lock the vault
   status                          account, lock, server trust, sync state
-  sync                            sync now
+  sync [--watch]                  sync now; --watch follows changes live
 
 Items
   ls [--favorites|--archive|--trash|--codes] [--tag T]

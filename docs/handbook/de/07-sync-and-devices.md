@@ -28,8 +28,14 @@ Die Alpha hält die Repliken **nur im Arbeitsspeicher**:
 - **Die CLI sendet** jede Änderung direkt nach `add`, `edit` oder `rm`, und
   `sync` holt und sendet auf Wunsch.
 - **Die Erweiterung sendet** ausstehende Änderungen, wenn du sperrst oder
-  `> sync` im Popup ausführst, und holt beim Entsperren und bei `> sync`. Im
-  Hintergrund synchronisiert sie nicht.
+  `> sync` im Popup ausführst, und holt beim Entsperren und bei `> sync`.
+  Solange sie entsperrt ist, **folgt sie dem Server live**: Ändert ein anderes
+  Gerät den Tresor, schickt der Server einen kurzen Hinweis, und die
+  Erweiterung holt und prüft die Änderung binnen etwa einer Sekunde; offene
+  Tresoransichten aktualisieren sich von selbst. Reißt die Verbindung ab,
+  versucht sie es nach 1 s erneut und wartet dann jedes Mal länger (bis 60 s).
+- **`passreach sync --watch`** tut dasselbe im Terminal, bis du Strg-C drückst
+  (siehe [Kapitel 5](05-cli.md#sync)).
 - Eine Änderung liegt auf dem Gerät (signiert und verschlüsselt, so wie sie
   gesendet wird), bevor sie als gespeichert gilt. Was beim Ende eines
   Prozesses noch nicht gesendet ist, geht bei der nächsten Synchronisation

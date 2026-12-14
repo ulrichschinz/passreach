@@ -123,6 +123,10 @@ pub struct Config {
     /// Rate limits of api.md §1.6 and the signing budget of §1.3; off by
     /// default (ADR 0503).
     pub rate_limits: RateLimits,
+    /// One structured line per request on stderr (passreachd). It carries no
+    /// secrets: no headers, no bodies, no query, and path segments that are
+    /// identifiers (pairing mailboxes, vaults, blobs, items) become `{id}`.
+    pub access_log: bool,
 }
 
 impl Default for Config {
@@ -138,6 +142,7 @@ impl Default for Config {
             listen: SocketAddr::from(([127, 0, 0, 1], 0)),
             identity_seed: b"pr-mock-server".to_vec(),
             rng_seed: None,
+            access_log: false,
             limits: Limits::default(),
             quota_bytes: 1 << 30,
             pairing_per_hour: 10,
@@ -236,7 +241,8 @@ struct Shared {
     domain: Mutex<Domain>,
     control: Mutex<Control>,
     limiter: Mutex<Limiter>,
-    subscribers: Mutex<Vec<(Id, mpsc::UnboundedSender<Event>)>>,
+    /// Event stream subscribers: account, device, sender.
+    subscribers: Mutex<Vec<(Id, Id, mpsc::UnboundedSender<Event>)>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -255,7 +261,7 @@ impl Shared {
             return;
         }
         let mut subs = lock(&self.subscribers);
-        subs.retain(|(account, tx)| {
+        subs.retain(|(account, _, tx)| {
             for e in &events {
                 if e.account() == *account && tx.send(e.clone()).is_err() {
                     return false;
@@ -297,7 +303,7 @@ fn close_now() -> Response {
 pub struct MockServer {
     addr: SocketAddr,
     shared: App,
-    stop: Option<oneshot::Sender<()>>,
+    stop: Option<oneshot::Sender<bool>>,
     task: Option<JoinHandle<()>>,
 }
 
@@ -433,29 +439,64 @@ impl MockServer {
 
     /// Stops the server and waits for the accept loop to end.
     pub async fn stop(mut self) {
-        self.shutdown().await;
+        self.shutdown(false).await;
     }
 
-    async fn shutdown(&mut self) {
+    /// Stops accepting connections, lets in-flight requests finish for at
+    /// most [`SHUTDOWN_GRACE`], closes idle keep-alive connections and then
+    /// waits for the accept loop to end (graceful shutdown for the daemon).
+    /// Every state change is persisted inside its request, so a request that
+    /// finishes within the grace period is durable.
+    pub async fn stop_gracefully(mut self) {
+        self.shutdown(true).await;
+    }
+
+    async fn shutdown(&mut self, drain: bool) {
         if let Some(tx) = self.stop.take() {
-            let _ = tx.send(());
+            let _ = tx.send(drain);
         }
         if let Some(task) = self.task.take() {
             let _ = task.await;
         }
     }
 
-    /// Serves until Ctrl-C (for the binary).
-    pub async fn run_until_ctrl_c(mut self) {
-        let _ = tokio::signal::ctrl_c().await;
-        self.shutdown().await;
+    /// Serves until Ctrl-C (for the binary). Same as [`Self::run_until_signal`].
+    pub async fn run_until_ctrl_c(self) {
+        self.run_until_signal().await;
     }
+
+    /// Serves until Ctrl-C (SIGINT) or, on Unix, SIGTERM (what systemd and
+    /// launchd send), then shuts down gracefully ([`Self::stop_gracefully`]).
+    pub async fn run_until_signal(self) {
+        shutdown_signal().await;
+        self.stop_gracefully().await;
+    }
+}
+
+/// How long a graceful shutdown waits for in-flight requests (event streams
+/// are long-lived and are cut after this).
+pub const SHUTDOWN_GRACE: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Resolves on SIGINT or (Unix) SIGTERM.
+async fn shutdown_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        if let Ok(mut term) = signal(SignalKind::terminate()) {
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {}
+                _ = term.recv() => {}
+            }
+            return;
+        }
+    }
+    let _ = tokio::signal::ctrl_c().await;
 }
 
 impl Drop for MockServer {
     fn drop(&mut self) {
         if let Some(tx) = self.stop.take() {
-            let _ = tx.send(());
+            let _ = tx.send(false);
         }
         if let Some(task) = self.task.take() {
             task.abort();
@@ -495,12 +536,13 @@ async fn accept_loop(
     listener: TcpListener,
     router: Router,
     app: App,
-    mut stop: oneshot::Receiver<()>,
+    mut stop: oneshot::Receiver<bool>,
 ) {
     let mut conns = tokio::task::JoinSet::new();
-    loop {
+    let (drain_tx, drain_rx) = tokio::sync::watch::channel(false);
+    let drain = loop {
         tokio::select! {
-            _ = &mut stop => break,
+            d = &mut stop => break d.unwrap_or(false),
             accepted = listener.accept() => {
                 let Ok((stream, peer)) = accepted else { continue };
                 let svc = TowerToHyperService::new(router.clone());
@@ -521,9 +563,19 @@ async fn accept_loop(
                             return Err(Dropped);
                         }
                         req.extensions_mut().insert(Peer(peer));
-                        let resp = hyper::service::Service::call(&svc, req)
+                        let log = app.config.access_log.then(|| {
+                            (req.method().clone(), log_path(req.uri().path()), std::time::Instant::now())
+                        });
+                        let mut resp = hyper::service::Service::call(&svc, req)
                             .await
                             .map_err(|e: Infallible| match e {})?;
+                        security_headers(resp.headers_mut());
+                        if let Some((method, path, started)) = log {
+                            eprintln!(
+                                "{}",
+                                access_line(&method, &path, resp.status().as_u16(), started.elapsed(), peer)
+                            );
+                        }
                         // Above the signing budget a Token or Enroll request
                         // that fails before authenticating gets no answer.
                         if resp.extensions().get::<CloseNow>().is_some() {
@@ -532,15 +584,89 @@ async fn accept_loop(
                         Ok(resp)
                     }
                 });
+                let mut drain_rx = drain_rx.clone();
                 conns.spawn(async move {
-                    let _ = hyper::server::conn::http1::Builder::new()
-                        .serve_connection(TokioIo::new(stream), service)
-                        .await;
+                    let conn = hyper::server::conn::http1::Builder::new()
+                        .serve_connection(TokioIo::new(stream), service);
+                    tokio::pin!(conn);
+                    tokio::select! {
+                        _ = conn.as_mut() => {}
+                        _ = drain_rx.changed() => {
+                            // Finish the request in flight, then close.
+                            conn.as_mut().graceful_shutdown();
+                            let _ = conn.await;
+                        }
+                    }
                 });
             }
         }
+    };
+    drop(listener);
+    if drain && !conns.is_empty() {
+        let _ = drain_tx.send(true);
+        let _ = tokio::time::timeout(SHUTDOWN_GRACE, async {
+            while conns.join_next().await.is_some() {}
+        })
+        .await;
     }
     conns.abort_all();
+}
+
+/// Security headers on every response (S-08). Responses are CBOR or an
+/// event stream, never pages: nothing may be cached, sniffed, framed or
+/// referred. The response signature covers status and body, not headers.
+fn security_headers(h: &mut http::HeaderMap) {
+    use http::header;
+    for (name, value) in [
+        (header::CACHE_CONTROL, "no-store"),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        (header::REFERRER_POLICY, "no-referrer"),
+        (header::X_FRAME_OPTIONS, "DENY"),
+        (
+            header::CONTENT_SECURITY_POLICY,
+            "default-src 'none'; frame-ancestors 'none'",
+        ),
+    ] {
+        h.entry(name).or_insert(HeaderValue::from_static(value));
+    }
+}
+
+/// The path for the access log: the query is dropped and every segment that
+/// is an identifier (anything but a fixed endpoint name: it has a digit or is
+/// at least 20 characters long) becomes `{id}`, so that capability-like ids
+/// (pairing mailboxes) never reach a log.
+fn log_path(path: &str) -> String {
+    let segs: Vec<&str> = path
+        .split('/')
+        .map(|seg| {
+            let id = seg != "v1" && (seg.len() >= 20 || seg.bytes().any(|c| c.is_ascii_digit()));
+            if id { "{id}" } else { seg }
+        })
+        .collect();
+    let joined = segs.join("/");
+    if joined.len() > 200 {
+        "{long}".to_owned()
+    } else {
+        joined
+    }
+}
+
+/// One access-log line in logfmt.
+fn access_line(
+    method: &Method,
+    path: &str,
+    status: u16,
+    took: Duration,
+    peer: SocketAddr,
+) -> String {
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    format!(
+        "ts={ts} event=request method={method} path={path} status={status} ms={} source={}",
+        took.as_millis(),
+        peer.ip()
+    )
 }
 
 // ------------------------------------------------------------------ router --
@@ -1901,9 +2027,20 @@ async fn blob_get(
 async fn events(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
     try_resp!(query(&ri, &[]));
     let ctx = app.ctx(&ri);
-    let (account, _) = try_resp!(lock(&app.domain).events_auth(ri.auth.as_deref(), &ctx));
+    let (account, device) = try_resp!(lock(&app.domain).events_auth(ri.auth.as_deref(), &ctx));
     let (tx, rx) = mpsc::unbounded_channel();
-    lock(&app.subscribers).push((account, tx));
+    {
+        let mut subs = lock(&app.subscribers);
+        subs.retain(|(_, _, t)| !t.is_closed());
+        // `08` §8: at most five event streams per device.
+        if subs.iter().filter(|(_, d, _)| *d == device).count() >= MAX_STREAMS_PER_DEVICE {
+            drop(subs);
+            let mut e = ApiError::new("RateLimited", "too many event streams for this device");
+            e.retry_after = Some(5);
+            return error_response(&e);
+        }
+        subs.push((account, device, tx));
+    }
     let period = lock(&app.control).ping_interval;
     let ping = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
     let body = SseBody {
@@ -1922,6 +2059,9 @@ async fn events(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
     );
     r
 }
+
+/// Open event streams one device may hold (`08` §8, S-07).
+pub const MAX_STREAMS_PER_DEVICE: usize = 5;
 
 /// Formats one event as an SSE message (api.md §2.9).
 pub fn sse_message(e: &Event) -> String {
@@ -2373,5 +2513,76 @@ mod tests {
         .await
         .expect("allowed explicitly");
         server.stop().await;
+    }
+
+    #[test]
+    fn access_log_hides_identifiers_and_queries() {
+        use super::{access_line, log_path};
+        assert_eq!(log_path("/v1/health"), "/v1/health");
+        assert_eq!(
+            log_path("/v1/auth/identity-challenge"),
+            "/v1/auth/identity-challenge"
+        );
+        assert_eq!(
+            log_path("/v1/pairing/AbCdEfGhIjKlMnOpQrStUv/hello"),
+            "/v1/pairing/{id}/hello"
+        );
+        assert_eq!(
+            log_path("/v1/vaults/0a1b/commits"),
+            "/v1/vaults/{id}/commits"
+        );
+        assert_eq!(log_path(&"/x".repeat(150)), "{long}");
+        let line = access_line(
+            &http::Method::POST,
+            "/v1/pairing/{id}/hello",
+            200,
+            std::time::Duration::from_millis(3),
+            SocketAddr::from(([127, 0, 0, 1], 5000)),
+        );
+        assert!(line.contains(
+            "event=request method=POST path=/v1/pairing/{id}/hello status=200 ms=3 source=127.0.0.1"
+        ));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn graceful_stop_closes_idle_connections_and_the_listener() {
+        use std::io::{Read, Write};
+        let server = MockServer::start(Config::default()).await.expect("start");
+        let addr = server.addr();
+        // One keep-alive connection that already finished a request (idle).
+        let mut idle = std::net::TcpStream::connect(addr).expect("connect");
+        idle.set_read_timeout(Some(std::time::Duration::from_secs(10)))
+            .expect("timeout");
+        idle.write_all(b"GET /v1/health HTTP/1.1\r\nHost: x\r\n\r\n")
+            .expect("write");
+        // Read the response head (the signature header is long).
+        let mut got = Vec::new();
+        let mut buf = [0u8; 4096];
+        while !got.windows(4).any(|w| w == b"\r\n\r\n") {
+            let n = idle.read(&mut buf).expect("response");
+            assert!(n > 0, "connection closed early");
+            got.extend_from_slice(&buf[..n]);
+        }
+        assert!(got.starts_with(b"HTTP/1.1 "));
+        let head = String::from_utf8_lossy(&got).to_ascii_lowercase();
+        for h in [
+            "cache-control: no-store",
+            "x-content-type-options: nosniff",
+            "referrer-policy: no-referrer",
+            "x-frame-options: deny",
+            "content-security-policy: default-src 'none'",
+        ] {
+            assert!(head.contains(h), "security header {h} missing");
+        }
+        let started = std::time::Instant::now();
+        server.stop_gracefully().await;
+        assert!(
+            started.elapsed() < super::SHUTDOWN_GRACE,
+            "an idle connection does not hold the shutdown"
+        );
+        // The server closed the idle connection, and nothing listens.
+        let mut rest = Vec::new();
+        assert!(idle.read_to_end(&mut rest).is_ok(), "closed, not timed out");
+        assert!(std::net::TcpStream::connect(addr).is_err());
     }
 }

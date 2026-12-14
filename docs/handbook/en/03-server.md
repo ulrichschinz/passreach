@@ -24,7 +24,7 @@ base URL   http://127.0.0.1:8787
 server_id  983b8f41…98a63ff
 invite     a37edb42…da64573
 link       passreach:invite?u=http%3A%2F%2F127.0.0.1%3A8787&f=TA5Y6QON…MKMP7Q&t=UN7NWQTQ…DNGIVZQ
-Ctrl-C stops the server.
+Ctrl-C or SIGTERM stops the server (in-flight requests finish first).
 ```
 
 | Line | Meaning |
@@ -35,7 +35,7 @@ Ctrl-C stops the server.
 | `invite` | the invitation token (only with `--new-invite`) |
 | `link` | the invitation link to give to the person who creates an account (only with `--new-invite`) |
 
-The server runs in the foreground. **Ctrl-C** stops it (exit status 0).
+The server runs in the foreground. **Ctrl-C** or `SIGTERM` (what systemd and launchd send on stop) stops it gracefully (exit status 0): it stops accepting connections, lets requests in flight finish for up to 3 seconds and closes idle connections. Every change is written to the database inside its request, so a finished request is never lost. Open live-sync streams are cut; the clients reconnect on their own. Every response carries `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY` and a `Content-Security-Policy` that allows nothing, so a browser or proxy never caches or renders server answers. Expired sessions, enroll tokens and challenges are removed from the database at the next login; an open recovery login (enroll token) survives a restart.
 
 ## Options
 
@@ -48,6 +48,7 @@ command line.
 | `--port N` | `8787` | TCP port on 127.0.0.1. |
 | `--listen ADDR` | `127.0.0.1:8787` | Address and port, for example `127.0.0.1:9000` or `[::1]:8787`. **Must be a loopback address** in the alpha; anything else is refused. |
 | `--new-invite` | off | Create one new invitation at start and print its link. |
+| `--no-request-log` | off | Switch the request log off. By default passreachd writes one line per request to stderr, for example `ts=1765700000 event=request method=PUT path=/v1/pairing/{id}/hello status=200 ms=2 source=127.0.0.1`. It carries no secrets: no headers, tokens, bodies or query strings, and identifiers in the path (pairing mailboxes, vaults, blobs) appear as `{id}`. |
 | `--no-rate-limits` | off | Switch the rate limits off. Testing only, not recommended: `passreach unlock` makes it unnecessary; see [rate limits](#rate-limits). |
 | `--seed-key FILE` | none | Key file that wraps the server's signing key in the database; see [the seed key](#the-seed-key). Also read from the systemd credential `passreachd-seed-key`. |
 | `--test-control` | off | **Never use this.** It opens unauthenticated control endpoints and accepts fake client signatures. It exists for the contract tests only. |
@@ -78,7 +79,7 @@ outdated: the alpha server does verify client signatures (unless
 
 | Status | When |
 |---|---|
-| 0 | stopped with Ctrl-C |
+| 0 | stopped with Ctrl-C or SIGTERM |
 | 1 | the server could not start or failed while running, for example `passreachd: cannot start: Address already in use (os error 48)` |
 | 2 | a command-line error, including `--help` |
 

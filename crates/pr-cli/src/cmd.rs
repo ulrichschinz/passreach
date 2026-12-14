@@ -1416,8 +1416,11 @@ pub fn rm(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
 
 /// `sync`
 pub fn sync(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
-    args.allow(&[], &[])?;
+    args.allow(&["watch"], &[])?;
     ensure_unlocked(ctx)?;
+    if args.flag("watch") {
+        return sync_watch(ctx);
+    }
     let r = api(ctx.client.sync().now())?;
     say!(
         ctx,
@@ -1427,6 +1430,51 @@ pub fn sync(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
         r.new_conflicts
     );
     Ok(())
+}
+
+/// `sync --watch` (S-07): follows the server's event stream and syncs on
+/// every change until stopped (Ctrl-C). Connection errors back off from
+/// 1 s to 60 s; a lock or a server that cannot be trusted ends it.
+fn sync_watch(ctx: &mut Ctx<'_>) -> R<()> {
+    let r = api(ctx.client.sync().now())?;
+    say!(
+        ctx,
+        "Synced: {} received, {} sent, {} new conflict(s). Watching for changes (Ctrl-C ends).",
+        r.pulled,
+        r.pushed,
+        r.new_conflicts
+    );
+    let mut delay = std::time::Duration::from_secs(1);
+    loop {
+        match block_on(ctx.client.watch_once()) {
+            Ok(Some(r)) => {
+                delay = std::time::Duration::from_secs(1);
+                if r.pulled > 0 || r.new_conflicts > 0 {
+                    say!(
+                        ctx,
+                        "Changed: {} received, {} new conflict(s).",
+                        r.pulled,
+                        r.new_conflicts
+                    );
+                }
+            }
+            Ok(None) => delay = std::time::Duration::from_secs(1),
+            Err(
+                e @ (pr_client::ClientError::Locked
+                | pr_client::ClientError::ServerUntrusted { .. }
+                | pr_client::ClientError::Unsupported { .. }),
+            ) => return Err(client_err(&e)),
+            Err(e) => {
+                eprintln!(
+                    "Connection lost ({}); retrying in {} s.",
+                    client_err(&e),
+                    delay.as_secs()
+                );
+                std::thread::sleep(delay);
+                delay = (delay * 2).min(std::time::Duration::from_secs(60));
+            }
+        }
+    }
 }
 
 /// `generate --user [--email ADDRESS | --domain DOMAIN]`: a random user

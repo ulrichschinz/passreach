@@ -24,8 +24,14 @@ The alpha keeps the replicas **in memory only**:
 - **The CLI sends** each change right after `add`, `edit` or `rm`, and
   `sync` fetches and sends on request.
 - **The extension sends** pending changes when you lock or run `> sync` in
-  the popup, and fetches on unlock and on `> sync`. It does not sync in the
-  background.
+  the popup, and fetches on unlock and on `> sync`. While unlocked it also
+  **follows the server live**: when another device changes the vault, the
+  server sends a short hint and the extension fetches and checks the change
+  within about a second; open vault views update by themselves. If the
+  connection drops, it tries again after 1 s, then waits longer each time
+  (up to 60 s).
+- **`passreach sync --watch`** does the same in a terminal until you press
+  Ctrl-C (see [chapter 5](05-cli.md#sync)).
 - A change is stored on the device (signed and encrypted, as it will be
   sent) before it is reported as saved. What has not been sent when a
   process ends is sent at the next sync (ADR 0680).

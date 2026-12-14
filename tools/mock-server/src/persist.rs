@@ -15,7 +15,9 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use super::{Account, AuditEvent, Device, Domain, Invite, Pairing, Session, StoredCommit, Vault};
+use super::{
+    Account, AuditEvent, Device, Domain, Enroll, Invite, Pairing, Session, StoredCommit, Vault,
+};
 use crate::cbor::{Value, decode, encode};
 use crate::parse::{Entry, Hash, Id};
 use crate::util::Rng;
@@ -234,6 +236,13 @@ impl Domain {
                 ])
             })
             .collect();
+        // Enroll tokens are kept as `H(token)` only, like sessions: a
+        // recovery login stays usable across a restart (S-03).
+        let enrolls = self
+            .enrolls
+            .iter()
+            .map(|(hh, e)| arr(vec![b(hh), b(&e.account), u(e.expires)]))
+            .collect();
         encode(&arr(vec![
             u(SNAPSHOT_VERSION),
             b(&self.pepper),
@@ -244,6 +253,7 @@ impl Domain {
             sorted(audit),
             u(self.audit_seq),
             sorted(pairings),
+            sorted(enrolls),
         ]))
     }
 
@@ -417,6 +427,18 @@ impl Domain {
                 );
             }
         }
+        // Element 9 (enroll tokens, as hashes) is missing in older snapshots.
+        if let Some(es) = at(&root, 9) {
+            for e in get_arr(es)? {
+                d.enrolls.insert(
+                    fx(at(e, 0)?)?,
+                    Enroll {
+                        account: fx(at(e, 1)?)?,
+                        expires: ux(at(e, 2)?)?,
+                    },
+                );
+            }
+        }
         *self = d;
         Some(())
     }
@@ -468,5 +490,34 @@ mod tests {
         let mut legacy = domain();
         assert!(legacy.load_snapshot(&encode(&Value::Array(old))).is_some());
         assert!(legacy.pairings.is_empty());
+    }
+
+    /// An enroll token (stored as its hash) survives a snapshot, so a
+    /// recovery login in progress survives a server restart; a snapshot
+    /// without element 9 still loads.
+    #[test]
+    fn enroll_token_hash_survives_a_snapshot() {
+        let mut d = domain();
+        d.enrolls.insert(
+            [9; 32],
+            Enroll {
+                account: [1; 16],
+                expires: 900,
+            },
+        );
+        let snap = d.to_snapshot();
+        let mut back = domain();
+        assert!(back.load_snapshot(&snap).is_some());
+        let e = back.enrolls.get(&[9; 32]).expect("enroll kept");
+        assert_eq!(e.account, [1; 16]);
+        assert_eq!(e.expires, 900);
+        assert!(d.snapshot_round_trips());
+
+        let root = decode(&snap).expect("snapshot decodes");
+        let mut old = root.as_array().expect("array").to_vec();
+        old.truncate(9);
+        let mut legacy = domain();
+        assert!(legacy.load_snapshot(&encode(&Value::Array(old))).is_some());
+        assert!(legacy.enrolls.is_empty());
     }
 }

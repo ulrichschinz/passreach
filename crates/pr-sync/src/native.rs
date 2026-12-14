@@ -16,7 +16,7 @@ use hyper_util::client::legacy::Client;
 use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::rt::TokioExecutor;
 
-use crate::{Http, HttpReq, HttpResp, SyncError, SyncFuture};
+use crate::{ByteStream, Http, HttpReq, HttpResp, HttpStream, SyncError, SyncFuture};
 
 /// hyper client: https via rustls, plain http to loopback only.
 #[derive(Clone)]
@@ -107,7 +107,61 @@ impl HyperHttp {
     }
 }
 
+struct HyperStream(hyper::body::Incoming);
+
+impl ByteStream for HyperStream {
+    fn next(&mut self) -> SyncFuture<'_, Option<Result<Vec<u8>, SyncError>>> {
+        Box::pin(async move {
+            loop {
+                match self.0.frame().await? {
+                    Ok(f) => {
+                        if let Ok(d) = f.into_data() {
+                            return Some(Ok(d.to_vec()));
+                        }
+                    }
+                    Err(e) => return Some(Err(SyncError::Transport(e.to_string()))),
+                }
+            }
+        })
+    }
+}
+
 impl Http for HyperHttp {
+    fn stream(&self, req: HttpReq) -> SyncFuture<'_, Result<HttpStream, SyncError>> {
+        Box::pin(async move {
+            if !transport_allowed(&req.url) {
+                return Err(SyncError::Transport(
+                    "only https://, or http:// to loopback, is allowed".into(),
+                ));
+            }
+            let Some(client) = self.client.as_ref() else {
+                return Err(SyncError::Transport("TLS setup failed".into()));
+            };
+            let mut b = http::Request::builder().method(req.method).uri(&req.url);
+            for (k, v) in &req.headers {
+                b = b.header(k.as_str(), v.as_str());
+            }
+            let r = b
+                .body(Full::new(Bytes::from(req.body)))
+                .map_err(|e| SyncError::Transport(e.to_string()))?;
+            let resp = tokio::time::timeout(core::time::Duration::from_secs(30), client.request(r))
+                .await
+                .map_err(|_| SyncError::Transport("timeout".into()))?
+                .map_err(|e| tls_error(&e).map_or(SyncError::Offline, SyncError::Transport))?;
+            let status = resp.status().as_u16();
+            let server_sig = resp
+                .headers()
+                .get("passreach-server-sig")
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_owned);
+            Ok(HttpStream {
+                status,
+                server_sig,
+                body: Box::new(HyperStream(resp.into_body())),
+            })
+        })
+    }
+
     fn send(&self, req: HttpReq) -> SyncFuture<'_, Result<HttpResp, SyncError>> {
         Box::pin(async move {
             if !transport_allowed(&req.url) {
