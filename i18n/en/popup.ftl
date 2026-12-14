@@ -96,3 +96,108 @@ popup-never-confirmed = You will not be asked to save for { $host } again.
 ## Placeholder of the pre-release build, until E-00 brings the real popup.
 
 popup-skeleton-note = This is a pre-release build. Nothing is stored or protected yet.
+
+## Extension shell (E-00)
+
+popup-no-page = This tab is not a website.
+popup-fill-not-yet = This pre-release build cannot fill yet. You can copy instead.
+popup-copied-uncleared = Copied. This pre-release build does not clear the clipboard yet.
+popup-setup-needed = This device is not set up yet.
+popup-setup-action = Set up
+popup-menu-open-panel = Open in side panel
+vault-title = Vault
+vault-view-all = All
+vault-view-favorites = Favorites
+vault-view-cards = Cards
+vault-view-notes = Notes
+vault-view-trash = Trash
+vault-sort = Sort by
+vault-sort-name = Name
+vault-sort-last-used = Last used
+vault-sort-modified = Last modified
+vault-select = Select an item to see it here.
+vault-section-addresses = Addresses
+vault-section-access = Sign-in
+vault-section-passkeys = Passkeys
+vault-section-fields = More fields
+vault-section-notes = Notes
+vault-section-attachments = Attachments
+vault-section-history = History
+vault-history-entry = Version { $revision }, { $date }
+vault-conflict = This item was changed on two devices. Both versions are kept.
+vault-favorite-add = Add to favorites
+vault-favorite-remove = Remove from favorites
+vault-trashed = In the trash since { $date }.
+vault-menu-open-tab = Open in a tab
+health-title = Health
+health-score = Score { $score } out of 100
+health-checked =
+    { $count ->
+        [one] One item checked.
+       *[other] { $count } items checked.
+    }
+health-weak = Weak
+health-reused = Reused
+health-old = Old
+health-no-second-factor = Without a second factor
+health-weak-action = Change these passwords first. Use the generator for new ones.
+health-reused-action = Give each item its own password, starting with the most important.
+health-old-action = These passwords have not been changed for a long time.
+health-no-second-factor-action = Turn on a code or a passkey wherever the site offers one.
+health-none = Nothing found.
+health-more =
+    { $count ->
+        [one] and one more
+       *[other] and { $count } more
+    }
+devices-title = Devices
+devices-this = This device
+devices-last-seen = Last seen { $date }
+devices-revoked = Revoked
+devices-platform-chromium = Chromium browser
+devices-platform-firefox = Firefox browser
+devices-platform-cli = Command line
+devices-platform-android = Android
+settings-title = Settings
+settings-search = Search settings
+settings-security = Security
+settings-filling = Filling
+settings-appearance = Appearance
+settings-server = Server
+settings-data = Data
+settings-lock-after = Lock after inactivity
+settings-minutes =
+    { $count ->
+        [one] one minute
+       *[other] { $count } minutes
+    }
+settings-then = When the time is up
+settings-then-lock = Lock, quick unlock stays possible
+settings-then-password = Lock, then only the master password unlocks
+settings-clipboard = Clear the clipboard after
+settings-seconds =
+    { $count ->
+        [one] one second
+       *[other] { $count } seconds
+    }
+settings-never-save = Never ask to save on
+settings-none = None so far.
+settings-equivalent = Equivalent domains
+settings-theme = Theme
+settings-theme-system = Like the system
+settings-theme-nacht = Night
+settings-theme-papier = Paper
+settings-server-addresses = Server addresses
+settings-server-fingerprint = Server fingerprint
+settings-data-later = Import and export come in a later version.
+settings-saved = Saved.
+demo-title = Demo data
+demo-note = This pre-release build runs on built-in sample data. Nothing you enter is kept.
+demo-scenario-locked = the sample vault, locked
+demo-scenario-unlocked = the sample vault, unlocked
+demo-scenario-no-account = no account
+demo-server = The sample server
+demo-server-ok = answers as expected
+demo-server-untrusted = sends a changed history
+demo-server-other = has another fingerprint
+demo-connection = Connection

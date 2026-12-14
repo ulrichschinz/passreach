@@ -43,3 +43,11 @@ lock-passkey-cancelled = Der Passkey wurde nicht bestätigt. Du kannst es noch e
 
 lock-home-seal-label = Dein Heimsiegel
 lock-home-seal-hint = Das Heimsiegel gibt es nur auf diesem Gerät. Es ist ein Erkennungszeichen, kein Schutz.
+
+## Extension-Schale (E-00)
+
+lock-pin-wrong =
+    { $remaining ->
+        [one] Das passt nicht. Noch ein Versuch, danach geht nur noch dein Master-Passwort.
+       *[other] Das passt nicht. Noch { $remaining } Versuche.
+    }

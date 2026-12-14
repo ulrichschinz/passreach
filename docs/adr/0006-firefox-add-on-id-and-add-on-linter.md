@@ -1,6 +1,6 @@
 # 0006 — Firefox add-on ID and Mozilla's add-on linter in CI
 
-- Status: accepted
+- Status: accepted; the single manifest for both browsers is replaced by two in ADR 0600
 - Date: 2026-12-11
 - Work package: F-01
 

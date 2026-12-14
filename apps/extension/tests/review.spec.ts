@@ -31,11 +31,11 @@ for (const theme of ["nacht", "papier"]) {
     test(`popup real size ${theme} ${text}`, async ({ page, browserName }) => {
       await page.setViewportSize({ width: 1400, height: 1000 });
       await open(page, `theme=${theme}&text=${text}`);
-      const popups = page.locator(".pb-popup");
+      const popups = page.locator(".pr-popup");
       const m = await popups.evaluateAll((els) =>
         els.map((e) => {
           const r = e.getBoundingClientRect();
-          const s = e.querySelector(".pb-popup__scroll");
+          const s = e.querySelector(".pr-popup__scroll");
           return { w: r.width, h: r.height, scrollClient: s?.clientHeight ?? 0, scrollHeight: s?.scrollHeight ?? 0 };
         }),
       );
@@ -100,7 +100,10 @@ test("grid, radii, fonts, motion", async ({ page, browserName }) => {
       const cs = getComputedStyle(el);
       for (const p of props) {
         const v = parseFloat(cs[p]);
-        if (!Number.isNaN(v) && v !== 0 && v % 4 !== 0 && ![1, 2, 3].includes(v)) off.push(`${String(el.getAttribute("class")).split(" ")[0] ?? ""} ${p}=${cs[p]}`);
+        // The lock screen is centred with margin-block: auto (popup.css), an
+        // offset left over by the layout, not a spacing value.
+        const centred = el.classList.contains("pr-lock") && (p === "marginTop" || p === "marginBottom");
+        if (!centred && !Number.isNaN(v) && v !== 0 && v % 4 !== 0 && ![1, 2, 3].includes(v)) off.push(`${String(el.getAttribute("class")).split(" ")[0] ?? ""} ${p}=${cs[p]}`);
       }
     }
     const shadows = Array.from(document.querySelectorAll<HTMLElement>(".pb-sheet *"))
@@ -135,7 +138,7 @@ test("Docht flip and password colours", async ({ page, browserName }) => {
 test("the slip's live region exists before any message", async ({ page, browserName }) => {
   await open(page, "theme=nacht");
   const r = await page
-    .locator(".pb-popup .pr-slip-region")
+    .locator(".pr-popup .pr-slip-region")
     .first()
     .evaluate((e) => ({ role: e.getAttribute("role"), live: e.getAttribute("aria-live"), empty: e.textContent === "" }));
   log(`${browserName}-toast`, r);

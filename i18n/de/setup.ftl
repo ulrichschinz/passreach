@@ -83,3 +83,17 @@ device-revoke-confirm = Widerrufen
 
 # Ein Eintrag je Anzeigen, Drucken oder Exportieren (SecurityEventKind::EmergencyKitShown, ADR 0126).
 log-kit-shown = Das Notfallkit wurde angezeigt, gedruckt oder gespeichert.
+
+## Extension-Schale (E-00)
+
+device-revoke-question = War das Gerät entsperrt, als du es verloren hast?
+device-revoke-was-no = Nein, es war gesperrt
+device-revoke-was-yes = Ja
+device-revoke-was-unsure = Ich weiß es nicht
+device-revoke-name-label = Name des Geräts
+device-revoked = { $name } hat keinen Zugriff mehr auf deinen Tresor.
+device-revoked-rotate = { $name } hat keinen Zugriff mehr. Ändere als Nächstes die Passwörter deiner wichtigsten Einträge.
+setup-demo-note = Demo: Diese Vorabversion hat einen eingebauten Beispiel-Server.
+setup-demo-use = Beispiel-Einladung einsetzen
+setup-kit-account = Konto
+setup-kit-secret = Geheimer Schlüssel des Kontos

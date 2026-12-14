@@ -1,7 +1,7 @@
 {
   "name": "passreach-extension",
   "version": "0.0.0",
-  "description": "PassReach browser extension for Chromium and Firefox (skeleton).",
+  "description": "PassReach browser extension for Chromium and Firefox (pre-alpha shell on the fake client).",
   "private": true,
   "license": "MPL-2.0",
   "type": "module",
@@ -9,11 +9,13 @@
     "node": ">=22.12.0"
   },
   "scripts": {
-    "build": "vite build",
-    "watch": "vite build --watch",
+    "build": "node build/build.mjs",
+    "watch": "node build/build.mjs --no-wasm --watch",
     "lint": "eslint --max-warnings 0 .",
     "typecheck": "tsc --noEmit",
     "test": "playwright test",
+    "test:unit": "playwright test --project unit",
+    "test:ext": "playwright test --project ext-chromium --project ext-firefox",
     "test:chromium": "playwright test --project chromium",
     "test:firefox": "playwright test --project firefox"
   },

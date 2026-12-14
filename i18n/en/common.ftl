@@ -41,3 +41,9 @@ totp-label = Code
 totp-copy = Copy code
 # $seconds (number) – time left for the code.
 totp-remaining = { $seconds } s left
+
+## Extension shell (E-00)
+
+common-error = That did not work. Try again.
+common-not-yet = This pre-release build cannot do that yet.
+common-loading = Loading…

@@ -7,6 +7,7 @@ import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, devices } from "@playwright/test";
+import type { ExtOptions } from "./tests/ext/fixture";
 
 // PR_EXT_PORT lets several checkouts run the tests at once; the default is
 // the port the preview server has always used. vite.config.ts reads the same
@@ -33,7 +34,11 @@ if (process.platform === "darwin" && !existsSync(macFirefox)) {
   );
 }
 
-export default defineConfig({
+// The extension tests (tests/ext) start one browser per test with the built
+// extension loaded; Firefox's debugger port comes from the PR_EXT_PORT
+// block (PR_EXT_PORT + 1 … + 9), so at most nine workers.
+export default defineConfig<ExtOptions>({
+  workers: 6,
   testDir: "tests",
   fullyParallel: true,
   forbidOnly: true,
@@ -44,8 +49,11 @@ export default defineConfig({
     headless: true,
   },
   projects: [
-    { name: "chromium", use: { ...devices["Desktop Chrome"] } },
-    { name: "firefox", use: { ...devices["Desktop Firefox"], ...firefoxLaunch } },
+    { name: "unit", testMatch: "unit/**/*.spec.ts" },
+    { name: "chromium", testIgnore: ["ext/**", "unit/**"], use: { ...devices["Desktop Chrome"] } },
+    { name: "firefox", testIgnore: ["ext/**", "unit/**"], use: { ...devices["Desktop Firefox"], ...firefoxLaunch } },
+    { name: "ext-chromium", testMatch: "ext/**/*.spec.ts", use: { extBrowser: "chromium" } },
+    { name: "ext-firefox", testMatch: "ext/**/*.spec.ts", use: { extBrowser: "firefox" } },
   ],
   // Serves the already built dist/ directory; `just ext-test` builds first.
   webServer: {

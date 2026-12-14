@@ -26,6 +26,12 @@ interface FieldProps {
   /** Start revealed / with the large display open (pattern book). */
   initiallyRevealed?: boolean;
   initiallyLarge?: boolean;
+  /**
+   * A secret the owner fetches only on demand (E-00): `value` is ignored
+   * until Show, Copy or the large display asks for it; until then the field
+   * holds nothing but the mask.
+   */
+  load?: () => Promise<string | undefined>;
 }
 
 /**
@@ -34,9 +40,23 @@ interface FieldProps {
  * large display shows the secret, so opening it reveals the field and
  * hiding the field closes it: the eye button always tells the truth.
  */
-export function Field({ label, value, secret = false, mono = secret, onCopy, actionsVisible = false, initiallyRevealed = false, initiallyLarge = false }: FieldProps) {
+export function Field({ label, value: given, secret = false, mono = secret, onCopy, actionsVisible = false, initiallyRevealed = false, initiallyLarge = false, load }: FieldProps) {
   const t = useText();
   const labelId = useId();
+  const [loaded, setLoaded] = useState<string | undefined>(undefined);
+  const value = load === undefined ? given : (loaded ?? "");
+  /** Runs `then` with the value, fetching it first if it is loaded on demand. */
+  const withValue = (then: (v: string) => void) => {
+    if (load === undefined || loaded !== undefined) {
+      then(value);
+      return;
+    }
+    void load().then((v) => {
+      if (v === undefined) return;
+      setLoaded(v);
+      then(v);
+    });
+  };
   const [revealed, setRevealed] = useState(initiallyRevealed || initiallyLarge);
   const [large, setLarge] = useState(initiallyLarge);
   const [copied, setCopied] = useState(false);
@@ -80,8 +100,10 @@ export function Field({ label, value, secret = false, mono = secret, onCopy, act
             icon={copied ? "check" : "copy"}
             iconOnly={!copied}
             onClick={() => {
-              onCopy(value);
-              setCopied(true);
+              withValue((v) => {
+                onCopy(v);
+                setCopied(true);
+              });
             }}
           >
             {copied ? t("field-copied") : t("field-copy")}
@@ -94,8 +116,13 @@ export function Field({ label, value, secret = false, mono = secret, onCopy, act
             iconOnly
             aria-pressed={revealed ? "true" : "false"}
             onClick={() => {
-              if (revealed) setLarge(false);
-              setRevealed(!revealed);
+              if (revealed) {
+                setLarge(false);
+                setRevealed(false);
+              } else
+                withValue(() => {
+                  setRevealed(true);
+                });
             }}
           >
             {revealed ? t("field-hide") : t("field-show")}
@@ -108,8 +135,12 @@ export function Field({ label, value, secret = false, mono = secret, onCopy, act
             iconOnly
             aria-pressed={large ? "true" : "false"}
             onClick={() => {
-              if (!large) setRevealed(true);
-              setLarge(!large);
+              if (large) setLarge(false);
+              else
+                withValue(() => {
+                  setRevealed(true);
+                  setLarge(true);
+                });
             }}
           >
             {t("field-large")}

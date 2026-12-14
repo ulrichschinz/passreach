@@ -21,7 +21,7 @@ async function open(page: Page, query: string) {
 
 /** The popup specimen whose caption contains `caption`. */
 function popupBy(page: Page, caption: string): Locator {
-  return page.locator(".pb-spec").filter({ has: page.locator(".pb-spec__caption", { hasText: caption }) }).locator(".pb-popup");
+  return page.locator(".pb-spec").filter({ has: page.locator(".pb-spec__caption", { hasText: caption }) }).locator(".pr-popup");
 }
 
 /** Text without Fluent's bidi isolation marks. */
@@ -35,7 +35,7 @@ async function expectText(l: Locator, s: string | RegExp) {
 
 /** The first popup with the selection on its related entry ("Example Shop"). */
 async function onRelated(page: Page): Promise<Locator> {
-  const popup = page.locator(".pb-popup").first();
+  const popup = page.locator(".pr-popup").first();
   await popup.getByRole("combobox").focus();
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("ArrowDown");
@@ -59,7 +59,7 @@ test.describe("N1: a hostname cannot lie", () => {
 
   test("a readable IDN marks the whole readable label and the A-label by character", async ({ page }) => {
     await open(page, "theme=nacht");
-    const row = page.locator(".pb-popup").first().locator(".pr-entry", { hasText: "Bücherstube" });
+    const row = page.locator(".pr-popup").first().locator(".pr-entry", { hasText: "Bücherstube" });
     const saved = row.locator(".pr-hostname--idn");
     await expect(saved.locator("[aria-hidden=true] > .pr-hostname__label mark").first()).toHaveText("bücher");
     await expect(saved.locator(".pr-hostname__alabel mark").first()).toHaveText(/xn--bcher-kva|bcher-kva/);
@@ -85,7 +85,7 @@ test.describe("N2: long labels break, never clip, never scroll sideways", () => 
         const faults = await popup.evaluate((p) => {
           const out: string[] = [];
           const box = p.getBoundingClientRect();
-          for (const s of Array.from(p.querySelectorAll<HTMLElement>(".pb-popup__scroll"))) {
+          for (const s of Array.from(p.querySelectorAll<HTMLElement>(".pr-popup__scroll"))) {
             if (s.scrollWidth > s.clientWidth + 1) out.push(`scrolls sideways: ${String(s.scrollWidth)} > ${String(s.clientWidth)}`);
           }
           const menu = p.querySelector(".pr-menu")?.getBoundingClientRect();
@@ -96,7 +96,7 @@ test.describe("N2: long labels break, never clip, never scroll sideways", () => 
             const line = host?.parentElement?.getBoundingClientRect();
             if (r.right > box.right + 1 || (line !== undefined && r.right > line.right + 1)) out.push(`runs out: ${label.textContent}`);
             if (label.scrollWidth > label.clientWidth + 1) out.push(`clipped: ${label.textContent}`);
-            if (menu !== undefined && label.closest(".pb-popup__head") !== null && r.right > menu.left + 1 && r.bottom > menu.top && r.top < menu.bottom) {
+            if (menu !== undefined && label.closest(".pr-popup__head") !== null && r.right > menu.left + 1 && r.bottom > menu.top && r.top < menu.bottom) {
               out.push(`under the menu: ${label.textContent}`);
             }
           }
@@ -106,7 +106,7 @@ test.describe("N2: long labels break, never clip, never scroll sideways", () => 
       }
       // The 59-character label does not fit a line of its own: it breaks
       // inside and its continuation carries the brass bar.
-      const long = popupBy(page, "Label mit 59 Zeichen").locator(".pb-confirm .pr-hostname__label", { hasText: "grundstuecks" }).first();
+      const long = popupBy(page, "Label mit 59 Zeichen").locator(".pr-confirm .pr-hostname__label", { hasText: "grundstuecks" }).first();
       const m = await long.evaluate((l) => {
         const cs = getComputedStyle(l);
         const lh = parseFloat(cs.lineHeight);
@@ -148,7 +148,7 @@ test.describe("N2: long labels break, never clip, never scroll sideways", () => 
   test("a label that fits on its own line breaks before its dot, not inside", async ({ page }) => {
     await page.setViewportSize({ width: 1400, height: 1000 });
     await open(page, "theme=nacht&text=200");
-    const label = page.locator(".pb-popup").first().locator(".pb-popup__head .pr-hostname__label", { hasText: "example" }).first();
+    const label = page.locator(".pr-popup").first().locator(".pr-popup__head .pr-hostname__label", { hasText: "example" }).first();
     const m = await label.evaluate((l) => {
       const cs = getComputedStyle(l);
       const lh = parseFloat(cs.lineHeight);
@@ -207,12 +207,12 @@ test.describe("N3: no answer to a confirmation without seeing it", () => {
 
   test("Kein Bezug: Enter still answers Abbrechen at once; Trotzdem füllen waits for the guard", async ({ page }) => {
     await open(page, "theme=papier");
-    const popup = page.locator(".pb-popup").first();
+    const popup = page.locator(".pr-popup").first();
     await popup.getByRole("combobox").focus();
     for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowDown");
     await page.keyboard.press("Enter");
     await page.keyboard.press("Enter");
-    await expect(popup.locator(".pb-confirm")).toHaveCount(0);
+    await expect(popup.locator(".pr-confirm")).toHaveCount(0);
     await expect(popup.getByRole("combobox")).toBeFocused();
     await page.keyboard.press("Enter");
     await popup.getByRole("button", { name: "Trotzdem füllen" }).focus();
@@ -227,12 +227,12 @@ test.describe("N3: no answer to a confirmation without seeing it", () => {
     await page.keyboard.press("Enter");
     await expect(popup.getByRole("button", { name: "Füllen", exact: true })).toBeFocused();
     const seen = await popup.evaluate((p) => {
-      const area = p.querySelector<HTMLElement>(".pb-popup__scroll");
-      const reach = p.querySelector<HTMLElement>(".pb-popup__reach");
+      const area = p.querySelector<HTMLElement>(".pr-popup__scroll");
+      const reach = p.querySelector<HTMLElement>(".pr-popup__reach");
       if (area === null || reach === null) return ["no scroll area"];
       const a = area.getBoundingClientRect();
       const top = a.top + reach.offsetHeight;
-      return Array.from(p.querySelectorAll<HTMLElement>(".pb-confirm__hosts dd")).map((dd) => {
+      return Array.from(p.querySelectorAll<HTMLElement>(".pr-confirm__hosts dd")).map((dd) => {
         const r = dd.getBoundingClientRect();
         return r.top >= top - 1 && r.bottom <= a.bottom + 1 ? "in view" : "hidden";
       });
@@ -247,23 +247,23 @@ test.describe("N3: no answer to a confirmation without seeing it", () => {
     const popup = popupBy(page, "Speichern-Abfrage");
     await popup.getByRole("combobox").focus();
     await page.keyboard.press("Enter");
-    await expect(popup.locator(".pb-prompt")).toHaveCount(1);
+    await expect(popup.locator(".pr-prompt")).toHaveCount(1);
     await popup.getByRole("button", { name: "Speichern", exact: true }).click();
-    await expect(popup.locator(".pb-prompt")).toHaveCount(1);
+    await expect(popup.locator(".pr-prompt")).toHaveCount(1);
     await page.clock.runFor(motion.guard);
     await popup.getByRole("combobox").focus();
     await page.keyboard.down("Enter");
     await page.keyboard.down("Enter"); // a repeat after the first answer changes nothing
     await page.keyboard.up("Enter");
     await expectText(popup.locator(".pr-slip-region"), "Eintrag gespeichert.");
-    await expect(popup.locator(".pb-prompt")).toHaveCount(0);
+    await expect(popup.locator(".pr-prompt")).toHaveCount(0);
   });
 });
 
 test.describe("N4: the pointer fills in two clicks", () => {
   test("a click on a Treffer row fills and leaves the focus in the line", async ({ page }) => {
     await open(page, "theme=nacht");
-    const popup = page.locator(".pb-popup").first();
+    const popup = page.locator(".pr-popup").first();
     await popup.getByRole("combobox").focus();
     await popup.locator(".pr-entry", { hasText: "Example — Arbeit" }).click();
     await expectText(popup.locator(".pr-slip-region"), "Example — Arbeit wird gefüllt.");
@@ -272,7 +272,7 @@ test.describe("N4: the pointer fills in two clicks", () => {
 
   test("a click on a Verwandt row opens the confirmation; a double click never fills", async ({ page }) => {
     await open(page, "theme=nacht");
-    const popup = page.locator(".pb-popup").first();
+    const popup = page.locator(".pr-popup").first();
     await popup.locator(".pr-entry", { hasText: "Example Shop" }).dblclick();
     await expect(popup.getByRole("dialog")).toBeVisible();
     // Whatever the second click landed on, nothing was filled.
@@ -284,7 +284,7 @@ test.describe("N4: the pointer fills in two clicks", () => {
 
   test("a quick click on Füllen right after opening is ignored", async ({ page }) => {
     await open(page, "theme=nacht");
-    const popup = page.locator(".pb-popup").first();
+    const popup = page.locator(".pr-popup").first();
     await popup.locator(".pr-entry", { hasText: "Example Shop" }).click();
     await popup.getByRole("button", { name: "Füllen", exact: true }).click();
     await expect(popup.locator(".pr-slip-region")).toHaveText("");
@@ -292,7 +292,7 @@ test.describe("N4: the pointer fills in two clicks", () => {
 
   test("a press begun right after opening and released after the guard is ignored (round 4, m1)", async ({ page }) => {
     await open(page, "theme=nacht");
-    const popup = page.locator(".pb-popup").first();
+    const popup = page.locator(".pr-popup").first();
     await popup.locator(".pr-entry", { hasText: "Example Shop" }).click();
     const fill = popup.getByRole("button", { name: "Füllen", exact: true });
     await fill.hover();
@@ -322,7 +322,7 @@ test.describe("N4: the pointer fills in two clicks", () => {
 
   test("a click on a command row runs it", async ({ page }) => {
     await open(page, "theme=nacht");
-    const popup = page.locator(".pb-popup").first();
+    const popup = page.locator(".pr-popup").first();
     await popup.getByRole("combobox").fill("> sp");
     await popup.locator(".pr-entry", { hasText: "sperren" }).click();
     await expect(popup.getByLabel("Master-Passwort")).toBeFocused();
@@ -349,7 +349,7 @@ test.describe("N5: screen readers hear both hosts when a confirmation opens", ()
 
   test("the hostname is one spoken string, not label by label", async ({ page }) => {
     await open(page, "theme=nacht");
-    const popup = page.locator(".pb-popup").first();
+    const popup = page.locator(".pr-popup").first();
     await expect(popup.locator(".pr-entry", { hasText: "Example Shop" })).toHaveAccessibleName(/shop\.example\.com/);
   });
 });
@@ -378,7 +378,7 @@ test.describe("minors", () => {
 
   test("m2: copying from an IDN entry of another site names it readable and as A-label, with the clear time", async ({ page }) => {
     await open(page, "theme=nacht");
-    const popup = page.locator(".pb-popup").first();
+    const popup = page.locator(".pr-popup").first();
     await popup.getByRole("combobox").focus();
     for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowDown");
     await page.keyboard.press("Alt+KeyP");
@@ -407,16 +407,16 @@ test.describe("minors", () => {
     await page.waitForTimeout(motion.guard);
     await save.getByRole("button", { name: "Nie für diese Seite" }).click();
     await expectText(save.locator(".pr-slip-region"), "Für login.example.com wird nicht mehr nach dem Speichern gefragt.");
-    await expect(save.locator(".pb-prompt")).toHaveCount(0);
+    await expect(save.locator(".pr-prompt")).toHaveCount(0);
     const update = popupBy(page, "Aktualisieren-Abfrage");
     await update.getByRole("button", { name: "Nicht jetzt" }).click();
-    await expect(update.locator(".pb-prompt")).toHaveCount(0);
+    await expect(update.locator(".pr-prompt")).toHaveCount(0);
     await expect(update.locator(".pr-slip-region")).toHaveText("");
   });
 
   test("m7: opening the menu with a click focuses Sperren at once, in every browser", async ({ page }) => {
     await open(page, "theme=nacht");
-    const popup = page.locator(".pb-popup").first();
+    const popup = page.locator(".pr-popup").first();
     await popup.getByRole("button", { name: "Menü" }).click();
     // No polling: the focus is there when the click returns.
     expect(await page.evaluate(() => document.activeElement?.textContent.trim())).toBe("Sperren");

@@ -41,3 +41,9 @@ totp-label = Code
 totp-copy = Code kopieren
 # $seconds (Zahl) – Restzeit des Codes.
 totp-remaining = noch { $seconds } s
+
+## Extension-Schale (E-00)
+
+common-error = Das hat nicht geklappt. Versuche es noch einmal.
+common-not-yet = Das kann diese Vorabversion noch nicht.
+common-loading = Wird geladen …

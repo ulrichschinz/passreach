@@ -1,29 +1,30 @@
 // SPDX-FileCopyrightText: PassReach contributors
 // SPDX-License-Identifier: MPL-2.0
 
+// The built pages served over HTTP, outside the extension: they have no
+// background to talk to and must say so calmly, in the browser's language,
+// from the texts bundled at build time. The pages inside the extension are
+// tested in tests/ext/.
+
 import { expect, test } from "@playwright/test";
 
-test("the built popup renders its heading", async ({ page }) => {
-  await page.goto("/popup.html");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("PassReach");
-});
-
-// The texts come from i18n/*.ftl, bundled by Vite; no request may load them.
 for (const [locale, lang, text] of [
-  ["de-DE", "de", "Das ist eine Vorabversion. Noch wird nichts gespeichert oder geschützt."],
-  ["en-US", "en", "This is a pre-release build. Nothing is stored or protected yet."],
-  ["fr-FR", "en", "This is a pre-release build. Nothing is stored or protected yet."],
+  ["de-DE", "de", "Das hat nicht geklappt. Versuche es noch einmal."],
+  ["en-US", "en", "That did not work. Try again."],
+  ["fr-FR", "en", "That did not work. Try again."],
 ] as const) {
   test.describe(`browser language ${locale}`, () => {
     test.use({ locale });
 
-    test(`the popup speaks ${lang} from the bundled texts`, async ({ page }) => {
-      const requests: string[] = [];
-      page.on("request", (r) => requests.push(r.url()));
-      await page.goto("/popup.html");
-      await expect(page.locator("html")).toHaveAttribute("lang", lang);
-      await expect(page.locator("main p")).toHaveText(text);
-      expect(requests.filter((u) => u.endsWith(".ftl"))).toEqual([]);
-    });
+    for (const page of ["popup", "vault"] as const) {
+      test(`the ${page} page speaks ${lang} from the bundled texts`, async ({ page: p }) => {
+        const requests: string[] = [];
+        p.on("request", (r) => requests.push(r.url()));
+        await p.goto(`/${page}.html`);
+        await expect(p.locator("html")).toHaveAttribute("lang", lang);
+        await expect(p.getByRole("status")).toHaveText(text);
+        expect(requests.filter((u) => u.endsWith(".ftl"))).toEqual([]);
+      });
+    }
   });
 }
