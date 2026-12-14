@@ -16,7 +16,7 @@
 
 use std::sync::Arc;
 
-use pr_account::{AccountSecretKey, ChainState, Composite, DeviceKeys, Password, base32_decode};
+use pr_account::{AccountSecretKey, ChainState, Composite, DeviceKeys, base32_decode};
 use pr_crypto::labels::{PAIRING_ID, PAIRING_MAC, SAS, SEAL_PAIRING};
 use pr_crypto::{KemPublicKey, SymmetricKey};
 use pr_format::{
@@ -433,8 +433,13 @@ impl RealClient {
         let AccessProof::Password(pw) = proof else {
             return Err(ClientError::invalid("proof", InvalidReason::NotAllowed));
         };
+        let (salt, kdf) = self.with_account(|a| {
+            pr_account::check_pw_envelope(&a.chain, &a.pw_envelope).map_err(internal)?;
+            let kdf = pr_account::envelope_kdf(&a.pw_envelope).map_err(internal)?;
+            Ok((a.pw_envelope.salt, kdf))
+        })?;
+        let pw = super::derive_password(self.platform(), &pw, salt, &kdf).await?;
         self.with_account(|a| {
-            let pw = Password::from_nfkc(pw.expose().to_owned());
             pr_account::open_pw_envelope(&a.chain, &a.pw_envelope, &pw, &a.ask)
                 .map(|_| ())
                 .map_err(|e| match e {
