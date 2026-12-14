@@ -4,7 +4,7 @@
 //! Namespaces the sprint version of the real client does not offer yet:
 //! every call fails with `Unsupported` (generated from `api.rs`).
 
-#![allow(unused_variables)]
+#![allow(unused_variables, reason = "generated stubs ignore their arguments")]
 
 use super::{RealClient, unsup};
 use crate::*;
