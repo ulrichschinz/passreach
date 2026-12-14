@@ -29,7 +29,7 @@ struct RealSigner {
 }
 
 impl RealSigner {
-    fn new() -> Arc<dyn ResponseSigner> {
+    fn arc() -> Arc<dyn ResponseSigner> {
         let key = pr_crypto::SigningKey::generate().unwrap();
         let public = key.verifying_key().as_bytes().to_vec();
         Arc::new(RealSigner { key, public })
@@ -58,9 +58,11 @@ fn device(name: &str) -> DeviceInfo {
 }
 
 async fn server() -> (MockServer, String) {
-    let mut cfg = Config::default();
-    cfg.listen = "127.0.0.1:0".parse().unwrap();
-    cfg.signer = Some(RealSigner::new());
+    let cfg = Config {
+        listen: "127.0.0.1:0".parse().unwrap(),
+        signer: Some(RealSigner::arc()),
+        ..Config::default()
+    };
     let mock = MockServer::start(cfg).await.unwrap();
     let token = mock.add_invite(None);
     let link = invite_link(&mock.base_url(), &mock.server_id(), &token);

@@ -357,6 +357,10 @@ fn recovery_code_status_and_usage() {
     let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
     let out = run(&fake, "recovery-code").unwrap();
     assert!(out.contains("recovery code"), "{out}");
-    assert!(run(&fake, "recovery-code bogus").unwrap_err().contains("usage"));
+    assert!(
+        run(&fake, "recovery-code bogus")
+            .unwrap_err()
+            .contains("usage")
+    );
     assert!(run(&fake, "recover").unwrap_err().contains("unlocked"));
 }
