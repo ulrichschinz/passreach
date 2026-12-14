@@ -1,0 +1,241 @@
+# 9. Fehlerbehebung
+
+Dieses Kapitel listet die Meldungen, die Server, CLI und Erweiterung der
+Alpha zeigen können, mit Ursache und Abhilfe. Die Texte stammen aus dem Code
+und aus dem Meldungskatalog in [`i18n/de/`](../../../i18n/de/) (englisch:
+[`i18n/en/`](../../../i18n/en/)). Wo eine Meldung einen Wert enthält, steht
+er in spitzen Klammern, zum Beispiel `<host>`.
+
+Server und CLI sprechen in der Alpha Englisch; ihre Meldungen stehen hier
+unverändert. Nur die Meldungen aus dem Client-Kern erscheinen bei deutscher
+Spracheinstellung auf Deutsch (siehe
+[Meldungen des Client-Kerns](#meldungen-des-client-kerns-cli-und-erweiterung)).
+Die Erweiterung zeigt ihre Texte auf Deutsch, wenn dein Browser auf Deutsch
+eingestellt ist.
+
+## Mehr Einzelheiten bekommen
+
+- **CLI:** Setze `PASSREACH_DEBUG=1`. Fehler aus dem Client-Kern geben dann
+  zusätzlich eine Zeile für Entwickler aus, zum Beispiel:
+
+  ```
+  $ PASSREACH_DEBUG=1 passreach sync
+  Master password:
+  debug: Server { code: "RateLimited" }
+  error: The server reported an error. [Server]
+  ```
+
+  Mit deutscher Spracheinstellung lautet die letzte Zeile
+  `error: Der Server hat einen Fehler gemeldet. [Server]`. Die Zeile `debug:`
+  enthält keine Geheimnisse.
+- Fehler aus dem Client-Kern enden mit einem **Code in eckigen Klammern**,
+  etwa `[WrongPassword]`. Hat der Katalog keinen Text für einen Fehler, gibt
+  die CLI nur den Code aus, manchmal mit Einzelheiten:
+  `error: InviteUsed`, `error: InvalidInput: kit (Malformed)`.
+- **Sprache:** Kern-Meldungen folgen `--lang` oder deiner Spracheinstellung.
+  Siehst du `That does not match.` statt `Das passt nicht.`, ist deine
+  Spracheinstellung nicht Deutsch; füge `--lang de` hinzu.
+- Im Terminal können Zahlen in Kern-Meldungen zwischen unsichtbaren
+  Richtungszeichen stehen (`⁨8⁩`). Das ist eine Nebenwirkung der
+  Meldungsbibliothek und harmlos.
+
+## Häufige Probleme
+
+| Symptom | Ursache | Abhilfe |
+|---|---|---|
+| Jeder CLI-Befehl scheitert mit `cannot load the stored account (is the server running?): Offline` | `passreachd` läuft nicht oder auf einem anderen Port als dem in deinem Konto | den Server mit demselben `--data` und Port starten wie beim Anlegen des Kontos |
+| Nach ein paar CLI-Befehlen: `Der Server hat einen Fehler gemeldet. [Server]` (englisch `The server reported an error. [Server]`); mit `PASSREACH_DEBUG=1`: `RateLimited` | jeder einzelne Befehl meldet sich an; die Anmeldegrenze des Servers (10 Anmeldeanfragen pro Minute, etwa fünf Befehle) ist erreicht | den Server mit `--no-rate-limits` starten (nur für lokale Tests) oder `passreach shell` benutzen; sonst warten: die Sperre dauert 60 s und verdoppelt sich bei wiederholten Treffern, bis 15 Minuten |
+| Die Erweiterung will nach einem Neustart des Browsers neu eingerichtet werden | die Alpha-Erweiterung hält das Konto nur im Arbeitsspeicher | mit dem Kit-Link neu anmelden ([Kapitel 6](06-extension.md#anmelden)) |
+| In der CLI geänderte Einträge erscheinen nicht in der Erweiterung | die Erweiterung synchronisiert nicht im Hintergrund | `> sync` ins Popup tippen, oder sperren und entsperren |
+| In der Erweiterung geänderte Einträge fehlen auf anderen Geräten | die Erweiterung sendet Änderungen nur bei `> sync` oder beim Sperren | `> sync` im Popup |
+| Strg+Umschalt+L tut nichts | das Kürzel ist vom Browser oder einer anderen Erweiterung belegt | eine andere Taste festlegen ([Kapitel 6](06-extension.md#tastenkürzel)) |
+| Die Eingabetaste im Popup füllt nicht | der Eintrag ist kein Treffer für die Seite (siehe [Füllregeln der Alpha](06-extension.md#die-füllregeln-der-alpha)), oder das Formular steckt in einem iframe | die Adresse des Eintrags prüfen; **Trotzdem füllen** nur, wenn du sicher bist; bei iframe-Formularen stattdessen kopieren |
+| In deinem Home-Verzeichnis ist ein neues Datenverzeichnis aufgetaucht | jeder `passreach`-Befehl ohne `--data-dir` öffnet `~/.passreach` und legt es an | immer dasselbe `--data-dir` angeben oder `PASSREACH_DIR` setzen |
+| `passreach login` mit deinem Account Secret Key scheitert mit `InvalidInput: kit (Malformed)` | die Alpha braucht den vollständigen Kit-Link | die Zeile einfügen, die mit `passreach:kit?` beginnt |
+
+## Server (`passreachd`)
+
+| Meldung | Ursache | Abhilfe |
+|---|---|---|
+| `usage: passreachd --data DIR [--port N] [--listen ADDR] [--new-invite] [--no-rate-limits] [--test-control]` | `--help` wurde angegeben | (Exit-Status 2 ist Absicht) |
+| `--data is required` | kein Datenverzeichnis angegeben | `--data DIR` ergänzen |
+| `unknown argument <arg>` | eine vertippte oder unbekannte Option | die Optionen in [Kapitel 3](03-server.md#optionen) prüfen |
+| `<option> needs a value` | `--data`, `--port` oder `--listen` am Ende ohne Wert | den Wert angeben |
+| `--port: invalid digit found in string`, `--port: number too large to fit in target type` | der Port ist keine Zahl von 1 bis 65535 | einen gültigen Port angeben |
+| `--listen: invalid socket address syntax` | die Adresse hat nicht die Form `IP:port` | zum Beispiel `127.0.0.1:8787` oder `[::1]:8787` |
+| `--listen <addr>: the alpha listens on loopback only (no TLS, client signatures not yet verified)` | eine Adresse außerhalb von Loopback, etwa `0.0.0.0` | `127.0.0.1` oder `::1` verwenden; die Alpha darf keinem Netz ausgesetzt werden |
+| `passreachd: cannot start: Address already in use (os error 48)` (unter Linux mit anderer Nummer) | ein anderes Programm oder ein anderer `passreachd` belegt den Port | ihn beenden oder `--port` verwenden |
+| `passreachd: <dir>: <reason>` oder `passreachd: sqlite: <reason>` | das Datenverzeichnis lässt sich nicht anlegen oder die Datenbank nicht öffnen | Pfad und Rechte prüfen; prüfen, dass kein zweiter Server dasselbe Verzeichnis nutzt |
+| `passreachd: stored server key has the wrong length`, `passreachd: server key: …` | die Datenbank ist beschädigt oder stammt aus einer inkompatiblen Version | eine Sicherung zurückspielen |
+| `passreachd: cannot persist state: <reason>` | das Schreiben des Zustands nach SQLite ist gescheitert (Festplatte voll, Rechte) | Platz schaffen, Rechte prüfen; die letzte Änderung ist eventuell nicht gespeichert |
+| `passreachd: signing failed: …` | der Server konnte eine Antwort nicht signieren; Clients lehnen sie ab | neu starten; melden, wenn es wieder passiert |
+| `passreachd: the OS random generator failed; stopping` | das Betriebssystem liefert keinen Zufall | der Server bricht absichtlich ab; das System prüfen |
+| `WARNING    --test-control: /mock/* control endpoints are open; contract tests only, never real data` | mit `--test-control` gestartet | beenden und ohne diese Option starten |
+
+## CLI: Start und Argumente
+
+| Meldung | Ursache | Abhilfe |
+|---|---|---|
+| `error: unknown command "<x>"; see `passreach help`` | vertippter Befehl | `passreach help` |
+| `error: unknown option --<x>` | der Befehl kennt diese Option nicht | den Befehl in [Kapitel 5](05-cli.md) nachschlagen |
+| `error: option --<x> does not apply here` | eine gültige Option eines anderen Befehls | entfernen |
+| `error: option --<x> needs a value` | eine Option mit Wert am Ende der Zeile | den Wert angeben |
+| `error: option --<x> takes no value` | `--flag=value` bei einer Option ohne Wert | `=value` weglassen |
+| `error: --length: not a number: <x>` | `--length` ist keine Zahl | eine Zahl von 8 bis 128 angeben |
+| `error: InvalidInput: length (OutOfRange)` | `--length` unter 8 oder über 128 | 8 bis 128 |
+| `error: --seed: not a number: <x>` | `--seed` (Demo-Backend) ist keine Zahl | eine Zahl angeben |
+| `error: usage: passreach <command> …` | ein nötiges Argument fehlt (Name des Eintrags, Suchbegriffe) | ergänzen |
+| `error: cannot create data dir <dir>: <reason>` | das Datenverzeichnis lässt sich nicht anlegen | Pfad und Rechte prüfen |
+| `error: cannot open the local store in <dir>: …` | `client.sqlite3` lässt sich nicht öffnen | Rechte prüfen; vielleicht hält ein anderes Programm die Datei |
+| `error: cannot load the stored account (is the server running?): Offline` | der Server ist nicht erreichbar | den Server starten |
+| `error: cannot load the stored account (is the server running?): <other>` | das gespeicherte Konto ließ sich nicht laden | mit `PASSREACH_DEBUG=1` ausführen; bei Testdaten mit einem neuen Datenverzeichnis neu anfangen |
+| `error: input/output error: no input` | die Eingabe endete, wo ein Passwort oder eine Antwort erwartet wurde | eintippen oder über die Standardeingabe liefern |
+| `error: input/output error: the two entries do not match` | das wiederholte Passwort ist anders | erneut eingeben |
+| `this build has no fake backend (feature `fake`)` | `--fake` in einem Build ohne das Demo-Feature | einen normalen Build verwenden |
+
+## CLI: Konto und Entsperren
+
+| Meldung | Ursache | Abhilfe |
+|---|---|---|
+| `error: no account on this device: run `passreach init` or `passreach login` first` | das Datenverzeichnis enthält kein Konto | `--data-dir` prüfen; ein Konto anlegen oder beitreten |
+| `Wrong password, try again.` | falsches Master-Passwort (Versuch 1 und 2) | erneut eingeben |
+| `error: Das passt nicht. [WrongPassword]` (englisch `That does not match.`) | falsches Master-Passwort beim dritten Versuch oder bei `login` | Passwort und Tastaturbelegung prüfen |
+| `error: unlock failed` | drei falsche Versuche | den Befehl erneut ausführen |
+| `error: PassReach accounts are created with an invitation link from your server (passreach:invite?u=…&f=…&t=…), not a plain URL. Ask your server admin for one (`passreach-admin invite`).` | `init` hat eine `http(s)://`-Adresse bekommen | den Einladungslink verwenden; in der Alpha kommt er von `passreachd --new-invite` (`passreach-admin invite` ist geplant) |
+| `error: Mit diesem Link kann PassReach nichts anfangen. Kopiere ihn noch einmal vollständig. [InviteInvalid]` | der Link ist beschädigt, unvollständig oder dem Server unbekannt | den ganzen Link kopieren, in einfachen Anführungszeichen |
+| `error: InviteUsed` | die Einladung wurde schon für ein Konto benutzt | um eine neue Einladung bitten (`passreachd --new-invite`) |
+| `error: aborted: fingerprint not confirmed` | du hast auf „Does it match?“ nicht mit `y` geantwortet | den Fingerabdruck vergleichen; passt er nicht, nicht weitermachen und der Person Bescheid sagen, die den Server betreibt |
+| `error: Das Master-Passwort braucht mindestens 8 Zeichen. [PasswordTooShort]` | Master-Passwort kürzer als 8 Zeichen | ein längeres wählen ([Kapitel 8](08-security-guide.md#ein-gutes-master-passwort)) |
+| `error: AccountExists` | `init` oder `login` in einem Datenverzeichnis, das schon ein Konto hat | ein anderes `--data-dir` verwenden |
+| `error: InvalidInput: kit (Malformed)` | `login` hat etwas anderes als einen vollständigen Kit-Link bekommen | die ganze Zeile `passreach:kit?…` einfügen |
+| `Kit not confirmed; `passreach status` keeps working, confirm later.` | die Eingabe endete, bevor du `saved` getippt hast | das Konto besteht; sicherstellen, dass du das Kit aufbewahrt hast |
+| `(no invitation given; using the fake server's demo invitation)` | `init` ohne Link | deinen Einladungslink angeben |
+
+## CLI: Einträge und Zwischenablage
+
+| Meldung | Ursache | Abhilfe |
+|---|---|---|
+| `error: no item matches "<x>"` | kein Eintrag hat diesen Namen, diesen ID-Anfang oder ist der einzige Suchtreffer | `passreach ls` oder `search` |
+| `error: "<x>" matches several items; use the id:` mit einer Liste | Name oder Suche sind mehrdeutig | die 8-stellige ID aus der Liste verwenden |
+| `error: nothing to change; see `passreach help`` | `edit` ohne Option zum Ändern | zum Beispiel `--username` ergänzen |
+| `error: aborted` | du hast `rm --forever` nicht bestätigt | mit `y` antworten oder `--yes` ergänzen |
+| `error: the item has no field "<label>"` | `copy --field` mit unbekannter Beschriftung | `passreach get <item>` zeigt die Beschriftungen |
+| `error: the item has no password field; use --field <label>` | `copy` bei einem Eintrag ohne Passwort | mit `--field` ein Feld nennen |
+| `error: cannot copy a linked field` | das Feld verweist auf ein anderes Feld | das ursprüngliche Feld kopieren |
+| `error: input/output error: no clipboard tool found (pbcopy, wl-copy or xclip)` | Linux ohne `wl-copy` oder `xclip` | eines davon installieren |
+| `error: input/output error: the clipboard tool failed` | das Werkzeug für die Zwischenablage meldete einen Fehler | die Display-Sitzung prüfen (`WAYLAND_DISPLAY`, `DISPLAY`) |
+| `warning: the change could not be synced yet and is lost when this process ends: <error>` | `add`, `edit` oder `rm` hat lokal geklappt, aber die Synchronisation nicht (Exit-Status 1) | die Ursache beheben (Server, Ratenbegrenzung) und die Änderung wiederholen |
+
+## CLI: Shell
+
+| Meldung | Ursache | Abhilfe |
+|---|---|---|
+| `error: unterminated quote` | ein öffnendes Anführungszeichen ohne schließendes | das Anführungszeichen schließen |
+| `error: already in the shell` | `shell` innerhalb der Shell getippt | nichts zu tun |
+
+## Meldungen des Client-Kerns (CLI und Erweiterung)
+
+Diese Meldungen kommen aus dem Client-Kern. In der CLI erscheinen sie als
+`error: <Text> [<Code>]`, in der Erweiterung als Text allein. Fehler ohne Text
+erscheinen in der CLI als Code, in der Erweiterung als „Das hat nicht
+geklappt. Versuche es noch einmal.“
+
+| Code | Text (Deutsch) | Text (Englisch) | Ursache | Abhilfe |
+|---|---|---|---|---|
+| `WrongPassword` | Das passt nicht. | That does not match. | falsches Master-Passwort | erneut eingeben |
+| `Locked` | Dein Tresor ist zu. | Your vault is locked. | der Tresor muss erst entsperrt werden | entsperren |
+| `TooManyAttempts`, `RateLimited` | Versuche es in `<n>` Sekunden noch einmal. | Try again in `<n>` seconds. | zu viele Versuche | warten |
+| `PasswordTooShort` | Das Master-Passwort braucht mindestens `<min>` Zeichen. | Your master password needs at least `<min>` characters. | Master-Passwort zu kurz | ein längeres wählen |
+| `InviteInvalid` | Mit diesem Link kann PassReach nichts anfangen. Kopiere ihn noch einmal vollständig. | PassReach cannot use this link. Copy it again in full. | beschädigte oder unbekannte Einladung | erneut kopieren |
+| `SessionExpired` | Die Anmeldung ist abgelaufen. Entsperre deinen Tresor, dann meldet sich dieses Gerät neu an. | Your sign-in has expired. Unlock your vault, and this device signs in again. | der Server hat die Sitzung verworfen | erneut entsperren |
+| `UnknownDevice`, `DeviceRevoked` | Dieses Gerät hat keinen Zugang mehr zu deinem Tresor. Wenn du es weiter nutzen willst, füge es von einem anderen Gerät aus neu hinzu. | This device no longer has access to your vault. To keep using it, add it again from another device. | der Server kennt dieses Gerät nicht | in der Alpha: mit dem Kit-Link neu anmelden |
+| `Offline` | Dieses Gerät ist offline. | This device is offline. | der Server ist nicht erreichbar | den Server starten, die Adresse prüfen |
+| `Server` | Der Server hat einen Fehler gemeldet. | The server reported an error. | der Server hat mit einem Fehler geantwortet, den der Client nicht selbst behandelt, zum Beispiel `RateLimited` | mit `PASSREACH_DEBUG=1` ausführen, um den Code zu sehen |
+| `ServerUntrusted` | siehe [Vertrauenszustände des Servers](#vertrauenszustände-des-servers) | | Daten vom Server haben eine Prüfung nicht bestanden | nichts ändern; der Person Bescheid sagen, die den Server betreibt |
+| `ServerIdentityMismatch` | Der Server antwortet, aber er ist nicht deiner. | The server responds, but it is not yours. | der Schlüssel des Servers ist nicht der, den sich dein Konto gemerkt hat | siehe unten |
+| `PinUnavailable` | PIN-Entsperren ist gerade aus. Entsperre mit dem Master-Passwort. | PIN unlock is off for now. Unlock with your master password. | Entsperren per PIN gibt es in der Alpha nicht | das Master-Passwort verwenden |
+| `PairingMismatch`, `PairingAlreadyAnswered` | Texte zum Pairing | pairing texts | Pairing gibt es in der Alpha nicht | — |
+| `InviteUsed` | (kein Text) | | Einladung schon benutzt | neue Einladung |
+| `AccountExists` | (kein Text) | | das Gerät hat schon ein Konto | anderes Datenverzeichnis |
+| `NoAccount` | (kein Text) | | kein Konto auf diesem Gerät | `init` oder `login` |
+| `BadCredentials` | (kein Text) | | der Server hat Kit oder Passwort abgelehnt | Kit-Link und Passwort prüfen |
+| `InvalidInput: <argument> (<reason>)` | (kein Text) | | eine Eingabe war fehlerhaft, leer oder außerhalb des erlaubten Bereichs, zum Beispiel `kit (Malformed)` oder `length (OutOfRange)` | die Eingabe korrigieren |
+| `NotFound: <what>` | (kein Text) | | der Eintrag oder ein anderes Objekt existiert nicht | Name oder ID prüfen |
+| `Unsupported: <feature>` | (kein Text) | | die Funktion ist nicht in der Alpha (Pairing, Codes, Import, …) | siehe [Roadmap](../../../ROADMAP.md) |
+| `Internal: <detail>` | (kein Text) | | ein unerwarteter interner Fehler; das Detail enthält keine Geheimnisse | mit dem Detail melden |
+
+### Vertrauenszustände des Servers
+
+`passreach status` zeigt `Server trust:`; die Erweiterung zeigt „Server nicht
+vertrauenswürdig“ und ein rotes Banner.
+
+| Zustand | Bedeutung | Was tun |
+|---|---|---|
+| `ok` | alles geprüft | nichts |
+| `server behind (re-uploading)` | dem Server fehlen Änderungen, die dieses Gerät schon hat, etwa nach dem Zurückspielen einer Sicherung; das Gerät sendet sie erneut | nichts |
+| `restoring` | das Gerät stellt den Zustand des Servers wieder her | warten |
+| `SERVER UNTRUSTED (<reason>)` | Daten vom Server haben eine Prüfung nicht bestanden, zum Beispiel eine gebrochene Signatur oder ein älterer Stand als einer, der schon geprüft wurde (`Rollback`). Das Gerät übernimmt nichts. Die Erweiterung erklärt: „Eine Antwort des Servers ist nicht echt unterschrieben. Jemand könnte sie verändert haben.“ oder „Der Server zeigt einen Stand deines Tresors, der nicht zu dem passt, was dieses Gerät schon sicher kennt. Das ist ein Warnzeichen: Jemand könnte den Server verändert haben.“ | nichts ändern; der Person Bescheid sagen, die den Server betreibt. Bei Testdaten: neu anfangen |
+| `SERVER IDENTITY MISMATCH` | „Der Server antwortet, aber er ist nicht deiner. Sein Fingerabdruck stimmt nicht mit dem überein, den du bei der Einrichtung bestätigt hast.“ | nichts ändern. Wurde das Datenverzeichnis des Servers gelöscht, hat der Server eine neue Identität; für Testdaten ein neues Konto anlegen |
+| `key grant rejected` | eine Schlüsselfreigabe aus einer Rotation hat ihre Prüfungen nicht bestanden (Rotation gibt es in der Alpha nicht) | — |
+
+## Verbindungsmeldungen im Katalog
+
+Der Katalog hat ausführliche Texte für Verbindungsprobleme (DNS,
+Zeitüberschreitungen, abgewiesene Verbindungen, VPN, Anmeldeseiten von
+WLANs, Probleme mit TLS-Zertifikaten). In der Alpha ist der Server lokal und
+spricht einfaches HTTP; ein nicht erreichbarer Server zeigt sich als
+`Offline` („Dieses Gerät ist offline.“). Die übrigen Texte gehören zum
+geplanten Aufbau mit TLS und Fernzugang:
+
+| Text (Überschrift) | Bedeutung |
+|---|---|
+| Der Server ist von hier aus nicht erreichbar. | wahrscheinlich nur aus deinem Heimnetz erreichbar; schalte dein VPN ein |
+| Das Netz verlangt eine Anmeldung. | ein WLAN im Hotel oder Zug will zuerst eine Anmeldung |
+| Der Servername wird nicht gefunden. | DNS kennt den Servernamen nicht |
+| Der Server antwortet nicht. | Zeitüberschreitung |
+| Der Server nimmt keine Verbindung an. | der Rechner antwortet, aber auf dem Port lauscht nichts |
+| Der Server hat einen Fehler gemeldet. | der Server hat mit einem Fehler geantwortet |
+| Die Verbindung ist nicht sicher. | ein TLS-Problem: abgelaufenes Zertifikat, falscher Name, nicht vertrauenswürdiger Aussteller, abgefangene Verbindung, veraltete Verschlüsselung |
+
+## Erweiterung: Anmeldung und Einrichtung
+
+| Meldung | Ursache | Abhilfe |
+|---|---|---|
+| Dieser Server braucht den ganzen Kit-Link aus deinem Notfallkit (beginnt mit passreach:kit?). | es wurde nur der Account Secret Key eingegeben | den vollständigen Kit-Link einfügen |
+| Gib eine Server-Adresse mit https:// ein. | die Server-Adresse ist keine `http(s)://`-Adresse | `http://127.0.0.1:8787` eingeben (der Text nennt https; lokales http funktioniert) |
+| PassReach braucht deine Erlaubnis, diesen Server zu erreichen. | die Anfrage des Browsers nach der Berechtigung wurde abgelehnt | erneut anmelden und den Zugriff erlauben |
+| Das passt nicht. | falsches Master-Passwort | erneut eingeben |
+| Das hat nicht geklappt. Versuche es noch einmal. | ein Fehler ohne eigenen Text, zum Beispiel ist der Server nicht erreichbar oder das Kit wurde abgelehnt | prüfen, dass der Server läuft und der Kit-Link vollständig ist |
+| Diese Einladung gilt nicht mehr. Eine Einladung gilt sieben Tage. Lass dir von der Person, die den Server betreibt, eine neue geben. | der Einladungslink wurde nicht angenommen. In der Alpha erscheint dieser Text auch bei einem beschädigten Link; Einladungen von `passreachd` laufen nicht ab. | den Link noch einmal vollständig kopieren; oder um einen neuen bitten |
+| Mit diesem Link kann PassReach nichts anfangen. Kopiere ihn noch einmal vollständig. | der Link ist fehlerhaft | erneut kopieren |
+| Das Master-Passwort braucht mindestens 8 Zeichen. | zu kurz | ein längeres wählen |
+| Die beiden Eingaben sind nicht gleich. | die beiden Eingaben unterscheiden sich | beide erneut eingeben |
+| Bestätige zuerst, dass du das Notfallkit aufbewahrt hast. | das Kästchen im Schritt „Notfallkit“ ist nicht angehakt | das Kit aufbewahren, das Kästchen anhaken |
+| Das kann diese Vorabversion noch nicht. | die Funktion ist nicht gebaut (Kit drucken oder speichern, PIN, Passkey, Import, einige Popup-Befehle) | siehe [Roadmap](../../../ROADMAP.md) |
+| Dieses Gerät ist noch nicht eingerichtet. | kein Konto (in der Alpha auch nach jedem Neustart des Browsers) | **Einrichten** → anmelden |
+
+## Erweiterung: Sperrbildschirm
+
+| Meldung | Ursache | Abhilfe |
+|---|---|---|
+| Gib zuerst dein Master-Passwort ein. | leeres Feld | eintippen |
+| Das passt nicht. / Bisher ein Versuch. / Bisher `<n>` Versuche. | falsches Master-Passwort | erneut eingeben |
+| Versuche es in `<n>` Sekunden noch einmal. | zu viele Versuche | warten |
+| Die Feststelltaste ist an. | Feststelltaste | ausschalten |
+
+## Erweiterung: Popup und Tresor
+
+| Meldung | Ursache | Abhilfe |
+|---|---|---|
+| Dieser Tab ist keine Website. | der aktuelle Tab ist eine Browserseite oder ein neuer Tab | zuerst die Website öffnen |
+| Für diese Seite ist nichts gespeichert. | kein Eintrag für diese Seite | **Login anlegen** oder suchen |
+| Keine Treffer für „`<query>`“. | die Suche hat nichts gefunden | Esc leert die Suche |
+| Wähle zuerst einen Eintrag aus. | Eingabetaste oder Alt+Taste ohne Auswahl | mit ↑/↓ einen Eintrag wählen |
+| Dieser Eintrag hat keinen Benutzernamen. / Dieser Eintrag hat kein Passwort. | dem Eintrag fehlt das Feld | den Eintrag bearbeiten |
+| Für diesen Eintrag gibt es keinen Code. | kein Code (in der Alpha keiner) | — |
+| Nicht ausgefüllt: Diese Seite passt nicht sicher zum Eintrag oder ist unverschlüsselt (http). | das Füllen brauchte eine Bestätigung | im Popup bestätigen, wenn du sicher bist |
+| Auf dieser Seite wurde kein Anmeldefeld gefunden. Nichts wurde ausgefüllt. | kein Feld für Benutzername oder Passwort im obersten Rahmen der Seite, oder der Browser sperrt die Seite | stattdessen kopieren und einfügen |
+| Kopiert. Diese Vorabversion leert die Zwischenablage noch nicht. | ein Wert wurde kopiert | die Zwischenablage danach selbst leeren |
+| Das hat nicht geklappt. Versuche es noch einmal. | auf den Seiten „Zustand“ und „Verbindung prüfen“: die gibt es in der Alpha nicht; sonst: ein Fehler ohne eigenen Text | — |
+| Eine ausführliche Diagnose zeigt der Befehl „passreach doctor“ im Terminal. | Hinweis auf der Diagnoseseite; der Befehl ist geplant | `passreach status` verwenden |
+| `status-no-account` | ein fehlender Text in der Alpha (kein Konto) | anmelden |
