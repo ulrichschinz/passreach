@@ -9,7 +9,7 @@
 
 import { randomBytes } from "node:crypto";
 import process from "node:process";
-import { send } from "./driver";
+import { send, waitFor, waitReady } from "./driver";
 import { expect, test } from "./fixture";
 
 const MOCK = process.env["PR_MOCK_URL"] ?? "";
@@ -97,4 +97,13 @@ test("real client: sign in on a second device with the kit link and the master p
   expect(await send(d, "settings.get", {})).toMatchObject({ ok: true, value: { lockTimeoutSecs: 900 } });
   const found = (await send(d, "vault.search", { query: "exam", filter: null })) as { ok: boolean; value: { name: string }[] };
   expect(found.value.map((x) => x.name)).toContain("Example");
+
+  // The pages render on the real client: popup list, vault items, lock screen.
+  await d.open("popup.html");
+  expect(await waitReady(d)).toBe("list");
+  await d.open("vault.html");
+  await waitFor(d, () => document.body.dataset["ready"] === "items", null);
+  expect(await send(d, "lock.lock", {})).toMatchObject({ ok: true, value: { lock: "locked" } });
+  await d.open("popup.html");
+  expect(await waitReady(d)).toBe("lock");
 });
