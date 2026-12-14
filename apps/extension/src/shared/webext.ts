@@ -68,6 +68,8 @@ export interface WebExt {
     query(info: { active?: boolean; lastFocusedWindow?: boolean; currentWindow?: boolean }): Promise<Tab[]>;
     create(info: { url: string; active?: boolean }): Promise<Tab>;
     sendMessage(tabId: number, message: unknown, options?: { frameId?: number }): Promise<unknown>;
+    /** The visible part of the active tab as a data URL (activeTab: after the user opened the popup). */
+    captureVisibleTab?(windowId?: number, options?: { format?: "png" | "jpeg" }): Promise<string>;
   };
   scripting?: {
     executeScript(injection: { target: { tabId: number; frameIds?: number[]; allFrames?: boolean }; files: string[] }): Promise<unknown[]>;
@@ -83,6 +85,20 @@ export interface WebExt {
     setBadgeBackgroundColor(details: { color: string }): Promise<void>;
     setBadgeTextColor?(details: { color: string }): Promise<void>;
     setTitle(details: { title: string }): Promise<void>;
+    /** Chromium 127+, Firefox: opens the popup (from a user gesture such as a menu click). */
+    openPopup?(): Promise<void>;
+  };
+  /** Context menu entries (E-05: fill and generate from the right-click menu). Firefox also offers it as `contextMenus`. */
+  contextMenus?: {
+    create(props: { id: string; title?: string; contexts: string[]; type?: "normal" | "separator"; parentId?: string }, cb?: () => void): unknown;
+    removeAll(): Promise<void>;
+    onClicked: { addListener(cb: (info: { menuItemId: string | number; frameId?: number; editable?: boolean }, tab?: Tab) => void): void };
+  };
+  /** The address bar keyword (E-05: "pr" then a title to open the item). */
+  omnibox?: {
+    setDefaultSuggestion(s: { description: string }): void;
+    onInputChanged: { addListener(cb: (text: string, suggest: (s: { content: string; description: string }[]) => void) => void): void };
+    onInputEntered: { addListener(cb: (text: string, disposition: string) => void): void };
   };
   commands?: {
     onCommand: { addListener(cb: (command: string, tab?: Tab) => void): void };

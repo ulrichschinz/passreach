@@ -23,7 +23,6 @@ WebAssembly, in the extension's background.
   this code with the CLI; a browser test for it is still open.
 - **It does not fetch changes by itself.** Changes made on another device
   appear after a sync (the popup command `> sync`) or the next unlock.
-- **The clipboard is not cleared** after you copy a value from the popup.
 
 ## Sign-in
 
@@ -162,8 +161,10 @@ Special starts:
 | `>` | commands: `generate`, `lock`, `new login`, `sync`, `add device` |
 | `+` | new: `new login` |
 
-In the alpha, the commands `lock`, `sync`, `new login` and `generate` work;
-`add device` answers "This pre-release build cannot do that yet."
+All five commands work: `lock`, `sync` (says how many changes were received
+and sent, or how many items now have a conflict), `new login`, `generate`, and
+`add device` (opens the vault on **Devices**, where **Add a device** starts
+pairing).
 `generate` opens the **generator** under the line: password (length, letter
 classes, "easy to type"), passphrase (words from the EFF large list,
 separator, capitals, a number), with an entropy estimate, or **user name**
@@ -190,6 +191,9 @@ first, with **Copy** and (in the editor) **Use**. The list lives only in the
 extension's memory and is gone when the vault locks; user names are not
 kept.
 
+On a website, **Save for this site and fill** saves the generated value at
+once as a new login for the page (named after its host) and fills it in.
+
 **Chips** under the line: **New** (same as `+`), **Generator** (same as
 `> generate`), **Codes** (only items with a one-time code). An item with a
 one-time code shows the current code with a shrinking line for the seconds
@@ -203,12 +207,38 @@ left and a copy button; TOTP, HOTP and Steam Guard codes work.
 | **Related sites** | items for another address on the same domain; filling asks first |
 | **Recently used** | your other items |
 
+The selected row also has small buttons for the mouse: copy the username,
+copy the password, copy the code (items with a one-time code) and the quick
+view; they do the same as Alt+U, Alt+P, Alt+C and Shift+Enter.
+
 A page with no item shows "Nothing is saved for this site." and the button
 **Create login**, which opens the vault with a new login for this page.
 
 **Quick view** (Shift+Enter): the item's username and password with
 **Copy**, **Show**, **Large type** (the password in big characters, in groups
-of four), and **Fill in**. Esc returns to the list.
+of four), the current one-time code (it changes to the next code by itself),
+**Fill in**, **Open in vault** (Alt+O) and **Edit** (Alt+E); the last two open
+the item in a vault tab. Esc returns to the list.
+
+**Set up a one-time code from the page.** When a site shows a QR code to
+turn on two-factor authentication, open the popup, select the login,
+Shift+Enter, and choose **Set up code from this page** (shown for logins
+without a code). PassReach takes a picture of the visible part of the tab,
+reads the QR code with the browser's own QR reader, checks the
+`otpauth://` address and saves it in the item; the quick view then shows the
+current code, which you type into the site to finish. The picture is not
+stored. Chromium on macOS and ChromeOS has the
+QR reader; where the browser has none (Firefox, Linux and Windows builds of Chromium) the popup
+says so: paste the setup key into the item in the vault instead.
+
+**Copying.** Every copy (Alt+P, Alt+U, Alt+C, the copy buttons) puts the
+value on the clipboard and clears it after the time set in **Settings →
+Clear the clipboard after** (default 30 seconds); the note at the bottom
+counts down to that moment. The clipboard is cleared even if the popup is
+closed (Chromium: a hidden extension document holds the timer; Firefox: the
+extension's background page). Locking clears it at once. PassReach cannot
+read the clipboard, so it clears it when the time is up even if you copied
+something else in the meantime.
 
 **The status line** at the bottom left shows one word or phrase (see
 [status words](#what-each-status-means)); **?** shows the keyboard
@@ -288,7 +318,11 @@ like one ("code", "otp", "2FA", "TAN"), or a row of single-digit boxes. A page
 that still shows a password field gets no code. You can always copy the code
 instead (Alt+C).
 
-"Fill and remember for this site" is planned.
+**Fill and remember for this site** (in the confirmation for a related
+site): adds the current page's address (scheme, host and port, match "host")
+to the item and fills. From then on the item is a Match on this page and
+fills without asking. It is offered only for related sites; for an unrelated
+site, add the address by hand in the vault's editor.
 
 ## Saving new logins
 
@@ -347,12 +381,16 @@ In the popup:
 | Keys | Action |
 |---|---|
 | ↑ / ↓ | move the selection |
+| Page Up / Page Down | move the selection by five rows |
+| Ctrl+Home / Ctrl+End | first / last row |
 | Enter | fill the selected item (or run the selected command) |
 | Shift+Enter | quick view of the selected item |
 | Alt+P | copy the password |
 | Alt+U | copy the username |
 | Alt+C | copy the one-time code |
 | Alt+G | show the password in large type |
+| Alt+O | open the selected item in the vault |
+| Alt+E | edit the selected item in the vault |
 | Esc | back; in the list: clear the search; with an empty search: close the popup |
 
 Browser-wide commands:
@@ -360,10 +398,44 @@ Browser-wide commands:
 | Command | Default key |
 |---|---|
 | Open the popup | Ctrl+Shift+L, on macOS ⌘⇧L |
-| "Fill the login for this page" (fills the first Match of the current page, https only) | none; assign one yourself |
+| "Fill the login for this page" (fills the first Match of the current page, https only) | Alt+Shift+L, on macOS Control+Shift+L |
+| "Fill the username into the focused field" | none; assign one yourself |
+| "Fill the password into the focused field" | none; assign one yourself |
+| "Fill the one-time code into the focused field" | none; assign one yourself |
+| "Generate a password into the focused field" | none; assign one yourself |
+
+The last four do the same as the right-click menu entries (see
+[Right-click menu and address bar](#right-click-menu-and-address-bar)).
 
 Change or assign them in Chrome at `chrome://extensions/shortcuts`, in
 Firefox under `about:addons` → gear menu → **Manage Extension Shortcuts**.
+
+## Right-click menu and address bar
+
+Right-click into a field of a web page to get the **PassReach** entries:
+
+- **Fill login**: fills username and password of the page's first Match,
+  like Alt+Shift+L.
+- **Fill username**, **Fill password**, **Fill one-time code**: puts only
+  that value of the page's first Match into the field you right-clicked.
+  A password goes only into a password field, never into a field that
+  shows its text; read-only and disabled fields stay untouched.
+- **Generate password into field**: makes a new password (20 characters,
+  letters, digits and symbols) and puts it into the password field you
+  right-clicked and into an empty "repeat password" field of the same
+  form. It is not saved yet: when you send the form, the save offer
+  (toolbar badge **+**) keeps it in your vault.
+
+The same rules as for the fill shortcut apply: https pages only, the vault
+must be unlocked, and only a Match is used. Related and Unrelated items,
+and anything in a frame of the page, need the popup. When the vault is
+locked or the page has no Match, PassReach writes nothing and opens the
+popup where the browser allows it, so you can unlock or choose.
+
+In the **address bar**, type `pr`, a space and a few letters of an item's
+name or site: up to five matching items are listed (only while the vault
+is unlocked; names and sites only, never a secret). Choose one to open it
+in the vault view; Enter without a choice opens the item list.
 
 ## The vault view
 
@@ -493,7 +565,7 @@ when the browser restarts; only the theme, the language and the server address a
 | **Key rotation** (Security) | **Rotate keys**, then **Print emergency kit**, **Save emergency kit as a file**, **New kit printed or saved** | Asks for the master password, replaces the account keys and re-encrypts every item, then shows the new emergency kit. Destroy the old kit. The rotation stays open until you confirm the new kit; until then every vault page shows a reminder that leads here. See [chapter 7](07-sync-and-devices.md#key-rotation). |
 | **Lock after inactivity** | 1, 5, 15, 30, 60 minutes (default 15) | Applies from the next unlock. Activity means any request from PassReach's own pages. The vault also locks at once when the operating system locks the screen. |
 | **When the time is up** | "Lock, quick unlock stays possible" / "Lock, then only the master password unlocks" | Quick unlock does not exist yet; the vault simply locks. |
-| **Clear the clipboard after** | 10, 30, 60, 120 seconds | Not applied: the popup does not clear the clipboard yet. |
+| **Clear the clipboard after** | 10, 30, 60, 120 seconds | Applied to every copy in the popup and the vault. |
 | **Offer to save new logins** | "Yes: notice logins on all sites" / "Only after a fill by PassReach" | "Yes" asks for access to all sites and then watches for submitted logins on every page. |
 | **Never ask to save on** | list of sites | Filled by **Never for this site** on a save offer. |
 | **Equivalent domains** | groups of domains | Shown, not yet used by the alpha's fill rules. |
@@ -530,6 +602,8 @@ unlocked; that is a cosmetic issue of the alpha.
 | `activeTab`, `scripting` | to fill the current tab after you click the button or use the shortcut; the fill script is injected only then, never into all pages |
 | `idle` | to notice when the operating system locks the screen, so the vault locks with it; nothing else is read |
 | `sidePanel` (Chromium) | the side panel |
+| `clipboardWrite` | to clear a copied value from the clipboard after the set time, also when the popup is closed |
+| `offscreen` (Chromium) | the hidden extension document that holds the clipboard timer (it closes itself after clearing) |
 | optional host access (`https://*/*`, `http://*/*`) | asked for at sign-in, for your server's address only; for all sites only when you turn on "Offer to save new logins" |
 | `http://127.0.0.1/*` at install | only in builds with `PR_DEV_HOSTS=1` |
 

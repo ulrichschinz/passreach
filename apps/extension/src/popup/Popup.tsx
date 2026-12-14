@@ -52,7 +52,7 @@ import {
 import { l10n } from "../app/boot";
 import { homeSealShape } from "../app/homeSeal";
 import { LockScreen } from "../app/LockScreen";
-import { copyText, fieldLabel, fieldOf, fieldValue } from "../app/secrets";
+import { copiedText, copyText, fieldLabel, fieldOf, fieldValue } from "../app/secrets";
 import { failureText, threadState, useAppState } from "../app/state";
 import { useAppText } from "../app/texts";
 import { Generator } from "../app/Generator";
@@ -254,6 +254,27 @@ function Unlocked({ state }: { state: AppState }) {
     document.body.dataset["ready"] = "list";
   }, [data]);
 
+  // The quick view's code follows the clock (Docht, 09 §4): when its time is
+  // up the next code is fetched, so the view never shows a stale code.
+  const codeFor = detail?.code === undefined ? undefined : detail.item.summary.id;
+  const codeLeft = detail?.code?.remaining;
+  useEffect(() => {
+    if (codeFor === undefined || codeLeft === undefined) return;
+    let live = true;
+    const timer = window.setTimeout(() => {
+      request("totp.code", { id: codeFor }).then(
+        (code) => {
+          if (live) setDetail((d) => (d === undefined || d.item.summary.id !== codeFor ? d : { ...d, code }));
+        },
+        () => undefined,
+      );
+    }, Math.max(1, codeLeft) * 1000 + 50);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [codeFor, codeLeft, detail?.code?.code]);
+
   const mode = reachMode(value);
   const query = value.replace(/^[>#+]\s*/, "").trim();
 
@@ -295,10 +316,23 @@ function Unlocked({ state }: { state: AppState }) {
     if (want === "confirm") confirmRef.current?.scrollIntoView({ block: "start" });
   });
 
-  function say(text: string, kind: Notice["kind"], tone: Notice["tone"] = "default") {
+  function say(text: string, kind: Notice["kind"], tone: Notice["tone"] = "default", until?: number | null) {
     noticeId.current += 1;
-    setNotice(timedNotice(text, kind, noticeId.current, tone));
+    const n = timedNotice(text, kind, noticeId.current, tone);
+    // A copy's slip and its Docht run until the clipboard is really cleared.
+    setNotice(typeof until === "number" ? { ...n, until } : n);
   }
+
+  /** Copies and confirms with the real clear time (E-03: copy with expiry). */
+  const copyAndSay = (text: string, tone: Notice["tone"] = "default") =>
+    copyText(text).then(
+      (until) => {
+        say(copiedText(t, until), "copied", tone, until);
+      },
+      (e: unknown) => {
+        say(failureText(l10n, e), "hint");
+      },
+    );
 
   const commands = COMMANDS[l10n.locale];
   const rows: Row[] = [];
@@ -365,13 +399,14 @@ function Unlocked({ state }: { state: AppState }) {
     if (name === "lock") await lock();
     else if (name === "sync") {
       try {
-        await request("sync.now", {});
-        say(t("status-connected"), "hint");
+        const r = await request("sync.now", {});
+        say(r.newConflicts > 0 ? t("popup-synced-conflicts", { count: r.newConflicts }) : t("popup-synced", { pulled: r.pulled, pushed: r.pushed }), "hint", r.newConflicts > 0 ? "warning" : "default");
       } catch (e) {
         say(failureText(l10n, e), "hint");
       }
     } else if (name === "new login") newLogin(data?.page);
     else if (name === "generate") setGenOpen(true);
+    else if (name === "add device") openPage("vault.html#devices");
     else say(t("common-not-yet"), "hint");
   };
 
@@ -381,7 +416,7 @@ function Unlocked({ state }: { state: AppState }) {
   // E-05 sprint cut: the background checks the level again and fills the
   // active tab's top frame (background/fill.ts). The popup only says what
   // the user confirmed: nothing for a hit, else the confirmation shown.
-  const fillRow = async (row: Row | undefined, frameOrigin?: string) => {
+  const fillRow = async (row: Row | undefined, frameOrigin?: string, remembered?: string) => {
     if (row?.item === undefined) return;
     const confirm = row.relation === undefined ? "none" : row.relation.kind;
     try {
@@ -390,7 +425,7 @@ function Unlocked({ state }: { state: AppState }) {
         // The login form is in a frame of another site: ask, naming it.
         setFrameAsk({ row, origin: r.frameOrigin });
       } else if (r.outcome === "filled") {
-        say(t("popup-filled", { name: row.item.name }), "hint");
+        say(remembered === undefined ? t("popup-filled", { name: row.item.name }) : t("popup-filled-remembered", { name: row.item.name, host: hostForText(remembered) }), "hint");
         window.setTimeout(() => {
           window.close();
         }, 600);
@@ -421,6 +456,18 @@ function Unlocked({ state }: { state: AppState }) {
     void fillRow(current);
     backToList();
   };
+  /** "Fill and remember for this site" (Related only): the page's host becomes an address of the item, then it fills. */
+  const fillRemember = () => {
+    const row = current;
+    backToList();
+    if (row?.item === undefined) return;
+    request("fill.remember", { id: row.item.id }).then(
+      (r) => void fillRow(row, undefined, r.host),
+      (e: unknown) => {
+        say(failureText(l10n, e), "hint");
+      },
+    );
+  };
 
   const openConfirm = (by: OpenedBy) => {
     setView("confirm");
@@ -448,8 +495,7 @@ function Unlocked({ state }: { state: AppState }) {
       say(t(kind === "password" ? "popup-no-field.password" : "popup-no-field.username"), "hint");
       return;
     }
-    await copyText(text);
-    say(t("popup-copied-uncleared"), "copied", row.relation === undefined ? "default" : "warning");
+    await copyAndSay(text, row.relation === undefined ? "default" : "warning");
   };
 
   const copyCode = async (row: Row) => {
@@ -460,8 +506,49 @@ function Unlocked({ state }: { state: AppState }) {
     }
     try {
       const code = await request("totp.code", { id: row.item.id });
-      await copyText(code.code);
-      say(t("popup-copied-uncleared"), "copied", row.relation === undefined ? "default" : "warning");
+      await copyAndSay(code.code, row.relation === undefined ? "default" : "warning");
+    } catch (e) {
+      say(failureText(l10n, e), "hint");
+    }
+  };
+
+  /** Opens the item in the vault tab, to read everything or to edit it (09 §6.2 "Öffnen"). */
+  const openItem = (row: Row | undefined, edit: boolean) => {
+    if (row?.item === undefined) {
+      say(t("popup-select-first"), "hint");
+      return;
+    }
+    openPage(`vault.html#${edit ? "edit" : "item"}=${encodeURIComponent(row.item.id)}`);
+  };
+
+  /**
+   * TOTP setup from the visible page (E-03): the background captures the
+   * active tab (activeTab), the popup reads QR codes with the browser's
+   * BarcodeDetector, and only an `otpauth://` URI that the client accepts
+   * is stored in the item.
+   */
+  const scanTotp = async (row: Row) => {
+    if (row.item === undefined) return;
+    const Detector = (globalThis as unknown as { BarcodeDetector?: new (o: { formats: string[] }) => { detect(i: ImageBitmapSource): Promise<{ rawValue: string }[]> } }).BarcodeDetector;
+    if (Detector === undefined) {
+      say(t("popup-totp-scan-unsupported"), "hint");
+      return;
+    }
+    try {
+      const url = await request("totp.capture", {});
+      const bytes = Uint8Array.from(atob(url.slice(url.indexOf(",") + 1)), (ch) => ch.charCodeAt(0));
+      const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+      const found = await new Detector({ formats: ["qr_code"] }).detect(bitmap);
+      bitmap.close();
+      const uri = found.map((f) => f.rawValue).find((v) => v.startsWith("otpauth://"));
+      if (uri === undefined) {
+        say(t("popup-totp-scan-none"), "hint");
+        return;
+      }
+      await request("totp.add", { id: row.item.id, uri });
+      const code = await request("totp.code", { id: row.item.id });
+      setDetail((d) => (d === undefined ? d : { ...d, code }));
+      say(t("popup-totp-added"), "hint");
     } catch (e) {
       say(failureText(l10n, e), "hint");
     }
@@ -506,6 +593,20 @@ function Unlocked({ state }: { state: AppState }) {
       else setIndex((selected + (e.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length);
       return;
     }
+    if ((e.key === "Home" || e.key === "End") && e.ctrlKey && rows.length > 0) {
+      // Ctrl+Home/End: first or last row (plain Home/End move the caret in the line).
+      e.preventDefault();
+      moved.current = true;
+      setIndex(e.key === "Home" ? 0 : rows.length - 1);
+      return;
+    }
+    if ((e.key === "PageDown" || e.key === "PageUp") && rows.length > 0) {
+      e.preventDefault();
+      moved.current = true;
+      const step = e.key === "PageDown" ? 5 : -5;
+      setIndex(Math.min(rows.length - 1, Math.max(0, (selected < 0 ? 0 : selected) + step)));
+      return;
+    }
     if (e.key === "Escape") {
       e.preventDefault();
       if (view !== "list") backToList();
@@ -530,8 +631,12 @@ function Unlocked({ state }: { state: AppState }) {
     }
     if (e.altKey) {
       const k = e.code.replace(/^Key/, "").toLowerCase();
-      if (!["p", "u", "c", "g"].includes(k)) return;
+      if (!["p", "u", "c", "g", "o", "e"].includes(k)) return;
       e.preventDefault();
+      if (k === "o" || k === "e") {
+        openItem(current, k === "e");
+        return;
+      }
       if (current?.item === undefined) {
         say(t("popup-select-first"), "hint");
         return;
@@ -550,6 +655,8 @@ function Unlocked({ state }: { state: AppState }) {
     { keys: ["alt", "U"], label: t("popup-hint-username") },
     { keys: ["alt", "C"], label: t("popup-hint-code") },
     { keys: ["alt", "G"], label: t("popup-hint-large") },
+    { keys: ["alt", "O"], label: t("popup-hint-open") },
+    { keys: ["alt", "E"], label: t("popup-hint-edit") },
     { keys: ["esc"], label: t("popup-hint-back") },
   ];
 
@@ -561,6 +668,17 @@ function Unlocked({ state }: { state: AppState }) {
   // entry of another site only when it is selected, so a calm list stays
   // calm and the comparison stands where the user is about to act.
   const shownRelation = (r: Row, i: number) => (r.relation !== undefined && (r.group === "related" || i === selected) ? r.relation : undefined);
+  /** Pointer shortcuts on the selected entry (E-03): the same as Alt+U/P/C and Shift+Enter. */
+  const rowActions = (r: Row) => [
+    ...(r.view === true
+      ? []
+      : [
+          { id: "username", icon: "copy" as const, label: t("popup-hint-username"), onClick: () => void copyField(r, "username") },
+          { id: "password", icon: "asterisk" as const, label: t("popup-hint-password"), onClick: () => void copyField(r, "password") },
+        ]),
+    ...(r.item?.hasTotp === true ? [{ id: "code", icon: "clock-countdown" as const, label: t("popup-hint-code"), onClick: () => void copyCode(r) }] : []),
+    { id: "quick", icon: "dots-three" as const, label: t("popup-hint-quick-view"), onClick: () => void showDetail(r, false) },
+  ];
   const renderGroup = (group: Group) =>
     rows.map((r, i) =>
       r.group !== group ? null : (
@@ -574,6 +692,7 @@ function Unlocked({ state }: { state: AppState }) {
           {...(group === "here" && linked ? { linked: rows.filter((x) => x.group === "here").at(-1) === r ? ("end" as const) : ("middle" as const) } : {})}
           selected={i === selected}
           hint={<KeyHint keys={["enter"]} label={hintFor(r)} />}
+          {...(r.item === undefined || i !== selected ? {} : { actions: rowActions(r) })}
           onPointerSelect={() => {
             setIndex(i);
           }}
@@ -692,7 +811,7 @@ function Unlocked({ state }: { state: AppState }) {
               <Button variant="filled" data-autofocus="" data-guard="" onClick={confirmGuard.guarded(fill)}>
                 {t("popup-fill")}
               </Button>
-              <Button variant="ruled" data-guard="" onClick={confirmGuard.guarded(fill)}>
+              <Button variant="ruled" data-guard="" onClick={confirmGuard.guarded(fillRemember)}>
                 {t("popup-fill-remember")}
               </Button>
               <Button variant="quiet" onClick={backToList}>
@@ -728,20 +847,20 @@ function Unlocked({ state }: { state: AppState }) {
                   .filter((f) => f.kind !== "totp" && f.value.kind !== "linked")
                   .map((f) =>
                     f.value.kind === "hidden" ? (
-                      <Field key={f.fieldId} label={fieldLabel(t, f)} value="" secret load={() => fieldValue(f)} onCopy={(v) => void copyText(v).then(() => { say(t("popup-copied-uncleared"), "copied"); })} actionsVisible />
+                      <Field key={f.fieldId} label={fieldLabel(t, f)} value="" secret load={() => fieldValue(f)} onCopy={(v) => void copyAndSay(v)} actionsVisible />
                     ) : f.value.kind === "plain" ? (
-                      <Field key={f.fieldId} label={fieldLabel(t, f)} value={f.value.value} onCopy={(v) => void copyText(v).then(() => { say(t("popup-copied-uncleared"), "copied"); })} actionsVisible />
+                      <Field key={f.fieldId} label={fieldLabel(t, f)} value={f.value.value} onCopy={(v) => void copyAndSay(v)} actionsVisible />
                     ) : null,
                   )
               : null}
             {item.summary.host !== undefined && user?.value.kind === "plain" ? (
-              <Field label={t("field-username")} value={user.value.value} onCopy={(v) => void copyText(v).then(() => { say(t("popup-copied-uncleared"), "copied"); })} actionsVisible />
+              <Field label={t("field-username")} value={user.value.value} onCopy={(v) => void copyAndSay(v)} actionsVisible />
             ) : null}
             {item.summary.host === undefined || pw === undefined ? null : (
-              <Field label={t("field-password")} value="" secret load={() => fieldValue(pw)} onCopy={(v) => void copyText(v).then(() => { say(t("popup-copied-uncleared"), "copied"); })} actionsVisible />
+              <Field label={t("field-password")} value="" secret load={() => fieldValue(pw)} onCopy={(v) => void copyAndSay(v)} actionsVisible />
             )}
             {detail.code === undefined ? null : (
-              <TotpCode code={detail.code.code} period={detail.code.period} remaining={detail.code.remaining} onCopy={(c) => void copyText(c).then(() => { say(t("popup-copied-uncleared"), "copied"); })} />
+              <TotpCode code={detail.code.code} period={detail.code.period} onCopy={(c) => void copyAndSay(c)} />
             )}
             {current?.item === undefined ? null : (
               <Button
@@ -754,6 +873,21 @@ function Unlocked({ state }: { state: AppState }) {
               >
                 {t("popup-fill-action")}
               </Button>
+            )}
+            {current?.item === undefined || item.summary.host === undefined || detail.code !== undefined ? null : (
+              <Button variant="quiet" onClick={() => void scanTotp(current)}>
+                {t("popup-totp-scan")}
+              </Button>
+            )}
+            {current?.item === undefined ? null : (
+              <div class="pr-detail__actions">
+                <Button variant="ruled" icon="vault" onClick={() => { openItem(current, false); }}>
+                  {t("popup-open-item")}
+                </Button>
+                <Button variant="quiet" onClick={() => { openItem(current, true); }}>
+                  {t("popup-edit-item")}
+                </Button>
+              </div>
             )}
           </>
         )}
@@ -878,6 +1012,23 @@ function Unlocked({ state }: { state: AppState }) {
                 onFillAndSave={(options) => {
                   void generateAndSave(options);
                 }}
+                {...(page === undefined
+                  ? {}
+                  : {
+                      onSave: (pw: string) => {
+                        // Saved first, so nothing is lost if the sign-up fails; then filled.
+                        request("gen.save", { password: pw }).then(
+                          (d) => {
+                            setGenOpen(false);
+                            say(t("generator.saved", { host: hostForText(page.host) }), "hint");
+                            void fillRow({ key: d.item.summary.id, title: d.item.summary.name, group: "here", item: { ...d.item.summary, sigilSvg: d.sigilSvg } });
+                          },
+                          (e: unknown) => {
+                            say(failureText(l10n, e), "hint");
+                          },
+                        );
+                      },
+                    })}
               />
             </div>
           ) : null}

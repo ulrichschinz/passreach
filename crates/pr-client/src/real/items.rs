@@ -785,6 +785,36 @@ impl RealClient {
         })
     }
 
+    /// "Fill and remember for this site" (E-03): adds the page's origin as
+    /// an address (match mode Host) of an item that is Related to it. Hits
+    /// need nothing; Unrelated sites need a manual edit (`08` §6).
+    pub(super) fn autofill_remember_site(
+        &self,
+        site: &Site,
+        item: &ItemId,
+    ) -> ClientResult<ItemView> {
+        crate::matching::check_site(site)?;
+        let Site::Web { origin, .. } = site else {
+            return Err(ClientError::invalid("site", InvalidReason::NotAllowed));
+        };
+        let level = self.autofill_classify(site, item)?.level;
+        if level != MatchLevel::Related {
+            return Err(ClientError::invalid("origin", InvalidReason::NotAllowed));
+        }
+        let url = origin.to_url();
+        self.edit_body(item, |b| {
+            let mut uris = b.uris.take().unwrap_or_default();
+            uris.push(Uri {
+                uri: PSecret::from(url.as_str()),
+                match_mode: match_to_proto(MatchMode::Host),
+                unknown: Default::default(),
+            });
+            b.uris = Some(uris);
+            Ok(())
+        })?;
+        self.view_of(item)
+    }
+
     pub(super) fn autofill_candidates(&self, site: &Site) -> ClientResult<Candidates> {
         crate::matching::check_site(site)?;
         // The built-in equivalent domains; the user's own groups are not

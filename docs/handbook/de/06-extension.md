@@ -34,8 +34,6 @@ Tastenkürzels im Browser bleiben in der Alpha Englisch.
 - **Sie holt Änderungen nicht von selbst.** Änderungen von einem anderen
   Gerät erscheinen nach einer Synchronisation (der Popup-Befehl `> sync`) oder
   beim nächsten Entsperren.
-- **Die Zwischenablage wird nicht geleert**, nachdem du im Popup einen Wert
-  kopiert hast.
 
 ## Anmelden
 
@@ -188,9 +186,11 @@ durchsuchen. Besondere Anfänge:
 | `+` | Neu: `neu login` |
 
 Bei englischer Browsersprache heißen die Befehle `generate`, `lock`,
-`new login`, `sync` und `add device`. In der Alpha funktionieren `sperren`,
-`sync`, `neu login` und `generieren`; `gerät hinzufügen` antwortet „Das kann
-diese Vorabversion noch nicht.“ `generieren` öffnet unter der Zeile den
+`new login`, `sync` und `add device`. Alle fünf Befehle funktionieren:
+`sperren`, `sync` (sagt, wie viele Änderungen empfangen und gesendet wurden
+oder wie viele Einträge jetzt einen Konflikt haben), `neu login`,
+`generieren` und `gerät hinzufügen` (öffnet den Tresor bei **Geräte**, wo
+**Gerät hinzufügen** das Koppeln beginnt). `generieren` öffnet unter der Zeile den
 **Generator**: Passwort (Länge, Zeichenklassen, „leicht tippbar“),
 Passphrase (Wörter aus der großen EFF-Liste, Trenner, Großschreibung, eine
 Zahl), mit Entropie-Schätzung, oder **Benutzername** (ein Zufallswort mit zwei
@@ -219,6 +219,10 @@ zuerst, mit **Kopieren** und (im Editor) **Übernehmen**. Die Liste liegt nur
 im Speicher der Extension und ist nach dem Sperren weg; Benutzernamen werden
 nicht behalten.
 
+Auf einer Website speichert **Für diese Seite speichern und ausfüllen** den
+erzeugten Wert sofort als neuen Login für die Seite (benannt nach ihrem Host)
+und füllt ihn in die Seite.
+
 **Chips** unter der Zeile: **Neu** (wie `+`), **Generator** (wie
 `> generieren`), **Codes** (nur Einträge mit Einmal-Code). Ein
 Eintrag mit Einmal-Code zeigt den aktuellen Code mit einer schrumpfenden Linie
@@ -237,9 +241,38 @@ Eine Seite ohne Eintrag zeigt „Für diese Seite ist nichts gespeichert.“ und
 die Schaltfläche **Login anlegen**, die den Tresor mit einem neuen Login für
 diese Seite öffnet.
 
+Die ausgewählte Zeile hat außerdem kleine Schaltflächen für die Maus:
+Benutzername kopieren, Passwort kopieren, Code kopieren (bei Einträgen mit
+Einmalcode) und Schnellansicht; sie tun dasselbe wie Alt+U, Alt+P, Alt+C und
+Umschalt+Eingabe.
+
 **Schnellansicht** (Umschalt+Eingabe): Benutzername und Passwort des
 Eintrags mit **Kopieren**, **Zeigen**, **Großanzeige** (das Passwort in großen
-Zeichen, in Vierergruppen) und **Ausfüllen**. Esc führt zurück zur Liste.
+Zeichen, in Vierergruppen), dem aktuellen Einmalcode (er wechselt von selbst
+zum nächsten), **Ausfüllen**, **Im Tresor öffnen** (Alt+O) und **Bearbeiten**
+(Alt+E); die beiden letzten öffnen den Eintrag in einem Tresor-Tab. Esc führt
+zurück zur Liste.
+
+**Einmalcode von der Seite einrichten.** Zeigt eine Website einen QR-Code, um
+die Zwei-Faktor-Anmeldung einzuschalten, öffne das Popup, wähle den Login,
+Umschalt+Eingabe und dann **Code von dieser Seite einrichten** (bei Logins
+ohne Code). PassReach nimmt ein Bild des sichtbaren Teils des Tabs auf, liest
+den QR-Code mit dem QR-Leser des Browsers, prüft die `otpauth://`-Adresse und
+speichert sie im Eintrag; die Schnellansicht zeigt dann den aktuellen Code,
+den du zum Abschluss auf der Website eingibst. Das Bild wird nicht
+gespeichert. Chromium unter macOS und ChromeOS hat
+den QR-Leser; wo der Browser keinen hat (Firefox, Chromium unter Linux und Windows),
+sagt das Popup das: Füge den Einrichtungsschlüssel dann im Tresor beim Eintrag
+ein.
+
+**Kopieren.** Jedes Kopieren (Alt+P, Alt+U, Alt+C, die Kopier-Schaltflächen)
+legt den Wert in die Zwischenablage und löscht ihn nach der Zeit aus
+**Einstellungen → Zwischenablage leeren nach** (Standard 30 Sekunden); der
+Hinweis unten zählt bis dahin herunter. Die Zwischenablage wird auch geleert,
+wenn das Popup schon zu ist (Chromium: ein verborgenes Dokument der
+Erweiterung hält die Zeit; Firefox: die Hintergrundseite der Erweiterung).
+Sperren leert sie sofort. PassReach kann die Zwischenablage nicht lesen und
+leert sie daher auch dann, wenn du inzwischen etwas anderes kopiert hast.
 
 **Der Statusfaden** links unten zeigt ein Wort oder eine kurze Wendung (siehe
 [Statuswörter](#was-die-statuswörter-bedeuten)); **?** zeigt die
@@ -328,7 +361,11 @@ das so heißt („Code“, „OTP“, „2FA“, „TAN“), oder eine Reihe ein
 Ziffernfelder. Eine Seite, die noch ein Passwortfeld zeigt, bekommt keinen
 Code. Kopieren geht immer (Alt+C).
 
-„Füllen und für diese Seite merken“ ist geplant.
+**Füllen und für diese Seite merken** (in der Rückfrage zu einer verwandten
+Seite): fügt die Adresse der aktuellen Seite (Schema, Host und Port, Abgleich
+„Host“) dem Eintrag hinzu und füllt. Danach ist der Eintrag auf dieser Seite
+ein Treffer und füllt ohne Rückfrage. Das gibt es nur für verwandte Seiten;
+für eine fremde Seite trägst du die Adresse im Editor des Tresors selbst ein.
 
 ## Neue Logins speichern
 
@@ -391,12 +428,16 @@ Im Popup:
 | Tasten | Aktion |
 |---|---|
 | ↑ / ↓ | Auswahl bewegen |
+| Bild auf / Bild ab | Auswahl um fünf Zeilen bewegen |
+| Strg+Pos1 / Strg+Ende | erste / letzte Zeile |
 | Eingabe | den ausgewählten Eintrag füllen (oder den ausgewählten Befehl ausführen) |
 | Umschalt+Eingabe | Schnellansicht des ausgewählten Eintrags |
 | Alt+P | das Passwort kopieren |
 | Alt+U | den Benutzernamen kopieren |
 | Alt+C | den Code kopieren |
 | Alt+G | das Passwort in Großanzeige zeigen |
+| Alt+O | den ausgewählten Eintrag im Tresor öffnen |
+| Alt+E | den ausgewählten Eintrag im Tresor bearbeiten |
 | Esc | zurück; in der Liste: die Suche leeren; bei leerer Suche: das Popup schließen |
 
 Befehle im ganzen Browser:
@@ -404,12 +445,51 @@ Befehle im ganzen Browser:
 | Befehl | Standardtaste |
 |---|---|
 | Popup öffnen | Strg+Umschalt+L, unter macOS ⌘⇧L |
-| „Fill the login for this page“ (füllt den ersten Treffer der aktuellen Seite, nur https) | keine; leg selbst eine fest |
+| „Fill the login for this page“ (füllt den ersten Treffer der aktuellen Seite, nur https) | Alt+Umschalt+L, unter macOS Control+Umschalt+L |
+| „Fill the username into the focused field“ | keine; leg selbst eine fest |
+| „Fill the password into the focused field“ | keine; leg selbst eine fest |
+| „Fill the one-time code into the focused field“ | keine; leg selbst eine fest |
+| „Generate a password into the focused field“ | keine; leg selbst eine fest |
+
+Die letzten vier tun dasselbe wie die Einträge im Kontextmenü (siehe
+[Kontextmenü und Adressleiste](#kontextmenü-und-adressleiste)).
 
 Ändern oder festlegen kannst du sie in Chrome unter
 `chrome://extensions/shortcuts`, in Firefox unter `about:addons` →
 Zahnradmenü → **Tastenkombinationen für Erweiterungen verwalten** (Manage
 Extension Shortcuts).
+
+## Kontextmenü und Adressleiste
+
+Ein Rechtsklick in ein Feld einer Webseite zeigt die Einträge von
+**PassReach**:
+
+- **Anmeldung ausfüllen**: füllt Benutzername und Passwort des ersten
+  Treffers der Seite, wie Alt+Umschalt+L.
+- **Benutzername ausfüllen**, **Passwort ausfüllen**, **Einmal-Code
+  ausfüllen**: setzt nur diesen Wert des ersten Treffers in das Feld, in das
+  du geklickt hast. Ein Passwort kommt nur in ein Passwortfeld, nie in ein
+  Feld, das seinen Text zeigt; schreibgeschützte und gesperrte Felder bleiben
+  unberührt.
+- **Passwort erzeugen und einsetzen**: erzeugt ein neues Passwort
+  (20 Zeichen, Buchstaben, Ziffern und Sonderzeichen) und setzt es in das
+  Passwortfeld und in ein leeres Feld „Passwort wiederholen“ desselben
+  Formulars. Gespeichert ist es damit noch nicht: Sendest du das Formular
+  ab, übernimmt das Speicherangebot (Plakette **+** am Knopf) es in deinen
+  Tresor.
+
+Es gelten dieselben Regeln wie beim Füll-Tastenkürzel: nur https-Seiten,
+der Tresor muss entsperrt sein, und nur ein Treffer wird verwendet.
+Verwandte und fremde Einträge sowie alles in einem Frame der Seite brauchen
+das Popup. Ist der Tresor gesperrt oder hat die Seite keinen Treffer,
+schreibt PassReach nichts und öffnet, wo der Browser es erlaubt, das Popup,
+damit du entsperren oder wählen kannst.
+
+In der **Adressleiste** tippst du `pr`, ein Leerzeichen und ein paar
+Buchstaben aus dem Namen oder der Seite eines Eintrags: bis zu fünf
+passende Einträge erscheinen (nur bei entsperrtem Tresor; nur Namen und
+Seiten, nie ein Geheimnis). Wählst du einen, öffnet er sich in der
+Tresor-Ansicht; Eingabe ohne Auswahl öffnet die Liste der Einträge.
 
 ## Die Tresor-Ansicht
 
@@ -548,7 +628,7 @@ und die Server-Adresse bleiben erhalten.
 | **Sicherheitsprotokoll** (Sicherheit) | **N weitere Ereignisse zeigen** | Die Sicherheitsereignisse des Kontos, neueste zuerst, mit Zeit und Gerätename: Geräte hinzugefügt und widerrufen, Master-Passwort geändert, Wiederherstellungs-Code erstellt, benutzt oder entfernt, Schlüssel erneuert (aus der geprüften Kontokette, auf jedem Gerät gleich) und auf diesem Gerät: Notfallkit angezeigt, geheime Werte angezeigt, Anhänge geöffnet. Zuerst erscheinen die neuesten 50. |
 | **Sperren nach Inaktivität** | 1, 5, 15, 30, 60 Minuten (Standard 15) | Gilt ab dem nächsten Entsperren. Aktivität ist jede Anfrage aus den eigenen Seiten von PassReach. Sperrt das Betriebssystem den Bildschirm, sperrt sich der Tresor sofort mit. |
 | **Wenn die Zeit um ist** | „Sperren, schnelles Entsperren bleibt möglich“ / „Sperren, danach entsperrt nur das Master-Passwort“ | Schnelles Entsperren gibt es noch nicht; der Tresor sperrt einfach. |
-| **Zwischenablage leeren nach** | 10, 30, 60, 120 Sekunden | Wirkt nicht: Das Popup leert die Zwischenablage noch nicht. |
+| **Zwischenablage leeren nach** | 10, 30, 60, 120 Sekunden | Gilt für jedes Kopieren in Popup und Tresor. |
 | **Neue Logins zum Speichern anbieten** | „Ja: Anmeldungen auf allen Websites bemerken“ / „Nur nach einem Ausfüllen durch PassReach“ | „Ja“ erfragt den Zugriff auf alle Websites und achtet dann auf jeder Seite auf abgeschickte Logins. |
 | **Nie zum Speichern fragen auf** | Liste von Websites | Wird von **Nie für diese Seite** in einem Speicherangebot gefüllt. |
 | **Gleichwertige Domains** | Gruppen von Domains | Wird angezeigt, aber von den Füllregeln der Alpha noch nicht genutzt. |
@@ -585,6 +665,8 @@ Tresor entsperrt ist; das ist ein kosmetischer Fehler der Alpha.
 | `activeTab`, `scripting` | um den aktuellen Tab zu füllen, nachdem du auf die Schaltfläche geklickt oder das Kürzel benutzt hast; das Füll-Skript wird nur dann eingefügt, nie in alle Seiten |
 | `idle` | um zu bemerken, wenn das Betriebssystem den Bildschirm sperrt, damit der Tresor mitsperrt; sonst wird nichts gelesen |
 | `sidePanel` (Chromium) | die Seitenleiste |
+| `clipboardWrite` | um einen kopierten Wert nach der eingestellten Zeit aus der Zwischenablage zu löschen, auch bei geschlossenem Popup |
+| `offscreen` (Chromium) | das verborgene Dokument der Erweiterung, das die Zeit für die Zwischenablage hält (es schließt sich nach dem Leeren selbst) |
 | optionaler Zugriff auf Hosts (`https://*/*`, `http://*/*`) | wird beim Anmelden erfragt, nur für die Adresse deines Servers; für alle Websites nur, wenn du „Neue Logins zum Speichern anbieten“ einschaltest |
 | `http://127.0.0.1/*` bei der Installation | nur in Builds mit `PR_DEV_HOSTS=1` |
 

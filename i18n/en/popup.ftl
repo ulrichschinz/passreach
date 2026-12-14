@@ -104,7 +104,24 @@ popup-fill-not-yet = This pre-release build cannot fill yet. You can copy instea
 popup-fill-action = Fill in
 popup-fill-no-form = No login field found on this page. Nothing was filled.
 popup-fill-refused = Not filled: this page does not safely match the item, or it is not encrypted (http).
-popup-copied-uncleared = Copied. This pre-release build does not clear the clipboard yet.
+popup-copied-uncleared = Copied. Clearing the clipboard is turned off in the settings.
+# $seconds – seconds until the clipboard is cleared.
+popup-copied-clears = Copied. Cleared from the clipboard in { $seconds } seconds.
+popup-totp-scan = Set up code from this page
+popup-totp-scan-none = No QR code for a one-time code was found on the visible part of the page.
+popup-totp-scan-unsupported = This browser cannot read QR codes. Paste the setup key into the item in the vault instead.
+popup-totp-added = One-time code saved. Enter the current code on the page to finish the setup.
+popup-open-item = Open in vault
+popup-edit-item = Edit
+popup-hint-open = Open
+popup-hint-edit = Edit
+# $pulled – records received; $pushed – changes sent.
+popup-synced = Synced: { $pulled } received, { $pushed } sent.
+# $count – new conflicts after the sync.
+popup-synced-conflicts = { $count ->
+    [one] Synced. One item has a conflict; open the vault to resolve it.
+   *[other] Synced. { $count } items have a conflict; open the vault to resolve them.
+}
 popup-setup-needed = This device is not set up yet.
 popup-setup-action = Set up
 popup-menu-open-panel = Open in side panel
@@ -357,6 +374,7 @@ generator = Generator
     .blocked = Not filled: this form would send the password to another site than { $host }.
     .no-page = Generate and save works on https pages with an unlocked vault.
     .no-form = No field for a new password found on this page.
+    .save-page = Save for this site and fill
 
 ## E-05: login form in a frame of another site
 popup-frame-title = Login form from another site

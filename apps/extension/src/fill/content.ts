@@ -16,7 +16,8 @@
 //   messages; the sender id is checked anyway).
 
 import { crossOriginFrames, fillDocument, fillNewPassword, fillOtp } from "./detect";
-import type { FillCommand, FillReport, NewPasswordCommand } from "../shared/protocol";
+import { fillFocused } from "./field";
+import type { FieldCommand, FillCommand, FillReport, NewPasswordCommand } from "../shared/protocol";
 import type { MessageSender } from "../shared/webext";
 
 interface RuntimeLike {
@@ -39,6 +40,12 @@ function isNewPasswordCommand(m: unknown): m is NewPasswordCommand {
   return c["v"] === 1 && c["kind"] === "fill.newPassword" && typeof c["origin"] === "string" && typeof c["password"] === "string";
 }
 
+function isFieldCommand(m: unknown): m is FieldCommand {
+  if (typeof m !== "object" || m === null) return false;
+  const c = m as Record<string, unknown>;
+  return c["v"] === 1 && c["kind"] === "fill.field" && typeof c["origin"] === "string" && typeof c["value"] === "string" && (c["role"] === "username" || c["role"] === "password" || c["role"] === "otp") && (c["repeat"] === undefined || typeof c["repeat"] === "boolean");
+}
+
 const g = globalThis as { browser?: { runtime?: RuntimeLike }; chrome?: { runtime?: RuntimeLike }; __passreachFill?: boolean };
 const runtime = g.browser?.runtime ?? g.chrome?.runtime;
 
@@ -57,6 +64,13 @@ if (runtime !== undefined && g.__passreachFill !== true) {
     if (isNewPasswordCommand(message)) {
       if (!top) return undefined;
       sendResponse(location.origin === message.origin ? fillNewPassword(document, message.password) : { filled: 0 });
+      return undefined;
+    }
+    // One value into the focused field (context menu, keyboard command):
+    // top frame only, and only on the origin the background checked.
+    if (isFieldCommand(message)) {
+      if (!top) return undefined;
+      sendResponse({ filled: location.origin === message.origin && fillFocused(document, message.role, message.value, message.repeat === true) });
       return undefined;
     }
     if (!isCommand(message)) return undefined;

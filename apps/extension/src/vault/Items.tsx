@@ -20,7 +20,7 @@ import type { FieldView, ListView, Revision, SortOrder, TagCount } from "../shar
 import type { ItemDetail, ShownItem } from "../shared/protocol";
 import { Button, Chip, Dialog, EntryRow, Field, HostName, Icon, InputField, ReachLine, reachMode, Sigil, TotpCode, useLocale, type SigilSource } from "../ui";
 import { l10n } from "../app/boot";
-import { copyText, fieldLabel, fieldOf, fieldValue } from "../app/secrets";
+import { copiedText, copyText, fieldLabel, fieldOf, fieldValue } from "../app/secrets";
 import { failureText, formatDate } from "../app/state";
 import { useAppText, type AppTextId } from "../app/texts";
 import { Attachments } from "./Attachments";
@@ -255,8 +255,7 @@ export function Items({ say, route }: { say: Say; route: Route }) {
         say(t(kind === "password" ? "popup-no-field.password" : "popup-no-field.username"));
         return;
       }
-      await copyText(text);
-      say(t("popup-copied-uncleared"), "copied");
+      say(copiedText(t, await copyText(text)), "copied");
     } catch (e) {
       say(failureText(l10n, e));
     }
@@ -644,8 +643,8 @@ function ItemPane({ id, say, editing, onEdit, onCloseEditor, onBack, onChanged, 
   const item = detail.item;
   const s = item.summary;
   const copied = (v: string) => {
-    void copyText(v).then(() => {
-      say(t("popup-copied-uncleared"), "copied");
+    void copyText(v).then((until) => {
+      say(copiedText(t, until), "copied");
     });
   };
   const access = item.fields.filter((f) => f.section === undefined && (f.kind === "username" || f.kind === "password" || f.kind === "email"));

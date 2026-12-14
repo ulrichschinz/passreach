@@ -73,7 +73,8 @@ impl Autofill for RealClient {
         unsup("Autofill::fill_payload")
     }
     fn remember_site(&self, site: Site, item: ItemId) -> ApiFuture<'_, ItemView> {
-        unsup("Autofill::remember_site")
+        let r = self.autofill_remember_site(&site, &item);
+        self.saved(r)
     }
 }
 

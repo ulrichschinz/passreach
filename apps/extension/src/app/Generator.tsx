@@ -30,6 +30,8 @@ interface Props {
   kinds?: readonly Kind[];
   /** "Generate and save" (popup): a new password with these options goes into the page's new-password fields and is saved at once. */
   onFillAndSave?: (options: PasswordOptions) => void;
+  /** Popup on a web page: save the value as a new login for the page (07 §4.4). */
+  onSave?: (value: string) => void;
 }
 
 const ALL_KINDS: readonly Kind[] = ["password", "passphrase", "username"];
@@ -43,7 +45,7 @@ function looksComplete(kind: UserKind, text: string): boolean {
   return true;
 }
 
-export function Generator({ onUse, onCopied, kinds = ALL_KINDS, onFillAndSave }: Props) {
+export function Generator({ onUse, onCopied, kinds = ALL_KINDS, onFillAndSave, onSave }: Props) {
   const t = useAppText();
   const [kind, setKind] = useState<Kind>(kinds[0] ?? "password");
   const [userKind, setUserKind] = useState<UserKind>("randomWord");
@@ -229,6 +231,11 @@ export function Generator({ onUse, onCopied, kinds = ALL_KINDS, onFillAndSave }:
         >
           {t("generator.copy")}
         </Button>
+        {onSave === undefined ? null : (
+          <Button variant="ruled" icon="plus" onClick={() => { if (value !== "") onSave(value); }}>
+            {t("generator.save-page")}
+          </Button>
+        )}
         <Button variant="quiet" icon="arrows-clockwise" onClick={() => { void generate(); }}>
           {t("generator.again")}
         </Button>

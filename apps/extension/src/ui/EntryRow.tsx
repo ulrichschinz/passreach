@@ -3,7 +3,7 @@
 
 import type { ComponentChildren } from "preact";
 import { HostCompared } from "./HostName";
-import { Icon } from "./Icon";
+import { Icon, type IconName } from "./Icon";
 import { useText } from "./text";
 
 /**
@@ -39,10 +39,16 @@ interface EntryRowProps {
    * takes no focus, so the Reichweite line keeps it.
    */
   onActivate?: () => void;
+  /**
+   * Pointer shortcuts on the selected row (E-03: copy and quick view for
+   * mouse users; the keys have Alt+P/U/C and Shift+Enter). Buttons without
+   * focus, so the Reichweite line keeps it.
+   */
+  actions?: readonly { id: string; icon: IconName; label: string; onClick: () => void }[];
 }
 
 /** One entry in the popup or vault list; role="option" of the Reichweite listbox. */
-export function EntryRow({ id, leading, title, detail, selected = false, hint, relation, linked, onPointerSelect, onActivate }: EntryRowProps) {
+export function EntryRow({ id, leading, title, detail, selected = false, hint, relation, linked, onPointerSelect, onActivate, actions }: EntryRowProps) {
   const t = useText();
   const classes = ["pr-entry"];
   if (selected) classes.push("pr-entry--selected");
@@ -93,6 +99,30 @@ export function EntryRow({ id, leading, title, detail, selected = false, hint, r
             onActivate?.();
           }}
         >
+          {actions === undefined || actions.length === 0 ? null : (
+            // Pointer-only duplicates of the keys (Alt+U/P/C, Shift+Enter),
+            // so hidden from assistive technology: no controls nested in the
+            // option (axe nested-interactive), and the hints name the keys.
+            <span class="pr-entry__actions" aria-hidden="true">
+              {actions.map((a) => (
+                <span
+                  key={a.id}
+                  class="pr-entry__action"
+                  title={a.label}
+                  data-action={a.id}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                  }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    a.onClick();
+                  }}
+                >
+                  <Icon name={a.icon} size="sm" />
+                </span>
+              ))}
+            </span>
+          )}
           {hint}
         </span>
       ) : null}

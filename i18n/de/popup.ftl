@@ -104,7 +104,24 @@ popup-fill-not-yet = Ausfüllen kann diese Vorabversion noch nicht. Du kannst st
 popup-fill-action = Ausfüllen
 popup-fill-no-form = Auf dieser Seite wurde kein Anmeldefeld gefunden. Nichts wurde ausgefüllt.
 popup-fill-refused = Nicht ausgefüllt: Diese Seite passt nicht sicher zum Eintrag oder ist unverschlüsselt (http).
-popup-copied-uncleared = Kopiert. Diese Vorabversion leert die Zwischenablage noch nicht.
+# $seconds – seconds until the clipboard is cleared.
+popup-copied-clears = Kopiert. Wird in { $seconds } Sekunden aus der Zwischenablage gelöscht.
+popup-totp-scan = Code von dieser Seite einrichten
+popup-totp-scan-none = Auf dem sichtbaren Teil der Seite wurde kein QR-Code für einen Einmalcode gefunden.
+popup-totp-scan-unsupported = Dieser Browser kann keine QR-Codes lesen. Füge den Einrichtungsschlüssel stattdessen im Tresor beim Eintrag ein.
+popup-totp-added = Einmalcode gespeichert. Gib den aktuellen Code auf der Seite ein, um die Einrichtung abzuschließen.
+popup-open-item = Im Tresor öffnen
+popup-edit-item = Bearbeiten
+popup-hint-open = Öffnen
+popup-hint-edit = Bearbeiten
+# $pulled – records received; $pushed – changes sent.
+popup-synced = Abgeglichen: { $pulled } empfangen, { $pushed } gesendet.
+# $count – new conflicts after the sync.
+popup-synced-conflicts = { $count ->
+    [one] Abgeglichen. Ein Eintrag hat einen Konflikt; öffne den Tresor, um ihn zu lösen.
+   *[other] Abgeglichen. { $count } Einträge haben einen Konflikt; öffne den Tresor, um sie zu lösen.
+}
+popup-copied-uncleared = Kopiert. Das Leeren der Zwischenablage ist in den Einstellungen ausgeschaltet.
 popup-setup-needed = Dieses Gerät ist noch nicht eingerichtet.
 popup-setup-action = Einrichten
 popup-menu-open-panel = In der Seitenleiste öffnen
@@ -357,6 +374,7 @@ generator = Generator
     .blocked = Nicht ausgefüllt: Dieses Formular würde das Passwort an eine andere Seite als { $host } senden.
     .no-page = Generieren und speichern geht auf https-Seiten bei entsperrtem Tresor.
     .no-form = Auf dieser Seite gibt es kein Feld für ein neues Passwort.
+    .save-page = Für diese Seite speichern und ausfüllen
 
 ## E-05: Anmeldeformular in einem Rahmen einer anderen Seite
 popup-frame-title = Anmeldeformular einer anderen Seite

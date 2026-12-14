@@ -229,6 +229,22 @@ export interface GenerateFillResult {
   host?: string;
   username?: string;
 }
+/**
+ * Background → content script: one value into the field that has the
+ * focus (context menu and keyboard commands, E-05). `role` says what the
+ * value is, and the content script writes it only into a field fit for it
+ * (a password only into a password field). Same origin rule as fill.do.
+ */
+export interface FieldCommand {
+  v: typeof PROTOCOL_VERSION;
+  kind: "fill.field";
+  origin: string;
+  role: FieldRole;
+  value: string;
+  /** A newly generated password: also into the empty password fields of the same form (the "repeat" field). */
+  repeat?: boolean;
+}
+export type FieldRole = "username" | "password" | "otp";
 
 /** Content script → background, the answer to a FillCommand. */
 export interface FillReport {
@@ -289,6 +305,12 @@ export interface Api {
   /** The item types a new item can have (login, card, note, ...). */
   "vault.templates": [Empty, Template[]];
   "totp.code": [{ id: string }, TotpCode];
+  /** E-03: the visible part of the active tab, for reading a TOTP QR code in the popup. A PNG data URL. */
+  "totp.capture": [Empty, string];
+  /** 07 §4.4 "Generieren und speichern": a new login for the active tab's site with this password, saved at once. */
+  "gen.save": [{ password: string }, ItemDetail];
+  /** E-03: stores a checked `otpauth://` URI as the item's TOTP field. */
+  "totp.add": [{ id: string; uri: string }, ItemDetail];
   "devices.list": [Empty, Device[]];
   "devices.revoke": [{ id: string; wasUnlocked: WasUnlocked; password: string }, ShownRevokeOutcome];
   "devices.rotation": [Empty, RotationProgress | null];
@@ -321,6 +343,8 @@ export interface Api {
   "diag.check": [Empty, DiagResult[]];
   "sync.state": [Empty, SyncState];
   "sync.now": [Empty, SyncReport];
+  /** A page copied a secret; the background clears the clipboard after the set time. The clear time (epoch ms), or null when clearing is off. */
+  "clipboard.copied": [Empty, { until: number | null }];
   "setup.invite": [{ link: string }, InviteInfo & { sigilSvg: string }];
   "setup.create": [{ link: string; password: string }, EmergencyKit];
   "setup.kitStored": [Empty, null];
@@ -368,6 +392,8 @@ export interface Api {
   /** Demo switch: a login submitted on `url`, as E-05's content script will report it. */
   "demo.capture": [{ url: string; username: string; password: string }, null];
   "fill.item": [{ id: string; confirm: FillConfirm; frameOrigin?: string }, FillResult];
+  /** "Fill and remember for this site" (E-03): adds the active tab's origin to a Related item. The page's host. */
+  "fill.remember": [{ id: string }, { host: string }];
 }
 
 export type Kind = keyof Api;
@@ -553,6 +579,17 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
   "vault.emptyTrash": { parse: none, from: ["vault"] },
   "vault.templates": { parse: none, from: ["vault"] },
   "totp.code": { parse: fields(["id"], id), from: ["popup", "vault"] },
+  "totp.capture": { parse: none, from: ["popup"] },
+  // The site comes from the active tab, never from the popup.
+  "gen.save": { parse: password, from: ["popup"] },
+  "totp.add": {
+    parse: fields(["id", "uri"], (r) => {
+      const i = id(r);
+      const uri = text(r["uri"], 2048);
+      return i === undefined || uri === undefined || !uri.startsWith("otpauth://") ? undefined : { id: i.id, uri };
+    }),
+    from: ["popup"],
+  },
   "devices.list": { parse: none, from: ["vault"] },
   "devices.revoke": {
     parse: fields(["id", "wasUnlocked", "password"], (r) => {
@@ -615,6 +652,7 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
   "diag.check": { parse: none, from: ["popup", "vault"] },
   "sync.state": { parse: none, from: ["vault"] },
   "sync.now": { parse: none, from: ["popup", "vault"] },
+  "clipboard.copied": { parse: none, from: ["popup", "vault"] },
   "setup.invite": { parse: fields(["link"], (r) => { const l = text(r["link"], 2048); return l === undefined ? undefined : { link: l }; }), from: ["setup"] },
   "setup.create": {
     parse: fields(["link", "password"], (r) => {
@@ -707,6 +745,8 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
     }),
     from: ["vault"],
   },
+  // The origin comes from the active tab, never from the popup.
+  "fill.remember": { parse: fields(["id"], id), from: ["popup"] },
   "fill.item": {
     parse: (raw) => {
       // Optional frameOrigin: an http(s) origin exactly as URL serialises it.

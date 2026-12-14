@@ -11,9 +11,10 @@ import type { AppState, ExtMode, ItemDetail, Kind, PageInfo, Params, PopupData, 
 import type { WebExt } from "../shared/webext";
 import { normaliseServerUrl, parseOrigin, readServerUrl, registrableDomain, SERVER_KEY, type Core } from "./core";
 import type { Sender } from "./senders";
+import type { ClipboardClearer } from "./clipboard";
 import { fillItem, generateAndFill } from "./fill";
 import { syncCapture } from "./capture";
-import { decide, NEVER_KEY, neverHash, newLoginDraft, passwordDraft, type FillRecords, type Held, type Known } from "./saving";
+import { decide, NEVER_KEY, neverHash, newLoginDraft, passwordDraft, totpDraft, type FillRecords, type Held, type Known } from "./saving";
 
 export type Handlers = { readonly [K in Kind]: (params: Params<K>, sender: Sender) => Promise<Result<K>> };
 
@@ -59,6 +60,8 @@ export interface Context {
   fills: FillRecords;
   /** A username step per tab, carried to the password step (07 §4.3: two-step logins). */
   carried: Map<number, { origin: string; username: string; until: number }>;
+  /** Clears the clipboard after a copy (E-03); absent in tests without a browser. */
+  clipboard?: ClipboardClearer;
 }
 
 /**
@@ -277,6 +280,7 @@ export function createHandlers(ctx: Context): Handlers {
     },
     "lock.lock": async () => {
       const s = await c().lock();
+      await ctx.clipboard?.clearNow().catch(() => undefined);
       ctx.capture.value = undefined;
       ctx.pending.clear();
       await ctx.core.noteLock(false);
@@ -326,6 +330,23 @@ export function createHandlers(ctx: Context): Handlers {
       return out;
     },
     "vault.get": async ({ id }) => detail(await c().vaultGet(id)),
+    "gen.save": async ({ password }) => {
+      const page = await pageInfo();
+      if (page === undefined) throw invalid("page");
+      return detail(await c().vaultCreate(newLoginDraft(page.origin, undefined, password, { username: "Username", password: "Password" })));
+    },
+    "totp.capture": async () => {
+      const tabs = ctx.api.tabs;
+      if (tabs.captureVisibleTab === undefined) throw invalid("capture");
+      // The active tab of the window the popup belongs to (activeTab grants this after the click).
+      return tabs.captureVisibleTab(undefined, { format: "png" });
+    },
+    "totp.add": async ({ id, uri }) => {
+      // The client checks the URI (secret, digits, period, algorithm) before anything is stored.
+      await c().totpParseSetup(uri);
+      const item = await c().vaultGet(id);
+      return detail(await c().vaultUpdate(id, item.revision, totpDraft(item, uri, "One-time code")));
+    },
     "vault.create": async ({ draft }) => detail(await c().vaultCreate(draft)),
     "vault.update": async ({ id, revision, draft }) => detail(await c().vaultUpdate(id, revision, draft)),
     "vault.restoreRevision": async ({ id, revision }) => detail(await c().vaultRestoreRevision(id, revision)),
@@ -455,6 +476,11 @@ export function createHandlers(ctx: Context): Handlers {
       return c().diagnosticsCheckServer(url);
     },
     "sync.state": async () => c().syncState(),
+    "clipboard.copied": async () => {
+      if (ctx.clipboard === undefined) return { until: null };
+      const settings = await orUnsupported(() => c().settingsGet(), DEFAULT_SETTINGS).catch(() => DEFAULT_SETTINGS);
+      return { until: await ctx.clipboard.schedule(settings.clipboardClearSecs) };
+    },
     "sync.now": async () => {
       const r = await c().syncNow();
       status(c().status());
@@ -583,6 +609,13 @@ export function createHandlers(ctx: Context): Handlers {
     "demo.connection": ({ connection }) => {
       c().fakeSetConnection(connection);
       return Promise.resolve(status(c().status()));
+    },
+    "fill.remember": async ({ id }) => {
+      const page = await pageInfo();
+      if (page === undefined) throw invalid("page");
+      // The client refuses anything but a Related item (08 §6: no quick remember for unrelated sites).
+      await c().autofillRememberSite({ kind: "web", origin: parseOrigin(page.origin), url: undefined }, id);
+      return { host: page.host };
     },
     "fill.item": async ({ id, confirm, frameOrigin }) => fillItem(ctx.core, ctx.api, id, confirm, ctx.fills, frameOrigin),
     "demo.page": ({ url }) => {

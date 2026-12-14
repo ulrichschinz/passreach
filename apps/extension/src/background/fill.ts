@@ -22,7 +22,7 @@
 //   the filled values raises no save badge (saving.ts, FillRecords).
 // Left out in this cut: "remember for this site".
 
-import type { FillConfirm, FillCommand, FillReport, FillResult, GenerateFillResult, NewPasswordCommand, NewPasswordReport } from "../shared/protocol";
+import type { FieldCommand, FieldRole, FillConfirm, FillCommand, FillReport, FillResult, GenerateFillResult, NewPasswordCommand, NewPasswordReport } from "../shared/protocol";
 import { PROTOCOL_VERSION } from "../shared/protocol";
 import type { FieldView, PasswordOptions } from "../shared/core";
 import type { WebExt } from "../shared/webext";
@@ -243,4 +243,72 @@ export async function generateAndFill(core: Core, api: WebExt, options: Password
   } catch {
     return { outcome: "notSaved", host };
   }
+}
+
+/** What a field command did (context menu, keyboard): nothing is said in the page. */
+export type FieldOutcome = "filled" | "noField" | "noItem" | "noValue" | "noPage" | "locked";
+
+/** Injects the scripts into the top frame and sends one field command. */
+async function sendField(api: WebExt, tabId: number, command: FieldCommand): Promise<boolean> {
+  if (api.scripting === undefined) return false;
+  try {
+    await api.scripting.executeScript({ target: { tabId, frameIds: [0] }, files: ["fill.js", "capture.js"] });
+    const reply = (await api.tabs.sendMessage(tabId, command, { frameId: 0 })) as { filled?: unknown } | undefined;
+    return reply?.filled === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * One value of the page's login into the focused field (E-05: context
+ * menu "Fill username / password / one-time code", keyboard commands).
+ * Only a Match (or the item carried from the previous step in this tab):
+ * Related and Unrelated need the popup's confirmation, as with the
+ * shortcut. https pages only.
+ */
+export async function fillField(core: Core, api: WebExt, role: FieldRole, fills?: FillRecords): Promise<FieldOutcome> {
+  const tab = await activeTab(api);
+  if (tab === undefined || !tab.https) return "noPage";
+  if (core.client.status().lock !== "unlocked") return "locked";
+  const carry = carriedItem(tab.tabId, tab.origin);
+  const id = carry?.id ?? (await candidates(core, tab.origin)).hits[0];
+  if (id === undefined) return "noItem";
+  // The carried item keeps the level confirmed at its first step; otherwise a Match.
+  if (carry === undefined && (await needed(core, tab.origin, tab.https, id)) !== "none") return "noItem";
+  let value: string | undefined;
+  if (role === "otp") {
+    try {
+      value = (await core.client.totpCode(id)).code;
+    } catch {
+      value = undefined;
+    }
+  } else {
+    const item = await core.client.vaultGet(id);
+    const field = role === "password" ? item.fields.find((f) => f.kind === "password") : (item.fields.find((f) => f.kind === "username") ?? item.fields.find((f) => f.kind === "email"));
+    value = await reveal(core, field);
+  }
+  if (value === undefined || value === "") return "noValue";
+  const ok = await sendField(api, tab.tabId, { v: PROTOCOL_VERSION, kind: "fill.field", origin: tab.origin, role, value });
+  if (!ok) return "noField";
+  if (role === "password") await fills?.note(tab.tabId, tab.origin, undefined, value);
+  return "filled";
+}
+
+/** The generator's settings for a password made into a page field (the popup generator's defaults). */
+export const FIELD_PASSWORD = { length: 20, uppercase: true, lowercase: true, digits: true, symbols: true, easyToType: false } as const;
+
+/**
+ * A new password into the focused password field and the form's empty
+ * repeat field (E-05: context menu "Generate password into field"). Not
+ * saved here: the capture script injected with it notices the submission
+ * and the save offer (E-06) keeps it. https pages only, unlocked only.
+ */
+export async function generateIntoField(core: Core, api: WebExt): Promise<FieldOutcome> {
+  const tab = await activeTab(api);
+  if (tab === undefined || !tab.https) return "noPage";
+  if (core.client.status().lock !== "unlocked") return "locked";
+  const value = await core.client.generatorPassword({ ...FIELD_PASSWORD });
+  const ok = await sendField(api, tab.tabId, { v: PROTOCOL_VERSION, kind: "fill.field", origin: tab.origin, role: "password", value, repeat: true });
+  return ok ? "filled" : "noField";
 }

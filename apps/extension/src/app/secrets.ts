@@ -9,6 +9,8 @@
 import { request } from "../shared/channel";
 import type { FieldView, ItemView } from "../shared/core";
 import type { TextId } from "../ui/text";
+import type { Args } from "../i18n";
+import type { AppTextId } from "./texts";
 
 /** The first field of this kind (protocol name, e.g. "password"). */
 export function fieldOf(item: ItemView, kind: string): FieldView | undefined {
@@ -23,12 +25,24 @@ export async function fieldValue(field: FieldView): Promise<string | undefined> 
 }
 
 /**
- * Copies text to the clipboard. Clearing it after the set time needs a
- * context that outlives the popup (Chromium: the offscreen document), which
- * arrives with E-03; the confirmation says so (ADR 0605).
+ * Copies text to the clipboard and asks the background to clear it after
+ * the set time (E-03: the background outlives the popup; Chromium uses an
+ * offscreen document). Returns the clear time (epoch ms), or null when
+ * clearing is off or the background could not schedule it.
  */
-export async function copyText(text: string): Promise<void> {
+export async function copyText(text: string): Promise<number | null> {
   await navigator.clipboard.writeText(text);
+  try {
+    return (await request("clipboard.copied", {})).until;
+  } catch {
+    return null;
+  }
+}
+
+/** The confirmation after a copy: when the clipboard is cleared, or that clearing is off. */
+export function copiedText(t: (id: AppTextId, args?: Args) => string, until: number | null): string {
+  if (until === null) return t("popup-copied-uncleared");
+  return t("popup-copied-clears", { seconds: Math.max(1, Math.round((until - Date.now()) / 1000)) });
 }
 
 /** The labels templates give these kinds (pr-client); user-made labels stay as they are. */
