@@ -12,3 +12,9 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+# Randomness: the OS CSPRNG through pr-crypto's `random_bytes` (ADR 0540).
+pr-crypto = { path = "../pr-crypto" }
+# Generated values are wiped on drop.
+zeroize.workspace = true

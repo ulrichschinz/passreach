@@ -1431,6 +1431,10 @@ dependencies = [
 [[package]]
 name = "pr-gen"
 version = "0.0.0"
+dependencies = [
+ "pr-crypto",
+ "zeroize",
+]
 
 [[package]]
 name = "pr-i18n"
