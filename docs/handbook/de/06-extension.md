@@ -233,10 +233,10 @@ jeweils als eigene Website.
 - Derselbe Host auf **einem anderen Port** und jede **einfache
   `http://`-Seite** für einen `https://`-Eintrag gelten als fremd und
   brauchen deine Bestätigung.
-- Anmeldeformulare im **offenen Shadow DOM** (Web-Komponenten) und in einem
-  sichtbaren **iframe derselben Herkunft** werden wie jedes andere Formular
-  gefüllt. Geschlossene Shadow Roots und iframes mit `sandbox` werden nie
-  betreten.
+- Anmeldeformulare im **Shadow DOM** (Web-Komponenten; geschlossene Shadow
+  Roots über die Erweiterungs-Schnittstelle des Browsers) und in einem
+  sichtbaren **iframe derselben Herkunft** (auch `srcdoc`-Rahmen) werden wie
+  jedes andere Formular gefüllt. iframes mit `sandbox` werden nie betreten.
 - Ein Anmeldeformular in einem **Rahmen einer anderen Seite** (etwa ein
   Anmelde-Widget von `id.example.net` auf `example.com`) wird nie still
   gefüllt: Das Popup zeigt „Anmeldeformular einer anderen Seite“, nennt

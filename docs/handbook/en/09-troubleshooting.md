@@ -39,7 +39,7 @@ contains a value, it is written in angle brackets, for example `<host>`.
 | Items changed in the CLI do not show in the extension | the extension does not sync in the background | type `> sync` in the popup, or lock and unlock |
 | Items changed in the extension are missing on other devices | the extension sends changes only on `> sync` or lock | `> sync` in the popup |
 | Ctrl+Shift+L does nothing | the shortcut is taken by the browser or another extension | assign another key ([chapter 6](06-extension.md#keyboard-shortcuts)) |
-| Enter in the popup does not fill | the item is not a Match for the page (see the [alpha fill rules](06-extension.md#the-alphas-fill-rules)), or the form is in a sandboxed iframe or a closed shadow root | check the item's address; use **Fill anyway** only if you are sure; copy instead for such forms |
+| Enter in the popup does not fill | the item is not a Match for the page (see the [alpha fill rules](06-extension.md#the-alphas-fill-rules)), or the form is in a sandboxed iframe | check the item's address; use **Fill anyway** only if you are sure; copy instead for such forms |
 | A new data directory appeared in your home folder | any `passreach` command without `--data-dir` opens `~/.passreach` and creates it | always pass the same `--data-dir`, or set `PASSREACH_DIR` |
 | `passreach login` with your Account Secret Key fails with `InvalidInput: kit (Malformed)` | the alpha needs the full kit link | paste the line starting with `passreach:kit?` |
 

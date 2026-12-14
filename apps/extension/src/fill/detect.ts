@@ -150,6 +150,23 @@ function queryAll(root: Document | Element | ShadowRoot, selector: string): Elem
 }
 
 const MAX_SHADOW_DEPTH = 8;
+
+/**
+ * A closed shadow root, through the extension-only APIs (Chromium
+ * `chrome.dom.openOrClosedShadowRoot`, Firefox `openOrClosedShadowRoot`).
+ * Pages cannot call them; in a plain page (tests) closed roots stay closed.
+ */
+function closedRoot(el: Element): ShadowRoot | null {
+  const dom = (globalThis as { chrome?: { dom?: { openOrClosedShadowRoot?: (e: Element) => ShadowRoot | null } } }).chrome?.dom;
+  try {
+    if (typeof dom?.openOrClosedShadowRoot === "function") return dom.openOrClosedShadowRoot(el);
+    const ff = (el as Element & { openOrClosedShadowRoot?: () => ShadowRoot | null }).openOrClosedShadowRoot;
+    if (typeof ff === "function") return ff.call(el);
+  } catch {
+    return null;
+  }
+  return null;
+}
 // Through the prototypes: a form's named fields can clobber `matches` and `shadowRoot`.
 // eslint-disable-next-line @typescript-eslint/unbound-method -- applied with the element as `this`
 const elementMatches = Element.prototype.matches;
@@ -165,7 +182,7 @@ function deepQuery(root: Document | Element | ShadowRoot, selector: string, dept
   const out: Element[] = [];
   for (const el of queryAll(root, `${selector}, *`)) {
     if (Reflect.apply(elementMatches, el, [selector])) out.push(el);
-    const sr = (shadowRootGetter === undefined ? null : Reflect.apply(shadowRootGetter, el, [])) as ShadowRoot | null;
+    const sr = ((shadowRootGetter === undefined ? null : Reflect.apply(shadowRootGetter, el, [])) as ShadowRoot | null) ?? closedRoot(el);
     if (sr !== null && depth < MAX_SHADOW_DEPTH) out.push(...deepQuery(sr, selector, depth + 1));
   }
   return out;
@@ -300,10 +317,11 @@ function originAt(doc: Document, url: string): string {
  * via `form=`). Attributes are read with the prototype's getAttribute, so
  * a page cannot shadow them. Empty when the field has no form.
  */
-export function foreignTargets(doc: Document, field: HTMLInputElement): string[] {
+export function foreignTargets(doc: Document, field: HTMLInputElement, pageOrigin?: string): string[] {
   const form = formOf(field);
   if (form === null) return [];
-  const own = originAt(doc, docUrl(doc));
+  // In a same-origin frame (srcdoc too) the top page's origin counts.
+  const own = pageOrigin ?? originAt(doc, docUrl(doc));
   const attr = (el: Element, name: string): string | null => Reflect.apply(elementGetAttribute, el, [name]);
   const targets: string[] = [];
   const action = attr(form, "action");
@@ -363,7 +381,8 @@ export function fillDocument(top: Document, username: string | undefined, passwo
     }
   }
   const out = { username: false, password: false };
-  const blocked = [f.password, f.username].flatMap((el) => (el === undefined ? [] : foreignTargets(doc, el)));
+  const pageOrigin = framed ? originAt(top, docUrl(top)) : undefined;
+  const blocked = [f.password, f.username].flatMap((el) => (el === undefined ? [] : foreignTargets(doc, el, pageOrigin)));
   if (blocked.length > 0) return { ...out, blocked: Array.from(new Set(blocked)) };
   if (f.username !== undefined && username !== undefined && username !== "") {
     setValue(f.username, username);
@@ -415,8 +434,12 @@ export function sameOriginFrames(top: Document): Document[] {
     } catch {
       d = null;
     }
-    if (d === null) continue;
-    if (originAt(d, docUrl(d)) !== own || own === "null") continue;
+    // contentDocument is null for a cross-origin frame: the browser's own
+    // same-origin check. On top: its URL's origin must be ours, or it is an
+    // about:srcdoc / about:blank frame, which inherits ours.
+    if (d === null || own === "null" || own === "invalid") continue;
+    const url = docUrl(d);
+    if (originAt(d, url) !== own && url !== "about:srcdoc" && url !== "about:blank") continue;
     out.push(d);
   }
   return out;

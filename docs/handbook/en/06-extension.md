@@ -202,9 +202,10 @@ of their own.
   `microsoft.com` and `live.com`) also counts as related, never as a match.
 - The same host on **another port** and every **plain `http://` page** for
   an `https://` item count as unrelated and need your confirmation.
-- Login forms inside **open Shadow DOM** (web components) and inside a
-  visible **iframe of the same origin** are filled like any other form.
-  Closed shadow roots and sandboxed iframes are never entered.
+- Login forms inside **Shadow DOM** (web components; closed shadow roots
+  through the browser's extension interface) and inside a visible **iframe
+  of the same origin** (also `srcdoc` frames) are filled like any other
+  form. Sandboxed iframes are never entered.
 - A login form in a **frame of another site** (for example a sign-in
   widget from `id.example.net` on `example.com`) is never filled silently:
   the popup shows "Login form from another site", names that host, and
