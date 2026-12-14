@@ -302,3 +302,9 @@ generator = Generator
     .very-strong = sehr stark
     .open = Generieren
     .copied = Kopiert. Nichts wurde gespeichert; füge es dort ein, wo du es brauchst.
+
+## E-05: Anmeldeformular in einem Rahmen einer anderen Seite
+popup-frame-title = Anmeldeformular einer anderen Seite
+popup-frame-body = Das Anmeldeformular auf dieser Seite stammt von { $host }. Fülle es nur aus, wenn du erwartest, dass diese Seite deine Anmeldung übernimmt.
+popup-frame-host = Formular von
+popup-frame-fill = In { $host } ausfüllen

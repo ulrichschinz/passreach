@@ -13,15 +13,17 @@ publish.workspace = true
 [features]
 # The deterministic `FakeClient` with its sample vault (ADR 0576). UI work
 # uses it until the real client exists; release builds leave it out.
-fake = []
+fake = ["dep:pr-match"]
 # serde and generated TypeScript declarations for the WASM boundary
 # (pr-wasm, ADR 0575). Native clients never need it.
 wasm = ["dep:serde", "dep:tsify", "dep:wasm-bindgen"]
 # The real client (C-07, sprint cut): pr-account, pr-vault and pr-sync.
-real = ["dep:pr-account", "dep:pr-vault", "dep:pr-sync", "dep:pr-crypto", "dep:pr-format", "dep:pr-store", "dep:pr-gen", "dep:pr-totp"]
+real = ["dep:pr-match", "dep:pr-account", "dep:pr-vault", "dep:pr-sync", "dep:pr-crypto", "dep:pr-format", "dep:pr-store", "dep:pr-gen", "dep:pr-totp"]
 
 [dependencies]
 pr-sigil = { path = "../pr-sigil" }
+# URL matching and the Public Suffix List (C-08).
+pr-match = { path = "../pr-match", optional = true }
 zeroize.workspace = true
 serde = { workspace = true, optional = true }
 tsify = { workspace = true, optional = true }

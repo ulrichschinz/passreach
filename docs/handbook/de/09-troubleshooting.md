@@ -49,7 +49,7 @@ eingestellt ist.
 | In der CLI geänderte Einträge erscheinen nicht in der Erweiterung | die Erweiterung synchronisiert nicht im Hintergrund | `> sync` ins Popup tippen, oder sperren und entsperren |
 | In der Erweiterung geänderte Einträge fehlen auf anderen Geräten | die Erweiterung sendet Änderungen nur bei `> sync` oder beim Sperren | `> sync` im Popup |
 | Strg+Umschalt+L tut nichts | das Kürzel ist vom Browser oder einer anderen Erweiterung belegt | eine andere Taste festlegen ([Kapitel 6](06-extension.md#tastenkürzel)) |
-| Die Eingabetaste im Popup füllt nicht | der Eintrag ist kein Treffer für die Seite (siehe [Füllregeln der Alpha](06-extension.md#die-füllregeln-der-alpha)), oder das Formular steckt in einem iframe | die Adresse des Eintrags prüfen; **Trotzdem füllen** nur, wenn du sicher bist; bei iframe-Formularen stattdessen kopieren |
+| Die Eingabetaste im Popup füllt nicht | der Eintrag ist kein Treffer für die Seite (siehe [Füllregeln der Alpha](06-extension.md#die-füllregeln-der-alpha)), oder das Formular steckt in einem iframe mit `sandbox` | die Adresse des Eintrags prüfen; **Trotzdem füllen** nur, wenn du sicher bist; bei solchen Formularen stattdessen kopieren |
 | In deinem Home-Verzeichnis ist ein neues Datenverzeichnis aufgetaucht | jeder `passreach`-Befehl ohne `--data-dir` öffnet `~/.passreach` und legt es an | immer dasselbe `--data-dir` angeben oder `PASSREACH_DIR` setzen |
 | `passreach login` mit deinem Account Secret Key scheitert mit `InvalidInput: kit (Malformed)` | die Alpha braucht den vollständigen Kit-Link | die Zeile einfügen, die mit `passreach:kit?` beginnt |
 

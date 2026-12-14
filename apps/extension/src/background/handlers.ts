@@ -9,7 +9,7 @@
 import type { Candidate, ItemSummary, ItemView, Settings, Status } from "../shared/core";
 import type { AppState, ExtMode, ItemDetail, Kind, PageInfo, Params, PopupData, Result, SaveOffer, ShownItem } from "../shared/protocol";
 import type { WebExt } from "../shared/webext";
-import { normaliseServerUrl, parseOrigin, readServerUrl, SERVER_KEY, type Core } from "./core";
+import { normaliseServerUrl, parseOrigin, readServerUrl, registrableDomain, SERVER_KEY, type Core } from "./core";
 import type { Sender } from "./senders";
 import { fillItem } from "./fill";
 import { syncCapture } from "./capture";
@@ -93,12 +93,15 @@ function invalid(field: string): Error {
 function hostMatches(page: PageInfo, items: readonly ItemSummary[]): { hits: Candidate[]; related: Candidate[] } {
   const hits: Candidate[] = [];
   const related: Candidate[] = [];
-  const reg = page.host.split(".").slice(-2).join(".");
+  // Fallback only for a client without `autofillCandidates`; the real and
+  // fake clients classify with the full rules of `pr-match` (C-08).
+  const reg = page.registrable;
+  const strip = (h: string) => (h.startsWith("www.") ? h.slice(4) : h);
   for (const item of items) {
     const h = item.host?.toLowerCase();
     if (h === undefined) continue;
-    if (h === page.host) hits.push({ item, level: "hit", matchedUri: h });
-    else if (h === reg || h.endsWith(`.${reg}`)) related.push({ item, level: "related", matchedUri: h });
+    if (strip(h) === strip(page.host)) hits.push({ item, level: "hit", matchedUri: h });
+    else if (reg !== page.host && registrableDomain(h) === reg) related.push({ item, level: "related", matchedUri: h });
   }
   return { hits, related };
 }
@@ -234,7 +237,9 @@ export function createHandlers(ctx: Context): Handlers {
     try {
       const u = new URL(url);
       const origin = parseOrigin(u.origin);
-      const registrable = origin.host.split(".").slice(-2).join(".");
+      // Public Suffix List with private entries (`pr-match`, C-08); an IP
+      // address or `localhost` stands for itself.
+      const registrable = registrableDomain(origin.host) ?? origin.host;
       return { origin: u.origin, host: origin.host, registrable, sigilSvg: sigil("web", origin.host) };
     } catch {
       return undefined;
@@ -534,7 +539,7 @@ export function createHandlers(ctx: Context): Handlers {
       c().fakeSetConnection(connection);
       return Promise.resolve(status(c().status()));
     },
-    "fill.item": async ({ id, confirm }) => fillItem(ctx.core, ctx.api, id, confirm, ctx.fills),
+    "fill.item": async ({ id, confirm, frameOrigin }) => fillItem(ctx.core, ctx.api, id, confirm, ctx.fills, frameOrigin),
     "demo.page": ({ url }) => {
       ctx.demoPage.url = url;
       return Promise.resolve(null);

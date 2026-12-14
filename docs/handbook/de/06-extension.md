@@ -209,22 +209,50 @@ Passt ein Eintrag **nicht** genau zur Seite, fragt das Popup vorher:
   Gespeichert für X, geöffnet ist Y.“ Wähle **Trotzdem füllen** nur, wenn du
   sicher bist.
 
-### Die Füllregeln der Alpha
+### Die Füllregeln
 
-Die endgültigen Regeln für die Zuordnung (Public Suffix List, Vergleichsmodus
-je Adresse, gleichwertige Domains) sind entworfen, aber im Alpha-Client nicht
-angeschlossen. Die Alpha verwendet einen strengen Ersatz:
+Extension und CLI nutzen dieselbe Umsetzung der Zuordnungsregeln
+(`pr-match`): Die Public Suffix List mit ihren privaten Einträgen ist
+eingebaut, daher gelten `shop.co.uk`, `alice.github.io` und `tail1.ts.net`
+jeweils als eigene Website.
 
-- Ein **Treffer** nur für eine `https://`-Seite auf dem Standardport, deren
-  Host **genau** der Host der Adresse im Eintrag ist.
-- **Verwandt**, wenn die letzten zwei Teile des Hosts übereinstimmen (zum
-  Beispiel `login.example.com` und `www.example.com`). Diese einfache Regel
-  kennt Domains wie `co.uk` nicht; sei bei einem Vorschlag unter „Verwandte
-  Seiten“ also vorsichtig.
-- Alles andere, und **jede einfache `http://`-Seite**, gilt als fremd und
-  braucht deine Bestätigung.
-- Gefüllt wird nur der oberste Rahmen der Seite. Formulare in iframes und im
-  Shadow DOM werden nicht gefüllt.
+- Ein **Treffer** („Hier“), wenn die Seite dasselbe Schema, denselben Port
+  (oder beide den Standardport) und denselben Host wie die Adresse im
+  Eintrag hat; ein führendes `www.` zählt nicht (Modus `host`, Standard).
+  Weitere Modi je Adresse: `domain` (jeder Host derselben Website), `exact`
+  (genau dieser Origin), `prefix` (die Seitenadresse beginnt mit der
+  gespeicherten), `regex` (die ganze Seitenadresse passt auf den
+  gespeicherten Ausdruck) und `never`. IP-Adressen und `localhost` passen nur
+  genau.
+- **Verwandt** ist ein anderer Host derselben Website mit gleichem Schema
+  und Port (zum Beispiel `login.example.com` und `www.example.com`); Füllen
+  verlangt eine Bestätigung, die beide Hosts nennt. Eine kleine eingebaute
+  Liste gleichwertiger Domains (zum Beispiel `amazon.com` und `amazon.de`,
+  `microsoft.com` und `live.com`) gilt ebenfalls als verwandt, nie als
+  Treffer.
+- Derselbe Host auf **einem anderen Port** und jede **einfache
+  `http://`-Seite** für einen `https://`-Eintrag gelten als fremd und
+  brauchen deine Bestätigung.
+- Anmeldeformulare im **Shadow DOM** (Web-Komponenten; geschlossene Shadow
+  Roots über die Erweiterungs-Schnittstelle des Browsers) und in einem
+  sichtbaren **iframe derselben Herkunft** (auch `srcdoc`-Rahmen) werden wie
+  jedes andere Formular gefüllt. iframes mit `sandbox` werden nie betreten.
+- Ein Anmeldeformular in einem **Rahmen einer anderen Seite** (etwa ein
+  Anmelde-Widget von `id.example.net` auf `example.com`) wird nie still
+  gefüllt: Das Popup zeigt „Anmeldeformular einer anderen Seite“, nennt
+  diesen Host und füllt erst, wenn du **In id.example.net ausfüllen** wählst.
+  Escape bricht ab.
+- **Tastatur:** Alt+Umschalt+L (auf dem Mac Control+Umschalt+L) füllt den
+  ersten Treffer der Seite, ohne das Popup zu öffnen; verwandte und fremde
+  Einträge brauchen immer das Popup. Die Taste lässt sich in den
+  Tastenkürzel-Einstellungen des Browsers ändern. PassReach füllt nie von
+  selbst beim Laden einer Seite.
+- **Anmeldung in mehreren Schritten** (erst E-Mail, das Passwort auf der
+  nächsten Seite oder nach „Weiter“): Nach dem ersten Schritt merkt sich
+  PassReach den Eintrag für diesen Tab und diese Seite zwei Minuten lang.
+  Drückst du im nächsten Schritt das Füll-Tastenkürzel, wird derselbe
+  Eintrag gefüllt, mit der schon gegebenen Bestätigung; gemerkt wird nur der
+  Eintrag, nie ein Wert.
 - **Ein Formular, das deine Anmeldung woandershin schicken würde, wird nicht
   gefüllt.** Sendet das Login-Formular (sein `action` oder das `formaction`
   eines Absende-Knopfs) an eine andere Website oder an einfaches `http://`,

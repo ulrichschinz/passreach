@@ -39,6 +39,15 @@ precedence = "closest"
 SPDX-FileCopyrightText = "PassReach contributors"
 SPDX-License-Identifier = "MPL-2.0"
 
+# The bundled Public Suffix List (C-08), fetched by `just psl-update` from
+# https://publicsuffix.org/list/public_suffix_list.dat; its own comment
+# header states MPL-2.0 but has no SPDX line.
+[[annotations]]
+path = "crates/pr-match/data/public_suffix_list.dat"
+precedence = "override"
+SPDX-FileCopyrightText = "Mozilla Foundation and the Public Suffix List contributors"
+SPDX-License-Identifier = "MPL-2.0"
+
 # The same kinds of files inside the AGPL crates.
 [[annotations]]
 path = [

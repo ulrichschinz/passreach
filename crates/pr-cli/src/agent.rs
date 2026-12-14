@@ -63,6 +63,8 @@ pub fn forwardable(command: &str) -> bool {
         "ls" | "list"
             | "search"
             | "find"
+            | "match"
+            | "for"
             | "get"
             | "show"
             | "copy"
@@ -395,7 +397,7 @@ fn handle(client: &dyn pr_client::Client, mut s: UnixStream) -> bool {
     // current. A failed sync (server down) still serves the replica.
     if matches!(
         command,
-        "ls" | "list" | "search" | "find" | "get" | "show" | "copy" | "cp"
+        "ls" | "list" | "search" | "find" | "match" | "for" | "get" | "show" | "copy" | "cp"
     ) {
         let _ = block_on(client.sync().now());
     }

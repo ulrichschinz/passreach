@@ -30,9 +30,9 @@
 
 mod account;
 mod autofill;
-mod data;
+pub(crate) mod data;
 mod events;
-mod matching;
+pub(crate) use crate::matching;
 mod prx;
 mod relay;
 mod sample;

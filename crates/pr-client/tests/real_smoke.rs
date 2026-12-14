@@ -1114,3 +1114,78 @@ async fn passkeys_register_list_and_sign() {
             .is_empty()
     );
 }
+
+/// Autofill candidates of the real client (C-08): hits by host, related by
+/// registrable domain (private PSL entries count), never across ports or
+/// from `http` to `https`, regex and `never` modes.
+#[tokio::test(flavor = "multi_thread")]
+async fn autofill_candidates_follow_the_matching_rules() {
+    use pr_client::{MatchMode, Origin, Site};
+    let mut cfg = Config::default();
+    cfg.listen = "127.0.0.1:0".parse().unwrap();
+    cfg.signer = Some(RealSigner::new());
+    let mock = MockServer::start(cfg).await.unwrap();
+    let token = mock.add_invite(None);
+    let link = invite_link(&mock.base_url(), &mock.server_id(), &token);
+    let a = RealClient::new(Arc::new(HyperHttp::new()));
+    a.onboarding()
+        .create_account(&link, SecretString::from(PW), device("laptop"))
+        .await
+        .expect("create account");
+    let with = |name: &str, uri: &str, mode: pr_client::MatchMode| {
+        let mut d = login(name, "dana", "pw");
+        d.uris = vec![UriView {
+            uri: uri.to_owned(),
+            match_mode: mode,
+        }];
+        d
+    };
+    for d in [
+        with("Shop", "https://www.shop.co.uk", MatchMode::Host),
+        with("ShopAdmin", "https://admin.shop.co.uk", MatchMode::Host),
+        with("Pages", "https://alice.github.io", MatchMode::Host),
+        with("Port", "https://shop.co.uk:8443", MatchMode::Host),
+        with("Regex", r"https://shop\.co\.uk/.*", MatchMode::Regex),
+        with("Never", "https://shop.co.uk", MatchMode::Never),
+    ] {
+        a.vault().create(d).await.unwrap();
+    }
+    let site = |url: &str| Site::Web {
+        origin: Origin::parse(url).unwrap(),
+        url: Some(url.to_owned()),
+    };
+    let names =
+        |c: &[pr_client::Candidate]| c.iter().map(|x| x.item.name.clone()).collect::<Vec<_>>();
+
+    let c = a
+        .autofill()
+        .candidates(site("https://shop.co.uk/login"))
+        .await
+        .unwrap();
+    assert_eq!(names(&c.hits), ["Regex", "Shop"]);
+    assert_eq!(names(&c.related), ["ShopAdmin"]);
+
+    let c = a
+        .autofill()
+        .candidates(site("https://bob.github.io/"))
+        .await
+        .unwrap();
+    assert!(c.hits.is_empty() && c.related.is_empty());
+
+    let c = a
+        .autofill()
+        .candidates(site("http://shop.co.uk/"))
+        .await
+        .unwrap();
+    assert!(c.hits.is_empty() && c.related.is_empty());
+
+    let shop = a.vault().list(ListFilter::default()).await.unwrap();
+    let port = shop.iter().find(|s| s.name == "Port").unwrap();
+    let cl = a
+        .autofill()
+        .classify(site("https://shop.co.uk/"), port.id.clone())
+        .await
+        .unwrap();
+    assert_eq!(cl.level, pr_client::MatchLevel::Unrelated);
+    assert_eq!(cl.reason, Some(pr_client::MismatchReason::OtherPort));
+}

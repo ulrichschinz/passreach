@@ -13,24 +13,29 @@
 // - Unrelated, and every plain-http page: only with the "unrelated"
 //   confirmation (the popup's warning). `http` never matches an `https`
 //   item; the client's matching already guarantees that.
-// - Top frame only: iframes (cross-origin or not) are never filled in
-//   this cut; the content script checks its own origin once more.
+// - Frames: the top frame's script also fills open shadow roots and
+//   visible same-origin iframes (detect.ts). A cross-origin login frame is
+//   only reported (`needsFrame`, naming its origin); it is filled only
+//   after the popup's confirmation naming that host, and then only by a
+//   direct subframe of exactly that origin.
 // - The fill record (SCR-03 item 2 (a)): a later submission of exactly
 //   the filled values raises no save badge (saving.ts, FillRecords).
-// Left out in this cut: "remember for this site", fields in iframes.
+// Left out in this cut: "remember for this site".
 
 import type { FillConfirm, FillCommand, FillReport, FillResult } from "../shared/protocol";
 import { PROTOCOL_VERSION } from "../shared/protocol";
 import type { FieldView } from "../shared/core";
 import type { WebExt } from "../shared/webext";
-import { parseOrigin, type Core } from "./core";
+import { parseOrigin, registrableDomain, type Core } from "./core";
 import type { FillRecords } from "./saving";
 
 /**
- * The client's candidates for `origin`. ALPHA: the sprint real client answers
- * `Unsupported`; then a strict stand-in decides: a hit only for an https page
- * on the default port whose host equals the item's host exactly, related for
- * the same last-two-labels domain, everything else unrelated (confirmation).
+ * The client's candidates for `origin`: the real and fake clients classify
+ * with the full rules of `pr-match` (C-08: Public Suffix List, match modes,
+ * SCR-02). Only a client that answers `Unsupported` gets a strict stand-in:
+ * a hit only for an https page on the default port whose host equals the
+ * item's host exactly, related for the same registrable domain (PSL),
+ * everything else unrelated (confirmation).
  */
 async function candidates(core: Core, origin: string): Promise<{ hits: string[]; related: string[] }> {
   try {
@@ -41,7 +46,7 @@ async function candidates(core: Core, origin: string): Promise<{ hits: string[];
   }
   const u = new URL(origin);
   const host = u.hostname.toLowerCase();
-  const reg = host.split(".").slice(-2).join(".");
+  const reg = registrableDomain(host);
   const items = await core.client.vaultList({ view: "all", sort: "lastUsed", tag: undefined, template: undefined });
   const hits: string[] = [];
   const related: string[] = [];
@@ -49,13 +54,13 @@ async function candidates(core: Core, origin: string): Promise<{ hits: string[];
     const h = item.host?.toLowerCase();
     if (h === undefined) continue;
     if (h === host && u.protocol === "https:" && u.port === "") hits.push(item.id);
-    else if (h === reg || h.endsWith(`.${reg}`)) related.push(item.id);
+    else if (reg !== undefined && registrableDomain(h) === reg) related.push(item.id);
   }
   return { hits, related };
 }
 
 const NOTHING = { username: false, password: false };
-const result = (outcome: FillResult["outcome"], r: FillReport = NOTHING): FillResult => ({ outcome, username: r.username, password: r.password });
+const result = (outcome: FillResult["outcome"], r: FillReport = NOTHING, frameOrigin?: string): FillResult => ({ outcome, username: r.username, password: r.password, ...(frameOrigin === undefined ? {} : { frameOrigin }) });
 
 /** The http(s) origin of the active tab, or undefined. */
 async function activeTab(api: WebExt): Promise<{ tabId: number; origin: string; https: boolean } | undefined> {
@@ -90,8 +95,31 @@ async function needed(core: Core, origin: string, https: boolean, id: string): P
 
 const RANK: Record<FillConfirm, number> = { none: 0, related: 1, unrelated: 2 };
 
+/**
+ * Multi-step logins (E-05): after a fill that wrote only part of a login
+ * (the username step, or the password step of an item with a one-time
+ * code), the item is carried for this tab and origin for two minutes, with
+ * the confirmation the user gave. The next step (keyboard shortcut or the
+ * popup's first row) fills the same item. Only ids and levels are kept,
+ * never values; locking forgets them with the worker.
+ */
+interface Carried { origin: string; id: string; confirm: FillConfirm; until: number }
+const carried = new Map<number, Carried>();
+const CARRY_MS = 120_000;
+
+/** The item carried from the previous step of a login in this tab, if still valid for this origin. */
+export function carriedItem(tabId: number, origin: string, now = Date.now()): Carried | undefined {
+  const c = carried.get(tabId);
+  if (c === undefined) return undefined;
+  if (c.until < now || c.origin !== origin) {
+    carried.delete(tabId);
+    return undefined;
+  }
+  return c;
+}
+
 /** Fills item `id` into the active tab if `confirm` covers its level. */
-export async function fillItem(core: Core, api: WebExt, id: string, confirm: FillConfirm, fills?: FillRecords): Promise<FillResult> {
+export async function fillItem(core: Core, api: WebExt, id: string, confirm: FillConfirm, fills?: FillRecords, frameOrigin?: string): Promise<FillResult> {
   const tab = await activeTab(api);
   if (tab === undefined) return result("noPage");
   if (core.client.status().lock !== "unlocked") return result("noPage");
@@ -104,6 +132,17 @@ export async function fillItem(core: Core, api: WebExt, id: string, confirm: Fil
   if ((username ?? "") === "" && (password ?? "") === "") return result("noSecret");
 
   if (api.scripting === undefined) return result("noForm");
+  // A cross-origin login frame, confirmed by the user by its name: the
+  // script goes into all frames, and only a subframe of exactly that origin
+  // answers (fill.ts in the content script). Never http below https.
+  if (frameOrigin !== undefined) {
+    if (tab.https && !frameOrigin.startsWith("https:")) return result("needsConfirm");
+    try {
+      await api.scripting.executeScript({ target: { tabId: tab.tabId, allFrames: true }, files: ["fill.js"] });
+    } catch {
+      return result("noForm");
+    }
+  }
   try {
     await api.scripting.executeScript({ target: { tabId: tab.tabId, frameIds: [0] }, files: ["fill.js", "capture.js"] });
   } catch {
@@ -122,10 +161,11 @@ export async function fillItem(core: Core, api: WebExt, id: string, confirm: Fil
       otp = undefined;
     }
   }
-  const command: FillCommand = { v: PROTOCOL_VERSION, kind: "fill.do", origin: tab.origin, username, password, ...(otp === undefined ? {} : { otp }) };
+  const command: FillCommand = { v: PROTOCOL_VERSION, kind: "fill.do", origin: tab.origin, username, password, ...(otp === undefined ? {} : { otp }), ...(frameOrigin === undefined ? {} : { frame: frameOrigin }) };
   let reply: unknown;
   try {
-    reply = await api.tabs.sendMessage(tab.tabId, command, { frameId: 0 });
+    // To the top frame; for a confirmed frame to every frame (only the one of that origin answers).
+    reply = frameOrigin === undefined ? await api.tabs.sendMessage(tab.tabId, command, { frameId: 0 }) : await api.tabs.sendMessage(tab.tabId, command);
   } catch {
     return result("noForm");
   }
@@ -133,7 +173,15 @@ export async function fillItem(core: Core, api: WebExt, id: string, confirm: Fil
   const report: FillReport = { username: r?.username === true, password: r?.password === true, ...(r?.otp === true ? { otp: true } : {}) };
   // The form would post to another origin: refused (ADR 0692).
   if (Array.isArray(r?.blocked) && r.blocked.length > 0) return result("needsConfirm");
+  // No login fields in the page itself, but a visible frame of another
+  // origin: the popup asks, naming that host, before anything goes there.
+  const frames = Array.isArray(r?.frames) ? r.frames.filter((f): f is string => typeof f === "string") : [];
+  if (frameOrigin === undefined && !report.username && !report.password && report.otp !== true && frames[0] !== undefined) return result("needsFrame", NOTHING, frames[0]);
   if (report.password) await fills?.note(tab.tabId, tab.origin, report.username ? username : undefined, password);
+  // Part of a login written and more to come: carry the item to the next step.
+  const partial = (report.username && !report.password && (password ?? "") !== "") || (report.password && otp !== undefined && report.otp !== true);
+  if (frameOrigin === undefined && partial) carried.set(tab.tabId, { origin: tab.origin, id, confirm, until: Date.now() + CARRY_MS });
+  else if (report.password || report.otp === true) carried.delete(tab.tabId);
   return result(report.username || report.password || report.otp === true ? "filled" : "noForm", report);
 }
 
@@ -141,6 +189,10 @@ export async function fillItem(core: Core, api: WebExt, id: string, confirm: Fil
 export async function fillByCommand(core: Core, api: WebExt, fills?: FillRecords): Promise<FillResult> {
   const tab = await activeTab(api);
   if (tab === undefined || !tab.https || core.client.status().lock !== "unlocked") return result("noPage");
+  // The next step of a login started in this tab: the same item, with the
+  // confirmation given at the first step (same origin only).
+  const carry = carriedItem(tab.tabId, tab.origin);
+  if (carry !== undefined) return fillItem(core, api, carry.id, carry.confirm, fills);
   const found = await candidates(core, tab.origin);
   const first = found.hits[0];
   if (first === undefined) return result("needsConfirm");

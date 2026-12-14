@@ -35,6 +35,8 @@ pr-sync = { path = "../pr-sync", optional = true }
 pr-crypto = { path = "../pr-crypto" }
 # Import/export in the vault tab (f-export): the same core functions as the CLI.
 pr-import = { path = "../pr-import" }
+# URL matching, Public Suffix List, form field rules (C-08).
+pr-match = { path = "../pr-match" }
 zeroize.workspace = true
 pr-store = { path = "../pr-store", optional = true }
 

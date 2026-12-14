@@ -70,7 +70,7 @@ export interface WebExt {
     sendMessage(tabId: number, message: unknown, options?: { frameId?: number }): Promise<unknown>;
   };
   scripting?: {
-    executeScript(injection: { target: { tabId: number; frameIds?: number[] }; files: string[] }): Promise<unknown[]>;
+    executeScript(injection: { target: { tabId: number; frameIds?: number[]; allFrames?: boolean }; files: string[] }): Promise<unknown[]>;
     registerContentScripts?(scripts: { id: string; matches: string[]; js: string[]; allFrames?: boolean; runAt?: string; persistAcrossSessions?: boolean }[]): Promise<void>;
     unregisterContentScripts?(filter?: { ids: string[] }): Promise<void>;
     getRegisteredContentScripts?(filter?: { ids: string[] }): Promise<{ id: string }[]>;

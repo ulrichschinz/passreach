@@ -67,9 +67,10 @@ export function manifest(browser, version) {
     // browser may refuse a taken shortcut; the setup says so (07 §4.1).
     commands: {
       _execute_action: { suggested_key: { default: "Ctrl+Shift+L", mac: "Command+Shift+L" } },
-      // E-05 sprint cut: fill the page's first Match. No default key, since
-      // Ctrl+Shift+L already opens the popup; the user may assign one.
-      "fill-login": { description: "Fill the login for this page" },
+      // E-05: fill the page's first Match (never Related or Unrelated: those
+      // need the popup's confirmation). Alt+Shift+L, beside the popup's key;
+      // the browser may refuse a taken one and the user can reassign it.
+      "fill-login": { suggested_key: { default: "Alt+Shift+L", mac: "MacCtrl+Shift+L" }, description: "Fill the login for this page" },
     },
     content_security_policy: { extension_pages: CSP },
     optional_host_permissions: OPTIONAL_HOSTS,
