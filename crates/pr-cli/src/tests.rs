@@ -351,3 +351,12 @@ fn totp_command_and_get_show_the_code() {
     assert!(get.contains("s left)"), "{get}");
     assert!(run(&fake, "totp").is_err());
 }
+
+#[test]
+fn recovery_code_status_and_usage() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    let out = run(&fake, "recovery-code").unwrap();
+    assert!(out.contains("recovery code"), "{out}");
+    assert!(run(&fake, "recovery-code bogus").unwrap_err().contains("usage"));
+    assert!(run(&fake, "recover").unwrap_err().contains("unlocked"));
+}

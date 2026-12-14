@@ -44,6 +44,12 @@ Account
                                   needs the master password; only for a
                                   device that was surely locked (no key
                                   rotation in this build yet)
+  recovery-code [status]          whether a recovery code is set up
+  recovery-code create [--yes]    create (or replace) the recovery code; shown
+                                  once; needs the master password
+  recovery-code remove [--yes]    remove the recovery code (master password)
+  recover [--kit-file PATH]       forgot the master password: recovery code +
+                                  new password (a new device also needs the kit)
   unlock                          start a CLI session (15 min idle): read
                                   commands then need no password
   lock                            end the session / lock the vault
@@ -124,6 +130,8 @@ fn dispatch(ctx: &mut Ctx<'_>, args: &Args) -> R<bool> {
         "login" => cmd::login(ctx, args)?,
         "pair" => cmd::pair(ctx, args)?,
         "devices" => cmd::devices(ctx, args)?,
+        "recovery-code" => cmd::recovery_code(ctx, args)?,
+        "recover" => cmd::recover(ctx, args)?,
         "unlock" => cmd::unlock(ctx, args)?,
         "lock" => cmd::lock(ctx, args)?,
         "ls" | "list" => cmd::ls(ctx, args)?,
