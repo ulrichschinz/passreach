@@ -125,10 +125,10 @@ impl Devices for RealClient {
         super::extras::devices(self)
     }
     fn start_pairing(&self) -> ApiFuture<'_, PairingOffer> {
-        unsup("Devices::start_pairing")
+        Box::pin(self.start_pairing_impl())
     }
     fn pairing_status(&self, id: PairingId) -> ApiFuture<'_, PairingStatus> {
-        unsup("Devices::pairing_status")
+        Box::pin(self.pairing_status_impl(id))
     }
     fn confirm_pairing(
         &self,
@@ -136,7 +136,7 @@ impl Devices for RealClient {
         matches: bool,
         proof: AccessProof,
     ) -> ApiFuture<'_, Device> {
-        unsup("Devices::confirm_pairing")
+        Box::pin(self.confirm_pairing_existing(id, matches, proof))
     }
     fn revoke(
         &self,
