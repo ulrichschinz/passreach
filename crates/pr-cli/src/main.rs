@@ -264,7 +264,7 @@ fn run() -> R<ExitCode> {
     // Sprint alpha: the real client keeps vault replicas only in memory, so
     // a one-shot change must reach the server before the process ends.
     if !opts.use_fake()
-        && matches!(command, "add" | "edit" | "rm")
+        && matches!(command, "add" | "edit" | "rm" | "import")
         && let Err(e) = exec::block_on(client.sync().now())
     {
         eprintln!(
