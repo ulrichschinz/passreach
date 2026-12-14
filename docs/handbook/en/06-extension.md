@@ -23,7 +23,6 @@ WebAssembly, in the extension's background.
   this code with the CLI; a browser test for it is still open.
 - **It does not fetch changes by itself.** Changes made on another device
   appear after a sync (the popup command `> sync`) or the next unlock.
-- **The clipboard is not cleared** after you copy a value from the popup.
 
 ## Sign-in
 
@@ -162,8 +161,10 @@ Special starts:
 | `>` | commands: `generate`, `lock`, `new login`, `sync`, `add device` |
 | `+` | new: `new login` |
 
-In the alpha, the commands `lock`, `sync`, `new login` and `generate` work;
-`add device` answers "This pre-release build cannot do that yet."
+All five commands work: `lock`, `sync` (says how many changes were received
+and sent, or how many items now have a conflict), `new login`, `generate`, and
+`add device` (opens the vault on **Devices**, where **Add a device** starts
+pairing).
 `generate` opens the **generator** under the line: password (length, letter
 classes, "easy to type") or passphrase (words from the EFF large list,
 separator, capitals, a number), with an entropy estimate. **Copy** copies the
@@ -189,7 +190,18 @@ A page with no item shows "Nothing is saved for this site." and the button
 
 **Quick view** (Shift+Enter): the item's username and password with
 **Copy**, **Show**, **Large type** (the password in big characters, in groups
-of four), and **Fill in**. Esc returns to the list.
+of four), the current one-time code (it changes to the next code by itself),
+**Fill in**, **Open in vault** (Alt+O) and **Edit** (Alt+E); the last two open
+the item in a vault tab. Esc returns to the list.
+
+**Copying.** Every copy (Alt+P, Alt+U, Alt+C, the copy buttons) puts the
+value on the clipboard and clears it after the time set in **Settings →
+Clear the clipboard after** (default 30 seconds); the note at the bottom
+counts down to that moment. The clipboard is cleared even if the popup is
+closed (Chromium: a hidden extension document holds the timer; Firefox: the
+extension's background page). Locking clears it at once. PassReach cannot
+read the clipboard, so it clears it when the time is up even if you copied
+something else in the meantime.
 
 **The status line** at the bottom left shows one word or phrase (see
 [status words](#what-each-status-means)); **?** shows the keyboard
@@ -328,12 +340,16 @@ In the popup:
 | Keys | Action |
 |---|---|
 | ↑ / ↓ | move the selection |
+| Page Up / Page Down | move the selection by five rows |
+| Ctrl+Home / Ctrl+End | first / last row |
 | Enter | fill the selected item (or run the selected command) |
 | Shift+Enter | quick view of the selected item |
 | Alt+P | copy the password |
 | Alt+U | copy the username |
 | Alt+C | copy the one-time code |
 | Alt+G | show the password in large type |
+| Alt+O | open the selected item in the vault |
+| Alt+E | edit the selected item in the vault |
 | Esc | back; in the list: clear the search; with an empty search: close the popup |
 
 Browser-wide commands:
@@ -444,7 +460,7 @@ when the browser restarts; only the theme, the language and the server address a
 | **Emergency kit** (Security) | **Show emergency kit**, then **Print emergency kit**, **Save emergency kit as a file**, **Hide** | Asks for the master password and shows the kit. Print opens a sheet with all parts of the kit and the browser's print dialog (which also offers "Save as PDF"); Save downloads a text file. Delete saved files once printed: they hold your Account Secret Key. The same two buttons work while you create an account. |
 | **Lock after inactivity** | 1, 5, 15, 30, 60 minutes (default 15) | Applies from the next unlock. Activity means any request from PassReach's own pages. The vault also locks at once when the operating system locks the screen. |
 | **When the time is up** | "Lock, quick unlock stays possible" / "Lock, then only the master password unlocks" | Quick unlock does not exist yet; the vault simply locks. |
-| **Clear the clipboard after** | 10, 30, 60, 120 seconds | Not applied: the popup does not clear the clipboard yet. |
+| **Clear the clipboard after** | 10, 30, 60, 120 seconds | Applied to every copy in the popup and the vault. |
 | **Offer to save new logins** | "Yes: notice logins on all sites" / "Only after a fill by PassReach" | "Yes" asks for access to all sites and then watches for submitted logins on every page. |
 | **Never ask to save on** | list of sites | Filled by **Never for this site** on a save offer. |
 | **Equivalent domains** | groups of domains | Shown, not yet used by the alpha's fill rules. |
@@ -481,6 +497,8 @@ unlocked; that is a cosmetic issue of the alpha.
 | `activeTab`, `scripting` | to fill the current tab after you click the button or use the shortcut; the fill script is injected only then, never into all pages |
 | `idle` | to notice when the operating system locks the screen, so the vault locks with it; nothing else is read |
 | `sidePanel` (Chromium) | the side panel |
+| `clipboardWrite` | to clear a copied value from the clipboard after the set time, also when the popup is closed |
+| `offscreen` (Chromium) | the hidden extension document that holds the clipboard timer (it closes itself after clearing) |
 | optional host access (`https://*/*`, `http://*/*`) | asked for at sign-in, for your server's address only; for all sites only when you turn on "Offer to save new logins" |
 | `http://127.0.0.1/*` at install | only in builds with `PR_DEV_HOSTS=1` |
 

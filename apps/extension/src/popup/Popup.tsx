@@ -254,6 +254,27 @@ function Unlocked({ state }: { state: AppState }) {
     document.body.dataset["ready"] = "list";
   }, [data]);
 
+  // The quick view's code follows the clock (Docht, 09 §4): when its time is
+  // up the next code is fetched, so the view never shows a stale code.
+  const codeFor = detail?.code === undefined ? undefined : detail.item.summary.id;
+  const codeLeft = detail?.code?.remaining;
+  useEffect(() => {
+    if (codeFor === undefined || codeLeft === undefined) return;
+    let live = true;
+    const timer = window.setTimeout(() => {
+      request("totp.code", { id: codeFor }).then(
+        (code) => {
+          if (live) setDetail((d) => (d === undefined || d.item.summary.id !== codeFor ? d : { ...d, code }));
+        },
+        () => undefined,
+      );
+    }, Math.max(1, codeLeft) * 1000 + 50);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [codeFor, codeLeft, detail?.code?.code]);
+
   const mode = reachMode(value);
   const query = value.replace(/^[>#+]\s*/, "").trim();
 
@@ -510,6 +531,20 @@ function Unlocked({ state }: { state: AppState }) {
       else setIndex((selected + (e.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length);
       return;
     }
+    if ((e.key === "Home" || e.key === "End") && e.ctrlKey && rows.length > 0) {
+      // Ctrl+Home/End: first or last row (plain Home/End move the caret in the line).
+      e.preventDefault();
+      moved.current = true;
+      setIndex(e.key === "Home" ? 0 : rows.length - 1);
+      return;
+    }
+    if ((e.key === "PageDown" || e.key === "PageUp") && rows.length > 0) {
+      e.preventDefault();
+      moved.current = true;
+      const step = e.key === "PageDown" ? 5 : -5;
+      setIndex(Math.min(rows.length - 1, Math.max(0, (selected < 0 ? 0 : selected) + step)));
+      return;
+    }
     if (e.key === "Escape") {
       e.preventDefault();
       if (view !== "list") backToList();
@@ -751,7 +786,7 @@ function Unlocked({ state }: { state: AppState }) {
               <Field label={t("field-password")} value="" secret load={() => fieldValue(pw)} onCopy={(v) => void copyAndSay(v)} actionsVisible />
             )}
             {detail.code === undefined ? null : (
-              <TotpCode code={detail.code.code} period={detail.code.period} remaining={detail.code.remaining} onCopy={(c) => void copyAndSay(c)} />
+              <TotpCode code={detail.code.code} period={detail.code.period} onCopy={(c) => void copyAndSay(c)} />
             )}
             {current?.item === undefined ? null : (
               <Button

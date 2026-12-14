@@ -34,8 +34,6 @@ Tastenkürzels im Browser bleiben in der Alpha Englisch.
 - **Sie holt Änderungen nicht von selbst.** Änderungen von einem anderen
   Gerät erscheinen nach einer Synchronisation (der Popup-Befehl `> sync`) oder
   beim nächsten Entsperren.
-- **Die Zwischenablage wird nicht geleert**, nachdem du im Popup einen Wert
-  kopiert hast.
 
 ## Anmelden
 
@@ -188,9 +186,11 @@ durchsuchen. Besondere Anfänge:
 | `+` | Neu: `neu login` |
 
 Bei englischer Browsersprache heißen die Befehle `generate`, `lock`,
-`new login`, `sync` und `add device`. In der Alpha funktionieren `sperren`,
-`sync`, `neu login` und `generieren`; `gerät hinzufügen` antwortet „Das kann
-diese Vorabversion noch nicht.“ `generieren` öffnet unter der Zeile den
+`new login`, `sync` und `add device`. Alle fünf Befehle funktionieren:
+`sperren`, `sync` (sagt, wie viele Änderungen empfangen und gesendet wurden
+oder wie viele Einträge jetzt einen Konflikt haben), `neu login`,
+`generieren` und `gerät hinzufügen` (öffnet den Tresor bei **Geräte**, wo
+**Gerät hinzufügen** das Koppeln beginnt). `generieren` öffnet unter der Zeile den
 **Generator**: Passwort (Länge, Zeichenklassen, „leicht tippbar“) oder
 Passphrase (Wörter aus der großen EFF-Liste, Trenner, Großschreibung, eine
 Zahl), mit Entropie-Schätzung. **Kopieren** kopiert den Wert und schließt das
@@ -218,7 +218,19 @@ diese Seite öffnet.
 
 **Schnellansicht** (Umschalt+Eingabe): Benutzername und Passwort des
 Eintrags mit **Kopieren**, **Zeigen**, **Großanzeige** (das Passwort in großen
-Zeichen, in Vierergruppen) und **Ausfüllen**. Esc führt zurück zur Liste.
+Zeichen, in Vierergruppen), dem aktuellen Einmalcode (er wechselt von selbst
+zum nächsten), **Ausfüllen**, **Im Tresor öffnen** (Alt+O) und **Bearbeiten**
+(Alt+E); die beiden letzten öffnen den Eintrag in einem Tresor-Tab. Esc führt
+zurück zur Liste.
+
+**Kopieren.** Jedes Kopieren (Alt+P, Alt+U, Alt+C, die Kopier-Schaltflächen)
+legt den Wert in die Zwischenablage und löscht ihn nach der Zeit aus
+**Einstellungen → Zwischenablage leeren nach** (Standard 30 Sekunden); der
+Hinweis unten zählt bis dahin herunter. Die Zwischenablage wird auch geleert,
+wenn das Popup schon zu ist (Chromium: ein verborgenes Dokument der
+Erweiterung hält die Zeit; Firefox: die Hintergrundseite der Erweiterung).
+Sperren leert sie sofort. PassReach kann die Zwischenablage nicht lesen und
+leert sie daher auch dann, wenn du inzwischen etwas anderes kopiert hast.
 
 **Der Statusfaden** links unten zeigt ein Wort oder eine kurze Wendung (siehe
 [Statuswörter](#was-die-statuswörter-bedeuten)); **?** zeigt die
@@ -370,12 +382,16 @@ Im Popup:
 | Tasten | Aktion |
 |---|---|
 | ↑ / ↓ | Auswahl bewegen |
+| Bild auf / Bild ab | Auswahl um fünf Zeilen bewegen |
+| Strg+Pos1 / Strg+Ende | erste / letzte Zeile |
 | Eingabe | den ausgewählten Eintrag füllen (oder den ausgewählten Befehl ausführen) |
 | Umschalt+Eingabe | Schnellansicht des ausgewählten Eintrags |
 | Alt+P | das Passwort kopieren |
 | Alt+U | den Benutzernamen kopieren |
 | Alt+C | den Code kopieren |
 | Alt+G | das Passwort in Großanzeige zeigen |
+| Alt+O | den ausgewählten Eintrag im Tresor öffnen |
+| Alt+E | den ausgewählten Eintrag im Tresor bearbeiten |
 | Esc | zurück; in der Liste: die Suche leeren; bei leerer Suche: das Popup schließen |
 
 Befehle im ganzen Browser:
@@ -497,7 +513,7 @@ und die Server-Adresse bleiben erhalten.
 | **Notfallkit** (Sicherheit) | **Notfallkit anzeigen**, dann **Notfallkit drucken**, **Notfallkit als Datei speichern**, **Ausblenden** | Fragt nach dem Master-Passwort und zeigt das Kit. Drucken öffnet ein Blatt mit allen Teilen des Kits und den Druckdialog des Browsers (der auch „Als PDF speichern“ anbietet); Speichern lädt eine Textdatei herunter. Lösche gespeicherte Dateien nach dem Drucken: Sie enthalten deinen Account Secret Key. Dieselben beiden Knöpfe gibt es beim Anlegen eines Kontos. |
 | **Sperren nach Inaktivität** | 1, 5, 15, 30, 60 Minuten (Standard 15) | Gilt ab dem nächsten Entsperren. Aktivität ist jede Anfrage aus den eigenen Seiten von PassReach. Sperrt das Betriebssystem den Bildschirm, sperrt sich der Tresor sofort mit. |
 | **Wenn die Zeit um ist** | „Sperren, schnelles Entsperren bleibt möglich“ / „Sperren, danach entsperrt nur das Master-Passwort“ | Schnelles Entsperren gibt es noch nicht; der Tresor sperrt einfach. |
-| **Zwischenablage leeren nach** | 10, 30, 60, 120 Sekunden | Wirkt nicht: Das Popup leert die Zwischenablage noch nicht. |
+| **Zwischenablage leeren nach** | 10, 30, 60, 120 Sekunden | Gilt für jedes Kopieren in Popup und Tresor. |
 | **Neue Logins zum Speichern anbieten** | „Ja: Anmeldungen auf allen Websites bemerken“ / „Nur nach einem Ausfüllen durch PassReach“ | „Ja“ erfragt den Zugriff auf alle Websites und achtet dann auf jeder Seite auf abgeschickte Logins. |
 | **Nie zum Speichern fragen auf** | Liste von Websites | Wird von **Nie für diese Seite** in einem Speicherangebot gefüllt. |
 | **Gleichwertige Domains** | Gruppen von Domains | Wird angezeigt, aber von den Füllregeln der Alpha noch nicht genutzt. |
@@ -534,6 +550,8 @@ Tresor entsperrt ist; das ist ein kosmetischer Fehler der Alpha.
 | `activeTab`, `scripting` | um den aktuellen Tab zu füllen, nachdem du auf die Schaltfläche geklickt oder das Kürzel benutzt hast; das Füll-Skript wird nur dann eingefügt, nie in alle Seiten |
 | `idle` | um zu bemerken, wenn das Betriebssystem den Bildschirm sperrt, damit der Tresor mitsperrt; sonst wird nichts gelesen |
 | `sidePanel` (Chromium) | die Seitenleiste |
+| `clipboardWrite` | um einen kopierten Wert nach der eingestellten Zeit aus der Zwischenablage zu löschen, auch bei geschlossenem Popup |
+| `offscreen` (Chromium) | das verborgene Dokument der Erweiterung, das die Zeit für die Zwischenablage hält (es schließt sich nach dem Leeren selbst) |
 | optionaler Zugriff auf Hosts (`https://*/*`, `http://*/*`) | wird beim Anmelden erfragt, nur für die Adresse deines Servers; für alle Websites nur, wenn du „Neue Logins zum Speichern anbieten“ einschaltest |
 | `http://127.0.0.1/*` bei der Installation | nur in Builds mit `PR_DEV_HOSTS=1` |
 
