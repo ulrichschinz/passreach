@@ -306,7 +306,7 @@ pub(crate) fn sync_lines(s: &pr_client::Status, last_ok: Option<u64>, now: u64) 
 /// "never", "just now", "5 minutes ago", ...
 fn ago(last_ok: Option<u64>, now: u64) -> String {
     let Some(t) = last_ok else {
-        return "not yet on this device (since the last start)".to_owned();
+        return "not yet on this device".to_owned();
     };
     let d = now.saturating_sub(t);
     let unit = |n: u64, one: &str, many: &str| {

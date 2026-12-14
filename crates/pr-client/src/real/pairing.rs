@@ -710,6 +710,7 @@ impl RealClient {
                 personal_vault_id: [0; 16],
                 vaults: None,
                 last_sync: None,
+                conflicts: 0,
             });
         }
         self.open_vaults(urk).await?;

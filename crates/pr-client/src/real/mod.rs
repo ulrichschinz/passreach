@@ -367,6 +367,9 @@ struct AccountState {
     personal_vault_id: Id16,
     vaults: Option<Vaults>,
     last_sync: Option<u64>,
+    /// Conflict entries added by merges since the last start (pr-vault
+    /// `PullReport::conflicts_added`).
+    conflicts: u32,
 }
 
 struct Inner {
@@ -496,6 +499,7 @@ impl RealClient {
             .map_err(|_| ClientError::ServerUntrusted {
                 reason: UntrustedReason::Rollback,
             })?;
+        let last_sync = storage.load_last_sync().await?;
         let mut g = self.lock_inner();
         if offline {
             g.connection = Connection::Offline;
@@ -513,7 +517,8 @@ impl RealClient {
             key_envelope: key_env,
             personal_vault_id: saved.personal_vault_id,
             vaults: None,
-            last_sync: None,
+            last_sync,
+            conflicts: 0,
         });
         drop(g);
         Ok(self.status_now())
@@ -671,7 +676,7 @@ impl RealClient {
                 pending_writes: a.vaults.as_ref().map_or(0, |v| {
                     (v.personal.pending_count() + v.account.pending_count()) as u32
                 }),
-                conflicts: 0,
+                conflicts: a.conflicts,
             },
         }
     }
@@ -690,8 +695,9 @@ impl RealClient {
     }
 
     /// Pulls one vault to the server head.
-    async fn pull_vault(&self, personal: bool) -> ClientResult<u32> {
+    async fn pull_vault(&self, personal: bool) -> ClientResult<(u32, u32)> {
         let mut pulled = 0u32;
+        let mut conflicts = 0u32;
         loop {
             let (api, vault_id, after, authors) = self.with_account(|a| {
                 let v = a.vaults.as_ref().ok_or(ClientError::Locked)?;
@@ -707,8 +713,10 @@ impl RealClient {
                 } else {
                     (&mut v.account, &v.account_keys)
                 };
-                let (at_head, _report, n) =
+                let (at_head, report, n) =
                     pr_sync::apply_commits(r, &page, &authors, k).map_err(sync_err)?;
+                conflicts = conflicts
+                    .saturating_add(u32::try_from(report.conflicts_added).unwrap_or(u32::MAX));
                 pulled = pulled.saturating_add(n as u32);
                 Ok((at_head, n, pr_sync::pull_after(r)))
             })?;
@@ -725,7 +733,7 @@ impl RealClient {
                     .await?;
             }
             if at_head || page.commits.is_empty() {
-                return Ok(pulled);
+                return Ok((pulled, conflicts));
             }
         }
     }
@@ -1200,6 +1208,7 @@ impl RealClient {
                 personal_keys: pers_keys,
             }),
             last_sync: Some(now),
+            conflicts: 0,
         });
         Ok(view)
     }
@@ -1309,6 +1318,7 @@ impl RealClient {
                 personal_vault_id: [0; 16],
                 vaults: None,
                 last_sync: None,
+                conflicts: 0,
             });
         }
         self.open_vaults(keys.urk).await?;
@@ -1459,20 +1469,27 @@ impl RealClient {
             // The pinned chain head only moves forward (rollback check at load).
             storage.save_meta(&saved).await?;
         }
-        let mut pulled = self.pull_vault(false).await?;
+        let (mut pulled, mut new_conflicts) = self.pull_vault(false).await?;
         let pid = self.with_account(|a| Ok(a.personal_vault_id))?;
         self.with_vaults(|v, _| Self::load_personal_keys(v, &pid))?;
-        pulled += self.pull_vault(true).await?;
+        let (p, c) = self.pull_vault(true).await?;
+        pulled += p;
+        new_conflicts = new_conflicts.saturating_add(c);
         let mut pushed = self.push_vault(false).await?;
         pushed += self.push_vault(true).await?;
+        let synced_at = now_secs();
+        if let Some(storage) = &self.storage {
+            storage.save_last_sync(synced_at).await?;
+        }
         self.with_account(|a| {
-            a.last_sync = Some(now_secs());
+            a.last_sync = Some(synced_at);
+            a.conflicts = a.conflicts.saturating_add(new_conflicts);
             Ok(())
         })?;
         Ok(SyncReport {
             pulled,
             pushed,
-            new_conflicts: 0,
+            new_conflicts,
         })
     }
 }
@@ -1637,7 +1654,7 @@ impl SyncApi for RealClient {
             Ok(SyncState {
                 last_ok,
                 pending_writes: status.pending_writes,
-                conflicts: 0,
+                conflicts: status.conflicts,
                 server_identity_ok: true,
                 status,
             })
