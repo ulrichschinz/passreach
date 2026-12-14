@@ -61,8 +61,8 @@ notes = "Test-only transitive dependency of pr-crypto's oracles or vector harnes
 
 [[exemptions.atomic-waker]]
 version = "1.1.2"
-criteria = "safe-to-run"
-notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). Waker cell used by hyper's client pool. No imported audit available yet."
+criteria = "safe-to-deploy"
+notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). Waker cell used by hyper's client pool. No imported audit available yet. Also (f-admin-ops, TLS client): Native client transport of pr-sync (CLI, now with TLS via rustls): hyper stack and its Windows platform shims, deployed in the CLI binary. No imported audit available yet; to be reviewed with the supply-chain pass before G3."
 
 [[exemptions.autocfg]]
 version = "1.5.1"
@@ -86,8 +86,8 @@ notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the R
 
 [[exemptions.base64]]
 version = "0.22.1"
-criteria = "safe-to-run"
-notes = "Test-only transitive dependency of pr-crypto's oracles or vector harness (C-01); never in a production build."
+criteria = "safe-to-deploy"
+notes = "Test-only transitive dependency of pr-crypto's oracles or vector harness (C-01); never in a production build. Also (f-admin-ops, TLS client): Native client transport of pr-sync (CLI, now with TLS via rustls): hyper stack and its Windows platform shims, deployed in the CLI binary. No imported audit available yet; to be reviewed with the supply-chain pass before G3."
 
 [[exemptions.base64ct]]
 version = "1.8.3"
@@ -298,8 +298,8 @@ criteria = "safe-to-deploy"
 
 [[exemptions.futures-channel]]
 version = "0.3.34"
-criteria = "safe-to-run"
-notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). rust-lang futures channels, used by hyper's client. No imported audit available yet."
+criteria = "safe-to-deploy"
+notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). rust-lang futures channels, used by hyper's client. No imported audit available yet. Also (f-admin-ops, TLS client): Native client transport of pr-sync (CLI, now with TLS via rustls): hyper stack and its Windows platform shims, deployed in the CLI binary. No imported audit available yet; to be reviewed with the supply-chain pass before G3."
 
 [[exemptions.futures-core]]
 version = "0.3.34"
@@ -315,6 +315,11 @@ notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the R
 version = "0.3.34"
 criteria = "safe-to-deploy"
 notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3. Also (F-05 pr-mock-server/pr-api-contract): Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). rust-lang futures combinators, used by axum and hyper. No imported audit available yet. Also (F-04 pr-client/pr-wasm): rust-lang futures; pulled in by js-sys (Promise support). WASM boundary of pr-client/pr-wasm (ADR 0575); only built with pr-client's wasm feature and in pr-wasm."
+
+[[exemptions.getrandom]]
+version = "0.2.17"
+criteria = "safe-to-deploy"
+notes = "Old major pulled by ring (TLS transport only); OS CSPRNG."
 
 [[exemptions.getrandom]]
 version = "0.4.4"
@@ -392,28 +397,28 @@ notes = "RFC 9180 HPKE for seal_to (ADR 0303). Pinned =0.15.2 because pr-crypto 
 
 [[exemptions.http]]
 version = "1.6.0"
-criteria = "safe-to-run"
-notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). hyperium HTTP types. No imported audit available yet."
+criteria = "safe-to-deploy"
+notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). hyperium HTTP types. No imported audit available yet. Also (f-admin-ops, TLS client): Native client transport of pr-sync (CLI, now with TLS via rustls): hyper stack and its Windows platform shims, deployed in the CLI binary. No imported audit available yet; to be reviewed with the supply-chain pass before G3."
 
 [[exemptions.http-body]]
 version = "1.1.0"
-criteria = "safe-to-run"
-notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). hyperium body trait; the mock implements it for SSE and aborted bodies. No imported audit available yet."
+criteria = "safe-to-deploy"
+notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). hyperium body trait; the mock implements it for SSE and aborted bodies. No imported audit available yet. Also (f-admin-ops, TLS client): Native client transport of pr-sync (CLI, now with TLS via rustls): hyper stack and its Windows platform shims, deployed in the CLI binary. No imported audit available yet; to be reviewed with the supply-chain pass before G3."
 
 [[exemptions.http-body-util]]
 version = "0.1.5"
-criteria = "safe-to-run"
-notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). hyperium body helpers; the contract tests collect bodies with it. No imported audit available yet."
+criteria = "safe-to-deploy"
+notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). hyperium body helpers; the contract tests collect bodies with it. No imported audit available yet. Also (f-admin-ops, TLS client): Native client transport of pr-sync (CLI, now with TLS via rustls): hyper stack and its Windows platform shims, deployed in the CLI binary. No imported audit available yet; to be reviewed with the supply-chain pass before G3."
 
 [[exemptions.httparse]]
 version = "1.10.1"
-criteria = "safe-to-run"
-notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). HTTP/1 parser of hyper. No imported audit available yet."
+criteria = "safe-to-deploy"
+notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). HTTP/1 parser of hyper. No imported audit available yet. Also (f-admin-ops, TLS client): Native client transport of pr-sync (CLI, now with TLS via rustls): hyper stack and its Windows platform shims, deployed in the CLI binary. No imported audit available yet; to be reviewed with the supply-chain pass before G3."
 
 [[exemptions.httpdate]]
 version = "1.0.3"
-criteria = "safe-to-run"
-notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). HTTP date formatting of hyper. No imported audit available yet."
+criteria = "safe-to-deploy"
+notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). HTTP date formatting of hyper. No imported audit available yet. Also (f-admin-ops, TLS client): Native client transport of pr-sync (CLI, now with TLS via rustls): hyper stack and its Windows platform shims, deployed in the CLI binary. No imported audit available yet; to be reviewed with the supply-chain pass before G3."
 
 [[exemptions.hybrid-array]]
 version = "0.4.16"
@@ -422,13 +427,18 @@ notes = "RustCrypto; fixed-size array type used by digest and block-buffer. No i
 
 [[exemptions.hyper]]
 version = "1.13.1"
-criteria = "safe-to-run"
-notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). hyperium HTTP/1 server (mock accept loop) and client (contract tests). No imported audit available yet."
+criteria = "safe-to-deploy"
+notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). hyperium HTTP/1 server (mock accept loop) and client (contract tests). No imported audit available yet. Also (f-admin-ops, TLS client): Native client transport of pr-sync (CLI, now with TLS via rustls): hyper stack and its Windows platform shims, deployed in the CLI binary. No imported audit available yet; to be reviewed with the supply-chain pass before G3."
+
+[[exemptions.hyper-rustls]]
+version = "0.27.10"
+criteria = "safe-to-deploy"
+notes = "TLS connector of the native client transport (pr-sync native, CLI against https://<machine>.ts.net). rustls project. No imported audit available yet."
 
 [[exemptions.hyper-util]]
 version = "0.1.22"
-criteria = "safe-to-run"
-notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). hyperium glue: TokioIo, TowerToHyperService, legacy client of the tests. No imported audit available yet."
+criteria = "safe-to-deploy"
+notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). hyperium glue: TokioIo, TowerToHyperService, legacy client of the tests. No imported audit available yet. Also (f-admin-ops, TLS client): Native client transport of pr-sync (CLI, now with TLS via rustls): hyper stack and its Windows platform shims, deployed in the CLI binary. No imported audit available yet; to be reviewed with the supply-chain pass before G3."
 
 [[exemptions.indexmap]]
 version = "2.14.2"
@@ -583,6 +593,11 @@ version = "0.2.19"
 criteria = "safe-to-deploy"
 notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3."
 
+[[exemptions.once_cell]]
+version = "1.21.4"
+criteria = "safe-to-deploy"
+notes = "Lazy statics in rustls/ring (TLS transport)."
+
 [[exemptions.p256]]
 version = "0.14.0"
 criteria = "safe-to-deploy"
@@ -722,6 +737,11 @@ version = "0.6.0"
 criteria = "safe-to-deploy"
 notes = "Deterministic ECDSA nonce with additional data (ADR 0302); cross-checked against an independent RFC 6979 implementation in the tests."
 
+[[exemptions.ring]]
+version = "0.17.14"
+criteria = "safe-to-deploy"
+notes = "Crypto provider of rustls for the TLS transport only (pr-sync native); not used for PassReach vault crypto (pr-crypto). No imported audit for this version."
+
 [[exemptions.rusqlite]]
 version = "0.44.0"
 criteria = "safe-to-deploy"
@@ -740,6 +760,21 @@ criteria = "safe-to-deploy"
 version = "0.4.1"
 criteria = "safe-to-deploy"
 notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3."
+
+[[exemptions.rustls]]
+version = "0.23.46"
+criteria = "safe-to-deploy"
+notes = "TLS 1.2/1.3 of the native client transport (pr-sync native). Memory-safe TLS, ring provider only, no aws-lc. No imported audit for this version."
+
+[[exemptions.rustls-pki-types]]
+version = "1.15.1"
+criteria = "safe-to-deploy"
+notes = "Shared certificate/key types for rustls (pr-sync native transport)."
+
+[[exemptions.rustls-webpki]]
+version = "0.103.16"
+criteria = "safe-to-deploy"
+notes = "Certificate path validation for rustls (pr-sync native transport). No imported audit for this version."
 
 [[exemptions.rustversion]]
 version = "1.0.23"
@@ -867,8 +902,8 @@ notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the R
 
 [[exemptions.sync_wrapper]]
 version = "1.0.3"
-criteria = "safe-to-run"
-notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). Sync wrapper used by axum. No imported audit available yet."
+criteria = "safe-to-deploy"
+notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). Sync wrapper used by axum. No imported audit available yet. Also (f-admin-ops, TLS client): Native client transport of pr-sync (CLI, now with TLS via rustls): hyper stack and its Windows platform shims, deployed in the CLI binary. No imported audit available yet; to be reviewed with the supply-chain pass before G3."
 
 [[exemptions.thiserror]]
 version = "2.0.21"
@@ -891,6 +926,11 @@ notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). to
 version = "2.7.2"
 criteria = "safe-to-deploy"
 notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). #[tokio::test] and #[tokio::main] macros; compile time only. No imported audit available yet. Integration of F-04 with F-05: raised from safe-to-run to safe-to-deploy because cargo-vet reaches tokio (with the runtime features the mock server enables) through pr-wasm -> wasm-bindgen-futures; that edge is never built (emscripten plus unstable cfg only)."
+
+[[exemptions.tokio-rustls]]
+version = "0.26.6"
+criteria = "safe-to-deploy"
+notes = "tokio glue for rustls (pr-sync native transport)."
 
 [[exemptions.toml]]
 version = "1.2.3+spec-1.1.0"
@@ -920,23 +960,23 @@ notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). to
 
 [[exemptions.tower-service]]
 version = "0.3.3"
-criteria = "safe-to-run"
-notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). tower service trait used by axum and hyper-util. No imported audit available yet."
+criteria = "safe-to-deploy"
+notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). tower service trait used by axum and hyper-util. No imported audit available yet. Also (f-admin-ops, TLS client): Native client transport of pr-sync (CLI, now with TLS via rustls): hyper stack and its Windows platform shims, deployed in the CLI binary. No imported audit available yet; to be reviewed with the supply-chain pass before G3."
 
 [[exemptions.tracing]]
 version = "0.1.44"
-criteria = "safe-to-run"
-notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). tokio-rs tracing facade, pulled in by axum-core and hyper-util; no subscriber is installed. No imported audit available yet."
+criteria = "safe-to-deploy"
+notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). tokio-rs tracing facade, pulled in by axum-core and hyper-util; no subscriber is installed. No imported audit available yet. Also (f-admin-ops, TLS client): Native client transport of pr-sync (CLI, now with TLS via rustls): hyper stack and its Windows platform shims, deployed in the CLI binary. No imported audit available yet; to be reviewed with the supply-chain pass before G3."
 
 [[exemptions.tracing-core]]
 version = "0.1.37"
-criteria = "safe-to-run"
-notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). Core of tracing. No imported audit available yet."
+criteria = "safe-to-deploy"
+notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). Core of tracing. No imported audit available yet. Also (f-admin-ops, TLS client): Native client transport of pr-sync (CLI, now with TLS via rustls): hyper stack and its Windows platform shims, deployed in the CLI binary. No imported audit available yet; to be reviewed with the supply-chain pass before G3."
 
 [[exemptions.try-lock]]
 version = "0.2.5"
-criteria = "safe-to-run"
-notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). Lock used by want (hyper client). No imported audit available yet."
+criteria = "safe-to-deploy"
+notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). Lock used by want (hyper client). No imported audit available yet. Also (f-admin-ops, TLS client): Native client transport of pr-sync (CLI, now with TLS via rustls): hyper stack and its Windows platform shims, deployed in the CLI binary. No imported audit available yet; to be reviewed with the supply-chain pass before G3."
 
 [[exemptions.tsify]]
 version = "0.5.8"
@@ -976,6 +1016,11 @@ version = "0.6.1"
 criteria = "safe-to-deploy"
 notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3."
 
+[[exemptions.untrusted]]
+version = "0.9.0"
+criteria = "safe-to-deploy"
+notes = "Input parsing helper of ring/webpki (TLS transport)."
+
 [[exemptions.uuid]]
 version = "1.29.3"
 criteria = "safe-to-deploy"
@@ -988,8 +1033,8 @@ notes = "Build dependency of libsqlite3-sys (pr-store, C-05): looks up a vcpkg S
 
 [[exemptions.want]]
 version = "0.3.2"
-criteria = "safe-to-run"
-notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). Back-pressure signal of hyper's client. No imported audit available yet."
+criteria = "safe-to-deploy"
+notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). Back-pressure signal of hyper's client. No imported audit available yet. Also (f-admin-ops, TLS client): Native client transport of pr-sync (CLI, now with TLS via rustls): hyper stack and its Windows platform shims, deployed in the CLI binary. No imported audit available yet; to be reviewed with the supply-chain pass before G3."
 
 [[exemptions.wasi]]
 version = "0.11.1+wasi-snapshot-preview1"
@@ -1026,15 +1071,70 @@ version = "0.3.107"
 criteria = "safe-to-deploy"
 notes = "Generated Web API bindings (wasm-bindgen project, same release as js-sys 0.3.107) for the IndexedDB store of pr-store (C-05, ADR 0642), wasm32 only; pr-store enables only the IndexedDB, DomException and DomStringList features. Exempted without review. To be reviewed with the supply-chain pass before G3."
 
+[[exemptions.webpki-roots]]
+version = "1.0.11"
+criteria = "safe-to-deploy"
+notes = "Mozilla root store bundled for rustls (pr-sync native transport): verification independent of the host CA store."
+
 [[exemptions.windows-link]]
 version = "0.2.1"
 criteria = "safe-to-deploy"
 notes = "Transitive dependency of pr-crypto (C-01, ADRs 0301-0305) through the RustCrypto, libcrux or hpke stacks. Exempted without review: no imported audit (Google, Mozilla) covers this version. To be reviewed with the supply-chain pass before G3. Also (F-05 pr-mock-server/pr-api-contract): Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). Windows linking helper; only built on Windows. No imported audit available yet."
 
 [[exemptions.windows-sys]]
+version = "0.52.0"
+criteria = "safe-to-deploy"
+notes = "Native client transport of pr-sync (CLI, now with TLS via rustls): hyper stack and its Windows platform shims, deployed in the CLI binary. No imported audit available yet; to be reviewed with the supply-chain pass before G3."
+
+[[exemptions.windows-sys]]
 version = "0.61.2"
 criteria = "safe-to-deploy"
 notes = "Test tooling only (pr-mock-server, pr-api-contract; F-05, ADR 0507). Windows API bindings; only built on Windows. No imported audit available yet. Integration of F-04 with F-05: raised from safe-to-run to safe-to-deploy because cargo-vet reaches tokio (with the runtime features the mock server enables) through pr-wasm -> wasm-bindgen-futures; that edge is never built (emscripten plus unstable cfg only)."
+
+[[exemptions.windows-targets]]
+version = "0.52.6"
+criteria = "safe-to-deploy"
+notes = "Native client transport of pr-sync (CLI, now with TLS via rustls): hyper stack and its Windows platform shims, deployed in the CLI binary. No imported audit available yet; to be reviewed with the supply-chain pass before G3."
+
+[[exemptions.windows_aarch64_gnullvm]]
+version = "0.52.6"
+criteria = "safe-to-deploy"
+notes = "Native client transport of pr-sync (CLI, now with TLS via rustls): hyper stack and its Windows platform shims, deployed in the CLI binary. No imported audit available yet; to be reviewed with the supply-chain pass before G3."
+
+[[exemptions.windows_aarch64_msvc]]
+version = "0.52.6"
+criteria = "safe-to-deploy"
+notes = "Native client transport of pr-sync (CLI, now with TLS via rustls): hyper stack and its Windows platform shims, deployed in the CLI binary. No imported audit available yet; to be reviewed with the supply-chain pass before G3."
+
+[[exemptions.windows_i686_gnu]]
+version = "0.52.6"
+criteria = "safe-to-deploy"
+notes = "Native client transport of pr-sync (CLI, now with TLS via rustls): hyper stack and its Windows platform shims, deployed in the CLI binary. No imported audit available yet; to be reviewed with the supply-chain pass before G3."
+
+[[exemptions.windows_i686_gnullvm]]
+version = "0.52.6"
+criteria = "safe-to-deploy"
+notes = "Native client transport of pr-sync (CLI, now with TLS via rustls): hyper stack and its Windows platform shims, deployed in the CLI binary. No imported audit available yet; to be reviewed with the supply-chain pass before G3."
+
+[[exemptions.windows_i686_msvc]]
+version = "0.52.6"
+criteria = "safe-to-deploy"
+notes = "Native client transport of pr-sync (CLI, now with TLS via rustls): hyper stack and its Windows platform shims, deployed in the CLI binary. No imported audit available yet; to be reviewed with the supply-chain pass before G3."
+
+[[exemptions.windows_x86_64_gnu]]
+version = "0.52.6"
+criteria = "safe-to-deploy"
+notes = "Native client transport of pr-sync (CLI, now with TLS via rustls): hyper stack and its Windows platform shims, deployed in the CLI binary. No imported audit available yet; to be reviewed with the supply-chain pass before G3."
+
+[[exemptions.windows_x86_64_gnullvm]]
+version = "0.52.6"
+criteria = "safe-to-deploy"
+notes = "Native client transport of pr-sync (CLI, now with TLS via rustls): hyper stack and its Windows platform shims, deployed in the CLI binary. No imported audit available yet; to be reviewed with the supply-chain pass before G3."
+
+[[exemptions.windows_x86_64_msvc]]
+version = "0.52.6"
+criteria = "safe-to-deploy"
+notes = "Native client transport of pr-sync (CLI, now with TLS via rustls): hyper stack and its Windows platform shims, deployed in the CLI binary. No imported audit available yet; to be reviewed with the supply-chain pass before G3."
 
 [[exemptions.winnow]]
 version = "1.0.5"

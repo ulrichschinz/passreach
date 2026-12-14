@@ -11,6 +11,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { RequestFailed, request } from "../shared/channel";
 import type { EmergencyKit, InviteInfo } from "../shared/core";
+import { askOrigins, linkOrigins } from "../shared/origins";
 import { webext } from "../shared/webext";
 import { Button, Field, HomeSeal, InputField, Sigil, StatusThread, timedNotice, type Notice } from "../ui";
 import { l10n } from "../app/boot";
@@ -83,6 +84,19 @@ export function SetupApp() {
     setError(undefined);
   }, [step]);
 
+  // Asks for the invited server's host permission straight from the click
+  // (user gesture), then reads the invitation.
+  const connect = () => {
+    const asked = state?.demo === true ? Promise.resolve(true) : askOrigins(linkOrigins(link));
+    void run(async () => {
+      if (!(await asked)) {
+        setError(t("signin-permission"));
+        return;
+      }
+      setInvite(await request("setup.invite", { link: link.trim() }));
+    });
+  };
+
   const run = async (fn: () => Promise<void>) => {
     if (busy) return;
     setBusy(true);
@@ -125,7 +139,7 @@ export function SetupApp() {
         <p class="pr-note">{t("setup-server-intro")}</p>
         {invite === undefined ? (
           <>
-            <InputField label={t("setup-server-link-label")} value={link} mono onInput={setLink} error={error} autoFocus onEnter={() => void run(async () => { setInvite(await request("setup.invite", { link: link.trim() })); })} />
+            <InputField label={t("setup-server-link-label")} value={link} mono onInput={setLink} error={error} autoFocus onEnter={() => { connect(); }} />
             {state?.demo === true ? (
               <div class="pr-demo">
                 <p>{t("setup-demo-note")}</p>
@@ -137,7 +151,7 @@ export function SetupApp() {
               </div>
             ) : null}
             <div class="pr-actions">
-              <Button variant="filled" busy={busy} onClick={() => void run(async () => { setInvite(await request("setup.invite", { link: link.trim() })); })}>
+              <Button variant="filled" busy={busy} onClick={() => { connect(); }}>
                 {t("setup-server-connect")}
               </Button>
               <Button variant="quiet" onClick={() => { setSignIn(true); }}>

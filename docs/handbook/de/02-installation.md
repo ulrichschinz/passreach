@@ -140,9 +140,12 @@ Build-Optionen (Umgebungsvariablen):
 | `PR_CLIENT=real`, `PR_WASM_PKG=<dir>` | Setzt `just ext-build-alpha` selbst (über `just ext-build-real <dir>`); du brauchst sie nicht direkt. |
 
 Die Erweiterung darf `https://`-Server erreichen und einfaches `http://` nur
-auf `localhost` und `127.0.0.1` (ihre Content Security Policy). Da der
-Alpha-Server nur einfaches HTTP auf Loopback spricht, müssen Erweiterung und
-Server auf **demselben Rechner** laufen.
+auf `localhost` und `127.0.0.1` (ihre Content Security Policy). `passreachd`
+spricht nur einfaches HTTP auf Loopback: Entweder läuft die Erweiterung auf
+**demselben Rechner**, oder du setzt mit `tailscale serve` HTTPS vor den
+Server ([Kapitel 3](03-server.md)) und verwendest
+`https://<maschine>.<tailnet>.ts.net`; Einrichtungs- und Anmeldeseite fragen
+den Browser dann nach Zugriff auf diesen Host.
 
 ### Die Erweiterung in Chrome oder Chromium laden
 

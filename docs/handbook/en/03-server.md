@@ -266,8 +266,13 @@ so only devices in your tailnet reach it.
 
    Clients then use `https://<machine>.<tailnet>.ts.net` as server address.
    All requests reach `passreachd` from 127.0.0.1, so the per-source rate
-   limits count all tailnet clients together. Whether every alpha client
-   accepts the HTTPS address was not tested in this release.
+   limits count all tailnet clients together. The CLI speaks TLS itself
+   (rustls with the Mozilla root store; the Let's Encrypt certificate of
+   `tailscale serve` verifies) and refuses plain `http://` to anything but
+   loopback. The extension asks the browser for access to the `ts.net`
+   host when you connect or sign in. Tested in this release: the CLI
+   transport against a public HTTPS server; a full account round trip over
+   `tailscale serve` was not run yet.
 
 Firewall: nothing needs to be open on the LAN; `passreachd` listens on
 127.0.0.1 only and the unit denies all other IP traffic.

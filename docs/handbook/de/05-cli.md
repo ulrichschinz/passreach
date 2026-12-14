@@ -177,6 +177,14 @@ einem echten Server nichts nützt. Gib den Link immer an.
 Scheitert, wenn das Gerät schon ein Konto hat (`AccountExists`) oder wenn
 statt eines Links eine einfache `http(s)://`-Adresse angegeben ist.
 
+Serveradressen im Link dürfen `https://` sein (zum Beispiel
+`https://<maschine>.<tailnet>.ts.net` hinter `tailscale serve`; das
+Zertifikat wird gegen den in die CLI eingebauten Mozilla-Wurzelspeicher
+geprüft) oder einfaches `http://` auf Loopback (`127.0.0.1`, `localhost`,
+`::1`). Jede andere `http://`-Adresse wird abgelehnt, bevor eine Verbindung
+aufgebaut wird. Ein gescheiterter TLS-Handshake erscheint als `TLS: …`, nicht
+als offline.
+
 ### login
 
 ```

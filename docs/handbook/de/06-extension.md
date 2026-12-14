@@ -44,8 +44,12 @@ Empfohlen ist in der Alpha, das Konto mit der CLI anzulegen
 1. Wähle auf der Einrichtungsseite **Ich habe schon ein Konto**.
 2. Fülle das Formular „Bei deinem Konto anmelden“ aus:
    - **Server-Adresse**: `http://127.0.0.1:8787` (oder der Port, mit dem du
-     `passreachd` gestartet hast). Die Adresse wird für das nächste Mal
-     gemerkt.
+     `passreachd` gestartet hast) oder `https://<maschine>.<tailnet>.ts.net`
+     für einen Server hinter `tailscale serve`. Die Adresse wird für das
+     nächste Mal gemerkt. Bei **Anmelden** fragt der Browser einmal nach
+     Zugriff auf diesen Host (und auf die Server aus einem eingefügten
+     Kit-Link); die Einrichtungsseite fragt beim Verbinden ebenso nach den
+     Servern des Einladungslinks.
    - **Account Secret Key oder Kit-Link**: Füge den vollständigen
      **Kit-Link** (`passreach:kit?…`) aus deinem Notfallkit ein. Der bloße
      Account Secret Key reicht in der Alpha nicht.

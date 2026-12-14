@@ -131,9 +131,11 @@ Build options (environment variables):
 | `PR_CLIENT=real`, `PR_WASM_PKG=<dir>` | Set by `just ext-build-alpha` itself (via `just ext-build-real <dir>`); you do not need them directly. |
 
 The extension may reach `https://` servers and plain `http://` only on
-`localhost` and `127.0.0.1` (its content security policy). Since the alpha
-server speaks plain HTTP on loopback only, the extension and the server must
-run on the **same machine**.
+`localhost` and `127.0.0.1` (its content security policy). `passreachd`
+speaks plain HTTP on loopback only: either run the extension on the
+**same machine**, or put HTTPS in front of the server with `tailscale serve`
+([chapter 3](03-server.md)) and use `https://<machine>.<tailnet>.ts.net`;
+the setup and sign-in pages then ask the browser for access to that host.
 
 ### Load the extension in Chrome or Chromium
 

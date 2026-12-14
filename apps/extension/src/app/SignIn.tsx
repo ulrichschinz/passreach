@@ -10,21 +10,11 @@
 import { useEffect, useState } from "preact/hooks";
 import { RequestFailed, request } from "../shared/channel";
 import type { Status } from "../shared/core";
-import { webext } from "../shared/webext";
+import { askOrigins, linkOrigins, originPattern } from "../shared/origins";
 import { Button, InputField } from "../ui";
 import { l10n } from "./boot";
 import { failureKind, failureText } from "./state";
 import { useAppText } from "./texts";
-
-/** The origin pattern of a server address for permissions.request, or undefined. */
-function originPattern(url: string): string | undefined {
-  try {
-    const u = new URL(url.trim());
-    return u.protocol === "https:" || u.protocol === "http:" ? `${u.protocol}//${u.hostname}/*` : undefined;
-  } catch {
-    return undefined;
-  }
-}
 
 export function SignIn({ demo, onDone }: { demo: boolean; onDone: (status: Status) => void }) {
   const t = useAppText();
@@ -50,9 +40,10 @@ export function SignIn({ demo, onDone }: { demo: boolean; onDone: (status: Statu
       return;
     }
     setBusy(true);
-    // The permission prompt must come straight from the click (user gesture).
-    const api = webext();
-    const asked: Promise<boolean> = demo || pattern === undefined || api?.permissions === undefined ? Promise.resolve(true) : api.permissions.request({ origins: [pattern] });
+    // The permission prompt must come straight from the click (user gesture):
+    // the typed server and, for a kit link, the servers listed in it.
+    const origins = [...(pattern === undefined ? [] : [pattern]), ...(kitLink ? linkOrigins(secret) : [])];
+    const asked: Promise<boolean> = demo ? Promise.resolve(true) : askOrigins([...new Set(origins)]);
     void asked
       .then(async (granted) => {
         if (!granted) {

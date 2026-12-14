@@ -283,9 +283,14 @@ davor, sodass nur Geräte in deinem Tailnet ihn erreichen.
 
    Clients verwenden dann `https://<maschine>.<tailnet>.ts.net` als
    Serveradresse. Alle Anfragen erreichen `passreachd` von 127.0.0.1, die
-   Ratenlimits pro Quelle zählen also alle Tailnet-Clients zusammen. Ob
-   jeder Alpha-Client die HTTPS-Adresse annimmt, wurde in dieser Version
-   nicht getestet.
+   Ratenlimits pro Quelle zählen also alle Tailnet-Clients zusammen. Die
+   CLI spricht TLS selbst (rustls mit dem Mozilla-Wurzelspeicher; das
+   Let's-Encrypt-Zertifikat von `tailscale serve` wird geprüft) und lehnt
+   einfaches `http://` zu allem außer Loopback ab. Die Erweiterung fragt
+   den Browser beim Verbinden oder Anmelden nach Zugriff auf den
+   `ts.net`-Host. Getestet in dieser Version: der CLI-Transport gegen einen
+   öffentlichen HTTPS-Server; ein vollständiger Kontodurchlauf über
+   `tailscale serve` wurde noch nicht ausgeführt.
 
 Firewall: Im LAN muss nichts offen sein; `passreachd` lauscht nur auf
 127.0.0.1, und die Unit verbietet allen anderen IP-Verkehr.

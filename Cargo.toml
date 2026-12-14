@@ -118,6 +118,12 @@ http-body-util = "=0.1.5"
 hyper = { version = "=1.13.1", default-features = false }
 hyper-util = { version = "=0.1.22", default-features = false }
 tokio = { version = "=1.54.2", default-features = false }
+# TLS for the native client transport (CLI against https://<host>.ts.net and
+# any other https server): rustls on ring, Mozilla roots via webpki-roots, no
+# platform verifier, no aws-lc (C build), no logging.
+hyper-rustls = { version = "=0.27.10", default-features = false, features = ["http1", "ring", "tls12", "webpki-tokio"] }
+rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "=1.0.11"
 
 [workspace.lints.rust]
 missing_docs = "warn"

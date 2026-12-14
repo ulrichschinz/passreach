@@ -38,6 +38,13 @@ confidence-threshold = 0.93
 # The list is written ahead of the dependencies; unused entries are expected.
 unused-allowed-license = "allow"
 
+# webpki-roots is the Mozilla root store as data under CDLA-Permissive-2.0
+# (a permissive data licence; attribution kept by the crate). Only this crate,
+# for the TLS transport of the native client (pr-sync native).
+[[licenses.exceptions]]
+crate = "webpki-roots"
+allow = ["CDLA-Permissive-2.0"]
+
 [licenses.private]
 # Our own crates (publish = false) are covered by REUSE, not by this list.
 ignore = true
