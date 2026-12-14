@@ -73,6 +73,8 @@ pub fn forwardable(command: &str) -> bool {
             | "sync"
             | "generate"
             | "gen"
+            | "tags"
+            | "history"
     )
 }
 
@@ -96,8 +98,19 @@ fn socket_name(fake: bool) -> &'static str {
 }
 
 fn idle_timeout() -> Duration {
-    parse_idle(std::env::var("PASSREACH_AGENT_IDLE_SECS").ok().as_deref())
+    match std::env::var("PASSREACH_AGENT_IDLE_SECS").ok() {
+        Some(v) => parse_idle(Some(&v)),
+        None => CONFIG_IDLE
+            .get()
+            .copied()
+            .unwrap_or(IDLE_DEFAULT)
+            .min(IDLE_MAX),
+    }
 }
+
+/// The idle timeout from `passreach config set lock-minutes` (the
+/// environment variable wins).
+pub static CONFIG_IDLE: std::sync::OnceLock<Duration> = std::sync::OnceLock::new();
 
 /// The idle timeout from `PASSREACH_AGENT_IDLE_SECS`: unset or invalid
 /// gives the default, values above [`IDLE_MAX`] are capped to it.

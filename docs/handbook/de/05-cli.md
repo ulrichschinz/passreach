@@ -49,6 +49,16 @@ Account
   init [<invite-link>] [--yes]    create an account (prints the emergency kit)
   login [--kit-file PATH]         join an existing account on this device
                                   (emergency kit + master password)
+  pair start                      add a new device: shows a pairing link,
+                                  then the safety number; approve with the
+                                  master password
+  pair join [--link-file PATH]    join an account from another device's
+                                  pairing link (asks for it if no file)
+  devices                         the account's devices (name, platform, last seen)
+  devices revoke <device> [--yes] remove a device (name, id or id prefix);
+                                  needs the master password; only for a
+                                  device that was surely locked (no key
+                                  rotation in this build yet)
   unlock                          start a CLI session (15 min idle): read
                                   commands then need no password
   lock                            end the session / lock the vault
@@ -61,17 +71,52 @@ Items
   get <item> [--show]             show fields; secrets only with --show
   totp <item>                     show the current one-time code and seconds left
   copy <item> [--field LABEL]     copy the password (or a field); cleared after 30 s
-  add <name> [--url U]… [--username U] [--generate [--length N] [--no-symbols]]
+  add <name> [--url U]… [--username U] [--generate [generator options]]
              [--tag T]… [--notes N] [--favorite]
                                   add a login; asks for the password, empty = generate
   edit <item> [--name N] [--url U]… [--username U] [--password|--generate]
               [--tag T]… [--notes N] [--favorite|--no-favorite]
   rm <item> [--forever [--yes]]   move to the trash (or delete for good)
+  restore <item>                  bring an item back from the trash
+  empty-trash [--yes]             delete everything in the trash for good
+  archive <item> / unarchive <item>
+                                  move into / out of the archive
+  fav <item> / unfav <item>       mark / unmark as favourite
+  duplicate <item>                copy an item ("… (copy)")
+  tags                            every tag with its item count
+  history <item>                  revisions of an item (who, when, what)
+  history restore <item> --revision N
+                                  go back to an older revision (as a new one)
+  import --bitwarden <file>       import a Bitwarden JSON export (plain or password-protected)
+  import --passreach <file>       import an encrypted PassReach export (PRX1)
+  import --csv <file> [--map M]   import a CSV (Bitwarden, Chrome/Edge, Firefox; others with
+                                  --map title=Name,url=URL,username=User,password=Pass,...)
+  import --keepass <file>         import a KeePass 2.x XML export
+  export --out <file>             encrypted export of all items (PRX1, export password)
   generate [--length N] [--no-symbols] [--no-upper] [--no-lower] [--no-digits] [--easy]
+                                  random password (default 20 characters, all classes;
+                                  --easy leaves out 0 O 1 l I and quotes)
   generate --words N [--separator S] [--capitalize] [--number]
+                                  passphrase from the EFF large word list (default 5 words, separator -)
+  generate --user [--email ADDRESS | --domain DOMAIN]
+                                  user name: random word, plus address or catch-all address
 
   shell                           interactive session: stays unlocked between commands
+
+Settings and tools
+  config [list]                   show the CLI settings
+  config set <key> <value>        server (URL), lock-minutes (1-480, session idle time)
+  config get|unset <key>, config path
+  completions bash|zsh|fish       print a shell completion script
+  man                             print the man page (roff)
   help, version
+
+Scripting
+  --json                          JSON output for ls, search, get, totp, status,
+                                  devices, tags, history, duplicate, config
+                                  (get --json shows hidden values only with --show)
+  Exit codes: 0 ok, 1 error, 2 wrong usage, 3 locked / no account / wrong
+  password, 4 no or ambiguous match, 5 cancelled
 
 <item> is a name, an id, a unique id prefix (8 hex digits as `ls` shows) or a
 search with one hit.
@@ -83,9 +128,7 @@ use `passreach --fake shell` for a session. --empty starts without account
 (try `init` and `login`; demo kit key: see `passreach --fake demo-info`).
 ```
 
-Eine Zeile dieses Textes ist veraltet: „the real client is used (not in this
-build yet)“. In der Alpha **wird** der echte Client verwendet, sobald `--fake`
-nicht angegeben ist.
+Die Zeile „the real client is used (not in this build yet)“ ist veraltet: Der echte Client **wird** verwendet, sobald `--fake` fehlt.
 
 ## Globale Optionen
 
@@ -514,8 +557,8 @@ Verschiebt den Eintrag in den Papierkorb:
 `Moved "Mail" to the trash (kept 30 days).`
 Mit `--forever` fragt der Befehl `Delete "Mail" for good? [y/N]` und löscht
 den Eintrag endgültig (auch einen, der schon im Papierkorb liegt); `--yes`
-überspringt die Frage. Die Alpha-CLI hat keinen Befehl, um einen Eintrag aus
-dem Papierkorb zurückzuholen.
+überspringt die Frage. `passreach restore <item>` holt ihn zurück (siehe „Weitere Befehle
+für Einträge“).
 
 ### import
 
@@ -628,6 +671,76 @@ Savior Bakeshop8 Mumbo Abstract Conclude Discern
 about 83 bits of entropy (strong)
 ```
 
+## Weitere Befehle für Einträge
+
+Diese Befehle tun, was das Eintragsmenü der Erweiterung tut.
+
+| Befehl | Was er tut |
+|---|---|
+| `restore <item>` (Alias `untrash`) | Holt einen Eintrag aus dem Papierkorb zurück. `<item>` wird im Papierkorb gesucht. Ausgabe: `Restored 1a2b3c4d from the trash.` |
+| `empty-trash [--yes]` | Löscht nach der Frage `Delete every item in the trash for good? [y/N]` alle Einträge im Papierkorb endgültig; `--yes` überspringt die Frage. Ein Nein endet mit Exit-Status 5. |
+| `archive <item>` / `unarchive <item>` | Verschiebt einen Eintrag ins Archiv (nicht mehr in `ls`, aber auffindbar) oder zurück; `unarchive` sucht den Eintrag im Archiv. |
+| `fav <item>` / `unfav <item>` | Markiert einen Eintrag als Favorit (`ls --favorites`) oder nimmt die Markierung weg. |
+| `duplicate <item>` (Alias `dup`) | Legt eine Kopie des Eintrags an und gibt ihre Kurz-ID und ihren Namen aus. |
+| `tags` | Listet alle Tags mit der Zahl der Einträge, die sie tragen. |
+| `history <item>` | Listet die Versionen eines Eintrags: Nummer, Zeit (Unix-Sekunden), Gerät und was sich geändert hat; die aktuelle ist mit `(current)` markiert. |
+| `history restore <item> --revision N` | Geht zu Version `N` zurück. Der alte Inhalt wird eine neue Version, nichts geht verloren. |
+
+Änderungen mit diesen Befehlen werden wie bei `add` und `edit` zuerst auf
+diesem Gerät gespeichert und gleich danach an den Server geschickt.
+
+## Einstellungen: config
+
+`passreach config` hält einige Einstellungen der CLI in `<data-dir>/config`
+(einfache Zeilen `key = value`, keine Geheimnisse). Der Tresor muss dafür
+nicht entsperrt sein.
+
+```
+passreach config                      # alle Schlüssel mit Werten
+passreach config set lock-minutes 30  # Sitzung sperrt nach 30 Minuten ohne Nutzung
+passreach config set server https://vault.example.net
+passreach config get lock-minutes
+passreach config unset server
+passreach config path                 # wo die Datei liegt
+```
+
+| Schlüssel | Bedeutung |
+|---|---|
+| `lock-minutes` | Minuten ohne Nutzung, bis eine CLI-Sitzung (`unlock`) sperrt; 1 bis 480, Standard 15. `PASSREACH_AGENT_IDLE_SECS` hat Vorrang. |
+| `server` | Die Adresse deines Servers, zum Nachschlagen. Sie muss mit `https://` beginnen (`http://` nur für `localhost`). Ein Konto behält immer den Server aus seiner Einladung; dieser Schlüssel leitet es nicht um. |
+
+Ungültige Werte werden abgelehnt, dann wird nichts geschrieben.
+
+## Für Skripte: --json
+
+Die lesenden Befehle nehmen `--json` an und geben ein JSON-Dokument auf der
+Standardausgabe aus: `ls`, `search`, `get`, `totp`, `status`, `devices`,
+`tags`, `history`, `duplicate` und `config`. Listen sind Arrays von Objekten
+mit `id`, `name`, `type`, `subtitle`, `host`, `tags`, `favorite`,
+`has_totp`, `pending` und `conflict`.
+
+`get --json` ergänzt `revision`, `urls`, `notes`, `attachments` (Anzahl) und
+`fields`. Der `value` eines verborgenen Felds ist `null`, außer mit
+`--show` – dieselbe Regel wie bei der Textausgabe.
+
+```
+passreach ls --json | jq -r '.[] | select(.favorite) | .name'
+passreach get Mail --json --show | jq -r '.fields[] | select(.kind=="Password") | .value'
+passreach status --json | jq .lock
+```
+
+## Shell-Vervollständigung und Manpage
+
+```
+passreach completions bash > ~/.local/share/bash-completion/completions/passreach
+passreach completions zsh  > "${fpath[1]}/_passreach"
+passreach completions fish > ~/.config/fish/completions/passreach.fish
+passreach man > passreach.1 && man ./passreach.1
+```
+
+Im Quellbaum schreibt `just cli-docs` die Manpage nach `dist/passreach.1`
+und die drei Vervollständigungsskripte nach `dist/completions/`.
+
 ## Shell
 
 ```
@@ -678,7 +791,16 @@ passreach (unlocked)> quit
 | Status | Wann |
 |---|---|
 | 0 | Erfolg; auch `help`, `version` und ein normales Ende von `shell` |
-| 1 | jeder Fehler: falsche Argumente, unbekannter Befehl, falsches Passwort, Server nicht erreichbar, Eintrag nicht gefunden, abgebrochene Bestätigung. Die Meldung steht auf der Standardfehlerausgabe als `error: …`. Hat `add`, `edit` oder `rm` geklappt, die anschließende Synchronisation aber nicht, ist der Status 0, und auf der Standardfehlerausgabe steht der Hinweis `note: the change is saved on this device and goes to the server at the next sync (…)`. |
+| 1 | jeder andere Fehler: Server nicht erreichbar, Fehler im Speicher oder einer Datei, ungültiger `config`-Wert |
+| 2 | falscher Aufruf: unbekannter Befehl oder unbekannte Option, fehlendes Argument |
+| 3 | der Tresor ist gesperrt, es gibt kein Konto, oder das Passwort war falsch |
+| 4 | kein Eintrag oder Gerät passt, oder die Angabe ist mehrdeutig |
+| 5 | eine Rückfrage wurde mit Nein beantwortet |
+
+Die Meldung steht auf der Standardfehlerausgabe als `error: …`. Hat eine
+Änderung geklappt, die anschließende Synchronisation aber nicht, ist der
+Status 0, und auf der Standardfehlerausgabe steht der Hinweis
+`note: the change is saved on this device and goes to the server at the next sync (…)`.
 
 Fehlermeldungen aus dem Client-Kern enden mit einem festen Code in eckigen
 Klammern, zum Beispiel `error: That does not match. [WrongPassword]` (auf

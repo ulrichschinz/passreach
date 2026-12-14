@@ -14,6 +14,7 @@ mod args;
 mod backend;
 mod cmd;
 mod exec;
+mod extra;
 mod native;
 mod term;
 
@@ -62,6 +63,16 @@ Items
   edit <item> [--name N] [--url U]… [--username U] [--password|--generate]
               [--tag T]… [--notes N] [--favorite|--no-favorite]
   rm <item> [--forever [--yes]]   move to the trash (or delete for good)
+  restore <item>                  bring an item back from the trash
+  empty-trash [--yes]             delete everything in the trash for good
+  archive <item> / unarchive <item>
+                                  move into / out of the archive
+  fav <item> / unfav <item>       mark / unmark as favourite
+  duplicate <item>                copy an item (\"… (copy)\")
+  tags                            every tag with its item count
+  history <item>                  revisions of an item (who, when, what)
+  history restore <item> --revision N
+                                  go back to an older revision (as a new one)
   import --bitwarden <file>       import a Bitwarden JSON export (plain or password-protected)
   import --passreach <file>       import an encrypted PassReach export (PRX1)
   import --csv <file> [--map M]   import a CSV (Bitwarden, Chrome/Edge, Firefox; others with
@@ -77,7 +88,21 @@ Items
                                   user name: random word, plus address or catch-all address
 
   shell                           interactive session: stays unlocked between commands
+
+Settings and tools
+  config [list]                   show the CLI settings
+  config set <key> <value>        server (URL), lock-minutes (1-480, session idle time)
+  config get|unset <key>, config path
+  completions bash|zsh|fish       print a shell completion script
+  man                             print the man page (roff)
   help, version
+
+Scripting
+  --json                          JSON output for ls, search, get, totp, status,
+                                  devices, tags, history, duplicate, config
+                                  (get --json shows hidden values only with --show)
+  Exit codes: 0 ok, 1 error, 2 wrong usage, 3 locked / no account / wrong
+  password, 4 no or ambiguous match, 5 cancelled
 
 <item> is a name, an id, a unique id prefix (8 hex digits as `ls` shows) or a
 search with one hit.
@@ -138,6 +163,31 @@ fn dispatch(ctx: &mut Ctx<'_>, args: &Args) -> R<bool> {
         "rm" | "remove" | "delete" => cmd::rm(ctx, args)?,
         "sync" => cmd::sync(ctx, args)?,
         "generate" | "gen" => cmd::generate(ctx, args)?,
+        "restore" | "untrash" => extra::restore(ctx, args)?,
+        "empty-trash" => extra::empty_trash(ctx, args)?,
+        "archive" => extra::archive(ctx, args, true)?,
+        "unarchive" => extra::archive(ctx, args, false)?,
+        "fav" | "favorite" => extra::favorite(ctx, args, true)?,
+        "unfav" | "unfavorite" => extra::favorite(ctx, args, false)?,
+        "duplicate" | "dup" => extra::duplicate(ctx, args)?,
+        "tags" => extra::tags(ctx, args)?,
+        "history" => extra::history(ctx, args)?,
+        "config" => {
+            let dir = backend_options(args)?.data_dir();
+            extra::config(ctx.out, &dir, args)?;
+        }
+        "completions" => {
+            args.allow(&[], &[])?;
+            let sh = args.arg(0).unwrap_or_default();
+            let _ = write!(ctx.out, "{}", extra::completion_script(sh)?);
+        }
+        "man" => {
+            let _ = write!(
+                ctx.out,
+                "{}",
+                extra::man_page(HELP, env!("CARGO_PKG_VERSION"))
+            );
+        }
         "demo-info" => demo_info(ctx),
         "quit" | "exit" if ctx.shell => return Ok(false),
         "shell" if ctx.shell => return Err("already in the shell".to_owned()),
@@ -258,6 +308,30 @@ fn run() -> R<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
     let opts = backend_options(&args)?;
+    if let Some(idle) = extra::config_idle(&opts.data_dir()) {
+        let _ = agent::CONFIG_IDLE.set(idle);
+    }
+    // Commands that need no backend.
+    match command {
+        "config" => {
+            extra::config(&mut std::io::stdout(), &opts.data_dir(), &args)?;
+            return Ok(ExitCode::SUCCESS);
+        }
+        "completions" => {
+            args.allow(&[], &[])?;
+            print!(
+                "{}",
+                extra::completion_script(args.arg(0).unwrap_or_default())?
+            );
+            return Ok(ExitCode::SUCCESS);
+        }
+        "man" => {
+            args.allow(&[], &[])?;
+            print!("{}", extra::man_page(HELP, env!("CARGO_PKG_VERSION")));
+            return Ok(ExitCode::SUCCESS);
+        }
+        _ => {}
+    }
     if command == "__agent" {
         return Ok(agent::serve(&opts));
     }
@@ -277,8 +351,7 @@ fn run() -> R<ExitCode> {
         if agent::running(&opts) {
             return Err(
                 "the session agent did not respond; it may still be running and unlocked"
-                    .to_owned()
-                    .into(),
+                    .to_owned(),
             );
         }
     }
@@ -303,7 +376,25 @@ fn run() -> R<ExitCode> {
     // returned; send it now if the server is reachable, else at the next
     // sync. Never an error: nothing is lost.
     if !opts.use_fake()
-        && matches!(command, "add" | "edit" | "rm" | "import")
+        && matches!(
+            command,
+            "add"
+                | "edit"
+                | "rm"
+                | "import"
+                | "restore"
+                | "untrash"
+                | "empty-trash"
+                | "archive"
+                | "unarchive"
+                | "fav"
+                | "favorite"
+                | "unfav"
+                | "unfavorite"
+                | "duplicate"
+                | "dup"
+                | "history"
+        )
         && let Err(e) = exec::block_on(client.sync().now())
     {
         eprintln!(
@@ -318,7 +409,7 @@ fn main() -> ExitCode {
         Ok(code) => code,
         Err(e) => {
             eprintln!("error: {e}");
-            ExitCode::FAILURE
+            ExitCode::from(extra::exit_code(&e))
         }
     }
 }

@@ -351,3 +351,64 @@ fn totp_command_and_get_show_the_code() {
     assert!(get.contains("s left)"), "{get}");
     assert!(run(&fake, "totp").is_err());
 }
+
+#[test]
+fn l02_item_commands_and_json() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    run(
+        &fake,
+        "add L02 Item --url https://l02.example --username bob --generate --tag l02",
+    )
+    .unwrap();
+    // --json read commands parse as JSON and carry no hidden values.
+    let ls: serde_json::Value = serde_json::from_str(&run(&fake, "ls --json").unwrap()).unwrap();
+    assert!(ls.as_array().is_some_and(|a| !a.is_empty()));
+    let got: serde_json::Value =
+        serde_json::from_str(&run(&fake, "get L02 Item --json").unwrap()).unwrap();
+    assert_eq!(got["name"], "L02 Item");
+    let fields = got["fields"].as_array().unwrap();
+    assert!(
+        fields
+            .iter()
+            .filter(|f| f["sensitive"] == true)
+            .all(|f| f["value"].is_null()),
+        "{got}"
+    );
+    let shown: serde_json::Value =
+        serde_json::from_str(&run(&fake, "get L02 Item --json --show").unwrap()).unwrap();
+    assert!(
+        shown["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["sensitive"] == true && f["value"].is_string())
+    );
+    let status: serde_json::Value =
+        serde_json::from_str(&run(&fake, "status --json").unwrap()).unwrap();
+    assert_eq!(status["lock"], "unlocked");
+    let tags = run(&fake, "tags --json").unwrap();
+    assert!(tags.contains("\"l02\""), "{tags}");
+    // Favourite, archive, trash and back.
+    assert!(run(&fake, "fav L02 Item").unwrap().contains("favourite"));
+    run(&fake, "archive L02 Item").unwrap();
+    assert!(run(&fake, "ls --archive").unwrap().contains("L02 Item"));
+    run(&fake, "unarchive L02 Item").unwrap();
+    run(&fake, "rm L02 Item").unwrap();
+    assert!(run(&fake, "ls --trash").unwrap().contains("L02 Item"));
+    run(&fake, "restore L02 Item").unwrap();
+    assert!(!run(&fake, "ls --trash").unwrap().contains("L02 Item"));
+    assert!(
+        run(&fake, "duplicate L02 Item")
+            .unwrap()
+            .contains("Created")
+    );
+    run(&fake, "edit L02 Item --username carol").unwrap();
+    let hist = run(&fake, "history L02 Item --json").unwrap();
+    let hist: serde_json::Value = serde_json::from_str(&hist).unwrap();
+    assert!(hist.as_array().is_some_and(|a| !a.is_empty()), "{hist}");
+    // Usage errors map to exit code 2, misses to 4.
+    let e = run(&fake, "restore").unwrap_err();
+    assert_eq!(crate::extra::exit_code(&e), 2, "{e}");
+    let e = run(&fake, "get zzzz-no-such-item-zzzz").unwrap_err();
+    assert_eq!(crate::extra::exit_code(&e), 4, "{e}");
+}

@@ -92,12 +92,12 @@ macro_rules! say {
     };
 }
 
-fn password(prompt: &str) -> R<SecretString> {
+pub(crate) fn password(prompt: &str) -> R<SecretString> {
     term::read_secret(prompt).map_err(io_err)
 }
 
 /// Makes sure the vault is unlocked; asks for the master password if not.
-fn ensure_unlocked(ctx: &mut Ctx<'_>) -> R<()> {
+pub(crate) fn ensure_unlocked(ctx: &mut Ctx<'_>) -> R<()> {
     match ctx.client.status().lock {
         LockState::Unlocked => Ok(()),
         LockState::NoAccount => Err(
@@ -120,7 +120,7 @@ fn ensure_unlocked(ctx: &mut Ctx<'_>) -> R<()> {
 }
 
 /// Opens the "confirm again" window for items with reprompt.
-fn confirm_access(ctx: &Ctx<'_>) -> R<()> {
+pub(crate) fn confirm_access(ctx: &Ctx<'_>) -> R<()> {
     eprintln!("This item asks for your master password again.");
     let pw = password("Master password: ")?;
     api(ctx
@@ -129,7 +129,7 @@ fn confirm_access(ctx: &Ctx<'_>) -> R<()> {
         .confirm_access(AccessProof::Password(pw)))
 }
 
-fn reveal(ctx: &Ctx<'_>, handle: &SecretHandle) -> R<SecretString> {
+pub(crate) fn reveal(ctx: &Ctx<'_>, handle: &SecretHandle) -> R<SecretString> {
     match block_on(ctx.client.vault().reveal(handle.clone())) {
         Err(ClientError::RepromptRequired) => {
             confirm_access(ctx)?;
@@ -139,7 +139,7 @@ fn reveal(ctx: &Ctx<'_>, handle: &SecretHandle) -> R<SecretString> {
     }
 }
 
-fn totp_code(ctx: &Ctx<'_>, id: &ItemId) -> R<pr_client::TotpCode> {
+pub(crate) fn totp_code(ctx: &Ctx<'_>, id: &ItemId) -> R<pr_client::TotpCode> {
     match block_on(ctx.client.totp().code(id.clone())) {
         Err(ClientError::RepromptRequired) => {
             confirm_access(ctx)?;
@@ -175,7 +175,7 @@ fn this_device(args: &Args) -> DeviceInfo {
 
 // --- item lookup -----------------------------------------------------------
 
-fn all_items(ctx: &Ctx<'_>, view: ListView) -> R<Vec<ItemSummary>> {
+pub(crate) fn all_items(ctx: &Ctx<'_>, view: ListView) -> R<Vec<ItemSummary>> {
     api(ctx.client.vault().list(ListFilter {
         view,
         ..ListFilter::default()
@@ -184,7 +184,7 @@ fn all_items(ctx: &Ctx<'_>, view: ListView) -> R<Vec<ItemSummary>> {
 
 /// Finds one item by id, unique id prefix (at least 4 characters), exact
 /// name (case-insensitive) or a search with exactly one hit.
-fn resolve(ctx: &Ctx<'_>, query: &str, view: ListView) -> R<ItemId> {
+pub(crate) fn resolve(ctx: &Ctx<'_>, query: &str, view: ListView) -> R<ItemId> {
     if let Ok(id) = ItemId::parse(query) {
         return Ok(id);
     }
@@ -229,15 +229,26 @@ fn ambiguous<'a>(query: &str, items: impl Iterator<Item = &'a ItemSummary>) -> S
     s
 }
 
-fn short_id(id: &ItemId) -> &str {
+pub(crate) fn short_id(id: &ItemId) -> &str {
     id.as_str().get(..8).unwrap_or(id.as_str())
 }
 
 // --- commands ----------------------------------------------------------------
 
 /// `status`
-pub fn status(ctx: &mut Ctx<'_>, _args: &Args) -> R<()> {
+pub fn status(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     let s = ctx.client.status();
+    if args.flag("json") {
+        let last_ok = if s.is_unlocked() {
+            block_on(ctx.client.sync().state())
+                .ok()
+                .and_then(|st| st.last_ok)
+        } else {
+            None
+        };
+        crate::extra::print_json(ctx, &crate::extra::status_json(&s, last_ok));
+        return Ok(());
+    }
     let lock = match s.lock {
         LockState::NoAccount => "no account",
         LockState::Locked => "locked",
@@ -450,6 +461,10 @@ fn devices_list(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     args.allow(&[], &[])?;
     ensure_unlocked(ctx)?;
     let list = api(ctx.client.devices().list())?;
+    if args.flag("json") {
+        crate::extra::print_json(ctx, &crate::extra::devices_json(&list));
+        return Ok(());
+    }
     for d in &list {
         let id = d.id.to_string();
         let seen = d.last_seen.map_or_else(|| "-".to_owned(), seen_ago);
@@ -693,7 +708,11 @@ pub fn lock(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     Ok(())
 }
 
-fn print_list(ctx: &mut Ctx<'_>, items: &[ItemSummary]) {
+pub(crate) fn print_list(ctx: &mut Ctx<'_>, args: &Args, items: &[ItemSummary]) {
+    if args.flag("json") {
+        crate::extra::print_json(ctx, &crate::extra::items_json(items));
+        return;
+    }
     if items.is_empty() {
         say!(ctx, "(no items)");
         return;
@@ -755,7 +774,7 @@ pub fn ls(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
         tag: args.value("tag").map(str::to_owned),
         ..ListFilter::default()
     }))?;
-    print_list(ctx, &items);
+    print_list(ctx, args, &items);
     Ok(())
 }
 
@@ -765,7 +784,7 @@ pub fn search(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     let query = args.rest().ok_or("usage: passreach search <terms…>")?;
     ensure_unlocked(ctx)?;
     let items = api(ctx.client.vault().search(&query))?;
-    print_list(ctx, &items);
+    print_list(ctx, args, &items);
     Ok(())
 }
 
@@ -778,6 +797,17 @@ pub fn totp(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     ensure_unlocked(ctx)?;
     let id = resolve(ctx, &query, ListView::All)?;
     let code = totp_code(ctx, &id)?;
+    if args.flag("json") {
+        crate::extra::print_json(
+            ctx,
+            &serde_json::json!({
+                "code": code.code.expose(),
+                "remaining": code.remaining,
+                "period": code.period,
+            }),
+        );
+        return Ok(());
+    }
     say!(
         ctx,
         "{}  ({} s left of {} s)",
@@ -795,6 +825,11 @@ pub fn get(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     let id = resolve(ctx, &query, ListView::All)?;
     let item = api(ctx.client.vault().get(id.clone()))?;
     let show = args.flag("show");
+    if args.flag("json") {
+        let v = crate::extra::item_json(ctx, &item, show)?;
+        crate::extra::print_json(ctx, &v);
+        return Ok(());
+    }
     let s = &item.summary;
     say!(ctx, "Name:      {}", s.name);
     say!(ctx, "ID:        {}", s.id);
@@ -1232,7 +1267,7 @@ fn import_items(ctx: &mut Ctx<'_>, parsed: pr_import::Import) -> R<()> {
 
 /// The draft that leaves `item` unchanged: plain values are set again,
 /// hidden ones kept (so nothing has to be revealed to edit the rest).
-fn draft_of(item: &ItemView) -> ItemDraft {
+pub(crate) fn draft_of(item: &ItemView) -> ItemDraft {
     ItemDraft {
         template: item.summary.template.clone(),
         name: item.summary.name.clone(),

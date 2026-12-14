@@ -483,3 +483,11 @@ fuzz-short:
 # Run every check CI runs. The fast repository checks come first.
 ci: reuse lint-config no-heldback g0-freeze npm-pins i18n design-check design-lint fmt-check lint test contract-selfcheck deny audit vet coverage simd-gate crypto-feature-gate crypto-diff crypto-timing crypto-fuzz store-feature-gate store-load store-browser wasm wasm-smoke wasm-example vectors ext-build ext-lint ext-typecheck ext-audit webext-audit ext-test
     @echo "ci: all checks passed."
+
+# Generate the CLI man page and shell completions into dist/ (L-02).
+cli-docs:
+    mkdir -p dist/completions
+    cargo run -q -p pr-cli -- man > dist/passreach.1
+    cargo run -q -p pr-cli -- completions bash > dist/completions/passreach.bash
+    cargo run -q -p pr-cli -- completions zsh > dist/completions/_passreach
+    cargo run -q -p pr-cli -- completions fish > dist/completions/passreach.fish

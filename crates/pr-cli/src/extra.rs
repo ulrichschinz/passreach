@@ -1,0 +1,776 @@
+// SPDX-FileCopyrightText: PassReach contributors
+// SPDX-License-Identifier: MPL-2.0
+
+//! L-02: the commands that close the gap to the extension (restore,
+//! archive, favourites, duplicate, tags, history, empty trash), `--json`
+//! output for scripting, `config`, shell completions, the man page and the
+//! exit codes.
+
+use std::path::{Path, PathBuf};
+
+use pr_client::{Device, FieldValue, ItemId, ItemSummary, ItemView, ListView, LockState};
+use serde_json::{Value, json};
+
+use crate::args::Args;
+use crate::cmd::{self, Ctx, R, api, ensure_unlocked, resolve};
+
+macro_rules! say {
+    ($ctx:expr, $($arg:tt)*) => {
+        let _ = writeln!($ctx.out, $($arg)*);
+    };
+}
+
+// --- exit codes ----------------------------------------------------------------
+
+/// Exit codes (documented in `passreach help` and the handbook).
+pub mod exit {
+    // 0 is success (`ExitCode::SUCCESS`).
+    /// Any other error (server, store, I/O).
+    pub const ERROR: u8 = 1;
+    /// Wrong usage: unknown command or option, missing argument.
+    pub const USAGE: u8 = 2;
+    /// The vault is locked, there is no account, or the password was wrong.
+    pub const LOCKED: u8 = 3;
+    /// No item (or device) matches, or the match is ambiguous.
+    pub const NOT_FOUND: u8 = 4;
+    /// The user cancelled (answered no).
+    pub const CANCELLED: u8 = 5;
+}
+
+/// The exit code for an error text.
+pub fn exit_code(err: &str) -> u8 {
+    let e = err.to_ascii_lowercase();
+    if e.starts_with("usage:")
+        || e.starts_with("unknown command")
+        || e.starts_with("unknown option")
+        || e.starts_with("option --")
+        || e.contains("needs a value")
+        || e.contains("takes no value")
+    {
+        exit::USAGE
+    } else if e.contains("no item")
+        || e.contains("matches several")
+        || e.contains("matches no")
+        || e.contains("no device")
+        || e.contains("not found")
+    {
+        exit::NOT_FOUND
+    } else if e.contains("locked")
+        || e.contains("no account")
+        || e.contains("wrong password")
+        || e.contains("wrongpassword")
+    {
+        exit::LOCKED
+    } else if e.contains("cancelled") || e.contains("canceled") {
+        exit::CANCELLED
+    } else {
+        exit::ERROR
+    }
+}
+
+// --- JSON ----------------------------------------------------------------------
+
+/// Prints `v` as pretty JSON.
+pub fn print_json(ctx: &mut Ctx<'_>, v: &Value) {
+    let text = serde_json::to_string_pretty(v).unwrap_or_else(|_| "null".to_owned());
+    say!(ctx, "{text}");
+}
+
+/// One list row as JSON (no secrets: summaries carry none).
+pub fn item_summary_json(i: &ItemSummary) -> Value {
+    json!({
+        "id": i.id.as_str(),
+        "name": i.name,
+        "type": i.template.to_string(),
+        "subtitle": i.subtitle,
+        "host": i.host,
+        "tags": i.tags,
+        "favorite": i.favorite,
+        "has_totp": i.has_totp,
+        "pending": i.pending,
+        "conflict": i.has_conflict,
+    })
+}
+
+/// A list as a JSON array.
+pub fn items_json(items: &[ItemSummary]) -> Value {
+    Value::Array(items.iter().map(item_summary_json).collect())
+}
+
+/// Devices as a JSON array.
+pub fn devices_json(list: &[Device]) -> Value {
+    Value::Array(
+        list.iter()
+            .map(|d| {
+                json!({
+                    "id": d.id.to_string(),
+                    "name": d.name,
+                    "platform": format!("{:?}", d.platform),
+                    "last_seen": d.last_seen,
+                    "this_device": d.this_device,
+                    "revoked": d.revoked,
+                })
+            })
+            .collect(),
+    )
+}
+
+/// `status --json`.
+pub fn status_json(s: &pr_client::Status, last_sync: Option<u64>) -> Value {
+    let lock = match s.lock {
+        LockState::NoAccount => "no_account",
+        LockState::Locked => "locked",
+        LockState::Unlocked => "unlocked",
+    };
+    let account = s.account.as_ref().map(|a| {
+        json!({
+            "account_id": a.account_id.to_string(),
+            "device_id": a.device_id.to_string(),
+            "servers": a.server_urls,
+            "fingerprint": a.server_fingerprint,
+        })
+    });
+    json!({
+        "lock": lock,
+        "account": account,
+        "trust": format!("{:?}", s.trust),
+        "connection": format!("{:?}", s.connection),
+        "pending_writes": s.pending_writes,
+        "conflicts": s.conflicts,
+        "last_sync": last_sync,
+    })
+}
+
+/// `get --json [--show]`: hidden values only with `--show`.
+pub fn item_json(ctx: &Ctx<'_>, item: &ItemView, show: bool) -> R<Value> {
+    let mut fields = Vec::new();
+    for f in &item.fields {
+        let value = match &f.value {
+            FieldValue::Plain { value } => Value::String(value.clone()),
+            FieldValue::Hidden { .. } if f.kind == pr_client::FieldKind::Totp && show => {
+                Value::String(
+                    cmd::totp_code(ctx, &item.summary.id)?
+                        .code
+                        .expose()
+                        .to_owned(),
+                )
+            }
+            FieldValue::Hidden { handle } if show => {
+                Value::String(cmd::reveal(ctx, handle)?.expose().to_owned())
+            }
+            FieldValue::Hidden { .. } | FieldValue::Linked { .. } => Value::Null,
+        };
+        fields.push(json!({
+            "label": f.label,
+            "kind": format!("{:?}", f.kind),
+            "section": f.section,
+            "sensitive": f.sensitive,
+            "value": value,
+        }));
+    }
+    let mut v = item_summary_json(&item.summary);
+    if let Value::Object(m) = &mut v {
+        m.insert("revision".into(), json!(item.revision));
+        m.insert(
+            "urls".into(),
+            Value::Array(item.uris.iter().map(|u| json!(u.uri)).collect()),
+        );
+        m.insert("notes".into(), json!(item.notes));
+        m.insert("fields".into(), Value::Array(fields));
+        m.insert("attachments".into(), json!(item.attachments.len()));
+    }
+    Ok(v)
+}
+
+// --- item commands -------------------------------------------------------------
+
+fn one_item(ctx: &mut Ctx<'_>, args: &Args, usage: &str, view: ListView) -> R<ItemId> {
+    let query = args.rest().ok_or_else(|| format!("usage: {usage}"))?;
+    ensure_unlocked(ctx)?;
+    resolve(ctx, &query, view)
+}
+
+/// `restore <item>`: back from the trash.
+pub fn restore(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
+    args.allow(&[], &[])?;
+    let id = one_item(
+        ctx,
+        args,
+        "passreach restore <item in the trash>",
+        ListView::Trash,
+    )?;
+    api(ctx.client.vault().restore(id.clone()))?;
+    say!(ctx, "Restored {} from the trash.", cmd::short_id(&id));
+    Ok(())
+}
+
+/// `archive <item>` / `unarchive <item>`.
+pub fn archive(ctx: &mut Ctx<'_>, args: &Args, archived: bool) -> R<()> {
+    args.allow(&[], &[])?;
+    let (usage, view) = if archived {
+        ("passreach archive <item>", ListView::All)
+    } else {
+        ("passreach unarchive <item>", ListView::Archive)
+    };
+    let id = one_item(ctx, args, usage, view)?;
+    api(ctx.client.vault().set_archived(id.clone(), archived))?;
+    if archived {
+        say!(ctx, "Archived {}.", cmd::short_id(&id));
+    } else {
+        say!(ctx, "Moved {} out of the archive.", cmd::short_id(&id));
+    }
+    Ok(())
+}
+
+/// `fav <item>` / `unfav <item>`.
+pub fn favorite(ctx: &mut Ctx<'_>, args: &Args, favorite: bool) -> R<()> {
+    args.allow(&[], &[])?;
+    let id = one_item(ctx, args, "passreach fav|unfav <item>", ListView::All)?;
+    api(ctx.client.vault().set_favorite(id.clone(), favorite))?;
+    if favorite {
+        say!(ctx, "Marked {} as favourite.", cmd::short_id(&id));
+    } else {
+        say!(ctx, "Removed {} from the favourites.", cmd::short_id(&id));
+    }
+    Ok(())
+}
+
+/// `duplicate <item>`.
+pub fn duplicate(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
+    args.allow(&[], &[])?;
+    let id = one_item(ctx, args, "passreach duplicate <item>", ListView::All)?;
+    let copy = api(ctx.client.vault().duplicate(id))?;
+    if args.flag("json") {
+        print_json(ctx, &item_summary_json(&copy.summary));
+    } else {
+        say!(
+            ctx,
+            "Created {}  {}",
+            cmd::short_id(&copy.summary.id),
+            copy.summary.name
+        );
+    }
+    Ok(())
+}
+
+/// `tags`: every tag with its item count.
+pub fn tags(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
+    args.allow(&[], &[])?;
+    ensure_unlocked(ctx)?;
+    let list = api(ctx.client.vault().tags())?;
+    if args.flag("json") {
+        let v = Value::Array(
+            list.iter()
+                .map(|t| json!({"tag": t.tag, "count": t.count}))
+                .collect(),
+        );
+        print_json(ctx, &v);
+        return Ok(());
+    }
+    if list.is_empty() {
+        say!(ctx, "(no tags)");
+    }
+    for t in &list {
+        say!(ctx, "{:>5}  {}", t.count, t.tag);
+    }
+    Ok(())
+}
+
+/// `history <item>` and `history restore <item> --revision N`.
+pub fn history(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
+    if args.arg(0) == Some("restore") {
+        args.allow(&["yes"], &["revision"])?;
+        let rev: u64 = args
+            .value("revision")
+            .ok_or("usage: passreach history restore <item> --revision N")?
+            .parse()
+            .map_err(|_| "usage: --revision takes a number".to_owned())?;
+        let query = args
+            .positional
+            .get(2..)
+            .filter(|r| !r.is_empty())
+            .map(|r| r.join(" "))
+            .ok_or("usage: passreach history restore <item> --revision N")?;
+        ensure_unlocked(ctx)?;
+        let id = resolve(ctx, &query, ListView::All)?;
+        let item = api(ctx.client.vault().restore_revision(id, rev))?;
+        say!(
+            ctx,
+            "Restored revision {rev} of {}; it is now revision {}.",
+            item.summary.name,
+            item.revision
+        );
+        return Ok(());
+    }
+    args.allow(&[], &[])?;
+    let id = one_item(ctx, args, "passreach history <item>", ListView::All)?;
+    let revs = api(ctx.client.vault().history(id))?;
+    if args.flag("json") {
+        let v = Value::Array(
+            revs.iter()
+                .map(|r| {
+                    json!({
+                        "revision": r.revision,
+                        "modified_at": r.modified_at,
+                        "device_id": r.device_id.to_string(),
+                        "device_name": r.device_name,
+                        "changes": r.changes,
+                        "current": r.current,
+                    })
+                })
+                .collect(),
+        );
+        print_json(ctx, &v);
+        return Ok(());
+    }
+    for r in &revs {
+        let dev = r.device_name.as_deref().unwrap_or("unknown device");
+        let cur = if r.current { "  (current)" } else { "" };
+        say!(
+            ctx,
+            "rev {:>3}  {}  {dev}  {}{cur}",
+            r.revision,
+            r.modified_at,
+            r.changes.join(", ")
+        );
+    }
+    say!(
+        ctx,
+        "Go back with: passreach history restore <item> --revision N"
+    );
+    Ok(())
+}
+
+/// `empty-trash [--yes]`.
+pub fn empty_trash(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
+    args.allow(&["yes"], &[])?;
+    ensure_unlocked(ctx)?;
+    if !args.flag("yes") {
+        let answer = crate::term::read_line("Delete every item in the trash for good? [y/N] ")
+            .map_err(|e| e.to_string())?;
+        if !matches!(
+            answer.as_deref().map(str::trim),
+            Some("y" | "Y" | "yes" | "j" | "ja")
+        ) {
+            return Err("cancelled".to_owned());
+        }
+    }
+    let n = api(ctx.client.vault().empty_trash())?;
+    say!(ctx, "Deleted {n} item(s) for good.");
+    Ok(())
+}
+
+// --- config --------------------------------------------------------------------
+
+/// Settings the CLI keeps in `<data dir>/config` (`key = value` lines; no
+/// secrets).
+pub const CONFIG_KEYS: &[(&str, &str)] = &[
+    (
+        "server",
+        "your server URL, for reference (accounts keep the server from their invite)",
+    ),
+    (
+        "lock-minutes",
+        "idle minutes until a CLI session locks (1 to 480, default 15)",
+    ),
+];
+
+/// The config file in `dir`.
+pub fn config_path(dir: &Path) -> PathBuf {
+    dir.join("config")
+}
+
+/// Reads the config (missing file = empty).
+pub fn read_config(dir: &Path) -> Vec<(String, String)> {
+    let Ok(text) = std::fs::read_to_string(config_path(dir)) else {
+        return Vec::new();
+    };
+    text.lines()
+        .filter(|l| !l.trim_start().starts_with('#'))
+        .filter_map(|l| l.split_once('='))
+        .map(|(k, v)| (k.trim().to_owned(), v.trim().to_owned()))
+        .filter(|(k, _)| !k.is_empty())
+        .collect()
+}
+
+/// One config value.
+pub fn config_value(dir: &Path, key: &str) -> Option<String> {
+    read_config(dir)
+        .into_iter()
+        .rev()
+        .find(|(k, _)| k == key)
+        .map(|(_, v)| v)
+}
+
+/// Checks a value before it is stored (fail closed: nothing invalid is kept).
+pub fn validate_config(key: &str, value: &str) -> R<String> {
+    match key {
+        "server" => {
+            let v = value.trim().trim_end_matches('/');
+            let local = v.starts_with("http://localhost") || v.starts_with("http://127.0.0.1");
+            if !(v.starts_with("https://") || local) || v.contains(char::is_whitespace) {
+                return Err("server: needs an https:// URL (http:// only for localhost)".to_owned());
+            }
+            Ok(v.to_owned())
+        }
+        "lock-minutes" => match value.trim().parse::<u64>() {
+            Ok(n) if (1..=480).contains(&n) => Ok(n.to_string()),
+            _ => Err("lock-minutes: a number from 1 to 480".to_owned()),
+        },
+        other => Err(format!(
+            "unknown config key \"{other}\"; known: server, lock-minutes"
+        )),
+    }
+}
+
+fn write_config(dir: &Path, entries: &[(String, String)]) -> R<()> {
+    crate::native::private_dir(dir).map_err(|e| e.to_string())?;
+    let mut text = String::from("# PassReach CLI settings (passreach config)\n");
+    for (k, v) in entries {
+        text.push_str(&format!("{k} = {v}\n"));
+    }
+    std::fs::write(config_path(dir), text).map_err(|e| e.to_string())
+}
+
+/// The session idle timeout from the config, if set.
+pub fn config_idle(dir: &Path) -> Option<std::time::Duration> {
+    let v = config_value(dir, "lock-minutes")?;
+    let n = validate_config("lock-minutes", &v)
+        .ok()?
+        .parse::<u64>()
+        .ok()?;
+    Some(std::time::Duration::from_secs(n * 60))
+}
+
+/// `config [list] | get <key> | set <key> <value> | unset <key> | path`.
+/// Needs no backend.
+pub fn config(out: &mut dyn std::io::Write, dir: &Path, args: &Args) -> R<()> {
+    args.allow(&[], &[])?;
+    let usage =
+        "usage: passreach config [list | get <key> | set <key> <value> | unset <key> | path]";
+    let mut entries = read_config(dir);
+    match args.arg(0) {
+        None | Some("list" | "ls") => {
+            if args.flag("json") {
+                let mut m = serde_json::Map::new();
+                for (k, _) in CONFIG_KEYS {
+                    m.insert(
+                        (*k).to_owned(),
+                        config_value(dir, k).map_or(Value::Null, Value::String),
+                    );
+                }
+                let _ = writeln!(
+                    out,
+                    "{}",
+                    serde_json::to_string_pretty(&Value::Object(m)).unwrap_or_default()
+                );
+                return Ok(());
+            }
+            for (k, help) in CONFIG_KEYS {
+                let v = config_value(dir, k).unwrap_or_else(|| "(not set)".to_owned());
+                let _ = writeln!(out, "{k:<13} = {v:<30} # {help}");
+            }
+        }
+        Some("get") => {
+            let key = args.arg(1).ok_or(usage)?;
+            validate_key(key)?;
+            match config_value(dir, key) {
+                Some(v) => {
+                    let _ = writeln!(out, "{v}");
+                }
+                None => return Err(format!("config key \"{key}\" is not set (not found)")),
+            }
+        }
+        Some("set") => {
+            let key = args.arg(1).ok_or(usage)?;
+            let value = args.arg(2).ok_or(usage)?;
+            let value = validate_config(key, value)?;
+            entries.retain(|(k, _)| k != key);
+            entries.push((key.to_owned(), value.clone()));
+            write_config(dir, &entries)?;
+            let _ = writeln!(out, "{key} = {value}");
+        }
+        Some("unset") => {
+            let key = args.arg(1).ok_or(usage)?;
+            validate_key(key)?;
+            entries.retain(|(k, _)| k != key);
+            write_config(dir, &entries)?;
+            let _ = writeln!(out, "{key} removed");
+        }
+        Some("path") => {
+            let _ = writeln!(out, "{}", config_path(dir).display());
+        }
+        Some(_) => return Err(usage.to_owned()),
+    }
+    Ok(())
+}
+
+fn validate_key(key: &str) -> R<()> {
+    if CONFIG_KEYS.iter().any(|(k, _)| *k == key) {
+        Ok(())
+    } else {
+        Err(format!(
+            "unknown config key \"{key}\"; known: server, lock-minutes"
+        ))
+    }
+}
+
+// --- completions and man page ------------------------------------------------
+
+/// Every command (for completions and the man page).
+pub const COMMANDS: &[(&str, &str)] = &[
+    ("init", "create an account"),
+    ("login", "join an existing account with the emergency kit"),
+    (
+        "pair",
+        "add a device (start) or join from another device (join)",
+    ),
+    ("devices", "list or revoke devices"),
+    ("unlock", "start a CLI session"),
+    ("lock", "end the session"),
+    ("status", "account, lock, server trust, sync state"),
+    ("sync", "sync now"),
+    ("ls", "list items"),
+    ("search", "full-text search"),
+    ("get", "show an item"),
+    ("totp", "current one-time code"),
+    ("copy", "copy a password or field"),
+    ("add", "add a login"),
+    ("edit", "change an item"),
+    ("rm", "move to the trash or delete for good"),
+    ("restore", "restore an item from the trash"),
+    ("empty-trash", "delete everything in the trash"),
+    ("archive", "move an item to the archive"),
+    ("unarchive", "move an item out of the archive"),
+    ("fav", "mark as favourite"),
+    ("unfav", "remove from favourites"),
+    ("duplicate", "copy an item"),
+    ("tags", "tags with item counts"),
+    ("history", "revisions of an item, restore an old one"),
+    ("import", "import Bitwarden, PassReach, CSV or KeePass"),
+    ("export", "encrypted export"),
+    ("generate", "password, passphrase or user name"),
+    ("config", "CLI settings (server, lock-minutes)"),
+    ("completions", "shell completions (bash, zsh, fish)"),
+    ("man", "print the man page"),
+    ("shell", "interactive session"),
+    ("help", "help"),
+    ("version", "version"),
+];
+
+const OPTIONS: &[&str] = &[
+    "--json",
+    "--show",
+    "--fake",
+    "--data-dir",
+    "--lang",
+    "--help",
+    "--yes",
+    "--url",
+    "--username",
+    "--generate",
+    "--tag",
+    "--notes",
+    "--favorite",
+    "--no-favorite",
+    "--field",
+    "--favorites",
+    "--archive",
+    "--trash",
+    "--codes",
+    "--forever",
+    "--revision",
+    "--bitwarden",
+    "--passreach",
+    "--csv",
+    "--keepass",
+    "--map",
+    "--out",
+    "--length",
+    "--words",
+    "--separator",
+    "--capitalize",
+    "--number",
+    "--easy",
+    "--user",
+    "--email",
+    "--domain",
+];
+
+/// The completion script for `shell`.
+pub fn completion_script(shell: &str) -> R<String> {
+    let words: Vec<&str> = COMMANDS.iter().map(|(c, _)| *c).collect();
+    let cmds = words.join(" ");
+    let opts = OPTIONS.join(" ");
+    match shell {
+        "bash" => Ok(format!(
+            "# bash completion for passreach\n\
+_passreach() {{\n\
+  local cur=\"${{COMP_WORDS[COMP_CWORD]}}\"\n\
+  if [[ $cur == -* ]]; then\n\
+    COMPREPLY=($(compgen -W \"{opts}\" -- \"$cur\"))\n\
+  elif [[ $COMP_CWORD -eq 1 ]]; then\n\
+    COMPREPLY=($(compgen -W \"{cmds}\" -- \"$cur\"))\n\
+  else\n\
+    case \"${{COMP_WORDS[1]}}\" in\n\
+      completions) COMPREPLY=($(compgen -W \"bash zsh fish\" -- \"$cur\")) ;;\n\
+      config) COMPREPLY=($(compgen -W \"list get set unset path server lock-minutes\" -- \"$cur\")) ;;\n\
+      pair) COMPREPLY=($(compgen -W \"start join\" -- \"$cur\")) ;;\n\
+      devices) COMPREPLY=($(compgen -W \"list revoke\" -- \"$cur\")) ;;\n\
+      history) COMPREPLY=($(compgen -W \"restore\" -- \"$cur\")) ;;\n\
+      import|export) COMPREPLY=($(compgen -f -- \"$cur\")) ;;\n\
+    esac\n\
+  fi\n\
+}}\n\
+complete -F _passreach passreach\n"
+        )),
+        "zsh" => {
+            let described: Vec<String> = COMMANDS
+                .iter()
+                .map(|(c, d)| format!("    '{c}:{}'", d.replace('\'', "")))
+                .collect();
+            Ok(format!(
+                "#compdef passreach\n\
+_passreach() {{\n\
+  local -a commands\n\
+  commands=(\n{}\n  )\n\
+  if (( CURRENT == 2 )); then\n\
+    _describe 'command' commands\n\
+  elif [[ $words[CURRENT] == -* ]]; then\n\
+    compadd -- {opts}\n\
+  else\n\
+    case $words[2] in\n\
+      completions) compadd bash zsh fish ;;\n\
+      config) compadd list get set unset path server lock-minutes ;;\n\
+      pair) compadd start join ;;\n\
+      devices) compadd list revoke ;;\n\
+      history) compadd restore ;;\n\
+      import|export) _files ;;\n\
+    esac\n\
+  fi\n\
+}}\n\
+compdef _passreach passreach\n",
+                described.join("\n")
+            ))
+        }
+        "fish" => {
+            let mut s = String::from("# fish completion for passreach\ncomplete -c passreach -f\n");
+            for (c, d) in COMMANDS {
+                s.push_str(&format!(
+                    "complete -c passreach -n __fish_use_subcommand -a {c} -d '{}'\n",
+                    d.replace('\'', "")
+                ));
+            }
+            for o in OPTIONS {
+                s.push_str(&format!(
+                    "complete -c passreach -l {}\n",
+                    o.trim_start_matches("--")
+                ));
+            }
+            s.push_str("complete -c passreach -n '__fish_seen_subcommand_from completions' -a 'bash zsh fish'\n");
+            s.push_str("complete -c passreach -n '__fish_seen_subcommand_from config' -a 'list get set unset path server lock-minutes'\n");
+            s.push_str(
+                "complete -c passreach -n '__fish_seen_subcommand_from pair' -a 'start join'\n",
+            );
+            s.push_str("complete -c passreach -n '__fish_seen_subcommand_from import export' -F\n");
+            Ok(s)
+        }
+        _ => Err("usage: passreach completions bash|zsh|fish".to_owned()),
+    }
+}
+
+/// The man page (roff) from the help text.
+pub fn man_page(help: &str, version: &str) -> String {
+    let esc = |s: &str| s.replace('\\', "\\\\").replace('-', "\\-");
+    let mut s = format!(
+        ".TH PASSREACH 1 \"\" \"passreach {version}\" \"PassReach Manual\"\n\
+.SH NAME\npassreach \\- PassReach password manager command-line client\n\
+.SH SYNOPSIS\n.B passreach\n[\\fIglobal options\\fR] \\fIcommand\\fR [\\fIargs\\fR]\n\
+.SH DESCRIPTION\nThe end-to-end encrypted PassReach vault on the command line. \
+Read commands accept \\fB\\-\\-json\\fR for scripting.\n.SH COMMANDS\n"
+    );
+    for (c, d) in COMMANDS {
+        s.push_str(&format!(".TP\n.B {}\n{}\n", esc(c), esc(d)));
+    }
+    s.push_str(".SH USAGE\n.nf\n");
+    for line in help.lines() {
+        let l = esc(line);
+        let l = if l.starts_with('.') || l.starts_with('\'') {
+            format!("\\&{l}")
+        } else {
+            l
+        };
+        s.push_str(&l);
+        s.push('\n');
+    }
+    s.push_str(".fi\n");
+    s.push_str(
+        ".SH EXIT STATUS\n.TP\n0\nsuccess\n.TP\n1\nother error (server, store, I/O)\n\
+.TP\n2\nwrong usage\n.TP\n3\nlocked, no account or wrong password\n\
+.TP\n4\nno item or device matches, or the match is ambiguous\n.TP\n5\ncancelled\n\
+.SH FILES\n.TP\n~/.passreach\ndata directory (\\fB$PASSREACH_DIR\\fR or \\fB\\-\\-data\\-dir\\fR)\n\
+.TP\n~/.passreach/config\nsettings written by \\fBpassreach config\\fR\n\
+.SH SEE ALSO\nThe PassReach handbook, chapter \"The command line\".\n",
+    );
+    s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exit_codes_classify() {
+        assert_eq!(exit_code("usage: passreach get <item>"), exit::USAGE);
+        assert_eq!(exit_code("unknown option --x"), exit::USAGE);
+        assert_eq!(exit_code("no item matches \"x\""), exit::NOT_FOUND);
+        assert_eq!(exit_code("the vault is locked"), exit::LOCKED);
+        assert_eq!(exit_code("cancelled"), exit::CANCELLED);
+        assert_eq!(exit_code("server unreachable"), exit::ERROR);
+    }
+
+    #[test]
+    fn config_validates_and_roundtrips() {
+        assert!(validate_config("server", "http://evil.test").is_err());
+        assert_eq!(
+            validate_config("server", "https://vault.test/").as_deref(),
+            Ok("https://vault.test")
+        );
+        assert!(validate_config("lock-minutes", "0").is_err());
+        assert!(validate_config("lock-minutes", "481").is_err());
+        assert!(validate_config("nope", "1").is_err());
+        let dir = std::env::temp_dir().join(format!("pr-cli-config-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let set = |w: &str| {
+            let a = Args::parse(w.split_whitespace().map(str::to_owned)).unwrap_or_default();
+            let mut out = Vec::new();
+            config(&mut out, &dir, &a).map(|()| String::from_utf8(out).unwrap_or_default())
+        };
+        assert!(set("config set lock-minutes 30").is_ok());
+        assert_eq!(set("config get lock-minutes").as_deref(), Ok("30\n"));
+        assert_eq!(
+            config_idle(&dir),
+            Some(std::time::Duration::from_secs(1800))
+        );
+        assert!(set("config set lock-minutes abc").is_err());
+        assert!(set("config unset lock-minutes").is_ok());
+        assert!(set("config get lock-minutes").is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn completions_cover_every_shell() {
+        for sh in ["bash", "zsh", "fish"] {
+            let s = completion_script(sh).unwrap_or_default();
+            assert!(s.contains("passreach") && s.contains("history"), "{sh}");
+        }
+        assert!(completion_script("tcsh").is_err());
+    }
+
+    #[test]
+    fn man_page_has_sections() {
+        let m = man_page("Usage: passreach\n.dot line", "1.0");
+        assert!(m.starts_with(".TH PASSREACH 1"));
+        assert!(m.contains(".SH EXIT STATUS") && m.contains("\\&.dot line"));
+    }
+}
