@@ -75,16 +75,18 @@ def need(cond, msg):
 
 
 def rule_ids_broken(rule, value):
-    """Run every check of `rule` on `value` and return the distinct rule ids that fail. Checks that
-    cannot run because an earlier one failed (an exception after a recorded failure) end the run."""
+    """Run every check of `rule` on `value` and return the distinct rule ids that fail. The rule
+    checks are written to finish after a failed need() (a check that needs data an earlier failure
+    ruled out is skipped, not run); one that still ends in an exception is an error of this script,
+    reported as the pseudo rule id `rule-check-incomplete` so that the vector fails (ADR 0128 item 4)."""
     global COLLECT
     COLLECT = []
     try:
         check_id_maps(value)
         if rule:
             rule(value)
-    except (RuleError, IndexError, KeyError, TypeError, AttributeError):
-        pass
+    except (IndexError, KeyError, TypeError, AttributeError) as exc:
+        COLLECT.append("rule-check-incomplete: %s ended the rule checks early (%s)" % (type(exc).__name__, exc))
     finally:
         found, COLLECT = COLLECT, None
     return sorted({m.split(":", 1)[0] for m in found})
@@ -198,7 +200,8 @@ def rule_chain_history(entries, head_seq=None):
             devices[p[1]] = [p[2], True]
         elif typ == "device_revoke":
             need(p[1] in devices and devices[p[1]][1], "chain-revoke-target: revoked device is unknown or already revoked")
-            devices[p[1]][1] = False
+            if p[1] in devices:
+                devices[p[1]][1] = False
         elif typ == "rotation_begin":
             need(rot is None, "chain-rotation-order: rotation_begin while another rotation is open")
             need(p[1] == epoch + 1, "chain-rotation-order: rotation_begin epoch must be the account epoch + 1")
@@ -212,11 +215,14 @@ def rule_chain_history(entries, head_seq=None):
         elif typ == "identity_rotate":
             need(rot is not None and not rot[1] and p[5] == rot[0],
                  "chain-rotation-order: identity_rotate needs an open rotation_begin of the same epoch")
-            need(signer == rot[2], "chain-rotation-order: identity_rotate must have the signer of its rotation_begin")
+            need(rot is None or signer == rot[2],
+                 "chain-rotation-order: identity_rotate must have the signer of its rotation_begin")
             need(signed_by(se, 1, ik), "chain-current-ik: old-IK signature of identity_rotate is not by the current "
                  "IK_sig")
             need(signed_by(se, 2, p[1]), "chain-signature: new-IK signature is not by the IK_sig_pub of the payload")
-            ik, epoch, rot[1] = p[1], p[5], True
+            ik, epoch = p[1], p[5]
+            if rot is not None:
+                rot[1] = True
         elif typ == "rotation_end":
             need(rot is not None and rot[1] and p[1] == rot[0],
                  "chain-rotation-order: rotation_end needs identity_rotate of the same epoch")
@@ -302,13 +308,16 @@ def check_chain_head(entries, head):
 def rule_create_account(b):
     rule_signed_chain(b[2])
     g = inner(b[2])
-    need(g[5] == "genesis", "create-account-genesis: entry must be the genesis entry")
-    need(g[6][4] == H(strict_cbor.encode(b[3])), "create-account-genesis: pw_envelope_hash mismatch")
-    need(g[6][5] == H(strict_cbor.encode(b[4])), "create-account-genesis: key_envelope_hash mismatch")
+    genesis = g[5] == "genesis"
+    need(genesis, "create-account-genesis: entry must be the genesis entry")
+    if genesis:     # the payload checks need a genesis payload (rule checks finish, ADR 0128 item 4)
+        need(g[6][4] == H(strict_cbor.encode(b[3])), "create-account-genesis: pw_envelope_hash mismatch")
+        need(g[6][5] == H(strict_cbor.encode(b[4])), "create-account-genesis: key_envelope_hash mismatch")
     need(g[2] == b[3][2] == b[4][2], "create-account-genesis: account_id differs between entry and envelopes")
     rule_genesis_bundle(b[6][1], b[6][2])
     rule_genesis_bundle(b[7][1], b[7][2])
-    need(inner(b[6][1])[2] == g[6][6], "create-account-genesis: account vault id differs from the genesis entry")
+    if genesis:
+        need(inner(b[6][1])[2] == g[6][6], "create-account-genesis: account vault id differs from the genesis entry")
     for vg in (b[6], b[7]):
         c = inner(vg[1])
         need(c[6] == g[2] and c[7] == g[8],
@@ -387,19 +396,24 @@ def rule_rekey(b):
     rule_signed_chain(b[1])
     rule_signed_chain(b[2])
     rb, e = inner(b[1]), inner(b[2])
-    need(rb[5] == "rotation_begin", "rekey-entry: first entry must be of type rotation_begin")
-    need(e[5] == "identity_rotate", "rekey-entry: second entry must be of type identity_rotate")
+    # Payload checks run only on an entry of the expected type (rule checks finish, ADR 0128 item 4).
+    begin, rotate = rb[5] == "rotation_begin", e[5] == "identity_rotate"
+    need(begin, "rekey-entry: first entry must be of type rotation_begin")
+    need(rotate, "rekey-entry: second entry must be of type identity_rotate")
     need(e[3] == rb[3] + 1 and e[4] == H(b[1][0].raw),
          "rekey-atomic: identity_rotate must directly follow rotation_begin (seq + 1, prev_hash)")
-    need(e[6][5] == rb[6][1], "rekey-atomic: identity_rotate epoch differs from rotation_begin")
+    if begin and rotate:
+        need(e[6][5] == rb[6][1], "rekey-atomic: identity_rotate epoch differs from rotation_begin")
     need(e[8] == rb[8], "rekey-atomic: both entries must have the same signer")
-    need(e[6][3] == H(strict_cbor.encode(b[3])), "rekey-entry: pw_envelope_hash mismatch")
-    need(e[6][4] == H(strict_cbor.encode(b[4])), "rekey-entry: key_envelope_hash mismatch")
-    need(e[6][5] == b[4][3], "rekey-entry: key envelope epoch differs from identity_rotate")
+    if rotate:
+        need(e[6][3] == H(strict_cbor.encode(b[3])), "rekey-entry: pw_envelope_hash mismatch")
+        need(e[6][4] == H(strict_cbor.encode(b[4])), "rekey-entry: key_envelope_hash mismatch")
+        need(e[6][5] == b[4][3], "rekey-entry: key envelope epoch differs from identity_rotate")
     grants = [g[1] for g in b[6]]
     sorted_unique(grants, "rekey-grants: grants by device_id")
-    need(set(grants) == set(rb[6][2]) - {rb[8]},
-         "rekey-grants: one grant per remaining device except the signer, and no other")
+    if begin:
+        need(set(grants) == set(rb[6][2]) - {rb[8]},
+             "rekey-grants: one grant per remaining device except the signer, and no other")
 
 
 def rule_commits_response(b):
@@ -446,7 +460,7 @@ def rule_snapshot(b):
     sorted_unique([r[3] for r in b[2]], "snapshot-records-sorted")
     if b[3] is not None:
         need(len(b[2]) > 0, "snapshot-cursor: next is set on a page without records")
-        need(b[3] == b[2][-1][3], "snapshot-cursor: next must be the item_id of the last record delivered "
+        need(not b[2] or b[3] == b[2][-1][3], "snapshot-cursor: next must be the item_id of the last record delivered "
                                   "(exclusive cursor)")
 
 

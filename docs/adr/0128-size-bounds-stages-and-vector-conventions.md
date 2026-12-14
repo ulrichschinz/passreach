@@ -39,7 +39,14 @@ and vectors, so each reading must become a rule or be replaced.
    were rebuilt for this, with history-only vectors for C-03
    (`counter-gap` and `not-adjacent` were rebuilt in critique round 1 of
    SCR-08). Amended in critique round 1: the first version checked only that
-   the first failing rule is the declared one.
+   the first failing rule is the declared one. Amended in critique round 2:
+   the rule checks finish after a failure (a check that needs data an
+   earlier failure ruled out, such as the payload of an entry of the wrong
+   type, is skipped), and a check run that still ends in an exception fails
+   the vector as `rule-check-incomplete` instead of passing silently. An
+   implementation passes a rule vector if it rejects it at the rule stage
+   and reports `rule_id` or any rule of `also_breaks`; the spec does not fix
+   the check order (`tools/vectors/README.md`).
 5. **Rotation pairing is a page rule** (item 7), checked on every page.
 6. **The pinned cddl tool's defects are shadowed** (item 5): 0.10.7 is the
    newest release; `validate.py` re-checks closed-schema values by replacing

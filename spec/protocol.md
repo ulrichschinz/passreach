@@ -516,7 +516,9 @@ A revoked or excluded device can therefore not extend the chain, not even with t
 help. The validator checks rules 1–5 on full chains and the page rule on every page
 (`spec/tools/validate.py`, ADR 0117); every rule vector breaks exactly one rule, or also
 the rules it lists in `also_breaks` when its defect cannot avoid them (ADR 0128 item 4);
-`validate.py` runs every rule check on a rule vector to enforce this.
+`validate.py` runs every rule check on a rule vector to enforce this (a check run that cannot
+finish fails the vector). An implementation passes such a vector if it rejects it and reports
+`rule_id` or any rule of `also_breaks`: this document does not fix the order of rule checks.
 
 ### 5.4 Server checks
 The server accepts an entry (`POST /v1/account/chain`) only if: the schema is valid; `seq`
