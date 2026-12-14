@@ -197,7 +197,9 @@ of their own.
   addresses and `localhost` match only exactly.
 - **Related** for another host of the same site with the same scheme and
   port (for example `login.example.com` and `www.example.com`); filling
-  asks you to confirm and names both hosts.
+  asks you to confirm and names both hosts. A small built-in list of
+  equivalent domains (for example `amazon.com` and `amazon.de`,
+  `microsoft.com` and `live.com`) also counts as related, never as a match.
 - The same host on **another port** and every **plain `http://` page** for
   an `https://` item count as unrelated and need your confirmation.
 - Only the page's top frame is filled. Forms inside iframes and Shadow DOM

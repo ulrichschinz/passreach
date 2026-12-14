@@ -132,6 +132,55 @@ fn regex_hit(pattern: &str, url: &str) -> bool {
         .is_ok_and(|r| r.is_match(url))
 }
 
+/// The small built-in list of equivalent domains (C-08): sites that sign
+/// in on several registrable domains. They only ever make a page
+/// "related" (fill after a confirmation naming both hosts), never a hit.
+pub const BUILTIN_EQUIVALENT: &[&[&str]] = &[
+    &[
+        "google.com",
+        "youtube.com",
+        "gmail.com",
+        "google.de",
+        "google.co.uk",
+    ],
+    &[
+        "microsoft.com",
+        "live.com",
+        "outlook.com",
+        "office.com",
+        "microsoftonline.com",
+        "xbox.com",
+        "skype.com",
+    ],
+    &["apple.com", "icloud.com"],
+    &[
+        "amazon.com",
+        "amazon.de",
+        "amazon.co.uk",
+        "amazon.fr",
+        "amazon.it",
+        "amazon.es",
+        "amazon.at",
+    ],
+    &["ebay.com", "ebay.de", "ebay.co.uk", "ebay.at"],
+    &["paypal.com", "paypal.de"],
+    &[
+        "atlassian.com",
+        "atlassian.net",
+        "bitbucket.org",
+        "trello.com",
+    ],
+];
+
+/// [`BUILTIN_EQUIVALENT`] as owned groups, to combine with the user's.
+#[must_use]
+pub fn builtin_groups() -> Vec<Vec<String>> {
+    BUILTIN_EQUIVALENT
+        .iter()
+        .map(|g| g.iter().map(|d| (*d).to_owned()).collect())
+        .collect()
+}
+
 /// Whether two registrable domains are in one of the user's equivalent
 /// domain groups (`07` §1.1). Group entries are normalised before comparing.
 #[must_use]
@@ -371,6 +420,25 @@ mod tests {
         let (l, _, _) = level("https://accounts.google.com", Mode::Host, &p, None, &[])
             .unwrap_or_else(|| panic!("level"));
         assert_eq!(l, Level::Unrelated);
+    }
+
+    #[test]
+    fn builtin_groups_are_registrable_and_related_only() {
+        for g in BUILTIN_EQUIVALENT {
+            for d in *g {
+                assert_eq!(registrable_domain(d).as_deref(), Some(*d), "{d}");
+            }
+        }
+        let p = page("https://www.amazon.de/");
+        let (l, _, _) = level(
+            "https://www.amazon.com",
+            Mode::Host,
+            &p,
+            None,
+            &builtin_groups(),
+        )
+        .unwrap_or_else(|| panic!("level"));
+        assert_eq!(l, Level::Related);
     }
 
     #[test]

@@ -25,5 +25,7 @@ pub mod psl;
 mod punycode;
 
 pub use host::{is_ip_or_localhost, normalize_host};
-pub use level::{Level, Mode, Reason, SimpleOrigin, equivalent, level};
+pub use level::{
+    BUILTIN_EQUIVALENT, Level, Mode, Reason, SimpleOrigin, builtin_groups, equivalent, level,
+};
 pub use psl::{public_suffix, registrable_domain};

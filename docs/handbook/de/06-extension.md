@@ -226,7 +226,10 @@ jeweils als eigene Website.
   genau.
 - **Verwandt** ist ein anderer Host derselben Website mit gleichem Schema
   und Port (zum Beispiel `login.example.com` und `www.example.com`); Füllen
-  verlangt eine Bestätigung, die beide Hosts nennt.
+  verlangt eine Bestätigung, die beide Hosts nennt. Eine kleine eingebaute
+  Liste gleichwertiger Domains (zum Beispiel `amazon.com` und `amazon.de`,
+  `microsoft.com` und `live.com`) gilt ebenfalls als verwandt, nie als
+  Treffer.
 - Derselbe Host auf **einem anderen Port** und jede **einfache
   `http://`-Seite** für einen `https://`-Eintrag gelten als fremd und
   brauchen deine Bestätigung.

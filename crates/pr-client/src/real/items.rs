@@ -712,10 +712,10 @@ impl RealClient {
             .collect()
     }
 
-    fn classify_body(b: &ItemBody, site: &Site) -> Classification {
+    fn classify_body(b: &ItemBody, site: &Site, groups: &[Vec<String>]) -> Classification {
         match site {
             Site::Web { origin, url } => {
-                crate::matching::classify_web(&Self::uris_of(b), &[], origin, url.as_deref())
+                crate::matching::classify_web(&Self::uris_of(b), groups, origin, url.as_deref())
             }
             Site::App { app } => crate::matching::classify_app(&[], app),
         }
@@ -729,12 +729,15 @@ impl RealClient {
         crate::matching::check_site(site)?;
         self.read_items(|r| {
             let (_, b) = get_body(r, item)?;
-            Ok(Self::classify_body(&b, site))
+            Ok(Self::classify_body(&b, site, &pr_match::builtin_groups()))
         })
     }
 
     pub(super) fn autofill_candidates(&self, site: &Site) -> ClientResult<Candidates> {
         crate::matching::check_site(site)?;
+        // The built-in equivalent domains; the user's own groups are not
+        // stored by the real client yet.
+        let groups = pr_match::builtin_groups();
         self.read_items(|r| {
             let mut hits = Vec::new();
             let mut related = Vec::new();
@@ -742,7 +745,7 @@ impl RealClient {
                 if b.trashed_at.flatten().is_some() || b.archived.unwrap_or(false) {
                     continue;
                 }
-                let c = Self::classify_body(b, site);
+                let c = Self::classify_body(b, site, &groups);
                 let candidate = |level| Candidate {
                     item: summary(id, b),
                     level,
