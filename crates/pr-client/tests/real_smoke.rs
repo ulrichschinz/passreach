@@ -110,6 +110,13 @@ async fn two_devices_sync() {
         2
     );
     assert_eq!(a.vault().search("bank").await.unwrap().len(), 1);
+    // C-13: typo tolerance from five characters, filters, no oracle.
+    assert_eq!(a.vault().search("banks").await.unwrap().len(), 1);
+    assert_eq!(a.vault().search("alice").await.unwrap().len(), 2);
+    assert_eq!(a.vault().search("type:login").await.unwrap().len(), 2);
+    assert!(a.vault().search("type:card").await.unwrap().is_empty());
+    assert!(a.vault().search("is:fav").await.unwrap().is_empty());
+    assert!(a.vault().search("s3cret").await.unwrap().is_empty());
     let pw_handle = bank
         .fields
         .iter()
