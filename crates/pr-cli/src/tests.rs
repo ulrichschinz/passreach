@@ -446,6 +446,20 @@ fn recovery_code_status_and_usage() {
 }
 
 #[test]
+fn rotate_status_and_usage() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    let out = run(&fake, "rotate status").unwrap();
+    assert!(out.contains("No key rotation is open"), "{out}");
+    assert!(run(&fake, "rotate bogus").unwrap_err().contains("usage"));
+    assert!(
+        run(&fake, "rotate confirm-kit --yes")
+            .unwrap_err()
+            .contains("emergency kit"),
+        "no open rotation"
+    );
+}
+
+#[test]
 fn l02_item_commands_and_json() {
     let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
     run(
