@@ -38,6 +38,7 @@
 mod attach;
 mod devices;
 mod extras;
+mod health;
 mod items;
 mod pairing;
 mod passkeys;

@@ -206,7 +206,7 @@ impl Diagnostics for RealClient {
 
 impl Health for RealClient {
     fn report(&self) -> ApiFuture<'_, HealthReport> {
-        unsup("Health::report")
+        Box::pin(super::health::report(self))
     }
 }
 

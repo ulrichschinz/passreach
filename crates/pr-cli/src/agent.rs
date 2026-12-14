@@ -105,7 +105,8 @@ pub fn session_write(command: &str, args: &Args) -> bool {
 
 /// Read commands with subcommands the agent runs only in their read
 /// form: `devices` (not `revoke`), `security-log`, `recovery-code`
-/// (`status` only), `conflicts` (not `resolve`), `settings` (the list).
+/// (`status` only), `conflicts` (not `resolve`), `settings` (the list),
+/// `attach ls` (not `add`/`get`, whose paths are relative to the caller).
 pub fn session_read(command: &str, args: &Args) -> bool {
     let sub = args.positional.get(1).map(String::as_str);
     match command {
@@ -114,6 +115,7 @@ pub fn session_read(command: &str, args: &Args) -> bool {
         "recovery-code" => matches!(sub, None | Some("status")),
         "conflicts" => sub.is_none(),
         "settings" => sub.is_none(),
+        "attach" | "attachment" => sub == Some("ls"),
         _ => false,
     }
 }
@@ -550,6 +552,7 @@ mod tests {
             "security-log",
             "recovery-code status",
             "settings",
+            "attach ls Bank",
         ] {
             let w = words(line);
             let cmd = w
@@ -573,6 +576,8 @@ mod tests {
             "sync --watch",
             "empty-trash --yes",
             "import --csv x.csv",
+            "attach add Bank f.txt",
+            "attach get Bank f.txt",
         ] {
             let w = words(line);
             assert!(!may_forward(&w[0], &w), "{line}");
