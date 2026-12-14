@@ -499,6 +499,7 @@ impl RealClient {
             .map_err(|_| ClientError::ServerUntrusted {
                 reason: UntrustedReason::Rollback,
             })?;
+        let last_sync = storage.load_last_sync().await?;
         let mut g = self.lock_inner();
         if offline {
             g.connection = Connection::Offline;
@@ -516,7 +517,7 @@ impl RealClient {
             key_envelope: key_env,
             personal_vault_id: saved.personal_vault_id,
             vaults: None,
-            last_sync: None,
+            last_sync,
             conflicts: 0,
         });
         drop(g);
@@ -1476,8 +1477,12 @@ impl RealClient {
         new_conflicts = new_conflicts.saturating_add(c);
         let mut pushed = self.push_vault(false).await?;
         pushed += self.push_vault(true).await?;
+        let synced_at = now_secs();
+        if let Some(storage) = &self.storage {
+            storage.save_last_sync(synced_at).await?;
+        }
         self.with_account(|a| {
-            a.last_sync = Some(now_secs());
+            a.last_sync = Some(synced_at);
             a.conflicts = a.conflicts.saturating_add(new_conflicts);
             Ok(())
         })?;

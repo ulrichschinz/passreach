@@ -42,6 +42,9 @@ pub(super) struct Saved {
 const META_ACCOUNT: &[u8] = b"account";
 const META_DEVICE_KEYS: &[u8] = b"device-keys";
 const META_BOOT: &[u8] = b"boot/";
+/// Time (Unix seconds, u64 big-endian) of the last successful sync; not
+/// secret, kept next to the pinned chain head so it survives restarts.
+const META_LAST_SYNC: &[u8] = b"last-sync";
 const VERSION: u8 = 1;
 
 impl Saved {
@@ -204,6 +207,33 @@ impl Storage {
             ])
             .await
             .map_err(internal)
+    }
+
+    /// Stores the time of the last successful sync.
+    pub async fn save_last_sync(&self, secs: u64) -> ClientResult<()> {
+        self.store
+            .commit(vec![StoreOp::Put {
+                table: Table::Meta,
+                key: META_LAST_SYNC.to_vec(),
+                value: secs.to_be_bytes().to_vec(),
+            }])
+            .await
+            .map_err(internal)
+    }
+
+    /// The stored time of the last successful sync; `None` if none or the
+    /// value is malformed.
+    pub async fn load_last_sync(&self) -> ClientResult<Option<u64>> {
+        let v = self
+            .store
+            .get(Table::Meta, META_LAST_SYNC)
+            .await
+            .map_err(internal)?;
+        Ok(v.and_then(|b| {
+            <[u8; 8]>::try_from(b.as_slice())
+                .ok()
+                .map(u64::from_be_bytes)
+        }))
     }
 
     /// Updates the metadata (pinned chain head).
@@ -402,5 +432,28 @@ mod tests {
             urls: vec!["http://127.0.0.1:8787".to_owned()],
         };
         assert_eq!(Saved::decode(&s.encode()), Some(s));
+    }
+
+    /// The last-sync time survives a restart: a second `Storage` over the
+    /// same store reads it back; a malformed value reads as none.
+    #[tokio::test]
+    async fn last_sync_survives_restart() {
+        let store: Arc<dyn Store> = Arc::new(pr_store::MemoryStore::new());
+        let open = || Storage {
+            store: store.clone(),
+            platform: Arc::new(crate::platform::FixedPlatform::new(1_000, 1)),
+        };
+        assert_eq!(open().load_last_sync().await.unwrap(), None);
+        open().save_last_sync(1_234_567).await.unwrap();
+        assert_eq!(open().load_last_sync().await.unwrap(), Some(1_234_567));
+        store
+            .commit(vec![StoreOp::Put {
+                table: Table::Meta,
+                key: META_LAST_SYNC.to_vec(),
+                value: vec![1, 2, 3],
+            }])
+            .await
+            .unwrap();
+        assert_eq!(open().load_last_sync().await.unwrap(), None);
     }
 }
