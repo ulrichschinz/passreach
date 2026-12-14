@@ -144,7 +144,7 @@ did not work. Try again."
 | `Offline` | This device is offline. | the server cannot be reached | start the server, check the address |
 | `Server` | The server reported an error. | the server answered with an error the client does not handle itself, for example `RateLimited` | run with `PASSREACH_DEBUG=1` to see the code |
 | `ServerUntrusted` | see [server trust states](#server-trust-states) | data from the server failed a check | do not change anything; tell the server's operator |
-| `ServerIdentityMismatch` | The server responds, but it is not yours. | the server's key is not the one pinned for your account | see below |
+| `ServerIdentityMismatch` | The server responds, but it is not yours. | the server's key is not the one pinned for your account, or a response did not carry a valid `PassReach-Server-Sig` (tampered, replayed, or from the mock server) | see below |
 | `PinUnavailable` | PIN unlock is off for now. Unlock with your master password. | PIN unlock does not exist in the alpha | use the master password |
 | `PairingMismatch`, `PairingAlreadyAnswered` | pairing texts | pairing is not available in the alpha | — |
 | `InviteUsed` | (no text) | invitation already used | new invitation |

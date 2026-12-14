@@ -123,7 +123,12 @@ Anmeldeformular nach der Berechtigung für den Server. `just ext-build` (ohne
   CLI synchronisiert nach `add`/`edit`/`rm` automatisch).
 - Die Erweiterung hält das Konto nur im Speicher. Nach einem Browser-Neustart oder
   einem Neuladen der Erweiterung musst du dich neu anmelden.
-- Der Client prüft die Antwortsignaturen des Servers noch nicht, nur die `server_id`.
+- Seit H-4 prüft der Client jede Antwort des Servers gegen `PassReach-Server-Sig`
+  (Schlüssel aus der Einladung bzw. dem Kit gepinnt, ADR 0691). Eine Antwort ohne
+  gültige Signatur wird verworfen (`ServerIdentityMismatch`). Folge: der Mock-Server
+  (Schein-Signatur) funktioniert mit dem echten Client nicht mehr; nutze `passreachd`.
+- Die Erweiterung füllt kein Login-Formular, das an eine andere Website oder an
+  `http://` sendet (ADR 0692); eine Bestätigung dafür gibt es noch nicht.
 - Nur HTTP auf localhost, kein TLS. WASM: Argon2id läuft im Haupt-Modul
   (`dev-inproc-kdf`, Abweichung von ADR 0544).
 - Das Master-Passwort wird nicht NFKC-normalisiert (Nicht-ASCII-Passwörter meiden).

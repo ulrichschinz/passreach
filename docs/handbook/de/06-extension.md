@@ -203,6 +203,13 @@ angeschlossen. Die Alpha verwendet einen strengen Ersatz:
   braucht deine Bestätigung.
 - Gefüllt wird nur der oberste Rahmen der Seite. Formulare in iframes und im
   Shadow DOM werden nicht gefüllt.
+- **Ein Formular, das deine Anmeldung woandershin schicken würde, wird nicht
+  gefüllt.** Sendet das Login-Formular (sein `action` oder das `formaction`
+  eines Absende-Knopfs) an eine andere Website oder an einfaches `http://`,
+  füllt PassReach nichts, und das Popup meldet, dass das Ausfüllen abgelehnt
+  wurde. Erlaubt ist eine andere `https://`-Adresse derselben Website (etwa
+  `accounts.example.com` von `login.example.com` aus). Eine Bestätigung, die
+  den Empfänger nennt, kommt später (ADR 0692).
 
 Wurde nichts gefüllt, sagt das Popup „Auf dieser Seite wurde kein
 Anmeldefeld gefunden. Nichts wurde ausgefüllt.“ oder „Nicht ausgefüllt: Diese

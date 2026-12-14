@@ -90,6 +90,14 @@ fn sync_err(e: SyncError) -> ClientError {
             reason: UntrustedReason::CommitSignature,
         },
         SyncError::NoSession => ClientError::SessionExpired,
+        // A response not signed by the pinned server (spec/api.md §1.3):
+        // discarded, state `ServerIdentityMismatch`.
+        SyncError::ServerIdentityMismatch { expected, detail } => {
+            ClientError::ServerIdentityMismatch {
+                expected: base32_encode(&expected),
+                received: detail.to_owned(),
+            }
+        }
         other => internal(other),
     }
 }
@@ -390,7 +398,7 @@ impl RealClient {
             .first()
             .cloned()
             .ok_or_else(|| internal("no server url"))?;
-        let api = Arc::new(Api::new(&base, self.http.clone()));
+        let api = Arc::new(Api::new(&base, self.http.clone(), saved.server_id));
         Self::check_server(&api, &saved.server_id).await?;
         let (chain, pw_env, key_env) =
             Self::bootstrap_chain(&api, &saved.account_id, &saved.genesis_hash).await?;
@@ -788,7 +796,7 @@ impl RealClient {
         }
         let invite = parse_invite(&link)?;
         let base = invite.urls[0].clone();
-        let api = Arc::new(Api::new(&base, self.http.clone()));
+        let api = Arc::new(Api::new(&base, self.http.clone(), invite.server_id));
         Self::check_server(&api, &invite.server_id).await?;
         let now = now_secs();
         let pw = Password::from_nfkc(password.expose().to_owned());
@@ -945,7 +953,7 @@ impl RealClient {
             return Err(ClientError::AccountExists);
         }
         let kit = parse_kit(kit.expose())?;
-        let api = Arc::new(Api::new(&kit.urls[0], self.http.clone()));
+        let api = Arc::new(Api::new(&kit.urls[0], self.http.clone(), kit.server_id));
         Self::check_server(&api, &kit.server_id).await?;
         // Chain from the kit's Genesis hash.
         let boot = api

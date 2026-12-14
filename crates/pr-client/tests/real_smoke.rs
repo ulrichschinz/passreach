@@ -16,10 +16,41 @@ use pr_client::{
     Client, DeviceInfo, DevicePlatform, FieldDraft, FieldKind, FieldValue, ItemDraft, ListFilter,
     ListView, SecretString, UriView,
 };
-use pr_mock_server::server::{Config, MockServer};
+use pr_mock_server::server::{Config, MockServer, ResponseSigner};
 use pr_sync::native::HyperHttp;
 
 const PW: &str = "correct horse battery staple";
+
+/// A real composite response signer: the client verifies
+/// `PassReach-Server-Sig` with real cryptography (ADR 0691), so the mock's
+/// fake signer (ADR 0502) is not accepted.
+#[derive(Debug)]
+struct RealSigner {
+    key: pr_crypto::SigningKey,
+    public: Vec<u8>,
+}
+
+impl RealSigner {
+    fn new() -> Arc<dyn ResponseSigner> {
+        let key = pr_crypto::SigningKey::generate().unwrap();
+        let public = key.verifying_key().as_bytes().to_vec();
+        Arc::new(RealSigner { key, public })
+    }
+}
+
+impl ResponseSigner for RealSigner {
+    fn public(&self) -> &[u8] {
+        &self.public
+    }
+    fn server_id(&self) -> [u8; 32] {
+        pr_crypto::h(&self.public)
+    }
+    fn sign(&self, input: &[u8]) -> Vec<u8> {
+        self.key
+            .sign(pr_crypto::labels::SERVER_RESPONSE, input)
+            .unwrap()
+    }
+}
 
 fn device(name: &str) -> DeviceInfo {
     DeviceInfo {
@@ -49,6 +80,7 @@ fn login(name: &str, user: &str, pw: &str) -> ItemDraft {
 async fn two_devices_sync() {
     let mut cfg = Config::default();
     cfg.listen = "127.0.0.1:0".parse().unwrap();
+    cfg.signer = Some(RealSigner::new());
     let mock = MockServer::start(cfg).await.unwrap();
     let token = mock.add_invite(None);
     let link = invite_link(&mock.base_url(), &mock.server_id(), &token);
@@ -233,6 +265,7 @@ impl pr_client::platform::Platform for TestPlatform {
 async fn persistent_client_reloads_and_unlocks() {
     let mut cfg = Config::default();
     cfg.listen = "127.0.0.1:0".parse().unwrap();
+    cfg.signer = Some(RealSigner::new());
     let mock = MockServer::start(cfg).await.unwrap();
     let token = mock.add_invite(None);
     let link = invite_link(&mock.base_url(), &mock.server_id(), &token);
@@ -369,6 +402,7 @@ async fn stored_pages_replay_and_fail_closed() {
 async fn concurrent_edits_merge() {
     let mut cfg = Config::default();
     cfg.listen = "127.0.0.1:0".parse().unwrap();
+    cfg.signer = Some(RealSigner::new());
     let mock = MockServer::start(cfg).await.unwrap();
     let token = mock.add_invite(None);
     let link = invite_link(&mock.base_url(), &mock.server_id(), &token);

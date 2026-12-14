@@ -154,7 +154,7 @@ geklappt. Versuche es noch einmal.“
 | `Offline` | Dieses Gerät ist offline. | This device is offline. | der Server ist nicht erreichbar | den Server starten, die Adresse prüfen |
 | `Server` | Der Server hat einen Fehler gemeldet. | The server reported an error. | der Server hat mit einem Fehler geantwortet, den der Client nicht selbst behandelt, zum Beispiel `RateLimited` | mit `PASSREACH_DEBUG=1` ausführen, um den Code zu sehen |
 | `ServerUntrusted` | siehe [Vertrauenszustände des Servers](#vertrauenszustände-des-servers) | | Daten vom Server haben eine Prüfung nicht bestanden | nichts ändern; der Person Bescheid sagen, die den Server betreibt |
-| `ServerIdentityMismatch` | Der Server antwortet, aber er ist nicht deiner. | The server responds, but it is not yours. | der Schlüssel des Servers ist nicht der, den sich dein Konto gemerkt hat | siehe unten |
+| `ServerIdentityMismatch` | Der Server antwortet, aber er ist nicht deiner. | The server responds, but it is not yours. | der Schlüssel des Servers ist nicht der, den sich dein Konto gemerkt hat, oder eine Antwort trug keine gültige `PassReach-Server-Sig` (verändert, wiederholt oder vom Mock-Server) | siehe unten |
 | `PinUnavailable` | PIN-Entsperren ist gerade aus. Entsperre mit dem Master-Passwort. | PIN unlock is off for now. Unlock with your master password. | Entsperren per PIN gibt es in der Alpha nicht | das Master-Passwort verwenden |
 | `PairingMismatch`, `PairingAlreadyAnswered` | Texte zum Pairing | pairing texts | Pairing gibt es in der Alpha nicht | — |
 | `InviteUsed` | (kein Text) | | Einladung schon benutzt | neue Einladung |

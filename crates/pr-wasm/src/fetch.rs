@@ -45,6 +45,14 @@ async fn send(req: HttpReq) -> Result<HttpResp, SyncError> {
         .ok()
         .and_then(|s| s.as_f64())
         .unwrap_or(0.0) as u16;
+    // `PassReach-Server-Sig` (null when absent; CORS must expose it).
+    let server_sig = Reflect::get(&resp, &"headers".into())
+        .ok()
+        .and_then(|h| {
+            let get: Function = Reflect::get(&h, &"get".into()).ok()?.dyn_into().ok()?;
+            get.call1(&h, &"passreach-server-sig".into()).ok()
+        })
+        .and_then(|v| v.as_string());
     let array_buffer: Function = Reflect::get(&resp, &"arrayBuffer".into())
         .map_err(|e| js_err(&e))?
         .dyn_into()
@@ -56,7 +64,11 @@ async fn send(req: HttpReq) -> Result<HttpResp, SyncError> {
         .map_err(|e| js_err(&e))?;
     let buf = JsFuture::from(p).await.map_err(|e| js_err(&e))?;
     let body = Uint8Array::new(&buf).to_vec();
-    Ok(HttpResp { status, body })
+    Ok(HttpResp {
+        status,
+        body,
+        server_sig,
+    })
 }
 
 impl Http for FetchHttp {
