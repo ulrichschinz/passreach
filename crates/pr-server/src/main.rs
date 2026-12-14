@@ -20,6 +20,7 @@
 #![forbid(unsafe_code)]
 
 mod store;
+mod verify;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -165,6 +166,15 @@ fn server_key(db: &store::Store) -> Result<SigningKey, String> {
 fn run(args: Args) -> Result<(), String> {
     let db = Arc::new(store::Store::open(&args.data)?);
     let signer = RealSigner::new(server_key(&db)?);
+    let client_verifier: Option<Arc<dyn pr_mock_server::domain::ClientVerifier>> =
+        if args.test_control {
+            // Contract fixtures carry placeholder signatures.
+            None
+        } else {
+            Some(Arc::new(verify::RealVerifier {
+                server_id: signer.server_id,
+            }))
+        };
     let mut rng_seed = vec![0u8; 64];
     pr_crypto::random_bytes(&mut rng_seed).map_err(|e| format!("random: {e:?}"))?;
     let mut config = Config {
@@ -177,6 +187,7 @@ fn run(args: Args) -> Result<(), String> {
         }),
         admin: args.test_control,
         persist_selfcheck: args.test_control,
+        client_verifier,
         rng_seed: Some(rng_seed),
         initial_snapshot: db.load_snapshot()?,
         ..Config::default()

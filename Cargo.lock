@@ -1448,7 +1448,9 @@ dependencies = [
 name = "pr-server"
 version = "0.0.0"
 dependencies = [
+ "pr-account",
  "pr-crypto",
+ "pr-format",
  "pr-mock-server",
  "rusqlite",
  "tokio",

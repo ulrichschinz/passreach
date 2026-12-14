@@ -136,6 +136,26 @@ fn empty() -> Value {
     Value::Map(Vec::new())
 }
 
+/// Real verification of client signatures (passreachd). The mock has none
+/// and checks only the structural rules (ADR 0503).
+pub trait ClientVerifier: Send + Sync + std::fmt::Debug {
+    /// Verifies a whole account chain, given as encoded `SignedChainEntry`
+    /// items from genesis on, with every signature.
+    fn verify_chain(&self, entries: &[Vec<u8>]) -> Result<(), String>;
+    /// Verifies the `AuthSigInput` signature of `device`, whose key is taken
+    /// from the verified chain.
+    fn verify_auth(&self, entries: &[Vec<u8>], device: &Id, nonce: &[u8; 32], sig: &[u8]) -> bool;
+}
+
+/// Encoded chain entries of an account plus an optional new one.
+fn chain_bytes(chain: &[Entry], extra: Option<&Entry>) -> Vec<Vec<u8>> {
+    chain
+        .iter()
+        .chain(extra)
+        .map(|e| encode(&e.signed))
+        .collect()
+}
+
 /// Who is calling.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Caller {
@@ -339,6 +359,7 @@ pub struct Domain {
     blobs: HashMap<Id, Blob>,
     audit: HashMap<Id, Vec<AuditEvent>>,
     audit_seq: u64,
+    verifier: Option<std::sync::Arc<dyn ClientVerifier>>,
 }
 
 const DUMMY_VERIFIER: [u8; 64] = [0x5a; 64];
@@ -383,6 +404,7 @@ impl Domain {
             blobs: HashMap::new(),
             audit: HashMap::new(),
             audit_seq: 0,
+            verifier: None,
         }
     }
 
@@ -392,6 +414,11 @@ impl Domain {
         let rng = self.rng.clone();
         *self = backup.clone();
         self.rng = rng;
+    }
+
+    /// Installs a real client-signature verifier.
+    pub fn set_verifier(&mut self, v: std::sync::Arc<dyn ClientVerifier>) {
+        self.verifier = Some(v);
     }
 
     /// The limits.
@@ -606,7 +633,11 @@ impl Domain {
             self.record_audit(account, Some(device), "auth.device.fail", ctx);
             return Err(ApiError::new("DeviceRevoked", "this device was removed"));
         }
-        if is_zero_sig(sig) {
+        let real_ok = match (&self.verifier, self.accounts.get(&account)) {
+            (Some(v), Some(acc)) => v.verify_auth(&chain_bytes(&acc.chain, None), &device, &nonce, sig),
+            _ => true,
+        };
+        if is_zero_sig(sig) || !real_ok {
             self.record_audit(account, Some(device), "auth.device.fail", ctx);
             return Err(ApiError::bare("BadSignature"));
         }
@@ -849,6 +880,10 @@ impl Domain {
             active: true,
             last_seen: None,
         };
+        if let Some(v) = &self.verifier {
+            v.verify_chain(&chain_bytes(&[], Some(&g)))
+                .map_err(|m| ApiError::new("BadSignature", m))?;
+        }
         let acc = Account {
             id: account,
             chain: vec![g],
@@ -1129,6 +1164,10 @@ impl Domain {
             // Defensive (ADR 0503): the closed schema of `SignedChainEntry`
             // admits only the types above (body step).
             other => return Err(ApiError::bad(format!("unknown entry type {other}"))),
+        }
+        if let Some(v) = &self.verifier {
+            v.verify_chain(&chain_bytes(&acc.chain, Some(e)))
+                .map_err(|m| ApiError::new("BadSignature", m))?;
         }
         acc.chain.push(e.clone());
         Ok(())

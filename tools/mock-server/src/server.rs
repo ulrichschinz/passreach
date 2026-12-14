@@ -92,6 +92,8 @@ pub struct Config {
     pub initial_snapshot: Option<Vec<u8>>,
     /// Check after every save that the snapshot round-trips (tests).
     pub persist_selfcheck: bool,
+    /// Real client-signature verification (passreachd).
+    pub client_verifier: Option<Arc<dyn crate::domain::ClientVerifier>>,
     /// Address to listen on; port 0 picks a free port.
     pub listen: SocketAddr,
     /// Seed of the mock server identity; `None` uses a fixed default.
@@ -125,6 +127,7 @@ impl Default for Config {
             persist: None,
             initial_snapshot: None,
             persist_selfcheck: false,
+            client_verifier: None,
             listen: SocketAddr::from(([127, 0, 0, 1], 0)),
             identity_seed: b"pr-mock-server".to_vec(),
             rng_seed: None,
@@ -316,6 +319,9 @@ impl MockServer {
             pairing_per_hour: config.pairing_per_hour,
         };
         let mut domain = Domain::new(settings, rng);
+        if let Some(v) = &config.client_verifier {
+            domain.set_verifier(v.clone());
+        }
         if let Some(snap) = &config.initial_snapshot {
             domain.load_snapshot(snap).ok_or_else(|| {
                 std::io::Error::new(std::io::ErrorKind::InvalidData, "malformed state snapshot")
@@ -2229,7 +2235,11 @@ fn reset(app: &Shared) {
         Some(s) => Rng::from_seed(s),
         None => Rng::from_entropy(),
     };
-    *lock(&app.domain) = Domain::new(settings, rng);
+    let mut fresh = Domain::new(settings, rng);
+    if let Some(v) = &app.config.client_verifier {
+        fresh.set_verifier(v.clone());
+    }
+    *lock(&app.domain) = fresh;
     *lock(&app.control) = Control::new(app.config.ping_interval);
     *lock(&app.limiter) = Limiter::new(app.config.rate_limits.clone());
     lock(&app.subscribers).clear();
