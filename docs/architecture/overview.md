@@ -8,7 +8,7 @@ should start with the [handbook](../handbook/en/index.md).
 > 2026-12-14). It has had no external audit. The packages merged in the alpha
 > sprint have had no critique rounds and no security review. Use test data
 > only. The known gaps are listed in [security-model.md](security-model.md#known-alpha-gaps)
-> and in [docs/STATUS.md](../STATUS.md) (German-English working log, section
+> and in [docs/STATUS.md](../STATUS.md) (English working log, section
 > "Alpha sprint").
 
 The other architecture pages:
@@ -272,7 +272,7 @@ Per decision D-01 and [REUSE.toml](../../REUSE.toml), with the texts in
 |---|---|
 | Server: `crates/pr-server`, `crates/pr-admin` | AGPL-3.0-or-later |
 | Core crates, CLI, WASM bindings, extension, tools, tests, build files, spikes (code) | MPL-2.0 |
-| Specification and documentation: `spec/`, `docs/`, `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, Markdown in `spikes/` | CC-BY-4.0 |
+| Specification and documentation: `spec/`, `docs/`, `README.md`, `README.de.md`, `CONTRIBUTING.md`, `SECURITY.md`, `GOVERNANCE.md`, `ROADMAP.md`, `CHANGELOG.md`, `.github/pull_request_template.md`, Markdown in `spikes/` | CC-BY-4.0 |
 | `CODE_OF_CONDUCT.md` (Contributor Covenant 2.1) | CC-BY-4.0, copyright of the Contributor Covenant authors |
 | Bundled fonts (Atkinson Hyperlegible Next and Mono, Fraunces) in `design/fonts/` | OFL-1.1 |
 | Phosphor icon sprite in `design/icons/` | MIT |

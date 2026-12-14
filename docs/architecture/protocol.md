@@ -15,7 +15,7 @@ source is [docs/08](../08-protokoll-praezisierung.md), which wins over
 | [spec/labels.md](../../spec/labels.md) | register of domain-separation labels |
 | [spec/threat-model.md](../../spec/threat-model.md) | threat model (summarised in [security-model.md](security-model.md)) |
 | [spec/cddl/](../../spec/cddl/) | CDDL schemas of every structure |
-| [spec/vectors/](../../spec/vectors/) | 134 structures, 204 valid and 1029 invalid vectors |
+| [spec/vectors/](../../spec/vectors/) | 136 structures, 221 valid and 1065 invalid vectors |
 | [docs/adr/](../adr/README.md) 0100–0128 | decisions taken while writing the spec |
 | [docs/scr/](../scr/) | spec change packages SCR-01 to SCR-08 |
 

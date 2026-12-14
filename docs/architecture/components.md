@@ -258,7 +258,7 @@ test signature and are reported as skipped by the harness). Making
 | `labels.md` | label register (`passreach/v1/<purpose>`) |
 | `threat-model.md` | the English threat model; wins over docs/02 |
 | `cddl/` | CDDL schemas, eight files |
-| `vectors/` | 134 structures, 204 valid and 1029 invalid vectors |
+| `vectors/` | 136 structures, 221 valid and 1065 invalid vectors |
 | `tools/` | Python validator, generator, label check and the reference strict CBOR decoder |
 
 State: **draft**, not yet frozen. Freezing is checkpoint G0. See
