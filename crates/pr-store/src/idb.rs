@@ -193,17 +193,16 @@ impl IdbStore {
             .collect()
     }
 
-    /// Issues every write in one transaction and waits for its end. With
-    /// `abort_after = Some(i)` the transaction is aborted once write `i`
-    /// has succeeded (`0`: right after it began).
-    async fn commit_now(
-        &self,
-        ops: Vec<StoreOp>,
-        abort_after: Option<usize>,
-    ) -> Result<(), StoreError> {
+    /// Issues every write in one transaction and waits for its end. The
+    /// kill tests inject a `fault` (ADR 0643).
+    async fn commit_now(&self, ops: Vec<StoreOp>, fault: Option<Fault>) -> Result<(), StoreError> {
         let tx = self.transaction(&Table::ALL, IdbTransactionMode::Readwrite)?;
         let done = transaction_done(&tx);
         let mut hooks = Vec::new();
+        let abort_after = match fault {
+            Some(Fault::AbortAfter(step)) => Some(step),
+            _ => None,
+        };
         if abort_after == Some(0) {
             let _ = tx.abort();
         }
@@ -211,19 +210,25 @@ impl IdbStore {
             if abort_after.is_some_and(|step| step <= i) {
                 break;
             }
-            let request = match op {
-                StoreOp::Put { table, key, value } => object_store(&tx, *table)?.put_with_key(
+            let (table, key) = match op {
+                StoreOp::Put { table, key, .. } | StoreOp::Delete { table, key } => (*table, key),
+            };
+            let name = match fault {
+                Some(Fault::FailLookupAt(at)) if at == i => "no such object store",
+                _ => table.name(),
+            };
+            // Every failure of this write, the object store lookup included,
+            // takes the same path: abort, so nothing of this commit lands.
+            let request = tx.object_store(name).and_then(|store| match op {
+                StoreOp::Put { value, .. } => store.put_with_key(
                     &Uint8Array::from(value.as_slice()),
                     &Uint8Array::from(key.as_slice()),
                 ),
-                StoreOp::Delete { table, key } => {
-                    object_store(&tx, *table)?.delete(&Uint8Array::from(key.as_slice()))
-                }
-            };
+                StoreOp::Delete { .. } => store.delete(&Uint8Array::from(key.as_slice())),
+            });
             let request = match request {
                 Ok(request) => request,
                 Err(e) => {
-                    // Nothing of this commit may land.
                     let _ = tx.abort();
                     let _ = JsFuture::from(done).await;
                     return Err(js_err("write", &e));
@@ -261,8 +266,54 @@ impl IdbStore {
         ops: Vec<StoreOp>,
         step: usize,
     ) -> Result<(), StoreError> {
-        self.commit_now(ops, Some(step)).await
+        self.commit_now(ops, Some(Fault::AbortAfter(step))).await
     }
+
+    /// Tests only: the `durability` a commit's transaction reports
+    /// (`"strict"`; `None` if the browser does not expose the attribute).
+    /// The transaction is aborted unused.
+    ///
+    /// # Errors
+    /// As [`Store::commit`] when the transaction cannot be created.
+    #[cfg(feature = "fault-injection")]
+    pub fn commit_durability(&self) -> Result<Option<String>, StoreError> {
+        let tx = self.transaction(&Table::ALL, IdbTransactionMode::Readwrite)?;
+        let durability = Reflect::get(&tx, &"durability".into())
+            .ok()
+            .and_then(|d| d.as_string());
+        let _ = tx.abort();
+        Ok(durability)
+    }
+
+    /// Kill tests only (ADR 0643): runs `ops` as [`Store::commit`] would,
+    /// but the object store lookup for write `index` fails (after the
+    /// writes before it were issued). Returns the error the commit reports.
+    ///
+    /// # Errors
+    /// Every error of [`Store::commit`]; the failed lookup is reported as
+    /// [`StoreError::Other`] naming `NotFoundError`.
+    #[cfg(feature = "fault-injection")]
+    pub async fn commit_failing_lookup_at(
+        &self,
+        ops: Vec<StoreOp>,
+        index: usize,
+    ) -> Result<(), StoreError> {
+        self.commit_now(ops, Some(Fault::FailLookupAt(index))).await
+    }
+}
+
+/// Faults the kill tests inject into a commit (feature `fault-injection`).
+#[cfg_attr(
+    not(feature = "fault-injection"),
+    allow(dead_code, reason = "constructed only with fault-injection")
+)]
+#[derive(Clone, Copy)]
+enum Fault {
+    /// Abort the transaction once write `i` has succeeded (`0`: right
+    /// after it began).
+    AbortAfter(usize),
+    /// The object store lookup of write `i` fails.
+    FailLookupAt(usize),
 }
 
 impl Store for IdbStore {

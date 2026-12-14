@@ -82,6 +82,7 @@ cases!(
     scan_uses_unsigned_bytewise_prefix_ranges,
     ops_apply_in_order,
     empty_commit_changes_nothing,
+    dropped_commit_changes_nothing,
     empty_key_and_empty_value,
     every_byte_value_survives,
     large_value,
@@ -300,6 +301,23 @@ async fn empty_commit_changes_nothing(h: &dyn Harness) -> CaseResult {
     let all = dump(store.as_ref()).await?;
     let n: usize = all.iter().map(|(_, e)| e.len()).sum();
     ensure!(n == 1, "{n} entries after an empty commit");
+    Ok(())
+}
+
+/// A commit happens when its future is polled, not when `commit` is
+/// called: a future dropped unpolled changes nothing.
+async fn dropped_commit_changes_nothing(h: &dyn Harness) -> CaseResult {
+    let store = h.fresh().await?;
+    drop(store.commit(vec![put(Table::Meta, b"k", b"v")]));
+    ensure!(
+        store.get(Table::Meta, b"k").await?.is_none(),
+        "a commit future dropped unpolled changed the store"
+    );
+    let store = h.reopen(store).await?;
+    ensure!(
+        store.get(Table::Meta, b"k").await?.is_none(),
+        "a commit future dropped unpolled changed the store (after reopen)"
+    );
     Ok(())
 }
 

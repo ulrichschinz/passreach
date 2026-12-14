@@ -5,13 +5,17 @@
 //!
 //! 1. Deterministic: a child process opens a prepared store and runs one
 //!    commit that aborts the process after write step `s`, for every step
-//!    (begun, each op written, committed). The parent reopens the file and
+//!    (begun, each op written, committed). The child's page cache is
+//!    limited, so the commit's large value spills uncommitted pages into
+//!    the WAL before the commit (checked). The parent reopens the file and
 //!    finds exactly the old state (before the commit returned) or the new
 //!    state (after it was committed), an intact database, and a store that
 //!    takes further writes.
-//! 2. Random: a child commits generation after generation; the parent
-//!    kills it with SIGKILL at varying moments, 30 times, and checks after
-//!    each kill that every key holds the same generation.
+//! 2. Random: a child commits generation after generation and reports
+//!    each acknowledged commit; the parent kills it with SIGKILL at varying
+//!    moments, 30 times (every second round with the limited page cache),
+//!    and checks after each kill that every key holds the same generation
+//!    and that no acknowledged commit was lost.
 //!
 //! The child is this test binary again, selected by an environment
 //! variable; without it the child entry points do nothing.
@@ -37,6 +41,12 @@ use pr_store::{Entries, SqliteStore, Store, StoreOp, Table};
 const CHILD_STEP: &str = "PR_STORE_KILL_STEP";
 const CHILD_LOOP: &str = "PR_STORE_KILL_LOOP";
 const CHILD_PATH: &str = "PR_STORE_KILL_PATH";
+const CHILD_SMALL_CACHE: &str = "PR_STORE_KILL_SMALL_CACHE";
+/// The child's page cache with `CHILD_SMALL_CACHE`: 16 pages (64 KiB),
+/// far less than the 300 kB value of the commit under test.
+const SMALL_CACHE_PAGES: u32 = 16;
+/// Printed by the looping child after each commit returned.
+const ACK: &str = "pr-store-kill-ack ";
 /// Printed by the looping child once the store is open.
 const READY: &str = "pr-store-kill-child-ready";
 
@@ -90,6 +100,9 @@ fn child_entry() {
         return;
     };
     let store = SqliteStore::open(Path::new(&path)).unwrap();
+    if std::env::var(CHILD_SMALL_CACHE).is_ok() {
+        store.limit_page_cache(SMALL_CACHE_PAGES).unwrap();
+    }
     if let Ok(step) = std::env::var(CHILD_STEP) {
         store.abort_after_write_step(step.parse().unwrap());
         block_on(store.commit(new_commit())).unwrap();
@@ -103,6 +116,8 @@ fn child_entry() {
         loop {
             generation += 1;
             block_on(store.commit(generation_ops(generation))).unwrap();
+            // Line-buffered: each line reaches the pipe at once.
+            println!("{ACK}{generation}");
         }
     }
 }
@@ -111,6 +126,12 @@ fn child_entry() {
 fn abort_after_every_write_step_leaves_old_or_new_state() {
     let ops = new_commit();
     let steps = ops.len() + 2; // begun, each op, committed
+    // The steps after which the 300 kB value is written but not committed.
+    let big = ops
+        .iter()
+        .position(|op| matches!(op, StoreOp::Put { value, .. } if value.len() > 100_000))
+        .unwrap();
+    let spilled = big + 1..steps - 1;
     let old = model(&[], &old_state());
     let new = model(&old_state(), &ops);
     let dir = TempDir::new("kill-steps");
@@ -123,6 +144,7 @@ fn abort_after_every_write_step_leaves_old_or_new_state() {
         let status = child(&[
             (CHILD_PATH, path.display().to_string()),
             (CHILD_STEP, step.to_string()),
+            (CHILD_SMALL_CACHE, "1".into()),
         ])
         .status()
         .unwrap();
@@ -130,6 +152,17 @@ fn abort_after_every_write_step_leaves_old_or_new_state() {
             killed_by_signal(status),
             "step {step}: child was not aborted: {status}"
         );
+        // The abort left uncommitted pages of the large value in the WAL
+        // (so recovery had to skip them), not only an untouched file.
+        if spilled.contains(&step) {
+            let wal = std::fs::metadata(path.with_file_name("store.db-wal"))
+                .map(|m| m.len())
+                .unwrap_or(0);
+            assert!(
+                wal > 200_000,
+                "step {step}: only {wal} bytes in the WAL, nothing spilled"
+            );
+        }
 
         integrity_ok(&path);
         let store = SqliteStore::open(&path).unwrap();
@@ -180,37 +213,63 @@ fn sigkill_at_random_moments_never_leaves_a_mixed_state() {
     // reported that it is writing.
     let mut seed = 0xC05_u64;
     let mut generations = Vec::new();
+    let mut acks = Vec::new();
     for round in 0..30 {
         seed ^= seed << 13;
         seed ^= seed >> 7;
         seed ^= seed << 17;
         let delay = Duration::from_millis(seed % 41);
-        let mut proc = child(&[
+        let mut env = vec![
             (CHILD_PATH, path.display().to_string()),
             (CHILD_LOOP, "1".into()),
-        ])
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
+        ];
+        if round % 2 == 1 {
+            env.push((CHILD_SMALL_CACHE, "1".into()));
+        }
+        let mut proc = child(&env).stdout(Stdio::piped()).spawn().unwrap();
+        // Reads the child's output: signals READY, then returns the last
+        // acknowledged generation once the pipe closes.
         let stdout = BufReader::new(proc.stdout.take().unwrap());
-        let ready = stdout
-            .lines()
-            .map(Result::unwrap)
-            .any(|line| line.trim_start_matches("test child_entry ... ") == READY);
-        assert!(ready, "round {round}: the child never started writing");
+        let (ready_tx, ready_rx) = std::sync::mpsc::channel();
+        let reader = std::thread::spawn(move || {
+            let mut acked = 0u64;
+            for line in stdout.lines() {
+                let line = line.unwrap();
+                let line = line.trim_start_matches("test child_entry ... ");
+                if line == READY {
+                    ready_tx.send(()).unwrap();
+                } else if let Some(g) = line.strip_prefix(ACK) {
+                    acked = g.parse().unwrap();
+                }
+            }
+            acked
+        });
+        assert!(
+            ready_rx.recv().is_ok(),
+            "round {round}: the child never started writing"
+        );
         std::thread::sleep(delay);
         proc.kill().unwrap();
         let status = proc.wait().unwrap();
         assert!(!status.success(), "round {round}: child ended by itself");
+        let acked = reader.join().unwrap();
 
         integrity_ok(&path);
         let store = SqliteStore::open(&path).unwrap();
         let g =
             block_on(single_generation(&store)).unwrap_or_else(|e| panic!("round {round}: {e}"));
+        // Every acknowledged commit survives; at most the one in flight
+        // (committed, killed before it was reported) is on top.
+        assert!(
+            (acked..=acked + 1).contains(&g),
+            "round {round}: generation {g} after generation {acked} was acknowledged"
+        );
         generations.push(g);
+        acks.push(acked);
         // The next child continues from here; reset to generation 0 so the
         // generation seen proves progress within this round only.
         block_on(store.commit(generation_ops(0))).unwrap();
     }
-    eprintln!("generations completed before each kill: {generations:?}");
+    eprintln!("generations acknowledged before each kill: {acks:?}");
+    eprintln!("generations found after each kill: {generations:?}");
 }

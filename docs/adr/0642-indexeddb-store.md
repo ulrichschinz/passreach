@@ -26,15 +26,23 @@ what happens with newer or foreign databases and with several tabs.
   over all six stores with `durability: "strict"` (passed through
   `Reflect`, because web-sys has the option only behind its unstable
   flag; browsers that do not know it ignore it) and resolves on
-  `complete`, rejects on `abort`. A write that throws aborts the
-  transaction before the error is returned. `QuotaExceededError` maps to
+  `complete`, rejects on `abort`. A write that throws, its object store
+  lookup included, aborts the transaction before the error is returned
+  (one error path; tested by failing the lookup at every write). Like
+  the other stores, nothing happens before the future is polled.
+  Both browsers report the transaction's `durability` as `"strict"`
+  (tested; a browser without the attribute would be accepted as
+  "unsupported"). `QuotaExceededError` maps to
   `Full`; other errors carry only the DOM exception name.
 - A database at a higher version fails to open (`VersionError`, "newer
   than this version"); one without the six object stores is refused as
-  "not a PassReach store". Neither is changed.
+  "not a PassReach store". Neither is changed, and the refused open
+  leaves no connection behind (tested in both browsers, ADR 0644).
 - On `versionchange` the connection closes itself, so an updated
-  extension can upgrade the schema while an old page is still open.
-  Dropping the store closes the connection.
+  extension can upgrade the schema and an account removal can delete the
+  database while an old page is still open; the old store's next call
+  fails with `transaction: InvalidStateError` (tested). Dropping the
+  store closes the connection.
 
 ## Consequences
 - What the browser writes to disk (LevelDB in Chromium, SQLite in Firefox)
@@ -42,6 +50,7 @@ what happens with newer or foreign databases and with several tabs.
 - The adapter uses no `unsafe` and no wasm-bindgen exports, so pr-store
   keeps `forbid(unsafe_code)`.
 - Rejected: `storage.local` (no transactions, no ranges); a cursor walk
-  for `scan` (one event and one Rust/JS crossing per entry; not measured,
-  `getAll` was fast enough, ADR 0645); the `idb`/`rexie` crates (more
-  dependencies for what is about 300 lines).
+  for `scan` (one event per entry; measured in plain JavaScript, without
+  any Rust crossing, it is not faster than `getAll` in Chromium and up to
+  twice as slow in Firefox, ADR 0645); the `idb`/`rexie` crates (more
+  dependencies for what is about 400 lines).

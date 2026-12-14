@@ -52,21 +52,55 @@ impl SqliteStore {
         data_dir.join(hex).join("store.db")
     }
 
-    /// Opens the store at `path`, creating the file (and missing parent
-    /// directories) if needed.
+    /// Opens the store of an account at [`SqliteStore::account_path`]. The
+    /// account directory belongs to PassReach: it is created owner-only
+    /// (`0700`), and an existing one with wider permissions is narrowed.
+    ///
+    /// # Errors
+    /// As [`SqliteStore::open`].
+    pub fn open_account(data_dir: &Path, account_id: &[u8; 16]) -> Result<Self, StoreError> {
+        let path = Self::account_path(data_dir, account_id);
+        if let Some(dir) = path.parent() {
+            create_private_dirs(dir)?;
+            #[cfg(unix)]
+            narrow_permissions(dir, 0o700)?;
+        }
+        Self::open(&path)
+    }
+
+    /// Opens the store at `path`, creating the file (owner-only) and
+    /// missing parent directories (`0700`) if needed. Existing directories
+    /// are left as they are; [`SqliteStore::open_account`] narrows the
+    /// account directory.
     ///
     /// # Errors
     /// [`StoreError::Corrupt`] if the file is not a SQLite database or is
-    /// damaged; [`StoreError::Other`] if it belongs to something else or to
-    /// a newer version of PassReach, or on an I/O error.
+    /// a damaged PassReach store; [`StoreError::Other`] if it belongs to
+    /// something else or to a newer version of PassReach, or on an I/O
+    /// error. A refused file is left as it was, its permissions included.
     pub fn open(path: &Path) -> Result<Self, StoreError> {
-        create_private_file(path)?;
+        if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+            create_private_dirs(dir)?;
+        }
+        create_file_if_missing(path)?;
         let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
         let mut conn = Connection::open_with_flags(path, flags).map_err(|e| map_err("open", &e))?;
         conn.busy_timeout(BUSY_TIMEOUT)
             .map_err(|e| map_err("open", &e))?;
-        // Before anything writes to the file: is it ours, and can we read it?
+        // Before anything changes the file: is it ours, and can we read it?
         check_header(&conn)?;
+        // Ours: narrow wider permissions of the file and of side files left
+        // by an earlier run. SQLite gives new `-wal`/`-shm` files the mode
+        // of the database file.
+        #[cfg(unix)]
+        for suffix in ["", "-wal", "-shm"] {
+            let mut side = path.as_os_str().to_owned();
+            side.push(suffix);
+            let side = PathBuf::from(side);
+            if suffix.is_empty() || side.exists() {
+                narrow_permissions(&side, 0o600)?;
+            }
+        }
         configure(&conn)?;
         create_schema(&mut conn)?;
         Ok(SqliteStore {
@@ -102,6 +136,19 @@ impl SqliteStore {
 
     #[cfg(not(feature = "fault-injection"))]
     fn write_step(&self, _step: usize) {}
+
+    /// Kill tests only (ADR 0643): limits SQLite's page cache to `pages`
+    /// pages, so a large commit spills uncommitted pages into the WAL
+    /// before it commits, and an abort leaves them there.
+    ///
+    /// # Errors
+    /// [`StoreError::Other`] if SQLite refuses the setting.
+    #[cfg(feature = "fault-injection")]
+    pub fn limit_page_cache(&self, pages: u32) -> Result<(), StoreError> {
+        self.lock()
+            .pragma_update(None, "cache_size", pages)
+            .map_err(|e| map_err("configure", &e))
+    }
 
     fn lock(&self) -> MutexGuard<'_, Connection> {
         self.conn.lock().unwrap_or_else(PoisonError::into_inner)
@@ -207,43 +254,52 @@ fn collect_rows(
     rows.collect()
 }
 
-/// Creates the file owner-only if it is missing, and narrows the
-/// permissions of an existing one. SQLite gives its `-wal` and `-shm` files
-/// the permissions of the database file.
-fn create_private_file(path: &Path) -> Result<(), StoreError> {
-    let io =
-        |what: &str, e: std::io::Error| StoreError::other(format!("open: {what}: {:?}", e.kind()));
-    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
-        let mut builder = std::fs::DirBuilder::new();
-        builder.recursive(true);
-        #[cfg(unix)]
-        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-        builder.create(dir).map_err(|e| io("create directory", e))?;
-    }
+fn io_err(what: &str, e: &std::io::Error) -> StoreError {
+    StoreError::other(format!("open: {what}: {:?}", e.kind()))
+}
+
+/// Creates missing directories owner-only; existing ones stay as they are.
+fn create_private_dirs(dir: &Path) -> Result<(), StoreError> {
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder
+        .create(dir)
+        .map_err(|e| io_err("create directory", &e))
+}
+
+/// Creates the file owner-only if it is missing; an existing file is not
+/// touched (it may belong to something else, which `check_header` finds).
+fn create_file_if_missing(path: &Path) -> Result<(), StoreError> {
     let mut options = std::fs::OpenOptions::new();
-    options.read(true).write(true).create(true).truncate(false);
+    options.write(true).create_new(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let file = options.open(path).map_err(|e| io("create file", e))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mode = file
-            .metadata()
-            .map_err(|e| io("stat", e))?
-            .permissions()
-            .mode();
-        if mode & 0o077 != 0 {
-            file.set_permissions(std::fs::Permissions::from_mode(mode & 0o700))
-                .map_err(|e| io("chmod", e))?;
-        }
+    match options.open(path) {
+        Ok(_) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+        Err(e) => Err(io_err("create file", &e)),
     }
-    drop(file);
+}
+
+/// Clears the permission bits of `path` outside `allowed`.
+#[cfg(unix)]
+fn narrow_permissions(path: &Path, allowed: u32) -> Result<(), StoreError> {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = std::fs::metadata(path)
+        .map_err(|e| io_err("stat", &e))?
+        .permissions()
+        .mode();
+    if mode & 0o777 & !allowed != 0 {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode & allowed))
+            .map_err(|e| io_err("chmod", &e))?;
+    }
     Ok(())
 }
 
-/// Refuses files that are not PassReach stores or come from a newer
-/// version, without writing to them.
+/// Refuses files that are not PassReach stores, come from a newer version
+/// or miss a table, without writing to them.
 fn check_header(conn: &Connection) -> Result<(), StoreError> {
     let read = |pragma: &str| -> Result<i32, StoreError> {
         conn.pragma_query_value(None, pragma, |row| row.get(0))
@@ -267,6 +323,28 @@ fn check_header(conn: &Connection) -> Result<(), StoreError> {
         return Err(StoreError::other(format!(
             "open: store schema {version} is newer than this version of PassReach ({SCHEMA_VERSION})"
         )));
+    }
+    if app == APPLICATION_ID {
+        // `create_schema` sets the id, the version and the tables in one
+        // transaction: a PassReach store without all of them is damaged.
+        if version < 1 {
+            return Err(StoreError::corrupt("open: store schema version missing"));
+        }
+        for table in Table::ALL {
+            let present: bool = conn
+                .query_row(
+                    "SELECT count(*) = 1 FROM sqlite_schema WHERE type = 'table' AND name = ?1",
+                    [table.name()],
+                    |row| row.get(0),
+                )
+                .map_err(|e| map_err("open", &e))?;
+            if !present {
+                return Err(StoreError::corrupt(format!(
+                    "open: table {} is missing",
+                    table.name()
+                )));
+            }
+        }
     }
     Ok(())
 }
@@ -395,6 +473,36 @@ mod tests {
                 .unwrap()
                 .is_some()
         );
+        drop(store);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The connection settings ADR 0641 rests durability, contention and
+    /// confidentiality on; read back from the store's own connection
+    /// (they are per connection, so a second connection would not see
+    /// them).
+    #[test]
+    fn connection_settings_are_in_effect() {
+        let dir = temp("pragmas");
+        let store = SqliteStore::open(&dir.join("s.db")).unwrap();
+        {
+            let conn = store.lock();
+            let int = |name: &str| -> i64 {
+                conn.pragma_query_value(None, name, |r| r.get(0))
+                    .unwrap_or_else(|e| panic!("{name}: {e}"))
+            };
+            assert_eq!(int("synchronous"), 2, "synchronous = FULL");
+            assert_eq!(int("fullfsync"), 1, "fullfsync");
+            assert_eq!(int("checkpoint_fullfsync"), 1, "checkpoint_fullfsync");
+            assert_eq!(int("secure_delete"), 1, "secure_delete");
+            assert_eq!(int("trusted_schema"), 0, "trusted_schema");
+            assert_eq!(int("cell_size_check"), 1, "cell_size_check");
+            assert_eq!(int("busy_timeout"), 5000, "busy_timeout in ms");
+            let mode: String = conn
+                .pragma_query_value(None, "journal_mode", |r| r.get(0))
+                .unwrap();
+            assert_eq!(mode, "wal");
+        }
         drop(store);
         std::fs::remove_dir_all(&dir).unwrap();
     }

@@ -45,18 +45,22 @@ impl Store for MemoryStore {
         Box::pin(async move { Ok(entries) })
     }
 
+    // Like the persistent stores, nothing happens until the future is
+    // polled: a dropped commit changes nothing.
     fn commit(&self, ops: Vec<StoreOp>) -> BoxFuture<'_, Result<(), StoreError>> {
-        let mut tables = self.tables.lock().unwrap_or_else(PoisonError::into_inner);
-        for op in ops {
-            match op {
-                StoreOp::Put { table, key, value } => {
-                    tables.insert((table, key), value);
-                }
-                StoreOp::Delete { table, key } => {
-                    tables.remove(&(table, key));
+        Box::pin(async move {
+            let mut tables = self.tables.lock().unwrap_or_else(PoisonError::into_inner);
+            for op in ops {
+                match op {
+                    StoreOp::Put { table, key, value } => {
+                        tables.insert((table, key), value);
+                    }
+                    StoreOp::Delete { table, key } => {
+                        tables.remove(&(table, key));
+                    }
                 }
             }
-        }
-        Box::pin(async { Ok(()) })
+            Ok(())
+        })
     }
 }
