@@ -563,6 +563,23 @@ body[data-page="popup"] .pr-popup {
   gap: var(--pr-space-2) var(--pr-space-4);
 }
 
+/* E-04 security log: one event per line, time in tabular figures. */
+.pr-seclog__list {
+  list-style: none;
+  margin: 0 0 var(--pr-space-2);
+  padding: 0;
+  max-height: 20rem;
+  overflow-y: auto;
+}
+
+.pr-seclog__entry {
+  padding: var(--pr-space-1) 0;
+}
+
+.pr-seclog__time {
+  font-variant-numeric: tabular-nums;
+}
+
 .pr-mono {
   font-family: var(--pr-font-mono);
   overflow-wrap: anywhere;

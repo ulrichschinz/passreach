@@ -109,6 +109,17 @@ test.describe("allow-table", () => {
     }
   });
 
+  test("key rotation (R-02) only from the vault page, the start with the master password", () => {
+    for (const k of ["account.rotate", "account.confirmRotationKit", "devices.rotation"] as Kind[]) {
+      expect(API[k].from, k).toEqual(["vault"]);
+    }
+    const req = (kind: string, params: unknown) => ({ v: PROTOCOL_VERSION, kind, params });
+    expect(parseRequest(req("account.rotate", { password: "pw" }))).toMatchObject({ kind: "account.rotate", params: { password: "pw" } });
+    expect(parseRequest(req("account.rotate", {}))).toBeUndefined();
+    expect(parseRequest(req("account.rotate", { password: "pw", extra: 1 }))).toBeUndefined();
+    expect(parseRequest(req("account.confirmRotationKit", {}))).toMatchObject({ kind: "account.confirmRotationKit" });
+  });
+
   test("every request names at least one sender kind", () => {
     for (const k of kinds) expect(API[k].from.length, k).toBeGreaterThan(0);
   });

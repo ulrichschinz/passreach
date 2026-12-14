@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 /// Options that take a value.
 const VALUED: &[&str] = &[
     "url",
+    "limit",
     "username",
     "bitwarden",
     "passreach",

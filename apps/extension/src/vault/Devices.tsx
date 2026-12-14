@@ -335,6 +335,13 @@ function AfterRevoke({ name, outcome, seal, say, onDismiss }: { name: string; ou
           {rotation === null ? t("device-revoked.rotation-start") : rotation.done < rotation.total ? t("device-revoked.rotation", { done: rotation.done, total: rotation.total }) : t("device-revoked.rotation-done", { total: rotation.total })}
         </p>
       ) : null}
+      {outcome.rotationStarted && rotation !== null && rotation.done >= rotation.total && !rotation.kitConfirmed ? (
+        <p class="pr-note">
+          <a class="pr-link" href="#settings">
+            {t("rotate-kit-reminder")}
+          </a>
+        </p>
+      ) : null}
       {outcome.rotationStarted && rotation !== null ? <progress class="pr-after__progress" max={rotation.total} value={rotation.done} aria-label={t("device-revoked.rotation", { done: rotation.done, total: rotation.total })} /> : null}
       {outcome.changePasswords.length === 0 ? null : (
         <>

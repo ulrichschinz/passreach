@@ -46,19 +46,19 @@ impl Account for RealClient {
         super::extras::ready(self.has_recovery_code_now())
     }
     fn rotate_keys(&self, proof: AccessProof) -> ApiFuture<'_, RotationProgress> {
-        unsup("Account::rotate_keys")
+        Box::pin(self.rotate_impl(proof, Vec::new()))
     }
     fn rotation_state(&self) -> ApiFuture<'_, Option<RotationProgress>> {
-        super::extras::ready(Ok(None))
+        super::extras::ready(self.rotation_state_now())
     }
     fn emergency_kit(&self, proof: AccessProof) -> ApiFuture<'_, EmergencyKit> {
         Box::pin(self.emergency_kit_impl(proof))
     }
     fn confirm_rotation_kit(&self) -> ApiFuture<'_, RotationProgress> {
-        unsup("Account::confirm_rotation_kit")
+        Box::pin(self.confirm_rotation_kit_impl())
     }
     fn security_log(&self) -> ApiFuture<'_, Vec<SecurityEvent>> {
-        super::extras::ready(Ok(Vec::new()))
+        Box::pin(self.security_log_impl())
     }
 }
 

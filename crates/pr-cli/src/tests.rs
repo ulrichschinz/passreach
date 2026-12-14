@@ -446,6 +446,20 @@ fn recovery_code_status_and_usage() {
 }
 
 #[test]
+fn rotate_status_and_usage() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    let out = run(&fake, "rotate status").unwrap();
+    assert!(out.contains("No key rotation is open"), "{out}");
+    assert!(run(&fake, "rotate bogus").unwrap_err().contains("usage"));
+    assert!(
+        run(&fake, "rotate confirm-kit --yes")
+            .unwrap_err()
+            .contains("emergency kit"),
+        "no open rotation"
+    );
+}
+
+#[test]
 fn l02_item_commands_and_json() {
     let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
     run(
@@ -771,4 +785,26 @@ fn ssh_add_lifetime_must_be_seconds() {
     let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
     let err = run(&fake, "ssh-add SSH key 1 --lifetime soon").unwrap_err();
     assert!(err.starts_with("usage:"), "{err}");
+}
+
+#[test]
+fn log_shows_labels_dates_and_limit() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    run(
+        &fake,
+        "add Log Test --url https://log.example --username a --generate",
+    )
+    .unwrap();
+    let all: serde_json::Value = serde_json::from_str(&run(&fake, "log --json").unwrap()).unwrap();
+    let one: serde_json::Value =
+        serde_json::from_str(&run(&fake, "log --json --limit 1").unwrap()).unwrap();
+    assert!(one.as_array().unwrap().len() <= 1, "{one}");
+    if let Some(first) = all.as_array().unwrap().first() {
+        assert!(first["label"].is_string(), "{first}");
+        let text = run(&fake, "log").unwrap();
+        assert!(text.contains(" UTC  "), "{text}");
+    }
+    assert_eq!(crate::extra::utc_minutes(0), "1970-01-01 00:00");
+    assert_eq!(crate::extra::utc_minutes(1_781_481_600), "2026-06-15 00:00");
+    assert!(run(&fake, "log --limit x").is_err());
 }

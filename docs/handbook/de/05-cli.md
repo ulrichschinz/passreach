@@ -56,9 +56,14 @@ Account
                                   pairing link (asks for it if no file)
   devices                         the account's devices (name, platform, last seen)
   devices revoke <device> [--yes] remove a device (name, id or id prefix);
-                                  needs the master password; only for a
-                                  device that was surely locked (no key
-                                  rotation in this build yet)
+                                  needs the master password; a device that
+                                  may have been unlocked gets a key rotation
+                                  (--yes: it was surely locked, no rotation)
+  rotate [--yes] [--out PATH]     rotate the account keys (lost device, or
+                                  on demand): re-encrypts the vault, shows
+                                  the new emergency kit (--out: as a file)
+  rotate status                   whether a key rotation waits for its kit
+  rotate confirm-kit              the new kit is printed or saved: finish
   unlock                          start a CLI session (15 min idle): read
                                   commands then need no password
   lock                            end the session / lock the vault
@@ -69,7 +74,8 @@ Account
   change-password                 change the master password
   recovery-code [status|create|remove]
                                   second way in if the master password is lost
-  security-log                    device and account events
+  log [--limit N]                 security log: devices added/revoked, password,
+                                  recovery code, key rotation, kit shown (alias security-log)
   doctor [<server-url>]           check the connection to the server step by step
 
 
@@ -162,7 +168,7 @@ Scripting
   --json                          JSON output for ls, search, get, totp, status,
                                   devices, tags, history, duplicate, health,
                                   attach ls, conflicts,
-                                  security-log, recovery-code, doctor, settings, config
+                                  log, recovery-code, doctor, settings, config
                                   (get --json shows hidden values only with --show)
   Exit codes: 0 ok, 1 error, 2 wrong usage, 3 locked / no account / wrong
   password, 4 no or ambiguous match, 5 cancelled
@@ -337,9 +343,10 @@ Server es zuletzt gesehen hat und welches dieses Gerät oder widerrufen ist. `de
 anderes Gerät (Name, Id oder Id-Präfix mit mindestens 4 Ziffern): Es fragt,
 ob das Gerät sicher gesperrt war (`--yes` beantwortet das mit Ja), dann
 nach dem Master-Passwort. Das widerrufene Gerät verliert den Zugang bei
-seinem nächsten Sync. Ein vielleicht entsperrtes Gerät braucht eine
-Schlüsselrotation, die dieser Build noch nicht kann: Der Befehl lehnt ab und
-ändert nichts. Siehe [Kapitel 7](07-sync-and-devices.md#deine-geräteliste).
+seinem nächsten Sync. Antwortest du, dass es vielleicht entsperrt war, werden
+zusätzlich die Kontoschlüssel rotiert (wie bei `passreach rotate`, unten):
+Das neue Notfallkit wird gezeigt und du bestätigst es; danach werden die
+Logins aufgelistet, die das Gerät lesen konnte. Siehe [Kapitel 7](07-sync-and-devices.md#deine-geräteliste).
 
 ### recovery-code
 
@@ -385,6 +392,25 @@ gefragt hat. Mit `--out` schreibt es das Kit stattdessen als Textdatei, die
 nur du lesen kannst (Modus 600); eine vorhandene Datei wird nie
 überschrieben. Drucke sie aus und lösche dann die Datei: Sie enthält deinen
 Account Secret Key.
+
+### rotate (Alias: rotate-keys)
+
+```
+passreach rotate [--yes] [--out PATH]
+passreach rotate status
+passreach rotate confirm-kit [--yes]
+```
+
+Rotiert die Kontoschlüssel (nach einem verlorenen Gerät oder auf Wunsch):
+fragt zuerst (`--yes` überspringt die Fragen), dann nach dem Master-Passwort;
+verschlüsselt jeden Eintrag neu, zeigt das neue Notfallkit (mit `--out` als
+Datei mit Modus 600) und fragt, ob es gedruckt oder gespeichert ist. Ja
+schließt die Rotation ab; Nein lässt sie offen bis
+`passreach rotate confirm-kit`. Vernichte das alte Kit: Es öffnet das Konto
+nicht mehr, und ein Wiederherstellungscode wird ungültig. `status` meldet,
+ob eine Rotation offen ist und wie viele Einträge neu verschlüsselt sind.
+Andere Geräte übernehmen die neuen Schlüssel bei ihrem nächsten entsperrten
+Sync; siehe [Kapitel 7](07-sync-and-devices.md#schlüsselrotation).
 
 ### recover
 
@@ -1012,7 +1038,7 @@ Konto, Server, Fingerabdruck, Genesis-Hash und den Account Secret Key. Mit
 | `recovery-code [status]` | Sagt, ob ein Recovery-Code gesetzt ist (`--json`: `{"recovery_code": true}`). |
 | `recovery-code create` | Legt nach dem Master-Passwort einen Recovery-Code an und zeigt ihn **einmal**. Schreibe ihn auf und bewahre ihn getrennt vom Notfall-Kit auf. |
 | `recovery-code remove` | Entfernt nach dem Master-Passwort den Recovery-Code. |
-| `security-log` | Ereignisse von Geräten und Konto (Gerät hinzugefügt, widerrufen und andere) mit Zeit und Gerät; `--json`. |
+| `log` (auch `security-log`) | Das Sicherheitsprotokoll, neueste zuerst: Geräte hinzugefügt und widerrufen, Master-Passwort geändert, Wiederherstellungs-Code erstellt, benutzt oder entfernt, Schlüssel erneuert (diese stammen aus der geprüften Kontokette, jedes Gerät zeigt dasselbe) und auf diesem Gerät: Notfallkit angezeigt, geheime Werte angezeigt, Anhänge geöffnet. Jede Zeile zeigt Zeit (UTC), Ereignis und Gerät mit Namen; `--limit N` zeigt die neuesten N, `--json` liefert `kind`, `label`, `time`, `device_id`, `device_name`, `item_id`. |
 | `conflicts` | Einträge, die auf zwei Geräten geändert wurden, mit Feld, anderem Gerät und Zeit; `--json`. |
 | `conflicts resolve <item> --keep\|--use-other` | Löst alle Konflikte des Eintrags: `--keep` behält die Werte dieses Geräts, `--use-other` übernimmt die anderen (ein ersetztes Passwort kommt in den Passwortverlauf). |
 | `doctor [<server-url>]` | Prüft die Verbindung zu einem Server Schritt für Schritt (Name, Verbindung, TLS, Antwort von PassReach) und zeigt das Ergebnis jedes Schritts. Ohne URL nimmt er den Server des Kontos, sonst `config server`. `--json`. |
@@ -1061,7 +1087,7 @@ Ungültige Werte werden abgelehnt, dann wird nichts geschrieben.
 
 Die lesenden Befehle nehmen `--json` an und geben ein JSON-Dokument auf der
 Standardausgabe aus: `ls`, `search`, `get`, `totp`, `status`, `devices`,
-`tags`, `history`, `duplicate`, `health`, `attach ls`, `conflicts`, `security-log`, `recovery-code`, `doctor`, `settings` und `config`. Listen sind Arrays von Objekten
+`tags`, `history`, `duplicate`, `health`, `attach ls`, `conflicts`, `log`, `recovery-code`, `doctor`, `settings` und `config`. Listen sind Arrays von Objekten
 mit `id`, `name`, `type`, `subtitle`, `host`, `tags`, `favorite`,
 `has_totp`, `pending` und `conflict`.
 

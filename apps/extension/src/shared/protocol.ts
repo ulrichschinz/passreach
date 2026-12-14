@@ -36,6 +36,7 @@ import type {
   RevokeOutcome,
   RotationProgress,
   SecretHandle,
+  SecurityEvent,
   Settings,
   Status,
   SyncReport,
@@ -301,9 +302,15 @@ export interface Api {
   "account.changePassword": [{ old: string; new: string }, null];
   /** The emergency kit again, for printing (master password). */
   "account.kit": [{ password: string }, EmergencyKit];
+  /** Key rotation on demand (R-02, `08` §4.8; master password): re-encrypts the vault. */
+  "account.rotate": [{ password: string }, RotationProgress];
+  /** The new kit of the open rotation is printed or saved: finishes it (`rotation_end`). */
+  "account.confirmRotationKit": [Empty, RotationProgress];
   "recovery.create": [{ password: string }, string];
   "recovery.remove": [{ password: string }, null];
   "recovery.status": [Empty, boolean];
+  /** The security log, newest first (E-04). */
+  "account.securityLog": [Empty, SecurityEvent[]];
   /** Forgotten master password (R-01): `kit` null on a locked device, else the kit link of a new device. */
   "recovery.login": [{ code: string; newPassword: string; kit: string | null }, Status];
   "transfer.import": [{ kind: "bitwarden" | "csv"; text: string; password: string }, ImportOutcome];
@@ -577,9 +584,12 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
     from: ["vault"],
   },
   "account.kit": { parse: password, from: ["vault"] },
+  "account.rotate": { parse: password, from: ["vault"] },
+  "account.confirmRotationKit": { parse: none, from: ["vault"] },
   "recovery.create": { parse: password, from: ["vault"] },
   "recovery.remove": { parse: password, from: ["vault"] },
   "recovery.status": { parse: none, from: ["vault"] },
+  "account.securityLog": { parse: none, from: ["vault"] },
   "recovery.login": {
     parse: fields(["code", "newPassword", "kit"], (r) => {
       const code = text(r["code"], 256);

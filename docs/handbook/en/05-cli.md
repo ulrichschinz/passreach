@@ -53,9 +53,14 @@ Account
                                   pairing link (asks for it if no file)
   devices                         the account's devices (name, platform, last seen)
   devices revoke <device> [--yes] remove a device (name, id or id prefix);
-                                  needs the master password; only for a
-                                  device that was surely locked (no key
-                                  rotation in this build yet)
+                                  needs the master password; a device that
+                                  may have been unlocked gets a key rotation
+                                  (--yes: it was surely locked, no rotation)
+  rotate [--yes] [--out PATH]     rotate the account keys (lost device, or
+                                  on demand): re-encrypts the vault, shows
+                                  the new emergency kit (--out: as a file)
+  rotate status                   whether a key rotation waits for its kit
+  rotate confirm-kit              the new kit is printed or saved: finish
   unlock                          start a CLI session (15 min idle): read
                                   commands then need no password
   lock                            end the session / lock the vault
@@ -66,7 +71,8 @@ Account
   change-password                 change the master password
   recovery-code [status|create|remove]
                                   second way in if the master password is lost
-  security-log                    device and account events
+  log [--limit N]                 security log: devices added/revoked, password,
+                                  recovery code, key rotation, kit shown (alias security-log)
   doctor [<server-url>]           check the connection to the server step by step
 
 
@@ -159,7 +165,7 @@ Scripting
   --json                          JSON output for ls, search, get, totp, status,
                                   devices, tags, history, duplicate, health,
                                   attach ls, conflicts,
-                                  security-log, recovery-code, doctor, settings, config
+                                  log, recovery-code, doctor, settings, config
                                   (get --json shows hidden values only with --show)
   Exit codes: 0 ok, 1 error, 2 wrong usage, 3 locked / no account / wrong
   password, 4 no or ambiguous match, 5 cancelled
@@ -312,9 +318,10 @@ passreach devices revoke <device> [--yes]
 server last saw it, and which one is this device or revoked. `devices revoke` removes another device
 (name, id or id prefix of at least 4 digits): it asks whether the device was
 surely locked (`--yes` answers yes) and then for the master password. The
-revoked device loses access at its next sync. A device that may have been
-unlocked needs a key rotation, which this build cannot do yet: the command
-refuses and changes nothing. See
+revoked device loses access at its next sync. If you answer that it may
+have been unlocked, the account keys are rotated as well (as with
+`passreach rotate`, below): the new emergency kit is shown and you are asked
+to confirm it; then the logins the device could have read are listed. See
 [chapter 7](07-sync-and-devices.md#your-device-list).
 
 ### recovery-code
@@ -359,6 +366,24 @@ Account Secret Key and kit link) after asking for the master password.
 With `--out` it writes the kit as a text file instead, readable only by you
 (mode 600); an existing file is never overwritten. Print it, then delete the
 file: it holds your Account Secret Key.
+
+### rotate (alias: rotate-keys)
+
+```
+passreach rotate [--yes] [--out PATH]
+passreach rotate status
+passreach rotate confirm-kit [--yes]
+```
+
+Rotates the account keys (after a lost device, or on demand): asks first
+(`--yes` skips the questions), then for the master password; re-encrypts
+every item, shows the new emergency kit (with `--out` written as a file,
+mode 600) and asks whether it is printed or saved. Yes finishes the
+rotation; no leaves it open until `passreach rotate confirm-kit`. Destroy
+the old kit: it no longer opens the account, and a recovery code stops
+working. `status` says whether a rotation is open and how many items are
+re-encrypted. Other devices take the new keys over at their next unlocked
+sync; see [chapter 7](07-sync-and-devices.md#key-rotation).
 
 ### recover
 
@@ -958,7 +983,7 @@ Print it and delete the file.
 | `recovery-code [status]` | Says whether a recovery code is set (`--json`: `{"recovery_code": true}`). |
 | `recovery-code create` | After the master password, creates a recovery code and shows it **once**. Write it down and keep it apart from the emergency kit. |
 | `recovery-code remove` | After the master password, removes the recovery code. |
-| `security-log` | Device and account events (device added or revoked and others) with time and device; `--json`. |
+| `log` (alias `security-log`) | The security log, newest first: devices added and revoked, master password changed, recovery code created, used or removed, keys rotated (these come from the verified account chain, so every device shows the same), and on this device emergency kit shown, secrets revealed and attachments opened. Each line shows the time (UTC), the event and the device by name; `--limit N` shows the newest N, `--json` adds `kind`, `label`, `time`, `device_id`, `device_name`, `item_id`. |
 | `conflicts` | Items changed on two devices, with the field, the other device and the time; `--json`. |
 | `conflicts resolve <item> --keep\|--use-other` | Resolves every conflict of the item: `--keep` keeps this device's values, `--use-other` takes the other ones (a replaced password goes to the password history). |
 | `doctor [<server-url>]` | Checks the connection to a server step by step (name, connection, TLS, PassReach answer) and prints each step's outcome. Without a URL it uses the account's server, else `config server`. `--json`. |
@@ -1005,7 +1030,7 @@ Invalid values are refused and nothing is written.
 
 The read commands accept `--json` and print one JSON document on standard
 output: `ls`, `search`, `get`, `totp`, `status`, `devices`, `tags`,
-`history`, `duplicate`, `health`, `attach ls`, `conflicts`, `security-log`, `recovery-code`, `doctor`, `settings` and `config`. Lists are arrays of objects with `id`,
+`history`, `duplicate`, `health`, `attach ls`, `conflicts`, `log`, `recovery-code`, `doctor`, `settings` and `config`. Lists are arrays of objects with `id`,
 `name`, `type`, `subtitle`, `host`, `tags`, `favorite`, `has_totp`,
 `pending` and `conflict`.
 

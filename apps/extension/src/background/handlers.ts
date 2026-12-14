@@ -400,12 +400,15 @@ export function createHandlers(ctx: Context): Handlers {
       return null;
     },
     "account.kit": async ({ password }) => c().emergencyKit({ kind: "password", value: password }),
+    "account.rotate": async ({ password }) => c().rotateKeys({ kind: "password", value: password }),
+    "account.confirmRotationKit": async () => c().confirmRotationKit(),
     "recovery.create": async ({ password }) => c().createRecoveryCode({ kind: "password", value: password }),
     "recovery.remove": async ({ password }) => {
       await c().removeRecoveryCode({ kind: "password", value: password });
       return null;
     },
     "recovery.status": async () => c().hasRecoveryCode(),
+    "account.securityLog": async () => c().securityLog(),
     // A locked device keeps its id (ADR 0125); a new device joins with the kit link.
     "recovery.login": async ({ code, newPassword, kit }) => {
       const browser = ctx.browser;

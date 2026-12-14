@@ -283,6 +283,18 @@ pub fn status(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     for line in sync_lines(&s, last_ok, now) {
         say!(ctx, "{line}");
     }
+    // R-02: an open rotation is reminded until its new kit is confirmed.
+    if s.is_unlocked()
+        && let Ok(Some(p)) = block_on(ctx.client.account().rotation_state())
+    {
+        say!(
+            ctx,
+            "Key rotation: open ({} of {} items re-encrypted); the new emergency kit is not \
+             confirmed yet: `passreach kit`, then `passreach rotate confirm-kit`.",
+            p.done,
+            p.total
+        );
+    }
     Ok(())
 }
 
@@ -531,7 +543,9 @@ fn devices_revoke(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     if d.revoked {
         return Err(format!("\"{}\" is already revoked", d.name));
     }
-    if !args.flag("yes") {
+    let was_unlocked = if args.flag("yes") {
+        WasUnlocked::No
+    } else {
         let locked = term::confirm(
             &format!(
                 "Was \"{}\" surely locked (nobody could open the vault on it)?",
@@ -540,26 +554,42 @@ fn devices_revoke(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
             false,
         )
         .map_err(io_err)?;
-        if !locked {
-            return Err(
-                "a device that may have been unlocked needs a key rotation, \
-                        which this build cannot do yet; nothing was changed"
-                    .to_owned(),
+        if locked {
+            WasUnlocked::No
+        } else {
+            say!(
+                ctx,
+                "\"{}\" may have been unlocked: the account keys are rotated, every item \
+                 is re-encrypted, and you get a new emergency kit.",
+                d.name
             );
+            WasUnlocked::Yes
         }
-    }
+    };
     eprintln!("Revoking needs the master password (not a PIN or passkey).");
     let pw = password("Master password: ")?;
-    let out =
-        api(ctx
-            .client
-            .devices()
-            .revoke(d.id.clone(), WasUnlocked::No, AccessProof::Password(pw)))?;
+    let out = api(ctx.client.devices().revoke(
+        d.id.clone(),
+        was_unlocked,
+        AccessProof::Password(pw.clone()),
+    ))?;
     say!(
         ctx,
         "Device \"{}\" revoked: it loses access at its next sync.",
         d.name
     );
+    if out.rotation_started {
+        finish_rotation(ctx, pw, None, false)?;
+        if !out.change_passwords.is_empty() {
+            say!(
+                ctx,
+                "The revoked device could read these passwords; change them on their sites:"
+            );
+            for i in &out.change_passwords {
+                say!(ctx, "  {}", i.name);
+            }
+        }
+    }
     if out.offer_new_recovery_code {
         say!(
             ctx,
@@ -2345,6 +2375,107 @@ pub fn kit(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
         None => say!(ctx, "{}", text.as_str()),
     }
     Ok(())
+}
+
+/// After the keys were rotated: the new emergency kit, then the user's
+/// confirmation that it is printed or saved (`spec/protocol.md` §8.1),
+/// which finishes the rotation (`rotation_end`).
+fn finish_rotation(ctx: &mut Ctx<'_>, pw: SecretString, out: Option<&str>, yes: bool) -> R<()> {
+    let kit = api(ctx
+        .client
+        .account()
+        .emergency_kit(AccessProof::Password(pw)))?;
+    let text = kit_text(&kit);
+    say!(
+        ctx,
+        "Your keys have changed, so you need a new emergency kit. Print or save it now. \
+         Then destroy the old kit: it no longer opens your account."
+    );
+    match out {
+        Some(path) => {
+            write_new_private(path, text.as_bytes())
+                .map_err(|e| format!("cannot write {path}: {e}"))?;
+            say!(
+                ctx,
+                "New emergency kit written to {path}. Print it, then delete the file."
+            );
+        }
+        None => say!(ctx, "{}", text.as_str()),
+    }
+    let confirmed = yes
+        || term::confirm("Is the new emergency kit printed or saved?", false).map_err(io_err)?;
+    if !confirmed {
+        say!(
+            ctx,
+            "The key rotation stays open until you confirm the new kit: \
+             `passreach rotate confirm-kit` (show it again with `passreach kit`)."
+        );
+        return Ok(());
+    }
+    api(ctx.client.account().confirm_rotation_kit())?;
+    say!(ctx, "Key rotation finished.");
+    Ok(())
+}
+
+/// `rotate [--yes] [--out PATH] | rotate status | rotate confirm-kit`: key
+/// rotation on demand (R-02, `08` §4.8).
+pub fn rotate(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
+    const USAGE: &str =
+        "usage: passreach rotate [--yes] [--out PATH] | rotate status | rotate confirm-kit";
+    args.allow(&["yes"], &["out"])?;
+    ensure_unlocked(ctx)?;
+    match args.arg(0) {
+        Some("status") => {
+            match api(ctx.client.account().rotation_state())? {
+                None => say!(ctx, "No key rotation is open."),
+                Some(p) => say!(
+                    ctx,
+                    "A key rotation is open: {} of {} items re-encrypted; it waits for the \
+                     new emergency kit (`passreach rotate confirm-kit`).",
+                    p.done,
+                    p.total
+                ),
+            }
+            Ok(())
+        }
+        Some("confirm-kit") => {
+            if !args.flag("yes")
+                && !term::confirm("Is the new emergency kit printed or saved?", false)
+                    .map_err(io_err)?
+            {
+                return Err("nothing was changed".to_owned());
+            }
+            api(ctx.client.account().confirm_rotation_kit())?;
+            say!(ctx, "Key rotation finished.");
+            Ok(())
+        }
+        Some(_) => Err(USAGE.to_owned()),
+        None => {
+            if !args.flag("yes")
+                && !term::confirm(
+                    "Rotate the account keys? Every item is re-encrypted, every remaining \
+                     device gets the new keys, and you need a new emergency kit.",
+                    false,
+                )
+                .map_err(io_err)?
+            {
+                return Err("nothing was changed".to_owned());
+            }
+            eprintln!("Rotating needs the master password (not a PIN or passkey).");
+            let pw = password("Master password: ")?;
+            let p = api(ctx
+                .client
+                .account()
+                .rotate_keys(AccessProof::Password(pw.clone())))?;
+            say!(
+                ctx,
+                "Keys rotated: {} of {} items re-encrypted.",
+                p.done,
+                p.total
+            );
+            finish_rotation(ctx, pw, args.value("out"), args.flag("yes"))
+        }
+    }
 }
 
 pub fn recovery_code(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {

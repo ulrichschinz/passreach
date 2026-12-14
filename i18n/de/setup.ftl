@@ -187,3 +187,13 @@ setup-kit-created = Erstellt
 setup-kit-saved = Das Notfallkit liegt jetzt in deinen Downloads. Lege die Datei an einen sicheren Ort.
 setup-kit-keep-first = Drucke das Notfallkit oder speichere es als Datei, bevor du weitermachst.
 
+
+## R-02: Schlüsselrotation
+rotate-title = Schlüsselrotation
+rotate-intro = Ersetze die Schlüssel deines Kontos, etwa nachdem du ein Gerät verloren hast. Alle Einträge werden neu verschlüsselt, deine anderen Geräte erhalten die neuen Schlüssel bei ihrer nächsten Synchronisierung, und du brauchst ein neues Notfallkit.
+rotate-start = Schlüssel rotieren
+rotate-running = { $done } von { $total } Einträgen neu verschlüsselt.
+rotate-kit-new = Deine Schlüssel haben sich geändert, darum brauchst du ein neues Notfallkit. Drucke oder speichere es jetzt. Vernichte danach das alte Kit: Es öffnet dein Konto nicht mehr.
+rotate-kit-confirm = Neues Kit gedruckt oder gespeichert
+rotate-kit-reminder = Der Schlüsselwechsel ist nicht abgeschlossen: Bestätige, dass du das neue Notfallkit gedruckt oder gespeichert hast.
+rotate-done = Schlüsselrotation abgeschlossen.

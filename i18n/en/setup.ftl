@@ -187,3 +187,13 @@ setup-kit-created = Created
 setup-kit-saved = The emergency kit was handed to your downloads. Move the file to a safe place.
 setup-kit-keep-first = Print the emergency kit or save it as a file before you go on.
 
+
+## R-02: key rotation
+rotate-title = Key rotation
+rotate-intro = Replace your account keys, for example after you lost a device. Every item is re-encrypted, your other devices get the new keys at their next sync, and you need a new emergency kit.
+rotate-start = Rotate keys
+rotate-running = Re-encrypted { $done } of { $total } items.
+rotate-kit-new = Your keys have changed, so you need a new emergency kit. Print or save it now. Then destroy the old kit: it no longer opens your account.
+rotate-kit-confirm = New kit printed or saved
+rotate-kit-reminder = The key change is not finished: confirm that you printed or saved the new emergency kit.
+rotate-done = Key rotation finished.

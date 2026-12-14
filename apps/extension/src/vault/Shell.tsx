@@ -60,6 +60,9 @@ export function VaultApp() {
   const [section, setSection] = useState<Section>(() => sectionOf(window.location.hash));
   const [route, setRoute] = useState<Route>(() => routeOf(window.location.hash));
   const [notice, setNotice] = useState<Notice | null>(null);
+  // R-02: an open key rotation is reminded until its new kit is confirmed.
+  const [rotationOpen, setRotationOpen] = useState(false);
+  const isUnlocked = state?.status.lock === "unlocked";
   const inPanel = new URLSearchParams(window.location.search).get("in") === "panel";
 
   useEffect(() => {
@@ -76,6 +79,16 @@ export function VaultApp() {
   useEffect(() => {
     document.title = `${t(TITLES[section])} · PassReach`;
   }, [section]);
+
+  useEffect(() => {
+    if (!isUnlocked) return;
+    request("devices.rotation", {}).then(
+      (r) => {
+        setRotationOpen(r !== null && !r.kitConfirmed);
+      },
+      () => undefined,
+    );
+  }, [isUnlocked, section]);
 
   const noticeId = useRef(0);
   const say: Say = (text, kind = "hint") => {
@@ -169,6 +182,13 @@ export function VaultApp() {
       </header>
       <main class="pr-shell__main">
         {unlocked && thread.kind === "untrusted" ? <UntrustedBanner onHelp={() => { go("diagnosis"); }} /> : null}
+        {unlocked && rotationOpen && section !== "settings" ? (
+          <p class="pr-note" role="status">
+            <a class="pr-link" href="#settings">
+              {t("rotate-kit-reminder")}
+            </a>
+          </p>
+        ) : null}
         {main}
       </main>
       <StatusThread state={thread} notice={notice} banner={false} onOpen={() => { go("diagnosis"); }} />

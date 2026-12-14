@@ -436,3 +436,25 @@ vault-template = Item type
     .ssh-key = SSH key
     .wifi = Wi-Fi
 
+
+# E-04 security log (settings)
+seclog-title = Security log
+seclog-empty = No events yet.
+seclog-more =
+    { $count ->
+        [one] Show one more event
+       *[other] Show { $count } more events
+    }
+seclog-DeviceAdded = Device added
+seclog-DeviceRevoked = Device revoked
+seclog-KeysRotated = Keys rotated
+seclog-PasswordChanged = Master password changed
+seclog-RecoveryCodeCreated = Recovery code created
+seclog-EmergencyKitUsed = Signed in with the emergency kit
+seclog-Exported = Vault exported
+seclog-Reanchored = Server state taken over
+seclog-RecoveryCodeRemoved = Recovery code removed
+seclog-RecoveryCodeUsed = Signed in with the recovery code
+seclog-SecretRevealed = Secret revealed
+seclog-AttachmentOpened = Attachment opened
+seclog-EmergencyKitShown = Emergency kit shown

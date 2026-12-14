@@ -142,9 +142,46 @@ pub enum HeadStatus {
     },
 }
 
+/// One verified chain entry as the security log shows it: what happened,
+/// when (the entry's informational time), signed by which device and, for
+/// device entries, which device it concerns. No secret material.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ChainEvent {
+    /// `seq` of the entry.
+    pub seq: u64,
+    /// The entry type as encoded (`device_add`, `device_revoke`, ...).
+    pub kind: &'static str,
+    /// The entry's time (Unix seconds; informational, set by the signer).
+    pub time: u64,
+    /// The signing device; `None` for `device_add_recovery`.
+    pub signer: Option<Id16>,
+    /// The device added or revoked, for device entries.
+    pub subject: Option<Id16>,
+}
+
+impl ChainEvent {
+    fn of(e: &ChainEntry) -> Self {
+        let subject = match &e.payload {
+            ChainPayload::Genesis(g) => Some(g.device.device_id),
+            ChainPayload::DeviceAdd(c) | ChainPayload::DeviceAddRecovery(c) => Some(c.device_id),
+            ChainPayload::DeviceRevoke(r) => Some(r.device_id),
+            _ => None,
+        };
+        Self {
+            seq: e.seq,
+            kind: e.payload.type_name(),
+            time: e.time,
+            signer: e.signer,
+            subject,
+        }
+    }
+}
+
 /// The state of a verified account chain.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChainState {
+    /// Every verified entry as a [`ChainEvent`], indexed by `seq`.
+    events: Vec<ChainEvent>,
     account_id: Id16,
     genesis_hash: Hash32,
     account_vault_id: Id16,
@@ -236,6 +273,7 @@ impl ChainState {
             },
         );
         Ok(Self {
+            events: alloc::vec![ChainEvent::of(e)],
             account_id: e.account_id,
             genesis_hash: hash,
             account_vault_id: g.account_vault_id,
@@ -446,6 +484,7 @@ impl ChainState {
             }
             self.apply_entry(se, sig)?;
             self.hashes.push(h(se.hash_input()));
+            self.events.push(ChainEvent::of(e));
             prev_in_page = true;
         }
         Ok(())
@@ -636,6 +675,12 @@ impl ChainState {
     #[must_use]
     pub fn entry_hash(&self, seq: u64) -> Option<&Hash32> {
         usize::try_from(seq).ok().and_then(|i| self.hashes.get(i))
+    }
+
+    /// Every verified entry, oldest first, as the security log shows it.
+    #[must_use]
+    pub fn events(&self) -> &[ChainEvent] {
+        &self.events
     }
 
     /// Number of verified entries.

@@ -141,11 +141,39 @@ it cannot be reached).
 `passreach devices revoke <device>`) needs the master password, not a PIN
 or passkey (ADR 0126). It signs a `device_revoke` into the account's chain;
 the server then refuses that device, and it loses access at its next sync
-("This device no longer has access to your vault"). In this version only
-**"it was surely locked"** works: if the device may have been unlocked,
-the keys must be rotated, and the real client cannot rotate yet; it refuses
-and changes nothing. If a recovery code is set up and was ever typed on the
+("This device no longer has access to your vault"). If the device was
+**surely locked**, that is all. If it **may have been unlocked**, the
+account keys are rotated as well (see below), so the device cannot read
+anything written from now on; you then see the logins whose passwords it
+could have read, to change them on their sites. If a recovery code is set up and was ever typed on the
 revoked device, replace it (see [chapter 8](08-security-guide.md#if-a-device-is-lost)).
+
+### Key rotation
+
+A key rotation replaces the account keys: after a lost or stolen device
+that may have been unlocked (it starts with the revocation), or whenever
+you want (extension: **Settings → Security → Key rotation → Rotate keys**;
+CLI: `passreach rotate`). It needs the master password and then:
+
+1. writes new account keys, a new Account Secret Key and the list of
+   devices that stay into the account's chain, in one step on the server;
+2. re-encrypts every item under the new keys on this device;
+3. shows the **new emergency kit**. Print or save it, then destroy the old
+   kit: it no longer opens your account. A recovery code stops working too.
+4. After you confirm that the new kit is printed or saved (**New kit
+   printed or saved**; CLI: answer the question, or later
+   `passreach rotate confirm-kit`), the rotation is finished. Until then
+   the extension reminds you on every vault page, and `passreach status`
+   and `passreach rotate status` say that it is open.
+
+Your other devices that stay get the new keys at their next sync, checked
+against the signed chain, and keep working without new pairing. In this
+version a device must be **unlocked** (or sync while unlocked) to take the
+new keys over: a device that was locked during the whole rotation, such as
+a CLI without a running session, no longer opens with the master password
+afterwards; sign it in again with the new emergency kit (`passreach login`,
+or the extension's sign-in with the kit link). The revoked device is
+refused by the server from the rotation on.
 
 ## Conflicts
 

@@ -44,9 +44,14 @@ Account
                                   pairing link (asks for it if no file)
   devices                         the account's devices (name, platform, last seen)
   devices revoke <device> [--yes] remove a device (name, id or id prefix);
-                                  needs the master password; only for a
-                                  device that was surely locked (no key
-                                  rotation in this build yet)
+                                  needs the master password; a device that
+                                  may have been unlocked gets a key rotation
+                                  (--yes: it was surely locked, no rotation)
+  rotate [--yes] [--out PATH]     rotate the account keys (lost device, or
+                                  on demand): re-encrypts the vault, shows
+                                  the new emergency kit (--out: as a file)
+  rotate status                   whether a key rotation waits for its kit
+  rotate confirm-kit              the new kit is printed or saved: finish
   recovery-code [status]          whether a recovery code is set up
   recovery-code create [--yes]    create (or replace) the recovery code; shown
                                   once; needs the master password
@@ -64,7 +69,8 @@ Account
   lock                            end the session / lock the vault
   status                          account, lock, server trust, sync state
   sync [--watch]                  sync now; --watch follows changes live
-  security-log                    device and account events
+  log [--limit N]                 security log: devices added/revoked, password,
+                                  recovery code, key rotation, kit shown (alias security-log)
   doctor [<server-url>]           check the connection to the server step by step
 
 Items
@@ -159,7 +165,7 @@ Scripting
   --json                          JSON output for ls, search, get, totp, status,
                                   devices, tags, history, duplicate, health,
                                   attach ls, conflicts,
-                                  security-log, recovery-code, doctor, settings, config
+                                  log, recovery-code, doctor, settings, config
                                   (get --json shows hidden values only with --show)
   Exit codes: 0 ok, 1 error, 2 wrong usage, 3 locked / no account / wrong
   password, 4 no or ambiguous match, 5 cancelled
@@ -213,6 +219,7 @@ fn dispatch(ctx: &mut Ctx<'_>, args: &Args) -> R<bool> {
         "recover" => cmd::recover(ctx, args)?,
         "passwd" | "change-password" => cmd::passwd(ctx, args)?,
         "kit" | "emergency-kit" => cmd::kit(ctx, args)?,
+        "rotate" | "rotate-keys" => cmd::rotate(ctx, args)?,
         "unlock" => cmd::unlock(ctx, args)?,
         "lock" => cmd::lock(ctx, args)?,
         "ls" | "list" => cmd::ls(ctx, args)?,
@@ -251,7 +258,7 @@ fn dispatch(ctx: &mut Ctx<'_>, args: &Args) -> R<bool> {
             let dir = backend_options(args)?.data_dir();
             extra::doctor(ctx, args, extra::config_value(&dir, "server"))?;
         }
-        "security-log" => extra::security_log(ctx, args)?,
+        "log" | "security-log" => extra::security_log(ctx, args)?,
         "config" => {
             let dir = backend_options(args)?.data_dir();
             extra::config(ctx.out, &dir, args)?;
@@ -377,6 +384,7 @@ const SHELL_COMMANDS: &[&str] = &[
     "history",
     "import",
     "lock",
+    "log",
     "ls",
     "open",
     "pair",
@@ -385,6 +393,7 @@ const SHELL_COMMANDS: &[&str] = &[
     "recovery-code",
     "restore",
     "rm",
+    "rotate",
     "run",
     "search",
     "security-log",

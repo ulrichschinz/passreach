@@ -436,3 +436,25 @@ vault-template = Art des Eintrags
     .ssh-key = SSH-Schlüssel
     .wifi = WLAN
 
+
+# E-04 security log (settings)
+seclog-title = Sicherheitsprotokoll
+seclog-empty = Noch keine Ereignisse.
+seclog-more =
+    { $count ->
+        [one] Ein weiteres Ereignis zeigen
+       *[other] { $count } weitere Ereignisse zeigen
+    }
+seclog-DeviceAdded = Gerät hinzugefügt
+seclog-DeviceRevoked = Gerät widerrufen
+seclog-KeysRotated = Schlüssel erneuert
+seclog-PasswordChanged = Master-Passwort geändert
+seclog-RecoveryCodeCreated = Wiederherstellungs-Code erstellt
+seclog-EmergencyKitUsed = Mit dem Notfallkit angemeldet
+seclog-Exported = Tresor exportiert
+seclog-Reanchored = Serverstand übernommen
+seclog-RecoveryCodeRemoved = Wiederherstellungs-Code entfernt
+seclog-RecoveryCodeUsed = Mit dem Wiederherstellungs-Code angemeldet
+seclog-SecretRevealed = Geheimen Wert angezeigt
+seclog-AttachmentOpened = Anhang geöffnet
+seclog-EmergencyKitShown = Notfallkit angezeigt

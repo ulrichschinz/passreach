@@ -484,7 +484,8 @@ impl crate::Vault for RealClient {
     }
 
     fn reveal(&self, handle: SecretHandle) -> ApiFuture<'_, SecretString> {
-        ready(self.read_items(|r| {
+        let item_id = handle.item_id.clone();
+        let out = self.read_items(|r| {
             let (_, b) = get_body(r, &handle.item_id)?;
             if b.reprompt.unwrap_or(false) {
                 // Sprint: no "confirm again" window yet.
@@ -514,7 +515,17 @@ impl crate::Vault for RealClient {
                     what: NotFoundKind::Conflict,
                 }),
             }
-        }))
+        });
+        let Ok(value) = out else {
+            return ready(out);
+        };
+        // `04` §3.1 "explicit, audited": the entry is stored before the
+        // value is handed out.
+        self.log_local(crate::SecurityEventKind::SecretRevealed, Some(item_id));
+        Box::pin(async move {
+            self.flush_security_log().await?;
+            Ok(value)
+        })
     }
 
     fn create(&self, draft: ItemDraft) -> ApiFuture<'_, ItemView> {
@@ -671,7 +682,13 @@ impl crate::Vault for RealClient {
     }
 
     fn attachment(&self, id: ItemId, attachment: AttachmentId) -> ApiFuture<'_, SecretBytes> {
-        Box::pin(async move { self.attachment_impl(id, attachment).await })
+        Box::pin(async move {
+            let item = id.clone();
+            let bytes = self.attachment_impl(id, attachment).await?;
+            self.log_local(crate::SecurityEventKind::AttachmentOpened, Some(item));
+            self.flush_security_log().await?;
+            Ok(bytes)
+        })
     }
 
     fn remove_attachment(&self, id: ItemId, attachment: AttachmentId) -> ApiFuture<'_, ()> {

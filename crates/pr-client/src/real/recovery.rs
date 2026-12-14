@@ -213,7 +213,7 @@ impl RealClient {
         proof: AccessProof,
     ) -> ClientResult<EmergencyKit> {
         drop(self.open_with_password(proof).await?);
-        self.with_account(|a| {
+        let kit = self.with_account(|a| {
             let kit = super::Kit {
                 urls: a.urls.clone(),
                 server_id: a.server_id,
@@ -230,7 +230,12 @@ impl RealClient {
                 link: SecretString::from(super::kit_link(&kit)),
                 created_at: now_secs(),
             })
-        })
+        })?;
+        // §9.4: showing the kit is logged; the kit is handed out only once
+        // the entry is stored (fail closed).
+        self.log_local(crate::SecurityEventKind::EmergencyKitShown, None);
+        self.flush_security_log().await?;
+        Ok(kit)
     }
 
     pub(super) fn has_recovery_code_now(&self) -> ClientResult<bool> {
