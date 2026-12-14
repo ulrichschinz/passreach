@@ -11,6 +11,7 @@
 
 mod agent;
 mod args;
+mod autotype;
 mod backend;
 mod cmd;
 mod exec;
@@ -73,6 +74,10 @@ Items
   get <item> [--show]             show fields; secrets only with --show
   totp <item>                     show the current one-time code and seconds left
   copy <item> [--field LABEL]     copy the password (or a field); cleared after 30 s
+  type <item> [--field LABEL] [--enter] [--no-tab] [--delay S] [--yes] [--dry-run]
+                                  type user name, Tab, password (or one field) into
+                                  the window that has the focus after a countdown
+                                  (osascript on macOS, xdotool/wtype on Linux)
   pick [<terms>] [--field LABEL] [--show]
                                   fuzzy-find an item, choose it from a numbered list,
                                   then copy it (or show it with --show)
@@ -207,6 +212,7 @@ fn dispatch(ctx: &mut Ctx<'_>, args: &Args) -> R<bool> {
         "match" | "for" => cmd::match_url(ctx, args)?,
         "get" | "show" => cmd::get(ctx, args)?,
         "copy" | "cp" => cmd::copy(ctx, args)?,
+        "type" => autotype::type_item(ctx, args)?,
         "pick" => extra::pick(ctx, args)?,
         "totp" | "code" => cmd::totp(ctx, args)?,
         "add" => cmd::add(ctx, args)?,
@@ -375,6 +381,7 @@ const SHELL_COMMANDS: &[&str] = &[
     "sync",
     "tags",
     "totp",
+    "type",
     "unarchive",
     "unfav",
     "unlock",
@@ -404,6 +411,7 @@ const ITEM_COMMANDS: &[&str] = &[
     "dup",
     "history",
     "pick",
+    "type",
 ];
 
 /// Tab completion in the shell: commands for the first word, item names
@@ -561,6 +569,14 @@ fn run() -> R<ExitCode> {
                 return Ok(ExitCode::SUCCESS);
             }
         }
+    }
+    // `type` with a CLI session: reveal through the agent, type here.
+    if command == "type"
+        && agent::running(&opts)
+        && let Some(r) = autotype::type_via_agent(&opts, &args, global_args(&args))
+    {
+        r?;
+        return Ok(ExitCode::SUCCESS);
     }
     // CLI session (H-5): read commands go to the running agent.
     if let Some(r) = agent::try_forward(&opts, command, &raw) {

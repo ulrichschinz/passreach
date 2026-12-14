@@ -77,6 +77,10 @@ Items
   get <item> [--show]             show fields; secrets only with --show
   totp <item>                     show the current one-time code and seconds left
   copy <item> [--field LABEL]     copy the password (or a field); cleared after 30 s
+  type <item> [--field LABEL] [--enter] [--no-tab] [--delay S] [--yes] [--dry-run]
+                                  type user name, Tab, password (or one field) into
+                                  the window that has the focus after a countdown
+                                  (osascript on macOS, xdotool/wtype on Linux)
   pick [<terms>] [--field LABEL] [--show]
                                   fuzzy-find an item, choose it from a numbered list,
                                   then copy it (or show it with --show)
@@ -605,6 +609,53 @@ value.
 Clipboard tools: `pbcopy`/`pbpaste` on macOS; on Linux `wl-copy`/`wl-paste`
 when `WAYLAND_DISPLAY` is set, otherwise `xclip`. The value is passed to the
 tool on standard input, never as a command-line argument.
+
+### type
+
+```
+passreach type <item> [--field LABEL] [--enter] [--no-tab] [--delay SECONDS] [--yes] [--dry-run]
+```
+
+Types the login into the window that has the keyboard focus, for desktop
+apps, system dialogs, remote desktops and anything else the browser
+extension cannot fill. By default it types the user name, presses Tab and
+types the password (only the one that exists, if the item has just one).
+`--field LABEL` types one field instead: a field label (case-insensitive) or
+one of the words `username`, `password` and `totp` (the current one-time
+code). `--enter` presses Return at the end, `--no-tab` types only the user
+name (for sign-in forms that ask for one value per page).
+
+Before anything is typed, `type` names what it will type, without values
+(for example `Username (5 characters), Tab, Password (20 characters)`), and
+asks for confirmation. After `y` a countdown runs (`--delay`, 3 seconds by
+default, at most 30); switch to the target window and click into the first
+input during it. `--yes` skips the question (the countdown still runs),
+`--dry-run` only prints the plan and types nothing. Without a terminal to
+answer the question and without `--yes`, nothing is typed. With a CLI
+session (`passreach unlock`) the item is read through the session, so no
+master password is asked; an item with reprompt asks for it again.
+
+Tools: `osascript` (System Events, built into macOS), `xdotool` on X11 and
+`wtype` on Wayland (wlroots compositors such as Sway; GNOME and KDE do not
+offer it). Values go to the tool on standard input, never as a
+command-line argument; the error output of the tool is never shown, as it
+could quote the value.
+
+Limits:
+
+- PassReach cannot see which window has the focus when the countdown ends:
+  whatever window is in front receives the keystrokes, also a chat window.
+  Check before confirming; `--dry-run` shows what would be typed.
+- On macOS the terminal app (Terminal, iTerm2, …) needs the Accessibility
+  permission: System Settings › Privacy & Security › Accessibility.
+  Without it `type` stops with a message that says so.
+- Characters outside ASCII may come out differently, depending on the
+  keyboard layout and the target app. Secure input fields that block
+  synthetic keystrokes (some games, some password prompts with secure
+  input) do not receive anything.
+- Values with a line break, tab or other control character are refused
+  (they would press keys you did not ask for); use `copy` for them.
+- Windows is not supported yet.
 
 ### pick
 

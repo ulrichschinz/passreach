@@ -646,3 +646,40 @@ fn pick_candidates_from_ls_json() {
     assert!(!c.is_empty() && c.iter().all(|(n, _, id)| !n.is_empty() && id.len() == 32));
     assert!(super::pick_candidates("not json").is_err());
 }
+
+#[test]
+fn type_dry_run_plans_username_tab_password_without_values() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    run(
+        &fake,
+        "add Type Test --username alice --generate --length 20",
+    )
+    .unwrap();
+    let out = run(&fake, "type Type Test --dry-run").unwrap();
+    assert!(out.contains("Would type"), "{out}");
+    assert!(
+        out.contains("(5 characters), Tab,") && out.contains("(20 characters)"),
+        "{out}"
+    );
+    assert!(!out.contains("alice"), "values never shown: {out}");
+    let out = run(&fake, "type Type Test --dry-run --enter").unwrap();
+    assert!(out.trim_end().ends_with("Return of “Type Test”."), "{out}");
+    let out = run(&fake, "type Type Test --dry-run --field password").unwrap();
+    assert!(!out.contains("Tab"), "{out}");
+    let out = run(&fake, "type Type Test --dry-run --no-tab").unwrap();
+    assert!(out.contains("(5 characters) of"), "{out}");
+}
+
+#[test]
+fn type_refuses_bad_input_before_typing() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    run(&fake, "add Type Two --username bob --generate").unwrap();
+    assert!(run(&fake, "type").unwrap_err().contains("usage"));
+    let e = run(&fake, "type Type Two --delay 99").unwrap_err();
+    assert!(e.contains("0 to 30"), "{e}");
+    let e = run(&fake, "type Type Two --field Nope --dry-run").unwrap_err();
+    assert!(e.contains("no field"), "{e}");
+    run(&fake, "add Type Note --note --notes hello").unwrap();
+    let e = run(&fake, "type Type Note --dry-run").unwrap_err();
+    assert!(e.contains("neither"), "{e}");
+}

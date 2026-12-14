@@ -399,7 +399,10 @@ pub fn health(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
 
 /// `attach ls|add|get|rm`.
 // Superseded by the cmd.rs version (merge w1); kept until the duplicate is removed.
-#[allow(dead_code)]
+#[allow(
+    dead_code,
+    reason = "superseded by the cmd.rs version after the w1 merge"
+)]
 pub fn attach(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     let usage = "usage: passreach attach ls <item> | add <item> --file PATH [--name N] | get <item> --name N --out PATH | rm <item> --name N";
     args.allow(&[], &["file", "name", "out"])?;
@@ -481,7 +484,10 @@ pub fn attach(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
 /// `emergency-kit [--out PATH]`: the kit again (master password needed).
 /// Printed on the terminal or written to a new 0600 file.
 // Superseded by the cmd.rs version (merge w1); kept until the duplicate is removed.
-#[allow(dead_code)]
+#[allow(
+    dead_code,
+    reason = "superseded by the cmd.rs version after the w1 merge"
+)]
 pub fn emergency_kit(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     args.allow(&[], &["out"])?;
     ensure_unlocked(ctx)?;
@@ -678,7 +684,10 @@ pub fn doctor(ctx: &mut Ctx<'_>, args: &Args, configured: Option<String>) -> R<(
 
 /// `change-password`: asks for the current and the new master password.
 // Superseded by the cmd.rs version (merge w1); kept until the duplicate is removed.
-#[allow(dead_code)]
+#[allow(
+    dead_code,
+    reason = "superseded by the cmd.rs version after the w1 merge"
+)]
 pub fn change_password(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     args.allow(&[], &[])?;
     ensure_unlocked(ctx)?;
@@ -698,7 +707,10 @@ pub fn change_password(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
 
 /// `recovery-code [status] | create | remove`.
 // Superseded by the cmd.rs version (merge w1); kept until the duplicate is removed.
-#[allow(dead_code)]
+#[allow(
+    dead_code,
+    reason = "superseded by the cmd.rs version after the w1 merge"
+)]
 pub fn recovery_code(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     args.allow(&["yes"], &[])?;
     ensure_unlocked(ctx)?;
@@ -1094,6 +1106,10 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("totp", "current one-time code"),
     ("copy", "copy a password or field"),
     ("pick", "fuzzy-find an item and copy it"),
+    (
+        "type",
+        "type user name and password into the focused window",
+    ),
     ("add", "add a login"),
     ("edit", "change an item"),
     ("rm", "move to the trash or delete for good"),

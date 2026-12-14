@@ -80,6 +80,10 @@ Items
   get <item> [--show]             show fields; secrets only with --show
   totp <item>                     show the current one-time code and seconds left
   copy <item> [--field LABEL]     copy the password (or a field); cleared after 30 s
+  type <item> [--field LABEL] [--enter] [--no-tab] [--delay S] [--yes] [--dry-run]
+                                  type user name, Tab, password (or one field) into
+                                  the window that has the focus after a countdown
+                                  (osascript on macOS, xdotool/wtype on Linux)
   pick [<terms>] [--field LABEL] [--show]
                                   fuzzy-find an item, choose it from a numbered list,
                                   then copy it (or show it with --show)
@@ -644,6 +648,59 @@ Werkzeuge für die Zwischenablage: `pbcopy`/`pbpaste` unter macOS; unter Linux
 `wl-copy`/`wl-paste`, wenn `WAYLAND_DISPLAY` gesetzt ist, sonst `xclip`. Der
 Wert geht über die Standardeingabe an das Werkzeug, nie als Argument in der
 Befehlszeile.
+
+### type
+
+```
+passreach type <item> [--field LABEL] [--enter] [--no-tab] [--delay SEKUNDEN] [--yes] [--dry-run]
+```
+
+Tippt die Anmeldung in das Fenster, das den Tastaturfokus hat: für
+Desktop-Apps, Systemdialoge, Remote-Desktops und alles, was die
+Browser-Erweiterung nicht ausfüllen kann. Standardmäßig tippt es den
+Benutzernamen, drückt Tab und tippt das Passwort (nur das vorhandene, wenn
+der Eintrag nur eins davon hat). `--field LABEL` tippt stattdessen ein
+einzelnes Feld: eine Feldbeschriftung (ohne Rücksicht auf Groß- und
+Kleinschreibung) oder eines der Wörter `username`, `password` und `totp`
+(der aktuelle Einmalcode). `--enter` drückt am Ende die Eingabetaste,
+`--no-tab` tippt nur den Benutzernamen (für Anmeldungen, die je Seite einen
+Wert abfragen).
+
+Bevor etwas getippt wird, nennt `type`, was es tippen wird, ohne Werte (zum
+Beispiel `Username (5 Zeichen), Tab, Password (20 Zeichen)`), und fragt nach
+einer Bestätigung. Nach `j` läuft ein Countdown (`--delay`, standardmäßig 3
+Sekunden, höchstens 30); wechsle währenddessen in das Zielfenster und klicke
+in das erste Eingabefeld. `--yes` überspringt die Frage (der Countdown läuft
+trotzdem), `--dry-run` zeigt nur den Plan und tippt nichts. Ohne Terminal
+für die Antwort und ohne `--yes` wird nichts getippt. Läuft eine
+CLI-Sitzung (`passreach unlock`), wird der Eintrag über die Sitzung gelesen;
+das Master-Passwort wird dann nicht abgefragt, außer bei Einträgen mit
+erneuter Abfrage.
+
+Werkzeuge: `osascript` (System Events, in macOS eingebaut), `xdotool` unter
+X11 und `wtype` unter Wayland (wlroots-Compositoren wie Sway; GNOME und KDE
+bieten es nicht). Werte gehen über die Standardeingabe an das Werkzeug, nie
+als Argument in der Befehlszeile; die Fehlerausgabe des Werkzeugs wird nie
+angezeigt, weil sie den Wert zitieren könnte.
+
+Grenzen:
+
+- PassReach sieht nicht, welches Fenster beim Ende des Countdowns den Fokus
+  hat: Das Fenster im Vordergrund bekommt die Tastenanschläge, auch ein
+  Chatfenster. Prüfe das vor dem Bestätigen; `--dry-run` zeigt, was getippt
+  würde.
+- Unter macOS braucht die Terminal-App (Terminal, iTerm2, …) die
+  Berechtigung für Bedienungshilfen: Systemeinstellungen › Datenschutz &
+  Sicherheit › Bedienungshilfen. Ohne sie bricht `type` mit einem Hinweis
+  darauf ab.
+- Zeichen außerhalb von ASCII können je nach Tastaturbelegung und Ziel-App
+  anders ankommen. Geschützte Eingabefelder, die künstliche Tastenanschläge
+  sperren (manche Spiele, manche Passwortabfragen mit „Secure Input“),
+  bekommen nichts.
+- Werte mit Zeilenumbruch, Tab oder anderen Steuerzeichen werden abgelehnt
+  (sie würden Tasten drücken, die du nicht verlangt hast); nimm dafür
+  `copy`.
+- Windows wird noch nicht unterstützt.
 
 ### pick
 

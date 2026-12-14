@@ -77,6 +77,39 @@ pub fn client_err(e: &ClientError) -> String {
     }
 }
 
+fn l10n() -> &'static pr_i18n::Localizer {
+    L10N.get_or_init(|| pr_i18n::Localizer::new(pr_i18n::Locale::En))
+}
+
+/// A CLI user text from the I-01 catalogue.
+pub(crate) fn tr(id: &str) -> String {
+    plain(l10n().format(id, None))
+}
+
+/// Drops Fluent's isolation marks (U+2068, U+2069): terminal output.
+fn plain(s: String) -> String {
+    s.replace(['\u{2068}', '\u{2069}'], "")
+}
+
+/// A CLI user text with arguments.
+pub(crate) fn tr_args(id: &str, args: &pr_i18n::FluentArgs<'_>) -> String {
+    plain(l10n().format(id, Some(args)))
+}
+
+/// A CLI user text with one text argument.
+pub(crate) fn tr_arg(id: &str, name: &str, value: &str) -> String {
+    let mut a = pr_i18n::FluentArgs::new();
+    a.set(name.to_owned(), value.to_owned());
+    tr_args(id, &a)
+}
+
+/// A CLI user text with one number argument.
+pub(crate) fn tr_num(id: &str, name: &str, value: usize) -> String {
+    let mut a = pr_i18n::FluentArgs::new();
+    a.set(name.to_owned(), value);
+    tr_args(id, &a)
+}
+
 /// Waits for an API call and maps its error to a user text.
 pub fn api<T>(f: ApiFuture<'_, T>) -> R<T> {
     block_on(f).map_err(|e| client_err(&e))
@@ -2249,7 +2282,6 @@ fn write_private(path: &std::path::Path, data: &[u8], force: bool) -> R<()> {
     f.write_all(data).map_err(io_err)
 }
 
-
 /// `recovery-code [status] | recovery-code create [--yes] | recovery-code
 /// remove [--yes]` (R-01, ADR 0126: the master password each time).
 /// `passwd`: changes the master password (`08` §5: new password envelope,
@@ -2449,7 +2481,6 @@ pub fn recover(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     );
     Ok(())
 }
-
 
 #[cfg(test)]
 mod typed_import_tests {
