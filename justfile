@@ -199,6 +199,19 @@ wasm-fake:
     # The no-fake check must recognise the fake, or it proves nothing.
     tools/ci/check-no-fake.sh --expect-fake {{ wasm_fake_out }}
 
+# Sprint (C-07): pr-wasm with the real client into target/wasm-pkg-real.
+# DEV ONLY: feature `dev-inproc-kdf` runs Argon2id in the core instance
+# (deviation from ADR 0304/0544) until pr-account takes the KDF from outside.
+wasm-real:
+    cargo build --package pr-wasm --target wasm32-unknown-unknown --release --locked --features dev-inproc-kdf
+    rm -rf target/wasm-pkg-real
+    wasm-bindgen --target web --out-dir target/wasm-pkg-real target/wasm32-unknown-unknown/release/pr_wasm.wasm
+
+# Sprint: Node smoke of `WasmClient.real()` against a running mock
+# (`just mock` prints the base URL and server_id).
+wasm-real-smoke base server_id: wasm-real
+    node crates/pr-wasm/example/real-smoke.mjs target/wasm-pkg-real {{ base }} {{ server_id }}
+
 # Node smoke test of the WASM bindings against the fake (ADR 0575).
 wasm-smoke: wasm-fake
     node crates/pr-wasm/example/smoke.mjs {{ wasm_fake_out }}
