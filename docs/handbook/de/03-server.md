@@ -70,6 +70,14 @@ nicht geprüft); dieser Teil ist veraltet: Der Alpha-Server prüft
 Client-Signaturen (außer mit `--test-control`). Der fehlende TLS-Schutz ist
 der Grund, der weiter gilt.
 
+Unterbefehle für Sicherungen (siehe [Sicherungen](#sicherungen)):
+
+```
+passreachd backup-key --out SCHLÜSSELDATEI
+passreachd backup --data DIR --key SCHLÜSSELDATEI --out DATEI
+passreachd restore --from DATEI --key SCHLÜSSELDATEI --data DIR
+```
+
 ### Exit-Status
 
 | Status | Wann |
@@ -138,9 +146,10 @@ geplant; das Programm `passreach-admin` der Alpha gibt nur seine Version aus.
 
 - Die Alpha bindet sich nur an eine Loopback-Adresse, standardmäßig
   `127.0.0.1:8787`.
-- Es gibt kein TLS. Der Entwurf setzt TLS 1.3 mit hybridem Schlüsseltausch vor
-  den Server und erreicht ihn über ein privates Netz wie Tailscale (geplant,
-  Arbeitspaket O-01; siehe [Roadmap](../../../ROADMAP.md)).
+- `passreachd` selbst hat kein TLS. Damit andere Geräte ihn erreichen, setzt
+  du `tailscale serve` davor (HTTPS durch Tailscale, nur im Tailnet; siehe
+  [Betrieb als Dienst](#betrieb-als-dienst)). Das hybride TLS des Entwurfs
+  ist weiter geplant (siehe [Roadmap](../../../ROADMAP.md)).
 - Weil die Erweiterung einfaches HTTP nur mit `localhost`/`127.0.0.1`
   spricht, müssen Browser, CLI und Server in der Alpha auf demselben Rechner
   laufen.
@@ -196,39 +205,121 @@ passreachd --data ~/passreach/server --seed-key ~/.config/passreachd-seed-key
 
 ## Betrieb als Dienst
 
-PassReach liefert noch keine Dienstdefinition mit. Eine systemd-Unit mit
-Sandbox-Profil, eine Anleitung für `tailscale serve` und Sicherungsskripte
-sind **geplant** (Arbeitspaket O-01 in
-[`docs/05-implementierungsplan.md`](../../05-implementierungsplan.md); siehe
-[Roadmap](../../../ROADMAP.md)). Das Verzeichnis `deploy/` ist noch leer.
+`deploy/systemd/` enthält eine gehärtete Unit für einen Linux-Heimserver
+(`passreachd.service`, Sandbox nach der Härtung in
+[`docs/04`](../../04-systemarchitektur.md) §9.5) und eine tägliche Sicherung
+(`passreachd-backup.service` + `.timer`). `passreachd` bleibt auf Loopback;
+[Tailscale](https://tailscale.com/kb/1312/serve) stellt HTTPS davor, sodass
+nur Geräte in deinem Tailnet ihn erreichen. Diese Dateien sind für diese
+Version geschrieben, liefen aber noch auf keinem echten System: Prüfe nach
+der Installation `systemctl status` und das Journal.
 
-Bis dahin lässt du `passreachd` beim Testen in einem Terminal oder unter
-einem Terminal-Multiplexer laufen. Wenn du eine eigene Unit schreibst, denk
-daran, dass die Alpha nur auf Loopback lauscht und keinem Netz ausgesetzt
-werden darf.
+1. Auf dem Server bauen (`cargo build --release -p pr-server`) und
+   installieren:
+
+   ```sh
+   sudo install -m 0755 target/release/passreachd /usr/local/bin/
+   sudo useradd --system --home-dir /var/lib/passreach --shell /usr/sbin/nologin passreach
+   sudo install -d -m 0700 -o passreach -g passreach /var/backups/passreach
+   sudo install -m 0644 deploy/systemd/passreachd*.service deploy/systemd/passreachd-backup.timer /etc/systemd/system/
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now passreachd.service
+   ```
+
+   Das Datenverzeichnis ist `/var/lib/passreach/data`. Die Ratenlimits sind
+   an (die Unit hat kein `--no-rate-limits`); die Alpha-CLI meldet sich bei
+   jedem Befehl neu an, rechne also mit `RateLimited`, wenn du viele
+   CLI-Befehle in einer Minute ausführst.
+
+2. Eine Einladung erzeugen: Dienst anhalten, einmal als Dienstbenutzer mit
+   `--new-invite` starten, dann den Dienst wieder starten:
+
+   ```sh
+   sudo systemctl stop passreachd
+   sudo -u passreach /usr/local/bin/passreachd --data /var/lib/passreach/data --new-invite   # Strg-C nach dem Link
+   sudo systemctl start passreachd
+   ```
+
+3. Nur im eigenen Tailnet freigeben (das öffnet nichts ins Internet;
+   **kein** `tailscale funnel` verwenden):
+
+   ```sh
+   sudo tailscale serve --bg --https=443 http://127.0.0.1:8787
+   tailscale serve status
+   ```
+
+   Clients verwenden dann `https://<maschine>.<tailnet>.ts.net` als
+   Serveradresse. Der Einladungslink aus Schritt 2 nennt
+   `http://127.0.0.1:8787`; ersetze seinen Teil `u=` durch die
+   Tailnet-Adresse (URL-kodiert). Ob jeder Alpha-Client die HTTPS-Adresse
+   annimmt, wurde in dieser Version nicht getestet.
+
+Firewall: Im LAN muss nichts offen sein; `passreachd` lauscht nur auf
+127.0.0.1, und die Unit verbietet allen anderen IP-Verkehr.
 
 ## Sicherungen
 
-Der ganze Zustand des Servers liegt im Datenverzeichnis. So sicherst du ihn:
+`passreachd` erstellt verschlüsselte Sicherungen, während er läuft
+(ADR 0688).
 
-1. Beende den Server (Strg-C), damit die Datenbank und ihr Write-Ahead-Log
-   zueinander passen.
-2. Kopiere das vollständige Datenverzeichnis, samt den Dateien `-wal` und
-   `-shm`, falls vorhanden:
+1. Einmalig einen Sicherungsschlüssel erzeugen und eine Kopie **außerhalb
+   der Maschine** aufbewahren (Papier, USB-Stick in der Schublade). Ohne den
+   Schlüssel öffnet sich keine Sicherung; wer Schlüssel und Sicherung hat,
+   hat die Serverdaten (Tresorinhalte bleiben Ende-zu-Ende-verschlüsselt,
+   aber der Signaturschlüssel des Servers steckt darin).
 
    ```sh
-   cp -a ~/passreach-test/server ~/passreach-test/server-backup-2026-12-14
+   sudo install -d -m 0700 /etc/passreach
+   sudo passreachd backup-key --out /etc/passreach/backup.key
    ```
 
-3. Starte den Server wieder.
+2. Sichern (jederzeit, der Server läuft weiter). Der Sicherungsdienst
+   bekommt den Schlüssel als systemd-Credential:
 
-Zum Zurückspielen beendest du den Server, ersetzt das Datenverzeichnis durch
-die Kopie und startest ihn wieder.
+   ```sh
+   sudo systemctl start passreachd-backup.service      # jetzt eine Sicherung
+   sudo systemctl enable --now passreachd-backup.timer # täglich um 03:15
+   ls -l /var/backups/passreach
+   ```
 
-Bewahre Sicherungen so sicher auf wie das Datenverzeichnis selbst: Ohne
-Seed-Schlüssel enthalten sie den unverschlüsselten Signaturschlüssel des
-Servers. Mit Seed-Schlüssel sichere die Schlüsseldatei getrennt vom
-Datenverzeichnis.
+   Von Hand: `passreachd backup --data DIR --key SCHLÜSSELDATEI --out DATEI`
+   (als Benutzer, der beides lesen kann). Der Dienst behält 30 Tage in
+   `/var/backups/passreach`. Kopiere die Dateien auch von der Maschine weg
+   (etwa mit `rsync` auf ein NAS); eine Sicherung auf derselben Platte
+   überlebt keinen Plattenausfall. Die Dateien sind verschlüsselt und dürfen
+   daher auf einer weniger vertrauenswürdigen Platte liegen.
+
+3. In ein **leeres** Datenverzeichnis zurückspielen (eine vorhandene
+   Datenbank wird nie überschrieben) und den Server darauf starten:
+
+   ```sh
+   sudo systemctl stop passreachd
+   sudo mv /var/lib/passreach/data /var/lib/passreach/data.old
+   sudo passreachd restore --from /var/backups/passreach/<datei>.prbak \
+       --key /etc/passreach/backup.key --data /var/lib/passreach/data
+   sudo chown -R passreach:passreach /var/lib/passreach/data
+   sudo systemctl start passreachd
+   ```
+
+   `restore` prüft Schlüssel, Datei, Datenbank und dass der Serverschlüssel
+   zur `server_id` in der Datei passt, und gibt diese `server_id` aus.
+   Clients, die an diesen Server gebunden sind, nehmen ihn an, weil die
+   Identität dieselbe ist.
+   **Ein Zurückspielen setzt den Server auf den Stand der Sicherung zurück.**
+   Jede spätere Änderung ist verloren, außer ein Gerät, das sie noch hat,
+   lädt sie erneut hoch; die Alpha-CLI behält keine ungesendeten Änderungen,
+   und Clients warnen nicht vor dem älteren Stand. Nach der Sicherung
+   benutzte Einladungen gelten wieder: widerrufe sie. Spiele die neueste
+   Datei zurück. Mit Seed-Schlüssel gib `backup` und `restore` zusätzlich
+   `--seed-key DATEI` mit.
+
+Probiere ab und zu ein Zurückspielen auf einer anderen Maschine (oder in
+einem anderen Verzeichnis und Port): Eine Sicherung, die du nie
+zurückgespielt hast, ist eine Hoffnung, keine Sicherung.
+
+Mit [Seed-Schlüssel](#der-seed-schlüssel) liegt der Signaturschlüssel auch in der
+Sicherung nur verschlüsselt vor; sichere die Seed-Schlüsseldatei getrennt, sonst
+startet der zurückgespielte Server nicht.
 
 **Was ein Zurückspielen für die Clients bedeutet.** Eine zurückgespielte
 Sicherung ist ein älterer Stand. Der Entwurf lässt Geräte bemerken, dass der
@@ -236,7 +327,6 @@ Server „zurückliegt“, und die fehlenden Änderungen erneut senden
 (`diag-vault-behind` in der Erweiterung). Ob die Alpha-Clients jeden solchen
 Fall beherrschen, wurde nicht getestet; da es keine lokale Kopie des Tresors
 gibt, gehen Änderungen nach der Sicherung verloren, die kein Gerät mehr hat.
-Automatische Sicherungen (Litestream-Vorlage, Skripte) sind geplant.
 
 ## Den Server aktualisieren
 

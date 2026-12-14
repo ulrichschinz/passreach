@@ -55,6 +55,14 @@ command line.
 
 `--port` and `--listen` both set the port; the one given last wins.
 
+Subcommands for backups (see [Backups](#backups)):
+
+```
+passreachd backup-key --out KEYFILE
+passreachd backup --data DIR --key KEYFILE --out FILE
+passreachd restore --from FILE --key KEYFILE --data DIR
+```
+
 Example of a refused address:
 
 ```
@@ -127,9 +135,10 @@ A command to manage invitations (`passreach-admin invite`) is planned; the
 ## Ports and network
 
 - The alpha binds only to a loopback address, by default `127.0.0.1:8787`.
-- There is no TLS. The design puts TLS 1.3 with hybrid key exchange in front
-  of the server and reaches it through a private network such as Tailscale
-  (planned, work package O-01; see the [roadmap](../../../ROADMAP.md)).
+- `passreachd` itself has no TLS. To reach it from other devices, put
+  `tailscale serve` in front of it (HTTPS by Tailscale, tailnet only; see
+  [Running as a service](#running-as-a-service)). The hybrid TLS of the
+  design is still planned (see the [roadmap](../../../ROADMAP.md)).
 - Because the extension only talks plain HTTP to `localhost`/`127.0.0.1`, the
   browser, the CLI and the server must run on the same machine in the alpha.
 
@@ -181,44 +190,120 @@ passreachd --data ~/passreach/server --seed-key ~/.config/passreachd-seed-key
 
 ## Running as a service
 
-PassReach does not ship a service definition yet. A systemd unit with a
-sandbox profile, a guide for `tailscale serve`, and backup scripts are
-**planned** (work package O-01 in [`docs/05-implementierungsplan.md`](../../05-implementierungsplan.md),
-German; see the [roadmap](../../../ROADMAP.md)). The `deploy/` directory is
-still empty.
+`deploy/systemd/` holds a hardened unit for a Linux home server
+(`passreachd.service`, sandboxed after the deployment hardening in
+[`docs/04`](../../04-systemarchitektur.md) §9.5) and a daily backup job
+(`passreachd-backup.service` + `.timer`). `passreachd` stays on loopback;
+[Tailscale](https://tailscale.com/kb/1312/serve) puts HTTPS in front of it,
+so only devices in your tailnet reach it. These files were written for this
+release but not yet run on a real system: check `systemctl status` and the
+journal after installing.
 
-Until then, run `passreachd` in a terminal or under a terminal multiplexer
-while you test. If you write your own unit, keep in mind that the alpha
-listens on loopback only and must not be exposed to a network.
+1. Build on the server (`cargo build --release -p pr-server`) and install:
+
+   ```sh
+   sudo install -m 0755 target/release/passreachd /usr/local/bin/
+   sudo useradd --system --home-dir /var/lib/passreach --shell /usr/sbin/nologin passreach
+   sudo install -d -m 0700 -o passreach -g passreach /var/backups/passreach
+   sudo install -m 0644 deploy/systemd/passreachd*.service deploy/systemd/passreachd-backup.timer /etc/systemd/system/
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now passreachd.service
+   ```
+
+   The data directory is `/var/lib/passreach/data`. Rate limits are on (the
+   unit has no `--no-rate-limits`); the alpha CLI logs in per command, so
+   expect `RateLimited` if you run many CLI commands within a minute.
+
+2. Make an invitation: stop the service, run once as the service user with
+   `--new-invite`, then start the service again:
+
+   ```sh
+   sudo systemctl stop passreachd
+   sudo -u passreach /usr/local/bin/passreachd --data /var/lib/passreach/data --new-invite   # Ctrl-C after the link
+   sudo systemctl start passreachd
+   ```
+
+3. Publish it in your tailnet only (this does not open it to the internet;
+   do **not** use `tailscale funnel`):
+
+   ```sh
+   sudo tailscale serve --bg --https=443 http://127.0.0.1:8787
+   tailscale serve status
+   ```
+
+   Clients then use `https://<machine>.<tailnet>.ts.net` as server address.
+   The invitation link printed in step 2 names `http://127.0.0.1:8787`;
+   replace its `u=` part with the tailnet address (URL-encoded). Whether
+   every alpha client accepts the HTTPS address was not tested in this
+   release.
+
+Firewall: nothing needs to be open on the LAN; `passreachd` listens on
+127.0.0.1 only and the unit denies all other IP traffic.
 
 ## Backups
 
-The whole server state is in the data directory. To back it up:
+`passreachd` makes encrypted backups while it runs (ADR 0688).
 
-1. Stop the server (Ctrl-C), so that the database and its write-ahead log are
-   consistent.
-2. Copy the complete data directory, including the `-wal` and `-shm` files
-   if present:
+1. Once, create a backup key and keep a copy **off the machine** (password
+   manager of last resort, paper, a USB stick in a drawer). Without the key
+   no backup opens; with it, anyone holding a backup file has the server's
+   data (vault contents stay end-to-end encrypted, but the server signing
+   key is in it).
 
    ```sh
-   cp -a ~/passreach-test/server ~/passreach-test/server-backup-2026-12-14
+   sudo install -d -m 0700 /etc/passreach
+   sudo passreachd backup-key --out /etc/passreach/backup.key
    ```
 
-3. Start the server again.
+2. Back up (any time, the server keeps running). The backup job reads the
+   key as a systemd credential:
 
-To restore, stop the server, replace the data directory with the copy and
-start it again.
+   ```sh
+   sudo systemctl start passreachd-backup.service      # one backup now
+   sudo systemctl enable --now passreachd-backup.timer # daily, 03:15
+   ls -l /var/backups/passreach
+   ```
 
-Keep backups as safe as the data directory itself: without a seed key they
-contain the server's unencrypted signing key. With a seed key, back the key
-file up separately from the data directory.
+   By hand: `passreachd backup --data DIR --key KEYFILE --out FILE` (as a
+   user that can read both). The job keeps 30 days in
+   `/var/backups/passreach`. Copy the files off the machine too (for example
+   `rsync` to a NAS); a backup on the same disk does not survive a dead
+   disk. The files are encrypted, so they may sit on a less trusted disk.
+
+3. Restore into an **empty** data directory (it refuses to overwrite an
+   existing database), then start the server on it:
+
+   ```sh
+   sudo systemctl stop passreachd
+   sudo mv /var/lib/passreach/data /var/lib/passreach/data.old
+   sudo passreachd restore --from /var/backups/passreach/<file>.prbak \
+       --key /etc/passreach/backup.key --data /var/lib/passreach/data
+   sudo chown -R passreach:passreach /var/lib/passreach/data
+   sudo systemctl start passreachd
+   ```
+
+   `restore` checks the key, the file, the database and that the server key
+   matches the `server_id` in the file; it prints that `server_id`. Clients
+   pinned to this server accept it because the identity is the same.
+   **A restore brings the server back to the time of the backup.** Every
+   change made after that is lost unless a device that still holds it
+   uploads it again; the alpha CLI keeps no unsent changes, and clients do
+   not warn about the older state. Invitations used after the backup are
+   valid again: revoke them. Restore the newest file. With a seed key, pass
+   `--seed-key FILE` to `backup` and `restore`.
+
+Test a restore now and then on another machine (or another directory and
+port): a backup you never restored is a hope, not a backup.
+
+With a [seed key](#the-seed-key) the signing key is wrapped in the backup as
+well; keep the seed key file backed up separately, or the restored server will
+not start.
 
 **What a restore means for clients.** A restored backup is an older state.
 The design lets devices notice that the server is "behind" and send the
 changes it is missing again (`diag-vault-behind` in the extension). Whether
 the alpha clients handle every such case was not tested; with no local vault
 copy, changes made after the backup that no device still holds are lost.
-Automated backups (Litestream template, scripts) are planned.
 
 ## Upgrading
 

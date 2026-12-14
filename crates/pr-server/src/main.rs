@@ -23,6 +23,7 @@
 
 #![forbid(unsafe_code)]
 
+mod backup;
 mod seedwrap;
 mod store;
 mod verify;
@@ -310,8 +311,67 @@ fn invite_link(base_url: &str, server_id: &[u8; 32], token: &[u8; 32]) -> String
     )
 }
 
+/// `backup-key`, `backup` and `restore` (ADR 0688).
+fn ops(cmd: &str, args: &[String]) -> Result<(), String> {
+    let mut opts = std::collections::BTreeMap::new();
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--data" | "--key" | "--out" | "--from" | "--seed-key" => {
+                let v = it.next().ok_or_else(|| format!("{a} needs a value"))?;
+                opts.insert(a.clone(), PathBuf::from(v));
+            }
+            other => return Err(format!("unknown argument {other}\n{OPS_USAGE}")),
+        }
+    }
+    let need = |k: &str| {
+        opts.get(k)
+            .cloned()
+            .ok_or_else(|| format!("{cmd}: {k} is required\n{OPS_USAGE}"))
+    };
+    let seed_key = seedwrap::key_path(opts.get("--seed-key").cloned())
+        .map(|p| seedwrap::read_key(&p))
+        .transpose()?;
+    match cmd {
+        "backup-key" => {
+            let out = need("--out")?;
+            backup::keygen(&out)?;
+            println!("backup key written to {}", out.display());
+            println!("keep a copy OFF this machine: without it no backup opens");
+        }
+        "backup" => {
+            let key = backup::read_key(&need("--key")?)?;
+            let out = need("--out")?;
+            let id = backup::backup(&need("--data")?, &key, &out, seed_key.as_ref())?;
+            println!("backup     {}", out.display());
+            println!("server_id  {}", hex(&id));
+        }
+        _ => {
+            let key = backup::read_key(&need("--key")?)?;
+            let data = need("--data")?;
+            let id = backup::restore(&need("--from")?, &key, &data, seed_key.as_ref())?;
+            println!("restored   {}", data.display());
+            println!("server_id  {}", hex(&id));
+        }
+    }
+    Ok(())
+}
+
+const OPS_USAGE: &str = "usage: passreachd backup-key --out KEYFILE\n       \
+                         passreachd backup --data DIR --key KEYFILE --out FILE [--seed-key FILE]\n       \
+                         passreachd restore --from FILE --key KEYFILE --data DIR [--seed-key FILE]";
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(cmd @ ("backup-key" | "backup" | "restore")) = args.first().map(String::as_str) {
+        return match ops(cmd, args.get(1..).unwrap_or_default()) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("passreachd {cmd}: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     let args = match parse_args(&args) {
         Ok(a) => a,
         Err(msg) => {
