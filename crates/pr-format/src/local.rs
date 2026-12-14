@@ -34,6 +34,29 @@ closed_array! {
 }
 
 closed_array! {
+    /// AAD of an encrypted PassReach export `ExportFile` (SCR-09, ADR 0685).
+    pub struct ExportHeader: "export" {
+        /// Argon2id parameters of the export password.
+        pub kdf: KdfParams,
+        /// Argon2id salt.
+        pub salt: Hash32,
+    }
+}
+
+closed_array! {
+    /// Encrypted PassReach export PRX1 (SCR-09): the payload sealed under
+    /// `HKDF(Argon2id(export password), "passreach/v1/export")`.
+    pub struct ExportFile: "export" {
+        /// Argon2id parameters of the export password.
+        pub kdf: KdfParams,
+        /// Argon2id salt.
+        pub salt: Hash32,
+        /// `aead_seal(K_export, aad = ExportHeader, payload)`.
+        pub sealed: SealedLocal,
+    }
+}
+
+closed_array! {
     /// A locally sealed blob.
     pub struct LocalSealed: "local-sealed" {
         /// Account.

@@ -117,6 +117,8 @@ wire! {
     // 50-local
     LocalSealedHeader => MSG,
     LocalSealed => MAX_LOCAL_SEALED_BYTES,
+    ExportHeader => MSG,
+    ExportFile => MAX_LOCAL_SEALED_BYTES,
     DeviceKeys => MSG,
     PinSlotHeader => MSG,
     PinSlot => MSG,

@@ -1008,6 +1008,18 @@ add("LocalSealed", "local", [("device-keys", "device keys sealed under the URK",
     ("unknown-purpose", "purpose is not registered", "cddl", put(LS, [3], "cache")),
     ("sealed-is-bytes", "sealed is a bare byte string", "cddl", put(LS, [4], b"\x00" * 64)),
 ], provisional=PROV_LOCAL)
+# Encrypted PassReach export PRX1 (SCR-09, ADR 0685).
+EXPORT_KDF = ["argon2id-v13", 262144, 3, 1]
+EXPORT_HEADER = [0, "export", EXPORT_KDF, R("export-salt", 32)]
+EXPORT_FILE = EXPORT_HEADER + [aead("export", 4096 + 16)]
+add("ExportHeader", "local", [("basic", "AAD of an encrypted export", EXPORT_HEADER)], [
+    ("weak-kdf", "m below 64 MiB", "cddl", put(EXPORT_HEADER, [2, 1], 32768)),
+    ("short-salt", "salt is 16 bytes", "cddl", put(EXPORT_HEADER, [3], bytes(16))),
+])
+add("ExportFile", "local", [("basic", "one 4096-byte padded payload", EXPORT_FILE)], [
+    ("sealed-is-bytes", "sealed is a bare byte string", "cddl", put(EXPORT_FILE, [4], b"\x00" * 64)),
+    ("too-many-iterations", "t above 16", "cddl", put(EXPORT_FILE, [2, 2], 17)),
+])
 DEVICE_KEYS = [0, "device-keys", DID, P("key", "dk-sig-priv", 80), P("key", "dk-kem-priv", 32)]
 add("DeviceKeys", "local", [("basic", "seeds of DK_sig and DK_kem", DEVICE_KEYS)], [
     ("short-kem-seed", "DK_kem seed has the wrong length", "cddl", put(DEVICE_KEYS, [4], bytes(64))),

@@ -6,7 +6,7 @@
 //! 1. `decode(encode(x)) == x` for generated values of every family
 //!    (common, account, vault, item, pairing, local, sharing, api);
 //! 2. `encode(decode(b)) == b` for every byte string a decoder accepts:
-//!    mutated encodings of generated values, mutated spec vectors of all 131
+//!    mutated encodings of generated values, mutated spec vectors of all 133
 //!    structures, arbitrary CBOR and random bytes;
 //! 3. arbitrary profile-valid CBOR survives as an unknown `ItemBody` value
 //!    through decode → modify → encode, byte for byte;

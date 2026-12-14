@@ -17,6 +17,21 @@ LocalSealed = [
   sealed: [commit: hash32, nonce: nonce24, ct: bstr .size (16..67108880)],
 ]
 
+; Encrypted PassReach export PRX1 (SCR-09, ADR 0685). A file, never sent to
+; the server. K_export = HKDF(Argon2id(export password, salt, kdf), salt = "",
+; info "passreach/v1/export" || encoding of ExportHeader, 32). The plaintext is
+; UTF-8 JSON (format "passreach-export", version 1) padded with spaces to a
+; multiple of 4096 bytes.
+; AAD = encoding of this header.
+ExportHeader = [suite, "export", kdf: KdfParams, salt: hash32]
+
+ExportFile = [
+  suite, "export",
+  kdf: KdfParams,
+  salt: hash32,
+  sealed: [commit: hash32, nonce: nonce24, ct: bstr .size (16..67108880)],
+]
+
 ; Plaintext for purpose "device-keys" (sealed under HKDF(URK, "passreach/v1/device-keys")).
 DeviceKeys = [suite, "device-keys", device-id, dk_sig_priv: sig-priv, dk_kem_priv: kem-priv]
 

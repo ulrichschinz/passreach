@@ -90,6 +90,8 @@ pub const SESSION: &[&str] = &[
     "ServerResponseSigInput",
     "LocalSealedHeader",
     "LocalSealed",
+    "ExportHeader",
+    "ExportFile",
     "DeviceKeys",
     "PinSlotHeader",
     "PinSlot",

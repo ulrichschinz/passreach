@@ -1235,7 +1235,7 @@ pub(crate) fn import_export_items(
 fn import_passreach(ctx: &mut Ctx<'_>, path: &str) -> R<()> {
     let bytes = std::fs::read(path).map_err(io_err)?;
     // Header check before asking for anything.
-    pr_import::passreach::parse_header(&bytes).map_err(|e| e.to_string())?;
+    pr_import::passreach::parse_file(&bytes).map_err(|e| e.to_string())?;
     let pw = password("Export password: ")?;
     let items =
         pr_import::passreach::open(&bytes, pw.expose().as_bytes()).map_err(|e| e.to_string())?;

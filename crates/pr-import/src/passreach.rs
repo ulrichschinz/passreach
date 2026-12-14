@@ -4,9 +4,9 @@
 //! Encrypted PassReach export **PRX1** (ADR 0685, SCR-09).
 //!
 //! ```text
-//! file   = header ‖ commit (32) ‖ nonce (24) ‖ ct
-//! header = CBOR ExportHeader [0, "export", "PRX1", m_kib, t, p, salt: bstr .size 32]
-//! a      = Argon2id(password, salt, m_kib, t, p)                 (KdfParams bounds)
+//! file   = ExportFile   [0, "export", kdf: KdfParams, salt, [commit, nonce, ct]]
+//! header = ExportHeader [0, "export", kdf: KdfParams, salt]     (spec/cddl/50-local.cddl)
+//! a      = Argon2id(password, salt, kdf)                          (KdfParams bounds)
 //! K      = HKDF-SHA-512(ikm = a, salt = "", info = "passreach/v1/export" ‖ header, 32)
 //! ct     = aead_seal(K, aad = header, payload)                  (protocol §3.2)
 //! ```
@@ -18,16 +18,13 @@
 //! KDF parameters outside [`KdfParams`] bounds are refused before Argon2id
 //! runs, so a crafted file cannot make the importer allocate gigabytes.
 
-use pr_crypto::{COMMIT_LEN, KdfParams, NONCE_LEN, SymmetricKey, labels};
+use pr_crypto::{KdfParams, SymmetricKey, labels};
+use pr_format::Wire as _;
 use serde_json::{Map, Value, json};
 use zeroize::Zeroizing;
 
 use crate::ImportError;
 
-/// Magic text inside the header.
-pub const MAGIC: &str = "PRX1";
-/// AAD struct type of the header (`AAD_STRUCT_TYPES`).
-pub const STRUCT_TYPE: &str = "export";
 /// Payload format name.
 pub const FORMAT: &str = "passreach-export";
 /// Payload padding block.
@@ -93,79 +90,40 @@ pub struct ExportItem {
     pub password_history: Vec<Zeroizing<String>>,
 }
 
-fn put_uint(out: &mut Vec<u8>, n: u32) {
-    // Shortest-form CBOR unsigned integer (major type 0).
-    match n {
-        0..=23 => out.push(n as u8),
-        24..=0xff => out.extend_from_slice(&[0x18, n as u8]),
-        0x100..=0xffff => {
-            out.push(0x19);
-            out.extend_from_slice(&(n as u16).to_be_bytes());
-        }
-        _ => {
-            out.push(0x1a);
-            out.extend_from_slice(&n.to_be_bytes());
-        }
+fn wire_kdf(params: &KdfParams) -> pr_format::KdfParams {
+    pr_format::KdfParams {
+        m_kib: u64::from(params.m_kib()),
+        t: u64::from(params.t()),
     }
 }
 
-/// Deterministic CBOR of `ExportHeader`.
-#[must_use]
-pub fn encode_header(params: &KdfParams, salt: &[u8; 32]) -> Vec<u8> {
-    let mut h = vec![0x87, 0x00, 0x66];
-    h.extend_from_slice(STRUCT_TYPE.as_bytes());
-    h.push(0x64);
-    h.extend_from_slice(MAGIC.as_bytes());
-    put_uint(&mut h, params.m_kib());
-    put_uint(&mut h, params.t());
-    put_uint(&mut h, params.p());
-    h.extend_from_slice(&[0x58, 0x20]);
-    h.extend_from_slice(salt);
-    h
-}
-
-fn take_uint(b: &[u8]) -> Option<(u32, &[u8])> {
-    let (&head, rest) = b.split_first()?;
-    match head {
-        0..=23 => Some((u32::from(head), rest)),
-        0x18 => rest.split_first().map(|(&v, r)| (u32::from(v), r)),
-        0x19 => {
-            let (v, r) = rest.split_first_chunk::<2>()?;
-            Some((u32::from(u16::from_be_bytes(*v)), r))
-        }
-        0x1a => {
-            let (v, r) = rest.split_first_chunk::<4>()?;
-            Some((u32::from_be_bytes(*v), r))
-        }
-        _ => None,
-    }
-}
-
-/// Parses the header: `(params, salt, header length)`. Accepts only the
-/// deterministic encoding (re-encoded and compared byte for byte).
+/// Deterministic CBOR of `ExportHeader` (`spec/cddl/50-local.cddl`), the AAD.
 ///
 /// # Errors
-/// [`ImportError::Format`] if this is not a PRX1 file,
-/// [`ImportError::KdfParams`] if the parameters are out of bounds.
-pub fn parse_header(file: &[u8]) -> Result<(KdfParams, [u8; 32], usize), ImportError> {
-    let not = || ImportError::Format("not a PassReach export (PRX1)".to_owned());
-    let mut prefix = vec![0x87, 0x00, 0x66];
-    prefix.extend_from_slice(STRUCT_TYPE.as_bytes());
-    prefix.push(0x64);
-    prefix.extend_from_slice(MAGIC.as_bytes());
-    let rest = file.strip_prefix(prefix.as_slice()).ok_or_else(not)?;
-    let (m, rest) = take_uint(rest).ok_or_else(not)?;
-    let (t, rest) = take_uint(rest).ok_or_else(not)?;
-    let (p, rest) = take_uint(rest).ok_or_else(not)?;
-    let rest = rest.strip_prefix(&[0x58, 0x20][..]).ok_or_else(not)?;
-    let (salt, _) = rest.split_first_chunk::<32>().ok_or_else(not)?;
-    let params = KdfParams::new(m, t, p)
-        .map_err(|_| ImportError::KdfParams(format!("m = {m} KiB, t = {t}, p = {p}")))?;
-    let header = encode_header(&params, salt);
-    if !file.starts_with(&header) {
-        return Err(not());
+/// [`ImportError::Format`] if the encoder refuses the values.
+pub fn encode_header(params: &KdfParams, salt: &[u8; 32]) -> Result<Vec<u8>, ImportError> {
+    pr_format::ExportHeader {
+        kdf: wire_kdf(params),
+        salt: *salt,
     }
-    Ok((params, *salt, header.len()))
+    .encode()
+    .map_err(|e| ImportError::Format(format!("export header: {e:?}")))
+}
+
+/// Strict decode of a PRX1 file (`ExportFile`) and its KDF parameters.
+///
+/// # Errors
+/// [`ImportError::Format`] if this is not a PRX1 file (the KDF bounds are
+/// part of the schema, so out-of-range parameters land here too, before
+/// Argon2id runs); [`ImportError::KdfParams`] if pr-crypto refuses them.
+pub fn parse_file(file: &[u8]) -> Result<(pr_format::ExportFile, KdfParams), ImportError> {
+    let f = pr_format::ExportFile::decode(file)
+        .map_err(|e| ImportError::Format(format!("not a PassReach export (PRX1): {e:?}")))?;
+    let m = u32::try_from(f.kdf.m_kib).map_err(|_| ImportError::KdfParams("m".to_owned()))?;
+    let t = u32::try_from(f.kdf.t).map_err(|_| ImportError::KdfParams("t".to_owned()))?;
+    let params = KdfParams::new(m, t, KdfParams::P)
+        .map_err(|_| ImportError::KdfParams(format!("m = {m} KiB, t = {t}")))?;
+    Ok((f, params))
 }
 
 fn derive_key(
@@ -329,7 +287,8 @@ pub fn decode_payload(bytes: &[u8]) -> Result<Vec<ExportItem>, ImportError> {
     arr(o, "items")?.iter().map(item_from).collect()
 }
 
-/// Seals `items` with `password` (caller passes `UTF-8(NFKC(password))`).
+/// Seals `items` with `password` (caller passes `UTF-8(NFKC(password))`)
+/// into an `ExportFile`.
 ///
 /// # Errors
 /// [`ImportError::Format`] if randomness, KDF or sealing fail.
@@ -341,41 +300,49 @@ pub fn seal(
     let mut salt = [0u8; 32];
     pr_crypto::random_bytes(&mut salt)
         .map_err(|e| ImportError::Format(format!("randomness: {e:?}")))?;
-    let header = encode_header(params, &salt);
+    let header = encode_header(params, &salt)?;
     let key = derive_key(password, params, &salt, &header)?;
     let payload = encode_payload(items)?;
     let sealed = pr_crypto::aead_seal(&key, &header, &payload)
         .map_err(|e| ImportError::Format(format!("sealing failed: {e:?}")))?;
-    let mut out = header;
-    out.extend_from_slice(&sealed.commit);
-    out.extend_from_slice(&sealed.nonce);
-    out.extend_from_slice(&sealed.ct);
-    Ok(out)
+    pr_format::ExportFile {
+        kdf: wire_kdf(params),
+        salt,
+        sealed: pr_format::SealedLocal {
+            commit: sealed.commit,
+            nonce: sealed.nonce,
+            ct: sealed.ct,
+        },
+    }
+    .encode()
+    .map_err(|e| ImportError::Format(format!("export file: {e:?}")))
 }
 
-/// Whether `file` starts like a PRX1 export.
+/// Whether `file` is a well-formed PRX1 export.
 #[must_use]
 pub fn is_prx1(file: &[u8]) -> bool {
-    parse_header(file).is_ok()
+    parse_file(file).is_ok()
 }
 
-/// Opens a PRX1 file. Fails closed: wrong password and every change to the
-/// file give [`ImportError::WrongPasswordOrTampered`].
+/// Opens a PRX1 file. Fails closed: a wrong password and every change to the
+/// sealed part or the header values give
+/// [`ImportError::WrongPasswordOrTampered`].
 ///
 /// # Errors
 /// As described; [`ImportError::Format`] / [`ImportError::KdfParams`] for a
-/// file that is not PRX1 at all.
+/// file that is not a well-formed PRX1 export.
 pub fn open(file: &[u8], password: &[u8]) -> Result<Vec<ExportItem>, ImportError> {
-    let (params, salt, hlen) = parse_header(file)?;
-    let (header, rest) = file.split_at(hlen);
-    if rest.len() < COMMIT_LEN + NONCE_LEN {
-        return Err(ImportError::WrongPasswordOrTampered);
-    }
-    let (commit, rest) = rest.split_at(COMMIT_LEN);
-    let (nonce, ct) = rest.split_at(NONCE_LEN);
-    let key = derive_key(password, &params, &salt, header)?;
-    let plain = pr_crypto::aead_open(&key, header, commit, nonce, ct)
-        .map_err(|_| ImportError::WrongPasswordOrTampered)?;
+    let (f, params) = parse_file(file)?;
+    let header = encode_header(&params, &f.salt)?;
+    let key = derive_key(password, &params, &f.salt, &header)?;
+    let plain = pr_crypto::aead_open(
+        &key,
+        &header,
+        &f.sealed.commit,
+        &f.sealed.nonce,
+        &f.sealed.ct,
+    )
+    .map_err(|_| ImportError::WrongPasswordOrTampered)?;
     decode_payload(plain.expose())
 }
 
@@ -445,19 +412,19 @@ mod tests {
             open(&file, b"export pW"),
             Err(ImportError::WrongPasswordOrTampered)
         );
-        let hlen = parse_header(&file).unwrap().2;
-        // Salt byte (inside the header): key changes, AAD changes.
-        let mut t = file.clone();
-        t[hlen - 1] ^= 1;
-        assert_eq!(
-            open(&t, b"export pw"),
-            Err(ImportError::WrongPasswordOrTampered)
-        );
-        // Commit, nonce, ciphertext and tag bytes.
+        // ExportFile = 85 00 66 "export" | kdf (1 + 13 + 5 + 1 + 1 = 21 bytes)
+        // | 58 20 salt | 83 58 20 commit 58 18 nonce 5a len ct.
+        let salt_at = 1 + 1 + 7 + 21 + 2;
+        let commit_at = salt_at + 32 + 1 + 2;
+        let nonce_at = commit_at + 32 + 2;
+        assert_eq!(&file[salt_at - 2..salt_at], &[0x58, 0x20]);
+        assert_eq!(&file[nonce_at - 2..nonce_at], &[0x58, 0x18]);
         for pos in [
-            hlen,
-            hlen + COMMIT_LEN,
-            hlen + COMMIT_LEN + NONCE_LEN,
+            salt_at,
+            salt_at + 31,
+            commit_at,
+            nonce_at,
+            nonce_at + 30,
             file.len() - 1,
         ] {
             let mut t = file.clone();
@@ -468,46 +435,53 @@ mod tests {
                 "{pos}"
             );
         }
-        // Truncation.
+        // t = 3 -> 4 (still in bounds): different key and AAD.
+        let t_at = salt_at - 2 - 2;
+        assert_eq!(file[t_at], 0x03);
+        let mut t = file.clone();
+        t[t_at] = 0x04;
         assert_eq!(
+            open(&t, b"export pw"),
+            Err(ImportError::WrongPasswordOrTampered)
+        );
+        // Truncation and trailing bytes are not PRX1 at all.
+        assert!(matches!(
             open(&file[..file.len() - 1], b"export pw"),
-            Err(ImportError::WrongPasswordOrTampered)
-        );
-        assert_eq!(
-            open(&file[..hlen + 10], b"export pw"),
-            Err(ImportError::WrongPasswordOrTampered)
-        );
+            Err(ImportError::Format(_))
+        ));
+        let mut longer = file.clone();
+        longer.push(0);
+        assert!(matches!(
+            open(&longer, b"export pw"),
+            Err(ImportError::Format(_))
+        ));
     }
 
     #[test]
     fn header_is_strict() {
-        let salt = [9u8; 32];
-        let h = encode_header(&KdfParams::DEFAULT, &salt);
-        let (p, s2, n) = parse_header(&h).unwrap();
-        assert_eq!((p, s2, n), (KdfParams::DEFAULT, salt, h.len()));
-        // Not PRX1.
+        let file = seal(&[], b"pw", &KdfParams::PIN).unwrap();
+        let (f, p) = parse_file(&file).unwrap();
+        assert_eq!(p, KdfParams::PIN);
+        assert_eq!(
+            encode_header(&p, &f.salt).unwrap(),
+            [&[0x84u8, 0x00, 0x66][..], b"export", &file[9..9 + 21 + 34]].concat()
+        );
         assert!(matches!(
-            parse_header(b"{\"encrypted\":true}"),
+            parse_file(b"{\"encrypted\":true}"),
             Err(ImportError::Format(_))
         ));
-        // Non-shortest t (0x18 0x03 instead of 0x03).
-        let mut long = h.clone();
-        let tpos = 3 + 6 + 1 + 4 + 5; // after m (0x1a + 4 bytes)
-        assert_eq!(long[tpos], 0x03);
-        long.splice(tpos..=tpos, [0x18, 0x03]);
-        assert!(matches!(parse_header(&long), Err(ImportError::Format(_))));
-        // KDF bounds: m = 1 GiB refused before Argon2id.
-        let mut big = h;
-        big[3 + 6 + 1 + 4 + 1..3 + 6 + 1 + 4 + 5].copy_from_slice(&(1u32 << 20).to_be_bytes());
-        assert!(matches!(parse_header(&big), Err(ImportError::KdfParams(_))));
+        // m = 1 GiB: refused by the schema before Argon2id.
+        let m_at = 9 + 1 + 13 + 1;
+        assert_eq!(file[m_at - 1], 0x1a);
+        let mut big = file.clone();
+        big[m_at..m_at + 4].copy_from_slice(&(1u32 << 20).to_be_bytes());
+        assert!(matches!(parse_file(&big), Err(ImportError::Format(_))));
     }
 
     #[test]
     fn aad_is_registered() {
-        assert!(pr_crypto::aad_has_registered_prefix(&encode_header(
-            &KdfParams::PIN,
-            &[0; 32]
-        )));
+        let h = encode_header(&KdfParams::PIN, &[0; 32]).unwrap();
+        assert!(pr_crypto::aad_has_registered_prefix(&h));
     }
 
     #[test]
