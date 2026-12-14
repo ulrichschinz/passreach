@@ -298,7 +298,7 @@ fn close_now() -> Response {
 pub struct MockServer {
     addr: SocketAddr,
     shared: App,
-    stop: Option<oneshot::Sender<()>>,
+    stop: Option<oneshot::Sender<bool>>,
     task: Option<JoinHandle<()>>,
 }
 
@@ -434,29 +434,64 @@ impl MockServer {
 
     /// Stops the server and waits for the accept loop to end.
     pub async fn stop(mut self) {
-        self.shutdown().await;
+        self.shutdown(false).await;
     }
 
-    async fn shutdown(&mut self) {
+    /// Stops accepting connections, lets in-flight requests finish for at
+    /// most [`SHUTDOWN_GRACE`], closes idle keep-alive connections and then
+    /// waits for the accept loop to end (graceful shutdown for the daemon).
+    /// Every state change is persisted inside its request, so a request that
+    /// finishes within the grace period is durable.
+    pub async fn stop_gracefully(mut self) {
+        self.shutdown(true).await;
+    }
+
+    async fn shutdown(&mut self, drain: bool) {
         if let Some(tx) = self.stop.take() {
-            let _ = tx.send(());
+            let _ = tx.send(drain);
         }
         if let Some(task) = self.task.take() {
             let _ = task.await;
         }
     }
 
-    /// Serves until Ctrl-C (for the binary).
-    pub async fn run_until_ctrl_c(mut self) {
-        let _ = tokio::signal::ctrl_c().await;
-        self.shutdown().await;
+    /// Serves until Ctrl-C (for the binary). Same as [`Self::run_until_signal`].
+    pub async fn run_until_ctrl_c(self) {
+        self.run_until_signal().await;
     }
+
+    /// Serves until Ctrl-C (SIGINT) or, on Unix, SIGTERM (what systemd and
+    /// launchd send), then shuts down gracefully ([`Self::stop_gracefully`]).
+    pub async fn run_until_signal(self) {
+        shutdown_signal().await;
+        self.stop_gracefully().await;
+    }
+}
+
+/// How long a graceful shutdown waits for in-flight requests (event streams
+/// are long-lived and are cut after this).
+pub const SHUTDOWN_GRACE: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Resolves on SIGINT or (Unix) SIGTERM.
+async fn shutdown_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        if let Ok(mut term) = signal(SignalKind::terminate()) {
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {}
+                _ = term.recv() => {}
+            }
+            return;
+        }
+    }
+    let _ = tokio::signal::ctrl_c().await;
 }
 
 impl Drop for MockServer {
     fn drop(&mut self) {
         if let Some(tx) = self.stop.take() {
-            let _ = tx.send(());
+            let _ = tx.send(false);
         }
         if let Some(task) = self.task.take() {
             task.abort();
@@ -496,12 +531,13 @@ async fn accept_loop(
     listener: TcpListener,
     router: Router,
     app: App,
-    mut stop: oneshot::Receiver<()>,
+    mut stop: oneshot::Receiver<bool>,
 ) {
     let mut conns = tokio::task::JoinSet::new();
-    loop {
+    let (drain_tx, drain_rx) = tokio::sync::watch::channel(false);
+    let drain = loop {
         tokio::select! {
-            _ = &mut stop => break,
+            d = &mut stop => break d.unwrap_or(false),
             accepted = listener.accept() => {
                 let Ok((stream, peer)) = accepted else { continue };
                 let svc = TowerToHyperService::new(router.clone());
@@ -533,13 +569,30 @@ async fn accept_loop(
                         Ok(resp)
                     }
                 });
+                let mut drain_rx = drain_rx.clone();
                 conns.spawn(async move {
-                    let _ = hyper::server::conn::http1::Builder::new()
-                        .serve_connection(TokioIo::new(stream), service)
-                        .await;
+                    let conn = hyper::server::conn::http1::Builder::new()
+                        .serve_connection(TokioIo::new(stream), service);
+                    tokio::pin!(conn);
+                    tokio::select! {
+                        _ = conn.as_mut() => {}
+                        _ = drain_rx.changed() => {
+                            // Finish the request in flight, then close.
+                            conn.as_mut().graceful_shutdown();
+                            let _ = conn.await;
+                        }
+                    }
                 });
             }
         }
+    };
+    drop(listener);
+    if drain && !conns.is_empty() {
+        let _ = drain_tx.send(true);
+        let _ = tokio::time::timeout(SHUTDOWN_GRACE, async {
+            while conns.join_next().await.is_some() {}
+        })
+        .await;
     }
     conns.abort_all();
 }
@@ -2388,5 +2441,31 @@ mod tests {
         .await
         .expect("allowed explicitly");
         server.stop().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn graceful_stop_closes_idle_connections_and_the_listener() {
+        use std::io::{Read, Write};
+        let server = MockServer::start(Config::default()).await.expect("start");
+        let addr = server.addr();
+        // One keep-alive connection that already finished a request (idle).
+        let mut idle = std::net::TcpStream::connect(addr).expect("connect");
+        idle.set_read_timeout(Some(std::time::Duration::from_secs(10)))
+            .expect("timeout");
+        idle.write_all(b"GET /v1/health HTTP/1.1\r\nHost: x\r\n\r\n")
+            .expect("write");
+        let mut buf = [0u8; 2048];
+        let n = idle.read(&mut buf).expect("response");
+        assert!(buf[..n].starts_with(b"HTTP/1.1 "));
+        let started = std::time::Instant::now();
+        server.stop_gracefully().await;
+        assert!(
+            started.elapsed() < super::SHUTDOWN_GRACE,
+            "an idle connection does not hold the shutdown"
+        );
+        // The server closed the idle connection, and nothing listens.
+        let mut rest = Vec::new();
+        assert!(idle.read_to_end(&mut rest).is_ok(), "closed, not timed out");
+        assert!(std::net::TcpStream::connect(addr).is_err());
     }
 }

@@ -24,7 +24,7 @@ base URL   http://127.0.0.1:8787
 server_id  983b8f41…98a63ff
 invite     a37edb42…da64573
 link       passreach:invite?u=http%3A%2F%2F127.0.0.1%3A8787&f=TA5Y6QON…MKMP7Q&t=UN7NWQTQ…DNGIVZQ
-Ctrl-C stops the server.
+Ctrl-C or SIGTERM stops the server (in-flight requests finish first).
 ```
 
 | Line | Meaning |
@@ -35,7 +35,7 @@ Ctrl-C stops the server.
 | `invite` | the invitation token (only with `--new-invite`) |
 | `link` | the invitation link to give to the person who creates an account (only with `--new-invite`) |
 
-The server runs in the foreground. **Ctrl-C** stops it (exit status 0).
+The server runs in the foreground. **Ctrl-C** or `SIGTERM` (what systemd and launchd send on stop) stops it gracefully (exit status 0): it stops accepting connections, lets requests in flight finish for up to 3 seconds and closes idle connections. Every change is written to the database inside its request, so a finished request is never lost. Open live-sync streams are cut; the clients reconnect on their own.
 
 ## Options
 
@@ -78,7 +78,7 @@ outdated: the alpha server does verify client signatures (unless
 
 | Status | When |
 |---|---|
-| 0 | stopped with Ctrl-C |
+| 0 | stopped with Ctrl-C or SIGTERM |
 | 1 | the server could not start or failed while running, for example `passreachd: cannot start: Address already in use (os error 48)` |
 | 2 | a command-line error, including `--help` |
 

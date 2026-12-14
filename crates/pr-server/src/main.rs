@@ -293,8 +293,8 @@ fn run(args: Args) -> Result<(), String> {
                  contract tests only, never real data"
             );
         }
-        println!("Ctrl-C stops the server.");
-        server.run_until_ctrl_c().await;
+        println!("Ctrl-C or SIGTERM stops the server (in-flight requests finish first).");
+        server.run_until_signal().await;
         Ok(())
     })
 }
