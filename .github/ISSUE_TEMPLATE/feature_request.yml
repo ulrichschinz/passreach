@@ -1,0 +1,49 @@
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: MPL-2.0
+
+name: Feature request
+description: Propose a feature or a change of behaviour.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. Please check ROADMAP.md first: many features are already planned (with their work package), and some are deliberately out of scope. Security problems go through SECURITY.md, not here.
+
+        Changes to the protocol, the API, the error codes or the design tokens need a spec change request (SCR, see CONTRIBUTING.md). Describing the need here is the right first step.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What do you want to do that PassReach does not let you do today? Describe the situation, not the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: How should it work for the user? Which component (server, CLI, extension, core, spec)?
+    validations:
+      required: true
+  - type: input
+    id: roadmap
+    attributes:
+      label: Related roadmap item or work package
+      description: For example a row of the feature list or a package id such as E-06, if you found one in ROADMAP.md.
+  - type: textarea
+    id: security
+    attributes:
+      label: Security considerations
+      description: Does the feature touch a security goal of the threat model (Z1–Z12 in spec/threat-model.md), add attack surface, or need data the server must not learn? "I don't know" is a fine answer.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+      description: Other ways you considered or use today, for example how another password manager does it.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I checked ROADMAP.md and the open issues for this feature.
+          required: true

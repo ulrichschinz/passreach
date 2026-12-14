@@ -1,0 +1,87 @@
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: MPL-2.0
+
+name: Bug report
+description: Something in PassReach does not work as documented.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Security problems do not belong here.** If the bug could let someone read, change or fill credentials they should not, or weakens the cryptography, report it privately as described in SECURITY.md.
+
+        PassReach is an alpha (0.1.0-alpha.1). Please check the known alpha gaps in ROADMAP.md and SECURITY.md first. Never paste real passwords, emergency kits, kit links, invite links, Account Secret Keys or server keys into an issue; use test data only.
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - Server (passreachd)
+        - CLI (passreach)
+        - Browser extension
+        - Core library (pr-* crates, WASM)
+        - Specification (spec/)
+        - Build, CI or tooling
+        - Documentation
+        - Not sure
+    validations:
+      required: true
+  - type: input
+    id: commit
+    attributes:
+      label: Commit or version
+      description: Output of `git rev-parse --short HEAD`, or the version you built.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Operating system and CPU architecture; for the extension the browser and its version; Rust version (`rustc --version`) if you built it yourself.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Exact commands or clicks, starting from a fresh test account if possible.
+      placeholder: |
+        1. ./target/release/passreachd --data /tmp/pr-test --new-invite
+        2. passreach --data-dir /tmp/pr-cli init '<invite link>'
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+      description: What should have happened, with a link to the handbook or spec section if there is one.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behaviour
+      description: What happened instead. For CLI errors, run again with `PASSREACH_DEBUG=1` and paste the output after removing any secrets.
+      render: text
+    validations:
+      required: true
+  - type: dropdown
+    id: data-loss
+    attributes:
+      label: Was data lost or changed?
+      options:
+        - "No"
+        - "Yes: items or fields were lost or changed"
+        - "Not sure"
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: This is not a security vulnerability (those go through SECURITY.md).
+          required: true
+        - label: The report contains no real passwords, keys, kit links or invite links.
+          required: true
