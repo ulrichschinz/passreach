@@ -44,10 +44,48 @@ database.
 
 ## Adding a second device
 
-In the alpha, a new device joins with the **kit link** from your emergency
-kit and your master password. Pairing from an existing device (with a QR
-code and a safety number) is planned; the popup command `> add device`
-answers "This pre-release build cannot do that yet."
+A new device joins either by **pairing** from a device that is already
+signed in (CLI: `passreach pair start` / `passreach pair join`), or with the
+**kit link** from your emergency kit and your master password. The
+extension cannot pair yet; its popup command `> add device` answers "This
+pre-release build cannot do that yet." A QR code for the pairing link is
+planned.
+
+### Pairing a CLI device
+
+On the device that is already signed in:
+
+```sh
+passreach pair start
+```
+
+It asks for the master password (unless a session runs), prints a
+**pairing link** (`passreach:pair?…`) and waits. The link is a secret for
+10 minutes: bring it to the new device only (for example as a file).
+
+On the new device:
+
+```sh
+passreach --data-dir ~/passreach-test/cli-2 pair join --device-name phone
+```
+
+Paste the link at the prompt (input is hidden), or pass it with
+`--link-file PATH`. Both devices now show the same **safety number** (six
+words). Compare them. Answer `y` on the new device, then `y` and the master
+password on the existing one. Only after **both** confirmations does the
+existing device hand over the account keys, sealed to the new device; a
+"no" on either side cancels and nothing is handed over.
+
+```
+Device "phone" added to the account.
+```
+```
+Paired; this device has joined the account and is unlocked.
+```
+
+The new device verifies the account chain from the genesis hash in the
+link, waits until it finds itself in it, and fetches the vaults. Later it
+unlocks with the master password, like any device.
 
 ### A second CLI device
 
@@ -88,8 +126,20 @@ browser as a **new** device to the account.
 ### Your device list
 
 The extension's **Devices** page lists every device in the account's chain
-with its name and platform (Chromium browser, Firefox browser, Command line).
-Revoking a device is planned (see [chapter 8](08-security-guide.md#if-a-device-is-lost)).
+with its name and platform (Chromium browser, Firefox browser, Command line);
+the CLI shows the same list with `passreach devices`. Names and status come
+from the signed chain; only "last seen" comes from the server (empty when
+it cannot be reached).
+
+**Revoking a device** (extension: **Revoke device** on the device's card; CLI:
+`passreach devices revoke <device>`) needs the master password, not a PIN
+or passkey (ADR 0126). It signs a `device_revoke` into the account's chain;
+the server then refuses that device, and it loses access at its next sync
+("This device no longer has access to your vault"). In this version only
+**"it was surely locked"** works: if the device may have been unlocked,
+the keys must be rotated, and the real client cannot rotate yet; it refuses
+and changes nothing. If a recovery code is set up and was ever typed on the
+revoked device, replace it (see [chapter 8](08-security-guide.md#if-a-device-is-lost)).
 
 ## Conflicts
 

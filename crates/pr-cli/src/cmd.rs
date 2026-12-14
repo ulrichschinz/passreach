@@ -6,10 +6,10 @@
 use std::fmt::Write as _;
 
 use pr_client::{
-    AccessProof, ApiFuture, Client, ClientError, DeviceInfo, DevicePlatform, FieldDraft,
+    AccessProof, ApiFuture, Client, ClientError, Device, DeviceInfo, DevicePlatform, FieldDraft,
     FieldInput, FieldKind, FieldValue, ItemDraft, ItemId, ItemSummary, ItemView, ListFilter,
     ListView, LockState, MatchMode, PassphraseOptions, PasswordOptions, SecretHandle, SecretString,
-    TrustState, UriView, UsernameOptions,
+    TrustState, UriView, UsernameOptions, WasUnlocked,
 };
 
 use crate::args::Args;
@@ -428,6 +428,238 @@ pub fn login(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
         .onboarding()
         .login_with_emergency_kit(kit, pw, this_device(args)))?;
     say!(ctx, "Signed in; this device has joined the account.");
+    if let Some(a) = status.account {
+        say!(ctx, "Account: {}  Device: {}", a.account_id, a.device_id);
+    }
+    Ok(())
+}
+
+/// `devices [list] | devices revoke <device> [--yes]` (`08` §7.3).
+pub fn devices(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
+    match args.arg(0) {
+        None | Some("list" | "ls") => devices_list(ctx, args),
+        Some("revoke" | "rm") => devices_revoke(ctx, args),
+        _ => Err(
+            "usage: passreach devices [list] | passreach devices revoke <device> [--yes]"
+                .to_owned(),
+        ),
+    }
+}
+
+fn devices_list(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
+    args.allow(&[], &[])?;
+    ensure_unlocked(ctx)?;
+    let list = api(ctx.client.devices().list())?;
+    for d in &list {
+        let id = d.id.to_string();
+        let seen = d.last_seen.map_or_else(|| "-".to_owned(), seen_ago);
+        let mut mark = String::new();
+        if d.this_device {
+            mark.push_str("  (this device)");
+        }
+        if d.revoked {
+            mark.push_str("  (revoked)");
+        }
+        say!(
+            ctx,
+            "{}  {:<24} {:<9} last seen {seen}{mark}",
+            id.get(..8).unwrap_or(&id),
+            d.name,
+            format!("{:?}", d.platform),
+        );
+    }
+    Ok(())
+}
+
+/// "just now", "5 min ago", "3 h ago", "2 days ago" from Unix seconds.
+fn seen_ago(t: u64) -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    match now.saturating_sub(t) {
+        s if s < 60 => "just now".to_owned(),
+        s if s < 3600 => format!("{} min ago", s / 60),
+        s if s < 86_400 => format!("{} h ago", s / 3600),
+        s => format!("{} days ago", s / 86_400),
+    }
+}
+
+fn find_device<'a>(list: &'a [Device], query: &str) -> R<&'a Device> {
+    let q = query.to_lowercase();
+    let hits: Vec<&Device> = list
+        .iter()
+        .filter(|d| {
+            let id = d.id.to_string();
+            id == q || (q.len() >= 4 && id.starts_with(&q)) || d.name.to_lowercase() == q
+        })
+        .collect();
+    match hits.as_slice() {
+        [d] => Ok(d),
+        [] => Err(format!(
+            "no device matches \"{query}\" (see `passreach devices`)"
+        )),
+        _ => Err(format!("\"{query}\" matches several devices: use the id")),
+    }
+}
+
+fn devices_revoke(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
+    args.allow(&["yes"], &[])?;
+    let query = args
+        .arg(1)
+        .ok_or("usage: passreach devices revoke <device> [--yes]")?;
+    ensure_unlocked(ctx)?;
+    let list = api(ctx.client.devices().list())?;
+    let d = find_device(&list, query)?.clone();
+    if d.this_device {
+        return Err("this is the device you are using; revoke it from another device".to_owned());
+    }
+    if d.revoked {
+        return Err(format!("\"{}\" is already revoked", d.name));
+    }
+    if !args.flag("yes") {
+        let locked = term::confirm(
+            &format!(
+                "Was \"{}\" surely locked (nobody could open the vault on it)?",
+                d.name
+            ),
+            false,
+        )
+        .map_err(io_err)?;
+        if !locked {
+            return Err(
+                "a device that may have been unlocked needs a key rotation, \
+                        which this build cannot do yet; nothing was changed"
+                    .to_owned(),
+            );
+        }
+    }
+    eprintln!("Revoking needs the master password (not a PIN or passkey).");
+    let pw = password("Master password: ")?;
+    let out =
+        api(ctx
+            .client
+            .devices()
+            .revoke(d.id.clone(), WasUnlocked::No, AccessProof::Password(pw)))?;
+    say!(
+        ctx,
+        "Device \"{}\" revoked: it loses access at its next sync.",
+        d.name
+    );
+    if out.offer_new_recovery_code {
+        say!(
+            ctx,
+            "A recovery code is set up: if it was ever typed on that device, replace it."
+        );
+    }
+    Ok(())
+}
+
+/// `pair start | pair join [--link-file PATH]`: device pairing
+/// (`spec/protocol.md` §9.1).
+pub fn pair(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
+    match args.arg(0) {
+        Some("start") => pair_start(ctx, args),
+        Some("join") => pair_join(ctx, args),
+        _ => Err("usage: passreach pair start | passreach pair join [--link-file PATH]".to_owned()),
+    }
+}
+
+fn pair_start(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
+    args.allow(&[], &[])?;
+    ensure_unlocked(ctx)?;
+    let offer = api(ctx.client.devices().start_pairing())?;
+    say!(
+        ctx,
+        "Open this pairing link on the new device (`passreach pair join`):"
+    );
+    say!(ctx, "");
+    say!(ctx, "  {}", offer.link.expose());
+    say!(ctx, "");
+    say!(
+        ctx,
+        "The link is a secret for 10 minutes: share it only with your new device."
+    );
+    eprintln!("Waiting for the new device to answer (Ctrl-C cancels)…");
+    let peer = loop {
+        // The mailbox is polled without a session: at most 30 such
+        // requests a minute per address (spec/api.md §1.6).
+        match block_on(ctx.client.devices().pairing_status(offer.id.clone())) {
+            Ok(st) => {
+                if let Some(p) = st.peer {
+                    break p;
+                }
+                std::thread::sleep(std::time::Duration::from_secs(3));
+            }
+            Err(ClientError::Server { code }) if code == "RateLimited" => {
+                std::thread::sleep(std::time::Duration::from_secs(10));
+            }
+            Err(e) => return Err(client_err(&e)),
+        }
+    };
+    say!(ctx, "New device: {} ({:?})", peer.name, peer.platform);
+    say!(ctx, "Safety number: {}", peer.safety_number);
+    let same = term::confirm(
+        "Does the new device show exactly the same safety number?",
+        false,
+    )
+    .map_err(io_err)?;
+    if !same {
+        let _ = block_on(ctx.client.devices().confirm_pairing(
+            offer.id,
+            false,
+            AccessProof::Password(SecretString::from(String::new())),
+        ));
+        return Err("pairing cancelled; nothing was handed over".to_owned());
+    }
+    eprintln!("Approving hands the account keys to the new device.");
+    for attempt in 0..3 {
+        let pw = password("Master password: ")?;
+        eprintln!("Waiting for the new device to confirm too…");
+        match block_on(ctx.client.devices().confirm_pairing(
+            offer.id.clone(),
+            true,
+            AccessProof::Password(pw),
+        )) {
+            Ok(dev) => {
+                say!(ctx, "Device \"{}\" added to the account.", dev.name);
+                return Ok(());
+            }
+            Err(ClientError::WrongPassword { .. }) if attempt < 2 => {
+                eprintln!("Wrong password, try again.");
+            }
+            Err(e) => return Err(client_err(&e)),
+        }
+    }
+    Err("pairing not approved".to_owned())
+}
+
+fn pair_join(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
+    args.allow(&[], &["device-name", "link-file"])?;
+    let link = match args.value("link-file") {
+        Some(path) => {
+            let raw = std::fs::read_to_string(path).map_err(io_err)?;
+            SecretString::from(raw.trim().to_owned())
+        }
+        None => password("Pairing link (passreach:pair?…): ")?,
+    };
+    let session = api(ctx
+        .client
+        .onboarding()
+        .pair_as_new_device(link, this_device(args)))?;
+    say!(ctx, "Safety number: {}", session.safety_number);
+    let same = term::confirm(
+        "Does the other device show exactly the same safety number?",
+        false,
+    )
+    .map_err(io_err)?;
+    if same {
+        eprintln!("Now approve on the other device with the master password…");
+    }
+    let status = api(ctx.client.onboarding().confirm_pairing(session.id, same))?;
+    say!(
+        ctx,
+        "Paired; this device has joined the account and is unlocked."
+    );
     if let Some(a) = status.account {
         say!(ctx, "Account: {}  Device: {}", a.account_id, a.device_id);
     }

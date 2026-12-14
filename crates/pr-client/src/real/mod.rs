@@ -15,7 +15,11 @@
 //! delete_forever, empty_trash, set_archived, set_favorite, duplicate,
 //! tags}`, `SyncApi::{now, state}`, `sigil`, `home_seal`.
 //!
-//! Left out in this sprint (each call gives `Unsupported`): pairing, PIN
+//! Pairing (`Devices::{start_pairing, pairing_status, confirm_pairing}`,
+//! `Onboarding::{pair_as_new_device, confirm_pairing}`, module `pairing`)
+//! works too.
+//!
+//! Left out in this sprint (each call gives `Unsupported`): PIN
 //! and passkey unlock, autofill, passkeys, TOTP, devices, sharing,
 //! import/export, generator, diagnostics, health, conflicts UI,
 //! templates, settings, attachments, history, recovery, rotation.
@@ -31,8 +35,10 @@
 //! - The password is used as given; NFKC normalisation (`spec/protocol.md`
 //!   §4.1) is left to the caller for now.
 
+mod devices;
 mod extras;
 mod items;
+mod pairing;
 mod persist;
 mod stubs;
 
@@ -367,6 +373,10 @@ struct Inner {
     account: Option<AccountState>,
     trust: TrustState,
     connection: Connection,
+    /// Pairings started on this device, by mailbox id.
+    pairings: std::collections::HashMap<Id16, pairing::Started>,
+    /// The pairing this new device answered.
+    joining: Option<pairing::Joining>,
 }
 
 impl Default for Inner {
@@ -375,6 +385,8 @@ impl Default for Inner {
             account: None,
             trust: TrustState::Ok,
             connection: Connection::Online,
+            pairings: std::collections::HashMap::new(),
+            joining: None,
         }
     }
 }
@@ -1584,14 +1596,14 @@ impl Onboarding for RealClient {
 
     fn pair_as_new_device(
         &self,
-        _link: SecretString,
-        _device: DeviceInfo,
+        link: SecretString,
+        device: DeviceInfo,
     ) -> ApiFuture<'_, PairingSession> {
-        unsup("pairing")
+        Box::pin(self.pair_as_new_device_impl(link, device))
     }
 
-    fn confirm_pairing(&self, _id: PairingId, _matches: bool) -> ApiFuture<'_, Status> {
-        unsup("pairing")
+    fn confirm_pairing(&self, id: PairingId, matches: bool) -> ApiFuture<'_, Status> {
+        Box::pin(self.confirm_pairing_new(id, matches))
     }
 
     fn login_with_emergency_kit(

@@ -28,6 +28,7 @@ const VALUED: &[&str] = &[
     "data-dir",
     "device-name",
     "kit-file",
+    "link-file",
     "seed",
     "lang",
 ];

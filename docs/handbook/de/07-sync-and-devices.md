@@ -50,10 +50,42 @@ Browser-Datenbank.
 
 ## Ein zweites Gerät hinzufügen
 
-In der Alpha kommt ein neues Gerät mit dem **Kit-Link** aus deinem
-Notfallkit und deinem Master-Passwort dazu. Pairing von einem vorhandenen
-Gerät aus (mit QR-Code und Sicherheitsnummer) ist geplant; der Popup-Befehl
-`> gerät hinzufügen` antwortet „Das kann diese Vorabversion noch nicht.“
+Ein neues Gerät kommt entweder per **Pairing** von einem schon angemeldeten
+Gerät aus dazu (CLI: `passreach pair start` / `passreach pair join`) oder mit
+dem **Kit-Link** aus deinem Notfallkit und deinem Master-Passwort. Die
+Erweiterung kann noch kein Pairing; ihr Popup-Befehl `> gerät hinzufügen`
+antwortet „Das kann diese Vorabversion noch nicht.“ Ein QR-Code für den
+Pairing-Link ist geplant.
+
+### Ein CLI-Gerät per Pairing hinzufügen
+
+Auf dem Gerät, das schon angemeldet ist:
+
+```sh
+passreach pair start
+```
+
+Es fragt nach dem Master-Passwort (außer eine Sitzung läuft), zeigt einen
+**Pairing-Link** (`passreach:pair?…`) und wartet. Der Link ist 10 Minuten
+lang ein Geheimnis: Bring ihn nur zum neuen Gerät (zum Beispiel als Datei).
+
+Auf dem neuen Gerät:
+
+```sh
+passreach --data-dir ~/passreach-test/cli-2 pair join --device-name telefon
+```
+
+Füge den Link bei der Abfrage ein (die Eingabe bleibt verborgen) oder gib
+ihn mit `--link-file PFAD` an. Beide Geräte zeigen jetzt dieselbe
+**Sicherheitsnummer** (sechs Wörter). Vergleiche sie. Antworte auf dem neuen
+Gerät mit `y`, dann auf dem vorhandenen mit `y` und dem Master-Passwort. Erst
+nach **beiden** Bestätigungen übergibt das vorhandene Gerät die
+Kontoschlüssel, versiegelt für das neue Gerät; ein „Nein“ auf einer Seite
+bricht ab, und nichts wird übergeben.
+
+Das neue Gerät prüft die Kontokette ab dem Genesis-Hash im Link, wartet, bis
+es sich darin findet, und holt die Tresore. Später entsperrt es mit dem
+Master-Passwort wie jedes Gerät.
 
 ### Ein zweites CLI-Gerät
 
@@ -96,8 +128,20 @@ hinzu.
 ### Deine Geräteliste
 
 Die Seite **Geräte** der Erweiterung listet jedes Gerät in der Kontokette mit
-Name und Plattform (Chromium-Browser, Firefox-Browser, Kommandozeile). Geräte
-widerrufen ist geplant (siehe
+Name und Plattform (Chromium-Browser, Firefox-Browser, Kommandozeile); die
+CLI zeigt dieselbe Liste mit `passreach devices`. Namen und Status kommen aus
+der signierten Kette; nur „zuletzt gesehen“ kommt vom Server (leer, wenn er
+nicht erreichbar ist).
+
+**Ein Gerät widerrufen** (Erweiterung: **Gerät widerrufen** auf der Karte des
+Geräts; CLI: `passreach devices revoke <gerät>`) braucht das
+Master-Passwort, keine PIN und keinen Passkey (ADR 0126). Es signiert ein
+`device_revoke` in die Kontokette; der Server weist das Gerät danach ab, und
+es verliert den Zugang bei seinem nächsten Sync. In dieser Version geht nur
+**„es war sicher gesperrt“**: War das Gerät vielleicht entsperrt, müssen die
+Schlüssel rotiert werden, und das kann der echte Client noch nicht; er
+lehnt ab und ändert nichts. Ist ein Wiederherstellungscode eingerichtet und
+wurde er je auf dem widerrufenen Gerät eingegeben, ersetze ihn (siehe
 [Kapitel 8](08-security-guide.md#wenn-ein-gerät-verloren-geht)).
 
 ## Konflikte

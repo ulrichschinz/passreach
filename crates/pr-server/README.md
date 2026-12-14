@@ -39,6 +39,8 @@ The request pipeline and endpoint logic are the F-05 mock's
 
 ## Not in the alpha
 
-Pairing, blobs/attachments (served from memory by the mock code, not
-persisted, not advertised), Unix socket, TLS, admin, standby, Tailscale.
+Blobs/attachments (served from memory by the mock code, not persisted, not
+advertised), Unix socket, TLS, admin, standby, Tailscale. Open pairing
+mailboxes (hello, decision, sealed hand-over: public or sealed data only)
+are part of the persisted state, so a restart during a pairing keeps it.
 Rate limits are the mock's (api.md §1.6 defaults, on by default).

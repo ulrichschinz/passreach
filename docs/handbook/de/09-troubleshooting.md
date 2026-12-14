@@ -156,14 +156,14 @@ geklappt. Versuche es noch einmal.“
 | `ServerUntrusted` | siehe [Vertrauenszustände des Servers](#vertrauenszustände-des-servers) | | Daten vom Server haben eine Prüfung nicht bestanden | nichts ändern; der Person Bescheid sagen, die den Server betreibt |
 | `ServerIdentityMismatch` | Der Server antwortet, aber er ist nicht deiner. | The server responds, but it is not yours. | der Schlüssel des Servers ist nicht der, den sich dein Konto gemerkt hat, oder eine Antwort trug keine gültige `PassReach-Server-Sig` (verändert, wiederholt oder vom Mock-Server) | siehe unten |
 | `PinUnavailable` | PIN-Entsperren ist gerade aus. Entsperre mit dem Master-Passwort. | PIN unlock is off for now. Unlock with your master password. | Entsperren per PIN gibt es in der Alpha nicht | das Master-Passwort verwenden |
-| `PairingMismatch`, `PairingAlreadyAnswered` | Texte zum Pairing | pairing texts | Pairing gibt es in der Alpha nicht | — |
+| `PairingMismatch`, `PairingAlreadyAnswered` | Texte zum Pairing | pairing texts | ein Gerät hat die Sicherheitsnummer abgelehnt, oder ein anderes Gerät hat den Link zuerst beantwortet | neu beginnen mit `passreach pair start`; hast du den Link nicht selbst beantwortet, hat ihn jemand anders |
 | `InviteUsed` | (kein Text) | | Einladung schon benutzt | neue Einladung |
 | `AccountExists` | (kein Text) | | das Gerät hat schon ein Konto | anderes Datenverzeichnis |
 | `NoAccount` | (kein Text) | | kein Konto auf diesem Gerät | `init` oder `login` |
 | `BadCredentials` | (kein Text) | | der Server hat Kit oder Passwort abgelehnt | Kit-Link und Passwort prüfen |
 | `InvalidInput: <argument> (<reason>)` | (kein Text) | | eine Eingabe war fehlerhaft, leer oder außerhalb des erlaubten Bereichs, zum Beispiel `kit (Malformed)` oder `length (OutOfRange)` | die Eingabe korrigieren |
 | `NotFound: <what>` | (kein Text) | | der Eintrag oder ein anderes Objekt existiert nicht | Name oder ID prüfen |
-| `Unsupported: <feature>` | (kein Text) | | die Funktion ist nicht in der Alpha (Pairing, Codes, Import, …) | siehe [Roadmap](../../../ROADMAP.md) |
+| `Unsupported: <feature>` | (kein Text) | | die Funktion ist nicht in der Alpha (Codes, Import, …) | siehe [Roadmap](../../../ROADMAP.md) |
 | `Internal: <detail>` | (kein Text) | | ein unerwarteter interner Fehler; das Detail enthält keine Geheimnisse | mit dem Detail melden |
 
 ### Vertrauenszustände des Servers

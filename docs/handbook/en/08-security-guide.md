@@ -146,7 +146,7 @@ the alpha is for test data only ([`docs/STATUS.md`](../../STATUS.md),
 | The master password is not NFKC-normalised. | Non-ASCII passwords may not match across systems. |
 | The extension does not clear the clipboard. | Copied secrets stay in the clipboard. |
 | No security review, no critique rounds, no fuzzing or coverage run on the sprint code; no external audit. | Unknown bugs are likely. |
-| Revocation, key rotation and pairing are missing. | A lost device cannot be locked out. |
+| Revocation and key rotation are missing. | A lost device cannot be locked out. |
 
 ## Reporting a security problem
 

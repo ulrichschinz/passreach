@@ -150,7 +150,7 @@ Abschnitt „Alpha sprint“).
 | Das Master-Passwort wird nicht nach NFKC normalisiert. | Passwörter mit Nicht-ASCII-Zeichen passen auf anderen Systemen vielleicht nicht. |
 | Die Erweiterung leert die Zwischenablage nicht. | Kopierte Geheimnisse bleiben in der Zwischenablage. |
 | Keine Sicherheitsprüfung, keine Kritikrunden, kein Fuzzing- oder Coverage-Lauf für den Sprint-Code; kein externes Audit. | Unbekannte Fehler sind wahrscheinlich. |
-| Widerrufen, Schlüsselrotation und Pairing fehlen. | Ein verlorenes Gerät lässt sich nicht aussperren. |
+| Widerrufen und Schlüsselrotation fehlen. | Ein verlorenes Gerät lässt sich nicht aussperren. |
 
 ## Ein Sicherheitsproblem melden
 

@@ -122,13 +122,13 @@ impl Totp for RealClient {
 
 impl Devices for RealClient {
     fn list(&self) -> ApiFuture<'_, Vec<Device>> {
-        super::extras::devices(self)
+        Box::pin(self.devices_impl())
     }
     fn start_pairing(&self) -> ApiFuture<'_, PairingOffer> {
-        unsup("Devices::start_pairing")
+        Box::pin(self.start_pairing_impl())
     }
     fn pairing_status(&self, id: PairingId) -> ApiFuture<'_, PairingStatus> {
-        unsup("Devices::pairing_status")
+        Box::pin(self.pairing_status_impl(id))
     }
     fn confirm_pairing(
         &self,
@@ -136,7 +136,7 @@ impl Devices for RealClient {
         matches: bool,
         proof: AccessProof,
     ) -> ApiFuture<'_, Device> {
-        unsup("Devices::confirm_pairing")
+        Box::pin(self.confirm_pairing_existing(id, matches, proof))
     }
     fn revoke(
         &self,
@@ -144,7 +144,7 @@ impl Devices for RealClient {
         was_unlocked: WasUnlocked,
         proof: AccessProof,
     ) -> ApiFuture<'_, RevokeOutcome> {
-        unsup("Devices::revoke")
+        Box::pin(self.revoke_impl(id, was_unlocked, proof))
     }
     fn rename_this_device(&self, name: &str) -> ApiFuture<'_, ()> {
         unsup("Devices::rename_this_device")

@@ -261,8 +261,13 @@ export function createHandlers(ctx: Context): Handlers {
       const own = list.find((d) => d.thisDevice);
       const name = ctx.browser === "firefox" ? "Firefox" : "Chromium";
       if (own !== undefined && own.name !== name) {
-        await c().devicesRenameThisDevice(name);
-        own.name = name;
+        // The real client has no rename yet: it keeps the name the chain
+        // signed at pairing or setup (F-pairing).
+        const renamed = await orUnsupported(async () => {
+          await c().devicesRenameThisDevice(name);
+          return true;
+        }, false);
+        if (renamed) own.name = name;
       }
       if (own !== undefined) own.platform = ctx.browser;
       return list;

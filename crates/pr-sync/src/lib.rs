@@ -33,8 +33,9 @@ use pr_format::{
     AuthDeviceResponse, AuthEmergencyKitRequest, AuthEmergencyKitResponse, AuthSigInput,
     BootstrapResponse, ChainAppendRequest, ChainAppendResponse, ChainListResponse,
     CommitPushRequest, CommitPushResponse, CommitsResponse, CreateAccountRequest,
-    CreateAccountResponse, ErrorBody, Hash32, HttpMethod, Id16, Key32, Secret, ServerInfoResponse,
-    ServerResponseSigInput, Signature, SignedChainEntry, Wire,
+    CreateAccountResponse, DevicesResponse, ErrorBody, Hash32, HttpMethod, Id16, Key32,
+    PairingConfirm, PairingCreateRequest, PairingHandover, PairingHello, PairingStatusResponse,
+    Secret, ServerInfoResponse, ServerResponseSigInput, Signature, SignedChainEntry, Wire,
 };
 use pr_vault::{AuthorTable, Keyring, PullReport, Replica};
 
@@ -539,6 +540,13 @@ impl Api {
         Ok(r.seq)
     }
 
+    /// `GET /v1/devices` (`spec/api.md`): the server's view of the
+    /// account's devices; clients take only `last_seen` from it, names and
+    /// status come from the verified chain.
+    pub async fn devices(&self) -> Result<DevicesResponse, SyncError> {
+        decode(&self.call_auth("GET", "/v1/devices", None).await?)
+    }
+
     /// `GET /v1/account/chain`.
     pub async fn chain(&self, after: Option<u64>) -> Result<ChainListResponse, SyncError> {
         let target = match after {
@@ -574,6 +582,59 @@ impl Api {
     ) -> Result<CommitPushResponse, SyncError> {
         let target = format!("/v1/vaults/{}/commits", hex(vault_id));
         decode(&self.call_auth("POST", &target, Some(encode(req)?)).await?)
+    }
+
+    /// `POST /v1/pairing` (existing device, authenticated): opens the
+    /// mailbox `pairing_id` for 10 minutes (`spec/protocol.md` §9.1 step 1).
+    pub async fn pairing_create(&self, pairing_id: &Id16) -> Result<(), SyncError> {
+        let req = PairingCreateRequest {
+            pairing_id: *pairing_id,
+        };
+        self.call_auth("POST", "/v1/pairing", Some(encode(&req)?))
+            .await
+            .map(|_| ())
+    }
+
+    /// `PUT /v1/pairing/{id}/hello` (new device, no session).
+    pub async fn pairing_hello(
+        &self,
+        pairing_id: &Id16,
+        hello: &PairingHello,
+    ) -> Result<(), SyncError> {
+        let target = format!("/v1/pairing/{}/hello", hex(pairing_id));
+        self.call_with("PUT", &target, Some(encode(hello)?), None)
+            .await
+            .map(|_| ())
+    }
+
+    /// `PUT /v1/pairing/{id}/confirm` (new device, no session; ADR 0124).
+    pub async fn pairing_confirm(
+        &self,
+        pairing_id: &Id16,
+        confirm: &PairingConfirm,
+    ) -> Result<(), SyncError> {
+        let target = format!("/v1/pairing/{}/confirm", hex(pairing_id));
+        self.call_with("PUT", &target, Some(encode(confirm)?), None)
+            .await
+            .map(|_| ())
+    }
+
+    /// `GET /v1/pairing/{id}` (either device, no session needed).
+    pub async fn pairing_get(&self, pairing_id: &Id16) -> Result<PairingStatusResponse, SyncError> {
+        let target = format!("/v1/pairing/{}", hex(pairing_id));
+        decode(&self.call_with("GET", &target, None, None).await?)
+    }
+
+    /// `PUT /v1/pairing/{id}/payload` (existing device, authenticated).
+    pub async fn pairing_payload(
+        &self,
+        pairing_id: &Id16,
+        handover: &PairingHandover,
+    ) -> Result<(), SyncError> {
+        let target = format!("/v1/pairing/{}/payload", hex(pairing_id));
+        self.call_auth("PUT", &target, Some(encode(handover)?))
+            .await
+            .map(|_| ())
     }
 
     /// `POST /v1/auth/logout`; a `401` counts as success.

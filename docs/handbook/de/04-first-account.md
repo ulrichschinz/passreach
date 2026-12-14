@@ -16,8 +16,9 @@ anlegen, aber ihr Schritt „Notfallkit“ zeigt nur Konto, Geheimen Schlüssel 
 Kontos und Server, nicht den Kit-Link, und ihre Schaltflächen zum Drucken und
 Speichern als Datei sind noch nicht gebaut. Da die Erweiterung das Konto beim
 Neustart des Browsers vergisst, kannst du dich bei einem Konto, das du in der
-Erweiterung angelegt hast, derzeit nicht wieder anmelden. Ein neues Gerät von
-einem vorhandenen aus hinzuzufügen (Pairing) ist geplant.
+Erweiterung angelegt hast, derzeit nicht wieder anmelden. Die CLI kann ein
+neues Gerät von einem vorhandenen aus hinzufügen (Pairing, Kapitel 7), die
+Erweiterung noch nicht.
 
 ## Schritt 1: eine Einladung bekommen
 
@@ -113,8 +114,8 @@ einmal anzuzeigen. Bewahre das Kit also auf, bevor du weitermachst.
   Kopie der Server-Datenbank nützt deshalb nichts, um dein Passwort zu
   erraten: Jeder Rateversuch braucht auch den ASK.
 - Zum Anmelden auf einem **neuen Gerät** brauchst du den **Kit-Link** und dein
-  Master-Passwort. In der Alpha ist das der **einzige** Weg, ein Gerät
-  hinzuzufügen (Pairing von einem vorhandenen Gerät aus ist geplant).
+  Master-Passwort, oder du fügst es per Pairing von einem schon angemeldeten
+  Gerät aus hinzu (`passreach pair start`, Kapitel 7).
 - **Niemand kann ihn wiederherstellen.** Nicht der Server, nicht die Person,
   die ihn betreibt, nicht das PassReach-Projekt. Verlierst du das Kit und
   alle Geräte, die das Konto kennen, ist das Konto weg. Dasselbe gilt für das

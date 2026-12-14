@@ -146,14 +146,14 @@ did not work. Try again."
 | `ServerUntrusted` | see [server trust states](#server-trust-states) | data from the server failed a check | do not change anything; tell the server's operator |
 | `ServerIdentityMismatch` | The server responds, but it is not yours. | the server's key is not the one pinned for your account, or a response did not carry a valid `PassReach-Server-Sig` (tampered, replayed, or from the mock server) | see below |
 | `PinUnavailable` | PIN unlock is off for now. Unlock with your master password. | PIN unlock does not exist in the alpha | use the master password |
-| `PairingMismatch`, `PairingAlreadyAnswered` | pairing texts | pairing is not available in the alpha | — |
+| `PairingMismatch`, `PairingAlreadyAnswered` | pairing texts | a device said "no" to the safety number, or another device answered the link first | start again with `passreach pair start`; if you did not answer the link yourself, someone else has it |
 | `InviteUsed` | (no text) | invitation already used | new invitation |
 | `AccountExists` | (no text) | the device already has an account | other data directory |
 | `NoAccount` | (no text) | no account on this device | `init` or `login` |
 | `BadCredentials` | (no text) | the server rejected the kit or password | check kit link and password |
 | `InvalidInput: <argument> (<reason>)` | (no text) | an input was malformed, empty or out of range, for example `kit (Malformed)` or `length (OutOfRange)` | correct the input |
 | `NotFound: <what>` | (no text) | the item or other object does not exist | check the name or ID |
-| `Unsupported: <feature>` | (no text) | the feature is not in the alpha (pairing, TOTP, import, …) | see the [roadmap](../../../ROADMAP.md) |
+| `Unsupported: <feature>` | (no text) | the feature is not in the alpha (TOTP, import, …) | see the [roadmap](../../../ROADMAP.md) |
 | `Internal: <detail>` | (no text) | an unexpected internal error; the detail contains no secrets | report it with the detail |
 
 ### Server trust states

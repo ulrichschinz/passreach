@@ -782,3 +782,149 @@ async fn totp_codes_from_a_stored_secret() {
             .is_err()
     );
 }
+
+/// Device pairing (`spec/protocol.md` §9.1, ADR 0124): A starts, B answers
+/// with the link, both see the same safety number, B accepts, A approves
+/// with the master password and hands over; B then sees all of A's items.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_devices_pair() {
+    use pr_client::AccessProof;
+    let mut cfg = Config::default();
+    cfg.listen = "127.0.0.1:0".parse().unwrap();
+    cfg.signer = Some(RealSigner::new());
+    let mock = MockServer::start(cfg).await.unwrap();
+    let token = mock.add_invite(None);
+    let link = invite_link(&mock.base_url(), &mock.server_id(), &token);
+    let http = Arc::new(HyperHttp::new());
+    let a = Arc::new(RealClient::new(http.clone()));
+    a.onboarding()
+        .create_account(&link, SecretString::from(PW), device("laptop"))
+        .await
+        .unwrap();
+    for (n, u) in [("Mail", "alice"), ("Bank", "alice.b"), ("Shop", "al")] {
+        a.vault().create(login(n, u, "pw-1")).await.unwrap();
+    }
+    a.sync().now().await.unwrap();
+
+    let offer = a.devices().start_pairing().await.unwrap();
+    assert!(offer.link.expose().starts_with("passreach:pair?"));
+    let waiting = a.devices().pairing_status(offer.id.clone()).await.unwrap();
+    assert!(waiting.peer.is_none());
+    // An approval before the new device answered is refused.
+    assert!(
+        a.devices()
+            .confirm_pairing(offer.id.clone(), true, AccessProof::Password(PW.into()))
+            .await
+            .is_err()
+    );
+
+    let b = Arc::new(RealClient::new(http.clone()));
+    let session = b
+        .onboarding()
+        .pair_as_new_device(offer.link.clone(), device("phone"))
+        .await
+        .unwrap();
+    let status = a.devices().pairing_status(offer.id.clone()).await.unwrap();
+    let peer = status.peer.expect("peer");
+    assert_eq!(peer.name, "phone");
+    assert_eq!(peer.safety_number, session.safety_number);
+
+    // A PIN proof is never enough; a wrong password leaves it open.
+    assert!(
+        a.devices()
+            .confirm_pairing(offer.id.clone(), true, AccessProof::Pin("1234".into()))
+            .await
+            .is_err()
+    );
+    assert!(
+        a.devices()
+            .confirm_pairing(offer.id.clone(), true, AccessProof::Password("nope".into()))
+            .await
+            .is_err()
+    );
+
+    let b2 = b.clone();
+    let sid = session.id.clone();
+    let joined = tokio::spawn(async move { b2.onboarding().confirm_pairing(sid, true).await });
+    let a2 = a.clone();
+    let oid = offer.id.clone();
+    let added = tokio::spawn(async move {
+        a2.devices()
+            .confirm_pairing(oid, true, AccessProof::Password(PW.into()))
+            .await
+    });
+    let dev = added.await.unwrap().expect("hand-over");
+    assert_eq!(dev.name, "phone");
+    let st = joined.await.unwrap().expect("joined");
+    assert!(st.is_unlocked());
+    let names: Vec<String> = b
+        .vault()
+        .list(ListFilter::default())
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|i| i.name)
+        .collect();
+    assert_eq!(names.len(), 3, "{names:?}");
+    // B writes, A reads.
+    b.vault()
+        .create(login("Phone", "bob", "pw-2"))
+        .await
+        .unwrap();
+    b.sync().now().await.unwrap();
+    a.sync().now().await.unwrap();
+    assert_eq!(
+        a.vault().list(ListFilter::default()).await.unwrap().len(),
+        4
+    );
+    // The new device unlocks later with the master password.
+    b.lock().await.unwrap();
+    b.unlock_with_password(SecretString::from(PW))
+        .await
+        .unwrap();
+    assert!(b.status().is_unlocked());
+}
+
+/// The new device's "no" stops the hand-over (ADR 0124).
+#[tokio::test(flavor = "multi_thread")]
+async fn pairing_rejected_by_new_device() {
+    use pr_client::{AccessProof, ClientError};
+    let mut cfg = Config::default();
+    cfg.listen = "127.0.0.1:0".parse().unwrap();
+    cfg.signer = Some(RealSigner::new());
+    let mock = MockServer::start(cfg).await.unwrap();
+    let token = mock.add_invite(None);
+    let link = invite_link(&mock.base_url(), &mock.server_id(), &token);
+    let http = Arc::new(HyperHttp::new());
+    let a = RealClient::new(http.clone());
+    a.onboarding()
+        .create_account(&link, SecretString::from(PW), device("laptop"))
+        .await
+        .unwrap();
+    let offer = a.devices().start_pairing().await.unwrap();
+    let b = RealClient::new(http.clone());
+    let session = b
+        .onboarding()
+        .pair_as_new_device(offer.link.clone(), device("phone"))
+        .await
+        .unwrap();
+    // A second device with the same link is refused.
+    let c = RealClient::new(http.clone());
+    assert!(matches!(
+        c.onboarding()
+            .pair_as_new_device(offer.link.clone(), device("evil"))
+            .await,
+        Err(ClientError::PairingAlreadyAnswered)
+    ));
+    assert!(matches!(
+        b.onboarding().confirm_pairing(session.id, false).await,
+        Err(ClientError::PairingMismatch)
+    ));
+    assert!(matches!(
+        a.devices()
+            .confirm_pairing(offer.id, true, AccessProof::Password(PW.into()))
+            .await,
+        Err(ClientError::PairingMismatch)
+    ));
+    assert!(!b.status().is_unlocked());
+}

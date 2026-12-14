@@ -6,12 +6,16 @@
 //!
 //! Kept: pepper, accounts (chain, envelopes, verifiers, devices, grants),
 //! vaults (commits, records, state), invitations, sessions and audit
-//! events. Dropped on restart: challenges, enroll tokens, pairings, blobs,
-//! pairing counters (all short-lived or not supported by the alpha).
+//! events, and open pairing mailboxes (element 8, optional so older
+//! snapshots still load; F-pairing: a restart during a pairing must not
+//! lose the mailbox). Mailboxes hold only public or sealed data (hello,
+//! MAC'd decision, sealed hand-over). Dropped on restart: challenges,
+//! enroll tokens, blobs, pairing counters (short-lived or not supported by
+//! the alpha).
 
 use std::collections::{BTreeMap, HashMap};
 
-use super::{Account, AuditEvent, Device, Domain, Invite, Session, StoredCommit, Vault};
+use super::{Account, AuditEvent, Device, Domain, Invite, Pairing, Session, StoredCommit, Vault};
 use crate::cbor::{Value, decode, encode};
 use crate::parse::{Entry, Hash, Id};
 use crate::util::Rng;
@@ -215,6 +219,21 @@ impl Domain {
                 })
             })
             .collect();
+        let pairings = self
+            .pairings
+            .iter()
+            .map(|(id, p)| {
+                arr(vec![
+                    b(id),
+                    b(&p.account),
+                    b(&p.creator),
+                    u(p.expires),
+                    opt(p.hello.clone(), |v| v),
+                    opt(p.confirm.clone(), |v| v),
+                    opt(p.handover.clone(), |v| v),
+                ])
+            })
+            .collect();
         encode(&arr(vec![
             u(SNAPSHOT_VERSION),
             b(&self.pepper),
@@ -224,6 +243,7 @@ impl Domain {
             sorted(sessions),
             sorted(audit),
             u(self.audit_seq),
+            sorted(pairings),
         ]))
     }
 
@@ -380,7 +400,73 @@ impl Domain {
             evs.sort_by_key(|e| e.id);
         }
         d.audit_seq = ux(at(&root, 7)?)?;
+        // Element 8 (pairing mailboxes) is missing in older snapshots.
+        if let Some(ps) = at(&root, 8) {
+            for p in get_arr(ps)? {
+                let keep = |v: &Value| Some(v.clone());
+                d.pairings.insert(
+                    fx(at(p, 0)?)?,
+                    Pairing {
+                        account: fx(at(p, 1)?)?,
+                        creator: fx(at(p, 2)?)?,
+                        expires: ux(at(p, 3)?)?,
+                        hello: ox(at(p, 4)?, keep)?,
+                        confirm: ox(at(p, 5)?, keep)?,
+                        handover: ox(at(p, 6)?, keep)?,
+                    },
+                );
+            }
+        }
         *self = d;
         Some(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::Settings;
+
+    fn domain() -> Domain {
+        let settings = Settings {
+            limits: crate::domain::Limits::default(),
+            quota_bytes: 1 << 20,
+            pairing_per_hour: 10,
+        };
+        Domain::new(settings, Rng::from_seed(b"persist-test"))
+    }
+
+    /// An open pairing mailbox survives a restart (F-pairing), and a
+    /// snapshot without element 8 (older layout) still loads.
+    #[test]
+    fn pairing_mailbox_survives_a_snapshot() {
+        let mut d = domain();
+        d.pairings.insert(
+            [7; 16],
+            Pairing {
+                account: [1; 16],
+                creator: [2; 16],
+                expires: 600,
+                hello: Some(Value::bytes(b"hello")),
+                confirm: None,
+                handover: Some(Value::Uint(3)),
+            },
+        );
+        let snap = d.to_snapshot();
+        let mut back = domain();
+        assert!(back.load_snapshot(&snap).is_some());
+        let p = back.pairings.get(&[7; 16]).expect("mailbox kept");
+        assert_eq!(p.creator, [2; 16]);
+        assert_eq!(p.expires, 600);
+        assert!(p.confirm.is_none());
+        assert_eq!(p.hello, Some(Value::bytes(b"hello")));
+        assert!(d.snapshot_round_trips());
+
+        let root = decode(&snap).expect("snapshot decodes");
+        let mut old = root.as_array().expect("array").to_vec();
+        old.truncate(8);
+        let mut legacy = domain();
+        assert!(legacy.load_snapshot(&encode(&Value::Array(old))).is_some());
+        assert!(legacy.pairings.is_empty());
     }
 }
