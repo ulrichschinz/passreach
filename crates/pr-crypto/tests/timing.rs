@@ -12,22 +12,40 @@
 //! **Decision rule (ADR 0545).** Every test is measured with
 //! [`SEEDS`]` = 4` independent seeds of `n` measurements per class. A test
 //! fails when, for `t_raw` or for `t_p99`, at least [`NEEDED`]` = 3` of the
-//! four seeds show |t| > [`PER_SEED`]` = 3.0` **with the same sign**. A real
-//! effect has the same sign on every seed and grows with √n; a load spike
-//! hits one seed in one direction. There is no early exit, so a real effect
-//! near the threshold cannot pass by one lucky run: an effect whose expected
-//! t per seed is 4.5 (the old single-run threshold) fails with
-//! probability ≈ 0.98, one at 3.0 with ≈ 0.31; pure Gaussian noise fails
-//! with ≈ 2·10⁻⁸ per statistic.
+//! four seeds show |t| > [`PER_SEED`]` = 3.0` **with the same sign**. A
+//! systematic effect has the same sign on every seed and grows with √n; a
+//! load spike hits one seed in one direction. There is no early exit, so an
+//! effect near the threshold cannot pass by one lucky run: an effect whose
+//! expected t per seed is 4.5 fails with probability ≈ 0.98, one at 3.0
+//! with ≈ 0.31; pure Gaussian noise fails with ≈ 2·10⁻⁸ per statistic.
+//!
+//! **Harness (ADR 0545, correction of 2026-12-14).** Sign consistency and √n
+//! growth separate load spikes from systematic effects, but not an effect of
+//! the secret data from a bias of the harness itself: an earlier version
+//! chose the class input with a branch (`if c == 0 { &fixed } else
+//! { &random }`) inside the timed region, and the mispredictions of that
+//! branch made class 0 about 0.2–0.5 ns slower on an Apple M4, systematic
+//! and growing with √n. Therefore:
+//! - the operation never sees the class: it gets the selected input
+//!   (`FnMut(&T)`), so no test can branch on the class;
+//! - [`Classes`] keeps both pools in one array and selects with one index
+//!   computation (`inputs[class · pool + i mod pool]`), without a branch,
+//!   **before** the timer starts; only the operation is timed;
+//! - [`harness_control`] runs the same selection code and the same rule on
+//!   classes without a secret difference: two random pools, and the
+//!   fixed-vs-random pools in both slot orders (a data effect changes sign
+//!   with the slot order, a harness bias does not). A crossing there fails
+//!   the run: the harness is biased and the other results are void.
+//! - [`null_control`] (same operation, same input) shows whether the
+//!   machine is too noisy.
 //!
 //! **DIT.** Arm's Data-Independent Timing bit is off by default and is
 //! never set by browsers, WASM engines or Rust's standard library, so the
 //! gate measures with DIT off. On aarch64 with FEAT_DIT,
 //! `PR_CRYPTO_TIMING_DIT=on` (`just crypto-timing-dit`) repeats every test
-//! with DIT on as a control (helper crate `pr-test-dit`, ADR 0547). The
-//! low-entropy-key test is a **known effect** with DIT off (about 1 ns of
-//! 1050 ns, ADR 0545): it is bounded in nanoseconds with DIT off and held to
-//! the full rule with DIT on.
+//! with DIT on as a control (helper crate `pr-test-dit`, ADR 0547). On a CPU
+//! without FEAT_DIT that request **fails**: a control that was not measured
+//! is never reported as a pass.
 //!
 //! Classes follow ADR 0301: no fixed-vs-random *key* test on libcrux's
 //! packed API (it re-samples the public matrix from `rho` on every
@@ -43,7 +61,8 @@
 //! single-threaded run. `just crypto-timing` runs them with
 //! `--release --test-threads=1`; `PR_CRYPTO_TIMING_N` sets the measurements
 //! per class and seed (default 100 000; the two hybrid decapsulation tests,
-//! at about 0.7 ms per call, use half of it).
+//! at about 0.7 ms per call, use half of it; the harness control, on the
+//! fastest operation, four times as many).
 
 #![allow(
     clippy::unwrap_used,
@@ -60,7 +79,7 @@ use std::time::Instant;
 
 use common::Prng;
 use pr_crypto::hazmat;
-use pr_crypto::{KemPrivateKey, SymmetricKey, aead_open};
+use pr_crypto::{AeadSealed, KemPrivateKey, SymmetricKey, aead_open};
 
 /// Independent seeds per test (interleaving order of the classes).
 const SEEDS: [u64; 4] = [0x7131, 0x9e37_79b9, 0x1234_5678, 0xdead_beef];
@@ -102,6 +121,50 @@ impl Drop for Dit {
     }
 }
 
+/// The DIT mode of this run: `Some` (DIT on until dropped) when
+/// `PR_CRYPTO_TIMING_DIT=on`. A requested control that cannot be measured
+/// fails the test instead of passing it.
+fn dit_mode(name: &str) -> Option<Dit> {
+    if !dit_requested() {
+        return None;
+    }
+    let Some(dit) = Dit::on() else {
+        panic!(
+            "{name}: PR_CRYPTO_TIMING_DIT=on, but this CPU has no FEAT_DIT; \
+             the DIT control was not measured (not a pass, ADR 0547)"
+        );
+    };
+    Some(dit)
+}
+
+/// The inputs of both classes in one array: class `c` reads
+/// `inputs[c * pool .. (c + 1) * pool]`.
+struct Classes<T> {
+    inputs: Vec<T>,
+    pool: usize,
+}
+
+impl<T> Classes<T> {
+    fn new(class0: Vec<T>, class1: Vec<T>) -> Self {
+        assert!(!class0.is_empty(), "empty class pool");
+        assert_eq!(
+            class0.len(),
+            class1.len(),
+            "both classes need pools of the same size"
+        );
+        let pool = class0.len();
+        let mut inputs = class0;
+        inputs.extend(class1);
+        Self { inputs, pool }
+    }
+
+    /// The `i`-th input of `class`: one index computation, no branch on the
+    /// class (ADR 0545, correction of 2026-12-14).
+    fn select(&self, class: usize, i: usize) -> &T {
+        &self.inputs[class * self.pool + i % self.pool]
+    }
+}
+
 /// Welch's t of two samples.
 fn welch(a: &[f64], b: &[f64]) -> f64 {
     let (ma, va, na) = stats(a);
@@ -128,13 +191,14 @@ struct Run {
     mean_ns: f64,
 }
 
-/// One run: `op(class, i)` is timed `n` times per class.
-fn run(seed: u64, n: usize, op: &mut dyn FnMut(usize, usize)) -> Run {
+/// One run: `op` is timed `n` times per class on the input that
+/// [`Classes::select`] picked before the timer started.
+fn run<T>(seed: u64, n: usize, classes: &Classes<T>, op: &mut dyn FnMut(&T)) -> Run {
     let mut p = Prng::new(seed);
     let mut times = [Vec::with_capacity(n), Vec::with_capacity(n)];
     // Warm-up.
     for i in 0..1000 {
-        op(i % 2, i);
+        op(classes.select(i % 2, i));
     }
     let mut i = 0;
     while times[0].len() < n || times[1].len() < n {
@@ -142,8 +206,9 @@ fn run(seed: u64, n: usize, op: &mut dyn FnMut(usize, usize)) -> Run {
         if times[class].len() == n {
             continue;
         }
+        let x = black_box(classes.select(class, i));
         let t0 = Instant::now();
-        op(class, i);
+        op(x);
         let dt = t0.elapsed().as_nanos() as f64;
         times[class].push(dt);
         i += 1;
@@ -163,6 +228,11 @@ fn run(seed: u64, n: usize, op: &mut dyn FnMut(usize, usize)) -> Run {
     }
 }
 
+/// One run per seed.
+fn runs<T>(n: usize, classes: &Classes<T>, op: &mut dyn FnMut(&T)) -> Vec<Run> {
+    SEEDS.iter().map(|s| run(*s, n, classes, op)).collect()
+}
+
 /// The decision rule: at least [`NEEDED`] of the per-seed t values beyond
 /// ±[`PER_SEED`] with the same sign.
 fn finding(ts: &[f64]) -> bool {
@@ -178,14 +248,20 @@ fn fmt(ts: &[f64]) -> String {
         .join(" ")
 }
 
-/// Measures all seeds and prints them; returns whether the rule found an
-/// effect and the mean cropped difference in ns.
-fn measure(name: &str, dit: bool, op: &mut dyn FnMut(usize, usize)) -> (bool, f64) {
-    measure_n(name, dit, n(), op)
+fn dit_label(dit: bool) -> &'static str {
+    if dit { "on" } else { "off" }
 }
 
-fn measure_n(name: &str, dit: bool, n: usize, op: &mut dyn FnMut(usize, usize)) -> (bool, f64) {
-    let runs: Vec<Run> = SEEDS.iter().map(|s| run(*s, n, op)).collect();
+/// Measures all seeds and prints them; returns whether the rule found an
+/// effect.
+fn measure_n<T>(
+    name: &str,
+    dit: bool,
+    n: usize,
+    classes: &Classes<T>,
+    op: &mut dyn FnMut(&T),
+) -> bool {
+    let runs = runs(n, classes, op);
     let raw: Vec<f64> = runs.iter().map(|r| r.t_raw).collect();
     let p99: Vec<f64> = runs.iter().map(|r| r.t_p99).collect();
     let diff = runs.iter().map(|r| r.diff_ns).sum::<f64>() / runs.len() as f64;
@@ -194,34 +270,30 @@ fn measure_n(name: &str, dit: bool, n: usize, op: &mut dyn FnMut(usize, usize)) 
     println!(
         "{name} [DIT {}]: n = {n} per class x {} seeds; t_raw = {}; t_p99 = {}; \
          diff = {diff:+.2} ns of {mean:.0} ns; {}",
-        if dit { "on" } else { "off" },
+        dit_label(dit),
         SEEDS.len(),
         fmt(&raw),
         fmt(&p99),
         if found { "EFFECT" } else { "no effect" }
     );
-    (found, diff)
+    found
 }
 
 /// Runs the test under the decision rule, with DIT off, or with DIT on when
-/// `PR_CRYPTO_TIMING_DIT=on` (skipped without FEAT_DIT).
-fn check(name: &str, op: &mut dyn FnMut(usize, usize)) {
-    check_n(name, n(), op);
+/// `PR_CRYPTO_TIMING_DIT=on`.
+fn check<T>(name: &str, classes: &Classes<T>, op: &mut dyn FnMut(&T)) {
+    check_n(name, n(), classes, op);
 }
 
 /// [`check`] with `n` measurements per class and seed.
-fn check_n(name: &str, n: usize, op: &mut dyn FnMut(usize, usize)) {
-    if dit_requested() {
-        let Some(_dit) = Dit::on() else {
-            println!("{name}: DIT control skipped, this CPU has no FEAT_DIT");
-            return;
-        };
-        let (found, _) = measure_n(name, true, n, op);
-        assert!(!found, "{name}: timing effect with DIT on (ADR 0545 rule)");
-        return;
-    }
-    let (found, _) = measure_n(name, false, n, op);
-    assert!(!found, "{name}: timing effect (ADR 0545 rule)");
+fn check_n<T>(name: &str, n: usize, classes: &Classes<T>, op: &mut dyn FnMut(&T)) {
+    let dit = dit_mode(name);
+    let found = measure_n(name, dit.is_some(), n, classes, op);
+    assert!(
+        !found,
+        "{name}: timing effect with DIT {} (ADR 0545 rule)",
+        dit_label(dit.is_some())
+    );
 }
 
 /// The hybrid decapsulation takes about 0.7 ms: those two tests use n / 2
@@ -231,27 +303,16 @@ fn n_decap() -> usize {
     n() / 2
 }
 
-/// A known effect with DIT off (ADR 0545): bounded by `max_ns` in absolute
-/// size; with DIT on (always measured when the CPU has FEAT_DIT) the full
-/// rule applies.
-fn check_known(name: &str, max_ns: f64, op: &mut dyn FnMut(usize, usize)) {
-    if !dit_requested() {
-        let (found, diff) = measure(name, false, op);
-        if found {
-            println!("{name}: known effect with DIT off (ADR 0545), bound {max_ns} ns");
-        }
-        assert!(
-            diff.abs() <= max_ns,
-            "{name}: effect of {diff:.2} ns with DIT off exceeds the known bound of {max_ns} ns"
-        );
-    }
-    match Dit::on() {
-        Some(_dit) => {
-            let (found, _) = measure(name, true, op);
-            assert!(!found, "{name}: timing effect with DIT on (ADR 0545 rule)");
-        }
-        None => println!("{name}: DIT control skipped, this CPU has no FEAT_DIT"),
-    }
+/// A wrong-key fixture for `aead_open`: the key the box was sealed with
+/// and the sealed box.
+fn aead_fixture() -> (SymmetricKey, AeadSealed) {
+    let key = SymmetricKey::from_bytes(&[7; 32]);
+    let s = hazmat::aead_seal_with_nonce(&key, &[1; 24], b"aad", &[0; 64]).unwrap();
+    (key, s)
+}
+
+fn keys(bytes: &[[u8; 32]]) -> Vec<SymmetricKey> {
+    bytes.iter().map(SymmetricKey::from_bytes).collect()
 }
 
 /// Null control: both classes are the same operation on the same input.
@@ -259,11 +320,91 @@ fn check_known(name: &str, max_ns: f64, op: &mut dyn FnMut(usize, usize)) {
 #[test]
 #[ignore = "timing: run with `just crypto-timing`"]
 fn null_control() {
-    let key = SymmetricKey::from_bytes(&[7; 32]);
-    let s = hazmat::aead_seal_with_nonce(&key, &[1; 24], b"aad", &[0; 64]).unwrap();
-    check("null control (aead_open, same input)", &mut |_, _| {
-        black_box(aead_open(&key, b"aad", &s.commit, &s.nonce, &s.ct)).ok();
-    });
+    let (key, s) = aead_fixture();
+    check(
+        "null control (aead_open, same input)",
+        &Classes::new(vec![()], vec![()]),
+        &mut |()| {
+            black_box(aead_open(&key, b"aad", &s.commit, &s.nonce, &s.ct)).ok();
+        },
+    );
+}
+
+/// Harness control (ADR 0545, correction of 2026-12-14): the selection code
+/// and the decision rule of every test, on classes without a secret
+/// difference, on the fastest operation (wrong-key `aead_open`, where a
+/// sub-nanosecond bias weighs most) with 4 n per class and seed.
+///
+/// - A: two pools of random wrong keys.
+/// - B: the pools of `aead_wrong_key_fixed_vs_random` (copies of one key
+///   vs random keys) once in each slot order. Per seed,
+///   (t(fixed, random) + t(random, fixed)) / √2 cancels any effect of the
+///   key values and keeps any effect of the class slot; it is standard
+///   normal when the harness is unbiased.
+///
+/// A crossing of A or B fails the run: the harness is biased and the
+/// results of every timing test in the run are void.
+#[test]
+#[ignore = "timing: run with `just crypto-timing`"]
+fn harness_control() {
+    let name = "harness control";
+    let dit = dit_mode(name);
+    let on = dit.is_some();
+    let n = 4 * n();
+    let (_, s) = aead_fixture();
+    let mut open = |k: &SymmetricKey| {
+        black_box(aead_open(k, b"aad", &s.commit, &s.nonce, &s.ct)).ok();
+    };
+    let mut p = Prng::new(23);
+    let pool_a: Vec<[u8; 32]> = (0..1024).map(|_| p.arr()).collect();
+    let pool_b: Vec<[u8; 32]> = (0..1024).map(|_| p.arr()).collect();
+    let one: [u8; 32] = p.arr();
+    let copies = vec![one; 1024];
+
+    let found_a = measure_n(
+        "harness control A, random pool vs random pool",
+        on,
+        n,
+        &Classes::new(keys(&pool_a), keys(&pool_b)),
+        &mut open,
+    );
+
+    let fwd = runs(n, &Classes::new(keys(&copies), keys(&pool_a)), &mut open);
+    let rev = runs(n, &Classes::new(keys(&pool_a), keys(&copies)), &mut open);
+    let comb = |f: fn(&Run) -> f64, sign: f64| -> Vec<f64> {
+        fwd.iter()
+            .zip(&rev)
+            .map(|(a, b)| (f(a) + sign * f(b)) / std::f64::consts::SQRT_2)
+            .collect()
+    };
+    let (slot_raw, slot_p99) = (comb(|r| r.t_raw, 1.0), comb(|r| r.t_p99, 1.0));
+    let (data_raw, data_p99) = (comb(|r| r.t_raw, -1.0), comb(|r| r.t_p99, -1.0));
+    let slot_ns = fwd
+        .iter()
+        .zip(&rev)
+        .map(|(a, b)| (a.diff_ns + b.diff_ns) / 2.0)
+        .sum::<f64>()
+        / SEEDS.len() as f64;
+    let found_b = finding(&slot_raw) || finding(&slot_p99);
+    println!(
+        "harness control B, slot order (fixed, random) + (random, fixed) [DIT {}]: \
+         n = {n} per class x {} seeds x 2 orders; slot t_raw = {}; slot t_p99 = {}; \
+         slot diff = {slot_ns:+.2} ns; {} (for information, key effect: t_raw = {}; t_p99 = {})",
+        dit_label(on),
+        SEEDS.len(),
+        fmt(&slot_raw),
+        fmt(&slot_p99),
+        if found_b { "BIASED" } else { "no bias" },
+        fmt(&data_raw),
+        fmt(&data_p99),
+    );
+
+    assert!(
+        !found_a && !found_b,
+        "harness control crossed with DIT {}: the timing harness is biased (class selection \
+         or layout), so the results of every timing test in this run are void (ADR 0545)",
+        dit_label(on)
+    );
 }
 
 /// ADR 0305: rejection at the commitment does not depend on where the
@@ -272,16 +413,15 @@ fn null_control() {
 #[test]
 #[ignore = "timing: run with `just crypto-timing`"]
 fn aead_commit_mismatch_position() {
-    let key = SymmetricKey::from_bytes(&[7; 32]);
-    let s = hazmat::aead_seal_with_nonce(&key, &[1; 24], b"aad", &[0; 64]).unwrap();
+    let (key, s) = aead_fixture();
     let mut first = s.commit;
     first[0] ^= 1;
     let mut last = s.commit;
     last[31] ^= 1;
     check(
         "aead_open, commit differs in byte 0 vs byte 31",
-        &mut |c, _| {
-            let commit = if c == 0 { &first } else { &last };
+        &Classes::new(vec![first], vec![last]),
+        &mut |commit| {
             black_box(aead_open(&key, b"aad", commit, &s.nonce, &s.ct)).ok();
         },
     );
@@ -291,49 +431,37 @@ fn aead_commit_mismatch_position() {
 #[test]
 #[ignore = "timing: run with `just crypto-timing`"]
 fn aead_wrong_key_fixed_vs_random() {
-    let key = SymmetricKey::from_bytes(&[7; 32]);
-    let s = hazmat::aead_seal_with_nonce(&key, &[1; 24], b"aad", &[0; 64]).unwrap();
+    let (_, s) = aead_fixture();
     let mut p = Prng::new(5);
     let one: [u8; 32] = p.arr();
-    let fixed: Vec<SymmetricKey> = (0..1024).map(|_| SymmetricKey::from_bytes(&one)).collect();
-    let random: Vec<SymmetricKey> = (0..1024)
-        .map(|_| SymmetricKey::from_bytes(&p.arr()))
-        .collect();
-    check("aead_open, wrong key fixed vs random", &mut |c, i| {
-        let k = if c == 0 {
-            &fixed[i % 1024]
-        } else {
-            &random[i % 1024]
-        };
-        black_box(aead_open(k, b"aad", &s.commit, &s.nonce, &s.ct)).ok();
-    });
+    let random: Vec<[u8; 32]> = (0..1024).map(|_| p.arr()).collect();
+    check(
+        "aead_open, wrong key fixed vs random",
+        &Classes::new(keys(&vec![one; 1024]), keys(&random)),
+        &mut |k| {
+            black_box(aead_open(k, b"aad", &s.commit, &s.nonce, &s.ct)).ok();
+        },
+    );
 }
 
 /// As above with a low-entropy wrong key (every byte 0x08): hardware that
-/// shortcuts on special operand values would show here, and does: with DIT
-/// off this class differs by about 1 ns of 1050 ns on Apple M-series cores,
-/// replicable and growing with √n, gone with DIT on (ADR 0545). Bounded at
-/// 4 ns with DIT off; the full rule with DIT on.
+/// shortcuts on special operand values would show here. An effect of about
+/// 1 ns reported on an Apple M5 with DIT off was measured with the biased
+/// harness and is unconfirmed (ADR 0545, correction of 2026-12-14); on an
+/// Apple M4 the corrected harness shows none. Held to the full rule.
 #[test]
 #[ignore = "timing: run with `just crypto-timing`"]
 fn aead_wrong_key_constant_bytes_vs_random() {
-    let key = SymmetricKey::from_bytes(&[7; 32]);
-    let s = hazmat::aead_seal_with_nonce(&key, &[1; 24], b"aad", &[0; 64]).unwrap();
+    let (_, s) = aead_fixture();
     let mut p = Prng::new(6);
-    let fixed: Vec<SymmetricKey> = (0..1024)
-        .map(|_| SymmetricKey::from_bytes(&[8; 32]))
-        .collect();
-    let random: Vec<SymmetricKey> = (0..1024)
-        .map(|_| SymmetricKey::from_bytes(&p.arr()))
-        .collect();
-    check_known("aead_open, wrong key 0x08.. vs random", 4.0, &mut |c, i| {
-        let k = if c == 0 {
-            &fixed[i % 1024]
-        } else {
-            &random[i % 1024]
-        };
-        black_box(aead_open(k, b"aad", &s.commit, &s.nonce, &s.ct)).ok();
-    });
+    let random: Vec<[u8; 32]> = (0..1024).map(|_| p.arr()).collect();
+    check(
+        "aead_open, wrong key 0x08.. vs random",
+        &Classes::new(keys(&vec![[8; 32]; 1024]), keys(&random)),
+        &mut |k| {
+            black_box(aead_open(k, b"aad", &s.commit, &s.nonce, &s.ct)).ok();
+        },
+    );
 }
 
 /// The Poly1305 tag check after a matching commitment: tag wrong in its
@@ -341,16 +469,15 @@ fn aead_wrong_key_constant_bytes_vs_random() {
 #[test]
 #[ignore = "timing: run with `just crypto-timing`"]
 fn aead_tag_mismatch_position() {
-    let key = SymmetricKey::from_bytes(&[7; 32]);
-    let s = hazmat::aead_seal_with_nonce(&key, &[1; 24], b"aad", &[0; 64]).unwrap();
+    let (key, s) = aead_fixture();
     let mut first = s.ct.clone();
     first[64] ^= 1;
     let mut last = s.ct.clone();
     last[79] ^= 1;
     check(
         "aead_open, tag differs in byte 0 vs byte 15",
-        &mut |c, _| {
-            let ct = if c == 0 { &first } else { &last };
+        &Classes::new(vec![first], vec![last]),
+        &mut |ct| {
             black_box(aead_open(&key, b"aad", &s.commit, &s.nonce, ct)).ok();
         },
     );
@@ -383,12 +510,8 @@ fn kem_decap_valid_vs_rejected() {
     check_n(
         "kem_decap, valid vs rejected ciphertext",
         n_decap(),
-        &mut |c, i| {
-            let ct = if c == 0 {
-                &valid[i % 256]
-            } else {
-                &rejected[i % 256]
-            };
+        &Classes::new(valid, rejected),
+        &mut |ct| {
             black_box(pr_crypto::kem_decap(&sk, ct)).ok();
         },
     );
@@ -403,12 +526,8 @@ fn kem_decap_fixed_vs_random_ciphertext() {
     check_n(
         "kem_decap, fixed vs random ciphertext",
         n_decap(),
-        &mut |c, i| {
-            let ct = if c == 0 {
-                &fixed[i % 256]
-            } else {
-                &valid[i % 256]
-            };
+        &Classes::new(fixed, valid),
+        &mut |ct| {
             black_box(pr_crypto::kem_decap(&sk, ct)).ok();
         },
     );
@@ -423,14 +542,13 @@ fn mlkem_encaps_fixed_vs_random_m() {
     let mut p = Prng::new(13);
     let ms: Vec<[u8; 32]> = (0..1024).map(|_| p.arr()).collect();
     let fixed = vec![ms[0]; ms.len()];
-    check("ML-KEM encaps, fixed vs random m", &mut |c, i| {
-        let m = if c == 0 {
-            &fixed[i % 1024]
-        } else {
-            &ms[i % 1024]
-        };
-        black_box(hazmat::mlkem_encaps(&ek, m)).ok();
-    });
+    check(
+        "ML-KEM encaps, fixed vs random m",
+        &Classes::new(fixed, ms),
+        &mut |m| {
+            black_box(hazmat::mlkem_encaps(&ek, m)).ok();
+        },
+    );
 }
 
 /// ADR 0301 open item "fixed vs random z": decapsulation of an implicitly
@@ -456,12 +574,8 @@ fn mlkem_decaps_fixed_vs_random_z() {
     ct[0] ^= 1;
     check(
         "ML-KEM decaps (rejected ct), fixed vs random z",
-        &mut |c, i| {
-            let dz = if c == 0 {
-                &fixed[i % 256]
-            } else {
-                &random[i % 256]
-            };
+        &Classes::new(fixed, random),
+        &mut |dz| {
             black_box(hazmat::mlkem_decaps_seed(dz, &ct)).ok();
         },
     );

@@ -275,7 +275,8 @@ crypto-timing n="100000":
     uptime
 
 # Control run: every timing test with Arm DIT on (aarch64 with FEAT_DIT
-# only; elsewhere each test says "skipped"; ADR 0547).
+# only; elsewhere each test fails, a control not measured is no pass;
+# ADR 0547).
 crypto-timing-dit n="100000":
     uptime
     PR_CRYPTO_TIMING_DIT=on PR_CRYPTO_TIMING_N={{ n }} cargo test --release -p pr-crypto --all-features --locked --test timing -- --ignored --test-threads=1 --nocapture
