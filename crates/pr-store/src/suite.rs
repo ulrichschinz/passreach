@@ -482,3 +482,100 @@ async fn matches_the_model_under_random_commits(h: &dyn Harness) -> CaseResult {
     );
     Ok(())
 }
+
+/// The scenarios of the kill tests (ADR 0643), shared by the native kill
+/// tests and the browser harness.
+pub mod kill {
+    use super::{Failure, delete, put};
+    use crate::{Store, StoreOp, Table};
+
+    /// The state before the commit under test.
+    pub fn old_state() -> Vec<StoreOp> {
+        let mut ops: Vec<StoreOp> = Table::ALL
+            .iter()
+            .map(|&t| put(t, b"a", format!("old {t:?}").as_bytes()))
+            .collect();
+        ops.push(put(Table::Outbox, b"pending", b"old change"));
+        ops.push(put(Table::Blobs, b"big", &[0x11; 200_000]));
+        ops
+    }
+
+    /// The commit under test: new keys, replaced values (one large,
+    /// spanning many pages), deletes, in every table.
+    pub fn new_commit() -> Vec<StoreOp> {
+        let mut ops: Vec<StoreOp> = Table::ALL
+            .iter()
+            .map(|&t| put(t, b"a", format!("new {t:?}").as_bytes()))
+            .collect();
+        ops.push(put(Table::Records, b"r2", &[0x22; 3000]));
+        ops.push(delete(Table::Outbox, b"pending"));
+        ops.push(put(Table::Blobs, b"big", &[0x33; 300_000]));
+        ops.push(put(Table::Commits, b"c2", b"commit"));
+        ops.push(delete(Table::Bases, b"a"));
+        ops
+    }
+
+    /// Keys per table in [`generation_ops`].
+    pub const KEYS: u8 = 12;
+
+    /// Sets every key of every table to a value derived from `generation`;
+    /// one key holds a large value, so a commit spans many pages.
+    pub fn generation_ops(generation: u64) -> Vec<StoreOp> {
+        let mut ops = Vec::new();
+        for table in Table::ALL {
+            for k in 0..KEYS {
+                ops.push(put(
+                    table,
+                    &[k],
+                    &generation_value(generation, usize::from(k)),
+                ));
+            }
+        }
+        ops.push(put(
+            Table::Blobs,
+            b"large",
+            &generation_value(generation, 4096),
+        ));
+        ops
+    }
+
+    fn generation_value(generation: u64, size: usize) -> Vec<u8> {
+        generation.to_be_bytes().repeat(1 + size * 16)
+    }
+
+    /// The single generation all keys hold, or why there is none.
+    ///
+    /// # Errors
+    /// A [`Failure`] naming a torn value, a missing key or mixed
+    /// generations.
+    pub async fn single_generation(store: &dyn Store) -> Result<u64, Failure> {
+        let mut generations = std::collections::BTreeSet::new();
+        let mut count = 0;
+        for table in Table::ALL {
+            for (key, value) in store.scan(table, &[]).await? {
+                count += 1;
+                let g = value
+                    .get(..8)
+                    .and_then(|b| <[u8; 8]>::try_from(b).ok())
+                    .map(u64::from_be_bytes)
+                    .ok_or_else(|| Failure(format!("{table:?} {key:02x?}: short value")))?;
+                let size = match key.as_slice() {
+                    [k] if *k < KEYS => usize::from(*k),
+                    b"large" => 4096,
+                    _ => return Err(Failure(format!("{table:?} {key:02x?}: unknown key"))),
+                };
+                if value != generation_value(g, size) {
+                    return Err(Failure(format!("{table:?} {key:02x?}: torn value")));
+                }
+                generations.insert(g);
+            }
+        }
+        let want = Table::ALL.len() * usize::from(KEYS) + 1;
+        match generations.first() {
+            Some(&g) if generations.len() == 1 && count == want => Ok(g),
+            _ => Err(Failure(format!(
+                "generations {generations:?} over {count} of {want} keys"
+            ))),
+        }
+    }
+}

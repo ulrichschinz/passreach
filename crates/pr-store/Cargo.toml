@@ -14,6 +14,11 @@ publish.workspace = true
 # The shared test suite (`pr_store::suite`, ADR 0644). Test tooling only:
 # the native tests use it, later the browser harness.
 suite = []
+# Test-only fault injection for the kill tests (ADR 0643): the SQLite store
+# can abort the process after a chosen write step, the IndexedDB store can
+# abort a transaction after one. No production crate enables it;
+# `just store-feature-gate` checks that.
+fault-injection = []
 
 [lints]
 workspace = true
@@ -35,3 +40,9 @@ rusqlite.workspace = true
 name = "suite"
 path = "tests/suite.rs"
 required-features = ["suite"]
+
+# Kill tests: abort after every write step, then reopen (ADR 0643).
+[[test]]
+name = "kill"
+path = "tests/kill.rs"
+required-features = ["suite", "fault-injection"]

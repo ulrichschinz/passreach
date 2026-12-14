@@ -39,6 +39,8 @@ const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 #[derive(Debug)]
 pub struct SqliteStore {
     conn: Mutex<Connection>,
+    #[cfg(feature = "fault-injection")]
+    abort_after: Mutex<Option<usize>>,
 }
 
 impl SqliteStore {
@@ -69,8 +71,37 @@ impl SqliteStore {
         create_schema(&mut conn)?;
         Ok(SqliteStore {
             conn: Mutex::new(conn),
+            #[cfg(feature = "fault-injection")]
+            abort_after: Mutex::new(None),
         })
     }
+
+    /// Kill tests only (ADR 0643): the next [`Store::commit`] aborts the
+    /// process after write step `step`. Step 0 is "transaction begun",
+    /// step `i` in `1..=n` is "op `i` of `n` written", step `n + 1` is
+    /// "transaction committed, not yet returned".
+    #[cfg(feature = "fault-injection")]
+    pub fn abort_after_write_step(&self, step: usize) {
+        *self
+            .abort_after
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(step);
+    }
+
+    #[cfg(feature = "fault-injection")]
+    fn write_step(&self, step: usize) {
+        if *self
+            .abort_after
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            == Some(step)
+        {
+            std::process::abort();
+        }
+    }
+
+    #[cfg(not(feature = "fault-injection"))]
+    fn write_step(&self, _step: usize) {}
 
     fn lock(&self) -> MutexGuard<'_, Connection> {
         self.conn.lock().unwrap_or_else(PoisonError::into_inner)
@@ -105,11 +136,12 @@ impl SqliteStore {
         let tx = conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|e| map_err("begin", &e))?;
+        self.write_step(0);
         {
             // One prepared statement per table and kind, made on first use.
             let mut puts: [Option<Statement<'_>>; 6] = Default::default();
             let mut deletes: [Option<Statement<'_>>; 6] = Default::default();
-            for op in ops {
+            for (i, op) in ops.iter().enumerate() {
                 let result = match op {
                     StoreOp::Put { table, key, value } => statement(
                         &tx,
@@ -125,9 +157,11 @@ impl SqliteStore {
                 };
                 // On error the transaction rolls back when `tx` is dropped.
                 result.map_err(|e| map_err("write", &e))?;
+                self.write_step(i + 1);
             }
         }
         tx.commit().map_err(|e| map_err("commit", &e))?;
+        self.write_step(ops.len() + 1);
         Ok(())
     }
 }
