@@ -843,6 +843,32 @@ body[data-page="popup"] .pr-popup {
   color: var(--pr-patina);
 }
 
+.pr-generator__history summary {
+  cursor: pointer;
+  color: var(--pr-text-secondary);
+}
+
+.pr-generator__history-list {
+  display: grid;
+  gap: var(--pr-space-1);
+  margin: var(--pr-space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pr-generator__history-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto auto;
+  align-items: center;
+  gap: var(--pr-space-2);
+}
+
+.pr-generator__history-value {
+  font-family: var(--pr-font-mono);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
 /* Emergency kit print sheet (08 §11, 09 §8): only the sheet goes to paper,
    in the Paper theme's colours. */
 .pr-kit-sheet {

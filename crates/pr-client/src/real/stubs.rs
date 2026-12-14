@@ -185,16 +185,24 @@ impl Transfer for RealClient {
 
 impl Generator for RealClient {
     fn password(&self, options: PasswordOptions) -> ApiFuture<'_, SecretString> {
-        super::extras::ready(super::extras::password(&options))
+        let r = super::extras::password(&options);
+        if let Ok(v) = &r {
+            self.remember_generated(v);
+        }
+        super::extras::ready(r)
     }
     fn passphrase(&self, options: PassphraseOptions) -> ApiFuture<'_, SecretString> {
-        super::extras::ready(super::extras::passphrase(&options))
+        let r = super::extras::passphrase(&options);
+        if let Ok(v) = &r {
+            self.remember_generated(v);
+        }
+        super::extras::ready(r)
     }
     fn username(&self, options: UsernameOptions) -> ApiFuture<'_, String> {
         super::extras::ready(super::extras::username(options))
     }
     fn history(&self) -> ApiFuture<'_, Vec<GeneratedValue>> {
-        unsup("Generator::history")
+        super::extras::ready(self.generated_history())
     }
 }
 

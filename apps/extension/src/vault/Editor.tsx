@@ -289,7 +289,7 @@ export function Editor({ detail, create, onClose }: Props) {
                 setRow(r.key, v);
               }}
             />
-            {r.draft.kind === "password" || r.draft.kind === "secret" ? (
+            {r.draft.kind === "password" || r.draft.kind === "secret" || r.draft.kind === "username" ? (
               <Button variant="quiet" icon="asterisk" onClick={() => { setGenerating(generating === r.key ? undefined : r.key); }}>
                 {t("generator.open")}
               </Button>
@@ -299,6 +299,7 @@ export function Editor({ detail, create, onClose }: Props) {
             </Button>
             {generating === r.key ? (
               <Generator
+                kinds={r.draft.kind === "username" ? ["username"] : ["password", "passphrase"]}
                 onUse={(v) => {
                   setForm((f) => ({ ...f, rows: f.rows.map((x) => (x.key === r.key ? { ...x, text: v, touched: true } : x)) }));
                   setGenerating(undefined);

@@ -317,6 +317,24 @@ generator = Generator
     .very-strong = very strong
     .open = Generate
     .copied = Copied. Nothing was saved; paste it where you need it.
+    .username = User name
+    .username-kind = Kind
+    .username-word = Random word
+    .username-plus = Plus address
+    .username-catchall = Catch-all domain
+    .email = Your e-mail address
+    .domain = Your catch-all domain
+    .history = Generated this session
+    .history-empty = Nothing generated yet in this session. The list is kept only until the vault locks.
+    .history-locked = Unlock the vault to see what was generated in this session.
+    .history-copy = Copy
+    .history-use = Use
+    .fill-save = Fill and save
+    .saved = Filled in and saved as a new login for { $host }. If the sign-up fails, edit or delete it in the vault.
+    .not-saved = Filled in, but saving failed. The password is in this session's generator history.
+    .blocked = Not filled: this form would send the password to another site than { $host }.
+    .no-page = Generate and save works on https pages with an unlocked vault.
+    .no-form = No field for a new password found on this page.
 
 ## E-05: login form in a frame of another site
 popup-frame-title = Login form from another site

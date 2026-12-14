@@ -21,6 +21,7 @@ export type {
   EmergencyKit,
   FieldDraft,
   FieldView,
+  GeneratedValue,
   HealthReport,
   InviteInfo,
   ItemDraft,
@@ -51,6 +52,7 @@ export type {
   TotpCode,
   TrustState,
   UnlockMethods,
+  UsernameOptions,
   UserMessage,
   WasUnlocked,
 } from "../wasm";

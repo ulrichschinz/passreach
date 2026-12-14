@@ -11,7 +11,7 @@ import type { AppState, ExtMode, ItemDetail, Kind, PageInfo, Params, PopupData, 
 import type { WebExt } from "../shared/webext";
 import { normaliseServerUrl, parseOrigin, readServerUrl, registrableDomain, SERVER_KEY, type Core } from "./core";
 import type { Sender } from "./senders";
-import { fillItem } from "./fill";
+import { fillItem, generateAndFill } from "./fill";
 import { syncCapture } from "./capture";
 import { decide, NEVER_KEY, neverHash, newLoginDraft, passwordDraft, type FillRecords, type Held, type Known } from "./saving";
 
@@ -484,6 +484,9 @@ export function createHandlers(ctx: Context): Handlers {
     },
     "gen.password": async ({ options }) => c().generatorPassword(options),
     "gen.passphrase": async ({ options }) => c().generatorPassphrase(options),
+    "gen.username": async ({ options }) => c().generatorUsername(options),
+    "gen.history": async () => c().generatorHistory(),
+    "gen.fillAndSave": async ({ options }) => generateAndFill(ctx.core, ctx.api, options, { username: "Username", password: "Password" }, ctx.fills),
     "setup.suggest": async () => c().generatorPassphrase({ words: 5, separator: "-", capitalize: false, includeNumber: true }),
     "mode.set": async ({ mode }) => {
       await ctx.api.storage.local.set({ [MODE_KEY]: mode });
