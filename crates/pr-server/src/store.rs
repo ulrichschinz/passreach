@@ -163,8 +163,11 @@ impl Store {
             .map_err(e)
     }
 
-    /// Stores the wrapped seed and removes any unwrapped one, in one
-    /// transaction: either both happen or neither (ADR 0694).
+    /// Stores the wrapped seed and replaces any unwrapped one with a
+    /// one-byte tombstone, in one transaction: either both happen or
+    /// neither (ADR 0694). The tombstone makes an older passreachd, which
+    /// knows only the plaintext row, fail closed ("wrong length") instead of
+    /// silently generating a new server identity (h4b review).
     pub fn set_server_seed_wrapped(&self, wrapped: &[u8]) -> Result<(), String> {
         let mut conn = self.conn();
         // Overwrite the freed pages of the removed plaintext seed.
@@ -175,8 +178,11 @@ impl Store {
             params![wrapped],
         )
         .map_err(e)?;
-        tx.execute("DELETE FROM meta WHERE key = 'server_sig_seed'", [])
-            .map_err(e)?;
+        tx.execute(
+            "INSERT OR REPLACE INTO meta (key, value) VALUES ('server_sig_seed', X'00')",
+            [],
+        )
+        .map_err(e)?;
         tx.commit().map_err(e)
     }
 

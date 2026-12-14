@@ -184,6 +184,13 @@ fn server_key(db: &store::Store, wrap_key: Option<&SymmetricKey>) -> Result<Sign
         return from_seed(seedwrap::unwrap(key, &wrapped)?.expose());
     }
     if let Some(plain) = db.server_seed()? {
+        if plain.len() != SIGNING_SEED_LEN {
+            return Err(
+                "the server key was migrated to wrapped storage, but the wrapped key is \
+                 missing; refusing to create a new identity (ADR 0694)"
+                    .to_owned(),
+            );
+        }
         let plain = zeroize::Zeroizing::new(plain);
         let signing = from_seed(&plain)?;
         match wrap_key {
@@ -409,7 +416,7 @@ mod tests {
         let k = SymmetricKey::generate().unwrap();
         let again = server_key(&db, Some(&k)).unwrap();
         assert_eq!(again.verifying_key().as_bytes().to_vec(), public);
-        assert!(db.server_seed().unwrap().is_none());
+        assert_eq!(db.server_seed().unwrap().unwrap(), vec![0u8]);
         let wrapped = db.server_seed_wrapped().unwrap().unwrap();
         let seed = legacy.to_seed_bytes();
         assert!(!wrapped.windows(16).any(|w| w == &seed[..16]));
@@ -430,7 +437,8 @@ mod tests {
         let db = store::Store::open(&dir).unwrap();
         let k = SymmetricKey::generate().unwrap();
         server_key(&db, Some(&k)).unwrap();
-        assert!(db.server_seed().unwrap().is_none());
+        // Only the one-byte tombstone, never the seed.
+        assert_eq!(db.server_seed().unwrap().unwrap(), vec![0u8]);
         assert!(db.server_seed_wrapped().unwrap().is_some());
         drop(db);
         let _ = std::fs::remove_dir_all(&dir);
