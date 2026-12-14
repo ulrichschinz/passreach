@@ -107,7 +107,7 @@ fn import_bitwarden_plain() {
     .unwrap();
     let out = run(&fake, &format!("import --bitwarden {}", file.display())).unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
-    assert!(out.contains("Imported 2 items."), "{out}");
+    assert!(out.contains("Imported 2 item(s)."), "{out}");
     assert!(out.contains("item type 5"), "{out}");
     assert!(!out.contains("pw1"), "{out}");
     let got = run(&fake, "get BW Login").unwrap();
@@ -155,7 +155,7 @@ fn import_csv_and_keepass() {
     .unwrap();
     let out = run(&fake, &format!("import --csv {}", chrome.display())).unwrap();
     assert!(
-        out.contains("Imported 1 items.") && out.contains("delete it"),
+        out.contains("Imported 1 item(s).") && out.contains("delete it"),
         "{out}"
     );
     assert!(!out.contains("csvpw1"), "{out}");
@@ -176,7 +176,7 @@ fn import_csv_and_keepass() {
         ),
     )
     .unwrap();
-    assert!(out.contains("Imported 1 items."), "{out}");
+    assert!(out.contains("Imported 1 item(s)."), "{out}");
     assert!(run(&fake, "get gen.example").unwrap().contains("fred"));
 
     let kp = dir.join("kp.xml");
@@ -191,7 +191,7 @@ fn import_csv_and_keepass() {
     .unwrap();
     let out = run(&fake, &format!("import --keepass {}", kp.display())).unwrap();
     assert!(
-        out.contains("Imported 1 items.") && !out.contains("kppw"),
+        out.contains("Imported 1 item(s).") && !out.contains("kppw"),
         "{out}"
     );
     let got = run(&fake, "get KP Router").unwrap();

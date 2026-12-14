@@ -1643,7 +1643,7 @@ fn import_items(ctx: &mut Ctx<'_>, parsed: pr_import::Import) -> R<()> {
             skipped,
         },
     };
-    say!(ctx, "Imported {created} items.");
+    say!(ctx, "Imported {created} item(s).");
     if !parsed.report.skipped.is_empty() {
         say!(
             ctx,
@@ -2062,7 +2062,7 @@ pub fn export(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
         write_new_private(path, sealed.as_bytes()).map_err(io_err)?;
         say!(
             ctx,
-            "Exported {} items to {path} (Bitwarden JSON, password-protected).",
+            "Exported {} item(s) to {path} (Bitwarden JSON, password-protected).",
             items.len()
         );
         say!(
@@ -2082,7 +2082,7 @@ pub fn export(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     let attachments: usize = items.iter().map(|i| i.attachments.len()).sum();
     say!(
         ctx,
-        "Exported {} items to {path} (encrypted, PRX1).",
+        "Exported {} item(s) to {path} (encrypted, PRX1).",
         items.len()
     );
     if history > 0 {
@@ -2220,7 +2220,7 @@ fn import_passreach(ctx: &mut Ctx<'_>, path: &str) -> R<()> {
         pr_import::passreach::open(&bytes, pw.expose().as_bytes()).map_err(|e| e.to_string())?;
     ensure_unlocked(ctx)?;
     let (created, report) = import_export_items(ctx, items)?;
-    say!(ctx, "Imported {created} items.");
+    say!(ctx, "Imported {created} item(s).");
     if !report.is_empty() {
         say!(ctx, "Not imported or changed ({}):", report.len());
         for line in &report {

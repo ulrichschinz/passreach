@@ -166,7 +166,8 @@ Walked handbook chapters 4 (first account) and 5 (daily use) literally with the 
 - `passreach unlock` session now also runs non-interactive changes (fav/unfav, archive/unarchive, rm to trash, restore, duplicate, edit without secrets, add --generate/--note) and the read forms of devices, security-log, recovery-code status, settings, attach ls. Before, every change asked for the password and five changes a minute hit the sign-in limit (ADR 0697 follow-up).
 - `passreach health` failed with `Unsupported: Health::report` on the real client; implemented on the device (same rules as the fake client).
 - Clear messages: no input at a prompt, rate limit, unsupported function, `totp` on an item without code, empty never-save list; `kit` asks once when locked; `login`/`recover --kit-file` read the file from `kit --out`; `login` asks for the kit link and explains a bare key; init no longer claims the vault stays unlocked and points to `passreach kit`; help shows `--device-name` and `add --type`, no longer says the real client is missing.
-- Handbook 04/05 (en, de) updated; help block in chapter 5 regenerated from the binary. i18n golden file regenerated (it was stale on main).
+- passreachd prints a `fingerprint` line (base32, as users see it at init); `import`/`export` say "item(s)"; `run --env` uses the session.
+- Handbook 03/04/05 (en, de) updated; help block in chapter 5 regenerated from the binary. i18n golden file regenerated (it was stale on main).
 
 Bigger rough edges found (not fixed):
 - Real client stubs still `Unsupported`: `history` (Vault::history), `conflicts` (+resolve), `doctor` (Diagnostics::check_server), generator history, import plans. Help, handbook and the w1 STATUS list them as available; `status` shows "Conflicts: none" although the list is not implemented.
@@ -175,7 +176,6 @@ Bigger rough edges found (not fixed):
 - `security-log` shows "(no events)" right after account creation and device joins.
 - CLI texts are mostly English literals outside the I-01 catalogue (only the new messages are catalogued); messages switch to German with a German system locale while prompts stay English.
 - `import` says "Imported 1 items."; status prints full IDs while the handbook shows shortened ones.
-- passreachd prints the fingerprint only inside the link (`f=`), while the handbook asks the operator to pass it on separately.
 - Extension walk-through (chapter 6) not done in this pass (no browser run); chapter 4 still says an extension-created account cannot be signed in again after a browser restart.
 
 ## Orchestration note

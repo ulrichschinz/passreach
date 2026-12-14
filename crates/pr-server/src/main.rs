@@ -285,6 +285,11 @@ fn run(args: Args) -> Result<(), String> {
         println!("data       {}", args.data.display());
         println!("base URL   {}", server.base_url());
         println!("server_id  {}", hex(&server.server_id()));
+        // The value users compare at `passreach init` (the link's `f=`).
+        println!(
+            "fingerprint {}",
+            pr_account::base32_encode(&server.server_id())
+        );
         if args.new_invite {
             let token = server.add_invite(None);
             server.persist_now();
