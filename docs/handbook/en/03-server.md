@@ -89,6 +89,7 @@ outdated: the alpha server does verify client signatures (unless
   passreachd.sqlite3        the database (mode 0600)
   passreachd.sqlite3-wal    SQLite write-ahead log
   passreachd.sqlite3-shm    SQLite shared memory
+  passreachd.lock           held while passreachd runs
 ```
 
 The database holds:
@@ -129,8 +130,36 @@ trust. To let them check the fingerprint independently, tell them the `f`
 value through a second channel (for example in person); the client shows the
 same value during `init`.
 
-A command to manage invitations (`passreach-admin invite`) is planned; the
-`passreach-admin` binary of the alpha only prints its version.
+### Managing invitations with passreach-admin
+
+`passreach-admin` works on the data directory directly. Commands that
+change something refuse while `passreachd` runs on that directory (it holds
+`passreachd.lock`): stop the server, run them, start it again. Listing works
+while the server runs.
+
+```sh
+passreach-admin --data DIR invite create [--expires-days N] [--url URL] [--seed-key FILE]
+passreach-admin --data DIR invite list
+passreach-admin --data DIR invite revoke ID
+passreach-admin --data DIR accounts list
+passreach-admin --data DIR server info [--seed-key FILE]
+passreach-admin --data DIR backup --key KEYFILE --out FILE [--seed-key FILE]
+```
+
+- `invite create` prints the invitation's id, the token and the link **once**.
+  `--url` puts your real server address into the link (for example
+  `--url https://<machine>.<tailnet>.ts.net`); default `http://127.0.0.1:8787`.
+  `--expires-days` makes it expire.
+- `invite list` shows id, expiry, state (`open`, `expired`, `used`) and the
+  account that used it; never the token.
+- `invite revoke ID` removes an unused invitation (the id or its first 4+
+  hex digits). Used invitations stay.
+- `accounts list` shows account id, creation time (as the client stated it),
+  devices (active/all) and vaults; no keys or envelopes.
+- `server info` shows the server id (the fingerprint the clients pin), the
+  version and the database schema version.
+- `backup` is the same as `passreachd backup` (see [Backups](#backups)).
+- `passreach-admin COMMAND --help` explains each command.
 
 ## Ports and network
 

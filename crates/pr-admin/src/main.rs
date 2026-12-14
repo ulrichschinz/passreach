@@ -1,27 +1,387 @@
 // SPDX-FileCopyrightText: PassReach contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! PassReach local administration tool for the server.
+//! PassReach local administration tool for the server (card A-01, cut
+//! down for the alpha).
 //!
-//! Skeleton only: the binary prints its name and version and exits.
+//! ```text
+//! passreach-admin --data DIR invite create [--expires-days N] [--url URL] [--seed-key FILE]
+//! passreach-admin --data DIR invite list
+//! passreach-admin --data DIR invite revoke ID
+//! passreach-admin --data DIR accounts list
+//! passreach-admin --data DIR server info [--seed-key FILE]
+//! passreach-admin --data DIR backup --key KEYFILE --out FILE [--seed-key FILE]
+//! ```
+//!
+//! It works on the data directory of `passreachd` directly. Reading
+//! commands open the database read-only and may run beside the server;
+//! changing commands (`invite create`, `invite revoke`) take the data
+//! directory lock and refuse while `passreachd` runs, because the server
+//! would overwrite their change with its in-memory state. No command
+//! prints a secret except the new invitation token, once.
 
 #![forbid(unsafe_code)]
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::sync::Arc;
+
+use pr_mock_server::domain::{Domain, Settings};
+use pr_mock_server::util::{ExternalRng, Rng, hex};
+use pr_server::{backup, invite_link, lock, seedwrap, store};
+
+const USAGE: &str = "usage: passreach-admin --data DIR COMMAND [OPTIONS]
+
+commands:
+  invite create [--expires-days N] [--url URL] [--seed-key FILE]
+                     new invitation; prints its token and link once
+  invite list        invitations (id, expiry, used by), no tokens
+  invite revoke ID   removes an unused invitation (id prefix, >= 4 digits)
+  accounts list      accounts (id, created, devices, vaults), no secrets
+  server info [--seed-key FILE]
+                     server id, version, database schema version
+  backup --key KEYFILE --out FILE [--seed-key FILE]
+                     encrypted backup, as `passreachd backup`
+  version            version of this tool
+
+`passreach-admin COMMAND --help` explains one command. Changing commands
+refuse while passreachd runs on DIR.";
 
 /// Name and version of this binary, as shown to the user.
 fn banner() -> String {
     format!("passreach-admin {}", env!("CARGO_PKG_VERSION"))
 }
 
-fn main() {
-    println!("{}", banner());
+/// `--help` text of one command.
+fn help(cmd: &[&str]) -> &'static str {
+    match cmd {
+        ["invite", "create", ..] => {
+            "usage: passreach-admin --data DIR invite create [--expires-days N] [--url URL] \
+             [--seed-key FILE]\n\n\
+             Registers a new invitation and prints its token and the link clients take\n\
+             (passreach:invite?...). The token is shown only now. --url is the server's\n\
+             base URL in the link (default http://127.0.0.1:8787). --seed-key is needed\n\
+             if the server key is stored wrapped. Refuses while passreachd runs."
+        }
+        ["invite", "list", ..] => {
+            "usage: passreach-admin --data DIR invite list\n\n\
+             Lists the invitations: id (from the token's hash), expiry, state and the\n\
+             account that used it. Tokens are never shown."
+        }
+        ["invite", "revoke", ..] => {
+            "usage: passreach-admin --data DIR invite revoke ID\n\n\
+             Removes an unused invitation. ID is its id or a prefix of at least 4 hex\n\
+             digits. Used invitations stay (they answer repeated registrations).\n\
+             Refuses while passreachd runs."
+        }
+        ["invite", ..] => "usage: passreach-admin --data DIR invite create|list|revoke ...",
+        ["accounts", ..] => {
+            "usage: passreach-admin --data DIR accounts list\n\n\
+             Lists the accounts: id, created (as the client stated it), devices\n\
+             (active/all) and vaults. No keys, envelopes or verifiers."
+        }
+        ["server", ..] => {
+            "usage: passreach-admin --data DIR server info [--seed-key FILE]\n\n\
+             Shows the server id, the version of this tool, the database schema\n\
+             version and the number of accounts and invitations."
+        }
+        ["backup", ..] => {
+            "usage: passreach-admin --data DIR backup --key KEYFILE --out FILE [--seed-key FILE]\n\n\
+             Writes an encrypted, consistent backup of DIR to FILE (same format as\n\
+             `passreachd backup`, ADR 0688); works while the server runs. Create the\n\
+             key with `passreachd backup-key --out KEYFILE`."
+        }
+        _ => USAGE,
+    }
+}
+
+/// A parsed command line: words and `--option value` pairs.
+#[derive(Debug, Default)]
+struct Cli {
+    words: Vec<String>,
+    opts: BTreeMap<String, String>,
+    help: bool,
+}
+
+const VALUE_OPTS: &[&str] = &[
+    "--data",
+    "--expires-days",
+    "--url",
+    "--seed-key",
+    "--key",
+    "--out",
+];
+
+fn parse(args: &[String]) -> Result<Cli, String> {
+    let mut cli = Cli::default();
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        if a == "-h" || a == "--help" {
+            cli.help = true;
+        } else if VALUE_OPTS.contains(&a.as_str()) {
+            let v = it.next().ok_or_else(|| format!("{a} needs a value"))?;
+            if cli.opts.insert(a.clone(), v.clone()).is_some() {
+                return Err(format!("{a} given twice"));
+            }
+        } else if a.starts_with('-') {
+            return Err(format!("unknown option {a}\n{USAGE}"));
+        } else {
+            cli.words.push(a.clone());
+        }
+    }
+    Ok(cli)
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// `YYYY-MM-DD HH:MM:SSZ` of a unix time (UTC).
+fn utc(t: u64) -> String {
+    let days = i64::try_from(t / 86_400).unwrap_or(i64::MAX / 2);
+    let secs = t % 86_400;
+    // Civil date from days (H. Hinnant's algorithm).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!(
+        "{y:04}-{m:02}-{d:02} {:02}:{:02}:{:02}Z",
+        secs / 3600,
+        secs / 60 % 60,
+        secs % 60
+    )
+}
+
+fn db_path(data: &Path) -> Result<PathBuf, String> {
+    let p = data.join(backup::DB_NAME);
+    if p.is_file() {
+        Ok(p)
+    } else {
+        Err(format!("{}: no passreachd database", p.display()))
+    }
+}
+
+fn read_only(data: &Path) -> Result<rusqlite::Connection, String> {
+    let conn = rusqlite::Connection::open_with_flags(
+        db_path(data)?,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .map_err(|e| format!("sqlite: {e}"))?;
+    conn.busy_timeout(std::time::Duration::from_secs(10))
+        .map_err(|e| format!("sqlite: {e}"))?;
+    Ok(conn)
+}
+
+/// The stored snapshot, read-only (may run beside the server).
+fn read_snapshot(data: &Path) -> Result<Option<Vec<u8>>, String> {
+    let conn = read_only(data)?;
+    match conn.query_row("SELECT snapshot FROM state WHERE id = 1", [], |r| r.get(0)) {
+        Ok(v) => Ok(Some(v)),
+        Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+        Err(e) => Err(format!("sqlite: {e}")),
+    }
+}
+
+/// A domain holding the stored state, or an empty one (with a fresh,
+/// random pepper) if the server has not stored any yet.
+fn domain(snapshot: Option<&[u8]>) -> Result<Domain, String> {
+    let rng = Rng::external(ExternalRng(Arc::new(|out: &mut [u8]| {
+        if pr_crypto::random_bytes(out).is_err() {
+            // Never continue with predictable values.
+            eprintln!("passreach-admin: the OS random generator failed; stopping");
+            std::process::abort();
+        }
+    })));
+    let c = pr_mock_server::Config::default();
+    let settings = Settings {
+        limits: c.limits.clone(),
+        quota_bytes: c.quota_bytes,
+        pairing_per_hour: c.pairing_per_hour,
+    };
+    let mut d = Domain::new(settings, rng);
+    if let Some(s) = snapshot {
+        d.load_snapshot(s).ok_or_else(|| {
+            "the stored server state is malformed or newer than this tool".to_owned()
+        })?;
+    }
+    Ok(d)
+}
+
+fn seed_key(cli: &Cli) -> Result<Option<pr_crypto::SymmetricKey>, String> {
+    seedwrap::key_path(cli.opts.get("--seed-key").map(PathBuf::from))
+        .map(|p| seedwrap::read_key(&p))
+        .transpose()
+}
+
+/// Runs a change on the stored state under the data directory lock.
+fn change<T>(data: &Path, f: impl FnOnce(&mut Domain) -> Result<T, String>) -> Result<T, String> {
+    db_path(data)?;
+    let _lock = lock::acquire(data)?;
+    let db = store::Store::open(data)?;
+    let mut d = domain(db.load_snapshot()?.as_deref())?;
+    let out = f(&mut d)?;
+    db.save_snapshot(&d.to_snapshot())?;
+    Ok(out)
+}
+
+fn opt_path(cli: &Cli, k: &str) -> Result<PathBuf, String> {
+    cli.opts
+        .get(k)
+        .map(PathBuf::from)
+        .ok_or_else(|| format!("{k} is required"))
+}
+
+/// Runs one command; returns what it prints.
+fn run(cli: &Cli) -> Result<String, String> {
+    let words: Vec<&str> = cli.words.iter().map(String::as_str).collect();
+    if cli.help || words.is_empty() {
+        return Ok(help(&words).to_owned());
+    }
+    if words == ["version"] {
+        return Ok(banner());
+    }
+    let data = opt_path(cli, "--data")?;
+    let mut out = String::new();
+    let mut line = |s: String| {
+        out.push_str(&s);
+        out.push('\n');
+    };
+    match words.as_slice() {
+        ["invite", "create"] => {
+            let expires = match cli.opts.get("--expires-days") {
+                None => None,
+                Some(v) => {
+                    let days: u64 = v
+                        .parse()
+                        .ok()
+                        .filter(|d| (1..=3650).contains(d))
+                        .ok_or("--expires-days: a number of days from 1 to 3650")?;
+                    Some(unix_now() + days * 86_400)
+                }
+            };
+            let url = cli
+                .opts
+                .get("--url")
+                .cloned()
+                .unwrap_or_else(|| "http://127.0.0.1:8787".to_owned());
+            // The link pins the server id: find it before changing anything.
+            let server_id = backup::server_id_of(&db_path(&data)?, seed_key(cli)?.as_ref())?;
+            let mut token = zeroize::Zeroizing::new([0u8; 32]);
+            pr_crypto::random_bytes(&mut token[..]).map_err(|e| format!("random: {e:?}"))?;
+            change(&data, |d| {
+                d.add_invite(Some(*token), expires);
+                Ok(())
+            })?;
+            line(format!(
+                "id         {}",
+                pr_mock_server::domain::invite_id(&token)
+            ));
+            line(format!(
+                "expires    {}",
+                expires.map_or_else(|| "never".to_owned(), utc)
+            ));
+            line(format!("invite     {}", hex(&token[..])));
+            line(format!(
+                "link       {}",
+                invite_link(&url, &server_id, &token)
+            ));
+            line("The token is shown only now; send the link to the new user.".to_owned());
+        }
+        ["invite", "list"] => {
+            let d = domain(read_snapshot(&data)?.as_deref())?;
+            let now = unix_now();
+            line(format!(
+                "{:<12}  {:<20}  {:<7}  used by",
+                "id", "expires", "state"
+            ));
+            for i in d.invite_infos() {
+                let state = match (i.consumed_by, i.expires) {
+                    (Some(_), _) => "used",
+                    (None, Some(e)) if now > e => "expired",
+                    _ => "open",
+                };
+                line(format!(
+                    "{:<12}  {:<20}  {:<7}  {}",
+                    i.id,
+                    i.expires.map_or_else(|| "never".to_owned(), utc),
+                    state,
+                    i.consumed_by.map_or_else(|| "-".to_owned(), |a| hex(&a))
+                ));
+            }
+        }
+        ["invite", "revoke", id] => {
+            let gone = change(&data, |d| d.revoke_invite(id))?;
+            line(format!("revoked    {gone}"));
+        }
+        ["accounts", "list"] => {
+            let d = domain(read_snapshot(&data)?.as_deref())?;
+            line(format!(
+                "{:<32}  {:<20}  {:<7}  vaults",
+                "account", "created", "devices"
+            ));
+            for a in d.account_infos() {
+                line(format!(
+                    "{:<32}  {:<20}  {:<7}  {}",
+                    hex(&a.id),
+                    a.created_at.map_or_else(|| "-".to_owned(), utc),
+                    format!("{}/{}", a.active_devices, a.devices),
+                    a.vaults
+                ));
+            }
+        }
+        ["server", "info"] => {
+            let schema: i32 = read_only(&data)?
+                .pragma_query_value(None, "user_version", |r| r.get(0))
+                .map_err(|e| format!("sqlite: {e}"))?;
+            let d = domain(read_snapshot(&data)?.as_deref())?;
+            let id = backup::server_id_of(&db_path(&data)?, seed_key(cli)?.as_ref())?;
+            line(format!("server_id  {}", hex(&id)));
+            line(format!("version    {}", env!("CARGO_PKG_VERSION")));
+            line(format!(
+                "schema     {schema} (this tool: {})",
+                store::SCHEMA_VERSION
+            ));
+            line(format!("accounts   {}", d.account_infos().len()));
+            line(format!("invites    {}", d.invite_infos().len()));
+        }
+        ["backup"] => {
+            let key = backup::read_key(&opt_path(cli, "--key")?)?;
+            let out_file = opt_path(cli, "--out")?;
+            let id = backup::backup(&data, &key, &out_file, seed_key(cli)?.as_ref())?;
+            line(format!("backup     {}", out_file.display()));
+            line(format!("server_id  {}", hex(&id)));
+        }
+        _ => return Err(format!("unknown command {}\n{USAGE}", words.join(" "))),
+    }
+    Ok(out)
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match parse(&args).and_then(|cli| run(&cli)) {
+        Ok(out) => {
+            print!("{out}");
+            if !out.ends_with('\n') {
+                println!();
+            }
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("passreach-admin: {e}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::banner;
-
-    #[test]
-    fn banner_names_the_binary() {
-        assert!(banner().starts_with("passreach-admin "));
-    }
-}
+mod tests;

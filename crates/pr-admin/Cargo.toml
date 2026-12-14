@@ -16,3 +16,10 @@ path = "src/main.rs"
 
 [lints]
 workspace = true
+
+[dependencies]
+pr-crypto = { path = "../pr-crypto" }
+pr-mock-server = { path = "../../tools/mock-server" }
+pr-server = { path = "../pr-server" }
+rusqlite.workspace = true
+zeroize.workspace = true

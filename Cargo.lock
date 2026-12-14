@@ -1314,6 +1314,13 @@ dependencies = [
 [[package]]
 name = "pr-admin"
 version = "0.0.0"
+dependencies = [
+ "pr-crypto",
+ "pr-mock-server",
+ "pr-server",
+ "rusqlite",
+ "zeroize",
+]
 
 [[package]]
 name = "pr-api-contract"

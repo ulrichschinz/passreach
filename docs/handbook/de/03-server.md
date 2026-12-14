@@ -93,6 +93,7 @@ passreachd restore --from DATEI --key SCHLÜSSELDATEI --data DIR
   passreachd.sqlite3        the database (mode 0600)
   passreachd.sqlite3-wal    SQLite write-ahead log
   passreachd.sqlite3-shm    SQLite shared memory
+  passreachd.lock           gehalten, solange passreachd läuft
 ```
 
 `passreachd.sqlite3` ist die Datenbank (Rechte 0600), die beiden anderen
@@ -139,8 +140,36 @@ einen Weg, dem du vertraust. Damit sie den Fingerabdruck unabhängig prüfen
 kann, sag ihr den Wert `f` auf einem zweiten Weg (zum Beispiel persönlich);
 der Client zeigt bei `init` denselben Wert.
 
-Ein Befehl zum Verwalten von Einladungen (`passreach-admin invite`) ist
-geplant; das Programm `passreach-admin` der Alpha gibt nur seine Version aus.
+### Einladungen mit passreach-admin verwalten
+
+`passreach-admin` arbeitet direkt auf dem Datenverzeichnis. Befehle, die
+etwas ändern, verweigern die Arbeit, solange `passreachd` auf diesem
+Verzeichnis läuft (er hält `passreachd.lock`): Server anhalten, Befehl
+ausführen, Server wieder starten. Auflisten geht auch bei laufendem Server.
+
+```sh
+passreach-admin --data DIR invite create [--expires-days N] [--url URL] [--seed-key FILE]
+passreach-admin --data DIR invite list
+passreach-admin --data DIR invite revoke ID
+passreach-admin --data DIR accounts list
+passreach-admin --data DIR server info [--seed-key FILE]
+passreach-admin --data DIR backup --key KEYFILE --out FILE [--seed-key FILE]
+```
+
+- `invite create` gibt Kennung, Token und Link der Einladung **einmal** aus.
+  `--url` setzt die echte Serveradresse in den Link (zum Beispiel
+  `--url https://<rechner>.<tailnet>.ts.net`); Vorgabe `http://127.0.0.1:8787`.
+  `--expires-days` lässt sie ablaufen.
+- `invite list` zeigt Kennung, Ablauf, Zustand (`open`, `expired`, `used`)
+  und das Konto, das sie benutzt hat; nie das Token.
+- `invite revoke ID` entfernt eine unbenutzte Einladung (die Kennung oder
+  ihre ersten 4 oder mehr Hex-Ziffern). Benutzte Einladungen bleiben.
+- `accounts list` zeigt Konto-ID, Anlagezeit (wie vom Client angegeben),
+  Geräte (aktiv/alle) und Tresore; keine Schlüssel oder Umschläge.
+- `server info` zeigt die Server-ID (den Fingerabdruck, den die Clients
+  festhalten), die Version und die Schemaversion der Datenbank.
+- `backup` entspricht `passreachd backup` (siehe [Sicherungen](#sicherungen)).
+- `passreach-admin BEFEHL --help` erklärt jeden Befehl.
 
 ## Ports und Netzwerk
 

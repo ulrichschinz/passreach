@@ -23,10 +23,7 @@
 
 #![forbid(unsafe_code)]
 
-mod backup;
-mod seedwrap;
-mod store;
-mod verify;
+use pr_server::{backup, invite_link, lock, seedwrap, store, verify};
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -222,6 +219,8 @@ fn server_key(db: &store::Store, wrap_key: Option<&SymmetricKey>) -> Result<Sign
 
 fn run(args: Args) -> Result<(), String> {
     let db = Arc::new(store::Store::open(&args.data)?);
+    // Held until the process ends: the admin tool refuses changes meanwhile.
+    let _lock = lock::acquire(&args.data)?;
     let wrap_key = seedwrap::key_path(args.seed_key.clone())
         .map(|p| seedwrap::read_key(&p))
         .transpose()?;
@@ -300,30 +299,16 @@ fn run(args: Args) -> Result<(), String> {
     })
 }
 
-/// The invitation link clients take (`spec/protocol.md` §9.3), same
-/// format as `pr_client::real::invite_link`.
-fn invite_link(base_url: &str, server_id: &[u8; 32], token: &[u8; 32]) -> String {
-    let mut u = String::new();
-    for b in base_url.bytes() {
-        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
-            u.push(char::from(b));
-        } else {
-            u.push_str(&format!("%{b:02X}"));
-        }
-    }
-    format!(
-        "passreach:invite?u={u}&f={}&t={}",
-        pr_account::base32_encode(server_id),
-        pr_account::base32_encode(token)
-    )
-}
-
 /// `backup-key`, `backup` and `restore` (ADR 0688).
 fn ops(cmd: &str, args: &[String]) -> Result<(), String> {
     let mut opts = std::collections::BTreeMap::new();
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
+            "-h" | "--help" => {
+                println!("{}", ops_help(cmd));
+                return Ok(());
+            }
             "--data" | "--key" | "--out" | "--from" | "--seed-key" => {
                 let v = it.next().ok_or_else(|| format!("{a} needs a value"))?;
                 opts.insert(a.clone(), PathBuf::from(v));
@@ -362,6 +347,28 @@ fn ops(cmd: &str, args: &[String]) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// `--help` of one of the operations.
+fn ops_help(cmd: &str) -> &'static str {
+    match cmd {
+        "backup-key" => {
+            "usage: passreachd backup-key --out KEYFILE\n\n\
+             Writes a new random backup key (mode 0600, never overwrites).\n\
+             Keep a copy off this machine: without it no backup opens."
+        }
+        "backup" => {
+            "usage: passreachd backup --data DIR --key KEYFILE --out FILE [--seed-key FILE]\n\n\
+             Writes an encrypted, consistent copy of the database of DIR to FILE\n\
+             (works while the server runs). --seed-key is needed if the server key\n\
+             is stored wrapped (ADR 0694)."
+        }
+        _ => {
+            "usage: passreachd restore --from FILE --key KEYFILE --data DIR [--seed-key FILE]\n\n\
+             Opens a backup made by `passreachd backup` and installs it as the\n\
+             database of DIR. The server must be stopped."
+        }
+    }
 }
 
 const OPS_USAGE: &str = "usage: passreachd backup-key --out KEYFILE\n       \
@@ -461,6 +468,14 @@ mod tests {
         std::fs::write(&p, [5u8; 31]).unwrap();
         assert!(seedwrap::read_key(&p).is_err());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ops_accept_help() {
+        for cmd in ["backup-key", "backup", "restore"] {
+            assert!(ops(cmd, &a(&["--help"])).is_ok());
+            assert!(ops_help(cmd).contains(cmd));
+        }
     }
 
     #[test]
