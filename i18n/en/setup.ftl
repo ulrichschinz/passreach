@@ -74,3 +74,17 @@ device-revoke-body = The device loses access to your vault at once. Type its nam
 # $name – name of the device as shown in the device list.
 device-revoke-name = Device name: { $name }
 device-revoke-confirm = Revoke
+
+## Extension shell (E-00)
+
+device-revoke-question = Was the device unlocked when you lost it?
+device-revoke-was-no = No, it was locked
+device-revoke-was-yes = Yes
+device-revoke-was-unsure = I am not sure
+device-revoke-name-label = Name of the device
+device-revoked = { $name } no longer has access to your vault.
+device-revoked-rotate = { $name } no longer has access. Change the passwords of your most important items next.
+setup-demo-note = Demo: this pre-release build has a built-in sample server.
+setup-demo-use = Use the sample invitation
+setup-kit-account = Account
+setup-kit-secret = Account secret key

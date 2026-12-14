@@ -17,7 +17,8 @@ E-01 (ADR 0310, SCR-06) and must not be built here. The popup budget of
   plus up to 10 000 generated logins), `demo.trust`, `demo.connection`,
   `demo.page` (the page the popup shows when the active tab is no website).
   Only the vault page may send them (ADR 0601); the settings page shows
-  them in a "Demodaten" section of the fake build.
+  the first three in a "Demodaten" section of the fake build (the page
+  switch is for the tests only, to keep the catalogue small).
 - **Scenario across restarts**: the background keeps the demo scenario
   (one word) and the number of generated items in `storage.session`. A
   restarted background creates the fake again in that scenario, and an
@@ -36,7 +37,8 @@ E-01 (ADR 0310, SCR-06) and must not be built here. The popup budget of
 ## Consequences
 Every state can be reached by hand from the settings page and by the
 tests through the same messages. E-01 removes the `demo.*` requests, their
-table entries and texts (`i18n/*/demo.ftl`) together with the fake.
+table entries and texts (`demo-*` in `i18n/*/popup.ftl`) together with
+the fake.
 Rejected: URL parameters for states (any page that can open an extension
 URL could set them) and test-only builds (the critique should see the
 build the tests saw).

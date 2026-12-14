@@ -96,3 +96,108 @@ popup-never-confirmed = Für { $host } wird nicht mehr nach dem Speichern gefrag
 ## Platzhalter der Vorabversion, bis E-00 das echte Popup bringt.
 
 popup-skeleton-note = Das ist eine Vorabversion. Noch wird nichts gespeichert oder geschützt.
+
+## Extension-Schale (E-00)
+
+popup-no-page = Dieser Tab ist keine Website.
+popup-fill-not-yet = Ausfüllen kann diese Vorabversion noch nicht. Du kannst stattdessen kopieren.
+popup-copied-uncleared = Kopiert. Diese Vorabversion leert die Zwischenablage noch nicht.
+popup-setup-needed = Dieses Gerät ist noch nicht eingerichtet.
+popup-setup-action = Einrichten
+popup-menu-open-panel = In der Seitenleiste öffnen
+vault-title = Tresor
+vault-view-all = Alle
+vault-view-favorites = Favoriten
+vault-view-cards = Karten
+vault-view-notes = Notizen
+vault-view-trash = Papierkorb
+vault-sort = Sortieren nach
+vault-sort-name = Name
+vault-sort-last-used = Zuletzt benutzt
+vault-sort-modified = Zuletzt geändert
+vault-select = Wähle einen Eintrag aus, um ihn hier zu sehen.
+vault-section-addresses = Adressen
+vault-section-access = Zugang
+vault-section-passkeys = Passkeys
+vault-section-fields = Weitere Felder
+vault-section-notes = Notizen
+vault-section-attachments = Anhänge
+vault-section-history = Verlauf
+vault-history-entry = Fassung { $revision }, { $date }
+vault-conflict = Dieser Eintrag wurde auf zwei Geräten geändert. Beide Fassungen bleiben erhalten.
+vault-favorite-add = Zu den Favoriten
+vault-favorite-remove = Aus den Favoriten nehmen
+vault-trashed = Im Papierkorb seit { $date }.
+vault-menu-open-tab = Im Tab öffnen
+health-title = Zustand
+health-score = { $score } von 100 Punkten
+health-checked =
+    { $count ->
+        [one] Ein Eintrag geprüft.
+       *[other] { $count } Einträge geprüft.
+    }
+health-weak = Schwach
+health-reused = Wiederverwendet
+health-old = Alt
+health-no-second-factor = Ohne zweiten Faktor
+health-weak-action = Ändere diese Passwörter zuerst. Neue erzeugt der Generator.
+health-reused-action = Gib jedem Eintrag ein eigenes Passwort, die wichtigsten zuerst.
+health-old-action = Diese Passwörter wurden lange nicht geändert.
+health-no-second-factor-action = Schalte einen Code oder einen Passkey ein, wo die Seite es anbietet.
+health-none = Nichts gefunden.
+health-more =
+    { $count ->
+        [one] und ein weiterer
+       *[other] und { $count } weitere
+    }
+devices-title = Geräte
+devices-this = Dieses Gerät
+devices-last-seen = Zuletzt gesehen am { $date }
+devices-revoked = Widerrufen
+devices-platform-chromium = Chromium-Browser
+devices-platform-firefox = Firefox-Browser
+devices-platform-cli = Kommandozeile
+devices-platform-android = Android
+settings-title = Einstellungen
+settings-search = Einstellungen durchsuchen
+settings-security = Sicherheit
+settings-filling = Ausfüllen
+settings-appearance = Darstellung
+settings-server = Server
+settings-data = Daten
+settings-lock-after = Sperren nach Inaktivität
+settings-minutes =
+    { $count ->
+        [one] einer Minute
+       *[other] { $count } Minuten
+    }
+settings-then = Wenn die Zeit um ist
+settings-then-lock = Sperren, schnelles Entsperren bleibt möglich
+settings-then-password = Sperren, danach entsperrt nur das Master-Passwort
+settings-clipboard = Zwischenablage leeren nach
+settings-seconds =
+    { $count ->
+        [one] einer Sekunde
+       *[other] { $count } Sekunden
+    }
+settings-never-save = Nie zum Speichern fragen auf
+settings-none = Bisher keine.
+settings-equivalent = Gleichwertige Domains
+settings-theme = Thema
+settings-theme-system = Wie das System
+settings-theme-nacht = Nacht
+settings-theme-papier = Papier
+settings-server-addresses = Server-Adressen
+settings-server-fingerprint = Fingerabdruck des Servers
+settings-data-later = Import und Export kommen in einer späteren Version.
+settings-saved = Gespeichert.
+demo-title = Demodaten
+demo-note = Diese Vorabversion läuft auf eingebauten Beispieldaten. Nichts, was du eingibst, bleibt erhalten.
+demo-scenario-locked = dem Tresor mit Beispieldaten, gesperrt
+demo-scenario-unlocked = dem Tresor mit Beispieldaten, entsperrt
+demo-scenario-no-account = keinem Konto
+demo-server = Der Beispiel-Server
+demo-server-ok = antwortet wie erwartet
+demo-server-untrusted = schickt einen veränderten Verlauf
+demo-server-other = hat einen anderen Fingerabdruck
+demo-connection = Verbindung

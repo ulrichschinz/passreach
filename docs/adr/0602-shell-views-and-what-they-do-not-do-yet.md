@@ -42,7 +42,18 @@ printing the kit, import) belong to later packages.
 
 ## Consequences
 The views can be critiqued now and keep their structure when the real
-client arrives. The texts of the gaps are in `i18n/*/extension.ftl` and go
-when the features come. The popup duplicates the pattern book's specimen
-logic instead of sharing one component; merging them is left to E-03,
-which rewrites the popup anyway.
+client arrives. The texts of the gaps are in I-01's files and go when the
+features come.
+
+I-01's rules bind the catalogue: `pr-i18n` embeds exactly six files per
+language and its test bounds the catalogue at 300 messages. The shell's
+texts therefore sit in the existing files (`common`, `lock`, `popup` for
+vault, health, devices, settings and demo, `setup`), each under a heading
+"Extension shell (E-00)", and reuse existing messages where the wording is
+the same (for example "Codes", "Zurück", "Master-Passwort", "verbunden").
+That brings the catalogue to 299 messages; the next package with texts
+needs the bound raised in `pr-i18n` (reported to the coordinator).
+
+The popup duplicates the pattern book's specimen logic instead of sharing
+one component; merging them is left to E-03, which rewrites the popup
+anyway.

@@ -56,7 +56,7 @@ export function Devices({ say }: { say: Say }) {
             <h2 class="pr-device__name">{d.name}</h2>
             <span class="pr-tag">{t(PLATFORM[d.platform])}</span>
             <p class="pr-device__meta">
-              {d.thisDevice ? t("devices-this") : d.revoked ? t("devices-revoked") : d.lastSeen === undefined ? t("devices-not-seen") : t("devices-last-seen", { date: formatDate(l10n.locale, d.lastSeen) })}
+              {d.thisDevice ? t("devices-this") : d.revoked ? t("devices-revoked") : d.lastSeen === undefined ? "" : t("devices-last-seen", { date: formatDate(l10n.locale, d.lastSeen) })}
             </p>
             {d.thisDevice || d.revoked ? null : (
               <div>
@@ -152,7 +152,7 @@ function RevokeDialog({ device, seal, onClose, onDone }: { device: Device; seal:
           </label>
         ))}
       </fieldset>
-      <InputField label={t("device-revoke-password")} type="password" value={password} onInput={setPassword} error={error} onEnter={() => void revoke()} />
+      <InputField label={t("lock-password-label")} type="password" value={password} onInput={setPassword} error={error} onEnter={() => void revoke()} />
     </Dialog>
   );
 }

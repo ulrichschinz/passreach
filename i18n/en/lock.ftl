@@ -43,3 +43,11 @@ lock-passkey-cancelled = The passkey was not confirmed. You can try again.
 
 lock-home-seal-label = Your home seal
 lock-home-seal-hint = Your home seal exists only on this device. It helps you recognize this screen, but it does not protect you.
+
+## Extension shell (E-00)
+
+lock-pin-wrong =
+    { $remaining ->
+        [one] That does not match. One more attempt, then only your master password works.
+       *[other] That does not match. { $remaining } attempts left.
+    }

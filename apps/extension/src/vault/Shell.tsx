@@ -133,10 +133,10 @@ export function VaultApp() {
         {unlocked ? (
           <Menu
             items={[
-              { id: "items", label: t("vault-menu-items"), icon: "vault", onSelect: () => { go("items"); } },
-              { id: "health", label: t("vault-menu-health"), icon: "clock-countdown", onSelect: () => { go("health"); } },
-              { id: "devices", label: t("vault-menu-devices"), icon: "command", onSelect: () => { go("devices"); } },
-              { id: "settings", label: t("vault-menu-settings"), icon: "gear-six", onSelect: () => { go("settings"); } },
+              { id: "items", label: t("vault-title"), icon: "vault", onSelect: () => { go("items"); } },
+              { id: "health", label: t("health-title"), icon: "clock-countdown", onSelect: () => { go("health"); } },
+              { id: "devices", label: t("devices-title"), icon: "command", onSelect: () => { go("devices"); } },
+              { id: "settings", label: t("popup-menu-settings"), icon: "gear-six", onSelect: () => { go("settings"); } },
               { id: "diagnosis", label: t("status-open-diagnosis"), icon: "info", onSelect: () => { go("diagnosis"); } },
               ...(inPanel ? [{ id: "tab", label: t("vault-menu-open-tab"), icon: "arrows-out-simple" as const, onSelect: openTab }] : []),
               { id: "lock", label: t("popup-menu-lock"), icon: "lock-simple", onSelect: () => void lock() },

@@ -177,7 +177,7 @@ export function SetupApp() {
               })
             }
           >
-            {busy ? t("setup-checking") : t("setup-next")}
+            {busy ? t("common-loading") : t("setup-next")}
           </Button>
         </div>
       </>
@@ -189,7 +189,7 @@ export function SetupApp() {
         <div class="pr-card">
           <Field label={t("setup-kit-account")} value={kit.accountId} mono />
           <Field label={t("setup-kit-secret")} value={kit.secretKey} secret />
-          <Field label={t("setup-kit-servers")} value={kit.serverUrls.join(" · ")} mono />
+          <Field label={t("settings-server")} value={kit.serverUrls.join(" · ")} mono />
         </div>
         <div class="pr-actions">
           <Button variant="ruled" onClick={() => { say(t("common-not-yet")); }}>

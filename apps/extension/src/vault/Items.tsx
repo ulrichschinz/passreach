@@ -20,10 +20,10 @@ import { failureText, formatDate } from "../app/state";
 import { useAppText, type AppTextId } from "../app/texts";
 import type { Say } from "./Shell";
 
-const VIEWS: readonly { view: ListView; text: AppTextId }[] = [
+const VIEWS: readonly { view: ListView; text: AppTextId | "popup-chip-codes" }[] = [
   { view: "all", text: "vault-view-all" },
   { view: "favorites", text: "vault-view-favorites" },
-  { view: "codes", text: "vault-view-codes" },
+  { view: "codes", text: "popup-chip-codes" },
   { view: "cards", text: "vault-view-cards" },
   { view: "notes", text: "vault-view-notes" },
   { view: "trash", text: "vault-view-trash" },
@@ -171,7 +171,7 @@ export function Items({ say }: { say: Say }) {
             expanded={list.length > 0}
           />
         </div>
-        <div class="pr-vault__chips" role="group" aria-label={t("vault-views")}>
+        <div class="pr-vault__chips" role="group" aria-label={t("vault-title")}>
           {VIEWS.map((v) => (
             <Chip
               key={v.view}
@@ -217,8 +217,8 @@ export function Items({ say }: { say: Say }) {
             </Button>
           ))}
         </div>
-        {items !== undefined && list.length === 0 ? <p class="pr-vault__empty">{t("vault-empty")}</p> : null}
-        <div id={listId} role="listbox" aria-label={t("vault-list-label", { count: list.length })}>
+        {items !== undefined && list.length === 0 ? <p class="pr-vault__empty">{t("health-none")}</p> : null}
+        <div id={listId} role="listbox" aria-label={t("popup-result-count", { count: list.length })}>
           {groups.map((g, gi) => (
             <div key={`${g.letter}-${String(gi)}`} role="group" aria-label={g.letter === "" ? undefined : g.letter}>
               {g.letter === "" ? null : (
@@ -335,7 +335,7 @@ function ItemPane({ id, say, onBack, onChanged }: { id: string; say: Say; onBack
     <article class="pr-item" aria-labelledby={`item-${s.id}`}>
       <div class="pr-vault__back">
         <Button variant="quiet" onClick={onBack}>
-          {t("common-back")}
+          {t("setup-back")}
         </Button>
       </div>
       <header class="pr-item__head">
@@ -387,7 +387,7 @@ function ItemPane({ id, say, onBack, onChanged }: { id: string; say: Say; onBack
       )}
       {code === undefined ? null : (
         <>
-          <h3 class="pr-heading">{t("vault-section-code")}</h3>
+          <h3 class="pr-heading">{t("totp-label")}</h3>
           <TotpCode code={code.code} period={code.period} remaining={code.remaining} onCopy={copied} />
         </>
       )}

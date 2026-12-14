@@ -74,3 +74,17 @@ device-revoke-body = Das Gerät verliert sofort den Zugang zu deinem Tresor. Tip
 # $name – Name des Geräts, wie er in der Geräteliste steht.
 device-revoke-name = Name des Geräts: { $name }
 device-revoke-confirm = Widerrufen
+
+## Extension-Schale (E-00)
+
+device-revoke-question = War das Gerät entsperrt, als du es verloren hast?
+device-revoke-was-no = Nein, es war gesperrt
+device-revoke-was-yes = Ja
+device-revoke-was-unsure = Ich weiß es nicht
+device-revoke-name-label = Name des Geräts
+device-revoked = { $name } hat keinen Zugriff mehr auf deinen Tresor.
+device-revoked-rotate = { $name } hat keinen Zugriff mehr. Ändere als Nächstes die Passwörter deiner wichtigsten Einträge.
+setup-demo-note = Demo: Diese Vorabversion hat einen eingebauten Beispiel-Server.
+setup-demo-use = Beispiel-Einladung einsetzen
+setup-kit-account = Konto
+setup-kit-secret = Geheimer Schlüssel des Kontos

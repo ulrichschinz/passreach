@@ -58,7 +58,7 @@ export function Diagnosis({ status }: { status: Status }) {
         </div>
       ) : null}
       {steps === undefined ? (
-        <p class="pr-note">{error ?? t("setup-checking")}</p>
+        <p class="pr-note">{error ?? t("common-loading")}</p>
       ) : (
         <ol class="pr-diag">
           {steps.map((s) => (

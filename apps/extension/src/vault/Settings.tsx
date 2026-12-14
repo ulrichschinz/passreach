@@ -65,7 +65,6 @@ export function SettingsPage({ status, demo, say }: Props) {
   const [settings, setSettings] = useState<Settings | undefined>(undefined);
   const [query, setQuery] = useState("");
   const [theme, setTheme] = useState<ThemeChoice>(themeChoice);
-  const [demoPage, setDemoPage] = useState("https://login.example.com/");
 
   useEffect(() => {
     request("settings.get", {}).then(
@@ -135,7 +134,7 @@ export function SettingsPage({ status, demo, say }: Props) {
       body: [
         <Setting key="never" label={t("settings-never-save")} words={[t("settings-filling"), ...settings.neverSaveHosts]} query={query}>
           {settings.neverSaveHosts.length === 0 ? (
-            <p class="pr-note">{t("settings-never-save-none")}</p>
+            <p class="pr-note">{t("settings-none")}</p>
           ) : (
             <ul class="pr-item__list">
               {settings.neverSaveHosts.map((h) => (
@@ -148,7 +147,7 @@ export function SettingsPage({ status, demo, say }: Props) {
         </Setting>,
         <Setting key="eq" label={t("settings-equivalent")} words={[t("settings-filling"), ...settings.equivalentDomains.flat()]} query={query}>
           {settings.equivalentDomains.length === 0 ? (
-            <p class="pr-note">{t("settings-equivalent-none")}</p>
+            <p class="pr-note">{t("settings-none")}</p>
           ) : (
             <ul class="pr-item__list">
               {settings.equivalentDomains.map((g) => (
@@ -216,7 +215,7 @@ export function SettingsPage({ status, demo, say }: Props) {
     sections.push({
       title: "demo-title",
       body: [
-        <Setting key="demo-scenario" label={t("demo-scenario")} words={[t("demo-title")]} query={query}>
+        <Setting key="demo-title" label={t("demo-title")} words={[t("demo-title")]} query={query}>
           <p class="pr-note">{t("demo-note")}</p>
           <div class="pr-setting__options">
             <Button variant="ruled" onClick={() => void reset("locked")()}>
@@ -246,15 +245,12 @@ export function SettingsPage({ status, demo, say }: Props) {
         <Setting key="demo-conn" label={t("demo-connection")} words={[t("demo-title")]} query={query}>
           <div class="pr-setting__options">
             <Button variant="ruled" onClick={() => void demoSwitch(() => request("demo.connection", { connection: "online" }))}>
-              {t("demo-connection-online")}
+              {t("status-connected")}
             </Button>
             <Button variant="ruled" onClick={() => void demoSwitch(() => request("demo.connection", { connection: "offline" }))}>
-              {t("demo-connection-offline")}
+              {t("status-offline")}
             </Button>
           </div>
-        </Setting>,
-        <Setting key="demo-page" label={t("demo-page")} words={[t("demo-title")]} query={query}>
-          <InputField label={t("demo-page-hint")} value={demoPage} onInput={setDemoPage} mono onEnter={() => void demoSwitch(() => request("demo.page", { url: demoPage === "" ? null : demoPage }))} />
         </Setting>,
       ],
     });
@@ -275,7 +271,7 @@ export function SettingsPage({ status, demo, say }: Props) {
           {s.body}
         </section>
       ))}
-      {query.trim() !== "" && shown.length === 0 ? <p class="pr-note">{t("settings-no-match", { query: query.trim() })}</p> : null}
+      {query.trim() !== "" && shown.length === 0 ? <p class="pr-note">{t("popup-no-results", { query: query.trim() })}</p> : null}
     </div>
   );
 }

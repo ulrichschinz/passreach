@@ -101,7 +101,7 @@ export function LockScreen({ state, onUnlocked, reason, inputRef }: Props) {
           onEnter={() => void submit()}
         />
         <Button variant="filled" busy={busy} onClick={() => void submit()}>
-          {busy ? t("lock-unlocking") : mode === "password" ? t("lock-unlock") : t("lock-pin-unlock")}
+          {busy ? t("lock-unlocking") : t("lock-unlock")}
         </Button>
         {pinAvailable || mode === "pin" ? (
           <div class="pr-lock__alt">
