@@ -36,6 +36,15 @@
 //!   fixed-vs-random pools in both slot orders (a data effect changes sign
 //!   with the slot order, a harness bias does not). A crossing there fails
 //!   the run: the harness is biased and the other results are void.
+//!   [`run`] is monomorphised per input type, so in machine code the
+//!   control shares its loop only with the other `SymmetricKey` tests; the
+//!   other instances rely on having no class branch in the timed region
+//!   (checked in the disassembly, ADR 0545).
+//!
+//! **Resolution.** A planted secret-dependent delay showed the detection
+//! floor on a loaded Apple M4: about 4 ns per call is caught reliably at
+//! n = 100 000, about 1 ns only at n = 400 000 (ADR 0545). A green run means
+//! "nothing above that floor", not "constant time".
 //! - [`null_control`] (same operation, same input) shows whether the
 //!   machine is too noisy.
 //!

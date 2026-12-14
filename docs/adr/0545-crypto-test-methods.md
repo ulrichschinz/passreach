@@ -1,6 +1,6 @@
 # 0545 — How pr-crypto is tested: vectors on three platforms, oracles, timing, fuzzing
 
-- Status: accepted; corrected 2026-12-12 (C-01 fix round 1: timing finding, decision rule, DIT control, fuzz gate); amended 2026-12-14 (harness bias in the timing tests, harness control; the 0x08 "known effect" is unconfirmed, see "Amendment 2026-12-14")
+- Status: accepted; corrected 2026-12-12 (C-01 fix round 1: timing finding, decision rule, DIT control, fuzz gate); amended 2026-12-14 (harness bias in the timing tests, harness control; the 0x08 "known effect" is unconfirmed; detection floor, M5 procedure, residual slot bias; see "Amendment 2026-12-14")
 - Date: 2026-12-12
 - Work package: C-01
 
