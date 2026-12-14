@@ -566,9 +566,10 @@ async fn accept_loop(
                         let log = app.config.access_log.then(|| {
                             (req.method().clone(), log_path(req.uri().path()), std::time::Instant::now())
                         });
-                        let resp = hyper::service::Service::call(&svc, req)
+                        let mut resp = hyper::service::Service::call(&svc, req)
                             .await
                             .map_err(|e: Infallible| match e {})?;
+                        security_headers(resp.headers_mut());
                         if let Some((method, path, started)) = log {
                             eprintln!(
                                 "{}",
@@ -609,6 +610,25 @@ async fn accept_loop(
         .await;
     }
     conns.abort_all();
+}
+
+/// Security headers on every response (S-08). Responses are CBOR or an
+/// event stream, never pages: nothing may be cached, sniffed, framed or
+/// referred. The response signature covers status and body, not headers.
+fn security_headers(h: &mut http::HeaderMap) {
+    use http::header;
+    for (name, value) in [
+        (header::CACHE_CONTROL, "no-store"),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        (header::REFERRER_POLICY, "no-referrer"),
+        (header::X_FRAME_OPTIONS, "DENY"),
+        (
+            header::CONTENT_SECURITY_POLICY,
+            "default-src 'none'; frame-ancestors 'none'",
+        ),
+    ] {
+        h.entry(name).or_insert(HeaderValue::from_static(value));
+    }
 }
 
 /// The path for the access log: the query is dropped and every segment that
@@ -2535,9 +2555,25 @@ mod tests {
             .expect("timeout");
         idle.write_all(b"GET /v1/health HTTP/1.1\r\nHost: x\r\n\r\n")
             .expect("write");
-        let mut buf = [0u8; 2048];
-        let n = idle.read(&mut buf).expect("response");
-        assert!(buf[..n].starts_with(b"HTTP/1.1 "));
+        // Read the response head (the signature header is long).
+        let mut got = Vec::new();
+        let mut buf = [0u8; 4096];
+        while !got.windows(4).any(|w| w == b"\r\n\r\n") {
+            let n = idle.read(&mut buf).expect("response");
+            assert!(n > 0, "connection closed early");
+            got.extend_from_slice(&buf[..n]);
+        }
+        assert!(got.starts_with(b"HTTP/1.1 "));
+        let head = String::from_utf8_lossy(&got).to_ascii_lowercase();
+        for h in [
+            "cache-control: no-store",
+            "x-content-type-options: nosniff",
+            "referrer-policy: no-referrer",
+            "x-frame-options: deny",
+            "content-security-policy: default-src 'none'",
+        ] {
+            assert!(head.contains(h), "security header {h} missing");
+        }
         let started = std::time::Instant::now();
         server.stop_gracefully().await;
         assert!(

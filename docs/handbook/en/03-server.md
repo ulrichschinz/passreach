@@ -35,7 +35,7 @@ Ctrl-C or SIGTERM stops the server (in-flight requests finish first).
 | `invite` | the invitation token (only with `--new-invite`) |
 | `link` | the invitation link to give to the person who creates an account (only with `--new-invite`) |
 
-The server runs in the foreground. **Ctrl-C** or `SIGTERM` (what systemd and launchd send on stop) stops it gracefully (exit status 0): it stops accepting connections, lets requests in flight finish for up to 3 seconds and closes idle connections. Every change is written to the database inside its request, so a finished request is never lost. Open live-sync streams are cut; the clients reconnect on their own.
+The server runs in the foreground. **Ctrl-C** or `SIGTERM` (what systemd and launchd send on stop) stops it gracefully (exit status 0): it stops accepting connections, lets requests in flight finish for up to 3 seconds and closes idle connections. Every change is written to the database inside its request, so a finished request is never lost. Open live-sync streams are cut; the clients reconnect on their own. Every response carries `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY` and a `Content-Security-Policy` that allows nothing, so a browser or proxy never caches or renders server answers. Expired sessions, enroll tokens and challenges are removed from the database at the next login; an open recovery login (enroll token) survives a restart.
 
 ## Options
 

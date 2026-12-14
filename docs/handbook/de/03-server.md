@@ -37,7 +37,7 @@ Ctrl-C or SIGTERM stops the server (in-flight requests finish first).
 | `invite` | das Einladungs-Token (nur mit `--new-invite`) |
 | `link` | der Einladungslink für die Person, die ein Konto anlegt (nur mit `--new-invite`) |
 
-Der Server läuft im Vordergrund. **Strg-C** oder `SIGTERM` (das senden systemd und launchd beim Stoppen) beendet ihn geordnet (Exit-Status 0): Er nimmt keine Verbindungen mehr an, lässt laufende Anfragen bis zu 3 Sekunden zu Ende laufen und schließt ruhende Verbindungen. Jede Änderung wird innerhalb ihrer Anfrage in die Datenbank geschrieben; eine abgeschlossene Anfrage geht also nie verloren. Offene Live-Sync-Ströme werden getrennt; die Clients verbinden sich selbst neu.
+Der Server läuft im Vordergrund. **Strg-C** oder `SIGTERM` (das senden systemd und launchd beim Stoppen) beendet ihn geordnet (Exit-Status 0): Er nimmt keine Verbindungen mehr an, lässt laufende Anfragen bis zu 3 Sekunden zu Ende laufen und schließt ruhende Verbindungen. Jede Änderung wird innerhalb ihrer Anfrage in die Datenbank geschrieben; eine abgeschlossene Anfrage geht also nie verloren. Offene Live-Sync-Ströme werden getrennt; die Clients verbinden sich selbst neu. Jede Antwort trägt `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY` und eine `Content-Security-Policy`, die nichts erlaubt; Browser und Proxys speichern oder zeigen Server-Antworten also nie an. Abgelaufene Sitzungen, Enroll-Tokens und Challenges werden bei der nächsten Anmeldung aus der Datenbank entfernt; eine laufende Wiederherstellungs-Anmeldung (Enroll-Token) übersteht einen Neustart.
 
 ## Optionen
 
