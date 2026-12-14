@@ -30,7 +30,15 @@ needs enough of each to make the UI honest, without duplicating them.
 - **Pairing** between two fakes runs through process-wide mailboxes. A
   late "no" from the new device is published to the existing device as
   `PairingRejected` at once; the existing fake keeps the device (round 3:
-  the keys were already handed over, ADR 0570).
+  the keys were already handed over, ADR 0570). *Superseded 2026-12-14
+  (SCR-08, ADR 0124):* the mailbox holds the new device's decision; the
+  existing fake's approval waits for it and hands over only on "yes".
+  The fake's MAC is right by construction, so a forged or wrong MAC is not
+  modelled (T-01/T-03 test it). A rejection on the existing device ends
+  the new fake's wait at once with `PairingExpired`, where the real client
+  sees the mailbox expire. A recovery login on a locked fake keeps its id
+  unless the server revoked it or it missed a rotation (counted per
+  account, synced at each unlock), ADR 0125.
 - **Templates** are the 11 of `spec/protocol.md` §7.1, in code, with
   English default labels; the real client reads `pr-vault/templates/*.toml`.
   Localised labels are the UI's job (I-01 keys), not the core's.

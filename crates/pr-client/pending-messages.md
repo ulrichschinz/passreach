@@ -25,7 +25,6 @@ from `i18n/terms.toml`); I-01 may reword them.
 | `KdfTooWeak` | `conn-kdf-weak-body` | – | The server offers protection for your password that is weaker than this device accepts. Nothing was sent. Tell the person who runs the server. | Der Server bietet für dein Passwort einen schwächeren Schutz an, als dieses Gerät annimmt. Es wurde nichts gesendet. Sag der Person Bescheid, die den Server betreibt. |
 | `InviteUsed` | `setup-server-link-used` | – | This invitation link was already used. Ask for a new one. | Dieser Einladungslink wurde schon benutzt. Bitte um einen neuen. |
 | `PairingExpired` | `pair-expired` | – | The 10 minutes for adding this device are over. Start again on the other device. | Die 10 Minuten zum Hinzufügen sind vorbei. Beginne auf dem anderen Gerät neu. |
-| `PairingAlreadyAnswered` (`AlreadySet`) | `pair-taken` | – | Another device already answered this link. Start again on the other device. | Ein anderes Gerät hat auf diesen Link schon geantwortet. Beginne auf dem anderen Gerät neu. |
 | `WrongPin` | `lock-pin-wrong` | `$remaining` (number) | That PIN does not match. { $remaining -> [one] One more try, then PIN unlock switches off. *[other] { $remaining } tries left. } | Diese PIN passt nicht. { $remaining -> [one] Noch ein Versuch, dann wird das Entsperren mit PIN abgeschaltet. *[other] Noch { $remaining } Versuche. } |
 | `WrongFilePassword` | `import-wrong-password` | – | This password does not open the file. | Dieses Passwort öffnet die Datei nicht. |
 | `BadCredentials` | `lock-kit-wrong` | – | The server does not accept this emergency kit, recovery code or password. Check them and try again later. | Der Server nimmt dieses Notfallkit, diesen Wiederherstellungscode oder dieses Passwort nicht an. Prüfe die Angaben und versuche es später noch einmal. |
@@ -67,7 +66,15 @@ the generic text.
 | Case | Proposed id | Variables | en | de |
 |---|---|---|---|---|
 | `PairingReady` / `PairingStatus.peer` | `pair-peer-intro` | `$name` | { $name } wants to join. Compare the safety number on both devices. | { $name } möchte hinzukommen. Vergleiche die Sicherheitsnummer auf beiden Geräten. |
-| `PairingRejected` (the new device said no after this one confirmed and sent the keys). **Goes with ADR 0124 (SCR-08):** the hand-over now waits for the new device's decision, so this case cannot occur; I-01 drops the text when C-07 drops the path | `pair-rejected-late` | `$name` | { $name } did not confirm the safety number, but this device had already sent it the keys. Remove { $name } and change the keys, so that whoever answered cannot use them. | { $name } hat die Sicherheitsnummer nicht bestätigt, aber dieses Gerät hatte die Schlüssel schon geschickt. Entferne { $name } und wechsle die Schlüssel, damit niemand sie nutzen kann, der geantwortet hat. |
+
+Since ADR 0124 (SCR-08) the hand-over waits for the new device's
+decision, so the late-rejection case (`ClientEvent::PairingRejected`,
+proposed text `pair-rejected-late`) is gone from the contract; nothing is
+pending for it. In the catalogue now (added by the F-04 follow-up to
+SCR-08 under the I-01 rules): `pair-rejected` (`PairingMismatch`: the other
+device did not confirm, nothing was handed over), `pair-taken`
+(`PairingAlreadyAnswered`: someone else used the link; cancel on the
+other device), `log-kit-shown` (security-log entry `EmergencyKitShown`).
 
 ## Key rotation
 

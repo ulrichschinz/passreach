@@ -70,6 +70,19 @@ messages for Rust and TypeScript.
   for a recovery code counts toward the server's limit, and beyond it the
   login gets `RateLimited` (shown with `lock-wait`).
 
+
+- Amendment 2026-12-14 (F-04 follow-up to SCR-08): `PairingMismatch` →
+  `pair-rejected` (the other device did not confirm; nothing was handed
+  over), `PairingAlreadyAnswered` → `pair-taken` (someone else used the
+  link; cancel on the other device), both added to the catalogue with the
+  security-log text `log-kit-shown` under the I-01 rules (`just i18n`
+  green). `pair-mismatch-help` stays the UI's help text after its own "no".
+  The sentence of the round-3 amendment that `BadCredentials` for a
+  recovery code counts toward the server's limit is withdrawn: a wrong
+  code fails at the bootstrap envelope and reaches no server limit; only an
+  enrolment's identity login counts (ADR 0570 amendment 2026-12-14,
+  item 7).
+
 ## Consequences
 - New error variants are additive thanks to `#[non_exhaustive]`.
 - The mapping from sub-code to text is coarse (rollback/fork texts, signature

@@ -48,14 +48,23 @@ client.
   `lock_for`, `advance` (clock: idle lock after the settings' timeout,
   expiry of pending saves, pairings and 30-day trash), `fail_next(error)`.
 - Rules the spec leaves open and the fake fixes (to be confirmed by C-07):
-  master password at least 12 characters (`MIN_PASSWORD_LEN`); a PIN "word"
-  is at least four letters; five failed unlocks give a 30-second pause;
+  master password at least 12 characters (`MIN_PASSWORD_LEN`); five failed unlocks give a 30-second pause;
   confirmation tokens live 120 seconds, at most 64 are kept (a new dialog
   for the same fill replaces older ones), and at most 8 import plans stay
   open (the oldest is dropped). Tests of these numbers are marked
   fake-only and live in `tests/contract/fake.rs`.
 - Wrong PINs, also in `confirm_access`, count toward the PIN slot (five
   delete it) and never toward the password pause.
+
+
+- Amendment 2026-12-14 (F-04 follow-up to SCR-08): the PIN rule is the
+  spec's now (`spec/protocol.md` §11.2: at least 8 digits or a passphrase
+  of at least 4 words) and part of the contract, so the fake-only "word of
+  four letters" is gone; `FakeClient::PIN` is `24681357`. New switch
+  `FakeClient::foreign_pairing_decision(link, accept)`: someone else holding
+  the link stores a decision (it ignores the mailbox's expiry, having no
+  clock). `simulate_new_device` now also accepts the safety number, so the
+  existing device's approval completes.
 
 ## Consequences
 - UI packages can show every screen and every error without a server.
