@@ -59,6 +59,7 @@ Items
   ls [--favorites|--archive|--trash|--codes] [--tag T]
   search <terms…>                 full-text search (#tag, prefixes)
   get <item> [--show]             show fields; secrets only with --show
+  totp <item>                     show the current one-time code and seconds left
   copy <item> [--field LABEL]     copy the password (or a field); cleared after 30 s
   add <name> [--url U]… [--username U] [--generate [--length N] [--no-symbols]]
              [--tag T]… [--notes N] [--favorite]
@@ -294,8 +295,8 @@ in der Shell nützlich oder um die Verbindung zu prüfen.
 ## Befehle für Einträge
 
 Die Alpha-CLI legt **Logins** an (Name, Benutzername, Passwort, Adressen,
-Tags, Notizen, Favorit). Andere Arten von Einträgen, Codes und Anhänge sind
-geplant.
+Tags, Notizen, Favorit). Andere Arten von Einträgen und Anhänge sind geplant;
+Einmal-Codes importierter Einträge funktionieren (`totp`, `get`).
 
 ### ls (Alias: list)
 
@@ -323,7 +324,7 @@ Eine leere Liste gibt `(no items)` aus.
 | `--favorites` | Favoriten |
 | `--archive` | archivierte Einträge (die Alpha-CLI kann nichts archivieren) |
 | `--trash` | Einträge im Papierkorb |
-| `--codes` | Einträge mit Code (in der Alpha keine) |
+| `--codes` | Einträge mit Einmal-Code |
 | `--tag TAG` | nur Einträge mit diesem Tag; lässt sich mit den Optionen oben kombinieren |
 
 ### search (Alias: find)
@@ -359,6 +360,24 @@ Mit `--show` steht das Passwort im Klartext da und kann so im Verlauf deines
 Terminals landen. Nimm lieber `copy`. Weitere Zeilen erscheinen, wenn es etwas
 zu zeigen gibt: `Notes:`, `Attachments: N`,
 `Conflicts: N (resolve in the app)`, `(in the trash)`.
+
+Ein Feld mit Einmal-Code (TOTP) zeigt auch ohne `--show` den aktuellen Code mit
+den verbleibenden Sekunden, zum Beispiel `Totp:      492039 (17 s left)`; das
+Geheimnis dahinter wird nie ausgegeben.
+
+### totp (Alias: code)
+
+```
+passreach totp <item>
+```
+
+Gibt den aktuellen Einmal-Code des Eintrags aus und wie lange er gilt:
+`492039  (17 s left of 30 s)`. Unterstützt: TOTP (RFC 6238) und HOTP
+(RFC 4226) mit SHA-1, SHA-256 oder SHA-512, 6 bis 10 Stellen, beliebige
+Periode, sowie Steam-Guard-Codes (5 Zeichen). Das Geheimnis darf eine
+`otpauth://totp/…`-, `otpauth://hotp/…`- oder `steam://…`-URI oder ein
+blankes Base32-Geheimnis sein. Unbekannte Parameter werden abgelehnt, nie
+geraten.
 
 ### copy (Alias: cp)
 

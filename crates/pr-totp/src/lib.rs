@@ -284,7 +284,9 @@ impl Otp {
         }
     }
 
-    /// The code now, from the system clock.
+    /// The code now, from the system clock (not on wasm32, where the
+    /// caller passes `Date.now()` to [`Otp::code_at`]).
+    #[cfg(not(target_arch = "wasm32"))]
     #[must_use]
     pub fn code_now(&self) -> Code {
         let now = std::time::SystemTime::now()

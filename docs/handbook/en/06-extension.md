@@ -130,8 +130,9 @@ page's item editor, every password field has a **Generate** button that opens
 the same generator; **Use** puts the value into the field.
 
 **Chips** under the line: **New** (same as `+`), **Generator** (same as
-`> generate`), **Codes** (only items with a one-time code; empty in the
-alpha).
+`> generate`), **Codes** (only items with a one-time code). An item with a
+one-time code shows the current code with a shrinking line for the seconds
+left and a copy button; TOTP, HOTP and Steam Guard codes work.
 
 **The list** has up to three sections:
 
@@ -210,7 +211,7 @@ In the popup:
 | Shift+Enter | quick view of the selected item |
 | Alt+P | copy the password |
 | Alt+U | copy the username |
-| Alt+C | copy the one-time code (none in the alpha) |
+| Alt+C | copy the one-time code |
 | Alt+G | show the password in large type |
 | Esc | back; in the list: clear the search; with an empty search: close the popup |
 

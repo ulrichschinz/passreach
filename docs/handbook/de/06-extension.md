@@ -151,7 +151,10 @@ Tresorseite hat jedes Passwortfeld einen Knopf **Generieren**, der denselben
 Generator öffnet; **Übernehmen** setzt den Wert ins Feld.
 
 **Chips** unter der Zeile: **Neu** (wie `+`), **Generator** (wie
-`> generieren`), **Codes** (nur Einträge mit Code; in der Alpha leer).
+`> generieren`), **Codes** (nur Einträge mit Einmal-Code). Ein
+Eintrag mit Einmal-Code zeigt den aktuellen Code mit einer schrumpfenden Linie
+für die verbleibenden Sekunden und einen Kopier-Knopf; TOTP-, HOTP- und
+Steam-Guard-Codes funktionieren.
 
 **Die Liste** hat bis zu drei Abschnitte:
 
@@ -236,7 +239,7 @@ Im Popup:
 | Umschalt+Eingabe | Schnellansicht des ausgewählten Eintrags |
 | Alt+P | das Passwort kopieren |
 | Alt+U | den Benutzernamen kopieren |
-| Alt+C | den Code kopieren (in der Alpha keiner) |
+| Alt+C | den Code kopieren |
 | Alt+G | das Passwort in Großanzeige zeigen |
 | Esc | zurück; in der Liste: die Suche leeren; bei leerer Suche: das Popup schließen |
 

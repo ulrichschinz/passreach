@@ -56,6 +56,7 @@ Items
   ls [--favorites|--archive|--trash|--codes] [--tag T]
   search <terms…>                 full-text search (#tag, prefixes)
   get <item> [--show]             show fields; secrets only with --show
+  totp <item>                     show the current one-time code and seconds left
   copy <item> [--field LABEL]     copy the password (or a field); cleared after 30 s
   add <name> [--url U]… [--username U] [--generate [--length N] [--no-symbols]]
              [--tag T]… [--notes N] [--favorite]
@@ -269,8 +270,8 @@ mostly useful in the shell, or to check the connection.
 ## Item commands
 
 The alpha CLI creates **logins** (name, username, password, addresses, tags,
-notes, favourite). Other item types, one-time codes and attachments are
-planned.
+notes, favourite). Other item types and attachments are planned; one-time
+codes of imported items work (`totp`, `get`).
 
 ### ls (alias: list)
 
@@ -297,7 +298,7 @@ yet synced, `!` has a conflict. An empty list prints `(no items)`.
 | `--favorites` | favourites |
 | `--archive` | archived items (the alpha CLI cannot archive items) |
 | `--trash` | items in the trash |
-| `--codes` | items with a one-time code (none in the alpha) |
+| `--codes` | items with a one-time code |
 | `--tag TAG` | only items with this tag; combines with the options above |
 
 ### search (alias: find)
@@ -332,6 +333,23 @@ With `--show` the password is printed in clear text, so it can end up in your
 terminal's scrollback. Prefer `copy`. Further lines appear when present:
 `Notes:`, `Attachments: N`, `Conflicts: N (resolve in the app)`,
 `(in the trash)`.
+
+A one-time code field (TOTP) shows its current code with the seconds left even
+without `--show`, for example `Totp:      492039 (17 s left)`; the secret
+behind it is never printed.
+
+### totp (alias: code)
+
+```
+passreach totp <item>
+```
+
+Prints the item's current one-time code and how long it stays valid:
+`492039  (17 s left of 30 s)`. Supported: TOTP (RFC 6238) and HOTP (RFC 4226)
+with SHA-1, SHA-256 or SHA-512, 6 to 10 digits, any period, and Steam Guard
+codes (5 characters). The secret may be an `otpauth://totp/…`,
+`otpauth://hotp/…` or `steam://…` URI or a bare base32 secret. A secret with
+unknown parameters is rejected, never guessed.
 
 ### copy (alias: cp)
 
