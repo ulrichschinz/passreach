@@ -7,6 +7,23 @@ Größen: **S** ≤ 2 Tage · **M** 3–5 Tage · **L** 1–2 Wochen (eine fokus
 
 ---
 
+## 0. Priorität ab 2026-12-14: PassReach als Hauptsystem
+
+Entscheidung des Projektinhabers am 2026-12-14: Nach dem Alpha-Sprint haben die Arbeiten Vorrang, die PassReach zum täglich genutzten Hauptsystem machen (selbst gehostet, nur im eigenen Tailnet). Sie stehen vor den übrigen Schüben aus §10. Bis sie erledigt sind, bleibt der bisherige Passwortmanager in Gebrauch und wird verschlüsselt exportiert gesichert. Die Reihenfolge folgt der Rangfolge aus §2.4: Datenerhalt und Sicherheit zuerst.
+
+| Rang | Paket | Inhalt | Warum für den Hauptbetrieb nötig |
+|---|---|---|---|
+| H-1 🔐 | Lokale Speicherung | Replikat, ausstehende Änderungen (Outbox) und Sync-Stand in `pr-store` (SQLite nativ, IndexedDB in der Extension), verschlüsselt nach `08` §10; Tresor öffnet offline; nichts geht beim Neustart verloren | Heute vergisst die Extension das Konto beim Neustart, ungesyncte Änderungen gehen verloren |
+| H-2 🔐 | Import und Export | Bitwarden-JSON-Import (unverschlüsselt und passwortgeschützt) in `pr-import` mit Abbildung aller Item-Typen und Bericht über Nichtübernommenes; verschlüsselter Vollexport aus PassReach (`age` oder eigenes Format nach `08`) und Wiedereinspielen; CLI `passreach import/export` | Umzug ohne Abtippen; eigene Sicherung unabhängig vom Server |
+| H-3 | Server-Sicherung und Betrieb | `passreachd backup`/`restore` (konsistenter SQLite-Snapshot, verschlüsselt), Sicherungsplan, systemd-Unit, Betrieb hinter `tailscale serve`; Prüfung, dass eine Sicherung sich wieder einspielen lässt | Ein einzelner Server ohne Sicherung ist ein Datenverlust-Risiko |
+| H-4 🔐 | Extension-Sicherheit | Sicherheitskritik und Korrektur von Ausfüllen (Ursprung, Frames, Weiterleitungen), Server-Signaturprüfung im Client, KDF in eigener verworfener Instanz (ADR 0304/0544), Account Secret Key im Schlüsselbund, Serverschlüssel verpackt | Lecks entstehen am Gerät; das ist ungeprüfter Sprint-Code |
+| H-5 | CLI-Sitzung | Kurzlebige Sitzung, damit `passreachd` mit Standard-Ratenlimits läuft | Bedienbarkeit, keine Aussperrung |
+| H-6 | Formatstabilität | G0 (Einfrieren von Spezifikation und Verträgen) und eine Migrationsregel: jede spätere Formatänderung bringt eine getestete Migration mit | Ein heute angelegter Tresor muss lesbar bleiben |
+
+Nicht in dieser Liste und weiterhin offen: Mobil-App (Welle B), Pairing über Postfach, Anhänge auf dem Server. Bis dahin bleibt für das Telefon der bisherige Passwortmanager nötig.
+
+---
+
 ## 1. Wellen, Phasen, Prüfpunkte
 
 | Welle | Phase | Ziel | Prüfpunkt |
