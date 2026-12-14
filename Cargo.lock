@@ -1548,6 +1548,10 @@ version = "0.0.0"
 [[package]]
 name = "pr-totp"
 version = "0.0.0"
+dependencies = [
+ "sha2",
+ "zeroize",
+]
 
 [[package]]
 name = "pr-vault"
