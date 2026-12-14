@@ -279,6 +279,92 @@ async fn persistent_client_reloads_and_unlocks() {
     mock.stop().await;
 }
 
+/// ADR 0680: verified commit pages are kept in the store and replayed on
+/// the next unlock; a damaged page is dropped (fail closed) and the vault
+/// is fetched again from the server.
+#[tokio::test(flavor = "multi_thread")]
+async fn stored_pages_replay_and_fail_closed() {
+    use pr_store::{Store, StoreOp, Table};
+    let mut cfg = Config::default();
+    cfg.listen = "127.0.0.1:0".parse().unwrap();
+    let mock = MockServer::start(cfg).await.unwrap();
+    let token = mock.add_invite(None);
+    let link = invite_link(&mock.base_url(), &mock.server_id(), &token);
+    let dir = std::env::temp_dir().join(format!("pr-real-pages-{}", std::process::id()));
+    let db = dir.join("store.sqlite");
+    let platform = Arc::new(TestPlatform(Default::default()));
+    let http = Arc::new(HyperHttp::new());
+    let open = || Arc::new(pr_store::SqliteStore::open(&db).unwrap());
+
+    {
+        let c = RealClient::with_storage(http.clone(), open(), platform.clone());
+        c.load().await.unwrap();
+        c.onboarding()
+            .create_account(&link, SecretString::from(PW), device("cli"))
+            .await
+            .unwrap();
+        c.vault()
+            .create(login("Forum", "bob", "pw-forum"))
+            .await
+            .unwrap();
+        c.lock().await.unwrap();
+    }
+    // Session 2: the unlock pulls and stores the pages.
+    let unlock_count = |store: Arc<pr_store::SqliteStore>| {
+        let http = http.clone();
+        let platform = platform.clone();
+        async move {
+            let c = RealClient::with_storage(http, store, platform);
+            c.load().await.unwrap();
+            c.unlock_with_password(SecretString::from(PW))
+                .await
+                .unwrap();
+            let n = c.vault().list(ListFilter::default()).await.unwrap().len();
+            c.lock().await.unwrap();
+            n
+        }
+    };
+    assert_eq!(unlock_count(open()).await, 1);
+    let rows = open().scan(Table::Commits, b"").await.unwrap();
+    assert!(!rows.is_empty(), "no commit pages stored");
+    // The stored bytes are the sealed wire pages: the secret is not there.
+    for (_, v) in &rows {
+        assert!(!v.windows(8).any(|w| w == b"pw-forum"));
+    }
+    // Session 3: replay from the store.
+    assert_eq!(unlock_count(open()).await, 1);
+    // Session 4: damage every stored page; unlock must still be correct.
+    let store = open();
+    let damaged: Vec<(Vec<u8>, Vec<u8>)> = rows
+        .iter()
+        .map(|(k, v)| {
+            let mut v = v.clone();
+            let last = v.len() - 1;
+            v[last] ^= 0x55;
+            (k.clone(), v)
+        })
+        .collect();
+    let ops = damaged
+        .iter()
+        .map(|(k, v)| StoreOp::Put {
+            table: Table::Commits,
+            key: k.clone(),
+            value: v.clone(),
+        })
+        .collect();
+    store.commit(ops).await.unwrap();
+    drop(store);
+    assert_eq!(unlock_count(open()).await, 1);
+    let after = open().scan(Table::Commits, b"").await.unwrap();
+    assert!(
+        after.iter().all(|r| !damaged.contains(r)),
+        "damaged page kept"
+    );
+    assert_eq!(after, rows, "pages not fetched and stored again");
+    let _ = std::fs::remove_dir_all(&dir);
+    mock.stop().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn concurrent_edits_merge() {
     let mut cfg = Config::default();

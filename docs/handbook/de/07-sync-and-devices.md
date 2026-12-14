@@ -33,8 +33,13 @@ Die Alpha hält die Repliken **nur im Arbeitsspeicher**:
 - Was beim Ende eines Prozesses oder des Browsers noch nicht gesendet ist,
   geht verloren.
 
-Repliken auf dem Gerät zu behalten, damit du offline lesen und bearbeiten und
-später synchronisieren kannst, ist geplant.
+Die CLI behält die abgerufenen Tresordaten auf dem Gerät, verschlüsselt so,
+wie der Server sie schickt (in `client.sqlite3` in ihrem Datenverzeichnis).
+Beim nächsten Entsperren liest sie diese Kopie und holt nur Neues; ist die
+Kopie beschädigt, verwirft sie sie und holt den Tresor neu. Nicht gesendete
+Änderungen werden noch nicht aufbewahrt, und Entsperren braucht weiterhin den
+Server. Ausstehende Änderungen aufzubewahren und den Tresor offline zu öffnen,
+ist geplant (ADR 0680).
 
 ## Ein zweites Gerät hinzufügen
 

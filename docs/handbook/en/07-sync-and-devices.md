@@ -28,8 +28,12 @@ The alpha keeps the replicas **in memory only**:
   background.
 - What has not been sent when a process or the browser ends is lost.
 
-Keeping replicas on the device, so that you can read and edit offline and
-sync later, is planned.
+The CLI keeps the vault data it has fetched on the device, encrypted as the
+server sends it (in `client.sqlite3` in its data directory). On the next
+unlock it reads that copy and fetches only what is new; if the copy is
+damaged, it discards it and fetches the vault again. Unsent changes are not
+kept yet, and unlocking still needs the server. Keeping pending changes and
+opening the vault offline is planned (ADR 0680).
 
 ## Adding a second device
 

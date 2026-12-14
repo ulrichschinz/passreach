@@ -4,8 +4,10 @@
 //! What the real client keeps on the device (`spec/protocol.md` §11.1,
 //! sprint cut): the account metadata and pinned chain head in `meta`, the
 //! device keys as `LocalSealed` under `HKDF(URK, "passreach/v1/device-keys")`,
-//! and the ASK in the platform's secure slot (§4.5). Vault replicas are not
-//! persisted yet: unlock pulls them from the server.
+//! and the ASK in the platform's secure slot (§4.5). Verified commit pages
+//! are kept in `commits` as received (signed, sealed under the vault key)
+//! and replayed on unlock (ADR 0680); the outbox and offline unlock are not
+//! persisted yet.
 
 use std::sync::Arc;
 
@@ -213,6 +215,53 @@ impl Storage {
             }])
             .await
             .map_err(internal)
+    }
+
+    /// Stores one applied commit page of a vault (ADR 0680): the wire bytes
+    /// as received, signed and sealed under the vault key, keyed
+    /// `vault_id ‖ head counter after the page (big-endian)`.
+    pub async fn save_page(&self, vault_id: &Id16, head: u64, page: Vec<u8>) -> ClientResult<()> {
+        let mut key = vault_id.to_vec();
+        key.extend_from_slice(&head.to_be_bytes());
+        self.store
+            .commit(vec![StoreOp::Put {
+                table: Table::Commits,
+                key,
+                value: page,
+            }])
+            .await
+            .map_err(internal)
+    }
+
+    /// The stored commit pages of a vault, oldest first.
+    pub async fn load_pages(&self, vault_id: &Id16) -> ClientResult<Vec<Vec<u8>>> {
+        let rows = self
+            .store
+            .scan(Table::Commits, vault_id)
+            .await
+            .map_err(internal)?;
+        Ok(rows
+            .into_iter()
+            .filter(|(k, _)| k.len() == 24)
+            .map(|(_, v)| v)
+            .collect())
+    }
+
+    /// Drops the stored pages of a vault (after a failed replay).
+    pub async fn clear_pages(&self, vault_id: &Id16) -> ClientResult<()> {
+        let rows = self
+            .store
+            .scan(Table::Commits, vault_id)
+            .await
+            .map_err(internal)?;
+        let ops = rows
+            .into_iter()
+            .map(|(key, _)| StoreOp::Delete {
+                table: Table::Commits,
+                key,
+            })
+            .collect();
+        self.store.commit(ops).await.map_err(internal)
     }
 
     /// The stored account: metadata, sealed device keys, ASK.
