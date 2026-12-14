@@ -319,6 +319,12 @@ IP-Firewall anwenden; systemd warnt und überspringt sie).
 `passreachd` erstellt verschlüsselte Sicherungen, während er läuft
 (ADR 0688).
 
+> **Grenze der Alpha:** Eine Sicherungsdatei fasst eine Datenbank von höchstens
+> 64 MiB. Anhänge liegen in der Datenbank; mit großen Anhängen bricht
+> `passreachd backup` deshalb mit einem `seal`-Fehler ab (nichts wird
+> überschrieben). Bis Sicherungen in Teile zerlegt werden, halte den Server an
+> und kopiere stattdessen das Datenverzeichnis.
+
 1. Einmalig einen Sicherungsschlüssel erzeugen und eine Kopie **außerhalb
    der Maschine** aufbewahren (Papier, USB-Stick in der Schublade). Ohne den
    Schlüssel öffnet sich keine Sicherung; wer Schlüssel und Sicherung hat,

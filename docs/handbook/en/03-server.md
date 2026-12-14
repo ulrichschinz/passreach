@@ -299,6 +299,11 @@ warning and skips it).
 
 `passreachd` makes encrypted backups while it runs (ADR 0688).
 
+> **Alpha limit:** a backup file holds a database of at most 64 MiB. Attachments
+> are stored in the database, so with large attachments `passreachd backup`
+> stops with a `seal` error (nothing is overwritten). Until backups are split
+> into parts, stop the server and copy the data directory instead.
+
 1. Once, create a backup key and keep a copy **off the machine** (password
    manager of last resort, paper, a USB stick in a drawer). Without the key
    no backup opens; with it, anyone holding a backup file has the server's
