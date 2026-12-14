@@ -1,0 +1,91 @@
+// SPDX-FileCopyrightText: PassReach contributors
+// SPDX-License-Identifier: MPL-2.0
+
+//! Smoke tests against the fake backend (no prompts: the client is unlocked
+//! beforehand, so no command reads stdin).
+
+#![allow(clippy::unwrap_used, reason = "tests")]
+
+use pr_client::fake::FakeClient;
+use pr_client::{Client, ListFilter};
+
+use super::{Args, Ctx, banner, dispatch};
+
+fn run(client: &dyn Client, line: &str) -> Result<String, String> {
+    let mut out = Vec::new();
+    let args = Args::parse(crate::term::split_words(line)?)?;
+    {
+        let mut ctx = Ctx {
+            client,
+            shell: true,
+            out: &mut out,
+        };
+        dispatch(&mut ctx, &args)?;
+    }
+    Ok(String::from_utf8(out).unwrap())
+}
+
+#[test]
+fn banner_names_the_binary() {
+    assert!(banner().starts_with("passreach "));
+}
+
+#[test]
+fn ls_search_get_on_sample_vault() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    let out = run(&fake, "ls").unwrap();
+    assert!(out.contains("item(s)"), "{out}");
+    let first = crate::exec::block_on(fake.vault().list(ListFilter::default())).unwrap();
+    let name = first[0].name.clone();
+    let out = run(&fake, &format!("get {}", first[0].id)).unwrap();
+    assert!(out.contains(&name), "{out}");
+    assert!(run(&fake, "search a").is_ok());
+    let status = run(&fake, "status").unwrap();
+    assert!(status.contains("unlocked"), "{status}");
+}
+
+#[test]
+fn add_edit_get_rm_roundtrip() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    let out = run(
+        &fake,
+        "add Sprint Test Login --url https://sprint.example --username alice --generate --length 24",
+    )
+    .unwrap();
+    assert!(out.contains("Added \"Sprint Test Login\""), "{out}");
+    let out = run(&fake, "get Sprint Test Login").unwrap();
+    assert!(out.contains("alice") && out.contains("********"), "{out}");
+    let shown = run(&fake, "get Sprint Test Login --show").unwrap();
+    assert!(!shown.contains("********"), "{shown}");
+    run(
+        &fake,
+        "edit Sprint Test Login --username bob --name 'Sprint Renamed'",
+    )
+    .unwrap();
+    let out = run(&fake, "get Sprint Renamed").unwrap();
+    assert!(
+        out.contains("bob") && out.contains("https://sprint.example"),
+        "{out}"
+    );
+    run(&fake, "rm Sprint Renamed").unwrap();
+    assert!(run(&fake, "get Sprint Renamed").is_err());
+    let trash = run(&fake, "ls --trash").unwrap();
+    assert!(trash.contains("Sprint Renamed"), "{trash}");
+}
+
+#[test]
+fn init_on_empty_fake() {
+    // `--yes` skips the fingerprint question; the password and "saved" are
+    // read from stdin, so only check that a locked-out path errors cleanly.
+    let fake = FakeClient::new(FakeClient::DEFAULT_SEED);
+    let err = run(&fake, "init https://vault.example").unwrap_err();
+    assert!(err.contains("invitation"), "{err}");
+}
+
+#[test]
+fn lock_and_unknown_command() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    run(&fake, "lock").unwrap();
+    assert!(!fake.status().is_unlocked());
+    assert!(run(&fake, "frobnicate").is_err());
+}

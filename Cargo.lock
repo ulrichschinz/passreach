@@ -1331,6 +1331,11 @@ dependencies = [
 [[package]]
 name = "pr-cli"
 version = "0.0.0"
+dependencies = [
+ "pr-client",
+ "pr-i18n",
+ "tokio",
+]
 
 [[package]]
 name = "pr-client"
