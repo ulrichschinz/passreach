@@ -25,21 +25,65 @@ export type { WasmClient };
 /** storage.local key of the server address the user entered (no secret). */
 export const SERVER_KEY = "serverUrl";
 
+/** IndexedDB database of the persistent real client (H-1b). */
+export const CLIENT_DB = "passreach-client";
+/** storage.local key prefix of the client's secure slots (docs/08 §10: ASK, no platform protection). */
+const SLOT_PREFIX = "slot:";
+
+function toHex(b: Uint8Array): string {
+  let s = "";
+  for (const x of b) s += x.toString(16).padStart(2, "0");
+  return s;
+}
+
+function fromHex(s: string): Uint8Array | null {
+  if (s.length % 2 !== 0 || !/^[0-9a-f]*$/.test(s)) return null;
+  const out = new Uint8Array(s.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(s.slice(2 * i, 2 * i + 2), 16);
+  return out;
+}
+
+/** The secure-slot callbacks pr-wasm's `realPersistent` calls. */
+function slots(api: WebExt): unknown {
+  return {
+    async get(name: string): Promise<Uint8Array | null> {
+      const key = SLOT_PREFIX + name;
+      const v = (await api.storage.local.get(key))[key];
+      if (v === undefined) return null;
+      // Fail closed on a damaged slot: the client refuses instead of guessing.
+      const b = typeof v === "string" ? fromHex(v) : null;
+      if (b === null) throw new Error("damaged secure slot");
+      return b;
+    },
+    async put(name: string, bytes: Uint8Array): Promise<void> {
+      await api.storage.local.set({ [SLOT_PREFIX + name]: toHex(bytes) });
+      bytes.fill(0);
+    },
+    async delete(name: string): Promise<void> {
+      await api.storage.local.remove(SLOT_PREFIX + name);
+    },
+  };
+}
+
 /**
- * The real client's constructor, once the bindings have one (sprint-core).
- * Looked up at run time so this file compiles against the fake bindings.
+ * The real client's constructor. Prefers the persistent one (account kept
+ * locked across a browser restart, H-1b); looked up at run time so this
+ * file compiles against the fake bindings. A stored account that cannot be
+ * loaded rejects (fail closed) instead of silently starting without account.
  */
-function newRealClient(serverUrl: string | undefined): WasmClient {
+async function newRealClient(api: WebExt, serverUrl: string | undefined): Promise<WasmClient> {
   const ctor = WasmClient as unknown as Record<string, unknown>;
-  for (const name of ["real"]) {
-    const f = ctor[name];
-    if (typeof f === "function") return (f as (url: string | undefined) => WasmClient).call(WasmClient, serverUrl);
+  const persistent = ctor["realPersistent"];
+  if (typeof persistent === "function") {
+    return await (persistent as (db: string, s: unknown) => Promise<WasmClient>).call(WasmClient, CLIENT_DB, slots(api));
   }
+  const f = ctor["real"];
+  if (typeof f === "function") return (f as (url: string | undefined) => WasmClient).call(WasmClient, serverUrl);
   throw new Error("the pr-wasm bindings have no real client constructor");
 }
 
-function newClient(scenario: DemoScenario, serverUrl: string | undefined): WasmClient {
-  return CLIENT_KIND === "real" ? newRealClient(serverUrl) : WasmClient.fake(scenario);
+async function newClient(api: WebExt, scenario: DemoScenario, serverUrl: string | undefined): Promise<WasmClient> {
+  return CLIENT_KIND === "real" ? await newRealClient(api, serverUrl) : WasmClient.fake(scenario);
 }
 
 interface DemoState {
@@ -80,7 +124,7 @@ export class Core {
     await initWasm({ module_or_path: wasmUrl });
     const stored = await api.storage.session.get(DEMO_KEY);
     const demo = readDemo(stored[DEMO_KEY]);
-    const core = new Core(api, newClient(demo.scenario, await readServerUrl(api)), demo);
+    const core = new Core(api, await newClient(api, demo.scenario, await readServerUrl(api)), demo);
     await core.ensureExtras();
     return core;
   }
@@ -99,8 +143,9 @@ export class Core {
     // Read before the swap: no await between taking the old client and
     // replacing it, so two resets at once never free the same client.
     const serverUrl = await readServerUrl(this.#api);
+    const fresh = await newClient(this.#api, scenario, serverUrl);
     const old = this.#client;
-    this.#client = newClient(scenario, serverUrl);
+    this.#client = fresh;
     this.generation += 1;
     old.free();
     this.onNewClient();

@@ -44,6 +44,8 @@ use pr_client::fake::FakeClient;
 
 #[cfg(all(feature = "real", target_arch = "wasm32"))]
 mod fetch;
+#[cfg(all(feature = "real", target_arch = "wasm32"))]
+mod slots;
 
 /// Whether the extension offers PIN unlock. Owner default of SCR-08
 /// (pending decision 2, `spec/protocol.md` §11.2): not offered, because a
@@ -271,6 +273,41 @@ impl WasmClient {
             #[cfg(feature = "fake")]
             fake: Rc::new(FakeClient::without_account(FakeClient::DEFAULT_SEED)),
         }
+    }
+
+    /// The real client with local persistence (H-1b, docs/08 §10): account
+    /// metadata and the device keys sealed under the URK in IndexedDB
+    /// (`pr_store::IdbStore`), the Account Secret Key in the secure slot
+    /// `slots` (`storage.local`, docs/08 §10 table; without platform
+    /// protection, SCR-06 no. 7). Nothing stored unlocks without the master
+    /// password; the URK stays in memory only (ADR 0310). Resolves to a
+    /// client in state `locked` if an account was stored, else `noAccount`.
+    /// `slots` is `{ get(name): Promise<Uint8Array | null>,
+    /// put(name, bytes): Promise<void>, delete(name): Promise<void> }`.
+    /// Fails closed: a store that cannot be opened or read rejects.
+    #[wasm_bindgen(js_name = realPersistent)]
+    #[expect(
+        clippy::arc_with_non_send_sync,
+        reason = "wasm32 is single threaded; RealClient takes Arc<dyn Store>"
+    )]
+    pub async fn real_persistent(db_name: String, slots: JsValue) -> Result<WasmClient, JsValue> {
+        let http: std::sync::Arc<dyn pr_sync::Http> = std::sync::Arc::new(fetch::FetchHttp);
+        let store = pr_store::IdbStore::open(&db_name)
+            .await
+            .map_err(|e| JsValue::from_str(&format!("store: {e}")))?;
+        let platform = std::sync::Arc::new(slots::JsSlots::new(slots)?);
+        let client =
+            pr_client::real::RealClient::with_storage(http, std::sync::Arc::new(store), platform);
+        client
+            .load()
+            .await
+            .map_err(|e| JsValue::from_str(&format!("load: {e:?}")))?;
+        let inner: Rc<dyn Client> = Rc::new(client);
+        Ok(WasmClient {
+            inner,
+            #[cfg(feature = "fake")]
+            fake: Rc::new(FakeClient::without_account(FakeClient::DEFAULT_SEED)),
+        })
     }
 
     /// An invitation link for `server_url`, `server_id_hex` and `token_hex`

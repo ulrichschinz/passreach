@@ -57,6 +57,8 @@ export interface LaunchOptions {
   scheme: Scheme;
   /** Firefox: Marionette port; its remote debugging server listens 1000 above it. */
   port: number;
+  /** Chromium: an existing profile directory to reuse (a browser restart); the caller removes it. */
+  profile?: string;
 }
 
 /** Sends one request from the current page, as the page itself would. */
@@ -131,7 +133,8 @@ export async function launch(name: BrowserName, o: LaunchOptions): Promise<ExtDr
 // --- Chromium --------------------------------------------------------------------
 
 async function launchChromium(o: LaunchOptions): Promise<ExtDriver> {
-  const profile = mkdtempSync(join(tmpdir(), "pr-e00-chromium-"));
+  const keep = o.profile !== undefined;
+  const profile = o.profile ?? mkdtempSync(join(tmpdir(), "pr-e00-chromium-"));
   const context: BrowserContext = await chromium.launchPersistentContext(profile, {
     headless: true,
     // The bundled Chromium ("chromium" channel) runs extensions headless.
@@ -195,7 +198,7 @@ async function launchChromium(o: LaunchOptions): Promise<ExtDriver> {
     },
     async close() {
       await context.close();
-      rmSync(profile, { recursive: true, force: true });
+      if (!keep) rmSync(profile, { recursive: true, force: true });
     },
   };
 }
