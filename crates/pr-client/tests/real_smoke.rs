@@ -1,0 +1,137 @@
+// SPDX-FileCopyrightText: PassReach contributors
+// SPDX-License-Identifier: MPL-2.0
+
+//! Sprint smoke test of the real client against the in-process mock
+//! server: account creation, items, sync between two instances of the same
+//! account (the second logs in with the kit and the master password),
+//! lock and unlock. Run in release mode: Argon2id uses the account
+//! parameters (256 MiB).
+
+#![allow(clippy::unwrap_used, clippy::expect_used, reason = "smoke test")]
+
+use std::sync::Arc;
+
+use pr_client::real::{RealClient, invite_link};
+use pr_client::{
+    Client, DeviceInfo, DevicePlatform, FieldDraft, FieldKind, FieldValue, ItemDraft, ListFilter,
+    ListView, SecretString, UriView,
+};
+use pr_mock_server::server::{Config, MockServer};
+use pr_sync::native::HyperHttp;
+
+const PW: &str = "correct horse battery staple";
+
+fn device(name: &str) -> DeviceInfo {
+    DeviceInfo {
+        name: name.to_owned(),
+        platform: DevicePlatform::Cli,
+    }
+}
+
+fn login(name: &str, user: &str, pw: &str) -> ItemDraft {
+    ItemDraft {
+        template: "login".to_owned(),
+        name: name.to_owned(),
+        fields: vec![
+            FieldDraft::new(FieldKind::Username, "Username", user),
+            FieldDraft::new(FieldKind::Password, "Password", pw),
+        ],
+        uris: vec![UriView {
+            uri: format!("https://{}.example", name.to_lowercase()),
+            match_mode: Default::default(),
+        }],
+        tags: vec!["work".to_owned()],
+        ..ItemDraft::default()
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn two_devices_sync() {
+    let mut cfg = Config::default();
+    cfg.listen = "127.0.0.1:0".parse().unwrap();
+    let mock = MockServer::start(cfg).await.unwrap();
+    let token = mock.add_invite(None);
+    let link = invite_link(&mock.base_url(), &mock.server_id(), &token);
+
+    let http = Arc::new(HyperHttp::new());
+    let a = RealClient::new(http.clone());
+    let kit = a
+        .onboarding()
+        .create_account(&link, SecretString::from(PW), device("laptop"))
+        .await
+        .expect("create account");
+    assert!(a.status().is_unlocked());
+
+    // Items on device A.
+    let mail = a.vault().create(login("Mail", "alice", "s3cret-1")).await.unwrap();
+    let bank = a.vault().create(login("Bank", "alice.b", "s3cret-2")).await.unwrap();
+    assert_eq!(a.vault().list(ListFilter::default()).await.unwrap().len(), 2);
+    assert_eq!(a.vault().search("bank").await.unwrap().len(), 1);
+    let pw_handle = bank
+        .fields
+        .iter()
+        .find_map(|f| match &f.value {
+            FieldValue::Hidden { handle } => Some(handle.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(a.vault().reveal(pw_handle).await.unwrap().expose(), "s3cret-2");
+    let report = a.sync().now().await.expect("sync A");
+    assert!(report.pushed >= 1, "{report:?}");
+
+    // Device B logs in with kit + password and sees the items.
+    let b = RealClient::new(http.clone());
+    b.onboarding()
+        .login_with_emergency_kit(kit.link.clone(), SecretString::from(PW), device("desktop"))
+        .await
+        .expect("kit login");
+    assert!(b.status().is_unlocked());
+    let items = b.vault().list(ListFilter::default()).await.unwrap();
+    assert_eq!(items.len(), 2, "{items:?}");
+
+    // B edits and trashes, A pulls.
+    let mut draft = login("Mail", "alice2", "new-pw");
+    draft.fields[1].field_id = None;
+    b.vault()
+        .update(mail.summary.id.clone(), mail.revision, draft)
+        .await
+        .unwrap();
+    b.vault().trash(bank.summary.id.clone()).await.unwrap();
+    b.sync().now().await.expect("sync B");
+    a.sync().now().await.expect("sync A2");
+    let all = a.vault().list(ListFilter::default()).await.unwrap();
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0].subtitle.as_deref(), Some("alice2"));
+    let trash = a
+        .vault()
+        .list(ListFilter {
+            view: ListView::Trash,
+            ..ListFilter::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(trash.len(), 1);
+
+    // A deletes for good, B pulls.
+    a.vault().delete_forever(bank.summary.id.clone()).await.unwrap();
+    a.sync().now().await.unwrap();
+    b.sync().now().await.unwrap();
+    let trash_b = b
+        .vault()
+        .list(ListFilter {
+            view: ListView::Trash,
+            ..ListFilter::default()
+        })
+        .await
+        .unwrap();
+    assert!(trash_b.is_empty());
+
+    // Lock and unlock (wrong password first).
+    a.lock().await.unwrap();
+    assert!(!a.status().is_unlocked());
+    assert!(a.vault().list(ListFilter::default()).await.is_err());
+    assert!(a.unlock_with_password(SecretString::from("wrong password")).await.is_err());
+    a.unlock_with_password(SecretString::from(PW)).await.unwrap();
+    assert_eq!(a.vault().list(ListFilter::default()).await.unwrap().len(), 1);
+    mock.stop().await;
+}

@@ -1335,9 +1335,17 @@ version = "0.0.0"
 name = "pr-client"
 version = "0.0.0"
 dependencies = [
+ "js-sys",
+ "pr-account",
+ "pr-crypto",
+ "pr-format",
  "pr-i18n",
+ "pr-mock-server",
  "pr-sigil",
+ "pr-sync",
+ "pr-vault",
  "serde",
+ "tokio",
  "tsify",
  "wasm-bindgen",
  "zeroize",
@@ -1482,6 +1490,18 @@ dependencies = [
 [[package]]
 name = "pr-sync"
 version = "0.0.0"
+dependencies = [
+ "bytes",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "pr-account",
+ "pr-crypto",
+ "pr-format",
+ "pr-vault",
+ "tokio",
+]
 
 [[package]]
 name = "pr-test-dit"
