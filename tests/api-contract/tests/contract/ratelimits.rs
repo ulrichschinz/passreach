@@ -434,3 +434,64 @@ async fn confirm_is_limited_per_source_before_the_mailbox_lookup() {
         "another source has its own count"
     );
 }
+
+/// The lock-out level of a pair returns to zero 15 minutes after the last
+/// request that was over the limit **or fell into a lock-out** (api.md
+/// §1.6, SCR-08): a request during a lock-out does not lengthen the running
+/// lock-out, but it delays the reset of the level. Three sources lock the
+/// same device out at t = 0 (level 1, 60 s); sources "a" and "c" send once
+/// more during the lock-out (t = 30). At t = 920 the level of "b" is back
+/// at zero (next lock-out 60 s), the level of "a" is not (120 s); at
+/// t = 930, 15 minutes after its last request, "c" is back at zero too.
+#[tokio::test]
+async fn requests_during_a_lockout_delay_the_level_reset() {
+    let env = Env::start().await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs);
+    let (acc, _client) = Account::create(&env).await;
+    env.control_raw("/mock/rate-limits?on=1&pair=3&lockout=900&xff=1")
+        .await;
+    env.freeze_clock().await;
+    let c = env.client();
+    let me = pr_mock_server::cbor::encode(&Value::map([(1, b(&acc.device))]));
+    // Fills the window of `src` and returns the Retry-After of the excess.
+    let overrun = async |src: &str| -> u64 {
+        for _ in 0..3 {
+            assert_eq!(
+                status(&c, Method::POST, "/v1/auth/challenge", Some(&me), src).await,
+                200,
+                "{src}: within the limit"
+            );
+        }
+        let r = c
+            .send(Method::POST, "/v1/auth/challenge", Some(&me), &from(src))
+            .await
+            .unwrap();
+        r.err("RateLimited");
+        retry_after(&r)
+    };
+    for src in ["a", "b", "c"] {
+        assert_eq!(overrun(src).await, 60, "{src}: first lock-out");
+    }
+    env.advance_clock(30).await;
+    for src in ["a", "c"] {
+        let r = c
+            .send(Method::POST, "/v1/auth/challenge", Some(&me), &from(src))
+            .await
+            .unwrap();
+        r.err("RateLimited");
+        assert_eq!(
+            retry_after(&r),
+            30,
+            "{src}: the running lock-out is not lengthened"
+        );
+    }
+    env.advance_clock(890).await; // t = 920
+    assert_eq!(overrun("b").await, 60, "b: level back at zero after 900 s");
+    assert_eq!(
+        overrun("a").await,
+        120,
+        "a: the request at t = 30 moved the reset to t = 930"
+    );
+    env.advance_clock(10).await; // t = 930
+    assert_eq!(overrun("c").await, 60, "c: level back at zero at t = 930");
+}
