@@ -23,6 +23,30 @@ pub struct ImportedField {
     pub value: Zeroizing<String>,
     /// True if the source marks the value as secret.
     pub secret: bool,
+    /// What the field is. Set only by the built-in mapping; user-named custom
+    /// fields are always [`FieldRole::Custom`], whatever their name, so a
+    /// custom field called `uri` or `password` never becomes one.
+    pub role: FieldRole,
+    /// Source URI match rule for [`FieldRole::Uri`] (Bitwarden: 0 domain,
+    /// 1 host, 2 starts-with, 3 exact, 4 regex, 5 never; `None` = default).
+    pub uri_match: Option<u64>,
+}
+
+/// Role of an imported field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FieldRole {
+    /// Login user name.
+    Username,
+    /// Login password.
+    Password,
+    /// TOTP seed or otpauth URI.
+    Totp,
+    /// A website URI (autofill origin).
+    Uri,
+    /// Another built-in field (card or identity data).
+    Builtin,
+    /// A user-defined custom field.
+    Custom,
 }
 
 /// Kind of an imported item, mapped onto the PassReach templates.
@@ -49,8 +73,12 @@ pub struct ImportedItem {
     pub fields: Vec<ImportedField>,
     /// Free-text notes (secret: notes often carry recovery codes).
     pub notes: Option<Zeroizing<String>>,
-    /// Tags: the source folder name and `favorite` where set.
+    /// Tags: the source folder name.
     pub tags: Vec<String>,
+    /// Marked as favourite in the source.
+    pub favorite: bool,
+    /// The source asks for the master password again before showing it.
+    pub reprompt: bool,
 }
 
 /// What an import did not take over, one line per finding. Never contains a

@@ -25,7 +25,9 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
-use crate::{Import, ImportError, ImportReport, ImportedField, ImportedItem, ImportedKind};
+use crate::{
+    FieldRole, Import, ImportError, ImportReport, ImportedField, ImportedItem, ImportedKind,
+};
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -227,11 +229,30 @@ fn s(v: &Value, k: &str) -> Option<String> {
 }
 
 fn push(fields: &mut Vec<ImportedField>, name: &str, value: Option<String>, secret: bool) {
+    let role = match name {
+        "username" => FieldRole::Username,
+        "password" => FieldRole::Password,
+        "totp" => FieldRole::Totp,
+        _ => FieldRole::Builtin,
+    };
+    push_role(fields, name, value, secret, role, None);
+}
+
+fn push_role(
+    fields: &mut Vec<ImportedField>,
+    name: &str,
+    value: Option<String>,
+    secret: bool,
+    role: FieldRole,
+    uri_match: Option<u64>,
+) {
     if let Some(v) = value {
         fields.push(ImportedField {
             name: name.to_owned(),
             value: Zeroizing::new(v),
             secret,
+            role,
+            uri_match,
         });
     }
 }
@@ -278,12 +299,25 @@ fn parse_plain(root: &Value) -> Result<Import, ImportError> {
                     .into_iter()
                     .flatten()
                 {
-                    push(&mut fields, "uri", s(u, "uri"), false);
-                    if u.get("match").is_some_and(|m| !m.is_null()) {
-                        report.skipped.push(format!(
-                            "{title}: URI match rule not imported (PassReach uses its own matching)"
-                        ));
-                    }
+                    let m = u.get("match").filter(|m| !m.is_null());
+                    let uri_match = match m.map(Value::as_u64) {
+                        None => None,
+                        Some(Some(n)) if n <= 5 => Some(n),
+                        Some(_) => {
+                            report.skipped.push(format!(
+                                "{title}: unknown URI match rule; set to never fill"
+                            ));
+                            Some(5)
+                        }
+                    };
+                    push_role(
+                        &mut fields,
+                        "uri",
+                        s(u, "uri"),
+                        false,
+                        FieldRole::Uri,
+                        uri_match,
+                    );
                 }
                 if l.get("fido2Credentials")
                     .and_then(Value::as_array)
@@ -352,10 +386,29 @@ fn parse_plain(root: &Value) -> Result<Import, ImportError> {
         {
             let name = s(f, "name").unwrap_or_else(|| "field".into());
             match f.get("type").and_then(Value::as_u64).unwrap_or(0) {
-                0 | 2 => push(&mut fields, &name, s(f, "value"), false), // text, boolean
-                1 => push(&mut fields, &name, s(f, "value"), true),      // hidden
-                _ => report.skipped.push(format!(
+                // text, boolean
+                0 | 2 => push_role(
+                    &mut fields,
+                    &name,
+                    s(f, "value"),
+                    false,
+                    FieldRole::Custom,
+                    None,
+                ),
+                // hidden
+                1 => push_role(
+                    &mut fields,
+                    &name,
+                    s(f, "value"),
+                    true,
+                    FieldRole::Custom,
+                    None,
+                ),
+                3 => report.skipped.push(format!(
                     "{title}: linked custom field `{name}` not imported"
+                )),
+                n => report.skipped.push(format!(
+                    "{title}: custom field `{name}` of unknown type {n} not imported"
                 )),
             }
         }
@@ -367,9 +420,6 @@ fn parse_plain(root: &Value) -> Result<Import, ImportError> {
                     .skipped
                     .push(format!("{title}: unknown folder id; no folder tag")),
             }
-        }
-        if it.get("favorite").and_then(Value::as_bool) == Some(true) {
-            tags.push("favorite".into());
         }
         if it
             .get("passwordHistory")
@@ -395,6 +445,8 @@ fn parse_plain(root: &Value) -> Result<Import, ImportError> {
             fields,
             notes: s(it, "notes").map(Zeroizing::new),
             tags,
+            favorite: it.get("favorite").and_then(Value::as_bool) == Some(true),
+            reprompt: it.get("reprompt").and_then(Value::as_u64) == Some(1),
         });
     }
     report.imported = out.len();
@@ -412,8 +464,9 @@ mod tests {
       "items": [
         {"id":"a","type":1,"name":"Example","folderId":"f1","favorite":true,"notes":"n1",
          "login":{"username":"alice","password":"hunter2","totp":"otpauth://totp/x?secret=JBSWY3DPEHPK3PXP",
-                  "uris":[{"uri":"https://example.com","match":null},{"uri":"https://ex.org","match":3}]},
-         "fields":[{"name":"pin","value":"1234","type":1},{"name":"note","value":"x","type":0},{"name":"ln","value":null,"type":3,"linkedId":100}],
+                  "uris":[{"uri":"https://example.com","match":null},{"uri":"https://ex.org","match":3},{"uri":"https://no.example","match":5}]},
+         "reprompt":1,
+         "fields":[{"name":"pin","value":"1234","type":1},{"name":"note","value":"x","type":0},{"name":"uri","value":"s3cr3t-uri","type":1},{"name":"password","value":"https://other.example","type":0},{"name":"ln","value":null,"type":3,"linkedId":100}],
          "passwordHistory":[{"password":"old","lastUsedDate":"2024-01-01T00:00:00Z"}]},
         {"id":"b","type":2,"name":"Note","notes":"secret text","secureNote":{"type":0}},
         {"id":"c","type":3,"name":"Visa","card":{"cardholderName":"A","brand":"Visa","number":"4111111111111111","expMonth":"1","expYear":"2030","code":"123"}},
@@ -433,11 +486,42 @@ mod tests {
         assert_eq!(r.report.imported, 4);
         let l = &r.items[0];
         assert_eq!(l.kind, ImportedKind::Login);
-        assert_eq!(l.tags, vec!["Bank".to_owned(), "favorite".to_owned()]);
+        assert_eq!(l.tags, vec!["Bank".to_owned()]);
+        assert!(l.favorite && l.reprompt);
+        // Match rules are kept; custom fields never take a built-in role.
+        let uris: Vec<_> = l
+            .fields
+            .iter()
+            .filter(|f| f.role == FieldRole::Uri)
+            .map(|f| (f.value.as_str(), f.uri_match))
+            .collect();
+        assert_eq!(
+            uris,
+            vec![
+                ("https://example.com", None),
+                ("https://ex.org", Some(3)),
+                ("https://no.example", Some(5))
+            ]
+        );
+        let customs: Vec<_> = l
+            .fields
+            .iter()
+            .filter(|f| f.role == FieldRole::Custom)
+            .map(|f| (f.name.as_str(), f.secret))
+            .collect();
+        assert!(customs.contains(&("uri", true)), "{customs:?}");
+        assert!(customs.contains(&("password", false)), "{customs:?}");
+        assert_eq!(
+            l.fields
+                .iter()
+                .filter(|f| f.role == FieldRole::Password)
+                .count(),
+            1
+        );
         assert_eq!(field(l, "password").unwrap().value.as_str(), "hunter2");
         assert!(field(l, "password").unwrap().secret);
         assert!(field(l, "totp").unwrap().secret);
-        assert_eq!(l.fields.iter().filter(|f| f.name == "uri").count(), 2);
+
         assert!(field(l, "pin").unwrap().secret);
         assert!(!field(l, "note").unwrap().secret);
         assert_eq!(r.items[1].kind, ImportedKind::Note);
@@ -451,9 +535,15 @@ mod tests {
         assert!(rep.contains("item type 5"), "{rep}");
         assert!(rep.contains("linked custom field `ln`"), "{rep}");
         assert!(rep.contains("password history"), "{rep}");
-        assert!(rep.contains("match rule"), "{rep}");
         // The report never carries secret values.
-        for secret in ["hunter2", "1234", "4111111111111111", "old", "secret text"] {
+        for secret in [
+            "hunter2",
+            "1234",
+            "4111111111111111",
+            "old",
+            "secret text",
+            "s3cr3t-uri",
+        ] {
             assert!(!rep.contains(secret));
         }
     }

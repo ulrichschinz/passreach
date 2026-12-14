@@ -688,24 +688,36 @@ pub fn import(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     }
     .map_err(|e| e.to_string())?;
     ensure_unlocked(ctx)?;
-    let mut created = 0usize;
+    use pr_import::FieldRole;
+    let mut skipped = parsed.report.skipped.clone();
+    let mut drafts = Vec::with_capacity(parsed.items.len());
     for it in parsed.items {
         let mut uris = Vec::new();
         let mut fields = Vec::new();
         for f in &it.fields {
-            if f.name == "uri" {
-                uris.push(UriView {
-                    uri: f.value.to_string(),
-                    match_mode: MatchMode::Host,
-                });
-                continue;
-            }
-            let kind = match f.name.as_str() {
-                "username" => FieldKind::Username,
-                "password" => FieldKind::Password,
-                "totp" => FieldKind::Totp,
-                _ if f.secret => FieldKind::Secret,
-                _ => FieldKind::Text,
+            // The role decides, never the field's name: a custom field named
+            // `uri` or `password` stays a custom field (h2 review blocker).
+            let kind = match f.role {
+                FieldRole::Uri => {
+                    uris.push(UriView {
+                        uri: f.value.to_string(),
+                        match_mode: match f.uri_match {
+                            None | Some(1) => MatchMode::Host,
+                            Some(0) => MatchMode::Domain,
+                            Some(2) => MatchMode::Prefix,
+                            Some(3) => MatchMode::Exact,
+                            Some(4) => MatchMode::Regex,
+                            // 5 = never, and anything unknown fails closed.
+                            Some(_) => MatchMode::Never,
+                        },
+                    });
+                    continue;
+                }
+                FieldRole::Username => FieldKind::Username,
+                FieldRole::Password => FieldKind::Password,
+                FieldRole::Totp => FieldKind::Totp,
+                FieldRole::Builtin | FieldRole::Custom if f.secret => FieldKind::Secret,
+                FieldRole::Builtin | FieldRole::Custom => FieldKind::Text,
             };
             fields.push(FieldDraft {
                 field_id: None,
@@ -716,26 +728,53 @@ pub fn import(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
                 value: FieldInput::Set(SecretString::new(f.value.as_str())),
             });
         }
-        let favorite = it.tags.iter().any(|t| t == "favorite");
-        let draft = ItemDraft {
-            template: match it.kind {
-                pr_import::ImportedKind::Login => "login",
-                pr_import::ImportedKind::Note => "note",
-                pr_import::ImportedKind::Card => "card",
-                pr_import::ImportedKind::Identity => "identity",
+        // Card and identity data are not yet mapped onto the typed template
+        // fields; keep them as labelled fields of a note so nothing is
+        // rejected by template validation or silently unusable.
+        let template = match it.kind {
+            pr_import::ImportedKind::Login => "login",
+            pr_import::ImportedKind::Note => "note",
+            pr_import::ImportedKind::Card | pr_import::ImportedKind::Identity => {
+                skipped.push(format!(
+                    "{}: card/identity data imported as labelled fields of a note (no autofill)",
+                    it.title
+                ));
+                "note"
             }
-            .to_owned(),
+        };
+        drafts.push(ItemDraft {
+            template: template.to_owned(),
             name: it.title.clone(),
             fields,
             uris,
-            tags: it.tags.into_iter().filter(|t| t != "favorite").collect(),
+            tags: it.tags,
             notes: it.notes.as_deref().cloned().unwrap_or_default(),
-            favorite,
+            favorite: it.favorite,
+            reprompt: it.reprompt,
             ..ItemDraft::default()
-        };
-        api(ctx.client.vault().create(draft))?;
+        });
+    }
+    let total = drafts.len();
+    let mut created = 0usize;
+    for draft in drafts {
+        let title = draft.name.clone();
+        if let Err(e) = api(ctx.client.vault().create(draft)) {
+            say!(
+                ctx,
+                "Imported {created} of {total}; stopped at \"{title}\": {e}. \
+                 A second run creates the first {created} again."
+            );
+            return Err(e);
+        }
         created += 1;
     }
+    let parsed = pr_import::Import {
+        items: Vec::new(),
+        report: pr_import::ImportReport {
+            imported: created,
+            skipped,
+        },
+    };
     say!(ctx, "Imported {created} items.");
     if !parsed.report.skipped.is_empty() {
         say!(
