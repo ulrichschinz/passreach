@@ -338,3 +338,9 @@ held by any contract test, so a server that dropped them would pass:
   `pairing::pairing_limit_is_per_device`. Named mutant n04 now fails it.
   The shape of the hour window stays open (R3 of the SCR-03 amendment).
 - `/mock/*` refuses more than one `Host` field with `400` (ADR 0504).
+
+## Amendment 2026-12-14 — remaining questions answered by SCR-08
+Questions 10, 15, 21 and 23 and R5 to R9 above, and the `Host` rule for
+`/v1/*`, are decided in ADR 0127 (`docs/scr/SCR-08-spec-job-2.md` §6). The mock
+already follows them except the `Host` rule on `/v1/*` and the new pairing
+endpoint (SCR-08 work list).

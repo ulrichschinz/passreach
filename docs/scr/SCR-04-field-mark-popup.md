@@ -1,6 +1,6 @@
 # SCR-04 — Field mark and the popup it opens: input rules, a vault-blind page, keyboard targeting
 
-- Status: proposed (to be applied by the coordinator; docs/04, 07 and 09 are not edited by F-03h)
+- Status: applied by SCR-08 (2026-12-14) with its proposed defaults; the 500 ms lock, no pre-armed `Enter`, the vault-independent mark and the absence of an in-page hint remain owner decisions (SCR-08, "Pending owner decisions")
 - Date: 2026-12-12
 - Origin: spike F-03h (BX-2), security critique round 1 (findings M2, M3, M4, m1) and round 2 (blocker, M1–M4, m1–m8) and round 3 (M1, M2, m1–m6) and round 4 (N1, m2, n2–n4); coordinator decisions on round 1 M3 and M4
 - Affected packages: **E-03** (popup), **E-05** (content script, field mark), **E-01/E-05** (background message router), **E-06** (save and update: rule 6), **E-02** (onboarding: rule 4); **T-04** tests the rules, **T-03** gets new pages (`spikes/f03h/RESULTS.md`, "Proposed T-03 pages")

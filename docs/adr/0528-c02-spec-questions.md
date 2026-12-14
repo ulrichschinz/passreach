@@ -69,3 +69,11 @@ implements a reading for each (named below) and does not edit `spec/`.
 ## Consequences
 None for the code until the spec answers; each answer that changes a
 limit or a rule is a one-line change in `pr-format` (ADR 0521, 0522).
+
+## Amendment 2026-12-14 — answered by SCR-08
+All nine questions are decided in `docs/scr/SCR-08-spec-job-2.md` §4 and
+ADR 0128: page bounds 16 MiB and 100 000 items per vault (1); the id-map limit
+is a rule-stage check (2); `rule_id` is required (3); every rule vector breaks
+one rule, `reported_as` is empty (4); a shadow check in `validate.py` closes the
+two cddl 0.10.7 defects (5); writers omit defaults (6); the rotation pairing is
+a page rule (7); the missing valid vectors exist (8, 9).

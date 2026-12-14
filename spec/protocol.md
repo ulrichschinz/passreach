@@ -3,7 +3,8 @@
 Status: **DRAFT**, work package F-02. Frozen at checkpoint G0 after the results of
 spikes F-03b, c, e and f are in. Sources: `docs/03-sicherheitsarchitektur-krypto.md` and
 `docs/08-protokoll-praezisierung.md`; where they disagree, `08` wins. Decisions taken
-while writing this draft are recorded as ADRs 0100–0112 in `docs/adr/`.
+while writing this draft are recorded as ADRs 0100–0128 in `docs/adr/` (spec change
+packages SCR-01 to SCR-08 in `docs/scr/`; SCR-08: ADRs 0124–0128).
 
 Companion documents: `spec/api.md` (HTTP API), `spec/errors.md` (error codes and client
 states), `spec/labels.md` (label register), `spec/threat-model.md` (threat model),
