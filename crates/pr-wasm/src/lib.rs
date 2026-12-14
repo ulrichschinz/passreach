@@ -42,6 +42,9 @@ use wasm_bindgen_futures::future_to_promise;
 #[cfg(feature = "fake")]
 use pr_client::fake::FakeClient;
 
+#[cfg(all(feature = "real", target_arch = "wasm32"))]
+mod fetch;
+
 /// Whether the extension offers PIN unlock. Owner default of SCR-08
 /// (pending decision 2, `spec/protocol.md` §11.2): not offered, because a
 /// memory image of a PIN-locked extension allows offline guessing and no
@@ -249,6 +252,56 @@ impl WasmClient {
     ) -> Result<(), JsValue> {
         self.fake.fail_next(from_js(error, "error")?);
         Ok(())
+    }
+}
+
+#[cfg(all(feature = "real", target_arch = "wasm32"))]
+#[wasm_bindgen]
+impl WasmClient {
+    /// The real client (C-07 sprint cut): talks to the server named in the
+    /// invitation or kit through `fetch`. Starts without account; state is
+    /// kept in memory only in this version (no IndexedDB persistence yet).
+    #[wasm_bindgen(js_name = real)]
+    pub fn real() -> WasmClient {
+        let http: std::sync::Arc<dyn pr_sync::Http> = std::sync::Arc::new(fetch::FetchHttp);
+        let inner: Rc<dyn Client> = Rc::new(pr_client::real::RealClient::new(http));
+        WasmClient {
+            inner,
+            // With both features the fake switches act on an unused fake.
+            #[cfg(feature = "fake")]
+            fake: Rc::new(FakeClient::without_account(FakeClient::DEFAULT_SEED)),
+        }
+    }
+
+    /// An invitation link for `server_url`, `server_id_hex` and `token_hex`
+    /// (64 hex digits each), e.g. from the mock's `/mock/invites`.
+    #[wasm_bindgen(js_name = inviteLink)]
+    pub fn invite_link(
+        server_url: &str,
+        server_id_hex: &str,
+        token_hex: &str,
+    ) -> Result<String, JsValue> {
+        let parse = |h: &str| -> Option<[u8; 32]> {
+            if h.len() != 64 {
+                return None;
+            }
+            let mut out = [0u8; 32];
+            for (i, o) in out.iter_mut().enumerate() {
+                *o = u8::from_str_radix(h.get(2 * i..2 * i + 2)?, 16).ok()?;
+            }
+            Some(out)
+        };
+        let bad = || {
+            error_to_js(&ClientError::invalid(
+                "hex",
+                pr_client::InvalidReason::Malformed,
+            ))
+        };
+        Ok(pr_client::real::invite_link(
+            server_url,
+            &parse(server_id_hex).ok_or_else(bad)?,
+            &parse(token_hex).ok_or_else(bad)?,
+        ))
     }
 }
 

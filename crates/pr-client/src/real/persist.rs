@@ -1,0 +1,269 @@
+// SPDX-FileCopyrightText: PassReach contributors
+// SPDX-License-Identifier: MPL-2.0
+
+//! What the real client keeps on the device (`spec/protocol.md` §11.1,
+//! sprint cut): the account metadata and pinned chain head in `meta`, the
+//! device keys as `LocalSealed` under `HKDF(URK, "passreach/v1/device-keys")`,
+//! and the ASK in the platform's secure slot (§4.5). Vault replicas are not
+//! persisted yet: unlock pulls them from the server.
+
+use std::sync::Arc;
+
+use pr_account::{DeviceKeys, Urk};
+use pr_crypto::{KemPrivateKey, SigningKey, SymmetricKey};
+use pr_format::{Id16, LocalPurpose, LocalSealed, LocalSealedHeader, Sealed, Secret, Wire};
+use pr_store::{Store, StoreOp, Table};
+
+use super::internal;
+use crate::platform::Platform;
+use crate::{ClientError, ClientResult};
+
+/// The store and platform of a persistent client.
+pub(super) struct Storage {
+    pub store: Arc<dyn Store>,
+    pub platform: Arc<dyn Platform>,
+}
+
+/// Non-secret account metadata.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Saved {
+    pub account_id: Id16,
+    pub device_id: Id16,
+    pub personal_vault_id: Id16,
+    pub server_id: [u8; 32],
+    pub genesis_hash: [u8; 32],
+    pub head_seq: u64,
+    pub head_hash: [u8; 32],
+    pub urls: Vec<String>,
+}
+
+const META_ACCOUNT: &[u8] = b"account";
+const META_DEVICE_KEYS: &[u8] = b"device-keys";
+const VERSION: u8 = 1;
+
+impl Saved {
+    fn encode(&self) -> Vec<u8> {
+        let mut out = vec![VERSION];
+        out.extend_from_slice(&self.account_id);
+        out.extend_from_slice(&self.device_id);
+        out.extend_from_slice(&self.personal_vault_id);
+        out.extend_from_slice(&self.server_id);
+        out.extend_from_slice(&self.genesis_hash);
+        out.extend_from_slice(&self.head_seq.to_be_bytes());
+        out.extend_from_slice(&self.head_hash);
+        out.push(self.urls.len() as u8);
+        for u in &self.urls {
+            out.extend_from_slice(&(u.len() as u16).to_be_bytes());
+            out.extend_from_slice(u.as_bytes());
+        }
+        out
+    }
+
+    fn decode(b: &[u8]) -> Option<Self> {
+        fn take<'a>(b: &mut &'a [u8], n: usize) -> Option<&'a [u8]> {
+            let (h, t) = b.split_at_checked(n)?;
+            *b = t;
+            Some(h)
+        }
+        let mut b = b;
+        if take(&mut b, 1)? != [VERSION] {
+            return None;
+        }
+        let account_id = take(&mut b, 16)?.try_into().ok()?;
+        let device_id = take(&mut b, 16)?.try_into().ok()?;
+        let personal_vault_id = take(&mut b, 16)?.try_into().ok()?;
+        let server_id = take(&mut b, 32)?.try_into().ok()?;
+        let genesis_hash = take(&mut b, 32)?.try_into().ok()?;
+        let head_seq = u64::from_be_bytes(take(&mut b, 8)?.try_into().ok()?);
+        let head_hash = take(&mut b, 32)?.try_into().ok()?;
+        let n = take(&mut b, 1)?[0];
+        let mut urls = Vec::new();
+        for _ in 0..n {
+            let len = u16::from_be_bytes(take(&mut b, 2)?.try_into().ok()?);
+            urls.push(String::from_utf8(take(&mut b, usize::from(len))?.to_vec()).ok()?);
+        }
+        Some(Self {
+            account_id,
+            device_id,
+            personal_vault_id,
+            server_id,
+            genesis_hash,
+            head_seq,
+            head_hash,
+            urls,
+        })
+    }
+}
+
+fn ask_slot(account_id: &Id16) -> String {
+    format!("passreach-ask-{}", pr_sync::hex(account_id))
+}
+
+fn device_key(urk: &Urk) -> ClientResult<SymmetricKey> {
+    let mut out = [0u8; 32];
+    pr_crypto::hkdf(
+        urk.as_bytes(),
+        &[],
+        pr_crypto::labels::DEVICE_KEYS,
+        &[],
+        &mut out,
+    )
+    .map_err(internal)?;
+    let k = SymmetricKey::from_bytes(&out);
+    zeroize::Zeroize::zeroize(&mut out);
+    Ok(k)
+}
+
+fn header(account_id: &Id16) -> ClientResult<Vec<u8>> {
+    LocalSealedHeader {
+        account_id: *account_id,
+        purpose: LocalPurpose::DeviceKeys,
+    }
+    .encode()
+    .map_err(internal)
+}
+
+/// `LocalSealed` with purpose `device-keys`.
+pub(super) fn seal_device(account_id: &Id16, urk: &Urk, dk: &DeviceKeys) -> ClientResult<Vec<u8>> {
+    let plain = zeroize::Zeroizing::new(
+        pr_format::DeviceKeys {
+            device_id: dk.device_id,
+            dk_sig_priv: Secret::new(*dk.sig.to_seed_bytes()),
+            dk_kem_priv: Secret::new(*dk.kem.to_seed()),
+        }
+        .encode()
+        .map_err(internal)?,
+    );
+    let s =
+        pr_crypto::aead_seal(&device_key(urk)?, &header(account_id)?, &plain).map_err(internal)?;
+    LocalSealed {
+        account_id: *account_id,
+        purpose: LocalPurpose::DeviceKeys,
+        sealed: Sealed {
+            commit: s.commit,
+            nonce: s.nonce,
+            ct: s.ct,
+        },
+    }
+    .encode()
+    .map_err(internal)
+}
+
+/// Opens the sealed device keys with the URK.
+pub(super) fn open_device(account_id: &Id16, urk: &Urk, bytes: &[u8]) -> ClientResult<DeviceKeys> {
+    let ls = LocalSealed::decode(bytes).map_err(internal)?;
+    if ls.account_id != *account_id || ls.purpose != LocalPurpose::DeviceKeys {
+        return Err(internal("sealed device keys of another account"));
+    }
+    let plain = pr_crypto::aead_open(
+        &device_key(urk)?,
+        &header(account_id)?,
+        &ls.sealed.commit,
+        &ls.sealed.nonce,
+        &ls.sealed.ct,
+    )
+    .map_err(internal)?;
+    let dk = pr_format::DeviceKeys::decode(plain.expose()).map_err(internal)?;
+    Ok(DeviceKeys::from_parts(
+        dk.device_id,
+        SigningKey::from_seed_bytes(dk.dk_sig_priv.expose()).map_err(internal)?,
+        KemPrivateKey::from_seed(dk.dk_kem_priv.expose()).map_err(internal)?,
+    ))
+}
+
+impl Storage {
+    /// Writes everything of a newly set-up device.
+    pub async fn save_new(
+        &self,
+        saved: &Saved,
+        sealed_device: Vec<u8>,
+        ask: &[u8; 32],
+    ) -> ClientResult<()> {
+        self.platform
+            .secure_slot_put(
+                &ask_slot(&saved.account_id),
+                crate::SecretBytes::from(ask.to_vec()),
+            )
+            .await
+            .map_err(internal)?;
+        self.store
+            .commit(vec![
+                StoreOp::Put {
+                    table: Table::Meta,
+                    key: META_DEVICE_KEYS.to_vec(),
+                    value: sealed_device,
+                },
+                StoreOp::Put {
+                    table: Table::Meta,
+                    key: META_ACCOUNT.to_vec(),
+                    value: saved.encode(),
+                },
+            ])
+            .await
+            .map_err(internal)
+    }
+
+    /// Updates the metadata (pinned chain head).
+    pub async fn save_meta(&self, saved: &Saved) -> ClientResult<()> {
+        self.store
+            .commit(vec![StoreOp::Put {
+                table: Table::Meta,
+                key: META_ACCOUNT.to_vec(),
+                value: saved.encode(),
+            }])
+            .await
+            .map_err(internal)
+    }
+
+    /// The stored account: metadata, sealed device keys, ASK.
+    pub async fn load(&self) -> ClientResult<Option<(Saved, Vec<u8>, [u8; 32])>> {
+        let Some(meta) = self
+            .store
+            .get(Table::Meta, META_ACCOUNT)
+            .await
+            .map_err(internal)?
+        else {
+            return Ok(None);
+        };
+        let saved = Saved::decode(&meta).ok_or_else(|| internal("stored account unreadable"))?;
+        let sealed = self
+            .store
+            .get(Table::Meta, META_DEVICE_KEYS)
+            .await
+            .map_err(internal)?
+            .ok_or_else(|| internal("sealed device keys missing"))?;
+        let ask = self
+            .platform
+            .secure_slot_get(&ask_slot(&saved.account_id))
+            .await
+            .map_err(internal)?
+            .ok_or_else(|| ClientError::InvalidState {
+                reason: "Account Secret Key missing from the secure slot".to_owned(),
+            })?;
+        let ask: [u8; 32] = ask
+            .expose()
+            .try_into()
+            .map_err(|_| internal("bad ASK slot"))?;
+        Ok(Some((saved, sealed, ask)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn saved_round_trip() {
+        let s = Saved {
+            account_id: [1; 16],
+            device_id: [2; 16],
+            personal_vault_id: [3; 16],
+            server_id: [4; 32],
+            genesis_hash: [5; 32],
+            head_seq: 7,
+            head_hash: [6; 32],
+            urls: vec!["http://127.0.0.1:8787".to_owned()],
+        };
+        assert_eq!(Saved::decode(&s.encode()), Some(s));
+    }
+}

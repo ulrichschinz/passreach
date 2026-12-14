@@ -1,0 +1,1314 @@
+// SPDX-FileCopyrightText: PassReach contributors
+// SPDX-License-Identifier: MPL-2.0
+
+//! The real client (work package C-07, sprint cut, owner decision
+//! 2026-12-14).
+//!
+//! Built on `pr-account` (account creation, password unlock, emergency-kit
+//! login), `pr-vault` (replicas, commits, merge) and `pr-sync` (HTTP API,
+//! verified pulls, pushes).
+//!
+//! What works: `Onboarding::create_account`, `Onboarding::login_with_emergency_kit`
+//! (a second device logs in with the master password and the kit, which
+//! carries the Account Secret Key), `unlock_with_password`, `lock`,
+//! `Vault::{list, search, get, reveal, create, update, trash, restore,
+//! delete_forever, empty_trash, set_archived, set_favorite, duplicate,
+//! tags}`, `SyncApi::{now, state}`, `sigil`, `home_seal`.
+//!
+//! Left out in this sprint (each call gives `Unsupported`): pairing, PIN
+//! and passkey unlock, autofill, passkeys, TOTP, devices, sharing,
+//! import/export, generator, diagnostics, health, conflicts UI,
+//! templates, settings, attachments, history, recovery, rotation.
+//!
+//! Known limits of the sprint version:
+//! - **No persistence yet.** The client lives in memory; `lock` drops the
+//!   decrypted replicas (after trying to push the outbox) and
+//!   `unlock_with_password` pulls the vaults again from the server, so
+//!   unlocking needs the server.
+//! - The server's response signatures are not verified yet; the server is
+//!   identified by `server_id` from the invitation or kit, checked
+//!   against `GET /v1/server`.
+//! - The password is used as given; NFKC normalisation (`spec/protocol.md`
+//!   §4.1) is left to the caller for now.
+
+mod extras;
+mod items;
+mod persist;
+mod stubs;
+
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use pr_account::{
+    AccountSecretKey, ChainState, Composite, DeviceKeys, NewAccountInput, Password, Urk,
+    base32_decode, base32_encode,
+};
+use pr_crypto::SymmetricKey;
+use pr_format::{
+    CommitPushRequest, Id16, ItemBody, KeyEnvelope, PwEnvelope, Secret, VaultGenesis,
+    VaultKeysBody, VaultKeysType, VaultKind, Wire,
+};
+use pr_sync::{Api, Http, SyncError};
+use pr_vault::{Author, Changes, Keyring, Replica, VaultState};
+
+use crate::api::*;
+use crate::*;
+
+/// The vault keys epoch this sprint version writes in (no rotation yet).
+const EPOCH: u32 = 0;
+
+/// `Unsupported` for a namespace function the sprint version leaves out.
+pub(crate) fn unsup<'a, T: 'a>(feature: &str) -> ApiFuture<'a, T> {
+    let e = ClientError::Unsupported {
+        feature: feature.to_owned(),
+    };
+    Box::pin(async move { Err(e) })
+}
+
+fn internal(detail: impl core::fmt::Debug) -> ClientError {
+    ClientError::Internal {
+        detail: format!("{detail:?}"),
+    }
+}
+
+fn sync_err(e: SyncError) -> ClientError {
+    match e {
+        SyncError::Offline => ClientError::Offline,
+        SyncError::Transport(d) => ClientError::Internal {
+            detail: format!("transport: {d}"),
+        },
+        SyncError::Api { status: 401, .. } => ClientError::SessionExpired,
+        SyncError::Api { code, .. } => match code.as_str() {
+            "BadCredentials" => ClientError::BadCredentials,
+            "InviteUsed" => ClientError::InviteUsed,
+            "InviteInvalid" | "InviteExpired" | "Expired" => ClientError::InviteInvalid,
+            "UnknownDevice" => ClientError::UnknownDevice,
+            "DeviceRevoked" => ClientError::DeviceRevoked,
+            "QuotaExceeded" => ClientError::QuotaExceeded,
+            _ => ClientError::Server { code },
+        },
+        SyncError::Untrusted(_) => ClientError::ServerUntrusted {
+            reason: UntrustedReason::CommitSignature,
+        },
+        SyncError::NoSession => ClientError::SessionExpired,
+        other => internal(other),
+    }
+}
+
+/// Seconds since 1970 (std clock natively, `Date.now()` in the browser).
+fn now_secs() -> u64 {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0)
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        (js_sys::Date::now() / 1000.0) as u64
+    }
+}
+
+fn vk_account(urk: &Urk) -> Result<SymmetricKey, ClientError> {
+    let mut out = [0u8; 32];
+    pr_crypto::hkdf(
+        urk.as_bytes(),
+        &[],
+        pr_crypto::labels::ACCOUNT_VAULT,
+        &[],
+        &mut out,
+    )
+    .map_err(internal)?;
+    let k = SymmetricKey::from_bytes(&out);
+    zeroize::Zeroize::zeroize(&mut out);
+    Ok(k)
+}
+
+fn keyring(epoch: u32, key: &SymmetricKey) -> Keyring {
+    let mut k = Keyring::new();
+    k.insert(epoch, SymmetricKey::from_bytes(key.as_bytes()));
+    k
+}
+
+// ------------------------------------------------------------- links --
+
+fn unreserved(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~')
+}
+
+fn pct_encode(s: &str) -> String {
+    let mut out = String::new();
+    for b in s.bytes() {
+        if unreserved(b) {
+            out.push(char::from(b));
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+fn pct_decode(s: &str) -> Option<String> {
+    let b = s.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while let Some(&c) = b.get(i) {
+        if c == b'%' {
+            let h = core::str::from_utf8(b.get(i + 1..i + 3)?).ok()?;
+            out.push(u8::from_str_radix(h, 16).ok()?);
+            i += 3;
+        } else {
+            out.push(c);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+/// `https://host[:port]`, or `http://` on loopback (local mock server;
+/// sprint addition so the alpha runs against `just mock`).
+fn url_ok(u: &str) -> bool {
+    if let Some(rest) = u.strip_prefix("https://") {
+        return !rest.is_empty() && !rest.contains('/');
+    }
+    if let Some(rest) = u.strip_prefix("http://") {
+        let host = rest.rsplit_once(':').map_or(rest, |(h, _)| h);
+        return matches!(host, "127.0.0.1" | "localhost" | "[::1]") && !rest.contains('/');
+    }
+    false
+}
+
+/// Parses `passreach:<kind>?k1=v1&…` with the keys in the given order.
+fn parse_link<'a>(text: &'a str, kind: &str, keys: &[&str]) -> Option<Vec<&'a str>> {
+    let rest = text.trim().strip_prefix(&format!("passreach:{kind}?"))?;
+    let mut out = Vec::new();
+    let mut parts = rest.split('&');
+    for key in keys {
+        let (k, v) = parts.next()?.split_once('=')?;
+        if k != *key {
+            return None;
+        }
+        out.push(v);
+    }
+    parts.next().is_none().then_some(out)
+}
+
+fn parse_urls(u: &str) -> Option<Vec<String>> {
+    let urls: Option<Vec<String>> = u.split(',').map(pct_decode).collect();
+    let urls = urls?;
+    (!urls.is_empty() && urls.len() <= 8 && urls.iter().all(|x| url_ok(x))).then_some(urls)
+}
+
+fn join_urls(urls: &[String]) -> String {
+    urls.iter()
+        .map(|u| pct_encode(u))
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// An invitation link (`spec/protocol.md` §9.3).
+#[must_use]
+pub fn invite_link(server_url: &str, server_id: &[u8; 32], token: &[u8; 32]) -> String {
+    format!(
+        "passreach:invite?u={}&f={}&t={}",
+        join_urls(&[server_url.to_owned()]),
+        base32_encode(server_id),
+        base32_encode(token)
+    )
+}
+
+struct Invite {
+    urls: Vec<String>,
+    server_id: [u8; 32],
+    token: [u8; 32],
+}
+
+fn parse_invite(link: &str) -> ClientResult<Invite> {
+    let v = parse_link(link, "invite", &["u", "f", "t"]).ok_or(ClientError::InviteInvalid)?;
+    Ok(Invite {
+        urls: parse_urls(v[0]).ok_or(ClientError::InviteInvalid)?,
+        server_id: base32_decode::<32>(v[1]).map_err(|_| ClientError::InviteInvalid)?,
+        token: base32_decode::<32>(v[2]).map_err(|_| ClientError::InviteInvalid)?,
+    })
+}
+
+struct Kit {
+    urls: Vec<String>,
+    server_id: [u8; 32],
+    account_id: Id16,
+    genesis_hash: [u8; 32],
+    ask: AccountSecretKey,
+}
+
+fn kit_link(k: &Kit) -> String {
+    format!(
+        "passreach:kit?u={}&f={}&a={}&g={}&k={}",
+        join_urls(&k.urls),
+        base32_encode(&k.server_id),
+        base32_encode(&k.account_id),
+        base32_encode(&k.genesis_hash),
+        k.ask.to_compact().as_str()
+    )
+}
+
+fn parse_kit(link: &str) -> ClientResult<Kit> {
+    let bad = || ClientError::invalid("kit", InvalidReason::Malformed);
+    let v = parse_link(link, "kit", &["u", "f", "a", "g", "k"]).ok_or_else(bad)?;
+    Ok(Kit {
+        urls: parse_urls(v[0]).ok_or_else(bad)?,
+        server_id: base32_decode::<32>(v[1]).map_err(|_| bad())?,
+        account_id: base32_decode::<16>(v[2]).map_err(|_| bad())?,
+        genesis_hash: base32_decode::<32>(v[3]).map_err(|_| bad())?,
+        ask: AccountSecretKey::from_compact(v[4]).map_err(|_| bad())?,
+    })
+}
+
+fn platform_name(p: DevicePlatform) -> &'static str {
+    match p {
+        DevicePlatform::Chromium => "chromium",
+        DevicePlatform::Firefox => "firefox",
+        DevicePlatform::Cli => "cli",
+        DevicePlatform::Android => "android",
+    }
+}
+
+// ------------------------------------------------------------- state --
+
+/// The decrypted vaults while unlocked.
+struct Vaults {
+    urk: Urk,
+    account: Replica,
+    account_keys: Keyring,
+    personal: Replica,
+    personal_keys: Keyring,
+}
+
+struct AccountState {
+    api: Arc<Api>,
+    urls: Vec<String>,
+    server_id: [u8; 32],
+    device_id: Id16,
+    /// The device keys; dropped on lock when they are persisted sealed.
+    device: Option<Arc<DeviceKeys>>,
+    /// `LocalSealed` device keys (persistent clients).
+    sealed_device: Option<Vec<u8>>,
+    chain: ChainState,
+    ask: AccountSecretKey,
+    pw_envelope: PwEnvelope,
+    key_envelope: KeyEnvelope,
+    personal_vault_id: Id16,
+    vaults: Option<Vaults>,
+    last_sync: Option<u64>,
+}
+
+struct Inner {
+    account: Option<AccountState>,
+    trust: TrustState,
+    connection: Connection,
+}
+
+impl Default for Inner {
+    fn default() -> Self {
+        Self {
+            account: None,
+            trust: TrustState::Ok,
+            connection: Connection::Online,
+        }
+    }
+}
+
+/// The real client. See the module documentation for what the sprint
+/// version offers.
+pub struct RealClient {
+    http: Arc<dyn Http>,
+    inner: Mutex<Inner>,
+    storage: Option<persist::Storage>,
+    settings: Mutex<Settings>,
+}
+
+impl core::fmt::Debug for RealClient {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("RealClient(..)")
+    }
+}
+
+/// No events in the sprint version: the stream ends at once.
+struct NoEvents;
+
+impl EventStream for NoEvents {
+    fn next(&mut self) -> BoxFuture<'_, Option<ClientEvent>> {
+        Box::pin(async { None })
+    }
+    fn try_next(&mut self) -> Option<ClientEvent> {
+        None
+    }
+}
+
+impl RealClient {
+    /// A client without account that talks HTTP through `http`
+    /// (natively `pr_sync::native::HyperHttp`).
+    #[must_use]
+    pub fn new(http: Arc<dyn Http>) -> Self {
+        Self {
+            http,
+            inner: Mutex::new(Inner::default()),
+            storage: None,
+            settings: Mutex::new(extras::default_settings()),
+        }
+    }
+
+    /// A persistent client: account metadata and sealed device keys in
+    /// `store` (natively `pr_store::SqliteStore`, in the browser
+    /// `pr_store::IdbStore`), the Account Secret Key in `platform`'s secure
+    /// slot. Call [`RealClient::load`] once after construction.
+    #[must_use]
+    pub fn with_storage(
+        http: Arc<dyn Http>,
+        store: Arc<dyn pr_store::Store>,
+        platform: Arc<dyn crate::platform::Platform>,
+    ) -> Self {
+        Self {
+            http,
+            inner: Mutex::new(Inner::default()),
+            storage: Some(persist::Storage { store, platform }),
+            settings: Mutex::new(extras::default_settings()),
+        }
+    }
+
+    /// Loads the stored account (state `Locked`), or stays `NoAccount`.
+    /// Needs the server: the chain is fetched again from the pinned Genesis
+    /// hash and must reach at least the stored head.
+    pub async fn load(&self) -> ClientResult<Status> {
+        let Some(storage) = &self.storage else {
+            return Ok(self.status_now());
+        };
+        let Some((saved, sealed, ask)) = storage.load().await? else {
+            return Ok(self.status_now());
+        };
+        let base = saved
+            .urls
+            .first()
+            .cloned()
+            .ok_or_else(|| internal("no server url"))?;
+        let api = Arc::new(Api::new(&base, self.http.clone()));
+        Self::check_server(&api, &saved.server_id).await?;
+        let (chain, pw_env, key_env) =
+            Self::bootstrap_chain(&api, &saved.account_id, &saved.genesis_hash).await?;
+        chain
+            .require_at_least(&pr_format::ChainHead {
+                seq: saved.head_seq,
+                entry_hash: saved.head_hash,
+            })
+            .map_err(|_| ClientError::ServerUntrusted {
+                reason: UntrustedReason::Rollback,
+            })?;
+        let mut g = self.lock_inner();
+        g.account = Some(AccountState {
+            api,
+            urls: saved.urls,
+            server_id: saved.server_id,
+            device_id: saved.device_id,
+            device: None,
+            sealed_device: Some(sealed),
+            chain,
+            ask: AccountSecretKey::from_bytes(&ask),
+            pw_envelope: pw_env,
+            key_envelope: key_env,
+            personal_vault_id: saved.personal_vault_id,
+            vaults: None,
+            last_sync: None,
+        });
+        drop(g);
+        Ok(self.status_now())
+    }
+
+    /// The chain from the pinned Genesis hash through bootstrap, with the
+    /// current envelopes.
+    async fn bootstrap_chain(
+        api: &Api,
+        account_id: &Id16,
+        genesis_hash: &[u8; 32],
+    ) -> ClientResult<(ChainState, PwEnvelope, KeyEnvelope)> {
+        let boot = api.bootstrap(account_id, None).await.map_err(sync_err)?;
+        let untrusted = |_| ClientError::ServerUntrusted {
+            reason: UntrustedReason::GenesisMismatch,
+        };
+        let (mut chain, _) =
+            ChainState::verify_bootstrap(&boot, genesis_hash, &Composite).map_err(untrusted)?;
+        let mut pw_env = boot.pw_envelope.clone();
+        let mut key_env = boot.key_envelope.clone();
+        while chain.head_seq() < boot.head_seq {
+            let next = api
+                .bootstrap(account_id, Some(chain.head_seq()))
+                .await
+                .map_err(sync_err)?;
+            if next.chain.is_empty() {
+                return Err(ClientError::ServerUntrusted {
+                    reason: UntrustedReason::ChainGap,
+                });
+            }
+            chain = chain.extend(&next.chain, &Composite).map_err(untrusted)?;
+            pw_env = next.pw_envelope;
+            key_env = next.key_envelope;
+        }
+        Ok((chain, pw_env, key_env))
+    }
+
+    /// Persists a newly set-up device (no-op without storage).
+    async fn persist_new(
+        &self,
+        chain: &ChainState,
+        device: &DeviceKeys,
+        personal_vault_id: Id16,
+        server_id: [u8; 32],
+        urls: &[String],
+        urk: &Urk,
+        ask: &AccountSecretKey,
+    ) -> ClientResult<Option<Vec<u8>>> {
+        let Some(storage) = &self.storage else {
+            return Ok(None);
+        };
+        let account_id = *chain.account_id();
+        let sealed = persist::seal_device(&account_id, urk, device)?;
+        let head = chain.head();
+        let saved = persist::Saved {
+            account_id,
+            device_id: device.device_id,
+            personal_vault_id,
+            server_id,
+            genesis_hash: *chain.genesis_hash(),
+            head_seq: head.seq,
+            head_hash: head.entry_hash,
+            urls: urls.to_vec(),
+        };
+        storage
+            .save_new(&saved, sealed.clone(), ask.expose())
+            .await?;
+        Ok(Some(sealed))
+    }
+
+    fn lock_inner(&self) -> MutexGuard<'_, Inner> {
+        match self.inner.lock() {
+            Ok(g) => g,
+            Err(p) => p.into_inner(),
+        }
+    }
+
+    fn with_account<T>(
+        &self,
+        f: impl FnOnce(&mut AccountState) -> ClientResult<T>,
+    ) -> ClientResult<T> {
+        let mut g = self.lock_inner();
+        let acc = g.account.as_mut().ok_or(ClientError::NoAccount)?;
+        f(acc)
+    }
+
+    fn with_vaults<T>(
+        &self,
+        f: impl FnOnce(&mut Vaults, &AccountState) -> ClientResult<T>,
+    ) -> ClientResult<T> {
+        let mut g = self.lock_inner();
+        let acc = g.account.as_mut().ok_or(ClientError::NoAccount)?;
+        let mut v = acc.vaults.take().ok_or(ClientError::Locked)?;
+        let r = f(&mut v, acc);
+        acc.vaults = Some(v);
+        r
+    }
+
+    fn status_now(&self) -> Status {
+        let g = self.lock_inner();
+        match &g.account {
+            None => Status {
+                lock: LockState::NoAccount,
+                account: None,
+                trust: TrustState::Ok,
+                connection: Connection::Online,
+                pending_writes: 0,
+                conflicts: 0,
+            },
+            Some(a) => Status {
+                lock: if a.vaults.is_some() {
+                    LockState::Unlocked
+                } else {
+                    LockState::Locked
+                },
+                account: Some(AccountInfo {
+                    account_id: AccountId::from_bytes(*a.chain.account_id()),
+                    device_id: DeviceId::from_bytes(a.device_id),
+                    server_urls: a.urls.clone(),
+                    server_fingerprint: vec![base32_encode(&a.server_id)],
+                }),
+                trust: g.trust,
+                connection: g.connection,
+                pending_writes: a.vaults.as_ref().map_or(0, |v| {
+                    (v.personal.pending_count() + v.account.pending_count()) as u32
+                }),
+                conflicts: 0,
+            },
+        }
+    }
+
+    /// Checks the server's identity against the pinned `server_id`.
+    async fn check_server(api: &Api, server_id: &[u8; 32]) -> ClientResult<()> {
+        let info = api.server_info().await.map_err(sync_err)?;
+        let computed = pr_crypto::h(&info.srv_sig_pub);
+        if computed != *server_id || info.server_id != *server_id {
+            return Err(ClientError::ServerIdentityMismatch {
+                expected: base32_encode(server_id),
+                received: base32_encode(&computed),
+            });
+        }
+        Ok(())
+    }
+
+    /// Pulls one vault to the server head.
+    async fn pull_vault(&self, personal: bool) -> ClientResult<u32> {
+        let mut pulled = 0u32;
+        loop {
+            let (api, vault_id, after, authors) = self.with_account(|a| {
+                let v = a.vaults.as_ref().ok_or(ClientError::Locked)?;
+                let r = if personal { &v.personal } else { &v.account };
+                let vid = *r.state().vault_id();
+                let authors = pr_sync::authors(&a.chain, &[vid]);
+                Ok((a.api.clone(), vid, pr_sync::pull_after(r), authors))
+            })?;
+            let page = api.commits(&vault_id, after).await.map_err(sync_err)?;
+            let at_head = self.with_vaults(|v, _| {
+                let (r, k) = if personal {
+                    (&mut v.personal, &v.personal_keys)
+                } else {
+                    (&mut v.account, &v.account_keys)
+                };
+                let (at_head, _report, n) =
+                    pr_sync::apply_commits(r, &page, &authors, k).map_err(sync_err)?;
+                pulled = pulled.saturating_add(n as u32);
+                Ok(at_head)
+            })?;
+            if at_head || page.commits.is_empty() {
+                return Ok(pulled);
+            }
+        }
+    }
+
+    /// Pushes the outbox of one vault (pulling first when the head moved).
+    async fn push_vault(&self, personal: bool) -> ClientResult<u32> {
+        let mut pushed = 0u32;
+        let mut retries = 0;
+        loop {
+            let prepared = self.with_vaults(|v, a| {
+                let dev = a.device.as_ref().ok_or(ClientError::Locked)?;
+                let author = Author {
+                    account_id: *a.chain.account_id(),
+                    device_id: dev.device_id,
+                    chain_seq: a.chain.head_seq(),
+                    key: &dev.sig,
+                };
+                let (r, k) = if personal {
+                    (&v.personal, &v.personal_keys)
+                } else {
+                    (&v.account, &v.account_keys)
+                };
+                let built = r
+                    .prepare_commit(&author, k, EPOCH, now_secs())
+                    .map_err(internal)?;
+                Ok(built.map(|b| (b, *r.state().vault_id(), a.api.clone())))
+            })?;
+            let Some((built, vault_id, api)) = prepared else {
+                return Ok(pushed);
+            };
+            let req = CommitPushRequest {
+                commit: built.commit.clone(),
+                records: built.records.clone(),
+            };
+            match api.push(&vault_id, &req).await {
+                Ok(_) => {
+                    pushed = pushed.saturating_add(1);
+                    self.with_vaults(|v, _| {
+                        let (r, k) = if personal {
+                            (&mut v.personal, &v.personal_keys)
+                        } else {
+                            (&mut v.account, &v.account_keys)
+                        };
+                        r.commit_accepted(&built, k).map_err(internal)
+                    })?;
+                }
+                Err(SyncError::Api { status: 409, .. })
+                | Err(SyncError::Api { status: 412, .. })
+                    if retries < 5 =>
+                {
+                    retries += 1;
+                    self.pull_vault(personal).await?;
+                }
+                Err(e) => return Err(sync_err(e)),
+            }
+        }
+    }
+
+    /// Reads the personal vault key from the account vault.
+    fn load_personal_keys(v: &mut Vaults, personal_id: &Id16) -> ClientResult<()> {
+        for (_, body) in v.account.visible() {
+            if body.item_type != "vault-keys" {
+                continue;
+            }
+            let Ok(bytes) = body.encode() else { continue };
+            let Ok(vk) = VaultKeysBody::decode(&bytes) else {
+                continue;
+            };
+            if vk.vault_id != *personal_id {
+                continue;
+            }
+            let mut ring = Keyring::new();
+            for (epoch, key) in &vk.keys {
+                let Ok(e) = u32::try_from(*epoch) else {
+                    continue;
+                };
+                ring.insert(e, SymmetricKey::from_bytes(key.expose()));
+            }
+            v.personal_keys = ring;
+            return Ok(());
+        }
+        Err(internal("no vault-keys item for the personal vault"))
+    }
+
+    /// After the URK is known: log in, refresh the chain, pull both vaults.
+    async fn open_vaults(&self, urk: Urk) -> ClientResult<()> {
+        let (api, server_id, device, chain) = self.with_account(|a| {
+            let dev = a.device.clone().ok_or(ClientError::Locked)?;
+            Ok((a.api.clone(), a.server_id, dev, a.chain.clone()))
+        })?;
+        if !api.has_token() {
+            api.login_device(&server_id, &device)
+                .await
+                .map_err(sync_err)?;
+        }
+        let chain = pr_sync::refresh_chain(&api, &chain)
+            .await
+            .map_err(sync_err)?;
+        let acct = api.account().await.map_err(sync_err)?;
+        let personal_id = acct
+            .vaults
+            .iter()
+            .find(|v| v.kind == VaultKind::Personal)
+            .map(|v| v.vault_id)
+            .ok_or_else(|| internal("no personal vault"))?;
+        let vk = vk_account(&urk)?;
+        self.with_account(|a| {
+            a.chain = chain.clone();
+            a.personal_vault_id = personal_id;
+            a.vaults = Some(Vaults {
+                account: Replica::account_vault(a.device_id, *chain.account_vault_id()),
+                account_keys: keyring(EPOCH, &vk),
+                personal: Replica::new(a.device_id, personal_id),
+                personal_keys: Keyring::new(),
+                urk,
+            });
+            Ok(())
+        })?;
+        let r = async {
+            self.pull_vault(false).await?;
+            self.with_vaults(|v, _| Self::load_personal_keys(v, &personal_id))?;
+            self.pull_vault(true).await?;
+            Ok::<(), ClientError>(())
+        }
+        .await;
+        if r.is_err() {
+            let _ = self.with_account(|a| {
+                a.vaults = None;
+                Ok(())
+            });
+        }
+        r
+    }
+
+    async fn create_account_impl(
+        &self,
+        link: String,
+        password: SecretString,
+        device: DeviceInfo,
+    ) -> ClientResult<EmergencyKit> {
+        if self.lock_inner().account.is_some() {
+            return Err(ClientError::AccountExists);
+        }
+        if password.len() < 8 {
+            return Err(ClientError::PasswordTooShort { min: 8 });
+        }
+        let invite = parse_invite(&link)?;
+        let base = invite.urls[0].clone();
+        let api = Arc::new(Api::new(&base, self.http.clone()));
+        Self::check_server(&api, &invite.server_id).await?;
+        let now = now_secs();
+        let pw = Password::from_nfkc(password.expose().to_owned());
+        let keys = DeviceKeys::generate().map_err(internal)?;
+        let na = pr_account::new_account(NewAccountInput {
+            device: keys,
+            device_name: device.name.clone(),
+            platform: platform_name(device.platform).to_owned(),
+            password: &pw,
+            kdf: pr_crypto::KdfParams::DEFAULT,
+            time: now,
+        })
+        .map_err(|e| match e {
+            pr_account::AccountError::Encode(_) => {
+                ClientError::invalid("device", InvalidReason::OutOfRange)
+            }
+            other => internal(other),
+        })?;
+        let device_id = na.device.device_id;
+        let account_id = na.account_id;
+        // Vault keys: VK_account from the URK, a random VK for the personal
+        // vault stored in the account vault (`spec/protocol.md` §6.6).
+        let vk_acct = vk_account(&na.urk)?;
+        let vk_personal = SymmetricKey::generate().map_err(internal)?;
+        let personal_id = pr_account::random_id().map_err(internal)?;
+        let mut keys_map = std::collections::BTreeMap::new();
+        keys_map.insert(u64::from(EPOCH), Secret::new(*vk_personal.as_bytes()));
+        let vkb = VaultKeysBody {
+            schema_version: 1,
+            item_type: VaultKeysType::VaultKeys,
+            name: pr_format::SecretString::from("Personal"),
+            created_at: now,
+            modified_at: now,
+            vault_id: personal_id,
+            vault_kind: "personal".to_owned(),
+            keys: keys_map,
+            unknown: Default::default(),
+        };
+        let body = ItemBody::decode(&vkb.encode().map_err(internal)?).map_err(internal)?;
+        let mut acct_replica = Replica::account_vault(device_id, na.account_vault_id);
+        acct_replica.create(body).map_err(internal)?;
+        let acct_keys = keyring(EPOCH, &vk_acct);
+        let pers_keys = keyring(EPOCH, &vk_personal);
+        let author = Author {
+            account_id,
+            device_id,
+            chain_seq: 0,
+            key: &na.device.sig,
+        };
+        let acct_genesis = acct_replica
+            .prepare_commit(&author, &acct_keys, EPOCH, now)
+            .map_err(internal)?
+            .ok_or_else(|| internal("empty account vault genesis"))?;
+        let pers_genesis = pr_vault::build_commit(
+            &VaultState::empty(personal_id),
+            Changes {
+                records: Vec::new(),
+                purged: Vec::new(),
+                epoch: EPOCH,
+                time: now,
+                author: &author,
+            },
+        )
+        .map_err(internal)?;
+        let req = pr_format::CreateAccountRequest {
+            invite_token: Secret::new(invite.token),
+            genesis_entry: na.genesis.clone(),
+            pw_envelope: na.pw_envelope.clone(),
+            key_envelope: na.key_envelope.clone(),
+            k_auth: Secret::new(*na.k_auth.as_bytes()),
+            account_vault: VaultGenesis {
+                commit: acct_genesis.commit.clone(),
+                records: acct_genesis.records.clone(),
+            },
+            personal_vault: VaultGenesis {
+                commit: pers_genesis.commit.clone(),
+                records: pers_genesis.records.clone(),
+            },
+        };
+        api.create_account(&req).await.map_err(sync_err)?;
+        acct_replica
+            .commit_accepted(&acct_genesis, &acct_keys)
+            .map_err(internal)?;
+        let mut pers_replica = Replica::new(device_id, personal_id);
+        pers_replica
+            .commit_accepted(&pers_genesis, &pers_keys)
+            .map_err(internal)?;
+        let device = Arc::new(na.device);
+        api.login_device(&invite.server_id, &device)
+            .await
+            .map_err(sync_err)?;
+        let sealed_device = self
+            .persist_new(
+                &na.state,
+                &device,
+                personal_id,
+                invite.server_id,
+                &invite.urls,
+                &na.urk,
+                &na.ask,
+            )
+            .await?;
+        let kit = Kit {
+            urls: invite.urls.clone(),
+            server_id: invite.server_id,
+            account_id,
+            genesis_hash: *na.state.genesis_hash(),
+            ask: AccountSecretKey::from_bytes(na.ask.expose()),
+        };
+        let view = EmergencyKit {
+            account_id: AccountId::from_bytes(account_id),
+            server_urls: kit.urls.clone(),
+            server_fingerprint: vec![base32_encode(&kit.server_id)],
+            genesis_hash: base32_encode(&kit.genesis_hash),
+            secret_key: SecretString::from(kit.ask.to_text().as_str()),
+            link: SecretString::from(kit_link(&kit)),
+            created_at: now,
+        };
+        let mut g = self.lock_inner();
+        if g.account.is_some() {
+            return Err(ClientError::AccountExists);
+        }
+        g.account = Some(AccountState {
+            api,
+            urls: invite.urls,
+            server_id: invite.server_id,
+            device_id,
+            device: Some(device),
+            sealed_device,
+            chain: na.state,
+            ask: na.ask,
+            pw_envelope: na.pw_envelope,
+            key_envelope: na.key_envelope,
+            personal_vault_id: personal_id,
+            vaults: Some(Vaults {
+                urk: na.urk,
+                account: acct_replica,
+                account_keys: acct_keys,
+                personal: pers_replica,
+                personal_keys: pers_keys,
+            }),
+            last_sync: Some(now),
+        });
+        Ok(view)
+    }
+
+    async fn kit_login_impl(
+        &self,
+        kit: SecretString,
+        password: SecretString,
+        device: DeviceInfo,
+    ) -> ClientResult<Status> {
+        if self.lock_inner().account.is_some() {
+            return Err(ClientError::AccountExists);
+        }
+        let kit = parse_kit(kit.expose())?;
+        let api = Arc::new(Api::new(&kit.urls[0], self.http.clone()));
+        Self::check_server(&api, &kit.server_id).await?;
+        // Chain from the kit's Genesis hash.
+        let boot = api
+            .bootstrap(&kit.account_id, None)
+            .await
+            .map_err(sync_err)?;
+        let untrusted = |_| ClientError::ServerUntrusted {
+            reason: UntrustedReason::GenesisMismatch,
+        };
+        let (mut chain, _) = ChainState::verify_bootstrap(&boot, &kit.genesis_hash, &Composite)
+            .map_err(untrusted)?;
+        let mut pw_env = boot.pw_envelope.clone();
+        let mut key_env = boot.key_envelope.clone();
+        while chain.head_seq() < boot.head_seq {
+            let next = api
+                .bootstrap(&kit.account_id, Some(chain.head_seq()))
+                .await
+                .map_err(sync_err)?;
+            if next.chain.is_empty() {
+                return Err(ClientError::ServerUntrusted {
+                    reason: UntrustedReason::ChainGap,
+                });
+            }
+            chain = chain.extend(&next.chain, &Composite).map_err(untrusted)?;
+            pw_env = next.pw_envelope;
+            key_env = next.key_envelope;
+        }
+        let pa_kit = pr_account::EmergencyKit {
+            server_urls: kit.urls.clone(),
+            server_id: kit.server_id,
+            account_id: kit.account_id,
+            genesis_hash: kit.genesis_hash,
+            ask: AccountSecretKey::from_bytes(kit.ask.expose()),
+        };
+        let pw = Password::from_nfkc(password.expose().to_owned());
+        let (keys, k_auth) = pr_account::kit_login(&pa_kit, &chain, &pw_env, &key_env, &pw)
+            .map_err(|e| match e {
+                pr_account::AccountError::Decrypt => ClientError::WrongPassword { attempts: 1 },
+                other => internal(other),
+            })?;
+        api.login_emergency_kit(&kit.account_id, k_auth.as_bytes())
+            .await
+            .map_err(sync_err)?;
+        let dk = DeviceKeys::generate().map_err(internal)?;
+        let cert = dk
+            .cert(&device.name, platform_name(device.platform))
+            .map_err(|_| ClientError::invalid("device", InvalidReason::OutOfRange))?;
+        let (entry, chain) = pr_account::device_add_recovery(
+            &chain,
+            &keys.identity_sig,
+            cert,
+            now_secs(),
+            &Composite,
+        )
+        .map_err(internal)?;
+        api.chain_append(entry).await.map_err(sync_err)?;
+        api.clear_token();
+        let device = Arc::new(dk);
+        api.login_device(&kit.server_id, &device)
+            .await
+            .map_err(sync_err)?;
+        let sealed_device = self
+            .persist_new(
+                &chain,
+                &device,
+                [0; 16],
+                kit.server_id,
+                &kit.urls,
+                &keys.urk,
+                &keys.ask,
+            )
+            .await?;
+        {
+            let mut g = self.lock_inner();
+            if g.account.is_some() {
+                return Err(ClientError::AccountExists);
+            }
+            g.account = Some(AccountState {
+                api,
+                urls: kit.urls,
+                server_id: kit.server_id,
+                device_id: device.device_id,
+                device: Some(device),
+                sealed_device,
+                chain,
+                ask: keys.ask,
+                pw_envelope: pw_env,
+                key_envelope: key_env,
+                personal_vault_id: [0; 16],
+                vaults: None,
+                last_sync: None,
+            });
+        }
+        self.open_vaults(keys.urk).await?;
+        Ok(self.status_now())
+    }
+
+    async fn unlock_impl(&self, password: SecretString) -> ClientResult<Status> {
+        let urk = self.with_account(|a| {
+            if a.vaults.is_some() {
+                return Ok(None);
+            }
+            let pw = Password::from_nfkc(password.expose().to_owned());
+            let u = pr_account::open_pw_envelope(&a.chain, &a.pw_envelope, &pw, &a.ask).map_err(
+                |e| match e {
+                    pr_account::AccountError::Decrypt => ClientError::WrongPassword { attempts: 1 },
+                    other => internal(other),
+                },
+            )?;
+            if a.device.is_none() {
+                let sealed = a
+                    .sealed_device
+                    .as_ref()
+                    .ok_or_else(|| internal("device keys missing"))?;
+                let dk = persist::open_device(a.chain.account_id(), &u.urk, sealed)?;
+                a.device = Some(Arc::new(dk));
+            }
+            Ok(Some(u.urk))
+        })?;
+        if let Some(urk) = urk {
+            self.open_vaults(urk).await?;
+        }
+        Ok(self.status_now())
+    }
+
+    async fn lock_impl(&self) -> ClientResult<Status> {
+        let has_pending = self
+            .with_vaults(|v, _| Ok(v.personal.pending_count() + v.account.pending_count() > 0))
+            .unwrap_or(false);
+        if has_pending {
+            // Best effort: without persistence the outbox would be lost.
+            let _ = self.sync_impl().await;
+        }
+        let api = {
+            let mut g = self.lock_inner();
+            match g.account.as_mut() {
+                None => return Err(ClientError::NoAccount),
+                Some(a) => {
+                    a.vaults = None;
+                    if a.sealed_device.is_some() {
+                        // Persisted sealed: drop the keys until the next unlock.
+                        a.device = None;
+                    }
+                    a.api.clone()
+                }
+            }
+        };
+        let _ = api.logout().await;
+        Ok(self.status_now())
+    }
+
+    /// Syncs; a session the server dropped is replaced once by logging in
+    /// again (`spec/api.md` §1.6), not reported.
+    async fn sync_impl(&self) -> ClientResult<SyncReport> {
+        let r = self.sync_retry().await;
+        let mut g = self.lock_inner();
+        match &r {
+            Ok(_) => {
+                g.connection = Connection::Online;
+                g.trust = TrustState::Ok;
+            }
+            Err(ClientError::Offline | ClientError::Connection { .. }) => {
+                g.connection = Connection::Offline;
+            }
+            Err(ClientError::ServerUntrusted { reason }) => {
+                g.trust = TrustState::ServerUntrusted { reason: *reason };
+            }
+            Err(_) => {}
+        }
+        r
+    }
+
+    async fn sync_retry(&self) -> ClientResult<SyncReport> {
+        match self.sync_once().await {
+            Err(ClientError::SessionExpired) => {
+                if let Ok(api) = self.with_account(|a| Ok(a.api.clone())) {
+                    api.clear_token();
+                }
+                self.sync_once().await
+            }
+            r => r,
+        }
+    }
+
+    async fn sync_once(&self) -> ClientResult<SyncReport> {
+        let (api, server_id, device, chain) = self.with_account(|a| {
+            if a.vaults.is_none() {
+                return Err(ClientError::Locked);
+            }
+            let dev = a.device.clone().ok_or(ClientError::Locked)?;
+            Ok((a.api.clone(), a.server_id, dev, a.chain.clone()))
+        })?;
+        if !api.has_token() {
+            api.login_device(&server_id, &device)
+                .await
+                .map_err(sync_err)?;
+        }
+        let chain = match pr_sync::refresh_chain(&api, &chain).await {
+            Err(SyncError::Api { status: 401, .. }) => {
+                api.clear_token();
+                api.login_device(&server_id, &device)
+                    .await
+                    .map_err(sync_err)?;
+                pr_sync::refresh_chain(&api, &chain)
+                    .await
+                    .map_err(sync_err)?
+            }
+            r => r.map_err(sync_err)?,
+        };
+        let saved = self.with_account(|a| {
+            a.chain = chain;
+            let head = a.chain.head();
+            Ok(persist::Saved {
+                account_id: *a.chain.account_id(),
+                device_id: a.device_id,
+                personal_vault_id: a.personal_vault_id,
+                server_id: a.server_id,
+                genesis_hash: *a.chain.genesis_hash(),
+                head_seq: head.seq,
+                head_hash: head.entry_hash,
+                urls: a.urls.clone(),
+            })
+        })?;
+        if let Some(storage) = &self.storage {
+            // The pinned chain head only moves forward (rollback check at load).
+            storage.save_meta(&saved).await?;
+        }
+        let mut pulled = self.pull_vault(false).await?;
+        let pid = self.with_account(|a| Ok(a.personal_vault_id))?;
+        self.with_vaults(|v, _| Self::load_personal_keys(v, &pid))?;
+        pulled += self.pull_vault(true).await?;
+        let mut pushed = self.push_vault(false).await?;
+        pushed += self.push_vault(true).await?;
+        self.with_account(|a| {
+            a.last_sync = Some(now_secs());
+            Ok(())
+        })?;
+        Ok(SyncReport {
+            pulled,
+            pushed,
+            new_conflicts: 0,
+        })
+    }
+}
+
+impl Client for RealClient {
+    fn status(&self) -> Status {
+        self.status_now()
+    }
+
+    fn events(&self) -> Box<dyn EventStream> {
+        Box::new(NoEvents)
+    }
+
+    fn unlock_with_password(&self, password: SecretString) -> ApiFuture<'_, Status> {
+        Box::pin(self.unlock_impl(password))
+    }
+
+    fn unlock_with_pin(&self, _pin: SecretString) -> ApiFuture<'_, Status> {
+        unsup("pin-unlock")
+    }
+
+    fn unlock_with_platform_key(&self, _assertion: PlatformKeyAssertion) -> ApiFuture<'_, Status> {
+        unsup("platform-key-unlock")
+    }
+
+    fn lock(&self) -> ApiFuture<'_, Status> {
+        Box::pin(self.lock_impl())
+    }
+
+    fn sigil(&self, kind: SigilKind, key: &str, size: u32) -> ClientResult<String> {
+        items::render_sigil(kind, key, size)
+    }
+
+    fn home_seal(&self, size: u32, dark: bool) -> ClientResult<String> {
+        let seed = self.with_account(|a| Ok(*a.chain.genesis_hash()))?;
+        if !(8..=2048).contains(&size) {
+            return Err(ClientError::invalid("size", InvalidReason::OutOfRange));
+        }
+        let theme = if dark {
+            pr_sigil::Theme::Night
+        } else {
+            pr_sigil::Theme::Paper
+        };
+        Ok(pr_sigil::HomeSeal::from_seed(&seed).to_svg(size, theme))
+    }
+
+    fn onboarding(&self) -> &dyn Onboarding {
+        self
+    }
+    fn account(&self) -> &dyn crate::Account {
+        self
+    }
+    fn vault(&self) -> &dyn crate::Vault {
+        self
+    }
+    fn autofill(&self) -> &dyn crate::Autofill {
+        self
+    }
+    fn pending_save(&self) -> &dyn PendingSaves {
+        self
+    }
+    fn passkeys(&self) -> &dyn Passkeys {
+        self
+    }
+    fn totp(&self) -> &dyn Totp {
+        self
+    }
+    fn sync(&self) -> &dyn SyncApi {
+        self
+    }
+    fn devices(&self) -> &dyn Devices {
+        self
+    }
+    fn sharing(&self) -> &dyn Sharing {
+        self
+    }
+    fn transfer(&self) -> &dyn Transfer {
+        self
+    }
+    fn generator(&self) -> &dyn Generator {
+        self
+    }
+    fn diagnostics(&self) -> &dyn Diagnostics {
+        self
+    }
+    fn health(&self) -> &dyn Health {
+        self
+    }
+    fn conflicts(&self) -> &dyn Conflicts {
+        self
+    }
+    fn templates(&self) -> &dyn Templates {
+        self
+    }
+    fn settings(&self) -> &dyn SettingsApi {
+        self
+    }
+}
+
+impl Onboarding for RealClient {
+    fn inspect_invite(&self, link: &str) -> ApiFuture<'_, InviteInfo> {
+        let r = parse_invite(link).map(|i| InviteInfo {
+            server_urls: i.urls,
+            fingerprint: vec![base32_encode(&i.server_id)],
+        });
+        Box::pin(async move { r })
+    }
+
+    fn create_account(
+        &self,
+        link: &str,
+        password: SecretString,
+        device: DeviceInfo,
+    ) -> ApiFuture<'_, EmergencyKit> {
+        Box::pin(self.create_account_impl(link.to_owned(), password, device))
+    }
+
+    fn confirm_kit_stored(&self) -> ApiFuture<'_, ()> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn pair_as_new_device(
+        &self,
+        _link: SecretString,
+        _device: DeviceInfo,
+    ) -> ApiFuture<'_, PairingSession> {
+        unsup("pairing")
+    }
+
+    fn confirm_pairing(&self, _id: PairingId, _matches: bool) -> ApiFuture<'_, Status> {
+        unsup("pairing")
+    }
+
+    fn login_with_emergency_kit(
+        &self,
+        kit: SecretString,
+        password: SecretString,
+        device: DeviceInfo,
+    ) -> ApiFuture<'_, Status> {
+        Box::pin(self.kit_login_impl(kit, password, device))
+    }
+
+    fn login_with_recovery_code(
+        &self,
+        _new_device: Option<NewDevice>,
+        _code: SecretString,
+        _new_password: SecretString,
+    ) -> ApiFuture<'_, Status> {
+        unsup("recovery-code")
+    }
+}
+
+impl SyncApi for RealClient {
+    fn now(&self) -> ApiFuture<'_, SyncReport> {
+        Box::pin(self.sync_impl())
+    }
+
+    fn state(&self) -> ApiFuture<'_, SyncState> {
+        let status = self.status_now();
+        let last_ok = self.with_account(|a| Ok(a.last_sync)).ok().flatten();
+        Box::pin(async move {
+            Ok(SyncState {
+                last_ok,
+                pending_writes: status.pending_writes,
+                conflicts: 0,
+                server_identity_ok: true,
+                status,
+            })
+        })
+    }
+
+    fn reanchor_preview(&self) -> ApiFuture<'_, ReanchorPreview> {
+        unsup("reanchor")
+    }
+
+    fn reanchor(&self, _password: SecretString) -> ApiFuture<'_, ReanchorOutcome> {
+        unsup("reanchor")
+    }
+}
