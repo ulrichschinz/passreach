@@ -42,7 +42,9 @@ must not.
 ## Consequences
 - Backups are safe to copy off the machine; the key file must be kept
   separately (lose it and no backup opens).
-- Not tested yet: a full client sync against a restored server (the test
-  checks identical server_id, seed and state rows, and that the restored
-  server starts and signs with the same identity); the systemd units were
-  not run (written on macOS).
+- Tests: `crates/pr-server/tests/backup.rs` (backup while running, wrong
+  key, damaged file, identical server_id/seed/state rows, no overwrite,
+  restored server starts with the same identity) and
+  `crates/pr-server/tests/backup_sync.sh` (the CLI unlocks, reads, adds and
+  syncs against the restored server). The systemd units passed
+  `systemd-analyze verify` (systemd 262) but were not run on a host.
