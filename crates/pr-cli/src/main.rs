@@ -64,10 +64,14 @@ Items
   totp <item>                     show the current one-time code and seconds left
   copy <item> [--field LABEL]     copy the password (or a field); cleared after 30 s
   add <name> [--url U]… [--username U] [--generate [generator options]]
-             [--tag T]… [--notes N] [--favorite]
-                                  add a login; asks for the password, empty = generate
+             [--tag T]… [--notes N] [--favorite] [--totp] [--reprompt]
+                                  add a login; asks for the password, empty = generate;
+                                  --totp asks for the one-time code secret or otpauth:// link
+  add <name> --note --notes TEXT [--tag T]…
+                                  add a secure note
   edit <item> [--name N] [--url U]… [--username U] [--password|--generate]
-              [--tag T]… [--notes N] [--favorite|--no-favorite]
+              [--tag T]… [--notes N] [--favorite|--no-favorite] [--totp]
+              [--reprompt|--no-reprompt]
   rm <item> [--forever [--yes]]   move to the trash (or delete for good)
   restore <item>                  bring an item back from the trash
   empty-trash [--yes]             delete everything in the trash for good

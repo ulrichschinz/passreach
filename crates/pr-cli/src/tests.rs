@@ -489,3 +489,20 @@ fn l02_conflicts_log_recovery_doctor() {
     let e = run(&fake, "conflicts resolve x").unwrap_err();
     assert_eq!(crate::extra::exit_code(&e), 2, "{e}");
 }
+
+#[test]
+fn l02_secure_note_and_reprompt() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    let out = run(
+        &fake,
+        "add L02 Note --note --notes \"door code 1234\" --tag home",
+    )
+    .unwrap();
+    assert!(out.contains("Added \"L02 Note\""), "{out}");
+    let got: serde_json::Value =
+        serde_json::from_str(&run(&fake, "get L02 Note --json").unwrap()).unwrap();
+    assert_eq!(got["type"], "note", "{got}");
+    assert_eq!(got["notes"], "door code 1234");
+    assert!(run(&fake, "add Bad --note --username x").is_err());
+    run(&fake, "edit L02 Note --reprompt").unwrap();
+}

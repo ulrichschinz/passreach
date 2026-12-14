@@ -1055,28 +1055,51 @@ fn new_password(ctx: &Ctx<'_>, args: &Args) -> R<(SecretString, bool)> {
 /// `add <name> [--url U] [--username U] [--generate [--length N]] [--tag T]… [--notes N]`
 pub fn add(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     args.allow(
-        &with(&["generate", "favorite"], GEN_FLAGS),
+        &with(
+            &["generate", "favorite", "note", "totp", "reprompt"],
+            GEN_FLAGS,
+        ),
         &with(&["url", "username", "tag", "notes"], GEN_VALUES),
     )?;
     let name = args.rest().ok_or(
-        "usage: passreach add <name> [--url U] [--username U] [--generate] [--tag T] [--notes N]",
+        "usage: passreach add <name> [--note] [--url U] [--username U] [--generate] [--totp] [--tag T] [--notes N]",
     )?;
     ensure_unlocked(ctx)?;
+    let note = args.flag("note");
+    if note && (args.value("username").is_some() || args.flag("generate") || args.flag("totp")) {
+        return Err("usage: a --note has no username, password or one-time code".to_owned());
+    }
     let mut fields = Vec::new();
     if let Some(u) = args.value("username") {
         fields.push(FieldDraft::new(FieldKind::Username, "Username", u));
     }
-    let (pw, generated) = new_password(ctx, args)?;
-    fields.push(FieldDraft {
-        field_id: None,
-        kind: FieldKind::Password,
-        label: "Password".to_owned(),
-        section: None,
-        sensitive: true,
-        value: FieldInput::Set(pw),
-    });
+    let generated = if note {
+        false
+    } else {
+        let (pw, generated) = new_password(ctx, args)?;
+        fields.push(FieldDraft {
+            field_id: None,
+            kind: FieldKind::Password,
+            label: "Password".to_owned(),
+            section: None,
+            sensitive: true,
+            value: FieldInput::Set(pw),
+        });
+        generated
+    };
+    if args.flag("totp") {
+        fields.push(FieldDraft {
+            field_id: None,
+            kind: FieldKind::Totp,
+            label: "One-time code".to_owned(),
+            section: None,
+            sensitive: true,
+            value: FieldInput::Set(totp_secret()?),
+        });
+    }
     let draft = ItemDraft {
-        template: "login".to_owned(),
+        reprompt: args.flag("reprompt"),
+        template: if note { "note" } else { "login" }.to_owned(),
         name,
         fields,
         uris: args
@@ -1107,6 +1130,16 @@ pub fn add(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
         );
     }
     Ok(())
+}
+
+/// Asks for a one-time code secret (base32) or an `otpauth://` link,
+/// hidden like a password so it stays out of the shell history.
+fn totp_secret() -> R<SecretString> {
+    let s = password("One-time code secret or otpauth:// link: ")?;
+    if s.expose().trim().is_empty() {
+        return Err("cancelled: no one-time code secret given".to_owned());
+    }
+    Ok(SecretString::from(s.expose().trim()))
 }
 
 /// `import --bitwarden <file> | --csv <file> [--map spec] | --keepass <file>
@@ -1319,7 +1352,15 @@ fn set_field(draft: &mut ItemDraft, kind: FieldKind, label: &str, value: SecretS
 pub fn edit(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     args.allow(
         &with(
-            &["password", "generate", "favorite", "no-favorite"],
+            &[
+                "password",
+                "generate",
+                "favorite",
+                "no-favorite",
+                "totp",
+                "reprompt",
+                "no-reprompt",
+            ],
             GEN_FLAGS,
         ),
         &with(&["name", "url", "username", "tag", "notes"], GEN_VALUES),
@@ -1371,6 +1412,14 @@ pub fn edit(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     }
     if args.flag("favorite") || args.flag("no-favorite") {
         draft.favorite = args.flag("favorite");
+        changed = true;
+    }
+    if args.flag("reprompt") || args.flag("no-reprompt") {
+        draft.reprompt = args.flag("reprompt");
+        changed = true;
+    }
+    if args.flag("totp") {
+        set_field(&mut draft, FieldKind::Totp, "One-time code", totp_secret()?);
         changed = true;
     }
     if !changed {

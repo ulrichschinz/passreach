@@ -75,10 +75,14 @@ Items
   totp <item>                     show the current one-time code and seconds left
   copy <item> [--field LABEL]     copy the password (or a field); cleared after 30 s
   add <name> [--url U]… [--username U] [--generate [generator options]]
-             [--tag T]… [--notes N] [--favorite]
-                                  add a login; asks for the password, empty = generate
+             [--tag T]… [--notes N] [--favorite] [--totp] [--reprompt]
+                                  add a login; asks for the password, empty = generate;
+                                  --totp asks for the one-time code secret or otpauth:// link
+  add <name> --note --notes TEXT [--tag T]…
+                                  add a secure note
   edit <item> [--name N] [--url U]… [--username U] [--password|--generate]
-              [--tag T]… [--notes N] [--favorite|--no-favorite]
+              [--tag T]… [--notes N] [--favorite|--no-favorite] [--totp]
+              [--reprompt|--no-reprompt]
   rm <item> [--forever [--yes]]   move to the trash (or delete for good)
   restore <item>                  bring an item back from the trash
   empty-trash [--yes]             delete everything in the trash for good
@@ -381,9 +385,9 @@ mostly useful in the shell, or to check the connection.
 
 ## Item commands
 
-The alpha CLI creates **logins** (name, username, password, addresses, tags,
-notes, favourite). Other item types and attachments are planned; one-time
-codes of imported items work (`totp`, `get`).
+The CLI creates **logins** (name, username, password, addresses, tags,
+notes, favourite, one-time code) and **secure notes** (`add --note`).
+Attachments are handled with `attach`; other item types come from imports.
 
 ### ls (alias: list)
 
@@ -508,6 +512,17 @@ A password was generated; `passreach copy 68a24458` copies it.
 | `--notes TEXT` | Notes. |
 | `--favorite` | Mark as favourite. |
 
+Further options of `add`:
+
+- `--note` creates a secure note instead of a login: no username, password or
+  one-time code; the text comes from `--notes`, for example
+  `passreach add Door --note --notes "code 1234"`.
+- `--totp` asks (hidden, so it stays out of the shell history) for a one-time
+  code secret in base32 or an `otpauth://` link and stores it as a one-time
+  code field; `passreach totp <item>` then shows the code.
+- `--reprompt` makes the item ask for the master password again before a
+  secret is shown or copied.
+
 ### edit
 
 ```
@@ -531,6 +546,9 @@ Updated "Bank".
 ```
 
 Without any change option it fails with `nothing to change; see `passreach help``.
+
+`edit` also takes `--totp` (asks for a new one-time code secret, hidden) and
+`--reprompt` or `--no-reprompt`.
 
 ### rm (aliases: remove, delete)
 

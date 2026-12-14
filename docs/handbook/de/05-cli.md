@@ -78,10 +78,14 @@ Items
   totp <item>                     show the current one-time code and seconds left
   copy <item> [--field LABEL]     copy the password (or a field); cleared after 30 s
   add <name> [--url U]… [--username U] [--generate [generator options]]
-             [--tag T]… [--notes N] [--favorite]
-                                  add a login; asks for the password, empty = generate
+             [--tag T]… [--notes N] [--favorite] [--totp] [--reprompt]
+                                  add a login; asks for the password, empty = generate;
+                                  --totp asks for the one-time code secret or otpauth:// link
+  add <name> --note --notes TEXT [--tag T]…
+                                  add a secure note
   edit <item> [--name N] [--url U]… [--username U] [--password|--generate]
-              [--tag T]… [--notes N] [--favorite|--no-favorite]
+              [--tag T]… [--notes N] [--favorite|--no-favorite] [--totp]
+              [--reprompt|--no-reprompt]
   rm <item> [--forever [--yes]]   move to the trash (or delete for good)
   restore <item>                  bring an item back from the trash
   empty-trash [--yes]             delete everything in the trash for good
@@ -409,9 +413,9 @@ in der Shell nützlich oder um die Verbindung zu prüfen.
 
 ## Befehle für Einträge
 
-Die Alpha-CLI legt **Logins** an (Name, Benutzername, Passwort, Adressen,
-Tags, Notizen, Favorit). Andere Arten von Einträgen und Anhänge sind geplant;
-Einmal-Codes importierter Einträge funktionieren (`totp`, `get`).
+Die CLI legt **Logins** an (Name, Benutzername, Passwort, Adressen, Tags,
+Notizen, Favorit, Einmal-Code) und **sichere Notizen** (`add --note`).
+Anhänge verwaltet `attach`; andere Arten von Einträgen kommen aus Importen.
 
 ### ls (Alias: list)
 
@@ -541,6 +545,17 @@ A password was generated; `passreach copy 68a24458` copies it.
 | `--notes TEXT` | Notizen. |
 | `--favorite` | Als Favorit markieren. |
 
+Weitere Optionen von `add`:
+
+- `--note` legt statt eines Logins eine sichere Notiz an: ohne Benutzername,
+  Passwort oder Einmal-Code; der Text kommt aus `--notes`, zum Beispiel
+  `passreach add Tür --note --notes "Code 1234"`.
+- `--totp` fragt (verdeckt, damit es nicht im Verlauf der Shell landet) nach
+  einem Einmal-Code-Geheimnis in Base32 oder einem `otpauth://`-Link und
+  speichert es als Einmal-Code-Feld; `passreach totp <item>` zeigt dann den Code.
+- `--reprompt` lässt den Eintrag vor dem Zeigen oder Kopieren eines
+  Geheimnisses noch einmal nach dem Master-Passwort fragen.
+
 ### edit
 
 ```
@@ -565,6 +580,9 @@ Updated "Bank".
 
 Ohne Option zum Ändern scheitert der Befehl mit
 `nothing to change; see `passreach help``.
+
+`edit` nimmt außerdem `--totp` (fragt verdeckt nach einem neuen
+Einmal-Code-Geheimnis) und `--reprompt` oder `--no-reprompt`.
 
 ### rm (Aliase: remove, delete)
 
