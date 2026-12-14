@@ -106,8 +106,8 @@ unsigned `503`s and closed connections count nowhere; R7 the invitation is check
 request rules; R8 exact, case-sensitive `Content-Type`; R9 chunk order `NotFound`,
 `Forbidden`, `AlreadySet`, index, length; **target host on `/v1/*`, per HTTP version:
 HTTP/1.1 needs exactly one `Host` field (RFC 9112 §3.2; an absolute-form target's
-authority replaces it, §3.2.2); HTTP/2 needs `:authority`, and a `Host` that is present
-must equal it (RFC 9113 §8.3.1); `400` otherwise**, at §1.7 step 3. All in `spec/api.md`.
+authority replaces it, §3.2.2); HTTP/2 takes `:authority`, or without it exactly one `Host`, and a `Host` that is present
+must equal `:authority` (RFC 9113 §8.3.1); `400` otherwise**, at §1.7 step 3. All in `spec/api.md`.
 
 ### 7. SCR-05 — passkey PRF unlock (F-03i): deliberately not applied
 Owner decision pending; coordinator recommendation: drop PRF unlock from Wave A.
@@ -177,13 +177,13 @@ format 23, rule 102).
 | E-02 / E-03 / E-05 / E-06 | SCR-04 rules 1–8 (defaults pending the owner); no in-page save hint. |
 | S-xx (server) | Everything in ADR 0127; confirm endpoint; page and item limits. |
 | I-01 | Text for `EmergencyKitShown`; drop `pair-rejected-late` when C-07 drops the path; texts for "the other device rejected" and "someone else used this link". |
-| T-01 / T-03 / T-04 | Pairing decision cases (forged or withheld confirmation fails closed; `AlreadySet` on the new device's confirm aborts); the HTTP/2 half of the target-host rule against `passreachd` (`:authority` without `Host` accepted, a differing `Host` refused); SCR-04 T-04 cases and T-03 pages (`spikes/f03h/RESULTS.md`). |
+| T-01 / T-03 / T-04 | Pairing decision cases (forged or withheld confirmation fails closed; `AlreadySet` on the new device's confirm aborts); the HTTP/2 half of the target-host rule against `passreachd` (`:authority` without `Host` accepted, one `Host` without `:authority` accepted, a differing `Host` refused); SCR-04 T-04 cases and T-03 pages (`spikes/f03h/RESULTS.md`). |
 
 ## Critique round 1 (2026-12-14)
 | Finding | Done |
 |---|---|
 | M1 recovery text vs API and rule 4 | `protocol.md` §4.4, ADR 0125: the kept id writes only the `pw_envelope_hash` entry of the password change; the old id is revoked only if still active. |
-| M2 Host rule vs HTTP/2 | `api.md` §1.1, ADR 0127, §6 above: per version; HTTP/1.1 exactly one `Host` (absolute-form authority replaces it), HTTP/2 `:authority` required and a present `Host` must equal it. |
+| M2 Host rule vs HTTP/2 | `api.md` §1.1, ADR 0127, §6 above: per version; HTTP/1.1 exactly one `Host` (absolute-form authority replaces it), HTTP/2 `:authority` required and a present `Host` must equal it (amended in round 2, m3). |
 | m1 contract-test changes | F-04, F-05 and T-01 rows of the work table name them. |
 | m2 recovery-code contract text | F-04 row: the `login_with_recovery_code` doc changes for the kept-id path. |
 | m3 `AlreadySet` on confirm | `protocol.md` §9.1, ADR 0124: abort and tell the user to cancel on the existing device. |
@@ -192,8 +192,16 @@ format 23, rule 102).
 | m6 one rule per vector | `validate.py` enforces it (`also_breaks`); see ADR 0128 item 4 and "Changed vectors". |
 | m7 lock-out reset | `api.md` §1.6: a request during a lock-out counts as over the limit for the 15-minute reset, as the mock does. |
 
+## Critique round 2 (2026-12-14)
+| Finding | Done |
+|---|---|
+| m1 one-rule check stops early | `validate.py`: the rule checks finish after a failed `need()` (a check that needs data an earlier failure ruled out, such as the payload of an entry of the wrong type, is skipped; fixed in `rule_chain_history`, `rule_create_account`, `rule_rekey`, `rule_snapshot`); a check run that still ends in an exception now fails the vector as `rule-check-incomplete`. The five vectors named in the finding now run all checks; no further broken rule turned up. ADR 0128 item 4, `protocol.md` §5.3. |
+| m2 `also_breaks` undocumented | `tools/vectors/README.md` documents `rule_id` and `also_breaks`: an owning package passes a rule vector if the implementation rejects it at the rule stage and reports `rule_id` or any rule of `also_breaks` (the spec fixes no check order). ADR 0128 item 4, `protocol.md` §5.3. |
+| m3 HTTP/2 without `:authority` | `api.md` §1.1, ADR 0127: accepted with exactly one `Host` (RFC 9113 §8.3.1); neither → `400`. Same security (still exactly one host), no refusal behind proxies that keep `Host`. The F-05 mock speaks only HTTP/1.1; the T-01 case list names the new case. |
+| m4 ADR 0301 pointer | ADR 0301 item 6 now also names `spec/threat-model.md` §7 item 19. |
+
 ## Gates
-Run on the branch head after the rebase onto main `6132b0f3` and the round-1 fixes (2026-12-14, `PR_EXT_PORT=4501`):
+Run on the branch head on main `6132b0f3` after the round-2 fixes (2026-12-14, `PR_EXT_PORT=4501`; the round-1 run gave the same results):
 - `spec/tools/validate.py`: passed (136 structures, 221 valid, 1065 invalid);
   `spec/tools/check_labels.py`: passed (35 labels). `validate.py` now also checks that each
   rule vector breaks only its rule (plus declared `also_breaks`).
