@@ -13,7 +13,6 @@
 
 use alloc::collections::BTreeMap;
 use pr_crypto::{SymmetricKey, aead_open_bounded, aead_seal_bounded, pad, unpad};
-use pr_format::limits::MAX_ITEM_BODY_BYTES;
 use pr_format::{
     Id16, ItemBody, Record, RecordBodyAad, RecordKeyAad, RecordKind, SealedBody, SealedKey, Wire,
 };
@@ -137,12 +136,14 @@ pub fn seal_record(
     }
     let kind = content.kind();
     let plaintext = match content {
+        // `ItemBody::encode` refuses bodies above 256 KiB (its `MAX_BYTES`).
         RecordContent::Item(body) => {
-            let bytes = zeroize::Zeroizing::new(body.encode()?);
-            if bytes.len() > MAX_ITEM_BODY_BYTES {
-                return Err(BuildError::ItemTooLarge);
-            }
-            bytes
+            zeroize::Zeroizing::new(body.encode().map_err(|e| match e {
+                pr_format::EncodeError::Invalid(pr_format::DecodeError::TooLarge) => {
+                    BuildError::ItemTooLarge
+                }
+                other => BuildError::from(other),
+            })?)
         }
         RecordContent::Tombstone => zeroize::Zeroizing::new(alloc::vec::Vec::new()),
     };
@@ -255,9 +256,6 @@ pub fn open_record(keys: &impl VaultKeys, record: &Record) -> Result<RecordConte
     )
     .map_err(|_| OpenError::Damaged(Damage::Body))?;
     let plaintext = unpad(padded.expose()).map_err(|_| OpenError::Damaged(Damage::Padding))?;
-    if plaintext.len() > MAX_ITEM_BODY_BYTES {
-        return Err(OpenError::Damaged(Damage::Content));
-    }
     ItemBody::decode(plaintext.expose())
         .map(|b| RecordContent::Item(alloc::boxed::Box::new(b)))
         .map_err(|_| OpenError::Damaged(Damage::Content))
