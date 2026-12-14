@@ -142,8 +142,8 @@ Anmeldeformular nach der Berechtigung für den Server. `just ext-build` (ohne
   (Schein-Signatur) funktioniert mit dem echten Client nicht mehr; nutze `passreachd`.
 - Die Erweiterung füllt kein Login-Formular, das an eine andere Website oder an
   `http://` sendet (ADR 0692); eine Bestätigung dafür gibt es noch nicht.
-- Nur HTTP auf localhost, kein TLS. WASM: Argon2id läuft im Haupt-Modul
-  (`dev-inproc-kdf`, Abweichung von ADR 0544).
+- Nur HTTP auf localhost, kein TLS. WASM: Argon2id läuft je Ableitung in einer
+  eigenen, verworfenen Instanz (ADR 0544, 0696).
 - Das Master-Passwort wird nicht NFKC-normalisiert (Nicht-ASCII-Passwörter meiden).
 - Nicht vorhanden: PIN/Passkey-Entsperren, Geräte-Pairing, TOTP, Anhänge, Teilen,
   Export (Import nur aus Bitwarden: `passreach import --bitwarden <datei>`),

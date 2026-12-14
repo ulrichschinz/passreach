@@ -146,7 +146,7 @@ Abschnitt „Alpha sprint“).
 | Der **Signaturschlüssel** des Servers liegt unverschlüsselt in `passreachd.sqlite3` (Rechte 0600), außer `passreachd` läuft mit Seed-Schlüssel ([Kapitel 3](03-server.md#der-seed-schlüssel), ADR 0694). | Wer das Datenverzeichnis des Servers oder eine Sicherung kopiert, kann sich als der Server ausgeben. |
 | Repliken der Tresore werden **nicht gespeichert**; die Erweiterung hält das Konto nur im Arbeitsspeicher. | Kein Offline-Betrieb; nicht synchronisierte Änderungen gehen verloren; jeder Neustart des Browsers bedeutet eine neue Anmeldung und einen neuen Geräteeintrag. |
 | Der Agent der CLI-Sitzung hält die entsperrten Schlüssel bis 15 min nach dem letzten Befehl im Speicher. | Schadsoftware unter deinem Benutzer kann den Agenten fragen, solange er läuft; beende ihn mit `passreach lock`. |
-| In der Erweiterung läuft Argon2id im WebAssembly-Hauptmodul (`dev-inproc-kdf`), abweichend von ADR 0544. | Die Schlüsselableitung ist weniger abgeschottet als vorgesehen. |
+| In der Erweiterung läuft Argon2id in einer eigenen WebAssembly-Instanz, die nach jeder Ableitung gelöscht und verworfen wird (ADR 0544, 0696). Das Passwort selbst läuft durch JavaScript-Zeichenketten, die sich nicht löschen lassen. | Kopien des Master-Passworts können bis zur Speicherbereinigung im Browser-Speicher bleiben. |
 | Das Master-Passwort wird nicht nach NFKC normalisiert. | Passwörter mit Nicht-ASCII-Zeichen passen auf anderen Systemen vielleicht nicht. |
 | Die Erweiterung leert die Zwischenablage nicht. | Kopierte Geheimnisse bleiben in der Zwischenablage. |
 | Keine Sicherheitsprüfung, keine Kritikrunden, kein Fuzzing- oder Coverage-Lauf für den Sprint-Code; kein externes Audit. | Unbekannte Fehler sind wahrscheinlich. |

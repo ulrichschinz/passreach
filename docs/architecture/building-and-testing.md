@@ -134,8 +134,8 @@ the release binaries on 2026-12-14 while writing this page.
 PR_DEV_HOSTS=1 just ext-build-alpha
 ```
 
-This builds the real `pr-wasm` package into `target/wasm-pkg-real` (with the
-alpha-only feature `dev-inproc-kdf`) and the extension "PassReach (alpha)" on
+This builds the real `pr-wasm` package into `target/wasm-pkg-real` (feature `real`;
+the Argon2id module `pr-crypto-kdf-wasm` goes to its `kdf/` directory) and the extension "PassReach (alpha)" on
 top of it: Firefox build in `apps/extension/dist`, Chromium build in
 `target/extension-chromium`. `PR_DEV_HOSTS=1` adds `http://127.0.0.1/*` as a
 host permission so the setup page can reach a local server without a
@@ -204,7 +204,7 @@ Recipes with parameters take the next word as their argument.
 | `wasm-fake` | the same with the fake, into `target/wasm-pkg-fake` |
 | `wasm-smoke` | Node smoke test of the bindings against the fake |
 | `wasm-example` | the example page lists the fake vault in headless Chromium |
-| `wasm-real` | alpha: `pr-wasm` with the real client and `dev-inproc-kdf` into `target/wasm-pkg-real` |
+| `wasm-real` | alpha: `pr-wasm` with the real client into `target/wasm-pkg-real`, the KDF module into its `kdf/` |
 | `wasm-real-smoke base server_id` | alpha: Node smoke of `WasmClient.real()` against a running mock |
 | `vectors [targets]` | every registered `pr-vectors` suite natively and as wasm32-wasip1 in Node, Chromium and Firefox with byte-identical reports and a negative control; that every vector file is read by something; the external harnesses of `tools/vectors/external.json` (including `pr-format` against the reference decoder); the hand-off coverage of `tools/vectors/handed-off-rules.json` |
 | `crypto-vectors` | `pr-crypto` known-answer vectors natively, in Node, Chromium and Firefox; the four reports must be identical |

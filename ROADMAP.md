@@ -378,8 +378,8 @@ From [`docs/STATUS.md`](docs/STATUS.md) "Alpha sprint" and
 - **CLI writes still sign in per command.** `passreach unlock` starts a session
   agent (unix only) so read commands need no new sign-in and `passreachd` runs
   with its default rate limits; do not use `--no-rate-limits`.
-- **Argon2id runs in the core WASM instance** (`dev-inproc-kdf`), a deviation from
-  ADR 0544, which requires a separate, discarded instance.
+- **Extension KDF isolation** (ADR 0696): done in Chromium (fresh, discarded
+  KDF instance per derivation); Firefox's dedicated-worker path still unverified.
 - **The Account Secret Key is in the macOS keychain** only on macOS; elsewhere it is
   a 0600 file. The keychain entry is bound to the data-directory path: moving or
   restoring the directory loses the key, so keep the Emergency Kit.

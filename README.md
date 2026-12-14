@@ -226,8 +226,8 @@ fixed before PassReach can hold real data:
   account after a browser restart or reload, and changes that were not synced
   are lost (the CLI syncs automatically after `add`, `edit`, `rm` and `import`).
 - CLI writes still sign in per command; the `unlock` session agent is unix only.
-- The WASM build runs Argon2id in the core instance (`dev-inproc-kdf`), a
-  deviation from ADR 0544, which requires a separate, discarded instance.
+- The extension runs Argon2id in a separate WASM instance per derivation,
+  discarded afterwards (ADR 0544); not yet verified in Firefox.
 - Outside macOS the CLI stores the Account Secret Key as a file with mode 0600
   in `<data-dir>/slots/`.
 - Without `--seed-key` the server's signing seed is stored unencrypted in its

@@ -132,7 +132,7 @@ workspace lints (no `unwrap`/`expect`/`panic` outside tests, ADR 0002).
 |---|---|
 | Purpose | wasm-bindgen bindings of `pr-client` for the extension |
 | Entry points | `WasmClient` (methods named after namespaces, for example `vaultList`, returning Promises of plain objects with generated TypeScript types), `WasmClient.fake` (feature `fake`), `WasmClient.real()` (feature `real`), `WasmEvents`, `parse_origin`, `PassReachError` |
-| Features | `fake`, `real`, `dev-inproc-kdf` (runs Argon2id inside the core instance; deviation from ADR 0304/0544, alpha only) |
+| Features | `fake`, `real` (Argon2id never in this instance: the `kdf` slot callback runs it in a fresh `pr-crypto-kdf-wasm` instance, ADR 0304/0544/0696) |
 | State | **contract/done** for the fake bindings (F-04); real bindings **alpha** |
 | ADRs | 0575, 0576 |
 

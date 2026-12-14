@@ -99,8 +99,8 @@ rule.
   protected only by file permissions 0600.
 - **HTTP on localhost only, no TLS.** The server refuses to listen on
   anything but a loopback address.
-- In the extension, Argon2id runs inside the main WebAssembly module
-  (`dev-inproc-kdf`), a deviation from ADR 0544.
+- In the extension, Argon2id runs in a fresh WebAssembly instance per
+  derivation (ADR 0544); JavaScript copies of the password cannot be wiped.
 - The master password is **not normalised** (NFKC). Avoid non-ASCII
   characters in test master passwords.
 - The browser extension does not clear the clipboard after copying.
