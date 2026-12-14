@@ -435,6 +435,29 @@ linked custom fields, password history, passkeys, SSH
 keys, organisation collections. Delete the unencrypted export file
 afterwards; it holds every password in clear text.
 
+### export
+
+```
+passreach export --out <file>
+passreach import --passreach <file>
+```
+
+`export` writes every item outside the trash (fields with their values,
+addresses with their match rule, tags, notes, favourite, re-prompt and
+archive state, the password history, and the names and sizes of
+attachments) into one encrypted file. It asks for an export password twice
+(at least 8 characters) and, if any item asks for the master password again,
+for the master password once. The file is sealed with Argon2id (256 MiB) and
+XChaCha20-Poly1305 (format PRX1, `spec/cddl/50-local.cddl`), created new
+(never overwritten) and readable only by you. Keep the export password: the
+file cannot be opened without it.
+
+`import --passreach` reads such a file back into the open vault and prints a
+report. A wrong password or any change to the file stops the import before
+anything is written. Not restored, and listed in the report: the password
+history (kept in the file), attachment content (only the names are in the
+file), linked fields. Importing twice creates the items twice.
+
 ### generate (alias: gen)
 
 ```

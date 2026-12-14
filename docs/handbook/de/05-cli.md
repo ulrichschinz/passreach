@@ -469,6 +469,31 @@ Passkeys, SSH-Schlüssel, Organisations-Sammlungen. Lösche die
 unverschlüsselte Exportdatei danach; sie enthält alle Passwörter im
 Klartext.
 
+### export
+
+```
+passreach export --out <datei>
+passreach import --passreach <datei>
+```
+
+`export` schreibt alle Einträge außerhalb des Papierkorbs (Felder mit
+Werten, Adressen mit Abgleichsregel, Tags, Notizen, Favorit, erneute
+Abfrage, Archiv-Status, den Passwortverlauf sowie Namen und Größen der
+Anhänge) in eine verschlüsselte Datei. Die CLI fragt zweimal nach einem
+Exportpasswort (mindestens 8 Zeichen) und, falls ein Eintrag das
+Master-Passwort erneut verlangt, einmal nach dem Master-Passwort. Die Datei
+wird mit Argon2id (256 MiB) und XChaCha20-Poly1305 versiegelt (Format PRX1,
+`spec/cddl/50-local.cddl`), immer neu angelegt (nie überschrieben) und ist
+nur für dich lesbar. Bewahre das Exportpasswort auf: ohne es lässt sich die
+Datei nicht öffnen.
+
+`import --passreach` liest eine solche Datei in den geöffneten Tresor und
+gibt einen Bericht aus. Ein falsches Passwort oder jede Änderung an der
+Datei bricht den Import ab, bevor etwas geschrieben wird. Nicht
+wiederhergestellt und im Bericht genannt: der Passwortverlauf (bleibt in der
+Datei), Inhalte von Anhängen (nur die Namen stehen in der Datei),
+verknüpfte Felder. Ein zweiter Import legt die Einträge doppelt an.
+
 ### generate (Alias: gen)
 
 ```

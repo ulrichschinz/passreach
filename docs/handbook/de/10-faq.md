@@ -63,8 +63,10 @@ enthält.
 
 Aus Bitwarden ja: `passreach import --bitwarden <datei>` liest einen
 Bitwarden-JSON-Export, unverschlüsselt oder passwortgeschützt (siehe
-[CLI](05-cli.md#import)). Weitere Importe (KeePass, CXF, 1PUX, CSV) und ein
-verschlüsselter PassReach-Export sind geplant.
+[CLI](05-cli.md#import)). Weitere Importe (KeePass, CXF, 1PUX, CSV) sind
+geplant. Für eine Sicherung deines Tresors außerhalb des Servers gibt es den
+verschlüsselten Export: `passreach export --out <datei>` und
+`passreach import --passreach <datei>` (siehe [CLI](05-cli.md#export)).
 
 ### Unterstützt PassReach Codes (TOTP), Passkeys, Anhänge oder Teilen?
 
