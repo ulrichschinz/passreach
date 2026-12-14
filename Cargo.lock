@@ -1381,6 +1381,7 @@ dependencies = [
  "pr-import",
  "pr-store",
  "pr-sync",
+ "serde_json",
  "tokio",
  "zeroize",
 ]

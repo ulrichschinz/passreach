@@ -497,3 +497,10 @@ psl-update:
     mv crates/pr-match/data/public_suffix_list.dat.new crates/pr-match/data/public_suffix_list.dat
     v=$(sed -n 's|^// VERSION: ||p' crates/pr-match/data/public_suffix_list.dat) && sed -i.bak "s|^pub const LIST_VERSION: &str = \".*\";|pub const LIST_VERSION: \&str = \"$v\";|" crates/pr-match/src/psl.rs && rm crates/pr-match/src/psl.rs.bak
     cargo test -p pr-match
+# Generate the CLI man page and shell completions into dist/ (L-02).
+cli-docs:
+    mkdir -p dist/completions
+    cargo run -q -p pr-cli -- man > dist/passreach.1
+    cargo run -q -p pr-cli -- completions bash > dist/completions/passreach.bash
+    cargo run -q -p pr-cli -- completions zsh > dist/completions/_passreach
+    cargo run -q -p pr-cli -- completions fish > dist/completions/passreach.fish

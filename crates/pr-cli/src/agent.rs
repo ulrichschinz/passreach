@@ -75,13 +75,20 @@ pub fn forwardable(command: &str) -> bool {
             | "sync"
             | "generate"
             | "gen"
+            | "tags"
+            | "history"
+            | "health"
     )
 }
 
 /// Whether the command line `raw` goes to the agent: a forwardable
 /// command, and not `sync --watch`, which runs until stopped (S-07).
-fn forward_words(command: &str, raw: &[String]) -> bool {
-    forwardable(command) && !raw.iter().any(|w| w == "--watch")
+fn may_forward(command: &str, raw: &[String]) -> bool {
+    // `history restore` writes: it runs in this process (with the sync
+    // after a change), not in the read-only session path.
+    forwardable(command)
+        && !raw.iter().any(|w| w == "--watch")
+        && !(command == "history" && raw.iter().any(|w| w == "restore"))
 }
 
 /// `<data_dir>/run`, mode 0700.
@@ -104,8 +111,19 @@ fn socket_name(fake: bool) -> &'static str {
 }
 
 fn idle_timeout() -> Duration {
-    parse_idle(std::env::var("PASSREACH_AGENT_IDLE_SECS").ok().as_deref())
+    match std::env::var("PASSREACH_AGENT_IDLE_SECS").ok() {
+        Some(v) => parse_idle(Some(&v)),
+        None => CONFIG_IDLE
+            .get()
+            .copied()
+            .unwrap_or(IDLE_DEFAULT)
+            .min(IDLE_MAX),
+    }
 }
+
+/// The idle timeout from `passreach config set lock-minutes` (the
+/// environment variable wins).
+pub static CONFIG_IDLE: std::sync::OnceLock<Duration> = std::sync::OnceLock::new();
 
 /// The idle timeout from `PASSREACH_AGENT_IDLE_SECS`: unset or invalid
 /// gives the default, values above [`IDLE_MAX`] are capped to it.
@@ -184,10 +202,16 @@ pub fn try_forward(
     command: &str,
     raw: &[String],
 ) -> Option<Result<String, String>> {
-    if !forward_words(command, raw) {
+    if !may_forward(command, raw) {
         return None;
     }
     request(&socket_path(opts), raw)
+}
+
+/// Sends `words` (global options, then a forwardable read command) to the
+/// running agent. `None`: no agent.
+pub fn forward_words(opts: &backend::Options, words: &[String]) -> Option<Result<String, String>> {
+    request(&socket_path(opts), words)
 }
 
 /// Whether an agent answers on the socket.
@@ -493,7 +517,7 @@ mod tests {
             assert!(!forwardable(c), "{c}");
         }
         let words = |w: &[&str]| w.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
-        assert!(super::forward_words("sync", &words(&["sync"])));
-        assert!(!super::forward_words("sync", &words(&["sync", "--watch"])));
+        assert!(super::may_forward("sync", &words(&["sync"])));
+        assert!(!super::may_forward("sync", &words(&["sync", "--watch"])));
     }
 }

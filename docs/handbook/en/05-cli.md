@@ -46,11 +46,29 @@ Account
   init [<invite-link>] [--yes]    create an account (prints the emergency kit)
   login [--kit-file PATH]         join an existing account on this device
                                   (emergency kit + master password)
+  pair start                      add a new device: shows a pairing link,
+                                  then the safety number; approve with the
+                                  master password
+  pair join [--link-file PATH]    join an account from another device's
+                                  pairing link (asks for it if no file)
+  devices                         the account's devices (name, platform, last seen)
+  devices revoke <device> [--yes] remove a device (name, id or id prefix);
+                                  needs the master password; only for a
+                                  device that was surely locked (no key
+                                  rotation in this build yet)
   unlock                          start a CLI session (15 min idle): read
                                   commands then need no password
   lock                            end the session / lock the vault
   status                          account, lock, server trust, sync state
   sync [--watch]                  sync now; --watch follows changes live
+  sync                            sync now
+  emergency-kit [--out PATH]      show the emergency kit again (master password)
+  change-password                 change the master password
+  recovery-code [status|create|remove]
+                                  second way in if the master password is lost
+  security-log                    device and account events
+  doctor [<server-url>]           check the connection to the server step by step
+
 
 Items
   ls [--favorites|--archive|--trash|--codes] [--tag T]
@@ -59,17 +77,80 @@ Items
   get <item> [--show]             show fields; secrets only with --show
   totp <item>                     show the current one-time code and seconds left
   copy <item> [--field LABEL]     copy the password (or a field); cleared after 30 s
-  add <name> [--url U]… [--username U] [--generate [--length N] [--no-symbols]]
-             [--tag T]… [--notes N] [--favorite]
-                                  add a login; asks for the password, empty = generate
+  pick [<terms>] [--field LABEL] [--show]
+                                  fuzzy-find an item, choose it from a numbered list,
+                                  then copy it (or show it with --show)
+  add <name> [--url U]… [--username U] [--generate [generator options]]
+             [--tag T]… [--notes N] [--favorite] [--totp] [--reprompt]
+                                  add a login; asks for the password, empty = generate;
+                                  --totp asks for the one-time code secret or otpauth:// link
+  add <name> --note --notes TEXT [--tag T]…
+                                  add a secure note
   edit <item> [--name N] [--url U]… [--username U] [--password|--generate]
-              [--tag T]… [--notes N] [--favorite|--no-favorite]
+              [--tag T]… [--notes N] [--favorite|--no-favorite] [--totp]
+              [--reprompt|--no-reprompt]
   rm <item> [--forever [--yes]]   move to the trash (or delete for good)
+  restore <item>                  bring an item back from the trash
+  empty-trash [--yes]             delete everything in the trash for good
+  archive <item> / unarchive <item>
+                                  move into / out of the archive
+  fav <item> / unfav <item>       mark / unmark as favourite
+  duplicate <item>                copy an item ("… (copy)")
+  tags                            every tag with its item count
+  conflicts                       items changed on two devices
+  conflicts resolve <item> --keep|--use-other
+                                  keep this device's values or take the other ones
+  health                          weak, reused and old passwords, logins without 2FA
+  attach ls <item>                attachments of an item
+  attach add <item> --file PATH [--name N]
+  attach get <item> --name N --out PATH   save one (new file, mode 0600)
+  attach rm <item> --name N
+  run --env VAR=<item>[#field]… -- <command> [args]
+                                  run a command with secrets in its environment
+                                  (password unless #field names another field)
+  history <item>                  revisions of an item (who, when, what)
+  history restore <item> --revision N
+                                  go back to an older revision (as a new one)
+  import --bitwarden <file>       import a Bitwarden JSON export (plain or password-protected)
+  import --passreach <file>       import an encrypted PassReach export (PRX1)
+  import --csv <file> [--map M]   import a CSV (Bitwarden, Chrome/Edge, Firefox; others with
+                                  --map title=Name,url=URL,username=User,password=Pass,...)
+  import --keepass <file>         import a KeePass 2.x XML export
+  export --out <file>             encrypted export of all items (PRX1, export password)
+  export --format bitwarden --out <file>
+                                  password-protected Bitwarden JSON (for Bitwarden apps)
   generate [--length N] [--no-symbols] [--no-upper] [--no-lower] [--no-digits] [--easy]
+                                  random password (default 20 characters, all classes;
+                                  --easy leaves out 0 O 1 l I and quotes)
   generate --words N [--separator S] [--capitalize] [--number]
+                                  passphrase from the EFF large word list (default 5 words, separator -)
+  generate --user [--email ADDRESS | --domain DOMAIN]
+                                  user name: random word, plus address or catch-all address
 
-  shell                           interactive session: stays unlocked between commands
+  shell                           interactive session: stays unlocked between commands;
+                                  Tab completes commands and item names, up/down
+                                  recalls earlier lines (kept in memory only)
+
+Settings and tools
+  settings                        account settings (shared with the extension)
+  settings set default-match host|domain|exact|prefix|never
+  settings set servers URL[,URL…] server endpoints (https://, 1 to 8)
+  settings never-save add|rm HOST never offer to save logins on HOST
+  config [list]                   show the CLI settings
+  config set <key> <value>        server (URL), lock-minutes (1-480, session idle time)
+  config get|unset <key>, config path
+  completions bash|zsh|fish       print a shell completion script
+  man                             print the man page (roff)
   help, version
+
+Scripting
+  --json                          JSON output for ls, search, get, totp, status,
+                                  devices, tags, history, duplicate, health,
+                                  attach ls, conflicts,
+                                  security-log, recovery-code, doctor, settings, config
+                                  (get --json shows hidden values only with --show)
+  Exit codes: 0 ok, 1 error, 2 wrong usage, 3 locked / no account / wrong
+  password, 4 no or ambiguous match, 5 cancelled
 
 <item> is a name, an id, a unique id prefix (8 hex digits as `ls` shows) or a
 search with one hit.
@@ -81,9 +162,7 @@ use `passreach --fake shell` for a session. --empty starts without account
 (try `init` and `login`; demo kit key: see `passreach --fake demo-info`).
 ```
 
-One line of this text is outdated: "the real client is used (not in this
-build yet)". In the alpha, the real client **is** used whenever `--fake` is
-not given.
+The line "the real client is used (not in this build yet)" is outdated: the real client **is** used whenever `--fake` is not given.
 
 ## Global options
 
@@ -400,6 +479,10 @@ most five such live connections per device.
 The alpha CLI creates **logins** (name, username, password, addresses, tags,
 notes, favourite) and adds **attachments** to any item (`attach`). Other
 item types are planned; one-time codes of imported items work (`totp`, `get`).
+The CLI creates **logins** (name, username, password, addresses, tags,
+notes, favourite, one-time code) and **secure notes** (`add --note`).
+Attachments are handled with `attach`; other item types come from imports.
+
 
 ### ls (alias: list)
 
@@ -523,6 +606,23 @@ Clipboard tools: `pbcopy`/`pbpaste` on macOS; on Linux `wl-copy`/`wl-paste`
 when `WAYLAND_DISPLAY` is set, otherwise `xclip`. The value is passed to the
 tool on standard input, never as a command-line argument.
 
+### pick
+
+```
+passreach pick [<terms>] [--field LABEL] [--show]
+```
+
+Fuzzy search over item names: the letters of `<terms>` must appear in the
+name in this order, not necessarily next to each other (`pick gh` finds
+`GitHub`). Matches at word starts and runs of letters rank first. With one
+match the item is taken at once; otherwise up to 15 matches are listed with
+numbers and `Number (1-N, empty cancels):` asks which one. The chosen item is
+then copied like `copy` (password, or the field given with `--field`;
+cleared after 30 s), or printed like `get` with `--show` (secrets still
+hidden). An empty answer cancels (exit code 5); without `<terms>` every item
+is a candidate. With a CLI session (`passreach unlock`) `pick` lists and
+copies through the session, so no master password is asked.
+
 ### add
 
 ```
@@ -569,6 +669,17 @@ PIN (hidden, empty to skip):
 Added Card "Visa" (3f0c19aa).
 ```
 
+Further options of `add`:
+
+- `--note` creates a secure note instead of a login: no username, password or
+  one-time code; the text comes from `--notes`, for example
+  `passreach add Door --note --notes "code 1234"`.
+- `--totp` asks (hidden, so it stays out of the shell history) for a one-time
+  code secret in base32 or an `otpauth://` link and stores it as a one-time
+  code field; `passreach totp <item>` then shows the code.
+- `--reprompt` makes the item ask for the master password again before a
+  secret is shown or copied.
+
 ### edit
 
 ```
@@ -593,6 +704,9 @@ Updated "Bank".
 
 Without any change option it fails with `nothing to change; see `passreach help``.
 
+`edit` also takes `--totp` (asks for a new one-time code secret, hidden) and
+`--reprompt` or `--no-reprompt`.
+
 ### rm (aliases: remove, delete)
 
 ```
@@ -603,7 +717,7 @@ Moves the item to the trash:
 `Moved "Mail" to the trash (kept 30 days).`
 With `--forever` it asks `Delete "Mail" for good? [y/N]` and deletes the
 item for good (also an item already in the trash); `--yes` skips the
-question. The alpha CLI has no command to restore an item from the trash.
+question. `passreach restore <item>` brings it back (see "More item commands").
 
 ### attach (alias: attachment)
 
@@ -704,6 +818,22 @@ anything is written. Not restored, and listed in the report: the password
 history (kept in the file), attachment content (only the names are in the
 file), linked fields. Importing twice creates the items twice.
 
+### export --format bitwarden
+
+```
+passreach export --format bitwarden --out <file>
+```
+
+For using Bitwarden apps in parallel (for example on the phone), this writes
+Bitwarden's **password-protected** JSON export: Argon2id (3 passes, 64 MiB,
+4 lanes) with a random salt, AES-256-CBC with HMAC-SHA256. In a Bitwarden
+app, choose *Import data*, format *Bitwarden (json)*, and enter the export
+password. Logins keep username, password, one-time code and addresses; all
+other items become secure notes; further fields become custom fields
+(hidden ones stay hidden); tags are added as a last line `Tags: …` to the
+notes. Attachments and the password history are not included. An
+unencrypted export is not offered.
+
 ### generate (alias: gen)
 
 ```
@@ -740,6 +870,122 @@ Savior Bakeshop8 Mumbo Abstract Conclude Discern
 about 83 bits of entropy (strong)
 ```
 
+## More item commands
+
+These commands do what the extension's item menu does.
+
+| Command | What it does |
+|---|---|
+| `restore <item>` (alias `untrash`) | Brings an item back from the trash. `<item>` is looked up in the trash. Prints `Restored 1a2b3c4d from the trash.` |
+| `empty-trash [--yes]` | Deletes every item in the trash for good after the question `Delete every item in the trash for good? [y/N]`; `--yes` skips it. Answering no ends with exit status 5. |
+| `archive <item>` / `unarchive <item>` | Moves an item into the archive (hidden from `ls`, still searchable) or back out; `unarchive` looks the item up in the archive. |
+| `fav <item>` / `unfav <item>` | Marks an item as favourite (`ls --favorites`) or removes the mark. |
+| `duplicate <item>` (alias `dup`) | Creates a copy of the item and prints its short id and name. |
+| `tags` | Lists every tag with the number of items carrying it. |
+| `history <item>` | Lists the revisions of an item: number, time (Unix seconds), device and what changed; the current revision is marked `(current)`. |
+| `history restore <item> --revision N` | Goes back to revision `N`. The old content becomes a new revision, nothing is lost. |
+| `health` | Password health like the extension's report: score, weak passwords, groups of reused passwords, old passwords and logins without a second factor. `--json` for scripts. |
+| `attach ls <item>` | Lists the attachments of an item (size and name; `--json`). |
+| `attach add <item> --file PATH [--name N]` | Adds a file as an encrypted attachment (at most 100 MiB); the name defaults to the file name. |
+| `attach get <item> --name N --out PATH` | Saves an attachment to a **new** file with mode 0600 (an existing file is never overwritten). `--name` also takes an id prefix. |
+| `attach rm <item> --name N` | Removes an attachment. |
+| `run --env VAR=<item>[#field]… -- <command> [args]` | Runs a command with secrets in its environment, for example `passreach run --env PGPASSWORD=db-prod -- psql -h db`. Without `#field` the password is used; `#Token` picks the field labelled `Token` (a one-time code field gives the current code). Secrets never appear on the command line or on disk. If the command fails, `passreach` reports its status and exits with 1. |
+
+Changes made with these commands are saved on this device first and sent to
+the server right after, like `add` and `edit`.
+
+### emergency-kit (alias: kit)
+
+```
+passreach emergency-kit [--out PATH]
+```
+
+Asks for the master password and shows the emergency kit again: account,
+servers, fingerprint, genesis hash and the Account Secret Key. With
+`--out` it is written to a new file with mode 0600 instead of the terminal.
+Print it and delete the file.
+
+## Account security and diagnosis
+
+| Command | What it does |
+|---|---|
+| `change-password` (alias `passwd`) | Asks for the current master password and twice for the new one, then changes it. The emergency kit stays valid. |
+| `recovery-code [status]` | Says whether a recovery code is set (`--json`: `{"recovery_code": true}`). |
+| `recovery-code create` | After the master password, creates a recovery code and shows it **once**. Write it down and keep it apart from the emergency kit. |
+| `recovery-code remove` | After the master password, removes the recovery code. |
+| `security-log` | Device and account events (device added or revoked and others) with time and device; `--json`. |
+| `conflicts` | Items changed on two devices, with the field, the other device and the time; `--json`. |
+| `conflicts resolve <item> --keep\|--use-other` | Resolves every conflict of the item: `--keep` keeps this device's values, `--use-other` takes the other ones (a replaced password goes to the password history). |
+| `doctor [<server-url>]` | Checks the connection to a server step by step (name, connection, TLS, PassReach answer) and prints each step's outcome. Without a URL it uses the account's server, else `config server`. `--json`. |
+
+## Account settings: settings
+
+`passreach settings` shows and changes the **account-wide** settings, the
+same ones the extension's settings page shows; changes reach your other
+devices with the next sync.
+
+```
+passreach settings                                  # list (also --json)
+passreach settings set default-match domain         # match mode for new addresses
+passreach settings set servers https://a.example,https://b.example
+passreach settings never-save add bank.example      # never offer to save there
+passreach settings never-save rm bank.example
+```
+
+`servers` takes 1 to 8 `https://` endpoints in the order they are tried;
+each must present the pinned server identity or it is not used.
+
+## Settings: config
+
+`passreach config` keeps a few CLI settings in `<data-dir>/config` (plain
+`key = value` lines, no secrets). It needs no unlocked vault.
+
+```
+passreach config                      # list all keys with their values
+passreach config set lock-minutes 30  # session locks after 30 idle minutes
+passreach config set server https://vault.example.net
+passreach config get lock-minutes
+passreach config unset server
+passreach config path                 # where the file is
+```
+
+| Key | Meaning |
+|---|---|
+| `lock-minutes` | Idle minutes until a CLI session (`unlock`) locks; 1 to 480, default 15. `PASSREACH_AGENT_IDLE_SECS` overrides it. |
+| `server` | A server URL that `passreach doctor` checks when there is no account yet. It must be `https://` (`http://` only for `localhost`). It does not redirect an account: the account's endpoints are set with `passreach settings set servers`. |
+
+Invalid values are refused and nothing is written.
+
+## Scripting: --json
+
+The read commands accept `--json` and print one JSON document on standard
+output: `ls`, `search`, `get`, `totp`, `status`, `devices`, `tags`,
+`history`, `duplicate`, `health`, `attach ls`, `conflicts`, `security-log`, `recovery-code`, `doctor`, `settings` and `config`. Lists are arrays of objects with `id`,
+`name`, `type`, `subtitle`, `host`, `tags`, `favorite`, `has_totp`,
+`pending` and `conflict`.
+
+`get --json` adds `revision`, `urls`, `notes`, `attachments` (a count) and
+`fields`. A hidden field's `value` is `null` unless `--show` is given, the
+same rule as for the text output.
+
+```
+passreach ls --json | jq -r '.[] | select(.favorite) | .name'
+passreach get Mail --json --show | jq -r '.fields[] | select(.kind=="Password") | .value'
+passreach status --json | jq .lock
+```
+
+## Shell completions and man page
+
+```
+passreach completions bash > ~/.local/share/bash-completion/completions/passreach
+passreach completions zsh  > "${fpath[1]}/_passreach"
+passreach completions fish > ~/.config/fish/completions/passreach.fish
+passreach man > passreach.1 && man ./passreach.1
+```
+
+In a source checkout, `just cli-docs` writes the man page to
+`dist/passreach.1` and the three completion scripts to `dist/completions/`.
+
 ## Shell
 
 ```
@@ -749,7 +995,7 @@ passreach shell
 An interactive session with one client: unlock once, run many commands.
 
 ```
-passreach 0.0.0 shell — `help` lists commands, `quit` ends.
+passreach 0.0.0 shell — `help` lists commands, Tab completes, up/down recalls, `quit` ends.
 passreach (locked)> unlock
 Master password:
 Unlocked.
@@ -764,6 +1010,16 @@ passreach (unlocked)> quit
 - Words are split at spaces; use single or double quotes for values with
   spaces (`add "My Bank" --username "a b"`).
 - Commands that need the vault unlock it on first use.
+- Line editing on a terminal: Left/Right, Home/End (Ctrl-A/Ctrl-E),
+  Backspace, Ctrl-U (delete to the line start), Ctrl-W (delete a word),
+  Ctrl-C (drop the line).
+- Up/Down recall earlier lines of this shell. The history stays in memory
+  and is never written to disk; lines with `--show`, `run` lines and lines
+  starting with a space are not kept.
+- Tab completes the command name as the first word and, after an item
+  command (`get`, `copy`, `pick`, `edit`, `rm`, `totp`, `history`, ...), the
+  item name, quoted when it contains spaces. Item names are offered only
+  while the vault is unlocked. Several candidates are listed below the line.
 - `quit`, `exit` or Ctrl-D end the shell; it locks the vault when it ends.
 - Errors are printed as `error: …` and the shell continues.
 - In the shell, `add`, `edit` and `rm` do not sync automatically; run `sync`
@@ -779,15 +1035,23 @@ passreach (unlocked)> quit
 | `version` | Print `passreach <version>`. |
 | `demo-info` | With `--fake`: print the demo master password, invitation and kit (demo values, not secrets). |
 
-`passreach doctor`, which the extension's diagnosis page mentions, is
-**planned** and does not exist in the alpha.
+`passreach doctor` checks the server connection; see "Account security and diagnosis".
 
 ## Exit status
 
 | Status | When |
 |---|---|
 | 0 | success; also `help`, `version` and a normal end of `shell` |
-| 1 | any error: wrong arguments, unknown command, wrong password, server not reachable, item not found, aborted confirmation. The message is printed on standard error as `error: …`. If `add`, `edit` or `rm` succeeded but the following sync failed, the status is 0 and the note `note: the change is saved on this device and goes to the server at the next sync (…)` is printed on standard error. |
+| 1 | any other error: server not reachable, store or file error, invalid `config` value |
+| 2 | wrong usage: unknown command or option, missing argument |
+| 3 | the vault is locked, there is no account, or the password was wrong |
+| 4 | no item or device matches, or the match is ambiguous |
+| 5 | a confirmation was answered with no |
+
+The message is printed on standard error as `error: …`. If a change
+succeeded but the following sync failed, the status is 0 and the note
+`note: the change is saved on this device and goes to the server at the next sync (…)`
+is printed on standard error.
 
 Error messages from the client core end with a stable code in brackets, for
 example `error: That does not match. [WrongPassword]`. The codes are listed in

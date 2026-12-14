@@ -32,6 +32,10 @@ const VALUED: &[&str] = &[
     "link-file",
     "seed",
     "lang",
+    "revision",
+    "env",
+    "file",
+    "format",
 ];
 
 /// Parsed arguments of one command.
@@ -129,7 +133,7 @@ impl Args {
 }
 
 /// Flags every command accepts.
-pub const GLOBAL_FLAGS: &[&str] = &["fake", "empty", "help"];
+pub const GLOBAL_FLAGS: &[&str] = &["fake", "empty", "help", "json"];
 /// Valued options every command accepts.
 pub const GLOBAL_VALUES: &[&str] = &["data-dir", "seed", "lang"];
 

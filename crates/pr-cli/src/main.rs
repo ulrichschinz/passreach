@@ -14,6 +14,8 @@ mod args;
 mod backend;
 mod cmd;
 mod exec;
+mod extra;
+mod lineedit;
 mod native;
 mod term;
 
@@ -61,6 +63,8 @@ Account
   lock                            end the session / lock the vault
   status                          account, lock, server trust, sync state
   sync [--watch]                  sync now; --watch follows changes live
+  security-log                    device and account events
+  doctor [<server-url>]           check the connection to the server step by step
 
 Items
   ls [--favorites|--archive|--trash|--codes] [--tag T]
@@ -69,11 +73,18 @@ Items
   get <item> [--show]             show fields; secrets only with --show
   totp <item>                     show the current one-time code and seconds left
   copy <item> [--field LABEL]     copy the password (or a field); cleared after 30 s
+  pick [<terms>] [--field LABEL] [--show]
+                                  fuzzy-find an item, choose it from a numbered list,
+                                  then copy it (or show it with --show)
   add <name> [--url U]… [--username U] [--generate [generator options]]
-             [--tag T]… [--notes N] [--favorite]
-                                  add a login; asks for the password, empty = generate
+             [--tag T]… [--notes N] [--favorite] [--totp] [--reprompt]
+                                  add a login; asks for the password, empty = generate;
+                                  --totp asks for the one-time code secret or otpauth:// link
+  add <name> --note --notes TEXT [--tag T]…
+                                  add a secure note
   edit <item> [--name N] [--url U]… [--username U] [--password|--generate]
-              [--tag T]… [--notes N] [--favorite|--no-favorite]
+              [--tag T]… [--notes N] [--favorite|--no-favorite] [--totp]
+              [--reprompt|--no-reprompt]
   rm <item> [--forever [--yes]]   move to the trash (or delete for good)
   attach ls <item>                list an item's attachments
   attach add <item> <file> [--name N]
@@ -82,12 +93,31 @@ Items
                                   download and decrypt (file mode 0600)
   attach rm <item> <attachment> [--yes]
                                   remove an attachment from the item
+  restore <item>                  bring an item back from the trash
+  empty-trash [--yes]             delete everything in the trash for good
+  archive <item> / unarchive <item>
+                                  move into / out of the archive
+  fav <item> / unfav <item>       mark / unmark as favourite
+  duplicate <item>                copy an item (\"… (copy)\")
+  tags                            every tag with its item count
+  conflicts                       items changed on two devices
+  conflicts resolve <item> --keep|--use-other
+                                  keep this device's values or take the other ones
+  health                          weak, reused and old passwords, logins without 2FA
+  run --env VAR=<item>[#field]… -- <command> [args]
+                                  run a command with secrets in its environment
+                                  (password unless #field names another field)
+  history <item>                  revisions of an item (who, when, what)
+  history restore <item> --revision N
+                                  go back to an older revision (as a new one)
   import --bitwarden <file>       import a Bitwarden JSON export (plain or password-protected)
   import --passreach <file>       import an encrypted PassReach export (PRX1)
   import --csv <file> [--map M]   import a CSV (Bitwarden, Chrome/Edge, Firefox; others with
                                   --map title=Name,url=URL,username=User,password=Pass,...)
   import --keepass <file>         import a KeePass 2.x XML export
   export --out <file>             encrypted export of all items (PRX1, export password)
+  export --format bitwarden --out <file>
+                                  password-protected Bitwarden JSON (for Bitwarden apps)
   generate [--length N] [--no-symbols] [--no-upper] [--no-lower] [--no-digits] [--easy]
                                   random password (default 20 characters, all classes;
                                   --easy leaves out 0 O 1 l I and quotes)
@@ -96,8 +126,30 @@ Items
   generate --user [--email ADDRESS | --domain DOMAIN]
                                   user name: random word, plus address or catch-all address
 
-  shell                           interactive session: stays unlocked between commands
+  shell                           interactive session: stays unlocked between commands;
+                                  Tab completes commands and item names, up/down
+                                  recalls earlier lines (kept in memory only)
+
+Settings and tools
+  settings                        account settings (shared with the extension)
+  settings set default-match host|domain|exact|prefix|never
+  settings set servers URL[,URL…] server endpoints (https://, 1 to 8)
+  settings never-save add|rm HOST never offer to save logins on HOST
+  config [list]                   show the CLI settings
+  config set <key> <value>        server (URL), lock-minutes (1-480, session idle time)
+  config get|unset <key>, config path
+  completions bash|zsh|fish       print a shell completion script
+  man                             print the man page (roff)
   help, version
+
+Scripting
+  --json                          JSON output for ls, search, get, totp, status,
+                                  devices, tags, history, duplicate, health,
+                                  attach ls, conflicts,
+                                  security-log, recovery-code, doctor, settings, config
+                                  (get --json shows hidden values only with --show)
+  Exit codes: 0 ok, 1 error, 2 wrong usage, 3 locked / no account / wrong
+  password, 4 no or ambiguous match, 5 cancelled
 
 <item> is a name, an id, a unique id prefix (8 hex digits as `ls` shows) or a
 search with one hit.
@@ -155,6 +207,7 @@ fn dispatch(ctx: &mut Ctx<'_>, args: &Args) -> R<bool> {
         "match" | "for" => cmd::match_url(ctx, args)?,
         "get" | "show" => cmd::get(ctx, args)?,
         "copy" | "cp" => cmd::copy(ctx, args)?,
+        "pick" => extra::pick(ctx, args)?,
         "totp" | "code" => cmd::totp(ctx, args)?,
         "add" => cmd::add(ctx, args)?,
         "import" => cmd::import(ctx, args)?,
@@ -164,6 +217,40 @@ fn dispatch(ctx: &mut Ctx<'_>, args: &Args) -> R<bool> {
         "attach" | "attachment" => cmd::attach(ctx, args)?,
         "sync" => cmd::sync(ctx, args)?,
         "generate" | "gen" => cmd::generate(ctx, args)?,
+        "restore" | "untrash" => extra::restore(ctx, args)?,
+        "empty-trash" => extra::empty_trash(ctx, args)?,
+        "archive" => extra::archive(ctx, args, true)?,
+        "unarchive" => extra::archive(ctx, args, false)?,
+        "fav" | "favorite" => extra::favorite(ctx, args, true)?,
+        "unfav" | "unfavorite" => extra::favorite(ctx, args, false)?,
+        "duplicate" | "dup" => extra::duplicate(ctx, args)?,
+        "tags" => extra::tags(ctx, args)?,
+        "history" => extra::history(ctx, args)?,
+        "health" => extra::health(ctx, args)?,
+        "run" => extra::run(ctx, args)?,
+        "conflicts" => extra::conflicts(ctx, args)?,
+        "settings" => extra::settings(ctx, args)?,
+        "doctor" => {
+            let dir = backend_options(args)?.data_dir();
+            extra::doctor(ctx, args, extra::config_value(&dir, "server"))?;
+        }
+        "security-log" => extra::security_log(ctx, args)?,
+        "config" => {
+            let dir = backend_options(args)?.data_dir();
+            extra::config(ctx.out, &dir, args)?;
+        }
+        "completions" => {
+            args.allow(&[], &[])?;
+            let sh = args.arg(0).unwrap_or_default();
+            let _ = write!(ctx.out, "{}", extra::completion_script(sh)?);
+        }
+        "man" => {
+            let _ = write!(
+                ctx.out,
+                "{}",
+                extra::man_page(HELP, env!("CARGO_PKG_VERSION"))
+            );
+        }
         "demo-info" => demo_info(ctx),
         "quit" | "exit" if ctx.shell => return Ok(false),
         "shell" if ctx.shell => return Err("already in the shell".to_owned()),
@@ -192,15 +279,23 @@ fn demo_info(ctx: &mut Ctx<'_>) {
 /// `passreach shell`: one client, many commands.
 fn shell(client: &dyn pr_client::Client) -> ExitCode {
     let mut stdout = std::io::stdout();
-    eprintln!("{} shell — `help` lists commands, `quit` ends.", banner());
+    eprintln!(
+        "{} shell — `help` lists commands, Tab completes, up/down recalls, `quit` ends.",
+        banner()
+    );
+    let mut editor = lineedit::Editor::default();
     loop {
         let prompt = match client.status().lock {
             pr_client::LockState::Unlocked => "passreach (unlocked)> ",
             pr_client::LockState::Locked => "passreach (locked)> ",
             pr_client::LockState::NoAccount => "passreach (no account)> ",
         };
-        let line = match term::read_line(prompt) {
-            Ok(Some(l)) => l,
+        let complete = |words: &[String], word: &str| complete_word(client, words, word);
+        let line = match lineedit::read_line(&mut editor, prompt, &complete) {
+            Ok(Some(l)) => {
+                editor.remember(&l);
+                l
+            }
             Ok(None) => {
                 eprintln!();
                 break;
@@ -238,6 +333,134 @@ fn shell(client: &dyn pr_client::Client) -> ExitCode {
     }
     let _ = exec::block_on(client.lock());
     ExitCode::SUCCESS
+}
+
+/// Commands offered by Tab at the start of a shell line.
+const SHELL_COMMANDS: &[&str] = &[
+    "add",
+    "archive",
+    "attach",
+    "change-password",
+    "config",
+    "conflicts",
+    "copy",
+    "devices",
+    "doctor",
+    "duplicate",
+    "edit",
+    "emergency-kit",
+    "empty-trash",
+    "exit",
+    "export",
+    "fav",
+    "generate",
+    "get",
+    "health",
+    "help",
+    "history",
+    "import",
+    "lock",
+    "ls",
+    "pair",
+    "pick",
+    "quit",
+    "recovery-code",
+    "restore",
+    "rm",
+    "run",
+    "search",
+    "security-log",
+    "settings",
+    "status",
+    "sync",
+    "tags",
+    "totp",
+    "unarchive",
+    "unfav",
+    "unlock",
+];
+
+/// Commands whose first argument is an item name.
+const ITEM_COMMANDS: &[&str] = &[
+    "get",
+    "show",
+    "copy",
+    "cp",
+    "totp",
+    "code",
+    "edit",
+    "rm",
+    "remove",
+    "delete",
+    "restore",
+    "untrash",
+    "archive",
+    "unarchive",
+    "fav",
+    "favorite",
+    "unfav",
+    "unfavorite",
+    "duplicate",
+    "dup",
+    "history",
+    "pick",
+];
+
+/// Tab completion in the shell: commands for the first word, item names
+/// (only while unlocked; names only, never field values) after an item
+/// command.
+fn complete_word(client: &dyn pr_client::Client, words: &[String], word: &str) -> Vec<String> {
+    let lower = word.trim_start_matches(['"', '\'']).to_lowercase();
+    let Some(first) = words.first() else {
+        return SHELL_COMMANDS
+            .iter()
+            .filter(|c| c.starts_with(&lower))
+            .map(|c| (*c).to_owned())
+            .collect();
+    };
+    let wants_item = ITEM_COMMANDS.contains(&first.as_str())
+        || (first == "attach" && words.len() >= 2)
+        || (first == "history" && words.get(1).is_some_and(|w| w == "restore"));
+    if !wants_item
+        || word.starts_with("--")
+        || client.status().lock != pr_client::LockState::Unlocked
+    {
+        return Vec::new();
+    }
+    let view = match first.as_str() {
+        "restore" | "untrash" => pr_client::ListView::Trash,
+        "unarchive" => pr_client::ListView::Archive,
+        _ => pr_client::ListView::All,
+    };
+    let Ok(items) = exec::block_on(client.vault().list(pr_client::ListFilter {
+        view,
+        ..pr_client::ListFilter::default()
+    })) else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = items
+        .into_iter()
+        .map(|i| i.name)
+        .filter(|n| n.to_lowercase().starts_with(&lower))
+        .collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
+/// `(name, subtitle, id)` of every item in an `ls --json` listing.
+fn pick_candidates(listing: &str) -> cmd::R<Vec<(String, String, String)>> {
+    let value: serde_json::Value =
+        serde_json::from_str(listing).map_err(|e| format!("unexpected listing: {e}"))?;
+    let text = |v: &serde_json::Value, k: &str| v[k].as_str().unwrap_or_default().to_owned();
+    Ok(value
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .map(|v| (text(v, "name"), text(v, "subtitle"), text(v, "id")))
+                .collect()
+        })
+        .unwrap_or_default())
 }
 
 /// The global options to pass on to the session agent.
@@ -284,8 +507,60 @@ fn run() -> R<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
     let opts = backend_options(&args)?;
+    if let Some(idle) = extra::config_idle(&opts.data_dir()) {
+        let _ = agent::CONFIG_IDLE.set(idle);
+    }
+    // Commands that need no backend.
+    match command {
+        "config" => {
+            extra::config(&mut std::io::stdout(), &opts.data_dir(), &args)?;
+            return Ok(ExitCode::SUCCESS);
+        }
+        "completions" => {
+            args.allow(&[], &[])?;
+            print!(
+                "{}",
+                extra::completion_script(args.arg(0).unwrap_or_default())?
+            );
+            return Ok(ExitCode::SUCCESS);
+        }
+        "man" => {
+            args.allow(&[], &[])?;
+            print!("{}", extra::man_page(HELP, env!("CARGO_PKG_VERSION")));
+            return Ok(ExitCode::SUCCESS);
+        }
+        _ => {}
+    }
     if command == "__agent" {
         return Ok(agent::serve(&opts));
+    }
+    // `pick` with a CLI session: list and copy through the agent, choose here.
+    if command == "pick" && agent::running(&opts) {
+        args.allow(&["show"], &["field"])?;
+        let mut words = global_args(&args);
+        words.extend(["ls".to_owned(), "--json".to_owned()]);
+        if let Some(listing) = agent::forward_words(&opts, &words) {
+            let listing = listing?;
+            let candidates = pick_candidates(&listing)?;
+            let id = extra::pick_choose(
+                &mut std::io::stdout(),
+                &args.rest().unwrap_or_default(),
+                candidates,
+            )?;
+            let mut words = global_args(&args);
+            if args.flag("show") {
+                words.extend(["get".to_owned(), id]);
+            } else {
+                words.extend(["copy".to_owned(), id]);
+                if let Some(f) = args.value("field") {
+                    words.extend(["--field".to_owned(), f.to_owned()]);
+                }
+            }
+            if let Some(r) = agent::forward_words(&opts, &words) {
+                print!("{}", r?);
+                return Ok(ExitCode::SUCCESS);
+            }
+        }
     }
     // CLI session (H-5): read commands go to the running agent.
     if let Some(r) = agent::try_forward(&opts, command, &raw) {
@@ -303,8 +578,7 @@ fn run() -> R<ExitCode> {
         if agent::running(&opts) {
             return Err(
                 "the session agent did not respond; it may still be running and unlocked"
-                    .to_owned()
-                    .into(),
+                    .to_owned(),
             );
         }
     }
@@ -329,7 +603,29 @@ fn run() -> R<ExitCode> {
     // returned; send it now if the server is reachable, else at the next
     // sync. Never an error: nothing is lost.
     if !opts.use_fake()
-        && matches!(command, "add" | "edit" | "rm" | "import" | "attach")
+        && matches!(
+            command,
+            "add"
+                | "edit"
+                | "rm"
+                | "import"
+                | "restore"
+                | "untrash"
+                | "empty-trash"
+                | "archive"
+                | "unarchive"
+                | "fav"
+                | "favorite"
+                | "unfav"
+                | "unfavorite"
+                | "duplicate"
+                | "dup"
+                | "history"
+                | "attach"
+                | "attachment"
+                | "conflicts"
+                | "settings"
+        )
         && let Err(e) = exec::block_on(client.sync().now())
     {
         eprintln!(
@@ -344,7 +640,7 @@ fn main() -> ExitCode {
         Ok(code) => code,
         Err(e) => {
             eprintln!("error: {e}");
-            ExitCode::FAILURE
+            ExitCode::from(extra::exit_code(&e))
         }
     }
 }

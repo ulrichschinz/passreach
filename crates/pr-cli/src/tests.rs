@@ -444,3 +444,205 @@ fn recovery_code_status_and_usage() {
     );
     assert!(run(&fake, "recover").unwrap_err().contains("unlocked"));
 }
+
+#[test]
+fn l02_item_commands_and_json() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    run(
+        &fake,
+        "add L02 Item --url https://l02.example --username bob --generate --tag l02",
+    )
+    .unwrap();
+    // --json read commands parse as JSON and carry no hidden values.
+    let ls: serde_json::Value = serde_json::from_str(&run(&fake, "ls --json").unwrap()).unwrap();
+    assert!(ls.as_array().is_some_and(|a| !a.is_empty()));
+    let got: serde_json::Value =
+        serde_json::from_str(&run(&fake, "get L02 Item --json").unwrap()).unwrap();
+    assert_eq!(got["name"], "L02 Item");
+    let fields = got["fields"].as_array().unwrap();
+    assert!(
+        fields
+            .iter()
+            .filter(|f| f["sensitive"] == true)
+            .all(|f| f["value"].is_null()),
+        "{got}"
+    );
+    let shown: serde_json::Value =
+        serde_json::from_str(&run(&fake, "get L02 Item --json --show").unwrap()).unwrap();
+    assert!(
+        shown["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["sensitive"] == true && f["value"].is_string())
+    );
+    let status: serde_json::Value =
+        serde_json::from_str(&run(&fake, "status --json").unwrap()).unwrap();
+    assert_eq!(status["lock"], "unlocked");
+    let tags = run(&fake, "tags --json").unwrap();
+    assert!(tags.contains("\"l02\""), "{tags}");
+    // Favourite, archive, trash and back.
+    assert!(run(&fake, "fav L02 Item").unwrap().contains("favourite"));
+    run(&fake, "archive L02 Item").unwrap();
+    assert!(run(&fake, "ls --archive").unwrap().contains("L02 Item"));
+    run(&fake, "unarchive L02 Item").unwrap();
+    run(&fake, "rm L02 Item").unwrap();
+    assert!(run(&fake, "ls --trash").unwrap().contains("L02 Item"));
+    run(&fake, "restore L02 Item").unwrap();
+    assert!(!run(&fake, "ls --trash").unwrap().contains("L02 Item"));
+    assert!(
+        run(&fake, "duplicate L02 Item")
+            .unwrap()
+            .contains("Created")
+    );
+    run(&fake, "edit L02 Item --username carol").unwrap();
+    let hist = run(&fake, "history L02 Item --json").unwrap();
+    let hist: serde_json::Value = serde_json::from_str(&hist).unwrap();
+    assert!(hist.as_array().is_some_and(|a| !a.is_empty()), "{hist}");
+    // Usage errors map to exit code 2, misses to 4.
+    let e = run(&fake, "restore").unwrap_err();
+    assert_eq!(crate::extra::exit_code(&e), 2, "{e}");
+    let e = run(&fake, "get zzzz-no-such-item-zzzz").unwrap_err();
+    assert_eq!(crate::extra::exit_code(&e), 4, "{e}");
+}
+
+#[test]
+fn l02_health_attach_run() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    let h: serde_json::Value = serde_json::from_str(&run(&fake, "health --json").unwrap()).unwrap();
+    assert!(h["score"].is_number(), "{h}");
+    assert!(run(&fake, "health").unwrap().contains("Score:"));
+    run(
+        &fake,
+        "add L02 Attach --url https://att.example --username a --generate",
+    )
+    .unwrap();
+    let dir = std::env::temp_dir().join(format!("pr-cli-attach-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    // Attachments are covered by attach_add_ls_get_rm (C-12 syntax).
+    // run: the password reaches the child's environment.
+    let marker = dir.join("env.txt");
+    run(
+        &fake,
+        &format!(
+            "run --env PR_SECRET=L02\\ Attach -- sh -c 'printf %s \"$PR_SECRET\" > {}'",
+            marker.display()
+        ),
+    )
+    .unwrap();
+    let got = std::fs::read_to_string(&marker).unwrap();
+    assert!(got.len() >= 16, "{got}");
+    assert!(run(&fake, "run --env 1BAD=x -- true").is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn l02_conflicts_log_recovery_doctor() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    let c: serde_json::Value =
+        serde_json::from_str(&run(&fake, "conflicts --json").unwrap()).unwrap();
+    assert!(c.is_array(), "{c}");
+    assert!(run(&fake, "conflicts").is_ok());
+    let log: serde_json::Value =
+        serde_json::from_str(&run(&fake, "security-log --json").unwrap()).unwrap();
+    assert!(log.is_array(), "{log}");
+    assert!(run(&fake, "doctor https://vault.example --json").is_ok());
+    let e = run(&fake, "conflicts resolve x").unwrap_err();
+    assert_eq!(crate::extra::exit_code(&e), 2, "{e}");
+}
+
+#[test]
+fn l02_secure_note_and_reprompt() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    let out = run(
+        &fake,
+        "add L02 Note --note --notes \"door code 1234\" --tag home",
+    )
+    .unwrap();
+    assert!(out.contains("Added \"L02 Note\""), "{out}");
+    let got: serde_json::Value =
+        serde_json::from_str(&run(&fake, "get L02 Note --json").unwrap()).unwrap();
+    assert_eq!(got["type"], "note", "{got}");
+    assert_eq!(got["notes"], "door code 1234");
+    assert!(run(&fake, "add Bad --note --username x").is_err());
+    run(&fake, "edit L02 Note --reprompt").unwrap();
+}
+
+#[test]
+fn l02_bitwarden_export_roundtrips_through_the_import() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    // Reprompt items: one confirmation up front, as `export` does.
+    crate::exec::block_on(
+        fake.account()
+            .confirm_access(pr_client::AccessProof::Password(
+                pr_client::SecretString::from(FakeClient::PASSWORD),
+            )),
+    )
+    .unwrap();
+    let mut sink = Vec::new();
+    let ctx = Ctx {
+        client: &fake,
+        shell: true,
+        out: &mut sink,
+    };
+    let items = crate::cmd::export_items(&ctx).unwrap();
+    let plain = crate::extra::bitwarden_json(&items).unwrap();
+    let sealed = pr_import::bitwarden::seal_protected(plain.as_bytes(), "pw for export").unwrap();
+    let back = pr_import::bitwarden::import(sealed.as_bytes(), Some("pw for export")).unwrap();
+    assert_eq!(back.items.len(), items.len());
+    let logins = items.iter().filter(|i| i.template == "login").count();
+    let back_logins = back
+        .items
+        .iter()
+        .filter(|i| i.kind == pr_import::ImportedKind::Login)
+        .count();
+    assert_eq!(logins, back_logins);
+}
+
+#[test]
+fn l02_account_settings() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    run(&fake, "settings set default-match domain").unwrap();
+    run(&fake, "settings never-save add Bank.Example").unwrap();
+    let v: serde_json::Value =
+        serde_json::from_str(&run(&fake, "settings --json").unwrap()).unwrap();
+    assert_eq!(v["default_match"], "domain", "{v}");
+    assert!(v["never_save"].to_string().contains("bank.example"), "{v}");
+    assert!(run(&fake, "settings set servers http://plain.example").is_err());
+}
+
+#[test]
+fn pick_fuzzy_unique_shows_item() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    run(&fake, "add Zebra Quokka Vault --username zq --generate").unwrap();
+    let out = run(&fake, "pick zqv --show").unwrap();
+    assert!(
+        out.contains("Zebra Quokka Vault") && out.contains("zq"),
+        "{out}"
+    );
+    assert!(run(&fake, "pick qqqqxxxxjjjj").is_err());
+}
+
+#[test]
+fn shell_completion_commands_and_items() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    run(&fake, "add Zebra Quokka Vault --username zq --generate").unwrap();
+    let c = super::complete_word(&fake, &[], "pi");
+    assert_eq!(c, vec!["pick".to_owned()]);
+    let c = super::complete_word(&fake, &["copy".to_owned()], "zebra");
+    assert_eq!(c, vec!["Zebra Quokka Vault".to_owned()]);
+    assert!(super::complete_word(&fake, &["generate".to_owned()], "z").is_empty());
+    // Locked: no item names.
+    let locked = FakeClient::new(FakeClient::DEFAULT_SEED);
+    assert!(super::complete_word(&locked, &["copy".to_owned()], "").is_empty());
+}
+
+#[test]
+fn pick_candidates_from_ls_json() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    let listing = run(&fake, "ls --json").unwrap();
+    let c = super::pick_candidates(&listing).unwrap();
+    assert!(!c.is_empty() && c.iter().all(|(n, _, id)| !n.is_empty() && id.len() == 32));
+    assert!(super::pick_candidates("not json").is_err());
+}

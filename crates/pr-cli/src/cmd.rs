@@ -82,7 +82,7 @@ pub fn api<T>(f: ApiFuture<'_, T>) -> R<T> {
     block_on(f).map_err(|e| client_err(&e))
 }
 
-fn io_err(e: std::io::Error) -> String {
+pub(crate) fn io_err(e: std::io::Error) -> String {
     format!("input/output error: {e}")
 }
 
@@ -92,12 +92,12 @@ macro_rules! say {
     };
 }
 
-fn password(prompt: &str) -> R<SecretString> {
+pub(crate) fn password(prompt: &str) -> R<SecretString> {
     term::read_secret(prompt).map_err(io_err)
 }
 
 /// Makes sure the vault is unlocked; asks for the master password if not.
-fn ensure_unlocked(ctx: &mut Ctx<'_>) -> R<()> {
+pub(crate) fn ensure_unlocked(ctx: &mut Ctx<'_>) -> R<()> {
     match ctx.client.status().lock {
         LockState::Unlocked => Ok(()),
         LockState::NoAccount => Err(
@@ -120,7 +120,7 @@ fn ensure_unlocked(ctx: &mut Ctx<'_>) -> R<()> {
 }
 
 /// Opens the "confirm again" window for items with reprompt.
-fn confirm_access(ctx: &Ctx<'_>) -> R<()> {
+pub(crate) fn confirm_access(ctx: &Ctx<'_>) -> R<()> {
     eprintln!("This item asks for your master password again.");
     let pw = password("Master password: ")?;
     api(ctx
@@ -129,7 +129,7 @@ fn confirm_access(ctx: &Ctx<'_>) -> R<()> {
         .confirm_access(AccessProof::Password(pw)))
 }
 
-fn reveal(ctx: &Ctx<'_>, handle: &SecretHandle) -> R<SecretString> {
+pub(crate) fn reveal(ctx: &Ctx<'_>, handle: &SecretHandle) -> R<SecretString> {
     match block_on(ctx.client.vault().reveal(handle.clone())) {
         Err(ClientError::RepromptRequired) => {
             confirm_access(ctx)?;
@@ -139,7 +139,7 @@ fn reveal(ctx: &Ctx<'_>, handle: &SecretHandle) -> R<SecretString> {
     }
 }
 
-fn totp_code(ctx: &Ctx<'_>, id: &ItemId) -> R<pr_client::TotpCode> {
+pub(crate) fn totp_code(ctx: &Ctx<'_>, id: &ItemId) -> R<pr_client::TotpCode> {
     match block_on(ctx.client.totp().code(id.clone())) {
         Err(ClientError::RepromptRequired) => {
             confirm_access(ctx)?;
@@ -175,7 +175,7 @@ fn this_device(args: &Args) -> DeviceInfo {
 
 // --- item lookup -----------------------------------------------------------
 
-fn all_items(ctx: &Ctx<'_>, view: ListView) -> R<Vec<ItemSummary>> {
+pub(crate) fn all_items(ctx: &Ctx<'_>, view: ListView) -> R<Vec<ItemSummary>> {
     api(ctx.client.vault().list(ListFilter {
         view,
         ..ListFilter::default()
@@ -184,7 +184,7 @@ fn all_items(ctx: &Ctx<'_>, view: ListView) -> R<Vec<ItemSummary>> {
 
 /// Finds one item by id, unique id prefix (at least 4 characters), exact
 /// name (case-insensitive) or a search with exactly one hit.
-fn resolve(ctx: &Ctx<'_>, query: &str, view: ListView) -> R<ItemId> {
+pub(crate) fn resolve(ctx: &Ctx<'_>, query: &str, view: ListView) -> R<ItemId> {
     if let Ok(id) = ItemId::parse(query) {
         return Ok(id);
     }
@@ -229,15 +229,26 @@ fn ambiguous<'a>(query: &str, items: impl Iterator<Item = &'a ItemSummary>) -> S
     s
 }
 
-fn short_id(id: &ItemId) -> &str {
+pub(crate) fn short_id(id: &ItemId) -> &str {
     id.as_str().get(..8).unwrap_or(id.as_str())
 }
 
 // --- commands ----------------------------------------------------------------
 
 /// `status`
-pub fn status(ctx: &mut Ctx<'_>, _args: &Args) -> R<()> {
+pub fn status(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     let s = ctx.client.status();
+    if args.flag("json") {
+        let last_ok = if s.is_unlocked() {
+            block_on(ctx.client.sync().state())
+                .ok()
+                .and_then(|st| st.last_ok)
+        } else {
+            None
+        };
+        crate::extra::print_json(ctx, &crate::extra::status_json(&s, last_ok));
+        return Ok(());
+    }
     let lock = match s.lock {
         LockState::NoAccount => "no account",
         LockState::Locked => "locked",
@@ -450,6 +461,10 @@ fn devices_list(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     args.allow(&[], &[])?;
     ensure_unlocked(ctx)?;
     let list = api(ctx.client.devices().list())?;
+    if args.flag("json") {
+        crate::extra::print_json(ctx, &crate::extra::devices_json(&list));
+        return Ok(());
+    }
     for d in &list {
         let id = d.id.to_string();
         let seen = d.last_seen.map_or_else(|| "-".to_owned(), seen_ago);
@@ -693,7 +708,11 @@ pub fn lock(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     Ok(())
 }
 
-fn print_list(ctx: &mut Ctx<'_>, items: &[ItemSummary]) {
+pub(crate) fn print_list(ctx: &mut Ctx<'_>, args: &Args, items: &[ItemSummary]) {
+    if args.flag("json") {
+        crate::extra::print_json(ctx, &crate::extra::items_json(items));
+        return;
+    }
     if items.is_empty() {
         say!(ctx, "(no items)");
         return;
@@ -755,7 +774,7 @@ pub fn ls(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
         tag: args.value("tag").map(str::to_owned),
         ..ListFilter::default()
     }))?;
-    print_list(ctx, &items);
+    print_list(ctx, args, &items);
     Ok(())
 }
 
@@ -765,7 +784,7 @@ pub fn search(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     let query = args.rest().ok_or("usage: passreach search <terms…>")?;
     ensure_unlocked(ctx)?;
     let items = api(ctx.client.vault().search(&query))?;
-    print_list(ctx, &items);
+    print_list(ctx, args, &items);
     Ok(())
 }
 
@@ -789,10 +808,10 @@ pub fn match_url(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     let hits: Vec<ItemSummary> = c.hits.into_iter().map(|x| x.item).collect();
     let related: Vec<ItemSummary> = c.related.into_iter().map(|x| x.item).collect();
     say!(ctx, "Here:");
-    print_list(ctx, &hits);
+    print_list(ctx, args, &hits);
     if !related.is_empty() {
         say!(ctx, "Related sites (fill only after confirming):");
-        print_list(ctx, &related);
+        print_list(ctx, args, &related);
     }
     Ok(())
 }
@@ -806,6 +825,17 @@ pub fn totp(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     ensure_unlocked(ctx)?;
     let id = resolve(ctx, &query, ListView::All)?;
     let code = totp_code(ctx, &id)?;
+    if args.flag("json") {
+        crate::extra::print_json(
+            ctx,
+            &serde_json::json!({
+                "code": code.code.expose(),
+                "remaining": code.remaining,
+                "period": code.period,
+            }),
+        );
+        return Ok(());
+    }
     say!(
         ctx,
         "{}  ({} s left of {} s)",
@@ -823,6 +853,11 @@ pub fn get(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     let id = resolve(ctx, &query, ListView::All)?;
     let item = api(ctx.client.vault().get(id.clone()))?;
     let show = args.flag("show");
+    if args.flag("json") {
+        let v = crate::extra::item_json(ctx, &item, show)?;
+        crate::extra::print_json(ctx, &v);
+        return Ok(());
+    }
     let s = &item.summary;
     say!(ctx, "Name:      {}", s.name);
     say!(ctx, "ID:        {}", s.id);
@@ -892,7 +927,10 @@ pub fn get(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     Ok(())
 }
 
-fn first_field<'a>(item: &'a ItemView, kind: &FieldKind) -> Option<&'a pr_client::FieldView> {
+pub(crate) fn first_field<'a>(
+    item: &'a ItemView,
+    kind: &FieldKind,
+) -> Option<&'a pr_client::FieldView> {
     item.fields.iter().find(|f| &f.kind == kind)
 }
 
@@ -1139,15 +1177,18 @@ fn new_password(ctx: &Ctx<'_>, args: &Args) -> R<(SecretString, bool)> {
 /// `add <name> [--url U] [--username U] [--generate [--length N]] [--tag T]… [--notes N]`
 pub fn add(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     args.allow(
-        &with(&["generate", "favorite"], GEN_FLAGS),
+        &with(
+            &["generate", "favorite", "note", "totp", "reprompt"],
+            GEN_FLAGS,
+        ),
         &with(
             &["url", "username", "tag", "notes", "type", "field"],
             GEN_VALUES,
         ),
     )?;
     let name = args.rest().ok_or(
-        "usage: passreach add <name> [--type T] [--field Label=value]… [--url U] [--username U] \
-         [--generate] [--tag T] [--notes N]",
+        "usage: passreach add <name> [--type T] [--field Label=value]… [--note] [--url U] \
+         [--username U] [--generate] [--totp] [--tag T] [--notes N]",
     )?;
     ensure_unlocked(ctx)?;
     if let Some(t) = args.value("type")
@@ -1155,21 +1196,41 @@ pub fn add(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     {
         return add_typed(ctx, args, t, name);
     }
+    let note = args.flag("note");
+    if note && (args.value("username").is_some() || args.flag("generate") || args.flag("totp")) {
+        return Err("usage: a --note has no username, password or one-time code".to_owned());
+    }
     let mut fields = Vec::new();
     if let Some(u) = args.value("username") {
         fields.push(FieldDraft::new(FieldKind::Username, "Username", u));
     }
-    let (pw, generated) = new_password(ctx, args)?;
-    fields.push(FieldDraft {
-        field_id: None,
-        kind: FieldKind::Password,
-        label: "Password".to_owned(),
-        section: None,
-        sensitive: true,
-        value: FieldInput::Set(pw),
-    });
+    let generated = if note {
+        false
+    } else {
+        let (pw, generated) = new_password(ctx, args)?;
+        fields.push(FieldDraft {
+            field_id: None,
+            kind: FieldKind::Password,
+            label: "Password".to_owned(),
+            section: None,
+            sensitive: true,
+            value: FieldInput::Set(pw),
+        });
+        generated
+    };
+    if args.flag("totp") {
+        fields.push(FieldDraft {
+            field_id: None,
+            kind: FieldKind::Totp,
+            label: "One-time code".to_owned(),
+            section: None,
+            sensitive: true,
+            value: FieldInput::Set(totp_secret()?),
+        });
+    }
     let draft = ItemDraft {
-        template: "login".to_owned(),
+        reprompt: args.flag("reprompt"),
+        template: if note { "note" } else { "login" }.to_owned(),
         name,
         fields,
         uris: args
@@ -1200,6 +1261,16 @@ pub fn add(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
         );
     }
     Ok(())
+}
+
+/// Asks for a one-time code secret (base32) or an `otpauth://` link,
+/// hidden like a password so it stays out of the shell history.
+fn totp_secret() -> R<SecretString> {
+    let s = password("One-time code secret or otpauth:// link: ")?;
+    if s.expose().trim().is_empty() {
+        return Err("cancelled: no one-time code secret given".to_owned());
+    }
+    Ok(SecretString::from(s.expose().trim()))
 }
 
 /// `import --bitwarden <file> | --csv <file> [--map spec] | --keepass <file>
@@ -1470,7 +1541,7 @@ fn import_items(ctx: &mut Ctx<'_>, parsed: pr_import::Import) -> R<()> {
 
 /// The draft that leaves `item` unchanged: plain values are set again,
 /// hidden ones kept (so nothing has to be revealed to edit the rest).
-fn draft_of(item: &ItemView) -> ItemDraft {
+pub(crate) fn draft_of(item: &ItemView) -> ItemDraft {
     ItemDraft {
         template: item.summary.template.clone(),
         name: item.summary.name.clone(),
@@ -1519,7 +1590,15 @@ fn set_field(draft: &mut ItemDraft, kind: FieldKind, label: &str, value: SecretS
 pub fn edit(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     args.allow(
         &with(
-            &["password", "generate", "favorite", "no-favorite"],
+            &[
+                "password",
+                "generate",
+                "favorite",
+                "no-favorite",
+                "totp",
+                "reprompt",
+                "no-reprompt",
+            ],
             GEN_FLAGS,
         ),
         &with(&["name", "url", "username", "tag", "notes"], GEN_VALUES),
@@ -1571,6 +1650,14 @@ pub fn edit(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     }
     if args.flag("favorite") || args.flag("no-favorite") {
         draft.favorite = args.flag("favorite");
+        changed = true;
+    }
+    if args.flag("reprompt") || args.flag("no-reprompt") {
+        draft.reprompt = args.flag("reprompt");
+        changed = true;
+    }
+    if args.flag("totp") {
+        set_field(&mut draft, FieldKind::Totp, "One-time code", totp_secret()?);
         changed = true;
     }
     if !changed {
@@ -1724,7 +1811,7 @@ pub fn generate(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     Ok(())
 }
 
-fn match_name(m: MatchMode) -> &'static str {
+pub(crate) fn match_name(m: MatchMode) -> &'static str {
     match m {
         MatchMode::Host => "host",
         MatchMode::Domain => "domain",
@@ -1735,7 +1822,7 @@ fn match_name(m: MatchMode) -> &'static str {
     }
 }
 
-fn match_from(name: &str) -> Option<MatchMode> {
+pub(crate) fn match_from(name: &str) -> Option<MatchMode> {
     Some(match name {
         "host" => MatchMode::Host,
         "domain" => MatchMode::Domain,
@@ -1818,10 +1905,19 @@ pub(crate) fn export_items(ctx: &Ctx<'_>) -> R<Vec<pr_import::passreach::ExportI
 /// export password as PRX1 (ADR 0685, SCR-09). The file is created new
 /// (never overwritten) and readable only by the owner.
 pub fn export(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
-    args.allow(&[], &["out"])?;
+    args.allow(&[], &["out", "format"])?;
     let path = args
         .value("out")
-        .ok_or("usage: passreach export --out <file>")?;
+        .ok_or("usage: passreach export --out <file> [--format passreach|bitwarden]")?;
+    let bitwarden = match args.value("format") {
+        None | Some("passreach" | "prx1") => false,
+        Some("bitwarden") => true,
+        Some(other) => {
+            return Err(format!(
+                "usage: unknown export format \"{other}\" (passreach or bitwarden)"
+            ));
+        }
+    };
     if std::path::Path::new(path).exists() {
         return Err(format!("{path} exists; choose a new file name"));
     }
@@ -1840,6 +1936,22 @@ pub fn export(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
         term::read_new_secret("Export password: ", "Export password again: ").map_err(io_err)?;
     if pw.expose().chars().count() < 8 {
         return Err("the export password needs at least 8 characters".to_owned());
+    }
+    if bitwarden {
+        let plain = crate::extra::bitwarden_json(&items)?;
+        let sealed = pr_import::bitwarden::seal_protected(plain.as_bytes(), pw.expose())
+            .map_err(|e| e.to_string())?;
+        write_new_private(path, sealed.as_bytes()).map_err(io_err)?;
+        say!(
+            ctx,
+            "Exported {} items to {path} (Bitwarden JSON, password-protected).",
+            items.len()
+        );
+        say!(
+            ctx,
+            "  Import it in Bitwarden: Tools > Import data > Bitwarden (json), with the export password."
+        );
+        return Ok(());
     }
     let file = pr_import::passreach::seal(
         &items,
@@ -1871,7 +1983,7 @@ pub fn export(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     Ok(())
 }
 
-fn write_new_private(path: &str, bytes: &[u8]) -> std::io::Result<()> {
+pub(crate) fn write_new_private(path: &str, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write as _;
     let mut opts = std::fs::OpenOptions::new();
     opts.write(true).create_new(true);

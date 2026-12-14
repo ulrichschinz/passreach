@@ -17,7 +17,7 @@
 //!
 //! The MAC is verified in constant time before any decryption (fail closed).
 
-use aes::cipher::{BlockCipherDecrypt, KeyInit};
+use aes::cipher::{BlockCipherDecrypt, BlockCipherEncrypt, KeyInit};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;
 use hmac::{Hmac, Mac};
@@ -219,6 +219,99 @@ fn decrypt_encstring(s: &str, keys: &Keys) -> Result<Zeroizing<Vec<u8>>, ImportE
     let n = out.len() - pad;
     out.truncate(n);
     Ok(out)
+}
+
+// --- export (L-02: parallel use with Bitwarden on the phone) -------------------
+
+/// Argon2id parameters of the export (Bitwarden's defaults: 3 passes,
+/// 64 MiB, 4 lanes).
+const EXPORT_ARGON: (u32, u32, u32) = (3, 64, 4);
+
+fn rand<const N: usize>() -> Result<[u8; N], ImportError> {
+    let mut b = [0u8; N];
+    pr_crypto::random_bytes(&mut b)
+        .map_err(|e| ImportError::Format(format!("randomness: {e:?}")))?;
+    Ok(b)
+}
+
+/// AES-256-CBC + HMAC-SHA256 EncString type 2 with a fresh random IV.
+fn encrypt_encstring(keys: &Keys, plain: &[u8]) -> Result<String, ImportError> {
+    let iv: [u8; 16] = rand()?;
+    let cipher = aes::Aes256::new_from_slice(keys.enc.as_ref()).map_err(|_| internal())?;
+    let pad = 16 - plain.len() % 16;
+    let mut p = Zeroizing::new(Vec::with_capacity(plain.len() + pad));
+    p.extend_from_slice(plain);
+    p.extend(std::iter::repeat_n(
+        u8::try_from(pad).map_err(|_| internal())?,
+        pad,
+    ));
+    let mut prev = iv;
+    let mut ct = Vec::with_capacity(p.len());
+    for chunk in p.as_chunks::<16>().0 {
+        let mut b = aes::Block::default();
+        for ((x, c), v) in b.iter_mut().zip(chunk.iter()).zip(prev.iter()) {
+            *x = c ^ v;
+        }
+        cipher.encrypt_block(&mut b);
+        prev.copy_from_slice(&b);
+        ct.extend_from_slice(&b);
+    }
+    let mut m =
+        <HmacSha256 as KeyInit>::new_from_slice(keys.mac.as_ref()).map_err(|_| internal())?;
+    m.update(&iv);
+    m.update(&ct);
+    let mac = m.finalize().into_bytes();
+    Ok(format!(
+        "2.{}|{}|{}",
+        B64.encode(iv),
+        B64.encode(&ct),
+        B64.encode(mac)
+    ))
+}
+
+/// Seals an unencrypted Bitwarden JSON export (`plain_json`) as Bitwarden's
+/// password-protected JSON export (Argon2id, random salt and IVs), which
+/// Bitwarden apps import with the same password. Nothing in clear leaves
+/// this function.
+///
+/// # Errors
+/// [`ImportError::KdfParams`] or [`ImportError::Format`] if the KDF or
+/// randomness fail.
+pub fn seal_protected(plain_json: &[u8], password: &str) -> Result<String, ImportError> {
+    let salt = B64.encode(rand::<16>()?);
+    let (t, m, p) = EXPORT_ARGON;
+    let mut obj = serde_json::json!({
+        "encrypted": true,
+        "passwordProtected": true,
+        "salt": salt,
+        "kdfType": 1,
+        "kdfIterations": t,
+        "kdfMemory": m,
+        "kdfParallelism": p,
+    });
+    let map = obj.as_object().ok_or_else(internal)?;
+    let keys = derive_keys(map, password)?;
+    let validation = uuid_v4()?;
+    obj["encKeyValidation_DO_NOT_EDIT"] =
+        Value::String(encrypt_encstring(&keys, validation.as_bytes())?);
+    obj["data"] = Value::String(encrypt_encstring(&keys, plain_json)?);
+    Ok(obj.to_string())
+}
+
+/// A random UUID v4 (item ids of the export).
+pub fn uuid_v4() -> Result<String, ImportError> {
+    let mut b: [u8; 16] = rand()?;
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    let h: String = b.iter().map(|x| format!("{x:02x}")).collect();
+    Ok(format!(
+        "{}-{}-{}-{}-{}",
+        &h[0..8],
+        &h[8..12],
+        &h[12..16],
+        &h[16..20],
+        &h[20..32]
+    ))
 }
 
 fn s(v: &Value, k: &str) -> Option<String> {
@@ -587,6 +680,24 @@ mod tests {
             Value::String(encstring(&keys, b"validation-uuid", [7; 16]));
         obj["data"] = Value::String(encstring(&keys, PLAIN.as_bytes(), [9; 16]));
         obj.to_string()
+    }
+
+    #[test]
+    fn sealed_export_opens_with_the_import() {
+        let sealed = seal_protected(PLAIN.as_bytes(), "export pw 1").unwrap();
+        assert!(!sealed.contains("s3cr3t"));
+        let a = import(sealed.as_bytes(), Some("export pw 1")).unwrap();
+        let b = import(PLAIN.as_bytes(), None).unwrap();
+        assert_eq!(a.items.len(), b.items.len());
+        assert!(matches!(
+            import(sealed.as_bytes(), Some("wrong")),
+            Err(ImportError::WrongPasswordOrTampered)
+        ));
+        // Fresh salt and IVs every time.
+        assert_ne!(
+            sealed,
+            seal_protected(PLAIN.as_bytes(), "export pw 1").unwrap()
+        );
     }
 
     #[test]
