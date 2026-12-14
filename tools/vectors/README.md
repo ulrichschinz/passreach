@@ -249,6 +249,21 @@ that `pr-format` accepts and the owner must reject. `reported_as` lists
 vectors that break two rules, of which `pr-format` reports the other;
 `undeclared_rule_ids` gives the rule of rule vectors without `rule_id`.
 
+**`rule_id` and `also_breaks` in spec vectors (ADR 0128 item 4).** Every
+invalid vector with `"fails": "rule"` names the rule it breaks in `rule_id`.
+A rule vector breaks only that rule, unless its defect cannot avoid a
+further one: then `also_breaks` lists the other rule ids (today
+`RekeyRequest/entries-swapped`, `CommitsResponse/record-unpadded`,
+`ChainListResponse/signer-not-remaining`). The spec does not fix the order
+in which an implementation checks rules, so an owning package's test (C-03,
+C-04, S-xx, …) passes such a vector if the implementation rejects it at the
+rule stage and reports `rule_id` **or any rule in `also_breaks`**; reporting
+a rule outside both, or accepting the vector, fails. Example:
+`RekeyRequest/entries-swapped` may be reported as `rekey-atomic`.
+`validate.py` reports `rule_id` (its check order is the spec's reference
+order) and checks that `also_breaks` is exactly the set of further rules
+its checks find.
+
 - `pr-format/structures` and `crates/pr-format/tests/spec_vectors.rs` take
   their exceptions only from this file and fail on any entry that is no
   longer needed (a listed vector `pr-format` rejects, an id the spec does
