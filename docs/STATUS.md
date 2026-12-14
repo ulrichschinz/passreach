@@ -158,6 +158,26 @@ Open:
 - Known failures from lanes: pr-vault `a_cutoff_ahead_pins_the_chain` (also on main before); axe target-size and 200 % width on the vault panel; ext-firefox save "already" step.
 - Gaps: passkey browser bridge (E-09) and EdDSA/exclude list through the client API; 300-pair match vector file; content script does not use pr-match field rules yet; user equivalent-domain groups and remember-site in the real client; cross-origin frame fill needs host permission; backups over 64 MiB fail once attachments are large; blob retention; CLI duplicates in `extra.rs` to remove; p-cli's `recovery-code --json` and its attach syntax were dropped in favour of the kept versions; CLI texts not in the I-01 catalogue; recovery on a revoked locked device; no QR code for invitations or the kit.
 
+## Product push w2, lane cli: end-to-end usability pass (2026-12-14, branch p-cli-w2)
+
+Walked handbook chapters 4 (first account) and 5 (daily use) literally with the real CLI against a fresh passreachd (init, status, add, unlock, ls/get/search/match, add/edit/fav/duplicate/rm/restore/archive, attach add/ls/get, import --csv, kit, login on a second device, health). Fixed on the branch:
+
+- A rate-limited `GET /v1/server` was reported as `ServerIdentityMismatch … server key not yet verified` (scary and wrong); pr-sync now reports `RateLimited` (still fails closed, nothing learned from the response; test `rate_limit_before_the_key_is_known_is_not_a_mismatch`).
+- `passreach unlock` session now also runs non-interactive changes (fav/unfav, archive/unarchive, rm to trash, restore, duplicate, edit without secrets, add --generate/--note) and the read forms of devices, security-log, recovery-code status, settings, attach ls. Before, every change asked for the password and five changes a minute hit the sign-in limit (ADR 0697 follow-up).
+- `passreach health` failed with `Unsupported: Health::report` on the real client; implemented on the device (same rules as the fake client).
+- Clear messages: no input at a prompt, rate limit, unsupported function, `totp` on an item without code, empty never-save list; `kit` asks once when locked; `login`/`recover --kit-file` read the file from `kit --out`; `login` asks for the kit link and explains a bare key; init no longer claims the vault stays unlocked and points to `passreach kit`; help shows `--device-name` and `add --type`, no longer says the real client is missing.
+- passreachd prints a `fingerprint` line (base32, as users see it at init); `import`/`export` say "item(s)"; `run --env` uses the session.
+- Handbook 03/04/05 (en, de) updated; help block in chapter 5 regenerated from the binary. i18n golden file regenerated (it was stale on main).
+
+Bigger rough edges found (not fixed):
+- Real client stubs still `Unsupported`: `history` (Vault::history), `conflicts` (+resolve), `doctor` (Diagnostics::check_server), generator history, import plans. Help, handbook and the w1 STATUS list them as available; `status` shows "Conflicts: none" although the list is not implemented.
+- Every CLI process without a session fetches `GET /v1/server` and signs in; about five commands per minute hit the server's rate limit (also `GET /v1/server`). Caching the verified server key in the store and a less strict limit for `/v1/server` would fix most of it.
+- `attach add/get`, `import`, `export` do not use the session (their files are relative to the caller). `run --env` now takes its values from the session (command runs in the caller).
+- `security-log` shows "(no events)" right after account creation and device joins.
+- CLI texts are mostly English literals outside the I-01 catalogue (only the new messages are catalogued); messages switch to German with a German system locale while prompts stay English.
+- `import` says "Imported 1 items."; status prints full IDs while the handbook shows shortened ones.
+- Extension walk-through (chapter 6) not done in this pass (no browser run); chapter 4 still says an extension-created account cannot be signed in again after a browser restart.
+
 ## Orchestration note
 
 All agents (builders, every critique and re-check) run on Opus 5.5 (owner decision of 2026-12-13). A local usage watcher (untracked, `.claude/limit-watch/`) pauses all agents at 90 % of the 5-hour or 7-day limit and resumes them after the reset.

@@ -80,19 +80,22 @@ Account created. EMERGENCY KIT — store it offline (print it or write it down):
   Account Secret Key:  4EMM-3CA6-…-2GPZ
   Kit link:            passreach:kit?u=…&f=…&a=…&g=…&k=…
 
-You need the Account Secret Key and your master password to sign in on a new
-device when no other device is at hand. Nobody, not even the server, can recover it.
+To sign in on a new device without another device at hand you need the whole
+kit link and your master password. Nobody, not even the server, can recover them.
+`passreach kit` shows the kit again later (it asks for the master password).
 Type "saved" once the kit is stored:
 ```
 
 4. **Bewahre das Kit auf** (siehe unten) und tippe dann `saved`. Die CLI
-   antwortet `Done. The vault is unlocked and empty.`
+   antwortet `Done. Next: `passreach unlock` starts a session (15 min), `passreach add <name> --url <address>` adds a login.`
 
 Beendest du die Eingabe, ohne `saved` zu tippen (Strg-D), besteht das Konto
 trotzdem; die CLI sagt
-`Kit not confirmed; `passreach status` keeps working, confirm later.`
-Die Alpha hat keinen Befehl, um das später zu bestätigen oder das Kit noch
-einmal anzuzeigen. Bewahre das Kit also auf, bevor du weitermachst.
+`Kit not confirmed. The account works; `passreach kit` shows the kit again.`
+`passreach kit` (Master-Passwort) zeigt das Kit jederzeit wieder an, und
+`passreach kit --out DATEI` schreibt es als Textdatei zum Ausdrucken;
+`passreach login --kit-file DATEI` liest auf einem neuen Gerät den Kit-Link
+aus dieser Datei.
 
 ## Der Account Secret Key und das Notfallkit
 
@@ -126,8 +129,9 @@ Der echte Client der Alpha meldet sich nur mit dem **vollständigen Kit-Link**
 an. Der Account Secret Key allein reicht nicht, denn der Client braucht auch
 den Server, die Account ID und den Genesis-Hash, die im Link stehen:
 
-- CLI: `login` mit dem bloßen Schlüssel scheitert mit
-  `InvalidInput: kit (Malformed)`.
+- CLI: `login` fragt nach dem Kit-Link; mit dem bloßen Schlüssel scheitert
+  es und sagt, dass es den ganzen Kit-Link braucht (beginnt mit
+  `passreach:kit?`).
 - Erweiterung: „Dieser Server braucht den ganzen Kit-Link aus deinem
   Notfallkit (beginnt mit passreach:kit?).“
 

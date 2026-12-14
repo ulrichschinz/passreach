@@ -24,6 +24,7 @@ passreachd 0.0.0
 data       /path/to/passreach-test/server
 base URL   http://127.0.0.1:8787
 server_id  983b8f41…98a63ff
+fingerprint TA5Y6QONHGE7TRLEIXXQJY5MXZXN6JCO43WMFZ4UPNNXZ6MKMP7Q
 invite     a37edb42…da64573
 link       passreach:invite?u=http%3A%2F%2F127.0.0.1%3A8787&f=TA5Y6QON…MKMP7Q&t=UN7NWQTQ…DNGIVZQ
 Ctrl-C or SIGTERM stops the server (in-flight requests finish first).
@@ -34,6 +35,7 @@ Ctrl-C or SIGTERM stops the server (in-flight requests finish first).
 | `data` | das verwendete Datenverzeichnis |
 | `base URL` | die Adresse, mit der sich Clients verbinden |
 | `server_id` | die Identität des Servers: der Hash seines öffentlichen Signaturschlüssels, hexadezimal. Sie bleibt gleich, solange das Datenverzeichnis erhalten bleibt. |
+| `fingerprint` | dieselbe Identität so, wie Nutzer sie bei `passreach init` sehen (Base32, der `f=`-Wert des Links). Gib sie ihnen über einen zweiten Kanal. |
 | `invite` | das Einladungs-Token (nur mit `--new-invite`) |
 | `link` | der Einladungslink für die Person, die ein Konto anlegt (nur mit `--new-invite`) |
 

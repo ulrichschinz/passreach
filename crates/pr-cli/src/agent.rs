@@ -82,14 +82,61 @@ pub fn forwardable(command: &str) -> bool {
     )
 }
 
+/// Writes the agent runs (ADR 0697 follow-up): only when they need no
+/// terminal input, so the agent never waits for or guesses an answer.
+/// `add` only with `--generate` or `--note` (else it asks for the
+/// password) and without `--type` (hidden fields) or `--totp`; `edit`
+/// without `--password`/`--totp`; `rm` without `--forever` (moves to the
+/// trash, which `restore` undoes). After the change the agent syncs.
+pub fn session_write(command: &str, args: &Args) -> bool {
+    let no = |names: &[&str]| {
+        !names
+            .iter()
+            .any(|n| args.flag(n) || args.value(n).is_some())
+    };
+    match command {
+        "fav" | "favorite" | "unfav" | "unfavorite" | "archive" | "unarchive" | "restore"
+        | "untrash" | "duplicate" | "dup" => true,
+        "rm" | "remove" | "delete" => no(&["forever"]),
+        "edit" => no(&["password", "totp"]),
+        "add" => (args.flag("generate") || args.flag("note")) && no(&["type", "totp", "field"]),
+        _ => false,
+    }
+}
+
+/// Read commands with subcommands the agent runs only in their read
+/// form: `devices` (not `revoke`), `security-log`, `recovery-code`
+/// (`status` only), `conflicts` (not `resolve`), `settings` (the list),
+/// `attach ls` (not `add`/`get`, whose paths are relative to the caller).
+pub fn session_read(command: &str, args: &Args) -> bool {
+    let sub = args.positional.get(1).map(String::as_str);
+    match command {
+        "devices" => sub.is_none(),
+        "security-log" => true,
+        "recovery-code" => matches!(sub, None | Some("status")),
+        "conflicts" => sub.is_none(),
+        "settings" => sub.is_none(),
+        "attach" | "attachment" => sub == Some("ls"),
+        _ => false,
+    }
+}
+
 /// Whether the command line `raw` goes to the agent: a forwardable
-/// command, and not `sync --watch`, which runs until stopped (S-07).
+/// command or a [`session_write`], and not `sync --watch`, which runs until
+/// stopped (S-07).
 fn may_forward(command: &str, raw: &[String]) -> bool {
+    if raw.iter().any(|w| w == "--watch") {
+        return false;
+    }
     // `history restore` writes: it runs in this process (with the sync
     // after a change), not in the read-only session path.
-    forwardable(command)
-        && !raw.iter().any(|w| w == "--watch")
-        && !(command == "history" && raw.iter().any(|w| w == "restore"))
+    if forwardable(command) {
+        return !(command == "history" && raw.iter().any(|w| w == "restore"));
+    }
+    Args::parse(raw.iter().cloned()).is_ok_and(|a| {
+        let command = a.positional.first().map_or("", String::as_str);
+        session_write(command, &a) || session_read(command, &a)
+    })
 }
 
 /// `<data_dir>/run`, mode 0700.
@@ -420,7 +467,11 @@ fn handle(client: &dyn pr_client::Client, mut s: UnixStream) -> bool {
         }
     };
     let command = args.positional.first().map_or("", String::as_str);
-    if !forwardable(command) || args.flag("watch") {
+    let write = session_write(command, &args);
+    if (!forwardable(command) && !write && !session_read(command, &args))
+        || args.flag("watch")
+        || (command == "history" && args.positional.iter().any(|w| w == "restore"))
+    {
         reply(&mut s, FALLBACK, b"");
         return true;
     }
@@ -433,6 +484,7 @@ fn handle(client: &dyn pr_client::Client, mut s: UnixStream) -> bool {
         let _ = block_on(client.sync().now());
     }
     let mut out = Zeroizing::new(Vec::new());
+    crate::cmd::NO_INPUT.store(false, std::sync::atomic::Ordering::SeqCst);
     let r = {
         let mut ctx = Ctx {
             client,
@@ -441,7 +493,23 @@ fn handle(client: &dyn pr_client::Client, mut s: UnixStream) -> bool {
         };
         crate::dispatch(&mut ctx, &args)
     };
+    if write && r.is_ok() {
+        // ADR 0680: the change is in the outbox; send it now if possible.
+        if let Err(e) = block_on(client.sync().now()) {
+            let _ = writeln!(
+                out,
+                "note: the change is saved on this device and goes to the server at the next sync ({})",
+                crate::cmd::client_err(&e)
+            );
+        }
+    }
     match r {
+        // A prompt the agent cannot answer (e.g. an item that asks for the
+        // master password again): let the calling process run it.
+        Err(_) if write && crate::cmd::NO_INPUT.load(std::sync::atomic::Ordering::SeqCst) => {
+            reply(&mut s, FALLBACK, b"");
+            return true;
+        }
         Ok(_) => reply(&mut s, OK, &out),
         Err(e) => {
             // Keep what was printed before the error.
@@ -459,8 +527,63 @@ mod tests {
     use std::time::Duration;
 
     use super::{
-        Activity, IDLE_DEFAULT, IDLE_MAX, decode, encode, forwardable, parse_idle, socket_name,
+        Activity, IDLE_DEFAULT, IDLE_MAX, decode, encode, forwardable, may_forward, parse_idle,
+        socket_name,
     };
+
+    fn words(line: &str) -> Vec<String> {
+        line.split_whitespace().map(str::to_owned).collect()
+    }
+
+    /// Writes without terminal input and the read forms of account commands
+    /// run in the session; anything that would prompt or destroy does not.
+    #[test]
+    fn session_forwards_safe_writes_and_reads_only() {
+        for line in [
+            "fav Bank",
+            "unarchive Bank",
+            "rm Bank",
+            "restore Bank",
+            "duplicate Bank",
+            "edit Bank --username bob",
+            "edit Bank --generate",
+            "add Bank --generate --url https://bank.test",
+            "add Memo --note --notes hi",
+            "--data-dir /x devices",
+            "security-log",
+            "recovery-code status",
+            "settings",
+            "attach ls Bank",
+        ] {
+            let w = words(line);
+            let cmd = w
+                .iter()
+                .find(|x| !x.starts_with("--") && *x != "/x")
+                .unwrap();
+            assert!(may_forward(cmd, &w), "{line}");
+        }
+        for line in [
+            "rm Bank --forever --yes",
+            "edit Bank --password",
+            "edit Bank --totp",
+            "add Bank --url https://bank.test",
+            "add Visa --type card --generate",
+            "add Bank --generate --totp",
+            "devices revoke abc --yes",
+            "recovery-code create --yes",
+            "settings set default-match host",
+            "conflicts resolve Bank --keep",
+            "history restore Bank --revision 1",
+            "sync --watch",
+            "empty-trash --yes",
+            "import --csv x.csv",
+            "attach add Bank f.txt",
+            "attach get Bank f.txt",
+        ] {
+            let w = words(line);
+            assert!(!may_forward(&w[0], &w), "{line}");
+        }
+    }
 
     #[test]
     fn idle_env_is_bounded() {

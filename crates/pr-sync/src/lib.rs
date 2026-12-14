@@ -44,6 +44,15 @@ use pr_vault::{AuthorTable, Keyring, PullReport, Replica};
 #[cfg(feature = "native")]
 pub mod native;
 
+/// The error for a `429` that could not be verified (no pinned key yet, or
+/// unsigned): only the status is used, never the body.
+fn rate_limited() -> SyncError {
+    SyncError::Api {
+        status: 429,
+        code: "RateLimited".to_owned(),
+    }
+}
+
 #[cfg(test)]
 mod trust_tests;
 
@@ -346,6 +355,9 @@ impl Api {
                     code: "Unavailable".to_owned(),
                 });
             }
+            if resp.status == 429 && !authorized {
+                return Err(rate_limited());
+            }
             return Err(self.mismatch("unsigned response"));
         };
         let sig =
@@ -367,6 +379,13 @@ impl Api {
                     && target == "/v1/server"
                     && (200..300).contains(&resp.status))
                 {
+                    // A rate-limited `GET /v1/server` (or any request
+                    // before the key is known) carries nothing to trust;
+                    // report the limit instead of a scary identity
+                    // mismatch. Still an error: fail closed.
+                    if resp.status == 429 {
+                        return Err(rate_limited());
+                    }
                     return Err(self.mismatch("server key not yet verified"));
                 }
                 let info = ServerInfoResponse::decode(&resp.body)

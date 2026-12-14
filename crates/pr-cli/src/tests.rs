@@ -107,7 +107,7 @@ fn import_bitwarden_plain() {
     .unwrap();
     let out = run(&fake, &format!("import --bitwarden {}", file.display())).unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
-    assert!(out.contains("Imported 2 items."), "{out}");
+    assert!(out.contains("Imported 2 item(s)."), "{out}");
     assert!(out.contains("item type 5"), "{out}");
     assert!(!out.contains("pw1"), "{out}");
     let got = run(&fake, "get BW Login").unwrap();
@@ -155,7 +155,7 @@ fn import_csv_and_keepass() {
     .unwrap();
     let out = run(&fake, &format!("import --csv {}", chrome.display())).unwrap();
     assert!(
-        out.contains("Imported 1 items.") && out.contains("delete it"),
+        out.contains("Imported 1 item(s).") && out.contains("delete it"),
         "{out}"
     );
     assert!(!out.contains("csvpw1"), "{out}");
@@ -176,7 +176,7 @@ fn import_csv_and_keepass() {
         ),
     )
     .unwrap();
-    assert!(out.contains("Imported 1 items."), "{out}");
+    assert!(out.contains("Imported 1 item(s)."), "{out}");
     assert!(run(&fake, "get gen.example").unwrap().contains("fred"));
 
     let kp = dir.join("kp.xml");
@@ -191,7 +191,7 @@ fn import_csv_and_keepass() {
     .unwrap();
     let out = run(&fake, &format!("import --keepass {}", kp.display())).unwrap();
     assert!(
-        out.contains("Imported 1 items.") && !out.contains("kppw"),
+        out.contains("Imported 1 item(s).") && !out.contains("kppw"),
         "{out}"
     );
     let got = run(&fake, "get KP Router").unwrap();
@@ -817,4 +817,53 @@ fn log_shows_labels_dates_and_limit() {
     assert_eq!(crate::extra::utc_minutes(0), "1970-01-01 00:00");
     assert_eq!(crate::extra::utc_minutes(1_781_481_600), "2026-06-15 00:00");
     assert!(run(&fake, "log --limit x").is_err());
+}
+
+#[test]
+fn type_dry_run_plans_username_tab_password_without_values() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    run(
+        &fake,
+        "add Type Test --username alice --generate --length 20",
+    )
+    .unwrap();
+    let out = run(&fake, "type Type Test --dry-run").unwrap();
+    assert!(out.contains("Would type"), "{out}");
+    assert!(
+        out.contains("(5 characters), Tab,") && out.contains("(20 characters)"),
+        "{out}"
+    );
+    assert!(!out.contains("alice"), "values never shown: {out}");
+    let out = run(&fake, "type Type Test --dry-run --enter").unwrap();
+    assert!(out.trim_end().ends_with("Return of “Type Test”."), "{out}");
+    let out = run(&fake, "type Type Test --dry-run --field password").unwrap();
+    assert!(!out.contains("Tab"), "{out}");
+    let out = run(&fake, "type Type Test --dry-run --no-tab").unwrap();
+    assert!(out.contains("(5 characters) of"), "{out}");
+}
+
+#[test]
+fn type_refuses_bad_input_before_typing() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    run(&fake, "add Type Two --username bob --generate").unwrap();
+    assert!(run(&fake, "type").unwrap_err().contains("usage"));
+    let e = run(&fake, "type Type Two --delay 99").unwrap_err();
+    assert!(e.contains("0 to 30"), "{e}");
+    let e = run(&fake, "type Type Two --field Nope --dry-run").unwrap_err();
+    assert!(e.contains("no field"), "{e}");
+    run(&fake, "add Type Note --note --notes hello").unwrap();
+    let e = run(&fake, "type Type Note --dry-run").unwrap_err();
+    assert!(e.contains("neither"), "{e}");
+}
+
+#[test]
+fn kit_link_is_found_in_a_kit_file() {
+    let file =
+        "PassReach Emergency Kit\n  Kit link:  passreach:kit?u=x&k=Y\nMaster password: ____\n";
+    assert_eq!(crate::cmd::kit_link_in(file), "passreach:kit?u=x&k=Y");
+    assert_eq!(
+        crate::cmd::kit_link_in("  passreach:kit?u=1\n"),
+        "passreach:kit?u=1"
+    );
+    assert_eq!(crate::cmd::kit_link_in(" ABCD-EFGH \n"), "ABCD-EFGH");
 }

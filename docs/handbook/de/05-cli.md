@@ -21,8 +21,8 @@ Lies das zuerst; es erklärt die meisten Überraschungen.
   synchronisiert die CLI, bevor sie endet, denn die Alpha hält keine lokale
   Kopie des Tresors. Scheitert diese Synchronisation, sagt sie das und endet
   mit Status 1 (siehe [Exit-Status](#exit-status)).
-- **`passreach unlock` öffnet eine Sitzung** für Lesebefehle, damit sie sich
-  nicht neu anmelden und der Server seine Standard-Ratenlimits behält
+- **`passreach unlock` öffnet eine Sitzung** für Lesebefehle und einfache
+  Änderungen, damit sie sich nicht neu anmelden und der Server seine Standard-Ratenlimits behält
   ([unlock](#unlock)). Starte den Server nicht mit `--no-rate-limits`.
 - Abfragen (`Master password:` und Ähnliche) gehen auf die
   Standardfehlerausgabe, Ergebnisse auf die Standardausgabe. Verdeckte
@@ -46,7 +46,8 @@ ist auf Englisch):
 Usage: passreach [--fake [--empty] [--seed N]] [--data-dir DIR] [--lang en|de] <command> [args]
 
 Account
-  init [<invite-link>] [--yes]    create an account (prints the emergency kit)
+  init [<invite-link>] [--yes] [--device-name N]
+                                  create an account (prints the emergency kit)
   login [--kit-file PATH]         join an existing account on this device
                                   (emergency kit + master password)
   pair start                      add a new device: shows a pairing link,
@@ -78,7 +79,6 @@ Account
                                   recovery code, key rotation, kit shown (alias security-log)
   doctor [<server-url>]           check the connection to the server step by step
 
-
 Items
   ls [--favorites|--archive|--trash|--codes] [--tag T]
   search <terms…>                 full-text search (#tag, prefixes)
@@ -86,6 +86,10 @@ Items
   get <item> [--show]             show fields; secrets only with --show
   totp <item>                     show the current one-time code and seconds left
   copy <item> [--field LABEL]     copy the password (or a field); cleared after 30 s
+  type <item> [--field LABEL] [--enter] [--no-tab] [--delay S] [--yes] [--dry-run]
+                                  type user name, Tab, password (or one field) into
+                                  the window that has the focus after a countdown
+                                  (osascript on macOS, xdotool/wtype on Linux)
   pick [<terms>] [--field LABEL] [--show]
                                   fuzzy-find an item, choose it from a numbered list,
                                   then copy it (or show it with --show)
@@ -95,10 +99,20 @@ Items
                                   --totp asks for the one-time code secret or otpauth:// link
   add <name> --note --notes TEXT [--tag T]…
                                   add a secure note
+  add <name> --type card|identity|… [--field Label=value]…
+                                  add another item type (an unknown type lists
+                                  them); hidden fields are asked for
   edit <item> [--name N] [--url U]… [--username U] [--password|--generate]
               [--tag T]… [--notes N] [--favorite|--no-favorite] [--totp]
               [--reprompt|--no-reprompt]
   rm <item> [--forever [--yes]]   move to the trash (or delete for good)
+  attach ls <item>                list an item's attachments
+  attach add <item> <file> [--name N]
+                                  encrypt and upload a file (at most 100 MiB)
+  attach get <item> <attachment> [--out PATH] [--force]
+                                  download and decrypt (file mode 0600)
+  attach rm <item> <attachment> [--yes]
+                                  remove an attachment from the item
   restore <item>                  bring an item back from the trash
   restore <item> --revision N     bring back an old version (see history)
   empty-trash [--yes]             delete everything in the trash for good
@@ -176,14 +190,12 @@ Scripting
 <item> is a name, an id, a unique id prefix (8 hex digits as `ls` shows) or a
 search with one hit.
 
-Backends: without --fake the real client is used (not in this build yet).
+Backends: without --fake the real client (your account on passreachd) is used.
 --fake runs pr-client's in-memory demo: sample vault, master password
 "correct horse battery staple", nothing is kept after the process ends —
 use `passreach --fake shell` for a session. --empty starts without account
 (try `init` and `login`; demo kit key: see `passreach --fake demo-info`).
 ```
-
-Die Zeile „the real client is used (not in this build yet)“ ist veraltet: Der echte Client **wird** verwendet, sobald `--fake` fehlt.
 
 ## Globale Optionen
 
@@ -443,15 +455,33 @@ kannst (Rechte 0700).
 Unlocked. The session stays open for 15 min after the last command; `passreach lock` ends it.
 ```
 
-Solange die Sitzung läuft, gehen die Lesebefehle `ls`, `search`, `get`,
-`copy`, `status`, `sync` und `generate` an den Agenten: keine
+Solange die Sitzung läuft, gehen diese Befehle an den Agenten: keine
 Passwortabfrage und keine neue Anmeldung am Server, daher bleiben die
-Standard-Ratenlimits des Servers an. `add`, `edit` und `rm` fragen weiterhin
-nach dem Passwort und melden sich an. Nach 15 Minuten ohne Befehl sperrt der
+Standard-Ratenlimits des Servers an.
+
+- lesen: `ls`, `search`, `match`, `get`, `copy`, `totp`, `status`, `sync`,
+  `generate`, `tags`, `health`, `devices`, `security-log`,
+  `recovery-code status`, `settings` (die Liste), `attach ls` sowie die Werte
+  für `run --env`, `type` und `pick` (der Befehl selbst läuft in deiner Shell);
+- ändern (danach sofort synchronisiert): `fav`/`unfav`,
+  `archive`/`unarchive`, `rm` (in den Papierkorb), `restore`, `duplicate`,
+  `edit` ohne `--password` und `--totp` sowie `add` mit `--generate` oder
+  `--note`.
+
+Alles, was eine Antwort im Terminal braucht (ein neues Passwort, ein
+Code-Geheimnis, eine Bestätigung wie bei `rm --forever`), mit Dateien arbeitet
+(`import`, `export`, `attach add/get`) oder das Master-Passwort erneut
+nachweist (`kit`, `passwd`, `recovery-code create`, `devices revoke`), läuft
+in deinem eigenen Prozess und fragt nach dem Passwort. Nach 15 Minuten ohne Befehl sperrt der
 Agent und endet; `passreach lock` beendet ihn sofort. Ohne Sitzung fragt jeder
 Befehl wie bisher nach dem Passwort. Einträge mit „Passwort erneut abfragen“
 lassen sich über die Sitzung nicht anzeigen (der Agent hat kein Terminal); der
-Befehl scheitert dann, er zeigt das Geheimnis nie.
+Befehl scheitert dann, er zeigt das Geheimnis nie. Eine Änderung an so einem
+Eintrag läuft stattdessen in deinem eigenen Prozess und fragt dort.
+Ohne Sitzung erreichen etwa fünf Befehle pro Minute das Anmeldelimit des
+Servers; die CLI sagt dann „Der Server begrenzt gerade die Anfragen von dieser
+Adresse“ (Code `RateLimited`). Eine Minute warten oder `passreach unlock`
+verwenden.
 
 In der Shell entsperrt der Befehl für den Rest der Shell (`Unlocked.`).
 
@@ -682,6 +712,59 @@ Werkzeuge für die Zwischenablage: `pbcopy`/`pbpaste` unter macOS; unter Linux
 `wl-copy`/`wl-paste`, wenn `WAYLAND_DISPLAY` gesetzt ist, sonst `xclip`. Der
 Wert geht über die Standardeingabe an das Werkzeug, nie als Argument in der
 Befehlszeile.
+
+### type
+
+```
+passreach type <item> [--field LABEL] [--enter] [--no-tab] [--delay SEKUNDEN] [--yes] [--dry-run]
+```
+
+Tippt die Anmeldung in das Fenster, das den Tastaturfokus hat: für
+Desktop-Apps, Systemdialoge, Remote-Desktops und alles, was die
+Browser-Erweiterung nicht ausfüllen kann. Standardmäßig tippt es den
+Benutzernamen, drückt Tab und tippt das Passwort (nur das vorhandene, wenn
+der Eintrag nur eins davon hat). `--field LABEL` tippt stattdessen ein
+einzelnes Feld: eine Feldbeschriftung (ohne Rücksicht auf Groß- und
+Kleinschreibung) oder eines der Wörter `username`, `password` und `totp`
+(der aktuelle Einmalcode). `--enter` drückt am Ende die Eingabetaste,
+`--no-tab` tippt nur den Benutzernamen (für Anmeldungen, die je Seite einen
+Wert abfragen).
+
+Bevor etwas getippt wird, nennt `type`, was es tippen wird, ohne Werte (zum
+Beispiel `Username (5 Zeichen), Tab, Password (20 Zeichen)`), und fragt nach
+einer Bestätigung. Nach `j` läuft ein Countdown (`--delay`, standardmäßig 3
+Sekunden, höchstens 30); wechsle währenddessen in das Zielfenster und klicke
+in das erste Eingabefeld. `--yes` überspringt die Frage (der Countdown läuft
+trotzdem), `--dry-run` zeigt nur den Plan und tippt nichts. Ohne Terminal
+für die Antwort und ohne `--yes` wird nichts getippt. Läuft eine
+CLI-Sitzung (`passreach unlock`), wird der Eintrag über die Sitzung gelesen;
+das Master-Passwort wird dann nicht abgefragt, außer bei Einträgen mit
+erneuter Abfrage.
+
+Werkzeuge: `osascript` (System Events, in macOS eingebaut), `xdotool` unter
+X11 und `wtype` unter Wayland (wlroots-Compositoren wie Sway; GNOME und KDE
+bieten es nicht). Werte gehen über die Standardeingabe an das Werkzeug, nie
+als Argument in der Befehlszeile; die Fehlerausgabe des Werkzeugs wird nie
+angezeigt, weil sie den Wert zitieren könnte.
+
+Grenzen:
+
+- PassReach sieht nicht, welches Fenster beim Ende des Countdowns den Fokus
+  hat: Das Fenster im Vordergrund bekommt die Tastenanschläge, auch ein
+  Chatfenster. Prüfe das vor dem Bestätigen; `--dry-run` zeigt, was getippt
+  würde.
+- Unter macOS braucht die Terminal-App (Terminal, iTerm2, …) die
+  Berechtigung für Bedienungshilfen: Systemeinstellungen › Datenschutz &
+  Sicherheit › Bedienungshilfen. Ohne sie bricht `type` mit einem Hinweis
+  darauf ab.
+- Zeichen außerhalb von ASCII können je nach Tastaturbelegung und Ziel-App
+  anders ankommen. Geschützte Eingabefelder, die künstliche Tastenanschläge
+  sperren (manche Spiele, manche Passwortabfragen mit „Secure Input“),
+  bekommen nichts.
+- Werte mit Zeilenumbruch, Tab oder anderen Steuerzeichen werden abgelehnt
+  (sie würden Tasten drücken, die du nicht verlangt hast); nimm dafür
+  `copy`.
+- Windows wird noch nicht unterstützt.
 
 ### pick
 

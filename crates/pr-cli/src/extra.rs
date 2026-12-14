@@ -603,6 +603,94 @@ pub fn run(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     }
 }
 
+/// `run` with a CLI session: the values come from the agent (`get --show
+/// --json`, `totp --json` for a one-time code field); the command starts
+/// here, in the caller's directory and environment. `None`: no agent.
+pub fn run_via_agent(
+    opts: &crate::backend::Options,
+    args: &Args,
+    global: &[String],
+) -> Option<R<()>> {
+    let usage = "usage: passreach run --env VAR=<item>[#field] … -- <command> [args]";
+    if let Err(e) = args.allow(&[], &["env"]) {
+        return Some(Err(e));
+    }
+    let specs = args.all("env");
+    let (Some(program), false) = (args.positional.get(1), specs.is_empty()) else {
+        return Some(Err(usage.to_owned()));
+    };
+    let ask = |extra: &[&str]| {
+        let mut words = global.to_vec();
+        words.extend(extra.iter().map(|w| (*w).to_owned()));
+        crate::agent::forward_words(opts, &words)
+    };
+    let mut secrets = Vec::new();
+    let mut env = Vec::new();
+    for spec in specs {
+        let Some((var, target)) = spec.split_once('=') else {
+            return Some(Err(usage.to_owned()));
+        };
+        if var.is_empty() || !var.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+            return Some(Err(format!("usage: invalid variable name \"{var}\"")));
+        }
+        let (query, label) = match target.rsplit_once('#') {
+            Some((q, l)) => (q, Some(l)),
+            None => (target, None),
+        };
+        let json = match ask(&["get", query, "--show", "--json"])? {
+            Ok(j) => zeroize::Zeroizing::new(j),
+            Err(e) => return Some(Err(e)),
+        };
+        let Ok(item) = serde_json::from_str::<serde_json::Value>(&json) else {
+            return Some(Err("the session answered with unreadable data".to_owned()));
+        };
+        let name = item["name"].as_str().unwrap_or(query).to_owned();
+        let field = item["fields"].as_array().and_then(|fs| {
+            fs.iter().find(|f| match label {
+                Some(l) => f["label"]
+                    .as_str()
+                    .is_some_and(|x| x.eq_ignore_ascii_case(l)),
+                None => f["kind"] == "Password",
+            })
+        });
+        let Some(field) = field else {
+            return Some(Err(format!("{name}: no such field (not found)")));
+        };
+        let value = if field["kind"] == "Totp" {
+            let code = match ask(&["totp", query, "--json"])? {
+                Ok(j) => zeroize::Zeroizing::new(j),
+                Err(e) => return Some(Err(e)),
+            };
+            serde_json::from_str::<serde_json::Value>(&code)
+                .ok()
+                .and_then(|v| v["code"].as_str().map(pr_client::SecretString::from))
+        } else {
+            field["value"].as_str().map(pr_client::SecretString::from)
+        };
+        let Some(value) = value else {
+            return Some(Err(format!("{name}: the field has no value")));
+        };
+        env.push(var.to_owned());
+        secrets.push(value);
+    }
+    let mut child = std::process::Command::new(program);
+    child.args(&args.positional[2..]);
+    for (var, value) in env.iter().zip(&secrets) {
+        child.env(var, value.expose());
+    }
+    let status = child.status();
+    drop(secrets);
+    Some(match status {
+        Err(e) => Err(format!("cannot start {program}: {e}")),
+        Ok(s) if s.success() => Ok(()),
+        Ok(s) => Err(format!(
+            "{program} exited with status {}",
+            s.code()
+                .map_or_else(|| "signal".to_owned(), |c| c.to_string())
+        )),
+    })
+}
+
 // --- conflicts, doctor, account security ---------------------------------------
 
 /// `conflicts [--json]` and `conflicts resolve <item> --keep|--use-other`.
@@ -1113,11 +1201,12 @@ pub fn settings(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
                 cmd::match_name(st.default_match_mode)
             );
             say!(ctx, "Servers:            {}", st.server_urls.join(", "));
-            say!(
-                ctx,
-                "Never save on:      {}",
+            let never = if st.never_save_hosts.is_empty() {
+                cmd::tr("cli-none")
+            } else {
                 st.never_save_hosts.join(", ")
-            );
+            };
+            say!(ctx, "Never save on:      {never}");
             for g in &st.equivalent_domains {
                 say!(ctx, "Equivalent domains: {}", g.join(" = "));
             }
@@ -1340,6 +1429,10 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("ssh-add", "add an SSH key item to the ssh-agent"),
     ("ssh-key", "print the public key of an SSH key item"),
     ("wifi-qr", "show a Wi-Fi item as a QR code"),
+    (
+        "type",
+        "type user name and password into the focused window",
+    ),
     ("add", "add a login"),
     ("edit", "change an item"),
     ("rm", "move to the trash or delete for good"),

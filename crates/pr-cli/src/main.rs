@@ -11,6 +11,7 @@
 
 mod agent;
 mod args;
+mod autotype;
 mod backend;
 mod cmd;
 mod exec;
@@ -34,7 +35,8 @@ const HELP: &str = "\
 Usage: passreach [--fake [--empty] [--seed N]] [--data-dir DIR] [--lang en|de] <command> [args]
 
 Account
-  init [<invite-link>] [--yes]    create an account (prints the emergency kit)
+  init [<invite-link>] [--yes] [--device-name N]
+                                  create an account (prints the emergency kit)
   login [--kit-file PATH]         join an existing account on this device
                                   (emergency kit + master password)
   pair start                      add a new device: shows a pairing link,
@@ -64,8 +66,8 @@ Account
                                   (mode 600) to print and then delete
   recover [--kit-file PATH]       forgot the master password: recovery code +
                                   new password (a new device also needs the kit)
-  unlock                          start a CLI session (15 min idle): read
-                                  commands then need no password
+  unlock                          start a CLI session (15 min idle): reads
+                                  and simple changes then need no password
   lock                            end the session / lock the vault
   status                          account, lock, server trust, sync state
   sync [--watch]                  sync now; --watch follows changes live
@@ -80,6 +82,10 @@ Items
   get <item> [--show]             show fields; secrets only with --show
   totp <item>                     show the current one-time code and seconds left
   copy <item> [--field LABEL]     copy the password (or a field); cleared after 30 s
+  type <item> [--field LABEL] [--enter] [--no-tab] [--delay S] [--yes] [--dry-run]
+                                  type user name, Tab, password (or one field) into
+                                  the window that has the focus after a countdown
+                                  (osascript on macOS, xdotool/wtype on Linux)
   pick [<terms>] [--field LABEL] [--show]
                                   fuzzy-find an item, choose it from a numbered list,
                                   then copy it (or show it with --show)
@@ -98,6 +104,9 @@ Items
                                   --totp asks for the one-time code secret or otpauth:// link
   add <name> --note --notes TEXT [--tag T]…
                                   add a secure note
+  add <name> --type card|identity|… [--field Label=value]…
+                                  add another item type (an unknown type lists
+                                  them); hidden fields are asked for
   edit <item> [--name N] [--url U]… [--username U] [--password|--generate]
               [--tag T]… [--notes N] [--favorite|--no-favorite] [--totp]
               [--reprompt|--no-reprompt]
@@ -173,7 +182,7 @@ Scripting
 <item> is a name, an id, a unique id prefix (8 hex digits as `ls` shows) or a
 search with one hit.
 
-Backends: without --fake the real client is used (not in this build yet).
+Backends: without --fake the real client (your account on passreachd) is used.
 --fake runs pr-client's in-memory demo: sample vault, master password
 \"correct horse battery staple\", nothing is kept after the process ends —
 use `passreach --fake shell` for a session. --empty starts without account
@@ -227,6 +236,7 @@ fn dispatch(ctx: &mut Ctx<'_>, args: &Args) -> R<bool> {
         "match" | "for" => cmd::match_url(ctx, args)?,
         "get" | "show" => cmd::get(ctx, args)?,
         "copy" | "cp" => cmd::copy(ctx, args)?,
+        "type" => autotype::type_item(ctx, args)?,
         "pick" => extra::pick(ctx, args)?,
         "ssh-add" => keys::ssh_add(ctx, args)?,
         "ssh-key" => keys::ssh_key(ctx, args)?,
@@ -404,6 +414,7 @@ const SHELL_COMMANDS: &[&str] = &[
     "sync",
     "tags",
     "totp",
+    "type",
     "unarchive",
     "unfav",
     "unlock",
@@ -438,6 +449,7 @@ const ITEM_COMMANDS: &[&str] = &[
     "ssh-add",
     "ssh-key",
     "wifi-qr",
+    "type",
 ];
 
 /// Tab completion in the shell: commands for the first word, item names
@@ -595,6 +607,22 @@ fn run() -> R<ExitCode> {
                 return Ok(ExitCode::SUCCESS);
             }
         }
+    }
+    // `type` with a CLI session: reveal through the agent, type here.
+    if command == "type"
+        && agent::running(&opts)
+        && let Some(r) = autotype::type_via_agent(&opts, &args, global_args(&args))
+    {
+        r?;
+        return Ok(ExitCode::SUCCESS);
+    }
+    // `run` with a CLI session: values through the agent, command here.
+    if command == "run"
+        && agent::running(&opts)
+        && let Some(r) = extra::run_via_agent(&opts, &args, &global_args(&args))
+    {
+        r?;
+        return Ok(ExitCode::SUCCESS);
     }
     // CLI session (H-5): read commands go to the running agent.
     if let Some(r) = agent::try_forward(&opts, command, &raw) {

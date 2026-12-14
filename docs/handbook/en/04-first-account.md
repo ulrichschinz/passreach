@@ -76,19 +76,21 @@ Account created. EMERGENCY KIT — store it offline (print it or write it down):
   Account Secret Key:  4EMM-3CA6-…-2GPZ
   Kit link:            passreach:kit?u=…&f=…&a=…&g=…&k=…
 
-You need the Account Secret Key and your master password to sign in on a new
-device when no other device is at hand. Nobody, not even the server, can recover it.
+To sign in on a new device without another device at hand you need the whole
+kit link and your master password. Nobody, not even the server, can recover them.
+`passreach kit` shows the kit again later (it asks for the master password).
 Type "saved" once the kit is stored:
 ```
 
 4. **Store the kit** (see below), then type `saved`. The CLI answers
-   `Done. The vault is unlocked and empty.`
+   `Done. Next: `passreach unlock` starts a session (15 min), `passreach add <name> --url <address>` adds a login.`
 
 If you end the input without typing `saved` (Ctrl-D), the account still
 exists; the CLI says
-`Kit not confirmed; `passreach status` keeps working, confirm later.`
-The alpha has no command to confirm it later or to show the kit again, so
-store the kit before you continue.
+`Kit not confirmed. The account works; `passreach kit` shows the kit again.`
+`passreach kit` (master password) shows the kit again at any time, and
+`passreach kit --out FILE` writes it as a text file to print; `passreach login
+--kit-file FILE` on a new device reads the kit link from that file.
 
 ## The Account Secret Key and the emergency kit
 
@@ -121,7 +123,8 @@ The real client of the alpha signs in only with the **full kit link**. The
 Account Secret Key alone is not enough, because the client also needs the
 server, the account ID and the genesis hash, which are part of the link:
 
-- CLI: `login` with the bare key fails with `InvalidInput: kit (Malformed)`.
+- CLI: `login` asks for the kit link; with the bare key it fails and says
+  that it needs the whole kit link (it starts with `passreach:kit?`).
 - Extension: "This server needs the full kit link from your emergency kit (it
   starts with passreach:kit?)."
 
