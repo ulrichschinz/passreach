@@ -28,7 +28,7 @@ Dieses Dokument schließt alle Stellen, die in `03` und `04` noch offen oder meh
 | Signierte Objekte | `[#6.24(bstr .cbor Inhalt), Signatur(en)]`. **Jeder Hash, der auf ein signiertes Objekt verweist** (`prev_hash`, Kettenkopf, Genesis-Hash, `parent_hash`, `commit_hash`, `vault_heads`, Köpfe in der API), **geht über die eingebetteten Bytes ohne Signatur**; Signaturbytes sind nie Kennung oder Hash-Eingabe (ADR 0101, 0302) |
 | Suite | `suite_id = 1` (PR1) ab Release 1.0. **Bis zum Abschluss des externen Audits gilt `suite_id = 0` (PR1-Entwurf).** Für jeden Wechsel der Entwurfsformate liefert derselbe Release ein Migrationswerkzeug (Entschlüsseln mit alt, neu anlegen mit neu, lokal auf dem Client); erst mit 1.0 entfallen die Entwurfs-Decryptoren. Jede äußere Struktur beginnt mit `[suite_id, struct_type]` |
 | Zeit | `u64` Sekunden seit 1970 UTC, nur informativ. Keine Sicherheitsentscheidung hängt an Uhren, außer Sitzungs- und Einladungsablauf auf dem Server |
-| Größenlimits | Item-Klartext ≤ 256 KiB · Commit ≤ 500 Records und ≤ 8 MiB · Anhang ≤ 100 MiB · Request-Body ≤ 9 MiB (Blob-Chunks 4 MiB) · Kontokette ≤ 10 000 Einträge |
+| Größenlimits | Item-Klartext ≤ 256 KiB · Commit ≤ 500 Records und ≤ 8 MiB · Anhang ≤ 100 MiB · Request-Body ≤ 9 MiB (Blob-Chunks 4 MiB) · Kontokette ≤ 10 000 Einträge · Items je Tresor ≤ 100 000 (mit Tombstones) · Commit- und Snapshot-Seite ≤ 16 MiB (SCR-08; Einzelheiten `spec/protocol.md` §2.4) |
 | Mehrere Konten | v1-Clients verwalten genau ein Konto. Alle lokalen Speicher sind trotzdem nach `account_id` geschlüsselt abgelegt, damit Mehrkonten später ohne Migration möglich sind |
 
 ## 2. Krypto-Bausteine (API von `pr-crypto`)

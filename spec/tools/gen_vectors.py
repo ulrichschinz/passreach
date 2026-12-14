@@ -955,6 +955,9 @@ add("ServerResponseSigInput", "session", [
     ("get-query", "GET with query string", put(put(RESP_INPUT, [2], "GET"), [3], "/v1/account/chain?after=3")),
     ("bad-nonce", "400 BadRequest to a GET whose PassReach-Nonce was missing or invalid: signed over 16 zero bytes "
      "in place of the nonce (api.md 1.7)", BAD_NONCE_INPUT),
+    ("near-zero-nonce-first", "a 200 whose nonce is zero except its first byte: not the zero nonce, so any status "
+     "is allowed (all 16 bytes are compared, ADR 0528 item 9)", put(put(RESP_INPUT, [5], 200), [7], b"\x01" + bytes(15))),
+    ("near-zero-nonce-last", "a 200 whose nonce is zero except its last byte", put(put(RESP_INPUT, [5], 200), [7], bytes(15) + b"\x01")),
 ], [
     ("lowercase-method", "method must be upper case", "cddl", put(RESP_INPUT, [2], "post")),
     ("status-out-of-range", "status 99 is not an HTTP status", "cddl", put(RESP_INPUT, [5], 99)),
@@ -1319,7 +1322,12 @@ add("ChainListResponse", "api", [("two-entries", "entries after seq 0", CHAIN_LI
     ("entry-signature-missing", "an entry has an empty signature list", "cddl", put(CHAIN_LIST, [1, 0, 1], [])),
 ], auto=("unknown",))
 add("ChainAppendRequest", "api", [("device-add", "append a device_add entry", {1: S_ADD}),
-                                  ("recovery", "device_add_recovery sent with an enroll token", {1: S_ADDREC})], [
+                                  ("recovery", "device_add_recovery sent with an enroll token", {1: S_ADDREC}),
+                                  ("device-revoke", "append a device_revoke entry (ADR 0528 item 8)",
+                                   {1: signed(E_REVOKE)}),
+                                  ("security-state", "append a security_state entry", {1: signed(E_SEC)}),
+                                  ("recovery-revoke", "append a recovery_revoke entry", {1: signed(E_RECREV)}),
+                                  ("rotation-end", "append a rotation_end entry", {1: signed(E_ROTE)})], [
     ("bare-entry", "entry is not signed", "cddl", {1: E_ADD}),
     ("entry-list", "more than one entry", "cddl", {1: [S_ADD, S_PWH]}),
     ("pw-envelope-hash", "pw_envelope_hash travels with its envelope (PUT /v1/account/envelope)",

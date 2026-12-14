@@ -98,6 +98,8 @@ nonce, and requests that cannot be signed at all: §1.7.
 | Blob upload chunk | 4 194 304 B (4 MiB) | 6 |
 | Account chain entries | 10 000 | 7 |
 | Page size (chain, commits, snapshot, audit) | 500 | 8 |
+| Encoded `CommitsResponse` / `SnapshotResponse` page (SCR-08) | 16 777 216 B (16 MiB); the server ends a page early | — |
+| Items per vault, tombstones included (SCR-08) | 100 000 | — |
 | Pairing mailbox lifetime | 600 s | — |
 | Challenge nonce lifetime | 60 s | — |
 | Session token lifetime | 900 s | — |
@@ -237,7 +239,9 @@ of a file of the configured attachment limit (key 4) or above the protocol maxim
 104 989 256 (§2.8); a chunk longer than key 6; more entries in a `RestoreUploadRequest`
 than key 8. In the state step (step 8, after the link to the head, `protocol.md` §5.4) and
 not a schema bound: an append that would make the chain longer than key 7 (`TooLarge`,
-no vector stage). Every other schema violation, **including a size or count below its
+no vector stage); a commit (also a vault genesis) after which the vault would hold more
+than 100 000 items, tombstones included (`protocol.md` §2.4, SCR-08; after `state_root`,
+before the quota, §2.7). Every other schema violation, **including a size or count below its
 minimum** (for example a blob size below 584), is `400 BadRequest`.
 
 ### 1.8 Paging and cursors (SCR-03, ADR 0105)
@@ -581,7 +585,9 @@ for an existing vault id → `409 HeadMoved` (counter 0 is not on its head). Err
 after + 1), 2: records ([Record] ≤ 500), 3: head (VaultHead)}`. `records` holds exactly,
 for every item touched by the delivered commits, the record of its latest op in the page,
 unless a later commit of the page purges it; nothing else. The server ends the page early
-so that records stay ≤ 500 and the body ≤ 8 MiB (at least one commit). A missing record
+so that records stay ≤ 500 and the encoded body ≤ 16 MiB (§1.5; at least one commit, which
+with its records always fits: a commit is ≤ 8 MiB including records; SCR-08, which
+replaces the earlier 8 MiB page bound that one maximal commit could not meet). A missing record
 puts the client into ServerUntrusted (`RecordMissing`); `head` is `[counter, H(commit
 content)]`, and if it names the last delivered commit its hash must match.
 **Parameters (SCR-03):** without `after`, from counter 0 (the genesis commit). `limit` is
@@ -597,7 +603,8 @@ a client treats it as ServerUntrusted (`SnapshotUnexpected`, 89 days by its own 
 
 **`GET /v1/vaults/{vault_id}/snapshot?after=<item_id hex>`** — auth: Token
 → `SnapshotResponse {1: head_commit (SignedCommit), 2: records ([Record] ≤ 500, ascending
-item_id, all with item_id > after), 3: next (item_id | null)}`. Each page signed. The
+item_id, all with item_id > after), 3: next (item_id | null)}`, encoded ≤ 16 MiB (the
+server ends a page early, §1.5). Each page signed. The
 cursor is exclusive: without `after` the first page; `next` is the item id of the last
 record delivered when more follow, else `null`, and the following page is requested with
 `after = next` (§1.8). (SCR-03 renamed the parameter from `page` and settled the exclusive
@@ -619,8 +626,8 @@ compare-and-swap on the head →
 active at `author_chain_seq` ≤ the server's chain head seq, revoke and rotation cut-offs)
 → `BadSignature`; revisions and reuse of a purged `item_id` or of a held
 `(item_id, revision)` (`protocol.md` §6.7) → `BadRequest`; `state_root` →
-`StateRootMismatch`;
-quota → `QuotaExceeded`. Errors: `HeadMoved` (409), `BadSignature`, `Forbidden`,
+`StateRootMismatch`; more than 100 000 items in the vault after the commit → `TooLarge`
+(SCR-08); quota → `QuotaExceeded`. Errors: `HeadMoved` (409), `BadSignature`, `Forbidden`,
 `StateRootMismatch`, `TooLarge`, `QuotaExceeded`, `BadRequest`, `NotFound`.
 
 **`GET /v1/vaults/{vault_id}/records/{item_id}/{revision}`** — auth: Token

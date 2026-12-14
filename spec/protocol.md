@@ -82,7 +82,10 @@ these additional rules (ADR 0100). A decoder MUST reject any input that violates
    never mixes the two kinds. This is a profile rule and applies **everywhere, including
    inside unknown values** of open schemas (the reference decoder and this text agree); the
    schemas decide where id-keyed maps are meaningful (`vault_heads`). A map keyed by ids has
-   at most 1024 entries.
+   at most 1024 entries. This count is a **rule-stage** check (rule `id-map-limit`, ADR 0528
+   item 2, SCR-08): it applies everywhere, also inside unknown values, but the reference
+   decoder `strict_cbor.py` does not apply it and the vectors classify a violation as stage
+   `rule`. An implementation may refuse such a map while decoding, before allocating.
 6. No bytes after the top-level item.
 7. Text strings are valid UTF-8.
 8. **Nesting depth ≤ 32.** The top-level item has depth 1. Every element of an array and
@@ -126,7 +129,11 @@ bound cryptographically (§3.3), the full `H(pub)` is used. `server_id = H(srv_s
 | Devices per rotation | ≤ 64 |
 | Password history per item | ≤ 20 entries |
 | Records in one `CommitsResponse` | ≤ 500 (the server ends the page early) |
+| `CommitsResponse`, `SnapshotResponse` (encoded page) | ≤ 16 MiB; the server ends a page early before it would exceed this (one signed commit and one record of 279 KiB always fit) (ADR 0528 item 1, SCR-08) |
+| Items per vault (entries of the state, tombstones included; bounds `StateList`) | ≤ 100 000; a commit that would exceed it gets `413 TooLarge` (`spec/api.md` §1.7) (SCR-08) |
 | Persisted local index (plaintext, if persisted at all) | ≤ 64 MiB |
+| `LocalSealed` (encoded) | ≤ 64 MiB + 128 bytes (SCR-08) |
+| `RekeyPending` (encoded) | ≤ 9 MiB + 236 bytes: the request plus the fixed fields (SCR-08) |
 
 **Bounds of sealed values (SCR-07 items 3 and 4).** Every `aead_seal` and `seal_to` output
 that a structure carries has the bound of its use; decoders enforce it (CDDL size), and
@@ -816,9 +823,15 @@ Uri   = { 1: uri, 2: match }    match ∈ host (default) | domain | exact | pref
 - **`linked` with a bad value:** a `linked` field whose value is not an 8-byte `field_id`
   of the same item does not make the body invalid; it is preserved unchanged and shown as
   a broken link (data preservation, §2.2).
-- **`Uri` default:** writers omit key 2 when the mode is `host`; readers accept an explicit
-  `"host"` and preserve it as written (no re-canonicalisation, so record hashes stay
-  stable).
+- **Defaults: writers omit them (ADR 0528 item 6, SCR-08).** An optional known key whose
+  value equals its documented default is omitted by every writer: `ItemBody` keys 4, 5, 6,
+  14, 15, 17, 18 and 99 when the list is empty, 7 (`notes`) when empty, 8, 9 and 13 when
+  `false`, 12 and 16 when `null`; `Field` key 6 when `null`; `Uri` key 2 when the mode is
+  `host`. Readers accept an explicit default and treat an absent key and its default as
+  the same value: merge (§7.2) compares values, so writing or dropping an explicit
+  default is never a change and never a conflict. A body that is not rewritten keeps its
+  bytes; a writer that encodes a new revision applies this rule to the known keys (no
+  information is lost) and preserves unknown keys byte for byte (§2.2).
 - `kind` ∈ text, secret, username, password, totp, url, email, phone, date, month_year,
   boolean, multiline, card_number, cvv, iban, ssh_private, ssh_public, pin, linked
   (value = target `field_id`); unknown kinds are preserved and shown as text. Unknown match
