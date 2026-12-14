@@ -174,6 +174,22 @@ try {
     if (!ok) failures += 1;
     console.log(`${ok ? "OK  " : "FAIL"} level ${url} confirm=${confirm} outcome=${got} (want ${want}) passwordWritten=${pw !== ""}`);
   }
+
+  // The real popup UI: open on a Match page, the hit is under "Hier";
+  // Enter fills it (the row's main action), as does "Ausfüllen" in the quick view.
+  await site.goto("https://community.forum.test/login.html");
+  await site.bringToFront();
+  await popup.reload();
+  await popup.waitForTimeout(800);
+  if (process.env.FILL_DEBUG) console.log("popup before:", (await popup.locator("body").innerText()).slice(0, 400).replace(/\n/g, " | "));
+  await popup.keyboard.press("Enter");
+  await site.waitForTimeout(1200);
+  // The popup closes itself after a successful fill.
+  console.log(`popup closed itself after the fill: ${String(popup.isClosed())}`);
+  const uiPw = await site.locator('input[type="password"]').first().inputValue().catch(() => "");
+  const uiOk = uiPw === password;
+  if (!uiOk) failures += 1;
+  console.log(`${uiOk ? "OK  " : "FAIL"} popup Enter on the hit fills (password written: ${uiPw !== ""})`);
 } finally {
   await context.close();
   server.kill();
