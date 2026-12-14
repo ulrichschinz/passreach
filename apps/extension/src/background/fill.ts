@@ -15,14 +15,16 @@
 //   item; the client's matching already guarantees that.
 // - Top frame only: iframes (cross-origin or not) are never filled in
 //   this cut; the content script checks its own origin once more.
-// Left out in this cut: the fill record for the save/update exceptions
-// (SCR-02 rule 8 (a)), "remember for this site", fields in iframes.
+// - The fill record (SCR-03 item 2 (a)): a later submission of exactly
+//   the filled values raises no save badge (saving.ts, FillRecords).
+// Left out in this cut: "remember for this site", fields in iframes.
 
 import type { FillConfirm, FillCommand, FillReport, FillResult } from "../shared/protocol";
 import { PROTOCOL_VERSION } from "../shared/protocol";
 import type { FieldView } from "../shared/core";
 import type { WebExt } from "../shared/webext";
 import { parseOrigin, type Core } from "./core";
+import type { FillRecords } from "./saving";
 
 /**
  * The client's candidates for `origin`. ALPHA: the sprint real client answers
@@ -89,7 +91,7 @@ async function needed(core: Core, origin: string, https: boolean, id: string): P
 const RANK: Record<FillConfirm, number> = { none: 0, related: 1, unrelated: 2 };
 
 /** Fills item `id` into the active tab if `confirm` covers its level. */
-export async function fillItem(core: Core, api: WebExt, id: string, confirm: FillConfirm): Promise<FillResult> {
+export async function fillItem(core: Core, api: WebExt, id: string, confirm: FillConfirm, fills?: FillRecords): Promise<FillResult> {
   const tab = await activeTab(api);
   if (tab === undefined) return result("noPage");
   if (core.client.status().lock !== "unlocked") return result("noPage");
@@ -103,7 +105,7 @@ export async function fillItem(core: Core, api: WebExt, id: string, confirm: Fil
 
   if (api.scripting === undefined) return result("noForm");
   try {
-    await api.scripting.executeScript({ target: { tabId: tab.tabId, frameIds: [0] }, files: ["fill.js"] });
+    await api.scripting.executeScript({ target: { tabId: tab.tabId, frameIds: [0] }, files: ["fill.js", "capture.js"] });
   } catch {
     // No permission for this tab (activeTab not granted) or a page the
     // browser protects: nothing filled.
@@ -131,15 +133,16 @@ export async function fillItem(core: Core, api: WebExt, id: string, confirm: Fil
   const report: FillReport = { username: r?.username === true, password: r?.password === true, ...(r?.otp === true ? { otp: true } : {}) };
   // The form would post to another origin: refused (ADR 0692).
   if (Array.isArray(r?.blocked) && r.blocked.length > 0) return result("needsConfirm");
+  if (report.password) await fills?.note(tab.tabId, tab.origin, report.username ? username : undefined, password);
   return result(report.username || report.password || report.otp === true ? "filled" : "noForm", report);
 }
 
 /** The keyboard command: fills the page's first Match (most recently used first). */
-export async function fillByCommand(core: Core, api: WebExt): Promise<FillResult> {
+export async function fillByCommand(core: Core, api: WebExt, fills?: FillRecords): Promise<FillResult> {
   const tab = await activeTab(api);
   if (tab === undefined || !tab.https || core.client.status().lock !== "unlocked") return result("noPage");
   const found = await candidates(core, tab.origin);
   const first = found.hits[0];
   if (first === undefined) return result("needsConfirm");
-  return fillItem(core, api, first, "none");
+  return fillItem(core, api, first, "none", fills);
 }

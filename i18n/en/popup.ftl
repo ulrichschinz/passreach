@@ -195,6 +195,10 @@ settings-seconds =
        *[other] { $count } seconds
     }
 settings-never-save = Never ask to save on
+settings-save-offer = Offer to save new logins
+settings-save-offer-comfort = Yes: notice logins on all sites (needs access to all sites)
+settings-save-offer-strict = Only after a fill by { -brand-name }
+settings-save-offer-denied = Without access to all sites { -brand-name } cannot notice new logins.
 settings-none = None so far.
 settings-equivalent = Equivalent domains
 settings-theme = Theme
@@ -238,6 +242,25 @@ vault-edit = Edit
     .discard-body = Your changes to this item will be lost.
     .discard = Discard
     .continue = Keep editing
+    .match = Match
+    .match-host = Same host
+    .match-domain = Same domain
+    .match-exact = Exact address
+    .match-prefix = Starts with
+    .match-regex = Pattern
+    .match-never = Never fill
+    .generate = Generate
+    .trash = Move to trash
+    .trash-title = Move this item to the trash?
+    .trash-body = It stays in the trash until you delete it for good or restore it.
+    .trashed = Moved to the trash.
+    .restore = Restore
+    .restored = Restored from the trash.
+    .delete-forever = Delete for good
+    .delete-title = Delete this item for good?
+    .delete-body = This cannot be undone, on any of your devices.
+    .deleted = Deleted for good.
+
 transfer-title = Import and export
 transfer-import = Import
 transfer-kind = Format

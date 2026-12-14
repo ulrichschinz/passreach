@@ -55,6 +55,7 @@ const watch = process.argv.includes("--watch") ? { build: { watch: {}, emptyOutD
 await build({ root: ext, configFile, mode: "pages", logLevel: "warn", ...watch });
 await build({ root: ext, configFile, mode: "background", logLevel: "warn", ...watch });
 await build({ root: ext, configFile, mode: "content", logLevel: "warn", ...watch });
+await build({ root: ext, configFile, mode: "capture", logLevel: "warn", ...watch });
 
 const pkg = /** @type {unknown} */ (JSON.parse(readFileSync(join(ext, "package.json"), "utf8")));
 const version = typeof pkg === "object" && pkg !== null && "version" in pkg && typeof pkg.version === "string" ? pkg.version : "0.0.0";

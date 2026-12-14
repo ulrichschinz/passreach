@@ -18,7 +18,7 @@ import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { request } from "../shared/channel";
 import type { FieldView, ListView, Revision, SortOrder, TagCount } from "../shared/core";
 import type { ItemDetail, ShownItem } from "../shared/protocol";
-import { Button, Chip, EntryRow, Field, HostName, Icon, ReachLine, reachMode, Sigil, TotpCode, useLocale, type SigilSource } from "../ui";
+import { Button, Chip, Dialog, EntryRow, Field, HostName, Icon, ReachLine, reachMode, Sigil, TotpCode, useLocale, type SigilSource } from "../ui";
 import { l10n } from "../app/boot";
 import { copyText, fieldLabel, fieldOf, fieldValue } from "../app/secrets";
 import { failureText, formatDate } from "../app/state";
@@ -382,6 +382,7 @@ function ItemPane({ id, say, editing, onEdit, onCloseEditor, onBack, onChanged }
   const [history, setHistory] = useState<Revision[]>([]);
   const [code, setCode] = useState<{ code: string; remaining: number; period: number } | undefined>(undefined);
   const [tick, setTick] = useState(0);
+  const [confirm, setConfirm] = useState<"trash" | "delete" | undefined>(undefined);
 
   useEffect(() => {
     let live = true;
@@ -450,6 +451,22 @@ function ItemPane({ id, say, editing, onEdit, onCloseEditor, onBack, onChanged }
     }
   };
 
+  /** Trash, restore or delete for good; the list and the pane follow. */
+  const lifecycle = async (what: "trash" | "restore" | "delete") => {
+    setConfirm(undefined);
+    try {
+      if (what === "trash") await request("vault.trash", { id: s.id });
+      else if (what === "restore") await request("vault.restore", { id: s.id });
+      else await request("vault.deleteForever", { id: s.id });
+      say(t(what === "trash" ? "vault-edit.trashed" : what === "restore" ? "vault-edit.restored" : "vault-edit.deleted"));
+      onChanged();
+      if (what === "delete") onBack();
+      else setTick((x) => x + 1);
+    } catch (e) {
+      say(failureText(l10n, e));
+    }
+  };
+
   return (
     <article class="pr-item" aria-labelledby={`item-${s.id}`}>
       <div class="pr-vault__back">
@@ -488,7 +505,40 @@ function ItemPane({ id, say, editing, onEdit, onCloseEditor, onBack, onChanged }
         >
           {s.favorite ? t("vault-favorite-remove") : t("vault-favorite-add")}
         </Button>
+        {s.trashedAt === undefined ? (
+          <Button variant="quiet" tone="danger" onClick={() => { setConfirm("trash"); }}>
+            {t("vault-edit.trash")}
+          </Button>
+        ) : (
+          <>
+            <Button variant="ruled" onClick={() => { void lifecycle("restore"); }}>
+              {t("vault-edit.restore")}
+            </Button>
+            <Button variant="quiet" tone="danger" onClick={() => { setConfirm("delete"); }}>
+              {t("vault-edit.delete-forever")}
+            </Button>
+          </>
+        )}
       </div>
+      {confirm === undefined ? null : (
+        <Dialog
+          open
+          title={t(confirm === "trash" ? "vault-edit.trash-title" : "vault-edit.delete-title")}
+          onClose={() => { setConfirm(undefined); }}
+          actions={
+            <>
+              <Button variant="ruled" tone="danger" onClick={() => { void lifecycle(confirm); }}>
+                {t(confirm === "trash" ? "vault-edit.trash" : "vault-edit.delete-forever")}
+              </Button>
+              <Button variant="quiet" autoFocus onClick={() => { setConfirm(undefined); }}>
+                {t("common-cancel")}
+              </Button>
+            </>
+          }
+        >
+          <p class="pr-note">{t(confirm === "trash" ? "vault-edit.trash-body" : "vault-edit.delete-body")}</p>
+        </Dialog>
+      )}
       {s.trashedAt === undefined ? null : <p class="pr-item__banner">{t("vault-trashed", { date: formatDate(locale, s.trashedAt) })}</p>}
       {item.conflicts.length === 0 ? null : (
         <p class="pr-item__banner">

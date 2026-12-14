@@ -218,6 +218,12 @@ export interface Api {
   "vault.create": [{ draft: ItemDraft }, ItemDetail];
   "vault.update": [{ id: string; revision: number; draft: ItemDraft }, ItemDetail];
   "vault.restoreRevision": [{ id: string; revision: number }, ItemDetail];
+  /** Moves an item to the trash (restorable). */
+  "vault.trash": [{ id: string }, null];
+  /** Takes an item back out of the trash. */
+  "vault.restore": [{ id: string }, null];
+  /** Deletes a trashed item for good (a tombstone that syncs). */
+  "vault.deleteForever": [{ id: string }, null];
   "totp.code": [{ id: string }, TotpCode];
   "devices.list": [Empty, Device[]];
   "devices.revoke": [{ id: string; wasUnlocked: WasUnlocked; password: string }, ShownRevokeOutcome];
@@ -253,6 +259,14 @@ export interface Api {
    */
   "account.login": [{ serverUrl: string; secret: string; password: string }, Status];
   "save.answer": [{ id: string; answer: "save" | "notNow" | "never" }, null];
+  /**
+   * The capture content script (E-06): a login submitted in this frame.
+   * An empty password is a username step (carried to the next step). The
+   * answer is always null: nothing the page sees depends on the vault.
+   */
+  "save.capture": [{ username: string | null; password: string; current: string | null }, null];
+  /** The popup's save card with the user's edits (09 §6.2): username and, for a new login, the name. */
+  "save.edit": [{ id: string; username: string | null }, null];
   "demo.reset": [{ scenario: DemoScenario; extraItems: number }, Status];
   "demo.trust": [{ trust: TrustState }, Status];
   "demo.connection": [{ connection: Connection }, Status];
@@ -405,6 +419,9 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
     }),
     from: ["vault"],
   },
+  "vault.trash": { parse: fields(["id"], id), from: ["vault"] },
+  "vault.restore": { parse: fields(["id"], id), from: ["vault"] },
+  "vault.deleteForever": { parse: fields(["id"], id), from: ["vault"] },
   "totp.code": { parse: fields(["id"], id), from: ["popup", "vault"] },
   "devices.list": { parse: none, from: ["vault"] },
   "devices.revoke": {
@@ -473,6 +490,25 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
       const item = id(r);
       const answer = oneOf(r["answer"], ["save", "notNow", "never"] as const);
       return item === undefined || answer === undefined ? undefined : { id: item.id, answer };
+    }),
+    from: ["popup"],
+  },
+  // Only content scripts report submissions; the background takes the
+  // origin from the sender (top frame only), never from the message.
+  "save.capture": {
+    parse: fields(["username", "password", "current"], (r) => {
+      const username = r["username"] === null ? null : text(r["username"], 512);
+      const pw = text(r["password"], 1024);
+      const current = r["current"] === null ? null : text(r["current"], 1024);
+      return username === undefined || pw === undefined || current === undefined ? undefined : { username, password: pw, current };
+    }),
+    from: ["content"],
+  },
+  "save.edit": {
+    parse: fields(["id", "username"], (r) => {
+      const item = id(r);
+      const username = r["username"] === null ? null : text(r["username"], 512);
+      return item === undefined || username === undefined ? undefined : { id: item.id, username };
     }),
     from: ["popup"],
   },

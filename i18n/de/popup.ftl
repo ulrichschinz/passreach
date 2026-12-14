@@ -195,6 +195,10 @@ settings-seconds =
        *[other] { $count } Sekunden
     }
 settings-never-save = Nie zum Speichern fragen auf
+settings-save-offer = Neue Logins zum Speichern anbieten
+settings-save-offer-comfort = Ja: Anmeldungen auf allen Websites bemerken (braucht Zugriff auf alle Websites)
+settings-save-offer-strict = Nur nach einem Ausfüllen durch { -brand-name }
+settings-save-offer-denied = Ohne Zugriff auf alle Websites kann { -brand-name } neue Logins nicht bemerken.
 settings-none = Bisher keine.
 settings-equivalent = Gleichwertige Domains
 settings-theme = Thema
@@ -238,6 +242,25 @@ vault-edit = Bearbeiten
     .discard-body = Deine Änderungen an diesem Eintrag gehen verloren.
     .discard = Verwerfen
     .continue = Weiter bearbeiten
+    .match = Abgleich
+    .match-host = Gleicher Host
+    .match-domain = Gleiche Domain
+    .match-exact = Genaue Adresse
+    .match-prefix = Beginnt mit
+    .match-regex = Muster
+    .match-never = Nie ausfüllen
+    .generate = Erzeugen
+    .trash = In den Papierkorb
+    .trash-title = Diesen Eintrag in den Papierkorb legen?
+    .trash-body = Er bleibt im Papierkorb, bis du ihn endgültig löschst oder wiederherstellst.
+    .trashed = In den Papierkorb gelegt.
+    .restore = Wiederherstellen
+    .restored = Aus dem Papierkorb wiederhergestellt.
+    .delete-forever = Endgültig löschen
+    .delete-title = Diesen Eintrag endgültig löschen?
+    .delete-body = Das lässt sich nicht rückgängig machen, auf keinem deiner Geräte.
+    .deleted = Endgültig gelöscht.
+
 transfer-title = Import und Export
 transfer-import = Importieren
 transfer-kind = Format

@@ -8,6 +8,8 @@
 import type { ComponentChildren, VNode } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { request } from "../shared/channel";
+import { webext } from "../shared/webext";
+import type { ExtMode } from "../shared/protocol";
 import type { Settings, Status } from "../shared/core";
 import type { DemoScenario, ImportOutcome } from "../shared/protocol";
 import { Button, InputField } from "../ui";
@@ -66,8 +68,12 @@ export function SettingsPage({ status, demo, say }: Props) {
   const [query, setQuery] = useState("");
   const [theme, setTheme] = useState<ThemeChoice>(themeChoice);
   const [serverUrl, setServerUrl] = useState("");
+  const [mode, setMode] = useState<ExtMode>("strict");
 
   useEffect(() => {
+    void request("app.state", {}).then((a) => {
+      setMode(a.mode ?? "strict");
+    }, () => undefined);
     void request("server.get", {}).then((u) => {
       setServerUrl(u ?? "");
     }, () => undefined);
@@ -136,6 +142,31 @@ export function SettingsPage({ status, demo, say }: Props) {
     {
       title: "settings-filling",
       body: [
+        <Setting key="offer" label={t("settings-save-offer")} words={[t("settings-filling"), t("settings-save-offer-comfort"), t("settings-save-offer-strict")]} query={query}>
+          <Choices<ExtMode>
+            name="save-offer"
+            value={mode}
+            options={[
+              { value: "comfort", label: t("settings-save-offer-comfort") },
+              { value: "strict", label: t("settings-save-offer-strict") },
+            ]}
+            onChange={(v) => {
+              // The permission prompt must come straight from the click (user gesture).
+              const api = webext();
+              const asked: Promise<boolean> = v !== "comfort" || demo || api?.permissions === undefined ? Promise.resolve(true) : api.permissions.request({ origins: ["https://*/*", "http://*/*"] });
+              void asked.then(async (granted) => {
+                if (!granted) {
+                  say(t("settings-save-offer-denied"));
+                  return;
+                }
+                await request("mode.set", { mode: v });
+                setMode(v);
+              }, (e: unknown) => {
+                say(failureText(l10n, e));
+              });
+            }}
+          />
+        </Setting>,
         <Setting key="never" label={t("settings-never-save")} words={[t("settings-filling"), ...settings.neverSaveHosts]} query={query}>
           {settings.neverSaveHosts.length === 0 ? (
             <p class="pr-note">{t("settings-none")}</p>
