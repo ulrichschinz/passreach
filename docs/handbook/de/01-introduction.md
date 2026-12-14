@@ -148,7 +148,7 @@ PassReach ist je Komponente lizenziert, wie in Entscheidung D-01
 |---|---|
 | Server: `crates/pr-server` (`passreachd`), `crates/pr-admin` (`passreach-admin`) | AGPL-3.0-or-later |
 | Kern-Crates (`crates/pr-*` außer den beiden oben), die CLI (`crates/pr-cli`), die Browser-Erweiterung (`apps/extension`), Werkzeuge (`tools/`), Spikes | MPL-2.0 |
-| Spezifikation (`spec/`) und Dokumentation (`docs/`, `README.md`, `CONTRIBUTING.md`, `SECURITY.md`) | CC-BY-4.0 |
+| Spezifikation (`spec/`) und Dokumentation (`docs/`, `README.md`, `README.de.md`, `CONTRIBUTING.md`, `SECURITY.md`, `GOVERNANCE.md`, `ROADMAP.md`, `CHANGELOG.md`, `.github/pull_request_template.md`) | CC-BY-4.0 |
 | `CODE_OF_CONDUCT.md` (Contributor Covenant 2.1) | CC-BY-4.0 |
 | Mitgelieferte Schriften in `design/fonts/` | OFL-1.1 |
 | Phosphor-Icons in `design/icons/` | MIT |

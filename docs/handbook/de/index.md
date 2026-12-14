@@ -14,9 +14,9 @@ und die Browser-Erweiterung.
 
 Dies ist die deutsche Fassung. Das englische Original liegt in
 [`docs/handbook/en/`](../en/); bei Abweichungen gilt die englische Fassung.
-Die Entwurfsdokumente (`docs/01`–`09`, `docs/STATUS.md`, `docs/START.md`) sind
-auf Deutsch geschrieben; das Handbuch verweist auf sie, wo sie mehr Details
-enthalten.
+Die Entwurfsdokumente (`docs/01`–`09`, `docs/START.md`) sind auf Deutsch, das
+Statusprotokoll `docs/STATUS.md` ist auf Englisch; das Handbuch verweist auf
+sie, wo sie mehr Details enthalten.
 
 ## Inhalt
 
