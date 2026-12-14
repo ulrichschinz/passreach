@@ -720,7 +720,7 @@ body[data-page="popup"] .pr-popup {
   gap: var(--pr-space-3);
   grid-column: 1 / -1;
   padding: var(--pr-space-3);
-  border: 1px solid var(--pr-line-soft);
+  border: var(--pr-line-hair) solid var(--pr-line-soft);
   border-radius: var(--pr-radius-card);
   background: var(--pr-bg-surface);
 }
