@@ -1,0 +1,491 @@
+// SPDX-FileCopyrightText: PassReach contributors
+// SPDX-License-Identifier: MPL-2.0
+
+//! CSV imports: Bitwarden CSV, Chrome/Edge and Firefox password CSV, and a
+//! generic CSV with a column mapping. The format is detected from the header
+//! row; [`import_generic`] takes an explicit mapping.
+//!
+//! CSV is plaintext on disk: the caller should tell the user to delete the
+//! file after the import. Values are held in [`Zeroizing`] buffers here.
+
+use zeroize::Zeroizing;
+
+use crate::{
+    FieldRole, Import, ImportError, ImportReport, ImportedField, ImportedItem, ImportedKind,
+};
+
+/// Largest accepted CSV file (16 MiB): fail closed on absurd inputs.
+const MAX_LEN: usize = 16 * 1024 * 1024;
+
+/// Detected CSV dialect.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Dialect {
+    /// Bitwarden CSV export (`folder,favorite,type,name,notes,fields,...`).
+    Bitwarden,
+    /// Chrome / Edge / Brave password CSV (`name,url,username,password[,note]`).
+    Chrome,
+    /// Firefox password CSV (`url,username,password,httpRealm,...`).
+    Firefox,
+}
+
+/// Which column holds what, for the generic import. Column names are
+/// compared case-insensitively against the header row.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ColumnMap {
+    /// Title column.
+    pub title: Option<String>,
+    /// Website URI column.
+    pub url: Option<String>,
+    /// User name column.
+    pub username: Option<String>,
+    /// Password column.
+    pub password: Option<String>,
+    /// Notes column.
+    pub notes: Option<String>,
+    /// TOTP column.
+    pub totp: Option<String>,
+    /// Folder / tag column.
+    pub folder: Option<String>,
+}
+
+impl ColumnMap {
+    /// Parses `title=Name,url=Website,...` (keys: title, url, username,
+    /// password, notes, totp, folder).
+    ///
+    /// # Errors
+    /// [`ImportError::Format`] for an unknown key or a missing `=`.
+    pub fn parse(spec: &str) -> Result<Self, ImportError> {
+        let mut m = Self::default();
+        for part in spec.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+            let (k, v) = part
+                .split_once('=')
+                .ok_or_else(|| ImportError::Format(format!("mapping `{part}` has no `=`")))?;
+            let v = Some(v.trim().to_owned());
+            match k.trim() {
+                "title" | "name" => m.title = v,
+                "url" | "uri" => m.url = v,
+                "username" | "user" => m.username = v,
+                "password" => m.password = v,
+                "notes" | "note" => m.notes = v,
+                "totp" => m.totp = v,
+                "folder" | "tag" => m.folder = v,
+                other => {
+                    return Err(ImportError::Format(format!(
+                        "unknown mapping key `{other}`"
+                    )));
+                }
+            }
+        }
+        Ok(m)
+    }
+}
+
+/// Parses RFC 4180 CSV (quoted fields, doubled quotes, CRLF or LF, embedded
+/// newlines in quotes). A UTF-8 BOM is skipped. Empty lines are dropped.
+fn parse_rows(bytes: &[u8]) -> Result<Vec<Vec<Zeroizing<String>>>, ImportError> {
+    if bytes.len() > MAX_LEN {
+        return Err(ImportError::Format("CSV file larger than 16 MiB".into()));
+    }
+    let text =
+        core::str::from_utf8(bytes).map_err(|_| ImportError::Format("CSV is not UTF-8".into()))?;
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let mut rows = Vec::new();
+    let mut row: Vec<Zeroizing<String>> = Vec::new();
+    let mut cell = Zeroizing::new(String::new());
+    let mut quoted = false;
+    let mut chars = text.chars().peekable();
+    let mut any = false;
+    while let Some(c) = chars.next() {
+        if quoted {
+            if c == '"' {
+                if chars.peek() == Some(&'"') {
+                    chars.next();
+                    cell.push('"');
+                } else {
+                    quoted = false;
+                }
+            } else {
+                cell.push(c);
+            }
+            continue;
+        }
+        match c {
+            '"' if cell.is_empty() => {
+                quoted = true;
+                any = true;
+            }
+            ',' => {
+                row.push(core::mem::replace(&mut cell, Zeroizing::new(String::new())));
+                any = true;
+            }
+            '\r' if chars.peek() == Some(&'\n') => {}
+            '\n' | '\r' => {
+                if any || !cell.is_empty() {
+                    row.push(core::mem::replace(&mut cell, Zeroizing::new(String::new())));
+                    rows.push(core::mem::take(&mut row));
+                }
+                any = false;
+            }
+            _ => cell.push(c),
+        }
+    }
+    if quoted {
+        return Err(ImportError::Format("unterminated quoted CSV field".into()));
+    }
+    if any || !cell.is_empty() {
+        row.push(cell);
+        rows.push(row);
+    }
+    Ok(rows)
+}
+
+fn header_index(header: &[Zeroizing<String>], name: &str) -> Option<usize> {
+    header
+        .iter()
+        .position(|h| h.trim().eq_ignore_ascii_case(name))
+}
+
+/// Detects the dialect from the header row.
+#[must_use]
+pub fn detect(bytes: &[u8]) -> Option<Dialect> {
+    let rows = parse_rows(bytes).ok()?;
+    let h = rows.first()?;
+    let has = |n: &str| header_index(h, n).is_some();
+    if has("login_password") && has("type") && has("name") {
+        Some(Dialect::Bitwarden)
+    } else if has("httprealm") && has("password") {
+        Some(Dialect::Firefox)
+    } else if has("url") && has("username") && has("password") && has("name") {
+        Some(Dialect::Chrome)
+    } else {
+        None
+    }
+}
+
+/// Imports a CSV export whose dialect is detected from the header.
+///
+/// # Errors
+/// [`ImportError::Format`] if the CSV is malformed or the dialect unknown
+/// (use [`import_generic`] with a column mapping then).
+pub fn import(bytes: &[u8]) -> Result<Import, ImportError> {
+    let map = match detect(bytes) {
+        Some(Dialect::Bitwarden) => return import_bitwarden(bytes),
+        Some(Dialect::Chrome) => ColumnMap {
+            title: Some("name".into()),
+            url: Some("url".into()),
+            username: Some("username".into()),
+            password: Some("password".into()),
+            notes: Some("note".into()),
+            ..ColumnMap::default()
+        },
+        Some(Dialect::Firefox) => ColumnMap {
+            url: Some("url".into()),
+            username: Some("username".into()),
+            password: Some("password".into()),
+            ..ColumnMap::default()
+        },
+        None => return Err(ImportError::Format(
+            "unknown CSV layout; give a column mapping (--map title=...,username=...,password=...)"
+                .into(),
+        )),
+    };
+    import_generic(bytes, &map)
+}
+
+fn host_of(url: &str) -> String {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    let host = rest.split(['/', '?', '#']).next().unwrap_or(rest);
+    let host = host.rsplit('@').next().unwrap_or(host);
+    host.to_owned()
+}
+
+fn field(name: &str, value: &str, secret: bool, role: FieldRole) -> ImportedField {
+    ImportedField {
+        name: name.to_owned(),
+        value: Zeroizing::new(value.to_owned()),
+        secret,
+        role,
+        uri_match: None,
+    }
+}
+
+/// Imports a CSV with an explicit column mapping. Columns of the header that
+/// are not mapped are reported (by name only) and not imported.
+///
+/// # Errors
+/// [`ImportError::Format`] if the CSV is malformed, a mapped column is
+/// missing from the header, or nothing at all is mapped.
+pub fn import_generic(bytes: &[u8], map: &ColumnMap) -> Result<Import, ImportError> {
+    let rows = parse_rows(bytes)?;
+    let (header, body) = rows
+        .split_first()
+        .ok_or_else(|| ImportError::Format("empty CSV".into()))?;
+    let col = |n: &Option<String>| -> Result<Option<usize>, ImportError> {
+        match n {
+            None => Ok(None),
+            Some(n) => header_index(header, n)
+                .map(Some)
+                .ok_or_else(|| ImportError::Format(format!("column `{n}` not in the header"))),
+        }
+    };
+    let c_title = col(&map.title)?;
+    let c_url = col(&map.url)?;
+    let c_user = col(&map.username)?;
+    let c_pw = col(&map.password)?;
+    let c_notes = col(&map.notes).unwrap_or(None);
+    let c_totp = col(&map.totp)?;
+    let c_folder = col(&map.folder)?;
+    let used: Vec<usize> = [c_title, c_url, c_user, c_pw, c_notes, c_totp, c_folder]
+        .into_iter()
+        .flatten()
+        .collect();
+    if used.is_empty() {
+        return Err(ImportError::Format(
+            "the column mapping maps nothing".into(),
+        ));
+    }
+    let mut report = ImportReport::default();
+    let unmapped: Vec<String> = header
+        .iter()
+        .enumerate()
+        .filter(|(i, h)| !used.contains(i) && !h.trim().is_empty())
+        .map(|(_, h)| h.trim().to_owned())
+        .collect();
+    if !unmapped.is_empty() {
+        report
+            .skipped
+            .push(format!("columns not imported: {}", unmapped.join(", ")));
+    }
+    let mut items = Vec::new();
+    for (n, row) in body.iter().enumerate() {
+        let get =
+            |c: Option<usize>| -> &str { c.and_then(|i| row.get(i)).map_or("", |s| s.as_str()) };
+        let url = get(c_url).trim();
+        let user = get(c_user);
+        let pw = get(c_pw);
+        let totp = get(c_totp);
+        let notes = get(c_notes);
+        let mut title = get(c_title).trim().to_owned();
+        if title.is_empty() {
+            title = if url.is_empty() {
+                format!("Imported {}", n + 1)
+            } else {
+                host_of(url)
+            };
+        }
+        if url.is_empty() && user.is_empty() && pw.is_empty() && notes.is_empty() && totp.is_empty()
+        {
+            report
+                .skipped
+                .push(format!("row {}: empty, skipped", n + 2));
+            continue;
+        }
+        let mut fields = Vec::new();
+        if !user.is_empty() {
+            fields.push(field("username", user, false, FieldRole::Username));
+        }
+        if !pw.is_empty() {
+            fields.push(field("password", pw, true, FieldRole::Password));
+        }
+        if !totp.is_empty() {
+            fields.push(field("totp", totp, true, FieldRole::Totp));
+        }
+        if !url.is_empty() {
+            fields.push(field("uri", url, false, FieldRole::Uri));
+        }
+        let kind = if fields.is_empty() {
+            ImportedKind::Note
+        } else {
+            ImportedKind::Login
+        };
+        let folder = get(c_folder).trim();
+        items.push(ImportedItem {
+            kind,
+            title,
+            fields,
+            notes: (!notes.is_empty()).then(|| Zeroizing::new(notes.to_owned())),
+            tags: if folder.is_empty() {
+                Vec::new()
+            } else {
+                vec![folder.to_owned()]
+            },
+            favorite: false,
+            reprompt: false,
+        });
+    }
+    report.imported = items.len();
+    Ok(Import { items, report })
+}
+
+/// Bitwarden CSV: `folder,favorite,type,name,notes,fields,reprompt,
+/// login_uri,login_username,login_password,login_totp`. `login_uri` may hold
+/// several URIs separated by commas; `fields` holds `name: value` lines
+/// (imported as custom fields marked secret: the CSV does not say which were
+/// hidden, so all are treated as hidden to fail closed).
+fn import_bitwarden(bytes: &[u8]) -> Result<Import, ImportError> {
+    let rows = parse_rows(bytes)?;
+    let (header, body) = rows
+        .split_first()
+        .ok_or_else(|| ImportError::Format("empty CSV".into()))?;
+    let ix = |n: &str| header_index(header, n);
+    let mut report = ImportReport::default();
+    let mut items = Vec::new();
+    for (n, row) in body.iter().enumerate() {
+        let get =
+            |name: &str| -> &str { ix(name).and_then(|i| row.get(i)).map_or("", |s| s.as_str()) };
+        let title = get("name").trim().to_owned();
+        let title = if title.is_empty() {
+            format!("Imported {}", n + 1)
+        } else {
+            title
+        };
+        let kind = match get("type").trim() {
+            "login" => ImportedKind::Login,
+            "note" => ImportedKind::Note,
+            other => {
+                report.skipped.push(format!(
+                    "{title}: item type `{other}` not supported in Bitwarden CSV"
+                ));
+                continue;
+            }
+        };
+        let mut fields = Vec::new();
+        let user = get("login_username");
+        if !user.is_empty() {
+            fields.push(field("username", user, false, FieldRole::Username));
+        }
+        let pw = get("login_password");
+        if !pw.is_empty() {
+            fields.push(field("password", pw, true, FieldRole::Password));
+        }
+        let totp = get("login_totp");
+        if !totp.is_empty() {
+            fields.push(field("totp", totp, true, FieldRole::Totp));
+        }
+        for uri in get("login_uri")
+            .split(',')
+            .map(str::trim)
+            .filter(|u| !u.is_empty())
+        {
+            fields.push(field("uri", uri, false, FieldRole::Uri));
+        }
+        for line in get("fields").lines().filter(|l| !l.trim().is_empty()) {
+            match line.split_once(": ") {
+                Some((k, v)) => fields.push(field(k.trim(), v, true, FieldRole::Custom)),
+                None => report.skipped.push(format!(
+                    "{title}: custom field line without `name: value` skipped"
+                )),
+            }
+        }
+        let notes = get("notes");
+        let folder = get("folder").trim();
+        items.push(ImportedItem {
+            kind,
+            title,
+            fields,
+            notes: (!notes.is_empty()).then(|| Zeroizing::new(notes.to_owned())),
+            tags: if folder.is_empty() {
+                Vec::new()
+            } else {
+                vec![folder.to_owned()]
+            },
+            favorite: get("favorite").trim() == "1",
+            reprompt: get("reprompt").trim() == "1",
+        });
+    }
+    report.imported = items.len();
+    Ok(Import { items, report })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn f(i: &ImportedItem, role: FieldRole) -> Option<&str> {
+        i.fields
+            .iter()
+            .find(|f| f.role == role)
+            .map(|f| f.value.as_str())
+    }
+
+    #[test]
+    fn rfc4180_quotes_and_newlines() {
+        let rows =
+            parse_rows(b"a,b,c\r\n\"x,1\",\"he said \"\"hi\"\"\",\"l1\nl2\"\n\n,,\n").unwrap();
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[1][0].as_str(), "x,1");
+        assert_eq!(rows[1][1].as_str(), "he said \"hi\"");
+        assert_eq!(rows[1][2].as_str(), "l1\nl2");
+        assert_eq!(rows[2].len(), 3);
+        assert!(parse_rows(b"a,\"b\n").is_err());
+        assert!(parse_rows(&[0xff, 0xfe]).is_err());
+    }
+
+    #[test]
+    fn chrome() {
+        let csv = b"\xef\xbb\xbfname,url,username,password,note\nShop,https://shop.example/login,ann,s3cret,hi\n,https://x.example,bob,pw,\n";
+        assert_eq!(detect(csv), Some(Dialect::Chrome));
+        let r = import(csv).unwrap();
+        assert_eq!(r.items.len(), 2);
+        let a = &r.items[0];
+        assert_eq!(a.title, "Shop");
+        assert_eq!(f(a, FieldRole::Username), Some("ann"));
+        assert_eq!(f(a, FieldRole::Password), Some("s3cret"));
+        assert!(
+            a.fields
+                .iter()
+                .find(|x| x.role == FieldRole::Password)
+                .unwrap()
+                .secret
+        );
+        assert_eq!(f(a, FieldRole::Uri), Some("https://shop.example/login"));
+        assert_eq!(a.notes.as_deref().map(String::as_str), Some("hi"));
+        assert_eq!(r.items[1].title, "x.example");
+    }
+
+    #[test]
+    fn firefox() {
+        let csv = b"\"url\",\"username\",\"password\",\"httpRealm\",\"formActionOrigin\",\"guid\",\"timeCreated\",\"timeLastUsed\",\"timePasswordChanged\"\n\"https://ff.example\",\"carl\",\"pw\",,\"https://ff.example\",\"{1}\",\"1\",\"1\",\"1\"\n";
+        assert_eq!(detect(csv), Some(Dialect::Firefox));
+        let r = import(csv).unwrap();
+        assert_eq!(r.items[0].title, "ff.example");
+        assert_eq!(f(&r.items[0], FieldRole::Username), Some("carl"));
+        assert!(r.report.skipped[0].contains("httpRealm"));
+        assert!(!r.report.skipped.iter().any(|l| l.contains("pw")));
+    }
+
+    #[test]
+    fn bitwarden_csv() {
+        let csv = b"folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp\nBank,1,login,My Bank,n1,\"pin: 1234\",1,\"https://a.example,https://b.example\",u,p,otpauth://totp/x?secret=AAAA\n,,note,Memo,text,,,,,,\n,,card,Visa,,,,,,,\n";
+        assert_eq!(detect(csv), Some(Dialect::Bitwarden));
+        let r = import(csv).unwrap();
+        assert_eq!(r.items.len(), 2);
+        let b = &r.items[0];
+        assert!(b.favorite && b.reprompt);
+        assert_eq!(b.tags, vec!["Bank".to_owned()]);
+        assert_eq!(
+            b.fields.iter().filter(|x| x.role == FieldRole::Uri).count(),
+            2
+        );
+        let pin = b.fields.iter().find(|x| x.name == "pin").unwrap();
+        assert!(pin.secret && pin.role == FieldRole::Custom);
+        assert_eq!(f(b, FieldRole::Totp), Some("otpauth://totp/x?secret=AAAA"));
+        assert_eq!(r.items[1].kind, ImportedKind::Note);
+        assert!(r.report.skipped[0].contains("Visa"));
+    }
+
+    #[test]
+    fn generic_mapping() {
+        let csv = b"Site,Login,Secret,Group,Extra\nhttps://g.example,gina,pw,Work,zzz\n";
+        assert!(detect(csv).is_none());
+        assert!(import(csv).is_err());
+        let map = ColumnMap::parse("url=Site,username=login,password=Secret,folder=Group").unwrap();
+        let r = import_generic(csv, &map).unwrap();
+        assert_eq!(r.items[0].tags, vec!["Work".to_owned()]);
+        assert_eq!(f(&r.items[0], FieldRole::Password), Some("pw"));
+        assert!(r.report.skipped[0].contains("Extra"));
+        assert!(ColumnMap::parse("bogus=x").is_err());
+        assert!(import_generic(csv, &ColumnMap::parse("password=Nope").unwrap()).is_err());
+        assert!(import_generic(csv, &ColumnMap::default()).is_err());
+    }
+}

@@ -3,12 +3,16 @@
 
 //! PassReach importers. Implemented: Bitwarden JSON (unencrypted and
 //! password-protected export, ADR 0684) and the encrypted PassReach export
-//! PRX1 (ADR 0685, SCR-09). KeePass KDBX, CXF, 1Password 1PUX and
-//! generic CSV arrive with their work packages.
+//! PRX1 (ADR 0685, SCR-09), CSV (Bitwarden CSV, Chrome/Edge and Firefox
+//! password CSV, generic CSV with a column mapping) and the KeePass 2.x XML
+//! export. KeePass KDBX, CXF and 1Password 1PUX arrive with their work
+//! packages.
 
 #![forbid(unsafe_code)]
 
 pub mod bitwarden;
+pub mod csv;
+pub mod keepass;
 pub mod passreach;
 
 use zeroize::Zeroizing;

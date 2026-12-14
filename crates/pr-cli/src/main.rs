@@ -53,6 +53,9 @@ Items
   rm <item> [--forever [--yes]]   move to the trash (or delete for good)
   import --bitwarden <file>       import a Bitwarden JSON export (plain or password-protected)
   import --passreach <file>       import an encrypted PassReach export (PRX1)
+  import --csv <file> [--map M]   import a CSV (Bitwarden, Chrome/Edge, Firefox; others with
+                                  --map title=Name,url=URL,username=User,password=Pass,...)
+  import --keepass <file>         import a KeePass 2.x XML export
   export --out <file>             encrypted export of all items (PRX1, export password)
   generate [--length N] [--no-symbols]
 

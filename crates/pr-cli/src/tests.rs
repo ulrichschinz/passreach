@@ -115,6 +115,81 @@ fn import_bitwarden_plain() {
 }
 
 #[test]
+fn import_csv_and_keepass() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    let dir = std::env::temp_dir().join(format!("pr-cli-csv-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let chrome = dir.join("chrome.csv");
+    std::fs::write(
+        &chrome,
+        "name,url,username,password,note\nCsv Shop,https://csv.example,erin,csvpw1,\n",
+    )
+    .unwrap();
+    let out = run(&fake, &format!("import --csv {}", chrome.display())).unwrap();
+    assert!(
+        out.contains("Imported 1 items.") && out.contains("delete it"),
+        "{out}"
+    );
+    assert!(!out.contains("csvpw1"), "{out}");
+    assert!(run(&fake, "get Csv Shop").unwrap().contains("erin"));
+
+    let generic = dir.join("g.csv");
+    std::fs::write(
+        &generic,
+        "Site,Who,Secret\nhttps://gen.example,fred,genpw\n",
+    )
+    .unwrap();
+    assert!(run(&fake, &format!("import --csv {}", generic.display())).is_err());
+    let out = run(
+        &fake,
+        &format!(
+            "import --csv {} --map url=Site,username=Who,password=Secret",
+            generic.display()
+        ),
+    )
+    .unwrap();
+    assert!(out.contains("Imported 1 items."), "{out}");
+    assert!(run(&fake, "get gen.example").unwrap().contains("fred"));
+
+    let kp = dir.join("kp.xml");
+    std::fs::write(
+        &kp,
+        "<KeePassFile><Root><Group><Name>DB</Name><Group><Name>Home</Name><Entry>\
+         <String><Key>Title</Key><Value>KP Router</Value></String>\
+         <String><Key>UserName</Key><Value>admin</Value></String>\
+         <String><Key>Password</Key><Value ProtectInMemory=\"True\">kppw</Value></String>\
+         </Entry></Group></Group></Root></KeePassFile>",
+    )
+    .unwrap();
+    let out = run(&fake, &format!("import --keepass {}", kp.display())).unwrap();
+    assert!(
+        out.contains("Imported 1 items.") && !out.contains("kppw"),
+        "{out}"
+    );
+    let got = run(&fake, "get KP Router").unwrap();
+    assert!(got.contains("admin") && got.contains("Home"), "{got}");
+    assert!(
+        run(
+            &fake,
+            &format!(
+                "import --keepass {} --csv {}",
+                kp.display(),
+                chrome.display()
+            )
+        )
+        .is_err()
+    );
+    assert!(
+        run(
+            &fake,
+            &format!("import --keepass {} --map a=b", kp.display())
+        )
+        .is_err()
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn passreach_export_import_roundtrip() {
     let source = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
     let run_ok = |c: &dyn Client, l: &str| run(c, l).unwrap();

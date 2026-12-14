@@ -671,28 +671,63 @@ pub fn add(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     Ok(())
 }
 
-/// `import --bitwarden <file>`: Bitwarden JSON export, unencrypted or
-/// password-protected (ADR 0684). Prints a report of what was not taken over.
+/// `import --bitwarden <file> | --csv <file> [--map spec] | --keepass <file>
+/// | --passreach <file>`: Bitwarden JSON export (plain or password-protected,
+/// ADR 0684), CSV (Bitwarden, Chrome/Edge, Firefox or generic with a column
+/// mapping), KeePass 2.x XML or an encrypted PassReach export. Prints a
+/// report of what was not taken over.
 pub fn import(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
-    args.allow(&[], &["bitwarden", "passreach"])?;
+    args.allow(&[], &["bitwarden", "passreach", "csv", "keepass", "map"])?;
+    let sources = ["bitwarden", "passreach", "csv", "keepass"]
+        .into_iter()
+        .filter(|k| args.value(k).is_some())
+        .count();
+    if sources != 1 {
+        return Err("usage: passreach import --bitwarden <file> | --csv <file> [--map title=..,username=..,password=..,url=..] | --keepass <file> | --passreach <file>".to_owned());
+    }
+    if args.value("map").is_some() && args.value("csv").is_none() {
+        return Err("--map applies to --csv only".to_owned());
+    }
     if let Some(path) = args.value("passreach") {
-        if args.value("bitwarden").is_some() {
-            return Err("give either --bitwarden or --passreach".to_owned());
-        }
         return import_passreach(ctx, path);
     }
-    let path = args
-        .value("bitwarden")
-        .ok_or("usage: passreach import --bitwarden <file> | --passreach <file>")?;
-    let bytes = std::fs::read(path).map_err(io_err)?;
-    let parsed = match pr_import::bitwarden::import(&bytes, None) {
-        Err(pr_import::ImportError::PasswordRequired) => {
-            let pw = password("Bitwarden export password: ")?;
-            pr_import::bitwarden::import(&bytes, Some(pw.expose()))
+    let mut plaintext_note = false;
+    let parsed = if let Some(path) = args.value("bitwarden") {
+        let bytes = std::fs::read(path).map_err(io_err)?;
+        match pr_import::bitwarden::import(&bytes, None) {
+            Err(pr_import::ImportError::PasswordRequired) => {
+                let pw = password("Bitwarden export password: ")?;
+                pr_import::bitwarden::import(&bytes, Some(pw.expose()))
+            }
+            other => other,
         }
-        other => other,
+    } else if let Some(path) = args.value("csv") {
+        let bytes = zeroize::Zeroizing::new(std::fs::read(path).map_err(io_err)?);
+        plaintext_note = true;
+        match args.value("map") {
+            Some(spec) => pr_import::csv::ColumnMap::parse(spec)
+                .and_then(|m| pr_import::csv::import_generic(&bytes, &m)),
+            None => pr_import::csv::import(&bytes),
+        }
+    } else {
+        let path = args.value("keepass").unwrap_or_default();
+        let bytes = zeroize::Zeroizing::new(std::fs::read(path).map_err(io_err)?);
+        plaintext_note = true;
+        pr_import::keepass::import(&bytes)
     }
     .map_err(|e| e.to_string())?;
+    import_items(ctx, parsed)?;
+    if plaintext_note {
+        say!(
+            ctx,
+            "The source file holds your passwords in clear text: delete it securely now."
+        );
+    }
+    Ok(())
+}
+
+/// Seals imported items into the vault and prints the report.
+fn import_items(ctx: &mut Ctx<'_>, parsed: pr_import::Import) -> R<()> {
     ensure_unlocked(ctx)?;
     use pr_import::FieldRole;
     let mut skipped = parsed.report.skipped.clone();
