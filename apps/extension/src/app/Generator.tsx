@@ -78,8 +78,8 @@ export function Generator({ onUse, onCopied }: Props) {
   );
 
   return (
-    <section class="pr-generator" aria-label={t("gen")} data-testid="generator">
-      <div class="pr-generator__kinds" role="radiogroup" aria-label={t("gen")}>
+    <section class="pr-generator" aria-label={t("generator")} data-testid="generator">
+      <div class="pr-generator__kinds" role="radiogroup" aria-label={t("generator")}>
         {(["password", "passphrase"] as const).map((k) => (
           <label class="pr-choice" key={k}>
             <input
@@ -90,7 +90,7 @@ export function Generator({ onUse, onCopied }: Props) {
                 setKind(k);
               }}
             />
-            <span>{t(k === "password" ? "gen.password" : "gen.passphrase")}</span>
+            <span>{t(k === "password" ? "generator.password" : "generator.passphrase")}</span>
           </label>
         ))}
       </div>
@@ -98,22 +98,22 @@ export function Generator({ onUse, onCopied }: Props) {
         {value}
       </output>
       <p class={`pr-note pr-generator__bits pr-generator__bits--${strengthOf(bits)}`}>
-        {t("gen.bits", { bits: String(Math.floor(bits)), strength: t(`gen.${strengthOf(bits)}`) })}
+        {t("generator.bits", { bits: String(Math.floor(bits)), strength: t(`generator.${strengthOf(bits)}`) })}
       </p>
       {kind === "password" ? (
         <div class="pr-generator__options">
-          {number(t("gen.length"), pw.length, 8, 128, (length) => { setPw({ ...pw, length }); })}
-          {check(t("gen.upper"), pw.uppercase, (uppercase) => { setPw({ ...pw, uppercase }); })}
-          {check(t("gen.lower"), pw.lowercase, (lowercase) => { setPw({ ...pw, lowercase }); })}
-          {check(t("gen.digits"), pw.digits, (digits) => { setPw({ ...pw, digits }); })}
-          {check(t("gen.symbols"), pw.symbols, (symbols) => { setPw({ ...pw, symbols }); })}
-          {check(t("gen.easy"), pw.easyToType, (easyToType) => { setPw({ ...pw, easyToType }); })}
+          {number(t("generator.length"), pw.length, 8, 128, (length) => { setPw({ ...pw, length }); })}
+          {check(t("generator.upper"), pw.uppercase, (uppercase) => { setPw({ ...pw, uppercase }); })}
+          {check(t("generator.lower"), pw.lowercase, (lowercase) => { setPw({ ...pw, lowercase }); })}
+          {check(t("generator.digits"), pw.digits, (digits) => { setPw({ ...pw, digits }); })}
+          {check(t("generator.symbols"), pw.symbols, (symbols) => { setPw({ ...pw, symbols }); })}
+          {check(t("generator.easy"), pw.easyToType, (easyToType) => { setPw({ ...pw, easyToType }); })}
         </div>
       ) : (
         <div class="pr-generator__options">
-          {number(t("gen.words"), pp.words, 3, 20, (words) => { setPp({ ...pp, words }); })}
+          {number(t("generator.words"), pp.words, 3, 20, (words) => { setPp({ ...pp, words }); })}
           <label class="pr-generator__number">
-            <span>{t("gen.separator")}</span>
+            <span>{t("generator.separator")}</span>
             <input
               type="text"
               maxLength={8}
@@ -123,8 +123,8 @@ export function Generator({ onUse, onCopied }: Props) {
               }}
             />
           </label>
-          {check(t("gen.capitalize"), pp.capitalize, (capitalize) => { setPp({ ...pp, capitalize }); })}
-          {check(t("gen.number"), pp.includeNumber, (includeNumber) => { setPp({ ...pp, includeNumber }); })}
+          {check(t("generator.capitalize"), pp.capitalize, (capitalize) => { setPp({ ...pp, capitalize }); })}
+          {check(t("generator.number"), pp.includeNumber, (includeNumber) => { setPp({ ...pp, includeNumber }); })}
         </div>
       )}
       {error === undefined ? null : (
@@ -135,7 +135,7 @@ export function Generator({ onUse, onCopied }: Props) {
       <div class="pr-actions">
         {onUse === undefined ? null : (
           <Button variant="filled" onClick={() => { if (value !== "") onUse(value); }}>
-            {t("gen.use")}
+            {t("generator.use")}
           </Button>
         )}
         <Button
@@ -146,10 +146,10 @@ export function Generator({ onUse, onCopied }: Props) {
             void copyText(value).then(() => onCopied?.());
           }}
         >
-          {t("gen.copy")}
+          {t("generator.copy")}
         </Button>
         <Button variant="quiet" icon="arrows-clockwise" onClick={() => { void generate(); }}>
-          {t("gen.again")}
+          {t("generator.again")}
         </Button>
       </div>
     </section>

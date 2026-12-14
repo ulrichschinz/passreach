@@ -798,7 +798,7 @@ function Unlocked({ state }: { state: AppState }) {
             >
               <Generator
                 onCopied={() => {
-                  say(t("gen.copied"), "hint");
+                  say(t("generator.copied"), "hint");
                   setGenOpen(false);
                 }}
               />

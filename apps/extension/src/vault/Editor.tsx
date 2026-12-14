@@ -202,7 +202,7 @@ export function Editor({ detail, create, onClose }: Props) {
             />
             {r.draft.kind === "password" || r.draft.kind === "secret" ? (
               <Button variant="quiet" icon="asterisk" onClick={() => { setGenerating(generating === r.key ? undefined : r.key); }}>
-                {t("gen.open")}
+                {t("generator.open")}
               </Button>
             ) : null}
             <Button variant="quiet" onClick={() => { setForm((f) => ({ ...f, rows: f.rows.filter((x) => x.key !== r.key) })); }}>

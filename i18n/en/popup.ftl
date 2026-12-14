@@ -240,7 +240,7 @@ vault-edit = Edit
     .continue = Keep editing
 
 # Generator (07 §4.4)
-gen = Generator
+generator = Generator
     .password = Password
     .passphrase = Passphrase
     .length = Length
