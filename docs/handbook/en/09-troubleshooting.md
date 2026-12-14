@@ -47,7 +47,7 @@ contains a value, it is written in angle brackets, for example `<host>`.
 
 | Message | Cause | Fix |
 |---|---|---|
-| `usage: passreachd --data DIR [--port N] [--listen ADDR] [--new-invite] [--no-rate-limits] [--test-control]` | `--help` was given | (exit status 2 by design) |
+| `usage: passreachd --data DIR [--port N] [--listen ADDR] [--new-invite] [--no-rate-limits] [--test-control] [--seed-key FILE]` | `--help` was given | (exit status 2 by design) |
 | `--data is required` | no data directory given | add `--data DIR` |
 | `unknown argument <arg>` | a misspelled or unknown option | check the options in [chapter 3](03-server.md#options) |
 | `<option> needs a value` | `--data`, `--port` or `--listen` at the end without value | give the value |

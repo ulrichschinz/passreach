@@ -14,9 +14,41 @@ notice. What comes next is in [ROADMAP.md](ROADMAP.md).
 
 ## [Unreleased]
 
-Nothing released yet. The next work follows the priority list H-1 to H-6 in
-[ROADMAP.md](ROADMAP.md#current-priority-from-2026-12-14): local storage, import
-and export, server backup, extension security, a CLI session and format stability.
+Nothing released yet. Work on the priority list H-1 to H-6 in
+[ROADMAP.md](ROADMAP.md#current-priority-from-2026-12-14) is partly merged; the
+open points are in [docs/STATUS.md](docs/STATUS.md) ("H round 2026-12-14").
+
+### Added
+
+- `passreach unlock` / `lock`: a CLI session agent (unix only, 15 minutes idle),
+  so read commands need no new sign-in and `passreachd` runs with its default
+  rate limits. Writes still sign in per command (H-5).
+- `passreach import --bitwarden <file>`: Bitwarden JSON import, plain and
+  password-protected. URI match rules and field roles are kept; cards and
+  identities are imported as notes; a partial failure reports k of N; the
+  import syncs before exit (H-2).
+- `passreachd backup-key --out KEYFILE`, `passreachd backup` and
+  `passreachd restore` (encrypted backups) and systemd units. A restore rolls
+  the server back to the backup's state (H-3).
+- `passreachd --seed-key FILE`: the server's signing seed is stored wrapped
+  with a key from a file or systemd credential; a migrated data directory
+  leaves a tombstone so older binaries fail closed instead of creating a new
+  identity (H-4b).
+- On macOS the CLI keeps the Account Secret Key in the keychain. The entry is
+  bound to the data-directory path: moving or restoring the directory needs
+  the kit link again (H-4b).
+- Local persistence, step 1: the CLI keeps verified commit pages in
+  `client.sqlite3` and replays them on unlock, fail closed (H-1).
+- Versioned SQLite migrations with fixtures, and the G0 freeze guard
+  (`just g0-freeze`, CI job `g0-freeze`) that refuses changes to frozen files
+  without an SCR (H-6; see [docs/G0-freeze.md](docs/G0-freeze.md)).
+
+### Changed
+
+- The client checks the `PassReach-Server-Sig` header on every server response
+  and refuses unsigned or wrongly signed responses (H-4a).
+- Filling refuses forms that submit to a foreign origin or over `http` (H-4a).
+- `--no-rate-limits` is no longer needed or recommended; it stays for tests.
 
 ## [0.1.0-alpha.1] - 2026-12-14
 

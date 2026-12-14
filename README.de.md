@@ -130,7 +130,7 @@ Die Alpha-Programme melden noch Version 0.0.0; das Release heißt 0.1.0-alpha.1.
 ### 2. Server starten
 
 ```sh
-./target/release/passreachd --data ./pr-test/server --no-rate-limits --new-invite
+./target/release/passreachd --data ./pr-test/server --new-invite
 ```
 
 Der Server gibt seine Basis-URL (`http://127.0.0.1:8787`), seine `server_id`
@@ -139,9 +139,15 @@ Jede Einladung reicht für genau ein Konto. Lass ihn laufen; Strg-C beendet
 ihn.
 
 - Er lauscht nur auf `127.0.0.1`; `--port N` ändert den Port.
-- `--no-rate-limits` ist in der Alpha nötig, weil sich jeder einzelne
-  CLI-Befehl neu anmeldet und dich das Standardlimit (10 Anmeldeanfragen pro
-  Minute, also etwa fünf CLI-Befehle) sonst aussperrt. Das ist nur für lokale Tests gedacht.
+- Er läuft mit seinen Standard-Ratenlimits. Verwende `--no-rate-limits` nicht
+  (nur für Tests): `passreach unlock` (Schritt 3) hält eine Sitzung, sodass
+  Lesebefehle sich nicht neu anmelden.
+- `--seed-key DATEI` hält den Signatur-Seed des Servers mit einem Schlüssel aus
+  einer Datei oder systemd-Credential verpackt statt im Klartext in seiner
+  SQLite-Datei. `passreachd backup-key`, `backup` und `restore` erstellen und
+  spielen verschlüsselte Sicherungen zurück; ein Restore setzt den Server auf
+  den Stand der Sicherung zurück. Siehe das
+  [Server-Handbuch](docs/handbook/de/03-server.md).
 - Verwende `--test-control` niemals mit echten Daten.
 
 ### 3. Konto mit der CLI anlegen
@@ -165,7 +171,18 @@ $P --data-dir ./pr-test/cli-1 get Beispiel --show
 $P --data-dir ./pr-test/cli-1 shell    # bleibt zwischen Befehlen entsperrt; `quit` beendet
 ```
 
-Jeder Befehl fragt das Master-Passwort ab. Ein zweites CLI-Gerät meldet sich
+Ohne Sitzung fragt jeder Befehl das Master-Passwort ab.
+`$P --data-dir ./pr-test/cli-1 unlock` startet einen Hintergrund-Agenten (nur
+Unix, 15 Minuten Leerlauf), sodass Lesebefehle wie `ls` und `get` keine neue
+Anmeldung brauchen; `lock` beendet ihn. Schreibbefehle (`add`, `edit`, `rm`,
+`import`) melden sich weiter je Befehl an.
+`$P --data-dir ./pr-test/cli-1 import --bitwarden export.json` importiert einen
+Bitwarden-JSON-Export (unverschlüsselt oder passwortgeschützt; Karten und
+Identitäten werden Notizen). Unter macOS liegt der Account Secret Key im
+Schlüsselbund; der Eintrag hängt am Pfad des Datenverzeichnisses, nach Verschieben
+oder Wiederherstellen des Verzeichnisses braucht es wieder den Kit-Link. Der
+Client prüft die Antwortsignatur des Servers (`PassReach-Server-Sig`) bei jeder
+Antwort und bricht ab, wenn sie fehlt oder falsch ist. Ein zweites CLI-Gerät meldet sich
 mit `$P --data-dir ./pr-test/cli-2 login` an und fragt nach Kit-Link und
 Master-Passwort. `PASSREACH_DEBUG=1` zeigt bei Fehlern die technische Ursache.
 
@@ -212,7 +229,7 @@ mit Paritätsmatrix und den Arbeitspaketen des Plans steht in
 | Server | `passreachd` mit SQLite-Speicher, Einladungslinks, Antwortsignaturen aus ML-DSA-87 + ECDSA P-384, Prüfung der Client-Signaturen, Ratenlimits | TLS, verschlüsselter Serverschlüssel, gespeichertes Pairing und Anhänge, `passreach-admin`, Installationspaket und Sicherung ([geplant](ROADMAP.md)) |
 | Konto | Konto mit Notfallkit anlegen; weitere Geräte mit Kit-Link und Master-Passwort anmelden | Geräte-Pairing, Entsperren mit PIN und Passkey, Schlüsselrotation, Wiederherstellung ([geplant](ROADMAP.md)) |
 | Tresor | Logins mit Name, URLs, Benutzername, Passwort, Notizen, Tags, Favoriten; Papierkorb; Synchronisation zwischen Geräten | Lokale verschlüsselte Replik und Offline-Nutzung, TOTP-Codes, Anhänge, geteilte Tresore ([geplant](ROADMAP.md)) |
-| CLI | `init`, `login`, `status`, `sync`, `ls`, `search`, `get`, `copy`, `add`, `edit`, `rm`, `generate`, `shell`; Ausgabe englisch, Fehlermeldungen deutsch oder englisch | Import und Export ([geplant](ROADMAP.md)) |
+| CLI | `init`, `login`, `status`, `sync`, `ls`, `search`, `get`, `copy`, `add`, `edit`, `rm`, `generate`, `shell`, `unlock`, `lock`, `import --bitwarden`; Ausgabe englisch, Fehlermeldungen deutsch oder englisch | Export ([geplant](ROADMAP.md)) |
 | Erweiterung | Anmelden, Popup mit Treffern der Seite, Tresorseite, Ausfüllen mit Enter auf der obersten Seite, helles und dunkles Thema, Deutsch und Englisch; geprüft in Chromium | Neue Logins speichern, Ausfüllen in iframes und Shadow DOM, erneuter Firefox-Test, Entsperren ohne Server ([geplant](ROADMAP.md)) |
 | Prüfungen im Client | Kontokette ab dem festgehaltenen Genesis, signierte Tresor-Commits beim Synchronisieren, `server_id` | Antwortsignaturen des Servers prüfen ([geplant](ROADMAP.md)) |
 | Android-App | – | Welle B, nach Prüfpunkt G1 ([geplant](ROADMAP.md)) |
@@ -223,21 +240,20 @@ mit Paritätsmatrix und den Arbeitspaketen des Plans steht in
 Aus [docs/STATUS.md](docs/STATUS.md), Abschnitt „Alpha sprint“ (englisch).
 Diese Punkte müssen behoben sein, bevor PassReach echte Daten aufnehmen kann:
 
-- Die Tresor-Repliken werden im Client nicht gespeichert: Entsperren braucht
-  den Server, die Erweiterung vergisst das Konto nach einem Browser-Neustart
-  oder Neuladen, und nicht synchronisierte Änderungen gehen verloren (die CLI
-  synchronisiert nach `add`, `edit` und `rm` automatisch).
-- Einzelne CLI-Befehle melden sich jedes Mal neu an, deshalb braucht der
-  Server `--no-rate-limits`.
-- Der Client prüft die Antwortsignaturen des Servers noch nicht, nur die
-  `server_id`.
+- Die Tresor-Repliken werden nur teilweise gespeichert: Die CLI hält geprüfte
+  Commit-Seiten lokal, aber Entsperren braucht den Server, die Erweiterung
+  vergisst das Konto nach einem Browser-Neustart oder Neuladen, und nicht
+  synchronisierte Änderungen gehen verloren (die CLI synchronisiert nach `add`,
+  `edit`, `rm` und `import` automatisch).
+- CLI-Schreibbefehle melden sich weiter je Befehl an; der `unlock`-Agent läuft
+  nur unter Unix.
 - Der WASM-Build führt Argon2id in der Kern-Instanz aus (`dev-inproc-kdf`),
   eine Abweichung von ADR 0544, die eine eigene, danach verworfene Instanz
   verlangt.
-- Die CLI legt den Account Secret Key als Datei mit Rechten 0600 in
-  `<data-dir>/slots/` ab, nicht im Schlüsselbund des Betriebssystems.
-- Der Signaturschlüssel des Servers liegt unverschlüsselt in seiner
-  SQLite-Datei, nur durch Dateirechte (0600) geschützt.
+- Außerhalb von macOS legt die CLI den Account Secret Key als Datei mit Rechten
+  0600 in `<data-dir>/slots/` ab.
+- Ohne `--seed-key` liegt der Signatur-Seed des Servers unverschlüsselt in
+  seiner SQLite-Datei, nur durch Dateirechte (0600) geschützt.
 - Pairing-Daten und Anhänge (Blobs) werden auf dem Server nicht gespeichert.
 - Nur HTTP auf localhost, kein TLS.
 - Das Master-Passwort wird noch nicht NFKC-normalisiert; meide

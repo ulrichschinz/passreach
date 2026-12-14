@@ -120,21 +120,22 @@ From [`docs/STATUS.md`](docs/STATUS.md) ("Alpha sprint") and
 [`docs/START.md`](docs/START.md) (German). These are known, documented, and
 to be fixed before PassReach is fit for real data:
 
-- The client does **not** check the server's response signatures, only the
-  `server_id`. The account chain (from the pinned genesis) and the signed
-  vault commits are checked, but server authenticity and freshness are not:
-  goals Z2 and Z3 are only partly enforced against a malicious server, Z6
-  not at all.
-- Vault replicas are not persisted: the extension forgets the account on
-  restart, unsynced edits are lost, and unlocking needs the server.
-- Each one-shot CLI command logs in again, so local testing needs the server
-  flag `--no-rate-limits`.
+- Since the H round the client checks the `PassReach-Server-Sig` header on
+  every response and refuses unsigned or wrongly signed ones (fail closed).
+  The extension was only tested in Chromium, not Firefox.
+- Vault replicas are only partly persisted: the CLI keeps verified commit
+  pages locally, but the extension forgets the account on restart, unsynced
+  edits are lost, and unlocking needs the server.
+- `passreach unlock` keeps a session agent (unix only), so the server runs
+  with its default rate limits; `--no-rate-limits` is for tests only. CLI
+  writes still sign in per command.
 - In WASM, Argon2id runs in the core instance (feature `dev-inproc-kdf`), not
   in a separate discarded instance as ADR 0544 requires.
-- The Account Secret Key is stored as a file with mode 0600, not in the
-  operating system's keychain.
-- The server's identity key is stored unencrypted in its SQLite file (mode
-  0600).
+- The Account Secret Key is in the macOS keychain on macOS (entry bound to
+  the data-directory path); on other systems it is a file with mode 0600.
+  The server seed is wrapped only when `passreachd` runs with `--seed-key`.
+- Without `--seed-key` the server's identity seed is stored unencrypted in
+  its SQLite file (mode 0600).
 - Pairing and attachments (blobs) are not persisted by the server.
 - No TLS: the alpha server speaks plain HTTP and refuses to listen on
   anything but a loopback address.

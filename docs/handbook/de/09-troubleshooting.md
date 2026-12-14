@@ -57,7 +57,7 @@ eingestellt ist.
 
 | Meldung | Ursache | Abhilfe |
 |---|---|---|
-| `usage: passreachd --data DIR [--port N] [--listen ADDR] [--new-invite] [--no-rate-limits] [--test-control]` | `--help` wurde angegeben | (Exit-Status 2 ist Absicht) |
+| `usage: passreachd --data DIR [--port N] [--listen ADDR] [--new-invite] [--no-rate-limits] [--test-control] [--seed-key FILE]` | `--help` wurde angegeben | (Exit-Status 2 ist Absicht) |
 | `--data is required` | kein Datenverzeichnis angegeben | `--data DIR` ergänzen |
 | `unknown argument <arg>` | eine vertippte oder unbekannte Option | die Optionen in [Kapitel 3](03-server.md#optionen) prüfen |
 | `<option> needs a value` | `--data`, `--port` oder `--listen` am Ende ohne Wert | den Wert angeben |

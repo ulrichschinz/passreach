@@ -117,7 +117,7 @@ The alpha binaries still report version 0.0.0; the release is 0.1.0-alpha.1.
 ### 2. Start the server
 
 ```sh
-./target/release/passreachd --data ./pr-test/server --no-rate-limits --new-invite
+./target/release/passreachd --data ./pr-test/server --new-invite
 ```
 
 It prints its base URL (`http://127.0.0.1:8787`), its `server_id` and, because
@@ -125,9 +125,14 @@ of `--new-invite`, an invite link `passreach:invite?u=...`. Each invite
 creates exactly one account. Leave it running; Ctrl-C stops it.
 
 - It listens on `127.0.0.1` only; `--port N` changes the port.
-- `--no-rate-limits` is needed in the alpha because every one-shot CLI command
-  signs in again, and the default limit (10 sign-in requests per minute, which
-  is about five CLI commands) would lock you out. It is meant for local testing only.
+- It runs with its default rate limits. Do not use `--no-rate-limits` (tests
+  only): `passreach unlock` (step 3) keeps a session, so read commands do not
+  sign in again.
+- `--seed-key FILE` keeps the server's signing seed wrapped with a key from a
+  file or systemd credential instead of in clear in its SQLite file.
+  `passreachd backup-key`, `backup` and `restore` make and restore encrypted
+  backups; a restore rolls the server back to the backup's state. See the
+  [server handbook](docs/handbook/en/03-server.md).
 - Never use `--test-control` with real data.
 
 ### 3. Create an account with the CLI
@@ -151,7 +156,17 @@ $P --data-dir ./pr-test/cli-1 get Example --show
 $P --data-dir ./pr-test/cli-1 shell    # stays unlocked between commands; `quit` ends
 ```
 
-Every command asks for the master password. A second CLI device joins with
+Without a session every command asks for the master password.
+`$P --data-dir ./pr-test/cli-1 unlock` starts a background agent (unix only,
+15 minutes idle) so read commands such as `ls` and `get` need no new sign-in;
+`lock` ends it. Writes (`add`, `edit`, `rm`, `import`) still sign in per
+command. `$P --data-dir ./pr-test/cli-1 import --bitwarden export.json` imports
+a Bitwarden JSON export (plain or password-protected; cards and identities
+become notes). On macOS the Account Secret Key is kept in the keychain; the
+entry is bound to the data-directory path, so moving or restoring the directory
+needs the kit link again. The client checks the server's response signature
+(`PassReach-Server-Sig`) on every response and stops if it is missing or wrong.
+A second CLI device joins with
 `$P --data-dir ./pr-test/cli-2 login` and asks for the kit link and the master
 password. `PASSREACH_DEBUG=1` shows the technical cause of an error.
 
@@ -195,7 +210,7 @@ parity matrix and the plan's packages, is in [ROADMAP.md](ROADMAP.md).
 | Server | `passreachd` with SQLite storage, invite links, composite ML-DSA-87 + ECDSA P-384 response signatures, checks client signatures, rate limits | TLS, encrypted server key, persisted pairing and attachments, `passreach-admin`, packaging and backup ([planned](ROADMAP.md)) |
 | Account | Create an account with the emergency kit; join further devices with kit link and master password | Device pairing, PIN and passkey unlock, key rotation, recovery ([planned](ROADMAP.md)) |
 | Vault | Logins with name, URLs, username, password, notes, tags, favourites; trash; sync between devices | Local encrypted replica and offline use, TOTP codes, attachments, shared vaults ([planned](ROADMAP.md)) |
-| CLI | `init`, `login`, `status`, `sync`, `ls`, `search`, `get`, `copy`, `add`, `edit`, `rm`, `generate`, `shell`; output in English, error messages in English or German | Import and export ([planned](ROADMAP.md)) |
+| CLI | `init`, `login`, `status`, `sync`, `ls`, `search`, `get`, `copy`, `add`, `edit`, `rm`, `generate`, `shell`, `unlock`, `lock`, `import --bitwarden`; output in English, error messages in English or German | Export ([planned](ROADMAP.md)) |
 | Extension | Sign in, popup with page matches, vault page, fill on Enter on the top-level page, light and dark theme, English and German; verified in Chromium | Save new logins, fill in iframes and shadow DOM, Firefox re-test, unlock without the server ([planned](ROADMAP.md)) |
 | Client checks | Account chain from the pinned genesis, signed vault commits on sync, `server_id` | Verify server response signatures ([planned](ROADMAP.md)) |
 | Android app | – | Wave B, after checkpoint G1 ([planned](ROADMAP.md)) |
@@ -206,20 +221,17 @@ parity matrix and the plan's packages, is in [ROADMAP.md](ROADMAP.md).
 From [docs/STATUS.md](docs/STATUS.md), section "Alpha sprint". These must be
 fixed before PassReach can hold real data:
 
-- Vault replicas are not persisted on the client: unlocking needs the server,
-  the extension forgets the account after a browser restart or reload, and
-  changes that were not synced are lost (the CLI syncs automatically after
-  `add`, `edit` and `rm`).
-- One-shot CLI commands sign in every time, so the server needs
-  `--no-rate-limits`.
-- The client does not check the server's response signatures yet, only the
-  `server_id`.
+- Vault replicas are only partly persisted: the CLI keeps verified commit
+  pages locally, but unlocking needs the server, the extension forgets the
+  account after a browser restart or reload, and changes that were not synced
+  are lost (the CLI syncs automatically after `add`, `edit`, `rm` and `import`).
+- CLI writes still sign in per command; the `unlock` session agent is unix only.
 - The WASM build runs Argon2id in the core instance (`dev-inproc-kdf`), a
   deviation from ADR 0544, which requires a separate, discarded instance.
-- The CLI stores the Account Secret Key as a file with mode 0600 in
-  `<data-dir>/slots/`, not in the operating system's keychain.
-- The server's signing key is stored unencrypted in its SQLite file,
-  protected only by file permissions (0600).
+- Outside macOS the CLI stores the Account Secret Key as a file with mode 0600
+  in `<data-dir>/slots/`.
+- Without `--seed-key` the server's signing seed is stored unencrypted in its
+  SQLite file, protected only by file permissions (0600).
 - Pairing data and attachments (blobs) are not persisted on the server.
 - Only HTTP on localhost, no TLS.
 - The master password is not NFKC-normalised yet; avoid non-ASCII passwords.
