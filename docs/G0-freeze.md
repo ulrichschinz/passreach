@@ -1,0 +1,68 @@
+# G0 freeze: what is frozen, and how it changes
+
+Status 2026-12-14 (package H6, ADR 0699). Prepares checkpoint G0 of
+[plan `05` §1](05-implementierungsplan.md); the owner declares G0 itself.
+
+## What is frozen
+
+The contracts between packages ([plan §2.1](05-implementierungsplan.md),
+[CONTRIBUTING](../CONTRIBUTING.md#frozen-contracts-and-spec-change-requests-scr)):
+
+| Contract | Paths |
+|---|---|
+| Specification (protocol, errors, labels, threat model, CDDL, vectors) | `spec/` |
+| Server API | `spec/api.md` (part of `spec/`) |
+| Public API of the client core | the public modules of `crates/pr-client/src` listed below; `fake/` and `real/` are implementations, not contract |
+| Design tokens | `design/tokens.json` |
+
+The machine-readable list is [`tools/ci/g0-frozen.txt`](../tools/ci/g0-frozen.txt).
+Changing that list is a contract change too: it needs an SCR.
+
+## Version hashes at the freeze base
+
+Git object ids at `main` = `1ec85c57` (a tree id covers every byte below a
+directory). Recompute with `just g0-freeze-hashes`; when G0 is declared, the
+owner records the hashes of that commit here.
+
+| Path | Git object id |
+|---|---|
+| `spec` | `e0099a94601c51510ea2da0eff10215de81bce5d` |
+| `design/tokens.json` | `729c336fd0efa5b4ed2137fb779afc643f43979d` |
+| `crates/pr-client/src/lib.rs` | `6dd101f8cb3562071fa923acdfe28badeadaf6e2` |
+| `crates/pr-client/src/api.rs` | `5aff9ebc5615d64cba4f08a8c3eb50b59b3f0c3e` |
+| `crates/pr-client/src/autofill.rs` | `938b03c282cc5a4ad8b65ed5a1fb9fd31401c991` |
+| `crates/pr-client/src/error.rs` | `8150d1c396ff3cb643725089f3d3cb0b647d54bf` |
+| `crates/pr-client/src/future.rs` | `e525d834713ecfa23716728275369c244652baa6` |
+| `crates/pr-client/src/ids.rs` | `0c97ff2429859dfc5ed9d0c1a1609e75bdbc3489` |
+| `crates/pr-client/src/item.rs` | `790c58efc9a7291fd32930b7bd540659bba81aca` |
+| `crates/pr-client/src/model.rs` | `3d080d4b74bbdaa3b985b811cc776d3dbb2a7980` |
+| `crates/pr-client/src/platform.rs` | `94c2285a892aa0bf90b3ef56fb8cdad4a48c9a83` |
+| `crates/pr-client/src/secret.rs` | `df85e825a76902a004f26a5669e2909c9e0f85f8` |
+| `crates/pr-client/src/status.rs` | `0196e4409fccf73b90f7dc301634aa6c7cd9fcae` |
+
+## The change-package rule
+
+A frozen file changes only through a **spec change request**
+(`docs/scr/SCR-nn-short-title.md`: reason, affected packages, exact edits to
+`spec/` and `docs/08`, changed vectors and counts). The SCR is critiqued like
+code and merged **before** the packages that depend on it.
+
+Every commit that touches a frozen path names its SCR in the commit message
+(`SCR-nn`), and that SCR file must exist. `just g0-freeze [base]`
+(default base `main`; it first runs its self-test; CI job `g0-freeze` uses the pull request's target
+branch) checks every commit in `base..HEAD` and refuses uncommitted changes
+to frozen paths. It is part of `just ci`.
+
+## Persisted formats (not frozen, but versioned)
+
+Stored data is not a G0 contract, but it must stay readable: every persisted
+structure carries a format version, and any change ships with a tested
+migration (ADR 0699, CONTRIBUTING "Persisted formats"):
+
+| Structure | Version carrier | Migration |
+|---|---|---|
+| Local store (`pr-store`, SQLite) | `PRAGMA user_version` (`SCHEMA_VERSION`), `application_id` "PRst" | `MIGRATIONS` in `crates/pr-store/src/sqlite.rs`, fixture `crates/pr-store/tests/fixtures/store-v1.sqlite3` |
+| Server database (`passreachd.sqlite3`) | `PRAGMA user_version`, `application_id` "PRsv" | `MIGRATIONS` in `crates/pr-server/src/store.rs`, fixtures `passreachd-v0-alpha.sqlite3` and `passreachd-v1.sqlite3` |
+| Server state snapshot (row in `state`) | `SNAPSHOT_VERSION`, element 0 of the CBOR array (`tools/mock-server/src/persist.rs`) | none yet (version 1 only); an unknown version is refused, the server does not start |
+| Wire and record formats (`pr-format`, `spec/cddl`) | version fields per `spec/` | frozen; change only by SCR |
+| Local store in the browser (`pr-store`, IndexedDB) | IndexedDB database version (`SCHEMA_VERSION` in `crates/pr-store/src/idb.rs`); a newer one is refused | version 1 only; the first change adds its step to the upgrade handler and a browser test (ADR 0699) |

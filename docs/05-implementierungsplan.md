@@ -43,6 +43,7 @@ Welle B beginnt frühestens nach G1. Sie braucht nur `pr-client` und die Design-
 ### 2.1 Parallelität
 - Ein Arbeitspaket = ein Branch in eigenem Git-Worktree = ein Agent (oder eine Person). Jedes Paket nennt seinen **Besitz** (Verzeichnisse). Gleichzeitig laufende Pakete haben disjunkten Besitz.
 - **Eingefrorene Verträge** ab G0: `spec/`, die öffentliche API von `crates/pr-client`, `spec/api.md`, `design/tokens.json`. Änderungen nur über ein eigenes **Änderungspaket (SCR-nn)**: Begründung, betroffene Pakete, angepasste Vektoren; es wird vor allen anderen Paketen eingemischt.
+- **Gespeicherte Formate** (ADR 0699): Jede lokal oder auf dem Server gespeicherte Struktur trägt eine Formatversion. Jede Änderung an einem gespeicherten Format bringt eine **getestete Migration** mit (neuer Schritt in der geordneten Liste `MIGRATIONS`, Test gegen eine Fixture der Vorversion); Migrationen laufen beim Öffnen in einer Transaktion, eine neuere oder fremde Datei wird unverändert abgelehnt. Was ab G0 eingefroren ist und wie `just g0-freeze` das prüft, steht in `docs/G0-freeze.md`.
 - Attrappen zuerst: `FakeClient` (Beispieltresor mit 200 Einträgen aller Typen, Konflikt, ausstehende Änderungen, alle Statuszustände) und Attrappen-Server. Oberflächen und Sync-Engine hängen so nie am langsamsten Strang.
 - Integration: jedes Paket wird nach bestandener Kritik sofort auf `main` eingemischt (Rebase, linear). Die Gate-Szenarien laufen in CI bei jedem Merge.
 

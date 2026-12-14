@@ -25,6 +25,23 @@ env:
   RUSTUP_MAX_RETRIES: "10"
 
 jobs:
+  g0-freeze:
+    name: G0 freeze (frozen contracts change only with an SCR)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        with:
+          tool: just@1.59.0
+      # On a pull request: every commit since the target branch; on main: none.
+      - run: just g0-freeze "origin/${BASE_REF:-main}"
+        env:
+          BASE_REF: ${{ github.base_ref }}
+
   rust:
     name: Rust (fmt, clippy, tests, coverage)
     runs-on: ubuntu-24.04

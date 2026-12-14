@@ -121,6 +121,16 @@ lint:
 lint-config:
     tools/ci/check-lint-config.sh
 
+# G0 freeze (docs/G0-freeze.md, ADR 0699): a commit since `base` that
+# touches a frozen contract (tools/ci/g0-frozen.txt) must name an existing
+# SCR ("SCR-nn") in its message. `just g0-freeze-hashes` prints the hashes.
+g0-freeze base="main":
+    tools/ci/check-g0-freeze-selftest.sh
+    tools/ci/check-g0-freeze.sh {{ base }}
+
+g0-freeze-hashes:
+    tools/ci/check-g0-freeze.sh --hashes
+
 # The held-back T-03b pages (tests/sites-heldback/) never reach main.
 no-heldback:
     tools/ci/check-no-heldback-selftest.sh
@@ -453,5 +463,5 @@ fuzz-short:
 # --- Everything CI runs -------------------------------------------------------------
 
 # Run every check CI runs. The fast repository checks come first.
-ci: reuse lint-config no-heldback npm-pins i18n design-check design-lint fmt-check lint test contract-selfcheck deny audit vet coverage simd-gate crypto-feature-gate crypto-diff crypto-timing crypto-fuzz store-feature-gate store-load store-browser wasm wasm-smoke wasm-example vectors ext-build ext-lint ext-typecheck ext-audit webext-audit ext-test
+ci: reuse lint-config no-heldback g0-freeze npm-pins i18n design-check design-lint fmt-check lint test contract-selfcheck deny audit vet coverage simd-gate crypto-feature-gate crypto-diff crypto-timing crypto-fuzz store-feature-gate store-load store-browser wasm wasm-smoke wasm-example vectors ext-build ext-lint ext-typecheck ext-audit webext-audit ext-test
     @echo "ci: all checks passed."

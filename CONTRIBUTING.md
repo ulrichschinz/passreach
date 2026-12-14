@@ -120,6 +120,26 @@ packages that depend on it. Look at
 [`docs/scr/`](docs/scr/) for examples. A pull request that deviates from the
 specification without an SCR is not merged.
 
+### Persisted formats
+
+Data that PassReach writes to disk must stay readable by every later
+version (ADR 0699). Therefore:
+
+- every persisted local and server structure carries a format version
+  (SQLite `user_version` with an `application_id`, a version field in a
+  serialised blob, the IndexedDB version);
+- **any change to a persisted format ships with a tested migration**: a new
+  step appended to the ordered `MIGRATIONS` list of the crate (never edit a
+  released step), the version constant raised, and a test that opens a
+  fixture written by the previous version and checks that its content
+  survives. Commit the new version's fixture too (the `regenerate_*`
+  tests write it), so the next change is tested against it;
+- migrations run at open in one transaction: a failure leaves the file at
+  its old version; a newer or foreign file is refused unchanged.
+
+What is frozen at G0, and the check that guards it, is listed in
+[`docs/G0-freeze.md`](docs/G0-freeze.md) (`just g0-freeze`).
+
 ### Build, critique, correct
 
 Every package goes through this loop (plan §2.2):

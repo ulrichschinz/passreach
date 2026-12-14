@@ -67,6 +67,8 @@ eingestellt ist.
 | `passreachd: cannot start: Address already in use (os error 48)` (unter Linux mit anderer Nummer) | ein anderes Programm oder ein anderer `passreachd` belegt den Port | ihn beenden oder `--port` verwenden |
 | `passreachd: <dir>: <reason>` oder `passreachd: sqlite: <reason>` | das Datenverzeichnis lässt sich nicht anlegen oder die Datenbank nicht öffnen | Pfad und Rechte prüfen; prüfen, dass kein zweiter Server dasselbe Verzeichnis nutzt |
 | `passreachd: stored server key has the wrong length`, `passreachd: server key: …` | die Datenbank ist beschädigt oder stammt aus einer inkompatiblen Version | eine Sicherung zurückspielen |
+| `passreachd: database schema <n> is newer than this passreachd (<m>)` | das Datenverzeichnis wurde von einer neueren Version benutzt | wieder die neuere Version starten oder die Sicherung von vor der Aktualisierung einspielen |
+| `passreachd: the database is not a passreachd database` | `--data` zeigt auf ein Verzeichnis, dessen `passreachd.sqlite3` zu etwas anderem gehört | Pfad prüfen; die Datei bleibt unverändert |
 | `passreachd: cannot persist state: <reason>` | das Schreiben des Zustands nach SQLite ist gescheitert (Festplatte voll, Rechte) | Platz schaffen, Rechte prüfen; die letzte Änderung ist eventuell nicht gespeichert |
 | `passreachd: signing failed: …` | der Server konnte eine Antwort nicht signieren; Clients lehnen sie ab | neu starten; melden, wenn es wieder passiert |
 | `passreachd: the OS random generator failed; stopping` | das Betriebssystem liefert keinen Zufall | der Server bricht absichtlich ab; das System prüfen |

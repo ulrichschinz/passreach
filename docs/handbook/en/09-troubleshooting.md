@@ -57,6 +57,8 @@ contains a value, it is written in angle brackets, for example `<host>`.
 | `passreachd: cannot start: Address already in use (os error 48)` (the number differs on Linux) | another program, or another `passreachd`, uses the port | stop it or use `--port` |
 | `passreachd: <dir>: <reason>` or `passreachd: sqlite: <reason>` | the data directory cannot be created or the database cannot be opened | check the path and permissions; check that no second server uses the same directory |
 | `passreachd: stored server key has the wrong length`, `passreachd: server key: …` | the database is damaged or from an incompatible version | restore a backup |
+| `passreachd: database schema <n> is newer than this passreachd (<m>)` | the data directory was used by a newer version | start the newer version again, or restore the backup made before the upgrade |
+| `passreachd: the database is not a passreachd database` | `--data` points at a directory whose `passreachd.sqlite3` belongs to something else | check the path; the file is left unchanged |
 | `passreachd: cannot persist state: <reason>` | writing the state to SQLite failed (disk full, permissions) | free disk space, check permissions; the last change may not be saved |
 | `passreachd: signing failed: …` | the server could not sign a response; clients will reject it | restart; report it if it repeats |
 | `passreachd: the OS random generator failed; stopping` | no randomness from the operating system | the server aborts on purpose; check the system |

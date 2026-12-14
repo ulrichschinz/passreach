@@ -123,3 +123,13 @@ Anmeldeformular nach der Berechtigung für den Server. `just ext-build` (ohne
   dem Standardport, deren Host genau dem Host des Eintrags entspricht. Alles andere
   verlangt eine Bestätigung.
 - Firefox mit dem echten Client wurde in diesem Durchlauf nicht erneut geprüft.
+
+## Formatstabilität (H-6)
+
+- Server-Datenbank und lokaler Speicher tragen eine Schemaversion. Beim Öffnen
+  heben geordnete Migrationen eine ältere Datei in einer Transaktion an; eine
+  neuere oder fremde Datei wird abgelehnt und nicht verändert. Eine Alpha-
+  Datenbank des Servers wird so übernommen. Sichere trotzdem vor jedem Update
+  das Datenverzeichnis.
+- `just g0-freeze` prüft, dass eingefrorene Verträge (`docs/G0-freeze.md`) nur
+  mit einem SCR-Verweis in der Commit-Nachricht geändert werden.

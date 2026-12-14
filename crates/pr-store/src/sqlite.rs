@@ -102,7 +102,7 @@ impl SqliteStore {
             }
         }
         configure(&conn)?;
-        create_schema(&mut conn)?;
+        migrate(&mut conn)?;
         Ok(SqliteStore {
             conn: Mutex::new(conn),
             #[cfg(feature = "fault-injection")]
@@ -324,8 +324,9 @@ fn check_header(conn: &Connection) -> Result<(), StoreError> {
             "open: store schema {version} is newer than this version of PassReach ({SCHEMA_VERSION})"
         )));
     }
-    if app == APPLICATION_ID {
-        // `create_schema` sets the id, the version and the tables in one
+    if app == APPLICATION_ID && version == SCHEMA_VERSION {
+        // An older version is checked by its migrations instead.
+        // `migrate_0_to_1` sets the id, the version and the tables in one
         // transaction: a PassReach store without all of them is damaged.
         if version < 1 {
             return Err(StoreError::corrupt("open: store schema version missing"));
@@ -376,27 +377,60 @@ fn configure(conn: &Connection) -> Result<(), StoreError> {
     Ok(())
 }
 
-fn create_schema(conn: &mut Connection) -> Result<(), StoreError> {
+/// One schema migration: moves a store from version `i` to `i + 1`, where
+/// `i` is its index in [`MIGRATIONS`] (ADR 0699).
+type Migration = fn(&rusqlite::Transaction<'_>) -> Result<(), StoreError>;
+
+/// The ordered schema migrations. `MIGRATIONS[i]` lifts version `i` to
+/// `i + 1`; the last one ends at [`SCHEMA_VERSION`]. Migrations are only
+/// ever appended, never changed: a store written by any released version
+/// must still open (CONTRIBUTING.md, "Persisted formats").
+const MIGRATIONS: &[Migration] = &[migrate_0_to_1];
+
+// The list and the version constant move together.
+const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);
+
+/// Version 1: one key-value table per [`Table`] and the application id.
+fn migrate_0_to_1(tx: &rusqlite::Transaction<'_>) -> Result<(), StoreError> {
+    for table in Table::ALL {
+        let sql = format!(
+            "CREATE TABLE {} (k BLOB PRIMARY KEY NOT NULL, v BLOB NOT NULL) STRICT",
+            table.name()
+        );
+        tx.execute(&sql, [])
+            .map_err(|e| map_err("migrate 0->1", &e))?;
+    }
+    tx.pragma_update(None, "application_id", APPLICATION_ID)
+        .map_err(|e| map_err("migrate 0->1", &e))
+}
+
+/// Brings the store to [`SCHEMA_VERSION`] at open: every pending migration
+/// and the new `user_version` in ONE immediate transaction, so a crash or a
+/// failed step leaves the file at its old version, untouched (fail closed).
+fn migrate(conn: &mut Connection) -> Result<(), StoreError> {
     let tx = conn
         .transaction_with_behavior(TransactionBehavior::Immediate)
-        .map_err(|e| map_err("schema", &e))?;
+        .map_err(|e| map_err("migrate", &e))?;
+    // Read again under the write lock: another process may have migrated.
     let version: i32 = tx
         .pragma_query_value(None, "user_version", |row| row.get(0))
-        .map_err(|e| map_err("schema", &e))?;
-    if version == 0 {
-        for table in Table::ALL {
-            let sql = format!(
-                "CREATE TABLE {} (k BLOB PRIMARY KEY NOT NULL, v BLOB NOT NULL) STRICT",
-                table.name()
-            );
-            tx.execute(&sql, []).map_err(|e| map_err("schema", &e))?;
-        }
-        tx.pragma_update(None, "application_id", APPLICATION_ID)
-            .map_err(|e| map_err("schema", &e))?;
-        tx.pragma_update(None, "user_version", SCHEMA_VERSION)
-            .map_err(|e| map_err("schema", &e))?;
+        .map_err(|e| map_err("migrate", &e))?;
+    let from = usize::try_from(version)
+        .map_err(|_| StoreError::corrupt("migrate: negative schema version"))?;
+    if from > MIGRATIONS.len() {
+        return Err(StoreError::other(format!(
+            "open: store schema {version} is newer than this version of PassReach ({SCHEMA_VERSION})"
+        )));
     }
-    tx.commit().map_err(|e| map_err("schema", &e))?;
+    if from == MIGRATIONS.len() {
+        return Ok(());
+    }
+    for step in &MIGRATIONS[from..] {
+        step(&tx)?;
+    }
+    tx.pragma_update(None, "user_version", SCHEMA_VERSION)
+        .map_err(|e| map_err("migrate", &e))?;
+    tx.commit().map_err(|e| map_err("migrate", &e))?;
     Ok(())
 }
 
