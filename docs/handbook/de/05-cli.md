@@ -269,6 +269,31 @@ Master-Passwort lässt sich dann nicht mehr zurücksetzen. Wer deinen
 Wiederherstellungs-Code und dein Notfallkit hat, kann deinen Tresor öffnen.
 Auch eine Schlüsselrotation macht den Code ungültig.
 
+### passwd (Alias: change-password)
+
+```
+passreach passwd
+```
+
+Ändert das Master-Passwort. Es fragt nach dem aktuellen Master-Passwort und
+dem neuen (am Terminal zweimal); das neue braucht mindestens 8 Zeichen. Ein
+falsches aktuelles Passwort ändert nichts. Deine anderen Geräte entsperren
+nach ihrer nächsten Synchronisierung mit dem neuen Passwort. Notfallkit und
+Wiederherstellungs-Code bleiben gültig.
+
+### kit (Alias: emergency-kit)
+
+```
+passreach kit [--out PATH]
+```
+
+Zeigt dein Notfallkit erneut (Konto-ID, Server, Server-Fingerabdruck,
+Account Secret Key und Kit-Link), nachdem es nach dem Master-Passwort
+gefragt hat. Mit `--out` schreibt es das Kit stattdessen als Textdatei, die
+nur du lesen kannst (Modus 600); eine vorhandene Datei wird nie
+überschrieben. Drucke sie aus und lösche dann die Datei: Sie enthält deinen
+Account Secret Key.
+
 ### recover
 
 ```

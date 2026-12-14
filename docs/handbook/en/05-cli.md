@@ -244,6 +244,30 @@ master password can then no longer be reset. Anyone who has your recovery
 code and your emergency kit can open your vault. A key rotation also
 invalidates the code.
 
+### passwd (alias: change-password)
+
+```
+passreach passwd
+```
+
+Changes the master password. It asks for the current master password and
+the new one (twice on a terminal); the new one needs at least 8 characters.
+A wrong current password changes nothing. Your other devices unlock with the
+new password after their next sync. The emergency kit and the recovery code
+stay valid.
+
+### kit (alias: emergency-kit)
+
+```
+passreach kit [--out PATH]
+```
+
+Shows your emergency kit again (account ID, servers, server fingerprint,
+Account Secret Key and kit link) after asking for the master password.
+With `--out` it writes the kit as a text file instead, readable only by you
+(mode 600); an existing file is never overwritten. Print it, then delete the
+file: it holds your Account Secret Key.
+
 ### recover
 
 ```

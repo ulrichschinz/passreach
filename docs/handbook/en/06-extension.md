@@ -334,6 +334,8 @@ when the browser restarts; only the theme and the server address are kept.
 | Setting | Choices | In the alpha |
 |---|---|---|
 | **Recovery code** (Security) | **Create a recovery code** / **Replace the recovery code**, **Remove the recovery code** | Shows whether a code is set up. Each action asks for the master password; a new code (`RC-` and 13 groups of 4) is shown once, write it down. Replacing makes the old code stop working. |
+| **Master password** (Security) | **Change master password** | Asks for the current master password and the new one twice (at least 8 characters). Other devices unlock with the new one after their next sync; the emergency kit and the recovery code stay valid. |
+| **Emergency kit** (Security) | **Show emergency kit**, then **Print emergency kit**, **Save emergency kit as a file**, **Hide** | Asks for the master password and shows the kit. Print opens a sheet with all parts of the kit and the browser's print dialog (which also offers "Save as PDF"); Save downloads a text file. Delete saved files once printed: they hold your Account Secret Key. The same two buttons work while you create an account. |
 | **Lock after inactivity** | 1, 5, 15, 30, 60 minutes (default 15) | Applies from the next unlock. Activity means any request from PassReach's own pages. The vault also locks at once when the operating system locks the screen. |
 | **When the time is up** | "Lock, quick unlock stays possible" / "Lock, then only the master password unlocks" | Quick unlock does not exist yet; the vault simply locks. |
 | **Clear the clipboard after** | 10, 30, 60, 120 seconds | Not applied: the popup does not clear the clipboard yet. |
