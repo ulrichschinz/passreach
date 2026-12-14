@@ -12,6 +12,8 @@ import type { WebExt } from "../shared/webext";
 import { normaliseServerUrl, parseOrigin, readServerUrl, SERVER_KEY, type Core } from "./core";
 import type { Sender } from "./senders";
 import { fillItem } from "./fill";
+import { syncCapture } from "./capture";
+import { decide, newLoginDraft, passwordDraft, type FillRecords, type Held, type Known } from "./saving";
 
 export type Handlers = { readonly [K in Kind]: (params: Params<K>, sender: Sender) => Promise<Result<K>> };
 
@@ -28,7 +30,7 @@ const MODE_KEY = "mode";
 /** A submitted login as the content script reports it (E-05; in E-00 the demo switch). */
 export interface Capture {
   origin: string;
-  username: string;
+  username: string | undefined;
   password: string;
   /** Dropped after this time (ms since 1970). */
   until: number;
@@ -47,6 +49,12 @@ export interface Context {
   saveChanged: () => void;
   /** The browser this background runs in. */
   browser: "chromium" | "firefox";
+  /** Logins the user was offered in the popup and has not answered (memory only, dropped on lock). */
+  pending: Map<string, Held>;
+  /** What PassReach filled per tab (the no-badge exception). */
+  fills: FillRecords;
+  /** A username step per tab, carried to the password step (07 §4.3: two-step logins). */
+  carried: Map<number, { origin: string; username: string; until: number }>;
 }
 
 /**
@@ -126,24 +134,75 @@ export function createHandlers(ctx: Context): Handlers {
    * between save, update and "already saved" and keeps the question.
    */
   async function saveOffer(page: PageInfo, hits: readonly ShownItem[]): Promise<SaveOffer | undefined> {
+    const now = Date.now();
+    for (const [k, p] of ctx.pending) if (now > p.until) ctx.pending.delete(k);
     const held = capture();
     if (held !== undefined && held.origin === page.origin) {
       ctx.capture.value = undefined;
-      const offer = await c().pendingSaveOffer({ origin: parseOrigin(held.origin), username: held.username, password: held.password });
       ctx.saveChanged();
-      if (offer === undefined) {
-        const same = hits.find((h) => h.subtitle === held.username) ?? hits[0];
-        if (same !== undefined) return { kind: "already", item: same };
+      // The comparison runs only now, when the user opened the popup (prompt-no-oracle item 3).
+      const verdict = decide(held.username, held.password, await knownOf(hits));
+      if (verdict.kind === "already") {
+        const item = hits.find((h) => h.id === verdict.id);
+        if (item !== undefined) return { kind: "already", item };
+      } else {
+        for (const [k, p] of ctx.pending) if (p.origin === held.origin && p.username === held.username) ctx.pending.delete(k);
+        const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (x) => x.toString(16).padStart(2, "0")).join("");
+        const itemId = verdict.kind === "update" ? verdict.id : undefined;
+        ctx.pending.set(id, { id, origin: held.origin, username: held.username, password: held.password, kind: verdict.kind, itemId, until: held.until });
       }
     }
+    const mine = [...ctx.pending.values()].find((p) => p.origin === page.origin);
+    if (mine !== undefined) {
+      if (mine.kind === "new" || mine.itemId === undefined) return { kind: "save", id: mine.id, username: mine.username };
+      const itemId = mine.itemId;
+      const item = hits.find((h) => h.id === itemId) ?? shown((await c().vaultGet(itemId)).summary);
+      return { kind: "update", id: mine.id, username: mine.username, item };
+    }
+    // Pending saves the client keeps itself (the fake client's demo data).
     const here = parseOrigin(page.origin);
-    const pending = (await c().pendingSaveList()).find((p) => p.origin.scheme === here.scheme && p.origin.host === here.host && p.origin.port === here.port);
+    const pending = (await orUnsupported(() => c().pendingSaveList(), [])).find((p) => p.origin.scheme === here.scheme && p.origin.host === here.host && p.origin.port === here.port);
     if (pending === undefined) return undefined;
     if (pending.kind.kind === "new") return { kind: "save", id: pending.id, username: pending.username };
     const itemId = pending.kind.itemId;
     const item = hits.find((h) => h.id === itemId) ?? shown((await c().vaultGet(itemId)).summary);
     return { kind: "update", id: pending.id, username: pending.username, item };
   }
+
+  /** The Match items' usernames and passwords, for `decide` (popup open only, memory only). */
+  async function knownOf(hits: readonly ShownItem[]): Promise<Known[]> {
+    const out: Known[] = [];
+    for (const h of hits) {
+      const item = await c().vaultGet(h.id);
+      const text = async (kind: string): Promise<string | undefined> => {
+        const f = item.fields.find((x) => x.kind === kind);
+        if (f === undefined) return undefined;
+        if (f.value.kind === "plain") return f.value.value;
+        if (f.value.kind === "hidden") return c().vaultReveal(f.value.handle);
+        return undefined;
+      };
+      out.push({ id: h.id, username: (await text("username")) ?? (await text("email")), password: await text("password") });
+    }
+    return out;
+  }
+
+  /** Answers a save card the background holds itself. */
+  async function answerHeld(held: Held, answer: "save" | "notNow" | "never"): Promise<void> {
+    ctx.pending.delete(held.id);
+    if (answer === "save") {
+      if (held.kind === "update" && held.itemId !== undefined) {
+        const item = await c().vaultGet(held.itemId);
+        await c().vaultUpdate(held.itemId, item.revision, passwordDraft(item, held.password, "Password"));
+      } else {
+        await c().vaultCreate(newLoginDraft(held.origin, held.username, held.password, { username: "Username", password: "Password" }));
+      }
+    } else if (answer === "never") {
+      const settings = await orUnsupported(() => c().settingsGet(), undefined);
+      const host = new URL(held.origin).hostname;
+      if (settings !== undefined && !settings.neverSaveHosts.includes(host)) await orUnsupported(() => c().settingsSet({ ...settings, neverSaveHosts: [...settings.neverSaveHosts, host] }), undefined);
+    }
+  }
+
   const status = (s: Status): Status => {
     ctx.changed(s);
     return s;
@@ -174,7 +233,7 @@ export function createHandlers(ctx: Context): Handlers {
         demo: ctx.core.demo,
         since: STARTED,
         mode: await readMode(),
-        saveWaiting: capture() !== undefined || (s.lock === "unlocked" && (await orUnsupported(() => c().pendingSaveList(), [])).length > 0),
+        saveWaiting: capture() !== undefined || ctx.pending.size > 0 || (s.lock === "unlocked" && (await orUnsupported(() => c().pendingSaveList(), [])).length > 0),
       };
       return state;
     },
@@ -193,6 +252,7 @@ export function createHandlers(ctx: Context): Handlers {
     "lock.lock": async () => {
       const s = await c().lock();
       ctx.capture.value = undefined;
+      ctx.pending.clear();
       await ctx.core.noteLock(false);
       return status(s);
     },
@@ -211,7 +271,7 @@ export function createHandlers(ctx: Context): Handlers {
         for (const x of [...found.hits, ...found.related]) seen.add(x.item.id);
         const known = [...found.hits, ...found.related].find((x) => x.item.sigil.kind === "web");
         if (known !== undefined) page.registrable = known.item.sigil.key;
-        data.save = await orUnsupported(() => saveOffer(page, data.hits), undefined);
+        data.save = await saveOffer(page, data.hits);
       }
       const recent = await c().vaultList({ view: "all", sort: "lastUsed", tag: undefined, template: undefined });
       data.recent = recent.filter((x) => !seen.has(x.id)).slice(0, RECENT).map(shown);
@@ -317,6 +377,7 @@ export function createHandlers(ctx: Context): Handlers {
     "setup.suggest": async () => c().generatorPassphrase({ words: 5, separator: "-", capitalize: false, includeNumber: true }),
     "mode.set": async ({ mode }) => {
       await ctx.api.storage.local.set({ [MODE_KEY]: mode });
+      await syncCapture(ctx.api, mode).catch(() => false);
       return null;
     },
     "server.get": async () => (await readServerUrl(ctx.api)) ?? null,
@@ -348,16 +409,49 @@ export function createHandlers(ctx: Context): Handlers {
       return status(s);
     },
     "save.answer": async ({ id, answer }) => {
+      const held = ctx.pending.get(id);
+      if (held !== undefined) {
+        await answerHeld(held, answer);
+        ctx.saveChanged();
+        return null;
+      }
       if (answer === "save") await c().pendingSaveAccept(id);
       else if (answer === "never") await c().pendingSaveNeverForSite(id);
       else await c().pendingSaveDismiss(id);
       ctx.saveChanged();
       return null;
     },
+    "save.capture": async ({ username, password }, sender) => {
+      // Content scripts only (router); the origin is the browser's, top frame only.
+      if (sender.kind !== "content" || sender.frameId !== 0) return null;
+      const now = Date.now();
+      const { tabId, origin } = sender;
+      if (password === "") {
+        if (username !== null && username.trim() !== "") ctx.carried.set(tabId, { origin, username: username.trim(), until: now + CAPTURE_MS });
+        return null;
+      }
+      const step = ctx.carried.get(tabId);
+      const carried = step !== undefined && step.origin === origin && now <= step.until ? step.username : undefined;
+      ctx.carried.delete(tabId);
+      const user = username !== null && username.trim() !== "" ? username.trim() : carried;
+      // SCR-03 item 2 (a): exactly what PassReach filled raises no badge.
+      // Compared with the fill record only, never with stored passwords.
+      if (await ctx.fills.filled(tabId, origin, user, password, now)) return null;
+      ctx.capture.value = { origin, username: user, password, until: now + CAPTURE_MS };
+      ctx.saveChanged();
+      return null;
+    },
+    "save.edit": ({ id, username }) => {
+      const held = ctx.pending.get(id);
+      if (held === undefined) return Promise.reject(invalid("id"));
+      held.username = username === null || username.trim() === "" ? undefined : username.trim();
+      return Promise.resolve(null);
+    },
     "demo.reset": async ({ scenario, extraItems }) => {
       await ctx.core.reset(scenario, extraItems);
       sigils.clear();
       ctx.capture.value = undefined;
+      ctx.pending.clear();
       return status(c().status());
     },
     "demo.trust": ({ trust }) => {
@@ -368,7 +462,7 @@ export function createHandlers(ctx: Context): Handlers {
       c().fakeSetConnection(connection);
       return Promise.resolve(status(c().status()));
     },
-    "fill.item": async ({ id, confirm }) => fillItem(ctx.core, ctx.api, id, confirm),
+    "fill.item": async ({ id, confirm }) => fillItem(ctx.core, ctx.api, id, confirm, ctx.fills),
     "demo.page": ({ url }) => {
       ctx.demoPage.url = url;
       return Promise.resolve(null);

@@ -344,3 +344,57 @@ function guardType(password: HTMLInputElement, username: HTMLInputElement | unde
   }, 10_000);
   check();
 }
+
+// --- Save new logins (E-06, SCR-03 option B) ---------------------------------
+
+// eslint-disable-next-line @typescript-eslint/unbound-method -- captured before the page can replace it, called with .call
+const valueGetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.get;
+const valueOf = (el: HTMLInputElement): string => (valueGetter !== undefined ? String(valueGetter.call(el) as unknown) : el.value);
+
+/** What a submitted form gives the save prompt: never compared with the vault here. */
+export interface CapturedForm {
+  /** The username typed (or left from a fill); undefined when the form has none. */
+  username: string | undefined;
+  /** The password to save: the new one in a change-password or sign-up form. Empty: nothing to save (a username step). */
+  password: string;
+  /** "step": only a username (step one of a two-step login), carried to the next step. */
+  kind: "login" | "change" | "signup" | "step";
+}
+
+/**
+ * The login a form submission carries (spec/protocol.md §13, item 5):
+ * a login form (username and password), a form with exactly one password
+ * field and no username (sudo, profile), a change-password form (the new
+ * password, no username) or a sign-up form (the new password and its
+ * username). `scope` is the submitted form, or the document for a page
+ * without one. Undefined when nothing is worth a prompt.
+ */
+export function captureLogin(doc: Document, scope: HTMLFormElement | Document): CapturedForm | undefined {
+  const inputs = inputsOf(scope);
+  const passwords = inputs.filter(isPasswordField).filter((p) => valueOf(p) !== "");
+  const userText = (el: HTMLInputElement | undefined): string | undefined => {
+    const v = el === undefined ? "" : valueOf(el).trim();
+    return v === "" ? undefined : v;
+  };
+  if (passwords.length === 0) {
+    // Step one of a two-step login: the username is carried to step two.
+    const step = detect(doc).username;
+    if (step === undefined || (scope instanceof HTMLFormElement && formOf(step) !== scope)) return undefined;
+    const username = userText(step);
+    return username === undefined ? undefined : { username, password: "", kind: "step" };
+  }
+  const fresh = passwords.filter(isNewPassword);
+  const current = passwords.filter((p) => !isNewPassword(p));
+  const first = fresh[0];
+  if (first !== undefined) {
+    // Confirmation fields must agree; a mismatch is no submission worth saving.
+    if (fresh.some((p) => valueOf(p) !== valueOf(first))) return undefined;
+    if (current.length > 0) return { username: undefined, password: valueOf(first), kind: "change" };
+    return { username: userText(usernameFor(first, doc)), password: valueOf(first), kind: "signup" };
+  }
+  const password = current[0];
+  if (password === undefined) return undefined;
+  // Several current-password fields: no login form we understand.
+  if (current.length > 1) return undefined;
+  return { username: userText(usernameFor(password, doc)), password: valueOf(password), kind: "login" };
+}

@@ -57,6 +57,8 @@ export interface WebExt {
   permissions?: {
     request(p: { origins: string[] }): Promise<boolean>;
     contains(p: { origins: string[] }): Promise<boolean>;
+    onAdded?: { addListener(cb: () => void): void };
+    onRemoved?: { addListener(cb: () => void): void };
   };
   tabs: {
     query(info: { active?: boolean; lastFocusedWindow?: boolean; currentWindow?: boolean }): Promise<Tab[]>;
@@ -65,6 +67,9 @@ export interface WebExt {
   };
   scripting?: {
     executeScript(injection: { target: { tabId: number; frameIds?: number[] }; files: string[] }): Promise<unknown[]>;
+    registerContentScripts?(scripts: { id: string; matches: string[]; js: string[]; allFrames?: boolean; runAt?: string; persistAcrossSessions?: boolean }[]): Promise<void>;
+    unregisterContentScripts?(filter?: { ids: string[] }): Promise<void>;
+    getRegisteredContentScripts?(filter?: { ids: string[] }): Promise<{ id: string }[]>;
   };
   storage: { local: StorageArea; session: StorageArea };
   /** The toolbar button (both browsers in Manifest V3). */

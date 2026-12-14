@@ -33,9 +33,11 @@ const PERMISSIONS = ["storage", "activeTab", "scripting"];
 /**
  * The server's origin, asked for at sign-in (E-01 sprint) so the
  * background may reach the user's own server: any https origin, and plain
- * http only on this machine (the mock server).
+ * http only on this machine (the mock server). Komfort mode (07 §4.1
+ * point 4) asks for all sites, https and http, so the capture content
+ * script (E-06, save new logins) can notice submitted logins.
  */
-const OPTIONAL_HOSTS = ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"];
+const OPTIONAL_HOSTS = ["https://*/*", "http://*/*"];
 
 /**
  * @param {"chromium" | "firefox"} browser

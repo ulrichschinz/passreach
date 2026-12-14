@@ -28,6 +28,7 @@ import {
   HomeSeal,
   HostCompared,
   HostName,
+  InputField,
   Icon,
   KeyHint,
   LargeDisplay,
@@ -800,9 +801,12 @@ function SaveCard({ offer, page, onDone, onFail }: { offer: SaveOffer; page: Pag
   const t = useAppText();
   const id = useId();
   const guard = useAnswerGuard(offer, "none");
+  // Prefilled and editable (E-06): the user may correct the username before saving.
+  const [username, setUsername] = useState(offer.kind === "already" ? "" : (offer.username ?? ""));
   const answer = async (a: "save" | "notNow" | "never") => {
     if (offer.kind === "already") return;
     try {
+      if (a === "save" && username.trim() !== (offer.username ?? "")) await request("save.edit", { id: offer.id, username: username.trim() === "" ? null : username.trim() });
       await request("save.answer", { id: offer.id, answer: a });
       if (a === "save") onDone(offer.kind === "update" ? t("popup-updated") : t("popup-saved"));
       else if (a === "never") onDone(t("popup-never-confirmed", { host: hostForText(page?.host ?? "") }));
@@ -838,7 +842,7 @@ function SaveCard({ offer, page, onDone, onFail }: { offer: SaveOffer; page: Pag
           {update ? t("popup-update-question", { name: offer.item.name }) : t("popup-save-question")}
         </h2>
       </div>
-      <Field label={t("field-username")} value={offer.username ?? "—"} />
+      <InputField label={t("field-username")} value={username} onInput={setUsername} />
       <Field label={t("field-password")} value={MASK} />
       <div class="pr-prompt__actions">
         <Button variant="filled" data-guard="" onClick={guard.guarded(() => void answer("save"))}>

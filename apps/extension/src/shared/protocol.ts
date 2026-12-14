@@ -231,6 +231,14 @@ export interface Api {
    */
   "account.login": [{ serverUrl: string; secret: string; password: string }, Status];
   "save.answer": [{ id: string; answer: "save" | "notNow" | "never" }, null];
+  /**
+   * The capture content script (E-06): a login submitted in this frame.
+   * An empty password is a username step (carried to the next step). The
+   * answer is always null: nothing the page sees depends on the vault.
+   */
+  "save.capture": [{ username: string | null; password: string }, null];
+  /** The popup's save card with the user's edits (09 §6.2): username and, for a new login, the name. */
+  "save.edit": [{ id: string; username: string | null }, null];
   "demo.reset": [{ scenario: DemoScenario; extraItems: number }, Status];
   "demo.trust": [{ trust: TrustState }, Status];
   "demo.connection": [{ connection: Connection }, Status];
@@ -436,6 +444,24 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
       const item = id(r);
       const answer = oneOf(r["answer"], ["save", "notNow", "never"] as const);
       return item === undefined || answer === undefined ? undefined : { id: item.id, answer };
+    }),
+    from: ["popup"],
+  },
+  // Only content scripts report submissions; the background takes the
+  // origin from the sender (top frame only), never from the message.
+  "save.capture": {
+    parse: fields(["username", "password"], (r) => {
+      const username = r["username"] === null ? null : text(r["username"], 512);
+      const pw = text(r["password"], 1024);
+      return username === undefined || pw === undefined ? undefined : { username, password: pw };
+    }),
+    from: ["content"],
+  },
+  "save.edit": {
+    parse: fields(["id", "username"], (r) => {
+      const item = id(r);
+      const username = r["username"] === null ? null : text(r["username"], 512);
+      return item === undefined || username === undefined ? undefined : { id: item.id, username };
     }),
     from: ["popup"],
   },

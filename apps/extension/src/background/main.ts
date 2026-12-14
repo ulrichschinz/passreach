@@ -14,8 +14,10 @@ import { createHandlers, type Capture } from "./handlers";
 import { KeyHold } from "./hold";
 import { indicate } from "./indicator";
 import { createRouter, type Route } from "./router";
-import { acceptsEventPort, originOf } from "./senders";
+import { acceptsEventPort, classify, originOf } from "./senders";
 import { fillByCommand } from "./fill";
+import { FillRecords, type Held } from "./saving";
+import { syncCapture } from "./capture";
 
 const api = requireWebext();
 const ownOrigin = originOf(api.runtime.getURL(""));
@@ -34,13 +36,17 @@ function push(message: Push): void {
 }
 
 const capture: { value: Capture | undefined } = { value: undefined };
+const pending = new Map<string, Held>();
+const fills = new FillRecords(5 * 60 * 1000);
+const carried = new Map<number, { origin: string; username: string; until: number }>();
 const browserName = api.runtime.getURL("").startsWith("moz-extension:") ? "firefox" : "chromium";
 
 /** The toolbar button follows the lock state and a waiting save (09 §5). */
 async function showState(core: Core): Promise<void> {
+  const held = pending;
   const status = core.client.status();
-  const pending = status.lock === "unlocked" ? (await core.client.pendingSaveList().catch(() => [])).length > 0 : false;
-  await indicate(api, status.lock, capture.value !== undefined || pending);
+  const waiting = status.lock === "unlocked" ? (await core.client.pendingSaveList().catch(() => [])).length > 0 : false;
+  await indicate(api, status.lock, capture.value !== undefined || held.size > 0 || waiting);
 }
 
 const ready: Promise<{ route: Route; core: Core; hold: KeyHold }> = Core.start(api).then((core) => {
@@ -50,6 +56,7 @@ const ready: Promise<{ route: Route; core: Core; hold: KeyHold }> = Core.start(a
       // Idle timeout: lock, drop a captured login (07 §4.3), tell the pages.
       const status = await core.client.lock();
       capture.value = undefined;
+      pending.clear();
       await core.noteLock(false);
       push({ kind: "status", status });
       void showState(core);
@@ -70,15 +77,27 @@ const ready: Promise<{ route: Route; core: Core; hold: KeyHold }> = Core.start(a
       void showState(core);
     },
     browser: browserName,
+    pending,
+    fills,
+    carried,
   });
   void showState(core);
   void hold.follow(core.client.status().lock);
+  void resync();
   core.onNewClient = () => {
     void pump(core, hold);
   };
   void pump(core, hold);
   return { route: createRouter(handlers, self), core, hold };
 });
+
+/** Komfort mode with the permission for all sites: capture.js on every page (E-06). */
+async function resync(): Promise<void> {
+  const mode = (await api.storage.local.get("mode"))["mode"];
+  await syncCapture(api, typeof mode === "string" ? mode : undefined).catch(() => false);
+}
+api.permissions?.onAdded?.addListener(() => void resync());
+api.permissions?.onRemoved?.addListener(() => void resync());
 
 /** Forwards the events of the current client to the open pages until the client is replaced. */
 async function pump(core: Core, hold: KeyHold): Promise<void> {
@@ -91,6 +110,7 @@ async function pump(core: Core, hold: KeyHold): Promise<void> {
     else if (event.kind === "locked") {
       // 07 §4.3: captured values go with the lock.
       capture.value = undefined;
+      pending.clear();
       push({ kind: "status", status: core.client.status() });
     }
     if (event.kind === "statusChanged" || event.kind === "locked") {
@@ -107,8 +127,10 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
     .then(async ({ route, hold }) => {
       const reply = await route(message, sender);
       // Only an accepted request from one of our pages counts as activity:
-      // a refused message (a web page's content script) cannot keep the vault open.
-      if ((reply as { ok?: unknown }).ok === true) hold.touch();
+      // a web page's content script (refused, or a reported submission)
+      // cannot keep the vault open.
+      const who = classify(sender, self);
+      if ((reply as { ok?: unknown }).ok === true && who.ok && who.sender.kind !== "content") hold.touch();
       return reply;
     })
     .then(sendResponse, () => {
@@ -137,7 +159,7 @@ api.runtime.onConnect.addListener((port) => {
 // the top frame. The command grants activeTab, like the toolbar button.
 api.commands?.onCommand.addListener((command) => {
   if (command !== "fill-login") return;
-  void ready.then(({ core }) => fillByCommand(core, api)).catch(() => undefined);
+  void ready.then(({ core }) => fillByCommand(core, api, fills)).catch(() => undefined);
 });
 
 // First run (07 §4.1): a new installation has no account yet, so the
