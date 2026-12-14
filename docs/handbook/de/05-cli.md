@@ -1,0 +1,532 @@
+# 5. Referenz des Kommandozeilen-Clients
+
+`passreach` ist der Kommandozeilen-Client von PassReach. Er arbeitet mit
+demselben Konto wie die Browser-Erweiterung und spricht mit deinem
+`passreachd`.
+
+> Benutze nur Testdaten. Siehe die [Warnung zur Alpha](index.md).
+
+## Wie sich die Alpha-CLI verhält
+
+Lies das zuerst; es erklärt die meisten Überraschungen.
+
+- **Jeder Befehl ist eine eigene Sitzung.** Ein Befehl, der den Tresor
+  braucht (`ls`, `get`, `add`, …), fragt nach dem Master-Passwort, meldet sich
+  beim Server an, holt den Tresor, erledigt seine Arbeit und vergisst am Ende
+  alles. Mit [`passreach shell`](#shell) bleibst du über mehrere Befehle
+  hinweg entsperrt.
+- **Der Server muss laufen**, sogar für `status`: Die CLI lädt beim Start das
+  gespeicherte Konto und prüft den Server.
+- **Änderungen werden sofort synchronisiert.** Nach `add`, `edit` und `rm`
+  synchronisiert die CLI, bevor sie endet, denn die Alpha hält keine lokale
+  Kopie des Tresors. Scheitert diese Synchronisation, sagt sie das und endet
+  mit Status 1 (siehe [Exit-Status](#exit-status)).
+- Weil sich jeder Befehl neu anmeldet, lass den Server beim Testen mit
+  `--no-rate-limits` laufen oder benutze `shell`
+  ([Kapitel 3](03-server.md#ratenbegrenzung)).
+- Abfragen (`Master password:` und Ähnliche) gehen auf die
+  Standardfehlerausgabe, Ergebnisse auf die Standardausgabe. Verdeckte
+  Abfragen schalten das Echo des Terminals ab. Ist die Standardeingabe kein
+  Terminal (eine Pipe), liest jede Abfrage eine einfache Zeile, und neue
+  Passwörter werden nur einmal abgefragt; so lassen sich Testläufe skripten.
+
+## Aufruf
+
+```
+passreach [global options] <command> [arguments]
+```
+
+### Die eingebaute Hilfe
+
+`passreach help`, `passreach --help` und `passreach <command> --help` geben
+alle denselben Text aus. Das ist die Ausgabe des Alpha-Programms (die Hilfe
+ist auf Englisch):
+
+```
+Usage: passreach [--fake [--empty] [--seed N]] [--data-dir DIR] [--lang en|de] <command> [args]
+
+Account
+  init [<invite-link>] [--yes]    create an account (prints the emergency kit)
+  login [--kit-file PATH]         join an existing account on this device
+                                  (emergency kit + master password)
+  unlock / lock                   check the password / lock the vault
+  status                          account, lock, server trust, sync state
+  sync                            sync now
+
+Items
+  ls [--favorites|--archive|--trash|--codes] [--tag T]
+  search <terms…>                 full-text search (#tag, prefixes)
+  get <item> [--show]             show fields; secrets only with --show
+  copy <item> [--field LABEL]     copy the password (or a field); cleared after 30 s
+  add <name> [--url U]… [--username U] [--generate [--length N] [--no-symbols]]
+             [--tag T]… [--notes N] [--favorite]
+                                  add a login; asks for the password, empty = generate
+  edit <item> [--name N] [--url U]… [--username U] [--password|--generate]
+              [--tag T]… [--notes N] [--favorite|--no-favorite]
+  rm <item> [--forever [--yes]]   move to the trash (or delete for good)
+  generate [--length N] [--no-symbols]
+
+  shell                           interactive session: stays unlocked between commands
+  help, version
+
+<item> is a name, an id, a unique id prefix (8 hex digits as `ls` shows) or a
+search with one hit.
+
+Backends: without --fake the real client is used (not in this build yet).
+--fake runs pr-client's in-memory demo: sample vault, master password
+"correct horse battery staple", nothing is kept after the process ends —
+use `passreach --fake shell` for a session. --empty starts without account
+(try `init` and `login`; demo kit key: see `passreach --fake demo-info`).
+```
+
+Eine Zeile dieses Textes ist veraltet: „the real client is used (not in this
+build yet)“. In der Alpha **wird** der echte Client verwendet, sobald `--fake`
+nicht angegeben ist.
+
+## Globale Optionen
+
+Globale Optionen dürfen überall in der Befehlszeile stehen, vor oder nach dem
+Befehl.
+
+| Option | Bedeutung |
+|---|---|
+| `--data-dir DIR` | Wo dieses Gerät seine Daten ablegt. Standard: `$PASSREACH_DIR`, sonst `~/.passreach`. Wird mit den Rechten 0700 angelegt, falls es fehlt. |
+| `--lang en\|de` | Sprache der Meldungen aus dem Client-Kern (Fehlertexte). Standard: aus `LC_ALL`, `LC_MESSAGES` oder `LANG`, sonst Englisch. Die eigenen Texte der CLI sind in der Alpha Englisch. |
+| `--fake` | Statt deines Servers das eingebaute Demo-Backend verwenden: ein Beispiel-Tresor mit 200 Einträgen, Master-Passwort `correct horse battery staple`, nach dem Ende des Prozesses bleibt nichts erhalten. |
+| `--empty` | Mit `--fake`: ohne Konto starten (um `init` und `login` auszuprobieren). |
+| `--seed N` | Mit `--fake`: Startwert für den erzeugten Beispiel-Tresor. |
+| `--help` | Den Hilfetext ausgeben (wie `help`). |
+
+Mit deutscher Spracheinstellung (oder `--lang de`) sieht ein Fehler aus dem
+Client-Kern so aus, während die übrigen Zeilen Englisch bleiben (hier mit
+drei falschen Passwörtern aus einer Pipe, daher stehen die Abfragen in einer
+Zeile mit der Antwort):
+
+```
+$ printf 'wrong-pw\nwrong-pw\nwrong-pw\n' | passreach --lang de ls
+Master password: Wrong password, try again.
+Master password: Wrong password, try again.
+Master password: error: Das passt nicht. [WrongPassword]
+```
+
+Schreibweise der Optionen: `--key value` und `--key=value` sind gleichwertig.
+`--` beendet die Optionen; jedes Wort danach ist ein Argument. Wiederholbare
+Optionen (`--url`, `--tag`) sammeln alle Werte; bei den anderen gewinnt der
+letzte.
+
+Hinweis: Jeder Befehl, der das echte Backend öffnet, legt das
+Datenverzeichnis an, falls es fehlt, auch ein vertippter Befehl. Verwende
+`--data-dir` (oder `PASSREACH_DIR`) durchgehend.
+
+## Einträge benennen: `<item>`
+
+Wo ein Befehl `<item>` erwartet, kannst du Folgendes angeben; es wird in
+dieser Reihenfolge versucht:
+
+1. eine vollständige ID des Eintrags (32 Hex-Zeichen, wie `get` sie zeigt);
+2. der genaue Name des Eintrags, ohne Rücksicht auf Groß- und Kleinschreibung;
+3. ein eindeutiger Anfang der ID mit mindestens 4 Hex-Zeichen (`ls` zeigt 8);
+4. eine Suche mit genau einem Treffer.
+
+Namen von Einträgen darfst du ohne Anführungszeichen angeben; alle Wörter nach
+dem Befehl werden mit Leerzeichen verbunden (`passreach get Example Forum`).
+Passt ein Name auf mehrere Einträge, listet die CLI sie auf und verlangt die
+ID:
+
+```
+error: "Bank" matches several items; use the id:
+  68a24458  Bank
+  945cddaa  Bank
+```
+
+## Befehle für das Konto
+
+### init
+
+```
+passreach init <invite-link> [--yes] [--device-name NAME]
+```
+
+Legt auf diesem Gerät mit einem Einladungslink deines Servers ein neues Konto
+an und gibt das Notfallkit aus. Interaktiv: Der Befehl lässt dich den
+Fingerabdruck des Servers bestätigen (`--yes` überspringt das), fragt nach
+einem neuen Master-Passwort (auf einem Terminal zweimal, mindestens 8 Zeichen),
+gibt das Kit aus und wartet, bis du `saved` tippst. Ausführlich:
+[Kapitel 4](04-first-account.md).
+
+| Option | Bedeutung |
+|---|---|
+| `--yes` | Nicht fragen, ob der Fingerabdruck übereinstimmt. |
+| `--device-name NAME` | Name dieses Geräts (Standard `PassReach CLI on <host name>`, höchstens so lang, wie der Client erlaubt). |
+
+Ohne Link greift der Alpha-Build auf die Einladung des Demo-Backends zurück
+(`(no invitation given; using the fake server's demo invitation)`), die mit
+einem echten Server nichts nützt. Gib den Link immer an.
+
+Scheitert, wenn das Gerät schon ein Konto hat (`AccountExists`) oder wenn
+statt eines Links eine einfache `http(s)://`-Adresse angegeben ist.
+
+### login
+
+```
+passreach login [--kit-file PATH] [--device-name NAME]
+```
+
+Meldet dieses Gerät mit dem **Kit-Link** und dem Master-Passwort bei einem
+vorhandenen Konto an. Ohne `--kit-file` fragt der Befehl nach dem Kit
+(verdeckte Eingabe):
+
+```
+$ passreach --data-dir ~/passreach-test/cli-2 login --device-name second-test
+Enter the kit link (passreach:kit?…, contains server and account) or the Account Secret Key from your emergency kit.
+Emergency kit:
+Master password:
+Signed in; this device has joined the account.
+Account: de2025ec…3d4669  Device: 0879ea07…416e0c
+```
+
+| Option | Bedeutung |
+|---|---|
+| `--kit-file PATH` | Den Kit-Link aus einer Datei lesen (Leerraum davor und dahinter wird ignoriert). |
+| `--device-name NAME` | Name dieses Geräts. |
+
+In der Alpha funktioniert nur der vollständige Kit-Link; ein bloßer Account
+Secret Key scheitert mit `InvalidInput: kit (Malformed)`, auch wenn die
+Abfrage ihn noch anbietet. Siehe
+[Kapitel 7](07-sync-and-devices.md#ein-zweites-gerät-hinzufügen).
+
+### unlock
+
+```
+passreach unlock
+```
+
+Fragt nach dem Master-Passwort und prüft es (drei Versuche). Außerhalb der
+Shell ist der Tresor wieder gesperrt, wenn der Befehl endet:
+
+```
+Password correct. Each command asks again; use `passreach shell` to stay unlocked.
+```
+
+In der Shell entsperrt der Befehl für den Rest der Sitzung (`Unlocked.`).
+
+### lock
+
+```
+passreach lock
+```
+
+Sperrt den Tresor (`Locked.`). Der Client versucht vorher, noch nicht
+synchronisierte Änderungen zu senden. Vor allem in der Shell nützlich.
+
+### status
+
+```
+passreach status
+```
+
+Zeigt den Zustand dieses Geräts. Braucht kein Passwort.
+
+```
+Vault:        locked
+Account:      de2025ec…3d4669
+This device:  aca3472e…7be093
+Servers:      http://127.0.0.1:8787
+Fingerprint:  TA5Y6QONHGE7TRLEIXXQJY5MXZXN6JCO43WMFZ4UPNNXZ6MKMP7Q
+Server trust: ok
+Connection:   Online
+```
+
+Ist der Tresor entsperrt (in der Shell), folgen zwei weitere Zeilen:
+`Pending:      0 change(s) not yet synced` und `Conflicts:    0`.
+
+| Feld | Werte |
+|---|---|
+| Vault (Tresor) | `no account`, `locked`, `unlocked` |
+| Server trust (Vertrauen in den Server) | `ok`; `server behind (re-uploading)`; `restoring`; `SERVER UNTRUSTED (<reason>)`; `SERVER IDENTITY MISMATCH`; `key grant rejected` |
+| Connection (Verbindung) | `Online`, `Offline`, `Syncing` |
+
+Was die Vertrauenszustände bedeuten:
+[Kapitel 9](09-troubleshooting.md#vertrauenszustände-des-servers).
+Ohne Konto erscheinen nur `Vault`, `Server trust` und `Connection`.
+
+### sync
+
+```
+passreach sync
+```
+
+Holt die Änderungen anderer Geräte und sendet die ausstehenden Änderungen
+dieses Geräts:
+
+```
+Synced: 0 received, 0 sent, 0 new conflict(s).
+```
+
+Da jeder einzelne Befehl beim Entsperren den Tresor holt, ist `sync` vor allem
+in der Shell nützlich oder um die Verbindung zu prüfen.
+
+## Befehle für Einträge
+
+Die Alpha-CLI legt **Logins** an (Name, Benutzername, Passwort, Adressen,
+Tags, Notizen, Favorit). Andere Arten von Einträgen, Codes und Anhänge sind
+geplant.
+
+### ls (Alias: list)
+
+```
+passreach ls [--favorites | --archive | --trash | --codes] [--tag TAG]
+```
+
+Listet Einträge auf, einen pro Zeile:
+
+```
+68a24458  Bank           *    login      bob  bank.test
+3cfbe54c  Example Forum       login      alice  community.forum.test
+7c3fa29b  Mail                login      carol
+3 item(s)
+```
+
+Spalten: Anfang der ID, Name, Markierungen, Art, Untertitel (der
+Benutzername), Host der ersten Adresse. Markierungen: `*` Favorit, `T` hat
+einen Code, `^` Änderung noch nicht synchronisiert, `!` hat einen Konflikt.
+Eine leere Liste gibt `(no items)` aus.
+
+| Option | Listet |
+|---|---|
+| (keine) | alle Einträge, die nicht archiviert und nicht im Papierkorb sind |
+| `--favorites` | Favoriten |
+| `--archive` | archivierte Einträge (die Alpha-CLI kann nichts archivieren) |
+| `--trash` | Einträge im Papierkorb |
+| `--codes` | Einträge mit Code (in der Alpha keine) |
+| `--tag TAG` | nur Einträge mit diesem Tag; lässt sich mit den Optionen oben kombinieren |
+
+### search (Alias: find)
+
+```
+passreach search <terms…>
+```
+
+Volltextsuche über die Einträge; gibt dieselbe Liste aus wie `ls`.
+Wortanfänge passen (`search Exa` findet „Example Forum“); `#tag` sucht nach
+einem Tag (`search '#test'`; setze es in Anführungszeichen, denn `#` beginnt
+in den meisten Shells einen Kommentar).
+
+### get (Alias: show)
+
+```
+passreach get <item> [--show]
+```
+
+Zeigt einen Eintrag. Geheime Felder bleiben verdeckt, außer mit `--show`:
+
+```
+Name:      Example Forum
+ID:        3cfbe54c0df354ff6ced8c6decbe497b
+Type:      login
+URL:       https://community.forum.test
+Tags:      test
+Username:  alice
+Password:  ******** (--show to reveal)
+```
+
+Mit `--show` steht das Passwort im Klartext da und kann so im Verlauf deines
+Terminals landen. Nimm lieber `copy`. Weitere Zeilen erscheinen, wenn es etwas
+zu zeigen gibt: `Notes:`, `Attachments: N`,
+`Conflicts: N (resolve in the app)`, `(in the trash)`.
+
+### copy (Alias: cp)
+
+```
+passreach copy <item> [--field LABEL]
+```
+
+Kopiert das Passwort des Eintrags, oder das Feld mit der angegebenen
+Beschriftung (ohne Rücksicht auf Groß- und Kleinschreibung), in die
+Zwischenablage und gibt zum Beispiel
+`Password of "Bank" copied; the clipboard is cleared in 30 s.` aus. Ein
+kleiner Hilfsprozess leert die Zwischenablage nach 30 Sekunden, wenn sie dann
+noch den kopierten Wert enthält.
+
+Werkzeuge für die Zwischenablage: `pbcopy`/`pbpaste` unter macOS; unter Linux
+`wl-copy`/`wl-paste`, wenn `WAYLAND_DISPLAY` gesetzt ist, sonst `xclip`. Der
+Wert geht über die Standardeingabe an das Werkzeug, nie als Argument in der
+Befehlszeile.
+
+### add
+
+```
+passreach add <name> [--url URL]… [--username NAME] [--generate [--length N] [--no-symbols]]
+                     [--tag TAG]… [--notes TEXT] [--favorite]
+```
+
+Legt ein Login an. Ohne `--generate` fragt der Befehl nach dem Passwort des
+Eintrags (auf einem Terminal zweimal); eine leere Antwort erzeugt eines.
+
+```
+$ passreach add Bank --url https://bank.test --username bob --generate --length 24 --no-symbols --favorite
+Master password:
+Added "Bank" (68a24458).
+A password was generated; `passreach copy 68a24458` copies it.
+```
+
+| Option | Bedeutung |
+|---|---|
+| `--url URL` | Eine Adresse der Website; für mehrere wiederholen. Der Host entscheidet, wo die Erweiterung das Login anbietet. |
+| `--username NAME` | Der Benutzername. |
+| `--generate` | Das Passwort erzeugen, statt danach zu fragen. |
+| `--length N` | Länge eines erzeugten Passworts, 8 bis 128 (Standard 20). |
+| `--no-symbols` | Erzeugtes Passwort ohne Sonderzeichen. |
+| `--tag TAG` | Ein Tag; für mehrere wiederholen. |
+| `--notes TEXT` | Notizen. |
+| `--favorite` | Als Favorit markieren. |
+
+### edit
+
+```
+passreach edit <item> [--name NAME] [--url URL]… [--username NAME] [--password | --generate [--length N] [--no-symbols]]
+                      [--tag TAG]… [--notes TEXT] [--favorite | --no-favorite]
+```
+
+Ändert einen Eintrag. Nur die angegebenen Teile ändern sich; geheime Felder,
+die du nicht anfasst, bleiben erhalten, ohne angezeigt zu werden.
+
+- `--url` und `--tag` **ersetzen** die ganze Liste der Adressen oder Tags
+  durch die angegebenen Werte.
+- `--password` fragt nach einem neuen Passwort (leer = erzeugen);
+  `--generate` erzeugt direkt eines.
+- `--notes` ersetzt die Notizen.
+
+```
+$ passreach edit Bank --username bob2 --notes "test note"
+Master password:
+Updated "Bank".
+```
+
+Ohne Option zum Ändern scheitert der Befehl mit
+`nothing to change; see `passreach help``.
+
+### rm (Aliase: remove, delete)
+
+```
+passreach rm <item> [--forever [--yes]]
+```
+
+Verschiebt den Eintrag in den Papierkorb:
+`Moved "Mail" to the trash (kept 30 days).`
+Mit `--forever` fragt der Befehl `Delete "Mail" for good? [y/N]` und löscht
+den Eintrag endgültig (auch einen, der schon im Papierkorb liegt); `--yes`
+überspringt die Frage. Die Alpha-CLI hat keinen Befehl, um einen Eintrag aus
+dem Papierkorb zurückzuholen.
+
+### generate (Alias: gen)
+
+```
+passreach generate [--length N] [--no-symbols]
+```
+
+Gibt ein zufälliges Passwort aus (standardmäßig 20 Zeichen aus Groß- und
+Kleinbuchstaben, Ziffern und Sonderzeichen; jede gewählte Zeichenklasse kommt
+mindestens einmal vor). Braucht kein Passwort und speichert nichts.
+`--length` erlaubt 8 bis 128.
+
+## Shell
+
+```
+passreach shell
+```
+
+Eine interaktive Sitzung mit einem einzigen Client: einmal entsperren, viele
+Befehle ausführen.
+
+```
+passreach 0.0.0 shell — `help` lists commands, `quit` ends.
+passreach (locked)> unlock
+Master password:
+Unlocked.
+passreach (unlocked)> ls
+…
+passreach (unlocked)> quit
+```
+
+- Die Eingabeaufforderung zeigt den Zustand: `(no account)`, `(locked)` oder
+  `(unlocked)`.
+- Jeder Befehl von oben funktioniert ohne das vorangestellte `passreach`;
+  globale Optionen musst du nicht erneut angeben.
+- Wörter werden an Leerzeichen getrennt; für Werte mit Leerzeichen nimmst du
+  einfache oder doppelte Anführungszeichen (`add "My Bank" --username "a b"`).
+- Befehle, die den Tresor brauchen, entsperren ihn beim ersten Gebrauch.
+- `quit`, `exit` oder Strg-D beenden die Shell; dabei sperrt sie den Tresor.
+- Fehler erscheinen als `error: …`, und die Shell läuft weiter.
+- In der Shell synchronisieren `add`, `edit` und `rm` nicht automatisch;
+  führe `sync` aus (oder `lock`, das ausstehende Änderungen sendet), bevor du
+  sie beendest. Änderungen, die beim Ende der Shell nicht synchronisiert sind,
+  gehen in der Alpha verloren.
+
+## Weitere Befehle
+
+| Befehl | Bedeutung |
+|---|---|
+| `help` | Den Hilfetext ausgeben. |
+| `version` | `passreach <version>` ausgeben. |
+| `demo-info` | Mit `--fake`: das Demo-Master-Passwort, die Demo-Einladung und das Demo-Kit ausgeben (Demowerte, keine Geheimnisse). |
+
+`passreach doctor`, das die Diagnoseseite der Erweiterung erwähnt, ist
+**geplant** und existiert in der Alpha nicht.
+
+## Exit-Status
+
+| Status | Wann |
+|---|---|
+| 0 | Erfolg; auch `help`, `version` und ein normales Ende von `shell` |
+| 1 | jeder Fehler: falsche Argumente, unbekannter Befehl, falsches Passwort, Server nicht erreichbar, Eintrag nicht gefunden, abgebrochene Bestätigung. Die Meldung steht auf der Standardfehlerausgabe als `error: …`. Ebenso, wenn `add`, `edit` oder `rm` lokal geklappt hat, die anschließende Synchronisation aber nicht; dann lautet die Meldung `warning: the change could not be synced yet and is lost when this process ends: …` |
+
+Fehlermeldungen aus dem Client-Kern enden mit einem festen Code in eckigen
+Klammern, zum Beispiel `error: That does not match. [WrongPassword]` (auf
+Deutsch `error: Das passt nicht. [WrongPassword]`). Die Codes stehen in
+[Kapitel 9](09-troubleshooting.md).
+
+## Umgebungsvariablen
+
+| Variable | Wirkung |
+|---|---|
+| `PASSREACH_DIR` | Standard-Datenverzeichnis, wenn `--data-dir` fehlt. |
+| `PASSREACH_DEBUG` | Wenn gesetzt (auf einen beliebigen Wert), geben Fehler aus dem Client-Kern zusätzlich eine Zeile für Entwickler auf der Standardfehlerausgabe aus, zum Beispiel `debug: Server { code: "RateLimited" }`. Enthält keine Geheimnisse. |
+| `PASSREACH_BACKEND` | `fake` wählt das Demo-Backend, wie `--fake`. |
+| `LC_ALL`, `LC_MESSAGES`, `LANG` | Sprache der Kern-Meldungen, wenn `--lang` fehlt (`de_DE.UTF-8` zählt als Deutsch; `C` und `POSIX` werden ignoriert). |
+| `HOME` | Für das Standard-Datenverzeichnis `~/.passreach`. |
+| `WAYLAND_DISPLAY` | Wählt unter Linux `wl-copy` für die Zwischenablage. |
+
+## Beispiele
+
+Ein Testkonto anlegen, Einträge hinzufügen und wieder lesen:
+
+```sh
+p() { passreach --data-dir ~/passreach-test/cli "$@"; }   # a shell function; works in zsh and bash
+p init 'passreach:invite?u=…&f=…&t=…'
+p add "Example Forum" --url https://community.forum.test --username alice --tag test
+p ls --tag test
+p get Example Forum
+p copy Example Forum
+```
+
+Die erste Zeile definiert eine Shell-Funktion `p`, die in zsh und bash
+funktioniert.
+
+In einer Sitzung arbeiten:
+
+```sh
+passreach --data-dir ~/passreach-test/cli shell
+```
+
+Einen Testlauf skripten (Passwörter aus einer Pipe; nur Testdaten):
+
+```sh
+printf 'test-master-pw\n' | passreach --data-dir ~/passreach-test/cli ls
+```
+
+Die CLI ohne Server mit Demodaten ausprobieren:
+
+```sh
+passreach --fake shell        # master password: correct horse battery staple
+```

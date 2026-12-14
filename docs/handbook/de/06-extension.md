@@ -1,0 +1,328 @@
+# 6. Browser-Erweiterung
+
+Die Erweiterung „PassReach (alpha)“ zeigt deinen Tresor im Browser und füllt
+Logins in Webseiten. Sie führt denselben Client-Kern aus wie die CLI, zu
+WebAssembly kompiliert, im Hintergrund der Erweiterung.
+
+> Benutze nur Testdaten. Siehe die [Warnung zur Alpha](index.md). Baue und
+> lade die Erweiterung wie in
+> [Kapitel 2](02-installation.md#die-browser-erweiterung-bauen) beschrieben.
+> Was hier steht, wurde in Chromium geprüft; Firefox mit dem echten Client
+> wurde in der Alpha nicht erneut getestet.
+
+Die Erweiterung zeigt ihre Oberfläche in der Sprache deines Browsers. Dieses
+Kapitel nennt die deutschen Texte, wie die Erweiterung sie bei deutscher
+Browsersprache zeigt. Der Name der Erweiterung und die Beschreibung ihres
+Tastenkürzels im Browser bleiben in der Alpha Englisch.
+
+## Wichtiges Verhalten der Alpha
+
+- **Die Erweiterung hält das Konto nur im Arbeitsspeicher.** Nach einem
+  Neustart des Browsers, einem Neuladen der Erweiterung oder einem Absturz
+  ihres Hintergrunds hat sie kein Konto mehr, und du musst dich mit dem
+  Kit-Link neu anmelden.
+- **Änderungen werden nicht auf dem Gerät gespeichert.** Einträge, die du in
+  der Erweiterung anlegst oder bearbeitest, bleiben in ihrem Arbeitsspeicher,
+  bis sie synchronisiert sind (siehe
+  [Änderungen speichern](#änderungen-speichern)). Nicht synchronisierte
+  Änderungen gehen verloren, wenn der Browser schließt.
+- **Sie holt Änderungen nicht von selbst.** Änderungen von einem anderen
+  Gerät erscheinen nach einer Synchronisation (der Popup-Befehl `> sync`) oder
+  beim nächsten Entsperren.
+- **Die Zwischenablage wird nicht geleert**, nachdem du im Popup einen Wert
+  kopiert hast.
+
+## Anmelden
+
+Nachdem du die Erweiterung geladen hast, öffnet sich ihre Einrichtungsseite
+in einem neuen Tab. (Du öffnest sie jederzeit wieder über Popup →
+**Einrichten** oder über die Seite `setup.html` der Erweiterung.)
+
+Empfohlen ist in der Alpha, das Konto mit der CLI anzulegen
+([Kapitel 4](04-first-account.md)) und dich hier damit anzumelden:
+
+1. Wähle auf der Einrichtungsseite **Ich habe schon ein Konto**.
+2. Fülle das Formular „Bei deinem Konto anmelden“ aus:
+   - **Server-Adresse**: `http://127.0.0.1:8787` (oder der Port, mit dem du
+     `passreachd` gestartet hast). Die Adresse wird für das nächste Mal
+     gemerkt.
+   - **Account Secret Key oder Kit-Link**: Füge den vollständigen
+     **Kit-Link** (`passreach:kit?…`) aus deinem Notfallkit ein. Der bloße
+     Account Secret Key reicht in der Alpha nicht.
+   - **Master-Passwort**.
+3. Klicke auf **Anmelden**. Wenn dein Build ohne `PR_DEV_HOSTS=1` gemacht
+   wurde, fragt der Browser, ob PassReach auf den Server zugreifen darf;
+   erlaube es.
+4. Die Seite zeigt „Angemeldet. Dein Tresor ist entsperrt.“ und „Fertig. Dein
+   Tresor ist bereit.“ mit der Schaltfläche **Tresor öffnen**.
+
+Fehler beim Anmelden und ihre Abhilfe stehen in
+[Kapitel 9](09-troubleshooting.md#erweiterung-anmeldung-und-einrichtung).
+
+### Ein Konto in der Erweiterung anlegen
+
+Die erste Möglichkeit auf der Einrichtungsseite, **Server verbinden**, legt
+mit einem Einladungslink in fünf Schritten ein neues Konto an: Server
+verbinden (Einladungslink einfügen, Fingerabdruck vergleichen,
+**Stimmt überein**), Master-Passwort (zweimal, mindestens 8 Zeichen),
+Notfallkit, Heimsiegel, Schnell entsperren und Import.
+
+Das funktioniert in der Alpha, aber **verwende es nicht für ein Konto, mit
+dem du weiter testen willst**: Der Schritt „Notfallkit“ zeigt Konto, Geheimen
+Schlüssel des Kontos und Server, aber nicht den Kit-Link, und
+**Notfallkit drucken** und **Notfallkit als Datei speichern** antworten „Das
+kann diese Vorabversion noch nicht.“ Nach einem Neustart des Browsers könntest
+du dich bei diesem Konto nicht wieder anmelden. Die Schaltflächen für PIN,
+Passkey und Import im letzten Schritt sind ebenfalls noch nicht gebaut.
+
+## Die Schaltfläche in der Symbolleiste
+
+Die PassReach-Schaltfläche in der Symbolleiste des Browsers öffnet das Popup.
+Ihr Symbol zeigt den Zustand: ein Symbol, solange der Tresor gesperrt ist oder
+kein Konto besteht, ein anderes, solange er entsperrt ist. (Ein Abzeichen `+`
+für ein Login, das gespeichert werden will, gehört zur Speicherfunktion, die
+geplant ist.)
+
+Tastatur: **Strg+Umschalt+L** (Windows, Linux) oder **⌘⇧L** (macOS) öffnet
+das Popup. Belegt schon eine andere Erweiterung oder der Browser dieses
+Kürzel, lehnt der Browser es eventuell ab; ändere es dann wie unter
+[Tastenkürzel](#tastenkürzel) beschrieben.
+
+## Sperren und Entsperren
+
+Ist der Tresor gesperrt, zeigt das Popup den Sperrbildschirm: eine Begrüßung
+(etwa „Guten Morgen.“), „Dein Tresor ist zu.“, das Feld **Master-Passwort**
+und **Entsperren**.
+
+- Tippe dein Master-Passwort und drücke die Eingabetaste.
+- „Das passt nicht.“ mit „Bisher ein Versuch.“ (und einer wachsenden Zahl)
+  heißt: falsches Passwort.
+- „Gib zuerst dein Master-Passwort ein.“ erscheint bei leerem Feld.
+- „Die Feststelltaste ist an.“ warnt dich, bevor du tippst.
+
+Beim Entsperren holt die Erweiterung den Tresor vom Server; der Server muss
+also laufen.
+
+Zum Sperren: Popup-Menü → **Sperren**, oder tippe `> sperren` ins Popup. Der
+Tresor sperrt sich außerdem von selbst nach einer Zeit ohne Aktivität
+([Einstellungen](#einstellungen), Standard 15 Minuten) und immer, wenn der
+Hintergrund endet (Neustart des Browsers, Neuladen der Erweiterung). In der
+Alpha vergessen die beiden letzten Fälle auch das Konto.
+
+Das **Heimsiegel** ist ein Bild, das für dein Konto auf diesem Gerät berechnet
+wird. Der Entwurf zeigt es auf dem Sperrbildschirm, damit du den echten
+Bildschirm von PassReach wiedererkennst; selbst schützt es nichts. Gib dein Master-Passwort nur in den eigenen
+Seiten von PassReach ein, nie in einer Webseite.
+
+Entsperren mit PIN und Passkey ist geplant.
+
+## Das Popup
+
+Du öffnest es mit der Schaltfläche in der Symbolleiste oder mit
+Strg+Umschalt+L / ⌘⇧L.
+
+**Kopf.** Der Hostname der aktuellen Seite mit ihrem Siegel (ein kleines
+Bild, das aus dem Hostnamen berechnet wird; derselbe Host bekommt immer
+dasselbe Bild), und das **Menü** mit **Sperren**, **Einstellungen**,
+**Tresor öffnen** (ein ganzer Tab) und **In der Seitenleiste öffnen**
+(Seitenleiste von Chromium bzw. Firefox). Auf einer Seite, die keine Website
+ist (ein neuer Tab, eine Einstellungsseite), sagt der Kopf „Dieser Tab ist
+keine Website.“
+
+**Die Suchzeile** („Suchen oder > Befehl“). Tippe, um deine Einträge zu
+durchsuchen. Besondere Anfänge:
+
+| Du tippst | Wirkung |
+|---|---|
+| Wörter | Namen, Benutzernamen und Adressen durchsuchen |
+| `#tag` | Einträge mit diesem Tag |
+| `>` | Befehle: `generieren`, `sperren`, `neu login`, `sync`, `gerät hinzufügen` |
+| `+` | Neu: `neu login` |
+
+Bei englischer Browsersprache heißen die Befehle `generate`, `lock`,
+`new login`, `sync` und `add device`. In der Alpha funktionieren `sperren`,
+`sync` und `neu login`; `generieren` und `gerät hinzufügen` antworten „Das kann
+diese Vorabversion noch nicht.“
+
+**Chips** unter der Zeile: **Neu** (wie `+`), **Generator** (wie
+`> generieren`), **Codes** (nur Einträge mit Code; in der Alpha leer).
+
+**Die Liste** hat bis zu drei Abschnitte:
+
+| Abschnitt | Inhalt |
+|---|---|
+| **Hier** | Einträge, deren Adresse genau zu dieser Seite passt (ein Treffer); die Eingabetaste füllt sie |
+| **Verwandte Seiten** | Einträge für eine andere Adresse derselben Domain; vor dem Füllen wird gefragt |
+| **Zuletzt benutzt** | deine übrigen Einträge |
+
+Eine Seite ohne Eintrag zeigt „Für diese Seite ist nichts gespeichert.“ und
+die Schaltfläche **Login anlegen**, die den Tresor mit einem neuen Login für
+diese Seite öffnet.
+
+**Schnellansicht** (Umschalt+Eingabe): Benutzername und Passwort des
+Eintrags mit **Kopieren**, **Zeigen**, **Großanzeige** (das Passwort in großen
+Zeichen, in Vierergruppen) und **Ausfüllen**. Esc führt zurück zur Liste.
+
+**Der Statusfaden** links unten zeigt ein Wort oder eine kurze Wendung (siehe
+[Statuswörter](#was-die-statuswörter-bedeuten)); **?** zeigt die
+Tastenkürzel.
+
+## Logins füllen
+
+1. Öffne die Anmeldeseite einer Website.
+2. Öffne das Popup. Einträge, die zur Seite passen, stehen unter **Hier**,
+   und der erste ist ausgewählt.
+3. Drücke die **Eingabetaste** (oder klicke auf **Füllen**). PassReach füllt
+   Benutzername und Passwort in die Seite und schließt das Popup („Forum Test
+   wird gefüllt.“).
+
+Passt ein Eintrag **nicht** genau zur Seite, fragt das Popup vorher:
+
+- **Verwandte Seite** („Auf einer verwandten Seite füllen?“): Der Eintrag
+  gehört zu einer anderen Adresse derselben Domain; prüf den markierten Teil
+  der Adresse.
+- **Fremde Seite**: „Füll nur, wenn du sicher bist, dass beide Adressen zum
+  selben Dienst gehören. Sonst landet dein Passwort bei einer fremden Seite.“
+- „Diese Seite ist nicht die, für die der Eintrag gespeichert wurde.
+  Gespeichert für X, geöffnet ist Y.“ Wähle **Trotzdem füllen** nur, wenn du
+  sicher bist.
+
+### Die Füllregeln der Alpha
+
+Die endgültigen Regeln für die Zuordnung (Public Suffix List, Vergleichsmodus
+je Adresse, gleichwertige Domains) sind entworfen, aber im Alpha-Client nicht
+angeschlossen. Die Alpha verwendet einen strengen Ersatz:
+
+- Ein **Treffer** nur für eine `https://`-Seite auf dem Standardport, deren
+  Host **genau** der Host der Adresse im Eintrag ist.
+- **Verwandt**, wenn die letzten zwei Teile des Hosts übereinstimmen (zum
+  Beispiel `login.example.com` und `www.example.com`). Diese einfache Regel
+  kennt Domains wie `co.uk` nicht; sei bei einem Vorschlag unter „Verwandte
+  Seiten“ also vorsichtig.
+- Alles andere, und **jede einfache `http://`-Seite**, gilt als fremd und
+  braucht deine Bestätigung.
+- Gefüllt wird nur der oberste Rahmen der Seite. Formulare in iframes und im
+  Shadow DOM werden nicht gefüllt.
+
+Wurde nichts gefüllt, sagt das Popup „Auf dieser Seite wurde kein
+Anmeldefeld gefunden. Nichts wurde ausgefüllt.“ oder „Nicht ausgefüllt: Diese
+Seite passt nicht sicher zum Eintrag oder ist unverschlüsselt (http).“
+
+Ein Login speichern, das du in eine Seite tippst, ein geändertes Passwort
+aktualisieren, „Füllen und für diese Seite merken“ und Codes füllen sind
+geplant.
+
+## Tastenkürzel
+
+Im Popup:
+
+| Tasten | Aktion |
+|---|---|
+| ↑ / ↓ | Auswahl bewegen |
+| Eingabe | den ausgewählten Eintrag füllen (oder den ausgewählten Befehl ausführen) |
+| Umschalt+Eingabe | Schnellansicht des ausgewählten Eintrags |
+| Alt+P | das Passwort kopieren |
+| Alt+U | den Benutzernamen kopieren |
+| Alt+C | den Code kopieren (in der Alpha keiner) |
+| Alt+G | das Passwort in Großanzeige zeigen |
+| Esc | zurück; in der Liste: die Suche leeren; bei leerer Suche: das Popup schließen |
+
+Befehle im ganzen Browser:
+
+| Befehl | Standardtaste |
+|---|---|
+| Popup öffnen | Strg+Umschalt+L, unter macOS ⌘⇧L |
+| „Fill the login for this page“ (füllt den ersten Treffer der aktuellen Seite, nur https) | keine; leg selbst eine fest |
+
+Ändern oder festlegen kannst du sie in Chrome unter
+`chrome://extensions/shortcuts`, in Firefox unter `about:addons` →
+Zahnradmenü → **Tastenkombinationen für Erweiterungen verwalten** (Manage
+Extension Shortcuts).
+
+## Die Tresor-Ansicht
+
+Du öffnest sie im Popup-Menü (**Tresor öffnen**) oder auf der
+Einrichtungsseite (**Tresor öffnen**). Sie läuft auch in der Seitenleiste von
+Chromium bzw. Firefox.
+
+- **Ansichten** links: Alle, Favoriten, Codes, Karten, Notizen, Papierkorb.
+- **Sortieren nach**: Name, Zuletzt benutzt, Zuletzt geändert.
+- Wähle einen Eintrag aus, um ihn zu sehen: Name und Host, **Bearbeiten**,
+  **Zu den Favoriten**, **Adressen** und **Zugang** mit Benutzername und
+  Passwort (**Kopieren**, **Zeigen**, **Großanzeige**).
+- **Neues Login** (über **Login anlegen** im Popup, `+` oder `> neu login`):
+  Name, Adressen (**Adresse hinzufügen**), Felder (Benutzername, Passwort,
+  **Feld hinzufügen** der Art Text, Geheim, Adresse, E-Mail oder Einmal-Code),
+  Notizen, **Speichern** oder **Abbrechen**.
+
+Weitere Seiten der Tresor-Ansicht, erreichbar über ihr **Menü**:
+
+| Seite | In der Alpha |
+|---|---|
+| **Einstellungen** | siehe unten |
+| **Geräte** | listet die Geräte des Kontos (Name und Plattform; „Dieses Gerät“ markiert das aktuelle). **Gerät widerrufen** gibt es in der Alpha nicht. |
+| **Zustand** | nicht verfügbar; zeigt „Das hat nicht geklappt. Versuche es noch einmal.“ |
+| **Verbindung prüfen** (Diagnose) | nicht verfügbar; zeigt „Das hat nicht geklappt. Versuche es noch einmal.“ und verweist auf `passreach doctor`, das geplant ist. |
+
+### Änderungen speichern
+
+Einträge, die du in der Erweiterung anlegst oder bearbeitest, bleiben im
+Arbeitsspeicher der Erweiterung und gehen an den Server, wenn du:
+
+- `> sync` ins Popup tippst, oder
+- den Tresor sperrst (beim Sperren versucht die Erweiterung zuerst,
+  ausstehende Änderungen zu senden).
+
+Bis dahin zeigt der Statusfaden „N ausstehend“. Tu eines von beiden, bevor du
+den Browser schließt. Um Änderungen von einem anderen Gerät zu sehen,
+verwende `> sync` oder sperre und entsperre.
+
+## Einstellungen
+
+Du öffnest sie im Popup-Menü oder im Menü des Tresors (**Einstellungen**). In
+der Alpha liegen die Einstellungen im Arbeitsspeicher der Erweiterung und
+fallen beim Neustart des Browsers auf die Standardwerte zurück; nur das Thema
+und die Server-Adresse bleiben erhalten.
+
+| Einstellung | Auswahl | In der Alpha |
+|---|---|---|
+| **Sperren nach Inaktivität** | 1, 5, 15, 30, 60 Minuten (Standard 15) | Gilt ab dem nächsten Entsperren. Aktivität ist jede Anfrage aus den eigenen Seiten von PassReach. |
+| **Wenn die Zeit um ist** | „Sperren, schnelles Entsperren bleibt möglich“ / „Sperren, danach entsperrt nur das Master-Passwort“ | Schnelles Entsperren gibt es noch nicht; der Tresor sperrt einfach. |
+| **Zwischenablage leeren nach** | 10, 30, 60, 120 Sekunden | Wirkt nicht: Das Popup leert die Zwischenablage noch nicht. |
+| **Nie zum Speichern fragen auf** | Liste von Websites | Logins speichern ist geplant; die Liste bleibt leer. |
+| **Gleichwertige Domains** | Gruppen von Domains | Wird angezeigt, aber von den Füllregeln der Alpha noch nicht genutzt. |
+| **Thema** | Wie das System, Nacht, Papier | Bleibt über Neustarts erhalten. |
+| **Server-Adressen** | die Adresse des Servers, mit **Speichern** | Speichert die Adresse, mit der das Anmeldeformular startet. |
+| **Fingerabdruck des Servers** | wird angezeigt | Der Fingerabdruck, den sich dieses Konto gemerkt hat. |
+| **Daten** | „Import und Export kommen in einer späteren Version.“ | Geplant. |
+
+## Was die Statuswörter bedeuten
+
+Der Statusfaden unten im Popup und in der Tresor-Ansicht:
+
+| Status | Bedeutung | Was tun |
+|---|---|---|
+| **verbunden** | der Server antwortet, und seine Identität ist die gemerkte | nichts |
+| **N ausstehend** | N Änderungen auf diesem Gerät sind noch nicht beim Server | `> sync` oder sperren, bevor du den Browser schließt |
+| **offline — Änderungen werden nachgereicht** | der Server ist nicht erreichbar | den Server starten; in der Alpha gehen ausstehende Änderungen verloren, wenn vorher der Browser schließt |
+| **Server nicht vertrauenswürdig** / „Server-Antworten werden abgelehnt“ | Daten vom Server haben eine Prüfung nicht bestanden; PassReach übernimmt nichts davon | siehe [Kapitel 9](09-troubleshooting.md#vertrauenszustände-des-servers); nichts ändern, der Person Bescheid sagen, die den Server betreibt |
+| **gesperrt** | der Tresor ist gesperrt | im Popup entsperren |
+| `status-no-account` | erscheint im Popup, wenn kein Konto besteht. Dieser rohe Text ist ein bekannter Anzeigefehler der Alpha (eine fehlende Übersetzung). | auf der Einrichtungsseite anmelden |
+
+Während der Einrichtung kann der Statusfaden „gesperrt“ sagen, obwohl der
+Tresor entsperrt ist; das ist ein kosmetischer Fehler der Alpha.
+
+## Berechtigungen, die die Erweiterung verlangt
+
+| Berechtigung | Wozu |
+|---|---|
+| `storage` | die Server-Adresse und das Thema (keine Geheimnisse) |
+| `activeTab`, `scripting` | um den aktuellen Tab zu füllen, nachdem du auf die Schaltfläche geklickt oder das Kürzel benutzt hast; das Füll-Skript wird nur dann eingefügt, nie in alle Seiten |
+| `sidePanel` (Chromium) | die Seitenleiste |
+| optionaler Zugriff auf Hosts (`https://*/*`, `http://localhost/*`, `http://127.0.0.1/*`) | wird beim Anmelden erfragt, nur für die Adresse deines Servers |
+| `http://127.0.0.1/*` bei der Installation | nur in Builds mit `PR_DEV_HOSTS=1` |
+
+Die Erweiterung meldet keine Content-Skripte für alle Seiten an und keine
+Ressourcen, die Webseiten laden können. Ihre Schlüssel existieren nur im
+Arbeitsspeicher ihres Hintergrunds; nichts davon wird in den Speicher des
+Browsers geschrieben.
