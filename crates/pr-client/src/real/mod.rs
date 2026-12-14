@@ -396,8 +396,10 @@ impl RealClient {
     }
 
     /// Loads the stored account (state `Locked`), or stays `NoAccount`.
-    /// Needs the server: the chain is fetched again from the pinned Genesis
-    /// hash and must reach at least the stored head.
+    /// Online, the chain is fetched again from the pinned Genesis hash; when
+    /// the server is unreachable, the stored bootstrap pages are verified
+    /// again from the pinned Genesis hash instead (ADR 0680 step 4) and the
+    /// status shows offline. Either way the chain must reach the stored head.
     pub async fn load(&self) -> ClientResult<Status> {
         let Some(storage) = &self.storage else {
             return Ok(self.status_now());
@@ -411,9 +413,27 @@ impl RealClient {
             .cloned()
             .ok_or_else(|| internal("no server url"))?;
         let api = Arc::new(Api::new(&base, self.http.clone(), saved.server_id));
-        Self::check_server(&api, &saved.server_id).await?;
-        let (chain, pw_env, key_env) =
-            Self::bootstrap_chain(&api, &saved.account_id, &saved.genesis_hash).await?;
+        let online = async {
+            Self::check_server(&api, &saved.server_id).await?;
+            Self::bootstrap_chain(&api, &saved.account_id, &saved.genesis_hash).await
+        }
+        .await;
+        let (chain, pw_env, key_env, offline) = match online {
+            Ok((chain, pw, key, pages)) => {
+                // Best effort: an older copy still verifies, just less far.
+                let _ = storage.save_boot(&pages).await;
+                (chain, pw, key, false)
+            }
+            Err(ClientError::Offline | ClientError::Connection { .. }) => {
+                let pages = storage.load_boot().await?;
+                if pages.is_empty() {
+                    return Err(ClientError::Offline);
+                }
+                let (chain, pw, key) = Self::chain_from_pages(&pages, &saved.genesis_hash)?;
+                (chain, pw, key, true)
+            }
+            Err(e) => return Err(e),
+        };
         chain
             .require_at_least(&pr_format::ChainHead {
                 seq: saved.head_seq,
@@ -423,6 +443,9 @@ impl RealClient {
                 reason: UntrustedReason::Rollback,
             })?;
         let mut g = self.lock_inner();
+        if offline {
+            g.connection = Connection::Offline;
+        }
         g.account = Some(AccountState {
             api,
             urls: saved.urls,
@@ -443,13 +466,14 @@ impl RealClient {
     }
 
     /// The chain from the pinned Genesis hash through bootstrap, with the
-    /// current envelopes.
+    /// current envelopes and the pages as received (for offline `load`).
     async fn bootstrap_chain(
         api: &Api,
         account_id: &Id16,
         genesis_hash: &[u8; 32],
-    ) -> ClientResult<(ChainState, PwEnvelope, KeyEnvelope)> {
+    ) -> ClientResult<(ChainState, PwEnvelope, KeyEnvelope, Vec<Vec<u8>>)> {
         let boot = api.bootstrap(account_id, None).await.map_err(sync_err)?;
+        let mut pages = vec![boot.encode().map_err(internal)?];
         let untrusted = |_| ClientError::ServerUntrusted {
             reason: UntrustedReason::GenesisMismatch,
         };
@@ -467,7 +491,33 @@ impl RealClient {
                     reason: UntrustedReason::ChainGap,
                 });
             }
+            pages.push(next.encode().map_err(internal)?);
             chain = chain.extend(&next.chain, &Composite).map_err(untrusted)?;
+            pw_env = next.pw_envelope;
+            key_env = next.key_envelope;
+        }
+        Ok((chain, pw_env, key_env, pages))
+    }
+
+    /// The chain from stored bootstrap pages, verified from the pinned
+    /// Genesis hash like a server response. Fails closed on any mismatch.
+    fn chain_from_pages(
+        pages: &[Vec<u8>],
+        genesis_hash: &[u8; 32],
+    ) -> ClientResult<(ChainState, PwEnvelope, KeyEnvelope)> {
+        fn bad<E>(_: E) -> ClientError {
+            internal("stored chain does not verify")
+        }
+        let mut it = pages.iter();
+        let first = it.next().ok_or(ClientError::Offline)?;
+        let boot = pr_format::BootstrapResponse::decode(first).map_err(bad)?;
+        let (mut chain, _) =
+            ChainState::verify_bootstrap(&boot, genesis_hash, &Composite).map_err(bad)?;
+        let mut pw_env = boot.pw_envelope;
+        let mut key_env = boot.key_envelope;
+        for bytes in it {
+            let next = pr_format::BootstrapResponse::decode(bytes).map_err(bad)?;
+            chain = chain.extend(&next.chain, &Composite).map_err(bad)?;
             pw_env = next.pw_envelope;
             key_env = next.key_envelope;
         }
@@ -830,21 +880,47 @@ impl RealClient {
             let dev = a.device.clone().ok_or(ClientError::Locked)?;
             Ok((a.api.clone(), a.server_id, dev, a.chain.clone()))
         })?;
-        if !api.has_token() {
-            api.login_device(&server_id, &device)
+        let stored_personal = self.with_account(|a| Ok(a.personal_vault_id))?;
+        let online = async {
+            if !api.has_token() {
+                api.login_device(&server_id, &device)
+                    .await
+                    .map_err(sync_err)?;
+            }
+            let chain = pr_sync::refresh_chain(&api, &chain)
                 .await
                 .map_err(sync_err)?;
+            let acct = api.account().await.map_err(sync_err)?;
+            let personal_id = acct
+                .vaults
+                .iter()
+                .find(|v| v.kind == VaultKind::Personal)
+                .map(|v| v.vault_id)
+                .ok_or_else(|| internal("no personal vault"))?;
+            Ok::<_, ClientError>((chain, personal_id))
         }
-        let chain = pr_sync::refresh_chain(&api, &chain)
-            .await
-            .map_err(sync_err)?;
-        let acct = api.account().await.map_err(sync_err)?;
-        let personal_id = acct
-            .vaults
-            .iter()
-            .find(|v| v.kind == VaultKind::Personal)
-            .map(|v| v.vault_id)
-            .ok_or_else(|| internal("no personal vault"))?;
+        .await;
+        // Offline with storage: open from the stored chain, commit pages and
+        // outbox (ADR 0680 step 4); the pull waits for the next sync.
+        let (chain, personal_id, offline) = match online {
+            Ok((c, p)) => (c, p, false),
+            Err(ClientError::Offline | ClientError::Connection { .. })
+                if self.storage.is_some() =>
+            {
+                (chain, stored_personal, true)
+            }
+            Err(e) => return Err(e),
+        };
+        if offline {
+            self.lock_inner().connection = Connection::Offline;
+        } else if let Some(storage) = &self.storage {
+            // Refresh the stored bootstrap pages for the next offline load.
+            if let Ok((_, _, _, pages)) =
+                Self::bootstrap_chain(&api, chain.account_id(), chain.genesis_hash()).await
+            {
+                let _ = storage.save_boot(&pages).await;
+            }
+        }
         let vk = vk_account(&urk)?;
         self.with_account(|a| {
             a.chain = chain.clone();
@@ -861,11 +937,15 @@ impl RealClient {
         let r = async {
             self.replay_vault(false).await?;
             self.restore_outbox(false).await?;
-            self.pull_vault(false).await?;
+            if !offline {
+                self.pull_vault(false).await?;
+            }
             self.with_vaults(|v, _| Self::load_personal_keys(v, &personal_id))?;
             self.replay_vault(true).await?;
             self.restore_outbox(true).await?;
-            self.pull_vault(true).await?;
+            if !offline {
+                self.pull_vault(true).await?;
+            }
             Ok::<(), ClientError>(())
         }
         .await;

@@ -642,3 +642,94 @@ async fn outbox_survives_a_kill_and_the_next_sync_pushes_it() {
     let _ = std::fs::remove_dir_all(&dir);
     mock.stop().await;
 }
+
+/// ADR 0680 step 4: with the server stopped, `load` reaches *locked* from
+/// the stored bootstrap pages (verified again from the pinned Genesis
+/// hash), the status says offline, `unlock` opens the stored commit pages
+/// and outbox, items are readable and a new item goes into the outbox. A
+/// wrong password still fails, and a damaged stored chain fails closed.
+#[tokio::test(flavor = "multi_thread")]
+async fn offline_load_unlock_read_and_edit() {
+    use pr_store::{Store, StoreOp, Table};
+    let mut cfg = Config::default();
+    cfg.listen = "127.0.0.1:0".parse().unwrap();
+    cfg.signer = Some(RealSigner::new());
+    let mock = MockServer::start(cfg).await.unwrap();
+    let token = mock.add_invite(None);
+    let link = invite_link(&mock.base_url(), &mock.server_id(), &token);
+    let dir = std::env::temp_dir().join(format!("pr-real-offline-{}", std::process::id()));
+    let db = dir.join("store.sqlite");
+    let platform = Arc::new(TestPlatform(Default::default()));
+    let http = Arc::new(HyperHttp::new());
+    let open = || Arc::new(pr_store::SqliteStore::open(&db).unwrap());
+    {
+        let c = RealClient::with_storage(http.clone(), open(), platform.clone());
+        c.load().await.unwrap();
+        c.onboarding()
+            .create_account(&link, SecretString::from(PW), device("cli"))
+            .await
+            .unwrap();
+        c.vault()
+            .create(login("Bank", "al", "pw-bank"))
+            .await
+            .unwrap();
+        c.sync().now().await.unwrap();
+    }
+    // One online session stores the bootstrap pages.
+    {
+        let c = RealClient::with_storage(http.clone(), open(), platform.clone());
+        c.load().await.unwrap();
+        assert!(!open().scan(Table::Meta, b"boot/").await.unwrap().is_empty());
+    }
+    mock.stop().await;
+    {
+        let c = RealClient::with_storage(http.clone(), open(), platform.clone());
+        let st = c.load().await.expect("offline load");
+        assert_eq!(st.lock, pr_client::LockState::Locked);
+        assert_eq!(st.connection, pr_client::Connection::Offline);
+        assert!(c
+            .unlock_with_password(SecretString::from("wrong password!"))
+            .await
+            .is_err());
+        let st = c
+            .unlock_with_password(SecretString::from(PW))
+            .await
+            .expect("offline unlock");
+        assert_eq!(st.lock, pr_client::LockState::Unlocked);
+        assert_eq!(st.connection, pr_client::Connection::Offline);
+        assert_eq!(names(&c).await, ["Bank"]);
+        c.vault()
+            .create(login("Forum", "bob", "pw-forum"))
+            .await
+            .unwrap();
+        assert_eq!(c.status().pending_writes, 1);
+        assert_eq!(c.sync().now().await, Err(pr_client::ClientError::Offline));
+    }
+    // The next offline session still has the new item (from the outbox).
+    {
+        let c = RealClient::with_storage(http.clone(), open(), platform.clone());
+        c.load().await.unwrap();
+        c.unlock_with_password(SecretString::from(PW)).await.unwrap();
+        assert_eq!(names(&c).await, ["Bank", "Forum"]);
+    }
+    // A damaged stored chain fails closed.
+    {
+        let store = open();
+        let rows = store.scan(Table::Meta, b"boot/").await.unwrap();
+        let (k, mut v) = rows[0].clone();
+        let n = v.len();
+        v[n / 2] ^= 0x55;
+        store
+            .commit(vec![StoreOp::Put {
+                table: Table::Meta,
+                key: k,
+                value: v,
+            }])
+            .await
+            .unwrap();
+        let c = RealClient::with_storage(http.clone(), open(), platform.clone());
+        assert!(c.load().await.is_err(), "damaged chain accepted");
+        assert_eq!(c.status().lock, pr_client::LockState::NoAccount);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

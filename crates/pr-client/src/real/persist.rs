@@ -41,6 +41,7 @@ pub(super) struct Saved {
 
 const META_ACCOUNT: &[u8] = b"account";
 const META_DEVICE_KEYS: &[u8] = b"device-keys";
+const META_BOOT: &[u8] = b"boot/";
 const VERSION: u8 = 1;
 
 impl Saved {
@@ -307,6 +308,48 @@ impl Storage {
             })
             .collect();
         self.store.commit(ops).await.map_err(internal)
+    }
+
+    /// Replaces the stored bootstrap pages (ADR 0680 step 4): the
+    /// `BootstrapResponse` pages as received, verified again from the pinned
+    /// Genesis hash on every offline `load`.
+    pub async fn save_boot(&self, pages: &[Vec<u8>]) -> ClientResult<()> {
+        let old = self
+            .store
+            .scan(Table::Meta, META_BOOT)
+            .await
+            .map_err(internal)?;
+        let mut ops: Vec<StoreOp> = old
+            .into_iter()
+            .map(|(key, _)| StoreOp::Delete {
+                table: Table::Meta,
+                key,
+            })
+            .collect();
+        for (i, value) in pages.iter().enumerate() {
+            let mut key = META_BOOT.to_vec();
+            key.extend_from_slice(&(i as u32).to_be_bytes());
+            ops.push(StoreOp::Put {
+                table: Table::Meta,
+                key,
+                value: value.clone(),
+            });
+        }
+        self.store.commit(ops).await.map_err(internal)
+    }
+
+    /// The stored bootstrap pages, in order (empty if none).
+    pub async fn load_boot(&self) -> ClientResult<Vec<Vec<u8>>> {
+        let rows = self
+            .store
+            .scan(Table::Meta, META_BOOT)
+            .await
+            .map_err(internal)?;
+        Ok(rows
+            .into_iter()
+            .filter(|(k, _)| k.len() == META_BOOT.len() + 4)
+            .map(|(_, v)| v)
+            .collect())
     }
 
     /// The stored account: metadata, sealed device keys, ASK.
