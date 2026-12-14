@@ -685,6 +685,7 @@ fn doctor_step(step: pr_client::DiagStep) -> (&'static str, &'static str) {
 fn doctor_not_observable(step: pr_client::DiagStep, has_account: bool) -> &'static str {
     use pr_client::DiagStep as S;
     match step {
+        S::Dns => "not visible separately (see connection)",
         S::Tls => "not used (plain http on this computer only)",
         S::PqKex => "not visible to this client",
         S::ServerIdentity => {
