@@ -1,0 +1,125 @@
+# PassReach Alpha: Schnellstart
+
+> **WARNUNG: Alpha ohne Sicherheitsprüfung.** Dieser Stand (Sprint 2026-12-14) wurde
+> ohne Kritikrunden und ohne die volle Testsuite zusammengeführt. Benutze **nur
+> Testdaten**: keine echten Passwörter, keine echten Konten. Das gilt, bis die
+> zurückgestellten Test- und Kritik-Branches durchgelaufen sind. Siehe auch
+> „Was fehlt“ unten.
+
+## Vorbereitung
+
+```sh
+export PATH="/opt/homebrew/opt/rustup/bin:$HOME/.cargo/bin:/opt/homebrew/bin:$PATH"
+export RUSTC_WRAPPER=sccache CARGO_INCREMENTAL=0
+cd ~/projects/passreach
+cargo build --release -p pr-server -p pr-cli   # passreachd und passreach
+```
+
+Release-Builds verwenden: Argon2id läuft mit 256 MiB und ist im Debug-Build sehr langsam.
+
+## 1. Server starten (passreachd)
+
+```sh
+./target/release/passreachd --data ~/passreach-test-data --no-rate-limits --new-invite
+```
+
+- Der Server lauscht auf `http://127.0.0.1:8787`, nur lokal (`--port N` ändert den Port).
+- Er gibt `server_id` und mit `--new-invite` einen Einladungslink aus
+  (`link passreach:invite?...`). Jede Einladung reicht für genau ein Konto.
+- Die Daten liegen in `<data>/passreachd.sqlite3`. Der Schlüssel des Servers liegt
+  dort **unverschlüsselt** (nur durch die Dateirechte 0600 geschützt).
+- `--no-rate-limits`: Ein einzelner CLI-Befehl meldet sich jedes Mal neu an. Mit den
+  Standardlimits (10 Anmeldungen pro Minute) sperrt der Server dich sonst nach ein
+  paar Befehlen aus (`RateLimited`). Das ist nur für den lokalen Testbetrieb gedacht.
+- Strg-C beendet den Server. Niemals `--test-control` mit echten Daten verwenden.
+
+## 2. Konto mit der CLI anlegen
+
+```sh
+P=./target/release/passreach
+$P --data-dir ~/passreach-cli-1 init 'passreach:invite?u=...'   # Link aus Schritt 1
+```
+
+- Prüfe den angezeigten Fingerprint und vergib ein Master-Passwort.
+- Die CLI zeigt das **Notfall-Kit** mit Account Secret Key und **Kit-Link**
+  (`passreach:kit?...`). Bewahre den Kit-Link auf, denn ein zweites Gerät braucht ihn.
+- Die Daten liegen in `--data-dir` (Standard `~/.passreach`). **Alpha-Abweichung:**
+  Der Account Secret Key liegt als Datei in `<data-dir>/slots/` (Rechte 0600),
+  **nicht** im macOS-Schlüsselbund.
+
+Wichtige Befehle (jeder fragt das Master-Passwort ab; `shell` bleibt entsperrt):
+
+```sh
+$P --data-dir ~/passreach-cli-1 add "Beispiel" --url https://example.test --username alice
+$P --data-dir ~/passreach-cli-1 ls
+$P --data-dir ~/passreach-cli-1 get Beispiel --show
+$P --data-dir ~/passreach-cli-1 edit Beispiel --username bob
+$P --data-dir ~/passreach-cli-1 sync
+$P --data-dir ~/passreach-cli-1 shell          # interaktiv, `quit` beendet
+```
+
+Ein zweites CLI-Gerät meldet sich mit `login` an. Gib dabei den **Kit-Link** und das
+Master-Passwort ein:
+
+```sh
+$P --data-dir ~/passreach-cli-2 login --device-name zweites-geraet
+```
+
+`PASSREACH_DEBUG=1` zeigt bei Fehlern die technische Ursache.
+
+## 3. Browser-Erweiterung bauen und laden
+
+```sh
+PR_DEV_HOSTS=1 just ext-build-alpha
+```
+
+Das baut das echte WASM-Paket (`target/wasm-pkg-real`) und die Erweiterung
+„PassReach (alpha)“. `PR_DEV_HOSTS=1` erlaubt `http://127.0.0.1` ohne
+Berechtigungsdialog; getestet wurde nur diese Variante. Ohne die Variable fragt das
+Anmeldeformular nach der Berechtigung für den Server. `just ext-build` (ohne
+`-alpha`) baut weiterhin die Demo mit dem Fake-Client.
+
+- **Chrome/Chromium:** `chrome://extensions` öffnen, Entwicklermodus einschalten,
+  „Entpackte Erweiterung laden“ wählen und `target/extension-chromium` angeben.
+- **Firefox:** `about:debugging#/runtime/this-firefox` öffnen, „Temporäres Add-on
+  laden“ wählen und `apps/extension/dist/manifest.json` angeben.
+
+## 4. In der Erweiterung anmelden
+
+1. Die Einrichtungsseite öffnet sich nach der Installation. Wähle dort
+   **„Ich habe schon ein Konto“**.
+2. Serveradresse `http://127.0.0.1:8787`, dazu den **Kit-Link** (ein bloßer Account
+   Secret Key reicht beim echten Client nicht) und das Master-Passwort.
+3. Das Popup (Strg+Umschalt+L / ⌘⇧L) zeigt Treffer für die aktuelle Seite und alle
+   Einträge. Enter auf einem Treffer füllt das Login-Formular der Seite aus.
+
+## Was funktioniert (im Durchlauf vom 2026-12-14 geprüft)
+
+- passreachd: echte Server-Signaturen (ML-DSA-87 + ECDSA P-384), SQLite-Persistenz und
+  echte Prüfung der Client-Signaturen.
+- CLI: `init` legt das Konto an. Danach `add` (zwei Einträge), `sync`, Anmeldung eines
+  zweiten CLI-Geräts mit Kit-Link und Passwort (beide Einträge sichtbar),
+  Bearbeiten auf einem Gerät, `sync` auf beiden, die Änderung kommt auf dem anderen an.
+- Erweiterung (Chromium, Playwright): Anmeldung über das Formular, die Einträge aus
+  der CLI erscheinen, das Popup zeigt den Treffer auf der T-03-Testseite
+  `community.forum.test/login.html`, Enter füllt Benutzername und Passwort aus.
+
+## Was fehlt oder eingeschränkt ist
+
+- **Keine Sicherheitsprüfung, kein `just ci`, kein Fuzzing, keine Coverage.**
+- Die Vault-Daten werden im Client nicht lokal gespeichert: Entsperren braucht den
+  Server. Änderungen, die beim Beenden nicht synchronisiert sind, gehen verloren (die
+  CLI synchronisiert nach `add`/`edit`/`rm` automatisch).
+- Die Erweiterung hält das Konto nur im Speicher. Nach einem Browser-Neustart oder
+  einem Neuladen der Erweiterung musst du dich neu anmelden.
+- Der Client prüft die Antwortsignaturen des Servers noch nicht, nur die `server_id`.
+- Nur HTTP auf localhost, kein TLS. WASM: Argon2id läuft im Haupt-Modul
+  (`dev-inproc-kdf`, Abweichung von ADR 0544).
+- Das Master-Passwort wird nicht NFKC-normalisiert (Nicht-ASCII-Passwörter meiden).
+- Nicht vorhanden: PIN/Passkey-Entsperren, Geräte-Pairing, TOTP, Anhänge, Teilen,
+  Import/Export, Schlüsselrotation, Speichern neuer Logins aus der Seite, Ausfüllen in
+  iframes und Shadow DOM.
+- Ausfüllen auf dem echten Client: Ein „Treffer“ zählt nur für eine https-Seite auf
+  dem Standardport, deren Host genau dem Host des Eintrags entspricht. Alles andere
+  verlangt eine Bestätigung.
+- Firefox mit dem echten Client wurde in diesem Durchlauf nicht erneut geprüft.
