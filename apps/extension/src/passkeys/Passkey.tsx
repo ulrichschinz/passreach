@@ -14,7 +14,7 @@ import { l10n } from "../app/boot";
 import { LockScreen } from "../app/LockScreen";
 import { failureText, useAppState } from "../app/state";
 import { useAppText } from "../app/texts";
-import { request } from "../shared/channel";
+import { RequestFailed, request } from "../shared/channel";
 import type { PasskeyPending } from "../shared/protocol";
 import { Button, InputField } from "../ui";
 import "./passkey.css";
@@ -32,6 +32,8 @@ export function Passkey() {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
+  /** The item asks for the master password ("ask again"), learned from the client's answer. */
+  const [reprompt, setReprompt] = useState(false);
   const lock = state?.status.lock;
 
   useEffect(() => {
@@ -58,6 +60,7 @@ export function Passkey() {
       await request("passkey.decide", { id: ceremonyId, choice, credentialId: choice === "passreach" ? chosen : null, itemId: choice === "passreach" && pending?.op === "create" ? target : null, password: choice === "passreach" && needsPassword ? password : null });
       window.close();
     } catch (e) {
+      if (e instanceof RequestFailed && e.failure.code === "RepromptRequired") setReprompt(true);
       setError(failureText(l10n, e));
       setBusy(false);
     }
@@ -94,7 +97,7 @@ export function Passkey() {
   }
   if (pending === undefined) return null;
   const create = pending.op === "create";
-  const needsPassword = pending.uv === "required";
+  const needsPassword = pending.uv === "required" || reprompt;
   const already = create && pending.candidates.length > 0;
   const canUse = create ? !already : chosen !== null;
   return (
