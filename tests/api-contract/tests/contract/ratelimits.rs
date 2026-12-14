@@ -390,3 +390,108 @@ async fn closed_failures_above_the_budget_do_not_fill_the_failure_bucket() {
     env.advance_clock(30).await;
     bad.get("/v1/account").await.err("Unauthorized");
 }
+
+/// `PUT /v1/pairing/{id}/confirm` is rate-limited like `hello` (api.md
+/// §1.6, §2.3): the per-source limit, checked before the mailbox lookup, so
+/// an unknown mailbox over the limit is `429`, not `404`.
+#[tokio::test]
+async fn confirm_is_limited_per_source_before_the_mailbox_lookup() {
+    let env = Env::start().await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs);
+    let s = crate::sample::Sample::create(&env).await;
+    s.client
+        .post("/v1/pairing", &vb("PairingCreateRequest", "basic"))
+        .await
+        .ok_empty();
+    let pid = hexs(&crate::sample::id16(
+        crate::sample::vv("PairingCreateRequest", "basic")
+            .get(1)
+            .unwrap(),
+    ));
+    env.control_raw("/mock/rate-limits?on=1&source=2&xff=1")
+        .await;
+    env.freeze_clock().await;
+    let c = env.client();
+    let known = format!("/v1/pairing/{pid}/confirm");
+    let unknown = format!("/v1/pairing/{}/confirm", hexs(&Ids::new().id()));
+    let body = vb("PairingConfirm", "accept");
+    // The endpoint is reached: no hello in the mailbox yet.
+    for _ in 0..2 {
+        assert_eq!(
+            status(&c, Method::PUT, &known, Some(&body), "10.0.0.7").await,
+            400
+        );
+    }
+    let r = c
+        .send(Method::PUT, &unknown, Some(&body), &from("10.0.0.7"))
+        .await
+        .unwrap();
+    r.err("RateLimited");
+    assert_eq!(retry_after(&r), 60);
+    assert_eq!(
+        status(&c, Method::PUT, &unknown, Some(&body), "10.0.0.8").await,
+        404,
+        "another source has its own count"
+    );
+}
+
+/// The lock-out level of a pair returns to zero 15 minutes after the last
+/// request that was over the limit **or fell into a lock-out** (api.md
+/// §1.6, SCR-08): a request during a lock-out does not lengthen the running
+/// lock-out, but it delays the reset of the level. Three sources lock the
+/// same device out at t = 0 (level 1, 60 s); sources "a" and "c" send once
+/// more during the lock-out (t = 30). At t = 920 the level of "b" is back
+/// at zero (next lock-out 60 s), the level of "a" is not (120 s); at
+/// t = 930, 15 minutes after its last request, "c" is back at zero too.
+#[tokio::test]
+async fn requests_during_a_lockout_delay_the_level_reset() {
+    let env = Env::start().await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs);
+    let (acc, _client) = Account::create(&env).await;
+    env.control_raw("/mock/rate-limits?on=1&pair=3&lockout=900&xff=1")
+        .await;
+    env.freeze_clock().await;
+    let c = env.client();
+    let me = pr_mock_server::cbor::encode(&Value::map([(1, b(&acc.device))]));
+    // Fills the window of `src` and returns the Retry-After of the excess.
+    let overrun = async |src: &str| -> u64 {
+        for _ in 0..3 {
+            assert_eq!(
+                status(&c, Method::POST, "/v1/auth/challenge", Some(&me), src).await,
+                200,
+                "{src}: within the limit"
+            );
+        }
+        let r = c
+            .send(Method::POST, "/v1/auth/challenge", Some(&me), &from(src))
+            .await
+            .unwrap();
+        r.err("RateLimited");
+        retry_after(&r)
+    };
+    for src in ["a", "b", "c"] {
+        assert_eq!(overrun(src).await, 60, "{src}: first lock-out");
+    }
+    env.advance_clock(30).await;
+    for src in ["a", "c"] {
+        let r = c
+            .send(Method::POST, "/v1/auth/challenge", Some(&me), &from(src))
+            .await
+            .unwrap();
+        r.err("RateLimited");
+        assert_eq!(
+            retry_after(&r),
+            30,
+            "{src}: the running lock-out is not lengthened"
+        );
+    }
+    env.advance_clock(890).await; // t = 920
+    assert_eq!(overrun("b").await, 60, "b: level back at zero after 900 s");
+    assert_eq!(
+        overrun("a").await,
+        120,
+        "a: the request at t = 30 moved the reset to t = 930"
+    );
+    env.advance_clock(10).await; // t = 930
+    assert_eq!(overrun("c").await, 60, "c: level back at zero at t = 930");
+}

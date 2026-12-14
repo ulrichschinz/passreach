@@ -469,6 +469,7 @@ fn router(app: App) -> Router {
         .route("/v1/accounts", post(create_account))
         .route("/v1/pairing", post(pairing_create))
         .route("/v1/pairing/{id}/hello", put(pairing_hello))
+        .route("/v1/pairing/{id}/confirm", put(pairing_confirm))
         .route("/v1/pairing/{id}", get(pairing_get))
         .route("/v1/pairing/{id}/payload", put(pairing_payload))
         .route("/v1/account/bootstrap", get(bootstrap))
@@ -812,6 +813,9 @@ async fn pipeline(State(app): State<App>, req: Request, next: Next) -> Response 
     if let Err(e) = check_target(endpoint, &path, parts.uri.query()) {
         return early(e);
     }
+    if let Some(e) = host_error(&parts.headers) {
+        return early(e);
+    }
     if let Some(e) = content_type_error(endpoint, &parts.headers, read.len) {
         return early(e);
     }
@@ -898,6 +902,25 @@ async fn pipeline(State(app): State<App>, req: Request, next: Next) -> Response 
         return maybe_abort(&app, resp, rbytes, true);
     }
     sign_with(status, &body_bytes, resp, rbytes)
+}
+
+/// The target-host rule of api.md §1.1 for HTTP/1.x (SCR-08, ADR 0127): a
+/// request under `/v1/` carries exactly one `Host` field; none or several is
+/// `400 BadRequest` at §1.7 step 3. An absolute-form target's authority
+/// replaces the field's value (RFC 9112 §3.2.2) but not the field itself.
+/// The mock speaks only HTTP/1.x (hyper's HTTP/1 server); it applies the rule
+/// to HTTP/1.0 too, so that no request under `/v1/` names no host (ADR 0503,
+/// amendment of 2026-12-14). The HTTP/2 half (`:authority`) is the server's.
+fn host_error(headers: &HeaderMap) -> Option<ApiError> {
+    match headers.get_all(http::header::HOST).iter().count() {
+        1 => None,
+        0 => Some(ApiError::bad(
+            "a request under /v1/ needs a Host header field",
+        )),
+        _ => Some(ApiError::bad(
+            "more than one Host header field (RFC 9112 §3.2)",
+        )),
+    }
 }
 
 /// Checks the request body kind and `Content-Type` (api.md §1.1, SCR-03
@@ -1372,6 +1395,17 @@ async fn pairing_hello(
 ) -> Response {
     let id = try_resp!(parse_id(&id));
     app.run_body(&ri, "PairingHello", |d, v, c| d.pairing_hello(&id, v, c))
+}
+
+async fn pairing_confirm(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    axum::Extension(ri): Ri,
+) -> Response {
+    let id = try_resp!(parse_id(&id));
+    app.run_body(&ri, "PairingConfirm", |d, v, c| {
+        d.pairing_confirm(&id, v, c)
+    })
 }
 
 async fn pairing_get(
@@ -1999,7 +2033,7 @@ async fn admin_prune(State(app): State<App>, axum::Extension(ri): Ri) -> Respons
 /// (`just contract <url>`). Every parameter is optional; `reset` returns to
 /// the start configuration.
 async fn admin_config(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
-    const KEYS: [&str; 9] = [
+    const KEYS: [&str; 10] = [
         "item_plaintext",
         "commit_records",
         "commit_bytes",
@@ -2008,11 +2042,12 @@ async fn admin_config(State(app): State<App>, axum::Extension(ri): Ri) -> Respon
         "chunk",
         "chain_entries",
         "page",
+        "vault_items",
         "ping_ms",
     ];
     let q = try_resp!(query(&ri, &KEYS));
     let mut limits = lock(&app.domain).limits().clone();
-    let fields: [(&str, &mut u64); 8] = [
+    let fields: [(&str, &mut u64); 9] = [
         ("item_plaintext", &mut limits.item_plaintext),
         ("commit_records", &mut limits.commit_records),
         ("commit_bytes", &mut limits.commit_bytes),
@@ -2021,6 +2056,7 @@ async fn admin_config(State(app): State<App>, axum::Extension(ri): Ri) -> Respon
         ("chunk", &mut limits.chunk),
         ("chain_entries", &mut limits.chain_entries),
         ("page", &mut limits.page),
+        ("vault_items", &mut limits.vault_items),
     ];
     for (key, field) in fields {
         if let Some(v) = try_resp!(q_uint(&q, key)) {

@@ -29,10 +29,6 @@ pub fn id16(v: &Value) -> Id {
 /// Ids and entries of the sample account.
 pub struct Sample {
     pub aid: Id,
-    #[allow(
-        dead_code,
-        reason = "part of the sample identity, kept for later tests"
-    )]
     pub did: Id,
     pub did2: Id,
     pub vid: Id,

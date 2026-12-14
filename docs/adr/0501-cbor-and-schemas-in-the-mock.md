@@ -34,3 +34,11 @@ All 112 encoding and schema invalid vectors of the 19 request structures are
 rejected by the mock (contract test `vectors::…`). Two transcriptions of the
 CDDL now exist (validator, mock) until C-02 — a CDDL change must touch both;
 the vector test catches drift in the request direction only.
+
+## Amendment 2026-12-14 — SCR-08
+`PairingConfirm` is transcribed; `PairingStatusResponse` key 3 is optional
+(absent, never `null`); `DeviceGrant`, `StoredGrant` and the grants of
+`RekeyRequest` use `sealed-rekey-grant` (ct 116 … 120). The replay now covers
+the 120 encoding and schema invalid vectors of 20 request structures, and
+`vectors::schemas_agree_with_the_scr08_vectors` checks the response direction
+for the structures SCR-08 changed (valid vectors match, `cddl` ones do not).

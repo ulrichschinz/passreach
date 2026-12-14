@@ -100,3 +100,9 @@ New switches and control parameters:
   `trusted_proxy` so that one test can act from several sources. Above the
   budget the mock closes the connection of a failing Token or Enroll request
   without an answer.
+
+## Amendment 2026-12-14 — SCR-08
+`config?…&vault_items=` sets the item limit per vault (api.md §1.5, default
+100 000). It is not a `ServerLimits` key, so `GET /v1/server` does not show
+it; the contract harness passes it with the other limits of a test's
+`Config` (ADR 0503, SCR-08 amendment item 4).

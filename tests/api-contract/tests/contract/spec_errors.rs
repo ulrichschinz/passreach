@@ -373,3 +373,132 @@ async fn blob_id_of_another_upload_is_a_bad_request() {
         .await
         .err("Forbidden");
 }
+
+/// A vault holds at most 100 000 items, tombstones included (api.md §1.5,
+/// §1.7; protocol.md §2.4; SCR-08). The default is not advertised; the mock
+/// lowers it through `/mock/config?vault_items=` so that the boundary is
+/// cheap to reach. A commit after which the state would hold more entries
+/// is `413 TooLarge`, checked after `state_root` and before the quota;
+/// replacing an item by a tombstone keeps its entry, a purge frees it.
+#[tokio::test]
+async fn vault_item_limit_counts_tombstones_and_frees_on_purge() {
+    let config = Config {
+        limits: Limits {
+            vault_items: 3,
+            ..Limits::default()
+        },
+        ..Config::default()
+    };
+    let env = Env::start_with(config).await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs, Cap::Config);
+    let (mut acc, client) = Account::create(&env).await;
+    let vid = acc.personal.id;
+    let path = commits_path(&vid);
+    let mut ids = Ids::new();
+    let new_items = |ids: &mut Ids, n: usize, tag: u8| -> Vec<Value> {
+        (0..n)
+            .map(|_| record(&vid, &ids.id(), 1, None, 0, tag))
+            .collect()
+    };
+    acc.personal.push_new_items(&client, 2, 1).await;
+    // 2 + 2 > 3: TooLarge, nothing changes.
+    let recs = new_items(&mut ids, 2, 2);
+    let c = acc.personal.next(&recs, &[]);
+    client
+        .post_v(&path, &VaultModel::push_body(&c, &recs))
+        .await
+        .err("TooLarge");
+    // The order: a wrong state_root is reported first …
+    let mut wrong = acc.personal.clone();
+    wrong.state.insert([0x99; 16], (1, [0x99; 32]));
+    let c = wrong.next(&recs, &[]);
+    client
+        .post_v(&path, &VaultModel::push_body(&c, &recs))
+        .await
+        .err("StateRootMismatch");
+    // … and the item limit before the quota.
+    env.quota(&acc.id, 0).await;
+    let c = acc.personal.next(&recs, &[]);
+    client
+        .post_v(&path, &VaultModel::push_body(&c, &recs))
+        .await
+        .err("TooLarge");
+    env.quota(&acc.id, 1 << 30).await;
+    // Exactly at the limit: accepted.
+    acc.personal.push_new_items(&client, 1, 3).await;
+    assert_eq!(acc.personal.state.len(), 3);
+    // A tombstone keeps the item's entry: accepted, still 3.
+    let item = *acc.personal.state.keys().next().unwrap();
+    let rev = acc.personal.state[&item].0;
+    let tomb = record(&vid, &item, rev + 1, Some(rev), 1, 4);
+    let c = acc.personal.next(std::slice::from_ref(&tomb), &[]);
+    client
+        .post_v(
+            &path,
+            &VaultModel::push_body(&c, std::slice::from_ref(&tomb)),
+        )
+        .await
+        .ok("CommitPushResponse");
+    acc.personal.apply(c, vec![tomb]);
+    let recs = new_items(&mut ids, 1, 5);
+    let c = acc.personal.next(&recs, &[]);
+    client
+        .post_v(&path, &VaultModel::push_body(&c, &recs))
+        .await
+        .err("TooLarge");
+    // A purge frees the entry: then one new item fits again.
+    let c = acc.personal.next(&[], &[item]);
+    client
+        .post_v(&path, &VaultModel::push_body(&c, &[]))
+        .await
+        .ok("CommitPushResponse");
+    acc.personal.apply(c, vec![]);
+    acc.personal.push_new_items(&client, 1, 6).await;
+    assert_eq!(acc.personal.state.len(), 3);
+}
+
+/// The item limit also bounds a vault genesis: on `POST /v1/vaults` and in
+/// account creation (api.md §1.7: "a commit (also a vault genesis)").
+#[tokio::test]
+async fn vault_item_limit_bounds_vault_genesis_commits() {
+    let config = Config {
+        limits: Limits {
+            vault_items: 2,
+            ..Limits::default()
+        },
+        ..Config::default()
+    };
+    let env = Env::start_with(config).await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs, Cap::Config);
+    let (acc, client) = Account::create(&env).await;
+    let mut ids = Ids::new();
+    let genesis = |ids: &mut Ids, n: usize| {
+        let vid = ids.id();
+        let recs = (0..n)
+            .map(|_| record(&vid, &ids.id(), 1, None, 0, 1))
+            .collect();
+        VaultModel::genesis(vid, acc.id, acc.device, recs)
+    };
+    let v = genesis(&mut ids, 3);
+    client
+        .post_v("/v1/vaults", &create_vault_request(&v))
+        .await
+        .err("TooLarge");
+    let v = genesis(&mut ids, 2);
+    client
+        .post_v("/v1/vaults", &create_vault_request(&v))
+        .await
+        .ok_empty();
+    // Account creation with an account vault genesis of three items.
+    let mut other = Account::build();
+    let avid = other.account_vault.id;
+    let recs = (0..3)
+        .map(|_| record(&avid, &ids.id(), 1, None, 0, 1))
+        .collect();
+    other.account_vault = VaultModel::genesis(avid, other.id, other.device, recs);
+    let invite = env.invite(None).await;
+    env.client()
+        .post_v("/v1/accounts", &other.create_request(&invite))
+        .await
+        .err("TooLarge");
+}

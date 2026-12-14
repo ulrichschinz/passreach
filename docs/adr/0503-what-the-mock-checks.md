@@ -344,3 +344,62 @@ Questions 10, 15, 21 and 23 and R5 to R9 above, and the `Host` rule for
 `/v1/*`, are decided in ADR 0127 (`docs/scr/SCR-08-spec-job-2.md` §6). The mock
 already follows them except the `Host` rule on `/v1/*` and the new pairing
 endpoint (SCR-08 work list).
+
+## Amendment 2026-12-14 — SCR-08 work for F-05
+The F-05 row of `docs/scr/SCR-08-spec-job-2.md` ("Work for the owning
+packages") is done. Open points were decided by security > data
+preservation > simple use > simple code > features:
+1. **`PUT /v1/pairing/{id}/confirm`** (ADR 0124). Checks in the order of
+   api.md §2.3: per-source limit (Open class, like `hello`), mailbox
+   (`NotFound`, `Expired`), a stored hello (`BadRequest`), then once only
+   (identical repeat `200 {}`, any other decision `AlreadySet`). The mock does
+   not check the MAC (it never sees `ps`) and does not make the hand-over
+   wait for a decision, nor refuse a decision once a hand-over is stored but
+   not yet fetched: api.md gives the server no such rule, the existing device
+   enforces the order, and an extra server rule would only make the mock
+   stricter than `passreachd` may be (simple code, no security loss).
+   `GET` serves the decision as key 3 until the hand-over is fetched.
+2. **Target host on `/v1/*`** (ADR 0127, HTTP/1.1 half). Exactly one `Host`
+   field, otherwise a signed `400 BadRequest`. Its place inside §1.7 step 3
+   follows the order the step lists: after path, method and query (a path
+   that names no endpoint stays `404`), before `Content-Type`, the
+   authentication of step 4 and the configured body limit. Both answers are
+   signed refusals, so the order inside the step carries no security weight;
+   the listed order is the simplest to state and test. An absolute-form
+   target still needs the field (RFC 9112 §3.2.2). The value is not compared
+   with a configured name: api.md counts fields only and the mock has no
+   name. **HTTP/1.0** is held to the same rule (security: no request under
+   `/v1/` names no host; no conforming client sends HTTP/1.0, so it costs
+   nothing); api.md names only HTTP/1.1 and HTTP/2 (see open question below).
+   `/mock/*` keeps its own guard (ADR 0504).
+3. **`sealed-rekey-grant`** (protocol.md §2.4). `DeviceGrant`, `StoredGrant`
+   and the grants of `RekeyRequest` carry ct 116 … 120 bytes, not the generic
+   `SealedTo` bound. Outside it is `400 BadRequest`, not `413`: a per-use
+   bound, not one tied to `ServerLimits` (the vectors mark it `cddl`).
+4. **Item limit** (api.md §1.5, §1.7). A commit or vault genesis after which
+   the vault state holds more than 100 000 entries is `413 TooLarge`. Entries
+   are those of the state after the commit: a tombstone keeps its item's
+   entry, a purge removes it. In a push the check sits after `state_root`
+   and before the quota, as api.md says; for a vault genesis (account
+   creation and `POST /v1/vaults`) it is part of the genesis checks right
+   after `state_root`, so on `POST /v1/vaults` it comes before the author
+   checks and the 1025th-vault check (api.md fixes only "after `state_root`,
+   before the quota"; one shared check is the simplest code). The limit is
+   not a `ServerLimits` key and is never advertised; `Limits::vault_items`
+   (and `/mock/config?vault_items=`, ADR 0504) lowers it for tests, because
+   reaching 100 000 through the API takes 200 full commits. A unit test pins
+   the default as a literal.
+5. **Lock-out level reset** (api.md §1.6, SCR-08 critique m7). Unchanged
+   behaviour; now held by `ratelimits::requests_during_a_lockout_delay_the_level_reset`.
+
+Contract tests: `pairing::confirm_*`, `pairing::rejection_is_served_*`,
+`ratelimits::confirm_is_limited_per_source_before_the_mailbox_lookup`,
+`host::*`, `rekey_restore::rekey_grants_carry_the_rekey_grant_bound`,
+`vectors::schemas_agree_with_the_scr08_vectors`,
+`spec_errors::vault_item_limit_*`, and `PairingConfirm` in the `REQUESTS`
+table of `vectors.rs`.
+
+Open question for the spec owner (not decided here): api.md §1.1 states the
+host rule for HTTP/1.1 and HTTP/2 only; whether a server must refuse or may
+serve HTTP/1.0 requests at all is not stated. The mock holds HTTP/1.0 to the
+HTTP/1.1 rule.

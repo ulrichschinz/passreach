@@ -60,5 +60,9 @@ hour) is limited in any case.
   rejected (ADR 0503).
 - Persistence, standby role, TLS.
 
-The mock follows `spec/api.md` as settled by SCR-03. ADR 0503 lists the
-questions the mock raised, what SCR-03 decided, and what is still open.
+The mock follows `spec/api.md` as settled by SCR-03 and SCR-08 (the
+pairing decision `PUT /v1/pairing/{id}/confirm`, exactly one `Host` field on
+`/v1/*`, the `sealed-rekey-grant` bound, 100 000 items per vault; the item
+limit can be lowered with `/mock/config?vault_items=`). ADR 0503 lists the
+questions the mock raised, what SCR-03 and SCR-08 decided, and what is still
+open.

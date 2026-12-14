@@ -32,6 +32,8 @@ mod events;
 #[cfg(test)]
 mod faults;
 #[cfg(test)]
+mod host;
+#[cfg(test)]
 mod pairing;
 #[cfg(test)]
 mod ratelimits;

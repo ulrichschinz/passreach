@@ -235,6 +235,48 @@ async fn rekey_errors_change_nothing() {
         .err("BadRequest");
 }
 
+/// The grants of a `RekeyRequest` carry `sealed-rekey-grant`: a sealed
+/// `RekeyGrant` of 116 … 120 bytes (protocol.md §2.4, SCR-07 item 3), not
+/// the generic `SealedTo` bound. Outside it the body fails its schema:
+/// `400 BadRequest`, and nothing is appended; 116 bytes (the lower bound) are
+/// accepted and served back unchanged as the remaining device's grant.
+#[tokio::test]
+async fn rekey_grants_carry_the_rekey_grant_bound() {
+    let env = Env::start().await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs);
+    let (mut acc, client) = Account::create(&env).await;
+    let me = acc.device;
+    let d2 = acc.add_device(&client).await;
+    let c2 = env.client().with_token(&login(&env, &d2).await);
+    let mut remaining = vec![me, d2];
+    remaining.sort();
+    let (req, _, _) = rekey_request(&acc, &remaining, Ids::new().key());
+    let with_sealed = |len: usize| {
+        let mut r = req.clone();
+        let grant = Value::Array(vec![b(&filler(1665, b"kem")), b(&filler(len, b"grant"))]);
+        if let Value::Map(e) = &mut r
+            && let Value::Array(grants) = &mut e[5].1
+            && let Value::Map(g) = &mut grants[0]
+        {
+            g[1].1 = grant.clone();
+        }
+        (r, grant)
+    };
+    let before = head_seq(&client).await;
+    for len in [0, 15, 115, 121, 4096] {
+        let (r, _) = with_sealed(len);
+        client
+            .put_v("/v1/account/rekey", &r)
+            .await
+            .err("BadRequest");
+    }
+    assert_eq!(head_seq(&client).await, before, "nothing appended");
+    let (r, grant) = with_sealed(116);
+    client.put_v("/v1/account/rekey", &r).await.ok_empty();
+    let g = c2.get("/v1/account/grants").await.ok("GrantsResponse");
+    assert_eq!(g.get(1).and_then(|s| s.get(2)), Some(&grant));
+}
+
 #[tokio::test]
 async fn rekey_vectors() {
     let env = Env::start().await;

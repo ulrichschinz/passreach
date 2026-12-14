@@ -406,3 +406,176 @@ async fn pairing_limit_counts_malformed_calls_and_precedes_the_body() {
         .await
         .err("RateLimited");
 }
+
+/// `PUT /v1/pairing/{id}/confirm` (api.md §2.3, ADR 0124, SCR-08): the new
+/// device's decision. Before a hello it is `BadRequest`; once stored it is
+/// key 3 of `PairingStatusResponse`; a byte-identical repeat is `200 {}`,
+/// another decision `AlreadySet`; it stays in the status until the
+/// hand-over is fetched, and then the mailbox is gone.
+#[tokio::test]
+async fn confirm_is_stored_once_and_served_as_key_3() {
+    let env = Env::start().await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs);
+    let s = Sample::create(&env).await;
+    let pid = pairing_id();
+    s.client
+        .post("/v1/pairing", &vb("PairingCreateRequest", "basic"))
+        .await
+        .ok_empty();
+    let anon = env.client();
+    let status = format!("/v1/pairing/{pid}");
+    let confirm = format!("/v1/pairing/{pid}/confirm");
+    // A decision answers a hello: none stored yet.
+    anon.put(&confirm, &vb("PairingConfirm", "accept"))
+        .await
+        .err("BadRequest");
+    let r = anon.get(&status).await;
+    assert_eq!(
+        r.body,
+        vb("PairingStatusResponse", "empty"),
+        "nothing stored"
+    );
+    anon.put(
+        &format!("/v1/pairing/{pid}/hello"),
+        &vb("PairingHello", "basic"),
+    )
+    .await
+    .ok_empty();
+    // Key 3 is absent until the new device has decided.
+    let r = anon.get(&status).await;
+    r.ok("PairingStatusResponse");
+    assert_eq!(r.body, vb("PairingStatusResponse", "hello"));
+    anon.put(&confirm, &vb("PairingConfirm", "accept"))
+        .await
+        .ok_empty();
+    let r = anon.get(&status).await;
+    r.ok("PairingStatusResponse");
+    assert_eq!(r.body, vb("PairingStatusResponse", "confirmed"));
+    // Identical repeat: 200 {}; another decision: AlreadySet, nothing changes.
+    anon.put(&confirm, &vb("PairingConfirm", "accept"))
+        .await
+        .ok_empty();
+    anon.put(&confirm, &vb("PairingConfirm", "reject"))
+        .await
+        .err("AlreadySet");
+    let mut other_mac = vv("PairingConfirm", "accept");
+    if let Value::Map(m) = &mut other_mac {
+        m[1].1 = b(&[0x33; 64]);
+    }
+    anon.put_v(&confirm, &other_mac).await.err("AlreadySet");
+    let r = anon.get(&status).await;
+    assert_eq!(r.body, vb("PairingStatusResponse", "confirmed"));
+    // The hand-over joins the decision; fetching it deletes the mailbox.
+    s.client
+        .put(
+            &format!("/v1/pairing/{pid}/payload"),
+            &vb("PairingHandover", "basic"),
+        )
+        .await
+        .ok_empty();
+    let r = anon.get(&status).await;
+    r.ok("PairingStatusResponse");
+    assert_eq!(r.body, vb("PairingStatusResponse", "complete-confirmed"));
+    anon.get(&status).await.err("NotFound");
+    anon.put(&confirm, &vb("PairingConfirm", "accept"))
+        .await
+        .err("NotFound");
+}
+
+/// A rejection is stored and served like an acceptance (the `rejected`
+/// vector). The server does not make the hand-over wait for a decision
+/// (api.md §2.3, ADR 0124): the existing device enforces the order, so a
+/// hand-over is accepted without a decision and after a rejection alike.
+#[tokio::test]
+async fn rejection_is_served_and_the_server_does_not_order_the_handover() {
+    let env = Env::start().await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs);
+    let s = Sample::create(&env).await;
+    let pid = pairing_id();
+    s.client
+        .post("/v1/pairing", &vb("PairingCreateRequest", "basic"))
+        .await
+        .ok_empty();
+    let anon = env.client();
+    let status = format!("/v1/pairing/{pid}");
+    let confirm = format!("/v1/pairing/{pid}/confirm");
+    anon.put(
+        &format!("/v1/pairing/{pid}/hello"),
+        &vb("PairingHello", "basic"),
+    )
+    .await
+    .ok_empty();
+    anon.put(&confirm, &vb("PairingConfirm", "reject"))
+        .await
+        .ok_empty();
+    anon.put(&confirm, &vb("PairingConfirm", "accept"))
+        .await
+        .err("AlreadySet");
+    let r = anon.get(&status).await;
+    r.ok("PairingStatusResponse");
+    assert_eq!(r.body, vb("PairingStatusResponse", "rejected"));
+    s.client
+        .put(
+            &format!("/v1/pairing/{pid}/payload"),
+            &vb("PairingHandover", "basic"),
+        )
+        .await
+        .ok_empty();
+    // The decision stays in the status next to the hand-over.
+    let r = anon.get(&status).await;
+    let v = r.ok("PairingStatusResponse");
+    assert_eq!(v.get(3), Some(&vv("PairingConfirm", "reject")));
+    assert_eq!(v.get(2), Some(&vv("PairingHandover", "basic")));
+}
+
+/// `confirm` on an unknown mailbox is `NotFound`, on an expired one
+/// `Expired` (before the hello check: an expired mailbox without a hello is
+/// `Expired`, not `BadRequest`); the body is checked before the mailbox
+/// (api.md §1.7 step 5 before step 8). It takes no token: one sent anyway
+/// is ignored (§1.7 step 4).
+#[tokio::test]
+async fn confirm_on_unknown_or_expired_mailboxes() {
+    let env = Env::start().await;
+    require!(env, Cap::Control, Cap::PlaceholderSigs);
+    let s = Sample::create(&env).await;
+    let anon = env.client();
+    let unknown = hexs(&Ids::new().id());
+    anon.put(
+        &format!("/v1/pairing/{unknown}/confirm"),
+        &vb("PairingConfirm", "accept"),
+    )
+    .await
+    .err("NotFound");
+    anon.put(
+        &format!("/v1/pairing/{unknown}/confirm"),
+        &vb("PairingConfirm", "no-mac"),
+    )
+    .await
+    .err("BadRequest");
+    let pid = pairing_id();
+    s.client
+        .post("/v1/pairing", &vb("PairingCreateRequest", "basic"))
+        .await
+        .ok_empty();
+    let confirm = format!("/v1/pairing/{pid}/confirm");
+    env.advance_clock(601).await;
+    anon.put(&confirm, &vb("PairingConfirm", "accept"))
+        .await
+        .err("Expired");
+    // A fresh mailbox: a session token on the request changes nothing.
+    let s2 = env.client().with_token(&login(&env, &s.did).await);
+    s2.post("/v1/pairing", &vb("PairingCreateRequest", "basic"))
+        .await
+        .ok_empty();
+    anon.put(
+        &format!("/v1/pairing/{pid}/hello"),
+        &vb("PairingHello", "basic"),
+    )
+    .await
+    .ok_empty();
+    s2.put(&confirm, &vb("PairingConfirm", "accept"))
+        .await
+        .ok_empty();
+    let r = anon.get(&format!("/v1/pairing/{pid}")).await;
+    assert_eq!(r.body, vb("PairingStatusResponse", "confirmed"));
+}

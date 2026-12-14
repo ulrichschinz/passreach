@@ -21,6 +21,7 @@ fn endpoint(structure: &str, acc: &Account) -> (Method, String) {
         "PairingCreateRequest" => (Method::POST, "/v1/pairing".into()),
         "PairingHello" => (Method::PUT, format!("/v1/pairing/{x}/hello")),
         "PairingHandover" => (Method::PUT, format!("/v1/pairing/{x}/payload")),
+        "PairingConfirm" => (Method::PUT, format!("/v1/pairing/{x}/confirm")),
         "AuthChallengeRequest" => (Method::POST, "/v1/auth/challenge".into()),
         "AuthDeviceRequest" => (Method::POST, "/v1/auth/device".into()),
         "AuthEmergencyKitRequest" => (Method::POST, "/v1/auth/emergency-kit".into()),
@@ -45,6 +46,7 @@ const REQUESTS: &[&str] = &[
     "PairingCreateRequest",
     "PairingHello",
     "PairingHandover",
+    "PairingConfirm",
     "AuthChallengeRequest",
     "AuthDeviceRequest",
     "AuthEmergencyKitRequest",
@@ -159,4 +161,40 @@ async fn rule_stage_request_vectors_are_bad_requests() {
         failures.len(),
         failures.join("\n")
     );
+}
+
+/// The closed schemas of the mock (and of these tests' response checks)
+/// agree with the vectors of the structures whose bounds SCR-08 changed:
+/// every valid vector matches, every `cddl` vector does not. Among them the
+/// per-use bound `sealed-rekey-grant` (ct 116 … 120 bytes) of `DeviceGrant`,
+/// `StoredGrant` and the grants of `RekeyRequest` (protocol.md §2.4), and
+/// the optional key 3 of `PairingStatusResponse`.
+#[test]
+fn schemas_agree_with_the_scr08_vectors() {
+    use pr_mock_server::{cbor, schema};
+    let mut failures = Vec::new();
+    for structure in [
+        "DeviceGrant",
+        "StoredGrant",
+        "GrantsResponse",
+        "RekeyRequest",
+        "PairingConfirm",
+        "PairingStatusResponse",
+    ] {
+        let ty = schema::by_name(structure).unwrap();
+        for v in vectors::all(structure).unwrap() {
+            let checked = cbor::decode(&v.cbor).map(|value| schema::check(&ty, &value));
+            let ok = match (v.valid, v.fails.as_deref(), &checked) {
+                (true, _, Ok(Ok(()))) => true,
+                (false, Some("cddl"), Ok(Err(_))) => true,
+                (false, Some("encoding"), Err(_)) => true,
+                (false, Some(f), Ok(Ok(()))) if f.starts_with("rule") => true,
+                _ => false,
+            };
+            if !ok {
+                failures.push(format!("{structure}/{}: {checked:?}", v.id));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

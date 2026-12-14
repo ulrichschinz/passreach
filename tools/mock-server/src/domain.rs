@@ -36,6 +36,9 @@ pub struct Limits {
     pub chain_entries: u64,
     /// Key 8: page size (chain, commits, snapshot, audit, bootstrap).
     pub page: u64,
+    /// Items per vault, tombstones included (api.md §1.5, SCR-08). Not a
+    /// `ServerLimits` key, so never advertised; lowered only by tests.
+    pub vault_items: u64,
 }
 
 impl Default for Limits {
@@ -49,6 +52,7 @@ impl Default for Limits {
             chunk: 4_194_304,
             chain_entries: 10_000,
             page: 500,
+            vault_items: 100_000,
         }
     }
 }
@@ -299,6 +303,8 @@ struct Pairing {
     creator: Id,
     expires: u64,
     hello: Option<Value>,
+    /// The new device's decision (`PairingConfirm`, ADR 0124).
+    confirm: Option<Value>,
     handover: Option<Value>,
 }
 
@@ -726,6 +732,7 @@ impl Domain {
         if state_root(&state) != c.state_root {
             return Err(ApiError::bare("StateRootMismatch"));
         }
+        self.check_vault_items(&state)?;
         Ok((c, recs))
     }
 
@@ -1648,6 +1655,7 @@ impl Domain {
                 creator: device,
                 expires: ctx.now + PAIRING_SECS,
                 hello: None,
+                confirm: None,
                 handover: None,
             },
         );
@@ -1707,14 +1715,38 @@ impl Domain {
         done(empty())
     }
 
-    /// `GET /v1/pairing/{id}`. Deletes the mailbox once a hand-over has been
-    /// delivered.
+    /// `PUT /v1/pairing/{id}/confirm` (api.md §2.3, ADR 0124): the new
+    /// device's decision, after the mailbox and its expiry; only once a
+    /// hello is stored (`BadRequest` before); stored once (identical repeat
+    /// `200 {}`, another decision `AlreadySet`). The mock, like the server,
+    /// cannot check the MAC and does not make the hand-over wait for it.
+    pub fn pairing_confirm(&mut self, id: &Id, req: &Value, ctx: &Ctx) -> ApiResult<Done> {
+        let p = self.mailbox(id, ctx)?;
+        if p.hello.is_none() {
+            return Err(ApiError::bad("a decision answers a hello; none is stored"));
+        }
+        if let Some(stored) = &p.confirm {
+            if stored == req {
+                return done(empty());
+            }
+            return Err(ApiError::new("AlreadySet", "another decision is stored"));
+        }
+        p.confirm = Some(req.clone());
+        done(empty())
+    }
+
+    /// `GET /v1/pairing/{id}`. Key 3 (the decision) only once stored.
+    /// Deletes the mailbox once a hand-over has been delivered.
     pub fn pairing_get(&mut self, id: &Id, ctx: &Ctx) -> ApiResult<Done> {
         let p = self.mailbox(id, ctx)?;
-        let body = Value::map([
+        let mut fields = vec![
             (1, p.hello.clone().unwrap_or(Value::Null)),
             (2, p.handover.clone().unwrap_or(Value::Null)),
-        ]);
+        ];
+        if let Some(c) = &p.confirm {
+            fields.push((3, c.clone()));
+        }
+        let body = Value::map(fields);
         if p.handover.is_some() {
             self.pairings.remove(id);
         }
@@ -1786,6 +1818,21 @@ impl Domain {
             .map(|b| b.size)
             .sum();
         vaults + blobs
+    }
+
+    /// The item limit of a vault (api.md §1.7, protocol.md §2.4, SCR-08): a
+    /// commit or vault genesis after which the state would hold more than
+    /// `vault_items` entries (tombstones included; purged items are gone) is
+    /// `TooLarge`. A state-step check: after `state_root`, before the quota.
+    fn check_vault_items(&self, state: &BTreeMap<Id, (u64, Hash)>) -> ApiResult<()> {
+        let limit = self.settings.limits.vault_items;
+        if state.len() as u64 > limit {
+            return Err(ApiError::new(
+                "TooLarge",
+                format!("a vault holds at most {limit} items, tombstones included"),
+            ));
+        }
+        Ok(())
     }
 
     fn check_quota(
@@ -2049,6 +2096,7 @@ impl Domain {
         if state_root(&state) != c.state_root {
             return Err(ApiError::bare("StateRootMismatch"));
         }
+        self.check_vault_items(&state)?;
         let new_bytes: u64 = recs
             .iter()
             .filter(|r| !v.records.contains_key(&r.hash))
@@ -2499,4 +2547,22 @@ fn check_revisions(v: &Vault, c: &Commit) -> ApiResult<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Limits;
+
+    /// The defaults of api.md §1.5, as literals so that a wrong constant
+    /// cannot pass. The item limit is not advertised, so no contract test
+    /// against a server can read it, and reaching it through the API takes
+    /// 200 full commits.
+    #[test]
+    fn default_limits_are_those_of_api_md() {
+        let l = Limits::default();
+        assert_eq!(l.vault_items, 100_000);
+        assert_eq!(l.commit_records, 500);
+        assert_eq!(l.page, 500);
+        assert_eq!(l.chain_entries, 10_000);
+    }
 }

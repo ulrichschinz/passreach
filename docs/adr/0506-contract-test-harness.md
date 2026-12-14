@@ -76,3 +76,9 @@ chain of `gen_vectors.py` staying internally consistent.
   next to the existing replay of encoding and schema vectors.
 - Rate-limit tests switch the limits on through `/mock/rate-limits` and
   freeze the clock, so they need `Cap::Control`.
+
+## Amendment 2026-12-14 — SCR-08
+`tests/contract/host.rs` uses `raw_exchange` for requests a normal client
+cannot send (no `Host` field, two of them, HTTP/1.0) and verifies the mock
+signature of each answer over the target as sent. The harness passes
+`Limits::vault_items` to a shared mock through `/mock/config`.
