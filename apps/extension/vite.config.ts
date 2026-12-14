@@ -3,29 +3,60 @@
 
 import { defineConfig } from "vite";
 
+// Two builds into one dist/ (ADR 0600), run by build/build.mjs:
+//   mode "pages":      the HTML entry points (popup, vault, setup and the
+//                      pattern book), one bundle each; Preact is the one
+//                      chunk they share, named "preact" so the add-on
+//                      linter's accepted innerHTML warning (ADR 0006) stays
+//                      pinned to Preact's runtime.
+//   mode "background": background.js, one self-contained module (the
+//                      Chromium service worker / Firefox event page) plus
+//                      the WASM file it fetches from the package.
 // JSX settings (automatic runtime, Preact) come from tsconfig.json, so no
 // framework plugin and none of its transitive dependencies are needed.
-export default defineConfig({
-  build: {
-    outDir: "dist",
-    emptyOutDir: true,
-    target: "es2022",
-    sourcemap: false,
-    modulePreload: { polyfill: false },
-    rolldownOptions: {
-      input: { popup: "popup.html", patterns: "patterns.html" },
-      // Preact is shared by the popup and the pattern book; a fixed chunk
-      // name keeps the add-on linter's accepted innerHTML warning (ADR 0006)
-      // pinned to Preact's runtime.
-      output: {
-        codeSplitting: { groups: [{ name: "preact", test: /node_modules[\\/]preact[\\/]/ }] },
-      },
+export default defineConfig(({ mode }) => {
+  const background = mode === "background";
+  return {
+    // The pages need no public/ copy step; the manifest is written by build.mjs.
+    publicDir: false,
+    build: {
+      outDir: "dist",
+      emptyOutDir: !background,
+      target: "es2022",
+      sourcemap: false,
+      modulePreload: { polyfill: false },
+      // The WASM module (1.3 MB) and the fonts stay files of their own.
+      assetsInlineLimit: 0,
+      rolldownOptions: background
+        ? {
+            input: { background: "src/background/main.ts" },
+            output: { entryFileNames: "background.js", assetFileNames: "assets/[name]-[hash][extname]" },
+          }
+        : {
+            input: {
+              popup: "popup.html",
+              vault: "vault.html",
+              setup: "setup.html",
+              patterns: "patterns.html",
+            },
+            output: {
+              // A fixed layout instead of one chunk per sharing pattern: each
+              // page loads its entry, Preact and the shared UI, all three
+              // announced by modulepreload in its HTML (no waterfall).
+              codeSplitting: {
+                groups: [
+                  { name: "preact", test: /node_modules[\\/]preact[\\/]/, priority: 2 },
+                  { name: "shared", test: /node_modules[\\/]@fluent[\\/]|[\\/]src[\\/](?:ui|i18n|app|shared)[\\/]|[\\/]design[\\/]dist[\\/]/, priority: 1 },
+                ],
+              },
+            },
+          },
     },
-  },
-  preview: {
-    host: "127.0.0.1",
-    // Same variable as playwright.config.ts (several checkouts at once).
-    port: Number(process.env["PR_EXT_PORT"] ?? "4173"),
-    strictPort: true,
-  },
+    preview: {
+      host: "127.0.0.1",
+      // Same variable as playwright.config.ts (several checkouts at once).
+      port: Number(process.env["PR_EXT_PORT"] ?? "4173"),
+      strictPort: true,
+    },
+  };
 });

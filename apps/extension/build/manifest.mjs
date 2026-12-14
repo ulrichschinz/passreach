@@ -1,0 +1,77 @@
+// SPDX-FileCopyrightText: PassReach contributors
+// SPDX-License-Identifier: MPL-2.0
+
+// The two manifests of the extension (work package E-00, ADR 0600):
+// Chromium runs the background as a module service worker and has a side
+// panel; Firefox runs it as a module event page (background.scripts) and
+// has a sidebar. Everything else is shared, so the two cannot drift.
+
+/**
+ * Content Security Policy of every extension page and of the background.
+ * Stricter than the plan's minimum (`script-src 'self' 'wasm-unsafe-eval'`):
+ * nothing but the package itself may be loaded, sigils are data: images,
+ * and no page of ours may be framed (ADR 0310 asks for frame-ancestors).
+ */
+export const CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'wasm-unsafe-eval'",
+  "img-src 'self' data:",
+  "style-src 'self'",
+  "font-src 'self'",
+  "connect-src 'self'",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'none'",
+  "frame-ancestors 'none'",
+].join("; ");
+
+/** Permissions both browsers get. No host permissions in E-00. */
+const PERMISSIONS = ["storage", "activeTab"];
+
+/**
+ * @param {"chromium" | "firefox"} browser
+ * @param {string} version the package version (x.y.z)
+ */
+export function manifest(browser, version) {
+  /** @type {Record<string, unknown>} */
+  const common = {
+    manifest_version: 3,
+    name: "PassReach (pre-alpha, demo data)",
+    short_name: "PassReach",
+    version,
+    description: "Pre-alpha build of the PassReach extension. It runs on built-in demo data and stores nothing.",
+    action: {
+      default_title: "PassReach",
+      default_popup: "popup.html",
+    },
+    content_security_policy: { extension_pages: CSP },
+    // No content scripts, no web-accessible resources, no external
+    // messaging in E-00: nothing outside the extension can reach it.
+  };
+  if (browser === "chromium") {
+    return {
+      ...common,
+      minimum_chrome_version: "121",
+      permissions: [...PERMISSIONS, "sidePanel"],
+      background: { service_worker: "background.js", type: "module" },
+      side_panel: { default_path: "vault.html?in=panel" },
+    };
+  }
+  return {
+    ...common,
+    permissions: PERMISSIONS,
+    background: { scripts: ["background.js"], type: "module" },
+    sidebar_action: {
+      default_title: "PassReach",
+      default_panel: "vault.html?in=panel",
+      open_at_install: false,
+    },
+    browser_specific_settings: {
+      gecko: {
+        id: "passreach@passreach",
+        strict_min_version: "128.0",
+        data_collection_permissions: { required: ["none"] },
+      },
+    },
+  };
+}
