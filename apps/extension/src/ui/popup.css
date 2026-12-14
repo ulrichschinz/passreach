@@ -1,0 +1,309 @@
+/*
+ * SPDX-FileCopyrightText: PassReach contributors
+ * SPDX-License-Identifier: MPL-2.0
+ *
+ * The popup's composition (docs/09 §6.1-§6.2): layout, lock screen, save
+ * prompt, fill confirmation and quick view. Moved here from the pattern
+ * book in E-00, so the real popup and the pattern book share one layout.
+ */
+
+.pr-popup {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  inline-size: var(--pr-size-popup-width);
+  block-size: var(--pr-size-popup-height);
+  border: var(--pr-line-hair) solid var(--pr-line-soft);
+  border-radius: var(--pr-radius-card);
+  background: var(--pr-bg-surface);
+}
+
+/* The list view and the lock screen share one cell, so the lock layer can
+   lie over the list while locking and unlocking. */
+.pr-popup__body {
+  display: grid;
+  flex: 1;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-block-size: 0;
+}
+
+/* Head, line and list scroll together; only the line sticks. */
+.pr-popup__scroll {
+  grid-area: 1 / 1;
+  min-block-size: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-block-end: var(--pr-space-4);
+  scroll-padding-block-start: 5em;
+  border-radius: var(--pr-radius-card) var(--pr-radius-card) 0 0;
+}
+
+.pr-popup__head {
+  display: flex;
+  align-items: center;
+  gap: var(--pr-space-3);
+  padding: var(--pr-space-3) var(--pr-space-2) var(--pr-space-1) var(--pr-space-4);
+}
+
+.pr-popup__host {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.pr-popup__reach {
+  position: sticky;
+  z-index: 2;
+  inset-block-start: 0;
+  padding: var(--pr-space-2) var(--pr-space-4);
+  background: var(--pr-bg-surface);
+}
+
+.pr-popup__list--arriving {
+  animation: pr-arrive var(--pr-motion-layer) var(--pr-motion-curve) var(--pr-motion-unfold) both;
+}
+
+@keyframes pr-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(var(--pr-space-2));
+  }
+}
+
+.pr-empty {
+  display: grid;
+  justify-items: center;
+  gap: var(--pr-space-3);
+  padding: var(--pr-space-6) var(--pr-space-6) var(--pr-space-2);
+  color: var(--pr-text-secondary);
+  text-align: center;
+}
+
+.pr-empty p {
+  margin: 0;
+}
+
+.pr-empty--search .pr-icon {
+  color: var(--pr-text-muted);
+}
+
+/* Save and update prompt (docs/09 §6.2): a card in place of "Hier". */
+.pr-prompt {
+  display: grid;
+  gap: var(--pr-space-1);
+  margin: var(--pr-space-2) var(--pr-space-4) var(--pr-space-3);
+  padding: var(--pr-space-3) var(--pr-space-4) var(--pr-space-4);
+  border: var(--pr-line-hair) solid var(--pr-line-soft);
+  border-radius: var(--pr-radius-card);
+  background: var(--pr-bg-canvas);
+}
+
+.pr-prompt__head {
+  display: flex;
+  align-items: center;
+  gap: var(--pr-space-3);
+}
+
+.pr-prompt__title {
+  margin: 0;
+  font-size: var(--pr-font-size-lg);
+  font-weight: var(--pr-font-weight-bold);
+  line-height: var(--pr-line-height-heading);
+}
+
+/* Stacked on purpose: the brass main action across the card, the two
+   still answers under it, like "PIN · Passkey" on the lock screen. */
+.pr-prompt__actions {
+  display: grid;
+  gap: var(--pr-space-2);
+  margin-block-start: var(--pr-space-3);
+}
+
+.pr-prompt__quiet {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--pr-space-1);
+  color: var(--pr-text-muted);
+}
+
+.pr-prompt__keys {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--pr-space-1) var(--pr-space-4);
+  margin: 0;
+}
+
+/* Fill confirmation for Verwandt and Kein Bezug (docs/08 §6). */
+.pr-confirm {
+  display: grid;
+  gap: var(--pr-space-3);
+  margin: var(--pr-space-2) var(--pr-space-4) var(--pr-space-3);
+  padding: var(--pr-space-3) var(--pr-space-4) var(--pr-space-4);
+  border: var(--pr-line-hair) solid var(--pr-line-soft);
+  border-radius: var(--pr-radius-card);
+  background: var(--pr-bg-canvas);
+}
+
+/* Kein Bezug is a warning: a vermilion rule on the card's leading edge. */
+.pr-confirm--unrelated {
+  border-inline-start: var(--pr-line-selected) solid var(--pr-vermilion);
+}
+
+.pr-confirm__head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--pr-space-3);
+}
+
+.pr-confirm__title {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: var(--pr-space-2);
+  min-inline-size: 0;
+  margin: 0;
+  font-size: var(--pr-font-size-md);
+  font-weight: var(--pr-font-weight-bold);
+  line-height: var(--pr-line-height-heading);
+  overflow-wrap: anywhere;
+}
+
+.pr-confirm__mark {
+  display: inline-grid;
+  flex: none;
+  color: var(--pr-vermilion);
+}
+
+.pr-confirm__body {
+  margin: 0;
+  color: var(--pr-text-secondary);
+  font-size: var(--pr-font-size-sm);
+}
+
+.pr-confirm__hosts {
+  display: grid;
+  gap: var(--pr-space-1);
+  margin: 0;
+}
+
+.pr-confirm__hosts dt {
+  color: var(--pr-text-muted);
+  font-size: var(--pr-font-size-xs);
+}
+
+.pr-confirm__hosts dd {
+  margin: 0 0 var(--pr-space-1);
+}
+
+.pr-confirm__hosts .pr-hostname {
+  font-size: var(--pr-font-size-md);
+}
+
+.pr-confirm__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pr-space-2) var(--pr-space-4);
+}
+
+.pr-confirm__actions > .pr-button--filled {
+  flex: 1 0 100%;
+}
+
+/* Quick view and large display inside the popup. */
+.pr-detail {
+  display: grid;
+  gap: var(--pr-space-3);
+  padding: var(--pr-space-3) var(--pr-space-4);
+}
+
+.pr-detail__head {
+  display: flex;
+  align-items: center;
+  gap: var(--pr-space-3);
+}
+
+.pr-detail__title {
+  margin: 0;
+  font-size: var(--pr-font-size-xl);
+  line-height: var(--pr-line-height-heading);
+}
+
+/* Lock screen (docs/09 §6.1). */
+.pr-popup__scroll--lock {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  background: var(--pr-bg-surface);
+}
+
+/* Locking: the lock screen rises over the list. */
+.pr-lock-layer--arriving {
+  animation: pr-layer-in var(--pr-motion-layer) var(--pr-motion-curve) both;
+}
+
+/* Unlocking: the words and the form give way, the seal redraws in place,
+   then the layer clears over the list that is already there. */
+.pr-lock-layer--leaving {
+  animation: pr-layer-out var(--pr-motion-layer) var(--pr-motion-curve) var(--pr-motion-unfold) both;
+}
+
+.pr-lock-layer--leaving :is(.pr-lock__greeting, .pr-lock__title, .pr-lock__form) {
+  animation: pr-layer-out var(--pr-motion-state) var(--pr-motion-curve) both;
+}
+
+@keyframes pr-layer-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--pr-space-2));
+  }
+}
+
+@keyframes pr-layer-out {
+  to {
+    opacity: 0;
+  }
+}
+
+.pr-popup__scroll--lock > .pr-lock {
+  margin-block: auto;
+}
+
+.pr-lock {
+  display: grid;
+  justify-items: center;
+  gap: var(--pr-space-3);
+  padding: var(--pr-space-6) var(--pr-space-6) var(--pr-space-2);
+  text-align: center;
+}
+
+.pr-lock__greeting {
+  margin: 0 0 var(--pr-space-2);
+  font-size: var(--pr-font-size-2xl);
+}
+
+.pr-lock__title {
+  margin: 0;
+  color: var(--pr-text-secondary);
+  font-size: var(--pr-font-size-md);
+  font-weight: var(--pr-font-weight-regular);
+}
+
+.pr-lock__form {
+  display: grid;
+  gap: var(--pr-space-3);
+  inline-size: 100%;
+  text-align: start;
+}
+
+.pr-lock__alt {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--pr-space-1);
+  color: var(--pr-text-muted);
+}

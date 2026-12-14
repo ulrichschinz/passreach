@@ -8,6 +8,7 @@
 import "../../../../design/dist/tokens.css";
 import "./base.css";
 import "./ui.css";
+import "./popup.css";
 
 export { Button } from "./Button";
 export { Chip } from "./Chip";

@@ -84,7 +84,7 @@ for (const theme of themes) {
   test(`the popup at its real size works at 200 % in theme ${theme}`, async ({ page }) => {
     await page.setViewportSize({ width: 1400, height: 1000 });
     await open(page, `theme=${theme}&text=200`);
-    const popups = page.locator(".pb-popup");
+    const popups = page.locator(".pr-popup");
     const size = await popups.first().evaluate((p) => [p.getBoundingClientRect().width, p.getBoundingClientRect().height]);
     expect(size).toEqual([380, 560]);
     // Every control and hint inside every popup can be scrolled fully into
@@ -92,10 +92,10 @@ for (const theme of themes) {
     const hidden = await popups.evaluateAll((els) => {
       const out: string[] = [];
       for (const p of els) {
-        const scroll = p.querySelector<HTMLElement>(".pb-popup__scroll");
+        const scroll = p.querySelector<HTMLElement>(".pr-popup__scroll");
         if (scroll === null) continue;
-        const sticky = p.querySelector<HTMLElement>(".pb-popup__reach");
-        for (const el of Array.from(p.querySelectorAll<HTMLElement>(".pb-popup__scroll button, .pr-entry__hint, .pb-empty p, .pr-entry__title, .pr-hostname"))) {
+        const sticky = p.querySelector<HTMLElement>(".pr-popup__reach");
+        for (const el of Array.from(p.querySelectorAll<HTMLElement>(".pr-popup__scroll button, .pr-entry__hint, .pr-empty p, .pr-entry__title, .pr-hostname"))) {
           if (el.offsetParent === null) continue;
           el.scrollIntoView({ block: "end" });
           const box = el.getBoundingClientRect();
@@ -112,8 +112,8 @@ for (const theme of themes) {
     expect(hidden).toEqual([]);
     // With the head scrolled away the list keeps most of the popup.
     const listShare = await popups.first().evaluate((p) => {
-      const scroll = p.querySelector<HTMLElement>(".pb-popup__scroll");
-      const reach = p.querySelector<HTMLElement>(".pb-popup__reach");
+      const scroll = p.querySelector<HTMLElement>(".pr-popup__scroll");
+      const reach = p.querySelector<HTMLElement>(".pr-popup__reach");
       if (scroll === null || reach === null) return 0;
       scroll.scrollTop = scroll.scrollHeight;
       return (scroll.clientHeight - reach.getBoundingClientRect().height) / p.getBoundingClientRect().height;
@@ -125,8 +125,8 @@ for (const theme of themes) {
     await open(page, `theme=${theme}`);
     const counts = await page.evaluate(() => {
       const views = [
-        ...Array.from(document.querySelectorAll(".pb-popup")),
-        ...Array.from(document.querySelectorAll(".pb-plate")).filter((p) => p.querySelector(".pb-popup") === null),
+        ...Array.from(document.querySelectorAll(".pr-popup")),
+        ...Array.from(document.querySelectorAll(".pb-plate")).filter((p) => p.querySelector(".pr-popup") === null),
       ];
       return views.map((v) => v.querySelectorAll("[data-brass-fill]").length);
     });
@@ -143,8 +143,8 @@ for (const theme of themes) {
     }
     await open(page, `theme=${theme}`);
     // The Reichweite line always has focus in the real popup (docs/09 §6.2).
-    await page.locator(".pb-popup").first().getByRole("combobox").focus();
-    await page.locator(".pb-popup").first().screenshot({ path: `${shots}/${browserName}-${theme}-popup.png` });
+    await page.locator(".pr-popup").first().getByRole("combobox").focus();
+    await page.locator(".pr-popup").first().screenshot({ path: `${shots}/${browserName}-${theme}-popup.png` });
   });
 }
 
@@ -185,7 +185,7 @@ test("both themes side by side, screenshot", async ({ page, browserName }) => {
 
 test("every popup key does what docs/09 §6.2 says", async ({ page }) => {
   await open(page, "theme=nacht");
-  const popup = page.locator(".pb-popup").first();
+  const popup = page.locator(".pr-popup").first();
   const input = popup.getByRole("combobox");
   const slip = popup.locator(".pr-slip-region");
   await input.focus();
@@ -247,7 +247,7 @@ test("every popup key does what docs/09 §6.2 says", async ({ page }) => {
 
 test("the key hints sit behind one ? key in the thread", async ({ page }) => {
   await open(page, "theme=papier");
-  const popup = page.locator(".pb-popup").first();
+  const popup = page.locator(".pr-popup").first();
   const keys = popup.getByRole("button", { name: "Tastenkürzel" });
   await keys.click();
   await expect(popup.locator(".pr-thread__keys-list")).toBeVisible();
@@ -258,7 +258,7 @@ test("the key hints sit behind one ? key in the thread", async ({ page }) => {
 
 test("the menu: arrows, Home, End, Esc, Tab and an outside click", async ({ page }) => {
   await open(page, "theme=nacht");
-  const popup = page.locator(".pb-popup").first();
+  const popup = page.locator(".pr-popup").first();
   const button = popup.getByRole("button", { name: "Menü" });
   await button.focus();
   await page.keyboard.press("Enter");

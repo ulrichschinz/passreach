@@ -21,7 +21,7 @@ async function open(page: Page, query: string) {
 
 /** The popup specimen whose caption contains `caption`. */
 function popupBy(page: Page, caption: string): Locator {
-  return page.locator(".pb-spec").filter({ has: page.locator(".pb-spec__caption", { hasText: caption }) }).locator(".pb-popup");
+  return page.locator(".pb-spec").filter({ has: page.locator(".pb-spec__caption", { hasText: caption }) }).locator(".pr-popup");
 }
 
 /** Text without Fluent's bidi isolation marks. */
@@ -40,7 +40,7 @@ async function focusedClass(page: Page): Promise<string> {
 test.describe("M1: Verwandt and Kein Bezug never fill on one key", () => {
   test("related: confirmation with both hosts, focus on Füllen, Esc goes back", async ({ page }) => {
     await open(page, "theme=nacht");
-    const popup = page.locator(".pb-popup").first();
+    const popup = page.locator(".pr-popup").first();
     const input = popup.getByRole("combobox");
     const slip = popup.locator(".pr-slip-region");
     await input.focus();
@@ -51,7 +51,7 @@ test.describe("M1: Verwandt and Kein Bezug never fill on one key", () => {
     await expect(row.locator(".pr-entry__hint")).toHaveText(/Prüfen/);
 
     await page.keyboard.press("Enter");
-    const confirm = popup.locator(".pb-confirm");
+    const confirm = popup.locator(".pr-confirm");
     await expect(confirm.getByRole("heading", { name: "Auf einer verwandten Seite füllen?" })).toBeVisible();
     await expect(confirm.getByRole("img", { name: "Dein Heimsiegel" })).toBeVisible();
     await expect(confirm.locator("mark")).toHaveText(["login", "shop"]);
@@ -76,7 +76,7 @@ test.describe("M1: Verwandt and Kein Bezug never fill on one key", () => {
 
   test("unrelated: a warning, focus on Abbrechen, no Merken", async ({ page }) => {
     await open(page, "theme=papier");
-    const popup = page.locator(".pb-popup").first();
+    const popup = page.locator(".pr-popup").first();
     const input = popup.getByRole("combobox");
     await input.focus();
     for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowDown");
@@ -84,7 +84,7 @@ test.describe("M1: Verwandt and Kein Bezug never fill on one key", () => {
     await expect(row).toContainText("Bücherstube");
     await expect(row).toHaveClass(/pr-entry--unrelated/);
     await page.keyboard.press("Enter");
-    const confirm = popup.locator(".pb-confirm--unrelated");
+    const confirm = popup.locator(".pr-confirm--unrelated");
     await expect(confirm.getByRole("heading", { name: "Diese Seite ist nicht die, für die der Eintrag gespeichert wurde." })).toBeVisible();
     await expect(confirm.getByRole("button", { name: "Abbrechen" })).toBeFocused();
     await expect(confirm.getByRole("button", { name: /merken/ })).toHaveCount(0);
@@ -102,7 +102,7 @@ test.describe("M1: Verwandt and Kein Bezug never fill on one key", () => {
 
   test("every Zuletzt benutzt entry that does not match the page carries the warning, as in search", async ({ page }) => {
     await open(page, "theme=nacht");
-    const popup = page.locator(".pb-popup").first();
+    const popup = page.locator(".pr-popup").first();
     const recent = popup.getByRole("group", { name: "Zuletzt benutzt" }).locator(".pr-entry");
     await expect(recent).toHaveCount(4);
     for (const r of await recent.all()) {
@@ -116,7 +116,7 @@ test.describe("M1: Verwandt and Kein Bezug never fill on one key", () => {
 
   test("copying from an entry of another site says whose it is", async ({ page }) => {
     await open(page, "theme=nacht");
-    const popup = page.locator(".pb-popup").first();
+    const popup = page.locator(".pr-popup").first();
     await popup.getByRole("combobox").focus();
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("ArrowDown");
@@ -127,15 +127,15 @@ test.describe("M1: Verwandt and Kein Bezug never fill on one key", () => {
 
   test("both confirmations are plates of the book", async ({ page }) => {
     await open(page, "theme=nacht");
-    await expect(popupBy(page, "Füllen auf verwandter Seite").locator(".pb-confirm--related")).toBeVisible();
-    await expect(popupBy(page, "Füllen ohne Bezug").locator(".pb-confirm--unrelated")).toBeVisible();
+    await expect(popupBy(page, "Füllen auf verwandter Seite").locator(".pr-confirm--related")).toBeVisible();
+    await expect(popupBy(page, "Füllen ohne Bezug").locator(".pr-confirm--unrelated")).toBeVisible();
   });
 });
 
 test.describe("M2: focus after locking and unlocking", () => {
   test("locking from the menu focuses the password field, unlocking the Reichweite line", async ({ page }) => {
     await open(page, "theme=nacht");
-    const popup = page.locator(".pb-popup").first();
+    const popup = page.locator(".pr-popup").first();
     await popup.getByRole("button", { name: "Menü" }).click();
     await popup.getByRole("menuitem", { name: "Sperren" }).click();
     const field = popup.getByLabel("Master-Passwort");
@@ -152,7 +152,7 @@ test.describe("M2: focus after locking and unlocking", () => {
   test("locking with > sperren focuses the password field; a wrong password keeps it there", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await open(page, "theme=papier");
-    const popup = page.locator(".pb-popup").first();
+    const popup = page.locator(".pr-popup").first();
     await popup.getByRole("combobox").focus();
     await page.keyboard.type("> sperren");
     await page.keyboard.press("Enter");
@@ -217,7 +217,7 @@ test.describe("M4: the save prompt takes the place of Hier", () => {
     await page.waitForTimeout(motion.guard);
     await page.keyboard.press("Enter");
     await expectText(popup.locator(".pr-slip-region"), "Eintrag gespeichert.");
-    await expect(popup.locator(".pb-prompt")).toHaveCount(0);
+    await expect(popup.locator(".pr-prompt")).toHaveCount(0);
     await expect(popup.getByRole("group", { name: "Hier" })).toHaveCount(1);
   });
 
@@ -228,9 +228,9 @@ test.describe("M4: the save prompt takes the place of Hier", () => {
     await page.keyboard.press("ArrowDown");
     await expect(update.locator(".pr-entry--selected")).toContainText("Example Shop");
     await page.keyboard.press("Escape");
-    await expect(update.locator(".pb-prompt")).toHaveCount(1);
+    await expect(update.locator(".pr-prompt")).toHaveCount(1);
     await page.keyboard.press("Escape");
-    await expect(update.locator(".pb-prompt")).toHaveCount(0);
+    await expect(update.locator(".pr-prompt")).toHaveCount(0);
   });
 });
 
@@ -258,7 +258,7 @@ test.describe("minors", () => {
   test("2: the ? key and the menu are targets of at least 24 px with a readable glyph, also at 200 %", async ({ page }) => {
     for (const text of ["100", "200"]) {
       await open(page, `theme=nacht&text=${text}`);
-      const popup = page.locator(".pb-popup").first();
+      const popup = page.locator(".pr-popup").first();
       const m = await popup.evaluate((p) => {
         const keys = p.querySelector<HTMLElement>(".pr-thread__keys-button");
         const glyph = p.querySelector<HTMLElement>(".pr-thread__keys-button .pr-key");
@@ -283,7 +283,7 @@ test.describe("minors", () => {
 
   test("3: command rows say Ausführen and show one chevron", async ({ page }) => {
     await open(page, "theme=nacht");
-    const popup = page.locator(".pb-popup").first();
+    const popup = page.locator(".pr-popup").first();
     await popup.getByRole("combobox").fill("> sp");
     const row = popup.locator(".pr-entry--selected");
     await expect(row.locator(".pr-entry__title")).toHaveText("sperren");
@@ -294,18 +294,18 @@ test.describe("minors", () => {
   test("4: the greeting stands above the Heimsiegel", async ({ page }) => {
     await open(page, "theme=nacht");
     const popup = popupBy(page, "gesperrt");
-    const greeting = await popup.locator(".pb-lock__greeting").boundingBox();
+    const greeting = await popup.locator(".pr-lock__greeting").boundingBox();
     const seal = await popup.locator(".pr-seal").boundingBox();
     expect(greeting !== null && seal !== null && greeting.y + greeting.height <= seal.y + 1).toBe(true);
   });
 
   test("5: the brass chain runs only while the list shows Hier", async ({ page }) => {
     await open(page, "theme=nacht");
-    const popup = page.locator(".pb-popup").first();
-    await expect(popup.locator(".pb-popup__head")).toHaveClass(/pr-chain--start/);
+    const popup = page.locator(".pr-popup").first();
+    await expect(popup.locator(".pr-popup__head")).toHaveClass(/pr-chain--start/);
     await popup.getByRole("combobox").focus();
     await page.keyboard.press("Shift+Enter");
-    await expect(popup.locator(".pb-detail")).toBeVisible();
+    await expect(popup.locator(".pr-detail")).toBeVisible();
     await expect(popup.locator(".pr-chain")).toHaveCount(0);
     await page.keyboard.press("Escape");
     await page.keyboard.press("Alt+KeyG");
@@ -316,14 +316,14 @@ test.describe("minors", () => {
   test("6: the slip leaves after its time, resumes its countdown and never covers the view", async ({ page }) => {
     await page.clock.install();
     await open(page, "theme=nacht");
-    const popup = page.locator(".pb-popup").first();
+    const popup = page.locator(".pr-popup").first();
     const slip = popup.locator(".pr-slip");
     await popup.getByRole("combobox").focus();
     await page.keyboard.press("Alt+KeyG");
     await page.keyboard.press("Alt+KeyP");
     await expect(slip).toBeVisible();
     // The view above the thread ends where the slip begins.
-    const area = await popup.locator(".pb-popup__scroll").boundingBox();
+    const area = await popup.locator(".pr-popup__scroll").boundingBox();
     const s = await slip.boundingBox();
     expect(area !== null && s !== null && area.y + area.height <= s.y + 1).toBe(true);
     // Half-way: still there; after the lock and unlock, the Docht resumes.
@@ -351,7 +351,7 @@ test.describe("minors", () => {
   test("7: selecting a row of another site does not move its hostnames", async ({ page }) => {
     for (const text of ["100", "200"]) {
       await open(page, `theme=nacht&text=${text}`);
-      const popup = page.locator(".pb-popup").first();
+      const popup = page.locator(".pr-popup").first();
       const hosts = popup.locator(".pr-entry", { hasText: "Example Shop" }).locator(".pr-entry__hosts");
       const before = await hosts.evaluate((h) => {
         const r = h.getBoundingClientRect();
@@ -371,7 +371,7 @@ test.describe("minors", () => {
 
   test("8: an IDN host shows its readable form and its A-label", async ({ page }) => {
     await open(page, "theme=nacht");
-    const row = page.locator(".pb-popup").first().locator(".pr-entry", { hasText: "Bücherstube" });
+    const row = page.locator(".pr-popup").first().locator(".pr-entry", { hasText: "Bücherstube" });
     await expect(row.locator(".pr-hostname--idn")).toContainText("bücher.example");
     await expect(row.locator(".pr-hostname__alabel")).toHaveText("xn--bcher-kva.example");
   });
@@ -390,7 +390,7 @@ test.describe("minors", () => {
 
   test("8: unlocking redraws the one 96 px seal in place; no second seal, no jump", async ({ page }) => {
     await open(page, "theme=nacht");
-    const popup = page.locator(".pb-popup").first();
+    const popup = page.locator(".pr-popup").first();
     await popup.getByRole("combobox").fill("> sperren");
     await page.keyboard.press("Enter");
     const field = popup.getByLabel("Master-Passwort");
@@ -399,7 +399,7 @@ test.describe("minors", () => {
     const before = await popup.locator(".pr-seal").boundingBox();
     await field.fill("richtig");
     await page.keyboard.press("Enter");
-    await expect(popup.locator(".pb-lock-layer--leaving")).toHaveCount(1, { timeout: 5000 });
+    await expect(popup.locator(".pr-lock-layer--leaving")).toHaveCount(1, { timeout: 5000 });
     const seals = popup.locator(".pr-seal");
     await expect(seals).toHaveCount(1);
     const during = await seals.boundingBox();

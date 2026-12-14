@@ -265,9 +265,9 @@ export function PopupSpecimen({ mode = "list", initialValue = "", state = { kind
     target.focus({ preventScroll: true });
     const area = scrollRef.current;
     const card = confirmRef.current;
-    const hosts = card?.querySelector<HTMLElement>(".pb-confirm__hosts") ?? null;
+    const hosts = card?.querySelector<HTMLElement>(".pr-confirm__hosts") ?? null;
     if (area === null || card === null || hosts === null) return;
-    const reach = area.querySelector<HTMLElement>(".pb-popup__reach");
+    const reach = area.querySelector<HTMLElement>(".pr-popup__reach");
     const top = area.getBoundingClientRect().top + (reach === null ? 0 : reach.offsetHeight);
     area.scrollTop += card.getBoundingClientRect().top - top;
     const below = target.getBoundingClientRect().bottom - area.getBoundingClientRect().bottom;
@@ -294,7 +294,7 @@ export function PopupSpecimen({ mode = "list", initialValue = "", state = { kind
     const area = scrollRef.current;
     const row = selected < 0 ? null : document.getElementById(rowId(selected));
     if (!moved.current || area === null || row === null) return;
-    const reach = area.querySelector<HTMLElement>(".pb-popup__reach");
+    const reach = area.querySelector<HTMLElement>(".pr-popup__reach");
     const top = reach === null ? 0 : reach.offsetHeight;
     const a = area.getBoundingClientRect();
     const r = row.getBoundingClientRect();
@@ -447,13 +447,13 @@ export function PopupSpecimen({ mode = "list", initialValue = "", state = { kind
   // While locking it rises over the list; while unlocking the seal's
   // strokes draw themselves in again in place, then the layer clears and
   // the list, already in place below, arrives. One seal, no jump.
-  const lockClasses = ["pb-popup__scroll", "pb-popup__scroll--lock"];
-  if (lock === "folding") lockClasses.push("pb-lock-layer--arriving");
-  if (lock === "unfolding") lockClasses.push("pb-lock-layer--leaving");
+  const lockClasses = ["pr-popup__scroll", "pr-popup__scroll--lock"];
+  if (lock === "folding") lockClasses.push("pr-lock-layer--arriving");
+  if (lock === "unfolding") lockClasses.push("pr-lock-layer--leaving");
   const lockLayer = (
     <div key="lock" class={lockClasses.join(" ")} inert={lock === "unfolding"}>
-      <div class="pb-lock">
-        <p class="pb-lock__greeting pr-display">{t("lock-greeting-evening")}</p>
+      <div class="pr-lock">
+        <p class="pr-lock__greeting pr-display">{t("lock-greeting-evening")}</p>
         <HomeSeal
           key={lock === "unfolding" ? "unfold" : "rest"}
           shape={homeSeals[0] ?? { strokeWidth: 6, strokes: [], marks: [] }}
@@ -462,8 +462,8 @@ export function PopupSpecimen({ mode = "list", initialValue = "", state = { kind
           unfoldOnMount={lock === "unfolding"}
           label={t("lock-home-seal-label")}
         />
-        <h2 class="pb-lock__title">{t("lock-title")}</h2>
-        <div class="pb-lock__form" aria-busy={checking ? "true" : "false"}>
+        <h2 class="pr-lock__title">{t("lock-title")}</h2>
+        <div class="pr-lock__form" aria-busy={checking ? "true" : "false"}>
           <InputField
             inputRef={passwordRef}
             label={t("lock-password-label")}
@@ -481,7 +481,7 @@ export function PopupSpecimen({ mode = "list", initialValue = "", state = { kind
           <Button variant="filled" busy={checking} onClick={submitPassword}>
             {checking ? t("lock-unlocking") : t("lock-unlock")}
           </Button>
-          <div class="pb-lock__alt">
+          <div class="pr-lock__alt">
             <Button variant="quiet">{t("lock-alt-pin")}</Button>
             <span aria-hidden="true">·</span>
             <Button variant="quiet">{t("lock-alt-passkey")}</Button>
@@ -524,16 +524,16 @@ export function PopupSpecimen({ mode = "list", initialValue = "", state = { kind
 
   const promptCard =
     prompt === "none" ? null : (
-      <section class="pb-prompt" aria-labelledby={`${listId}-prompt`} onKeyDownCapture={promptGuard.onKeyDownCapture}>
-        <div class="pb-prompt__head">
+      <section class="pr-prompt" aria-labelledby={`${listId}-prompt`} onKeyDownCapture={promptGuard.onKeyDownCapture}>
+        <div class="pr-prompt__head">
           <Sigil source={sigils.example} size="row" />
-          <h2 class="pb-prompt__title" id={`${listId}-prompt`}>
+          <h2 class="pr-prompt__title" id={`${listId}-prompt`}>
             {prompt === "save" ? t("popup-save-question") : t("popup-update-question", { name: "Example — Privat" })}
           </h2>
         </div>
         <Field label={t("field-username")} value="anna.berg@example.com" />
         <Field label={t("field-password")} value={demoPassword} secret />
-        <div class="pb-prompt__actions">
+        <div class="pr-prompt__actions">
           <Button
             variant="filled"
             data-guard=""
@@ -543,7 +543,7 @@ export function PopupSpecimen({ mode = "list", initialValue = "", state = { kind
           >
             {prompt === "save" ? t("popup-save") : t("popup-update")}
           </Button>
-          <div class="pb-prompt__quiet">
+          <div class="pr-prompt__quiet">
             <Button
               variant="quiet"
               onClick={() => {
@@ -565,7 +565,7 @@ export function PopupSpecimen({ mode = "list", initialValue = "", state = { kind
           </div>
         </div>
         {promptKeys ? (
-          <p class="pb-prompt__keys">
+          <p class="pr-prompt__keys">
             <KeyHint keys={["enter"]} label={prompt === "save" ? t("popup-save") : t("popup-update")} />
             <KeyHint keys={["esc"]} label={t("popup-not-now")} />
           </p>
@@ -581,7 +581,7 @@ export function PopupSpecimen({ mode = "list", initialValue = "", state = { kind
     body = (
       <section
         ref={confirmRef}
-        class={`pb-confirm pb-confirm--${rel.kind}`}
+        class={`pr-confirm pr-confirm--${rel.kind}`}
         role={warn ? "alertdialog" : "dialog"}
         aria-labelledby={`${listId}-confirm`}
         aria-describedby={`${listId}-confirm-body ${listId}-confirm-hosts`}
@@ -593,21 +593,21 @@ export function PopupSpecimen({ mode = "list", initialValue = "", state = { kind
           }
         }}
       >
-        <div class="pb-confirm__head">
+        <div class="pr-confirm__head">
           {/* A confirmation shows the Heimsiegel (ADR 0447), not the entry's
               sigil: for another site the hostnames speak, not the sigils. */}
           <HomeSeal shape={homeSeals[0] ?? { strokeWidth: 6, strokes: [], marks: [] }} size="row" drawn label={t("lock-home-seal-label")} />
-          <h2 class="pb-confirm__title" id={`${listId}-confirm`}>
-            <span class="pb-confirm__mark">
+          <h2 class="pr-confirm__title" id={`${listId}-confirm`}>
+            <span class="pr-confirm__mark">
               <Icon name="warning" size="sm" />
             </span>
             <span>{warn ? t("popup-wrong-site") : t("popup-confirm-related-title")}</span>
           </h2>
         </div>
-        <p class="pb-confirm__body" id={`${listId}-confirm-body`}>
+        <p class="pr-confirm__body" id={`${listId}-confirm-body`}>
           {warn ? t("popup-confirm-unrelated-body") : t("popup-confirm-related-body")}
         </p>
-        <dl class="pb-confirm__hosts" id={`${listId}-confirm-hosts`}>
+        <dl class="pr-confirm__hosts" id={`${listId}-confirm-hosts`}>
           <dt>{t("popup-host-page")}</dt>
           <dd>
             <HostCompared host={rel.page} other={rel.saved} />
@@ -617,7 +617,7 @@ export function PopupSpecimen({ mode = "list", initialValue = "", state = { kind
             <HostCompared host={rel.saved} other={rel.page} />
           </dd>
         </dl>
-        <div class="pb-confirm__actions">
+        <div class="pr-confirm__actions">
           {warn ? (
             <>
               <Button
@@ -666,11 +666,11 @@ export function PopupSpecimen({ mode = "list", initialValue = "", state = { kind
     );
   } else if ((view === "quick" || view === "large") && entry !== undefined) {
     body = (
-      <section class="pb-detail" aria-labelledby={`${listId}-detail`}>
-        <div class="pb-detail__head">
+      <section class="pr-detail" aria-labelledby={`${listId}-detail`}>
+        <div class="pr-detail__head">
           <Sigil source={entry.sigil} size="detail" />
           <div>
-            <h2 class="pb-detail__title" id={`${listId}-detail`}>
+            <h2 class="pr-detail__title" id={`${listId}-detail`}>
               {entry.title}
             </h2>
             <HostName host={entry.host} registrable={entry.host.split(".").slice(-2).join(".")} />
@@ -694,7 +694,7 @@ export function PopupSpecimen({ mode = "list", initialValue = "", state = { kind
         {promptCard}
         {rows.length === 0 ? (
           q === "" ? (
-            <div class="pb-empty">
+            <div class="pr-empty">
               <Sigil source={{ kind: "empty" }} size="detail" />
               <p>{t("popup-empty")}</p>
               <Button variant="filled" icon="plus">
@@ -702,14 +702,14 @@ export function PopupSpecimen({ mode = "list", initialValue = "", state = { kind
               </Button>
             </div>
           ) : (
-            <div class="pb-empty pb-empty--search">
+            <div class="pr-empty pr-empty--search">
               <Icon name="magnifying-glass" />
               <p>{t("popup-no-results", { query: value.trim() })}</p>
               <KeyHint keys={["esc"]} label={t("popup-hint-back")} />
             </div>
           )
         ) : null}
-        <div class={`pb-popup__list${lock === "unfolding" ? " pb-popup__list--arriving" : ""}`} id={listId} role="listbox" aria-label={t("popup-result-count", { count: rows.length })}>
+        <div class={`pr-popup__list${lock === "unfolding" ? " pr-popup__list--arriving" : ""}`} id={listId} role="listbox" aria-label={t("popup-result-count", { count: rows.length })}>
           {has("here") ? (
             <EntrySection title={t("popup-section-here")} linked={linked}>
               {render("here")}
@@ -726,12 +726,12 @@ export function PopupSpecimen({ mode = "list", initialValue = "", state = { kind
 
   // The prompt replaces the discovery chips as well as "Hier" (no onChip).
   const mainView = (
-    <div key="main" class="pb-popup__scroll" ref={scrollRef} inert={lock === "folding"}>
-      <header class={`pb-popup__head${linked ? " pr-chain pr-chain--start" : ""}`}>
+    <div key="main" class="pr-popup__scroll" ref={scrollRef} inert={lock === "folding"}>
+      <header class={`pr-popup__head${linked ? " pr-chain pr-chain--start" : ""}`}>
         <span class="pr-sigil-anchor">
           <Sigil source={sigils.example} size="row" label={t("popup-seal-label", { host: hostForText(page.host) })} />
         </span>
-        <span class="pb-popup__host">
+        <span class="pr-popup__host">
           <HostName host={page.host} registrable={page.registrable} />
         </span>
         <Menu
@@ -742,7 +742,7 @@ export function PopupSpecimen({ mode = "list", initialValue = "", state = { kind
           ]}
         />
       </header>
-      <div class={`pb-popup__reach${linked ? " pr-chain" : ""}`}>
+      <div class={`pr-popup__reach${linked ? " pr-chain" : ""}`}>
         <ReachLine
           inputRef={inputRef}
           value={value}
@@ -773,8 +773,8 @@ export function PopupSpecimen({ mode = "list", initialValue = "", state = { kind
   );
 
   return (
-    <div class="pb-popup">
-      <div class="pb-popup__body">
+    <div class="pr-popup">
+      <div class="pr-popup__body">
         {showMain ? mainView : null}
         {showLock ? lockLayer : null}
       </div>

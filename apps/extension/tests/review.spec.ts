@@ -31,11 +31,11 @@ for (const theme of ["nacht", "papier"]) {
     test(`popup real size ${theme} ${text}`, async ({ page, browserName }) => {
       await page.setViewportSize({ width: 1400, height: 1000 });
       await open(page, `theme=${theme}&text=${text}`);
-      const popups = page.locator(".pb-popup");
+      const popups = page.locator(".pr-popup");
       const m = await popups.evaluateAll((els) =>
         els.map((e) => {
           const r = e.getBoundingClientRect();
-          const s = e.querySelector(".pb-popup__scroll");
+          const s = e.querySelector(".pr-popup__scroll");
           return { w: r.width, h: r.height, scrollClient: s?.clientHeight ?? 0, scrollHeight: s?.scrollHeight ?? 0 };
         }),
       );
@@ -135,7 +135,7 @@ test("Docht flip and password colours", async ({ page, browserName }) => {
 test("the slip's live region exists before any message", async ({ page, browserName }) => {
   await open(page, "theme=nacht");
   const r = await page
-    .locator(".pb-popup .pr-slip-region")
+    .locator(".pr-popup .pr-slip-region")
     .first()
     .evaluate((e) => ({ role: e.getAttribute("role"), live: e.getAttribute("aria-live"), empty: e.textContent === "" }));
   log(`${browserName}-toast`, r);
