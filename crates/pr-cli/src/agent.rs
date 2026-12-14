@@ -176,7 +176,8 @@ pub fn try_forward(
     command: &str,
     raw: &[String],
 ) -> Option<Result<String, String>> {
-    if !forwardable(command) {
+    // `sync --watch` runs until stopped: never in the agent.
+    if !forwardable(command) || raw.iter().any(|w| w == "--watch") {
         return None;
     }
     request(&socket_path(opts), raw)
@@ -387,7 +388,7 @@ fn handle(client: &dyn pr_client::Client, mut s: UnixStream) -> bool {
         }
     };
     let command = args.positional.first().map_or("", String::as_str);
-    if !forwardable(command) {
+    if !forwardable(command) || args.flag("watch") {
         reply(&mut s, FALLBACK, b"");
         return true;
     }

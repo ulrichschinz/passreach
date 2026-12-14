@@ -1910,10 +1910,9 @@ async fn events(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
         // `08` §8: at most five event streams per device.
         if subs.iter().filter(|(_, d, _)| *d == device).count() >= MAX_STREAMS_PER_DEVICE {
             drop(subs);
-            return error_response(&ApiError::new(
-                "RateLimited",
-                "too many event streams for this device",
-            ));
+            let mut e = ApiError::new("RateLimited", "too many event streams for this device");
+            e.retry_after = Some(5);
+            return error_response(&e);
         }
         subs.push((account, device, tx));
     }

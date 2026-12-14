@@ -1419,7 +1419,7 @@ impl RealClient {
     /// after a hint (the report of the sync it caused), `Ok(None)` when the
     /// stream ended without one. The host calls it in a loop with backoff
     /// on errors; hints are never trusted beyond "go and sync".
-    pub async fn watch_once(&self) -> ClientResult<Option<SyncReport>> {
+    pub async fn watch_once_impl(&self) -> ClientResult<Option<SyncReport>> {
         let api = self.with_account(|a| {
             if a.vaults.is_none() {
                 return Err(ClientError::Locked);
@@ -1528,6 +1528,10 @@ impl Client for RealClient {
 
     fn events(&self) -> Box<dyn EventStream> {
         Box::new(NoEvents)
+    }
+
+    fn watch_once(&self) -> ApiFuture<'_, Option<SyncReport>> {
+        Box::pin(self.watch_once_impl())
     }
 
     fn unlock_with_password(&self, password: SecretString) -> ApiFuture<'_, Status> {

@@ -465,7 +465,7 @@ impl WasmClient {
         future_to_promise(async move {
             #[cfg(all(feature = "real", target_arch = "wasm32"))]
             if let Some(live) = live {
-                let out = live.watch_once().await.map_err(|e| error_to_js(&e))?;
+                let out = live.watch_once_impl().await.map_err(|e| error_to_js(&e))?;
                 return to_js(&out);
             }
             Err(error_to_js(&ClientError::InvalidState {

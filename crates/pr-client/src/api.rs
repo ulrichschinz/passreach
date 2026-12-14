@@ -43,6 +43,19 @@ pub trait Client: MaybeSend + MaybeSync {
     /// and item changes after this call.
     fn events(&self) -> Box<dyn EventStream>;
 
+    /// One round of live sync (S-07): waits for a change hint on the
+    /// server's event stream, then runs a normal, verified sync; `None`
+    /// when the stream ended without a hint. Hosts call it in a loop with
+    /// backoff on errors. Default: `Unsupported` (clients without a
+    /// server stream, such as the fake).
+    fn watch_once(&self) -> ApiFuture<'_, Option<SyncReport>> {
+        Box::pin(async {
+            Err(crate::ClientError::Unsupported {
+                feature: "live-sync".to_owned(),
+            })
+        })
+    }
+
     /// Unlocks with the master password.
     ///
     /// Errors: [`crate::ClientError::WrongPassword`],
