@@ -17,7 +17,7 @@
 import type { TargetedKeyboardEvent } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { request } from "../shared/channel";
-import type { ItemView, Status } from "../shared/core";
+import type { ItemView, PasswordOptions, Status } from "../shared/core";
 import type { AppState, PageInfo, PopupData, SaveOffer, ShownItem } from "../shared/protocol";
 import { webext } from "../shared/webext";
 import {
@@ -396,6 +396,23 @@ function Unlocked({ state }: { state: AppState }) {
         }, 600);
       } else if (r.outcome === "needsConfirm") say(t("popup-fill-refused"), "hint", "warning");
       else say(t("popup-fill-no-form"), "hint");
+    } catch (e) {
+      say(failureText(l10n, e), "hint");
+    }
+  };
+  // "Generate and save" (07 §4.4): the background fills a new password into
+  // the page's sign-up or change-password form and saves the login at once.
+  const generateAndSave = async (options: PasswordOptions) => {
+    try {
+      const r = await request("gen.fillAndSave", { options });
+      const host = r.host ?? "";
+      if (r.outcome === "saved") {
+        say(t("generator.saved", { host }), "hint");
+        setGenOpen(false);
+      } else if (r.outcome === "notSaved") say(t("generator.not-saved"), "hint", "warning");
+      else if (r.outcome === "blocked") say(t("generator.blocked", { host }), "hint", "warning");
+      else if (r.outcome === "noPage") say(t("generator.no-page"), "hint");
+      else say(t("generator.no-form"), "hint");
     } catch (e) {
       say(failureText(l10n, e), "hint");
     }
@@ -857,6 +874,9 @@ function Unlocked({ state }: { state: AppState }) {
                 onCopied={() => {
                   say(t("generator.copied"), "hint");
                   setGenOpen(false);
+                }}
+                onFillAndSave={(options) => {
+                  void generateAndSave(options);
                 }}
               />
             </div>

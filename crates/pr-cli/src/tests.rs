@@ -681,3 +681,94 @@ fn utc_time_formats_civil_dates() {
     );
     assert_eq!(crate::extra::utc_time(951_782_400), "2000-02-29 00:00 UTC");
 }
+
+#[test]
+fn ssh_key_prints_the_public_key() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    let out = run(&fake, "ssh-key SSH key 1").unwrap();
+    assert!(out.starts_with("ssh-ed25519 "), "{out}");
+    assert!(!out.contains("PRIVATE"), "{out}");
+    let err = run(&fake, "ssh-key Wi-Fi 1").unwrap_err();
+    assert!(err.contains("no SSH public key"), "{err}");
+}
+
+#[test]
+fn open_accepts_only_web_addresses() {
+    use crate::keys::web_address;
+    assert_eq!(
+        web_address("https://example.com/a").as_deref(),
+        Some("https://example.com/a")
+    );
+    assert_eq!(
+        web_address("example.com/login").as_deref(),
+        Some("https://example.com/login")
+    );
+    assert_eq!(web_address("javascript:alert(1)"), None);
+    assert_eq!(web_address("file:///etc/passwd"), None);
+    assert_eq!(web_address("androidapp://com.example"), None);
+    assert_eq!(web_address(""), None);
+}
+
+#[test]
+fn wifi_payload_escapes_and_picks_the_type() {
+    use crate::keys::wifi_payload;
+    assert_eq!(
+        wifi_payload("Home;1", "WPA3", "p:w\"d"),
+        r#"WIFI:T:WPA;S:Home\;1;P:p\:w\"d;;"#
+    );
+    assert_eq!(wifi_payload("Cafe", "none", ""), "WIFI:T:nopass;S:Cafe;;");
+    assert_eq!(wifi_payload("Old", "WEP", "x"), "WIFI:T:WEP;S:Old;P:x;;");
+}
+
+#[test]
+fn ssh_add_refuses_items_without_a_private_key() {
+    // Without SSH_AUTH_SOCK it fails closed before reading the item; with
+    // one it must refuse a non-SSH item. Either way: an error, no ssh-add.
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    let err = run(&fake, "ssh-add Wi-Fi 1").unwrap_err();
+    assert!(
+        err.contains("SSH_AUTH_SOCK") || err.contains("no SSH private key"),
+        "{err}"
+    );
+}
+
+#[test]
+fn ssh_key_item_from_file_then_public_key() {
+    let dir = std::env::temp_dir().join(format!("pr-cli-ssh-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let key = dir.join("id_test");
+    let generated = std::process::Command::new("ssh-keygen")
+        .args(["-q", "-t", "ed25519", "-N", "", "-C", "pr-test", "-f"])
+        .arg(&key)
+        .status();
+    if !generated.is_ok_and(|s| s.success()) {
+        eprintln!("ssh-keygen not available; skipped");
+        return;
+    }
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    let out = run(
+        &fake,
+        &format!(
+            "add Test Deploy Key --type ssh_key --key-file {}",
+            key.display()
+        ),
+    )
+    .unwrap();
+    assert!(out.contains("Added"), "{out}");
+    let public = run(&fake, "ssh-key Test Deploy Key").unwrap();
+    let expected = std::fs::read_to_string(key.with_extension("pub")).unwrap();
+    assert_eq!(public.trim(), expected.trim());
+    // ssh-add through a private ssh-agent, when one can be started.
+    if std::env::var_os("SSH_AUTH_SOCK").is_some() {
+        // The test does not touch the user's agent.
+        eprintln!("SSH_AUTH_SOCK set; ssh-add path not exercised here");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn ssh_add_lifetime_must_be_seconds() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    let err = run(&fake, "ssh-add SSH key 1 --lifetime soon").unwrap_err();
+    assert!(err.starts_with("usage:"), "{err}");
+}

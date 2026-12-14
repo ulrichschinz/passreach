@@ -165,11 +165,30 @@ Special starts:
 In the alpha, the commands `lock`, `sync`, `new login` and `generate` work;
 `add device` answers "This pre-release build cannot do that yet."
 `generate` opens the **generator** under the line: password (length, letter
-classes, "easy to type") or passphrase (words from the EFF large list,
-separator, capitals, a number), with an entropy estimate. **Copy** copies the
-value and closes the panel; nothing is saved. `Esc` closes it. In the vault
-page's item editor, every password field has a **Generate** button that opens
-the same generator; **Use** puts the value into the field.
+classes, "easy to type"), passphrase (words from the EFF large list,
+separator, capitals, a number), with an entropy estimate, or **user name**
+(a random word with two digits; a **plus address** like
+`dana+word@example.org` from your e-mail address; or `word42@your-domain`
+for a **catch-all domain**). **Copy** copies the value and closes the panel.
+`Esc` closes it. In the vault page's item editor, every password field has a
+**Generate** button that opens the same generator, and so does the user name
+field (user names only); **Use** puts the value into the field.
+
+**Fill and save** (password kind, popup only): on a sign-up or
+change-password page, PassReach generates a password with the chosen
+options, fills it into the page's new-password fields (new and repeat; never
+the current-password field, never a login form) and saves it **at once** as
+a new login for the page, with the user name you already typed in that form.
+If the sign-up then fails, edit or delete the login in the vault. It works
+only with an unlocked vault, on https pages (plain http only on
+`localhost`), in the page itself (not in a frame), and refuses a form that
+would send the password to another site.
+
+**Generated this session** (fold at the bottom of the generator): every
+password and passphrase generated while the vault was unlocked, newest
+first, with **Copy** and (in the editor) **Use**. The list lives only in the
+extension's memory and is gone when the vault locks; user names are not
+kept.
 
 **Chips** under the line: **New** (same as `+`), **Generator** (same as
 `> generate`), **Codes** (only items with a one-time code). An item with a
@@ -398,8 +417,8 @@ the lock state like the toolbar button.
 
 - **Edit** opens the same form for an existing item. Each address has a
   **Match** choice: Same host (default), Same domain, Exact address, Starts
-  with, Pattern, Never fill. A password field has **Generate** (20 random
-  characters). Hidden fields stay unchanged if you leave them empty. The
+  with, Pattern, Never fill. A password field has **Generate** (the generator
+  above, with **Use**). Hidden fields stay unchanged if you leave them empty. The
   item's **History** lists earlier versions with date, device and what
   changed (never values); the device keeps the last 10. **Restore** brings
   one back: the old content becomes a new version, attachments, passkeys and
@@ -419,6 +438,7 @@ Other pages of the vault view, reachable from its **Menu**:
 | Page | In the alpha |
 |---|---|
 | **Settings** | see below |
+| **Generator** | the generator (password, passphrase, user name) with the list of values generated this session; see "The popup". |
 | **Devices** | lists the devices of the account (name and platform; "This device" marks the current one). **Revoke device** is not available in the alpha. |
 | **Health** | the password health report, see below. |
 | **Check connection** (diagnosis) | not available; shows "That did not work. Try again." and refers to `passreach doctor`, which is planned. |

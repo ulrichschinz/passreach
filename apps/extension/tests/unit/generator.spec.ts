@@ -6,6 +6,7 @@
 
 import { expect, test } from "@playwright/test";
 import { passphraseBits, passwordBits, strengthOf } from "../../src/app/genStrength";
+import { allowed, parseRequest } from "../../src/shared/protocol";
 
 const all = { length: 20, uppercase: true, lowercase: true, digits: true, symbols: true, easyToType: false };
 
@@ -34,4 +35,19 @@ test("passphrase entropy and strength labels", () => {
   expect(strengthOf(five)).toBe("fair");
   expect(strengthOf(130)).toBe("very-strong");
   expect(strengthOf(10)).toBe("weak");
+});
+
+test("E-07 messages: user names and history for popup and vault, fill-and-save only from the popup", () => {
+  for (const kind of ["gen.username", "gen.history"] as const) {
+    expect(allowed("popup", kind)).toBe(true);
+    expect(allowed("vault", kind)).toBe(true);
+    expect(allowed("content", kind)).toBe(false);
+  }
+  expect(allowed("popup", "gen.fillAndSave")).toBe(true);
+  expect(allowed("vault", "gen.fillAndSave")).toBe(false);
+  expect(allowed("content", "gen.fillAndSave")).toBe(false);
+  expect(parseRequest({ v: 1, kind: "gen.history", params: {} })).toBeDefined();
+  expect(parseRequest({ v: 1, kind: "gen.history", params: { all: true } })).toBeUndefined();
+  expect(parseRequest({ v: 1, kind: "gen.username", params: { options: { kind: "randomWord" } } })).toBeDefined();
+  expect(parseRequest({ v: 1, kind: "gen.fillAndSave", params: {} })).toBeUndefined();
 });

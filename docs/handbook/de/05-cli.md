@@ -111,6 +111,15 @@ Items
   attach add <item> --file PATH [--name N]
   attach get <item> --name N --out PATH   save one (new file, mode 0600)
   attach rm <item> --name N
+  open <item> [--copy]            open the item's web address in the browser;
+                                  --copy also copies the password (30 s)
+  ssh-add <item> [--lifetime S] [--confirm]
+                                  add an SSH key item to the running ssh-agent
+                                  (through ssh-add's stdin, never a file)
+  ssh-key <item>                  print the public key of an SSH key item
+  add <name> --type ssh_key --key-file PATH
+                                  store an SSH key from its file (and PATH.pub)
+  wifi-qr <item>                  show a Wi-Fi item as a QR code to join (needs qrencode)
   run --env VAR=<item>[#field]… -- <command> [args]
                                   run a command with secrets in its environment
                                   (password unless #field names another field)
@@ -666,6 +675,41 @@ bleiben verborgen). Eine leere Antwort bricht ab (Exit-Code 5); ohne
 `<terms>` kommt jeder Eintrag in Frage. Läuft eine CLI-Sitzung
 (`passreach unlock`), listet und kopiert `pick` über die Sitzung; das
 Masterpasswort wird dann nicht abgefragt.
+
+### SSH-Schlüssel, Webadressen und WLAN
+
+```
+passreach add <name> --type ssh_key --key-file PATH [--field Comment=TEXT]
+passreach ssh-add <item> [--lifetime SECONDS] [--confirm]
+passreach ssh-key <item>
+passreach open <item> [--copy]
+passreach wifi-qr <item>
+```
+
+- `add --type ssh_key --key-file ~/.ssh/id_ed25519` speichert den privaten
+  Schlüssel aus der Datei und, falls `~/.ssh/id_ed25519.pub` vorhanden ist,
+  den öffentlichen. Die Schlüsseldatei kann danach von der Platte gelöscht
+  werden.
+- `ssh-add <item>` übergibt den privaten Schlüssel über die Standardeingabe
+  an `ssh-add -`, sodass der laufende ssh-agent (`SSH_AUTH_SOCK`) ihn hält;
+  der Schlüssel wird nie in eine Datei geschrieben. `--lifetime 3600`
+  entfernt ihn nach einer Stunde wieder aus dem Agenten (`ssh-add -t`),
+  `--confirm` lässt den Agenten vor jeder Verwendung fragen (`ssh-add -c`).
+  Bei einem Schlüssel mit Passphrase fragt ssh-add danach. Ohne laufenden
+  Agenten bricht der Befehl mit einem Hinweis ab (`eval "$(ssh-agent)"`).
+- `ssh-key <item>` gibt den öffentlichen Schlüssel aus, zum Beispiel für
+  `~/.ssh/authorized_keys` oder einen Git-Host (`--json` liefert Name und
+  Schlüssel). Das geht auch über eine CLI-Sitzung.
+- `open <item>` öffnet die erste Webadresse des Eintrags im
+  Standardbrowser (`open` unter macOS, `xdg-open` unter Linux). Geöffnet
+  werden nur `http://`- und `https://`-Adressen (oder ein bloßer Hostname,
+  als `https://`), nie `file:`, `javascript:` oder App-Links. `--copy`
+  kopiert zusätzlich das Passwort; es wird nach 30 s gelöscht.
+- `wifi-qr <item>` zeigt einen WLAN-Eintrag (Felder `Network name`,
+  `Password`, `Security`) als QR-Code im Terminal; Telefone treten dem Netz
+  durch Scannen bei. Nötig ist `qrencode` (`brew install qrencode`,
+  `apt install qrencode`). Der Code enthält das Passwort: Zeigen Sie ihn nur
+  Personen, die dem Netz beitreten dürfen.
 
 ### add
 

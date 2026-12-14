@@ -58,6 +58,9 @@ fn gen_err(e: pr_gen::GenError) -> ClientError {
     }
 }
 
+/// Kept generator history entries (as in the fake client).
+pub(super) const GENERATED_LIMIT: usize = 50;
+
 /// A random password (pr-gen: uniform, every chosen class at least once).
 pub(super) fn password(o: &PasswordOptions) -> ClientResult<SecretString> {
     let spec = pr_gen::PasswordSpec {
@@ -138,6 +141,45 @@ impl RealClient {
             s.server_urls = urls;
         }
         s
+    }
+
+    /// Keeps a generated password or passphrase for the session history,
+    /// only while unlocked (newest first, at most [`GENERATED_LIMIT`]).
+    pub(super) fn remember_generated(&self, value: &SecretString) {
+        if self.with_vaults(|_, _| Ok(())).is_err() {
+            return;
+        }
+        let mut g = match self.generated.lock() {
+            Ok(g) => g,
+            Err(p) => p.into_inner(),
+        };
+        g.insert(
+            0,
+            GeneratedValue {
+                value: value.clone(),
+                created_at: super::now_secs(),
+            },
+        );
+        g.truncate(GENERATED_LIMIT);
+    }
+
+    /// The session history; `Locked` when locked.
+    pub(super) fn generated_history(&self) -> ClientResult<Vec<GeneratedValue>> {
+        self.with_vaults(|_, _| Ok(()))?;
+        let g = match self.generated.lock() {
+            Ok(g) => g,
+            Err(p) => p.into_inner(),
+        };
+        Ok(g.clone())
+    }
+
+    /// Drops the session history (lock).
+    pub(super) fn forget_generated(&self) {
+        let mut g = match self.generated.lock() {
+            Ok(g) => g,
+            Err(p) => p.into_inner(),
+        };
+        g.clear();
     }
 
     pub(super) fn settings_set(&self, settings: Settings) -> Settings {

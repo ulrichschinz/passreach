@@ -14,7 +14,7 @@ use std::sync::Arc;
 use pr_client::real::{RealClient, invite_link};
 use pr_client::{
     Client, DeviceInfo, DevicePlatform, FieldDraft, FieldKind, FieldValue, ItemDraft, ListFilter,
-    ListView, SecretString, UriView,
+    ListView, PassphraseOptions, PasswordOptions, SecretString, UriView,
 };
 use pr_mock_server::server::{Config, MockServer, ResponseSigner};
 use pr_sync::native::HyperHttp;
@@ -1459,4 +1459,68 @@ async fn attachments_round_trip() {
     let view = a.vault().get(id.clone()).await.unwrap();
     assert_eq!(view.attachments.len(), 1);
     assert!(a.vault().attachment(id.clone(), att.id).await.is_err());
+}
+
+/// Generator history (`07` §4.4, E-07): passwords and passphrases generated
+/// while unlocked are kept for the session, newest first; locking drops
+/// them and a locked client does not answer.
+#[tokio::test(flavor = "multi_thread")]
+async fn generator_history_lives_for_the_session() {
+    let mut cfg = Config::default();
+    cfg.listen = "127.0.0.1:0".parse().unwrap();
+    cfg.signer = Some(RealSigner::new());
+    let mock = MockServer::start(cfg).await.unwrap();
+    let token = mock.add_invite(None);
+    let link = invite_link(&mock.base_url(), &mock.server_id(), &token);
+    let a = RealClient::new(Arc::new(HyperHttp::new()));
+    a.onboarding()
+        .create_account(&link, SecretString::from(PW), device("laptop"))
+        .await
+        .expect("create account");
+
+    let p1 = a
+        .generator()
+        .password(PasswordOptions {
+            length: 24,
+            uppercase: true,
+            lowercase: true,
+            digits: true,
+            symbols: false,
+            easy_to_type: false,
+        })
+        .await
+        .unwrap();
+    let p2 = a
+        .generator()
+        .passphrase(PassphraseOptions {
+            words: 4,
+            separator: "-".into(),
+            capitalize: false,
+            include_number: false,
+        })
+        .await
+        .unwrap();
+    let h = a.generator().history().await.unwrap();
+    assert_eq!(h.len(), 2);
+    assert_eq!(h[0].value.expose(), p2.expose());
+    assert_eq!(h[1].value.expose(), p1.expose());
+    assert!(h[0].created_at > 0);
+
+    a.lock().await.unwrap();
+    assert!(a.generator().history().await.is_err());
+    // Generated while locked: allowed, but not remembered.
+    let _ = a
+        .generator()
+        .passphrase(PassphraseOptions {
+            words: 4,
+            separator: "-".into(),
+            capitalize: false,
+            include_number: false,
+        })
+        .await
+        .unwrap();
+    a.unlock_with_password(SecretString::from(PW))
+        .await
+        .unwrap();
+    assert!(a.generator().history().await.unwrap().is_empty());
 }

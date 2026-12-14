@@ -339,6 +339,24 @@ generator = Generator
     .very-strong = sehr stark
     .open = Generieren
     .copied = Kopiert. Nichts wurde gespeichert; füge es dort ein, wo du es brauchst.
+    .username = Benutzername
+    .username-kind = Art
+    .username-word = Zufallswort
+    .username-plus = Plus-Adresse
+    .username-catchall = Catch-all-Domain
+    .email = Deine E-Mail-Adresse
+    .domain = Deine Catch-all-Domain
+    .history = In dieser Sitzung erzeugt
+    .history-empty = In dieser Sitzung wurde noch nichts erzeugt. Die Liste bleibt nur bis zum Sperren des Tresors erhalten.
+    .history-locked = Entsperre den Tresor, um zu sehen, was in dieser Sitzung erzeugt wurde.
+    .history-copy = Kopieren
+    .history-use = Übernehmen
+    .fill-save = Ausfüllen und speichern
+    .saved = Ausgefüllt und als neuer Login für { $host } gespeichert. Scheitert die Registrierung, bearbeite oder lösche ihn im Tresor.
+    .not-saved = Ausgefüllt, aber das Speichern ist fehlgeschlagen. Das Passwort steht im Generator-Verlauf dieser Sitzung.
+    .blocked = Nicht ausgefüllt: Dieses Formular würde das Passwort an eine andere Seite als { $host } senden.
+    .no-page = Generieren und speichern geht auf https-Seiten bei entsperrtem Tresor.
+    .no-form = Auf dieser Seite gibt es kein Feld für ein neues Passwort.
 
 ## E-05: Anmeldeformular in einem Rahmen einer anderen Seite
 popup-frame-title = Anmeldeformular einer anderen Seite

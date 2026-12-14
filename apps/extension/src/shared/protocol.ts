@@ -30,6 +30,8 @@ import type {
   PairingStatus,
   PassphraseOptions,
   PasswordOptions,
+  UsernameOptions,
+  GeneratedValue,
   Revision,
   RevokeOutcome,
   RotationProgress,
@@ -196,6 +198,37 @@ export interface FillCommand {
   frame?: string;
 }
 
+/** Background → content script: put a generated password into the page's new-password fields (07 §4.4). */
+export interface NewPasswordCommand {
+  v: typeof PROTOCOL_VERSION;
+  kind: "fill.newPassword";
+  /** The origin the background checked; the content script fills only if its own origin equals it. */
+  origin: string;
+  password: string;
+}
+
+/** Content script → background, the answer to a NewPasswordCommand. */
+export interface NewPasswordReport {
+  filled: number;
+  /** What the user typed as user name in that form, for the saved login. */
+  username?: string;
+  blocked?: string[];
+}
+
+/**
+ * "Generate and save" (07 §4.4): `saved` — filled into the page and saved
+ * at once as a new login `itemId`; `notSaved` — filled, but saving failed
+ * (the value stays in the session history); `noForm` — no new-password
+ * field in the page; `blocked` — the form submits to another origin;
+ * `noPage` — no web page, locked, or plain http.
+ */
+export interface GenerateFillResult {
+  outcome: "saved" | "notSaved" | "noForm" | "blocked" | "noPage";
+  itemId?: string;
+  host?: string;
+  username?: string;
+}
+
 /** Content script → background, the answer to a FillCommand. */
 export interface FillReport {
   username: boolean;
@@ -294,6 +327,13 @@ export interface Api {
   "gen.password": [{ options: PasswordOptions }, string];
   /** A passphrase from the EFF large word list (07 §4.4); nothing is stored. */
   "gen.passphrase": [{ options: PassphraseOptions }, string];
+  /** A user name: random word, plus address or catch-all (07 §4.4). */
+  "gen.username": [{ options: UsernameOptions }, string];
+  /** Passwords and passphrases generated while unlocked, newest first;
+   * kept by the client in memory until it locks (E-07). */
+  "gen.history": [Empty, GeneratedValue[]];
+  /** Generates a password, fills it into the active tab's new-password fields and saves it as a new login at once (07 §4.4). */
+  "gen.fillAndSave": [{ options: PasswordOptions }, GenerateFillResult];
   "mode.set": [{ mode: ExtMode }, null];
   /** The server address entered in the settings (no secret), or null. */
   "server.get": [Empty, string | null];
@@ -588,6 +628,10 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
   // The options are checked fully at the WASM boundary and by pr-gen.
   "gen.password": { parse: struct("options"), from: ["popup", "vault"] },
   "gen.passphrase": { parse: struct("options"), from: ["popup", "vault"] },
+  "gen.username": { parse: struct("options"), from: ["popup", "vault"] },
+  "gen.history": { parse: none, from: ["popup", "vault"] },
+  // Only the popup: it acts on the active tab, after the user's click.
+  "gen.fillAndSave": { parse: struct("options"), from: ["popup"] },
   "mode.set": {
     parse: fields(["mode"], (r) => {
       const mode = oneOf(r["mode"], ["comfort", "strict"] as const);

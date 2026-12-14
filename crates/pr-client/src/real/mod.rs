@@ -404,6 +404,9 @@ pub struct RealClient {
     inner: Mutex<Inner>,
     storage: Option<persist::Storage>,
     settings: Mutex<Settings>,
+    /// Values the generator produced while unlocked, newest first; in
+    /// memory only, cleared at lock (`07` §4.4, E-04 "generator history").
+    generated: Mutex<Vec<GeneratedValue>>,
 }
 
 impl core::fmt::Debug for RealClient {
@@ -434,6 +437,7 @@ impl RealClient {
             inner: Mutex::new(Inner::default()),
             storage: None,
             settings: Mutex::new(extras::default_settings()),
+            generated: Mutex::new(Vec::new()),
         }
     }
 
@@ -452,6 +456,7 @@ impl RealClient {
             inner: Mutex::new(Inner::default()),
             storage: Some(persist::Storage { store, platform }),
             settings: Mutex::new(extras::default_settings()),
+            generated: Mutex::new(Vec::new()),
         }
     }
 
@@ -1388,6 +1393,7 @@ impl RealClient {
                 None => return Err(ClientError::NoAccount),
                 Some(a) => {
                     a.vaults = None;
+                    self.forget_generated();
                     if a.sealed_device.is_some() {
                         // Persisted sealed: drop the keys until the next unlock.
                         a.device = None;

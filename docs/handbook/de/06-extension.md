@@ -191,12 +191,33 @@ Bei englischer Browsersprache heißen die Befehle `generate`, `lock`,
 `new login`, `sync` und `add device`. In der Alpha funktionieren `sperren`,
 `sync`, `neu login` und `generieren`; `gerät hinzufügen` antwortet „Das kann
 diese Vorabversion noch nicht.“ `generieren` öffnet unter der Zeile den
-**Generator**: Passwort (Länge, Zeichenklassen, „leicht tippbar“) oder
+**Generator**: Passwort (Länge, Zeichenklassen, „leicht tippbar“),
 Passphrase (Wörter aus der großen EFF-Liste, Trenner, Großschreibung, eine
-Zahl), mit Entropie-Schätzung. **Kopieren** kopiert den Wert und schließt das
-Feld; gespeichert wird nichts. `Esc` schließt es. Im Eintragseditor der
-Tresorseite hat jedes Passwortfeld einen Knopf **Generieren**, der denselben
-Generator öffnet; **Übernehmen** setzt den Wert ins Feld.
+Zahl), mit Entropie-Schätzung, oder **Benutzername** (ein Zufallswort mit zwei
+Ziffern; eine **Plus-Adresse** wie `dana+wort@example.org` aus deiner
+E-Mail-Adresse; oder `wort42@deine-domain` für eine **Catch-all-Domain**).
+**Kopieren** kopiert den Wert und schließt das Feld. `Esc` schließt es. Im
+Eintragseditor der Tresorseite hat jedes Passwortfeld einen Knopf
+**Generieren**, der denselben Generator öffnet, ebenso das
+Benutzernamen-Feld (nur Benutzernamen); **Übernehmen** setzt den Wert ins
+Feld.
+
+**Ausfüllen und speichern** (Art Passwort, nur im Popup): Auf einer
+Registrierungs- oder Passwort-ändern-Seite erzeugt PassReach ein Passwort mit
+den gewählten Optionen, füllt es in die Felder für das neue Passwort (neu und
+Wiederholung; nie ins Feld für das aktuelle Passwort, nie in ein
+Anmeldeformular) und speichert es **sofort** als neuen Login für die Seite,
+mit dem Benutzernamen, den du in diesem Formular schon eingegeben hast.
+Scheitert die Registrierung, bearbeite oder lösche den Login im Tresor. Das
+geht nur bei entsperrtem Tresor, auf https-Seiten (reines http nur auf
+`localhost`), in der Seite selbst (nicht in einem Frame) und nie in ein
+Formular, das das Passwort an eine andere Seite senden würde.
+
+**In dieser Sitzung erzeugt** (Aufklapper unten im Generator): jedes Passwort
+und jede Passphrase, die bei entsperrtem Tresor erzeugt wurden, das neueste
+zuerst, mit **Kopieren** und (im Editor) **Übernehmen**. Die Liste liegt nur
+im Speicher der Extension und ist nach dem Sperren weg; Benutzernamen werden
+nicht behalten.
 
 **Chips** unter der Zeile: **Neu** (wie `+`), **Generator** (wie
 `> generieren`), **Codes** (nur Einträge mit Einmal-Code). Ein
@@ -448,7 +469,7 @@ zeigt wie der Knopf in der Symbolleiste, ob der Tresor gesperrt ist.
 - **Bearbeiten** öffnet dasselbe Formular für einen vorhandenen Eintrag.
   Jede Adresse hat eine Wahl **Abgleich**: Gleicher Host (Standard), Gleiche
   Domain, Genaue Adresse, Beginnt mit, Muster, Nie ausfüllen. Ein
-  Passwortfeld hat **Erzeugen** (20 zufällige Zeichen). Verborgene Felder
+  Passwortfeld hat **Generieren** (der Generator oben, mit **Übernehmen**). Verborgene Felder
   bleiben unverändert, wenn du sie leer lässt. Der **Verlauf** des Eintrags
   listet frühere Fassungen mit Datum, Gerät und was sich geändert hat (nie
   Werte); das Gerät behält die letzten 10. **Wiederherstellen** holt eine
@@ -470,6 +491,7 @@ Weitere Seiten der Tresor-Ansicht, erreichbar über ihr **Menü**:
 | Seite | In der Alpha |
 |---|---|
 | **Einstellungen** | siehe unten |
+| **Generator** | der Generator (Passwort, Passphrase, Benutzername) mit der Liste der in dieser Sitzung erzeugten Werte; siehe „Das Popup“. |
 | **Geräte** | listet die Geräte des Kontos (Name und Plattform; „Dieses Gerät“ markiert das aktuelle). **Gerät widerrufen** gibt es in der Alpha nicht. |
 | **Zustand** | der Bericht zur Passwort-Gesundheit, siehe unten. |
 | **Verbindung prüfen** (Diagnose) | nicht verfügbar; zeigt „Das hat nicht geklappt. Versuche es noch einmal.“ und verweist auf `passreach doctor`, das geplant ist. |

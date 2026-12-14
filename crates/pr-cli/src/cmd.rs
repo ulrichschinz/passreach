@@ -1091,12 +1091,39 @@ fn add_typed(ctx: &mut Ctx<'_>, args: &Args, t: &str, name: String) -> R<()> {
             .ok_or_else(|| format!("--field needs Label=value, got \"{f}\""))?;
         given.push((l.trim().to_owned(), v.to_owned()));
     }
+    // `--key-file PATH`: an SSH key item from a key file (and `PATH.pub`).
+    let mut key_file = match args.value("key-file") {
+        Some(path) => {
+            if !tpl.fields.iter().any(|f| f.kind == FieldKind::SshPrivate) {
+                return Err(format!(
+                    "usage: --key-file needs an SSH key type, not \"{t}\""
+                ));
+            }
+            let private = zeroize::Zeroizing::new(
+                std::fs::read_to_string(path).map_err(|e| format!("cannot read {path}: {e}"))?,
+            );
+            let public = std::fs::read_to_string(format!("{path}.pub")).ok();
+            Some((SecretString::new(private.trim_end()), public))
+        }
+        None => None,
+    };
     let mut fields = Vec::new();
     for tf in &tpl.fields {
         let pos = given
             .iter()
             .position(|(l, _)| l.eq_ignore_ascii_case(&tf.label) || l == tf.kind.name());
-        let value = if tf.sensitive {
+        let from_file = match (&mut key_file, &tf.kind) {
+            (Some((private, _)), FieldKind::SshPrivate) if pos.is_none() => {
+                Some(std::mem::replace(private, SecretString::new("")))
+            }
+            (Some((_, public)), FieldKind::SshPublic) if pos.is_none() => {
+                public.take().map(|p| SecretString::new(p.trim()))
+            }
+            _ => None,
+        };
+        let value = if let Some(v) = from_file {
+            v
+        } else if tf.sensitive {
             if pos.is_some() {
                 return Err(format!(
                     "\"{}\" is a hidden field; leave out --field and type it at the prompt",
@@ -1182,12 +1209,14 @@ pub fn add(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
             GEN_FLAGS,
         ),
         &with(
-            &["url", "username", "tag", "notes", "type", "field"],
+            &[
+                "url", "username", "tag", "notes", "type", "field", "key-file",
+            ],
             GEN_VALUES,
         ),
     )?;
     let name = args.rest().ok_or(
-        "usage: passreach add <name> [--type T] [--field Label=value]… [--note] [--url U] \
+        "usage: passreach add <name> [--type T] [--field Label=value]… [--key-file PATH] [--note] [--url U] \
          [--username U] [--generate] [--totp] [--tag T] [--notes N]",
     )?;
     ensure_unlocked(ctx)?;

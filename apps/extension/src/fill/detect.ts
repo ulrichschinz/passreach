@@ -396,6 +396,49 @@ export function fillDocument(top: Document, username: string | undefined, passwo
   return framed ? { ...out, frame: "same-origin" } : out;
 }
 
+/**
+ * The new-password fields of a sign-up or change-password form (07 §4.4
+ * "Generieren und speichern"): fields that say they want a new password,
+ * else every password field of a sign-up form; in a change-password form
+ * the fields after the current one. At most two (new and repeat), in the
+ * same form as the first.
+ */
+export function newPasswordFields(doc: Document): HTMLInputElement[] {
+  const passwords = inputsOf(doc).filter(isPasswordField);
+  let fresh = passwords.filter(isNewPassword);
+  if (fresh.length === 0) {
+    const first = passwords[0];
+    if (first === undefined) return [];
+    const form = formOf(first);
+    const same = passwords.filter((p) => formOf(p) === form);
+    const words = formWords(form ?? doc);
+    if (SIGNUP_WORDS.test(words) && !STRONG_LOGIN_WORDS.test(words)) fresh = same;
+    else if (same.length >= 3) fresh = same.slice(1);
+  }
+  const head = fresh[0];
+  if (head === undefined) return [];
+  return fresh.filter((p) => formOf(p) === formOf(head)).slice(0, 2);
+}
+
+/**
+ * Fills a generated password into the new-password fields of the top
+ * document (07 §4.4). Answers how many fields took it, and the user name
+ * the user typed into that form, if any, for the saved login. Nothing is
+ * filled when the form would submit to another origin.
+ */
+export function fillNewPassword(doc: Document, password: string): { filled: number; username?: string; blocked?: string[] } {
+  const fields = newPasswordFields(doc);
+  const head = fields[0];
+  if (head === undefined || password === "") return { filled: 0 };
+  const user = usernameFor(head, doc);
+  const blocked = [head, ...(user === undefined ? [] : [user])].flatMap((el) => foreignTargets(doc, el));
+  if (blocked.length > 0) return { filled: 0, blocked: Array.from(new Set(blocked)) };
+  for (const f of fields) setValue(f, password);
+  guardType(head, user);
+  const name = user?.value.trim() ?? "";
+  return name === "" ? { filled: fields.length } : { filled: fields.length, username: name };
+}
+
 /** Whether the iframe element itself is visible (not hidden, tiny, transparent or covered). */
 function frameVisible(frame: HTMLIFrameElement): boolean {
   if (frame.getClientRects().length === 0) return false;

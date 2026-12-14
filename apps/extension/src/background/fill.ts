@@ -22,12 +22,12 @@
 //   the filled values raises no save badge (saving.ts, FillRecords).
 // Left out in this cut: "remember for this site".
 
-import type { FillConfirm, FillCommand, FillReport, FillResult } from "../shared/protocol";
+import type { FillConfirm, FillCommand, FillReport, FillResult, GenerateFillResult, NewPasswordCommand, NewPasswordReport } from "../shared/protocol";
 import { PROTOCOL_VERSION } from "../shared/protocol";
-import type { FieldView } from "../shared/core";
+import type { FieldView, PasswordOptions } from "../shared/core";
 import type { WebExt } from "../shared/webext";
 import { parseOrigin, registrableDomain, type Core } from "./core";
-import type { FillRecords } from "./saving";
+import { newLoginDraft, type FillRecords } from "./saving";
 
 /**
  * The client's candidates for `origin`: the real and fake clients classify
@@ -197,4 +197,50 @@ export async function fillByCommand(core: Core, api: WebExt, fills?: FillRecords
   const first = found.hits[0];
   if (first === undefined) return result("needsConfirm");
   return fillItem(core, api, first, "none", fills);
+}
+
+/** Plain http is acceptable for a new login only on this machine (development, local services). */
+function localHttp(origin: string): boolean {
+  const host = new URL(origin).hostname;
+  return host === "localhost" || host === "127.0.0.1" || host === "[::1]";
+}
+
+/**
+ * "Generate and save" (07 §4.4): a password from the client's generator
+ * is filled into the active tab's new-password fields and saved at once
+ * as a new login for the tab's origin, so nothing is lost if the sign-up
+ * fails. Runs only after the user's click in the popup, only unlocked,
+ * only for https pages (or http on this machine), top frame only. The
+ * filled values are noted so the submission raises no save badge.
+ */
+export async function generateAndFill(core: Core, api: WebExt, options: PasswordOptions, labels: { username: string; password: string }, fills?: FillRecords): Promise<GenerateFillResult> {
+  const tab = await activeTab(api);
+  if (tab === undefined || core.client.status().lock !== "unlocked") return { outcome: "noPage" };
+  if (!tab.https && !localHttp(tab.origin)) return { outcome: "noPage" };
+  if (api.scripting === undefined) return { outcome: "noForm" };
+  try {
+    await api.scripting.executeScript({ target: { tabId: tab.tabId, frameIds: [0] }, files: ["fill.js", "capture.js"] });
+  } catch {
+    return { outcome: "noForm" };
+  }
+  const password = await core.client.generatorPassword(options);
+  const command: NewPasswordCommand = { v: PROTOCOL_VERSION, kind: "fill.newPassword", origin: tab.origin, password };
+  let reply: unknown;
+  try {
+    reply = await api.tabs.sendMessage(tab.tabId, command, { frameId: 0 });
+  } catch {
+    return { outcome: "noForm" };
+  }
+  const r = reply as Partial<NewPasswordReport> | undefined;
+  const host = new URL(tab.origin).hostname;
+  if (Array.isArray(r?.blocked) && r.blocked.length > 0) return { outcome: "blocked", host };
+  if (typeof r?.filled !== "number" || r.filled < 1) return { outcome: "noForm", host };
+  const username = typeof r.username === "string" && r.username !== "" && r.username.length <= 512 ? r.username : undefined;
+  await fills?.note(tab.tabId, tab.origin, username, password);
+  try {
+    const item = await core.client.vaultCreate(newLoginDraft(tab.origin, username, password, labels));
+    return { outcome: "saved", itemId: item.summary.id, host, ...(username === undefined ? {} : { username }) };
+  } catch {
+    return { outcome: "notSaved", host };
+  }
 }

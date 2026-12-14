@@ -15,8 +15,8 @@
 // - only messages from this extension (runtime.onMessage carries no page
 //   messages; the sender id is checked anyway).
 
-import { crossOriginFrames, fillDocument, fillOtp } from "./detect";
-import type { FillCommand, FillReport } from "../shared/protocol";
+import { crossOriginFrames, fillDocument, fillNewPassword, fillOtp } from "./detect";
+import type { FillCommand, FillReport, NewPasswordCommand } from "../shared/protocol";
 import type { MessageSender } from "../shared/webext";
 
 interface RuntimeLike {
@@ -33,6 +33,12 @@ function isCommand(m: unknown): m is FillCommand {
   return c["v"] === 1 && c["kind"] === "fill.do" && typeof c["origin"] === "string" && optText(c["username"]) && optText(c["password"]) && optText(c["otp"]) && optText(c["frame"]);
 }
 
+function isNewPasswordCommand(m: unknown): m is NewPasswordCommand {
+  if (typeof m !== "object" || m === null) return false;
+  const c = m as Record<string, unknown>;
+  return c["v"] === 1 && c["kind"] === "fill.newPassword" && typeof c["origin"] === "string" && typeof c["password"] === "string";
+}
+
 const g = globalThis as { browser?: { runtime?: RuntimeLike }; chrome?: { runtime?: RuntimeLike }; __passreachFill?: boolean };
 const runtime = g.browser?.runtime ?? g.chrome?.runtime;
 
@@ -45,7 +51,15 @@ const top = window === window.top;
 if (runtime !== undefined && g.__passreachFill !== true) {
   g.__passreachFill = true;
   runtime.onMessage.addListener((message, sender, sendResponse) => {
-    if (sender.id !== runtime.id || !isCommand(message)) return undefined;
+    if (sender.id !== runtime.id) return undefined;
+    // A generated password for a sign-up or change-password form (07 §4.4):
+    // top frame only, same origin as the background checked.
+    if (isNewPasswordCommand(message)) {
+      if (!top) return undefined;
+      sendResponse(location.origin === message.origin ? fillNewPassword(document, message.password) : { filled: 0 });
+      return undefined;
+    }
+    if (!isCommand(message)) return undefined;
     if (message.frame !== undefined) {
       if (top || location.origin !== message.frame || window.parent !== window.top) return undefined;
       sendResponse(fillDocument(document, message.username, message.password));
