@@ -147,20 +147,24 @@ ADR 0301 addition.
 - **Reason:** spec, CDDL, `docs/08` and code agree; only the older ADR's wording differs.
 
 ### 7 Threat model and ADR 0301: CPU data-independent timing (Arm DIT)
-- **Finding** (C-01 critique round 1, confirmed in fix round 1, ADR 0545): on an Apple M5
-  with DIT off, `aead_open` with a low-entropy wrong key (every byte 0x08) is about 1 ns
-  faster than with random keys, at about 1 050 ns per call. The effect is replicable
-  (same sign on every seed), grows with √n (t_p99 ≈ −6…−10 at n = 100 000, ≈ −9…−15 at
-  n = 400 000), and disappears with DIT on (|t_p99| ≤ 3.4 on every seed). With a random
-  fixed key no effect was found. The code has no secret-dependent branch or memory
-  access there; the effect is the CPU's operand-dependent timing of arithmetic
-  instructions, which DIT switches off.
-- **Not reproduced on an Apple M4** (critique round 2, under load from other jobs, about
-  1 650 ns per call): DIT off t_p99 = +0.23 +0.28 −1.05 +1.51 (mean difference +0.60 ns)
-  and, in an earlier run, +1.21 +0.96 +0.86 +0.13 (+1.18 ns); DIT on −1.35 +0.09 +0.58
-  −0.29. The effect is therefore CPU-model dependent (or hidden by load noise on the M4);
-  the M5 numbers are the builder's and were not confirmed on other hardware. The proposed
-  text below says so; the test's 4 ns bound holds on both.
+- **Status (2026-12-14): not confirmed.** The C-01 critique round 1 and fix round 1
+  reported that on an Apple M5 with DIT off, `aead_open` with a low-entropy wrong key
+  (every byte 0x08) is about 1 ns faster than with random keys, at about 1 050 ns per call
+  (same sign on every seed, growing with √n, t_p99 ≈ −6…−10 at n = 100 000 and ≈ −9…−15 at
+  n = 400 000, gone with DIT on). Those numbers were measured with a timing harness that
+  chose the class input with a branch inside the timed region. On an Apple M4 that branch
+  alone produced a systematic, √n-growing bias of about 0.2–0.5 ns with DIT on and off
+  (ADR 0545, amendment 2026-12-14); with the corrected, branch-free harness the M4 shows no
+  0x08 effect at all. The M5 result therefore cannot be separated from harness bias and is
+  **not** listed as a confirmed operand-dependent effect of `aead_open`. It must be
+  re-measured on an M5 with the corrected harness and a passing harness control before
+  this item states it; the timing test now holds the 0x08 class to the full rule, so a
+  real effect on an M5 shows as a red run there.
+- **What stays true without the measurement:** Arm and recent Intel cores guarantee
+  data-independent instruction timing only with a mode bit (Arm DIT, Intel DOITM) that
+  browsers and WASM engines never set, so PassReach cannot exclude operand-dependent
+  instruction timing in the browser; the timing tests can only bound it on the CPUs they
+  run on.
 - **Proposed text for `spec/threat-model.md` §7** (new residual risk):
   "**CPU timing of secret operands.** Arm cores (Armv8.4+) and recent Intel cores guarantee
   data-independent instruction timing only with a mode bit set (Arm DIT, Intel DOITM);
@@ -168,9 +172,9 @@ ADR 0301 addition.
   No browser and no WASM engine sets it, and native processes do not by default. PassReach's
   code has no secret-dependent branches or memory accesses in its cryptography (timing
   tests, ADR 0545), but cannot rule out sub-nanosecond operand-dependent instruction
-  timing in the browser: measured on an Apple M5, about 1 ns of 1 050 ns for low-entropy
-  keys in `aead_open`; the effect depends on the CPU model and was not seen on an Apple M4
-  under load. Exploiting it needs an attacker who times the victim's own
+  timing in the browser; the timing tests (ADR 0545) found none on the CPUs measured with
+  the corrected harness (Apple M4), and an earlier report of about 1 ns on an Apple M5 is
+  unconfirmed. Exploiting such an effect would need an attacker who times the victim's own
   operations on the same core with sub-nanosecond resolution and many repetitions on a
   key the attacker cannot choose; browsers coarsen timers for web content. Accepted for
   v1."
@@ -193,11 +197,14 @@ ADR 0301 addition.
     `pr-test-dit` (ADR 0547) in a native-only crate, or a platform API. It **cannot** set
     DOITM on x86 (kernel MSR; Linux exposes no per-process switch as of 6.x).
   - Recommendation: decide in C-07 whether native clients set DIT around unlock and
-    decryption (cost: a small slowdown on some cores; benefit: removes the measured
-    effect natively). For the browser the residual risk above is accepted.
-- **Reason:** the effect is real but small, needs a co-located attacker with fine timers
-  and repeated victim operations, and does not reveal a random key in any known way; the
-  spec should state it rather than claim constant time without qualification.
+    decryption (cost: a small slowdown on some cores; benefit: removes operand-dependent
+    timing natively, whether or not the M5 report is confirmed). For the browser the
+    residual risk above is accepted.
+- **Reason:** no operand-dependent effect is confirmed, but the platform gives no
+  guarantee without DIT/DOITM; any such effect would be small, need a co-located attacker
+  with fine timers and repeated victim operations, and does not reveal a random key in any
+  known way; the spec should state the residual risk rather than claim constant time
+  without qualification.
 
 ## Edits proposed for the second spec job
 - `spec/protocol.md` §4.1 (item 1), §3.2 (items 2, 4, 5), §3.3 (item 3), §6.8 (item 4),
@@ -213,6 +220,8 @@ ADR 0301 addition.
 ## Edits made on the C-01 branch (not in `spec/`)
 - Code: `MAX_SEAL_TO_PLAINTEXT_LEN` 65 520; `seal_to_bounded`, `open_from_bounded`,
   `aead_seal_bounded`, `aead_open_bounded`; module `limits` (items 3, 4).
-- ADR 0545 corrected (timing effect, decision rule, DIT control); ADR 0547 (DIT helper);
+- ADR 0545 corrected (timing effect, decision rule, DIT control) and amended 2026-12-14
+  (harness bias, harness control, 0x08 effect unconfirmed); ADR 0547 (DIT helper, amended
+  2026-12-14);
   ADR 0301 open items extended; ADR 0302 amendment (item 6).
 - `docs/05-implementierungsplan.md`: KDF obligations in the C-07 and E-01 cards.
