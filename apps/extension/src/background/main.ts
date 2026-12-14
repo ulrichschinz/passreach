@@ -18,6 +18,7 @@ import { acceptsEventPort, classify, originOf } from "./senders";
 import { fillByCommand } from "./fill";
 import { FillRecords, type Held } from "./saving";
 import { syncCapture } from "./capture";
+import { ClipboardClearer } from "./clipboard";
 
 const api = requireWebext();
 const ownOrigin = originOf(api.runtime.getURL(""));
@@ -40,6 +41,7 @@ const pending = new Map<string, Held>();
 const fills = new FillRecords(5 * 60 * 1000);
 const carried = new Map<number, { origin: string; username: string; until: number }>();
 const browserName = api.runtime.getURL("").startsWith("moz-extension:") ? "firefox" : "chromium";
+const clipboard = new ClipboardClearer(api, browserName);
 
 /** The toolbar button follows the lock state and a waiting save (09 §5). */
 async function showState(core: Core): Promise<void> {
@@ -59,6 +61,7 @@ const ready: Promise<{ route: Route; core: Core; hold: KeyHold }> = Core.start(a
       lockedBy.value = by;
       // Idle timeout or system lock: lock, drop a captured login (07 §4.3), tell the pages.
       const status = await core.client.lock();
+      await clipboard.clearNow().catch(() => undefined);
       capture.value = undefined;
       pending.clear();
       await core.noteLock(false);
@@ -86,6 +89,7 @@ const ready: Promise<{ route: Route; core: Core; hold: KeyHold }> = Core.start(a
     pending,
     fills,
     carried,
+    clipboard,
   });
   void showState(core);
   // A fresh background that finds an account comes up locked (the key lives only in memory).

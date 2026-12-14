@@ -11,6 +11,7 @@ import type { AppState, ExtMode, ItemDetail, Kind, PageInfo, Params, PopupData, 
 import type { WebExt } from "../shared/webext";
 import { normaliseServerUrl, parseOrigin, readServerUrl, registrableDomain, SERVER_KEY, type Core } from "./core";
 import type { Sender } from "./senders";
+import type { ClipboardClearer } from "./clipboard";
 import { fillItem } from "./fill";
 import { syncCapture } from "./capture";
 import { decide, NEVER_KEY, neverHash, newLoginDraft, passwordDraft, type FillRecords, type Held, type Known } from "./saving";
@@ -59,6 +60,8 @@ export interface Context {
   fills: FillRecords;
   /** A username step per tab, carried to the password step (07 §4.3: two-step logins). */
   carried: Map<number, { origin: string; username: string; until: number }>;
+  /** Clears the clipboard after a copy (E-03); absent in tests without a browser. */
+  clipboard?: ClipboardClearer;
 }
 
 /**
@@ -277,6 +280,7 @@ export function createHandlers(ctx: Context): Handlers {
     },
     "lock.lock": async () => {
       const s = await c().lock();
+      await ctx.clipboard?.clearNow().catch(() => undefined);
       ctx.capture.value = undefined;
       ctx.pending.clear();
       await ctx.core.noteLock(false);
@@ -450,6 +454,11 @@ export function createHandlers(ctx: Context): Handlers {
       return c().diagnosticsCheckServer(url);
     },
     "sync.state": async () => c().syncState(),
+    "clipboard.copied": async () => {
+      if (ctx.clipboard === undefined) return { until: null };
+      const settings = await orUnsupported(() => c().settingsGet(), DEFAULT_SETTINGS).catch(() => DEFAULT_SETTINGS);
+      return { until: await ctx.clipboard.schedule(settings.clipboardClearSecs) };
+    },
     "sync.now": async () => {
       const r = await c().syncNow();
       status(c().status());

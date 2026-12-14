@@ -30,7 +30,8 @@ export const CSP = [
 
 /** Permissions both browsers get. No host permissions at install. */
 // "idle": lock when the operating system locks the screen (E-01, I-01).
-const PERMISSIONS = ["storage", "activeTab", "scripting", "idle"];
+// "clipboardWrite": clear a copied secret after the set time (E-03).
+const PERMISSIONS = ["storage", "activeTab", "scripting", "idle", "clipboardWrite"];
 /**
  * The server's origin, asked for at sign-in (E-01 sprint) so the
  * background may reach the user's own server: any https origin, and plain
@@ -86,7 +87,8 @@ export function manifest(browser, version) {
     return {
       ...common,
       minimum_chrome_version: "121",
-      permissions: [...PERMISSIONS, "sidePanel"],
+      // "offscreen": the document that clears the clipboard (background/clipboard.ts).
+      permissions: [...PERMISSIONS, "sidePanel", "offscreen"],
       background: { service_worker: "background.js", type: "module" },
       side_panel: { default_path: "vault.html?in=panel" },
     };

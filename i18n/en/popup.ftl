@@ -104,7 +104,20 @@ popup-fill-not-yet = This pre-release build cannot fill yet. You can copy instea
 popup-fill-action = Fill in
 popup-fill-no-form = No login field found on this page. Nothing was filled.
 popup-fill-refused = Not filled: this page does not safely match the item, or it is not encrypted (http).
-popup-copied-uncleared = Copied. This pre-release build does not clear the clipboard yet.
+popup-copied-uncleared = Copied. Clearing the clipboard is turned off in the settings.
+# $seconds – seconds until the clipboard is cleared.
+popup-copied-clears = Copied. Cleared from the clipboard in { $seconds } seconds.
+popup-open-item = Open in vault
+popup-edit-item = Edit
+popup-hint-open = Open
+popup-hint-edit = Edit
+# $pulled – records received; $pushed – changes sent.
+popup-synced = Synced: { $pulled } received, { $pushed } sent.
+# $count – new conflicts after the sync.
+popup-synced-conflicts = { $count ->
+    [one] Synced. One item has a conflict; open the vault to resolve it.
+   *[other] Synced. { $count } items have a conflict; open the vault to resolve them.
+}
 popup-setup-needed = This device is not set up yet.
 popup-setup-action = Set up
 popup-menu-open-panel = Open in side panel

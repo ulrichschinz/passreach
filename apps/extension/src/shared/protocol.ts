@@ -277,6 +277,8 @@ export interface Api {
   "diag.check": [Empty, DiagResult[]];
   "sync.state": [Empty, SyncState];
   "sync.now": [Empty, SyncReport];
+  /** A page copied a secret; the background clears the clipboard after the set time. The clear time (epoch ms), or null when clearing is off. */
+  "clipboard.copied": [Empty, { until: number | null }];
   "setup.invite": [{ link: string }, InviteInfo & { sigilSvg: string }];
   "setup.create": [{ link: string; password: string }, EmergencyKit];
   "setup.kitStored": [Empty, null];
@@ -561,6 +563,7 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
   "diag.check": { parse: none, from: ["popup", "vault"] },
   "sync.state": { parse: none, from: ["vault"] },
   "sync.now": { parse: none, from: ["popup", "vault"] },
+  "clipboard.copied": { parse: none, from: ["popup", "vault"] },
   "setup.invite": { parse: fields(["link"], (r) => { const l = text(r["link"], 2048); return l === undefined ? undefined : { link: l }; }), from: ["setup"] },
   "setup.create": {
     parse: fields(["link", "password"], (r) => {

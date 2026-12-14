@@ -52,7 +52,7 @@ import {
 import { l10n } from "../app/boot";
 import { homeSealShape } from "../app/homeSeal";
 import { LockScreen } from "../app/LockScreen";
-import { copyText, fieldLabel, fieldOf, fieldValue } from "../app/secrets";
+import { copiedText, copyText, fieldLabel, fieldOf, fieldValue } from "../app/secrets";
 import { failureText, threadState, useAppState } from "../app/state";
 import { useAppText } from "../app/texts";
 import { Generator } from "../app/Generator";
@@ -295,10 +295,23 @@ function Unlocked({ state }: { state: AppState }) {
     if (want === "confirm") confirmRef.current?.scrollIntoView({ block: "start" });
   });
 
-  function say(text: string, kind: Notice["kind"], tone: Notice["tone"] = "default") {
+  function say(text: string, kind: Notice["kind"], tone: Notice["tone"] = "default", until?: number | null) {
     noticeId.current += 1;
-    setNotice(timedNotice(text, kind, noticeId.current, tone));
+    const n = timedNotice(text, kind, noticeId.current, tone);
+    // A copy's slip and its Docht run until the clipboard is really cleared.
+    setNotice(typeof until === "number" ? { ...n, until } : n);
   }
+
+  /** Copies and confirms with the real clear time (E-03: copy with expiry). */
+  const copyAndSay = (text: string, tone: Notice["tone"] = "default") =>
+    copyText(text).then(
+      (until) => {
+        say(copiedText(t, until), "copied", tone, until);
+      },
+      (e: unknown) => {
+        say(failureText(l10n, e), "hint");
+      },
+    );
 
   const commands = COMMANDS[l10n.locale];
   const rows: Row[] = [];
@@ -365,13 +378,14 @@ function Unlocked({ state }: { state: AppState }) {
     if (name === "lock") await lock();
     else if (name === "sync") {
       try {
-        await request("sync.now", {});
-        say(t("status-connected"), "hint");
+        const r = await request("sync.now", {});
+        say(r.newConflicts > 0 ? t("popup-synced-conflicts", { count: r.newConflicts }) : t("popup-synced", { pulled: r.pulled, pushed: r.pushed }), "hint", r.newConflicts > 0 ? "warning" : "default");
       } catch (e) {
         say(failureText(l10n, e), "hint");
       }
     } else if (name === "new login") newLogin(data?.page);
     else if (name === "generate") setGenOpen(true);
+    else if (name === "add device") openPage("vault.html#devices");
     else say(t("common-not-yet"), "hint");
   };
 
@@ -431,8 +445,7 @@ function Unlocked({ state }: { state: AppState }) {
       say(t(kind === "password" ? "popup-no-field.password" : "popup-no-field.username"), "hint");
       return;
     }
-    await copyText(text);
-    say(t("popup-copied-uncleared"), "copied", row.relation === undefined ? "default" : "warning");
+    await copyAndSay(text, row.relation === undefined ? "default" : "warning");
   };
 
   const copyCode = async (row: Row) => {
@@ -443,11 +456,19 @@ function Unlocked({ state }: { state: AppState }) {
     }
     try {
       const code = await request("totp.code", { id: row.item.id });
-      await copyText(code.code);
-      say(t("popup-copied-uncleared"), "copied", row.relation === undefined ? "default" : "warning");
+      await copyAndSay(code.code, row.relation === undefined ? "default" : "warning");
     } catch (e) {
       say(failureText(l10n, e), "hint");
     }
+  };
+
+  /** Opens the item in the vault tab, to read everything or to edit it (09 §6.2 "Öffnen"). */
+  const openItem = (row: Row | undefined, edit: boolean) => {
+    if (row?.item === undefined) {
+      say(t("popup-select-first"), "hint");
+      return;
+    }
+    openPage(`vault.html#${edit ? "edit" : "item"}=${encodeURIComponent(row.item.id)}`);
   };
 
   const showDetail = async (row: Row, large: boolean) => {
@@ -513,8 +534,12 @@ function Unlocked({ state }: { state: AppState }) {
     }
     if (e.altKey) {
       const k = e.code.replace(/^Key/, "").toLowerCase();
-      if (!["p", "u", "c", "g"].includes(k)) return;
+      if (!["p", "u", "c", "g", "o", "e"].includes(k)) return;
       e.preventDefault();
+      if (k === "o" || k === "e") {
+        openItem(current, k === "e");
+        return;
+      }
       if (current?.item === undefined) {
         say(t("popup-select-first"), "hint");
         return;
@@ -533,6 +558,8 @@ function Unlocked({ state }: { state: AppState }) {
     { keys: ["alt", "U"], label: t("popup-hint-username") },
     { keys: ["alt", "C"], label: t("popup-hint-code") },
     { keys: ["alt", "G"], label: t("popup-hint-large") },
+    { keys: ["alt", "O"], label: t("popup-hint-open") },
+    { keys: ["alt", "E"], label: t("popup-hint-edit") },
     { keys: ["esc"], label: t("popup-hint-back") },
   ];
 
@@ -711,20 +738,20 @@ function Unlocked({ state }: { state: AppState }) {
                   .filter((f) => f.kind !== "totp" && f.value.kind !== "linked")
                   .map((f) =>
                     f.value.kind === "hidden" ? (
-                      <Field key={f.fieldId} label={fieldLabel(t, f)} value="" secret load={() => fieldValue(f)} onCopy={(v) => void copyText(v).then(() => { say(t("popup-copied-uncleared"), "copied"); })} actionsVisible />
+                      <Field key={f.fieldId} label={fieldLabel(t, f)} value="" secret load={() => fieldValue(f)} onCopy={(v) => void copyAndSay(v)} actionsVisible />
                     ) : f.value.kind === "plain" ? (
-                      <Field key={f.fieldId} label={fieldLabel(t, f)} value={f.value.value} onCopy={(v) => void copyText(v).then(() => { say(t("popup-copied-uncleared"), "copied"); })} actionsVisible />
+                      <Field key={f.fieldId} label={fieldLabel(t, f)} value={f.value.value} onCopy={(v) => void copyAndSay(v)} actionsVisible />
                     ) : null,
                   )
               : null}
             {item.summary.host !== undefined && user?.value.kind === "plain" ? (
-              <Field label={t("field-username")} value={user.value.value} onCopy={(v) => void copyText(v).then(() => { say(t("popup-copied-uncleared"), "copied"); })} actionsVisible />
+              <Field label={t("field-username")} value={user.value.value} onCopy={(v) => void copyAndSay(v)} actionsVisible />
             ) : null}
             {item.summary.host === undefined || pw === undefined ? null : (
-              <Field label={t("field-password")} value="" secret load={() => fieldValue(pw)} onCopy={(v) => void copyText(v).then(() => { say(t("popup-copied-uncleared"), "copied"); })} actionsVisible />
+              <Field label={t("field-password")} value="" secret load={() => fieldValue(pw)} onCopy={(v) => void copyAndSay(v)} actionsVisible />
             )}
             {detail.code === undefined ? null : (
-              <TotpCode code={detail.code.code} period={detail.code.period} remaining={detail.code.remaining} onCopy={(c) => void copyText(c).then(() => { say(t("popup-copied-uncleared"), "copied"); })} />
+              <TotpCode code={detail.code.code} period={detail.code.period} remaining={detail.code.remaining} onCopy={(c) => void copyAndSay(c)} />
             )}
             {current?.item === undefined ? null : (
               <Button
@@ -737,6 +764,16 @@ function Unlocked({ state }: { state: AppState }) {
               >
                 {t("popup-fill-action")}
               </Button>
+            )}
+            {current?.item === undefined ? null : (
+              <div class="pr-detail__actions">
+                <Button variant="ruled" icon="vault" onClick={() => { openItem(current, false); }}>
+                  {t("popup-open-item")}
+                </Button>
+                <Button variant="quiet" onClick={() => { openItem(current, true); }}>
+                  {t("popup-edit-item")}
+                </Button>
+              </div>
             )}
           </>
         )}

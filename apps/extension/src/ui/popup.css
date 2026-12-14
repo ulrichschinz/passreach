@@ -324,3 +324,10 @@
   gap: var(--pr-space-1);
   color: var(--pr-text-muted);
 }
+
+/* Open in the vault and edit, below "Fill in" in the quick view (E-03). */
+.pr-detail__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pr-space-2);
+}

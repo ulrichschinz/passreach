@@ -162,7 +162,8 @@ test.describe("manifests", () => {
       expect(m["optional_host_permissions"]).toEqual(["https://*/*", "http://*/*"]);
       expect(m["permissions"]).toEqual(expect.arrayContaining(["storage", "activeTab", "idle"]));
       // E-05 sprint cut: "scripting" injects fill.js on demand (with activeTab), still no host permissions.
-      expect((m["permissions"] as string[]).filter((p) => !["storage", "activeTab", "scripting", "idle", "sidePanel"].includes(p))).toEqual([]);
+      // E-03: "clipboardWrite" (both) and "offscreen" (Chromium) clear a copied secret after the set time.
+      expect((m["permissions"] as string[]).filter((p) => !["storage", "activeTab", "scripting", "idle", "sidePanel", "clipboardWrite", "offscreen"].includes(p))).toEqual([]);
     }
   });
 });

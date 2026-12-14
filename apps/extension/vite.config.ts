@@ -79,6 +79,7 @@ export default defineConfig(({ mode }) => {
               vault: "vault.html",
               setup: "setup.html",
               patterns: "patterns.html",
+              offscreen: "offscreen.html",
             },
             output: {
               // A fixed layout instead of one chunk per sharing pattern: each
