@@ -13,6 +13,7 @@ import { normaliseServerUrl, parseOrigin, readServerUrl, registrableDomain, SERV
 import type { Sender } from "./senders";
 import { fillItem } from "./fill";
 import { syncCapture } from "./capture";
+import type { Ceremonies } from "../passkeys/ceremony";
 import { decide, NEVER_KEY, neverHash, newLoginDraft, passwordDraft, type FillRecords, type Held, type Known } from "./saving";
 
 export type Handlers = { readonly [K in Kind]: (params: Params<K>, sender: Sender) => Promise<Result<K>> };
@@ -59,6 +60,8 @@ export interface Context {
   fills: FillRecords;
   /** A username step per tab, carried to the password step (07 §4.3: two-step logins). */
   carried: Map<number, { origin: string; username: string; until: number }>;
+  /** Passkey ceremonies of web pages waiting for the user's choice (E-09). */
+  passkeys?: Ceremonies;
 }
 
 /**
@@ -577,6 +580,20 @@ export function createHandlers(ctx: Context): Handlers {
       return Promise.resolve(status(c().status()));
     },
     "fill.item": async ({ id, confirm, frameOrigin }) => fillItem(ctx.core, ctx.api, id, confirm, ctx.fills, frameOrigin),
+    "passkey.request": async (ask, sender) => {
+      if (sender.kind !== "content" || ctx.passkeys === undefined) return { use: "browser" };
+      return ctx.passkeys.request(ask, sender);
+    },
+    "passkey.pending": async ({ id }) => {
+      if (ctx.passkeys === undefined) throw invalid("id");
+      return ctx.passkeys.pending(id);
+    },
+    "passkey.decide": async ({ id, choice, credentialId, password }) => {
+      if (ctx.passkeys === undefined) throw invalid("id");
+      const r = await ctx.passkeys.decide(id, choice, credentialId, password);
+      if (choice === "passreach") ctx.changed(ctx.core.client.status());
+      return r;
+    },
     "demo.page": ({ url }) => {
       ctx.demoPage.url = url;
       return Promise.resolve(null);

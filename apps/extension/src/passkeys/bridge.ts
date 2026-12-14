@@ -1,0 +1,52 @@
+// SPDX-FileCopyrightText: PassReach contributors
+// SPDX-License-Identifier: MPL-2.0
+
+// The bridge of the passkey support (E-09, passkey-bridge.js): an isolated
+// content script that passes the page script's WebAuthn calls to the
+// background and the answers back. It adds no origin and no secret: the
+// background takes the origin from the browser (sender), and an answer is
+// what this page gets anyway. Malformed requests are not forwarded; the
+// background checks every field once more (shared/protocol.ts).
+
+const REQ = "passreach-webauthn-request";
+const RES = "passreach-webauthn-response";
+
+interface RuntimeLike {
+  sendMessage(message: unknown): Promise<unknown> | undefined;
+}
+
+const g = globalThis as { browser?: { runtime?: RuntimeLike }; chrome?: { runtime?: RuntimeLike }; __passreachPasskeyBridge?: boolean };
+const runtime = g.browser?.runtime ?? g.chrome?.runtime;
+
+function answer(nonce: string, body: Record<string, unknown>): void {
+  // A string detail crosses the world boundary in both browsers.
+  document.dispatchEvent(new CustomEvent(RES, { detail: JSON.stringify({ nonce, ...body }) }));
+}
+
+async function forward(nonce: string, message: unknown): Promise<void> {
+  let outcome: unknown = { use: "browser" };
+  try {
+    const reply = (await runtime?.sendMessage({ v: 1, kind: "passkey.request", params: message })) as { ok?: unknown; value?: unknown } | undefined;
+    if (reply?.ok === true && typeof reply.value === "object" && reply.value !== null) outcome = reply.value;
+  } catch {
+    // The extension was reloaded: the browser's own dialog.
+  }
+  answer(nonce, { outcome });
+}
+
+if (runtime !== undefined && g.__passreachPasskeyBridge !== true) {
+  g.__passreachPasskeyBridge = true;
+  document.addEventListener(REQ, (e) => {
+    const detail = (e as CustomEvent<unknown>).detail;
+    if (typeof detail !== "string" || detail.length > 64 * 1024) return;
+    let parsed: { nonce?: unknown; message?: unknown };
+    try {
+      parsed = JSON.parse(detail) as typeof parsed;
+    } catch {
+      return;
+    }
+    if (typeof parsed.nonce !== "string" || parsed.nonce.length > 128 || typeof parsed.message !== "object" || parsed.message === null) return;
+    answer(parsed.nonce, { ack: true });
+    void forward(parsed.nonce, parsed.message);
+  });
+}

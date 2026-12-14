@@ -50,7 +50,7 @@ import type {
 export const PROTOCOL_VERSION = 1;
 
 /** Extension pages, by the file the browser reports as the sender's URL. */
-export type PageKind = "popup" | "vault" | "setup";
+export type PageKind = "popup" | "vault" | "setup" | "passkey";
 /** Every kind of sender the background can tell apart. */
 export type SenderKind = PageKind | "content";
 
@@ -58,6 +58,7 @@ export const PAGE_PATHS: Readonly<Record<string, PageKind>> = {
   "/popup.html": "popup",
   "/vault.html": "vault",
   "/setup.html": "setup",
+  "/passkey.html": "passkey",
 };
 
 /** An item summary with its sigil already rendered (SVG text from pr-sigil). */
@@ -208,6 +209,46 @@ export type DemoScenario = "noAccount" | "locked" | "unlocked";
 
 type Empty = Record<string, never>;
 
+// --- Passkeys (E-09) -----------------------------------------------------------
+// Binary values travel as base64url text (runtime messages are JSON in
+// Chromium). Nothing here is secret: a ceremony's answer is what the page
+// receives anyway; private keys never leave the client.
+
+/** A WebAuthn call of a page, as the bridge forwards it. The origin is never part of it. */
+export interface PasskeyAsk {
+  op: "create" | "get";
+  /** The rpId the page asked for; null means the page's own host. */
+  rpId: string | null;
+  rpName: string;
+  userName: string;
+  userHandle: string;
+  challenge: string;
+  uv: "required" | "preferred" | "discouraged";
+  /** allowCredentials (get) or excludeCredentials (create). */
+  credentials: string[];
+  /** pubKeyCredParams algorithms (create). */
+  algs: number[];
+}
+
+/** What the page receives: fall back to the browser, cancel, or PassReach's answer. */
+export type PasskeyOutcome =
+  | { use: "browser" }
+  | { use: "cancel" }
+  | { use: "created"; id: string; clientDataJSON: string; attestationObject: string; authenticatorData: string; publicKey: string; alg: number }
+  | { use: "asserted"; id: string; clientDataJSON: string; authenticatorData: string; signature: string; userHandle: string };
+
+/** The ceremony the choice dialog shows. */
+export interface PasskeyPending {
+  op: "create" | "get";
+  origin: string;
+  rpId: string;
+  rpName: string;
+  userName: string;
+  uv: "required" | "preferred" | "discouraged";
+  /** Passkeys PassReach holds for this rpId (empty while locked). */
+  candidates: { itemId: string; name: string; credentialId: string; userName: string }[];
+}
+
 /** Every request: its parameters and its result. */
 export interface Api {
   "app.state": [Empty, AppState];
@@ -317,6 +358,12 @@ export interface Api {
   /** Demo switch: a login submitted on `url`, as E-05's content script will report it. */
   "demo.capture": [{ url: string; username: string; password: string }, null];
   "fill.item": [{ id: string; confirm: FillConfirm; frameOrigin?: string }, FillResult];
+  /** The passkey bridge (E-09): a page called navigator.credentials; answers once the user chose. */
+  "passkey.request": [PasskeyAsk, PasskeyOutcome];
+  /** The choice dialog loads its ceremony. */
+  "passkey.pending": [{ id: string }, PasskeyPending];
+  /** The user's choice; "passreach" runs the ceremony (password only when UV is required). */
+  "passkey.decide": [{ id: string; choice: "passreach" | "browser" | "cancel"; credentialId: string | null; password: string | null }, null];
 }
 
 export type Kind = keyof Api;
@@ -422,8 +469,14 @@ interface Entry<K extends Kind> {
   from: readonly SenderKind[];
 }
 
-const PAGES: readonly SenderKind[] = ["popup", "vault", "setup"];
-const UNLOCKERS: readonly SenderKind[] = ["popup", "vault"];
+const PAGES: readonly SenderKind[] = ["popup", "vault", "setup", "passkey"];
+const UNLOCKERS: readonly SenderKind[] = ["popup", "vault", "passkey"];
+
+const B64U = /^[A-Za-z0-9_-]*$/;
+function b64uText(v: unknown, max: number): string | undefined {
+  const t = text(v, max);
+  return t !== undefined && B64U.test(t) ? t : undefined;
+}
 
 /**
  * The allow-table and the parameter checks. Content scripts (E-05) are a
@@ -670,6 +723,38 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
       })(raw);
     },
     from: ["popup"],
+  },
+  // Content scripts only; the origin is the sender's, never the message's.
+  "passkey.request": {
+    parse: fields(["op", "rpId", "rpName", "userName", "userHandle", "challenge", "uv", "credentials", "algs"], (r) => {
+      const op = oneOf(r["op"], ["create", "get"] as const);
+      const rpId = r["rpId"] === null ? null : text(r["rpId"], 253);
+      const rpName = text(r["rpName"], 256);
+      const userName = text(r["userName"], 256);
+      const userHandle = b64uText(r["userHandle"], 128);
+      const challenge = b64uText(r["challenge"], 1024);
+      const uv = oneOf(r["uv"], ["required", "preferred", "discouraged"] as const);
+      const creds = r["credentials"];
+      const algs = r["algs"];
+      if (op === undefined || rpId === undefined || rpName === undefined || userName === undefined || userHandle === undefined || challenge === undefined || uv === undefined) return undefined;
+      if (!Array.isArray(creds) || creds.length > 64 || !Array.isArray(algs) || algs.length > 16) return undefined;
+      const credentials = creds.map((c) => b64uText(c, 1400));
+      if (credentials.some((c) => c === undefined)) return undefined;
+      if (!algs.every((a) => typeof a === "number" && Number.isInteger(a))) return undefined;
+      return { op, rpId, rpName, userName, userHandle, challenge, uv, credentials: credentials as string[], algs: algs as number[] };
+    }),
+    from: ["content"],
+  },
+  "passkey.pending": { parse: fields(["id"], (r) => id(r)), from: ["passkey"] },
+  "passkey.decide": {
+    parse: fields(["id", "choice", "credentialId", "password"], (r) => {
+      const item = id(r);
+      const choice = oneOf(r["choice"], ["passreach", "browser", "cancel"] as const);
+      const credentialId = r["credentialId"] === null ? null : b64uText(r["credentialId"], 1400);
+      const pw = r["password"] === null ? null : text(r["password"]);
+      return item === undefined || choice === undefined || credentialId === undefined || pw === undefined ? undefined : { id: item.id, choice, credentialId, password: pw };
+    }),
+    from: ["passkey"],
   },
   "demo.page": {
     parse: fields(["url"], (r) => {
