@@ -69,6 +69,7 @@ pub fn forwardable(command: &str) -> bool {
             | "show"
             | "copy"
             | "cp"
+            | "ssh-key"
             | "totp"
             | "code"
             | "status"

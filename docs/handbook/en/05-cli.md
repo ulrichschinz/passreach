@@ -105,6 +105,15 @@ Items
   attach add <item> --file PATH [--name N]
   attach get <item> --name N --out PATH   save one (new file, mode 0600)
   attach rm <item> --name N
+  open <item> [--copy]            open the item's web address in the browser;
+                                  --copy also copies the password (30 s)
+  ssh-add <item> [--lifetime S] [--confirm]
+                                  add an SSH key item to the running ssh-agent
+                                  (through ssh-add's stdin, never a file)
+  ssh-key <item>                  print the public key of an SSH key item
+  add <name> --type ssh_key --key-file PATH
+                                  store an SSH key from its file (and PATH.pub)
+  wifi-qr <item>                  show a Wi-Fi item as a QR code to join (needs qrencode)
   run --env VAR=<item>[#field]… -- <command> [args]
                                   run a command with secrets in its environment
                                   (password unless #field names another field)
@@ -622,6 +631,39 @@ cleared after 30 s), or printed like `get` with `--show` (secrets still
 hidden). An empty answer cancels (exit code 5); without `<terms>` every item
 is a candidate. With a CLI session (`passreach unlock`) `pick` lists and
 copies through the session, so no master password is asked.
+
+### SSH keys, web addresses and Wi-Fi
+
+```
+passreach add <name> --type ssh_key --key-file PATH [--field Comment=TEXT]
+passreach ssh-add <item> [--lifetime SECONDS] [--confirm]
+passreach ssh-key <item>
+passreach open <item> [--copy]
+passreach wifi-qr <item>
+```
+
+- `add --type ssh_key --key-file ~/.ssh/id_ed25519` stores the private key
+  from the file and, if `~/.ssh/id_ed25519.pub` exists, the public key. The
+  key file can then be deleted from the disk.
+- `ssh-add <item>` hands the private key to `ssh-add -` on its standard
+  input, so the running ssh-agent (`SSH_AUTH_SOCK`) holds it; the key is
+  never written to a file. `--lifetime 3600` removes it from the agent after
+  an hour (`ssh-add -t`), `--confirm` makes the agent ask before each use
+  (`ssh-add -c`). A key with a passphrase makes ssh-add ask for it. Without
+  a running agent the command stops with a hint (`eval "$(ssh-agent)"`).
+- `ssh-key <item>` prints the public key, for example for
+  `~/.ssh/authorized_keys` or a Git host (`--json` gives name and key). It
+  also works through a CLI session.
+- `open <item>` opens the first web address of the item in the default
+  browser (`open` on macOS, `xdg-open` on Linux). Only `http://` and
+  `https://` addresses (or a bare host name, opened as `https://`) are
+  opened, never `file:`, `javascript:` or app links. `--copy` also copies the
+  password; it is cleared after 30 s.
+- `wifi-qr <item>` shows a Wi-Fi item (fields `Network name`, `Password`,
+  `Security`) as a QR code in the terminal; phones join the network by
+  scanning it. It needs `qrencode` (`brew install qrencode`,
+  `apt install qrencode`). The code contains the password: show it only to
+  people who may join.
 
 ### add
 

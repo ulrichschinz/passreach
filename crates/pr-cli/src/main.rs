@@ -15,6 +15,7 @@ mod backend;
 mod cmd;
 mod exec;
 mod extra;
+mod keys;
 mod lineedit;
 mod native;
 mod term;
@@ -76,6 +77,15 @@ Items
   pick [<terms>] [--field LABEL] [--show]
                                   fuzzy-find an item, choose it from a numbered list,
                                   then copy it (or show it with --show)
+  open <item> [--copy]            open the item's web address in the browser;
+                                  --copy also copies the password (30 s)
+  ssh-add <item> [--lifetime S] [--confirm]
+                                  add an SSH key item to the running ssh-agent
+                                  (through ssh-add's stdin, never a file)
+  ssh-key <item>                  print the public key of an SSH key item
+  add <name> --type ssh_key --key-file PATH
+                                  store an SSH key from its file (and PATH.pub)
+  wifi-qr <item>                  show a Wi-Fi item as a QR code to join (needs qrencode)
   add <name> [--url U]… [--username U] [--generate [generator options]]
              [--tag T]… [--notes N] [--favorite] [--totp] [--reprompt]
                                   add a login; asks for the password, empty = generate;
@@ -208,6 +218,10 @@ fn dispatch(ctx: &mut Ctx<'_>, args: &Args) -> R<bool> {
         "get" | "show" => cmd::get(ctx, args)?,
         "copy" | "cp" => cmd::copy(ctx, args)?,
         "pick" => extra::pick(ctx, args)?,
+        "ssh-add" => keys::ssh_add(ctx, args)?,
+        "ssh-key" => keys::ssh_key(ctx, args)?,
+        "open" => keys::open(ctx, args)?,
+        "wifi-qr" => keys::wifi_qr(ctx, args)?,
         "totp" | "code" => cmd::totp(ctx, args)?,
         "add" => cmd::add(ctx, args)?,
         "import" => cmd::import(ctx, args)?,
@@ -361,6 +375,7 @@ const SHELL_COMMANDS: &[&str] = &[
     "import",
     "lock",
     "ls",
+    "open",
     "pair",
     "pick",
     "quit",
@@ -371,6 +386,8 @@ const SHELL_COMMANDS: &[&str] = &[
     "search",
     "security-log",
     "settings",
+    "ssh-add",
+    "ssh-key",
     "status",
     "sync",
     "tags",
@@ -378,6 +395,7 @@ const SHELL_COMMANDS: &[&str] = &[
     "unarchive",
     "unfav",
     "unlock",
+    "wifi-qr",
 ];
 
 /// Commands whose first argument is an item name.
@@ -404,6 +422,10 @@ const ITEM_COMMANDS: &[&str] = &[
     "dup",
     "history",
     "pick",
+    "open",
+    "ssh-add",
+    "ssh-key",
+    "wifi-qr",
 ];
 
 /// Tab completion in the shell: commands for the first word, item names
