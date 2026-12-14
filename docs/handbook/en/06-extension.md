@@ -185,6 +185,10 @@ left and a copy button; TOTP, HOTP and Steam Guard codes work.
 | **Related sites** | items for another address on the same domain; filling asks first |
 | **Recently used** | your other items |
 
+The selected row also has small buttons for the mouse: copy the username,
+copy the password, copy the code (items with a one-time code) and the quick
+view; they do the same as Alt+U, Alt+P, Alt+C and Shift+Enter.
+
 A page with no item shows "Nothing is saved for this site." and the button
 **Create login**, which opens the vault with a new login for this page.
 

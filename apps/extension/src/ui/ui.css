@@ -1453,3 +1453,34 @@
 .pr-logo--locked .pr-logo__tile {
   fill: var(--pr-line-control);
 }
+
+/* E-03: copy and quick view on the selected row, for the pointer (no focus:
+   the keys use Alt+P/U/C and Shift+Enter through the Reichweite line). */
+.pr-entry__hint:has(.pr-entry__actions) {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--pr-space-2);
+}
+
+.pr-entry__actions {
+  display: inline-flex;
+  gap: var(--pr-space-1);
+}
+
+.pr-entry__action {
+  display: inline-grid;
+  place-items: center;
+  min-inline-size: var(--pr-size-control-compact);
+  min-block-size: var(--pr-size-control-compact);
+  padding: 0;
+  border: var(--pr-line-hair) solid transparent;
+  border-radius: var(--pr-radius-control);
+  background: transparent;
+  color: var(--pr-text-secondary);
+  cursor: pointer;
+}
+
+.pr-entry__action:hover {
+  border-color: var(--pr-brass);
+  color: var(--pr-text-primary);
+}

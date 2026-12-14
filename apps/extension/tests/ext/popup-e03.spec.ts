@@ -44,9 +44,12 @@ test("the quick view offers Open in vault and Edit; sync reports what moved", as
   await d.open("popup.html");
   await waitReady(d);
   await waitFor(d, () => document.querySelector("[role=option]") !== null, null);
-  // Shift+Enter on the first row opens the quick view.
-  await d.press("ArrowDown");
-  await d.press("Shift+Enter");
+  // The selected row's pointer shortcuts: username, password, (code,) quick view.
+  await waitFor(d, () => document.querySelector(".pr-entry--selected .pr-entry__action") !== null, null);
+  const actions = await d.evaluate(() => [...document.querySelectorAll<HTMLElement>(".pr-entry--selected .pr-entry__action")].map((b) => b.dataset["action"]), null);
+  expect(actions).toEqual(expect.arrayContaining(["username", "password", "quick"]));
+  // The quick-view button opens the quick view.
+  await click(d, ".pr-entry--selected [data-action=quick]");
   await waitFor(d, () => document.querySelector(".pr-detail__actions") !== null, null);
   const labels = await d.evaluate(() => [...document.querySelectorAll(".pr-detail__actions button")].map((b) => b.textContent.trim()), null);
   expect(labels).toEqual(["Im Tresor öffnen", "Bearbeiten"]);

@@ -216,6 +216,11 @@ Eine Seite ohne Eintrag zeigt „Für diese Seite ist nichts gespeichert.“ und
 die Schaltfläche **Login anlegen**, die den Tresor mit einem neuen Login für
 diese Seite öffnet.
 
+Die ausgewählte Zeile hat außerdem kleine Schaltflächen für die Maus:
+Benutzername kopieren, Passwort kopieren, Code kopieren (bei Einträgen mit
+Einmalcode) und Schnellansicht; sie tun dasselbe wie Alt+U, Alt+P, Alt+C und
+Umschalt+Eingabe.
+
 **Schnellansicht** (Umschalt+Eingabe): Benutzername und Passwort des
 Eintrags mit **Kopieren**, **Zeigen**, **Großanzeige** (das Passwort in großen
 Zeichen, in Vierergruppen), dem aktuellen Einmalcode (er wechselt von selbst

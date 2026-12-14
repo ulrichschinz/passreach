@@ -651,6 +651,17 @@ function Unlocked({ state }: { state: AppState }) {
   // entry of another site only when it is selected, so a calm list stays
   // calm and the comparison stands where the user is about to act.
   const shownRelation = (r: Row, i: number) => (r.relation !== undefined && (r.group === "related" || i === selected) ? r.relation : undefined);
+  /** Pointer shortcuts on the selected entry (E-03): the same as Alt+U/P/C and Shift+Enter. */
+  const rowActions = (r: Row) => [
+    ...(r.view === true
+      ? []
+      : [
+          { id: "username", icon: "copy" as const, label: t("popup-hint-username"), onClick: () => void copyField(r, "username") },
+          { id: "password", icon: "asterisk" as const, label: t("popup-hint-password"), onClick: () => void copyField(r, "password") },
+        ]),
+    ...(r.item?.hasTotp === true ? [{ id: "code", icon: "clock-countdown" as const, label: t("popup-hint-code"), onClick: () => void copyCode(r) }] : []),
+    { id: "quick", icon: "dots-three" as const, label: t("popup-hint-quick-view"), onClick: () => void showDetail(r, false) },
+  ];
   const renderGroup = (group: Group) =>
     rows.map((r, i) =>
       r.group !== group ? null : (
@@ -664,6 +675,7 @@ function Unlocked({ state }: { state: AppState }) {
           {...(group === "here" && linked ? { linked: rows.filter((x) => x.group === "here").at(-1) === r ? ("end" as const) : ("middle" as const) } : {})}
           selected={i === selected}
           hint={<KeyHint keys={["enter"]} label={hintFor(r)} />}
+          {...(r.item === undefined || i !== selected ? {} : { actions: rowActions(r) })}
           onPointerSelect={() => {
             setIndex(i);
           }}
