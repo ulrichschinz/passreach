@@ -44,7 +44,7 @@ export interface Context {
   /** The submitted login waiting for the popup, if any (memory only, never stored). */
   capture: { value: Capture | undefined };
   /** Why the vault locked on its own (set by the key hold, cleared at unlock). */
-  lockedBy?: { value: "idle" | "system" | undefined };
+  lockedBy?: { value: "idle" | "system" | "restart" | undefined };
   /** Called when a save card appears or goes (the toolbar badge). */
   saveChanged: () => void;
   /** The browser this background runs in. */

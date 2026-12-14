@@ -14,6 +14,7 @@ lock-greeting-night = Hello.
 
 lock-title = Your vault is locked.
 lock-by-idle = Locked after a while without activity. Your vault stays encrypted.
+lock-by-restart = Locked after the browser or { -brand-name } restarted.
 lock-by-system = Locked together with your screen. Your vault stays encrypted.
 lock-password-label = Master password
 lock-password-placeholder = Enter your master password

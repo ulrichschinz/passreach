@@ -103,8 +103,9 @@ und **Entsperren**.
 - „Gib zuerst dein Master-Passwort ein.“ erscheint bei leerem Feld.
 - „Die Feststelltaste ist an.“ warnt dich, bevor du tippst.
 - „Gesperrt nach einer Weile ohne Aktivität.“ oder „Mit dem Bildschirm
-  gesperrt.“ sagt, warum sich der Tresor von selbst gesperrt hat
-  (Zeitablauf oder das Betriebssystem hat den Bildschirm gesperrt).
+  gesperrt.“ oder „Gesperrt nach einem Neustart des Browsers oder von
+  PassReach.“ sagt, warum sich der Tresor von selbst gesperrt hat
+  (Zeitablauf, Bildschirmsperre des Betriebssystems oder Neustart).
 
 Beim Entsperren holt die Erweiterung den Tresor vom Server; der Server muss
 also laufen.

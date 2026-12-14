@@ -46,6 +46,7 @@ export const I01_IDS = [
   "lock-alt-pin",
   "lock-attempts",
   "lock-by-idle",
+  "lock-by-restart",
   "lock-by-system",
   "lock-empty",
   "lock-greeting-evening",

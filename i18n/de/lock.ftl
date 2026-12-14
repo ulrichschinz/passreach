@@ -14,6 +14,7 @@ lock-greeting-night = Hallo.
 
 lock-title = Dein Tresor ist zu.
 lock-by-idle = Gesperrt nach einer Weile ohne Aktivität. Dein Tresor bleibt verschlüsselt.
+lock-by-restart = Gesperrt nach einem Neustart des Browsers oder von { -brand-name }.
 lock-by-system = Mit dem Bildschirm gesperrt. Dein Tresor bleibt verschlüsselt.
 lock-password-label = Master-Passwort
 lock-password-placeholder = Master-Passwort eingeben

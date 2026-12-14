@@ -44,7 +44,7 @@ async function showState(core: Core): Promise<void> {
 }
 
 /** Why the vault locked on its own; the lock screen says it (I-01). */
-const lockedBy: { value: "idle" | "system" | undefined } = { value: undefined };
+const lockedBy: { value: "idle" | "system" | "restart" | undefined } = { value: undefined };
 
 const ready: Promise<{ route: Route; core: Core; hold: KeyHold }> = Core.start(api).then((core) => {
   const hold = new KeyHold(
@@ -78,6 +78,8 @@ const ready: Promise<{ route: Route; core: Core; hold: KeyHold }> = Core.start(a
     browser: browserName,
   });
   void showState(core);
+  // A fresh background that finds an account comes up locked (the key lives only in memory).
+  if (core.client.status().lock === "locked") lockedBy.value = "restart";
   void hold.follow(core.client.status().lock);
   // System lock (screen locked): lock the vault too, where the API exists.
   api.idle?.onStateChanged.addListener((state) => {
