@@ -60,7 +60,8 @@ state on `main`:
 
 ## Component diagram
 
-Solid arrows exist on `main`; dashed arrows are planned.
+An arrow means "uses" (depends on or talks to). Solid arrows exist on
+`main`; dashed arrows are planned.
 
 ```mermaid
 flowchart TB
@@ -77,11 +78,10 @@ flowchart TB
         client["pr-client<br/>public client API, fake + real client"]
         sigil["pr-sigil"]
         i18n["pr-i18n"]
-        format --> crypto
         account --> format
         account --> crypto
-        vault --> account
         vault --> format
+        vault --> crypto
         sync --> account
         sync --> vault
         client --> sync
@@ -97,17 +97,17 @@ flowchart TB
     admin["pr-admin<br/>passreach-admin (skeleton)"]
     android["Android app (planned)"]
 
-    client --> wasm --> ext
-    client --> cli
-    i18n --> cli
+    ext --> wasm --> client
+    cli --> client
+    cli --> i18n
     server --> mock
     server --> account
     server --> crypto
     cli -- "HTTP + CBOR, /v1" --> server
     ext -- "HTTP + CBOR, /v1" --> server
     admin -.-> server
-    client -.->|UniFFI| android
-    spec -. "vectors checked by" .-> format
+    android -.->|UniFFI| client
+    format -->|checked against vectors| spec
 ```
 
 The full dependency list per crate is in [components.md](components.md).

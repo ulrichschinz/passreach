@@ -9,35 +9,39 @@ states come from [docs/STATUS.md](../STATUS.md) as of 2026-12-14.
 
 | State | Meaning |
 |---|---|
-| **done** | Built, reviewed in independent critique rounds (plan §2.2), verified before merge, merged. Still no external audit. |
+| **done** | Built, reviewed in independent critique rounds (plan §2.2; batch-1 packages also had a pre-merge verification), merged. Still no external audit. |
 | **alpha** | Merged in the alpha sprint of 2026-12-14 **without critique rounds and without security review** ("critique pending" in STATUS). Works end to end with test data; known gaps listed. |
 | **contract** | A frozen interface plus a fake or mock implementation for tests; done in the sense above. |
 | **skeleton** | An empty crate or binary that only prints its name and version. The work is planned, see [ROADMAP.md](../../ROADMAP.md). |
 
 ## Dependency graph (workspace crates)
 
-Normal dependencies only; dev-dependencies are left out.
+Normal dependencies; dashed arrows are optional (behind a feature) or, where
+marked, dev-only. Other dev-dependencies are left out.
 
 ```mermaid
 flowchart LR
-    crypto[pr-crypto] --> dit[pr-test-dit]
+    crypto[pr-crypto] -.->|dev only| dit[pr-test-dit]
     format[pr-format]
     account[pr-account] --> crypto & format
     vault[pr-vault] --> crypto & format
     store[pr-store]
     sync[pr-sync] --> account & vault & crypto & format
     client[pr-client] --> sigil[pr-sigil]
-    client -. "feature real" .-> account & vault & sync & crypto & format & store
+    client -.->|feature real| sync
+    client -.->|feature real| store
+    client -.->|feature real| account
+    client -.->|feature real| vault
     wasm[pr-wasm] --> client
-    wasm -. "feature real" .-> sync
+    wasm -.->|feature real| sync
     cli[pr-cli] --> client & sync & store & crypto
     cli --> i18n[pr-i18n]
     server[pr-server] --> account & crypto & format
     server --> mock[pr-mock-server]
 ```
 
-`pr-crypto` depends on `pr-test-dit` only as a dev-dependency for the timing
-control; it is drawn because it is part of the crypto test set-up.
+`pr-test-dit` is drawn because it is part of the crypto test set-up (timing
+control).
 
 ## Core crates (`crates/`)
 
