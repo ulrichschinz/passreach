@@ -33,7 +33,7 @@ contains a value, it is written in angle brackets, for example `<host>`.
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| Every CLI command fails with `cannot load the stored account (is the server running?): Offline` | `passreachd` is not running, or runs on another port than the one in your account | start the server with the same `--data` and port as when the account was created |
+| A CLI command fails with `cannot load the stored account: Offline` | the server is not reachable and no chain is stored yet (an account from before the F round) | start the server once with the same `--data` and port; after that, loading works offline |
 | After a few CLI commands: `The server reported an error. [Server]`; with `PASSREACH_DEBUG=1`: `RateLimited` | each one-shot command signs in; the server's sign-in limit (10 auth requests per minute, about five commands) is reached | run `passreach unlock` first (CLI session) or use `passreach shell`; otherwise wait: the lock-out lasts 60 s and doubles on repeated hits, up to 15 minutes |
 | The extension asks to set up again after a browser restart | the alpha extension keeps the account only in memory | sign in again with the kit link ([chapter 6](06-extension.md#sign-in)) |
 | Items changed in the CLI do not show in the extension | the extension does not sync in the background | type `> sync` in the popup, or lock and unlock |
@@ -79,8 +79,8 @@ contains a value, it is written in angle brackets, for example `<host>`.
 | `error: usage: passreach <command> …` | a required argument is missing (item name, search terms) | add it |
 | `error: cannot create data dir <dir>: <reason>` | the data directory cannot be created | check the path and permissions |
 | `error: cannot open the local store in <dir>: …` | `client.sqlite3` cannot be opened | check permissions; another program may hold it |
-| `error: cannot load the stored account (is the server running?): Offline` | the server is not reachable | start the server |
-| `error: cannot load the stored account (is the server running?): <other>` | the stored account could not be loaded | run with `PASSREACH_DEBUG=1`; for test data, start over with a new data directory |
+| `error: cannot load the stored account: Offline` | the server is not reachable and no chain is stored yet | start the server once |
+| `error: cannot load the stored account: <other>` | the stored account could not be loaded | run with `PASSREACH_DEBUG=1`; for test data, start over with a new data directory |
 | `error: input/output error: no input` | the input ended where a password or answer was expected | type it, or supply it on standard input |
 | `error: input/output error: the two entries do not match` | the repeated password differs | type it again |
 | `this build has no fake backend (feature `fake`)` | `--fake` with a build without the demo feature | use a normal build |

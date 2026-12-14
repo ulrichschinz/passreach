@@ -675,22 +675,19 @@ async fn offline_load_unlock_read_and_edit() {
             .unwrap();
         c.sync().now().await.unwrap();
     }
-    // One online session stores the bootstrap pages.
-    {
-        let c = RealClient::with_storage(http.clone(), open(), platform.clone());
-        c.load().await.unwrap();
-        assert!(!open().scan(Table::Meta, b"boot/").await.unwrap().is_empty());
-    }
+    // Account creation already stored the bootstrap pages.
+    assert!(!open().scan(Table::Meta, b"boot/").await.unwrap().is_empty());
     mock.stop().await;
     {
         let c = RealClient::with_storage(http.clone(), open(), platform.clone());
         let st = c.load().await.expect("offline load");
         assert_eq!(st.lock, pr_client::LockState::Locked);
         assert_eq!(st.connection, pr_client::Connection::Offline);
-        assert!(c
-            .unlock_with_password(SecretString::from("wrong password!"))
-            .await
-            .is_err());
+        assert!(
+            c.unlock_with_password(SecretString::from("wrong password!"))
+                .await
+                .is_err()
+        );
         let st = c
             .unlock_with_password(SecretString::from(PW))
             .await
@@ -709,7 +706,9 @@ async fn offline_load_unlock_read_and_edit() {
     {
         let c = RealClient::with_storage(http.clone(), open(), platform.clone());
         c.load().await.unwrap();
-        c.unlock_with_password(SecretString::from(PW)).await.unwrap();
+        c.unlock_with_password(SecretString::from(PW))
+            .await
+            .unwrap();
         assert_eq!(names(&c).await, ["Bank", "Forum"]);
     }
     // A damaged stored chain fails closed.

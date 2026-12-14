@@ -1078,6 +1078,14 @@ impl RealClient {
         // ADR 0680: the genesis commits are the first stored pages, so the
         // next unlock replays from the start instead of refetching.
         if let Some(storage) = &self.storage {
+            // ADR 0680 step 4: the bootstrap pages, so the very next start
+            // can load and unlock offline (best effort: the next online
+            // load stores them too).
+            if let Ok((_, _, _, pages)) =
+                Self::bootstrap_chain(&api, &account_id, na.state.genesis_hash()).await
+            {
+                let _ = storage.save_boot(&pages).await;
+            }
             let acct_vid = *acct_replica.state().vault_id();
             storage
                 .save_outbox(&acct_vid, Vec::new(), Some((0, page_of(&acct_genesis)?)))

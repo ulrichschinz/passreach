@@ -43,7 +43,7 @@ eingestellt ist.
 
 | Symptom | Ursache | Abhilfe |
 |---|---|---|
-| Jeder CLI-Befehl scheitert mit `cannot load the stored account (is the server running?): Offline` | `passreachd` läuft nicht oder auf einem anderen Port als dem in deinem Konto | den Server mit demselben `--data` und Port starten wie beim Anlegen des Kontos |
+| Ein CLI-Befehl scheitert mit `cannot load the stored account: Offline` | der Server ist nicht erreichbar, und es ist noch keine Kette gespeichert (Konto von vor der F-Runde) | den Server einmal mit demselben `--data` und Port starten; danach klappt das Laden offline |
 | Nach ein paar CLI-Befehlen: `Der Server hat einen Fehler gemeldet. [Server]` (englisch `The server reported an error. [Server]`); mit `PASSREACH_DEBUG=1`: `RateLimited` | jeder einzelne Befehl meldet sich an; die Anmeldegrenze des Servers (10 Anmeldeanfragen pro Minute, etwa fünf Befehle) ist erreicht | zuerst `passreach unlock` ausführen (CLI-Sitzung) oder `passreach shell` benutzen; sonst warten: die Sperre dauert 60 s und verdoppelt sich bei wiederholten Treffern, bis 15 Minuten |
 | Die Erweiterung will nach einem Neustart des Browsers neu eingerichtet werden | die Alpha-Erweiterung hält das Konto nur im Arbeitsspeicher | mit dem Kit-Link neu anmelden ([Kapitel 6](06-extension.md#anmelden)) |
 | In der CLI geänderte Einträge erscheinen nicht in der Erweiterung | die Erweiterung synchronisiert nicht im Hintergrund | `> sync` ins Popup tippen, oder sperren und entsperren |
@@ -89,8 +89,8 @@ eingestellt ist.
 | `error: usage: passreach <command> …` | ein nötiges Argument fehlt (Name des Eintrags, Suchbegriffe) | ergänzen |
 | `error: cannot create data dir <dir>: <reason>` | das Datenverzeichnis lässt sich nicht anlegen | Pfad und Rechte prüfen |
 | `error: cannot open the local store in <dir>: …` | `client.sqlite3` lässt sich nicht öffnen | Rechte prüfen; vielleicht hält ein anderes Programm die Datei |
-| `error: cannot load the stored account (is the server running?): Offline` | der Server ist nicht erreichbar | den Server starten |
-| `error: cannot load the stored account (is the server running?): <other>` | das gespeicherte Konto ließ sich nicht laden | mit `PASSREACH_DEBUG=1` ausführen; bei Testdaten mit einem neuen Datenverzeichnis neu anfangen |
+| `error: cannot load the stored account: Offline` | der Server ist nicht erreichbar, und es ist noch keine Kette gespeichert | den Server einmal starten |
+| `error: cannot load the stored account: <other>` | das gespeicherte Konto ließ sich nicht laden | mit `PASSREACH_DEBUG=1` ausführen; bei Testdaten mit einem neuen Datenverzeichnis neu anfangen |
 | `error: input/output error: no input` | die Eingabe endete, wo ein Passwort oder eine Antwort erwartet wurde | eintippen oder über die Standardeingabe liefern |
 | `error: input/output error: the two entries do not match` | das wiederholte Passwort ist anders | erneut eingeben |
 | `this build has no fake backend (feature `fake`)` | `--fake` in einem Build ohne das Demo-Feature | einen normalen Build verwenden |

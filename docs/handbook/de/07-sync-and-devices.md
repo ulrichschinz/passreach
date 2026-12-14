@@ -44,10 +44,9 @@ gespeicherte Änderung, die sich mit dem Tresorschlüssel nicht öffnen lässt,
 lässt das Entsperren scheitern, statt still zu verschwinden. Hat sich der
 Tresor auf dem Server vor dem Neustart so geändert, dass die gespeicherte
 Änderung nicht mehr darauf aufbaut, bleibt sie als neuer Eintrag erhalten und
-überschreibt die neuere Fassung nie. Entsperren braucht weiterhin den Server;
-den Tresor offline zu öffnen, ist geplant (ADR 0680). Die Erweiterung nutzt
-denselben Code über ihre Browser-Datenbank; ein Browser-Test dafür fehlt
-noch.
+überschreibt die neuere Fassung nie. Laden und Entsperren klappen auch ohne
+Server (siehe Offline unten). Die Erweiterung nutzt denselben Code über ihre
+Browser-Datenbank.
 
 ## Ein zweites Gerät hinzufügen
 
@@ -137,17 +136,21 @@ Der Entwurf lässt dich offline weiterarbeiten: deinen Tresor lesen, Einträge
 ändern und die Änderungen senden lassen, sobald der Server wieder erreichbar
 ist („offline — Änderungen werden nachgereicht“).
 
-In der Alpha klappt das nur teilweise:
+Seit der F-Runde klappt das in CLI und Erweiterung (ADR 0680, Schritt 4):
 
-- **CLI**: Ohne Server scheitert jeder Befehl, auch `status`, mit
-  `error: cannot load the stored account (is the server running?): Offline`.
-- **Erweiterung**: Solange sie entsperrt bleibt, hält die Erweiterung ihre
-  Einträge im Arbeitsspeicher, und Änderungen warten als „ausstehend“. Beim
-  Sperren verwirft sie die entschlüsselten Einträge (vorher versucht sie,
-  ausstehende Änderungen zu senden), und erneutes Entsperren braucht den
-  Server. Ausstehende Änderungen werden gespeichert und bei der nächsten
-  Synchronisation nach dem Entsperren gesendet (im Browser noch nicht
-  getestet).
+- Ist der Server nicht erreichbar, lädt der Client das Konto aus der
+  gespeicherten Kette (erneut geprüft ab dem Genesis-Hash aus deinem Kit;
+  eine beschädigte Kopie wird abgelehnt), zeigt es **gesperrt** und
+  **offline** und entsperrt mit dem Master-Passwort aus den gespeicherten
+  Commit-Seiten und ungesendeten Änderungen. Einträge sind lesbar und
+  änderbar; Änderungen gehen in den gespeicherten Postausgang und werden
+  bei der nächsten Synchronisation mit erreichbarem Server gesendet.
+- `status` (CLI) zeigt `Connection: Offline`; `sync` scheitert mit
+  `Offline` und ändert nichts.
+- Die gespeicherte Kette wird beim Anlegen des Kontos und bei jedem Laden
+  oder Entsperren mit erreichbarem Server erneuert. Hat ein anderes Gerät
+  die Kontokette seitdem geändert, kann das Offline-Laden sie ablehnen
+  (Rollback-Prüfung); dann einmal mit dem Server verbinden.
 
 ## Mehrere Server
 

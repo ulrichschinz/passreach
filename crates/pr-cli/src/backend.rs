@@ -91,6 +91,6 @@ fn open_real(opts: &Options) -> Result<Box<dyn Client>, String> {
     let platform = Arc::new(crate::native::NativePlatform::new(&dir));
     let client = pr_client::real::RealClient::with_storage(http, Arc::new(store), platform);
     crate::exec::block_on(client.load())
-        .map_err(|e| format!("cannot load the stored account (is the server running?): {e:?}"))?;
+        .map_err(|e| format!("cannot load the stored account: {e:?}"))?;
     Ok(Box::new(client))
 }

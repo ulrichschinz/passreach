@@ -158,3 +158,61 @@ test("real client: the account stays, locked, across a browser restart (H-1b)", 
     rmSync(profile, { recursive: true, force: true });
   }
 });
+
+// ADR 0680 step 4: with the server unreachable (the mock drops every
+// connection), a restarted browser shows the account locked and offline,
+// unlocks from the stored chain, commit pages and outbox, lists the items
+// and takes a new item into the outbox.
+test("real client: the extension starts locked and unlocks offline (F offline)", async ({ extBrowser }, info) => {
+  test.skip(extBrowser !== "chromium", "profile reuse is wired for Chromium only");
+  const profile = mkdtempSync(join(tmpdir(), "pr-off-chromium-"));
+  const port = extPort(info.parallelIndex);
+  const control = { method: "POST", headers: { "PassReach-Mock-Control": "1" } };
+  try {
+    const token = randomBytes(32);
+    const r = await fetch(`${MOCK}/mock/invites?token=${token.toString("hex")}`, control);
+    expect(r.ok, await r.text()).toBe(true);
+    const link = `passreach:invite?u=${encodeURIComponent(MOCK)}&f=${b32(Buffer.from(SERVER_ID, "hex"))}&t=${b32(token)}`;
+
+    let d = await launch("chromium", { locale: "de-DE", scheme: "dark", port, profile });
+    try {
+      await d.open("setup.html");
+      expect(await send(d, "setup.invite", { link })).toMatchObject({ ok: true });
+      const kit = await send(d, "setup.create", { link, password: PASSWORD });
+      expect(kit.ok, JSON.stringify(kit.failure)).toBe(true);
+      await send(d, "setup.kitStored", {});
+      await d.open("vault.html");
+      const created = await send(d, "vault.create", {
+        draft: { template: "login", name: "Online", fields: [], uris: [], tags: [], notes: "", favorite: false, reprompt: false, sigilOverride: undefined },
+      });
+      expect(created.ok, JSON.stringify(created.failure)).toBe(true);
+      expect((await send(d, "sync.now", {})).ok).toBe(true);
+    } finally {
+      await d.close();
+    }
+
+    // Server unreachable from here on.
+    expect((await fetch(`${MOCK}/mock/faults/drop?count=100000`, control)).ok).toBe(true);
+    try {
+      d = await launch("chromium", { locale: "de-DE", scheme: "dark", port, profile });
+      try {
+        await d.open("vault.html");
+        expect(await send(d, "app.state", {})).toMatchObject({ ok: true, value: { status: { lock: "locked", connection: "offline" } } });
+        expect((await send(d, "lock.password", { password: "wrong wrong wrong" })).ok).toBe(false);
+        expect(await send(d, "lock.password", { password: PASSWORD })).toMatchObject({ ok: true, value: { lock: "unlocked" } });
+        const added = await send(d, "vault.create", {
+          draft: { template: "login", name: "Offline", fields: [], uris: [], tags: [], notes: "", favorite: false, reprompt: false, sigilOverride: undefined },
+        });
+        expect(added.ok, JSON.stringify(added.failure)).toBe(true);
+        const list = (await send(d, "vault.list", { filter: { view: "all", sort: "name" } })) as { ok: boolean; value: { name: string }[] };
+        expect(list.value.map((x) => x.name).sort()).toEqual(["Offline", "Online"]);
+      } finally {
+        await d.close();
+      }
+    } finally {
+      await fetch(`${MOCK}/mock/faults/clear`, control);
+    }
+  } finally {
+    rmSync(profile, { recursive: true, force: true });
+  }
+});

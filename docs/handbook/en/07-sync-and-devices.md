@@ -38,9 +38,9 @@ in the same file and restored on unlock; a stored change that does not open
 under the vault key makes the unlock fail instead of being dropped. If the
 vault changed on the server before the restart in a way the stored change
 does not build on, the change is kept as a new item, never written over the
-newer version. Unlocking still needs the server; opening the vault offline
-is planned (ADR 0680). The extension uses the same code through its browser
-database; a browser test for it is still open.
+newer version. Loading and unlocking also work without the server (see
+Offline below). The extension uses the same code through its browser
+database.
 
 ## Adding a second device
 
@@ -124,15 +124,21 @@ The design lets you keep working offline: read your vault, change items,
 and have the changes sent when the server is reachable again ("offline —
 changes will be sent later").
 
-In the alpha this works only partly:
+Since the F round this works on both the CLI and the extension
+(ADR 0680 step 4):
 
-- **CLI**: without the server, every command, including `status`, fails with
-  `error: cannot load the stored account (is the server running?): Offline`.
-- **Extension**: while it stays unlocked, the extension holds its items in
-  memory, and changes wait as "pending". Locking drops the decrypted items
-  (it tries to send pending changes first), and unlocking again needs the
-  server. Pending changes are stored and sent at the next sync after an
-  unlock (not yet tested in the browser).
+- With the server unreachable, the client loads the account from the
+  stored chain (verified again from the Genesis hash pinned in your kit;
+  a damaged copy is refused), shows it **locked** and **offline**, and
+  unlocks with the master password from the stored commit pages and
+  unsent changes. Items are readable and editable; changes go into the
+  stored outbox and are sent at the next sync that reaches the server.
+- `status` (CLI) shows `Connection: Offline`; `sync` fails with
+  `Offline` and changes nothing.
+- The stored chain is refreshed when an account is created and at each
+  load or unlock with the server reachable. If another device changed the
+  account chain since then, the offline load may refuse it (rollback
+  check); reconnect once.
 
 ## Several servers
 
