@@ -142,10 +142,6 @@ impl RealClient {
             Confirmation::presence()
         };
         let r = self.write_items(|r| {
-            let existing: Vec<pr_format::Passkey> = r
-                .visible()
-                .flat_map(|(_, b)| b.passkeys.clone().unwrap_or_default())
-                .collect();
             if let Some(id) = &request.item_id {
                 let (_, b) = get_body(r, id)?;
                 if is_trashed(&b) {
@@ -167,10 +163,13 @@ impl RealClient {
                 },
                 display_name: None,
                 client_data_hash: &cdh,
+                // The frozen request carries neither `pubKeyCredParams` nor
+                // `excludeCredentials` (ADR 0570): ES256, which every RP
+                // accepts, and no exclude list.
                 algorithms: &[],
                 exclude_credentials: &[],
             };
-            let created = passkey::create(&req, &existing, confirmation, now).map_err(pk_err)?;
+            let created = passkey::create(&req, &[], confirmation, now).map_err(pk_err)?;
             let item_id = match &request.item_id {
                 Some(id) => {
                     let (_, mut b) = get_body(r, id)?;

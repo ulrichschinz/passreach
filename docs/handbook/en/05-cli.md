@@ -381,7 +381,8 @@ Password:  ******** (--show to reveal)
 
 With `--show` the password is printed in clear text, so it can end up in your
 terminal's scrollback. Prefer `copy`. Further lines appear when present:
-`Notes:`, `Attachments: N`, `Conflicts: N (resolve in the app)`,
+`Notes:`, `Passkey: <site> (<account>)` for each stored passkey,
+`Attachments: N`, `Conflicts: N (resolve in the app)`,
 `(in the trash)`.
 
 A one-time code field (TOTP) shows its current code with the seconds left even

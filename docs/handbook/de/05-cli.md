@@ -411,7 +411,8 @@ Password:  ******** (--show to reveal)
 
 Mit `--show` steht das Passwort im Klartext da und kann so im Verlauf deines
 Terminals landen. Nimm lieber `copy`. Weitere Zeilen erscheinen, wenn es etwas
-zu zeigen gibt: `Notes:`, `Attachments: N`,
+zu zeigen gibt: `Notes:`, `Passkey: <Seite> (<Konto>)` je gespeichertem
+Passkey, `Attachments: N`,
 `Conflicts: N (resolve in the app)`, `(in the trash)`.
 
 Ein Feld mit Einmal-Code (TOTP) zeigt auch ohne `--show` den aktuellen Code mit

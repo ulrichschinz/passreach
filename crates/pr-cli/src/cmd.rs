@@ -842,6 +842,9 @@ pub fn get(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
             say!(ctx, "  {line}");
         }
     }
+    for p in &item.passkeys {
+        say!(ctx, "Passkey:   {} ({})", p.rp_id, p.user_name);
+    }
     if !item.attachments.is_empty() {
         say!(ctx, "Attachments: {}", item.attachments.len());
     }
