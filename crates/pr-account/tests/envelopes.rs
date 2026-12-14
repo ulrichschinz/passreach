@@ -338,3 +338,29 @@ fn recovery_code_text_round_trip() {
     assert!(pr_account::RecoveryCode::from_typed(&text[..text.len() - 1]).is_err());
     assert!(pr_account::RecoveryCode::from_typed("RC-0000").is_err());
 }
+
+/// SCR-11 vectors of the printed form.
+#[test]
+fn recovery_code_text_vectors() {
+    let mut b = [0u8; 32];
+    for (i, x) in b.iter_mut().enumerate() {
+        *x = u8::try_from(i).unwrap();
+    }
+    let code = pr_account::RecoveryCode::from_bytes(&b);
+    assert_eq!(
+        code.to_text().as_str(),
+        "RC-AAAQ-EAYE-AUDA-OCAJ-BIFQ-YDIO-B4IB-CEQT-CQKR-MFYY-DENB-WHA5-DYPQ"
+    );
+    let ff = pr_account::RecoveryCode::from_bytes(&[0xff; 32]);
+    assert_eq!(
+        ff.to_text().as_str(),
+        "RC-7777-7777-7777-7777-7777-7777-7777-7777-7777-7777-7777-7777-777Q"
+    );
+    // Non-canonical trailing bits are refused.
+    assert!(
+        pr_account::RecoveryCode::from_typed(
+            "RC-7777-7777-7777-7777-7777-7777-7777-7777-7777-7777-7777-7777-7777"
+        )
+        .is_err()
+    );
+}
