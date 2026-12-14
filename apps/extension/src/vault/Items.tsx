@@ -18,12 +18,13 @@ import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { request } from "../shared/channel";
 import type { FieldView, ListView, Revision, SortOrder, TagCount } from "../shared/core";
 import type { ItemDetail, ShownItem } from "../shared/protocol";
-import { Button, Chip, Dialog, EntryRow, Field, HostName, Icon, ReachLine, reachMode, Sigil, TotpCode, useLocale, type SigilSource } from "../ui";
+import { Button, Chip, Dialog, EntryRow, Field, HostName, Icon, InputField, ReachLine, reachMode, Sigil, TotpCode, useLocale, type SigilSource } from "../ui";
 import { l10n } from "../app/boot";
 import { copyText, fieldLabel, fieldOf, fieldValue } from "../app/secrets";
 import { failureText, formatDate } from "../app/state";
 import { useAppText, type AppTextId } from "../app/texts";
-import { Editor } from "./Editor";
+import { draftOf, Editor, formOf } from "./Editor";
+import { changeTags, emptyText, parseTags } from "./listing";
 import type { Say } from "./Shell";
 
 const VIEWS: readonly { view: ListView; text: AppTextId | "popup-chip-codes" }[] = [
@@ -31,7 +32,9 @@ const VIEWS: readonly { view: ListView; text: AppTextId | "popup-chip-codes" }[]
   { view: "favorites", text: "vault-view-favorites" },
   { view: "codes", text: "popup-chip-codes" },
   { view: "cards", text: "vault-view-cards" },
+  { view: "passkeys", text: "vault-view-passkeys" },
   { view: "notes", text: "vault-view-notes" },
+  { view: "archive", text: "vault-view-archive" },
   { view: "trash", text: "vault-view-trash" },
 ];
 const SORTS: readonly { sort: SortOrder; text: AppTextId }[] = [
@@ -101,6 +104,12 @@ export function Items({ say, route }: { say: Say; route: Route }) {
   const [editing, setEditing] = useState<boolean>(route !== null && ("create" in route || route.edit));
   const [creating, setCreating] = useState<string | null | undefined>(route !== null && "create" in route ? route.create : undefined);
   const [reload, setReload] = useState(0);
+  /** Bulk mode: the chosen item ids, or undefined when not selecting. */
+  const [chosen, setChosen] = useState<ReadonlySet<string> | undefined>(undefined);
+  const [bulkTag, setBulkTag] = useState<"tag" | "untag" | undefined>(undefined);
+  const [bulkTagText, setBulkTagText] = useState("");
+  const [bulkConfirm, setBulkConfirm] = useState<"trash" | "empty" | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
 
   const mode = reachMode(value);
   const query = value.replace(/^[>#+]\s*/, "").trim();
@@ -139,6 +148,11 @@ export function Items({ say, route }: { say: Say; route: Route }) {
   }, [mode, query, view, sort, tag, lineTag, reload]);
 
   const list = items ?? [];
+
+  // A new view or tag starts a new selection.
+  useEffect(() => {
+    if (chosen !== undefined) setChosen(new Set());
+  }, [view, tag]);
   const openIndex = openId === undefined ? -1 : list.findIndex((x) => x.id === openId);
 
   // An open item that is not in the list any more closes, so the detail
@@ -165,7 +179,56 @@ export function Items({ say, route }: { say: Say; route: Route }) {
     const item = list[i];
     setIndex(i);
     if (item === undefined || editing) return;
+    if (chosen !== undefined) {
+      const next = new Set(chosen);
+      if (next.has(item.id)) next.delete(item.id);
+      else next.add(item.id);
+      setChosen(next);
+      return;
+    }
     setOpenId(item.id);
+  };
+
+  /** Runs one change per chosen item; reports how many worked and the first failure. */
+  const bulk = async (change: (id: string) => Promise<unknown>) => {
+    if (chosen === undefined || chosen.size === 0 || busy) return;
+    setBusy(true);
+    let done = 0;
+    let failure: unknown;
+    for (const id of chosen) {
+      try {
+        await change(id);
+        done += 1;
+      } catch (e) {
+        failure ??= e;
+      }
+    }
+    setBusy(false);
+    setBulkConfirm(undefined);
+    setBulkTag(undefined);
+    setChosen(new Set());
+    setReload((r) => r + 1);
+    if (failure !== undefined) say(failureText(l10n, failure));
+    else say(t("vault-bulk.changed", { count: done }));
+  };
+
+  const retag = async (id: string, tag: string, add: boolean) => {
+    const detail = await request("vault.get", { id });
+    const form = formOf(detail);
+    const draft = draftOf({ ...form, tags: changeTags(detail.item.summary.tags, tag, add).join(", ") }, detail);
+    await request("vault.update", { id, revision: detail.item.revision, draft });
+  };
+
+  const emptyTrash = async () => {
+    setBulkConfirm(undefined);
+    try {
+      const count = await request("vault.emptyTrash", {});
+      say(t("vault-trash-empty.done", { count }));
+      setOpenId(undefined);
+      setReload((r) => r + 1);
+    } catch (e) {
+      say(failureText(l10n, e));
+    }
   };
 
   const copy = async (item: ShownItem, kind: "password" | "username" | "code") => {
@@ -210,6 +273,7 @@ export function Items({ say, route }: { say: Say; route: Route }) {
     } else if (e.key === "Escape") {
       e.preventDefault();
       if (openId !== undefined && !editing) setOpenId(undefined);
+      else if (chosen !== undefined && value === "") setChosen(undefined);
       else setValue("");
     } else if (e.altKey) {
       const k = e.code.replace(/^Key/, "").toLowerCase();
@@ -308,8 +372,118 @@ export function Items({ say, route }: { say: Say; route: Route }) {
             ))}
           </div>
         </div>
-        {items !== undefined && list.length === 0 ? <p class="pr-vault__empty">{t("health-none")}</p> : null}
-        <div id={listId} role="listbox" aria-label={t("popup-result-count", { count: list.length })}>
+        <div class="pr-vault__bulk" role="toolbar" aria-label={t("vault-bulk")}>
+          {chosen === undefined ? (
+            <>
+              <Button variant="quiet" icon="check" disabled={list.length === 0} onClick={() => { setChosen(new Set()); setOpenId(undefined); }}>
+                {t("vault-bulk")}
+              </Button>
+              {view === "trash" && tag === undefined && list.length > 0 ? (
+                <Button variant="quiet" tone="danger" onClick={() => { setBulkConfirm("empty"); }}>
+                  {t("vault-trash-empty")}
+                </Button>
+              ) : null}
+            </>
+          ) : (
+            <>
+              <span class="pr-vault__bulk-count" aria-live="polite">{t("vault-bulk.count", { count: chosen.size })}</span>
+              <Button variant="quiet" onClick={() => { setChosen(chosen.size === list.length ? new Set() : new Set(list.map((x) => x.id))); }}>
+                {chosen.size === list.length && list.length > 0 ? t("vault-bulk.none") : t("vault-bulk.all")}
+              </Button>
+              {view === "trash" ? (
+                <>
+                  <Button variant="ruled" disabled={chosen.size === 0 || busy} onClick={() => void bulk((id) => request("vault.restore", { id }))}>
+                    {t("vault-edit.restore")}
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <Button variant="quiet" disabled={chosen.size === 0 || busy} onClick={() => void bulk((id) => request("vault.archive", { id, archived: view !== "archive" }))}>
+                    {view === "archive" ? t("vault-archive-remove") : t("vault-archive-add")}
+                  </Button>
+                  <Button variant="quiet" icon="hash" disabled={chosen.size === 0 || busy} onClick={() => { setBulkTag("tag"); setBulkTagText(tag ?? ""); }}>
+                    {t("vault-bulk.tag")}
+                  </Button>
+                  <Button variant="quiet" disabled={chosen.size === 0 || busy} onClick={() => { setBulkTag("untag"); setBulkTagText(tag ?? ""); }}>
+                    {t("vault-bulk.untag")}
+                  </Button>
+                  <Button variant="quiet" tone="danger" disabled={chosen.size === 0 || busy} onClick={() => { setBulkConfirm("trash"); }}>
+                    {t("vault-bulk.trash")}
+                  </Button>
+                </>
+              )}
+              <Button variant="ruled" onClick={() => { setChosen(undefined); }}>
+                {t("vault-bulk.done")}
+              </Button>
+            </>
+          )}
+        </div>
+        {bulkTag === undefined ? null : (
+          <Dialog
+            open
+            title={t(bulkTag === "tag" ? "vault-bulk.tag" : "vault-bulk.untag")}
+            onClose={() => { setBulkTag(undefined); }}
+            actions={
+              <>
+                <Button
+                  variant="ruled"
+                  disabled={busy || parseTags(bulkTagText).length === 0}
+                  onClick={() => {
+                    const wanted = parseTags(bulkTagText);
+                    void bulk(async (id) => {
+                      for (const x of wanted) await retag(id, x, bulkTag === "tag");
+                    });
+                  }}
+                >
+                  {t("vault-bulk.apply")}
+                </Button>
+                <Button variant="quiet" onClick={() => { setBulkTag(undefined); }}>
+                  {t("common-cancel")}
+                </Button>
+              </>
+            }
+          >
+            <InputField label={t("vault-bulk.tag-label")} note={t("vault-edit-tags.note")} value={bulkTagText} autoFocus onInput={setBulkTagText} />
+            {tags.length === 0 ? null : (
+              <div class="pr-vault__chips" role="group" aria-label={t("vault-section-tags")}>
+                {tags.map((x) => (
+                  <Chip key={x.tag} icon="hash" pressed={parseTags(bulkTagText).includes(x.tag)} onClick={() => { setBulkTagText(x.tag); }}>
+                    {x.tag}
+                  </Chip>
+                ))}
+              </div>
+            )}
+          </Dialog>
+        )}
+        {bulkConfirm === undefined ? null : (
+          <Dialog
+            open
+            title={bulkConfirm === "trash" ? t("vault-bulk.trash-title", { count: chosen?.size ?? 0 }) : t("vault-trash-empty.title")}
+            onClose={() => { setBulkConfirm(undefined); }}
+            actions={
+              <>
+                <Button
+                  variant="ruled"
+                  tone="danger"
+                  disabled={busy}
+                  onClick={() => {
+                    if (bulkConfirm === "trash") void bulk((id) => request("vault.trash", { id }));
+                    else void emptyTrash();
+                  }}
+                >
+                  {bulkConfirm === "trash" ? t("vault-bulk.trash") : t("vault-trash-empty")}
+                </Button>
+                <Button variant="quiet" autoFocus onClick={() => { setBulkConfirm(undefined); }}>
+                  {t("common-cancel")}
+                </Button>
+              </>
+            }
+          >
+            <p class="pr-note">{bulkConfirm === "trash" ? t("vault-bulk.trash-body") : t("vault-trash-empty.body", { count: list.length })}</p>
+          </Dialog>
+        )}
+        {items !== undefined && list.length === 0 ? <p class="pr-vault__empty">{t(emptyText(view, mode === "search" && query !== "", tag !== undefined || lineTag !== undefined))}</p> : null}
+        <div id={listId} role="listbox" aria-multiselectable={chosen === undefined ? undefined : "true"} aria-label={t("popup-result-count", { count: list.length })}>
           {groups.map((g, gi) => (
             <div key={`${g.letter}-${String(gi)}`} role="group" aria-label={g.letter === "" ? undefined : g.letter}>
               {g.letter === "" ? null : (
@@ -321,10 +495,18 @@ export function Items({ say, route }: { say: Say; route: Route }) {
                 <EntryRow
                   key={item.id}
                   id={rowId(i)}
-                  leading={<Sigil source={svg(item.sigilSvg)} size="row" />}
+                  leading={
+                    chosen === undefined ? (
+                      <Sigil source={svg(item.sigilSvg)} size="row" />
+                    ) : (
+                      <span class="pr-vault__check" data-checked={chosen.has(item.id) ? "true" : "false"}>
+                        {chosen.has(item.id) ? <Icon name="check" size="sm" label={t("vault-bulk.select-item", { name: item.name })} /> : null}
+                      </span>
+                    )
+                  }
                   title={item.name}
                   {...(item.subtitle === undefined ? {} : { detail: item.subtitle })}
-                  selected={i === selected}
+                  selected={chosen === undefined ? i === selected : chosen.has(item.id)}
                   onPointerSelect={() => {
                     if (!wide) setIndex(i);
                   }}
@@ -358,6 +540,10 @@ export function Items({ say, route }: { say: Say; route: Route }) {
             onChanged={() => {
               setReload((r) => r + 1);
             }}
+            onOpen={(id) => {
+              setOpenId(id);
+              setReload((r) => r + 1);
+            }}
           />
         )}
       </section>
@@ -373,9 +559,11 @@ interface PaneProps {
   onCloseEditor: (saved: ItemDetail | undefined) => void;
   onBack: () => void;
   onChanged: () => void;
+  /** Opens another item (the copy after Duplicate). */
+  onOpen: (id: string) => void;
 }
 
-function ItemPane({ id, say, editing, onEdit, onCloseEditor, onBack, onChanged }: PaneProps) {
+function ItemPane({ id, say, editing, onEdit, onCloseEditor, onBack, onChanged, onOpen }: PaneProps) {
   const t = useAppText();
   const locale = useLocale();
   const [detail, setDetail] = useState<ItemDetail | undefined>(undefined);
@@ -407,19 +595,27 @@ function ItemPane({ id, say, editing, onEdit, onCloseEditor, onBack, onChanged }
     };
   }, [id, tick]);
 
+  // The live code: fetched again when its period ends, so it never goes stale.
+  const [codeTurn, setCodeTurn] = useState(0);
   useEffect(() => {
     if (detail?.item.summary.hasTotp !== true) return;
     let live = true;
+    let timer: number | undefined;
     request("totp.code", { id }).then(
       (c) => {
-        if (live) setCode(c);
+        if (!live) return;
+        setCode(c);
+        timer = window.setTimeout(() => {
+          setCodeTurn((x) => x + 1);
+        }, Math.max(1, c.remaining) * 1000 + 50);
       },
       () => undefined,
     );
     return () => {
       live = false;
+      if (timer !== undefined) window.clearTimeout(timer);
     };
-  }, [detail]);
+  }, [detail, codeTurn]);
 
   if (detail === undefined) return <p class="pr-vault__empty">{t("common-loading")}</p>;
   if (editing) return <Editor detail={detail} onClose={onCloseEditor} />;
@@ -446,6 +642,27 @@ function ItemPane({ id, say, editing, onEdit, onCloseEditor, onBack, onChanged }
       say(t("vault-history-entry.restored", { revision }));
       setTick((x) => x + 1);
       onChanged();
+    } catch (e) {
+      say(failureText(l10n, e));
+    }
+  };
+
+  const archive = async () => {
+    try {
+      await request("vault.archive", { id: s.id, archived: !s.archived });
+      say(t(s.archived ? "vault-archive-remove" : "vault-archive-add"));
+      setTick((x) => x + 1);
+      onChanged();
+    } catch (e) {
+      say(failureText(l10n, e));
+    }
+  };
+
+  const duplicate = async () => {
+    try {
+      const copy = await request("vault.duplicate", { id: s.id });
+      say(t("vault-duplicated"));
+      onOpen(copy.item.summary.id);
     } catch (e) {
       say(failureText(l10n, e));
     }
@@ -506,6 +723,16 @@ function ItemPane({ id, say, editing, onEdit, onCloseEditor, onBack, onChanged }
           {s.favorite ? t("vault-favorite-remove") : t("vault-favorite-add")}
         </Button>
         {s.trashedAt === undefined ? (
+          <>
+            <Button variant="quiet" onClick={() => { void archive(); }}>
+              {s.archived ? t("vault-archive-remove") : t("vault-archive-add")}
+            </Button>
+            <Button variant="quiet" icon="copy" onClick={() => { void duplicate(); }}>
+              {t("vault-duplicate")}
+            </Button>
+          </>
+        ) : null}
+        {s.trashedAt === undefined ? (
           <Button variant="quiet" tone="danger" onClick={() => { setConfirm("trash"); }}>
             {t("vault-edit.trash")}
           </Button>
@@ -540,6 +767,17 @@ function ItemPane({ id, say, editing, onEdit, onCloseEditor, onBack, onChanged }
         </Dialog>
       )}
       {s.trashedAt === undefined ? null : <p class="pr-item__banner">{t("vault-trashed", { date: formatDate(locale, s.trashedAt) })}</p>}
+      {s.archived && s.trashedAt === undefined ? <p class="pr-item__banner">{t("vault-archived")}</p> : null}
+      {s.tags.length === 0 ? null : (
+        <ul class="pr-item__tags" aria-label={t("vault-section-tags")}>
+          {s.tags.map((x) => (
+            <li key={x} class="pr-tag">
+              <Icon name="hash" size="sm" />
+              {x}
+            </li>
+          ))}
+        </ul>
+      )}
       {item.conflicts.length === 0 ? null : (
         <p class="pr-item__banner">
           <Icon name="warning" size="sm" />
@@ -602,6 +840,21 @@ function ItemPane({ id, say, editing, onEdit, onCloseEditor, onBack, onChanged }
               <li key={a.id}>{a.name}</li>
             ))}
           </ul>
+        </>
+      )}
+      {item.passwordHistory.length === 0 ? null : (
+        <>
+          <h3 class="pr-heading">{t("vault-section-password-history")}</h3>
+          {item.passwordHistory.map((h, i) => (
+            <Field
+              key={`${String(h.replacedAt)}-${String(i)}`}
+              label={t("vault-password-replaced", { date: formatDate(locale, h.replacedAt) })}
+              value=""
+              secret
+              load={() => request("vault.reveal", { handle: h.handle })}
+              onCopy={copied}
+            />
+          ))}
         </>
       )}
       {history.length === 0 ? null : (

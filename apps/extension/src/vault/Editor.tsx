@@ -17,6 +17,7 @@ import type { FieldDraft, ItemDraft } from "../shared/core";
 import type { MatchMode } from "../shared/core";
 import type { ItemDetail } from "../shared/protocol";
 import { Button, Dialog, InputField, KeyHint, Sigil } from "../ui";
+import { parseTags } from "./listing";
 import { l10n } from "../app/boot";
 import { fieldLabel } from "../app/secrets";
 import { failureText } from "../app/state";
@@ -52,9 +53,11 @@ export interface EditorForm {
   uris: { uri: string; matchMode: MatchMode }[];
   rows: Row[];
   notes: string;
+  /** Tags as typed: separated by commas, `/` for folders. */
+  tags: string;
 }
 
-function formOf(detail: ItemDetail): EditorForm {
+export function formOf(detail: ItemDetail): EditorForm {
   const item = detail.item;
   return {
     name: item.summary.name,
@@ -67,6 +70,7 @@ function formOf(detail: ItemDetail): EditorForm {
       touched: false,
     })),
     notes: item.notes,
+    tags: item.summary.tags.join(", "),
   };
 }
 
@@ -79,7 +83,7 @@ function newLoginForm(url: string | null, t: (id: AppTextId | "field-username" |
     keepSecret: false,
     touched: true,
   });
-  return { name: host, uris: url === null ? [] : [{ uri: url, matchMode: "host" }], rows: [row("username", t("field-username")), row("password", t("field-password"))], notes: "" };
+  return { name: host, uris: url === null ? [] : [{ uri: url, matchMode: "host" }], rows: [row("username", t("field-username")), row("password", t("field-password"))], notes: "", tags: "" };
 }
 
 /** The draft the client gets: changed values are set, all others kept. */
@@ -90,7 +94,7 @@ export function draftOf(form: EditorForm, base: ItemDetail | undefined): ItemDra
     name: form.name.trim(),
     fields: form.rows.map((r) => ({ ...r.draft, value: r.touched ? { kind: "set", value: r.text } : { kind: "keep" } })),
     uris: form.uris.map((u) => ({ uri: u.uri.trim(), matchMode: u.matchMode })).filter((u) => u.uri !== ""),
-    tags: s?.tags ?? [],
+    tags: parseTags(form.tags),
     notes: form.notes,
     favorite: s?.favorite ?? false,
     reprompt: s?.reprompt ?? false,
@@ -271,6 +275,8 @@ export function Editor({ detail, create, onClose }: Props) {
           {t("vault-edit.add-field")}
         </Button>
       </div>
+      <h3 class="pr-heading">{t("vault-section-tags")}</h3>
+      <InputField label={t("vault-edit-tags")} note={t("vault-edit-tags.note")} value={form.tags} onInput={(v) => { setForm((f) => ({ ...f, tags: v })); }} />
       <h3 class="pr-heading">{t("vault-section-notes")}</h3>
       <label class="pr-editor__notes">
         <span class="pr-visually-hidden">{t("vault-section-notes")}</span>

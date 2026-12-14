@@ -302,3 +302,56 @@ generator = Generator
     .very-strong = sehr stark
     .open = Generieren
     .copied = Kopiert. Nichts wurde gespeichert; füge es dort ein, wo du es brauchst.
+
+## Tresor vollständig (p-vault-w1): Archiv, Sammelaktionen, leere Zustände.
+vault-view-archive = Archiv
+vault-view-passkeys = Passkeys
+vault-empty-all = Dein Tresor ist leer. Lege mit Neu den ersten Eintrag an.
+vault-empty-favorites = Noch keine Favoriten. Öffne einen Eintrag und nimm ihn in die Favoriten auf.
+vault-empty-codes = Noch kein Eintrag hat einen Code. Füge einem Eintrag ein Code-Feld hinzu, dann erscheint er hier.
+vault-empty-passkeys = Noch kein Eintrag hat einen Passkey.
+vault-empty-cards = Noch keine Karten.
+vault-empty-notes = Noch keine Notizen.
+vault-empty-archive = Das Archiv ist leer. Archivierte Einträge bleiben auffindbar, werden aber nie zum Ausfüllen angeboten.
+vault-empty-trash = Der Papierkorb ist leer. Gelöschte Einträge bleiben hier 30 Tage.
+vault-empty-tag = Kein Eintrag hat diesen Tag.
+vault-archive-add = Archivieren
+vault-archive-remove = Aus dem Archiv holen
+vault-archived = Dieser Eintrag liegt im Archiv. Er wird nicht zum Ausfüllen angeboten.
+vault-duplicate = Duplizieren
+vault-duplicated = Kopie angelegt.
+vault-section-tags = Tags
+vault-section-password-history = Frühere Passwörter
+vault-password-replaced = Ersetzt { $date }
+vault-edit-tags = Tags
+    .note = Tags mit Kommas trennen. Ein Schrägstrich bildet Ordner, zum Beispiel arbeit/kunden.
+vault-trash-empty = Papierkorb leeren
+    .title = Papierkorb leeren?
+    .body = { $count ->
+        [one] Der Eintrag im Papierkorb wird auf allen deinen Geräten endgültig gelöscht. Das lässt sich nicht rückgängig machen.
+       *[other] Alle { $count } Einträge im Papierkorb werden auf allen deinen Geräten endgültig gelöscht. Das lässt sich nicht rückgängig machen.
+    }
+    .done = { $count ->
+        [one] Ein Eintrag gelöscht.
+       *[other] { $count } Einträge gelöscht.
+    }
+vault-bulk = Auswählen
+    .done = Fertig
+    .count = { $count } ausgewählt
+    .all = Alle auswählen
+    .none = Auswahl aufheben
+    .tag = Tag hinzufügen
+    .untag = Tag entfernen
+    .tag-label = Tag oder Ordner
+    .apply = Anwenden
+    .trash = In den Papierkorb
+    .trash-title = { $count ->
+        [one] Einen Eintrag in den Papierkorb legen?
+       *[other] { $count } Einträge in den Papierkorb legen?
+    }
+    .trash-body = Du kannst sie 30 Tage lang aus dem Papierkorb zurückholen.
+    .changed = { $count ->
+        [one] Ein Eintrag geändert.
+       *[other] { $count } Einträge geändert.
+    }
+    .select-item = { $name } auswählen

@@ -223,6 +223,57 @@ body[data-page="popup"] .pr-popup {
   color: var(--pr-text-primary);
 }
 
+/* Bulk actions (p-vault-w1): one quiet line under the sort switch. */
+.pr-vault__bulk {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--pr-space-1);
+  overflow-x: auto;
+  padding: 0 var(--pr-space-4) var(--pr-space-2);
+  font-size: var(--pr-font-size-sm);
+  white-space: nowrap;
+  scrollbar-width: thin;
+}
+
+.pr-vault__bulk > * {
+  flex: none;
+}
+
+.pr-vault__bulk-count {
+  color: var(--pr-text-secondary);
+  padding-inline-end: var(--pr-space-2);
+}
+
+.pr-vault__check {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  border: var(--pr-line-hair) solid var(--pr-line-control);
+  border-radius: var(--pr-radius-chip);
+}
+
+.pr-vault__check[data-checked="true"] {
+  border-color: var(--pr-text-primary);
+  color: var(--pr-text-primary);
+}
+
+.pr-item__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pr-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pr-item__tags .pr-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--pr-space-1);
+}
+
 .pr-vault__letter {
   position: sticky;
   z-index: 1;

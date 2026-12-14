@@ -227,6 +227,12 @@ export interface Api {
   "vault.restore": [{ id: string }, null];
   /** Deletes a trashed item for good (a tombstone that syncs). */
   "vault.deleteForever": [{ id: string }, null];
+  /** Moves an item into or out of the archive (kept, searchable, never offered for filling). */
+  "vault.archive": [{ id: string; archived: boolean }, null];
+  /** Copies an item; the copy is named "<name> (copy)". */
+  "vault.duplicate": [{ id: string }, ItemDetail];
+  /** Deletes every item in the trash for good; returns how many. */
+  "vault.emptyTrash": [Empty, number];
   "totp.code": [{ id: string }, TotpCode];
   "devices.list": [Empty, Device[]];
   "devices.revoke": [{ id: string; wasUnlocked: WasUnlocked; password: string }, ShownRevokeOutcome];
@@ -435,6 +441,15 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
   "vault.trash": { parse: fields(["id"], id), from: ["vault"] },
   "vault.restore": { parse: fields(["id"], id), from: ["vault"] },
   "vault.deleteForever": { parse: fields(["id"], id), from: ["vault"] },
+  "vault.archive": {
+    parse: fields(["id", "archived"], (r) => {
+      const item = id(r);
+      return item === undefined || typeof r["archived"] !== "boolean" ? undefined : { id: item.id, archived: r["archived"] };
+    }),
+    from: ["vault"],
+  },
+  "vault.duplicate": { parse: fields(["id"], id), from: ["vault"] },
+  "vault.emptyTrash": { parse: none, from: ["vault"] },
   "totp.code": { parse: fields(["id"], id), from: ["popup", "vault"] },
   "devices.list": { parse: none, from: ["vault"] },
   "devices.revoke": {
