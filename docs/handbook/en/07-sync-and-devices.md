@@ -119,8 +119,19 @@ browser as a **new** device to the account.
 ### Your device list
 
 The extension's **Devices** page lists every device in the account's chain
-with its name and platform (Chromium browser, Firefox browser, Command line).
-Revoking a device is planned (see [chapter 8](08-security-guide.md#if-a-device-is-lost)).
+with its name and platform (Chromium browser, Firefox browser, Command line);
+the CLI shows the same list with `passreach devices`. "Last seen" stays
+empty in this version.
+
+**Revoking a device** (extension: **Revoke device** on the device's card; CLI:
+`passreach devices revoke <device>`) needs the master password, not a PIN
+or passkey (ADR 0126). It signs a `device_revoke` into the account's chain;
+the server then refuses that device, and it loses access at its next sync
+("This device no longer has access to your vault"). In this version only
+**"it was surely locked"** works: if the device may have been unlocked,
+the keys must be rotated, and the real client cannot rotate yet; it refuses
+and changes nothing. If a recovery code is set up and was ever typed on the
+revoked device, replace it (see [chapter 8](08-security-guide.md#if-a-device-is-lost)).
 
 ## Conflicts
 

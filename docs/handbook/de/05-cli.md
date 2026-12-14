@@ -223,6 +223,22 @@ Sicherheitsnummer und stellt dieselbe Frage. Die Schlüssel verlassen das
 vorhandene Gerät erst, wenn beide Ja gesagt haben. Siehe
 [Kapitel 7](07-sync-and-devices.md#ein-cli-gerät-per-pairing-hinzufügen).
 
+### devices
+
+```
+passreach devices
+passreach devices revoke <gerät> [--yes]
+```
+
+`devices` listet die Geräte des Kontos: Id-Präfix, Name, Plattform und
+welches dieses Gerät oder widerrufen ist. `devices revoke` entfernt ein
+anderes Gerät (Name, Id oder Id-Präfix mit mindestens 4 Ziffern): Es fragt,
+ob das Gerät sicher gesperrt war (`--yes` beantwortet das mit Ja), dann
+nach dem Master-Passwort. Das widerrufene Gerät verliert den Zugang bei
+seinem nächsten Sync. Ein vielleicht entsperrtes Gerät braucht eine
+Schlüsselrotation, die dieser Build noch nicht kann: Der Befehl lehnt ab und
+ändert nichts. Siehe [Kapitel 7](07-sync-and-devices.md#deine-geräteliste).
+
 ### unlock
 
 ```

@@ -121,8 +121,19 @@ hinzu.
 ### Deine Geräteliste
 
 Die Seite **Geräte** der Erweiterung listet jedes Gerät in der Kontokette mit
-Name und Plattform (Chromium-Browser, Firefox-Browser, Kommandozeile). Geräte
-widerrufen ist geplant (siehe
+Name und Plattform (Chromium-Browser, Firefox-Browser, Kommandozeile); die
+CLI zeigt dieselbe Liste mit `passreach devices`. „Zuletzt gesehen“ bleibt
+in dieser Version leer.
+
+**Ein Gerät widerrufen** (Erweiterung: **Gerät widerrufen** auf der Karte des
+Geräts; CLI: `passreach devices revoke <gerät>`) braucht das
+Master-Passwort, keine PIN und keinen Passkey (ADR 0126). Es signiert ein
+`device_revoke` in die Kontokette; der Server weist das Gerät danach ab, und
+es verliert den Zugang bei seinem nächsten Sync. In dieser Version geht nur
+**„es war sicher gesperrt“**: War das Gerät vielleicht entsperrt, müssen die
+Schlüssel rotiert werden, und das kann der echte Client noch nicht; er
+lehnt ab und ändert nichts. Ist ein Wiederherstellungscode eingerichtet und
+wurde er je auf dem widerrufenen Gerät eingegeben, ersetze ihn (siehe
 [Kapitel 8](08-security-guide.md#wenn-ein-gerät-verloren-geht)).
 
 ## Konflikte

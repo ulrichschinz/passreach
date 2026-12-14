@@ -200,6 +200,22 @@ join` runs on the new device: it reads the link (hidden prompt, or
 keys leave the existing device only after both said yes. See
 [chapter 7](07-sync-and-devices.md#pairing-a-cli-device).
 
+### devices
+
+```
+passreach devices
+passreach devices revoke <device> [--yes]
+```
+
+`devices` lists the account's devices: id prefix, name, platform, and which
+one is this device or revoked. `devices revoke` removes another device
+(name, id or id prefix of at least 4 digits): it asks whether the device was
+surely locked (`--yes` answers yes) and then for the master password. The
+revoked device loses access at its next sync. A device that may have been
+unlocked needs a key rotation, which this build cannot do yet: the command
+refuses and changes nothing. See
+[chapter 7](07-sync-and-devices.md#your-device-list).
+
 ### unlock
 
 ```
