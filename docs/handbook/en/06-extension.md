@@ -434,6 +434,7 @@ Other pages of the vault view, reachable from its **Menu**:
 | Page | In the alpha |
 |---|---|
 | **Settings** | see below |
+| **Generator** | the generator (password, passphrase, user name) with the list of values generated this session; see "The popup". |
 | **Devices** | lists the devices of the account (name and platform; "This device" marks the current one). **Revoke device** is not available in the alpha. |
 | **Health** | not available; shows "That did not work. Try again." |
 | **Check connection** (diagnosis) | not available; shows "That did not work. Try again." and refers to `passreach doctor`, which is planned. |

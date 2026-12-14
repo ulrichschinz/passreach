@@ -3,7 +3,7 @@
 
 // The vault page (docs/09 §6.3) in the side panel and in a tab: one shell
 // with the section in the hash (#items, #health, #devices, #settings,
-// #diagnosis), the lock screen while locked, the status thread at the
+// #diagnosis, #generator), the lock screen while locked, the status thread at the
 // bottom. No tab bar (09 §1): sections are reached through the menu.
 
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -14,14 +14,15 @@ import { Button, Logo, Menu, Sigil, StatusThread, timedNotice, UntrustedBanner, 
 import { LockScreen } from "../app/LockScreen";
 import { threadState, useAppState } from "../app/state";
 import { useAppText, type AppTextId } from "../app/texts";
+import { Generator } from "../app/Generator";
 import { Devices } from "./Devices";
 import { Diagnosis } from "./Diagnosis";
 import { Health } from "./Health";
 import { Items, type Route } from "./Items";
 import { SettingsPage } from "./Settings";
 
-export type Section = "items" | "health" | "devices" | "settings" | "diagnosis";
-const SECTIONS: readonly Section[] = ["items", "health", "devices", "settings", "diagnosis"];
+export type Section = "items" | "health" | "devices" | "settings" | "diagnosis" | "generator";
+const SECTIONS: readonly Section[] = ["items", "health", "devices", "settings", "diagnosis", "generator"];
 
 function sectionOf(hash: string): Section {
   const s = hash.replace(/^#/, "");
@@ -47,6 +48,7 @@ const TITLES: Record<Section, AppTextId | "status-open-diagnosis"> = {
   devices: "devices-title",
   settings: "settings-title",
   diagnosis: "diag-title",
+  generator: "generator",
 };
 
 /** Shows a slip in the status thread; any section may call it. */
@@ -137,6 +139,8 @@ export function VaultApp() {
   else if (section === "devices") main = <Devices say={say} />;
   else if (section === "settings") main = <SettingsPage status={status} demo={state.demo} say={say} />;
   else if (section === "diagnosis") main = <Diagnosis status={status} />;
+  // The generator with its session history (07 §4.4, E-04 "Verlauf des Generators").
+  else if (section === "generator") main = <div class="pr-vault__generator"><Generator onCopied={() => { say(t("generator.copied"), "hint"); }} /></div>;
   else main = <Items key={JSON.stringify(route)} say={say} route={route} />;
 
   const unlocked = status.lock === "unlocked";
@@ -153,6 +157,7 @@ export function VaultApp() {
             items={[
               { id: "items", label: t("vault-title"), icon: "vault", onSelect: () => { go("items"); } },
               { id: "health", label: t("health-title"), icon: "clock-countdown", onSelect: () => { go("health"); } },
+              { id: "generator", label: t("generator"), icon: "asterisk", onSelect: () => { go("generator"); } },
               { id: "devices", label: t("devices-title"), icon: "command", onSelect: () => { go("devices"); } },
               { id: "settings", label: t("popup-menu-settings"), icon: "gear-six", onSelect: () => { go("settings"); } },
               { id: "diagnosis", label: t("status-open-diagnosis"), icon: "info", onSelect: () => { go("diagnosis"); } },

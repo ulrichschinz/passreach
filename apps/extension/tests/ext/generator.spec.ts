@@ -56,3 +56,15 @@ test("E-07: user names, the session history (unlocked only) and fill-and-save fr
   // The vault page may not fill a tab: only the popup's click does.
   expect((await send(d, "gen.fillAndSave", { options: { length: 20, uppercase: true, lowercase: true, digits: true, symbols: true, easyToType: false } })).ok).toBe(false);
 });
+
+test("E-07: the vault's Generator page lists this session's values", async ({ driver: d }) => {
+  await d.open("vault.html");
+  expect(await send(d, "demo.reset", { scenario: "unlocked", extraItems: 0 })).toMatchObject({ ok: true });
+  await d.open("vault.html#generator");
+  await waitFor(d, () => (document.querySelector("[data-testid=generator-value]")?.textContent ?? "").length >= 20, null);
+  await d.evaluate(() => {
+    const fold = document.querySelector<HTMLDetailsElement>("[data-testid=generator-history]");
+    if (fold !== null) fold.open = true;
+  }, null);
+  await waitFor(d, () => document.querySelector("[data-testid=generator-history-row]") !== null, null);
+});

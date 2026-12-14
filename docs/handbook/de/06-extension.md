@@ -487,6 +487,7 @@ Weitere Seiten der Tresor-Ansicht, erreichbar über ihr **Menü**:
 | Seite | In der Alpha |
 |---|---|
 | **Einstellungen** | siehe unten |
+| **Generator** | der Generator (Passwort, Passphrase, Benutzername) mit der Liste der in dieser Sitzung erzeugten Werte; siehe „Das Popup“. |
 | **Geräte** | listet die Geräte des Kontos (Name und Plattform; „Dieses Gerät“ markiert das aktuelle). **Gerät widerrufen** gibt es in der Alpha nicht. |
 | **Zustand** | nicht verfügbar; zeigt „Das hat nicht geklappt. Versuche es noch einmal.“ |
 | **Verbindung prüfen** (Diagnose) | nicht verfügbar; zeigt „Das hat nicht geklappt. Versuche es noch einmal.“ und verweist auf `passreach doctor`, das geplant ist. |

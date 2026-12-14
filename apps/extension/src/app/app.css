@@ -804,6 +804,11 @@ body[data-page="popup"] .pr-popup {
   background: var(--pr-bg-surface);
 }
 
+.pr-vault__generator {
+  max-inline-size: 40rem;
+  padding: var(--pr-space-4);
+}
+
 .pr-popup__generator {
   padding: var(--pr-space-3) var(--pr-space-4);
 }
