@@ -53,6 +53,14 @@ command line.
 
 `--port` and `--listen` both set the port; the one given last wins.
 
+Subcommands for backups (see [Backups](#backups)):
+
+```
+passreachd backup-key --out KEYFILE
+passreachd backup --data DIR --key KEYFILE --out FILE
+passreachd restore --from FILE --key KEYFILE --data DIR
+```
+
 Example of a refused address:
 
 ```

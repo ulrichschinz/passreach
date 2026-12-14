@@ -68,6 +68,14 @@ nicht geprüft); dieser Teil ist veraltet: Der Alpha-Server prüft
 Client-Signaturen (außer mit `--test-control`). Der fehlende TLS-Schutz ist
 der Grund, der weiter gilt.
 
+Unterbefehle für Sicherungen (siehe [Sicherungen](#sicherungen)):
+
+```
+passreachd backup-key --out SCHLÜSSELDATEI
+passreachd backup --data DIR --key SCHLÜSSELDATEI --out DATEI
+passreachd restore --from DATEI --key SCHLÜSSELDATEI --data DIR
+```
+
 ### Exit-Status
 
 | Status | Wann |
