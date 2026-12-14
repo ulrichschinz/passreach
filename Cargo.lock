@@ -1403,6 +1403,7 @@ dependencies = [
  "pr-totp",
  "pr-vault",
  "serde",
+ "sha2",
  "tokio",
  "tsify",
  "wasm-bindgen",

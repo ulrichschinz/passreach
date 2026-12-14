@@ -329,6 +329,15 @@ export function createHandlers(ctx: Context): Handlers {
     "vault.create": async ({ draft }) => detail(await c().vaultCreate(draft)),
     "vault.update": async ({ id, revision, draft }) => detail(await c().vaultUpdate(id, revision, draft)),
     "vault.restoreRevision": async ({ id, revision }) => detail(await c().vaultRestoreRevision(id, revision)),
+    "vault.addAttachment": async ({ id, name, data }) => {
+      await c().vaultAddAttachment(id, name, fromBase64(data));
+      return detail(await c().vaultGet(id));
+    },
+    "vault.attachment": async ({ id, attachment }) => toBase64(await c().vaultAttachment(id, attachment)),
+    "vault.removeAttachment": async ({ id, attachment }) => {
+      await c().vaultRemoveAttachment(id, attachment);
+      return detail(await c().vaultGet(id));
+    },
     "vault.trash": async ({ id }) => {
       await c().vaultTrash(id);
       return null;
@@ -352,6 +361,7 @@ export function createHandlers(ctx: Context): Handlers {
     "vault.duplicate": async ({ id }) => detail(await c().vaultDuplicate(id)),
     "vault.emptyTrash": async () => c().vaultEmptyTrash(),
     "vault.templates": async () => c().templatesList(),
+    "templates.list": async () => c().templatesList(),
     "vault.history": async ({ id }) => c().vaultHistory(id),
     "vault.favorite": async ({ id, favorite }) => {
       await c().vaultSetFavorite(id, favorite);
@@ -559,4 +569,19 @@ export function createHandlers(ctx: Context): Handlers {
       return Promise.resolve(null);
     },
   };
+}
+
+/** Bytes to base64 in slices (no argument-count limit of fromCharCode). */
+function toBase64(bytes: Uint8Array): string {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+/** Base64 to bytes; malformed input throws (the request fails). */
+function fromBase64(text: string): Uint8Array {
+  const bin = atob(text);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
 }

@@ -262,6 +262,7 @@ fn run(args: Args) -> Result<(), String> {
         rng_seed: None,
         rng_external: Some(rng),
         initial_snapshot: db.load_snapshot()?,
+        blob_store: Some(Arc::new(store::SqliteBlobs(db.clone()))),
         ..Config::default()
     };
     config.rate_limits.enabled = args.rate_limits;

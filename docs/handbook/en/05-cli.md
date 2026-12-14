@@ -340,8 +340,8 @@ most five such live connections per device.
 ## Item commands
 
 The alpha CLI creates **logins** (name, username, password, addresses, tags,
-notes, favourite). Other item types and attachments are planned; one-time
-codes of imported items work (`totp`, `get`).
+notes, favourite) and adds **attachments** to any item (`attach`). Other
+item types are planned; one-time codes of imported items work (`totp`, `get`).
 
 ### ls (alias: list)
 
@@ -468,7 +468,7 @@ tool on standard input, never as a command-line argument.
 ### add
 
 ```
-passreach add <name> [--url URL]… [--username NAME] [--generate [--length N] [--no-symbols]]
+passreach add <name> [--type TYPE [--field LABEL=VALUE]…] [--url URL]… [--username NAME] [--generate [--length N] [--no-symbols]]
                      [--tag TAG]… [--notes TEXT] [--favorite]
 ```
 
@@ -493,6 +493,23 @@ A password was generated; `passreach copy 68a24458` copies it.
 | `--tag TAG` | A tag; repeat for more. |
 | `--notes TEXT` | Notes. |
 | `--favorite` | Mark as favourite. |
+| `--type TYPE` | Another item type: `card`, `identity`, `note`, `ssh-key`, `wifi`, `software-license`, `bank-account`, `id-document`, `api-access`, `custom`. |
+| `--field LABEL=VALUE` | With `--type`: a value for the field with this label or kind (for example `email`); repeat for more. Unknown labels become custom fields. |
+
+With `--type`, the command asks for every field of the type you did not give
+with `--field`; an empty answer leaves the field empty. Hidden fields (card
+number, security code, PIN, private key, password) are always asked for
+without echo and are refused on the command line, where the shell history
+would keep them.
+
+```
+$ passreach add "Visa" --type card --field "Cardholder name=Ada Lovelace"
+Card number (hidden, empty to skip):
+Expiry date (empty to skip): 12/2030
+Security code (hidden, empty to skip):
+PIN (hidden, empty to skip):
+Added Card "Visa" (3f0c19aa).
+```
 
 ### edit
 
@@ -530,6 +547,36 @@ With `--forever` it asks `Delete "Mail" for good? [y/N]` and deletes the
 item for good (also an item already in the trash); `--yes` skips the
 question. The alpha CLI has no command to restore an item from the trash.
 
+### attach (alias: attachment)
+
+```
+passreach attach ls <item>
+passreach attach add <item> <file> [--name N]
+passreach attach get <item> <attachment> [--out PATH] [--force]
+passreach attach rm <item> <attachment> [--yes]
+```
+
+Files attached to an item, up to 100 MiB each. `add` encrypts the file on
+this device with its own random key (kept inside the encrypted item) and
+uploads only the ciphertext:
+`Attached "passport.pdf" (183204 bytes, encrypted) to "Bank".`
+`--name` stores another file name. `ls` prints one line per attachment: id
+prefix, size in bytes and name. `<attachment>` is the name
+(case-insensitive) or at least 4 characters of the id.
+
+`get` downloads, checks and decrypts the attachment and writes it to the
+file name it was stored under in the current directory, or to `--out PATH`.
+The file is created with mode 0600 and never replaces an existing file unless
+you give `--force`. A download that was changed or cut short is refused:
+`AttachmentDamaged`.
+
+`rm` asks `Remove "passport.pdf" from "Bank"? [y/N]` (`--yes` skips it) and
+removes the attachment from the item. The encrypted file stays on the server
+for now (another device may still refer to it); it is never readable there.
+
+`attach` is not served by a running `unlock` session; it asks for the master
+password unless the shell runs.
+
 ### import
 
 ```
@@ -546,8 +593,9 @@ Bitwarden; export again as password-protected or unencrypted.
 Taken over: logins (username, password, TOTP, all URIs with their match
 rule), secure notes, notes, custom fields (hidden fields stay hidden), the
 folder as a tag, the favourite mark and the master-password re-prompt. Cards
-and identities become notes with labelled fields (no autofill yet; the report
-says so). Not taken over, and listed in the
+and identities become typed card and identity items (card number, security
+code, expiry as month/year, address joined into one field), so the extension
+fills them like items created here. Not taken over, and listed in the
 report printed at the end (titles and field names only, never values):
 linked custom fields, password history, passkeys, SSH
 keys, organisation collections. Delete the unencrypted export file

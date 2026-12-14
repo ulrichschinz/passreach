@@ -23,6 +23,7 @@ import { l10n } from "../app/boot";
 import { copyText, fieldLabel, fieldOf, fieldValue } from "../app/secrets";
 import { failureText, formatDate } from "../app/state";
 import { useAppText, type AppTextId } from "../app/texts";
+import { Attachments } from "./Attachments";
 import { draftOf, Editor, formOf } from "./Editor";
 import { changeTags, emptyText, openable, parseTags } from "./listing";
 import type { Say } from "./Shell";
@@ -861,15 +862,17 @@ function ItemPane({ id, say, editing, onEdit, onCloseEditor, onBack, onChanged, 
           <p class="pr-item__notes">{item.notes}</p>
         </>
       )}
-      {item.attachments.length === 0 ? null : (
-        <>
-          <h3 class="pr-heading">{t("vault-section-attachments")}</h3>
-          <ul class="pr-item__list">
-            {item.attachments.map((a) => (
-              <li key={a.id}>{a.name}</li>
-            ))}
-          </ul>
-        </>
+      {s.trashedAt !== undefined && item.attachments.length === 0 ? null : (
+        <Attachments
+          itemId={s.id}
+          attachments={item.attachments}
+          locale={locale}
+          say={say}
+          onChanged={() => {
+            setTick((x) => x + 1);
+            onChanged();
+          }}
+        />
       )}
       {item.passwordHistory.length === 0 ? null : (
         <>

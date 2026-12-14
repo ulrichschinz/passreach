@@ -356,11 +356,22 @@ Open it from the popup menu (**Open vault**) or from the setup page
   form then shows that type's fields (addresses only for types that have
   them). Every form also has **Tags** and the switch **Before showing or
   filling, ask me to confirm it is me**.
+  **Save** or **Cancel**. The **Type** choice at the top turns the new item
+  into a card, identity, secure note, SSH key, Wi-Fi, software licence, bank
+  account, ID document, API access or custom item: the form then shows that
+  type's fields (hidden ones such as card number or PIN stay hidden), and
+  types without addresses hide the address section.
+
 - **Edit** opens the same form for an existing item. Each address has a
   **Match** choice: Same host (default), Same domain, Exact address, Starts
   with, Pattern, Never fill. A password field has **Generate** (20 random
   characters). Hidden fields stay unchanged if you leave them empty. The
   item's **History** lists earlier versions; **Restore** brings one back.
+- **Attachments** in the item view: **Attach file** encrypts a file (up to
+  40 MiB in the extension; use `passreach attach add` for up to 100 MiB) and
+  uploads it; each attachment shows its name and size with **Download**
+  (decrypted into your downloads folder) and **Remove**. Attaching needs the
+  server; a damaged download is refused.
 - **Move to trash** (after a question) moves the item to **Trash**. In the
   trash the item has **Restore** and **Delete for good**; the latter asks
   first and cannot be undone on any device.

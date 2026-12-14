@@ -400,6 +400,13 @@ Chromium bzw. Firefox.
   Eigene Vorlage. Das Formular zeigt dann die Felder dieser Art (Adressen nur
   bei Arten, die welche haben). Jedes Formular hat außerdem **Tags** und den
   Schalter **Vor dem Zeigen oder Ausfüllen nachfragen, ob ich es bin**.
+  Notizen, **Speichern** oder **Abbrechen**. Die Wahl **Typ** oben macht aus
+  dem neuen Eintrag eine Karte, Identität, sichere Notiz, einen SSH-Schlüssel,
+  WLAN-, Softwarelizenz-, Bankkonto-, Ausweis-, API-Zugangs- oder eigenen
+  Eintrag: das Formular zeigt dann die Felder dieses Typs (versteckte wie
+  Kartennummer oder PIN bleiben versteckt), und Typen ohne Adressen blenden
+  den Adressbereich aus.
+
 - **Bearbeiten** öffnet dasselbe Formular für einen vorhandenen Eintrag.
   Jede Adresse hat eine Wahl **Abgleich**: Gleicher Host (Standard), Gleiche
   Domain, Genaue Adresse, Beginnt mit, Muster, Nie ausfüllen. Ein
@@ -409,6 +416,12 @@ Chromium bzw. Firefox.
 - **In den Papierkorb** (nach einer Rückfrage) legt den Eintrag in den
   **Papierkorb**. Dort hat er **Wiederherstellen** und **Endgültig löschen**;
   Letzteres fragt vorher und lässt sich auf keinem Gerät rückgängig machen.
+
+**Anhänge** in der Eintragsansicht: **Datei anhängen** verschlüsselt eine
+Datei (in der Erweiterung bis 40 MiB; für bis zu 100 MiB `passreach attach
+add`) und lädt sie hoch; jeder Anhang zeigt Namen und Größe mit
+**Herunterladen** (entschlüsselt in deinen Download-Ordner) und **Entfernen**.
+Anhängen braucht den Server; ein beschädigter Download wird abgelehnt.
 
 Weitere Seiten der Tresor-Ansicht, erreichbar über ihr **Menü**:
 

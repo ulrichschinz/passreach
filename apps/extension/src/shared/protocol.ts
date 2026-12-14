@@ -33,6 +33,7 @@ import type {
   Revision,
   RevokeOutcome,
   RotationProgress,
+  Template,
   SecretHandle,
   Settings,
   Status,
@@ -223,11 +224,19 @@ export interface Api {
   "vault.get": [{ id: string }, ItemDetail];
   "vault.reveal": [{ handle: SecretHandle }, string];
   "vault.tags": [Empty, TagCount[]];
+  /** The item types (templates) for the editor's type picker. */
+  "templates.list": [Empty, Template[]];
   "vault.history": [{ id: string }, Revision[]];
   "vault.favorite": [{ id: string; favorite: boolean }, null];
   "vault.create": [{ draft: ItemDraft }, ItemDetail];
   "vault.update": [{ id: string; revision: number; draft: ItemDraft }, ItemDetail];
   "vault.restoreRevision": [{ id: string; revision: number }, ItemDetail];
+  /** Encrypts and uploads a file (base64) as an attachment of the item (C-12). */
+  "vault.addAttachment": [{ id: string; name: string; data: string }, ItemDetail];
+  /** Downloads and decrypts an attachment; the content as base64. */
+  "vault.attachment": [{ id: string; attachment: string }, string];
+  /** Removes an attachment from the item (the blob stays, protocol §6.8). */
+  "vault.removeAttachment": [{ id: string; attachment: string }, ItemDetail];
   /** Moves an item to the trash (restorable). */
   "vault.trash": [{ id: string }, null];
   /** Takes an item back out of the trash. */
@@ -342,6 +351,20 @@ const MAX_TEXT = 4096;
 /** Largest import file accepted over the channel (text, 32 MiB). */
 const MAX_IMPORT = 32 * 1024 * 1024;
 
+/**
+ * The largest attachment the extension sends through runtime messages
+ * (base64 grows it by a third; Chromium caps one message at 64 MiB). The
+ * CLI takes files up to the protocol's 100 MiB.
+ */
+export const MAX_ATTACHMENT_BYTES = 40 * 1024 * 1024;
+const MAX_ATTACHMENT_B64 = Math.ceil(MAX_ATTACHMENT_BYTES / 3) * 4;
+
+function attachmentRef(r: Record<string, unknown>): { id: string; attachment: string } | undefined {
+  const item = id(r);
+  const att = text(r["attachment"], 32);
+  return item === undefined || att === undefined || !/^[0-9a-f]{32}$/.test(att) ? undefined : { id: item.id, attachment: att };
+}
+
 function text(v: unknown, max = MAX_TEXT): string | undefined {
   return typeof v === "string" && v.length <= max ? v : undefined;
 }
@@ -421,6 +444,7 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
   "vault.get": { parse: fields(["id"], id), from: ["popup", "vault"] },
   "vault.reveal": { parse: struct("handle"), from: ["popup", "vault"] },
   "vault.tags": { parse: none, from: ["vault"] },
+  "templates.list": { parse: none, from: ["vault"] },
   "vault.history": { parse: fields(["id"], id), from: ["vault"] },
   "vault.favorite": {
     parse: fields(["id", "favorite"], (r) => {
@@ -447,6 +471,17 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
     }),
     from: ["vault"],
   },
+  "vault.addAttachment": {
+    parse: fields(["id", "name", "data"], (r) => {
+      const item = id(r);
+      const name = text(r["name"], 255);
+      const data = text(r["data"], MAX_ATTACHMENT_B64);
+      return item === undefined || name === undefined || name.trim() === "" || data === undefined ? undefined : { id: item.id, name, data };
+    }),
+    from: ["vault"],
+  },
+  "vault.attachment": { parse: fields(["id", "attachment"], attachmentRef), from: ["vault"] },
+  "vault.removeAttachment": { parse: fields(["id", "attachment"], attachmentRef), from: ["vault"] },
   "vault.trash": { parse: fields(["id"], id), from: ["vault"] },
   "vault.restore": { parse: fields(["id"], id), from: ["vault"] },
   "vault.deleteForever": { parse: fields(["id"], id), from: ["vault"] },

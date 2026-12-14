@@ -69,6 +69,10 @@ Not in the alpha. All are planned; see the [roadmap](../../../ROADMAP.md).
 The passkey authenticator itself is built (ES256 and Ed25519, stored in login
 items, see [Passkeys](06-extension.md#passkeys)); websites cannot use it yet
 because the browser bridge is still missing.
+Attachments: yes, in the CLI (`passreach attach`, up to 100 MiB) and in the
+extension's item view (up to 40 MiB), encrypted on your device. The others
+are not in the alpha; all are planned; see the [roadmap](../../../ROADMAP.md).
+
 
 ### Which browsers are supported?
 

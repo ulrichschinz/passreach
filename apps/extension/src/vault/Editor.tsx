@@ -163,6 +163,7 @@ export function Editor({ detail, create, onClose }: Props) {
       setTemplates([]);
     });
   }, []);
+  const hasUris = templates.find((x) => x.id === form.template)?.hasUris ?? form.template === "login";
   const chooseTemplate = (id: string) => {
     const tpl = templates.find((x) => x.id === id);
     if (tpl === undefined) return;
@@ -242,7 +243,7 @@ export function Editor({ detail, create, onClose }: Props) {
         </label>
       ) : null}
       <InputField label={t("vault-edit.name")} value={form.name} inputRef={nameRef} onInput={(v) => { setForm((f) => ({ ...f, name: v })); }} />
-      <h3 class="pr-heading">{t("vault-section-addresses")}</h3>
+      {hasUris && <h3 class="pr-heading">{t("vault-section-addresses")}</h3>}
       {form.uris.map((u, i) => (
         <div class="pr-editor__row" key={`uri-${String(i)}`}>
           <InputField label={t("vault-edit.address")} value={u.uri} mono onInput={(v) => { setForm((f) => ({ ...f, uris: f.uris.map((x, j) => (j === i ? { ...x, uri: v } : x)) })); }} />
@@ -268,11 +269,13 @@ export function Editor({ detail, create, onClose }: Props) {
           </Button>
         </div>
       ))}
-      <div>
-        <Button variant="quiet" icon="plus" onClick={() => { setForm((f) => ({ ...f, uris: [...f.uris, { uri: "", matchMode: "host" }] })); }}>
-          {t("vault-edit.add-address")}
-        </Button>
-      </div>
+      {hasUris && (
+        <div>
+          <Button variant="quiet" icon="plus" onClick={() => { setForm((f) => ({ ...f, uris: [...f.uris, { uri: "", matchMode: "host" }] })); }}>
+            {t("vault-edit.add-address")}
+          </Button>
+        </div>
+      )}
       <h3 class="pr-heading">{t("vault-section-fields")}</h3>
       {form.rows.map((r) =>
         r.draft.kind === "totp" && r.keepSecret ? null : (

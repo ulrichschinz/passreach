@@ -369,3 +369,65 @@ fn match_lists_items_for_a_page() {
     );
     assert!(run(&fake, "match ftp://x.test").is_err());
 }
+
+#[test]
+fn attach_add_ls_get_rm() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    run(&fake, "add Attach Test --username a --generate").unwrap();
+    let dir = std::env::temp_dir().join(format!("pr-cli-attach-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let src = dir.join("scan.txt");
+    std::fs::write(&src, b"scanned passport").unwrap();
+    let out = run(
+        &fake,
+        &format!("attach add 'Attach Test' {}", src.display()),
+    )
+    .unwrap();
+    assert!(out.contains("Attached \"scan.txt\""), "{out}");
+    let out = run(&fake, "attach ls 'Attach Test'").unwrap();
+    assert!(out.contains("scan.txt"), "{out}");
+    let dst = dir.join("back.txt");
+    run(
+        &fake,
+        &format!("attach get 'Attach Test' scan.txt --out {}", dst.display()),
+    )
+    .unwrap();
+    assert_eq!(std::fs::read(&dst).unwrap(), b"scanned passport");
+    // Never overwrites without --force.
+    assert!(
+        run(
+            &fake,
+            &format!("attach get 'Attach Test' scan.txt --out {}", dst.display()),
+        )
+        .is_err()
+    );
+    run(&fake, "attach rm 'Attach Test' scan.txt --yes").unwrap();
+    let out = run(&fake, "attach ls 'Attach Test'").unwrap();
+    assert!(out.contains("no attachments"), "{out}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn add_typed_identity_and_refusals() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    let out = run(
+        &fake,
+        "add Ada --type identity --field \"First name=Ada\" --field \"Last name=Lovelace\" \
+         --field \"Date of birth=1815-12-10\" --field Email=ada@example.org \
+         --field Phone=123 --field Address=London --field Club=Analytical",
+    )
+    .unwrap();
+    assert!(out.contains("Added Identity \"Ada\""), "{out}");
+    let got = run(&fake, "get Ada").unwrap();
+    assert!(
+        got.contains("Lovelace") && got.contains("Analytical"),
+        "{got}"
+    );
+    let err = run(&fake, "add X --type nosuch").unwrap_err();
+    assert!(
+        err.contains("unknown type") && err.contains("wifi"),
+        "{err}"
+    );
+    let err = run(&fake, "add Visa --type card --field card_number=4111").unwrap_err();
+    assert!(err.contains("hidden field"), "{err}");
+}

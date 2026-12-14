@@ -76,6 +76,11 @@ In der Alpha nicht. Alles davon ist geplant; siehe
 (ES256 und Ed25519, gespeichert in Login-Einträgen, siehe
 [Passkeys](06-extension.md#passkeys)); Webseiten können ihn noch nicht
 benutzen, weil die Brücke im Browser noch fehlt.
+Anhänge: ja, in der CLI (`passreach attach`, bis 100 MiB) und in der
+Eintragsansicht der Erweiterung (bis 40 MiB), verschlüsselt auf deinem Gerät.
+Der Rest ist nicht in der Alpha; alles davon ist geplant; siehe
+[Roadmap](../../../ROADMAP.md).
+
 
 ### Welche Browser werden unterstützt?
 

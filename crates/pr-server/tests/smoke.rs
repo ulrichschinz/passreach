@@ -111,8 +111,14 @@ fn request(
         head.push_str(&format!("Authorization: PassReach {}\r\n", b64url(t)));
     }
     if let Some(b) = body {
+        // Blob chunks are raw bytes (spec/api.md §2.8).
+        let ct = if path.contains("/chunks/") {
+            "application/octet-stream"
+        } else {
+            "application/cbor"
+        };
         head.push_str(&format!(
-            "Content-Type: application/cbor\r\nContent-Length: {}\r\n",
+            "Content-Type: {ct}\r\nContent-Length: {}\r\n",
             b.len()
         ));
     }
@@ -380,6 +386,38 @@ fn real_account_create_login_and_restart() {
     );
     let (status, resp) = request(port, "POST", &commits_path, Some(&push), Some(&token));
     assert_eq!(status, 200, "commit push: {:?}", decode(&resp));
+    // A blob (C-12): created, one chunk, completed; it must survive the
+    // restart (stored in SQLite, not in memory).
+    let blob_id = [0x5au8; 16];
+    let blob: Vec<u8> = (0..1000u32).map(|i| (i % 251) as u8).collect();
+    let create = pr_mock_server::cbor::encode(&Value::map([
+        (1, Value::bytes(&blob_id)),
+        (2, Value::bytes(&personal_id)),
+        (3, Value::Uint(blob.len() as u64)),
+    ]));
+    let (status, resp) = request(port, "POST", "/v1/blobs", Some(&create), Some(&token));
+    assert_eq!(status, 200, "blob create: {:?}", decode(&resp));
+    let blob_path = format!("/v1/blobs/{}", pr_mock_server::util::hex(&blob_id));
+    let (status, resp) = request(
+        port,
+        "PUT",
+        &format!("{blob_path}/chunks/0"),
+        Some(&blob),
+        Some(&token),
+    );
+    assert_eq!(status, 200, "blob chunk: {:?}", decode(&resp));
+    let complete = pr_mock_server::cbor::encode(&Value::map([(
+        1,
+        Value::bytes(&pr_mock_server::util::sha512(&blob)),
+    )]));
+    let (status, resp) = request(
+        port,
+        "POST",
+        &format!("{blob_path}/complete"),
+        Some(&complete),
+        Some(&token),
+    );
+    assert_eq!(status, 200, "blob complete: {:?}", decode(&resp));
     drop(daemon);
 
     // What passreach-admin shows of the stored state: no secrets, the
@@ -434,5 +472,11 @@ fn real_account_create_login_and_restart() {
     assert_eq!(status, 200, "commits after restart: {:?}", decode(&resp));
     let page = decode(&resp).unwrap();
     assert_eq!(page.get(1).and_then(|v| v.as_array()).unwrap().len(), 2);
+    let (status, got) = request(port, "GET", &blob_path, None, Some(&token));
+    assert_eq!(status, 200, "blob after restart");
+    assert_eq!(got, blob, "blob bytes after restart");
+    // A repeat of create reports the completed blob (resume point = count).
+    let (status, resp) = request(port, "POST", "/v1/blobs", Some(&create), Some(&token));
+    assert_eq!(status, 200, "blob create repeat: {:?}", decode(&resp));
     let _ = std::fs::remove_dir_all(&dir);
 }

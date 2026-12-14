@@ -102,6 +102,10 @@ The database holds:
 - the server state: accounts, their signed account chains, the encrypted
   vault records, devices, sessions and invitations. After every request that
   changes something, the whole state is written as one snapshot.
+- **attachments**: the encrypted files clients upload, one row each, written
+  when the upload completes and counted against the account's quota (1 GiB
+  per account for vault data and attachments together; above it uploads get
+  `QuotaExceeded`). The server never has their keys.
 
 The database contains no item contents in readable form, but treat it as
 sensitive anyway (see [chapter 8](08-security-guide.md#what-the-server-can-and-cannot-see)).
@@ -296,6 +300,11 @@ warning and skips it).
 ## Backups
 
 `passreachd` makes encrypted backups while it runs (ADR 0688).
+
+> **Alpha limit:** a backup file holds a database of at most 64 MiB. Attachments
+> are stored in the database, so with large attachments `passreachd backup`
+> stops with a `seal` error (nothing is overwritten). Until backups are split
+> into parts, stop the server and copy the data directory instead.
 
 1. Once, create a backup key and keep a copy **off the machine** (password
    manager of last resort, paper, a USB stick in a drawer). Without the key

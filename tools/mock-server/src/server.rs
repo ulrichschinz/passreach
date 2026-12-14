@@ -100,6 +100,8 @@ pub struct Config {
     pub rng_external: Option<crate::util::ExternalRng>,
     /// Real client-signature verification (passreachd).
     pub client_verifier: Option<Arc<dyn crate::domain::ClientVerifier>>,
+    /// Durable blob storage (passreachd); `None` keeps blobs in memory.
+    pub blob_store: Option<Arc<dyn crate::domain::BlobStore>>,
     /// Address to listen on; port 0 picks a free port.
     pub listen: SocketAddr,
     /// Seed of the mock server identity; `None` uses a fixed default.
@@ -138,6 +140,7 @@ impl Default for Config {
             initial_snapshot: None,
             persist_selfcheck: false,
             client_verifier: None,
+            blob_store: None,
             rng_external: None,
             listen: SocketAddr::from(([127, 0, 0, 1], 0)),
             identity_seed: b"pr-mock-server".to_vec(),
@@ -337,6 +340,9 @@ impl MockServer {
         let mut domain = Domain::new(settings, rng);
         if let Some(v) = &config.client_verifier {
             domain.set_verifier(v.clone());
+        }
+        if let Some(b) = &config.blob_store {
+            domain.set_blob_store(b.clone());
         }
         if let Some(snap) = &config.initial_snapshot {
             domain.load_snapshot(snap).ok_or_else(|| {

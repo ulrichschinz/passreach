@@ -369,8 +369,9 @@ Live-Verbindungen je Gerät.
 ## Befehle für Einträge
 
 Die Alpha-CLI legt **Logins** an (Name, Benutzername, Passwort, Adressen,
-Tags, Notizen, Favorit). Andere Arten von Einträgen und Anhänge sind geplant;
-Einmal-Codes importierter Einträge funktionieren (`totp`, `get`).
+Tags, Notizen, Favorit) und hängt an jeden Eintrag **Anhänge** an (`attach`).
+Andere Arten von Einträgen sind geplant; Einmal-Codes importierter Einträge
+funktionieren (`totp`, `get`).
 
 ### ls (Alias: list)
 
@@ -504,7 +505,7 @@ Befehlszeile.
 ### add
 
 ```
-passreach add <name> [--url URL]… [--username NAME] [--generate [--length N] [--no-symbols]]
+passreach add <name> [--type TYPE [--field LABEL=VALUE]…] [--url URL]… [--username NAME] [--generate [--length N] [--no-symbols]]
                      [--tag TAG]… [--notes TEXT] [--favorite]
 ```
 
@@ -529,6 +530,23 @@ A password was generated; `passreach copy 68a24458` copies it.
 | `--tag TAG` | Ein Tag; für mehrere wiederholen. |
 | `--notes TEXT` | Notizen. |
 | `--favorite` | Als Favorit markieren. |
+| `--type TYP` | Ein anderer Eintragstyp: `card`, `identity`, `note`, `ssh-key`, `wifi`, `software-license`, `bank-account`, `id-document`, `api-access`, `custom`. |
+| `--field BESCHRIFTUNG=WERT` | Mit `--type`: ein Wert für das Feld mit dieser Beschriftung oder Art (zum Beispiel `email`); für mehrere wiederholen. Unbekannte Beschriftungen werden eigene Felder. |
+
+Mit `--type` fragt der Befehl nach jedem Feld des Typs, das du nicht mit
+`--field` angegeben hast; eine leere Antwort lässt das Feld leer. Versteckte
+Felder (Kartennummer, Prüfnummer, PIN, privater Schlüssel, Passwort) werden
+immer ohne Echo abgefragt und auf der Befehlszeile abgelehnt, weil die
+Shell-Historie sie behalten würde.
+
+```
+$ passreach add "Visa" --type card --field "Cardholder name=Ada Lovelace"
+Card number (hidden, empty to skip):
+Expiry date (empty to skip): 12/2030
+Security code (hidden, empty to skip):
+PIN (hidden, empty to skip):
+Added Card "Visa" (3f0c19aa).
+```
 
 ### edit
 
@@ -568,6 +586,37 @@ den Eintrag endgültig (auch einen, der schon im Papierkorb liegt); `--yes`
 überspringt die Frage. Die Alpha-CLI hat keinen Befehl, um einen Eintrag aus
 dem Papierkorb zurückzuholen.
 
+### attach (Alias: attachment)
+
+```
+passreach attach ls <eintrag>
+passreach attach add <eintrag> <datei> [--name N]
+passreach attach get <eintrag> <anhang> [--out PFAD] [--force]
+passreach attach rm <eintrag> <anhang> [--yes]
+```
+
+Dateien an einem Eintrag, je bis 100 MiB. `add` verschlüsselt die Datei auf
+diesem Gerät mit einem eigenen Zufallsschlüssel (der im verschlüsselten
+Eintrag liegt) und lädt nur den Geheimtext hoch:
+`Attached "passport.pdf" (183204 bytes, encrypted) to "Bank".`
+`--name` speichert einen anderen Dateinamen. `ls` zeigt je Anhang eine Zeile:
+Anfang der ID, Größe in Byte und Name. `<anhang>` ist der Name (ohne
+Unterschied von Groß- und Kleinschreibung) oder mindestens 4 Zeichen der ID.
+
+`get` lädt den Anhang herunter, prüft und entschlüsselt ihn und schreibt ihn
+unter seinem gespeicherten Dateinamen ins aktuelle Verzeichnis oder nach
+`--out PFAD`. Die Datei entsteht mit den Rechten 0600 und ersetzt nie eine
+vorhandene Datei, außer mit `--force`. Ein veränderter oder abgeschnittener
+Download wird abgelehnt: `AttachmentDamaged`.
+
+`rm` fragt `Remove "passport.pdf" from "Bank"? [y/N]` (`--yes` überspringt
+das) und entfernt den Anhang vom Eintrag. Die verschlüsselte Datei bleibt
+vorerst auf dem Server (ein anderes Gerät kann noch auf sie verweisen); lesbar
+ist sie dort nie.
+
+`attach` läuft nicht über eine laufende `unlock`-Sitzung; ohne Shell fragt
+es nach dem Master-Passwort.
+
 ### import
 
 ```
@@ -587,8 +636,9 @@ unverschlüsselt.
 ihrer Abgleichsregel), sichere Notizen, Notizen, eigene Felder (versteckte
 bleiben versteckt), der Ordner als Tag, die Favoriten-Markierung und die
 erneute Abfrage des Master-Passworts. Karten und Identitäten werden zu
-Notizen mit beschrifteten Feldern (noch ohne Ausfüllen; der Bericht nennt
-sie). Nicht übernommen und im Bericht am Ende aufgeführt (nur Titel und
+typisierten Karten- und Identitätseinträgen (Kartennummer, Prüfnummer,
+Ablauf als Monat/Jahr, Adresse in einem Feld), sodass die Erweiterung sie
+wie hier angelegte Einträge ausfüllt. Nicht übernommen und im Bericht am Ende aufgeführt (nur Titel und
 Feldnamen, nie Werte): verknüpfte Felder, Passwortverlauf,
 Passkeys, SSH-Schlüssel, Organisations-Sammlungen. Lösche die
 unverschlüsselte Exportdatei danach; sie enthält alle Passwörter im

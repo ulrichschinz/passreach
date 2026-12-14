@@ -111,6 +111,10 @@ Die Datenbank enthält:
   verschlüsselten Tresor-Datensätze, Geräte, Sitzungen und Einladungen. Nach
   jeder Anfrage, die etwas ändert, wird der ganze Zustand als ein Schnappschuss
   geschrieben.
+- **Anhänge**: die verschlüsselten Dateien, die Clients hochladen, je eine
+  Zeile, geschrieben beim Abschluss des Uploads und auf das Kontingent des
+  Kontos angerechnet (1 GiB je Konto für Tresordaten und Anhänge zusammen;
+  darüber bekommen Uploads `QuotaExceeded`). Ihre Schlüssel hat der Server nie.
 
 Die Datenbank enthält keine Inhalte von Einträgen in lesbarer Form, behandle
 sie aber trotzdem als vertraulich (siehe
@@ -316,6 +320,12 @@ IP-Firewall anwenden; systemd warnt und überspringt sie).
 
 `passreachd` erstellt verschlüsselte Sicherungen, während er läuft
 (ADR 0688).
+
+> **Grenze der Alpha:** Eine Sicherungsdatei fasst eine Datenbank von höchstens
+> 64 MiB. Anhänge liegen in der Datenbank; mit großen Anhängen bricht
+> `passreachd backup` deshalb mit einem `seal`-Fehler ab (nichts wird
+> überschrieben). Bis Sicherungen in Teile zerlegt werden, halte den Server an
+> und kopiere stattdessen das Datenverzeichnis.
 
 1. Einmalig einen Sicherungsschlüssel erzeugen und eine Kopie **außerhalb
    der Maschine** aufbewahren (Papier, USB-Stick in der Schublade). Ohne den
