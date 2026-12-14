@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 
 use crate::args::Args;
 use crate::cmd::{self, Ctx, R, api, ensure_unlocked, resolve};
+use crate::exec::block_on;
 
 macro_rules! say {
     ($ctx:expr, $($arg:tt)*) => {
@@ -298,13 +299,27 @@ fn restore_revision(ctx: &mut Ctx<'_>, args: &Args, from: usize) -> R<()> {
         .ok_or(USAGE)?;
     ensure_unlocked(ctx)?;
     let id = resolve(ctx, &query, ListView::All)?;
-    let item = api(ctx.client.vault().restore_revision(id, rev))?;
-    say!(
-        ctx,
-        "Restored revision {rev} of {}; it is now revision {}.",
-        item.summary.name,
-        item.revision
-    );
+    let item = api(ctx.client.vault().restore_revision(id.clone(), rev))?;
+    // The restored content is a pending edit: its revision number is the one
+    // the server gives it at the sync (which `history` then lists). Report
+    // that number, not the last synced one; without a sync, give none.
+    let name = item.summary.name;
+    match block_on(ctx.client.sync().now()) {
+        Ok(_) => {
+            let now = api(ctx.client.vault().get(id))?;
+            say!(
+                ctx,
+                "Restored revision {rev} of {name}; it is now revision {}.",
+                now.revision
+            );
+        }
+        Err(_) => {
+            say!(
+                ctx,
+                "Restored revision {rev} of {name}; the change is saved on this device and gets its revision number at the next sync."
+            );
+        }
+    }
     Ok(())
 }
 

@@ -70,6 +70,7 @@ pub fn forwardable(command: &str) -> bool {
             | "copy"
             | "cp"
             | "ssh-key"
+            | "wifi-qr"
             | "totp"
             | "code"
             | "status"
@@ -99,6 +100,17 @@ pub fn session_write(command: &str, args: &Args) -> bool {
         | "untrash" | "duplicate" | "dup" => true,
         "rm" | "remove" | "delete" => no(&["forever"]),
         "edit" => no(&["password", "totp"]),
+        "add" if args.value("key-file").is_some() => {
+            // `add --type T --key-file PATH` asks nothing (the key comes from
+            // the file, other fields from `--field`). The caller makes PATH
+            // absolute before forwarding; a relative path stays here (fail
+            // closed: the agent's working directory is not the caller's).
+            args.value("type").is_some()
+                && args
+                    .value("key-file")
+                    .is_some_and(|p| Path::new(p).is_absolute())
+                && no(&["totp", "generate", "note"])
+        }
         "add" => (args.flag("generate") || args.flag("note")) && no(&["type", "totp", "field"]),
         _ => false,
     }
@@ -107,12 +119,14 @@ pub fn session_write(command: &str, args: &Args) -> bool {
 /// Read commands with subcommands the agent runs only in their read
 /// form: `devices` (not `revoke`), `security-log`, `recovery-code`
 /// (`status` only), `conflicts` (not `resolve`), `settings` (the list),
-/// `attach ls` (not `add`/`get`, whose paths are relative to the caller).
+/// `attach ls` (not `add`/`get`, whose paths are relative to the caller),
+/// `rotate status` (not the rotation itself or `confirm-kit`).
 pub fn session_read(command: &str, args: &Args) -> bool {
     let sub = args.positional.get(1).map(String::as_str);
     match command {
         "devices" => sub.is_none(),
-        "security-log" => true,
+        "security-log" | "log" => true,
+        "rotate" | "rotate-keys" => sub == Some("status"),
         "recovery-code" => matches!(sub, None | Some("status")),
         "conflicts" => sub.is_none(),
         "settings" => sub.is_none(),
@@ -124,6 +138,29 @@ pub fn session_read(command: &str, args: &Args) -> bool {
 /// Whether the command line `raw` goes to the agent: a forwardable
 /// command or a [`session_write`], and not `sync --watch`, which runs until
 /// stopped (S-07).
+/// Makes the value of `--key-file` absolute (relative to the caller's
+/// working directory) so the agent reads the file the caller meant.
+fn absolute_key_file(raw: &[String]) -> Vec<String> {
+    let abs = |p: &str| {
+        std::path::absolute(p).map_or_else(|_| p.to_owned(), |a| a.to_string_lossy().into_owned())
+    };
+    let mut out = Vec::with_capacity(raw.len());
+    let mut it = raw.iter();
+    while let Some(w) = it.next() {
+        if w == "--key-file" {
+            out.push(w.clone());
+            if let Some(p) = it.next() {
+                out.push(abs(p));
+            }
+        } else if let Some(p) = w.strip_prefix("--key-file=") {
+            out.push(format!("--key-file={}", abs(p)));
+        } else {
+            out.push(w.clone());
+        }
+    }
+    out
+}
+
 fn may_forward(command: &str, raw: &[String]) -> bool {
     if raw.iter().any(|w| w == "--watch") {
         return false;
@@ -250,10 +287,11 @@ pub fn try_forward(
     command: &str,
     raw: &[String],
 ) -> Option<Result<String, String>> {
-    if !may_forward(command, raw) {
+    let raw = absolute_key_file(raw);
+    if !may_forward(command, &raw) {
         return None;
     }
-    request(&socket_path(opts), raw)
+    request(&socket_path(opts), &raw)
 }
 
 /// Sends `words` (global options, then a forwardable read command) to the
@@ -554,6 +592,12 @@ mod tests {
             "recovery-code status",
             "settings",
             "attach ls Bank",
+            "log",
+            "log --limit 5",
+            "rotate status",
+            "rotate-keys status",
+            "add Deploy --type ssh_key --key-file /home/u/.ssh/id",
+            "add Deploy --type ssh_key --key-file /k --field Comment=ci",
         ] {
             let w = words(line);
             let cmd = w
@@ -579,10 +623,34 @@ mod tests {
             "import --csv x.csv",
             "attach add Bank f.txt",
             "attach get Bank f.txt",
+            "rotate",
+            "rotate --yes",
+            "rotate confirm-kit --yes",
+            "add Deploy --type ssh_key --key-file rel/id",
+            "add Deploy --key-file /k",
+            "add Deploy --type ssh_key --key-file /k --totp",
         ] {
             let w = words(line);
             assert!(!may_forward(&w[0], &w), "{line}");
         }
+    }
+
+    /// The caller makes `--key-file` absolute, so the agent reads the file
+    /// the caller meant; other words stay as they are.
+    #[test]
+    fn key_file_becomes_absolute() {
+        let cwd = std::env::current_dir().unwrap();
+        let out = super::absolute_key_file(&words("add K --type ssh_key --key-file id --tag x"));
+        assert_eq!(out[5], cwd.join("id").to_string_lossy());
+        assert_eq!(out[6..], ["--tag".to_owned(), "x".to_owned()]);
+        assert!(may_forward("add", &out));
+        let out = super::absolute_key_file(&words("add K --type ssh_key --key-file=a/id"));
+        assert_eq!(
+            out[4],
+            format!("--key-file={}", cwd.join("a/id").to_string_lossy())
+        );
+        let out = super::absolute_key_file(&words("add K --key-file /abs/id"));
+        assert_eq!(out[3], "/abs/id");
     }
 
     #[test]
@@ -632,11 +700,12 @@ mod tests {
 
     #[test]
     fn only_read_commands_are_forwarded() {
-        for c in ["ls", "get", "copy", "search", "status", "sync"] {
+        for c in ["ls", "get", "copy", "search", "status", "sync", "wifi-qr"] {
             assert!(forwardable(c), "{c}");
         }
         for c in [
-            "add", "edit", "rm", "init", "login", "unlock", "lock", "shell", "__lock",
+            "add", "edit", "rm", "init", "login", "unlock", "lock", "shell", "__lock", "kit",
+            "passwd", "export", "import", "open", "ssh-add",
         ] {
             assert!(!forwardable(c), "{c}");
         }

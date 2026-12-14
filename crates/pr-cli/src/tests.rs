@@ -522,12 +522,28 @@ fn l02_item_commands_and_json() {
         out.contains(&format!("Restored revision {oldest}")),
         "{out}"
     );
+    // The number in the message is the one `history` lists as newest.
+    let newest = |fake: &FakeClient| {
+        let h = run(fake, "history L02 Item --json").unwrap();
+        let h: serde_json::Value = serde_json::from_str(&h).unwrap();
+        h.as_array().unwrap()[0]["revision"].as_u64().unwrap()
+    };
+    let now = newest(&fake);
+    assert!(
+        out.contains(&format!("it is now revision {now}.")),
+        "{out} / {now}"
+    );
     let out = run(
         &fake,
         &format!("history restore L02 Item --revision {oldest}"),
     )
     .unwrap();
     assert!(out.contains("Restored revision"), "{out}");
+    let now = newest(&fake);
+    assert!(
+        out.contains(&format!("it is now revision {now}.")),
+        "{out} / {now}"
+    );
     let e = run(&fake, "restore L02 Item --revision x").unwrap_err();
     assert_eq!(crate::extra::exit_code(&e), 2, "{e}");
     // Usage errors map to exit code 2, misses to 4.

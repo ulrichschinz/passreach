@@ -96,7 +96,8 @@ Items
                                   (through ssh-add's stdin, never a file)
   ssh-key <item>                  print the public key of an SSH key item
   add <name> --type ssh_key --key-file PATH
-                                  store an SSH key from its file (and PATH.pub)
+                                  store an SSH key from its file (and PATH.pub);
+                                  asks nothing: other fields only from --field
   wifi-qr <item>                  show a Wi-Fi item as a QR code to join (needs qrencode)
   add <name> [--url U]… [--username U] [--generate [generator options]]
              [--tag T]… [--notes N] [--favorite] [--totp] [--reprompt]
