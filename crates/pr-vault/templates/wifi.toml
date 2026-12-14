@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: MPL-2.0
+
+id = "wifi"
+order = 6
+name = { de = "WLAN", en = "Wi-Fi" }
+
+[[fields]]
+kind = "text"
+label = { de = "Netzwerkname (SSID)", en = "Network name (SSID)" }
+
+[[fields]]
+kind = "password"
+label = { de = "Passwort", en = "Password" }
+sensitive = true
+
+[[fields]]
+kind = "text"
+label = { de = "Sicherheit", en = "Security" }

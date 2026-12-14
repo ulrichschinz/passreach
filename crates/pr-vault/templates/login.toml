@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: MPL-2.0
+
+id = "login"
+order = 1
+uris = true
+name = { de = "Login", en = "Login" }
+
+[[fields]]
+kind = "username"
+label = { de = "Benutzername", en = "Username" }
+
+[[fields]]
+kind = "password"
+label = { de = "Passwort", en = "Password" }
+sensitive = true
+
+[[fields]]
+kind = "totp"
+label = { de = "Einmalcode (TOTP)", en = "One-time code (TOTP)" }
+sensitive = true

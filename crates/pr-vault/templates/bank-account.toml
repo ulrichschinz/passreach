@@ -1,0 +1,28 @@
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: MPL-2.0
+
+id = "bank-account"
+order = 8
+name = { de = "Bankkonto", en = "Bank account" }
+
+[[fields]]
+kind = "text"
+label = { de = "Kontoinhaber", en = "Account holder" }
+
+[[fields]]
+kind = "iban"
+label = { de = "IBAN", en = "IBAN" }
+sensitive = true
+
+[[fields]]
+kind = "text"
+label = { de = "BIC", en = "BIC" }
+
+[[fields]]
+kind = "text"
+label = { de = "Bank", en = "Bank" }
+
+[[fields]]
+kind = "pin"
+label = { de = "PIN", en = "PIN" }
+sensitive = true

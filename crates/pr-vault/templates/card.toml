@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: MPL-2.0
+
+id = "card"
+order = 2
+name = { de = "Karte", en = "Card" }
+
+[[fields]]
+kind = "text"
+label = { de = "Karteninhaber", en = "Cardholder name" }
+
+[[fields]]
+kind = "card_number"
+label = { de = "Kartennummer", en = "Card number" }
+sensitive = true
+
+[[fields]]
+kind = "month_year"
+label = { de = "Gültig bis", en = "Expiry date" }
+
+[[fields]]
+kind = "cvv"
+label = { de = "Prüfnummer", en = "Security code" }
+sensitive = true
+
+[[fields]]
+kind = "pin"
+label = { de = "PIN", en = "PIN" }
+sensitive = true

@@ -1,0 +1,6 @@
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: MPL-2.0
+
+id = "custom"
+order = 11
+name = { de = "Eigener Eintrag", en = "Custom item" }

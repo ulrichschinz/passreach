@@ -1,0 +1,6 @@
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: MPL-2.0
+
+id = "note"
+order = 4
+name = { de = "Sichere Notiz", en = "Secure note" }

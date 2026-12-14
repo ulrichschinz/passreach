@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: MPL-2.0
+
+id = "software-license"
+order = 7
+name = { de = "Software-Lizenz", en = "Software licence" }
+
+[[fields]]
+kind = "text"
+label = { de = "Produkt", en = "Product" }
+
+[[fields]]
+kind = "secret"
+label = { de = "Lizenzschlüssel", en = "Licence key" }
+sensitive = true
+
+[[fields]]
+kind = "email"
+label = { de = "Registriert auf", en = "Registered to" }
+
+[[fields]]
+kind = "date"
+label = { de = "Gekauft am", en = "Purchase date" }
