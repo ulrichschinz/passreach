@@ -215,7 +215,10 @@ impl ChainState {
         if e.seq != 0 || e.prev_hash != [0; 32] || e.signer != Some(g.device.device_id) {
             return Err(ChainError::new(ChainRule::NotGenesis, e.seq));
         }
-        if !signed_by(se, 0, &g.ik_sig_pub, sig) || !signed_by(se, 1, &g.device.sig_pub, sig) {
+        if se.signatures.len() != 2
+            || !signed_by(se, 0, &g.ik_sig_pub, sig)
+            || !signed_by(se, 1, &g.device.sig_pub, sig)
+        {
             return Err(ChainError::new(ChainRule::Signature, 0));
         }
         let hash = h(se.hash_input());
@@ -456,6 +459,11 @@ impl ChainState {
         let e = se.entry();
         let seq = e.seq;
         let fail = |rule| Err(ChainError::new(rule, seq));
+        // pr-format decodes exactly this many; an entry built in memory may
+        // carry others, and none may be ignored.
+        if se.signatures.len() != e.payload.signature_count() {
+            return fail(ChainRule::Signature);
+        }
         // Who signs (rules 1 and 2).
         match (&e.payload, e.signer) {
             (ChainPayload::Genesis(_), _) => return fail(ChainRule::Fork),

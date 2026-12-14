@@ -435,10 +435,16 @@ fn extend_refuses_links_that_do_not_hold() {
     // A known entry after new ones, or any repeat in a full verification.
     let mut dup = c.entries[6..9].to_vec();
     dup.push(c.entries[7].clone());
-    assert_eq!(prefix.extend(&dup, &MOCK).unwrap_err().rule, ChainRule::PageLinked);
+    assert_eq!(
+        prefix.extend(&dup, &MOCK).unwrap_err().rule,
+        ChainRule::PageLinked
+    );
     let mut dup = c.entries[..4].to_vec();
     dup.push(c.entries[3].clone());
-    assert_eq!(ChainState::verify_full(&dup, &g, &MOCK).unwrap_err().rule, ChainRule::PageLinked);
+    assert_eq!(
+        ChainState::verify_full(&dup, &g, &MOCK).unwrap_err().rule,
+        ChainRule::PageLinked
+    );
     // Re-delivering genesis is an overlap; a different genesis is a fork.
     assert_eq!(prefix.extend(&c.entries[..1], &MOCK).unwrap(), prefix);
     let other = Chain::new();

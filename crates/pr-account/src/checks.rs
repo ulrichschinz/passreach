@@ -46,11 +46,12 @@ pub fn check_signed_entry(
             .get(i)
             .is_some_and(|s| sig.verify(key, pr_crypto::labels::CHAIN, se.hash_input(), &s.0))
     };
-    let ok = match &e.payload {
-        ChainPayload::Genesis(g) => by(0, &g.ik_sig_pub) && by(1, &g.device.sig_pub),
-        ChainPayload::IdentityRotate(p) => by(2, &p.ik_sig_pub),
-        _ => true,
-    };
+    let ok = se.signatures.len() == e.payload.signature_count()
+        && match &e.payload {
+            ChainPayload::Genesis(g) => by(0, &g.ik_sig_pub) && by(1, &g.device.sig_pub),
+            ChainPayload::IdentityRotate(p) => by(2, &p.ik_sig_pub),
+            _ => true,
+        };
     if ok {
         Ok(())
     } else {
