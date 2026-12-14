@@ -152,6 +152,21 @@ pub fn unix_now() -> u64 {
 pub struct Rng {
     seed: [u8; 64],
     counter: u64,
+    external: Option<ExternalRng>,
+}
+
+/// A real CSPRNG supplied by the embedding binary (passreachd: pr-crypto's
+/// OS randomness). Replaces the counter-mode generator entirely.
+#[derive(Clone)]
+pub struct ExternalRng(pub std::sync::Arc<FillFn>);
+
+/// The function behind an [`ExternalRng`].
+pub type FillFn = dyn Fn(&mut [u8]) + Send + Sync;
+
+impl std::fmt::Debug for ExternalRng {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ExternalRng")
+    }
 }
 
 impl Rng {
@@ -172,6 +187,7 @@ impl Rng {
         Rng {
             seed: sha512(&material),
             counter: 0,
+            external: None,
         }
     }
 
@@ -180,11 +196,25 @@ impl Rng {
         Rng {
             seed: sha512(seed),
             counter: 0,
+            external: None,
+        }
+    }
+
+    /// Draws every byte from `source`.
+    pub fn external(source: ExternalRng) -> Rng {
+        Rng {
+            seed: [0; 64],
+            counter: 0,
+            external: Some(source),
         }
     }
 
     /// Fills `out` with pseudo-random bytes.
     pub fn fill(&mut self, out: &mut [u8]) {
+        if let Some(ext) = &self.external {
+            (ext.0)(out);
+            return;
+        }
         for chunk in out.chunks_mut(64) {
             let mut input = self.seed.to_vec();
             input.extend_from_slice(&self.counter.to_le_bytes());

@@ -26,4 +26,4 @@ pub mod server;
 pub mod sign;
 pub mod util;
 
-pub use server::{Config, Faults, ForcedError, MockServer};
+pub use server::{Config, Faults, ForcedError, MockServer, PersistHook, ResponseSigner};

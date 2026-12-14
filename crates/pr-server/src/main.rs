@@ -1,27 +1,278 @@
 // SPDX-FileCopyrightText: PassReach contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! PassReach server daemon.
+//! PassReach server daemon (`passreachd`), sprint alpha.
 //!
-//! Skeleton only: the binary prints its name and version and exits.
+//! ```text
+//! passreachd --data DIR [--port N] [--listen ADDR] [--new-invite] [--no-rate-limits]
+//! ```
+//!
+//! Serves the `/v1` API of `spec/api.md` on loopback (default
+//! `127.0.0.1:8787`). The request handling is the F-05 mock's
+//! (`pr-mock-server`), run with a real composite response signer
+//! (`passreach/v1/server-response`, pr-crypto), without the `/mock/*`
+//! control surface, with the rate limits of api.md §1.6, and with its state
+//! kept in SQLite (`DIR/passreachd.sqlite3`).
+//!
+//! ALPHA LIMITS: client signatures (chain entries, commits, auth
+//! challenges) are NOT verified yet; see the crate report.
 
 #![forbid(unsafe_code)]
+
+mod store;
+mod verify;
+
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::sync::Arc;
+
+use pr_crypto::labels::SERVER_RESPONSE;
+use pr_crypto::{SIGNING_SEED_LEN, SigningKey};
+use pr_mock_server::util::hex;
+use pr_mock_server::{Config, MockServer, PersistHook, ResponseSigner};
+
+const USAGE: &str = "usage: passreachd --data DIR [--port N] [--listen ADDR] [--new-invite] \
+                     [--no-rate-limits] [--test-control]";
 
 /// Name and version of this binary, as shown to the user.
 fn banner() -> String {
     format!("passreachd {}", env!("CARGO_PKG_VERSION"))
 }
 
-fn main() {
-    println!("{}", banner());
+/// Command line.
+#[derive(Debug)]
+struct Args {
+    data: PathBuf,
+    listen: SocketAddr,
+    new_invite: bool,
+    rate_limits: bool,
+    test_control: bool,
+}
+
+fn parse_args(args: &[String]) -> Result<Args, String> {
+    let mut data = None;
+    let mut listen = SocketAddr::from(([127, 0, 0, 1], 8787));
+    let mut new_invite = false;
+    let mut rate_limits = true;
+    let mut test_control = false;
+    let mut it = args.iter();
+    while let Some(arg) = it.next() {
+        let mut value = |name: &str| {
+            it.next()
+                .cloned()
+                .ok_or_else(|| format!("{name} needs a value"))
+        };
+        match arg.as_str() {
+            "--data" => data = Some(PathBuf::from(value("--data")?)),
+            "--port" => {
+                let p: u16 = value("--port")?
+                    .parse()
+                    .map_err(|e| format!("--port: {e}"))?;
+                listen.set_port(p);
+            }
+            "--listen" => {
+                listen = value("--listen")?
+                    .parse()
+                    .map_err(|e| format!("--listen: {e}"))?;
+            }
+            "--new-invite" => new_invite = true,
+            "--no-rate-limits" => rate_limits = false,
+            // Contract tests only: serves the F-05 `/mock/*` control
+            // endpoints (reset, invites, clock) and accepts placeholder
+            // client signatures. Never for real data.
+            "--test-control" => test_control = true,
+            "-h" | "--help" => return Err(USAGE.to_owned()),
+            other => return Err(format!("unknown argument {other}\n{USAGE}")),
+        }
+    }
+    if !listen.ip().is_loopback() {
+        return Err(format!(
+            "--listen {listen}: the alpha listens on loopback only (no TLS, client \
+             signatures not yet verified)"
+        ));
+    }
+    let data = data.ok_or_else(|| format!("--data is required\n{USAGE}"))?;
+    Ok(Args {
+        data,
+        listen,
+        new_invite,
+        rate_limits,
+        test_control,
+    })
+}
+
+/// The server identity: a composite ML-DSA-87 + ECDSA P-384 key (pr-crypto).
+struct RealSigner {
+    key: SigningKey,
+    public: Vec<u8>,
+    server_id: [u8; 32],
+}
+
+impl std::fmt::Debug for RealSigner {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RealSigner")
+            .field("server_id", &hex(&self.server_id))
+            .finish_non_exhaustive()
+    }
+}
+
+impl RealSigner {
+    fn new(key: SigningKey) -> RealSigner {
+        let public = key.verifying_key().as_bytes().to_vec();
+        let server_id = pr_crypto::h(&public);
+        RealSigner {
+            key,
+            public,
+            server_id,
+        }
+    }
+}
+
+impl ResponseSigner for RealSigner {
+    fn public(&self) -> &[u8] {
+        &self.public
+    }
+    fn server_id(&self) -> [u8; 32] {
+        self.server_id
+    }
+    fn sign(&self, input: &[u8]) -> Vec<u8> {
+        match self.key.sign(SERVER_RESPONSE, input) {
+            Ok(sig) => sig,
+            Err(e) => {
+                // An empty signature fails every client check: the response
+                // is refused rather than trusted.
+                eprintln!("passreachd: signing failed: {e:?}");
+                Vec::new()
+            }
+        }
+    }
+}
+
+/// Loads the server key from the store or creates and stores a new one.
+fn server_key(db: &store::Store) -> Result<SigningKey, String> {
+    if let Some(seed) = db.server_seed()? {
+        let seed: [u8; SIGNING_SEED_LEN] = seed
+            .as_slice()
+            .try_into()
+            .map_err(|_| "stored server key has the wrong length".to_owned())?;
+        return SigningKey::from_seed_bytes(&seed).map_err(|e| format!("server key: {e:?}"));
+    }
+    let key = SigningKey::generate().map_err(|e| format!("server key generation: {e:?}"))?;
+    db.set_server_seed(&key.to_seed_bytes()[..])?;
+    Ok(key)
+}
+
+fn run(args: Args) -> Result<(), String> {
+    let db = Arc::new(store::Store::open(&args.data)?);
+    let signer = RealSigner::new(server_key(&db)?);
+    let client_verifier: Option<Arc<dyn pr_mock_server::domain::ClientVerifier>> =
+        if args.test_control {
+            // Contract fixtures carry placeholder signatures.
+            None
+        } else {
+            Some(Arc::new(verify::RealVerifier {
+                server_id: signer.server_id,
+            }))
+        };
+    // Fail early if the OS generator does not work.
+    pr_crypto::random_bytes(&mut [0u8; 32]).map_err(|e| format!("random: {e:?}"))?;
+    let rng = pr_mock_server::util::ExternalRng(Arc::new(|out: &mut [u8]| {
+        if pr_crypto::random_bytes(out).is_err() {
+            // No randomness: never hand out predictable tokens.
+            eprintln!("passreachd: the OS random generator failed; stopping");
+            std::process::abort();
+        }
+    }));
+    let mut config = Config {
+        listen: args.listen,
+        signer: Some(Arc::new(signer)),
+        capabilities: Some(if args.test_control {
+            vec!["mock", "events"]
+        } else {
+            vec!["events"]
+        }),
+        admin: args.test_control,
+        persist_selfcheck: args.test_control,
+        client_verifier,
+        rng_seed: None,
+        rng_external: Some(rng),
+        initial_snapshot: db.load_snapshot()?,
+        ..Config::default()
+    };
+    config.rate_limits.enabled = args.rate_limits;
+    let hook_db = db.clone();
+    config.persist = Some(PersistHook(Arc::new(move |snap: &[u8]| {
+        if let Err(e) = hook_db.save_snapshot(snap) {
+            eprintln!("passreachd: cannot persist state: {e}");
+        }
+    })));
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| format!("cannot start the runtime: {e}"))?;
+    runtime.block_on(async move {
+        let server = MockServer::start(config)
+            .await
+            .map_err(|e| format!("cannot start: {e}"))?;
+        println!("{}", banner());
+        println!("data       {}", args.data.display());
+        println!("base URL   {}", server.base_url());
+        println!("server_id  {}", hex(&server.server_id()));
+        if args.new_invite {
+            let token = server.add_invite(None);
+            server.persist_now();
+            println!("invite     {}", hex(&token));
+        }
+        if args.test_control {
+            println!(
+                "WARNING    --test-control: /mock/* control endpoints are open; \
+                 contract tests only, never real data"
+            );
+        }
+        println!("Ctrl-C stops the server.");
+        server.run_until_ctrl_c().await;
+        Ok(())
+    })
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args = match parse_args(&args) {
+        Ok(a) => a,
+        Err(msg) => {
+            eprintln!("{msg}");
+            return ExitCode::from(2);
+        }
+    };
+    match run(args) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("passreachd: {e}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::banner;
+    use super::*;
+
+    fn a(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| (*s).to_owned()).collect()
+    }
 
     #[test]
     fn banner_names_the_binary() {
         assert!(banner().starts_with("passreachd "));
+    }
+
+    #[test]
+    fn parses_arguments() {
+        let x = parse_args(&a(&["--data", "/tmp/x", "--port", "9000"])).unwrap();
+        assert_eq!(x.listen.port(), 9000);
+        assert!(x.rate_limits);
+        assert!(parse_args(&a(&["--port", "1"])).is_err());
+        assert!(parse_args(&a(&["--data", "d", "--listen", "0.0.0.0:1"])).is_err());
     }
 }

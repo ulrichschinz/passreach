@@ -10,6 +10,9 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+#[path = "persist.rs"]
+mod persist;
+
 use crate::cbor::{Value, encode};
 use crate::error::{ApiError, ApiResult};
 use crate::parse::{
@@ -131,6 +134,62 @@ fn done(body: Value) -> ApiResult<Done> {
 
 fn empty() -> Value {
     Value::Map(Vec::new())
+}
+
+/// Real verification of client signatures (passreachd). The mock has none
+/// and checks only the structural rules (ADR 0503).
+pub trait ClientVerifier: Send + Sync + std::fmt::Debug {
+    /// Verifies a whole account chain, given as encoded `SignedChainEntry`
+    /// items from genesis on, with every signature.
+    fn verify_chain(&self, entries: &[Vec<u8>]) -> Result<(), String>;
+    /// Verifies the `AuthSigInput` signature of `device`, whose key is taken
+    /// from the verified chain.
+    fn verify_auth(&self, entries: &[Vec<u8>], device: &Id, nonce: &[u8; 32], sig: &[u8]) -> bool;
+    /// Verifies a commit signature (label `passreach/v1/commit` over the
+    /// embedded commit bytes) under the `DK_sig_pub` of `device` in the
+    /// verified chain.
+    fn verify_commit(&self, entries: &[Vec<u8>], device: &Id, commit: &[u8], sig: &[u8]) -> bool;
+    /// Verifies the `IdentityAuthSigInput` signature under the current
+    /// `IK_sig_pub` of the verified chain (label
+    /// `passreach/v1/recovery-login`).
+    fn verify_identity_auth(
+        &self,
+        entries: &[Vec<u8>],
+        account: &Id,
+        nonce: &[u8; 32],
+        sig: &[u8],
+    ) -> bool;
+}
+
+/// Runs the real commit-signature check, if a verifier is installed.
+fn real_commit_check(
+    verifier: Option<&std::sync::Arc<dyn ClientVerifier>>,
+    chain: &[Entry],
+    c: &Commit,
+) -> ApiResult<()> {
+    let Some(v) = verifier else {
+        return Ok(());
+    };
+    let Some(Value::Embedded { bytes, .. }) = c.signed.at(0) else {
+        return Err(ApiError::bad("commit is not embedded"));
+    };
+    if v.verify_commit(&chain_bytes(chain, None), &c.author_device, bytes, &c.sig) {
+        Ok(())
+    } else {
+        Err(ApiError::new(
+            "BadSignature",
+            "commit signature does not verify",
+        ))
+    }
+}
+
+/// Encoded chain entries of an account plus an optional new one.
+fn chain_bytes(chain: &[Entry], extra: Option<&Entry>) -> Vec<Vec<u8>> {
+    chain
+        .iter()
+        .chain(extra)
+        .map(|e| encode(&e.signed))
+        .collect()
 }
 
 /// Who is calling.
@@ -336,6 +395,7 @@ pub struct Domain {
     blobs: HashMap<Id, Blob>,
     audit: HashMap<Id, Vec<AuditEvent>>,
     audit_seq: u64,
+    verifier: Option<std::sync::Arc<dyn ClientVerifier>>,
 }
 
 const DUMMY_VERIFIER: [u8; 64] = [0x5a; 64];
@@ -380,6 +440,7 @@ impl Domain {
             blobs: HashMap::new(),
             audit: HashMap::new(),
             audit_seq: 0,
+            verifier: None,
         }
     }
 
@@ -389,6 +450,11 @@ impl Domain {
         let rng = self.rng.clone();
         *self = backup.clone();
         self.rng = rng;
+    }
+
+    /// Installs a real client-signature verifier.
+    pub fn set_verifier(&mut self, v: std::sync::Arc<dyn ClientVerifier>) {
+        self.verifier = Some(v);
     }
 
     /// The limits.
@@ -603,7 +669,13 @@ impl Domain {
             self.record_audit(account, Some(device), "auth.device.fail", ctx);
             return Err(ApiError::new("DeviceRevoked", "this device was removed"));
         }
-        if is_zero_sig(sig) {
+        let real_ok = match (&self.verifier, self.accounts.get(&account)) {
+            (Some(v), Some(acc)) => {
+                v.verify_auth(&chain_bytes(&acc.chain, None), &device, &nonce, sig)
+            }
+            _ => true,
+        };
+        if is_zero_sig(sig) || !real_ok {
             self.record_audit(account, Some(device), "auth.device.fail", ctx);
             return Err(ApiError::bare("BadSignature"));
         }
@@ -686,9 +758,17 @@ impl Domain {
                 None
             }
         });
+        let real_ok = match (&self.verifier, acc) {
+            (Some(v), Some(a)) => {
+                v.verify_identity_auth(&chain_bytes(&a.chain, None), &account, &nonce, sig)
+            }
+            (Some(_), None) => false,
+            (None, _) => true,
+        };
         let ok = ct_eq(&computed, &stored.unwrap_or(DUMMY_VERIFIER))
             && stored.is_some()
-            && !is_zero_sig(sig);
+            && !is_zero_sig(sig)
+            && real_ok;
         if !ok {
             return Err(ApiError::bare("BadCredentials"));
         }
@@ -846,6 +926,12 @@ impl Domain {
             active: true,
             last_seen: None,
         };
+        if let Some(v) = &self.verifier {
+            v.verify_chain(&chain_bytes(&[], Some(&g)))
+                .map_err(|m| ApiError::new("BadSignature", m))?;
+        }
+        real_commit_check(self.verifier.as_ref(), std::slice::from_ref(&g), &ac)?;
+        real_commit_check(self.verifier.as_ref(), std::slice::from_ref(&g), &pc)?;
         let acc = Account {
             id: account,
             chain: vec![g],
@@ -1126,6 +1212,10 @@ impl Domain {
             // Defensive (ADR 0503): the closed schema of `SignedChainEntry`
             // admits only the types above (body step).
             other => return Err(ApiError::bad(format!("unknown entry type {other}"))),
+        }
+        if let Some(v) = &self.verifier {
+            v.verify_chain(&chain_bytes(&acc.chain, Some(e)))
+                .map_err(|m| ApiError::new("BadSignature", m))?;
         }
         acc.chain.push(e.clone());
         Ok(())
@@ -1886,6 +1976,7 @@ impl Domain {
             .get(&account)
             .ok_or_else(|| ApiError::bare("Internal"))?;
         check_author(acc, &c)?;
+        real_commit_check(self.verifier.as_ref(), &acc.chain, &c)?;
         if self
             .accounts
             .get(&account)
@@ -2090,6 +2181,7 @@ impl Domain {
             .get(&v.account)
             .ok_or_else(|| ApiError::bare("Internal"))?;
         check_author(acc, &c)?;
+        real_commit_check(self.verifier.as_ref(), &acc.chain, &c)?;
         check_revisions(v, &c)?;
         let mut state = v.state.clone();
         apply_ops(&mut state, &c);

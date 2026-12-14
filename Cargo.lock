@@ -1448,6 +1448,15 @@ dependencies = [
 [[package]]
 name = "pr-server"
 version = "0.0.0"
+dependencies = [
+ "pr-account",
+ "pr-crypto",
+ "pr-format",
+ "pr-mock-server",
+ "pr-vault",
+ "rusqlite",
+ "tokio",
+]
 
 [[package]]
 name = "pr-sigil"
