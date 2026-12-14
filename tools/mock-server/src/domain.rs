@@ -434,6 +434,8 @@ const SESSION_SECS: u64 = 900;
 const ENROLL_SECS: u64 = 300;
 const CHALLENGE_SECS: u64 = 60;
 const PAIRING_SECS: u64 = 600;
+/// How long an expired pairing mailbox is kept to answer `Expired`.
+const PAIRING_SWEEP_GRACE: u64 = 86_400;
 
 /// `true` once something issued with `expires = issued + lifetime` is no
 /// longer valid. A lifetime of L seconds includes its last second: valid at
@@ -726,12 +728,28 @@ impl Domain {
         }
     }
 
+    /// Drops expired challenges, sessions and enroll tokens, and pairing
+    /// mailboxes a day after they expired (until then they still answer
+    /// `Expired` rather than `NotFound`). A missing entry gets the same
+    /// answer as an expired one, so this changes no response; it keeps the
+    /// persisted state from growing with every login (S-03/S-08).
+    fn sweep_expired(&mut self, now: u64) {
+        self.challenges.retain(|_, c| !expired(c.expires, now));
+        self.identity_challenges
+            .retain(|_, c| !expired(c.expires, now));
+        self.sessions.retain(|_, s| !expired(s.expires, now));
+        self.enrolls.retain(|_, e| !expired(e.expires, now));
+        self.pairings
+            .retain(|_, p| !expired(p.expires.saturating_add(PAIRING_SWEEP_GRACE), now));
+    }
+
     /// `POST /v1/auth/challenge`.
     pub fn auth_challenge(&mut self, req: &Value, ctx: &Ctx) -> ApiResult<Done> {
         let device: Id = fixed(field(req, 1)?)?;
         if !self.device_index.contains_key(&device) {
             return Err(ApiError::bare("UnknownDevice"));
         }
+        self.sweep_expired(ctx.now);
         let nonce: [u8; 32] = self.rng.array();
         self.challenges.insert(
             nonce,
@@ -828,6 +846,7 @@ impl Domain {
     /// `POST /v1/auth/identity-challenge`.
     pub fn auth_identity_challenge(&mut self, req: &Value, ctx: &Ctx) -> ApiResult<Done> {
         let account: Id = fixed(field(req, 1)?)?;
+        self.sweep_expired(ctx.now);
         let nonce: [u8; 32] = self.rng.array();
         self.identity_challenges.insert(
             nonce,
@@ -1821,6 +1840,7 @@ impl Domain {
     ) -> ApiResult<Done> {
         let (account, device) = self.device_caller(header, ctx)?;
         let id: Id = fixed(field(req, 1)?)?;
+        self.sweep_expired(ctx.now);
         // The pairing limit (10/hour) was checked in the pipeline, after
         // authentication and before the body ([`Domain::pairing_limit`]).
         match self.pairings.get(&id) {
@@ -2756,5 +2776,66 @@ mod tests {
         assert_eq!(l.commit_records, 500);
         assert_eq!(l.page, 500);
         assert_eq!(l.chain_entries, 10_000);
+    }
+}
+
+#[cfg(test)]
+mod sweep_tests {
+    use super::*;
+
+    /// Expired sessions, enroll tokens and challenges are dropped at the next
+    /// login start; a pairing mailbox stays a day longer (to answer
+    /// `Expired`), live entries stay.
+    #[test]
+    fn expired_entries_are_swept() {
+        let settings = Settings {
+            limits: Limits::default(),
+            quota_bytes: 1 << 20,
+            pairing_per_hour: 10,
+        };
+        let mut d = Domain::new(settings, Rng::from_seed(b"sweep"));
+        let s = |expires| Session {
+            account: [1; 16],
+            device: [2; 16],
+            expires,
+        };
+        d.sessions.insert([1; 32], s(100));
+        d.sessions.insert([2; 32], s(1_000));
+        d.enrolls.insert(
+            [3; 32],
+            Enroll {
+                account: [1; 16],
+                expires: 100,
+            },
+        );
+        d.challenges.insert(
+            [4; 32],
+            Challenge {
+                subject: [2; 16],
+                expires: 100,
+            },
+        );
+        let p = |expires| Pairing {
+            account: [1; 16],
+            creator: [2; 16],
+            expires,
+            hello: None,
+            confirm: None,
+            handover: None,
+        };
+        d.pairings.insert([5; 16], p(100));
+        d.pairings.insert([6; 16], p(0));
+        d.sweep_expired(500);
+        assert_eq!(d.sessions.len(), 1);
+        assert!(d.sessions.contains_key(&[2; 32]));
+        assert!(d.enrolls.is_empty());
+        assert!(d.challenges.is_empty());
+        assert_eq!(d.pairings.len(), 2, "expired mailboxes kept for a day");
+        d.sweep_expired(100 + PAIRING_SWEEP_GRACE + 1);
+        assert!(d.pairings.is_empty());
+        // The boundary rule: valid at exactly `expires`.
+        d.sessions.insert([7; 32], s(700));
+        d.sweep_expired(700);
+        assert!(d.sessions.contains_key(&[7; 32]));
     }
 }
