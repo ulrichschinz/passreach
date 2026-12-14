@@ -31,7 +31,7 @@ export const SERVER_KEY = "serverUrl";
  */
 function newRealClient(serverUrl: string | undefined): WasmClient {
   const ctor = WasmClient as unknown as Record<string, unknown>;
-  for (const name of ["create", "real", "open"]) {
+  for (const name of ["real"]) {
     const f = ctor[name];
     if (typeof f === "function") return (f as (url: string | undefined) => WasmClient).call(WasmClient, serverUrl);
   }

@@ -12,6 +12,8 @@
  * nothing but the package itself may be loaded, sigils are data: images,
  * and no page of ours may be framed (ADR 0310 asks for frame-ancestors).
  */
+import process from "node:process";
+
 export const CSP = [
   "default-src 'self'",
   "script-src 'self' 'wasm-unsafe-eval'",
@@ -62,6 +64,9 @@ export function manifest(browser, version) {
     },
     content_security_policy: { extension_pages: CSP },
     optional_host_permissions: OPTIONAL_HOSTS,
+    // Test builds only (PR_DEV_HOSTS=1): the local mock server without a
+    // permission prompt, which a test cannot answer.
+    ...(process.env["PR_DEV_HOSTS"] === "1" ? { host_permissions: ["http://127.0.0.1/*"] } : {}),
     // No content scripts, no web-accessible resources, no external
     // messaging in E-00: nothing outside the extension can reach it.
   };

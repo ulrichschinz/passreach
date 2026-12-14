@@ -3,14 +3,18 @@
 
 // THE switch between the fake and the real client core (E-01, sprint).
 // Every other file imports the pr-wasm bindings from here, never from
-// target/ directly. To run on the real client (pr-wasm built without the
-// `fake` feature, branch sprint-core), point the three paths below at the
-// release package and set CLIENT_KIND to "real"; background/core.ts then
-// creates the client with `newRealClient` instead of `WasmClient.fake`.
+// target/ directly. The paths below name the fake package (and give the
+// types); a build with PR_CLIENT=real PR_WASM_PKG=<dir> (vite.config.ts)
+// redirects them to the real package and sets CLIENT_KIND to "real", so
+// background/core.ts creates the client with `WasmClient.real()` instead
+// of `WasmClient.fake`.
 
 export { default as initWasm, WasmClient, isPassReachError, parseOrigin } from "../../../target/wasm-pkg-fake/pr_wasm.js";
 export type * from "../../../target/wasm-pkg-fake/pr_wasm.js";
 export { default as wasmUrl } from "../../../target/wasm-pkg-fake/pr_wasm_bg.wasm?url";
 
+/** Set by vite.config.ts `define`; absent outside a Vite build. */
+declare const __PR_CLIENT__: string | undefined;
+
 /** Which client the bindings above hold. */
-export const CLIENT_KIND: "fake" | "real" = "fake";
+export const CLIENT_KIND: "fake" | "real" = typeof __PR_CLIENT__ !== "undefined" && __PR_CLIENT__ === "real" ? "real" : "fake";
