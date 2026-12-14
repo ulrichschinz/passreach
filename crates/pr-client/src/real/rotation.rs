@@ -25,12 +25,15 @@
 //! and the new envelopes and accepts them only under the three conditions
 //! of §8.2 (`pr_account::accept_rekey_grant`); anything else fails closed.
 //!
+//! A device that was locked during the rotation takes the keys over at its
+//! next unlock ([`RealClient::unlock_after_rotation`]): its locally kept
+//! password envelope of the old epoch opens its device keys, and the grant
+//! is accepted under the same checks.
+//!
 //! Not yet in this version (see the R-02 card): the durable write-ahead
 //! record `RekeyPending` (ADR 0121; a crash between the server applying the
 //! rekey and the local take-over loses the new keys on this device, the
-//! other remaining devices still receive them by grant), and the take-over
-//! by a device that was locked during the rotation (it enrols anew with
-//! the new emergency kit, `Onboarding::recover`).
+//! other remaining devices still receive them by grant).
 
 use pr_account::{AccountSecretKey, Composite, RekeyInput};
 use pr_crypto::{SigningKey, SymmetricKey};
@@ -248,6 +251,7 @@ impl RealClient {
             v.personal_keys.insert(epoch, fresh);
             Ok(())
         })?;
+        self.save_local_envelope().await;
         // Device keys under the new URK; the new ASK in the secure slot.
         if let Some(sealed) = self
             .persist_new(&chain, &device, personal_id, server_id, &urls, &urk, &ask)
@@ -385,5 +389,139 @@ impl RealClient {
             Ok(())
         })?;
         Ok(true)
+    }
+
+    /// Keeps the password envelope this device opened (with its epoch), so
+    /// it can take a later rotation over while locked. Best effort.
+    pub(super) async fn save_local_envelope(&self) {
+        let Some(storage) = &self.storage else {
+            return;
+        };
+        let Ok((epoch, bytes)) =
+            self.with_account(|a| Ok((a.chain.epoch(), a.pw_envelope.encode().map_err(internal)?)))
+        else {
+            return;
+        };
+        let _ = storage.save_local_envelope(epoch, &bytes).await;
+    }
+
+    /// Unlock of a device that was locked while another device rotated the
+    /// keys: the current envelope does not open with this device's old ASK.
+    /// The locally kept envelope of the old epoch opens the old URK, which
+    /// unseals the device keys; with them the device fetches and accepts
+    /// its grant (`spec/protocol.md` §8.2), checks that the master password
+    /// opens the new envelope with the new ASK, and stores the new keys.
+    /// `Ok(None)`: no rotation to take over (the password is wrong).
+    pub(super) async fn unlock_after_rotation(
+        &self,
+        password: &SecretString,
+    ) -> ClientResult<Option<SymmetricKey>> {
+        let Some(storage) = &self.storage else {
+            return Ok(None);
+        };
+        let Some((own_epoch, bytes)) = storage.load_local_envelope().await? else {
+            return Ok(None);
+        };
+        let local = pr_format::PwEnvelope::decode(&bytes).map_err(internal)?;
+        let (chain, sealed, api, server_id, ask) = self.with_account(|a| {
+            Ok((
+                a.chain.clone(),
+                a.sealed_device.clone(),
+                a.api.clone(),
+                a.server_id,
+                AccountSecretKey::from_bytes(a.ask.expose()),
+            ))
+        })?;
+        let Some(sealed) = sealed else {
+            return Ok(None);
+        };
+        if chain.epoch() <= own_epoch {
+            return Ok(None);
+        }
+        let account_id = *chain.account_id();
+        let kdf = pr_account::envelope_kdf(&local).map_err(internal)?;
+        let pwk = derive_password(self.platform(), password, local.salt, &kdf).await?;
+        let old = match pr_account::open_local_pw_envelope(&local, &pwk, &ask, &account_id) {
+            Ok(u) => u,
+            Err(pr_account::AccountError::Decrypt) => return Ok(None),
+            Err(e) => return Err(internal(e)),
+        };
+        drop(pwk);
+        let device = super::persist::open_device(&account_id, &old.urk, &sealed)?;
+        if !api.has_token() {
+            api.login_device(&server_id, &device)
+                .await
+                .map_err(sync_err)?;
+        }
+        let chain = pr_sync::refresh_chain(&api, &chain)
+            .await
+            .map_err(sync_err)?;
+        let grant = api.grants().await.map_err(sync_err)?.grant.ok_or_else(|| {
+            ClientError::InvalidState {
+                reason: "the account's keys were rotated without a grant for this device; \
+                         sign in again with the new emergency kit"
+                    .to_owned(),
+            }
+        })?;
+        let (fresh, pw_env, key_env, _) =
+            Self::bootstrap_chain(&api, &account_id, chain.genesis_hash()).await?;
+        fresh
+            .require_at_least(&chain.head())
+            .map_err(|_| ClientError::ServerUntrusted {
+                reason: UntrustedReason::Rollback,
+            })?;
+        let accepted = pr_account::accept_rekey_grant(
+            &fresh,
+            &device.device_id,
+            &device.kem,
+            own_epoch,
+            &grant,
+            &key_env,
+        )
+        .map_err(|e| ClientError::InvalidState {
+            reason: format!("rotation grant refused: {e}"),
+        })?;
+        // The master password must open the new envelope with the new ASK
+        // to the same URK.
+        pr_account::check_pw_envelope(&fresh, &pw_env).map_err(internal)?;
+        let kdf = pr_account::envelope_kdf(&pw_env).map_err(internal)?;
+        let pwk = derive_password(self.platform(), password, pw_env.salt, &kdf).await?;
+        let now = pr_account::open_pw_envelope(&fresh, &pw_env, &pwk, &accepted.ask)
+            .map_err(|_| ClientError::WrongPassword { attempts: 1 })?;
+        if pr_crypto::h(now.urk.as_bytes()) != pr_crypto::h(accepted.urk.as_bytes()) {
+            return Err(ClientError::InvalidState {
+                reason: "rotation grant refused: the new envelope opens another key".to_owned(),
+            });
+        }
+        let (personal_id, urls) = self.with_account(|a| {
+            a.chain = fresh.clone();
+            a.ask = AccountSecretKey::from_bytes(accepted.ask.expose());
+            a.pw_envelope = pw_env;
+            a.key_envelope = key_env;
+            Ok((a.personal_vault_id, a.urls.clone()))
+        })?;
+        let device = std::sync::Arc::new(device);
+        if let Some(sealed) = self
+            .persist_new(
+                &fresh,
+                &device,
+                personal_id,
+                server_id,
+                &urls,
+                &accepted.urk,
+                &accepted.ask,
+            )
+            .await?
+        {
+            self.with_account(|a| {
+                a.sealed_device = Some(sealed);
+                Ok(())
+            })?;
+        }
+        self.with_account(|a| {
+            a.device = Some(device);
+            Ok(())
+        })?;
+        Ok(Some(accepted.urk))
     }
 }

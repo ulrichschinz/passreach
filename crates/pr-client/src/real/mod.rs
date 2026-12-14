@@ -1345,7 +1345,7 @@ impl RealClient {
             return Ok(self.status_now());
         };
         let pw = derive_password(self.platform(), &password, salt, &kdf).await?;
-        let urk = self.with_account(|a| {
+        let opened = self.with_account(|a| {
             if a.vaults.is_some() {
                 return Ok(None);
             }
@@ -1364,9 +1364,20 @@ impl RealClient {
                 a.device = Some(Arc::new(dk));
             }
             Ok(Some(u.urk))
-        })?;
+        });
+        let urk = match opened {
+            // The keys were rotated while this device was locked (R-02).
+            Err(ClientError::WrongPassword { attempts }) => {
+                match self.unlock_after_rotation(&password).await? {
+                    Some(urk) => Some(urk),
+                    None => return Err(ClientError::WrongPassword { attempts }),
+                }
+            }
+            other => other?,
+        };
         if let Some(urk) = urk {
             self.open_vaults(urk).await?;
+            self.save_local_envelope().await;
         }
         Ok(self.status_now())
     }

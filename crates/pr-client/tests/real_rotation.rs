@@ -198,3 +198,144 @@ async fn revoke_with_rotation_two_devices_stay_one_is_out() {
     assert_eq!(names(&b).await, ["Bank", "Mail", "Phone"]);
     a.account().confirm_rotation_kit().await.unwrap();
 }
+
+/// A platform with a secure slot in memory and real randomness.
+#[derive(Default)]
+struct TestPlatform(std::sync::Mutex<std::collections::BTreeMap<String, Vec<u8>>>);
+
+impl pr_client::platform::Platform for TestPlatform {
+    fn random(&self, buf: &mut [u8]) -> Result<(), pr_client::platform::PlatformError> {
+        pr_crypto::random_bytes(buf).unwrap();
+        Ok(())
+    }
+    fn now(&self) -> u64 {
+        0
+    }
+    fn secure_slot_get(
+        &self,
+        name: &str,
+    ) -> pr_client::BoxFuture<
+        '_,
+        Result<Option<pr_client::SecretBytes>, pr_client::platform::PlatformError>,
+    > {
+        let v = self.0.lock().unwrap().get(name).cloned();
+        Box::pin(async move { Ok(v.map(pr_client::SecretBytes::from)) })
+    }
+    fn secure_slot_put(
+        &self,
+        name: &str,
+        value: pr_client::SecretBytes,
+    ) -> pr_client::BoxFuture<'_, Result<(), pr_client::platform::PlatformError>> {
+        self.0
+            .lock()
+            .unwrap()
+            .insert(name.to_owned(), value.expose().to_vec());
+        Box::pin(async { Ok(()) })
+    }
+    fn secure_slot_delete(
+        &self,
+        name: &str,
+    ) -> pr_client::BoxFuture<'_, Result<(), pr_client::platform::PlatformError>> {
+        self.0.lock().unwrap().remove(name);
+        Box::pin(async { Ok(()) })
+    }
+    fn argon2_hint(&self) -> pr_client::platform::Argon2Hint {
+        pr_client::platform::Argon2Hint {
+            max_memory_kib: 262_144,
+            separate_instance: false,
+        }
+    }
+}
+
+/// A persistent device (like the CLI) that is locked and restarted while
+/// another device rotates the keys takes the new keys over at its next
+/// unlock with the master password, without new pairing; a wrong password
+/// still fails.
+#[tokio::test(flavor = "multi_thread")]
+async fn locked_persistent_device_takes_the_rotation_over_at_unlock() {
+    let key = pr_crypto::SigningKey::generate().unwrap();
+    let public = key.verifying_key().as_bytes().to_vec();
+    let cfg = Config {
+        listen: "127.0.0.1:0".parse().unwrap(),
+        signer: Some(Arc::new(RealSigner { key, public })),
+        ..Config::default()
+    };
+    let mock = MockServer::start(cfg).await.unwrap();
+    let token = mock.add_invite(None);
+    let link = invite_link(&mock.base_url(), &mock.server_id(), &token);
+    let http = Arc::new(HyperHttp::new());
+    let store: Arc<dyn pr_store::Store> = Arc::new(pr_store::MemoryStore::new());
+    let platform = Arc::new(TestPlatform::default());
+
+    let a = Arc::new(RealClient::new(http.clone()));
+    a.onboarding()
+        .create_account(&link, SecretString::from(PW), device("laptop"))
+        .await
+        .unwrap();
+    a.vault().create(login("Mail", "pw-1")).await.unwrap();
+    a.sync().now().await.unwrap();
+
+    // D: a persistent device, paired, unlocked once, then locked and gone.
+    {
+        let offer = a.devices().start_pairing().await.unwrap();
+        let d = Arc::new(RealClient::with_storage(
+            http.clone(),
+            store.clone(),
+            platform.clone(),
+        ));
+        let session = d
+            .onboarding()
+            .pair_as_new_device(offer.link.clone(), device("cli"))
+            .await
+            .unwrap();
+        let d2 = d.clone();
+        let joined =
+            tokio::spawn(async move { d2.onboarding().confirm_pairing(session.id, true).await });
+        let a2 = a.clone();
+        tokio::spawn(async move { a2.devices().confirm_pairing(offer.id, true, pw()).await })
+            .await
+            .unwrap()
+            .unwrap();
+        joined.await.unwrap().unwrap();
+        d.lock().await.unwrap();
+        d.unlock_with_password(SecretString::from(PW))
+            .await
+            .unwrap();
+        assert_eq!(names(&d).await, ["Mail"]);
+        d.lock().await.unwrap();
+    }
+
+    // A rotates on demand while D is away.
+    a.account().rotate_keys(pw()).await.unwrap();
+    a.vault().create(login("Bank", "pw-2")).await.unwrap();
+    a.sync().now().await.unwrap();
+    a.account().confirm_rotation_kit().await.unwrap();
+
+    // D restarts: a wrong password fails, the right one takes the keys over.
+    let d = RealClient::with_storage(http.clone(), store.clone(), platform.clone());
+    d.load().await.unwrap();
+    assert!(
+        d.unlock_with_password(SecretString::from("wrong password"))
+            .await
+            .is_err()
+    );
+    d.unlock_with_password(SecretString::from(PW))
+        .await
+        .unwrap();
+    assert_eq!(names(&d).await, ["Bank", "Mail"]);
+    d.vault().create(login("Cli", "pw-3")).await.unwrap();
+    d.sync().now().await.unwrap();
+    a.sync().now().await.unwrap();
+    assert_eq!(names(&a).await, ["Bank", "Cli", "Mail"]);
+
+    // And after another restart it unlocks directly with the new keys.
+    d.lock().await.unwrap();
+    drop(d);
+    let d = RealClient::with_storage(http, store, platform);
+    d.load().await.unwrap();
+    d.unlock_with_password(SecretString::from(PW))
+        .await
+        .unwrap();
+    assert_eq!(names(&d).await, ["Bank", "Cli", "Mail"]);
+    mock.stop().await;
+}

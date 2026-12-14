@@ -92,8 +92,9 @@ pub use chain::{
 };
 pub use envelope::{
     DerivedPassword, Password, PasswordKey, RecoveryCode, Unlocked, Urk, check_pw_envelope,
-    envelope_kdf, open_key_envelope, open_pw_envelope, open_recovery_envelope, pw_envelope_hash,
-    seal_key_envelope, seal_pw_envelope, seal_recovery_envelope,
+    envelope_kdf, open_key_envelope, open_local_pw_envelope, open_pw_envelope,
+    open_recovery_envelope, pw_envelope_hash, seal_key_envelope, seal_pw_envelope,
+    seal_recovery_envelope,
 };
 pub use error::{
     AccountError, ChainError, ChainRule, GrantError, LinkError, RotationError, TextError,

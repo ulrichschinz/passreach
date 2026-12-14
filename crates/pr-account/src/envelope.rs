@@ -274,6 +274,29 @@ pub fn open_pw_envelope(
     ask: &AccountSecretKey,
 ) -> Result<Unlocked, AccountError> {
     check_pw_envelope(state, env)?;
+    open_local_pw_envelope(env, password, ask, state.account_id())
+}
+
+/// Open a password envelope this device verified against its chain
+/// earlier and kept locally, which the current chain no longer anchors
+/// because the keys were rotated since (R-02: a device that was locked
+/// during a rotation opens its old URK with it, only to unseal its own
+/// device keys and then accept its rotation grant, which is checked
+/// against the current chain, `spec/protocol.md` §8.2). Nothing it yields
+/// is trusted beyond that. Account and KDF floor are checked.
+///
+/// # Errors
+/// [`AccountError::AccountMismatch`], [`AccountError::WeakKdf`],
+/// [`AccountError::Decrypt`].
+pub fn open_local_pw_envelope(
+    env: &PwEnvelope,
+    password: &dyn PasswordKey,
+    ask: &AccountSecretKey,
+    account_id: &Id16,
+) -> Result<Unlocked, AccountError> {
+    if env.account_id != *account_id {
+        return Err(AccountError::AccountMismatch);
+    }
     let kdf = envelope_kdf(env)?;
     let argon = password.argon2id(&env.salt, &kdf)?;
     let (k_unlock, k_auth) = derive_keys(&argon, ask, &env.account_id)?;

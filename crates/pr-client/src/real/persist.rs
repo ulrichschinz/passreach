@@ -45,6 +45,11 @@ const META_BOOT: &[u8] = b"boot/";
 /// Time (Unix seconds, u64 big-endian) of the last successful sync; not
 /// secret, kept next to the pinned chain head so it survives restarts.
 const META_LAST_SYNC: &[u8] = b"last-sync";
+/// The password envelope this device last opened, with its account epoch
+/// (R-02): lets a device that was locked during a key rotation open its
+/// device keys and accept its grant. Not secret (sealed under the password
+/// and the ASK), and never trusted beyond that.
+const META_LOCAL_PW_ENV: &[u8] = b"local-pw-envelope";
 const VERSION: u8 = 1;
 
 impl Saved {
@@ -233,6 +238,33 @@ impl Storage {
             <[u8; 8]>::try_from(b.as_slice())
                 .ok()
                 .map(u64::from_be_bytes)
+        }))
+    }
+
+    /// Stores the password envelope this device opened, with its epoch.
+    pub async fn save_local_envelope(&self, epoch: u32, env: &[u8]) -> ClientResult<()> {
+        let mut value = epoch.to_be_bytes().to_vec();
+        value.extend_from_slice(env);
+        self.store
+            .commit(vec![StoreOp::Put {
+                table: Table::Meta,
+                key: META_LOCAL_PW_ENV.to_vec(),
+                value,
+            }])
+            .await
+            .map_err(internal)
+    }
+
+    /// The stored local password envelope and its epoch, if any.
+    pub async fn load_local_envelope(&self) -> ClientResult<Option<(u32, Vec<u8>)>> {
+        let v = self
+            .store
+            .get(Table::Meta, META_LOCAL_PW_ENV)
+            .await
+            .map_err(internal)?;
+        Ok(v.and_then(|b| {
+            let (e, rest) = b.split_first_chunk::<4>()?;
+            Some((u32::from_be_bytes(*e), rest.to_vec()))
         }))
     }
 
