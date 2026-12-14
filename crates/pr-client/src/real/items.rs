@@ -343,23 +343,35 @@ fn matches_view(s: &ItemSummary, b: &ItemBody, filter: &ListFilter) -> bool {
     }) && filter.template.as_ref().is_none_or(|t| *t == b.item_type)
 }
 
-fn search_text(b: &ItemBody) -> String {
-    let mut s = b.name.expose().to_lowercase();
+fn search_doc(s: &ItemSummary, b: &ItemBody) -> crate::search::SearchDoc {
+    let mut d = crate::search::SearchDoc {
+        name: b.name.expose().to_lowercase(),
+        tags: s.tags.iter().map(|t| t.to_lowercase()).collect(),
+        template: b.item_type.to_lowercase(),
+        favorite: s.favorite,
+        has_totp: s.has_totp,
+        has_passkey: s.has_passkey,
+        ..crate::search::SearchDoc::default()
+    };
     for f in b.fields.as_deref().unwrap_or_default() {
-        if !f.sensitive {
-            s.push(' ');
-            s.push_str(&text_of(&f.value).to_lowercase());
+        d.rest.push(f.label.expose().to_lowercase());
+        if f.sensitive {
+            continue;
+        }
+        let v = text_of(&f.value).to_lowercase();
+        if is_kind(f, KnownKind::Username) || is_kind(f, KnownKind::Email) {
+            d.usernames.push(v);
+        } else {
+            d.rest.push(v);
         }
     }
     for u in b.uris.as_deref().unwrap_or_default() {
-        s.push(' ');
-        s.push_str(&u.uri.expose().to_lowercase());
+        d.addresses.push(u.uri.expose().to_lowercase());
     }
     if let Some(n) = &b.notes {
-        s.push(' ');
-        s.push_str(&n.expose().to_lowercase());
+        d.rest.push(n.expose().to_lowercase());
     }
-    s
+    d
 }
 
 pub(super) fn get_body(r: &Replica, id: &ItemId) -> ClientResult<(u64, ItemBody)> {
@@ -450,31 +462,13 @@ impl crate::Vault for RealClient {
     }
 
     fn search(&self, query: &str) -> ApiFuture<'_, Vec<ItemSummary>> {
-        let terms: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
         ready(self.read_items(|r| {
-            let mut out: Vec<(bool, ItemSummary)> = r
+            let mut out: Vec<(u32, ItemSummary)> = r
                 .visible()
                 .filter(|(_, b)| b.trashed_at.flatten().is_none())
                 .filter_map(|(id, b)| {
-                    let text = search_text(b);
-                    let tags: Vec<String> = b
-                        .tags
-                        .as_deref()
-                        .unwrap_or_default()
-                        .iter()
-                        .map(|t| t.expose().to_lowercase())
-                        .collect();
-                    let all = terms.iter().all(|t| match t.strip_prefix('#') {
-                        Some(tag) => tags
-                            .iter()
-                            .any(|x| x == tag || x.starts_with(&format!("{tag}/"))),
-                        None => text.contains(t.as_str()),
-                    });
-                    all.then(|| {
-                        let name = b.name.expose().to_lowercase();
-                        let name_hit = terms.iter().any(|t| name.contains(t.as_str()));
-                        (name_hit, summary(id, b))
-                    })
+                    let s = summary(id, b);
+                    crate::search::score(&search_doc(&s, b), query).map(|sc| (sc, s))
                 })
                 .collect();
             out.sort_by(|a, b| {

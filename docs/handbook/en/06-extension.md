@@ -126,8 +126,9 @@ Special starts:
 
 | You type | Effect |
 |---|---|
-| words | search names, usernames and addresses |
+| words | search names, addresses, usernames and notes (one typo allowed from five letters) |
 | `#tag` | items with that tag |
+| `type:card`, `is:fav`, `is:totp`, `is:passkey` | filters, as in the CLI `search` |
 | `>` | commands: `generate`, `lock`, `new login`, `sync`, `add device` |
 | `+` | new: `new login` |
 
@@ -320,15 +321,41 @@ Firefox under `about:addons` → gear menu → **Manage Extension Shortcuts**.
 Open it from the popup menu (**Open vault**) or from the setup page
 (**Open vault**). It also runs in the Chromium side panel / Firefox sidebar.
 
-- **Views** on the left: All, Favorites, Codes, Cards, Notes, Trash.
+- **Views** on the left: All, Favorites, Codes, Passkeys, Cards, Notes,
+  Archive, Trash, followed by your most used tags (**All tags** shows the
+  rest). Each empty view says what belongs there.
+- **New** (above the list) creates an item of any type.
 - **Sort by**: Name, Last used, Last modified.
-- Select an item to see it: name and host, **Edit**, **Add to favorites**,
-  **Addresses**, and **Sign-in** with username and password (**Copy**,
-  **Show**, **Large type**).
+- Select an item to see it: name and host, its tags, **Edit**, **Add to
+  favorites**, **Archive**, **Duplicate**, **Addresses**, and **Sign-in**
+  with username and password (**Copy**, **Show**, **Large type**). An item
+  with a code shows the current code with the time left; a new code appears
+  when the period ends. **Previous passwords** lists the passwords this item
+  had before, each hidden until you choose **Show** or **Copy**.
+- Each web address of an item has **Open** (a new tab).
+- **Archive** keeps an item out of the way: it stays searchable and in the
+  **Archive** view, but the extension never offers it for filling. **Take
+  out of the archive** brings it back. **Duplicate** creates a copy named
+  "(copy)" and opens it.
+- **Tags**: in the edit form, type tags separated by commas. A slash makes
+  folders: `work/clients` is the tag `clients` in the folder `work`. Type
+  `#work` in the search line to list the folder with all its sub-tags.
+- **Select** (above the list) starts bulk selection: click items to choose
+  them, or **Select all**. Then **Archive** (or **Take out of the archive**
+  in the Archive view), **Add tag**, **Remove tag** (removing a folder also
+  removes its sub-tags) or **Move to trash**; in the Trash view
+  **Restore**. **Done** or `Esc` ends the selection.
+- **Empty trash** (in the Trash view) deletes every item in the trash for
+  good on all devices, after a question.
 - **New login** (from the popup's **Create login**, `+`, or `> new login`):
   name, addresses (**Add address**), fields (username, password, **Add
   field** of kind Text, Secret, Address, Email or One-time code), notes,
   **Save** or **Cancel**.
+- A new item starts with **Type**: Login, Card, Note, Identity, Bank account,
+  ID document, API access, SSH key, Wi-Fi, Software license or Custom. The
+  form then shows that type's fields (addresses only for types that have
+  them). Every form also has **Tags** and the switch **Before showing or
+  filling, ask me to confirm it is me**.
 - **Edit** opens the same form for an existing item. Each address has a
   **Match** choice: Same host (default), Same domain, Exact address, Starts
   with, Pattern, Never fill. A password field has **Generate** (20 random

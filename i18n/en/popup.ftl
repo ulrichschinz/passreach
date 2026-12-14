@@ -308,3 +308,76 @@ popup-frame-title = Login form from another site
 popup-frame-body = The login form on this page comes from { $host }. Only fill it if you expect this site to handle your login.
 popup-frame-host = Form from
 popup-frame-fill = Fill into { $host }
+## Vault view complete (p-vault-w1): archive, bulk actions, empty states.
+vault-view-archive = Archive
+vault-view-passkeys = Passkeys
+vault-empty-all = Your vault is empty. Create your first item with New.
+vault-empty-favorites = No favorites yet. Open an item and add it to your favorites.
+vault-empty-codes = No item has a code yet. Add a code field to an item to see it here.
+vault-empty-passkeys = No item has a passkey yet.
+vault-empty-cards = No cards yet.
+vault-empty-notes = No notes yet.
+vault-empty-archive = The archive is empty. Archived items stay searchable but are never offered for filling.
+vault-empty-trash = The trash is empty. Items you delete stay here for 30 days.
+vault-empty-tag = No item has this tag.
+vault-archive-add = Archive
+vault-archive-remove = Take out of the archive
+vault-archived = This item is in the archive. It is not offered for filling.
+vault-duplicate = Duplicate
+vault-duplicated = Copy created.
+vault-section-tags = Tags
+vault-section-password-history = Previous passwords
+vault-password-replaced = Replaced { $date }
+vault-edit-tags = Tags
+    .note = Separate tags with commas. Use a slash for folders, for example work/clients.
+vault-trash-empty = Empty trash
+    .title = Empty the trash?
+    .body = { $count ->
+        [one] The item in the trash is deleted for good on all your devices. This cannot be undone.
+       *[other] All { $count } items in the trash are deleted for good on all your devices. This cannot be undone.
+    }
+    .done = { $count ->
+        [one] One item deleted.
+       *[other] { $count } items deleted.
+    }
+vault-bulk = Select
+    .done = Done
+    .count = { $count } selected
+    .all = Select all
+    .none = Select none
+    .tag = Add tag
+    .untag = Remove tag
+    .tag-label = Tag or folder
+    .apply = Apply
+    .trash = Move to trash
+    .trash-title = { $count ->
+        [one] Move one item to the trash?
+       *[other] Move { $count } items to the trash?
+    }
+    .trash-body = You can restore them from the trash for 30 days.
+    .changed = { $count ->
+        [one] One item changed.
+       *[other] { $count } items changed.
+    }
+    .select-item = Select { $name }
+vault-edit-type = Type
+vault-new = New
+vault-open-address = Open
+    .label = Open { $address } in a new tab
+vault-tags-more = All tags ({ $count })
+vault-tags-less = Fewer tags
+vault-edit-new = New item
+vault-edit-reprompt = Before showing or filling, ask me to confirm it is me
+vault-template = Item type
+    .api-access = API access
+    .bank-account = Bank account
+    .card = Card
+    .custom = Custom
+    .id-document = ID document
+    .identity = Identity
+    .login = Login
+    .note = Note
+    .software-license = Software license
+    .ssh-key = SSH key
+    .wifi = Wi-Fi
+

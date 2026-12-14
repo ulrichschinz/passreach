@@ -147,8 +147,9 @@ durchsuchen. Besondere Anfänge:
 
 | Du tippst | Wirkung |
 |---|---|
-| Wörter | Namen, Benutzernamen und Adressen durchsuchen |
+| Wörter | Namen, Adressen, Benutzernamen und Notizen durchsuchen (ab fünf Buchstaben ein Tippfehler erlaubt) |
 | `#tag` | Einträge mit diesem Tag |
+| `type:card`, `is:fav`, `is:totp`, `is:passkey` | Filter wie beim CLI-Befehl `search` |
 | `>` | Befehle: `generieren`, `sperren`, `neu login`, `sync`, `gerät hinzufügen` |
 | `+` | Neu: `neu login` |
 
@@ -361,15 +362,44 @@ Du öffnest sie im Popup-Menü (**Tresor öffnen**) oder auf der
 Einrichtungsseite (**Tresor öffnen**). Sie läuft auch in der Seitenleiste von
 Chromium bzw. Firefox.
 
-- **Ansichten** links: Alle, Favoriten, Codes, Karten, Notizen, Papierkorb.
+- **Ansichten** links: Alle, Favoriten, Codes, Passkeys, Karten, Notizen,
+  Archiv, Papierkorb, danach deine meistbenutzten Tags (**Alle Tags** zeigt
+  den Rest). Jede leere Ansicht sagt, was dort hingehört.
+- **Neu** (über der Liste) legt einen Eintrag beliebiger Art an.
 - **Sortieren nach**: Name, Zuletzt benutzt, Zuletzt geändert.
-- Wähle einen Eintrag aus, um ihn zu sehen: Name und Host, **Bearbeiten**,
-  **Zu den Favoriten**, **Adressen** und **Zugang** mit Benutzername und
-  Passwort (**Kopieren**, **Zeigen**, **Großanzeige**).
+- Wähle einen Eintrag aus, um ihn zu sehen: Name und Host, seine Tags,
+  **Bearbeiten**, **Zu den Favoriten**, **Archivieren**, **Duplizieren**,
+  **Adressen** und **Zugang** mit Benutzername und Passwort (**Kopieren**,
+  **Zeigen**, **Großanzeige**). Ein Eintrag mit Code zeigt den aktuellen
+  Code mit der Restzeit; nach Ablauf erscheint der nächste. **Frühere
+  Passwörter** listet die Passwörter, die der Eintrag vorher hatte, jedes
+  verborgen, bis du **Zeigen** oder **Kopieren** wählst.
+- Jede Web-Adresse eines Eintrags hat **Öffnen** (neuer Tab).
+- **Archivieren** räumt einen Eintrag beiseite: Er bleibt auffindbar und in
+  der Ansicht **Archiv**, wird aber nie zum Ausfüllen angeboten. **Aus dem
+  Archiv holen** holt ihn zurück. **Duplizieren** legt eine Kopie mit
+  „(copy)“ im Namen an und öffnet sie.
+- **Tags**: Im Bearbeiten-Formular trennst du Tags mit Kommas. Ein
+  Schrägstrich bildet Ordner: `arbeit/kunden` ist der Tag `kunden` im Ordner
+  `arbeit`. `#arbeit` in der Suchzeile listet den Ordner mit allen
+  Unter-Tags.
+- **Auswählen** (über der Liste) startet die Sammelauswahl: Klicke Einträge
+  an oder wähle **Alle auswählen**. Dann **Archivieren** (in der Ansicht
+  Archiv **Aus dem Archiv holen**), **Tag hinzufügen**, **Tag entfernen**
+  (ein Ordner nimmt seine Unter-Tags mit) oder **In den Papierkorb**; in der
+  Ansicht Papierkorb **Wiederherstellen**. **Fertig** oder `Esc` beendet die
+  Auswahl.
+- **Papierkorb leeren** (in der Ansicht Papierkorb) löscht nach einer
+  Rückfrage alle Einträge im Papierkorb endgültig auf allen Geräten.
 - **Neues Login** (über **Login anlegen** im Popup, `+` oder `> neu login`):
   Name, Adressen (**Adresse hinzufügen**), Felder (Benutzername, Passwort,
   **Feld hinzufügen** der Art Text, Geheim, Adresse, E-Mail oder Einmal-Code),
   Notizen, **Speichern** oder **Abbrechen**.
+- Ein neuer Eintrag beginnt mit **Art**: Login, Karte, Notiz, Identität,
+  Bankkonto, Ausweis, API-Zugang, SSH-Schlüssel, WLAN, Softwarelizenz oder
+  Eigene Vorlage. Das Formular zeigt dann die Felder dieser Art (Adressen nur
+  bei Arten, die welche haben). Jedes Formular hat außerdem **Tags** und den
+  Schalter **Vor dem Zeigen oder Ausfüllen nachfragen, ob ich es bin**.
 - **Bearbeiten** öffnet dasselbe Formular für einen vorhandenen Eintrag.
   Jede Adresse hat eine Wahl **Abgleich**: Gleicher Host (Standard), Gleiche
   Domain, Genaue Adresse, Beginnt mit, Muster, Nie ausfüllen. Ein

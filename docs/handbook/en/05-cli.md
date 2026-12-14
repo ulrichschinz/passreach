@@ -391,6 +391,22 @@ Lists the items for a page address by the same rules the extension fills
 with: "Here" (a match) and "Related sites" (another host of the same site;
 the extension fills those only after a confirmation). An address without
 `https://` counts as `https`. Example: `passreach match login.shop.co.uk`.
+All terms must match. Names, addresses, user names, notes, labels and the
+other non-sensitive fields are searched; passwords and other hidden values
+never are. From five characters on, one typo is tolerated (`search mialbox`
+finds "Mailbox"). Hits are ranked: name before address before user name
+before the rest. Filters can be mixed with words:
+
+| Filter | Keeps |
+|---|---|
+| `#work` | items tagged `work` or `work/…` |
+| `type:login` | items of one type (`login`, `card`, `note`, `identity`, …) |
+| `is:fav` | favourites |
+| `is:totp` | items with a one-time code |
+| `is:passkey` | items with a passkey |
+
+Example: `passreach search 'type:login is:fav #work mail'`.
+
 
 ### get (alias: show)
 

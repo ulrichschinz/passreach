@@ -66,6 +66,7 @@ mod future;
 mod ids;
 mod item;
 mod model;
+pub mod search;
 mod secret;
 mod status;
 

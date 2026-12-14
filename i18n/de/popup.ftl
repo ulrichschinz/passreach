@@ -308,3 +308,76 @@ popup-frame-title = Anmeldeformular einer anderen Seite
 popup-frame-body = Das Anmeldeformular auf dieser Seite stammt von { $host }. Fülle es nur aus, wenn du erwartest, dass diese Seite deine Anmeldung übernimmt.
 popup-frame-host = Formular von
 popup-frame-fill = In { $host } ausfüllen
+## Tresor vollständig (p-vault-w1): Archiv, Sammelaktionen, leere Zustände.
+vault-view-archive = Archiv
+vault-view-passkeys = Passkeys
+vault-empty-all = Dein Tresor ist leer. Lege mit Neu den ersten Eintrag an.
+vault-empty-favorites = Noch keine Favoriten. Öffne einen Eintrag und nimm ihn in die Favoriten auf.
+vault-empty-codes = Noch kein Eintrag hat einen Code. Füge einem Eintrag ein Code-Feld hinzu, dann erscheint er hier.
+vault-empty-passkeys = Noch kein Eintrag hat einen Passkey.
+vault-empty-cards = Noch keine Karten.
+vault-empty-notes = Noch keine Notizen.
+vault-empty-archive = Das Archiv ist leer. Archivierte Einträge bleiben auffindbar, werden aber nie zum Ausfüllen angeboten.
+vault-empty-trash = Der Papierkorb ist leer. Gelöschte Einträge bleiben hier 30 Tage.
+vault-empty-tag = Kein Eintrag hat diesen Tag.
+vault-archive-add = Archivieren
+vault-archive-remove = Aus dem Archiv holen
+vault-archived = Dieser Eintrag liegt im Archiv. Er wird nicht zum Ausfüllen angeboten.
+vault-duplicate = Duplizieren
+vault-duplicated = Kopie angelegt.
+vault-section-tags = Tags
+vault-section-password-history = Frühere Passwörter
+vault-password-replaced = Ersetzt { $date }
+vault-edit-tags = Tags
+    .note = Tags mit Kommas trennen. Ein Schrägstrich bildet Ordner, zum Beispiel arbeit/kunden.
+vault-trash-empty = Papierkorb leeren
+    .title = Papierkorb leeren?
+    .body = { $count ->
+        [one] Der Eintrag im Papierkorb wird auf allen deinen Geräten endgültig gelöscht. Das lässt sich nicht rückgängig machen.
+       *[other] Alle { $count } Einträge im Papierkorb werden auf allen deinen Geräten endgültig gelöscht. Das lässt sich nicht rückgängig machen.
+    }
+    .done = { $count ->
+        [one] Ein Eintrag gelöscht.
+       *[other] { $count } Einträge gelöscht.
+    }
+vault-bulk = Auswählen
+    .done = Fertig
+    .count = { $count } ausgewählt
+    .all = Alle auswählen
+    .none = Auswahl aufheben
+    .tag = Tag hinzufügen
+    .untag = Tag entfernen
+    .tag-label = Tag oder Ordner
+    .apply = Anwenden
+    .trash = In den Papierkorb
+    .trash-title = { $count ->
+        [one] Einen Eintrag in den Papierkorb legen?
+       *[other] { $count } Einträge in den Papierkorb legen?
+    }
+    .trash-body = Du kannst sie 30 Tage lang aus dem Papierkorb zurückholen.
+    .changed = { $count ->
+        [one] Ein Eintrag geändert.
+       *[other] { $count } Einträge geändert.
+    }
+    .select-item = { $name } auswählen
+vault-edit-type = Art
+vault-new = Neu
+vault-open-address = Öffnen
+    .label = { $address } in einem neuen Tab öffnen
+vault-tags-more = Alle Tags ({ $count })
+vault-tags-less = Weniger Tags
+vault-edit-new = Neuer Eintrag
+vault-edit-reprompt = Vor dem Zeigen oder Ausfüllen nachfragen, ob ich es bin
+vault-template = Art des Eintrags
+    .api-access = API-Zugang
+    .bank-account = Bankkonto
+    .card = Karte
+    .custom = Eigene Vorlage
+    .id-document = Ausweis
+    .identity = Identität
+    .login = Login
+    .note = Notiz
+    .software-license = Softwarelizenz
+    .ssh-key = SSH-Schlüssel
+    .wifi = WLAN
+
