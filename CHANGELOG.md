@@ -77,6 +77,11 @@ Feature hour 2026-12-14 evening (details and open points in docs/STATUS.md):
   and refuses unsigned or wrongly signed responses (H-4a).
 - Filling refuses forms that submit to a foreign origin or over `http` (H-4a).
 - `--no-rate-limits` is no longer needed or recommended; it stays for tests.
+- The time of the last successful sync is kept across restarts and shown in
+  CLI and extension status; the conflict count in status and the sync report
+  now counts the conflict entries the merge adds (it always showed 0).
+- The device-rename proposal is renumbered SCR-10 (two proposals were numbered
+  SCR-09).
 
 ## [0.1.0-alpha.1] - 2026-12-14
 
