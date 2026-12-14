@@ -264,7 +264,7 @@ when the browser restarts; only the theme and the server address are kept.
 
 | Setting | Choices | In the alpha |
 |---|---|---|
-| **Lock after inactivity** | 1, 5, 15, 30, 60 minutes (default 15) | Applies from the next unlock. Activity means any request from PassReach's own pages. |
+| **Lock after inactivity** | 1, 5, 15, 30, 60 minutes (default 15) | Applies from the next unlock. Activity means any request from PassReach's own pages. The vault also locks at once when the operating system locks the screen. |
 | **When the time is up** | "Lock, quick unlock stays possible" / "Lock, then only the master password unlocks" | Quick unlock does not exist yet; the vault simply locks. |
 | **Clear the clipboard after** | 10, 30, 60, 120 seconds | Not applied: the popup does not clear the clipboard yet. |
 | **Never ask to save on** | list of sites | Saving logins is planned; the list stays empty. |
@@ -296,6 +296,7 @@ unlocked; that is a cosmetic issue of the alpha.
 |---|---|
 | `storage` | the server address and the theme (no secrets) |
 | `activeTab`, `scripting` | to fill the current tab after you click the button or use the shortcut; the fill script is injected only then, never into all pages |
+| `idle` | to notice when the operating system locks the screen, so the vault locks with it; nothing else is read |
 | `sidePanel` (Chromium) | the side panel |
 | optional host access (`https://*/*`, `http://localhost/*`, `http://127.0.0.1/*`) | asked for at sign-in, for your server's address only |
 | `http://127.0.0.1/*` at install | only in builds with `PR_DEV_HOSTS=1` |

@@ -42,3 +42,16 @@ test("activity postpones the lock; locked and no account never lock", async () =
   await wait(60);
   expect(calls.alive).toBe(alive);
 });
+
+test("a system lock locks at once while unlocked, and never otherwise", async () => {
+  const { calls, hold } = setup();
+  expect(await hold.systemLocked()).toBe(false);
+  await hold.follow("locked");
+  expect(await hold.systemLocked()).toBe(false);
+  await hold.follow("unlocked");
+  expect(await hold.systemLocked()).toBe(true);
+  expect(calls.locks).toBe(1);
+  expect(await hold.systemLocked()).toBe(false);
+  expect(calls.locks).toBe(1);
+  await hold.follow("noAccount");
+});

@@ -53,6 +53,10 @@ export interface WebExt {
     /** Any extension API call resets the background's idle timer (ADR 0310); background/hold.ts uses this one. */
     getPlatformInfo(): Promise<unknown>;
   };
+  /** The idle API: "locked" when the operating system locks the screen (absent in some test fakes). */
+  idle?: {
+    onStateChanged: { addListener(cb: (state: "active" | "idle" | "locked") => void): void };
+  };
   /** Optional host permissions (the server's origin, asked for at sign-in). */
   permissions?: {
     request(p: { origins: string[] }): Promise<boolean>;

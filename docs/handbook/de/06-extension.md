@@ -296,7 +296,7 @@ und die Server-Adresse bleiben erhalten.
 
 | Einstellung | Auswahl | In der Alpha |
 |---|---|---|
-| **Sperren nach Inaktivität** | 1, 5, 15, 30, 60 Minuten (Standard 15) | Gilt ab dem nächsten Entsperren. Aktivität ist jede Anfrage aus den eigenen Seiten von PassReach. |
+| **Sperren nach Inaktivität** | 1, 5, 15, 30, 60 Minuten (Standard 15) | Gilt ab dem nächsten Entsperren. Aktivität ist jede Anfrage aus den eigenen Seiten von PassReach. Sperrt das Betriebssystem den Bildschirm, sperrt sich der Tresor sofort mit. |
 | **Wenn die Zeit um ist** | „Sperren, schnelles Entsperren bleibt möglich“ / „Sperren, danach entsperrt nur das Master-Passwort“ | Schnelles Entsperren gibt es noch nicht; der Tresor sperrt einfach. |
 | **Zwischenablage leeren nach** | 10, 30, 60, 120 Sekunden | Wirkt nicht: Das Popup leert die Zwischenablage noch nicht. |
 | **Nie zum Speichern fragen auf** | Liste von Websites | Logins speichern ist geplant; die Liste bleibt leer. |
@@ -328,6 +328,7 @@ Tresor entsperrt ist; das ist ein kosmetischer Fehler der Alpha.
 |---|---|
 | `storage` | die Server-Adresse und das Thema (keine Geheimnisse) |
 | `activeTab`, `scripting` | um den aktuellen Tab zu füllen, nachdem du auf die Schaltfläche geklickt oder das Kürzel benutzt hast; das Füll-Skript wird nur dann eingefügt, nie in alle Seiten |
+| `idle` | um zu bemerken, wenn das Betriebssystem den Bildschirm sperrt, damit der Tresor mitsperrt; sonst wird nichts gelesen |
 | `sidePanel` (Chromium) | die Seitenleiste |
 | optionaler Zugriff auf Hosts (`https://*/*`, `http://localhost/*`, `http://127.0.0.1/*`) | wird beim Anmelden erfragt, nur für die Adresse deines Servers |
 | `http://127.0.0.1/*` bei der Installation | nur in Builds mit `PR_DEV_HOSTS=1` |

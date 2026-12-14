@@ -73,6 +73,10 @@ const ready: Promise<{ route: Route; core: Core; hold: KeyHold }> = Core.start(a
   });
   void showState(core);
   void hold.follow(core.client.status().lock);
+  // System lock (screen locked): lock the vault too, where the API exists.
+  api.idle?.onStateChanged.addListener((state) => {
+    if (state === "locked") void hold.systemLocked();
+  });
   core.onNewClient = () => {
     void pump(core, hold);
   };

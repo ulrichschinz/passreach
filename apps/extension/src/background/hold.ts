@@ -77,6 +77,17 @@ export class KeyHold {
     }
   }
 
+  /**
+   * The operating system locked the screen (idle API "locked"): lock now,
+   * as the idle timeout would. Only while unlocked; once.
+   */
+  async systemLocked(): Promise<boolean> {
+    if (this.#state !== "unlocked") return false;
+    this.#state = "locked";
+    await this.#lock().catch(() => undefined);
+    return true;
+  }
+
   async #tick(): Promise<void> {
     if (this.#state === "unlocked" && Date.now() - this.#last >= this.#timeoutMs) {
       this.#state = "locked";
