@@ -419,6 +419,30 @@ den Eintrag endgültig (auch einen, der schon im Papierkorb liegt); `--yes`
 überspringt die Frage. Die Alpha-CLI hat keinen Befehl, um einen Eintrag aus
 dem Papierkorb zurückzuholen.
 
+### import
+
+```
+passreach import --bitwarden <datei>
+```
+
+Importiert einen Bitwarden-JSON-Export (in Bitwarden: *Werkzeuge → Tresor
+exportieren*, Format `.json` oder `.json (Verschlüsselt)` mit
+*Passwortgeschützt*). Bei einem passwortgeschützten Export fragt die CLI
+nach dem Exportpasswort. Ein falsches Passwort oder eine beschädigte Datei
+bricht den Import ab, bevor etwas geschrieben wird. Ein mit dem
+Bitwarden-*Kontoschlüssel* verschlüsselter Export ist außerhalb von
+Bitwarden nicht lesbar; exportiere dann passwortgeschützt oder
+unverschlüsselt.
+
+Übernommen werden: Logins (Benutzername, Passwort, TOTP, alle URIs),
+sichere Notizen, Karten, Identitäten, Notizen, eigene Felder (versteckte
+bleiben versteckt), der Ordner als Tag und die Favoriten-Markierung. Nicht
+übernommen und im Bericht am Ende aufgeführt (nur Titel und Feldnamen,
+nie Werte): URI-Abgleichsregeln, verknüpfte Felder, Passwortverlauf,
+Passkeys, SSH-Schlüssel, Organisations-Sammlungen. Lösche die
+unverschlüsselte Exportdatei danach; sie enthält alle Passwörter im
+Klartext.
+
 ### generate (Alias: gen)
 
 ```

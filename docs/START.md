@@ -117,7 +117,8 @@ Anmeldeformular nach der Berechtigung für den Server. `just ext-build` (ohne
   (`dev-inproc-kdf`, Abweichung von ADR 0544).
 - Das Master-Passwort wird nicht NFKC-normalisiert (Nicht-ASCII-Passwörter meiden).
 - Nicht vorhanden: PIN/Passkey-Entsperren, Geräte-Pairing, TOTP, Anhänge, Teilen,
-  Import/Export, Schlüsselrotation, Speichern neuer Logins aus der Seite, Ausfüllen in
+  Export (Import nur aus Bitwarden: `passreach import --bitwarden <datei>`),
+  Schlüsselrotation, Speichern neuer Logins aus der Seite, Ausfüllen in
   iframes und Shadow DOM.
 - Ausfüllen auf dem echten Client: Ein „Treffer“ zählt nur für eine https-Seite auf
   dem Standardport, deren Host genau dem Host des Eintrags entspricht. Alles andere
