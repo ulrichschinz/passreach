@@ -10,8 +10,8 @@
 
 import { useEffect, useRef, useState } from "preact/hooks";
 import { RequestFailed, request } from "../shared/channel";
-import { printKit, saveKit } from "../vault/kit";
 import type { EmergencyKit, InviteInfo, PairingSession } from "../shared/core";
+import type { ExtMode } from "../shared/protocol";
 import { askOrigins, linkOrigins } from "../shared/origins";
 import { webext } from "../shared/webext";
 import { Button, Field, HomeSeal, InputField, Sigil, StatusThread, timedNotice, type Notice } from "../ui";
@@ -20,6 +20,8 @@ import { homeSealShape } from "../app/homeSeal";
 import { SignIn } from "../app/SignIn";
 import { failureKind, failureText, useAppState } from "../app/state";
 import { useAppText, type AppTextId } from "../app/texts";
+import { KIT_FILE_NAME, downloadText, kitText, type KitLabels } from "./kitFile";
+import { masterPasswordStrength } from "./strength";
 
 /** The fake client's sample invitation (ADR 0576), offered only in the demo build. */
 const DEMO_INVITE =
@@ -57,8 +59,28 @@ export function SetupApp() {
   const [mismatch, setMismatch] = useState(false);
   const [password, setPassword] = useState("");
   const [repeat, setRepeat] = useState("");
+  const [suggested, setSuggested] = useState<string | undefined>(undefined);
   const [kit, setKit] = useState<EmergencyKit | undefined>(undefined);
   const [kitStored, setKitStored] = useState(false);
+  const [kitKept, setKitKept] = useState(false);
+  const [mode, setMode] = useState<ExtMode | undefined>(undefined);
+  // The print sheet exists in the page only while the print dialog is open,
+  // so the secret key is not left in clear in the DOM (08 §11).
+  const [printing, setPrinting] = useState(false);
+  useEffect(() => {
+    if (!printing) return;
+    const done = () => {
+      setPrinting(false);
+    };
+    window.addEventListener("afterprint", done, { once: true });
+    const frame = requestAnimationFrame(() => {
+      window.print();
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("afterprint", done);
+    };
+  }, [printing]);
   const [seal, setSeal] = useState<string | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
@@ -242,8 +264,32 @@ export function SetupApp() {
       <>
         <p class="pr-note">{t("setup-password-intro")}</p>
         <InputField label={t("setup-password-label")} type="password" value={password} onInput={setPassword} autoFocus />
+        {password === "" ? null : (
+          <p class={`pr-note pr-generator__bits pr-generator__bits--${masterPasswordStrength(password)}`} data-strength={masterPasswordStrength(password)} aria-live="polite">
+            {t("setup-password-strength", { strength: t(`generator.${masterPasswordStrength(password)}`) })}
+          </p>
+        )}
         <InputField label={t("setup-password-repeat")} type="password" value={repeat} onInput={setRepeat} error={differ ? t("setup-password-different") : error} />
+        {suggested === undefined || suggested !== password ? null : (
+          <div class="pr-card">
+            <Field label={t("setup-password-suggested")} value={suggested} secret mono />
+            <p class="pr-note">{t("setup-password-suggest-note")}</p>
+          </div>
+        )}
         <div class="pr-actions">
+          <Button
+            variant="ruled"
+            onClick={() =>
+              void run(async () => {
+                const p = await request("setup.suggest", {});
+                setSuggested(p);
+                setPassword(p);
+                setRepeat(p);
+              })
+            }
+          >
+            {t("setup-password-suggest")}
+          </Button>
           <Button
             variant="filled"
             busy={busy}
@@ -257,6 +303,7 @@ export function SetupApp() {
                 // The master password leaves the page's state at once.
                 setPassword("");
                 setRepeat("");
+                setSuggested(undefined);
                 setKit(k);
                 setStep(2);
               })
@@ -268,6 +315,18 @@ export function SetupApp() {
       </>
     );
   } else if (step === 2 && kit !== undefined) {
+    const labels: KitLabels = {
+      title: t("setup-kit-sheet-title"),
+      intro: t("setup-kit-sheet-intro"),
+      account: t("setup-kit-account"),
+      secret: t("setup-kit-secret"),
+      servers: t("settings-server"),
+      fingerprint: t("settings-server-fingerprint"),
+      genesis: t("setup-kit-genesis"),
+      created: t("setup-kit-created"),
+      link: t("setup-kit-link"),
+    };
+    const created = new Date(kit.createdAt * (kit.createdAt < 1e12 ? 1000 : 1)).toLocaleString(l10n.locale);
     body = (
       <>
         <p class="pr-note">{t("setup-kit-intro")}</p>
@@ -277,13 +336,47 @@ export function SetupApp() {
           <Field label={t("settings-server")} value={kit.serverUrls.join(" · ")} mono />
         </div>
         <div class="pr-actions">
-          <Button variant="ruled" onClick={() => { if (!printKit(kit, t)) say(t("common-error")); }}>
+          <Button
+            variant="ruled"
+            onClick={() => {
+              setKitKept(true);
+              setPrinting(true);
+            }}
+          >
             {t("setup-kit-print")}
           </Button>
-          <Button variant="ruled" onClick={() => { saveKit(kit, t); say(t("kit-saved")); }}>
+          <Button
+            variant="ruled"
+            onClick={() => {
+              downloadText(KIT_FILE_NAME, kitText(kit, labels, created));
+              setKitKept(true);
+              say(t("setup-kit-saved"));
+            }}
+          >
             {t("setup-kit-save")}
           </Button>
         </div>
+        {kitKept ? null : <p class="pr-note">{t("setup-kit-keep-first")}</p>}
+        {!printing ? null : <section class="pr-kit-sheet" aria-hidden="true">
+          <h2>{labels.title}</h2>
+          <p>{labels.intro}</p>
+          <dl>
+            <dt>{labels.account}</dt>
+            <dd class="pr-mono">{kit.accountId}</dd>
+            <dt>{labels.secret}</dt>
+            <dd class="pr-mono">{kit.secretKey}</dd>
+            <dt>{labels.servers}</dt>
+            <dd class="pr-mono">{kit.serverUrls.join(" , ")}</dd>
+            <dt>{labels.fingerprint}</dt>
+            <dd class="pr-mono">{kit.serverFingerprint.join(" ")}</dd>
+            <dt>{labels.genesis}</dt>
+            <dd class="pr-mono">{kit.genesisHash}</dd>
+            <dt>{labels.created}</dt>
+            <dd>{created}</dd>
+            <dt>{labels.link}</dt>
+            <dd class="pr-mono">{kit.link}</dd>
+          </dl>
+        </section>}
         <label class="pr-choice">
           <input
             type="checkbox"
@@ -334,6 +427,33 @@ export function SetupApp() {
   } else if (step === 4) {
     body = (
       <>
+        <p class="pr-note">{t("setup-mode-intro")}</p>
+        <div class="pr-setting__options" role="radiogroup" aria-label={t("settings-save-offer")}>
+          {(["strict", "comfort"] as const).map((v) => (
+            <label key={v} class="pr-choice">
+              <input
+                type="radio"
+                name="setup-mode"
+                checked={(mode ?? state?.mode) === v}
+                onChange={() => {
+                  // The permission prompt must come straight from the click (user gesture).
+                  const api = webext();
+                  const asked: Promise<boolean> = v !== "comfort" || state?.demo === true || api?.permissions === undefined ? Promise.resolve(true) : api.permissions.request({ origins: ["https://*/*", "http://*/*"] });
+                  void run(async () => {
+                    if (!(await asked)) {
+                      say(t("settings-save-offer-denied"));
+                      return;
+                    }
+                    await request("mode.set", { mode: v });
+                    setMode(v);
+                  });
+                }}
+              />
+              <span>{t(v === "comfort" ? "settings-save-offer-comfort" : "settings-save-offer-strict")}</span>
+            </label>
+          ))}
+        </div>
+        {error === undefined ? null : <p class="pr-error-text">{error}</p>}
         <p class="pr-note">{t("setup-quick-intro")}</p>
         <div class="pr-actions">
           <Button variant="ruled" onClick={() => { say(t("common-not-yet")); }}>

@@ -52,6 +52,7 @@ setup-home-seal-note = Es macht das Entsperren vertraut, schützt aber nicht. Gi
 
 ## Schritt 5: Schnell entsperren und Import
 
+setup-mode-intro = Wie soll { -brand-name } anbieten, neue Anmeldungen zu speichern? Du kannst das jederzeit in den Einstellungen ändern.
 setup-quick-intro = Du kannst deinen Tresor auf diesem Gerät künftig schneller entsperren, mit einer PIN oder einem Passkey. Das ist freiwillig.
 setup-quick-pin = PIN einrichten
 setup-quick-passkey = Passkey einrichten
@@ -171,3 +172,18 @@ kit-page-link = Kit-Link
 kit-page-fingerprint = Server-Fingerabdruck
 kit-page-password = Master-Passwort (optional, von Hand)
 kit-saved = Notfallkit gespeichert. Drucke es aus und lösche dann die Datei.
+## E-02: Stärkeanzeige und Notfallkit-Blatt
+
+# $strength (Text) – die Schätzung in Worten: schwach, mittel, stark, sehr stark.
+setup-password-suggest = Passphrase vorschlagen
+setup-password-suggested = Vorgeschlagenes Master-Passwort
+setup-password-suggest-note = Lerne es auswendig, bevor du weitermachst. Bewahre es nicht zusammen mit dem Notfallkit auf.
+setup-password-strength = Geschätzte Stärke: { $strength }
+setup-kit-sheet-title = { -brand-name } Notfallkit
+setup-kit-sheet-intro = Bewahre dieses Blatt an einem sicheren Ort auf. Damit und mit deinem Master-Passwort erreichst du deinen Tresor von einem neuen Gerät aus.
+setup-kit-genesis = Beginn der Kontokette
+setup-kit-link = Kit-Link (zum Anmelden auf einem neuen Gerät)
+setup-kit-created = Erstellt
+setup-kit-saved = Das Notfallkit liegt jetzt in deinen Downloads. Lege die Datei an einen sicheren Ort.
+setup-kit-keep-first = Drucke das Notfallkit oder speichere es als Datei, bevor du weitermachst.
+

@@ -52,6 +52,7 @@ setup-home-seal-note = It makes unlocking familiar, but it does not protect you.
 
 ## Step 5: quick unlock and import
 
+setup-mode-intro = How should { -brand-name } offer to save new logins? You can change this in the settings at any time.
 setup-quick-intro = From now on you can unlock your vault faster on this device, with a PIN or a passkey. This is optional.
 setup-quick-pin = Set up PIN
 setup-quick-passkey = Set up passkey
@@ -171,3 +172,18 @@ kit-page-link = Kit link
 kit-page-fingerprint = Server fingerprint
 kit-page-password = Master password (optional, by hand)
 kit-saved = Emergency kit saved. Print it, then delete the file.
+## E-02: strength meter and emergency kit sheet
+
+# $strength (text) – the estimate in words: weak, fair, strong, very strong.
+setup-password-suggest = Suggest a passphrase
+setup-password-suggested = Suggested master password
+setup-password-suggest-note = Learn it by heart before you go on. Do not keep it together with your emergency kit.
+setup-password-strength = Estimated strength: { $strength }
+setup-kit-sheet-title = { -brand-name } emergency kit
+setup-kit-sheet-intro = Keep this sheet in a safe place. With it and your master password you can reach your vault from a new device.
+setup-kit-genesis = Account chain start
+setup-kit-link = Kit link (for signing in on a new device)
+setup-kit-created = Created
+setup-kit-saved = The emergency kit was handed to your downloads. Move the file to a safe place.
+setup-kit-keep-first = Print the emergency kit or save it as a file before you go on.
+

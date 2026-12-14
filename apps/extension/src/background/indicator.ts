@@ -30,6 +30,8 @@ export function indication(lock: LockState, saveWaiting: boolean): { icon: Recor
 export async function indicate(api: WebExt, lock: LockState, saveWaiting: boolean): Promise<void> {
   const shown = indication(lock, saveWaiting);
   await api.action.setIcon({ path: shown.icon }).catch(() => undefined);
+  // Firefox: the sidebar header and View > Sidebar show the same state (E-11).
+  await api.sidebarAction?.setIcon?.({ path: shown.icon }).catch(() => undefined);
   await api.action.setBadgeBackgroundColor({ color: BADGE_INK }).catch(() => undefined);
   await api.action.setBadgeTextColor?.({ color: BADGE_TEXT }).catch(() => undefined);
   await api.action.setBadgeText({ text: shown.badge }).catch(() => undefined);

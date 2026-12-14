@@ -60,13 +60,31 @@ account from an invitation link in five steps: connect server (paste the
 link, compare the fingerprint, **They match**), master password (twice, at
 least 8 characters), emergency kit, home seal, quick unlock and import.
 
-This works in the alpha, but **do not use it for an account you want to
-keep testing with**: the emergency-kit step shows the Account ID, the
-Account Secret Key and the server, but not the kit link, and **Print
-emergency kit** and **Save emergency kit as a file** answer "This
-pre-release build cannot do that yet." After a browser restart you could not
-sign in to that account again. The PIN, passkey and import buttons of the
-last step are not built yet either.
+While you type the master password, a meter below the field shows an
+estimated strength (weak, fair, strong, very strong). It is a rough guide
+that marks common words, repeats and runs such as `abc` as weak; the only
+hard rule is the minimum length. **Suggest a passphrase** fills both fields
+with five random words and a number and shows them once (reveal with the eye
+button); learn the passphrase before you choose **Next**.
+
+The emergency-kit step offers two ways to keep the kit:
+
+- **Print emergency kit** opens the browser's print dialog with a sheet that
+  holds the Account ID, the Account Secret Key, the server addresses and
+  fingerprint, the start of the account chain, the creation time and the full
+  **kit link**. It never holds the master password. The sheet exists in the page only while the dialog is open.
+- **Save emergency kit as a file** hands `passreach-emergency-kit.txt` with
+  the same content to the
+  browser's downloads. Move the file to a safe place; it holds your Account
+  Secret Key in clear.
+
+Then tick **I have stored the emergency kit safely** and choose **Next**.
+
+The last step asks how PassReach should offer to save new logins: **Only
+after a fill by PassReach** (strict) or **Yes: notice logins on all sites**
+(comfort, which asks the browser for access to all sites). You can change it
+later under **Settings** > **Offer to save new logins**. The PIN, passkey and
+import buttons of the last step are not built yet.
 
 ## The toolbar button
 
@@ -332,6 +350,10 @@ Firefox under `about:addons` → gear menu → **Manage Extension Shortcuts**.
 
 Open it from the popup menu (**Open vault**) or from the setup page
 (**Open vault**). It also runs in the Chromium side panel / Firefox sidebar.
+In Firefox you can also open the sidebar from **View > Sidebar > PassReach**,
+and assign a shortcut to it under `about:addons` > gear menu > **Manage
+Extension Shortcuts** ("Open the PassReach sidebar"). The sidebar icon shows
+the lock state like the toolbar button.
 
 - **Views** on the left: All, Favorites, Codes, Passkeys, Cards, Notes,
   Archive, Trash, followed by your most used tags (**All tags** shows the
@@ -413,7 +435,7 @@ and unlock.
 
 Open them from the popup menu or the vault menu (**Settings**). In the alpha
 the settings live in the extension's memory and return to their defaults
-when the browser restarts; only the theme and the server address are kept.
+when the browser restarts; only the theme, the language and the server address are kept.
 
 | Setting | Choices | In the alpha |
 |---|---|---|
@@ -427,6 +449,8 @@ when the browser restarts; only the theme and the server address are kept.
 | **Never ask to save on** | list of sites | Filled by **Never for this site** on a save offer. |
 | **Equivalent domains** | groups of domains | Shown, not yet used by the alpha's fill rules. |
 | **Theme** | Like the system, Night, Paper | Kept across restarts. |
+| **Language** | Like the browser, Deutsch, English | Kept across restarts; the page reloads to show the new language. Open popups pick it up the next time they open. |
+| **Account ID**, **This device's ID** | shown, with copy | Useful for support and for the CLI (`passreach status` shows the same IDs). |
 | **Server addresses** | the server's address, with **Save** | Saves the address the sign-in form starts with. |
 | **Server fingerprint** | shown | The fingerprint pinned for this account. |
 | **Data** | Import and export | **Import**: pick Bitwarden (JSON, also password-protected) or CSV (Bitwarden, Chrome/Edge, Firefox), choose the file, give the file's export password if it has one, then **Import**. The report shows how many items were created and lists what was not taken over or was changed (titles and type names only, never a secret). A wrong password or a changed file creates nothing. **Export encrypted**: enter an export password twice (at least 8 characters); the extension saves a `passreach-export-<date>.prx` file, readable with `passreach import --passreach <file>`. Export needs the alpha build (`just ext-build-alpha`); the plain build answers "not available". KeePass XML and the generic CSV column mapping are CLI only for now. |

@@ -93,11 +93,21 @@ export function manifest(browser, version) {
   }
   return {
     ...common,
+    // E-11: Firefox's equivalent of the side panel shortcut. No default
+    // key (Firefox refuses taken ones silently); the user may assign one
+    // under about:addons, Manage Extension Shortcuts.
+    commands: {
+      .../** @type {Record<string, unknown>} */ (common["commands"]),
+      _execute_sidebar_action: { description: "Open the PassReach sidebar" },
+    },
     permissions: PERMISSIONS,
     background: { scripts: ["background.js"], type: "module" },
     sidebar_action: {
       default_title: "PassReach",
       default_panel: "vault.html?in=panel",
+      // The sidebar header and View > Sidebar show this icon; it starts
+      // as "locked" like the button, the background switches it (indicator.ts).
+      default_icon: { 16: "icons/locked-16.png", 32: "icons/locked-32.png" },
       open_at_install: false,
     },
     browser_specific_settings: {

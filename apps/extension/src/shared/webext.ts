@@ -91,7 +91,8 @@ export interface WebExt {
     openShortcutSettings?(): Promise<void>;
   };
   sidePanel?: { open(info: { windowId: number }): Promise<void> };
-  sidebarAction?: { open(): Promise<void> };
+  /** Firefox only. setIcon keeps the sidebar icon in step with the lock (E-11). */
+  sidebarAction?: { open(): Promise<void>; setIcon?(details: { path: Record<string, string> }): Promise<void> };
 }
 
 /** The extension API of this context, or undefined outside an extension (pattern book over HTTP). */

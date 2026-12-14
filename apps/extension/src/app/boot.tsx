@@ -38,8 +38,35 @@ export function setThemeChoice(choice: ThemeChoice): void {
   applyTheme(choice);
 }
 
-/** The page's localizer; one per page. */
-export const l10n: Localizer = localizerFor();
+export type LanguageChoice = "system" | "de" | "en";
+
+const LANGUAGE_KEY = "pr.language";
+
+/** The stored language choice (not secret; read synchronously before the first render). */
+export function languageChoice(): LanguageChoice {
+  try {
+    const v = window.localStorage.getItem(LANGUAGE_KEY);
+    return v === "de" || v === "en" ? v : "system";
+  } catch {
+    return "system";
+  }
+}
+
+/** Stores the choice; the caller reloads so every text is rendered again. */
+export function setLanguageChoice(choice: LanguageChoice): void {
+  try {
+    if (choice === "system") window.localStorage.removeItem(LANGUAGE_KEY);
+    else window.localStorage.setItem(LANGUAGE_KEY, choice);
+  } catch {
+    // Storage refused (private mode): the browser's languages stay in use.
+  }
+}
+
+/** The page's localizer; one per page: the chosen language, else the browser's. */
+export const l10n: Localizer = (() => {
+  const choice = languageChoice();
+  return choice === "system" ? localizerFor() : localizerFor([choice]);
+})();
 
 export function mount(page: string, app: () => ComponentChildren): void {
   applyTheme(themeChoice());

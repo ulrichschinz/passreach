@@ -76,13 +76,34 @@ verbinden (Einladungslink einfügen, Fingerabdruck vergleichen,
 **Stimmt überein**), Master-Passwort (zweimal, mindestens 8 Zeichen),
 Notfallkit, Heimsiegel, Schnell entsperren und Import.
 
-Das funktioniert in der Alpha, aber **verwende es nicht für ein Konto, mit
-dem du weiter testen willst**: Der Schritt „Notfallkit“ zeigt Konto, Geheimen
-Schlüssel des Kontos und Server, aber nicht den Kit-Link, und
-**Notfallkit drucken** und **Notfallkit als Datei speichern** antworten „Das
-kann diese Vorabversion noch nicht.“ Nach einem Neustart des Browsers könntest
-du dich bei diesem Konto nicht wieder anmelden. Die Schaltflächen für PIN,
-Passkey und Import im letzten Schritt sind ebenfalls noch nicht gebaut.
+Während du das Master-Passwort tippst, zeigt eine Anzeige unter dem Feld eine
+geschätzte Stärke (schwach, mittel, stark, sehr stark). Sie ist nur ein
+Anhaltspunkt und bewertet häufige Wörter, Wiederholungen und Folgen wie `abc`
+als schwach; feste Regel ist nur die Mindestlänge. **Passphrase vorschlagen**
+füllt beide Felder mit fünf zufälligen Wörtern und einer Zahl und zeigt sie
+einmal (aufdecken mit dem Augen-Symbol); lerne die Passphrase, bevor du
+**Weiter** wählst.
+
+Der Schritt „Notfallkit“ bietet zwei Wege, das Kit aufzubewahren:
+
+- **Notfallkit drucken** öffnet den Druckdialog des Browsers mit einem Blatt,
+  das Konto, Geheimen Schlüssel des Kontos, Serveradressen und Fingerabdruck,
+  den Beginn der Kontokette, den Zeitpunkt der Erstellung und den vollständigen
+  **Kit-Link** enthält, nie das Master-Passwort. Das Blatt steht nur in der Seite,
+  solange der Dialog offen ist.
+- **Notfallkit als Datei speichern** legt `passreach-emergency-kit.txt` mit
+  demselben Inhalt in deine Downloads. Lege die Datei an einen sicheren Ort; sie enthält den Geheimen
+  Schlüssel des Kontos im Klartext.
+
+Danach setzt du das Häkchen bei **Ich habe das Notfallkit sicher aufbewahrt**
+und wählst **Weiter**.
+
+Der letzte Schritt fragt, wie PassReach anbieten soll, neue Anmeldungen zu
+speichern: **Nur nach einem Ausfüllen durch PassReach** (streng) oder **Ja:
+Anmeldungen auf allen Websites bemerken** (Komfort; dafür fragt der Browser
+nach dem Zugriff auf alle Websites). Du
+kannst das später unter **Einstellungen** ändern. Die Schaltflächen für PIN,
+Passkey und Import im letzten Schritt sind noch nicht gebaut.
 
 ## Die Schaltfläche in der Symbolleiste
 
@@ -373,7 +394,11 @@ Extension Shortcuts).
 
 Du öffnest sie im Popup-Menü (**Tresor öffnen**) oder auf der
 Einrichtungsseite (**Tresor öffnen**). Sie läuft auch in der Seitenleiste von
-Chromium bzw. Firefox.
+Chromium bzw. Firefox. In Firefox öffnest du die Seitenleiste auch über
+**Ansicht > Sidebar > PassReach**; ein Tastenkürzel dafür legst du unter
+`about:addons` > Zahnrad-Menü > **Tastenkombinationen für Erweiterungen
+verwalten** fest („Open the PassReach sidebar“). Das Symbol der Seitenleiste
+zeigt wie der Knopf in der Symbolleiste, ob der Tresor gesperrt ist.
 
 - **Ansichten** links: Alle, Favoriten, Codes, Passkeys, Karten, Notizen,
   Archiv, Papierkorb, danach deine meistbenutzten Tags (**Alle Tags** zeigt
@@ -462,7 +487,7 @@ verwende `> sync` oder sperre und entsperre.
 
 Du öffnest sie im Popup-Menü oder im Menü des Tresors (**Einstellungen**). In
 der Alpha liegen die Einstellungen im Arbeitsspeicher der Erweiterung und
-fallen beim Neustart des Browsers auf die Standardwerte zurück; nur das Thema
+fallen beim Neustart des Browsers auf die Standardwerte zurück; nur Thema, Sprache
 und die Server-Adresse bleiben erhalten.
 
 | Einstellung | Auswahl | In der Alpha |
@@ -477,6 +502,8 @@ und die Server-Adresse bleiben erhalten.
 | **Nie zum Speichern fragen auf** | Liste von Websites | Wird von **Nie für diese Seite** in einem Speicherangebot gefüllt. |
 | **Gleichwertige Domains** | Gruppen von Domains | Wird angezeigt, aber von den Füllregeln der Alpha noch nicht genutzt. |
 | **Thema** | Wie das System, Nacht, Papier | Bleibt über Neustarts erhalten. |
+| **Sprache** | Wie im Browser, Deutsch, English | Bleibt über Neustarts erhalten; die Seite lädt neu und zeigt die neue Sprache. Offene Popups übernehmen sie beim nächsten Öffnen. |
+| **Konto-ID**, **ID dieses Geräts** | angezeigt, mit Kopieren | Hilfreich für Support und für die CLI (`passreach status` zeigt dieselben IDs). |
 | **Server-Adressen** | die Adresse des Servers, mit **Speichern** | Speichert die Adresse, mit der das Anmeldeformular startet. |
 | **Fingerabdruck des Servers** | wird angezeigt | Der Fingerabdruck, den sich dieses Konto gemerkt hat. |
 | **Daten** | Import und Export | **Importieren**: Bitwarden (JSON, auch passwortgeschützt) oder CSV (Bitwarden, Chrome/Edge, Firefox) wählen, Datei auswählen, das Exportpasswort der Datei angeben, falls sie eins hat, dann **Importieren**. Der Bericht zeigt, wie viele Einträge angelegt wurden, und listet, was nicht übernommen oder geändert wurde (nur Titel und Typnamen, nie ein Geheimnis). Ein falsches Passwort oder eine veränderte Datei legt nichts an. **Verschlüsselt exportieren**: ein Exportpasswort zweimal eingeben (mindestens 8 Zeichen); die Erweiterung speichert eine Datei `passreach-export-<Datum>.prx`, lesbar mit `passreach import --passreach <Datei>`. Der Export braucht den Alpha-Build (`just ext-build-alpha`); der einfache Build antwortet „nicht verfügbar“. KeePass-XML und die freie CSV-Spaltenzuordnung gibt es vorerst nur in der CLI. |
