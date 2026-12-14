@@ -130,3 +130,24 @@ signin-permission = { -brand-name } needs your permission to reach this server.
 settings-server-save = Save
 settings-server-saved = Server address saved.
 signin-need-kit = This server needs the full kit link from your emergency kit (it starts with passreach:kit?).
+
+# R-01 recovery code (settings, lock screen, sign-in)
+recovery-title = Recovery code
+recovery-intro = With a recovery code and your emergency kit you can set a new master password if you forget it. Anyone who has both can open your vault.
+recovery-on = A recovery code is set up.
+recovery-off = No recovery code is set up. If you forget the master password, only another device of this account can help.
+recovery-create = Create a recovery code
+recovery-replace = Replace the recovery code
+recovery-replace-note = The old code stops working.
+recovery-forgot = Forgot the master password?
+recovery-login-title = Set a new master password
+recovery-login-intro = Enter your recovery code and choose a new master password.
+recovery-code-label = Recovery code
+recovery-kit-label = Kit link from your emergency kit
+recovery-new-password = New master password
+recovery-new-password-again = New master password again
+recovery-mismatch = The two passwords differ.
+recovery-bad-code = This recovery code does not open the account.
+recovery-submit = Set new password
+recovery-back = Back
+recovery-done = The new master password is set. Your recovery code still works.

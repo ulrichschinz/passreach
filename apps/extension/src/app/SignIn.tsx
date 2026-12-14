@@ -14,6 +14,7 @@ import { askOrigins, linkOrigins, originPattern } from "../shared/origins";
 import { Button, InputField } from "../ui";
 import { l10n } from "./boot";
 import { failureKind, failureText } from "./state";
+import { Recover } from "./Recover";
 import { useAppText } from "./texts";
 
 export function SignIn({ demo, onDone }: { demo: boolean; onDone: (status: Status) => void }) {
@@ -23,6 +24,7 @@ export function SignIn({ demo, onDone }: { demo: boolean; onDone: (status: Statu
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
+  const [recovering, setRecovering] = useState(false);
 
   useEffect(() => {
     void request("server.get", {}).then((u) => {
@@ -66,6 +68,19 @@ export function SignIn({ demo, onDone }: { demo: boolean; onDone: (status: Statu
       });
   };
 
+  if (recovering) {
+    return (
+      <Recover
+        withKit
+        demo={demo}
+        onDone={onDone}
+        onBack={() => {
+          setRecovering(false);
+        }}
+      />
+    );
+  }
+
   return (
     <div class="pr-signin">
       <p class="pr-note">{t("signin-intro")}</p>
@@ -75,6 +90,14 @@ export function SignIn({ demo, onDone }: { demo: boolean; onDone: (status: Statu
       <div class="pr-actions">
         <Button variant="filled" busy={busy} onClick={submit}>
           {t("signin-submit")}
+        </Button>
+        <Button
+          variant="quiet"
+          onClick={() => {
+            setRecovering(true);
+          }}
+        >
+          {t("recovery-forgot")}
         </Button>
       </div>
     </div>

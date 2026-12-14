@@ -17,6 +17,7 @@ import { l10n } from "./boot";
 import { greetingId } from "./greeting";
 import { homeSealShape } from "./homeSeal";
 import { failureKind, failureText } from "./state";
+import { Recover } from "./Recover";
 import { useAppText } from "./texts";
 
 const EMPTY_SEAL: HomeSealShape = { strokeWidth: 6, strokes: [], marks: [] };
@@ -44,6 +45,7 @@ export function LockScreen({ state, onUnlocked, reason, inputRef }: Props) {
   );
   const [shape] = useState(() => (state.homeSeal === undefined ? undefined : homeSealShape(state.homeSeal)));
   const pinAvailable = state.unlock?.pin === true;
+  const [recovering, setRecovering] = useState(false);
   useEffect(() => {
     document.body.dataset["ready"] = "lock";
   }, []);
@@ -83,6 +85,21 @@ export function LockScreen({ state, onUnlocked, reason, inputRef }: Props) {
       setBusy(false);
     }
   };
+
+  if (recovering) {
+    return (
+      <div class="pr-lock">
+        <HomeSeal shape={shape ?? EMPTY_SEAL} size="hero" drawn label={t("lock-home-seal-label")} />
+        <Recover
+          withKit={false}
+          onDone={onUnlocked}
+          onBack={() => {
+            setRecovering(false);
+          }}
+        />
+      </div>
+    );
+  }
 
   return (
     <div class="pr-lock">
@@ -137,6 +154,16 @@ export function LockScreen({ state, onUnlocked, reason, inputRef }: Props) {
             ) : null}
           </div>
         ) : null}
+        <div class="pr-lock__alt">
+          <Button
+            variant="quiet"
+            onClick={() => {
+              setRecovering(true);
+            }}
+          >
+            {t("recovery-forgot")}
+          </Button>
+        </div>
       </div>
     </div>
   );

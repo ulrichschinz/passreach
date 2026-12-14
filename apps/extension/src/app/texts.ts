@@ -88,6 +88,25 @@ export const APP_IDS = [
   "popup-no-page",
   "popup-setup-action",
   "popup-setup-needed",
+  "recovery-back",
+  "recovery-bad-code",
+  "recovery-code-label",
+  "recovery-create",
+  "recovery-done",
+  "recovery-forgot",
+  "recovery-intro",
+  "recovery-kit-label",
+  "recovery-login-intro",
+  "recovery-login-title",
+  "recovery-mismatch",
+  "recovery-new-password",
+  "recovery-new-password-again",
+  "recovery-off",
+  "recovery-on",
+  "recovery-replace",
+  "recovery-replace-note",
+  "recovery-submit",
+  "recovery-title",
   "settings-appearance",
   "settings-clipboard",
   "settings-data",
@@ -303,8 +322,8 @@ export const APP_IDS = [
   "generator.open",
   "generator.copied",
 ] as const;
-
-export type AppTextId = (typeof APP_IDS)[number];
+export type AppTextId = (typeof APP_IDS)[number
+];
 
 /** The formatter of the nearest TextContext for component and page IDs. */
 export function useAppText(): (id: AppTextId | TextId, args?: Args) => string {

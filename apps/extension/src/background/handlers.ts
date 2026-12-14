@@ -378,6 +378,21 @@ export function createHandlers(ctx: Context): Handlers {
       await c().removeRecoveryCode({ kind: "password", value: password });
       return null;
     },
+    "recovery.status": async () => c().hasRecoveryCode(),
+    // A locked device keeps its id (ADR 0125); a new device joins with the kit link.
+    "recovery.login": async ({ code, newPassword, kit }) => {
+      const browser = ctx.browser;
+      const device = { name: browser === "firefox" ? "Firefox" : "Chromium", platform: browser };
+      const s = await c().loginWithRecoveryCode(kit === null ? undefined : { kit: kit.trim(), device }, code, newPassword);
+      if (kit === null) {
+        await ctx.core.noteLock(true);
+        await mirrorNever().catch(() => undefined);
+        await ctx.core.ensureExtras();
+      } else {
+        await ctx.core.noteAccount();
+      }
+      return status(s);
+    },
     "transfer.import": async ({ kind, text, password }) =>
       c().importFile(kind, new TextEncoder().encode(text), password === "" ? undefined : password, undefined),
     "transfer.export": async ({ password }) => {

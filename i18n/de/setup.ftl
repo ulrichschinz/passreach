@@ -130,3 +130,24 @@ signin-permission = { -brand-name } braucht deine Erlaubnis, diesen Server zu er
 settings-server-save = Speichern
 settings-server-saved = Server-Adresse gespeichert.
 signin-need-kit = Dieser Server braucht den ganzen Kit-Link aus deinem Notfallkit (beginnt mit passreach:kit?).
+
+# R-01 Wiederherstellungs-Code (Einstellungen, Sperrbildschirm, Anmeldung)
+recovery-title = Wiederherstellungs-Code
+recovery-intro = Mit einem Wiederherstellungs-Code und deinem Notfallkit kannst du ein neues Master-Passwort setzen, falls du es vergisst. Wer beides hat, kann deinen Tresor öffnen.
+recovery-on = Ein Wiederherstellungs-Code ist eingerichtet.
+recovery-off = Es ist kein Wiederherstellungs-Code eingerichtet. Vergisst du das Master-Passwort, hilft nur ein anderes Gerät dieses Kontos.
+recovery-create = Wiederherstellungs-Code erstellen
+recovery-replace = Wiederherstellungs-Code ersetzen
+recovery-replace-note = Der alte Code funktioniert dann nicht mehr.
+recovery-forgot = Master-Passwort vergessen?
+recovery-login-title = Neues Master-Passwort setzen
+recovery-login-intro = Gib deinen Wiederherstellungs-Code ein und wähle ein neues Master-Passwort.
+recovery-code-label = Wiederherstellungs-Code
+recovery-kit-label = Kit-Link aus deinem Notfallkit
+recovery-new-password = Neues Master-Passwort
+recovery-new-password-again = Neues Master-Passwort wiederholen
+recovery-mismatch = Die beiden Passwörter sind verschieden.
+recovery-bad-code = Dieser Wiederherstellungs-Code öffnet das Konto nicht.
+recovery-submit = Neues Passwort setzen
+recovery-back = Zurück
+recovery-done = Das neue Master-Passwort ist gesetzt. Dein Wiederherstellungs-Code gilt weiter.

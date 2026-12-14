@@ -239,6 +239,9 @@ export interface Api {
   "devices.confirmPairing": [{ id: string; matches: boolean; password: string }, Device];
   "recovery.create": [{ password: string }, string];
   "recovery.remove": [{ password: string }, null];
+  "recovery.status": [Empty, boolean];
+  /** Forgotten master password (R-01): `kit` null on a locked device, else the kit link of a new device. */
+  "recovery.login": [{ code: string; newPassword: string; kit: string | null }, Status];
   "transfer.import": [{ kind: "bitwarden" | "csv"; text: string; password: string }, ImportOutcome];
   "transfer.export": [{ password: string }, string];
   "settings.get": [Empty, Settings];
@@ -460,6 +463,16 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
   },
   "recovery.create": { parse: password, from: ["vault"] },
   "recovery.remove": { parse: password, from: ["vault"] },
+  "recovery.status": { parse: none, from: ["vault"] },
+  "recovery.login": {
+    parse: fields(["code", "newPassword", "kit"], (r) => {
+      const code = text(r["code"], 256);
+      const newPassword = text(r["newPassword"]);
+      const kit = r["kit"] === null ? null : text(r["kit"], 4096);
+      return code === undefined || newPassword === undefined || kit === undefined ? undefined : { code, newPassword, kit };
+    }),
+    from: PAGES,
+  },
   "transfer.import": {
     parse: fields(["kind", "text", "password"], (r) => {
       const kind = oneOf(r["kind"], ["bitwarden", "csv"] as const);
