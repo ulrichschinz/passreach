@@ -20,6 +20,27 @@ open points are in [docs/STATUS.md](docs/STATUS.md) ("H round 2026-12-14").
 
 ### Added
 
+Feature hour 2026-12-14 evening (details and open points in docs/STATUS.md):
+
+- Offline work: changes go to a persistent outbox before a write returns and
+  are sent at the next sync; the CLI and extension load and unlock from the
+  stored, verified chain when the server is unreachable; `passreach status`
+  and the extension describe sync in plain words.
+- Encrypted export and import (PRX1, `passreach export --out`,
+  `import --passreach`), CSV import (Bitwarden, Chrome/Edge, Firefox, generic
+  `--map`), KeePass 2.x XML import; import in the extension settings.
+- Password, passphrase and user-name generator (`passreach generate`,
+  `add --generate`, extension generator); TOTP/HOTP/Steam codes
+  (`passreach totp`, `get`), one-time codes filled on code pages.
+- Device pairing between CLI devices (`passreach pair start|join`), device list
+  and revoke (`passreach devices`).
+- Extension offers to save or update a login after you sign in (toolbar badge
+  only); vault editor match modes, trash, restore and delete for good; lock on
+  system screen lock.
+- `passreach-admin` (invitations, accounts, server info, backup),
+  `deploy/install.sh` with systemd credentials, Tailscale serve notes; the native
+  client speaks TLS (http only to loopback).
+
 - The extension runs Argon2id in a fresh WebAssembly instance per derivation,
   zeroed and discarded afterwards (Chromium: in the service worker; Firefox: in
   a dedicated worker). The alpha-only feature `dev-inproc-kdf` is removed

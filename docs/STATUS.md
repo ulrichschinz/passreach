@@ -103,6 +103,29 @@ Checks run by the integrator on merged `main`: `cargo build --workspace`, `PR_DE
 
 Part 2 (h5b-session-fixes, h1b-ext-keep-account, h-docs-sync merged in that order): integrator ran `cargo build --workspace` after each merge and `just ext-build` after the extension merge (all exit 0). Not run by the integrator: full `just ci`, lint, tests, Playwright.
 
+## Feature hour 2026-12-14 evening
+
+Owner asked for one hour of features (hardening and tests later). Seven lanes built on their own branches; the integrator merged all seven into `main` (no push), in the order f-offline, f-export, f-gen-totp, f-ext-core, f-pairing, f-save-prompt, f-admin-ops. None was reverted.
+
+Integration fixes: merge conflicts resolved keeping both sides (CLI tests and help text, real_smoke tests, i18n texts, extension background/fill/detect, handbook chapter 06). pr-wasm: the `dev-inproc-kdf` feature (removed by f-ext-core) was still used by f-export's `exportFile`; export in the extension now fails closed with `Unsupported` on wasm32 until the export KDF runs in the isolated instance. Pairing and device revoke checked the master password with in-process Argon2id, which does not compile on wasm32 any more; both now use `derive_password` (platform KDF). Pairing ignores the new boot pages (an online unlock stores them). Duplicate `ago` in pr-cli renamed `seen_ago`. The vault editor keeps the pr-gen Generator (f-gen-totp); f-save-prompt's simple local generator is no longer used there.
+
+What works now (checked by the integrator on merged `main`, throwaway data, all deleted afterwards):
+
+- **Offline and outbox** (f-offline): changes are stored in a persistent outbox before a write call returns; a CLI `add` with the server stopped exits 0 with a note, `status` says "offline, changes will be sent later", and after a server restart the next `sync` reported "1 sent" and the item is on the server. Offline load and unlock from stored, re-verified chain pages. Plain-words sync status in CLI and extension.
+- **Export/import** (f-export): `passreach export --out` (PRX1, mode 0600) and `import --passreach` round trip worked (2 items exported, 2 imported); CSV import with `--map` (including a TOTP column) worked; KeePass XML import is built (unit tests only). Extension Settings → Data: import Bitwarden/CSV; export only in native builds (see above).
+- **Generator and TOTP** (f-gen-totp): `passreach generate` (password, `--words` passphrase, `--user`), `add --generate`; `passreach totp <item>` and `get` show the code with seconds left; extension generator panel and editor button; OTP fill on code pages.
+- **Extension core** (f-ext-core): Argon2id in an isolated, discarded KDF instance; Firefox works with the real client; lock on system screen lock with lock-reason texts.
+- **Pairing and devices** (f-pairing): `passreach pair start|join`, `devices`, `devices revoke`. `just pair-e2e` passed on merged main ("OK: both devices see all items", "OK: revoked device lost access").
+- **Save prompt** (f-save-prompt): badge-only save/update offer after a login submit (SCR-03 option B), editable username, "never for this site"; editor match modes, trash/restore/delete for good.
+- **Server ops** (f-admin-ops): `passreach-admin` (invites, accounts, info, backup) with a data-dir lock; `deploy/install.sh`, systemd credentials, Tailscale serve notes; TLS (rustls, webpki roots) in the native client, http only to loopback.
+
+Integrator checks: `cargo build --workspace` after each merge (exit 0, only the known pr-client dead-field warnings); `cargo check -p pr-wasm --target wasm32-unknown-unknown --features real`; `just ext-build-alpha` (exit 0); CLI smoke against `passreachd` (init, generate x3, add --generate, CSV import with TOTP, totp, get, export, import --passreach, offline add, server restart, sync, status); `just pair-e2e` (pass); Playwright ext-chromium `real.spec.ts` against `passreachd --test-control` with the `PR_DEV_HOSTS=1` real build: 5 passed (sign-in, restart keeps account, kit login on a second device, offline unlock, T-03 fill); chromium `save-capture.spec.ts` + `fill-detect.spec.ts`: 296 passed; fake build (`just ext-build`) ext-chromium `save.spec.ts`, `editing.spec.ts`, `generator.spec.ts`: 6 passed. Afterwards `just ext-build-alpha` was run again, so `apps/extension/dist` and `target/extension-chromium` hold the real (alpha) build.
+
+Open (feature-level, hardening deferred by the owner):
+- Not run: full `just ci`, `just lint` (known pr-client clippy errors from before), coverage, vectors, crypto tier-2 gates (pr-crypto changed: one AAD type and a .d.mts), fuzz for the new CSV/XML parsers, Firefox suites, the critique rounds of every lane.
+- Extension export needs the export KDF in the isolated instance; extension pairing UI (no QR code); device rename needs SCR-09 (device-rename proposal; note that two lanes each wrote a proposal named SCR-09: encrypted-export and device-rename, numbering must be fixed); revoke with key rotation; last-sync time not persisted; conflicts are not counted (always 0); boot pages not refreshed on sync; outbox misses locked records and account-vault writes; password history not restored on import; second import duplicates; generator history; save-capture gaps (masked boxes, frames, some sign-up forms); `tailscale serve` round trip not run; `install.sh` not run as root on a real host.
+- Earlier save-prompt finding: `tests/ext/save.spec.ts` "already" step is flaky; axe 200 % test on the vault panel fails (also before).
+
 ## Orchestration note
 
 All agents (builders, every critique and re-check) run on Opus 5.5 (owner decision of 2026-12-13). A local usage watcher (untracked, `.claude/limit-watch/`) pauses all agents at 90 % of the 5-hour or 7-day limit and resumes them after the reset.
