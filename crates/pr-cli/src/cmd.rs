@@ -283,6 +283,18 @@ pub fn status(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     for line in sync_lines(&s, last_ok, now) {
         say!(ctx, "{line}");
     }
+    // R-02: an open rotation is reminded until its new kit is confirmed.
+    if s.is_unlocked()
+        && let Ok(Some(p)) = block_on(ctx.client.account().rotation_state())
+    {
+        say!(
+            ctx,
+            "Key rotation: open ({} of {} items re-encrypted); the new emergency kit is not \
+             confirmed yet: `passreach kit`, then `passreach rotate confirm-kit`.",
+            p.done,
+            p.total
+        );
+    }
     Ok(())
 }
 
