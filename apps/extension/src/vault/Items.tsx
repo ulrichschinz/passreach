@@ -180,10 +180,13 @@ export function Items({ say, route }: { say: Say; route: Route }) {
     setIndex(i);
     if (item === undefined || editing) return;
     if (chosen !== undefined) {
-      const next = new Set(chosen);
-      if (next.has(item.id)) next.delete(item.id);
-      else next.add(item.id);
-      setChosen(next);
+      // From the latest set: two quick clicks both count.
+      setChosen((was) => {
+        const next = new Set(was);
+        if (next.has(item.id)) next.delete(item.id);
+        else next.add(item.id);
+        return next;
+      });
       return;
     }
     setOpenId(item.id);
