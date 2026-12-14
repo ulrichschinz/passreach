@@ -195,6 +195,10 @@ settings-seconds =
        *[other] { $count } seconds
     }
 settings-never-save = Never ask to save on
+settings-save-offer = Offer to save new logins
+settings-save-offer-comfort = Yes: notice logins on all sites (needs access to all sites)
+settings-save-offer-strict = Only after a fill by PassReach
+settings-save-offer-denied = Without access to all sites PassReach cannot notice new logins.
 settings-none = None so far.
 settings-equivalent = Equivalent domains
 settings-theme = Theme

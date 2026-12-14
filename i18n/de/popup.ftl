@@ -195,6 +195,10 @@ settings-seconds =
        *[other] { $count } Sekunden
     }
 settings-never-save = Nie zum Speichern fragen auf
+settings-save-offer = Neue Logins zum Speichern anbieten
+settings-save-offer-comfort = Ja: Anmeldungen auf allen Websites bemerken (braucht Zugriff auf alle Websites)
+settings-save-offer-strict = Nur nach einem Ausfüllen durch PassReach
+settings-save-offer-denied = Ohne Zugriff auf alle Websites kann PassReach neue Logins nicht bemerken.
 settings-none = Bisher keine.
 settings-equivalent = Gleichwertige Domains
 settings-theme = Thema
