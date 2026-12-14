@@ -25,6 +25,9 @@ import type {
   ItemSummary,
   ItemView,
   ListFilter,
+  PairingOffer,
+  PairingSession,
+  PairingStatus,
   PassphraseOptions,
   PasswordOptions,
   Revision,
@@ -228,6 +231,12 @@ export interface Api {
   "devices.list": [Empty, Device[]];
   "devices.revoke": [{ id: string; wasUnlocked: WasUnlocked; password: string }, ShownRevokeOutcome];
   "devices.rotation": [Empty, RotationProgress | null];
+  /** Existing-device side of pairing: opens a session and returns the link for the new device. */
+  "devices.startPairing": [Empty, PairingOffer];
+  /** Waiting, or the new device's name and safety number to compare. */
+  "devices.pairingStatus": [{ id: string }, PairingStatus];
+  /** The user's answer to "do the safety numbers match?", confirmed with the master password. */
+  "devices.confirmPairing": [{ id: string; matches: boolean; password: string }, Device];
   "recovery.create": [{ password: string }, string];
   "recovery.remove": [{ password: string }, null];
   "transfer.import": [{ kind: "bitwarden" | "csv"; text: string; password: string }, ImportOutcome];
@@ -241,6 +250,10 @@ export interface Api {
   "setup.invite": [{ link: string }, InviteInfo & { sigilSvg: string }];
   "setup.create": [{ link: string; password: string }, EmergencyKit];
   "setup.kitStored": [Empty, null];
+  /** New-device side of pairing: joins with the code the existing device shows; returns the safety number. */
+  "setup.pair": [{ link: string }, PairingSession];
+  /** The user's answer on the new device to "do the safety numbers match?". */
+  "setup.confirmPair": [{ id: string; matches: boolean }, Status];
   /** A passphrase suggestion for the master password (07 §4.1). */
   "setup.suggest": [Empty, string];
   /** A random password (07 §4.4); nothing is stored. */
@@ -434,6 +447,17 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
     from: ["vault"],
   },
   "devices.rotation": { parse: none, from: ["vault"] },
+  "devices.startPairing": { parse: none, from: ["vault"] },
+  "devices.pairingStatus": { parse: fields(["id"], id), from: ["vault"] },
+  "devices.confirmPairing": {
+    parse: fields(["id", "matches", "password"], (r) => {
+      const item = id(r);
+      const matches = r["matches"];
+      const password = text(r["password"]);
+      return item === undefined || typeof matches !== "boolean" || password === undefined ? undefined : { id: item.id, matches, password };
+    }),
+    from: ["vault"],
+  },
   "recovery.create": { parse: password, from: ["vault"] },
   "recovery.remove": { parse: password, from: ["vault"] },
   "transfer.import": {
@@ -462,6 +486,15 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
     from: ["setup"],
   },
   "setup.kitStored": { parse: none, from: ["setup"] },
+  "setup.pair": { parse: fields(["link"], (r) => { const l = text(r["link"], 2048); return l === undefined ? undefined : { link: l }; }), from: ["setup"] },
+  "setup.confirmPair": {
+    parse: fields(["id", "matches"], (r) => {
+      const item = id(r);
+      const matches = r["matches"];
+      return item === undefined || typeof matches !== "boolean" ? undefined : { id: item.id, matches };
+    }),
+    from: ["setup"],
+  },
   "setup.suggest": { parse: none, from: ["setup"] },
   // The options are checked fully at the WASM boundary and by pr-gen.
   "gen.password": { parse: struct("options"), from: ["popup", "vault"] },

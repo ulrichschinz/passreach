@@ -369,6 +369,10 @@ export function createHandlers(ctx: Context): Handlers {
       return { ...outcome, changePasswords: outcome.changePasswords.map(shown) };
     },
     "devices.rotation": async () => (await c().rotationState()) ?? null,
+    "devices.startPairing": async () => c().devicesStartPairing(),
+    "devices.pairingStatus": async ({ id }) => c().devicesPairingStatus(id),
+    // Fails closed: the client checks the password (platform KDF) before it hands over any key.
+    "devices.confirmPairing": async ({ id, matches, password }) => c().devicesConfirmPairing(id, matches, { kind: "password", value: password }),
     "recovery.create": async ({ password }) => c().createRecoveryCode({ kind: "password", value: password }),
     "recovery.remove": async ({ password }) => {
       await c().removeRecoveryCode({ kind: "password", value: password });
@@ -421,6 +425,16 @@ export function createHandlers(ctx: Context): Handlers {
       await ctx.core.noteAccount();
       status(c().status());
       return kit;
+    },
+    "setup.pair": async ({ link }) => {
+      const browser = navigator.userAgent.includes("Firefox/") ? "firefox" : "chromium";
+      return c().pairAsNewDevice(link, { name: browser === "firefox" ? "Firefox" : "Chromium", platform: browser });
+    },
+    "setup.confirmPair": async ({ id, matches }) => {
+      const next = await c().confirmPairing(id, matches);
+      if (matches) await ctx.core.noteAccount();
+      status(c().status());
+      return next;
     },
     "setup.kitStored": async () => {
       await c().confirmKitStored();

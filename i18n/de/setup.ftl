@@ -73,6 +73,14 @@ pair-taken = Jemand anderes hat diesen Link benutzt. Brich das Hinzufügen auf d
 
 ## Gerät widerrufen
 
+setup-pair-join = Mit Code koppeln
+setup-pair-compare = Zeigt dein anderes Gerät diese Sicherheitsnummer?
+device-pair-title = Gerät hinzufügen
+device-pair-body = Wähle auf dem neuen Gerät „Mit Code koppeln“ und gib diesen Code ein. Er gilt einmal, 10 Minuten lang.
+device-pair-waiting = Warte auf das neue Gerät …
+device-pair-compare = Zeigt „{ $name }“ dieselbe Sicherheitsnummer?
+device-pair-match = Stimmt überein, hinzufügen
+device-pair-mismatch = Stimmt nicht überein
 device-revoke-title = Gerät widerrufen
 device-revoke-body = Das Gerät verliert sofort den Zugang zu deinem Tresor. Tipp seinen Namen ein, um zu bestätigen.
 # $name – Name des Geräts, wie er in der Geräteliste steht.
