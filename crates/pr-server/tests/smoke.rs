@@ -5,6 +5,14 @@
 //! with a real composite signature over `ServerResponseSigInput`, and keeps
 //! its identity across restarts.
 
+#![allow(
+    missing_docs,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test helpers: a failed expectation is a test failure"
+)]
+
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::process::{Child, Command, Stdio};
@@ -43,7 +51,10 @@ fn start(dir: &std::path::Path, port: u16) -> Daemon {
     let d = Daemon(child);
     let t = Instant::now();
     while TcpStream::connect(("127.0.0.1", port)).is_err() {
-        assert!(t.elapsed() < Duration::from_secs(20), "passreachd did not start");
+        assert!(
+            t.elapsed() < Duration::from_secs(20),
+            "passreachd did not start"
+        );
         std::thread::sleep(Duration::from_millis(50));
     }
     d
@@ -82,7 +93,6 @@ fn get_server(port: u16, nonce: &[u8; 16]) -> (u16, Option<String>, Vec<u8>) {
     r.read_exact(&mut body).unwrap();
     (status, sig, body)
 }
-
 
 /// One request; returns (status, body).
 fn request(
@@ -305,17 +315,18 @@ fn real_account_create_login_and_restart() {
     req.personal_vault.commit.signature.0[20] ^= 1;
     let body = pr_format::Wire::encode(&req).unwrap();
     let (status, _) = request(port, "POST", "/v1/accounts", Some(&body), None);
-    assert_eq!(status, 422, "tampered commit signature must be BadSignature");
+    assert_eq!(
+        status, 422,
+        "tampered commit signature must be BadSignature"
+    );
     req.personal_vault.commit.signature.0[20] ^= 1;
     let body = pr_format::Wire::encode(&req).unwrap();
     let (status, resp) = request(port, "POST", "/v1/accounts", Some(&body), None);
     assert_eq!(status, 200, "create account: {:?}", decode(&resp));
 
     let login = |port: u16, good: bool| -> (u16, Vec<u8>) {
-        let ch = pr_mock_server::cbor::encode(&Value::map([(
-            1,
-            Value::bytes(&acct.device.device_id),
-        )]));
+        let ch =
+            pr_mock_server::cbor::encode(&Value::map([(1, Value::bytes(&acct.device.device_id))]));
         let (status, resp) = request(port, "POST", "/v1/auth/challenge", Some(&ch), None);
         assert_eq!(status, 200, "challenge: {:?}", decode(&resp));
         let nonce: [u8; 32] = decode(&resp)
@@ -342,7 +353,10 @@ fn real_account_create_login_and_restart() {
         request(port, "POST", "/v1/auth/device", Some(&req), None)
     };
     let (status, _) = login(port, false);
-    assert_eq!(status, 422, "a wrong login signature must be refused (BadSignature)");
+    assert_eq!(
+        status, 422,
+        "a wrong login signature must be refused (BadSignature)"
+    );
     let (status, resp) = login(port, true);
     assert_eq!(status, 200, "login: {:?}", decode(&resp));
     let token = decode(&resp)

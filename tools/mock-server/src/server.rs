@@ -71,7 +71,10 @@ impl ResponseSigner for MockSigner {
 /// Receives a state snapshot ([`Domain::to_snapshot`]) after every request
 /// that may have changed the state.
 #[derive(Clone)]
-pub struct PersistHook(pub Arc<dyn Fn(&[u8]) + Send + Sync>);
+pub struct PersistHook(pub Arc<PersistFn>);
+
+/// The function behind a [`PersistHook`].
+pub type PersistFn = dyn Fn(&[u8]) + Send + Sync;
 
 impl std::fmt::Debug for PersistHook {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

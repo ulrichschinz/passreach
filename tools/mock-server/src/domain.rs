@@ -166,7 +166,10 @@ fn real_commit_check(
     if v.verify_commit(&chain_bytes(chain, None), &c.author_device, bytes, &c.sig) {
         Ok(())
     } else {
-        Err(ApiError::new("BadSignature", "commit signature does not verify"))
+        Err(ApiError::new(
+            "BadSignature",
+            "commit signature does not verify",
+        ))
     }
 }
 
@@ -657,7 +660,9 @@ impl Domain {
             return Err(ApiError::new("DeviceRevoked", "this device was removed"));
         }
         let real_ok = match (&self.verifier, self.accounts.get(&account)) {
-            (Some(v), Some(acc)) => v.verify_auth(&chain_bytes(&acc.chain, None), &device, &nonce, sig),
+            (Some(v), Some(acc)) => {
+                v.verify_auth(&chain_bytes(&acc.chain, None), &device, &nonce, sig)
+            }
             _ => true,
         };
         if is_zero_sig(sig) || !real_ok {

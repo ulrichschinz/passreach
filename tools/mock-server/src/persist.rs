@@ -59,7 +59,11 @@ fn ux(v: &Value) -> Option<u64> {
 }
 
 fn ox<T>(v: &Value, f: impl FnOnce(&Value) -> Option<T>) -> Option<Option<T>> {
-    if v.is_null() { Some(None) } else { f(v).map(Some) }
+    if v.is_null() {
+        Some(None)
+    } else {
+        f(v).map(Some)
+    }
 }
 
 fn usize_of(v: &Value) -> Option<usize> {
@@ -81,7 +85,11 @@ fn audit_kind(s: &str) -> &'static str {
         "pairing.create",
         "quota.exceeded",
     ];
-    KINDS.iter().find(|k| **k == s).copied().unwrap_or("unknown")
+    KINDS
+        .iter()
+        .find(|k| **k == s)
+        .copied()
+        .unwrap_or("unknown")
 }
 
 impl Domain {
@@ -114,11 +122,12 @@ impl Domain {
                         .collect()),
                     u(a.epoch),
                     Value::Bool(a.rotation_open),
-                    sorted(a
-                        .grants
-                        .iter()
-                        .map(|(id, (n, v))| arr(vec![b(id), u(*n), v.clone()]))
-                        .collect()),
+                    sorted(
+                        a.grants
+                            .iter()
+                            .map(|(id, (n, v))| arr(vec![b(id), u(*n), v.clone()]))
+                            .collect(),
+                    ),
                     opt(a.last_rekey.clone(), |v| b(&v)),
                     arr(a.vaults.iter().map(|v| b(v)).collect()),
                     u(a.quota_limit),
@@ -158,16 +167,18 @@ impl Domain {
                         .iter()
                         .map(|(i, (r, hh))| arr(vec![b(i), u(*r), b(hh)]))
                         .collect()),
-                    sorted(v
-                        .records
-                        .iter()
-                        .map(|(hh, (val, n))| arr(vec![b(hh), val.clone(), u(*n as u64)]))
-                        .collect()),
-                    sorted(v
-                        .by_revision
-                        .iter()
-                        .map(|((i, r), hh)| arr(vec![b(i), u(*r), b(hh)]))
-                        .collect()),
+                    sorted(
+                        v.records
+                            .iter()
+                            .map(|(hh, (val, n))| arr(vec![b(hh), val.clone(), u(*n as u64)]))
+                            .collect(),
+                    ),
+                    sorted(
+                        v.by_revision
+                            .iter()
+                            .map(|((i, r), hh)| arr(vec![b(i), u(*r), b(hh)]))
+                            .collect(),
+                    ),
                     opt(v.create_hash, |x| b(&x)),
                 ])
             })
@@ -309,7 +320,10 @@ impl Domain {
             }
             let mut records = HashMap::new();
             for r in get_arr(at(v, 6)?)? {
-                records.insert(fx::<32>(at(r, 0)?)?, (at(r, 1)?.clone(), usize_of(at(r, 2)?)?));
+                records.insert(
+                    fx::<32>(at(r, 0)?)?,
+                    (at(r, 1)?.clone(), usize_of(at(r, 2)?)?),
+                );
             }
             let mut by_revision = HashMap::new();
             for r in get_arr(at(v, 7)?)? {
@@ -330,7 +344,9 @@ impl Domain {
             );
         }
         for i in get_arr(at(&root, 4)?)? {
-            let consumed = ox(at(i, 2)?, |c| Some((fx::<32>(at(c, 0)?)?, fx::<16>(at(c, 1)?)?)))?;
+            let consumed = ox(at(i, 2)?, |c| {
+                Some((fx::<32>(at(c, 0)?)?, fx::<16>(at(c, 1)?)?))
+            })?;
             d.invites.insert(
                 fx(at(i, 0)?)?,
                 Invite {

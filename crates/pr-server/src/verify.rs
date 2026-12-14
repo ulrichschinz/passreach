@@ -24,9 +24,7 @@ fn verified_chain(entries: &[Vec<u8>]) -> Result<ChainState, String> {
         .iter()
         .map(|b| SignedChainEntry::decode(b).map_err(|e| format!("chain entry: {e:?}")))
         .collect::<Result<Vec<_>, _>>()?;
-    let genesis = parsed
-        .first()
-        .ok_or_else(|| "empty chain".to_owned())?;
+    let genesis = parsed.first().ok_or_else(|| "empty chain".to_owned())?;
     let pin = pr_crypto::h(genesis.hash_input());
     ChainState::verify_full(&parsed, &pin, &Composite).map_err(|e| format!("chain: {e:?}"))
 }
