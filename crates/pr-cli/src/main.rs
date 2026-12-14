@@ -48,6 +48,12 @@ Account
   recovery-code create [--yes]    create (or replace) the recovery code; shown
                                   once; needs the master password
   recovery-code remove [--yes]    remove the recovery code (master password)
+  passwd                          change the master password (asks for the
+                                  current and the new one; other devices then
+                                  unlock with the new one)
+  kit [--out PATH]                show the emergency kit again (master
+                                  password); --out writes it as a text file
+                                  (mode 600) to print and then delete
   recover [--kit-file PATH]       forgot the master password: recovery code +
                                   new password (a new device also needs the kit)
   unlock                          start a CLI session (15 min idle): read
@@ -132,6 +138,8 @@ fn dispatch(ctx: &mut Ctx<'_>, args: &Args) -> R<bool> {
         "devices" => cmd::devices(ctx, args)?,
         "recovery-code" => cmd::recovery_code(ctx, args)?,
         "recover" => cmd::recover(ctx, args)?,
+        "passwd" | "change-password" => cmd::passwd(ctx, args)?,
+        "kit" | "emergency-kit" => cmd::kit(ctx, args)?,
         "unlock" => cmd::unlock(ctx, args)?,
         "lock" => cmd::lock(ctx, args)?,
         "ls" | "list" => cmd::ls(ctx, args)?,

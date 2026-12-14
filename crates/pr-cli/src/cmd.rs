@@ -1716,6 +1716,73 @@ fn import_passreach(ctx: &mut Ctx<'_>, path: &str) -> R<()> {
 
 /// `recovery-code [status] | recovery-code create [--yes] | recovery-code
 /// remove [--yes]` (R-01, ADR 0126: the master password each time).
+/// `passwd`: changes the master password (`08` §5: new password envelope,
+/// `pw_envelope_hash` chain entry).
+pub fn passwd(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
+    args.allow(&[], &[])?;
+    ensure_unlocked(ctx)?;
+    let old = password("Current master password: ")?;
+    let new = term::read_new_secret("New master password: ", "Repeat new master password: ")
+        .map_err(io_err)?;
+    api(ctx.client.account().change_password(old, new))?;
+    say!(
+        ctx,
+        "Master password changed. Your other devices unlock with the new password after \
+         their next sync; the emergency kit and the recovery code stay valid."
+    );
+    Ok(())
+}
+
+/// The emergency kit as printable text (`08` §11).
+fn kit_text(kit: &pr_client::EmergencyKit) -> zeroize::Zeroizing<String> {
+    let mut t = zeroize::Zeroizing::new(String::new());
+    t.push_str("PassReach Emergency Kit\n=======================\n\n");
+    t.push_str("Keep this sheet somewhere safe (not on this computer). With your master\n");
+    t.push_str("password it signs you in on a new device. Anyone holding this sheet AND\n");
+    t.push_str("your master password can open your vault.\n\n");
+    t.push_str(&format!("Account ID:          {}\n", kit.account_id));
+    t.push_str(&format!(
+        "Servers:             {}\n",
+        kit.server_urls.join(", ")
+    ));
+    t.push_str(&format!(
+        "Server fingerprint:  {}\n",
+        kit.server_fingerprint.join(" ")
+    ));
+    t.push_str(&format!(
+        "Account Secret Key:  {}\n",
+        kit.secret_key.expose()
+    ));
+    t.push_str(&format!("Kit link:            {}\n\n", kit.link.expose()));
+    t.push_str("Master password:     ______________________________ (optional, by hand)\n");
+    t
+}
+
+/// `kit [--out <path>]`: the emergency kit again, on screen or as a file.
+pub fn kit(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
+    args.allow(&[], &["out"])?;
+    ensure_unlocked(ctx)?;
+    let pw = password("Master password: ")?;
+    let kit = api(ctx
+        .client
+        .account()
+        .emergency_kit(AccessProof::Password(pw)))?;
+    let text = kit_text(&kit);
+    match args.value("out") {
+        Some(path) => {
+            write_new_private(path, text.as_bytes())
+                .map_err(|e| format!("cannot write {path}: {e}"))?;
+            say!(
+                ctx,
+                "Emergency kit written to {path}. Print it, then delete the file: it holds \
+                 your Account Secret Key."
+            );
+        }
+        None => say!(ctx, "{}", text.as_str()),
+    }
+    Ok(())
+}
+
 pub fn recovery_code(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     const USAGE: &str = "usage: passreach recovery-code [status] | create [--yes] | remove [--yes]";
     args.allow(&["yes"], &[])?;

@@ -34,7 +34,7 @@ impl Account for RealClient {
         unsup("Account::confirm_access")
     }
     fn change_password(&self, old: SecretString, new: SecretString) -> ApiFuture<'_, ()> {
-        unsup("Account::change_password")
+        Box::pin(self.change_password_impl(old, new))
     }
     fn create_recovery_code(&self, proof: AccessProof) -> ApiFuture<'_, SecretString> {
         Box::pin(self.create_recovery_code_impl(proof))
@@ -52,7 +52,7 @@ impl Account for RealClient {
         super::extras::ready(Ok(None))
     }
     fn emergency_kit(&self, proof: AccessProof) -> ApiFuture<'_, EmergencyKit> {
-        unsup("Account::emergency_kit")
+        Box::pin(self.emergency_kit_impl(proof))
     }
     fn confirm_rotation_kit(&self) -> ApiFuture<'_, RotationProgress> {
         unsup("Account::confirm_rotation_kit")

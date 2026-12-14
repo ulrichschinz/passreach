@@ -175,6 +175,64 @@ impl RealClient {
         })
     }
 
+    /// Changes the master password: opens the anchored envelope with `old`,
+    /// seals a new one under `new` and appends its `pw_envelope_hash`
+    /// entry (`08` §5). The vault stays unlocked.
+    pub(super) async fn change_password_impl(
+        &self,
+        old: SecretString,
+        new: SecretString,
+    ) -> ClientResult<()> {
+        if new.len() < 8 {
+            return Err(ClientError::PasswordTooShort { min: 8 });
+        }
+        let unlocked = self.open_with_password(AccessProof::Password(old)).await?;
+        let (chain, device, ask, pw_env) = self.with_account(|a| {
+            Ok((
+                a.chain.clone(),
+                a.device.clone().ok_or(ClientError::Locked)?,
+                pr_account::AccountSecretKey::from_bytes(a.ask.expose()),
+                a.pw_envelope.clone(),
+            ))
+        })?;
+        let api = self.ensure_session().await?;
+        let (pw_env, next) = self
+            .set_new_password(&api, &chain, &device, (&unlocked.urk, &ask), &pw_env, &new)
+            .await?;
+        self.with_account(|a| {
+            a.chain = next;
+            a.pw_envelope = pw_env;
+            Ok(())
+        })
+    }
+
+    /// The emergency kit again (`08` §11), for printing: needs the master
+    /// password, like the recovery code.
+    pub(super) async fn emergency_kit_impl(
+        &self,
+        proof: AccessProof,
+    ) -> ClientResult<EmergencyKit> {
+        drop(self.open_with_password(proof).await?);
+        self.with_account(|a| {
+            let kit = super::Kit {
+                urls: a.urls.clone(),
+                server_id: a.server_id,
+                account_id: *a.chain.account_id(),
+                genesis_hash: *a.chain.genesis_hash(),
+                ask: pr_account::AccountSecretKey::from_bytes(a.ask.expose()),
+            };
+            Ok(EmergencyKit {
+                account_id: AccountId::from_bytes(kit.account_id),
+                server_urls: kit.urls.clone(),
+                server_fingerprint: vec![super::base32_encode(&kit.server_id)],
+                genesis_hash: super::base32_encode(&kit.genesis_hash),
+                secret_key: SecretString::from(kit.ask.to_text().as_str()),
+                link: SecretString::from(super::kit_link(&kit)),
+                created_at: now_secs(),
+            })
+        })
+    }
+
     pub(super) fn has_recovery_code_now(&self) -> ClientResult<bool> {
         self.with_account(|a| Ok(a.chain.recovery_envelope_hash().is_some()))
     }
@@ -218,7 +276,7 @@ impl RealClient {
         api: &Api,
         chain: &ChainState,
         device: &DeviceKeys,
-        keys: &pr_account::AccountKeys,
+        (urk, ask): (&pr_account::Urk, &pr_account::AccountSecretKey),
         old: &PwEnvelope,
         new_password: &SecretString,
     ) -> ClientResult<(PwEnvelope, ChainState)> {
@@ -229,8 +287,8 @@ impl RealClient {
         let (req, next) = pr_account::change_password(
             chain,
             device.signer(),
-            &keys.urk,
-            &keys.ask,
+            urk,
+            ask,
             &pw,
             kdf,
             old.envelope_version.saturating_add(1),
@@ -281,7 +339,14 @@ impl RealClient {
             .await
             .map_err(sync_err)?;
         let (pw_env, chain) = self
-            .set_new_password(&api, &chain, &device, &keys, &f.pw_env, &new_password)
+            .set_new_password(
+                &api,
+                &chain,
+                &device,
+                (&keys.urk, &keys.ask),
+                &f.pw_env,
+                &new_password,
+            )
             .await?;
         let sealed_device = self
             .persist_new(
@@ -366,7 +431,14 @@ impl RealClient {
             .await
             .map_err(sync_err)?;
         let (pw_env, next) = self
-            .set_new_password(&api, &f.chain, &device, &keys, &f.pw_env, &new_password)
+            .set_new_password(
+                &api,
+                &f.chain,
+                &device,
+                (&keys.urk, &keys.ask),
+                &f.pw_env,
+                &new_password,
+            )
             .await?;
         self.with_account(|a| {
             a.chain = next;
