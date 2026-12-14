@@ -504,6 +504,39 @@ function Unlocked({ state }: { state: AppState }) {
     openPage(`vault.html#${edit ? "edit" : "item"}=${encodeURIComponent(row.item.id)}`);
   };
 
+  /**
+   * TOTP setup from the visible page (E-03): the background captures the
+   * active tab (activeTab), the popup reads QR codes with the browser's
+   * BarcodeDetector, and only an `otpauth://` URI that the client accepts
+   * is stored in the item.
+   */
+  const scanTotp = async (row: Row) => {
+    if (row.item === undefined) return;
+    const Detector = (globalThis as unknown as { BarcodeDetector?: new (o: { formats: string[] }) => { detect(i: ImageBitmapSource): Promise<{ rawValue: string }[]> } }).BarcodeDetector;
+    if (Detector === undefined) {
+      say(t("popup-totp-scan-unsupported"), "hint");
+      return;
+    }
+    try {
+      const url = await request("totp.capture", {});
+      const bytes = Uint8Array.from(atob(url.slice(url.indexOf(",") + 1)), (ch) => ch.charCodeAt(0));
+      const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+      const found = await new Detector({ formats: ["qr_code"] }).detect(bitmap);
+      bitmap.close();
+      const uri = found.map((f) => f.rawValue).find((v) => v.startsWith("otpauth://"));
+      if (uri === undefined) {
+        say(t("popup-totp-scan-none"), "hint");
+        return;
+      }
+      await request("totp.add", { id: row.item.id, uri });
+      const code = await request("totp.code", { id: row.item.id });
+      setDetail((d) => (d === undefined ? d : { ...d, code }));
+      say(t("popup-totp-added"), "hint");
+    } catch (e) {
+      say(failureText(l10n, e), "hint");
+    }
+  };
+
   const showDetail = async (row: Row, large: boolean) => {
     const item = await loadItem(row);
     if (item === undefined) return;
@@ -810,6 +843,11 @@ function Unlocked({ state }: { state: AppState }) {
                 }}
               >
                 {t("popup-fill-action")}
+              </Button>
+            )}
+            {current?.item === undefined || item.summary.host === undefined || detail.code !== undefined ? null : (
+              <Button variant="quiet" onClick={() => void scanTotp(current)}>
+                {t("popup-totp-scan")}
               </Button>
             )}
             {current?.item === undefined ? null : (

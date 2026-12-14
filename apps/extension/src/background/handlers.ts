@@ -14,7 +14,7 @@ import type { Sender } from "./senders";
 import type { ClipboardClearer } from "./clipboard";
 import { fillItem } from "./fill";
 import { syncCapture } from "./capture";
-import { decide, NEVER_KEY, neverHash, newLoginDraft, passwordDraft, type FillRecords, type Held, type Known } from "./saving";
+import { decide, NEVER_KEY, neverHash, newLoginDraft, passwordDraft, totpDraft, type FillRecords, type Held, type Known } from "./saving";
 
 export type Handlers = { readonly [K in Kind]: (params: Params<K>, sender: Sender) => Promise<Result<K>> };
 
@@ -330,6 +330,18 @@ export function createHandlers(ctx: Context): Handlers {
       return out;
     },
     "vault.get": async ({ id }) => detail(await c().vaultGet(id)),
+    "totp.capture": async () => {
+      const tabs = ctx.api.tabs;
+      if (tabs.captureVisibleTab === undefined) throw invalid("capture");
+      // The active tab of the window the popup belongs to (activeTab grants this after the click).
+      return tabs.captureVisibleTab(undefined, { format: "png" });
+    },
+    "totp.add": async ({ id, uri }) => {
+      // The client checks the URI (secret, digits, period, algorithm) before anything is stored.
+      await c().totpParseSetup(uri);
+      const item = await c().vaultGet(id);
+      return detail(await c().vaultUpdate(id, item.revision, totpDraft(item, uri, "One-time code")));
+    },
     "vault.create": async ({ draft }) => detail(await c().vaultCreate(draft)),
     "vault.update": async ({ id, revision, draft }) => detail(await c().vaultUpdate(id, revision, draft)),
     "vault.restoreRevision": async ({ id, revision }) => detail(await c().vaultRestoreRevision(id, revision)),

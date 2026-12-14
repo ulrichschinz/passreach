@@ -82,3 +82,24 @@ test("fill.remember adds the page to a Related item only, and only from the popu
   await d.open("vault.html");
   expect((await send(d, "fill.remember", { id: related.id })).ok).toBe(false);
 });
+
+test("totp.add stores a checked otpauth URI in the item; a bad one is refused", async ({ driver: d }) => {
+  await d.open("vault.html");
+  expect(await send(d, "demo.reset", { scenario: "unlocked", extraItems: 0 })).toMatchObject({ ok: true });
+  expect(await send(d, "demo.page", { url: "https://login.shop.test/" })).toMatchObject({ ok: true });
+  await d.open("popup.html");
+  await waitReady(d);
+  const data = (await send(d, "popup.open", {})).value as { hits: { id: string; hasTotp: boolean }[] };
+  const item = data.hits.find((h) => !h.hasTotp);
+  expect(item, "a hit without a code on login.shop.test").toBeDefined();
+  if (item === undefined) return;
+  expect((await send(d, "totp.add", { id: item.id, uri: "otpauth://totp/Shop:dana?secret=" })).ok).toBe(false);
+  expect((await send(d, "totp.add", { id: item.id, uri: "https://evil.test/" })).ok).toBe(false);
+  const r = await send(d, "totp.add", { id: item.id, uri: "otpauth://totp/Shop:dana?secret=JBSWY3DPEHPK3PXP&issuer=Shop" });
+  expect(r.ok).toBe(true);
+  const code = (await send(d, "totp.code", { id: item.id })).value as { code: string };
+  expect(code.code).toMatch(/^\d{6}$/);
+  // The other fields kept their values.
+  const after = (await send(d, "vault.get", { id: item.id })).value as { item: { fields: { kind: string }[] } };
+  expect(after.item.fields.map((f) => f.kind)).toEqual(expect.arrayContaining(["username", "password", "totp"]));
+});

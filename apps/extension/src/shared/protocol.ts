@@ -251,6 +251,10 @@ export interface Api {
   /** The item types a new item can have (login, card, note, ...). */
   "vault.templates": [Empty, Template[]];
   "totp.code": [{ id: string }, TotpCode];
+  /** E-03: the visible part of the active tab, for reading a TOTP QR code in the popup. A PNG data URL. */
+  "totp.capture": [Empty, string];
+  /** E-03: stores a checked `otpauth://` URI as the item's TOTP field. */
+  "totp.add": [{ id: string; uri: string }, ItemDetail];
   "devices.list": [Empty, Device[]];
   "devices.revoke": [{ id: string; wasUnlocked: WasUnlocked; password: string }, ShownRevokeOutcome];
   "devices.rotation": [Empty, RotationProgress | null];
@@ -506,6 +510,15 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
   "vault.emptyTrash": { parse: none, from: ["vault"] },
   "vault.templates": { parse: none, from: ["vault"] },
   "totp.code": { parse: fields(["id"], id), from: ["popup", "vault"] },
+  "totp.capture": { parse: none, from: ["popup"] },
+  "totp.add": {
+    parse: fields(["id", "uri"], (r) => {
+      const i = id(r);
+      const uri = text(r["uri"], 2048);
+      return i === undefined || uri === undefined || !uri.startsWith("otpauth://") ? undefined : { id: i.id, uri };
+    }),
+    from: ["popup"],
+  },
   "devices.list": { parse: none, from: ["vault"] },
   "devices.revoke": {
     parse: fields(["id", "wasUnlocked", "password"], (r) => {

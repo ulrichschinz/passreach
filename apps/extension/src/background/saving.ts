@@ -78,6 +78,17 @@ export function passwordDraft(item: ItemView, password: string, label: string): 
   return { template: s.template, name: s.name, fields, uris: item.uris, tags: s.tags, notes: item.notes, favorite: s.favorite, reprompt: s.reprompt, sigilOverride: item.sigilOverride };
 }
 
+/** The item with its TOTP field set to `uri` (added when missing); every other field keeps its value. */
+export function totpDraft(item: ItemView, uri: string, label: string): ItemDraft {
+  const s = item.summary;
+  const fields: ItemDraft["fields"] = item.fields.map((f) => ({ fieldId: f.fieldId, kind: f.kind, label: f.label, section: f.section, sensitive: f.sensitive, value: { kind: "keep" } }));
+  const at = fields.findIndex((f) => f.kind === "totp");
+  const existing = fields[at];
+  if (existing !== undefined) fields[at] = { ...existing, value: { kind: "set", value: uri } };
+  else fields.push({ fieldId: undefined, kind: "totp", label, section: undefined, sensitive: true, value: { kind: "set", value: uri } });
+  return { template: s.template, name: s.name, fields, uris: item.uris, tags: s.tags, notes: item.notes, favorite: s.favorite, reprompt: s.reprompt, sigilOverride: item.sigilOverride };
+}
+
 interface FillRecord {
   origin: string;
   username: string | undefined;

@@ -223,6 +223,18 @@ zum nächsten), **Ausfüllen**, **Im Tresor öffnen** (Alt+O) und **Bearbeiten**
 (Alt+E); die beiden letzten öffnen den Eintrag in einem Tresor-Tab. Esc führt
 zurück zur Liste.
 
+**Einmalcode von der Seite einrichten.** Zeigt eine Website einen QR-Code, um
+die Zwei-Faktor-Anmeldung einzuschalten, öffne das Popup, wähle den Login,
+Umschalt+Eingabe und dann **Code von dieser Seite einrichten** (bei Logins
+ohne Code). PassReach nimmt ein Bild des sichtbaren Teils des Tabs auf, liest
+den QR-Code mit dem QR-Leser des Browsers, prüft die `otpauth://`-Adresse und
+speichert sie im Eintrag; die Schnellansicht zeigt dann den aktuellen Code,
+den du zum Abschluss auf der Website eingibst. Das Bild wird nicht
+gespeichert. Chromium unter macOS, ChromeOS und neueren Windows-Versionen hat
+den QR-Leser; wo der Browser keinen hat (Firefox, manche Linux-Versionen),
+sagt das Popup das: Füge den Einrichtungsschlüssel dann im Tresor beim Eintrag
+ein.
+
 **Kopieren.** Jedes Kopieren (Alt+P, Alt+U, Alt+C, die Kopier-Schaltflächen)
 legt den Wert in die Zwischenablage und löscht ihn nach der Zeit aus
 **Einstellungen → Zwischenablage leeren nach** (Standard 30 Sekunden); der

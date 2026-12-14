@@ -194,6 +194,17 @@ of four), the current one-time code (it changes to the next code by itself),
 **Fill in**, **Open in vault** (Alt+O) and **Edit** (Alt+E); the last two open
 the item in a vault tab. Esc returns to the list.
 
+**Set up a one-time code from the page.** When a site shows a QR code to
+turn on two-factor authentication, open the popup, select the login,
+Shift+Enter, and choose **Set up code from this page** (shown for logins
+without a code). PassReach takes a picture of the visible part of the tab,
+reads the QR code with the browser's own QR reader, checks the
+`otpauth://` address and saves it in the item; the quick view then shows the
+current code, which you type into the site to finish. The picture is not
+stored. Chromium on macOS, Windows with recent versions and ChromeOS have the
+QR reader; where the browser has none (Firefox, some Linux builds) the popup
+says so: paste the setup key into the item in the vault instead.
+
 **Copying.** Every copy (Alt+P, Alt+U, Alt+C, the copy buttons) puts the
 value on the clipboard and clears it after the time set in **Settings →
 Clear the clipboard after** (default 30 seconds); the note at the bottom

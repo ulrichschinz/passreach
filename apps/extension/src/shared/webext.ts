@@ -68,6 +68,8 @@ export interface WebExt {
     query(info: { active?: boolean; lastFocusedWindow?: boolean; currentWindow?: boolean }): Promise<Tab[]>;
     create(info: { url: string; active?: boolean }): Promise<Tab>;
     sendMessage(tabId: number, message: unknown, options?: { frameId?: number }): Promise<unknown>;
+    /** The visible part of the active tab as a data URL (activeTab: after the user opened the popup). */
+    captureVisibleTab?(windowId?: number, options?: { format?: "png" | "jpeg" }): Promise<string>;
   };
   scripting?: {
     executeScript(injection: { target: { tabId: number; frameIds?: number[]; allFrames?: boolean }; files: string[] }): Promise<unknown[]>;

@@ -106,6 +106,10 @@ popup-fill-no-form = Auf dieser Seite wurde kein Anmeldefeld gefunden. Nichts wu
 popup-fill-refused = Nicht ausgefüllt: Diese Seite passt nicht sicher zum Eintrag oder ist unverschlüsselt (http).
 # $seconds – seconds until the clipboard is cleared.
 popup-copied-clears = Kopiert. Wird in { $seconds } Sekunden aus der Zwischenablage gelöscht.
+popup-totp-scan = Code von dieser Seite einrichten
+popup-totp-scan-none = Auf dem sichtbaren Teil der Seite wurde kein QR-Code für einen Einmalcode gefunden.
+popup-totp-scan-unsupported = Dieser Browser kann keine QR-Codes lesen. Füge den Einrichtungsschlüssel stattdessen im Tresor beim Eintrag ein.
+popup-totp-added = Einmalcode gespeichert. Gib den aktuellen Code auf der Seite ein, um die Einrichtung abzuschließen.
 popup-open-item = Im Tresor öffnen
 popup-edit-item = Bearbeiten
 popup-hint-open = Öffnen

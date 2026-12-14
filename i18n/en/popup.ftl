@@ -107,6 +107,10 @@ popup-fill-refused = Not filled: this page does not safely match the item, or it
 popup-copied-uncleared = Copied. Clearing the clipboard is turned off in the settings.
 # $seconds – seconds until the clipboard is cleared.
 popup-copied-clears = Copied. Cleared from the clipboard in { $seconds } seconds.
+popup-totp-scan = Set up code from this page
+popup-totp-scan-none = No QR code for a one-time code was found on the visible part of the page.
+popup-totp-scan-unsupported = This browser cannot read QR codes. Paste the setup key into the item in the vault instead.
+popup-totp-added = One-time code saved. Enter the current code on the page to finish the setup.
 popup-open-item = Open in vault
 popup-edit-item = Edit
 popup-hint-open = Open
