@@ -327,7 +327,11 @@ Extension Shortcuts).
 
 Du öffnest sie im Popup-Menü (**Tresor öffnen**) oder auf der
 Einrichtungsseite (**Tresor öffnen**). Sie läuft auch in der Seitenleiste von
-Chromium bzw. Firefox.
+Chromium bzw. Firefox. In Firefox öffnest du die Seitenleiste auch über
+**Ansicht > Sidebar > PassReach**; ein Tastenkürzel dafür legst du unter
+`about:addons` > Zahnrad-Menü > **Tastenkombinationen für Erweiterungen
+verwalten** fest („Open the PassReach sidebar“). Das Symbol der Seitenleiste
+zeigt wie der Knopf in der Symbolleiste, ob der Tresor gesperrt ist.
 
 - **Ansichten** links: Alle, Favoriten, Codes, Karten, Notizen, Papierkorb.
 - **Sortieren nach**: Name, Zuletzt benutzt, Zuletzt geändert.

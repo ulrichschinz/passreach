@@ -309,7 +309,7 @@ async function launchFirefox(o: LaunchOptions): Promise<ExtDriver> {
         const state = await m
           .run<{ origin: number; ready: string }>("const done = arguments[arguments.length - 1]; done({ origin: performance.timeOrigin, ready: document.readyState });")
           .catch(() => undefined);
-        if (state !== undefined && state.origin !== before && state.ready === "complete") return;
+        if (state !== undefined && state !== null && state.origin !== before && state.ready === "complete") return;
         if (Date.now() > until) throw new Error(`could not open ${target}`);
       }
     },

@@ -23,7 +23,7 @@ const capture = async (d: Parameters<typeof send>[0], username: string, password
 const offer = async (d: Parameters<typeof send>[0]): Promise<Offer | undefined> => {
   const r = (await send(d, "popup.open", {})) as { ok: boolean; value: { save?: Offer } };
   expect(r.ok).toBe(true);
-  return r.value.save;
+  return r.value.save ?? undefined; // Firefox hands back null for an absent field
 };
 
 test("save, edit the username, update, already saved", async ({ driver: d }) => {

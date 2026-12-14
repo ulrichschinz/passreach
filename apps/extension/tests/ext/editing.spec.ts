@@ -40,7 +40,7 @@ test("create, change match mode, trash, restore, delete for good", async ({ driv
   expect(await send(d, "vault.trash", { id })).toEqual({ ok: true, value: null });
   expect(((await send(d, "vault.get", { id })) as { value: Detail }).value.item.summary.trashedAt).toBeDefined();
   expect(await send(d, "vault.restore", { id })).toEqual({ ok: true, value: null });
-  expect(((await send(d, "vault.get", { id })) as { value: Detail }).value.item.summary.trashedAt).toBeUndefined();
+  expect(((await send(d, "vault.get", { id })) as { value: Detail }).value.item.summary.trashedAt ?? undefined).toBeUndefined();
   expect(await send(d, "vault.trash", { id })).toEqual({ ok: true, value: null });
   expect(await send(d, "vault.deleteForever", { id })).toEqual({ ok: true, value: null });
   expect(((await send(d, "vault.get", { id })) as { ok: boolean }).ok).toBe(false);

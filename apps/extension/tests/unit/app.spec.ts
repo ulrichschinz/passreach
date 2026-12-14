@@ -136,6 +136,14 @@ test.describe("manifests", () => {
     expect(firefox["browser_specific_settings"]).toMatchObject({ gecko: { id: "passreach@passreach" } });
   });
 
+  test("E-11: Firefox keeps every shortcut and adds one for the sidebar", () => {
+    const ff = firefox["commands"] as Record<string, unknown>;
+    expect(Object.keys(ff)).toEqual(expect.arrayContaining(Object.keys(chromium["commands"] as Record<string, unknown>)));
+    expect(ff["_execute_sidebar_action"]).toBeDefined();
+    expect(chromium["commands"]).not.toHaveProperty("_execute_sidebar_action");
+    expect(firefox["sidebar_action"]).toMatchObject({ default_icon: { 16: "icons/locked-16.png" } });
+  });
+
   test("the CSP allows the package itself and WASM, nothing remote", () => {
     for (const m of [chromium, firefox]) expect(m["content_security_policy"]).toEqual({ extension_pages: CSP });
     expect(CSP).toContain("script-src 'self' 'wasm-unsafe-eval'");

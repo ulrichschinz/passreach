@@ -291,6 +291,10 @@ Firefox under `about:addons` → gear menu → **Manage Extension Shortcuts**.
 
 Open it from the popup menu (**Open vault**) or from the setup page
 (**Open vault**). It also runs in the Chromium side panel / Firefox sidebar.
+In Firefox you can also open the sidebar from **View > Sidebar > PassReach**,
+and assign a shortcut to it under `about:addons` > gear menu > **Manage
+Extension Shortcuts** ("Open the PassReach sidebar"). The sidebar icon shows
+the lock state like the toolbar button.
 
 - **Views** on the left: All, Favorites, Codes, Cards, Notes, Trash.
 - **Sort by**: Name, Last used, Last modified.
