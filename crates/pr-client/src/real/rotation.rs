@@ -346,6 +346,11 @@ impl RealClient {
         if let Some(storage) = &self.storage {
             storage.put_rekey_pending(None).await?;
         }
+        // Old epoch keys are deleted after `rotation_end` (§8.1 step 3):
+        // from the account vault's `vault-keys` item and from the keyrings.
+        self.drop_old_epoch_keys()?;
+        self.persist_outbox(false).await?;
+        self.push_vault(false).await?;
         Ok(RotationProgress {
             done: progress.total,
             total: progress.total,
@@ -579,5 +584,45 @@ impl RealClient {
             return Err(no_grant());
         }
         Ok((rp.epoch, urk, ask, true))
+    }
+
+    /// Removes every vault key below the chain's epoch: the personal vault
+    /// keys from the `vault-keys` item (a new revision under the new epoch)
+    /// and both keyrings. Called only after `rotation_end`, when no item is
+    /// sealed under an old epoch any more.
+    fn drop_old_epoch_keys(&self) -> ClientResult<()> {
+        self.with_vaults(|v, a| {
+            let epoch = a.chain.epoch();
+            let personal_id = a.personal_vault_id;
+            let found = v.account.visible().find_map(|(id, body)| {
+                if body.item_type != "vault-keys" {
+                    return None;
+                }
+                let vk = VaultKeysBody::decode(&body.encode().ok()?).ok()?;
+                (vk.vault_id == personal_id).then_some((*id, vk))
+            });
+            if let Some((id, mut vkb)) = found {
+                // Only if the new epoch's key is there: never leave the
+                // vault without a key.
+                if vkb.keys.contains_key(&u64::from(epoch))
+                    && vkb.keys.keys().any(|e| *e < u64::from(epoch))
+                {
+                    vkb.keys.retain(|e, _| *e >= u64::from(epoch));
+                    vkb.modified_at = now_secs();
+                    let body =
+                        ItemBody::decode(&vkb.encode().map_err(internal)?).map_err(internal)?;
+                    v.account.edit(&id, body).map_err(internal)?;
+                }
+            }
+            for ring in [&mut v.account_keys, &mut v.personal_keys] {
+                if ring.key(epoch).is_some() {
+                    let old: Vec<u32> = ring.epochs().filter(|e| *e < epoch).collect();
+                    for e in old {
+                        ring.remove(e);
+                    }
+                }
+            }
+            Ok(())
+        })
     }
 }
