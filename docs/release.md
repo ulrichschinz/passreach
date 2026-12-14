@@ -107,6 +107,26 @@ machines are the goal of SEC-04 and are not yet verified.
 given in `PR_REMOTE_SH` that runs a command in a copy of the checkout on a
 Linux x86_64 machine.
 
+### Install script and Homebrew draft
+
+`tools/release/install.sh` (`just install`) installs an archive (only with a
+matching `.sha256` next to it) or a source build into `~/.local` and can set
+up a launchd/systemd user service; handbook chapter 2 documents it for users.
+
+```sh
+just release-homebrew                                   # dist/homebrew/passreach.rb, file:// URLs (local try)
+just release-homebrew --base-url https://<host>/<version>/ --out packaging/homebrew/passreach.rb
+```
+
+`tools/release/homebrew.mjs` writes one `on_macos`/`on_linux` block per
+archive found in `dist/`, re-computes each SHA-256 and stops on a mismatch.
+The formula installs programs, man page and completions, creates the seed
+key once in `etc/passreach/seed-key` (0600, `File::EXCL`) and runs
+`passreachd` as a `brew services` service on loopback. `packaging/homebrew/`
+holds the current draft with a placeholder host; publishing means copying it
+into a tap after the archives are uploaded, and is not done yet. `brew
+install` of the draft and `brew audit` were not run.
+
 ## 5. Signing (manual, offline)
 
 Until SEC-05 (SLH-DSA root, signed manifest, `passreach verify-release`)

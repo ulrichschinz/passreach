@@ -21,7 +21,8 @@ handbook links to them where they hold more detail.
 1. [Introduction](01-introduction.md): what PassReach is, the threat model
    in plain words, what the alpha can and cannot do
 2. [Installation](02-installation.md): building from source on macOS and
-   Linux, the server, the CLI, and the extension in Chrome/Chromium and Firefox
+   Linux, the install script (with a user service), the Homebrew draft, the
+   server, the CLI, and the extension in Chrome/Chromium and Firefox
 3. [Running the server](03-server.md): `passreachd` options, data directory,
    invitations, ports, running as a service, backups, upgrades, rate limits
 4. [Your first account](04-first-account.md): invitation, `passreach init`,

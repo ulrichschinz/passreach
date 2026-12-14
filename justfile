@@ -442,7 +442,17 @@ release-native-linux:
 release-sums:
     cd dist && find . -maxdepth 2 -type f \( -name '*.tar.gz' -o -name '*.zip' \) | LC_ALL=C sort | sed 's|^\./||' | xargs shasum -a 256 > SHA256SUMS && cat SHA256SUMS
 
-# Tests of the release tools (version mapping, reproducible zip/tar, notes).
+# Arguments go to the generator, for example --base-url https://<host>/<version>/ --out FILE.
+# Homebrew formula draft (never published) for the archives in dist/ into dist/homebrew/passreach.rb.
+release-homebrew *args:
+    node tools/release/homebrew.mjs {{ args }}
+
+# Arguments go to tools/release/install.sh: --prefix DIR, --service, --uninstall, --dry-run.
+# Install passreach, passreachd and passreach-admin for this user into ~/.local (dist/ archive, else from source).
+install *args:
+    tools/release/install.sh {{ args }}
+
+# Tests of the release tools (version mapping, reproducible zip/tar, notes, installer).
 release-test:
     node --test tools/release/
 
