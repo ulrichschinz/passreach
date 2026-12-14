@@ -236,7 +236,8 @@ struct Shared {
     domain: Mutex<Domain>,
     control: Mutex<Control>,
     limiter: Mutex<Limiter>,
-    subscribers: Mutex<Vec<(Id, mpsc::UnboundedSender<Event>)>>,
+    /// Event stream subscribers: account, device, sender.
+    subscribers: Mutex<Vec<(Id, Id, mpsc::UnboundedSender<Event>)>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -255,7 +256,7 @@ impl Shared {
             return;
         }
         let mut subs = lock(&self.subscribers);
-        subs.retain(|(account, tx)| {
+        subs.retain(|(account, _, tx)| {
             for e in &events {
                 if e.account() == *account && tx.send(e.clone()).is_err() {
                     return false;
@@ -1901,9 +1902,21 @@ async fn blob_get(
 async fn events(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
     try_resp!(query(&ri, &[]));
     let ctx = app.ctx(&ri);
-    let (account, _) = try_resp!(lock(&app.domain).events_auth(ri.auth.as_deref(), &ctx));
+    let (account, device) = try_resp!(lock(&app.domain).events_auth(ri.auth.as_deref(), &ctx));
     let (tx, rx) = mpsc::unbounded_channel();
-    lock(&app.subscribers).push((account, tx));
+    {
+        let mut subs = lock(&app.subscribers);
+        subs.retain(|(_, _, t)| !t.is_closed());
+        // `08` §8: at most five event streams per device.
+        if subs.iter().filter(|(_, d, _)| *d == device).count() >= MAX_STREAMS_PER_DEVICE {
+            drop(subs);
+            return error_response(&ApiError::new(
+                "RateLimited",
+                "too many event streams for this device",
+            ));
+        }
+        subs.push((account, device, tx));
+    }
     let period = lock(&app.control).ping_interval;
     let ping = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
     let body = SseBody {
@@ -1922,6 +1935,9 @@ async fn events(State(app): State<App>, axum::Extension(ri): Ri) -> Response {
     );
     r
 }
+
+/// Open event streams one device may hold (`08` §8, S-07).
+pub const MAX_STREAMS_PER_DEVICE: usize = 5;
 
 /// Formats one event as an SSE message (api.md §2.9).
 pub fn sse_message(e: &Event) -> String {

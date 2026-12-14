@@ -985,3 +985,55 @@ async fn conflicting_edits_are_counted() {
     assert_eq!(st.conflicts, r.new_conflicts, "{st:?}");
     assert_eq!(st.status.conflicts, r.new_conflicts, "{st:?}");
 }
+
+/// Live sync (S-07): A follows the event stream; a change B pushes reaches
+/// A through a hint and a verified sync within a second.
+#[tokio::test(flavor = "multi_thread")]
+async fn live_sync_follows_the_event_stream() {
+    let mut cfg = Config::default();
+    cfg.listen = "127.0.0.1:0".parse().unwrap();
+    cfg.signer = Some(RealSigner::new());
+    let mock = MockServer::start(cfg).await.unwrap();
+    let token = mock.add_invite(None);
+    let link = invite_link(&mock.base_url(), &mock.server_id(), &token);
+    let http = Arc::new(HyperHttp::new());
+    let a = RealClient::new(http.clone());
+    let kit = a
+        .onboarding()
+        .create_account(&link, SecretString::from(PW), device("laptop"))
+        .await
+        .expect("create account");
+    a.sync().now().await.expect("sync A");
+    let b = RealClient::new(http.clone());
+    b.onboarding()
+        .login_with_emergency_kit(kit.link.clone(), SecretString::from(PW), device("desktop"))
+        .await
+        .expect("kit login");
+    b.sync().now().await.expect("sync B");
+    a.sync().now().await.expect("sync A again");
+
+    let pushed_at = std::sync::Mutex::new(None);
+    let (watched, ()) = tokio::join!(
+        tokio::time::timeout(std::time::Duration::from_secs(10), a.watch_once()),
+        async {
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            b.vault()
+                .create(login("Live", "bob", "s3cret-live"))
+                .await
+                .unwrap();
+            b.sync().now().await.expect("sync B push");
+            *pushed_at.lock().unwrap() = Some(std::time::Instant::now());
+        }
+    );
+    let report = watched.expect("a hint within 10 s").expect("watch");
+    let report = report.expect("a hint, not a closed stream");
+    assert!(report.pulled >= 1, "{report:?}");
+    let pushed = pushed_at.lock().unwrap().expect("B pushed");
+    assert!(pushed.elapsed() < std::time::Duration::from_secs(1));
+    let names = names(&a).await;
+    assert!(names.iter().any(|n| n == "Live"), "{names:?}");
+
+    // Locked: no watching.
+    a.lock().await.unwrap();
+    assert_eq!(a.watch_once().await, Err(pr_client::ClientError::Locked));
+}

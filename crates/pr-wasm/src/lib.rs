@@ -165,6 +165,10 @@ pub struct WasmClient {
     /// The isolated password KDF host (slots' `kdf`), for export/import
     /// passwords; `None` without platform slots.
     kdf_host: Option<std::sync::Arc<dyn pr_client::platform::Platform>>,
+    /// The real client again, for live sync (`watchOnce`, S-07); `None`
+    /// for the fake.
+    #[cfg(all(feature = "real", target_arch = "wasm32"))]
+    live: Option<Rc<pr_client::real::RealClient>>,
     #[cfg(feature = "fake")]
     fake: Rc<FakeClient>,
 }
@@ -199,6 +203,8 @@ impl WasmClient {
         Ok(WasmClient {
             inner,
             kdf_host: None,
+            #[cfg(all(feature = "real", target_arch = "wasm32"))]
+            live: None,
             fake,
         })
     }
@@ -274,10 +280,12 @@ impl WasmClient {
     #[wasm_bindgen(js_name = real)]
     pub fn real() -> WasmClient {
         let http: std::sync::Arc<dyn pr_sync::Http> = std::sync::Arc::new(fetch::FetchHttp);
-        let inner: Rc<dyn Client> = Rc::new(pr_client::real::RealClient::new(http));
+        let live = Rc::new(pr_client::real::RealClient::new(http));
+        let inner: Rc<dyn Client> = live.clone();
         WasmClient {
             inner,
             kdf_host: None,
+            live: Some(live),
             // With both features the fake switches act on an unused fake.
             #[cfg(feature = "fake")]
             fake: Rc::new(FakeClient::without_account(FakeClient::DEFAULT_SEED)),
@@ -312,10 +320,12 @@ impl WasmClient {
             .load()
             .await
             .map_err(|e| JsValue::from_str(&format!("load: {e:?}")))?;
-        let inner: Rc<dyn Client> = Rc::new(client);
+        let live = Rc::new(client);
+        let inner: Rc<dyn Client> = live.clone();
         Ok(WasmClient {
             inner,
             kdf_host: Some(kdf_host),
+            live: Some(live),
             #[cfg(feature = "fake")]
             fake: Rc::new(FakeClient::without_account(FakeClient::DEFAULT_SEED)),
         })
@@ -427,6 +437,41 @@ impl WasmEvents {
             .ok()
             .and_then(|mut s| s.as_mut().and_then(|s| s.try_next()));
         to_js(&event)
+    }
+}
+
+/// Live sync (S-07), in every build so the extension's types have it.
+#[wasm_bindgen]
+impl WasmClient {
+    /// Whether this client can follow the server's event stream
+    /// (`watchOnce`).
+    #[wasm_bindgen(js_name = liveSync)]
+    pub fn live_sync(&self) -> bool {
+        #[cfg(all(feature = "real", target_arch = "wasm32"))]
+        return self.live.is_some();
+        #[cfg(not(all(feature = "real", target_arch = "wasm32")))]
+        false
+    }
+
+    /// One round of live sync (S-07): waits for a change hint on the
+    /// server's event stream, then syncs. Resolves to the `SyncReport` of
+    /// that sync, or `undefined` when the stream ended without a hint.
+    /// Rejects like `syncNow` (and with `locked` while locked); the caller
+    /// loops with backoff.
+    #[wasm_bindgen(js_name = watchOnce, unchecked_return_type = "Promise<SyncReport | undefined>")]
+    pub fn watch_once(&self) -> Promise {
+        #[cfg(all(feature = "real", target_arch = "wasm32"))]
+        let live = self.live.clone();
+        future_to_promise(async move {
+            #[cfg(all(feature = "real", target_arch = "wasm32"))]
+            if let Some(live) = live {
+                let out = live.watch_once().await.map_err(|e| error_to_js(&e))?;
+                return to_js(&out);
+            }
+            Err(error_to_js(&ClientError::InvalidState {
+                reason: "live sync needs the real client".into(),
+            }))
+        })
     }
 }
 

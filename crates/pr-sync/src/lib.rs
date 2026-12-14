@@ -93,7 +93,76 @@ pub struct HttpResp {
 pub trait Http: MaybeSendSync {
     /// Sends one request.
     fn send(&self, req: HttpReq) -> SyncFuture<'_, Result<HttpResp, SyncError>>;
+
+    /// Opens a streaming `GET` (the event stream, S-07). The default
+    /// refuses: a platform without streaming falls back to manual sync.
+    fn stream(&self, req: HttpReq) -> SyncFuture<'_, Result<HttpStream, SyncError>> {
+        let _ = req;
+        Box::pin(async { Err(SyncError::Transport("streaming unsupported".into())) })
+    }
 }
+
+/// The body chunks of a streaming response.
+pub trait ByteStream: MaybeSend {
+    /// The next chunk; `None` when the connection closed.
+    fn next(&mut self) -> SyncFuture<'_, Option<Result<Vec<u8>, SyncError>>>;
+}
+
+/// `Send` except on wasm32.
+#[cfg(not(target_arch = "wasm32"))]
+pub trait MaybeSend: Send {}
+#[cfg(not(target_arch = "wasm32"))]
+impl<T: ?Sized + Send> MaybeSend for T {}
+/// `Send` except on wasm32.
+#[cfg(target_arch = "wasm32")]
+pub trait MaybeSend {}
+#[cfg(target_arch = "wasm32")]
+impl<T: ?Sized> MaybeSend for T {}
+
+/// A streaming response: status, signature header and the body chunks.
+pub struct HttpStream {
+    /// Status.
+    pub status: u16,
+    /// The raw `PassReach-Server-Sig` header, if present.
+    pub server_sig: Option<String>,
+    /// Body.
+    pub body: Box<dyn ByteStream>,
+}
+
+/// A hint from the event stream (`spec/api.md` §2.9). Hints are never
+/// trusted: the client answers one with a normal, verified sync.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EventHint {
+    /// A vault got a commit.
+    Vault,
+    /// The account chain grew.
+    Chain,
+}
+
+/// Splits SSE text into complete messages and returns the hint of the
+/// first `vault` or `chain` message, consuming what it read. Pings,
+/// comments and unknown events are skipped.
+pub fn sse_take_hint(buf: &mut String) -> Option<EventHint> {
+    while let Some(end) = buf.find("\n\n") {
+        let msg: String = buf.drain(..end + 2).collect();
+        let mut event = "";
+        for line in msg.lines() {
+            if let Some(v) = line.strip_prefix("event:") {
+                event = v.trim();
+            }
+        }
+        match event {
+            "vault" => return Some(EventHint::Vault),
+            "chain" => return Some(EventHint::Chain),
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Longest SSE text kept without a complete message (fail closed against
+/// a stream that never ends a message).
+const SSE_MAX_PENDING: usize = 64 * 1024;
 
 /// Errors of the sync engine. Details never contain secrets.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -403,6 +472,57 @@ impl Api {
                 code,
             })
         }
+    }
+
+    /// Waits on `GET /v1/events` for the next change hint (S-07).
+    /// `Ok(None)`: the stream ended without a hint (reconnect). Errors:
+    /// `NoSession` without a token, `Api` for a non-200 answer (its
+    /// signed body is not needed: the caller only backs off or logs in
+    /// again), transport errors as usual.
+    pub async fn wait_change(&self) -> Result<Option<EventHint>, SyncError> {
+        let token = self
+            .token
+            .lock()
+            .ok()
+            .and_then(|t| *t)
+            .ok_or(SyncError::NoSession)?;
+        let mut nonce = [0u8; 16];
+        pr_crypto::random_bytes(&mut nonce).map_err(|_| SyncError::Transport("rng".into()))?;
+        let headers = vec![
+            ("passreach-nonce".to_owned(), b64url(&nonce)),
+            (
+                "authorization".to_owned(),
+                format!("PassReach {}", b64url(&token)),
+            ),
+            ("accept".to_owned(), "text/event-stream".to_owned()),
+        ];
+        let mut resp = self
+            .http
+            .stream(HttpReq {
+                method: "GET",
+                url: format!("{}/v1/events", self.base),
+                headers,
+                body: Vec::new(),
+            })
+            .await?;
+        if resp.status != 200 {
+            return Err(SyncError::Api {
+                status: resp.status,
+                code: format!("HTTP{}", resp.status),
+            });
+        }
+        let mut buf = String::new();
+        while let Some(chunk) = resp.body.next().await {
+            let chunk = chunk?;
+            buf.push_str(&String::from_utf8_lossy(&chunk));
+            if let Some(h) = sse_take_hint(&mut buf) {
+                return Ok(Some(h));
+            }
+            if buf.len() > SSE_MAX_PENDING {
+                return Err(SyncError::Decode("event stream message too long".into()));
+            }
+        }
+        Ok(None)
     }
 
     async fn call(
@@ -737,5 +857,23 @@ mod tests {
     #[test]
     fn hex_lowercase() {
         assert_eq!(hex(&[0x0a, 0xff]), "0aff");
+    }
+}
+
+#[cfg(test)]
+mod sse_tests {
+    use super::{EventHint, sse_take_hint};
+
+    #[test]
+    fn hints_are_taken_from_complete_messages_only() {
+        let mut buf = String::from(": hello\n\nevent: ping\ndata: \n\nevent: vau");
+        assert_eq!(sse_take_hint(&mut buf), None);
+        assert_eq!(buf, "event: vau");
+        buf.push_str("lt\ndata: a2\n\nevent: chain\ndata: a1\n\n");
+        assert_eq!(sse_take_hint(&mut buf), Some(EventHint::Vault));
+        assert_eq!(sse_take_hint(&mut buf), Some(EventHint::Chain));
+        assert!(buf.is_empty());
+        let mut unknown = String::from("event: other\ndata: x\n\n");
+        assert_eq!(sse_take_hint(&mut unknown), None);
     }
 }

@@ -98,8 +98,10 @@ const ready: Promise<{ route: Route; core: Core; hold: KeyHold }> = Core.start(a
   void resync();
   core.onNewClient = () => {
     void pump(core, hold);
+    void live(core);
   };
   void pump(core, hold);
+  void live(core);
   return { route: createRouter(handlers, self), core, hold };
 });
 
@@ -110,6 +112,35 @@ async function resync(): Promise<void> {
 }
 api.permissions?.onAdded?.addListener(() => void resync());
 api.permissions?.onRemoved?.addListener(() => void resync());
+
+/**
+ * Live sync (S-07): follows the server's event stream while unlocked and
+ * syncs on every change hint, so a change on another device shows up here
+ * at once. Errors (offline, locked, session gone) back off from 1 s to 60 s;
+ * ends when the client is replaced.
+ */
+async function live(core: Core): Promise<void> {
+  const generation = core.generation;
+  let delay = 1000;
+  while (generation === core.generation && core.client.liveSync()) {
+    if (core.client.status().lock !== "unlocked") {
+      await new Promise((r) => setTimeout(r, 2000));
+      continue;
+    }
+    try {
+      const report = await core.client.watchOnce();
+      delay = 1000;
+      if (generation !== core.generation) break;
+      if (report !== undefined) {
+        push({ kind: "status", status: core.client.status() });
+        if (report.pulled > 0 || report.newConflicts > 0) push({ kind: "items" });
+      }
+    } catch {
+      await new Promise((r) => setTimeout(r, delay));
+      delay = Math.min(delay * 2, 60_000);
+    }
+  }
+}
 
 /** Forwards the events of the current client to the open pages until the client is replaced. */
 async function pump(core: Core, hold: KeyHold): Promise<void> {
