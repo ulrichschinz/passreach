@@ -288,6 +288,15 @@ Chromium bzw. Firefox.
   Name, Adressen (**Adresse hinzufügen**), Felder (Benutzername, Passwort,
   **Feld hinzufügen** der Art Text, Geheim, Adresse, E-Mail oder Einmal-Code),
   Notizen, **Speichern** oder **Abbrechen**.
+- **Bearbeiten** öffnet dasselbe Formular für einen vorhandenen Eintrag.
+  Jede Adresse hat eine Wahl **Abgleich**: Gleicher Host (Standard), Gleiche
+  Domain, Genaue Adresse, Beginnt mit, Muster, Nie ausfüllen. Ein
+  Passwortfeld hat **Erzeugen** (20 zufällige Zeichen). Verborgene Felder
+  bleiben unverändert, wenn du sie leer lässt. Der **Verlauf** des Eintrags
+  listet frühere Versionen; **Wiederherstellen** holt eine zurück.
+- **In den Papierkorb** (nach einer Rückfrage) legt den Eintrag in den
+  **Papierkorb**. Dort hat er **Wiederherstellen** und **Endgültig löschen**;
+  Letzteres fragt vorher und lässt sich auf keinem Gerät rückgängig machen.
 
 Weitere Seiten der Tresor-Ansicht, erreichbar über ihr **Menü**:
 

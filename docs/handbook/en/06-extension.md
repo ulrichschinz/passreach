@@ -258,6 +258,14 @@ Open it from the popup menu (**Open vault**) or from the setup page
   name, addresses (**Add address**), fields (username, password, **Add
   field** of kind Text, Secret, Address, Email or One-time code), notes,
   **Save** or **Cancel**.
+- **Edit** opens the same form for an existing item. Each address has a
+  **Match** choice: Same host (default), Same domain, Exact address, Starts
+  with, Pattern, Never fill. A password field has **Generate** (20 random
+  characters). Hidden fields stay unchanged if you leave them empty. The
+  item's **History** lists earlier versions; **Restore** brings one back.
+- **Move to trash** (after a question) moves the item to **Trash**. In the
+  trash the item has **Restore** and **Delete for good**; the latter asks
+  first and cannot be undone on any device.
 
 Other pages of the vault view, reachable from its **Menu**:
 
