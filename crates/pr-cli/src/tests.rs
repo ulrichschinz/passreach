@@ -89,3 +89,27 @@ fn lock_and_unknown_command() {
     assert!(!fake.status().is_unlocked());
     assert!(run(&fake, "frobnicate").is_err());
 }
+
+#[test]
+fn import_bitwarden_plain() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    let dir = std::env::temp_dir().join(format!("pr-cli-bw-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("bw.json");
+    std::fs::write(
+        &file,
+        r#"{"encrypted":false,"folders":[{"id":"f","name":"Bank"}],"items":[
+          {"type":1,"name":"BW Login","folderId":"f","login":{"username":"bob","password":"pw1",
+           "uris":[{"uri":"https://bw.example","match":null}]}},
+          {"type":2,"name":"BW Note","notes":"hello"},
+          {"type":5,"name":"BW Key"}]}"#,
+    )
+    .unwrap();
+    let out = run(&fake, &format!("import --bitwarden {}", file.display())).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(out.contains("Imported 2 items."), "{out}");
+    assert!(out.contains("item type 5"), "{out}");
+    assert!(!out.contains("pw1"), "{out}");
+    let got = run(&fake, "get BW Login").unwrap();
+    assert!(got.contains("bob") && got.contains("Bank"), "{got}");
+}

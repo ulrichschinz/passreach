@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 const VALUED: &[&str] = &[
     "url",
     "username",
+    "bitwarden",
     "name",
     "notes",
     "tag",
