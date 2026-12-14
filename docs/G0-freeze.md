@@ -49,7 +49,7 @@ code and merged **before** the packages that depend on it.
 
 Every commit that touches a frozen path names its SCR in the commit message
 (`SCR-nn`), and that SCR file must exist. `just g0-freeze [base]`
-(default base `main`; CI job `g0-freeze` uses the pull request's target
+(default base `main`; it first runs its self-test; CI job `g0-freeze` uses the pull request's target
 branch) checks every commit in `base..HEAD` and refuses uncommitted changes
 to frozen paths. It is part of `just ci`.
 

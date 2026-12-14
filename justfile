@@ -126,7 +126,7 @@ lint-config:
 # SCR ("SCR-nn") in its message. `just g0-freeze-hashes` prints the hashes.
 g0-freeze base="main":
     tools/ci/check-g0-freeze-selftest.sh
-    tools/ci/check-g0-freeze.sh {{base}}
+    tools/ci/check-g0-freeze.sh {{ base }}
 
 g0-freeze-hashes:
     tools/ci/check-g0-freeze.sh --hashes
