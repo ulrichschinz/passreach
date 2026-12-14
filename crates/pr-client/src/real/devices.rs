@@ -4,10 +4,11 @@
 //! Revoking a device (`08` §7.3, `spec/protocol.md` §5.2 `device_revoke`,
 //! ADR 0126: master password only).
 //!
-//! This version does "revoke only" ([`WasUnlocked::No`]): it appends a
-//! signed `device_revoke` with the current vault heads. A revocation that
-//! needs a key rotation (`Yes`, `Unsure`) fails closed with `Unsupported`
-//! before anything changes, because the real client has no rotation yet.
+//! "Revoke only" ([`WasUnlocked::No`]) appends a signed `device_revoke`
+//! with the current vault heads. A revocation that needs a key rotation
+//! (`Yes`, `Unsure`) runs the rotation (R-02, `real/rotation.rs`) with the
+//! device left out of `remaining`: from `rotation_begin` on it counts as
+//! revoked (`spec/protocol.md` §5.3).
 
 use std::collections::BTreeMap;
 
@@ -50,6 +51,7 @@ impl RealClient {
         let AccessProof::Password(pw) = proof else {
             return Err(ClientError::invalid("proof", InvalidReason::NotAllowed));
         };
+        let password = pw.clone();
         let (salt, kdf) = self.with_account(|a| {
             pr_account::check_pw_envelope(&a.chain, &a.pw_envelope).map_err(internal)?;
             let kdf = pr_account::envelope_kdf(&a.pw_envelope).map_err(internal)?;
@@ -102,8 +104,21 @@ impl RealClient {
             ))
         })?;
         if was_unlocked != WasUnlocked::No {
-            return Err(ClientError::Unsupported {
-                feature: "Devices::revoke with key rotation".to_owned(),
+            drop((chain, device, heads));
+            self.rotate_impl(AccessProof::Password(password), vec![target])
+                .await?;
+            // Every password the revoked device could have read.
+            let change_passwords = self.with_vaults(|v, _| {
+                Ok(v.personal
+                    .visible()
+                    .filter(|(_, b)| b.item_type == "login")
+                    .map(|(id, b)| super::items::summary(id, b))
+                    .collect())
+            })?;
+            return Ok(RevokeOutcome {
+                rotation_started: true,
+                change_passwords,
+                offer_new_recovery_code: recovery,
             });
         }
         let api = self.ensure_session().await?;

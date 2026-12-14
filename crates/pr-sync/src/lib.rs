@@ -34,10 +34,10 @@ use pr_format::{
     AuthIdentityChallengeRequest, AuthIdentityRequest, AuthSigInput, BootstrapResponse,
     ChainAppendRequest, ChainAppendResponse, ChainListResponse, CommitPushRequest,
     CommitPushResponse, CommitsResponse, CreateAccountRequest, CreateAccountResponse,
-    DevicesResponse, EnvelopeUpdateRequest, ErrorBody, Hash32, HttpMethod, Id16,
+    DevicesResponse, EnvelopeUpdateRequest, ErrorBody, GrantsResponse, Hash32, HttpMethod, Id16,
     IdentityAuthSigInput, Key32, PairingConfirm, PairingCreateRequest, PairingHandover,
-    PairingHello, PairingStatusResponse, RecoveryUpdateRequest, Secret, ServerInfoResponse,
-    ServerResponseSigInput, Signature, SignedChainEntry, Wire,
+    PairingHello, PairingStatusResponse, RecoveryUpdateRequest, RekeyRequest, Secret,
+    ServerInfoResponse, ServerResponseSigInput, Signature, SignedChainEntry, Wire,
 };
 use pr_vault::{AuthorTable, Keyring, PullReport, Replica};
 
@@ -741,6 +741,22 @@ impl Api {
                 .await?,
         )?;
         Ok(r.seq)
+    }
+
+    /// `PUT /v1/account/rekey` (R-02, `spec/protocol.md` §8.1 step 1): the
+    /// atomic rotation step. The server answers an identical replay with
+    /// `200 {}` and anything else with `ChainConflict` (ADR 0121).
+    pub async fn rekey(&self, req: &RekeyRequest) -> Result<(), SyncError> {
+        self.call_auth("PUT", "/v1/account/rekey", Some(encode(req)?))
+            .await?;
+        Ok(())
+    }
+
+    /// `GET /v1/account/grants` (R-02, `spec/protocol.md` §8.2): this
+    /// device's rotation grant of the latest epoch, if any. Unauthenticated
+    /// content: the caller checks it with `pr_account::accept_rekey_grant`.
+    pub async fn grants(&self) -> Result<GrantsResponse, SyncError> {
+        decode(&self.call_auth("GET", "/v1/account/grants", None).await?)
     }
 
     /// `PUT /v1/account/recovery` (R-01): set or replace the recovery

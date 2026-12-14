@@ -43,6 +43,7 @@ mod pairing;
 mod passkeys;
 mod persist;
 mod recovery;
+mod rotation;
 mod stubs;
 
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -806,7 +807,7 @@ impl RealClient {
                     (&v.account, &v.account_keys)
                 };
                 let built = r
-                    .prepare_commit(&author, k, EPOCH, now_secs())
+                    .prepare_commit(&author, k, k.current_epoch().unwrap_or(EPOCH), now_secs())
                     .map_err(internal)?;
                 Ok(built.map(|b| (b, *r.state().vault_id(), a.api.clone())))
             })?;
@@ -868,7 +869,7 @@ impl RealClient {
                 (&v.account, &v.account_keys)
             };
             let built = r
-                .prepare_all(&author, k, EPOCH, now_secs())
+                .prepare_all(&author, k, k.current_epoch().unwrap_or(EPOCH), now_secs())
                 .map_err(internal)?;
             let pages = built.iter().map(page_of).collect::<ClientResult<_>>()?;
             Ok((*r.state().vault_id(), pages))
@@ -996,7 +997,7 @@ impl RealClient {
             a.personal_vault_id = personal_id;
             a.vaults = Some(Vaults {
                 account: Replica::account_vault(a.device_id, *chain.account_vault_id()),
-                account_keys: keyring(EPOCH, &vk),
+                account_keys: keyring(chain.epoch(), &vk),
                 personal: Replica::new(a.device_id, personal_id),
                 personal_keys: Keyring::new(),
                 urk,
@@ -1499,6 +1500,9 @@ impl RealClient {
             // The pinned chain head only moves forward (rollback check at load).
             storage.save_meta(&saved).await?;
         }
+        // Another device rotated the keys: take the new epoch over first
+        // (R-02, `spec/protocol.md` §8.2).
+        self.adopt_rotation().await?;
         let (mut pulled, mut new_conflicts) = self.pull_vault(false).await?;
         let pid = self.with_account(|a| Ok(a.personal_vault_id))?;
         self.with_vaults(|v, _| Self::load_personal_keys(v, &pid))?;
