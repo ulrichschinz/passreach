@@ -197,8 +197,15 @@ If nothing was filled, the popup says "No login field found on this page.
 Nothing was filled." or "Not filled: this page does not safely match the
 item, or it is not encrypted (http)."
 
-Saving a login you type into a page, updating a changed password, "Fill and
-remember for this site", and filling one-time codes are planned.
+**One-time codes.** If the item has a one-time code, filling it on the code
+step after the login (the page that asks for the 6 digits) puts the current
+code into the code field: one field marked as a one-time code, a field named
+like one ("code", "otp", "2FA", "TAN"), or a row of single-digit boxes. A page
+that still shows a password field gets no code. You can always copy the code
+instead (Alt+C).
+
+Saving a login you type into a page, updating a changed password, and "Fill
+and remember for this site" are planned.
 
 ## Keyboard shortcuts
 

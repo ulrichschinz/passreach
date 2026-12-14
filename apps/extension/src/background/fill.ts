@@ -109,7 +109,18 @@ export async function fillItem(core: Core, api: WebExt, id: string, confirm: Fil
     // browser protects: nothing filled.
     return result("noForm");
   }
-  const command: FillCommand = { v: PROTOCOL_VERSION, kind: "fill.do", origin: tab.origin, username, password };
+  // An item with a TOTP also carries its current code: on the code step
+  // after the login (no password field, a one-time-code field) the same
+  // fill puts the code there. Computed only now, after the checks above.
+  let otp: string | undefined;
+  if (item.fields.some((f) => f.kind === "totp")) {
+    try {
+      otp = (await core.client.totpCode(id)).code;
+    } catch {
+      otp = undefined;
+    }
+  }
+  const command: FillCommand = { v: PROTOCOL_VERSION, kind: "fill.do", origin: tab.origin, username, password, ...(otp === undefined ? {} : { otp }) };
   let reply: unknown;
   try {
     reply = await api.tabs.sendMessage(tab.tabId, command, { frameId: 0 });
@@ -117,10 +128,10 @@ export async function fillItem(core: Core, api: WebExt, id: string, confirm: Fil
     return result("noForm");
   }
   const r = reply as Partial<FillReport> | undefined;
-  const report: FillReport = { username: r?.username === true, password: r?.password === true };
+  const report: FillReport = { username: r?.username === true, password: r?.password === true, ...(r?.otp === true ? { otp: true } : {}) };
   // The form would post to another origin: refused (ADR 0692).
   if (Array.isArray(r?.blocked) && r.blocked.length > 0) return result("needsConfirm");
-  return result(report.username || report.password ? "filled" : "noForm", report);
+  return result(report.username || report.password || report.otp === true ? "filled" : "noForm", report);
 }
 
 /** The keyboard command: fills the page's first Match (most recently used first). */

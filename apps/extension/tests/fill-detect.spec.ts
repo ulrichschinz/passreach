@@ -20,7 +20,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const sites = resolve(here, "../../../tests/sites/hosts");
 const source = readFileSync(resolve(here, "../src/fill/detect.ts"), "utf8");
 const js = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
-const bundle = `(() => { ${js.replace(/^export /gm, "")}\n window.__prFill = { detect, fillDocument }; })();`;
+const bundle = `(() => { ${js.replace(/^export /gm, "")}\n window.__prFill = { detect, fillDocument, detectOtp, fillOtp }; })();`;
 
 interface Field { id: string; css: string; frame?: string; shadow?: unknown; visible: boolean; classification: string }
 interface FillCase { item: string; level: string; outcome: string; frame?: string; carried?: boolean; values?: Record<string, string>; confirmation?: unknown }
@@ -188,4 +188,58 @@ test("same-origin form action and formaction still fill", async ({ page }) => {
   const report = await page.evaluate(() => (window as unknown as { __prFill: { fillDocument: (d: Document, u: string, p: string) => { password: boolean; blocked?: string[] } } }).__prFill.fillDocument(document, "U", "P"));
   expect(report.password).toBe(true);
   expect(report.blocked).toBeUndefined();
+});
+
+// F (TOTP fill): the code step after a login. Pages whose fields are
+// classified totp / totp-digit get the code; login pages get nothing.
+function otpPages(): { id: string; file: string; fields: Field[] }[] {
+  const out: { id: string; file: string; fields: Field[] }[] = [];
+  for (const host of readdirSync(sites)) {
+    for (const name of readdirSync(join(sites, host))) {
+      if (!name.endsWith(".json")) continue;
+      const e = JSON.parse(readFileSync(join(sites, host, name), "utf8")) as Expectation & { attack?: unknown };
+      if (e.render !== "static" || e.fields === undefined || e.attack !== undefined) continue;
+      const fields = e.fields.filter((f) => (f.frame ?? "top") === "top" && f.shadow === undefined);
+      if (!fields.some((f) => f.classification.startsWith("totp") && f.visible)) continue;
+      out.push({ id: e.id, file: join(sites, host, e.served.path.replace(/^\//, "")), fields });
+    }
+  }
+  return out.sort((a, b) => a.id.localeCompare(b.id));
+}
+
+const otp = otpPages();
+
+test("at least 2 T-03 OTP step pages exist", () => {
+  expect(otp.length).toBeGreaterThanOrEqual(2);
+});
+
+for (const c of otp) {
+  test(`fills the one-time code on ${c.id}`, async ({ page }) => {
+    await page.goto(pathToFileURL(c.file).href);
+    await page.addScriptTag({ content: bundle });
+    const ok = await page.evaluate(() => (window as unknown as { __prFill: { fillOtp: (d: Document, code: string) => boolean } }).__prFill.fillOtp(document, "492039"));
+    expect(ok).toBe(true);
+    const digits = c.fields.filter((f) => f.classification === "totp-digit");
+    if (digits.length > 0) {
+      const got = await Promise.all(digits.map((f) => page.locator(f.css).first().inputValue()));
+      expect(got.join("")).toBe("492039");
+    } else {
+      const f = c.fields.find((x) => x.classification === "totp");
+      expect(f).toBeDefined();
+      expect(await page.locator(f?.css ?? "").first().inputValue()).toBe("492039");
+    }
+    for (const f of c.fields) {
+      // Hidden fields are the page's own (a script joins the digit boxes).
+      if (f.classification.startsWith("totp") || !f.visible) continue;
+      const v = await page.locator(f.css).first().inputValue().catch(() => "");
+      expect(v, `${f.id} must stay untouched`).not.toContain("492039");
+    }
+  });
+}
+
+test("a login page has no one-time-code field", async ({ page }) => {
+  await page.setContent(`<form><input type="email" autocomplete="username"><input type="password"><input autocomplete="one-time-code"></form>`);
+  await page.addScriptTag({ content: bundle });
+  const n = await page.evaluate(() => (window as unknown as { __prFill: { detectOtp: (d: Document) => unknown[] } }).__prFill.detectOtp(document).length);
+  expect(n).toBe(0);
 });

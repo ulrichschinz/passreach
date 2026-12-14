@@ -344,3 +344,56 @@ function guardType(password: HTMLInputElement, username: HTMLInputElement | unde
   }, 10_000);
   check();
 }
+
+// --- One-time-code fields (TOTP step after a login) ---
+
+const OTP_HINT = /one-time|otp|totp|2fa|mfa|two-factor|verification|verif|auth(entication)?[-_ ]?code|security[-_ ]?code|sicherheitscode|bestätigungscode|einmal|token|pin\b|code\b/i;
+const OTP_EXCLUDE = /zip|postal|plz|phone|telefon|search|suche|coupon|gutschein|promo|captcha|card|karte|cvc|cvv/i;
+
+function otpText(el: HTMLInputElement): string {
+  const label = el.labels !== null ? Array.from(el.labels).map((l) => l.textContent).join(" ") : "";
+  return [el.name, el.id, el.placeholder, el.getAttribute("aria-label") ?? "", label].join(" ");
+}
+
+/**
+ * The visible input(s) for a one-time code: either one field (autocomplete
+ * one-time-code, or a name/label hint with a code-like type) or a row of
+ * single-digit boxes (maxlength 1, 4 to 8 of them in one form). Empty when
+ * the page shows no such field or when it also shows a password field (a
+ * login step, not a code step).
+ */
+export function detectOtp(doc: Document): HTMLInputElement[] {
+  const inputs = Array.from(doc.querySelectorAll<HTMLInputElement>("input")).filter(usable);
+  if (inputs.some((i) => i.type === "password")) return [];
+  const codeType = (i: HTMLInputElement): boolean => ["text", "tel", "number", ""].includes(i.type);
+  const candidates = inputs.filter(codeType);
+  // Digit boxes: consecutive maxlength=1 numeric inputs in the same form/parent.
+  const digits = candidates.filter((i) => i.maxLength === 1);
+  if (digits.length >= 4 && digits.length <= 8) {
+    const root = digits[0]?.form ?? digits[0]?.closest("fieldset, div, section");
+    if (root !== null && root !== undefined && digits.every((d) => root.contains(d))) return digits;
+  }
+  const marked = candidates.find((i) => (i.getAttribute("autocomplete") ?? "").toLowerCase().split(/\s+/).includes("one-time-code"));
+  if (marked !== undefined) return [marked];
+  const hinted = candidates.find((i) => {
+    const t = otpText(i);
+    return OTP_HINT.test(t) && !OTP_EXCLUDE.test(t) && (i.maxLength <= 0 || (i.maxLength >= 4 && i.maxLength <= 10));
+  });
+  return hinted !== undefined ? [hinted] : [];
+}
+
+/** Fills a code into the detected one-time-code field(s). False when the page has none. */
+export function fillOtp(doc: Document, code: string): boolean {
+  if (!/^[0-9A-Za-z]{4,10}$/.test(code)) return false;
+  const fields = detectOtp(doc);
+  if (fields.length === 0) return false;
+  if (fields.length === 1) {
+    const f = fields[0];
+    if (f === undefined) return false;
+    setValue(f, code);
+    return true;
+  }
+  if (fields.length !== code.length) return false;
+  fields.forEach((f, i) => { setValue(f, code.charAt(i)); });
+  return true;
+}

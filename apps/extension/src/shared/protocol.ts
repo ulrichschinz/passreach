@@ -170,12 +170,16 @@ export interface FillCommand {
   origin: string;
   username: string | undefined;
   password: string | undefined;
+  /** The item's current one-time code (TOTP), filled into a one-time-code field when the page shows one. */
+  otp?: string;
 }
 
 /** Content script → background, the answer to a FillCommand. */
 export interface FillReport {
   username: boolean;
   password: boolean;
+  /** Whether a one-time code was filled (only when the command carried one). */
+  otp?: boolean;
   /** Origins other than the page's the login form would submit to; set when nothing was filled for that reason. */
   blocked?: string[];
 }

@@ -14,7 +14,7 @@
 // - only messages from this extension (runtime.onMessage carries no page
 //   messages; the sender id is checked anyway).
 
-import { fillDocument } from "./detect";
+import { fillDocument, fillOtp } from "./detect";
 import type { FillCommand, FillReport } from "../shared/protocol";
 import type { MessageSender } from "../shared/webext";
 
@@ -29,7 +29,7 @@ function isCommand(m: unknown): m is FillCommand {
   if (typeof m !== "object" || m === null) return false;
   const c = m as Record<string, unknown>;
   const optText = (v: unknown) => v === undefined || typeof v === "string";
-  return c["v"] === 1 && c["kind"] === "fill.do" && typeof c["origin"] === "string" && optText(c["username"]) && optText(c["password"]);
+  return c["v"] === 1 && c["kind"] === "fill.do" && typeof c["origin"] === "string" && optText(c["username"]) && optText(c["password"]) && optText(c["otp"]);
 }
 
 const g = globalThis as { browser?: { runtime?: RuntimeLike }; chrome?: { runtime?: RuntimeLike }; __passreachFill?: boolean };
@@ -46,6 +46,9 @@ if (runtime !== undefined && g.__passreachFill !== true && window === window.top
       return undefined;
     }
     const report: FillReport = fillDocument(document, message.username, message.password);
+    // The code step after a login: no password field here, but a
+    // one-time-code field (autocomplete=one-time-code, digit boxes, hints).
+    if (message.otp !== undefined && !report.password && report.blocked === undefined) report.otp = fillOtp(document, message.otp);
     sendResponse(report);
     return undefined;
   });

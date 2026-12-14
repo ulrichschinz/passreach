@@ -224,9 +224,15 @@ Wurde nichts gefüllt, sagt das Popup „Auf dieser Seite wurde kein
 Anmeldefeld gefunden. Nichts wurde ausgefüllt.“ oder „Nicht ausgefüllt: Diese
 Seite passt nicht sicher zum Eintrag oder ist unverschlüsselt (http).“
 
+**Einmal-Codes.** Hat der Eintrag einen Einmal-Code, setzt Füllen auf dem
+Code-Schritt nach der Anmeldung (der Seite, die die 6 Ziffern verlangt) den
+aktuellen Code ins Code-Feld: ein als Einmal-Code markiertes Feld, ein Feld,
+das so heißt („Code“, „OTP“, „2FA“, „TAN“), oder eine Reihe einzelner
+Ziffernfelder. Eine Seite, die noch ein Passwortfeld zeigt, bekommt keinen
+Code. Kopieren geht immer (Alt+C).
+
 Ein Login speichern, das du in eine Seite tippst, ein geändertes Passwort
-aktualisieren, „Füllen und für diese Seite merken“ und Codes füllen sind
-geplant.
+aktualisieren und „Füllen und für diese Seite merken“ sind geplant.
 
 ## Tastenkürzel
 
