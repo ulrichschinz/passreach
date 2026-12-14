@@ -11,10 +11,10 @@ extension.
 > [what the alpha cannot do](01-introduction.md#what-the-alpha-cannot-do)).
 > **Use test data only.** Do not store real passwords in it.
 
-A German translation of this handbook is planned in
-[`docs/handbook/de/`](../de/). The design documents (`docs/01`–`09`,
-`docs/STATUS.md`, `docs/START.md`) are written in German; the handbook links
-to them where they hold more detail.
+This handbook is also available in German:
+[Handbuch (Deutsch)](../de/index.md). The design documents (`docs/01`–`09`,
+`docs/START.md`) are written in German and `docs/STATUS.md` in English; the
+handbook links to them where they hold more detail.
 
 ## Contents
 

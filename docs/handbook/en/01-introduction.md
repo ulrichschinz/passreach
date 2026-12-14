@@ -139,7 +139,7 @@ recorded in [`REUSE.toml`](../../../REUSE.toml). The licence texts are in
 |---|---|
 | Server: `crates/pr-server` (`passreachd`), `crates/pr-admin` (`passreach-admin`) | AGPL-3.0-or-later |
 | Core crates (`crates/pr-*` except the two above), the CLI (`crates/pr-cli`), the browser extension (`apps/extension`), tools (`tools/`), spikes | MPL-2.0 |
-| Specification (`spec/`) and documentation (`docs/`, `README.md`, `CONTRIBUTING.md`, `SECURITY.md`) | CC-BY-4.0 |
+| Specification (`spec/`) and documentation (`docs/`, `README.md`, `README.de.md`, `CONTRIBUTING.md`, `SECURITY.md`, `GOVERNANCE.md`, `ROADMAP.md`, `CHANGELOG.md`, `.github/pull_request_template.md`) | CC-BY-4.0 |
 | `CODE_OF_CONDUCT.md` (Contributor Covenant 2.1) | CC-BY-4.0 |
 | Bundled fonts in `design/fonts/` | OFL-1.1 |
 | Phosphor icons in `design/icons/` | MIT |

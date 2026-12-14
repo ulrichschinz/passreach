@@ -34,7 +34,7 @@ contains a value, it is written in angle brackets, for example `<host>`.
 | Symptom | Cause | Fix |
 |---|---|---|
 | Every CLI command fails with `cannot load the stored account (is the server running?): Offline` | `passreachd` is not running, or runs on another port than the one in your account | start the server with the same `--data` and port as when the account was created |
-| After a few CLI commands: `The server reported an error. [Server]`; with `PASSREACH_DEBUG=1`: `RateLimited` | each one-shot command signs in; the server's sign-in limit (10 per minute) is reached | start the server with `--no-rate-limits` (local testing only) or use `passreach shell`; otherwise wait: the lock-out lasts 60 s and doubles on repeated hits, up to 15 minutes |
+| After a few CLI commands: `The server reported an error. [Server]`; with `PASSREACH_DEBUG=1`: `RateLimited` | each one-shot command signs in; the server's sign-in limit (10 auth requests per minute, about five commands) is reached | start the server with `--no-rate-limits` (local testing only) or use `passreach shell`; otherwise wait: the lock-out lasts 60 s and doubles on repeated hits, up to 15 minutes |
 | The extension asks to set up again after a browser restart | the alpha extension keeps the account only in memory | sign in again with the kit link ([chapter 6](06-extension.md#sign-in)) |
 | Items changed in the CLI do not show in the extension | the extension does not sync in the background | type `> sync` in the popup, or lock and unlock |
 | Items changed in the extension are missing on other devices | the extension sends changes only on `> sync` or lock | `> sync` in the popup |
