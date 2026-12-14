@@ -691,6 +691,21 @@ impl RealClient {
                         };
                         r.commit_accepted(&built, k).map_err(internal)
                     })?;
+                    // ADR 0680 / h1 review: keep the device's own accepted
+                    // commit as a page too, else the next replay sees a gap
+                    // and drops the whole local copy. Best effort.
+                    if let Some(storage) = &self.storage {
+                        let page = pr_format::CommitsResponse {
+                            commits: vec![built.commit.clone()],
+                            records: built.records.clone(),
+                            head: built.head(),
+                        };
+                        if let Ok(bytes) = page.encode() {
+                            let _ = storage
+                                .save_page(&vault_id, built.head().counter, bytes)
+                                .await;
+                        }
+                    }
                 }
                 Err(SyncError::Api { status: 409, .. })
                 | Err(SyncError::Api { status: 412, .. })

@@ -320,6 +320,7 @@ async fn stored_pages_replay_and_fail_closed() {
     use pr_store::{Store, StoreOp, Table};
     let mut cfg = Config::default();
     cfg.listen = "127.0.0.1:0".parse().unwrap();
+    cfg.signer = Some(RealSigner::new());
     let mock = MockServer::start(cfg).await.unwrap();
     let token = mock.add_invite(None);
     let link = invite_link(&mock.base_url(), &mock.server_id(), &token);
