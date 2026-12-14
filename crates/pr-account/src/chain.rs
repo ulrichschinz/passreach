@@ -289,6 +289,22 @@ impl ChainState {
         Ok((st, status))
     }
 
+    /// [`ChainState::verify_full`] on a first page that starts at genesis,
+    /// then the server's head (`ChainListResponse` with `after` unset).
+    ///
+    /// # Errors
+    /// As [`ChainState::verify_full`] and [`ChainState::verify_page`].
+    pub fn verify_full_page(
+        entries: &[SignedChainEntry],
+        head: &ChainHead,
+        pinned_genesis: &Hash32,
+        sig: &impl SignatureCheck,
+    ) -> Result<(Self, HeadStatus), ChainError> {
+        let st = Self::verify_full(entries, pinned_genesis, sig)?;
+        let status = st.head_after_page(entries, head.seq, Some(&head.entry_hash))?;
+        Ok((st, status))
+    }
+
     /// Verify the chain page of a `BootstrapResponse` from genesis (kit
     /// login and recovery login on a new device, `spec/protocol.md` §9.2):
     /// the page must start at genesis.
