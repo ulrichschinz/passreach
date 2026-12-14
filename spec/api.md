@@ -33,9 +33,11 @@ Schemas: `spec/cddl/70-api.cddl` (and the structures it references); vectors:
     → `400`. If the request target is in absolute form, its authority replaces `Host`
     (RFC 9112 §3.2.2): the request still needs exactly one `Host` field, and the server
     uses the authority of the target.
-  - HTTP/2 (RFC 9113 §8.3.1): the `:authority` pseudo-header is required; a `Host` field may
-    be absent. No `:authority`, more than one `Host` field, or a `Host` field whose value
-    differs from `:authority` → `400`.
+  - HTTP/2 (RFC 9113 §8.3.1): the target host is the `:authority` pseudo-header; a `Host`
+    field may be absent. More than one `Host` field, or a `Host` field whose value differs
+    from `:authority`, → `400`. Without `:authority` (an intermediary that keeps `Host`,
+    RFC 9113 §8.3.1), exactly one `Host` field names the target host; neither `:authority`
+    nor `Host` → `400`.
   A server behind a proxy never picks one of several hosts.
 - **Response `Content-Type`:** `application/cbor` for every CBOR body including errors,
   `application/octet-stream` for successful blob downloads, `text/event-stream` for the

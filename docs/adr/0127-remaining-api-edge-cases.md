@@ -24,7 +24,7 @@ normative text is in `spec/api.md`.
 | R7 | Order on `POST /v1/accounts` | The invitation is the authentication: checked after encoding and schema, before request rules | api §2.2 |
 | R8 | Media type case | Exact, case-sensitive comparison (deliberate deviation from RFC 9110) | api §1.1 |
 | R9 | Blob chunk order | `NotFound`, `Forbidden`, `AlreadySet`, index, length | api §2.8 |
-| Host | Target host on `/v1/*` | HTTP/1.1: exactly one `Host` field (an absolute-form target's authority replaces it, RFC 9112 §3.2/§3.2.2); HTTP/2: `:authority` required, a present `Host` must equal it and appear at most once (RFC 9113 §8.3.1); otherwise `400 BadRequest` at §1.7 step 3, signed | api §1.1 |
+| Host | Target host on `/v1/*` | HTTP/1.1: exactly one `Host` field (an absolute-form target's authority replaces it, RFC 9112 §3.2/§3.2.2); HTTP/2: `:authority`, or without it exactly one `Host`; a present `Host` must equal `:authority` and appear at most once (RFC 9113 §8.3.1); otherwise `400 BadRequest` at §1.7 step 3, signed | api §1.1 |
 
 ## Reasons
 - R1: a one-second difference has no security weight; the existing wording
@@ -43,7 +43,11 @@ normative text is in `spec/api.md`.
   names the host only in `:authority` and leaves `Host` out (RFC 9113
   §8.3.1), so a rule that demanded `Host` there would refuse every such
   request. A `Host` that disagrees with `:authority` is refused rather than
-  resolved, for the same reason as several `Host` fields.
+  resolved, for the same reason as several `Host` fields. A request without
+  `:authority` but with exactly one `Host` (an intermediary that keeps `Host`)
+  is accepted, as RFC 9113 §8.3.1 allows; it still names exactly one host, so
+  this costs no security and avoids refusing valid requests behind some
+  reverse proxies (amended in SCR-08 critique round 2).
 
 ## Consequences
 The mock already behaves like this except for the `Host` rule on `/v1/*`
