@@ -130,7 +130,8 @@ test.describe("manifests", () => {
     for (const m of [chromium, firefox]) {
       for (const key of ["host_permissions", "optional_host_permissions", "content_scripts", "web_accessible_resources", "externally_connectable"]) expect(m[key], key).toBeUndefined();
       expect(m["permissions"]).toEqual(expect.arrayContaining(["storage", "activeTab"]));
-      expect((m["permissions"] as string[]).filter((p) => !["storage", "activeTab", "sidePanel"].includes(p))).toEqual([]);
+      // E-05 sprint cut: "scripting" injects fill.js on demand (with activeTab), still no host permissions.
+      expect((m["permissions"] as string[]).filter((p) => !["storage", "activeTab", "scripting", "sidePanel"].includes(p))).toEqual([]);
     }
   });
 });
