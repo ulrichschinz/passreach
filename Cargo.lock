@@ -1443,6 +1443,16 @@ dependencies = [
 [[package]]
 name = "pr-import"
 version = "0.0.0"
+dependencies = [
+ "aes",
+ "argon2",
+ "base64",
+ "hkdf",
+ "hmac",
+ "serde_json",
+ "sha2",
+ "zeroize",
+]
 
 [[package]]
 name = "pr-match"
