@@ -237,6 +237,10 @@ export interface Api {
   "devices.pairingStatus": [{ id: string }, PairingStatus];
   /** The user's answer to "do the safety numbers match?", confirmed with the master password. */
   "devices.confirmPairing": [{ id: string; matches: boolean; password: string }, Device];
+  /** Change the master password (`08` §5). */
+  "account.changePassword": [{ old: string; new: string }, null];
+  /** The emergency kit again, for printing (master password). */
+  "account.kit": [{ password: string }, EmergencyKit];
   "recovery.create": [{ password: string }, string];
   "recovery.remove": [{ password: string }, null];
   "recovery.status": [Empty, boolean];
@@ -461,6 +465,15 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
     }),
     from: ["vault"],
   },
+  "account.changePassword": {
+    parse: fields(["old", "new"], (r) => {
+      const old = text(r["old"]);
+      const next = text(r["new"]);
+      return old === undefined || next === undefined ? undefined : { old, new: next };
+    }),
+    from: ["vault"],
+  },
+  "account.kit": { parse: password, from: ["vault"] },
   "recovery.create": { parse: password, from: ["vault"] },
   "recovery.remove": { parse: password, from: ["vault"] },
   "recovery.status": { parse: none, from: ["vault"] },

@@ -373,6 +373,11 @@ export function createHandlers(ctx: Context): Handlers {
     "devices.pairingStatus": async ({ id }) => c().devicesPairingStatus(id),
     // Fails closed: the client checks the password (platform KDF) before it hands over any key.
     "devices.confirmPairing": async ({ id, matches, password }) => c().devicesConfirmPairing(id, matches, { kind: "password", value: password }),
+    "account.changePassword": async ({ old, new: next }) => {
+      await c().changePassword(old, next);
+      return null;
+    },
+    "account.kit": async ({ password }) => c().emergencyKit({ kind: "password", value: password }),
     "recovery.create": async ({ password }) => c().createRecoveryCode({ kind: "password", value: password }),
     "recovery.remove": async ({ password }) => {
       await c().removeRecoveryCode({ kind: "password", value: password });

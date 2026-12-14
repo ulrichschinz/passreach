@@ -151,3 +151,23 @@ recovery-bad-code = Dieser Wiederherstellungs-Code öffnet das Konto nicht.
 recovery-submit = Neues Passwort setzen
 recovery-back = Zurück
 recovery-done = Das neue Master-Passwort ist gesetzt. Dein Wiederherstellungs-Code gilt weiter.
+
+# Konto: Master-Passwort ändern, Notfallkit erneut (Einstellungen)
+passwd-title = Master-Passwort
+passwd-intro = Ändere das Master-Passwort. Deine anderen Geräte entsperren nach ihrer nächsten Synchronisierung mit dem neuen; Notfallkit und Wiederherstellungs-Code bleiben gültig.
+passwd-change = Master-Passwort ändern
+passwd-current = Aktuelles Master-Passwort
+passwd-new = Neues Master-Passwort
+passwd-new-again = Neues Master-Passwort wiederholen
+passwd-too-short = Das neue Master-Passwort braucht mindestens 8 Zeichen.
+passwd-done = Master-Passwort geändert.
+kit-title = Notfallkit
+kit-intro = Zeige dein Notfallkit erneut, um es zu drucken oder zu speichern. Es enthält deinen Account Secret Key: bewahre es nicht auf diesem Computer auf.
+kit-show = Notfallkit anzeigen
+kit-hide = Ausblenden
+kit-page-title = { -brand-name } Notfallkit
+kit-page-warning = Bewahre dieses Blatt sicher auf. Mit deinem Master-Passwort meldet es dich auf einem neuen Gerät an. Wer dieses Blatt und dein Master-Passwort hat, kann deinen Tresor öffnen.
+kit-page-link = Kit-Link
+kit-page-fingerprint = Server-Fingerabdruck
+kit-page-password = Master-Passwort (optional, von Hand)
+kit-saved = Notfallkit gespeichert. Drucke es aus und lösche dann die Datei.

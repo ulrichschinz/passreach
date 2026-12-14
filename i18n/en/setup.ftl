@@ -151,3 +151,23 @@ recovery-bad-code = This recovery code does not open the account.
 recovery-submit = Set new password
 recovery-back = Back
 recovery-done = The new master password is set. Your recovery code still works.
+
+# Account: change master password, emergency kit again (settings)
+passwd-title = Master password
+passwd-intro = Change the master password. Your other devices unlock with the new one after their next sync; the emergency kit and the recovery code stay valid.
+passwd-change = Change master password
+passwd-current = Current master password
+passwd-new = New master password
+passwd-new-again = New master password again
+passwd-too-short = The new master password needs at least 8 characters.
+passwd-done = Master password changed.
+kit-title = Emergency kit
+kit-intro = Show your emergency kit again to print it or save it. It holds your Account Secret Key: keep it away from this computer.
+kit-show = Show emergency kit
+kit-hide = Hide
+kit-page-title = { -brand-name } emergency kit
+kit-page-warning = Keep this sheet somewhere safe. With your master password it signs you in on a new device. Anyone holding this sheet and your master password can open your vault.
+kit-page-link = Kit link
+kit-page-fingerprint = Server fingerprint
+kit-page-password = Master password (optional, by hand)
+kit-saved = Emergency kit saved. Print it, then delete the file.
