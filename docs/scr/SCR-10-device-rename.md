@@ -1,4 +1,4 @@
-# SCR-09 — Renaming a device
+# SCR-10 — Renaming a device
 
 - Status: **proposed, not implemented** 2026-12-14 (branch `f-pairing`). No
   spec, CDDL or vector is changed yet; this file only records the gap and a
