@@ -274,6 +274,14 @@ export function createHandlers(ctx: Context): Handlers {
       await c().removeRecoveryCode({ kind: "password", value: password });
       return null;
     },
+    "transfer.import": async ({ kind, text, password }) =>
+      c().importFile(kind, new TextEncoder().encode(text), password === "" ? undefined : password, undefined),
+    "transfer.export": async ({ password }) => {
+      const file = await c().exportFile(password);
+      let bin = "";
+      for (const b of file) bin += String.fromCharCode(b);
+      return btoa(bin);
+    },
     "settings.get": async () => orUnsupported(() => c().settingsGet(), { ...DEFAULT_SETTINGS, serverUrls: c().status().account?.serverUrls ?? [] }),
     "settings.set": async ({ settings }) => c().settingsSet(settings),
     "health.report": async () => {

@@ -232,7 +232,7 @@ impl WasmClient {
     /// `progress(done, total)` after each created item. Resolves to
     /// `{ imported, total, skipped, stoppedAt }`; a parse error (wrong
     /// password, tampered or unreadable file) rejects and creates nothing.
-    #[wasm_bindgen(js_name = "importFile", unchecked_return_type = "Promise<ImportOutcome>")]
+    #[wasm_bindgen(js_name = "importFile", unchecked_return_type = "Promise<{ imported: number; total: number; skipped: string[]; stoppedAt?: string | null }>")]
     pub fn import_file(
         &self,
         kind: String,

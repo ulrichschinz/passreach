@@ -1573,12 +1573,14 @@ dependencies = [
  "js-sys",
  "pr-client",
  "pr-crypto",
+ "pr-import",
  "pr-store",
  "pr-sync",
  "serde",
  "serde-wasm-bindgen",
  "wasm-bindgen",
  "wasm-bindgen-futures",
+ "zeroize",
 ]
 
 [[package]]
