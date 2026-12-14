@@ -6,10 +6,10 @@
 use std::fmt::Write as _;
 
 use pr_client::{
-    AccessProof, ApiFuture, Client, ClientError, DeviceInfo, DevicePlatform, FieldDraft,
+    AccessProof, ApiFuture, Client, ClientError, Device, DeviceInfo, DevicePlatform, FieldDraft,
     FieldInput, FieldKind, FieldValue, ItemDraft, ItemId, ItemSummary, ItemView, ListFilter,
     ListView, LockState, MatchMode, PasswordOptions, SecretHandle, SecretString, TrustState,
-    UriView,
+    UriView, WasUnlocked,
 };
 
 use crate::args::Args;
@@ -377,6 +377,115 @@ pub fn login(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     say!(ctx, "Signed in; this device has joined the account.");
     if let Some(a) = status.account {
         say!(ctx, "Account: {}  Device: {}", a.account_id, a.device_id);
+    }
+    Ok(())
+}
+
+/// `devices [list] | devices revoke <device> [--yes]` (`08` §7.3).
+pub fn devices(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
+    match args.arg(0) {
+        None | Some("list" | "ls") => devices_list(ctx, args),
+        Some("revoke" | "rm") => devices_revoke(ctx, args),
+        _ => Err(
+            "usage: passreach devices [list] | passreach devices revoke <device> [--yes]"
+                .to_owned(),
+        ),
+    }
+}
+
+fn devices_list(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
+    args.allow(&[], &[])?;
+    ensure_unlocked(ctx)?;
+    let list = api(ctx.client.devices().list())?;
+    for d in &list {
+        let id = d.id.to_string();
+        let seen = d
+            .last_seen
+            .map_or_else(|| "-".to_owned(), |t| format!("{t}"));
+        let mut mark = String::new();
+        if d.this_device {
+            mark.push_str("  (this device)");
+        }
+        if d.revoked {
+            mark.push_str("  (revoked)");
+        }
+        say!(
+            ctx,
+            "{}  {:<24} {:<9} last seen {seen}{mark}",
+            id.get(..8).unwrap_or(&id),
+            d.name,
+            format!("{:?}", d.platform),
+        );
+    }
+    Ok(())
+}
+
+fn find_device<'a>(list: &'a [Device], query: &str) -> R<&'a Device> {
+    let q = query.to_lowercase();
+    let hits: Vec<&Device> = list
+        .iter()
+        .filter(|d| {
+            let id = d.id.to_string();
+            id == q || (q.len() >= 4 && id.starts_with(&q)) || d.name.to_lowercase() == q
+        })
+        .collect();
+    match hits.as_slice() {
+        [d] => Ok(d),
+        [] => Err(format!(
+            "no device matches \"{query}\" (see `passreach devices`)"
+        )),
+        _ => Err(format!("\"{query}\" matches several devices: use the id")),
+    }
+}
+
+fn devices_revoke(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
+    args.allow(&["yes"], &[])?;
+    let query = args
+        .arg(1)
+        .ok_or("usage: passreach devices revoke <device> [--yes]")?;
+    ensure_unlocked(ctx)?;
+    let list = api(ctx.client.devices().list())?;
+    let d = find_device(&list, query)?.clone();
+    if d.this_device {
+        return Err("this is the device you are using; revoke it from another device".to_owned());
+    }
+    if d.revoked {
+        return Err(format!("\"{}\" is already revoked", d.name));
+    }
+    if !args.flag("yes") {
+        let locked = term::confirm(
+            &format!(
+                "Was \"{}\" surely locked (nobody could open the vault on it)?",
+                d.name
+            ),
+            false,
+        )
+        .map_err(io_err)?;
+        if !locked {
+            return Err(
+                "a device that may have been unlocked needs a key rotation, \
+                        which this build cannot do yet; nothing was changed"
+                    .to_owned(),
+            );
+        }
+    }
+    eprintln!("Revoking needs the master password (not a PIN or passkey).");
+    let pw = password("Master password: ")?;
+    let out =
+        api(ctx
+            .client
+            .devices()
+            .revoke(d.id.clone(), WasUnlocked::No, AccessProof::Password(pw)))?;
+    say!(
+        ctx,
+        "Device \"{}\" revoked: it loses access at its next sync.",
+        d.name
+    );
+    if out.offer_new_recovery_code {
+        say!(
+            ctx,
+            "A recovery code is set up: if it was ever typed on that device, replace it."
+        );
     }
     Ok(())
 }

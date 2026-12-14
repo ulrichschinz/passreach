@@ -39,6 +39,11 @@ Account
                                   master password
   pair join [--link-file PATH]    join an account from another device's
                                   pairing link (asks for it if no file)
+  devices                         the account's devices (name, platform, last seen)
+  devices revoke <device> [--yes] remove a device (name, id or id prefix);
+                                  needs the master password; only for a
+                                  device that was surely locked (no key
+                                  rotation in this build yet)
   unlock                          start a CLI session (15 min idle): read
                                   commands then need no password
   lock                            end the session / lock the vault
@@ -106,6 +111,7 @@ fn dispatch(ctx: &mut Ctx<'_>, args: &Args) -> R<bool> {
         "init" => cmd::init(ctx, args)?,
         "login" => cmd::login(ctx, args)?,
         "pair" => cmd::pair(ctx, args)?,
+        "devices" => cmd::devices(ctx, args)?,
         "unlock" => cmd::unlock(ctx, args)?,
         "lock" => cmd::lock(ctx, args)?,
         "ls" | "list" => cmd::ls(ctx, args)?,

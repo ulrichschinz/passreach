@@ -35,6 +35,7 @@
 //! - The password is used as given; NFKC normalisation (`spec/protocol.md`
 //!   §4.1) is left to the caller for now.
 
+mod devices;
 mod extras;
 mod items;
 mod pairing;

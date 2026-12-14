@@ -144,7 +144,7 @@ impl Devices for RealClient {
         was_unlocked: WasUnlocked,
         proof: AccessProof,
     ) -> ApiFuture<'_, RevokeOutcome> {
-        unsup("Devices::revoke")
+        Box::pin(self.revoke_impl(id, was_unlocked, proof))
     }
     fn rename_this_device(&self, name: &str) -> ApiFuture<'_, ()> {
         unsup("Devices::rename_this_device")

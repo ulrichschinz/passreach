@@ -71,6 +71,21 @@ try:
     ls_a = cli("a", "ls", inp=f"{PW}\n")
     assert "Phone" in ls_a, ls_a
     print("OK: both devices see all items")
+    # Devices management (F-pairing task 2): A lists both devices, revokes B
+    # (master password, ADR 0126); B loses access at its next sync.
+    devs = cli("a", "devices", inp=f"{PW}\n")
+    print("A devices:\n" + devs)
+    assert "phone" in devs and "(this device)" in devs, devs
+    out = cli("a", "devices", "revoke", "phone", inp=f"{PW}\ny\n{PW}\n")
+    print("A revoke:", out.strip())
+    devs = cli("a", "devices", inp=f"{PW}\n")
+    assert re.search(r"phone.*\(revoked\)", devs), devs
+    r = subprocess.run([CLI, "--data-dir", f"{tmp}/b", "sync"], input=f"{PW}\n",
+                       capture_output=True, text=True, timeout=120)
+    print("B sync after revoke:", r.returncode, r.stdout.strip(), r.stderr.strip())
+    assert r.returncode != 0, "revoked device could still sync"
+    assert "Phone" in cli("a", "ls", inp=f"{PW}\n")
+    print("OK: revoked device lost access")
 finally:
     srv.terminate()
     print("SERVER:", srv.stdout.read()[-3000:])

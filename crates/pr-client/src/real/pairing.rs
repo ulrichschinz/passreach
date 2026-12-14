@@ -282,7 +282,7 @@ fn transcript(
 }
 
 impl RealClient {
-    async fn ensure_session(&self) -> ClientResult<Arc<Api>> {
+    pub(super) async fn ensure_session(&self) -> ClientResult<Arc<Api>> {
         let (api, server_id, device) = self.with_account(|a| {
             let d = a.device.clone().ok_or(ClientError::Locked)?;
             Ok((a.api.clone(), a.server_id, d))
