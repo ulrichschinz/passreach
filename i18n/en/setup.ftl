@@ -130,3 +130,44 @@ signin-permission = { -brand-name } needs your permission to reach this server.
 settings-server-save = Save
 settings-server-saved = Server address saved.
 signin-need-kit = This server needs the full kit link from your emergency kit (it starts with passreach:kit?).
+
+# R-01 recovery code (settings, lock screen, sign-in)
+recovery-title = Recovery code
+recovery-intro = With a recovery code and your emergency kit you can set a new master password if you forget it. Anyone who has both can open your vault.
+recovery-on = A recovery code is set up.
+recovery-off = No recovery code is set up. If you forget the master password, only another device of this account can help.
+recovery-create = Create a recovery code
+recovery-replace = Replace the recovery code
+recovery-replace-note = The old code stops working.
+recovery-forgot = Forgot the master password?
+recovery-login-title = Set a new master password
+recovery-login-intro = Enter your recovery code and choose a new master password.
+recovery-code-label = Recovery code
+recovery-kit-label = Kit link from your emergency kit
+recovery-new-password = New master password
+recovery-new-password-again = New master password again
+recovery-mismatch = The two passwords differ.
+recovery-bad-code = This recovery code does not open the account.
+recovery-submit = Set new password
+recovery-back = Back
+recovery-done = The new master password is set. Your recovery code still works.
+
+# Account: change master password, emergency kit again (settings)
+passwd-title = Master password
+passwd-intro = Change the master password. Your other devices unlock with the new one after their next sync; the emergency kit and the recovery code stay valid.
+passwd-change = Change master password
+passwd-current = Current master password
+passwd-new = New master password
+passwd-new-again = New master password again
+passwd-too-short = The new master password needs at least 8 characters.
+passwd-done = Master password changed.
+kit-title = Emergency kit
+kit-intro = Show your emergency kit again to print it or save it. It holds your Account Secret Key: keep it away from this computer.
+kit-show = Show emergency kit
+kit-hide = Hide
+kit-page-title = { -brand-name } emergency kit
+kit-page-warning = Keep this sheet somewhere safe. With your master password it signs you in on a new device. Anyone holding this sheet and your master password can open your vault.
+kit-page-link = Kit link
+kit-page-fingerprint = Server fingerprint
+kit-page-password = Master password (optional, by hand)
+kit-saved = Emergency kit saved. Print it, then delete the file.

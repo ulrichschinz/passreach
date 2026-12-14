@@ -321,3 +321,46 @@ fn recovery_path_on_an_enrolled_device() {
     .unwrap_err();
     assert_eq!(err, AccountError::DeviceNotActive);
 }
+
+#[test]
+fn recovery_code_text_round_trip() {
+    let code = pr_account::RecoveryCode::generate().unwrap();
+    let text = code.to_text();
+    assert!(text.starts_with("RC-"));
+    assert_eq!(text.len(), 3 + 52 + 12);
+    let back = pr_account::RecoveryCode::from_typed(&text).unwrap();
+    assert_eq!(back.expose(), code.expose());
+    let typed = text.to_lowercase().replace('-', " ");
+    let back = pr_account::RecoveryCode::from_typed(&typed).unwrap();
+    assert_eq!(back.expose(), code.expose());
+    let compact: String = text.chars().skip(3).filter(|c| *c != '-').collect();
+    assert!(pr_account::RecoveryCode::from_typed(&compact).is_ok());
+    assert!(pr_account::RecoveryCode::from_typed(&text[..text.len() - 1]).is_err());
+    assert!(pr_account::RecoveryCode::from_typed("RC-0000").is_err());
+}
+
+/// SCR-11 vectors of the printed form.
+#[test]
+fn recovery_code_text_vectors() {
+    let mut b = [0u8; 32];
+    for (i, x) in b.iter_mut().enumerate() {
+        *x = u8::try_from(i).unwrap();
+    }
+    let code = pr_account::RecoveryCode::from_bytes(&b);
+    assert_eq!(
+        code.to_text().as_str(),
+        "RC-AAAQ-EAYE-AUDA-OCAJ-BIFQ-YDIO-B4IB-CEQT-CQKR-MFYY-DENB-WHA5-DYPQ"
+    );
+    let ff = pr_account::RecoveryCode::from_bytes(&[0xff; 32]);
+    assert_eq!(
+        ff.to_text().as_str(),
+        "RC-7777-7777-7777-7777-7777-7777-7777-7777-7777-7777-7777-7777-777Q"
+    );
+    // Non-canonical trailing bits are refused.
+    assert!(
+        pr_account::RecoveryCode::from_typed(
+            "RC-7777-7777-7777-7777-7777-7777-7777-7777-7777-7777-7777-7777-7777"
+        )
+        .is_err()
+    );
+}

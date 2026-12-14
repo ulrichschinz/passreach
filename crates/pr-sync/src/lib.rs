@@ -30,12 +30,14 @@ use std::sync::Mutex;
 use pr_account::{ChainState, DeviceKeys};
 use pr_format::{
     AccountResponse, AuthChallengeRequest, AuthChallengeResponse, AuthDeviceRequest,
-    AuthDeviceResponse, AuthEmergencyKitRequest, AuthEmergencyKitResponse, AuthSigInput,
-    BootstrapResponse, ChainAppendRequest, ChainAppendResponse, ChainListResponse,
-    CommitPushRequest, CommitPushResponse, CommitsResponse, CreateAccountRequest,
-    CreateAccountResponse, DevicesResponse, ErrorBody, Hash32, HttpMethod, Id16, Key32,
-    PairingConfirm, PairingCreateRequest, PairingHandover, PairingHello, PairingStatusResponse,
-    Secret, ServerInfoResponse, ServerResponseSigInput, Signature, SignedChainEntry, Wire,
+    AuthDeviceResponse, AuthEmergencyKitRequest, AuthEmergencyKitResponse,
+    AuthIdentityChallengeRequest, AuthIdentityRequest, AuthSigInput, BootstrapResponse,
+    ChainAppendRequest, ChainAppendResponse, ChainListResponse, CommitPushRequest,
+    CommitPushResponse, CommitsResponse, CreateAccountRequest, CreateAccountResponse,
+    DevicesResponse, EnvelopeUpdateRequest, ErrorBody, Hash32, HttpMethod, Id16,
+    IdentityAuthSigInput, Key32, PairingConfirm, PairingCreateRequest, PairingHandover,
+    PairingHello, PairingStatusResponse, RecoveryUpdateRequest, Secret, ServerInfoResponse,
+    ServerResponseSigInput, Signature, SignedChainEntry, Wire,
 };
 use pr_vault::{AuthorTable, Keyring, PullReport, Replica};
 
@@ -670,6 +672,63 @@ impl Api {
         Ok(())
     }
 
+    /// Recovery login (`spec/protocol.md` §4.4, R-01):
+    /// `POST /v1/auth/identity-challenge` and `POST /v1/auth/identity`
+    /// signed by the current `IK_sig` with `recovery_auth`; keeps the
+    /// enrolment token for the following `device_add_recovery`.
+    pub async fn login_identity(
+        &self,
+        server_id: &Hash32,
+        account_id: &Id16,
+        identity_sig: &pr_crypto::SigningKey,
+        recovery_auth: &[u8; 32],
+    ) -> Result<(), SyncError> {
+        let ch: AuthChallengeResponse = decode(
+            &self
+                .call_with(
+                    "POST",
+                    "/v1/auth/identity-challenge",
+                    Some(encode(&AuthIdentityChallengeRequest {
+                        account_id: *account_id,
+                    })?),
+                    None,
+                )
+                .await?,
+        )?;
+        let msg = encode(&IdentityAuthSigInput {
+            server_id: *server_id,
+            account_id: *account_id,
+            nonce: ch.nonce,
+        })?;
+        let sig = pr_crypto::sign(identity_sig, pr_crypto::labels::RECOVERY_LOGIN, &msg)
+            .map_err(|_| SyncError::Encode("sign".into()))?;
+        let resp: AuthEmergencyKitResponse = decode(
+            &self
+                .call_with(
+                    "POST",
+                    "/v1/auth/identity",
+                    Some(encode(&AuthIdentityRequest {
+                        account_id: *account_id,
+                        nonce: ch.nonce,
+                        signature: Signature(sig),
+                        recovery_auth: Key32::new(*recovery_auth),
+                    })?),
+                    None,
+                )
+                .await?,
+        )?;
+        self.set_token(*resp.enroll_token.expose());
+        Ok(())
+    }
+
+    /// `PUT /v1/account/envelope`: a new password envelope with its
+    /// `pw_envelope_hash` entry and `k_auth`.
+    pub async fn put_envelope(&self, req: &EnvelopeUpdateRequest) -> Result<(), SyncError> {
+        self.call_auth("PUT", "/v1/account/envelope", Some(encode(req)?))
+            .await?;
+        Ok(())
+    }
+
     /// `POST /v1/account/chain`.
     pub async fn chain_append(&self, entry: SignedChainEntry) -> Result<u64, SyncError> {
         let r: ChainAppendResponse = decode(
@@ -682,6 +741,14 @@ impl Api {
                 .await?,
         )?;
         Ok(r.seq)
+    }
+
+    /// `PUT /v1/account/recovery` (R-01): set or replace the recovery
+    /// envelope with its `recovery_set` entry and `recovery_auth`.
+    pub async fn put_recovery(&self, req: &RecoveryUpdateRequest) -> Result<(), SyncError> {
+        self.call_auth("PUT", "/v1/account/recovery", Some(encode(req)?))
+            .await?;
+        Ok(())
     }
 
     /// `GET /v1/devices` (`spec/api.md`): the server's view of the

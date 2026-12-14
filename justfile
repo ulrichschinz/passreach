@@ -458,6 +458,11 @@ pair-e2e:
     cargo build --release -p pr-cli -p pr-server
     python3 -I tools/ci/pair-e2e.py target/release
 
+# End-to-end recovery code (R-01) of CLI instances against a real passreachd.
+recovery-e2e:
+    cargo build --release -p pr-cli -p pr-server
+    python3 -I tools/ci/recovery-e2e.py target/release
+
 # --- Long runs (docs/05 §2.5) -----------------------------------------------------
 
 # 24-hour soak test with three clients (T-02).

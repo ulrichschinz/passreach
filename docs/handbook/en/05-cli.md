@@ -226,6 +226,64 @@ unlocked needs a key rotation, which this build cannot do yet: the command
 refuses and changes nothing. See
 [chapter 7](07-sync-and-devices.md#your-device-list).
 
+### recovery-code
+
+```
+passreach recovery-code [status]
+passreach recovery-code create [--yes]
+passreach recovery-code remove [--yes]
+```
+
+A recovery code lets you set a new master password if you forget it
+(together with your emergency kit on a new device). `status` says whether
+one is set up. `create` asks for the master password and prints a new code
+once, as `RC-` and 13 groups of 4 characters: write it down and keep it with
+the emergency kit. If a code was already set up, `create` replaces it (it
+asks first; `--yes` skips the question) and the old code stops working.
+`remove` asks for the master password and removes the code; a forgotten
+master password can then no longer be reset. Anyone who has your recovery
+code and your emergency kit can open your vault. A key rotation also
+invalidates the code.
+
+### passwd (alias: change-password)
+
+```
+passreach passwd
+```
+
+Changes the master password. It asks for the current master password and
+the new one (twice on a terminal); the new one needs at least 8 characters.
+A wrong current password changes nothing. Your other devices unlock with the
+new password after their next sync. The emergency kit and the recovery code
+stay valid.
+
+### kit (alias: emergency-kit)
+
+```
+passreach kit [--out PATH]
+```
+
+Shows your emergency kit again (account ID, servers, server fingerprint,
+Account Secret Key and kit link) after asking for the master password.
+With `--out` it writes the kit as a text file instead, readable only by you
+(mode 600); an existing file is never overwritten. Print it, then delete the
+file: it holds your Account Secret Key.
+
+### recover
+
+```
+passreach recover [--kit-file PATH] [--device-name NAME]
+```
+
+For a forgotten master password. On a device with a locked account it asks
+for the recovery code and a new master password (twice); the device keeps
+its place in the device list. On a device without an account it first asks
+for the kit link from your emergency kit (or reads it from `--kit-file`);
+the device then joins the account like `login` and the new master password
+is set. Your other devices ask for the new password at their next unlock.
+The recovery code keeps working; create a new one if someone may have seen
+it.
+
 ### unlock
 
 ```

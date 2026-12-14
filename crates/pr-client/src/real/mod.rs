@@ -42,6 +42,7 @@ mod items;
 mod pairing;
 mod passkeys;
 mod persist;
+mod recovery;
 mod stubs;
 
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -1667,11 +1668,11 @@ impl Onboarding for RealClient {
 
     fn login_with_recovery_code(
         &self,
-        _new_device: Option<NewDevice>,
-        _code: SecretString,
-        _new_password: SecretString,
+        new_device: Option<NewDevice>,
+        code: SecretString,
+        new_password: SecretString,
     ) -> ApiFuture<'_, Status> {
-        unsup("recovery-code")
+        Box::pin(self.recovery_login_impl(new_device, code, new_password))
     }
 }
 

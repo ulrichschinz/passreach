@@ -10,6 +10,7 @@
 
 import { useEffect, useRef, useState } from "preact/hooks";
 import { RequestFailed, request } from "../shared/channel";
+import { printKit, saveKit } from "../vault/kit";
 import type { EmergencyKit, InviteInfo, PairingSession } from "../shared/core";
 import { askOrigins, linkOrigins } from "../shared/origins";
 import { webext } from "../shared/webext";
@@ -276,10 +277,10 @@ export function SetupApp() {
           <Field label={t("settings-server")} value={kit.serverUrls.join(" · ")} mono />
         </div>
         <div class="pr-actions">
-          <Button variant="ruled" onClick={() => { say(t("common-not-yet")); }}>
+          <Button variant="ruled" onClick={() => { if (!printKit(kit, t)) say(t("common-error")); }}>
             {t("setup-kit-print")}
           </Button>
-          <Button variant="ruled" onClick={() => { say(t("common-not-yet")); }}>
+          <Button variant="ruled" onClick={() => { saveKit(kit, t); say(t("kit-saved")); }}>
             {t("setup-kit-save")}
           </Button>
         </div>

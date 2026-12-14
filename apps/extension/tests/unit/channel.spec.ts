@@ -104,8 +104,8 @@ test.describe("allow-table", () => {
   test("setup requests only from the setup page; the setup page reaches nothing of the vault", () => {
     for (const k of kinds) {
       if (k.startsWith("setup.")) expect(API[k].from, k).toEqual(["setup"]);
-      // Shared with the vault's settings: mode, server address and sign-in (E-01 sprint).
-      else if (!["app.state", "mode.set", "server.get", "server.set", "account.login"].includes(k)) expect(allowed("setup", k), k).toBe(false);
+      // Shared with the vault's settings: mode, server address and sign-in (E-01 sprint), recovery sign-in (R-01).
+      else if (!["app.state", "mode.set", "server.get", "server.set", "account.login", "recovery.login"].includes(k)) expect(allowed("setup", k), k).toBe(false);
     }
   });
 

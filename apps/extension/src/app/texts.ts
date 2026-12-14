@@ -9,6 +9,24 @@ import { TextContext, type TextId } from "../ui/text";
 import type { Args } from "../i18n";
 
 export const APP_IDS = [
+  "passwd-title",
+  "passwd-intro",
+  "passwd-change",
+  "passwd-current",
+  "passwd-new",
+  "passwd-new-again",
+  "passwd-too-short",
+  "passwd-done",
+  "kit-title",
+  "kit-intro",
+  "kit-show",
+  "kit-hide",
+  "kit-page-title",
+  "kit-page-warning",
+  "kit-page-link",
+  "kit-page-fingerprint",
+  "kit-page-password",
+  "kit-saved",
   "common-error",
   "common-loading",
   "common-not-yet",
@@ -92,6 +110,25 @@ export const APP_IDS = [
   "popup-no-page",
   "popup-setup-action",
   "popup-setup-needed",
+  "recovery-back",
+  "recovery-bad-code",
+  "recovery-code-label",
+  "recovery-create",
+  "recovery-done",
+  "recovery-forgot",
+  "recovery-intro",
+  "recovery-kit-label",
+  "recovery-login-intro",
+  "recovery-login-title",
+  "recovery-mismatch",
+  "recovery-new-password",
+  "recovery-new-password-again",
+  "recovery-off",
+  "recovery-on",
+  "recovery-replace",
+  "recovery-replace-note",
+  "recovery-submit",
+  "recovery-title",
   "settings-appearance",
   "settings-clipboard",
   "settings-data",
@@ -377,8 +414,8 @@ export const APP_IDS = [
   "vault-template.ssh-key",
   "vault-template.wifi",
 ] as const;
-
-export type AppTextId = (typeof APP_IDS)[number];
+export type AppTextId = (typeof APP_IDS)[number
+];
 
 /** The formatter of the nearest TextContext for component and page IDs. */
 export function useAppText(): (id: AppTextId | TextId, args?: Args) => string {

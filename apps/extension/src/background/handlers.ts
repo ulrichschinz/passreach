@@ -395,10 +395,30 @@ export function createHandlers(ctx: Context): Handlers {
     "devices.pairingStatus": async ({ id }) => c().devicesPairingStatus(id),
     // Fails closed: the client checks the password (platform KDF) before it hands over any key.
     "devices.confirmPairing": async ({ id, matches, password }) => c().devicesConfirmPairing(id, matches, { kind: "password", value: password }),
+    "account.changePassword": async ({ old, new: next }) => {
+      await c().changePassword(old, next);
+      return null;
+    },
+    "account.kit": async ({ password }) => c().emergencyKit({ kind: "password", value: password }),
     "recovery.create": async ({ password }) => c().createRecoveryCode({ kind: "password", value: password }),
     "recovery.remove": async ({ password }) => {
       await c().removeRecoveryCode({ kind: "password", value: password });
       return null;
+    },
+    "recovery.status": async () => c().hasRecoveryCode(),
+    // A locked device keeps its id (ADR 0125); a new device joins with the kit link.
+    "recovery.login": async ({ code, newPassword, kit }) => {
+      const browser = ctx.browser;
+      const device = { name: browser === "firefox" ? "Firefox" : "Chromium", platform: browser };
+      const s = await c().loginWithRecoveryCode(kit === null ? undefined : { kit: kit.trim(), device }, code, newPassword);
+      if (kit === null) {
+        await ctx.core.noteLock(true);
+        await mirrorNever().catch(() => undefined);
+        await ctx.core.ensureExtras();
+      } else {
+        await ctx.core.noteAccount();
+      }
+      return status(s);
     },
     "transfer.import": async ({ kind, text, password }) =>
       c().importFile(kind, new TextEncoder().encode(text), password === "" ? undefined : password, undefined),

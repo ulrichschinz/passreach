@@ -399,7 +399,7 @@ function AfterRevoke({ name, outcome, seal, say, onDismiss }: { name: string; ou
 }
 
 /** Asks for the master password once, for one action (home seal shown, 09 §5). */
-function PasswordDialog({ title, seal, onClose, onPassword }: { title: string; seal: ComponentChildren; onClose: () => void; onPassword: (password: string) => Promise<void> }) {
+export function PasswordDialog({ title, seal, onClose, onPassword }: { title: string; seal: ComponentChildren; onClose: () => void; onPassword: (password: string) => Promise<void> }) {
   const t = useAppText();
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | undefined>(undefined);

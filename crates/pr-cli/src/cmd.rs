@@ -2137,6 +2137,208 @@ fn write_private(path: &std::path::Path, data: &[u8], force: bool) -> R<()> {
     f.write_all(data).map_err(io_err)
 }
 
+
+/// `recovery-code [status] | recovery-code create [--yes] | recovery-code
+/// remove [--yes]` (R-01, ADR 0126: the master password each time).
+/// `passwd`: changes the master password (`08` §5: new password envelope,
+/// `pw_envelope_hash` chain entry).
+pub fn passwd(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
+    args.allow(&[], &[])?;
+    ensure_unlocked(ctx)?;
+    let old = password("Current master password: ")?;
+    let new = term::read_new_secret("New master password: ", "Repeat new master password: ")
+        .map_err(io_err)?;
+    api(ctx.client.account().change_password(old, new))?;
+    say!(
+        ctx,
+        "Master password changed. Your other devices unlock with the new password after \
+         their next sync; the emergency kit and the recovery code stay valid."
+    );
+    Ok(())
+}
+
+/// The emergency kit as printable text (`08` §11).
+fn kit_text(kit: &pr_client::EmergencyKit) -> zeroize::Zeroizing<String> {
+    let mut t = zeroize::Zeroizing::new(String::new());
+    t.push_str("PassReach Emergency Kit\n=======================\n\n");
+    t.push_str("Keep this sheet somewhere safe (not on this computer). With your master\n");
+    t.push_str("password it signs you in on a new device. Anyone holding this sheet AND\n");
+    t.push_str("your master password can open your vault.\n\n");
+    t.push_str(&format!("Account ID:          {}\n", kit.account_id));
+    t.push_str(&format!(
+        "Servers:             {}\n",
+        kit.server_urls.join(", ")
+    ));
+    t.push_str(&format!(
+        "Server fingerprint:  {}\n",
+        kit.server_fingerprint.join(" ")
+    ));
+    t.push_str(&format!(
+        "Account Secret Key:  {}\n",
+        kit.secret_key.expose()
+    ));
+    t.push_str(&format!("Kit link:            {}\n\n", kit.link.expose()));
+    t.push_str("Master password:     ______________________________ (optional, by hand)\n");
+    t
+}
+
+/// `kit [--out <path>]`: the emergency kit again, on screen or as a file.
+pub fn kit(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
+    args.allow(&[], &["out"])?;
+    ensure_unlocked(ctx)?;
+    let pw = password("Master password: ")?;
+    let kit = api(ctx
+        .client
+        .account()
+        .emergency_kit(AccessProof::Password(pw)))?;
+    let text = kit_text(&kit);
+    match args.value("out") {
+        Some(path) => {
+            write_new_private(path, text.as_bytes())
+                .map_err(|e| format!("cannot write {path}: {e}"))?;
+            say!(
+                ctx,
+                "Emergency kit written to {path}. Print it, then delete the file: it holds \
+                 your Account Secret Key."
+            );
+        }
+        None => say!(ctx, "{}", text.as_str()),
+    }
+    Ok(())
+}
+
+pub fn recovery_code(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
+    const USAGE: &str = "usage: passreach recovery-code [status] | create [--yes] | remove [--yes]";
+    args.allow(&["yes"], &[])?;
+    match args.arg(0) {
+        None | Some("status") => {
+            ensure_unlocked(ctx)?;
+            if api(ctx.client.account().has_recovery_code())? {
+                say!(ctx, "A recovery code is set up.");
+            } else {
+                say!(
+                    ctx,
+                    "No recovery code is set up: if you forget the master password, only \
+                     another device of this account can help (`passreach recovery-code create`)."
+                );
+            }
+            Ok(())
+        }
+        Some("create" | "new" | "replace") => {
+            ensure_unlocked(ctx)?;
+            let had = api(ctx.client.account().has_recovery_code())?;
+            if had
+                && !args.flag("yes")
+                && !term::confirm(
+                    "A recovery code is set up. Replace it (the old code stops working)?",
+                    false,
+                )
+                .map_err(io_err)?
+            {
+                return Err("cancelled".to_owned());
+            }
+            let pw = password("Master password: ")?;
+            let code = api(ctx
+                .client
+                .account()
+                .create_recovery_code(AccessProof::Password(pw)))?;
+            say!(
+                ctx,
+                "Your recovery code (shown only now; write it down, keep it with the emergency kit):\n"
+            );
+            say!(ctx, "  {}\n", code.expose());
+            say!(
+                ctx,
+                "With this code and your emergency kit you can set a new master password \
+                 (`passreach recover`). Anyone who has both can open your vault."
+            );
+            if had {
+                say!(ctx, "The old recovery code no longer works.");
+            }
+            Ok(())
+        }
+        Some("remove" | "rm") => {
+            ensure_unlocked(ctx)?;
+            if !args.flag("yes")
+                && !term::confirm(
+                    "Remove the recovery code? A forgotten master password then cannot be reset.",
+                    false,
+                )
+                .map_err(io_err)?
+            {
+                return Err("cancelled".to_owned());
+            }
+            let pw = password("Master password: ")?;
+            api(ctx
+                .client
+                .account()
+                .remove_recovery_code(AccessProof::Password(pw)))?;
+            say!(ctx, "The recovery code is removed.");
+            Ok(())
+        }
+        _ => Err(USAGE.to_owned()),
+    }
+}
+
+/// `recover [--kit-file PATH] [--device-name N]`: forgotten master
+/// password. With an account on this device (locked) the recovery code and
+/// a new password are enough; otherwise the emergency kit names the
+/// account and this device joins it.
+pub fn recover(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
+    args.allow(&[], &["device-name", "kit-file"])?;
+    let new_device = match ctx.client.status().lock {
+        LockState::Unlocked => {
+            return Err(
+                "the vault is unlocked: nothing to recover (to set up a code: \
+                 `passreach recovery-code create`)"
+                    .to_owned(),
+            );
+        }
+        LockState::Locked => None,
+        LockState::NoAccount => {
+            let kit = match args.value("kit-file") {
+                Some(path) => {
+                    let raw = std::fs::read_to_string(path).map_err(io_err)?;
+                    SecretString::from(raw.trim().to_owned())
+                }
+                None => {
+                    eprintln!("Enter the kit link (passreach:kit?…) from your emergency kit.");
+                    password("Emergency kit: ")?
+                }
+            };
+            Some(pr_client::NewDevice {
+                kit,
+                device: this_device(args),
+            })
+        }
+    };
+    let code = password("Recovery code: ")?;
+    let pw = password("New master password: ")?;
+    let again = password("New master password again: ")?;
+    if pw.expose() != again.expose() {
+        return Err("the two passwords differ".to_owned());
+    }
+    let joined = new_device.is_some();
+    let status = api(ctx
+        .client
+        .onboarding()
+        .login_with_recovery_code(new_device, code, pw))?;
+    say!(ctx, "Recovered: the new master password is set.");
+    if joined {
+        say!(ctx, "This device has joined the account.");
+    }
+    if let Some(a) = status.account {
+        say!(ctx, "Account: {}  Device: {}", a.account_id, a.device_id);
+    }
+    say!(
+        ctx,
+        "Your recovery code still works. If someone else may have seen it, create a new one \
+         (`passreach recovery-code create`)."
+    );
+    Ok(())
+}
+
+
 #[cfg(test)]
 mod typed_import_tests {
     use super::*;

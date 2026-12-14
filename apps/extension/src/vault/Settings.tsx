@@ -12,10 +12,13 @@ import { webext } from "../shared/webext";
 import type { ExtMode } from "../shared/protocol";
 import type { Settings, Status } from "../shared/core";
 import type { DemoScenario, ImportOutcome } from "../shared/protocol";
-import { Button, InputField } from "../ui";
+import { Button, Field, InputField } from "../ui";
 import { l10n, setThemeChoice, themeChoice, type ThemeChoice } from "../app/boot";
 import { failureText } from "../app/state";
 import { useAppText, type AppTextId } from "../app/texts";
+import { PasswordDialog } from "./Devices";
+import { printKit, saveKit } from "./kit";
+import type { EmergencyKit } from "../shared/core";
 import type { Say } from "./Shell";
 
 const LOCK_MINUTES = [1, 5, 15, 30, 60] as const;
@@ -110,6 +113,15 @@ export function SettingsPage({ status, demo, say }: Props) {
     {
       title: "settings-security",
       body: [
+        <Setting key="passwd" label={t("passwd-title")} words={[t("settings-security"), t("passwd-change")]} query={query}>
+          <ChangePassword say={say} />
+        </Setting>,
+        <Setting key="kit" label={t("kit-title")} words={[t("settings-security"), t("setup-kit-print"), t("setup-kit-secret")]} query={query}>
+          <KitSetting say={say} />
+        </Setting>,
+        <Setting key="recovery" label={t("recovery-title")} words={[t("settings-security"), t("recovery-forgot")]} query={query}>
+          <RecoveryCode say={say} />
+        </Setting>,
         <Setting key="lock" label={t("settings-lock-after")} words={[t("settings-security")]} query={query}>
           <Choices
             name="lock"
@@ -435,6 +447,217 @@ function Transfer({ say }: { say: Say }) {
       <Button variant="ruled" busy={busy === "export"} aria-disabled={pw.length < 8 ? "true" : undefined} onClick={() => void runExport()}>
         {t("transfer-export")}
       </Button>
+    </div>
+  );
+}
+
+/** Recovery code (R-01): whether one is set up; create, replace or remove
+ * it with the master password (ADR 0126). A new code is shown once. */
+function RecoveryCode({ say }: { say: Say }) {
+  const t = useAppText();
+  const [has, setHas] = useState<boolean | undefined>(undefined);
+  const [asking, setAsking] = useState<"create" | "remove" | undefined>(undefined);
+  const [code, setCode] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    request("recovery.status", {}).then(setHas, () => {
+      setHas(undefined);
+    });
+  }, []);
+  return (
+    <div class="pr-recovery">
+      <p class="pr-note">{t("recovery-intro")}</p>
+      {has === undefined ? null : <p class="pr-note">{has ? t("recovery-on") : t("recovery-off")}</p>}
+      {code === undefined ? null : (
+        <>
+          <Field label={t("device-revoked.recovery-code")} value={code} secret mono />
+          <p class="pr-note">{t("device-revoked.recovery-write")}</p>
+        </>
+      )}
+      <div class="pr-setting__options">
+        <Button
+          variant="ruled"
+          onClick={() => {
+            setAsking("create");
+          }}
+        >
+          {has === true ? t("recovery-replace") : t("recovery-create")}
+        </Button>
+        {has === true ? (
+          <Button
+            variant="quiet"
+            onClick={() => {
+              setAsking("remove");
+            }}
+          >
+            {t("device-revoked.recovery-remove")}
+          </Button>
+        ) : null}
+      </div>
+      {has === true && asking === "create" ? <p class="pr-note">{t("recovery-replace-note")}</p> : null}
+      {asking === undefined ? null : (
+        <PasswordDialog
+          title={asking === "create" ? (has === true ? t("recovery-replace") : t("recovery-create")) : t("device-revoked.recovery-remove")}
+          seal={null}
+          onClose={() => {
+            setAsking(undefined);
+          }}
+          onPassword={async (password) => {
+            if (asking === "create") {
+              setCode(await request("recovery.create", { password }));
+              setHas(true);
+            } else {
+              await request("recovery.remove", { password });
+              setCode(undefined);
+              setHas(false);
+              say(t("device-revoked.recovery-removed"));
+            }
+            setAsking(undefined);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+/** Change the master password (`08` §5): current, new, new again. The
+ * fields are cleared as soon as the request is sent. */
+function ChangePassword({ say }: { say: Say }) {
+  const t = useAppText();
+  const [open, setOpen] = useState(false);
+  const [old, setOld] = useState("");
+  const [pw, setPw] = useState("");
+  const [pw2, setPw2] = useState("");
+  const [error, setError] = useState<string | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
+  const close = () => {
+    setOld("");
+    setPw("");
+    setPw2("");
+    setError(undefined);
+    setOpen(false);
+  };
+  const submit = async () => {
+    if (pw.length < 8) {
+      setError(t("passwd-too-short"));
+      return;
+    }
+    if (pw !== pw2) {
+      setError(t("recovery-mismatch"));
+      return;
+    }
+    setBusy(true);
+    try {
+      await request("account.changePassword", { old, new: pw });
+      close();
+      say(t("passwd-done"));
+    } catch (e) {
+      setOld("");
+      setError(failureText(l10n, e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div class="pr-passwd">
+      <p class="pr-note">{t("passwd-intro")}</p>
+      {open ? (
+        <>
+          <InputField label={t("passwd-current")} type="password" value={old} onInput={setOld} autoFocus />
+          <InputField label={t("passwd-new")} type="password" value={pw} onInput={setPw} />
+          <InputField label={t("passwd-new-again")} type="password" value={pw2} onInput={setPw2} error={error} onEnter={() => void submit()} />
+          <div class="pr-setting__options">
+            <Button variant="filled" busy={busy} onClick={() => void submit()}>
+              {t("passwd-change")}
+            </Button>
+            <Button variant="quiet" onClick={close}>
+              {t("recovery-back")}
+            </Button>
+          </div>
+        </>
+      ) : (
+        <div class="pr-setting__options">
+          <Button
+            variant="ruled"
+            onClick={() => {
+              setOpen(true);
+            }}
+          >
+            {t("passwd-change")}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The emergency kit again (master password), to print or save. */
+function KitSetting({ say }: { say: Say }) {
+  const t = useAppText();
+  const [asking, setAsking] = useState(false);
+  const [kit, setKit] = useState<EmergencyKit | undefined>(undefined);
+  return (
+    <div class="pr-kit">
+      <p class="pr-note">{t("kit-intro")}</p>
+      {kit === undefined ? (
+        <div class="pr-setting__options">
+          <Button
+            variant="ruled"
+            onClick={() => {
+              setAsking(true);
+            }}
+          >
+            {t("kit-show")}
+          </Button>
+        </div>
+      ) : (
+        <>
+          <div class="pr-card">
+            <Field label={t("setup-kit-account")} value={kit.accountId} mono />
+            <Field label={t("setup-kit-secret")} value={kit.secretKey} secret mono />
+            <Field label={t("settings-server")} value={kit.serverUrls.join(" · ")} mono />
+          </div>
+          <div class="pr-setting__options">
+            <Button
+              variant="ruled"
+              onClick={() => {
+                if (!printKit(kit, t)) say(t("common-error"));
+              }}
+            >
+              {t("setup-kit-print")}
+            </Button>
+            <Button
+              variant="ruled"
+              onClick={() => {
+                saveKit(kit, t);
+                say(t("kit-saved"));
+              }}
+            >
+              {t("setup-kit-save")}
+            </Button>
+            <Button
+              variant="quiet"
+              onClick={() => {
+                setKit(undefined);
+              }}
+            >
+              {t("kit-hide")}
+            </Button>
+          </div>
+        </>
+      )}
+      {asking ? (
+        <PasswordDialog
+          title={t("kit-show")}
+          seal={null}
+          onClose={() => {
+            setAsking(false);
+          }}
+          onPassword={async (password) => {
+            setKit(await request("account.kit", { password }));
+            setAsking(false);
+          }}
+        />
+      ) : null}
     </div>
   );
 }
