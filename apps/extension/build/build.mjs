@@ -50,6 +50,8 @@ await build({ root: ext, configFile, mode: "background", logLevel: "warn", ...wa
 const pkg = /** @type {unknown} */ (JSON.parse(readFileSync(join(ext, "package.json"), "utf8")));
 const version = typeof pkg === "object" && pkg !== null && "version" in pkg && typeof pkg.version === "string" ? pkg.version : "0.0.0";
 const json = (/** @type {unknown} */ value) => `${JSON.stringify(value, null, 2)}\n`;
+// The toolbar and package icons (build/icons.mjs, committed PNGs).
+cpSync(join(ext, "icons"), join(dist, "icons"), { recursive: true });
 writeFileSync(join(dist, "manifest.json"), json(manifest("firefox", version)));
 
 rmSync(chromium, { recursive: true, force: true });

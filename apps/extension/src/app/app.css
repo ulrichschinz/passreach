@@ -175,21 +175,48 @@ body[data-page="popup"] .pr-popup {
   background: var(--pr-bg-surface);
 }
 
+/* Chips and sort switch take one line each and scroll sideways when they
+   do not fit, so the list starts high even with many tags (critique 1, M12). */
 .pr-vault__chips {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: var(--pr-space-2);
-  padding: 0 var(--pr-space-4) var(--pr-space-2);
+  overflow-x: auto;
+  padding: var(--pr-space-1) var(--pr-space-4) var(--pr-space-2);
+  scrollbar-width: thin;
+}
+
+.pr-vault__chips > * {
+  flex: none;
 }
 
 .pr-vault__sort {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: var(--pr-space-1);
+  overflow-x: auto;
   padding: 0 var(--pr-space-4) var(--pr-space-2);
   color: var(--pr-text-muted);
   font-size: var(--pr-font-size-sm);
+  white-space: nowrap;
+  scrollbar-width: thin;
+}
+
+.pr-vault__sort > * {
+  flex: none;
+}
+
+/* Narrow (side panel): the group's name stays for screen readers only. */
+@media (max-width: 44.99em) {
+  .pr-vault__sort-label {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 
 .pr-vault__sort .pr-button[aria-pressed="true"] {
@@ -579,6 +606,109 @@ body[data-page="popup"] .pr-popup {
   color: var(--pr-vermilion);
 }
 
+.pr-diag__pending {
+  color: var(--pr-brass-ink);
+}
+
+/* The banner card sits apart from the steps below it (critique 1, m14). */
+.pr-diag__alert {
+  display: grid;
+  gap: var(--pr-space-2);
+  margin-block-end: var(--pr-space-6);
+}
+
+.pr-diag__alert-title {
+  margin: 0;
+}
+
 .pr-diag__skip {
   color: var(--pr-text-muted);
+}
+
+/* --- Editing in place (09 §6.3) ---------------------------------------------------- */
+
+.pr-editor__title {
+  margin: 0;
+  font-size: var(--pr-font-size-xl);
+  font-weight: var(--pr-font-weight-bold);
+  line-height: var(--pr-line-height-heading);
+}
+
+.pr-editor__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--pr-space-2);
+  align-items: end;
+}
+
+.pr-editor__add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pr-space-2);
+}
+
+.pr-editor__select select,
+.pr-editor__notes textarea {
+  padding: var(--pr-space-2) var(--pr-space-3);
+  border: var(--pr-line-hair) solid var(--pr-line-control);
+  border-radius: var(--pr-radius-control);
+  background: var(--pr-bg-raised);
+  color: var(--pr-text-primary);
+  font: inherit;
+}
+
+.pr-editor__notes textarea {
+  box-sizing: border-box;
+  inline-size: 100%;
+  resize: vertical;
+}
+
+.pr-editor__select select:focus-visible,
+.pr-editor__notes textarea:focus-visible {
+  outline: var(--pr-focus-width) solid var(--pr-brass);
+  outline-offset: var(--pr-focus-offset);
+}
+
+/* Verlauf with "Wiederherstellen" (09 §6.3). */
+.pr-history__entry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--pr-space-2);
+}
+
+.pr-link {
+  color: var(--pr-dusk);
+  text-underline-offset: 0.2em;
+}
+
+.pr-link:focus-visible {
+  outline: var(--pr-focus-width) solid var(--pr-brass);
+  outline-offset: var(--pr-focus-offset);
+  border-radius: var(--pr-radius-control);
+}
+
+/* --- After revoking a device (07 §4.6) ----------------------------------------------- */
+
+.pr-after {
+  display: grid;
+  gap: var(--pr-space-2);
+  margin-block-end: var(--pr-space-6);
+}
+
+.pr-after__title {
+  margin: 0;
+  font-size: var(--pr-font-size-lg);
+}
+
+.pr-after__progress {
+  inline-size: 100%;
+  accent-color: var(--pr-brass);
+}
+
+.pr-after__recovery {
+  display: grid;
+  gap: var(--pr-space-2);
 }

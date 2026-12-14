@@ -87,11 +87,23 @@ log-kit-shown = The emergency kit was shown, printed or saved.
 ## Extension shell (E-00)
 
 device-revoke-question = Was the device unlocked when you lost it?
+    .missing = Choose an answer.
 device-revoke-was-no = No, it was locked
 device-revoke-was-yes = Yes
 device-revoke-was-unsure = I am not sure
 device-revoke-name-label = Name of the device
 device-revoked = { $name } no longer has access to your vault.
+    .change = Change these passwords next
+    .recovery-title = Recovery code
+    .recovery-body = The device may have known your recovery code. Create a new one or remove it.
+    .recovery-new = Create a new recovery code
+    .recovery-remove = Remove the recovery code
+    .recovery-removed = Recovery code removed.
+    .recovery-code = New recovery code
+    .recovery-write = Write this code down and keep it safe. It is shown only now.
+    .rotation-start = Preparing new keys …
+    .rotation = New keys: { $done } of { $total } items
+    .rotation-done = All items have new keys.
 device-revoked-rotate = { $name } no longer has access. Change the passwords of your most important items next.
 setup-demo-note = Demo: this pre-release build has a built-in sample server.
 setup-demo-use = Use the sample invitation

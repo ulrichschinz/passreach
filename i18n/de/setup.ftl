@@ -87,11 +87,23 @@ log-kit-shown = Das Notfallkit wurde angezeigt, gedruckt oder gespeichert.
 ## Extension-Schale (E-00)
 
 device-revoke-question = War das Gerät entsperrt, als du es verloren hast?
+    .missing = Wähle eine Antwort.
 device-revoke-was-no = Nein, es war gesperrt
 device-revoke-was-yes = Ja
 device-revoke-was-unsure = Ich weiß es nicht
 device-revoke-name-label = Name des Geräts
 device-revoked = { $name } hat keinen Zugriff mehr auf deinen Tresor.
+    .change = Diese Passwörter als Nächstes ändern
+    .recovery-title = Wiederherstellungscode
+    .recovery-body = Das Gerät konnte deinen Wiederherstellungscode kennen. Erstelle einen neuen oder entferne ihn.
+    .recovery-new = Neuen Wiederherstellungscode erstellen
+    .recovery-remove = Wiederherstellungscode entfernen
+    .recovery-removed = Wiederherstellungscode entfernt.
+    .recovery-code = Neuer Wiederherstellungscode
+    .recovery-write = Schreib diesen Code auf und bewahre ihn sicher auf. Er wird nur jetzt angezeigt.
+    .rotation-start = Neue Schlüssel werden vorbereitet …
+    .rotation = Neue Schlüssel: { $done } von { $total } Einträgen
+    .rotation-done = Alle Einträge haben neue Schlüssel.
 device-revoked-rotate = { $name } hat keinen Zugriff mehr. Ändere als Nächstes die Passwörter deiner wichtigsten Einträge.
 setup-demo-note = Demo: Diese Vorabversion hat einen eingebauten Beispiel-Server.
 setup-demo-use = Beispiel-Einladung einsetzen

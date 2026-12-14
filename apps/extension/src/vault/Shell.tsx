@@ -10,14 +10,14 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { request } from "../shared/channel";
 import type { Status } from "../shared/core";
 import { webext } from "../shared/webext";
-import { Button, Menu, Sigil, StatusThread, timedNotice, UntrustedBanner, type Notice } from "../ui";
+import { Button, Logo, Menu, Sigil, StatusThread, timedNotice, UntrustedBanner, type Notice } from "../ui";
 import { LockScreen } from "../app/LockScreen";
 import { threadState, useAppState } from "../app/state";
 import { useAppText, type AppTextId } from "../app/texts";
 import { Devices } from "./Devices";
 import { Diagnosis } from "./Diagnosis";
 import { Health } from "./Health";
-import { Items } from "./Items";
+import { Items, type Route } from "./Items";
 import { SettingsPage } from "./Settings";
 
 export type Section = "items" | "health" | "devices" | "settings" | "diagnosis";
@@ -26,6 +26,19 @@ const SECTIONS: readonly Section[] = ["items", "health", "devices", "settings", 
 function sectionOf(hash: string): Section {
   const s = hash.replace(/^#/, "");
   return SECTIONS.find((x) => x === s) ?? "items";
+}
+
+/**
+ * An item to open or edit, or a login to create, from the address:
+ * `#item=<id>`, `#edit=<id>`, `#new` or `#new=<page origin>` (from the
+ * popup's "Login anlegen" and the health cards).
+ */
+export function routeOf(hash: string): Route {
+  const m = /^#(item|edit|new)(?:=(.*))?$/.exec(hash);
+  if (m === null) return null;
+  const arg = m[2] === undefined ? undefined : decodeURIComponent(m[2]);
+  if (m[1] === "new") return { create: arg !== undefined && /^https?:\/\//.test(arg) ? arg : null };
+  return arg === undefined || arg === "" ? null : { open: arg, edit: m[1] === "edit" };
 }
 
 const TITLES: Record<Section, AppTextId | "status-open-diagnosis"> = {
@@ -43,12 +56,14 @@ export function VaultApp() {
   const t = useAppText();
   const { state, failed, refresh } = useAppState();
   const [section, setSection] = useState<Section>(() => sectionOf(window.location.hash));
+  const [route, setRoute] = useState<Route>(() => routeOf(window.location.hash));
   const [notice, setNotice] = useState<Notice | null>(null);
   const inPanel = new URLSearchParams(window.location.search).get("in") === "panel";
 
   useEffect(() => {
     const onHash = () => {
       setSection(sectionOf(window.location.hash));
+      setRoute(routeOf(window.location.hash));
     };
     window.addEventListener("hashchange", onHash);
     return () => {
@@ -122,13 +137,16 @@ export function VaultApp() {
   else if (section === "devices") main = <Devices say={say} />;
   else if (section === "settings") main = <SettingsPage status={status} demo={state.demo} say={say} />;
   else if (section === "diagnosis") main = <Diagnosis status={status} />;
-  else main = <Items say={say} />;
+  else main = <Items key={JSON.stringify(route)} say={say} route={route} />;
 
   const unlocked = status.lock === "unlocked";
   return (
     <div class="pr-shell" data-in={inPanel ? "panel" : "tab"}>
       <header class="pr-shell__head">
-        <p class="pr-shell__brand">passreach</p>
+        <p class="pr-shell__brand">
+          <Logo locked={!unlocked} />
+          <span>passreach</span>
+        </p>
         <h1 class="pr-shell__title">{unlocked ? t(TITLES[section]) : ""}</h1>
         {unlocked ? (
           <Menu

@@ -8,7 +8,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { request } from "../shared/channel";
 import type { ShownHealth, ShownItem } from "../shared/protocol";
-import { Sigil } from "../ui";
+import { Button, Sigil } from "../ui";
 import { l10n } from "../app/boot";
 import { failureText } from "../app/state";
 import { useAppText, type AppTextId } from "../app/texts";
@@ -34,25 +34,44 @@ function Ring({ score, label }: { score: number; label: string }) {
   );
 }
 
-function Card({ title, action, items }: { title: AppTextId; action: AppTextId; items: ShownItem[] }) {
+/** Opens an entry in the vault, in place for editing (09 §6.3). */
+function openEntry(id: string, edit: boolean): void {
+  window.location.hash = `${edit ? "edit" : "item"}=${encodeURIComponent(id)}`;
+}
+
+/**
+ * One card: its list, and the next sensible action as a button (09 §6.3):
+ * change the first password, or set up a code for the first login.
+ */
+function Card({ title, advice, next, items }: { title: AppTextId; advice: AppTextId; next: AppTextId; items: ShownItem[] }) {
   const t = useAppText();
+  const first = items[0];
   return (
     <section class="pr-card pr-health__card" aria-labelledby={`h-${title}`}>
       <h2 id={`h-${title}`}>
         <span>{t(title)}</span>
         <span class="pr-health__count">{items.length}</span>
       </h2>
-      <p class="pr-note">{items.length === 0 ? t("health-none") : t(action)}</p>
+      <p class="pr-note">{items.length === 0 ? t("health-none") : t(advice)}</p>
       {items.length === 0 ? null : (
         <ul class="pr-health__items">
           {items.slice(0, SHOWN).map((x, i) => (
             <li key={`${x.id}-${String(i)}`}>
               <Sigil source={{ kind: "svg", svg: x.sigilSvg }} size="list" />
-              <span>{x.name}</span>
+              <a class="pr-link" href={`#item=${encodeURIComponent(x.id)}`}>
+                {x.name}
+              </a>
             </li>
           ))}
           {items.length > SHOWN ? <li class="pr-muted">{t("health-more", { count: items.length - SHOWN })}</li> : null}
         </ul>
+      )}
+      {first === undefined ? null : (
+        <div class="pr-actions">
+          <Button variant="ruled" onClick={() => { openEntry(first.id, true); }}>
+            {t(next, { name: first.name })}
+          </Button>
+        </div>
       )}
     </section>
   );
@@ -84,10 +103,10 @@ export function Health() {
         </div>
       </div>
       <div class="pr-health__cards">
-        <Card title="health-weak" action="health-weak-action" items={report.weak} />
-        <Card title="health-reused" action="health-reused-action" items={report.reused.flat()} />
-        <Card title="health-old" action="health-old-action" items={report.old} />
-        <Card title="health-no-second-factor" action="health-no-second-factor-action" items={report.noSecondFactor} />
+        <Card title="health-weak" advice="health-weak.advice" next="health-weak.next" items={report.weak} />
+        <Card title="health-reused" advice="health-reused.advice" next="health-reused.next" items={report.reused.flat()} />
+        <Card title="health-old" advice="health-old.advice" next="health-old.next" items={report.old} />
+        <Card title="health-no-second-factor" advice="health-no-second-factor.advice" next="health-no-second-factor.next" items={report.noSecondFactor} />
       </div>
     </div>
   );

@@ -10,9 +10,10 @@ import type { Status } from "../shared/core";
 import { type Push } from "../shared/protocol";
 import { requireWebext, type Port } from "../shared/webext";
 import { Core } from "./core";
-import { createHandlers } from "./handlers";
+import { createHandlers, type Capture } from "./handlers";
+import { indicate } from "./indicator";
 import { createRouter, type Route } from "./router";
-import { classify, originOf } from "./senders";
+import { acceptsEventPort, originOf } from "./senders";
 
 const api = requireWebext();
 const ownOrigin = originOf(api.runtime.getURL(""));
@@ -30,15 +31,32 @@ function push(message: Push): void {
   }
 }
 
+const capture: { value: Capture | undefined } = { value: undefined };
+const browserName = api.runtime.getURL("").startsWith("moz-extension:") ? "firefox" : "chromium";
+
+/** The toolbar button follows the lock state and a waiting save (09 §5). */
+async function showState(core: Core): Promise<void> {
+  const status = core.client.status();
+  const pending = status.lock === "unlocked" ? (await core.client.pendingSaveList().catch(() => [])).length > 0 : false;
+  await indicate(api, status.lock, capture.value !== undefined || pending);
+}
+
 const ready: Promise<{ route: Route; core: Core }> = Core.start(api).then((core) => {
   const handlers = createHandlers({
     core,
     api,
     changed: (status: Status) => {
       push({ kind: "status", status });
+      void showState(core);
     },
     demoPage: { url: null },
+    capture,
+    saveChanged: () => {
+      void showState(core);
+    },
+    browser: browserName,
   });
+  void showState(core);
   core.onNewClient = () => {
     void pump(core);
   };
@@ -54,7 +72,12 @@ async function pump(core: Core): Promise<void> {
     const event = await events.next();
     if (event === undefined || generation !== core.generation) break;
     if (event.kind === "statusChanged") push({ kind: "status", status: event.status });
-    else if (event.kind === "locked") push({ kind: "status", status: core.client.status() });
+    else if (event.kind === "locked") {
+      // 07 §4.3: captured values go with the lock.
+      capture.value = undefined;
+      push({ kind: "status", status: core.client.status() });
+    }
+    if (event.kind === "statusChanged" || event.kind === "locked") void showState(core);
     else if (event.kind === "itemsChanged") push({ kind: "items" });
   }
   events.free();
@@ -72,8 +95,7 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
 api.runtime.onConnect.addListener((port) => {
   // The event port is for the extension's own pages only.
-  const who = port.sender === undefined ? undefined : classify(port.sender, self);
-  if (port.name !== "events" || who?.ok !== true || who.sender.kind === "content") {
+  if (!acceptsEventPort(port.name, port.sender, self)) {
     port.disconnect();
     return;
   }

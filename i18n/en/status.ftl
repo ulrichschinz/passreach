@@ -30,3 +30,4 @@ diag-vault-behind = The server is missing changes that this device already has, 
 diag-login-expired = Your sign-in has expired. Unlock your vault, and this device signs in again.
 diag-login-revoked = This device no longer has access to your vault. To keep using it, add it again from another device.
 diag-more = For a detailed diagnosis, run “passreach doctor” in a terminal.
+diag-vault-pending = { $count } changes are waiting for the server.

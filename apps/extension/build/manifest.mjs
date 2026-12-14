@@ -40,9 +40,18 @@ export function manifest(browser, version) {
     short_name: "PassReach",
     version,
     description: "Pre-alpha build of the PassReach extension. It runs on built-in demo data and stores nothing.",
+    // The logo (09 §5); the button starts as "locked", the background
+    // switches it with the lock state (src/background/indicator.ts).
+    icons: { 16: "icons/unlocked-16.png", 32: "icons/unlocked-32.png", 48: "icons/unlocked-48.png", 128: "icons/unlocked-128.png" },
     action: {
       default_title: "PassReach",
       default_popup: "popup.html",
+      default_icon: { 16: "icons/locked-16.png", 32: "icons/locked-32.png", 48: "icons/locked-48.png" },
+    },
+    // Opening the popup by keyboard (07 §4.2: Ctrl+Shift+L / ⌘⇧L). The
+    // browser may refuse a taken shortcut; the setup says so (07 §4.1).
+    commands: {
+      _execute_action: { suggested_key: { default: "Ctrl+Shift+L", mac: "Command+Shift+L" } },
     },
     content_security_policy: { extension_pages: CSP },
     // No content scripts, no web-accessible resources, no external

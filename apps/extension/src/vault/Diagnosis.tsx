@@ -9,7 +9,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { request } from "../shared/channel";
 import type { ClientError, Status } from "../shared/core";
-import { groupSteps, type Shown } from "../app/diag";
+import { groupSteps, reconcile, type Shown } from "../app/diag";
 import { Icon } from "../ui";
 import { l10n } from "../app/boot";
 import { failureText } from "../app/state";
@@ -23,6 +23,8 @@ function errorText(t: ReturnType<typeof useAppText>, error: ClientError | undefi
       return `${t("conn-identity-body")} ${t("conn-identity-help")}`;
     case "serverUntrusted":
       return t("conn-rollback-body");
+    case "grantRejected":
+      return t("diag-login-revoked");
     case "sessionExpired":
       return t("diag-login-expired");
     case "deviceRevoked":
@@ -34,12 +36,12 @@ function errorText(t: ReturnType<typeof useAppText>, error: ClientError | undefi
 
 export function Diagnosis({ status }: { status: Status }) {
   const t = useAppText();
-  const [steps, setSteps] = useState<Shown[] | undefined>(undefined);
+  const [checked, setChecked] = useState<Shown[] | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
   useEffect(() => {
     request("diag.check", {}).then(
       (r) => {
-        setSteps(groupSteps(r));
+        setChecked(groupSteps(r));
         document.body.dataset["ready"] = "diagnosis";
       },
       (e: unknown) => {
@@ -47,11 +49,18 @@ export function Diagnosis({ status }: { status: Status }) {
       },
     );
   }, [status.trust.kind, status.connection]);
+  const steps = checked === undefined ? undefined : reconcile(checked, status);
+  const word = (s: Shown): string => {
+    if (s.outcome === "ok") return s.step === "diag-step-vault" ? t("diag-vault-current") : t("diag-ok");
+    if (s.outcome === "pending") return t("diag-vault-pending", { count: s.pending ?? 0 });
+    if (s.outcome === "skipped") return t("diag-skipped");
+    return errorText(t, s.error);
+  };
   return (
     <div class="pr-page">
       {status.trust.kind === "serverIdentityMismatch" || status.trust.kind === "serverUntrusted" ? (
-        <div class="pr-card" role="alert">
-          <p class="pr-diag__bad">
+        <div class="pr-card pr-diag__alert" role="alert">
+          <p class="pr-diag__bad pr-diag__alert-title">
             <strong>{t("conn-identity-title")}</strong>
           </p>
           <p class="pr-note">{status.trust.kind === "serverUntrusted" ? t("conn-rollback-body") : `${t("conn-identity-body")} ${t("conn-identity-help")}`}</p>
@@ -63,13 +72,13 @@ export function Diagnosis({ status }: { status: Status }) {
         <ol class="pr-diag">
           {steps.map((s) => (
             <li key={s.step}>
-              <span class={s.outcome === "ok" ? "pr-diag__ok" : s.outcome === "failed" ? "pr-diag__bad" : "pr-diag__skip"}>
-                <Icon name={s.outcome === "ok" ? "check" : s.outcome === "failed" ? "warning" : "dots-three"} />
+              <span class={s.outcome === "ok" ? "pr-diag__ok" : s.outcome === "failed" ? "pr-diag__bad" : s.outcome === "pending" ? "pr-diag__pending" : "pr-diag__skip"}>
+                <Icon name={s.outcome === "ok" ? "check" : s.outcome === "failed" ? "warning" : s.outcome === "pending" ? "clock-countdown" : "dots-three"} />
               </span>
               <span>
                 <strong>{t(s.step)}</strong>
                 <br />
-                <span class="pr-secondary">{s.outcome === "ok" ? (s.step === "diag-step-vault" ? t("diag-vault-current") : t("diag-ok")) : s.outcome === "skipped" ? t("diag-skipped") : errorText(t, s.error)}</span>
+                <span class="pr-secondary">{word(s)}</span>
               </span>
             </li>
           ))}

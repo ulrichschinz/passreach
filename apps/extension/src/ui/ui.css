@@ -999,7 +999,8 @@
 }
 
 .pr-thread--offline,
-.pr-thread--locked {
+.pr-thread--locked,
+.pr-thread--noAccount {
   --pr-thread-color: var(--pr-text-muted);
 }
 
@@ -1395,4 +1396,59 @@
 
 .pr-menu__item .pr-icon {
   color: var(--pr-text-secondary);
+}
+
+/* --- Logo (09 §5) and setup progress (09 §6.5) ------------------------------------ */
+
+.pr-logo {
+  flex: none;
+  display: block;
+}
+
+.pr-logo--sm {
+  inline-size: var(--pr-sigil-size-list);
+  block-size: var(--pr-sigil-size-list);
+}
+
+.pr-logo--lg {
+  inline-size: var(--pr-sigil-size-detail);
+  block-size: var(--pr-sigil-size-detail);
+}
+
+/* In progress: the grid on a quiet tile, strokes in brass as they join. */
+.pr-logo__tile {
+  fill: var(--pr-bg-raised);
+  stroke: var(--pr-line-control);
+  stroke-width: 2;
+  transition: fill var(--pr-motion-state) var(--pr-motion-curve);
+}
+
+.pr-logo__point {
+  fill: var(--pr-line-control);
+}
+
+.pr-logo__strokes {
+  fill: none;
+  stroke: var(--pr-brass-ink);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Finished: the logo, brass tile with ink strokes. */
+.pr-logo--done .pr-logo__tile {
+  fill: var(--pr-brass);
+  stroke: none;
+}
+
+.pr-logo--done .pr-logo__point,
+.pr-logo--done .pr-logo__dot {
+  fill: var(--pr-brass-on);
+}
+
+.pr-logo--done .pr-logo__strokes {
+  stroke: var(--pr-brass-on);
+}
+
+.pr-logo--locked .pr-logo__tile {
+  fill: var(--pr-line-control);
 }

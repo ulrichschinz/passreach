@@ -56,6 +56,19 @@ export interface WebExt {
     create(info: { url: string; active?: boolean }): Promise<Tab>;
   };
   storage: { local: StorageArea; session: StorageArea };
+  /** The toolbar button (both browsers in Manifest V3). */
+  action: {
+    setIcon(details: { path: Record<string, string> }): Promise<void>;
+    setBadgeText(details: { text: string }): Promise<void>;
+    setBadgeBackgroundColor(details: { color: string }): Promise<void>;
+    setBadgeTextColor?(details: { color: string }): Promise<void>;
+    setTitle(details: { title: string }): Promise<void>;
+  };
+  commands?: {
+    getAll(): Promise<{ name?: string; shortcut?: string }[]>;
+    /** Firefox 137+: opens the add-on shortcut settings. */
+    openShortcutSettings?(): Promise<void>;
+  };
   sidePanel?: { open(info: { windowId: number }): Promise<void> };
   sidebarAction?: { open(): Promise<void> };
 }

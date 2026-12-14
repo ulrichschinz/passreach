@@ -90,3 +90,14 @@ export function classify(sender: MessageSender, self: Self): Classified {
   if (tabId === undefined || sender.frameId === undefined) return { ok: false, refusal: "no-tab" };
   return { ok: true, sender: { kind: "content", tabId, frameId: sender.frameId, origin } };
 }
+
+/**
+ * Whether a port may receive the background's pushes: only the "events"
+ * port of one of the extension's own pages; a content script, another
+ * extension or a port of any other name is disconnected.
+ */
+export function acceptsEventPort(name: string, sender: MessageSender | undefined, self: Self): boolean {
+  if (name !== "events" || sender === undefined) return false;
+  const who = classify(sender, self);
+  return who.ok && who.sender.kind !== "content";
+}

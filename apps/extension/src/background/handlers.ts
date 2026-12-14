@@ -6,8 +6,8 @@
 // client and shape its answers for the pages (sigils rendered here, so a
 // page needs one round trip).
 
-import type { ItemSummary, Status } from "../shared/core";
-import type { AppState, Kind, PageInfo, Params, PopupData, Result, ShownItem } from "../shared/protocol";
+import type { ItemSummary, ItemView, Status } from "../shared/core";
+import type { AppState, ExtMode, ItemDetail, Kind, PageInfo, Params, PopupData, Result, SaveOffer, ShownItem } from "../shared/protocol";
 import type { WebExt } from "../shared/webext";
 import { parseOrigin, type Core } from "./core";
 import type { Sender } from "./senders";
@@ -20,6 +20,18 @@ const RECENT = 8;
 const STARTED = Date.now();
 /** Sigil size the pages get; SVG scales, 32 is the popup row (09 §5). */
 const SIGIL_SIZE = 32;
+/** 07 §4.3: the background holds a captured login at most 5 minutes. */
+export const CAPTURE_MS = 5 * 60 * 1000;
+const MODE_KEY = "mode";
+
+/** A submitted login as the content script reports it (E-05; in E-00 the demo switch). */
+export interface Capture {
+  origin: string;
+  username: string;
+  password: string;
+  /** Dropped after this time (ms since 1970). */
+  until: number;
+}
 
 export interface Context {
   core: Core;
@@ -28,6 +40,12 @@ export interface Context {
   changed: (status: Status) => void;
   /** Demo switch: the page the popup shows when the active tab is no web page. */
   demoPage: { url: string | null };
+  /** The submitted login waiting for the popup, if any (memory only, never stored). */
+  capture: { value: Capture | undefined };
+  /** Called when a save card appears or goes (the toolbar badge). */
+  saveChanged: () => void;
+  /** The browser this background runs in. */
+  browser: "chromium" | "firefox";
 }
 
 export function createHandlers(ctx: Context): Handlers {
@@ -43,6 +61,46 @@ export function createHandlers(ctx: Context): Handlers {
     return svg;
   };
   const shown = (s: ItemSummary): ShownItem => ({ ...s, sigilSvg: sigil(s.sigil.kind, s.sigil.key) });
+  const detail = (item: ItemView): ItemDetail => ({ item, sigilSvg: sigil(item.summary.sigil.kind, item.summary.sigil.key) });
+  /** The capture, unless it has expired; an expired one is dropped. */
+  const capture = (): Capture | undefined => {
+    const c = ctx.capture.value;
+    if (c !== undefined && Date.now() > c.until) {
+      ctx.capture.value = undefined;
+      ctx.saveChanged();
+      return undefined;
+    }
+    return c;
+  };
+  const readMode = async (): Promise<ExtMode | undefined> => {
+    const v = (await ctx.api.storage.local.get(MODE_KEY))[MODE_KEY];
+    return v === "comfort" || v === "strict" ? v : undefined;
+  };
+
+  /**
+   * The save card for this page (07 §4.3): the capture is handed to the
+   * client only now, when the user opened the popup; the client decides
+   * between save, update and "already saved" and keeps the question.
+   */
+  async function saveOffer(page: PageInfo, hits: readonly ShownItem[]): Promise<SaveOffer | undefined> {
+    const held = capture();
+    if (held !== undefined && held.origin === page.origin) {
+      ctx.capture.value = undefined;
+      const offer = await c().pendingSaveOffer({ origin: parseOrigin(held.origin), username: held.username, password: held.password });
+      ctx.saveChanged();
+      if (offer === undefined) {
+        const same = hits.find((h) => h.subtitle === held.username) ?? hits[0];
+        if (same !== undefined) return { kind: "already", item: same };
+      }
+    }
+    const here = parseOrigin(page.origin);
+    const pending = (await c().pendingSaveList()).find((p) => p.origin.scheme === here.scheme && p.origin.host === here.host && p.origin.port === here.port);
+    if (pending === undefined) return undefined;
+    if (pending.kind.kind === "new") return { kind: "save", id: pending.id, username: pending.username };
+    const itemId = pending.kind.itemId;
+    const item = hits.find((h) => h.id === itemId) ?? shown((await c().vaultGet(itemId)).summary);
+    return { kind: "update", id: pending.id, username: pending.username, item };
+  }
   const status = (s: Status): Status => {
     ctx.changed(s);
     return s;
@@ -72,6 +130,8 @@ export function createHandlers(ctx: Context): Handlers {
         homeSeal: s.lock === "noAccount" ? undefined : c().homeSeal(96, true),
         demo: true,
         since: STARTED,
+        mode: await readMode(),
+        saveWaiting: capture() !== undefined || (s.lock === "unlocked" && (await c().pendingSaveList()).length > 0),
       };
       return state;
     },
@@ -89,13 +149,14 @@ export function createHandlers(ctx: Context): Handlers {
     },
     "lock.lock": async () => {
       const s = await c().lock();
+      ctx.capture.value = undefined;
       await ctx.core.noteLock(false);
       return status(s);
     },
     "popup.open": async () => {
       const s = c().status();
       const page = await pageInfo();
-      const data: PopupData = { status: s, page, hits: [], related: [], recent: [] };
+      const data: PopupData = { status: s, page, hits: [], related: [], recent: [], save: undefined };
       if (s.lock !== "unlocked") return data;
       const seen = new Set<string>();
       if (page !== undefined) {
@@ -105,17 +166,38 @@ export function createHandlers(ctx: Context): Handlers {
         for (const x of [...found.hits, ...found.related]) seen.add(x.item.id);
         const known = [...found.hits, ...found.related].find((x) => x.item.sigil.kind === "web");
         if (known !== undefined) page.registrable = known.item.sigil.key;
+        data.save = await saveOffer(page, data.hits);
       }
       const recent = await c().vaultList({ view: "all", sort: "lastUsed", tag: undefined, template: undefined });
       data.recent = recent.filter((x) => !seen.has(x.id)).slice(0, RECENT).map(shown);
       return data;
     },
     "vault.list": async ({ filter }) => (await c().vaultList(filter)).map(shown),
-    "vault.search": async ({ query }) => (await c().vaultSearch(query)).map(shown),
-    "vault.get": async ({ id }) => {
-      const item = await c().vaultGet(id);
-      return { item, sigilSvg: sigil(item.summary.sigil.kind, item.summary.sigil.key) };
+    "vault.search": async ({ query, filter }) => {
+      const found = await c().vaultSearch(query);
+      if (filter === null) return found.map(shown);
+      // The search keeps to the view and tag the user chose (09 §6.3).
+      const within = new Set((await c().vaultList(filter)).map((x) => x.id));
+      return found.filter((x) => within.has(x.id)).map(shown);
     },
+    "vault.tagged": async ({ prefix }) => {
+      const p = prefix.toLowerCase();
+      const tags = (await c().vaultTags()).filter((x) => x.tag.toLowerCase().startsWith(p)).map((x) => x.tag);
+      const seen = new Set<string>();
+      const out: ShownItem[] = [];
+      for (const tag of tags) {
+        for (const item of await c().vaultList({ view: "all", sort: "name", tag, template: undefined })) {
+          if (seen.has(item.id)) continue;
+          seen.add(item.id);
+          out.push(shown(item));
+        }
+      }
+      return out;
+    },
+    "vault.get": async ({ id }) => detail(await c().vaultGet(id)),
+    "vault.create": async ({ draft }) => detail(await c().vaultCreate(draft)),
+    "vault.update": async ({ id, revision, draft }) => detail(await c().vaultUpdate(id, revision, draft)),
+    "vault.restoreRevision": async ({ id, revision }) => detail(await c().vaultRestoreRevision(id, revision)),
     "vault.reveal": async ({ handle }) => c().vaultReveal(handle),
     "vault.tags": async () => c().vaultTags(),
     "vault.history": async ({ id }) => c().vaultHistory(id),
@@ -124,8 +206,29 @@ export function createHandlers(ctx: Context): Handlers {
       return null;
     },
     "totp.code": async ({ id }) => c().totpCode(id),
-    "devices.list": async () => c().devicesList(),
-    "devices.revoke": async ({ id, wasUnlocked, password }) => c().devicesRevoke(id, wasUnlocked, { kind: "password", value: password }),
+    "devices.list": async () => {
+      // The fake's sample names this device "Firefox on this computer" in
+      // every browser; a real device is named at setup (ADR 0603).
+      const list = await c().devicesList();
+      const own = list.find((d) => d.thisDevice);
+      const name = ctx.browser === "firefox" ? "Firefox" : "Chromium";
+      if (own !== undefined && own.name !== name) {
+        await c().devicesRenameThisDevice(name);
+        own.name = name;
+      }
+      if (own !== undefined) own.platform = ctx.browser;
+      return list;
+    },
+    "devices.revoke": async ({ id, wasUnlocked, password }) => {
+      const outcome = await c().devicesRevoke(id, wasUnlocked, { kind: "password", value: password });
+      return { ...outcome, changePasswords: outcome.changePasswords.map(shown) };
+    },
+    "devices.rotation": async () => (await c().rotationState()) ?? null,
+    "recovery.create": async ({ password }) => c().createRecoveryCode({ kind: "password", value: password }),
+    "recovery.remove": async ({ password }) => {
+      await c().removeRecoveryCode({ kind: "password", value: password });
+      return null;
+    },
     "settings.get": async () => c().settingsGet(),
     "settings.set": async ({ settings }) => c().settingsSet(settings),
     "health.report": async () => {
@@ -166,9 +269,22 @@ export function createHandlers(ctx: Context): Handlers {
       await c().confirmKitStored();
       return null;
     },
+    "setup.suggest": async () => c().generatorPassphrase({ words: 5, separator: "-", capitalize: false, includeNumber: true }),
+    "mode.set": async ({ mode }) => {
+      await ctx.api.storage.local.set({ [MODE_KEY]: mode });
+      return null;
+    },
+    "save.answer": async ({ id, answer }) => {
+      if (answer === "save") await c().pendingSaveAccept(id);
+      else if (answer === "never") await c().pendingSaveNeverForSite(id);
+      else await c().pendingSaveDismiss(id);
+      ctx.saveChanged();
+      return null;
+    },
     "demo.reset": async ({ scenario, extraItems }) => {
       await ctx.core.reset(scenario, extraItems);
       sigils.clear();
+      ctx.capture.value = undefined;
       return status(c().status());
     },
     "demo.trust": ({ trust }) => {
@@ -181,6 +297,13 @@ export function createHandlers(ctx: Context): Handlers {
     },
     "demo.page": ({ url }) => {
       ctx.demoPage.url = url;
+      return Promise.resolve(null);
+    },
+    "demo.capture": ({ url, username, password }) => {
+      const origin = new URL(url).origin;
+      if (!/^https?:/.test(origin)) return Promise.reject(new Error("not a web page"));
+      ctx.capture.value = { origin, username, password, until: Date.now() + CAPTURE_MS };
+      ctx.saveChanged();
       return Promise.resolve(null);
     },
   };

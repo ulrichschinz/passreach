@@ -58,6 +58,7 @@ export function useAppState(): { state: AppState | undefined; failed: boolean; r
 
 /** The status thread's state for a client status (09 §6.6). */
 export function threadState(status: Status): ThreadState {
+  if (status.lock === "noAccount") return { kind: "noAccount" };
   if (status.lock !== "unlocked") return { kind: "locked" };
   const trust = status.trust.kind;
   if (trust === "serverUntrusted" || trust === "serverIdentityMismatch" || trust === "grantRejected") return { kind: "untrusted" };
