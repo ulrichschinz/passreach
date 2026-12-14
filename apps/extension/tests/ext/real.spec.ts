@@ -8,8 +8,12 @@
 // (PR_DEV_HOSTS grants http://127.0.0.1/* without a prompt).
 
 import { randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import process from "node:process";
-import { send, waitFor, waitReady } from "./driver";
+import { launch, send, waitFor, waitReady } from "./driver";
+import { extPort } from "./fixture";
 import { expect, test } from "./fixture";
 
 const MOCK = process.env["PR_MOCK_URL"] ?? "";
@@ -106,4 +110,51 @@ test("real client: sign in on a second device with the kit link and the master p
   expect(await send(d, "lock.lock", {})).toMatchObject({ ok: true, value: { lock: "locked" } });
   await d.open("popup.html");
   expect(await waitReady(d)).toBe("lock");
+});
+
+test("real client: the account stays, locked, across a browser restart (H-1b)", async ({ extBrowser }, info) => {
+  test.skip(extBrowser !== "chromium", "profile reuse is wired for Chromium only");
+  const profile = mkdtempSync(join(tmpdir(), "pr-h1b-chromium-"));
+  const port = extPort(info.parallelIndex);
+  try {
+    const token = randomBytes(32);
+    const r = await fetch(`${MOCK}/mock/invites?token=${token.toString("hex")}`, { method: "POST", headers: { "PassReach-Mock-Control": "1" } });
+    expect(r.ok, await r.text()).toBe(true);
+    const link = `passreach:invite?u=${encodeURIComponent(MOCK)}&f=${b32(Buffer.from(SERVER_ID, "hex"))}&t=${b32(token)}`;
+
+    let d = await launch("chromium", { locale: "de-DE", scheme: "dark", port, profile });
+    try {
+      await d.open("setup.html");
+      expect(await send(d, "app.state", {})).toMatchObject({ ok: true, value: { status: { lock: "noAccount" } } });
+      expect(await send(d, "setup.invite", { link })).toMatchObject({ ok: true });
+      const kit = await send(d, "setup.create", { link, password: PASSWORD });
+      expect(kit.ok, JSON.stringify(kit.failure)).toBe(true);
+      await send(d, "setup.kitStored", {});
+      await d.open("vault.html");
+      const created = await send(d, "vault.create", {
+        draft: { template: "login", name: "Kept", fields: [], uris: [], tags: [], notes: "", favorite: false, reprompt: false, sigilOverride: undefined },
+      });
+      expect(created.ok, JSON.stringify(created.failure)).toBe(true);
+      expect((await send(d, "sync.now", {})).ok).toBe(true);
+    } finally {
+      await d.close();
+    }
+
+    // Restart: same profile, new browser. The URK is gone; the account is not.
+    d = await launch("chromium", { locale: "de-DE", scheme: "dark", port, profile });
+    try {
+      await d.open("vault.html");
+      expect(await send(d, "app.state", {})).toMatchObject({ ok: true, value: { status: { lock: "locked" } } });
+      // Nothing at rest unlocks without the master password.
+      expect((await send(d, "lock.password", { password: "wrong wrong wrong" })).ok).toBe(false);
+      expect(await send(d, "lock.password", { password: PASSWORD })).toMatchObject({ ok: true, value: { lock: "unlocked" } });
+      await send(d, "sync.now", {});
+      const list = (await send(d, "vault.list", { filter: { view: "all", sort: "name" } })) as { ok: boolean; value: { name: string }[] };
+      expect(list.value.map((x) => x.name)).toContain("Kept");
+    } finally {
+      await d.close();
+    }
+  } finally {
+    rmSync(profile, { recursive: true, force: true });
+  }
 });

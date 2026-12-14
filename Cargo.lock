@@ -1571,6 +1571,7 @@ dependencies = [
  "js-sys",
  "pr-client",
  "pr-crypto",
+ "pr-store",
  "pr-sync",
  "serde",
  "serde-wasm-bindgen",

@@ -22,7 +22,7 @@ crate-type = ["cdylib", "rlib"]
 fake = ["pr-client/fake"]
 # The real client (C-07 sprint cut): `WasmClient.real()` on fetch. Not a
 # default until the sprint's critique round.
-real = ["pr-client/real", "dep:pr-sync"]
+real = ["pr-client/real", "dep:pr-sync", "dep:pr-store", "dep:pr-crypto"]
 # DEV ONLY, deviation from ADR 0304/0544: runs Argon2id inside the
 # long-lived core instance instead of the discarded `pr-crypto-kdf-wasm`
 # instance, because pr-account calls `pr_crypto::argon2id` directly (no KDF
@@ -40,6 +40,7 @@ serde.workspace = true
 serde-wasm-bindgen.workspace = true
 pr-sync = { path = "../pr-sync", optional = true }
 pr-crypto = { path = "../pr-crypto", optional = true }
+pr-store = { path = "../pr-store", optional = true }
 
 [lints]
 workspace = true
