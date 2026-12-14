@@ -6,7 +6,7 @@
 //! login signature over `AuthSigInput` (`spec/protocol.md` §10.1).
 
 use pr_account::{ChainState, Composite, SignatureCheck};
-use pr_crypto::labels::{AUTH, COMMIT};
+use pr_crypto::labels::{AUTH, COMMIT, RECOVERY_LOGIN};
 use pr_format::{SignedChainEntry, Wire};
 use pr_mock_server::cbor::{Value, encode};
 use pr_mock_server::domain::ClientVerifier;
@@ -62,5 +62,26 @@ impl ClientVerifier for RealVerifier {
         chain
             .device(device)
             .is_some_and(|rec| Composite.verify(&rec.cert.sig_pub, COMMIT, commit, sig))
+    }
+
+    fn verify_identity_auth(
+        &self,
+        entries: &[Vec<u8>],
+        account: &Id,
+        nonce: &[u8; 32],
+        sig: &[u8],
+    ) -> bool {
+        let Ok(chain) = verified_chain(entries) else {
+            return false;
+        };
+        // IdentityAuthSigInput = [suite, "auth-identity", server_id, account_id, nonce]
+        let input = encode(&Value::Array(vec![
+            Value::Uint(0),
+            Value::text("auth-identity"),
+            Value::bytes(&self.server_id),
+            Value::bytes(account),
+            Value::bytes(nonce),
+        ]));
+        Composite.verify(chain.ik_sig_pub(), RECOVERY_LOGIN, &input, sig)
     }
 }

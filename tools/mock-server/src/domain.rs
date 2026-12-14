@@ -149,6 +149,16 @@ pub trait ClientVerifier: Send + Sync + std::fmt::Debug {
     /// embedded commit bytes) under the `DK_sig_pub` of `device` in the
     /// verified chain.
     fn verify_commit(&self, entries: &[Vec<u8>], device: &Id, commit: &[u8], sig: &[u8]) -> bool;
+    /// Verifies the `IdentityAuthSigInput` signature under the current
+    /// `IK_sig_pub` of the verified chain (label
+    /// `passreach/v1/recovery-login`).
+    fn verify_identity_auth(
+        &self,
+        entries: &[Vec<u8>],
+        account: &Id,
+        nonce: &[u8; 32],
+        sig: &[u8],
+    ) -> bool;
 }
 
 /// Runs the real commit-signature check, if a verifier is installed.
@@ -748,9 +758,17 @@ impl Domain {
                 None
             }
         });
+        let real_ok = match (&self.verifier, acc) {
+            (Some(v), Some(a)) => {
+                v.verify_identity_auth(&chain_bytes(&a.chain, None), &account, &nonce, sig)
+            }
+            (Some(_), None) => false,
+            (None, _) => true,
+        };
         let ok = ct_eq(&computed, &stored.unwrap_or(DUMMY_VERIFIER))
             && stored.is_some()
-            && !is_zero_sig(sig);
+            && !is_zero_sig(sig)
+            && real_ok;
         if !ok {
             return Err(ApiError::bare("BadCredentials"));
         }
