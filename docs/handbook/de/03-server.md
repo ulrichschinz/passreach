@@ -229,9 +229,15 @@ Automatische Sicherungen (Litestream-Vorlage, Skripte) sind geplant.
    `cargo build --release -p pr-server`).
 4. Starte das neue Programm mit demselben `--data`-Verzeichnis.
 
-Die Alpha gibt **keine Kompatibilitätszusage** für ihr Datenformat: Eine
-spätere Version kann ein Alpha-Datenverzeichnis vielleicht nicht lesen.
-Bewahre auf einem Alpha-Server nichts auf, was du nicht neu anlegen kannst.
+Die Datenbank trägt eine Schemaversion. Beim Start hebt der Server eine
+ältere Datenbank an Ort und Stelle an, in einer Transaktion: Schlägt das
+fehl, bleibt die Datei auf ihrer alten Version und der Server startet nicht.
+Eine Datenbank einer **neueren** Version oder eine Datei, die keine
+`passreachd`-Datenbank ist, wird abgelehnt und nicht verändert; zurück zur
+älteren Version kommst du nur über die Sicherung aus Schritt 2. Jede
+Änderung an einem gespeicherten Format bringt eine getestete Migration mit
+(ADR 0699), angefangen bei Datenbanken der Alpha. Behalte die Sicherung
+trotzdem, bis die neue Version eine Weile gelaufen ist.
 
 ## Was der Server protokolliert
 

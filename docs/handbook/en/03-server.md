@@ -211,9 +211,14 @@ Automated backups (Litestream template, scripts) are planned.
    `cargo build --release -p pr-server`).
 4. Start the new binary with the same `--data` directory.
 
-The alpha makes **no compatibility promise** for its data format: a later
-version may not read an alpha data directory. Do not keep anything in an
-alpha server that you cannot recreate.
+The database carries a schema version. On start the server upgrades an
+older database in place, in one transaction: if the upgrade fails, the file
+stays at its old version and the server does not start. A database from a
+**newer** version, or a file that is not a `passreachd` database, is refused
+and left unchanged; downgrading means restoring the backup from step 2.
+Every change to a stored format ships with a tested migration (ADR 0699),
+starting with databases of the alpha. Keep the backup anyway until the new
+version has run for a while.
 
 ## What the server logs
 

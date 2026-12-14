@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: MPL-2.0
+#
+# The frozen contracts of checkpoint G0 (docs/G0-freeze.md, ADR 0699).
+# One git pathspec per line: a directory freezes everything below it.
+# Changing this list is itself a contract change: it needs an SCR (review).
+spec
+design/tokens.json
+crates/pr-client/src/lib.rs
+crates/pr-client/src/api.rs
+crates/pr-client/src/autofill.rs
+crates/pr-client/src/error.rs
+crates/pr-client/src/future.rs
+crates/pr-client/src/ids.rs
+crates/pr-client/src/item.rs
+crates/pr-client/src/model.rs
+crates/pr-client/src/platform.rs
+crates/pr-client/src/secret.rs
+crates/pr-client/src/status.rs
