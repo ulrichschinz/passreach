@@ -28,8 +28,18 @@ and vectors, so each reading must become a rule or be replaced.
    applied everywhere, also inside unknown values; the reference decoder stays
    a pure profile decoder. Implementations may refuse earlier.
 4. **Every rule vector names its rule and breaks only it** (items 3, 4);
-   `validate.py` enforces the first, the vectors were rebuilt for the second,
-   with history-only vectors for C-03.
+   `validate.py` enforces both. It runs every rule check on a rule vector
+   (instead of stopping at the first failure) and requires that the rules
+   broken besides `rule_id` are exactly those the vector lists in
+   `also_breaks`. `also_breaks` is only for a defect that cannot avoid a
+   further rule (three vectors: `RekeyRequest/entries-swapped`, a swap also
+   breaks adjacency; `CommitsResponse/record-unpadded`, the record's hash
+   changes; `ChainListResponse/signer-not-remaining`, a history-only vector
+   whose following `identity_rotate` is by the excluded signer). The vectors
+   were rebuilt for this, with history-only vectors for C-03
+   (`counter-gap` and `not-adjacent` were rebuilt in critique round 1 of
+   SCR-08). Amended in critique round 1: the first version checked only that
+   the first failing rule is the declared one.
 5. **Rotation pairing is a page rule** (item 7), checked on every page.
 6. **The pinned cddl tool's defects are shadowed** (item 5): 0.10.7 is the
    newest release; `validate.py` re-checks closed-schema values by replacing

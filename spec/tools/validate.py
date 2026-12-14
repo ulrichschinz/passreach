@@ -61,9 +61,33 @@ class RuleError(Exception):
     pass
 
 
+# When a list, need() records a failed rule and goes on instead of raising, so that a rule vector
+# can be checked for breaking exactly one rule (ADR 0128 item 4).
+COLLECT = None
+
+
 def need(cond, msg):
     if not cond:
+        if COLLECT is not None:
+            COLLECT.append(msg)
+            return
         raise RuleError(msg)
+
+
+def rule_ids_broken(rule, value):
+    """Run every check of `rule` on `value` and return the distinct rule ids that fail. Checks that
+    cannot run because an earlier one failed (an exception after a recorded failure) end the run."""
+    global COLLECT
+    COLLECT = []
+    try:
+        check_id_maps(value)
+        if rule:
+            rule(value)
+    except (RuleError, IndexError, KeyError, TypeError, AttributeError):
+        pass
+    finally:
+        found, COLLECT = COLLECT, None
+    return sorted({m.split(":", 1)[0] for m in found})
 
 
 # ------------------------------------------------------- structural rules ---
@@ -820,6 +844,9 @@ def main():
                     errors.append("%s/%s: invalid example without a reason" % (name, v["id"]))
                 if not v["valid"] and v.get("fails") == "rule" and not v.get("rule_id"):
                     errors.append("%s/%s: rule example without a rule_id (ADR 0528 item 3)" % (name, v["id"]))
+                if "also_breaks" in v and (v["valid"] or v.get("fails") != "rule"):
+                    errors.append("%s/%s: also_breaks on a vector that does not fail at the rule stage"
+                                  % (name, v["id"]))
             if doc.get("crypto") not in ("placeholder", "none"):
                 errors.append("%s: crypto must be 'placeholder' or 'none'" % name)
 
@@ -887,6 +914,14 @@ def main():
                     elif "rule_id" in v and not msg.startswith(v["rule_id"] + ":"):
                         bad += 1
                         errors.append("%s: rejected by another rule (%s), declared rule %s" % (vid, msg, v["rule_id"]))
+                    elif stage == "rule" and (set(rule_ids_broken(RULES.get(name), decoded[i]))
+                                              - {v.get("rule_id")}) != set(v.get("also_breaks", [])):
+                        bad += 1
+                        errors.append("%s: breaks the rules %s besides %s, declares also_breaks %s; a rule vector "
+                                      "breaks exactly one rule unless its defect cannot avoid more (ADR 0128 "
+                                      "item 4)" % (vid, sorted(set(rule_ids_broken(RULES.get(name), decoded[i]))
+                                                               - {v.get("rule_id")}), v.get("rule_id"),
+                                                   v.get("also_breaks", [])))
                     else:
                         by_stage[stage] = by_stage.get(stage, 0) + 1
                 if opts.verbose:

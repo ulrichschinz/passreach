@@ -249,6 +249,20 @@ def add(name, group, valid, invalid, provisional=None, rules=(), auto=None, n_en
                         rules=list(rules), open_schema=open_schema))
 
 
+# Rule vectors whose defect cannot avoid breaking a further rule (ADR 0128 item 4 as amended by
+# SCR-08 critique round 1). validate.py runs every rule check and requires that the rules a vector
+# breaks besides its rule_id are exactly these.
+ALSO_BREAKS = {
+    # swapping the two entries necessarily also breaks their adjacency (seq, prev_hash)
+    ("RekeyRequest", "entries-swapped"): ["rekey-atomic"],
+    # an unpadded body changes the record's hash, so it matches no op of the signed commit
+    ("CommitsResponse", "record-unpadded"): ["commits-records-match"],
+    # the identity_rotate that must follow is by the same signer, which the begin just excluded;
+    # a history-only vector cannot end in the unpaired begin (that is the page rule)
+    ("ChainListResponse", "signer-not-remaining"): ["chain-signer-valid"],
+}
+
+
 def emit():
     if os.path.isdir(OUT):
         for entry in os.listdir(OUT):
@@ -274,6 +288,8 @@ def emit():
                 vec["rule_id"] = fails.split(":", 1)[1]
             # every rule vector names its rule (ADR 0528 item 3, SCR-08)
             assert vec["fails"] != "rule" or "rule_id" in vec, (s["name"], vid)
+            if (s["name"], vid) in ALSO_BREAKS:
+                vec["also_breaks"] = ALSO_BREAKS[(s["name"], vid)]
             vectors.append(vec)
         doc = {
             "structure": s["name"],
@@ -1459,8 +1475,8 @@ add("RekeyRequest", "api", [
     ("no-rotation-begin", "rotation_begin is missing (rekey must carry both entries)", "cddl", drop(REKEY, [1])),
     ("entries-swapped", "first entry is identity_rotate, second rotation_begin", "rule:rekey-entry",
      {**REKEY, 1: RK_CHAIN[3], 2: RK_CHAIN[2]}),
-    ("not-adjacent", "identity_rotate does not directly follow rotation_begin", "rule:rekey-atomic",
-     {**REKEY, 1: FULL[5], 2: RK_CHAIN[3]}),
+    ("not-adjacent", "identity_rotate does not directly follow rotation_begin (grants match its remaining)",
+     "rule:rekey-atomic", {**REKEY, 1: FULL[5], 2: RK_CHAIN[3], 6: []}),
     ("rotate-under-signed", "identity_rotate with one signature", "cddl", put(REKEY, [2, 1], RK_CHAIN[3][1][:1])),
     ("epoch-mismatch", "key envelope epoch differs from the epoch in identity_rotate", "rule:rekey-entry",
      put(REKEY, [4, 3], 7)),
@@ -1502,7 +1518,8 @@ add("CommitsResponse", "api", [("two-commits", "commits 1 and 2 with their curre
                                ("up-to-date", "nothing new", {1: [], 2: [], 3: [2, H(enc(C2))]})], [
     ("bare-commit", "a commit is not signed", "cddl", put(COMMITS, [1], [T24(C1)])),
     ("no-head", "head is missing", "cddl", drop(COMMITS, [3])),
-    ("counter-gap", "commits are not consecutive (1 then 1)", "rule:commits-consecutive", put(COMMITS, [1], [SC1, SC1])),
+    ("counter-gap", "commits are not consecutive (1 then 1); the records are those of commit 1",
+     "rule:commits-consecutive", {**put(COMMITS, [1], [SC1, SC1]), 2: [REC, REC2, REC_TOMB]}),
     ("record-unpadded", "a record body is not padded to a step", "rule:record-padding-step",
      put(COMMITS, [2, 0, 9, 2], P("aead", "b", 700))),
     ("head-hash-over-signed", "head hash covers the signed commit wrapper", "rule:commits-head-hash",
