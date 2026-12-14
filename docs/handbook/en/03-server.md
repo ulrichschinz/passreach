@@ -219,41 +219,45 @@ passreachd --data ~/passreach/server --seed-key ~/.config/passreachd-seed-key
 
 ## Running as a service
 
-`deploy/systemd/` holds a hardened unit for a Linux home server
-(`passreachd.service`, sandboxed after the deployment hardening in
-[`docs/04`](../../04-systemarchitektur.md) §9.5) and a daily backup job
-(`passreachd-backup.service` + `.timer`). `passreachd` stays on loopback;
+`deploy/` holds an install script for a Linux home server with systemd
+(`deploy/install.sh`), a hardened unit (`passreachd.service`, sandboxed
+after the deployment hardening in [`docs/04`](../../04-systemarchitektur.md)
+§9.5), a daily backup job (`passreachd-backup.service` + `.timer`) and the
+Tailscale setup (`deploy/tailscale/`). `passreachd` stays on loopback;
 [Tailscale](https://tailscale.com/kb/1312/serve) puts HTTPS in front of it,
-so only devices in your tailnet reach it. These files were written for this
-release but not yet run on a real system: check `systemctl status` and the
-journal after installing.
+so only devices in your tailnet reach it.
 
-1. Build on the server (`cargo build --release -p pr-server`) and install:
+1. Build on the server and install:
 
    ```sh
-   sudo install -m 0755 target/release/passreachd /usr/local/bin/
-   sudo useradd --system --home-dir /var/lib/passreach --shell /usr/sbin/nologin passreach
-   sudo install -d -m 0700 -o passreach -g passreach /var/backups/passreach
-   sudo install -m 0644 deploy/systemd/passreachd*.service deploy/systemd/passreachd-backup.timer /etc/systemd/system/
-   sudo systemctl daemon-reload
-   sudo systemctl enable --now passreachd.service
+   cargo build --release --locked -p pr-server -p pr-admin
+   sudo deploy/install.sh            # --dry-run shows the steps first
    ```
 
-   The data directory is `/var/lib/passreach/data`. Rate limits are on (the
-   unit has no `--no-rate-limits`); the alpha CLI logs in per command, so
-   expect `RateLimited` if you run many CLI commands within a minute.
+   The script creates the system user `passreach`, the data directory
+   `/var/lib/passreach/data` (0700), `/etc/passreach/seed-key` (the
+   [seed key](#the-seed-key)) and `/etc/passreach/backup.key` (both root,
+   0600, created once and never overwritten), installs the units, enables
+   the service and the backup timer and starts `passreachd` on
+   `127.0.0.1:8787`. The keys reach the service only as systemd credentials
+   (`LoadCredential=`), so the service user cannot read them otherwise.
+   **Copy both key files off the machine**: without the seed key the server
+   identity is lost, without the backup key no backup opens. Running the
+   script again updates binary and units and keeps keys and data.
 
-2. Make an invitation: stop the service, run once as the service user with
-   `--new-invite`, then start the service again:
+2. Make an invitation (the service must be stopped; `passreach-admin-svc`
+   runs `passreach-admin` as the service user with the seed key as a
+   credential):
 
    ```sh
    sudo systemctl stop passreachd
-   sudo -u passreach /usr/local/bin/passreachd --data /var/lib/passreach/data --new-invite   # Ctrl-C after the link
+   sudo passreach-admin-svc invite create --url https://<machine>.<tailnet>.ts.net
    sudo systemctl start passreachd
    ```
 
 3. Publish it in your tailnet only (this does not open it to the internet;
-   do **not** use `tailscale funnel`):
+   do **not** use `tailscale funnel`). `install.sh` leaves Tailscale alone;
+   see `deploy/tailscale/README.md` (command line or `serve.json`):
 
    ```sh
    sudo tailscale serve --bg --https=443 http://127.0.0.1:8787
@@ -261,13 +265,27 @@ journal after installing.
    ```
 
    Clients then use `https://<machine>.<tailnet>.ts.net` as server address.
-   The invitation link printed in step 2 names `http://127.0.0.1:8787`;
-   replace its `u=` part with the tailnet address (URL-encoded). Whether
-   every alpha client accepts the HTTPS address was not tested in this
-   release.
+   All requests reach `passreachd` from 127.0.0.1, so the per-source rate
+   limits count all tailnet clients together. Whether every alpha client
+   accepts the HTTPS address was not tested in this release.
 
 Firewall: nothing needs to be open on the LAN; `passreachd` listens on
 127.0.0.1 only and the unit denies all other IP traffic.
+
+### What was tested
+
+On an x86_64 Arch Linux machine with systemd 262 (2026-12-14),
+`just deploy-test` (`deploy/test-user-unit.sh`) ran the units of `deploy/systemd/`
+as transient **user** units (without root; `User=`, `Group=` and
+`StateDirectory=` removed, paths moved to a temporary directory):
+`systemd-analyze verify` of the real units passed; the service started with
+the seed key as `LoadCredential`, answered signed responses on loopback and
+stored the seed wrapped (no warning); after a restart the `server_id` was the
+same; without the credential `passreachd` refused to start; the backup unit
+wrote a `.prbak` while the server ran. Not tested: `install.sh` as root on a
+real system (only `--dry-run`), the user and directory ownership, and
+`IPAddressDeny=` (a user manager cannot apply IP firewalls; systemd logs a
+warning and skips it).
 
 ## Backups
 
@@ -283,6 +301,9 @@ Firewall: nothing needs to be open on the LAN; `passreachd` listens on
    sudo install -d -m 0700 /etc/passreach
    sudo passreachd backup-key --out /etc/passreach/backup.key
    ```
+
+   `deploy/install.sh` already did this; with it, the backup job also gets
+   the seed key as a credential.
 
 2. Back up (any time, the server keeps running). The backup job reads the
    key as a systemd credential:

@@ -143,6 +143,13 @@ test:
     cargo nextest run --workspace --all-features --locked
     cargo test --workspace --all-features --locked --doc
 
+# Linux with systemd only (not part of `ci`): runs deploy/systemd/* as
+# transient user units against a release passreachd (no root, no system
+# changes); see deploy/README.md.
+deploy-test:
+    cargo build --release --locked -p pr-server
+    deploy/test-user-unit.sh target/release/passreachd
+
 # Without a URL each test starts its own in-process mock; with one (e.g.
 # `just contract http://127.0.0.1:8787` against `just mock`, later passreachd)
 # the suite runs serially against that server and resets a mock before each
