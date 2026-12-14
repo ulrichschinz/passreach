@@ -9,6 +9,16 @@ status-connected = verbunden
 # $count (Zahl) – Änderungen, die der Server noch nicht hat.
 status-pending = { $count } ausstehend
 status-offline = offline — Änderungen werden nachgereicht
+# $count (number) – Änderungen, die offline warten.
+status-offline-pending = offline — { $count ->
+    [one] 1 Änderung wartet
+   *[other] { $count } Änderungen warten
+} auf den Server
+# $count (number) – Einträge, die auf zwei Geräten zugleich geändert wurden.
+status-conflicts = { $count ->
+    [one] 1 Konflikt zu prüfen
+   *[other] { $count } Konflikte zu prüfen
+}
 status-untrusted = Server-Antworten werden abgelehnt
 status-untrusted-short = Server nicht vertrauenswürdig
 status-untrusted-action = Was tun?

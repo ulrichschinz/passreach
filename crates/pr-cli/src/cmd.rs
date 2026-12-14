@@ -259,16 +259,69 @@ pub fn status(ctx: &mut Ctx<'_>, _args: &Args) -> R<()> {
         TrustState::GrantRejected => "key grant rejected".to_owned(),
     };
     say!(ctx, "Server trust: {trust}");
-    say!(ctx, "Connection:   {:?}", s.connection);
-    if s.is_unlocked() {
-        say!(
-            ctx,
-            "Pending:      {} change(s) not yet synced",
-            s.pending_writes
-        );
-        say!(ctx, "Conflicts:    {}", s.conflicts);
+    let last_ok = if s.is_unlocked() {
+        block_on(ctx.client.sync().state())
+            .ok()
+            .and_then(|st| st.last_ok)
+    } else {
+        None
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    for line in sync_lines(&s, last_ok, now) {
+        say!(ctx, "{line}");
     }
     Ok(())
+}
+
+/// The sync part of `status` in plain words (I-01 status texts): connection,
+/// changes waiting for the server, last successful sync and conflicts.
+pub(crate) fn sync_lines(s: &pr_client::Status, last_ok: Option<u64>, now: u64) -> Vec<String> {
+    use pr_client::Connection;
+    let mut out = Vec::new();
+    let conn = match s.connection {
+        Connection::Online => "online, connected to the server",
+        Connection::Syncing => "online, syncing now",
+        Connection::Offline => "offline, changes will be sent later",
+    };
+    out.push(format!("Connection:   {conn}"));
+    if !s.is_unlocked() {
+        return out;
+    }
+    out.push(match s.pending_writes {
+        0 => "Pending:      none, the server has all changes".to_owned(),
+        1 => "Pending:      1 change waiting for the server".to_owned(),
+        n => format!("Pending:      {n} changes waiting for the server"),
+    });
+    out.push(format!("Last sync:    {}", ago(last_ok, now)));
+    out.push(match s.conflicts {
+        0 => "Conflicts:    none".to_owned(),
+        1 => "Conflicts:    1 item changed on two devices, please check it".to_owned(),
+        n => format!("Conflicts:    {n} items changed on two devices, please check them"),
+    });
+    out
+}
+
+/// "never", "just now", "5 minutes ago", ...
+fn ago(last_ok: Option<u64>, now: u64) -> String {
+    let Some(t) = last_ok else {
+        return "not yet on this device (since the last start)".to_owned();
+    };
+    let d = now.saturating_sub(t);
+    let unit = |n: u64, one: &str, many: &str| {
+        if n == 1 {
+            format!("1 {one} ago")
+        } else {
+            format!("{n} {many} ago")
+        }
+    };
+    match d {
+        0..=59 => "just now".to_owned(),
+        60..=3599 => unit(d / 60, "minute", "minutes"),
+        3600..=86_399 => unit(d / 3600, "hour", "hours"),
+        _ => unit(d / 86_400, "day", "days"),
+    }
 }
 
 /// `init [<invite-link>]`

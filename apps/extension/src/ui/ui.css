@@ -994,7 +994,8 @@
   display: grid;
 }
 
-.pr-thread--pending {
+.pr-thread--pending,
+.pr-thread--conflicts {
   --pr-thread-color: var(--pr-brass-ink);
 }
 

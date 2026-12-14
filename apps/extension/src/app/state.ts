@@ -62,7 +62,8 @@ export function threadState(status: Status): ThreadState {
   if (status.lock !== "unlocked") return { kind: "locked" };
   const trust = status.trust.kind;
   if (trust === "serverUntrusted" || trust === "serverIdentityMismatch" || trust === "grantRejected") return { kind: "untrusted" };
-  if (status.connection === "offline") return { kind: "offline" };
+  if (status.connection === "offline") return status.pendingWrites > 0 ? { kind: "offline", count: status.pendingWrites } : { kind: "offline" };
+  if (status.conflicts > 0) return { kind: "conflicts", count: status.conflicts };
   if (status.pendingWrites > 0) return { kind: "pending", count: status.pendingWrites };
   return { kind: "connected" };
 }

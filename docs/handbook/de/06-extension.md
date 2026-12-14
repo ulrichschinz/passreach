@@ -313,6 +313,8 @@ Der Statusfaden unten im Popup und in der Tresor-Ansicht:
 |---|---|---|
 | **verbunden** | der Server antwortet, und seine Identität ist die gemerkte | nichts |
 | **N ausstehend** | N Änderungen auf diesem Gerät sind noch nicht beim Server | `> sync` oder sperren, bevor du den Browser schließt |
+| **offline — N Änderungen warten auf den Server** | der Server ist nicht erreichbar, N Änderungen sind auf diesem Gerät gespeichert | den Server starten; sie gehen bei der nächsten Synchronisation hinaus |
+| **N Konflikte zu prüfen** | ein Eintrag wurde auf zwei Geräten zugleich geändert | den Eintrag öffnen und prüfen, welche Fassung stimmt |
 | **offline — Änderungen werden nachgereicht** | der Server ist nicht erreichbar | den Server starten; ausstehende Änderungen bleiben gespeichert und gehen bei der nächsten Synchronisation hinaus. Ein neu gestarteter Browser zeigt das Konto gesperrt und entsperrt offline aus den gespeicherten Daten |
 | **Server nicht vertrauenswürdig** / „Server-Antworten werden abgelehnt“ | Daten vom Server haben eine Prüfung nicht bestanden; PassReach übernimmt nichts davon | siehe [Kapitel 9](09-troubleshooting.md#vertrauenszustände-des-servers); nichts ändern, der Person Bescheid sagen, die den Server betreibt |
 | **gesperrt** | der Tresor ist gesperrt | im Popup entsperren |

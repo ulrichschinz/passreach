@@ -113,3 +113,31 @@ fn import_bitwarden_plain() {
     let got = run(&fake, "get BW Login").unwrap();
     assert!(got.contains("bob") && got.contains("Bank"), "{got}");
 }
+
+#[test]
+fn status_sync_lines_in_plain_words() {
+    use pr_client::{Connection, LockState, Status, TrustState};
+    let mut s = Status {
+        lock: LockState::Unlocked,
+        account: None,
+        trust: TrustState::Ok,
+        connection: Connection::Offline,
+        pending_writes: 3,
+        conflicts: 1,
+    };
+    let l = crate::cmd::sync_lines(&s, Some(1_000), 1_000 + 300).join("\n");
+    assert!(l.contains("offline, changes will be sent later"), "{l}");
+    assert!(l.contains("3 changes waiting for the server"), "{l}");
+    assert!(l.contains("Last sync:    5 minutes ago"), "{l}");
+    assert!(l.contains("1 item changed on two devices"), "{l}");
+    s.connection = Connection::Online;
+    s.pending_writes = 0;
+    s.conflicts = 0;
+    let l = crate::cmd::sync_lines(&s, None, 5).join("\n");
+    assert!(l.contains("online, connected"), "{l}");
+    assert!(l.contains("none, the server has all changes"), "{l}");
+    assert!(l.contains("not yet on this device"), "{l}");
+    assert!(l.contains("Conflicts:    none"), "{l}");
+    s.lock = LockState::Locked;
+    assert_eq!(crate::cmd::sync_lines(&s, Some(1), 2).len(), 1);
+}

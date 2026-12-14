@@ -258,17 +258,29 @@ This device:  aca3472e…7be093
 Servers:      http://127.0.0.1:8787
 Fingerprint:  TA5Y6QONHGE7TRLEIXXQJY5MXZXN6JCO43WMFZ4UPNNXZ6MKMP7Q
 Server trust: ok
-Connection:   Online
+Connection:   online, connected to the server
 ```
 
-Ist der Tresor entsperrt (in der Shell), folgen zwei weitere Zeilen:
-`Pending:      0 change(s) not yet synced` und `Conflicts:    0`.
+`Connection` ist `online, connected to the server`, `online, syncing now` oder
+`offline, changes will be sent later`. Ist der Tresor entsperrt (in der
+Shell), sagen drei weitere Zeilen in einfachen Worten, was noch auf den Server
+wartet, wann dieses Gerät zuletzt synchronisiert hat und ob Einträge zu prüfen
+sind:
+
+```
+Pending:      2 changes waiting for the server
+Last sync:    5 minutes ago
+Conflicts:    none
+```
+
+`Last sync` zählt ab der letzten erfolgreichen Synchronisation seit dem Start
+von CLI oder Agent (vorher `not yet on this device (since the last start)`).
 
 | Feld | Werte |
 |---|---|
 | Vault (Tresor) | `no account`, `locked`, `unlocked` |
 | Server trust (Vertrauen in den Server) | `ok`; `server behind (re-uploading)`; `restoring`; `SERVER UNTRUSTED (<reason>)`; `SERVER IDENTITY MISMATCH`; `key grant rejected` |
-| Connection (Verbindung) | `Online`, `Offline`, `Syncing` |
+| Connection (Verbindung) | `online, connected to the server`, `online, syncing now`, `offline, changes will be sent later` |
 
 Was die Vertrauenszustände bedeuten:
 [Kapitel 9](09-troubleshooting.md#vertrauenszustände-des-servers).

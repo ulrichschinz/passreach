@@ -234,17 +234,28 @@ This device:  aca3472e…7be093
 Servers:      http://127.0.0.1:8787
 Fingerprint:  TA5Y6QONHGE7TRLEIXXQJY5MXZXN6JCO43WMFZ4UPNNXZ6MKMP7Q
 Server trust: ok
-Connection:   Online
+Connection:   online, connected to the server
 ```
 
-When the vault is unlocked (in the shell), two more lines follow:
-`Pending:      0 change(s) not yet synced` and `Conflicts:    0`.
+`Connection` is `online, connected to the server`, `online, syncing now` or
+`offline, changes will be sent later`. When the vault is unlocked (in the
+shell), three more lines say in plain words what waits for the server, when
+this device last synced and whether items need checking:
+
+```
+Pending:      2 changes waiting for the server
+Last sync:    5 minutes ago
+Conflicts:    none
+```
+
+`Last sync` counts from the last successful sync since the CLI or agent
+started (`not yet on this device (since the last start)` before the first).
 
 | Field | Values |
 |---|---|
 | Vault | `no account`, `locked`, `unlocked` |
 | Server trust | `ok`; `server behind (re-uploading)`; `restoring`; `SERVER UNTRUSTED (<reason>)`; `SERVER IDENTITY MISMATCH`; `key grant rejected` |
-| Connection | `Online`, `Offline`, `Syncing` |
+| Connection | `online, connected to the server`, `online, syncing now`, `offline, changes will be sent later` |
 
 What the trust states mean: [chapter 9](09-troubleshooting.md#server-trust-states).
 Without an account only `Vault`, `Server trust` and `Connection` are shown.

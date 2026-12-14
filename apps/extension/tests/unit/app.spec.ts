@@ -53,7 +53,9 @@ const status = (s: Partial<Status>): Status => ({ lock: "unlocked", account: und
 test("the status thread shows the true state (09 §6.6)", () => {
   expect(threadState(status({}))).toEqual({ kind: "connected" });
   expect(threadState(status({ pendingWrites: 3 }))).toEqual({ kind: "pending", count: 3 });
-  expect(threadState(status({ connection: "offline", pendingWrites: 3 }))).toEqual({ kind: "offline" });
+  expect(threadState(status({ connection: "offline", pendingWrites: 3 }))).toEqual({ kind: "offline", count: 3 });
+  expect(threadState(status({ connection: "offline" }))).toEqual({ kind: "offline" });
+  expect(threadState(status({ conflicts: 2, pendingWrites: 1 }))).toEqual({ kind: "conflicts", count: 2 });
   expect(threadState(status({ trust: { kind: "serverIdentityMismatch" }, connection: "offline" }))).toEqual({ kind: "untrusted" });
   expect(threadState(status({ trust: { kind: "serverUntrusted", reason: "rollback" } }))).toEqual({ kind: "untrusted" });
   expect(threadState(status({ trust: { kind: "grantRejected" } }))).toEqual({ kind: "untrusted" });
