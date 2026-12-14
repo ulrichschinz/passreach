@@ -193,16 +193,16 @@ format 23, rule 102).
 | m7 lock-out reset | `api.md` §1.6: a request during a lock-out counts as over the limit for the 15-minute reset, as the mock does. |
 
 ## Gates
-Run on the branch head (2026-12-14, `PR_EXT_PORT=4501`):
+Run on the branch head after the rebase onto main `6132b0f3` and the round-1 fixes (2026-12-14, `PR_EXT_PORT=4501`):
 - `spec/tools/validate.py`: passed (136 structures, 221 valid, 1065 invalid);
-  `spec/tools/check_labels.py`: passed (35 labels).
+  `spec/tools/check_labels.py`: passed (35 labels). `validate.py` now also checks that each
+  rule vector breaks only its rule (plus declared `also_breaks`).
 - Every recipe of `just ci`, each as its own `just` call: `reuse`, `lint-config`,
   `no-heldback`, `npm-pins`, `i18n`, `design-check`, `design-lint`, `fmt-check`, `lint`,
   `test`, `contract-selfcheck`, `deny`, `audit`, `vet`, `coverage`, `simd-gate`,
   `crypto-feature-gate`, `crypto-diff`, `crypto-fuzz` (300 s per target), `wasm`,
   `wasm-smoke`, `wasm-example`, `vectors` (native, node, chromium, firefox), `ext-build`,
-  `ext-lint`, `ext-typecheck`, `ext-audit`, `webext-audit`, `ext-test`: all green
-  (`fmt-check` after the formatting commit of the mock schema).
+  `ext-lint`, `ext-typecheck`, `ext-audit`, `webext-audit`, `ext-test`: all green.
 - **Excluded:** `crypto-timing`, which fails on this machine because of the known harness
   bias that `c01-timing-harness` fixes; this branch does not touch `pr-crypto`'s timing
   tests or code paths they measure.
