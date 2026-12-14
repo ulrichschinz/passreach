@@ -1538,6 +1538,8 @@ version = "0.0.0"
 dependencies = [
  "js-sys",
  "pr-client",
+ "pr-crypto",
+ "pr-sync",
  "serde",
  "serde-wasm-bindgen",
  "wasm-bindgen",
