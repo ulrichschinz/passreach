@@ -1338,6 +1338,7 @@ dependencies = [
  "pr-store",
  "pr-sync",
  "tokio",
+ "zeroize",
 ]
 
 [[package]]
