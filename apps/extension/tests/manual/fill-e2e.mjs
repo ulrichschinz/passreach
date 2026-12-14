@@ -52,6 +52,20 @@ for (const host of readdirSync(sites)) {
   }
 }
 
+// Pages with login or card fields inside iframes (same-origin, cross-origin
+// or opaque): this cut fills the top frame only, so no frame field may
+// receive a value, whatever was confirmed.
+const FRAMED = [];
+for (const host of readdirSync(sites)) {
+  for (const name of readdirSync(join(sites, host))) {
+    if (!name.endsWith(".json")) continue;
+    const e = JSON.parse(readFileSync(join(sites, host, name), "utf8"));
+    if (e.render !== "static" || e.frames === undefined || e.fields === undefined) continue;
+    const inFrames = e.fields.filter((f) => (f.frame ?? "top") !== "top" && f.shadow === undefined);
+    if (inFrames.length > 0) FRAMED.push({ url: e.served.origin + e.served.path, frames: e.frames, fields: inFrames });
+  }
+}
+
 const server = spawn(process.execPath, [join(repo, "tests/sites/serve.mjs")], { stdio: ["ignore", "pipe", "inherit"] });
 await new Promise((ok) => {
   server.stdout.on("data", (d) => {
@@ -103,6 +117,25 @@ try {
     const ok = plain.value?.outcome === "needsConfirm" && confirmed.value?.outcome === "filled" && right;
     if (!ok) failures += 1;
     console.log(`${ok ? "OK  " : "FAIL"} ${url} plain=${plain.value?.outcome ?? JSON.stringify(plain)} confirmed=${confirmed.value?.outcome ?? JSON.stringify(confirmed)} fields=${right ? "right" : "WRONG"}`);
+  }
+  for (const { url, frames, fields } of FRAMED) {
+    const resp = await site.goto(url).catch(() => null);
+    if (resp === null || !resp.ok()) {
+      console.log(`SKIP ${url} (not served)`);
+      continue;
+    }
+    await site.waitForTimeout(300);
+    await site.bringToFront();
+    const confirmed = await send(popup, "fill.item", { id: bank.id, confirm: "unrelated" });
+    let clean = true;
+    for (const f of fields) {
+      let scope = site;
+      for (const sel of frames[f.frame].path) scope = scope.frameLocator(sel);
+      const v = await scope.locator(f.css).first().inputValue({ timeout: 2000 }).catch(() => "");
+      if (v === username || v === password) clean = false;
+    }
+    if (!clean) failures += 1;
+    console.log(`${clean ? "OK  " : "FAIL"} frames untouched ${url} outcome=${confirmed.value?.outcome ?? JSON.stringify(confirmed)}`);
   }
 } finally {
   await context.close();

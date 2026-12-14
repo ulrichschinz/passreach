@@ -67,6 +67,10 @@ export function usable(el: HTMLInputElement): boolean {
 const protoQueryAll = Document.prototype.querySelectorAll;
 // eslint-disable-next-line @typescript-eslint/unbound-method, @typescript-eslint/no-deprecated -- as above
 const elementQueryAll = Element.prototype.querySelectorAll;
+// eslint-disable-next-line @typescript-eslint/unbound-method -- as above
+const elementGetAttribute = Element.prototype.getAttribute;
+// eslint-disable-next-line @typescript-eslint/unbound-method -- as above
+const elementClosest = Element.prototype.closest;
 const formOf = (el: HTMLInputElement): HTMLFormElement | null =>
   (Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "form")?.get?.call(el) as HTMLFormElement | null | undefined) ?? null;
 
@@ -121,9 +125,12 @@ function userScore(el: HTMLInputElement): number {
   return 1;
 }
 
+function queryAll(root: Document | Element, selector: string): Element[] {
+  return Array.from((root instanceof Document ? Reflect.apply(protoQueryAll, root, [selector]) : Reflect.apply(elementQueryAll, root, [selector])) as NodeListOf<Element>);
+}
+
 function inputsOf(root: Document | HTMLFormElement): HTMLInputElement[] {
-  const list = (root instanceof Document ? Reflect.apply(protoQueryAll, root, ["input"]) : Reflect.apply(elementQueryAll, root, ["input"])) as NodeListOf<HTMLInputElement>;
-  return Array.from(list).filter(usable);
+  return queryAll(root, "input").filter((e): e is HTMLInputElement => e instanceof HTMLInputElement).filter(usable);
 }
 
 /** The username field that belongs to `password`: the best candidate before it in its form (or the document). */
@@ -145,6 +152,34 @@ function usernameFor(password: HTMLInputElement, doc: Document): HTMLInputElemen
   return best;
 }
 
+const LOGIN_WORDS = /anmeld|einlogg|login|log in|sign in|signin|weiter|next|continue|fortfahren/i;
+const NOT_LOGIN_WORDS = /newsletter|abonn|subscribe|such|search|gutschein|coupon|kontakt|contact|registrier|sign up|signup|konto anlegen|create account/i;
+
+/**
+ * Step one of a two-step login: a form with exactly one text field, no
+ * other text-like field (a PIN shown as masked text would be one), and
+ * words of a login on it, none of a newsletter, search or sign-up.
+ */
+function loginStep(form: HTMLFormElement): boolean {
+  const fields = inputsOf(form).filter((x) => x.type !== "checkbox" && x.type !== "radio" && x.type !== "submit" && x.type !== "button" && x.type !== "image" && x.type !== "reset");
+  if (fields.length !== 1) return false;
+  const text = formWords(form);
+  return LOGIN_WORDS.test(text) && !NOT_LOGIN_WORDS.test(text);
+}
+
+/** What a form says about itself: its attributes, buttons, labels and nearest heading; links ("Create account") do not count. */
+function formWords(scope: HTMLFormElement | Document): string {
+  const parts = Array.from(queryAll(scope, "button, input[type=submit], label, legend"), (n) => (n instanceof HTMLInputElement ? n.value : n.textContent));
+  if (scope instanceof Document) return `${parts.join(" ")} ${scope.querySelector("h1, h2")?.textContent ?? ""} ${scope.title}`;
+  const attrs = ["action", "id", "name", "aria-label"].map((a) => Reflect.apply(elementGetAttribute, scope, [a]) ?? "");
+  const box = Reflect.apply(elementClosest, scope, ["section, main, article, div"]) as Element | null;
+  const heading = box?.querySelector("h1, h2, h3")?.textContent ?? "";
+  return `${attrs.join(" ")} ${parts.join(" ")} ${heading}`;
+}
+
+const STRONG_LOGIN_WORDS = /anmelden|einlogg|\blog ?in\b|sign ?in/i;
+const SIGNUP_WORDS = /registrier|sign ?up|konto anlegen|konto erstellen|create (an |your )?account|\bjoin\b|beitreten|mitglied werden/i;
+
 /** Finds the login fields of a document. */
 export function detect(doc: Document): LoginFields {
   const visible = inputsOf(doc);
@@ -152,9 +187,14 @@ export function detect(doc: Document): LoginFields {
   if (passwords.length > 0) {
     // Prefer a current-password field; a form with only new-password
     // fields (sign-up) still gets the first one, the user asked to fill.
+    // Only new-password fields: a sign-up form. Not a login; filling
+    // there is the generator's job (later package).
     const current = passwords.filter((p) => !isNewPassword(p));
-    const password = current[0] ?? passwords[0];
+    const password = current[0];
     if (password === undefined) return { username: undefined, password: undefined };
+    const scope = formOf(password) ?? doc;
+    const words = formWords(scope);
+    if (SIGNUP_WORDS.test(words) && !STRONG_LOGIN_WORDS.test(words)) return { username: undefined, password: undefined };
     // Several password fields in the form: a change-password or profile
     // form. Only the current password is filled, never a name field there.
     const siblings = passwords.filter((p) => formOf(p) === formOf(password));
@@ -165,6 +205,11 @@ export function detect(doc: Document): LoginFields {
   let bestScore = 4; // needs a real hint (username/email), not just "a text field"
   for (const el of visible) {
     const s = userScore(el);
+    // Without a password field only a field that says it is the username,
+    // or the single text field of its form (step one of a two-step login),
+    // is taken: a newsletter or billing e-mail field is no login.
+    const form = formOf(el);
+    if (form === null || !loginStep(form)) continue;
     if (s > bestScore) {
       best = el;
       bestScore = s;
@@ -197,6 +242,32 @@ export function fillDocument(doc: Document, username: string | undefined, passwo
   if (f.password !== undefined && password !== undefined && password !== "") {
     setValue(f.password, password);
     out.password = true;
+    guardType(f.password, f.username);
   }
   return out;
+}
+
+/**
+ * A page that turns the filled password field into a text field (or
+ * another type) after the fill would show or read the password as text
+ * (ADR 0207: a password goes only into type=password). For 10 s after a
+ * fill, such a change clears the filled values again.
+ */
+function guardType(password: HTMLInputElement, username: HTMLInputElement | undefined): void {
+  const clear = () => {
+    setValue(password, "");
+    if (username !== undefined) setValue(username, "");
+  };
+  const check = () => {
+    if (password.type !== "password") {
+      clear();
+      observer.disconnect();
+    }
+  };
+  const observer = new MutationObserver(check);
+  observer.observe(password, { attributes: true, attributeFilter: ["type"] });
+  setTimeout(() => {
+    observer.disconnect();
+  }, 10_000);
+  check();
 }

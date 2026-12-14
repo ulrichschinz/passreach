@@ -98,3 +98,37 @@ for (const c of hiddenFieldPages()) {
     }
   });
 }
+
+// Every static page: a fill writes only fields that some fill case of the
+// page names (no newsletter, billing, search or address field).
+function strayPages(): { id: string; file: string; fields: Field[]; named: Set<string> }[] {
+  const out: { id: string; file: string; fields: Field[]; named: Set<string> }[] = [];
+  for (const host of readdirSync(sites)) {
+    for (const name of readdirSync(join(sites, host))) {
+      if (!name.endsWith(".json")) continue;
+      const e = JSON.parse(readFileSync(join(sites, host, name), "utf8")) as Expectation;
+      if (e.render !== "static" || e.fields === undefined) continue;
+      const fields = e.fields.filter((f) => (f.frame ?? "top") === "top" && f.shadow === undefined);
+      const named = new Set((e.fill ?? []).flatMap((c) => Object.keys(c.values ?? {})));
+      out.push({ id: e.id, file: join(sites, host, e.served.path.replace(/^\//, "")), fields, named });
+    }
+  }
+  return out.sort((a, b) => a.id.localeCompare(b.id));
+}
+
+for (const c of strayPages()) {
+  test(`no stray field filled on ${c.id}`, async ({ page }) => {
+    await page.goto(pathToFileURL(c.file).href);
+    await page.addScriptTag({ content: bundle });
+    await page.evaluate(() => {
+      (window as unknown as { __prFill: { fillDocument: (d: Document, u: string, p: string) => unknown } }).__prFill.fillDocument(document, "U-sentinel", "P-sentinel");
+    });
+    // Let page scripts react to the fill (focus handlers, type switches).
+    await page.waitForTimeout(300);
+    for (const f of c.fields) {
+      if (c.named.has(f.id)) continue;
+      const value = await page.locator(f.css).first().inputValue().catch(() => "");
+      expect(value, `${f.id} (${f.css}, ${f.classification}) is in no fill case`).not.toMatch(/sentinel/);
+    }
+  });
+}
