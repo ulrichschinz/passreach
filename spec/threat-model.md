@@ -64,7 +64,7 @@ and updated with every protocol change.
 | N3 | Protection against coercion | Out of scope |
 | N4 | Protection of a weak master password **if** the attacker also has the Account Secret Key | Then only Argon2id strength counts. (updated) This includes a **stolen locked device**: the ASK must be stored on the device without the URK (`protocol.md` §4.5). In the browser extension it lies in extension storage that is readable from the disk of a stolen device unless F-03g finds platform protection; the thief then attacks the master password offline against the copied envelope with Argon2id cost only |
 | N5 | Availability against denial of service by the server itself | A malicious server can always refuse; Z11 limits the damage |
-| N6 | Micro-architectural side channels in the browser (Spectre) beyond what browser isolation provides | Platform limit |
+| N6 | Micro-architectural side channels in the browser (Spectre) beyond what browser isolation provides, including operand-dependent instruction timing of the CPU (Arm DIT and Intel DOITM are not available to web content; §7 item 19) | Platform limit |
 
 ## 5. Trust boundaries
 
@@ -228,3 +228,18 @@ signed against a pinned key (protocol §10.2, Z6).
     last pull, delays an honest snapshot by the error; one that runs ahead lets a server
     join a fork that much earlier. A client without a recorded last-pull time treats it as
     at least 89 days old (SCR-03 round 4).
+19. **(new, SCR-08 / SCR-07 item 7) CPU timing of secret operands:** Arm cores (Armv8.4
+    and later) and recent Intel cores guarantee data-independent instruction timing only
+    with a mode bit set (Arm DIT, Intel DOITM); other x86 cores give no such guarantee. No
+    browser and no WASM engine sets it, web content cannot switch it on, and native
+    processes do not set it by default. PassReach's cryptographic code has no
+    secret-dependent branches or memory accesses (timing tests, ADR 0545), but it cannot
+    rule out operand-dependent instruction timing of the CPU below the resolution of those
+    tests, in the browser in particular. **No such effect is confirmed in PassReach's
+    code:** effects seen in earlier timing runs on Apple M4 and M5 machines are being
+    re-examined, and at least one was traced to a bias of the test harness rather than the
+    CPU (package `c01-timing-harness`, which may amend ADR 0545, ADR 0547 and SCR-07
+    item 7). Exploiting such timing would need an attacker who times the victim's own
+    operations on the same core with sub-nanosecond resolution and many repetitions on a
+    key the attacker cannot choose; browsers coarsen timers for web content. Accepted for
+    v1. Native clients may set DIT around unlock and decryption (C-07 decides).
