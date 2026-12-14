@@ -18,6 +18,7 @@
 import { CLIENT_KIND, initWasm, WasmClient, wasmUrl } from "../wasm";
 import type { DemoScenario } from "../shared/protocol";
 import type { WebExt } from "../shared/webext";
+import { passwordKdf } from "./kdf";
 
 export { isPassReachError, parseOrigin } from "../wasm";
 export type { WasmClient };
@@ -62,6 +63,8 @@ function slots(api: WebExt): unknown {
     async delete(name: string): Promise<void> {
       await api.storage.local.remove(SLOT_PREFIX + name);
     },
+    // Argon2id in a fresh, discarded KDF instance (ADR 0304/0544).
+    kdf: passwordKdf,
   };
 }
 

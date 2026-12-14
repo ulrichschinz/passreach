@@ -14,10 +14,10 @@ use pr_client::{
     Client, ClientError, FieldDraft, FieldInput, FieldKind, ItemDraft, MatchMode, SecretString,
     UriView,
 };
-#[cfg(any(not(target_arch = "wasm32"), feature = "dev-inproc-kdf"))]
+#[cfg(not(target_arch = "wasm32"))]
 use pr_client::{FieldValue, ListFilter, ListView};
 use pr_import::FieldRole;
-#[cfg(any(not(target_arch = "wasm32"), feature = "dev-inproc-kdf"))]
+#[cfg(not(target_arch = "wasm32"))]
 use pr_import::passreach::{ExportAttachment, ExportField, ExportItem, ExportUri};
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
@@ -131,7 +131,7 @@ pub(crate) fn drafts(parsed: pr_import::Import) -> (Vec<ItemDraft>, Vec<String>)
     (out, skipped)
 }
 
-#[cfg(any(not(target_arch = "wasm32"), feature = "dev-inproc-kdf"))]
+#[cfg(not(target_arch = "wasm32"))]
 fn match_name(m: MatchMode) -> &'static str {
     match m {
         MatchMode::Host => "host",
@@ -143,7 +143,7 @@ fn match_name(m: MatchMode) -> &'static str {
     }
 }
 
-#[cfg(any(not(target_arch = "wasm32"), feature = "dev-inproc-kdf"))]
+#[cfg(not(target_arch = "wasm32"))]
 async fn export_items(c: &dyn Client) -> Result<Vec<ExportItem>, ClientError> {
     let mut summaries = c
         .vault()
@@ -307,7 +307,7 @@ impl WasmClient {
 /// Argon2id runs in the long-lived core instance only with the dev
 /// in-process KDF (ADR 0304, 0544); otherwise export fails closed with
 /// `Unsupported` until the separate KDF instance carries it.
-#[cfg(any(not(target_arch = "wasm32"), feature = "dev-inproc-kdf"))]
+#[cfg(not(target_arch = "wasm32"))]
 async fn seal_export(c: &dyn Client, password: &str) -> Result<JsValue, JsValue> {
     let items = export_items(c).await.map_err(|e| error_to_js(&e))?;
     let file =
@@ -316,7 +316,7 @@ async fn seal_export(c: &dyn Client, password: &str) -> Result<JsValue, JsValue>
     Ok(Uint8Array::from(file.as_slice()).into())
 }
 
-#[cfg(not(any(not(target_arch = "wasm32"), feature = "dev-inproc-kdf")))]
+#[cfg(target_arch = "wasm32")]
 async fn seal_export(c: &dyn Client, _password: &str) -> Result<JsValue, JsValue> {
     let _ = c;
     Err(error_to_js(&ClientError::Unsupported {

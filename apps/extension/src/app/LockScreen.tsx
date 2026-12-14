@@ -35,7 +35,13 @@ export function LockScreen({ state, onUnlocked, reason, inputRef }: Props) {
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
-  const [note, setNote] = useState<string | undefined>(undefined);
+  const [note, setNote] = useState<string | undefined>(
+    state.lockedBy === "system" ? t("lock-by-system") : state.lockedBy === "idle"
+        ? t("lock-by-idle")
+        : state.lockedBy === "restart"
+          ? t("lock-by-restart")
+          : undefined,
+  );
   const [shape] = useState(() => (state.homeSeal === undefined ? undefined : homeSealShape(state.homeSeal)));
   const pinAvailable = state.unlock?.pin === true;
   useEffect(() => {

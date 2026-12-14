@@ -43,6 +43,8 @@ export interface Context {
   demoPage: { url: string | null };
   /** The submitted login waiting for the popup, if any (memory only, never stored). */
   capture: { value: Capture | undefined };
+  /** Why the vault locked on its own (set by the key hold, cleared at unlock). */
+  lockedBy?: { value: "idle" | "system" | "restart" | undefined };
   /** Called when a save card appears or goes (the toolbar badge). */
   saveChanged: () => void;
   /** The browser this background runs in. */
@@ -174,6 +176,7 @@ export function createHandlers(ctx: Context): Handlers {
         demo: ctx.core.demo,
         since: STARTED,
         mode: await readMode(),
+        ...(s.lock === "locked" && ctx.lockedBy?.value !== undefined ? { lockedBy: ctx.lockedBy.value } : {}),
         saveWaiting: capture() !== undefined || (s.lock === "unlocked" && (await orUnsupported(() => c().pendingSaveList(), [])).length > 0),
       };
       return state;

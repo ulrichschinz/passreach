@@ -27,7 +27,7 @@ use crate::ask::AccountSecretKey;
 use crate::chain::ChainState;
 use crate::checks::{self, hash_of};
 use crate::envelope::{
-    Password, RecoveryCode, Unlocked, Urk, open_key_envelope, open_pw_envelope,
+    PasswordKey, RecoveryCode, Unlocked, Urk, open_key_envelope, open_pw_envelope,
     open_recovery_envelope, seal_key_envelope, seal_pw_envelope, seal_recovery_envelope,
 };
 use crate::error::AccountError;
@@ -202,7 +202,7 @@ pub struct NewAccountInput<'a> {
     /// Its platform, 1–32 bytes.
     pub platform: String,
     /// The master password.
-    pub password: &'a Password,
+    pub password: &'a dyn PasswordKey,
     /// The KDF parameters ([`KdfParams::DEFAULT`] for every new account).
     pub kdf: KdfParams,
     /// Creation time (informational).
@@ -495,7 +495,7 @@ pub fn change_password(
     signer: Signer<'_>,
     urk: &Urk,
     ask: &AccountSecretKey,
-    password: &Password,
+    password: &dyn PasswordKey,
     kdf: KdfParams,
     envelope_version: u64,
     time: u64,
@@ -654,7 +654,7 @@ pub fn kit_login(
     state: &ChainState,
     pw_envelope: &PwEnvelope,
     key_envelope: &KeyEnvelope,
-    password: &Password,
+    password: &dyn PasswordKey,
 ) -> Result<(AccountKeys, SymmetricKey), AccountError> {
     if *state.account_id() != kit.account_id || *state.genesis_hash() != kit.genesis_hash {
         return Err(AccountError::AccountMismatch);
@@ -678,7 +678,7 @@ pub fn password_unlock(
     state: &ChainState,
     pw_envelope: &PwEnvelope,
     key_envelope: &KeyEnvelope,
-    password: &Password,
+    password: &dyn PasswordKey,
     ask: &AccountSecretKey,
 ) -> Result<(AccountKeys, SymmetricKey), AccountError> {
     let Unlocked { urk, k_auth } = open_pw_envelope(state, pw_envelope, password, ask)?;

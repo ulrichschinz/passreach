@@ -33,7 +33,7 @@ use crate::ask::AccountSecretKey;
 use crate::chain::ChainState;
 use crate::checks::{self, hash_of};
 use crate::envelope::{
-    Password, Urk, open_key_envelope_unanchored, seal_key_envelope, seal_pw_envelope,
+    PasswordKey, Urk, open_key_envelope_unanchored, seal_key_envelope, seal_pw_envelope,
 };
 use crate::error::{AccountError, GrantError, RotationError};
 use crate::sig::{EntrySigner, SignatureCheck};
@@ -82,7 +82,7 @@ pub struct RekeyInput<'a> {
     /// The current heads of all vaults (`HeadsStale` otherwise).
     pub vault_heads: VaultHeads,
     /// The master password (asked again, `spec/protocol.md` §9.4).
-    pub password: &'a Password,
+    pub password: &'a dyn PasswordKey,
     /// KDF parameters of the new password envelope.
     pub kdf: KdfParams,
     /// `envelope_version` of the new password envelope.

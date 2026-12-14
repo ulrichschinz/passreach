@@ -247,9 +247,8 @@ Diese Punkte müssen behoben sein, bevor PassReach echte Daten aufnehmen kann:
   `edit`, `rm` und `import` automatisch).
 - CLI-Schreibbefehle melden sich weiter je Befehl an; der `unlock`-Agent läuft
   nur unter Unix.
-- Der WASM-Build führt Argon2id in der Kern-Instanz aus (`dev-inproc-kdf`),
-  eine Abweichung von ADR 0544, die eine eigene, danach verworfene Instanz
-  verlangt.
+- Die Erweiterung führt Argon2id je Ableitung in einer eigenen, danach
+  verworfenen WASM-Instanz aus (ADR 0544); in Firefox noch nicht geprüft.
 - Außerhalb von macOS legt die CLI den Account Secret Key als Datei mit Rechten
   0600 in `<data-dir>/slots/` ab.
 - Ohne `--seed-key` liegt der Signatur-Seed des Servers unverschlüsselt in

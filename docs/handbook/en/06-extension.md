@@ -6,8 +6,10 @@ WebAssembly, in the extension's background.
 
 > Use test data only. See the [alpha warning](index.md). Build and load the
 > extension as described in [chapter 2](02-installation.md#build-the-browser-extension).
-> What is described here was checked in Chromium; Firefox with the real
-> client was not re-tested in the alpha.
+> What is described here was checked in Chromium and, with the real client,
+> in Firefox too: sign in, the account kept (locked) across a browser restart,
+> unlock, the item list and filling a login page run the same automated test
+> in both browsers (`apps/extension/tests/ext/real.spec.ts`).
 
 ## Important alpha behaviour
 
@@ -84,6 +86,10 @@ vault is locked.", the **Master password** field and **Unlock**.
   means a wrong password.
 - "Enter your master password first." appears for an empty field.
 - "Caps Lock is on." warns you before you type.
+- "Locked after a while without activity." or "Locked together with your
+  screen." or "Locked after the browser or PassReach restarted." says why
+  the vault locked on its own (idle timeout, the operating system locked
+  the screen, or a restart).
 
 Unlocking fetches the vault from the server, so the server must be running.
 
@@ -277,7 +283,7 @@ when the browser restarts; only the theme and the server address are kept.
 
 | Setting | Choices | In the alpha |
 |---|---|---|
-| **Lock after inactivity** | 1, 5, 15, 30, 60 minutes (default 15) | Applies from the next unlock. Activity means any request from PassReach's own pages. |
+| **Lock after inactivity** | 1, 5, 15, 30, 60 minutes (default 15) | Applies from the next unlock. Activity means any request from PassReach's own pages. The vault also locks at once when the operating system locks the screen. |
 | **When the time is up** | "Lock, quick unlock stays possible" / "Lock, then only the master password unlocks" | Quick unlock does not exist yet; the vault simply locks. |
 | **Clear the clipboard after** | 10, 30, 60, 120 seconds | Not applied: the popup does not clear the clipboard yet. |
 | **Never ask to save on** | list of sites | Saving logins is planned; the list stays empty. |
@@ -311,6 +317,7 @@ unlocked; that is a cosmetic issue of the alpha.
 |---|---|
 | `storage` | the server address and the theme (no secrets) |
 | `activeTab`, `scripting` | to fill the current tab after you click the button or use the shortcut; the fill script is injected only then, never into all pages |
+| `idle` | to notice when the operating system locks the screen, so the vault locks with it; nothing else is read |
 | `sidePanel` (Chromium) | the side panel |
 | optional host access (`https://*/*`, `http://localhost/*`, `http://127.0.0.1/*`) | asked for at sign-in, for your server's address only |
 | `http://127.0.0.1/*` at install | only in builds with `PR_DEV_HOSTS=1` |

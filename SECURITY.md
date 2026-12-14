@@ -107,7 +107,7 @@ German original [`docs/02-bedrohungsmodell.md`](docs/02-bedrohungsmodell.md)):
 - **Test and development tooling that never ships**, used as designed:
   `passreachd --test-control` (opens the mock control endpoints and accepts
   placeholder client signatures) and `--no-rate-limits`; the CLI's `--fake`
-  demo backend; the pr-wasm feature `dev-inproc-kdf`; extension builds with
+  demo backend; extension builds with
   `PR_DEV_HOSTS=1` or on the fake client; `tools/mock-server`,
   `tools/evil-server` and the other tools; `spikes/`; and the test sites in
   `tests/sites`, whose attack pages are malicious on purpose.
@@ -129,8 +129,9 @@ to be fixed before PassReach is fit for real data:
 - `passreach unlock` keeps a session agent (unix only), so the server runs
   with its default rate limits; `--no-rate-limits` is for tests only. CLI
   writes still sign in per command.
-- In WASM, Argon2id runs in the core instance (feature `dev-inproc-kdf`), not
-  in a separate discarded instance as ADR 0544 requires.
+- In the extension, Argon2id runs in a fresh, discarded WASM instance per
+  derivation (ADR 0544, 0696); JavaScript copies of the password cannot be
+  wiped. Firefox (dedicated worker) is not yet verified.
 - The Account Secret Key is in the macOS keychain on macOS (entry bound to
   the data-directory path); on other systems it is a file with mode 0600.
   The server seed is wrapped only when `passreachd` runs with `--seed-key`.

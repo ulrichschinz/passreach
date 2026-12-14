@@ -29,7 +29,8 @@ export const CSP = [
 ].join("; ");
 
 /** Permissions both browsers get. No host permissions at install. */
-const PERMISSIONS = ["storage", "activeTab", "scripting"];
+// "idle": lock when the operating system locks the screen (E-01, I-01).
+const PERMISSIONS = ["storage", "activeTab", "scripting", "idle"];
 /**
  * The server's origin, asked for at sign-in (E-01 sprint) so the
  * background may reach the user's own server: any https origin, and plain

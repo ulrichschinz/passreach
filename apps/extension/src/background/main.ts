@@ -43,11 +43,15 @@ async function showState(core: Core): Promise<void> {
   await indicate(api, status.lock, capture.value !== undefined || pending);
 }
 
+/** Why the vault locked on its own; the lock screen says it (I-01). */
+const lockedBy: { value: "idle" | "system" | "restart" | undefined } = { value: undefined };
+
 const ready: Promise<{ route: Route; core: Core; hold: KeyHold }> = Core.start(api).then((core) => {
   const hold = new KeyHold(
     api,
-    async () => {
-      // Idle timeout: lock, drop a captured login (07 §4.3), tell the pages.
+    async (by) => {
+      lockedBy.value = by;
+      // Idle timeout or system lock: lock, drop a captured login (07 §4.3), tell the pages.
       const status = await core.client.lock();
       capture.value = undefined;
       await core.noteLock(false);
@@ -60,19 +64,27 @@ const ready: Promise<{ route: Route; core: Core; hold: KeyHold }> = Core.start(a
     core,
     api,
     changed: (status: Status) => {
+      if (status.lock !== "locked") lockedBy.value = undefined;
       push({ kind: "status", status });
       void hold.follow(status.lock);
       void showState(core);
     },
     demoPage: { url: null },
     capture,
+    lockedBy,
     saveChanged: () => {
       void showState(core);
     },
     browser: browserName,
   });
   void showState(core);
+  // A fresh background that finds an account comes up locked (the key lives only in memory).
+  if (core.client.status().lock === "locked") lockedBy.value = "restart";
   void hold.follow(core.client.status().lock);
+  // System lock (screen locked): lock the vault too, where the API exists.
+  api.idle?.onStateChanged.addListener((state) => {
+    if (state === "locked") void hold.systemLocked();
+  });
   core.onNewClient = () => {
     void pump(core, hold);
   };

@@ -97,6 +97,8 @@ export interface AppState {
   mode: ExtMode | undefined;
   /** A submitted login waits to be saved (07 §4.3): the lock screen says why to unlock. */
   saveWaiting: boolean;
+  /** Why the vault locked on its own, while it stays locked: idle timeout, the system locking the screen, or a restart of the browser or extension. */
+  lockedBy?: "idle" | "system" | "restart";
 }
 
 /**

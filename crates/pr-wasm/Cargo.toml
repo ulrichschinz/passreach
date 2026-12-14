@@ -23,13 +23,6 @@ fake = ["pr-client/fake"]
 # The real client (C-07 sprint cut): `WasmClient.real()` on fetch. Not a
 # default until the sprint's critique round.
 real = ["pr-client/real", "dep:pr-sync", "dep:pr-store"]
-# DEV ONLY, deviation from ADR 0304/0544: runs Argon2id inside the
-# long-lived core instance instead of the discarded `pr-crypto-kdf-wasm`
-# instance, because pr-account calls `pr_crypto::argon2id` directly (no KDF
-# hook yet). Needed for `real` to build on wasm32 until pr-account takes the
-# password KDF result from outside. `just crypto-feature-gate` must keep it
-# out of release builds.
-dev-inproc-kdf = ["real", "pr-crypto/wasm-kdf", "pr-import/wasm-kdf"]
 
 [dependencies]
 pr-client = { path = "../pr-client", features = ["wasm"] }

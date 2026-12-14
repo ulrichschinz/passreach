@@ -7,8 +7,11 @@ WebAssembly kompiliert, im Hintergrund der Erweiterung.
 > Benutze nur Testdaten. Siehe die [Warnung zur Alpha](index.md). Baue und
 > lade die Erweiterung wie in
 > [Kapitel 2](02-installation.md#die-browser-erweiterung-bauen) beschrieben.
-> Was hier steht, wurde in Chromium geprüft; Firefox mit dem echten Client
-> wurde in der Alpha nicht erneut getestet.
+> Was hier steht, wurde in Chromium und mit dem echten Client auch in
+> Firefox geprüft: Anmelden, das (gesperrt) über einen Neustart des Browsers
+> erhaltene Konto, Entsperren, die Eintragsliste und das Ausfüllen einer
+> Anmeldeseite laufen in beiden Browsern im selben automatischen Test
+> (`apps/extension/tests/ext/real.spec.ts`).
 
 Die Erweiterung zeigt ihre Oberfläche in der Sprache deines Browsers. Dieses
 Kapitel nennt die deutschen Texte, wie die Erweiterung sie bei deutscher
@@ -101,6 +104,10 @@ und **Entsperren**.
   heißt: falsches Passwort.
 - „Gib zuerst dein Master-Passwort ein.“ erscheint bei leerem Feld.
 - „Die Feststelltaste ist an.“ warnt dich, bevor du tippst.
+- „Gesperrt nach einer Weile ohne Aktivität.“ oder „Mit dem Bildschirm
+  gesperrt.“ oder „Gesperrt nach einem Neustart des Browsers oder von
+  PassReach.“ sagt, warum sich der Tresor von selbst gesperrt hat
+  (Zeitablauf, Bildschirmsperre des Betriebssystems oder Neustart).
 
 Beim Entsperren holt die Erweiterung den Tresor vom Server; der Server muss
 also laufen.
@@ -310,7 +317,7 @@ und die Server-Adresse bleiben erhalten.
 
 | Einstellung | Auswahl | In der Alpha |
 |---|---|---|
-| **Sperren nach Inaktivität** | 1, 5, 15, 30, 60 Minuten (Standard 15) | Gilt ab dem nächsten Entsperren. Aktivität ist jede Anfrage aus den eigenen Seiten von PassReach. |
+| **Sperren nach Inaktivität** | 1, 5, 15, 30, 60 Minuten (Standard 15) | Gilt ab dem nächsten Entsperren. Aktivität ist jede Anfrage aus den eigenen Seiten von PassReach. Sperrt das Betriebssystem den Bildschirm, sperrt sich der Tresor sofort mit. |
 | **Wenn die Zeit um ist** | „Sperren, schnelles Entsperren bleibt möglich“ / „Sperren, danach entsperrt nur das Master-Passwort“ | Schnelles Entsperren gibt es noch nicht; der Tresor sperrt einfach. |
 | **Zwischenablage leeren nach** | 10, 30, 60, 120 Sekunden | Wirkt nicht: Das Popup leert die Zwischenablage noch nicht. |
 | **Nie zum Speichern fragen auf** | Liste von Websites | Logins speichern ist geplant; die Liste bleibt leer. |
@@ -344,6 +351,7 @@ Tresor entsperrt ist; das ist ein kosmetischer Fehler der Alpha.
 |---|---|
 | `storage` | die Server-Adresse und das Thema (keine Geheimnisse) |
 | `activeTab`, `scripting` | um den aktuellen Tab zu füllen, nachdem du auf die Schaltfläche geklickt oder das Kürzel benutzt hast; das Füll-Skript wird nur dann eingefügt, nie in alle Seiten |
+| `idle` | um zu bemerken, wenn das Betriebssystem den Bildschirm sperrt, damit der Tresor mitsperrt; sonst wird nichts gelesen |
 | `sidePanel` (Chromium) | die Seitenleiste |
 | optionaler Zugriff auf Hosts (`https://*/*`, `http://localhost/*`, `http://127.0.0.1/*`) | wird beim Anmelden erfragt, nur für die Adresse deines Servers |
 | `http://127.0.0.1/*` bei der Installation | nur in Builds mit `PR_DEV_HOSTS=1` |

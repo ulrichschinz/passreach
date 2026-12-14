@@ -20,6 +20,13 @@ open points are in [docs/STATUS.md](docs/STATUS.md) ("H round 2026-12-14").
 
 ### Added
 
+- The extension runs Argon2id in a fresh WebAssembly instance per derivation,
+  zeroed and discarded afterwards (Chromium: in the service worker; Firefox: in
+  a dedicated worker). The alpha-only feature `dev-inproc-kdf` is removed
+  (ADR 0304, 0544, 0696).
+- The extension locks the vault when the operating system locks the screen
+  (new permission `idle`), and the lock screen says why the vault locked on
+  its own: inactivity, screen lock or a restart.
 - `passreach unlock` / `lock`: a CLI session agent (unix only, 15 minutes idle),
   so read commands need no new sign-in and `passreachd` runs with its default
   rate limits. Writes still sign in per command (H-5).

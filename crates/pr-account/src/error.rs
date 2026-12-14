@@ -191,6 +191,9 @@ pub enum AccountError {
     /// Wrong password, wrong ASK, wrong recovery code, or a tampered
     /// envelope; the cases are not told apart.
     Decrypt,
+    /// A password KDF output derived elsewhere was made for another salt
+    /// or other parameters than the envelope needs.
+    KdfMismatch,
     /// The recovery envelope is not valid at the chain head (no
     /// `recovery_set` after the latest `identity_rotate`, revoked, or
     /// another envelope; `spec/protocol.md` §4.4).
@@ -313,6 +316,7 @@ impl fmt::Display for AccountError {
             Self::WeakKdf => f.write_str("KDF parameters below the client's floor"),
             Self::AccountMismatch => f.write_str("belongs to another account"),
             Self::Decrypt => f.write_str("cannot open (wrong secret or tampered)"),
+            Self::KdfMismatch => f.write_str("password KDF output for another salt or parameters"),
             Self::RecoveryNotValid => {
                 f.write_str("recovery envelope is not valid at the chain head")
             }

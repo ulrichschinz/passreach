@@ -172,7 +172,7 @@ Each must be closed before real data:
 | Vault replicas are not persisted | unlocking needs the server; the extension forgets the account on browser restart or reload; unsynced edits are lost when the process ends (the CLI syncs after every `add`/`edit`/`rm`) | local replica in `pr-store` (docs/08 §10) |
 | One-shot CLI commands log in every time | with default rate limits the server locks the CLI out after a few commands; local tests run the server with `--no-rate-limits` | CLI agent process holding the session (docs/04 §5) |
 | The client does not verify server response signatures | a network attacker or a different server could feed responses; only `server_id` is compared with `GET /v1/server`. Vault content stays end-to-end encrypted and commits are still verified | every response verified against the pinned `SRV_sig` (docs/08 §7.3) |
-| WASM runs Argon2id inside the core instance (`dev-inproc-kdf`) | the 256 MiB KDF memory is not in a separate, discarded instance | separate `kdf-wasm` module (ADR 0304, 0544) |
+| Extension KDF: password copies in JavaScript strings | cannot be wiped; the KDF instance itself is zeroed and discarded (ADR 0696) | Firefox worker path to verify |
 | Account Secret Key in a 0600 file (`<data-dir>/slots/`) | the ASK is protected only by file permissions | OS keychain (docs/03 §11) |
 | Server key unencrypted in `passreachd.sqlite3` (mode 0600) | anyone who can read the file can impersonate the server | wrapped key, optionally TPM or systemd credentials (docs/03 §11) |
 | Pairing and blobs not persisted on the server | pairing and attachments are unusable | S-03, C-12 |

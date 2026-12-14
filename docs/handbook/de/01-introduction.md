@@ -105,8 +105,9 @@ Das sind die bekannten Lücken und Abweichungen der Alpha, aus
   Datenbank, nur durch die Dateirechte 0600 geschützt.
 - **Nur HTTP auf localhost, kein TLS.** Der Server weigert sich, auf etwas
   anderem als einer Loopback-Adresse zu lauschen.
-- In der Erweiterung läuft Argon2id im WebAssembly-Hauptmodul
-  (`dev-inproc-kdf`), abweichend von ADR 0544.
+- In der Erweiterung läuft Argon2id je Ableitung in einer frischen
+  WebAssembly-Instanz (ADR 0544); JavaScript-Kopien des Passworts lassen
+  sich nicht löschen.
 - Das Master-Passwort wird **nicht normalisiert** (NFKC). Verwende in
   Test-Master-Passwörtern keine Zeichen außerhalb von ASCII.
 - Die Browser-Erweiterung leert die Zwischenablage nach dem Kopieren nicht.

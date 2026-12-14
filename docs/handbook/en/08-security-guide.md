@@ -142,7 +142,7 @@ the alpha is for test data only ([`docs/STATUS.md`](../../STATUS.md),
 | The server's **signing key** is unencrypted in `passreachd.sqlite3` (mode 0600) unless `passreachd` is started with a seed key ([chapter 3](03-server.md#the-seed-key), ADR 0694). | Whoever copies the server's data directory or a backup can impersonate the server. |
 | Vault replicas are **not persisted**; the extension keeps the account in memory only. | No offline use; unsynced changes are lost; every browser restart means a new sign-in and a new device entry. |
 | The CLI session agent holds the unlocked keys in memory for up to 15 min after the last command. | Malware running as your user can ask the agent for secrets while it runs; end it with `passreach lock`. |
-| In the extension, Argon2id runs in the main WebAssembly module (`dev-inproc-kdf`), deviating from ADR 0544. | Key derivation is less isolated than designed. |
+| In the extension, Argon2id runs in a separate WebAssembly instance that is wiped and discarded after each derivation (ADR 0544, 0696). The password itself passes through JavaScript strings, which cannot be wiped. | Copies of the master password can stay in browser memory until garbage collection. |
 | The master password is not NFKC-normalised. | Non-ASCII passwords may not match across systems. |
 | The extension does not clear the clipboard. | Copied secrets stay in the clipboard. |
 | No security review, no critique rounds, no fuzzing or coverage run on the sprint code; no external audit. | Unknown bugs are likely. |

@@ -23,7 +23,7 @@ const DEFAULT_TIMEOUT_S = 900;
 
 export class KeyHold {
   readonly #api: WebExt;
-  readonly #lock: () => Promise<void>;
+  readonly #lock: (by: "idle" | "system") => Promise<void>;
   readonly #timeout: () => Promise<number>;
   #interval: ReturnType<typeof setInterval> | undefined;
   #state: LockState = "noAccount";
@@ -36,7 +36,7 @@ export class KeyHold {
    * @param timeout the idle timeout in seconds, read at every unlock
    * @param tickMs keep-alive and idle check period (tests shorten it)
    */
-  constructor(api: WebExt, lock: () => Promise<void>, timeout: () => Promise<number>, tickMs = TICK_MS) {
+  constructor(api: WebExt, lock: (by: "idle" | "system") => Promise<void>, timeout: () => Promise<number>, tickMs = TICK_MS) {
     this.#tickMs = tickMs;
     this.#api = api;
     this.#lock = lock;
@@ -77,10 +77,21 @@ export class KeyHold {
     }
   }
 
+  /**
+   * The operating system locked the screen (idle API "locked"): lock now,
+   * as the idle timeout would. Only while unlocked; once.
+   */
+  async systemLocked(): Promise<boolean> {
+    if (this.#state !== "unlocked") return false;
+    this.#state = "locked";
+    await this.#lock("system").catch(() => undefined);
+    return true;
+  }
+
   async #tick(): Promise<void> {
     if (this.#state === "unlocked" && Date.now() - this.#last >= this.#timeoutMs) {
       this.#state = "locked";
-      await this.#lock().catch(() => undefined);
+      await this.#lock("idle").catch(() => undefined);
       return;
     }
     // Keep-alive: resets the browser's idle timer for the background.

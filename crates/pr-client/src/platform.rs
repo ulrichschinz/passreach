@@ -253,6 +253,24 @@ pub trait Platform: MaybeSend + MaybeSync {
 
     /// How to run Argon2id here.
     fn argon2_hint(&self) -> Argon2Hint;
+
+    /// Runs `Argon2id(password, salt, m_kib, t, p = 1)` with a 32-byte
+    /// output outside the client core (ADR 0304/0544: in the browser a
+    /// fresh, discarded KDF instance per derivation). `password` is
+    /// `UTF-8(NFKC(password))`.
+    ///
+    /// `None` (the default): the platform has no external KDF; native
+    /// clients then run Argon2id in-process, a WASM client refuses.
+    fn password_kdf(
+        &self,
+        password: SecretBytes,
+        salt: [u8; 32],
+        m_kib: u32,
+        t: u32,
+    ) -> Option<BoxFuture<'_, Result<SecretBytes, PlatformError>>> {
+        let _ = (password, salt, m_kib, t);
+        None
+    }
 }
 
 type Tables = BTreeMap<(Table, Vec<u8>), Vec<u8>>;
