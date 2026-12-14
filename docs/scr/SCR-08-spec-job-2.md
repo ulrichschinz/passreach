@@ -104,8 +104,10 @@ caller is below the limit; R4 1025th vault → `TooLarge`; R5 lock-out 60 s doub
 15 min, requests during it count but do not lengthen it; R6 signing budget per minute,
 unsigned `503`s and closed connections count nowhere; R7 the invitation is checked before
 request rules; R8 exact, case-sensitive `Content-Type`; R9 chunk order `NotFound`,
-`Forbidden`, `AlreadySet`, index, length; **no or more than one `Host` field on `/v1/*` →
-`400`** (RFC 9112 §3.2), at §1.7 step 3. All in `spec/api.md`.
+`Forbidden`, `AlreadySet`, index, length; **target host on `/v1/*`, per HTTP version:
+HTTP/1.1 needs exactly one `Host` field (RFC 9112 §3.2; an absolute-form target's
+authority replaces it, §3.2.2); HTTP/2 needs `:authority`, and a `Host` that is present
+must equal it (RFC 9113 §8.3.1); `400` otherwise**, at §1.7 step 3. All in `spec/api.md`.
 
 ### 7. SCR-05 — passkey PRF unlock (F-03i): deliberately not applied
 Owner decision pending; coordinator recommendation: drop PRF unlock from Wave A.

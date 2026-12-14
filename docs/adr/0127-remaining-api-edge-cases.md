@@ -24,7 +24,7 @@ normative text is in `spec/api.md`.
 | R7 | Order on `POST /v1/accounts` | The invitation is the authentication: checked after encoding and schema, before request rules | api §2.2 |
 | R8 | Media type case | Exact, case-sensitive comparison (deliberate deviation from RFC 9110) | api §1.1 |
 | R9 | Blob chunk order | `NotFound`, `Forbidden`, `AlreadySet`, index, length | api §2.8 |
-| Host | No or several `Host` fields on `/v1/*` | `400 BadRequest` at §1.7 step 3, signed (RFC 9112 §3.2) | api §1.1 |
+| Host | Target host on `/v1/*` | HTTP/1.1: exactly one `Host` field (an absolute-form target's authority replaces it, RFC 9112 §3.2/§3.2.2); HTTP/2: `:authority` required, a present `Host` must equal it and appear at most once (RFC 9113 §8.3.1); otherwise `400 BadRequest` at §1.7 step 3, signed | api §1.1 |
 
 ## Reasons
 - R1: a one-second difference has no security weight; the existing wording
@@ -37,9 +37,16 @@ normative text is in `spec/api.md`.
   other endpoint.
 - R8: one exact form is simpler to check and no conforming client sends
   another; the deviation from RFC 9110 is stated.
-- Host: RFC 9112 requires `400`; a server behind a proxy must not pick one of
-  several hosts.
+- Host: RFC 9112 requires `400` for HTTP/1.1; a server behind a proxy must not
+  pick one of several hosts. The rule is written per version because the API
+  runs over HTTP/1.1 and HTTP/2 (`docs/04`): in HTTP/2 a browser's `fetch`
+  names the host only in `:authority` and leaves `Host` out (RFC 9113
+  §8.3.1), so a rule that demanded `Host` there would refuse every such
+  request. A `Host` that disagrees with `:authority` is refused rather than
+  resolved, for the same reason as several `Host` fields.
 
 ## Consequences
 The mock already behaves like this except for the `Host` rule on `/v1/*`
-(F-05 work item in SCR-08); S-xx implements all of it in `passreachd`.
+(F-05 work item in SCR-08; the mock speaks only HTTP/1.1, so it implements the
+HTTP/1.1 half); S-xx implements all of it in `passreachd`, both HTTP versions,
+and T-01 tests the HTTP/2 half against it.

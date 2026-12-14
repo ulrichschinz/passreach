@@ -26,8 +26,17 @@ Schemas: `spec/cddl/70-api.cddl` (and the structures it references); vectors:
   case-sensitive byte comparison: `Application/CBOR` is refused, although RFC 9110 treats
   media types case-insensitively; conforming clients send the lower-case form (SCR-08,
   ADR 0127).
-- **`Host` (SCR-08, ADR 0127).** A request under `/v1/` with no `Host` field or more than
-  one → `400 BadRequest` (RFC 9112 §3.2), at step 3 of §1.7, signed like every response.
+- **Host and `:authority` (SCR-08, ADR 0127).** A request under `/v1/` names exactly one
+  target host, per HTTP version; otherwise → `400 BadRequest`, at step 3 of §1.7, signed
+  like every response.
+  - HTTP/1.1 (RFC 9112 §3.2): exactly one `Host` field. No `Host` field, or more than one,
+    → `400`. If the request target is in absolute form, its authority replaces `Host`
+    (RFC 9112 §3.2.2): the request still needs exactly one `Host` field, and the server
+    uses the authority of the target.
+  - HTTP/2 (RFC 9113 §8.3.1): the `:authority` pseudo-header is required; a `Host` field may
+    be absent. No `:authority`, more than one `Host` field, or a `Host` field whose value
+    differs from `:authority` → `400`.
+  A server behind a proxy never picks one of several hosts.
 - **Response `Content-Type`:** `application/cbor` for every CBOR body including errors,
   `application/octet-stream` for successful blob downloads, `text/event-stream` for the
   event stream. The header is not signed: clients decode by endpoint and status, never by
