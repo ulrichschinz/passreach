@@ -58,7 +58,7 @@ Dieses Dokument legt fest, **wogegen** PassReach schützt. Jede Sicherheitsentsc
 | N3 | Schutz gegen Zwang (Nutzer wird zur Herausgabe gezwungen) | Außerhalb des Umfangs |
 | N4 | Schutz eines schwachen Master-Passworts, **wenn** der Angreifer zusätzlich den Account Secret Key hat | Dann zählt allein die Argon2id-Stärke |
 | N5 | Verfügbarkeit gegen DoS durch den Server selbst | Ein bösartiger Server kann immer verweigern; Z11 begrenzt den Schaden |
-| N6 | Seitenkanäle auf Mikroarchitektur-Ebene im Browser (Spectre) jenseits dessen, was die Browser-Isolation leistet | Plattformgrenze |
+| N6 | Seitenkanäle auf Mikroarchitektur-Ebene im Browser (Spectre) jenseits dessen, was die Browser-Isolation leistet, einschließlich datenabhängiger Befehlslaufzeiten der CPU (Arm DIT und Intel DOITM sind für Web-Inhalte nicht verfügbar; `spec/threat-model.md` §7 Nr. 19, SCR-08) | Plattformgrenze |
 
 ## 5. Vertrauensgrenzen
 
