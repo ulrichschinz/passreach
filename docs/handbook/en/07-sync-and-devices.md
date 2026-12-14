@@ -163,8 +163,8 @@ CLI: `passreach rotate`). It needs the master password and then:
 4. After you confirm that the new kit is printed or saved (**New kit
    printed or saved**; CLI: answer the question, or later
    `passreach rotate confirm-kit`), the rotation is finished. Until then
-   the extension reminds you in Settings, and `passreach rotate status`
-   says that it is open.
+   the extension reminds you on every vault page, and `passreach status`
+   and `passreach rotate status` say that it is open.
 
 Your other devices that stay get the new keys at their next sync, checked
 against the signed chain, and keep working without new pairing. In this

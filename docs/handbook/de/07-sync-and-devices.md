@@ -170,8 +170,8 @@ Sicherheit → Schlüsselrotation → Schlüssel rotieren**; CLI:
 4. Sobald du bestätigst, dass das neue Kit gedruckt oder gespeichert ist
    (**Neues Kit gedruckt oder gespeichert**; CLI: die Frage beantworten oder
    später `passreach rotate confirm-kit`), ist die Rotation abgeschlossen.
-   Bis dahin erinnert die Erweiterung in den Einstellungen daran, und
-   `passreach rotate status` meldet sie als offen.
+   Bis dahin erinnert die Erweiterung auf jeder Tresorseite daran, und
+   `passreach status` sowie `passreach rotate status` melden sie als offen.
 
 Deine verbleibenden Geräte erhalten die neuen Schlüssel bei ihrem nächsten
 Sync, geprüft gegen die signierte Kette, und arbeiten ohne neues Koppeln
