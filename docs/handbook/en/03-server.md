@@ -147,6 +147,7 @@ passreach-admin --data DIR invite create [--for NAME] [--expires-days N] [--url 
 passreach-admin --data DIR invite list
 passreach-admin --data DIR invite revoke ID
 passreach-admin --data DIR accounts list
+passreach-admin --data DIR accounts quota ID MIB
 passreach-admin --data DIR accounts delete ID [--yes]
 passreach-admin --data DIR accounts export ID --key KEYFILE --out FILE [--seed-key FILE]
 passreach-admin --data DIR server info [--seed-key FILE]
@@ -168,6 +169,9 @@ passreach-admin --data DIR doctor [--seed-key FILE] [--backups DIR] [--upstream 
 - `accounts list` shows account id, creation time (as the client stated it),
   devices (active/all), vaults and whom its invitation was for; no keys or
   envelopes.
+- `accounts quota ID MIB` sets an account's storage quota in MiB (1 to
+  1048576); `accounts list` shows it. Beyond it, new commits and attachments
+  are refused with `QuotaExceeded`; nothing stored is removed.
 - `accounts delete ID` shows what would be deleted (devices, vaults, whom it
   was for). With `--yes` it deletes the account (ID or its first 4+ hex
   digits) and **all** its data: chain, envelopes, devices, vaults with all

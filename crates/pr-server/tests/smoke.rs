@@ -541,6 +541,8 @@ fn real_account_create_login_and_restart() {
 
     // Account deletion (passreach-admin accounts delete): the account, its
     // blobs and its invitation are gone; the device can no longer log in.
+    dom.set_quota(&acct.account_id, 5 << 20).unwrap();
+    assert_eq!(dom.account_infos()[0].quota, 5 << 20);
     let gone = dom.delete_account(&acct.account_id).unwrap();
     assert_eq!((gone.devices, gone.vaults), (1, 2));
     assert_eq!(

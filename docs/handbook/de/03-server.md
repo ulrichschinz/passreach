@@ -157,6 +157,7 @@ passreach-admin --data DIR invite create [--for NAME] [--expires-days N] [--url 
 passreach-admin --data DIR invite list
 passreach-admin --data DIR invite revoke ID
 passreach-admin --data DIR accounts list
+passreach-admin --data DIR accounts quota ID MIB
 passreach-admin --data DIR accounts delete ID [--yes]
 passreach-admin --data DIR accounts export ID --key KEYFILE --out FILE [--seed-key FILE]
 passreach-admin --data DIR server info [--seed-key FILE]
@@ -179,6 +180,9 @@ passreach-admin --data DIR doctor [--seed-key FILE] [--backups DIR] [--upstream 
 - `accounts list` zeigt Konto-ID, Anlagezeit (wie vom Client angegeben),
   Geräte (aktiv/alle), Tresore und für wen die Einladung war; keine
   Schlüssel oder Umschläge.
+- `accounts quota ID MIB` setzt das Speicherkontingent eines Kontos in MiB
+  (1 bis 1048576); `accounts list` zeigt es. Darüber hinaus werden neue
+  Commits und Anhänge mit `QuotaExceeded` abgelehnt; Gespeichertes bleibt.
 - `accounts delete ID` zeigt, was gelöscht würde (Geräte, Tresore, für wen).
   Mit `--yes` löscht es das Konto (ID oder ihre ersten 4 oder mehr
   Hex-Ziffern) mit **allen** Daten: Kette, Umschläge, Geräte, Tresore mit

@@ -444,6 +444,8 @@ pub struct AccountInfo {
     pub vaults: usize,
     /// Note of the invitation that created the account, if any.
     pub note: Option<String>,
+    /// Storage quota in bytes.
+    pub quota: u64,
 }
 
 /// What [`Domain::delete_account`] removed.
@@ -684,6 +686,7 @@ impl Domain {
                     .values()
                     .find(|i| i.consumed.is_some_and(|(_, acc)| acc == a.id))
                     .and_then(|i| i.note.clone()),
+                quota: a.quota_limit,
             })
             .collect();
         v.sort_by_key(|a| a.id);

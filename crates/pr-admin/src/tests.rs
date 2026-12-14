@@ -43,6 +43,7 @@ fn every_command_has_help() {
         "invite list",
         "invite revoke",
         "accounts list",
+        "accounts quota",
         "accounts delete",
         "accounts export",
         "server info",
@@ -131,6 +132,8 @@ fn invitations_per_person_and_account_commands() {
     // Account commands name unknown accounts and need a long enough prefix.
     assert!(cmd(&d, &["accounts", "delete", "ab", "--yes"]).is_err());
     assert!(cmd(&d, &["accounts", "delete", "abcd"]).is_err());
+    assert!(cmd(&d, &["accounts", "quota", "abcd", "100"]).is_err());
+    assert!(cmd(&d, &["accounts", "quota", "abcd", "0"]).is_err());
     let key = d.join("export.key");
     backup::keygen(&key).unwrap();
     let key_s = key.display().to_string();

@@ -9,6 +9,7 @@
 //! passreach-admin --data DIR invite list
 //! passreach-admin --data DIR invite revoke ID
 //! passreach-admin --data DIR accounts list
+//! passreach-admin --data DIR accounts quota ID MIB
 //! passreach-admin --data DIR accounts delete ID --yes
 //! passreach-admin --data DIR accounts export ID --key KEYFILE --out FILE [--seed-key FILE]
 //! passreach-admin --data DIR server info [--seed-key FILE]
@@ -44,6 +45,8 @@ commands:
   invite list        invitations (id, expiry, state, for, used by), no tokens
   invite revoke ID   removes an unused invitation (id prefix, >= 4 digits)
   accounts list      accounts (id, created, devices, vaults, for), no secrets
+  accounts quota ID MIB
+                     sets an account's storage quota in MiB
   accounts delete ID --yes
                      deletes an account and all its stored data
   accounts export ID --key KEYFILE --out FILE [--seed-key FILE]
@@ -97,6 +100,13 @@ fn help(cmd: &[&str]) -> &'static str {
              audit events, and the invitation that created it. Freed database pages\n\
              are overwritten. Cannot be undone (except from a backup); without --yes\n\
              it only shows what would be deleted. Refuses while passreachd runs."
+        }
+        ["accounts", "quota", ..] => {
+            "usage: passreach-admin --data DIR accounts quota ID MIB\n\n\
+             Sets the storage quota of the account ID (or a prefix of at least 4 hex\n\
+             digits) to MIB mebibytes (1 to 1048576). Commits and attachments beyond\n\
+             it are refused with QuotaExceeded; nothing stored is removed.\n\
+             Refuses while passreachd runs."
         }
         ["accounts", "export", ..] => {
             "usage: passreach-admin --data DIR accounts export ID --key KEYFILE --out FILE \
@@ -389,19 +399,35 @@ fn run(cli: &Cli) -> Result<String, String> {
         ["accounts", "list"] => {
             let d = domain(read_snapshot(&data)?.as_deref())?;
             line(format!(
-                "{:<32}  {:<20}  {:<7}  {:<6}  for",
-                "account", "created", "devices", "vaults"
+                "{:<32}  {:<20}  {:<7}  {:<6}  {:<9}  for",
+                "account", "created", "devices", "vaults", "quota"
             ));
             for a in d.account_infos() {
                 line(format!(
-                    "{:<32}  {:<20}  {:<7}  {:<6}  {}",
+                    "{:<32}  {:<20}  {:<7}  {:<6}  {:<9}  {}",
                     hex(&a.id),
                     a.created_at.map_or_else(|| "-".to_owned(), utc),
                     format!("{}/{}", a.active_devices, a.devices),
                     a.vaults,
+                    format!("{} MiB", a.quota / (1024 * 1024)),
                     a.note.as_deref().unwrap_or("-")
                 ));
             }
+        }
+        ["accounts", "quota", id, mib] => {
+            let mib: u64 = mib
+                .parse()
+                .ok()
+                .filter(|m| (1..=1_048_576).contains(m))
+                .ok_or("quota: a number of MiB from 1 to 1048576")?;
+            let acc = change(&data, |d| {
+                let acc = d.find_account(id)?;
+                d.set_quota(&acc, mib * 1024 * 1024)
+                    .map_err(|_| format!("no account {id}"))?;
+                Ok(acc)
+            })?;
+            line(format!("account    {}", hex(&acc)));
+            line(format!("quota      {mib} MiB"));
         }
         ["accounts", "delete", id] => {
             db_path(&data)?;
