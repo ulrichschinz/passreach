@@ -454,7 +454,7 @@ Befehlszeile.
 ### add
 
 ```
-passreach add <name> [--url URL]… [--username NAME] [--generate [--length N] [--no-symbols]]
+passreach add <name> [--type TYPE [--field LABEL=VALUE]…] [--url URL]… [--username NAME] [--generate [--length N] [--no-symbols]]
                      [--tag TAG]… [--notes TEXT] [--favorite]
 ```
 
@@ -479,6 +479,23 @@ A password was generated; `passreach copy 68a24458` copies it.
 | `--tag TAG` | Ein Tag; für mehrere wiederholen. |
 | `--notes TEXT` | Notizen. |
 | `--favorite` | Als Favorit markieren. |
+| `--type TYP` | Ein anderer Eintragstyp: `card`, `identity`, `note`, `ssh-key`, `wifi`, `software-license`, `bank-account`, `id-document`, `api-access`, `custom`. |
+| `--field BESCHRIFTUNG=WERT` | Mit `--type`: ein Wert für das Feld mit dieser Beschriftung oder Art (zum Beispiel `email`); für mehrere wiederholen. Unbekannte Beschriftungen werden eigene Felder. |
+
+Mit `--type` fragt der Befehl nach jedem Feld des Typs, das du nicht mit
+`--field` angegeben hast; eine leere Antwort lässt das Feld leer. Versteckte
+Felder (Kartennummer, Prüfnummer, PIN, privater Schlüssel, Passwort) werden
+immer ohne Echo abgefragt und auf der Befehlszeile abgelehnt, weil die
+Shell-Historie sie behalten würde.
+
+```
+$ passreach add "Visa" --type card --field "Cardholder name=Ada Lovelace"
+Card number (hidden, empty to skip):
+Expiry date (empty to skip): 12/2030
+Security code (hidden, empty to skip):
+PIN (hidden, empty to skip):
+Added Card "Visa" (3f0c19aa).
+```
 
 ### edit
 
@@ -568,8 +585,9 @@ unverschlüsselt.
 ihrer Abgleichsregel), sichere Notizen, Notizen, eigene Felder (versteckte
 bleiben versteckt), der Ordner als Tag, die Favoriten-Markierung und die
 erneute Abfrage des Master-Passworts. Karten und Identitäten werden zu
-Notizen mit beschrifteten Feldern (noch ohne Ausfüllen; der Bericht nennt
-sie). Nicht übernommen und im Bericht am Ende aufgeführt (nur Titel und
+typisierten Karten- und Identitätseinträgen (Kartennummer, Prüfnummer,
+Ablauf als Monat/Jahr, Adresse in einem Feld), sodass die Erweiterung sie
+wie hier angelegte Einträge ausfüllt. Nicht übernommen und im Bericht am Ende aufgeführt (nur Titel und
 Feldnamen, nie Werte): verknüpfte Felder, Passwortverlauf,
 Passkeys, SSH-Schlüssel, Organisations-Sammlungen. Lösche die
 unverschlüsselte Exportdatei danach; sie enthält alle Passwörter im

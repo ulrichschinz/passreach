@@ -420,7 +420,7 @@ tool on standard input, never as a command-line argument.
 ### add
 
 ```
-passreach add <name> [--url URL]… [--username NAME] [--generate [--length N] [--no-symbols]]
+passreach add <name> [--type TYPE [--field LABEL=VALUE]…] [--url URL]… [--username NAME] [--generate [--length N] [--no-symbols]]
                      [--tag TAG]… [--notes TEXT] [--favorite]
 ```
 
@@ -445,6 +445,23 @@ A password was generated; `passreach copy 68a24458` copies it.
 | `--tag TAG` | A tag; repeat for more. |
 | `--notes TEXT` | Notes. |
 | `--favorite` | Mark as favourite. |
+| `--type TYPE` | Another item type: `card`, `identity`, `note`, `ssh-key`, `wifi`, `software-license`, `bank-account`, `id-document`, `api-access`, `custom`. |
+| `--field LABEL=VALUE` | With `--type`: a value for the field with this label or kind (for example `email`); repeat for more. Unknown labels become custom fields. |
+
+With `--type`, the command asks for every field of the type you did not give
+with `--field`; an empty answer leaves the field empty. Hidden fields (card
+number, security code, PIN, private key, password) are always asked for
+without echo and are refused on the command line, where the shell history
+would keep them.
+
+```
+$ passreach add "Visa" --type card --field "Cardholder name=Ada Lovelace"
+Card number (hidden, empty to skip):
+Expiry date (empty to skip): 12/2030
+Security code (hidden, empty to skip):
+PIN (hidden, empty to skip):
+Added Card "Visa" (3f0c19aa).
+```
 
 ### edit
 
@@ -528,8 +545,9 @@ Bitwarden; export again as password-protected or unencrypted.
 Taken over: logins (username, password, TOTP, all URIs with their match
 rule), secure notes, notes, custom fields (hidden fields stay hidden), the
 folder as a tag, the favourite mark and the master-password re-prompt. Cards
-and identities become notes with labelled fields (no autofill yet; the report
-says so). Not taken over, and listed in the
+and identities become typed card and identity items (card number, security
+code, expiry as month/year, address joined into one field), so the extension
+fills them like items created here. Not taken over, and listed in the
 report printed at the end (titles and field names only, never values):
 linked custom fields, password history, passkeys, SSH
 keys, organisation collections. Delete the unencrypted export file
