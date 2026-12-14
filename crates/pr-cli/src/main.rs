@@ -241,9 +241,20 @@ fn run() -> R<ExitCode> {
         print!("{text}");
         return Ok(ExitCode::SUCCESS);
     }
-    if command == "lock" && agent::stop(&opts) {
-        println!("Locked. The session has ended.");
-        return Ok(ExitCode::SUCCESS);
+    if command == "lock" {
+        if agent::stop(&opts) {
+            println!("Locked. The session has ended.");
+            return Ok(ExitCode::SUCCESS);
+        }
+        // Fail closed (h5 review): a socket that exists but did not answer
+        // may belong to a busy or stopped agent that is still unlocked.
+        if agent::running(&opts) {
+            return Err(
+                "the session agent did not respond; it may still be running and unlocked"
+                    .to_owned()
+                    .into(),
+            );
+        }
     }
     if command == "unlock" {
         args.allow(&[], &[])?;
