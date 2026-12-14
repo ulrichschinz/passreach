@@ -73,8 +73,10 @@ pair-taken = Jemand anderes hat diesen Link benutzt. Brich das Hinzufügen auf d
 
 ## Gerät widerrufen
 
+setup-pair-join = Mit Code koppeln
+setup-pair-compare = Zeigt dein anderes Gerät diese Sicherheitsnummer?
 device-pair-title = Gerät hinzufügen
-device-pair-body = Wähle auf dem neuen Gerät „Mit Kopplungscode beitreten“ und gib diesen Code ein. Er gilt einmal, 10 Minuten lang.
+device-pair-body = Wähle auf dem neuen Gerät „Mit Code koppeln“ und gib diesen Code ein. Er gilt einmal, 10 Minuten lang.
 device-pair-waiting = Warte auf das neue Gerät …
 device-pair-compare = Zeigt „{ $name }“ dieselbe Sicherheitsnummer?
 device-pair-match = Stimmt überein, hinzufügen

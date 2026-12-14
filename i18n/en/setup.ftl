@@ -73,6 +73,8 @@ pair-taken = Someone else used this link. Cancel adding the device on your other
 
 ## Revoke a device
 
+setup-pair-join = Join with a pairing code
+setup-pair-compare = Does your other device show this safety number?
 device-pair-title = Add a device
 device-pair-body = On the new device, choose "Join with a pairing code" and enter this code. It works once, for 10 minutes.
 device-pair-waiting = Waiting for the new device…

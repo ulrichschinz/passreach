@@ -30,6 +30,8 @@ export const I01_IDS = [
   "device-pair-compare",
   "device-pair-match",
   "device-pair-mismatch",
+  "setup-pair-join",
+  "setup-pair-compare",
   "dialog-close",
   "field-char-space",
   "field-copied",

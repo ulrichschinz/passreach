@@ -10,7 +10,7 @@
 
 import { useEffect, useRef, useState } from "preact/hooks";
 import { RequestFailed, request } from "../shared/channel";
-import type { EmergencyKit, InviteInfo } from "../shared/core";
+import type { EmergencyKit, InviteInfo, PairingSession } from "../shared/core";
 import { askOrigins, linkOrigins } from "../shared/origins";
 import { webext } from "../shared/webext";
 import { Button, Field, HomeSeal, InputField, Sigil, StatusThread, timedNotice, type Notice } from "../ui";
@@ -62,9 +62,39 @@ export function SetupApp() {
   const [error, setError] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [signIn, setSignIn] = useState(false);
+  const [joining, setJoining] = useState<PairingSession | undefined>(undefined);
   const [notice, setNotice] = useState<Notice | null>(null);
   const noticeId = useRef(0);
   const heading = useRef<HTMLHeadingElement>(null);
+
+  // "Join with a pairing code" (new-device side, 08 §7.1): the code goes in
+  // the link field; the safety number must match the existing device's.
+  const join = async () => {
+    if (busy || link.trim() === "") return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      setJoining(await request("setup.pair", { link: link.trim() }));
+    } catch (e) {
+      setError(failureText(l10n, e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const answerPair = async (matches: boolean) => {
+    if (joining === undefined || busy) return;
+    setBusy(true);
+    try {
+      await request("setup.confirmPair", { id: joining.id, matches });
+      setJoining(undefined);
+      if (matches) setStep(5);
+    } catch (e) {
+      setError(failureText(l10n, e));
+      setJoining(undefined);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const say = (text: string) => {
     noticeId.current += 1;
@@ -157,7 +187,24 @@ export function SetupApp() {
               <Button variant="quiet" onClick={() => { setSignIn(true); }}>
                 {t("setup-have-account")}
               </Button>
+              <Button variant="quiet" busy={busy} onClick={() => { void join(); }}>
+                {t("setup-pair-join")}
+              </Button>
             </div>
+            {joining === undefined ? null : (
+              <div class="pr-demo">
+                <p>{t("setup-pair-compare")}</p>
+                <p class="pr-mono" data-safety-number="">{joining.safetyNumber}</p>
+                <div class="pr-actions">
+                  <Button variant="filled" busy={busy} onClick={() => { void answerPair(true); }}>
+                    {t("device-pair-match")}
+                  </Button>
+                  <Button variant="quiet" onClick={() => { void answerPair(false); }}>
+                    {t("device-pair-mismatch")}
+                  </Button>
+                </div>
+              </div>
+            )}
           </>
         ) : (
           <>
