@@ -671,6 +671,124 @@ pub fn add(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     Ok(())
 }
 
+/// `import --bitwarden <file>`: Bitwarden JSON export, unencrypted or
+/// password-protected (ADR 0684). Prints a report of what was not taken over.
+pub fn import(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
+    args.allow(&[], &["bitwarden"])?;
+    let path = args
+        .value("bitwarden")
+        .ok_or("usage: passreach import --bitwarden <file>")?;
+    let bytes = std::fs::read(path).map_err(io_err)?;
+    let parsed = match pr_import::bitwarden::import(&bytes, None) {
+        Err(pr_import::ImportError::PasswordRequired) => {
+            let pw = password("Bitwarden export password: ")?;
+            pr_import::bitwarden::import(&bytes, Some(pw.expose()))
+        }
+        other => other,
+    }
+    .map_err(|e| e.to_string())?;
+    ensure_unlocked(ctx)?;
+    use pr_import::FieldRole;
+    let mut skipped = parsed.report.skipped.clone();
+    let mut drafts = Vec::with_capacity(parsed.items.len());
+    for it in parsed.items {
+        let mut uris = Vec::new();
+        let mut fields = Vec::new();
+        for f in &it.fields {
+            // The role decides, never the field's name: a custom field named
+            // `uri` or `password` stays a custom field (h2 review blocker).
+            let kind = match f.role {
+                FieldRole::Uri => {
+                    uris.push(UriView {
+                        uri: f.value.to_string(),
+                        match_mode: match f.uri_match {
+                            None | Some(1) => MatchMode::Host,
+                            Some(0) => MatchMode::Domain,
+                            Some(2) => MatchMode::Prefix,
+                            Some(3) => MatchMode::Exact,
+                            Some(4) => MatchMode::Regex,
+                            // 5 = never, and anything unknown fails closed.
+                            Some(_) => MatchMode::Never,
+                        },
+                    });
+                    continue;
+                }
+                FieldRole::Username => FieldKind::Username,
+                FieldRole::Password => FieldKind::Password,
+                FieldRole::Totp => FieldKind::Totp,
+                FieldRole::Builtin | FieldRole::Custom if f.secret => FieldKind::Secret,
+                FieldRole::Builtin | FieldRole::Custom => FieldKind::Text,
+            };
+            fields.push(FieldDraft {
+                field_id: None,
+                kind,
+                label: f.name.clone(),
+                section: None,
+                sensitive: f.secret,
+                value: FieldInput::Set(SecretString::new(f.value.as_str())),
+            });
+        }
+        // Card and identity data are not yet mapped onto the typed template
+        // fields; keep them as labelled fields of a note so nothing is
+        // rejected by template validation or silently unusable.
+        let template = match it.kind {
+            pr_import::ImportedKind::Login => "login",
+            pr_import::ImportedKind::Note => "note",
+            pr_import::ImportedKind::Card | pr_import::ImportedKind::Identity => {
+                skipped.push(format!(
+                    "{}: card/identity data imported as labelled fields of a note (no autofill)",
+                    it.title
+                ));
+                "note"
+            }
+        };
+        drafts.push(ItemDraft {
+            template: template.to_owned(),
+            name: it.title.clone(),
+            fields,
+            uris,
+            tags: it.tags,
+            notes: it.notes.as_deref().cloned().unwrap_or_default(),
+            favorite: it.favorite,
+            reprompt: it.reprompt,
+            ..ItemDraft::default()
+        });
+    }
+    let total = drafts.len();
+    let mut created = 0usize;
+    for draft in drafts {
+        let title = draft.name.clone();
+        if let Err(e) = api(ctx.client.vault().create(draft)) {
+            say!(
+                ctx,
+                "Imported {created} of {total}; stopped at \"{title}\": {e}. \
+                 A second run creates the first {created} again."
+            );
+            return Err(e);
+        }
+        created += 1;
+    }
+    let parsed = pr_import::Import {
+        items: Vec::new(),
+        report: pr_import::ImportReport {
+            imported: created,
+            skipped,
+        },
+    };
+    say!(ctx, "Imported {created} items.");
+    if !parsed.report.skipped.is_empty() {
+        say!(
+            ctx,
+            "Not imported or changed ({}):",
+            parsed.report.skipped.len()
+        );
+        for line in &parsed.report.skipped {
+            say!(ctx, "  - {line}");
+        }
+    }
+    Ok(())
+}
+
 /// The draft that leaves `item` unchanged: plain values are set again,
 /// hidden ones kept (so nothing has to be revealed to edit the rest).
 fn draft_of(item: &ItemView) -> ItemDraft {

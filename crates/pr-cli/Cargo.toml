@@ -25,6 +25,8 @@ fake = ["pr-client/fake"]
 pr-client = { path = "../pr-client", features = ["real"] }
 # User texts in English and German (error messages; ADR 0420).
 pr-i18n = { path = "../pr-i18n" }
+# `passreach import --bitwarden` (ADR 0684).
+pr-import = { path = "../pr-import" }
 # The real backend (sprint alpha): RealClient, its hyper transport, the
 # SQLite store and OS randomness.
 pr-sync = { path = "../pr-sync", features = ["native"] }

@@ -61,8 +61,10 @@ enthält.
 
 ### Kann ich meine Passwörter aus einem anderen Passwort-Manager importieren?
 
-Noch nicht. Importfunktionen (Bitwarden, KeePass, CXF, 1PUX, CSV) und der
-Export sind geplant.
+Aus Bitwarden ja: `passreach import --bitwarden <datei>` liest einen
+Bitwarden-JSON-Export, unverschlüsselt oder passwortgeschützt (siehe
+[CLI](05-cli.md#import)). Weitere Importe (KeePass, CXF, 1PUX, CSV) und ein
+verschlüsselter PassReach-Export sind geplant.
 
 ### Unterstützt PassReach Codes (TOTP), Passkeys, Anhänge oder Teilen?
 

@@ -1335,6 +1335,7 @@ dependencies = [
  "pr-client",
  "pr-crypto",
  "pr-i18n",
+ "pr-import",
  "pr-store",
  "pr-sync",
  "tokio",
@@ -1444,6 +1445,16 @@ dependencies = [
 [[package]]
 name = "pr-import"
 version = "0.0.0"
+dependencies = [
+ "aes",
+ "argon2",
+ "base64",
+ "hkdf",
+ "hmac",
+ "serde_json",
+ "sha2",
+ "zeroize",
+]
 
 [[package]]
 name = "pr-match"

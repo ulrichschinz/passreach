@@ -12,3 +12,17 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+# Bitwarden JSON import (ADR 0684). The password-protected variant is
+# AES-256-CBC + HMAC-SHA256 with keys from PBKDF2-SHA256 or Argon2id and
+# HKDF-Expand; PBKDF2 and CBC are a few lines over the vetted hmac/aes
+# primitives, MAC checked (constant time) before any decryption.
+serde_json.workspace = true
+base64 = { version = "=0.22.1", default-features = false, features = ["alloc"] }
+aes = { version = "=0.9.4", default-features = false }
+hmac.workspace = true
+hkdf.workspace = true
+sha2.workspace = true
+argon2.workspace = true
+zeroize.workspace = true

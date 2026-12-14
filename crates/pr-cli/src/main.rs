@@ -51,6 +51,7 @@ Items
   edit <item> [--name N] [--url U]… [--username U] [--password|--generate]
               [--tag T]… [--notes N] [--favorite|--no-favorite]
   rm <item> [--forever [--yes]]   move to the trash (or delete for good)
+  import --bitwarden <file>       import a Bitwarden JSON export (plain or password-protected)
   generate [--length N] [--no-symbols]
 
   shell                           interactive session: stays unlocked between commands
@@ -106,6 +107,7 @@ fn dispatch(ctx: &mut Ctx<'_>, args: &Args) -> R<bool> {
         "get" | "show" => cmd::get(ctx, args)?,
         "copy" | "cp" => cmd::copy(ctx, args)?,
         "add" => cmd::add(ctx, args)?,
+        "import" => cmd::import(ctx, args)?,
         "edit" => cmd::edit(ctx, args)?,
         "rm" | "remove" | "delete" => cmd::rm(ctx, args)?,
         "sync" => cmd::sync(ctx, args)?,

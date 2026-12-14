@@ -412,6 +412,27 @@ With `--forever` it asks `Delete "Mail" for good? [y/N]` and deletes the
 item for good (also an item already in the trash); `--yes` skips the
 question. The alpha CLI has no command to restore an item from the trash.
 
+### import
+
+```
+passreach import --bitwarden <file>
+```
+
+Imports a Bitwarden JSON export (in Bitwarden: *Tools → Export vault*,
+format `.json` or `.json (Encrypted)` with *Password protected*). For a
+password-protected export the CLI asks for the export password. A wrong
+password or a damaged file stops the import before anything is written.
+An export encrypted with the Bitwarden *account* key cannot be read outside
+Bitwarden; export again as password-protected or unencrypted.
+
+Taken over: logins (username, password, TOTP, all URIs), secure notes,
+cards, identities, notes, custom fields (hidden fields stay hidden), the
+folder as a tag and the favourite mark. Not taken over, and listed in the
+report printed at the end (titles and field names only, never values):
+URI match rules, linked custom fields, password history, passkeys, SSH
+keys, organisation collections. Delete the unencrypted export file
+afterwards; it holds every password in clear text.
+
 ### generate (alias: gen)
 
 ```
