@@ -9,6 +9,13 @@
 //! `VaultGenesis`, `CreateVaultRequest`, `CreateAccountRequest`) have their
 //! own tests below.
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test helpers: a failed expectation is a test failure"
+)]
+
 mod common;
 
 use common::*;

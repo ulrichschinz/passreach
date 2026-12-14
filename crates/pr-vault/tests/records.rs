@@ -4,6 +4,13 @@
 //! Sealing and opening records (`spec/protocol.md` §6.1), mixed epochs,
 //! and the item templates.
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test helpers: a failed expectation is a test failure"
+)]
+
 mod common;
 
 use common::*;

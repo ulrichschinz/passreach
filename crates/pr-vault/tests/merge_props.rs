@@ -13,6 +13,13 @@
 //! when no conflict arises. The "facts" below make that precise; they are
 //! computed with a CBOR splitter independent of the crate's own.
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test helpers: a failed expectation is a test failure"
+)]
+
 mod common;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -504,7 +511,7 @@ proptest! {
             if let Some(merged) = merged {
                 let survived = merged.unknown.get(&key).map(RawCbor::as_bytes) == Some(&[byte][..])
                     || facts(&m.body).values.contains(&vec![
-                        b"f".to_vec(), f.field_id.to_vec().into_iter().fold(vec![0x48], |mut a, x| { a.push(x); a }),
+                        b"f".to_vec(), [&[0x48][..], &f.field_id[..]].concat(),
                         key.to_be_bytes().to_vec(), vec![byte]]);
                 prop_assert!(survived);
             }

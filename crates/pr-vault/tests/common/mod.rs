@@ -5,7 +5,9 @@
 //! bodies, and helpers that build (and forge) commits and pages.
 #![allow(
     dead_code,
-    reason = "each test file uses a different part of the fixtures"
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "each test file uses a different part of the fixtures; a failed expectation is a test failure"
 )]
 
 use std::collections::BTreeMap;

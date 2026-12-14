@@ -4,6 +4,13 @@
 //! Building and verifying commits, pages, genesis bundles and snapshots
 //! (`spec/protocol.md` §6.2–6.9): every manipulation ends in its typed error.
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test helpers: a failed expectation is a test failure"
+)]
+
 mod common;
 
 use std::collections::BTreeMap;

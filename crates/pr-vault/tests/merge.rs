@@ -3,6 +3,13 @@
 
 //! The merge table of `spec/protocol.md` §7.2, rule by rule.
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test helpers: a failed expectation is a test failure"
+)]
+
 mod common;
 
 use std::collections::BTreeMap;
