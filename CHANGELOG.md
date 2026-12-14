@@ -26,6 +26,7 @@ Product push 2026-12-14 night, second round (w2; details and open points in docs
 - CLI: `type` (auto-type), `ssh-add`, `ssh-key`, `open`, `wifi-qr`, `add --type ssh_key --key-file`, `restore --revision`, `rotate`, `log`, rewritten `doctor`; the unlock session serves simple changes and `run --env`.
 - Server/admin: `passreach-admin doctor`, `invite create --for`, `accounts quota|delete|export`; passreachd prints the fingerprint.
 - Release: version 0.2.0-alpha.1, `just ext-package`, `just release-native`, `tools/release/install.sh` (`just install`) and a Homebrew formula draft.
+- Follow-up (p3): `passreach log`, `rotate status`, `add --key-file` and `wifi-qr` go through the unlock session; `restore --revision` reports the revision after syncing; `add --key-file` no longer prompts for missing fields. Extension tests: passkeys spec runs on the real client build; Firefox real-core run with a generator check.
 
 Product push 2026-12-14 night (details and open points in docs/STATUS.md):
 
