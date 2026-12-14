@@ -37,8 +37,12 @@ function buf(text: string): ArrayBuffer {
 }
 
 let seq = 0;
-function ask(message: Record<string, unknown>): Promise<Outcome> {
-  return new Promise((resolve) => {
+/**
+ * Hands one call to the bridge. An abort of the page's signal closes the
+ * dialog (the bridge reports it) and rejects with the signal's reason.
+ */
+function ask(message: Record<string, unknown>, signal: AbortSignal | undefined): Promise<Outcome> {
+  return new Promise((resolve, reject) => {
     seq += 1;
     const nonce = `${String(Date.now())}-${String(seq)}-${String(Math.random())}`;
     const onAnswer = (e: Event) => {
@@ -65,6 +69,12 @@ function ask(message: Record<string, unknown>): Promise<Outcome> {
       resolve({ use: "browser" });
     }, 1000);
     document.addEventListener(RES, onAnswer);
+    signal?.addEventListener("abort", () => {
+      document.removeEventListener(RES, onAnswer);
+      clearTimeout(noBridge);
+      document.dispatchEvent(new CustomEvent(REQ, { detail: JSON.stringify({ nonce, abort: true }) }));
+      reject(signal.reason instanceof Error || signal.reason instanceof DOMException ? signal.reason : new DOMException("The operation was aborted.", "AbortError"));
+    }, { once: true });
     document.dispatchEvent(new CustomEvent(REQ, { detail: JSON.stringify({ nonce, message }) }));
   });
 }
@@ -159,7 +169,7 @@ if (creds !== undefined && marker.__passreachPasskeys !== true && window.top ===
       uv: pk.authenticatorSelection?.userVerification ?? "preferred",
       credentials: (pk.excludeCredentials ?? []).map((c) => b64u(bytes(c.id))),
       algs: pk.pubKeyCredParams.map((p) => p.alg),
-    });
+    }, options?.signal ?? undefined);
     if (outcome.use === "browser") return nativeCreate(options);
     if (outcome.use === "cancel" || outcome.use !== "created") throw refused();
     return credential(outcome);
@@ -179,7 +189,7 @@ if (creds !== undefined && marker.__passreachPasskeys !== true && window.top ===
       uv: pk.userVerification ?? "preferred",
       credentials: (pk.allowCredentials ?? []).map((c) => b64u(bytes(c.id))),
       algs: [],
-    });
+    }, options?.signal ?? undefined);
     if (outcome.use === "browser") return nativeGet(options);
     if (outcome.use === "cancel" || outcome.use !== "asserted") throw refused();
     return credential(outcome);

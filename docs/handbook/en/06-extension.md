@@ -340,6 +340,10 @@ PassReach steps in (work package E-09):
    - **Cancel**: the website is told the request was not allowed.
    If the vault is locked, the window asks you to unlock first. If the site
    requires user verification, the window asks for your master password.
+   If the website gives up on the request (it times out or you leave the
+   page's dialog), the window closes by itself. When you sign in and
+   PassReach holds no passkey for the site, no window opens: the browser's
+   dialog appears directly.
 
 Rules the bridge keeps: only HTTPS pages and only the top frame (a page in a
 frame gets the browser's dialog); the origin always comes from the browser,

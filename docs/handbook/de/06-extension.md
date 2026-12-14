@@ -383,7 +383,10 @@ springt PassReach ein (Arbeitspaket E-09):
    - **Abbrechen**: die Webseite erfährt, dass die Anfrage nicht erlaubt war.
    Ist der Tresor gesperrt, bittet das Fenster zuerst ums Entsperren. Verlangt
    die Seite eine Bestätigung des Nutzers, fragt das Fenster nach deinem
-   Master-Passwort.
+   Master-Passwort. Bricht die Website die Anfrage ab (Zeitablauf, oder du
+   verlässt ihren Dialog), schließt sich das Fenster von selbst. Meldest du
+   dich an und PassReach hat keinen Passkey für die Seite, öffnet sich kein
+   Fenster: der Dialog des Browsers erscheint direkt.
 
 Regeln der Brücke: nur HTTPS-Seiten und nur der oberste Frame (eine Seite in
 einem Frame bekommt den Dialog des Browsers); der Origin kommt immer vom

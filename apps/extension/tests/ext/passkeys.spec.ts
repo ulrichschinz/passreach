@@ -122,6 +122,20 @@ test("create and get on a demo page through the PassReach dialog", async ({ driv
   await press(dlg3, ".pr-button--quiet");
   expect(await cancelled).toBe("NotAllowedError");
 
+  // The page aborts its call (AbortSignal): the dialog closes, the page gets the reason.
+  const aborted = page.evaluate(async (id) => {
+    const ac = new AbortController();
+    const raw = Uint8Array.from(atob(id.replace(/-/g, "+").replace(/_/g, "/")), (ch) => ch.charCodeAt(0));
+    const p = navigator.credentials.get({ publicKey: { challenge: new Uint8Array([4, 4]), allowCredentials: [{ type: "public-key", id: raw }] }, signal: ac.signal });
+    await new Promise((ok) => setTimeout(ok, 1500));
+    ac.abort();
+    return p.then(() => "ok", (e: unknown) => (e as DOMException).name);
+  }, String(reg["id"]));
+  const dlg4 = await dialog(page);
+  const closed = dlg4.waitForEvent("close", { timeout: 10000 });
+  expect(await aborted).toBe("AbortError");
+  await closed;
+
   // Settings → "Leave passkeys to the browser": the bridge is gone on the next load.
   // (A fresh tab for the vault page: Chromium keeps a web page's tab from opening extension pages.)
   const vault = await page.context().newPage();

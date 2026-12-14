@@ -44,13 +44,23 @@ if (runtime !== undefined && eligible && g.__passreachPasskeyBridge !== true) {
   document.addEventListener(REQ, (e) => {
     const detail = (e as CustomEvent<unknown>).detail;
     if (typeof detail !== "string" || detail.length > 64 * 1024) return;
-    let parsed: { nonce?: unknown; message?: unknown };
+    let parsed: { nonce?: unknown; message?: unknown; abort?: unknown };
     try {
       parsed = JSON.parse(detail) as typeof parsed;
     } catch {
       return;
     }
-    if (typeof parsed.nonce !== "string" || parsed.nonce.length > 128 || typeof parsed.message !== "object" || parsed.message === null) return;
+    if (typeof parsed.nonce !== "string" || parsed.nonce.length > 128) return;
+    if (parsed.abort === true) {
+      // The page gave up (its AbortSignal): close this tab's dialog.
+      try {
+        void runtime.sendMessage({ v: 1, kind: "passkey.abort", params: {} })?.catch(() => undefined);
+      } catch {
+        // The extension was reloaded.
+      }
+      return;
+    }
+    if (typeof parsed.message !== "object" || parsed.message === null) return;
     answer(parsed.nonce, { ack: true });
     void forward(parsed.nonce, parsed.message);
   });

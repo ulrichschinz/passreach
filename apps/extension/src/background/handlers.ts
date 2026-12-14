@@ -584,6 +584,7 @@ export function createHandlers(ctx: Context): Handlers {
       if (sender.kind !== "content" || ctx.passkeys === undefined) return { use: "browser" };
       return ctx.passkeys.request(ask, sender);
     },
+    "passkey.abort": (_params, sender) => Promise.resolve(sender.kind !== "content" || ctx.passkeys === undefined ? null : ctx.passkeys.abort(sender)),
     "passkey.pending": async ({ id }) => {
       if (ctx.passkeys === undefined) throw invalid("id");
       return ctx.passkeys.pending(id);

@@ -99,7 +99,7 @@ export class Ceremonies {
     if (sender.frameId !== 0 || this.api.windows === undefined) return { use: "browser" };
     const rpId = ask.rpId ?? new URL(sender.origin).hostname;
     if (!rpIdAllowed(sender.origin, rpId, registrableDomain)) return { use: "browser" };
-    if (unb64u(ask.challenge)?.length === 0 || (ask.op === "create" && (unb64u(ask.userHandle)?.length ?? 0) === 0)) return { use: "browser" };
+    if ((unb64u(ask.challenge)?.length ?? 0) === 0 || (ask.op === "create" && (unb64u(ask.userHandle)?.length ?? 0) === 0)) return { use: "browser" };
     // ES256 is what the authenticator makes; an RP that refuses it gets the browser.
     if (ask.op === "create" && ask.algs.length > 0 && !ask.algs.includes(-7)) return { use: "browser" };
     const client = this.core().client;
@@ -134,6 +134,15 @@ export class Ceremonies {
           this.finish(id, { use: "browser" });
         });
     });
+  }
+
+  /** The page aborted: end the ceremony of that tab (top frame only). */
+  abort(sender: { tabId: number; frameId: number }): null {
+    if (sender.frameId !== 0) return null;
+    for (const [id, c] of this.open) {
+      if (c.tabId === sender.tabId) this.finish(id, { use: "cancel" });
+    }
+    return null;
   }
 
   async pending(id: string): Promise<PasskeyPending> {

@@ -362,6 +362,8 @@ export interface Api {
   "fill.item": [{ id: string; confirm: FillConfirm; frameOrigin?: string }, FillResult];
   /** The passkey bridge (E-09): a page called navigator.credentials; answers once the user chose. */
   "passkey.request": [PasskeyAsk, PasskeyOutcome];
+  /** The page aborted its call (AbortSignal): the tab's dialog closes. */
+  "passkey.abort": [Empty, null];
   /** The choice dialog loads its ceremony. */
   "passkey.pending": [{ id: string }, PasskeyPending];
   /** The user's choice; "passreach" runs the ceremony (password only when UV is required). */
@@ -750,6 +752,7 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
     }),
     from: ["content"],
   },
+  "passkey.abort": { parse: none, from: ["content"] },
   "passkey.pending": { parse: fields(["id"], (r) => id(r)), from: ["passkey"] },
   "passkeys.get": { parse: none, from: ["vault"] },
   "passkeys.set": {
