@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: PassReach contributors
 // SPDX-License-Identifier: MPL-2.0
 
-//! The shared suite (ADR 0644) natively, against the in-memory model.
+//! The shared suite (ADR 0644) natively: against `SqliteStore` and against
+//! the in-memory model.
 
 #![allow(
     clippy::unwrap_used,
@@ -12,9 +13,42 @@
 
 mod common;
 
-use common::block_on;
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+use common::{TempDir, block_on};
 use pr_store::suite::{CASES, Harness, run_all};
-use pr_store::{BoxFuture, MemoryStore, Store, StoreError};
+use pr_store::{BoxFuture, MemoryStore, SqliteStore, Store, StoreError};
+
+struct SqliteHarness {
+    dir: TempDir,
+    last: Mutex<(u32, Option<PathBuf>)>,
+}
+
+impl SqliteHarness {
+    fn new() -> Self {
+        SqliteHarness {
+            dir: TempDir::new("suite"),
+            last: Mutex::new((0, None)),
+        }
+    }
+}
+
+impl Harness for SqliteHarness {
+    fn fresh(&self) -> BoxFuture<'_, Result<Box<dyn Store>, StoreError>> {
+        let mut last = self.last.lock().unwrap();
+        last.0 += 1;
+        let path = self.dir.path().join(format!("{}/store.db", last.0));
+        last.1 = Some(path.clone());
+        Box::pin(async move { Ok(Box::new(SqliteStore::open(&path)?) as Box<dyn Store>) })
+    }
+
+    fn reopen(&self, store: Box<dyn Store>) -> BoxFuture<'_, Result<Box<dyn Store>, StoreError>> {
+        drop(store);
+        let path = self.last.lock().unwrap().1.clone().unwrap();
+        Box::pin(async move { Ok(Box::new(SqliteStore::open(&path)?) as Box<dyn Store>) })
+    }
+}
 
 /// The model forgets nothing on "reopen": it is the same object.
 struct MemoryHarness;
@@ -37,6 +71,11 @@ fn check(harness: &dyn Harness) {
         .filter_map(|(name, r)| r.as_ref().err().map(|e| format!("{name}: {e}")))
         .collect();
     assert!(failed.is_empty(), "failed cases:\n{}", failed.join("\n"));
+}
+
+#[test]
+fn sqlite_passes_the_suite() {
+    check(&SqliteHarness::new());
 }
 
 #[test]

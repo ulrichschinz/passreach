@@ -18,10 +18,19 @@ suite = []
 [lints]
 workspace = true
 
+# SQLite natively (ADR 0641): the bundled amalgamation, so every platform
+# (Linux, macOS, Windows, later Android) runs the same version.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rusqlite.workspace = true
+
 [dev-dependencies]
 proptest.workspace = true
 
-# The shared suite natively (ADR 0644).
+# The SQLite tests write foreign and newer-version files directly.
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+rusqlite.workspace = true
+
+# The shared suite natively: SQLite and the in-memory model (ADR 0644).
 [[test]]
 name = "suite"
 path = "tests/suite.rs"

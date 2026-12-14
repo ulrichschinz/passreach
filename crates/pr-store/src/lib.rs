@@ -49,6 +49,8 @@ mod error;
 mod future;
 mod memory;
 mod prefix;
+#[cfg(not(target_arch = "wasm32"))]
+mod sqlite;
 #[cfg(feature = "suite")]
 pub mod suite;
 
@@ -56,6 +58,8 @@ pub use error::StoreError;
 pub use future::{BoxFuture, MaybeSend, MaybeSync};
 pub use memory::MemoryStore;
 pub use prefix::prefix_end;
+#[cfg(not(target_arch = "wasm32"))]
+pub use sqlite::SqliteStore;
 
 /// Key-value pairs returned by [`Store::scan`], ordered by key.
 pub type Entries = Vec<(Vec<u8>, Vec<u8>)>;

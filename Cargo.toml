@@ -96,6 +96,11 @@ serde-wasm-bindgen = "=0.6.5"
 serde = { version = "=1.0.230", default-features = false, features = ["std", "derive"] }
 tsify = { version = "=0.5.8", default-features = false, features = ["js"] }
 
+# --- pr-store (work package C-05; ADRs 0640-0659) ------------------------------
+# SQLite for the native local store (ADR 0641): the bundled amalgamation, no
+# default features (no statement cache crate, no wasm VFS).
+rusqlite = { version = "=0.44.0", default-features = false, features = ["bundled"] }
+
 # HTTP stack of the mock server and the contract-test client (F-05, ADR 0507).
 # axum without its default features: no JSON, forms or query parsing; bodies
 # are CBOR and decoded by the mock itself. hyper and hyper-util are named
