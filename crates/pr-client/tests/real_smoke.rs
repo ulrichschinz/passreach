@@ -928,3 +928,60 @@ async fn pairing_rejected_by_new_device() {
     ));
     assert!(!b.status().is_unlocked());
 }
+
+/// Both devices rename the same item before syncing: the merge keeps one
+/// name and stores the other as a conflict entry, and the sync report,
+/// sync state and status count it (no longer always 0).
+#[tokio::test(flavor = "multi_thread")]
+async fn conflicting_edits_are_counted() {
+    let mut cfg = Config::default();
+    cfg.listen = "127.0.0.1:0".parse().unwrap();
+    cfg.signer = Some(RealSigner::new());
+    let mock = MockServer::start(cfg).await.unwrap();
+    let token = mock.add_invite(None);
+    let link = invite_link(&mock.base_url(), &mock.server_id(), &token);
+    let http = Arc::new(HyperHttp::new());
+    let a = RealClient::new(http.clone());
+    let kit = a
+        .onboarding()
+        .create_account(&link, SecretString::from(PW), device("a"))
+        .await
+        .unwrap();
+    let item = a
+        .vault()
+        .create(login("Wiki", "carol", "pw-1"))
+        .await
+        .unwrap();
+    a.sync().now().await.unwrap();
+    let b = RealClient::new(http.clone());
+    b.onboarding()
+        .login_with_emergency_kit(kit.link.clone(), SecretString::from(PW), device("b"))
+        .await
+        .unwrap();
+    assert_eq!(b.sync().state().await.unwrap().conflicts, 0);
+    for (c, name) in [(&a, "Wiki (A)"), (&b, "Wiki (B)")] {
+        let view = c.vault().get(item.summary.id.clone()).await.unwrap();
+        let mut d = login(name, "carol", "pw-1");
+        d.fields.clear();
+        for f in &view.fields {
+            d.fields.push(FieldDraft {
+                field_id: Some(f.field_id.clone()),
+                kind: f.kind.clone(),
+                label: f.label.clone(),
+                section: None,
+                sensitive: f.sensitive,
+                value: pr_client::FieldInput::Keep,
+            });
+        }
+        c.vault()
+            .update(item.summary.id.clone(), view.revision, d)
+            .await
+            .unwrap();
+    }
+    a.sync().now().await.unwrap();
+    let r = b.sync().now().await.unwrap();
+    assert!(r.new_conflicts >= 1, "{r:?}");
+    let st = b.sync().state().await.unwrap();
+    assert_eq!(st.conflicts, r.new_conflicts, "{st:?}");
+    assert_eq!(st.status.conflicts, r.new_conflicts, "{st:?}");
+}
