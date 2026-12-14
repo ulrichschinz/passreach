@@ -1,0 +1,54 @@
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# passreachd on a Linux home server, loopback only; Tailscale terminates
+# HTTPS in front of it ("tailscale serve", see docs/handbook/en/03-server.md).
+# Sandbox after docs/04 §9.5. Install: docs/handbook/en/03-server.md.
+
+[Unit]
+Description=PassReach server (passreachd)
+After=network.target
+
+[Service]
+Type=simple
+User=passreach
+Group=passreach
+StateDirectory=passreach
+StateDirectoryMode=0700
+UMask=0077
+ExecStart=/usr/local/bin/passreachd --data /var/lib/passreach/data --listen 127.0.0.1:8787
+Restart=on-failure
+RestartSec=5s
+
+# Sandbox (docs/04 §9.5)
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+# Loopback only: tailscaled connects from 127.0.0.1.
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target

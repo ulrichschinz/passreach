@@ -33,6 +33,19 @@ Release-Builds verwenden: Argon2id läuft mit 256 MiB und ist im Debug-Build seh
   paar Befehlen aus (`RateLimited`). Das ist nur für den lokalen Testbetrieb gedacht.
 - Strg-C beendet den Server. Niemals `--test-control` mit echten Daten verwenden.
 
+### Sicherung und Dauerbetrieb
+
+```sh
+./target/release/passreachd backup-key --out ~/passreach-backup.key   # einmal; Kopie weg von der Maschine
+./target/release/passreachd backup --data ~/passreach-test-data --key ~/passreach-backup.key --out ~/pr-$(date +%F).prbak
+./target/release/passreachd restore --from ~/pr-….prbak --key ~/passreach-backup.key --data ~/passreach-restored
+```
+
+- `backup` läuft, während der Server läuft, und schreibt eine verschlüsselte Datei.
+  `restore` schreibt nur in ein leeres Datenverzeichnis und prüft die `server_id`.
+- Linux-Heimserver mit systemd, täglicher Sicherung und `tailscale serve`:
+  `deploy/systemd/` und Handbuch Kapitel 3 („Betrieb als Dienst“, „Sicherungen“).
+
 ## 2. Konto mit der CLI anlegen
 
 ```sh
