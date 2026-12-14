@@ -67,7 +67,7 @@ the generic text.
 | Case | Proposed id | Variables | en | de |
 |---|---|---|---|---|
 | `PairingReady` / `PairingStatus.peer` | `pair-peer-intro` | `$name` | { $name } wants to join. Compare the safety number on both devices. | { $name } möchte hinzukommen. Vergleiche die Sicherheitsnummer auf beiden Geräten. |
-| `PairingRejected` (the new device said no after this one confirmed and sent the keys) | `pair-rejected-late` | `$name` | { $name } did not confirm the safety number, but this device had already sent it the keys. Remove { $name } and change the keys, so that whoever answered cannot use them. | { $name } hat die Sicherheitsnummer nicht bestätigt, aber dieses Gerät hatte die Schlüssel schon geschickt. Entferne { $name } und wechsle die Schlüssel, damit niemand sie nutzen kann, der geantwortet hat. |
+| `PairingRejected` (the new device said no after this one confirmed and sent the keys). **Goes with ADR 0124 (SCR-08):** the hand-over now waits for the new device's decision, so this case cannot occur; I-01 drops the text when C-07 drops the path | `pair-rejected-late` | `$name` | { $name } did not confirm the safety number, but this device had already sent it the keys. Remove { $name } and change the keys, so that whoever answered cannot use them. | { $name } hat die Sicherheitsnummer nicht bestätigt, aber dieses Gerät hatte die Schlüssel schon geschickt. Entferne { $name } und wechsle die Schlüssel, damit niemand sie nutzen kann, der geantwortet hat. |
 
 ## Key rotation
 

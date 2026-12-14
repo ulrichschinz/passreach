@@ -9,6 +9,7 @@ SPDX-License-Identifier: CC-BY-4.0
 - Date: 2026-12-12
 - Work package: F-03h (BX-2). Measurements: `spikes/f03h/RESULTS.md`, raw data `spikes/f03h/results/` (round 1), `results/fix1/` (after critique 1), `results/fix2/` (after critique 2), `results/fix3/` (after critique 3), `results/fix4/` (after critique 4).
 - Related: `07` §3, §4.2, §4.3, `09` §6.2 and §6.4, `04` §6.2, `06` D-11 and D-20, `research/03` §3.2, `research/07` no. 1, `docs/scr/SCR-04-field-mark-popup.md`
+- Spec change: SCR-04, applied by SCR-08 (2026-12-14) with its proposed defaults, which remain owner decisions (SCR-08, "Pending owner decisions")
 
 ## Context
 D-20 replaces an inline menu with a field mark whose click "only opens the

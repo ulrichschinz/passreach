@@ -1439,6 +1439,9 @@ Vault/account states: **Ok**, **ServerUntrusted**, **ServerBehind**, **Restoring
 | Passkey storage (`Passkey`) | C-11 | — |
 | Sharing structures | SH-01…03 | — |
 | SAS word list | I-01 | — |
+| **Owner defaults (SCR-08):** field-mark popup — 500 ms input lock, no pre-armed `Enter` in mark-opened popups, mark independent of vault state, no in-page save hint (§13, SCR-04 rules 1, 2, 4, 6) | owner | 0311 |
+| **Owner default:** save prompt option B "badge only" instead of option A (§13, SCR-03) | owner | — |
+| **Owner default:** PIN unlock in the extension not offered (Z8); if offered, ≥ 8 digits or a ≥ 4-word passphrase (§11.2, SCR-06) | owner | 0310 |
 
 ### Checks the vector validator cannot make
 `spec/tools/validate.py` checks single structures, self-contained pages and full chains that

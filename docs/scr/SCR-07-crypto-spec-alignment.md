@@ -1,6 +1,6 @@
 # SCR-07 — Align the specification with pr-crypto (C-01)
 
-- Status: **proposed** 2026-12-12 (branch `c01-pr-crypto`, C-01 fix round 1); for the second spec job. Nothing in `spec/` is edited by this SCR's branch.
+- Status: **proposed** 2026-12-12 (branch `c01-pr-crypto`, C-01 fix round 1); for the second spec job. Nothing in `spec/` is edited by this SCR's branch. **Items 1–6 applied by SCR-08 (2026-12-14); item 7 applied reworded** (threat model N6 and residual risk 19 claim no confirmed operand-dependent effect; SCR-08 §3).
 - Date: 2026-12-12
 - Origin: work package C-01 (`pr-crypto`), security critique round 1 (major 2: timing and Arm DIT; major 4: spec/code divergences a–f)
 - Affected packages: **C-01** (`pr-crypto`), **C-02** (`pr-format`: CDDL bounds), **C-03**, **C-04**, **C-07**, **C-12** (callers of the bounded open functions), **E-01** (KDF placement)

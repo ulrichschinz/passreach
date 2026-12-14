@@ -4,7 +4,7 @@
   coordinator and owner of 2026-12-12 applied; see "Revision 1" to "Revision 4")
 - Date: 2026-12-12, revisions 3 and 4 on 2026-12-13
 - Work package: F-03g; binds E-01, E-08, C-07; informs C-01, E-11, E-12
-- Spec change: `docs/scr/SCR-06-extension-key-holding.md` (this ADR alone does not change the spec)
+- Spec change: `docs/scr/SCR-06-extension-key-holding.md` (this ADR alone does not change the spec); applied to `spec/` by SCR-08 (2026-12-14)
 - Evidence: `spikes/f03g/` (probe extension, runners, `results/round1/`, `results/round2/`,
   `results/round3/`, `RESULTS.md`), measured in Chrome for Testing 160.0.8195.19 and Firefox
   162.0 (Playwright 1.66.0 builds), macOS, headless
@@ -373,7 +373,8 @@ Firefox has no such place: its only candidates outside memory are on disk (Index
    or a passphrase). Changes product behaviour. Revision 4: against a memory image of a
    locked device (A7, Z8) peppered Chrome is no stronger than Firefox; whether the extension
    PIN is accepted against Z8 (which also asks for hardware-backed attempt limits) is part of
-   the same question.
+   the same question. *SCR-08 default until the owner decides:* PIN unlock is not offered in
+   the extension; if offered, ≥ 8 digits or a passphrase of ≥ 4 words.
 2. **F-03i on-disk PRF slot vs. this ADR's Firefox rule** (already open as F-03i decision 2).
 
 ## Revision 1 (security critique round 1)

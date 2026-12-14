@@ -3,6 +3,10 @@
 - Status: accepted
 - Date: 2026-12-12
 - Work package: F-04
+- Spec: the rule that pairing approval, setting a PIN and registering a
+  platform key need the master password is adopted into `spec/protocol.md`
+  §9.4 by SCR-08 (ADR 0126); `emergency_kit()` writes `EmergencyKitShown`
+  to the security log (ADR 0126).
 
 ## Context
 `04` §3.1: list and get return display fields only, sensitive fields as a

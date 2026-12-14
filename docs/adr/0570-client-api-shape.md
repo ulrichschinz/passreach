@@ -66,6 +66,8 @@ both. `05` §6 adds that every phase-2A core extension owns exactly one file
   must be this account's kit (`InvalidInput` otherwise, never silently
   ignored). Spec question: does such a device keep its `device_id` or get
   a new one through `device_add_recovery` (`spec/protocol.md` §4.4)?
+  **Answered by SCR-08, ADR 0125:** it keeps its `device_id` if it is still
+  active and its device keys open; otherwise it enrols anew.
 - Pairing: an open pairing does not survive the lock of the existing
   device. If the existing device confirmed first and the new device then
   rejects the safety number, the hand-over is already done: under
@@ -86,7 +88,9 @@ both. `05` §6 adds that every phase-2A core extension owns exactly one file
   hand-over until the new device confirmed, a late "no" cannot happen,
   `confirm_pairing` on the existing device simply waits or fails with
   `PairingMismatch`, and `PairingRejected` is never sent; the contract
-  needs no change for that.
+  needs no change for that. **Answered by SCR-08, ADR 0124:** the
+  hand-over waits for the new device's `PairingConfirm`; `PairingRejected`
+  and the late-rejection path go (F-04 work item in SCR-08).
 - Key rotation and the emergency kit (amendment 2026-12-13, critique
   round 3): every rotation makes a new Account Secret Key, so the old kit
   stops opening the account (`spec/protocol.md` §8.1, §9.2), and the old
