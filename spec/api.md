@@ -22,7 +22,12 @@ Schemas: `spec/cddl/70-api.cddl` (and the structures it references); vectors:
   `PUT /v1/blobs/{id}/chunks/{n}` carries exactly `application/octet-stream`. A request
   without a body (every `GET`, and `POST /v1/auth/logout`) has zero body bytes; a
   `Content-Type` on it is ignored. A missing or other `Content-Type` on a request with a
-  body, or a body on a request that takes none → `400 BadRequest`.
+  body, or a body on a request that takes none → `400 BadRequest`. "Exactly" is a
+  case-sensitive byte comparison: `Application/CBOR` is refused, although RFC 9110 treats
+  media types case-insensitively; conforming clients send the lower-case form (SCR-08,
+  ADR 0127).
+- **`Host` (SCR-08, ADR 0127).** A request under `/v1/` with no `Host` field or more than
+  one → `400 BadRequest` (RFC 9112 §3.2), at step 3 of §1.7, signed like every response.
 - **Response `Content-Type`:** `application/cbor` for every CBOR body including errors,
   `application/octet-stream` for successful blob downloads, `text/event-stream` for the
   event stream. The header is not signed: clients decode by endpoint and status, never by
@@ -66,7 +71,10 @@ response signed before a token has authenticated: every request to an unauthenti
 endpoint, and every request to a Token or Enroll endpoint answered at §1.7 steps 2–4.
 Above it the server answers unauthenticated endpoints with an unsigned `503` and closes
 the connection of every other such request without an answer (SCR-03 round 4). Requests
-whose token authenticates are not counted and not affected. While the cap is reached,
+whose token authenticates are not counted and not affected. The budget is a number of
+signatures per minute (configurable, sliding window); a request answered with the unsigned
+`503` or a closed connection counts neither toward the budget nor toward the failure
+bucket of §1.6 (SCR-08, ADR 0127). While the cap is reached,
 every unauthenticated request, also every login (`auth/*`), gets `503`: a residual risk to availability
 (`threat-model.md` §7, G5). **Unsigned 503 rule:** a client
 accepts an unsigned response only if it is a `503` to a request without `Authorization`
@@ -105,6 +113,12 @@ nonce, and requests that cannot be signed at all: §1.7.
 | Session token lifetime | 900 s | — |
 | Enroll token lifetime | 300 s | — |
 
+**Expiry boundary (SCR-08, ADR 0127).** A challenge, session, enroll token or pairing
+mailbox with lifetime L is valid while its age (server time minus issue time, whole
+seconds) is at most L, and expired from age L + 1 ("older than L seconds", as `errors.md`
+says for challenges). Clients do not rely on the last second: they renew a session before
+`expires_in` runs out.
+
 ### 1.6 Rate limits (defaults, configurable)
 | Class | Limit | Key |
 |---|---|---|
@@ -117,7 +131,13 @@ nonce, and requests that cannot be signed at all: §1.7.
 **Source** = peer address. With `trusted_proxy = "tailscale-serve"` and a connection over
 the Unix socket it is taken from `X-Forwarded-For`; otherwise that header is ignored.
 Exceeding a limit → `429 RateLimited` with `Retry-After`. Every request counts toward its
-limits, whatever its response.
+limits, whatever its response, refused requests included. **Window and `Retry-After`
+(SCR-08, ADR 0127):** every limit is a sliding window of its length (60 s, or 3600 s for
+`POST /v1/pairing`); `Retry-After` is the number of whole seconds, rounded up, after which
+a caller that sends nothing more is below the limit again. **Lock-out:** the first excess
+of a pair locks it for 60 s; each further excess while the level is above zero doubles the
+lock-out, up to 15 min. Requests during a lock-out get `429`, count, but do not lengthen
+it; the level returns to zero after 15 minutes without a request over the pair's limit.
 
 **Sharing a source alone does not let anyone lock a device out (SCR-03 fix rounds 2
 and 3).** Many devices can share one source (a subnet router, one host, a reverse proxy).
@@ -198,8 +218,8 @@ answer.
    signing budget (§1.3) here: above it, the request gets no answer at steps 2–4 (the
    connection is closed instead) and is answered only once its token has authenticated.
 2. Nonce → `400 BadRequest`.
-3. Path, method, query and `Content-Type` (§1.1) → `404 NotFound` / `400 BadRequest`; body
-   above the configured limit → `413 TooLarge`.
+3. Path, method, query, `Host` and `Content-Type` (§1.1) → `404 NotFound` /
+   `400 BadRequest`; body above the configured limit → `413 TooLarge`.
 4. Authentication on Token and Enroll endpoints: a missing, unknown or expired token, or a
    token of the wrong kind (an `enroll_token` anywhere but `POST /v1/account/chain`) →
    `401 Unauthorized` — or `429 RateLimited` while the source is over its failure bucket
@@ -239,7 +259,8 @@ of a file of the configured attachment limit (key 4) or above the protocol maxim
 104 989 256 (§2.8); a chunk longer than key 6; more entries in a `RestoreUploadRequest`
 than key 8. In the state step (step 8, after the link to the head, `protocol.md` §5.4) and
 not a schema bound: an append that would make the chain longer than key 7 (`TooLarge`,
-no vector stage); a commit (also a vault genesis) after which the vault would hold more
+no vector stage); the 1025th vault of an account (`POST /v1/vaults`, `protocol.md` §2.4;
+SCR-08, ADR 0127); a commit (also a vault genesis) after which the vault would hold more
 than 100 000 items, tombstones included (`protocol.md` §2.4, SCR-08; after `state_root`,
 before the quota, §2.7). Every other schema violation, **including a size or count below its
 minimum** (for example a blob size below 584), is `400 BadRequest`.
@@ -374,8 +395,12 @@ genesis), 3: pw_envelope (PwEnvelope), 4: key_envelope (KeyEnvelope), 5: k_auth 
 6: account_vault_genesis (VaultGenesis), 7: personal_vault_genesis (VaultGenesis)}`
 → `CreateAccountResponse {1: account_id}`.
 `VaultGenesis = {1: genesis commit (SignedCommit, counter 0), 2: records ([Record] ≤ 500)}`.
-Server checks: first, a consumed invitation whose kept request hash equals `H(request
-body)` → the repeat rule below; then token valid (known, unexpired) and unused; genesis
+**Order (SCR-08, ADR 0127):** the invitation is this request's authentication (§1.4 kind
+Invite). It is read from the body once encoding and schema have passed (§1.7 step 5) and
+checked before the request rules (step 6), so an unknown invitation is `InviteInvalid`
+even when the body also breaks a request rule. Server checks: first, a consumed invitation
+whose kept request hash equals `H(request body)` → the repeat rule below; then token valid
+(known, unexpired) and unused; genesis
 signatures (both); the genesis payload's
 envelope hashes match fields 3 and 4; `account_id` equal everywhere; vault genesis commits
 valid with matching records, each authored by the first device of the genesis entry for
@@ -533,7 +558,9 @@ do not link to each other, a split rotation pair, an envelope that the latest up
 entry does not name or a named envelope that is missing → `400 BadRequest` (request
 rules); an `account_id` the server does not hold → `404 NotFound` (a restore never creates
 an account; `account_id`s are random and bootstrap already answers `NotFound`); first entry
-not on the server head → `409 ChainConflict`; a signing rule → `422 BadSignature`; more
+not on the server head → `409 ChainConflict` — also when the first entry is a `genesis`
+entry, which never links to the head of an account the server holds (SCR-08, ADR 0127);
+a signing rule → `422 BadSignature`; more
 than key 8 entries → `413 TooLarge`. `vault_heads` are historic here and not compared
 (no `HeadsStale`). **Verifiers after a restore (ADR 0122):** when the server accepts an
 upload that contains a `pw_envelope_hash` or `identity_rotate` entry it deletes the
@@ -681,7 +708,9 @@ device → `403 Forbidden` (§1.7 step 7). An unknown `blob_id` → `404 NotFoun
 announced size) → `BadRequest`. A body longer than key 6 → `TooLarge`; any other length
 than the one chunk `n` must have → `BadRequest`. A chunk for a completed blob →
 `AlreadySet`; for an unknown blob (never created, or deleted) → `NotFound`; for a blob of
-a vault the device may not write → `Forbidden`.
+a vault the device may not write → `Forbidden`. **Order (SCR-08, ADR 0127):** `NotFound`,
+`Forbidden`, then `AlreadySet` for a completed blob, then the index (`BadRequest`), then
+the length (`TooLarge`, then `BadRequest`).
 Errors: `TooLarge`, `NotFound`, `Forbidden`, `BadRequest`, `AlreadySet`.
 
 **`POST /v1/blobs/{blob_id}/complete`** — auth: Token
