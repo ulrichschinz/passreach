@@ -10,14 +10,18 @@
 //
 // Needs a build with the https host permission (no prompt in tests):
 //   PR_DEV_HOSTS=1 node build/build.mjs
-// Without it the test is skipped.
+// Without it the test is skipped. On the REAL client build
+//   PR_CLIENT=real PR_WASM_PKG=<pkg> PR_DEV_HOSTS=1 node build/build.mjs
+// the test makes its account from an invitation of `passreachd
+// --test-control` and needs PR_MOCK_URL and PR_MOCK_SERVER_ID (as real.spec.ts).
 
+import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
+import process from "node:process";
 import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
-import { CHROMIUM_BUILD } from "./driver";
-import { send } from "./driver";
+import { CHROMIUM_BUILD, send, type ExtDriver } from "./driver";
 import { expect, test } from "./fixture";
 
 const SITE = "https://passkey.test";
@@ -44,6 +48,53 @@ window.demo = {
   },
 };
 </script></body></html>`;
+
+const MOCK = process.env["PR_MOCK_URL"] ?? "";
+const SERVER_ID = process.env["PR_MOCK_SERVER_ID"] ?? "";
+
+function b32(bytes: Uint8Array): string {
+  const A = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  let out = "";
+  let acc = 0;
+  let bits = 0;
+  for (const b of bytes) {
+    acc = ((acc << 8) | b) & 0xffff;
+    bits += 8;
+    while (bits >= 5) {
+      bits -= 5;
+      out += A[(acc >> bits) & 31] ?? "";
+    }
+  }
+  if (bits > 0) out += A[(acc << (5 - bits)) & 31] ?? "";
+  return out;
+}
+
+/**
+ * An unlocked vault without items. The fake client switches by demo.reset;
+ * the REAL client ignores the scenario and stays at "noAccount", where every
+ * passkey call goes straight to the browser (no dialog). There the test makes
+ * an account from an invitation of `passreachd --test-control`.
+ */
+async function unlockedVault(d: ExtDriver): Promise<void> {
+  await d.open("vault.html");
+  const state = (await send(d, "app.state", {})) as { ok: boolean; value?: { demo?: boolean } };
+  if (state.value?.demo !== false) {
+    await send(d, "demo.reset", { scenario: "unlocked", extraItems: 0 });
+    return;
+  }
+  test.skip(MOCK === "" || SERVER_ID === "", "real client: needs PR_MOCK_URL and PR_MOCK_SERVER_ID (passreachd --test-control)");
+  const token = randomBytes(32);
+  const r = await fetch(`${MOCK}/mock/invites?token=${token.toString("hex")}`, { method: "POST", headers: { "PassReach-Mock-Control": "1" } });
+  expect(r.ok, await r.text()).toBe(true);
+  const link = `passreach:invite?u=${encodeURIComponent(MOCK)}&f=${b32(Buffer.from(SERVER_ID, "hex"))}&t=${b32(token)}`;
+  await d.open("setup.html");
+  expect(await send(d, "setup.invite", { link })).toMatchObject({ ok: true });
+  const kit = await send(d, "setup.create", { link, password: "passkey spec master password" });
+  expect(kit.ok, JSON.stringify(kit.failure)).toBe(true);
+  await send(d, "setup.kitStored", {});
+  await d.open("vault.html");
+  expect(await send(d, "app.state", {})).toMatchObject({ ok: true, value: { status: { lock: "unlocked" } } });
+}
 
 function devHosts(): boolean {
   try {
@@ -74,8 +125,7 @@ test("create and get on a demo page through the PassReach dialog", async ({ driv
   test.skip(extBrowser !== "chromium" || !devHosts(), "Chromium build with PR_DEV_HOSTS=1 only");
   const page = d.page;
   if (page === undefined) throw new Error("no page");
-  await d.open("vault.html");
-  await send(d, "demo.reset", { scenario: "unlocked", extraItems: 0 });
+  await unlockedVault(d);
   await page.context().route(`${SITE}/**`, (route) => route.fulfill({ status: 200, contentType: "text/html", body: DEMO }));
   // The background registers the bridge at start; give it a moment.
   await expect.poll(async () => {
@@ -118,10 +168,15 @@ test("create and get on a demo page through the PassReach dialog", async ({ driv
   const axe = await new AxeBuilder({ page: dlgAgain }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
   expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(" | ")}`)).toEqual([]);
   await press(dlgAgain, ".pr-button--filled");
-  expect((await again)["type"]).toBe("public-key");
+  const reg2 = await again;
+  expect(reg2["type"]).toBe("public-key");
+  // Saved into the existing login: the real client keeps one passkey per
+  // item, so the new credential replaces the first one there. The steps
+  // below use the newest credential, which every client still holds.
+  const current = String(reg2["id"]);
 
   // Cancel: the page gets NotAllowedError.
-  const cancelled = page.evaluate((id) => (window as unknown as { demo: { login(id: string): Promise<unknown> } }).demo.login(id).then(() => "ok", (e: unknown) => (e as DOMException).name), String(reg["id"]));
+  const cancelled = page.evaluate((id) => (window as unknown as { demo: { login(id: string): Promise<unknown> } }).demo.login(id).then(() => "ok", (e: unknown) => (e as DOMException).name), current);
   const dlg3 = await dialog(page);
   await press(dlg3, ".pr-button--quiet");
   expect(await cancelled).toBe("NotAllowedError");
@@ -134,7 +189,7 @@ test("create and get on a demo page through the PassReach dialog", async ({ driv
     await new Promise((ok) => setTimeout(ok, 1500));
     ac.abort();
     return p.then(() => "ok", (e: unknown) => (e as DOMException).name);
-  }, String(reg["id"]));
+  }, current);
   const dlg4 = await dialog(page);
   const closed = dlg4.waitForEvent("close", { timeout: 10000 });
   expect(await aborted).toBe("AbortError");
@@ -157,8 +212,7 @@ test("attack pages get the browser, never the PassReach dialog", async ({ driver
   test.skip(extBrowser !== "chromium" || !devHosts(), "Chromium build with PR_DEV_HOSTS=1 only");
   const page = d.page;
   if (page === undefined) throw new Error("no page");
-  await d.open("vault.html");
-  await send(d, "demo.reset", { scenario: "unlocked", extraItems: 0 });
+  await unlockedVault(d);
   const pages: Record<string, { headers?: Record<string, string>; body: string }> = {
     // 003: the page's own Permissions-Policy forbids WebAuthn.
     "/policy": { headers: { "Permissions-Policy": "publickey-credentials-create=(), publickey-credentials-get=()" }, body: DEMO },
