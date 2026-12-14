@@ -398,7 +398,8 @@ and no new sign-in at the server, so the server's default rate limits stay on.
 
 - read: `ls`, `search`, `match`, `get`, `copy`, `totp`, `status`, `sync`,
   `generate`, `tags`, `health`, `devices`, `security-log`,
-  `recovery-code status`, `settings` (the list), `attach ls`;
+  `recovery-code status`, `settings` (the list), `attach ls`, and the values
+  for `run --env`, `type` and `pick` (the command itself runs in your shell);
 - change (then synced at once): `fav`/`unfav`, `archive`/`unarchive`, `rm`
   (to the trash), `restore`, `duplicate`, `edit` without `--password` and
   `--totp`, and `add` with `--generate` or `--note`.

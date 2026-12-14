@@ -582,6 +582,14 @@ fn run() -> R<ExitCode> {
         r?;
         return Ok(ExitCode::SUCCESS);
     }
+    // `run` with a CLI session: values through the agent, command here.
+    if command == "run"
+        && agent::running(&opts)
+        && let Some(r) = extra::run_via_agent(&opts, &args, &global_args(&args))
+    {
+        r?;
+        return Ok(ExitCode::SUCCESS);
+    }
     // CLI session (H-5): read commands go to the running agent.
     if let Some(r) = agent::try_forward(&opts, command, &raw) {
         let text = r?;

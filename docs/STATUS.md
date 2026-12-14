@@ -171,7 +171,7 @@ Walked handbook chapters 4 (first account) and 5 (daily use) literally with the 
 Bigger rough edges found (not fixed):
 - Real client stubs still `Unsupported`: `history` (Vault::history), `conflicts` (+resolve), `doctor` (Diagnostics::check_server), generator history, import plans. Help, handbook and the w1 STATUS list them as available; `status` shows "Conflicts: none" although the list is not implemented.
 - Every CLI process without a session fetches `GET /v1/server` and signs in; about five commands per minute hit the server's rate limit (also `GET /v1/server`). Caching the verified server key in the store and a less strict limit for `/v1/server` would fix most of it.
-- `run --env`, `pick`-less `type`, `attach add/get`, `import`, `export` do not use the session (files and child processes run in the caller; `run` could fetch values through the agent like `type`).
+- `attach add/get`, `import`, `export` do not use the session (their files are relative to the caller). `run --env` now takes its values from the session (command runs in the caller).
 - `security-log` shows "(no events)" right after account creation and device joins.
 - CLI texts are mostly English literals outside the I-01 catalogue (only the new messages are catalogued); messages switch to German with a German system locale while prompts stay English.
 - `import` says "Imported 1 items."; status prints full IDs while the handbook shows shortened ones.

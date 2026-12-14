@@ -426,7 +426,8 @@ Standard-Ratenlimits des Servers an.
 
 - lesen: `ls`, `search`, `match`, `get`, `copy`, `totp`, `status`, `sync`,
   `generate`, `tags`, `health`, `devices`, `security-log`,
-  `recovery-code status`, `settings` (die Liste), `attach ls`;
+  `recovery-code status`, `settings` (die Liste), `attach ls` sowie die Werte
+  für `run --env`, `type` und `pick` (der Befehl selbst läuft in deiner Shell);
 - ändern (danach sofort synchronisiert): `fav`/`unfav`,
   `archive`/`unarchive`, `rm` (in den Papierkorb), `restore`, `duplicate`,
   `edit` ohne `--password` und `--totp` sowie `add` mit `--generate` oder

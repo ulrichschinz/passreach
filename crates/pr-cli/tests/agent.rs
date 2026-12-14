@@ -96,3 +96,56 @@ fn idle_timeout_ends_session() {
     assert!(!o.status.success());
     let _ = std::fs::remove_dir_all(&d);
 }
+
+/// Simple changes run in the session without a password, and `run` gets
+/// its values through it; prompts and destructive forms still ask.
+#[test]
+fn session_serves_simple_changes_and_run() {
+    let d = dir("writes");
+    let o = run(&d, &["unlock"], &format!("{PW}\n"), None);
+    assert!(o.status.success(), "{o:?}");
+    let o = run(
+        &d,
+        &["add", "Session Test", "--generate", "--username", "sam"],
+        "",
+        None,
+    );
+    assert!(o.status.success(), "{o:?}");
+    for args in [
+        &["fav", "Session Test"][..],
+        &["edit", "Session Test", "--notes", "n1"],
+        &["rm", "Session Test"],
+        &["restore", "Session Test"],
+    ] {
+        let o = run(&d, args, "", None);
+        assert!(o.status.success(), "{args:?}: {o:?}");
+    }
+    let o = run(&d, &["ls", "--favorites"], "", None);
+    assert!(
+        String::from_utf8_lossy(&o.stdout).contains("Session Test"),
+        "{o:?}"
+    );
+    let o = run(
+        &d,
+        &[
+            "run",
+            "--env",
+            "U=Session Test#username",
+            "--",
+            "sh",
+            "-c",
+            "test \"$U\" = sam",
+        ],
+        "",
+        None,
+    );
+    assert!(o.status.success(), "{o:?}");
+    // Needs an answer on the terminal: not served, fails without input.
+    let o = run(&d, &["rm", "Session Test", "--forever"], "", None);
+    assert!(
+        !String::from_utf8_lossy(&o.stdout).contains("for good"),
+        "{o:?}"
+    );
+    let _ = run(&d, &["lock"], "", None);
+    let _ = std::fs::remove_dir_all(&d);
+}
