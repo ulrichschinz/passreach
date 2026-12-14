@@ -41,7 +41,7 @@ Rules:
 | `passreach/v1/server-response` | signature label | Signed API responses (`ServerResponseSigInput`) | protocol §10.2 | 08 §9 |
 | `passreach/v1/sigil` | labelled hash | Computed sigils (`09` §5; not a security feature) | design system | 08 §9 |
 | `passreach/v1/home-seal` | labelled hash | Home seal (`09` §5) | design system | 08 §9 |
-| `passreach/v1/export` | HKDF info | Export format PRX1 (specified with C-09) | reserved | 08 §9 |
+| `passreach/v1/export` | HKDF info | Export format PRX1: `K_export` from Argon2id(export password), info = label ‖ enc(ExportHeader) (SCR-09) | in use | protocol §11.6, 08 §9 |
 | `passreach/v1/release` | signature label | Release manifests (specified with SEC-05) | reserved | 08 §9 |
 | `passreach/v1/pin-unlock` | HKDF info | PIN slot key from Argon2id(PIN); HKDF salt = holder pepper (Chrome offscreen holder) or empty | protocol §11.2 | 08 §9; amended by SCR-06 (SCR-08) |
 | `passreach/v1/local-index` | HKDF info | Persisted local search index (only if needed) | protocol §11.1 | 08 §9 |

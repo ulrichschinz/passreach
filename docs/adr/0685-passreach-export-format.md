@@ -1,6 +1,6 @@
-# 0685 — Encrypted PassReach export: format decision (not built)
+# 0685 — Encrypted PassReach export: format decision
 
-- Status: proposed
+- Status: proposed; built in branch `f-export` (SCR-09), 2026-12-14
 - Date: 2026-12-14
 - Work package: H-2
 
@@ -24,3 +24,12 @@ item list with the header as AAD.
 separation. Adding an `export` struct type changes `spec/` and pr-crypto
 (crypto gates), both outside this round's time box. The export and
 `passreach export --out` / `import --passreach` remain open.
+
+## Update 2026-12-14 (f-export)
+Built as proposed with one change: the header is the CBOR structure
+`ExportHeader [suite, "export", KdfParams, salt]` and the file is
+`ExportFile` (header fields plus `[commit, nonce, ct]`), both in
+`spec/cddl/50-local.cddl` and strictly decoded by pr-format; the AAD
+struct type `export` is registered (SCR-09). HKDF info is the label
+followed by the encoded header. CLI: `passreach export --out FILE`,
+`passreach import --passreach FILE`.

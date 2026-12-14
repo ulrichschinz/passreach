@@ -1268,6 +1268,18 @@ The URK lives in the core's (WASM) memory in the background. Both backgrounds st
 
 ---
 
+### 11.6 Encrypted export PRX1 (SCR-09, ADR 0685)
+An export file is never sent to the server. `ExportFile [suite, "export", kdf, salt,
+aead_seal(K_export, aad = enc(ExportHeader), payload)]` with
+`ExportHeader = [suite, "export", kdf, salt]` (`spec/cddl/50-local.cddl`), `kdf` a
+`KdfParams` (default m = 256 MiB, t = 3, p = 1; the schema bounds are checked before
+Argon2id runs), `salt` 32 random bytes, and
+`K_export = HKDF(ikm = Argon2id(UTF-8(NFKC(export password)), salt, kdf), salt = "",
+info = "passreach/v1/export" ‖ enc(ExportHeader), L = 32)`. The payload is UTF-8 JSON
+`{"format": "passreach-export", "version": 1, "items": [...]}` padded with spaces
+(0x20) to a multiple of 4096 bytes; it holds secret values in clear and exists only
+inside the seal. Wrong password and every change to the file are one error.
+
 ## 12. Sharing — PROVISIONAL (Phase 4: SH-01, SH-02, SH-03)
 Shapes are reserved so that labels and struct types are stable; they are finalised by a
 spec change request before Phase 4.

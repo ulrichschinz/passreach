@@ -141,3 +141,160 @@ fn status_sync_lines_in_plain_words() {
     s.lock = LockState::Locked;
     assert_eq!(crate::cmd::sync_lines(&s, Some(1), 2).len(), 1);
 }
+
+#[test]
+fn import_csv_and_keepass() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    let dir = std::env::temp_dir().join(format!("pr-cli-csv-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let chrome = dir.join("chrome.csv");
+    std::fs::write(
+        &chrome,
+        "name,url,username,password,note\nCsv Shop,https://csv.example,erin,csvpw1,\n",
+    )
+    .unwrap();
+    let out = run(&fake, &format!("import --csv {}", chrome.display())).unwrap();
+    assert!(
+        out.contains("Imported 1 items.") && out.contains("delete it"),
+        "{out}"
+    );
+    assert!(!out.contains("csvpw1"), "{out}");
+    assert!(run(&fake, "get Csv Shop").unwrap().contains("erin"));
+
+    let generic = dir.join("g.csv");
+    std::fs::write(
+        &generic,
+        "Site,Who,Secret\nhttps://gen.example,fred,genpw\n",
+    )
+    .unwrap();
+    assert!(run(&fake, &format!("import --csv {}", generic.display())).is_err());
+    let out = run(
+        &fake,
+        &format!(
+            "import --csv {} --map url=Site,username=Who,password=Secret",
+            generic.display()
+        ),
+    )
+    .unwrap();
+    assert!(out.contains("Imported 1 items."), "{out}");
+    assert!(run(&fake, "get gen.example").unwrap().contains("fred"));
+
+    let kp = dir.join("kp.xml");
+    std::fs::write(
+        &kp,
+        "<KeePassFile><Root><Group><Name>DB</Name><Group><Name>Home</Name><Entry>\
+         <String><Key>Title</Key><Value>KP Router</Value></String>\
+         <String><Key>UserName</Key><Value>admin</Value></String>\
+         <String><Key>Password</Key><Value ProtectInMemory=\"True\">kppw</Value></String>\
+         </Entry></Group></Group></Root></KeePassFile>",
+    )
+    .unwrap();
+    let out = run(&fake, &format!("import --keepass {}", kp.display())).unwrap();
+    assert!(
+        out.contains("Imported 1 items.") && !out.contains("kppw"),
+        "{out}"
+    );
+    let got = run(&fake, "get KP Router").unwrap();
+    assert!(got.contains("admin") && got.contains("Home"), "{got}");
+    assert!(
+        run(
+            &fake,
+            &format!(
+                "import --keepass {} --csv {}",
+                kp.display(),
+                chrome.display()
+            )
+        )
+        .is_err()
+    );
+    assert!(
+        run(
+            &fake,
+            &format!("import --keepass {} --map a=b", kp.display())
+        )
+        .is_err()
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn passreach_export_import_roundtrip() {
+    let source = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    let run_ok = |c: &dyn Client, l: &str| run(c, l).unwrap();
+    run_ok(
+        &source,
+        "add Export Probe --url https://probe.example --username carol --generate --tag x/y",
+    );
+    // Reprompt items in the sample vault: open the access window once, as
+    // `export` does on a terminal.
+    crate::exec::block_on(
+        source
+            .account()
+            .confirm_access(pr_client::AccessProof::Password(
+                FakeClient::PASSWORD.into(),
+            )),
+    )
+    .unwrap();
+    let ctx_items = {
+        let mut sink = Vec::new();
+        let ctx = Ctx {
+            client: &source,
+            shell: true,
+            out: &mut sink,
+        };
+        crate::cmd::export_items(&ctx).unwrap()
+    };
+    assert!(ctx_items.iter().any(|i| i.name == "Export Probe"));
+    let file =
+        pr_import::passreach::seal(&ctx_items, b"export password", &pr_crypto::KdfParams::PIN)
+            .unwrap();
+    let opened = pr_import::passreach::open(&file, b"export password").unwrap();
+    assert_eq!(opened, ctx_items);
+    assert!(pr_import::passreach::open(&file, b"wrong").is_err());
+
+    let target = FakeClient::unlocked(FakeClient::DEFAULT_SEED.wrapping_add(1));
+    let before = crate::exec::block_on(target.vault().list(ListFilter::default()))
+        .unwrap()
+        .len();
+    let (created, _report) = {
+        let mut sink = Vec::new();
+        let ctx = Ctx {
+            client: &target,
+            shell: true,
+            out: &mut sink,
+        };
+        crate::cmd::import_export_items(&ctx, opened).unwrap()
+    };
+    assert_eq!(created, ctx_items.len());
+    let after = crate::exec::block_on(target.vault().list(ListFilter::default()))
+        .unwrap()
+        .len();
+    let archived = ctx_items.iter().filter(|i| i.archived).count();
+    assert_eq!(after, before + created - archived);
+    let got = run_ok(&target, "get Export Probe --show");
+    let orig = run_ok(&source, "get Export Probe --show");
+    assert!(got.contains("carol") && got.contains("x/y"), "{got}");
+    // Same generated password on both sides.
+    let pw = |s: &str| {
+        s.lines()
+            .find(|l| l.to_lowercase().contains("password"))
+            .map(str::to_owned)
+    };
+    assert_eq!(pw(&got), pw(&orig), "{got}\n{orig}");
+}
+
+#[test]
+fn export_refuses_existing_file() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    let dir = std::env::temp_dir().join(format!("pr-cli-ex-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("exists.prx");
+    std::fs::write(&file, b"keep").unwrap();
+    let err = run(&fake, &format!("export --out {}", file.display())).unwrap_err();
+    assert!(err.contains("exists"), "{err}");
+    assert_eq!(std::fs::read(&file).unwrap(), b"keep");
+    // A file that is not PRX1 is refused before any prompt.
+    let err = run(&fake, &format!("import --passreach {}", file.display())).unwrap_err();
+    assert!(err.contains("PRX1"), "{err}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

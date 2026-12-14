@@ -56,10 +56,12 @@ genesis hash.
 
 ### Can I import my passwords from another password manager?
 
-From Bitwarden, yes: `passreach import --bitwarden <file>` reads a
-Bitwarden JSON export, unencrypted or password-protected (see
-[CLI](05-cli.md#import)). Other importers (KeePass, CXF, 1PUX, CSV) and an
-encrypted PassReach export are planned.
+Yes, from Bitwarden (JSON, unencrypted or password-protected, and CSV),
+KeePass (XML export), Chrome/Edge and Firefox (password CSV) and any other
+CSV with a column mapping: `passreach import --bitwarden|--keepass|--csv
+<file>` (see [CLI](05-cli.md#import)). KDBX, CXF and 1PUX are planned. For a backup of your own vault outside the server, use the
+encrypted export: `passreach export --out <file>` and
+`passreach import --passreach <file>` (see [CLI](05-cli.md#export)).
 
 ### Does PassReach support one-time codes (TOTP), passkeys, attachments or sharing?
 

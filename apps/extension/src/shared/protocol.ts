@@ -131,6 +131,14 @@ export interface ShownHealth {
   noSecondFactor: ShownItem[];
 }
 
+/** What an import did (f-export): counts and report lines, never a secret. */
+export interface ImportOutcome {
+  imported: number;
+  total: number;
+  skipped: string[];
+  stoppedAt?: string | null;
+}
+
 /** The revoke outcome with the logins to change shown as list rows (07 §4.6). */
 export type ShownRevokeOutcome = Omit<RevokeOutcome, "changePasswords"> & { changePasswords: ShownItem[] };
 
@@ -208,6 +216,8 @@ export interface Api {
   "devices.rotation": [Empty, RotationProgress | null];
   "recovery.create": [{ password: string }, string];
   "recovery.remove": [{ password: string }, null];
+  "transfer.import": [{ kind: "bitwarden" | "csv"; text: string; password: string }, ImportOutcome];
+  "transfer.export": [{ password: string }, string];
   "settings.get": [Empty, Settings];
   "settings.set": [{ settings: Settings }, Settings];
   "health.report": [Empty, ShownHealth];
@@ -275,6 +285,8 @@ export type Push = { kind: "status"; status: Status } | { kind: "items" };
 type Parser<T> = (raw: Record<string, unknown>) => T | undefined;
 
 const MAX_TEXT = 4096;
+/** Largest import file accepted over the channel (text, 32 MiB). */
+const MAX_IMPORT = 32 * 1024 * 1024;
 
 function text(v: unknown, max = MAX_TEXT): string | undefined {
   return typeof v === "string" && v.length <= max ? v : undefined;
@@ -395,6 +407,16 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
   "devices.rotation": { parse: none, from: ["vault"] },
   "recovery.create": { parse: password, from: ["vault"] },
   "recovery.remove": { parse: password, from: ["vault"] },
+  "transfer.import": {
+    parse: fields(["kind", "text", "password"], (r) => {
+      const kind = oneOf(r["kind"], ["bitwarden", "csv"] as const);
+      const body = text(r["text"], MAX_IMPORT);
+      const pw = text(r["password"]);
+      return kind === undefined || body === undefined || pw === undefined ? undefined : { kind, text: body, password: pw };
+    }),
+    from: ["vault"],
+  },
+  "transfer.export": { parse: password, from: ["vault"] },
   "settings.get": { parse: none, from: ["vault"] },
   "settings.set": { parse: struct("settings"), from: ["vault"] },
   "health.report": { parse: none, from: ["vault"] },

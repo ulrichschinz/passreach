@@ -3,7 +3,7 @@
 
 [package]
 name = "pr-import"
-description = "PassReach importers: Bitwarden, KeePass KDBX, CXF, 1Password 1PUX and generic CSV."
+description = "PassReach importers: Bitwarden JSON/CSV, browser CSV, generic CSV, KeePass XML, PassReach PRX1."
 license = "MPL-2.0"
 version.workspace = true
 edition.workspace = true
@@ -13,7 +13,15 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# PRX1 seal/open on wasm32 (Argon2id); see pr-crypto `wasm-kdf` (ADR 0304).
+wasm-kdf = ["pr-crypto/wasm-kdf"]
+
 [dependencies]
+# Encrypted PassReach export PRX1 (ADR 0685, SCR-09): Argon2id, HKDF and
+# aead_seal from the vetted crypto crate, nothing new.
+pr-crypto = { path = "../pr-crypto" }
+pr-format = { path = "../pr-format" }
 # Bitwarden JSON import (ADR 0684). The password-protected variant is
 # AES-256-CBC + HMAC-SHA256 with keys from PBKDF2-SHA256 or Argon2id and
 # HKDF-Expand; PBKDF2 and CBC are a few lines over the vetted hmac/aes

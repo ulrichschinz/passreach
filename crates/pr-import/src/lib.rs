@@ -2,12 +2,18 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! PassReach importers. Implemented: Bitwarden JSON (unencrypted and
-//! password-protected export, ADR 0684). KeePass KDBX, CXF, 1Password 1PUX and
-//! generic CSV arrive with their work packages.
+//! password-protected export, ADR 0684) and the encrypted PassReach export
+//! PRX1 (ADR 0685, SCR-09), CSV (Bitwarden CSV, Chrome/Edge and Firefox
+//! password CSV, generic CSV with a column mapping) and the KeePass 2.x XML
+//! export. KeePass KDBX, CXF and 1Password 1PUX arrive with their work
+//! packages.
 
 #![forbid(unsafe_code)]
 
 pub mod bitwarden;
+pub mod csv;
+pub mod keepass;
+pub mod passreach;
 
 use zeroize::Zeroizing;
 
@@ -104,7 +110,7 @@ pub struct Import {
 /// file yields an error and no partial result.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ImportError {
-    /// The file is not valid JSON or not a Bitwarden export.
+    /// The file is not valid JSON or not an export of the expected kind.
     Format(String),
     /// The export is password-protected and no password was given.
     PasswordRequired,
@@ -120,7 +126,7 @@ pub enum ImportError {
 impl core::fmt::Display for ImportError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::Format(m) => write!(f, "not a readable Bitwarden export: {m}"),
+            Self::Format(m) => write!(f, "not a readable export: {m}"),
             Self::PasswordRequired => f.write_str("the export is password-protected; a password is required"),
             Self::WrongPasswordOrTampered => f.write_str("wrong password or damaged file"),
             Self::AccountKeyEncrypted => f.write_str(

@@ -297,6 +297,16 @@
    "format": "cbor"
   },
   {
+   "structure": "ExportFile",
+   "file": "local/ExportFile.json",
+   "format": "cbor"
+  },
+  {
+   "structure": "ExportHeader",
+   "file": "local/ExportHeader.json",
+   "format": "cbor"
+  },
+  {
    "structure": "Field",
    "file": "item/Field.json",
    "format": "cbor"

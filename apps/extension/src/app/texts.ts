@@ -240,6 +240,22 @@ export const APP_IDS = [
   "signin-permission",
   "settings-server-save",
   "settings-server-saved",
+  "transfer-title",
+  "transfer-import",
+  "transfer-kind",
+  "transfer-kind-bitwarden",
+  "transfer-kind-csv",
+  "transfer-file",
+  "transfer-file-password",
+  "transfer-importing",
+  "transfer-imported",
+  "transfer-skipped",
+  "transfer-stopped",
+  "transfer-export",
+  "transfer-export-password",
+  "transfer-export-again",
+  "transfer-export-mismatch",
+  "transfer-exported",
 ] as const;
 
 export type AppTextId = (typeof APP_IDS)[number];

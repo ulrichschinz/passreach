@@ -446,6 +446,51 @@ linked custom fields, password history, passkeys, SSH
 keys, organisation collections. Delete the unencrypted export file
 afterwards; it holds every password in clear text.
 
+```
+passreach import --csv <file> [--map title=Name,url=URL,username=User,password=Pass]
+passreach import --keepass <file>
+```
+
+`--csv` reads a CSV export and recognises the layout from its header row:
+Bitwarden CSV, Chrome/Edge/Brave (*Settings → Passwords → Export*) and
+Firefox (*about:logins → Export logins*). Any other CSV needs `--map`, which
+names the column for each of `title`, `url`, `username`, `password`,
+`notes`, `totp` and `folder` (column names ignore case). Rows without a
+title get the website's host name. Columns that are not mapped are listed in
+the report by name.
+
+`--keepass` reads a KeePass 2.x XML export (*File → Export → KeePass XML
+(2.x)*). Groups become a tag (`Work/Shop`), KeePass tags stay tags, title,
+user name, password, URL, notes and TOTP (`otp`) map to their fields, other
+strings become custom fields (protected ones stay hidden). The recycle bin
+and entry history are skipped; attachments are listed in the report.
+
+CSV and KeePass XML files hold every password in clear text; the CLI reminds
+you to delete the file after the import.
+
+### export
+
+```
+passreach export --out <file>
+passreach import --passreach <file>
+```
+
+`export` writes every item outside the trash (fields with their values,
+addresses with their match rule, tags, notes, favourite, re-prompt and
+archive state, the password history, and the names and sizes of
+attachments) into one encrypted file. It asks for an export password twice
+(at least 8 characters) and, if any item asks for the master password again,
+for the master password once. The file is sealed with Argon2id (256 MiB) and
+XChaCha20-Poly1305 (format PRX1, `spec/cddl/50-local.cddl`), created new
+(never overwritten) and readable only by you. Keep the export password: the
+file cannot be opened without it.
+
+`import --passreach` reads such a file back into the open vault and prints a
+report. A wrong password or any change to the file stops the import before
+anything is written. Not restored, and listed in the report: the password
+history (kept in the file), attachment content (only the names are in the
+file), linked fields. Importing twice creates the items twice.
+
 ### generate (alias: gen)
 
 ```

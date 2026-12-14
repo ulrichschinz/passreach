@@ -9,7 +9,7 @@ import type { ComponentChildren, VNode } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { request } from "../shared/channel";
 import type { Settings, Status } from "../shared/core";
-import type { DemoScenario } from "../shared/protocol";
+import type { DemoScenario, ImportOutcome } from "../shared/protocol";
 import { Button, InputField } from "../ui";
 import { l10n, setThemeChoice, themeChoice, type ThemeChoice } from "../app/boot";
 import { failureText } from "../app/state";
@@ -229,8 +229,8 @@ export function SettingsPage({ status, demo, say }: Props) {
     {
       title: "settings-data",
       body: [
-        <Setting key="data" label={t("settings-data")} words={[]} query={query}>
-          <p class="pr-note">{t("settings-data-later")}</p>
+        <Setting key="data" label={t("transfer-title")} words={[t("settings-data"), t("transfer-import"), t("transfer-export")]} query={query}>
+          <Transfer say={say} />
         </Setting>,
       ],
     },
@@ -297,6 +297,113 @@ export function SettingsPage({ status, demo, say }: Props) {
         </section>
       ))}
       {query.trim() !== "" && shown.length === 0 ? <p class="pr-note">{t("popup-no-results", { query: query.trim() })}</p> : null}
+    </div>
+  );
+}
+
+/** Import (Bitwarden JSON, CSV) and encrypted export (PRX1) through the
+ * same core functions as the CLI (f-export). The file is read as text here
+ * and parsed in the core; only counts and report lines come back. */
+function Transfer({ say }: { say: Say }) {
+  const t = useAppText();
+  const [kind, setKind] = useState<"bitwarden" | "csv">("bitwarden");
+  const [file, setFile] = useState<File | undefined>(undefined);
+  const [filePw, setFilePw] = useState("");
+  const [busy, setBusy] = useState<"import" | "export" | undefined>(undefined);
+  const [outcome, setOutcome] = useState<ImportOutcome | undefined>(undefined);
+  const [pw, setPw] = useState("");
+  const [pw2, setPw2] = useState("");
+
+  const runImport = async () => {
+    if (file === undefined) return;
+    setBusy("import");
+    setOutcome(undefined);
+    try {
+      const text = await file.text();
+      setOutcome(await request("transfer.import", { kind, text, password: filePw }));
+      setFilePw("");
+    } catch (e) {
+      say(failureText(l10n, e));
+    } finally {
+      setBusy(undefined);
+    }
+  };
+  const runExport = async () => {
+    if (pw !== pw2) {
+      say(t("transfer-export-mismatch"));
+      return;
+    }
+    setBusy("export");
+    try {
+      const b64 = await request("transfer.export", { password: pw });
+      const bytes = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
+      const url = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `passreach-export-${new Date().toISOString().slice(0, 10)}.prx`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setPw("");
+      setPw2("");
+      say(t("transfer-exported"));
+    } catch (e) {
+      say(failureText(l10n, e));
+    } finally {
+      setBusy(undefined);
+    }
+  };
+
+  return (
+    <div class="pr-transfer">
+      <h3>{t("transfer-import")}</h3>
+      <Choices
+        name="transfer-kind"
+        value={kind}
+        options={[
+          { value: "bitwarden", label: t("transfer-kind-bitwarden") },
+          { value: "csv", label: t("transfer-kind-csv") },
+        ]}
+        onChange={setKind}
+      />
+      <label class="pr-input__label">
+        {t("transfer-file")}
+        <input type="file" accept={kind === "csv" ? ".csv,text/csv" : ".json,application/json"} onChange={(e) => {
+            setFile(e.currentTarget.files?.[0]);
+          }} />
+      </label>
+      {kind === "bitwarden" ? <InputField label={t("transfer-file-password")} type="password" value={filePw} onInput={setFilePw} /> : null}
+      <Button variant="ruled" busy={busy === "import"} aria-disabled={file === undefined ? "true" : undefined} onClick={() => void runImport()}>
+        {t("transfer-import")}
+      </Button>
+      {busy === "import" ? <p class="pr-note" role="status">{t("transfer-importing")}</p> : null}
+      {outcome === undefined ? null : (
+        <div role="status" class="pr-transfer__report">
+          <p>
+            {t("transfer-imported")}: {outcome.imported} / {outcome.total}
+          </p>
+          {outcome.stoppedAt ? (
+            <p class="pr-note">
+              {t("transfer-stopped")}: {outcome.stoppedAt}
+            </p>
+          ) : null}
+          {outcome.skipped.length === 0 ? null : (
+            <>
+              <p>{t("transfer-skipped")} ({outcome.skipped.length})</p>
+              <ul class="pr-item__list">
+                {outcome.skipped.map((line, i) => (
+                  <li key={i}>{line}</li>
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
+      )}
+      <h3>{t("transfer-export")}</h3>
+      <InputField label={t("transfer-export-password")} type="password" value={pw} onInput={setPw} />
+      <InputField label={t("transfer-export-again")} type="password" value={pw2} onInput={setPw2} />
+      <Button variant="ruled" busy={busy === "export"} aria-disabled={pw.length < 8 ? "true" : undefined} onClick={() => void runExport()}>
+        {t("transfer-export")}
+      </Button>
     </div>
   );
 }

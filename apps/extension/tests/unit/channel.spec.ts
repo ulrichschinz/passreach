@@ -228,3 +228,17 @@ test.describe("router", () => {
     expect(await route({ v: 1, kind: "vault.get", params: { id: "a" } }, popup)).toEqual({ ok: false, failure: { code: "internal" } });
   });
 });
+
+test.describe("transfer (f-export)", () => {
+  test("import and export only from the vault page, with checked parameters", () => {
+    expect(allowed("vault", "transfer.import")).toBe(true);
+    expect(allowed("popup", "transfer.import")).toBe(false);
+    expect(allowed("vault", "transfer.export")).toBe(true);
+    expect(allowed("popup", "transfer.export")).toBe(false);
+    const ok = { v: PROTOCOL_VERSION, kind: "transfer.import", params: { kind: "csv", text: "name,password\na,b\n", password: "" } };
+    expect(parseRequest(ok)?.params).toEqual(ok.params);
+    expect(parseRequest({ ...ok, params: { ...ok.params, kind: "lastpass" } })).toBeUndefined();
+    expect(parseRequest({ ...ok, params: { ...ok.params, text: 7 } })).toBeUndefined();
+    expect(parseRequest({ v: PROTOCOL_VERSION, kind: "transfer.export", params: { password: "long enough" } })?.params).toEqual({ password: "long enough" });
+  });
+});

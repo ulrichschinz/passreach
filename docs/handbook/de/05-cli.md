@@ -481,6 +481,54 @@ Passkeys, SSH-Schlüssel, Organisations-Sammlungen. Lösche die
 unverschlüsselte Exportdatei danach; sie enthält alle Passwörter im
 Klartext.
 
+```
+passreach import --csv <datei> [--map title=Name,url=URL,username=User,password=Pass]
+passreach import --keepass <datei>
+```
+
+`--csv` liest einen CSV-Export und erkennt das Format an der Kopfzeile:
+Bitwarden-CSV, Chrome/Edge/Brave (*Einstellungen → Passwörter →
+Exportieren*) und Firefox (*about:logins → Zugangsdaten exportieren*).
+Jede andere CSV braucht `--map`, das für `title`, `url`, `username`,
+`password`, `notes`, `totp` und `folder` die Spalte nennt (Groß- und
+Kleinschreibung egal). Zeilen ohne Titel erhalten den Hostnamen der
+Website. Nicht zugeordnete Spalten nennt der Bericht mit Namen.
+
+`--keepass` liest einen KeePass-2.x-XML-Export (*Datei → Exportieren →
+KeePass XML (2.x)*). Gruppen werden zu einem Tag (`Arbeit/Shop`),
+KeePass-Tags bleiben Tags, Titel, Benutzername, Passwort, URL, Notizen und
+TOTP (`otp`) landen in ihren Feldern, weitere Einträge werden eigene Felder
+(geschützte bleiben versteckt). Papierkorb und Eintragsverlauf werden
+übersprungen; Anhänge nennt der Bericht.
+
+CSV- und KeePass-XML-Dateien enthalten alle Passwörter im Klartext; die CLI
+erinnert daran, die Datei nach dem Import zu löschen.
+
+### export
+
+```
+passreach export --out <datei>
+passreach import --passreach <datei>
+```
+
+`export` schreibt alle Einträge außerhalb des Papierkorbs (Felder mit
+Werten, Adressen mit Abgleichsregel, Tags, Notizen, Favorit, erneute
+Abfrage, Archiv-Status, den Passwortverlauf sowie Namen und Größen der
+Anhänge) in eine verschlüsselte Datei. Die CLI fragt zweimal nach einem
+Exportpasswort (mindestens 8 Zeichen) und, falls ein Eintrag das
+Master-Passwort erneut verlangt, einmal nach dem Master-Passwort. Die Datei
+wird mit Argon2id (256 MiB) und XChaCha20-Poly1305 versiegelt (Format PRX1,
+`spec/cddl/50-local.cddl`), immer neu angelegt (nie überschrieben) und ist
+nur für dich lesbar. Bewahre das Exportpasswort auf: ohne es lässt sich die
+Datei nicht öffnen.
+
+`import --passreach` liest eine solche Datei in den geöffneten Tresor und
+gibt einen Bericht aus. Ein falsches Passwort oder jede Änderung an der
+Datei bricht den Import ab, bevor etwas geschrieben wird. Nicht
+wiederhergestellt und im Bericht genannt: der Passwortverlauf (bleibt in der
+Datei), Inhalte von Anhängen (nur die Namen stehen in der Datei),
+verknüpfte Felder. Ein zweiter Import legt die Einträge doppelt an.
+
 ### generate (Alias: gen)
 
 ```

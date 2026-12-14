@@ -271,7 +271,7 @@ when the browser restarts; only the theme and the server address are kept.
 | **Theme** | Like the system, Night, Paper | Kept across restarts. |
 | **Server addresses** | the server's address, with **Save** | Saves the address the sign-in form starts with. |
 | **Server fingerprint** | shown | The fingerprint pinned for this account. |
-| **Data** | "Import and export come in a later version." | Planned. |
+| **Data** | Import and export | **Import**: pick Bitwarden (JSON, also password-protected) or CSV (Bitwarden, Chrome/Edge, Firefox), choose the file, give the file's export password if it has one, then **Import**. The report shows how many items were created and lists what was not taken over or was changed (titles and type names only, never a secret). A wrong password or a changed file creates nothing. **Export encrypted**: enter an export password twice (at least 8 characters); the extension saves a `passreach-export-<date>.prx` file, readable with `passreach import --passreach <file>`. Export needs the alpha build (`just ext-build-alpha`); the plain build answers "not available". KeePass XML and the generic CSV column mapping are CLI only for now. |
 
 ## What each status means
 

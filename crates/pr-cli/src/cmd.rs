@@ -724,22 +724,63 @@ pub fn add(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     Ok(())
 }
 
-/// `import --bitwarden <file>`: Bitwarden JSON export, unencrypted or
-/// password-protected (ADR 0684). Prints a report of what was not taken over.
+/// `import --bitwarden <file> | --csv <file> [--map spec] | --keepass <file>
+/// | --passreach <file>`: Bitwarden JSON export (plain or password-protected,
+/// ADR 0684), CSV (Bitwarden, Chrome/Edge, Firefox or generic with a column
+/// mapping), KeePass 2.x XML or an encrypted PassReach export. Prints a
+/// report of what was not taken over.
 pub fn import(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
-    args.allow(&[], &["bitwarden"])?;
-    let path = args
-        .value("bitwarden")
-        .ok_or("usage: passreach import --bitwarden <file>")?;
-    let bytes = std::fs::read(path).map_err(io_err)?;
-    let parsed = match pr_import::bitwarden::import(&bytes, None) {
-        Err(pr_import::ImportError::PasswordRequired) => {
-            let pw = password("Bitwarden export password: ")?;
-            pr_import::bitwarden::import(&bytes, Some(pw.expose()))
+    args.allow(&[], &["bitwarden", "passreach", "csv", "keepass", "map"])?;
+    let sources = ["bitwarden", "passreach", "csv", "keepass"]
+        .into_iter()
+        .filter(|k| args.value(k).is_some())
+        .count();
+    if sources != 1 {
+        return Err("usage: passreach import --bitwarden <file> | --csv <file> [--map title=..,username=..,password=..,url=..] | --keepass <file> | --passreach <file>".to_owned());
+    }
+    if args.value("map").is_some() && args.value("csv").is_none() {
+        return Err("--map applies to --csv only".to_owned());
+    }
+    if let Some(path) = args.value("passreach") {
+        return import_passreach(ctx, path);
+    }
+    let mut plaintext_note = false;
+    let parsed = if let Some(path) = args.value("bitwarden") {
+        let bytes = std::fs::read(path).map_err(io_err)?;
+        match pr_import::bitwarden::import(&bytes, None) {
+            Err(pr_import::ImportError::PasswordRequired) => {
+                let pw = password("Bitwarden export password: ")?;
+                pr_import::bitwarden::import(&bytes, Some(pw.expose()))
+            }
+            other => other,
         }
-        other => other,
+    } else if let Some(path) = args.value("csv") {
+        let bytes = zeroize::Zeroizing::new(std::fs::read(path).map_err(io_err)?);
+        plaintext_note = true;
+        match args.value("map") {
+            Some(spec) => pr_import::csv::ColumnMap::parse(spec)
+                .and_then(|m| pr_import::csv::import_generic(&bytes, &m)),
+            None => pr_import::csv::import(&bytes),
+        }
+    } else {
+        let path = args.value("keepass").unwrap_or_default();
+        let bytes = zeroize::Zeroizing::new(std::fs::read(path).map_err(io_err)?);
+        plaintext_note = true;
+        pr_import::keepass::import(&bytes)
     }
     .map_err(|e| e.to_string())?;
+    import_items(ctx, parsed)?;
+    if plaintext_note {
+        say!(
+            ctx,
+            "The source file holds your passwords in clear text: delete it securely now."
+        );
+    }
+    Ok(())
+}
+
+/// Seals imported items into the vault and prints the report.
+fn import_items(ctx: &mut Ctx<'_>, parsed: pr_import::Import) -> R<()> {
     ensure_unlocked(ctx)?;
     use pr_import::FieldRole;
     let mut skipped = parsed.report.skipped.clone();
@@ -1019,5 +1060,281 @@ pub fn generate(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     args.allow(&["no-symbols"], &["length"])?;
     let pw = generated_password(ctx, args)?;
     say!(ctx, "{}", pw.expose());
+    Ok(())
+}
+
+fn match_name(m: MatchMode) -> &'static str {
+    match m {
+        MatchMode::Host => "host",
+        MatchMode::Domain => "domain",
+        MatchMode::Exact => "exact",
+        MatchMode::Prefix => "prefix",
+        MatchMode::Regex => "regex",
+        MatchMode::Never => "never",
+    }
+}
+
+fn match_from(name: &str) -> Option<MatchMode> {
+    Some(match name {
+        "host" => MatchMode::Host,
+        "domain" => MatchMode::Domain,
+        "exact" => MatchMode::Exact,
+        "prefix" => MatchMode::Prefix,
+        "regex" => MatchMode::Regex,
+        "never" => MatchMode::Never,
+        _ => return None,
+    })
+}
+
+/// Every item outside the trash with all values in clear, for the sealed
+/// export. Hidden values are revealed one by one (reprompt items ask for
+/// the master password once).
+pub(crate) fn export_items(ctx: &Ctx<'_>) -> R<Vec<pr_import::passreach::ExportItem>> {
+    use pr_import::passreach::{ExportAttachment, ExportField, ExportItem, ExportUri};
+    use zeroize::Zeroizing;
+    let mut summaries = all_items(ctx, ListView::All)?;
+    summaries.extend(all_items(ctx, ListView::Archive)?);
+    let mut seen = std::collections::BTreeSet::new();
+    let mut out = Vec::with_capacity(summaries.len());
+    for s in summaries {
+        if s.trashed_at.is_some() || !seen.insert(s.id.clone()) {
+            continue;
+        }
+        let item = api(ctx.client.vault().get(s.id.clone()))?;
+        let mut fields = Vec::with_capacity(item.fields.len());
+        for f in &item.fields {
+            let value = match &f.value {
+                FieldValue::Plain { value } => value.clone(),
+                FieldValue::Hidden { handle } => reveal(ctx, handle)?.expose().to_owned(),
+                FieldValue::Linked { target, .. } => {
+                    target.as_ref().map(ToString::to_string).unwrap_or_default()
+                }
+            };
+            fields.push(ExportField {
+                kind: f.kind.name().to_owned(),
+                label: f.label.clone(),
+                section: f.section.clone(),
+                sensitive: f.sensitive,
+                value: Zeroizing::new(value),
+            });
+        }
+        let mut password_history = Vec::with_capacity(item.password_history.len());
+        for h in &item.password_history {
+            password_history.push(Zeroizing::new(reveal(ctx, &h.handle)?.expose().to_owned()));
+        }
+        out.push(ExportItem {
+            template: item.summary.template.clone(),
+            name: item.summary.name.clone(),
+            fields,
+            uris: item
+                .uris
+                .iter()
+                .map(|u| ExportUri {
+                    uri: u.uri.clone(),
+                    match_mode: match_name(u.match_mode).to_owned(),
+                })
+                .collect(),
+            tags: item.summary.tags.clone(),
+            notes: Zeroizing::new(item.notes.clone()),
+            favorite: item.summary.favorite,
+            reprompt: item.summary.reprompt,
+            archived: item.summary.archived,
+            attachments: item
+                .attachments
+                .iter()
+                .map(|a| ExportAttachment {
+                    name: a.name.clone(),
+                    size: a.size,
+                })
+                .collect(),
+            password_history,
+        });
+    }
+    Ok(out)
+}
+
+/// `export --out <file>`: all items (outside the trash), sealed with an
+/// export password as PRX1 (ADR 0685, SCR-09). The file is created new
+/// (never overwritten) and readable only by the owner.
+pub fn export(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
+    args.allow(&[], &["out"])?;
+    let path = args
+        .value("out")
+        .ok_or("usage: passreach export --out <file>")?;
+    if std::path::Path::new(path).exists() {
+        return Err(format!("{path} exists; choose a new file name"));
+    }
+    ensure_unlocked(ctx)?;
+    // One master-password confirmation for all reprompt items, instead of
+    // one per item.
+    if all_items(ctx, ListView::All)?
+        .iter()
+        .chain(all_items(ctx, ListView::Archive)?.iter())
+        .any(|s| s.reprompt)
+    {
+        confirm_access(ctx)?;
+    }
+    let items = export_items(ctx)?;
+    let pw =
+        term::read_new_secret("Export password: ", "Export password again: ").map_err(io_err)?;
+    if pw.expose().chars().count() < 8 {
+        return Err("the export password needs at least 8 characters".to_owned());
+    }
+    let file = pr_import::passreach::seal(
+        &items,
+        pw.expose().as_bytes(),
+        &pr_crypto::KdfParams::DEFAULT,
+    )
+    .map_err(|e| e.to_string())?;
+    write_new_private(path, &file).map_err(io_err)?;
+    let history: usize = items.iter().map(|i| i.password_history.len()).sum();
+    let attachments: usize = items.iter().map(|i| i.attachments.len()).sum();
+    say!(
+        ctx,
+        "Exported {} items to {path} (encrypted, PRX1).",
+        items.len()
+    );
+    if history > 0 {
+        say!(ctx, "  includes {history} old password(s) from the history");
+    }
+    if attachments > 0 {
+        say!(
+            ctx,
+            "  {attachments} attachment(s): names and sizes only, not the content"
+        );
+    }
+    say!(
+        ctx,
+        "Keep the export password safe: without it the file cannot be opened."
+    );
+    Ok(())
+}
+
+fn write_new_private(path: &str, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut f = opts.open(path)?;
+    f.write_all(bytes)?;
+    f.sync_all()
+}
+
+/// Creates the items of a PRX1 export in the vault. Returns
+/// `(created, report lines)`; stops at the first failure.
+pub(crate) fn import_export_items(
+    ctx: &Ctx<'_>,
+    items: Vec<pr_import::passreach::ExportItem>,
+) -> R<(usize, Vec<String>)> {
+    let mut report = Vec::new();
+    let total = items.len();
+    let mut created = 0usize;
+    for it in items {
+        let mut fields = Vec::with_capacity(it.fields.len());
+        for f in &it.fields {
+            let kind = FieldKind::from_name(&f.kind);
+            if kind == FieldKind::Linked {
+                report.push(format!(
+                    "{}: linked field \"{}\" not restored (links point to old field ids)",
+                    it.name, f.label
+                ));
+                continue;
+            }
+            fields.push(FieldDraft {
+                field_id: None,
+                kind,
+                label: f.label.clone(),
+                section: f.section.clone(),
+                sensitive: f.sensitive,
+                value: FieldInput::Set(SecretString::new(f.value.as_str())),
+            });
+        }
+        let mut uris = Vec::with_capacity(it.uris.len());
+        for u in &it.uris {
+            // Unknown match modes fail closed to "never".
+            let match_mode = match_from(&u.match_mode).unwrap_or_else(|| {
+                report.push(format!(
+                    "{}: unknown match mode \"{}\" for {} set to never",
+                    it.name, u.match_mode, u.uri
+                ));
+                MatchMode::Never
+            });
+            uris.push(UriView {
+                uri: u.uri.clone(),
+                match_mode,
+            });
+        }
+        if !it.password_history.is_empty() {
+            report.push(format!(
+                "{}: {} old password(s) in the export not restored into the history",
+                it.name,
+                it.password_history.len()
+            ));
+        }
+        if !it.attachments.is_empty() {
+            report.push(format!(
+                "{}: {} attachment(s) listed, content not part of the export",
+                it.name,
+                it.attachments.len()
+            ));
+        }
+        let draft = ItemDraft {
+            template: it.template.clone(),
+            name: it.name.clone(),
+            fields,
+            uris,
+            tags: it.tags.clone(),
+            notes: it.notes.as_str().to_owned(),
+            favorite: it.favorite,
+            reprompt: it.reprompt,
+            ..ItemDraft::default()
+        };
+        let view = match block_on(ctx.client.vault().create(draft)) {
+            Ok(v) => v,
+            Err(e) => {
+                report.push(format!(
+                    "stopped at \"{}\" after {created} of {total}: {}",
+                    it.name,
+                    client_err(&e)
+                ));
+                return Err(format!(
+                    "Imported {created} of {total}; stopped at \"{}\": {}",
+                    it.name,
+                    client_err(&e)
+                ));
+            }
+        };
+        if it.archived {
+            api(ctx
+                .client
+                .vault()
+                .set_archived(view.summary.id.clone(), true))?;
+        }
+        created += 1;
+    }
+    Ok((created, report))
+}
+
+/// `import --passreach <file>`: an encrypted PassReach export (PRX1).
+fn import_passreach(ctx: &mut Ctx<'_>, path: &str) -> R<()> {
+    let bytes = std::fs::read(path).map_err(io_err)?;
+    // Header check before asking for anything.
+    pr_import::passreach::parse_file(&bytes).map_err(|e| e.to_string())?;
+    let pw = password("Export password: ")?;
+    let items =
+        pr_import::passreach::open(&bytes, pw.expose().as_bytes()).map_err(|e| e.to_string())?;
+    ensure_unlocked(ctx)?;
+    let (created, report) = import_export_items(ctx, items)?;
+    say!(ctx, "Imported {created} items.");
+    if !report.is_empty() {
+        say!(ctx, "Not imported or changed ({}):", report.len());
+        for line in &report {
+            say!(ctx, "  - {line}");
+        }
+    }
     Ok(())
 }

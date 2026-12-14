@@ -303,7 +303,7 @@ und die Server-Adresse bleiben erhalten.
 | **Thema** | Wie das System, Nacht, Papier | Bleibt über Neustarts erhalten. |
 | **Server-Adressen** | die Adresse des Servers, mit **Speichern** | Speichert die Adresse, mit der das Anmeldeformular startet. |
 | **Fingerabdruck des Servers** | wird angezeigt | Der Fingerabdruck, den sich dieses Konto gemerkt hat. |
-| **Daten** | „Import und Export kommen in einer späteren Version.“ | Geplant. |
+| **Daten** | Import und Export | **Importieren**: Bitwarden (JSON, auch passwortgeschützt) oder CSV (Bitwarden, Chrome/Edge, Firefox) wählen, Datei auswählen, das Exportpasswort der Datei angeben, falls sie eins hat, dann **Importieren**. Der Bericht zeigt, wie viele Einträge angelegt wurden, und listet, was nicht übernommen oder geändert wurde (nur Titel und Typnamen, nie ein Geheimnis). Ein falsches Passwort oder eine veränderte Datei legt nichts an. **Verschlüsselt exportieren**: ein Exportpasswort zweimal eingeben (mindestens 8 Zeichen); die Erweiterung speichert eine Datei `passreach-export-<Datum>.prx`, lesbar mit `passreach import --passreach <Datei>`. Der Export braucht den Alpha-Build (`just ext-build-alpha`); der einfache Build antwortet „nicht verfügbar“. KeePass-XML und die freie CSV-Spaltenzuordnung gibt es vorerst nur in der CLI. |
 
 ## Was die Statuswörter bedeuten
 

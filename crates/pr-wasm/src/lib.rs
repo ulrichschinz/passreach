@@ -46,6 +46,7 @@ use pr_client::fake::FakeClient;
 mod fetch;
 #[cfg(all(feature = "real", target_arch = "wasm32"))]
 mod slots;
+mod transfer;
 
 /// Whether the extension offers PIN unlock. Owner default of SCR-08
 /// (pending decision 2, `spec/protocol.md` §11.2): not offered, because a
