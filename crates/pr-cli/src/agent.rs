@@ -190,7 +190,9 @@ pub fn try_forward(
     command: &str,
     raw: &[String],
 ) -> Option<Result<String, String>> {
-    if !forwardable(command) {
+    // `history restore` writes: it runs in this process (with the sync
+    // after a change), not in the read-only session path.
+    if !forwardable(command) || (command == "history" && raw.iter().any(|w| w == "restore")) {
         return None;
     }
     request(&socket_path(opts), raw)

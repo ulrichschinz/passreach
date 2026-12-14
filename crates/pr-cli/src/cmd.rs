@@ -1525,7 +1525,7 @@ pub fn generate(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     Ok(())
 }
 
-fn match_name(m: MatchMode) -> &'static str {
+pub(crate) fn match_name(m: MatchMode) -> &'static str {
     match m {
         MatchMode::Host => "host",
         MatchMode::Domain => "domain",
@@ -1536,7 +1536,7 @@ fn match_name(m: MatchMode) -> &'static str {
     }
 }
 
-fn match_from(name: &str) -> Option<MatchMode> {
+pub(crate) fn match_from(name: &str) -> Option<MatchMode> {
     Some(match name {
         "host" => MatchMode::Host,
         "domain" => MatchMode::Domain,

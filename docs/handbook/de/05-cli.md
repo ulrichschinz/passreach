@@ -127,6 +127,10 @@ Items
   shell                           interactive session: stays unlocked between commands
 
 Settings and tools
+  settings                        account settings (shared with the extension)
+  settings set default-match host|domain|exact|prefix|never
+  settings set servers URL[,URL…] server endpoints (https://, 1 to 8)
+  settings never-save add|rm HOST never offer to save logins on HOST
   config [list]                   show the CLI settings
   config set <key> <value>        server (URL), lock-minutes (1-480, session idle time)
   config get|unset <key>, config path
@@ -138,7 +142,7 @@ Scripting
   --json                          JSON output for ls, search, get, totp, status,
                                   devices, tags, history, duplicate, health,
                                   attach ls, conflicts,
-                                  security-log, recovery-code, doctor, config
+                                  security-log, recovery-code, doctor, settings, config
                                   (get --json shows hidden values only with --show)
   Exit codes: 0 ok, 1 error, 2 wrong usage, 3 locked / no account / wrong
   password, 4 no or ambiguous match, 5 cancelled
@@ -775,6 +779,24 @@ Konto, Server, Fingerabdruck, Genesis-Hash und den Account Secret Key. Mit
 | `conflicts resolve <item> --keep\|--use-other` | Löst alle Konflikte des Eintrags: `--keep` behält die Werte dieses Geräts, `--use-other` übernimmt die anderen (ein ersetztes Passwort kommt in den Passwortverlauf). |
 | `doctor [<server-url>]` | Prüft die Verbindung zu einem Server Schritt für Schritt (Name, Verbindung, TLS, Antwort von PassReach) und zeigt das Ergebnis jedes Schritts. Ohne URL nimmt er den Server des Kontos, sonst `config server`. `--json`. |
 
+## Kontoeinstellungen: settings
+
+`passreach settings` zeigt und ändert die **kontoweiten** Einstellungen,
+dieselben, die die Einstellungsseite der Erweiterung zeigt; Änderungen
+erreichen deine anderen Geräte mit der nächsten Synchronisation.
+
+```
+passreach settings                                  # anzeigen (auch --json)
+passreach settings set default-match domain         # Abgleich für neue Adressen
+passreach settings set servers https://a.example,https://b.example
+passreach settings never-save add bank.example      # dort nie Speichern anbieten
+passreach settings never-save rm bank.example
+```
+
+`servers` nimmt 1 bis 8 `https://`-Endpunkte in der Reihenfolge, in der sie
+versucht werden; jeder muss die gepinnte Server-Identität vorweisen, sonst
+wird er nicht benutzt.
+
 ## Einstellungen: config
 
 `passreach config` hält einige Einstellungen der CLI in `<data-dir>/config`
@@ -793,7 +815,7 @@ passreach config path                 # wo die Datei liegt
 | Schlüssel | Bedeutung |
 |---|---|
 | `lock-minutes` | Minuten ohne Nutzung, bis eine CLI-Sitzung (`unlock`) sperrt; 1 bis 480, Standard 15. `PASSREACH_AGENT_IDLE_SECS` hat Vorrang. |
-| `server` | Die Adresse deines Servers, zum Nachschlagen. Sie muss mit `https://` beginnen (`http://` nur für `localhost`). Ein Konto behält immer den Server aus seiner Einladung; dieser Schlüssel leitet es nicht um. |
+| `server` | Eine Server-Adresse, die `passreach doctor` prüft, solange es noch kein Konto gibt. Sie muss mit `https://` beginnen (`http://` nur für `localhost`). Sie leitet kein Konto um: Die Endpunkte des Kontos setzt `passreach settings set servers`. |
 
 Ungültige Werte werden abgelehnt, dann wird nichts geschrieben.
 
@@ -801,7 +823,7 @@ Ungültige Werte werden abgelehnt, dann wird nichts geschrieben.
 
 Die lesenden Befehle nehmen `--json` an und geben ein JSON-Dokument auf der
 Standardausgabe aus: `ls`, `search`, `get`, `totp`, `status`, `devices`,
-`tags`, `history`, `duplicate`, `health`, `attach ls`, `conflicts`, `security-log`, `recovery-code`, `doctor` und `config`. Listen sind Arrays von Objekten
+`tags`, `history`, `duplicate`, `health`, `attach ls`, `conflicts`, `security-log`, `recovery-code`, `doctor`, `settings` und `config`. Listen sind Arrays von Objekten
 mit `id`, `name`, `type`, `subtitle`, `host`, `tags`, `favorite`,
 `has_totp`, `pending` und `conflict`.
 

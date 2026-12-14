@@ -835,6 +835,81 @@ pub fn bitwarden_json(items: &[pr_import::passreach::ExportItem]) -> R<zeroize::
     Ok(zeroize::Zeroizing::new(doc.to_string()))
 }
 
+// --- account settings (shared with the extension) -------------------------------
+
+/// `settings` (list) | `settings set default-match <mode>` |
+/// `settings set servers <url>[,<url>…]` | `settings never-save add|rm <host>`.
+/// These are the account-wide settings the extension shows too.
+pub fn settings(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
+    let usage = "usage: passreach settings [set default-match host|domain|exact|prefix|never | set servers URL[,URL…] | never-save add|rm HOST]";
+    args.allow(&[], &[])?;
+    ensure_unlocked(ctx)?;
+    let mut st = api(ctx.client.settings().get())?;
+    match (args.arg(0), args.arg(1), args.arg(2)) {
+        (None, _, _) => {
+            if args.flag("json") {
+                let v = json!({
+                    "default_match": cmd::match_name(st.default_match_mode),
+                    "servers": st.server_urls,
+                    "never_save": st.never_save_hosts,
+                    "equivalent_domains": st.equivalent_domains,
+                });
+                print_json(ctx, &v);
+                return Ok(());
+            }
+            say!(
+                ctx,
+                "Default match:      {}",
+                cmd::match_name(st.default_match_mode)
+            );
+            say!(ctx, "Servers:            {}", st.server_urls.join(", "));
+            say!(
+                ctx,
+                "Never save on:      {}",
+                st.never_save_hosts.join(", ")
+            );
+            for g in &st.equivalent_domains {
+                say!(ctx, "Equivalent domains: {}", g.join(" = "));
+            }
+            return Ok(());
+        }
+        (Some("set"), Some("default-match"), Some(m)) => {
+            st.default_match_mode = cmd::match_from(m).ok_or(usage)?;
+        }
+        (Some("set"), Some("servers"), Some(list)) => {
+            let urls: Vec<String> = list
+                .split(',')
+                .map(|u| u.trim().trim_end_matches('/').to_owned())
+                .filter(|u| !u.is_empty())
+                .collect();
+            if urls.is_empty() || urls.len() > 8 || urls.iter().any(|u| !u.starts_with("https://"))
+            {
+                return Err(
+                    "usage: servers takes 1 to 8 https:// URLs, separated by commas".to_owned(),
+                );
+            }
+            st.server_urls = urls;
+        }
+        (Some("never-save"), Some("add"), Some(host)) => {
+            let h = host.trim().to_ascii_lowercase();
+            if !st.never_save_hosts.contains(&h) {
+                st.never_save_hosts.push(h);
+            }
+        }
+        (Some("never-save"), Some("rm" | "remove"), Some(host)) => {
+            let h = host.trim().to_ascii_lowercase();
+            st.never_save_hosts.retain(|x| *x != h);
+        }
+        _ => return Err(usage.to_owned()),
+    }
+    api(ctx.client.settings().set(st))?;
+    say!(
+        ctx,
+        "Settings saved (account-wide, synced to your other devices)."
+    );
+    Ok(())
+}
+
 // --- config --------------------------------------------------------------------
 
 /// Settings the CLI keeps in `<data dir>/config` (`key = value` lines; no
@@ -842,7 +917,7 @@ pub fn bitwarden_json(items: &[pr_import::passreach::ExportItem]) -> R<zeroize::
 pub const CONFIG_KEYS: &[(&str, &str)] = &[
     (
         "server",
-        "your server URL, for reference (accounts keep the server from their invite)",
+        "server URL for `doctor` before an account exists (account endpoints: `settings set servers`)",
     ),
     (
         "lock-minutes",
@@ -1037,6 +1112,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("import", "import Bitwarden, PassReach, CSV or KeePass"),
     ("export", "encrypted export"),
     ("generate", "password, passphrase or user name"),
+    ("settings", "account settings shared with the extension"),
     ("config", "CLI settings (server, lock-minutes)"),
     ("completions", "shell completions (bash, zsh, fish)"),
     ("man", "print the man page"),

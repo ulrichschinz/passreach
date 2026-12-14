@@ -124,6 +124,10 @@ Items
   shell                           interactive session: stays unlocked between commands
 
 Settings and tools
+  settings                        account settings (shared with the extension)
+  settings set default-match host|domain|exact|prefix|never
+  settings set servers URL[,URL…] server endpoints (https://, 1 to 8)
+  settings never-save add|rm HOST never offer to save logins on HOST
   config [list]                   show the CLI settings
   config set <key> <value>        server (URL), lock-minutes (1-480, session idle time)
   config get|unset <key>, config path
@@ -135,7 +139,7 @@ Scripting
   --json                          JSON output for ls, search, get, totp, status,
                                   devices, tags, history, duplicate, health,
                                   attach ls, conflicts,
-                                  security-log, recovery-code, doctor, config
+                                  security-log, recovery-code, doctor, settings, config
                                   (get --json shows hidden values only with --show)
   Exit codes: 0 ok, 1 error, 2 wrong usage, 3 locked / no account / wrong
   password, 4 no or ambiguous match, 5 cancelled
@@ -732,6 +736,23 @@ Print it and delete the file.
 | `conflicts resolve <item> --keep\|--use-other` | Resolves every conflict of the item: `--keep` keeps this device's values, `--use-other` takes the other ones (a replaced password goes to the password history). |
 | `doctor [<server-url>]` | Checks the connection to a server step by step (name, connection, TLS, PassReach answer) and prints each step's outcome. Without a URL it uses the account's server, else `config server`. `--json`. |
 
+## Account settings: settings
+
+`passreach settings` shows and changes the **account-wide** settings, the
+same ones the extension's settings page shows; changes reach your other
+devices with the next sync.
+
+```
+passreach settings                                  # list (also --json)
+passreach settings set default-match domain         # match mode for new addresses
+passreach settings set servers https://a.example,https://b.example
+passreach settings never-save add bank.example      # never offer to save there
+passreach settings never-save rm bank.example
+```
+
+`servers` takes 1 to 8 `https://` endpoints in the order they are tried;
+each must present the pinned server identity or it is not used.
+
 ## Settings: config
 
 `passreach config` keeps a few CLI settings in `<data-dir>/config` (plain
@@ -749,7 +770,7 @@ passreach config path                 # where the file is
 | Key | Meaning |
 |---|---|
 | `lock-minutes` | Idle minutes until a CLI session (`unlock`) locks; 1 to 480, default 15. `PASSREACH_AGENT_IDLE_SECS` overrides it. |
-| `server` | Your server URL, for reference. It must be `https://` (`http://` only for `localhost`). An account always keeps the server from its invitation; this key does not redirect it. |
+| `server` | A server URL that `passreach doctor` checks when there is no account yet. It must be `https://` (`http://` only for `localhost`). It does not redirect an account: the account's endpoints are set with `passreach settings set servers`. |
 
 Invalid values are refused and nothing is written.
 
@@ -757,7 +778,7 @@ Invalid values are refused and nothing is written.
 
 The read commands accept `--json` and print one JSON document on standard
 output: `ls`, `search`, `get`, `totp`, `status`, `devices`, `tags`,
-`history`, `duplicate`, `health`, `attach ls`, `conflicts`, `security-log`, `recovery-code`, `doctor` and `config`. Lists are arrays of objects with `id`,
+`history`, `duplicate`, `health`, `attach ls`, `conflicts`, `security-log`, `recovery-code`, `doctor`, `settings` and `config`. Lists are arrays of objects with `id`,
 `name`, `type`, `subtitle`, `host`, `tags`, `favorite`, `has_totp`,
 `pending` and `conflict`.
 

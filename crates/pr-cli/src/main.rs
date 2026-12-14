@@ -113,6 +113,10 @@ Items
   shell                           interactive session: stays unlocked between commands
 
 Settings and tools
+  settings                        account settings (shared with the extension)
+  settings set default-match host|domain|exact|prefix|never
+  settings set servers URL[,URL…] server endpoints (https://, 1 to 8)
+  settings never-save add|rm HOST never offer to save logins on HOST
   config [list]                   show the CLI settings
   config set <key> <value>        server (URL), lock-minutes (1-480, session idle time)
   config get|unset <key>, config path
@@ -124,7 +128,7 @@ Scripting
   --json                          JSON output for ls, search, get, totp, status,
                                   devices, tags, history, duplicate, health,
                                   attach ls, conflicts,
-                                  security-log, recovery-code, doctor, config
+                                  security-log, recovery-code, doctor, settings, config
                                   (get --json shows hidden values only with --show)
   Exit codes: 0 ok, 1 error, 2 wrong usage, 3 locked / no account / wrong
   password, 4 no or ambiguous match, 5 cancelled
@@ -202,6 +206,7 @@ fn dispatch(ctx: &mut Ctx<'_>, args: &Args) -> R<bool> {
         "emergency-kit" | "kit" => extra::emergency_kit(ctx, args)?,
         "run" => extra::run(ctx, args)?,
         "conflicts" => extra::conflicts(ctx, args)?,
+        "settings" => extra::settings(ctx, args)?,
         "doctor" => {
             let dir = backend_options(args)?.data_dir();
             extra::doctor(ctx, args, extra::config_value(&dir, "server"))?;
@@ -434,6 +439,7 @@ fn run() -> R<ExitCode> {
                 | "attach"
                 | "attachment"
                 | "conflicts"
+                | "settings"
         )
         && let Err(e) = exec::block_on(client.sync().now())
     {

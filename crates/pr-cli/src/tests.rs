@@ -537,3 +537,15 @@ fn l02_bitwarden_export_roundtrips_through_the_import() {
         .count();
     assert_eq!(logins, back_logins);
 }
+
+#[test]
+fn l02_account_settings() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    run(&fake, "settings set default-match domain").unwrap();
+    run(&fake, "settings never-save add Bank.Example").unwrap();
+    let v: serde_json::Value =
+        serde_json::from_str(&run(&fake, "settings --json").unwrap()).unwrap();
+    assert_eq!(v["default_match"], "domain", "{v}");
+    assert!(v["never_save"].to_string().contains("bank.example"), "{v}");
+    assert!(run(&fake, "settings set servers http://plain.example").is_err());
+}
