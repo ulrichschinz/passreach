@@ -419,6 +419,47 @@ impl RecoveryCode {
     pub fn recovery_auth(&self) -> Result<SymmetricKey, AccountError> {
         self.derive(labels::RECOVERY_AUTH)
     }
+
+    /// The printed form (SCR-11): `RC-` and the canonical unpadded
+    /// upper-case Base32 of the 32 bytes (52 characters, the 4 unused
+    /// trailing bits zero) in 13 groups of 4 separated by `-`. The `RC-`
+    /// prefix keeps it apart from the Account Secret Key, which has the
+    /// same length.
+    #[must_use]
+    pub fn to_text(&self) -> Zeroizing<String> {
+        let compact = Zeroizing::new(crate::ask::base32_encode(self.expose()));
+        let mut out = Zeroizing::new(String::with_capacity(3 + 52 + 12));
+        out.push_str("RC");
+        for (i, c) in compact.chars().enumerate() {
+            if i % 4 == 0 {
+                out.push('-');
+            }
+            out.push(c);
+        }
+        out
+    }
+
+    /// Parse what a person typed: an optional `RC` prefix, spaces and `-`
+    /// anywhere ignored, lower case accepted; exactly 52 Base32 characters
+    /// in canonical form are required.
+    ///
+    /// # Errors
+    /// [`crate::TextError`].
+    pub fn from_typed(text: &str) -> Result<Self, crate::TextError> {
+        let compact: Zeroizing<String> = Zeroizing::new(
+            text.chars()
+                .filter(|c| *c != '-' && !c.is_whitespace())
+                .map(|c| c.to_ascii_uppercase())
+                .collect(),
+        );
+        let body = if compact.len() == 54 {
+            compact.strip_prefix("RC").unwrap_or(&compact)
+        } else {
+            &compact
+        };
+        let bytes = Zeroizing::new(crate::ask::base32_decode::<32>(body)?);
+        Ok(Self::from_bytes(&bytes))
+    }
 }
 
 impl core::fmt::Debug for RecoveryCode {

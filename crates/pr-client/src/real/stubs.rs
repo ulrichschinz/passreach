@@ -37,13 +37,13 @@ impl Account for RealClient {
         unsup("Account::change_password")
     }
     fn create_recovery_code(&self, proof: AccessProof) -> ApiFuture<'_, SecretString> {
-        unsup("Account::create_recovery_code")
+        Box::pin(self.create_recovery_code_impl(proof))
     }
     fn remove_recovery_code(&self, proof: AccessProof) -> ApiFuture<'_, ()> {
-        unsup("Account::remove_recovery_code")
+        Box::pin(self.remove_recovery_code_impl(proof))
     }
     fn has_recovery_code(&self) -> ApiFuture<'_, bool> {
-        super::extras::ready(Ok(false))
+        super::extras::ready(self.has_recovery_code_now())
     }
     fn rotate_keys(&self, proof: AccessProof) -> ApiFuture<'_, RotationProgress> {
         unsup("Account::rotate_keys")

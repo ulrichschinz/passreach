@@ -1,0 +1,381 @@
+// SPDX-FileCopyrightText: PassReach contributors
+// SPDX-License-Identifier: MPL-2.0
+
+//! Recovery code (R-01, `spec/protocol.md` §4.4, ADR 0126): create,
+//! replace and remove it with a master-password proof.
+//!
+//! Creating seals the URK under a fresh code (`seal/recovery`), appends a
+//! signed `recovery_set` and sends `PUT /v1/account/recovery`; the code is
+//! shown once and never stored. Removing appends `recovery_revoke`.
+
+use std::sync::Arc;
+
+use pr_account::{ChainState, Composite, DeviceKeys, RecoveryCode, Unlocked};
+use pr_format::{KeyEnvelope, PwEnvelope, RecoveryEnvelope};
+use pr_sync::Api;
+
+use super::{
+    AccountState, RealClient, derive_password, internal, now_secs, parse_kit, persist,
+    platform_name, sync_err,
+};
+use crate::*;
+
+/// The verified chain and the envelopes current at its head.
+struct Fetched {
+    chain: ChainState,
+    pw_env: PwEnvelope,
+    key_env: KeyEnvelope,
+    recovery_env: Option<RecoveryEnvelope>,
+}
+
+/// Bootstrap pages from `chain` (or from Genesis with `genesis_hash`) up to
+/// the server's head, each page verified against the chain so far.
+async fn fetch_verified(
+    api: &Api,
+    account_id: &pr_format::Id16,
+    genesis_hash: &[u8; 32],
+    known: Option<&ChainState>,
+) -> ClientResult<Fetched> {
+    let untrusted = |_| ClientError::ServerUntrusted {
+        reason: UntrustedReason::GenesisMismatch,
+    };
+    let (mut chain, boot) = match known {
+        Some(c) => {
+            let b = api
+                .bootstrap(account_id, Some(c.head_seq()))
+                .await
+                .map_err(sync_err)?;
+            let next = if b.chain.is_empty() {
+                c.clone()
+            } else {
+                c.extend(&b.chain, &Composite).map_err(untrusted)?
+            };
+            (next, b)
+        }
+        None => {
+            let b = api.bootstrap(account_id, None).await.map_err(sync_err)?;
+            let (c, _) =
+                ChainState::verify_bootstrap(&b, genesis_hash, &Composite).map_err(untrusted)?;
+            (c, b)
+        }
+    };
+    let head = boot.head_seq;
+    let mut out = Fetched {
+        chain: chain.clone(),
+        pw_env: boot.pw_envelope,
+        key_env: boot.key_envelope,
+        recovery_env: boot.recovery_envelope,
+    };
+    while chain.head_seq() < head {
+        let next = api
+            .bootstrap(account_id, Some(chain.head_seq()))
+            .await
+            .map_err(sync_err)?;
+        if next.chain.is_empty() {
+            return Err(ClientError::ServerUntrusted {
+                reason: UntrustedReason::ChainGap,
+            });
+        }
+        chain = chain.extend(&next.chain, &Composite).map_err(untrusted)?;
+        out.pw_env = next.pw_envelope;
+        out.key_env = next.key_envelope;
+        out.recovery_env = next.recovery_envelope;
+    }
+    out.chain = chain;
+    Ok(out)
+}
+
+/// Opens the recovery envelope valid at the head with `code`: a missing,
+/// replaced, removed or rotated-out envelope and a wrong code are all
+/// `BadCredentials` (the server sees no attempt).
+fn recover_keys(f: &Fetched, code: &RecoveryCode) -> ClientResult<pr_account::AccountKeys> {
+    let env = f.recovery_env.as_ref().ok_or(ClientError::BadCredentials)?;
+    pr_account::recovery_unlock(&f.chain, env, &f.key_env, code).map_err(|e| match e {
+        pr_account::AccountError::Decrypt | pr_account::AccountError::RecoveryNotValid => {
+            ClientError::BadCredentials
+        }
+        other => internal(other),
+    })
+}
+
+impl RealClient {
+    /// ADR 0126: the master password opens the anchored password envelope;
+    /// any other proof is refused before anything changes.
+    async fn open_with_password(&self, proof: AccessProof) -> ClientResult<Unlocked> {
+        let AccessProof::Password(pw) = proof else {
+            return Err(ClientError::invalid("proof", InvalidReason::NotAllowed));
+        };
+        let (salt, kdf) = self.with_account(|a| {
+            pr_account::check_pw_envelope(&a.chain, &a.pw_envelope).map_err(internal)?;
+            let kdf = pr_account::envelope_kdf(&a.pw_envelope).map_err(internal)?;
+            Ok((a.pw_envelope.salt, kdf))
+        })?;
+        let pw = super::derive_password(self.platform(), &pw, salt, &kdf).await?;
+        self.with_account(|a| {
+            pr_account::open_pw_envelope(&a.chain, &a.pw_envelope, &pw, &a.ask).map_err(|e| match e
+            {
+                pr_account::AccountError::Decrypt => ClientError::WrongPassword { attempts: 1 },
+                other => internal(other),
+            })
+        })
+    }
+
+    pub(super) async fn create_recovery_code_impl(
+        &self,
+        proof: AccessProof,
+    ) -> ClientResult<SecretString> {
+        let unlocked = self.open_with_password(proof).await?;
+        let (chain, device) = self.with_account(|a| {
+            Ok((
+                a.chain.clone(),
+                a.device.clone().ok_or(ClientError::Locked)?,
+            ))
+        })?;
+        let code = RecoveryCode::generate().map_err(internal)?;
+        let (req, next) = pr_account::set_recovery(
+            &chain,
+            device.signer(),
+            &unlocked.urk,
+            &code,
+            now_secs(),
+            &Composite,
+        )
+        .map_err(internal)?;
+        let api = self.ensure_session().await?;
+        api.put_recovery(&req).await.map_err(sync_err)?;
+        self.with_account(|a| {
+            a.chain = next;
+            Ok(())
+        })?;
+        let text = code.to_text();
+        Ok(SecretString::new(text.as_str()))
+    }
+
+    pub(super) async fn remove_recovery_code_impl(&self, proof: AccessProof) -> ClientResult<()> {
+        drop(self.open_with_password(proof).await?);
+        let (chain, device) = self.with_account(|a| {
+            if a.chain.recovery_envelope_hash().is_none() {
+                return Err(ClientError::InvalidState {
+                    reason: "no recovery code is set up".to_owned(),
+                });
+            }
+            Ok((
+                a.chain.clone(),
+                a.device.clone().ok_or(ClientError::Locked)?,
+            ))
+        })?;
+        let (entry, next) =
+            pr_account::revoke_recovery(&chain, device.signer(), now_secs(), &Composite)
+                .map_err(internal)?;
+        let api = self.ensure_session().await?;
+        api.chain_append(entry).await.map_err(sync_err)?;
+        self.with_account(|a| {
+            a.chain = next;
+            Ok(())
+        })
+    }
+
+    pub(super) fn has_recovery_code_now(&self) -> ClientResult<bool> {
+        self.with_account(|a| Ok(a.chain.recovery_envelope_hash().is_some()))
+    }
+
+    /// The recovery login (`spec/protocol.md` §4.4): new device with a kit,
+    /// or a locked device that keeps its id (ADR 0125).
+    pub(super) async fn recovery_login_impl(
+        &self,
+        new_device: Option<NewDevice>,
+        code: SecretString,
+        new_password: SecretString,
+    ) -> ClientResult<Status> {
+        // Input first, before anything is sent.
+        let code = RecoveryCode::from_typed(code.expose())
+            .map_err(|_| ClientError::invalid("code", InvalidReason::Malformed))?;
+        if new_password.len() < 8 {
+            return Err(ClientError::PasswordTooShort { min: 8 });
+        }
+        let existing = {
+            let g = self.lock_inner();
+            g.account.as_ref().map(|a| a.vaults.is_some())
+        };
+        match (existing, new_device) {
+            (Some(true), _) => Err(ClientError::InvalidState {
+                reason: "the vault is unlocked; change the password instead".to_owned(),
+            }),
+            (Some(false), Some(_)) => Err(ClientError::invalid(
+                "new_device",
+                InvalidReason::NotAllowed,
+            )),
+            (None, None) => Err(ClientError::invalid("new_device", InvalidReason::Empty)),
+            (None, Some(nd)) => self.recovery_new_device(nd, code, new_password).await,
+            (Some(false), None) => self.recovery_locked_device(code, new_password).await,
+        }
+    }
+
+    /// Seals the new password envelope and sends it with its
+    /// `pw_envelope_hash` entry signed by `device` (session token needed).
+    async fn set_new_password(
+        &self,
+        api: &Api,
+        chain: &ChainState,
+        device: &DeviceKeys,
+        keys: &pr_account::AccountKeys,
+        old: &PwEnvelope,
+        new_password: &SecretString,
+    ) -> ClientResult<(PwEnvelope, ChainState)> {
+        let mut salt = [0u8; 32];
+        pr_crypto::random_bytes(&mut salt).map_err(internal)?;
+        let kdf = pr_crypto::KdfParams::DEFAULT;
+        let pw = derive_password(self.platform(), new_password, salt, &kdf).await?;
+        let (req, next) = pr_account::change_password(
+            chain,
+            device.signer(),
+            &keys.urk,
+            &keys.ask,
+            &pw,
+            kdf,
+            old.envelope_version.saturating_add(1),
+            now_secs(),
+            &Composite,
+        )
+        .map_err(internal)?;
+        api.put_envelope(&req).await.map_err(sync_err)?;
+        Ok((req.pw_envelope, next))
+    }
+
+    async fn recovery_new_device(
+        &self,
+        nd: NewDevice,
+        code: RecoveryCode,
+        new_password: SecretString,
+    ) -> ClientResult<Status> {
+        let kit = parse_kit(nd.kit.expose())?;
+        let api = Arc::new(Api::new(&kit.urls[0], self.http.clone(), kit.server_id));
+        Self::check_server(&api, &kit.server_id).await?;
+        let f = fetch_verified(&api, &kit.account_id, &kit.genesis_hash, None).await?;
+        let keys = recover_keys(&f, &code)?;
+        let recovery_auth = code.recovery_auth().map_err(internal)?;
+        api.login_identity(
+            &kit.server_id,
+            &kit.account_id,
+            &keys.identity_sig,
+            recovery_auth.as_bytes(),
+        )
+        .await
+        .map_err(sync_err)?;
+        let dk = DeviceKeys::generate().map_err(internal)?;
+        let cert = dk
+            .cert(&nd.device.name, platform_name(nd.device.platform))
+            .map_err(|_| ClientError::invalid("device", InvalidReason::OutOfRange))?;
+        let (entry, chain) = pr_account::device_add_recovery(
+            &f.chain,
+            &keys.identity_sig,
+            cert,
+            now_secs(),
+            &Composite,
+        )
+        .map_err(internal)?;
+        api.chain_append(entry).await.map_err(sync_err)?;
+        api.clear_token();
+        let device = Arc::new(dk);
+        api.login_device(&kit.server_id, &device)
+            .await
+            .map_err(sync_err)?;
+        let (pw_env, chain) = self
+            .set_new_password(&api, &chain, &device, &keys, &f.pw_env, &new_password)
+            .await?;
+        let sealed_device = self
+            .persist_new(
+                &chain,
+                &device,
+                [0; 16],
+                kit.server_id,
+                &kit.urls,
+                &keys.urk,
+                &keys.ask,
+            )
+            .await?;
+        {
+            let mut g = self.lock_inner();
+            if g.account.is_some() {
+                return Err(ClientError::AccountExists);
+            }
+            g.account = Some(AccountState {
+                api,
+                urls: kit.urls,
+                server_id: kit.server_id,
+                device_id: device.device_id,
+                device: Some(device),
+                sealed_device,
+                chain,
+                ask: keys.ask,
+                pw_envelope: pw_env,
+                key_envelope: f.key_env,
+                personal_vault_id: [0; 16],
+                vaults: None,
+                last_sync: None,
+                conflicts: 0,
+            });
+        }
+        self.open_vaults(keys.urk).await?;
+        Ok(self.status_now())
+    }
+
+    /// A locked device whose id is still active and whose device keys open
+    /// under the recovered URK keeps its id and writes only the new
+    /// password envelope (ADR 0125). The other case (re-enrol and revoke
+    /// the old id) fails closed with `Unsupported` for now.
+    async fn recovery_locked_device(
+        &self,
+        code: RecoveryCode,
+        new_password: SecretString,
+    ) -> ClientResult<Status> {
+        let (api, chain, server_id, device_id, sealed, held) = self.with_account(|a| {
+            Ok((
+                a.api.clone(),
+                a.chain.clone(),
+                a.server_id,
+                a.device_id,
+                a.sealed_device.clone(),
+                a.device.clone(),
+            ))
+        })?;
+        let f =
+            fetch_verified(&api, chain.account_id(), chain.genesis_hash(), Some(&chain)).await?;
+        let keys = recover_keys(&f, &code)?;
+        // The device keys: still held (a client without storage), or the
+        // sealed copy, which must open under the recovered URK.
+        let device = if f.chain.is_active(&device_id) {
+            match (held, &sealed) {
+                (Some(d), _) => Some(d),
+                (None, Some(s)) => persist::open_device(f.chain.account_id(), &keys.urk, s)
+                    .ok()
+                    .map(Arc::new),
+                (None, None) => None,
+            }
+        } else {
+            None
+        };
+        let Some(device) = device else {
+            return Err(ClientError::Unsupported {
+                feature: "recovery on a revoked or rotated-out device; sign in as a new device"
+                    .to_owned(),
+            });
+        };
+        api.clear_token();
+        api.login_device(&server_id, &device)
+            .await
+            .map_err(sync_err)?;
+        let (pw_env, next) = self
+            .set_new_password(&api, &f.chain, &device, &keys, &f.pw_env, &new_password)
+            .await?;
+        self.with_account(|a| {
+            a.chain = next;
+            a.pw_envelope = pw_env;
+            a.key_envelope = f.key_env.clone();
+            a.device = Some(device.clone());
+            Ok(())
+        })?;
+        self.open_vaults(keys.urk).await?;
+        Ok(self.status_now())
+    }
+}
