@@ -79,6 +79,35 @@ impl Store {
             .map_err(e)
     }
 
+    /// The wrapped server signing seed (`commit ‖ nonce ‖ ct`, ADR 0694).
+    pub fn server_seed_wrapped(&self) -> Result<Option<Vec<u8>>, String> {
+        self.conn()
+            .query_row(
+                "SELECT value FROM meta WHERE key = 'server_sig_seed_wrapped'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(e)
+    }
+
+    /// Stores the wrapped seed and removes any unwrapped one, in one
+    /// transaction: either both happen or neither (ADR 0694).
+    pub fn set_server_seed_wrapped(&self, wrapped: &[u8]) -> Result<(), String> {
+        let mut conn = self.conn();
+        // Overwrite the freed pages of the removed plaintext seed.
+        conn.pragma_update(None, "secure_delete", true).map_err(e)?;
+        let tx = conn.transaction().map_err(e)?;
+        tx.execute(
+            "INSERT INTO meta (key, value) VALUES ('server_sig_seed_wrapped', ?1)",
+            params![wrapped],
+        )
+        .map_err(e)?;
+        tx.execute("DELETE FROM meta WHERE key = 'server_sig_seed'", [])
+            .map_err(e)?;
+        tx.commit().map_err(e)
+    }
+
     /// The stored state snapshot.
     pub fn load_snapshot(&self) -> Result<Option<Vec<u8>>, String> {
         self.conn()

@@ -1473,6 +1473,7 @@ dependencies = [
  "pr-vault",
  "rusqlite",
  "tokio",
+ "zeroize",
 ]
 
 [[package]]

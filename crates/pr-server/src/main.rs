@@ -5,7 +5,11 @@
 //!
 //! ```text
 //! passreachd --data DIR [--port N] [--listen ADDR] [--new-invite] [--no-rate-limits]
+//!            [--seed-key FILE]
 //! ```
+//!
+//! With `--seed-key FILE` (or a systemd credential `passreachd-seed-key`)
+//! the server key seed is stored wrapped (ADR 0694).
 //!
 //! Serves the `/v1` API of `spec/api.md` on loopback (default
 //! `127.0.0.1:8787`). The request handling is the F-05 mock's
@@ -19,6 +23,7 @@
 
 #![forbid(unsafe_code)]
 
+mod seedwrap;
 mod store;
 mod verify;
 
@@ -28,12 +33,12 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use pr_crypto::labels::SERVER_RESPONSE;
-use pr_crypto::{SIGNING_SEED_LEN, SigningKey};
+use pr_crypto::{SIGNING_SEED_LEN, SigningKey, SymmetricKey};
 use pr_mock_server::util::hex;
 use pr_mock_server::{Config, MockServer, PersistHook, ResponseSigner};
 
 const USAGE: &str = "usage: passreachd --data DIR [--port N] [--listen ADDR] [--new-invite] \
-                     [--no-rate-limits] [--test-control]";
+                     [--no-rate-limits] [--test-control] [--seed-key FILE]";
 
 /// Name and version of this binary, as shown to the user.
 fn banner() -> String {
@@ -48,6 +53,7 @@ struct Args {
     new_invite: bool,
     rate_limits: bool,
     test_control: bool,
+    seed_key: Option<PathBuf>,
 }
 
 fn parse_args(args: &[String]) -> Result<Args, String> {
@@ -56,6 +62,7 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
     let mut new_invite = false;
     let mut rate_limits = true;
     let mut test_control = false;
+    let mut seed_key = None;
     let mut it = args.iter();
     while let Some(arg) = it.next() {
         let mut value = |name: &str| {
@@ -77,6 +84,7 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
                     .map_err(|e| format!("--listen: {e}"))?;
             }
             "--new-invite" => new_invite = true,
+            "--seed-key" => seed_key = Some(PathBuf::from(value("--seed-key")?)),
             "--no-rate-limits" => rate_limits = false,
             // Contract tests only: serves the F-05 `/mock/*` control
             // endpoints (reset, invites, clock) and accepts placeholder
@@ -99,6 +107,7 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
         new_invite,
         rate_limits,
         test_control,
+        seed_key,
     })
 }
 
@@ -150,22 +159,65 @@ impl ResponseSigner for RealSigner {
 }
 
 /// Loads the server key from the store or creates and stores a new one.
-fn server_key(db: &store::Store) -> Result<SigningKey, String> {
-    if let Some(seed) = db.server_seed()? {
-        let seed: [u8; SIGNING_SEED_LEN] = seed
-            .as_slice()
-            .try_into()
-            .map_err(|_| "stored server key has the wrong length".to_owned())?;
-        return SigningKey::from_seed_bytes(&seed).map_err(|e| format!("server key: {e:?}"));
+///
+/// With a wrap key (ADR 0694): a wrapped seed is opened (fail closed on any
+/// error); a legacy plaintext seed is wrapped and the plaintext removed in
+/// one transaction; a new seed is stored wrapped only. Without a wrap key:
+/// a wrapped seed is refused; a plaintext seed is used with a warning.
+fn server_key(db: &store::Store, wrap_key: Option<&SymmetricKey>) -> Result<SigningKey, String> {
+    fn from_seed(seed: &[u8]) -> Result<SigningKey, String> {
+        let seed: zeroize::Zeroizing<[u8; SIGNING_SEED_LEN]> = zeroize::Zeroizing::new(
+            seed.try_into()
+                .map_err(|_| "stored server key has the wrong length".to_owned())?,
+        );
+        SigningKey::from_seed_bytes(&seed).map_err(|e| format!("server key: {e:?}"))
+    }
+    if let Some(wrapped) = db.server_seed_wrapped()? {
+        let key = wrap_key.ok_or_else(|| {
+            format!(
+                "the server key is stored wrapped: pass --seed-key FILE or provide the \
+                 systemd credential {}",
+                seedwrap::CREDENTIAL_NAME
+            )
+        })?;
+        return from_seed(seedwrap::unwrap(key, &wrapped)?.expose());
+    }
+    if let Some(plain) = db.server_seed()? {
+        let plain = zeroize::Zeroizing::new(plain);
+        let signing = from_seed(&plain)?;
+        match wrap_key {
+            Some(key) => {
+                db.set_server_seed_wrapped(&seedwrap::wrap(key, &plain)?)?;
+                eprintln!("passreachd: server key seed is now stored wrapped (ADR 0694)");
+            }
+            None => eprintln!(
+                "passreachd: WARNING the server key seed is stored unencrypted; \
+                 use --seed-key FILE (ADR 0694)"
+            ),
+        }
+        return Ok(signing);
     }
     let key = SigningKey::generate().map_err(|e| format!("server key generation: {e:?}"))?;
-    db.set_server_seed(&key.to_seed_bytes()[..])?;
+    let seed = key.to_seed_bytes();
+    match wrap_key {
+        Some(k) => db.set_server_seed_wrapped(&seedwrap::wrap(k, &seed[..])?)?,
+        None => {
+            eprintln!(
+                "passreachd: WARNING storing the server key seed unencrypted; \
+                 use --seed-key FILE (ADR 0694)"
+            );
+            db.set_server_seed(&seed[..])?;
+        }
+    }
     Ok(key)
 }
 
 fn run(args: Args) -> Result<(), String> {
     let db = Arc::new(store::Store::open(&args.data)?);
-    let signer = RealSigner::new(server_key(&db)?);
+    let wrap_key = seedwrap::key_path(args.seed_key.clone())
+        .map(|p| seedwrap::read_key(&p))
+        .transpose()?;
+    let signer = RealSigner::new(server_key(&db, wrap_key.as_ref())?);
     let client_verifier: Option<Arc<dyn pr_mock_server::domain::ClientVerifier>> =
         if args.test_control {
             // Contract fixtures carry placeholder signatures.
@@ -282,6 +334,65 @@ mod tests {
 
     fn a(v: &[&str]) -> Vec<String> {
         v.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    #[test]
+    fn seed_is_wrapped_migrated_and_fails_closed() {
+        let dir = std::env::temp_dir().join(format!("passreachd-seedwrap-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let db = store::Store::open(&dir).unwrap();
+        // Legacy install: plaintext seed, no wrap key.
+        let legacy = server_key(&db, None).unwrap();
+        let public = legacy.verifying_key().as_bytes().to_vec();
+        assert!(db.server_seed().unwrap().is_some());
+        // Wrap key given: same key, plaintext removed, wrapped stored.
+        let k = SymmetricKey::generate().unwrap();
+        let again = server_key(&db, Some(&k)).unwrap();
+        assert_eq!(again.verifying_key().as_bytes().to_vec(), public);
+        assert!(db.server_seed().unwrap().is_none());
+        let wrapped = db.server_seed_wrapped().unwrap().unwrap();
+        let seed = legacy.to_seed_bytes();
+        assert!(!wrapped.windows(16).any(|w| w == &seed[..16]));
+        // Reopen with the key: same identity.
+        let third = server_key(&db, Some(&k)).unwrap();
+        assert_eq!(third.verifying_key().as_bytes().to_vec(), public);
+        // Fail closed: no key, or a wrong key.
+        assert!(server_key(&db, None).is_err());
+        assert!(server_key(&db, Some(&SymmetricKey::generate().unwrap())).is_err());
+        drop(db);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn new_seed_with_key_is_never_stored_plain() {
+        let dir = std::env::temp_dir().join(format!("passreachd-seednew-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let db = store::Store::open(&dir).unwrap();
+        let k = SymmetricKey::generate().unwrap();
+        server_key(&db, Some(&k)).unwrap();
+        assert!(db.server_seed().unwrap().is_none());
+        assert!(db.server_seed_wrapped().unwrap().is_some());
+        drop(db);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn key_file_permissions_and_formats() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("passreachd-seedkey-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("k");
+        std::fs::write(&p, format!("{}\n", "ab".repeat(32))).unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(seedwrap::read_key(&p).is_err());
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(seedwrap::read_key(&p).unwrap().as_bytes(), &[0xab; 32]);
+        std::fs::write(&p, [5u8; 32]).unwrap();
+        assert_eq!(seedwrap::read_key(&p).unwrap().as_bytes(), &[5; 32]);
+        std::fs::write(&p, [5u8; 31]).unwrap();
+        assert!(seedwrap::read_key(&p).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
