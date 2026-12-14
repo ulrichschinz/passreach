@@ -43,6 +43,20 @@ See [chapter 4](04-first-account.md#how-to-store-the-kit). In short:
   account. Anyone with the kit link alone has your Account Secret Key and is
   one guessed password away.
 
+## The recovery code
+
+A recovery code (Settings > Security in the extension, `passreach
+recovery-code create` in the CLI) is your way back if you forget the master
+password: with the code you set a new one, on a locked device directly
+("Forgot the master password?" on the lock screen, `passreach recover`), on a
+new device together with the kit link from the emergency kit. Creating,
+replacing and removing it needs the master password. Treat the code like the
+emergency kit: on paper, in a safe place, never in the vault itself. Code
+and kit together open your vault. Replace the code if someone may have seen
+it, or after a device that knew it was lost; a key rotation invalidates it.
+Without a recovery code, a forgotten master password can only be helped by
+another device of the account that is still unlocked.
+
 ## Lock times
 
 - **Extension:** locks after a period without activity, default 15 minutes

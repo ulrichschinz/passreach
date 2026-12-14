@@ -43,6 +43,21 @@ Siehe [Kapitel 4](04-first-account.md#das-notfallkit-aufbewahren). Kurz:
   hinzufügen. Wer nur den Kit-Link hat, hat deinen Account Secret Key und ist
   ein erratenes Passwort vom Ziel entfernt.
 
+## Der Wiederherstellungs-Code
+
+Ein Wiederherstellungs-Code (Einstellungen > Sicherheit in der Erweiterung,
+`passreach recovery-code create` in der CLI) ist dein Weg zurück, wenn du
+das Master-Passwort vergisst: mit dem Code setzt du ein neues, auf einem
+gesperrten Gerät direkt („Master-Passwort vergessen?“ auf dem
+Sperrbildschirm, `passreach recover`), auf einem neuen Gerät zusammen mit dem
+Kit-Link aus dem Notfallkit. Erstellen, Ersetzen und Entfernen verlangen das
+Master-Passwort. Behandle den Code wie das Notfallkit: auf Papier, an einem
+sicheren Ort, nie im Tresor selbst. Code und Kit zusammen öffnen deinen
+Tresor. Ersetze den Code, falls jemand ihn gesehen haben könnte oder ein
+Gerät verloren ging, das ihn kannte; eine Schlüsselrotation macht ihn
+ungültig. Ohne Wiederherstellungs-Code hilft bei vergessenem Master-Passwort
+nur ein anderes, noch entsperrtes Gerät des Kontos.
+
 ## Sperrzeiten
 
 - **Erweiterung:** sperrt nach einer Zeit ohne Aktivität, Standard 15

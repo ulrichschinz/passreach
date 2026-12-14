@@ -225,6 +225,40 @@ unlocked needs a key rotation, which this build cannot do yet: the command
 refuses and changes nothing. See
 [chapter 7](07-sync-and-devices.md#your-device-list).
 
+### recovery-code
+
+```
+passreach recovery-code [status]
+passreach recovery-code create [--yes]
+passreach recovery-code remove [--yes]
+```
+
+A recovery code lets you set a new master password if you forget it
+(together with your emergency kit on a new device). `status` says whether
+one is set up. `create` asks for the master password and prints a new code
+once, as `RC-` and 13 groups of 4 characters: write it down and keep it with
+the emergency kit. If a code was already set up, `create` replaces it (it
+asks first; `--yes` skips the question) and the old code stops working.
+`remove` asks for the master password and removes the code; a forgotten
+master password can then no longer be reset. Anyone who has your recovery
+code and your emergency kit can open your vault. A key rotation also
+invalidates the code.
+
+### recover
+
+```
+passreach recover [--kit-file PATH] [--device-name NAME]
+```
+
+For a forgotten master password. On a device with a locked account it asks
+for the recovery code and a new master password (twice); the device keeps
+its place in the device list. On a device without an account it first asks
+for the kit link from your emergency kit (or reads it from `--kit-file`);
+the device then joins the account like `login` and the new master password
+is set. Your other devices ask for the new password at their next unlock.
+The recovery code keeps working; create a new one if someone may have seen
+it.
+
 ### unlock
 
 ```

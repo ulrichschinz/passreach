@@ -249,6 +249,41 @@ seinem nächsten Sync. Ein vielleicht entsperrtes Gerät braucht eine
 Schlüsselrotation, die dieser Build noch nicht kann: Der Befehl lehnt ab und
 ändert nichts. Siehe [Kapitel 7](07-sync-and-devices.md#deine-geräteliste).
 
+### recovery-code
+
+```
+passreach recovery-code [status]
+passreach recovery-code create [--yes]
+passreach recovery-code remove [--yes]
+```
+
+Mit einem Wiederherstellungs-Code setzt du ein neues Master-Passwort, wenn
+du es vergessen hast (auf einem neuen Gerät zusammen mit dem Notfallkit).
+`status` sagt, ob einer eingerichtet ist. `create` fragt nach dem
+Master-Passwort und zeigt einmalig einen neuen Code, als `RC-` und 13
+Gruppen zu 4 Zeichen: schreib ihn auf und bewahre ihn beim Notfallkit auf.
+War schon ein Code eingerichtet, ersetzt `create` ihn (es fragt vorher;
+`--yes` überspringt die Frage), und der alte Code gilt nicht mehr. `remove`
+fragt nach dem Master-Passwort und entfernt den Code; ein vergessenes
+Master-Passwort lässt sich dann nicht mehr zurücksetzen. Wer deinen
+Wiederherstellungs-Code und dein Notfallkit hat, kann deinen Tresor öffnen.
+Auch eine Schlüsselrotation macht den Code ungültig.
+
+### recover
+
+```
+passreach recover [--kit-file PFAD] [--device-name NAME]
+```
+
+Für ein vergessenes Master-Passwort. Auf einem Gerät mit gesperrtem Konto
+fragt es nach dem Wiederherstellungs-Code und einem neuen Master-Passwort
+(zweimal); das Gerät behält seinen Platz in der Geräteliste. Auf einem Gerät
+ohne Konto fragt es zuerst nach dem Kit-Link aus dem Notfallkit (oder liest
+ihn aus `--kit-file`); das Gerät tritt dann wie bei `login` dem Konto bei,
+und das neue Master-Passwort wird gesetzt. Deine anderen Geräte fragen beim
+nächsten Entsperren nach dem neuen Passwort. Der Wiederherstellungs-Code
+gilt weiter; erstelle einen neuen, falls jemand ihn gesehen haben könnte.
+
 ### unlock
 
 ```

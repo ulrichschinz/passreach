@@ -129,6 +129,19 @@ Seiten von PassReach ein, nie in einer Webseite.
 
 Entsperren mit PIN und Passkey ist geplant.
 
+### Master-Passwort vergessen?
+
+Unter dem Formular des Sperrbildschirms öffnet **Master-Passwort vergessen?**
+ein kurzes Formular: dein Wiederherstellungs-Code, ein neues Master-Passwort
+und dasselbe noch einmal, dann **Neues Passwort setzen**. Das Gerät bleibt im
+Konto und wird entsperrt; ab jetzt gilt das neue Passwort auf allen Geräten.
+Die Anmeldeseite (noch kein Konto auf diesem Gerät) hat denselben Link: dort
+fügst du zusätzlich den Kit-Link aus deinem Notfallkit ein, und der Browser
+tritt dem Konto bei. „Dieser Wiederherstellungs-Code öffnet das Konto
+nicht.“ heißt: falscher Code, oder einer, der ersetzt oder entfernt wurde.
+Ohne eingerichteten Wiederherstellungs-Code (Einstellungen > Sicherheit) gibt
+es diesen Weg zurück nicht.
+
 ## Das Popup
 
 Du öffnest es mit der Schaltfläche in der Symbolleiste oder mit
@@ -358,6 +371,7 @@ und die Server-Adresse bleiben erhalten.
 
 | Einstellung | Auswahl | In der Alpha |
 |---|---|---|
+| **Wiederherstellungs-Code** (Sicherheit) | **Wiederherstellungs-Code erstellen** / **… ersetzen**, **… entfernen** | Zeigt, ob ein Code eingerichtet ist. Jede Aktion fragt nach dem Master-Passwort; ein neuer Code (`RC-` und 13 Gruppen zu 4) wird nur einmal angezeigt, schreib ihn auf. Ersetzen macht den alten Code ungültig. |
 | **Sperren nach Inaktivität** | 1, 5, 15, 30, 60 Minuten (Standard 15) | Gilt ab dem nächsten Entsperren. Aktivität ist jede Anfrage aus den eigenen Seiten von PassReach. Sperrt das Betriebssystem den Bildschirm, sperrt sich der Tresor sofort mit. |
 | **Wenn die Zeit um ist** | „Sperren, schnelles Entsperren bleibt möglich“ / „Sperren, danach entsperrt nur das Master-Passwort“ | Schnelles Entsperren gibt es noch nicht; der Tresor sperrt einfach. |
 | **Zwischenablage leeren nach** | 10, 30, 60, 120 Sekunden | Wirkt nicht: Das Popup leert die Zwischenablage noch nicht. |
