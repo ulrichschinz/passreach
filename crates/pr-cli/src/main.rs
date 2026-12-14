@@ -34,6 +34,11 @@ Account
   init [<invite-link>] [--yes]    create an account (prints the emergency kit)
   login [--kit-file PATH]         join an existing account on this device
                                   (emergency kit + master password)
+  pair start                      add a new device: shows a pairing link,
+                                  then the safety number; approve with the
+                                  master password
+  pair join [--link-file PATH]    join an account from another device's
+                                  pairing link (asks for it if no file)
   unlock                          start a CLI session (15 min idle): read
                                   commands then need no password
   lock                            end the session / lock the vault
@@ -100,6 +105,7 @@ fn dispatch(ctx: &mut Ctx<'_>, args: &Args) -> R<bool> {
         "status" => cmd::status(ctx, args)?,
         "init" => cmd::init(ctx, args)?,
         "login" => cmd::login(ctx, args)?,
+        "pair" => cmd::pair(ctx, args)?,
         "unlock" => cmd::unlock(ctx, args)?,
         "lock" => cmd::lock(ctx, args)?,
         "ls" | "list" => cmd::ls(ctx, args)?,
@@ -260,7 +266,8 @@ fn run() -> R<ExitCode> {
         args.allow(&[], &[])?;
         return agent::start(&opts, &global_args(&args)).map(|()| ExitCode::SUCCESS);
     }
-    let onboarding = matches!(command, "init" | "login");
+    let onboarding =
+        matches!(command, "init" | "login") || (command == "pair" && args.arg(0) == Some("join"));
     let client = backend::open(&opts, onboarding)?;
     if command == "shell" {
         return Ok(shell(client.as_ref()));

@@ -213,8 +213,36 @@ fn not_found() -> ClientError {
 /// Waits a moment between two mailbox polls. The browser has no blocking
 /// sleep; there each poll's round trip paces the loop (alpha).
 async fn pause() {
+    pause_ms(2000).await;
+}
+
+#[allow(clippy::unused_async, reason = "no timer in the browser build yet")]
+async fn pause_ms(ms: u64) {
     #[cfg(not(target_arch = "wasm32"))]
-    std::thread::sleep(std::time::Duration::from_millis(300));
+    std::thread::sleep(std::time::Duration::from_millis(ms));
+    #[cfg(target_arch = "wasm32")]
+    let _ = ms;
+}
+
+fn rate_limited(e: &SyncError) -> bool {
+    matches!(e, SyncError::Api { code, .. } if code == "RateLimited")
+}
+
+/// One mailbox poll: `None` after a rate-limit answer (the unauthenticated
+/// class allows 30 requests a minute per source, `spec/api.md` §1.6), after
+/// waiting long enough for the window to move.
+async fn poll_get(
+    api: &Api,
+    pid: &Id16,
+) -> Result<Option<pr_format::PairingStatusResponse>, SyncError> {
+    match api.pairing_get(pid).await {
+        Ok(r) => Ok(Some(r)),
+        Err(e) if rate_limited(&e) => {
+            pause_ms(10_000).await;
+            Ok(None)
+        }
+        Err(e) => Err(e),
+    }
 }
 
 /// The hand-over key `HKDF(ikm = ss ‖ ps, info = "passreach/v1/seal/pairing", L = 32)`.
@@ -418,14 +446,14 @@ impl RealClient {
         // Wait for the new device's decision (ADR 0124).
         let decision = loop {
             self.check_expiry(&pid, expires)?;
-            let resp = api.pairing_get(&pid).await.map_err(|e| {
+            let resp = poll_get(&api, &pid).await.map_err(|e| {
                 let e = mailbox_err(e);
                 if e == ClientError::PairingExpired {
                     self.drop_started(&pid);
                 }
                 e
             })?;
-            if let Some(c) = resp.confirm {
+            if let Some(c) = resp.and_then(|r| r.confirm) {
                 break c;
             }
             pause().await;
@@ -599,8 +627,8 @@ impl RealClient {
             if now_secs() > j.deadline {
                 return Err(ClientError::PairingExpired);
             }
-            let resp = j.api.pairing_get(&pid).await.map_err(mailbox_err)?;
-            if let Some(h) = resp.handover {
+            let resp = poll_get(&j.api, &pid).await.map_err(mailbox_err)?;
+            if let Some(h) = resp.and_then(|r| r.handover) {
                 break h;
             }
             pause().await;
@@ -633,10 +661,15 @@ impl RealClient {
         }
         // Wait for `device_add` in the chain from the pinned Genesis hash.
         let (chain, pw_env, key_env) = loop {
-            let (chain, pw, key) =
-                Self::bootstrap_chain(&j.api, &j.account_id, &j.genesis_hash).await?;
-            if chain.is_active(&j.hello.device_id) {
-                break (chain, pw, key);
+            match Self::bootstrap_chain(&j.api, &j.account_id, &j.genesis_hash).await {
+                Ok((chain, pw, key)) if chain.is_active(&j.hello.device_id) => {
+                    break (chain, pw, key);
+                }
+                Ok(_) => {}
+                Err(ClientError::Server { code }) if code == "RateLimited" => {
+                    pause_ms(8_000).await;
+                }
+                Err(e) => return Err(e),
             }
             if now_secs() > j.deadline {
                 return Err(ClientError::PairingExpired);

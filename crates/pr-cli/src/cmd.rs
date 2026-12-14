@@ -381,6 +381,118 @@ pub fn login(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     Ok(())
 }
 
+/// `pair start | pair join [--link-file PATH]`: device pairing
+/// (`spec/protocol.md` §9.1).
+pub fn pair(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
+    match args.arg(0) {
+        Some("start") => pair_start(ctx, args),
+        Some("join") => pair_join(ctx, args),
+        _ => Err("usage: passreach pair start | passreach pair join [--link-file PATH]".to_owned()),
+    }
+}
+
+fn pair_start(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
+    args.allow(&[], &[])?;
+    ensure_unlocked(ctx)?;
+    let offer = api(ctx.client.devices().start_pairing())?;
+    say!(
+        ctx,
+        "Open this pairing link on the new device (`passreach pair join`):"
+    );
+    say!(ctx, "");
+    say!(ctx, "  {}", offer.link.expose());
+    say!(ctx, "");
+    say!(
+        ctx,
+        "The link is a secret for 10 minutes: share it only with your new device."
+    );
+    eprintln!("Waiting for the new device to answer (Ctrl-C cancels)…");
+    let peer = loop {
+        // The mailbox is polled without a session: at most 30 such
+        // requests a minute per address (spec/api.md §1.6).
+        match block_on(ctx.client.devices().pairing_status(offer.id.clone())) {
+            Ok(st) => {
+                if let Some(p) = st.peer {
+                    break p;
+                }
+                std::thread::sleep(std::time::Duration::from_secs(3));
+            }
+            Err(ClientError::Server { code }) if code == "RateLimited" => {
+                std::thread::sleep(std::time::Duration::from_secs(10));
+            }
+            Err(e) => return Err(client_err(&e)),
+        }
+    };
+    say!(ctx, "New device: {} ({:?})", peer.name, peer.platform);
+    say!(ctx, "Safety number: {}", peer.safety_number);
+    let same = term::confirm(
+        "Does the new device show exactly the same safety number?",
+        false,
+    )
+    .map_err(io_err)?;
+    if !same {
+        let _ = block_on(ctx.client.devices().confirm_pairing(
+            offer.id,
+            false,
+            AccessProof::Password(SecretString::from(String::new())),
+        ));
+        return Err("pairing cancelled; nothing was handed over".to_owned());
+    }
+    eprintln!("Approving hands the account keys to the new device.");
+    for attempt in 0..3 {
+        let pw = password("Master password: ")?;
+        eprintln!("Waiting for the new device to confirm too…");
+        match block_on(ctx.client.devices().confirm_pairing(
+            offer.id.clone(),
+            true,
+            AccessProof::Password(pw),
+        )) {
+            Ok(dev) => {
+                say!(ctx, "Device \"{}\" added to the account.", dev.name);
+                return Ok(());
+            }
+            Err(ClientError::WrongPassword { .. }) if attempt < 2 => {
+                eprintln!("Wrong password, try again.");
+            }
+            Err(e) => return Err(client_err(&e)),
+        }
+    }
+    Err("pairing not approved".to_owned())
+}
+
+fn pair_join(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
+    args.allow(&[], &["device-name", "link-file"])?;
+    let link = match args.value("link-file") {
+        Some(path) => {
+            let raw = std::fs::read_to_string(path).map_err(io_err)?;
+            SecretString::from(raw.trim().to_owned())
+        }
+        None => password("Pairing link (passreach:pair?…): ")?,
+    };
+    let session = api(ctx
+        .client
+        .onboarding()
+        .pair_as_new_device(link, this_device(args)))?;
+    say!(ctx, "Safety number: {}", session.safety_number);
+    let same = term::confirm(
+        "Does the other device show exactly the same safety number?",
+        false,
+    )
+    .map_err(io_err)?;
+    if same {
+        eprintln!("Now approve on the other device with the master password…");
+    }
+    let status = api(ctx.client.onboarding().confirm_pairing(session.id, same))?;
+    say!(
+        ctx,
+        "Paired; this device has joined the account and is unlocked."
+    );
+    if let Some(a) = status.account {
+        say!(ctx, "Account: {}  Device: {}", a.account_id, a.device_id);
+    }
+    Ok(())
+}
+
 /// `unlock`
 pub fn unlock(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     args.allow(&[], &[])?;

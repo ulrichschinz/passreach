@@ -440,6 +440,11 @@ i18n:
 reuse:
     reuse lint
 
+# Two CLI instances pair against a real passreachd (F-pairing).
+pair-e2e:
+    cargo build --release -p pr-cli -p pr-server
+    python3 -I tools/ci/pair-e2e.py target/release
+
 # --- Long runs (docs/05 §2.5) -----------------------------------------------------
 
 # 24-hour soak test with three clients (T-02).
