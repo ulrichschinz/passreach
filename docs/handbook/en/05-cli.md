@@ -20,8 +20,8 @@ Read this first; it explains most surprises.
   before it exits, because the alpha keeps no local copy of the vault. If
   that sync fails, it says so and exits with status 1 (see
   [exit status](#exit-status)).
-- **`passreach unlock` opens a session** for read commands, so they do not
-  sign in again and the server keeps its default rate limits
+- **`passreach unlock` opens a session** for read commands and simple
+  changes, so they do not sign in again and the server keeps its default rate limits
   ([unlock](#unlock)). Do not run the server with `--no-rate-limits`.
 - Prompts (`Master password:` and the like) go to standard error; results go
   to standard output. Hidden prompts switch off terminal echo. When standard
@@ -43,7 +43,8 @@ print the same text. This is the output of the alpha binary:
 Usage: passreach [--fake [--empty] [--seed N]] [--data-dir DIR] [--lang en|de] <command> [args]
 
 Account
-  init [<invite-link>] [--yes]    create an account (prints the emergency kit)
+  init [<invite-link>] [--yes] [--device-name N]
+                                  create an account (prints the emergency kit)
   login [--kit-file PATH]         join an existing account on this device
                                   (emergency kit + master password)
   pair start                      add a new device: shows a pairing link,
@@ -56,19 +57,25 @@ Account
                                   needs the master password; only for a
                                   device that was surely locked (no key
                                   rotation in this build yet)
-  unlock                          start a CLI session (15 min idle): read
-                                  commands then need no password
+  recovery-code [status]          whether a recovery code is set up
+  recovery-code create [--yes]    create (or replace) the recovery code; shown
+                                  once; needs the master password
+  recovery-code remove [--yes]    remove the recovery code (master password)
+  passwd                          change the master password (asks for the
+                                  current and the new one; other devices then
+                                  unlock with the new one)
+  kit [--out PATH]                show the emergency kit again (master
+                                  password); --out writes it as a text file
+                                  (mode 600) to print and then delete
+  recover [--kit-file PATH]       forgot the master password: recovery code +
+                                  new password (a new device also needs the kit)
+  unlock                          start a CLI session (15 min idle): reads
+                                  and simple changes then need no password
   lock                            end the session / lock the vault
   status                          account, lock, server trust, sync state
   sync [--watch]                  sync now; --watch follows changes live
-  sync                            sync now
-  emergency-kit [--out PATH]      show the emergency kit again (master password)
-  change-password                 change the master password
-  recovery-code [status|create|remove]
-                                  second way in if the master password is lost
   security-log                    device and account events
   doctor [<server-url>]           check the connection to the server step by step
-
 
 Items
   ls [--favorites|--archive|--trash|--codes] [--tag T]
@@ -90,10 +97,20 @@ Items
                                   --totp asks for the one-time code secret or otpauth:// link
   add <name> --note --notes TEXT [--tag T]…
                                   add a secure note
+  add <name> --type card|identity|… [--field Label=value]…
+                                  add another item type (an unknown type lists
+                                  them); hidden fields are asked for
   edit <item> [--name N] [--url U]… [--username U] [--password|--generate]
               [--tag T]… [--notes N] [--favorite|--no-favorite] [--totp]
               [--reprompt|--no-reprompt]
   rm <item> [--forever [--yes]]   move to the trash (or delete for good)
+  attach ls <item>                list an item's attachments
+  attach add <item> <file> [--name N]
+                                  encrypt and upload a file (at most 100 MiB)
+  attach get <item> <attachment> [--out PATH] [--force]
+                                  download and decrypt (file mode 0600)
+  attach rm <item> <attachment> [--yes]
+                                  remove an attachment from the item
   restore <item>                  bring an item back from the trash
   empty-trash [--yes]             delete everything in the trash for good
   archive <item> / unarchive <item>
@@ -105,10 +122,6 @@ Items
   conflicts resolve <item> --keep|--use-other
                                   keep this device's values or take the other ones
   health                          weak, reused and old passwords, logins without 2FA
-  attach ls <item>                attachments of an item
-  attach add <item> --file PATH [--name N]
-  attach get <item> --name N --out PATH   save one (new file, mode 0600)
-  attach rm <item> --name N
   run --env VAR=<item>[#field]… -- <command> [args]
                                   run a command with secrets in its environment
                                   (password unless #field names another field)
@@ -159,14 +172,12 @@ Scripting
 <item> is a name, an id, a unique id prefix (8 hex digits as `ls` shows) or a
 search with one hit.
 
-Backends: without --fake the real client is used (not in this build yet).
+Backends: without --fake the real client (your account on passreachd) is used.
 --fake runs pr-client's in-memory demo: sample vault, master password
 "correct horse battery staple", nothing is kept after the process ends —
 use `passreach --fake shell` for a session. --empty starts without account
 (try `init` and `login`; demo kit key: see `passreach --fake demo-info`).
 ```
-
-The line "the real client is used (not in this build yet)" is outdated: the real client **is** used whenever `--fake` is not given.
 
 ## Global options
 
@@ -382,14 +393,29 @@ in memory only, never on disk. It listens on the socket
 Unlocked. The session stays open for 15 min after the last command; `passreach lock` ends it.
 ```
 
-While the session runs, the read commands `ls`, `search`, `get`, `copy`,
-`status`, `sync` and `generate` go to the agent: no password prompt and no new
-sign-in at the server, so the server's default rate limits stay on. `add`,
-`edit` and `rm` still ask for the password and sign in. After 15 minutes
+While the session runs, these commands go to the agent: no password prompt
+and no new sign-in at the server, so the server's default rate limits stay on.
+
+- read: `ls`, `search`, `match`, `get`, `copy`, `totp`, `status`, `sync`,
+  `generate`, `tags`, `health`, `devices`, `security-log`,
+  `recovery-code status`, `settings` (the list), `attach ls`;
+- change (then synced at once): `fav`/`unfav`, `archive`/`unarchive`, `rm`
+  (to the trash), `restore`, `duplicate`, `edit` without `--password` and
+  `--totp`, and `add` with `--generate` or `--note`.
+
+Everything that needs an answer on the terminal (a new password, a one-time
+code secret, a confirmation such as `rm --forever`), works with files
+(`import`, `export`, `attach add/get`) or proves the master password again
+(`kit`, `passwd`, `recovery-code create`, `devices revoke`) runs in your own
+process and asks for the password. After 15 minutes
 without a command the agent locks and ends; `passreach lock` ends it at once.
 Without a session every command asks for the password, as before.
 Items with "ask for the password again" cannot be shown through the session
 (the agent has no terminal); the command then fails, it never shows the secret.
+A change to such an item runs in your own process instead and asks there.
+Without a session, about five commands per minute reach the server's sign-in
+limit; the CLI then says "The server is limiting requests from this address
+for a moment" (code `RateLimited`). Wait a minute or use `passreach unlock`.
 
 Inside the shell it unlocks for the rest of the shell (`Unlocked.`).
 

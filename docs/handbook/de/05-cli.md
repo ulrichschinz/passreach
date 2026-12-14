@@ -21,8 +21,8 @@ Lies das zuerst; es erklärt die meisten Überraschungen.
   synchronisiert die CLI, bevor sie endet, denn die Alpha hält keine lokale
   Kopie des Tresors. Scheitert diese Synchronisation, sagt sie das und endet
   mit Status 1 (siehe [Exit-Status](#exit-status)).
-- **`passreach unlock` öffnet eine Sitzung** für Lesebefehle, damit sie sich
-  nicht neu anmelden und der Server seine Standard-Ratenlimits behält
+- **`passreach unlock` öffnet eine Sitzung** für Lesebefehle und einfache
+  Änderungen, damit sie sich nicht neu anmelden und der Server seine Standard-Ratenlimits behält
   ([unlock](#unlock)). Starte den Server nicht mit `--no-rate-limits`.
 - Abfragen (`Master password:` und Ähnliche) gehen auf die
   Standardfehlerausgabe, Ergebnisse auf die Standardausgabe. Verdeckte
@@ -46,7 +46,8 @@ ist auf Englisch):
 Usage: passreach [--fake [--empty] [--seed N]] [--data-dir DIR] [--lang en|de] <command> [args]
 
 Account
-  init [<invite-link>] [--yes]    create an account (prints the emergency kit)
+  init [<invite-link>] [--yes] [--device-name N]
+                                  create an account (prints the emergency kit)
   login [--kit-file PATH]         join an existing account on this device
                                   (emergency kit + master password)
   pair start                      add a new device: shows a pairing link,
@@ -59,19 +60,25 @@ Account
                                   needs the master password; only for a
                                   device that was surely locked (no key
                                   rotation in this build yet)
-  unlock                          start a CLI session (15 min idle): read
-                                  commands then need no password
+  recovery-code [status]          whether a recovery code is set up
+  recovery-code create [--yes]    create (or replace) the recovery code; shown
+                                  once; needs the master password
+  recovery-code remove [--yes]    remove the recovery code (master password)
+  passwd                          change the master password (asks for the
+                                  current and the new one; other devices then
+                                  unlock with the new one)
+  kit [--out PATH]                show the emergency kit again (master
+                                  password); --out writes it as a text file
+                                  (mode 600) to print and then delete
+  recover [--kit-file PATH]       forgot the master password: recovery code +
+                                  new password (a new device also needs the kit)
+  unlock                          start a CLI session (15 min idle): reads
+                                  and simple changes then need no password
   lock                            end the session / lock the vault
   status                          account, lock, server trust, sync state
   sync [--watch]                  sync now; --watch follows changes live
-  sync                            sync now
-  emergency-kit [--out PATH]      show the emergency kit again (master password)
-  change-password                 change the master password
-  recovery-code [status|create|remove]
-                                  second way in if the master password is lost
   security-log                    device and account events
   doctor [<server-url>]           check the connection to the server step by step
-
 
 Items
   ls [--favorites|--archive|--trash|--codes] [--tag T]
@@ -93,10 +100,20 @@ Items
                                   --totp asks for the one-time code secret or otpauth:// link
   add <name> --note --notes TEXT [--tag T]…
                                   add a secure note
+  add <name> --type card|identity|… [--field Label=value]…
+                                  add another item type (an unknown type lists
+                                  them); hidden fields are asked for
   edit <item> [--name N] [--url U]… [--username U] [--password|--generate]
               [--tag T]… [--notes N] [--favorite|--no-favorite] [--totp]
               [--reprompt|--no-reprompt]
   rm <item> [--forever [--yes]]   move to the trash (or delete for good)
+  attach ls <item>                list an item's attachments
+  attach add <item> <file> [--name N]
+                                  encrypt and upload a file (at most 100 MiB)
+  attach get <item> <attachment> [--out PATH] [--force]
+                                  download and decrypt (file mode 0600)
+  attach rm <item> <attachment> [--yes]
+                                  remove an attachment from the item
   restore <item>                  bring an item back from the trash
   empty-trash [--yes]             delete everything in the trash for good
   archive <item> / unarchive <item>
@@ -108,10 +125,6 @@ Items
   conflicts resolve <item> --keep|--use-other
                                   keep this device's values or take the other ones
   health                          weak, reused and old passwords, logins without 2FA
-  attach ls <item>                attachments of an item
-  attach add <item> --file PATH [--name N]
-  attach get <item> --name N --out PATH   save one (new file, mode 0600)
-  attach rm <item> --name N
   run --env VAR=<item>[#field]… -- <command> [args]
                                   run a command with secrets in its environment
                                   (password unless #field names another field)
@@ -162,14 +175,12 @@ Scripting
 <item> is a name, an id, a unique id prefix (8 hex digits as `ls` shows) or a
 search with one hit.
 
-Backends: without --fake the real client is used (not in this build yet).
+Backends: without --fake the real client (your account on passreachd) is used.
 --fake runs pr-client's in-memory demo: sample vault, master password
 "correct horse battery staple", nothing is kept after the process ends —
 use `passreach --fake shell` for a session. --empty starts without account
 (try `init` and `login`; demo kit key: see `passreach --fake demo-info`).
 ```
-
-Die Zeile „the real client is used (not in this build yet)“ ist veraltet: Der echte Client **wird** verwendet, sobald `--fake` fehlt.
 
 ## Globale Optionen
 
@@ -409,15 +420,32 @@ kannst (Rechte 0700).
 Unlocked. The session stays open for 15 min after the last command; `passreach lock` ends it.
 ```
 
-Solange die Sitzung läuft, gehen die Lesebefehle `ls`, `search`, `get`,
-`copy`, `status`, `sync` und `generate` an den Agenten: keine
+Solange die Sitzung läuft, gehen diese Befehle an den Agenten: keine
 Passwortabfrage und keine neue Anmeldung am Server, daher bleiben die
-Standard-Ratenlimits des Servers an. `add`, `edit` und `rm` fragen weiterhin
-nach dem Passwort und melden sich an. Nach 15 Minuten ohne Befehl sperrt der
+Standard-Ratenlimits des Servers an.
+
+- lesen: `ls`, `search`, `match`, `get`, `copy`, `totp`, `status`, `sync`,
+  `generate`, `tags`, `health`, `devices`, `security-log`,
+  `recovery-code status`, `settings` (die Liste), `attach ls`;
+- ändern (danach sofort synchronisiert): `fav`/`unfav`,
+  `archive`/`unarchive`, `rm` (in den Papierkorb), `restore`, `duplicate`,
+  `edit` ohne `--password` und `--totp` sowie `add` mit `--generate` oder
+  `--note`.
+
+Alles, was eine Antwort im Terminal braucht (ein neues Passwort, ein
+Code-Geheimnis, eine Bestätigung wie bei `rm --forever`), mit Dateien arbeitet
+(`import`, `export`, `attach add/get`) oder das Master-Passwort erneut
+nachweist (`kit`, `passwd`, `recovery-code create`, `devices revoke`), läuft
+in deinem eigenen Prozess und fragt nach dem Passwort. Nach 15 Minuten ohne Befehl sperrt der
 Agent und endet; `passreach lock` beendet ihn sofort. Ohne Sitzung fragt jeder
 Befehl wie bisher nach dem Passwort. Einträge mit „Passwort erneut abfragen“
 lassen sich über die Sitzung nicht anzeigen (der Agent hat kein Terminal); der
-Befehl scheitert dann, er zeigt das Geheimnis nie.
+Befehl scheitert dann, er zeigt das Geheimnis nie. Eine Änderung an so einem
+Eintrag läuft stattdessen in deinem eigenen Prozess und fragt dort.
+Ohne Sitzung erreichen etwa fünf Befehle pro Minute das Anmeldelimit des
+Servers; die CLI sagt dann „Der Server begrenzt gerade die Anfragen von dieser
+Adresse“ (Code `RateLimited`). Eine Minute warten oder `passreach unlock`
+verwenden.
 
 In der Shell entsperrt der Befehl für den Rest der Shell (`Unlocked.`).
 

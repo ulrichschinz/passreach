@@ -291,7 +291,8 @@ fn the_repository_files_pass_every_rule() {
     let report: Vec<String> = findings.iter().map(ToString::to_string).collect();
     assert!(findings.is_empty(), "{}", report.join("\n"));
     assert_eq!(summary.files, crate::FILES.len());
-    assert!((80..=300).contains(&summary.keys), "{} keys", summary.keys);
+    // Sanity bound only; main passed 300 keys with the w1 merges.
+    assert!((80..=2000).contains(&summary.keys), "{} keys", summary.keys);
 }
 
 #[test]

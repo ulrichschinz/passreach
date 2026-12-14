@@ -60,8 +60,8 @@ Account
                                   (mode 600) to print and then delete
   recover [--kit-file PATH]       forgot the master password: recovery code +
                                   new password (a new device also needs the kit)
-  unlock                          start a CLI session (15 min idle): read
-                                  commands then need no password
+  unlock                          start a CLI session (15 min idle): reads
+                                  and simple changes then need no password
   lock                            end the session / lock the vault
   status                          account, lock, server trust, sync state
   sync [--watch]                  sync now; --watch follows changes live
