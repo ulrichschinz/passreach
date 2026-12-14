@@ -1,0 +1,198 @@
+# 2. Installation
+
+Für PassReach 0.1.0-alpha.1 gibt es **keine fertigen Programme und keine
+Pakete**. Du baust es aus dem Quellcode. Signierte, reproduzierbare Releases
+sind geplant (siehe [Roadmap](../../../ROADMAP.md)).
+
+> Benutze nur Testdaten. Siehe die [Warnung zur Alpha](index.md).
+
+## Was du baust
+
+| Programm | Gebaut aus | Was es ist |
+|---|---|---|
+| `passreachd` | `crates/pr-server` | der Server |
+| `passreach` | `crates/pr-cli` | der Kommandozeilen-Client |
+| Browser-Erweiterung „PassReach (alpha)“ | `apps/extension` + `crates/pr-wasm` | die Erweiterung für Chromium-basierte Browser und Firefox |
+| `passreach-admin` | `crates/pr-admin` | Admin-Werkzeug; in der Alpha gibt es nur seine Version aus (geplant) |
+
+Die Programme der Alpha melden die Version `0.0.0` (`passreach version` gibt
+`passreach 0.0.0` aus); das Release selbst heißt 0.1.0-alpha.1.
+
+## Voraussetzungen
+
+Geprüft unter macOS (Apple Silicon) und Linux (x86_64).
+
+Für den Server und die CLI:
+
+- **git**
+- **rustup**. Das Repository legt Rust **1.100.1** in `rust-toolchain.toml`
+  fest; rustup installiert diese Toolchain (mit den WebAssembly-Zielen) beim
+  ersten Aufruf von `cargo` im Repository.
+- **Einen C-Compiler**. SQLite wird in die Programme einkompiliert
+  (`rusqlite` mit dem Feature `bundled`). Unter macOS die Xcode Command Line
+  Tools (`xcode-select --install`), unter Linux `gcc` oder `clang` (unter
+  Debian/Ubuntu zum Beispiel das Paket `build-essential`).
+
+Zusätzlich für die Browser-Erweiterung:
+
+- **just** (ein Befehlsausführer)
+- **Node.js 22.12 oder neuer** mit `npm`
+- **wasm-bindgen-cli 0.2.130**, genau die Version des Crates `wasm-bindgen`
+  in `Cargo.lock`
+- Chrome/Chromium 121 oder neuer, oder Firefox 140 oder neuer
+
+Für die Zwischenablage (`passreach copy`): unter macOS `pbcopy` (eingebaut);
+unter Linux `wl-copy` (Wayland) oder `xclip`.
+
+Unter macOS mit Homebrew:
+
+```sh
+brew install rustup just node
+export PATH="/opt/homebrew/opt/rustup/bin:$HOME/.cargo/bin:$PATH"   # Homebrew's rustup is keg-only
+cargo install --locked wasm-bindgen-cli --version 0.2.130            # only for the extension
+```
+
+Homebrews rustup ist „keg-only“, deshalb die `PATH`-Zeile; `wasm-bindgen-cli`
+brauchst du nur für die Erweiterung.
+
+Unter Debian oder Ubuntu (auf anderen Distributionen heißen die Pakete
+eventuell anders):
+
+```sh
+sudo apt install git build-essential curl
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh   # rustup, see rustup.rs
+# for the extension: just, Node.js >= 22.12 from your distribution or nodejs.org, then
+cargo install --locked wasm-bindgen-cli --version 0.2.130
+```
+
+Für die Erweiterung brauchst du außerdem `just` und Node.js ab 22.12 aus
+deiner Distribution oder von nodejs.org.
+
+Wer zum Projekt beitragen und die volle Testsuite ausführen will, braucht
+weitere Werkzeuge; [`docs/dev-setup.md`](../../dev-setup.md) und `just setup`
+beschreiben sie.
+
+## Den Quellcode holen
+
+```sh
+git clone <repository-url> passreach
+cd passreach
+```
+
+## Server und CLI bauen
+
+Verwende immer einen **Release-Build**. Die Schlüsselableitung (Argon2id mit
+256 MiB) ist in einem Debug-Build sehr langsam.
+
+```sh
+cargo build --release -p pr-server -p pr-cli
+```
+
+Die Programme liegen danach in `target/release/`:
+
+```sh
+./target/release/passreachd --help
+./target/release/passreach version
+```
+
+`passreachd --help` gibt seine Aufrufzeile aus (und endet mit dem Status 2,
+wie bei jedem Fehler in den Argumenten):
+
+```
+usage: passreachd --data DIR [--port N] [--listen ADDR] [--new-invite] [--no-rate-limits] [--test-control]
+```
+
+Du kannst die beiden Programme an eine beliebige Stelle in deinem `PATH`
+kopieren, zum Beispiel nach `~/.local/bin`. Im Rest dieses Handbuchs heißen
+sie einfach `passreachd` und `passreach`.
+
+Ein Release-Build beider Programme dauerte auf einem Linux-Rechner mit 32
+Kernen und warmem Compiler-Cache etwa 1,5 Minuten; der erste Build dauert
+länger.
+
+## Die Browser-Erweiterung bauen
+
+Die Erweiterung gibt es in zwei Varianten:
+
+| Variante | Befehl | Name der Erweiterung | Worauf sie läuft |
+|---|---|---|---|
+| **alpha** (echter Client) | `just ext-build-alpha` | „PassReach (alpha)“ | dein `passreachd` |
+| Demo | `just ext-build` | „PassReach (pre-alpha, demo data)“ | eingebaute Beispieldaten; speichert nichts |
+
+Für die Alpha baust du die echte Variante:
+
+```sh
+PR_DEV_HOSTS=1 just ext-build-alpha
+```
+
+Das kompiliert `crates/pr-wasm` mit dem echten Client zu WebAssembly
+(`target/wasm-pkg-real`), installiert die festgelegten npm-Abhängigkeiten der
+Erweiterung und baut die Erweiterung zweimal:
+
+- `target/extension-chromium/`: der Build für Chromium
+- `apps/extension/dist/`: der Build für Firefox
+
+Build-Optionen (Umgebungsvariablen):
+
+| Variable | Wirkung |
+|---|---|
+| `PR_DEV_HOSTS=1` | Gibt der Erweiterung schon bei der Installation Zugriff auf `http://127.0.0.1`, sodass die Anmeldung an einem lokalen `passreachd` ohne Rückfrage nach der Berechtigung auskommt. **Nur diese Variante wurde in der Alpha getestet.** Ohne sie bittet das Anmeldeformular den Browser um die Erlaubnis, deinen Server zu erreichen. |
+| `PR_CLIENT=real`, `PR_WASM_PKG=<dir>` | Setzt `just ext-build-alpha` selbst (über `just ext-build-real <dir>`); du brauchst sie nicht direkt. |
+
+Die Erweiterung darf `https://`-Server erreichen und einfaches `http://` nur
+auf `localhost` und `127.0.0.1` (ihre Content Security Policy). Da der
+Alpha-Server nur einfaches HTTP auf Loopback spricht, müssen Erweiterung und
+Server auf **demselben Rechner** laufen.
+
+### Die Erweiterung in Chrome oder Chromium laden
+
+1. Öffne `chrome://extensions`.
+2. Schalte oben rechts den **Entwicklermodus** (Developer mode) ein.
+3. Klicke auf **Entpackte Erweiterung laden** (Load unpacked) und wähle den
+   Ordner `target/extension-chromium`.
+4. Die Einrichtungsseite öffnet sich in einem neuen Tab. Weiter geht es mit
+   [Kapitel 4](04-first-account.md) oder [Kapitel 6](06-extension.md#anmelden).
+
+Andere Chromium-basierte Browser (Edge, Brave, Vivaldi) haben dieselbe Seite
+unter eigenem Namen; sie wurden nicht getestet.
+
+### Die Erweiterung in Firefox laden
+
+1. Öffne `about:debugging#/runtime/this-firefox`.
+2. Klicke auf **Temporäres Add-on laden…** (Load Temporary Add-on…) und wähle
+   die Datei `apps/extension/dist/manifest.json`.
+
+Firefox entfernt ein temporäres Add-on beim Beenden; du lädst es also nach
+jedem Neustart erneut. Firefox mit dem echten Client wurde im Alpha-Lauf
+**nicht erneut getestet**. Wenn das Anmeldeformular sagt, dass PassReach deine
+Erlaubnis braucht, den Server zu erreichen, erlaube es.
+
+### Nach einem neuen Build
+
+Wenn du die Erweiterung neu gebaut hast, klicke auf ihre Schaltfläche zum
+Neuladen (Chrome: auf ihrer Karte in `chrome://extensions`; Firefox:
+**Neu laden** in `about:debugging`). Das Neuladen beendet den Hintergrund der
+Erweiterung, deshalb musst du dich danach neu anmelden (die Alpha hält das
+Konto nur im Arbeitsspeicher).
+
+## Aktualisieren
+
+```sh
+git pull
+cargo build --release -p pr-server -p pr-cli
+PR_DEV_HOSTS=1 just ext-build-alpha   # if you use the extension
+```
+
+Die letzte Zeile brauchst du nur, wenn du die Erweiterung benutzt. Bevor du
+einen Server aktualisierst, auf dem Daten liegen, die dir wichtig sind, lies
+[Den Server aktualisieren](03-server.md#den-server-aktualisieren). Es gibt
+noch keine Zusage, dass spätere Versionen das Datenformat der Alpha lesen
+können.
+
+## Deinstallieren
+
+- Entferne die Erweiterung in `chrome://extensions` oder `about:addons`.
+- Lösche die Programme, die du kopiert hast.
+- Lösche das Datenverzeichnis des Servers und das der CLI (Standard
+  `~/.passreach`). Beide enthalten Schlüssel; lösche sie sicher, wenn sie
+  jemals etwas anderes als Testdaten enthalten haben.
