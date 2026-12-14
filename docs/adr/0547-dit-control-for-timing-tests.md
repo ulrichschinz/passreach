@@ -61,6 +61,11 @@ hold the instruction either. The only existing exception is `pr-wasm`
   effect of the code (ADR 0545, amendment 2026-12-14). A comparison of
   DIT on and off is read only from runs in which `harness_control`
   passes, in the same DIT mode; when it crosses, both readings are void.
+  That condition is necessary, not sufficient: the control caught the old
+  bias in only 2 of 12 planted runs (ADR 0545, "What the harness control
+  can vouch for"), so a pass does not prove the harness unbiased. The
+  reading also rests on the harness's structural guarantee (selection
+  without a branch, outside the timed region, checked in the disassembly).
 - **The low-entropy-key effect in the Context above is unconfirmed.** It
   was measured on an Apple M5 with the same biased harness and must be
   re-measured there with the corrected harness before it is kept (ADR

@@ -130,7 +130,12 @@ are slow in debug builds and noisy on shared machines.
   systematic bias of the harness (class selection, memory layout of the
   pools): both are systematic. The earlier text above ("a real effect has
   the same sign on every seed") is corrected accordingly. Telling the two
-  apart is the job of the harness control below; the null control (same
+  apart rests first on the structure of the harness (the operation cannot
+  see the class, the selection has no branch and runs before the timer;
+  checked in the disassembly, see below) and only second on the harness
+  control below, which is a sensitivity check for one instance of the
+  harness code: a crossing proves a bias, a pass does not prove the harness
+  unbiased (its measured sensitivity is below). The null control (same
   operation, same input, class ignored) cannot see a bias in the class
   selection.
 - **Harness, corrected** (`crates/pr-crypto/tests/timing.rs`): the timed
@@ -159,15 +164,28 @@ are slow in debug builds and noisy on shared machines.
   because the investigation saw the branch bias only with two different
   pools. A crossing of A or B **fails the run** with the message that the
   harness is biased; all results of that run are void.
-- **What the harness control can vouch for.** With the old harness
-  restored and the control written in the same old shape (a planted,
-  reverted change), the control showed the bias, but its sign differed
-  from that of the test closure (control t_p99 mostly negative, the
-  wrong-key test positive), and it crossed the rule in only some runs
-  (details in the C-01 follow-up report). The bias belongs to each piece
-  of generated code, not to the idea "branch on the class": a control can
-  vouch only for the code it runs. That is why the corrected harness has
-  **one** selection path in the source, shared by every test and outside
+- **What the harness control can vouch for.** Two planted, reverted
+  changes measured its sensitivity on the loaded Apple M4, at the default
+  n = 100 000 (control 4 n = 400 000 per class and seed), each run once
+  with DIT on and once with DIT off, three times (6 runs per variant):
+  - v4, the current control code over a harness with two separate pools
+    and the branchy selection inside the timed region: the control crossed
+    in **1 of 6 runs** (DIT on, A t_p99 +3.61 +3.90 +2.26 +3.60); in the
+    other five, A and B stayed below the rule, several with one sign on
+    all four seeds (for example B −1.59 −1.26 −0.88 −1.08 with DIT off).
+  - v5, the old harness restored with the control written in the same old
+    shape: the control crossed in **1 of 6 runs** (DIT on, B slot t_p99
+    −5.38 −0.29 −3.74 −3.12); in the other five, t_p99 was mostly
+    negative (a signed bias) but below the 3-of-4 rule. Its sign differed
+    from that of the test closure (control negative, the wrong-key test
+    positive).
+
+  So a control of this power catches a bias of the old size in about one
+  run in six (2 of 12 runs over both variants), and a pass says little.
+  The bias belongs to each piece of generated code, not to the idea
+  "branch on the class": a control can vouch only for the code it runs.
+  The **primary safeguard** is therefore structural: the corrected harness
+  has **one** selection path in the source, shared by every test and outside
   the timed region, and the operation cannot see the class. In machine
   code that path is not one: `run<T>` is monomorphised per input type, so
   the control (wrong-key `aead_open`, `T = SymmetricKey`) shares its
@@ -182,7 +200,30 @@ are slow in debug builds and noisy on shared machines.
   disassembly and found no class-dependent branch in any timed region. A
   change to `run`, to the selection or to an operation's inlining needs
   that check again; a test that times its own selection code is not
-  covered by the control and must not be written.
+  covered by the control and must not be written. The harness control is
+  thus a sensitivity check for the `SymmetricKey` instance only, and a
+  weak one (above); its pass is necessary for a valid run, not sufficient
+  for an unbiased harness.
+- **How to repeat the disassembly check** (manual, Apple silicon, no
+  recipe): build with `cargo test --release -p pr-crypto --all-features
+  --locked --test timing --no-run`, which prints the test executable's
+  path, and disassemble it with `otool -tV <path>`. The release binary has
+  no symbols, so find `Instant::now` as the small function that calls the
+  `_clock_gettime` stub, then every `bl` to it: the timed regions are the
+  pairs of such calls a few instructions apart, shortly after the xorshift
+  of the PRNG (`eor … lsr #12`, `lsl #25`, `lsr #27`); on 2026-12-14 there
+  were six, one per `run<T>` instance, and the other calls belong to the
+  test framework. For each pair check (a) before the first call: the
+  class bit from the PRNG (`tst w.., #0x1`) feeds only a `csel` (class 0
+  offset or the pool size), followed by the `i % pool` arithmetic
+  (`udiv`/`msub`, or `bfxil` when the pool size is a constant power of
+  two), an `add` and the bounds check to the panic path (the null
+  instance has no selection at all), with no conditional
+  branch (`b.cond`, `cbz`/`cbnz`, `tbz`/`tbnz`) on the class between the
+  `csel` and the call; the `csel` plus `b.eq` loop just before it is the
+  skip of a full class, outside the timed region; (b) between the two
+  calls: an indirect call (`blr`) or a direct `bl` to the operation, or
+  the inlined operation, with no load or branch that depends on the class.
 - **The 0x08 "known effect" is unconfirmed.** The M5 numbers in the
   correction of fix round 1 above (about 1 ns, 0x08 faster with DIT off)
   were measured with the same branchy harness. The direction (class 0
@@ -232,8 +273,10 @@ are slow in debug builds and noisy on shared machines.
 CI gets a `crypto` job of about an hour. A false positive now needs three
 of four seeds beyond ±3 in one direction; the null control in the same run
 shows whether the machine was too noisy, and the harness control
-(amendment 2026-12-14) whether the harness itself is biased; a crossing of
-the harness control fails the run. A green run says only that no effect
+(amendment 2026-12-14) catches a gross harness bias in the `SymmetricKey`
+instance (a pass does not prove the harness unbiased; the structural
+guarantee and the disassembly check are the primary safeguard); a crossing
+of the harness control fails the run. A green run says only that no effect
 above the detection floor (about 4 ns per call at n = 100 000 on a loaded
 Apple M4) was seen.
 
@@ -261,8 +304,10 @@ Apple M4) was seen.
    reds and blocks raising the control's power or the tests' n. Cause not
    known; hypothesis: the class-1 half of the shared pool array
    (`Classes::inputs`, class 1 after class 0) sits at higher addresses and
-   so on other pages, TLB entries or cache sets than class 0 (for
-   `SymmetricKey` also its key material, allocated after class 0's); a
+   so on other pages, TLB entries or cache sets than class 0 (the
+   `SymmetricKey` entries hold their key bytes inline, so this is the
+   array itself; only the tag test's `Vec<u8>` entries have separate heap
+   buffers, class 0's allocated before class 1's); a
    second candidate is the per-class `times` vector written after each
    measurement. To check: put class 1 first in memory while keeping the
    class labels, or interleave the two classes' entries.
