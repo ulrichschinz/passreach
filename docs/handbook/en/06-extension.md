@@ -65,8 +65,8 @@ last step are not built yet either.
 
 The PassReach button in the browser toolbar opens the popup. Its icon shows
 the state: one icon while the vault is locked or no account exists, another
-while it is unlocked. (A `+` badge for a login waiting to be saved belongs to
-the save feature, which is planned.)
+while it is unlocked. A `+` badge means a login you submitted waits to be
+saved (see [Saving new logins](#saving-new-logins)).
 
 Keyboard: **Ctrl+Shift+L** (Windows, Linux) or **⌘⇧L** (macOS) opens the
 popup. If another extension or the browser already uses this shortcut, the
@@ -190,8 +190,34 @@ If nothing was filled, the popup says "No login field found on this page.
 Nothing was filled." or "Not filled: this page does not safely match the
 item, or it is not encrypted (http)."
 
-Saving a login you type into a page, updating a changed password, "Fill and
-remember for this site", and filling one-time codes are planned.
+"Fill and remember for this site" and filling one-time codes are planned.
+
+## Saving new logins
+
+When you sign in on a page with a username and password that PassReach does
+not hold yet, or with a changed password, the toolbar button gets a `+`
+badge. Nothing opens by itself and nothing appears in the page, so a page
+cannot find out what your vault holds. Open the popup to answer:
+
+- "Save?" with **Save**: a new login for this site. The username is prefilled and
+  you can correct it before saving.
+- "Update password for X?" with **Update**: the same username with another password on an item
+  for this site (also a change-password form, identified by the current
+  password).
+- "This login is already saved.": the values equal those of an item for this site.
+- **Not now** drops the offer; **Never for this site** adds the site to
+  "Never ask to save on".
+
+If the vault is locked, the popup asks you to unlock first. A login that
+PassReach filled and you submit unchanged raises no badge. An offer waits at
+most five minutes and goes when the vault locks; it is kept only in memory.
+
+PassReach notices logins you type only if you turn on **Settings →
+Filling → Offer to save new logins → Yes** and allow access to all sites.
+Otherwise it notices a submission only on a page it filled (the fill brings
+the capture script along). Not yet covered: masked per-character password
+boxes, logins inside frames and some sign-up forms (the e-mail field is
+taken as username).
 
 ## Keyboard shortcuts
 
@@ -265,7 +291,8 @@ when the browser restarts; only the theme and the server address are kept.
 | **Lock after inactivity** | 1, 5, 15, 30, 60 minutes (default 15) | Applies from the next unlock. Activity means any request from PassReach's own pages. |
 | **When the time is up** | "Lock, quick unlock stays possible" / "Lock, then only the master password unlocks" | Quick unlock does not exist yet; the vault simply locks. |
 | **Clear the clipboard after** | 10, 30, 60, 120 seconds | Not applied: the popup does not clear the clipboard yet. |
-| **Never ask to save on** | list of sites | Saving logins is planned; the list stays empty. |
+| **Offer to save new logins** | "Yes: notice logins on all sites" / "Only after a fill by PassReach" | "Yes" asks for access to all sites and then watches for submitted logins on every page. |
+| **Never ask to save on** | list of sites | Filled by **Never for this site** on a save offer. |
 | **Equivalent domains** | groups of domains | Shown, not yet used by the alpha's fill rules. |
 | **Theme** | Like the system, Night, Paper | Kept across restarts. |
 | **Server addresses** | the server's address, with **Save** | Saves the address the sign-in form starts with. |
@@ -295,9 +322,11 @@ unlocked; that is a cosmetic issue of the alpha.
 | `storage` | the server address and the theme (no secrets) |
 | `activeTab`, `scripting` | to fill the current tab after you click the button or use the shortcut; the fill script is injected only then, never into all pages |
 | `sidePanel` (Chromium) | the side panel |
-| optional host access (`https://*/*`, `http://localhost/*`, `http://127.0.0.1/*`) | asked for at sign-in, for your server's address only |
+| optional host access (`https://*/*`, `http://*/*`) | asked for at sign-in, for your server's address only; for all sites only when you turn on "Offer to save new logins" |
 | `http://127.0.0.1/*` at install | only in builds with `PR_DEV_HOSTS=1` |
 
 The extension declares no content scripts for all pages and no resources
-that web pages can load. Its keys exist only in the memory of its
+that web pages can load. With "Offer to save new logins" on, it registers
+its capture script for all pages at run time; the script only reports a
+submitted login to the extension and adds nothing to the page. Its keys exist only in the memory of its
 background; nothing about them is written to browser storage.

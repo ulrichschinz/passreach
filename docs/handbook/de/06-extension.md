@@ -79,9 +79,9 @@ Passkey und Import im letzten Schritt sind ebenfalls noch nicht gebaut.
 
 Die PassReach-Schaltfläche in der Symbolleiste des Browsers öffnet das Popup.
 Ihr Symbol zeigt den Zustand: ein Symbol, solange der Tresor gesperrt ist oder
-kein Konto besteht, ein anderes, solange er entsperrt ist. (Ein Abzeichen `+`
-für ein Login, das gespeichert werden will, gehört zur Speicherfunktion, die
-geplant ist.)
+kein Konto besteht, ein anderes, solange er entsperrt ist. Ein Abzeichen `+`
+heißt: Ein Login, das du abgeschickt hast, wartet aufs Speichern (siehe
+[Neue Logins speichern](#neue-logins-speichern)).
 
 Tastatur: **Strg+Umschalt+L** (Windows, Linux) oder **⌘⇧L** (macOS) öffnet
 das Popup. Belegt schon eine andere Erweiterung oder der Browser dieses
@@ -215,9 +215,36 @@ Wurde nichts gefüllt, sagt das Popup „Auf dieser Seite wurde kein
 Anmeldefeld gefunden. Nichts wurde ausgefüllt.“ oder „Nicht ausgefüllt: Diese
 Seite passt nicht sicher zum Eintrag oder ist unverschlüsselt (http).“
 
-Ein Login speichern, das du in eine Seite tippst, ein geändertes Passwort
-aktualisieren, „Füllen und für diese Seite merken“ und Codes füllen sind
-geplant.
+„Füllen und für diese Seite merken“ und Codes füllen sind geplant.
+
+## Neue Logins speichern
+
+Meldest du dich auf einer Seite mit Benutzername und Passwort an, die
+PassReach noch nicht kennt, oder mit einem geänderten Passwort, bekommt die
+Schaltfläche in der Symbolleiste ein Abzeichen `+`. Nichts öffnet sich von
+selbst und nichts erscheint in der Seite; so erfährt eine Seite nicht, was
+dein Tresor enthält. Öffne das Popup, um zu antworten:
+
+- „Speichern?“ mit **Speichern**: ein neues Login für diese Seite. Der Benutzername ist
+  vorausgefüllt; du kannst ihn vor dem Speichern korrigieren.
+- „Passwort für X aktualisieren?“ mit **Aktualisieren**: derselbe Benutzername mit anderem Passwort zu
+  einem Eintrag dieser Seite (auch ein Formular zum Passwortwechsel, erkannt
+  am aktuellen Passwort).
+- „Dieses Login ist schon gespeichert.“: Die Werte gleichen denen eines Eintrags dieser Seite.
+- **Nicht jetzt** verwirft das Angebot; **Nie für diese Seite** trägt die
+  Seite in „Nie zum Speichern fragen auf“ ein.
+
+Ist der Tresor gesperrt, bittet das Popup zuerst ums Entsperren. Ein Login,
+das PassReach gefüllt hat und das du unverändert abschickst, setzt kein
+Abzeichen. Ein Angebot wartet höchstens fünf Minuten und verschwindet beim
+Sperren; es liegt nur im Arbeitsspeicher.
+
+Getippte Logins bemerkt PassReach nur, wenn du **Einstellungen → Füllen →
+Neue Logins zum Speichern anbieten → Ja** wählst und den Zugriff auf alle
+Websites erlaubst. Sonst bemerkt es ein Abschicken nur auf einer Seite, die
+es gefüllt hat (das Füllen bringt das Skript mit). Noch nicht erfasst:
+maskierte Passwortfelder mit einem Kästchen pro Zeichen, Logins in Frames und
+manche Registrierungsformulare (das E-Mail-Feld gilt als Benutzername).
 
 ## Tastenkürzel
 
@@ -296,7 +323,8 @@ und die Server-Adresse bleiben erhalten.
 | **Sperren nach Inaktivität** | 1, 5, 15, 30, 60 Minuten (Standard 15) | Gilt ab dem nächsten Entsperren. Aktivität ist jede Anfrage aus den eigenen Seiten von PassReach. |
 | **Wenn die Zeit um ist** | „Sperren, schnelles Entsperren bleibt möglich“ / „Sperren, danach entsperrt nur das Master-Passwort“ | Schnelles Entsperren gibt es noch nicht; der Tresor sperrt einfach. |
 | **Zwischenablage leeren nach** | 10, 30, 60, 120 Sekunden | Wirkt nicht: Das Popup leert die Zwischenablage noch nicht. |
-| **Nie zum Speichern fragen auf** | Liste von Websites | Logins speichern ist geplant; die Liste bleibt leer. |
+| **Neue Logins zum Speichern anbieten** | „Ja: Anmeldungen auf allen Websites bemerken“ / „Nur nach einem Ausfüllen durch PassReach“ | „Ja“ erfragt den Zugriff auf alle Websites und achtet dann auf jeder Seite auf abgeschickte Logins. |
+| **Nie zum Speichern fragen auf** | Liste von Websites | Wird von **Nie für diese Seite** in einem Speicherangebot gefüllt. |
 | **Gleichwertige Domains** | Gruppen von Domains | Wird angezeigt, aber von den Füllregeln der Alpha noch nicht genutzt. |
 | **Thema** | Wie das System, Nacht, Papier | Bleibt über Neustarts erhalten. |
 | **Server-Adressen** | die Adresse des Servers, mit **Speichern** | Speichert die Adresse, mit der das Anmeldeformular startet. |
@@ -326,10 +354,13 @@ Tresor entsperrt ist; das ist ein kosmetischer Fehler der Alpha.
 | `storage` | die Server-Adresse und das Thema (keine Geheimnisse) |
 | `activeTab`, `scripting` | um den aktuellen Tab zu füllen, nachdem du auf die Schaltfläche geklickt oder das Kürzel benutzt hast; das Füll-Skript wird nur dann eingefügt, nie in alle Seiten |
 | `sidePanel` (Chromium) | die Seitenleiste |
-| optionaler Zugriff auf Hosts (`https://*/*`, `http://localhost/*`, `http://127.0.0.1/*`) | wird beim Anmelden erfragt, nur für die Adresse deines Servers |
+| optionaler Zugriff auf Hosts (`https://*/*`, `http://*/*`) | wird beim Anmelden erfragt, nur für die Adresse deines Servers; für alle Websites nur, wenn du „Neue Logins zum Speichern anbieten“ einschaltest |
 | `http://127.0.0.1/*` bei der Installation | nur in Builds mit `PR_DEV_HOSTS=1` |
 
 Die Erweiterung meldet keine Content-Skripte für alle Seiten an und keine
-Ressourcen, die Webseiten laden können. Ihre Schlüssel existieren nur im
+Ressourcen, die Webseiten laden können. Mit „Neue Logins zum Speichern
+anbieten“ registriert sie ihr Erfassungs-Skript zur Laufzeit für alle Seiten;
+es meldet nur ein abgeschicktes Login an die Erweiterung und fügt der Seite
+nichts hinzu. Ihre Schlüssel existieren nur im
 Arbeitsspeicher ihres Hintergrunds; nichts davon wird in den Speicher des
 Browsers geschrieben.
