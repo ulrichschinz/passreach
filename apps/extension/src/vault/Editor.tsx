@@ -14,6 +14,8 @@
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { request } from "../shared/channel";
 import type { FieldDraft, ItemDraft } from "../shared/core";
+import type { MatchMode } from "../shared/core";
+import { generatePassword } from "./generate";
 import type { ItemDetail } from "../shared/protocol";
 import { Button, Dialog, InputField, KeyHint, Sigil } from "../ui";
 import { l10n } from "../app/boot";
@@ -29,6 +31,8 @@ const ADDABLE: readonly { kind: string; text: AppTextId }[] = [
   { kind: "email", text: "vault-edit.kind-email" },
   { kind: "totp", text: "vault-edit.kind-totp" },
 ];
+/** The match modes an address can have (08: host is the default). */
+export const MATCH_MODES: readonly MatchMode[] = ["host", "domain", "exact", "prefix", "regex", "never"];
 const SENSITIVE: ReadonlySet<string> = new Set(["password", "secret", "totp", "cvv", "pin", "ssh_private"]);
 
 /** One field of the form: the draft and what the input shows. */
@@ -43,18 +47,18 @@ interface Row {
   touched: boolean;
 }
 
-interface Form {
+export interface EditorForm {
   name: string;
-  uris: string[];
+  uris: { uri: string; matchMode: MatchMode }[];
   rows: Row[];
   notes: string;
 }
 
-function formOf(detail: ItemDetail): Form {
+function formOf(detail: ItemDetail): EditorForm {
   const item = detail.item;
   return {
     name: item.summary.name,
-    uris: item.uris.map((u) => u.uri),
+    uris: item.uris.map((u) => ({ uri: u.uri, matchMode: u.matchMode })),
     rows: item.fields.map((f) => ({
       key: f.fieldId,
       draft: { fieldId: f.fieldId, kind: f.kind, label: f.label, section: f.section, sensitive: f.sensitive, value: { kind: "keep" } },
@@ -66,7 +70,7 @@ function formOf(detail: ItemDetail): Form {
   };
 }
 
-function newLoginForm(url: string | null, t: (id: AppTextId | "field-username" | "field-password") => string): Form {
+function newLoginForm(url: string | null, t: (id: AppTextId | "field-username" | "field-password") => string): EditorForm {
   const host = url === null ? "" : new URL(url).hostname;
   const row = (kind: string, label: string): Row => ({
     key: kind,
@@ -75,17 +79,17 @@ function newLoginForm(url: string | null, t: (id: AppTextId | "field-username" |
     keepSecret: false,
     touched: true,
   });
-  return { name: host, uris: url === null ? [] : [url], rows: [row("username", t("field-username")), row("password", t("field-password"))], notes: "" };
+  return { name: host, uris: url === null ? [] : [{ uri: url, matchMode: "host" }], rows: [row("username", t("field-username")), row("password", t("field-password"))], notes: "" };
 }
 
 /** The draft the client gets: changed values are set, all others kept. */
-export function draftOf(form: Form, base: ItemDetail | undefined): ItemDraft {
+export function draftOf(form: EditorForm, base: ItemDetail | undefined): ItemDraft {
   const s = base?.item.summary;
   return {
     template: s?.template ?? "login",
     name: form.name.trim(),
     fields: form.rows.map((r) => ({ ...r.draft, value: r.touched ? { kind: "set", value: r.text } : { kind: "keep" } })),
-    uris: form.uris.map((u) => u.trim()).filter((u) => u !== "").map((uri) => ({ uri, matchMode: base?.item.uris.find((x) => x.uri === uri)?.matchMode ?? "host" })),
+    uris: form.uris.map((u) => ({ uri: u.uri.trim(), matchMode: u.matchMode })).filter((u) => u.uri !== ""),
     tags: s?.tags ?? [],
     notes: form.notes,
     favorite: s?.favorite ?? false,
@@ -106,8 +110,8 @@ export function Editor({ detail, create, onClose }: Props) {
   const t = useAppText();
   const titleId = useId();
   const nameRef = useRef<HTMLInputElement>(null);
-  const [start] = useState<Form>(() => (detail === undefined ? newLoginForm(create ?? null, t) : formOf(detail)));
-  const [form, setForm] = useState<Form>(start);
+  const [start] = useState<EditorForm>(() => (detail === undefined ? newLoginForm(create ?? null, t) : formOf(detail)));
+  const [form, setForm] = useState<EditorForm>(start);
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
@@ -173,14 +177,31 @@ export function Editor({ detail, create, onClose }: Props) {
       <h3 class="pr-heading">{t("vault-section-addresses")}</h3>
       {form.uris.map((u, i) => (
         <div class="pr-editor__row" key={`uri-${String(i)}`}>
-          <InputField label={t("vault-edit.address")} value={u} mono onInput={(v) => { setForm((f) => ({ ...f, uris: f.uris.map((x, j) => (j === i ? v : x)) })); }} />
+          <InputField label={t("vault-edit.address")} value={u.uri} mono onInput={(v) => { setForm((f) => ({ ...f, uris: f.uris.map((x, j) => (j === i ? { ...x, uri: v } : x)) })); }} />
+          <label class="pr-editor__select">
+            <span class="pr-visually-hidden">{t("vault-edit.match")}</span>
+            <select
+              aria-label={t("vault-edit.match")}
+              value={u.matchMode}
+              onChange={(e) => {
+                const m = e.currentTarget.value as MatchMode;
+                setForm((f) => ({ ...f, uris: f.uris.map((x, j) => (j === i ? { ...x, matchMode: m } : x)) }));
+              }}
+            >
+              {MATCH_MODES.map((m) => (
+                <option key={m} value={m}>
+                  {t(`vault-edit.match-${m}`)}
+                </option>
+              ))}
+            </select>
+          </label>
           <Button variant="quiet" onClick={() => { setForm((f) => ({ ...f, uris: f.uris.filter((_, j) => j !== i) })); }}>
             {t("vault-edit.remove")}
           </Button>
         </div>
       ))}
       <div>
-        <Button variant="quiet" icon="plus" onClick={() => { setForm((f) => ({ ...f, uris: [...f.uris, ""] })); }}>
+        <Button variant="quiet" icon="plus" onClick={() => { setForm((f) => ({ ...f, uris: [...f.uris, { uri: "", matchMode: "host" }] })); }}>
           {t("vault-edit.add-address")}
         </Button>
       </div>
@@ -197,6 +218,11 @@ export function Editor({ detail, create, onClose }: Props) {
                 setRow(r.key, v);
               }}
             />
+            {r.draft.kind === "password" ? (
+              <Button variant="quiet" onClick={() => { setRow(r.key, generatePassword()); }}>
+                {t("vault-edit.generate")}
+              </Button>
+            ) : null}
             <Button variant="quiet" onClick={() => { setForm((f) => ({ ...f, rows: f.rows.filter((x) => x.key !== r.key) })); }}>
               {t("vault-edit.remove")}
             </Button>

@@ -202,6 +202,12 @@ export interface Api {
   "vault.create": [{ draft: ItemDraft }, ItemDetail];
   "vault.update": [{ id: string; revision: number; draft: ItemDraft }, ItemDetail];
   "vault.restoreRevision": [{ id: string; revision: number }, ItemDetail];
+  /** Moves an item to the trash (restorable). */
+  "vault.trash": [{ id: string }, null];
+  /** Takes an item back out of the trash. */
+  "vault.restore": [{ id: string }, null];
+  /** Deletes a trashed item for good (a tombstone that syncs). */
+  "vault.deleteForever": [{ id: string }, null];
   "totp.code": [{ id: string }, TotpCode];
   "devices.list": [Empty, Device[]];
   "devices.revoke": [{ id: string; wasUnlocked: WasUnlocked; password: string }, ShownRevokeOutcome];
@@ -389,6 +395,9 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
     }),
     from: ["vault"],
   },
+  "vault.trash": { parse: fields(["id"], id), from: ["vault"] },
+  "vault.restore": { parse: fields(["id"], id), from: ["vault"] },
+  "vault.deleteForever": { parse: fields(["id"], id), from: ["vault"] },
   "totp.code": { parse: fields(["id"], id), from: ["popup", "vault"] },
   "devices.list": { parse: none, from: ["vault"] },
   "devices.revoke": {

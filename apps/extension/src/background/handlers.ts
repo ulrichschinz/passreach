@@ -321,6 +321,20 @@ export function createHandlers(ctx: Context): Handlers {
     "vault.create": async ({ draft }) => detail(await c().vaultCreate(draft)),
     "vault.update": async ({ id, revision, draft }) => detail(await c().vaultUpdate(id, revision, draft)),
     "vault.restoreRevision": async ({ id, revision }) => detail(await c().vaultRestoreRevision(id, revision)),
+    "vault.trash": async ({ id }) => {
+      await c().vaultTrash(id);
+      return null;
+    },
+    "vault.restore": async ({ id }) => {
+      await c().vaultRestore(id);
+      return null;
+    },
+    "vault.deleteForever": async ({ id }) => {
+      // Only from the trash: a slip in the item view cannot erase a live item.
+      if ((await c().vaultGet(id)).summary.trashedAt === undefined) throw invalid("id");
+      await c().vaultDeleteForever(id);
+      return null;
+    },
     "vault.reveal": async ({ handle }) => c().vaultReveal(handle),
     "vault.tags": async () => c().vaultTags(),
     "vault.history": async ({ id }) => c().vaultHistory(id),
