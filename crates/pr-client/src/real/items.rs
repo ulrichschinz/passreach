@@ -298,8 +298,13 @@ fn apply_draft(base: &ItemBody, draft: &ItemDraft, now: u64) -> ClientResult<Ite
             })
             .collect()
     });
-    b.tags = (!draft.tags.is_empty())
-        .then(|| draft.tags.iter().map(|t| PSecret::from(t.as_str())).collect());
+    b.tags = (!draft.tags.is_empty()).then(|| {
+        draft
+            .tags
+            .iter()
+            .map(|t| PSecret::from(t.as_str()))
+            .collect()
+    });
     b.notes = (!draft.notes.is_empty()).then(|| PSecret::from(draft.notes.as_str()));
     b.favorite = draft.favorite.then_some(true);
     b.reprompt = draft.reprompt.then_some(true);
@@ -319,14 +324,11 @@ fn matches_view(s: &ItemSummary, b: &ItemBody, filter: &ListFilter) -> bool {
         ListView::Archive => !trashed && s.archived,
         ListView::Trash => trashed,
     };
-    ok && filter
-        .tag
-        .as_ref()
-        .is_none_or(|t| s.tags.iter().any(|x| x == t || x.starts_with(&format!("{t}/"))))
-        && filter
-            .template
-            .as_ref()
-            .is_none_or(|t| *t == b.item_type)
+    ok && filter.tag.as_ref().is_none_or(|t| {
+        s.tags
+            .iter()
+            .any(|x| x == t || x.starts_with(&format!("{t}/")))
+    }) && filter.template.as_ref().is_none_or(|t| *t == b.item_type)
 }
 
 fn search_text(b: &ItemBody) -> String {
@@ -415,10 +417,7 @@ impl crate::Vault for RealClient {
     }
 
     fn search(&self, query: &str) -> ApiFuture<'_, Vec<ItemSummary>> {
-        let terms: Vec<String> = query
-            .split_whitespace()
-            .map(str::to_lowercase)
-            .collect();
+        let terms: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
         ready(self.read_items(|r| {
             let mut out: Vec<(bool, ItemSummary)> = r
                 .visible()

@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use pr_account::{DeviceKeys, Urk};
 use pr_crypto::{KemPrivateKey, SigningKey, SymmetricKey};
-use pr_format::{Id16, LocalPurpose, LocalSealed, LocalSealedHeader, Secret, Sealed, Wire};
+use pr_format::{Id16, LocalPurpose, LocalSealed, LocalSealedHeader, Sealed, Secret, Wire};
 use pr_store::{Store, StoreOp, Table};
 
 use super::internal;
@@ -101,8 +101,14 @@ fn ask_slot(account_id: &Id16) -> String {
 
 fn device_key(urk: &Urk) -> ClientResult<SymmetricKey> {
     let mut out = [0u8; 32];
-    pr_crypto::hkdf(urk.as_bytes(), &[], pr_crypto::labels::DEVICE_KEYS, &[], &mut out)
-        .map_err(internal)?;
+    pr_crypto::hkdf(
+        urk.as_bytes(),
+        &[],
+        pr_crypto::labels::DEVICE_KEYS,
+        &[],
+        &mut out,
+    )
+    .map_err(internal)?;
     let k = SymmetricKey::from_bytes(&out);
     zeroize::Zeroize::zeroize(&mut out);
     Ok(k)
@@ -128,8 +134,8 @@ pub(super) fn seal_device(account_id: &Id16, urk: &Urk, dk: &DeviceKeys) -> Clie
         .encode()
         .map_err(internal)?,
     );
-    let s = pr_crypto::aead_seal(&device_key(urk)?, &header(account_id)?, &plain)
-        .map_err(internal)?;
+    let s =
+        pr_crypto::aead_seal(&device_key(urk)?, &header(account_id)?, &plain).map_err(internal)?;
     LocalSealed {
         account_id: *account_id,
         purpose: LocalPurpose::DeviceKeys,
@@ -174,7 +180,10 @@ impl Storage {
         ask: &[u8; 32],
     ) -> ClientResult<()> {
         self.platform
-            .secure_slot_put(&ask_slot(&saved.account_id), crate::SecretBytes::from(ask.to_vec()))
+            .secure_slot_put(
+                &ask_slot(&saved.account_id),
+                crate::SecretBytes::from(ask.to_vec()),
+            )
             .await
             .map_err(internal)?;
         self.store

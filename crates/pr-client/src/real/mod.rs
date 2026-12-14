@@ -111,8 +111,14 @@ fn now_secs() -> u64 {
 
 fn vk_account(urk: &Urk) -> Result<SymmetricKey, ClientError> {
     let mut out = [0u8; 32];
-    pr_crypto::hkdf(urk.as_bytes(), &[], pr_crypto::labels::ACCOUNT_VAULT, &[], &mut out)
-        .map_err(internal)?;
+    pr_crypto::hkdf(
+        urk.as_bytes(),
+        &[],
+        pr_crypto::labels::ACCOUNT_VAULT,
+        &[],
+        &mut out,
+    )
+    .map_err(internal)?;
     let k = SymmetricKey::from_bytes(&out);
     zeroize::Zeroize::zeroize(&mut out);
     Ok(k)
@@ -194,7 +200,10 @@ fn parse_urls(u: &str) -> Option<Vec<String>> {
 }
 
 fn join_urls(urls: &[String]) -> String {
-    urls.iter().map(|u| pct_encode(u)).collect::<Vec<_>>().join(",")
+    urls.iter()
+        .map(|u| pct_encode(u))
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 /// An invitation link (`spec/protocol.md` §9.3).
@@ -376,7 +385,11 @@ impl RealClient {
         let Some((saved, sealed, ask)) = storage.load().await? else {
             return Ok(self.status_now());
         };
-        let base = saved.urls.first().cloned().ok_or_else(|| internal("no server url"))?;
+        let base = saved
+            .urls
+            .first()
+            .cloned()
+            .ok_or_else(|| internal("no server url"))?;
         let api = Arc::new(Api::new(&base, self.http.clone()));
         Self::check_server(&api, &saved.server_id).await?;
         let (chain, pw_env, key_env) =
@@ -468,7 +481,9 @@ impl RealClient {
             head_hash: head.entry_hash,
             urls: urls.to_vec(),
         };
-        storage.save_new(&saved, sealed.clone(), ask.expose()).await?;
+        storage
+            .save_new(&saved, sealed.clone(), ask.expose())
+            .await?;
         Ok(Some(sealed))
     }
 
@@ -479,13 +494,19 @@ impl RealClient {
         }
     }
 
-    fn with_account<T>(&self, f: impl FnOnce(&mut AccountState) -> ClientResult<T>) -> ClientResult<T> {
+    fn with_account<T>(
+        &self,
+        f: impl FnOnce(&mut AccountState) -> ClientResult<T>,
+    ) -> ClientResult<T> {
         let mut g = self.lock_inner();
         let acc = g.account.as_mut().ok_or(ClientError::NoAccount)?;
         f(acc)
     }
 
-    fn with_vaults<T>(&self, f: impl FnOnce(&mut Vaults, &AccountState) -> ClientResult<T>) -> ClientResult<T> {
+    fn with_vaults<T>(
+        &self,
+        f: impl FnOnce(&mut Vaults, &AccountState) -> ClientResult<T>,
+    ) -> ClientResult<T> {
         let mut g = self.lock_inner();
         let acc = g.account.as_mut().ok_or(ClientError::NoAccount)?;
         let mut v = acc.vaults.take().ok_or(ClientError::Locked)?;
@@ -611,7 +632,8 @@ impl RealClient {
                         r.commit_accepted(&built, k).map_err(internal)
                     })?;
                 }
-                Err(SyncError::Api { status: 409, .. }) | Err(SyncError::Api { status: 412, .. })
+                Err(SyncError::Api { status: 409, .. })
+                | Err(SyncError::Api { status: 412, .. })
                     if retries < 5 =>
                 {
                     retries += 1;
@@ -637,7 +659,9 @@ impl RealClient {
             }
             let mut ring = Keyring::new();
             for (epoch, key) in &vk.keys {
-                let Ok(e) = u32::try_from(*epoch) else { continue };
+                let Ok(e) = u32::try_from(*epoch) else {
+                    continue;
+                };
                 ring.insert(e, SymmetricKey::from_bytes(key.expose()));
             }
             v.personal_keys = ring;
@@ -653,9 +677,13 @@ impl RealClient {
             Ok((a.api.clone(), a.server_id, dev, a.chain.clone()))
         })?;
         if !api.has_token() {
-            api.login_device(&server_id, &device).await.map_err(sync_err)?;
+            api.login_device(&server_id, &device)
+                .await
+                .map_err(sync_err)?;
         }
-        let chain = pr_sync::refresh_chain(&api, &chain).await.map_err(sync_err)?;
+        let chain = pr_sync::refresh_chain(&api, &chain)
+            .await
+            .map_err(sync_err)?;
         let acct = api.account().await.map_err(sync_err)?;
         let personal_id = acct
             .vaults
@@ -720,7 +748,9 @@ impl RealClient {
             time: now,
         })
         .map_err(|e| match e {
-            pr_account::AccountError::Encode(_) => ClientError::invalid("device", InvalidReason::OutOfRange),
+            pr_account::AccountError::Encode(_) => {
+                ClientError::invalid("device", InvalidReason::OutOfRange)
+            }
             other => internal(other),
         })?;
         let device_id = na.device.device_id;
@@ -864,12 +894,15 @@ impl RealClient {
         let api = Arc::new(Api::new(&kit.urls[0], self.http.clone()));
         Self::check_server(&api, &kit.server_id).await?;
         // Chain from the kit's Genesis hash.
-        let boot = api.bootstrap(&kit.account_id, None).await.map_err(sync_err)?;
+        let boot = api
+            .bootstrap(&kit.account_id, None)
+            .await
+            .map_err(sync_err)?;
         let untrusted = |_| ClientError::ServerUntrusted {
             reason: UntrustedReason::GenesisMismatch,
         };
-        let (mut chain, _) =
-            ChainState::verify_bootstrap(&boot, &kit.genesis_hash, &Composite).map_err(untrusted)?;
+        let (mut chain, _) = ChainState::verify_bootstrap(&boot, &kit.genesis_hash, &Composite)
+            .map_err(untrusted)?;
         let mut pw_env = boot.pw_envelope.clone();
         let mut key_env = boot.key_envelope.clone();
         while chain.head_seq() < boot.head_seq {
@@ -906,9 +939,14 @@ impl RealClient {
         let cert = dk
             .cert(&device.name, platform_name(device.platform))
             .map_err(|_| ClientError::invalid("device", InvalidReason::OutOfRange))?;
-        let (entry, chain) =
-            pr_account::device_add_recovery(&chain, &keys.identity_sig, cert, now_secs(), &Composite)
-                .map_err(internal)?;
+        let (entry, chain) = pr_account::device_add_recovery(
+            &chain,
+            &keys.identity_sig,
+            cert,
+            now_secs(),
+            &Composite,
+        )
+        .map_err(internal)?;
         api.chain_append(entry).await.map_err(sync_err)?;
         api.clear_token();
         let device = Arc::new(dk);
@@ -959,9 +997,7 @@ impl RealClient {
             let pw = Password::from_nfkc(password.expose().to_owned());
             let u = pr_account::open_pw_envelope(&a.chain, &a.pw_envelope, &pw, &a.ask).map_err(
                 |e| match e {
-                    pr_account::AccountError::Decrypt => {
-                        ClientError::WrongPassword { attempts: 1 }
-                    }
+                    pr_account::AccountError::Decrypt => ClientError::WrongPassword { attempts: 1 },
                     other => internal(other),
                 },
             )?;
@@ -1049,13 +1085,19 @@ impl RealClient {
             Ok((a.api.clone(), a.server_id, dev, a.chain.clone()))
         })?;
         if !api.has_token() {
-            api.login_device(&server_id, &device).await.map_err(sync_err)?;
+            api.login_device(&server_id, &device)
+                .await
+                .map_err(sync_err)?;
         }
         let chain = match pr_sync::refresh_chain(&api, &chain).await {
             Err(SyncError::Api { status: 401, .. }) => {
                 api.clear_token();
-                api.login_device(&server_id, &device).await.map_err(sync_err)?;
-                pr_sync::refresh_chain(&api, &chain).await.map_err(sync_err)?
+                api.login_device(&server_id, &device)
+                    .await
+                    .map_err(sync_err)?;
+                pr_sync::refresh_chain(&api, &chain)
+                    .await
+                    .map_err(sync_err)?
             }
             r => r.map_err(sync_err)?,
         };
@@ -1250,10 +1292,7 @@ impl SyncApi for RealClient {
 
     fn state(&self) -> ApiFuture<'_, SyncState> {
         let status = self.status_now();
-        let last_ok = self
-            .with_account(|a| Ok(a.last_sync))
-            .ok()
-            .flatten();
+        let last_ok = self.with_account(|a| Ok(a.last_sync)).ok().flatten();
         Box::pin(async move {
             Ok(SyncState {
                 last_ok,

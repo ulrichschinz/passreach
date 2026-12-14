@@ -291,7 +291,12 @@ impl WasmClient {
             }
             Some(out)
         };
-        let bad = || error_to_js(&ClientError::invalid("hex", pr_client::InvalidReason::Malformed));
+        let bad = || {
+            error_to_js(&ClientError::invalid(
+                "hex",
+                pr_client::InvalidReason::Malformed,
+            ))
+        };
         Ok(pr_client::real::invite_link(
             server_url,
             &parse(server_id_hex).ok_or_else(bad)?,

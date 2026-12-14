@@ -50,12 +50,13 @@ impl Http for HyperHttp {
             let r = b
                 .body(Full::new(Bytes::from(req.body)))
                 .map_err(|e| SyncError::Transport(e.to_string()))?;
-            let resp = tokio::time::timeout(core::time::Duration::from_secs(30), self.client.request(r))
-                .await
-                .map_err(|_| SyncError::Transport("timeout".into()))?
-                // No response at all (refused, reset, closed pooled
-                // connection): the server is not reachable.
-                .map_err(|_| SyncError::Offline)?;
+            let resp =
+                tokio::time::timeout(core::time::Duration::from_secs(30), self.client.request(r))
+                    .await
+                    .map_err(|_| SyncError::Transport("timeout".into()))?
+                    // No response at all (refused, reset, closed pooled
+                    // connection): the server is not reachable.
+                    .map_err(|_| SyncError::Offline)?;
             let status = resp.status().as_u16();
             let body = resp
                 .into_body()

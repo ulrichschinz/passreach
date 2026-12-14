@@ -77,7 +77,13 @@ pub(super) fn password(o: &PasswordOptions) -> ClientResult<SecretString> {
         classes.push((b'0'..=b'9').filter(keep).collect());
     }
     if o.symbols {
-        classes.push(b"!#$%&()*+,-./:;<=>?@[]^_{}~".iter().copied().filter(keep).collect());
+        classes.push(
+            b"!#$%&()*+,-./:;<=>?@[]^_{}~"
+                .iter()
+                .copied()
+                .filter(keep)
+                .collect(),
+        );
     }
     if classes.is_empty() {
         return Err(ClientError::invalid("options", InvalidReason::Empty));

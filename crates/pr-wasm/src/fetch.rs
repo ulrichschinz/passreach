@@ -38,7 +38,9 @@ async fn send(req: HttpReq) -> Result<HttpResp, SyncError> {
         .map_err(|e| js_err(&e))?
         .dyn_into()
         .map_err(|e| js_err(&e))?;
-    let resp = JsFuture::from(promise).await.map_err(|_| SyncError::Offline)?;
+    let resp = JsFuture::from(promise)
+        .await
+        .map_err(|_| SyncError::Offline)?;
     let status = Reflect::get(&resp, &"status".into())
         .ok()
         .and_then(|s| s.as_f64())

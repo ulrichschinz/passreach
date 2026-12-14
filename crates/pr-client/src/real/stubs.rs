@@ -7,9 +7,8 @@
 #![allow(unused_variables, reason = "generated stubs ignore their arguments")]
 
 use super::{RealClient, unsup};
-use crate::*;
 use crate::api::*;
-
+use crate::*;
 
 impl Account for RealClient {
     fn unlock_methods(&self) -> ApiFuture<'_, UnlockMethods> {
@@ -21,7 +20,11 @@ impl Account for RealClient {
     fn remove_pin(&self) -> ApiFuture<'_, UnlockMethods> {
         unsup("Account::remove_pin")
     }
-    fn register_platform_key( &self, assertion: PlatformKeyAssertion, proof: AccessProof, ) -> ApiFuture<'_, UnlockMethods> {
+    fn register_platform_key(
+        &self,
+        assertion: PlatformKeyAssertion,
+        proof: AccessProof,
+    ) -> ApiFuture<'_, UnlockMethods> {
         unsup("Account::register_platform_key")
     }
     fn remove_platform_key(&self) -> ApiFuture<'_, UnlockMethods> {
@@ -96,7 +99,11 @@ impl Passkeys for RealClient {
     fn list(&self, rp_id: &str, origin: Origin) -> ApiFuture<'_, Vec<PasskeyCandidate>> {
         unsup("Passkeys::list")
     }
-    fn create( &self, request: PasskeyCreateRequest, origin: Origin, ) -> ApiFuture<'_, PasskeyCreated> {
+    fn create(
+        &self,
+        request: PasskeyCreateRequest,
+        origin: Origin,
+    ) -> ApiFuture<'_, PasskeyCreated> {
         unsup("Passkeys::create")
     }
     fn get(&self, request: PasskeyGetRequest, origin: Origin) -> ApiFuture<'_, PasskeyAssertion> {
@@ -123,10 +130,20 @@ impl Devices for RealClient {
     fn pairing_status(&self, id: PairingId) -> ApiFuture<'_, PairingStatus> {
         unsup("Devices::pairing_status")
     }
-    fn confirm_pairing( &self, id: PairingId, matches: bool, proof: AccessProof, ) -> ApiFuture<'_, Device> {
+    fn confirm_pairing(
+        &self,
+        id: PairingId,
+        matches: bool,
+        proof: AccessProof,
+    ) -> ApiFuture<'_, Device> {
         unsup("Devices::confirm_pairing")
     }
-    fn revoke( &self, id: DeviceId, was_unlocked: WasUnlocked, proof: AccessProof, ) -> ApiFuture<'_, RevokeOutcome> {
+    fn revoke(
+        &self,
+        id: DeviceId,
+        was_unlocked: WasUnlocked,
+        proof: AccessProof,
+    ) -> ApiFuture<'_, RevokeOutcome> {
         unsup("Devices::revoke")
     }
     fn rename_this_device(&self, name: &str) -> ApiFuture<'_, ()> {
@@ -153,7 +170,11 @@ impl Transfer for RealClient {
     fn plan_import(&self, request: ImportRequest) -> ApiFuture<'_, ImportPlan> {
         unsup("Transfer::plan_import")
     }
-    fn apply_import(&self, plan: ImportPlanId, choice: ImportChoice) -> ApiFuture<'_, ImportReport> {
+    fn apply_import(
+        &self,
+        plan: ImportPlanId,
+        choice: ImportChoice,
+    ) -> ApiFuture<'_, ImportReport> {
         unsup("Transfer::apply_import")
     }
     fn discard_import(&self, plan: ImportPlanId) -> ApiFuture<'_, ()> {
@@ -192,7 +213,12 @@ impl Conflicts for RealClient {
     fn list(&self) -> ApiFuture<'_, Vec<ItemConflicts>> {
         unsup("Conflicts::list")
     }
-    fn resolve( &self, item: ItemId, conflict: ConflictId, resolution: Resolution, ) -> ApiFuture<'_, ItemView> {
+    fn resolve(
+        &self,
+        item: ItemId,
+        conflict: ConflictId,
+        resolution: Resolution,
+    ) -> ApiFuture<'_, ItemView> {
         unsup("Conflicts::resolve")
     }
 }

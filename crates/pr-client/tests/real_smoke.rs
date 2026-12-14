@@ -63,9 +63,20 @@ async fn two_devices_sync() {
     assert!(a.status().is_unlocked());
 
     // Items on device A.
-    let mail = a.vault().create(login("Mail", "alice", "s3cret-1")).await.unwrap();
-    let bank = a.vault().create(login("Bank", "alice.b", "s3cret-2")).await.unwrap();
-    assert_eq!(a.vault().list(ListFilter::default()).await.unwrap().len(), 2);
+    let mail = a
+        .vault()
+        .create(login("Mail", "alice", "s3cret-1"))
+        .await
+        .unwrap();
+    let bank = a
+        .vault()
+        .create(login("Bank", "alice.b", "s3cret-2"))
+        .await
+        .unwrap();
+    assert_eq!(
+        a.vault().list(ListFilter::default()).await.unwrap().len(),
+        2
+    );
     assert_eq!(a.vault().search("bank").await.unwrap().len(), 1);
     let pw_handle = bank
         .fields
@@ -75,7 +86,10 @@ async fn two_devices_sync() {
             _ => None,
         })
         .unwrap();
-    assert_eq!(a.vault().reveal(pw_handle).await.unwrap().expose(), "s3cret-2");
+    assert_eq!(
+        a.vault().reveal(pw_handle).await.unwrap().expose(),
+        "s3cret-2"
+    );
     let report = a.sync().now().await.expect("sync A");
     assert!(report.pushed >= 1, "{report:?}");
 
@@ -113,7 +127,10 @@ async fn two_devices_sync() {
     assert_eq!(trash.len(), 1);
 
     // A deletes for good, B pulls.
-    a.vault().delete_forever(bank.summary.id.clone()).await.unwrap();
+    a.vault()
+        .delete_forever(bank.summary.id.clone())
+        .await
+        .unwrap();
     a.sync().now().await.unwrap();
     b.sync().now().await.unwrap();
     let trash_b = b
@@ -150,9 +167,18 @@ async fn two_devices_sync() {
     a.lock().await.unwrap();
     assert!(!a.status().is_unlocked());
     assert!(a.vault().list(ListFilter::default()).await.is_err());
-    assert!(a.unlock_with_password(SecretString::from("wrong password")).await.is_err());
-    a.unlock_with_password(SecretString::from(PW)).await.unwrap();
-    assert_eq!(a.vault().list(ListFilter::default()).await.unwrap().len(), 1);
+    assert!(
+        a.unlock_with_password(SecretString::from("wrong password"))
+            .await
+            .is_err()
+    );
+    a.unlock_with_password(SecretString::from(PW))
+        .await
+        .unwrap();
+    assert_eq!(
+        a.vault().list(ListFilter::default()).await.unwrap().len(),
+        1
+    );
     mock.stop().await;
 }
 
@@ -218,23 +244,34 @@ async fn persistent_client_reloads_and_unlocks() {
     {
         let store = Arc::new(pr_store::SqliteStore::open(&db).unwrap());
         let c = RealClient::with_storage(http.clone(), store, platform.clone());
-        assert_eq!(c.load().await.unwrap().lock, pr_client::LockState::NoAccount);
+        assert_eq!(
+            c.load().await.unwrap().lock,
+            pr_client::LockState::NoAccount
+        );
         c.onboarding()
             .create_account(&link, SecretString::from(PW), device("cli"))
             .await
             .unwrap();
-        c.vault().create(login("Forum", "bob", "pw-forum")).await.unwrap();
+        c.vault()
+            .create(login("Forum", "bob", "pw-forum"))
+            .await
+            .unwrap();
         c.lock().await.unwrap(); // pushes the outbox first
     }
     let store = Arc::new(pr_store::SqliteStore::open(&db).unwrap());
     let c = RealClient::with_storage(http.clone(), store, platform.clone());
     let st = c.load().await.unwrap();
     assert_eq!(st.lock, pr_client::LockState::Locked);
-    c.unlock_with_password(SecretString::from(PW)).await.unwrap();
+    c.unlock_with_password(SecretString::from(PW))
+        .await
+        .unwrap();
     let items = c.vault().list(ListFilter::default()).await.unwrap();
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].name, "Forum");
-    c.vault().create(login("Shop", "bob", "pw-shop")).await.unwrap();
+    c.vault()
+        .create(login("Shop", "bob", "pw-shop"))
+        .await
+        .unwrap();
     c.sync().now().await.unwrap();
     assert_eq!(c.vault().search("shop").await.unwrap().len(), 1);
     drop(c);
@@ -256,7 +293,11 @@ async fn concurrent_edits_merge() {
         .create_account(&link, SecretString::from(PW), device("a"))
         .await
         .unwrap();
-    let item = a.vault().create(login("Wiki", "carol", "pw-1")).await.unwrap();
+    let item = a
+        .vault()
+        .create(login("Wiki", "carol", "pw-1"))
+        .await
+        .unwrap();
     a.sync().now().await.unwrap();
     let b = RealClient::new(http.clone());
     b.onboarding()
@@ -278,11 +319,23 @@ async fn concurrent_edits_merge() {
             value: pr_client::FieldInput::Keep,
         });
     }
-    a.vault().update(item.summary.id.clone(), view_a.revision, da).await.unwrap();
-    b.vault().set_favorite(item.summary.id.clone(), true).await.unwrap();
-    b.vault().create(login("Chat", "carol", "pw-2")).await.unwrap();
+    a.vault()
+        .update(item.summary.id.clone(), view_a.revision, da)
+        .await
+        .unwrap();
+    b.vault()
+        .set_favorite(item.summary.id.clone(), true)
+        .await
+        .unwrap();
+    b.vault()
+        .create(login("Chat", "carol", "pw-2"))
+        .await
+        .unwrap();
     a.sync().now().await.unwrap();
-    b.sync().now().await.expect("B pushes after HeadMoved, pull and merge");
+    b.sync()
+        .now()
+        .await
+        .expect("B pushes after HeadMoved, pull and merge");
     a.sync().now().await.unwrap();
     let la = a.vault().list(ListFilter::default()).await.unwrap();
     let lb = b.vault().list(ListFilter::default()).await.unwrap();
@@ -293,11 +346,17 @@ async fn concurrent_edits_merge() {
     assert!(wiki.favorite, "{wiki:?}");
     // The session token expires after 900 s; sync logs in again.
     mock.advance_clock(3600);
-    a.vault().set_favorite(item.summary.id.clone(), false).await.unwrap();
+    a.vault()
+        .set_favorite(item.summary.id.clone(), false)
+        .await
+        .unwrap();
     a.sync().now().await.expect("re-login after session expiry");
     mock.stop().await;
     // Server gone: sync fails, the status says offline, items stay usable.
     assert_eq!(a.sync().now().await, Err(pr_client::ClientError::Offline));
     assert_eq!(a.status().connection, pr_client::Connection::Offline);
-    assert_eq!(a.vault().list(ListFilter::default()).await.unwrap().len(), 2);
+    assert_eq!(
+        a.vault().list(ListFilter::default()).await.unwrap().len(),
+        2
+    );
 }

@@ -167,7 +167,9 @@ pub struct Api {
 
 impl core::fmt::Debug for Api {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("Api").field("base", &self.base).finish_non_exhaustive()
+        f.debug_struct("Api")
+            .field("base", &self.base)
+            .finish_non_exhaustive()
     }
 }
 
@@ -219,7 +221,10 @@ impl Api {
         pr_crypto::random_bytes(&mut nonce).map_err(|_| SyncError::Transport("rng".into()))?;
         let mut headers = vec![("passreach-nonce".to_owned(), b64url(&nonce))];
         if let Some(t) = token {
-            headers.push(("authorization".to_owned(), format!("PassReach {}", b64url(&t))));
+            headers.push((
+                "authorization".to_owned(),
+                format!("PassReach {}", b64url(&t)),
+            ));
         }
         if body.is_some() {
             headers.push(("content-type".to_owned(), "application/cbor".to_owned()));
@@ -279,7 +284,11 @@ impl Api {
         &self,
         req: &CreateAccountRequest,
     ) -> Result<CreateAccountResponse, SyncError> {
-        decode(&self.call("POST", "/v1/accounts", Some(encode(req)?)).await?)
+        decode(
+            &self
+                .call("POST", "/v1/accounts", Some(encode(req)?))
+                .await?,
+        )
     }
 
     /// `GET /v1/account/bootstrap`.
