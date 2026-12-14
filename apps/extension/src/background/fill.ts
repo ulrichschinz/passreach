@@ -24,6 +24,34 @@ import type { FieldView } from "../shared/core";
 import type { WebExt } from "../shared/webext";
 import { parseOrigin, type Core } from "./core";
 
+/**
+ * The client's candidates for `origin`. ALPHA: the sprint real client answers
+ * `Unsupported`; then a strict stand-in decides: a hit only for an https page
+ * on the default port whose host equals the item's host exactly, related for
+ * the same last-two-labels domain, everything else unrelated (confirmation).
+ */
+async function candidates(core: Core, origin: string): Promise<{ hits: string[]; related: string[] }> {
+  try {
+    const f = await core.client.autofillCandidates({ kind: "web", origin: parseOrigin(origin), url: undefined });
+    return { hits: f.hits.map((c) => c.item.id), related: f.related.map((c) => c.item.id) };
+  } catch (e) {
+    if (typeof e !== "object" || e === null || (e as { errorCode?: unknown }).errorCode !== "Unsupported") throw e;
+  }
+  const u = new URL(origin);
+  const host = u.hostname.toLowerCase();
+  const reg = host.split(".").slice(-2).join(".");
+  const items = await core.client.vaultList({ view: "all", sort: "lastUsed", tag: undefined, template: undefined });
+  const hits: string[] = [];
+  const related: string[] = [];
+  for (const item of items) {
+    const h = item.host?.toLowerCase();
+    if (h === undefined) continue;
+    if (h === host && u.protocol === "https:" && u.port === "") hits.push(item.id);
+    else if (h === reg || h.endsWith(`.${reg}`)) related.push(item.id);
+  }
+  return { hits, related };
+}
+
 const NOTHING = { username: false, password: false };
 const result = (outcome: FillResult["outcome"], r: FillReport = NOTHING): FillResult => ({ outcome, username: r.username, password: r.password });
 
@@ -51,10 +79,10 @@ async function reveal(core: Core, field: FieldView | undefined): Promise<string 
 
 /** The level the page has for this item: what confirmation filling needs. */
 async function needed(core: Core, origin: string, https: boolean, id: string): Promise<FillConfirm> {
-  const found = await core.client.autofillCandidates({ kind: "web", origin: parseOrigin(origin), url: undefined });
+  const found = await candidates(core, origin);
   if (!https) return "unrelated";
-  if (found.hits.some((c) => c.item.id === id)) return "none";
-  if (found.related.some((c) => c.item.id === id)) return "related";
+  if (found.hits.includes(id)) return "none";
+  if (found.related.includes(id)) return "related";
   return "unrelated";
 }
 
@@ -97,8 +125,8 @@ export async function fillItem(core: Core, api: WebExt, id: string, confirm: Fil
 export async function fillByCommand(core: Core, api: WebExt): Promise<FillResult> {
   const tab = await activeTab(api);
   if (tab === undefined || !tab.https || core.client.status().lock !== "unlocked") return result("noPage");
-  const found = await core.client.autofillCandidates({ kind: "web", origin: parseOrigin(tab.origin), url: undefined });
+  const found = await candidates(core, tab.origin);
   const first = found.hits[0];
   if (first === undefined) return result("needsConfirm");
-  return fillItem(core, api, first.item.id, "none");
+  return fillItem(core, api, first, "none");
 }

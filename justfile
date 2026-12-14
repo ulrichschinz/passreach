@@ -339,6 +339,10 @@ ext-build: ext-install
 ext-build-real pkg: ext-install
     cd {{ ext }} && PR_CLIENT=real PR_WASM_PKG={{ pkg }} npm run build
 
+# Sprint alpha: build the real pr-wasm package and the extension on it in one go.
+ext-build-alpha: wasm-real
+    just ext-build-real target/wasm-pkg-real
+
 # Install the pinned web-ext (Mozilla's runner and add-on linter) from its lockfile.
 webext-install:
     cd tools/web-ext && npm ci --ignore-scripts --no-audit --no-fund
