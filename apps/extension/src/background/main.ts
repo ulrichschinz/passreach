@@ -19,6 +19,8 @@ import { fillByCommand } from "./fill";
 import { FillRecords, type Held } from "./saving";
 import { syncCapture } from "./capture";
 import { ClipboardClearer } from "./clipboard";
+import { isAction, registerMenus, registerOmnibox, runAction } from "./menus";
+import { localizerFor } from "../i18n";
 
 const api = requireWebext();
 const ownOrigin = originOf(api.runtime.getURL(""));
@@ -204,10 +206,29 @@ api.runtime.onConnect.addListener((port) => {
 
 // Keyboard shortcut (E-05 sprint cut): fill the page's first Match into
 // the top frame. The command grants activeTab, like the toolbar button.
+// The other commands (fill username/password/code, generate) act on the
+// focused field like the context menu (menus.ts).
 api.commands?.onCommand.addListener((command) => {
-  if (command !== "fill-login") return;
-  void ready.then(({ core }) => fillByCommand(core, api, fills)).catch(() => undefined);
+  if (command === "fill-login") {
+    void ready.then(({ core }) => fillByCommand(core, api, fills)).catch(() => undefined);
+    return;
+  }
+  if (!isAction(command)) return;
+  void ready.then(({ core }) => runAction(core, api, command, fills)).catch(() => undefined);
 });
+
+// Context menu in page fields and the address bar keyword (E-05, menus.ts).
+// Registered in the first turn, as both browsers require.
+const texts = localizerFor(globalThis.navigator.languages);
+void registerMenus(api, texts);
+api.contextMenus?.onClicked.addListener((info) => {
+  const action = info.menuItemId;
+  if (!isAction(action)) return;
+  // Only the top frame is filled (fill.ts); a click in a frame does nothing there.
+  if (info.frameId !== undefined && info.frameId !== 0) return;
+  void ready.then(({ core }) => runAction(core, api, action, fills)).catch(() => undefined);
+});
+registerOmnibox(api, texts, () => ready.then(({ core }) => core));
 
 // First run (07 §4.1): a new installation has no account yet, so the
 // setup opens in a tab. The fake starts without an account for it.

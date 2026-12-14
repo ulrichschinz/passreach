@@ -424,12 +424,51 @@ Befehle im ganzen Browser:
 | Befehl | Standardtaste |
 |---|---|
 | Popup öffnen | Strg+Umschalt+L, unter macOS ⌘⇧L |
-| „Fill the login for this page“ (füllt den ersten Treffer der aktuellen Seite, nur https) | keine; leg selbst eine fest |
+| „Fill the login for this page“ (füllt den ersten Treffer der aktuellen Seite, nur https) | Alt+Umschalt+L, unter macOS Control+Umschalt+L |
+| „Fill the username into the focused field“ | keine; leg selbst eine fest |
+| „Fill the password into the focused field“ | keine; leg selbst eine fest |
+| „Fill the one-time code into the focused field“ | keine; leg selbst eine fest |
+| „Generate a password into the focused field“ | keine; leg selbst eine fest |
+
+Die letzten vier tun dasselbe wie die Einträge im Kontextmenü (siehe
+[Kontextmenü und Adressleiste](#kontextmenü-und-adressleiste)).
 
 Ändern oder festlegen kannst du sie in Chrome unter
 `chrome://extensions/shortcuts`, in Firefox unter `about:addons` →
 Zahnradmenü → **Tastenkombinationen für Erweiterungen verwalten** (Manage
 Extension Shortcuts).
+
+## Kontextmenü und Adressleiste
+
+Ein Rechtsklick in ein Feld einer Webseite zeigt die Einträge von
+**PassReach**:
+
+- **Anmeldung ausfüllen**: füllt Benutzername und Passwort des ersten
+  Treffers der Seite, wie Alt+Umschalt+L.
+- **Benutzername ausfüllen**, **Passwort ausfüllen**, **Einmal-Code
+  ausfüllen**: setzt nur diesen Wert des ersten Treffers in das Feld, in das
+  du geklickt hast. Ein Passwort kommt nur in ein Passwortfeld, nie in ein
+  Feld, das seinen Text zeigt; schreibgeschützte und gesperrte Felder bleiben
+  unberührt.
+- **Passwort erzeugen und einsetzen**: erzeugt ein neues Passwort
+  (20 Zeichen, Buchstaben, Ziffern und Sonderzeichen) und setzt es in das
+  Passwortfeld und in ein leeres Feld „Passwort wiederholen“ desselben
+  Formulars. Gespeichert ist es damit noch nicht: Sendest du das Formular
+  ab, übernimmt das Speicherangebot (Plakette **+** am Knopf) es in deinen
+  Tresor.
+
+Es gelten dieselben Regeln wie beim Füll-Tastenkürzel: nur https-Seiten,
+der Tresor muss entsperrt sein, und nur ein Treffer wird verwendet.
+Verwandte und fremde Einträge sowie alles in einem Frame der Seite brauchen
+das Popup. Ist der Tresor gesperrt oder hat die Seite keinen Treffer,
+schreibt PassReach nichts und öffnet, wo der Browser es erlaubt, das Popup,
+damit du entsperren oder wählen kannst.
+
+In der **Adressleiste** tippst du `pr`, ein Leerzeichen und ein paar
+Buchstaben aus dem Namen oder der Seite eines Eintrags: bis zu fünf
+passende Einträge erscheinen (nur bei entsperrtem Tresor; nur Namen und
+Seiten, nie ein Geheimnis). Wählst du einen, öffnet er sich in der
+Tresor-Ansicht; Eingabe ohne Auswahl öffnet die Liste der Einträge.
 
 ## Die Tresor-Ansicht
 

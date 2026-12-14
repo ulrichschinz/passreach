@@ -31,7 +31,8 @@ export const CSP = [
 /** Permissions both browsers get. No host permissions at install. */
 // "idle": lock when the operating system locks the screen (E-01, I-01).
 // "clipboardWrite": clear a copied secret after the set time (E-03).
-const PERMISSIONS = ["storage", "activeTab", "scripting", "idle", "clipboardWrite"];
+// "contextMenus": fill and generate from the right-click menu in page fields (E-05).
+const PERMISSIONS = ["storage", "activeTab", "scripting", "idle", "clipboardWrite", "contextMenus"];
 /**
  * The server's origin, asked for at sign-in (E-01 sprint) so the
  * background may reach the user's own server: any https origin, and plain
@@ -72,7 +73,16 @@ export function manifest(browser, version) {
       // need the popup's confirmation). Alt+Shift+L, beside the popup's key;
       // the browser may refuse a taken one and the user can reassign it.
       "fill-login": { suggested_key: { default: "Alt+Shift+L", mac: "MacCtrl+Shift+L" }, description: "Fill the login for this page" },
+      // E-05: the context menu's actions on the focused field. No default
+      // keys (the browsers allow four suggested ones and most are taken);
+      // the user assigns them in the browser's shortcut settings.
+      "fill-username": { description: "Fill the username into the focused field" },
+      "fill-password": { description: "Fill the password into the focused field" },
+      "fill-otp": { description: "Fill the one-time code into the focused field" },
+      "generate-password": { description: "Generate a password into the focused field" },
     },
+    // Address bar: "pr" and a title opens the item (E-05, background/menus.ts).
+    omnibox: { keyword: "pr" },
     content_security_policy: { extension_pages: CSP },
     optional_host_permissions: OPTIONAL_HOSTS,
     // Test builds only (PR_DEV_HOSTS=1): the local mock server without a

@@ -192,6 +192,23 @@ export interface FillCommand {
   frame?: string;
 }
 
+/**
+ * Background → content script: one value into the field that has the
+ * focus (context menu and keyboard commands, E-05). `role` says what the
+ * value is, and the content script writes it only into a field fit for it
+ * (a password only into a password field). Same origin rule as fill.do.
+ */
+export interface FieldCommand {
+  v: typeof PROTOCOL_VERSION;
+  kind: "fill.field";
+  origin: string;
+  role: FieldRole;
+  value: string;
+  /** A newly generated password: also into the empty password fields of the same form (the "repeat" field). */
+  repeat?: boolean;
+}
+export type FieldRole = "username" | "password" | "otp";
+
 /** Content script → background, the answer to a FillCommand. */
 export interface FillReport {
   username: boolean;

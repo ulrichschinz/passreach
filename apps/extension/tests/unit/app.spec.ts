@@ -163,7 +163,8 @@ test.describe("manifests", () => {
       expect(m["permissions"]).toEqual(expect.arrayContaining(["storage", "activeTab", "idle"]));
       // E-05 sprint cut: "scripting" injects fill.js on demand (with activeTab), still no host permissions.
       // E-03: "clipboardWrite" (both) and "offscreen" (Chromium) clear a copied secret after the set time.
-      expect((m["permissions"] as string[]).filter((p) => !["storage", "activeTab", "scripting", "idle", "sidePanel", "clipboardWrite", "offscreen"].includes(p))).toEqual([]);
+      // E-05: "contextMenus" fills and generates from the right-click menu in page fields.
+      expect((m["permissions"] as string[]).filter((p) => !["storage", "activeTab", "scripting", "idle", "sidePanel", "clipboardWrite", "offscreen", "contextMenus"].includes(p))).toEqual([]);
     }
   });
 });

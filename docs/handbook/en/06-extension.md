@@ -379,10 +379,44 @@ Browser-wide commands:
 | Command | Default key |
 |---|---|
 | Open the popup | Ctrl+Shift+L, on macOS ⌘⇧L |
-| "Fill the login for this page" (fills the first Match of the current page, https only) | none; assign one yourself |
+| "Fill the login for this page" (fills the first Match of the current page, https only) | Alt+Shift+L, on macOS Control+Shift+L |
+| "Fill the username into the focused field" | none; assign one yourself |
+| "Fill the password into the focused field" | none; assign one yourself |
+| "Fill the one-time code into the focused field" | none; assign one yourself |
+| "Generate a password into the focused field" | none; assign one yourself |
+
+The last four do the same as the right-click menu entries (see
+[Right-click menu and address bar](#right-click-menu-and-address-bar)).
 
 Change or assign them in Chrome at `chrome://extensions/shortcuts`, in
 Firefox under `about:addons` → gear menu → **Manage Extension Shortcuts**.
+
+## Right-click menu and address bar
+
+Right-click into a field of a web page to get the **PassReach** entries:
+
+- **Fill login**: fills username and password of the page's first Match,
+  like Alt+Shift+L.
+- **Fill username**, **Fill password**, **Fill one-time code**: puts only
+  that value of the page's first Match into the field you right-clicked.
+  A password goes only into a password field, never into a field that
+  shows its text; read-only and disabled fields stay untouched.
+- **Generate password into field**: makes a new password (20 characters,
+  letters, digits and symbols) and puts it into the password field you
+  right-clicked and into an empty "repeat password" field of the same
+  form. It is not saved yet: when you send the form, the save offer
+  (toolbar badge **+**) keeps it in your vault.
+
+The same rules as for the fill shortcut apply: https pages only, the vault
+must be unlocked, and only a Match is used. Related and Unrelated items,
+and anything in a frame of the page, need the popup. When the vault is
+locked or the page has no Match, PassReach writes nothing and opens the
+popup where the browser allows it, so you can unlock or choose.
+
+In the **address bar**, type `pr`, a space and a few letters of an item's
+name or site: up to five matching items are listed (only while the vault
+is unlocked; names and sites only, never a secret). Choose one to open it
+in the vault view; Enter without a choice opens the item list.
 
 ## The vault view
 
