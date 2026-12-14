@@ -33,7 +33,6 @@ import type {
   Revision,
   RevokeOutcome,
   RotationProgress,
-  Template,
   SecretHandle,
   Settings,
   Status,

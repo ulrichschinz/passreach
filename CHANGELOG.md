@@ -20,6 +20,28 @@ open points are in [docs/STATUS.md](docs/STATUS.md) ("H round 2026-12-14").
 
 ### Added
 
+Product push 2026-12-14 night (details and open points in docs/STATUS.md):
+
+- Autofill matching with the Public Suffix List, all match modes and
+  equivalent domains; `passreach match <url>`; filling in shadow roots and
+  same-origin frames, a confirmation for cross-origin frames, multi-step
+  logins and a default fill shortcut.
+- Vault page: Passkeys and Archive views, tags and folders, all 11 item types
+  for new items, bulk actions, empty trash, duplicate, previous passwords.
+- Search with typo tolerance, ranking and `#tag`, `type:` and `is:` filters.
+- Encrypted file attachments (CLI `attach`, extension), stored by passreachd.
+- Typed Bitwarden import of cards and identities; `add --type --field`.
+- Passkey core: ES256/Ed25519 authenticator and real-client passkey calls.
+- Recovery code, recovery on a new or locked device, master password change
+  and emergency kit in CLI and extension.
+- Live sync over the event stream (extension, `sync --watch`); server graceful
+  shutdown, request log, expired-entry cleanup and security headers.
+- Setup wizard: emergency kit print/save, strength meter, passphrase
+  suggestion, save-mode step; language setting; Firefox sidebar command.
+- CLI: restore, archive, favourites, duplicate, tags, history, health, run,
+  conflicts, doctor, security log, settings, config, `--json`, exit codes,
+  completions and man page, Bitwarden export, `pick`, shell line editing.
+
 Feature hour 2026-12-14 evening (details and open points in docs/STATUS.md):
 
 - Offline work: changes go to a persistent outbox before a write returns and
