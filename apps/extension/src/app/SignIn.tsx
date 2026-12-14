@@ -13,7 +13,7 @@ import type { Status } from "../shared/core";
 import { webext } from "../shared/webext";
 import { Button, InputField } from "../ui";
 import { l10n } from "./boot";
-import { failureText } from "./state";
+import { failureKind, failureText } from "./state";
 import { useAppText } from "./texts";
 
 /** The origin pattern of a server address for permissions.request, or undefined. */
@@ -66,6 +66,8 @@ export function SignIn({ demo, onDone }: { demo: boolean; onDone: (status: Statu
       })
       .catch((e: unknown) => {
         if (e instanceof RequestFailed && e.failure.code === "invalid") setError(t("signin-server-invalid"));
+        // The sprint real client needs the whole kit link (account id, server id, Genesis hash).
+        else if (failureKind(e) === "invalidInput" && !kitLink) setError(t("signin-need-kit"));
         else setError(failureText(l10n, e));
       })
       .finally(() => {

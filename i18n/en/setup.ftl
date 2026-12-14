@@ -121,3 +121,4 @@ signin-done = Signed in. Your vault is unlocked.
 signin-permission = { -brand-name } needs your permission to reach this server.
 settings-server-save = Save
 settings-server-saved = Server address saved.
+signin-need-kit = This server needs the full kit link from your emergency kit (it starts with passreach:kit?).

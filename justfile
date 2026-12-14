@@ -320,6 +320,12 @@ ext-install:
 ext-build: ext-install
     cd {{ ext }} && npm run build
 
+# Build the extension on the REAL client (E-01 sprint): `pkg` is a directory
+# with the wasm-bindgen output of pr-wasm built with `--features real,dev-inproc-kdf`
+# (branch sprint-core). Example: just ext-build-real target/wasm-pkg-real
+ext-build-real pkg: ext-install
+    cd {{ ext }} && PR_CLIENT=real PR_WASM_PKG={{ pkg }} npm run build
+
 # Install the pinned web-ext (Mozilla's runner and add-on linter) from its lockfile.
 webext-install:
     cd tools/web-ext && npm ci --ignore-scripts --no-audit --no-fund

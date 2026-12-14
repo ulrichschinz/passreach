@@ -233,6 +233,7 @@ export const APP_IDS = [
   "signin-secret-note",
   "signin-submit",
   "signin-done",
+  "signin-need-kit",
   "signin-permission",
   "settings-server-save",
   "settings-server-saved",

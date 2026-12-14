@@ -121,3 +121,4 @@ signin-done = Angemeldet. Dein Tresor ist entsperrt.
 signin-permission = { -brand-name } braucht deine Erlaubnis, diesen Server zu erreichen.
 settings-server-save = Speichern
 settings-server-saved = Server-Adresse gespeichert.
+signin-need-kit = Dieser Server braucht den ganzen Kit-Link aus deinem Notfallkit (beginnt mit passreach:kit?).
