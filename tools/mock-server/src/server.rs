@@ -95,6 +95,9 @@ pub struct Config {
     pub initial_snapshot: Option<Vec<u8>>,
     /// Check after every save that the snapshot round-trips (tests).
     pub persist_selfcheck: bool,
+    /// A real CSPRNG for tokens and nonces (passreachd); used when
+    /// `rng_seed` is `None`.
+    pub rng_external: Option<crate::util::ExternalRng>,
     /// Real client-signature verification (passreachd).
     pub client_verifier: Option<Arc<dyn crate::domain::ClientVerifier>>,
     /// Address to listen on; port 0 picks a free port.
@@ -131,6 +134,7 @@ impl Default for Config {
             initial_snapshot: None,
             persist_selfcheck: false,
             client_verifier: None,
+            rng_external: None,
             listen: SocketAddr::from(([127, 0, 0, 1], 0)),
             identity_seed: b"pr-mock-server".to_vec(),
             rng_seed: None,
@@ -314,7 +318,10 @@ impl MockServer {
         let addr = listener.local_addr()?;
         let rng = match &config.rng_seed {
             Some(s) => Rng::from_seed(s),
-            None => Rng::from_entropy(),
+            None => match &config.rng_external {
+                Some(x) => Rng::external(x.clone()),
+                None => Rng::from_entropy(),
+            },
         };
         let settings = Settings {
             limits: config.limits.clone(),
@@ -2236,7 +2243,10 @@ fn reset(app: &Shared) {
     };
     let rng = match &app.config.rng_seed {
         Some(s) => Rng::from_seed(s),
-        None => Rng::from_entropy(),
+        None => match &app.config.rng_external {
+            Some(x) => Rng::external(x.clone()),
+            None => Rng::from_entropy(),
+        },
     };
     let mut fresh = Domain::new(settings, rng);
     if let Some(v) = &app.config.client_verifier {

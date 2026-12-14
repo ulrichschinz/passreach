@@ -175,8 +175,15 @@ fn run(args: Args) -> Result<(), String> {
                 server_id: signer.server_id,
             }))
         };
-    let mut rng_seed = vec![0u8; 64];
-    pr_crypto::random_bytes(&mut rng_seed).map_err(|e| format!("random: {e:?}"))?;
+    // Fail early if the OS generator does not work.
+    pr_crypto::random_bytes(&mut [0u8; 32]).map_err(|e| format!("random: {e:?}"))?;
+    let rng = pr_mock_server::util::ExternalRng(Arc::new(|out: &mut [u8]| {
+        if pr_crypto::random_bytes(out).is_err() {
+            // No randomness: never hand out predictable tokens.
+            eprintln!("passreachd: the OS random generator failed; stopping");
+            std::process::abort();
+        }
+    }));
     let mut config = Config {
         listen: args.listen,
         signer: Some(Arc::new(signer)),
@@ -188,7 +195,8 @@ fn run(args: Args) -> Result<(), String> {
         admin: args.test_control,
         persist_selfcheck: args.test_control,
         client_verifier,
-        rng_seed: Some(rng_seed),
+        rng_seed: None,
+        rng_external: Some(rng),
         initial_snapshot: db.load_snapshot()?,
         ..Config::default()
     };
