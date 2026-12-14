@@ -10,5 +10,19 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[features]
+# The shared test suite (`pr_store::suite`, ADR 0644). Test tooling only:
+# the native tests use it, later the browser harness.
+suite = []
+
 [lints]
 workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+# The shared suite natively (ADR 0644).
+[[test]]
+name = "suite"
+path = "tests/suite.rs"
+required-features = ["suite"]

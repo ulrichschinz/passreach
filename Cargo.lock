@@ -1426,6 +1426,9 @@ dependencies = [
 [[package]]
 name = "pr-store"
 version = "0.0.0"
+dependencies = [
+ "proptest",
+]
 
 [[package]]
 name = "pr-sync"
