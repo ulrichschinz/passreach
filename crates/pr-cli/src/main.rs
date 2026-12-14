@@ -44,6 +44,7 @@ Items
   ls [--favorites|--archive|--trash|--codes] [--tag T]
   search <terms…>                 full-text search (#tag, prefixes)
   get <item> [--show]             show fields; secrets only with --show
+  totp <item>                     show the current one-time code and seconds left
   copy <item> [--field LABEL]     copy the password (or a field); cleared after 30 s
   add <name> [--url U]… [--username U] [--generate [generator options]]
              [--tag T]… [--notes N] [--favorite]
@@ -112,6 +113,7 @@ fn dispatch(ctx: &mut Ctx<'_>, args: &Args) -> R<bool> {
         "search" | "find" => cmd::search(ctx, args)?,
         "get" | "show" => cmd::get(ctx, args)?,
         "copy" | "cp" => cmd::copy(ctx, args)?,
+        "totp" | "code" => cmd::totp(ctx, args)?,
         "add" => cmd::add(ctx, args)?,
         "import" => cmd::import(ctx, args)?,
         "edit" => cmd::edit(ctx, args)?,

@@ -1357,6 +1357,7 @@ dependencies = [
  "pr-sigil",
  "pr-store",
  "pr-sync",
+ "pr-totp",
  "pr-vault",
  "serde",
  "tokio",

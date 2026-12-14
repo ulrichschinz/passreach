@@ -485,6 +485,24 @@ pub fn search(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
 }
 
 /// `get <item> [--show]`
+/// `passreach totp <item>`: the current one-time code with the seconds it
+/// stays valid.
+pub fn totp(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
+    args.allow(&[], &[])?;
+    let query = args.rest().ok_or("usage: passreach totp <item>")?;
+    ensure_unlocked(ctx)?;
+    let id = resolve(ctx, &query, ListView::All)?;
+    let code = totp_code(ctx, &id)?;
+    say!(
+        ctx,
+        "{}  ({} s left of {} s)",
+        code.code.expose(),
+        code.remaining,
+        code.period
+    );
+    Ok(())
+}
+
 pub fn get(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     args.allow(&["show"], &[])?;
     let query = args.rest().ok_or("usage: passreach get <item> [--show]")?;
@@ -507,7 +525,14 @@ pub fn get(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
         let value = match &f.value {
             FieldValue::Plain { value } => value.clone(),
             FieldValue::Hidden { handle } => {
-                if !show {
+                if f.kind == FieldKind::Totp && !show {
+                    // The current code is short-lived; it shows without
+                    // --show unless the item asks to confirm access first.
+                    match block_on(ctx.client.totp().code(id.clone())) {
+                        Ok(code) => format!("{} ({} s left)", code.code.expose(), code.remaining),
+                        Err(_) => "******** (--show to reveal)".to_owned(),
+                    }
+                } else if !show {
                     "******** (--show to reveal)".to_owned()
                 } else if f.kind == FieldKind::Totp {
                     let code = totp_code(ctx, &id)?;

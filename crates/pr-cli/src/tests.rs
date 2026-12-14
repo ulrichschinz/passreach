@@ -145,3 +145,24 @@ fn generate_usernames() {
     assert!(catch.trim_end().ends_with("@example.org"), "{catch}");
     assert!(run(&fake, "generate --user --email a@b.test --domain c.test").is_err());
 }
+
+#[test]
+fn totp_command_and_get_show_the_code() {
+    let fake = FakeClient::unlocked(FakeClient::DEFAULT_SEED);
+    let all = crate::exec::block_on(fake.vault().list(ListFilter::default())).unwrap();
+    let item = all
+        .iter()
+        .find(|s| s.has_totp)
+        .expect("sample has a TOTP item");
+    let id = item.id.to_string();
+    let out = run(&fake, &format!("totp {id}")).unwrap();
+    assert!(out.contains("s left of 30 s"), "{out}");
+    let code = out.split_whitespace().next().unwrap();
+    assert!(
+        code.len() >= 6 && code.bytes().all(|b| b.is_ascii_digit()),
+        "{out}"
+    );
+    let get = run(&fake, &format!("get {id}")).unwrap();
+    assert!(get.contains("s left)"), "{get}");
+    assert!(run(&fake, "totp").is_err());
+}

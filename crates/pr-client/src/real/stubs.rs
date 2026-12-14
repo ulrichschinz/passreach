@@ -113,10 +113,10 @@ impl Passkeys for RealClient {
 
 impl Totp for RealClient {
     fn code(&self, id: ItemId) -> ApiFuture<'_, TotpCode> {
-        unsup("Totp::code")
+        super::items::totp_code(self, &id)
     }
     fn parse_setup(&self, uri: SecretString) -> ApiFuture<'_, TotpSetup> {
-        unsup("Totp::parse_setup")
+        super::items::totp_setup(uri.expose())
     }
 }
 

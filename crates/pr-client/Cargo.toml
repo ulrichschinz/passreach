@@ -18,7 +18,7 @@ fake = []
 # (pr-wasm, ADR 0575). Native clients never need it.
 wasm = ["dep:serde", "dep:tsify", "dep:wasm-bindgen"]
 # The real client (C-07, sprint cut): pr-account, pr-vault and pr-sync.
-real = ["dep:pr-account", "dep:pr-vault", "dep:pr-sync", "dep:pr-crypto", "dep:pr-format", "dep:pr-store", "dep:pr-gen"]
+real = ["dep:pr-account", "dep:pr-vault", "dep:pr-sync", "dep:pr-crypto", "dep:pr-format", "dep:pr-store", "dep:pr-gen", "dep:pr-totp"]
 
 [dependencies]
 pr-sigil = { path = "../pr-sigil" }
@@ -34,6 +34,8 @@ pr-format = { path = "../pr-format", optional = true }
 pr-store = { path = "../pr-store", optional = true }
 # Password and passphrase generator (`07` §4.4).
 pr-gen = { path = "../pr-gen", optional = true }
+# TOTP/HOTP/Steam codes and otpauth parsing for the real client.
+pr-totp = { path = "../pr-totp", optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 js-sys = { workspace = true }
