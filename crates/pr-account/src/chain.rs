@@ -254,8 +254,10 @@ impl ChainState {
     /// Verify entries that follow the verified head (`spec/protocol.md`
     /// §5.5, "afterwards only new entries") and return the grown state.
     ///
-    /// Entries at a `seq` this state already holds are accepted only with
-    /// the same hash (else [`ChainRule::Fork`]). The first new entry must
+    /// Entries at a `seq` this state already holds may lead the batch and
+    /// are accepted only with the same hash (else [`ChainRule::Fork`]);
+    /// after the first new entry, `seq` must be consecutive
+    /// ([`ChainRule::PageLinked`]). The first new entry must
     /// link to the verified head ([`ChainRule::Fork`] if it does not,
     /// [`ChainRule::Gap`] if its `seq` jumps).
     ///
@@ -402,6 +404,10 @@ impl ChainState {
         // Whether the previous entry came from `entries` (a broken link is
         // then a broken page) or from the verified state (a fork).
         let mut prev_in_page = !first_links_to_state;
+        // Entries the state already holds may only lead a batch that
+        // continues a verified state (a page that overlaps the remembered
+        // head); after the first new entry `seq` must be consecutive.
+        let mut overlap_allowed = first_links_to_state;
         for se in entries {
             let e = se.entry();
             let next = self.hashes.len() as u64;
@@ -409,12 +415,16 @@ impl ChainState {
                 return Err(ChainError::new(ChainRule::AccountMismatch, e.seq));
             }
             if e.seq < next {
+                if !overlap_allowed {
+                    return Err(ChainError::new(ChainRule::PageLinked, e.seq));
+                }
                 if self.entry_hash(e.seq) != Some(&h(se.hash_input())) {
                     return Err(ChainError::new(ChainRule::Fork, e.seq));
                 }
                 prev_in_page = false;
                 continue;
             }
+            overlap_allowed = false;
             if e.seq > next {
                 return Err(ChainError::new(ChainRule::Gap, e.seq));
             }
