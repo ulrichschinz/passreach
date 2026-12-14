@@ -14,6 +14,7 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { CHROMIUM_BUILD } from "./driver";
 import { send } from "./driver";
@@ -113,6 +114,9 @@ test("create and get on a demo page through the PassReach dialog", async ({ driv
   const dlgAgain = await dialog(page);
   await expect(dlgAgain.locator("input[name=target]")).toHaveCount(2);
   await expect(dlgAgain.locator("input[name=target]").nth(1)).toBeChecked();
+  // The dialog meets the same accessibility bar as the other views (axe.spec.ts).
+  const axe = await new AxeBuilder({ page: dlgAgain }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(" | ")}`)).toEqual([]);
   await press(dlgAgain, ".pr-button--filled");
   expect((await again)["type"]).toBe("public-key");
 
