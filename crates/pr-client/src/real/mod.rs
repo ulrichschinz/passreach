@@ -31,6 +31,7 @@
 //! - The password is used as given; NFKC normalisation (`spec/protocol.md`
 //!   §4.1) is left to the caller for now.
 
+mod extras;
 mod items;
 mod persist;
 mod stubs;
@@ -302,6 +303,7 @@ pub struct RealClient {
     http: Arc<dyn Http>,
     inner: Mutex<Inner>,
     storage: Option<persist::Storage>,
+    settings: Mutex<Settings>,
 }
 
 impl core::fmt::Debug for RealClient {
@@ -331,6 +333,7 @@ impl RealClient {
             http,
             inner: Mutex::new(Inner::default()),
             storage: None,
+            settings: Mutex::new(extras::default_settings()),
         }
     }
 
@@ -348,6 +351,7 @@ impl RealClient {
             http,
             inner: Mutex::new(Inner::default()),
             storage: Some(persist::Storage { store, platform }),
+            settings: Mutex::new(extras::default_settings()),
         }
     }
 

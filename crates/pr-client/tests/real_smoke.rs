@@ -126,6 +126,26 @@ async fn two_devices_sync() {
         .unwrap();
     assert!(trash_b.is_empty());
 
+    // Small namespaces.
+    let devs = b.devices().list().await.unwrap();
+    assert_eq!(devs.len(), 2);
+    assert_eq!(devs.iter().filter(|d| d.this_device).count(), 1);
+    assert!(!a.templates().list().await.unwrap().is_empty());
+    let pw = a
+        .generator()
+        .password(pr_client::PasswordOptions {
+            length: 20,
+            uppercase: true,
+            lowercase: true,
+            digits: true,
+            symbols: false,
+            easy_to_type: true,
+        })
+        .await
+        .unwrap();
+    assert_eq!(pw.len(), 20);
+    assert!(!a.account().unlock_methods().await.unwrap().pin);
+
     // Lock and unlock (wrong password first).
     a.lock().await.unwrap();
     assert!(!a.status().is_unlocked());

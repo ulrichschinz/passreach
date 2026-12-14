@@ -13,7 +13,7 @@ use crate::api::*;
 
 impl Account for RealClient {
     fn unlock_methods(&self) -> ApiFuture<'_, UnlockMethods> {
-        unsup("Account::unlock_methods")
+        super::extras::unlock_methods(self)
     }
     fn set_pin(&self, pin: SecretString, proof: AccessProof) -> ApiFuture<'_, UnlockMethods> {
         unsup("Account::set_pin")
@@ -40,13 +40,13 @@ impl Account for RealClient {
         unsup("Account::remove_recovery_code")
     }
     fn has_recovery_code(&self) -> ApiFuture<'_, bool> {
-        unsup("Account::has_recovery_code")
+        super::extras::ready(Ok(false))
     }
     fn rotate_keys(&self, proof: AccessProof) -> ApiFuture<'_, RotationProgress> {
         unsup("Account::rotate_keys")
     }
     fn rotation_state(&self) -> ApiFuture<'_, Option<RotationProgress>> {
-        unsup("Account::rotation_state")
+        super::extras::ready(Ok(None))
     }
     fn emergency_kit(&self, proof: AccessProof) -> ApiFuture<'_, EmergencyKit> {
         unsup("Account::emergency_kit")
@@ -55,7 +55,7 @@ impl Account for RealClient {
         unsup("Account::confirm_rotation_kit")
     }
     fn security_log(&self) -> ApiFuture<'_, Vec<SecurityEvent>> {
-        unsup("Account::security_log")
+        super::extras::ready(Ok(Vec::new()))
     }
 }
 
@@ -115,7 +115,7 @@ impl Totp for RealClient {
 
 impl Devices for RealClient {
     fn list(&self) -> ApiFuture<'_, Vec<Device>> {
-        unsup("Devices::list")
+        super::extras::devices(self)
     }
     fn start_pairing(&self) -> ApiFuture<'_, PairingOffer> {
         unsup("Devices::start_pairing")
@@ -163,7 +163,7 @@ impl Transfer for RealClient {
 
 impl Generator for RealClient {
     fn password(&self, options: PasswordOptions) -> ApiFuture<'_, SecretString> {
-        unsup("Generator::password")
+        super::extras::ready(super::extras::password(&options))
     }
     fn passphrase(&self, options: PassphraseOptions) -> ApiFuture<'_, SecretString> {
         unsup("Generator::passphrase")
@@ -199,15 +199,15 @@ impl Conflicts for RealClient {
 
 impl Templates for RealClient {
     fn list(&self) -> ApiFuture<'_, Vec<Template>> {
-        unsup("Templates::list")
+        super::extras::ready(Ok(super::extras::templates()))
     }
 }
 
 impl SettingsApi for RealClient {
     fn get(&self) -> ApiFuture<'_, Settings> {
-        unsup("SettingsApi::get")
+        super::extras::ready(Ok(self.settings_get()))
     }
     fn set(&self, settings: Settings) -> ApiFuture<'_, Settings> {
-        unsup("SettingsApi::set")
+        super::extras::ready(Ok(self.settings_set(settings)))
     }
 }
