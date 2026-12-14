@@ -408,6 +408,7 @@ export function createHandlers(ctx: Context): Handlers {
       return null;
     },
     "recovery.status": async () => c().hasRecoveryCode(),
+    "account.securityLog": async () => c().securityLog(),
     // A locked device keeps its id (ADR 0125); a new device joins with the kit link.
     "recovery.login": async ({ code, newPassword, kit }) => {
       const browser = ctx.browser;

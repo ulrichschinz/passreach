@@ -39,6 +39,7 @@ export type {
   RevokeOutcome,
   RotationProgress,
   SecretHandle,
+  SecurityEvent,
   Settings,
   SigilKind,
   SigilRef,

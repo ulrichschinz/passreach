@@ -74,7 +74,8 @@ Account
   change-password                 change the master password
   recovery-code [status|create|remove]
                                   second way in if the master password is lost
-  security-log                    device and account events
+  log [--limit N]                 security log: devices added/revoked, password,
+                                  recovery code, key rotation, kit shown (alias security-log)
   doctor [<server-url>]           check the connection to the server step by step
 
 
@@ -155,7 +156,7 @@ Scripting
   --json                          JSON output for ls, search, get, totp, status,
                                   devices, tags, history, duplicate, health,
                                   attach ls, conflicts,
-                                  security-log, recovery-code, doctor, settings, config
+                                  log, recovery-code, doctor, settings, config
                                   (get --json shows hidden values only with --show)
   Exit codes: 0 ok, 1 error, 2 wrong usage, 3 locked / no account / wrong
   password, 4 no or ambiguous match, 5 cancelled
@@ -990,7 +991,7 @@ Konto, Server, Fingerabdruck, Genesis-Hash und den Account Secret Key. Mit
 | `recovery-code [status]` | Sagt, ob ein Recovery-Code gesetzt ist (`--json`: `{"recovery_code": true}`). |
 | `recovery-code create` | Legt nach dem Master-Passwort einen Recovery-Code an und zeigt ihn **einmal**. Schreibe ihn auf und bewahre ihn getrennt vom Notfall-Kit auf. |
 | `recovery-code remove` | Entfernt nach dem Master-Passwort den Recovery-Code. |
-| `security-log` | Ereignisse von Geräten und Konto (Gerät hinzugefügt, widerrufen und andere) mit Zeit und Gerät; `--json`. |
+| `log` (auch `security-log`) | Das Sicherheitsprotokoll, neueste zuerst: Geräte hinzugefügt und widerrufen, Master-Passwort geändert, Wiederherstellungs-Code erstellt, benutzt oder entfernt, Schlüssel erneuert (diese stammen aus der geprüften Kontokette, jedes Gerät zeigt dasselbe) und auf diesem Gerät: Notfallkit angezeigt, geheime Werte angezeigt, Anhänge geöffnet. Jede Zeile zeigt Zeit (UTC), Ereignis und Gerät mit Namen; `--limit N` zeigt die neuesten N, `--json` liefert `kind`, `label`, `time`, `device_id`, `device_name`, `item_id`. |
 | `conflicts` | Einträge, die auf zwei Geräten geändert wurden, mit Feld, anderem Gerät und Zeit; `--json`. |
 | `conflicts resolve <item> --keep\|--use-other` | Löst alle Konflikte des Eintrags: `--keep` behält die Werte dieses Geräts, `--use-other` übernimmt die anderen (ein ersetztes Passwort kommt in den Passwortverlauf). |
 | `doctor [<server-url>]` | Prüft die Verbindung zu einem Server Schritt für Schritt (Name, Verbindung, TLS, Antwort von PassReach) und zeigt das Ergebnis jedes Schritts. Ohne URL nimmt er den Server des Kontos, sonst `config server`. `--json`. |
@@ -1039,7 +1040,7 @@ Ungültige Werte werden abgelehnt, dann wird nichts geschrieben.
 
 Die lesenden Befehle nehmen `--json` an und geben ein JSON-Dokument auf der
 Standardausgabe aus: `ls`, `search`, `get`, `totp`, `status`, `devices`,
-`tags`, `history`, `duplicate`, `health`, `attach ls`, `conflicts`, `security-log`, `recovery-code`, `doctor`, `settings` und `config`. Listen sind Arrays von Objekten
+`tags`, `history`, `duplicate`, `health`, `attach ls`, `conflicts`, `log`, `recovery-code`, `doctor`, `settings` und `config`. Listen sind Arrays von Objekten
 mit `id`, `name`, `type`, `subtitle`, `host`, `tags`, `favorite`,
 `has_totp`, `pending` und `conflict`.
 

@@ -34,6 +34,7 @@ import type {
   RevokeOutcome,
   RotationProgress,
   SecretHandle,
+  SecurityEvent,
   Settings,
   Status,
   SyncReport,
@@ -271,6 +272,8 @@ export interface Api {
   "recovery.create": [{ password: string }, string];
   "recovery.remove": [{ password: string }, null];
   "recovery.status": [Empty, boolean];
+  /** The security log, newest first (E-04). */
+  "account.securityLog": [Empty, SecurityEvent[]];
   /** Forgotten master password (R-01): `kit` null on a locked device, else the kit link of a new device. */
   "recovery.login": [{ code: string; newPassword: string; kit: string | null }, Status];
   "transfer.import": [{ kind: "bitwarden" | "csv"; text: string; password: string }, ImportOutcome];
@@ -542,6 +545,7 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
   "recovery.create": { parse: password, from: ["vault"] },
   "recovery.remove": { parse: password, from: ["vault"] },
   "recovery.status": { parse: none, from: ["vault"] },
+  "account.securityLog": { parse: none, from: ["vault"] },
   "recovery.login": {
     parse: fields(["code", "newPassword", "kit"], (r) => {
       const code = text(r["code"], 256);
