@@ -55,3 +55,15 @@ test("a system lock locks at once while unlocked, and never otherwise", async ()
   expect(calls.locks).toBe(1);
   await hold.follow("noAccount");
 });
+
+test("the lock callback says why: idle timeout or system lock", async () => {
+  const api = { runtime: { getPlatformInfo: () => Promise.resolve({}) } } as unknown as WebExt;
+  const why: string[] = [];
+  const hold = new KeyHold(api, (by) => { why.push(by); return Promise.resolve(); }, () => Promise.resolve(0.05), 10);
+  await hold.follow("unlocked");
+  await wait(150);
+  await hold.follow("unlocked");
+  await hold.systemLocked();
+  expect(why).toEqual(["idle", "system"]);
+  await hold.follow("noAccount");
+});

@@ -85,6 +85,9 @@ vault is locked.", the **Master password** field and **Unlock**.
   means a wrong password.
 - "Enter your master password first." appears for an empty field.
 - "Caps Lock is on." warns you before you type.
+- "Locked after a while without activity." or "Locked together with your
+  screen." says why the vault locked on its own (idle timeout, or the
+  operating system locked the screen).
 
 Unlocking fetches the vault from the server, so the server must be running.
 
