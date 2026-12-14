@@ -347,6 +347,7 @@ when the browser restarts; only the theme, the language and the server address a
 | **Equivalent domains** | groups of domains | Shown, not yet used by the alpha's fill rules. |
 | **Theme** | Like the system, Night, Paper | Kept across restarts. |
 | **Language** | Like the browser, Deutsch, English | Kept across restarts; the page reloads to show the new language. Open popups pick it up the next time they open. |
+| **Account ID**, **This device's ID** | shown, with copy | Useful for support and for the CLI (`passreach status` shows the same IDs). |
 | **Server addresses** | the server's address, with **Save** | Saves the address the sign-in form starts with. |
 | **Server fingerprint** | shown | The fingerprint pinned for this account. |
 | **Data** | Import and export | **Import**: pick Bitwarden (JSON, also password-protected) or CSV (Bitwarden, Chrome/Edge, Firefox), choose the file, give the file's export password if it has one, then **Import**. The report shows how many items were created and lists what was not taken over or was changed (titles and type names only, never a secret). A wrong password or a changed file creates nothing. **Export encrypted**: enter an export password twice (at least 8 characters); the extension saves a `passreach-export-<date>.prx` file, readable with `passreach import --passreach <file>`. Export needs the alpha build (`just ext-build-alpha`); the plain build answers "not available". KeePass XML and the generic CSV column mapping are CLI only for now. |

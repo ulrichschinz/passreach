@@ -12,7 +12,7 @@ import { webext } from "../shared/webext";
 import type { ExtMode } from "../shared/protocol";
 import type { Settings, Status } from "../shared/core";
 import type { DemoScenario, ImportOutcome } from "../shared/protocol";
-import { Button, InputField } from "../ui";
+import { Button, Field, InputField } from "../ui";
 import { l10n, languageChoice, setLanguageChoice, setThemeChoice, themeChoice, type LanguageChoice, type ThemeChoice } from "../app/boot";
 import { failureText } from "../app/state";
 import { useAppText, type AppTextId } from "../app/texts";
@@ -107,6 +107,12 @@ export function SettingsPage({ status, demo, say }: Props) {
     }
   };
 
+  // Account and device IDs are not secret: a plain clipboard copy is enough.
+  const copyId = (v: string) => {
+    void navigator.clipboard.writeText(v).catch(() => {
+      say(t("common-error"));
+    });
+  };
   const sections: { title: AppTextId; body: VNode<{ label: string; words: readonly string[] }>[] }[] = [
     {
       title: "settings-security",
@@ -231,6 +237,20 @@ export function SettingsPage({ status, demo, say }: Props) {
           />
         </Setting>,
       ],
+    },
+    {
+      title: "settings-account",
+      body:
+        status.account === undefined
+          ? []
+          : [
+              <Setting key="account-id" label={t("settings-account-id")} words={[t("settings-account"), status.account.accountId]} query={query}>
+                <Field label={t("settings-account-id")} value={status.account.accountId} mono onCopy={copyId} />
+              </Setting>,
+              <Setting key="device-id" label={t("settings-device-id")} words={[t("settings-account"), status.account.deviceId]} query={query}>
+                <Field label={t("settings-device-id")} value={status.account.deviceId} mono onCopy={copyId} />
+              </Setting>,
+            ],
     },
     {
       title: "settings-server",
