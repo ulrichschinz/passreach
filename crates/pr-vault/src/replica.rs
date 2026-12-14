@@ -461,8 +461,8 @@ impl Replica {
                 writer.insert(op.item_id, (c.author_device_id, c.time));
             }
             for p in &c.purged {
-                self.purge_local(p, c, &mut report);
-                writer.remove(p);
+                let in_page = writer.remove(p).map(|(_, time)| time);
+                self.purge_local(p, c, in_page, &mut report);
             }
         }
         for r in outcome.records {
@@ -486,14 +486,29 @@ impl Replica {
     }
 
     /// An item was purged by a commit.
-    fn purge_local(&mut self, item_id: &Id16, commit: &CommitInfo, report: &mut PullReport) {
-        if let Some(item) = self.items.remove(item_id) {
-            let tombstone = matches!(item.status, ItemStatus::Open(RecordContent::Tombstone));
-            if !tombstone || commit.time < item.since.saturating_add(PURGE_AFTER_SECS) {
-                report
-                    .early_purges
-                    .push((*item_id, commit.author_device_id));
-            }
+    fn purge_local(
+        &mut self,
+        item_id: &Id16,
+        commit: &CommitInfo,
+        in_page: Option<u64>,
+        report: &mut PullReport,
+    ) {
+        let item = self.items.remove(item_id);
+        // Written earlier in the same page: its record is not delivered, so
+        // only the time can be checked; otherwise the local record tells
+        // whether it is a tombstone and since when.
+        let (tombstone, since) = match (in_page, &item) {
+            (Some(time), _) => (true, time),
+            (None, Some(i)) => (
+                matches!(i.status, ItemStatus::Open(RecordContent::Tombstone)),
+                i.since,
+            ),
+            (None, None) => return,
+        };
+        if !tombstone || commit.time < since.saturating_add(PURGE_AFTER_SECS) {
+            report
+                .early_purges
+                .push((*item_id, commit.author_device_id));
         }
     }
 
