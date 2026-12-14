@@ -1126,6 +1126,107 @@ impl Replica {
         Ok(())
     }
 
+    /// Every commit the outbox needs, chained on the current head (each
+    /// built on the state the previous one leaves), signed and sealed: what
+    /// a client writes to its persistent outbox (ADR 0680) before it
+    /// reports a change as saved. Empty if there is nothing to commit.
+    ///
+    /// # Errors
+    /// As [`Replica::prepare_commit`]; [`ReplicaError::Stale`] cannot occur
+    /// (each commit continues the previous one).
+    pub fn prepare_all(
+        &self,
+        author: &Author<'_>,
+        keys: &Keyring,
+        epoch: u32,
+        now: u64,
+    ) -> Result<Vec<BuiltCommit>, ReplicaError> {
+        let mut out = Vec::new();
+        if self.outbox.is_empty() {
+            return Ok(out);
+        }
+        let mut work = self.clone();
+        // Each round removes at least one change or purge; the bound only
+        // guards against a logic error.
+        for _ in 0..=self.outbox.len() + self.items.len() {
+            let Some(built) = work.prepare_commit(author, keys, epoch, now)? else {
+                return Ok(out);
+            };
+            work.commit_accepted(&built, keys)?;
+            out.push(built);
+            if work.outbox.is_empty() {
+                return Ok(out);
+            }
+        }
+        Err(ReplicaError::Merge)
+    }
+
+    /// Take the records of stored prepared commits (from
+    /// [`Replica::prepare_all`], after a restart) back into the outbox as
+    /// local changes. Call it after the verified pages were replayed and
+    /// before the next pull, so the pull merges them three-way.
+    ///
+    /// A record whose base is still the state's revision of its item
+    /// becomes the pending change of that item. A record whose base no
+    /// longer matches (the state moved on before the restart) never
+    /// overwrites: item content is kept as a new item, a deletion is
+    /// dropped. Returns how many changes were taken back.
+    ///
+    /// # Errors
+    /// [`ReplicaError::Unverified`] if a record is of another vault or does
+    /// not open under `keys`: nothing is taken over (fail closed).
+    pub fn restore_pending(
+        &mut self,
+        records: &[Record],
+        keys: &impl VaultKeys,
+    ) -> Result<usize, ReplicaError> {
+        let mut opened = Vec::with_capacity(records.len());
+        for r in records {
+            if r.vault_id != *self.state.vault_id() {
+                return Err(ReplicaError::Unverified);
+            }
+            let content = open_record(keys, r).map_err(|_| ReplicaError::Unverified)?;
+            opened.push((r.item_id, r.base_revision, content));
+        }
+        let mut n = 0;
+        for (id, base_revision, content) in opened {
+            let current = self.state.item(&id).map(|s| s.revision);
+            let tombstone = matches!(content, RecordContent::Tombstone);
+            if base_revision == current {
+                if tombstone && current.is_none() {
+                    continue;
+                }
+                let base = match self.items.get(&id).map(|i| &i.status) {
+                    Some(ItemStatus::Open(c @ RecordContent::Item(_))) => Some(c.clone()),
+                    _ => None,
+                };
+                self.outbox.insert(
+                    id,
+                    Pending {
+                        base_revision: current,
+                        base,
+                        content,
+                        reseal_to: None,
+                    },
+                );
+                n += 1;
+            } else if !tombstone {
+                let new = self.fresh_id()?;
+                self.outbox.insert(
+                    new,
+                    Pending {
+                        base_revision: None,
+                        base: None,
+                        content,
+                        reseal_to: None,
+                    },
+                );
+                n += 1;
+            }
+        }
+        Ok(n)
+    }
+
     /// Create an item from a template and add it (convenience for clients).
     ///
     /// # Errors

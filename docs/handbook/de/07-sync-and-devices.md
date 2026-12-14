@@ -30,16 +30,23 @@ Die Alpha hält die Repliken **nur im Arbeitsspeicher**:
 - **Die Erweiterung sendet** ausstehende Änderungen, wenn du sperrst oder
   `> sync` im Popup ausführst, und holt beim Entsperren und bei `> sync`. Im
   Hintergrund synchronisiert sie nicht.
-- Was beim Ende eines Prozesses oder des Browsers noch nicht gesendet ist,
-  geht verloren.
+- Eine Änderung liegt auf dem Gerät (signiert und verschlüsselt, so wie sie
+  gesendet wird), bevor sie als gespeichert gilt. Was beim Ende eines
+  Prozesses noch nicht gesendet ist, geht bei der nächsten Synchronisation
+  hinaus (ADR 0680).
 
 Die CLI behält die abgerufenen Tresordaten auf dem Gerät, verschlüsselt so,
 wie der Server sie schickt (in `client.sqlite3` in ihrem Datenverzeichnis).
 Beim nächsten Entsperren liest sie diese Kopie und holt nur Neues; ist die
 Kopie beschädigt, verwirft sie sie und holt den Tresor neu. Nicht gesendete
-Änderungen werden noch nicht aufbewahrt, und Entsperren braucht weiterhin den
-Server. Ausstehende Änderungen aufzubewahren und den Tresor offline zu öffnen,
-ist geplant (ADR 0680).
+Änderungen liegen in derselben Datei und kommen beim Entsperren zurück; eine
+gespeicherte Änderung, die sich mit dem Tresorschlüssel nicht öffnen lässt,
+lässt das Entsperren scheitern, statt still zu verschwinden. Hat sich der
+Tresor auf dem Server vor dem Neustart so geändert, dass die gespeicherte
+Änderung nicht mehr darauf aufbaut, bleibt sie als neuer Eintrag erhalten und
+überschreibt die neuere Fassung nie. Laden und Entsperren klappen auch ohne
+Server (siehe Offline unten). Die Erweiterung nutzt denselben Code über ihre
+Browser-Datenbank.
 
 ## Ein zweites Gerät hinzufügen
 
@@ -129,17 +136,21 @@ Der Entwurf lässt dich offline weiterarbeiten: deinen Tresor lesen, Einträge
 ändern und die Änderungen senden lassen, sobald der Server wieder erreichbar
 ist („offline — Änderungen werden nachgereicht“).
 
-In der Alpha klappt das nur teilweise:
+Seit der F-Runde klappt das in CLI und Erweiterung (ADR 0680, Schritt 4):
 
-- **CLI**: Ohne Server scheitert jeder Befehl, auch `status`, mit
-  `error: cannot load the stored account (is the server running?): Offline`.
-- **Erweiterung**: Solange sie entsperrt bleibt, hält die Erweiterung ihre
-  Einträge im Arbeitsspeicher, und Änderungen warten als „ausstehend“. Beim
-  Sperren verwirft sie die entschlüsselten Einträge (vorher versucht sie,
-  ausstehende Änderungen zu senden), und erneutes Entsperren braucht den
-  Server. Ausstehende Änderungen, die nicht gesendet werden konnten, gehen
-  verloren, wenn du ohne Server sperrst oder wenn der Browser schließt. Dieser
-  Offline-Fall wurde im Alpha-Lauf nicht eigens getestet.
+- Ist der Server nicht erreichbar, lädt der Client das Konto aus der
+  gespeicherten Kette (erneut geprüft ab dem Genesis-Hash aus deinem Kit;
+  eine beschädigte Kopie wird abgelehnt), zeigt es **gesperrt** und
+  **offline** und entsperrt mit dem Master-Passwort aus den gespeicherten
+  Commit-Seiten und ungesendeten Änderungen. Einträge sind lesbar und
+  änderbar; Änderungen gehen in den gespeicherten Postausgang und werden
+  bei der nächsten Synchronisation mit erreichbarem Server gesendet.
+- `status` (CLI) zeigt `Connection: Offline`; `sync` scheitert mit
+  `Offline` und ändert nichts.
+- Die gespeicherte Kette wird beim Anlegen des Kontos und bei jedem Laden
+  oder Entsperren mit erreichbarem Server erneuert. Hat ein anderes Gerät
+  die Kontokette seitdem geändert, kann das Offline-Laden sie ablehnen
+  (Rollback-Prüfung); dann einmal mit dem Server verbinden.
 
 ## Mehrere Server
 

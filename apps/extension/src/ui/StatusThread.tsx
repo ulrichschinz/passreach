@@ -10,7 +10,8 @@ import { Slip, type Notice } from "./Toast";
 export type SyncState =
   | { kind: "connected" }
   | { kind: "pending"; count: number }
-  | { kind: "offline" }
+  | { kind: "offline"; count?: number }
+  | { kind: "conflicts"; count: number }
   | { kind: "untrusted" }
   | { kind: "locked" }
   | { kind: "noAccount" };
@@ -118,7 +119,11 @@ export function StatusThread({ state, onOpen, onHelp, hints, notice = null, bann
       : state.kind === "pending"
         ? t("status-pending", { count: state.count })
         : state.kind === "offline"
-          ? t("status-offline")
+          ? state.count !== undefined && state.count > 0
+            ? t("status-offline-pending", { count: state.count })
+            : t("status-offline")
+          : state.kind === "conflicts"
+            ? t("status-conflicts", { count: state.count })
           : state.kind === "locked"
             ? t("status-locked")
             : state.kind === "noAccount"

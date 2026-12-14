@@ -14,10 +14,11 @@ WebAssembly, in the extension's background.
 - **The extension keeps the account only in memory.** After a browser
   restart, a reload of the extension, or a crash of its background, it has
   no account any more and you must sign in again with the kit link.
-- **Changes are not kept on the device.** Items you create or edit in the
-  extension stay in its memory until they are synced (see
-  [saving changes](#saving-changes)). Unsynced changes are lost when the
-  browser closes.
+- **Unsynced changes are stored in the browser.** Items you create or edit
+  are written (signed and encrypted) to the extension's browser database
+  before they count as saved, and are sent at the next sync after an unlock
+  (see [saving changes](#saving-changes); ADR 0680). The extension shares
+  this code with the CLI; a browser test for it is still open.
 - **It does not fetch changes by itself.** Changes made on another device
   appear after a sync (the popup command `> sync`) or the next unlock.
 - **The clipboard is not cleared** after you copy a value from the popup.
@@ -280,7 +281,9 @@ The status line at the bottom of the popup and the vault view:
 |---|---|---|
 | **connected** | the server answers and its identity is the pinned one | nothing |
 | **N pending** | N changes on this device have not reached the server yet | `> sync` or lock before you close the browser |
-| **offline — changes will be sent later** | the server cannot be reached | start the server; in the alpha, pending changes are lost if the browser closes first |
+| **offline — N changes wait for the server** | the server cannot be reached and N changes are stored on this device | start the server; they are sent at the next sync |
+| **N conflicts to check** | an item was changed on two devices at once | open the item and check which version is right |
+| **offline — changes will be sent later** | the server cannot be reached | start the server; pending changes stay stored and are sent at the next sync. A restarted browser shows the account locked and unlocks offline from the stored data |
 | **Server not trusted** / "Server responses are being rejected" | data from the server failed a check; PassReach does not take any of it | see [chapter 9](09-troubleshooting.md#server-trust-states); do not change anything, tell the server's operator |
 | **locked** | the vault is locked | unlock in the popup |
 | `status-no-account` | shown in the popup when no account exists. This raw text is a known display bug of the alpha (a missing translation). | sign in on the setup page |

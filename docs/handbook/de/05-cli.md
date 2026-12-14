@@ -258,17 +258,29 @@ This device:  aca3472e…7be093
 Servers:      http://127.0.0.1:8787
 Fingerprint:  TA5Y6QONHGE7TRLEIXXQJY5MXZXN6JCO43WMFZ4UPNNXZ6MKMP7Q
 Server trust: ok
-Connection:   Online
+Connection:   online, connected to the server
 ```
 
-Ist der Tresor entsperrt (in der Shell), folgen zwei weitere Zeilen:
-`Pending:      0 change(s) not yet synced` und `Conflicts:    0`.
+`Connection` ist `online, connected to the server`, `online, syncing now` oder
+`offline, changes will be sent later`. Ist der Tresor entsperrt (in der
+Shell), sagen drei weitere Zeilen in einfachen Worten, was noch auf den Server
+wartet, wann dieses Gerät zuletzt synchronisiert hat und ob Einträge zu prüfen
+sind:
+
+```
+Pending:      2 changes waiting for the server
+Last sync:    5 minutes ago
+Conflicts:    none
+```
+
+`Last sync` zählt ab der letzten erfolgreichen Synchronisation seit dem Start
+von CLI oder Agent (vorher `not yet on this device (since the last start)`).
 
 | Feld | Werte |
 |---|---|
 | Vault (Tresor) | `no account`, `locked`, `unlocked` |
 | Server trust (Vertrauen in den Server) | `ok`; `server behind (re-uploading)`; `restoring`; `SERVER UNTRUSTED (<reason>)`; `SERVER IDENTITY MISMATCH`; `key grant rejected` |
-| Connection (Verbindung) | `Online`, `Offline`, `Syncing` |
+| Connection (Verbindung) | `online, connected to the server`, `online, syncing now`, `offline, changes will be sent later` |
 
 Was die Vertrauenszustände bedeuten:
 [Kapitel 9](09-troubleshooting.md#vertrauenszustände-des-servers).
@@ -509,9 +521,10 @@ passreach (unlocked)> quit
 - `quit`, `exit` oder Strg-D beenden die Shell; dabei sperrt sie den Tresor.
 - Fehler erscheinen als `error: …`, und die Shell läuft weiter.
 - In der Shell synchronisieren `add`, `edit` und `rm` nicht automatisch;
-  führe `sync` aus (oder `lock`, das ausstehende Änderungen sendet), bevor du
-  sie beendest. Änderungen, die beim Ende der Shell nicht synchronisiert sind,
-  gehen in der Alpha verloren.
+  führe `sync` aus (oder `lock`, das ausstehende Änderungen sendet). Eine
+  Änderung liegt auf dem Gerät (signiert und verschlüsselt), bevor der Befehl
+  Erfolg meldet; was beim Ende der Shell nicht synchronisiert ist, bleibt
+  erhalten und wird bei der nächsten Synchronisation gesendet.
 
 ## Weitere Befehle
 
@@ -529,7 +542,7 @@ passreach (unlocked)> quit
 | Status | Wann |
 |---|---|
 | 0 | Erfolg; auch `help`, `version` und ein normales Ende von `shell` |
-| 1 | jeder Fehler: falsche Argumente, unbekannter Befehl, falsches Passwort, Server nicht erreichbar, Eintrag nicht gefunden, abgebrochene Bestätigung. Die Meldung steht auf der Standardfehlerausgabe als `error: …`. Ebenso, wenn `add`, `edit` oder `rm` lokal geklappt hat, die anschließende Synchronisation aber nicht; dann lautet die Meldung `warning: the change could not be synced yet and is lost when this process ends: …` |
+| 1 | jeder Fehler: falsche Argumente, unbekannter Befehl, falsches Passwort, Server nicht erreichbar, Eintrag nicht gefunden, abgebrochene Bestätigung. Die Meldung steht auf der Standardfehlerausgabe als `error: …`. Hat `add`, `edit` oder `rm` geklappt, die anschließende Synchronisation aber nicht, ist der Status 0, und auf der Standardfehlerausgabe steht der Hinweis `note: the change is saved on this device and goes to the server at the next sync (…)`. |
 
 Fehlermeldungen aus dem Client-Kern enden mit einem festen Code in eckigen
 Klammern, zum Beispiel `error: That does not match. [WrongPassword]` (auf

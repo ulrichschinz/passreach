@@ -397,6 +397,18 @@ fn ready<'a, T: crate::MaybeSend + 'a>(r: ClientResult<T>) -> ApiFuture<'a, T> {
     Box::pin(async move { r })
 }
 
+impl RealClient {
+    /// A local change of the personal vault: reported as done only once the
+    /// outbox is on disk (ADR 0680).
+    fn saved<'a, T: crate::MaybeSend + 'a>(&'a self, r: ClientResult<T>) -> ApiFuture<'a, T> {
+        Box::pin(async move {
+            let v = r?;
+            self.persist_outbox(true).await?;
+            Ok(v)
+        })
+    }
+}
+
 impl crate::Vault for RealClient {
     fn list(&self, filter: ListFilter) -> ApiFuture<'_, Vec<ItemSummary>> {
         ready(self.read_items(|r| {
@@ -498,7 +510,7 @@ impl crate::Vault for RealClient {
             let id = self.write_items(|r| r.create(body).map_err(internal))?;
             self.view_of(&ItemId::from_bytes(id))
         })();
-        ready(r)
+        self.saved(r)
     }
 
     fn update(&self, id: ItemId, _base_revision: u64, draft: ItemDraft) -> ApiFuture<'_, ItemView> {
@@ -512,25 +524,25 @@ impl crate::Vault for RealClient {
             })?;
             self.view_of(&id)
         })();
-        ready(r)
+        self.saved(r)
     }
 
     fn trash(&self, id: ItemId) -> ApiFuture<'_, ()> {
-        ready(self.edit_body(&id, |b| {
+        self.saved(self.edit_body(&id, |b| {
             b.trashed_at = Some(Some(now_secs()));
             Ok(())
         }))
     }
 
     fn restore(&self, id: ItemId) -> ApiFuture<'_, ()> {
-        ready(self.edit_body(&id, |b| {
+        self.saved(self.edit_body(&id, |b| {
             b.trashed_at = None;
             Ok(())
         }))
     }
 
     fn delete_forever(&self, id: ItemId) -> ApiFuture<'_, ()> {
-        ready(self.write_items(|r| {
+        self.saved(self.write_items(|r| {
             let (_, b) = get_body(r, &id)?;
             if b.trashed_at.flatten().is_none() {
                 return Err(ClientError::InvalidState {
@@ -542,7 +554,7 @@ impl crate::Vault for RealClient {
     }
 
     fn empty_trash(&self) -> ApiFuture<'_, u32> {
-        ready(self.write_items(|r| {
+        self.saved(self.write_items(|r| {
             let ids: Vec<[u8; 16]> = r
                 .visible()
                 .filter(|(_, b)| b.trashed_at.flatten().is_some())
@@ -556,14 +568,14 @@ impl crate::Vault for RealClient {
     }
 
     fn set_archived(&self, id: ItemId, archived: bool) -> ApiFuture<'_, ()> {
-        ready(self.edit_body(&id, |b| {
+        self.saved(self.edit_body(&id, |b| {
             b.archived = archived.then_some(true);
             Ok(())
         }))
     }
 
     fn set_favorite(&self, id: ItemId, favorite: bool) -> ApiFuture<'_, ()> {
-        ready(self.edit_body(&id, |b| {
+        self.saved(self.edit_body(&id, |b| {
             b.favorite = favorite.then_some(true);
             Ok(())
         }))
@@ -584,7 +596,7 @@ impl crate::Vault for RealClient {
             })?;
             self.view_of(&ItemId::from_bytes(new_id))
         })();
-        ready(r)
+        self.saved(r)
     }
 
     fn tags(&self) -> ApiFuture<'_, Vec<TagCount>> {

@@ -167,7 +167,7 @@ This device:  aca3472e…7be093
 Servers:      http://127.0.0.1:8787
 Fingerprint:  TA5Y6QONHGE7TRLEIXXQJY5MXZXN6JCO43WMFZ4UPNNXZ6MKMP7Q
 Server trust: ok
-Connection:   Online
+Connection:   online, connected to the server
 ```
 
 Jeder neue CLI-Prozess startet gesperrt; Befehle, die den Tresor brauchen,

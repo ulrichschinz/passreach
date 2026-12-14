@@ -234,17 +234,28 @@ This device:  aca3472e…7be093
 Servers:      http://127.0.0.1:8787
 Fingerprint:  TA5Y6QONHGE7TRLEIXXQJY5MXZXN6JCO43WMFZ4UPNNXZ6MKMP7Q
 Server trust: ok
-Connection:   Online
+Connection:   online, connected to the server
 ```
 
-When the vault is unlocked (in the shell), two more lines follow:
-`Pending:      0 change(s) not yet synced` and `Conflicts:    0`.
+`Connection` is `online, connected to the server`, `online, syncing now` or
+`offline, changes will be sent later`. When the vault is unlocked (in the
+shell), three more lines say in plain words what waits for the server, when
+this device last synced and whether items need checking:
+
+```
+Pending:      2 changes waiting for the server
+Last sync:    5 minutes ago
+Conflicts:    none
+```
+
+`Last sync` counts from the last successful sync since the CLI or agent
+started (`not yet on this device (since the last start)` before the first).
 
 | Field | Values |
 |---|---|
 | Vault | `no account`, `locked`, `unlocked` |
 | Server trust | `ok`; `server behind (re-uploading)`; `restoring`; `SERVER UNTRUSTED (<reason>)`; `SERVER IDENTITY MISMATCH`; `key grant rejected` |
-| Connection | `Online`, `Offline`, `Syncing` |
+| Connection | `online, connected to the server`, `online, syncing now`, `offline, changes will be sent later` |
 
 What the trust states mean: [chapter 9](09-troubleshooting.md#server-trust-states).
 Without an account only `Vault`, `Server trust` and `Connection` are shown.
@@ -472,8 +483,9 @@ passreach (unlocked)> quit
 - `quit`, `exit` or Ctrl-D end the shell; it locks the vault when it ends.
 - Errors are printed as `error: …` and the shell continues.
 - In the shell, `add`, `edit` and `rm` do not sync automatically; run `sync`
-  (or `lock`, which pushes pending changes) before you quit. Changes not
-  synced when the shell ends are lost in the alpha.
+  (or `lock`, which pushes pending changes). A change is stored on the device
+  (signed and encrypted) before the command reports success, so changes not
+  synced when the shell ends are kept and sent at the next sync.
 
 ## Other commands
 
@@ -491,7 +503,7 @@ passreach (unlocked)> quit
 | Status | When |
 |---|---|
 | 0 | success; also `help`, `version` and a normal end of `shell` |
-| 1 | any error: wrong arguments, unknown command, wrong password, server not reachable, item not found, aborted confirmation. The message is printed on standard error as `error: …`. Also when `add`, `edit` or `rm` succeeded locally but the following sync failed; then the message is `warning: the change could not be synced yet and is lost when this process ends: …` |
+| 1 | any error: wrong arguments, unknown command, wrong password, server not reachable, item not found, aborted confirmation. The message is printed on standard error as `error: …`. If `add`, `edit` or `rm` succeeded but the following sync failed, the status is 0 and the note `note: the change is saved on this device and goes to the server at the next sync (…)` is printed on standard error. |
 
 Error messages from the client core end with a stable code in brackets, for
 example `error: That does not match. [WrongPassword]`. The codes are listed in

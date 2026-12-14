@@ -41,6 +41,7 @@ pub(super) struct Saved {
 
 const META_ACCOUNT: &[u8] = b"account";
 const META_DEVICE_KEYS: &[u8] = b"device-keys";
+const META_BOOT: &[u8] = b"boot/";
 const VERSION: u8 = 1;
 
 impl Saved {
@@ -217,20 +218,65 @@ impl Storage {
             .map_err(internal)
     }
 
-    /// Stores one applied commit page of a vault (ADR 0680): the wire bytes
-    /// as received, signed and sealed under the vault key, keyed
-    /// `vault_id ‖ head counter after the page (big-endian)`.
-    pub async fn save_page(&self, vault_id: &Id16, head: u64, page: Vec<u8>) -> ClientResult<()> {
-        let mut key = vault_id.to_vec();
-        key.extend_from_slice(&head.to_be_bytes());
-        self.store
-            .commit(vec![StoreOp::Put {
+    /// Replaces the stored outbox of a vault (ADR 0680) with `commits`
+    /// (prepared, signed and sealed, each encoded as a one-commit page), and
+    /// stores `page` (an applied or accepted page: `head`, bytes) in the
+    /// same transaction, so the outbox never lags behind or runs ahead of
+    /// the commits it is based on.
+    pub async fn save_outbox(
+        &self,
+        vault_id: &Id16,
+        commits: Vec<Vec<u8>>,
+        page: Option<(u64, Vec<u8>)>,
+    ) -> ClientResult<()> {
+        let old = self
+            .store
+            .scan(Table::Outbox, vault_id)
+            .await
+            .map_err(internal)?;
+        let mut ops: Vec<StoreOp> = old
+            .into_iter()
+            .map(|(key, _)| StoreOp::Delete {
+                table: Table::Outbox,
+                key,
+            })
+            .collect();
+        for (i, value) in commits.into_iter().enumerate() {
+            let mut key = vault_id.to_vec();
+            key.extend_from_slice(&(i as u64).to_be_bytes());
+            ops.push(StoreOp::Put {
+                table: Table::Outbox,
+                key,
+                value,
+            });
+        }
+        if let Some((head, value)) = page {
+            let mut key = vault_id.to_vec();
+            key.extend_from_slice(&head.to_be_bytes());
+            ops.push(StoreOp::Put {
                 table: Table::Commits,
                 key,
-                value: page,
-            }])
+                value,
+            });
+        }
+        if ops.is_empty() {
+            return Ok(());
+        }
+        self.store.commit(ops).await.map_err(internal)
+    }
+
+    /// The stored outbox of a vault, in order.
+    pub async fn load_outbox(&self, vault_id: &Id16) -> ClientResult<Vec<Vec<u8>>> {
+        let rows = self
+            .store
+            .scan(Table::Outbox, vault_id)
             .await
-            .map_err(internal)
+            .map_err(internal)?;
+        Ok(rows
+            .into_iter()
+            .filter(|(k, _)| k.len() == 24)
+            .map(|(_, v)| v)
+            .collect())
     }
 
     /// The stored commit pages of a vault, oldest first.
@@ -262,6 +308,48 @@ impl Storage {
             })
             .collect();
         self.store.commit(ops).await.map_err(internal)
+    }
+
+    /// Replaces the stored bootstrap pages (ADR 0680 step 4): the
+    /// `BootstrapResponse` pages as received, verified again from the pinned
+    /// Genesis hash on every offline `load`.
+    pub async fn save_boot(&self, pages: &[Vec<u8>]) -> ClientResult<()> {
+        let old = self
+            .store
+            .scan(Table::Meta, META_BOOT)
+            .await
+            .map_err(internal)?;
+        let mut ops: Vec<StoreOp> = old
+            .into_iter()
+            .map(|(key, _)| StoreOp::Delete {
+                table: Table::Meta,
+                key,
+            })
+            .collect();
+        for (i, value) in pages.iter().enumerate() {
+            let mut key = META_BOOT.to_vec();
+            key.extend_from_slice(&(i as u32).to_be_bytes());
+            ops.push(StoreOp::Put {
+                table: Table::Meta,
+                key,
+                value: value.clone(),
+            });
+        }
+        self.store.commit(ops).await.map_err(internal)
+    }
+
+    /// The stored bootstrap pages, in order (empty if none).
+    pub async fn load_boot(&self) -> ClientResult<Vec<Vec<u8>>> {
+        let rows = self
+            .store
+            .scan(Table::Meta, META_BOOT)
+            .await
+            .map_err(internal)?;
+        Ok(rows
+            .into_iter()
+            .filter(|(k, _)| k.len() == META_BOOT.len() + 4)
+            .map(|(_, v)| v)
+            .collect())
     }
 
     /// The stored account: metadata, sealed device keys, ASK.

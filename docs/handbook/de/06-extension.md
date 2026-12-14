@@ -21,11 +21,13 @@ Tastenkürzels im Browser bleiben in der Alpha Englisch.
   Neustart des Browsers, einem Neuladen der Erweiterung oder einem Absturz
   ihres Hintergrunds hat sie kein Konto mehr, und du musst dich mit dem
   Kit-Link neu anmelden.
-- **Änderungen werden nicht auf dem Gerät gespeichert.** Einträge, die du in
-  der Erweiterung anlegst oder bearbeitest, bleiben in ihrem Arbeitsspeicher,
-  bis sie synchronisiert sind (siehe
-  [Änderungen speichern](#änderungen-speichern)). Nicht synchronisierte
-  Änderungen gehen verloren, wenn der Browser schließt.
+- **Nicht synchronisierte Änderungen liegen im Browser.** Einträge, die du
+  anlegst oder bearbeitest, werden (signiert und verschlüsselt) in die
+  Browser-Datenbank der Erweiterung geschrieben, bevor sie als gespeichert
+  gelten, und bei der nächsten Synchronisation nach dem Entsperren gesendet
+  (siehe [Änderungen speichern](#änderungen-speichern); ADR 0680). Die
+  Erweiterung teilt diesen Code mit der CLI; ein Browser-Test dafür fehlt
+  noch.
 - **Sie holt Änderungen nicht von selbst.** Änderungen von einem anderen
   Gerät erscheinen nach einer Synchronisation (der Popup-Befehl `> sync`) oder
   beim nächsten Entsperren.
@@ -311,7 +313,9 @@ Der Statusfaden unten im Popup und in der Tresor-Ansicht:
 |---|---|---|
 | **verbunden** | der Server antwortet, und seine Identität ist die gemerkte | nichts |
 | **N ausstehend** | N Änderungen auf diesem Gerät sind noch nicht beim Server | `> sync` oder sperren, bevor du den Browser schließt |
-| **offline — Änderungen werden nachgereicht** | der Server ist nicht erreichbar | den Server starten; in der Alpha gehen ausstehende Änderungen verloren, wenn vorher der Browser schließt |
+| **offline — N Änderungen warten auf den Server** | der Server ist nicht erreichbar, N Änderungen sind auf diesem Gerät gespeichert | den Server starten; sie gehen bei der nächsten Synchronisation hinaus |
+| **N Konflikte zu prüfen** | ein Eintrag wurde auf zwei Geräten zugleich geändert | den Eintrag öffnen und prüfen, welche Fassung stimmt |
+| **offline — Änderungen werden nachgereicht** | der Server ist nicht erreichbar | den Server starten; ausstehende Änderungen bleiben gespeichert und gehen bei der nächsten Synchronisation hinaus. Ein neu gestarteter Browser zeigt das Konto gesperrt und entsperrt offline aus den gespeicherten Daten |
 | **Server nicht vertrauenswürdig** / „Server-Antworten werden abgelehnt“ | Daten vom Server haben eine Prüfung nicht bestanden; PassReach übernimmt nichts davon | siehe [Kapitel 9](09-troubleshooting.md#vertrauenszustände-des-servers); nichts ändern, der Person Bescheid sagen, die den Server betreibt |
 | **gesperrt** | der Tresor ist gesperrt | im Popup entsperren |
 | `status-no-account` | erscheint im Popup, wenn kein Konto besteht. Dieser rohe Text ist ein bekannter Anzeigefehler der Alpha (eine fehlende Übersetzung). | auf der Einrichtungsseite anmelden |

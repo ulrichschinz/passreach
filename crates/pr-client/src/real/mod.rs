@@ -103,6 +103,18 @@ fn sync_err(e: SyncError) -> ClientError {
 }
 
 /// Seconds since 1970 (std clock natively, `Date.now()` in the browser).
+/// A built commit as a one-commit page (the encoding of stored pages and
+/// stored outbox entries, ADR 0680).
+fn page_of(built: &pr_vault::BuiltCommit) -> ClientResult<Vec<u8>> {
+    pr_format::CommitsResponse {
+        commits: vec![built.commit.clone()],
+        records: built.records.clone(),
+        head: built.head(),
+    }
+    .encode()
+    .map_err(internal)
+}
+
 fn now_secs() -> u64 {
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -384,8 +396,10 @@ impl RealClient {
     }
 
     /// Loads the stored account (state `Locked`), or stays `NoAccount`.
-    /// Needs the server: the chain is fetched again from the pinned Genesis
-    /// hash and must reach at least the stored head.
+    /// Online, the chain is fetched again from the pinned Genesis hash; when
+    /// the server is unreachable, the stored bootstrap pages are verified
+    /// again from the pinned Genesis hash instead (ADR 0680 step 4) and the
+    /// status shows offline. Either way the chain must reach the stored head.
     pub async fn load(&self) -> ClientResult<Status> {
         let Some(storage) = &self.storage else {
             return Ok(self.status_now());
@@ -399,9 +413,27 @@ impl RealClient {
             .cloned()
             .ok_or_else(|| internal("no server url"))?;
         let api = Arc::new(Api::new(&base, self.http.clone(), saved.server_id));
-        Self::check_server(&api, &saved.server_id).await?;
-        let (chain, pw_env, key_env) =
-            Self::bootstrap_chain(&api, &saved.account_id, &saved.genesis_hash).await?;
+        let online = async {
+            Self::check_server(&api, &saved.server_id).await?;
+            Self::bootstrap_chain(&api, &saved.account_id, &saved.genesis_hash).await
+        }
+        .await;
+        let (chain, pw_env, key_env, offline) = match online {
+            Ok((chain, pw, key, pages)) => {
+                // Best effort: an older copy still verifies, just less far.
+                let _ = storage.save_boot(&pages).await;
+                (chain, pw, key, false)
+            }
+            Err(ClientError::Offline | ClientError::Connection { .. }) => {
+                let pages = storage.load_boot().await?;
+                if pages.is_empty() {
+                    return Err(ClientError::Offline);
+                }
+                let (chain, pw, key) = Self::chain_from_pages(&pages, &saved.genesis_hash)?;
+                (chain, pw, key, true)
+            }
+            Err(e) => return Err(e),
+        };
         chain
             .require_at_least(&pr_format::ChainHead {
                 seq: saved.head_seq,
@@ -411,6 +443,9 @@ impl RealClient {
                 reason: UntrustedReason::Rollback,
             })?;
         let mut g = self.lock_inner();
+        if offline {
+            g.connection = Connection::Offline;
+        }
         g.account = Some(AccountState {
             api,
             urls: saved.urls,
@@ -431,13 +466,14 @@ impl RealClient {
     }
 
     /// The chain from the pinned Genesis hash through bootstrap, with the
-    /// current envelopes.
+    /// current envelopes and the pages as received (for offline `load`).
     async fn bootstrap_chain(
         api: &Api,
         account_id: &Id16,
         genesis_hash: &[u8; 32],
-    ) -> ClientResult<(ChainState, PwEnvelope, KeyEnvelope)> {
+    ) -> ClientResult<(ChainState, PwEnvelope, KeyEnvelope, Vec<Vec<u8>>)> {
         let boot = api.bootstrap(account_id, None).await.map_err(sync_err)?;
+        let mut pages = vec![boot.encode().map_err(internal)?];
         let untrusted = |_| ClientError::ServerUntrusted {
             reason: UntrustedReason::GenesisMismatch,
         };
@@ -455,7 +491,33 @@ impl RealClient {
                     reason: UntrustedReason::ChainGap,
                 });
             }
+            pages.push(next.encode().map_err(internal)?);
             chain = chain.extend(&next.chain, &Composite).map_err(untrusted)?;
+            pw_env = next.pw_envelope;
+            key_env = next.key_envelope;
+        }
+        Ok((chain, pw_env, key_env, pages))
+    }
+
+    /// The chain from stored bootstrap pages, verified from the pinned
+    /// Genesis hash like a server response. Fails closed on any mismatch.
+    fn chain_from_pages(
+        pages: &[Vec<u8>],
+        genesis_hash: &[u8; 32],
+    ) -> ClientResult<(ChainState, PwEnvelope, KeyEnvelope)> {
+        fn bad<E>(_: E) -> ClientError {
+            internal("stored chain does not verify")
+        }
+        let mut it = pages.iter();
+        let first = it.next().ok_or(ClientError::Offline)?;
+        let boot = pr_format::BootstrapResponse::decode(first).map_err(bad)?;
+        let (mut chain, _) =
+            ChainState::verify_bootstrap(&boot, genesis_hash, &Composite).map_err(bad)?;
+        let mut pw_env = boot.pw_envelope;
+        let mut key_env = boot.key_envelope;
+        for bytes in it {
+            let next = pr_format::BootstrapResponse::decode(bytes).map_err(bad)?;
+            chain = chain.extend(&next.chain, &Composite).map_err(bad)?;
             pw_env = next.pw_envelope;
             key_env = next.key_envelope;
         }
@@ -594,9 +656,15 @@ impl RealClient {
             })?;
             // ADR 0680: keep the verified page (ciphertext as received) so
             // the next unlock replays it instead of downloading it again.
+            // The merge may have changed the outbox: rewrite it in the same
+            // transaction (the stored outbox always continues the stored
+            // pages).
             if let (Some(storage), Some(head), true) = (&self.storage, head, n > 0) {
                 let bytes = page.encode().map_err(internal)?;
-                storage.save_page(&vault_id, head, bytes).await?;
+                let (_, outbox) = self.outbox_pages(personal)?;
+                storage
+                    .save_outbox(&vault_id, outbox, Some((head, bytes)))
+                    .await?;
             }
             if at_head || page.commits.is_empty() {
                 return Ok(pulled);
@@ -691,20 +759,15 @@ impl RealClient {
                         };
                         r.commit_accepted(&built, k).map_err(internal)
                     })?;
-                    // ADR 0680 / h1 review: keep the device's own accepted
-                    // commit as a page too, else the next replay sees a gap
-                    // and drops the whole local copy. Best effort.
+                    // ADR 0680: keep the device's own accepted commit as a
+                    // page (else the next replay sees a gap) and drop it
+                    // from the stored outbox, in one transaction.
                     if let Some(storage) = &self.storage {
-                        let page = pr_format::CommitsResponse {
-                            commits: vec![built.commit.clone()],
-                            records: built.records.clone(),
-                            head: built.head(),
-                        };
-                        if let Ok(bytes) = page.encode() {
-                            let _ = storage
-                                .save_page(&vault_id, built.head().counter, bytes)
-                                .await;
-                        }
+                        let bytes = page_of(&built)?;
+                        let (_, outbox) = self.outbox_pages(personal)?;
+                        storage
+                            .save_outbox(&vault_id, outbox, Some((built.head().counter, bytes)))
+                            .await?;
                     }
                 }
                 Err(SyncError::Api { status: 409, .. })
@@ -717,6 +780,72 @@ impl RealClient {
                 Err(e) => return Err(sync_err(e)),
             }
         }
+    }
+
+    /// The vault's outbox as prepared, signed and sealed commits, each
+    /// encoded as a one-commit page (ADR 0680).
+    fn outbox_pages(&self, personal: bool) -> ClientResult<(Id16, Vec<Vec<u8>>)> {
+        self.with_vaults(|v, a| {
+            let dev = a.device.as_ref().ok_or(ClientError::Locked)?;
+            let author = Author {
+                account_id: *a.chain.account_id(),
+                device_id: dev.device_id,
+                chain_seq: a.chain.head_seq(),
+                key: &dev.sig,
+            };
+            let (r, k) = if personal {
+                (&v.personal, &v.personal_keys)
+            } else {
+                (&v.account, &v.account_keys)
+            };
+            let built = r
+                .prepare_all(&author, k, EPOCH, now_secs())
+                .map_err(internal)?;
+            let pages = built.iter().map(page_of).collect::<ClientResult<_>>()?;
+            Ok((*r.state().vault_id(), pages))
+        })
+    }
+
+    /// Writes the vault's outbox to the store (ADR 0680): a local change is
+    /// reported as saved only after this succeeded. Without storage the
+    /// outbox lives in memory only.
+    pub(super) async fn persist_outbox(&self, personal: bool) -> ClientResult<()> {
+        let Some(storage) = &self.storage else {
+            return Ok(());
+        };
+        let (vault_id, pages) = self.outbox_pages(personal)?;
+        storage.save_outbox(&vault_id, pages, None).await
+    }
+
+    /// Takes the stored outbox of a vault back into its replica after the
+    /// replay (ADR 0680). A stored entry that does not decode or open under
+    /// the vault key fails closed: the unlock fails, the entry stays on disk.
+    async fn restore_outbox(&self, personal: bool) -> ClientResult<usize> {
+        let Some(storage) = &self.storage else {
+            return Ok(0);
+        };
+        let vault_id = self.with_vaults(|v, _| {
+            let r = if personal { &v.personal } else { &v.account };
+            Ok(*r.state().vault_id())
+        })?;
+        let stored = storage.load_outbox(&vault_id).await?;
+        if stored.is_empty() {
+            return Ok(0);
+        }
+        let mut records = Vec::new();
+        for bytes in &stored {
+            let page = pr_format::CommitsResponse::decode(bytes)
+                .map_err(|_| internal("stored outbox entry unreadable"))?;
+            records.extend(page.records);
+        }
+        self.with_vaults(|v, _| {
+            let (r, k) = if personal {
+                (&mut v.personal, &v.personal_keys)
+            } else {
+                (&mut v.account, &v.account_keys)
+            };
+            r.restore_pending(&records, k).map_err(internal)
+        })
     }
 
     /// Reads the personal vault key from the account vault.
@@ -751,21 +880,47 @@ impl RealClient {
             let dev = a.device.clone().ok_or(ClientError::Locked)?;
             Ok((a.api.clone(), a.server_id, dev, a.chain.clone()))
         })?;
-        if !api.has_token() {
-            api.login_device(&server_id, &device)
+        let stored_personal = self.with_account(|a| Ok(a.personal_vault_id))?;
+        let online = async {
+            if !api.has_token() {
+                api.login_device(&server_id, &device)
+                    .await
+                    .map_err(sync_err)?;
+            }
+            let chain = pr_sync::refresh_chain(&api, &chain)
                 .await
                 .map_err(sync_err)?;
+            let acct = api.account().await.map_err(sync_err)?;
+            let personal_id = acct
+                .vaults
+                .iter()
+                .find(|v| v.kind == VaultKind::Personal)
+                .map(|v| v.vault_id)
+                .ok_or_else(|| internal("no personal vault"))?;
+            Ok::<_, ClientError>((chain, personal_id))
         }
-        let chain = pr_sync::refresh_chain(&api, &chain)
-            .await
-            .map_err(sync_err)?;
-        let acct = api.account().await.map_err(sync_err)?;
-        let personal_id = acct
-            .vaults
-            .iter()
-            .find(|v| v.kind == VaultKind::Personal)
-            .map(|v| v.vault_id)
-            .ok_or_else(|| internal("no personal vault"))?;
+        .await;
+        // Offline with storage: open from the stored chain, commit pages and
+        // outbox (ADR 0680 step 4); the pull waits for the next sync.
+        let (chain, personal_id, offline) = match online {
+            Ok((c, p)) => (c, p, false),
+            Err(ClientError::Offline | ClientError::Connection { .. })
+                if self.storage.is_some() =>
+            {
+                (chain, stored_personal, true)
+            }
+            Err(e) => return Err(e),
+        };
+        if offline {
+            self.lock_inner().connection = Connection::Offline;
+        } else if let Some(storage) = &self.storage {
+            // Refresh the stored bootstrap pages for the next offline load.
+            if let Ok((_, _, _, pages)) =
+                Self::bootstrap_chain(&api, chain.account_id(), chain.genesis_hash()).await
+            {
+                let _ = storage.save_boot(&pages).await;
+            }
+        }
         let vk = vk_account(&urk)?;
         self.with_account(|a| {
             a.chain = chain.clone();
@@ -781,10 +936,16 @@ impl RealClient {
         })?;
         let r = async {
             self.replay_vault(false).await?;
-            self.pull_vault(false).await?;
+            self.restore_outbox(false).await?;
+            if !offline {
+                self.pull_vault(false).await?;
+            }
             self.with_vaults(|v, _| Self::load_personal_keys(v, &personal_id))?;
             self.replay_vault(true).await?;
-            self.pull_vault(true).await?;
+            self.restore_outbox(true).await?;
+            if !offline {
+                self.pull_vault(true).await?;
+            }
             Ok::<(), ClientError>(())
         }
         .await;
@@ -914,6 +1075,25 @@ impl RealClient {
                 &na.ask,
             )
             .await?;
+        // ADR 0680: the genesis commits are the first stored pages, so the
+        // next unlock replays from the start instead of refetching.
+        if let Some(storage) = &self.storage {
+            // ADR 0680 step 4: the bootstrap pages, so the very next start
+            // can load and unlock offline (best effort: the next online
+            // load stores them too).
+            if let Ok((_, _, _, pages)) =
+                Self::bootstrap_chain(&api, &account_id, na.state.genesis_hash()).await
+            {
+                let _ = storage.save_boot(&pages).await;
+            }
+            let acct_vid = *acct_replica.state().vault_id();
+            storage
+                .save_outbox(&acct_vid, Vec::new(), Some((0, page_of(&acct_genesis)?)))
+                .await?;
+            storage
+                .save_outbox(&personal_id, Vec::new(), Some((0, page_of(&pers_genesis)?)))
+                .await?;
+        }
         let kit = Kit {
             urls: invite.urls.clone(),
             server_id: invite.server_id,
@@ -1099,7 +1279,8 @@ impl RealClient {
             .with_vaults(|v, _| Ok(v.personal.pending_count() + v.account.pending_count() > 0))
             .unwrap_or(false);
         if has_pending {
-            // Best effort: without persistence the outbox would be lost.
+            // With storage the outbox is on disk and goes out at the next
+            // sync; try now anyway. Without storage this is the last chance.
             let _ = self.sync_impl().await;
         }
         let api = {
