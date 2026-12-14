@@ -170,17 +170,19 @@ ADR 0301 addition.
   run on.
 - **Proposed text for `spec/threat-model.md` §7** (new residual risk):
   "**CPU timing of secret operands.** Arm cores (Armv8.4+) and recent Intel cores guarantee
-  data-independent instruction timing only with a mode bit set (Arm DIT, Intel DOITM);
-  other x86 cores give no such guarantee that web content could switch on.
-  No browser and no WASM engine sets it, and native processes do not by default. PassReach's
-  code has no secret-dependent branches or memory accesses in its cryptography (timing
-  tests, ADR 0545), but cannot rule out sub-nanosecond operand-dependent instruction
-  timing in the browser; the timing tests (ADR 0545) found none above about 4 ns per call
-  at n = 100 000 (about 1 ns at n = 400 000) on the CPU measured with the corrected harness
-  (Apple M4), and an earlier report of about 1 ns on an Apple M5 is unconfirmed. Exploiting such an effect would need an attacker who times the victim's own
-  operations on the same core with sub-nanosecond resolution and many repetitions on a
-  key the attacker cannot choose; browsers coarsen timers for web content. Accepted for
-  v1."
+  data-independent instruction timing only with a mode bit set (Arm DIT, Intel DOITM); other
+  x86 cores give no such guarantee that web content could switch on. No browser and no WASM
+  engine sets it, and native processes do not by default. PassReach's cryptography is
+  written and reviewed to have no secret-dependent branches or memory accesses (comparisons
+  and selections through `subtle`, such as `SymmetricKey::ct_eq`; ML-KEM through libcrux's
+  portable backend, ADR 0301 and 0542, whose secret independence is a best-effort type-level
+  check, not a proof), but cannot rule out sub-nanosecond operand-dependent instruction
+  timing in the browser; the timing tests (ADR 0545) found none above about 4 ns per call at
+  n = 100 000 (about 1 ns at n = 400 000) on the CPU measured with the corrected harness
+  (Apple M4), and an earlier report of about 1 ns on an Apple M5 is unconfirmed. Exploiting
+  such an effect would need an attacker who times the victim's own operations on the same
+  core with sub-nanosecond resolution and many repetitions on a key the attacker cannot
+  choose; browsers coarsen timers for web content. Accepted for v1."
 - **Proposed addition to N6** (non-goals): "… beyond what browser isolation provides,
   **including operand-dependent instruction timing of the CPU (Arm DIT and Intel DOITM are
   not available to web content)**".
