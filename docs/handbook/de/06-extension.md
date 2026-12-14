@@ -7,8 +7,11 @@ WebAssembly kompiliert, im Hintergrund der Erweiterung.
 > Benutze nur Testdaten. Siehe die [Warnung zur Alpha](index.md). Baue und
 > lade die Erweiterung wie in
 > [Kapitel 2](02-installation.md#die-browser-erweiterung-bauen) beschrieben.
-> Was hier steht, wurde in Chromium geprüft; Firefox mit dem echten Client
-> wurde in der Alpha nicht erneut getestet.
+> Was hier steht, wurde in Chromium und mit dem echten Client auch in
+> Firefox geprüft: Anmelden, das (gesperrt) über einen Neustart des Browsers
+> erhaltene Konto, Entsperren, die Eintragsliste und das Ausfüllen einer
+> Anmeldeseite laufen in beiden Browsern im selben automatischen Test
+> (`apps/extension/tests/ext/real.spec.ts`).
 
 Die Erweiterung zeigt ihre Oberfläche in der Sprache deines Browsers. Dieses
 Kapitel nennt die deutschen Texte, wie die Erweiterung sie bei deutscher

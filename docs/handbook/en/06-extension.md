@@ -6,8 +6,10 @@ WebAssembly, in the extension's background.
 
 > Use test data only. See the [alpha warning](index.md). Build and load the
 > extension as described in [chapter 2](02-installation.md#build-the-browser-extension).
-> What is described here was checked in Chromium; Firefox with the real
-> client was not re-tested in the alpha.
+> What is described here was checked in Chromium and, with the real client,
+> in Firefox too: sign in, the account kept (locked) across a browser restart,
+> unlock, the item list and filling a login page run the same automated test
+> in both browsers (`apps/extension/tests/ext/real.spec.ts`).
 
 ## Important alpha behaviour
 

@@ -57,7 +57,11 @@ export interface LaunchOptions {
   scheme: Scheme;
   /** Firefox: Marionette port; its remote debugging server listens 1000 above it. */
   port: number;
-  /** Chromium: an existing profile directory to reuse (a browser restart); the caller removes it. */
+  /**
+   * An existing profile directory to reuse (a browser restart); the caller
+   * removes it. Firefox reinstalls the temporary add-on on each launch and
+   * keeps its storage and UUID across that (prefs below).
+   */
   profile?: string;
 }
 
@@ -233,11 +237,17 @@ function firefoxPrefs(o: LaunchOptions): Record<string, string | number | boolea
     "toolkit.telemetry.reportingpolicy.firstRun": false,
     "app.update.enabled": false,
     "extensions.autoDisableScopes": 0,
+    // A browser restart in the tests reinstalls the temporary add-on: keep
+    // its storage.local and IndexedDB (same moz-extension UUID) as a
+    // permanently installed add-on keeps them across a restart.
+    "extensions.webextensions.keepStorageOnUninstall": true,
+    "extensions.webextensions.keepUuidOnUninstall": true,
   };
 }
 
 async function launchFirefox(o: LaunchOptions): Promise<ExtDriver> {
-  const profile = mkdtempSync(join(tmpdir(), "pr-e00-firefox-"));
+  const keep = o.profile !== undefined;
+  const profile = o.profile ?? mkdtempSync(join(tmpdir(), "pr-e00-firefox-"));
   writeFileSync(join(profile, "user.js"), Object.entries(firefoxPrefs(o)).map(([k, v]) => `user_pref(${JSON.stringify(k)}, ${JSON.stringify(v)});`).join("\n"));
   const exe = process.platform === "darwin" && existsSync(MAC_FIREFOX) ? MAC_FIREFOX : firefox.executablePath();
   const rdpPort = o.port + 1000;
@@ -254,7 +264,7 @@ async function launchFirefox(o: LaunchOptions): Promise<ExtDriver> {
     const timer = setTimeout(() => child.kill("SIGKILL"), 5000);
     await exited;
     clearTimeout(timer);
-    rmSync(profile, { recursive: true, force: true });
+    if (!keep) rmSync(profile, { recursive: true, force: true });
   };
   let m: Marionette;
   try {

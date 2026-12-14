@@ -1,16 +1,21 @@
 // SPDX-FileCopyrightText: PassReach contributors
 // SPDX-License-Identifier: MPL-2.0
 
-// End-to-end smoke of the extension on the REAL client against the mock
-// server (E-01 sprint). Runs only when PR_MOCK_URL and PR_MOCK_SERVER_ID
-// are set and the extension was built with
+// End-to-end smoke of the extension on the REAL client (E-01 sprint), in
+// Chromium and Firefox. Runs only when PR_MOCK_URL and PR_MOCK_SERVER_ID
+// are set. Since the client verifies PassReach-Server-Sig (H-4), the server
+// must sign for real: `passreachd --data DIR --test-control` (its /mock/*
+// control endpoints mint the invitations), not pr-mock-server, whose fake
+// signer the client rightly refuses. The extension must be built with
 //   PR_CLIENT=real PR_WASM_PKG=<real pr-wasm package> PR_DEV_HOSTS=1 node build/build.mjs
 // (PR_DEV_HOSTS grants http://127.0.0.1/* without a prompt).
 
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import process from "node:process";
 import { launch, send, waitFor, waitReady } from "./driver";
 import { extPort } from "./fixture";
@@ -19,6 +24,7 @@ import { expect, test } from "./fixture";
 const MOCK = process.env["PR_MOCK_URL"] ?? "";
 const SERVER_ID = process.env["PR_MOCK_SERVER_ID"] ?? "";
 const PASSWORD = "sprint alpha master password";
+const SITES = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../tests/sites/hosts");
 
 function b32(bytes: Uint8Array): string {
   const A = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
@@ -113,8 +119,7 @@ test("real client: sign in on a second device with the kit link and the master p
 });
 
 test("real client: the account stays, locked, across a browser restart (H-1b)", async ({ extBrowser }, info) => {
-  test.skip(extBrowser !== "chromium", "profile reuse is wired for Chromium only");
-  const profile = mkdtempSync(join(tmpdir(), "pr-h1b-chromium-"));
+  const profile = mkdtempSync(join(tmpdir(), `pr-h1b-${extBrowser}-`));
   const port = extPort(info.parallelIndex);
   try {
     const token = randomBytes(32);
@@ -122,7 +127,7 @@ test("real client: the account stays, locked, across a browser restart (H-1b)", 
     expect(r.ok, await r.text()).toBe(true);
     const link = `passreach:invite?u=${encodeURIComponent(MOCK)}&f=${b32(Buffer.from(SERVER_ID, "hex"))}&t=${b32(token)}`;
 
-    let d = await launch("chromium", { locale: "de-DE", scheme: "dark", port, profile });
+    let d = await launch(extBrowser, { locale: "de-DE", scheme: "dark", port, profile });
     try {
       await d.open("setup.html");
       expect(await send(d, "app.state", {})).toMatchObject({ ok: true, value: { status: { lock: "noAccount" } } });
@@ -141,7 +146,7 @@ test("real client: the account stays, locked, across a browser restart (H-1b)", 
     }
 
     // Restart: same profile, new browser. The URK is gone; the account is not.
-    d = await launch("chromium", { locale: "de-DE", scheme: "dark", port, profile });
+    d = await launch(extBrowser, { locale: "de-DE", scheme: "dark", port, profile });
     try {
       await d.open("vault.html");
       expect(await send(d, "app.state", {})).toMatchObject({ ok: true, value: { status: { lock: "locked" } } });
@@ -156,5 +161,66 @@ test("real client: the account stays, locked, across a browser restart (H-1b)", 
     }
   } finally {
     rmSync(profile, { recursive: true, force: true });
+  }
+});
+
+test("real client: fill a T-03 login page in a web tab (F-ext-core)", async ({ driver: d }) => {
+  test.skip(kitLink === "", "first test made no account");
+  // banking.bank.test/anmelden.html (relative form action) from the T-03
+  // corpus, served on loopback: the dev build holds http://127.0.0.1/*.
+  const html = readFileSync(join(SITES, "banking.bank.test", "anmelden.html"));
+  const server = createServer((_req, res) => {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    res.end(html);
+  });
+  await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
+  const addr = server.address();
+  const pageUrl = `http://127.0.0.1:${String(typeof addr === "object" && addr !== null ? addr.port : 0)}/anmelden.html`;
+  try {
+    await d.open("setup.html");
+    const s = await send(d, "account.login", { serverUrl: MOCK, secret: kitLink, password: PASSWORD });
+    expect(s, JSON.stringify(s.failure)).toMatchObject({ ok: true, value: { lock: "unlocked" } });
+    await d.open("vault.html");
+    await send(d, "sync.now", {});
+    const list = (await send(d, "vault.list", { filter: { view: "all", sort: "name" } })) as { ok: boolean; value: { id: string; name: string }[] };
+    const id = list.value.find((x) => x.name === "Example")?.id ?? "";
+    expect(id).not.toBe("");
+
+    // Only the popup may ask for a fill. The web page opens in a new, active
+    // tab; the popup page stays open behind it.
+    await d.open("popup.html");
+    const tabId = await d.evaluate(async (url) => {
+      const g = globalThis as unknown as { browser?: unknown; chrome?: unknown };
+      const api = (g.browser ?? g.chrome) as { tabs: { create(p: unknown): Promise<{ id: number }>; get(id: number): Promise<{ status?: string; url?: string }> } };
+      const t = await api.tabs.create({ url, active: true });
+      // Firefox reports the initial about:blank as "complete" first: wait for the page itself.
+      for (let i = 0; i < 200; i++) {
+        const now = await api.tabs.get(t.id);
+        if (now.status === "complete" && now.url === url) break;
+        await new Promise((ok) => setTimeout(ok, 50));
+      }
+      return t.id;
+    }, pageUrl);
+
+    // A plain http page on another host: the item is unrelated there, so
+    // filling needs the explicit confirmation; without it nothing is filled.
+    const plain = await send(d, "fill.item", { id, confirm: "none" });
+    expect(plain, JSON.stringify(plain)).toMatchObject({ ok: true, value: { outcome: "needsConfirm" } });
+    expect(await send(d, "fill.item", { id, confirm: "unrelated" })).toMatchObject({ ok: true, value: { outcome: "filled", username: true, password: true } });
+    const values = await d.evaluate(async (tab) => {
+      const g = globalThis as unknown as { browser?: unknown; chrome?: unknown };
+      const api = (g.browser ?? g.chrome) as { scripting: { executeScript(p: unknown): Promise<{ result?: unknown }[]> } };
+      const [r] = await api.scripting.executeScript({
+        target: { tabId: tab },
+        func: () => [
+          (document.querySelector("input[name=ktonr]") as HTMLInputElement).value,
+          (document.querySelector("input[name=pin]") as HTMLInputElement).value,
+        ],
+      });
+      return r?.result as string[];
+    }, tabId);
+    expect(values).toEqual(["alice", "s3cret-Example-pw"]);
+  } finally {
+    server.close();
   }
 });
