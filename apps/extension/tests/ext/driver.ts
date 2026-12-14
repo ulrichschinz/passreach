@@ -1,0 +1,339 @@
+// SPDX-FileCopyrightText: PassReach contributors
+// SPDX-License-Identifier: MPL-2.0
+
+/// <reference types="node" />
+
+// One driver interface over both browsers with the built extension loaded
+// (ADR 0604): Chromium through Playwright (--load-extension), Firefox
+// through Marionette with the add-on installed temporarily. A driver has
+// one tab, which it navigates between the extension's pages.
+
+import { spawn, type ChildProcess } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium, firefox, type BrowserContext, type Page } from "@playwright/test";
+import { terminateFirefoxBackground } from "./launch";
+import { Marionette } from "./marionette";
+
+const here = dirname(fileURLToPath(import.meta.url));
+export const CHROMIUM_BUILD = resolve(here, "../../../../target/extension-chromium");
+export const FIREFOX_BUILD = resolve(here, "../../dist");
+const MAC_FIREFOX = resolve(here, "../../../../target/playwright-firefox-macos/firefox");
+const GECKO_ID = "passreach@passreach";
+const FIREFOX_UUID = "5e3a1c2b-0d4f-4b6e-9a7c-2f1e8d3c4b5a";
+
+export type BrowserName = "chromium" | "firefox";
+export type Locale = "de-DE" | "en-US";
+export type Scheme = "dark" | "light";
+
+export interface Size {
+  width: number;
+  height: number;
+}
+
+export interface ExtDriver {
+  readonly name: BrowserName;
+  /** chrome-extension://<id> or moz-extension://<uuid> */
+  readonly base: string;
+  /** Chromium only: the Playwright page, for tools that need one (axe). */
+  readonly page?: Page;
+  /** Loads an extension page (path with query and hash) in the driver's tab. */
+  open(path: string, size?: Size): Promise<void>;
+  /** Runs `fn(arg)` in the page and returns its (JSON) result. */
+  evaluate<A, T>(fn: (arg: A) => T | Promise<T>, arg: A): Promise<T>;
+  /** Presses keys in order; "Alt+p" and "Shift+Enter" are chords. */
+  press(...keys: string[]): Promise<void>;
+  /** The viewport, or with `element` only that element (the popup's body). */
+  screenshot(file: string, element?: string): Promise<void>;
+  /** Stops the background as the browser does when it is idle (Chromium) or as about:debugging does (Firefox). */
+  stopBackground(): Promise<void>;
+  close(): Promise<void>;
+}
+
+export interface LaunchOptions {
+  locale: Locale;
+  scheme: Scheme;
+  /** Firefox: Marionette port; its remote debugging server listens 1000 above it. */
+  port: number;
+}
+
+/** Sends one request from the current page, as the page itself would. */
+export async function send(d: ExtDriver, kind: string, params: Record<string, unknown>): Promise<{ ok: boolean; value?: unknown; failure?: { code: string } }> {
+  return d.evaluate(
+    async ({ kind, params }) => {
+      const g = globalThis as unknown as { browser?: { runtime: { sendMessage(m: unknown): Promise<unknown> } }; chrome?: { runtime: { sendMessage(m: unknown): Promise<unknown> } } };
+      const api = g.browser ?? g.chrome;
+      if (api === undefined) throw new Error("no extension API");
+      return (await api.runtime.sendMessage({ v: 1, kind, params })) as { ok: boolean };
+    },
+    { kind, params },
+  );
+}
+
+/** Clicks the first element matching `selector` (and containing `text`, if given). */
+export async function click(d: ExtDriver, selector: string, text?: string): Promise<void> {
+  const found = await d.evaluate(
+    ({ selector, text }) => {
+      const el = Array.from(document.querySelectorAll<HTMLElement>(selector)).find((e) => text === undefined || e.innerText.includes(text));
+      el?.click();
+      return el !== undefined;
+    },
+    { selector, text },
+  );
+  if (!found) throw new Error(`nothing to click: ${selector} ${text ?? ""}`);
+}
+
+/** Types into an input as the user would (value plus an input event). */
+export async function fill(d: ExtDriver, selector: string, value: string): Promise<void> {
+  const found = await d.evaluate(
+    ({ selector, value }) => {
+      const el = document.querySelector<HTMLInputElement>(selector);
+      if (el === null) return false;
+      el.focus();
+      el.value = value;
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      return true;
+    },
+    { selector, value },
+  );
+  if (!found) throw new Error(`no input: ${selector}`);
+}
+
+/** Waits until `fn` returns true in the page. */
+export async function waitFor<A>(d: ExtDriver, fn: (arg: A) => boolean, arg: A, timeoutMs = 15000): Promise<void> {
+  const until = Date.now() + timeoutMs;
+  while (!(await d.evaluate(fn, arg).catch(() => false))) {
+    if (Date.now() > until) {
+      const where = await d.evaluate(() => `${location.href} ready=${document.body.dataset["ready"] ?? ""} text=${document.body.innerText.slice(0, 200)}`, null).catch((e: unknown) => String(e));
+      throw new Error(`condition not met in time: ${fn.toString().slice(0, 120)} at ${where}`);
+    }
+    await new Promise((ok) => setTimeout(ok, 25));
+  }
+}
+
+/** Waits until the page says it is ready (body[data-ready]) and returns what it is ready with. */
+export async function waitReady(d: ExtDriver, timeoutMs = 15000): Promise<string> {
+  const until = Date.now() + timeoutMs;
+  for (;;) {
+    const ready = await d.evaluate(() => document.body.dataset["ready"] ?? "", null).catch(() => "");
+    if (ready !== "") return ready;
+    if (Date.now() > until) throw new Error("page not ready in time");
+    await new Promise((ok) => setTimeout(ok, 25));
+  }
+}
+
+export async function launch(name: BrowserName, o: LaunchOptions): Promise<ExtDriver> {
+  return name === "chromium" ? launchChromium(o) : launchFirefox(o);
+}
+
+// --- Chromium --------------------------------------------------------------------
+
+async function launchChromium(o: LaunchOptions): Promise<ExtDriver> {
+  const profile = mkdtempSync(join(tmpdir(), "pr-e00-chromium-"));
+  const context: BrowserContext = await chromium.launchPersistentContext(profile, {
+    headless: true,
+    // The bundled Chromium ("chromium" channel) runs extensions headless.
+    channel: "chromium",
+    locale: o.locale,
+    colorScheme: o.scheme,
+    viewport: { width: 1280, height: 800 },
+    args: [`--disable-extensions-except=${CHROMIUM_BUILD}`, `--load-extension=${CHROMIUM_BUILD}`, `--lang=${o.locale}`],
+  });
+  const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
+  const base = /^chrome-extension:\/\/[a-p]{32}/.exec(worker.url())?.[0];
+  if (base === undefined) throw new Error(`unexpected worker URL ${worker.url()}`);
+  const page: Page = await context.newPage();
+  return {
+    name: "chromium",
+    base,
+    page,
+    async open(path, size) {
+      if (size !== undefined) await page.setViewportSize(size);
+      const same = page.url().split("#")[0] === `${base}/${path}`.split("#")[0];
+      await page.goto(`${base}/${path}`);
+      // A change of the hash alone keeps the document: load it afresh.
+      if (same) await page.reload();
+    },
+    evaluate: (fn, arg) => page.evaluate(fn as (a: unknown) => unknown, arg as unknown) as never,
+    async press(...keys) {
+      for (const k of keys) await page.keyboard.press(k.replace(/^Alt\+(.)$/, (_m, c: string) => `Alt+Key${c.toUpperCase()}`));
+    },
+    async screenshot(file, element) {
+      if (element === undefined) await page.screenshot({ path: file });
+      else await page.locator(element).first().screenshot({ path: file });
+    },
+    async stopBackground() {
+      // The DevTools protocol reports every service worker version and its
+      // running status; stopping ours is what Chromium does to an idle one.
+      const cdp = await context.newCDPSession(page);
+      const versions = new Map<string, { scriptURL: string; runningStatus: string }>();
+      let changed: () => void = () => undefined;
+      cdp.on("ServiceWorker.workerVersionUpdated", (e: { versions: { versionId: string; scriptURL: string; runningStatus: string }[] }) => {
+        for (const v of e.versions) versions.set(v.versionId, v);
+        changed();
+      });
+      const until = async (pred: () => boolean) => {
+        const deadline = Date.now() + 10000;
+        while (!pred()) {
+          if (Date.now() > deadline) throw new Error(`service worker state: ${JSON.stringify([...versions.values()])}`);
+          await new Promise<void>((ok) => {
+            changed = ok;
+            setTimeout(ok, 50);
+          });
+        }
+      };
+      await cdp.send("ServiceWorker.enable");
+      const ours = () => [...versions.entries()].find(([, v]) => v.scriptURL.startsWith(base) && v.runningStatus === "running");
+      await until(() => ours() !== undefined);
+      const id = ours()?.[0] ?? "";
+      await cdp.send("ServiceWorker.stopWorker", { versionId: id });
+      await until(() => versions.get(id)?.runningStatus === "stopped");
+      await cdp.send("ServiceWorker.disable");
+      await cdp.detach();
+    },
+    async close() {
+      await context.close();
+      rmSync(profile, { recursive: true, force: true });
+    },
+  };
+}
+
+// --- Firefox ---------------------------------------------------------------------
+
+const KEYS: Record<string, string> = {
+  ArrowDown: "",
+  ArrowUp: "",
+  Enter: "",
+  Escape: "",
+  Shift: "",
+  Alt: "",
+  Tab: "",
+};
+
+function firefoxPrefs(o: LaunchOptions): Record<string, string | number | boolean> {
+  return {
+    "marionette.port": o.port,
+    "extensions.webextensions.uuids": JSON.stringify({ [GECKO_ID]: FIREFOX_UUID }),
+    "intl.accept_languages": o.locale === "de-DE" ? "de-DE, de" : "en-US, en",
+    // 0: dark, 1: light, for pages and extension pages alike.
+    "layout.css.prefers-color-scheme.content-override": o.scheme === "dark" ? 0 : 1,
+    "ui.systemUsesDarkTheme": o.scheme === "dark" ? 1 : 0,
+    "devtools.debugger.remote-enabled": true,
+    "devtools.debugger.prompt-connection": false,
+    "devtools.chrome.enabled": true,
+    "browser.shell.checkDefaultBrowser": false,
+    "browser.startup.homepage_override.mstone": "ignore",
+    "browser.aboutwelcome.enabled": false,
+    "datareporting.policy.dataSubmissionEnabled": false,
+    "toolkit.telemetry.reportingpolicy.firstRun": false,
+    "app.update.enabled": false,
+    "extensions.autoDisableScopes": 0,
+  };
+}
+
+async function launchFirefox(o: LaunchOptions): Promise<ExtDriver> {
+  const profile = mkdtempSync(join(tmpdir(), "pr-e00-firefox-"));
+  writeFileSync(join(profile, "user.js"), Object.entries(firefoxPrefs(o)).map(([k, v]) => `user_pref(${JSON.stringify(k)}, ${JSON.stringify(v)});`).join("\n"));
+  const exe = process.platform === "darwin" && existsSync(MAC_FIREFOX) ? MAC_FIREFOX : firefox.executablePath();
+  const rdpPort = o.port + 1000;
+  const child: ChildProcess = spawn(exe, ["-marionette", "-headless", "-no-remote", "-profile", profile, "-start-debugger-server", String(rdpPort)], {
+    stdio: ["ignore", "ignore", "ignore"],
+    // Marionette counts moz-extension:// tabs as privileged browsing
+    // contexts and refuses scripts in them without this switch. It only
+    // affects this test browser, which runs no web content.
+    env: { ...process.env, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: "1" },
+  });
+  const exited = new Promise<void>((ok) => child.once("exit", () => { ok(); }));
+  const kill = async () => {
+    child.kill("SIGTERM");
+    const timer = setTimeout(() => child.kill("SIGKILL"), 5000);
+    await exited;
+    clearTimeout(timer);
+    rmSync(profile, { recursive: true, force: true });
+  };
+  let m: Marionette;
+  try {
+    m = await Marionette.connect(o.port, Date.now() + 30000);
+    await m.command("Addon:Install", { path: FIREFOX_BUILD, temporary: true });
+    // The extension opens its setup page on install (07 §4.1); that tab is
+    // the way into the moz-extension origin, which Marionette may not navigate to directly.
+    const until = Date.now() + 15000;
+    for (;;) {
+      const handles = (await m.command("WebDriver:GetWindowHandles")) as string[];
+      const last = handles.at(-1);
+      if (handles.length > 1 && last !== undefined) {
+        await m.command("WebDriver:SwitchToWindow", { handle: last });
+        const url = (await m.command("WebDriver:GetCurrentURL")) as string;
+        if (url.startsWith("moz-extension://")) break;
+      }
+      if (Date.now() > until) throw new Error("the extension did not open its setup tab");
+      await new Promise((ok) => setTimeout(ok, 50));
+    }
+  } catch (e) {
+    await kill();
+    throw e;
+  }
+  const base = `moz-extension://${FIREFOX_UUID}`;
+  let chrome: Size | undefined;
+
+  const driver: ExtDriver = {
+    name: "firefox",
+    base,
+    async open(path, size) {
+      if (size !== undefined) {
+        chrome ??= await driver.evaluate(() => ({ width: window.outerWidth - window.innerWidth, height: window.outerHeight - window.innerHeight }), null);
+        await m.command("WebDriver:SetWindowRect", { width: size.width + chrome.width, height: size.height + chrome.height });
+      }
+      const target = `${base}/${path}`;
+      // A new document has a new time origin; that tells the old page from the new one.
+      const before = await m.run<number>("const done = arguments[arguments.length - 1]; done(performance.timeOrigin);").catch(() => 0);
+      await m.run("const done = arguments[arguments.length - 1]; const u = arguments[0]; const same = location.href.split('#')[0] === u.split('#')[0]; if (location.href === u) location.reload(); else if (same && u.includes('#')) { location.href = u; location.reload(); } else location.href = u; done(null);", [target]);
+      const until = Date.now() + 15000;
+      for (;;) {
+        await new Promise((ok) => setTimeout(ok, 50));
+        const state = await m
+          .run<{ origin: number; ready: string }>("const done = arguments[arguments.length - 1]; done({ origin: performance.timeOrigin, ready: document.readyState });")
+          .catch(() => undefined);
+        if (state !== undefined && state.origin !== before && state.ready === "complete") return;
+        if (Date.now() > until) throw new Error(`could not open ${target}`);
+      }
+    },
+    async evaluate(fn, arg) {
+      const body = `const done = arguments[arguments.length - 1];
+        Promise.resolve().then(() => (${fn.toString()})(arguments[0])).then((v) => done({ v }), (e) => done({ e: String(e) }));`;
+      const r = await m.run<{ v?: unknown; e?: string }>(body, [arg]);
+      if (r.e !== undefined) throw new Error(r.e);
+      return r.v as never;
+    },
+    async press(...keys) {
+      for (const k of keys) {
+        const parts = k.split("+");
+        const main = parts.pop() ?? "";
+        const mods = parts.map((p) => KEYS[p] ?? p);
+        const key = KEYS[main] ?? main;
+        const actions = [...mods.map((v) => ({ type: "keyDown", value: v })), { type: "keyDown", value: key }, { type: "keyUp", value: key }, ...mods.reverse().map((v) => ({ type: "keyUp", value: v }))];
+        await m.command("WebDriver:PerformActions", { actions: [{ type: "key", id: "keyboard", actions }] });
+        await m.command("WebDriver:ReleaseActions");
+      }
+    },
+    async screenshot(file, element) {
+      let id: string | undefined;
+      if (element !== undefined) {
+        const ref = (await m.command("WebDriver:FindElement", { using: "css selector", value: element })) as Record<string, string>;
+        id = Object.values(ref)[0];
+      }
+      const png = (await m.command("WebDriver:TakeScreenshot", { full: false, hash: false, ...(id === undefined ? {} : { id }) })) as string;
+      writeFileSync(file, Buffer.from(png, "base64"));
+    },
+    async stopBackground() {
+      await terminateFirefoxBackground(rdpPort);
+    },
+    async close() {
+      m.close();
+      await kill();
+    },
+  };
+  return driver;
+}

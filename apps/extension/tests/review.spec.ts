@@ -100,7 +100,10 @@ test("grid, radii, fonts, motion", async ({ page, browserName }) => {
       const cs = getComputedStyle(el);
       for (const p of props) {
         const v = parseFloat(cs[p]);
-        if (!Number.isNaN(v) && v !== 0 && v % 4 !== 0 && ![1, 2, 3].includes(v)) off.push(`${String(el.getAttribute("class")).split(" ")[0] ?? ""} ${p}=${cs[p]}`);
+        // The lock screen is centred with margin-block: auto (popup.css), an
+        // offset left over by the layout, not a spacing value.
+        const centred = el.classList.contains("pr-lock") && (p === "marginTop" || p === "marginBottom");
+        if (!centred && !Number.isNaN(v) && v !== 0 && v % 4 !== 0 && ![1, 2, 3].includes(v)) off.push(`${String(el.getAttribute("class")).split(" ")[0] ?? ""} ${p}=${cs[p]}`);
       }
     }
     const shadows = Array.from(document.querySelectorAll<HTMLElement>(".pb-sheet *"))
