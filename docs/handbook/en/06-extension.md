@@ -282,7 +282,11 @@ Open it from the popup menu (**Open vault**) or from the setup page
 - **New login** (from the popup's **Create login**, `+`, or `> new login`):
   name, addresses (**Add address**), fields (username, password, **Add
   field** of kind Text, Secret, Address, Email or One-time code), notes,
-  **Save** or **Cancel**.
+  **Save** or **Cancel**. The **Type** choice at the top turns the new item
+  into a card, identity, secure note, SSH key, Wi-Fi, software licence, bank
+  account, ID document, API access or custom item: the form then shows that
+  type's fields (hidden ones such as card number or PIN stay hidden), and
+  types without addresses hide the address section.
 - **Edit** opens the same form for an existing item. Each address has a
   **Match** choice: Same host (default), Same domain, Exact address, Starts
   with, Pattern, Never fill. A password field has **Generate** (20 random

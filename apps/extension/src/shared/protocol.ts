@@ -33,6 +33,7 @@ import type {
   Revision,
   RevokeOutcome,
   RotationProgress,
+  Template,
   SecretHandle,
   Settings,
   Status,
@@ -216,6 +217,8 @@ export interface Api {
   "vault.get": [{ id: string }, ItemDetail];
   "vault.reveal": [{ handle: SecretHandle }, string];
   "vault.tags": [Empty, TagCount[]];
+  /** The item types (templates) for the editor's type picker. */
+  "templates.list": [Empty, Template[]];
   "vault.history": [{ id: string }, Revision[]];
   "vault.favorite": [{ id: string; favorite: boolean }, null];
   "vault.create": [{ draft: ItemDraft }, ItemDetail];
@@ -426,6 +429,7 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
   "vault.get": { parse: fields(["id"], id), from: ["popup", "vault"] },
   "vault.reveal": { parse: struct("handle"), from: ["popup", "vault"] },
   "vault.tags": { parse: none, from: ["vault"] },
+  "templates.list": { parse: none, from: ["vault"] },
   "vault.history": { parse: fields(["id"], id), from: ["vault"] },
   "vault.favorite": {
     parse: fields(["id", "favorite"], (r) => {

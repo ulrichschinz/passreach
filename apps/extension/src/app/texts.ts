@@ -234,6 +234,8 @@ export const APP_IDS = [
   "vault-edit.name",
   "vault-edit.name-missing",
   "vault-edit.new-login",
+  "vault-edit.new-item",
+  "vault-edit.type",
   "vault-edit.remove",
   "vault-edit.match",
   "vault-edit.match-host",

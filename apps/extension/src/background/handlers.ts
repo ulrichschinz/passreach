@@ -349,6 +349,7 @@ export function createHandlers(ctx: Context): Handlers {
     },
     "vault.reveal": async ({ handle }) => c().vaultReveal(handle),
     "vault.tags": async () => c().vaultTags(),
+    "templates.list": async () => c().templatesList(),
     "vault.history": async ({ id }) => c().vaultHistory(id),
     "vault.favorite": async ({ id, favorite }) => {
       await c().vaultSetFavorite(id, favorite);

@@ -13,7 +13,7 @@
 
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { request } from "../shared/channel";
-import type { FieldDraft, ItemDraft } from "../shared/core";
+import type { FieldDraft, ItemDraft, Template } from "../shared/core";
 import type { MatchMode } from "../shared/core";
 import type { ItemDetail } from "../shared/protocol";
 import { Button, Dialog, InputField, KeyHint, Sigil } from "../ui";
@@ -48,6 +48,8 @@ interface Row {
 }
 
 export interface EditorForm {
+  /** The item type (template id). */
+  template: string;
   name: string;
   uris: { uri: string; matchMode: MatchMode }[];
   rows: Row[];
@@ -57,6 +59,7 @@ export interface EditorForm {
 function formOf(detail: ItemDetail): EditorForm {
   const item = detail.item;
   return {
+    template: item.summary.template,
     name: item.summary.name,
     uris: item.uris.map((u) => ({ uri: u.uri, matchMode: u.matchMode })),
     rows: item.fields.map((f) => ({
@@ -79,14 +82,30 @@ function newLoginForm(url: string | null, t: (id: AppTextId | "field-username" |
     keepSecret: false,
     touched: true,
   });
-  return { name: host, uris: url === null ? [] : [{ uri: url, matchMode: "host" }], rows: [row("username", t("field-username")), row("password", t("field-password"))], notes: "" };
+  return { template: "login", name: host, uris: url === null ? [] : [{ uri: url, matchMode: "host" }], rows: [row("username", t("field-username")), row("password", t("field-password"))], notes: "" };
+}
+
+/** A new item of type `tpl`: its suggested fields, empty; name and notes stay. */
+export function retype(form: EditorForm, tpl: Template): EditorForm {
+  return {
+    ...form,
+    template: tpl.id,
+    uris: tpl.hasUris ? form.uris : [],
+    rows: tpl.fields.map((f, i) => ({
+      key: `${tpl.id}-${String(i)}`,
+      draft: { fieldId: undefined, kind: f.kind, label: f.label, section: undefined, sensitive: f.sensitive, value: { kind: "set", value: "" } },
+      text: "",
+      keepSecret: false,
+      touched: true,
+    })),
+  };
 }
 
 /** The draft the client gets: changed values are set, all others kept. */
 export function draftOf(form: EditorForm, base: ItemDetail | undefined): ItemDraft {
   const s = base?.item.summary;
   return {
-    template: s?.template ?? "login",
+    template: s?.template ?? form.template,
     name: form.name.trim(),
     fields: form.rows.map((r) => ({ ...r.draft, value: r.touched ? { kind: "set", value: r.text } : { kind: "keep" } })),
     uris: form.uris.map((u) => ({ uri: u.uri.trim(), matchMode: u.matchMode })).filter((u) => u.uri !== ""),
@@ -119,6 +138,15 @@ export function Editor({ detail, create, onClose }: Props) {
   /** The row whose generator is open (07 §4.4: every password field). */
   const [generating, setGenerating] = useState<string | undefined>(undefined);
   const dirty = JSON.stringify(form) !== JSON.stringify(start);
+  /** The item types, for a new item only. */
+  const [types, setTypes] = useState<Template[]>([]);
+  useEffect(() => {
+    if (detail !== undefined) return;
+    request("templates.list", {}).then(setTypes, () => {
+      setTypes([]);
+    });
+  }, [detail]);
+  const hasUris = types.find((x) => x.id === form.template)?.hasUris ?? form.template === "login";
 
   useEffect(() => {
     nameRef.current?.focus();
@@ -172,11 +200,30 @@ export function Editor({ detail, create, onClose }: Props) {
       <header class="pr-item__head">
         {detail === undefined ? <Sigil source={{ kind: "empty" }} size="detail" /> : <Sigil source={{ kind: "svg", svg: detail.sigilSvg }} size="detail" />}
         <h2 class="pr-editor__title" id={titleId}>
-          {detail === undefined ? t("vault-edit.new-login") : t("vault-edit")}
+          {detail === undefined ? (form.template === "login" ? t("vault-edit.new-login") : t("vault-edit.new-item")) : t("vault-edit")}
         </h2>
       </header>
+      {detail === undefined && types.length > 0 && (
+        <label class="pr-editor__select">
+          <span>{t("vault-edit.type")}</span>
+          <select
+            aria-label={t("vault-edit.type")}
+            value={form.template}
+            onChange={(e) => {
+              const tpl = types.find((x) => x.id === e.currentTarget.value);
+              if (tpl !== undefined) setForm((f) => retype(f, tpl));
+            }}
+          >
+            {types.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <InputField label={t("vault-edit.name")} value={form.name} inputRef={nameRef} onInput={(v) => { setForm((f) => ({ ...f, name: v })); }} />
-      <h3 class="pr-heading">{t("vault-section-addresses")}</h3>
+      {hasUris && <h3 class="pr-heading">{t("vault-section-addresses")}</h3>}
       {form.uris.map((u, i) => (
         <div class="pr-editor__row" key={`uri-${String(i)}`}>
           <InputField label={t("vault-edit.address")} value={u.uri} mono onInput={(v) => { setForm((f) => ({ ...f, uris: f.uris.map((x, j) => (j === i ? { ...x, uri: v } : x)) })); }} />
@@ -202,11 +249,13 @@ export function Editor({ detail, create, onClose }: Props) {
           </Button>
         </div>
       ))}
-      <div>
-        <Button variant="quiet" icon="plus" onClick={() => { setForm((f) => ({ ...f, uris: [...f.uris, { uri: "", matchMode: "host" }] })); }}>
-          {t("vault-edit.add-address")}
-        </Button>
-      </div>
+      {hasUris && (
+        <div>
+          <Button variant="quiet" icon="plus" onClick={() => { setForm((f) => ({ ...f, uris: [...f.uris, { uri: "", matchMode: "host" }] })); }}>
+            {t("vault-edit.add-address")}
+          </Button>
+        </div>
+      )}
       <h3 class="pr-heading">{t("vault-section-fields")}</h3>
       {form.rows.map((r) =>
         r.draft.kind === "totp" && r.keepSecret ? null : (

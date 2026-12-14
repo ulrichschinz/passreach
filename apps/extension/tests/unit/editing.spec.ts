@@ -41,3 +41,11 @@ test("trash, restore, delete for good: vault page only, id checked", () => {
     expect(parseRequest({ v: 1, kind, params: { id: "abc", extra: 1 } })).toBeUndefined();
   }
 });
+
+test("item types for the editor: vault page only, no parameters", () => {
+  expect(allowed("vault", "templates.list")).toBe(true);
+  expect(allowed("popup", "templates.list")).toBe(false);
+  expect(allowed("content", "templates.list")).toBe(false);
+  expect(parseRequest({ v: 1, kind: "templates.list", params: {} })).toBeDefined();
+  expect(parseRequest({ v: 1, kind: "templates.list", params: { x: 1 } })).toBeUndefined();
+});

@@ -316,7 +316,12 @@ Chromium bzw. Firefox.
 - **Neues Login** (über **Login anlegen** im Popup, `+` oder `> neu login`):
   Name, Adressen (**Adresse hinzufügen**), Felder (Benutzername, Passwort,
   **Feld hinzufügen** der Art Text, Geheim, Adresse, E-Mail oder Einmal-Code),
-  Notizen, **Speichern** oder **Abbrechen**.
+  Notizen, **Speichern** oder **Abbrechen**. Die Wahl **Typ** oben macht aus
+  dem neuen Eintrag eine Karte, Identität, sichere Notiz, einen SSH-Schlüssel,
+  WLAN-, Softwarelizenz-, Bankkonto-, Ausweis-, API-Zugangs- oder eigenen
+  Eintrag: das Formular zeigt dann die Felder dieses Typs (versteckte wie
+  Kartennummer oder PIN bleiben versteckt), und Typen ohne Adressen blenden
+  den Adressbereich aus.
 - **Bearbeiten** öffnet dasselbe Formular für einen vorhandenen Eintrag.
   Jede Adresse hat eine Wahl **Abgleich**: Gleicher Host (Standard), Gleiche
   Domain, Genaue Adresse, Beginnt mit, Muster, Nie ausfüllen. Ein
