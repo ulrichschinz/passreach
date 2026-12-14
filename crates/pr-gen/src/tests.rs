@@ -169,7 +169,7 @@ fn passphrase_respects_the_spec() {
             .iter()
             .filter(|w| w.ends_with(|c: char| c.is_ascii_digit()))
             .collect();
-        assert_eq!(with_digit.len(), 1, "{}", &*p);
+        assert_eq!(with_digit.len(), 1, "{}", *p);
     }
     let plain = passphrase(&PassphraseSpec::default()).unwrap();
     let list = words();
