@@ -845,6 +845,105 @@ async fn health_report_finds_weak_reused_and_missing_factors() {
     assert!(r.compromised.is_none());
 }
 
+/// Item history and restore (`08` §4.5, `spec/protocol.md` §6.7) on the
+/// real client: committed revisions with device and changes, a pending
+/// local change on top, restore writes the old content as a new revision
+/// and keeps the replaced password in the password history.
+#[tokio::test(flavor = "multi_thread")]
+async fn history_lists_revisions_and_restore_brings_old_content_back() {
+    let cfg = Config {
+        listen: "127.0.0.1:0".parse().unwrap(),
+        signer: Some(RealSigner::new()),
+        ..Config::default()
+    };
+    let mock = MockServer::start(cfg).await.unwrap();
+    let token = mock.add_invite(None);
+    let link = invite_link(&mock.base_url(), &mock.server_id(), &token);
+    let a = RealClient::new(Arc::new(HyperHttp::new()));
+    a.onboarding()
+        .create_account(&link, SecretString::from(PW), device("laptop"))
+        .await
+        .unwrap();
+    let item = a
+        .vault()
+        .create(login("Mail", "erin", "first-pw-1"))
+        .await
+        .unwrap();
+    let id = item.summary.id.clone();
+    // Not yet synced: one pending revision, current.
+    let h = a.vault().history(id.clone()).await.unwrap();
+    assert_eq!(h.len(), 1, "{h:?}");
+    assert!(h[0].current);
+    assert_eq!(h[0].changes, vec!["created".to_owned()]);
+    a.sync().now().await.unwrap();
+
+    // Second revision: new password and name.
+    let view = a.vault().get(id.clone()).await.unwrap();
+    let mut d = login("Mail (new)", "erin", "second-pw-2");
+    for (f, v) in d.fields.iter_mut().zip(&view.fields) {
+        f.field_id = Some(v.field_id.clone());
+    }
+    a.vault()
+        .update(id.clone(), view.revision, d)
+        .await
+        .unwrap();
+    a.sync().now().await.unwrap();
+
+    let h = a.vault().history(id.clone()).await.unwrap();
+    assert_eq!(h.len(), 2, "{h:?}");
+    assert!(h[0].current && !h[1].current);
+    assert!(h[0].revision > h[1].revision);
+    assert_eq!(h[0].device_name.as_deref(), Some("laptop"));
+    assert!(
+        h[0].changes.contains(&"name".to_owned()),
+        "{:?}",
+        h[0].changes
+    );
+    assert!(
+        h[0].changes.contains(&"Password".to_owned()),
+        "{:?}",
+        h[0].changes
+    );
+
+    // Restore the first revision.
+    let old = h[1].revision;
+    let restored = a.vault().restore_revision(id.clone(), old).await.unwrap();
+    assert_eq!(restored.summary.name, "Mail");
+    let pw = restored
+        .fields
+        .iter()
+        .find(|f| f.kind == FieldKind::Password)
+        .and_then(|f| match &f.value {
+            FieldValue::Hidden { handle } => Some(handle.clone()),
+            _ => None,
+        })
+        .unwrap();
+    let shown = a.vault().reveal(pw).await.unwrap();
+    assert_eq!(shown.expose(), "first-pw-1");
+    assert_eq!(
+        restored.password_history.len(),
+        2,
+        "{:?}",
+        restored.password_history
+    );
+    // The restore is a pending revision on top; after sync three are kept.
+    let h = a.vault().history(id.clone()).await.unwrap();
+    assert_eq!(h.len(), 3, "{h:?}");
+    a.sync().now().await.unwrap();
+    let h = a.vault().history(id.clone()).await.unwrap();
+    assert_eq!(h.len(), 3, "{h:?}");
+    // Restoring the current revision changes nothing; an unknown one fails.
+    a.vault()
+        .restore_revision(id.clone(), h[0].revision)
+        .await
+        .unwrap();
+    assert_eq!(a.vault().history(id.clone()).await.unwrap().len(), 3);
+    assert!(matches!(
+        a.vault().restore_revision(id.clone(), 999).await,
+        Err(pr_client::ClientError::NotFound { .. })
+    ));
+}
+
 /// Device pairing (`spec/protocol.md` §9.1, ADR 0124): A starts, B answers
 /// with the link, both see the same safety number, B accepts, A approves
 /// with the master password and hands over; B then sees all of A's items.

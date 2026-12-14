@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use pr_format::{Field, ItemBody, KnownKind, PasswordHistoryEntry, Uri, UriMatch};
 use pr_vault::Replica;
 
-use super::{RealClient, internal, now_secs, unsup};
+use super::{RealClient, internal, now_secs};
 use crate::*;
 
 type PSecret = pr_format::SecretString;
@@ -632,12 +632,32 @@ impl crate::Vault for RealClient {
         }))
     }
 
-    fn history(&self, _id: ItemId) -> ApiFuture<'_, Vec<Revision>> {
-        unsup("Vault::history")
+    fn history(&self, id: ItemId) -> ApiFuture<'_, Vec<Revision>> {
+        ready(self.with_vaults(|v, a| {
+            let names: BTreeMap<[u8; 16], String> = a
+                .chain
+                .devices()
+                .map(|d| (d.cert.device_id, d.cert.name.clone()))
+                .collect();
+            Ok(item_history(&v.personal, &id, a.device_id, &names)?.0)
+        }))
     }
 
-    fn restore_revision(&self, _id: ItemId, _revision: u64) -> ApiFuture<'_, ItemView> {
-        unsup("Vault::restore_revision")
+    fn restore_revision(&self, id: ItemId, revision: u64) -> ApiFuture<'_, ItemView> {
+        let r = (|| {
+            self.write_items(|r| {
+                let (_, cur) = get_body(r, &id)?;
+                let old = kept_revision(r, &id, revision)?;
+                let Some(old) = old else {
+                    // The current (possibly not yet synced) content.
+                    return Ok(());
+                };
+                let body = restored_body(cur, old, now_secs());
+                r.edit(&id.to_bytes(), body).map_err(internal)
+            })?;
+            self.view_of(&id)
+        })();
+        self.saved(r)
     }
 
     fn add_attachment(
@@ -825,4 +845,158 @@ impl RealClient {
             Ok(crate::health::build(logins, now_secs(), pr_gen::is_weak))
         })
     }
+}
+
+/// The revisions of an item, newest first (`08` §4.5): the opened revisions
+/// the replica keeps (`spec/protocol.md` §6.7, the last 10) and, on top, a
+/// local change not yet committed (revision = newest kept + 1, by this
+/// device). Also returns the number of that pending revision, if any.
+pub(super) fn item_history(
+    r: &Replica,
+    id: &ItemId,
+    this_device: [u8; 16],
+    names: &BTreeMap<[u8; 16], String>,
+) -> ClientResult<(Vec<Revision>, Option<u64>)> {
+    let key = id.to_bytes();
+    let (_, current) = get_body(r, id)?;
+    let kept: Vec<(u64, [u8; 16], &ItemBody)> = r
+        .item(&key)
+        .map(|i| i.history_authored().map(|(n, a, b)| (n, *a, b)).collect())
+        .unwrap_or_default();
+    let rev = |n: u64, dev: [u8; 16], b: &ItemBody, prev: Option<&ItemBody>| Revision {
+        revision: n,
+        modified_at: b.modified_at,
+        device_id: DeviceId::from_bytes(dev),
+        device_name: names.get(&dev).cloned(),
+        changes: body_changes(prev, b),
+        current: false,
+    };
+    let mut out = Vec::with_capacity(kept.len() + 1);
+    let mut prev: Option<&ItemBody> = None;
+    for (n, dev, b) in &kept {
+        out.push(rev(*n, *dev, b, prev));
+        prev = Some(b);
+    }
+    let mut pending = None;
+    if prev != Some(&current) {
+        let n = kept.last().map_or(0, |(n, _, _)| n + 1);
+        out.push(rev(n, this_device, &current, prev));
+        pending = Some(n);
+    }
+    if let Some(last) = out.last_mut() {
+        last.current = true;
+    }
+    out.reverse();
+    Ok((out, pending))
+}
+
+/// The content of a kept revision; `Ok(None)` for the current revision
+/// (committed or a pending local change), which needs no restore.
+fn kept_revision(r: &Replica, id: &ItemId, revision: u64) -> ClientResult<Option<ItemBody>> {
+    let key = id.to_bytes();
+    let (_, current) = get_body(r, id)?;
+    let kept = r
+        .item(&key)
+        .and_then(|i| i.history_authored().find(|(n, _, _)| *n == revision))
+        .map(|(_, _, b)| b.clone());
+    match kept {
+        Some(b) if b == current => Ok(None),
+        Some(b) => Ok(Some(b)),
+        None => {
+            let newest = r
+                .item(&key)
+                .and_then(|i| i.history_authored().last().map(|(n, _, _)| n));
+            let pending_rev = newest.map_or(0, |n| n + 1);
+            let pending = r
+                .item(&key)
+                .and_then(|i| i.history_authored().last().map(|(_, _, b)| b != &current))
+                .unwrap_or(true);
+            if pending && revision == pending_rev {
+                Ok(None)
+            } else {
+                Err(ClientError::not_found(NotFoundKind::Revision))
+            }
+        }
+    }
+}
+
+/// An old revision's content written as a new revision: the content
+/// (name, fields, addresses, tags, notes, flags) comes back; the item's
+/// place (trash, archive), attachments, passkeys, conflicts, creation time
+/// and password history stay current. A password that the restore replaces
+/// goes into the password history, so nothing is lost.
+pub(super) fn restored_body(cur: ItemBody, old: ItemBody, now: u64) -> ItemBody {
+    let mut history = cur.password_history.clone().unwrap_or_default();
+    let pw = |b: &ItemBody| {
+        b.fields
+            .as_deref()
+            .unwrap_or_default()
+            .iter()
+            .find(|f| is_kind(f, KnownKind::Password))
+            .and_then(|f| match &f.value {
+                pr_format::FieldValue::Text(t) if !t.expose().is_empty() => Some(t.clone()),
+                _ => None,
+            })
+    };
+    if let Some(cur_pw) = pw(&cur)
+        && pw(&old).as_ref() != Some(&cur_pw)
+    {
+        history.insert(
+            0,
+            PasswordHistoryEntry {
+                value: cur_pw,
+                replaced_at: now,
+                unknown: Default::default(),
+            },
+        );
+        history.truncate(pr_format::limits::MAX_PASSWORD_HISTORY);
+    }
+    ItemBody {
+        trashed_at: cur.trashed_at,
+        archived: cur.archived,
+        attachments: cur.attachments,
+        passkeys: cur.passkeys,
+        conflicts: cur.conflicts,
+        created_at: cur.created_at,
+        password_history: (!history.is_empty()).then_some(history),
+        modified_at: now,
+        ..old
+    }
+}
+
+/// What changed between two revisions: key names, or field labels for
+/// fields (never values).
+fn body_changes(old: Option<&ItemBody>, new: &ItemBody) -> Vec<String> {
+    let Some(old) = old else {
+        return vec!["created".to_owned()];
+    };
+    let mut out = Vec::new();
+    let mut key = |changed: bool, name: &str| {
+        if changed {
+            out.push(name.to_owned());
+        }
+    };
+    key(old.name != new.name, "name");
+    key(old.notes != new.notes, "notes");
+    key(old.uris != new.uris, "uris");
+    key(old.tags != new.tags, "tags");
+    key(old.favorite != new.favorite, "favorite");
+    key(old.reprompt != new.reprompt, "reprompt");
+    key(old.archived != new.archived, "archived");
+    key(old.trashed_at != new.trashed_at, "trashed");
+    key(old.attachments != new.attachments, "attachments");
+    key(old.passkeys != new.passkeys, "passkeys");
+    let of = old.fields.as_deref().unwrap_or_default();
+    let nf = new.fields.as_deref().unwrap_or_default();
+    for f in nf {
+        if of.iter().find(|g| g.field_id == f.field_id) != Some(f) {
+            out.push(f.label.expose().to_owned());
+        }
+    }
+    for f in of {
+        if !nf.iter().any(|g| g.field_id == f.field_id) {
+            out.push(f.label.expose().to_owned());
+        }
+    }
+    out
 }

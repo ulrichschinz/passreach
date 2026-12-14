@@ -69,7 +69,7 @@ pub struct LocalItem {
     status: ItemStatus,
     author_device: Id16,
     since: u64,
-    history: VecDeque<(u64, ItemBody)>,
+    history: VecDeque<(u64, Id16, ItemBody)>,
 }
 
 impl LocalItem {
@@ -99,7 +99,13 @@ impl LocalItem {
 
     /// The last opened revisions, oldest first: `(revision, body)`.
     pub fn history(&self) -> impl Iterator<Item = (u64, &ItemBody)> {
-        self.history.iter().map(|(r, b)| (*r, b))
+        self.history.iter().map(|(r, _, b)| (*r, b))
+    }
+
+    /// The last opened revisions with the device that wrote each, oldest
+    /// first: `(revision, author device, body)`.
+    pub fn history_authored(&self) -> impl Iterator<Item = (u64, &Id16, &ItemBody)> {
+        self.history.iter().map(|(r, a, b)| (*r, a, b))
     }
 }
 
@@ -480,7 +486,7 @@ impl Replica {
         if !matches!(item.status, ItemStatus::Damaged { .. }) {
             return Err(ReplicaError::NotEditable);
         }
-        let (_, body) = item.history.back().ok_or(ReplicaError::NotEditable)?;
+        let (_, _, body) = item.history.back().ok_or(ReplicaError::NotEditable)?;
         let pending = Pending {
             base_revision: Some(item.record.revision),
             base: None,
@@ -536,7 +542,7 @@ impl Replica {
             .map(|i| i.history)
             .unwrap_or_default();
         if let ItemStatus::Open(RecordContent::Item(body)) = &status {
-            history.push_back((record.revision, (**body).clone()));
+            history.push_back((record.revision, author, (**body).clone()));
             while history.len() > limit {
                 history.pop_front();
             }
@@ -667,7 +673,7 @@ impl Replica {
                     RescuedItem {
                         purged_by: commit.author_device_id,
                         purged_at: commit.time,
-                        history: i.history.into_iter().collect(),
+                        history: i.history.into_iter().map(|(r, _, b)| (r, b)).collect(),
                     },
                 );
             }

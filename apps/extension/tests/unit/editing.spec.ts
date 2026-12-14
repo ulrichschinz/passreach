@@ -49,3 +49,16 @@ test("item types for the editor: vault page only, no parameters", () => {
   expect(parseRequest({ v: 1, kind: "templates.list", params: {} })).toBeDefined();
   expect(parseRequest({ v: 1, kind: "templates.list", params: { x: 1 } })).toBeUndefined();
 });
+
+test("history and restore of an old version: vault page only, parameters checked", () => {
+  expect(allowed("vault", "vault.history")).toBe(true);
+  expect(allowed("popup", "vault.history")).toBe(false);
+  expect(allowed("content", "vault.history")).toBe(false);
+  expect(parseRequest({ v: 1, kind: "vault.history", params: { id: "abc" } })).toBeDefined();
+  expect(parseRequest({ v: 1, kind: "vault.history", params: {} })).toBeUndefined();
+  expect(allowed("vault", "vault.restoreRevision")).toBe(true);
+  expect(allowed("content", "vault.restoreRevision")).toBe(false);
+  expect(parseRequest({ v: 1, kind: "vault.restoreRevision", params: { id: "abc", revision: 3 } })).toBeDefined();
+  expect(parseRequest({ v: 1, kind: "vault.restoreRevision", params: { id: "abc", revision: "3" } })).toBeUndefined();
+  expect(parseRequest({ v: 1, kind: "vault.restoreRevision", params: { id: "abc" } })).toBeUndefined();
+});

@@ -94,6 +94,7 @@ Items
   attach rm <item> <attachment> [--yes]
                                   remove an attachment from the item
   restore <item>                  bring an item back from the trash
+  restore <item> --revision N     bring back an old version (see history)
   empty-trash [--yes]             delete everything in the trash for good
   archive <item> / unarchive <item>
                                   move into / out of the archive

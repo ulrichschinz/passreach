@@ -192,6 +192,9 @@ fn one_item(ctx: &mut Ctx<'_>, args: &Args, usage: &str, view: ListView) -> R<It
 
 /// `restore <item>`: back from the trash.
 pub fn restore(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
+    if args.value("revision").is_some() {
+        return restore_revision(ctx, args, 1);
+    }
     args.allow(&[], &[])?;
     let id = one_item(
         ctx,
@@ -276,31 +279,39 @@ pub fn tags(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     Ok(())
 }
 
+/// `history restore <item> --revision N` and `restore <item> --revision N`:
+/// writes an old revision's content as a new revision. The item name starts
+/// at positional `from`.
+fn restore_revision(ctx: &mut Ctx<'_>, args: &Args, from: usize) -> R<()> {
+    const USAGE: &str = "usage: passreach restore <item> --revision N";
+    args.allow(&["yes"], &["revision"])?;
+    let rev: u64 = args
+        .value("revision")
+        .ok_or(USAGE)?
+        .parse()
+        .map_err(|_| "usage: --revision takes a number".to_owned())?;
+    let query = args
+        .positional
+        .get(from..)
+        .filter(|r| !r.is_empty())
+        .map(|r| r.join(" "))
+        .ok_or(USAGE)?;
+    ensure_unlocked(ctx)?;
+    let id = resolve(ctx, &query, ListView::All)?;
+    let item = api(ctx.client.vault().restore_revision(id, rev))?;
+    say!(
+        ctx,
+        "Restored revision {rev} of {}; it is now revision {}.",
+        item.summary.name,
+        item.revision
+    );
+    Ok(())
+}
+
 /// `history <item>` and `history restore <item> --revision N`.
 pub fn history(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
     if args.arg(0) == Some("restore") {
-        args.allow(&["yes"], &["revision"])?;
-        let rev: u64 = args
-            .value("revision")
-            .ok_or("usage: passreach history restore <item> --revision N")?
-            .parse()
-            .map_err(|_| "usage: --revision takes a number".to_owned())?;
-        let query = args
-            .positional
-            .get(2..)
-            .filter(|r| !r.is_empty())
-            .map(|r| r.join(" "))
-            .ok_or("usage: passreach history restore <item> --revision N")?;
-        ensure_unlocked(ctx)?;
-        let id = resolve(ctx, &query, ListView::All)?;
-        let item = api(ctx.client.vault().restore_revision(id, rev))?;
-        say!(
-            ctx,
-            "Restored revision {rev} of {}; it is now revision {}.",
-            item.summary.name,
-            item.revision
-        );
-        return Ok(());
+        return restore_revision(ctx, args, 2);
     }
     args.allow(&[], &[])?;
     let id = one_item(ctx, args, "passreach history <item>", ListView::All)?;
@@ -330,14 +341,11 @@ pub fn history(ctx: &mut Ctx<'_>, args: &Args) -> R<()> {
             ctx,
             "rev {:>3}  {}  {dev}  {}{cur}",
             r.revision,
-            r.modified_at,
+            utc_time(r.modified_at),
             r.changes.join(", ")
         );
     }
-    say!(
-        ctx,
-        "Go back with: passreach history restore <item> --revision N"
-    );
+    say!(ctx, "Go back with: passreach restore <item> --revision N");
     Ok(())
 }
 
@@ -1393,6 +1401,28 @@ pub(crate) fn pick_choose(
 
 /// Most candidates `pick` lists.
 const PICK_MAX: usize = 15;
+
+/// `YYYY-MM-DD HH:MM UTC` for Unix seconds (civil calendar, no time zone
+/// data needed).
+pub fn utc_time(secs: u64) -> String {
+    let days = i64::try_from(secs / 86_400).unwrap_or(0);
+    let rem = secs % 86_400;
+    // Howard Hinnant's civil_from_days.
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!(
+        "{y:04}-{m:02}-{d:02} {:02}:{:02} UTC",
+        rem / 3600,
+        rem % 3600 / 60
+    )
+}
 
 #[cfg(test)]
 mod tests {

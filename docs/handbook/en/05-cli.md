@@ -91,6 +91,7 @@ Items
               [--reprompt|--no-reprompt]
   rm <item> [--forever [--yes]]   move to the trash (or delete for good)
   restore <item>                  bring an item back from the trash
+  restore <item> --revision N     bring back an old version (see history)
   empty-trash [--yes]             delete everything in the trash for good
   archive <item> / unarchive <item>
                                   move into / out of the archive
@@ -884,8 +885,8 @@ These commands do what the extension's item menu does.
 | `fav <item>` / `unfav <item>` | Marks an item as favourite (`ls --favorites`) or removes the mark. |
 | `duplicate <item>` (alias `dup`) | Creates a copy of the item and prints its short id and name. |
 | `tags` | Lists every tag with the number of items carrying it. |
-| `history <item>` | Lists the revisions of an item: number, time (Unix seconds), device and what changed; the current revision is marked `(current)`. |
-| `history restore <item> --revision N` | Goes back to revision `N`. The old content becomes a new revision, nothing is lost. |
+| `history <item>` | Lists the revisions of an item, newest first: number, time (UTC), device and what changed (key names or field labels, never values); the current revision is marked `(current)`. The device keeps the last 10 synced revisions; a change not yet synced is listed on top as the current one. |
+| `restore <item> --revision N` (also `history restore <item> --revision N`) | Goes back to revision `N`. The old content (name, fields, addresses, tags, notes) becomes a new revision; trash or archive state, attachments, passkeys and the password history stay as they are, and a password the restore replaces goes into the password history, so nothing is lost. Output: `Restored revision 3 of Mail; it is now revision 5.` |
 | `health` | Password health like the extension's report, computed offline (nothing is sent): score, weak passwords, groups of reused passwords, old passwords (unchanged for over a year), logins without a second factor, those of them whose site offers one-time codes (built-in list) and logins without an address. `--json` for scripts (keys `score`, `checked`, `weak`, `reused`, `old`, `no_second_factor`, `totp_offered`, `no_url`). Fix a finding with `passreach edit <id> --generate`. |
 | `attach ls <item>` | Lists the attachments of an item (size and name; `--json`). |
 | `attach add <item> --file PATH [--name N]` | Adds a file as an encrypted attachment (at most 100 MiB); the name defaults to the file name. |

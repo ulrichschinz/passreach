@@ -450,7 +450,11 @@ zeigt wie der Knopf in der Symbolleiste, ob der Tresor gesperrt ist.
   Domain, Genaue Adresse, Beginnt mit, Muster, Nie ausfüllen. Ein
   Passwortfeld hat **Erzeugen** (20 zufällige Zeichen). Verborgene Felder
   bleiben unverändert, wenn du sie leer lässt. Der **Verlauf** des Eintrags
-  listet frühere Versionen; **Wiederherstellen** holt eine zurück.
+  listet frühere Fassungen mit Datum, Gerät und was sich geändert hat (nie
+  Werte); das Gerät behält die letzten 10. **Wiederherstellen** holt eine
+  zurück: der alte Inhalt wird eine neue Fassung, Anhänge, Passkeys und
+  Papierkorb- oder Archivzustand bleiben, und ein ersetztes Passwort kommt in
+  den Passwortverlauf.
 - **In den Papierkorb** (nach einer Rückfrage) legt den Eintrag in den
   **Papierkorb**. Dort hat er **Wiederherstellen** und **Endgültig löschen**;
   Letzteres fragt vorher und lässt sich auf keinem Gerät rückgängig machen.

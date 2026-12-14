@@ -895,8 +895,14 @@ function ItemPane({ id, say, editing, onEdit, onCloseEditor, onBack, onChanged, 
           <ol class="pr-item__list pr-history">
             {history.map((r) => (
               <li key={r.revision} class="pr-history__entry">
-                <span class="pr-secondary">{t("vault-history-entry", { revision: r.revision, date: formatDate(locale, r.modifiedAt) })}</span>
-                {r.revision === item.revision ? (
+                <span class="pr-history__what">
+                  <span class="pr-secondary">{t("vault-history-entry", { revision: r.revision, date: formatDate(locale, r.modifiedAt) })}</span>
+                  <span class="pr-secondary pr-history__detail">
+                    {t("vault-history-entry.by", { device: r.deviceName ?? t("vault-history-entry.unknown-device") })}
+                    {r.changes.length === 0 ? null : ` · ${t("vault-history-change")}: ${r.changes.map((c) => historyChange(t, c)).join(", ")}`}
+                  </span>
+                </span>
+                {r.current ? (
                   <span class="pr-tag">{t("vault-history-entry.current")}</span>
                 ) : (
                   <Button variant="quiet" onClick={() => void restore(r.revision)}>
@@ -911,3 +917,23 @@ function ItemPane({ id, say, editing, onEdit, onCloseEditor, onBack, onChanged, 
     </article>
   );
 }
+
+/** A history change name in the user's language: key names are translated, field labels stay as written. */
+function historyChange(t: (id: AppTextId) => string, change: string): string {
+  const id = HISTORY_CHANGES[change];
+  return id === undefined ? change : t(id);
+}
+
+const HISTORY_CHANGES: Partial<Record<string, AppTextId>> = {
+  created: "vault-history-change.created",
+  name: "vault-history-change.name",
+  notes: "vault-history-change.notes",
+  uris: "vault-history-change.uris",
+  tags: "vault-history-change.tags",
+  favorite: "vault-history-change.favorite",
+  reprompt: "vault-history-change.reprompt",
+  archived: "vault-history-change.archived",
+  trashed: "vault-history-change.trashed",
+  attachments: "vault-history-change.attachments",
+  passkeys: "vault-history-change.passkeys",
+};

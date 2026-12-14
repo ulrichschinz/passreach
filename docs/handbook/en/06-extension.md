@@ -400,7 +400,11 @@ the lock state like the toolbar button.
   **Match** choice: Same host (default), Same domain, Exact address, Starts
   with, Pattern, Never fill. A password field has **Generate** (20 random
   characters). Hidden fields stay unchanged if you leave them empty. The
-  item's **History** lists earlier versions; **Restore** brings one back.
+  item's **History** lists earlier versions with date, device and what
+  changed (never values); the device keeps the last 10. **Restore** brings
+  one back: the old content becomes a new version, attachments, passkeys and
+  trash or archive state stay, and a replaced password goes into the
+  password history.
 - **Attachments** in the item view: **Attach file** encrypts a file (up to
   40 MiB in the extension; use `passreach attach add` for up to 100 MiB) and
   uploads it; each attachment shows its name and size with **Download**

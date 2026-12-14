@@ -499,6 +499,23 @@ fn l02_item_commands_and_json() {
     let hist = run(&fake, "history L02 Item --json").unwrap();
     let hist: serde_json::Value = serde_json::from_str(&hist).unwrap();
     assert!(hist.as_array().is_some_and(|a| !a.is_empty()), "{hist}");
+    // Go back to the oldest version, with both spellings.
+    let oldest = hist.as_array().unwrap().last().unwrap()["revision"]
+        .as_u64()
+        .unwrap();
+    let out = run(&fake, &format!("restore L02 Item --revision {oldest}")).unwrap();
+    assert!(
+        out.contains(&format!("Restored revision {oldest}")),
+        "{out}"
+    );
+    let out = run(
+        &fake,
+        &format!("history restore L02 Item --revision {oldest}"),
+    )
+    .unwrap();
+    assert!(out.contains("Restored revision"), "{out}");
+    let e = run(&fake, "restore L02 Item --revision x").unwrap_err();
+    assert_eq!(crate::extra::exit_code(&e), 2, "{e}");
     // Usage errors map to exit code 2, misses to 4.
     let e = run(&fake, "restore").unwrap_err();
     assert_eq!(crate::extra::exit_code(&e), 2, "{e}");
@@ -653,4 +670,14 @@ fn pick_candidates_from_ls_json() {
     let c = super::pick_candidates(&listing).unwrap();
     assert!(!c.is_empty() && c.iter().all(|(n, _, id)| !n.is_empty() && id.len() == 32));
     assert!(super::pick_candidates("not json").is_err());
+}
+
+#[test]
+fn utc_time_formats_civil_dates() {
+    assert_eq!(crate::extra::utc_time(0), "1970-01-01 00:00 UTC");
+    assert_eq!(
+        crate::extra::utc_time(1_765_752_600),
+        "2025-12-14 22:50 UTC"
+    );
+    assert_eq!(crate::extra::utc_time(951_782_400), "2000-02-29 00:00 UTC");
 }

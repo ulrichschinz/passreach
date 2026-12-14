@@ -94,6 +94,7 @@ Items
               [--reprompt|--no-reprompt]
   rm <item> [--forever [--yes]]   move to the trash (or delete for good)
   restore <item>                  bring an item back from the trash
+  restore <item> --revision N     bring back an old version (see history)
   empty-trash [--yes]             delete everything in the trash for good
   archive <item> / unarchive <item>
                                   move into / out of the archive
@@ -936,8 +937,8 @@ Diese Befehle tun, was das Eintragsmenü der Erweiterung tut.
 | `fav <item>` / `unfav <item>` | Markiert einen Eintrag als Favorit (`ls --favorites`) oder nimmt die Markierung weg. |
 | `duplicate <item>` (Alias `dup`) | Legt eine Kopie des Eintrags an und gibt ihre Kurz-ID und ihren Namen aus. |
 | `tags` | Listet alle Tags mit der Zahl der Einträge, die sie tragen. |
-| `history <item>` | Listet die Versionen eines Eintrags: Nummer, Zeit (Unix-Sekunden), Gerät und was sich geändert hat; die aktuelle ist mit `(current)` markiert. |
-| `history restore <item> --revision N` | Geht zu Version `N` zurück. Der alte Inhalt wird eine neue Version, nichts geht verloren. |
+| `history <item>` | Listet die Versionen eines Eintrags, neueste zuerst: Nummer, Zeit (UTC), Gerät und was sich geändert hat (Schlüsselnamen oder Feldbezeichnungen, nie Werte); die aktuelle ist mit `(current)` markiert. Das Gerät behält die letzten 10 synchronisierten Versionen; eine noch nicht synchronisierte Änderung steht oben als aktuelle. |
+| `restore <item> --revision N` (auch `history restore <item> --revision N`) | Geht zu Version `N` zurück. Der alte Inhalt (Name, Felder, Adressen, Tags, Notizen) wird eine neue Version; Papierkorb- oder Archivzustand, Anhänge, Passkeys und Passwortverlauf bleiben, und ein Passwort, das die Wiederherstellung ersetzt, kommt in den Passwortverlauf. Nichts geht verloren. Ausgabe: `Restored revision 3 of Mail; it is now revision 5.` |
 | `health` | Passwort-Gesundheit wie im Bericht der Erweiterung, offline berechnet (nichts wird gesendet): Punktzahl, schwache Passwörter, Gruppen mehrfach verwendeter Passwörter, alte Passwörter (über ein Jahr unverändert), Logins ohne zweiten Faktor, davon die, deren Seite Einmalcodes anbietet (eingebaute Liste), und Logins ohne Adresse. `--json` für Skripte (Schlüssel `score`, `checked`, `weak`, `reused`, `old`, `no_second_factor`, `totp_offered`, `no_url`). Einen Befund behebt `passreach edit <id> --generate`. |
 | `attach ls <item>` | Listet die Anhänge eines Eintrags (Größe und Name; `--json`). |
 | `attach add <item> --file PATH [--name N]` | Fügt eine Datei als verschlüsselten Anhang hinzu (höchstens 100 MiB); der Name ist ohne `--name` der Dateiname. |

@@ -758,6 +758,17 @@ body[data-page="popup"] .pr-popup {
   gap: var(--pr-space-2);
 }
 
+.pr-history__what {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.pr-history__detail {
+  font-size: var(--pr-font-size-sm);
+  overflow-wrap: anywhere;
+}
+
 .pr-link {
   color: var(--pr-dusk);
   text-underline-offset: 0.2em;
