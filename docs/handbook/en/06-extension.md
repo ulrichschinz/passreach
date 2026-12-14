@@ -214,6 +214,11 @@ of their own.
   Match for the page without opening the popup; Related and Unrelated items
   always need the popup. Change the key in the browser's extension
   shortcut settings. PassReach never fills on page load by itself.
+- **Logins in several steps** (e-mail first, password on the next page or
+  after "Next"): after you filled the first step, PassReach remembers the
+  item for this tab and site for two minutes. Press the fill shortcut on the
+  next step and the same item is filled, with the confirmation you already
+  gave; only the item, never a value, is remembered.
 - **A form that would send your login elsewhere is not filled.** If the
   login form (its `action`, or the `formaction` of a submit button) posts to
   another site, or to plain `http://`, PassReach fills nothing and the popup

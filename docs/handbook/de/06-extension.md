@@ -247,6 +247,12 @@ jeweils als eigene Website.
   Einträge brauchen immer das Popup. Die Taste lässt sich in den
   Tastenkürzel-Einstellungen des Browsers ändern. PassReach füllt nie von
   selbst beim Laden einer Seite.
+- **Anmeldung in mehreren Schritten** (erst E-Mail, das Passwort auf der
+  nächsten Seite oder nach „Weiter“): Nach dem ersten Schritt merkt sich
+  PassReach den Eintrag für diesen Tab und diese Seite zwei Minuten lang.
+  Drückst du im nächsten Schritt das Füll-Tastenkürzel, wird derselbe
+  Eintrag gefüllt, mit der schon gegebenen Bestätigung; gemerkt wird nur der
+  Eintrag, nie ein Wert.
 - **Ein Formular, das deine Anmeldung woandershin schicken würde, wird nicht
   gefüllt.** Sendet das Login-Formular (sein `action` oder das `formaction`
   eines Absende-Knopfs) an eine andere Website oder an einfaches `http://`,

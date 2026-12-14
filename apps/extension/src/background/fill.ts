@@ -95,6 +95,29 @@ async function needed(core: Core, origin: string, https: boolean, id: string): P
 
 const RANK: Record<FillConfirm, number> = { none: 0, related: 1, unrelated: 2 };
 
+/**
+ * Multi-step logins (E-05): after a fill that wrote only part of a login
+ * (the username step, or the password step of an item with a one-time
+ * code), the item is carried for this tab and origin for two minutes, with
+ * the confirmation the user gave. The next step (keyboard shortcut or the
+ * popup's first row) fills the same item. Only ids and levels are kept,
+ * never values; locking forgets them with the worker.
+ */
+interface Carried { origin: string; id: string; confirm: FillConfirm; until: number }
+const carried = new Map<number, Carried>();
+const CARRY_MS = 120_000;
+
+/** The item carried from the previous step of a login in this tab, if still valid for this origin. */
+export function carriedItem(tabId: number, origin: string, now = Date.now()): Carried | undefined {
+  const c = carried.get(tabId);
+  if (c === undefined) return undefined;
+  if (c.until < now || c.origin !== origin) {
+    carried.delete(tabId);
+    return undefined;
+  }
+  return c;
+}
+
 /** Fills item `id` into the active tab if `confirm` covers its level. */
 export async function fillItem(core: Core, api: WebExt, id: string, confirm: FillConfirm, fills?: FillRecords, frameOrigin?: string): Promise<FillResult> {
   const tab = await activeTab(api);
@@ -155,6 +178,10 @@ export async function fillItem(core: Core, api: WebExt, id: string, confirm: Fil
   const frames = Array.isArray(r?.frames) ? r.frames.filter((f): f is string => typeof f === "string") : [];
   if (frameOrigin === undefined && !report.username && !report.password && report.otp !== true && frames[0] !== undefined) return result("needsFrame", NOTHING, frames[0]);
   if (report.password) await fills?.note(tab.tabId, tab.origin, report.username ? username : undefined, password);
+  // Part of a login written and more to come: carry the item to the next step.
+  const partial = (report.username && !report.password && (password ?? "") !== "") || (report.password && otp !== undefined && report.otp !== true);
+  if (frameOrigin === undefined && partial) carried.set(tab.tabId, { origin: tab.origin, id, confirm, until: Date.now() + CARRY_MS });
+  else if (report.password || report.otp === true) carried.delete(tab.tabId);
   return result(report.username || report.password || report.otp === true ? "filled" : "noForm", report);
 }
 
@@ -162,6 +189,10 @@ export async function fillItem(core: Core, api: WebExt, id: string, confirm: Fil
 export async function fillByCommand(core: Core, api: WebExt, fills?: FillRecords): Promise<FillResult> {
   const tab = await activeTab(api);
   if (tab === undefined || !tab.https || core.client.status().lock !== "unlocked") return result("noPage");
+  // The next step of a login started in this tab: the same item, with the
+  // confirmation given at the first step (same origin only).
+  const carry = carriedItem(tab.tabId, tab.origin);
+  if (carry !== undefined) return fillItem(core, api, carry.id, carry.confirm, fills);
   const found = await candidates(core, tab.origin);
   const first = found.hits[0];
   if (first === undefined) return result("needsConfirm");
