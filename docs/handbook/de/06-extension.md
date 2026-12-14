@@ -308,11 +308,33 @@ Du öffnest sie im Popup-Menü (**Tresor öffnen**) oder auf der
 Einrichtungsseite (**Tresor öffnen**). Sie läuft auch in der Seitenleiste von
 Chromium bzw. Firefox.
 
-- **Ansichten** links: Alle, Favoriten, Codes, Karten, Notizen, Papierkorb.
+- **Ansichten** links: Alle, Favoriten, Codes, Passkeys, Karten, Notizen,
+  Archiv, Papierkorb, danach deine meistbenutzten Tags. Jede leere Ansicht
+  sagt, was dort hingehört.
 - **Sortieren nach**: Name, Zuletzt benutzt, Zuletzt geändert.
-- Wähle einen Eintrag aus, um ihn zu sehen: Name und Host, **Bearbeiten**,
-  **Zu den Favoriten**, **Adressen** und **Zugang** mit Benutzername und
-  Passwort (**Kopieren**, **Zeigen**, **Großanzeige**).
+- Wähle einen Eintrag aus, um ihn zu sehen: Name und Host, seine Tags,
+  **Bearbeiten**, **Zu den Favoriten**, **Archivieren**, **Duplizieren**,
+  **Adressen** und **Zugang** mit Benutzername und Passwort (**Kopieren**,
+  **Zeigen**, **Großanzeige**). Ein Eintrag mit Code zeigt den aktuellen
+  Code mit der Restzeit; nach Ablauf erscheint der nächste. **Frühere
+  Passwörter** listet die Passwörter, die der Eintrag vorher hatte, jedes
+  verborgen, bis du **Zeigen** oder **Kopieren** wählst.
+- **Archivieren** räumt einen Eintrag beiseite: Er bleibt auffindbar und in
+  der Ansicht **Archiv**, wird aber nie zum Ausfüllen angeboten. **Aus dem
+  Archiv holen** holt ihn zurück. **Duplizieren** legt eine Kopie mit
+  „(copy)“ im Namen an und öffnet sie.
+- **Tags**: Im Bearbeiten-Formular trennst du Tags mit Kommas. Ein
+  Schrägstrich bildet Ordner: `arbeit/kunden` ist der Tag `kunden` im Ordner
+  `arbeit`. `#arbeit` in der Suchzeile listet den Ordner mit allen
+  Unter-Tags.
+- **Auswählen** (über der Liste) startet die Sammelauswahl: Klicke Einträge
+  an oder wähle **Alle auswählen**. Dann **Archivieren** (in der Ansicht
+  Archiv **Aus dem Archiv holen**), **Tag hinzufügen**, **Tag entfernen**
+  (ein Ordner nimmt seine Unter-Tags mit) oder **In den Papierkorb**; in der
+  Ansicht Papierkorb **Wiederherstellen**. **Fertig** oder `Esc` beendet die
+  Auswahl.
+- **Papierkorb leeren** (in der Ansicht Papierkorb) löscht nach einer
+  Rückfrage alle Einträge im Papierkorb endgültig auf allen Geräten.
 - **Neues Login** (über **Login anlegen** im Popup, `+` oder `> neu login`):
   Name, Adressen (**Adresse hinzufügen**), Felder (Benutzername, Passwort,
   **Feld hinzufügen** der Art Text, Geheim, Adresse, E-Mail oder Einmal-Code),
