@@ -122,14 +122,33 @@ function refused(): DOMException {
   return new DOMException("The operation either timed out or was not allowed.", "NotAllowedError");
 }
 
-if (creds !== undefined && marker.__passreachPasskeys !== true && window.top === window && location.protocol === "https:") {
+/**
+ * Whether the page's Permissions-Policy allows the feature in this
+ * document (Cure53 BWN-14-003): where the browser exposes the policy, a
+ * disallowed feature goes to the browser, which refuses it. Without the
+ * API (Firefox) the browser's own call applies the policy the same way
+ * for frames; PassReach serves top frames only.
+ */
+function policyAllows(feature: string): boolean {
+  const d = document as Document & { featurePolicy?: { allowsFeature(f: string): boolean }; permissionsPolicy?: { allowsFeature(f: string): boolean } };
+  const policy = d.permissionsPolicy ?? d.featurePolicy;
+  try {
+    return policy === undefined || policy.allowsFeature(feature);
+  } catch {
+    return true;
+  }
+}
+
+// Top frame, HTTPS, a real (not opaque) origin in a secure context only
+// (Cure53 BWN-14-005: a sandboxed document has the origin "null").
+if (creds !== undefined && marker.__passreachPasskeys !== true && window.top === window && location.protocol === "https:" && window.origin !== "null" && window.isSecureContext) {
   marker.__passreachPasskeys = true;
   const nativeCreate = creds.create.bind(creds);
   const nativeGet = creds.get.bind(creds);
 
   const create = async (options?: CredentialCreationOptions): Promise<Credential | null> => {
     const pk = options?.publicKey;
-    if (pk === undefined || options?.signal?.aborted === true) return nativeCreate(options);
+    if (pk === undefined || options?.signal?.aborted === true || !policyAllows("publickey-credentials-create")) return nativeCreate(options);
     const outcome = await ask({
       op: "create",
       rpId: pk.rp.id ?? null,
@@ -149,7 +168,7 @@ if (creds !== undefined && marker.__passreachPasskeys !== true && window.top ===
   const get = async (options?: CredentialRequestOptions): Promise<Credential | null> => {
     const pk = options?.publicKey;
     // Conditional UI (autofill of passkeys) stays the browser's in this version.
-    if (pk === undefined || options?.mediation === "conditional" || options?.signal?.aborted === true) return nativeGet(options);
+    if (pk === undefined || options?.mediation === "conditional" || options?.signal?.aborted === true || !policyAllows("publickey-credentials-get")) return nativeGet(options);
     const outcome = await ask({
       op: "get",
       rpId: pk.rpId ?? null,

@@ -132,3 +132,58 @@ test("create and get on a demo page through the PassReach dialog", async ({ driv
   expect(await page.evaluate(() => navigator.credentials.create.toString().includes("[native code]"))).toBe(true);
   expect(await set(true)).toEqual({ ok: true, value: { on: true, granted: true } });
 });
+
+// Attack pages (E-09; Cure53 BWN-14-003/004/005): none of them reaches the
+// PassReach dialog; each call goes to the browser, which refuses it.
+test("attack pages get the browser, never the PassReach dialog", async ({ driver: d, extBrowser }) => {
+  test.skip(extBrowser !== "chromium" || !devHosts(), "Chromium build with PR_DEV_HOSTS=1 only");
+  const page = d.page;
+  if (page === undefined) throw new Error("no page");
+  await d.open("vault.html");
+  await send(d, "demo.reset", { scenario: "unlocked", extraItems: 0 });
+  const pages: Record<string, { headers?: Record<string, string>; body: string }> = {
+    // 003: the page's own Permissions-Policy forbids WebAuthn.
+    "/policy": { headers: { "Permissions-Policy": "publickey-credentials-create=(), publickey-credentials-get=()" }, body: DEMO },
+    // 005: a sandboxed document has an opaque origin.
+    "/sandboxed": { headers: { "Content-Security-Policy": "sandbox allow-scripts" }, body: DEMO },
+    // 004: an rpId that is not this site's (a suffix match without a label boundary, and a public suffix).
+    "/rp": { body: DEMO },
+  };
+  await page.context().route(`${SITE}/**`, (route) => {
+    const p = pages[new URL(route.request().url()).pathname] ?? { body: DEMO };
+    return route.fulfill({ status: 200, contentType: "text/html", headers: p.headers ?? {}, body: p.body });
+  });
+  let dialogs = 0;
+  page.context().on("page", (p) => {
+    if (p.url().includes("/passkey.html")) dialogs += 1;
+  });
+  const call = (rpId: string | null) =>
+    page.evaluate(async (rp) => {
+      const pk: PublicKeyCredentialCreationOptions = {
+        rp: rp === null ? { name: "x" } : { name: "x", id: rp }, user: { id: new Uint8Array([1]), name: "u", displayName: "u" },
+        challenge: new Uint8Array([1, 2, 3, 4]), pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+      };
+      const ac = new AbortController();
+      setTimeout(() => { ac.abort(); }, 3000);
+      try {
+        await navigator.credentials.create({ publicKey: pk, signal: ac.signal });
+        return "created";
+      } catch (e) {
+        return (e as DOMException).name;
+      }
+    }, rpId);
+
+  // The wrapper is present on ordinary pages (so the checks below are real).
+  await expect.poll(async () => {
+    await page.goto(`${SITE}/rp`);
+    return page.evaluate(() => navigator.credentials.create.toString().includes("[native code]"));
+  }, { timeout: 10000 }).toBe(false);
+  await page.goto(`${SITE}/policy`);
+  expect(await call(null)).not.toBe("created");
+  await page.goto(`${SITE}/sandboxed`);
+  expect(await page.evaluate(() => navigator.credentials.create.toString().includes("[native code]"))).toBe(true);
+  await page.goto(`${SITE}/rp`);
+  expect(await call("key.test")).not.toBe("created");
+  expect(await call("test")).not.toBe("created");
+  expect(dialogs).toBe(0);
+});

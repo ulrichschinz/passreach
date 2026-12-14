@@ -34,7 +34,12 @@ async function forward(nonce: string, message: unknown): Promise<void> {
   answer(nonce, { outcome });
 }
 
-if (runtime !== undefined && g.__passreachPasskeyBridge !== true) {
+// The page script's checks run in the page's world, which the page
+// controls; these are ours: top frame, a real origin, a secure context.
+// The background checks the sender again (origin from the browser).
+const eligible = window.top === window && window.origin !== "null" && window.isSecureContext && location.protocol === "https:";
+
+if (runtime !== undefined && eligible && g.__passreachPasskeyBridge !== true) {
   g.__passreachPasskeyBridge = true;
   document.addEventListener(REQ, (e) => {
     const detail = (e as CustomEvent<unknown>).detail;
