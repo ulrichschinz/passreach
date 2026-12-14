@@ -321,9 +321,11 @@ encrypted like every other field; its private key is never shown.
 When a website asks for a passkey (registering one, or signing in with one),
 PassReach steps in (work package E-09):
 
-1. Allow PassReach on all sites: **Settings → Filling → Offer to save new
-   logins → Yes** asks for that permission. Without it, websites get the
-   browser's own passkey dialog as before.
+1. Turn it on under **Settings → Filling → Passkeys on websites → Offer
+   PassReach**; it asks for access to all sites (choosing **Offer to save new
+   logins → Yes** grants that too, and then the passkey offer is on unless you
+   choose **Leave passkeys to the browser**). Without the permission, websites
+   get the browser's own passkey dialog as before.
 2. On the website, start "Create passkey" or "Sign in with passkey". A small
    PassReach window opens and shows the website's domain.
 3. Choose:

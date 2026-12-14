@@ -19,7 +19,9 @@ import { attestationNone, b64u, clientDataJson, coseAlg, rpIdAllowed, unb64u } f
 
 export const PASSKEY_PAGE_ID = "passreach-passkey-page";
 export const PASSKEY_BRIDGE_ID = "passreach-passkey-bridge";
-const HTTPS_SITES = ["https://*/*"];
+export const HTTPS_SITES = ["https://*/*"];
+/** storage.local: true when the user turned the passkey offer off (default on). */
+export const PASSKEYS_OFF_KEY = "passkeysOff";
 /** A ceremony waits for the user at most this long (WebAuthn's usual timeout). */
 const WAIT_MS = 5 * 60 * 1000;
 
@@ -43,11 +45,19 @@ function invalid(field: string): Error {
   return e;
 }
 
-/** Registers or removes the two scripts with the permission for all https sites. */
+/** The setting and the permission: { on, granted }. */
+export async function passkeyOffer(api: WebExt): Promise<{ on: boolean; granted: boolean }> {
+  const off = (await api.storage.local.get(PASSKEYS_OFF_KEY))[PASSKEYS_OFF_KEY] === true;
+  const granted = api.permissions !== undefined && (await api.permissions.contains({ origins: HTTPS_SITES }).catch(() => false));
+  return { on: !off, granted };
+}
+
+/** Registers or removes the two scripts: with the permission for all https sites, unless turned off. */
 export async function syncPasskeyScripts(api: WebExt): Promise<boolean> {
   const s = api.scripting;
   if (s?.registerContentScripts === undefined || s.unregisterContentScripts === undefined || s.getRegisteredContentScripts === undefined) return false;
-  const granted = api.permissions !== undefined && (await api.permissions.contains({ origins: HTTPS_SITES }).catch(() => false));
+  const offer = await passkeyOffer(api);
+  const granted = offer.on && offer.granted;
   const present = (await s.getRegisteredContentScripts({ ids: [PASSKEY_PAGE_ID, PASSKEY_BRIDGE_ID] }).catch(() => [])).length;
   if (granted && present < 2) {
     if (present > 0) await s.unregisterContentScripts({ ids: [PASSKEY_PAGE_ID, PASSKEY_BRIDGE_ID] }).catch(() => undefined);
@@ -90,7 +100,16 @@ export class Ceremonies {
     if (unb64u(ask.challenge)?.length === 0 || (ask.op === "create" && (unb64u(ask.userHandle)?.length ?? 0) === 0)) return { use: "browser" };
     // ES256 is what the authenticator makes; an RP that refuses it gets the browser.
     if (ask.op === "create" && ask.algs.length > 0 && !ask.algs.includes(-7)) return { use: "browser" };
-    if (this.core().client.status().lock === "noAccount") return { use: "browser" };
+    const client = this.core().client;
+    const lock = client.status().lock;
+    if (lock === "noAccount") return { use: "browser" };
+    // Sign-in while unlocked: no PassReach passkey for this site (or none the
+    // site allows) means no dialog at all, straight to the browser's own.
+    if (ask.op === "get" && lock === "unlocked") {
+      const held = await client.passkeysList(rpId, parseOrigin(sender.origin)).catch(() => []);
+      const allow = new Set(ask.credentials);
+      if (!held.some((p) => allow.size === 0 || allow.has(p.credentialId))) return { use: "browser" };
+    }
     // One ceremony per tab: a new call replaces an older one (like the browser's own dialog).
     for (const [id, c] of this.open) {
       if (c.tabId === sender.tabId) this.finish(id, { use: "cancel" });

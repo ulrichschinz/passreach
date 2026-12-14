@@ -364,6 +364,9 @@ export interface Api {
   "passkey.pending": [{ id: string }, PasskeyPending];
   /** The user's choice; "passreach" runs the ceremony (password only when UV is required). */
   "passkey.decide": [{ id: string; choice: "passreach" | "browser" | "cancel"; credentialId: string | null; password: string | null }, null];
+  /** Whether websites are offered PassReach for passkeys (needs access to all https sites). */
+  "passkeys.get": [Empty, { on: boolean; granted: boolean }];
+  "passkeys.set": [{ on: boolean }, { on: boolean; granted: boolean }];
 }
 
 export type Kind = keyof Api;
@@ -746,6 +749,11 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
     from: ["content"],
   },
   "passkey.pending": { parse: fields(["id"], (r) => id(r)), from: ["passkey"] },
+  "passkeys.get": { parse: none, from: ["vault"] },
+  "passkeys.set": {
+    parse: fields(["on"], (r) => (typeof r["on"] === "boolean" ? { on: r["on"] } : undefined)),
+    from: ["vault"],
+  },
   "passkey.decide": {
     parse: fields(["id", "choice", "credentialId", "password"], (r) => {
       const item = id(r);

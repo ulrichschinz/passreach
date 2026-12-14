@@ -62,6 +62,13 @@ async function dialog(page: Page): Promise<Page> {
   return p;
 }
 
+/** Clicks a dialog button; the window closes itself right after, so the click may see it go. */
+async function press(p: Page, selector: string): Promise<void> {
+  await p.locator(selector).last().click().catch((e: unknown) => {
+    if (!p.isClosed()) throw e;
+  });
+}
+
 test("create and get on a demo page through the PassReach dialog", async ({ driver: d, extBrowser }) => {
   test.skip(extBrowser !== "chromium" || !devHosts(), "Chromium build with PR_DEV_HOSTS=1 only");
   const page = d.page;
@@ -80,7 +87,7 @@ test("create and get on a demo page through the PassReach dialog", async ({ driv
   const registered = page.evaluate(() => (window as unknown as { demo: { register(): Promise<Record<string, unknown>> } }).demo.register());
   const dlg = await dialog(page);
   await expect(dlg.getByTestId("passkey-rp")).toHaveText("passkey.test");
-  await dlg.locator(".pr-button--filled").click();
+  await press(dlg, ".pr-button--filled");
   const reg = await registered;
   expect(reg).toMatchObject({ type: "public-key", isPkc: true, alg: -7 });
   // The fake client's key is no valid COSE key (getPublicKey() is null); the real one gives 91 bytes of SPKI.
@@ -93,7 +100,7 @@ test("create and get on a demo page through the PassReach dialog", async ({ driv
   const signedIn = page.evaluate((id) => (window as unknown as { demo: { login(id: string): Promise<Record<string, unknown>> } }).demo.login(id), String(reg["id"]));
   const dlg2 = await dialog(page);
   await expect(dlg2.locator("input[type=radio]")).toHaveCount(1);
-  await dlg2.locator(".pr-button--filled").click();
+  await press(dlg2, ".pr-button--filled");
   const login = await signedIn;
   expect(login["id"]).toBe(reg["id"]);
   expect(login["user"]).toBe("AQIDBA");
@@ -103,6 +110,16 @@ test("create and get on a demo page through the PassReach dialog", async ({ driv
   // Cancel: the page gets NotAllowedError.
   const cancelled = page.evaluate((id) => (window as unknown as { demo: { login(id: string): Promise<unknown> } }).demo.login(id).then(() => "ok", (e: unknown) => (e as DOMException).name), String(reg["id"]));
   const dlg3 = await dialog(page);
-  await dlg3.locator(".pr-button--quiet").last().click();
+  await press(dlg3, ".pr-button--quiet");
   expect(await cancelled).toBe("NotAllowedError");
+
+  // Settings → "Leave passkeys to the browser": the bridge is gone on the next load.
+  // (A fresh tab for the vault page: Chromium keeps a web page's tab from opening extension pages.)
+  const vault = await page.context().newPage();
+  await vault.goto(`${d.base}/vault.html`);
+  const set = (on: boolean) => vault.evaluate((v) => (globalThis as unknown as { chrome: { runtime: { sendMessage(m: unknown): Promise<unknown> } } }).chrome.runtime.sendMessage({ v: 1, kind: "passkeys.set", params: { on: v } }), on);
+  expect(await set(false)).toEqual({ ok: true, value: { on: false, granted: true } });
+  await page.goto(`${SITE}/`);
+  expect(await page.evaluate(() => navigator.credentials.create.toString().includes("[native code]"))).toBe(true);
+  expect(await set(true)).toEqual({ ok: true, value: { on: true, granted: true } });
 });

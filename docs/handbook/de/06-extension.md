@@ -363,9 +363,12 @@ abgeglichen; sein privater Schlüssel wird nie angezeigt.
 Fragt eine Webseite nach einem Passkey (zum Einrichten oder zum Anmelden),
 springt PassReach ein (Arbeitspaket E-09):
 
-1. Erlaube PassReach den Zugriff auf alle Seiten: **Einstellungen → Füllen →
-   Neue Logins zum Speichern anbieten → Ja** fragt nach dieser Berechtigung.
-   Ohne sie bekommen Webseiten wie bisher den Passkey-Dialog des Browsers.
+1. Schalte es ein unter **Einstellungen → Füllen → Passkeys auf Websites →
+   PassReach anbieten**; dabei fragt PassReach nach Zugriff auf alle Websites
+   (**Neue Logins zum Speichern anbieten → Ja** erteilt ihn auch, dann ist das
+   Passkey-Angebot an, solange du nicht **Passkeys dem Browser überlassen**
+   wählst). Ohne die Berechtigung bekommen Webseiten wie bisher den
+   Passkey-Dialog des Browsers.
 2. Starte auf der Webseite „Passkey erstellen“ oder „Mit Passkey anmelden“.
    Ein kleines PassReach-Fenster öffnet sich und zeigt die Domain der Seite.
 3. Wähle:

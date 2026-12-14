@@ -13,7 +13,7 @@ import { normaliseServerUrl, parseOrigin, readServerUrl, registrableDomain, SERV
 import type { Sender } from "./senders";
 import { fillItem } from "./fill";
 import { syncCapture } from "./capture";
-import type { Ceremonies } from "../passkeys/ceremony";
+import { passkeyOffer, PASSKEYS_OFF_KEY, syncPasskeyScripts, type Ceremonies } from "../passkeys/ceremony";
 import { decide, NEVER_KEY, neverHash, newLoginDraft, passwordDraft, type FillRecords, type Held, type Known } from "./saving";
 
 export type Handlers = { readonly [K in Kind]: (params: Params<K>, sender: Sender) => Promise<Result<K>> };
@@ -593,6 +593,12 @@ export function createHandlers(ctx: Context): Handlers {
       const r = await ctx.passkeys.decide(id, choice, credentialId, password);
       if (choice === "passreach") ctx.changed(ctx.core.client.status());
       return r;
+    },
+    "passkeys.get": async () => passkeyOffer(ctx.api),
+    "passkeys.set": async ({ on }) => {
+      await ctx.api.storage.local.set({ [PASSKEYS_OFF_KEY]: !on });
+      await syncPasskeyScripts(ctx.api).catch(() => false);
+      return passkeyOffer(ctx.api);
     },
     "demo.page": ({ url }) => {
       ctx.demoPage.url = url;

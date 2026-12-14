@@ -16,3 +16,9 @@ passkey-browser = Browser oder Gerät
 passkey-cancel = Abbrechen
 passkey-unlock = Entsperre, um deine Passkeys zu nutzen.
 passkey-gone = Diese Anfrage ist beendet. Du kannst das Fenster schließen.
+
+# Settings → Filling: the passkey offer on websites (E-09).
+settings-passkeys = Passkeys auf Websites
+settings-passkeys-on = { -brand-name } anbieten, wenn eine Website nach einem Passkey fragt (braucht Zugriff auf alle Websites)
+settings-passkeys-off = Passkeys dem Browser überlassen
+settings-passkeys-denied = Ohne Zugriff auf alle Websites kann { -brand-name } Websites keine Passkeys anbieten.
