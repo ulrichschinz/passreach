@@ -26,7 +26,7 @@ function ids(lang: string): Set<string> {
   for (const f of readdirSync(dir).filter((x) => x.endsWith(".ftl"))) {
     let message = "";
     for (const line of readFileSync(join(dir, f), "utf8").split("\n")) {
-      const m = /^([a-z][a-z0-9-]*) =/.exec(line);
+      const m = /^([a-zA-Z][a-zA-Z0-9-]*) =/.exec(line);
       if (m !== null) {
         message = m[1] ?? "";
         out.add(message);

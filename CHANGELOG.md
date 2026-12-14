@@ -20,6 +20,13 @@ open points are in [docs/STATUS.md](docs/STATUS.md) ("H round 2026-12-14").
 
 ### Added
 
+Product push 2026-12-14 night, second round (w2; details and open points in docs/STATUS.md):
+- Extension: clipboard cleared after the set time even with the popup closed; quick view Open in vault / Edit; `sync` and `add device` commands; Fill and remember for this site; one-time code setup from a QR code on the page; row buttons; right-click menu, field keyboard commands and the `pr` address-bar keyword; passkeys on websites (create and sign in through PassReach); generator history, user-name generator, Fill and save / Save for this site and fill; Health page with codes-available and without-address cards; item history with device and changes; key rotation and security log in Settings.
+- Real client: health report, item history and restore, generator history, key rotation (rekey, grants, write-ahead record, adoption on other devices), security log, connection check.
+- CLI: `type` (auto-type), `ssh-add`, `ssh-key`, `open`, `wifi-qr`, `add --type ssh_key --key-file`, `restore --revision`, `rotate`, `log`, rewritten `doctor`; the unlock session serves simple changes and `run --env`.
+- Server/admin: `passreach-admin doctor`, `invite create --for`, `accounts quota|delete|export`; passreachd prints the fingerprint.
+- Release: version 0.2.0-alpha.1, `just ext-package`, `just release-native`, `tools/release/install.sh` (`just install`) and a Homebrew formula draft.
+
 Product push 2026-12-14 night (details and open points in docs/STATUS.md):
 
 - Autofill matching with the Public Suffix List, all match modes and

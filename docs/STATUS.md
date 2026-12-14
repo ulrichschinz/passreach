@@ -178,6 +178,30 @@ Bigger rough edges found (not fixed):
 - `import` says "Imported 1 items."; status prints full IDs while the handbook shows shortened ones.
 - Extension walk-through (chapter 6) not done in this pass (no browser run); chapter 4 still says an extension-created account cannot be signed in again after a browser restart.
 
+## Product push 2026-12-14 night (w2)
+
+### Merged into main
+All eight lane branches, in this order: p-vault-w2, p-types-w2, p-account-w2, p-server-w2, p-cli-w2, p-setup-w2, p-fill-w2, p-passkeys-w2. Conflicts were resolved keeping both sides. Integration fixes:
+- Both CLI health implementations existed (vault: `crate::health`, cli: `real/health.rs`); the vault one is kept (it also has the TOTP-offered and no-address sections), the cli copy was removed.
+- Generator: both 07 §4.4 buttons are kept: types' **Fill and save** (fills the sign-up form's new-password fields and saves with the typed user name) and fill's **Save for this site and fill** (`gen.save`). Two buttons for nearly the same job is a UX point to settle.
+- `tests/unit/menus.spec.ts` adapted to the new `manifest(browser, {manifest, name})` signature (E-12); `tests/unit/app.spec.ts` text-id scan now accepts the capitalised `seclog-<Kind>` ids (the i18n checker already did).
+
+### Works (checked after the merge)
+- `cargo build --workspace`, `just i18n` (533 messages, all rules pass), `just fmt-check`, `just ext-build`, `just ext-build-alpha`, extension `tsc --noEmit`.
+- Extension tests on the fake build: all 89 unit tests; ext-chromium popup-e03, generator, passkeys, sprint (100 passed with the unit tests, 2 skipped); chromium fill-field and fill-generate (8 passed).
+- Real build (PR_DEV_HOSTS=1) against a throwaway `passreachd --test-control`: tests/ext/real.spec.ts passes in Chromium.
+- CLI smoke against a throwaway passreachd: init, add --generate, unlock session, edit --generate, history (device + what changed, UTC times), restore --revision, health (new TOTP-offered and no-address sections), log, security-log through the session, doctor (step list, "No problems found"), type --dry-run (German plan text). passreach-admin doctor and accounts list (quota and "for" columns) against the running server.
+- Lane features now on main: clipboard clearing after the set time (offscreen document / background page), quick view Open/Edit, sync and add-device commands, fill-and-remember, QR one-time code setup, row buttons; context menu, keyboard field commands and `pr` address-bar keyword (E-05); health report on the real client (C-10/E-10) with offline strength estimate; item history and restore on the real client; generator history, user-name generator, Fill and save (E-07); CLI ssh-add, ssh-key, open, wifi-qr, add --key-file; passkeys on websites (E-09); key rotation on the real client and in CLI/extension (rotate, revoke with rotation, kit confirm); security log on the real client, CLI `log`, extension Settings; connection check on the real client, rewritten `passreach doctor`, new `passreach-admin doctor`; admin invite --for, accounts quota/delete/export; version 0.2.0-alpha.1, release packaging (`ext-package`, `release-native`), install.sh and Homebrew draft; `passreach type` (auto-type); the cli lane's session-agent forwarding and error-message fixes.
+
+### Open (found in this integration; plus each lane's own "not done" list)
+- Not run: full `just ci`, workspace `just lint` after the merge, Firefox suites (no local Playwright Firefox), the full ext-chromium suite, coverage.
+- tests/ext/passkeys.spec.ts "create and get" fails on the real (PR_DEV_HOSTS) build: the dialog never appears (the lane tested on the fake build only). Passkeys on the real client are therefore unverified in a browser.
+- CLI: `passreach log` is not forwarded through the unlock session (asks for the master password), while its alias `security-log` is.
+- CLI: `restore --revision 1` says "it is now revision 2" while `history` then shows it as revision 3.
+- CLI: without a session, a few commands in a row still hit the server's sign-in rate limit (`rotate status`, `add --key-file` failed with RateLimited in the smoke); the message is clear now.
+- `real/health.rs` from the cli lane was dropped in favour of the vault lane's shared report; check the cli lane's "health weak-password rule" test still covers what it meant.
+- Handbook chapter 5 help block: the version from the account/server lanes was kept; it should be regenerated from `passreach help` (type, ssh-*, open, wifi-qr, restore lines are described in their own sections).
+
 ## Orchestration note
 
 All agents (builders, every critique and re-check) run on Opus 5.5 (owner decision of 2026-12-13). A local usage watcher (untracked, `.claude/limit-watch/`) pauses all agents at 90 % of the 5-hour or 7-day limit and resumes them after the reset.
