@@ -42,8 +42,12 @@ body[data-page="popup"] .pr-popup {
   background: var(--pr-bg-canvas);
 }
 
+/* At 200 % text in the narrow side panel, brand, title and menu no longer
+   fit one line: the menu wraps to a line of its own (right-aligned) instead
+   of widening the page. */
 .pr-shell__head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--pr-space-3);
   padding: var(--pr-space-3) var(--pr-space-4);
@@ -63,12 +67,16 @@ body[data-page="popup"] .pr-popup {
 }
 
 .pr-shell__title {
-  flex: 1;
+  flex: 1 1 auto;
   min-inline-size: 0;
   margin: 0;
   color: var(--pr-text-secondary);
   font-size: var(--pr-font-size-lg);
   font-weight: var(--pr-font-weight-regular);
+}
+
+.pr-shell__head > .pr-menu {
+  margin-inline-start: auto;
 }
 
 .pr-shell__main {
@@ -211,8 +219,8 @@ body[data-page="popup"] .pr-popup {
 @media (max-width: 44.99em) {
   .pr-vault__sort-label {
     position: absolute;
-    inline-size: 1px;
-    block-size: 1px;
+    inline-size: var(--pr-line-hair);
+    block-size: var(--pr-line-hair);
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
@@ -532,6 +540,18 @@ body[data-page="popup"] .pr-popup {
   gap: var(--pr-space-2);
 }
 
+/* The transfer form is plain flow: space its parts so the radio row keeps
+   clear of the file input (24 px target spacing, WCAG 2.5.8). */
+.pr-transfer > * + * {
+  margin-block-start: var(--pr-space-2);
+}
+
+/* The file picker's label sits on a line of its own anyway; as a block it
+   takes the spacing above. */
+.pr-transfer > label {
+  display: block;
+}
+
 .pr-choice input {
   accent-color: var(--pr-brass);
   inline-size: 1.1em;
@@ -568,7 +588,7 @@ body[data-page="popup"] .pr-popup {
   list-style: none;
   margin: 0 0 var(--pr-space-2);
   padding: 0;
-  max-height: 20rem;
+  max-height: var(--pr-measure-log-list);
   overflow-y: auto;
 }
 
@@ -833,7 +853,7 @@ body[data-page="popup"] .pr-popup {
 }
 
 .pr-vault__generator {
-  max-inline-size: 40rem;
+  max-inline-size: var(--pr-measure-form);
   padding: var(--pr-space-4);
 }
 

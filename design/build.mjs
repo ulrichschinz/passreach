@@ -168,6 +168,7 @@ base.push(`  --pr-focus-width: ${px(tokens.focus.width)};`);
 base.push(`  --pr-focus-offset: ${px(tokens.focus.offset)};`);
 base.push(`  --pr-focus-color: var(--pr-${cssName(tokens.focus.color)});`);
 for (const [k, v] of plain(tokens.size)) base.push(`  --pr-size-${k.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase())}: ${px(v)};`);
+for (const [k, v] of plain(tokens.measure)) base.push(`  --pr-measure-${k.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase())}: ${rem(v)};`);
 for (const [k, v] of plain(tokens.sigil.sizes)) base.push(`  --pr-sigil-size-${k}: ${px(v)};`);
 base.push(`  --pr-sigil-radius: ${tokens.sigil.radius};`);
 tiles.forEach((t, i) => {
@@ -248,7 +249,12 @@ export const sigilStrokes = ${JSON.stringify(strokes)} as const;
 export const fontSizes = ${JSON.stringify(Object.fromEntries(plain(tokens.font.size)))} as const;
 export const space = ${JSON.stringify(Object.fromEntries(plain(tokens.space)))} as const;
 export const radius = ${JSON.stringify(Object.fromEntries(plain(tokens.radius)))} as const;
+/** The printed Emergency Kit sheet. */
+export const print = ${JSON.stringify(Object.fromEntries(plain(tokens.print)))} as const;
+export const line = ${JSON.stringify(Object.fromEntries(plain(tokens.line)))} as const;
 export const motion = ${JSON.stringify(Object.fromEntries(plain(tokens.motion)))} as const;
+/** Waits and polls in ms that are not motion (never zeroed under reduced motion); security limits are not tokens. */
+export const timer = ${JSON.stringify(Object.fromEntries(plain(tokens.timer)))} as const;
 `;
 
 // --- Terminal ---------------------------------------------------------------------

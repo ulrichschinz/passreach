@@ -15,8 +15,9 @@
 // comments excluded. The tokens themselves (design/dist), dependencies,
 // build output and the Playwright tests (which assert computed values)
 // are never scanned. There is no allow-comment: a value that is needed
-// belongs in design/tokens.json (ADR 0444). The one exception is listed in
-// EXCEPTIONS below, by file and name, with its reason.
+// belongs in design/tokens.json (ADR 0444). The exceptions (demo data and
+// security limits) are listed in EXCEPTIONS below, by file and name, with
+// their reason.
 //
 // Usage: node design/check-ui-values.mjs <dir>...
 //        node design/check-ui-values.mjs --self-test
@@ -72,6 +73,26 @@ const EXCEPTIONS = [
     file: "src/patterns/fixtures.ts",
     name: "demoUnlockMs",
     why: "demo data standing in for the Argon2id check of the pattern book's lock screen (07 §3), not a design value",
+  },
+  {
+    file: "src/shared/limits.ts",
+    name: "CAPTURE_MS",
+    why: "security limit, not a design value (07 §4.3)",
+  },
+  {
+    file: "src/shared/limits.ts",
+    name: "CARRY_MS",
+    why: "security limit, not a design value (07 §4.2)",
+  },
+  {
+    file: "src/shared/limits.ts",
+    name: "CEREMONY_MS",
+    why: "security limit, not a design value (E-09)",
+  },
+  {
+    file: "src/shared/limits.ts",
+    name: "HOLD_TICK_MS",
+    why: "security limit, not a design value (08 §10)",
   },
 ];
 

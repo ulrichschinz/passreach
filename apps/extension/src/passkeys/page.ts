@@ -12,6 +12,7 @@
 // browser's own implementation unchanged.
 
 import { b64u, coseToSpki, unb64u } from "./codec";
+import { timer } from "../../../../design/dist/tokens";
 
 const REQ = "passreach-webauthn-request";
 const RES = "passreach-webauthn-response";
@@ -67,7 +68,7 @@ function ask(message: Record<string, unknown>, signal: AbortSignal | undefined):
     const noBridge = setTimeout(() => {
       document.removeEventListener(RES, onAnswer);
       resolve({ use: "browser" });
-    }, 1000);
+    }, timer.bridge);
     document.addEventListener(RES, onAnswer);
     signal?.addEventListener("abort", () => {
       document.removeEventListener(RES, onAnswer);

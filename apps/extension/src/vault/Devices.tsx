@@ -17,6 +17,7 @@ import { homeSealShape } from "../app/homeSeal";
 import { failureText, formatDate } from "../app/state";
 import { useAppText, type AppTextId } from "../app/texts";
 import type { Say } from "./Shell";
+import { timer } from "../../../../design/dist/tokens";
 
 const PLATFORM: Record<Device["platform"], AppTextId> = {
   chromium: "devices-platform-chromium",
@@ -152,13 +153,13 @@ function PairDialog({ onClose }: { onClose: () => void }) {
   }, []);
   useEffect(() => {
     if (offer === undefined || peer !== undefined) return;
-    const timer = setInterval(() => {
+    const poll = setInterval(() => {
       request("devices.pairingStatus", { id: offer.id }).then(setStatus, (e: unknown) => {
         setError(failureText(l10n, e));
       });
-    }, 1500);
+    }, timer.pairingPoll);
     return () => {
-      clearInterval(timer);
+      clearInterval(poll);
     };
   }, [offer, peer]);
 
@@ -313,7 +314,7 @@ function AfterRevoke({ name, outcome, seal, say, onDismiss }: { name: string; ou
         (r) => {
           if (!live) return;
           setRotation(r);
-          if (r !== null && r.done < r.total) window.setTimeout(poll, 500);
+          if (r !== null && r.done < r.total) window.setTimeout(poll, timer.rotationPoll);
         },
         () => undefined,
       );
