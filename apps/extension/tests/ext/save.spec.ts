@@ -55,9 +55,13 @@ test("save, edit the username, update, already saved", async ({ driver: d }) => 
   expect(await send(d, "save.answer", { id: second?.id ?? "", answer: "save" })).toEqual({ ok: true, value: null });
   expect(((await send(d, "vault.search", { query: "neu-e06", filter: null })) as { value: unknown[] }).value.length).toBe(1);
 
-  // And the same values once more: already saved, nothing to answer.
+  // And the same values once more: already saved, nothing to answer. That
+  // verdict is told once, to the popup.open that took the capture (here the
+  // popup page's own), so the test reads the popup's card, not a second
+  // popup.open.
   await capture(d, "neu.kundin@example.test", "Zweit-Pass-2!");
-  expect(await offer(d)).toMatchObject({ kind: "already" });
+  await waitFor(d, () => document.querySelector(".pr-prompt--quiet") !== null, null);
+  expect(await offer(d)).toBeUndefined();
 
   // A popup cannot report a submission; only content scripts may.
   expect(await send(d, "save.capture", { username: "x", password: "y", current: null })).toEqual({ ok: false, failure: { code: "forbidden" } });

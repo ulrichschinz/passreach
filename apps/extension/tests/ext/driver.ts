@@ -147,6 +147,13 @@ async function launchChromium(o: LaunchOptions): Promise<ExtDriver> {
     colorScheme: o.scheme,
     viewport: { width: 1280, height: 800 },
     args: [`--disable-extensions-except=${CHROMIUM_BUILD}`, `--load-extension=${CHROMIUM_BUILD}`, `--lang=${o.locale}`],
+    // On Linux Chromium asks the desktop's org.freedesktop.ScreenSaver on the
+    // session bus whether the screen is locked; on a machine whose desktop is
+    // locked (the build machine) chrome.idle says "locked" and the extension
+    // rightly locks the vault (I-01) a few seconds into every test. The test
+    // browser gets no session bus, so it sees the screen of its own
+    // (headless) session, never the host's.
+    ...(process.platform === "linux" ? { env: { ...process.env, DBUS_SESSION_BUS_ADDRESS: "disabled:" } } : {}),
   });
   const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
   const base = /^chrome-extension:\/\/[a-p]{32}/.exec(worker.url())?.[0];
