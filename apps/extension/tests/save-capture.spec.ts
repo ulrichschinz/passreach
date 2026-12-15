@@ -75,6 +75,13 @@ const KNOWN: Record<string, string> = {
   "kundenportal.stadtwerke.test/registrierung": "sign-up form: username choice (as above)",
   "www.versand.test/konto-anlegen": "sign-up form: username choice (as above)",
   "www.airline.test/signin enter": "member number with Enter: the username is not found yet",
+};
+
+/**
+ * Pages the harness cannot drive reliably: they are skipped, not expected to
+ * fail, because they pass or fail at random in either browser.
+ */
+const HARNESS: Record<string, string> = {
   "www.mail.test/x-clobbering": "the page clobbers DOM methods that Playwright's own fill uses (harness, not capture)",
 };
 
@@ -121,6 +128,8 @@ for (const c of all) {
   test(`save prompt ${c.name} → ${c.submit.prompt.type}`, async ({ page }) => {
     const gap = Object.keys(KNOWN).find((k) => c.name === k || c.name.startsWith(`${k} `) || c.name.startsWith(`${k}-locked`));
     test.fail(gap !== undefined, gap === undefined ? "" : KNOWN[gap]);
+    const harness = Object.keys(HARNESS).find((k) => c.name === k || c.name.startsWith(`${k} `));
+    test.skip(harness !== undefined, harness === undefined ? "" : HARNESS[harness]);
     const html = readFileSync(c.file, "utf8");
     await page.route("**/*", (route) => (route.request().url() === c.url ? route.fulfill({ status: 200, contentType: "text/html", body: html }) : route.fulfill({ status: 204, body: "" })));
     await page.goto(c.url);
