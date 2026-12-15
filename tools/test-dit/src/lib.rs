@@ -53,6 +53,10 @@ pub fn set(on: bool) -> bool {
             core::arch::asm!("msr DIT, #0", options(nomem, nostack, preserves_flags));
         }
     }
+    // Without FEAT_DIT on this architecture `supported()` is always false and
+    // the early return above is taken; `on` is only read by the asm block.
+    #[cfg(not(target_arch = "aarch64"))]
+    let _ = on;
     true
 }
 
