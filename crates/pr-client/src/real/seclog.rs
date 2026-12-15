@@ -231,4 +231,111 @@ mod tests {
         assert_eq!(decode(&encode(&v)), v);
         assert!(decode(&[9, 1, 2]).is_empty());
     }
+
+    const ALL: [SecurityEventKind; 13] = [
+        SecurityEventKind::DeviceAdded,
+        SecurityEventKind::DeviceRevoked,
+        SecurityEventKind::KeysRotated,
+        SecurityEventKind::PasswordChanged,
+        SecurityEventKind::RecoveryCodeCreated,
+        SecurityEventKind::EmergencyKitUsed,
+        SecurityEventKind::Exported,
+        SecurityEventKind::Reanchored,
+        SecurityEventKind::RecoveryCodeRemoved,
+        SecurityEventKind::RecoveryCodeUsed,
+        SecurityEventKind::SecretRevealed,
+        SecurityEventKind::AttachmentOpened,
+        SecurityEventKind::EmergencyKitShown,
+    ];
+
+    #[test]
+    fn every_kind_has_its_own_stored_code() {
+        let mut codes: Vec<u8> = ALL.iter().map(|k| code(*k)).collect();
+        for k in ALL {
+            assert_eq!(kind(code(k)), Some(k));
+        }
+        codes.sort_unstable();
+        codes.dedup();
+        assert_eq!(codes.len(), ALL.len(), "codes are distinct");
+        assert_eq!(kind(0), None);
+        assert_eq!(kind(14), None);
+        let v: Vec<SecurityEvent> = ALL
+            .iter()
+            .enumerate()
+            .map(|(i, k)| SecurityEvent {
+                kind: *k,
+                time: u64::MAX - i as u64,
+                device_id: DeviceId::from_bytes([i as u8; 16]),
+                item_id: (i % 2 == 0).then(|| ItemId::from_bytes([0xa0 | i as u8; 16])),
+            })
+            .collect();
+        let b = encode(&v);
+        assert_eq!(b.len(), 1 + ALL.len() * RECORD);
+        assert_eq!(decode(&b), v);
+    }
+
+    /// A damaged store is shown up to the first bad record, never past it
+    /// and never with invented entries.
+    #[test]
+    fn damaged_store_decodes_only_the_good_prefix() {
+        let ev = |k, t| SecurityEvent {
+            kind: k,
+            time: t,
+            device_id: DeviceId::from_bytes([4; 16]),
+            item_id: None,
+        };
+        let v = vec![
+            ev(SecurityEventKind::SecretRevealed, 1),
+            ev(SecurityEventKind::AttachmentOpened, 2),
+            ev(SecurityEventKind::EmergencyKitShown, 3),
+        ];
+        let mut b = encode(&v);
+        // An unknown kind in the second record: only the first survives.
+        b[1 + RECORD] = 200;
+        assert_eq!(decode(&b), v[..1].to_vec());
+        // A cut-off last record is dropped.
+        let b = encode(&v);
+        assert_eq!(decode(&b[..b.len() - 1]), v[..2].to_vec());
+        // Another format version: nothing.
+        let mut b = encode(&v);
+        b[0] = 2;
+        assert!(decode(&b).is_empty());
+        assert!(decode(&[]).is_empty());
+    }
+
+    #[test]
+    fn chain_entries_map_to_log_entries() {
+        let ev = |kind: &'static str, signer, subject| pr_account::ChainEvent {
+            seq: 1,
+            kind,
+            time: 42,
+            signer,
+            subject,
+        };
+        let cases = [
+            ("genesis", SecurityEventKind::DeviceAdded),
+            ("device_add", SecurityEventKind::DeviceAdded),
+            ("device_add_recovery", SecurityEventKind::RecoveryCodeUsed),
+            ("device_revoke", SecurityEventKind::DeviceRevoked),
+            ("pw_envelope_hash", SecurityEventKind::PasswordChanged),
+            ("recovery_set", SecurityEventKind::RecoveryCodeCreated),
+            ("recovery_revoke", SecurityEventKind::RecoveryCodeRemoved),
+            ("rotation_end", SecurityEventKind::KeysRotated),
+        ];
+        for (name, want) in cases {
+            let e = of_chain(&ev(name, Some([1; 16]), Some([2; 16]))).unwrap();
+            assert_eq!(e.kind, want, "{name}");
+            assert_eq!(e.time, 42);
+            // The device concerned, not the signer.
+            assert_eq!(e.device_id, DeviceId::from_bytes([2; 16]));
+            assert_eq!(e.item_id, None);
+        }
+        // Without a subject: the signer.
+        let e = of_chain(&ev("pw_envelope_hash", Some([1; 16]), None)).unwrap();
+        assert_eq!(e.device_id, DeviceId::from_bytes([1; 16]));
+        // Entries the user does not see.
+        for name in ["rotation_begin", "vault_create", "other"] {
+            assert!(of_chain(&ev(name, Some([1; 16]), None)).is_none(), "{name}");
+        }
+    }
 }
