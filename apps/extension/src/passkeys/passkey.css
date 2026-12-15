@@ -12,7 +12,7 @@
 .pr-passkey__title {
   margin: 0;
   font-family: var(--pr-font-display);
-  font-size: var(--pr-text-lg, 1.25rem);
+  font-size: var(--pr-font-size-xl);
 }
 
 .pr-passkey__site,

@@ -22,6 +22,7 @@ import { ClipboardClearer } from "./clipboard";
 import { isAction, registerMenus, registerOmnibox, runAction } from "./menus";
 import { localizerFor } from "../i18n";
 import { Ceremonies, syncPasskeyScripts } from "../passkeys/ceremony";
+import { timer } from "../../../../design/dist/tokens";
 
 const api = requireWebext();
 const ownOrigin = originOf(api.runtime.getURL(""));
@@ -131,15 +132,15 @@ api.permissions?.onRemoved?.addListener(() => void resync());
  */
 async function live(core: Core): Promise<void> {
   const generation = core.generation;
-  let delay = 1000;
+  let delay: number = timer.syncRetry;
   while (generation === core.generation && core.client.liveSync()) {
     if (core.client.status().lock !== "unlocked") {
-      await new Promise((r) => setTimeout(r, 2000));
+      await new Promise((r) => setTimeout(r, timer.syncLocked));
       continue;
     }
     try {
       const report = await core.client.watchOnce();
-      delay = 1000;
+      delay = timer.syncRetry;
       if (generation !== core.generation) break;
       if (report !== undefined) {
         push({ kind: "status", status: core.client.status() });
@@ -147,7 +148,7 @@ async function live(core: Core): Promise<void> {
       }
     } catch {
       await new Promise((r) => setTimeout(r, delay));
-      delay = Math.min(delay * 2, 60_000);
+      delay = Math.min(delay * 2, timer.syncRetryMax);
     }
   }
 }

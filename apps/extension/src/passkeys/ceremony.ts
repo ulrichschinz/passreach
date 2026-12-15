@@ -14,6 +14,7 @@
 
 import type { PasskeyAsk, PasskeyOutcome, PasskeyPending } from "../shared/protocol";
 import type { WebExt } from "../shared/webext";
+import { timer } from "../../../../design/dist/tokens";
 import { parseOrigin, registrableDomain, type Core } from "../background/core";
 import { attestationNone, b64u, clientDataJson, coseAlg, rpIdAllowed, unb64u } from "./codec";
 
@@ -23,7 +24,7 @@ export const HTTPS_SITES = ["https://*/*"];
 /** storage.local: true when the user turned the passkey offer off (default on). */
 export const PASSKEYS_OFF_KEY = "passkeysOff";
 /** A ceremony waits for the user at most this long (WebAuthn's usual timeout). */
-const WAIT_MS = 5 * 60 * 1000;
+const WAIT_MS = timer.ceremony;
 
 interface Ceremony {
   ask: PasskeyAsk;

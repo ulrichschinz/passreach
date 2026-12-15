@@ -55,6 +55,8 @@
   --pr-size-dialog-width: 340px;
   --pr-size-large-cell: 40px;
   --pr-size-plate-min: 512px;
+  --pr-measure-log-list: 20rem;
+  --pr-measure-form: 40rem;
   --pr-sigil-size-list: 20px;
   --pr-sigil-size-row: 32px;
   --pr-sigil-size-detail: 56px;

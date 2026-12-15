@@ -47,7 +47,13 @@ live, or how the theme is chosen.
   reduced motion, because they are time spans, not movements. Timer delays
   in scripts come from these tokens too; the design lint rejects a number
   literal as a timer delay, a `*_MS`/`…Ms`/`ms` constant, and a timer fed
-  by a number variable of the same file (ADR 0444).
+  by a number variable of the same file (ADR 0444). Waits, polls and
+  time limits that are not motion (the popup's close after a fill, the
+  vault's polls, the live sync's back-off, the key hold's tick, the
+  capture, carry and passkey limits, object-URL release) live in
+  `timer.*`, emitted to `tokens.ts` only and never zeroed. `measure.*`
+  holds maximum extents of text blocks (security log height, generator
+  column), emitted in rem like the font sizes.
 - Terminal: truecolour hex/RGB, the nearest xterm-256 index (CIELAB
   distance, cube and grey ramp only, since 0–15 belong to the user's
   terminal theme) and a hand-chosen semantic ANSI-16 index per theme.

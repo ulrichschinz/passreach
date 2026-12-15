@@ -211,8 +211,8 @@ body[data-page="popup"] .pr-popup {
 @media (max-width: 44.99em) {
   .pr-vault__sort-label {
     position: absolute;
-    inline-size: 1px;
-    block-size: 1px;
+    inline-size: var(--pr-line-hair);
+    block-size: var(--pr-line-hair);
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
@@ -568,7 +568,7 @@ body[data-page="popup"] .pr-popup {
   list-style: none;
   margin: 0 0 var(--pr-space-2);
   padding: 0;
-  max-height: 20rem;
+  max-height: var(--pr-measure-log-list);
   overflow-y: auto;
 }
 
@@ -833,7 +833,7 @@ body[data-page="popup"] .pr-popup {
 }
 
 .pr-vault__generator {
-  max-inline-size: 40rem;
+  max-inline-size: var(--pr-measure-form);
   padding: var(--pr-space-4);
 }
 

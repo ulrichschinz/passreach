@@ -7,6 +7,7 @@
 
 import type { EmergencyKit } from "../shared/core";
 import type { AppTextId } from "../app/texts";
+import { fontSizes, line, themes, timer } from "../../../../design/dist/tokens";
 
 type T = (id: AppTextId) => string;
 
@@ -36,10 +37,13 @@ export function printKit(kit: EmergencyKit, t: T): boolean {
   const d = w.document;
   d.title = t("kit-page-title");
   const style = d.createElement("style");
+  // The sheet has no token stylesheet: its values come from the tokens here,
+  // ink in the Papier theme's text colour.
+  const ink = themes.papier["text.primary"];
   style.textContent =
-    "body{font:14px/1.5 system-ui,sans-serif;max-width:40em;margin:2em auto;color:#000}" +
+    `body{font:${String(fontSizes.md)}px/1.5 system-ui,sans-serif;max-width:40em;margin:2em auto;color:${ink}}` +
     "h1{font-size:1.5em}dt{font-weight:600;margin-top:1em}dd{margin:0;font-family:ui-monospace,monospace;word-break:break-all}" +
-    ".warn{border:2px solid #000;padding:.75em}.line{border-bottom:1px solid #000;height:2em}";
+    `.warn{border:${String(line.thread)}px solid ${ink};padding:.75em}.line{border-bottom:${String(line.hair)}px solid ${ink};height:2em}`;
   d.head.append(style);
   const h1 = d.createElement("h1");
   h1.textContent = t("kit-page-title");
@@ -71,5 +75,5 @@ export function saveKit(kit: EmergencyKit, t: T): void {
   a.click();
   setTimeout(() => {
     URL.revokeObjectURL(url);
-  }, 1000);
+  }, timer.kitRelease);
 }

@@ -15,6 +15,7 @@ import { l10n } from "../app/boot";
 import { failureText } from "../app/state";
 import { useAppText } from "../app/texts";
 import type { Say } from "./Shell";
+import { timer } from "../../../../design/dist/tokens";
 
 /** A size in B, KB or MB (decimal, one digit). */
 export function formatSize(bytes: number, locale: string): string {
@@ -101,7 +102,7 @@ export function Attachments({
       // The decrypted bytes leave the page as soon as the download started.
       setTimeout(() => {
         URL.revokeObjectURL(url);
-      }, 0);
+      }, timer.release);
       bytes.fill(0);
     } catch (e) {
       say(failureText(l10n, e));

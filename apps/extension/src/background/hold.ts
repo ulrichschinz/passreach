@@ -17,8 +17,9 @@
 
 import type { LockState } from "../shared/core";
 import type { WebExt } from "../shared/webext";
+import { timer } from "../../../../design/dist/tokens";
 
-const TICK_MS = 20_000;
+const TICK_MS: number = timer.lockCheck;
 const DEFAULT_TIMEOUT_S = 900;
 
 export class KeyHold {

@@ -56,6 +56,7 @@ import { copiedText, copyText, fieldLabel, fieldOf, fieldValue } from "../app/se
 import { failureText, threadState, useAppState } from "../app/state";
 import { useAppText } from "../app/texts";
 import { Generator } from "../app/Generator";
+import { timer } from "../../../../design/dist/tokens";
 
 /** Commands of the Reichweite line (09 §6.2), in the page's language. */
 const COMMANDS = {
@@ -428,7 +429,7 @@ function Unlocked({ state }: { state: AppState }) {
         say(remembered === undefined ? t("popup-filled", { name: row.item.name }) : t("popup-filled-remembered", { name: row.item.name, host: hostForText(remembered) }), "hint");
         window.setTimeout(() => {
           window.close();
-        }, 600);
+        }, timer.popupClose);
       } else if (r.outcome === "needsConfirm") say(t("popup-fill-refused"), "hint", "warning");
       else say(t("popup-fill-no-form"), "hint");
     } catch (e) {
