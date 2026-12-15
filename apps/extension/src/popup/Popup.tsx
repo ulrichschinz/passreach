@@ -262,7 +262,7 @@ function Unlocked({ state }: { state: AppState }) {
     const frame = requestAnimationFrame(() => {
       later = setTimeout(() => {
         setAllRecent(true);
-      }, 0);
+      }, timer.restOfList);
     });
     return () => {
       cancelAnimationFrame(frame);

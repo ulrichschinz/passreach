@@ -434,4 +434,4 @@ export const print = {"ink":"#000000"} as const;
 export const line = {"hair":1,"thread":2,"selected":3} as const;
 export const motion = {"state":120,"layer":200,"unfold":320,"tick":250,"toast":30000,"hint":6000,"feedback":2000,"guard":500,"curve":"cubic-bezier(.2,.8,.2,1)"} as const;
 /** Waits and polls in ms that are not motion (never zeroed under reduced motion); security limits are not tokens. */
-export const timer = {"popupClose":600,"pairingPoll":1500,"rotationPoll":500,"syncRetry":1000,"syncRetryMax":60000,"syncLocked":2000,"bridge":1000,"release":0,"kitRelease":1000} as const;
+export const timer = {"popupClose":600,"pairingPoll":1500,"rotationPoll":500,"syncRetry":1000,"syncRetryMax":60000,"syncLocked":2000,"bridge":1000,"release":0,"kitRelease":1000,"restOfList":0} as const;
