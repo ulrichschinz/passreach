@@ -47,13 +47,16 @@ live, or how the theme is chosen.
   reduced motion, because they are time spans, not movements. Timer delays
   in scripts come from these tokens too; the design lint rejects a number
   literal as a timer delay, a `*_MS`/`…Ms`/`ms` constant, and a timer fed
-  by a number variable of the same file (ADR 0444). Waits, polls and
-  time limits that are not motion (the popup's close after a fill, the
-  vault's polls, the live sync's back-off, the key hold's tick, the
-  capture, carry and passkey limits, object-URL release) live in
-  `timer.*`, emitted to `tokens.ts` only and never zeroed. `measure.*`
+  by a number variable of the same file (ADR 0444). Waits and polls
+  for presentation and convenience that are not motion (the popup's
+  close after a fill, the vault's polls, the live sync's back-off, the
+  passkey bridge wait, object-URL release) live in `timer.*`, emitted to
+  `tokens.ts` only and never zeroed. Limits that bound a security window
+  (capture, carry, passkey ceremony, key-hold tick) are not tokens: they
+  are named constants in `apps/extension/src/shared/limits.ts`. `measure.*`
   holds maximum extents of text blocks (security log height, generator
-  column), emitted in rem like the font sizes.
+  column), emitted in rem like the font sizes. `print.ink` (pure black)
+  is the printed Emergency Kit's ink, emitted to `tokens.ts` only.
 - Terminal: truecolour hex/RGB, the nearest xterm-256 index (CIELAB
   distance, cube and grey ramp only, since 0–15 belong to the user's
   terminal theme) and a hand-chosen semantic ANSI-16 index per theme.

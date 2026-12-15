@@ -14,7 +14,7 @@
 
 import type { PasskeyAsk, PasskeyOutcome, PasskeyPending } from "../shared/protocol";
 import type { WebExt } from "../shared/webext";
-import { timer } from "../../../../design/dist/tokens";
+import { CEREMONY_MS } from "../shared/limits";
 import { parseOrigin, registrableDomain, type Core } from "../background/core";
 import { attestationNone, b64u, clientDataJson, coseAlg, rpIdAllowed, unb64u } from "./codec";
 
@@ -23,8 +23,6 @@ export const PASSKEY_BRIDGE_ID = "passreach-passkey-bridge";
 export const HTTPS_SITES = ["https://*/*"];
 /** storage.local: true when the user turned the passkey offer off (default on). */
 export const PASSKEYS_OFF_KEY = "passkeysOff";
-/** A ceremony waits for the user at most this long (WebAuthn's usual timeout). */
-const WAIT_MS = timer.ceremony;
 
 interface Ceremony {
   ask: PasskeyAsk;
@@ -123,7 +121,7 @@ export class Ceremonies {
       this.open.set(id, c);
       setTimeout(() => {
         this.finish(id, { use: "cancel" });
-      }, WAIT_MS);
+      }, CEREMONY_MS);
       const url = this.api.runtime.getURL(`passkey.html?id=${encodeURIComponent(id)}`);
       this.api.windows
         ?.create({ url, type: "popup", width: 420, height: 600, focused: true })

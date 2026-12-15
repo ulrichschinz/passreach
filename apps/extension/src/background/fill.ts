@@ -28,7 +28,7 @@ import type { FieldView, PasswordOptions } from "../shared/core";
 import type { WebExt } from "../shared/webext";
 import { parseOrigin, registrableDomain, type Core } from "./core";
 import { newLoginDraft, type FillRecords } from "./saving";
-import { timer } from "../../../../design/dist/tokens";
+import { CARRY_MS } from "../shared/limits";
 
 /**
  * The client's candidates for `origin`: the real and fake clients classify
@@ -106,7 +106,6 @@ const RANK: Record<FillConfirm, number> = { none: 0, related: 1, unrelated: 2 };
  */
 interface Carried { origin: string; id: string; confirm: FillConfirm; until: number }
 const carried = new Map<number, Carried>();
-const CARRY_MS = timer.carry;
 
 /** The item carried from the previous step of a login in this tab, if still valid for this origin. */
 export function carriedItem(tabId: number, origin: string, now = Date.now()): Carried | undefined {

@@ -7,7 +7,7 @@
 
 import type { EmergencyKit } from "../shared/core";
 import type { AppTextId } from "../app/texts";
-import { fontSizes, line, themes, timer } from "../../../../design/dist/tokens";
+import { fontSizes, line, print as printTokens, timer } from "../../../../design/dist/tokens";
 
 type T = (id: AppTextId) => string;
 
@@ -38,8 +38,8 @@ export function printKit(kit: EmergencyKit, t: T): boolean {
   d.title = t("kit-page-title");
   const style = d.createElement("style");
   // The sheet has no token stylesheet: its values come from the tokens here,
-  // ink in the Papier theme's text colour.
-  const ink = themes.papier["text.primary"];
+  // with pure black print ink.
+  const ink = printTokens.ink;
   style.textContent =
     `body{font:${String(fontSizes.md)}px/1.5 system-ui,sans-serif;max-width:40em;margin:2em auto;color:${ink}}` +
     "h1{font-size:1.5em}dt{font-weight:600;margin-top:1em}dd{margin:0;font-family:ui-monospace,monospace;word-break:break-all}" +

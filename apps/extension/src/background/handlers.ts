@@ -16,7 +16,7 @@ import { fillItem, generateAndFill } from "./fill";
 import { syncCapture } from "./capture";
 import { passkeyOffer, PASSKEYS_OFF_KEY, syncPasskeyScripts, type Ceremonies } from "../passkeys/ceremony";
 import { decide, NEVER_KEY, neverHash, newLoginDraft, passwordDraft, totpDraft, type FillRecords, type Held, type Known } from "./saving";
-import { timer } from "../../../../design/dist/tokens";
+import { CAPTURE_MS } from "../shared/limits";
 
 export type Handlers = { readonly [K in Kind]: (params: Params<K>, sender: Sender) => Promise<Result<K>> };
 
@@ -27,7 +27,6 @@ const STARTED = Date.now();
 /** Sigil size the pages get; SVG scales, 32 is the popup row (09 §5). */
 const SIGIL_SIZE = 32;
 /** 07 §4.3: the background holds a captured login at most 5 minutes. */
-export const CAPTURE_MS = timer.capture;
 const MODE_KEY = "mode";
 
 /** A submitted login as the content script reports it (E-05; in E-00 the demo switch). */

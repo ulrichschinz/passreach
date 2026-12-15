@@ -249,9 +249,11 @@ export const sigilStrokes = ${JSON.stringify(strokes)} as const;
 export const fontSizes = ${JSON.stringify(Object.fromEntries(plain(tokens.font.size)))} as const;
 export const space = ${JSON.stringify(Object.fromEntries(plain(tokens.space)))} as const;
 export const radius = ${JSON.stringify(Object.fromEntries(plain(tokens.radius)))} as const;
+/** The printed Emergency Kit sheet. */
+export const print = ${JSON.stringify(Object.fromEntries(plain(tokens.print)))} as const;
 export const line = ${JSON.stringify(Object.fromEntries(plain(tokens.line)))} as const;
 export const motion = ${JSON.stringify(Object.fromEntries(plain(tokens.motion)))} as const;
-/** Waits, polls and time limits in ms that are not motion (never zeroed under reduced motion). */
+/** Waits and polls in ms that are not motion (never zeroed under reduced motion); security limits are not tokens. */
 export const timer = ${JSON.stringify(Object.fromEntries(plain(tokens.timer)))} as const;
 `;
 

@@ -17,9 +17,8 @@
 
 import type { LockState } from "../shared/core";
 import type { WebExt } from "../shared/webext";
-import { timer } from "../../../../design/dist/tokens";
+import { HOLD_TICK_MS } from "../shared/limits";
 
-const TICK_MS: number = timer.lockCheck;
 const DEFAULT_TIMEOUT_S = 900;
 
 export class KeyHold {
@@ -37,7 +36,7 @@ export class KeyHold {
    * @param timeout the idle timeout in seconds, read at every unlock
    * @param tickMs keep-alive and idle check period (tests shorten it)
    */
-  constructor(api: WebExt, lock: (by: "idle" | "system") => Promise<void>, timeout: () => Promise<number>, tickMs = TICK_MS) {
+  constructor(api: WebExt, lock: (by: "idle" | "system") => Promise<void>, timeout: () => Promise<number>, tickMs: number = HOLD_TICK_MS) {
     this.#tickMs = tickMs;
     this.#api = api;
     this.#lock = lock;

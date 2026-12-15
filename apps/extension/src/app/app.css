@@ -42,8 +42,12 @@ body[data-page="popup"] .pr-popup {
   background: var(--pr-bg-canvas);
 }
 
+/* At 200 % text in the narrow side panel, brand, title and menu no longer
+   fit one line: the menu wraps to a line of its own (right-aligned) instead
+   of widening the page. */
 .pr-shell__head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--pr-space-3);
   padding: var(--pr-space-3) var(--pr-space-4);
@@ -63,12 +67,16 @@ body[data-page="popup"] .pr-popup {
 }
 
 .pr-shell__title {
-  flex: 1;
+  flex: 1 1 auto;
   min-inline-size: 0;
   margin: 0;
   color: var(--pr-text-secondary);
   font-size: var(--pr-font-size-lg);
   font-weight: var(--pr-font-weight-regular);
+}
+
+.pr-shell__head > .pr-menu {
+  margin-inline-start: auto;
 }
 
 .pr-shell__main {
@@ -530,6 +538,18 @@ body[data-page="popup"] .pr-popup {
   display: flex;
   align-items: center;
   gap: var(--pr-space-2);
+}
+
+/* The transfer form is plain flow: space its parts so the radio row keeps
+   clear of the file input (24 px target spacing, WCAG 2.5.8). */
+.pr-transfer > * + * {
+  margin-block-start: var(--pr-space-2);
+}
+
+/* The file picker's label sits on a line of its own anyway; as a block it
+   takes the spacing above. */
+.pr-transfer > label {
+  display: block;
 }
 
 .pr-choice input {

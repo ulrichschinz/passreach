@@ -28,10 +28,12 @@ for the design critique (`05` §2.2, `09` §11 points 1–5).
   number literal assigned to a millisecond name (`*_MS`, camelCase `…Ms`,
   `ms`), and a timer whose delay is a variable of the same file holding a
   number literal (critique round 3, m4). There is no allow-comment; a
-  needed value goes into `tokens.json`. The one exception is listed by
-  file and name in the script with its reason: `demoUnlockMs` in
+  needed value goes into `tokens.json`. The exceptions are listed by
+  file and name in the script with their reason: `demoUnlockMs` in
   `src/patterns/fixtures.ts`, demo data standing in for the Argon2id check
-  of the pattern book's lock screen, not a design value. A delay imported
+  of the pattern book's lock screen, not a design value; and the security
+  limits in `src/shared/limits.ts` (`CAPTURE_MS`, `CARRY_MS`,
+  `CEREMONY_MS`, `HOLD_TICK_MS`), which a design change must never move. A delay imported
   from another file is not traced. `just design-lint` first runs
   `--self-test`, which plants one fault per kind (20 in all, one in an
   HTML file outside `src`) and
