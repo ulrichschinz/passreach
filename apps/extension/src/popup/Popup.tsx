@@ -68,6 +68,8 @@ const COMMANDS = {
 const NEW_COMMANDS: ReadonlySet<string> = new Set(["new login"]);
 
 type Group = "here" | "related" | "recent" | "results" | "commands";
+/** Recent entries in the first frame: more than the popup's height shows (the rest follows after it). */
+const FIRST_RECENT = 40;
 
 interface Row {
   key: string;
@@ -213,6 +215,8 @@ function Unlocked({ state }: { state: AppState }) {
   /** -1: nothing selected. A page without hits preselects nothing (critique 1, M2). */
   const [index, setIndex] = useState(-1);
   const [save, setSave] = useState<SaveOffer | undefined>(undefined);
+  /** The first frame draws only the first screens of recent entries; the rest follows right after it (07 §3). */
+  const [allRecent, setAllRecent] = useState(false);
   const [view, setView] = useState<View>("list");
   const [detail, setDetail] = useState<{ item: ItemView; password?: string; code?: { code: string; remaining: number; period: number } } | undefined>(undefined);
   const [opening, setOpening] = useState<{ n: number; by: OpenedBy }>({ n: 0, by: "none" });
@@ -247,13 +251,28 @@ function Unlocked({ state }: { state: AppState }) {
     };
   }, []);
 
-  // Ready to use: the list is drawn and the line has the focus.
+  // Ready to use: the first screens of the list are drawn and the line has
+  // the focus (07 §3). Up to 500 recent rows would double the time to that
+  // point on a slower machine; the rest is drawn after the first frame.
   useEffect(() => {
     if (data === undefined) return;
     inputRef.current?.focus();
     performance.mark("pr-ready");
-    document.body.dataset["ready"] = "list";
+    let later: ReturnType<typeof setTimeout> | undefined;
+    const frame = requestAnimationFrame(() => {
+      later = setTimeout(() => {
+        setAllRecent(true);
+      }, 0);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      if (later !== undefined) clearTimeout(later);
+    };
   }, [data]);
+  // Tests wait for the whole list.
+  useEffect(() => {
+    if (data !== undefined && allRecent) document.body.dataset["ready"] = "list";
+  }, [data, allRecent]);
 
   // The quick view's code follows the clock (Docht, 09 §4): when its time is
   // up the next code is fetched, so the view never shows a stale code.
@@ -362,7 +381,7 @@ function Unlocked({ state }: { state: AppState }) {
       // A save card takes the place of "Hier" (09 §6.2).
       if (save === undefined) for (const item of data.hits) rows.push(asRow(item, "here"));
       for (const item of data.related) rows.push(asRow(item, "related"));
-      for (const item of data.recent) rows.push(asRow(item, "recent"));
+      for (const item of allRecent ? data.recent : data.recent.slice(0, FIRST_RECENT)) rows.push(asRow(item, "recent"));
     }
   }
   const selected = rows.length === 0 || index < 0 ? -1 : Math.min(index, rows.length - 1);
