@@ -1838,3 +1838,182 @@ mod kdf_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod link_and_error_tests {
+    use super::*;
+
+    const SID: [u8; 32] = [5; 32];
+    const TOKEN: [u8; 32] = [6; 32];
+
+    fn invite(u: &str) -> String {
+        format!(
+            "passreach:invite?u={u}&f={}&t={}",
+            base32_encode(&SID),
+            base32_encode(&TOKEN)
+        )
+    }
+
+    #[test]
+    fn invite_links_round_trip() {
+        let link = invite_link("https://vault.example:8443", &SID, &TOKEN);
+        let i = parse_invite(&link).expect("own link parses");
+        assert_eq!(i.urls, ["https://vault.example:8443"]);
+        assert_eq!(i.server_id, SID);
+        assert_eq!(i.token, TOKEN);
+        // Surrounding white space (pasted links) is fine.
+        assert!(parse_invite(&format!("  {link}\n")).is_ok());
+        // Loopback over http, for the local mock server.
+        for u in [
+            "http://127.0.0.1:4000",
+            "http://localhost",
+            "http://[::1]:9",
+        ] {
+            assert!(parse_invite(&invite_link(u, &SID, &TOKEN)).is_ok(), "{u}");
+        }
+    }
+
+    /// The server address and identity come from the invitation: anything
+    /// but a clean `https://host[:port]` (or loopback `http`) is refused,
+    /// as is a link with extra, missing or reordered parameters.
+    #[test]
+    fn malformed_invites_are_refused() {
+        let bad = [
+            invite("http%3A%2F%2Fvault.example"),
+            invite("https%3A%2F%2Fvault.example%2Fpath"),
+            invite("https%3A%2F%2F"),
+            invite("ftp%3A%2F%2Fvault.example"),
+            invite("http%3A%2F%2F127.0.0.2"),
+            invite("https%3A%2F%2Fa%ZZ"),
+            invite("https%3A%2F%2Fa%2"),
+            invite(""),
+            invite(&["https%3A%2F%2Fa.example"; 9].join(",")),
+            format!("{}&x=1", invite_link("https://a.example", &SID, &TOKEN)),
+            format!(
+                "passreach:invite?f={}&u=https%3A%2F%2Fa.example&t={}",
+                base32_encode(&SID),
+                base32_encode(&TOKEN)
+            ),
+            format!(
+                "passreach:invite?u=https%3A%2F%2Fa.example&f={}",
+                base32_encode(&SID)
+            ),
+            format!(
+                "passreach:invite?u=https%3A%2F%2Fa.example&f=AAAA&t={}",
+                base32_encode(&TOKEN)
+            ),
+            invite_link("https://a.example", &SID, &TOKEN).replace("invite", "kit"),
+            "https://a.example".to_owned(),
+        ];
+        for link in bad {
+            assert!(
+                matches!(parse_invite(&link), Err(ClientError::InviteInvalid)),
+                "{link}"
+            );
+        }
+        // Eight addresses are the most a link may carry.
+        assert!(parse_invite(&invite(&["https%3A%2F%2Fa.example"; 8].join(","))).is_ok());
+    }
+
+    #[test]
+    fn kit_links_round_trip_and_refuse_damage() {
+        let kit = Kit {
+            urls: vec![
+                "https://a.example".to_owned(),
+                "https://b.example".to_owned(),
+            ],
+            server_id: SID,
+            account_id: [7; 16],
+            genesis_hash: [8; 32],
+            ask: AccountSecretKey::from_bytes(&[9; 32]),
+        };
+        let link = kit_link(&kit);
+        let back = parse_kit(&link).expect("own kit parses");
+        assert_eq!(back.urls, kit.urls);
+        assert_eq!(back.server_id, SID);
+        assert_eq!(back.account_id, [7; 16]);
+        assert_eq!(back.genesis_hash, [8; 32]);
+        assert_eq!(
+            back.ask.to_compact().as_str(),
+            kit.ask.to_compact().as_str()
+        );
+        let malformed = |r: ClientResult<Kit>| {
+            matches!(
+                r,
+                Err(ClientError::InvalidInput {
+                    reason: InvalidReason::Malformed,
+                    ..
+                })
+            )
+        };
+        assert!(malformed(parse_kit(
+            &link.replace("passreach:kit", "passreach:invite")
+        )));
+        assert!(malformed(parse_kit(&link.replace("&a=", "&x="))));
+        // A cut-off secret key does not parse.
+        assert!(malformed(parse_kit(&link[..link.len() - 3])));
+    }
+
+    /// Server and transport failures reach the UI as typed errors; nothing
+    /// unknown is mapped to a success or a softer error.
+    #[test]
+    fn sync_errors_map_to_typed_client_errors() {
+        let api = |status: u16, code: &str| SyncError::Api {
+            status,
+            code: code.to_owned(),
+        };
+        assert_eq!(sync_err(SyncError::Offline), ClientError::Offline);
+        assert!(matches!(
+            sync_err(SyncError::Transport("reset".into())),
+            ClientError::Internal { detail } if detail.contains("reset")
+        ));
+        // 401 is a lost session whatever the code says.
+        assert_eq!(
+            sync_err(api(401, "BadCredentials")),
+            ClientError::SessionExpired
+        );
+        assert_eq!(sync_err(SyncError::NoSession), ClientError::SessionExpired);
+        let cases = [
+            ("BadCredentials", ClientError::BadCredentials),
+            ("InviteUsed", ClientError::InviteUsed),
+            ("InviteInvalid", ClientError::InviteInvalid),
+            ("InviteExpired", ClientError::InviteInvalid),
+            ("Expired", ClientError::InviteInvalid),
+            ("UnknownDevice", ClientError::UnknownDevice),
+            ("DeviceRevoked", ClientError::DeviceRevoked),
+            ("QuotaExceeded", ClientError::QuotaExceeded),
+        ];
+        for (code, want) in cases {
+            assert_eq!(sync_err(api(403, code)), want, "{code}");
+        }
+        assert_eq!(
+            sync_err(api(500, "Whatever")),
+            ClientError::Server {
+                code: "Whatever".into()
+            }
+        );
+        assert_eq!(
+            sync_err(SyncError::Untrusted("bad commit".into())),
+            ClientError::ServerUntrusted {
+                reason: UntrustedReason::CommitSignature
+            }
+        );
+        assert_eq!(
+            sync_err(SyncError::ServerIdentityMismatch {
+                expected: SID,
+                detail: "signature",
+            }),
+            ClientError::ServerIdentityMismatch {
+                expected: base32_encode(&SID),
+                received: "signature".into(),
+            }
+        );
+        for e in [
+            SyncError::Decode("x".into()),
+            SyncError::Encode("x".into()),
+            SyncError::Vault("x".into()),
+        ] {
+            assert!(matches!(sync_err(e), ClientError::Internal { .. }));
+        }
+    }
+}

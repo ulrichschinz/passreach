@@ -62,6 +62,11 @@ path = "tests/real_recovery.rs"
 required-features = ["real"]
 
 [[test]]
+name = "real_api"
+path = "tests/real_api.rs"
+required-features = ["real"]
+
+[[test]]
 name = "real_rotation"
 path = "tests/real_rotation.rs"
 required-features = ["real"]

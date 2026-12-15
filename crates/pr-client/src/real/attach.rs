@@ -432,4 +432,88 @@ mod tests {
         assert!(open_blob(&id, &key(), &flip).is_err());
         assert!(open_blob(&id, &key(), &[]).is_err());
     }
+
+    /// Seals an arbitrary padded plaintext as one final chunk, so the
+    /// length prefix and padding checks can be reached with a valid AEAD.
+    fn seal_raw(id: &[u8; 16], padded: &[u8]) -> Vec<u8> {
+        let aad = chunk_aad(id, 0, true).unwrap();
+        let s = pr_crypto::aead_seal_bounded(&key(), &aad, padded, ATTACHMENT_CHUNK).unwrap();
+        let mut blob = s.commit.to_vec();
+        blob.extend_from_slice(&s.nonce);
+        blob.extend_from_slice(&s.ct);
+        blob
+    }
+
+    /// The padding must be exact (§3.7): a length prefix past the end, a
+    /// wrong padded size or non-zero padding bytes are all damage, even
+    /// when every chunk authenticates.
+    #[test]
+    fn padding_must_be_exact() {
+        let id = [4u8; 16];
+        let mut good = vec![0u8; 512];
+        good[..4].copy_from_slice(&3u32.to_be_bytes());
+        good[4..7].copy_from_slice(b"abc");
+        assert_eq!(
+            &open_blob(&id, &key(), &seal_raw(&id, &good)).unwrap()[..],
+            b"abc"
+        );
+
+        let mut too_long = good.clone();
+        too_long[..4].copy_from_slice(&600u32.to_be_bytes());
+        let mut dirty = good.clone();
+        dirty[511] = 1;
+        let mut wrong_size = good.clone();
+        wrong_size.truncate(500);
+        for padded in [too_long, dirty, wrong_size, vec![0u8; 3]] {
+            assert!(matches!(
+                open_blob(&id, &key(), &seal_raw(&id, &padded)),
+                Err(ClientError::AttachmentDamaged)
+            ));
+        }
+    }
+
+    #[test]
+    fn a_short_tail_is_damage_not_a_panic() {
+        let id = [5u8; 16];
+        let blob = seal_blob(&id, &key(), b"hello").unwrap();
+        for len in [1, OVERHEAD - 1] {
+            assert!(matches!(
+                open_blob(&id, &key(), &blob[..len]),
+                Err(ClientError::AttachmentDamaged)
+            ));
+        }
+        // A tail shorter than one chunk's overhead after a full chunk.
+        let big = seal_blob(&id, &key(), &vec![1u8; ATTACHMENT_CHUNK]).unwrap();
+        let cut = &big[..SEALED_CHUNK + OVERHEAD - 1];
+        assert!(matches!(
+            open_blob(&id, &key(), cut),
+            Err(ClientError::AttachmentDamaged)
+        ));
+        // Another key opens nothing.
+        let other = SymmetricKey::from_bytes(&[8; 32]);
+        assert!(matches!(
+            open_blob(&id, &other, &blob),
+            Err(ClientError::AttachmentDamaged)
+        ));
+    }
+
+    #[test]
+    fn media_type_is_a_guess_from_the_extension() {
+        for (name, want) in [
+            ("notes.TXT", Some("text/plain")),
+            ("readme.md", Some("text/plain")),
+            ("scan.pdf", Some("application/pdf")),
+            ("a.png", Some("image/png")),
+            ("a.JPG", Some("image/jpeg")),
+            ("a.jpeg", Some("image/jpeg")),
+            ("a.gif", Some("image/gif")),
+            ("a.webp", Some("image/webp")),
+            ("a.json", Some("application/json")),
+            ("a.zip", Some("application/zip")),
+            ("a.exe", None),
+            ("no-extension", None),
+        ] {
+            assert_eq!(media_type(name).as_deref(), want, "{name}");
+        }
+    }
 }
