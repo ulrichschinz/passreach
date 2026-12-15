@@ -140,6 +140,8 @@ export function createHandlers(ctx: Context): Handlers {
     const v = (await ctx.api.storage.local.get(MODE_KEY))[MODE_KEY];
     return v === "comfort" || v === "strict" ? v : undefined;
   };
+  /** The last capture hand-over of `saveOffer`; the next one waits for it. */
+  let converting: Promise<unknown> = Promise.resolve();
 
   /**
    * The save card for this page (07 §4.3): the capture is handed to the
@@ -147,6 +149,33 @@ export function createHandlers(ctx: Context): Handlers {
    * between save, update and "already saved" and keeps the question.
    */
   async function saveOffer(page: PageInfo, hits: readonly ShownItem[]): Promise<SaveOffer | undefined> {
+    // One capture is turned into a held question at a time: a second
+    // `popup.open` (the popup page's own and another one at once) must not
+    // find the capture already taken but the question not yet held, and
+    // then answer "no offer".
+    const step = converting.then(() => holdCapture(page, hits));
+    converting = step.catch(() => undefined);
+    const already = await step;
+    if (already !== undefined) return already;
+    const mine = [...ctx.pending.values()].find((p) => p.origin === page.origin);
+    if (mine !== undefined) {
+      if (mine.kind === "new" || mine.itemId === undefined) return { kind: "save", id: mine.id, username: mine.username };
+      const itemId = mine.itemId;
+      const item = hits.find((h) => h.id === itemId) ?? shown((await c().vaultGet(itemId)).summary);
+      return { kind: "update", id: mine.id, username: mine.username, item };
+    }
+    // Pending saves the client keeps itself (the fake client's demo data).
+    const here = parseOrigin(page.origin);
+    const pending = (await orUnsupported(() => c().pendingSaveList(), [])).find((p) => p.origin.scheme === here.scheme && p.origin.host === here.host && p.origin.port === here.port);
+    if (pending === undefined) return undefined;
+    if (pending.kind.kind === "new") return { kind: "save", id: pending.id, username: pending.username };
+    const itemId = pending.kind.itemId;
+    const item = hits.find((h) => h.id === itemId) ?? shown((await c().vaultGet(itemId)).summary);
+    return { kind: "update", id: pending.id, username: pending.username, item };
+  }
+
+  /** Hands this page's capture, if any, to `decide`; "already saved" is answered at once, the rest is held in `ctx.pending`. */
+  async function holdCapture(page: PageInfo, hits: readonly ShownItem[]): Promise<SaveOffer | undefined> {
     const now = Date.now();
     for (const [k, p] of ctx.pending) if (now > p.until) ctx.pending.delete(k);
     const held = capture();
@@ -165,21 +194,7 @@ export function createHandlers(ctx: Context): Handlers {
         ctx.pending.set(id, { id, origin: held.origin, username: held.username, password: held.password, kind: verdict.kind, itemId, until: held.until });
       }
     }
-    const mine = [...ctx.pending.values()].find((p) => p.origin === page.origin);
-    if (mine !== undefined) {
-      if (mine.kind === "new" || mine.itemId === undefined) return { kind: "save", id: mine.id, username: mine.username };
-      const itemId = mine.itemId;
-      const item = hits.find((h) => h.id === itemId) ?? shown((await c().vaultGet(itemId)).summary);
-      return { kind: "update", id: mine.id, username: mine.username, item };
-    }
-    // Pending saves the client keeps itself (the fake client's demo data).
-    const here = parseOrigin(page.origin);
-    const pending = (await orUnsupported(() => c().pendingSaveList(), [])).find((p) => p.origin.scheme === here.scheme && p.origin.host === here.host && p.origin.port === here.port);
-    if (pending === undefined) return undefined;
-    if (pending.kind.kind === "new") return { kind: "save", id: pending.id, username: pending.username };
-    const itemId = pending.kind.itemId;
-    const item = hits.find((h) => h.id === itemId) ?? shown((await c().vaultGet(itemId)).summary);
-    return { kind: "update", id: pending.id, username: pending.username, item };
+    return undefined;
   }
 
   /** The Match items' usernames and passwords, for `decide` (popup open only, memory only). */
