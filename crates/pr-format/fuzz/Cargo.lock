@@ -77,7 +77,7 @@ checksum = "e7244eafd1e09e7c4e33043881997aa6ab6dffff3ed2cee3395a278980481d6e"
 
 [[package]]
 name = "pr-format"
-version = "0.0.0"
+version = "0.2.0-alpha.1"
 
 [[package]]
 name = "pr-format-fuzz"

@@ -22,6 +22,12 @@ runners are x86_64 as well as aarch64; Android has x86_64 ABIs.
   and are excluded. Positive control: the same example built with both
   variables set to `0` in a separate target directory must match (23
   symbols on aarch64), otherwise the gate fails.
+- Amendment 2026-12-15: on x86_64 the gate allows RustCrypto keccak's
+  runtime-dispatched AVX2 symbols (`keccak::x86_avx2::*` and the
+  `_mm256_*` intrinsics keccak calls) and nothing else that is SIMD; the
+  pattern also covers `libcrux_intrinsics::arm64`, and the control must
+  show libcrux symbols of the host's backend (18 refused symbols on
+  x86_64). Details: ADR 0301, amendment of the same date.
 
 ## Consequences
 Until the AVX2 backend's proof status is established and measured, x86_64
