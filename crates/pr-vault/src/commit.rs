@@ -127,7 +127,7 @@ pub fn build_commit(state: &VaultState, changes: Changes<'_>) -> Result<BuiltCom
     // A pin at or above `counter` fixes the commit there (and so its
     // ancestors): a new commit can never be it, so building would complete a
     // fork of the chain the account chain recorded (ADR 0627).
-    if state.pins.range(counter + 1..).next().is_some() {
+    if state.pins.range(counter..).next().is_some() {
         return Err(BuildError::PinAhead);
     }
     let mut next = state.clone();
