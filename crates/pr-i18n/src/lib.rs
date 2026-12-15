@@ -95,19 +95,23 @@ macro_rules! embed {
 }
 
 /// The names of the Fluent files, identical for every locale.
-pub const FILES: [&str; 6] = [
+pub const FILES: [&str; 8] = [
     "common.ftl",
     "connection.ftl",
     "lock.ftl",
+    "menus.ftl",
+    "passkey.ftl",
     "popup.ftl",
     "setup.ftl",
     "status.ftl",
 ];
 
 static EN: &[(&str, &str)] = embed!("en":
-    "common.ftl", "connection.ftl", "lock.ftl", "popup.ftl", "setup.ftl", "status.ftl");
+    "common.ftl", "connection.ftl", "lock.ftl", "menus.ftl", "passkey.ftl", "popup.ftl",
+    "setup.ftl", "status.ftl");
 static DE: &[(&str, &str)] = embed!("de":
-    "common.ftl", "connection.ftl", "lock.ftl", "popup.ftl", "setup.ftl", "status.ftl");
+    "common.ftl", "connection.ftl", "lock.ftl", "menus.ftl", "passkey.ftl", "popup.ftl",
+    "setup.ftl", "status.ftl");
 
 /// Picks the supported locale for a list of preferred language tags, most
 /// preferred first.
