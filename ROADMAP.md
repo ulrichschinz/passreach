@@ -86,6 +86,14 @@ with test data. The next step is to try the alpha, then work through the
 [current priority list](#current-priority-from-2026-12-14), which closes most of the
 [known gaps](#known-alpha-gaps), and run the deferred tests and reviews.
 
+## Test phase (from 2026-12-16)
+
+The full `just ci` passes on macOS and x86_64 Linux (2026-12-15). The project
+owner now tests PassReach in daily use ([docs/TESTING.md](docs/TESTING.md))
+before anything else. Open decisions keep their defaults, and the hardening
+round and G0 come after the first test results. See `docs/STATUS.md`
+"Test phase".
+
 ## Current priority (from 2026-12-14)
 
 On 2026-12-14 the project owner set a priority list for the work after the alpha

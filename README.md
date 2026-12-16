@@ -96,6 +96,8 @@ This runs everything on one machine, on `127.0.0.1` over plain HTTP, with
 throwaway data. It follows [docs/START.md](docs/START.md) (German), which
 was verified for this release. The [handbook](docs/handbook/en/index.md) has
 the long version.
+For a longer test on your own machines, with a server behind Tailscale and
+the extension in Chrome, follow [docs/TESTING.md](docs/TESTING.md).
 
 **You need:** `git`, [`rustup`](https://rustup.rs) (the Rust version is
 pinned in `rust-toolchain.toml`), and for the extension also

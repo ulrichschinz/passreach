@@ -209,6 +209,13 @@ Merged: p3-cli-fixes (f2bdda2d), p3-passkey-real (2622aed1), p3-firefox-real (0e
 - Firefox on the real core: sign-in, second device, restart stays locked (H-1b), unlock and list, fill on a T-03 page and the generator pass (real.spec.ts 5 passed, 1 skipped); new generator test added. No Firefox-specific bug found.
 - Still open from p3: real-client one-passkey-per-item replacement (saving a second passkey replaces the first) needs a product decision, and the fake client may need to match; restore revision fix checked only on the fake backend; no live session-agent run of `log`/`rotate status`/`add --key-file`; whether `open` may be forwarded; save prompt on the real core in Firefox not verified (needs trusted input); generator.spec.ts/save.spec.ts depend on demo-only calls and fail on the real build; restart test flaked once in Firefox ("did not open its setup tab"); reruns against the same passreachd hit RateLimited on setup.create; `tsc --noEmit` in a fresh worktree shows existing errors (missing wasm-pkg-fake, two implicit-any in tests/unit/saving.spec.ts); real.spec.ts addition not prettier-checked.
 
+## Test phase (owner decision 2026-12-16)
+
+The project owner tests PassReach in daily use first (guide: `docs/TESTING.md`). Until the test results are in:
+- the open owner decisions stay open with their defaults (save prompt B, no extension PIN, PRF unlock not offered, SCR-04 as proposed, one passkey per item on the real client, the popup's two-step list drawing, `motion.guard` as a design token);
+- the hardening round (critiques of the sprint packages, T-01, T-02, fuzzing, the open H-list majors) and G0 are postponed, not dropped;
+- bugs and test findings are collected first, then fixed together with the hardening.
+
 ## CI green on x86_64 (2026-12-15)
 
 Full `just ci`, recipe by recipe, on the x86_64 Linux build machine: all 35 recipes pass on main (the last one, design-lint, after 6b8caf41). Fixes merged for this: pr-i18n file lists and golden file (fix-ci-i18n); pr-vault `build_commit` PinAhead off by one, a fork of a pinned chain was possible, ADR 0627 item 4 (fix-ci-vault, security); test-dit on x86, fuzz lock files and cargo-vet, simd-gate exact on x86 and wider on NEON (fix-ci-lint); design tokens, security limits moved to `apps/extension/src/shared/limits.ts`, axe fixes (fix-ci-design); pr-client coverage 88.96 % to 92.86 % with tests only (fix-ci-cov); extension test driver hides the host screen lock, save offer handed over one capture at a time, popup draws 40 recent rows first (fix-ci-ext). `www.mail.test/x-clobbering` is skipped in save-capture (harness limit). Still open: the save-capture gaps listed in `KNOWN`, the critique rounds of the sprint packages, T-01, T-02, G0.

@@ -23,6 +23,7 @@ sind deutsch.
 | You want to | Read |
 |---|---|
 | know what PassReach is and try the alpha | [README.md](../README.md) ([Deutsch](../README.de.md)), then the [handbook](handbook/en/index.md) |
+| test it on your own machines (server behind Tailscale, extension in Chrome) | [TESTING.md](TESTING.md) |
 | use the server, the CLI or the extension | [Handbook (English)](handbook/en/index.md) · [Handbuch (Deutsch)](handbook/de/index.md) |
 | see what works, what is planned and what is out of scope | [ROADMAP.md](../ROADMAP.md) · [CHANGELOG.md](../CHANGELOG.md) |
 | understand how PassReach is built | [Architecture overview](architecture/overview.md) |

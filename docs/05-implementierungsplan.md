@@ -20,6 +20,8 @@ Entscheidung des Projektinhabers am 2026-12-14: Nach dem Alpha-Sprint haben die 
 | H-5 | CLI-Sitzung | Kurzlebige Sitzung, damit `passreachd` mit Standard-Ratenlimits läuft | Bedienbarkeit, keine Aussperrung |
 | H-6 | Formatstabilität | G0 (Einfrieren von Spezifikation und Verträgen) und eine Migrationsregel: jede spätere Formatänderung bringt eine getestete Migration mit | Ein heute angelegter Tresor muss lesbar bleiben |
 
+**Testphase ab 2026-12-16 (Entscheidung des Projektinhabers):** Der Projektinhaber testet PassReach zuerst im Alltag (Anleitung `docs/TESTING.md`). Offene Entscheidungen behalten bis dahin ihre Standardwerte; die Härtungsrunde (Kritiken der Sprint-Pakete, T-01, T-02, Fuzzing, offene Majors aus H-1 bis H-6) und G0 folgen nach den ersten Testergebnissen. Fehler und Befunde aus dem Test werden gesammelt und zusammen mit der Härtung behoben.
+
 Nicht in dieser Liste und weiterhin offen: Mobil-App (Welle B), Pairing über Postfach, Anhänge auf dem Server. Bis dahin bleibt für das Telefon der bisherige Passwortmanager nötig.
 
 ---
