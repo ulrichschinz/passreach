@@ -530,9 +530,19 @@ recovery-e2e:
 
 # --- Long runs (docs/05 §2.5) -----------------------------------------------------
 
-# 24-hour soak test with three clients (T-02).
-soak:
-    @echo "soak: nothing to run yet (the soak test arrives with work package T-02)."
+# Soak test with three clients against a real passreachd (T-02,
+# tools/soak/README.md): 24 hours by default. An interrupted run continues
+# when started again; report: target/soak/report.jsonl.
+soak seconds="86400" *args="": _soak-build
+    target/release/pr-soak run --seconds {{ seconds }} --dir target/soak {{ args }}
+
+# The fixed scenarios (G1, restore, ...) and ten minutes of soak, as in CI.
+soak-short: _soak-build
+    target/release/pr-soak scenario all --dir target/soak-short
+    target/release/pr-soak run --seconds 600 --round 200 --checkpoint 20 --fresh --dir target/soak-short
+
+_soak-build:
+    cargo build --release --locked -p pr-soak -p pr-server -p pr-cli
 
 # Fuzz every target for a long time, one hour each by default: the pr-crypto
 # targets (crypto-fuzz), then the pr-format targets in parallel (ADR 0525).

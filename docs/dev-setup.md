@@ -158,7 +158,7 @@ Homebrew 7.0.20
 | `just fonts` / `just icons` / `just demo-sigils` | rebuild font subsets (pinned fonttools in a venv below `target/`) / the icon sprite / the pattern book's sigils from pr-sigil; not part of `ci` |
 | `just vectors` | every pr-vectors suite natively and as wasm32-wasip1 in Node, Chromium and Firefox, the external harnesses (including `pr-format`'s reference-decoder check, needs python3) and the hand-off check of `tools/vectors/handed-off-rules.json` (`tools/vectors/README.md`) |
 | `just fuzz-long [seconds]` / `just fuzz-short` | every fuzz target, one hour each by default (the pr-crypto targets via `just crypto-fuzz`, then the pr-format targets in parallel) / the pr-format targets for five minutes each, as in CI (pr-crypto's short run is `just crypto-fuzz`); needs the dated nightly |
-| `just soak` | placeholder until T-02 lands; it succeeds and says so |
+| `just soak [seconds]` / `just soak-short` | soak test with three clients against a real `passreachd`, 24 hours by default, continues after an interruption / the fixed end-to-end scenarios (G1, restore) and ten minutes of soak, as in CI (`tools/soak/README.md`) |
 
 `just deny`, `just audit` and the first `cargo` call need network access
 (advisory database, crates.io index, toolchain download).

@@ -262,7 +262,7 @@ sigils.
 |---|---|
 | `fuzz-short` | every `pr-format` fuzz target for five minutes (as in CI) |
 | `fuzz-long [seconds]` | every `pr-crypto` and `pr-format` target, one hour each by default |
-| `soak` | placeholder: prints that the soak test arrives with T-02 and succeeds |
+| `soak`, `soak-short` | three real clients against a real `passreachd` for 24 hours (continues after an interruption) / the fixed scenarios and ten minutes of it, as in CI (`tools/soak/README.md`, ADR 0761) |
 
 ## Contract tests against a real server
 
@@ -415,7 +415,7 @@ accounts), or when a security goal seems unreachable.
 - **Long runs** (24-hour soak, fuzzing for hours) run overnight on a
   developer machine or an own runner (`just soak`, `just fuzz-long`), and their
   report is committed. Hosted CI runs a short version per merge (five minutes
-  per fuzz target; the ten-minute soak arrives with T-02).
+  per fuzz target, ten minutes of soak).
 - **Soak (T-02):** three clients, random operations (create, change, delete,
   go offline, kill the process, restart the server) for 24 hours: the same
   `state_root` everywhere at the end, no lost field value, no crash. Planned.

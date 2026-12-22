@@ -196,6 +196,31 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  soak:
+    name: Soak (end-to-end scenarios and a short random run)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        with:
+          tool: just@1.59.0
+      - run: just soak-short
+      # The report names the seed; the directory of a failed round holds only
+      # generated test data.
+      - name: Upload the report and the failed rounds
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: soak-findings
+          path: target/soak-short/
+          if-no-files-found: warn
+          retention-days: 14
+
   extension:
     name: Extension (design tokens, build, lint, typecheck, audit, Playwright and axe in Chromium and Firefox)
     runs-on: ubuntu-24.04
@@ -250,7 +275,7 @@ jobs:
   ci-ok:
     name: CI passed
     if: always()
-    needs: [rust, supply-chain, wasm, crypto, fuzz, extension, reuse]
+    needs: [rust, supply-chain, wasm, crypto, fuzz, soak, extension, reuse]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

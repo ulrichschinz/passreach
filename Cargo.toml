@@ -10,6 +10,7 @@ members = [
     "crates/pr-store/browser",
     "tools/mock-server",
     "tools/evil-server",
+    "tools/soak",
     "tools/vectors",
     "tools/test-dit",
     "tests/api-contract",

@@ -156,7 +156,8 @@ Accepted and documented in [spec/threat-model.md §7](../../spec/threat-model.md
   transport is not covered. The client loads no snapshots yet, so an
   incomplete snapshot is only checked with `pr_vault::verify_snapshot`. The bugs it found are the ignored tests in
   `tools/evil-server/tests/attacks/known_failures.rs`.
-- **No soak test** (T-02, 24 hours with three clients).
+- **The 24-hour soak run has not been done.** `just soak` (T-02, three real
+  clients with kills and network trouble) has run for minutes at a time only.
 - **No phase critique** at checkpoint G0 or later; the spec is not frozen.
 - **No memory-residue test** of the real client after `lock()` (C-07
   acceptance criterion).
