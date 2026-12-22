@@ -38,12 +38,14 @@ if (process.platform === "darwin" && !existsSync(macFirefox)) {
 // extension loaded; Firefox's debugger port comes from the PR_EXT_PORT
 // block (PR_EXT_PORT + 1 … + 9), so at most nine workers.
 export default defineConfig<ExtOptions>({
-  workers: 6,
+  // GitHub's runners have four cores; more browsers than that only time out.
+  workers: process.env["CI"] ? 3 : 6,
   testDir: "tests",
   fullyParallel: true,
   forbidOnly: true,
   retries: 0,
-  reporter: "list",
+  // "github" names the failed tests in the annotations of the run.
+  reporter: process.env["CI"] ? [["list"], ["github"]] : "list",
   use: {
     baseURL,
     headless: true,
