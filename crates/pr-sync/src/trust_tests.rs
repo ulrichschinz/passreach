@@ -34,6 +34,7 @@ struct FakeServer {
     key: SigningKey,
     other: SigningKey,
     fault: Mutex<Fault>,
+    asked: Mutex<Vec<String>>,
 }
 
 impl FakeServer {
@@ -65,6 +66,7 @@ impl Http for FakeServer {
     fn send(&self, req: HttpReq) -> SyncFuture<'_, Result<HttpResp, SyncError>> {
         let fault = *self.fault.lock().unwrap();
         let target = req.url.trim_start_matches("http://srv").to_owned();
+        self.asked.lock().unwrap().push(target.clone());
         let (status, body) = if fault == Fault::RateLimited {
             let e = ErrorBody {
                 code: "RateLimited".into(),
@@ -154,6 +156,7 @@ fn setup(fault: Fault) -> (Api, Arc<FakeServer>, [u8; 32]) {
         key: SigningKey::generate().unwrap(),
         other: SigningKey::generate().unwrap(),
         fault: Mutex::new(fault),
+        asked: Mutex::default(),
     });
     let id = pr_crypto::h(srv.key.verifying_key().as_bytes());
     (Api::new("http://srv", srv.clone(), id), srv, id)
@@ -223,10 +226,35 @@ fn other_server_identity_is_refused() {
     assert!(is_mismatch(block_on(api.server_info())));
 }
 
+/// A request before the key is known fetches and checks the key first (a
+/// client that started offline, M2); without a valid key it is refused.
 #[test]
-fn no_request_is_trusted_before_the_key_is_verified() {
+fn the_key_is_verified_before_the_first_request() {
     let (api, _, _) = setup(Fault::None);
-    assert!(is_mismatch(block_on(api.call("GET", "/v1/other", None))));
+    let r = block_on(api.call("GET", "/v1/other", None));
+    assert!(matches!(r, Err(SyncError::Api { status: 404, .. })));
+    for fault in [Fault::OtherKeySigns, Fault::NoHeader, Fault::TamperBody] {
+        let (api, srv, _) = setup(fault);
+        assert!(is_mismatch(block_on(api.call("GET", "/v1/other", None))));
+        assert_eq!(*srv.asked.lock().unwrap(), ["/v1/server"], "{fault:?}");
+    }
+}
+
+/// An unsigned 502 to 504 is discarded, and told apart from other unsigned
+/// answers.
+#[test]
+fn an_unsigned_gateway_error_is_told_apart() {
+    let (api, srv, id) = setup(Fault::None);
+    block_on(api.server_info()).unwrap();
+    api.set_token([1; 32]);
+    *srv.fault.lock().unwrap() = Fault::Unsigned503;
+    assert_eq!(
+        block_on(api.call("GET", "/v1/other", None)),
+        Err(SyncError::ServerIdentityMismatch {
+            expected: id,
+            detail: crate::UNSIGNED_GATEWAY
+        })
+    );
 }
 
 #[test]
@@ -255,9 +283,10 @@ fn rate_limit_before_the_key_is_known_is_not_a_mismatch() {
         code: "RateLimited".into(),
     });
     assert_eq!(block_on(api.server_info()).map(|_| ()), limited);
-    // Still fails closed for the next request until the key is verified.
-    *srv.fault.lock().unwrap() = Fault::None;
+    // The next request learns the key itself, and only from a valid answer.
+    *srv.fault.lock().unwrap() = Fault::OtherKeySigns;
     assert!(is_mismatch(block_on(api.call("GET", "/v1/other", None))));
+    *srv.fault.lock().unwrap() = Fault::None;
     block_on(api.server_info()).unwrap();
 }
 

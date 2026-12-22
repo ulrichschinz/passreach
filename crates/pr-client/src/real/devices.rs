@@ -67,6 +67,11 @@ impl RealClient {
                 })
         })?;
         let target = id.to_bytes();
+        // No sync in between: the entry continues the chain read here.
+        let own = match was_unlocked {
+            WasUnlocked::No => Some(self.begin_own().await?),
+            _ => None,
+        };
         let (chain, device, heads, recovery) = self.with_vaults(|v, a| {
             if target == a.device_id {
                 return Err(ClientError::invalid("id", InvalidReason::NotAllowed));
@@ -103,7 +108,7 @@ impl RealClient {
                 a.chain.recovery_envelope_hash().is_some(),
             ))
         })?;
-        if was_unlocked != WasUnlocked::No {
+        let Some((_pass, api)) = own else {
             if chain.rotation().is_some() {
                 // `rotate_impl` would only resume the open rotation and
                 // leave this device in `remaining`.
@@ -128,8 +133,7 @@ impl RealClient {
                 change_passwords,
                 offer_new_recovery_code: recovery,
             });
-        }
-        let api = self.ensure_session().await?;
+        };
         let (entry, chain) = pr_account::device_revoke(
             &chain,
             device.signer(),
@@ -139,11 +143,9 @@ impl RealClient {
             &Composite,
         )
         .map_err(internal)?;
+        let pages = self.own_pages(&chain, vec![entry.clone()], |_| {}).await?;
         api.chain_append(entry).await.map_err(sync_err)?;
-        self.with_account(|a| {
-            a.chain = chain;
-            Ok(())
-        })?;
+        self.take_own(chain, None, &pages).await?;
         Ok(RevokeOutcome {
             rotation_started: false,
             change_passwords: Vec::new(),

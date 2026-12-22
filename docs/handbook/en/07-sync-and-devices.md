@@ -167,13 +167,12 @@ CLI: `passreach rotate`). It needs the master password and then:
    and `passreach rotate status` say that it is open.
 
 Your other devices that stay get the new keys at their next sync, checked
-against the signed chain, and keep working without new pairing. In this
-version a device must be **unlocked** (or sync while unlocked) to take the
-new keys over: a device that was locked during the whole rotation, such as
-a CLI without a running session, no longer opens with the master password
-afterwards; sign it in again with the new emergency kit (`passreach login`,
-or the extension's sign-in with the kit link). The revoked device is
-refused by the server from the rotation on.
+against the signed chain, and keep working without new pairing. A device
+that was locked or switched off takes them over at its next unlock. If you
+also **changed the master password** while a device was closed, unlock that
+device once with the last password it knew; from the next sync on it wants
+the new one. The revoked device is refused by the server from the rotation
+on.
 
 ## Conflicts
 

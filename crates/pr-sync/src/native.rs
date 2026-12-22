@@ -176,12 +176,13 @@ impl Http for HyperHttp {
             for (k, v) in &req.headers {
                 b = b.header(k.as_str(), v.as_str());
             }
+            let wait = crate::answer_timeout(req.body.len());
             let r = b
                 .body(Full::new(Bytes::from(req.body)))
                 .map_err(|e| SyncError::Transport(e.to_string()))?;
-            let resp = tokio::time::timeout(core::time::Duration::from_secs(30), client.request(r))
+            let resp = tokio::time::timeout(wait, client.request(r))
                 .await
-                .map_err(|_| SyncError::Transport("timeout".into()))?
+                .map_err(|_| SyncError::Offline)?
                 // No response at all (refused, reset, closed pooled
                 // connection): the server is not reachable. A failed TLS
                 // handshake (unknown CA, wrong name, not TLS) is reported
@@ -193,10 +194,9 @@ impl Http for HyperHttp {
                 .get("passreach-server-sig")
                 .and_then(|v| v.to_str().ok())
                 .map(str::to_owned);
-            let body = resp
-                .into_body()
-                .collect()
+            let body = tokio::time::timeout(crate::BODY_TIMEOUT, resp.into_body().collect())
                 .await
+                .map_err(|_| SyncError::Offline)?
                 .map_err(|e| SyncError::Transport(e.to_string()))?
                 .to_bytes()
                 .to_vec();
@@ -305,6 +305,23 @@ mod tests {
                 matches!(r, Err(SyncError::Transport(ref m)) if m.starts_with("TLS: ")),
                 "{r:?}"
             );
+        });
+    }
+
+    /// A server that accepts and never answers must not hold the client.
+    #[test]
+    fn a_silent_server_times_out() {
+        block_on(async {
+            let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = l.local_addr().unwrap().port();
+            let silent = tokio::spawn(async move { l.accept().await });
+            let start = std::time::Instant::now();
+            let r = HyperHttp::new()
+                .send(get(&format!("http://127.0.0.1:{port}/v1/server")))
+                .await;
+            assert_eq!(r.err(), Some(SyncError::Offline));
+            assert!(start.elapsed() < crate::answer_timeout(0) * 2);
+            silent.abort();
         });
     }
 

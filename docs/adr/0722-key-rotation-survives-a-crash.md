@@ -20,10 +20,12 @@ store, and no transaction covers both.
    by the first sync after `rotation_end` when no record of the account
    vault is below the epoch. This also covers a device that takes a rotation
    over that is not complete.
-2. **Order of the switch.** (a) the new key set (epoch, password envelope,
-   sealed device keys) as `meta/key-set/‖epoch`; (b) the new ASK into the
-   secure slot; (c) in one transaction the new device keys, account metadata
-   and local password envelope, and all key sets deleted. Until (b) the old
+2. **Order of the switch.** (a) in one transaction the new key set (epoch,
+   password envelope, sealed device keys) as `meta/key-set/‖epoch` and the
+   account chain that names the new epoch, with its pinned head (ADR 0725);
+   the local password envelope of the old epoch stays; (b) the new ASK into
+   the secure slot; (c) in one transaction the new device keys and local
+   password envelope, and all key sets deleted. Until (b) the old
    set opens, from then on the new one. An unlock tries the envelopes on the
    disk with the ASK in the slot, so it always finds the set that fits; it
    then finishes the switch, or takes a later rotation over right away. Sets
@@ -40,24 +42,23 @@ store, and no transaction covers both.
 5. Records this device cannot open count as not re-encrypted, so the
    rotation cannot be ended over them.
 6. The password envelope a device needs to open its keys after a rotation
-   elsewhere is stored whenever the vaults open and when the password is
-   changed here, not only at an unlock with the password. A process that is
-   unlocked with the keys of a chain it loaded earlier takes a later rotation
-   over before it pulls.
+   elsewhere is on disk whenever the device keys are, and moves on with the
+   stored chain (ADR 0726); that of a cut-off key set moves on the same way.
+   A process that is unlocked with the keys of a chain it loaded earlier
+   takes a later rotation over before it pulls. A locked process whose keys
+   another process has replaced reads the secure slot again at the unlock.
 7. A change of a record that cannot be read is sent if it was made on
    exactly the current revision.
 
 ## Consequences
 - During a rotation the old account vault key is on the disk, sealed under
   the device keys. Whoever can open these can read the vault anyway.
-- After a cut between (b) and (c) an unlock needs the server once, because
-  the stored account chain does not know the new epoch yet. Without it the
-  unlock says that the server cannot be reached, not that the password is
-  wrong.
+- After any cut the device also opens without the server. If the server is
+  restored to a time before the rotation right then, the device brings the
+  rotation back, because the chain is on its disk since (a).
 - If the password was changed on another device and the keys were rotated
-  after that, a device that was locked all the time cannot open its keys: it
-  needs the old password for its own envelope and the new one for the new
-  envelope, and the unlock takes only one.
+  after that, a device that was locked all the time opens with the last
+  password it knew; the next sync takes the new keys over (ADR 0726).
 - A rotation whose device is lost before it uploaded the new personal vault
   key cannot be finished by another device; a new rotation is needed.
 - Two processes that resume the same rotation at the same moment may both
@@ -65,6 +66,9 @@ store, and no transaction covers both.
   the item win before either is sent.
 - Tests: `a_rotation_killed_*`, `rotation_cut_off_*`,
   `resuming_a_cut_off_rotation_keeps_the_vault`,
-  `a_take_over_cut_off_*`, `a_device_opens_after_a_rotation_elsewhere` in
-  `crates/pr-client/tests/real_outbox.rs`; `key_order_tests` in
+  `a_take_over_cut_off_*`, `a_device_opens_after_a_rotation_elsewhere`,
+  `a_locked_process_finds_the_keys_the_other_one_switched_to` in
+  `crates/pr-client/tests/real_outbox.rs`;
+  `a_rotation_cut_off_and_lost_by_the_server_comes_back` in
+  `crates/pr-server/tests/restored_server.rs`; `key_order_tests` in
   `crates/pr-client/src/real/mod.rs`.

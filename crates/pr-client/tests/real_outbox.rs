@@ -1132,13 +1132,26 @@ async fn a_change_sent_beyond_the_known_chain_stays_visible() {
     }
 }
 
+/// 200 more commits: what lies before them is pulled in pages that carry
+/// only the newest record of an item (ADR 0725), as with a client that was
+/// away for long. The newest 200 come in pages with every record.
+async fn bury(c: &RealClient) {
+    let new = c.vault().create(login("Other", "u", "pw")).await;
+    let id = new.unwrap().summary.id;
+    c.sync().now().await.unwrap();
+    for n in 1..200 {
+        edit(c, &id, &format!("u{n}"), "pw").await;
+        c.sync().now().await.unwrap();
+    }
+}
+
 /// The first process uploads a change, another device edits on top of it,
 /// and the first process gets both in one page. The second process, whose
 /// change continues the uploaded one, has to find that out from the disk.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_own_commit_under_a_foreign_one_is_the_base_everywhere() {
-    for first_pulls in [true, false] {
-        let at = format!("first pulls {first_pulls}");
+    for (first_pulls, buried) in [(true, false), (false, false), (true, true)] {
+        let at = format!("first pulls {first_pulls}, buried {buried}");
         let (_m, link) = mock().await;
         let (da, db) = (Dev::new(), Dev::new());
         let (p1, kit) = account(&da, &link).await;
@@ -1162,6 +1175,9 @@ async fn an_own_commit_under_a_foreign_one_is_the_base_everywhere() {
         d.notes = "from b".into();
         b.vault().update(id.clone(), v.revision, d).await.unwrap();
         b.sync().now().await.unwrap();
+        if buried {
+            bury(&b).await;
+        }
         if first_pulls {
             p1.sync().now().await.unwrap();
         }
@@ -1184,35 +1200,40 @@ async fn an_own_commit_under_a_foreign_one_is_the_base_everywhere() {
 /// another device wrote on top is newer, not a conflict.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_own_commit_sent_during_a_pull_is_no_rival() {
-    let (_m, link) = mock().await;
-    let (da, db) = (Dev::new(), Dev::new());
-    let (p1, kit) = account(&da, &link).await;
-    let new = p1.vault().create(login("Mail", "u0", "pw-0")).await;
-    let id = new.unwrap().summary.id;
-    p1.sync().now().await.unwrap();
-    let b = join(&db, &kit, "second").await;
-    edit(&p1, &id, "u1", "pw-1").await;
-    let p2 = da.spawn();
-    p2.client.load().await.unwrap();
-    p2.net.offline.store(true, SeqCst);
-    let pw = SecretString::from(PW);
-    p2.client.unlock_with_password(pw).await.unwrap();
-    p2.net.offline.store(false, SeqCst);
-    // The account vault is pulled first: past the look at the disk.
-    let (reached, go) = p2.net.pause_at("/commits");
-    let c = p2.client.clone();
-    let sync = tokio::spawn(async move { c.sync().now().await });
-    reached.notified().await;
-    da.net.lose_push_answer.store(true, SeqCst);
-    assert!(p1.sync().now().await.is_err());
-    da.net.lose_push_answer.store(false, SeqCst);
-    b.sync().now().await.unwrap();
-    edit(&b, &id, "u2", "pw-2").await;
-    b.sync().now().await.unwrap();
-    go.notify_one();
-    sync.await.unwrap().unwrap();
-    assert_eq!(p2.client.status().conflicts, 0);
-    assert_eq!(values(&p2.client, &id).await, ("u2".into(), "pw-2".into()));
+    for buried in [false, true] {
+        let (_m, link) = mock().await;
+        let (da, db) = (Dev::new(), Dev::new());
+        let (p1, kit) = account(&da, &link).await;
+        let new = p1.vault().create(login("Mail", "u0", "pw-0")).await;
+        let id = new.unwrap().summary.id;
+        p1.sync().now().await.unwrap();
+        let b = join(&db, &kit, "second").await;
+        edit(&p1, &id, "u1", "pw-1").await;
+        let p2 = da.spawn();
+        p2.client.load().await.unwrap();
+        p2.net.offline.store(true, SeqCst);
+        let pw = SecretString::from(PW);
+        p2.client.unlock_with_password(pw).await.unwrap();
+        p2.net.offline.store(false, SeqCst);
+        // The account vault is pulled first: past the look at the disk.
+        let (reached, go) = p2.net.pause_at("/commits");
+        let c = p2.client.clone();
+        let sync = tokio::spawn(async move { c.sync().now().await });
+        reached.notified().await;
+        da.net.lose_push_answer.store(true, SeqCst);
+        assert!(p1.sync().now().await.is_err());
+        da.net.lose_push_answer.store(false, SeqCst);
+        b.sync().now().await.unwrap();
+        edit(&b, &id, "u2", "pw-2").await;
+        b.sync().now().await.unwrap();
+        if buried {
+            bury(&b).await;
+        }
+        go.notify_one();
+        sync.await.unwrap().unwrap();
+        assert_eq!(p2.client.status().conflicts, 0, "buried {buried}");
+        assert_eq!(values(&p2.client, &id).await, ("u2".into(), "pw-2".into()));
+    }
 }
 
 /// A store with faults that pass.
@@ -1319,7 +1340,8 @@ async fn the_stored_head_never_moves_back() {
 // ------------------------------------------------------- rules of the ADRs --
 
 /// ADR 0720, Reading: the stored pages are unusable, but the device knows
-/// which head it had. A server set back behind it is not accepted.
+/// which head it had. A server set back behind it is not accepted; the vault
+/// opens with what is there (ADR 0726), and the status says so.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_server_set_back_is_noticed_without_stored_pages() {
     for set_back in [false, true] {
@@ -1348,14 +1370,17 @@ async fn a_server_set_back_is_noticed_without_stored_pages() {
             let vault: [u8; 16] = vault.as_slice().try_into().unwrap();
             m.faults(|f| f.stale_heads.insert(vault, head - 1));
         }
-        let r = da.reopen().await.map(|_| ());
+        let c = da.reopen().await.unwrap();
+        let reason = UntrustedReason::Rollback;
         if set_back {
-            let rollback = ClientError::ServerUntrusted {
-                reason: UntrustedReason::Rollback,
-            };
-            assert_eq!(r, Err(rollback));
+            assert_eq!(c.status().trust, TrustState::ServerUntrusted { reason });
+            c.vault().create(login("New", "u", "pw")).await.unwrap();
+            let r = c.sync().now().await.map(|_| ());
+            assert_eq!(r, Err(ClientError::ServerUntrusted { reason }));
+            assert_eq!(c.status().pending_writes, 1, "nothing was sent");
         } else {
-            r.unwrap();
+            assert_eq!(c.status().trust, TrustState::Ok);
+            assert_eq!(names(&c).await, ["One", "Two"]);
         }
     }
 }
@@ -1827,8 +1852,9 @@ async fn a_take_over_cut_off_survives_later_rotations() {
     assert!(between > 0, "never cut off between slot and store");
 }
 
-/// With the new Account Secret Key but without the server, the device
-/// says so instead of calling the password wrong.
+/// With the new Account Secret Key but without the server, the device opens
+/// its vault: the new key set and the chain that names it are on the disk
+/// before the slot changes (ADR 0722, 0726).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_take_over_cut_off_offline_is_not_a_wrong_password() {
     let (_m, link) = mock().await;
@@ -1848,17 +1874,54 @@ async fn a_take_over_cut_off_offline_is_not_a_wrong_password() {
         let _ = b.client.unlock_with_password(pw).await;
         n += 1;
     }
-    // The stored chain is that of the time before the rotation.
+    // The device keys are still those of the time before the rotation.
     let rows = db.store.scan(pr_store::Table::Meta, b"key-set/").await;
     assert_eq!(rows.unwrap().len(), 1);
     db.net.offline.store(true, SeqCst);
-    let r = db.reopen().await.map(|_| ());
-    assert!(
-        !matches!(r, Err(ClientError::WrongPassword { .. })),
-        "{r:?}"
-    );
+    drop(db.reopen().await.unwrap());
     db.net.offline.store(false, SeqCst);
     db.reopen().await.unwrap();
+}
+
+/// Two processes of one device learn of a rotation. The first one is locked
+/// before it has the new keys, the second one takes them over. The first
+/// one unlocks with the keys that are on the device now.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_locked_process_finds_the_keys_the_other_one_switched_to() {
+    for offline in [false, true] {
+        let (_m, link) = mock().await;
+        let (da, db) = (Dev::new(), Dev::new());
+        let (a, kit) = account(&da, &link).await;
+        a.vault().create(login("Mail", "u", "pw")).await.unwrap();
+        a.sync().now().await.unwrap();
+        drop(join(&db, &kit, "second").await);
+        let (p1, p2) = (db.reopen().await.unwrap(), db.reopen().await.unwrap());
+        rotate(&a).await;
+        let (reached, go) = db.net.pause_at("/grant");
+        let sync = {
+            let p1 = p1.clone();
+            tokio::spawn(async move { p1.sync().now().await })
+        };
+        reached.notified().await;
+        db.net.offline.store(true, SeqCst);
+        go.notify_one();
+        assert!(sync.await.unwrap().is_err());
+        p1.lock().await.unwrap();
+        db.net.offline.store(false, SeqCst);
+        p2.sync().now().await.unwrap();
+        db.net.offline.store(offline, SeqCst);
+        p1.unlock_with_password(SecretString::from(PW))
+            .await
+            .unwrap();
+        assert_eq!(names(&p1).await, ["Mail"]);
+        p1.vault().create(login("New", "u", "pw")).await.unwrap();
+        db.net.offline.store(false, SeqCst);
+        p1.sync().now().await.unwrap();
+        a.sync().now().await.unwrap();
+        assert_eq!(names(&a).await, ["Mail", "New"]);
+        drop((p1, p2));
+        db.reopen().await.unwrap();
+    }
 }
 
 /// How the second device is left before the first one rotates the keys.

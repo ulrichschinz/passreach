@@ -283,16 +283,8 @@ fn transcript(
 
 impl RealClient {
     pub(super) async fn ensure_session(&self) -> ClientResult<Arc<Api>> {
-        let (api, server_id, device) = self.with_account(|a| {
-            let d = a.device.clone().ok_or(ClientError::Locked)?;
-            Ok((a.api.clone(), a.server_id, d))
-        })?;
-        if !api.has_token() {
-            api.login_device(&server_id, &device)
-                .await
-                .map_err(sync_err)?;
-        }
-        Ok(api)
+        self.login().await?;
+        self.with_account(|a| Ok(a.api.clone()))
     }
 
     // ------------------------------------------------- existing device --
@@ -468,7 +460,9 @@ impl RealClient {
             self.drop_started(&pid);
             return Err(ClientError::PairingMismatch);
         }
-        // Hand-over (§9.1 step 4).
+        // Hand-over (§9.1 step 4). No sync in between: `device_add` below
+        // continues the chain read here.
+        let (_pass, api) = self.begin_own().await?;
         let (account_id, genesis_hash, chain, existing, device, urk, ask, heads) = self
             .with_vaults(|v, a| {
                 let mut heads = std::collections::BTreeMap::new();
@@ -539,11 +533,9 @@ impl RealClient {
         let (entry, chain) =
             pr_account::device_add(&chain, device.signer(), cert, now_secs(), &Composite)
                 .map_err(internal)?;
+        let pages = self.own_pages(&chain, vec![entry.clone()], |_| {}).await?;
         api.chain_append(entry).await.map_err(sync_err)?;
-        self.with_account(|a| {
-            a.chain = chain;
-            Ok(())
-        })?;
+        self.take_own(chain, None, &pages).await?;
         self.drop_started(&pid);
         Ok(Device {
             id: DeviceId::from_bytes(hello.device_id),
@@ -665,10 +657,10 @@ impl RealClient {
             return Err(ClientError::PairingMismatch);
         }
         // Wait for `device_add` in the chain from the pinned Genesis hash.
-        let (chain, pw_env, key_env) = loop {
+        let (chain, pw_env, key_env, boot) = loop {
             match Self::bootstrap_chain(&j.api, &j.account_id, &j.genesis_hash).await {
-                Ok((chain, pw, key, _pages)) if chain.is_active(&j.hello.device_id) => {
-                    break (chain, pw, key);
+                Ok((chain, pw, key, pages)) if chain.is_active(&j.hello.device_id) => {
+                    break (chain, pw, key, pages);
                 }
                 Ok(_) => {}
                 Err(ClientError::Server { code }) if code == "RateLimited" => {
@@ -689,7 +681,16 @@ impl RealClient {
             .await
             .map_err(sync_err)?;
         let sealed_device = self
-            .persist_new(&chain, &j.device, [0; 16], j.server_id, &j.urls, &urk, &ask)
+            .persist_new(
+                &chain,
+                &j.device,
+                [0; 16],
+                j.server_id,
+                &j.urls,
+                &urk,
+                &ask,
+                &boot,
+            )
             .await?;
         {
             let mut g = self.lock_inner();

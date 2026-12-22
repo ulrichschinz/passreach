@@ -425,8 +425,8 @@ warning and skips it).
    pinned to this server accept it because the identity is the same.
    **A restore brings the server back to the time of the backup.** Every
    change made after that is lost unless a device that still holds it
-   uploads it again; the alpha CLI keeps no unsent changes, and clients do
-   not warn about the older state. Invitations used after the backup are
+   uploads it again: read "What a restore means for clients" below **before**
+   you start the server. Invitations used after the backup are
    valid again: revoke them. Restore the newest file. With a seed key, pass
    `--seed-key FILE` to `backup` and `restore`.
 
@@ -438,10 +438,40 @@ well; keep the seed key file backed up separately, or the restored server will
 not start.
 
 **What a restore means for clients.** A restored backup is an older state.
-The design lets devices notice that the server is "behind" and send the
-changes it is missing again (`diag-vault-behind` in the extension). Whether
-the alpha clients handle every such case was not tested; with no local vault
-copy, changes made after the backup that no device still holds are lost.
+Devices that hold newer changes notice that the server is "behind" and send
+it what is missing, entries of the device list and password changes
+included. For that, the order matters:
+
+1. After the restore, first open and sync the devices that were **used
+   last**, until they report no error.
+2. Only then let the other devices sync, and only then add new devices.
+
+If a device that missed the newest changes saves something first, or a
+device is added first, the account has two histories. The devices with the
+lost changes then refuse the server for good ("The server shows a state of
+your vault that does not fit ..."). They stay readable, but nothing they save
+reaches another device. The app cannot join the two histories yet. By hand,
+with the CLI, for every device that refuses:
+
+1. `passreach export --out FILE` (works while the server is refused).
+2. `passreach --data-dir NEWDIR login` with the emergency kit and the master
+   password. Use the kit and password that were valid at the time of the
+   backup if they were changed after it.
+3. `passreach --data-dir NEWDIR import --passreach FILE`.
+4. Compare. The import adds **every** item as a new one, so items that both
+   histories have are there twice; delete the older of each pair.
+5. Revoke the old device, and delete its data directory once everything is
+   there.
+
+The export does not hold everything: attachments, passkeys and the trash
+stay behind, and old passwords are not restored into the history. The
+extension has no export yet; copy its missing items by hand.
+
+A restore cannot bring back attachments uploaded after the backup. A device
+that had not taken over a key rotation made after the backup has to sign in
+again with the new emergency kit. A recovery code made after the backup has
+to be made again, and signing in with the kit works again once a device was
+unlocked with the master password after the restore.
 
 ## Upgrading
 

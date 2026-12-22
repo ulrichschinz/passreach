@@ -28,3 +28,8 @@ tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "tim
 
 [dev-dependencies]
 pr-vault = { path = "../pr-vault" }
+# The real client against this daemon, for restores from a backup
+# (`spec/protocol.md` §6.9).
+pr-client = { path = "../pr-client", features = ["real"] }
+pr-store = { path = "../pr-store" }
+pr-sync = { path = "../pr-sync", features = ["native"] }

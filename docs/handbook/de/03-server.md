@@ -452,8 +452,8 @@ IP-Firewall anwenden; systemd warnt und überspringt sie).
    Identität dieselbe ist.
    **Ein Zurückspielen setzt den Server auf den Stand der Sicherung zurück.**
    Jede spätere Änderung ist verloren, außer ein Gerät, das sie noch hat,
-   lädt sie erneut hoch; die Alpha-CLI behält keine ungesendeten Änderungen,
-   und Clients warnen nicht vor dem älteren Stand. Nach der Sicherung
+   lädt sie erneut hoch: Lies unten „Was ein Zurückspielen für die Clients
+   bedeutet“, **bevor** du den Server startest. Nach der Sicherung
    benutzte Einladungen gelten wieder: widerrufe sie. Spiele die neueste
    Datei zurück. Mit Seed-Schlüssel gib `backup` und `restore` zusätzlich
    `--seed-key DATEI` mit.
@@ -467,11 +467,44 @@ Sicherung nur verschlüsselt vor; sichere die Seed-Schlüsseldatei getrennt, son
 startet der zurückgespielte Server nicht.
 
 **Was ein Zurückspielen für die Clients bedeutet.** Eine zurückgespielte
-Sicherung ist ein älterer Stand. Der Entwurf lässt Geräte bemerken, dass der
-Server „zurückliegt“, und die fehlenden Änderungen erneut senden
-(`diag-vault-behind` in der Erweiterung). Ob die Alpha-Clients jeden solchen
-Fall beherrschen, wurde nicht getestet; da es keine lokale Kopie des Tresors
-gibt, gehen Änderungen nach der Sicherung verloren, die kein Gerät mehr hat.
+Sicherung ist ein älterer Stand. Geräte mit neueren Änderungen bemerken,
+dass der Server „zurückliegt“, und senden ihm, was fehlt, auch Einträge der
+Geräteliste und Passwortänderungen. Dafür zählt die Reihenfolge:
+
+1. Öffne und synchronisiere nach dem Zurückspielen zuerst die Geräte, die
+   **zuletzt benutzt** wurden, bis sie keinen Fehler mehr melden.
+2. Lass erst danach die anderen Geräte synchronisieren, und füge erst danach
+   neue Geräte hinzu.
+
+Speichert ein Gerät zuerst, dem die neuesten Änderungen fehlen, oder kommt
+zuerst ein neues Gerät dazu, hat das Konto zwei Verläufe. Die Geräte mit den
+verlorenen Änderungen lehnen den Server dann dauerhaft ab („Der Server zeigt
+einen Stand deines Tresors, der nicht zu dem passt ...“). Sie bleiben lesbar,
+aber was sie speichern, erreicht kein anderes Gerät. Die App kann die beiden
+Verläufe noch nicht zusammenführen. Von Hand geht es mit der CLI, für jedes
+Gerät, das ablehnt:
+
+1. `passreach export --out DATEI` (geht auch, während der Server abgelehnt
+   wird).
+2. `passreach --data-dir NEUES_VERZEICHNIS login` mit Notfallkit und
+   Master-Passwort. Wurden sie nach der Sicherung geändert, nimm die, die
+   zum Zeitpunkt der Sicherung galten.
+3. `passreach --data-dir NEUES_VERZEICHNIS import --passreach DATEI`.
+4. Vergleiche. Der Import legt **jeden** Eintrag neu an; was beide Verläufe
+   haben, ist also doppelt da. Lösche jeweils den älteren.
+5. Widerrufe das alte Gerät und lösche sein Datenverzeichnis, sobald alles
+   da ist.
+
+Der Export enthält nicht alles: Anhänge, Passkeys und der Papierkorb fehlen,
+und alte Passwörter kommen nicht in den Verlauf zurück. Die Erweiterung hat
+noch keinen Export; übertrage ihre fehlenden Einträge von Hand.
+
+Nicht zurück kommen Anhänge, die nach der Sicherung hochgeladen wurden. Ein
+Gerät, das eine Schlüsselrotation nach der Sicherung noch nicht übernommen
+hatte, muss sich mit dem neuen Notfallkit neu anmelden. Ein nach der
+Sicherung erstellter Wiederherstellungscode muss neu erstellt werden, und die
+Anmeldung mit dem Kit geht erst wieder, wenn ein Gerät nach dem Zurückspielen
+mit dem Master-Passwort entsperrt wurde.
 
 ## Den Server aktualisieren
 

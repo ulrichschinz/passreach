@@ -11,7 +11,10 @@ use std::sync::Arc;
 
 use pr_account::{DeviceKeys, Urk};
 use pr_crypto::{KemPrivateKey, SigningKey, SymmetricKey};
-use pr_format::{Id16, LocalPurpose, LocalSealed, LocalSealedHeader, Sealed, Secret, Wire};
+use pr_format::{
+    BootstrapResponse, Id16, LocalPurpose, LocalSealed, LocalSealedHeader, PwEnvelope, Sealed,
+    Secret, Wire,
+};
 use pr_store::{Guard, Store, StoreOp, Table};
 
 use super::internal;
@@ -51,38 +54,39 @@ const META_BOOT: &[u8] = b"boot/";
 /// Time (Unix seconds, u64 big-endian) of the last successful sync; not
 /// secret, kept next to the pinned chain head so it survives restarts.
 const META_LAST_SYNC: &[u8] = b"last-sync";
-/// The password envelope this device last opened, with its account epoch
-/// (R-02): lets a device that was locked during a key rotation open its
-/// device keys and accept its grant. Not secret (sealed under the password
-/// and the ASK), and never trusted beyond that.
+/// The newest password envelope of the epoch this device's keys are sealed
+/// in, with that epoch (R-02, ADR 0726): lets a device that was locked during
+/// a key rotation open its device keys and accept its grant. Written with the
+/// device keys and moved on with the stored chain, in the same transaction.
+/// Not secret (sealed under the password and the ASK), and never trusted
+/// beyond that.
 const META_LOCAL_PW_ENV: &[u8] = b"local-pw-envelope";
 /// The write-ahead record of a key rotation (`LocalSealed`, purpose
 /// `rekey-pending`, ADR 0121).
 const META_REKEY_PENDING: &[u8] = b"rekey-pending";
+/// Present (one version byte) while the server's emergency-kit verifier
+/// must be set again after a restore upload of this device (ADR 0122,
+/// ADR 0725).
+const META_K_AUTH_DUE: &[u8] = b"k-auth-due";
 const VERSION: u8 = 1;
 
 /// What turns one ASK and the master password into this device's keys.
 pub(super) struct KeySet {
     pub epoch: u32,
     /// The password envelope: opens the URK.
-    pub envelope: Vec<u8>,
+    pub envelope: PwEnvelope,
     /// The device keys, sealed under that URK.
     pub device: Vec<u8>,
 }
 
 impl KeySet {
     fn row(&self) -> ClientResult<StoreOp> {
-        let len = u32::try_from(self.envelope.len()).map_err(internal)?;
+        let envelope = self.envelope.encode().map_err(internal)?;
+        let len = u32::try_from(envelope.len()).map_err(internal)?;
         Ok(StoreOp::Put {
             table: Table::Meta,
             key: [META_KEY_SET, &self.epoch.to_be_bytes()].concat(),
-            value: [
-                &[VERSION][..],
-                &len.to_be_bytes(),
-                &self.envelope,
-                &self.device,
-            ]
-            .concat(),
+            value: [&[VERSION][..], &len.to_be_bytes(), &envelope, &self.device].concat(),
         })
     }
 
@@ -93,7 +97,7 @@ impl KeySet {
         let (envelope, device) = rest.split_at_checked(len)?;
         Some(Self {
             epoch: u32::from_be_bytes(epoch),
-            envelope: envelope.to_vec(),
+            envelope: PwEnvelope::decode(envelope).ok()?,
             device: device.to_vec(),
         })
     }
@@ -299,13 +303,52 @@ pub(super) fn open_device(account_id: &Id16, urk: &Urk, bytes: &[u8]) -> ClientR
     ))
 }
 
+/// The password envelope current at the end of bootstrap pages, with its
+/// account epoch.
+fn envelope_at(pages: &[Vec<u8>]) -> Option<(u32, PwEnvelope)> {
+    let last = BootstrapResponse::decode(pages.last()?).ok()?;
+    Some((last.key_envelope.epoch, last.pw_envelope))
+}
+
+/// The local password envelope after the stored chain moved on from `old`
+/// to `new`, if it changes. `kept` is the stored one. While the device's
+/// keys are sealed in an older epoch than the new chain's, the last
+/// envelope of that older epoch stays: no other one opens them.
+fn next_local_envelope(
+    kept: Option<(u32, PwEnvelope)>,
+    old: Option<(u32, PwEnvelope)>,
+    new: (u32, PwEnvelope),
+) -> Option<(u32, PwEnvelope)> {
+    // A store of an older version may not have one: its chain then tells.
+    let own = kept.as_ref().or(old.as_ref())?.0;
+    if new.0 == own {
+        return Some(new);
+    }
+    let kept_version = kept.map_or(0, |k| k.1.envelope_version);
+    old.filter(|o| o.0 == own && o.1.envelope_version > kept_version)
+}
+
+fn local_envelope_op((epoch, env): (u32, PwEnvelope)) -> ClientResult<StoreOp> {
+    let mut value = epoch.to_be_bytes().to_vec();
+    value.extend_from_slice(&env.encode().map_err(internal)?);
+    Ok(StoreOp::Put {
+        table: Table::Meta,
+        key: META_LOCAL_PW_ENV.to_vec(),
+        value,
+    })
+}
+
 impl Storage {
-    /// Writes everything of a newly set-up device.
+    /// Writes everything of a newly set-up device, or of one that took the
+    /// keys of a new epoch over, with the bootstrap pages of its chain and
+    /// the password envelope that opens the device keys (empty pages: the
+    /// stored ones stay).
     pub async fn save_new(
         &self,
         saved: &Saved,
         sealed_device: Vec<u8>,
         ask: &[u8; 32],
+        boot: &[Vec<u8>],
     ) -> ClientResult<()> {
         self.platform
             .secure_slot_put(
@@ -326,6 +369,12 @@ impl Storage {
                 value: saved.encode(),
             },
         ];
+        if !boot.is_empty() {
+            ops.extend(self.boot_ops(boot).await?);
+        }
+        if let Some(env) = envelope_at(boot) {
+            ops.push(local_envelope_op(env)?);
+        }
         ops.extend(self.drop_key_sets().await?);
         self.store.commit(ops).await.map_err(internal)
     }
@@ -335,35 +384,28 @@ impl Storage {
     /// goes next to the old one first: until the slot holds the new ASK the
     /// old set opens, from then on the new one. A set stays until a switch
     /// has completed, so every ASK the slot may hold has its set, however
-    /// many switches in a row were cut off.
+    /// many switches in a row were cut off. The chain `boot` that names the
+    /// new epoch is on disk with the new set already (ADR 0725); the local
+    /// envelope of the old epoch stays with the old keys. Empty `boot`: a
+    /// cut-off switch is finished, the stored chain stays.
     pub async fn switch_keys(
         &self,
         saved: &Saved,
-        sealed_device: Vec<u8>,
+        set: &KeySet,
         ask: &[u8; 32],
-        epoch: u32,
-        local_envelope: &[u8],
+        boot: &[Vec<u8>],
     ) -> ClientResult<()> {
-        let put = |key: &[u8], value: Vec<u8>| StoreOp::Put {
-            table: Table::Meta,
-            key: key.to_vec(),
-            value,
-        };
-        let set = KeySet {
-            epoch,
-            envelope: local_envelope.to_vec(),
-            device: sealed_device.clone(),
-        };
         for _ in 0..MAX_ROUNDS {
-            let current = self
-                .store
-                .get(Table::Meta, META_DEVICE_KEYS)
-                .await
-                .map_err(internal)?;
-            self.store
-                .commit(vec![set.row()?])
-                .await
-                .map_err(internal)?;
+            let current = self.meta(META_DEVICE_KEYS).await?;
+            let account = self.meta(META_ACCOUNT).await?;
+            let mut ops = Vec::new();
+            if !boot.is_empty() {
+                ops = self.chain_ops(account.as_deref(), saved, boot).await?;
+            }
+            ops.push(set.row()?);
+            if !self.commit_meta(META_ACCOUNT, account, ops).await? {
+                continue;
+            }
             self.platform
                 .secure_slot_put(
                     &ask_slot(&saved.account_id),
@@ -372,26 +414,40 @@ impl Storage {
                 .await
                 .map_err(internal)?;
             let mut ops = vec![
-                put(META_DEVICE_KEYS, sealed_device.clone()),
-                put(META_ACCOUNT, saved.encode()),
-                put(
-                    META_LOCAL_PW_ENV,
-                    [&epoch.to_be_bytes()[..], local_envelope].concat(),
-                ),
+                StoreOp::Put {
+                    table: Table::Meta,
+                    key: META_DEVICE_KEYS.to_vec(),
+                    value: set.device.clone(),
+                },
+                local_envelope_op((set.epoch, set.envelope.clone()))?,
             ];
             ops.extend(self.drop_key_sets().await?);
             // Another process that switched meanwhile may have removed the
             // set the slot needs now: then once more from the start.
-            let guard = Guard {
-                table: Table::Meta,
-                key: META_DEVICE_KEYS.to_vec(),
-                value: current,
-            };
-            if self.store.commit_if(guard, ops).await.map_err(internal)? {
+            if self.commit_meta(META_DEVICE_KEYS, current, ops).await? {
                 return Ok(());
             }
         }
         Err(internal("the local store is busy"))
+    }
+
+    async fn meta(&self, key: &[u8]) -> ClientResult<Option<Vec<u8>>> {
+        self.store.get(Table::Meta, key).await.map_err(internal)
+    }
+
+    /// Writes `ops` if the row `key` of `meta` still holds `value`.
+    async fn commit_meta(
+        &self,
+        key: &[u8],
+        value: Option<Vec<u8>>,
+        ops: Vec<StoreOp>,
+    ) -> ClientResult<bool> {
+        let guard = Guard {
+            table: Table::Meta,
+            key: key.to_vec(),
+            value,
+        };
+        self.store.commit_if(guard, ops).await.map_err(internal)
     }
 
     async fn drop_key_sets(&self) -> ClientResult<impl Iterator<Item = StoreOp>> {
@@ -419,13 +475,42 @@ impl Storage {
                 device,
             });
         }
-        let rows = self.store.scan(Table::Meta, META_KEY_SET).await;
-        sets.extend(
-            rows.map_err(internal)?
-                .iter()
-                .filter_map(|(k, v)| KeySet::from_row(k, v)),
-        );
+        sets.extend(self.cut_off_sets().await?);
         Ok(sets)
+    }
+
+    async fn cut_off_sets(&self) -> ClientResult<Vec<KeySet>> {
+        let rows = self.store.scan(Table::Meta, META_KEY_SET).await;
+        Ok(rows
+            .map_err(internal)?
+            .iter()
+            .filter_map(|(k, v)| KeySet::from_row(k, v))
+            .collect())
+    }
+
+    /// Notes (or clears) that the kit login's verifier must be set again.
+    pub async fn set_k_auth_due(&self, due: bool) -> ClientResult<()> {
+        let key = META_K_AUTH_DUE.to_vec();
+        let table = Table::Meta;
+        let op = if due {
+            StoreOp::Put {
+                table,
+                key,
+                value: vec![VERSION],
+            }
+        } else {
+            StoreOp::Delete { table, key }
+        };
+        self.store.commit(vec![op]).await.map_err(internal)
+    }
+
+    /// Whether the kit login's verifier must be set again.
+    pub async fn k_auth_due(&self) -> ClientResult<bool> {
+        self.store
+            .get(Table::Meta, META_K_AUTH_DUE)
+            .await
+            .map(|v| v.is_some())
+            .map_err(internal)
     }
 
     /// Stores the time of the last successful sync.
@@ -462,26 +547,18 @@ impl Storage {
         account_id: &Id16,
         ask: &[u8; 32],
         epoch: u32,
-        env: &[u8],
+        env: PwEnvelope,
     ) -> ClientResult<()> {
         let slot = self.platform.secure_slot_get(&ask_slot(account_id)).await;
         if slot.map_err(internal)?.is_none_or(|s| s.expose() != ask) {
             return Ok(());
         }
-        let mut value = epoch.to_be_bytes().to_vec();
-        value.extend_from_slice(env);
-        self.store
-            .commit(vec![StoreOp::Put {
-                table: Table::Meta,
-                key: META_LOCAL_PW_ENV.to_vec(),
-                value,
-            }])
-            .await
-            .map_err(internal)
+        let op = local_envelope_op((epoch, env))?;
+        self.store.commit(vec![op]).await.map_err(internal)
     }
 
     /// The stored local password envelope and its epoch, if any.
-    pub async fn load_local_envelope(&self) -> ClientResult<Option<(u32, Vec<u8>)>> {
+    pub async fn load_local_envelope(&self) -> ClientResult<Option<(u32, PwEnvelope)>> {
         let v = self
             .store
             .get(Table::Meta, META_LOCAL_PW_ENV)
@@ -489,7 +566,7 @@ impl Storage {
             .map_err(internal)?;
         Ok(v.and_then(|b| {
             let (e, rest) = b.split_first_chunk::<4>()?;
-            Some((u32::from_be_bytes(*e), rest.to_vec()))
+            Some((u32::from_be_bytes(*e), PwEnvelope::decode(rest).ok()?))
         }))
     }
 
@@ -529,10 +606,74 @@ impl Storage {
             .map_err(internal)
     }
 
+    /// The stored commit pages of a vault, oldest first.
+    pub async fn load_pages(&self, vault_id: &Id16) -> ClientResult<Vec<Vec<u8>>> {
+        let rows = self
+            .store
+            .scan(Table::Commits, vault_id)
+            .await
+            .map_err(internal)?;
+        Ok(rows
+            .into_iter()
+            .filter(|(k, _)| k.len() == 24)
+            .map(|(_, v)| v)
+            .collect())
+    }
+
+    /// Replaces the stored chain: the metadata with the pinned head and the
+    /// bootstrap pages that reach it, in one transaction (ADR 0726), so the
+    /// pin never runs ahead of what an offline start can verify. The local
+    /// password envelope moves on with it ([`next_local_envelope`]). If
+    /// another process has stored a longer chain, that one stays (ADR 0721).
+    pub async fn save_chain(&self, saved: &Saved, pages: &[Vec<u8>]) -> ClientResult<()> {
+        for _ in 0..MAX_ROUNDS {
+            let account = self.meta(META_ACCOUNT).await?;
+            let ops = self.chain_ops(account.as_deref(), saved, pages).await?;
+            if self.commit_meta(META_ACCOUNT, account, ops).await? {
+                return Ok(());
+            }
+        }
+        Err(internal("the local store is busy"))
+    }
+
+    /// The writes of [`Self::save_chain`]; `account` is the stored metadata.
+    async fn chain_ops(
+        &self,
+        account: Option<&[u8]>,
+        saved: &Saved,
+        pages: &[Vec<u8>],
+    ) -> ClientResult<Vec<StoreOp>> {
+        let stored = account.and_then(Saved::decode);
+        if stored.is_some_and(|s| s.head_seq > saved.head_seq) {
+            return Ok(Vec::new());
+        }
+        let old = envelope_at(&self.load_boot().await?);
+        let mut ops = self.boot_ops(pages).await?;
+        if let Some(new) = envelope_at(pages) {
+            // The key sets of cut-off switches move on like the current one.
+            for mut set in self.cut_off_sets().await? {
+                let kept = Some((set.epoch, set.envelope.clone()));
+                if let Some((_, env)) = next_local_envelope(kept, old.clone(), new.clone()) {
+                    set.envelope = env;
+                    ops.push(set.row()?);
+                }
+            }
+            if let Some(env) = next_local_envelope(self.load_local_envelope().await?, old, new) {
+                ops.push(local_envelope_op(env)?);
+            }
+        }
+        ops.push(StoreOp::Put {
+            table: Table::Meta,
+            key: META_ACCOUNT.to_vec(),
+            value: saved.encode(),
+        });
+        Ok(ops)
+    }
+
     /// Replaces the stored bootstrap pages (ADR 0680 step 4): the
     /// `BootstrapResponse` pages as received, verified again from the pinned
     /// Genesis hash on every offline `load`.
-    pub async fn save_boot(&self, pages: &[Vec<u8>]) -> ClientResult<()> {
+    async fn boot_ops(&self, pages: &[Vec<u8>]) -> ClientResult<Vec<StoreOp>> {
         let old = self
             .store
             .scan(Table::Meta, META_BOOT)
@@ -554,7 +695,7 @@ impl Storage {
                 value: value.clone(),
             });
         }
-        self.store.commit(ops).await.map_err(internal)
+        Ok(ops)
     }
 
     /// The stored bootstrap pages, in order (empty if none).
@@ -644,5 +785,121 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(open().load_last_sync().await.unwrap(), None);
+    }
+
+    /// ADR 0726: the local password envelope is always the newest one of the
+    /// epoch the device keys are sealed in.
+    #[test]
+    fn the_local_envelope_stays_in_the_epoch_of_the_device_keys() {
+        let env = |epoch: u32, version: u64| {
+            let e = PwEnvelope {
+                account_id: [1; 16],
+                kdf: pr_format::KdfParams {
+                    m_kib: 262_144,
+                    t: 3,
+                },
+                salt: [0; 32],
+                created_at: 0,
+                envelope_version: version,
+                sealed_urk: Sealed {
+                    commit: [0; 32],
+                    nonce: [0; 24],
+                    ct: vec![0; 48],
+                },
+            };
+            (epoch, e)
+        };
+        let next = |kept: Option<(u32, u64)>, old: Option<(u32, u64)>, new: (u32, u64)| {
+            let f = |x: (u32, u64)| env(x.0, x.1);
+            next_local_envelope(kept.map(f), old.map(f), f(new))
+                .map(|e| (e.0, e.1.envelope_version))
+        };
+        // A new password in the same epoch replaces the envelope.
+        assert_eq!(next(Some((0, 1)), Some((0, 1)), (0, 2)), Some((0, 2)));
+        // A rotation does not, whatever chain was stored before.
+        assert_eq!(next(Some((0, 2)), Some((0, 2)), (1, 3)), None);
+        assert_eq!(next(Some((0, 2)), Some((1, 3)), (1, 4)), None);
+        // Stores of older versions: no envelope, or one older than the chain.
+        assert_eq!(next(None, Some((0, 2)), (1, 3)), Some((0, 2)));
+        assert_eq!(next(Some((0, 1)), Some((0, 2)), (1, 3)), Some((0, 2)));
+        assert_eq!(next(None, None, (1, 3)), None);
+    }
+
+    /// ADR 0722 and 0726 together: a chain that moves on takes the envelope
+    /// of a cut-off key set of its epoch along, and leaves the one of the
+    /// older epoch. A chain shorter than the stored one is not written (ADR
+    /// 0721).
+    #[tokio::test]
+    async fn a_stored_chain_moves_every_envelope_of_its_epoch_on() {
+        let kdf = pr_crypto::KdfParams::DEFAULT;
+        let key = SymmetricKey::generate().unwrap();
+        let password = pr_account::DerivedPassword::new([1; 32], &kdf, key);
+        let a = pr_account::new_account(pr_account::NewAccountInput {
+            device: DeviceKeys::generate().unwrap(),
+            device_name: "a".into(),
+            platform: "cli".into(),
+            password: &password,
+            kdf,
+            time: 1,
+        })
+        .unwrap();
+        // The pages of a chain in `epoch` whose envelope has `version`.
+        let page = |epoch: u32, version: u64| {
+            let mut p = BootstrapResponse {
+                chain: vec![a.genesis.clone()],
+                pw_envelope: a.pw_envelope.clone(),
+                key_envelope: a.key_envelope.clone(),
+                head_seq: 0,
+                recovery_envelope: None,
+            };
+            p.key_envelope.epoch = epoch;
+            p.pw_envelope.envelope_version = version;
+            vec![p.encode().unwrap()]
+        };
+        let env = |version: u64| {
+            let mut e = a.pw_envelope.clone();
+            e.envelope_version = version;
+            e
+        };
+        let saved = |head_seq: u64| Saved {
+            account_id: *a.state.account_id(),
+            device_id: [2; 16],
+            personal_vault_id: [3; 16],
+            server_id: [4; 32],
+            genesis_hash: [5; 32],
+            head_seq,
+            head_hash: [6; 32],
+            urls: Vec::new(),
+        };
+        let storage = Storage {
+            store: Arc::new(pr_store::MemoryStore::new()),
+            platform: Arc::new(crate::platform::FixedPlatform::new(1_000, 1)),
+        };
+        storage
+            .save_new(&saved(0), vec![0], &[7; 32], &page(0, 1))
+            .await
+            .unwrap();
+        let set = KeySet {
+            epoch: 1,
+            envelope: env(2),
+            device: vec![1],
+        };
+        storage
+            .store
+            .commit(vec![set.row().unwrap()])
+            .await
+            .unwrap();
+        let versions = async || {
+            let sets = storage.key_sets().await.unwrap();
+            let of = |s: &KeySet| (s.epoch, s.envelope.envelope_version, s.device.clone());
+            sets.iter().map(of).collect::<Vec<_>>()
+        };
+        storage.save_chain(&saved(3), &page(1, 3)).await.unwrap();
+        assert_eq!(versions().await, [(0, 1, vec![0]), (1, 3, vec![1])]);
+        storage.save_chain(&saved(2), &page(1, 9)).await.unwrap();
+        assert_eq!(versions().await, [(0, 1, vec![0]), (1, 3, vec![1])]);
+        assert_eq!(storage.load_boot().await.unwrap(), page(1, 3));
+        let (stored, ..) = storage.load().await.unwrap().unwrap();
+        assert_eq!(stored.head_seq, 3);
     }
 }

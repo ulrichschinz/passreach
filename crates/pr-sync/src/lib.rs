@@ -27,7 +27,7 @@ use core::future::Future;
 use core::pin::Pin;
 use std::sync::Mutex;
 
-use pr_account::{ChainState, DeviceKeys};
+use pr_account::{ChainRule, ChainState, DeviceKeys};
 use pr_format::{
     AccountResponse, AuthChallengeRequest, AuthChallengeResponse, AuthDeviceRequest,
     AuthDeviceResponse, AuthEmergencyKitRequest, AuthEmergencyKitResponse,
@@ -36,10 +36,11 @@ use pr_format::{
     CommitPushResponse, CommitsResponse, CreateAccountRequest, CreateAccountResponse,
     DevicesResponse, EnvelopeUpdateRequest, ErrorBody, GrantsResponse, Hash32, HttpMethod, Id16,
     IdentityAuthSigInput, Key32, PairingConfirm, PairingCreateRequest, PairingHandover,
-    PairingHello, PairingStatusResponse, RecoveryUpdateRequest, RekeyRequest, Secret,
-    ServerInfoResponse, ServerResponseSigInput, Signature, SignedChainEntry, Wire,
+    PairingHello, PairingStatusResponse, RecoveryUpdateRequest, RekeyRequest, RestoreUploadRequest,
+    Secret, ServerInfoResponse, ServerResponseSigInput, Signature, SignedChainEntry, VaultHead,
+    VerifierUpdateRequest, Wire,
 };
-use pr_vault::{AuthorTable, Keyring, PullReport, Replica};
+use pr_vault::{AuthorTable, Keyring, PullReport, Replica, VerifyError};
 
 #[cfg(feature = "native")]
 pub mod native;
@@ -52,6 +53,23 @@ fn rate_limited() -> SyncError {
         code: "RateLimited".to_owned(),
     }
 }
+
+/// How long a platform's [`Http`] waits for the answer to a request with a
+/// body of `len` bytes: 15 s, and the time the body needs at 32 KiB/s. A
+/// server that accepts and never answers counts as not reachable then.
+#[must_use]
+pub const fn answer_timeout(len: usize) -> core::time::Duration {
+    core::time::Duration::from_secs(15 + (len as u64) / (32 * 1024))
+}
+
+/// How long the body of an answer may take once its headers are there.
+pub const BODY_TIMEOUT: core::time::Duration = core::time::Duration::from_secs(300);
+
+/// Detail of the [`SyncError::ServerIdentityMismatch`] for an unsigned
+/// `502`, `503` or `504`: what a reverse proxy without backend sends. The
+/// response is discarded like any other unsigned one; the caller may treat
+/// it as "server not reachable" (ADR 0726).
+pub const UNSIGNED_GATEWAY: &str = "unsigned gateway error";
 
 #[cfg(test)]
 mod trust_tests;
@@ -195,6 +213,22 @@ pub enum SyncError {
     Encode(String),
     /// The server broke a rule (chain or commit verification).
     Untrusted(String),
+    /// The server's account chain ends at `seq`, an ancestor of the verified
+    /// chain (`spec/protocol.md` §6.9): re-upload what is missing.
+    ServerChainBehind {
+        /// The server's chain head.
+        seq: u64,
+    },
+    /// The server's vault head lies below the local one: run the ancestor
+    /// check (`spec/protocol.md` §6.9).
+    HeadBelow(VaultHead),
+    /// A commit names an author chain position the verified chain does not
+    /// reach yet: load the chain and verify again (`spec/protocol.md` §6.4
+    /// step 3).
+    AuthorChainBehind,
+    /// The server lacks vault commits that the account chain names: wait
+    /// for a device that holds them (`Restoring`, `spec/protocol.md` §6.9).
+    Restoring,
     /// Local vault error.
     Vault(String),
     /// Not logged in.
@@ -358,6 +392,9 @@ impl Api {
             if resp.status == 429 && !authorized {
                 return Err(rate_limited());
             }
+            if matches!(resp.status, 502..=504) {
+                return Err(self.mismatch(UNSIGNED_GATEWAY));
+            }
             return Err(self.mismatch("unsigned response"));
         };
         let sig =
@@ -454,11 +491,31 @@ impl Api {
             .await
     }
 
+    /// [`Api::call_once`], after a signed `GET /v1/server` if the server key
+    /// is not known yet (a client that started without a connection).
+    async fn call_raw(
+        &self,
+        method: &'static str,
+        target: &str,
+        body: Option<Vec<u8>>,
+        token: Option<[u8; 32]>,
+        content_type: &str,
+        blob_range: Option<String>,
+    ) -> Result<Vec<u8>, SyncError> {
+        let known = self.server_key.lock().is_ok_and(|k| k.is_some());
+        if !known && target != "/v1/server" {
+            self.call_once("GET", "/v1/server", None, None, "", None)
+                .await?;
+        }
+        self.call_once(method, target, body, token, content_type, blob_range)
+            .await
+    }
+
     /// One request. `content_type` is sent with a body; `blob_download`
     /// accepts an unsigned `200`/`206` (only `GET /v1/blobs/{id}`,
     /// `spec/api.md` §1.3: integrity comes from `H(blob)` in the item).
     /// Every other response is verified and discarded when unsigned.
-    async fn call_raw(
+    async fn call_once(
         &self,
         method: &'static str,
         target: &str,
@@ -762,6 +819,30 @@ impl Api {
         Ok(r.seq)
     }
 
+    /// `POST /v1/account/restore` (`spec/protocol.md` §6.9, no session):
+    /// chain entries a server restored from a backup lacks, in original
+    /// form.
+    pub async fn restore_upload(&self, req: &RestoreUploadRequest) -> Result<u64, SyncError> {
+        let r: ChainAppendResponse = decode(
+            &self
+                .call_with("POST", "/v1/account/restore", Some(encode(req)?), None)
+                .await?,
+        )?;
+        Ok(r.seq)
+    }
+
+    /// `PUT /v1/account/verifiers` (ADR 0122): a fresh `k_auth` after a
+    /// restore, so that the emergency-kit login works again.
+    pub async fn put_k_auth(&self, k_auth: &[u8; 32]) -> Result<(), SyncError> {
+        let req = VerifierUpdateRequest {
+            k_auth: Some(Key32::new(*k_auth)),
+            recovery_auth: None,
+        };
+        self.call_auth("PUT", "/v1/account/verifiers", Some(encode(&req)?))
+            .await?;
+        Ok(())
+    }
+
     /// `PUT /v1/account/rekey` (R-02, `spec/protocol.md` §8.1 step 1): the
     /// atomic rotation step. The server answers an identical replay with
     /// `200 {}` and anything else with `ChainConflict` (ADR 0121).
@@ -813,9 +894,23 @@ impl Api {
         vault_id: &Id16,
         after: Option<u64>,
     ) -> Result<CommitsResponse, SyncError> {
+        self.commits_limited(vault_id, after, None).await
+    }
+
+    /// [`Api::commits`] with at most `limit` commits.
+    pub async fn commits_limited(
+        &self,
+        vault_id: &Id16,
+        after: Option<u64>,
+        limit: Option<u64>,
+    ) -> Result<CommitsResponse, SyncError> {
         let mut target = format!("/v1/vaults/{}/commits", hex(vault_id));
-        if let Some(a) = after {
-            target.push_str(&format!("?after={a}"));
+        let mut sep = '?';
+        for (k, v) in [("after", after), ("limit", limit)] {
+            if let Some(v) = v {
+                target.push_str(&format!("{sep}{k}={v}"));
+                sep = '&';
+            }
         }
         decode(&self.call_auth("GET", &target, None).await?)
     }
@@ -962,6 +1057,22 @@ impl Api {
     }
 }
 
+/// The sub-code of `ServerUntrusted` (`spec/errors.md` §2) of a chain rule.
+const fn chain_code(rule: ChainRule) -> &'static str {
+    match rule {
+        ChainRule::Signature => "ChainSignature",
+        ChainRule::CurrentIk => "ChainCurrentIk",
+        ChainRule::DeviceUnique => "ChainDeviceReused",
+        ChainRule::RotationOrder => "ChainRotationOrder",
+        ChainRule::HeadHash => "HeadHash",
+        ChainRule::Fork => "ChainFork",
+        ChainRule::PageLinked | ChainRule::Gap => "ChainGap",
+        ChainRule::Rollback => "Rollback",
+        ChainRule::MinSuite => "MinSuite",
+        _ => "ChainSigner",
+    }
+}
+
 /// Reads the whole account chain after `state` (or from genesis, pinned)
 /// and verifies it.
 pub async fn refresh_chain(api: &Api, state: &ChainState) -> Result<ChainState, SyncError> {
@@ -969,14 +1080,17 @@ pub async fn refresh_chain(api: &Api, state: &ChainState) -> Result<ChainState, 
     loop {
         let page = api.chain(Some(st.head_seq())).await?;
         if page.entries.is_empty() {
-            if page.head.seq != st.head_seq() || page.head.entry_hash != st.head().entry_hash {
-                return Err(SyncError::Untrusted("ChainGap".into()));
-            }
-            return Ok(st);
+            let (seq, hash) = (page.head.seq, &page.head.entry_hash);
+            return match st.entry_hash(seq) {
+                None => Err(SyncError::Untrusted("ChainGap".into())),
+                Some(h) if h != hash => Err(SyncError::Untrusted("ChainFork".into())),
+                Some(_) if seq < st.head_seq() => Err(SyncError::ServerChainBehind { seq }),
+                Some(_) => Ok(st),
+            };
         }
         let (next, _) = st
             .verify_page(&page.entries, &page.head, &pr_account::Composite)
-            .map_err(|e| SyncError::Untrusted(format!("{e:?}")))?;
+            .map_err(|e| SyncError::Untrusted(chain_code(e.rule).to_owned()))?;
         st = next;
     }
 }
@@ -1006,15 +1120,22 @@ pub fn authors(chain: &ChainState, vaults: &[Id16]) -> AuthorTable {
 /// whether the page reached the server head and the merge report.
 ///
 /// # Errors
-/// [`SyncError::Untrusted`] if verification fails; [`SyncError::Vault`].
+/// [`SyncError::Untrusted`] with the sub-code if verification fails;
+/// [`SyncError::HeadBelow`], [`SyncError::AuthorChainBehind`] and
+/// [`SyncError::Restoring`], which are no fault of the server by
+/// themselves; [`SyncError::Vault`].
 pub fn apply_commits(
     replica: &mut Replica,
     page: &CommitsResponse,
     authors: &AuthorTable,
     keys: &Keyring,
 ) -> Result<(bool, PullReport, usize), SyncError> {
-    let outcome = pr_vault::verify_page(replica.state(), page, authors)
-        .map_err(|e| SyncError::Untrusted(format!("{e:?}")))?;
+    let outcome = pr_vault::verify_page(replica.state(), page, authors).map_err(|e| match e {
+        VerifyError::HeadBelow(h) => SyncError::HeadBelow(h),
+        VerifyError::ChainBehind { .. } => SyncError::AuthorChainBehind,
+        VerifyError::CutoffAhead(_) => SyncError::Restoring,
+        e => SyncError::Untrusted(e.code().to_owned()),
+    })?;
     let at_head = outcome.at_head;
     let n = outcome.commits.len();
     let report = replica

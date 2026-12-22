@@ -212,6 +212,22 @@ impl RealClient {
             let sealed = persist::seal_rekey_pending(&account_id, &old.urk, &rp)?;
             storage.put_rekey_pending(Some(sealed)).await?;
         }
+        // The chain with the two new entries goes to disk together with the
+        // new key set.
+        let boot = self
+            .own_pages(
+                &prepared.state,
+                vec![
+                    prepared.request.rotation_begin.clone(),
+                    prepared.request.identity_rotate.clone(),
+                ],
+                |p| {
+                    p.pw_envelope = prepared.request.pw_envelope.clone();
+                    p.key_envelope = prepared.request.key_envelope.clone();
+                    p.recovery_envelope = None;
+                },
+            )
+            .await?;
         let api = self.ensure_session().await?;
         // The server answers an identical replay with success (ADR 0121):
         // one retry covers a lost answer.
@@ -234,13 +250,16 @@ impl RealClient {
             ask,
             request.pw_envelope,
             request.key_envelope,
+            &boot,
         )
         .await?;
         self.reseal_all().await
     }
 
     /// Takes the keys of a new epoch over: account state, vault keyrings,
-    /// device keys re-sealed and the new ASK stored.
+    /// device keys re-sealed and the new ASK stored, with the bootstrap
+    /// pages `boot` of the chain.
+    #[expect(clippy::too_many_arguments, reason = "the parts of one key take-over")]
     async fn take_over_keys(
         &self,
         chain: pr_account::ChainState,
@@ -249,6 +268,7 @@ impl RealClient {
         ask: AccountSecretKey,
         pw_envelope: pr_format::PwEnvelope,
         key_envelope: pr_format::KeyEnvelope,
+        boot: &[Vec<u8>],
     ) -> ClientResult<()> {
         let vk_acct = vk_account(&urk)?;
         let (device, personal_id, urls, server_id) = self.with_vaults(|v, a| {
@@ -278,8 +298,17 @@ impl RealClient {
         })?;
         // What the old URK gave access to, before it is gone from the disk.
         self.save_epoch_keys().await?;
-        self.persist_rotated(&chain, &device, personal_id, server_id, &urls, &urk, &ask)
-            .await
+        self.persist_rotated(
+            &chain,
+            &device,
+            personal_id,
+            server_id,
+            &urls,
+            &urk,
+            &ask,
+            boot,
+        )
+        .await
     }
 
     /// The new epoch needs a new personal vault key in the account vault;
@@ -324,13 +353,18 @@ impl RealClient {
         urls: &[String],
         urk: &SymmetricKey,
         ask: &AccountSecretKey,
+        boot: &[Vec<u8>],
     ) -> ClientResult<()> {
         let Some(storage) = &self.storage else {
             return Ok(());
         };
         let account_id = *chain.account_id();
         let sealed = persist::seal_device(&account_id, urk, device)?;
-        let env = self.with_account(|a| a.pw_envelope.encode().map_err(internal))?;
+        let set = persist::KeySet {
+            epoch: chain.epoch(),
+            envelope: self.with_account(|a| Ok(a.pw_envelope.clone()))?,
+            device: sealed.clone(),
+        };
         let head = chain.head();
         let saved = persist::Saved {
             account_id,
@@ -343,8 +377,11 @@ impl RealClient {
             urls: urls.to_vec(),
         };
         storage
-            .switch_keys(&saved, sealed.clone(), ask.expose(), chain.epoch(), &env)
+            .switch_keys(&saved, &set, ask.expose(), boot)
             .await?;
+        if !boot.is_empty() {
+            self.set_stored_head(Some(head));
+        }
         self.with_account(|a| {
             a.sealed_device = Some(sealed);
             Ok(())
@@ -389,7 +426,16 @@ impl RealClient {
             // Finish it. If that fails, the set stays and the next unlock
             // does the same.
             let _ = self
-                .persist_rotated(&chain, &device, personal_id, server_id, &urls, urk, &ask)
+                .persist_rotated(
+                    &chain,
+                    &device,
+                    personal_id,
+                    server_id,
+                    &urls,
+                    urk,
+                    &ask,
+                    &[],
+                )
                 .await;
         }
         Ok(())
@@ -564,7 +610,7 @@ impl RealClient {
                 });
             }
         }
-        let api = self.ensure_session().await?;
+        let api = self.own_ready().await?;
         let (chain, device) = self.with_account(|a| {
             Ok((
                 a.chain.clone(),
@@ -574,11 +620,9 @@ impl RealClient {
         let (entry, next) =
             pr_account::rotation_end(&chain, device.signer(), now_secs(), &Composite)
                 .map_err(internal)?;
+        let own = self.own_pages(&next, vec![entry.clone()], |_| {}).await?;
         api.chain_append(entry).await.map_err(sync_err)?;
-        self.with_account(|a| {
-            a.chain = next;
-            Ok(())
-        })?;
+        self.take_own(next, None, &own).await?;
         // The new kit is confirmed: the write-ahead record may go.
         if let Some(storage) = &self.storage {
             storage.put_rekey_pending(None).await?;
@@ -612,7 +656,7 @@ impl RealClient {
         if chain.epoch() <= own_epoch || chain.last_identity_rotate().is_none() {
             return Ok(false);
         }
-        let (fresh, pw_env, key_env, _) =
+        let (fresh, pw_env, key_env, boot) =
             Self::bootstrap_chain(&api, chain.account_id(), chain.genesis_hash()).await?;
         // The bootstrap chain must not be behind the one this sync verified.
         fresh
@@ -624,7 +668,7 @@ impl RealClient {
             .new_keys(&api, &fresh, &key_env, &device, own_epoch, &old_urk)
             .await?;
         pr_account::check_pw_envelope(&fresh, &pw_env).map_err(internal)?;
-        self.take_over_keys(fresh, epoch, urk, ask, pw_env, key_env)
+        self.take_over_keys(fresh, epoch, urk, ask, pw_env, key_env, &boot)
             .await?;
         // The account vault of the new epoch (with the personal vault key of
         // the new epoch) and then the personal vault.
@@ -644,23 +688,24 @@ impl RealClient {
     }
 
     /// Keeps the password envelope this device opened (with its epoch), so
-    /// it can take a later rotation over while locked. Best effort.
+    /// it can take a later rotation over while locked. Best effort: it is
+    /// there already unless an older version wrote the store.
     pub(super) async fn save_local_envelope(&self) {
         let Some(storage) = &self.storage else {
             return;
         };
-        let Ok((account_id, ask, epoch, bytes)) = self.with_account(|a| {
+        let Ok((account_id, ask, epoch, env)) = self.with_account(|a| {
             Ok((
                 *a.chain.account_id(),
                 AccountSecretKey::from_bytes(a.ask.expose()),
                 a.chain.epoch(),
-                a.pw_envelope.encode().map_err(internal)?,
+                a.pw_envelope.clone(),
             ))
         }) else {
             return;
         };
         let _ = storage
-            .save_local_envelope(&account_id, ask.expose(), epoch, &bytes)
+            .save_local_envelope(&account_id, ask.expose(), epoch, env)
             .await;
     }
 
@@ -673,14 +718,20 @@ impl RealClient {
     /// If an earlier take-over was cut off, the envelope that fits the ASK
     /// in the secure slot is the one kept for that take-over.
     /// `Ok(None)`: no rotation to take over (the password is wrong).
+    ///
+    /// If the device cannot finish this (server not reachable or behind, no
+    /// valid grant, or the password was changed as well and `password` is
+    /// the last one this device knew), the keys it has open the local vault
+    /// as before, and the next sync takes the new ones over (ADR 0726).
+    /// The epoch returned is the one the URK belongs to.
     pub(super) async fn unlock_after_rotation(
         &self,
         password: &SecretString,
-    ) -> ClientResult<Option<SymmetricKey>> {
+    ) -> ClientResult<Option<(SymmetricKey, u32)>> {
         let Some(storage) = &self.storage else {
             return Ok(None);
         };
-        let (chain, api, server_id, ask) = self.with_account(|a| {
+        let (chain, api, server_id, held) = self.with_account(|a| {
             Ok((
                 a.chain.clone(),
                 a.api.clone(),
@@ -689,19 +740,27 @@ impl RealClient {
             ))
         })?;
         let account_id = *chain.account_id();
+        // Another process on this device may have switched the keys since
+        // this one read the slot (ADR 0721).
+        let ask = match storage.load().await? {
+            Some((saved, _, ask)) if saved.account_id == account_id => {
+                AccountSecretKey::from_bytes(&ask)
+            }
+            _ => AccountSecretKey::from_bytes(held.expose()),
+        };
+        let switched = !ask.ct_eq(&held);
         let sets = storage.key_sets().await?;
         let mut opened = None;
         for set in &sets {
-            // The envelope of the chain's epoch did not open already. A set
-            // of a newer one is that of a cut-off take-over the stored chain
-            // does not know yet.
-            if set.epoch == chain.epoch() {
+            // With the ASK this process holds, the envelope of the chain's
+            // epoch did not open already.
+            if set.epoch == chain.epoch() && !switched {
                 continue;
             }
-            let local = pr_format::PwEnvelope::decode(&set.envelope).map_err(internal)?;
-            let kdf = pr_account::envelope_kdf(&local).map_err(internal)?;
+            let local = &set.envelope;
+            let kdf = pr_account::envelope_kdf(local).map_err(internal)?;
             let pwk = derive_password(self.platform(), password, local.salt, &kdf).await?;
-            match pr_account::open_local_pw_envelope(&local, &pwk, &ask, &account_id) {
+            match pr_account::open_local_pw_envelope(local, &pwk, &ask, &account_id) {
                 Ok(u) => {
                     opened = Some((set.epoch, u));
                     break;
@@ -713,45 +772,64 @@ impl RealClient {
         let Some((own_epoch, old)) = opened else {
             return Ok(None);
         };
-        let (device, _) = open_any(&account_id, &old.urk, &sets)
+        let (device, sealed) = open_any(&account_id, &old.urk, &sets)
             .ok_or_else(|| internal("no device keys fit the opened envelope"))?;
-        if !api.has_token() {
-            api.login_device(&server_id, &device)
+        let device = std::sync::Arc::new(device);
+        let fetched = async {
+            if !api.has_token() {
+                api.login_device(&server_id, &device)
+                    .await
+                    .map_err(sync_err)?;
+            }
+            let chain = pr_sync::refresh_chain(&api, &chain)
                 .await
                 .map_err(sync_err)?;
+            let (fresh, pw_env, key_env, boot) =
+                Self::bootstrap_chain(&api, &account_id, chain.genesis_hash()).await?;
+            fresh
+                .require_at_least(&chain.head())
+                .map_err(|_| ClientError::ServerUntrusted {
+                    reason: UntrustedReason::Rollback,
+                })?;
+            let (new_urk, new_ask) = if fresh.epoch() == own_epoch {
+                // Nothing newer: only the switch to this epoch was cut off.
+                let ask = AccountSecretKey::from_bytes(ask.expose());
+                (SymmetricKey::from_bytes(old.urk.as_bytes()), ask)
+            } else {
+                let (_, urk, ask, _) = self
+                    .new_keys(&api, &fresh, &key_env, &device, own_epoch, &old.urk)
+                    .await?;
+                (urk, ask)
+            };
+            // The master password must open the new envelope with the new
+            // ASK to the same URK.
+            pr_account::check_pw_envelope(&fresh, &pw_env).map_err(internal)?;
+            let kdf = pr_account::envelope_kdf(&pw_env).map_err(internal)?;
+            let pwk = derive_password(self.platform(), password, pw_env.salt, &kdf).await?;
+            let now = pr_account::open_pw_envelope(&fresh, &pw_env, &pwk, &new_ask)
+                .map_err(|_| ClientError::WrongPassword { attempts: 1 })?;
+            if pr_crypto::h(now.urk.as_bytes()) != pr_crypto::h(new_urk.as_bytes()) {
+                return Err(ClientError::InvalidState {
+                    reason: "rotation grant refused: the new envelope opens another key".to_owned(),
+                });
+            }
+            Ok::<_, ClientError>((fresh, pw_env, key_env, boot, (new_urk, new_ask)))
         }
-        let chain = pr_sync::refresh_chain(&api, &chain)
-            .await
-            .map_err(sync_err)?;
-        let (fresh, pw_env, key_env, _) =
-            Self::bootstrap_chain(&api, &account_id, chain.genesis_hash()).await?;
-        fresh
-            .require_at_least(&chain.head())
-            .map_err(|_| ClientError::ServerUntrusted {
-                reason: UntrustedReason::Rollback,
-            })?;
-        let accepted = if fresh.epoch() == own_epoch {
-            // Nothing newer: only the switch to this epoch was cut off.
-            (SymmetricKey::from_bytes(old.urk.as_bytes()), ask)
-        } else {
-            let (_, urk, ask, _) = self
-                .new_keys(&api, &fresh, &key_env, &device, own_epoch, &old.urk)
-                .await?;
-            (urk, ask)
+        .await;
+        let (fresh, pw_env, key_env, boot, accepted) = match fetched {
+            Ok(x) => x,
+            Err(ClientError::DeviceRevoked) => return Err(ClientError::DeviceRevoked),
+            Err(e) => {
+                self.note_outcome(&Err::<(), _>(e));
+                self.with_account(|a| {
+                    a.ask = ask;
+                    a.device = Some(device);
+                    a.sealed_device = Some(sealed);
+                    Ok(())
+                })?;
+                return Ok(Some((old.urk, own_epoch)));
+            }
         };
-        // The master password must open the new envelope with the new ASK
-        // to the same URK.
-        pr_account::check_pw_envelope(&fresh, &pw_env).map_err(internal)?;
-        let kdf = pr_account::envelope_kdf(&pw_env).map_err(internal)?;
-        let pwk = derive_password(self.platform(), password, pw_env.salt, &kdf).await?;
-        let now = pr_account::open_pw_envelope(&fresh, &pw_env, &pwk, &accepted.1)
-            .map_err(|_| ClientError::WrongPassword { attempts: 1 })?;
-        if pr_crypto::h(now.urk.as_bytes()) != pr_crypto::h(accepted.0.as_bytes()) {
-            return Err(ClientError::InvalidState {
-                reason: "rotation grant refused: the new envelope opens another key".to_owned(),
-            });
-        }
-        let device = std::sync::Arc::new(device);
         // The old account vault keys open what is not re-encrypted yet.
         let mut keys = self.stored_epoch_keys(&device, &account_id).await?;
         for (e, urk) in [(own_epoch, &old.urk), (fresh.epoch(), &accepted.0)] {
@@ -774,13 +852,14 @@ impl RealClient {
             &urls,
             &accepted.0,
             &accepted.1,
+            &boot,
         )
         .await?;
         self.with_account(|a| {
             a.device = Some(device);
             Ok(())
         })?;
-        Ok(Some(accepted.0))
+        Ok(Some((accepted.0, fresh.epoch())))
     }
 
     /// The keys of the chain's newest epoch for this device: from its

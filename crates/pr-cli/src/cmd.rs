@@ -156,6 +156,17 @@ pub(crate) fn password(prompt: &str) -> R<SecretString> {
     })
 }
 
+/// The local vault opens whatever the server answers (ADR 0726); say so when
+/// its answers were rejected.
+fn warn_untrusted(s: &pr_client::Status) {
+    if matches!(
+        s.trust,
+        TrustState::ServerUntrusted { .. } | TrustState::ServerIdentityMismatch
+    ) {
+        eprintln!("{} (`passreach status`).", tr("status-untrusted"));
+    }
+}
+
 /// Makes sure the vault is unlocked; asks for the master password if not.
 pub(crate) fn ensure_unlocked(ctx: &mut Ctx<'_>) -> R<()> {
     match ctx.client.status().lock {
@@ -167,7 +178,10 @@ pub(crate) fn ensure_unlocked(ctx: &mut Ctx<'_>) -> R<()> {
             for attempt in 0..3 {
                 let pw = password("Master password: ")?;
                 match block_on(ctx.client.unlock_with_password(pw)) {
-                    Ok(_) => return Ok(()),
+                    Ok(s) => {
+                        warn_untrusted(&s);
+                        return Ok(());
+                    }
                     Err(ClientError::WrongPassword { .. }) if attempt < 2 => {
                         eprintln!("Wrong password, try again.");
                     }
@@ -189,7 +203,10 @@ pub(crate) fn unlock_for_proof(ctx: &mut Ctx<'_>) -> R<SecretString> {
     for attempt in 0..3 {
         let pw = password("Master password: ")?;
         match block_on(ctx.client.unlock_with_password(pw.clone())) {
-            Ok(_) => return Ok(pw),
+            Ok(s) => {
+                warn_untrusted(&s);
+                return Ok(pw);
+            }
             Err(ClientError::WrongPassword { .. }) if attempt < 2 => {
                 eprintln!("Wrong password, try again.");
             }

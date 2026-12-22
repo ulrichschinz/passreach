@@ -83,7 +83,8 @@ Stored pages are a cache. A page that does not verify is skipped, nothing is
 deleted, the server fills the gap. A stored page is never taken as proof of
 the server's newest head, so a revocation made elsewhere does not invalidate
 it; if the stored pages end before the stored head, the next complete pull
-has to contain that head, else the server is reported as rolled back.
+has to contain that head, else the server is reported as rolled back: the
+vault is open with what is there, the status says so, and nothing is sent.
 
 An outbox row that does not open stays on disk and is reported by the
 connection check. Neither it nor a failing disk keeps the user locked out:

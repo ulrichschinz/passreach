@@ -1538,9 +1538,12 @@ name = "pr-server"
 version = "0.2.0-alpha.1"
 dependencies = [
  "pr-account",
+ "pr-client",
  "pr-crypto",
  "pr-format",
  "pr-mock-server",
+ "pr-store",
+ "pr-sync",
  "pr-vault",
  "rusqlite",
  "tokio",

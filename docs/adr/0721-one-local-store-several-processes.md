@@ -39,6 +39,8 @@ of it, so the last writer erased what the other had acknowledged.
    the state of that moment. A save does not wait for a sync, only for a
    write under way.
 5. A sync starts by reading what others wrote.
+6. The stored account chain only grows: a process that knows a shorter one
+   does not write it over the longer one of another process.
 
 ## Consequences
 - Any number of processes may share a store; none has to be exclusive. An

@@ -36,6 +36,7 @@
 //!   §4.1) is left to the caller for now.
 
 mod attach;
+mod chainstate;
 mod devices;
 mod diagnose;
 mod extras;
@@ -47,6 +48,7 @@ mod pairing;
 mod passkeys;
 mod persist;
 mod recovery;
+mod reupload;
 mod rotation;
 mod seclog;
 mod stubs;
@@ -153,10 +155,21 @@ fn sync_err(e: SyncError) -> ClientError {
             "QuotaExceeded" => ClientError::QuotaExceeded,
             _ => ClientError::Server { code },
         },
-        SyncError::Untrusted(_) => ClientError::ServerUntrusted {
-            reason: UntrustedReason::CommitSignature,
+        SyncError::Untrusted(code) => ClientError::ServerUntrusted {
+            reason: reason_of(&code),
         },
+        SyncError::AuthorChainBehind => ClientError::ServerUntrusted {
+            reason: UntrustedReason::CommitAuthor,
+        },
+        SyncError::Restoring | SyncError::HeadBelow(_) | SyncError::ServerChainBehind { .. } => {
+            chainstate::restoring()
+        }
         SyncError::NoSession => ClientError::SessionExpired,
+        // A reverse proxy whose backend is down: discarded as well, but no
+        // sign of another server (ADR 0726).
+        SyncError::ServerIdentityMismatch { detail, .. } if detail == pr_sync::UNSIGNED_GATEWAY => {
+            ClientError::Offline
+        }
         // A response not signed by the pinned server (spec/api.md §1.3):
         // discarded, state `ServerIdentityMismatch`.
         SyncError::ServerIdentityMismatch { expected, detail } => {
@@ -166,6 +179,33 @@ fn sync_err(e: SyncError) -> ClientError {
             }
         }
         other => internal(other),
+    }
+}
+
+/// The sub-code of `ServerUntrusted` (`spec/errors.md` §2) by its name.
+fn reason_of(code: &str) -> UntrustedReason {
+    use UntrustedReason as R;
+    match code {
+        "ChainGap" => R::ChainGap,
+        "ChainFork" => R::ChainFork,
+        "ChainSignature" => R::ChainSignature,
+        "ChainSigner" => R::ChainSigner,
+        "ChainCurrentIk" => R::ChainCurrentIk,
+        "ChainExcludedDevice" => R::ChainExcludedDevice,
+        "ChainDeviceReused" => R::ChainDeviceReused,
+        "ChainRotationOrder" => R::ChainRotationOrder,
+        "MinSuite" => R::MinSuite,
+        "CommitGap" => R::CommitGap,
+        "CommitFork" => R::CommitFork,
+        "CommitAuthor" => R::CommitAuthor,
+        "CommitAfterRevoke" => R::CommitAfterRevoke,
+        "CommitRevision" => R::CommitRevision,
+        "RecordHashMismatch" => R::RecordHashMismatch,
+        "RecordMissing" => R::RecordMissing,
+        "StateRootMismatch" => R::StateRootMismatch,
+        "Rollback" => R::Rollback,
+        "HeadHash" => R::HeadHash,
+        _ => R::CommitSignature,
     }
 }
 
@@ -426,6 +466,9 @@ struct Inner {
     account: Option<AccountState>,
     trust: TrustState,
     connection: Connection,
+    /// Head of the account chain on disk (its bootstrap pages reach it);
+    /// `None` if unknown.
+    stored_head: Option<pr_format::ChainHead>,
     /// Pairings started on this device, by mailbox id.
     pairings: std::collections::HashMap<Id16, pairing::Started>,
     /// The pairing this new device answered.
@@ -438,6 +481,7 @@ impl Default for Inner {
             account: None,
             trust: TrustState::Ok,
             connection: Connection::Online,
+            stored_head: None,
             pairings: std::collections::HashMap::new(),
             joining: None,
         }
@@ -522,15 +566,15 @@ impl RealClient {
     }
 
     /// Loads the stored account (state `Locked`), or stays `NoAccount`.
-    /// Online, the chain is fetched again from the pinned Genesis hash; when
-    /// the server is unreachable, the stored bootstrap pages are verified
-    /// again from the pinned Genesis hash instead (ADR 0680 step 4) and the
-    /// status shows offline. Either way the chain must reach the stored head.
+    /// Online, the chain is fetched again from the pinned Genesis hash. The
+    /// stored copy, verified again from the same hash (ADR 0680 step 4), is
+    /// used whenever the server does not answer, answers something that
+    /// does not verify, or is behind (ADR 0726); the status says which.
     pub async fn load(&self) -> ClientResult<Status> {
         let Some(storage) = &self.storage else {
             return Ok(self.status_now());
         };
-        let Some((saved, sealed, ask)) = storage.load().await? else {
+        let Some((mut saved, sealed, ask)) = storage.load().await? else {
             return Ok(self.status_now());
         };
         let base = saved
@@ -539,40 +583,39 @@ impl RealClient {
             .cloned()
             .ok_or_else(|| internal("no server url"))?;
         let api = Arc::new(Api::new(&base, self.http.clone(), saved.server_id));
-        let online = async {
+        let server = async {
             Self::check_server(&api, &saved.server_id).await?;
             Self::bootstrap_chain(&api, &saved.account_id, &saved.genesis_hash).await
         }
         .await;
-        let (chain, pw_env, key_env, offline) = match online {
-            Ok((chain, pw, key, pages)) => {
-                // Best effort: an older copy still verifies, just less far.
-                let _ = storage.save_boot(&pages).await;
-                (chain, pw, key, false)
-            }
-            Err(ClientError::Offline | ClientError::Connection { .. }) => {
-                let pages = storage.load_boot().await?;
-                if pages.is_empty() {
-                    return Err(ClientError::Offline);
-                }
-                let (chain, pw, key) = Self::chain_from_pages(&pages, &saved.genesis_hash)?;
-                (chain, pw, key, true)
-            }
-            Err(e) => return Err(e),
+        let pages = storage.load_boot().await?;
+        let local = Self::chain_from_pages(&pages, &saved.genesis_hash)
+            .ok()
+            .map(|(c, pw, key)| (c, pw, key, pages));
+        let pin = pr_format::ChainHead {
+            seq: saved.head_seq,
+            entry_hash: saved.head_hash,
         };
-        chain
-            .require_at_least(&pr_format::ChainHead {
-                seq: saved.head_seq,
-                entry_hash: saved.head_hash,
-            })
-            .map_err(|_| ClientError::ServerUntrusted {
-                reason: UntrustedReason::Rollback,
-            })?;
+        let start = chainstate::choose(local, server, &pin)?;
+        let (chain, pw_env, key_env, pages) = start.boot;
+        let mut stored_head = Some(chain.head());
+        if start.from_server {
+            let head = chain.head();
+            saved.head_seq = head.seq;
+            saved.head_hash = head.entry_hash;
+            // If this fails, the older copy stays, and the next sync
+            // stores the chain before it takes over anything else.
+            if storage.save_chain(&saved, &pages).await.is_err() {
+                stored_head = None;
+            }
+        }
         let last_sync = storage.load_last_sync().await?;
         let mut g = self.lock_inner();
-        if offline {
+        if !start.online {
             g.connection = Connection::Offline;
         }
+        g.trust = start.trust;
+        g.stored_head = stored_head;
         g.account = Some(AccountState {
             api,
             urls: saved.urls,
@@ -666,6 +709,7 @@ impl RealClient {
         urls: &[String],
         urk: &Urk,
         ask: &AccountSecretKey,
+        boot: &[Vec<u8>],
     ) -> ClientResult<Option<Vec<u8>>> {
         let Some(storage) = &self.storage else {
             return Ok(None);
@@ -684,8 +728,9 @@ impl RealClient {
             urls: urls.to_vec(),
         };
         storage
-            .save_new(&saved, sealed.clone(), ask.expose())
+            .save_new(&saved, sealed.clone(), ask.expose(), boot)
             .await?;
+        self.set_stored_head((!boot.is_empty()).then_some(head));
         Ok(Some(sealed))
     }
 
@@ -771,6 +816,9 @@ impl RealClient {
     async fn pull_vault(&self, personal: bool) -> ClientResult<(u32, u32)> {
         let mut pulled = 0u32;
         let mut conflicts = 0u32;
+        let (mut cuts, mut chain_loads) = (reupload::Cuts::new(), 0u32);
+        // Rounds of a re-upload in which the server's head did not move.
+        let (mut server_at, mut stuck) = (None, 0u32);
         loop {
             let (api, vault_id, after, authors) = self.with_account(|a| {
                 let v = a.vaults.as_ref().ok_or(ClientError::Locked)?;
@@ -779,7 +827,9 @@ impl RealClient {
                 let authors = pr_sync::authors(&a.chain, &[vid]);
                 Ok((a.api.clone(), vid, pr_sync::pull_after(r), authors))
             })?;
-            let page = api.commits(&vault_id, after).await.map_err(sync_err)?;
+            let page = reupload::fetch_page(&api, &vault_id, after, &mut cuts)
+                .await
+                .map_err(sync_err)?;
             let empty = page.commits.is_empty();
             // Another process may have sent a commit since the last look.
             // It was on disk before it was sent, so whatever this page holds
@@ -788,12 +838,14 @@ impl RealClient {
             let applied = self.with_vaults(|v, _| {
                 let (r, k, d) = v.side(personal);
                 if pr_sync::pull_after(r) != after {
-                    return Ok(None);
+                    return Ok(Ok(None));
                 }
                 let (mut at_head, mut n) = (false, 0);
                 for part in outbox::portions(r, page) {
-                    let (end, report, m) =
-                        pr_sync::apply_commits(r, &part, &authors, k).map_err(sync_err)?;
+                    let (end, report, m) = match pr_sync::apply_commits(r, &part, &authors, k) {
+                        Ok(x) => x,
+                        Err(e) => return Ok(Err(e)),
+                    };
                     conflicts = conflicts
                         .saturating_add(u32::try_from(report.conflicts_added).unwrap_or(u32::MAX));
                     pulled = pulled.saturating_add(m as u32);
@@ -805,11 +857,30 @@ impl RealClient {
                 if at_head {
                     d.check_owed(r)?;
                 }
-                Ok(Some((at_head, n)))
+                Ok(Ok(Some((at_head, n))))
             })?;
-            let Some((at_head, n)) = applied else {
+            let (at_head, n) = match applied {
+                Ok(Some(x)) => x,
                 // The other process has pulled meanwhile: go on from there.
-                continue;
+                Ok(None) => continue,
+                // The server lost commits this device has (§6.9).
+                Err(SyncError::HeadBelow(h)) if stuck < 3 => {
+                    if server_at.is_some_and(|c| h.counter <= c) {
+                        stuck += 1;
+                    }
+                    server_at = Some(h.counter);
+                    self.reupload(personal, &h).await?;
+                    continue;
+                }
+                // A device joined after this sync read the chain (§6.4
+                // step 3): read it again, no fault of the server.
+                Err(SyncError::AuthorChainBehind) if chain_loads < 3 => {
+                    chain_loads += 1;
+                    self.refresh_account_chain().await?;
+                    Box::pin(self.adopt_rotation()).await?;
+                    continue;
+                }
+                Err(e) => return Err(sync_err(e)),
             };
             // ADR 0680: keep the verified page (ciphertext as received) so
             // the next unlock replays it instead of downloading it again,
@@ -988,67 +1059,30 @@ impl RealClient {
         Err(internal("no vault-keys item for the personal vault"))
     }
 
-    /// After the URK is known: log in, refresh the chain, pull both vaults.
+    /// After the URK is known: opens the vaults and brings them up to date.
     async fn open_vaults(&self, urk: Urk) -> ClientResult<()> {
-        let (api, server_id, device, chain) = self.with_account(|a| {
-            let dev = a.device.clone().ok_or(ClientError::Locked)?;
-            Ok((a.api.clone(), a.server_id, dev, a.chain.clone()))
-        })?;
-        let own_epoch = chain.epoch();
-        let stored_personal = self.with_account(|a| Ok(a.personal_vault_id))?;
-        let online = async {
-            if !api.has_token() {
-                api.login_device(&server_id, &device)
-                    .await
-                    .map_err(sync_err)?;
-            }
-            let chain = pr_sync::refresh_chain(&api, &chain)
-                .await
-                .map_err(sync_err)?;
-            let acct = api.account().await.map_err(sync_err)?;
-            let personal_id = acct
-                .vaults
-                .iter()
-                .find(|v| v.kind == VaultKind::Personal)
-                .map(|v| v.vault_id)
-                .ok_or_else(|| internal("no personal vault"))?;
-            Ok::<_, ClientError>((chain, personal_id))
-        }
-        .await;
-        // Offline with storage: open from the stored chain, commit pages and
-        // outbox (ADR 0680 step 4); the pull waits for the next sync.
-        let (chain, personal_id, offline) = match online {
-            Ok((c, p)) => (c, p, false),
-            Err(ClientError::Offline | ClientError::Connection { .. })
-                if self.storage.is_some() =>
-            {
-                (chain, stored_personal, true)
-            }
-            Err(e) => return Err(e),
-        };
-        if offline {
-            self.lock_inner().connection = Connection::Offline;
-        } else if let Some(storage) = &self.storage {
-            // Refresh the stored bootstrap pages for the next offline load.
-            if let Ok((_, _, _, pages)) =
-                Self::bootstrap_chain(&api, chain.account_id(), chain.genesis_hash()).await
-            {
-                let _ = storage.save_boot(&pages).await;
-            }
-        }
-        // The key is the one of the chain that anchors the opened envelope;
-        // the server's chain may have a newer epoch already.
-        let vk = vk_account(&urk)?;
+        let epoch = self.with_account(|a| Ok(a.chain.epoch()))?;
+        self.open_vaults_at(urk, epoch).await
+    }
+
+    /// Opens the vaults with the URK of `epoch`: first from the stored chain,
+    /// commit pages and outbox (ADR 0680 step 4), then from the server. If
+    /// the local copy opens, no answer of the server and no missing answer
+    /// keeps the user out (ADR 0726); the status shows it. The one exception
+    /// is the pinned server saying that this device was removed.
+    async fn open_vaults_at(&self, urk: Urk, epoch: u32) -> ClientResult<()> {
         // The live sync starts as soon as the vaults are there: not before
         // the stored pages and the outbox are back in them.
         let _pass = self.sync_gate.enter().await;
+        if self.with_account(|a| Ok(a.personal_vault_id == [0; 16]))? {
+            self.learn_personal_vault().await?;
+        }
+        let vk = vk_account(&urk)?;
         self.with_account(|a| {
-            a.chain = chain.clone();
-            a.personal_vault_id = personal_id;
             a.vaults = Some(Vaults {
-                account: Replica::account_vault(a.device_id, *chain.account_vault_id()),
-                account_keys: keyring(own_epoch, &vk),
-                personal: Replica::new(a.device_id, personal_id),
+                account: Replica::account_vault(a.device_id, *a.chain.account_vault_id()),
+                account_keys: keyring(epoch, &vk),
+                personal: Replica::new(a.device_id, a.personal_vault_id),
                 personal_keys: Keyring::new(),
                 account_disk: outbox::VaultDisk::new(),
                 personal_disk: outbox::VaultDisk::new(),
@@ -1056,44 +1090,78 @@ impl RealClient {
             });
             Ok(())
         })?;
-        let r = async {
-            // The disk first: it holds what no one else has. A disk that
-            // cannot be read is no reason to stay locked, the server may
-            // still give the vaults; the next save or sync reads it again.
-            let _ = self.load_epoch_keys().await;
-            let account_disk = self.refresh(false).await;
-            let keys = self.with_vaults(|v, _| Self::load_personal_keys(v, &personal_id));
-            let personal_disk = self.refresh(true).await;
-            if offline {
-                account_disk?;
-                personal_disk?;
-                return keys;
-            }
-            // Rotated elsewhere since this process loaded the account.
-            self.adopt_rotation().await?;
-            self.pull_vault(false).await?;
-            self.with_vaults(|v, _| {
-                Self::load_personal_keys(v, &personal_id)?;
-                v.personal
-                    .reopen(&v.personal_keys)
-                    .map(|_| ())
-                    .map_err(internal)
-            })?;
-            self.pull_vault(true).await?;
-            Ok::<(), ClientError>(())
-        }
-        .await;
+        let r = self.fill_vaults().await;
         if r.is_err() {
             let _ = self.with_account(|a| {
                 a.vaults = None;
                 Ok(())
             });
-        } else {
-            // Not only at an unlock: a device that has just signed in may be
-            // locked when the keys are rotated next.
-            self.save_local_envelope().await;
         }
         r
+    }
+
+    /// The two steps of [`Self::open_vaults_at`], in the gate.
+    async fn fill_vaults(&self) -> ClientResult<()> {
+        let pid = self.with_account(|a| Ok(a.personal_vault_id))?;
+        // The disk first: it holds what no one else has. A disk that cannot
+        // be read is no reason to stay locked either, the server may still
+        // give the vaults; the next save or sync reads it again.
+        let _ = self.load_epoch_keys().await;
+        let account_disk = self.refresh(false).await;
+        let keys = self.with_vaults(|v, _| Self::load_personal_keys(v, &pid));
+        let disk = account_disk.and(self.refresh(true).await);
+        let online = async {
+            self.login().await?;
+            self.refresh_account_chain().await?;
+            // Rotated elsewhere: the new keys before the new records.
+            self.adopt_rotation().await?;
+            self.pull_vault(false).await?;
+            self.with_vaults(|v, _| {
+                Self::load_personal_keys(v, &pid)?;
+                v.personal
+                    .reopen(&v.personal_keys)
+                    .map(|_| ())
+                    .map_err(internal)
+            })?;
+            self.pull_vault(true).await.map(|_| ())
+        }
+        .await;
+        self.note_outcome(&online);
+        match (online, disk, keys) {
+            (Err(ClientError::DeviceRevoked), ..) => Err(ClientError::DeviceRevoked),
+            (Err(e), Ok(()), Ok(())) => {
+                if chainstate::trust_after(&e).is_none() {
+                    self.lock_inner().connection = Connection::Offline;
+                }
+                Ok(())
+            }
+            // Neither the server nor the disk: the disk is the fault the
+            // user can do something about.
+            (Err(ClientError::Offline | ClientError::Connection { .. }), Err(e), _) => Err(e),
+            (r, ..) => r,
+        }
+    }
+
+    /// The first login of a new device: which vault is the personal one.
+    async fn learn_personal_vault(&self) -> ClientResult<()> {
+        self.login().await?;
+        let api = self.with_account(|a| Ok(a.api.clone()))?;
+        let acct = api.account().await.map_err(sync_err)?;
+        let id = acct
+            .vaults
+            .iter()
+            .find(|v| v.kind == VaultKind::Personal)
+            .map(|v| v.vault_id)
+            .ok_or_else(|| internal("no personal vault"))?;
+        self.with_account(|a| {
+            a.personal_vault_id = id;
+            Ok(())
+        })?;
+        // Kept for a start without the server.
+        if let Some(storage) = &self.storage {
+            storage.save_meta(&self.saved_now()?).await?;
+        }
+        Ok(())
     }
 
     async fn create_account_impl(
@@ -1210,6 +1278,17 @@ impl RealClient {
         api.login_device(&invite.server_id, &device)
             .await
             .map_err(sync_err)?;
+        // The first bootstrap page, as the server would send it: the very
+        // next start can be offline.
+        let boot = pr_format::BootstrapResponse {
+            chain: vec![na.genesis.clone()],
+            pw_envelope: na.pw_envelope.clone(),
+            key_envelope: na.key_envelope.clone(),
+            head_seq: na.state.head_seq(),
+            recovery_envelope: None,
+        }
+        .encode()
+        .map_err(internal)?;
         let sealed_device = self
             .persist_new(
                 &na.state,
@@ -1219,20 +1298,13 @@ impl RealClient {
                 &invite.urls,
                 &na.urk,
                 &na.ask,
+                &[boot],
             )
             .await?;
         // ADR 0680: the genesis commits are the first stored pages, so the
         // next unlock replays from the start instead of refetching.
         if let Some(storage) = &self.storage {
-            // ADR 0680 step 4: the bootstrap pages, so the very next start
-            // can load and unlock offline (best effort: the next online
-            // load stores them too).
-            if let Ok((_, _, _, pages)) =
-                Self::bootstrap_chain(&api, &account_id, na.state.genesis_hash()).await
-            {
-                let _ = storage.save_boot(&pages).await;
-            }
-            // Best effort as well: the next unlock can fetch them.
+            // Best effort: the next unlock can fetch them.
             for (r, genesis) in [
                 (&acct_replica, &acct_genesis),
                 (&pers_replica, &pers_genesis),
@@ -1308,31 +1380,8 @@ impl RealClient {
         let api = Arc::new(Api::new(&kit.urls[0], self.http.clone(), kit.server_id));
         Self::check_server(&api, &kit.server_id).await?;
         // Chain from the kit's Genesis hash.
-        let boot = api
-            .bootstrap(&kit.account_id, None)
-            .await
-            .map_err(sync_err)?;
-        let untrusted = |_| ClientError::ServerUntrusted {
-            reason: UntrustedReason::GenesisMismatch,
-        };
-        let (mut chain, _) = ChainState::verify_bootstrap(&boot, &kit.genesis_hash, &Composite)
-            .map_err(untrusted)?;
-        let mut pw_env = boot.pw_envelope.clone();
-        let mut key_env = boot.key_envelope.clone();
-        while chain.head_seq() < boot.head_seq {
-            let next = api
-                .bootstrap(&kit.account_id, Some(chain.head_seq()))
-                .await
-                .map_err(sync_err)?;
-            if next.chain.is_empty() {
-                return Err(ClientError::ServerUntrusted {
-                    reason: UntrustedReason::ChainGap,
-                });
-            }
-            chain = chain.extend(&next.chain, &Composite).map_err(untrusted)?;
-            pw_env = next.pw_envelope;
-            key_env = next.key_envelope;
-        }
+        let (chain, pw_env, key_env, pages) =
+            Self::bootstrap_chain(&api, &kit.account_id, &kit.genesis_hash).await?;
         let pa_kit = pr_account::EmergencyKit {
             server_urls: kit.urls.clone(),
             server_id: kit.server_id,
@@ -1364,6 +1413,7 @@ impl RealClient {
             &Composite,
         )
         .map_err(internal)?;
+        let boot = chainstate::with_own_page(pages, &chain, vec![entry.clone()], |_| {})?;
         api.chain_append(entry).await.map_err(sync_err)?;
         api.clear_token();
         let device = Arc::new(dk);
@@ -1379,6 +1429,7 @@ impl RealClient {
                 &kit.urls,
                 &keys.urk,
                 &keys.ask,
+                &boot,
             )
             .await?;
         {
@@ -1441,28 +1492,39 @@ impl RealClient {
                         .ok_or_else(|| internal("device keys missing"))?,
                 )),
             };
-            Ok(Some((u.urk, sealed)))
+            let env = a.pw_envelope.encode().map_err(internal)?;
+            let k_auth = Some((u.k_auth, env));
+            Ok(Some(((u.urk, a.chain.epoch(), k_auth), sealed)))
         });
-        let urk = match opened {
+        let opened = match opened {
             // The keys were rotated while this device was locked (R-02).
             Err(ClientError::WrongPassword { attempts }) => {
                 match self.unlock_after_rotation(&password).await? {
-                    Some(urk) => Some(urk),
+                    Some((urk, epoch)) => Some((urk, epoch, None)),
                     None => return Err(ClientError::WrongPassword { attempts }),
                 }
             }
             other => match other? {
-                Some((urk, sealed)) => {
+                Some((opened, sealed)) => {
                     if let Some((account_id, sealed)) = sealed {
-                        self.open_device_keys(&account_id, &urk, &sealed).await?;
+                        self.open_device_keys(&account_id, &opened.0, &sealed)
+                            .await?;
                     }
-                    Some(urk)
+                    Some(opened)
                 }
                 None => None,
             },
         };
-        if let Some(urk) = urk {
-            self.open_vaults(urk).await?;
+        if let Some((urk, epoch, k_auth)) = opened {
+            if epoch == self.with_account(|a| Ok(a.chain.epoch()))? {
+                // Before the server is asked: only the envelope that was
+                // opened may be kept, not one that arrives meanwhile.
+                self.save_local_envelope().await;
+            }
+            self.open_vaults_at(urk, epoch).await?;
+            if let Some((k_auth, envelope)) = k_auth {
+                self.renew_k_auth(&k_auth, &envelope).await;
+            }
         }
         Ok(self.status_now())
     }
@@ -1505,20 +1567,7 @@ impl RealClient {
     /// [`Self::sync_impl`] for a caller that already holds the gate.
     async fn sync_in_gate(&self) -> ClientResult<SyncReport> {
         let r = self.sync_retry().await;
-        let mut g = self.lock_inner();
-        match &r {
-            Ok(_) => {
-                g.connection = Connection::Online;
-                g.trust = TrustState::Ok;
-            }
-            Err(ClientError::Offline | ClientError::Connection { .. }) => {
-                g.connection = Connection::Offline;
-            }
-            Err(ClientError::ServerUntrusted { reason }) => {
-                g.trust = TrustState::ServerUntrusted { reason: *reason };
-            }
-            Err(_) => {}
-        }
+        self.note_outcome(&r);
         r
     }
 
@@ -1562,48 +1611,10 @@ impl RealClient {
     }
 
     async fn sync_once(&self) -> ClientResult<SyncReport> {
-        let (api, server_id, device, chain) = self.with_account(|a| {
-            if a.vaults.is_none() {
-                return Err(ClientError::Locked);
-            }
-            let dev = a.device.clone().ok_or(ClientError::Locked)?;
-            Ok((a.api.clone(), a.server_id, dev, a.chain.clone()))
-        })?;
-        if !api.has_token() {
-            api.login_device(&server_id, &device)
-                .await
-                .map_err(sync_err)?;
-        }
-        let chain = match pr_sync::refresh_chain(&api, &chain).await {
-            Err(SyncError::Api { status: 401, .. }) => {
-                api.clear_token();
-                api.login_device(&server_id, &device)
-                    .await
-                    .map_err(sync_err)?;
-                pr_sync::refresh_chain(&api, &chain)
-                    .await
-                    .map_err(sync_err)?
-            }
-            r => r.map_err(sync_err)?,
-        };
-        let saved = self.with_account(|a| {
-            a.chain = chain;
-            let head = a.chain.head();
-            Ok(persist::Saved {
-                account_id: *a.chain.account_id(),
-                device_id: a.device_id,
-                personal_vault_id: a.personal_vault_id,
-                server_id: a.server_id,
-                genesis_hash: *a.chain.genesis_hash(),
-                head_seq: head.seq,
-                head_hash: head.entry_hash,
-                urls: a.urls.clone(),
-            })
-        })?;
-        if let Some(storage) = &self.storage {
-            // The pinned chain head only moves forward (rollback check at load).
-            storage.save_meta(&saved).await?;
-        }
+        self.with_vaults(|_, _| Ok(()))?;
+        self.login().await?;
+        // The chain on disk only moves forward, and before the vaults.
+        self.refresh_account_chain().await?;
         // What another process on this device wrote meanwhile.
         let _ = self.refresh(false).await;
         let _ = self.refresh(true).await;

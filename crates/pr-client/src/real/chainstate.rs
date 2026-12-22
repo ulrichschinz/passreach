@@ -1,0 +1,727 @@
+// SPDX-FileCopyrightText: PassReach contributors
+// SPDX-License-Identifier: MPL-2.0
+
+//! The account chain between this device and the server (`spec/protocol.md`
+//! §5.5 and §6.9, ADR 0725 and 0726): which chain a start works with, the
+//! copy on disk that an offline start needs, and the re-upload to a server
+//! that came back from a backup.
+//!
+//! Rules kept here:
+//! - The chain on disk and the pinned head are written in one transaction,
+//!   and before any commit whose author position needs them.
+//! - The server's chain replaces the local one only if it contains the
+//!   local head. A shorter one that is an ancestor is a server behind; any
+//!   other one is a fork, and nothing of it is taken over.
+
+use std::sync::Arc;
+
+use pr_account::{ChainState, Composite};
+use pr_format::{
+    BootstrapResponse, ChainHead, ChainPayload, KeyEnvelope, PwEnvelope, RecoveryEnvelope,
+    RestoreUploadRequest, SignedChainEntry, Wire,
+};
+use pr_sync::{Api, SyncError};
+
+use super::gate::Pass;
+use super::{RealClient, internal, persist, sync_err};
+use crate::*;
+
+/// The code of the error a sync gives while the server lacks data that only
+/// another device holds (`Restoring`, `spec/errors.md` §2).
+pub(super) const RESTORING: &str = "Restoring";
+
+pub(super) fn restoring() -> ClientError {
+    ClientError::Server {
+        code: RESTORING.to_owned(),
+    }
+}
+
+pub(super) const fn untrusted(reason: UntrustedReason) -> ClientError {
+    ClientError::ServerUntrusted { reason }
+}
+
+/// A verified chain with the envelopes current at its head and the pages it
+/// was built from.
+pub(super) type Boot = (ChainState, PwEnvelope, KeyEnvelope, Vec<Vec<u8>>);
+
+/// The chain a start works with.
+pub(super) struct Start {
+    pub boot: Boot,
+    /// The chain came from the server and is newer than the stored one.
+    pub from_server: bool,
+    pub trust: TrustState,
+    /// Something answered, whether or not it is trusted.
+    pub online: bool,
+}
+
+/// The trust state an error of a server exchange leaves behind, if it says
+/// anything about trust.
+pub(super) fn trust_after(e: &ClientError) -> Option<TrustState> {
+    match e {
+        ClientError::ServerUntrusted { reason } => {
+            Some(TrustState::ServerUntrusted { reason: *reason })
+        }
+        ClientError::ServerIdentityMismatch { .. } => Some(TrustState::ServerIdentityMismatch),
+        ClientError::Server { code } if code == RESTORING => Some(TrustState::Restoring),
+        _ => None,
+    }
+}
+
+/// Whether both envelopes are the ones the chain names.
+fn anchored(chain: &ChainState, pw: &PwEnvelope, key: &KeyEnvelope) -> bool {
+    pr_account::check_pw_envelope(chain, pw).is_ok()
+        && key
+            .encode()
+            .is_ok_and(|b| pr_crypto::h(&b) == *chain.key_envelope_hash())
+}
+
+/// Chooses between the stored chain and what the server answered
+/// (`spec/protocol.md` §5.5, §6.9). `pin` is the head this device
+/// remembers. The local copy wins unless the server's chain contains it.
+///
+/// # Errors
+/// Only without a usable local copy: the server's error, or `Rollback` for
+/// a server chain that does not reach the pinned head.
+pub(super) fn choose(
+    local: Option<Boot>,
+    server: ClientResult<Boot>,
+    pin: &ChainHead,
+) -> ClientResult<Start> {
+    let local = local.filter(|l| l.0.require_at_least(pin).is_ok());
+    let server = server.and_then(|s| {
+        if anchored(&s.0, &s.1, &s.2) {
+            Ok(s)
+        } else {
+            Err(untrusted(UntrustedReason::EnvelopeNotAnchored))
+        }
+    });
+    let keep = |boot, trust, online| {
+        Ok(Start {
+            boot,
+            from_server: false,
+            trust,
+            online,
+        })
+    };
+    match (local, server) {
+        (None, Err(e)) => Err(e),
+        (Some(l), Err(e)) => match trust_after(&e) {
+            Some(t) => keep(l, t, true),
+            None => keep(l, TrustState::Ok, false),
+        },
+        (local, Ok(s)) => {
+            let contains_local = local
+                .as_ref()
+                .is_none_or(|l| s.0.require_at_least(&l.0.head()).is_ok());
+            if contains_local && s.0.require_at_least(pin).is_ok() {
+                return Ok(Start {
+                    boot: s,
+                    from_server: true,
+                    trust: TrustState::Ok,
+                    online: true,
+                });
+            }
+            let Some(l) = local else {
+                return Err(untrusted(UntrustedReason::Rollback));
+            };
+            let trust = if l.0.require_at_least(&s.0.head()).is_ok() {
+                TrustState::ServerBehind
+            } else {
+                TrustState::ServerUntrusted {
+                    reason: UntrustedReason::ChainFork,
+                }
+            };
+            keep(l, trust, true)
+        }
+    }
+}
+
+/// The restore upload for `entries`, with exactly the envelopes the latest
+/// of them name (`spec/api.md` §2.6). `None` if one of those is not among
+/// the envelopes this device holds.
+fn restore_request(
+    entries: Vec<SignedChainEntry>,
+    pw: &PwEnvelope,
+    key: &KeyEnvelope,
+    recovery: Option<&RecoveryEnvelope>,
+) -> Option<RestoreUploadRequest> {
+    let (mut names_pw, mut names_key, mut names_recovery) = (false, false, false);
+    for e in &entries {
+        match &e.entry().payload {
+            ChainPayload::PwEnvelopeHash(_) => names_pw = true,
+            ChainPayload::IdentityRotate(_) => {
+                (names_pw, names_key, names_recovery) = (true, true, false);
+            }
+            ChainPayload::RecoverySet(_) => names_recovery = true,
+            ChainPayload::RecoveryRevoke => names_recovery = false,
+            _ => {}
+        }
+    }
+    let req = RestoreUploadRequest {
+        entries,
+        pw_envelope: names_pw.then(|| pw.clone()),
+        key_envelope: names_key.then(|| key.clone()),
+        recovery_envelope: recovery.filter(|_| names_recovery).cloned(),
+    };
+    pr_account::checks::check_restore_upload(&req, &Composite)
+        .is_ok()
+        .then_some(req)
+}
+
+/// `pages` with a page of the device's own new entries, which `edit` gives
+/// the envelopes they replace. The result is verified like a server's.
+pub(super) fn with_own_page(
+    mut pages: Vec<Vec<u8>>,
+    next: &ChainState,
+    entries: Vec<SignedChainEntry>,
+    edit: impl FnOnce(&mut BootstrapResponse),
+) -> ClientResult<Vec<Vec<u8>>> {
+    let last = pages.last().ok_or_else(|| internal("no stored chain"))?;
+    let mut page = BootstrapResponse::decode(last).map_err(internal)?;
+    page.chain = entries;
+    page.head_seq = next.head_seq();
+    edit(&mut page);
+    pages.push(page.encode().map_err(internal)?);
+    let (chain, pw, key) = RealClient::chain_from_pages(&pages, next.genesis_hash())?;
+    if chain.head() != next.head() || !anchored(&chain, &pw, &key) {
+        return Err(internal("own entries do not continue the stored chain"));
+    }
+    Ok(pages)
+}
+
+impl RealClient {
+    pub(super) fn set_trust(&self, t: TrustState) {
+        self.lock_inner().trust = t;
+    }
+
+    /// Takes the outcome of a server exchange into the status.
+    pub(super) fn note_outcome<T>(&self, r: &ClientResult<T>) {
+        let mut g = self.lock_inner();
+        match r {
+            Ok(_) => {
+                g.connection = Connection::Online;
+                g.trust = TrustState::Ok;
+            }
+            Err(e) => {
+                if let Some(t) = trust_after(e) {
+                    g.trust = t;
+                }
+                if matches!(e, ClientError::Offline | ClientError::Connection { .. }) {
+                    g.connection = Connection::Offline;
+                }
+            }
+        }
+    }
+
+    /// The account metadata as it is stored next to the chain.
+    pub(super) fn saved_now(&self) -> ClientResult<persist::Saved> {
+        self.with_account(|a| {
+            let head = a.chain.head();
+            Ok(persist::Saved {
+                account_id: *a.chain.account_id(),
+                device_id: a.device_id,
+                personal_vault_id: a.personal_vault_id,
+                server_id: a.server_id,
+                genesis_hash: *a.chain.genesis_hash(),
+                head_seq: head.seq,
+                head_hash: head.entry_hash,
+                urls: a.urls.clone(),
+            })
+        })
+    }
+
+    pub(super) fn set_stored_head(&self, head: Option<ChainHead>) {
+        self.lock_inner().stored_head = head;
+    }
+
+    /// Whether the chain in memory is the one on disk.
+    fn chain_is_stored(&self) -> ClientResult<bool> {
+        if self.storage.is_none() {
+            return Ok(true);
+        }
+        let g = self.lock_inner();
+        let a = g.account.as_ref().ok_or(ClientError::NoAccount)?;
+        Ok(g.stored_head.as_ref() == Some(&a.chain.head()))
+    }
+
+    /// Logs in if there is no session. A server restored from a backup made
+    /// before this device joined does not know it: it gets the missing chain
+    /// entries first (`spec/protocol.md` §6.9, ADR 0122).
+    pub(super) async fn login(&self) -> ClientResult<()> {
+        let (api, server_id, device) = self.with_account(|a| {
+            let d = a.device.clone().ok_or(ClientError::Locked)?;
+            Ok((a.api.clone(), a.server_id, d))
+        })?;
+        if api.has_token() {
+            return Ok(());
+        }
+        match api.login_device(&server_id, &device).await {
+            Err(SyncError::Api { code, .. }) if code == "UnknownDevice" => {}
+            r => return r.map_err(sync_err),
+        }
+        let local = self.with_account(|a| Ok(a.chain.clone()))?;
+        let (server, ..) =
+            Self::bootstrap_chain(&api, local.account_id(), local.genesis_hash()).await?;
+        if server.require_at_least(&local.head()).is_ok() {
+            return Err(ClientError::UnknownDevice);
+        }
+        if local.require_at_least(&server.head()).is_err() {
+            return Err(untrusted(UntrustedReason::ChainFork));
+        }
+        self.upload_chain(server.head_seq()).await?;
+        api.login_device(&server_id, &device)
+            .await
+            .map_err(sync_err)
+    }
+
+    /// Brings the verified chain to the server's head, or the server to
+    /// this device's, and the copy on disk to both.
+    pub(super) async fn refresh_account_chain(&self) -> ClientResult<()> {
+        for _ in 0..4 {
+            let (api, chain) = self.with_account(|a| Ok((a.api.clone(), a.chain.clone())))?;
+            match pr_sync::refresh_chain(&api, &chain).await {
+                Ok(next) => return self.take_chain(next).await,
+                Err(SyncError::ServerChainBehind { seq }) => {
+                    self.upload_chain(seq).await?;
+                }
+                Err(e) => return Err(sync_err(e)),
+            }
+        }
+        Err(ClientError::Server {
+            code: "ChainConflict".to_owned(),
+        })
+    }
+
+    /// Takes a verified chain over with the envelopes current at its head,
+    /// on disk first: a commit that needs the new chain is stored only
+    /// after it, so an offline start can always verify what it finds.
+    pub(super) async fn take_chain(&self, next: ChainState) -> ClientResult<()> {
+        let (api, current) = self.with_account(|a| Ok((a.api.clone(), a.chain.head())))?;
+        if next.head() == current && self.chain_is_stored()? {
+            return Ok(());
+        }
+        let mut tries = 0;
+        let (chain, pw, key, pages) = loop {
+            let b = Self::bootstrap_chain(&api, next.account_id(), next.genesis_hash()).await?;
+            b.0.require_at_least(&next.head())
+                .map_err(|_| untrusted(UntrustedReason::Rollback))?;
+            if anchored(&b.0, &b.1, &b.2) {
+                break b;
+            }
+            // The chain may have grown between two pages.
+            tries += 1;
+            if tries == 3 {
+                return Err(untrusted(UntrustedReason::EnvelopeNotAnchored));
+            }
+        };
+        let head = chain.head();
+        if let Some(storage) = &self.storage {
+            let mut saved = self.saved_now()?;
+            saved.head_seq = head.seq;
+            saved.head_hash = head.entry_hash;
+            storage.save_chain(&saved, &pages).await?;
+        }
+        self.with_account(|a| {
+            a.chain = chain;
+            a.pw_envelope = pw;
+            a.key_envelope = key;
+            Ok(())
+        })?;
+        self.set_stored_head(Some(head));
+        Ok(())
+    }
+
+    /// Before this device extends the chain: no sync runs until the pass is
+    /// dropped, and [`Self::own_ready`].
+    pub(super) async fn begin_own(&self) -> ClientResult<(Pass<'_>, Arc<Api>)> {
+        let pass = self.sync_gate.enter().await;
+        Ok((pass, self.own_ready().await?))
+    }
+
+    /// For a caller in the gate that is about to extend the chain: there is
+    /// a session, and the stored chain is the current one.
+    pub(super) async fn own_ready(&self) -> ClientResult<Arc<Api>> {
+        let api = self.ensure_session().await?;
+        if !self.chain_is_stored()? {
+            let chain = self.with_account(|a| Ok(a.chain.clone()))?;
+            let epoch = chain.epoch();
+            self.take_chain(chain).await?;
+            // The caller may hold keys of the epoch it has just opened.
+            if self.with_account(|a| Ok(a.chain.epoch()))? != epoch {
+                return Err(ClientError::Server {
+                    code: "ChainConflict".to_owned(),
+                });
+            }
+        }
+        Ok(api)
+    }
+
+    /// The bootstrap pages with `entries` this device is about to send, for
+    /// [`Self::take_own`]: made first, so that only the write can still fail
+    /// once the server has accepted them. Empty without storage.
+    pub(super) async fn own_pages(
+        &self,
+        next: &ChainState,
+        entries: Vec<SignedChainEntry>,
+        edit: impl FnOnce(&mut BootstrapResponse),
+    ) -> ClientResult<Vec<Vec<u8>>> {
+        match &self.storage {
+            Some(s) => with_own_page(s.load_boot().await?, next, entries, edit),
+            None => Ok(Vec::new()),
+        }
+    }
+
+    /// Takes over entries of this device that the server accepted, with the
+    /// password envelope if they replaced it. They are on disk before the
+    /// change is reported as done: a server restored right afterwards gets
+    /// them back from here, and a restart does not go back behind them
+    /// (`spec/protocol.md` §6.9, ADR 0725).
+    pub(super) async fn take_own(
+        &self,
+        next: ChainState,
+        pw: Option<PwEnvelope>,
+        pages: &[Vec<u8>],
+    ) -> ClientResult<()> {
+        let head = next.head();
+        self.with_account(|a| {
+            a.chain = next;
+            if let Some(pw) = pw {
+                a.pw_envelope = pw;
+            }
+            Ok(())
+        })?;
+        if let Some(storage) = &self.storage {
+            storage.save_chain(&self.saved_now()?, pages).await?;
+            self.set_stored_head(Some(head));
+        }
+        Ok(())
+    }
+
+    /// Re-uploads the chain entries after `server_seq`, a position the
+    /// caller has checked to be an ancestor of the local head
+    /// (`spec/protocol.md` §6.9). Another device may be doing the same: a
+    /// `ChainConflict` is no error, the caller looks again.
+    async fn upload_chain(&self, server_seq: u64) -> ClientResult<()> {
+        self.set_trust(TrustState::ServerBehind);
+        let storage = self.storage.as_ref().ok_or_else(restoring)?;
+        let (api, chain) = self.with_account(|a| Ok((a.api.clone(), a.chain.clone())))?;
+        let mut entries = Vec::new();
+        let mut last = None;
+        for bytes in storage.load_boot().await? {
+            let page = BootstrapResponse::decode(&bytes).map_err(internal)?;
+            entries.extend(
+                page.chain
+                    .iter()
+                    .filter(|e| e.entry().seq > server_seq)
+                    .cloned(),
+            );
+            last = Some(page);
+        }
+        // Own entries that did not reach the disk copy yet cannot be sent.
+        let complete = entries.last().is_some_and(|e| {
+            chain.entry_hash(e.entry().seq) == Some(&pr_crypto::h(e.hash_input()))
+                && e.entry().seq == chain.head_seq()
+        });
+        let (Some(last), true) = (last, complete) else {
+            return Err(restoring());
+        };
+        while !entries.is_empty() {
+            // As many entries as one upload takes, never a split rotation
+            // pair, and only entries whose envelopes are still the current
+            // ones (an older envelope is gone).
+            let mut n = entries.len().min(pr_format::limits::MAX_PAGE);
+            let req = loop {
+                if n == 0 {
+                    return Err(restoring());
+                }
+                if let Some(r) = restore_request(
+                    entries[..n].to_vec(),
+                    &last.pw_envelope,
+                    &last.key_envelope,
+                    last.recovery_envelope.as_ref(),
+                ) {
+                    break r;
+                }
+                n -= 1;
+            };
+            if req.pw_envelope.is_some() {
+                // The server drops the kit login's verifier with this
+                // upload; the next unlock with the password sets it again.
+                storage.set_k_auth_due(true).await?;
+            }
+            match api.restore_upload(&req).await {
+                Ok(_) => {}
+                Err(SyncError::Api { status: 409, .. }) => return Ok(()),
+                Err(e) => return Err(sync_err(e)),
+            }
+            entries.drain(..n);
+        }
+        Ok(())
+    }
+
+    /// After an unlock with the master password: sets the verifier of the
+    /// emergency-kit login again if a restore upload of this device made the
+    /// server drop it (ADR 0122). `envelope` is the one that was opened; if
+    /// it is not current any more, its `k_auth` is not either. Best effort,
+    /// repeated at the next unlock.
+    pub(super) async fn renew_k_auth(&self, k_auth: &pr_crypto::SymmetricKey, envelope: &[u8]) {
+        let Some(storage) = &self.storage else {
+            return;
+        };
+        let Ok((api, current)) =
+            self.with_account(|a| Ok((a.api.clone(), a.pw_envelope.encode().map_err(internal)?)))
+        else {
+            return;
+        };
+        if !api.has_token() || current != envelope || !storage.k_auth_due().await.unwrap_or(false) {
+            return;
+        }
+        if api.put_k_auth(k_auth.as_bytes()).await.is_ok() {
+            let _ = storage.set_k_auth_due(false).await;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, reason = "test")]
+    use super::*;
+    use pr_account::{NewAccount, NewAccountInput};
+    use pr_format::RecoveryUpdateRequest;
+
+    fn account() -> NewAccount {
+        let kdf = pr_crypto::KdfParams::DEFAULT;
+        let key = pr_crypto::SymmetricKey::generate().unwrap();
+        let pw = pr_account::DerivedPassword::new([1; 32], &kdf, key);
+        pr_account::new_account(NewAccountInput {
+            device: pr_account::DeviceKeys::generate().unwrap(),
+            device_name: "a".into(),
+            platform: "cli".into(),
+            password: &pw,
+            kdf,
+            time: 1,
+        })
+        .unwrap()
+    }
+
+    fn grow(a: &NewAccount, on: &ChainState) -> (RecoveryUpdateRequest, ChainState) {
+        let code = pr_account::RecoveryCode::generate().unwrap();
+        pr_account::set_recovery(on, a.device.signer(), &a.urk, &code, 2, &Composite).unwrap()
+    }
+
+    fn boot(a: &NewAccount, c: &ChainState) -> Boot {
+        let (pw, key) = (a.pw_envelope.clone(), a.key_envelope.clone());
+        (c.clone(), pw, key, Vec::new())
+    }
+
+    fn outcome(s: ClientResult<Start>) -> (u64, bool, TrustState) {
+        let s = s.ok().unwrap();
+        (s.boot.0.head_seq(), s.from_server, s.trust)
+    }
+
+    /// `spec/protocol.md` §5.5 and §6.9 at a start (M3, M4, M11).
+    #[test]
+    fn the_start_never_goes_back_and_never_takes_a_fork() {
+        let a = account();
+        let c0 = a.state.clone();
+        let (_, c1) = grow(&a, &c0);
+        let (_, c2) = grow(&a, &c1);
+        let (_, fork1) = grow(&a, &c0);
+        let (_, fork2) = grow(&a, &fork1);
+        let (_, fork3) = grow(&a, &fork2);
+        let b = |c: &ChainState| boot(&a, c);
+        let pin = c1.head();
+
+        // The server is current or ahead.
+        let r = choose(Some(b(&c1)), Ok(b(&c2)), &pin);
+        assert_eq!(outcome(r), (2, true, TrustState::Ok));
+        // Behind: the local chain stays.
+        let r = choose(Some(b(&c1)), Ok(b(&c0)), &pin);
+        assert_eq!(outcome(r), (1, false, TrustState::ServerBehind));
+        // A fork, shorter, equally long or longer.
+        let forked = TrustState::ServerUntrusted {
+            reason: UntrustedReason::ChainFork,
+        };
+        // The last two contain the pinned head, but not the local one.
+        let (_, late2) = grow(&a, &c1);
+        let (_, late3) = grow(&a, &late2);
+        for f in [&fork1, &fork2, &fork3, &late2, &late3] {
+            let r = choose(Some(b(&c2)), Ok(b(f)), &pin);
+            assert_eq!(outcome(r), (2, false, forked));
+        }
+        // Without a local copy only a chain that reaches the pin will do.
+        let rollback = untrusted(UntrustedReason::Rollback);
+        for s in [&c0, &fork1, &fork3] {
+            assert_eq!(choose(None, Ok(b(s)), &pin).err(), Some(rollback.clone()));
+            // A copy that ends below the pin is none.
+            let r = choose(Some(b(&c0)), Ok(b(s)), &pin);
+            assert_eq!(r.err(), Some(rollback.clone()));
+        }
+        assert_eq!(
+            outcome(choose(None, Ok(b(&c1)), &pin)),
+            (1, true, TrustState::Ok)
+        );
+        // No answer, or one that does not verify.
+        let r = choose(Some(b(&c1)), Err(ClientError::Offline), &pin);
+        assert_eq!(outcome(r), (1, false, TrustState::Ok));
+        let r = choose(Some(b(&c0)), Err(ClientError::Offline), &pin);
+        assert_eq!(r.err(), Some(ClientError::Offline));
+        // Envelopes the chain does not name are not taken over.
+        let other = account();
+        let mut wrong = b(&c2);
+        wrong.1 = other.pw_envelope.clone();
+        let r = choose(Some(b(&c1)), Ok(wrong), &pin);
+        let reason = UntrustedReason::EnvelopeNotAnchored;
+        assert_eq!(
+            outcome(r),
+            (1, false, TrustState::ServerUntrusted { reason })
+        );
+    }
+
+    /// A server that signs its answers and has one bootstrap page to give.
+    struct OnePage {
+        key: pr_crypto::SigningKey,
+        page: std::sync::Mutex<Vec<u8>>,
+    }
+
+    impl pr_sync::Http for OnePage {
+        fn send(
+            &self,
+            req: pr_sync::HttpReq,
+        ) -> pr_sync::SyncFuture<'_, Result<pr_sync::HttpResp, SyncError>> {
+            let public = self.key.verifying_key().as_bytes().to_vec();
+            let body = if req.url.ends_with("/v1/server") {
+                pr_format::ServerInfoResponse {
+                    server_id: pr_crypto::h(&public),
+                    srv_sig_pub: public.as_slice().try_into().unwrap(),
+                    version: "test".into(),
+                    min_client: "0".into(),
+                    capabilities: vec![],
+                    limits: pr_format::ServerLimits {
+                        max_item_plaintext_bytes: 1,
+                        max_commit_records: 1,
+                        max_commit_bytes: 1,
+                        max_attachment_bytes: 1,
+                        max_request_bytes: 1,
+                        blob_chunk_bytes: 1,
+                        max_chain_entries: 1,
+                        max_page_entries: 1,
+                    },
+                }
+                .encode()
+                .unwrap()
+            } else {
+                self.page.lock().unwrap().clone()
+            };
+            let nonce = req.headers.iter().find(|(k, _)| k == "passreach-nonce");
+            let nonce = pr_sync::b64url_decode(&nonce.unwrap().1).unwrap();
+            let input = pr_format::ServerResponseSigInput {
+                method: pr_format::HttpMethod::Get,
+                target: req.url.trim_start_matches("http://srv").to_owned(),
+                request_body_hash: pr_crypto::h(&req.body),
+                status: 200,
+                response_body_hash: pr_crypto::h(&body),
+                nonce: nonce.try_into().unwrap(),
+            };
+            let label = pr_crypto::labels::SERVER_RESPONSE;
+            let sig = self.key.sign(label, &input.encode().unwrap()).unwrap();
+            let server_sig = Some(pr_sync::b64url(&sig));
+            Box::pin(async move {
+                Ok(pr_sync::HttpResp {
+                    status: 200,
+                    body,
+                    server_sig,
+                })
+            })
+        }
+    }
+
+    /// `take_chain` asks for the envelopes again after the chain was
+    /// verified: an answer that ends below that chain or brings envelopes it
+    /// does not name changes nothing, in memory and on disk.
+    #[tokio::test]
+    async fn a_chain_is_taken_over_only_with_its_own_envelopes() {
+        let a = account();
+        let (r1, c1) = grow(&a, &a.state);
+        let (r2, c2) = grow(&a, &c1);
+        let entries = [a.genesis.clone(), r1.entry, r2.entry];
+        let page = |n: usize, pw: &PwEnvelope, key: &KeyEnvelope| {
+            BootstrapResponse {
+                chain: entries[..n].to_vec(),
+                pw_envelope: pw.clone(),
+                key_envelope: key.clone(),
+                head_seq: n as u64 - 1,
+                recovery_envelope: None,
+            }
+            .encode()
+            .unwrap()
+        };
+        let http = Arc::new(OnePage {
+            key: pr_crypto::SigningKey::generate().unwrap(),
+            page: std::sync::Mutex::new(Vec::new()),
+        });
+        let server_id = pr_crypto::h(http.key.verifying_key().as_bytes());
+        let store = Arc::new(pr_store::MemoryStore::new());
+        let platform = Arc::new(crate::platform::FixedPlatform::new(1_000, 1));
+        let client = RealClient::with_storage(http.clone(), store, platform);
+        client.lock_inner().account = Some(super::super::AccountState {
+            api: Arc::new(Api::new("http://srv", http.clone(), server_id)),
+            urls: vec!["http://srv".to_owned()],
+            server_id,
+            device_id: a.device.device_id,
+            device: None,
+            sealed_device: None,
+            chain: a.state.clone(),
+            ask: pr_account::AccountSecretKey::from_bytes(a.ask.expose()),
+            pw_envelope: a.pw_envelope.clone(),
+            key_envelope: a.key_envelope.clone(),
+            personal_vault_id: [0; 16],
+            vaults: None,
+            last_sync: None,
+            conflicts: 0,
+        });
+        let other = account();
+        let refused = [
+            (page(2, &a.pw_envelope, &a.key_envelope), "Rollback"),
+            (page(3, &other.pw_envelope, &a.key_envelope), "Envelope"),
+            (page(3, &a.pw_envelope, &other.key_envelope), "Envelope"),
+        ];
+        for (bytes, why) in refused {
+            *http.page.lock().unwrap() = bytes;
+            let reason = match why {
+                "Rollback" => UntrustedReason::Rollback,
+                _ => UntrustedReason::EnvelopeNotAnchored,
+            };
+            let r = client.take_chain(c2.clone()).await;
+            assert_eq!(r, Err(untrusted(reason)));
+            let seq = client.with_account(|a| Ok(a.chain.head_seq()));
+            assert_eq!(seq, Ok(0));
+            let storage = client.storage.as_ref().unwrap();
+            assert!(storage.load_boot().await.unwrap().is_empty());
+        }
+        *http.page.lock().unwrap() = page(3, &a.pw_envelope, &a.key_envelope);
+        client.take_chain(c2.clone()).await.unwrap();
+        let head = client.with_account(|a| Ok(a.chain.head()));
+        assert_eq!(head, Ok(c2.head()));
+        let stored = client.storage.as_ref().unwrap().load_boot().await.unwrap();
+        assert_eq!(stored.len(), 1);
+    }
+
+    /// An upload carries exactly the envelopes its latest entries name, and
+    /// is not built with an envelope that has been replaced since.
+    #[test]
+    fn a_restore_upload_carries_the_envelopes_its_entries_name() {
+        let a = account();
+        let (r1, c1) = grow(&a, &a.state);
+        let (r2, _) = grow(&a, &c1);
+        let entries = [r1.entry.clone(), r2.entry.clone()];
+        let build = |n: usize, rec| {
+            restore_request(entries[..n].to_vec(), &a.pw_envelope, &a.key_envelope, rec)
+        };
+        let req = build(2, Some(&r2.recovery_envelope)).unwrap();
+        assert!(req.pw_envelope.is_none() && req.key_envelope.is_none());
+        assert!(req.recovery_envelope.is_some());
+        assert!(build(2, None).is_none());
+        assert!(build(1, Some(&r2.recovery_envelope)).is_none());
+    }
+}

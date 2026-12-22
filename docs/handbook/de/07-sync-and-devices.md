@@ -176,11 +176,10 @@ Sicherheit → Schlüsselrotation → Schlüssel rotieren**; CLI:
 
 Deine verbleibenden Geräte erhalten die neuen Schlüssel bei ihrem nächsten
 Sync, geprüft gegen die signierte Kette, und arbeiten ohne neues Koppeln
-weiter. In dieser Version muss ein Gerät dafür **entsperrt** sein (bzw.
-entsperrt synchronisieren): Ein Gerät, das während der ganzen Rotation
-gesperrt war, etwa eine CLI ohne laufende Sitzung, öffnet sich danach nicht
-mehr mit dem Master-Passwort; melde es mit dem neuen Notfallkit neu an
-(`passreach login` oder die Anmeldung der Erweiterung mit dem Kit-Link). Das
+weiter. Ein Gerät, das gesperrt oder ausgeschaltet war, übernimmt sie beim
+nächsten Entsperren. Hast du außerdem **das Master-Passwort geändert**,
+während ein Gerät geschlossen war, entsperre dieses Gerät einmal mit dem
+letzten Passwort, das es kannte; ab dem nächsten Sync gilt dort das neue. Das
 widerrufene Gerät weist der Server ab der Rotation ab.
 
 ## Konflikte
