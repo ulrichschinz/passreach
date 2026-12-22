@@ -46,3 +46,15 @@ version is 8.1.1. High findings are never accepted, so `package.json` has an
 for moderate findings. Checked with it: the linter reads the built extension
 and reports the same result as before (`just ext-lint`). Remove the override
 when cheerio asks for a fixed version itself.
+
+## Addendum 2026-12-22: domutils
+GHSA-42h4-gpjh-8xhf (high, excessive CPU use in domutils up to 4.0.2) came in
+through the same cheerio. Version 4.1.2 has the fix, but css-select 5 looks
+for six functions there that version 4 no longer passes on from domhandler,
+and cheerio-select has no release for a newer css-select. The high finding is
+not accepted. Instead `domutils-compat/` stands in for domutils: the fixed
+4.1.2, unchanged, plus those six functions from domhandler. The override
+sends every user of domutils there. Checked with it: the linter's report on
+the built extension is the same as before. `check-npm-pins.mjs` accepts the
+exact alias, the local folder and the reference this needs. Remove all of it
+when cheerio uses a fixed domutils itself.

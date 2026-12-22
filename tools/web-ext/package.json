@@ -10,9 +10,13 @@
     "lint": "node lint-extension.mjs ../../apps/extension/dist"
   },
   "devDependencies": {
+    "domhandler": "5.0.3",
+    "domutils": "file:./domutils-compat",
+    "domutils-fixed": "npm:domutils@4.1.2",
     "web-ext": "10.10.0"
   },
   "overrides": {
+    "domutils": "$domutils",
     "parse5": "8.1.1"
   }
 }
