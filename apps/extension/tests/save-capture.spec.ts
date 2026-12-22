@@ -136,7 +136,13 @@ for (const c of all) {
     await page.addScriptTag({ content: bundle });
     const fills = new FillRecords(60_000);
     await play(page, c, fills);
-    const sent = (await page.evaluate(() => (window as unknown as { __sent: Sent[] }).__sent)).filter((m) => m.kind === "save.capture" && m.params.password !== "");
+    const captures = async (): Promise<Sent[]> =>
+      (await page.evaluate(() => (window as unknown as { __sent: Sent[] }).__sent)).filter((m) => m.kind === "save.capture" && m.params.password !== "");
+    // The click returns before a busy browser has run the page's listeners (seen once in Firefox on GitHub).
+    if (c.submit.prompt.type !== "none" && gap === undefined) {
+      await expect.poll(async () => (await captures()).length, { message: "a capture is reported", timeout: 5000 }).toBeGreaterThan(0);
+    }
+    const sent = await captures();
     const last = sent.at(-1);
     // The background (handlers.ts "save.capture"): the fill record decides the badge.
     // A username step on an earlier page is carried by the background (save.capture with an empty password).
