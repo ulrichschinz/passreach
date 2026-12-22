@@ -60,9 +60,10 @@ cmd_init() {
     ls -la "$SRV" "$ETC"
 }
 
+# The first DNSName in the status is the node's own (no jq or python needed).
 ts_dnsname() {
-    dc exec -T tailscale tailscale status --json 2>/dev/null \
-        | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))'
+    dc exec -T tailscale tailscale status --json --peers=false 2>/dev/null \
+        | sed -n 's/^ *"DNSName": *"\([^"]*[^".]\)\.*".*/\1/p' | head -n 1
 }
 
 cmd_url() { echo "https://$(ts_dnsname)"; }

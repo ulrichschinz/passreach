@@ -26,38 +26,48 @@ server. Never enable `tailscale funnel`.
 | `/etc/passreach/backup.key` | 10001, 0400 | opens the backups; **copy off the machine** |
 | `/etc/passreach/ts-authkey` | root, 0600 | one-time auth key; empty after the first start |
 
-## First start
+## Install
 
-1. In the Tailscale admin console: add `"tagOwners": {"tag:passreach": ["autogroup:admin"]}`
-   to the policy, enable MagicDNS and HTTPS certificates, and generate an
-   auth key (not reusable, not ephemeral, pre-approved, tag `tag:passreach`).
-2. Build and prepare (creates the host paths and both keys once):
+You need Linux (x86_64 or arm64), Docker with the compose and buildx
+plugins, about 6 GB of free disk space for the build, and a Tailscale
+account.
 
-   ```sh
-   deploy/docker/passreach-docker build
-   sudo deploy/docker/passreach-docker init
-   ```
-
-3. Put the auth key into `/etc/passreach/ts-authkey` without it passing
-   through a terminal log, e.g. from the clipboard:
-   `wl-paste -n | sudo tee /etc/passreach/ts-authkey >/dev/null`.
-4. Start and check:
+1. Once, in the Tailscale admin console:
+   - access controls: add `"tagOwners": {"tag:passreach": ["autogroup:admin"]}`
+     to the policy;
+   - DNS: enable MagicDNS and HTTPS certificates;
+   - settings, keys: generate an auth key (not reusable, not ephemeral,
+     pre-approved if you use device approval, tag `tag:passreach`).
+2. On the server:
 
    ```sh
-   deploy/docker/passreach-docker up
-   deploy/docker/passreach-docker status      # node, serve -> 127.0.0.1:8787
-   deploy/docker/passreach-docker admin doctor
+   git clone https://github.com/ulrichschinz/passreach.git
+   cd passreach
+   sudo deploy/docker/install.sh
    ```
 
-5. Empty the auth key (`sudo truncate -s 0 /etc/passreach/ts-authkey`).
-   `TS_AUTH_ONCE` keeps the node logged in from its state directory.
-6. Daily backup (host timer):
+[`install.sh`](install.sh) checks the machine, builds the image, creates the
+host paths and both keys (once, never overwritten), asks for the auth key
+without showing it, joins the tailnet, empties the key file, starts the
+server, installs the nightly backup, runs `passreach-admin doctor` and prints
+the first invitation. With that link, create your account
+([handbook chapter 4](../../docs/handbook/en/04-first-account.md)).
 
-   ```sh
-   sudo ln -sfn "$PWD/deploy/docker/passreach-docker" /usr/local/sbin/passreach-docker
-   sudo install -m 0644 deploy/docker/systemd/passreach-docker-backup.* /etc/systemd/system/
-   sudo systemctl daemon-reload && sudo systemctl enable --now passreach-docker-backup.timer
-   ```
+| Option | What |
+|---|---|
+| `--check` | only check the requirements, change nothing |
+| `--authkey-file FILE` | read the auth key from a file (for scripts) |
+| `--for NAME` | whom the first invitation is for |
+| `--no-invite` | no invitation |
+
+If it stops, it says why; fix that and run it again. A second run changes
+neither keys nor data nor the tailnet node, and it creates an invitation only
+while the server has no account and no invitation.
+
+Keep the checkout where it is: `/usr/local/sbin/passreach-docker` links to it
+and the nightly backup runs it as root, so only trusted users may write to it.
+Do not run `deploy/install.sh` (the variant without Docker) on the same
+machine; both use `/etc/passreach`.
 
 ## Daily operation
 
@@ -67,7 +77,7 @@ server. Never enable `tailscale funnel`.
 | Admin commands | `passreach-docker admin accounts list` (and every other `passreach-admin` command; data dir and seed key are filled in) |
 | Logs | `passreach-docker logs -f` |
 | Backup now | `sudo passreach-docker backup` |
-| Update | `git pull`, `passreach-docker build`, `passreach-docker up` (recreates only what changed) |
+| Update | `git pull`, then `sudo deploy/docker/install.sh` again, or `passreach-docker build` and `passreach-docker up` (recreates only what changed) |
 | Stop | `passreach-docker down` (data and node state stay) |
 
 Restore: stop the stack, then

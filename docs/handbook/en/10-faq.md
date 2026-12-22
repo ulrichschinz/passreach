@@ -8,9 +8,11 @@ review of its alpha sprint code, and several protections are not built yet
 
 ### Is there an installer, an app store listing or a Docker image?
 
-No. In the alpha you build from source ([chapter 2](02-installation.md)).
-Signed releases, store listings for the extension, a container image and a
-systemd unit are planned ([roadmap](../../../ROADMAP.md)).
+For the server there is an install script that builds a Docker image from
+source and sets everything up
+([chapter 3](03-server.md#running-as-a-service)). The CLI and the extension
+you build from source ([chapter 2](02-installation.md)). Signed releases,
+store listings for the extension and a published container image are planned ([roadmap](../../../ROADMAP.md)).
 
 ### Why does every CLI command ask for my master password?
 

@@ -284,6 +284,19 @@ passreachd --data ~/passreach/server --seed-key ~/.config/passreachd-seed-key
 
 ## Running as a service
 
+There are two ways. **With Docker**, one script does everything: it builds the
+image, joins your tailnet as a device of its own, sets up the nightly backup
+and prints the first invitation:
+
+```sh
+sudo deploy/docker/install.sh
+```
+
+What to prepare in Tailscale and how to operate it:
+[`deploy/docker/README.md`](../../../deploy/docker/README.md). **Without
+Docker**, follow the rest of this section. Use only one of the two on a
+machine.
+
 `deploy/` holds an install script for a Linux home server with systemd
 (`deploy/install.sh`), a hardened unit (`passreachd.service`, sandboxed
 after the deployment hardening in [`docs/04`](../../04-systemarchitektur.md)

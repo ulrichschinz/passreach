@@ -48,6 +48,13 @@ for u in passreachd.service passreachd-backup.service passreachd-backup.timer; d
 done
 command -v systemctl >/dev/null || { echo "install.sh: systemd is required" >&2; exit 1; }
 
+# The Docker deployment (deploy/docker) keeps its keys in the same files, owned
+# by its container user; step 3 would lock that server out of them.
+if [ -e "$ETC/ts-authkey" ] || [ -e /srv/passreach/data ]; then
+    echo "install.sh: this machine runs the Docker deployment (deploy/docker); both use $ETC" >&2
+    exit 1
+fi
+
 # 1. user and directories
 if ! id passreach >/dev/null 2>&1; then
     run useradd --system --home-dir /var/lib/passreach --no-create-home \

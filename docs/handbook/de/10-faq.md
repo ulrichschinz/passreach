@@ -10,9 +10,12 @@ Testdaten.
 
 ### Gibt es ein Installationsprogramm, einen Eintrag im App-Store oder ein Docker-Image?
 
-Nein. In der Alpha baust du aus dem Quellcode ([Kapitel 2](02-installation.md)).
-Signierte Releases, Einträge der Erweiterung in den Stores der Browser, ein
-Container-Image und eine systemd-Unit sind geplant
+Für den Server gibt es ein Installationsskript, das ein Docker-Image aus dem
+Quellcode baut und alles einrichtet
+([Kapitel 3](03-server.md#betrieb-als-dienst)). CLI und Erweiterung baust du
+aus dem Quellcode ([Kapitel 2](02-installation.md)). Signierte Releases,
+Einträge der Erweiterung in den Stores der Browser und ein veröffentlichtes
+Container-Image sind geplant
 ([Roadmap](../../../ROADMAP.md)).
 
 ### Warum fragt jeder CLI-Befehl nach meinem Master-Passwort?
