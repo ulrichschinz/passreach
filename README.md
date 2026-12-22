@@ -24,17 +24,19 @@ padded sizes, and the clients are designed to detect a server that changes,
 swaps, injects, deletes or rolls back data, or slips in keys or devices.
 Long-lived secrets are designed to be protected by hybrid post-quantum
 cryptography (ML-KEM-1024 and ML-DSA-87, each combined with P-384), so that
-recorded data stays closed even against a future quantum computer; the alpha
-has no TLS yet. You use it from a
+recorded data stays closed even against a future quantum computer. You use it
+from a
 browser extension for Chromium and Firefox and from a command-line client.
 
 > [!WARNING]
-> **PassReach is an alpha (0.1.0-alpha.1, 2026-12-14). Use test data only.**
-> There has been no external audit, and the code merged in the alpha sprint
-> has had no security review, no critique rounds, no fuzzing and no full CI
-> run. Several protections described below are designed and specified but not
-> yet active in the alpha (see [Known alpha gaps](#known-alpha-gaps)). Do not
-> store real passwords or real accounts in it.
+> **PassReach is an alpha (0.2.0-alpha.1). Try it with test data.**
+> There has been no external audit, and most of the code has had no critique
+> rounds and no security review yet. Some gaps can cost you access or data,
+> for example after a server restore (see [Known alpha gaps](#known-alpha-gaps)).
+> We do not recommend it for real passwords yet. If you decide to use it
+> anyway, follow
+> [Starting with real passwords](docs/handbook/en/12-live-phase.md) and keep
+> your previous password manager up to date next to it.
 
 ## Contents
 
@@ -68,15 +70,19 @@ browser extension for Chromium and Firefox and from a command-line client.
   signs its responses. The design goal is that a malicious or compromised
   server cannot change, reorder, inject, delete or roll back your data, add
   devices or swap keys unnoticed (goals Z1–Z4 of the
-  [threat model](docs/02-bedrohungsmodell.md), German). *In the alpha the
-  client does not yet check the server's response signatures*; see
-  [Known alpha gaps](#known-alpha-gaps).
+  [threat model](docs/02-bedrohungsmodell.md), German). Clients check the
+  signature of every server response. The attack-server test suite that is
+  meant to prove this from the outside (T-01) does not exist yet.
 - **Browser extension for Chromium and Firefox** (Manifest V3): popup with
-  matches for the current page, a full vault page, fill on Enter, and computed
-  sigils that help you recognise sites at a glance.
-- **Command-line client** `passreach`: create an account, join further
-  devices with the emergency kit, add, list, search, show, edit, copy, delete
-  and generate, plus an interactive shell.
+  matches for the current page, a full vault page, filling of logins and
+  one-time codes, an offer to save new logins, passkeys on websites, and
+  computed sigils that help you recognise sites at a glance.
+- **Works offline.** Devices keep an encrypted copy of the vault: unlock, read
+  and edit without the server; changes are sent later. A newly added device must
+  sync once first.
+- **Command-line client** `passreach`: create an account, add and revoke
+  devices, all item types, search, one-time codes, attachments, import and
+  export, key rotation, plus an unlock session and an interactive shell.
 
 ## Screenshots
 
@@ -93,11 +99,12 @@ The theme follows your system setting (dark "Nacht" and light "Papier").
 ## Quick start (about 5 minutes)
 
 This runs everything on one machine, on `127.0.0.1` over plain HTTP, with
-throwaway data. It follows [docs/START.md](docs/START.md) (German), which
-was verified for this release. The [handbook](docs/handbook/en/index.md) has
+throwaway data. It follows [docs/START.md](docs/START.md) (German). The [handbook](docs/handbook/en/index.md) has
 the long version.
 For a longer test on your own machines, with a server behind Tailscale and
-the extension in Chrome, follow [docs/TESTING.md](docs/TESTING.md).
+the extension in Chrome, follow [docs/TESTING.md](docs/TESTING.md). To install
+a server for daily use, follow
+[handbook chapter 12](docs/handbook/en/12-live-phase.md).
 
 **You need:** `git`, [`rustup`](https://rustup.rs) (the Rust version is
 pinned in `rust-toolchain.toml`), and for the extension also
@@ -128,12 +135,13 @@ creates exactly one account. Leave it running; Ctrl-C stops it.
 
 - It listens on `127.0.0.1` only; `--port N` changes the port.
 - It runs with its default rate limits. Do not use `--no-rate-limits` (tests
-  only): `passreach unlock` (step 3) keeps a session, so read commands do not
-  sign in again.
+  only): `passreach unlock` (step 3) keeps a session, so commands do not sign
+  in again.
 - `--seed-key FILE` keeps the server's signing seed wrapped with a key from a
   file or systemd credential instead of in clear in its SQLite file.
   `passreachd backup-key`, `backup` and `restore` make and restore encrypted
-  backups; a restore rolls the server back to the backup's state. See the
+  backups; a restore rolls the server back to the backup's state, and devices
+  that know newer changes then refuse it. See the
   [server handbook](docs/handbook/en/03-server.md).
 - Never use `--test-control` with real data.
 
@@ -148,8 +156,8 @@ $P --data-dir ./pr-test/cli-1 init 'passreach:invite?u=...'   # the link from st
 
 Compare the fingerprint, choose a master password (test data only), and keep
 the **emergency kit** it prints. Its **kit link** (`passreach:kit?...`) holds
-the server, account and Account Secret Key; you need it for every further
-device and for the extension.
+the server, account and Account Secret Key; you need it to sign in on a
+further device or in the extension.
 
 ```sh
 $P --data-dir ./pr-test/cli-1 add "Example" --url https://example.test --username alice
@@ -160,11 +168,10 @@ $P --data-dir ./pr-test/cli-1 shell    # stays unlocked between commands; `quit`
 
 Without a session every command asks for the master password.
 `$P --data-dir ./pr-test/cli-1 unlock` starts a background agent (unix only,
-15 minutes idle) so read commands such as `ls` and `get` need no new sign-in;
-`lock` ends it. Writes (`add`, `edit`, `rm`, `import`) still sign in per
-command. `$P --data-dir ./pr-test/cli-1 import --bitwarden export.json` imports
-a Bitwarden JSON export (plain or password-protected; cards and identities
-become notes). On macOS the Account Secret Key is kept in the keychain; the
+15 minutes idle) so reads and simple changes need no password and no new
+sign-in; `lock` ends it. Commands that ask for something new or work with files
+(for example `import`) still ask for the master password. `$P --data-dir ./pr-test/cli-1 import --bitwarden export.json` imports
+a Bitwarden JSON export (plain or password-protected). On macOS the Account Secret Key is kept in the keychain; the
 entry is bound to the data-directory path, so moving or restoring the directory
 needs the kit link again. The client checks the server's response signature
 (`PassReach-Server-Sig`) on every response and stops if it is missing or wrong.
@@ -181,14 +188,14 @@ PR_DEV_HOSTS=1 just ext-build-alpha
 
 This builds the real WASM core and the extension "PassReach (alpha)".
 `PR_DEV_HOSTS=1` lets it reach `http://127.0.0.1` without a permission prompt;
-only this variant was tested. (`just ext-build` without `-alpha` builds the
+for a server with an `https://` address build without it. (`just ext-build` without `-alpha` builds the
 demo on the fake client instead.)
 
 - **Chromium/Chrome:** open `chrome://extensions`, switch on developer mode,
   choose "Load unpacked" and select `target/extension-chromium`.
 - **Firefox:** open `about:debugging#/runtime/this-firefox`, choose "Load
-  Temporary Add-on" and select `apps/extension/dist/manifest.json`. (Firefox
-  was not re-tested with the real client in the alpha.)
+  Temporary Add-on" and select `apps/extension/dist/manifest.json`. Firefox
+  removes it at every restart.
 
 ### 5. Sign in in the extension
 
@@ -204,46 +211,52 @@ When you are done, stop `passreachd` with Ctrl-C and delete `./pr-test`.
 
 ## Feature status
 
-What works in 0.1.0-alpha.1 and what is planned. The full list, with the
+What works in 0.2.0-alpha.1 and what is planned. The full list, with the
 parity matrix and the plan's packages, is in [ROADMAP.md](ROADMAP.md).
 
-| Area | Works now (alpha, test data only) | Planned |
+| Area | Works now (alpha) | Planned |
 |---|---|---|
-| Server | `passreachd` with SQLite storage, invite links, composite ML-DSA-87 + ECDSA P-384 response signatures, checks client signatures, rate limits | TLS, encrypted server key, persisted pairing and attachments, `passreach-admin`, packaging and backup ([planned](ROADMAP.md)) |
-| Account | Create an account with the emergency kit; join further devices with kit link and master password | Device pairing, PIN and passkey unlock, key rotation, recovery ([planned](ROADMAP.md)) |
-| Vault | Logins with name, URLs, username, password, notes, tags, favourites; trash; sync between devices | Local encrypted replica and offline use, TOTP codes, attachments, shared vaults ([planned](ROADMAP.md)) |
-| CLI | `init`, `login`, `status`, `sync`, `ls`, `search`, `get`, `copy`, `add`, `edit`, `rm`, `generate`, `shell`, `unlock`, `lock`, `import --bitwarden`; output in English, error messages in English or German | Export ([planned](ROADMAP.md)) |
-| Extension | Sign in, popup with page matches, vault page, fill on Enter on the top-level page, light and dark theme, English and German; verified in Chromium | Save new logins, fill in iframes and shadow DOM, Firefox re-test, unlock without the server ([planned](ROADMAP.md)) |
-| Client checks | Account chain from the pinned genesis, signed vault commits on sync, `server_id` | Verify server response signatures ([planned](ROADMAP.md)) |
+| Server | `passreachd` with SQLite storage, invite links, composite ML-DSA-87 + ECDSA P-384 response signatures, checks client signatures, rate limits, attachments, live events, seed key, encrypted backup and restore; `passreach-admin` with `doctor`; install scripts for Docker with Tailscale and for systemd | Own TLS, two nodes, monitoring, backups over 64 MiB ([planned](ROADMAP.md)) |
+| Account | Create an account with the emergency kit; add devices by pairing or kit link; revoke devices, key rotation, recovery code, change the master password, security log | PIN and passkey unlock, moving to another server address ([planned](ROADMAP.md)) |
+| Vault | Eleven item types, custom fields, tags, favourites, archive, trash, one-time codes, attachments, item history, health report; encrypted local copy, offline reading and editing, live sync | Showing and resolving conflicts, shared vaults ([planned](ROADMAP.md)) |
+| CLI | All of the above, plus import (Bitwarden, CSV, KeePass XML), export (encrypted, Bitwarden), `run --env`, `ssh-add`, `type`, `--json`, unlock session | Lasting settings ([planned](ROADMAP.md)) |
+| Extension | Create an account or sign in, popup with page matches, fill logins and one-time codes (also in same-origin iframes and shadow DOM), save new logins, passkeys on websites, vault editor, generator, import and encrypted export, English and German; tested in Chromium and Firefox | Filling cards and identities, lasting settings, store packages ([planned](ROADMAP.md)) |
+| Client checks | Response signature of every server answer, account chain from the pinned genesis, signed vault commits, `server_id` | Re-sending changes to a restored server; attack-server tests T-01 ([planned](ROADMAP.md)) |
 | Android app | – | Wave B, after checkpoint G1 ([planned](ROADMAP.md)) |
-| Release | – | External audit, signed reproducible releases, 1.0 (checkpoint G5) ([planned](ROADMAP.md)) |
+| Release | – | External audit, signed releases, 1.0 (checkpoint G5) ([planned](ROADMAP.md)) |
 
 ## Known alpha gaps
 
-From [docs/STATUS.md](docs/STATUS.md), section "Alpha sprint". These must be
-fixed before PassReach can hold real data:
+Checked against the code on 2026-12-22; the working log is
+[docs/STATUS.md](docs/STATUS.md).
 
-- Vault replicas are only partly persisted: the CLI keeps verified commit
-  pages locally, but unlocking needs the server, the extension forgets the
-  account after a browser restart or reload, and changes that were not synced
-  are lost (the CLI syncs automatically after `add`, `edit`, `rm` and `import`).
-- CLI writes still sign in per command; the `unlock` session agent is unix only.
-- The extension runs Argon2id in a separate WASM instance per derivation,
-  discarded afterwards (ADR 0544); not yet verified in Firefox.
+- **After a server restore, devices that know newer changes refuse the server**
+  and cannot unlock while it is reachable. The way out is in
+  [handbook chapter 12](docs/handbook/en/12-live-phase.md#if-the-server-is-lost).
+- If `passreachd` is stopped while `tailscale serve` still answers for it,
+  devices refuse to unlock instead of working offline.
+- A device added with the kit link, by pairing or by recovery does not unlock
+  offline until it has synced once (`passreach sync`, extension: **Sync now**).
+- A server backup holds at most 64 MiB, attachments included.
+- Conflicts between devices are kept but cannot be shown or resolved yet.
+- Settings (lock time, clipboard time, never-save list) are kept in memory only
+  and return to their defaults after a browser restart.
+- The master password is not NFKC-normalised yet; use only plain letters,
+  digits and ASCII symbols.
 - Outside macOS the CLI stores the Account Secret Key as a file with mode 0600
-  in `<data-dir>/slots/`.
+  in `<data-dir>/slots/`; the extension stores it unencrypted in the browser
+  profile. The master password is then the only protection of a stolen disk.
 - Without `--seed-key` the server's signing seed is stored unencrypted in its
-  SQLite file, protected only by file permissions (0600).
-- Pairing data and attachments (blobs) are not persisted on the server.
-- Only HTTP on localhost, no TLS.
-- The master password is not NFKC-normalised yet; avoid non-ASCII passwords.
-- Fill on the real client counts as a match only for an `https` page on the
-  default port whose host equals the item's host; everything else asks for
-  confirmation.
-- Firefox was not re-tested with the real client.
-- Deferred: a full `just ci` run on main, critique and security critique of
-  every package merged in the sprint, the G0 phase critique, the attack-server
-  suite T-01, soak tests, fuzzing, and the x86_64 bring-up.
+  SQLite file. Both install scripts set a seed key.
+- `passreachd` has no TLS of its own and listens on loopback only; use
+  `tailscale serve` in front.
+- JavaScript copies of the master password in the extension cannot be wiped.
+- The `unlock` session agent of the CLI is unix only.
+- Still to do: critique and security critique of the packages merged since
+  2026-12-14, the phase critique at G0 (the specification is not frozen), the
+  attack-server suite T-01, the soak test T-02, and an external audit. The full
+  `just ci` with coverage and short fuzzing passed on x86_64 Linux and macOS on
+  2026-12-15.
 
 ## Architecture
 
@@ -278,7 +291,7 @@ and [docs/architecture/components.md](docs/architecture/components.md).
 
 | For | Where |
 |---|---|
-| Users | [Handbook (English)](docs/handbook/en/index.md) · [Handbuch (Deutsch)](docs/handbook/de/index.md) · [Alpha quick start](docs/START.md) (German) |
+| Users | [Handbook (English)](docs/handbook/en/index.md) · [Handbuch (Deutsch)](docs/handbook/de/index.md) · [Starting with real passwords](docs/handbook/en/12-live-phase.md) · [Alpha quick start](docs/START.md) (German) |
 | Contributors | [Architecture overview](docs/architecture/overview.md) · [Components](docs/architecture/components.md) · [Protocol](docs/architecture/protocol.md) · [Security model](docs/architecture/security-model.md) · [Building and testing](docs/architecture/building-and-testing.md) |
 | Specification | [spec/](spec/): protocol, API, CDDL, error codes, threat model, test vectors |
 | Project | [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md) · [Status log](docs/STATUS.md) · [Governance](GOVERNANCE.md) |
@@ -312,7 +325,7 @@ reports and documentation fixes are most useful right now.
 
 Please report vulnerabilities privately as described in
 [SECURITY.md](SECURITY.md), never in a public issue. There are no supported
-versions yet: the alpha is not meant for real data.
+versions yet.
 
 ## Licence
 

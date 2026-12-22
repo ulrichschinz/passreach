@@ -22,11 +22,11 @@ eingestellt ist.
   $ PASSREACH_DEBUG=1 passreach sync
   Master password:
   debug: Server { code: "RateLimited" }
-  error: The server reported an error. [Server]
+  error: The server is limiting requests from this address for a moment. Wait a minute and try again; `passreach unlock` avoids signing in for every command. [RateLimited]
   ```
 
-  Mit deutscher Spracheinstellung lautet die letzte Zeile
-  `error: Der Server hat einen Fehler gemeldet. [Server]`. Die Zeile `debug:`
+  Mit deutscher Spracheinstellung beginnt die letzte Zeile mit
+  `error: Der Server begrenzt gerade die Anfragen von dieser Adresse.` Die Zeile `debug:`
   enthält keine Geheimnisse.
 - Fehler aus dem Client-Kern enden mit einem **Code in eckigen Klammern**,
   etwa `[WrongPassword]`. Hat der Katalog keinen Text für einen Fehler, gibt
@@ -43,15 +43,19 @@ eingestellt ist.
 
 | Symptom | Ursache | Abhilfe |
 |---|---|---|
-| Ein CLI-Befehl scheitert mit `cannot load the stored account: Offline` | der Server ist nicht erreichbar, und es ist noch keine Kette gespeichert (Konto von vor der F-Runde) | den Server einmal mit demselben `--data` und Port starten; danach klappt das Laden offline |
-| Nach ein paar CLI-Befehlen: `Der Server hat einen Fehler gemeldet. [Server]` (englisch `The server reported an error. [Server]`); mit `PASSREACH_DEBUG=1`: `RateLimited` | jeder einzelne Befehl meldet sich an; die Anmeldegrenze des Servers (10 Anmeldeanfragen pro Minute, etwa fünf Befehle) ist erreicht | zuerst `passreach unlock` ausführen (CLI-Sitzung) oder `passreach shell` benutzen; sonst warten: die Sperre dauert 60 s und verdoppelt sich bei wiederholten Treffern, bis 15 Minuten |
-| Die Erweiterung will nach einem Neustart des Browsers neu eingerichtet werden | die Alpha-Erweiterung hält das Konto nur im Arbeitsspeicher | mit dem Kit-Link neu anmelden ([Kapitel 6](06-extension.md#anmelden)) |
-| In der CLI geänderte Einträge erscheinen nicht in der Erweiterung | die Erweiterung synchronisiert nicht im Hintergrund | `> sync` ins Popup tippen, oder sperren und entsperren |
-| In der Erweiterung geänderte Einträge fehlen auf anderen Geräten | die Erweiterung sendet Änderungen nur bei `> sync` oder beim Sperren | `> sync` im Popup |
+| Ein CLI-Befehl scheitert mit `cannot load the stored account: Offline` | der Server ist nicht erreichbar, und dieses Gerät hat noch keine gespeicherte Kopie des Kontos (mit einer sehr alten Version angelegt) | den Server einmal mit demselben `--data` und Port starten; danach klappt das Laden offline |
+| Nach ein paar CLI-Befehlen: `Der Server begrenzt gerade die Anfragen von dieser Adresse. … [RateLimited]` | jeder einzelne Befehl meldet sich an; die Anmeldegrenze des Servers (10 Anmeldeanfragen pro Minute, etwa fünf Befehle) ist erreicht | zuerst `passreach unlock` ausführen (CLI-Sitzung) oder `passreach shell` benutzen; sonst warten: die Sperre dauert 60 s und verdoppelt sich bei wiederholten Treffern, bis 15 Minuten |
+| Die Erweiterung will nach einem Neustart des Browsers neu eingerichtet werden | die Erweiterung wurde entfernt (ein temporäres Add-on in Firefox verschwindet bei jedem Neustart), oder der Browser löscht beim Schließen die Daten der Erweiterungen | mit dem Kit-Link neu anmelden ([Kapitel 6](06-extension.md#anmelden)) |
+| `Internal: "no vault-keys item for the personal vault"`, wenn der Server nicht erreichbar ist | dieses Gerät wurde mit dem Kit-Link, per Pairing oder durch Wiederherstellung hinzugefügt und hat seitdem nie synchronisiert (bekannte Lücke) | mit dem Server verbinden und einmal `passreach sync` ausführen; danach öffnet es sich offline ([Kapitel 7](07-sync-and-devices.md#offline)). Nichts löschen |
+| „Server nicht vertrauenswürdig“ (Erweiterung) oder ein Fehler mit `[ServerUntrusted]` am Ende (CLI), gleich nachdem auf dem Server eine Sicherung zurückgespielt wurde | dieses Gerät kennt neuere Änderungen als die Sicherung | auf diesem Gerät nichts löschen; [Kapitel 12](12-live-phase.md#wenn-der-server-verloren-ist) folgen |
+| Eine geänderte Sperrzeit oder Zeit für die Zwischenablage steht wieder auf der Vorgabe | Einstellungen liegen in dieser Version nur im Arbeitsspeicher | nach jedem Neustart des Browsers neu setzen |
+| Ein anderer Rechner lehnt das richtige Master-Passwort ab | es enthält Umlaute oder Akzente, die Systeme unterschiedlich speichern | dort entsperren, wo es klappt, und ein Passwort aus einfachen Buchstaben, Ziffern und ASCII-Zeichen setzen (`passreach passwd`) |
+| Auf einem anderen Gerät geänderte Einträge erscheinen nicht in der Erweiterung | der Tresor ist gesperrt, oder die Verbindung zum Server ist weg | entsperren; **Jetzt synchronisieren** drücken |
+| In der Erweiterung geänderte Einträge fehlen auf anderen Geräten | der Server war nicht erreichbar (Status „offline“ oder „N ausstehend“) | sie gehen von selbst hinaus; **Jetzt synchronisieren** versucht es sofort |
 | Strg+Umschalt+L tut nichts | das Kürzel ist vom Browser oder einer anderen Erweiterung belegt | eine andere Taste festlegen ([Kapitel 6](06-extension.md#tastenkürzel)) |
-| Die Eingabetaste im Popup füllt nicht | der Eintrag ist kein Treffer für die Seite (siehe [Füllregeln der Alpha](06-extension.md#die-füllregeln-der-alpha)), oder das Formular steckt in einem iframe mit `sandbox` | die Adresse des Eintrags prüfen; **Trotzdem füllen** nur, wenn du sicher bist; bei solchen Formularen stattdessen kopieren |
+| Die Eingabetaste im Popup füllt nicht | der Eintrag ist kein Treffer für die Seite (siehe [Füllregeln](06-extension.md#die-füllregeln)), oder das Formular steckt in einem iframe mit `sandbox` | die Adresse des Eintrags prüfen; **Trotzdem füllen** nur, wenn du sicher bist; bei solchen Formularen stattdessen kopieren |
 | In deinem Home-Verzeichnis ist ein neues Datenverzeichnis aufgetaucht | jeder `passreach`-Befehl ohne `--data-dir` öffnet `~/.passreach` und legt es an | immer dasselbe `--data-dir` angeben oder `PASSREACH_DIR` setzen |
-| `passreach login` mit deinem Account Secret Key scheitert mit `InvalidInput: kit (Malformed)` | die Alpha braucht den vollständigen Kit-Link | die Zeile einfügen, die mit `passreach:kit?` beginnt |
+| `passreach login` mit deinem Account Secret Key scheitert mit `InvalidInput: kit (Malformed)` | es braucht den vollständigen Kit-Link | die Zeile einfügen, die mit `passreach:kit?` beginnt |
 
 ## Server (`passreachd`)
 
@@ -63,7 +67,7 @@ eingestellt ist.
 | `<option> needs a value` | `--data`, `--port` oder `--listen` am Ende ohne Wert | den Wert angeben |
 | `--port: invalid digit found in string`, `--port: number too large to fit in target type` | der Port ist keine Zahl von 1 bis 65535 | einen gültigen Port angeben |
 | `--listen: invalid socket address syntax` | die Adresse hat nicht die Form `IP:port` | zum Beispiel `127.0.0.1:8787` oder `[::1]:8787` |
-| `--listen <addr>: the alpha listens on loopback only (no TLS, client signatures not yet verified)` | eine Adresse außerhalb von Loopback, etwa `0.0.0.0` | `127.0.0.1` oder `::1` verwenden; die Alpha darf keinem Netz ausgesetzt werden |
+| `--listen <addr>: the alpha listens on loopback only (no TLS, client signatures not yet verified)` | eine Adresse außerhalb von Loopback, etwa `0.0.0.0` | `127.0.0.1` oder `::1` verwenden und `tailscale serve` davorsetzen ([Kapitel 3](03-server.md)). Der Teil „client signatures not yet verified“ ist veraltet: Sie werden geprüft. |
 | `passreachd: cannot start: Address already in use (os error 48)` (unter Linux mit anderer Nummer) | ein anderes Programm oder ein anderer `passreachd` belegt den Port | ihn beenden oder `--port` verwenden |
 | `passreachd: <dir>: <reason>` oder `passreachd: sqlite: <reason>` | das Datenverzeichnis lässt sich nicht anlegen oder die Datenbank nicht öffnen | Pfad und Rechte prüfen; prüfen, dass kein zweiter Server dasselbe Verzeichnis nutzt |
 | `passreachd: stored server key has the wrong length`, `passreachd: server key: …` | die Datenbank ist beschädigt oder stammt aus einer inkompatiblen Version | eine Sicherung zurückspielen |
@@ -89,8 +93,8 @@ eingestellt ist.
 | `error: usage: passreach <command> …` | ein nötiges Argument fehlt (Name des Eintrags, Suchbegriffe) | ergänzen |
 | `error: cannot create data dir <dir>: <reason>` | das Datenverzeichnis lässt sich nicht anlegen | Pfad und Rechte prüfen |
 | `error: cannot open the local store in <dir>: …` | `client.sqlite3` lässt sich nicht öffnen | Rechte prüfen; vielleicht hält ein anderes Programm die Datei |
-| `error: cannot load the stored account: Offline` | der Server ist nicht erreichbar, und es ist noch keine Kette gespeichert | den Server einmal starten |
-| `error: cannot load the stored account: <other>` | das gespeicherte Konto ließ sich nicht laden | mit `PASSREACH_DEBUG=1` ausführen; bei Testdaten mit einem neuen Datenverzeichnis neu anfangen |
+| `error: cannot load the stored account: Offline` | der Server ist nicht erreichbar, und dieses Gerät hat noch keine gespeicherte Kopie | den Server einmal starten |
+| `error: cannot load the stored account: <other>` | das gespeicherte Konto ließ sich nicht laden | mit `PASSREACH_DEBUG=1` ausführen; das alte Datenverzeichnis behalten und dich in einem neuen mit dem Kit-Link anmelden |
 | `error: input/output error: no input` | die Eingabe endete, wo ein Passwort oder eine Antwort erwartet wurde | eintippen oder über die Standardeingabe liefern |
 | `error: input/output error: the two entries do not match` | das wiederholte Passwort ist anders | erneut eingeben |
 | `this build has no fake backend (feature `fake`)` | `--fake` in einem Build ohne das Demo-Feature | einen normalen Build verwenden |
@@ -101,16 +105,16 @@ eingestellt ist.
 |---|---|---|
 | `error: no account on this device: run `passreach init` or `passreach login` first` | das Datenverzeichnis enthält kein Konto | `--data-dir` prüfen; ein Konto anlegen oder beitreten |
 | `Wrong password, try again.` | falsches Master-Passwort (Versuch 1 und 2) | erneut eingeben |
-| `error: Das passt nicht. [WrongPassword]` (englisch `That does not match.`) | falsches Master-Passwort beim dritten Versuch oder bei `login` | Passwort und Tastaturbelegung prüfen |
+| `error: Das passt nicht. [WrongPassword]` (englisch `That does not match.`) | falsches Master-Passwort beim dritten Versuch oder bei `login`; auch auf einem Gerät, das mit Schlüsselrotation widerrufen wurde; auch bei `login` nach dem Zurückspielen einer Sicherung, die älter ist als deine letzte Passwortänderung oder Schlüsselrotation | Passwort und Tastaturbelegung prüfen; auf einem anderen Gerät die Geräteliste ansehen; nach dem Zurückspielen das Kit und das Passwort aus der Zeit der Sicherung nehmen ([Kapitel 12](12-live-phase.md#wenn-der-server-verloren-ist)) |
 | `error: unlock failed` | drei falsche Versuche | den Befehl erneut ausführen |
-| `error: PassReach accounts are created with an invitation link from your server (passreach:invite?u=…&f=…&t=…), not a plain URL. Ask your server admin for one (`passreach-admin invite`).` | `init` hat eine `http(s)://`-Adresse bekommen | den Einladungslink verwenden; in der Alpha kommt er von `passreachd --new-invite` (`passreach-admin invite` ist geplant) |
+| `error: PassReach accounts are created with an invitation link from your server (passreach:invite?u=…&f=…&t=…), not a plain URL. Ask your server admin for one (`passreach-admin invite`).` | `init` hat eine `http(s)://`-Adresse bekommen | den Einladungslink von `passreach-admin invite create` oder `passreachd --new-invite` verwenden |
 | `error: Mit diesem Link kann PassReach nichts anfangen. Kopiere ihn noch einmal vollständig. [InviteInvalid]` | der Link ist beschädigt, unvollständig oder dem Server unbekannt | den ganzen Link kopieren, in einfachen Anführungszeichen |
 | `error: InviteUsed` | die Einladung wurde schon für ein Konto benutzt | um eine neue Einladung bitten (`passreachd --new-invite`) |
 | `error: aborted: fingerprint not confirmed` | du hast auf „Does it match?“ nicht mit `y` geantwortet | den Fingerabdruck vergleichen; passt er nicht, nicht weitermachen und der Person Bescheid sagen, die den Server betreibt |
 | `error: Das Master-Passwort braucht mindestens 8 Zeichen. [PasswordTooShort]` | Master-Passwort kürzer als 8 Zeichen | ein längeres wählen ([Kapitel 8](08-security-guide.md#ein-gutes-master-passwort)) |
 | `error: AccountExists` | `init` oder `login` in einem Datenverzeichnis, das schon ein Konto hat | ein anderes `--data-dir` verwenden |
 | `error: InvalidInput: kit (Malformed)` | `login` hat etwas anderes als einen vollständigen Kit-Link bekommen | die ganze Zeile `passreach:kit?…` einfügen |
-| `Kit not confirmed; `passreach status` keeps working, confirm later.` | die Eingabe endete, bevor du `saved` getippt hast | das Konto besteht; sicherstellen, dass du das Kit aufbewahrt hast |
+| `Kit not confirmed. The account works; `passreach kit` shows the kit again.` | die Eingabe endete, bevor du `saved` getippt hast | das Konto besteht; `passreach kit` ausführen (fragt nach dem Master-Passwort) und das Kit aufbewahren |
 | `(no invitation given; using the fake server's demo invitation)` | `init` ohne Link | deinen Einladungslink angeben |
 
 ## CLI: Einträge und Zwischenablage
@@ -150,12 +154,12 @@ geklappt. Versuche es noch einmal.“
 | `PasswordTooShort` | Das Master-Passwort braucht mindestens `<min>` Zeichen. | Your master password needs at least `<min>` characters. | Master-Passwort zu kurz | ein längeres wählen |
 | `InviteInvalid` | Mit diesem Link kann PassReach nichts anfangen. Kopiere ihn noch einmal vollständig. | PassReach cannot use this link. Copy it again in full. | beschädigte oder unbekannte Einladung | erneut kopieren |
 | `SessionExpired` | Die Anmeldung ist abgelaufen. Entsperre deinen Tresor, dann meldet sich dieses Gerät neu an. | Your sign-in has expired. Unlock your vault, and this device signs in again. | der Server hat die Sitzung verworfen | erneut entsperren |
-| `UnknownDevice`, `DeviceRevoked` | Dieses Gerät hat keinen Zugang mehr zu deinem Tresor. Wenn du es weiter nutzen willst, füge es von einem anderen Gerät aus neu hinzu. | This device no longer has access to your vault. To keep using it, add it again from another device. | der Server kennt dieses Gerät nicht | in der Alpha: mit dem Kit-Link neu anmelden |
+| `UnknownDevice`, `DeviceRevoked` | Dieses Gerät hat keinen Zugang mehr zu deinem Tresor. Wenn du es weiter nutzen willst, füge es von einem anderen Gerät aus neu hinzu. | This device no longer has access to your vault. To keep using it, add it again from another device. | der Server kennt dieses Gerät nicht, oder es wurde widerrufen | mit dem aktuellen Kit-Link neu anmelden |
 | `Offline` | Dieses Gerät ist offline. | This device is offline. | der Server ist nicht erreichbar | den Server starten, die Adresse prüfen |
-| `Server` | Der Server hat einen Fehler gemeldet. | The server reported an error. | der Server hat mit einem Fehler geantwortet, den der Client nicht selbst behandelt, zum Beispiel `RateLimited` | mit `PASSREACH_DEBUG=1` ausführen, um den Code zu sehen |
+| `Server` | Der Server hat einen Fehler gemeldet. | The server reported an error. | der Server hat mit einem Fehler geantwortet, den der Client nicht selbst behandelt | mit `PASSREACH_DEBUG=1` ausführen, um den Code zu sehen |
 | `ServerUntrusted` | siehe [Vertrauenszustände des Servers](#vertrauenszustände-des-servers) | | Daten vom Server haben eine Prüfung nicht bestanden | nichts ändern; der Person Bescheid sagen, die den Server betreibt |
 | `ServerIdentityMismatch` | Der Server antwortet, aber er ist nicht deiner. | The server responds, but it is not yours. | der Schlüssel des Servers ist nicht der, den sich dein Konto gemerkt hat, oder eine Antwort trug keine gültige `PassReach-Server-Sig` (verändert, wiederholt oder vom Mock-Server) | siehe unten |
-| `PinUnavailable` | PIN-Entsperren ist gerade aus. Entsperre mit dem Master-Passwort. | PIN unlock is off for now. Unlock with your master password. | Entsperren per PIN gibt es in der Alpha nicht | das Master-Passwort verwenden |
+| `PinUnavailable` | PIN-Entsperren ist gerade aus. Entsperre mit dem Master-Passwort. | PIN unlock is off for now. Unlock with your master password. | Entsperren per PIN gibt es noch nicht | das Master-Passwort verwenden |
 | `PairingMismatch`, `PairingAlreadyAnswered` | Texte zum Pairing | pairing texts | ein Gerät hat die Sicherheitsnummer abgelehnt, oder ein anderes Gerät hat den Link zuerst beantwortet | neu beginnen mit `passreach pair start`; hast du den Link nicht selbst beantwortet, hat ihn jemand anders |
 | `InviteUsed` | (kein Text) | | Einladung schon benutzt | neue Einladung |
 | `AccountExists` | (kein Text) | | das Gerät hat schon ein Konto | anderes Datenverzeichnis |
@@ -163,31 +167,33 @@ geklappt. Versuche es noch einmal.“
 | `BadCredentials` | (kein Text) | | der Server hat Kit oder Passwort abgelehnt | Kit-Link und Passwort prüfen |
 | `InvalidInput: <argument> (<reason>)` | (kein Text) | | eine Eingabe war fehlerhaft, leer oder außerhalb des erlaubten Bereichs, zum Beispiel `kit (Malformed)` oder `length (OutOfRange)` | die Eingabe korrigieren |
 | `NotFound: <what>` | (kein Text) | | der Eintrag oder ein anderes Objekt existiert nicht | Name oder ID prüfen |
-| `Unsupported: <feature>` | (kein Text) | | die Funktion ist nicht in der Alpha (Codes, Import, …) | siehe [Roadmap](../../../ROADMAP.md) |
+| `Unsupported: <feature>` | (kein Text) | | die Funktion ist für ein echtes Konto noch nicht gebaut (zum Beispiel `conflicts`, Entsperren per PIN) | siehe [Roadmap](../../../ROADMAP.md) |
 | `Internal: <detail>` | (kein Text) | | ein unerwarteter interner Fehler; das Detail enthält keine Geheimnisse | mit dem Detail melden |
 
 ### Vertrauenszustände des Servers
 
 `passreach status` zeigt `Server trust:`; die Erweiterung zeigt „Server nicht
-vertrauenswürdig“ und ein rotes Banner.
+vertrauenswürdig“ und ein rotes Banner. Ein einzelnes `passreach status` prüft den
+Tresor nicht: Es kann `ok` zeigen, obwohl der Server abgelehnt wird. Es zählt der
+Fehler von `passreach ls` oder `passreach sync`; endet er mit `[ServerUntrusted]`,
+gilt die Zeile `SERVER UNTRUSTED`.
 
 | Zustand | Bedeutung | Was tun |
 |---|---|---|
 | `ok` | alles geprüft | nichts |
-| `server behind (re-uploading)` | dem Server fehlen Änderungen, die dieses Gerät schon hat, etwa nach dem Zurückspielen einer Sicherung; das Gerät sendet sie erneut | nichts |
-| `restoring` | das Gerät stellt den Zustand des Servers wieder her | warten |
-| `SERVER UNTRUSTED (<reason>)` | Daten vom Server haben eine Prüfung nicht bestanden, zum Beispiel eine gebrochene Signatur oder ein älterer Stand als einer, der schon geprüft wurde (`Rollback`). Das Gerät übernimmt nichts. Die Erweiterung erklärt: „Eine Antwort des Servers ist nicht echt unterschrieben. Jemand könnte sie verändert haben.“ oder „Der Server zeigt einen Stand deines Tresors, der nicht zu dem passt, was dieses Gerät schon sicher kennt. Das ist ein Warnzeichen: Jemand könnte den Server verändert haben.“ | nichts ändern; der Person Bescheid sagen, die den Server betreibt. Bei Testdaten: neu anfangen |
-| `SERVER IDENTITY MISMATCH` | „Der Server antwortet, aber er ist nicht deiner. Sein Fingerabdruck stimmt nicht mit dem überein, den du bei der Einrichtung bestätigt hast.“ | nichts ändern. Wurde das Datenverzeichnis des Servers gelöscht, hat der Server eine neue Identität; für Testdaten ein neues Konto anlegen |
-| `key grant rejected` | eine Schlüsselfreigabe aus einer Rotation hat ihre Prüfungen nicht bestanden (Rotation gibt es in der Alpha nicht) | — |
+| `server behind (re-uploading)`, `restoring` | geplant; die heutigen Clients zeigen sie nie. Nach dem Zurückspielen einer Sicherung scheitern `ls` und `sync` stattdessen mit `[ServerUntrusted]`. | siehe [Kapitel 12](12-live-phase.md#wenn-der-server-verloren-ist) |
+| `SERVER UNTRUSTED (<reason>)` | Daten vom Server haben eine Prüfung nicht bestanden, zum Beispiel eine gebrochene Signatur oder ein älterer Stand als einer, der schon geprüft wurde (`Rollback`). Das Gerät übernimmt nichts. Die Erweiterung erklärt: „Eine Antwort des Servers ist nicht echt unterschrieben. Jemand könnte sie verändert haben.“ oder „Der Server zeigt einen Stand deines Tresors, der nicht zu dem passt, was dieses Gerät schon sicher kennt. Das ist ein Warnzeichen: Jemand könnte den Server verändert haben.“ | wurde auf dem Server gerade eine Sicherung zurückgespielt: [Kapitel 12](12-live-phase.md#wenn-der-server-verloren-ist). Sonst nichts ändern und der Person Bescheid sagen, die den Server betreibt |
+| `SERVER IDENTITY MISMATCH` | „Der Server antwortet, aber er ist nicht deiner. Sein Fingerabdruck stimmt nicht mit dem überein, den du bei der Einrichtung bestätigt hast.“ | zuerst prüfen, ob `passreachd` läuft: Ist er angehalten und `tailscale serve` antwortet an seiner Stelle, erscheint diese Meldung auch ([Kapitel 7](07-sync-and-devices.md#offline)). Sonst nichts ändern. Wurde das Datenverzeichnis des Servers gelöscht, hat der Server eine neue Identität: eine Sicherung zurückspielen |
+| `key grant rejected` | geplant; die heutigen Clients zeigen ihn nicht | — |
 
 ## Verbindungsmeldungen im Katalog
 
 Der Katalog hat ausführliche Texte für Verbindungsprobleme (DNS,
 Zeitüberschreitungen, abgewiesene Verbindungen, VPN, Anmeldeseiten von
-WLANs, Probleme mit TLS-Zertifikaten). In der Alpha ist der Server lokal und
-spricht einfaches HTTP; ein nicht erreichbarer Server zeigt sich als
-`Offline` („Dieses Gerät ist offline.“). Die übrigen Texte gehören zum
-geplanten Aufbau mit TLS und Fernzugang:
+WLANs, Probleme mit TLS-Zertifikaten). Ein nicht erreichbarer Server zeigt sich
+meist als `Offline` („Dieses Gerät ist offline.“), und der Tresor bleibt
+benutzbar. `passreach doctor` und **Verbindung prüfen** in der Erweiterung
+nennen den Schritt, der scheitert:
 
 | Text (Überschrift) | Bedeutung |
 |---|---|
@@ -208,13 +214,13 @@ geplanten Aufbau mit TLS und Fernzugang:
 | PassReach braucht deine Erlaubnis, diesen Server zu erreichen. | die Anfrage des Browsers nach der Berechtigung wurde abgelehnt | erneut anmelden und den Zugriff erlauben |
 | Das passt nicht. | falsches Master-Passwort | erneut eingeben |
 | Das hat nicht geklappt. Versuche es noch einmal. | ein Fehler ohne eigenen Text, zum Beispiel ist der Server nicht erreichbar oder das Kit wurde abgelehnt | prüfen, dass der Server läuft und der Kit-Link vollständig ist |
-| Diese Einladung gilt nicht mehr. Eine Einladung gilt sieben Tage. Lass dir von der Person, die den Server betreibt, eine neue geben. | der Einladungslink wurde nicht angenommen. In der Alpha erscheint dieser Text auch bei einem beschädigten Link; Einladungen von `passreachd` laufen nicht ab. | den Link noch einmal vollständig kopieren; oder um einen neuen bitten |
+| Diese Einladung gilt nicht mehr. Eine Einladung gilt sieben Tage. Lass dir von der Person, die den Server betreibt, eine neue geben. | der Einladungslink wurde nicht angenommen. Dieser Text erscheint auch bei einem beschädigten Link. Einladungen von `passreachd --new-invite` laufen nicht ab, die von `passreach-admin invite create` können ablaufen (`--expires-days`). | den Link noch einmal vollständig kopieren; oder um einen neuen bitten |
 | Mit diesem Link kann PassReach nichts anfangen. Kopiere ihn noch einmal vollständig. | der Link ist fehlerhaft | erneut kopieren |
 | Das Master-Passwort braucht mindestens 8 Zeichen. | zu kurz | ein längeres wählen |
 | Die beiden Eingaben sind nicht gleich. | die beiden Eingaben unterscheiden sich | beide erneut eingeben |
 | Bestätige zuerst, dass du das Notfallkit aufbewahrt hast. | das Kästchen im Schritt „Notfallkit“ ist nicht angehakt | das Kit aufbewahren, das Kästchen anhaken |
-| Das kann diese Vorabversion noch nicht. | die Funktion ist nicht gebaut (Kit drucken oder speichern, PIN, Passkey, Import, einige Popup-Befehle) | siehe [Roadmap](../../../ROADMAP.md) |
-| Dieses Gerät ist noch nicht eingerichtet. | kein Konto (in der Alpha auch nach jedem Neustart des Browsers) | **Einrichten** → anmelden |
+| Das kann diese Vorabversion noch nicht. | die Funktion ist nicht gebaut (im letzten Schritt der Einrichtung: PIN, Passkey, Import; importieren kannst du unter **Einstellungen → Daten**) | siehe [Roadmap](../../../ROADMAP.md) |
+| Dieses Gerät ist noch nicht eingerichtet. | kein Konto in diesem Browser | **Einrichten** → anmelden |
 
 ## Erweiterung: Sperrbildschirm
 
@@ -234,10 +240,9 @@ geplanten Aufbau mit TLS und Fernzugang:
 | Keine Treffer für „`<query>`“. | die Suche hat nichts gefunden | Esc leert die Suche |
 | Wähle zuerst einen Eintrag aus. | Eingabetaste oder Alt+Taste ohne Auswahl | mit ↑/↓ einen Eintrag wählen |
 | Dieser Eintrag hat keinen Benutzernamen. / Dieser Eintrag hat kein Passwort. | dem Eintrag fehlt das Feld | den Eintrag bearbeiten |
-| Für diesen Eintrag gibt es keinen Code. | kein Code (in der Alpha keiner) | — |
+| Für diesen Eintrag gibt es keinen Code. | der Eintrag hat keinen Einmal-Code | einen hinzufügen: **Bearbeiten** → **Feld hinzufügen** → Einmal-Code |
 | Nicht ausgefüllt: Diese Seite passt nicht sicher zum Eintrag oder ist unverschlüsselt (http). | das Füllen brauchte eine Bestätigung | im Popup bestätigen, wenn du sicher bist |
-| Auf dieser Seite wurde kein Anmeldefeld gefunden. Nichts wurde ausgefüllt. | kein Feld für Benutzername oder Passwort im obersten Rahmen der Seite, oder der Browser sperrt die Seite | stattdessen kopieren und einfügen |
-| Kopiert. Diese Vorabversion leert die Zwischenablage noch nicht. | ein Wert wurde kopiert | die Zwischenablage danach selbst leeren |
-| Das hat nicht geklappt. Versuche es noch einmal. | auf der Seite „Zustand“: in der Alpha nicht verfügbar; bei „Verbindung prüfen“: der Server hat geantwortet, aber nicht als PassReach-Server; sonst: ein Fehler ohne eigenen Text | Adresse prüfen; `passreach doctor` ausführen |
+| Auf dieser Seite wurde kein Anmeldefeld gefunden. Nichts wurde ausgefüllt. | kein Feld für Benutzername oder Passwort in der Seite oder ihren Rahmen derselben Website, oder der Browser sperrt die Seite | stattdessen kopieren und einfügen |
+| Das hat nicht geklappt. Versuche es noch einmal. | bei „Verbindung prüfen“: der Server hat geantwortet, aber nicht als PassReach-Server; sonst: ein Fehler ohne eigenen Text | Adresse prüfen; `passreach doctor` ausführen |
 | Eine ausführliche Diagnose zeigt der Befehl „passreach doctor“ im Terminal. | Hinweis auf der Diagnoseseite | `passreach doctor` ausführen; auf dem Server `passreach-admin --data DIR doctor` |
-| `status-no-account` | ein fehlender Text in der Alpha (kein Konto) | anmelden |
+| noch kein Konto auf diesem Gerät | die Erweiterung ist nicht eingerichtet | auf der Einrichtungsseite anmelden |

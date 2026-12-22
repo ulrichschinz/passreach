@@ -4,34 +4,37 @@ PassReach is a password manager. We treat every report about its security as
 important, and we would rather hear about a suspicion that turns out to be
 harmless than miss a real problem.
 
-## Status: alpha, test data only
+## Status: alpha
 
-The current state is the alpha **0.1.0-alpha.1** of 2026-12-14
-([CHANGELOG.md](CHANGELOG.md)).
+The current state is the alpha **0.2.0-alpha.1**
+([CHANGELOG.md](CHANGELOG.md)). This section was checked against the code on
+2026-12-22.
 
 - No external audit has taken place.
-- The packages merged in the alpha sprint (the server `passreachd`, the
-  real client and sync, the CLI `passreach`, the extension on the real core,
-  basic fill) were merged **without critique rounds and without a security
-  review**. Their reviews are pending ([`docs/STATUS.md`](docs/STATUS.md),
-  "Alpha sprint").
-- The specification is a draft (suite 0) and not yet frozen (checkpoint G0
-  is open); formats may change without migration.
+- The packages merged since 2026-12-14 (the server `passreachd`, the real
+  client and sync, the CLI `passreach`, the extension on the real core,
+  filling, pairing, key rotation, recovery, passkeys, import and export) were
+  merged **without critique rounds and without a security review**. Their
+  reviews are pending ([`docs/STATUS.md`](docs/STATUS.md)).
+- The specification is a draft (suite 0) and not yet frozen (checkpoint G0 is
+  open). Database changes ship with tested migrations (ADR 0699).
+- Clients verify the signature of every server response, the account chain
+  from the pinned genesis and every signed vault commit, and fail closed. The
+  attack-server suite that is meant to test this against a malicious server
+  (T-01) does not exist yet, so treat the protection as **unproven**.
 - Several protections the design promises are **not active yet** (see
-  [Known alpha gaps](#known-alpha-gaps)). In particular the client does not
-  yet verify the server's response signatures, so protection against a
-  malicious server is **incomplete**: the account chain and the signed vault
-  commits are checked, but server authenticity and freshness are not (goals
-  Z2 and Z3 are only partly enforced, Z6 not). Do not rely on it.
+  [Known alpha gaps](#known-alpha-gaps)).
 
-**Do not store real passwords or use real accounts with it.** Use test data
-only.
+**We do not recommend PassReach for real passwords yet.** Anyone who decides to
+use it anyway should follow
+[Starting with real passwords](docs/handbook/en/12-live-phase.md) and keep a
+second, up-to-date password manager.
 
 ## Supported versions
 
 | Version | Supported with security fixes |
 |---|---|
-| 0.1.0-alpha.1 | no |
+| 0.2.0-alpha.1 | no |
 | any earlier commit | no |
 
 No version is supported yet. Fixes land on `main`; there are no release
@@ -116,35 +119,46 @@ German original [`docs/02-bedrohungsmodell.md`](docs/02-bedrohungsmodell.md)):
 
 ## Known alpha gaps
 
-From [`docs/STATUS.md`](docs/STATUS.md) ("Alpha sprint") and
-[`docs/START.md`](docs/START.md) (German). These are known, documented, and
-to be fixed before PassReach is fit for real data:
+Checked against the code on 2026-12-22. These are known, documented, and to be
+fixed before PassReach is recommended for real data:
 
-- Since the H round the client checks the `PassReach-Server-Sig` header on
-  every response and refuses unsigned or wrongly signed ones (fail closed).
-  The extension was only tested in Chromium, not Firefox.
-- Vault replicas are only partly persisted: the CLI keeps verified commit
-  pages locally, but the extension forgets the account on restart, unsynced
-  edits are lost, and unlocking needs the server.
-- `passreach unlock` keeps a session agent (unix only), so the server runs
-  with its default rate limits; `--no-rate-limits` is for tests only. CLI
-  writes still sign in per command.
-- In the extension, Argon2id runs in a fresh, discarded WASM instance per
-  derivation (ADR 0544, 0696); JavaScript copies of the password cannot be
-  wiped. Firefox (dedicated worker) is not yet verified.
-- The Account Secret Key is in the macOS keychain on macOS (entry bound to
-  the data-directory path); on other systems it is a file with mode 0600.
-  The server seed is wrapped only when `passreachd` runs with `--seed-key`.
-- Without `--seed-key` the server's identity seed is stored unencrypted in
-  its SQLite file (mode 0600).
-- Pairing and attachments (blobs) are not persisted by the server.
-- No TLS: the alpha server speaks plain HTTP and refuses to listen on
-  anything but a loopback address.
-- The master password is not NFKC-normalised.
-- The extension with the real client was not re-tested in Firefox.
-- Not done for the alpha: the full `just ci` on `main`, fuzzing and
-  coverage of the sprint code, the attack-server tests (T-01) and the soak
-  test (T-02).
+- **Restore of the server:** devices that know newer commits than the backup
+  refuse the restored server (`ServerUntrusted`) and cannot unlock while it is
+  reachable. Nothing is taken over and the local copy stays intact, but the
+  designed recovery (sending the missing commits again) is not built.
+- **Availability behind a proxy:** an unsigned error answer (for example 502 from
+  `tailscale serve` while `passreachd` is down) is treated as a wrong server
+  identity, and a locked client then does not unlock offline.
+- **Availability on new devices:** a device that joined by kit link, pairing or
+  recovery cannot unlock offline until its first explicit sync. No data is lost.
+- **Account Secret Key at rest:** in the macOS login keychain for the CLI on
+  macOS (entry bound to the data-directory path); a file with mode 0600 for the
+  CLI elsewhere; unencrypted in `storage.local` in the browser extension on
+  every system. Someone with a copy of the disk then only has to guess the
+  master password (Argon2id, 256 MiB).
+- **Server seed:** wrapped only when `passreachd` runs with `--seed-key` (both
+  install scripts do that); otherwise unencrypted in its SQLite file (mode
+  0600).
+- **No TLS in `passreachd`:** it speaks plain HTTP and refuses to listen on
+  anything but a loopback address. TLS comes from `tailscale serve` or another
+  front end. Clients refuse `http://` to anything but loopback.
+- **Master password:** not NFKC-normalised. JavaScript copies of it in the
+  extension cannot be wiped; Argon2id runs in a fresh, discarded WASM instance
+  per derivation (ADR 0544, 0696).
+- **Settings are kept in memory only:** a shorter lock or clipboard time returns
+  to its default after a browser restart or a restart of the extension's
+  background.
+- **CLI session agent** (`passreach unlock`, unix only): holds the unlocked keys
+  in memory for up to 15 idle minutes; programs running as the same user can
+  ask it.
+- **Conflicts** between devices are kept but cannot be shown or resolved.
+- A revoked device that was rotated out reports "wrong password" instead of
+  saying that it was revoked.
+- A server backup holds at most 64 MiB, attachments included.
+- **Not tested yet:** the attack-server tests (T-01), the soak test (T-02), and
+  fuzzing of the import parsers. The full `just ci`, with coverage and short
+  fuzzing of `pr-crypto`, `pr-format`, `pr-vault` and `pr-account`, passed on
+  x86_64 Linux and macOS on 2026-12-15.
 
 Decisions on the PIN unlock policy of the extension (goal Z8) are pending
 with the maintainer and are recorded in `docs/STATUS.md`, SCR-06 and

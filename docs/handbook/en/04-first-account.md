@@ -4,19 +4,18 @@ An account is created on one device with an **invitation link** from the
 server. You choose a **master password**, and PassReach creates an
 **Account Secret Key** and shows your **emergency kit**.
 
-> Use a test master password and test items only. See the
-> [alpha warning](index.md).
+> PassReach is an alpha. Read the [alpha warning](index.md) before you store
+> real passwords.
 
 ## Which device should create the account?
 
-**Use the CLI for the first account in the alpha.** The CLI shows the full
-**kit link** (`passreach:kit?…`), which every further device needs to sign
-in. The extension's setup can create an account too; its emergency-kit step
-prints the kit or saves it as a text file, both with the full kit link
-(see chapter 6).
-Since the extension forgets the account when the browser restarts, an account
-created in the extension can currently not be signed in to again. The CLI can
-pair a new device from an existing one (chapter 7); the extension cannot yet.
+You can use the CLI or the browser extension. Both show the full **kit link**
+(`passreach:kit?…`), which a further device needs to sign in, and both can show
+it again later. This chapter uses the CLI; creating the account in the
+extension is described in
+[chapter 6](06-extension.md#creating-an-account-in-the-extension). Further
+devices join with the kit link or by pairing from a device that is already
+signed in ([chapter 7](07-sync-and-devices.md#adding-a-second-device)).
 
 ## Step 1: get an invitation
 
@@ -59,12 +58,12 @@ Repeat master password:
    server's operator. Answer `y` only if it matches; anything else aborts
    (`aborted: fingerprint not confirmed`). `--yes` skips this question; use
    it only in scripts where you checked the fingerprint another way.
-   The design shows the fingerprint as four word groups; the alpha shows the
-   raw 52-character value.
+   The design shows the fingerprint as four word groups; this version shows
+   the raw 52-character value.
 2. **Choose a master password**, at least 8 characters, and type it twice.
    See [chapter 8](08-security-guide.md#a-good-master-password) for advice.
-   In the alpha, avoid characters outside ASCII (the password is not
-   normalised yet).
+   Use no umlauts, accents or other characters outside ASCII (the password
+   is not normalised yet, so another device may not accept it).
 3. The CLI creates your keys, registers the account and this device, and
    prints the **emergency kit**:
 
@@ -115,11 +114,13 @@ exists; the CLI says
   (`passreach pair start`, chapter 7).
 - **Nobody can recover it.** Not the server, not its operator, not the
   PassReach project. If you lose the kit and every device that knows the
-  account, the account is gone. The same holds for the master password.
+  account, the account is gone. A forgotten master password can only be
+  replaced with a [recovery code](08-security-guide.md#the-recovery-code) that
+  you created before.
 
-### The alpha needs the kit link, not only the key
+### You need the kit link, not only the key
 
-The real client of the alpha signs in only with the **full kit link**. The
+PassReach signs in only with the **full kit link**. The
 Account Secret Key alone is not enough, because the client also needs the
 server, the account ID and the genesis hash, which are part of the link:
 
@@ -148,8 +149,8 @@ that, together with your master password, opens everything:
   the test data.
 
 The extension's setup prints the kit or saves it as a text file
-(`passreach-emergency-kit.txt`); the CLI shows it in the terminal. An entry
-in the security log each time the kit is shown is planned.
+(`passreach-emergency-kit.txt`); the CLI shows it in the terminal or writes it
+to a file. The security log of that device notes each time the kit was shown.
 
 ## Step 3: check the account
 
@@ -180,17 +181,19 @@ The [CLI reference](05-cli.md) lists every command.
 
 ```
 <data-dir>/
-  client.sqlite3                     the local store: account metadata, the pinned head of the
-                                     account chain, and the device keys sealed under a key
-                                     that only an unlock can derive
-  slots/passreach-ask-<account id>   the Account Secret Key (mode 0600)
+  client.sqlite3                     the local store: account metadata, the account chain, the
+                                     encrypted vault with changes not sent yet, and the device
+                                     keys sealed under a key that only an unlock can derive
+  slots/passreach-ask-<account id>   Linux: the Account Secret Key (mode 0600)
 ```
 
-**Alpha deviation:** the Account Secret Key is a plain file in `slots/`
-(directory mode 0700, file mode 0600), not in the macOS keychain or a Linux
-secret service. Anyone who can read your user's files can read it. The
-vault items themselves are not stored on the device in the alpha; they are
-fetched from the server at every unlock.
+On macOS the Account Secret Key is in the login keychain (service
+`passreach-cli`) instead of `slots/`. The entry belongs to the path of the data
+directory: if you move the directory, sign in again with the kit link.
+
+**Deviation from the design:** on Linux the Account Secret Key is a plain file
+(directory mode 0700, file mode 0600), not in a secret service. Anyone who can
+read your user's files can read it. Encrypt the disk of the computer.
 
 ## Next steps
 

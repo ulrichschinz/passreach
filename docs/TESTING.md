@@ -7,10 +7,12 @@ into Chrome, and use it every day while collecting bugs. It is written so that
 a person or a coding agent can follow it top to bottom. The long version of
 every step is in the [handbook](handbook/en/index.md).
 
-> **Alpha.** The code has passed the full `just ci`, but the security critique
+> **Alpha.** The full `just ci` passed on 2026-12-15, but the security critique
 > rounds, the attack-server tests (T-01) and the soak run (T-02) are still
 > open. Keep your current password manager as the primary one and keep its
 > exports. Put into PassReach only what you can afford to re-enter.
+> Starting with your real passwords is a separate step with its own guide:
+> [handbook chapter 12](handbook/en/12-live-phase.md).
 
 ## 0. What you need
 
@@ -65,7 +67,16 @@ It listens on `http://127.0.0.1:8787` and prints an invite link
 
 ### 3b. Home server behind Tailscale (for every device in your tailnet)
 
-On the server machine (Linux with systemd):
+The quickest way on a Linux server is the Docker installer, which sets up the
+server, its own Tailscale node, both keys and daily backups:
+
+```sh
+sudo deploy/docker/install.sh --check   # only checks the machine
+sudo deploy/docker/install.sh
+```
+
+It is described in [handbook chapter 12](handbook/en/12-live-phase.md#2-install-the-server).
+By hand, on the server machine (Linux with systemd):
 
 ```sh
 openssl rand -out ~/passreach/seed.key 32 && chmod 600 ~/passreach/seed.key
@@ -82,6 +93,9 @@ tailscale serve status
   [handbook chapter 3](handbook/en/03-server.md), `deploy/systemd/`,
   `deploy/tailscale/README.md`. Quick check: `passreach-admin --data
   ~/passreach/server doctor --seed-key ~/passreach/seed.key`.
+- Restoring an older backup locks out every device that has seen newer changes
+  (known gap): see
+  [handbook chapter 12](handbook/en/12-live-phase.md#if-the-server-is-lost).
 - Make a first backup before you put data in:
 
   ```sh
@@ -95,9 +109,10 @@ tailscale serve status
 passreach --data-dir ~/passreach/cli init 'passreach:invite?u=...'
 ```
 
-- Compare the fingerprint, choose a master password.
+- Compare the fingerprint, choose a master password. Use only plain letters,
+  digits and ASCII symbols in it (it is not normalised yet).
 - Keep the **Emergency Kit** it prints, above all the **kit link**
-  (`passreach:kit?...`): every further device and the extension need it.
+  (`passreach:kit?...`): it signs in further devices and the extension.
   `passreach --data-dir ~/passreach/cli kit --out kit.txt` prints it again.
 - Daily use: `passreach --data-dir ~/passreach/cli unlock` starts a session
   (15 minutes idle), then `ls`, `get NAME --show`, `copy NAME`, `add`,
@@ -105,7 +120,8 @@ passreach --data-dir ~/passreach/cli init 'passreach:invite?u=...'
   `passreach doctor` checks the connection.
 - Import a Bitwarden export (JSON, plain or password-protected):
   `passreach --data-dir ~/passreach/cli import --bitwarden export.json`.
-  Import once only: a second import creates duplicates (known gap).
+  A second import of the same file adds nothing: items that are already there
+  with the same content are skipped and counted.
 
 ## 5. Build the extension and add it to Chrome
 
@@ -115,7 +131,7 @@ PR_DEV_HOSTS=1 just ext-build-alpha   # server on http://127.0.0.1 (3a)
 ```
 
 This builds the real core into the extension "PassReach (alpha)" in
-`target/extension-chromium`. `PR_DEV_HOSTS=1` only allows plain
+`target/extension-chromium`. `PR_DEV_HOSTS=1` is for a server on
 `http://127.0.0.1`; for the Tailscale address build without it.
 
 Add it to Chrome:
@@ -138,8 +154,7 @@ Sign in:
    `http://127.0.0.1:8787`), the **kit link** and the master password.
    Chrome asks once for access to that host: allow it.
 3. Open the popup with **⌘⇧L** (macOS) or **Ctrl+Shift+L**; Alt+Shift+L
-   fills the best match. On a login page the field mark in the input opens
-   the popup too.
+   (macOS: Control+Shift+L) fills the first match.
 
 Firefox: `just ext-build-alpha`, then `about:debugging#/runtime/this-firefox`
 → **Load Temporary Add-on** → `apps/extension/dist/manifest.json` (removed on
@@ -149,10 +164,13 @@ browser restart; less tested).
 
 - CLI: `passreach --data-dir ~/passreach/cli login` asks for the kit link and
   the master password.
-- Or pair without the kit: `passreach … pair start` on a device that is
-  signed in shows a pairing link, `passreach … pair join` on the new device
-  takes it; `passreach … devices` lists and revokes devices. See
+- Or pair without the kit: `passreach … pair start` (extension: **Devices** →
+  **Add a device**) on a device that is signed in shows a pairing link,
+  `passreach … pair join` (extension: **Join with a pairing code**) on the new
+  device takes it; `passreach … devices` lists and revokes devices. See
   [handbook chapter 7](handbook/en/07-sync-and-devices.md).
+- Then run `passreach … sync` once on the new device (extension: **Sync now**).
+  Without it the device does not unlock while the server is off (known gap).
 
 ## 7. What to try, and how to report
 
@@ -162,7 +180,9 @@ Use it for real logins for a while (keeping your old manager), and watch for:
 - the save/update offer after you log in or change a password;
 - sync between CLI and extension, offline edits (stop the server, edit, start
   it again, `passreach sync`);
-- browser restart, lock and unlock, idle lock;
+- browser restart, lock and unlock, idle lock (a changed lock time is lost at a
+  browser restart; known gap);
+- pairing with the extension (not covered by a browser test yet);
 - import result (anything missing or wrong after the Bitwarden import);
 - error messages you did not understand.
 

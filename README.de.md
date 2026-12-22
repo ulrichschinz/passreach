@@ -31,18 +31,20 @@ Server erkennen, der Daten ändert, vertauscht, einschleust, löscht oder
 zurückrollt oder Schlüssel und Geräte unterschiebt. Langlebige Geheimnisse
 sollen hybrid post-quantensicher geschützt sein (ML-KEM-1024 und ML-DSA-87,
 jeweils kombiniert mit P-384), damit mitgeschnittene Daten auch gegenüber
-einem künftigen Quantencomputer verschlossen bleiben; die Alpha hat noch kein
-TLS. Du benutzt PassReach über eine Browser-Erweiterung für
+einem künftigen Quantencomputer verschlossen bleiben. Du benutzt PassReach über eine Browser-Erweiterung für
 Chromium und Firefox und über einen Kommandozeilen-Client.
 
 > [!WARNING]
-> **PassReach ist eine Alpha (0.1.0-alpha.1, 2026-12-14). Benutze nur
-> Testdaten.** Es gibt kein externes Audit, und der im Alpha-Sprint
-> zusammengeführte Code hatte keine Sicherheitsprüfung, keine Kritikrunden,
-> kein Fuzzing und keinen vollständigen CI-Lauf. Mehrere der unten
-> beschriebenen Schutzmaßnahmen sind entworfen und spezifiziert, in der Alpha
-> aber noch nicht aktiv (siehe [Bekannte Lücken der Alpha](#bekannte-lücken-der-alpha)).
-> Speichere keine echten Passwörter und keine echten Konten darin.
+> **PassReach ist eine Alpha (0.2.0-alpha.1). Probiere es mit Testdaten aus.**
+> Es gab kein externes Audit, und der größte Teil des Codes hatte noch keine
+> Kritikrunden und keine Sicherheitsprüfung. Einige Lücken können dich den
+> Zugang oder Daten kosten, zum Beispiel nach dem Zurückspielen einer
+> Server-Sicherung (siehe
+> [Bekannte Lücken der Alpha](#bekannte-lücken-der-alpha)). Für echte
+> Passwörter empfehlen wir PassReach noch nicht. Entscheidest du dich trotzdem
+> dafür, geh nach
+> [Mit echten Passwörtern starten](docs/handbook/de/12-live-phase.md) vor und
+> pflege deinen bisherigen Passwort-Manager daneben weiter.
 
 ## Inhalt
 
@@ -78,17 +80,21 @@ Chromium und Firefox und über einen Kommandozeilen-Client.
   bösartiger oder übernommener Server kann deine Daten nicht unbemerkt
   ändern, umordnen, einschleusen, löschen oder zurückrollen, keine Geräte
   hinzufügen und keine Schlüssel unterschieben (Ziele Z1–Z4 im
-  [Bedrohungsmodell](docs/02-bedrohungsmodell.md)). *In der Alpha prüft der
-  Client die Antwortsignaturen des Servers noch nicht*; siehe
-  [Bekannte Lücken der Alpha](#bekannte-lücken-der-alpha).
+  [Bedrohungsmodell](docs/02-bedrohungsmodell.md)). Die Clients prüfen die
+  Signatur jeder Serverantwort. Die Angriffstests, die das von außen belegen
+  sollen (T-01), gibt es noch nicht.
 - **Browser-Erweiterung für Chromium und Firefox** (Manifest V3): Popup mit
   Treffern für die aktuelle Seite, eine vollständige Tresorseite, Ausfüllen
-  mit Enter und berechnete Siegel, an denen du Seiten auf einen Blick
+  von Logins und Einmal-Codes, das Angebot, neue Logins zu speichern, Passkeys
+  auf Websites und berechnete Siegel, an denen du Seiten auf einen Blick
   wiedererkennst.
-- **Kommandozeilen-Client** `passreach`: Konto anlegen, weitere Geräte mit dem
-  Notfallkit anmelden, Einträge anlegen, auflisten, suchen, anzeigen,
-  bearbeiten, kopieren, löschen und Passwörter erzeugen, dazu eine
-  interaktive Shell.
+- **Funktioniert offline.** Die Geräte halten eine verschlüsselte Kopie des
+  Tresors: Entsperren, Lesen und Ändern gehen ohne Server; Änderungen werden
+  später gesendet. Ein neu hinzugefügtes Gerät muss vorher einmal
+  synchronisieren.
+- **Kommandozeilen-Client** `passreach`: Konto anlegen, Geräte hinzufügen und
+  widerrufen, alle Eintragsarten, Suche, Einmal-Codes, Anhänge, Import und
+  Export, Schlüsselrotation, dazu eine Sitzung und eine interaktive Shell.
 
 ## Bildschirmfotos
 
@@ -106,9 +112,10 @@ Das Thema folgt deiner Systemeinstellung (dunkel „Nacht“, hell „Papier“)
 ## Schnellstart (etwa 5 Minuten)
 
 Alles läuft auf einem Rechner, auf `127.0.0.1` über einfaches HTTP, mit
-Wegwerfdaten. Der Ablauf folgt [docs/START.md](docs/START.md), das für diese
-Version geprüft wurde. Die ausführliche Fassung steht im
-[Handbuch](docs/handbook/de/index.md).
+Wegwerfdaten. Der Ablauf folgt [docs/START.md](docs/START.md). Die ausführliche
+Fassung steht im [Handbuch](docs/handbook/de/index.md). Einen Server für den
+Alltag richtest du nach
+[Kapitel 12 des Handbuchs](docs/handbook/de/12-live-phase.md) ein.
 
 **Du brauchst:** `git`, [`rustup`](https://rustup.rs) (die Rust-Version ist in
 `rust-toolchain.toml` festgelegt) und für die Erweiterung zusätzlich
@@ -141,12 +148,13 @@ ihn.
 - Er lauscht nur auf `127.0.0.1`; `--port N` ändert den Port.
 - Er läuft mit seinen Standard-Ratenlimits. Verwende `--no-rate-limits` nicht
   (nur für Tests): `passreach unlock` (Schritt 3) hält eine Sitzung, sodass
-  Lesebefehle sich nicht neu anmelden.
+  Befehle sich nicht neu anmelden.
 - `--seed-key DATEI` hält den Signatur-Seed des Servers mit einem Schlüssel aus
   einer Datei oder systemd-Credential verpackt statt im Klartext in seiner
   SQLite-Datei. `passreachd backup-key`, `backup` und `restore` erstellen und
   spielen verschlüsselte Sicherungen zurück; ein Restore setzt den Server auf
-  den Stand der Sicherung zurück. Siehe das
+  den Stand der Sicherung zurück, und Geräte mit neueren Änderungen lehnen ihn
+  dann ab. Siehe das
   [Server-Handbuch](docs/handbook/de/03-server.md).
 - Verwende `--test-control` niemals mit echten Daten.
 
@@ -162,7 +170,8 @@ $P --data-dir ./pr-test/cli-1 init 'passreach:invite?u=...'   # Link aus Schritt
 Vergleiche den Fingerprint, vergib ein Master-Passwort (nur Testdaten) und
 bewahre das ausgegebene **Notfallkit** auf. Sein **Kit-Link**
 (`passreach:kit?...`) enthält Server, Konto und Account Secret Key; du
-brauchst ihn für jedes weitere Gerät und für die Erweiterung.
+brauchst ihn, um dich auf einem weiteren Gerät oder in der Erweiterung
+anzumelden.
 
 ```sh
 $P --data-dir ./pr-test/cli-1 add "Beispiel" --url https://example.test --username alice
@@ -173,12 +182,12 @@ $P --data-dir ./pr-test/cli-1 shell    # bleibt zwischen Befehlen entsperrt; `qu
 
 Ohne Sitzung fragt jeder Befehl das Master-Passwort ab.
 `$P --data-dir ./pr-test/cli-1 unlock` startet einen Hintergrund-Agenten (nur
-Unix, 15 Minuten Leerlauf), sodass Lesebefehle wie `ls` und `get` keine neue
-Anmeldung brauchen; `lock` beendet ihn. Schreibbefehle (`add`, `edit`, `rm`,
-`import`) melden sich weiter je Befehl an.
+Unix, 15 Minuten Leerlauf), sodass Lesen und einfache Änderungen kein Passwort
+und keine neue Anmeldung brauchen; `lock` beendet ihn. Befehle, die etwas Neues
+abfragen oder mit Dateien arbeiten (zum Beispiel `import`), fragen weiter nach
+dem Master-Passwort.
 `$P --data-dir ./pr-test/cli-1 import --bitwarden export.json` importiert einen
-Bitwarden-JSON-Export (unverschlüsselt oder passwortgeschützt; Karten und
-Identitäten werden Notizen). Unter macOS liegt der Account Secret Key im
+Bitwarden-JSON-Export (unverschlüsselt oder passwortgeschützt). Unter macOS liegt der Account Secret Key im
 Schlüsselbund; der Eintrag hängt am Pfad des Datenverzeichnisses, nach Verschieben
 oder Wiederherstellen des Verzeichnisses braucht es wieder den Kit-Link. Der
 Client prüft die Antwortsignatur des Servers (`PassReach-Server-Sig`) bei jeder
@@ -195,7 +204,7 @@ PR_DEV_HOSTS=1 just ext-build-alpha
 
 Das baut den echten WASM-Kern und die Erweiterung „PassReach (alpha)“.
 `PR_DEV_HOSTS=1` erlaubt den Zugriff auf `http://127.0.0.1` ohne
-Berechtigungsdialog; getestet wurde nur diese Variante. (`just ext-build` ohne
+Berechtigungsdialog; für einen Server mit `https://`-Adresse baust du ohne sie. (`just ext-build` ohne
 `-alpha` baut stattdessen die Demo mit dem Fake-Client.)
 
 - **Chromium/Chrome:** `chrome://extensions` öffnen, Entwicklermodus
@@ -203,7 +212,7 @@ Berechtigungsdialog; getestet wurde nur diese Variante. (`just ext-build` ohne
   `target/extension-chromium` angeben.
 - **Firefox:** `about:debugging#/runtime/this-firefox` öffnen, „Temporäres
   Add-on laden“ wählen und `apps/extension/dist/manifest.json` angeben.
-  (Firefox wurde mit dem echten Client in der Alpha nicht erneut geprüft.)
+  Firefox entfernt es bei jedem Neustart.
 
 ### 5. In der Erweiterung anmelden
 
@@ -220,51 +229,59 @@ Wenn du fertig bist, beende `passreachd` mit Strg-C und lösche `./pr-test`.
 
 ## Funktionsstand
 
-Was in 0.1.0-alpha.1 funktioniert und was geplant ist. Die vollständige Liste
+Was in 0.2.0-alpha.1 funktioniert und was geplant ist. Die vollständige Liste
 mit Paritätsmatrix und den Arbeitspaketen des Plans steht in
 [ROADMAP.md](ROADMAP.md) (englisch).
 
-| Bereich | Funktioniert jetzt (Alpha, nur Testdaten) | Geplant |
+| Bereich | Funktioniert jetzt (Alpha) | Geplant |
 |---|---|---|
-| Server | `passreachd` mit SQLite-Speicher, Einladungslinks, Antwortsignaturen aus ML-DSA-87 + ECDSA P-384, Prüfung der Client-Signaturen, Ratenlimits | TLS, verschlüsselter Serverschlüssel, gespeichertes Pairing und Anhänge, `passreach-admin`, Installationspaket und Sicherung ([geplant](ROADMAP.md)) |
-| Konto | Konto mit Notfallkit anlegen; weitere Geräte mit Kit-Link und Master-Passwort anmelden | Geräte-Pairing, Entsperren mit PIN und Passkey, Schlüsselrotation, Wiederherstellung ([geplant](ROADMAP.md)) |
-| Tresor | Logins mit Name, URLs, Benutzername, Passwort, Notizen, Tags, Favoriten; Papierkorb; Synchronisation zwischen Geräten | Lokale verschlüsselte Replik und Offline-Nutzung, TOTP-Codes, Anhänge, geteilte Tresore ([geplant](ROADMAP.md)) |
-| CLI | `init`, `login`, `status`, `sync`, `ls`, `search`, `get`, `copy`, `add`, `edit`, `rm`, `generate`, `shell`, `unlock`, `lock`, `import --bitwarden`; Ausgabe englisch, Fehlermeldungen deutsch oder englisch | Export ([geplant](ROADMAP.md)) |
-| Erweiterung | Anmelden, Popup mit Treffern der Seite, Tresorseite, Ausfüllen mit Enter auf der obersten Seite, helles und dunkles Thema, Deutsch und Englisch; geprüft in Chromium | Neue Logins speichern, Ausfüllen in iframes und Shadow DOM, erneuter Firefox-Test, Entsperren ohne Server ([geplant](ROADMAP.md)) |
-| Prüfungen im Client | Kontokette ab dem festgehaltenen Genesis, signierte Tresor-Commits beim Synchronisieren, `server_id` | Antwortsignaturen des Servers prüfen ([geplant](ROADMAP.md)) |
+| Server | `passreachd` mit SQLite-Speicher, Einladungslinks, Antwortsignaturen aus ML-DSA-87 + ECDSA P-384, Prüfung der Client-Signaturen, Ratenlimits, Anhängen, Live-Ereignissen, Seed-Schlüssel, verschlüsselter Sicherung und Zurückspielen; `passreach-admin` mit `doctor`; Installationsskripte für Docker mit Tailscale und für systemd | Eigenes TLS, zwei Knoten, Überwachung, Sicherungen über 64 MiB ([geplant](ROADMAP.md)) |
+| Konto | Konto mit Notfallkit anlegen; Geräte per Pairing oder Kit-Link hinzufügen; Geräte widerrufen, Schlüsselrotation, Wiederherstellungs-Code, Master-Passwort ändern, Sicherheitsprotokoll | Entsperren mit PIN und Passkey, Umzug auf eine andere Serveradresse ([geplant](ROADMAP.md)) |
+| Tresor | Elf Eintragsarten, eigene Felder, Tags, Favoriten, Archiv, Papierkorb, Einmal-Codes, Anhänge, Verlauf, Bericht über schwache Passwörter; verschlüsselte lokale Kopie, offline lesen und ändern, Live-Synchronisation | Konflikte anzeigen und auflösen, geteilte Tresore ([geplant](ROADMAP.md)) |
+| CLI | All das, dazu Import (Bitwarden, CSV, KeePass-XML), Export (verschlüsselt, Bitwarden), `run --env`, `ssh-add`, `type`, `--json`, Sitzung mit `unlock` | Dauerhafte Einstellungen ([geplant](ROADMAP.md)) |
+| Erweiterung | Konto anlegen oder anmelden, Popup mit Treffern der Seite, Logins und Einmal-Codes ausfüllen (auch in iframes derselben Herkunft und im Shadow DOM), neue Logins speichern, Passkeys auf Websites, Tresor bearbeiten, Generator, Import und verschlüsselter Export, Deutsch und Englisch; getestet in Chromium und Firefox | Karten und Identitäten ausfüllen, dauerhafte Einstellungen, Pakete für die Stores ([geplant](ROADMAP.md)) |
+| Prüfungen im Client | Signatur jeder Serverantwort, Kontokette ab dem festgehaltenen Genesis, signierte Tresor-Commits, `server_id` | Änderungen an einen zurückgespielten Server erneut senden; Angriffstests T-01 ([geplant](ROADMAP.md)) |
 | Android-App | – | Welle B, nach Prüfpunkt G1 ([geplant](ROADMAP.md)) |
-| Release | – | Externes Audit, signierte reproduzierbare Releases, 1.0 (Prüfpunkt G5) ([geplant](ROADMAP.md)) |
+| Release | – | Externes Audit, signierte Releases, 1.0 (Prüfpunkt G5) ([geplant](ROADMAP.md)) |
 
 ## Bekannte Lücken der Alpha
 
-Aus [docs/STATUS.md](docs/STATUS.md), Abschnitt „Alpha sprint“ (englisch).
-Diese Punkte müssen behoben sein, bevor PassReach echte Daten aufnehmen kann:
+Am 22.12.2026 am Code geprüft; das Arbeitsprotokoll ist
+[docs/STATUS.md](docs/STATUS.md) (englisch).
 
-- Die Tresor-Repliken werden nur teilweise gespeichert: Die CLI hält geprüfte
-  Commit-Seiten lokal, aber Entsperren braucht den Server, die Erweiterung
-  vergisst das Konto nach einem Browser-Neustart oder Neuladen, und nicht
-  synchronisierte Änderungen gehen verloren (die CLI synchronisiert nach `add`,
-  `edit`, `rm` und `import` automatisch).
-- CLI-Schreibbefehle melden sich weiter je Befehl an; der `unlock`-Agent läuft
-  nur unter Unix.
-- Die Erweiterung führt Argon2id je Ableitung in einer eigenen, danach
-  verworfenen WASM-Instanz aus (ADR 0544); in Firefox noch nicht geprüft.
+- **Nach dem Zurückspielen einer Server-Sicherung lehnen Geräte, die neuere
+  Änderungen kennen, den Server ab** und lassen sich nicht entsperren, solange
+  er erreichbar ist. Der Ausweg steht in
+  [Kapitel 12 des Handbuchs](docs/handbook/de/12-live-phase.md#wenn-der-server-verloren-ist).
+- Ist `passreachd` angehalten, während `tailscale serve` noch für ihn antwortet,
+  verweigern die Geräte das Entsperren, statt offline zu arbeiten.
+- Ein Gerät, das mit dem Kit-Link, per Pairing oder durch Wiederherstellung
+  dazukam, lässt sich erst offline entsperren, wenn es einmal synchronisiert hat
+  (`passreach sync`, Erweiterung: **Jetzt synchronisieren**).
+- Eine Sicherung des Servers fasst höchstens 64 MiB, Anhänge eingeschlossen.
+- Konflikte zwischen Geräten bleiben erhalten, lassen sich aber noch nicht
+  anzeigen oder auflösen.
+- Einstellungen (Sperrzeit, Zeit für die Zwischenablage, Liste „nie speichern“)
+  liegen nur im Arbeitsspeicher und fallen nach einem Neustart des Browsers auf
+  die Vorgaben zurück.
+- Das Master-Passwort wird noch nicht NFKC-normalisiert; nimm nur einfache
+  Buchstaben, Ziffern und ASCII-Zeichen, keine Umlaute.
 - Außerhalb von macOS legt die CLI den Account Secret Key als Datei mit Rechten
-  0600 in `<data-dir>/slots/` ab.
+  0600 in `<data-dir>/slots/` ab; die Erweiterung speichert ihn unverschlüsselt
+  im Browserprofil. Eine gestohlene Festplatte schützt dann nur noch das
+  Master-Passwort.
 - Ohne `--seed-key` liegt der Signatur-Seed des Servers unverschlüsselt in
-  seiner SQLite-Datei, nur durch Dateirechte (0600) geschützt.
-- Pairing-Daten und Anhänge (Blobs) werden auf dem Server nicht gespeichert.
-- Nur HTTP auf localhost, kein TLS.
-- Das Master-Passwort wird noch nicht NFKC-normalisiert; meide
-  Nicht-ASCII-Passwörter.
-- Ausfüllen mit dem echten Client: Als Treffer zählt nur eine `https`-Seite
-  auf dem Standardport, deren Host genau dem Host des Eintrags entspricht;
-  alles andere verlangt eine Bestätigung.
-- Firefox wurde mit dem echten Client nicht erneut geprüft.
-- Zurückgestellt: ein vollständiger `just ci`-Lauf auf main, Kritik und
-  Sicherheitskritik jedes im Sprint zusammengeführten Pakets, die
-  Phasenkritik G0, die Angriffs-Server-Suite T-01, Dauerläufe, Fuzzing und
-  die Inbetriebnahme auf x86_64.
+  seiner SQLite-Datei. Beide Installationsskripte setzen einen Seed-Schlüssel.
+- `passreachd` hat kein eigenes TLS und lauscht nur auf Loopback; setze
+  `tailscale serve` davor.
+- JavaScript-Kopien des Master-Passworts in der Erweiterung lassen sich nicht
+  löschen.
+- Der `unlock`-Agent der CLI läuft nur unter Unix.
+- Noch offen: Kritik und Sicherheitskritik der seit dem 14.12.2026
+  zusammengeführten Pakete, die Phasenkritik G0 (die Spezifikation ist nicht
+  eingefroren), die Angriffs-Server-Suite T-01, der Dauertest T-02 und ein
+  externes Audit. Der volle `just ci` mit Coverage und kurzem Fuzzing lief am
+  15.12.2026 unter x86_64-Linux und macOS durch.
 
 ## Architektur
 
@@ -300,7 +317,7 @@ und [docs/architecture/components.md](docs/architecture/components.md)
 
 | Für | Wo |
 |---|---|
-| Nutzerinnen und Nutzer | [Handbuch (Deutsch)](docs/handbook/de/index.md) · [Handbook (English)](docs/handbook/en/index.md) · [Alpha-Schnellstart](docs/START.md) |
+| Nutzerinnen und Nutzer | [Handbuch (Deutsch)](docs/handbook/de/index.md) · [Handbook (English)](docs/handbook/en/index.md) · [Mit echten Passwörtern starten](docs/handbook/de/12-live-phase.md) · [Alpha-Schnellstart](docs/START.md) |
 | Mitwirkende (englisch) | [Architekturüberblick](docs/architecture/overview.md) · [Komponenten](docs/architecture/components.md) · [Protokoll](docs/architecture/protocol.md) · [Sicherheitsmodell](docs/architecture/security-model.md) · [Bauen und Testen](docs/architecture/building-and-testing.md) |
 | Spezifikation (englisch) | [spec/](spec/): Protokoll, API, CDDL, Fehlercodes, Bedrohungsmodell, Testvektoren |
 | Projekt | [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md) · [Statusprotokoll](docs/STATUS.md) · [Governance](GOVERNANCE.md) (englisch) |
@@ -335,7 +352,7 @@ Verbesserungen der Dokumentation helfen gerade am meisten.
 
 Melde Sicherheitslücken bitte vertraulich, wie in [SECURITY.md](SECURITY.md)
 beschrieben, niemals in einem öffentlichen Issue. Es gibt noch keine
-unterstützten Versionen: Die Alpha ist nicht für echte Daten gedacht.
+unterstützten Versionen.
 
 ## Lizenz
 

@@ -4,7 +4,8 @@ The extension "PassReach (alpha)" shows your vault in the browser and fills
 logins into web pages. It runs the same client core as the CLI, compiled to
 WebAssembly, in the extension's background.
 
-> Use test data only. See the [alpha warning](index.md). Build and load the
+> PassReach is an alpha. Read the [alpha warning](index.md) before you store
+> real passwords. Build and load the
 > extension as described in [chapter 2](02-installation.md#build-the-browser-extension).
 > What is described here was checked in Chromium and, with the real client,
 > in Firefox too: sign in, the account kept (locked) across a browser restart,
@@ -13,14 +14,20 @@ WebAssembly, in the extension's background.
 
 ## Important alpha behaviour
 
-- **The extension keeps the account only in memory.** After a browser
-  restart, a reload of the extension, or a crash of its background, it has
-  no account any more and you must sign in again with the kit link.
-- **Unsynced changes are stored in the browser.** Items you create or edit
-  are written (signed and encrypted) to the extension's browser database
-  before they count as saved, and are sent at the next sync after an unlock
-  (see [saving changes](#saving-changes); ADR 0680). The extension shares
-  this code with the CLI; a browser test for it is still open.
+- **The account stays in the browser.** After a browser restart, a reload of
+  the extension or a crash of its background the vault is locked; your
+  master password unlocks it. You need the kit link again only after you
+  remove the extension or delete the browser profile.
+- **The vault is stored in the browser, encrypted.** You can unlock, read and
+  edit without the server. Changes are written (signed and encrypted) to the
+  extension's browser database before they count as saved (ADR 0680).
+- **Your Account Secret Key is stored in the browser profile without extra
+  protection.** Whoever can read the profile then needs only your master
+  password. Encrypt the disk of your computer
+  ([chapter 8](08-security-guide.md#if-a-device-is-lost)).
+- **Settings do not last.** Lock time, clipboard time and the list of sites
+  that are never saved return to their defaults when the browser restarts or
+  the extension's background ends ([settings](#settings)).
 - **It syncs only while unlocked.** While the vault is open it sends and
   fetches changes by itself; while locked, both wait for the next unlock.
 
@@ -29,8 +36,8 @@ WebAssembly, in the extension's background.
 After you load the extension, its setup page opens in a new tab. (Open it
 again any time: popup → **Set up**, or the extension's `setup.html`.)
 
-The recommended way in the alpha is to create the account with the CLI
-([chapter 4](04-first-account.md)) and sign in to it here:
+If you already have an account, for example from the CLI
+([chapter 4](04-first-account.md)), sign in to it here:
 
 1. On the setup page, choose **I already have an account**.
 2. Fill in the form "Sign in to your account":
@@ -42,15 +49,24 @@ The recommended way in the alpha is to create the account with the CLI
      the same for the servers of an invitation link when you connect.
    - **Account Secret Key or kit link**: paste the full **kit link**
      (`passreach:kit?…`) from your emergency kit. The bare Account Secret Key
-     is not enough in the alpha.
+     is not enough.
    - **Master password**.
 3. Click **Sign in**. If your build was made without `PR_DEV_HOSTS=1`, the
    browser asks whether PassReach may access the server; allow it.
 4. The page shows "Signed in. Your vault is unlocked." and "Done. Your vault
    is ready." with the button **Open vault**.
+5. In the vault, press **Sync now** once (the arrows in the status line at the
+   bottom). Before that, this device may not unlock without the server
+   ([chapter 7](07-sync-and-devices.md#offline)).
 
 Sign-in errors and their fixes are in
 [chapter 9](09-troubleshooting.md#extension-sign-in-and-setup).
+
+### Joining with a pairing code
+
+Instead of the kit link you can choose **Join with a pairing code** on the
+setup page and paste the link that a signed-in device shows
+([chapter 7](07-sync-and-devices.md#pairing-with-the-extension)).
 
 ### Creating an account in the extension
 
@@ -83,7 +99,8 @@ The last step asks how PassReach should offer to save new logins: **Only
 after a fill by PassReach** (strict) or **Yes: notice logins on all sites**
 (comfort, which asks the browser for access to all sites). You can change it
 later under **Settings** > **Offer to save new logins**. The PIN, passkey and
-import buttons of the last step are not built yet.
+import buttons of the last step answer "This pre-release build cannot do that
+yet."; import works later under **Settings** > **Data**.
 
 ## The toolbar button
 
@@ -112,13 +129,13 @@ vault is locked.", the **Master password** field and **Unlock**.
   the vault locked on its own (idle timeout, the operating system locked
   the screen, or a restart).
 
-Unlocking fetches the vault from the server, so the server must be running.
+Unlocking also works without the server: the extension then opens the copy
+stored in the browser. With the server reachable it fetches what is new.
 
 To lock: popup menu → **Lock**, or type `> lock` in the popup. The vault also
 locks by itself after a period without activity
 ([settings](#settings), default 15 minutes) and whenever the background ends
-(browser restart, extension reload). In the alpha, the last two also forget
-the account.
+(browser restart, extension reload). The account stays on this device.
 
 The **home seal** is a picture computed for your account on this device. The
 design shows it on the lock screen so that you recognise PassReach's real
@@ -532,14 +549,9 @@ the lock state like the toolbar button.
 - A new item starts with **Type**: Login, Card, Note, Identity, Bank account,
   ID document, API access, SSH key, Wi-Fi, Software license or Custom. The
   form then shows that type's fields (addresses only for types that have
-  them). Every form also has **Tags** and the switch **Before showing or
-  filling, ask me to confirm it is me**.
-  **Save** or **Cancel**. The **Type** choice at the top turns the new item
-  into a card, identity, secure note, SSH key, Wi-Fi, software licence, bank
-  account, ID document, API access or custom item: the form then shows that
-  type's fields (hidden ones such as card number or PIN stay hidden), and
-  types without addresses hide the address section.
-
+  them; hidden ones such as card number or PIN stay hidden). Every form also
+  has **Tags** and the switch **Before showing or filling, ask me to confirm
+  it is me**.
 - **Edit** opens the same form for an existing item. Each address has a
   **Match** choice: Same host (default), Same domain, Exact address, Starts
   with, Pattern, Never fill. A password field has **Generate** (the generator
@@ -564,7 +576,7 @@ Other pages of the vault view, reachable from its **Menu**:
 |---|---|
 | **Settings** | see below |
 | **Generator** | the generator (password, passphrase, user name) with the list of values generated this session; see "The popup". |
-| **Devices** | lists the devices of the account (name and platform; "This device" marks the current one). **Rename device** gives this device a new name on all your devices ([chapter 7](07-sync-and-devices.md#your-device-list)). **Revoke device** is not available in the alpha. |
+| **Devices** | lists the devices of the account (name and platform; "This device" marks the current one). **Add a device** pairs a new one, **Rename device** gives this device a new name on all your devices, **Revoke device** removes one; see [chapter 7](07-sync-and-devices.md#your-device-list). |
 | **Health** | the password health report, see below. |
 | **Check connection** (diagnosis) | checks the account's server step by step: reachable, secure connection, server identity against the pinned fingerprint, sign-in and the local vault copy, each with a check mark or what to do. The detailed diagnosis is `passreach doctor` in a terminal. |
 
@@ -604,9 +616,11 @@ the popup and the vault) or `> sync` in the popup syncs right away.
 
 ## Settings
 
-Open them from the popup menu or the vault menu (**Settings**). In the alpha
-the settings live in the extension's memory and return to their defaults
-when the browser restarts; only the theme, the language and the server address are kept.
+Open them from the popup menu or the vault menu (**Settings**). For now the
+settings live in the extension's memory: they return to their defaults when
+the browser restarts or the extension's background ends, and they do not reach
+your other devices. Only the theme, the language and the server address are
+kept.
 
 | Setting | Choices | In the alpha |
 |---|---|---|
@@ -614,13 +628,13 @@ when the browser restarts; only the theme, the language and the server address a
 | **Security log** (Security) | **Show N more events** | The account's security events, newest first, with time and device name: devices added and revoked, master password changed, recovery code created, used or removed, keys rotated (from the verified account chain, the same on every device), and on this device emergency kit shown, secrets revealed and attachments opened. Shows the newest 50 at first. |
 | **Master password** (Security) | **Change master password** | Asks for the current master password and the new one twice (at least 8 characters). Other devices unlock with the new one after their next sync; the emergency kit and the recovery code stay valid. |
 | **Emergency kit** (Security) | **Show emergency kit**, then **Print emergency kit**, **Save emergency kit as a file**, **Hide** | Asks for the master password and shows the kit. Print opens a sheet with all parts of the kit and the browser's print dialog (which also offers "Save as PDF"); Save downloads a text file. Delete saved files once printed: they hold your Account Secret Key. The same two buttons work while you create an account. |
-| **Key rotation** (Security) | **Rotate keys**, then **Print emergency kit**, **Save emergency kit as a file**, **New kit printed or saved** | Asks for the master password, replaces the account keys and re-encrypts every item, then shows the new emergency kit. Destroy the old kit. The rotation stays open until you confirm the new kit; until then every vault page shows a reminder that leads here. See [chapter 7](07-sync-and-devices.md#key-rotation). |
+| **Key rotation** (Security) | **Rotate keys**, then **Print emergency kit**, **Save emergency kit as a file**, **New kit printed or saved** | Asks for the master password, replaces the account keys and re-encrypts every item, then shows the new emergency kit. Destroy the old kit once a new server backup is stored off the server; older backups open only with it. The rotation stays open until you confirm the new kit; until then every vault page shows a reminder that leads here. See [chapter 7](07-sync-and-devices.md#key-rotation). |
 | **Lock after inactivity** | 1, 5, 15, 30, 60 minutes (default 15) | Applies from the next unlock. Activity means any request from PassReach's own pages. The vault also locks at once when the operating system locks the screen. |
 | **When the time is up** | "Lock, quick unlock stays possible" / "Lock, then only the master password unlocks" | Quick unlock does not exist yet; the vault simply locks. |
 | **Clear the clipboard after** | 10, 30, 60, 120 seconds | Applied to every copy in the popup and the vault. |
 | **Offer to save new logins** | "Yes: notice logins on all sites" / "Only after a fill by PassReach" | "Yes" asks for access to all sites and then watches for submitted logins on every page. |
 | **Never ask to save on** | list of sites | Filled by **Never for this site** on a save offer. |
-| **Equivalent domains** | groups of domains | Shown, not yet used by the alpha's fill rules. |
+| **Equivalent domains** | groups of domains | Your own groups are not used by the fill rules yet; the built-in list is. |
 | **Theme** | Like the system, Night, Paper | Kept across restarts. |
 | **Language** | Like the browser, Deutsch, English | Kept across restarts; the page reloads to show the new language. Open popups pick it up the next time they open. |
 | **Account ID**, **This device's ID** | shown, with copy | Useful for support and for the CLI (`passreach status` shows the same IDs). |
@@ -637,11 +651,11 @@ The status line at the bottom of the popup and the vault view:
 | **connected** | the server answers and its identity is the pinned one | nothing |
 | **N pending** | N changes on this device have not reached the server yet | they are sent by themselves; if the number stays, press **Sync now** |
 | **offline — N changes wait for the server** | the server cannot be reached and N changes are stored on this device | start the server; they are sent at the next sync |
-| **N conflicts to check** | an item was changed on two devices at once | open the item and check which version is right |
+| **N conflicts to check** | an item was changed on two devices at once; both values are kept | check the item; the other value cannot be shown yet ([chapter 7](07-sync-and-devices.md#conflicts)) |
 | **offline — changes will be sent later** | the server cannot be reached | start the server; pending changes stay stored and are sent by themselves once it is back. A restarted browser shows the account locked and unlocks offline from the stored data |
 | **Server not trusted** / "Server responses are being rejected" | data from the server failed a check; PassReach does not take any of it | see [chapter 9](09-troubleshooting.md#server-trust-states); do not change anything, tell the server's operator |
 | **locked** | the vault is locked | unlock in the popup |
-| `status-no-account` | shown in the popup when no account exists. This raw text is a known display bug of the alpha (a missing translation). | sign in on the setup page |
+| **no account on this device yet** | the extension is not set up | sign in on the setup page |
 
 During setup the status line may say "locked" although the vault is
 unlocked; that is a cosmetic issue of the alpha.
@@ -650,17 +664,22 @@ unlocked; that is a cosmetic issue of the alpha.
 
 | Permission | Why |
 |---|---|
-| `storage` | the server address and the theme (no secrets) |
+| `storage` | the theme, the language, the server address and this account's **Account Secret Key** (not encrypted; the vault itself is stored encrypted in the extension's database) |
+| `contextMenus` | the entries in the right-click menu |
 | `activeTab`, `scripting` | to fill the current tab after you click the button or use the shortcut; the fill script is injected only then, never into all pages |
 | `idle` | to notice when the operating system locks the screen, so the vault locks with it; nothing else is read |
 | `sidePanel` (Chromium) | the side panel |
 | `clipboardWrite` | to clear a copied value from the clipboard after the set time, also when the popup is closed |
 | `offscreen` (Chromium) | the hidden extension document that holds the clipboard timer (it closes itself after clearing) |
 | optional host access (`https://*/*`, `http://*/*`) | asked for at sign-in, for your server's address only; for all sites only when you turn on "Offer to save new logins" |
-| `http://127.0.0.1/*` at install | only in builds with `PR_DEV_HOSTS=1` |
+| `http://127.0.0.1/*` and `https://*/*` at install | only in builds with `PR_DEV_HOSTS=1` |
 
 The extension declares no content scripts for all pages and no resources
 that web pages can load. With "Offer to save new logins" on, it registers
 its capture script for all pages at run time; the script only reports a
-submitted login to the extension and adds nothing to the page. Its keys exist only in the memory of its
-background; nothing about them is written to browser storage.
+submitted login to the extension and adds nothing to the page.
+
+The keys that open your vault exist only in the memory of its background while
+the vault is unlocked. On disk are the encrypted vault, this device's keys
+(sealed; opening them takes the master password and the Account Secret Key)
+and the Account Secret Key itself in plain form.

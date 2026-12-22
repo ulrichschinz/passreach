@@ -2,9 +2,11 @@
 
 ### Can I use PassReach for my real passwords?
 
-**No, not yet.** 0.1.0-alpha.1 has had no external audit and no security
-review of its alpha sprint code, and several protections are not built yet
-([chapter 8](08-security-guide.md#alpha-deviations)). Use test data only.
+**We do not recommend it yet.** 0.2.0-alpha.1 has had no external audit and
+no security review of most of its code, and it has known gaps
+([chapter 8](08-security-guide.md#alpha-deviations)). If you decide to do it
+anyway, follow [chapter 12](12-live-phase.md): keep your previous password
+manager up to date next to it for at least four weeks.
 
 ### Is there an installer, an app store listing or a Docker image?
 
@@ -16,9 +18,9 @@ store listings for the extension and a published container image are planned ([r
 
 ### Why does every CLI command ask for my master password?
 
-The alpha CLI keeps no session and no local vault: each command unlocks,
-fetches the vault from the server and forgets it when it ends. Use
-`passreach shell` to unlock once for several commands.
+Without a session, each command unlocks the vault and forgets the keys when it
+ends. Run `passreach unlock` once: the commands of the next 15 minutes then need
+no password. `passreach shell` does the same inside one program.
 
 ### Does the server need `--no-rate-limits`?
 
@@ -27,32 +29,38 @@ default sign-in limit after about five commands. Run `passreach unlock` first:
 read commands then use the CLI session and do not sign in again
 ([chapter 5](05-cli.md#unlock)).
 
-### Why does the extension forget my account when I restart the browser?
+### Why is the extension locked after I restart the browser?
 
-The alpha extension keeps the account and its keys only in the memory of its
-background. Keeping an encrypted local copy is planned. Until then, sign in
-again with the kit link after each restart.
+The keys are kept only in memory. The account and the encrypted vault stay in
+the browser, so the master password is enough to unlock, also without the
+server.
 
 ### Can I reach my server from my phone or from outside my home?
 
-Not in the alpha. The server listens on loopback only and speaks plain HTTP.
-The design reaches the server through a private network such as Tailscale
-with TLS in front; the Android app is wave B. Both are planned.
+From other computers, yes: the server listens on loopback only, and
+`tailscale serve` makes it reachable in your own Tailscale network over HTTPS.
+`deploy/docker/install.sh` sets that up
+([chapter 3](03-server.md#running-as-a-service)). There is no app for the phone
+yet; the Android app is planned. For the phone, keep your previous password
+manager ([chapter 12](12-live-phase.md#9-the-first-four-weeks)).
 
 ### I lost my master password. Can the server operator reset it?
 
-No. Nobody can reset it, by design. Without the master password the vault
-cannot be opened.
+No. Nobody can reset it, by design. If you created a
+[recovery code](08-security-guide.md#the-recovery-code) before, you can set a
+new master password with it. Without one, the vault cannot be opened again once
+it is locked.
 
 ### I lost my emergency kit but still have a working device. What now?
 
-In the alpha there is no way to show the kit again or to create a new one.
-For a test account, create a new account. Showing and replacing the kit (with
-a new Account Secret Key through key rotation) is planned.
+Show it again on the working device: `passreach kit --out kit.txt`, or in the
+extension **Settings → Security → Show emergency kit**. If someone may have
+found the old kit, run a [key rotation](07-sync-and-devices.md#key-rotation):
+the old kit then no longer opens the account.
 
 ### Can I sign in with just the Account Secret Key?
 
-Not in the alpha. The real client needs the full kit link
+No. PassReach needs the full kit link
 (`passreach:kit?…`), which also carries the server, the account ID and the
 genesis hash.
 
@@ -67,20 +75,20 @@ encrypted export: `passreach export --out <file>` and
 
 ### Does PassReach support one-time codes (TOTP), passkeys, attachments or sharing?
 
-Not in the alpha. All are planned; see the [roadmap](../../../ROADMAP.md).
-The passkey authenticator itself is built (ES256 and Ed25519, stored in login
-items, see [Passkeys](06-extension.md#passkeys)); websites cannot use it yet
-because the browser bridge is still missing.
-Attachments: yes, in the CLI (`passreach attach`, up to 100 MiB) and in the
-extension's item view (up to 40 MiB), encrypted on your device. The others
-are not in the alpha; all are planned; see the [roadmap](../../../ROADMAP.md).
-
+- **One-time codes:** yes, in the CLI and the extension.
+- **Passkeys:** yes, on websites through the extension, after you turn it on
+  ([Passkeys](06-extension.md#passkeys)). Unlocking PassReach itself with a
+  passkey is planned.
+- **Attachments:** yes, encrypted on your device, up to 100 MiB with
+  `passreach attach` and up to 40 MiB in the extension. A server backup holds
+  at most 64 MiB in total, so keep large files elsewhere for now.
+- **Sharing:** not yet, see the [roadmap](../../../ROADMAP.md).
 
 ### Which browsers are supported?
 
 Chrome/Chromium 121 or newer and Firefox 140 or newer, as declared in the
-extension's manifest. The alpha was tested in Chromium; Firefox with the real
-client was not re-tested.
+extension's manifest. Both passed the automated test with the real client. In
+Firefox you can load the extension only as a temporary add-on for now.
 
 ### Which version do the programs report?
 

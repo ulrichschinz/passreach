@@ -4,10 +4,10 @@
 signed account logs of every account on it, signs each of its responses, and
 hands out invitations. It never sees a key that opens a vault.
 
-> **Alpha limits.** The alpha server listens on loopback only (no TLS), keeps
-> its signing key unencrypted on disk unless you give it a seed key (see
-> [the seed key](#the-seed-key)), and has had no security review. Run
-> it only on your own machine with test data.
+> **Alpha limits.** `passreachd` listens on loopback only and has no TLS of
+> its own; other devices reach it through `tailscale serve`. It keeps its
+> signing key unencrypted on disk unless you give it a seed key (see
+> [the seed key](#the-seed-key)). It has had no security review.
 
 ## Starting the server
 
@@ -41,14 +41,14 @@ The server runs in the foreground. **Ctrl-C** or `SIGTERM` (what systemd and lau
 
 ## Options
 
-`passreachd` has no configuration file in the alpha; everything is set on the
+`passreachd` has no configuration file; everything is set on the
 command line.
 
 | Option | Default | Meaning |
 |---|---|---|
 | `--data DIR` | (required) | Data directory. Created if missing (mode 0700). |
 | `--port N` | `8787` | TCP port on 127.0.0.1. |
-| `--listen ADDR` | `127.0.0.1:8787` | Address and port, for example `127.0.0.1:9000` or `[::1]:8787`. **Must be a loopback address** in the alpha; anything else is refused. |
+| `--listen ADDR` | `127.0.0.1:8787` | Address and port, for example `127.0.0.1:9000` or `[::1]:8787`. **Must be a loopback address**; anything else is refused. |
 | `--new-invite` | off | Create one new invitation at start and print its link. |
 | `--no-request-log` | off | Switch the request log off. By default passreachd writes one line per request to stderr, for example `ts=1765700000 event=request method=PUT path=/v1/pairing/{id}/hello status=200 ms=2 source=127.0.0.1`. It carries no secrets: no headers, tokens, bodies or query strings, and identifiers in the path (pairing mailboxes, vaults, blobs) appear as `{id}`. |
 | `--no-rate-limits` | off | Switch the rate limits off. Testing only, not recommended: `passreach unlock` makes it unnecessary; see [rate limits](#rate-limits). |
@@ -62,8 +62,8 @@ Subcommands for backups (see [Backups](#backups)):
 
 ```
 passreachd backup-key --out KEYFILE
-passreachd backup --data DIR --key KEYFILE --out FILE
-passreachd restore --from FILE --key KEYFILE --data DIR
+passreachd backup --data DIR --key KEYFILE --out FILE [--seed-key FILE]
+passreachd restore --from FILE --key KEYFILE --data DIR [--seed-key FILE]
 ```
 
 Example of a refused address:
@@ -74,7 +74,7 @@ $ passreachd --data ~/passreach-test/server --listen 0.0.0.0:8787
 ```
 
 The message text says "client signatures not yet verified"; that part is
-outdated: the alpha server does verify client signatures (unless
+outdated: the server does verify client signatures (unless
 `--test-control` is given). The missing TLS is the reason that still holds.
 
 ### Exit status
@@ -228,13 +228,14 @@ checked.
 
 ## Ports and network
 
-- The alpha binds only to a loopback address, by default `127.0.0.1:8787`.
+- `passreachd` binds only to a loopback address, by default `127.0.0.1:8787`.
 - `passreachd` itself has no TLS. To reach it from other devices, put
   `tailscale serve` in front of it (HTTPS by Tailscale, tailnet only; see
   [Running as a service](#running-as-a-service)). The hybrid TLS of the
   design is still planned (see the [roadmap](../../../ROADMAP.md)).
-- Because the extension only talks plain HTTP to `localhost`/`127.0.0.1`, the
-  browser, the CLI and the server must run on the same machine in the alpha.
+- The extension and the CLI speak plain HTTP only to `localhost`/`127.0.0.1`.
+  Without `tailscale serve` (or another HTTPS front end) they must run on the
+  same machine as the server.
 
 To run two servers side by side (for example for tests), give each its own
 `--data` directory and `--port`.
@@ -348,9 +349,9 @@ so only devices in your tailnet reach it.
    (rustls with the Mozilla root store; the Let's Encrypt certificate of
    `tailscale serve` verifies) and refuses plain `http://` to anything but
    loopback. The extension asks the browser for access to the `ts.net`
-   host when you connect or sign in. Tested in this release: the CLI
-   transport against a public HTTPS server; a full account round trip over
-   `tailscale serve` was not run yet.
+   host when you connect or sign in. Tested in December 2026 with the Docker
+   deployment: sign-in, sync and filling with the extension in Chrome over
+   the tailnet address.
 
 Firewall: nothing needs to be open on the LAN; `passreachd` listens on
 127.0.0.1 only and the unit denies all other IP traffic.
@@ -423,25 +424,49 @@ warning and skips it).
    `restore` checks the key, the file, the database and that the server key
    matches the `server_id` in the file; it prints that `server_id`. Clients
    pinned to this server accept it because the identity is the same.
-   **A restore brings the server back to the time of the backup.** Every
-   change made after that is lost unless a device that still holds it
-   uploads it again; the alpha CLI keeps no unsent changes, and clients do
-   not warn about the older state. Invitations used after the backup are
-   valid again: revoke them. Restore the newest file. With a seed key, pass
-   `--seed-key FILE` to `backup` and `restore`.
+   **A restore brings the server back to the time of the backup.** Changes
+   made after that are missing on the server, and devices that know them
+   refuse the restored server; read
+   [what a restore means for clients](#what-a-restore-means-for-clients)
+   before you do this for real. Invitations used after the backup are
+   valid again: revoke them. With a seed key, pass `--seed-key FILE` to `backup`
+   and `restore`.
+
+   Restore the newest file **that contains your account**. On a newly installed
+   server the newest file may be a backup of that empty server. Check with
+   `passreach-admin --data DIR accounts list` (with `--seed-key FILE` if you use
+   one) before you start the server: your account must be in the list.
 
 Test a restore now and then on another machine (or another directory and
 port): a backup you never restored is a hope, not a backup.
+[Chapter 12](12-live-phase.md#5-try-a-restore) has the steps for the Docker
+deployment.
 
 With a [seed key](#the-seed-key) the signing key is wrapped in the backup as
 well; keep the seed key file backed up separately, or the restored server will
 not start.
 
-**What a restore means for clients.** A restored backup is an older state.
-The design lets devices notice that the server is "behind" and send the
-changes it is missing again (`diag-vault-behind` in the extension). Whether
-the alpha clients handle every such case was not tested; with no local vault
-copy, changes made after the backup that no device still holds are lost.
+### What a restore means for clients
+
+A restored backup is an older state. The design lets devices notice that the
+server is "behind" and send the missing changes again. **The current clients
+cannot do that yet** (checked on 2026-12-22 with the CLI; the extension uses
+the same code):
+
+- A device that has seen nothing newer than the backup keeps working.
+- A device that knows newer changes refuses the server. The message is
+  "A response from the server does not carry a genuine signature"
+  (`ServerUntrusted`). It takes nothing over, and it cannot unlock while the
+  server is reachable. Its own copy stays intact: while the server is **off**,
+  it unlocks offline and shows everything.
+- Signing in needs the emergency kit and the master password **from the time of
+  the backup**. After a later key rotation or password change the new ones fail
+  with `[WrongPassword]`.
+- A device that was revoked after the backup has access again. Revoke it again.
+
+So before you restore, save the newer items from the device that was used
+last. The steps are in
+[chapter 12](12-live-phase.md#if-the-server-is-lost).
 
 ## Upgrading
 
@@ -462,7 +487,7 @@ version has run for a while.
 
 ## What the server logs
 
-`passreachd` prints only the start-up lines above and, on failure, a line
-starting with `passreachd:` on standard error (for example
-`passreachd: cannot persist state: …`). It does not log requests. Structured
-logs are planned.
+`passreachd` prints the start-up lines above, one line per request on standard
+error (without secrets and without identifiers; `--no-request-log` switches it
+off, see [options](#options)) and, on failure, a line starting with
+`passreachd:` (for example `passreachd: cannot persist state: …`).

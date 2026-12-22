@@ -1,15 +1,16 @@
 # PassReach user handbook
 
 This handbook explains how to build, run and use PassReach as it exists
-today: the **alpha 0.1.0-alpha.1** of 2026-12-14. It covers the server
+today: the **alpha 0.2.0-alpha.1**. It covers the server
 (`passreachd`), the command-line client (`passreach`) and the browser
 extension.
 
-> **Alpha warning.** PassReach 0.1.0-alpha.1 has had **no external audit**,
-> and the code merged in the alpha sprint has had **no security review**.
-> Several protections from the design are not built yet (see
-> [what the alpha cannot do](01-introduction.md#what-the-alpha-cannot-do)).
-> **Use test data only.** Do not store real passwords in it.
+> **Alpha warning.** PassReach has had **no external audit**, and most of its
+> code has had **no security review** yet. Known gaps are listed in
+> [what the alpha cannot do](01-introduction.md#what-the-alpha-cannot-do).
+> Try it with test data first. If you then decide to store real passwords,
+> follow [chapter 12](12-live-phase.md): keep your previous password manager
+> up to date next to it, so that you can go back at any time.
 
 This handbook is also available in German:
 [Handbuch (Deutsch)](../de/index.md). The design documents (`docs/01`–`09`,
@@ -40,6 +41,9 @@ handbook links to them where they hold more detail.
    server and the extension can show, with cause and fix
 10. [FAQ](10-faq.md)
 11. [Glossary](11-glossary.md)
+12. [Starting with real passwords](12-live-phase.md): install, keep the keys
+    safe, first backup and trial restore, move from Bitwarden, lost devices,
+    going back
 
 ## Quick start
 
@@ -63,8 +67,7 @@ are in [`docs/START.md`](../../START.md) (German).
 ## Conventions
 
 - `$` lines and code blocks are commands for a POSIX shell (zsh or bash).
-- `<repository-url>` stands for the address of the public repository, which
-  is not fixed yet.
+- `<repository-url>` stands for the address of the repository you build from.
 - **Planned** marks a feature that is designed but not built. The
   [roadmap](../../../ROADMAP.md) says when it is expected.
 - Output shown in this handbook was produced by the real binaries of the

@@ -4,20 +4,19 @@ Ein Konto entsteht auf einem Gerät mit einem **Einladungslink** des Servers.
 Du wählst ein **Master-Passwort**, und PassReach erzeugt einen **Account
 Secret Key** und zeigt dir dein **Notfallkit**.
 
-> Benutze nur ein Test-Master-Passwort und Test-Einträge. Siehe die
-> [Warnung zur Alpha](index.md).
+> PassReach ist eine Alpha. Lies die [Warnung zur Alpha](index.md), bevor du
+> echte Passwörter speicherst.
 
 ## Mit welchem Gerät legst du das Konto an?
 
-**Lege das erste Konto in der Alpha mit der CLI an.** Die CLI zeigt den
-vollständigen **Kit-Link** (`passreach:kit?…`), den jedes weitere Gerät zum
-Anmelden braucht. Die Einrichtung der Erweiterung kann zwar auch ein Konto
-anlegen; ihr Schritt „Notfallkit“ druckt das Kit oder speichert es als
-Textdatei, beides mit dem vollständigen Kit-Link (siehe Kapitel 6). Da die Erweiterung das Konto beim
-Neustart des Browsers vergisst, kannst du dich bei einem Konto, das du in der
-Erweiterung angelegt hast, derzeit nicht wieder anmelden. Die CLI kann ein
-neues Gerät von einem vorhandenen aus hinzufügen (Pairing, Kapitel 7), die
-Erweiterung noch nicht.
+Du kannst die CLI oder die Browser-Erweiterung nehmen. Beide zeigen den
+vollständigen **Kit-Link** (`passreach:kit?…`), den ein weiteres Gerät zum
+Anmelden braucht, und beide zeigen ihn später noch einmal. Dieses Kapitel nimmt
+die CLI; wie du das Konto in der Erweiterung anlegst, steht in
+[Kapitel 6](06-extension.md#ein-konto-in-der-erweiterung-anlegen). Weitere
+Geräte kommen mit dem Kit-Link dazu oder per Pairing von einem schon
+angemeldeten Gerät aus
+([Kapitel 7](07-sync-and-devices.md#ein-zweites-gerät-hinzufügen)).
 
 ## Schritt 1: eine Einladung bekommen
 
@@ -62,13 +61,14 @@ Repeat master password:
    mit `y`, wenn er übereinstimmt; jede andere Antwort bricht ab
    (`aborted: fingerprint not confirmed`). `--yes` überspringt diese Frage;
    verwende es nur in Skripten, in denen du den Fingerabdruck auf anderem Weg
-   geprüft hast. Der Entwurf zeigt den Fingerabdruck als vier Wortgruppen; die
-   Alpha zeigt den rohen Wert mit 52 Zeichen.
+   geprüft hast. Der Entwurf zeigt den Fingerabdruck als vier Wortgruppen;
+   diese Version zeigt den rohen Wert mit 52 Zeichen.
 2. **Wähle ein Master-Passwort** mit mindestens 8 Zeichen und gib es zweimal
    ein. Tipps dazu stehen in
-   [Kapitel 8](08-security-guide.md#ein-gutes-master-passwort). Verwende in
-   der Alpha keine Zeichen außerhalb von ASCII (das Passwort wird noch nicht
-   normalisiert).
+   [Kapitel 8](08-security-guide.md#ein-gutes-master-passwort). Verwende
+   keine Umlaute, Akzente oder andere Zeichen außerhalb von ASCII (das
+   Passwort wird noch nicht normalisiert, ein anderes Gerät nimmt es sonst
+   vielleicht nicht an).
 3. Die CLI erzeugt deine Schlüssel, registriert das Konto und dieses Gerät und
    gibt das **Notfallkit** aus:
 
@@ -120,13 +120,14 @@ aus dieser Datei.
   Gerät aus hinzu (`passreach pair start`, Kapitel 7).
 - **Niemand kann ihn wiederherstellen.** Nicht der Server, nicht die Person,
   die ihn betreibt, nicht das PassReach-Projekt. Verlierst du das Kit und
-  alle Geräte, die das Konto kennen, ist das Konto weg. Dasselbe gilt für das
-  Master-Passwort.
+  alle Geräte, die das Konto kennen, ist das Konto weg. Ein vergessenes
+  Master-Passwort lässt sich nur mit einem
+  [Wiederherstellungs-Code](08-security-guide.md#der-wiederherstellungs-code)
+  ersetzen, den du vorher angelegt hast.
 
-### Die Alpha braucht den Kit-Link, nicht nur den Schlüssel
+### Du brauchst den Kit-Link, nicht nur den Schlüssel
 
-Der echte Client der Alpha meldet sich nur mit dem **vollständigen Kit-Link**
-an. Der Account Secret Key allein reicht nicht, denn der Client braucht auch
+PassReach meldet sich nur mit dem **vollständigen Kit-Link** an. Der Account Secret Key allein reicht nicht, denn der Client braucht auch
 den Server, die Account ID und den Genesis-Hash, die im Link stehen:
 
 - CLI: `login` fragt nach dem Kit-Link; mit dem bloßen Schlüssel scheitert
@@ -156,8 +157,9 @@ Hausschlüssel, der zusammen mit deinem Master-Passwort alles öffnet:
   zusammen mit den Testdaten.
 
 Die Einrichtung der Erweiterung druckt das Kit oder speichert es als Textdatei
-(`passreach-emergency-kit.txt`); die CLI zeigt es im Terminal. Ein Eintrag im
-Sicherheitsprotokoll bei jedem Anzeigen des Kits ist geplant.
+(`passreach-emergency-kit.txt`); die CLI zeigt es im Terminal oder schreibt es
+in eine Datei. Das Sicherheitsprotokoll des Geräts hält fest, wann das Kit
+gezeigt wurde.
 
 ## Schritt 3: das Konto prüfen
 
@@ -188,23 +190,24 @@ Die [CLI-Referenz](05-cli.md) beschreibt jeden Befehl.
 
 ```
 <data-dir>/
-  client.sqlite3                     the local store: account metadata, the pinned head of the
-                                     account chain, and the device keys sealed under a key
-                                     that only an unlock can derive
-  slots/passreach-ask-<account id>   the Account Secret Key (mode 0600)
+  client.sqlite3                     der lokale Speicher
+  slots/passreach-ask-<account id>   Linux: der Account Secret Key (Rechte 0600)
 ```
 
-`client.sqlite3` ist der lokale Speicher: Metadaten des Kontos, der
-gemerkte Kopf der Kontokette und die Geräteschlüssel, versiegelt unter einem
-Schlüssel, den nur ein Entsperren ableiten kann. In
-`slots/passreach-ask-<account id>` liegt der Account Secret Key (Rechte 0600).
+`client.sqlite3` enthält die Metadaten des Kontos, die Kontokette, den
+verschlüsselten Tresor samt noch nicht gesendeter Änderungen und die
+Geräteschlüssel, versiegelt unter einem Schlüssel, den nur ein Entsperren
+ableiten kann.
 
-**Abweichung der Alpha:** Der Account Secret Key ist eine einfache Datei in
-`slots/` (Verzeichnisrechte 0700, Dateirechte 0600), nicht im
-macOS-Schlüsselbund oder in einem Linux-Secret-Service. Wer die Dateien deines
-Benutzers lesen kann, kann ihn lesen. Die Einträge des Tresors selbst liegen in
-der Alpha nicht auf dem Gerät; sie werden bei jedem Entsperren vom Server
-geholt.
+Auf macOS liegt der Account Secret Key statt in `slots/` im
+Anmelde-Schlüsselbund (Dienst `passreach-cli`). Der Eintrag gehört zum Pfad des
+Datenverzeichnisses: Verschiebst du das Verzeichnis, melde dich mit dem
+Kit-Link neu an.
+
+**Abweichung vom Entwurf:** Auf Linux ist der Account Secret Key eine einfache
+Datei (Verzeichnisrechte 0700, Dateirechte 0600), nicht in einem Secret
+Service. Wer die Dateien deines Benutzers lesen kann, kann ihn lesen.
+Verschlüssele die Festplatte des Rechners.
 
 ## Nächste Schritte
 

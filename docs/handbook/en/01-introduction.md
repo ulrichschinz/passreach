@@ -47,8 +47,9 @@ What PassReach does **not** try to protect against (non-goals):
 - A weak master password *when the attacker also has your Account Secret
   Key*. Then only the strength of the key derivation (Argon2id) stands in the
   way.
-- A server that simply refuses service. Your devices are designed to keep a
-  local copy for that case (planned, see below).
+- A server that simply refuses service. Your devices keep an encrypted local
+  copy for that case, so you can still read and edit
+  ([offline](07-sync-and-devices.md#offline)).
 
 Two secrets protect your account: your **master password**, which you know,
 and your **Account Secret Key**, a long random key that your devices store and
@@ -58,75 +59,93 @@ the Account Secret Key.
 
 ## What the alpha can do
 
-The alpha 0.1.0-alpha.1 (2026-12-14) is the first version you can run end to
-end. In the alpha test run of 2026-12-14 these worked:
+This describes 0.2.0-alpha.1 as of 2026-12-22.
 
 - **Server** `passreachd`: signs every response with a hybrid key
-  (ML-DSA-87 + ECDSA P-384), keeps its state in SQLite, checks the
-  signatures of clients, issues one-time invitations, enforces rate limits.
-- **CLI** `passreach`: create an account (`init`), sign in on a second
-  device with the kit link (`login`), add, list, search, show, edit, copy and
-  delete logins, generate passwords, sync, and an interactive `shell`.
-- **Two devices**: a change made on one CLI device arrives on another after
-  `sync`.
-- **Browser extension** (tested in Chromium): sign in with the kit link,
-  list the items, search, show an item, open the popup with
-  Ctrl+Shift+L / ⌘⇧L, and fill username and password into a login form with
-  Enter.
+  (ML-DSA-87 + ECDSA P-384), keeps its state and attachments in SQLite,
+  checks the signatures of clients, issues one-time invitations, enforces
+  rate limits. Encrypted backups, a restore, a health check and an install
+  script for Docker with Tailscale
+  ([chapter 3](03-server.md#running-as-a-service)).
+- **CLI** `passreach`: create an account, add devices by pairing or with the
+  kit link, all item types, search, one-time codes, attachments, import and
+  export, health report, item history, a session (`unlock`) and an interactive
+  `shell` ([chapter 5](05-cli.md)).
+- **Browser extension** (Chromium and Firefox): create an account or sign in,
+  fill logins and one-time codes, offer to save new logins, edit the vault,
+  passkeys on websites, generator, import and encrypted export, devices
+  ([chapter 6](06-extension.md)).
+- **Offline**: the vault stays on the device, encrypted. You can unlock, read
+  and edit without the server; changes are sent later. A newly added device must
+  sync once first.
+- **Devices**: remove a lost device, replace the account keys, set a recovery
+  code for a forgotten master password
+  ([chapter 8](08-security-guide.md#if-a-device-is-lost)).
 
 ## What the alpha cannot do
 
-These are the known gaps and deviations of the alpha, from
-[`docs/STATUS.md`](../../STATUS.md) ("Alpha sprint") and
-[`docs/START.md`](../../START.md). They are the reason for the test-data-only
-rule.
+These are the known gaps and deviations. They were checked against the code on
+2026-12-22. [`docs/STATUS.md`](../../STATUS.md) has the working log.
 
 **Not reviewed**
 
-- No external audit. No security review or critique round of the code merged
-  in the alpha sprint. The full CI run (`just ci`), fuzzing and coverage were
-  not run on this state.
+- There has been no external audit.
+- The parts merged since 2026-12-14 (server, client, sync, CLI, extension)
+  have not had their critique and security-critique rounds.
+- The test server that attacks the clients on purpose (T-01) and the 24-hour
+  endurance test (T-02) do not exist yet. The full check run (`just ci`, with
+  coverage and short fuzzing of the core parsers) passed on 2026-12-15. The
+  parsers for imported files are not fuzzed.
+
+**Can cost you data or access**
+
+- **After a restore of the server, devices that know newer changes refuse the
+  server** ("Server not trusted") instead of sending those changes again. They
+  cannot unlock while that server is reachable. The way out is in
+  [chapter 12](12-live-phase.md#if-the-server-is-lost).
+- If `passreachd` is stopped while `tailscale serve` still answers for it,
+  devices do not switch to offline work; they refuse to unlock
+  ([chapter 7](07-sync-and-devices.md#offline)).
+- **A newly added device does not unlock offline until it has synced once.** This
+  holds after signing in with the kit link, after pairing and after recovery. Run
+  `passreach sync` (extension: **Sync now**) once on every added device
+  ([chapter 7](07-sync-and-devices.md#offline)).
+- A server backup holds at most 64 MiB. Large attachments make it fail.
+- When two devices change the same value, both values are kept, but no
+  program can show or resolve the conflict yet
+  ([chapter 7](07-sync-and-devices.md#conflicts)).
+- An export does not contain the content of attachments, only their names and
+  sizes; the export names them.
 
 **Security deviations from the design**
 
-- The clients do **not yet verify the server's response signatures**. They
-  only check that the server's identity (`server_id`) matches the one in the
-  invitation or kit.
-- The **Account Secret Key is stored as a plain file** with permissions 0600
-  in `<data-dir>/slots/`, not in the operating system's keychain. Anyone who
-  can read your files can read it.
-- The **server's signing key is stored unencrypted** in its database,
-  protected only by file permissions 0600.
-- **HTTP on localhost only, no TLS.** The server refuses to listen on
-  anything but a loopback address.
-- In the extension, Argon2id runs in a fresh WebAssembly instance per
-  derivation (ADR 0544); JavaScript copies of the password cannot be wiped.
-- The master password is **not normalised** (NFKC). Avoid non-ASCII
-  characters in test master passwords.
-- The browser extension does not clear the clipboard after copying.
+- On Linux, and in the browser extension on every system, the **Account
+  Secret Key is stored without protection by the operating system**. Anyone
+  who can read your user's files can read it; your master password is then
+  the only protection. On macOS the CLI uses the login keychain.
+- Without a [seed key](03-server.md#the-seed-key) the **server's signing key
+  is stored unencrypted**. Both install scripts set one up.
+- `passreachd` has no TLS of its own and listens on loopback only. HTTPS comes
+  from `tailscale serve`; that connection is not post-quantum hybrid by
+  PassReach's own doing.
+- The master password is **not normalised** (NFKC). Use only plain letters,
+  digits and ASCII symbols, no umlauts or accents.
+- JavaScript copies of the master password in the extension cannot be wiped.
+- Settings such as the lock time last only until the browser or its extension
+  background restarts; then the defaults apply again (lock after 15 minutes,
+  clipboard cleared after 30 seconds).
 
-**Missing persistence**
+**Not built yet** (planned, see the [roadmap](../../../ROADMAP.md))
 
-- The clients do not keep the vault on disk. Unlocking needs the server.
-  Changes that were not synced when a process ends are lost (the CLI syncs
-  automatically after `add`, `edit` and `rm`).
-- The extension keeps the account only in memory. After a browser restart or
-  a reload of the extension you must sign in again.
-- One-shot CLI commands sign in to the server every time unless a session
-  runs (`passreach unlock`); with it the server keeps its default rate limits.
-- Attachments: the extension sends files up to 40 MiB (the CLI up to 100 MiB).
+- Unlock with PIN or passkey; a QR code for pairing; shared vaults; filling
+  cards and identities into forms; the Android app; moving an account to
+  another server address; signed releases and store packages.
 
-**Not built yet** (all planned, see the [roadmap](../../../ROADMAP.md))
+**Less tested**
 
-- Unlock with PIN or passkey; pairing in the extension and a QR code for the
-  pairing link (the CLI pairs already); one-time codes (TOTP); sharing; import and export;
-  key rotation; saving new logins from a web page; filling inside iframes and
-  Shadow DOM; the rest of the admin tool (`status`, `accounts disable`, `tui`);
-  a printable emergency kit; the Android app.
-
-**Not re-tested**
-
-- Firefox with the real client was not re-tested in the alpha run.
+- Firefox with the real client passed its automated test on 2026-12-14; that
+  test needs a running server and is not part of `just ci`. Edge, Brave and
+  Vivaldi were not tested.
 
 ## Licences
 
@@ -150,4 +169,5 @@ Every source file carries its own SPDX header; `reuse lint` checks this.
 ## Where to go next
 
 - To build PassReach: [chapter 2](02-installation.md).
+- To start with your own passwords: [chapter 12](12-live-phase.md).
 - To understand the design: [`docs/architecture/overview.md`](../../architecture/overview.md).

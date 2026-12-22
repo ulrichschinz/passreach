@@ -4,7 +4,8 @@ Die Erweiterung „PassReach (alpha)“ zeigt deinen Tresor im Browser und füll
 Logins in Webseiten. Sie führt denselben Client-Kern aus wie die CLI, zu
 WebAssembly kompiliert, im Hintergrund der Erweiterung.
 
-> Benutze nur Testdaten. Siehe die [Warnung zur Alpha](index.md). Baue und
+> PassReach ist eine Alpha. Lies die [Warnung zur Alpha](index.md), bevor du
+> echte Passwörter speicherst. Baue und
 > lade die Erweiterung wie in
 > [Kapitel 2](02-installation.md#die-browser-erweiterung-bauen) beschrieben.
 > Was hier steht, wurde in Chromium und mit dem echten Client auch in
@@ -20,17 +21,22 @@ Tastenkürzels im Browser bleiben in der Alpha Englisch.
 
 ## Wichtiges Verhalten der Alpha
 
-- **Die Erweiterung hält das Konto nur im Arbeitsspeicher.** Nach einem
-  Neustart des Browsers, einem Neuladen der Erweiterung oder einem Absturz
-  ihres Hintergrunds hat sie kein Konto mehr, und du musst dich mit dem
-  Kit-Link neu anmelden.
-- **Nicht synchronisierte Änderungen liegen im Browser.** Einträge, die du
-  anlegst oder bearbeitest, werden (signiert und verschlüsselt) in die
-  Browser-Datenbank der Erweiterung geschrieben, bevor sie als gespeichert
-  gelten, und bei der nächsten Synchronisation nach dem Entsperren gesendet
-  (siehe [Änderungen speichern](#änderungen-speichern); ADR 0680). Die
-  Erweiterung teilt diesen Code mit der CLI; ein Browser-Test dafür fehlt
-  noch.
+- **Das Konto bleibt im Browser.** Nach einem Neustart des Browsers, einem
+  Neuladen der Erweiterung oder einem Absturz ihres Hintergrunds ist der Tresor
+  gesperrt; dein Master-Passwort entsperrt ihn. Den Kit-Link brauchst du erst
+  wieder, wenn du die Erweiterung entfernst oder das Browserprofil löschst.
+- **Der Tresor liegt verschlüsselt im Browser.** Du kannst ohne Server
+  entsperren, lesen und ändern. Änderungen werden (signiert und verschlüsselt)
+  in die Browser-Datenbank der Erweiterung geschrieben, bevor sie als
+  gespeichert gelten (ADR 0680).
+- **Dein Account Secret Key liegt ohne weiteren Schutz im Browserprofil.** Wer
+  das Profil lesen kann, braucht dann nur noch dein Master-Passwort.
+  Verschlüssele die Festplatte deines Rechners
+  ([Kapitel 8](08-security-guide.md#wenn-ein-gerät-verloren-geht)).
+- **Einstellungen halten nicht.** Sperrzeit, Zeit für die Zwischenablage und
+  die Liste der Seiten, auf denen nie gefragt wird, fallen auf die Vorgaben
+  zurück, wenn der Browser neu startet oder der Hintergrund der Erweiterung
+  endet ([Einstellungen](#einstellungen)).
 - **Sie gleicht nur entsperrt ab.** Solange der Tresor offen ist, sendet und
   holt sie Änderungen von selbst; gesperrt wartet beides bis zum nächsten
   Entsperren.
@@ -41,8 +47,8 @@ Nachdem du die Erweiterung geladen hast, öffnet sich ihre Einrichtungsseite
 in einem neuen Tab. (Du öffnest sie jederzeit wieder über Popup →
 **Einrichten** oder über die Seite `setup.html` der Erweiterung.)
 
-Empfohlen ist in der Alpha, das Konto mit der CLI anzulegen
-([Kapitel 4](04-first-account.md)) und dich hier damit anzumelden:
+Hast du schon ein Konto, zum Beispiel aus der CLI
+([Kapitel 4](04-first-account.md)), meldest du dich hier damit an:
 
 1. Wähle auf der Einrichtungsseite **Ich habe schon ein Konto**.
 2. Fülle das Formular „Bei deinem Konto anmelden“ aus:
@@ -55,16 +61,26 @@ Empfohlen ist in der Alpha, das Konto mit der CLI anzulegen
      Servern des Einladungslinks.
    - **Account Secret Key oder Kit-Link**: Füge den vollständigen
      **Kit-Link** (`passreach:kit?…`) aus deinem Notfallkit ein. Der bloße
-     Account Secret Key reicht in der Alpha nicht.
+     Account Secret Key reicht nicht.
    - **Master-Passwort**.
 3. Klicke auf **Anmelden**. Wenn dein Build ohne `PR_DEV_HOSTS=1` gemacht
    wurde, fragt der Browser, ob PassReach auf den Server zugreifen darf;
    erlaube es.
 4. Die Seite zeigt „Angemeldet. Dein Tresor ist entsperrt.“ und „Fertig. Dein
    Tresor ist bereit.“ mit der Schaltfläche **Tresor öffnen**.
+5. Klicke im Tresor einmal auf **Jetzt synchronisieren** (die Pfeile in der
+   Statuszeile unten). Vorher lässt sich dieses Gerät womöglich nicht ohne Server
+   entsperren
+   ([Kapitel 7](07-sync-and-devices.md#offline)).
 
 Fehler beim Anmelden und ihre Abhilfe stehen in
 [Kapitel 9](09-troubleshooting.md#erweiterung-anmeldung-und-einrichtung).
+
+### Mit einem Pairing-Link beitreten
+
+Statt des Kit-Links kannst du auf der Einrichtungsseite **Mit Code koppeln**
+wählen und den Link einfügen, den ein schon angemeldetes Gerät zeigt
+([Kapitel 7](07-sync-and-devices.md#pairing-mit-der-erweiterung)).
 
 ### Ein Konto in der Erweiterung anlegen
 
@@ -101,7 +117,8 @@ speichern: **Nur nach einem Ausfüllen durch PassReach** (streng) oder **Ja:
 Anmeldungen auf allen Websites bemerken** (Komfort; dafür fragt der Browser
 nach dem Zugriff auf alle Websites). Du
 kannst das später unter **Einstellungen** ändern. Die Schaltflächen für PIN,
-Passkey und Import im letzten Schritt sind noch nicht gebaut.
+Passkey und Import im letzten Schritt antworten „Das kann diese Vorabversion
+noch nicht.“; importieren kannst du später unter **Einstellungen** > **Daten**.
 
 ## Die Schaltfläche in der Symbolleiste
 
@@ -132,14 +149,14 @@ und **Entsperren**.
   PassReach.“ sagt, warum sich der Tresor von selbst gesperrt hat
   (Zeitablauf, Bildschirmsperre des Betriebssystems oder Neustart).
 
-Beim Entsperren holt die Erweiterung den Tresor vom Server; der Server muss
-also laufen.
+Entsperren geht auch ohne Server: Die Erweiterung öffnet dann die im Browser
+gespeicherte Kopie. Ist der Server erreichbar, holt sie Neues.
 
 Zum Sperren: Popup-Menü → **Sperren**, oder tippe `> sperren` ins Popup. Der
 Tresor sperrt sich außerdem von selbst nach einer Zeit ohne Aktivität
 ([Einstellungen](#einstellungen), Standard 15 Minuten) und immer, wenn der
-Hintergrund endet (Neustart des Browsers, Neuladen der Erweiterung). In der
-Alpha vergessen die beiden letzten Fälle auch das Konto.
+Hintergrund endet (Neustart des Browsers, Neuladen der Erweiterung). Das
+Konto bleibt auf diesem Gerät.
 
 Das **Heimsiegel** ist ein Bild, das für dein Konto auf diesem Gerät berechnet
 wird. Der Entwurf zeigt es auf dem Sperrbildschirm, damit du den echten
@@ -591,15 +608,9 @@ zeigt wie der Knopf in der Symbolleiste, ob der Tresor gesperrt ist.
 - Ein neuer Eintrag beginnt mit **Art**: Login, Karte, Notiz, Identität,
   Bankkonto, Ausweis, API-Zugang, SSH-Schlüssel, WLAN, Softwarelizenz oder
   Eigene Vorlage. Das Formular zeigt dann die Felder dieser Art (Adressen nur
-  bei Arten, die welche haben). Jedes Formular hat außerdem **Tags** und den
-  Schalter **Vor dem Zeigen oder Ausfüllen nachfragen, ob ich es bin**.
-  Notizen, **Speichern** oder **Abbrechen**. Die Wahl **Typ** oben macht aus
-  dem neuen Eintrag eine Karte, Identität, sichere Notiz, einen SSH-Schlüssel,
-  WLAN-, Softwarelizenz-, Bankkonto-, Ausweis-, API-Zugangs- oder eigenen
-  Eintrag: das Formular zeigt dann die Felder dieses Typs (versteckte wie
-  Kartennummer oder PIN bleiben versteckt), und Typen ohne Adressen blenden
-  den Adressbereich aus.
-
+  bei Arten, die welche haben; verborgene wie Kartennummer oder PIN bleiben
+  verborgen). Jedes Formular hat außerdem **Tags** und den Schalter **Vor dem
+  Zeigen oder Ausfüllen nachfragen, ob ich es bin**.
 - **Bearbeiten** öffnet dasselbe Formular für einen vorhandenen Eintrag.
   Jede Adresse hat eine Wahl **Abgleich**: Gleicher Host (Standard), Gleiche
   Domain, Genaue Adresse, Beginnt mit, Muster, Nie ausfüllen. Ein
@@ -626,7 +637,7 @@ Weitere Seiten der Tresor-Ansicht, erreichbar über ihr **Menü**:
 |---|---|
 | **Einstellungen** | siehe unten |
 | **Generator** | der Generator (Passwort, Passphrase, Benutzername) mit der Liste der in dieser Sitzung erzeugten Werte; siehe „Das Popup“. |
-| **Geräte** | listet die Geräte des Kontos (Name und Plattform; „Dieses Gerät“ markiert das aktuelle). **Gerät umbenennen** gibt diesem Gerät auf allen deinen Geräten einen neuen Namen ([Kapitel 7](07-sync-and-devices.md#deine-geräteliste)). **Gerät widerrufen** gibt es in der Alpha nicht. |
+| **Geräte** | listet die Geräte des Kontos (Name und Plattform; „Dieses Gerät“ markiert das aktuelle). **Gerät hinzufügen** koppelt ein neues, **Gerät umbenennen** gibt diesem Gerät auf allen deinen Geräten einen neuen Namen, **Gerät widerrufen** entfernt eines; siehe [Kapitel 7](07-sync-and-devices.md#deine-geräteliste). |
 | **Zustand** | der Bericht zur Passwort-Gesundheit, siehe unten. |
 | **Verbindung prüfen** (Diagnose) | prüft den Server des Kontos Schritt für Schritt: erreichbar, sichere Verbindung, Server-Identität gegen den festgehaltenen Fingerabdruck, Anmeldung und die lokale Tresorkopie, jeweils mit Haken oder dem, was zu tun ist. Die ausführliche Diagnose ist `passreach doctor` im Terminal. |
 
@@ -667,24 +678,25 @@ ab.
 
 ## Einstellungen
 
-Du öffnest sie im Popup-Menü oder im Menü des Tresors (**Einstellungen**). In
-der Alpha liegen die Einstellungen im Arbeitsspeicher der Erweiterung und
-fallen beim Neustart des Browsers auf die Standardwerte zurück; nur Thema, Sprache
-und die Server-Adresse bleiben erhalten.
+Du öffnest sie im Popup-Menü oder im Menü des Tresors (**Einstellungen**). Vorerst
+liegen die Einstellungen im Arbeitsspeicher der Erweiterung: Sie fallen auf die
+Vorgaben zurück, wenn der Browser neu startet oder der Hintergrund der
+Erweiterung endet, und sie erreichen deine anderen Geräte nicht. Nur Thema,
+Sprache und die Server-Adresse bleiben erhalten.
 
 | Einstellung | Auswahl | In der Alpha |
 |---|---|---|
 | **Wiederherstellungs-Code** (Sicherheit) | **Wiederherstellungs-Code erstellen** / **… ersetzen**, **… entfernen** | Zeigt, ob ein Code eingerichtet ist. Jede Aktion fragt nach dem Master-Passwort; ein neuer Code (`RC-` und 13 Gruppen zu 4) wird nur einmal angezeigt, schreib ihn auf. Ersetzen macht den alten Code ungültig. |
 | **Master-Passwort** (Sicherheit) | **Master-Passwort ändern** | Fragt nach dem aktuellen Master-Passwort und zweimal nach dem neuen (mindestens 8 Zeichen). Andere Geräte entsperren nach ihrer nächsten Synchronisierung mit dem neuen; Notfallkit und Wiederherstellungs-Code bleiben gültig. |
 | **Notfallkit** (Sicherheit) | **Notfallkit anzeigen**, dann **Notfallkit drucken**, **Notfallkit als Datei speichern**, **Ausblenden** | Fragt nach dem Master-Passwort und zeigt das Kit. Drucken öffnet ein Blatt mit allen Teilen des Kits und den Druckdialog des Browsers (der auch „Als PDF speichern“ anbietet); Speichern lädt eine Textdatei herunter. Lösche gespeicherte Dateien nach dem Drucken: Sie enthalten deinen Account Secret Key. Dieselben beiden Knöpfe gibt es beim Anlegen eines Kontos. |
-| **Schlüsselrotation** (Sicherheit) | **Schlüssel rotieren**, dann **Notfallkit drucken**, **Notfallkit als Datei speichern**, **Neues Kit gedruckt oder gespeichert** | Fragt nach dem Master-Passwort, ersetzt die Kontoschlüssel und verschlüsselt jeden Eintrag neu, dann zeigt sie das neue Notfallkit. Vernichte das alte Kit. Die Rotation bleibt offen, bis du das neue Kit bestätigst; bis dahin zeigt jede Tresorseite eine Erinnerung, die hierher führt. Siehe [Kapitel 7](07-sync-and-devices.md#schlüsselrotation). |
+| **Schlüsselrotation** (Sicherheit) | **Schlüssel rotieren**, dann **Notfallkit drucken**, **Notfallkit als Datei speichern**, **Neues Kit gedruckt oder gespeichert** | Fragt nach dem Master-Passwort, ersetzt die Kontoschlüssel und verschlüsselt jeden Eintrag neu, dann zeigt sie das neue Notfallkit. Vernichte das alte Kit, sobald eine neue Sicherung des Servers außerhalb des Servers liegt; ältere Sicherungen öffnen sich nur damit. Die Rotation bleibt offen, bis du das neue Kit bestätigst; bis dahin zeigt jede Tresorseite eine Erinnerung, die hierher führt. Siehe [Kapitel 7](07-sync-and-devices.md#schlüsselrotation). |
 | **Sicherheitsprotokoll** (Sicherheit) | **N weitere Ereignisse zeigen** | Die Sicherheitsereignisse des Kontos, neueste zuerst, mit Zeit und Gerätename: Geräte hinzugefügt und widerrufen, Master-Passwort geändert, Wiederherstellungs-Code erstellt, benutzt oder entfernt, Schlüssel erneuert (aus der geprüften Kontokette, auf jedem Gerät gleich) und auf diesem Gerät: Notfallkit angezeigt, geheime Werte angezeigt, Anhänge geöffnet. Zuerst erscheinen die neuesten 50. |
 | **Sperren nach Inaktivität** | 1, 5, 15, 30, 60 Minuten (Standard 15) | Gilt ab dem nächsten Entsperren. Aktivität ist jede Anfrage aus den eigenen Seiten von PassReach. Sperrt das Betriebssystem den Bildschirm, sperrt sich der Tresor sofort mit. |
 | **Wenn die Zeit um ist** | „Sperren, schnelles Entsperren bleibt möglich“ / „Sperren, danach entsperrt nur das Master-Passwort“ | Schnelles Entsperren gibt es noch nicht; der Tresor sperrt einfach. |
 | **Zwischenablage leeren nach** | 10, 30, 60, 120 Sekunden | Gilt für jedes Kopieren in Popup und Tresor. |
 | **Neue Logins zum Speichern anbieten** | „Ja: Anmeldungen auf allen Websites bemerken“ / „Nur nach einem Ausfüllen durch PassReach“ | „Ja“ erfragt den Zugriff auf alle Websites und achtet dann auf jeder Seite auf abgeschickte Logins. |
 | **Nie zum Speichern fragen auf** | Liste von Websites | Wird von **Nie für diese Seite** in einem Speicherangebot gefüllt. |
-| **Gleichwertige Domains** | Gruppen von Domains | Wird angezeigt, aber von den Füllregeln der Alpha noch nicht genutzt. |
+| **Gleichwertige Domains** | Gruppen von Domains | Deine eigenen Gruppen nutzen die Füllregeln noch nicht; die eingebaute Liste schon. |
 | **Thema** | Wie das System, Nacht, Papier | Bleibt über Neustarts erhalten. |
 | **Sprache** | Wie im Browser, Deutsch, English | Bleibt über Neustarts erhalten; die Seite lädt neu und zeigt die neue Sprache. Offene Popups übernehmen sie beim nächsten Öffnen. |
 | **Konto-ID**, **ID dieses Geräts** | angezeigt, mit Kopieren | Hilfreich für Support und für die CLI (`passreach status` zeigt dieselben IDs). |
@@ -701,11 +713,11 @@ Der Statusfaden unten im Popup und in der Tresor-Ansicht:
 | **verbunden** | der Server antwortet, und seine Identität ist die gemerkte | nichts |
 | **N ausstehend** | N Änderungen auf diesem Gerät sind noch nicht beim Server | sie gehen von selbst hinaus; bleibt die Zahl stehen, **Jetzt synchronisieren** drücken |
 | **offline — N Änderungen warten auf den Server** | der Server ist nicht erreichbar, N Änderungen sind auf diesem Gerät gespeichert | den Server starten; sie gehen von selbst hinaus, sobald er wieder da ist |
-| **N Konflikte zu prüfen** | ein Eintrag wurde auf zwei Geräten zugleich geändert | den Eintrag öffnen und prüfen, welche Fassung stimmt |
+| **N Konflikte zu prüfen** | ein Eintrag wurde auf zwei Geräten zugleich geändert; beide Werte bleiben erhalten | den Eintrag prüfen; den anderen Wert kann PassReach noch nicht zeigen ([Kapitel 7](07-sync-and-devices.md#konflikte)) |
 | **offline — Änderungen werden nachgereicht** | der Server ist nicht erreichbar | den Server starten; ausstehende Änderungen bleiben gespeichert und gehen von selbst hinaus, sobald er wieder da ist. Ein neu gestarteter Browser zeigt das Konto gesperrt und entsperrt offline aus den gespeicherten Daten |
 | **Server nicht vertrauenswürdig** / „Server-Antworten werden abgelehnt“ | Daten vom Server haben eine Prüfung nicht bestanden; PassReach übernimmt nichts davon | siehe [Kapitel 9](09-troubleshooting.md#vertrauenszustände-des-servers); nichts ändern, der Person Bescheid sagen, die den Server betreibt |
 | **gesperrt** | der Tresor ist gesperrt | im Popup entsperren |
-| `status-no-account` | erscheint im Popup, wenn kein Konto besteht. Dieser rohe Text ist ein bekannter Anzeigefehler der Alpha (eine fehlende Übersetzung). | auf der Einrichtungsseite anmelden |
+| **noch kein Konto auf diesem Gerät** | die Erweiterung ist nicht eingerichtet | auf der Einrichtungsseite anmelden |
 
 Während der Einrichtung kann der Statusfaden „gesperrt“ sagen, obwohl der
 Tresor entsperrt ist; das ist ein kosmetischer Fehler der Alpha.
@@ -714,19 +726,24 @@ Tresor entsperrt ist; das ist ein kosmetischer Fehler der Alpha.
 
 | Berechtigung | Wozu |
 |---|---|
-| `storage` | die Server-Adresse und das Thema (keine Geheimnisse) |
+| `storage` | Thema, Sprache, Server-Adresse und der **Account Secret Key** dieses Kontos (nicht verschlüsselt; der Tresor selbst liegt verschlüsselt in der Datenbank der Erweiterung) |
+| `contextMenus` | die Einträge im Kontextmenü |
 | `activeTab`, `scripting` | um den aktuellen Tab zu füllen, nachdem du auf die Schaltfläche geklickt oder das Kürzel benutzt hast; das Füll-Skript wird nur dann eingefügt, nie in alle Seiten |
 | `idle` | um zu bemerken, wenn das Betriebssystem den Bildschirm sperrt, damit der Tresor mitsperrt; sonst wird nichts gelesen |
 | `sidePanel` (Chromium) | die Seitenleiste |
 | `clipboardWrite` | um einen kopierten Wert nach der eingestellten Zeit aus der Zwischenablage zu löschen, auch bei geschlossenem Popup |
 | `offscreen` (Chromium) | das verborgene Dokument der Erweiterung, das die Zeit für die Zwischenablage hält (es schließt sich nach dem Leeren selbst) |
 | optionaler Zugriff auf Hosts (`https://*/*`, `http://*/*`) | wird beim Anmelden erfragt, nur für die Adresse deines Servers; für alle Websites nur, wenn du „Neue Logins zum Speichern anbieten“ einschaltest |
-| `http://127.0.0.1/*` bei der Installation | nur in Builds mit `PR_DEV_HOSTS=1` |
+| `http://127.0.0.1/*` und `https://*/*` bei der Installation | nur in Builds mit `PR_DEV_HOSTS=1` |
 
 Die Erweiterung meldet keine Content-Skripte für alle Seiten an und keine
 Ressourcen, die Webseiten laden können. Mit „Neue Logins zum Speichern
 anbieten“ registriert sie ihr Erfassungs-Skript zur Laufzeit für alle Seiten;
 es meldet nur ein abgeschicktes Login an die Erweiterung und fügt der Seite
-nichts hinzu. Ihre Schlüssel existieren nur im
-Arbeitsspeicher ihres Hintergrunds; nichts davon wird in den Speicher des
-Browsers geschrieben.
+nichts hinzu.
+
+Die Schlüssel, die deinen Tresor öffnen, gibt es nur im Arbeitsspeicher ihres
+Hintergrunds, solange der Tresor entsperrt ist. Auf der Platte liegen der
+verschlüsselte Tresor, die Schlüssel dieses Geräts (versiegelt; zum Öffnen
+braucht es Master-Passwort und Account Secret Key) und der Account Secret Key
+selbst im Klartext.

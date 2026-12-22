@@ -11,11 +11,13 @@ secret.
 **Account Secret Key (ASK).** A random key of 52 characters (shown in groups
 of four) created with your account. Together with your master password it
 derives the key that opens your vault, so a stolen server database is useless
-for guessing your password. It is part of the emergency kit. In the alpha it
-is stored as a file in `<data-dir>/slots/`.
+for guessing your password. It is part of the emergency kit. Each device keeps
+a copy: the CLI in the login keychain (macOS) or a file in
+`<data-dir>/slots/` (Linux), the extension in the browser profile.
 
-**Alpha.** The release stage of PassReach 0.1.0-alpha.1: usable end to end,
-but not reviewed and not safe for real data.
+**Alpha.** The release stage of PassReach 0.2.0-alpha.1: usable end to end,
+but without audit and with known gaps
+([chapter 1](01-introduction.md#what-the-alpha-cannot-do)).
 
 **Argon2id.** The key-derivation function that turns your master password
 into key material. It is deliberately slow and memory-hungry (256 MiB) so
@@ -70,21 +72,21 @@ server fingerprint and a one-time token. Creates exactly one account.
 password, addresses, tags and notes.
 
 **Kit link.** `passreach:kit?u=…&f=…&a=…&g=…&k=…`: the emergency kit in one
-line (server, fingerprint, account ID, genesis hash, Account Secret Key). The
-alpha needs it to sign in on a new device.
+line (server, fingerprint, account ID, genesis hash, Account Secret Key). You
+need it to sign in on a new device without pairing.
 
 **Lock / unlock.** Locked: the device holds no key that opens the vault.
 Unlocking with the master password derives the keys again.
 
 **Master password.** The password you choose and remember. Nobody can reset
-it.
+it for you; only your own recovery code can replace it.
 
 **Match.** An item whose address belongs to the current page, so that the
-extension fills it without asking. In the alpha: an https page on the
-default port with exactly the item's host.
+extension fills it without asking. By default: same scheme, same port and
+same host, ignoring a leading `www.`; other modes can be set per address.
 
 **Pairing.** Adding a new device from an existing one by comparing a safety
-number. Planned.
+number.
 
 **Post-quantum (PQ).** Cryptography designed to resist attacks by quantum
 computers, here the NIST standards ML-KEM and ML-DSA.
@@ -95,14 +97,20 @@ may send per minute; protects against password guessing.
 **Related site.** An address on the same domain as the item's address, but
 not the same host. Filling asks first.
 
-**Replica.** A device's copy of a vault. In the alpha, replicas exist only in
-memory.
+**Recovery code.** A code (`RC-…`) you can create to set a new master password
+if you forget it. A key rotation invalidates it.
 
-**Revoke.** Removing a device from the account. Planned.
+**Replica.** A device's encrypted copy of a vault. It is stored on the device,
+so the vault opens without the server.
+
+**Revoke.** Removing a device from the account. The server then refuses it.
 
 **Rotation (key rotation).** Replacing the account's keys, for example after
 a device was lost, so that a removed device cannot read future data.
-Planned.
+It creates a new emergency kit.
+
+**Seed key.** A file on the server that encrypts the server's signing key. You
+need it, together with the backup key, to restore a backup.
 
 **Server identity (`server_id`).** The hash of the server's public signing
 key, printed by `passreachd` at start. The fingerprint is a short form of it.
@@ -120,7 +128,7 @@ devices and sending your own.
 
 **Trash.** Where removed items go before they are deleted for good.
 
-**TOTP.** Time-based one-time codes (two-factor codes). Planned.
+**TOTP.** Time-based one-time codes (two-factor codes).
 
 **Vault.** The encrypted collection of your items. Each account has a
 personal vault; shared vaults are planned.

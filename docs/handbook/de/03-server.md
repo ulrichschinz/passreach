@@ -5,11 +5,11 @@ Tresore und die signierten Kontoketten aller Konten darauf, signiert jede
 seiner Antworten und gibt Einladungen aus. Einen Schlüssel, der einen Tresor
 öffnet, sieht er nie.
 
-> **Grenzen der Alpha.** Der Alpha-Server lauscht nur auf Loopback (kein TLS),
-> speichert seinen Signaturschlüssel ohne Seed-Schlüssel (siehe
-> [Der Seed-Schlüssel](#der-seed-schlüssel)) unverschlüsselt auf der Festplatte und
-> hatte keine Sicherheitsprüfung. Betreibe ihn nur auf deinem eigenen Rechner
-> und mit Testdaten.
+> **Grenzen der Alpha.** `passreachd` lauscht nur auf Loopback und hat kein
+> eigenes TLS; andere Geräte erreichen ihn über `tailscale serve`. Ohne
+> Seed-Schlüssel liegt sein Signaturschlüssel unverschlüsselt auf der Platte
+> (siehe [Der Seed-Schlüssel](#der-seed-schlüssel)). Er hatte keine
+> Sicherheitsprüfung.
 
 ## Den Server starten
 
@@ -43,14 +43,14 @@ Der Server läuft im Vordergrund. **Strg-C** oder `SIGTERM` (das senden systemd 
 
 ## Optionen
 
-`passreachd` hat in der Alpha keine Konfigurationsdatei; alles wird auf der
+`passreachd` hat keine Konfigurationsdatei; alles wird auf der
 Kommandozeile eingestellt.
 
 | Option | Standard | Bedeutung |
 |---|---|---|
 | `--data DIR` | (Pflicht) | Datenverzeichnis. Wird angelegt, falls es fehlt (Rechte 0700). |
 | `--port N` | `8787` | TCP-Port auf 127.0.0.1. |
-| `--listen ADDR` | `127.0.0.1:8787` | Adresse und Port, zum Beispiel `127.0.0.1:9000` oder `[::1]:8787`. **Muss in der Alpha eine Loopback-Adresse sein**; alles andere wird abgelehnt. |
+| `--listen ADDR` | `127.0.0.1:8787` | Adresse und Port, zum Beispiel `127.0.0.1:9000` oder `[::1]:8787`. **Muss eine Loopback-Adresse sein**; alles andere wird abgelehnt. |
 | `--new-invite` | aus | Beim Start eine neue Einladung erzeugen und ihren Link ausgeben. |
 | `--no-request-log` | aus | Das Anfrageprotokoll abschalten. Standardmäßig schreibt passreachd je Anfrage eine Zeile nach stderr, zum Beispiel `ts=1765700000 event=request method=PUT path=/v1/pairing/{id}/hello status=200 ms=2 source=127.0.0.1`. Sie enthält keine Geheimnisse: keine Header, Tokens, Inhalte oder Query-Strings; Kennungen im Pfad (Pairing-Postfächer, Tresore, Blobs) erscheinen als `{id}`. |
 | `--no-rate-limits` | aus | Die Ratenbegrenzung abschalten. Nur für Tests, nicht empfohlen: `passreach unlock` macht es überflüssig; siehe [Ratenbegrenzung](#ratenbegrenzung). |
@@ -69,7 +69,7 @@ $ passreachd --data ~/passreach-test/server --listen 0.0.0.0:8787
 ```
 
 Die Meldung sagt „client signatures not yet verified“ (Client-Signaturen noch
-nicht geprüft); dieser Teil ist veraltet: Der Alpha-Server prüft
+nicht geprüft); dieser Teil ist veraltet: Der Server prüft
 Client-Signaturen (außer mit `--test-control`). Der fehlende TLS-Schutz ist
 der Grund, der weiter gilt.
 
@@ -77,8 +77,8 @@ Unterbefehle für Sicherungen (siehe [Sicherungen](#sicherungen)):
 
 ```
 passreachd backup-key --out SCHLÜSSELDATEI
-passreachd backup --data DIR --key SCHLÜSSELDATEI --out DATEI
-passreachd restore --from DATEI --key SCHLÜSSELDATEI --data DIR
+passreachd backup --data DIR --key SCHLÜSSELDATEI --out DATEI [--seed-key DATEI]
+passreachd restore --from DATEI --key SCHLÜSSELDATEI --data DIR [--seed-key DATEI]
 ```
 
 ### Exit-Status
@@ -242,15 +242,15 @@ nur seine Länge.
 
 ## Ports und Netzwerk
 
-- Die Alpha bindet sich nur an eine Loopback-Adresse, standardmäßig
+- `passreachd` bindet sich nur an eine Loopback-Adresse, standardmäßig
   `127.0.0.1:8787`.
 - `passreachd` selbst hat kein TLS. Damit andere Geräte ihn erreichen, setzt
   du `tailscale serve` davor (HTTPS durch Tailscale, nur im Tailnet; siehe
   [Betrieb als Dienst](#betrieb-als-dienst)). Das hybride TLS des Entwurfs
   ist weiter geplant (siehe [Roadmap](../../../ROADMAP.md)).
-- Weil die Erweiterung einfaches HTTP nur mit `localhost`/`127.0.0.1`
-  spricht, müssen Browser, CLI und Server in der Alpha auf demselben Rechner
-  laufen.
+- Erweiterung und CLI sprechen einfaches HTTP nur mit
+  `localhost`/`127.0.0.1`. Ohne `tailscale serve` (oder ein anderes vorgeschaltetes
+  HTTPS) müssen sie auf demselben Rechner laufen wie der Server.
 
 Um zwei Server nebeneinander zu betreiben (etwa für Tests), gib jedem ein
 eigenes `--data`-Verzeichnis und einen eigenen `--port`.
@@ -370,9 +370,9 @@ davor, sodass nur Geräte in deinem Tailnet ihn erreichen.
    Let's-Encrypt-Zertifikat von `tailscale serve` wird geprüft) und lehnt
    einfaches `http://` zu allem außer Loopback ab. Die Erweiterung fragt
    den Browser beim Verbinden oder Anmelden nach Zugriff auf den
-   `ts.net`-Host. Getestet in dieser Version: der CLI-Transport gegen einen
-   öffentlichen HTTPS-Server; ein vollständiger Kontodurchlauf über
-   `tailscale serve` wurde noch nicht ausgeführt.
+   `ts.net`-Host. Getestet im Dezember 2026 mit der
+   Docker-Installation: Anmelden, Synchronisieren und Füllen mit der
+   Erweiterung in Chrome über die Tailnet-Adresse.
 
 Firewall: Im LAN muss nichts offen sein; `passreachd` lauscht nur auf
 127.0.0.1, und die Unit verbietet allen anderen IP-Verkehr.
@@ -451,27 +451,50 @@ IP-Firewall anwenden; systemd warnt und überspringt sie).
    Clients, die an diesen Server gebunden sind, nehmen ihn an, weil die
    Identität dieselbe ist.
    **Ein Zurückspielen setzt den Server auf den Stand der Sicherung zurück.**
-   Jede spätere Änderung ist verloren, außer ein Gerät, das sie noch hat,
-   lädt sie erneut hoch; die Alpha-CLI behält keine ungesendeten Änderungen,
-   und Clients warnen nicht vor dem älteren Stand. Nach der Sicherung
-   benutzte Einladungen gelten wieder: widerrufe sie. Spiele die neueste
-   Datei zurück. Mit Seed-Schlüssel gib `backup` und `restore` zusätzlich
-   `--seed-key DATEI` mit.
+   Spätere Änderungen fehlen dann auf dem Server, und Geräte, die sie kennen,
+   lehnen den zurückgespielten Server ab; lies vor dem Ernstfall
+   [Was ein Zurückspielen für die Clients bedeutet](#was-ein-zurückspielen-für-die-clients-bedeutet).
+   Nach der Sicherung benutzte Einladungen gelten wieder: widerrufe sie. Mit
+   Seed-Schlüssel gib `backup` und `restore` zusätzlich `--seed-key DATEI` mit.
+
+   Spiele die neueste Datei zurück, **die dein Konto enthält**. Auf einem frisch
+   installierten Server kann die neueste Datei eine Sicherung dieses leeren
+   Servers sein. Prüfe das mit `passreach-admin --data DIR accounts list` (mit
+   Seed-Schlüssel zusätzlich `--seed-key DATEI`), bevor du den Server startest:
+   Dein Konto muss in der Liste stehen.
 
 Probiere ab und zu ein Zurückspielen auf einer anderen Maschine (oder in
 einem anderen Verzeichnis und Port): Eine Sicherung, die du nie
-zurückgespielt hast, ist eine Hoffnung, keine Sicherung.
+zurückgespielt hast, ist eine Hoffnung, keine Sicherung. Die Schritte für die
+Docker-Installation stehen in
+[Kapitel 12](12-live-phase.md#5-das-zurückspielen-üben).
 
 Mit [Seed-Schlüssel](#der-seed-schlüssel) liegt der Signaturschlüssel auch in der
 Sicherung nur verschlüsselt vor; sichere die Seed-Schlüsseldatei getrennt, sonst
 startet der zurückgespielte Server nicht.
 
-**Was ein Zurückspielen für die Clients bedeutet.** Eine zurückgespielte
-Sicherung ist ein älterer Stand. Der Entwurf lässt Geräte bemerken, dass der
-Server „zurückliegt“, und die fehlenden Änderungen erneut senden
-(`diag-vault-behind` in der Erweiterung). Ob die Alpha-Clients jeden solchen
-Fall beherrschen, wurde nicht getestet; da es keine lokale Kopie des Tresors
-gibt, gehen Änderungen nach der Sicherung verloren, die kein Gerät mehr hat.
+### Was ein Zurückspielen für die Clients bedeutet
+
+Eine zurückgespielte Sicherung ist ein älterer Stand. Der Entwurf lässt Geräte
+bemerken, dass der Server „zurückliegt“, und die fehlenden Änderungen erneut
+senden. **Die heutigen Clients können das noch nicht** (am 22.12.2026 mit der
+CLI geprüft; die Erweiterung nutzt denselben Code):
+
+- Ein Gerät, das nichts Neueres als die Sicherung gesehen hat, arbeitet weiter.
+- Ein Gerät, das neuere Änderungen kennt, lehnt den Server ab. Die Meldung
+  lautet „Eine Antwort des Servers ist nicht echt unterschrieben“
+  (`ServerUntrusted`). Es übernimmt nichts und lässt sich nicht entsperren,
+  solange der Server erreichbar ist. Seine eigene Kopie bleibt heil: Ist der
+  Server **aus**, entsperrt es offline und zeigt alles.
+- Zum Anmelden brauchst du das Notfallkit und das Master-Passwort **aus der Zeit
+  der Sicherung**. Nach einer späteren Schlüsselrotation oder Passwortänderung
+  scheitern die neuen mit `[WrongPassword]`.
+- Ein Gerät, das nach der Sicherung widerrufen wurde, hat wieder Zugang.
+  Widerrufe es noch einmal.
+
+Rette deshalb vor dem Zurückspielen die neueren Einträge von dem Gerät, das
+zuletzt benutzt wurde. Die Schritte stehen in
+[Kapitel 12](12-live-phase.md#wenn-der-server-verloren-ist).
 
 ## Den Server aktualisieren
 
@@ -493,7 +516,8 @@ trotzdem, bis die neue Version eine Weile gelaufen ist.
 
 ## Was der Server protokolliert
 
-`passreachd` gibt nur die Startzeilen oben aus und im Fehlerfall eine Zeile,
-die mit `passreachd:` beginnt, auf der Standardfehlerausgabe (zum Beispiel
-`passreachd: cannot persist state: …`). Anfragen protokolliert er nicht.
-Strukturierte Protokolle sind geplant.
+`passreachd` gibt die Startzeilen oben aus, je Anfrage eine Zeile auf der
+Standardfehlerausgabe (ohne Geheimnisse und ohne Kennungen;
+`--no-request-log` schaltet sie ab, siehe [Optionen](#optionen)) und im
+Fehlerfall eine Zeile, die mit `passreachd:` beginnt (zum Beispiel
+`passreachd: cannot persist state: …`).

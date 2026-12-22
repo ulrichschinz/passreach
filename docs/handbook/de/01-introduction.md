@@ -62,80 +62,103 @@ Rateversuch braucht zusätzlich den Account Secret Key.
 
 ## Was die Alpha kann
 
-Die Alpha 0.1.0-alpha.1 (14.12.2026) ist die erste Version, die du von Anfang
-bis Ende betreiben kannst. Im Alpha-Testlauf vom 14.12.2026 hat Folgendes
-funktioniert:
+Das beschreibt 0.2.0-alpha.1 mit Stand vom 22.12.2026.
 
 - **Server** `passreachd`: signiert jede Antwort mit einem hybriden Schlüssel
-  (ML-DSA-87 + ECDSA P-384), hält seinen Zustand in SQLite, prüft die
+  (ML-DSA-87 + ECDSA P-384), hält Zustand und Anhänge in SQLite, prüft die
   Signaturen der Clients, gibt Einladungen zur einmaligen Nutzung aus und
-  setzt Ratenbegrenzungen durch.
-- **CLI** `passreach`: ein Konto anlegen (`init`), sich auf einem zweiten
-  Gerät mit dem Kit-Link anmelden (`login`), Logins hinzufügen, auflisten,
-  suchen, anzeigen, bearbeiten, kopieren und löschen, Passwörter erzeugen,
-  synchronisieren, dazu eine interaktive `shell`.
-- **Zwei Geräte**: Eine Änderung auf einem CLI-Gerät kommt nach `sync` auf
-  einem anderen an.
-- **Browser-Erweiterung** (in Chromium getestet): mit dem Kit-Link anmelden,
-  die Einträge auflisten, suchen, einen Eintrag anzeigen, das Popup mit
-  Strg+Umschalt+L / ⌘⇧L öffnen und Benutzername und Passwort mit der
-  Eingabetaste in ein Anmeldeformular füllen.
+  setzt Ratenbegrenzungen durch. Dazu verschlüsselte Sicherungen, das
+  Zurückspielen, eine Selbstprüfung und ein Installationsskript für Docker mit
+  Tailscale ([Kapitel 3](03-server.md#betrieb-als-dienst)).
+- **CLI** `passreach`: ein Konto anlegen, Geräte per Pairing oder mit dem
+  Kit-Link hinzufügen, alle Eintragsarten, Suche, Einmal-Codes, Anhänge,
+  Import und Export, Bericht über schwache Passwörter, Verlauf der Einträge,
+  eine Sitzung (`unlock`) und eine interaktive `shell`
+  ([Kapitel 5](05-cli.md)).
+- **Browser-Erweiterung** (Chromium und Firefox): ein Konto anlegen oder
+  anmelden, Logins und Einmal-Codes füllen, neue Logins zum Speichern
+  anbieten, den Tresor bearbeiten, Passkeys auf Websites, Generator, Import und
+  verschlüsselter Export, Geräte ([Kapitel 6](06-extension.md)).
+- **Offline**: Der Tresor bleibt verschlüsselt auf dem Gerät. Du kannst ohne
+  Server entsperren, lesen und ändern; Änderungen werden später gesendet. Ein neu
+  hinzugefügtes Gerät muss vorher einmal synchronisieren.
+- **Geräte**: ein verlorenes Gerät entfernen, die Kontoschlüssel ersetzen,
+  einen Wiederherstellungs-Code für ein vergessenes Master-Passwort einrichten
+  ([Kapitel 8](08-security-guide.md#wenn-ein-gerät-verloren-geht)).
 
 ## Was die Alpha nicht kann
 
-Das sind die bekannten Lücken und Abweichungen der Alpha, aus
-[`docs/STATUS.md`](../../STATUS.md) (Abschnitt „Alpha sprint“) und
-[`docs/START.md`](../../START.md). Ihretwegen gilt die Regel „nur Testdaten“.
+Das sind die bekannten Lücken und Abweichungen, am 22.12.2026 am Code
+geprüft. Das Arbeitsprotokoll ist [`docs/STATUS.md`](../../STATUS.md)
+(Englisch).
 
 **Nicht geprüft**
 
-- Kein externes Audit. Keine Sicherheitsprüfung und keine Kritikrunde für den
-  Code, der im Alpha-Sprint zusammengeführt wurde. Der volle CI-Lauf
-  (`just ci`), Fuzzing und Coverage wurden auf diesem Stand nicht ausgeführt.
+- Es gab kein externes Audit.
+- Die seit dem 14.12.2026 zusammengeführten Teile (Server, Client,
+  Synchronisation, CLI, Erweiterung) hatten ihre Kritikrunden und
+  Sicherheitsprüfungen noch nicht.
+- Den Testserver, der die Clients absichtlich angreift (T-01), und den
+  Dauertest über 24 Stunden (T-02) gibt es noch nicht. Der volle Prüflauf
+  (`just ci`, mit Coverage und kurzem Fuzzing der Kern-Parser) lief am
+  15.12.2026 durch. Die Parser für importierte Dateien werden nicht gefuzzt.
+
+**Kann dich Daten oder den Zugang kosten**
+
+- **Nach dem Zurückspielen einer Sicherung lehnen Geräte, die neuere
+  Änderungen kennen, den Server ab** („Server nicht vertrauenswürdig“), statt
+  diese Änderungen erneut zu senden. Sie lassen sich nicht entsperren, solange
+  dieser Server erreichbar ist. Der Ausweg steht in
+  [Kapitel 12](12-live-phase.md#wenn-der-server-verloren-ist).
+- Ist `passreachd` angehalten, während `tailscale serve` noch für ihn antwortet,
+  arbeiten die Geräte nicht offline weiter, sondern verweigern das Entsperren
+  ([Kapitel 7](07-sync-and-devices.md#offline)).
+- **Ein neu hinzugefügtes Gerät lässt sich erst offline entsperren, wenn es einmal
+  synchronisiert hat.** Das gilt nach dem Anmelden mit dem Kit-Link, nach dem
+  Pairing und nach der Wiederherstellung. Führe auf jedem neuen Gerät einmal
+  `passreach sync` aus (Erweiterung: **Jetzt synchronisieren**)
+  ([Kapitel 7](07-sync-and-devices.md#offline)).
+- Eine Sicherung des Servers fasst höchstens 64 MiB. Mit großen Anhängen
+  schlägt sie fehl.
+- Ändern zwei Geräte denselben Wert, bleiben beide Werte erhalten, aber noch
+  kein Programm kann den Konflikt zeigen oder auflösen
+  ([Kapitel 7](07-sync-and-devices.md#konflikte)).
+- Ein Export enthält den Inhalt von Anhängen nicht, nur ihre Namen und Größen;
+  der Export nennt sie.
 
 **Abweichungen vom Sicherheitsentwurf**
 
-- Die Clients prüfen die **Signaturen der Server-Antworten noch nicht**. Sie
-  prüfen nur, ob die Identität des Servers (`server_id`) zu der in der
-  Einladung oder im Kit passt.
-- Der **Account Secret Key liegt als einfache Datei** mit den Rechten 0600 in
-  `<data-dir>/slots/`, nicht im Schlüsselbund des Betriebssystems. Wer deine
-  Dateien lesen kann, kann ihn lesen.
-- Der **Signaturschlüssel des Servers liegt unverschlüsselt** in seiner
-  Datenbank, nur durch die Dateirechte 0600 geschützt.
-- **Nur HTTP auf localhost, kein TLS.** Der Server weigert sich, auf etwas
-  anderem als einer Loopback-Adresse zu lauschen.
-- In der Erweiterung läuft Argon2id je Ableitung in einer frischen
-  WebAssembly-Instanz (ADR 0544); JavaScript-Kopien des Passworts lassen
-  sich nicht löschen.
-- Das Master-Passwort wird **nicht normalisiert** (NFKC). Verwende in
-  Test-Master-Passwörtern keine Zeichen außerhalb von ASCII.
-- Die Browser-Erweiterung leert die Zwischenablage nach dem Kopieren nicht.
+- Auf Linux, und in der Browser-Erweiterung auf jedem System, liegt der
+  **Account Secret Key ohne Schutz durch das Betriebssystem** auf der Platte.
+  Wer die Dateien deines Benutzers lesen kann, kann ihn lesen; dann schützt
+  dich nur noch dein Master-Passwort. Auf macOS nutzt die CLI den
+  Anmelde-Schlüsselbund.
+- Ohne [Seed-Schlüssel](03-server.md#der-seed-schlüssel) liegt der
+  **Signaturschlüssel des Servers unverschlüsselt** auf der Platte. Beide
+  Installationsskripte richten einen ein.
+- `passreachd` hat kein eigenes TLS und lauscht nur auf Loopback. HTTPS kommt
+  von `tailscale serve`; für diese Verbindung sorgt PassReach nicht selbst für
+  hybride Post-Quanten-Verschlüsselung.
+- Das Master-Passwort wird **nicht normalisiert** (NFKC). Verwende nur
+  einfache Buchstaben, Ziffern und ASCII-Zeichen, keine Umlaute oder Akzente.
+- JavaScript-Kopien des Master-Passworts in der Erweiterung lassen sich nicht
+  löschen.
+- Einstellungen wie die Sperrzeit gelten nur, bis der Browser oder der
+  Hintergrund der Erweiterung neu startet; danach gelten wieder die
+  Vorgaben (Sperren nach 15 Minuten, Zwischenablage leeren nach 30 Sekunden).
 
-**Fehlende Speicherung auf dem Gerät**
+**Noch nicht gebaut** (geplant, siehe [Roadmap](../../../ROADMAP.md))
 
-- Die Clients halten den Tresor nicht auf der Festplatte. Zum Entsperren
-  brauchst du den Server. Änderungen, die beim Ende eines Prozesses noch nicht
-  synchronisiert sind, gehen verloren (die CLI synchronisiert nach `add`,
-  `edit` und `rm` automatisch).
-- Die Erweiterung hält das Konto nur im Arbeitsspeicher. Nach einem Neustart
-  des Browsers oder einem Neuladen der Erweiterung musst du dich neu anmelden.
-- Einzelne CLI-Befehle melden sich jedes Mal beim Server an, außer eine
-  Sitzung läuft (`passreach unlock`); damit behält der Server seine
-  Standard-Ratenlimits.
-- Anhänge: Die Erweiterung schickt Dateien bis 40 MiB (die CLI bis 100 MiB).
+- Entsperren mit PIN oder Passkey; ein QR-Code für das Pairing; geteilte
+  Tresore; Karten und Identitäten in Formulare füllen; die Android-App; ein
+  Konto auf eine andere Serveradresse umziehen; signierte Releases und Einträge
+  in den Stores.
 
-**Noch nicht gebaut** (alles geplant, siehe [Roadmap](../../../ROADMAP.md))
+**Weniger getestet**
 
-- Entsperren mit PIN oder Passkey; Pairing in der Erweiterung und ein QR-Code
-  für den Pairing-Link (die CLI kann Pairing schon); Codes (TOTP); Teilen; Import und Export;
-  Schlüsselrotation; neue Logins von einer Webseite speichern; Füllen in
-  iframes und im Shadow DOM; der Rest des Admin-Werkzeugs (`status`,
-  `accounts disable`, `tui`); ein druckbares Notfallkit; die Android-App.
-
-**Nicht erneut getestet**
-
-- Firefox mit dem echten Client wurde im Alpha-Lauf nicht erneut getestet.
+- Firefox mit dem echten Client hat seinen automatischen Test am 14.12.2026
+  bestanden; der Test braucht einen laufenden Server und gehört nicht zu
+  `just ci`. Edge, Brave und Vivaldi wurden nicht getestet.
 
 ## Lizenzen
 
@@ -159,5 +182,6 @@ Jede Quelldatei trägt ihren eigenen SPDX-Kopf; `reuse lint` prüft das.
 ## Wie es weitergeht
 
 - PassReach bauen: [Kapitel 2](02-installation.md).
+- Mit deinen eigenen Passwörtern starten: [Kapitel 12](12-live-phase.md).
 - Den Entwurf verstehen: [`docs/architecture/overview.md`](../../architecture/overview.md)
   (Englisch).

@@ -4,23 +4,30 @@
 demselben Konto wie die Browser-Erweiterung und spricht mit deinem
 `passreachd`.
 
-> Benutze nur Testdaten. Siehe die [Warnung zur Alpha](index.md).
+> PassReach ist eine Alpha. Lies die [Warnung zur Alpha](index.md), bevor du
+> echte Passwörter speicherst.
 
 ## Wie sich die Alpha-CLI verhält
 
 Lies das zuerst; es erklärt die meisten Überraschungen.
 
 - **Jeder Befehl ist eine eigene Sitzung.** Ein Befehl, der den Tresor
-  braucht (`ls`, `get`, `add`, …), fragt nach dem Master-Passwort, meldet sich
-  beim Server an, holt den Tresor, erledigt seine Arbeit und vergisst am Ende
-  alles. Mit [`passreach shell`](#shell) bleibst du über mehrere Befehle
-  hinweg entsperrt.
-- **Der Server muss laufen**, sogar für `status`: Die CLI lädt beim Start das
-  gespeicherte Konto und prüft den Server.
+  braucht (`ls`, `get`, `add`, …), fragt nach dem Master-Passwort, öffnet den
+  Tresor, holt Neues, erledigt seine Arbeit und vergisst am Ende die Schlüssel.
+  Mit [`passreach unlock`](#unlock) oder [`passreach shell`](#shell) bleibst du
+  über mehrere Befehle hinweg entsperrt.
+- **Sie arbeitet auch ohne Server.** Der Tresor bleibt verschlüsselt auf diesem
+  Gerät. Ist der Server aus, zeigt `status` `offline`, und du kannst Einträge
+  weiter lesen und ändern. Ein Konto anlegen, ein neues Gerät anmelden, Pairing
+  und Anhänge brauchen den Server. **Ausnahme:** Ein Gerät, das du mit `login`,
+  `pair join` oder `recover` hinzugefügt hast, öffnet sich ohne Server erst, wenn
+  es einmal synchronisiert hat. Führe gleich nach dem Hinzufügen `passreach sync`
+  aus ([Kapitel 7](07-sync-and-devices.md#offline)).
 - **Änderungen werden sofort synchronisiert.** Nach `add`, `edit` und `rm`
-  synchronisiert die CLI, bevor sie endet, denn die Alpha hält keine lokale
-  Kopie des Tresors. Scheitert diese Synchronisation, sagt sie das und endet
-  mit Status 1 (siehe [Exit-Status](#exit-status)).
+  synchronisiert die CLI, bevor sie endet. Scheitert das, ist die Änderung
+  schon auf diesem Gerät gespeichert; die CLI gibt einen Hinweis aus, endet mit
+  Status 0 und sendet die Änderung bei der nächsten Synchronisation (siehe
+  [Exit-Status](#exit-status)).
 - **`passreach unlock` öffnet eine Sitzung** für Lesebefehle und einfache
   Änderungen, damit sie sich nicht neu anmelden und der Server seine Standard-Ratenlimits behält
   ([unlock](#unlock)). Starte den Server nicht mit `--no-rate-limits`.
@@ -67,16 +74,23 @@ Account
                                   the new emergency kit (--out: as a file)
   rotate status                   whether a key rotation waits for its kit
   rotate confirm-kit              the new kit is printed or saved: finish
-  unlock                          start a CLI session (15 min idle): read
-                                  commands then need no password
+  recovery-code [status]          whether a recovery code is set up
+  recovery-code create [--yes]    create (or replace) the recovery code; shown
+                                  once; needs the master password
+  recovery-code remove [--yes]    remove the recovery code (master password)
+  passwd                          change the master password (asks for the
+                                  current and the new one; other devices then
+                                  unlock with the new one)
+  kit [--out PATH]                show the emergency kit again (master
+                                  password); --out writes it as a text file
+                                  (mode 600) to print and then delete
+  recover [--kit-file PATH]       forgot the master password: recovery code +
+                                  new password (a new device also needs the kit)
+  unlock                          start a CLI session (15 min idle): reads
+                                  and simple changes then need no password
   lock                            end the session / lock the vault
   status                          account, lock, server trust, sync state
   sync [--watch]                  sync now; --watch follows changes live
-  sync                            sync now
-  emergency-kit [--out PATH]      show the emergency kit again (master password)
-  change-password                 change the master password
-  recovery-code [status|create|remove]
-                                  second way in if the master password is lost
   log [--limit N]                 security log: devices added/revoked, password,
                                   recovery code, key rotation, kit shown (alias security-log)
   doctor [<server-url>]           check the connection to the server step by step
@@ -95,6 +109,16 @@ Items
   pick [<terms>] [--field LABEL] [--show]
                                   fuzzy-find an item, choose it from a numbered list,
                                   then copy it (or show it with --show)
+  open <item> [--copy]            open the item's web address in the browser;
+                                  --copy also copies the password (30 s)
+  ssh-add <item> [--lifetime S] [--confirm]
+                                  add an SSH key item to the running ssh-agent
+                                  (through ssh-add's stdin, never a file)
+  ssh-key <item>                  print the public key of an SSH key item
+  add <name> --type ssh_key --key-file PATH
+                                  store an SSH key from its file (and PATH.pub);
+                                  asks nothing: other fields only from --field
+  wifi-qr <item>                  show a Wi-Fi item as a QR code to join (needs qrencode)
   add <name> [--url U]… [--username U] [--generate [generator options]]
              [--tag T]… [--notes N] [--favorite] [--totp] [--reprompt]
                                   add a login; asks for the password, empty = generate;
@@ -129,19 +153,6 @@ Items
   health                          weak, reused and old passwords, logins without 2FA
                                   (and sites that offer it), logins without address;
                                   offline, nothing is sent
-  attach ls <item>                attachments of an item
-  attach add <item> --file PATH [--name N]
-  attach get <item> --name N --out PATH   save one (new file, mode 0600)
-  attach rm <item> --name N
-  open <item> [--copy]            open the item's web address in the browser;
-                                  --copy also copies the password (30 s)
-  ssh-add <item> [--lifetime S] [--confirm]
-                                  add an SSH key item to the running ssh-agent
-                                  (through ssh-add's stdin, never a file)
-  ssh-key <item>                  print the public key of an SSH key item
-  add <name> --type ssh_key --key-file PATH
-                                  store an SSH key from its file (and PATH.pub)
-  wifi-qr <item>                  show a Wi-Fi item as a QR code to join (needs qrencode)
   run --env VAR=<item>[#field]… -- <command> [args]
                                   run a command with secrets in its environment
                                   (password unless #field names another field)
@@ -211,7 +222,7 @@ Befehl.
 | Option | Bedeutung |
 |---|---|
 | `--data-dir DIR` | Wo dieses Gerät seine Daten ablegt. Standard: `$PASSREACH_DIR`, sonst `~/.passreach`. Wird mit den Rechten 0700 angelegt, falls es fehlt. |
-| `--lang en\|de` | Sprache der Meldungen aus dem Client-Kern (Fehlertexte). Standard: aus `LC_ALL`, `LC_MESSAGES` oder `LANG`, sonst Englisch. Die eigenen Texte der CLI sind in der Alpha Englisch. |
+| `--lang en\|de` | Sprache der Meldungen aus dem Client-Kern (Fehlertexte). Standard: aus `LC_ALL`, `LC_MESSAGES` oder `LANG`, sonst Englisch. Die meisten eigenen Texte der CLI gibt es nur auf Englisch. |
 | `--fake` | Statt deines Servers das eingebaute Demo-Backend verwenden: ein Beispiel-Tresor mit 200 Einträgen, Master-Passwort `correct horse battery staple`, nach dem Ende des Prozesses bleibt nichts erhalten. |
 | `--empty` | Mit `--fake`: ohne Konto starten (um `init` und `login` auszuprobieren). |
 | `--seed N` | Mit `--fake`: Startwert für den erzeugten Beispiel-Tresor. |
@@ -288,7 +299,7 @@ gibt das Kit aus und wartet, bis du `saved` tippst. Ausführlich:
 | `--yes` | Nicht fragen, ob der Fingerabdruck übereinstimmt. |
 | `--device-name NAME` | Name dieses Geräts (Standard `PassReach CLI on <host name>`, höchstens so lang, wie der Client erlaubt). |
 
-Ohne Link greift der Alpha-Build auf die Einladung des Demo-Backends zurück
+Ohne Link greift diese Version auf die Einladung des Demo-Backends zurück
 (`(no invitation given; using the fake server's demo invitation)`), die mit
 einem echten Server nichts nützt. Gib den Link immer an.
 
@@ -327,10 +338,13 @@ Account: de2025ec…3d4669  Device: 0879ea07…416e0c
 | `--kit-file PATH` | Den Kit-Link aus einer Datei lesen (Leerraum davor und dahinter wird ignoriert). |
 | `--device-name NAME` | Name dieses Geräts. |
 
-In der Alpha funktioniert nur der vollständige Kit-Link; ein bloßer Account
+Nur der vollständige Kit-Link funktioniert; ein bloßer Account
 Secret Key scheitert mit `InvalidInput: kit (Malformed)`, auch wenn die
 Abfrage ihn noch anbietet. Siehe
 [Kapitel 7](07-sync-and-devices.md#ein-zweites-gerät-hinzufügen).
+
+Führe danach einmal `passreach sync` aus; vorher öffnet sich das Gerät nicht ohne
+Server.
 
 ### pair
 
@@ -385,7 +399,8 @@ Mit einem Wiederherstellungs-Code setzt du ein neues Master-Passwort, wenn
 du es vergessen hast (auf einem neuen Gerät zusammen mit dem Notfallkit).
 `status` sagt, ob einer eingerichtet ist. `create` fragt nach dem
 Master-Passwort und zeigt einmalig einen neuen Code, als `RC-` und 13
-Gruppen zu 4 Zeichen: schreib ihn auf und bewahre ihn beim Notfallkit auf.
+Gruppen zu 4 Zeichen: Schreib ihn auf und bewahre ihn **getrennt** vom
+Notfallkit auf, denn beide zusammen öffnen deinen Tresor.
 War schon ein Code eingerichtet, ersetzt `create` ihn (es fragt vorher;
 `--yes` überspringt die Frage), und der alte Code gilt nicht mehr. `remove`
 fragt nach dem Master-Passwort und entfernt den Code; ein vergessenes
@@ -431,11 +446,13 @@ fragt zuerst (`--yes` überspringt die Fragen), dann nach dem Master-Passwort;
 verschlüsselt jeden Eintrag neu, zeigt das neue Notfallkit (mit `--out` als
 Datei mit Modus 600) und fragt, ob es gedruckt oder gespeichert ist. Ja
 schließt die Rotation ab; Nein lässt sie offen bis
-`passreach rotate confirm-kit`. Vernichte das alte Kit: Es öffnet das Konto
-nicht mehr, und ein Wiederherstellungscode wird ungültig. `status` meldet,
+`passreach rotate confirm-kit`. Das alte Kit öffnet das Konto nicht mehr, und
+ein Wiederherstellungscode wird ungültig. Vernichte das alte Kit, sobald eine neue
+Sicherung des Servers außerhalb des Servers liegt; ältere Sicherungen öffnen sich
+nur damit. `status` meldet,
 ob eine Rotation offen ist und wie viele Einträge neu verschlüsselt sind.
-Andere Geräte übernehmen die neuen Schlüssel bei ihrem nächsten entsperrten
-Sync; siehe [Kapitel 7](07-sync-and-devices.md#schlüsselrotation).
+Andere Geräte übernehmen die neuen Schlüssel bei ihrer nächsten
+Synchronisation oder beim nächsten Entsperren; siehe [Kapitel 7](07-sync-and-devices.md#schlüsselrotation).
 
 ### recover
 
@@ -537,13 +554,13 @@ Last sync:    5 minutes ago
 Conflicts:    none
 ```
 
-`Last sync` zählt ab der letzten erfolgreichen Synchronisation seit dem Start
-von CLI oder Agent (vorher `not yet on this device (since the last start)`).
+`Last sync` ist die letzte erfolgreiche Synchronisation dieses Geräts; sie
+bleibt gespeichert, wenn das Programm endet.
 
 | Feld | Werte |
 |---|---|
 | Vault (Tresor) | `no account`, `locked`, `unlocked` |
-| Server trust (Vertrauen in den Server) | `ok`; `server behind (re-uploading)`; `restoring`; `SERVER UNTRUSTED (<reason>)`; `SERVER IDENTITY MISMATCH`; `key grant rejected` |
+| Server trust (Vertrauen in den Server) | `ok`; `SERVER UNTRUSTED (<reason>)`; `SERVER IDENTITY MISMATCH`. Die Zustände `server behind (re-uploading)`, `restoring` und `key grant rejected` sind geplant; der echte Client meldet sie noch nicht. `status` prüft den Tresor nicht und kann deshalb `ok` zeigen, während `ls` und `sync` mit `[ServerUntrusted]` scheitern; dann zählt der Fehler. |
 | Connection (Verbindung) | `online, connected to the server`, `online, syncing now`, `offline, changes will be sent later` |
 
 Was die Vertrauenszustände bedeuten:
@@ -563,7 +580,7 @@ dieses Geräts:
 Synced: 0 received, 0 sent, 0 new conflict(s).
 ```
 
-Da jeder einzelne Befehl beim Entsperren den Tresor holt, ist `sync` vor allem
+Da jeder einzelne Befehl beim Entsperren Neues holt, ist `sync` vor allem
 in der Shell nützlich oder um die Verbindung zu prüfen.
 
 ```
@@ -588,13 +605,10 @@ Live-Verbindungen je Gerät.
 
 ## Befehle für Einträge
 
-Die Alpha-CLI legt **Logins** an (Name, Benutzername, Passwort, Adressen,
-Tags, Notizen, Favorit) und hängt an jeden Eintrag **Anhänge** an (`attach`).
-Andere Arten von Einträgen sind geplant; Einmal-Codes importierter Einträge
-funktionieren (`totp`, `get`).
 Die CLI legt **Logins** an (Name, Benutzername, Passwort, Adressen, Tags,
-Notizen, Favorit, Einmal-Code) und **sichere Notizen** (`add --note`).
-Anhänge verwaltet `attach`; andere Arten von Einträgen kommen aus Importen.
+Notizen, Favorit, Einmal-Code), **sichere Notizen** (`add --note`) und jede
+andere Art von Eintrag (`add --type`, siehe [add](#add)). Dateien hängst du mit
+[`attach`](#attach-alias-attachment) an.
 
 
 ### ls (Alias: list)
@@ -621,7 +635,7 @@ Eine leere Liste gibt `(no items)` aus.
 |---|---|
 | (keine) | alle Einträge, die nicht archiviert und nicht im Papierkorb sind |
 | `--favorites` | Favoriten |
-| `--archive` | archivierte Einträge (die Alpha-CLI kann nichts archivieren) |
+| `--archive` | archivierte Einträge (siehe [`archive`](#weitere-befehle-für-einträge)) |
 | `--trash` | Einträge im Papierkorb |
 | `--codes` | Einträge mit Einmal-Code |
 | `--tag TAG` | nur Einträge mit diesem Tag; lässt sich mit den Optionen oben kombinieren |
@@ -648,6 +662,9 @@ die Extension füllt: „Here“ (Treffer) und „Related sites“ (ein anderer 
 derselben Website; die Extension füllt diese nur nach einer Bestätigung).
 Eine Adresse ohne `https://` gilt als `https`. Beispiel:
 `passreach match login.shop.co.uk`.
+
+#### Suchbegriffe und Filter
+
 Alle Begriffe müssen passen. Durchsucht werden Namen, Adressen,
 Benutzernamen, Notizen, Feldbezeichnungen und die übrigen nicht geheimen
 Felder; Passwörter und andere verborgene Werte nie. Ab fünf Zeichen wird ein
@@ -687,8 +704,7 @@ Password:  ******** (--show to reveal)
 Mit `--show` steht das Passwort im Klartext da und kann so im Verlauf deines
 Terminals landen. Nimm lieber `copy`. Weitere Zeilen erscheinen, wenn es etwas
 zu zeigen gibt: `Notes:`, `Passkey: <Seite> (<Konto>)` je gespeichertem
-Passkey, `Attachments: N`,
-`Conflicts: N (resolve in the app)`, `(in the trash)`.
+Passkey, `Attachments: N`, `(in the trash)`.
 
 Ein Feld mit Einmal-Code (TOTP) zeigt auch ohne `--show` den aktuellen Code mit
 den verbleibenden Sekunden, zum Beispiel `Totp:      492039 (17 s left)`; das
@@ -1161,15 +1177,19 @@ Konto, Server, Fingerabdruck, Genesis-Hash und den Account Secret Key. Mit
 | `recovery-code create` | Legt nach dem Master-Passwort einen Recovery-Code an und zeigt ihn **einmal**. Schreibe ihn auf und bewahre ihn getrennt vom Notfall-Kit auf. |
 | `recovery-code remove` | Entfernt nach dem Master-Passwort den Recovery-Code. |
 | `log` (auch `security-log`) | Das Sicherheitsprotokoll, neueste zuerst: Geräte hinzugefügt und widerrufen, Master-Passwort geändert, Wiederherstellungs-Code erstellt, benutzt oder entfernt, Schlüssel erneuert (diese stammen aus der geprüften Kontokette, jedes Gerät zeigt dasselbe) und auf diesem Gerät: Notfallkit angezeigt, geheime Werte angezeigt, Anhänge geöffnet. Jede Zeile zeigt Zeit (UTC), Ereignis und Gerät mit Namen; `--limit N` zeigt die neuesten N, `--json` liefert `kind`, `label`, `time`, `device_id`, `device_name`, `item_id`. |
-| `conflicts` | Einträge, die auf zwei Geräten geändert wurden, mit Feld, anderem Gerät und Zeit; `--json`. |
-| `conflicts resolve <item> --keep\|--use-other` | Löst alle Konflikte des Eintrags: `--keep` behält die Werte dieses Geräts, `--use-other` übernimmt die anderen (ein ersetztes Passwort kommt in den Passwortverlauf). |
+| `conflicts`, `conflicts resolve <item> --keep\|--use-other` | **Mit einem echten Konto noch nicht verfügbar**: Der Befehl antwortet mit `Unsupported`. `ls` markiert solche Einträge mit `!`; siehe [Konflikte](07-sync-and-devices.md#konflikte). Sie funktionieren nur in der Demo (`--fake`). |
 | `doctor [<server-url>]` | Prüft die Verbindung zu einem Server Schritt für Schritt und zeigt jeden Schritt: Name, Verbindung, sichere Verbindung, Server-Identität (gegen den Fingerabdruck, dem dein Konto vertraut; bei einem Server, den kein Konto nutzt, nur, ob er seine Antworten stimmig signiert), Anmeldung (wenn entsperrt) und die lokale Tresorkopie (wenn entsperrt). Danach dieses Gerät: lokaler Speicher, noch nicht synchronisierte Änderungen, Konflikte. Jeder fehlgeschlagene Schritt hat eine Zeile `fix:`; der Exit-Status ist dann ungleich null. Die Uhr wird nicht geprüft (das Protokoll überträgt keine Serverzeit). Ohne URL nimmt er den Server des Kontos, sonst `config server`. `--json` liefert `steps` (`step`, `outcome` `ok`/`failed`/`skipped`/`not_checked`, `error`, `remedy`) und `problems`. |
 
 ## Kontoeinstellungen: settings
 
-`passreach settings` zeigt und ändert die **kontoweiten** Einstellungen,
-dieselben, die die Einstellungsseite der Erweiterung zeigt; Änderungen
-erreichen deine anderen Geräte mit der nächsten Synchronisation.
+`passreach settings` zeigt und ändert die Einstellungen, die auch die
+Einstellungsseite der Erweiterung zeigt.
+
+> **Noch nicht dauerhaft.** In dieser Version liegen die Einstellungen nur im
+> Arbeitsspeicher. Eine Änderung mit der CLI ist weg, sobald der Befehl endet
+> (in `passreach shell`: sobald die Shell endet), und erreicht deine anderen
+> Geräte nicht, obwohl die CLI „account-wide, synced to your other devices“
+> ausgibt.
 
 ```
 passreach settings                                  # anzeigen (auch --json)
@@ -1201,7 +1221,7 @@ passreach config path                 # wo die Datei liegt
 | Schlüssel | Bedeutung |
 |---|---|
 | `lock-minutes` | Minuten ohne Nutzung, bis eine CLI-Sitzung (`unlock`) sperrt; 1 bis 480, Standard 15. `PASSREACH_AGENT_IDLE_SECS` hat Vorrang. |
-| `server` | Eine Server-Adresse, die `passreach doctor` prüft, solange es noch kein Konto gibt. Sie muss mit `https://` beginnen (`http://` nur für `localhost`). Sie leitet kein Konto um: Die Endpunkte des Kontos setzt `passreach settings set servers`. |
+| `server` | Eine Server-Adresse, die `passreach doctor` prüft, solange es noch kein Konto gibt. Sie muss mit `https://` beginnen (`http://` nur für `localhost`). Sie leitet kein Konto um: Ein Konto bleibt bei der Serveradresse, mit der es angelegt wurde. |
 
 Ungültige Werte werden abgelehnt, dann wird nichts geschrieben.
 

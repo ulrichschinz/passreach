@@ -8,7 +8,8 @@ ebenso ein [Installationsskript](#installationsskript-cli-und-server) für CLI
 und Server und ein [Entwurf einer Homebrew-Formel](#homebrew-formel-entwurf-nicht-veröffentlicht);
 signierte Releases sind geplant (siehe [Roadmap](../../../ROADMAP.md)).
 
-> Benutze nur Testdaten. Siehe die [Warnung zur Alpha](index.md).
+> PassReach ist eine Alpha. Lies die [Warnung zur Alpha](index.md), bevor du
+> echte Passwörter speicherst.
 
 ## Was du baust
 
@@ -240,10 +241,11 @@ Die Erweiterung gibt es in zwei Varianten:
 | **alpha** (echter Client) | `just ext-build-alpha` | „PassReach (alpha)“ | dein `passreachd` |
 | Demo | `just ext-build` | „PassReach (pre-alpha, demo data)“ | eingebaute Beispieldaten; speichert nichts |
 
-Für die Alpha baust du die echte Variante:
+Für deinen eigenen Server baust du die echte Variante:
 
 ```sh
-PR_DEV_HOSTS=1 just ext-build-alpha
+just ext-build-alpha                  # Server mit https://-Adresse
+PR_DEV_HOSTS=1 just ext-build-alpha   # Server auf http://127.0.0.1, derselbe Rechner
 ```
 
 Das kompiliert `crates/pr-wasm` mit dem echten Client zu WebAssembly
@@ -257,7 +259,7 @@ Build-Optionen (Umgebungsvariablen):
 
 | Variable | Wirkung |
 |---|---|
-| `PR_DEV_HOSTS=1` | Gibt der Erweiterung schon bei der Installation Zugriff auf `http://127.0.0.1`, sodass die Anmeldung an einem lokalen `passreachd` ohne Rückfrage nach der Berechtigung auskommt. **Nur diese Variante wurde in der Alpha getestet.** Ohne sie bittet das Anmeldeformular den Browser um die Erlaubnis, deinen Server zu erreichen. |
+| `PR_DEV_HOSTS=1` | Gibt der Erweiterung schon bei der Installation Zugriff auf `http://127.0.0.1`, sodass die Anmeldung an einem lokalen `passreachd` ohne Rückfrage nach der Berechtigung auskommt. Ohne sie bittet das Anmeldeformular den Browser um die Erlaubnis, deinen Server zu erreichen. Für einen Server mit einer Adresse `https://…ts.net` baust du **ohne** diese Variable. |
 | `PR_CLIENT=real`, `PR_WASM_PKG=<dir>` | Setzt `just ext-build-alpha` selbst (über `just ext-build-real <dir>`); du brauchst sie nicht direkt. |
 
 Die Erweiterung darf `https://`-Server erreichen und einfaches `http://` nur
@@ -287,24 +289,26 @@ unter eigenem Namen; sie wurden nicht getestet.
    die Datei `apps/extension/dist/manifest.json`.
 
 Firefox entfernt ein temporäres Add-on beim Beenden; du lädst es also nach
-jedem Neustart erneut. Firefox mit dem echten Client wurde im Alpha-Lauf
-**nicht erneut getestet**. Wenn das Anmeldeformular sagt, dass PassReach deine
+jedem Neustart erneut. Die Kennung des Add-ons ist fest; ob Firefox das
+gespeicherte Konto behält, wenn ein temporäres Add-on verschwindet, wurde aber
+nicht getestet: Halte den Kit-Link bereit. Wenn das Anmeldeformular sagt, dass PassReach deine
 Erlaubnis braucht, den Server zu erreichen, erlaube es.
 
 ### Nach einem neuen Build
 
 Wenn du die Erweiterung neu gebaut hast, klicke auf ihre Schaltfläche zum
 Neuladen (Chrome: auf ihrer Karte in `chrome://extensions`; Firefox:
-**Neu laden** in `about:debugging`). Das Neuladen beendet den Hintergrund der
-Erweiterung, deshalb musst du dich danach neu anmelden (die Alpha hält das
-Konto nur im Arbeitsspeicher).
+**Neu laden** in `about:debugging`). Das Neuladen sperrt den
+Tresor; das Konto bleibt, und du entsperrst mit dem Master-Passwort. Wenn du
+die Erweiterung **entfernst**, löscht der Browser ihre Daten: Danach brauchst
+du wieder den Kit-Link.
 
 ## Aktualisieren
 
 ```sh
 git pull
 cargo build --release -p pr-server -p pr-cli
-PR_DEV_HOSTS=1 just ext-build-alpha   # if you use the extension
+just ext-build-alpha   # falls du die Erweiterung nutzt; mit PR_DEV_HOSTS=1 für http://127.0.0.1
 ```
 
 Hast du mit dem Skript installiert, führe nach `git pull` statt der
@@ -313,9 +317,10 @@ aus; es ersetzt die Programme und startet den Benutzerdienst neu.
 
 Die letzte Zeile brauchst du nur, wenn du die Erweiterung benutzt. Bevor du
 einen Server aktualisierst, auf dem Daten liegen, die dir wichtig sind, lies
-[Den Server aktualisieren](03-server.md#den-server-aktualisieren). Es gibt
-noch keine Zusage, dass spätere Versionen das Datenformat der Alpha lesen
-können.
+[Den Server aktualisieren](03-server.md#den-server-aktualisieren). Die
+Datenbanken werden mit getesteten Migrationen angehoben (ADR 0699), aber die
+Spezifikation ist noch nicht eingefroren (G0). Mach deshalb vorher eine
+Sicherung und einen [Export](05-cli.md#export).
 
 ## Deinstallieren
 

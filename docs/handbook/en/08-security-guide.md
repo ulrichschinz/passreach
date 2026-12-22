@@ -1,10 +1,10 @@
 # 8. Security guide
 
-> **The alpha is not secure enough for real data.** It has had no external
-> audit and no security review of the alpha sprint code, and it deviates from
-> the design in the ways listed [below](#alpha-deviations). Everything in this
-> chapter about the design describes the goal; check the alpha deviations for
-> what holds today. **Use test data only.**
+> **PassReach is an alpha.** It has had no external audit and no security
+> review of the code merged since 2026-12-14, and it deviates from the design in
+> the ways listed [below](#alpha-deviations). Where this chapter describes the
+> design, check that table for what holds today. If you decide to store real
+> passwords anyway, follow [chapter 12](12-live-phase.md).
 
 ## A good master password
 
@@ -18,15 +18,17 @@ has both your server's database and your device's files).
   with special characters.
 - **Unique.** Never use your master password anywhere else.
 - **Memorable.** Nobody can reset it, not even the server's operator. If you
-  forget it, the vault cannot be opened.
+  forget it, only a [recovery code](#the-recovery-code) that you created
+  before gets you back in.
 - **Typed only into PassReach.** Never into a web page, even one that looks
   like PassReach. The extension's own pages show your home seal; web pages
   cannot.
-- Minimum length in the alpha: 8 characters. That is a technical lower
+- Minimum length: 8 characters. That is a technical lower
   bound, not a recommendation.
-- **Alpha:** use ASCII characters only. The alpha does not normalise the
-  password (NFKC), so the same password typed on a different keyboard layout
-  or system might not match.
+- **Only plain letters, digits and ASCII symbols; no umlauts, no accents.**
+  PassReach does not normalise the password yet (NFKC). The same `ü` can be
+  stored in two ways, and another system may then refuse the password. This
+  was reproduced on 2026-12-22.
 
 The key derivation is Argon2id with 256 MiB of memory on every guess, which
 makes guessing slow, but no key derivation saves a password that is easy to
@@ -52,8 +54,8 @@ password: with the code you set a new one, on a locked device directly
 new device together with the kit link from the emergency kit. Creating,
 replacing and removing it needs the master password. Treat the code like the
 emergency kit: on paper, in a safe place, never in the vault itself. Code
-and kit together open your vault. Replace the code if someone may have seen
-it, or after a device that knew it was lost; a key rotation invalidates it.
+and kit together open your vault, so keep them in **different** places. Replace the code if someone may have seen
+it, or after a device that knew it was lost; a key rotation invalidates it, so create a new one after each rotation.
 Without a recovery code, a forgotten master password can only be helped by
 another device of the account that is still unlocked.
 
@@ -61,9 +63,12 @@ another device of the account that is still unlocked.
 
 - **Extension:** locks after a period without activity, default 15 minutes
   (Settings → **Lock after inactivity**: 1, 5, 15, 30 or 60 minutes). It also
-  locks, and in the alpha forgets the account, when the browser closes or the
-  extension reloads. Choose a short time on shared or mobile computers.
-- **CLI:** each one-shot command locks when it ends. `passreach shell` stays
+  locks when the browser closes, the extension reloads or the operating system
+  locks the screen. For now a changed lock time returns to 15 minutes when
+  the browser restarts. Choose a short time on shared or mobile computers.
+- **CLI:** each one-shot command locks when it ends. A session started with
+  `passreach unlock` locks after 15 minutes without a command
+  (`passreach config set lock-minutes`). `passreach shell` stays
   unlocked until `lock`, `quit` or Ctrl-D; do not leave an unlocked shell
   unattended.
 - Lock by hand when you step away: popup menu → **Lock**, `> lock`, or `lock`
@@ -73,10 +78,11 @@ another device of the account that is still unlocked.
 
 - `passreach copy` clears the clipboard after 30 seconds if it still holds
   the copied value.
-- **Alpha:** the extension does **not** clear the clipboard. After copying
-  from the popup, copy something harmless afterwards. Clipboard managers and
-  clipboard sync between devices may keep copies; prefer filling over
-  copying.
+- The extension clears the clipboard after 30 seconds (Settings → **Clear the
+  clipboard after**) and at once when the vault locks, also if you copied
+  something else in the meantime.
+- Clipboard managers and clipboard sync between devices may keep copies;
+  prefer filling over copying.
 - `passreach get --show` prints secrets into your terminal and its
   scrollback.
 
@@ -86,7 +92,7 @@ another device of the account that is still unlocked.
 - When the popup asks "Fill on a related site?" or warns that the site is
   not the one the item was saved for, read the addresses. A look-alike domain
   is the classic phishing trick.
-- The alpha always asks before filling into a plain `http://` page.
+- PassReach always asks before filling into a plain `http://` page.
 
 ## If a device is lost
 
@@ -97,18 +103,19 @@ written from then on, and you get a new emergency kit (see
 [key rotation](07-sync-and-devices.md#key-rotation)). Change the passwords
 listed afterwards: the device could have read them.
 
-What a lost alpha device exposes:
+After a key rotation, create a new recovery code; the old one no longer works.
+The steps one by one are in [chapter 12](12-live-phase.md#8-if-a-device-is-lost).
+
+What a lost device exposes:
 
 | Lost | Exposure |
 |---|---|
-| a computer with a CLI data directory | the Account Secret Key: on macOS in the login keychain (service `passreach-cli`), on Linux in `<data-dir>/slots/` (a plain file). Together with your master password, a finder can open the account. |
-| a computer with the extension | while the browser runs and the vault is unlocked: everything. After the browser closed: nothing about the account remains. |
-| the server, its disk or a backup | ciphertext, metadata (below), and the server's **signing key**, which lets the finder impersonate your server |
+| a computer with a CLI data directory | the Account Secret Key (Linux: a plain file in `<data-dir>/slots/`; macOS: the login keychain, service `passreach-cli`) and the encrypted vault. Only your **master password** then protects the vault; a finder can try to guess it without your server. |
+| a computer with the extension | while the vault is unlocked: everything. Locked, or with the browser closed: the same as above, because the Account Secret Key and the encrypted vault are in the browser profile. |
+| the server, its disk or a backup | ciphertext and metadata (below). With a [seed key](03-server.md#the-seed-key) stored elsewhere the server's signing key stays encrypted; if the seed key lies on the same disk, or none is used, the finder can impersonate your server. |
 
-What you can do in the alpha: since it holds test data only, delete the
-account's data on the server (stop the server and delete its data
-directory) and start over with a new account. With real data this would not
-be enough, which is one reason the alpha must not hold real data.
+This is why the disks of your computers should be encrypted (FileVault, LUKS,
+BitLocker), and why a strong master password matters.
 
 ## What the server can and cannot see
 
@@ -140,28 +147,28 @@ Your devices check the signed account chain and the signed commits and reject
 anything that does not verify ("Server not trusted").
 
 **The server can always:** refuse service. A server that is down or
-malicious can keep you from syncing; the planned local replica keeps your
-vault readable in that case.
+malicious can keep you from syncing; your devices keep an encrypted copy and
+stay usable [offline](07-sync-and-devices.md#offline).
 
 ## Alpha deviations
 
-These deviations from the design weaken the protections above. They are why
-the alpha is for test data only ([`docs/STATUS.md`](../../STATUS.md),
-"Alpha sprint").
+These deviations from the design weaken the protections above. Checked against
+the code on 2026-12-22 ([`docs/STATUS.md`](../../STATUS.md) has the working
+log).
 
 | Deviation | Consequence |
 |---|---|
-| The **mock server** (`pr-mock-server`) signs with a fake signer; clients refuse it since H-4 (they verify every response signature, ADR 0691). Use `passreachd`. | None for `passreachd` users. |
-| No TLS; HTTP on loopback only. | Use the server only on the same machine as your clients. |
+| `passreachd` has no TLS of its own and listens on loopback only. HTTPS comes from `tailscale serve` or another front end. | Without such a front end, use the server only on the same machine as your clients. |
 | On **Linux** the **Account Secret Key** is a plain file (mode 0600) in `<data-dir>/slots/`, not in the Secret Service. On macOS it is in the login keychain (ADR 0695); an old slot file is moved there on first use. `PASSREACH_FILE_SLOTS=1` keeps the file on macOS too. | Anyone who can read your files gets the ASK (Linux, or with `PASSREACH_FILE_SLOTS`). On macOS, programs running as you can still read it through `/usr/bin/security`. |
-| The server's **signing key** is unencrypted in `passreachd.sqlite3` (mode 0600) unless `passreachd` is started with a seed key ([chapter 3](03-server.md#the-seed-key), ADR 0694). | Whoever copies the server's data directory or a backup can impersonate the server. |
-| Vault replicas are **not persisted**; the extension keeps the account in memory only. | No offline use; unsynced changes are lost; every browser restart means a new sign-in and a new device entry. |
+| The **extension** keeps the Account Secret Key in plain form in the browser profile (`storage.local`), on every system. | Anyone who can read the browser profile gets the ASK; only the master password is left. |
+| The server's **signing key** is unencrypted in `passreachd.sqlite3` (mode 0600) unless `passreachd` is started with a seed key ([chapter 3](03-server.md#the-seed-key), ADR 0694). Both install scripts create one. | Without a seed key, whoever copies the server's data directory can impersonate the server. |
+| After a server **restore**, devices that know newer changes refuse the server instead of sending those changes again. | They cannot unlock while the restored server is reachable ([chapter 12](12-live-phase.md#if-the-server-is-lost)). |
+| **Settings** are kept in memory only. | A shorter lock or clipboard time is lost at the next browser restart. |
+| **Conflicts** are kept but cannot be shown or resolved. | You may not notice which value lost. |
 | The CLI session agent holds the unlocked keys in memory for up to 15 min after the last command. | Malware running as your user can ask the agent for secrets while it runs; end it with `passreach lock`. |
 | In the extension, Argon2id runs in a separate WebAssembly instance that is wiped and discarded after each derivation (ADR 0544, 0696). The password itself passes through JavaScript strings, which cannot be wiped. | Copies of the master password can stay in browser memory until garbage collection. |
-| The master password is not NFKC-normalised. | Non-ASCII passwords may not match across systems. |
-| The extension does not clear the clipboard. | Copied secrets stay in the clipboard. |
-| No security review, no critique rounds, no fuzzing or coverage run on the sprint code; no external audit. | Unknown bugs are likely. |
-| Revocation and key rotation are missing. | A lost device cannot be locked out. |
+| The master password is not NFKC-normalised. | A master password with umlauts or accents may be refused on another system. |
+| No security review and no critique rounds on the code merged since 2026-12-14; no external audit; no attack server (T-01) and no endurance test (T-02) yet. The parsers of import files are not fuzzed. | Unknown bugs are likely. |
 
 ## Reporting a security problem
 
