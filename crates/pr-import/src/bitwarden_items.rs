@@ -196,7 +196,8 @@ fn credential_id(s: &str) -> Option<Vec<u8>> {
         return b64url(b).filter(|b| !b.is_empty());
     }
     let hex: Vec<u8> = s.bytes().filter(|b| *b != b'-').collect();
-    if hex.len() != 32 {
+    // from_str_radix alone would also take "+f".
+    if hex.len() != 32 || !hex.iter().all(u8::is_ascii_hexdigit) {
         return None;
     }
     hex.chunks(2)

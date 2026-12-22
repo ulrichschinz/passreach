@@ -157,3 +157,12 @@ fn bare_secret_and_steam() {
     assert_eq!(enc.kind, Kind::Steam);
     assert_eq!(enc.digits, 5);
 }
+
+/// Fuzz finding totp-percent-plus: `from_str_radix` takes a sign.
+#[test]
+fn a_percent_escape_has_two_hex_digits() {
+    for label in ["a%+f", "a%-1", "a%f", "a%zz"] {
+        let uri = format!("otpauth://totp/{label}?secret=JBSWY3DP");
+        assert!(Otp::parse(&uri).is_err(), "{uri}");
+    }
+}

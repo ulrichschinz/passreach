@@ -97,14 +97,14 @@ impl SimpleOrigin {
             let close = authority.find(']')?;
             let after = &authority[close + 1..];
             let port = match after.strip_prefix(':') {
-                Some(p) => Some(p.parse().ok()?),
+                Some(p) => Some(parse_port(p)?),
                 None if after.is_empty() => None,
                 None => return None,
             };
             (&authority[..=close], port)
         } else {
             match authority.rsplit_once(':') {
-                Some((h, p)) => (h, Some(p.parse().ok()?)),
+                Some((h, p)) => (h, Some(parse_port(p)?)),
                 None => (authority, None),
             }
         };
@@ -118,6 +118,14 @@ impl SimpleOrigin {
 
 /// The host without a leading `www.`, unless what remains is a public suffix:
 /// `www.github.io` is a site of its own, not another name of `github.io`.
+/// A port: digits only (`u16::from_str` would also take `+8443`).
+fn parse_port(s: &str) -> Option<u16> {
+    s.bytes()
+        .all(|b| b.is_ascii_digit())
+        .then(|| s.parse().ok())
+        .flatten()
+}
+
 fn strip_www(host: &str) -> &str {
     host.strip_prefix("www.")
         .filter(|rest| registrable_domain(rest).is_some())
@@ -152,16 +160,20 @@ fn prefix_hit(stored: &str, url: &str) -> bool {
 }
 
 /// Whether `pattern` matches the whole of `url` (mode `regex`). The
-/// pattern is anchored; an invalid or oversized pattern never matches.
+/// pattern is anchored; an invalid or oversized pattern never matches. It
+/// must be a valid expression by itself, or it could close the group that
+/// anchors it: `a)|(?:x` would match every address with an `x` in it.
 fn regex_hit(pattern: &str, url: &str) -> bool {
     if pattern.len() > 1024 {
         return false;
     }
-    regex::RegexBuilder::new(&format!("^(?:{pattern})$"))
-        .size_limit(1 << 20)
-        .dfa_size_limit(1 << 20)
-        .build()
-        .is_ok_and(|r| r.is_match(url))
+    let build = |p: &str| {
+        regex::RegexBuilder::new(p)
+            .size_limit(1 << 20)
+            .dfa_size_limit(1 << 20)
+            .build()
+    };
+    build(pattern).is_ok() && build(&format!("^(?:{pattern})$")).is_ok_and(|r| r.is_match(url))
 }
 
 /// The small built-in list of equivalent domains (C-08): sites that sign
@@ -459,6 +471,37 @@ mod tests {
             )
             .0,
             Level::Hit
+        );
+    }
+
+    /// Fuzz finding match-regex-anchor-escape: a pattern that closes the
+    /// anchoring group itself matched foreign addresses.
+    #[test]
+    fn a_regex_cannot_leave_its_anchors() {
+        let hit = |pattern: &str, page: &str| lv(pattern, Mode::Regex, page).0 == Level::Hit;
+        for pattern in ["a)|(?:x", "x)|(x", ")|(", "a)|(?:.*"] {
+            assert!(!hit(pattern, "https://other.test/?x"), "{pattern}");
+        }
+        assert!(!hit("x|https://a", "https://other.test/?x"));
+        assert!(hit(r"https://(a|b)\.test/.*", "https://a.test/x"));
+        assert!(!hit(r"https://(a|b)\.test/", "https://a.test/x"));
+        assert!(!hit(r"(?m)https://a\.test/", "https://a.test/\nx"));
+    }
+
+    /// Fuzz finding match-port-plus: `u16::from_str` takes a sign.
+    #[test]
+    fn a_port_has_digits_only() {
+        for url in [
+            "https://x.test:+8443",
+            "https://[::1]:+8443",
+            "x.test:-1",
+            "x.test:",
+        ] {
+            assert_eq!(SimpleOrigin::parse(url), None, "{url}");
+        }
+        assert_eq!(
+            SimpleOrigin::parse("https://x.test:8443").and_then(|o| o.port),
+            Some(8443)
         );
     }
 

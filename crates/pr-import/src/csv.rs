@@ -285,11 +285,11 @@ pub fn import_generic(bytes: &[u8], map: &ColumnMap) -> Result<Import, ImportErr
         let notes = get(c_notes);
         let mut title = get(c_title).trim().to_owned();
         if title.is_empty() {
-            title = if url.is_empty() {
-                format!("Imported {}", n + 1)
-            } else {
-                host_of(url)
-            };
+            host_of(url).trim().clone_into(&mut title);
+        }
+        // An address without a host, such as file:///x, names nothing.
+        if title.is_empty() {
+            title = format!("Imported {}", n + 1);
         }
         if url.is_empty() && user.is_empty() && pw.is_empty() && notes.is_empty() && totp.is_empty()
         {

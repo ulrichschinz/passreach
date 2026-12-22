@@ -52,8 +52,16 @@ impl From<Export> for Records {
             text: format!("not in the export file: {text}"),
         });
         out.notes.extend(whole);
-        for (n, item) in export.items.into_iter().enumerate() {
+        for (n, mut item) in export.items.into_iter().enumerate() {
             let position = position(n + 1);
+            // An item needs a name; without this it would be left out.
+            if item.name.trim().is_empty() {
+                item.name = format!("(untitled {position})");
+                out.notes.push(Note {
+                    position,
+                    text: format!("{}: had no name in the file", item.name),
+                });
+            }
             let left_out = item.left_out().map(|l| Note {
                 position,
                 text: format!("{}: {l}", item.name),

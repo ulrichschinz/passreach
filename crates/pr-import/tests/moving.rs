@@ -923,3 +923,40 @@ fn csv_records_keep_their_roles() {
     assert!(notes.iter().any(|n| n.contains("row 3: has more cells")));
     assert!(!notes.iter().any(|n| n.contains("surplus")));
 }
+
+/// Fuzz finding import-blank-title: every source gives an entry without a
+/// usable name one, as the vault refuses a blank name and the entry would be
+/// left out.
+#[test]
+fn an_entry_without_a_name_is_taken_over() {
+    let bitwarden = read(r#"{"items":[{"type":1,"name":" ","login":{"password":"p"}}]}"#);
+    let csv = |text: &str| Records::from(pr_import::csv::import(text.as_bytes()).unwrap());
+    let export = Export {
+        items: vec![ExportItem {
+            name: " ".to_owned(),
+            template: "login".to_owned(),
+            ..ExportItem::default()
+        }],
+        ..Export::default()
+    };
+    for (records, name) in [
+        (bitwarden, "(untitled 1)"),
+        (
+            csv("name,url,username,password\n,file:///x,u,p\n"),
+            "Imported 1",
+        ),
+        (
+            csv("name,url,username,password\n \t,https:// /x,u,p\n"),
+            "Imported 1",
+        ),
+        (
+            csv("name,url,username,password\n,https://x.test/a,u,p\n"),
+            "x.test",
+        ),
+        (Records::from(export), "(untitled 1)"),
+    ] {
+        let (items, _) = stored(&records);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].name, name);
+    }
+}

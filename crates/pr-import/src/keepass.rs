@@ -28,6 +28,8 @@ enum Tok<'a> {
     },
     Close(&'a str),
     Text(&'a str),
+    /// The content of a CDATA section: taken as it is, entities included.
+    Cdata(&'a str),
 }
 
 fn tokens(s: &str) -> Result<Vec<Tok<'_>>, ImportError> {
@@ -47,7 +49,7 @@ fn tokens(s: &str) -> Result<Vec<Tok<'_>>, ImportError> {
                     + 3;
             } else if rest.starts_with("<![CDATA[") {
                 let end = rest.find("]]>").ok_or_else(|| bad("unterminated CDATA"))?;
-                out.push(Tok::Text(&rest[9..end]));
+                out.push(Tok::Cdata(&rest[9..end]));
                 i += end + 3;
             } else if rest.starts_with("<!") {
                 return Err(bad("DOCTYPE not accepted"));
@@ -92,16 +94,17 @@ fn unescape(t: &str, out: &mut String) -> Result<(), ImportError> {
             "quot" => '"',
             "apos" => '\'',
             _ => {
-                let n = if let Some(h) = ent.strip_prefix("#x").or_else(|| ent.strip_prefix("#X")) {
-                    u32::from_str_radix(h, 16).ok()
-                } else if let Some(d) = ent.strip_prefix('#') {
-                    d.parse().ok()
-                } else {
-                    None
+                let (digits, radix) = match ent.strip_prefix("#x").or(ent.strip_prefix("#X")) {
+                    Some(h) => (h, 16),
+                    None => (ent.strip_prefix('#').unwrap_or(""), 10),
                 };
-                n.and_then(char::from_u32).ok_or_else(|| {
-                    ImportError::Format(format!("KeePass XML: unknown entity &{ent};"))
-                })?
+                // The text may be part of a password, so the error does not
+                // show it; from_str_radix would also take a sign.
+                Some(digits)
+                    .filter(|d| d.chars().all(|c| c.is_digit(radix)))
+                    .and_then(|d| u32::from_str_radix(d, radix).ok())
+                    .and_then(char::from_u32)
+                    .ok_or_else(|| ImportError::Format("KeePass XML: unknown entity".into()))?
             }
         };
         out.push(ch);
@@ -183,7 +186,7 @@ impl Entry {
     fn title(&self) -> Option<&str> {
         self.strings
             .iter()
-            .find(|(k, v, _)| k == "Title" && !v.is_empty())
+            .find(|(k, v, _)| k == "Title" && !v.trim().is_empty())
             .map(|(_, v, _)| v.as_str())
     }
 }
@@ -265,6 +268,11 @@ pub fn import(bytes: &[u8]) -> Result<Import, ImportError> {
             Tok::Text(x) => {
                 if !stack.contains(&"History") {
                     unescape(x, &mut text)?;
+                }
+            }
+            Tok::Cdata(x) => {
+                if !stack.contains(&"History") {
+                    text.push_str(x);
                 }
             }
             Tok::Close(name) => {
@@ -433,7 +441,7 @@ fn to_item(e: Entry, path: &[&str], report: &mut ImportReport) -> ImportedItem {
             uri_match: None,
         });
     }
-    if title.is_empty() {
+    if title.trim().is_empty() {
         title = "Untitled".into();
     }
     if e.binaries > 0 {
@@ -562,12 +570,38 @@ line2</Value></String>
         assert!(!rep.contains("OLDPW") && !rep.contains("p<w"));
     }
 
+    fn one(entry: &str) -> ImportedItem {
+        let file = format!("<KeePassFile><Root><Entry>{entry}</Entry></Root></KeePassFile>");
+        import(file.as_bytes()).unwrap().items.remove(0)
+    }
+
+    /// Fuzz finding keepass-cdata-entities: CDATA is taken as it is.
+    #[test]
+    fn cdata_is_not_unescaped() {
+        for value in ["&amp;", "a & b", "&", "p&lt;w;", "&#65;"] {
+            let it = one(&format!(
+                "<String><Key>Password</Key><Value>x&amp;<![CDATA[{value}]]></Value></String>"
+            ));
+            assert_eq!(it.fields[0].value.as_str(), format!("x&{value}"));
+        }
+    }
+
+    /// Fuzz finding import-blank-title: the vault refuses a blank name.
+    #[test]
+    fn a_blank_title_becomes_a_name() {
+        let it = one("<String><Key>Title</Key><Value> </Value></String>");
+        assert_eq!(it.title, "Untitled");
+    }
+
     #[test]
     fn rejects_malformed() {
         assert!(import(b"<x></x>").is_err());
         assert!(import(b"<!DOCTYPE x [<!ENTITY a \"b\">]><KeePassFile></KeePassFile>").is_err());
         assert!(import(b"<KeePassFile><Root></KeePassFile>").is_err());
-        assert!(import(b"<KeePassFile><Root>&bogus;</Root></KeePassFile>").is_err());
+        assert!(import(b"<KeePassFile><Root>&#+65;</Root></KeePassFile>").is_err());
+        // The message shows nothing of the text, which may be a password.
+        let e = import(b"<KeePassFile><Root>&bogus;</Root></KeePassFile>").unwrap_err();
+        assert!(!e.to_string().contains("bogus"), "{e}");
         assert!(import(b"<KeePassFile><Root>").is_err());
     }
 }
