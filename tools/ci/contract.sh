@@ -20,7 +20,8 @@ log="$(mktemp)"
 trap 'rm -rf "$skip_dir" "$log"' EXIT
 export PASSREACH_CONTRACT_SKIP_DIR="$skip_dir"
 
-args=(nextest run -p pr-api-contract --locked --no-fail-fast)
+# No colour: the summary line is read below, and CI sets CARGO_TERM_COLOR=always.
+args=(nextest run -p pr-api-contract --locked --no-fail-fast --color never)
 if [ -n "$url" ]; then
     export PASSREACH_CONTRACT_URL="$url"
     args+=(--test-threads 1)

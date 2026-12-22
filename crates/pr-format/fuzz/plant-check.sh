@@ -26,6 +26,9 @@ cd "$(dirname "$0")"
 secs="${1:-300}"
 mode="${2:-w4}"
 nightly="${PR_FUZZ_NIGHTLY:?set PR_FUZZ_NIGHTLY to the dated nightly}"
+# A prebuilt cargo-fuzz (CI) is a musl binary and would build for musl, which
+# has no address sanitizer: name the toolchain's own host.
+host="$(rustc "+$nightly" -vV | sed -n 's/^host: //p')"
 src=../src/cbor.rs
 check='if hl != head_len(arg) {'
 grep -qF "$check" "$src" || { echo "plant-check: shortest-form check not found in $src" >&2; exit 2; }
@@ -42,7 +45,7 @@ sed -i.bak "s/$check/$planted/" "$src" && rm -f "$src.bak"
 ! grep -qF "$check" "$src"
 mkdir -p seeds
 python3 make-seeds.py seeds >/dev/null
-cargo "+$nightly" fuzz build -O 2>/dev/null
+cargo "+$nightly" fuzz build -O --target "$host" 2>/dev/null
 targets=("common 8192" "account 65536" "vault 32768" "item 8192" "session 32768" "api 65536" "differential 32768" "structured 4096")
 for t in "${targets[@]}"; do
     set -- $t
@@ -51,7 +54,7 @@ for t in "${targets[@]}"; do
     cp -R "corpus/$1/." "$work/corpus-$1/"
     (start=$(date +%s)
      code=0
-     cargo "+$nightly" fuzz run -O "$1" "$work/corpus-$1" "seeds/$1" -- \
+     cargo "+$nightly" fuzz run -O --target "$host" "$1" "$work/corpus-$1" "seeds/$1" -- \
         -max_total_time="$secs" -max_len="$2" -malloc_limit_mb=64 -dict=cbor.dict -use_value_profile=1 \
         -artifact_prefix="$work/art-$1/" > "$work/$1.log" 2>&1 || code=$?
      echo "$1 $code $(( $(date +%s) - start ))" >> "$work/result.txt") &

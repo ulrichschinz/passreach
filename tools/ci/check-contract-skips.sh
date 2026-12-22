@@ -44,7 +44,7 @@ fail() {
 if (unset PASSREACH_CONTRACT_ALLOW_SKIP; "$here/contract.sh" "$url") >"$log" 2>&1; then
     fail "a run against a --no-admin mock was green"
 fi
-line="$(grep '^contract: [0-9]* of [0-9]* tests skipped' "$log" | tail -n 1)"
+line="$(grep '^contract: [0-9]* of [0-9]* tests skipped' "$log" | tail -n 1)" || true
 [ -n "$line" ] || fail "no skip summary"
 skipped="$(echo "$line" | sed 's/^contract: \([0-9]*\) of.*/\1/')"
 [ "$skipped" -gt 0 ] || fail "no test skipped against a --no-admin mock: $line"
@@ -52,6 +52,6 @@ echo "check-contract-skips: not green without permission ($line)"
 
 # 2. With explicit permission it passes, and still reports the skips.
 PASSREACH_CONTRACT_ALLOW_SKIP=1 "$here/contract.sh" "$url" >"$log" 2>&1 || fail "the run failed although skips were allowed"
-line2="$(grep '^contract: [0-9]* of [0-9]* tests skipped' "$log" | tail -n 1)"
+line2="$(grep '^contract: [0-9]* of [0-9]* tests skipped' "$log" | tail -n 1)" || true
 [ "$line2" = "$line" ] || fail "different skip summary with permission: $line2"
 echo "check-contract-skips: green only with PASSREACH_CONTRACT_ALLOW_SKIP=1 ($line2)"

@@ -8,7 +8,8 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    # ci/**: try a change on GitHub before it reaches main.
+    branches: [main, "ci/**"]
   pull_request:
   merge_group:
 
@@ -167,7 +168,7 @@ jobs:
   extension:
     name: Extension (design tokens, build, lint, typecheck, audit, Playwright and axe in Chromium and Firefox)
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -178,7 +179,10 @@ jobs:
           package-manager-cache: false
       - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
-          tool: just@1.59.0
+          tool: just@1.59.0,wasm-bindgen@0.2.130
+      # `just ext-build` builds the pr-wasm bindings first (ADR 0576).
+      - name: Install the pinned Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
       - run: just npm-pins
       - run: just design-check
       - run: just design-lint

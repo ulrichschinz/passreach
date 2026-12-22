@@ -18,6 +18,9 @@ set -uo pipefail
 cd "$(dirname "$0")"
 secs="${1:?usage: run.sh SECONDS}"
 nightly="${PR_FUZZ_NIGHTLY:?set PR_FUZZ_NIGHTLY to the dated nightly}"
+# A prebuilt cargo-fuzz (CI) is a musl binary and would build for musl, which
+# has no address sanitizer: name the toolchain's own host.
+host="$(rustc "+$nightly" -vV | sed -n 's/^host: //p')"
 expected="merge tamper verify"
 
 fail() {
@@ -32,7 +35,7 @@ cargo "+$nightly" metadata --locked --format-version 1 > /dev/null ||
 listed="$(cargo "+$nightly" fuzz list | grep -v '^seeds$' | sort | tr '\n' ' ' | sed 's/ $//')" ||
     fail "cargo fuzz list failed"
 [ "$listed" = "$expected" ] || fail "targets are '$listed', expected '$expected'"
-cargo "+$nightly" fuzz build -O || fail "the fuzz targets do not build"
+cargo "+$nightly" fuzz build -O --target "$host" || fail "the fuzz targets do not build"
 rm -rf seeds
 # Keep the chain of an earlier run (the corpus was built against it).
 if [ -f chain.bin ]; then export PR_VAULT_FUZZ_CHAIN="$PWD/chain.bin"; fi
@@ -44,7 +47,7 @@ mkdir -p logs
 date -u '+start %FT%TZ' > logs/times.txt
 for t in $expected; do
     mkdir -p "corpus/$t" "seeds/$t" "artifacts/$t"
-    (cargo "+$nightly" fuzz run -O "$t" "corpus/$t" "seeds/$t" -- \
+    (cargo "+$nightly" fuzz run -O --target "$host" "$t" "corpus/$t" "seeds/$t" -- \
         -max_total_time="$secs" -max_len=65536 -rss_limit_mb=2048 -print_final_stats=1 \
         > "logs/$t.log" 2>&1; echo "$?" > "logs/$t.exit") &
 done

@@ -17,6 +17,9 @@ set -uo pipefail
 cd "$(dirname "$0")"
 secs="${1:?usage: run.sh SECONDS}"
 nightly="${PR_FUZZ_NIGHTLY:?set PR_FUZZ_NIGHTLY to the dated nightly}"
+# A prebuilt cargo-fuzz (CI) is a musl binary and would build for musl, which
+# has no address sanitizer: name the toolchain's own host.
+host="$(rustc "+$nightly" -vV | sed -n 's/^host: //p')"
 
 # The seven targets of Cargo.toml; a new target is added here as well.
 expected="aead_open kem_decap open_mut open_raw pk_parse unpad verify"
@@ -34,14 +37,14 @@ listed="$(echo "$listed" | sort | tr '\n' ' ' | sed 's/ $//')"
 
 # Build all targets first: a target that does not compile fails the run
 # instead of being skipped.
-cargo "+$nightly" fuzz build -O || fail "the fuzz targets do not build"
+cargo "+$nightly" fuzz build -O --target "$host" || fail "the fuzz targets do not build"
 
 mkdir -p logs
 status=0
 for t in $expected; do
     echo "crypto-fuzz: $t for $secs s"
     log="logs/$t.log"
-    cargo "+$nightly" fuzz run -O "$t" -- -max_total_time="$secs" -print_final_stats=1 >"$log" 2>&1
+    cargo "+$nightly" fuzz run -O --target "$host" "$t" -- -max_total_time="$secs" -print_final_stats=1 >"$log" 2>&1
     rc=$?
     grep -E '^(Done|stat::number_of_executed_units|stat::peak_rss_mb)|ERROR|panicked' "$log" || true
     if [ "$rc" -ne 0 ]; then
