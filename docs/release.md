@@ -170,7 +170,8 @@ the terminal).
 
 1. `CHANGELOG.md`: section `## [<version>] - <date>`.
 2. Version bumped everywhere (section 1); `just release-test` green.
-3. Green `just ci` on the release commit.
+3. Green `just ci` on the release commit, or a green CI run started by hand
+   (`workflow_dispatch`): a normal push may skip the long crypto gates (ADR 0701).
 4. `just ext-package`, `just release-native`, `just release-native-linux`,
    `just release-sums`.
 5. Rebuild once more and compare the extension checksums (reproducibility).

@@ -12,12 +12,17 @@ on:
     branches: [main, "ci/**"]
   pull_request:
   merge_group:
+  # The long pr-crypto gates run on every change that touches them, and
+  # nightly and on demand (before a release) in any case (ADR 0701).
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -126,6 +131,23 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      # Push to main: since the previous push. Branches: since main.
+      # Anything else (nightly, by hand, merge queue): always.
+      - name: Does this change touch what the long gates test?
+        id: crypto
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          python3 tools/ci/crypto-changed.py --self-test
+          case "$EVENT:$REF" in
+            push:refs/heads/main) long="$(python3 tools/ci/crypto-changed.py "$BEFORE")" ;;
+            push:* | pull_request:*) long="$(python3 tools/ci/crypto-changed.py "$(git merge-base origin/main HEAD)")" ;;
+            *) long=true ;;
+          esac
+          echo "long=$long" | tee -a "$GITHUB_OUTPUT"
       - name: Install the pinned Rust toolchain and the dated nightly for cargo-fuzz
         run: rustup toolchain install && rustup toolchain install nightly-2026-12-10 --profile minimal
       - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
@@ -133,10 +155,14 @@ jobs:
           tool: just@1.59.0,cargo-nextest@0.9.152,cargo-fuzz@0.13.2
       - run: just simd-gate
       - run: just crypto-feature-gate
+      # "!= 'false'": anything unexpected runs the gates.
       - run: just crypto-diff
+        if: steps.crypto.outputs.long != 'false'
       - run: just crypto-timing
-      # docs/05 §2.5: 5 minutes per fuzz target on every merge.
+        if: steps.crypto.outputs.long != 'false'
+      # docs/05 §2.5: 5 minutes per fuzz target.
       - run: just crypto-fuzz 300
+        if: steps.crypto.outputs.long != 'false'
 
   fuzz:
     name: Fuzz (5 minutes per target)
