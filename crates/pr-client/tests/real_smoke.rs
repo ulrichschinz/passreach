@@ -385,9 +385,11 @@ async fn stored_pages_replay_and_fail_closed() {
     let damaged: Vec<(Vec<u8>, Vec<u8>)> = rows
         .iter()
         .map(|(k, v)| {
+            // Inside the signed commit or a sealed record; the announced
+            // server head at the end is not used in a replay.
             let mut v = v.clone();
-            let last = v.len() - 1;
-            v[last] ^= 0x55;
+            let middle = v.len() / 2;
+            v[middle] ^= 0x55;
             (k.clone(), v)
         })
         .collect();
@@ -403,13 +405,14 @@ async fn stored_pages_replay_and_fail_closed() {
     drop(store);
     assert_eq!(unlock_count(open()).await, 1);
     let after = open().scan(Table::Commits, b"").await.unwrap();
-    assert!(
-        after.iter().all(|r| !damaged.contains(r)),
-        "damaged page kept"
-    );
     // Fetched again from the server (as server pages: the layout may differ
-    // from the device's own genesis and push pages, ADR 0680).
-    assert!(!after.is_empty(), "pages not fetched and stored again");
+    // from the device's own genesis and push pages, ADR 0680). A damaged
+    // page may stay beside them (nothing is deleted, ADR 0720); it is never
+    // used.
+    assert!(
+        after.iter().any(|r| !damaged.contains(r)),
+        "pages not fetched and stored again"
+    );
     assert_eq!(unlock_count(open()).await, 1);
     let _ = std::fs::remove_dir_all(&dir);
     mock.stop().await;
@@ -574,7 +577,7 @@ async fn outbox_survives_a_kill_and_the_next_sync_pushes_it() {
             .unwrap();
         // On disk before the calls returned; sealed, no plaintext.
         let rows = open().scan(Table::Outbox, b"").await.unwrap();
-        assert_eq!(rows.len(), 1, "one prepared commit for both changes");
+        assert_eq!(rows.len(), 2, "one row for each changed item");
         for (_, v) in &rows {
             for secret in [&b"pw-forum"[..], b"pw-bank-2", b"Forum", b"Bank2"] {
                 assert!(!v.windows(secret.len()).any(|w| w == secret));
@@ -613,8 +616,8 @@ async fn outbox_survives_a_kill_and_the_next_sync_pushes_it() {
         assert_eq!(c.sync().now().await.unwrap().pushed, 0);
     }
 
-    // A damaged outbox entry fails closed: the unlock fails, the entry
-    // stays on disk.
+    // A damaged outbox entry does not lock the user out: everything else is
+    // there, the entry stays on disk, and the connection check reports it.
     {
         let c = session().await;
         c.vault()
@@ -625,11 +628,9 @@ async fn outbox_survives_a_kill_and_the_next_sync_pushes_it() {
         let store = open();
         let rows = store.scan(Table::Outbox, b"").await.unwrap();
         assert_eq!(rows.len(), 1);
-        let (k, v) = rows[0].clone();
-        use pr_format::Wire as _;
-        let mut page = pr_format::CommitsResponse::decode(&v).unwrap();
-        page.records[0].sealed_body.ct[0] ^= 0x55;
-        let v = page.encode().unwrap();
+        let (k, mut v) = rows[0].clone();
+        let last = v.len() - 1;
+        v[last] ^= 0x55;
         store
             .commit(vec![StoreOp::Put {
                 table: Table::Outbox,
@@ -638,18 +639,28 @@ async fn outbox_survives_a_kill_and_the_next_sync_pushes_it() {
             }])
             .await
             .unwrap();
-        let c = RealClient::with_storage(http.clone(), open(), platform.clone());
-        c.load().await.unwrap();
-        assert!(
-            c.unlock_with_password(SecretString::from(PW))
-                .await
-                .is_err(),
-            "damaged outbox accepted"
-        );
+        let c = session().await;
+        assert_eq!(names(&c).await, ["Bank2", "Forum"]);
+        c.vault()
+            .create(login("After", "cy", "pw-after"))
+            .await
+            .unwrap();
+        c.sync().now().await.unwrap();
         assert_eq!(
-            open().get(Table::Outbox, &k).await.unwrap(),
-            Some(v),
+            open().scan(Table::Outbox, b"").await.unwrap(),
+            [(k, v)],
             "damaged entry removed"
+        );
+        let checks = c
+            .diagnostics()
+            .check_server(&mock.base_url())
+            .await
+            .unwrap();
+        assert!(
+            checks.iter().any(|r| r.step == pr_client::DiagStep::Vault
+                && matches!(&r.outcome, pr_client::DiagOutcome::Failed { error: pr_client::ClientError::InvalidState { reason } }
+                    if reason.starts_with("1 unsent"))),
+            "{checks:?}"
         );
     }
     let _ = std::fs::remove_dir_all(&dir);

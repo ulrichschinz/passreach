@@ -14,7 +14,7 @@
 //! Only compiled with the feature `suite`; production builds leave it out.
 
 use crate::{
-    BoxFuture, Entries, MaybeSend, MaybeSync, MemoryStore, Store, StoreError, StoreOp, Table,
+    BoxFuture, Entries, Guard, MaybeSend, MaybeSync, MemoryStore, Store, StoreError, StoreOp, Table,
 };
 
 /// Opens stores for the suite.
@@ -83,6 +83,8 @@ cases!(
     ops_apply_in_order,
     empty_commit_changes_nothing,
     dropped_commit_changes_nothing,
+    a_guarded_commit_lands_only_if_the_guard_holds,
+    guarded_counters_lose_no_step,
     empty_key_and_empty_value,
     every_byte_value_survives,
     large_value,
@@ -317,6 +319,89 @@ async fn dropped_commit_changes_nothing(h: &dyn Harness) -> CaseResult {
     ensure!(
         store.get(Table::Meta, b"k").await?.is_none(),
         "a commit future dropped unpolled changed the store (after reopen)"
+    );
+    Ok(())
+}
+
+async fn a_guarded_commit_lands_only_if_the_guard_holds(h: &dyn Harness) -> CaseResult {
+    let s = h.fresh().await?;
+    let guard = |value: Option<&[u8]>| Guard {
+        table: Table::Meta,
+        key: b"gen".to_vec(),
+        value: value.map(<[u8]>::to_vec),
+    };
+    let write = |v: &[u8]| {
+        vec![
+            put(Table::Meta, b"gen", v),
+            put(Table::Outbox, b"row", v),
+            delete(Table::Outbox, b"old"),
+        ]
+    };
+    s.commit(vec![put(Table::Outbox, b"old", b"x")]).await?;
+    ensure!(
+        !s.commit_if(guard(Some(b"1")), write(b"2")).await?,
+        "an absent key passed for a value"
+    );
+    ensure!(
+        s.get(Table::Outbox, b"old").await?.is_some()
+            && s.get(Table::Outbox, b"row").await?.is_none(),
+        "a refused commit wrote something"
+    );
+    ensure!(
+        s.commit_if(guard(None), write(b"1")).await?,
+        "an absent key did not pass"
+    );
+    ensure!(
+        !s.commit_if(guard(None), write(b"2")).await?,
+        "a present key passed for absent"
+    );
+    ensure!(
+        !s.commit_if(guard(Some(b"0")), write(b"2")).await?,
+        "another value passed"
+    );
+    ensure!(
+        s.commit_if(guard(Some(b"1")), write(b"3")).await?,
+        "the right value did not pass"
+    );
+    let s = h.reopen(s).await?;
+    ensure!(
+        s.get(Table::Outbox, b"row").await?.as_deref() == Some(&b"3"[..])
+            && s.get(Table::Outbox, b"old").await?.is_none(),
+        "a guarded commit did not land whole"
+    );
+    Ok(())
+}
+
+/// Read, then write with a guard, and again on a refusal: a second writer
+/// that got in between never loses its step.
+async fn guarded_counters_lose_no_step(h: &dyn Harness) -> CaseResult {
+    let s = h.fresh().await?;
+    let guarded = |old: Option<Vec<u8>>, n: u8| {
+        s.commit_if(
+            Guard {
+                table: Table::Meta,
+                key: b"n".to_vec(),
+                value: old,
+            },
+            vec![put(Table::Meta, b"n", &[n])],
+        )
+    };
+    for i in 0..20u8 {
+        let seen = s.get(Table::Meta, b"n").await?;
+        let n = seen.as_ref().map_or(0, |v| v[0]);
+        // The other writer is faster every third time.
+        let raced = i % 3 == 0;
+        if raced {
+            ensure!(guarded(seen.clone(), n + 1).await?, "the first was refused");
+        }
+        ensure!(
+            guarded(seen, n + 1).await? != raced,
+            "round {i}: a stale guard was accepted or a fresh one refused"
+        );
+    }
+    ensure!(
+        s.get(Table::Meta, b"n").await? == Some(vec![20]),
+        "steps were lost"
     );
     Ok(())
 }

@@ -212,16 +212,30 @@ async function idbCases() {
             if (got !== (supported ? "strict" : "unsupported")) throw new Error(`durability "${got}"`);
         },
         newer_database_is_refused_and_unchanged: () =>
-            refused("pr-store-idb-newer", 2, TABLES, ["records", "k", "keep me"], NEWER),
+            refused("pr-store-idb-newer", 3, TABLES, ["records", "k", "keep me"], NEWER),
         database_with_foreign_stores_is_refused_and_unchanged: () =>
             refused("pr-store-idb-foreign", 1, ["notes"], ["notes", "k", "mine"], FOREIGN),
         database_missing_a_store_is_refused_and_unchanged: () =>
             refused("pr-store-idb-missing", 1, TABLES.slice(0, 5), ["meta", "k", "v"], FOREIGN),
+        current_database_with_foreign_stores_is_refused_and_unchanged: () =>
+            refused("pr-store-idb-foreign2", 2, ["notes"], ["notes", "k", "mine"], FOREIGN),
+        version_1_database_opens_and_keeps_its_content: async () => {
+            const name = "pr-store-idb-v1";
+            await create(name, 1, TABLES, ["outbox", "k", "keep me"]);
+            const before = JSON.parse(await describe(name));
+            const got = await store.open_result(name);
+            if (got !== "ok") throw new Error(`open gave "${got}"`);
+            const after = JSON.parse(await describe(name));
+            if (after.version !== 2) throw new Error(`version ${after.version}`);
+            before.version = 2;
+            if (JSON.stringify(after) !== JSON.stringify(before)) throw new Error(`content changed: ${JSON.stringify(after)}`);
+            await remove(name);
+        },
         open_store_yields_to_delete_database: () =>
             yields("pr-store-idb-vc-delete", () => indexedDB.deleteDatabase("pr-store-idb-vc-delete")),
         open_store_yields_to_upgrade: () =>
             yields("pr-store-idb-vc-upgrade", () => {
-                const r = indexedDB.open("pr-store-idb-vc-upgrade", 2);
+                const r = indexedDB.open("pr-store-idb-vc-upgrade", 3);
                 r.onupgradeneeded = () => r.result.createObjectStore("v2");
                 return r;
             }),

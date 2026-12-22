@@ -13,6 +13,7 @@
 //! | Rules handed off by `pr-format` | [`check_page_hashes`], [`check_push`] and its helpers | ADR 0521 |
 //! | Merge | [`merge_items`], [`merge_content`] | §7.2 |
 //! | Local replica | [`Replica`]: outbox, merge on pull, tombstones and purge, damaged items, mixed epochs | §6.1, §6.3, §6.4, §8.1 |
+//! | Unsent changes on disk | [`OutboxEntry`], [`InFlight`] | ADR 0720 |
 //!
 //! Errors are typed and kept apart: a [`VerifyError`] with an [`Untrusted`]
 //! sub-code means the server broke a rule (the vault becomes
@@ -31,6 +32,7 @@ extern crate std;
 mod commit;
 mod error;
 mod merge;
+mod outbox;
 pub mod passkey;
 mod raw;
 mod record;
@@ -42,6 +44,7 @@ mod verify;
 pub use commit::{Author, BuiltCommit, Changes, build_commit};
 pub use error::{BuildError, Damage, MergeError, OpenError, Untrusted, VerifyError};
 pub use merge::{ContentSide, Merged, MergedContent, Side, merge_content, merge_items};
+pub use outbox::{InFlight, OutboxEntry};
 pub use record::{Keyring, RecordContent, RecordMeta, VaultKeys, open_record, seal_record};
 pub use replica::{
     ItemStatus, LocalItem, PURGE_AFTER_SECS, PullReport, Replica, ReplicaError, RescuedItem,

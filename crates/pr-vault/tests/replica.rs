@@ -21,8 +21,9 @@ use common::*;
 use pr_crypto::SymmetricKey;
 use pr_format::{CommitsResponse, Id16, ItemBody, Record, SignedCommit, VaultHead};
 use pr_vault::{
-    BuiltCommit, CommitInfo, Damage, ItemStatus, Keyring, PURGE_AFTER_SECS, RecordContent, Replica,
-    ReplicaError, VaultState, commit_hash, verify_page, verify_snapshot,
+    BuildError, BuiltCommit, CommitInfo, Damage, InFlight, ItemStatus, Keyring, OutboxEntry,
+    PURGE_AFTER_SECS, RecordContent, Replica, ReplicaError, VaultState, commit_hash, verify_page,
+    verify_snapshot,
 };
 use proptest::prelude::*;
 
@@ -630,6 +631,19 @@ fn records_of(built: &[BuiltCommit]) -> Vec<Record> {
     built.iter().flat_map(|b| b.records.clone()).collect()
 }
 
+/// What format version 1 wrote to the outbox: every commit the outbox
+/// needs, each built on the state the previous one leaves.
+fn prepare_all(r: &Replica, author: &pr_vault::Author<'_>, keys: &Keyring) -> Vec<BuiltCommit> {
+    let mut work = r.clone();
+    let mut out = Vec::new();
+    while work.pending_count() > 0 {
+        let built = work.prepare_commit(author, keys, 0, T0).unwrap().unwrap();
+        work.commit_accepted(&built, keys).unwrap();
+        out.push(built);
+    }
+    out
+}
+
 #[test]
 fn prepare_all_chains_every_commit_of_the_outbox() {
     let fx = fixture();
@@ -638,7 +652,7 @@ fn prepare_all_chains_every_commit_of_the_outbox() {
         a.replica.create(note(&format!("n{i}"))).unwrap();
     }
     let author = fx.author(0, 0);
-    let built = a.replica.prepare_all(&author, &a.keys, 0, T0).unwrap();
+    let built = prepare_all(&a.replica, &author, &a.keys);
     assert_eq!(built.len(), 2);
     let (c0, c1) = (
         built[0].commit.content.value(),
@@ -656,12 +670,7 @@ fn prepare_all_chains_every_commit_of_the_outbox() {
     b.pull(&fx, &server);
     assert_eq!(b.replica.visible().count(), 520);
     // Nothing pending: nothing prepared.
-    assert!(
-        b.replica
-            .prepare_all(&fx.author(1, 1), &b.keys, 0, T0)
-            .unwrap()
-            .is_empty()
-    );
+    assert!(prepare_all(&b.replica, &fx.author(1, 1), &b.keys).is_empty());
 }
 
 #[test]
@@ -673,15 +682,13 @@ fn restored_outbox_after_a_restart_is_pushed_as_edits() {
     a.sync(&fx, &mut server, T0);
     a.replica.edit(&x, note("x2")).unwrap();
     a.replica.create(note("y")).unwrap();
-    let stored = a
-        .replica
-        .prepare_all(&fx.author(0, 0), &a.keys, 0, T0)
-        .unwrap();
+    let stored = prepare_all(&a.replica, &fx.author(0, 0), &a.keys);
     // Restart: a fresh replica, the verified pages, then the stored outbox.
     let mut a2 = Device::new(0);
     a2.pull(&fx, &server);
     assert_eq!(
-        a2.replica.restore_pending(&records_of(&stored), &a2.keys),
+        a2.replica
+            .restore_pending(&records_of(&stored), None, &a2.keys),
         Ok(2)
     );
     assert_eq!(names(&a2.replica), ["x2", "y"]);
@@ -702,17 +709,15 @@ fn restored_outbox_never_overwrites_a_newer_revision() {
     let mut b = Device::new(1);
     b.sync(&fx, &mut server, T0);
     a.replica.edit(&x, note("from-a")).unwrap();
-    let stored = a
-        .replica
-        .prepare_all(&fx.author(0, 0), &a.keys, 0, T0)
-        .unwrap();
+    let stored = prepare_all(&a.replica, &fx.author(0, 0), &a.keys);
     b.replica.edit(&x, note("from-b")).unwrap();
     b.sync(&fx, &mut server, T0);
     // A restarts after it had already pulled B's change.
     let mut a2 = Device::new(0);
     a2.pull(&fx, &server);
     assert_eq!(
-        a2.replica.restore_pending(&records_of(&stored), &a2.keys),
+        a2.replica
+            .restore_pending(&records_of(&stored), None, &a2.keys),
         Ok(1)
     );
     assert_eq!(names(&a2.replica), ["from-a", "from-b"]);
@@ -726,24 +731,349 @@ fn restore_fails_closed_on_a_foreign_or_damaged_record() {
     let fx = fixture();
     let mut a = Device::new(0);
     a.replica.create(note("x")).unwrap();
-    let stored = a
-        .replica
-        .prepare_all(&fx.author(0, 0), &a.keys, 0, T0)
-        .unwrap();
+    let stored = prepare_all(&a.replica, &fx.author(0, 0), &a.keys);
     let mut recs = records_of(&stored);
     let mut a2 = Device::new(0);
     // Wrong vault key.
     assert_eq!(
-        a2.replica.restore_pending(&recs, &keyring(&[1])),
+        a2.replica.restore_pending(&recs, None, &keyring(&[1])),
         Err(ReplicaError::Unverified)
     );
     // Damaged ciphertext.
     recs[0].sealed_body.ct[0] ^= 1;
     assert_eq!(
-        a2.replica.restore_pending(&recs, &a2.keys),
+        a2.replica.restore_pending(&recs, None, &a2.keys),
         Err(ReplicaError::Unverified)
     );
     assert_eq!(a2.replica.pending_count(), 0);
+}
+
+// ------------------------------------------- commit in flight, disk rows --
+
+/// The state of a device as its disk has it, read into a fresh replica
+/// after `pages` of the server's commits were replayed.
+fn restart(d: &Device, fx: &Fixture, server: &Server, pull: bool) -> Device {
+    let entries: Vec<OutboxEntry> = d
+        .replica
+        .pending()
+        .map(|(id, _)| {
+            let e = d.replica.outbox_entry(id).unwrap();
+            let bytes = e.encode().unwrap();
+            // Padding is allowed, anything else is not.
+            let mut padded = bytes.to_vec();
+            padded.extend_from_slice(&[0; 40]);
+            assert_eq!(OutboxEntry::decode(&padded).as_ref(), Some(&e));
+            padded.push(1);
+            assert_eq!(OutboxEntry::decode(&padded), None);
+            assert_eq!(OutboxEntry::decode(&bytes[..bytes.len() - 1]), None);
+            assert!(InFlight::decode(&bytes).is_none());
+            e
+        })
+        .collect();
+    let flight = d.replica.in_flight().map(|f| {
+        let bytes = f.encode().unwrap();
+        assert!(OutboxEntry::decode(&bytes).is_none());
+        let back = InFlight::decode(&bytes).unwrap();
+        assert_eq!(&back, f);
+        back
+    });
+    let mut new = Device::new(0);
+    if pull {
+        new.pull(fx, server);
+    }
+    new.replica.absorb(entries, flight);
+    new
+}
+
+fn sent_note(d: &mut Device, fx: &Fixture) -> BuiltCommit {
+    let built = d
+        .replica
+        .prepare_commit(&fx.author(0, 0), &d.keys, 0, T0)
+        .unwrap()
+        .unwrap();
+    d.replica.begin_send(&built);
+    built
+}
+
+fn name_of(d: &Device, id: &Id16) -> Option<String> {
+    d.replica
+        .current(id)
+        .and_then(pr_vault::RecordContent::body)
+        .map(|b| b.name.expose().to_owned())
+}
+
+/// The upload arrived, its answer did not, the user edited again, another
+/// device edited on top of the upload. Own commit: base, not a rival.
+#[test]
+fn an_own_commit_that_comes_back_is_the_base_of_later_edits() {
+    for kill in [false, true] {
+        for foreign in [false, true] {
+            let fx = fixture();
+            let mut server = Server::default();
+            let mut a = Device::new(0);
+            let id = a.replica.create(note("v0")).unwrap();
+            a.sync(&fx, &mut server, T0);
+            a.replica.edit(&id, note("v1")).unwrap();
+            let built = sent_note(&mut a, &fx);
+            assert!(server.push(&built));
+            a.replica.edit(&id, note("v2")).unwrap();
+            if foreign {
+                let mut b = Device::new(1);
+                b.sync(&fx, &mut server, T0);
+                let mut n = note("v1");
+                n.notes = Some(text("from b"));
+                b.replica.edit(&id, n).unwrap();
+                b.sync(&fx, &mut server, T0);
+            }
+            if kill {
+                a = restart(&a, &fx, &server, false);
+            }
+            let report = a.pull(&fx, &server);
+            assert_eq!(report.conflicts_added, 0, "kill {kill}, foreign {foreign}");
+            assert!(a.replica.in_flight().is_none());
+            a.sync(&fx, &mut server, T0);
+            let mut b = Device::new(1);
+            b.sync(&fx, &mut server, T0);
+            assert_eq!(name_of(&b, &id).as_deref(), Some("v2"));
+            let notes = b.body(&id).unwrap().notes.clone();
+            assert_eq!(notes.is_some(), foreign);
+        }
+    }
+}
+
+/// Another process of the same device uploaded an earlier content of this
+/// change: no marker here, but the change remembers where it came from.
+#[test]
+fn an_earlier_content_uploaded_by_another_process_is_no_conflict() {
+    let fx = fixture();
+    let mut server = Server::default();
+    let mut a = Device::new(0);
+    let id = a.replica.create(note("v0")).unwrap();
+    let mut other = restart(&a, &fx, &server, false);
+    a.replica.edit(&id, note("v1")).unwrap();
+    other.sync(&fx, &mut server, T0);
+    assert_eq!(a.pull(&fx, &server).conflicts_added, 0);
+    a.sync(&fx, &mut server, T0);
+    other.pull(&fx, &server);
+    assert_eq!(name_of(&other, &id).as_deref(), Some("v1"));
+}
+
+/// M6: an item deleted while its first upload is under way.
+#[test]
+fn a_deletion_during_the_first_upload_is_kept_until_the_answer() {
+    for arrives in [false, true] {
+        for kill in [false, true] {
+            let fx = fixture();
+            let mut server = Server::default();
+            let mut a = Device::new(0);
+            a.replica.create(note("other")).unwrap();
+            a.sync(&fx, &mut server, T0);
+            let id = a.replica.create(note("oops")).unwrap();
+            let built = sent_note(&mut a, &fx);
+            a.replica.delete(&id).unwrap();
+            assert_eq!(name_of(&a, &id), None);
+            assert_eq!(a.replica.pending_count(), 1);
+            if arrives {
+                assert!(server.push(&built));
+            }
+            if kill {
+                a = restart(&a, &fx, &server, true);
+            }
+            a.pull(&fx, &server);
+            if !arrives {
+                a.replica.abandon_send();
+            }
+            assert_eq!(a.replica.pending_count(), usize::from(arrives));
+            a.sync(&fx, &mut server, T0);
+            let mut b = Device::new(1);
+            b.sync(&fx, &mut server, T0);
+            assert_eq!(names(&b.replica), ["other"]);
+        }
+    }
+}
+
+/// A change waits while the replica is behind the head it was made at: it
+/// is visible, not merged with older revisions, not sent.
+#[test]
+fn changes_wait_for_the_head_they_were_made_at() {
+    let fx = fixture();
+    let mut server = Server::default();
+    let mut a = Device::new(0);
+    let id = a.replica.create(note("v0")).unwrap();
+    let gone = a.replica.create(note("gone")).unwrap();
+    a.sync(&fx, &mut server, T0);
+    a.replica.edit(&id, note("v1")).unwrap();
+    a.sync(&fx, &mut server, T0);
+    a.replica.edit(&id, note("v2")).unwrap();
+    a.replica.delete(&gone).unwrap();
+    let mut new = restart(&a, &fx, &server, false);
+    assert_eq!(names(&new.replica), ["v2"]);
+    assert!(
+        new.replica
+            .prepare_commit(&fx.author(0, 0), &new.keys, 0, T0)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(new.pull(&fx, &server).conflicts_added, 0);
+    assert_eq!(names(&new.replica), ["v2"]);
+    assert_eq!(new.replica.pending_count(), 2);
+    new.sync(&fx, &mut server, T0);
+    let mut b = Device::new(1);
+    b.sync(&fx, &mut server, T0);
+    assert_eq!(names(&b.replica), ["v2"]);
+}
+
+/// B1: the change of an item this device can no longer read is sent if it
+/// was made on exactly that revision.
+#[test]
+fn a_change_of_a_locked_item_is_sent_when_nothing_newer_is_there() {
+    let fx = fixture();
+    let mut server = Server::default();
+    let mut a = Device::new(0);
+    let id = a.replica.create(note("v0")).unwrap();
+    a.sync(&fx, &mut server, T0);
+    a.replica.edit(&id, note("v1")).unwrap();
+    let e = a.replica.outbox_entry(&id).unwrap();
+    // The key of epoch 0 is gone.
+    let mut new = Device::new(0);
+    new.keys = keyring(&[1]);
+    new.pull(&fx, &server);
+    assert!(matches!(
+        new.replica.item(&id).unwrap().status(),
+        ItemStatus::Locked { epoch: 0 }
+    ));
+    new.replica.absorb(vec![e], None);
+    let built = new
+        .replica
+        .prepare_commit(&fx.author(0, 0), &new.keys, 1, T0)
+        .unwrap()
+        .expect("the change is sent");
+    assert_eq!(built.records.len(), 1);
+    assert!(server.push(&built));
+    new.pull(&fx, &server);
+    assert_eq!(names(&new.replica), ["v1"]);
+}
+
+fn big_note(name: &str, c: &str) -> ItemBody {
+    let mut b = note(name);
+    b.notes = Some(text(&c.repeat(150 * 1024)));
+    b
+}
+
+/// B6: a merge above the size limit keeps both sides.
+#[test]
+fn a_merge_that_does_not_fit_splits_the_item() {
+    let fx = fixture();
+    let mut server = Server::default();
+    let (mut a, mut b) = (Device::new(0), Device::new(1));
+    let id = a.replica.create(note("doc")).unwrap();
+    a.sync(&fx, &mut server, T0);
+    b.sync(&fx, &mut server, T0);
+    a.replica.edit(&id, big_note("doc", "a")).unwrap();
+    b.replica.edit(&id, big_note("doc", "b")).unwrap();
+    b.sync(&fx, &mut server, T0);
+    let report = a.pull(&fx, &server);
+    assert_eq!((report.split.len(), report.conflicts_added), (1, 1));
+    a.sync(&fx, &mut server, T0);
+    b.sync(&fx, &mut server, T0);
+    let mut first: Vec<char> = b
+        .replica
+        .visible()
+        .map(|(_, i)| i.notes.as_ref().unwrap().expose().chars().next().unwrap())
+        .collect();
+    first.sort_unstable();
+    assert_eq!(first, ['a', 'b']);
+}
+
+/// M5: an item that does not fit changes nothing.
+#[test]
+fn a_refused_item_leaves_no_trace() {
+    let mut a = Device::new(0);
+    let mut big = note("big");
+    big.notes = Some(text(&"x".repeat(300 * 1024)));
+    let refused = Err(ReplicaError::Build(BuildError::ItemTooLarge));
+    assert_eq!(a.replica.create(big.clone()).map(|_| ()), refused);
+    let id = a.replica.create(note("small")).unwrap();
+    assert_eq!(a.replica.edit(&id, big), refused);
+    assert_eq!(names(&a.replica), ["small"]);
+    assert_eq!(a.replica.pending_count(), 1);
+}
+
+/// Two processes changed one item: the later change wins, the earlier one
+/// is a conflict entry, changes of different parts are combined.
+#[test]
+fn two_entries_of_one_item_merge() {
+    let fx = fixture();
+    let mut server = Server::default();
+    let mut a = Device::new(0);
+    let id = a.replica.create(note("v0")).unwrap();
+    a.sync(&fx, &mut server, T0);
+    let mut p = restart(&a, &fx, &server, true);
+    let mut n = note("v0");
+    n.notes = Some(text("kept"));
+    p.replica.edit(&id, n).unwrap();
+    a.replica.edit(&id, note("later")).unwrap();
+    let entry = p.replica.outbox_entry(&id).unwrap();
+    let r = a.replica.absorb(vec![entry], None);
+    assert_eq!(r.conflicts_added, 0);
+    let body = a.body(&id).unwrap();
+    assert_eq!(body.name.expose(), "later");
+    assert_eq!(body.notes.as_ref().unwrap().expose(), "kept");
+}
+
+/// Two rows of one item on the disk, oldest first: neither was made in this
+/// process, so the later row wins.
+#[test]
+fn of_two_rows_of_one_item_the_later_one_wins() {
+    let fx = fixture();
+    let mut server = Server::default();
+    let mut a = Device::new(0);
+    let id = a.replica.create(note("v0")).unwrap();
+    a.sync(&fx, &mut server, T0);
+    let mut entries = Vec::new();
+    for name in ["older", "newer"] {
+        let mut p = restart(&a, &fx, &server, true);
+        p.replica.edit(&id, note(name)).unwrap();
+        entries.push(p.replica.outbox_entry(&id).unwrap());
+    }
+    a.replica.absorb(entries, None);
+    assert_eq!(name_of(&a, &id).as_deref(), Some("newer"));
+}
+
+/// The disk knows a newer head than this replica, so another process may
+/// have sent the item that is deleted here: the deletion waits for it.
+#[test]
+fn a_deletion_behind_the_stored_head_waits_for_it() {
+    for sent in [false, true] {
+        let fx = fixture();
+        let mut server = Server::default();
+        let mut a = Device::new(0);
+        a.replica.create(note("other")).unwrap();
+        a.sync(&fx, &mut server, T0);
+        let id = a.replica.create(note("oops")).unwrap();
+        let mut process = restart(&a, &fx, &server, true);
+        let known = server.head().unwrap().counter;
+        a.replica.set_stored_head(Some(known + 2));
+        a.replica.delete(&id).unwrap();
+
+        let mut b = Device::new(1);
+        b.pull(&fx, &server);
+        b.replica.create(note("from b")).unwrap();
+        b.sync(&fx, &mut server, T0);
+        a.pull(&fx, &server);
+        assert_eq!(a.replica.pending_count(), 1, "not at the stored head yet");
+        if !sent {
+            process.replica.delete(&id).unwrap();
+            process.replica.create(note("instead")).unwrap();
+        }
+        process.sync(&fx, &mut server, T0);
+        a.pull(&fx, &server);
+        assert_eq!(a.replica.pending_count(), usize::from(sent));
+        a.sync(&fx, &mut server, T0);
+        b.sync(&fx, &mut server, T0);
+        assert!(!names(&b.replica).contains(&"oops".to_owned()));
+        assert!(names(&b.replica).contains(&"from b".to_owned()));
+    }
 }
 
 // ---------------------------------------------------------- convergence --

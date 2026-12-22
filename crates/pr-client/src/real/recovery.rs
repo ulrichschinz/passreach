@@ -203,7 +203,10 @@ impl RealClient {
             a.chain = next;
             a.pw_envelope = pw_env;
             Ok(())
-        })
+        })?;
+        // From now on only the new password is known to the user.
+        self.save_local_envelope().await;
+        Ok(())
     }
 
     /// The emergency kit again (`08` §11), for printing: needs the master
@@ -452,6 +455,7 @@ impl RealClient {
             a.device = Some(device.clone());
             Ok(())
         })?;
+        self.save_local_envelope().await;
         self.open_vaults(keys.urk).await?;
         Ok(self.status_now())
     }

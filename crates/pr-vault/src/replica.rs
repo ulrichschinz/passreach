@@ -13,10 +13,11 @@
 //! vault key of its epoch is not here yet). Local changes wait in the
 //! outbox; when a pull brings a newer revision of an item with a local
 //! change, the change is merged three-way against the revision it was based
-//! on ([`merge_content`]). Persisting all of this is `pr-store`'s (C-05),
-//! transport and retries are `pr-sync`'s (C-06).
+//! on ([`merge_content`]). A change that was sent but not yet confirmed is
+//! recognised when it comes back ([`InFlight`], ADR 0720). Persisting all of
+//! this is `pr-store`'s (C-05), transport and retries are `pr-sync`'s (C-06).
 
-use alloc::collections::{BTreeMap, VecDeque};
+use alloc::collections::{BTreeMap, BTreeSet, VecDeque};
 use alloc::vec::Vec;
 use core::fmt;
 use pr_format::{Hash32, Id16, ItemBody, Record, RecordKind, SecretString};
@@ -24,7 +25,10 @@ use pr_format::{Hash32, Id16, ItemBody, Record, RecordKind, SecretString};
 use crate::commit::{Author, BuiltCommit, Changes, build_commit};
 use crate::error::{BuildError, Damage, MergeError, OpenError};
 use crate::merge::{ContentSide, merge_content, same_content};
-use crate::record::{Keyring, RecordContent, RecordMeta, VaultKeys, open_record, seal_record};
+use crate::outbox::{InFlight, MAX_LINEAGE, OutboxEntry, content_hash};
+use crate::record::{
+    Keyring, RecordContent, RecordMeta, VaultKeys, encode_body, open_record, seal_record,
+};
 use crate::state::{VaultState, record_hash};
 use crate::verify::{CommitInfo, PageOutcome};
 
@@ -143,6 +147,44 @@ struct Pending {
     /// Re-encryption for a key rotation: keep even if unchanged, until the
     /// item's record is at this epoch or above.
     reseal_to: Option<u32>,
+    /// The vault head the base was read at ([`OutboxEntry::seen`]).
+    seen: Option<u64>,
+    /// Earlier contents of this change ([`OutboxEntry::lineage`]).
+    lineage: Vec<Hash32>,
+    /// Changes whenever anything above changes ([`Replica::pending`]).
+    stamp: u64,
+    /// The user made this change on this replica and no disk holds it yet
+    /// ([`Replica::is_unsaved`]).
+    unsaved: bool,
+}
+
+impl Pending {
+    /// Remembers `old` as an earlier content of this change.
+    fn remember(&mut self, old: Hash32) {
+        if !self.lineage.contains(&old) {
+            if self.lineage.len() >= MAX_LINEAGE {
+                self.lineage.remove(0);
+            }
+            self.lineage.push(old);
+        }
+    }
+
+    fn descends_from(&self, c: &RecordContent) -> bool {
+        content_hash(c).is_some_and(|h| self.lineage.contains(&h))
+    }
+
+    /// The deletion of an item that no commit is known to hold.
+    fn is_void(&self) -> bool {
+        self.base_revision.is_none() && matches!(self.content, RecordContent::Tombstone)
+    }
+}
+
+/// Whether `content` fits into a record.
+fn check_fits(content: &RecordContent) -> Result<(), BuildError> {
+    match content {
+        RecordContent::Item(b) => encode_body(b).map(|_| ()),
+        RecordContent::Tombstone => Ok(()),
+    }
 }
 
 /// An operation on the replica failed.
@@ -220,6 +262,11 @@ pub struct PullReport {
     /// Second copies of an account-vault singleton merged into the copy with
     /// the smaller `item_id` and deleted: `(deleted, kept)` (§6.1).
     pub singleton_deduplicated: Vec<(Id16, Id16)>,
+    /// Local changes that could not be merged into the remote revision (the
+    /// result would be too large): the item keeps the remote content, the
+    /// local content became an item of its own: `(item_id, new item_id)`.
+    /// Each also counts as one of `conflicts_added`.
+    pub split: Vec<(Id16, Id16)>,
 }
 
 /// The local replica of one vault.
@@ -233,6 +280,14 @@ pub struct Replica {
     history_limit: usize,
     rescued: BTreeMap<Id16, RescuedItem>,
     account_vault: bool,
+    in_flight: Option<InFlight>,
+    /// Items deleted here before any commit held them: hashes of the
+    /// contents the deletion was meant for ([`Replica::repeat_deletions`]).
+    discarded: BTreeMap<Id16, Vec<Hash32>>,
+    /// The head the disk knows ([`Replica::set_stored_head`]).
+    stored_head: Option<u64>,
+    /// The last [`Pending::stamp`] given out.
+    stamps: u64,
 }
 
 /// The singleton kinds of the account vault (`spec/protocol.md` §6.1): the
@@ -271,6 +326,10 @@ impl Replica {
             history_limit: DEFAULT_HISTORY,
             rescued: BTreeMap::new(),
             account_vault: false,
+            in_flight: None,
+            discarded: BTreeMap::new(),
+            stored_head: None,
+            stamps: 0,
         }
     }
 
@@ -314,18 +373,11 @@ impl Replica {
             Some(into) => into,
             None => {
                 let new = self.fresh_id()?;
-                self.outbox.insert(
-                    new,
-                    Pending {
-                        base_revision: None,
-                        base: None,
-                        content,
-                        reseal_to: None,
-                    },
-                );
+                self.queue(new, None, content, None);
                 new
             }
         };
+        self.mark_unsaved(&id);
         self.rescued.remove(item_id);
         Ok(id)
     }
@@ -409,21 +461,63 @@ impl Replica {
         }
     }
 
+    /// Sets the local change of `id`, based on the current state.
+    fn queue(
+        &mut self,
+        id: Id16,
+        base: Option<(u64, Option<RecordContent>)>,
+        content: RecordContent,
+        reseal_to: Option<u32>,
+    ) {
+        self.stamps += 1;
+        let (base_revision, base) = match base {
+            Some((r, b)) => (Some(r), b),
+            None => (None, None),
+        };
+        let pending = Pending {
+            base_revision,
+            base,
+            content,
+            reseal_to,
+            seen: self.state.head().map(|h| h.counter),
+            lineage: Vec::new(),
+            stamp: self.stamps,
+            unsaved: false,
+        };
+        self.outbox.insert(id, pending);
+    }
+
+    /// The local change of `id` is the user's, made just now.
+    fn mark_unsaved(&mut self, id: &Id16) {
+        if let Some(p) = self.outbox.get_mut(id) {
+            p.unsaved = true;
+        }
+    }
+
+    /// Replaces the content of an existing local change.
+    fn amend(&mut self, id: &Id16, content: RecordContent) {
+        if let Some(p) = self.outbox.get_mut(id) {
+            if let Some(h) = content_hash(&p.content) {
+                p.remember(h);
+            }
+            p.content = content;
+            p.reseal_to = None;
+            self.stamps += 1;
+            p.stamp = self.stamps;
+        }
+    }
+
     /// Add a new item. Returns its fresh random `item_id`.
     ///
     /// # Errors
-    /// [`ReplicaError::Build`] if the random source fails.
+    /// [`ReplicaError::Build`] if the item does not fit into a record or the
+    /// random source fails; nothing is changed then.
     pub fn create(&mut self, body: ItemBody) -> Result<Id16, ReplicaError> {
+        let content = RecordContent::Item(alloc::boxed::Box::new(body));
+        check_fits(&content)?;
         let id = self.fresh_id()?;
-        self.outbox.insert(
-            id,
-            Pending {
-                base_revision: None,
-                base: None,
-                content: RecordContent::Item(alloc::boxed::Box::new(body)),
-                reseal_to: None,
-            },
-        );
+        self.queue(id, None, content, None);
+        self.mark_unsaved(&id);
         Ok(id)
     }
 
@@ -431,7 +525,8 @@ impl Replica {
     ///
     /// # Errors
     /// [`ReplicaError::UnknownItem`]; [`ReplicaError::NotEditable`] for a
-    /// deleted, damaged or locked item.
+    /// deleted, damaged or locked item; [`ReplicaError::Build`] if the new
+    /// content does not fit into a record. Nothing is changed then.
     pub fn edit(&mut self, item_id: &Id16, body: ItemBody) -> Result<(), ReplicaError> {
         self.change(item_id, RecordContent::Item(alloc::boxed::Box::new(body)))
     }
@@ -444,34 +539,77 @@ impl Replica {
         if let Some(p) = self.outbox.get(item_id)
             && p.base_revision.is_none()
             && !self.items.contains_key(item_id)
+            && !self.in_flight.as_ref().is_some_and(|f| f.covers(item_id))
+            && self.behind().is_none()
         {
-            // Never committed: nothing to delete on the server.
-            self.outbox.remove(item_id);
+            // Never sent: nothing to delete on the server.
+            self.discard(item_id);
             return Ok(());
         }
-        self.change(item_id, RecordContent::Tombstone)
+        self.change(item_id, RecordContent::Tombstone)?;
+        self.hold_void(item_id);
+        Ok(())
+    }
+
+    /// The stored head, if this replica has not reached it: whether a
+    /// commit up to there holds an item is not known.
+    fn behind(&self) -> Option<u64> {
+        self.stored_head
+            .filter(|s| self.state.head().is_none_or(|h| h.counter < *s))
+    }
+
+    /// The deletion of an item that a commit up to the stored head may hold
+    /// waits for that head.
+    fn hold_void(&mut self, item_id: &Id16) {
+        if let Some(head) = self.behind()
+            && let Some(p) = self.outbox.get_mut(item_id)
+            && p.is_void()
+        {
+            p.seen = Some(head);
+        }
+    }
+
+    /// Tells the replica the newest head that is known on this device. The
+    /// stored pages may not lead there yet, for example because an author's
+    /// chain entry is missing.
+    pub fn set_stored_head(&mut self, counter: Option<u64>) {
+        self.stored_head = counter;
+    }
+
+    /// Drops the change of an item that no commit holds, and remembers what
+    /// was deleted.
+    fn discard(&mut self, item_id: &Id16) {
+        if let Some(mut p) = self.outbox.remove(item_id) {
+            if !p.is_void()
+                && let Some(h) = content_hash(&p.content)
+            {
+                p.remember(h);
+            }
+            self.discarded.insert(*item_id, p.lineage);
+        }
     }
 
     fn change(&mut self, item_id: &Id16, content: RecordContent) -> Result<(), ReplicaError> {
-        if let Some(p) = self.outbox.get_mut(item_id) {
+        self.set_change(item_id, content)?;
+        self.mark_unsaved(item_id);
+        Ok(())
+    }
+
+    fn set_change(&mut self, item_id: &Id16, content: RecordContent) -> Result<(), ReplicaError> {
+        check_fits(&content)?;
+        if let Some(p) = self.outbox.get(item_id) {
             if matches!(p.content, RecordContent::Tombstone) {
                 return Err(ReplicaError::NotEditable);
             }
-            p.content = content;
-            p.reseal_to = None;
+            self.amend(item_id, content);
             return Ok(());
         }
         let item = self.items.get(item_id).ok_or(ReplicaError::UnknownItem)?;
         let ItemStatus::Open(base @ RecordContent::Item(_)) = &item.status else {
             return Err(ReplicaError::NotEditable);
         };
-        let pending = Pending {
-            base_revision: Some(item.record.revision),
-            base: Some(base.clone()),
-            content,
-            reseal_to: None,
-        };
-        self.outbox.insert(*item_id, pending);
+        let base = (item.record.revision, Some(base.clone()));
+        self.queue(*item_id, Some(base), content, None);
         Ok(())
     }
 
@@ -487,13 +625,10 @@ impl Replica {
             return Err(ReplicaError::NotEditable);
         }
         let (_, _, body) = item.history.back().ok_or(ReplicaError::NotEditable)?;
-        let pending = Pending {
-            base_revision: Some(item.record.revision),
-            base: None,
-            content: RecordContent::Item(alloc::boxed::Box::new(body.clone())),
-            reseal_to: None,
-        };
-        self.outbox.insert(*item_id, pending);
+        let content = RecordContent::Item(alloc::boxed::Box::new(body.clone()));
+        let base = (item.record.revision, None);
+        self.queue(*item_id, Some(base), content, None);
+        self.mark_unsaved(item_id);
         Ok(())
     }
 
@@ -501,23 +636,20 @@ impl Replica {
     /// re-encryption under `VK[epoch]` (key rotation, `spec/protocol.md`
     /// §8.1 step 2). Returns how many were queued.
     pub fn queue_reseal(&mut self, epoch: u32) -> usize {
-        let mut n = 0;
-        for (id, item) in &self.items {
-            if item.record.epoch >= epoch || self.outbox.contains_key(id) {
-                continue;
-            }
-            if let ItemStatus::Open(c @ RecordContent::Item(_)) = &item.status {
-                self.outbox.insert(
-                    *id,
-                    Pending {
-                        base_revision: Some(item.record.revision),
-                        base: Some(c.clone()),
-                        content: c.clone(),
-                        reseal_to: Some(epoch),
-                    },
-                );
-                n += 1;
-            }
+        let below: Vec<(Id16, u64, RecordContent)> = self
+            .items
+            .iter()
+            .filter(|(id, i)| i.record.epoch < epoch && !self.outbox.contains_key(*id))
+            .filter_map(|(id, i)| match &i.status {
+                ItemStatus::Open(c @ RecordContent::Item(_)) => {
+                    Some((*id, i.record.revision, c.clone()))
+                }
+                _ => None,
+            })
+            .collect();
+        let n = below.len();
+        for (id, revision, c) in below {
+            self.queue(id, Some((revision, Some(c.clone()))), c, Some(epoch));
         }
         n
     }
@@ -596,7 +728,7 @@ impl Replica {
         if outcome.records.len() != writer.len() {
             return Err(ReplicaError::Unverified);
         }
-        let mut seen = alloc::collections::BTreeSet::new();
+        let mut seen = BTreeSet::new();
         for r in &outcome.records {
             let hash = record_hash(r).map_err(|_| ReplicaError::Unverified)?;
             let matches = outcome
@@ -635,7 +767,9 @@ impl Replica {
             self.set_item(r, status, author, time);
         }
         self.state = outcome.state;
-        self.rebase(&mut report)?;
+        self.settle();
+        self.rebase(&mut report);
+        self.drop_voids();
         Ok(report)
     }
 
@@ -733,7 +867,8 @@ impl Replica {
         }
         self.commits.insert(head.counter, head.commit_hash);
         self.state = state;
-        self.rebase(&mut report)?;
+        self.settle();
+        self.rebase(&mut report);
         Ok(report)
     }
 
@@ -760,109 +895,219 @@ impl Replica {
                 self.set_item(record, status, author, since);
             }
         }
-        self.rebase(&mut report)?;
+        self.settle();
+        self.rebase(&mut report);
         Ok(report)
+    }
+
+    /// Whether the replica has not reached the head this change was made
+    /// at: a stale copy cannot tell a purged item from one it does not know
+    /// yet, nor an older revision from a newer one.
+    fn held(&self, p: &Pending) -> bool {
+        p.seen
+            .is_some_and(|s| self.state.head().is_none_or(|h| h.counter < s))
+    }
+
+    /// The commit in flight has its answer once a commit with its counter
+    /// is known: if it is that commit, what it holds is the base of the
+    /// changes made since; if not, it can never be accepted any more.
+    fn settle(&mut self) {
+        let Some(f) = &self.in_flight else { return };
+        let counter = f.head.counter;
+        let Some(hash) = self.commits.get(&counter) else {
+            // A snapshot jumped over it: the lineage has to do.
+            if self.state.head().is_some_and(|h| h.counter >= counter) {
+                self.abandon_send();
+            }
+            return;
+        };
+        if *hash == f.head.commit_hash {
+            for (id, revision, sent) in f.sent.clone() {
+                self.rebase_onto_own(&id, revision, sent, counter);
+            }
+        }
+        self.abandon_send();
+    }
+
+    /// This device's commit at `counter` holds `sent` for the item: the
+    /// local change is done, or continues from there.
+    fn rebase_onto_own(&mut self, id: &Id16, revision: u64, sent: RecordContent, counter: u64) {
+        let Some(p) = self.outbox.get_mut(id) else {
+            return;
+        };
+        if p.seen.is_some_and(|s| s >= counter) {
+            return;
+        }
+        if p.content == sent {
+            self.outbox.remove(id);
+            return;
+        }
+        p.base_revision = Some(revision);
+        p.base = Some(sent);
+        p.seen = Some(counter);
+        self.stamps += 1;
+        p.stamp = self.stamps;
+    }
+
+    /// Forgets deletions of items that never reached a commit.
+    fn drop_voids(&mut self) {
+        let void: Vec<Id16> = self
+            .outbox
+            .iter()
+            .filter(|(id, p)| {
+                p.is_void()
+                    && !self.held(p)
+                    && self.state.item(id).is_none()
+                    && !self.in_flight.as_ref().is_some_and(|f| f.covers(id))
+            })
+            .map(|(id, _)| *id)
+            .collect();
+        for id in void {
+            self.discard(&id);
+        }
     }
 
     /// Bring every local change onto the current state: merge with remote
     /// changes, re-create changes to purged items under a new id, drop
-    /// changes that the state already holds.
-    fn rebase(&mut self, report: &mut PullReport) -> Result<(), ReplicaError> {
+    /// changes that the state already holds. A change that cannot be merged
+    /// is never dropped (ADR 0720).
+    fn rebase(&mut self, report: &mut PullReport) {
         let ids: Vec<Id16> = self.outbox.keys().copied().collect();
         for id in ids {
-            let Some(p) = self.outbox.remove(&id) else {
+            let Some(mut p) = self.outbox.remove(&id) else {
                 continue;
             };
             let current = self.state.item(&id).map(|s| s.revision);
-            if p.base_revision == current {
-                // Unchanged remotely (or a new item not yet committed).
-                self.outbox.insert(id, p);
-                continue;
-            }
-            match current {
-                // The item was purged meanwhile (§6.1 re-creation).
-                None => {
-                    if let RecordContent::Item(_) = p.content
-                        && p.reseal_to.is_none()
-                    {
-                        if let Some(into) =
-                            self.merge_into_singleton(p.base.as_ref(), &p.content)?
-                        {
-                            report.singleton_merged.push((id, into));
-                            continue;
-                        }
-                        let new = self.fresh_id()?;
-                        report.recreated.push((id, new));
-                        self.outbox.insert(
-                            new,
-                            Pending {
-                                base_revision: None,
-                                base: None,
-                                content: p.content,
-                                reseal_to: None,
-                            },
-                        );
-                    }
+            if !self.held(&p) && p.base_revision != current {
+                match self.rebase_one(id, p, current, report) {
+                    Some(kept) => p = kept,
+                    None => continue,
                 }
-                // A remote change: merge three-way against the base.
-                Some(rev) => {
-                    let Some(item) = self.items.get(&id) else {
-                        self.outbox.insert(id, p);
-                        continue;
-                    };
-                    match &item.status {
-                        ItemStatus::Open(remote) => {
-                            if p.reseal_to.is_some_and(|e| item.record.epoch >= e) {
-                                continue;
-                            }
-                            let merged = merge_content(
-                                p.base.as_ref(),
-                                ContentSide {
-                                    content: &p.content,
-                                    device_id: self.device_id,
-                                },
-                                ContentSide {
-                                    content: remote,
-                                    device_id: item.author_device,
-                                },
-                            )?;
-                            report.merged.push(id);
-                            report.conflicts_added += merged.conflicts_added;
-                            if merged.deletion_dropped {
-                                report.deletion_dropped.push(id);
-                            }
-                            if !same_content(&merged.content, remote) || p.reseal_to.is_some() {
-                                self.outbox.insert(
-                                    id,
-                                    Pending {
-                                        base_revision: Some(rev),
-                                        base: Some(remote.clone()),
-                                        content: merged.content,
-                                        reseal_to: p.reseal_to,
-                                    },
-                                );
-                            }
-                        }
-                        // Locked: wait for the key, keep the change as is.
-                        ItemStatus::Locked { .. } => {
-                            self.outbox.insert(id, p);
-                        }
-                        // Damaged: the local change replaces the unreadable
-                        // revision.
-                        ItemStatus::Damaged { .. } => {
-                            self.outbox.insert(
-                                id,
-                                Pending {
-                                    base_revision: Some(rev),
-                                    ..p
-                                },
-                            );
-                        }
-                    }
-                }
+            } else if p.base.is_none()
+                && let Some(ItemStatus::Open(c)) = self.items.get(&id).map(|i| &i.status)
+                && !self.held(&p)
+            {
+                p.base = Some(c.clone());
             }
+            self.outbox.insert(id, p);
         }
-        self.deduplicate_singletons(report)
+        self.deduplicate_singletons(report);
+    }
+
+    /// The change `p` of an item whose revision is no longer the one it is
+    /// based on. Returns what stays pending under the item's id.
+    fn rebase_one(
+        &mut self,
+        id: Id16,
+        mut p: Pending,
+        current: Option<u64>,
+        report: &mut PullReport,
+    ) -> Option<Pending> {
+        let seen = self.state.head().map(|h| h.counter);
+        let Some(rev) = current else {
+            // The item was purged meanwhile (§6.1 re-creation).
+            if !matches!(p.content, RecordContent::Item(_)) || p.reseal_to.is_some() {
+                return None;
+            }
+            match self.merge_into_singleton(p.base.as_ref(), &p.content) {
+                Ok(Some(into)) => report.singleton_merged.push((id, into)),
+                Ok(None) => match self.fresh_id() {
+                    Ok(new) => {
+                        report.recreated.push((id, new));
+                        self.queue(new, None, p.content, None);
+                    }
+                    Err(_) => return Some(p),
+                },
+                Err(_) => return Some(p),
+            }
+            return None;
+        };
+        let Some(item) = self.items.get(&id) else {
+            return Some(p);
+        };
+        let remote = match &item.status {
+            ItemStatus::Open(c) => c.clone(),
+            // Locked: wait for the key, keep the change as is.
+            ItemStatus::Locked { .. } => return Some(p),
+            // Damaged: the local change replaces the unreadable revision.
+            ItemStatus::Damaged { .. } => {
+                p.base_revision = Some(rev);
+                p.seen = seen;
+                self.stamps += 1;
+                p.stamp = self.stamps;
+                return Some(p);
+            }
+        };
+        if p.reseal_to.is_some_and(|e| item.record.epoch >= e) {
+            return None;
+        }
+        let author = item.author_device;
+        // An earlier content of this very change, uploaded by this device
+        // (another process that shares the store): nothing to merge.
+        let content = if author == self.device_id && p.descends_from(&remote) {
+            p.content.clone()
+        } else {
+            let merged = merge_content(
+                p.base.as_ref(),
+                ContentSide {
+                    content: &p.content,
+                    device_id: self.device_id,
+                },
+                ContentSide {
+                    content: &remote,
+                    device_id: author,
+                },
+            )
+            .ok()
+            .filter(|m| check_fits(&m.content).is_ok());
+            let Some(merged) = merged else {
+                return self.split(id, p, report);
+            };
+            report.merged.push(id);
+            report.conflicts_added += merged.conflicts_added;
+            if merged.deletion_dropped {
+                report.deletion_dropped.push(id);
+            }
+            merged.content
+        };
+        if same_content(&content, &remote) && p.reseal_to.is_none() {
+            return None;
+        }
+        if let Some(h) = content_hash(&p.content)
+            && content != p.content
+        {
+            p.remember(h);
+        }
+        self.stamps += 1;
+        Some(Pending {
+            base_revision: Some(rev),
+            base: Some(remote),
+            content,
+            reseal_to: p.reseal_to,
+            seen,
+            lineage: p.lineage,
+            stamp: self.stamps,
+            unsaved: p.unsaved,
+        })
+    }
+
+    /// The merge of `p` failed or is too large: the item keeps the remote
+    /// content, the local content becomes a new item. An account-vault
+    /// singleton must not get a second copy: its change stays pending and
+    /// is not sent.
+    fn split(&mut self, id: Id16, p: Pending, report: &mut PullReport) -> Option<Pending> {
+        if !matches!(p.content, RecordContent::Item(_))
+            || (self.account_vault && singleton_of(&p.content).is_some())
+        {
+            return Some(p);
+        }
+        let Ok(new) = self.fresh_id() else {
+            return Some(p);
+        };
+        self.queue(new, None, p.content, None);
+        report.split.push((id, new));
+        report.conflicts_added += 1;
+        None
     }
 
     /// For an account-vault singleton `content`: merge it (three-way if
@@ -921,17 +1166,12 @@ impl Replica {
                 device_id: current_device,
             },
         )?;
-        if let Some(p) = self.outbox.get_mut(&target) {
-            p.content = merged.content;
-            p.reseal_to = None;
+        check_fits(&merged.content)?;
+        if self.outbox.contains_key(&target) {
+            self.amend(&target, merged.content);
         } else if !same_content(&merged.content, committed) {
-            let pending = Pending {
-                base_revision: Some(item.record.revision),
-                base: Some(committed.clone()),
-                content: merged.content,
-                reseal_to: None,
-            };
-            self.outbox.insert(target, pending);
+            let base = (item.record.revision, Some(committed.clone()));
+            self.queue(target, Some(base), merged.content, None);
         }
         Ok(())
     }
@@ -940,9 +1180,10 @@ impl Replica {
     /// later copy into the one with the smallest `item_id` and delete it
     /// (`spec/protocol.md` §6.1). Every device does the same, so their
     /// commits converge.
-    fn deduplicate_singletons(&mut self, report: &mut PullReport) -> Result<(), ReplicaError> {
+    /// Copies that do not merge stay as they are.
+    fn deduplicate_singletons(&mut self, report: &mut PullReport) {
         if !self.account_vault {
-            return Ok(());
+            return;
         }
         let mut first: BTreeMap<(&'static str, Vec<u8>), Id16> = BTreeMap::new();
         let mut copies: Vec<(Id16, Id16)> = Vec::new();
@@ -978,11 +1219,12 @@ impl Replica {
                     .get(&copy)
                     .map_or(self.device_id, |i| i.author_device),
             };
-            self.merge_change_into(keep, None, &content, device)?;
-            self.change(&copy, RecordContent::Tombstone)?;
-            report.singleton_deduplicated.push((copy, keep));
+            if self.merge_change_into(keep, None, &content, device).is_ok()
+                && self.set_change(&copy, RecordContent::Tombstone).is_ok()
+            {
+                report.singleton_deduplicated.push((copy, keep));
+            }
         }
-        Ok(())
     }
 
     /// Build the next commit from the outbox (at most 500 records and about
@@ -990,8 +1232,9 @@ impl Replica {
     /// with purges of tombstones older than 180 days. `None` if there is
     /// nothing to commit.
     ///
-    /// Items whose record is locked are left for later: this device cannot
-    /// merge with what it cannot read.
+    /// Only changes based on the state's current revision are taken (a locked
+    /// item's too: the change was made on that very revision). Others are
+    /// left for later: they wait for a key or for the rest of a pull.
     ///
     /// # Errors
     /// [`BuildError::MissingKey`] if `keys` lacks `VK[epoch]`; other
@@ -1010,11 +1253,7 @@ impl Replica {
             if records.len() >= pr_format::limits::MAX_OPS || bytes >= COMMIT_RECORD_BUDGET {
                 break;
             }
-            if self
-                .items
-                .get(id)
-                .is_some_and(|i| matches!(i.status, ItemStatus::Locked { .. }))
-            {
+            if self.held(p) {
                 continue;
             }
             // The change was based on the local record; it must be the
@@ -1033,6 +1272,9 @@ impl Replica {
                 return Err(BuildError::StateMismatch);
             }
             let current = state_item.map(|s| s.revision);
+            if p.base_revision != current || (p.is_void() && current.is_none()) {
+                continue;
+            }
             let revision = current
                 .unwrap_or(0)
                 .checked_add(1)
@@ -1106,84 +1348,272 @@ impl Replica {
         }
         for r in &built.records {
             let committed = self.open(keys, r, self.device_id);
-            if let Some(p) = self.outbox.remove(&r.item_id) {
-                let same = matches!(&committed, ItemStatus::Open(c) if *c == p.content);
-                if !same && p.reseal_to.is_none() {
-                    // Changed again since the commit was built: keep the
-                    // newer change, based on what was committed.
-                    let base = match &committed {
-                        ItemStatus::Open(c) => Some(c.clone()),
-                        _ => None,
-                    };
-                    self.outbox.insert(
-                        r.item_id,
-                        Pending {
-                            base_revision: Some(r.revision),
-                            base,
-                            content: p.content,
-                            reseal_to: None,
-                        },
-                    );
-                }
+            // Changed again since the commit was built: the newer change
+            // stays, based on what was committed.
+            if let ItemStatus::Open(c) = &committed {
+                self.rebase_onto_own(&r.item_id, r.revision, c.clone(), head.counter);
             }
             self.set_item(r.clone(), committed, self.device_id, c.time);
         }
         self.state = built.state.clone();
+        if self
+            .in_flight
+            .as_ref()
+            .is_some_and(|f| f.head.counter <= head.counter)
+        {
+            self.abandon_send();
+        }
         Ok(())
     }
 
-    /// Every commit the outbox needs, chained on the current head (each
-    /// built on the state the previous one leaves), signed and sealed: what
-    /// a client writes to its persistent outbox (ADR 0680) before it
-    /// reports a change as saved. Empty if there is nothing to commit.
-    ///
-    /// # Errors
-    /// As [`Replica::prepare_commit`]; [`ReplicaError::Stale`] cannot occur
-    /// (each commit continues the previous one).
-    pub fn prepare_all(
-        &self,
-        author: &Author<'_>,
-        keys: &Keyring,
-        epoch: u32,
-        now: u64,
-    ) -> Result<Vec<BuiltCommit>, ReplicaError> {
-        let mut out = Vec::new();
-        if self.outbox.is_empty() {
-            return Ok(out);
-        }
-        let mut work = self.clone();
-        // Each round removes at least one change or purge; the bound only
-        // guards against a logic error.
-        for _ in 0..=self.outbox.len() + self.items.len() {
-            let Some(built) = work.prepare_commit(author, keys, epoch, now)? else {
-                return Ok(out);
-            };
-            work.commit_accepted(&built, keys)?;
-            out.push(built);
-            if work.outbox.is_empty() {
-                return Ok(out);
-            }
-        }
-        Err(ReplicaError::Merge)
+    /// The local changes with a stamp that differs whenever a change does,
+    /// so a client can tell what its disk does not hold yet.
+    pub fn pending(&self) -> impl Iterator<Item = (&Id16, u64)> {
+        self.outbox.iter().map(|(id, p)| (id, p.stamp))
     }
 
-    /// Take the records of stored prepared commits (from
-    /// [`Replica::prepare_all`], after a restart) back into the outbox as
-    /// local changes. Call it after the verified pages were replayed and
-    /// before the next pull, so the pull merges them three-way.
+    /// Whether the user changed the item here and the disk does not hold
+    /// that yet ([`Replica::mark_saved`]). Such a change is later than what
+    /// another process has written. Anything else pending came from the disk
+    /// or was only merged with a pull.
+    #[must_use]
+    pub fn is_unsaved(&self, item_id: &Id16) -> bool {
+        self.outbox.get(item_id).is_some_and(|p| p.unsaved)
+    }
+
+    /// The disk holds the change of `item_id` as it was at `stamp`.
+    pub fn mark_saved(&mut self, item_id: &Id16, stamp: u64) {
+        if let Some(p) = self.outbox.get_mut(item_id)
+            && p.stamp == stamp
+        {
+            p.unsaved = false;
+        }
+    }
+
+    /// The local change of an item as it goes to disk.
+    #[must_use]
+    pub fn outbox_entry(&self, item_id: &Id16) -> Option<OutboxEntry> {
+        let p = self.outbox.get(item_id)?;
+        Some(OutboxEntry {
+            item_id: *item_id,
+            base_revision: p.base_revision,
+            base: p.base.clone(),
+            content: p.content.clone(),
+            reseal_to: p.reseal_to,
+            seen: p.seen,
+            lineage: p.lineage.clone(),
+        })
+    }
+
+    /// The commit whose fate is not known, if any.
+    #[must_use]
+    pub const fn in_flight(&self) -> Option<&InFlight> {
+        self.in_flight.as_ref()
+    }
+
+    /// `built` (from [`Replica::prepare_commit`] on the current state) is
+    /// about to be sent. Until a commit with its counter is known, it is
+    /// the only commit to send ([`Replica::in_flight`]).
+    pub fn begin_send(&mut self, built: &BuiltCommit) {
+        let sent = built
+            .records
+            .iter()
+            .filter_map(|r| {
+                let p = self.outbox.get(&r.item_id)?;
+                Some((r.item_id, r.revision, p.content.clone()))
+            })
+            .collect();
+        self.in_flight = Some(InFlight {
+            request: pr_format::CommitPushRequest {
+                commit: built.commit.clone(),
+                records: built.records.clone(),
+            },
+            head: built.head(),
+            sent,
+        });
+    }
+
+    /// The commit in flight was not and will not be accepted.
+    pub fn abandon_send(&mut self) {
+        self.in_flight = None;
+        self.drop_voids();
+    }
+
+    /// Another process that shares the store has dealt with the change of
+    /// `item_id`: it is gone from the disk.
+    pub fn forget_pending(&mut self, item_id: &Id16) {
+        self.outbox.remove(item_id);
+    }
+
+    /// Deletes items again that were deleted here before any commit held
+    /// them, and that another process sharing the store has kept or sent
+    /// since. As in a merge, a deletion only applies to what the user
+    /// deleted: an item that was changed by the other process stays.
+    /// Returns those. Call it after [`Replica::absorb`].
+    pub fn repeat_deletions(&mut self) -> Vec<Id16> {
+        let mut kept = Vec::new();
+        for (id, deleted) in core::mem::take(&mut self.discarded) {
+            let known = |c: &RecordContent| content_hash(c).is_some_and(|h| deleted.contains(&h));
+            if let Some(content) = self.current(&id) {
+                if matches!(content, RecordContent::Tombstone) {
+                    continue;
+                }
+                if !known(content) || self.delete(&id).is_err() {
+                    kept.push(id);
+                }
+            } else if self.items.contains_key(&id) {
+                // Not readable here, so not known to be what was deleted.
+                kept.push(id);
+            } else {
+                let sending = self
+                    .in_flight
+                    .as_ref()
+                    .and_then(|f| f.sent.iter().find(|(i, _, _)| *i == id));
+                match sending {
+                    Some((_, _, content)) if !known(content) => kept.push(id),
+                    // A commit this replica has not reached may hold it.
+                    None if self.behind().is_none() => {
+                        self.discarded.insert(id, deleted);
+                    }
+                    _ => {
+                        self.queue(id, None, RecordContent::Tombstone, None);
+                        self.mark_unsaved(&id);
+                        self.hold_void(&id);
+                        if let Some(p) = self.outbox.get_mut(&id) {
+                            p.lineage = deleted;
+                        }
+                    }
+                }
+            }
+        }
+        kept
+    }
+
+    /// Forgets the deletions of never-sent items for which `open` is false:
+    /// the disk does not hold the item any more either.
+    pub fn retain_discarded(&mut self, open: impl Fn(&Id16) -> bool) {
+        self.discarded.retain(|id, _| open(id));
+    }
+
+    /// Takes over what the disk holds: the entries, oldest first, and the
+    /// commit in flight (which replaces this replica's). An entry is later
+    /// than what is already here of the same item, unless the user has made
+    /// that change here since ([`Replica::is_unsaved`]). Call it after the
+    /// stored pages were replayed; changes whose head is not reached yet
+    /// wait for the next pull.
+    pub fn absorb(&mut self, entries: Vec<OutboxEntry>, in_flight: Option<InFlight>) -> PullReport {
+        let mut report = PullReport::default();
+        for e in entries {
+            self.absorb_entry(e, &mut report);
+        }
+        self.in_flight = in_flight;
+        self.settle();
+        self.drop_voids();
+        self.rebase(&mut report);
+        report
+    }
+
+    fn absorb_entry(&mut self, e: OutboxEntry, report: &mut PullReport) {
+        self.stamps += 1;
+        let id = e.item_id;
+        let theirs = Pending {
+            base_revision: e.base_revision,
+            base: e.base,
+            content: e.content,
+            reseal_to: e.reseal_to,
+            seen: e.seen,
+            lineage: e.lineage,
+            stamp: self.stamps,
+            unsaved: false,
+        };
+        let Some(ours) = self.outbox.remove(&id) else {
+            self.outbox.insert(id, theirs);
+            return;
+        };
+        let unsaved = ours.unsaved;
+        let (old, new) = if unsaved {
+            (theirs, ours)
+        } else {
+            (ours, theirs)
+        };
+        // One of them continues the other.
+        if new.content == old.content || new.descends_from(&old.content) {
+            self.outbox.insert(id, new);
+            return;
+        }
+        if old.descends_from(&new.content) {
+            self.outbox.insert(id, old);
+            return;
+        }
+        // Two changes of one item by this device: the base both know, the
+        // later one wins. The result continues from the later base.
+        let (first, last) = if old.seen <= new.seen {
+            (&old, &new)
+        } else {
+            (&new, &old)
+        };
+        let merged = merge_content(
+            first.base.as_ref(),
+            ContentSide {
+                content: &old.content,
+                device_id: self.device_id,
+            },
+            ContentSide {
+                content: &new.content,
+                device_id: self.device_id,
+            },
+        )
+        .ok()
+        .filter(|m| check_fits(&m.content).is_ok());
+        let Some(merged) = merged else {
+            if let Some(kept) = self.split(id, old, report) {
+                // No second copy possible: the later one stays.
+                self.outbox.insert(id, kept);
+            }
+            self.outbox.insert(id, new);
+            return;
+        };
+        report.merged.push(id);
+        report.conflicts_added += merged.conflicts_added;
+        let mut p = Pending {
+            base_revision: last.base_revision,
+            base: last.base.clone(),
+            content: merged.content,
+            reseal_to: None,
+            seen: last.seen,
+            lineage: new.lineage.clone(),
+            stamp: self.stamps,
+            unsaved,
+        };
+        for h in old.lineage.iter().copied().chain(
+            [&old.content, &new.content]
+                .into_iter()
+                .filter_map(content_hash),
+        ) {
+            p.remember(h);
+        }
+        self.outbox.insert(id, p);
+    }
+
+    /// Takes the records of an outbox row of format version 1 back as local
+    /// changes (ADR 0720, migration). Version 1 stored prepared commits:
+    /// records sealed under the vault key, without base content. `seen` is
+    /// the head the row's commit was built on.
     ///
     /// A record whose base is still the state's revision of its item
     /// becomes the pending change of that item. A record whose base no
     /// longer matches (the state moved on before the restart) never
     /// overwrites: item content is kept as a new item, a deletion is
-    /// dropped. Returns how many changes were taken back.
+    /// dropped. If the state has not reached `seen`, the change waits for
+    /// the pull. Returns how many changes were taken back.
     ///
     /// # Errors
     /// [`ReplicaError::Unverified`] if a record is of another vault or does
-    /// not open under `keys`: nothing is taken over (fail closed).
+    /// not open under `keys`: nothing is taken over.
     pub fn restore_pending(
         &mut self,
         records: &[Record],
+        seen: Option<u64>,
         keys: &impl VaultKeys,
     ) -> Result<usize, ReplicaError> {
         let mut opened = Vec::with_capacity(records.len());
@@ -1194,41 +1624,39 @@ impl Replica {
             let content = open_record(keys, r).map_err(|_| ReplicaError::Unverified)?;
             opened.push((r.item_id, r.base_revision, content));
         }
+        let behind = seen.is_some_and(|s| self.state.head().is_none_or(|h| h.counter < s));
+        let mut report = PullReport::default();
         let mut n = 0;
         for (id, base_revision, content) in opened {
             let current = self.state.item(&id).map(|s| s.revision);
             let tombstone = matches!(content, RecordContent::Tombstone);
-            if base_revision == current {
+            let local = match self.items.get(&id).map(|i| &i.status) {
+                Some(ItemStatus::Open(c)) => Some(c.clone()),
+                _ => None,
+            };
+            let (item_id, base_revision, base) = if behind {
+                (id, base_revision, None)
+            } else if base_revision == current {
                 if tombstone && current.is_none() {
                     continue;
                 }
-                let base = match self.items.get(&id).map(|i| &i.status) {
-                    Some(ItemStatus::Open(c @ RecordContent::Item(_))) => Some(c.clone()),
-                    _ => None,
-                };
-                self.outbox.insert(
-                    id,
-                    Pending {
-                        base_revision: current,
-                        base,
-                        content,
-                        reseal_to: None,
-                    },
-                );
-                n += 1;
-            } else if !tombstone {
-                let new = self.fresh_id()?;
-                self.outbox.insert(
-                    new,
-                    Pending {
-                        base_revision: None,
-                        base: None,
-                        content,
-                        reseal_to: None,
-                    },
-                );
-                n += 1;
-            }
+                (id, base_revision, local)
+            } else if tombstone || local.as_ref() == Some(&content) {
+                continue;
+            } else {
+                (self.fresh_id()?, None, None)
+            };
+            let entry = OutboxEntry {
+                item_id,
+                base_revision,
+                base,
+                content,
+                reseal_to: None,
+                seen,
+                lineage: Vec::new(),
+            };
+            self.absorb_entry(entry, &mut report);
+            n += 1;
         }
         Ok(n)
     }

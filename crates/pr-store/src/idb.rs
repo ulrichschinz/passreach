@@ -12,10 +12,13 @@ use web_sys::{
     IdbRequest, IdbTransaction, IdbTransactionMode,
 };
 
-use crate::{BoxFuture, Entries, Store, StoreError, StoreOp, Table, prefix_end};
+use crate::{BoxFuture, Entries, Guard, Store, StoreError, StoreOp, Table, prefix_end};
 
-/// The schema version (`indexedDB.open(name, version)`).
-const SCHEMA_VERSION: u32 = 1;
+/// The schema version (`indexedDB.open(name, version)`). Version 2 has the
+/// object stores of version 1; the rows of the outbox have a new format,
+/// which the client converts at the next unlock (ADR 0720). The number keeps
+/// an older version of PassReach out of the database.
+const SCHEMA_VERSION: u32 = 2;
 
 /// The local store of one account in an IndexedDB database (ADR 0642).
 ///
@@ -77,6 +80,12 @@ impl IdbStore {
             Err(e) if error_name(&e).as_deref() == Some("VersionError") => {
                 return Err(StoreError::other(
                     "open: the database is newer than this version of PassReach",
+                ));
+            }
+            // `create_object_stores` refused to upgrade it.
+            Err(e) if error_name(&e).as_deref() == Some("AbortError") => {
+                return Err(StoreError::other(
+                    "open: the database is not a PassReach store",
                 ));
             }
             Err(e) => return Err(js_err("open", &e)),
@@ -195,9 +204,28 @@ impl IdbStore {
 
     /// Issues every write in one transaction and waits for its end. The
     /// kill tests inject a `fault` (ADR 0643).
-    async fn commit_now(&self, ops: Vec<StoreOp>, fault: Option<Fault>) -> Result<(), StoreError> {
+    ///
+    /// With a `guard`, its key is read first in the same transaction, and
+    /// `false` is returned without a write if it holds something else. The
+    /// transaction stays active across that `await`: the promise settles in
+    /// the request's own callback, and the writes are issued in a microtask
+    /// of it.
+    async fn commit_now(
+        &self,
+        guard: Option<Guard>,
+        ops: Vec<StoreOp>,
+        fault: Option<Fault>,
+    ) -> Result<bool, StoreError> {
         let tx = self.transaction(&Table::ALL, IdbTransactionMode::Readwrite)?;
         let done = transaction_done(&tx);
+        if let Some(g) = guard {
+            let found = read_in(&tx, &g).await;
+            if found.as_ref().ok() != Some(&g.value) {
+                let _ = tx.abort();
+                let _ = JsFuture::from(done).await;
+                return found.map(|_| false);
+            }
+        }
         let mut hooks = Vec::new();
         let abort_after = match fault {
             Some(Fault::AbortAfter(step)) => Some(step),
@@ -245,7 +273,7 @@ impl IdbStore {
         }
         let result = JsFuture::from(done).await;
         drop(hooks);
-        result.map(|_| ()).map_err(|_| match tx.error() {
+        result.map(|_| true).map_err(|_| match tx.error() {
             Some(e) if e.name() == "QuotaExceededError" => StoreError::Full,
             Some(e) => StoreError::other(format!("commit: {}", e.name())),
             None => StoreError::other("commit: transaction aborted"),
@@ -266,7 +294,9 @@ impl IdbStore {
         ops: Vec<StoreOp>,
         step: usize,
     ) -> Result<(), StoreError> {
-        self.commit_now(ops, Some(Fault::AbortAfter(step))).await
+        self.commit_now(None, ops, Some(Fault::AbortAfter(step)))
+            .await
+            .map(|_| ())
     }
 
     /// Tests only: the `durability` a commit's transaction reports
@@ -298,7 +328,9 @@ impl IdbStore {
         ops: Vec<StoreOp>,
         index: usize,
     ) -> Result<(), StoreError> {
-        self.commit_now(ops, Some(Fault::FailLookupAt(index))).await
+        self.commit_now(None, ops, Some(Fault::FailLookupAt(index)))
+            .await
+            .map(|_| ())
     }
 }
 
@@ -328,7 +360,15 @@ impl Store for IdbStore {
     }
 
     fn commit(&self, ops: Vec<StoreOp>) -> BoxFuture<'_, Result<(), StoreError>> {
-        Box::pin(self.commit_now(ops, None))
+        Box::pin(async move { self.commit_now(None, ops, None).await.map(|_| ()) })
+    }
+
+    fn commit_if(
+        &self,
+        guard: Guard,
+        ops: Vec<StoreOp>,
+    ) -> BoxFuture<'_, Result<bool, StoreError>> {
+        Box::pin(self.commit_now(Some(guard), ops, None))
     }
 }
 
@@ -340,12 +380,20 @@ fn factory() -> Result<IdbFactory, StoreError> {
 }
 
 /// The `upgradeneeded` handler: creates the six object stores of a new
-/// database. Runs inside the version-change transaction.
+/// database; a database of version 1 has them already. Any other database is
+/// not ours: the upgrade is aborted and leaves it as it was. Runs inside the
+/// version-change transaction.
 fn create_object_stores(request: &IdbOpenDbRequest) {
     let Ok(db) = request.result().and_then(JsCast::dyn_into::<IdbDatabase>) else {
         return;
     };
     let names = db.object_store_names();
+    if names.length() > 0 && !Table::ALL.iter().all(|t| names.contains(t.name())) {
+        if let Some(tx) = request.transaction() {
+            let _ = tx.abort();
+        }
+        return;
+    }
     for table in Table::ALL {
         if !names.contains(table.name()) && db.create_object_store(table.name()).is_err() {
             // Failing the upgrade aborts the open: nothing half-made stays.
@@ -355,6 +403,20 @@ fn create_object_stores(request: &IdbOpenDbRequest) {
             return;
         }
     }
+}
+
+/// The value of the guard's key, read inside `tx`.
+async fn read_in(tx: &IdbTransaction, g: &Guard) -> Result<Option<Vec<u8>>, StoreError> {
+    let request = object_store(tx, g.table)?
+        .get(&Uint8Array::from(g.key.as_slice()))
+        .map_err(|e| js_err("guard", &e))?;
+    let value = wait_request(&request)
+        .await
+        .map_err(|e| js_err("guard", &e))?;
+    if value.is_undefined() {
+        return Ok(None);
+    }
+    bytes("guard", &value).map(Some)
 }
 
 fn object_store(tx: &IdbTransaction, table: Table) -> Result<IdbObjectStore, StoreError> {

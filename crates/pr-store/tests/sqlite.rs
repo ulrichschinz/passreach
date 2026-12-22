@@ -194,7 +194,7 @@ fn a_store_of_a_newer_version_is_refused_and_untouched() {
     let dir = TempDir::new("newer");
     let path = dir.path().join("store.db");
     drop(SqliteStore::open(&path).unwrap());
-    let before = foreign_db(&path, "PRAGMA user_version = 2;");
+    let before = foreign_db(&path, "PRAGMA user_version = 3;");
     let err = SqliteStore::open(&path).unwrap_err();
     assert!(
         matches!(&err, StoreError::Other { detail } if detail.contains("newer")),

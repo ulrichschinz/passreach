@@ -3,7 +3,8 @@
 - Status: accepted (step 1 implemented in the H1 round; step 3, the outbox,
   and step 4, offline load and unlock, in the F round on branch
   `f-offline`: bootstrap pages as received in `meta` under `boot/‖u32`,
-  verified again from the pinned Genesis hash; step 2 open)
+  verified again from the pinned Genesis hash; step 2 open); step 3 is
+  superseded by ADR 0720
 - Date: 2026-12-14
 - Work package: H-1 (`docs/05-implementierungsplan.md` §0)
 

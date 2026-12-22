@@ -136,15 +136,7 @@ pub fn seal_record(
     }
     let kind = content.kind();
     let plaintext = match content {
-        // `ItemBody::encode` refuses bodies above 256 KiB (its `MAX_BYTES`).
-        RecordContent::Item(body) => {
-            zeroize::Zeroizing::new(body.encode().map_err(|e| match e {
-                pr_format::EncodeError::Invalid(pr_format::DecodeError::TooLarge) => {
-                    BuildError::ItemTooLarge
-                }
-                other => BuildError::from(other),
-            })?)
-        }
+        RecordContent::Item(body) => encode_body(body)?,
         RecordContent::Tombstone => zeroize::Zeroizing::new(alloc::vec::Vec::new()),
     };
     let (key_aad, body_aad) = aads(meta, kind)?;
@@ -183,6 +175,24 @@ pub fn seal_record(
     // The record must encode (it is hashed into the commit).
     record.encode()?;
     Ok(record)
+}
+
+/// The plaintext of an item record.
+///
+/// # Errors
+/// [`BuildError::ItemTooLarge`] above 256 KiB (`ItemBody`'s `MAX_BYTES`);
+/// [`BuildError::Encode`].
+pub(crate) fn encode_body(
+    body: &ItemBody,
+) -> Result<zeroize::Zeroizing<alloc::vec::Vec<u8>>, BuildError> {
+    body.encode()
+        .map(zeroize::Zeroizing::new)
+        .map_err(|e| match e {
+            pr_format::EncodeError::Invalid(pr_format::DecodeError::TooLarge) => {
+                BuildError::ItemTooLarge
+            }
+            other => BuildError::from(other),
+        })
 }
 
 fn aads(

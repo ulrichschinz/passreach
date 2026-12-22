@@ -274,9 +274,11 @@ impl RealClient {
             let (_, mut b) = super::items::get_body(&v.personal, &id)?;
             b.attachments.get_or_insert_with(Vec::new).push(entry);
             b.modified_at = now_secs();
-            v.personal.edit(&id.to_bytes(), b).map_err(internal)
+            v.personal
+                .edit(&id.to_bytes(), b)
+                .map_err(super::change_err)
         })?;
-        self.persist_outbox(true).await?;
+        self.flush(true).await?;
         Ok(AttachmentView {
             id: AttachmentId::from_bytes(blob_id),
             name,
@@ -373,9 +375,11 @@ impl RealClient {
                 list.retain(|a| a.blob_id != att.to_bytes());
             }
             b.modified_at = now_secs();
-            v.personal.edit(&id.to_bytes(), b).map_err(internal)
+            v.personal
+                .edit(&id.to_bytes(), b)
+                .map_err(super::change_err)
         })?;
-        self.persist_outbox(true).await
+        self.flush(true).await
     }
 }
 

@@ -61,8 +61,9 @@ migration (ADR 0699, CONTRIBUTING "Persisted formats"):
 
 | Structure | Version carrier | Migration |
 |---|---|---|
-| Local store (`pr-store`, SQLite) | `PRAGMA user_version` (`SCHEMA_VERSION`), `application_id` "PRst" | `MIGRATIONS` in `crates/pr-store/src/sqlite.rs`, fixture `crates/pr-store/tests/fixtures/store-v1.sqlite3` |
+| Local store (`pr-store`, SQLite) | `PRAGMA user_version` (`SCHEMA_VERSION`), `application_id` "PRst" | `MIGRATIONS` in `crates/pr-store/src/sqlite.rs`, fixtures `store-v1.sqlite3` and `store-v2.sqlite3` in `crates/pr-store/tests/fixtures/` |
+| Local outbox (rows of `outbox`, `pr-client`) | version byte of each sealed row and of its plaintext; key length for version 1 (ADR 0720) | `convert_v1` in `crates/pr-client/src/real/outbox.rs`, fixture `crates/pr-client/tests/fixtures/client-v1.sqlite3` |
 | Server database (`passreachd.sqlite3`) | `PRAGMA user_version`, `application_id` "PRsv" | `MIGRATIONS` in `crates/pr-server/src/store.rs`, fixtures `passreachd-v0-alpha.sqlite3` and `passreachd-v1.sqlite3` |
 | Server state snapshot (row in `state`) | `SNAPSHOT_VERSION`, element 0 of the CBOR array (`tools/mock-server/src/persist.rs`) | none yet (version 1 only); an unknown version is refused, the server does not start |
 | Wire and record formats (`pr-format`, `spec/cddl`) | version fields per `spec/` | frozen; change only by SCR |
-| Local store in the browser (`pr-store`, IndexedDB) | IndexedDB database version (`SCHEMA_VERSION` in `crates/pr-store/src/idb.rs`); a newer one is refused | version 1 only; the first change adds its step to the upgrade handler and a browser test (ADR 0699) |
+| Local store in the browser (`pr-store`, IndexedDB) | IndexedDB database version (`SCHEMA_VERSION` in `crates/pr-store/src/idb.rs`); a newer one is refused | upgrade handler (version 2 changes no object store), browser test `version_1_database_opens_and_keeps_its_content` |

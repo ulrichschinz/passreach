@@ -4,17 +4,15 @@
 //! What the real client keeps on the device (`spec/protocol.md` §11.1,
 //! sprint cut): the account metadata and pinned chain head in `meta`, the
 //! device keys as `LocalSealed` under `HKDF(URK, "passreach/v1/device-keys")`,
-//! and the ASK in the platform's secure slot (§4.5). Verified commit pages
-//! are kept in `commits` as received (signed, sealed under the vault key)
-//! and replayed on unlock (ADR 0680); the outbox and offline unlock are not
-//! persisted yet.
+//! and the ASK in the platform's secure slot (§4.5). The vaults (verified
+//! commit pages, unsent changes) are in the module `outbox` (ADR 0720).
 
 use std::sync::Arc;
 
 use pr_account::{DeviceKeys, Urk};
 use pr_crypto::{KemPrivateKey, SigningKey, SymmetricKey};
 use pr_format::{Id16, LocalPurpose, LocalSealed, LocalSealedHeader, Sealed, Secret, Wire};
-use pr_store::{Store, StoreOp, Table};
+use pr_store::{Guard, Store, StoreOp, Table};
 
 use super::internal;
 use crate::platform::Platform;
@@ -41,6 +39,14 @@ pub(super) struct Saved {
 
 const META_ACCOUNT: &[u8] = b"account";
 const META_DEVICE_KEYS: &[u8] = b"device-keys";
+/// `key-set/‖epoch`: a [`KeySet`] of a new epoch, while the switch of the
+/// ASK in the secure slot is under way ([`Storage::switch_keys`]).
+const META_KEY_SET: &[u8] = b"key-set/";
+/// Rounds of losing against another process before giving up.
+const MAX_ROUNDS: usize = 5;
+/// The account vault keys of a key rotation that is not complete yet
+/// (`local_seal`, ADR 0722).
+pub(super) const META_EPOCH_KEYS: &[u8] = b"epoch-keys";
 const META_BOOT: &[u8] = b"boot/";
 /// Time (Unix seconds, u64 big-endian) of the last successful sync; not
 /// secret, kept next to the pinned chain head so it survives restarts.
@@ -54,6 +60,44 @@ const META_LOCAL_PW_ENV: &[u8] = b"local-pw-envelope";
 /// `rekey-pending`, ADR 0121).
 const META_REKEY_PENDING: &[u8] = b"rekey-pending";
 const VERSION: u8 = 1;
+
+/// What turns one ASK and the master password into this device's keys.
+pub(super) struct KeySet {
+    pub epoch: u32,
+    /// The password envelope: opens the URK.
+    pub envelope: Vec<u8>,
+    /// The device keys, sealed under that URK.
+    pub device: Vec<u8>,
+}
+
+impl KeySet {
+    fn row(&self) -> ClientResult<StoreOp> {
+        let len = u32::try_from(self.envelope.len()).map_err(internal)?;
+        Ok(StoreOp::Put {
+            table: Table::Meta,
+            key: [META_KEY_SET, &self.epoch.to_be_bytes()].concat(),
+            value: [
+                &[VERSION][..],
+                &len.to_be_bytes(),
+                &self.envelope,
+                &self.device,
+            ]
+            .concat(),
+        })
+    }
+
+    fn from_row(key: &[u8], value: &[u8]) -> Option<Self> {
+        let epoch = key.strip_prefix(META_KEY_SET)?.try_into().ok()?;
+        let (len, rest) = value.strip_prefix(&[VERSION])?.split_first_chunk::<4>()?;
+        let len = usize::try_from(u32::from_be_bytes(*len)).ok()?;
+        let (envelope, device) = rest.split_at_checked(len)?;
+        Some(Self {
+            epoch: u32::from_be_bytes(epoch),
+            envelope: envelope.to_vec(),
+            device: device.to_vec(),
+        })
+    }
+}
 
 impl Saved {
     fn encode(&self) -> Vec<u8> {
@@ -270,21 +314,118 @@ impl Storage {
             )
             .await
             .map_err(internal)?;
-        self.store
-            .commit(vec![
-                StoreOp::Put {
-                    table: Table::Meta,
-                    key: META_DEVICE_KEYS.to_vec(),
-                    value: sealed_device,
-                },
-                StoreOp::Put {
-                    table: Table::Meta,
-                    key: META_ACCOUNT.to_vec(),
-                    value: saved.encode(),
-                },
-            ])
-            .await
-            .map_err(internal)
+        let mut ops = vec![
+            StoreOp::Put {
+                table: Table::Meta,
+                key: META_DEVICE_KEYS.to_vec(),
+                value: sealed_device,
+            },
+            StoreOp::Put {
+                table: Table::Meta,
+                key: META_ACCOUNT.to_vec(),
+                value: saved.encode(),
+            },
+        ];
+        ops.extend(self.drop_key_sets().await?);
+        self.store.commit(ops).await.map_err(internal)
+    }
+
+    /// Replaces the keys of a set-up device after a rotation (ADR 0722).
+    /// Store and secure slot cannot change in one step, so the new key set
+    /// goes next to the old one first: until the slot holds the new ASK the
+    /// old set opens, from then on the new one. A set stays until a switch
+    /// has completed, so every ASK the slot may hold has its set, however
+    /// many switches in a row were cut off.
+    pub async fn switch_keys(
+        &self,
+        saved: &Saved,
+        sealed_device: Vec<u8>,
+        ask: &[u8; 32],
+        epoch: u32,
+        local_envelope: &[u8],
+    ) -> ClientResult<()> {
+        let put = |key: &[u8], value: Vec<u8>| StoreOp::Put {
+            table: Table::Meta,
+            key: key.to_vec(),
+            value,
+        };
+        let set = KeySet {
+            epoch,
+            envelope: local_envelope.to_vec(),
+            device: sealed_device.clone(),
+        };
+        for _ in 0..MAX_ROUNDS {
+            let current = self
+                .store
+                .get(Table::Meta, META_DEVICE_KEYS)
+                .await
+                .map_err(internal)?;
+            self.store
+                .commit(vec![set.row()?])
+                .await
+                .map_err(internal)?;
+            self.platform
+                .secure_slot_put(
+                    &ask_slot(&saved.account_id),
+                    crate::SecretBytes::from(ask.to_vec()),
+                )
+                .await
+                .map_err(internal)?;
+            let mut ops = vec![
+                put(META_DEVICE_KEYS, sealed_device.clone()),
+                put(META_ACCOUNT, saved.encode()),
+                put(
+                    META_LOCAL_PW_ENV,
+                    [&epoch.to_be_bytes()[..], local_envelope].concat(),
+                ),
+            ];
+            ops.extend(self.drop_key_sets().await?);
+            // Another process that switched meanwhile may have removed the
+            // set the slot needs now: then once more from the start.
+            let guard = Guard {
+                table: Table::Meta,
+                key: META_DEVICE_KEYS.to_vec(),
+                value: current,
+            };
+            if self.store.commit_if(guard, ops).await.map_err(internal)? {
+                return Ok(());
+            }
+        }
+        Err(internal("the local store is busy"))
+    }
+
+    async fn drop_key_sets(&self) -> ClientResult<impl Iterator<Item = StoreOp>> {
+        let rows = self.store.scan(Table::Meta, META_KEY_SET).await;
+        Ok(rows
+            .map_err(internal)?
+            .into_iter()
+            .map(|(key, _)| StoreOp::Delete {
+                table: Table::Meta,
+                key,
+            }))
+    }
+
+    /// Every key set on the disk: the current one, then those of switches
+    /// that were cut off. The one that fits the ASK in the slot opens.
+    pub async fn key_sets(&self) -> ClientResult<Vec<KeySet>> {
+        let mut sets = Vec::new();
+        let device = self.store.get(Table::Meta, META_DEVICE_KEYS).await;
+        if let (Some((epoch, envelope)), Some(device)) =
+            (self.load_local_envelope().await?, device.map_err(internal)?)
+        {
+            sets.push(KeySet {
+                epoch,
+                envelope,
+                device,
+            });
+        }
+        let rows = self.store.scan(Table::Meta, META_KEY_SET).await;
+        sets.extend(
+            rows.map_err(internal)?
+                .iter()
+                .filter_map(|(k, v)| KeySet::from_row(k, v)),
+        );
+        Ok(sets)
     }
 
     /// Stores the time of the last successful sync.
@@ -314,8 +455,19 @@ impl Storage {
         }))
     }
 
-    /// Stores the password envelope this device opened, with its epoch.
-    pub async fn save_local_envelope(&self, epoch: u32, env: &[u8]) -> ClientResult<()> {
+    /// Stores the password envelope this device opened with `ask`, with its
+    /// epoch, unless another process has switched to another ASK meanwhile.
+    pub async fn save_local_envelope(
+        &self,
+        account_id: &Id16,
+        ask: &[u8; 32],
+        epoch: u32,
+        env: &[u8],
+    ) -> ClientResult<()> {
+        let slot = self.platform.secure_slot_get(&ask_slot(account_id)).await;
+        if slot.map_err(internal)?.is_none_or(|s| s.expose() != ask) {
+            return Ok(());
+        }
         let mut value = epoch.to_be_bytes().to_vec();
         value.extend_from_slice(env);
         self.store
@@ -375,98 +527,6 @@ impl Storage {
             }])
             .await
             .map_err(internal)
-    }
-
-    /// Replaces the stored outbox of a vault (ADR 0680) with `commits`
-    /// (prepared, signed and sealed, each encoded as a one-commit page), and
-    /// stores `page` (an applied or accepted page: `head`, bytes) in the
-    /// same transaction, so the outbox never lags behind or runs ahead of
-    /// the commits it is based on.
-    pub async fn save_outbox(
-        &self,
-        vault_id: &Id16,
-        commits: Vec<Vec<u8>>,
-        page: Option<(u64, Vec<u8>)>,
-    ) -> ClientResult<()> {
-        let old = self
-            .store
-            .scan(Table::Outbox, vault_id)
-            .await
-            .map_err(internal)?;
-        let mut ops: Vec<StoreOp> = old
-            .into_iter()
-            .map(|(key, _)| StoreOp::Delete {
-                table: Table::Outbox,
-                key,
-            })
-            .collect();
-        for (i, value) in commits.into_iter().enumerate() {
-            let mut key = vault_id.to_vec();
-            key.extend_from_slice(&(i as u64).to_be_bytes());
-            ops.push(StoreOp::Put {
-                table: Table::Outbox,
-                key,
-                value,
-            });
-        }
-        if let Some((head, value)) = page {
-            let mut key = vault_id.to_vec();
-            key.extend_from_slice(&head.to_be_bytes());
-            ops.push(StoreOp::Put {
-                table: Table::Commits,
-                key,
-                value,
-            });
-        }
-        if ops.is_empty() {
-            return Ok(());
-        }
-        self.store.commit(ops).await.map_err(internal)
-    }
-
-    /// The stored outbox of a vault, in order.
-    pub async fn load_outbox(&self, vault_id: &Id16) -> ClientResult<Vec<Vec<u8>>> {
-        let rows = self
-            .store
-            .scan(Table::Outbox, vault_id)
-            .await
-            .map_err(internal)?;
-        Ok(rows
-            .into_iter()
-            .filter(|(k, _)| k.len() == 24)
-            .map(|(_, v)| v)
-            .collect())
-    }
-
-    /// The stored commit pages of a vault, oldest first.
-    pub async fn load_pages(&self, vault_id: &Id16) -> ClientResult<Vec<Vec<u8>>> {
-        let rows = self
-            .store
-            .scan(Table::Commits, vault_id)
-            .await
-            .map_err(internal)?;
-        Ok(rows
-            .into_iter()
-            .filter(|(k, _)| k.len() == 24)
-            .map(|(_, v)| v)
-            .collect())
-    }
-
-    /// Drops the stored pages of a vault (after a failed replay).
-    pub async fn clear_pages(&self, vault_id: &Id16) -> ClientResult<()> {
-        let rows = self
-            .store
-            .scan(Table::Commits, vault_id)
-            .await
-            .map_err(internal)?;
-        let ops = rows
-            .into_iter()
-            .map(|(key, _)| StoreOp::Delete {
-                table: Table::Commits,
-                key,
-            })
-            .collect();
-        self.store.commit(ops).await.map_err(internal)
     }
 
     /// Replaces the stored bootstrap pages (ADR 0680 step 4): the

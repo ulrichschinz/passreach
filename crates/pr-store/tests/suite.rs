@@ -105,6 +105,7 @@ fn suite_catches_a_store_that_forgets() {
     assert_eq!(
         failed,
         [
+            "a_guarded_commit_lands_only_if_the_guard_holds",
             "data_survives_reopen",
             "matches_the_model_under_random_commits"
         ]

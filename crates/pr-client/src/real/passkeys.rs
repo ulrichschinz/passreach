@@ -175,7 +175,7 @@ impl RealClient {
                     let (_, mut b) = get_body(r, id)?;
                     passkey::store(&mut b, created.passkey);
                     b.modified_at = now;
-                    r.edit(&id.to_bytes(), b).map_err(internal)?;
+                    r.edit(&id.to_bytes(), b).map_err(super::change_err)?;
                     id.clone()
                 }
                 None => {
@@ -204,7 +204,7 @@ impl RealClient {
                         unknown: Default::default(),
                     }]);
                     passkey::store(&mut b, created.passkey);
-                    ItemId::from_bytes(r.create(b).map_err(internal)?)
+                    ItemId::from_bytes(r.create(b).map_err(super::change_err)?)
                 }
             };
             Ok(PasskeyCreated {

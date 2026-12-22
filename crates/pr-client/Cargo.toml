@@ -49,11 +49,16 @@ pr-i18n = { path = "../pr-i18n" }
 pr-sync = { path = "../pr-sync", features = ["native"] }
 pr-mock-server = { path = "../../tools/mock-server" }
 pr-store = { path = "../pr-store" }
-tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "time"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "sync", "time"] }
 
 [[test]]
 name = "real_smoke"
 path = "tests/real_smoke.rs"
+required-features = ["real"]
+
+[[test]]
+name = "real_outbox"
+path = "tests/real_outbox.rs"
 required-features = ["real"]
 
 [[test]]

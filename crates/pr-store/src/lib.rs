@@ -130,6 +130,18 @@ pub enum StoreOp {
     },
 }
 
+/// The condition of [`Store::commit_if`]: `key` of `table` holds exactly
+/// `value` (`None`: the key is absent).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Guard {
+    /// The table.
+    pub table: Table,
+    /// The key.
+    pub key: Vec<u8>,
+    /// The value it must hold.
+    pub value: Option<Vec<u8>>,
+}
+
 /// Async key-value store with atomic transactions (`08` §10).
 ///
 /// Values are opaque bytes; the client encrypts everything secret before it
@@ -146,4 +158,11 @@ pub trait Store: MaybeSend + MaybeSync {
     /// Applies all writes atomically, in order: a later write to the same
     /// key wins.
     fn commit(&self, ops: Vec<StoreOp>) -> BoxFuture<'_, Result<(), StoreError>>;
+
+    /// As [`Store::commit`], but only if `guard` holds, checked inside the
+    /// same transaction (compare-and-swap between processes and browser
+    /// contexts that share one store, ADR 0721). `Ok(false)`: the guard does
+    /// not hold and nothing was written.
+    fn commit_if(&self, guard: Guard, ops: Vec<StoreOp>)
+    -> BoxFuture<'_, Result<bool, StoreError>>;
 }

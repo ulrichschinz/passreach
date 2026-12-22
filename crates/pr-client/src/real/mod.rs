@@ -41,6 +41,8 @@ mod diagnose;
 mod extras;
 mod gate;
 mod items;
+mod local_seal;
+mod outbox;
 mod pairing;
 mod passkeys;
 mod persist;
@@ -57,11 +59,11 @@ use pr_account::{
 };
 use pr_crypto::SymmetricKey;
 use pr_format::{
-    CommitPushRequest, Id16, ItemBody, KeyEnvelope, PwEnvelope, Secret, VaultGenesis,
-    VaultKeysBody, VaultKeysType, VaultKind, Wire,
+    Id16, ItemBody, KeyEnvelope, PwEnvelope, Secret, VaultGenesis, VaultKeysBody, VaultKeysType,
+    VaultKind, Wire,
 };
 use pr_sync::{Api, Http, SyncError};
-use pr_vault::{Author, Changes, Keyring, Replica, VaultState};
+use pr_vault::{Author, Changes, Keyring, Replica, VaultKeys as _, VaultState};
 
 use crate::api::*;
 use crate::*;
@@ -125,6 +127,16 @@ fn internal(detail: impl core::fmt::Debug) -> ClientError {
     }
 }
 
+/// A refused local change. Nothing was changed then.
+fn change_err(e: pr_vault::ReplicaError) -> ClientError {
+    match e {
+        pr_vault::ReplicaError::Build(pr_vault::BuildError::ItemTooLarge) => {
+            ClientError::TooLarge { limit: 256 * 1024 }
+        }
+        other => internal(other),
+    }
+}
+
 fn sync_err(e: SyncError) -> ClientError {
     match e {
         SyncError::Offline => ClientError::Offline,
@@ -157,9 +169,8 @@ fn sync_err(e: SyncError) -> ClientError {
     }
 }
 
-/// Seconds since 1970 (std clock natively, `Date.now()` in the browser).
-/// A built commit as a one-commit page (the encoding of stored pages and
-/// stored outbox entries, ADR 0680).
+/// A new vault's first commit as a one-commit page (the encoding of stored
+/// pages, ADR 0680).
 fn page_of(built: &pr_vault::BuiltCommit) -> ClientResult<Vec<u8>> {
     pr_format::CommitsResponse {
         commits: vec![built.commit.clone()],
@@ -170,6 +181,7 @@ fn page_of(built: &pr_vault::BuiltCommit) -> ClientResult<Vec<u8>> {
     .map_err(internal)
 }
 
+/// Seconds since 1970 (std clock natively, `Date.now()` in the browser).
 fn now_secs() -> u64 {
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -197,6 +209,16 @@ fn vk_account(urk: &Urk) -> Result<SymmetricKey, ClientError> {
     let k = SymmetricKey::from_bytes(&out);
     zeroize::Zeroize::zeroize(&mut out);
     Ok(k)
+}
+
+/// The `vault-keys` item `body` if it is the one of the vault `vault_id`.
+fn vault_keys_of(body: &ItemBody, vault_id: &Id16) -> Option<VaultKeysBody> {
+    if body.item_type != "vault-keys" {
+        return None;
+    }
+    let bytes = zeroize::Zeroizing::new(body.encode().ok()?);
+    let vk = VaultKeysBody::decode(&bytes).ok()?;
+    (vk.vault_id == *vault_id).then_some(vk)
 }
 
 fn keyring(epoch: u32, key: &SymmetricKey) -> Keyring {
@@ -356,6 +378,27 @@ struct Vaults {
     account_keys: Keyring,
     personal: Replica,
     personal_keys: Keyring,
+    account_disk: outbox::VaultDisk,
+    personal_disk: outbox::VaultDisk,
+}
+
+impl Vaults {
+    /// One vault: its replica, its keys and what is known of its rows.
+    fn side(&mut self, personal: bool) -> (&mut Replica, &mut Keyring, &mut outbox::VaultDisk) {
+        if personal {
+            (
+                &mut self.personal,
+                &mut self.personal_keys,
+                &mut self.personal_disk,
+            )
+        } else {
+            (
+                &mut self.account,
+                &mut self.account_keys,
+                &mut self.account_disk,
+            )
+        }
+    }
 }
 
 struct AccountState {
@@ -408,6 +451,9 @@ pub struct RealClient {
     inner: Mutex<Inner>,
     /// Held while the vaults are pulled or pushed (ADR 0700).
     sync_gate: gate::Gate,
+    /// Held while the disk is brought to the state of the vaults or back
+    /// (ADR 0720). Taken after `sync_gate`, never the other way round.
+    write_gate: gate::Gate,
     storage: Option<persist::Storage>,
     settings: Mutex<Settings>,
     /// Values the generator produced while unlocked, newest first; in
@@ -445,6 +491,7 @@ impl RealClient {
             http,
             inner: Mutex::new(Inner::default()),
             sync_gate: gate::Gate::default(),
+            write_gate: gate::Gate::default(),
             storage: None,
             settings: Mutex::new(extras::default_settings()),
             generated: Mutex::new(Vec::new()),
@@ -466,6 +513,7 @@ impl RealClient {
             http,
             inner: Mutex::new(Inner::default()),
             sync_gate: gate::Gate::default(),
+            write_gate: gate::Gate::default(),
             storage: Some(persist::Storage { store, platform }),
             settings: Mutex::new(extras::default_settings()),
             generated: Mutex::new(Vec::new()),
@@ -732,151 +780,112 @@ impl RealClient {
                 Ok((a.api.clone(), vid, pr_sync::pull_after(r), authors))
             })?;
             let page = api.commits(&vault_id, after).await.map_err(sync_err)?;
-            let (at_head, n, head) = self.with_vaults(|v, _| {
-                let (r, k) = if personal {
-                    (&mut v.personal, &v.personal_keys)
-                } else {
-                    (&mut v.account, &v.account_keys)
-                };
-                let (at_head, report, n) =
-                    pr_sync::apply_commits(r, &page, &authors, k).map_err(sync_err)?;
-                conflicts = conflicts
-                    .saturating_add(u32::try_from(report.conflicts_added).unwrap_or(u32::MAX));
-                pulled = pulled.saturating_add(n as u32);
-                Ok((at_head, n, pr_sync::pull_after(r)))
+            let empty = page.commits.is_empty();
+            // Another process may have sent a commit since the last look.
+            // It was on disk before it was sent, so whatever this page holds
+            // of it is known now.
+            let _ = self.refresh(personal).await;
+            let applied = self.with_vaults(|v, _| {
+                let (r, k, d) = v.side(personal);
+                if pr_sync::pull_after(r) != after {
+                    return Ok(None);
+                }
+                let (mut at_head, mut n) = (false, 0);
+                for part in outbox::portions(r, page) {
+                    let (end, report, m) =
+                        pr_sync::apply_commits(r, &part, &authors, k).map_err(sync_err)?;
+                    conflicts = conflicts
+                        .saturating_add(u32::try_from(report.conflicts_added).unwrap_or(u32::MAX));
+                    pulled = pulled.saturating_add(m as u32);
+                    if m > 0 && self.storage.is_some() {
+                        d.add_page(r, &part)?;
+                    }
+                    (at_head, n) = (end, n + m);
+                }
+                if at_head {
+                    d.check_owed(r)?;
+                }
+                Ok(Some((at_head, n)))
             })?;
+            let Some((at_head, n)) = applied else {
+                // The other process has pulled meanwhile: go on from there.
+                continue;
+            };
             // ADR 0680: keep the verified page (ciphertext as received) so
-            // the next unlock replays it instead of downloading it again.
-            // The merge may have changed the outbox: rewrite it in the same
-            // transaction (the stored outbox always continues the stored
-            // pages).
-            if let (Some(storage), Some(head), true) = (&self.storage, head, n > 0) {
-                let bytes = page.encode().map_err(internal)?;
-                let (_, outbox) = self.outbox_pages(personal)?;
-                storage
-                    .save_outbox(&vault_id, outbox, Some((head, bytes)))
-                    .await?;
+            // the next unlock replays it instead of downloading it again,
+            // together with what the merge changed. A disk that refuses it
+            // does not stop the pull; the end of the sync reports it.
+            if n > 0 {
+                let _ = self.flush(personal).await;
             }
-            if at_head || page.commits.is_empty() {
+            if at_head || empty {
                 return Ok((pulled, conflicts));
             }
         }
     }
 
-    /// Replays the stored commit pages of one vault (ADR 0680) through the
-    /// same verification as a server pull. Any page that does not verify
-    /// drops the whole local copy of that vault and resets its replica, so
-    /// the following pull fetches it again from the server: fail closed,
-    /// never show unverified data.
-    async fn replay_vault(&self, personal: bool) -> ClientResult<()> {
-        let Some(storage) = &self.storage else {
-            return Ok(());
-        };
-        let (vault_id, authors) = self.with_account(|a| {
-            let v = a.vaults.as_ref().ok_or(ClientError::Locked)?;
-            let r = if personal { &v.personal } else { &v.account };
-            let vid = *r.state().vault_id();
-            Ok((vid, pr_sync::authors(&a.chain, &[vid])))
-        })?;
-        let pages = storage.load_pages(&vault_id).await?;
-        if pages.is_empty() {
-            return Ok(());
-        }
-        let ok = self.with_vaults(|v, a| {
-            let (r, k) = if personal {
-                (&mut v.personal, &v.personal_keys)
-            } else {
-                (&mut v.account, &v.account_keys)
-            };
-            for bytes in &pages {
-                let replayed = pr_format::CommitsResponse::decode(bytes)
-                    .ok()
-                    .and_then(|page| pr_sync::apply_commits(r, &page, &authors, k).ok());
-                if replayed.is_none() {
-                    *r = if personal {
-                        Replica::new(a.device_id, vault_id)
-                    } else {
-                        Replica::account_vault(a.device_id, vault_id)
-                    };
-                    return Ok(false);
-                }
-            }
-            Ok(true)
-        })?;
-        if !ok {
-            storage.clear_pages(&vault_id).await?;
-        }
-        Ok(())
-    }
-
-    /// Pushes the outbox of one vault (pulling first when the head moved).
+    /// Pushes the local changes of one vault, one commit after the other.
+    /// Each commit is on disk before it leaves (ADR 0720) and is sent again
+    /// unchanged until its fate is known.
     async fn push_vault(&self, personal: bool) -> ClientResult<u32> {
         let mut pushed = 0u32;
         let mut retries = 0;
         loop {
-            let prepared = self.with_vaults(|v, a| {
-                let dev = a.device.as_ref().ok_or(ClientError::Locked)?;
-                let author = Author {
-                    account_id: *a.chain.account_id(),
-                    device_id: dev.device_id,
-                    chain_seq: a.chain.head_seq(),
-                    key: &dev.sig,
-                };
-                let (r, k) = if personal {
-                    (&v.personal, &v.personal_keys)
-                } else {
-                    (&v.account, &v.account_keys)
-                };
-                let built = r
-                    .prepare_commit(&author, k, k.current_epoch().unwrap_or(EPOCH), now_secs())
-                    .map_err(internal)?;
-                Ok(built.map(|b| (b, *r.state().vault_id(), a.api.clone())))
-            })?;
-            let Some((built, vault_id, api)) = prepared else {
+            if !self.next_commit(personal)? {
                 return Ok(pushed);
+            }
+            // A disk that refuses the write does not keep the change from
+            // the server; the end of the sync reports it.
+            let _ = self.flush(personal).await;
+            // Another process may have settled it meanwhile.
+            let flight = self.with_vaults(|v, a| {
+                let (r, _, _) = v.side(personal);
+                Ok(r.in_flight()
+                    .map(|f| (f.clone(), *r.state().vault_id(), a.api.clone())))
+            })?;
+            let Some((flight, vault_id, api)) = flight else {
+                retries += 1;
+                if retries > 5 {
+                    return Ok(pushed);
+                }
+                continue;
             };
-            let req = CommitPushRequest {
-                commit: built.commit.clone(),
-                records: built.records.clone(),
-            };
-            match api.push(&vault_id, &req).await {
+            match api.push(&vault_id, flight.request()).await {
                 Ok(_) => {
                     pushed = pushed.saturating_add(1);
-                    self.with_vaults(|v, _| {
-                        let (r, k) = if personal {
-                            (&mut v.personal, &v.personal_keys)
-                        } else {
-                            (&mut v.account, &v.account_keys)
-                        };
-                        r.commit_accepted(&built, k).map_err(internal)
-                    })?;
-                    // ADR 0680: keep the device's own accepted commit as a
-                    // page (else the next replay sees a gap) and drop it
-                    // from the stored outbox, in one transaction.
-                    if let Some(storage) = &self.storage {
-                        let bytes = page_of(&built)?;
-                        let (_, outbox) = self.outbox_pages(personal)?;
-                        storage
-                            .save_outbox(&vault_id, outbox, Some((built.head().counter, bytes)))
-                            .await?;
-                    }
+                    self.accepted(personal, &flight)?;
+                    let _ = self.flush(personal).await;
                 }
-                Err(SyncError::Api { status: 409, .. })
-                | Err(SyncError::Api { status: 412, .. })
-                    if retries < 5 =>
+                Err(SyncError::Api { status, .. })
+                    if matches!(status, 409 | 412) && retries < 5 =>
                 {
+                    // Either the head moved, or this very commit arrived
+                    // earlier and its answer was lost: the pull tells.
                     retries += 1;
                     self.pull_vault(personal).await?;
+                    self.refused(personal, &flight)?;
+                }
+                Err(SyncError::Api { status, code })
+                    if (400..500).contains(&status) && !matches!(status, 401 | 408 | 429) =>
+                {
+                    // Refused as it is: sending it again would not help. The
+                    // changes stay and go into the next commit.
+                    self.pull_vault(personal).await?;
+                    self.refused(personal, &flight)?;
+                    let _ = self.flush(personal).await;
+                    return Err(sync_err(SyncError::Api { status, code }));
                 }
                 Err(e) => return Err(sync_err(e)),
             }
         }
     }
 
-    /// The vault's outbox as prepared, signed and sealed commits, each
-    /// encoded as a one-commit page (ADR 0680).
-    fn outbox_pages(&self, personal: bool) -> ClientResult<(Id16, Vec<Vec<u8>>)> {
+    /// Makes sure a commit is in flight if there is something to send.
+    fn next_commit(&self, personal: bool) -> ClientResult<bool> {
         self.with_vaults(|v, a| {
+            if personal && !Self::personal_key_is_shared(v, &a.personal_vault_id) {
+                return Ok(false);
+            }
             let dev = a.device.as_ref().ok_or(ClientError::Locked)?;
             let author = Author {
                 account_id: *a.chain.account_id(),
@@ -884,74 +893,88 @@ impl RealClient {
                 chain_seq: a.chain.head_seq(),
                 key: &dev.sig,
             };
-            let (r, k) = if personal {
-                (&v.personal, &v.personal_keys)
-            } else {
-                (&v.account, &v.account_keys)
-            };
+            let (r, k, _) = v.side(personal);
+            let epoch = k.current_epoch().unwrap_or(EPOCH);
+            if let Some(f) = r.in_flight() {
+                if f.epoch() == epoch {
+                    return Ok(true);
+                }
+                // Built before a key rotation. The pull before this push did
+                // not bring it, so the server does not have it.
+                r.abandon_send();
+            }
             let built = r
-                .prepare_all(&author, k, k.current_epoch().unwrap_or(EPOCH), now_secs())
+                .prepare_commit(&author, k, epoch, now_secs())
                 .map_err(internal)?;
-            let pages = built.iter().map(page_of).collect::<ClientResult<_>>()?;
-            Ok((*r.state().vault_id(), pages))
+            Ok(match built {
+                Some(b) => {
+                    r.begin_send(&b);
+                    true
+                }
+                None => false,
+            })
         })
     }
 
-    /// Writes the vault's outbox to the store (ADR 0680): a local change is
-    /// reported as saved only after this succeeded. Without storage the
-    /// outbox lives in memory only.
-    pub(super) async fn persist_outbox(&self, personal: bool) -> ClientResult<()> {
-        let Some(storage) = &self.storage else {
-            return Ok(());
-        };
-        let (vault_id, pages) = self.outbox_pages(personal)?;
-        storage.save_outbox(&vault_id, pages, None).await
+    /// The server has taken `flight`: it becomes part of the replica like a
+    /// pulled commit, and a stored page (ADR 0680).
+    fn accepted(&self, personal: bool, flight: &pr_vault::InFlight) -> ClientResult<()> {
+        self.with_vaults(|v, a| {
+            let (r, k, d) = v.side(personal);
+            let page = outbox::after(flight.page(), pr_sync::pull_after(r));
+            if page.commits.is_empty() {
+                // Another process that shares the store was faster.
+                return Ok(());
+            }
+            let authors = pr_sync::authors(&a.chain, &[*r.state().vault_id()]);
+            pr_sync::apply_commits(r, &page, &authors, k).map_err(sync_err)?;
+            if self.storage.is_some() {
+                d.add_page(r, &flight.page())?;
+            }
+            Ok(())
+        })
     }
 
-    /// Takes the stored outbox of a vault back into its replica after the
-    /// replay (ADR 0680). A stored entry that does not decode or open under
-    /// the vault key fails closed: the unlock fails, the entry stays on disk.
-    async fn restore_outbox(&self, personal: bool) -> ClientResult<usize> {
-        let Some(storage) = &self.storage else {
-            return Ok(0);
-        };
-        let vault_id = self.with_vaults(|v, _| {
-            let r = if personal { &v.personal } else { &v.account };
-            Ok(*r.state().vault_id())
-        })?;
-        let stored = storage.load_outbox(&vault_id).await?;
-        if stored.is_empty() {
-            return Ok(0);
-        }
-        let mut records = Vec::new();
-        for bytes in &stored {
-            let page = pr_format::CommitsResponse::decode(bytes)
-                .map_err(|_| internal("stored outbox entry unreadable"))?;
-            records.extend(page.records);
-        }
+    /// The server refused `flight`; after a pull, forget it unless the pull
+    /// has settled it already.
+    fn refused(&self, personal: bool, flight: &pr_vault::InFlight) -> ClientResult<()> {
         self.with_vaults(|v, _| {
-            let (r, k) = if personal {
-                (&mut v.personal, &v.personal_keys)
-            } else {
-                (&mut v.account, &v.account_keys)
+            let (r, _, _) = v.side(personal);
+            if r.in_flight().is_some_and(|f| f.head() == flight.head()) {
+                r.abandon_send();
+            }
+            Ok(())
+        })
+    }
+
+    /// Whether the account vault as the server has it holds the personal
+    /// vault key this device seals with. Nothing may be sealed under a key
+    /// that only this device knows.
+    fn personal_key_is_shared(v: &Vaults, personal_id: &Id16) -> bool {
+        let Some((epoch, key)) = v
+            .personal_keys
+            .current_epoch()
+            .and_then(|e| Some((e, pr_crypto::h(v.personal_keys.key(e)?.as_bytes()))))
+        else {
+            return false;
+        };
+        v.account.items().values().any(|i| {
+            let pr_vault::ItemStatus::Open(c) = i.status() else {
+                return false;
             };
-            r.restore_pending(&records, k).map_err(internal)
+            c.body()
+                .and_then(|b| vault_keys_of(b, personal_id))
+                .and_then(|vk| Some(pr_crypto::h(vk.keys.get(&u64::from(epoch))?.expose())))
+                == Some(key)
         })
     }
 
     /// Reads the personal vault key from the account vault.
     fn load_personal_keys(v: &mut Vaults, personal_id: &Id16) -> ClientResult<()> {
         for (_, body) in v.account.visible() {
-            if body.item_type != "vault-keys" {
-                continue;
-            }
-            let Ok(bytes) = body.encode() else { continue };
-            let Ok(vk) = VaultKeysBody::decode(&bytes) else {
+            let Some(vk) = vault_keys_of(body, personal_id) else {
                 continue;
             };
-            if vk.vault_id != *personal_id {
-                continue;
-            }
             let mut ring = Keyring::new();
             for (epoch, key) in &vk.keys {
                 let Ok(e) = u32::try_from(*epoch) else {
@@ -971,6 +994,7 @@ impl RealClient {
             let dev = a.device.clone().ok_or(ClientError::Locked)?;
             Ok((a.api.clone(), a.server_id, dev, a.chain.clone()))
         })?;
+        let own_epoch = chain.epoch();
         let stored_personal = self.with_account(|a| Ok(a.personal_vault_id))?;
         let online = async {
             if !api.has_token() {
@@ -1012,6 +1036,8 @@ impl RealClient {
                 let _ = storage.save_boot(&pages).await;
             }
         }
+        // The key is the one of the chain that anchors the opened envelope;
+        // the server's chain may have a newer epoch already.
         let vk = vk_account(&urk)?;
         // The live sync starts as soon as the vaults are there: not before
         // the stored pages and the outbox are back in them.
@@ -1021,25 +1047,39 @@ impl RealClient {
             a.personal_vault_id = personal_id;
             a.vaults = Some(Vaults {
                 account: Replica::account_vault(a.device_id, *chain.account_vault_id()),
-                account_keys: keyring(chain.epoch(), &vk),
+                account_keys: keyring(own_epoch, &vk),
                 personal: Replica::new(a.device_id, personal_id),
                 personal_keys: Keyring::new(),
+                account_disk: outbox::VaultDisk::new(),
+                personal_disk: outbox::VaultDisk::new(),
                 urk,
             });
             Ok(())
         })?;
         let r = async {
-            self.replay_vault(false).await?;
-            self.restore_outbox(false).await?;
-            if !offline {
-                self.pull_vault(false).await?;
+            // The disk first: it holds what no one else has. A disk that
+            // cannot be read is no reason to stay locked, the server may
+            // still give the vaults; the next save or sync reads it again.
+            let _ = self.load_epoch_keys().await;
+            let account_disk = self.refresh(false).await;
+            let keys = self.with_vaults(|v, _| Self::load_personal_keys(v, &personal_id));
+            let personal_disk = self.refresh(true).await;
+            if offline {
+                account_disk?;
+                personal_disk?;
+                return keys;
             }
-            self.with_vaults(|v, _| Self::load_personal_keys(v, &personal_id))?;
-            self.replay_vault(true).await?;
-            self.restore_outbox(true).await?;
-            if !offline {
-                self.pull_vault(true).await?;
-            }
+            // Rotated elsewhere since this process loaded the account.
+            self.adopt_rotation().await?;
+            self.pull_vault(false).await?;
+            self.with_vaults(|v, _| {
+                Self::load_personal_keys(v, &personal_id)?;
+                v.personal
+                    .reopen(&v.personal_keys)
+                    .map(|_| ())
+                    .map_err(internal)
+            })?;
+            self.pull_vault(true).await?;
             Ok::<(), ClientError>(())
         }
         .await;
@@ -1048,6 +1088,10 @@ impl RealClient {
                 a.vaults = None;
                 Ok(())
             });
+        } else {
+            // Not only at an unlock: a device that has just signed in may be
+            // locked when the keys are rotated next.
+            self.save_local_envelope().await;
         }
         r
     }
@@ -1188,13 +1232,18 @@ impl RealClient {
             {
                 let _ = storage.save_boot(&pages).await;
             }
-            let acct_vid = *acct_replica.state().vault_id();
-            storage
-                .save_outbox(&acct_vid, Vec::new(), Some((0, page_of(&acct_genesis)?)))
-                .await?;
-            storage
-                .save_outbox(&personal_id, Vec::new(), Some((0, page_of(&pers_genesis)?)))
-                .await?;
+            // Best effort as well: the next unlock can fetch them.
+            for (r, genesis) in [
+                (&acct_replica, &acct_genesis),
+                (&pers_replica, &pers_genesis),
+            ] {
+                let ops = outbox::first_page_ops(
+                    r.state().vault_id(),
+                    &genesis.head(),
+                    page_of(genesis)?,
+                );
+                let _ = storage.store.commit(ops).await;
+            }
         }
         let kit = Kit {
             urls: invite.urls.clone(),
@@ -1212,32 +1261,37 @@ impl RealClient {
             link: SecretString::from(kit_link(&kit)),
             created_at: now,
         };
-        let mut g = self.lock_inner();
-        if g.account.is_some() {
-            return Err(ClientError::AccountExists);
+        {
+            let mut g = self.lock_inner();
+            if g.account.is_some() {
+                return Err(ClientError::AccountExists);
+            }
+            g.account = Some(AccountState {
+                api,
+                urls: invite.urls,
+                server_id: invite.server_id,
+                device_id,
+                device: Some(device),
+                sealed_device,
+                chain: na.state,
+                ask: na.ask,
+                pw_envelope: na.pw_envelope,
+                key_envelope: na.key_envelope,
+                personal_vault_id: personal_id,
+                vaults: Some(Vaults {
+                    urk: na.urk,
+                    account: acct_replica,
+                    account_keys: acct_keys,
+                    personal: pers_replica,
+                    personal_keys: pers_keys,
+                    account_disk: outbox::VaultDisk::new(),
+                    personal_disk: outbox::VaultDisk::new(),
+                }),
+                last_sync: Some(now),
+                conflicts: 0,
+            });
         }
-        g.account = Some(AccountState {
-            api,
-            urls: invite.urls,
-            server_id: invite.server_id,
-            device_id,
-            device: Some(device),
-            sealed_device,
-            chain: na.state,
-            ask: na.ask,
-            pw_envelope: na.pw_envelope,
-            key_envelope: na.key_envelope,
-            personal_vault_id: personal_id,
-            vaults: Some(Vaults {
-                urk: na.urk,
-                account: acct_replica,
-                account_keys: acct_keys,
-                personal: pers_replica,
-                personal_keys: pers_keys,
-            }),
-            last_sync: Some(now),
-            conflicts: 0,
-        });
+        self.save_local_envelope().await;
         Ok(view)
     }
 
@@ -1378,15 +1432,16 @@ impl RealClient {
                     other => internal(other),
                 },
             )?;
-            if a.device.is_none() {
-                let sealed = a
-                    .sealed_device
-                    .as_ref()
-                    .ok_or_else(|| internal("device keys missing"))?;
-                let dk = persist::open_device(a.chain.account_id(), &u.urk, sealed)?;
-                a.device = Some(Arc::new(dk));
-            }
-            Ok(Some(u.urk))
+            let sealed = match &a.device {
+                Some(_) => None,
+                None => Some((
+                    *a.chain.account_id(),
+                    a.sealed_device
+                        .clone()
+                        .ok_or_else(|| internal("device keys missing"))?,
+                )),
+            };
+            Ok(Some((u.urk, sealed)))
         });
         let urk = match opened {
             // The keys were rotated while this device was locked (R-02).
@@ -1396,11 +1451,18 @@ impl RealClient {
                     None => return Err(ClientError::WrongPassword { attempts }),
                 }
             }
-            other => other?,
+            other => match other? {
+                Some((urk, sealed)) => {
+                    if let Some((account_id, sealed)) = sealed {
+                        self.open_device_keys(&account_id, &urk, &sealed).await?;
+                    }
+                    Some(urk)
+                }
+                None => None,
+            },
         };
         if let Some(urk) = urk {
             self.open_vaults(urk).await?;
-            self.save_local_envelope().await;
         }
         Ok(self.status_now())
     }
@@ -1542,17 +1604,30 @@ impl RealClient {
             // The pinned chain head only moves forward (rollback check at load).
             storage.save_meta(&saved).await?;
         }
+        // What another process on this device wrote meanwhile.
+        let _ = self.refresh(false).await;
+        let _ = self.refresh(true).await;
         // Another device rotated the keys: take the new epoch over first
         // (R-02, `spec/protocol.md` §8.2).
         self.adopt_rotation().await?;
         let (mut pulled, mut new_conflicts) = self.pull_vault(false).await?;
         let pid = self.with_account(|a| Ok(a.personal_vault_id))?;
-        self.with_vaults(|v, _| Self::load_personal_keys(v, &pid))?;
+        self.with_vaults(|v, _| {
+            Self::load_personal_keys(v, &pid)?;
+            v.personal
+                .reopen(&v.personal_keys)
+                .map(|_| ())
+                .map_err(internal)
+        })?;
         let (p, c) = self.pull_vault(true).await?;
         pulled += p;
         new_conflicts = new_conflicts.saturating_add(c);
         let mut pushed = self.push_vault(false).await?;
         pushed += self.push_vault(true).await?;
+        // Whatever a write above could not store: now, or the user hears.
+        self.flush(false).await?;
+        self.flush(true).await?;
+        self.drop_epoch_keys().await?;
         let synced_at = now_secs();
         if let Some(storage) = &self.storage {
             storage.save_last_sync(synced_at).await?;
@@ -2029,5 +2104,151 @@ mod link_and_error_tests {
         ] {
             assert!(matches!(sync_err(e), ClientError::Internal { .. }));
         }
+    }
+}
+
+#[cfg(test)]
+mod key_order_tests {
+    use super::*;
+    use pr_mock_server::server::{Config, MockServer, ResponseSigner};
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+
+    const PW: &str = "correct horse battery staple";
+
+    #[derive(Debug)]
+    struct Signer(pr_crypto::SigningKey, Vec<u8>);
+    impl ResponseSigner for Signer {
+        fn public(&self) -> &[u8] {
+            &self.1
+        }
+        fn server_id(&self) -> [u8; 32] {
+            pr_crypto::h(&self.1)
+        }
+        fn sign(&self, input: &[u8]) -> Vec<u8> {
+            self.0
+                .sign(pr_crypto::labels::SERVER_RESPONSE, input)
+                .expect("signs")
+        }
+    }
+
+    /// Notes the commit uploads and lets only so many more through.
+    struct Net {
+        inner: pr_sync::native::HyperHttp,
+        allowed: AtomicUsize,
+        uploads: Mutex<Vec<String>>,
+    }
+    impl pr_sync::Http for Net {
+        fn send(
+            &self,
+            req: pr_sync::HttpReq,
+        ) -> pr_sync::SyncFuture<'_, Result<pr_sync::HttpResp, SyncError>> {
+            if req.method == "POST" && req.url.ends_with("/commits") {
+                self.uploads.lock().expect("lock").push(req.url.clone());
+                let less = |n: usize| n.checked_sub(1);
+                if self.allowed.try_update(SeqCst, SeqCst, less).is_err() {
+                    return Box::pin(async { Err(SyncError::Offline) });
+                }
+            }
+            self.inner.send(req)
+        }
+        fn stream(
+            &self,
+            req: pr_sync::HttpReq,
+        ) -> pr_sync::SyncFuture<'_, Result<pr_sync::HttpStream, SyncError>> {
+            self.inner.stream(req)
+        }
+    }
+
+    fn pw() -> AccessProof {
+        AccessProof::Password(SecretString::from(PW))
+    }
+
+    /// A client with one uploaded item.
+    async fn client() -> (MockServer, Arc<Net>, RealClient) {
+        let key = pr_crypto::SigningKey::generate().expect("key");
+        let public = key.verifying_key().as_bytes().to_vec();
+        let mock = MockServer::start(Config {
+            listen: "127.0.0.1:0".parse().expect("address"),
+            signer: Some(Arc::new(Signer(key, public))),
+            ..Config::default()
+        })
+        .await
+        .expect("server");
+        let link = invite_link(&mock.base_url(), &mock.server_id(), &mock.add_invite(None));
+        let net = Arc::new(Net {
+            inner: pr_sync::native::HyperHttp::default(),
+            allowed: AtomicUsize::new(usize::MAX),
+            uploads: Mutex::default(),
+        });
+        let c = RealClient::new(net.clone());
+        let info = DeviceInfo {
+            name: "first".to_owned(),
+            platform: DevicePlatform::Cli,
+        };
+        c.onboarding()
+            .create_account(&link, SecretString::from(PW), info)
+            .await
+            .expect("account");
+        let draft = ItemDraft {
+            template: "login".to_owned(),
+            name: "Mail".to_owned(),
+            ..ItemDraft::default()
+        };
+        c.vault().create(draft).await.expect("item");
+        c.sync().now().await.expect("sync");
+        (mock, net, c)
+    }
+
+    /// ADR 0722, decision 4: after a rotation whose account vault upload
+    /// failed, only this device knows the new personal vault key. Nothing
+    /// sealed under it may leave, whoever asks.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn nothing_leaves_under_a_personal_key_only_this_device_has() {
+        let (_mock, net, c) = client().await;
+        net.allowed.store(0, SeqCst);
+        let rotated = c.account().rotate_keys(pw()).await;
+        assert!(rotated.is_err());
+        net.uploads.lock().expect("lock").clear();
+        let pending = || c.with_vaults(|v, _| Ok(v.personal.pending_count()));
+        assert_eq!(pending(), Ok(1), "the item waits for the new key");
+        assert_eq!(c.push_vault(true).await, Ok(0));
+        assert_eq!(*net.uploads.lock().expect("lock"), Vec::<String>::new());
+
+        net.allowed.store(usize::MAX, SeqCst);
+        c.push_vault(false).await.expect("the key is shared");
+        assert_eq!(c.push_vault(true).await, Ok(1));
+        assert_eq!(pending(), Ok(0));
+    }
+    /// ADR 0722, decision 5: a record this device cannot open is not
+    /// re-encrypted, whatever the count of visible items says. The rotation
+    /// must not end over it, or its key would be deleted.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_rotation_does_not_end_over_a_locked_record() {
+        let (_mock, net, c) = client().await;
+        // The account vault gets through, the personal vault does not.
+        net.allowed.store(1, SeqCst);
+        assert!(c.account().rotate_keys(pw()).await.is_err());
+        net.allowed.store(usize::MAX, SeqCst);
+        // The personal vault again, without the key of the old epoch.
+        c.with_vaults(|v, a| {
+            v.personal = Replica::new(a.device_id, *v.personal.state().vault_id());
+            v.personal_keys.remove(0);
+            Ok(())
+        })
+        .expect("unlocked");
+        c.pull_vault(true).await.expect("pull");
+        let locked = c.with_vaults(|v, _| {
+            let mut items = v.personal.items().values();
+            Ok(items.all(|i| matches!(i.status(), pr_vault::ItemStatus::Locked { epoch: 0 })))
+        });
+        assert_eq!(locked, Ok(true));
+        let end = c.account().confirm_rotation_kit().await;
+        assert!(
+            matches!(end, Err(ClientError::InvalidState { .. })),
+            "{end:?}"
+        );
+        let open = c.with_account(|a| Ok(a.chain.rotation().is_some()));
+        assert_eq!(open, Ok(true), "the rotation goes on");
     }
 }

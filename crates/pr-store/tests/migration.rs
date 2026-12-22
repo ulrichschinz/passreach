@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! Format stability (ADR 0699): a store written by an earlier version opens
-//! and keeps its content. `fixtures/store-v1.sqlite3` was written by schema
-//! version 1 (`regenerate_v1_fixture`); it is never regenerated once a
-//! newer schema exists, so every later migration is tested against it.
+//! and keeps its content. `fixtures/store-v<n>.sqlite3` was written by schema
+//! version `n` (`regenerate_current_fixture`); it is never regenerated once
+//! a newer schema exists, so every later migration is tested against it.
 
 #![allow(
     clippy::unwrap_used,
@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use common::{TempDir, block_on};
 use pr_store::{SqliteStore, Store, StoreOp, Table};
 
-/// The content of the v1 fixture: one entry per table.
+/// The content of every fixture: one entry per table.
 fn fixture_entries() -> Vec<(Table, Vec<u8>, Vec<u8>)> {
     Table::ALL
         .iter()
@@ -46,9 +46,18 @@ fn copy_fixture(dir: &TempDir, name: &str) -> PathBuf {
 
 #[test]
 fn v1_fixture_opens_and_keeps_its_content() {
-    let dir = TempDir::new("migrate-v1");
-    let path = copy_fixture(&dir, "store-v1.sqlite3");
-    let store = SqliteStore::open(&path).expect("a v1 store must open");
+    opens_and_keeps_its_content("store-v1.sqlite3");
+}
+
+#[test]
+fn v2_fixture_opens_and_keeps_its_content() {
+    opens_and_keeps_its_content("store-v2.sqlite3");
+}
+
+fn opens_and_keeps_its_content(name: &str) {
+    let dir = TempDir::new(name);
+    let path = copy_fixture(&dir, name);
+    let store = SqliteStore::open(&path).expect("an older store must open");
     for (table, key, value) in fixture_entries() {
         let got = block_on(store.get(table, &key)).unwrap();
         assert_eq!(got.as_deref(), Some(value.as_slice()), "{table:?}");
@@ -85,11 +94,12 @@ fn newer_schema_is_refused_untouched() {
     assert_eq!(std::fs::read(&path).unwrap(), before);
 }
 
-/// Writes the v1 fixture. Run only while schema version 1 is current:
-/// `cargo test -p pr-store --test migration -- --ignored regenerate_v1_fixture`.
+/// Writes the fixture of the current schema version. After a new version,
+/// give it that version's name:
+/// `cargo test -p pr-store --test migration -- --ignored regenerate_current_fixture`.
 #[test]
-#[ignore = "writes the committed fixture; only for schema version 1"]
-fn regenerate_v1_fixture() {
+#[ignore = "writes a committed fixture; only for the current schema version"]
+fn regenerate_current_fixture() {
     let dir = TempDir::new("migrate-gen");
     let tmp = dir.path().join("store.sqlite3");
     let store = SqliteStore::open(&tmp).unwrap();
@@ -104,5 +114,5 @@ fn regenerate_v1_fixture() {
     conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE); PRAGMA journal_mode = DELETE;")
         .unwrap();
     drop(conn);
-    std::fs::copy(&tmp, fixture("store-v1.sqlite3")).unwrap();
+    std::fs::copy(&tmp, fixture("store-v2.sqlite3")).unwrap();
 }

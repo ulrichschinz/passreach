@@ -132,6 +132,11 @@ impl RealClient {
                 v.account.state().state_root().map_err(super::internal)?;
                 Ok(())
             }) {
+                // Local changes that cannot be read any more: kept, but the
+                // user has to know (ADR 0720).
+                Ok(()) if self.set_aside() > 0 => failed(ClientError::InvalidState {
+                    reason: format!("{} unsent local changes are not readable", self.set_aside()),
+                }),
                 Ok(()) => DiagOutcome::Ok,
                 Err(ClientError::Locked) => DiagOutcome::NotObservable,
                 Err(e) => failed(e),

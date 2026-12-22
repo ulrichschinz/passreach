@@ -411,7 +411,7 @@ impl RealClient {
             let (_, mut b) = get_body(r, id)?;
             f(&mut b)?;
             b.modified_at = now_secs();
-            r.edit(&id.to_bytes(), b).map_err(internal)
+            r.edit(&id.to_bytes(), b).map_err(super::change_err)
         })
     }
 
@@ -429,14 +429,14 @@ fn ready<'a, T: crate::MaybeSend + 'a>(r: ClientResult<T>) -> ApiFuture<'a, T> {
 
 impl RealClient {
     /// A local change of the personal vault: reported as done only once the
-    /// outbox is on disk (ADR 0680).
+    /// outbox is on disk (ADR 0720).
     pub(super) fn saved<'a, T: crate::MaybeSend + 'a>(
         &'a self,
         r: ClientResult<T>,
     ) -> ApiFuture<'a, T> {
         Box::pin(async move {
             let v = r?;
-            self.persist_outbox(true).await?;
+            self.flush(true).await?;
             Ok(v)
         })
     }
@@ -533,7 +533,7 @@ impl crate::Vault for RealClient {
             let now = now_secs();
             let base = ItemBody::new(String::new(), PSecret::from(""), now, now);
             let body = apply_draft(&base, &draft, now)?;
-            let id = self.write_items(|r| r.create(body).map_err(internal))?;
+            let id = self.write_items(|r| r.create(body).map_err(super::change_err))?;
             self.view_of(&ItemId::from_bytes(id))
         })();
         self.saved(r)
@@ -546,7 +546,7 @@ impl crate::Vault for RealClient {
             self.write_items(|r| {
                 let (_, b) = get_body(r, &id)?;
                 let body = apply_draft(&b, &draft, now_secs())?;
-                r.edit(&id.to_bytes(), body).map_err(internal)
+                r.edit(&id.to_bytes(), body).map_err(super::change_err)
             })?;
             self.view_of(&id)
         })();
@@ -618,7 +618,7 @@ impl crate::Vault for RealClient {
                 b.password_history = None;
                 b.conflicts = None;
                 b.passkeys = None;
-                r.create(b).map_err(internal)
+                r.create(b).map_err(super::change_err)
             })?;
             self.view_of(&ItemId::from_bytes(new_id))
         })();
@@ -664,7 +664,7 @@ impl crate::Vault for RealClient {
                     return Ok(());
                 };
                 let body = restored_body(cur, old, now_secs());
-                r.edit(&id.to_bytes(), body).map_err(internal)
+                r.edit(&id.to_bytes(), body).map_err(super::change_err)
             })?;
             self.view_of(&id)
         })();

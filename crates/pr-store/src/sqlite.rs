@@ -11,13 +11,13 @@ use rusqlite::{
     Connection, ErrorCode, OpenFlags, OptionalExtension, Statement, TransactionBehavior, params,
 };
 
-use crate::{BoxFuture, Entries, Store, StoreError, StoreOp, Table, prefix_end};
+use crate::{BoxFuture, Entries, Guard, Store, StoreError, StoreOp, Table, prefix_end};
 
 /// `PRAGMA application_id` of a PassReach store: "PRst".
 const APPLICATION_ID: i32 = 0x5052_7374;
 
 /// `PRAGMA user_version`: the schema version this code writes and reads.
-const SCHEMA_VERSION: i32 = 1;
+const SCHEMA_VERSION: i32 = 2;
 
 /// How long a write waits for another process holding the write lock (the
 /// CLI agent and a CLI command may open the same file).
@@ -178,11 +178,23 @@ impl SqliteStore {
         rows.map_err(|e| map_err("scan", &e))
     }
 
-    fn commit_now(&self, ops: &[StoreOp]) -> Result<(), StoreError> {
+    /// One immediate transaction; `false` if the guard does not hold.
+    fn commit_now(&self, guard: Option<&Guard>, ops: &[StoreOp]) -> Result<bool, StoreError> {
         let mut conn = self.lock();
         let tx = conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|e| map_err("begin", &e))?;
+        if let Some(g) = guard {
+            // The write lock is held: no other process can change it now.
+            let sql = format!("SELECT v FROM {} WHERE k = ?1", g.table.name());
+            let found = tx
+                .query_row(&sql, params![g.key], |row| row.get::<_, Vec<u8>>(0))
+                .optional()
+                .map_err(|e| map_err("guard", &e))?;
+            if found != g.value {
+                return Ok(false);
+            }
+        }
         self.write_step(0);
         {
             // One prepared statement per table and kind, made on first use.
@@ -209,7 +221,7 @@ impl SqliteStore {
         }
         tx.commit().map_err(|e| map_err("commit", &e))?;
         self.write_step(ops.len() + 1);
-        Ok(())
+        Ok(true)
     }
 }
 
@@ -225,7 +237,15 @@ impl Store for SqliteStore {
     }
 
     fn commit(&self, ops: Vec<StoreOp>) -> BoxFuture<'_, Result<(), StoreError>> {
-        Box::pin(async move { self.commit_now(&ops) })
+        Box::pin(async move { self.commit_now(None, &ops).map(|_| ()) })
+    }
+
+    fn commit_if(
+        &self,
+        guard: Guard,
+        ops: Vec<StoreOp>,
+    ) -> BoxFuture<'_, Result<bool, StoreError>> {
+        Box::pin(async move { self.commit_now(Some(&guard), &ops) })
     }
 }
 
@@ -385,7 +405,7 @@ type Migration = fn(&rusqlite::Transaction<'_>) -> Result<(), StoreError>;
 /// `i + 1`; the last one ends at [`SCHEMA_VERSION`]. Migrations are only
 /// ever appended, never changed: a store written by any released version
 /// must still open (CONTRIBUTING.md, "Persisted formats").
-const MIGRATIONS: &[Migration] = &[migrate_0_to_1];
+const MIGRATIONS: &[Migration] = &[migrate_0_to_1, migrate_1_to_2];
 
 // The list and the version constant move together.
 const _: () = assert!(MIGRATIONS.len() == SCHEMA_VERSION as usize);
@@ -402,6 +422,14 @@ fn migrate_0_to_1(tx: &rusqlite::Transaction<'_>) -> Result<(), StoreError> {
     }
     tx.pragma_update(None, "application_id", APPLICATION_ID)
         .map_err(|e| map_err("migrate 0->1", &e))
+}
+
+/// Version 2: the rows of the outbox have a new format (ADR 0720). The
+/// tables stay as they are; the client converts old rows at the next unlock,
+/// because only then it has the keys. The new number keeps an older version
+/// of PassReach, which would delete rows it does not know, out of the file.
+fn migrate_1_to_2(_tx: &rusqlite::Transaction<'_>) -> Result<(), StoreError> {
+    Ok(())
 }
 
 /// Brings the store to [`SCHEMA_VERSION`] at open: every pending migration
