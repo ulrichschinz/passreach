@@ -13,7 +13,12 @@
 //   2. measures loading the 50 000 records (measure_load; reported, the
 //      < 1 s acceptance is native), and for comparison the same read in
 //      plain JavaScript with getAll and with a cursor;
-//   3. the kill test: in a persistent profile the page commits generation
+//   3. the background kill test (workerKills): a worker opens the store and
+//      commits generations, and is terminated at many moments, as a
+//      browser ends an extension's background, also while the database is
+//      being created; the store must open, whole, with every generation
+//      the worker had reported;
+//   4. the kill test: in a persistent profile the page commits generation
 //      after generation, the harness kills the whole browser process tree
 //      with SIGKILL at a varying moment, restarts the browser on the same
 //      profile and checks that every key holds one generation (kill_check)
@@ -40,6 +45,7 @@ if (!pkgDir || !outDir || browsers.length === 0) {
     process.exit(2);
 }
 const KILL_ROUNDS = Number(process.env.PR_STORE_KILL_ROUNDS ?? 8);
+const WORKER_KILL_ROUNDS = Number(process.env.PR_STORE_WORKER_KILL_ROUNDS ?? 40);
 
 const page = `<!doctype html><meta charset="utf-8"><title>pr-store</title>
 <script type="module">
@@ -49,7 +55,27 @@ window.prStore = store;
 window.prReady = true;
 </script>`;
 
+// The stand-in for the extension's background: `create` makes the database
+// first, then generation after generation is committed. Each completed
+// commit is reported at once (the store sets prGeneration after it).
+const worker = `import init, * as store from "./pr_store_browser.js";
+Object.defineProperty(globalThis, "prGeneration", { set: (g) => postMessage({ acked: g }) });
+onmessage = async ({ data }) => {
+    try {
+        await init();
+        postMessage({ started: true });
+        if (data.create) {
+            await store.kill_prepare(data.db);
+            postMessage({ acked: 0 });
+        }
+        await store.kill_write_forever(data.db);
+    } catch (e) {
+        postMessage({ error: String((e && e.message) || e) });
+    }
+};`;
+
 const files = {
+    "/worker.js": ["text/javascript", Buffer.from(worker)],
     "/": ["text/html", Buffer.from(page)],
     "/pr_store_browser.js": ["text/javascript", readFileSync(join(pkgDir, "pr_store_browser.js"))],
     "/pr_store_browser_bg.wasm": ["application/wasm", readFileSync(join(pkgDir, "pr_store_browser_bg.wasm"))],
@@ -83,7 +109,7 @@ async function openPage(context) {
 
 /// Every process whose command line names `marker`, and all their descendants.
 function processTree(marker) {
-    const rows = execFileSync("ps", ["-A", "-o", "pid=,ppid=,command="], { encoding: "utf8" })
+    const rows = execFileSync("ps", ["-A", "-o", "pid=,ppid=,command="], { encoding: "utf8", maxBuffer: 1 << 26 })
         .split("\n")
         .map((line) => line.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/))
         .filter(Boolean)
@@ -238,6 +264,60 @@ async function idbCases() {
     return results;
 }
 
+// Runs in the page: terminates a committing worker `rounds` times, at
+// moments spread over the first commits; every second round starts without
+// a database. Returns { ok, rounds: [{ create, delay, acked, found }], error? }.
+async function workerKills(rounds) {
+    const store = window.prStore;
+    const db = "pr-store-worker-kill";
+    const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+    const remove = () =>
+        new Promise((ok, fail) => {
+            const r = indexedDB.deleteDatabase(db);
+            r.onsuccess = ok;
+            r.onerror = () => fail(r.error);
+        });
+    const done = [];
+    try {
+        for (let round = 0; round < rounds; round++) {
+            const create = round % 2 === 0;
+            if (create) await remove();
+            else await store.kill_prepare(db);
+            const w = new Worker("/worker.js", { type: "module" });
+            let acked = create ? -1 : 0;
+            let error;
+            await new Promise((ok, fail) => {
+                w.onerror = () => fail(new Error("the worker did not load"));
+                w.onmessage = ({ data }) => {
+                    if (data.started) ok();
+                    if (data.acked !== undefined) acked = data.acked;
+                    if (data.error) error = data.error;
+                };
+                w.postMessage({ db, create });
+            });
+            // 0 to 120 ms in uneven steps: opening, creating, writing, committing.
+            const delay = (round * 37) % 121;
+            await sleep(delay);
+            w.terminate();
+            if (error) throw new Error(`round ${round}: the worker failed: ${error}`);
+            // A report that is still under way counts too.
+            await sleep(0);
+            let found = -1;
+            const opened = await store.open_result(db);
+            if (opened !== "ok") throw new Error(`round ${round}: open after the kill: ${opened}`);
+            if (acked >= 0 || (await store.has_entries(db))) found = await store.kill_check(db);
+            done.push({ create, delay, acked, found });
+            if (found < acked) throw new Error(`round ${round}: generation ${found} after ${acked} was reported`);
+        }
+        await remove();
+        // The moments must have hit commits, or the test proves little.
+        if (rounds >= 20 && !done.some((r) => r.acked >= 1)) throw new Error("no round reached a reported commit");
+        return { ok: true, rounds: done };
+    } catch (e) {
+        return { ok: false, rounds: done, error: String((e && e.message) || e) };
+    }
+}
+
 // Runs in the page: reads the load database (made by measure_load) five
 // times each in plain JavaScript with getAllKeys + getAll and with a cursor,
 // to compare the reading strategies of ADR 0642; then deletes it.
@@ -344,6 +424,7 @@ try {
         const version = browser.version();
         let suite;
         let load;
+        let workerKill;
         try {
             const tab = await openPage(await browser.newContext());
             suite = JSON.parse(await tab.evaluate(() => window.prStore.run_suite("pr-store-suite")));
@@ -351,6 +432,7 @@ try {
             suite.cases.push(...extra);
             suite.passed += extra.filter((c) => c.ok).length;
             suite.failed += extra.filter((c) => !c.ok).length;
+            workerKill = await tab.evaluate(workerKills, WORKER_KILL_ROUNDS);
             load = [];
             for (const records of [50000, 2000]) {
                 const one = JSON.parse(await tab.evaluate((n) => window.prStore.measure_load("pr-store-load", n), records));
@@ -360,11 +442,12 @@ try {
             await browser.close();
         }
         const kill = await killTest(name, type);
-        const report = { browser: name, version, suite, load, kill };
+        const report = { browser: name, version, suite, load, workerKill, kill };
         writeFileSync(join(outDir, `${name}.json`), JSON.stringify(report, null, 2) + "\n");
         for (const c of suite.cases.filter((c) => !c.ok)) console.log(`${name}: FAILED ${c.name}: ${c.error}`);
         if (!kill.ok) console.log(`${name}: FAILED kill test: ${kill.error}`);
-        failed += suite.failed + (kill.ok ? 0 : 1);
+        if (!workerKill.ok) console.log(`${name}: FAILED background kill test: ${workerKill.error}`);
+        failed += suite.failed + (kill.ok ? 0 : 1) + (workerKill.ok ? 0 : 1);
         const ms = (list) => list.map((v) => v.toFixed(0)).join(", ");
         const loads = load
             .map(
@@ -375,6 +458,8 @@ try {
             .join("; ");
         console.log(
             `${name} ${version}: suite ${suite.passed} passed, ${suite.failed} failed; ${loads}; ` +
+                `background kill test ${workerKill.ok ? "passed" : "FAILED"}, reported / found ` +
+                `[${workerKill.rounds.map((r) => `${r.acked}/${r.found}`).join(", ")}]; ` +
                 `kill test ${kill.ok ? "passed" : "FAILED"}, generations acknowledged / found after each kill ` +
                 `[${kill.rounds.map((r) => `${r.acked}/${r.generation}`).join(", ")}]`,
         );

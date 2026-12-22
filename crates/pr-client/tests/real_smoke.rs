@@ -1225,6 +1225,7 @@ async fn passkeys_register_list_and_sign() {
                 item_id: None,
                 user_verification: UserVerification::Preferred,
                 proof: None,
+                replace: Vec::new(),
             },
             origin.clone(),
         )

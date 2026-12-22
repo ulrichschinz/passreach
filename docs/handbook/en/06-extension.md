@@ -385,7 +385,10 @@ PassReach steps in (work package E-09):
    - **Save in PassReach** (registration): PassReach creates the passkey. If
      you already have logins for the site, choose under **Keep it in** which
      one gets the passkey (the login with the same account name is
-     preselected) or **A new login**.
+     preselected) or **A new login**. A login keeps one passkey per account
+     of a website: if it already has one, the window warns you and names the
+     login and the account. The old passkey is replaced only if you press
+     **Replace the old passkey**; **Save as a new login** and **Cancel** keep it.
    - **Sign in with PassReach** (sign-in): pick one of the passkeys PassReach
      holds for the site.
    - **Browser or device**: the browser's own dialog takes over (security

@@ -39,7 +39,12 @@ export class Marionette {
     });
   }
 
-  /** Connects (retrying while Firefox starts) and opens a WebDriver session. */
+  /**
+   * Connects (retrying while Firefox starts) and opens a WebDriver session.
+   * Insecure certificates are accepted: the passkey tests serve an https
+   * demo site from this machine with a certificate made for the run.
+   * Marionette takes the capabilities flat, not in WebDriver's alwaysMatch.
+   */
   static async connect(port: number, deadline: number): Promise<Marionette> {
     for (;;) {
       try {
@@ -51,7 +56,7 @@ export class Marionette {
         });
         const m = new Marionette(socket);
         await m.#next(); // greeting: { applicationType, marionetteProtocol }
-        await m.command("WebDriver:NewSession", { capabilities: { alwaysMatch: { pageLoadStrategy: "normal" } } });
+        await m.command("WebDriver:NewSession", { pageLoadStrategy: "normal", acceptInsecureCerts: true });
         return m;
       } catch (e) {
         if (Date.now() > deadline) throw e;

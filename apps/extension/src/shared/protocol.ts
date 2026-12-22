@@ -302,6 +302,12 @@ export type PasskeyOutcome =
   | { use: "created"; id: string; clientDataJSON: string; attestationObject: string; authenticatorData: string; publicKey: string; alg: number }
   | { use: "asserted"; id: string; clientDataJSON: string; authenticatorData: string; signature: string; userHandle: string };
 
+/** A stored passkey that a registration would replace. */
+export interface PasskeyReplaced {
+  credentialId: string;
+  userName: string;
+}
+
 /** The ceremony the choice dialog shows. */
 export interface PasskeyPending {
   op: "create" | "get";
@@ -312,8 +318,11 @@ export interface PasskeyPending {
   uv: "required" | "preferred" | "discouraged";
   /** Passkeys PassReach holds for this rpId (empty while locked). */
   candidates: { itemId: string; name: string; credentialId: string; userName: string }[];
-  /** create: logins for this site (Match level) the passkey may join instead of a new item. */
-  logins: { itemId: string; name: string; subtitle: string }[];
+  /**
+   * create: logins for this site (Match level) the passkey may join instead
+   * of a new item, each with the passkeys it would lose by that (SCR-17).
+   */
+  logins: { itemId: string; name: string; subtitle: string; replaces: PasskeyReplaced[] }[];
 }
 
 /** Every request: its parameters and its result. */
@@ -458,7 +467,7 @@ export interface Api {
   /** The choice dialog loads its ceremony. */
   "passkey.pending": [{ id: string }, PasskeyPending];
   /** The user's choice; "passreach" runs the ceremony (password only when UV is required). */
-  "passkey.decide": [{ id: string; choice: "passreach" | "browser" | "cancel"; credentialId: string | null; itemId: string | null; password: string | null }, null];
+  "passkey.decide": [{ id: string; choice: "passreach" | "browser" | "cancel"; credentialId: string | null; itemId: string | null; replace: string[]; password: string | null }, null];
   /** Whether websites are offered PassReach for passkeys (needs access to all https sites). */
   "passkeys.get": [Empty, { on: boolean; granted: boolean }];
   "passkeys.set": [{ on: boolean }, { on: boolean; granted: boolean }];
@@ -903,13 +912,18 @@ export const API: { readonly [K in Kind]: Entry<K> } = {
     from: ["vault"],
   },
   "passkey.decide": {
-    parse: fields(["id", "choice", "credentialId", "itemId", "password"], (r) => {
+    parse: fields(["id", "choice", "credentialId", "itemId", "replace", "password"], (r) => {
       const item = id(r);
       const choice = oneOf(r["choice"], ["passreach", "browser", "cancel"] as const);
       const credentialId = r["credentialId"] === null ? null : b64uText(r["credentialId"], 1400);
       const itemId = r["itemId"] === null ? null : text(r["itemId"], 128);
       const pw = r["password"] === null ? null : text(r["password"]);
-      return item === undefined || choice === undefined || credentialId === undefined || itemId === undefined || pw === undefined ? undefined : { id: item.id, choice, credentialId, itemId, password: pw };
+      // create: the stored passkeys the user agreed to replace.
+      const listed = r["replace"];
+      if (!Array.isArray(listed) || listed.length > 64) return undefined;
+      const replace = listed.map((c) => b64uText(c, 1400));
+      if (replace.some((c) => c === undefined)) return undefined;
+      return item === undefined || choice === undefined || credentialId === undefined || itemId === undefined || pw === undefined ? undefined : { id: item.id, choice, credentialId, itemId, replace: replace as string[], password: pw };
     }),
     from: ["passkey"],
   },

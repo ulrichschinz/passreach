@@ -1520,7 +1520,7 @@ the format of the PIN slot (§11.2, SCR-06); device rename (§5, SCR-10).
 | Only the master password unlocks: no PIN and no passkey (PRF) unlock in this version | §11 |
 | The save and update prompt never opens automatically (option B, badge only), and there is no in-page hint | §13 |
 | The field-mark defaults of SCR-04 stay: 500 ms input lock, nothing pre-selected, vault-blind mark | §13 |
-| A second passkey for the same website warns before it replaces the first (it replaces only one with the same user handle, §7.1). **Not built yet** | §7.1, last rule |
+| A second passkey for the same website warns before it replaces the first (it replaces only one with the same user handle, §7.1). Implemented (SCR-17) | §7.1, last rule |
 
 **Reserved, not part of the G0 freeze:**
 | Item | Section |

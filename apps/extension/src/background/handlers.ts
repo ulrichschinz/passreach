@@ -639,9 +639,9 @@ export function createHandlers(ctx: Context): Handlers {
       if (ctx.passkeys === undefined) throw invalid("id");
       return ctx.passkeys.pending(id);
     },
-    "passkey.decide": async ({ id, choice, credentialId, itemId, password }) => {
+    "passkey.decide": async ({ id, choice, credentialId, itemId, replace, password }) => {
       if (ctx.passkeys === undefined) throw invalid("id");
-      const r = await ctx.passkeys.decide(id, choice, credentialId, itemId, password);
+      const r = await ctx.passkeys.decide(id, choice, credentialId, itemId, replace, password);
       if (choice === "passreach") ctx.changed(ctx.core.client.status());
       return r;
     },

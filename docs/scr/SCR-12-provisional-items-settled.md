@@ -46,8 +46,8 @@ other vector file has an empty list. Changing them still needs an SCR.
    relying party **and** user handle are equal; a passkey for another account
    on the same website is kept beside it, so there is nothing to warn about.
    That is how the owner's words "for the same website" are read here.
-   **Not implemented:** `pr-vault` still replaces it silently; the warning is
-   client work outside this SCR.
+   Implemented by [SCR-17](SCR-17-passkey-replacement.md): the client refuses
+   a replacement the request does not name, and the extension asks first.
 4. **The field-mark defaults of SCR-04 stay:** 500 ms input lock, nothing
    pre-selected, vault-blind mark.
 

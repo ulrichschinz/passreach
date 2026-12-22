@@ -14,7 +14,7 @@ Prepares checkpoint G0 of [plan `05` §1](05-implementierungsplan.md).
 | AAD of the server backup and of the wrapped server seed | registered (`ServerSealHeader`, SCR-12) |
 | Owner decisions on unlock, save prompt, field mark and passkeys | recorded 2026-12-22 (SCR-12) |
 | Characters of a device name | rule `device-name-text` in the formats (SCR-10) |
-| **Open:** warning before a second passkey replaces the first | decided and written as a rule (`spec/protocol.md` §7.1), **not built**; no format change, so it does not block G0 |
+| Warning before a second passkey replaces the first | rule in `spec/protocol.md` §7.1, implemented in the client and the extension ([SCR-17](scr/SCR-17-passkey-replacement.md)); no format change |
 | **Open until SCR-16 is merged:** words of the safety number | list, extraction and vectors come with SCR-16; `spec/protocol.md` §9.1 is PROVISIONAL until then |
 | **Open:** SCR-08 and SCR-09 are applied, but their status still reads "proposed" | owner review |
 | **Open:** hashes of the freeze commit | the owner records them when declaring G0 (below) |

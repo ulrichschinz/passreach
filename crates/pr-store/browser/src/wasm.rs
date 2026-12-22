@@ -285,6 +285,19 @@ pub async fn kill_write_forever(name: String) -> Result<(), JsValue> {
     }
 }
 
+/// Whether the database holds anything: a kill before the first commit
+/// leaves an empty store, which is as good as none.
+#[wasm_bindgen]
+pub async fn has_entries(name: String) -> Result<bool, JsValue> {
+    let store = IdbStore::open(&name).await.map_err(js)?;
+    for table in Table::ALL {
+        if !store.scan(table, b"").await.map_err(js)?.is_empty() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// Kill test, step 3 (after a restart): the generation every key holds;
 /// rejects on a mixed or torn state.
 #[wasm_bindgen]

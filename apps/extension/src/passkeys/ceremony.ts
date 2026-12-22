@@ -17,6 +17,7 @@ import type { WebExt } from "../shared/webext";
 import { CEREMONY_MS } from "../shared/limits";
 import { parseOrigin, registrableDomain, type Core } from "../background/core";
 import { attestationNone, b64u, clientDataJson, coseAlg, rpIdAllowed, unb64u } from "./codec";
+import { replacedIn } from "./replace";
 
 export const PASSKEY_PAGE_ID = "passreach-passkey-page";
 export const PASSKEY_BRIDGE_ID = "passreach-passkey-bridge";
@@ -151,12 +152,12 @@ export class Ceremonies {
     let candidates: PasskeyPending["candidates"] = [];
     let logins: PasskeyPending["logins"] = [];
     if (client.status().lock === "unlocked") {
+      const all = await client.passkeysList(c.rpId, parseOrigin(c.origin));
       if (c.ask.op === "create") {
         const found = await client.autofillCandidates({ kind: "web", origin: parseOrigin(c.origin), url: undefined }).catch(() => undefined);
-        logins = (found?.hits ?? []).filter((h) => h.item.template === "login").map((h) => ({ itemId: h.item.id, name: h.item.name, subtitle: h.item.subtitle ?? "" }));
+        logins = (found?.hits ?? []).filter((h) => h.item.template === "login").map((h) => ({ itemId: h.item.id, name: h.item.name, subtitle: h.item.subtitle ?? "", replaces: replacedIn(all, h.item.id, c.ask.userHandle) }));
         c.logins = new Set(logins.map((l) => l.itemId));
       }
-      const all = await client.passkeysList(c.rpId, parseOrigin(c.origin));
       const allow = new Set(c.ask.credentials);
       // get: only the credentials the RP allows (all if it named none); create: the excluded ones (shown as "already saved").
       candidates = all
@@ -166,7 +167,7 @@ export class Ceremonies {
     return { op: c.ask.op, origin: c.origin, rpId: c.rpId, rpName: c.ask.rpName, userName: c.ask.userName, uv: c.ask.uv, candidates, logins };
   }
 
-  async decide(id: string, choice: "passreach" | "browser" | "cancel", credentialId: string | null, itemId: string | null, password: string | null): Promise<null> {
+  async decide(id: string, choice: "passreach" | "browser" | "cancel", credentialId: string | null, itemId: string | null, replace: string[], password: string | null): Promise<null> {
     const c = this.open.get(id);
     if (c === undefined) throw invalid("id");
     if (choice !== "passreach") {
@@ -186,8 +187,10 @@ export class Ceremonies {
       if (itemId !== null && !c.logins.has(itemId)) throw invalid("itemId");
       const userHandle = unb64u(c.ask.userHandle);
       if (userHandle === undefined) throw invalid("userHandle");
+      // Without the user's word in `replace` the client refuses to replace a
+      // stored passkey (SCR-17); the dialog then shows the warning.
       const created = await client.passkeysCreate(
-        { rpId: c.rpId, rpName: c.ask.rpName, userName: c.ask.userName, userHandle, challenge, itemId: itemId ?? undefined, userVerification: c.ask.uv, proof },
+        { rpId: c.rpId, rpName: c.ask.rpName, userName: c.ask.userName, userHandle, challenge, itemId: itemId ?? undefined, userVerification: c.ask.uv, proof, replace },
         origin,
       );
       const cdj = clientDataJson(true, challenge, originUrl(origin));

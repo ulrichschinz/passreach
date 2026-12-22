@@ -308,6 +308,21 @@ wire! {
         /// password, PIN or passkey). Only this sets the UV flag; the
         /// "confirm again" window does not ([`crate::Passkeys`]).
         pub proof: Option<AccessProof>,
+        /// Credential ids of the passkeys in `item_id` the user agreed to
+        /// replace (SCR-17). An item keeps one passkey per relying party
+        /// and user handle; if one is stored already and is not named here,
+        /// the registration fails and changes nothing.
+        #[cfg_attr(feature = "wasm", serde(default))]
+        pub replace: Vec<String>,
+    }
+}
+
+/// The refusal of a registration that would replace a passkey the request
+/// does not name; the same in the fake and the real client.
+#[cfg(any(feature = "fake", feature = "real"))]
+pub(crate) fn would_replace() -> crate::ClientError {
+    crate::ClientError::InvalidState {
+        reason: "the item already has a passkey for this account".to_owned(),
     }
 }
 
@@ -376,6 +391,10 @@ wire! {
         pub credential_id: String,
         /// The user name.
         pub user_name: String,
+        /// The user handle: a registration for the same handle in the same
+        /// item replaces this passkey ([`PasskeyCreateRequest::replace`]).
+        #[cfg_attr(feature = "wasm", serde(with = "crate::secret::bytes"), tsify(type = "Uint8Array"))]
+        pub user_handle: Vec<u8>,
     }
 }
 

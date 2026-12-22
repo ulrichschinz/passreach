@@ -18,6 +18,13 @@ passkey-browser = Browser or device
 passkey-cancel = Cancel
 passkey-unlock = Unlock to use your passkeys.
 passkey-gone = This request has ended. You can close this window.
+# Before a second passkey for the same account replaces the stored one.
+passkey-replace-title = Replace the old passkey?
+passkey-replace-body = The login “{ $login }” already has a passkey for { $account } on this website. If you replace it, the old passkey is lost and can no longer sign you in.
+passkey-replace-keep = To keep the old passkey, save the new one as a new login or cancel.
+passkey-replace-new = Save as a new login
+passkey-replace-confirm = Replace the old passkey
+passkey-replace-back = Back
 
 # Settings → Filling: the passkey offer on websites (E-09).
 settings-passkeys = Passkeys on websites

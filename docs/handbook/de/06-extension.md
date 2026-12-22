@@ -433,7 +433,10 @@ springt PassReach ein (Arbeitspaket E-09):
    - **In PassReach speichern** (Einrichten): PassReach erstellt den Passkey.
      Hast du schon Logins für die Seite, wählst du unter **Ablegen in**, welches
      den Passkey bekommt (das Login mit demselben Kontonamen ist vorgewählt),
-     oder **Einem neuen Login**.
+     oder **Einem neuen Login**. Ein Login behält je Konto einer Website einen
+     Passkey: Hat es schon einen, warnt das Fenster und nennt Login und Konto.
+     Ersetzt wird der alte Passkey nur mit **Alten Passkey ersetzen**; **Als
+     neues Login speichern** und **Abbrechen** behalten ihn.
    - **Mit PassReach anmelden** (Anmelden): wähle einen der Passkeys, die
      PassReach für die Seite hat.
    - **Browser oder Gerät**: der Dialog des Browsers übernimmt

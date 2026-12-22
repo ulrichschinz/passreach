@@ -434,6 +434,7 @@ fn passkey_counters_are_zero() {
             item_id: None,
             user_verification: UserVerification::Discouraged,
             proof: None,
+            replace: Vec::new(),
         },
         origin.clone(),
     ))

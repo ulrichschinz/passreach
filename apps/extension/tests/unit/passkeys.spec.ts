@@ -7,6 +7,7 @@
 import { createHash } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { attestationNone, b64u, clientDataJson, coseAlg, coseToSpki, rpIdAllowed, unb64u } from "../../src/passkeys/codec";
+import { agreed, replacedIn } from "../../src/passkeys/replace";
 import { allowed, parseRequest } from "../../src/shared/protocol";
 
 // A toy registrable-domain function standing in for the PSL in the WASM core.
@@ -86,4 +87,28 @@ test("passkey.request: content scripts only, every field checked", () => {
   expect(parseRequest({ v: 1, kind: "passkey.request", params: { ...params, challenge: "not base64!" } })).toBeUndefined();
   expect(parseRequest({ v: 1, kind: "passkey.request", params: { ...params, uv: "always" } })).toBeUndefined();
   expect(parseRequest({ v: 1, kind: "passkey.request", params: { ...params, credentials: [1] } })).toBeUndefined();
+});
+
+test("which passkeys a registration replaces: same login, same user handle", () => {
+  const held = (item: string, credentialId: string, handle: number[]) => ({ item: { id: item }, credentialId, userName: `user ${credentialId}`, userHandle: new Uint8Array(handle) });
+  const all = [held("a", "c1", [1, 2, 3]), held("a", "c2", [9]), held("b", "c3", [1, 2, 3])];
+  expect(replacedIn(all, "a", "AQID")).toEqual([{ credentialId: "c1", userName: "user c1" }]);
+  expect(replacedIn(all, "b", "AQID")).toEqual([{ credentialId: "c3", userName: "user c3" }]);
+  expect(replacedIn(all, "a", "AQI")).toEqual([]);
+  expect(replacedIn(all, "c", "AQID")).toEqual([]);
+  expect(replacedIn(all, "a", "not base64!")).toEqual([]);
+  expect(agreed([], [])).toBe(true);
+  expect(agreed([{ credentialId: "c1", userName: "" }], [])).toBe(false);
+  expect(agreed([{ credentialId: "c1", userName: "" }], ["c2"])).toBe(false);
+  expect(agreed([{ credentialId: "c1", userName: "" }], ["c2", "c1"])).toBe(true);
+});
+
+test("passkey.decide: the passkeys to replace are listed and checked", () => {
+  const params = { id: "x", choice: "passreach", credentialId: null, itemId: "i", replace: ["AQID"], password: null };
+  expect(parseRequest({ v: 1, kind: "passkey.decide", params })).toMatchObject({ params: { replace: ["AQID"] } });
+  const without: Record<string, unknown> = { ...params };
+  delete without["replace"];
+  for (const bad of [without, { ...params, replace: true }, { ...params, replace: ["no base64!"] }, { ...params, replace: [1] }, { ...params, replace: Array.from({ length: 65 }, () => "AQID") }]) {
+    expect(parseRequest({ v: 1, kind: "passkey.decide", params: bad })).toBeUndefined();
+  }
 });

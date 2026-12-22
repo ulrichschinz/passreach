@@ -10,8 +10,8 @@
 //! - `measure_load(name)`: writes the 50 000 records of the load
 //!   measurement, then times opening the database and scanning them;
 //! - `kill_prepare(name)`, `kill_write_forever(name)` and
-//!   `kill_check(name)`: the browser kill test, in which the harness kills
-//!   the browser process while the page commits.
+//!   `kill_check(name)`: the kill tests, in which the harness kills the
+//!   browser process, or terminates a worker, while it commits.
 //!
 //! Natively the crate is empty.
 

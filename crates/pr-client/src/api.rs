@@ -592,6 +592,11 @@ pub trait Passkeys: MaybeSend + MaybeSync {
     /// Registers a passkey, in a new login or in
     /// [`crate::PasskeyCreateRequest::item_id`] (`InvalidState` for an item
     /// in the trash).
+    ///
+    /// Never replaces a passkey silently (SCR-17): if the item already has
+    /// one for the same relying party and user handle that is not named in
+    /// [`crate::PasskeyCreateRequest::replace`], the call fails with
+    /// `InvalidState` and the stored passkey stays.
     fn create(
         &self,
         request: PasskeyCreateRequest,

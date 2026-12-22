@@ -120,6 +120,7 @@ Every change to a frozen contract (`spec/`, the public API of
 | [SCR-10](scr/SCR-10-device-rename.md) | Renaming a device |
 | [SCR-11](scr/SCR-11-recovery-code-text.md) | Printed form of the recovery code |
 | [SCR-12](scr/SCR-12-provisional-items-settled.md) | Provisional items settled for G0 |
+| [SCR-17](scr/SCR-17-passkey-replacement.md) | A registration never replaces a passkey silently |
 
 Each SCR states its own status (proposed or applied) in its header.
 
