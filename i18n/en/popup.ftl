@@ -104,6 +104,7 @@ popup-fill-not-yet = This pre-release build cannot fill yet. You can copy instea
 popup-fill-action = Fill in
 popup-fill-no-form = No login field found on this page. Nothing was filled.
 popup-fill-refused = Not filled: this page does not safely match the item, or it is not encrypted (http).
+popup-no-address = This login has no saved address, so { -brand-name } cannot fill it on any page.
 popup-copied-uncleared = Copied. Clearing the clipboard is turned off in the settings.
 # $seconds – seconds until the clipboard is cleared.
 popup-copied-clears = Copied. Cleared from the clipboard in { $seconds } seconds.
@@ -282,6 +283,7 @@ vault-edit = Edit
     .type = Type
     .name = Name
     .name-missing = Give the item a name.
+    .no-address = Without an address, { -brand-name } cannot offer or fill this login on any page.
     .address = Address
     .add-address = Add address
     .remove = Remove

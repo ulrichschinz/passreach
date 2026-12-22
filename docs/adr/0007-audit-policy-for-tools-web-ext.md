@@ -37,3 +37,12 @@ New advisories in this tree fail CI until someone reviews them. The script
 prints a note when an accepted advisory disappears, so the list shrinks
 with upstream fixes. Revisit when web-ext or addons-linter moves to fixed
 versions.
+
+## Addendum 2026-12-22: parse5
+GHSA-wp8c-jm64-5g84 (high, denial of service in parse5 up to 8.1.0) came in
+through addons-linter's cheerio, which asks for parse5 `^7`; the only fixed
+version is 8.1.1. High findings are never accepted, so `package.json` has an
+`overrides` entry for parse5 8.1.1. The rule against overrides above stays
+for moderate findings. Checked with it: the linter reads the built extension
+and reports the same result as before (`just ext-lint`). Remove the override
+when cheerio asks for a fixed version itself.

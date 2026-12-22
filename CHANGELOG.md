@@ -21,6 +21,10 @@ open points are in [docs/STATUS.md](docs/STATUS.md) ("H round 2026-12-14").
 ### Added
 
 - Server: Docker deployment with its own Tailscale node, installed by one script (`deploy/docker/install.sh`), operated with `passreach-docker`.
+- Extension: changes are sent to the server right after saving, with retries while offline, and a sync button in the status line (ADR 0700).
+- Extension: a login without an address says so in the popup and the editor and can take over the current page's address.
+- Extension: login forms whose password field is marked `new-password` are filled.
+- Client: two syncs at the same time no longer cause a false "server not trusted".
 
 Product push 2026-12-14 night, second round (w2; details and open points in docs/STATUS.md):
 - Extension: clipboard cleared after the set time even with the popup closed; quick view Open in vault / Edit; `sync` and `add device` commands; Fill and remember for this site; one-time code setup from a QR code on the page; row buttons; right-click menu, field keyboard commands and the `pr` address-bar keyword; passkeys on websites (create and sign in through PassReach); generator history, user-name generator, Fill and save / Save for this site and fill; Health page with codes-available and without-address cards; item history with device and changes; key rotation and security log in Settings.

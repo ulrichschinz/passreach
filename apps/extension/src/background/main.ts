@@ -12,6 +12,7 @@ import { requireWebext, type Port } from "../shared/webext";
 import { Core } from "./core";
 import { createHandlers, type Capture } from "./handlers";
 import { KeyHold } from "./hold";
+import { Outbox } from "./outbox";
 import { indicate } from "./indicator";
 import { createRouter, type Route } from "./router";
 import { acceptsEventPort, classify, originOf } from "./senders";
@@ -58,7 +59,7 @@ async function showState(core: Core): Promise<void> {
 /** Why the vault locked on its own; the lock screen says it (I-01). */
 const lockedBy: { value: "idle" | "system" | "restart" | undefined } = { value: undefined };
 
-const ready: Promise<{ route: Route; core: Core; hold: KeyHold }> = Core.start(api).then((core) => {
+const ready: Promise<{ route: Route; core: Core; hold: KeyHold; outbox: Outbox }> = Core.start(api).then((core) => {
   const hold = new KeyHold(
     api,
     async (by) => {
@@ -96,6 +97,14 @@ const ready: Promise<{ route: Route; core: Core; hold: KeyHold }> = Core.start(a
     clipboard,
     passkeys: new Ceremonies(api, () => core),
   });
+  const outbox = new Outbox({
+    client: () => core.client,
+    done: () => {
+      push({ kind: "status", status: core.client.status() });
+    },
+    retry: timer.syncRetry,
+    retryMax: timer.syncRetryMax,
+  });
   void showState(core);
   // A fresh background that finds an account comes up locked (the key lives only in memory).
   if (core.client.status().lock === "locked") lockedBy.value = "restart";
@@ -111,8 +120,22 @@ const ready: Promise<{ route: Route; core: Core; hold: KeyHold }> = Core.start(a
   };
   void pump(core, hold);
   void live(core);
-  return { route: createRouter(handlers, self), core, hold };
+  return { route: createRouter(handlers, self), core, hold, outbox };
 });
+
+/**
+ * After anything that may have changed the vault: open pages show it, and
+ * the change goes to the server without waiting for a sync command. The
+ * client reports no change events yet, so this asks it.
+ */
+function sendChanges(): void {
+  void ready.then(({ core, outbox }) => {
+    if (core.client.status().pendingWrites === 0) return;
+    push({ kind: "status", status: core.client.status() });
+    outbox.kick();
+  });
+}
+globalThis.addEventListener("online", () => void ready.then(({ outbox }) => { outbox.online(); }));
 
 /** Komfort mode with the permission for all sites: capture.js on every page (E-06). */
 async function resync(): Promise<void> {
@@ -185,6 +208,7 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
       // cannot keep the vault open.
       const who = classify(sender, self);
       if ((reply as { ok?: unknown }).ok === true && who.ok && who.sender.kind !== "content") hold.touch();
+      sendChanges();
       return reply;
     })
     .then(sendResponse, () => {
@@ -215,11 +239,11 @@ api.runtime.onConnect.addListener((port) => {
 // focused field like the context menu (menus.ts).
 api.commands?.onCommand.addListener((command) => {
   if (command === "fill-login") {
-    void ready.then(({ core }) => fillByCommand(core, api, fills)).catch(() => undefined);
+    void ready.then(({ core }) => fillByCommand(core, api, fills)).catch(() => undefined).then(sendChanges);
     return;
   }
   if (!isAction(command)) return;
-  void ready.then(({ core }) => runAction(core, api, command, fills)).catch(() => undefined);
+  void ready.then(({ core }) => runAction(core, api, command, fills)).catch(() => undefined).then(sendChanges);
 });
 
 // Context menu in page fields and the address bar keyword (E-05, menus.ts).
@@ -231,7 +255,7 @@ api.contextMenus?.onClicked.addListener((info) => {
   if (!isAction(action)) return;
   // Only the top frame is filled (fill.ts); a click in a frame does nothing there.
   if (info.frameId !== undefined && info.frameId !== 0) return;
-  void ready.then(({ core }) => runAction(core, api, action, fills)).catch(() => undefined);
+  void ready.then(({ core }) => runAction(core, api, action, fills)).catch(() => undefined).then(sendChanges);
 });
 registerOmnibox(api, texts, () => ready.then(({ core }) => core));
 

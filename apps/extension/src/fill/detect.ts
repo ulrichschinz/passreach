@@ -239,6 +239,23 @@ function formWords(scope: HTMLFormElement | Document): string {
 const STRONG_LOGIN_WORDS = /anmelden|einlogg|\blog ?in\b|sign ?in/i;
 const SIGNUP_WORDS = /registrier|sign ?up|konto anlegen|konto erstellen|create (an |your )?account|\bjoin\b|beitreten|mitglied werden/i;
 
+/**
+ * A login form whose password field carries `autocomplete="new-password"`
+ * (pages do that to keep browsers from filling, e.g. all-inkl.com): the
+ * only password field of its form, with a username field before it, in a
+ * form that speaks of signing in and not of signing up, and nothing on the
+ * field itself says "new" or "repeat". Used only when the page has no
+ * current-password field.
+ */
+function mislabelledLogin(password: HTMLInputElement, passwords: readonly HTMLInputElement[], doc: Document): boolean {
+  const form = formOf(password);
+  if (form === null || NEW_PW_HINT.test(pwHints(password))) return false;
+  if (passwords.some((p) => p !== password && formOf(p) === form)) return false;
+  if (usernameFor(password, doc) === undefined) return false;
+  const words = formWords(form);
+  return STRONG_LOGIN_WORDS.test(words) && !SIGNUP_WORDS.test(words);
+}
+
 /** Finds the login fields of a document. */
 export function detect(doc: Document): LoginFields {
   const visible = inputsOf(doc);
@@ -249,7 +266,7 @@ export function detect(doc: Document): LoginFields {
     // Only new-password fields: a sign-up form. Not a login; filling
     // there is the generator's job (later package).
     const current = passwords.filter((p) => !isNewPassword(p));
-    const password = current[0];
+    const password = current[0] ?? passwords.find((p) => mislabelledLogin(p, passwords, doc));
     if (password === undefined) return { username: undefined, password: undefined };
     const scope = formOf(password) ?? doc;
     const words = formWords(scope);

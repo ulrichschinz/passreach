@@ -104,6 +104,7 @@ popup-fill-not-yet = Ausfüllen kann diese Vorabversion noch nicht. Du kannst st
 popup-fill-action = Ausfüllen
 popup-fill-no-form = Auf dieser Seite wurde kein Anmeldefeld gefunden. Nichts wurde ausgefüllt.
 popup-fill-refused = Nicht ausgefüllt: Diese Seite passt nicht sicher zum Eintrag oder ist unverschlüsselt (http).
+popup-no-address = Bei diesem Login ist keine Adresse gespeichert. Deshalb kann { -brand-name } es auf keiner Seite ausfüllen.
 # $seconds – seconds until the clipboard is cleared.
 popup-copied-clears = Kopiert. Wird in { $seconds } Sekunden aus der Zwischenablage gelöscht.
 popup-totp-scan = Code von dieser Seite einrichten
@@ -282,6 +283,7 @@ vault-edit = Bearbeiten
     .type = Typ
     .name = Name
     .name-missing = Gib dem Eintrag einen Namen.
+    .no-address = Ohne Adresse kann { -brand-name } dieses Login auf keiner Seite anbieten oder ausfüllen.
     .address = Adresse
     .add-address = Adresse hinzufügen
     .remove = Entfernen

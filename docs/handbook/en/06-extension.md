@@ -21,8 +21,8 @@ WebAssembly, in the extension's background.
   before they count as saved, and are sent at the next sync after an unlock
   (see [saving changes](#saving-changes); ADR 0680). The extension shares
   this code with the CLI; a browser test for it is still open.
-- **It does not fetch changes by itself.** Changes made on another device
-  appear after a sync (the popup command `> sync`) or the next unlock.
+- **It syncs only while unlocked.** While the vault is open it sends and
+  fetches changes by itself; while locked, both wait for the next unlock.
 
 ## Sign-in
 
@@ -572,15 +572,14 @@ is available in the terminal as `passreach health`.
 
 ### Saving changes
 
-Items you create or edit in the extension are kept in the extension's
-memory and sent to the server when you:
+Items you create or edit in the extension are first stored encrypted in the
+browser and then sent to the server at once, by themselves. If the server
+cannot be reached, the status line says "offline" with the number of waiting
+changes, and the extension tries again, after a second at first, then with
+longer pauses of up to a minute.
 
-- type `> sync` in the popup, or
-- lock the vault (locking first tries to send pending changes).
-
-Until then the status line shows "N pending". Do one of the two before you
-close the browser. To see changes from another device, use `> sync` or lock
-and unlock.
+The button **Sync now** (the two arrows next to the status at the bottom of
+the popup and the vault) or `> sync` in the popup syncs right away.
 
 ## Settings
 
@@ -615,10 +614,10 @@ The status line at the bottom of the popup and the vault view:
 | Status | Meaning | What to do |
 |---|---|---|
 | **connected** | the server answers and its identity is the pinned one | nothing |
-| **N pending** | N changes on this device have not reached the server yet | `> sync` or lock before you close the browser |
+| **N pending** | N changes on this device have not reached the server yet | they are sent by themselves; if the number stays, press **Sync now** |
 | **offline — N changes wait for the server** | the server cannot be reached and N changes are stored on this device | start the server; they are sent at the next sync |
 | **N conflicts to check** | an item was changed on two devices at once | open the item and check which version is right |
-| **offline — changes will be sent later** | the server cannot be reached | start the server; pending changes stay stored and are sent at the next sync. A restarted browser shows the account locked and unlocks offline from the stored data |
+| **offline — changes will be sent later** | the server cannot be reached | start the server; pending changes stay stored and are sent by themselves once it is back. A restarted browser shows the account locked and unlocks offline from the stored data |
 | **Server not trusted** / "Server responses are being rejected" | data from the server failed a check; PassReach does not take any of it | see [chapter 9](09-troubleshooting.md#server-trust-states); do not change anything, tell the server's operator |
 | **locked** | the vault is locked | unlock in the popup |
 | `status-no-account` | shown in the popup when no account exists. This raw text is a known display bug of the alpha (a missing translation). | sign in on the setup page |

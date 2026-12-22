@@ -73,7 +73,8 @@ export function templateForm(template: Template, name: string, url: string | nul
   const host = url === null ? "" : new URL(url).hostname;
   return {
     name: name === "" ? host : name,
-    uris: template.hasUris && url !== null ? [{ uri: url, matchMode: "host" }] : [],
+    // An empty row is not saved; it shows that the item can have an address.
+    uris: template.hasUris ? [{ uri: url ?? "", matchMode: "host" }] : [],
     rows: template.fields.map((f, i) => ({
       key: `${f.kind}-${String(i)}`,
       draft: { fieldId: undefined, kind: f.kind, label: f.label, section: undefined, sensitive: f.sensitive || SENSITIVE.has(f.kind), value: { kind: "set", value: "" } },
@@ -116,7 +117,7 @@ function newLoginForm(url: string | null, t: (id: AppTextId | "field-username" |
     keepSecret: false,
     touched: true,
   });
-  return { name: host, uris: url === null ? [] : [{ uri: url, matchMode: "host" }], rows: [row("username", t("field-username")), row("password", t("field-password"))], notes: "", tags: "", template: "login", reprompt: false };
+  return { name: host, uris: [{ uri: url ?? "", matchMode: "host" }], rows: [row("username", t("field-username")), row("password", t("field-password"))], notes: "", tags: "", template: "login", reprompt: false };
 }
 
 /** The draft the client gets: changed values are set, all others kept. */
@@ -140,15 +141,17 @@ interface Props {
   detail?: ItemDetail;
   /** A new login, with this page address or none. */
   create?: string | null;
+  /** Editing: this page is added as an address; saved only when the user saves. */
+  address?: string;
   onClose: (saved: ItemDetail | undefined) => void;
 }
 
-export function Editor({ detail, create, onClose }: Props) {
+export function Editor({ detail, create, address, onClose }: Props) {
   const t = useAppText();
   const titleId = useId();
   const nameRef = useRef<HTMLInputElement>(null);
   const [start] = useState<EditorForm>(() => (detail === undefined ? newLoginForm(create ?? null, t) : formOf(detail)));
-  const [form, setForm] = useState<EditorForm>(start);
+  const [form, setForm] = useState<EditorForm>(() => (address === undefined || start.uris.some((u) => u.uri === address) ? start : { ...start, uris: [...start.uris, { uri: address, matchMode: "host" }] }));
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
@@ -276,6 +279,11 @@ export function Editor({ detail, create, onClose }: Props) {
           </Button>
         </div>
       )}
+      {hasUris && form.uris.every((u) => u.uri.trim() === "") ? (
+        <p class="pr-note" role="status">
+          {t("vault-edit.no-address")}
+        </p>
+      ) : null}
       <h3 class="pr-heading">{t("vault-section-fields")}</h3>
       {form.rows.map((r) =>
         r.draft.kind === "totp" && r.keepSecret ? null : (

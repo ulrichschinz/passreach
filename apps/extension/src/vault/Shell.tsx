@@ -12,7 +12,8 @@ import type { Status } from "../shared/core";
 import { webext } from "../shared/webext";
 import { Button, Logo, Menu, Sigil, StatusThread, timedNotice, UntrustedBanner, type Notice } from "../ui";
 import { LockScreen } from "../app/LockScreen";
-import { threadState, useAppState } from "../app/state";
+import { l10n } from "../app/boot";
+import { failureText, threadState, useAppState } from "../app/state";
 import { useAppText, type AppTextId } from "../app/texts";
 import { Generator } from "../app/Generator";
 import { Devices } from "./Devices";
@@ -31,10 +32,16 @@ function sectionOf(hash: string): Section {
 
 /**
  * An item to open or edit, or a login to create, from the address:
- * `#item=<id>`, `#edit=<id>`, `#new` or `#new=<page origin>` (from the
+ * `#item=<id>`, `#edit=<id>`, `#address=<id>,<page origin>` (edit with the
+ * page as a new address, not saved until the user does), `#new` or `#new=<page origin>` (from the
  * popup's "Login anlegen" and the health cards).
  */
 export function routeOf(hash: string): Route {
+  const a = /^#address=([^,]+),(.+)$/.exec(hash);
+  if (a?.[1] !== undefined && a[2] !== undefined) {
+    const url = decodeURIComponent(a[2]);
+    return { open: decodeURIComponent(a[1]), edit: true, ...(/^https?:\/\//.test(url) ? { address: url } : {}) };
+  }
   const m = /^#(item|edit|new)(?:=(.*))?$/.exec(hash);
   if (m === null) return null;
   const arg = m[2] === undefined ? undefined : decodeURIComponent(m[2]);
@@ -116,6 +123,14 @@ export function VaultApp() {
   const lock = async () => {
     await request("lock.lock", {});
   };
+  const sync = async () => {
+    try {
+      const r = await request("sync.now", {});
+      say(r.newConflicts > 0 ? t("popup-synced-conflicts", { count: r.newConflicts }) : t("popup-synced", { pulled: r.pulled, pushed: r.pushed }));
+    } catch (e) {
+      say(failureText(l10n, e));
+    }
+  };
   const openTab = () => {
     const api = webext();
     if (api === undefined) return;
@@ -191,7 +206,7 @@ export function VaultApp() {
         ) : null}
         {main}
       </main>
-      <StatusThread state={thread} notice={notice} banner={false} onOpen={() => { go("diagnosis"); }} />
+      <StatusThread state={thread} notice={notice} banner={false} {...(unlocked ? { onSync: sync } : {})} onOpen={() => { go("diagnosis"); }} />
     </div>
   );
 }

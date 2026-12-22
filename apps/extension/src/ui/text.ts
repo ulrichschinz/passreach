@@ -126,6 +126,7 @@ export const I01_IDS = [
   "status-offline-pending",
   "status-open-diagnosis",
   "status-pending",
+  "status-sync",
   "status-untrusted",
   "status-untrusted-action",
   "status-untrusted-short",

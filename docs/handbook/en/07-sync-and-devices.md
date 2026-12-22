@@ -23,8 +23,8 @@ The alpha keeps the replicas **in memory only**:
   you cannot unlock, and the CLI cannot even show `status`.
 - **The CLI sends** each change right after `add`, `edit` or `rm`, and
   `sync` fetches and sends on request.
-- **The extension sends** pending changes when you lock or run `> sync` in
-  the popup, and fetches on unlock and on `> sync`. While unlocked it also
+- **The extension sends** each change right after you save it and fetches
+  on unlock; **Sync now** or `> sync` does both at once. While unlocked it also
   **follows the server live**: when another device changes the vault, the
   server sends a short hint and the extension fetches and checks the change
   within about a second; open vault views update by themselves. If the

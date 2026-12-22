@@ -31,9 +31,9 @@ Tastenkürzels im Browser bleiben in der Alpha Englisch.
   (siehe [Änderungen speichern](#änderungen-speichern); ADR 0680). Die
   Erweiterung teilt diesen Code mit der CLI; ein Browser-Test dafür fehlt
   noch.
-- **Sie holt Änderungen nicht von selbst.** Änderungen von einem anderen
-  Gerät erscheinen nach einer Synchronisation (der Popup-Befehl `> sync`) oder
-  beim nächsten Entsperren.
+- **Sie gleicht nur entsperrt ab.** Solange der Tresor offen ist, sendet und
+  holt sie Änderungen von selbst; gesperrt wartet beides bis zum nächsten
+  Entsperren.
 
 ## Anmelden
 
@@ -634,16 +634,15 @@ Adresse ergänzen. **Erneut prüfen** berechnet den Bericht nach deinen
 
 ### Änderungen speichern
 
-Einträge, die du in der Erweiterung anlegst oder bearbeitest, bleiben im
-Arbeitsspeicher der Erweiterung und gehen an den Server, wenn du:
+Einträge, die du in der Erweiterung anlegst oder bearbeitest, werden zuerst
+verschlüsselt im Browser gespeichert und gehen dann sofort von selbst an den
+Server. Ist er nicht erreichbar, zeigt der Statusfaden „offline“ mit der Zahl
+der wartenden Änderungen, und die Erweiterung versucht es erneut, erst nach
+einer Sekunde, dann in größeren Abständen bis zu einer Minute.
 
-- `> sync` ins Popup tippst, oder
-- den Tresor sperrst (beim Sperren versucht die Erweiterung zuerst,
-  ausstehende Änderungen zu senden).
-
-Bis dahin zeigt der Statusfaden „N ausstehend“. Tu eines von beiden, bevor du
-den Browser schließt. Um Änderungen von einem anderen Gerät zu sehen,
-verwende `> sync` oder sperre und entsperre.
+Mit dem Knopf **Jetzt synchronisieren** (die zwei Pfeile neben dem Status
+unten im Popup und im Tresor) oder mit `> sync` im Popup gleichst du sofort
+ab.
 
 ## Einstellungen
 
@@ -679,10 +678,10 @@ Der Statusfaden unten im Popup und in der Tresor-Ansicht:
 | Status | Bedeutung | Was tun |
 |---|---|---|
 | **verbunden** | der Server antwortet, und seine Identität ist die gemerkte | nichts |
-| **N ausstehend** | N Änderungen auf diesem Gerät sind noch nicht beim Server | `> sync` oder sperren, bevor du den Browser schließt |
-| **offline — N Änderungen warten auf den Server** | der Server ist nicht erreichbar, N Änderungen sind auf diesem Gerät gespeichert | den Server starten; sie gehen bei der nächsten Synchronisation hinaus |
+| **N ausstehend** | N Änderungen auf diesem Gerät sind noch nicht beim Server | sie gehen von selbst hinaus; bleibt die Zahl stehen, **Jetzt synchronisieren** drücken |
+| **offline — N Änderungen warten auf den Server** | der Server ist nicht erreichbar, N Änderungen sind auf diesem Gerät gespeichert | den Server starten; sie gehen von selbst hinaus, sobald er wieder da ist |
 | **N Konflikte zu prüfen** | ein Eintrag wurde auf zwei Geräten zugleich geändert | den Eintrag öffnen und prüfen, welche Fassung stimmt |
-| **offline — Änderungen werden nachgereicht** | der Server ist nicht erreichbar | den Server starten; ausstehende Änderungen bleiben gespeichert und gehen bei der nächsten Synchronisation hinaus. Ein neu gestarteter Browser zeigt das Konto gesperrt und entsperrt offline aus den gespeicherten Daten |
+| **offline — Änderungen werden nachgereicht** | der Server ist nicht erreichbar | den Server starten; ausstehende Änderungen bleiben gespeichert und gehen von selbst hinaus, sobald er wieder da ist. Ein neu gestarteter Browser zeigt das Konto gesperrt und entsperrt offline aus den gespeicherten Daten |
 | **Server nicht vertrauenswürdig** / „Server-Antworten werden abgelehnt“ | Daten vom Server haben eine Prüfung nicht bestanden; PassReach übernimmt nichts davon | siehe [Kapitel 9](09-troubleshooting.md#vertrauenszustände-des-servers); nichts ändern, der Person Bescheid sagen, die den Server betreibt |
 | **gesperrt** | der Tresor ist gesperrt | im Popup entsperren |
 | `status-no-account` | erscheint im Popup, wenn kein Konto besteht. Dieser rohe Text ist ein bekannter Anzeigefehler der Alpha (eine fehlende Übersetzung). | auf der Einrichtungsseite anmelden |

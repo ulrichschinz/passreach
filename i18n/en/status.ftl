@@ -8,6 +8,7 @@
 status-connected = connected
 # $count (number) – changes the server does not have yet.
 status-pending = { $count } pending
+status-sync = Sync now
 status-offline = offline — changes will be sent later
 # $count (number) – changes waiting while offline.
 status-offline-pending = offline — { $count ->

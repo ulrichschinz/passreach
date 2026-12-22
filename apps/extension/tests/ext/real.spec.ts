@@ -78,7 +78,10 @@ test("real client: create an account from an invitation, lock, unlock, store an 
   expect(created.ok, JSON.stringify(created.failure)).toBe(true);
   const list = (await send(d, "vault.list", { filter: { view: "all", sort: "name" } })) as { ok: boolean; value: { name: string }[] };
   expect(list.value.map((x) => x.name)).toContain("Example");
-  expect((await send(d, "sync.now", {})).ok).toBe(true);
+  // ADR 0700: the change goes to the server without a sync command.
+  await expect.poll(async () => ((await send(d, "app.state", {})) as { value: { status: { pendingWrites: number } } }).value.status.pendingWrites, { timeout: 10_000 }).toBe(0);
+  const again = (await send(d, "sync.now", {})) as { ok: boolean; value: { pushed: number } };
+  expect(again).toMatchObject({ ok: true, value: { pushed: 0 } });
 });
 
 test("real client: sign in on a second device with the kit link and the master password", async ({ driver: d }) => {

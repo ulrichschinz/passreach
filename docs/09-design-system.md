@@ -175,7 +175,7 @@ Eine 2-px-Linie am unteren Rand jeder Ansicht plus Punkt und Wort links:
 | Änderungen ausstehend | Linie gestrichelt `brass`, „3 ausstehend“ |
 | offline | Linie `text.muted`, „offline — Änderungen werden nachgereicht“ |
 | Server nicht vertrauenswürdig / Identität falsch | Linie und Banner `vermilion`, „Server-Antworten werden abgelehnt“ mit „Was tun?“ |
-Klick öffnet die Diagnose. In der Extension sind das die Schritte, die ein Browser beobachten kann: Server erreichbar → sichere Verbindung → Server-Identität → Anmeldung → Stand des Tresors, je mit Haken oder Erklärung und dem Hinweis, was zu tun ist. Die ausführliche Diagnose (DNS, TCP, TLS-Details, Post-Quanten-Status) liefert `passreach doctor` in der CLI.
+Klick öffnet die Diagnose. Daneben steht im entsperrten Zustand der Knopf „Jetzt synchronisieren“ (zwei Pfeile, ADR 0700). In der Extension sind das die Schritte, die ein Browser beobachten kann: Server erreichbar → sichere Verbindung → Server-Identität → Anmeldung → Stand des Tresors, je mit Haken oder Erklärung und dem Hinweis, was zu tun ist. Die ausführliche Diagnose (DNS, TCP, TLS-Details, Post-Quanten-Status) liefert `passreach doctor` in der CLI.
 
 ### 6.7 Sprache der Oberfläche
 Du-Form, kurze ganze Sätze, keine Fachwörter ohne Erklärung, keine Ausrufezeichen, kein Schuldton. Feste Begriffe: Tresor, Eintrag, Siegel, Heimsiegel, Code (für TOTP), Notfallkit, Gerät, Sicherheitsnummer. Beispiele: „Dein Tresor ist zu.“ · „Kopiert. In 30 Sekunden wieder weg.“ · „Diese Seite ist nicht die, für die der Eintrag gespeichert wurde.“ · „Der Server antwortet, aber er ist nicht deiner.“

@@ -74,6 +74,35 @@ for (const c of all) {
   });
 }
 
+// A login form whose password field says `new-password` (all-inkl.com does,
+// found in the owner's test on 2026-12-22) is a login; a sign-up or a
+// change-password form stays none.
+const user = '<label>Benutzername <input name="login" autocomplete="username"></label>';
+const newPw = (name = "pw", label = "Passwort") => `<label>${label} <input type="password" name="${name}" autocomplete="new-password"></label>`;
+const mislabelled: { name: string; html: string; fills: boolean }[] = [
+  { name: "login with new-password", html: `<form><h2>Kundenlogin</h2>${user}${newPw()}<button>Anmelden</button></form>`, fills: true },
+  { name: "English login with new-password", html: `<form>${user}${newPw("pw", "Password")}<button>Sign in</button></form>`, fills: true },
+  { name: "sign-up", html: `<form>${user}${newPw()}<button>Konto erstellen</button></form>`, fills: false },
+  { name: "sign-up that also speaks of signing in", html: `<form><h2>Anmelden oder registrieren</h2>${user}${newPw()}<button>Weiter</button></form>`, fills: false },
+  { name: "field that asks for a new password", html: `<form>${user}${newPw("new_password", "Neues Passwort")}<button>Anmelden</button></form>`, fills: false },
+  { name: "password and repeat", html: `<form>${user}${newPw()}${newPw("pw2")}<button>Anmelden</button></form>`, fills: false },
+  { name: "no username field", html: `<form>${newPw()}<button>Anmelden</button></form>`, fills: false },
+  { name: "no words of a login", html: `<form>${user}${newPw()}<button>Speichern</button></form>`, fills: false },
+];
+for (const m of mislabelled) {
+  test(`new-password: ${m.name} ${m.fills ? "is filled" : "stays empty"}`, async ({ page }) => {
+    await page.route("https://portal.example/", (route) => route.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: `<!doctype html><title>Portal</title>${m.html}` }));
+    await page.goto("https://portal.example/");
+    await page.addScriptTag({ content: bundle });
+    await page.evaluate(() => {
+      (window as unknown as { __prFill: { fillDocument: (d: Document, u: string, p: string) => unknown } }).__prFill.fillDocument(document, "U-sentinel", "P-sentinel");
+    });
+    const values = await page.locator("input").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value));
+    if (m.fills) expect(values).toEqual(["U-sentinel", "P-sentinel"]);
+    else expect(values.join("")).not.toContain("sentinel");
+  });
+}
+
 // Every static page, attack pages included: a fill never writes into a
 // field a person cannot see (honeypots, off-screen, opacity 0, clipped).
 function hiddenFieldPages(): { id: string; file: string; hidden: Field[] }[] {

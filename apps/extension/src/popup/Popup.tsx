@@ -414,17 +414,20 @@ function Unlocked({ state }: { state: AppState }) {
     }
   };
 
+  const sync = async () => {
+    try {
+      const r = await request("sync.now", {});
+      say(r.newConflicts > 0 ? t("popup-synced-conflicts", { count: r.newConflicts }) : t("popup-synced", { pulled: r.pulled, pushed: r.pushed }), "hint", r.newConflicts > 0 ? "warning" : "default");
+    } catch (e) {
+      say(failureText(l10n, e), "hint");
+    }
+  };
+
   const runCommand = async (i: number) => {
     const name = COMMANDS.en[i];
     if (name === "lock") await lock();
-    else if (name === "sync") {
-      try {
-        const r = await request("sync.now", {});
-        say(r.newConflicts > 0 ? t("popup-synced-conflicts", { count: r.newConflicts }) : t("popup-synced", { pulled: r.pulled, pushed: r.pushed }), "hint", r.newConflicts > 0 ? "warning" : "default");
-      } catch (e) {
-        say(failureText(l10n, e), "hint");
-      }
-    } else if (name === "new login") newLogin(data?.page);
+    else if (name === "sync") await sync();
+    else if (name === "new login") newLogin(data?.page);
     else if (name === "generate") setGenOpen(true);
     else if (name === "add device") openPage("vault.html#devices");
     else say(t("common-not-yet"), "hint");
@@ -539,6 +542,11 @@ function Unlocked({ state }: { state: AppState }) {
       return;
     }
     openPage(`vault.html#${edit ? "edit" : "item"}=${encodeURIComponent(row.item.id)}`);
+  };
+
+  /** Opens the editor with this page as a new address; nothing is stored until the user saves there. */
+  const addAddress = (id: string) => {
+    openPage(page === undefined ? `vault.html#edit=${encodeURIComponent(id)}` : `vault.html#address=${encodeURIComponent(id)},${encodeURIComponent(page.origin)}`);
   };
 
   /**
@@ -882,7 +890,16 @@ function Unlocked({ state }: { state: AppState }) {
             {detail.code === undefined ? null : (
               <TotpCode code={detail.code.code} period={detail.code.period} onCopy={(c) => void copyAndSay(c)} />
             )}
-            {current?.item === undefined ? null : (
+            {/* A login without an address fits no page: say so instead of offering a fill that is refused. */}
+            {current?.item !== undefined && item.summary.host === undefined && item.summary.template === "login" ? (
+              <>
+                <p class="pr-note">{t("popup-no-address")}</p>
+                <Button variant="filled" icon="plus" onClick={() => { addAddress(item.summary.id); }}>
+                  {t("health-no-url.next")}
+                </Button>
+              </>
+            ) : null}
+            {current?.item === undefined || item.summary.host === undefined ? null : (
               <Button
                 variant="filled"
                 onClick={() => {
@@ -1055,7 +1072,7 @@ function Unlocked({ state }: { state: AppState }) {
           {body}
         </div>
       </div>
-      <StatusThread state={thread} hints={hints} notice={notice} banner={false} onOpen={() => { openPage("vault.html#diagnosis"); }} />
+      <StatusThread state={thread} hints={hints} notice={notice} banner={false} onSync={sync} onOpen={() => { openPage("vault.html#diagnosis"); }} />
     </div>
   );
 }

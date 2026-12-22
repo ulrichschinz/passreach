@@ -25,6 +25,8 @@ interface StatusThreadProps {
   state: SyncState;
   /** Opens the diagnosis (docs/09 §6.6). */
   onOpen?: () => void;
+  /** Sends and fetches changes now; shows the sync button. */
+  onSync?: () => Promise<void>;
   /** "Was tun?" in the untrusted banner. */
   onHelp?: () => void;
   /** Contextual key hints, folded behind one "?" key. */
@@ -106,12 +108,35 @@ function KeysButton({ hints }: { hints: readonly Hint[] }) {
   );
 }
 
+function SyncButton({ onSync }: { onSync: () => Promise<void> }) {
+  const t = useText();
+  const [busy, setBusy] = useState(false);
+  return (
+    <button
+      type="button"
+      class="pr-thread__sync"
+      title={t("status-sync")}
+      aria-label={t("status-sync")}
+      aria-disabled={busy ? "true" : undefined}
+      onClick={() => {
+        if (busy) return;
+        setBusy(true);
+        void onSync().finally(() => {
+          setBusy(false);
+        });
+      }}
+    >
+      <Icon name="arrows-clockwise" />
+    </button>
+  );
+}
+
 /**
  * The 2 px thread at the bottom of every view, with dot and word on the
  * left (docs/09 §6.6). The word always carries the state; colour, dot
  * shape and line style repeat it.
  */
-export function StatusThread({ state, onOpen, onHelp, hints, notice = null, banner = true }: StatusThreadProps) {
+export function StatusThread({ state, onOpen, onSync, onHelp, hints, notice = null, banner = true }: StatusThreadProps) {
   const t = useText();
   const word =
     state.kind === "connected"
@@ -138,6 +163,7 @@ export function StatusThread({ state, onOpen, onHelp, hints, notice = null, bann
           <span class="pr-thread__dot" aria-hidden="true" />
           <span>{word}</span>
         </button>
+        {onSync === undefined ? null : <SyncButton onSync={onSync} />}
         {hints === undefined || hints.length === 0 ? null : <KeysButton hints={hints} />}
       </div>
     </footer>

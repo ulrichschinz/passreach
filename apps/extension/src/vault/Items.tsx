@@ -68,8 +68,8 @@ export function isMono(field: Pick<FieldView, "kind">, template: string): boolea
   return MONO_KINDS.has(field.kind) || (KEY_TEMPLATES.has(template) && field.kind === "username");
 }
 
-/** What the vault page opens with, from its address (#item=, #edit=, #new=). */
-export type Route = { open: string; edit: boolean } | { create: string | null } | null;
+/** What the vault page opens with, from its address (#item=, #edit=, #address=, #new=). */
+export type Route = { open: string; edit: boolean; address?: string } | { create: string | null } | null;
 
 function useWide(): boolean {
   const query = "(min-width: 45em)";
@@ -552,6 +552,7 @@ export function Items({ say, route }: { say: Say; route: Route }) {
             id={openId}
             say={say}
             editing={editing}
+            {...(route !== null && "open" in route && route.open === openId && route.address !== undefined ? { address: route.address } : {})}
             onEdit={setEditing}
             onCloseEditor={closeEditor}
             onBack={() => {
@@ -576,6 +577,8 @@ interface PaneProps {
   id: string;
   say: Say;
   editing: boolean;
+  /** A page to add as an address while editing (from the popup). */
+  address?: string;
   onEdit: (on: boolean) => void;
   onCloseEditor: (saved: ItemDetail | undefined) => void;
   onBack: () => void;
@@ -584,7 +587,7 @@ interface PaneProps {
   onOpen: (id: string) => void;
 }
 
-function ItemPane({ id, say, editing, onEdit, onCloseEditor, onBack, onChanged, onOpen }: PaneProps) {
+function ItemPane({ id, say, editing, address, onEdit, onCloseEditor, onBack, onChanged, onOpen }: PaneProps) {
   const t = useAppText();
   const locale = useLocale();
   const [detail, setDetail] = useState<ItemDetail | undefined>(undefined);
@@ -639,7 +642,7 @@ function ItemPane({ id, say, editing, onEdit, onCloseEditor, onBack, onChanged, 
   }, [detail, codeTurn]);
 
   if (detail === undefined) return <p class="pr-vault__empty">{t("common-loading")}</p>;
-  if (editing) return <Editor detail={detail} onClose={onCloseEditor} />;
+  if (editing) return <Editor detail={detail} {...(address === undefined ? {} : { address })} onClose={onCloseEditor} />;
   const item = detail.item;
   const s = item.summary;
   const copied = (v: string) => {

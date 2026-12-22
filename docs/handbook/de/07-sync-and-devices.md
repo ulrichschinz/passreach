@@ -27,8 +27,9 @@ Die Alpha hält die Repliken **nur im Arbeitsspeicher**:
   `status` anzeigen.
 - **Die CLI sendet** jede Änderung direkt nach `add`, `edit` oder `rm`, und
   `sync` holt und sendet auf Wunsch.
-- **Die Erweiterung sendet** ausstehende Änderungen, wenn du sperrst oder
-  `> sync` im Popup ausführst, und holt beim Entsperren und bei `> sync`.
+- **Die Erweiterung sendet** jede Änderung direkt nach dem Speichern und
+  holt beim Entsperren; **Jetzt synchronisieren** oder `> sync` tut beides
+  sofort.
   Solange sie entsperrt ist, **folgt sie dem Server live**: Ändert ein anderes
   Gerät den Tresor, schickt der Server einen kurzen Hinweis, und die
   Erweiterung holt und prüft die Änderung binnen etwa einer Sekunde; offene

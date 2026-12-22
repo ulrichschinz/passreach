@@ -1058,6 +1058,26 @@
   border: var(--pr-line-thread) solid var(--pr-thread-color);
 }
 
+/* Next to the state it acts on; the key hints keep the right edge. */
+.pr-thread__sync {
+  display: inline-grid;
+  place-items: center;
+  min-inline-size: max(var(--pr-size-control-compact), 2em);
+  min-block-size: max(var(--pr-size-control-compact), 2em);
+  margin-inline-end: auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--pr-radius-key);
+  background: none;
+  color: var(--pr-text-primary);
+  cursor: pointer;
+}
+
+.pr-thread__sync[aria-disabled="true"] {
+  color: var(--pr-text-muted);
+  cursor: progress;
+}
+
 .pr-thread__keys {
   position: relative;
 }
