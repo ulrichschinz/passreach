@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: MPL-2.0
+#
+# Build context of deploy/docker/Dockerfile (repository root).
+.git
+.claude
+target
+**/node_modules
+apps/extension/dist
+tests/sites-heldback
+coverage
+test-results
+playwright-report
+fuzz/artifacts
+supply-chain/.cache
+*.prbak

@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+[Unit]
+Description=Daily PassReach backup (Docker deployment)
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+RandomizedDelaySec=15m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

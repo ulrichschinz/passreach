@@ -1,0 +1,84 @@
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# passreachd behind its own Tailscale node. The tailscale container is the
+# tailnet device "passreach" (https://passreach.<tailnet>.ts.net); passreachd
+# runs in that container's network namespace and listens on 127.0.0.1:8787,
+# which `tailscale serve` (../tailscale/serve.json) proxies to. No port is
+# published on the host. Never enable funnel.
+#
+# Host paths (created by ./passreach-docker init):
+#   /srv/passreach/data        server data          (uid 10001, 0700)
+#   /srv/passreach/tailscale   tailscale node state (root, 0700)
+#   /srv/passreach/backups     encrypted backups    (uid 10001, 0700)
+#   /etc/passreach/seed-key    wraps the server key (uid 10001, 0400)
+#   /etc/passreach/backup.key  backup key           (uid 10001, 0400)
+#   /etc/passreach/ts-authkey  one-time tailscale auth key (root, 0600);
+#                              not needed once the node is logged in
+
+name: passreach
+
+services:
+  tailscale:
+    image: tailscale/tailscale:v1.106.6@sha256:b6f00ab1c0a8423591e587847c58ac21f64c043fc644a161a7f85791dbd94f45
+    hostname: passreach
+    environment:
+      TS_HOSTNAME: passreach
+      TS_AUTHKEY: file:/run/secrets/ts-authkey
+      # Log in only when the state has no node yet: the key is single-use,
+      # and the file may be emptied after the first start.
+      TS_AUTH_ONCE: "true"
+      TS_EXTRA_ARGS: --advertise-tags=tag:passreach
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_USERSPACE: "true"
+      TS_SERVE_CONFIG: /config/serve.json
+      TS_ENABLE_HEALTH_CHECK: "true"
+      TS_LOCAL_ADDR_PORT: 127.0.0.1:9002
+    volumes:
+      - /srv/passreach/tailscale:/var/lib/tailscale
+      - ../tailscale/serve.json:/config/serve.json:ro
+    secrets:
+      - ts-authkey
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9002/healthz"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+    restart: unless-stopped
+
+  passreachd:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+    image: passreach/passreachd:local
+    network_mode: service:tailscale
+    depends_on:
+      tailscale:
+        condition: service_healthy
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    init: true
+    volumes:
+      - /srv/passreach/data:/data
+    secrets:
+      - seed-key
+      - backup-key
+    stop_grace_period: 30s
+    restart: unless-stopped
+
+secrets:
+  ts-authkey:
+    file: /etc/passreach/ts-authkey
+  seed-key:
+    file: /etc/passreach/seed-key
+  backup-key:
+    file: /etc/passreach/backup.key

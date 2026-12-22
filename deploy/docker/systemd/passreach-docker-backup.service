@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Daily encrypted backup of the Docker deployment (deploy/docker/README.md).
+# Expects /usr/local/sbin/passreach-docker to point at deploy/docker/passreach-docker.
+
+[Unit]
+Description=PassReach backup (Docker deployment)
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/passreach-docker backup

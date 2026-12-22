@@ -1,0 +1,130 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: PassReach contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Operates the Docker deployment (compose.yaml next to this file).
+#
+#   passreach-docker init            host dirs and keys (idempotent; root)
+#   passreach-docker build           build the passreachd image
+#   passreach-docker up | down | restart | ps | logs [-f]
+#   passreach-docker status          containers, tailnet node, serve config
+#   passreach-docker url             https address of the server in the tailnet
+#   passreach-docker invite [ARGS]   new invitation with the tailnet URL
+#                                    (stops passreachd for a moment)
+#   passreach-docker admin ARGS      passreach-admin with data dir and seed key
+#                                    (stops passreachd unless ARGS is doctor)
+#   passreach-docker backup          encrypted backup to /srv/passreach/backups,
+#                                    keeps 30 days (root)
+#
+# Needs docker (group docker or root). init and backup re-run themselves
+# with sudo.
+set -euo pipefail
+
+HERE=$(dirname "$(readlink -f "$0")")
+SRV=/srv/passreach
+ETC=/etc/passreach
+SVC_UID=10001
+IMAGE=passreach/passreachd:local
+KEEP_DAYS=30
+
+dc() { docker compose -f "$HERE/compose.yaml" "$@"; }
+
+as_root() {
+    if [ "$(id -u)" != 0 ]; then exec sudo -- "$0" "$@"; fi
+}
+
+die() { echo "passreach-docker: $*" >&2; exit 1; }
+
+cmd_init() {
+    as_root init "$@"
+    install -d -m 0755 "$SRV"
+    install -d -m 0700 -o "$SVC_UID" -g "$SVC_UID" "$SRV/data" "$SRV/backups"
+    install -d -m 0700 -o root -g root "$SRV/tailscale"
+    install -d -m 0700 -o root -g root "$ETC"
+    if [ ! -e "$ETC/seed-key" ]; then
+        (umask 077 && head -c 32 /dev/urandom > "$ETC/seed-key")
+        echo "created $ETC/seed-key: copy it OFF this machine; without it the server identity is lost"
+    fi
+    if [ ! -e "$ETC/backup.key" ]; then
+        docker image inspect "$IMAGE" >/dev/null 2>&1 || die "image $IMAGE missing: run '$0 build' first"
+        docker run --rm --network none --user 0:0 -v "$ETC:/keys" "$IMAGE" \
+            backup-key --out /keys/backup.key
+        echo "created $ETC/backup.key: copy it OFF this machine; without it no backup can be restored"
+    fi
+    chown "$SVC_UID:$SVC_UID" "$ETC/seed-key" "$ETC/backup.key"
+    chmod 0400 "$ETC/seed-key" "$ETC/backup.key"
+    if [ ! -e "$ETC/ts-authkey" ]; then
+        install -m 0600 -o root -g root /dev/null "$ETC/ts-authkey"
+        echo "put a tailscale auth key (tag:passreach) into $ETC/ts-authkey before the first 'up'"
+    fi
+    ls -la "$SRV" "$ETC"
+}
+
+ts_dnsname() {
+    dc exec -T tailscale tailscale status --json 2>/dev/null \
+        | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))'
+}
+
+cmd_url() { echo "https://$(ts_dnsname)"; }
+
+cmd_status() {
+    dc ps
+    echo
+    dc exec -T tailscale tailscale status --self=true --peers=false || true
+    dc exec -T tailscale tailscale serve status || true
+}
+
+admin_run() {
+    dc run --rm --no-deps -T -v "$SRV/backups:/backups:ro" \
+        --entrypoint /usr/local/bin/passreach-admin passreachd \
+        --data /data --seed-key /run/secrets/seed-key "$@"
+}
+
+cmd_admin() {
+    [ $# -gt 0 ] || die "usage: $0 admin COMMAND [ARGS]"
+    if [ "$1" = doctor ]; then
+        # The tailscale CLI lives in the other container: see 'status'.
+        admin_run "$@" --no-tailscale --backups /backups
+        return
+    fi
+    # passreach-admin refuses to change data while passreachd holds the lock.
+    dc stop passreachd
+    trap 'dc start passreachd >/dev/null' EXIT
+    admin_run "$@"
+}
+
+cmd_invite() {
+    local url
+    url=$(cmd_url)
+    [ -n "$url" ] && [ "$url" != "https://" ] || die "tailnet address unknown (is the tailscale container up?)"
+    cmd_admin invite create --url "$url" "$@"
+}
+
+cmd_backup() {
+    as_root backup "$@"
+    local name
+    name="passreachd-$(date -u +%Y%m%dT%H%M%SZ).prbak"
+    dc run --rm --no-deps -T -v "$SRV/backups:/backups" --entrypoint /usr/local/bin/passreachd \
+        passreachd backup --data /data --key /run/secrets/backup-key \
+        --seed-key /run/secrets/seed-key --out "/backups/$name"
+    find "$SRV/backups" -maxdepth 1 -name 'passreachd-*.prbak' -mtime +"$KEEP_DAYS" -delete
+    echo "backup: $SRV/backups/$name"
+}
+
+cmd=${1:-}
+[ $# -gt 0 ] && shift
+case "$cmd" in
+    init)    cmd_init "$@" ;;
+    build)   dc build "$@" ;;
+    up)      dc up -d "$@" ;;
+    down)    dc down "$@" ;;
+    restart) dc restart "$@" ;;
+    ps)      dc ps "$@" ;;
+    logs)    dc logs "$@" ;;
+    status)  cmd_status ;;
+    url)     cmd_url ;;
+    invite)  cmd_invite "$@" ;;
+    admin)   cmd_admin "$@" ;;
+    backup)  cmd_backup "$@" ;;
+    *)       sed -n '5,22p' "$0" | sed 's/^# \{0,1\}//'; [ -z "$cmd" ] || exit 2 ;;
+esac

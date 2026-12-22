@@ -13,6 +13,7 @@ SPDX-License-Identifier: CC-BY-4.0
 | `passreach-admin-svc` | `passreach-admin` as user `passreach` with the seed key as credential (`systemd-run`). |
 | `tailscale/` | `tailscale serve` setup (CLI and `serve.json`). Not applied by `install.sh`. |
 | `test-user-unit.sh` | Runs the units as transient **user** units (no root, no system changes) and checks start, wrapped seed, restart, fail-closed without the key, backup. `just deploy-test`. |
+| `docker/` | Alternative: Docker Compose with its own Tailscale node (`passreach.<tailnet>.ts.net`), helper `passreach-docker`, backup timer. See [docker/README.md](docker/README.md). |
 
 ```sh
 cargo build --release --locked -p pr-server -p pr-admin
