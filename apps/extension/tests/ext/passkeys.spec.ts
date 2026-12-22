@@ -302,6 +302,13 @@ function startRegister(): void {
   w.outcome = w.demo.register().then((c) => c.id, (e: unknown) => (e as DOMException).name);
 }
 
+function registerOnClick(): void {
+  document.getElementById("reg")?.addEventListener("click", () => {
+    const w = window as unknown as DemoWindow;
+    w.outcome = w.demo.register().then((c) => c.id, (e: unknown) => (e as DOMException).name);
+  }, { once: true });
+}
+
 async function clickTwice([first, second]: string[]): Promise<void> {
   document.querySelector<HTMLElement>(first ?? "")?.click();
   for (;;) {
@@ -371,7 +378,11 @@ async function firefoxBench(d: ExtDriver): Promise<Bench> {
   return {
     async register() {
       await to(site);
-      await d.evaluate(startRegister, null);
+      // Only a call after a user gesture reaches PassReach (ADR 0718), so it
+      // hangs on a real click here; in Chromium evaluate counts as one.
+      await d.evaluate(registerOnClick, null);
+      const button = (await m.command("WebDriver:FindElement", { using: "css selector", value: "#reg" })) as Record<string, string>;
+      await m.command("WebDriver:ElementClick", { id: Object.values(button)[0] ?? "" });
     },
     async registered() {
       await to(site);
