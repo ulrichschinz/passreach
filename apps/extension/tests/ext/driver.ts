@@ -140,14 +140,14 @@ export async function launch(name: BrowserName, o: LaunchOptions): Promise<ExtDr
   return name === "chromium" ? launchChromium(o) : launchFirefox(o);
 }
 
-/** SIGKILL for every process whose command line names `profile`, and their descendants. */
+/** SIGKILL for every process whose command line names `profile` (given or resolved: TMPDIR may be relative), and their descendants. */
 async function killTree(profile: string): Promise<void> {
   const rows = execFileSync("ps", ["-A", "-o", "pid=,ppid=,command="], { encoding: "utf8", maxBuffer: 1 << 26 })
     .split("\n")
     .map((l) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(l))
     .filter((m) => m !== null)
     .map((m) => ({ pid: Number(m[1]), ppid: Number(m[2]), command: m[3] ?? "" }));
-  const tree = new Set(rows.filter((r) => r.command.includes(profile)).map((r) => r.pid));
+  const tree = new Set(rows.filter((r) => [profile, resolve(profile)].some((p) => r.command.includes(p))).map((r) => r.pid));
   if (tree.size === 0) throw new Error(`no browser process names ${profile}`);
   for (let before = -1; before !== tree.size; ) {
     before = tree.size;
