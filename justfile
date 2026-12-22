@@ -525,6 +525,12 @@ fuzz-long seconds="3600":
 fuzz-short:
     PR_FUZZ_NIGHTLY={{ nightly_toolchain }} crates/pr-format/fuzz/run-long.sh 300
 
+# Reports new and changed tests that are green without the change since `base`
+# (committed changes, own worktree; a report, never a gate; ADR 0701).
+# Do the new tests prove the change? Lists those that do not.
+red-probe base="main":
+    python3 tools/red-probe.py {{ base }}
+
 # --- Everything CI runs -------------------------------------------------------------
 
 # Run every check CI runs. The fast repository checks come first.

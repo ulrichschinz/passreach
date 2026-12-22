@@ -228,6 +228,7 @@ checks for what you touch and leave the full `just ci` for the end:
 | `spec/` vectors or a format | `just vectors` |
 | `crates/pr-crypto`, `.cargo/` or pr-crypto's dependencies | also `just crypto-diff crypto-timing crypto-fuzz simd-gate crypto-feature-gate` |
 | `crates/pr-format` | also `just fuzz-short` |
+| new or changed tests | `just red-probe` after committing: lists tests that are green without your change (a report; ADR 0701) |
 | `apps/extension` | `just ext-build ext-lint ext-typecheck ext-test` |
 | licences, lint configuration or user texts | `just reuse lint-config i18n` |
 
